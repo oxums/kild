@@ -1,0 +1,267 @@
+// UNSTABLE: may change without notice until Phase 3b freezes it.
+//
+// kild.kv.v1 (D207, D271, docs/30-p3b-build.md "kv"): the kv/* contract. A
+// store keeps the keys of key-value resources. The core owns names, tokens,
+// limits and the dashboard (core/kvs, core/dataapi); a store owns durability
+// and the rules below. A store name is opaque to the store:
+// "<project id>/<resource id>". Inside a store, keys live in namespaces; ""
+// is the default namespace.
+//
+// Versions: one counter per store, bumped by every write (put, delete,
+// expire, increment, a bulk op, an expiry the sweeper removed). A key's
+// version is the store version of its last write, the pattern of etcd's
+// mod_revision (https://etcd.io/docs/v3.5/learning/api/). Compare-and-set
+// compares a key's version; 0 means "the key is absent". Stores that cannot
+// keep a store-wide counter say so (Capabilities.cas = false) and refuse
+// if_version.
+//
+// Expiry: an expired key is gone for every read at once, whether or not the
+// store has removed it yet (expires_at_ms <= the store's clock).
+//
+// Errors are connect errors whose message says what happened, why and the
+// fix: CodeNotFound (no such store: Ensure it; or, on Get and Expire, no such
+// key), CodeInvalidArgument (a bad key, namespace or value; for a bulk the
+// message names the index), CodeResourceExhausted (the store is full: the
+// message names the setting), CodeUnavailable (the store cannot be reached),
+// CodeFailedPrecondition (Incr of a value that is not a whole number, or past
+// the int64 range), CodeOutOfRange (Watch since a version the store no longer
+// keeps), CodeUnimplemented (an operation its capabilities do not list).
+syntax = "proto3";
+
+package kild.kv.v1;
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/kv/v1;kvv1";
+
+service KVService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  // Creates a store or updates its settings. Idempotent.
+  rpc Ensure(EnsureRequest) returns (EnsureResponse);
+  // Removes a store and every key in it. A missing store is no error.
+  rpc Drop(DropRequest) returns (DropResponse);
+  // Counts kept as counters: constant time, never a scan.
+  rpc Stats(StatsRequest) returns (StatsResponse);
+  rpc Get(GetRequest) returns (GetResponse);
+  // Reads several keys of one namespace from one snapshot.
+  rpc BatchGet(BatchGetRequest) returns (BatchGetResponse);
+  rpc Put(PutRequest) returns (PutResponse);
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+  // Applies every op or none: a failed condition applies nothing.
+  rpc Bulk(BulkRequest) returns (BulkResponse);
+  // Adds delta to a decimal whole number (a missing key counts as 0).
+  rpc Incr(IncrRequest) returns (IncrResponse);
+  // Sets or clears a key's expiry without changing its value.
+  rpc Expire(ExpireRequest) returns (ExpireResponse);
+  // Keys of a namespace by prefix, a page at a time from a cursor.
+  rpc List(ListRequest) returns (ListResponse);
+  // Changes after a version, as they commit.
+  rpc Watch(WatchRequest) returns (stream WatchEvent);
+  // Deletes every key of one namespace, in batches.
+  rpc Clear(ClearRequest) returns (ClearResponse);
+  // Every key with its value, from one snapshot when snapshot_export is set.
+  rpc Export(ExportRequest) returns (stream ExportResponse);
+}
+
+message Capabilities {
+  string store = 1; // "builtin", "redis", "fake"
+  bool ordered_list = 2; // List returns keys in byte order, each key once
+  bool watch = 3;
+  bool cas = 4; // if_version on Put, Delete, Bulk and Expire
+  bool snapshot_export = 5; // Export reads one consistent snapshot
+  uint64 max_value_bytes = 6; // 0: no limit of its own
+}
+
+// Settings are a store's limits (the resource's config over the defaults).
+message Settings {
+  uint64 value_max_bytes = 1;
+  uint32 key_max_bytes = 2;
+  // The store's size limit (bytes); 0: the store's own.
+  uint64 max_store_bytes = 3;
+}
+
+message Entry {
+  string ns = 1;
+  string key = 2;
+  bytes value = 3; // empty when a list did not ask for values
+  string content_type = 4;
+  uint64 version = 5;
+  int64 expires_at_ms = 6; // 0: never
+  uint64 size = 7; // the value's length, also when the value is left out
+}
+
+message GetCapabilitiesRequest {}
+message GetCapabilitiesResponse {
+  Capabilities capabilities = 1;
+}
+
+message EnsureRequest {
+  string store = 1;
+  Settings settings = 2;
+}
+message EnsureResponse {}
+
+message DropRequest {
+  string store = 1;
+}
+message DropResponse {}
+
+message StatsRequest {
+  string store = 1;
+}
+message NamespaceCount {
+  string name = 1;
+  uint64 keys = 2;
+}
+message StatsResponse {
+  uint64 keys = 1; // including expired keys not removed yet
+  uint64 size_bytes = 2; // 0: unknown
+  uint64 version = 3;
+  repeated NamespaceCount namespaces = 4; // "" first; empty when the store cannot tell
+  bool keys_known = 5; // false: keys is not counted by this store
+}
+
+message GetRequest {
+  string store = 1;
+  string ns = 2;
+  string key = 3;
+}
+message GetResponse {
+  Entry entry = 1;
+}
+
+message BatchGetRequest {
+  string store = 1;
+  string ns = 2;
+  repeated string keys = 3;
+}
+message BatchGetResponse {
+  repeated Entry entries = 1; // in request order; a missing key has version 0
+}
+
+message PutRequest {
+  string store = 1;
+  string ns = 2;
+  string key = 3;
+  bytes value = 4;
+  string content_type = 5;
+  int64 expires_at_ms = 6; // 0: never (unless keep_ttl)
+  bool keep_ttl = 7; // keep the key's current expiry
+  uint64 if_version = 8; // only when the key is at this version
+  bool if_absent = 9; // only when the key is absent
+}
+message PutResponse {
+  bool applied = 1; // false: a condition failed, nothing changed
+  uint64 version = 2; // the new version, or the current one when not applied (0: absent)
+  int64 expires_at_ms = 3;
+}
+
+message DeleteRequest {
+  string store = 1;
+  string ns = 2;
+  string key = 3;
+  uint64 if_version = 4;
+}
+message DeleteResponse {
+  bool applied = 1;
+  bool deleted = 2; // false: it was not there
+  uint64 version = 3; // the store version after it, or the key's current one when not applied
+}
+
+message Op {
+  oneof op {
+    PutRequest put = 1; // store is ignored: the bulk's
+    DeleteRequest delete = 2;
+  }
+}
+message BulkRequest {
+  string store = 1;
+  repeated Op ops = 2;
+}
+message BulkResponse {
+  bool applied = 1;
+  int32 failed_index = 2; // the op whose condition failed; -1 when applied
+  uint64 current_version = 3; // that key's version (0: absent)
+  repeated uint64 versions = 4; // per op when applied
+}
+
+message IncrRequest {
+  string store = 1;
+  string ns = 2;
+  string key = 3;
+  int64 delta = 4;
+  int64 expires_at_ms = 5; // set only when the key is created; 0: never
+}
+message IncrResponse {
+  int64 value = 1;
+  uint64 version = 2;
+}
+
+message ExpireRequest {
+  string store = 1;
+  string ns = 2;
+  string key = 3;
+  int64 expires_at_ms = 4; // 0: never expires
+  uint64 if_version = 5;
+}
+message ExpireResponse {
+  bool applied = 1;
+  uint64 version = 2;
+  int64 expires_at_ms = 3;
+}
+
+message ListRequest {
+  string store = 1;
+  string ns = 2;
+  string prefix = 3; // literal bytes, no wildcards
+  string cursor = 4; // from the previous page; "": the start
+  uint32 limit = 5;
+  bool values = 6;
+}
+message ListResponse {
+  repeated Entry entries = 1;
+  string cursor = 2; // "": no more
+  uint64 version = 3; // the store version the page was read at (ordered stores)
+}
+
+enum EventType {
+  EVENT_TYPE_UNSPECIFIED = 0;
+  EVENT_TYPE_PUT = 1;
+  EVENT_TYPE_DELETE = 2;
+  EVENT_TYPE_EXPIRE = 3; // removed because its expiry passed
+  EVENT_TYPE_CLEAR = 4; // the namespace was cleared (key is "")
+  EVENT_TYPE_RESYNC = 5; // the reader fell too far behind: list again, then watch from the list's version
+  EVENT_TYPE_PING = 6; // nothing happened; version is the store's now
+}
+
+message WatchRequest {
+  string store = 1;
+  string ns = 2;
+  string prefix = 3;
+  uint64 since = 4; // events after this version; 0: from now
+  bool all_namespaces = 5;
+  uint32 heartbeat_ms = 6; // a PING after this long without events; 0: none
+  bool from_since = 7; // since is meant as given, so 0 is every change still kept (a client resuming on an empty store)
+}
+message WatchEvent {
+  EventType type = 1;
+  string ns = 2;
+  string key = 3;
+  uint64 version = 4;
+  int64 expires_at_ms = 5;
+}
+
+message ClearRequest {
+  string store = 1;
+  string ns = 2;
+}
+message ClearResponse {
+  uint64 deleted = 1;
+}
+
+message ExportRequest {
+  string store = 1;
+  string ns = 2;
+  bool all_namespaces = 3;
+}
+message ExportResponse {
+  repeated Entry entries = 1;
+}

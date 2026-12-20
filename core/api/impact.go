@@ -58,7 +58,7 @@ var configOutside = map[string]Impact{
 
 var schemaImpacts = sync.OnceValue(func() map[domain.ResourceKind]map[string]Impact {
 	out := map[domain.ResourceKind]map[string]Impact{}
-	for _, k := range []domain.ResourceKind{domain.KindService, domain.KindDatabase, domain.KindBucket, domain.KindVolume, domain.KindStatic, domain.KindQueue} {
+	for _, k := range []domain.ResourceKind{domain.KindService, domain.KindDatabase, domain.KindBucket, domain.KindVolume, domain.KindStatic, domain.KindQueue, domain.KindKV} {
 		var s struct {
 			Properties map[string]struct {
 				Impact Impact `json:"x-kild-impact"`
@@ -79,7 +79,7 @@ func configImpact(k domain.ResourceKind, key string) Impact {
 	if i := configOutside[key]; i != "" {
 		return i
 	}
-	if k != domain.KindDatabase && k != domain.KindBucket && k != domain.KindVolume && k != domain.KindStatic && k != domain.KindQueue {
+	if k != domain.KindDatabase && k != domain.KindBucket && k != domain.KindVolume && k != domain.KindStatic && k != domain.KindQueue && k != domain.KindKV {
 		k = domain.KindService // every other kind uses the service schema (configSchemaFor)
 	}
 	if i := schemaImpacts()[k][key]; i != "" {

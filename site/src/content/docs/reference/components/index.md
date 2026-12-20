@@ -54,6 +54,9 @@ The components built into the `kild` binary, generated from each component's own
 | [`n/nginx`](/reference/components/n-nginx/) | ingress | Kild's routes, rules and certificates served by nginx, from templates you can edit. |
 | [`n/traefik`](/reference/components/n-traefik/) | ingress | Kild's routes, rules and certificates served by Traefik, from templates you can edit. |
 | [`n/ts`](/reference/components/n-ts/) | ingress | Publishes services on your tailnet (and optionally the internet with Funnel) through this host's Tailscale, with no open port on this host. |
+| [`kv/builtin`](/reference/components/kv-builtin/) | kv | Key-value stores kept by Kild itself in one SQLite file per store: versions and compare-and-set, expiry, ordered lists by prefix and watch. Nothing to install. |
+| [`kv/fake`](/reference/components/kv-fake/) | kv | The built-in engine on a throwaway directory, with outage and latency switches. For dev mode, UI work and tests. |
+| [`kv/redis`](/reference/components/kv-redis/) | kv | Key-value stores in a Redis or Valkey server you run: versions and compare-and-set, expiry, lists by prefix (unordered, no watch). |
 | [`net/bridge`](/reference/components/net-bridge/) | network | One Linux bridge per environment, a namespace per workload, internal DNS, isolation, egress, limits and per-wire traffic counters. |
 | [`net/fake`](/reference/components/net-fake/) | network | Allocates addresses in memory and reports pretend per-wire traffic. For dev mode, UI work and tests. |
 | [`q/builtin`](/reference/components/q-builtin/) | queue | Queues kept by Kild itself in one SQLite file per queue: at-least-once delivery, retries, dead letters, ordering keys and deduplication. Nothing to install. |
@@ -134,6 +137,9 @@ Every component has a published tier, computed from where it comes from and the 
 | `n/nginx` | official |
 | `n/traefik` | official |
 | `n/ts` | official |
+| `kv/builtin` | official |
+| `kv/fake` | official |
+| `kv/redis` | official |
 | `net/bridge` | official |
 | `net/fake` | official |
 | `q/builtin` | official |

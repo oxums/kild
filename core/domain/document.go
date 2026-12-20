@@ -31,7 +31,10 @@ const (
 // KindStatic is a static site (P3b, D208): files served by kild static-serve, no container.
 const KindStatic ResourceKind = "static"
 
-var ResourceKinds = []ResourceKind{KindService, KindFunction, KindDatabase, KindBucket, KindVolume, KindSandbox, KindCron, KindStatic, KindQueue}
+// KindKV is a key-value store (P3b, D207, D271): keys kept by a kv/* store, reached through the data API.
+const KindKV ResourceKind = "kv"
+
+var ResourceKinds = []ResourceKind{KindService, KindFunction, KindDatabase, KindBucket, KindVolume, KindSandbox, KindCron, KindStatic, KindQueue, KindKV}
 
 type IconKind string
 

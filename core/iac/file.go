@@ -68,7 +68,7 @@ type Body struct {
 // Resource is one resource. Field names are the environment document's,
 // except that references to other resources and groups use their keys.
 type Resource struct {
-	Kind            domain.ResourceKind `json:"kind" enum:"service,function,database,bucket,volume,sandbox,cron,static,queue"`
+	Kind            domain.ResourceKind `json:"kind" enum:"service,function,database,bucket,volume,sandbox,cron,static,queue,kv"`
 	Name            string              `json:"name,omitempty" doc:"Display name. Default: the key."`
 	Icon            *domain.Icon        `json:"icon,omitempty"`
 	Group           string              `json:"group,omitempty" doc:"Canvas label; no behaviour."`

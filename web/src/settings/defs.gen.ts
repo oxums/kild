@@ -326,6 +326,24 @@ export interface SettingValues {
   "ui.gates.upcoming": number;
   "ui.icons.page": number;
   "ui.icons.recent": number;
+  "ui.kv.editor_max_bytes": number;
+  "ui.kv.expire_presets": string;
+  "ui.kv.expiry_soon": number;
+  "ui.kv.expiry_tick": number;
+  "ui.kv.filter_debounce": number;
+  "ui.kv.hex_max_bytes": number;
+  "ui.kv.import_skipped_shown": number;
+  "ui.kv.new_content_type": "application/json" | "text/plain";
+  "ui.kv.overscan": number;
+  "ui.kv.page_size": number;
+  "ui.kv.preview_chars": number;
+  "ui.kv.refresh": number;
+  "ui.kv.row_height": number;
+  "ui.kv.shortcut.copy_key": string;
+  "ui.kv.shortcut.copy_value": string;
+  "ui.kv.shortcut.delete": string;
+  "ui.kv.shortcut.edit": string;
+  "ui.kv.shortcut.expire": string;
   "ui.layout.panel_width": number;
   "ui.layout.radius": number;
   "ui.layout.scale": number;
@@ -376,6 +394,7 @@ export interface SettingValues {
   "ui.mock.drop_every": number;
   "ui.mock.event_log": number;
   "ui.mock.heartbeat": number;
+  "ui.mock.kv_interval": number;
   "ui.mock.latency_max": number;
   "ui.mock.latency_min": number;
   "ui.mock.log_every": number;
@@ -5330,6 +5349,268 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.kv.editor_max_bytes",
+    "kind": "int",
+    "default": 262144,
+    "title": "Largest editable value",
+    "description": "Values up to this size open in the editor as text or JSON; bigger ones open read only, with Copy value and Download.",
+    "group": "ui.kv",
+    "scopes": [
+      "user"
+    ],
+    "min": 1024,
+    "max": 16777216,
+    "unit": "bytes",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.kv.expire_presets",
+    "kind": "string",
+    "default": "1m,10m,1h,1d,7d,30d",
+    "title": "Expiry presets",
+    "description": "The choices in Set expiry, comma separated: a number with s, m, h or d.",
+    "group": "ui.kv",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.kv.expiry_soon",
+    "kind": "duration",
+    "default": 60000,
+    "title": "Expiring soon",
+    "description": "A key's expiry turns orange when less than this is left. 0 turns the colour off.",
+    "group": "ui.kv",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 604800000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true
+  },
+  {
+    "key": "ui.kv.expiry_tick",
+    "kind": "duration",
+    "default": 1000,
+    "title": "Expiry countdown tick",
+    "description": "How often the Expires column counts down. One shared timer drives every row.",
+    "group": "ui.kv",
+    "scopes": [
+      "user"
+    ],
+    "min": 250,
+    "max": 60000,
+    "step": 250,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.kv.filter_debounce",
+    "kind": "duration",
+    "default": 200,
+    "title": "Prefix filter delay",
+    "description": "How long the Keys tab waits after you stop typing a prefix before asking the server.",
+    "group": "ui.kv",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 2000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.kv.hex_max_bytes",
+    "kind": "int",
+    "default": 65536,
+    "title": "Largest hex view",
+    "description": "Most bytes of a binary value the editor shows as hex; Copy value still copies all of it (as base64).",
+    "group": "ui.kv",
+    "scopes": [
+      "user"
+    ],
+    "min": 256,
+    "max": 16777216,
+    "unit": "bytes",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.kv.import_skipped_shown",
+    "kind": "int",
+    "default": 20,
+    "title": "Skipped lines shown",
+    "description": "How many skipped lines the import result lists (the server reports at most 100).",
+    "group": "ui.kv",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 100,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.kv.new_content_type",
+    "kind": "enum",
+    "default": "application/json",
+    "title": "New key type",
+    "description": "The content type New key starts with.",
+    "group": "ui.kv",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "application/json",
+      "text/plain"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.kv.overscan",
+    "kind": "int",
+    "default": 12,
+    "title": "Rows drawn off screen",
+    "description": "How many rows the Keys table keeps drawn above and below the visible ones, so fast scrolling never shows blanks.",
+    "group": "ui.kv",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 100,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.kv.page_size",
+    "kind": "int",
+    "default": 100,
+    "title": "Keys per page",
+    "description": "How many keys the Keys tab loads at a time; scrolling near the end loads the next page (the server caps a page at kv.list.max).",
+    "group": "ui.kv",
+    "scopes": [
+      "user"
+    ],
+    "min": 10,
+    "max": 1000,
+    "client": true
+  },
+  {
+    "key": "ui.kv.preview_chars",
+    "kind": "int",
+    "default": 80,
+    "title": "Value preview length",
+    "description": "How many characters of a text or JSON value its row in the Keys tab shows.",
+    "group": "ui.kv",
+    "scopes": [
+      "user"
+    ],
+    "min": 10,
+    "max": 1000,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.kv.refresh",
+    "kind": "duration",
+    "default": 30000,
+    "title": "Key-value refresh",
+    "description": "How often an open key-value panel re-reads its namespaces and key counts. Totals also arrive live; 0 means only live updates.",
+    "group": "ui.kv",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 600000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.kv.row_height",
+    "kind": "int",
+    "default": 32,
+    "title": "Key row height",
+    "description": "Height of each row in the Keys table.",
+    "group": "ui.kv",
+    "scopes": [
+      "user"
+    ],
+    "min": 24,
+    "max": 64,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.kv.shortcut.copy_key",
+    "kind": "string",
+    "default": "mod+c",
+    "title": "Copy key shortcut",
+    "description": "Copies the focused key's name. Empty turns it off.",
+    "group": "ui.kv",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.kv.shortcut.copy_value",
+    "kind": "string",
+    "default": "mod+shift+c",
+    "title": "Copy value shortcut",
+    "description": "Copies the focused key's value. Empty turns it off.",
+    "group": "ui.kv",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.kv.shortcut.delete",
+    "kind": "string",
+    "default": "delete",
+    "title": "Delete key shortcut",
+    "description": "Deletes the focused key, or the selected ones, after a confirmation. Empty turns it off.",
+    "group": "ui.kv",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.kv.shortcut.edit",
+    "kind": "string",
+    "default": "enter",
+    "title": "Edit key shortcut",
+    "description": "Opens the focused key in the editor. Empty turns it off.",
+    "group": "ui.kv",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.kv.shortcut.expire",
+    "kind": "string",
+    "default": "t",
+    "title": "Set expiry shortcut",
+    "description": "Opens Set expiry for the focused key. Empty turns it off.",
+    "group": "ui.kv",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
     "key": "ui.layout.panel_width",
     "kind": "int",
     "default": 440,
@@ -6079,6 +6360,23 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 1000,
     "max": 120000,
     "step": 500,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.mock.kv_interval",
+    "kind": "duration",
+    "default": 15000,
+    "title": "Demo data: key-value samples",
+    "description": "How often the in-browser demo backend writes a few keys and publishes a key-value store's live totals (the server uses kv.metrics.interval).",
+    "group": "ui.mock",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 600000,
+    "step": 1000,
     "unit": "ms",
     "client": true,
     "advanced": true

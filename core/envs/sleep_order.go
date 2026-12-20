@@ -37,7 +37,7 @@ func StartOrder(doc *domain.Document) []string {
 	}
 	var ids []string
 	for id, r := range doc.Resources {
-		if r.Kind == domain.KindVolume || r.Kind == domain.KindBucket || r.Kind == domain.KindQueue {
+		if r.Kind == domain.KindVolume || r.Kind == domain.KindBucket || r.Kind == domain.KindQueue || r.Kind == domain.KindKV {
 			continue
 		}
 		depth(id, map[string]bool{})

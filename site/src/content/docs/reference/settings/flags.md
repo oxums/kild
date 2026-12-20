@@ -87,6 +87,19 @@ Suggestions to lower or raise memory and CPU limits, change replicas or sleep wh
 | Scopes | instance, project |
 | Environment | `KILD_FLAGS_INSIGHT` |
 
+### `flags.kv`
+
+**Key-value stores** · _visible to the dashboard_
+
+Key-value resources on the canvas: services read and write keys through the data API with a scoped token, with versions, compare-and-set, expiry, lists by prefix, watch, and a browser to edit them.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, project |
+| Environment | `KILD_FLAGS_KV` |
+
 ### `flags.queues`
 
 **Queues** · _visible to the dashboard_

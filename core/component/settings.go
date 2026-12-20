@@ -80,4 +80,5 @@ var Supported = map[string][]string{
 	"dns":        {"1.0"}, // P3b DNS providers (dns/*, D201)
 	"chat":       {"1.0"}, // P3b chat platforms (chat/*, D209, D259)
 	"queue":      {"1.0"}, // P3b queue stores (q/*, D207, D251)
+	"kv":         {"1.0"}, // P3b key-value stores (kv/*, D207, D271)
 }

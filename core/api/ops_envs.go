@@ -26,7 +26,7 @@ type NewServiceInput struct {
 	EnvironmentID string              `json:"environmentId,omitempty" doc:"Ignored: the path names the environment."`
 	Name          string              `json:"name" minLength:"1" maxLength:"100"`
 	Hostname      string              `json:"hostname,omitempty" doc:"DNS label; empty: derived from the name, and kept in step with it."`
-	Kind          domain.ResourceKind `json:"kind" enum:"service,function,database,bucket,volume,sandbox,cron,static,queue"`
+	Kind          domain.ResourceKind `json:"kind" enum:"service,function,database,bucket,volume,sandbox,cron,static,queue,kv"`
 	Icon          *domain.Icon        `json:"icon,omitempty"`
 	Source        *SourceView         `json:"source,omitempty"`
 	Config        map[string]any      `json:"config,omitempty" doc:"Default: the kind's schema defaults."`

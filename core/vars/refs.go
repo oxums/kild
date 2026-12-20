@@ -412,6 +412,10 @@ var PlatformDefs = []PlatformVar{
 	{Name: "QUEUE_URL", Description: "The queue's data API address: POST /messages, /pull, /ack"},
 	{Name: "QUEUE_TOKEN", Description: "A token that may publish to and consume from the queue", Secret: true},
 	{Name: "QUEUE_PUBLISH_TOKEN", Description: "A token that may only publish to the queue", Secret: true},
+	// A key-value store's own values (D207, D271).
+	{Name: "KV_URL", Description: "The key-value store's data API address: GET and PUT /keys/{key}"},
+	{Name: "KV_TOKEN", Description: "A token that may read and write the store's keys", Secret: true},
+	{Name: "KV_READ_TOKEN", Description: "A token that may only read the store's keys", Secret: true},
 }
 
 // Platform is what the platform values of one resource are computed from.
@@ -503,7 +507,8 @@ func PlatformVars(p Platform) []PlatformVar {
 var kindValues sync.Map // domain.ResourceKind → func(Platform) map[string]string
 
 // SetKindValues adds platform values to every resource of kind k, computed by
-// f (a queue's QUEUE_URL and tokens, set by the queues feature at startup).
+// f (a queue's QUEUE_URL and tokens, a key-value store's KV_URL and tokens,
+// set by their features at startup).
 // Only names listed in PlatformDefs are kept.
 func SetKindValues(k domain.ResourceKind, f func(Platform) map[string]string) { kindValues.Store(k, f) }
 

@@ -245,6 +245,24 @@ func (m *Manager) Read(ctx context.Context, project, name string, fn func(q Quer
 	return err
 }
 
+// Snapshot runs fn in one read-only transaction: every query in it sees the
+// file as it was when the first one ran (WAL snapshot isolation), whatever
+// is written meanwhile. Key-value exports and batch reads use it (D271).
+// Keep it short when the file is busy: a long snapshot holds back checkpoints.
+func (m *Manager) Snapshot(ctx context.Context, project, name string, fn func(q Querier) error) error {
+	f, err := m.acquire(ctx, project, name)
+	if err != nil {
+		return err
+	}
+	defer m.release(f)
+	tx, err := f.r.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return m.classify(f, err)
+	}
+	defer func() { _ = tx.Rollback() }() // read only: nothing to keep
+	return m.classify(f, fn(tx))
+}
+
 // Backup copies a consistent snapshot of the file to dest (which must not
 // exist) with VACUUM INTO, queued like a write so it sees every write before it.
 func (m *Manager) Backup(ctx context.Context, project, name, dest string) error {

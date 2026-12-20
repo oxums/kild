@@ -23,6 +23,7 @@ import (
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/functions"
+	"github.com/lu2000luk/kild/core/kvs"
 	"github.com/lu2000luk/kild/core/queues"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/vars"
@@ -39,6 +40,7 @@ type queuesState struct {
 	svc  *queues.Service
 	data *dataapi.Server
 	root dataapi.Key // the instance root signing key, loaded at Start; zero until then
+	kv   *kvs.Service // key-value resources on the same data API (ops_kv.go, D271)
 }
 
 var queueSchema = mustJSON(map[string]any{
@@ -116,6 +118,7 @@ func (s *Server) registerQueueResources() {
 		s.jobs.Handle(queues.JobMove, q.svc.MoveJob)
 	}
 	s.registerQueueResourceAPI()
+	s.registerKVResources(q, conn)
 }
 
 // startQueueResources loads the signing key and runs reconcile, metrics and push.
@@ -131,6 +134,7 @@ func (s *Server) startQueueResources(ctx context.Context) {
 	}
 	s.wg.Add(1)
 	go func() { defer s.wg.Done(); s.qr.svc.Run(ctx) }()
+	s.startKVResources(ctx)
 }
 
 // dataHandler is the data API when path is under it.
@@ -688,62 +692,11 @@ func (s *Server) registerQueueResourceAPI() {
 				return nil, problem(http.StatusBadRequest, "confirm_required", "Confirm the rotation",
 					fmt.Sprintf("Rotating revokes every token of %s at once. Type the queue's name to confirm: \"confirm\": %q.", q.Name, q.Name))
 			}
-			out := QueueRotation{Redeployed: []string{}, Connected: []string{}}
-			err = s.st.Tx(ctx, func(tx store.Tx) error {
-				rev, err := tx.GetRevision(ctx, e.ID, 0)
-				if err != nil {
-					return err
-				}
-				doc := rev.Document
-				r := doc.Resources[q.ID]
-				if r == nil {
-					return fmt.Errorf("queue %s: %w", q.ID, store.ErrNotFound)
-				}
-				var sp map[string]any
-				if err := json.Unmarshal(r.Spec, &sp); err != nil || sp == nil {
-					sp = map[string]any{}
-				}
-				cfg, _ := sp["config"].(map[string]any)
-				if cfg == nil {
-					cfg = map[string]any{}
-				}
-				out.Generation = queues.ConfigOf(r).TokenGeneration + 1
-				cfg["tokenGeneration"] = out.Generation
-				sp["config"] = cfg
-				nr := *r
-				if nr.Spec, err = json.Marshal(sp); err != nil {
-					return err
-				}
-				doc.Resources[q.ID] = &nr
-				nrev, err := tx.AppendRevision(ctx, e.ID, rev.Number, doc, "Rotated the tokens of queue "+q.Name)
-				if err != nil {
-					return err
-				}
-				refs := vars.NewResolver(doc)
-				for id, sr := range doc.Resources {
-					if sr == nil || !deployable(sr.Kind) {
-						continue
-					}
-					for _, ref := range refs.References(id) {
-						if ref != q.ID {
-							continue
-						}
-						out.Connected = append(out.Connected, sr.Name)
-						if in.Body.Redeploy {
-							if _, err := s.createDeployment(ctx, tx, e, nrev.Number, doc, id, "Queue "+q.Name+" rotated its tokens: redeploy"); err != nil {
-								return err
-							}
-							out.Redeployed = append(out.Redeployed, sr.Name)
-						}
-						break
-					}
-				}
-				return audit.Record(ctx, tx, audit.Entry{Action: "queue.tokens_rotated", TargetKind: "queue", TargetID: q.ID, TargetName: q.Name, WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID,
-					Meta: map[string]any{"generation": out.Generation, "redeployed": out.Redeployed}})
-			})
+			r, err := s.rotateDataTokens(ctx, e, pr, q.ID, "queue", "queue "+q.Name, in.Body.Redeploy)
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			out := QueueRotation(r)
 			return &struct{ Body QueueRotation }{out}, nil
 		})
 }

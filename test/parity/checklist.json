@@ -1678,6 +1678,16 @@
       "go": "TestQueuesPushAndTrigger"
     },
     {
+      "id": "kv.write-and-read",
+      "title": "Key-value stores: a service and a function reference one store's URL and tokens (sealed in previews), what the service writes through the data API the function's read-only token reads back, a write with a stale version is refused (412), the read token never writes, and a token never opens another store",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P3",
+      "area": "kv",
+      "status": "active",
+      "issue": "P3b wave 4",
+      "go": "TestKVServiceWritesFunctionReads"
+    },
+    {
       "id": "chat.approve-deploy",
       "title": "Chat: a chat user links to their Kild account with /kild link and a one-time link, a channel subscribes to a project, a gated deployment shows up in it as one message with an Approve button, and pressing it on the fake platform approves the deployment as the linked user",
       "row": "API and tokens, webhooks",

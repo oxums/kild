@@ -6756,7 +6756,7 @@ export type IaCResource = {
      */
     group?: string;
     icon?: Icon;
-    kind: 'service' | 'function' | 'database' | 'bucket' | 'volume' | 'sandbox' | 'cron' | 'static' | 'queue';
+    kind: 'service' | 'function' | 'database' | 'bucket' | 'volume' | 'sandbox' | 'cron' | 'static' | 'queue' | 'kv';
     /**
      * Display name. Default: the key.
      */
@@ -7457,6 +7457,151 @@ export type Item = {
     time: string;
 };
 
+export type KvCapabilitiesView = {
+    cas: boolean;
+    /**
+     * Lists come in key order, each key once (kv/builtin).
+     */
+    orderedList: boolean;
+    /**
+     * An export reads one consistent snapshot.
+     */
+    snapshotExport: boolean;
+    watch: boolean;
+};
+
+export type KvConnection = {
+    /**
+     * May only read (KV_READ_TOKEN).
+     */
+    readToken: string;
+    /**
+     * May read and write (KV_TOKEN).
+     */
+    token: string;
+    url: string;
+};
+
+export type KvCount = {
+    count: number;
+};
+
+export type KvKeyPage = {
+    items: Array<KvKeyView> | null;
+    /**
+     * Pass as cursor for the next page; absent on the last.
+     */
+    next?: string;
+};
+
+export type KvKeyView = {
+    contentType: string;
+    expiresAt?: string;
+    key: string;
+    ns: string;
+    /**
+     * The start of a text or JSON value (preview characters).
+     */
+    preview?: string;
+    size: number;
+    version: number;
+};
+
+export type KvNamespaceView = {
+    keys: number;
+    name: string;
+};
+
+export type KvRotation = {
+    /**
+     * Services that reference the store; until redeployed they get 401.
+     */
+    connected: Array<string> | null;
+    generation: number;
+    /**
+     * Services redeployed with the new token.
+     */
+    redeployed: Array<string> | null;
+};
+
+export type KvSettingsView = {
+    bulkMax: number;
+    defaultTtlMs: number;
+    keyMaxBytes: number;
+    listMax: number;
+    valueMaxBytes: number;
+};
+
+export type KvStatsView = {
+    at: string;
+    /**
+     * Including expired keys the sweeper has not removed yet.
+     */
+    keys: number;
+    keysKnown: boolean;
+    /**
+     * 0: the store cannot tell.
+     */
+    sizeBytes: number;
+    version: number;
+};
+
+export type KvValueView = {
+    contentType: string;
+    /**
+     * The value as base64, otherwise.
+     */
+    data?: string;
+    expiresAt?: string;
+    key: string;
+    ns: string;
+    size: number;
+    /**
+     * The value, when it is text.
+     */
+    text?: string;
+    /**
+     * The value, when it is JSON.
+     */
+    value?: unknown;
+    version: number;
+};
+
+export type KvView = {
+    capabilities: KvCapabilitiesView;
+    environmentId: string;
+    /**
+     * How long its keys are kept after it is deleted (kv.delete_grace).
+     */
+    graceMs: number;
+    id: string;
+    name: string;
+    /**
+     * "" (the default) first; empty when the store cannot tell.
+     */
+    namespaces: Array<KvNamespaceView> | null;
+    /**
+     * Why its storage is not ready, and what to do.
+     */
+    problem?: string;
+    settings: KvSettingsView;
+    stats: KvStatsView;
+    /**
+     * builtin, or the kv* component instance that keeps its keys.
+     */
+    store: string;
+    tokenGeneration: number;
+    /**
+     * The data API address services use (KV_URL).
+     */
+    url: string;
+};
+
+export type KvWritten = {
+    expiresAt?: string;
+    version: number;
+};
+
 export type KeyInBody = {
     /**
      * Your API key for this provider. Stored sealed, never shown again or logged.
@@ -7555,6 +7700,79 @@ export type KildServing = {
      * server.public_url in effect; empty: links use the address a request came to.
      */
     publicUrl: string;
+};
+
+export type KvClearInBody = {
+    /**
+     * The store's name: clearing cannot be undone.
+     */
+    confirm: string;
+    /**
+     * The namespace to empty; "" is the default one.
+     */
+    ns: string;
+};
+
+export type KvDeleteInBody = {
+    /**
+     * Only with one key: delete it only if still at this version.
+     */
+    ifVersion?: number;
+    keys: Array<string> | null;
+    ns?: string;
+};
+
+export type KvExpireInBody = {
+    key: string;
+    ns?: string;
+    /**
+     * Expire after this; 0: never.
+     */
+    ttlMs: number;
+};
+
+export type KvPutInBody = {
+    /**
+     * Empty: application/json when text is JSON, text/plain for other text, application/octet-stream for data.
+     */
+    contentType?: string;
+    /**
+     * The value as base64 bytes.
+     */
+    data?: string;
+    /**
+     * Only if the key does not exist.
+     */
+    ifAbsent?: boolean;
+    /**
+     * Only if the key is still at this version (someone else may have changed it).
+     */
+    ifVersion?: number;
+    /**
+     * Keep the key's current expiry.
+     */
+    keepTtl?: boolean;
+    key: string;
+    ns?: string;
+    /**
+     * The value as text.
+     */
+    text?: string;
+    /**
+     * Expire after this; 0: never (or the store's default expiry).
+     */
+    ttlMs?: number;
+};
+
+export type KvRotateInBody = {
+    /**
+     * The store's name: every token it has stops working at once.
+     */
+    confirm: string;
+    /**
+     * Redeploy the services that reference it, so they get the new token.
+     */
+    redeploy?: boolean;
 };
 
 export type LayoutInBody = {
@@ -8466,7 +8684,7 @@ export type NewServiceInput = {
      */
     hostname?: string;
     icon?: Icon;
-    kind: 'service' | 'function' | 'database' | 'bucket' | 'volume' | 'sandbox' | 'cron' | 'static' | 'queue';
+    kind: 'service' | 'function' | 'database' | 'bucket' | 'volume' | 'sandbox' | 'cron' | 'static' | 'queue' | 'kv';
     name: string;
     position?: Position;
     source?: SourceView;
@@ -26322,6 +26540,325 @@ export type RevokeInviteResponses = {
 };
 
 export type RevokeInviteResponse = RevokeInviteResponses[keyof RevokeInviteResponses];
+
+export type GetKvData = {
+    body?: never;
+    path: {
+        /**
+         * The key-value store's resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/kv/{id}';
+};
+
+export type GetKvErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetKvError = GetKvErrors[keyof GetKvErrors];
+
+export type GetKvResponses = {
+    /**
+     * OK
+     */
+    200: KvView;
+};
+
+export type GetKvResponse = GetKvResponses[keyof GetKvResponses];
+
+export type ClearKvNamespaceData = {
+    body: KvClearInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/kv/{id}/clear';
+};
+
+export type ClearKvNamespaceErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ClearKvNamespaceError = ClearKvNamespaceErrors[keyof ClearKvNamespaceErrors];
+
+export type ClearKvNamespaceResponses = {
+    /**
+     * OK
+     */
+    200: KvCount;
+};
+
+export type ClearKvNamespaceResponse = ClearKvNamespaceResponses[keyof ClearKvNamespaceResponses];
+
+export type KvConnectionData = {
+    body?: never;
+    path: {
+        /**
+         * The key-value store's resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/kv/{id}/connection';
+};
+
+export type KvConnectionErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type KvConnectionError = KvConnectionErrors[keyof KvConnectionErrors];
+
+export type KvConnectionResponses = {
+    /**
+     * OK
+     */
+    200: KvConnection;
+};
+
+export type KvConnectionResponse = KvConnectionResponses[keyof KvConnectionResponses];
+
+export type DeleteKvKeysData = {
+    body: KvDeleteInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/kv/{id}/delete';
+};
+
+export type DeleteKvKeysErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteKvKeysError = DeleteKvKeysErrors[keyof DeleteKvKeysErrors];
+
+export type DeleteKvKeysResponses = {
+    /**
+     * OK
+     */
+    200: KvCount;
+};
+
+export type DeleteKvKeysResponse = DeleteKvKeysResponses[keyof DeleteKvKeysResponses];
+
+export type ExpireKvKeyData = {
+    body: KvExpireInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/kv/{id}/expire';
+};
+
+export type ExpireKvKeyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ExpireKvKeyError = ExpireKvKeyErrors[keyof ExpireKvKeyErrors];
+
+export type ExpireKvKeyResponses = {
+    /**
+     * OK
+     */
+    200: KvWritten;
+};
+
+export type ExpireKvKeyResponse = ExpireKvKeyResponses[keyof ExpireKvKeyResponses];
+
+export type ExportKvData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        ns?: string;
+    };
+    url: '/v1/kv/{id}/export';
+};
+
+export type ExportKvResponses = {
+    /**
+     * The keys
+     */
+    200: string;
+};
+
+export type ExportKvResponse = ExportKvResponses[keyof ExportKvResponses];
+
+export type ImportKvData = {
+    body?: string;
+    path: {
+        id: string;
+    };
+    query?: {
+        ns?: string;
+    };
+    url: '/v1/kv/{id}/import';
+};
+
+export type ImportKvResponses = {
+    /**
+     * What was written
+     */
+    200: {
+        count?: number;
+        skipped?: Array<{
+            line?: number;
+            reason?: string;
+        }>;
+    };
+};
+
+export type ImportKvResponse = ImportKvResponses[keyof ImportKvResponses];
+
+export type ListKvKeysData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * The namespace; empty: the default one.
+         */
+        ns?: string;
+        /**
+         * Only keys that start with this (literally).
+         */
+        prefix?: string;
+        /**
+         * The next cursor of the previous page.
+         */
+        cursor?: string;
+        /**
+         * 0: 50; at most kv.list.max.
+         */
+        limit?: number;
+        /**
+         * Characters of each text or JSON value to include; 0: none (values are not read).
+         */
+        preview?: number;
+    };
+    url: '/v1/kv/{id}/keys';
+};
+
+export type ListKvKeysErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListKvKeysError = ListKvKeysErrors[keyof ListKvKeysErrors];
+
+export type ListKvKeysResponses = {
+    /**
+     * OK
+     */
+    200: KvKeyPage;
+};
+
+export type ListKvKeysResponse = ListKvKeysResponses[keyof ListKvKeysResponses];
+
+export type RotateKvTokensData = {
+    body: KvRotateInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/kv/{id}/rotate';
+};
+
+export type RotateKvTokensErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RotateKvTokensError = RotateKvTokensErrors[keyof RotateKvTokensErrors];
+
+export type RotateKvTokensResponses = {
+    /**
+     * OK
+     */
+    200: KvRotation;
+};
+
+export type RotateKvTokensResponse = RotateKvTokensResponses[keyof RotateKvTokensResponses];
+
+export type GetKvValueData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query: {
+        ns?: string;
+        key: string;
+    };
+    url: '/v1/kv/{id}/value';
+};
+
+export type GetKvValueErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetKvValueError = GetKvValueErrors[keyof GetKvValueErrors];
+
+export type GetKvValueResponses = {
+    /**
+     * OK
+     */
+    200: KvValueView;
+};
+
+export type GetKvValueResponse = GetKvValueResponses[keyof GetKvValueResponses];
+
+export type PutKvValueData = {
+    body: KvPutInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/kv/{id}/value';
+};
+
+export type PutKvValueErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PutKvValueError = PutKvValueErrors[keyof PutKvValueErrors];
+
+export type PutKvValueResponses = {
+    /**
+     * OK
+     */
+    200: KvWritten;
+};
+
+export type PutKvValueResponse = PutKvValueResponses[keyof PutKvValueResponses];
 
 export type LiveSocketData = {
     body?: never;

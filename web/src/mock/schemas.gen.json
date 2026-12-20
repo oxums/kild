@@ -697,6 +697,58 @@
       }
     }
   },
+  "kv": {
+    "properties": {
+      "defaultTtl": {
+        "default": 0,
+        "description": "A key written without a ttl expires after this. 0: keys never expire unless a write says so.",
+        "maximum": 315360000000,
+        "minimum": 0,
+        "title": "Default expiry",
+        "type": "integer",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "group": "Keys",
+          "widget": "duration"
+        }
+      },
+      "tokenGeneration": {
+        "default": 0,
+        "description": "Bumped by Rotate tokens: tokens of an older generation are refused.",
+        "minimum": 0,
+        "title": "Token generation",
+        "type": "integer",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "hidden": true
+        }
+      },
+      "valueMaxBytes": {
+        "default": 0,
+        "description": "Bigger values are refused (413). 0: kv.value.max_bytes (1 MiB).",
+        "maximum": 67108864,
+        "minimum": 0,
+        "title": "Largest value",
+        "type": "integer",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "group": "Keys",
+          "widget": "bytes"
+        }
+      }
+    },
+    "type": "object",
+    "x-ui": {
+      "groups": {
+        "Keys": {
+          "description": "Limits and defaults of the keys services write.",
+          "docs": "20-service-settings.md#key-value-stores",
+          "icon": "key-round",
+          "order": 1
+        }
+      }
+    }
+  },
   "service": {
     "properties": {
       "analytics": {

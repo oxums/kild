@@ -635,7 +635,7 @@ func checkDependsOn(draft *domain.Document, id string, deps []domain.Dependency)
 			errs = append(errs, "a service cannot depend on itself")
 		case t == nil:
 			errs = append(errs, d.Service+" is not in this environment")
-		case t.Kind == domain.KindVolume || t.Kind == domain.KindBucket || t.Kind == domain.KindQueue:
+		case t.Kind == domain.KindVolume || t.Kind == domain.KindBucket || t.Kind == domain.KindQueue || t.Kind == domain.KindKV:
 			errs = append(errs, "“"+t.Name+"” is a "+string(t.Kind)+"; only services, databases, functions and crons can be waited for")
 		}
 		if d.Condition != "" && d.Condition != domain.DependStarted && d.Condition != domain.DependHealthy && d.Condition != domain.DependCompleted {

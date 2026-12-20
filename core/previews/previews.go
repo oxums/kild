@@ -615,7 +615,7 @@ func (m *Manager) deployAll(ctx context.Context, tx store.Tx, proj *domain.Proje
 	title := fmt.Sprintf("PR #%d: %s", p.Number, p.Title)
 	for _, id := range ids {
 		r := doc.Resources[id]
-		if r.Kind == domain.KindVolume || r.Kind == domain.KindBucket || r.Kind == domain.KindQueue {
+		if r.Kind == domain.KindVolume || r.Kind == domain.KindBucket || r.Kind == domain.KindQueue || r.Kind == domain.KindKV {
 			continue
 		}
 		req := deploy.Request{Project: proj, Env: e, Doc: doc, Resource: id, Title: title, PRNumber: strconv.Itoa(p.Number), Author: p.Author}
@@ -1064,7 +1064,7 @@ func CommentBody(p *Preview, doc *domain.Document, latest map[string]*domain.Dep
 	}
 	ids := make([]string, 0, len(doc.Resources))
 	for id, r := range doc.Resources {
-		if r.Kind != domain.KindVolume && r.Kind != domain.KindBucket && r.Kind != domain.KindQueue {
+		if r.Kind != domain.KindVolume && r.Kind != domain.KindBucket && r.Kind != domain.KindQueue && r.Kind != domain.KindKV {
 			ids = append(ids, id)
 		}
 	}

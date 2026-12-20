@@ -1,0 +1,104 @@
+---
+title: Key-value stores
+description: Add a key-value store to the canvas and read and write keys from any service, with versions for compare-and-set, expiry, lists by prefix, namespaces and a live watch.
+sidebar:
+  order: 18
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A key-value store is a resource on the canvas, like a queue. Services read and write keys over HTTP with a token Kild gives them. Use one for sessions, caches, feature switches, rate-limit counters or small per-user state.
+
+Add one from the canvas: **Add key-value store** in its right-click menu, or pick **Key-value store** in the add picker. It needs nothing else: its keys are kept by Kild itself, in one file per store in the project's data directory. To keep them in Redis instead, install `kv/redis` and bind the store (or the whole environment) to it in the store's Settings, or set `kv.instance` for every store.
+
+A preview environment gets its own, empty store: it never sees the keys of the environment it came from.
+
+## Read and write from a service
+
+A store offers three values that services reference like any variable:
+
+| Value | What it is |
+|---|---|
+| `KV_URL` | The store's address in the data API, `https://<kild>/v1/data/kv/<id>` |
+| `KV_TOKEN` | A token that may read and write |
+| `KV_READ_TOKEN` | A token that may only read |
+
+Right-click a service, function or cron job and pick **Connect to key-value**: for a store named `sessions` it stages:
+
+```
+SESSIONS_KV_URL=${{ sessions.KV_URL }}
+SESSIONS_KV_TOKEN=${{ sessions.KV_TOKEN }}
+```
+
+The reference draws a wire on the canvas. Tokens are sealed: previews and the Variables tab never show them. The names follow one rule everywhere (a trailing `_kv` in the store's name is not doubled, so `cache_kv` gives `CACHE_KV_URL`).
+
+```sh
+curl -X PUT "$SESSIONS_KV_URL/keys/user/42?ttl=3600" \
+  -H "Authorization: Bearer $SESSIONS_KV_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Ada"}'
+
+curl "$SESSIONS_KV_URL/keys/user/42" -H "Authorization: Bearer $SESSIONS_KV_TOKEN"
+```
+
+Small clients for Go, TypeScript (`@kild/kv`) and Python are in `sdk/kv`. `KV.fromEnv("sessions")` reads the two variables above.
+
+| Request | What it does |
+|---|---|
+| `GET /keys/{key}` | The value as stored, with its `Content-Type`, `ETag: "<version>"` and `Kild-Expires-At` |
+| `PUT /keys/{key}?ttl=<seconds>` | Writes the body. `If-Match: "<version>"` writes only if nobody changed the key since; `If-None-Match: *` only if it does not exist; `Kild-Keep-Ttl: 1` keeps its expiry |
+| `DELETE /keys/{key}` | Deletes it (`If-Match` too); deleting a missing key is fine |
+| `GET /keys?prefix=&cursor=&limit=` | A page of keys starting with the prefix; `values=1` includes the values |
+| `POST /bulk/get` `{"keys": [...]}` | Several keys at once |
+| `POST /bulk` `{"ops": [...]}` | Up to `kv.bulk.max` puts and deletes, all or none |
+| `POST /incr/{key}` `{"delta": 1}` | Adds to a whole number, starting at 0 |
+| `POST /expire/{key}` `{"ttl": 60}` | Sets the expiry, or `0` so it never expires |
+| `GET /watch?prefix=` | Changes as server-sent events |
+| `GET` | Key count, size and version |
+
+Keys are up to `kv.key.max_bytes` (512) bytes of UTF-8. They travel in the URL, so encode each one (`encodeURIComponent`; `/` may stay as is) and avoid `.` and `..` segments, `//` and a leading `/`. `?ns=<name>` on any request picks a namespace inside the store, for instance one per tenant.
+
+## Versions and compare-and-set
+
+Every write moves the store's version forward, and each key carries the version of its last write. Read a key, change it, and write it back with `If-Match` set to the `ETag` you read: if someone else wrote it meanwhile, the answer is 412 `version_mismatch` with the key's `currentVersion`, and nothing was written. Read again and retry.
+
+```sh
+curl -X PUT "$SESSIONS_KV_URL/keys/cart/7" -H 'If-Match: "41"' ...
+```
+
+## Expiry
+
+A key written with `ttl` (or into a store with a **Default expiry**) disappears at that time: reads stop seeing it at once, and a sweep every `kv.sweep.interval` frees its space and tells watchers. `ttl` is whole seconds, at least 1.
+
+## Watch changes
+
+`GET /watch?prefix=config/` streams an event per change: `put`, `delete`, `expire` or `clear`, with the key and its version as the event id. The values are not in the events: read the keys you care about. A client that reconnects with `Last-Event-ID` (browsers and `sdk/kv` do it for you) gets every change it missed, as long as the store still keeps it (the last `kv.watch.buffer` changes). Older than that, the answer is 410 `too_old`: list the keys again and watch from the list's version. A reader too slow to keep up gets a `resync` event and the stream ends.
+
+<Aside type="note">
+Stores kept in Redis cannot watch (501 `no_watch`) and list keys in no particular order, possibly repeating one. Poll `GET` (its version moves on every write) instead of watching.
+</Aside>
+
+## The store's page
+
+The store's card shows its key count and size. Its page lists the keys by namespace and prefix with a preview, a countdown to each expiry and an editor for JSON, text and binary values. Saving sends the version you opened, so a change someone made meanwhile is shown instead of overwritten.
+
+Right-click a key for the fast actions: **Copy key**, **Copy value**, **Edit**, **Set expiry** and **Delete** (asks first). **Export keys** downloads every key as NDJSON from one consistent snapshot; **Import keys** reads the same file and is safe to run twice. **Clear namespace** and **Rotate tokens** ask for the store's name first.
+
+Deleting a store keeps its keys for `kv.delete_grace` (7 days), so undoing the delete brings them back.
+
+## Limits and errors
+
+The data API allows `dataapi.rate` requests a second per token and answers 429 with `Retry-After` above it. Every error says what happened and how to fix it:
+
+| Answer | Why | Fix |
+|---|---|---|
+| 400 `invalid_key` | The key breaks a rule; the answer names it | Rename the key, or encode it |
+| 401 `token_revoked` | The store's tokens were rotated | Redeploy the service so it gets the new token |
+| 403 `token_verb` | `KV_READ_TOKEN` tried to write | Use `KV_TOKEN` |
+| 409 `not_a_number` | Incr on a value that is not a whole number | Write a number first, or use another key |
+| 412 `version_mismatch` | Someone else wrote the key first | Read it again, then retry |
+| 413 `value_too_large` | The value is over the store's **Largest value** | Keep large values in a bucket, or raise the limit |
+| 507 `kv_full` | The store's file reached `kv.file.max_bytes` | Delete keys or set expiries, or raise the limit |
+| 503 `store_unavailable` | Redis or the store's file cannot be reached | The answer names the store and what failed |
+
+Turn key-value stores off for the whole server with `kild config set flags.kv false`.

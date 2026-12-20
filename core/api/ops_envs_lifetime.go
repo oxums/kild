@@ -382,7 +382,7 @@ func (s *Server) lifetimeView(ctx context.Context, e *domain.Environment) (*Life
 		return nil, err
 	}
 	for id, r := range head.Document.Resources {
-		data := r.Kind == domain.KindDatabase || r.Kind == domain.KindVolume || r.Kind == domain.KindBucket || r.Kind == domain.KindQueue
+		data := r.Kind == domain.KindDatabase || r.Kind == domain.KindVolume || r.Kind == domain.KindBucket || r.Kind == domain.KindQueue || r.Kind == domain.KindKV
 		v.Deletes = append(v.Deletes, DeleteItem{ID: id, Name: r.Name, Kind: string(r.Kind), Data: data})
 	}
 	sort.Slice(v.Deletes, func(i, j int) bool {

@@ -38,6 +38,7 @@ func TestFakesAsProcesses(t *testing.T) {
 		{"dns", "dns/fake", "plugins/dns/fake/cmd/dns-fake", "^component/|restart", nil},
 		{"chat", "chat/fake", "plugins/chat/fake/cmd/chat-fake", "^component/|restart", nil},
 		{"queue", "q/fake", "plugins/queue/fake/cmd/q-fake", "^component/|restart", nil},
+		{"kv", "kv/fake", "plugins/kv/fake/cmd/kv-fake", "^component/|restart", nil},
 	}
 	dir := t.TempDir()
 	for _, f := range fakes {

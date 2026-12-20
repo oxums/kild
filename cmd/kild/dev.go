@@ -37,6 +37,7 @@ var devFakes = []struct {
 	{"dns/fake", "Fake DNS", nil},
 	{"chat/fake", "Fake chat", nil},
 	{"q/fake", "Fake queues", nil},
+	{"kv/fake", "Fake key-value", nil},
 }
 
 func init() {

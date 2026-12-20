@@ -37,6 +37,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -133,7 +134,7 @@ func New(o Options) *Server {
 	}
 	s := &Server{o: o, mux: http.NewServeMux(), buckets: map[string]*bucket{}}
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		Problem(w, http.StatusNotFound, "not_found", "No such data endpoint", fmt.Sprintf("%s %s is not part of the data API. Queues: POST /v1/data/queues/{id}/messages, /pull, /ack, /nack, /extend.", r.Method, r.URL.Path))
+		Problem(w, http.StatusNotFound, "not_found", "No such data endpoint", fmt.Sprintf("%s %s is not part of the data API. Queues: POST /v1/data/queues/{id}/messages, /pull, /ack, /nack, /extend. Key-value: GET, PUT and DELETE /v1/data/kv/{id}/keys/{key}, GET /v1/data/kv/{id}/keys, POST /v1/data/kv/{id}/bulk.", r.Method, r.URL.Path))
 	})
 	return s
 }
@@ -157,8 +158,17 @@ func (s *Server) Handle(kind, method, path, verb string, h Handler) {
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { s.serve(w, r, kind, verb, h) })
 }
 
-// ServeHTTP serves every registered route.
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
+// ServeHTTP serves every registered route. A path that is not clean is
+// refused, not redirected: the mux would answer 301 to the cleaned path,
+// and a client following it with a PUT writes an empty value to another key.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if p := r.URL.EscapedPath(); p != path.Clean(p) && p != path.Clean(p)+"/" {
+		Problem(w, http.StatusBadRequest, "invalid_path", "Not a clean path",
+			fmt.Sprintf("%s has an empty segment (//) or a . or .. segment, which servers and proxies rewrite to another address. Key-value keys may not contain them: rename the key (for example replace // with /).", p))
+		return
+	}
+	s.mux.ServeHTTP(w, r)
+}
 
 // Problem writes an RFC 9457 problem document, the same shape as the rest of the API.
 func Problem(w http.ResponseWriter, status int, code, title, detail string) {
@@ -168,14 +178,14 @@ func Problem(w http.ResponseWriter, status int, code, title, detail string) {
 }
 
 // Kinds maps a route kind to its resource kind.
-var Kinds = map[string]domain.ResourceKind{"queues": domain.KindQueue}
+var Kinds = map[string]domain.ResourceKind{"queues": domain.KindQueue, "kv": domain.KindKV}
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request, kind, verb string, h Handler) {
 	tok, ok := bearer(r)
 	if !ok {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="kild-data"`)
 		Problem(w, http.StatusUnauthorized, "token_missing", "No resource token",
-			"Send the resource's token as Authorization: Bearer kdt_…. Connect the service to the resource on the canvas and Kild sets it in a variable (for a queue named orders: ORDERS_QUEUE_TOKEN).")
+			"Send the resource's token as Authorization: Bearer kdt_…. Connect the service to the resource on the canvas and Kild sets it in a variable (for a queue named orders: ORDERS_QUEUE_TOKEN; for a key-value store named sessions: SESSIONS_KV_TOKEN).")
 		return
 	}
 	t, err := Parse(tok)
@@ -221,7 +231,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, kind, verb string
 	}
 	if !slices.Contains(t.Verbs, verb) {
 		Problem(w, http.StatusForbidden, "token_verb", "The token may not do this",
-			fmt.Sprintf("This token may %s, not %s. Use the resource's full token (QUEUE_TOKEN of a queue; QUEUE_PUBLISH_TOKEN may only publish).", strings.Join(t.Verbs, " and "), verb))
+			fmt.Sprintf("This token may %s, not %s. Use the resource's full token (QUEUE_TOKEN of a queue, KV_TOKEN of a key-value store; QUEUE_PUBLISH_TOKEN may only publish, KV_READ_TOKEN only read).", strings.Join(t.Verbs, " and "), verb))
 		return
 	}
 	chain := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: res.Project}}

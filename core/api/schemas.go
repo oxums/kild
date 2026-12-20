@@ -255,6 +255,8 @@ func configSchemaFor(k domain.ResourceKind) json.RawMessage {
 		return staticSchema // ops_static.go (D208)
 	case domain.KindQueue:
 		return queueSchema // ops_queues.go
+	case domain.KindKV:
+		return kvSchema // ops_kv.go (D271)
 	}
 	return serviceSchema
 }
@@ -375,7 +377,7 @@ func defaultConfig(k domain.ResourceKind) map[string]any {
 }
 
 func deployable(k domain.ResourceKind) bool {
-	return k != domain.KindVolume && k != domain.KindBucket && k != domain.KindQueue
+	return k != domain.KindVolume && k != domain.KindBucket && k != domain.KindQueue && k != domain.KindKV
 }
 
 func mustJSON(v any) json.RawMessage {

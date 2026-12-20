@@ -389,6 +389,23 @@ How long a new deployment may take to become healthy when its healthcheckTimeout
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_HEALTH_TIMEOUT` |
 
+## deploy.image_gate
+
+### `deploy.image_gate.recheck`
+
+**Held for the image scan: re-check** · _advanced_
+
+How often a deployment held at Deploying for its image's scan (policy block) checks whether the scan finished.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5000` |
+| Unit | ms |
+| Range | 500 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_DEPLOY_IMAGE_GATE_RECHECK` |
+
 ## deploy.instance
 
 ### `deploy.instance.b`

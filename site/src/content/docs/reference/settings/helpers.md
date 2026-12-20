@@ -160,6 +160,45 @@ Refuse archive entries (and raw downloads without a pinned size) bigger than thi
 | Scopes | instance |
 | Environment | `KILD_HELPERS_EXTRACT_MAX_BYTES` |
 
+### `helpers.grype.sha256`
+
+**grype sha256 override** · _advanced_
+
+The sha256 of the file at the override URL (64 hex digits). Get it from the project's checksum file or run: sha256sum &lt;file>
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_GRYPE_SHA256` |
+
+### `helpers.grype.url`
+
+**grype download URL override** · _advanced_
+
+Download grype for this host from this URL (.tar.gz, .tgz, .zip, or the bare binary). Set version and sha256 too.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_GRYPE_URL` |
+
+### `helpers.grype.version`
+
+**grype version override** · _advanced_
+
+Use this version of grype instead of the pinned 0.124.0. Set url and sha256 too.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_GRYPE_VERSION` |
+
 ### `helpers.lock.poll`
 
 **Lock poll interval** · _advanced_
@@ -231,6 +270,45 @@ When a server rate limits (HTTP 429) and asks to wait up to this long, wait and 
 | Range | 0 – 3.6e+06 |
 | Scopes | instance |
 | Environment | `KILD_HELPERS_RETRY_AFTER_MAX` |
+
+### `helpers.syft.sha256`
+
+**syft sha256 override** · _advanced_
+
+The sha256 of the file at the override URL (64 hex digits). Get it from the project's checksum file or run: sha256sum &lt;file>
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_SYFT_SHA256` |
+
+### `helpers.syft.url`
+
+**syft download URL override** · _advanced_
+
+Download syft for this host from this URL (.tar.gz, .tgz, .zip, or the bare binary). Set version and sha256 too.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_SYFT_URL` |
+
+### `helpers.syft.version`
+
+**syft version override** · _advanced_
+
+Use this version of syft instead of the pinned 1.58.0. Set url and sha256 too.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_SYFT_VERSION` |
 
 ### `helpers.timeout.connect`
 

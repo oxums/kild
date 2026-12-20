@@ -67,6 +67,8 @@ Null body when it was never checked.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `baseNotified` | `string[]` |  | Base source: ref@digest pairs already announced (one notice each). |
+| `bases` | `BaseImage[]` |  | Base source: the base images followed, with the digests of the last build. |
 | `before` | `"none" \| "snapshot" \| "backup" \| "both"` | yes |  |
 | `changelog` | `string` |  | Release notes of the newest version, from its org.opencontainers.image.source or .url label. |
 | `changesetId` | `string` |  | The changeset a staged tag update waits in. |
@@ -92,7 +94,7 @@ Null body when it was never checked.
 | `resourceId` | `string` | yes |  |
 | `saved` | `Saved[]` | yes | Taken before the update in progress or the last one. |
 | `skipped` | `string[]` | yes | Versions never applied automatically (failed updates, or skipped by hand). The settings' skip list adds to it. |
-| `source` | `"image" \| "template"` | yes |  |
+| `source` | `"image" \| "template" \| "base"` | yes |  |
 | `status` | `"up-to-date" \| "available" \| "staged" \| "waiting" \| "preparing" \| "deploying" \| "soaking" \| "rolled-back" \| "failed" \| "skipped" \| "error" \| ""` | yes |  |
 | `target` | `string` |  | The version an update in progress applies. |
 | `targetImage` | `string` |  |  |
@@ -137,6 +139,8 @@ Any mode, outside the maintenance window, skipped versions too. Saves what the s
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `baseNotified` | `string[]` |  | Base source: ref@digest pairs already announced (one notice each). |
+| `bases` | `BaseImage[]` |  | Base source: the base images followed, with the digests of the last build. |
 | `before` | `"none" \| "snapshot" \| "backup" \| "both"` | yes |  |
 | `changelog` | `string` |  | Release notes of the newest version, from its org.opencontainers.image.source or .url label. |
 | `changesetId` | `string` |  | The changeset a staged tag update waits in. |
@@ -162,7 +166,7 @@ Any mode, outside the maintenance window, skipped versions too. Saves what the s
 | `resourceId` | `string` | yes |  |
 | `saved` | `Saved[]` | yes | Taken before the update in progress or the last one. |
 | `skipped` | `string[]` | yes | Versions never applied automatically (failed updates, or skipped by hand). The settings' skip list adds to it. |
-| `source` | `"image" \| "template"` | yes |  |
+| `source` | `"image" \| "template" \| "base"` | yes |  |
 | `status` | `"up-to-date" \| "available" \| "staged" \| "waiting" \| "preparing" \| "deploying" \| "soaking" \| "rolled-back" \| "failed" \| "skipped" \| "error" \| ""` | yes |  |
 | `target` | `string` |  | The version an update in progress applies. |
 | `targetImage` | `string` |  |  |
@@ -207,6 +211,8 @@ Reads the registry (one HEAD for the digest track, the tag list otherwise) or th
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `baseNotified` | `string[]` |  | Base source: ref@digest pairs already announced (one notice each). |
+| `bases` | `BaseImage[]` |  | Base source: the base images followed, with the digests of the last build. |
 | `before` | `"none" \| "snapshot" \| "backup" \| "both"` | yes |  |
 | `changelog` | `string` |  | Release notes of the newest version, from its org.opencontainers.image.source or .url label. |
 | `changesetId` | `string` |  | The changeset a staged tag update waits in. |
@@ -232,7 +238,7 @@ Reads the registry (one HEAD for the digest track, the tag list otherwise) or th
 | `resourceId` | `string` | yes |  |
 | `saved` | `Saved[]` | yes | Taken before the update in progress or the last one. |
 | `skipped` | `string[]` | yes | Versions never applied automatically (failed updates, or skipped by hand). The settings' skip list adds to it. |
-| `source` | `"image" \| "template"` | yes |  |
+| `source` | `"image" \| "template" \| "base"` | yes |  |
 | `status` | `"up-to-date" \| "available" \| "staged" \| "waiting" \| "preparing" \| "deploying" \| "soaking" \| "rolled-back" \| "failed" \| "skipped" \| "error" \| ""` | yes |  |
 | `target` | `string` |  | The version an update in progress applies. |
 | `targetImage` | `string` |  |  |
@@ -277,6 +283,8 @@ Dangerous: brings data back to how it was before the update. Backups restore thr
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `baseNotified` | `string[]` |  | Base source: ref@digest pairs already announced (one notice each). |
+| `bases` | `BaseImage[]` |  | Base source: the base images followed, with the digests of the last build. |
 | `before` | `"none" \| "snapshot" \| "backup" \| "both"` | yes |  |
 | `changelog` | `string` |  | Release notes of the newest version, from its org.opencontainers.image.source or .url label. |
 | `changesetId` | `string` |  | The changeset a staged tag update waits in. |
@@ -302,7 +310,7 @@ Dangerous: brings data back to how it was before the update. Backups restore thr
 | `resourceId` | `string` | yes |  |
 | `saved` | `Saved[]` | yes | Taken before the update in progress or the last one. |
 | `skipped` | `string[]` | yes | Versions never applied automatically (failed updates, or skipped by hand). The settings' skip list adds to it. |
-| `source` | `"image" \| "template"` | yes |  |
+| `source` | `"image" \| "template" \| "base"` | yes |  |
 | `status` | `"up-to-date" \| "available" \| "staged" \| "waiting" \| "preparing" \| "deploying" \| "soaking" \| "rolled-back" \| "failed" \| "skipped" \| "error" \| ""` | yes |  |
 | `target` | `string` |  | The version an update in progress applies. |
 | `targetImage` | `string` |  |  |
@@ -347,6 +355,8 @@ Puts the version (default: the newest) on the service's skip list and discards i
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `baseNotified` | `string[]` |  | Base source: ref@digest pairs already announced (one notice each). |
+| `bases` | `BaseImage[]` |  | Base source: the base images followed, with the digests of the last build. |
 | `before` | `"none" \| "snapshot" \| "backup" \| "both"` | yes |  |
 | `changelog` | `string` |  | Release notes of the newest version, from its org.opencontainers.image.source or .url label. |
 | `changesetId` | `string` |  | The changeset a staged tag update waits in. |
@@ -372,7 +382,7 @@ Puts the version (default: the newest) on the service's skip list and discards i
 | `resourceId` | `string` | yes |  |
 | `saved` | `Saved[]` | yes | Taken before the update in progress or the last one. |
 | `skipped` | `string[]` | yes | Versions never applied automatically (failed updates, or skipped by hand). The settings' skip list adds to it. |
-| `source` | `"image" \| "template"` | yes |  |
+| `source` | `"image" \| "template" \| "base"` | yes |  |
 | `status` | `"up-to-date" \| "available" \| "staged" \| "waiting" \| "preparing" \| "deploying" \| "soaking" \| "rolled-back" \| "failed" \| "skipped" \| "error" \| ""` | yes |  |
 | `target` | `string` |  | The version an update in progress applies. |
 | `targetImage` | `string` |  |  |
@@ -417,6 +427,8 @@ The next check (due at once) offers it again.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `baseNotified` | `string[]` |  | Base source: ref@digest pairs already announced (one notice each). |
+| `bases` | `BaseImage[]` |  | Base source: the base images followed, with the digests of the last build. |
 | `before` | `"none" \| "snapshot" \| "backup" \| "both"` | yes |  |
 | `changelog` | `string` |  | Release notes of the newest version, from its org.opencontainers.image.source or .url label. |
 | `changesetId` | `string` |  | The changeset a staged tag update waits in. |
@@ -442,7 +454,7 @@ The next check (due at once) offers it again.
 | `resourceId` | `string` | yes |  |
 | `saved` | `Saved[]` | yes | Taken before the update in progress or the last one. |
 | `skipped` | `string[]` | yes | Versions never applied automatically (failed updates, or skipped by hand). The settings' skip list adds to it. |
-| `source` | `"image" \| "template"` | yes |  |
+| `source` | `"image" \| "template" \| "base"` | yes |  |
 | `status` | `"up-to-date" \| "available" \| "staged" \| "waiting" \| "preparing" \| "deploying" \| "soaking" \| "rolled-back" \| "failed" \| "skipped" \| "error" \| ""` | yes |  |
 | `target` | `string` |  | The version an update in progress applies. |
 | `targetImage` | `string` |  |  |

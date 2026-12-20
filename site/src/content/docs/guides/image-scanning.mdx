@@ -1,0 +1,88 @@
+---
+title: Image scanning and base image watch
+description: Scan every built or pulled image for known vulnerabilities with Syft and Grype, warn or block deploys by severity, ignore findings with a reason and an expiry, export SBOMs, and get an update when a base image moves.
+sidebar:
+  order: 8
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Kild can scan the image of every deployment for known vulnerabilities. Scanning is **off by default** and downloads nothing until you turn it on or click Download.
+
+- After a build or a pull, Kild makes a bill of materials (SBOM) of the image with [Syft](https://github.com/anchore/syft) and matches it against [Grype](https://github.com/anchore/grype)'s vulnerability database.
+- Each image digest is scanned once, however many services run it. Every day the stored SBOMs of running images are matched again against a fresh database, without rescanning, and you are notified of new findings.
+- The deployment page has a **Security** tab, and a service card shows a red shield when its image has findings at or above the project's severity.
+
+## Turn it on
+
+1. Open **Settings › Image scanning** as an admin. It lists Syft, Grype and the vulnerability database, each with its state, version, size and date.
+2. Turn on `scan.enabled`. Kild downloads what is missing and the list shows the progress. You can also click **Download all**, or download each part on its own.
+
+From the CLI:
+
+```sh
+kild config set scan.enabled true
+kild scan tools list
+kild scan tools download --all
+```
+
+Syft and Grype are checked against pinned SHA-256 sums. The database is about 250 MB to download and a few GB unpacked: Kild checks the free disk space first (`scan.db.space_needed`) and keeps the old database until the new one is complete.
+
+<Aside type="caution">
+A scan that could not run (the tools are missing, no internet, the database is out of date) never fails a deploy. The Security tab then says **not scanned**, with what happened and how to fix it. It is never shown as clean.
+</Aside>
+
+Offline servers: point `helpers.mirror` at a mirror of the two programs and `scan.db.url` at a copy of the database listing.
+
+## The policy
+
+Each project chooses what a finding does, in **Settings › Image scanning** at the project scope:
+
+| `scan.policy` | What happens |
+|---|---|
+| `ignore` | Images are still scanned and the findings shown; nothing acts on them. |
+| `warn` (default) | The deploy goes ahead; the deployment log, the Security tab and the service card's shield show the findings. |
+| `block` | A deploy whose image has a finding at or above `scan.policy.severity` (default `high`) fails, naming the findings and how to fix them. |
+
+With `block`, a deployment waits for its scan for up to `scan.gate.timeout` (10 minutes), then follows `scan.gate.on_timeout` (`allow` by default). **A rollback is never blocked**: it always goes to the image you are rolling back to.
+
+## Ignore a finding
+
+In the Security tab, right-click a row (or use its ⋯ button) and choose **Ignore…**. An ignore needs a reason (not used, tolerable risk, inaccurate, fix started, no bandwidth) and an expiry; when it expires, the finding counts again. A project's ignores are listed in its settings, where **Stop ignoring** removes one.
+
+```sh
+kild scan ignores add CVE-2024-45491 --reason not_used --expires 90d --note "expat is never reached"
+kild scan ignores list
+kild scan ignores rm <id>
+```
+
+## Export an SBOM
+
+The Security tab's **Export** menu downloads the image's bill of materials as SPDX, CycloneDX or Syft JSON. Through the API: `GET /v1/images/{digest}/sbom?format=spdx|cyclonedx|syft`. From the CLI: `kild scan sbom <digest> --format cyclonedx -o sbom.json`.
+
+## Base image watch
+
+When a service is built from a Dockerfile, its build summary names the base image it started `FROM` and that image's digest. Kild then checks that reference every `updates.base.interval` (6 hours) with one registry HEAD request per distinct reference. When the tag points at a new digest, the service gets an update in the **Updates** page, labelled *base image*, and follows the service's update policy: notify (the default for base images), stage, or rebuild automatically.
+
+- A base pinned by digest (`FROM alpine@sha256:…`) never moves.
+- A failed rebuild puts that digest on the skip list, so it is not retried in a loop.
+- Turn the watch off with `updates.base.enabled`.
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| `scan.enabled` | off | Scan new images; turning it on downloads the tools. |
+| `scan.policy` | `warn` | `ignore`, `warn` or `block`, per project. |
+| `scan.policy.severity` | `high` | The lowest severity the policy acts on. |
+| `scan.concurrency` | 1 | Scans at a time. |
+| `scan.timeout` | 10m | One scan's time limit. |
+| `scan.memory.max` | 1 GiB | One scanner process's memory limit. |
+| `scan.image.max_bytes` | 10 GiB | Larger images are not scanned (and say so). |
+| `scan.report.max_findings` | 2000 | Findings kept per report; counts stay exact. |
+| `scan.db.interval` | 24h | How often the database is refreshed and running images re-matched. |
+| `scan.db.max_age_warn` | 7d | Warn when the database is older than this. |
+| `scan.gate.timeout` | 10m | How long a blocked project's deploy waits for its scan. |
+| `scan.gate.on_timeout` | `allow` | What a deploy does when its scan is late. |
+| `updates.base.enabled` | on | Watch the base images of built services. |
+| `updates.base.interval` | 6h | How often each base reference is checked. |

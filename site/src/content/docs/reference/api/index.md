@@ -63,6 +63,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Feature flags](/reference/api/feature-flags/) | 3 |
 | [Files](/reference/api/files/) | 10 |
 | [Functions](/reference/api/functions/) | 21 |
+| [Image scanning](/reference/api/image-scanning/) | 12 |
 | [Imports](/reference/api/imports/) | 2 |
 | [Infrastructure as code](/reference/api/infrastructure-as-code/) | 4 |
 | [Live](/reference/api/live/) | 3 |
@@ -100,4 +101,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Webhooks](/reference/api/webhooks/) | 16 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
 
-562 operations in all.
+574 operations in all.

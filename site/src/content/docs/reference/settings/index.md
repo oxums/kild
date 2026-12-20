@@ -28,7 +28,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`cronmon`](/reference/settings/cronmon/) | 9 |
 | [`dashboards`](/reference/settings/dashboards/) | 2 |
 | [`db`](/reference/settings/db/) | 12 |
-| [`deploy`](/reference/settings/deploy/) | 59 |
+| [`deploy`](/reference/settings/deploy/) | 60 |
 | [`docs`](/reference/settings/docs/) | 3 |
 | [`doctor`](/reference/settings/doctor/) | 13 |
 | [`egress`](/reference/settings/egress/) | 9 |
@@ -40,7 +40,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |
 | [`geoip`](/reference/settings/geoip/) | 6 |
-| [`helpers`](/reference/settings/helpers/) | 24 |
+| [`helpers`](/reference/settings/helpers/) | 30 |
 | [`iac`](/reference/settings/iac/) | 2 |
 | [`image`](/reference/settings/image/) | 3 |
 | [`imports`](/reference/settings/imports/) | 2 |
@@ -63,6 +63,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`runtime`](/reference/settings/runtime/) | 1 |
 | [`s3`](/reference/settings/s3/) | 34 |
 | [`sandbox`](/reference/settings/sandbox/) | 32 |
+| [`scan`](/reference/settings/scan/) | 18 |
 | [`server`](/reference/settings/server/) | 9 |
 | [`sources`](/reference/settings/sources/) | 5 |
 | [`sshgw`](/reference/settings/sshgw/) | 17 |
@@ -77,8 +78,9 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`terminal`](/reference/settings/terminal/) | 19 |
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 547 |
+| [`ui`](/reference/settings/ui/) | 550 |
 | [`update`](/reference/settings/update/) | 22 |
+| [`updates`](/reference/settings/updates/) | 2 |
 | [`vars`](/reference/settings/vars/) | 1 |
 | [`volumes`](/reference/settings/volumes/) | 7 |
 | [`webhooks`](/reference/settings/webhooks/) | 16 |

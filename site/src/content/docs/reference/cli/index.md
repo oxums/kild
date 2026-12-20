@@ -249,6 +249,19 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild sandbox pause`](/reference/cli/kild-sandbox-pause/) | Pause a sandbox (memory and files kept, nothing runs) |
 | [`kild sandbox resume`](/reference/cli/kild-sandbox-resume/) | Resume a paused sandbox |
 | [`kild sandbox shell`](/reference/cli/kild-sandbox-shell/) | Open a terminal in a sandbox (kild shell &lt;sandbox id>) |
+| [`kild scan`](/reference/cli/kild-scan/) | Image vulnerability scans, ignores, bills of materials and the scanner tools |
+| [`kild scan ignores`](/reference/cli/kild-scan-ignores/) | The linked project's ignored vulnerabilities |
+| [`kild scan ignores add`](/reference/cli/kild-scan-ignores-add/) | Ignore a vulnerability in the project until a date |
+| [`kild scan ignores list`](/reference/cli/kild-scan-ignores-list/) | List ignores, expired ones too |
+| [`kild scan ignores rm`](/reference/cli/kild-scan-ignores-rm/) | Stop ignoring (the id from kild scan ignores list) |
+| [`kild scan run`](/reference/cli/kild-scan-run/) | Scan a deployment's image again (a new bill of materials) |
+| [`kild scan sbom`](/reference/cli/kild-scan-sbom/) | Export an image's bill of materials (SPDX, CycloneDX or Syft JSON) |
+| [`kild scan show`](/reference/cli/kild-scan-show/) | A deployment's image scan, findings most severe first |
+| [`kild scan tools`](/reference/cli/kild-scan-tools/) | Syft, Grype and the vulnerability database: state, download, remove |
+| [`kild scan tools check`](/reference/cli/kild-scan-tools-check/) | Check a tool for updates |
+| [`kild scan tools download`](/reference/cli/kild-scan-tools-download/) | Download or update a tool (--all: every missing or outdated one) |
+| [`kild scan tools list`](/reference/cli/kild-scan-tools-list/) | Each tool's state |
+| [`kild scan tools remove`](/reference/cli/kild-scan-tools-remove/) | Delete a tool's files (asks first; --yes for scripts) |
 | [`kild schedule`](/reference/cli/kild-schedule/) | Apply your staged changes later |
 | [`kild schedule cancel`](/reference/cli/kild-schedule-cancel/) | Cancel scheduled changes (the draft stays) |
 | [`kild schedule list`](/reference/cli/kild-schedule-list/) | Scheduled changes of the linked environment |

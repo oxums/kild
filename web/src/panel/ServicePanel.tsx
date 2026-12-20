@@ -130,7 +130,7 @@ export function ServicePanel({
     return (
       <div className="flex h-full flex-col pt-4">
         {isPending ? (
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5">
             <Skeleton className="size-10 rounded-md" />
             <Skeleton className="h-8 w-40" />
           </div>
@@ -226,7 +226,7 @@ function Header({ envId, r, tab, onTabChange }: { envId: string; r: Resource; ta
   const setIcon = (icon: Icon | null) => void stage(envId, r.id, { icon: icon ?? { kind: "emoji", value: "" } }, "icon");
 
   return (
-    <header className="flex items-center gap-3" onContextMenu={menu}>
+    <header className="flex items-center gap-1.5" onContextMenu={menu}>
       <IconPicker value={r.icon} onChange={setIcon} open={picking} onOpenChange={setPicking}>
         <button
           type="button"

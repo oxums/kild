@@ -134,7 +134,9 @@ func TestUDPSessionLife(t *testing.T) {
 	_, _ = c.Write([]byte("x"))
 	deadline := time.Now().Add(3 * time.Second)
 	if runtime.GOOS == "linux" { // Linux reports the ICMP error on the connected socket; Go turns that off on Windows (SIO_UDP_CONNRESET)
-		for count() != 0 && time.Now().Before(deadline) {
+		// Wait for the refusal itself: before "x" is read there is no session either.
+		refused := func() bool { _, l4 := s.status("r"); return l4 != nil && l4.DialFailures > 0 }
+		for (!refused() || count() != 0) && time.Now().Before(deadline) {
 			time.Sleep(20 * time.Millisecond)
 		}
 		if n := count(); n != 0 {

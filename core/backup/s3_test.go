@@ -301,7 +301,11 @@ func TestS3MultipartRoundTripAndRanges(t *testing.T) {
 			n := inflight.Add(1)
 			for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
 			}
-			time.Sleep(20 * time.Millisecond)
+			// Hold each part until a second one is in flight (once), so the overlap
+			// never depends on how fast the client reads and hashes the next part.
+			for end := time.Now().Add(5 * time.Second); peak.Load() < 2 && time.Now().Before(end); {
+				time.Sleep(5 * time.Millisecond)
+			}
 			inflight.Add(-1)
 		}
 		return 0, "", "", false

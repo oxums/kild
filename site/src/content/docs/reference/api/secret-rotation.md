@@ -41,6 +41,14 @@ Operation id `rotate-variable` · token or session
 
 Makes a new value, switches it in a system changeset, redeploys every resource using it in dependency order, and retires the old value after rotation.grace. A failure before the switch changes nothing; after it, the old value is put back. Needs Edit and Deploy.
 
+### Parameters
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `id` | path | `string` | yes | The environment. |
+| `name` | path | `string` | yes | The variable. |
+| `resource` | query | `string` |  | The resource it belongs to; leave out for a shared variable. |
+
 ### Request body
 
 `application/json`
@@ -108,6 +116,9 @@ Operation id `remove-variable-rotation` · token or session
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
+| `id` | path | `string` | yes | The environment. |
+| `name` | path | `string` | yes | The variable. |
+| `resource` | query | `string` |  | The resource it belongs to; leave out for a shared variable. |
 | `confirm` | query | `boolean` |  |  |
 
 ### Responses
@@ -130,6 +141,14 @@ PUT /v1/environments/{id}/variables/{name}/rotation
 Operation id `set-variable-rotation` · token or session
 
 Goes into your draft like any edit: it applies with the next deploy. A hook rotator gets a signing secret the first time (or with regenerateSecret), returned once.
+
+### Parameters
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `id` | path | `string` | yes | The environment. |
+| `name` | path | `string` | yes | The variable. |
+| `resource` | query | `string` |  | The resource it belongs to; leave out for a shared variable. |
 
 ### Request body
 
@@ -170,6 +189,9 @@ Operation id `plan-variable-rotation` · token or session
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
+| `id` | path | `string` | yes | The environment. |
+| `name` | path | `string` | yes | The variable. |
+| `resource` | query | `string` |  | The resource it belongs to; leave out for a shared variable. |
 | `rotator` | query | `"random" \| "database" \| "hook" \| ""` |  | Plan for this rotator instead of the variable's own. |
 
 ### Responses
@@ -200,6 +222,9 @@ Operation id `list-variable-rotations` · token or session
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
+| `id` | path | `string` | yes | The environment. |
+| `name` | path | `string` | yes | The variable. |
+| `resource` | query | `string` |  | The resource it belongs to; leave out for a shared variable. |
 | `limit` | query | `integer (int64)` |  |  |
 
 ### Responses
@@ -275,6 +300,12 @@ POST /v1/rotations/{id}/cancel
 Operation id `cancel-rotation` · token or session
 
 Before the switch it is undone and nothing changes. During the redeploys the old value is put back. After them only retiring the old value is skipped (it stays valid; rotate again to retire it).
+
+### Parameters
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `id` | path | `string` | yes | The rotation. |
 
 ### Request body
 

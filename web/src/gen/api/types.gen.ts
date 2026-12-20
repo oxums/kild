@@ -22845,8 +22845,22 @@ export type ImportEnvResponse = ImportEnvResponses[keyof ImportEnvResponses];
 
 export type RotateVariableData = {
     body: RotateBody;
-    path?: never;
-    query?: never;
+    path: {
+        /**
+         * The environment.
+         */
+        id: string;
+        /**
+         * The variable.
+         */
+        name: string;
+    };
+    query?: {
+        /**
+         * The resource it belongs to; leave out for a shared variable.
+         */
+        resource?: string;
+    };
     url: '/v1/environments/{id}/variables/{name}/rotate';
 };
 
@@ -22870,8 +22884,21 @@ export type RotateVariableResponse = RotateVariableResponses[keyof RotateVariabl
 
 export type RemoveVariableRotationData = {
     body?: never;
-    path?: never;
+    path: {
+        /**
+         * The environment.
+         */
+        id: string;
+        /**
+         * The variable.
+         */
+        name: string;
+    };
     query?: {
+        /**
+         * The resource it belongs to; leave out for a shared variable.
+         */
+        resource?: string;
         confirm?: boolean;
     };
     url: '/v1/environments/{id}/variables/{name}/rotation';
@@ -22897,8 +22924,22 @@ export type RemoveVariableRotationResponse = RemoveVariableRotationResponses[key
 
 export type SetVariableRotationData = {
     body: RotationInput;
-    path?: never;
-    query?: never;
+    path: {
+        /**
+         * The environment.
+         */
+        id: string;
+        /**
+         * The variable.
+         */
+        name: string;
+    };
+    query?: {
+        /**
+         * The resource it belongs to; leave out for a shared variable.
+         */
+        resource?: string;
+    };
     url: '/v1/environments/{id}/variables/{name}/rotation';
 };
 
@@ -22922,8 +22963,21 @@ export type SetVariableRotationResponse = SetVariableRotationResponses[keyof Set
 
 export type PlanVariableRotationData = {
     body?: never;
-    path?: never;
+    path: {
+        /**
+         * The environment.
+         */
+        id: string;
+        /**
+         * The variable.
+         */
+        name: string;
+    };
     query?: {
+        /**
+         * The resource it belongs to; leave out for a shared variable.
+         */
+        resource?: string;
         /**
          * Plan for this rotator instead of the variable's own.
          */
@@ -22952,8 +23006,21 @@ export type PlanVariableRotationResponse = PlanVariableRotationResponses[keyof P
 
 export type ListVariableRotationsData = {
     body?: never;
-    path?: never;
+    path: {
+        /**
+         * The environment.
+         */
+        id: string;
+        /**
+         * The variable.
+         */
+        name: string;
+    };
     query?: {
+        /**
+         * The resource it belongs to; leave out for a shared variable.
+         */
+        resource?: string;
         limit?: number;
     };
     url: '/v1/environments/{id}/variables/{name}/rotations';
@@ -30855,7 +30922,12 @@ export type GetRotationResponse = GetRotationResponses[keyof GetRotationResponse
 
 export type CancelRotationData = {
     body: CancelRotationRequest;
-    path?: never;
+    path: {
+        /**
+         * The rotation.
+         */
+        id: string;
+    };
     query?: never;
     url: '/v1/rotations/{id}/cancel';
 };

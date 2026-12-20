@@ -4065,7 +4065,7 @@ export const rotateVariable = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Stage removing a variable's rotation settings and schedule
  */
-export const removeVariableRotation = <ThrowOnError extends boolean = false>(options?: Options<RemoveVariableRotationData, ThrowOnError>): RequestResult<RemoveVariableRotationResponses, RemoveVariableRotationErrors, ThrowOnError> => (options?.client ?? client).delete<RemoveVariableRotationResponses, RemoveVariableRotationErrors, ThrowOnError>({
+export const removeVariableRotation = <ThrowOnError extends boolean = false>(options: Options<RemoveVariableRotationData, ThrowOnError>): RequestResult<RemoveVariableRotationResponses, RemoveVariableRotationErrors, ThrowOnError> => (options.client ?? client).delete<RemoveVariableRotationResponses, RemoveVariableRotationErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'kild_session',
@@ -4097,7 +4097,7 @@ export const setVariableRotation = <ThrowOnError extends boolean = false>(option
 /**
  * What rotating a variable would redeploy, in which order, and what to know first
  */
-export const planVariableRotation = <ThrowOnError extends boolean = false>(options?: Options<PlanVariableRotationData, ThrowOnError>): RequestResult<PlanVariableRotationResponses, PlanVariableRotationErrors, ThrowOnError> => (options?.client ?? client).get<PlanVariableRotationResponses, PlanVariableRotationErrors, ThrowOnError>({
+export const planVariableRotation = <ThrowOnError extends boolean = false>(options: Options<PlanVariableRotationData, ThrowOnError>): RequestResult<PlanVariableRotationResponses, PlanVariableRotationErrors, ThrowOnError> => (options.client ?? client).get<PlanVariableRotationResponses, PlanVariableRotationErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'kild_session',
@@ -4110,7 +4110,7 @@ export const planVariableRotation = <ThrowOnError extends boolean = false>(optio
 /**
  * A variable's rotations, newest first
  */
-export const listVariableRotations = <ThrowOnError extends boolean = false>(options?: Options<ListVariableRotationsData, ThrowOnError>): RequestResult<ListVariableRotationsResponses, ListVariableRotationsErrors, ThrowOnError> => (options?.client ?? client).get<ListVariableRotationsResponses, ListVariableRotationsErrors, ThrowOnError>({
+export const listVariableRotations = <ThrowOnError extends boolean = false>(options: Options<ListVariableRotationsData, ThrowOnError>): RequestResult<ListVariableRotationsResponses, ListVariableRotationsErrors, ThrowOnError> => (options.client ?? client).get<ListVariableRotationsResponses, ListVariableRotationsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'kild_session',

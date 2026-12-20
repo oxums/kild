@@ -28,8 +28,18 @@ import (
 // The test binary doubles as the tailscale CLI (tailscaletest).
 func TestMain(m *testing.M) {
 	tailscaletest.Main()
+	// Set once, before any proxy goroutine: a test swaps testDst, never origDst.
+	origDst = func(c net.Conn) (netip.AddrPort, error) {
+		if f := testDst.Load(); f != nil {
+			return (*f)(c)
+		}
+		return originalDst(c)
+	}
 	os.Exit(m.Run())
 }
+
+// testDst replaces the original destination lookup while a test runs.
+var testDst atomic.Pointer[func(net.Conn) (netip.AddrPort, error)]
 
 // usingExit is a host whose Tailscale sends its traffic through "exit".
 func usingExit() tailscaletest.State {
@@ -86,13 +96,14 @@ func TestProxiesRedirectedConnections(t *testing.T) {
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = fmt.Fprint(w, "far side") }))
 	defer target.Close()
 	var direct atomic.Bool // read by the proxy's goroutines
-	origDst = func(c net.Conn) (netip.AddrPort, error) {
+	dst := func(c net.Conn) (netip.AddrPort, error) {
 		if direct.Load() {
 			return netip.ParseAddrPort(c.LocalAddr().String())
 		}
 		return netip.ParseAddrPort(strings.TrimPrefix(target.URL, "http://"))
 	}
-	defer func() { origDst = originalDst }()
+	testDst.Store(&dst)
+	defer testDst.Store(nil)
 	base := serveEgress(t, cfg(f.CLI, "exit"))
 	res, err := ensure(base, "p1")
 	if err != nil {

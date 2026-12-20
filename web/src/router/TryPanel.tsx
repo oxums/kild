@@ -24,7 +24,7 @@ function parseHeaders(s: string): Record<string, string> {
   return out;
 }
 
-const outcomeText = { service: "Reaches the service", block: "Blocked", redirect: "Redirected", respond: "Answered by the router" } as const;
+const outcomeText = { service: "Reaches the service", block: "Blocked", redirect: "Redirected", respond: "Answered by the router", rate_limit: "Rate limited", challenge: "Challenged" } as const;
 
 export function TryPanel({ resourceId, rules, onResult }: { resourceId: string; rules: Rule[]; onResult(r: TryResult | null): void }) {
   const startUrl = useSetting("ui.router.try_url");

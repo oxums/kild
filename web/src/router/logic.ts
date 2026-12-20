@@ -1,6 +1,7 @@
 // Pure helpers of the Router tab: words for rules, the flat condition model
 // the form edits, ids, reordering and the quick-add templates.
 import type { Action, ActionType, Cond, Field, Op, Rule } from "./api";
+import { describeChallenge, describeRate } from "./gate";
 
 export const terminal = (t: ActionType) => t === "block" || t === "redirect" || t === "respond";
 
@@ -12,6 +13,8 @@ export const actionLabel: Record<ActionType, string> = {
   headers: "Headers",
   cache: "Cache",
   route: "Route",
+  rate_limit: "Rate limit",
+  challenge: "Challenge",
 };
 
 export const fieldLabel: Record<Field, string> = {
@@ -108,6 +111,10 @@ export function describeAction(a: Action): string {
       return a.cache?.mode === "bypass" ? "Never cache" : `${a.cache?.mode === "cdn" ? "CDN caches" : "Cache"} ${ttlText(a.cache?.ttl ?? 0)}`;
     case "route":
       return "Send to another service";
+    case "rate_limit":
+      return describeRate(a);
+    case "challenge":
+      return describeChallenge(a);
   }
 }
 
@@ -206,6 +213,16 @@ export const templates: { label: string; description: string; rule: Omit<Rule, "
     },
   },
   {
+    label: "Rate limit sign-in",
+    description: "10 attempts a minute per address, then 429",
+    rule: { name: "Sign-in limit", when: { field: "path", op: "prefix", value: "/login" }, then: { type: "rate_limit", key: "ip", rate: 10, per: "minute", burst: 5, over: "reject" } },
+  },
+  {
+    label: "Challenge visitors",
+    description: "A quick human check before the site (Cap)",
+    rule: { name: "Human check", when: { field: "path", op: "prefix", value: "/api/", not: true }, then: { type: "challenge", mode: "auto" } },
+  },
+  {
     label: "Health check answer",
     description: "Respond 200 at /healthz without the app",
     rule: { name: "Health", when: { field: "path", op: "equals", value: "/healthz" }, then: { type: "respond", status: 200, body: "ok" } },
@@ -234,6 +251,10 @@ export function actionDefaults(t: ActionType, prev: Action): Action {
       return { type: t, cache: { mode: "set", ttl: 3600 } };
     case "route":
       return { type: t, service: prev.service ?? "" };
+    case "rate_limit":
+      return { type: t, key: "ip", rate: 100, per: "minute", burst: 20, over: "reject" };
+    case "challenge":
+      return { type: t, mode: "auto" };
   }
 }
 

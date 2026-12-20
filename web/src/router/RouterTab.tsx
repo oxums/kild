@@ -33,6 +33,7 @@ import { describeAction, describeWhen, errorsFor, move, newId, templates, termin
 import { MaintenanceCard } from "./MaintenanceCard";
 import { PagesEditor } from "./PagesEditor";
 import { RuleEditor } from "./RuleEditor";
+import { FirewallSection } from "./FirewallSection";
 import { TryPanel } from "./TryPanel";
 import { SettingLink, SettingText } from "@/settings/SettingLink";
 
@@ -135,6 +136,8 @@ export function RouterTab({ envId, resource }: { envId: string; resource: Resour
             errors={check?.errors}
             services={services}
             serviceName={resource.name}
+            envId={envId}
+            projectId={projectId}
           />
         )}
 
@@ -150,6 +153,14 @@ export function RouterTab({ envId, resource }: { envId: string; resource: Resour
           {hits.data?.note && <span className="text-2xs text-fg-subtle">{hits.data.note}</span>}
         </div>
       </section>
+
+      <FirewallSection
+        projectId={projectId}
+        rules={draft}
+        onAdd={(rs) => rs.forEach((r, k) => add(r, k))}
+        bodyLimit={typeof resource.config?.maxBodyBytes === "number" ? resource.config.maxBodyBytes : undefined}
+        onBodyLimit={(n) => void stage(envId, resource.id, { config: { ...resource.config, maxBodyBytes: n } }, "request size limit")}
+      />
 
       <TryPanel resourceId={resource.id} rules={draft} onResult={setCheck} />
 
@@ -286,6 +297,8 @@ interface FlowProps {
   errors?: { path: string; message: string }[];
   services: Resource[];
   serviceName: string;
+  envId?: string;
+  projectId?: string;
 }
 
 function Flow(p: FlowProps) {
@@ -310,7 +323,7 @@ function Flow(p: FlowProps) {
   );
 }
 
-function RuleCard({ i, rule, rules, open, setOpen, onReorder, update, remove, duplicate, hits, errors, services }: FlowProps & { i: number; rule: Rule }) {
+function RuleCard({ i, rule, rules, open, setOpen, onReorder, update, remove, duplicate, hits, errors, services, envId, projectId }: FlowProps & { i: number; rule: Rule }) {
   const controls = useDragControls();
   const reduce = useReduce();
   const spring = useSpring("snappy");
@@ -396,7 +409,7 @@ function RuleCard({ i, rule, rules, open, setOpen, onReorder, update, remove, du
               transition={spring}
               className="overflow-hidden"
             >
-              <RuleEditor rule={rule} onChange={(r) => update(i, r)} services={services} onDelete={() => remove(i)} />
+              <RuleEditor rule={rule} onChange={(r) => update(i, r)} services={services} onDelete={() => remove(i)} envId={envId} projectId={projectId} />
             </motion.div>
           )}
         </AnimatePresence>

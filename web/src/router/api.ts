@@ -10,7 +10,7 @@ import { bootMode } from "@/app/boot";
 
 export type Field = "path" | "host" | "method" | "query" | "header" | "cookie" | "ip" | "country" | "user_agent";
 export type Op = "equals" | "glob" | "prefix" | "suffix" | "contains" | "regex" | "in" | "cidr" | "exists";
-export type ActionType = "block" | "redirect" | "respond" | "rewrite" | "headers" | "cache" | "route";
+export type ActionType = "block" | "redirect" | "respond" | "rewrite" | "headers" | "cache" | "route" | "rate_limit" | "challenge";
 
 /** One condition: a group (all / any) or a test. */
 export interface Cond {
@@ -41,6 +41,18 @@ export interface Action {
   headers?: HeaderOp[];
   cache?: { mode: "set" | "cdn" | "bypass"; ttl?: number };
   service?: string;
+  // rate_limit and challenge run in the router's edge gate (D197).
+  /** rate_limit: ip, token or header:<Name>. */
+  key?: string;
+  rate?: number;
+  per?: "second" | "minute" | "hour" | "day";
+  burst?: number;
+  over?: "reject" | "challenge" | "delay";
+  /** challenge: auto starts by itself; checkbox shows a box to tick. */
+  mode?: "auto" | "checkbox";
+  /** challenge: seconds a pass lasts; 0: challenge.clearance. */
+  clearance?: number;
+  bindAddress?: boolean;
 }
 
 /** A router rule (core/router.Rule). */
@@ -104,7 +116,7 @@ export interface TryResult {
   valid: boolean;
   errors?: { path: string; message: string }[];
   result?: {
-    outcome: "service" | "block" | "redirect" | "respond";
+    outcome: "service" | "block" | "redirect" | "respond" | "rate_limit" | "challenge";
     decidedBy?: string;
     status?: number;
     location?: string;
@@ -215,7 +227,7 @@ export interface RouterApi {
 const unreachable = () =>
   new ApiError(0, "Can't reach the Kild server", "The request didn't get an answer. Check that `kild server` is running (sudo systemctl status kild) and that this address is right.");
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   const headers: Record<string, string> = { Accept: "application/json, application/problem+json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";

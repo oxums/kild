@@ -8,6 +8,7 @@ import { Input, Textarea } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import type { Action, ActionType, Cond, Field, HeaderOp, Op, Rule } from "./api";
+import { ChallengeFields, RateLimitFields } from "./GateFields";
 import { actionDefaults, actionLabel, fieldLabel, flatten, keyed, listOp, opLabel, opsFor, unflatten } from "./logic";
 
 const fields = Object.keys(fieldLabel) as Field[];
@@ -20,11 +21,13 @@ const actionHelp: Record<ActionType, string> = {
   headers: "Set or remove request or response headers",
   cache: "Override Cache-Control (what a CDN obeys)",
   route: "Send the request to another service or a function",
+  rate_limit: "Limit how often a client may call (429, a challenge or a short wait)",
+  challenge: "Ask visitors to prove they are human first (Cap)",
 };
 
 const label = "w-16 shrink-0 pt-1.5 text-2xs font-medium text-fg-muted uppercase tracking-wide";
 
-export function RuleEditor({ rule, onChange, services, onDelete }: { rule: Rule; onChange(r: Rule): void; services: Resource[]; onDelete(): void }) {
+export function RuleEditor({ rule, onChange, services, onDelete, envId, projectId }: { rule: Rule; onChange(r: Rule): void; services: Resource[]; onDelete(): void; envId?: string; projectId?: string }) {
   const flat = flatten(rule.when);
   const setFlat = (tests: Cond[], mode = flat?.mode ?? "all") => onChange({ ...rule, when: unflatten({ mode, tests }) });
   const setThen = (a: Partial<Action>) => onChange({ ...rule, then: { ...rule.then, ...a } });
@@ -82,7 +85,13 @@ export function RuleEditor({ rule, onChange, services, onDelete }: { rule: Rule;
             onChange={(t) => onChange({ ...rule, then: actionDefaults(t, a) })}
             items={actions.map((t) => ({ value: t, label: actionLabel[t], description: actionHelp[t] }))}
           />
-          <ActionFields a={a} set={setThen} services={services} />
+          {a.type === "rate_limit" ? (
+            <RateLimitFields a={a} set={setThen} />
+          ) : a.type === "challenge" ? (
+            <ChallengeFields a={a} set={setThen} when={rule.when} envId={envId} projectId={projectId} />
+          ) : (
+            <ActionFields a={a} set={setThen} services={services} />
+          )}
         </div>
       </div>
 
@@ -219,6 +228,9 @@ function ActionFields({ a, set, services }: { a: Action; set(a: Partial<Action>)
           )}
         </div>
       );
+    case "rate_limit":
+    case "challenge":
+      return null; // GateFields.tsx
     case "route":
       return services.length ? (
         // Functions too (D126): the router hands the request to the function's handler, e.g. /api/* on a service's domain.

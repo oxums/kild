@@ -92,6 +92,8 @@ import { UpdatesCard } from "@/update/UpdatesCard";
 import { TokensSettingsCard } from "@/tokens/SettingsCard";
 import { TeamNavLink } from "@/team/TeamNavLink";
 import { AuditSettingsCard } from "@/audit/SettingsCard";
+import { ChallengeProviderCard } from "@/router/ChallengeProviderCard";
+import { GeoIPCard } from "@/router/GeoIPCard";
 import { getSetting, loadResolved, mergeDefs, resolvedSetting, settingDef, sourceOf, useAllDefs, useResolvedSetting } from "./store";
 import type { SettingDef } from "./types";
 import { ThemePicker } from "@/theme/ThemePicker";
@@ -175,6 +177,18 @@ const GROUPS: Record<string, GroupMeta> = {
   "audit.retention": { title: "Audit log", icon: ScrollText, blurb: "How long audit entries are kept and how often old ones are pruned. The log itself is on its own page.", preview: () => <AuditSettingsCard /> },
   "audit.value": { title: "Audit values", icon: ScrollText },
   "audit.export": { title: "Audit export", icon: ScrollText },
+  Challenge: {
+    title: "Challenges",
+    icon: ShieldCheck,
+    blurb: "The Cap instance that checks visitors on routes with a challenge rule, how long a pass lasts, and what happens when Cap is down. The nearest scope's provider applies.",
+    preview: (ctx) => <ChallengeProviderCard scope={ctx.scope} />,
+  },
+  GeoIP: {
+    title: "GeoIP",
+    icon: Waypoints,
+    blurb: "The databases that turn addresses into countries and networks, for country rules and analytics. Use your own MMDB file or download DB-IP Lite; nothing downloads until you click.",
+    preview: () => <GeoIPCard />,
+  },
 };
 /** A row drawn by a card, outside search: nothing highlighted. */
 const NO_HIT: SearchHit = { score: 0, title: [], description: [], key: [], fuzzy: false };

@@ -70,3 +70,32 @@ func must(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
+
+// racyStore calls during between reading rows and returning them: the window
+// in which a concurrent Set lands.
+type racyStore struct {
+	*MemStore
+	during func()
+}
+
+func (s *racyStore) ListOverrides(refs []Ref) ([]Override, error) {
+	rows, err := s.MemStore.ListOverrides(refs)
+	if f := s.during; f != nil {
+		s.during = nil
+		f()
+	}
+	return rows, err
+}
+
+// A load that read rows before a Set must not cache them after the Set's
+// Invalidate, or the new value is lost until the next change.
+func TestSetDuringLoadIsNotLost(t *testing.T) {
+	s := &racyStore{MemStore: NewMemStore()}
+	r := NewResolver(s, nil)
+	r.getenv = func(string) string { return "" }
+	s.during = func() { must(t, r.Set(Ref{Scope: ScopeInstance}, tMode.Key, "off", "x")) }
+	_ = tMode.Get(r, Instance) // the background read that raced the Set
+	if got := tMode.Get(r, Instance); got != "off" {
+		t.Fatalf("stale cache after Set: %v", got)
+	}
+}

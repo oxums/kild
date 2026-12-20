@@ -362,6 +362,7 @@ type Resolver struct {
 
 	mu    sync.RWMutex
 	cache map[Ref]map[string]any
+	gen   uint64 // bumped by Invalidate, so a load that raced a change is not cached
 	subs  []func(Ref, string)
 }
 
@@ -441,6 +442,7 @@ func (r *Resolver) overrides(refs []Ref) map[Ref]map[string]any {
 			missing = append(missing, ref)
 		}
 	}
+	gen := r.gen
 	r.mu.RUnlock()
 	if len(missing) == 0 || r.store == nil {
 		return out
@@ -464,7 +466,9 @@ func (r *Resolver) overrides(refs []Ref) map[Ref]map[string]any {
 	}
 	r.mu.Lock()
 	for ref, m := range fresh {
-		r.cache[ref] = m
+		if r.gen == gen { // rows read before a concurrent Set must not outlive its Invalidate
+			r.cache[ref] = m
+		}
 		out[ref] = m
 	}
 	r.mu.Unlock()
@@ -509,6 +513,7 @@ func (r *Resolver) Reset(ref Ref, key string) error {
 func (r *Resolver) Invalidate(ref Ref, key string) {
 	r.mu.Lock()
 	delete(r.cache, ref)
+	r.gen++
 	subs := slices.Clone(r.subs)
 	r.mu.Unlock()
 	for _, f := range subs {

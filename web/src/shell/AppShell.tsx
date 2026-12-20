@@ -5,6 +5,7 @@ import { EnvsHost } from "@/envs/EnvsHost";
 import { FilesHost } from "@/files/FilesHost";
 import { GatesHost } from "@/gates/GatesHost";
 import { ReleaseHost } from "@/release/ReleaseHost";
+import { RotationHost } from "@/rotation/RotationHost";
 import { ComponentDialogHost } from "@/screens/component-disable";
 import { RecoveryKeyDialogHost } from "@/settings/security";
 import { GitHubUrlsHost } from "@/sources/AppUrls";
@@ -29,6 +30,8 @@ export function AppShell() {
       <GatesHost />
       {/* Blue-green and canary releases of the open environment, live (src/release, D196). */}
       <ReleaseHost />
+      {/* Secret rotation: live runs of the open environment and the Rotate, Schedule and History views (src/rotation, D205). */}
+      <RotationHost />
       {/* The file browser sheet (src/files, D26). */}
       <FilesHost />
       {/* The assistant chat panel (src/assistant, D106), loaded on first open (mod+J). */}

@@ -34,6 +34,8 @@ import { analyze, indexCatalog, referencedIds, withOwnVars, type Analyzed, type 
 import { syncReferenceWires } from "./vars/wires";
 import { ImportEnvButton } from "@/templates/parts";
 import { openVariablesMenu } from "@/templates/actions";
+import { AgeBadge } from "@/rotation/AgeBadge";
+import { rotationMenu } from "@/rotation/actions";
 
 interface Row {
   name: string;
@@ -275,6 +277,7 @@ function VarRow({ row, envId, resourceId, refs, onStage }: { row: Row; envId: st
     actionItem("variable.reveal", { subject }),
     actionItem("variable.reference", { subject }),
     actionItem("variable.seal", { subject }),
+    ...(row.sealed ? rotationMenu({ ...subject, staged: row.change?.op ?? "" }) : []),
     { kind: "separator" },
     actionItem("variables.importEnv", { targets: [resourceId] }),
     actionItem("variable.delete", { subject }),
@@ -372,6 +375,7 @@ function VarRow({ row, envId, resourceId, refs, onStage }: { row: Row; envId: st
               {lines} lines
             </button>
           )}
+          {row.sealed && !deleting && <AgeBadge envId={envId} owner={resourceId} name={row.name} />}
           {row.change && <StagedBadge change={row.change} />}
           <div className="flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-focus-within/row:opacity-100 group-hover/row:opacity-100">
             {canReveal && (
@@ -693,6 +697,7 @@ function ReadOnlyRow({ v, kind }: { v: Variable; kind: "platform" | "shared" }) 
     { kind: "item", label: "Copy name", icon: Copy, onSelect: () => void copy(v.name, "name") },
     { kind: "item", label: "Copy value", icon: Copy, disabled: v.sealed ? "Sealed values can't be read" : false, onSelect: () => void copy(v.value ?? "", "value") },
     { kind: "item", label: "Copy reference", icon: Asterisk, onSelect: () => void copy(`\${{ ${v.name} }}`, "reference") },
+    ...(v.sealed && kind === "shared" ? rotationMenu({ owner: "shared", name: v.name }) : []),
     { kind: "separator" },
     { kind: "item", label: "Delete", icon: Trash2, disabled: why, onSelect: () => {} },
   ]);
@@ -716,6 +721,7 @@ function ReadOnlyRow({ v, kind }: { v: Variable; kind: "platform" | "shared" }) 
           v.value
         )}
       </span>
+      {v.sealed && kind === "shared" && <AgeBadge owner="shared" name={v.name} />}
       <Tip content={why}>
         <span className="rounded-full bg-tint/[0.06] px-1.5 text-[10px] leading-4 text-fg-subtle">{kind === "shared" ? "shared" : "Kild"}</span>
       </Tip>

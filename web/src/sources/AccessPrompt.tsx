@@ -1,4 +1,4 @@
-// "Approve from GitHub needs a permission": shown in Settings › Sources and in
+// "Approve from GitHub needs a permission": shown in Settings › GitHub and in
 // the Deploy gates sheet while the GitHub App lacks checks: write or an
 // installation hasn't accepted it (core/gates/access.go). GitHub's API can't
 // add a permission to an existing App, so the fix is two steps on GitHub,

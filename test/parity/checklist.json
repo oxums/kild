@@ -1365,7 +1365,7 @@
       "status": "active",
       "issue": "OXU-644",
       "go": "TestGatesGitHubPermission",
-      "note": "UI (Settings › Sources and the Deploy gates sheet: the two steps, Check again, hide per user) has no Playwright spec yet."
+      "note": "UI (Settings › GitHub and the Deploy gates sheet: the two steps, Check again, hide per user) has no Playwright spec yet."
     },
     {
       "id": "gates.scheduled-changes",

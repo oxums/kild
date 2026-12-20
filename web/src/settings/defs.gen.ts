@@ -7231,7 +7231,7 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "duration",
     "default": 300000,
     "title": "App URLs recheck",
-    "description": "How long Settings › Sources trusts what it last read of a GitHub App's webhook URL and homepage before asking GitHub again (to show “URLs differ”). Update URLs always reads them fresh.",
+    "description": "How long Settings › GitHub trusts what it last read of a GitHub App's webhook URL and homepage before asking GitHub again (to show “URLs differ”). Update URLs always reads them fresh.",
     "group": "sources.github",
     "scopes": [
       "user"

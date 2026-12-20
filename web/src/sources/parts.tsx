@@ -1,4 +1,4 @@
-// Small pieces shared by Settings → Sources, the setup wizard and the repo picker.
+// Small pieces shared by Settings → GitHub, the setup wizard and the repo picker.
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, Info } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";

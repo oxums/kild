@@ -544,7 +544,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
     detectBuildPlan: ({ repo }) =>
       call(() => {
         const n = repo.toLowerCase();
-        if (/does-?not-?exist|missing/.test(n)) throw new ApiError(422, "Couldn't clone the repository", `${repo} doesn't exist or this server can't read it. Check the URL, or connect GitHub in Settings → Sources for private repositories.`, "source_unreachable");
+        if (/does-?not-?exist|missing/.test(n)) throw new ApiError(422, "Couldn't clone the repository", `${repo} doesn't exist or this server can't read it. Check the URL, or connect GitHub in Settings → GitHub for private repositories.`, "source_unreachable");
         if (/docker/.test(n))
           return { matched: true, builder: "b/dockerfile", notes: [], attempts: [{ builder: "b/dockerfile", matched: true }], plan: { builder: "b/dockerfile", dockerfilePath: "Dockerfile", ports: [8080], steps: [], warnings: [] } };
         const py = /py|django|flask|fastapi/.test(n);

@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -16,9 +17,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/plugins/source/github"
 )
 
 // ghFake is the slice of GitHub the Sources flow touches: the manifest
@@ -238,6 +241,12 @@ func TestGitHubSourcesEndToEnd(t *testing.T) {
 	owner := h.setupOwner()
 	member := h.user(owner, "bea@example.com", "user")
 
+	// A g/github instance with no App id or key (added from the catalog) isn't an App: the button still shows, and creating fills it in.
+	blank, err := h.host.Create(context.Background(), component.CreateRequest{ID: domain.NewID(domain.PrefixComponent), Component: github.ID, Name: "github", Config: json.RawMessage(`{}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	// Nothing yet: admins see the button, members cannot list.
 	var src ghSources
 	owner.ok("GET", "/v1/sources/github", nil, &src)
@@ -318,6 +327,9 @@ func TestGitHubSourcesEndToEnd(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	app := src.Apps[0]
+	if app.InstanceID != blank.ID {
+		t.Fatalf("the App went to %s, not the blank instance %s", app.InstanceID, blank.ID)
+	}
 
 	// Update URLs on an existing App: the webhook through GitHub's API, the rest listed to paste on its settings page.
 	var hv struct {

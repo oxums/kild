@@ -1,4 +1,4 @@
-// Settings → Sources: the instance's GitHub App (create, install elsewhere,
+// Settings → GitHub: the instance's GitHub App (create, install elsewhere,
 // manage, refresh, remove) and your own GitHub account. Admins manage the app;
 // everyone sees what it can reach and can grant it more on GitHub.
 import { Link } from "@tanstack/react-router";
@@ -91,10 +91,24 @@ function NoApp({ s }: { s: GitHubSources }) {
           <div className="text-[13px] text-fg">Connect GitHub</div>
           <p className="text-xs text-pretty text-fg-subtle">
             {s.canManage
-              ? "Creates a GitHub App for this instance in one click. Then everyone here can deploy private repositories, and pushes redeploy."
+              ? "Kild deploys private repositories, and redeploys on every push, through a GitHub App of its own. You don't register anything by hand:"
               : "No GitHub App yet. Ask an admin to connect GitHub here; until then, public repositories still work by pasting their URL."}
           </p>
         </div>
+        {s.canManage && (
+          <ol className="flex flex-col gap-1 text-xs text-fg-muted">
+            {[
+              "Create GitHub App: Kild fills in its name, permissions and addresses, and GitHub asks you to confirm.",
+              "GitHub then asks where to install it: pick your account or an organization, and which repositories.",
+              "Add a service › GitHub repository: those repositories are listed there to pick from.",
+            ].map((t, i) => (
+              <li key={i} className="flex gap-2">
+                <span className="grid size-4 shrink-0 place-items-center rounded-full bg-surface-3 text-[10px] text-fg tabular">{i + 1}</span>
+                <span className="text-pretty">{t}</span>
+              </li>
+            ))}
+          </ol>
+        )}
         {s.canManage && <CreateAppButton />}
         {s.canManage && <WebhookNote reachable={s.webhooksReachable} publicUrl={s.publicUrl} />}
       </div>
@@ -251,7 +265,7 @@ function InstallationRow({ i, first, access }: { i: GitHubInstallation; first: b
 export function SourcesLink() {
   return (
     <Link to="/settings" search={{ section: "sources.github" }} className="text-accent hover:underline">
-      Settings → Sources
+      Settings → GitHub
     </Link>
   );
 }

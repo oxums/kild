@@ -420,7 +420,7 @@ var builtin = []Pattern{
 		Code: "git_auth", Title: "Git could not read the repository",
 		Why: "The repository is private and Kild has no access to it: the GitHub App is not installed on it, a deploy key is missing, or a token expired.",
 		Steps: steps(
-			do("Connect the repository's forge in Settings › Sources (GitHub App, GitLab/Gitea sign-in, or a g/git deploy key), then build again"),
+			do("Connect the repository's forge in Settings: GitHub for the GitHub App, or GitLab, Gitea & git for a sign-in or a g/git deploy key. Then build again"),
 		),
 	}},
 

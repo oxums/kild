@@ -7,7 +7,7 @@ import (
 )
 
 // Settings for the GitHub source screens: the repo picker in Add → GitHub
-// repository (web/src/sources/RepoPicker.tsx) and Settings → Sources. After
+// repository (web/src/sources/RepoPicker.tsx) and Settings → GitHub. After
 // changing this file run `bun run gen:settings` in web/.
 
 func sourcesUI(o ...config.Option) []config.Option {
@@ -40,7 +40,7 @@ var (
 		config.Desc("Address check delay", "While you type a callback or webhook address in Create GitHub App or Update URLs, wait this long after the last key before showing the URLs GitHub will be given."),
 		config.Range(0, 3000), config.StepOf(50), config.UnitOf("ms"), config.IsAdvanced())...)
 	_ = config.NewDuration("ui.sources.urls_recheck", 5*time.Minute, sourcesUI(
-		config.Desc("App URLs recheck", "How long Settings › Sources trusts what it last read of a GitHub App's webhook URL and homepage before asking GitHub again (to show “URLs differ”). Update URLs always reads them fresh."),
+		config.Desc("App URLs recheck", "How long Settings › GitHub trusts what it last read of a GitHub App's webhook URL and homepage before asking GitHub again (to show “URLs differ”). Update URLs always reads them fresh."),
 		config.Range(0, 3_600_000), config.StepOf(10_000), config.UnitOf("ms"), config.IsAdvanced())...)
 	_ = config.NewDuration("ui.sources.highlight_duration", 1600*time.Millisecond, sourcesUI(
 		config.Desc("Deep-link highlight", "How long a Settings section opened from a link (e.g. /settings?section=sources.github) stays highlighted."),

@@ -70,7 +70,7 @@ var instanceSchema = []byte(`{
       "description": "Clone URLs: https://git.example.com/team/app.git, ssh://git@git.example.com/team/app.git or git@git.example.com:team/app.git.",
       "x-ui": {"group": "Remote", "order": 1, "widget": "tags"}},
     "sshPrivateKey": {"type": "string", "writeOnly": true, "x-secret": true, "title": "Deploy key (private)",
-      "description": "An OpenSSH private key whose public half is a read-only deploy key on the repository. Settings → Sources → Git → Generate makes one.",
+      "description": "An OpenSSH private key whose public half is a read-only deploy key on the repository. Settings → GitLab, Gitea & git → Git → Generate makes one.",
       "x-ui": {"group": "SSH", "order": 10, "widget": "textarea"}},
     "sshKnownHosts": {"type": "string", "default": "", "title": "Known hosts",
       "description": "known_hosts lines for the servers (ssh-keyscan HOST). Empty: the host key is learned on first contact and pinned; compare the fingerprint Test connection shows with your forge's.",
@@ -242,7 +242,7 @@ func validateConfig(raw json.RawMessage) *componentv1.Diagnostics {
 	}
 	for _, r := range rs {
 		if r.SSH && c.SSHPrivateKey == "" {
-			d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/sshPrivateKey", Code: "missing", Message: r.URL + " is an SSH remote, which needs a deploy key. Generate one (Settings → Sources → Git) and add its public key to the repository as a read-only deploy key."})
+			d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/sshPrivateKey", Code: "missing", Message: r.URL + " is an SSH remote, which needs a deploy key. Generate one (Settings → GitLab, Gitea & git → Git) and add its public key to the repository as a read-only deploy key."})
 			break
 		}
 	}
@@ -387,7 +387,7 @@ func (s *source) git(ctx context.Context, c Config, r remote, dir string, args .
 			return "", connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("ssh is not installed on this machine, so SSH remotes cannot be read. %s", hostreq.SSH.Fix()))
 		}
 		if c.SSHPrivateKey == "" {
-			return "", connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("%s is an SSH remote but no deploy key is set. Generate one in Settings → Sources → Git and add its public key to the repository", r.URL))
+			return "", connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("%s is an SSH remote but no deploy key is set. Generate one in Settings → GitLab, Gitea & git → Git and add its public key to the repository", r.URL))
 		}
 		kh, err := s.knownHosts(ctx, c, r)
 		if err != nil {

@@ -151,7 +151,7 @@ const GROUPS: Record<string, GroupMeta> = {
   "ui.auth": { title: "Sign-in & setup", icon: KeyRound },
   "ui.mock": { title: "Demo data", icon: FlaskConical, blurb: "The in-browser backend used with ?mock=1." },
   Coding: { title: "Coding tasks", icon: Code2, blurb: "Agents that change your repositories in a sandbox. Which model they ask is under AI." },
-  "sources.github": { title: "Sources", icon: FolderGit2, blurb: "The GitHub App everyone deploys repositories through, and your own GitHub account.", preview: () => <GitHubSourcesSection /> },
+  "sources.github": { title: "GitHub", icon: FolderGit2, blurb: "The GitHub App everyone deploys repositories through, and your own GitHub account.", preview: () => <GitHubSourcesSection /> },
   "sources.forge": { title: "GitLab, Gitea & git", icon: GitBranch, blurb: "Sources besides GitHub: GitLab, Gitea, Forgejo and plain git with deploy keys.", preview: () => <ForgeSourcesSection /> },
   "imports.api": { title: "Imports", icon: Download, blurb: "Bring a project over from Railway, Heroku or CapRover.", preview: () => <ImportsCard /> },
   "statuspage.page": { title: "Status page", icon: Activity, blurb: "A public page with component and service health and your incident notes.", preview: () => <StatusPageCard /> },

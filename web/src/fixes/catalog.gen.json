@@ -732,7 +732,7 @@
     "why": "The repository is private and Kild has no access to it: the GitHub App is not installed on it, a deploy key is missing, or a token expired.",
     "steps": [
       {
-        "text": "Connect the repository's forge in Settings › Sources (GitHub App, GitLab/Gitea sign-in, or a g/git deploy key), then build again"
+        "text": "Connect the repository's forge in Settings: GitHub for the GitHub App, or GitLab, Gitea \u0026 git for a sign-in or a g/git deploy key. Then build again"
       }
     ],
     "match": "could not read Username|Authentication failed for '|Permission denied \\(publickey\\)|Host key verification failed|Repository not found"

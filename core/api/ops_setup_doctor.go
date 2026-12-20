@@ -137,7 +137,7 @@ func accessChecks(list []*gates.SourceAccess, names map[string]string, used bool
 			c.Status, c.Value = doctor.OK, a.Permission+" granted"
 		case a.Error != "":
 			c.Status, c.Value, c.Detail = doctor.Warn, "not checked", "Kild could not ask GitHub whether the App has "+a.Permission+": "+a.Error
-			c.Fix = "Fix the cause above, then run `kild sources --check` (or Check again in Settings › Sources)."
+			c.Fix = "Fix the cause above, then run `kild sources --check` (or Check again in Settings › GitHub)."
 		case a.Pending == gates.PendingApp:
 			c.Status, c.Value, c.Detail = doctor.Warn, "App lacks "+a.Permission, a.Help
 			c.Fix = "The App's owner adds Checks: Read and write at " + a.AppSettingsURL + ", then each installation accepts it; then run `kild sources --check`."

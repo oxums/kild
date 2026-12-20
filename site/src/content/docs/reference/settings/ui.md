@@ -216,7 +216,7 @@ While the repository picker is open, re-read the repositories this often, so one
 
 **App URLs recheck** · _advanced, visible to the dashboard_
 
-How long Settings › Sources trusts what it last read of a GitHub App's webhook URL and homepage before asking GitHub again (to show “URLs differ”). Update URLs always reads them fresh.
+How long Settings › GitHub trusts what it last read of a GitHub App's webhook URL and homepage before asking GitHub again (to show “URLs differ”). Update URLs always reads them fresh.
 
 | | |
 |---|---|

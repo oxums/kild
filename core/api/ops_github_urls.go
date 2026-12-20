@@ -252,8 +252,8 @@ func sessionOrigin(r *http.Request, origin string) string {
 }
 
 // githubInstance checks that id is a running g/github instance.
-func (s *Server) githubInstance(id string) error {
-	for _, snap := range s.githubInstances() {
+func (s *Server) githubInstance(ctx context.Context, id string) error {
+	for _, snap := range s.githubInstances(ctx) {
 		if snap.ID == id {
 			if snap.State != component.StateServing {
 				return problem(http.StatusConflict, "not_running", "The GitHub component isn't running", notRunning(snap))
@@ -298,7 +298,7 @@ func (s *Server) registerGitHubURLs() {
 			if err := s.admin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			if err := s.githubInstance(in.Instance); err != nil {
+			if err := s.githubInstance(ctx, in.Instance); err != nil {
 				return nil, s.fail(err)
 			}
 			v, err := s.githubHookView(ctx, in.Instance, in.CallbackURL, in.WebhookURL)
@@ -328,7 +328,7 @@ func (s *Server) registerGitHubURLs() {
 			if err := s.admin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			if err := s.githubInstance(in.Instance); err != nil {
+			if err := s.githubInstance(ctx, in.Instance); err != nil {
 				return nil, s.fail(err)
 			}
 			want, err := s.githubURLs(ctx, in.Body.CallbackURL, in.Body.WebhookURL, in.Instance)

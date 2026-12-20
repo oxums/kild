@@ -33,6 +33,6 @@ Set on the component instance (Settings › Components).
 | `username` | string | `""` | HTTPS username: For HTTPS remotes that need a login (a token's user; any non-empty name for most forges). |
 | `password` | string | _secret_ | HTTPS password or token |
 | `repositories` | array | `[]` | Repositories: Clone URLs: https://git.example.com/team/app.git, ssh://git@git.example.com/team/app.git or git@git.example.com:team/app.git. |
-| `sshPrivateKey` | string | _secret_ | Deploy key (private): An OpenSSH private key whose public half is a read-only deploy key on the repository. Settings → Sources → Git → Generate makes one. |
+| `sshPrivateKey` | string | _secret_ | Deploy key (private): An OpenSSH private key whose public half is a read-only deploy key on the repository. Settings → GitLab, Gitea & git → Git → Generate makes one. |
 | `sshKnownHosts` | string | `""` | Known hosts: known_hosts lines for the servers (ssh-keyscan HOST). Empty: the host key is learned on first contact and pinned; compare the fingerprint Test connection shows with your forge's. (advanced) |
 

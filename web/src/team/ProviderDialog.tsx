@@ -122,7 +122,7 @@ export function ProviderDialog({ open, onClose, edit, workspaces }: { open: bool
             </div>
           </Field>
         ) : (
-          <Field label="GitHub App" hint={gh.isError ? "Couldn't read the GitHub Apps" : apps.length ? "Sign-in uses this App's client id and secret" : "No GitHub App yet: create one under Settings → Sources"}>
+          <Field label="GitHub App" hint={gh.isError ? "Couldn't read the GitHub Apps" : apps.length ? "Sign-in uses this App's client id and secret" : "No GitHub App yet: create one under Settings → GitHub"}>
             <Select
               value={b.sourceInstanceId ?? ""}
               onChange={(v) => set({ sourceInstanceId: v })}

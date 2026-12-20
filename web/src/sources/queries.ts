@@ -46,7 +46,7 @@ export async function refreshGitHub(projectId?: string) {
 const lastReady = new Map<string, boolean>();
 
 /**
- * Puts a source's access into every cache that shows it: Settings › Sources and
+ * Puts a source's access into every cache that shows it: Settings › GitHub and
  * open gates sheets. Returns true when it just turned ready (once per change,
  * however many surfaces listen).
  */

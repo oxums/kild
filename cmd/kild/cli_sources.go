@@ -81,7 +81,7 @@ Exit code: 0, or 2 when approve-from-GitHub lacks a permission.`,
 				return printJSON(s)
 			}
 			if len(s.Apps) == 0 {
-				stdout.step("github", gInfo, "no GitHub App yet: an admin creates one in Settings › Sources › Create GitHub App")
+				stdout.step("github", gInfo, "no GitHub App yet: an admin creates one in Settings › GitHub › Create GitHub App")
 				return nil
 			}
 			missing := false
@@ -167,7 +167,7 @@ Exit code: 0 when everything matches, 2 when something differs.`,
 				}
 				switch len(s.Apps) {
 				case 0:
-					return fmt.Errorf("no GitHub App yet: an admin creates one in Settings › Sources › Create GitHub App")
+					return fmt.Errorf("no GitHub App yet: an admin creates one in Settings › GitHub › Create GitHub App")
 				case 1:
 					inst = s.Apps[0].InstanceID
 				default:

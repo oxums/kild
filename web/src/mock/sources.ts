@@ -213,7 +213,7 @@ export function mockSources(): SourcesApi {
     },
     async repos() {
       await wait();
-      if (!s().apps.length) throw new ApiError(404, "No GitHub App yet", "Nobody has connected GitHub to this instance. An admin can create the GitHub App in Settings → Sources.", "no_github_app");
+      if (!s().apps.length) throw new ApiError(404, "No GitHub App yet", "Nobody has connected GitHub to this instance. An admin can create the GitHub App in Settings → GitHub.", "no_github_app");
       if (!s().canUse)
         throw new ApiError(403, "GitHub repositories aren't shared with you", "sources.github.share is admins for this workspace, so only admins can deploy from GitHub. Ask an admin to set it to members (for the instance or this workspace), or to grant you the g/github component.", "source_not_shared");
       const login = s().account?.login;
@@ -221,7 +221,7 @@ export function mockSources(): SourcesApi {
     },
     async manifest(_org, a) {
       await wait();
-      if (!s().canManage) throw new ApiError(403, "Only admins can create the GitHub App", "Ask an instance admin to create it in Settings → Sources.", "forbidden");
+      if (!s().canManage) throw new ApiError(403, "Only admins can create the GitHub App", "Ask an instance admin to create it in Settings → GitHub.", "forbidden");
       const urls = mockUrls(s(), a, "");
       put({ ...s(), apps: [app(s().repos)], hookUrl: urls.webhookUrl });
       return { postUrl: "mock:", manifest: "{}", state: "mock", webhooksReachable: urls.webhooksReachable, urls };
@@ -246,7 +246,7 @@ export function mockSources(): SourcesApi {
     },
     async connect({ returnTo }) {
       await wait();
-      if (!s().apps.length) throw new ApiError(404, "No GitHub App yet", "An admin can create it in Settings → Sources.", "no_github_app");
+      if (!s().apps.length) throw new ApiError(404, "No GitHub App yet", "An admin can create it in Settings → GitHub.", "no_github_app");
       put({ ...s(), account: { login: "grace", providerId: "sso_github", connectedAt: new Date().toISOString(), hasToken: true } });
       const u = new URL(returnTo || "/", location.origin);
       u.searchParams.set("github", "connected");

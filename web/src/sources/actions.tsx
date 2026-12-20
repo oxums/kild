@@ -1,5 +1,5 @@
 // What the GitHub source screens do: create the app (GitHub's manifest flow),
-// grant repositories, connect an account, delete. Shared by Settings → Sources,
+// grant repositories, connect an account, delete. Shared by Settings → GitHub,
 // the setup wizard, the repo picker and the command palette.
 //
 // Research: GitHub, "Registering a GitHub App from a manifest" (form POST of
@@ -141,7 +141,7 @@ export async function connectGitHub() {
         title: "GitHub sign-in isn't set up yet",
         description: s.apps.length
           ? "Connecting your account uses GitHub sign-in. An admin turns it on in Team → Single sign-on → Add provider → GitHub, picking this GitHub App."
-          : "No GitHub App is connected yet. An admin creates one in Settings → Sources, then turns on GitHub sign-in in Team → Single sign-on.",
+          : "No GitHub App is connected yet. An admin creates one in Settings → GitHub, then turns on GitHub sign-in in Team → Single sign-on.",
       });
       return;
     }
@@ -224,7 +224,7 @@ registerActions([
     group: "Sources",
     icon: Plug,
     keywords: ["github", "sign in", "account", "oauth", "login"],
-    disabled: () => (cached()?.account ? "Already connected: disconnect in Settings → Sources" : false),
+    disabled: () => (cached()?.account ? "Already connected: disconnect in Settings → GitHub" : false),
     run: () => connectGitHub(),
   },
   { id: "sources.github.settings", title: "Open GitHub settings", group: "Sources", icon: KeyRound, keywords: ["github", "sources", "app", "installations"], run: settings },

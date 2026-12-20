@@ -1,6 +1,6 @@
 // The setup wizard's Summary row for GitHub, shaped like the other Summary
-// rows: one status line, and "Set up" opening a popover with the one-click
-// GitHub App creation (or later in Settings → Sources).
+// rows: one status line, and "Connect" opening a popover with the one-click
+// GitHub App creation (or later in Settings → GitHub).
 import { Popover } from "@base-ui/react/popover";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/lib/cn";
@@ -24,7 +24,7 @@ export function GitHubSetupCard({ blocked }: { blocked?: string }) {
         <div className="text-[13px] text-fg">GitHub</div>
         <div className="truncate text-xs text-fg-muted">
           {q.error
-            ? "Can't check right now · Settings › Sources"
+            ? "Can't check right now · Settings › GitHub"
             : !s
               ? "Checking…"
               : app
@@ -39,11 +39,11 @@ export function GitHubSetupCard({ blocked }: { blocked?: string }) {
       ) : (
         s?.canManage && (
           <Popover.Root>
-            <Popover.Trigger render={<Button size="xs" variant="ghost" />}>Set up</Popover.Trigger>
+            <Popover.Trigger render={<Button size="xs" variant="secondary" />}>Connect</Popover.Trigger>
             <Popover.Portal>
               <Popover.Positioner side="top" align="end" sideOffset={6} collisionPadding={12} className="z-50">
                 <Popover.Popup className={cn(popupClass, "flex w-80 flex-col gap-2.5")}>
-                  <p className="text-xs text-pretty text-fg-muted">One click creates this server's GitHub App: private repositories, and a deploy on every push.</p>
+                  <p className="text-xs text-pretty text-fg-muted">One click creates this server's GitHub App: private repositories, and a deploy on every push. GitHub asks you to confirm it, then which account and repositories to install it on.</p>
                   <CreateAppButton size="xs" disabled={blocked} />
                   <WebhookNote reachable={s.webhooksReachable} publicUrl={s.publicUrl} />
                 </Popover.Popup>

@@ -28,7 +28,7 @@ func (s *Server) repoGate(ctx context.Context, p *auth.Principal, projectID stri
 	if open, err := s.sharedWithAll(ctx, projectID); open || err != nil {
 		return err
 	}
-	for _, snap := range s.githubInstances() {
+	for _, snap := range s.githubInstances(ctx) {
 		list, err := s.githubRepos(ctx, s.src, snap.ID, false)
 		if err != nil {
 			continue // the App can't be read: builds can't use it either, so only anonymous (public) clones work

@@ -141,7 +141,7 @@ func (s *Server) registerSourcesForge() {
 		delete(fo.states, q.Get("state"))
 		fo.mu.Unlock()
 		if !ok || time.Now().After(st.expires) {
-			fail(http.StatusBadRequest, "This sign-in link is unknown or expired (it works once, within sources.forge.oauth_state_ttl). Press Sign in again in Settings → Sources.")
+			fail(http.StatusBadRequest, "This sign-in link is unknown or expired (it works once, within sources.forge.oauth_state_ttl). Press Sign in again in Settings → GitLab, Gitea & git.")
 			return
 		}
 		if p := principalFrom(r.Context()); p == nil || p.User.ID != st.userID {

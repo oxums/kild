@@ -7,7 +7,7 @@ sidebar:
 
 import { Aside } from '@astrojs/starlight/components';
 
-Kild deploys private repositories through one GitHub App per instance. An admin creates it in **Settings › Sources › Create GitHub App** with GitHub's manifest flow: Kild fills in the App's name, permissions and URLs, and GitHub asks you to confirm.
+Kild deploys private repositories through one GitHub App per instance. An admin creates it in **Settings › GitHub › Create GitHub App** with GitHub's manifest flow: Kild fills in the App's name, permissions and URLs, and GitHub asks you to confirm.
 
 ## The two addresses
 
@@ -18,7 +18,7 @@ GitHub is given two kinds of address for Kild:
 | **Callback address** (`build.callback_url`) | The App's homepage, its redirect URL (GitHub hands Kild the App's keys there once), its setup URL (after installing) and its sign-in callback (GitHub sign-in, Connect GitHub) | Your browser only |
 | **Webhook address** (`build.webhook_url`) | `/webhooks/<instance>`, where GitHub delivers pushes and pull requests | The internet |
 
-Both default to `build.public_url`, else the address your browser used. They must be absolute `https://` addresses; `http://` is accepted only for a local test address such as `http://localhost:8080`. GitLab and Gitea use the same two settings: the OAuth sign-in returns to the callback address, and **Copy webhook address** in **Settings › Sources** uses the webhook address.
+Both default to `build.public_url`, else the address your browser used. They must be absolute `https://` addresses; `http://` is accepted only for a local test address such as `http://localhost:8080`. GitLab and Gitea use the same two settings: the OAuth sign-in returns to the callback address, and **Copy webhook address** in **Settings › GitLab, Gitea & git** uses the webhook address.
 
 If the webhook address is local (or a tailnet name), the App gets no webhook and Kild checks for pushes every minute instead.
 
@@ -28,7 +28,7 @@ Serving Kild through a tunnel ([Serve Kild through a tunnel](/guides/serve-kild-
 
 ## Create the App
 
-1. **Settings › Sources › Create GitHub App** (or the command palette: *Create GitHub App…*). Under an organization: open **Under an organization** first and type its login.
+1. **Settings › GitHub › Create GitHub App** (or the command palette: *Create GitHub App…*). Under an organization: open **Under an organization** first and type its login.
 2. Pick the **Callback address** and **Webhook address**. Each field suggests the addresses Kild knows: `build.public_url`, `server.public_url`, Kild's tunnel names (with who can reach them), and this browser's address. Type another one if you need to.
 3. Check the URLs listed under **GitHub will be given**. Each has a copy button.
 4. Turn on **Remember them** to save your choice as `build.callback_url` and `build.webhook_url`.
@@ -40,7 +40,7 @@ The same through the API: `GET /v1/sources/github/urls?callbackUrl=…&webhookUr
 
 ## Update an existing App's URLs
 
-After moving Kild to a new address, or once it gets a public name, open **Update URLs…** from the App's context menu or its **⋯** menu in **Settings › Sources** (or *Update GitHub App URLs…* in the command palette). A **URLs differ** badge on the App shows when its webhook or homepage on GitHub don't match the configured addresses.
+After moving Kild to a new address, or once it gets a public name, open **Update URLs…** from the App's context menu or its **⋯** menu in **Settings › GitHub** (or *Update GitHub App URLs…* in the command palette). A **URLs differ** badge on the App shows when its webhook or homepage on GitHub don't match the configured addresses.
 
 - **1 · Webhook.** **Point the webhook here** changes the App's webhook URL through GitHub's API (`PATCH /app/hook/config`, signed as the App). The webhook secret stays the same.
 - **2 · Paste on GitHub.** GitHub's API can't change the homepage, callback and setup URLs, so the dialog lists them with copy buttons and opens the App's settings page. Add each callback URL under *Identifying and authorizing users*.

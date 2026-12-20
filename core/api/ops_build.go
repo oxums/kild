@@ -294,7 +294,7 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 	delete(s.builds.states, state)
 	s.builds.mu.Unlock()
 	if !ok || time.Now().After(st.expires) {
-		fail(http.StatusBadRequest, "This setup link is unknown or expired (it works once, within build.github.state_ttl). Start again from Settings → Sources → Create GitHub App.")
+		fail(http.StatusBadRequest, "This setup link is unknown or expired (it works once, within build.github.state_ttl). Start again from Settings → GitHub → Create GitHub App.")
 		return
 	}
 	if p := principalFrom(r.Context()); p == nil || p.User.ID != st.userID {
@@ -313,7 +313,7 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := "GitHub (" + creds.Slug + ")"
-	snap, err := s.host.Create(ctx, component.CreateRequest{Component: github.ID, Name: name, Config: creds.Config()})
+	snap, err := s.storeGitHubApp(ctx, name, creds.Config())
 	if err != nil {
 		fail(http.StatusInternalServerError, fmt.Sprintf("GitHub created the app %s, but Kild could not store it: %v. Create a g/github instance by hand with app id %d and the app's private key (regenerate one at %s).", creds.Slug, err, creds.ID, creds.HTMLURL))
 		return
@@ -322,6 +322,17 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 	s.ensureGitHubLink(ctx, principalFrom(r.Context()), snap.ID)
 	// Install the app on repositories next; GitHub returns to setup_url afterwards.
 	http.Redirect(w, r, strings.TrimRight(st.webURL, "/")+"/apps/"+url.PathEscape(creds.Slug)+"/installations/new", http.StatusFound)
+}
+
+// storeGitHubApp fills in the first blank g/github instance (githubBlank), so the one
+// added from the catalog or setup becomes the App; with none, it creates one.
+func (s *Server) storeGitHubApp(ctx context.Context, name string, cfg json.RawMessage) (component.Snapshot, error) {
+	for _, snap := range s.host.List() {
+		if snap.Component == github.ID && s.githubBlank(ctx, snap.ID) {
+			return s.host.Update(ctx, snap.ID, component.UpdateRequest{Name: &name, Config: cfg})
+		}
+	}
+	return s.host.Create(ctx, component.CreateRequest{Component: github.ID, Name: name, Config: cfg})
 }
 
 // resolveSource finds a source instance by id, or by component name ("github" → the only g/github instance).

@@ -129,7 +129,7 @@ func accessHelp(a *SourceAccess) string {
 	if len(accept) > 0 {
 		acceptText = "an owner of each account it is installed on accepts the new permission: " + strings.Join(accept, "; ")
 	}
-	again := " Then press Check again in Settings › Sources, or run `kild sources --check`; the buttons appear on waiting commits by themselves. Meanwhile deploys still wait for approval in Kild (Change requests, or `kild approve <request id>`)."
+	again := " Then press Check again in Settings › GitHub, or run `kild sources --check`; the buttons appear on waiting commits by themselves. Meanwhile deploys still wait for approval in Kild (Change requests, or `kild approve <request id>`)."
 	if a.Pending == PendingApp {
 		return fmt.Sprintf("GitHub can't show Approve and Reject buttons: %s lacks the %q permission. Why: Apps created before Kild added approve-from-GitHub don't have it, and GitHub's API can't add a permission to an existing App. "+
 			"Fix, on GitHub: 1. The App's owner opens %s, sets Repository permissions › Checks to “Read and write” and saves. 2. Then %s.%s",

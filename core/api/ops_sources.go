@@ -155,7 +155,7 @@ func (s *Server) registerSources() {
 			out.CallbackURL = s.forgeCallbackBase(ctx)
 			out.WebhooksReachable = isPublicURL(out.PublicURL)
 			out.CanManage = s.isAdmin(ctx, p)
-			for _, snap := range s.githubInstances() {
+			for _, snap := range s.githubInstances(ctx) {
 				app, _ := s.sourcesGithubApp(ctx, snap)
 				if app.Running && s.gates != nil {
 					app.Access, _ = s.gates.Access(ctx, snap.ID, in.Refresh)
@@ -198,10 +198,10 @@ func (s *Server) registerSources() {
 					return nil, s.fail(err)
 				}
 			}
-			insts := s.githubInstances()
+			insts := s.githubInstances(ctx)
 			if len(insts) == 0 {
 				return nil, problem(http.StatusNotFound, "no_github_app", "GitHub is not connected",
-					"No GitHub App is set up on this instance, so there is nothing to list. An admin creates one in one click in Settings → Sources → Create GitHub App. Public repositories still deploy by pasting their URL.")
+					"No GitHub App is set up on this instance, so there is nothing to list. An admin creates one in one click in Settings → GitHub → Create GitHub App. Public repositories still deploy by pasting their URL.")
 			}
 			out := &reposOut{}
 			out.Body.Items, out.Body.Problems = []GitHubRepo{}, []string{}
@@ -281,7 +281,7 @@ func (s *Server) mayUseGitHub(ctx context.Context, p *auth.Principal, instanceID
 	}
 	deny := problem(http.StatusForbidden, "source_not_shared", "Repositories not shared with you",
 		fmt.Sprintf("This instance's GitHub repositories are limited to %s (sources.github.share is %q). Ask an admin to grant you access, "+
-			"or to set sources.github.share to members in Settings → Sources. Public repositories still deploy by pasting their URL.", map[string]string{
+			"or to set sources.github.share to members in Settings → GitHub. Public repositories still deploy by pasting their URL.", map[string]string{
 			shareAdmins: "admins", shareGrants: "the workspaces, projects and people the g/github instance is granted to"}[mode], mode))
 	if mode != shareGrants {
 		return deny
@@ -311,19 +311,35 @@ func (s *Server) mayUseGitHub(ctx context.Context, p *auth.Principal, instanceID
 	return deny
 }
 
-// githubInstances is every g/github instance, running or not.
-func (s *Server) githubInstances() []component.Snapshot {
+// githubInstances is every g/github instance with an App configured, running or not.
+func (s *Server) githubInstances(ctx context.Context) []component.Snapshot {
 	if s.host == nil {
 		return nil
 	}
 	var out []component.Snapshot
 	for _, snap := range s.host.List() {
-		if snap.Component == github.ID {
+		if snap.Component == github.ID && !s.githubBlank(ctx, snap.ID) {
 			out = append(out, snap)
 		}
 	}
 	slices.SortFunc(out, func(a, b component.Snapshot) int { return strings.Compare(a.ID, b.ID) })
 	return out
+}
+
+// githubBlank: a g/github instance without an App id (or client id) and a private key,
+// such as one added from the component catalog. It isn't an App yet, so the UI offers
+// Create GitHub App, which fills it in (githubSetupCallback).
+func (s *Server) githubBlank(ctx context.Context, id string) bool {
+	rc, err := s.host.Config(ctx, id)
+	if err != nil {
+		return false // unreadable: keep it listed, so its problem shows
+	}
+	var c struct {
+		AppID    string `json:"appId"`
+		ClientID string `json:"clientId"`
+	}
+	_ = json.Unmarshal(rc.Config, &c)
+	return (c.AppID == "" && c.ClientID == "") || !slices.Contains(rc.SecretsSet, "/privateKey")
 }
 
 func notRunning(snap component.Snapshot) string {

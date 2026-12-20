@@ -204,7 +204,7 @@ function PickerBox(p: BoxProps) {
         </div>
       </div>
     ) : (
-      <Note icon={Info}>Ask an admin to connect GitHub (Settings → Sources) to pick from private repositories. {paste}</Note>
+      <Note icon={Info}>Ask an admin to connect GitHub (Settings → GitHub) to pick from private repositories. {paste}</Note>
     );
   if (p.state === "not-shared")
     return (

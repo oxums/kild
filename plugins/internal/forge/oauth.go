@@ -103,14 +103,14 @@ func (o *OAuth) Token(ctx context.Context) (string, error) {
 	defer o.mu.Unlock()
 	t := o.load()
 	if t == nil {
-		return "", fmt.Errorf("no %s sign-in is stored. Fix: open Settings → Sources and press \"Sign in with %s\" on this instance, or set an access token in its config", o.Name, o.Name)
+		return "", fmt.Errorf("no %s sign-in is stored. Fix: open Settings → GitLab, Gitea & git and press \"Sign in with %s\" on this instance, or set an access token in its config", o.Name, o.Name)
 	}
 	if t.ExpiresAt.IsZero() || time.Now().Add(o.Margin).Before(t.ExpiresAt) || t.Refresh == "" {
 		return t.Access, nil
 	}
 	nt, err := o.grant(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {t.Refresh}})
 	if err != nil {
-		return "", fmt.Errorf("renewing the %s sign-in failed: %w. Fix: sign in with %s again (Settings → Sources)", o.Name, err, o.Name)
+		return "", fmt.Errorf("renewing the %s sign-in failed: %w. Fix: sign in with %s again (Settings → GitLab, Gitea & git)", o.Name, err, o.Name)
 	}
 	nt.Login = t.Login
 	if err := o.save(nt); err != nil {

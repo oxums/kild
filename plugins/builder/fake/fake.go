@@ -300,6 +300,7 @@ func (b *builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 		ImageRef: ref, Digest: "sha256:" + hex.EncodeToString(digest[:]), Platforms: platforms,
 		SizeBytes: 20<<20 + binary.BigEndian.Uint64(digest[:8])%(300<<20), StartCommand: plan.StartCommand,
 		Ports: plan.Ports, User: "app", Plan: plan,
+		BaseImages: []*builderv1.BaseImage{{Ref: "docker.io/library/alpine:latest"}}, // what base image watch follows (D204)
 	}, nil
 }
 

@@ -34,6 +34,12 @@ type Frontend interface {
 	Prepare(ctx context.Context, b *Builder, j *Job) ([]string, *builderv1.Plan, error)
 }
 
+// BaseReporter is a Frontend that can name the images a build started FROM
+// (BuildResult.base_images, D204).
+type BaseReporter interface {
+	BaseImages(j *Job) []*builderv1.BaseImage
+}
+
 // Job is one build in progress.
 type Job struct {
 	Req      *builderv1.BuildRequest
@@ -309,6 +315,9 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 	}
 	if len(res.Platforms) == 0 {
 		res.Platforms = b.Platforms()[:1]
+	}
+	if br, ok := b.FE.(BaseReporter); ok {
+		res.BaseImages = br.BaseImages(j)
 	}
 	b.Env.Logger.Info("build finished", "build", r.BuildId, "image", ref, "digest", solved.Digest)
 	return res, nil

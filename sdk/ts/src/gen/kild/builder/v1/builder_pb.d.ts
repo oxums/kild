@@ -691,6 +691,16 @@ export declare type BuildResult = Message<"kild.builder.v1.BuildResult"> & {
    * @generated from field: string external_url = 13;
    */
   externalUrl: string;
+
+  /**
+   * The images the build started FROM, each once, for base image watch
+   * (D204): stage aliases and scratch left out, build arguments applied, no
+   * tag means latest. digest is set when the Dockerfile pins one (then the
+   * base never moves); otherwise the core resolves it after the build.
+   *
+   * @generated from field: repeated kild.builder.v1.BaseImage base_images = 14;
+   */
+  baseImages: BaseImage[];
 };
 
 /**
@@ -698,6 +708,31 @@ export declare type BuildResult = Message<"kild.builder.v1.BuildResult"> & {
  * Use `create(BuildResultSchema)` to create a new message.
  */
 export declare const BuildResultSchema: GenMessage<BuildResult>;
+
+/**
+ * @generated from message kild.builder.v1.BaseImage
+ */
+export declare type BaseImage = Message<"kild.builder.v1.BaseImage"> & {
+  /**
+   * e.g. docker.io/library/golang:1.24 or golang:1.24
+   *
+   * @generated from field: string ref = 1;
+   */
+  ref: string;
+
+  /**
+   * sha256:… when pinned in the Dockerfile
+   *
+   * @generated from field: string digest = 2;
+   */
+  digest: string;
+};
+
+/**
+ * Describes the message kild.builder.v1.BaseImage.
+ * Use `create(BaseImageSchema)` to create a new message.
+ */
+export declare const BaseImageSchema: GenMessage<BaseImage>;
 
 /**
  * @generated from message kild.builder.v1.BuildResponse

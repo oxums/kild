@@ -128,6 +128,11 @@ func init() {
 					if e.Result.ImageRef == "" || !strings.HasPrefix(e.Result.Digest, "sha256:") {
 						t.Errorf("result needs an image ref and a sha256 digest: %v", e.Result)
 					}
+					for _, bi := range e.Result.BaseImages { // optional (D204); when given, well formed
+						if bi.Ref == "" || bi.Digest != "" && !strings.HasPrefix(bi.Digest, "sha256:") {
+							t.Errorf("base_images entries need a ref, and a digest only as sha256:…: %v", bi)
+						}
+					}
 				case *builderv1.BuildResponse_StepStarted:
 					started++
 				case *builderv1.BuildResponse_StepFinished:

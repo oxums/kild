@@ -187,6 +187,16 @@ message BuildResult {
   // Where the image was really built, for the deployment page (b/gh: the
   // workflow run's URL). Empty: here.
   string external_url = 13;
+  // The images the build started FROM, each once, for base image watch
+  // (D204): stage aliases and scratch left out, build arguments applied, no
+  // tag means latest. digest is set when the Dockerfile pins one (then the
+  // base never moves); otherwise the core resolves it after the build.
+  repeated BaseImage base_images = 14;
+}
+
+message BaseImage {
+  string ref = 1;    // e.g. docker.io/library/golang:1.24 or golang:1.24
+  string digest = 2; // sha256:… when pinned in the Dockerfile
 }
 
 message BuildResponse {

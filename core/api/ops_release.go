@@ -46,8 +46,6 @@ type ReleaseSupport struct {
 
 const releaseNotice = "During a release both versions run at once and share the same databases, buckets and queues: keep schema changes backwards compatible (expand, then contract)."
 
-var releaseActions = []string{"promote", "promote-full", "pause", "resume", "abort", "switch", "switch-back"}
-
 func init() {
 	for _, e := range []notify.EventType{
 		{Name: "release.progress", Group: "Deployments", Title: "Release progress", Description: "A blue-green or canary release started, was promoted or finished.", Severity: notify.Info},

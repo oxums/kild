@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -84,9 +85,9 @@ func TestProxiesRedirectedConnections(t *testing.T) {
 	f := tailscaletest.New(t, usingExit())
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = fmt.Fprint(w, "far side") }))
 	defer target.Close()
-	redirected := true
+	var direct atomic.Bool // read by the proxy's goroutines
 	origDst = func(c net.Conn) (netip.AddrPort, error) {
-		if !redirected {
+		if direct.Load() {
 			return netip.ParseAddrPort(c.LocalAddr().String())
 		}
 		return netip.ParseAddrPort(strings.TrimPrefix(target.URL, "http://"))
@@ -107,7 +108,7 @@ func TestProxiesRedirectedConnections(t *testing.T) {
 	if string(body) != "far side" {
 		t.Fatalf("got %q", body)
 	}
-	redirected = false
+	direct.Store(true)
 	fresh := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}} // not the proxied connection kept alive above
 	if _, err := fresh.Get(fmt.Sprintf("http://127.0.0.1:%d/", port)); err == nil {
 		t.Error("a connection that was not redirected was proxied")

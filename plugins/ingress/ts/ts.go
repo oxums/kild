@@ -249,6 +249,7 @@ type exposure struct {
 	apiCfg [5]string // what api was made from
 	kick   chan struct{}
 	stop   chan struct{}
+	done   chan struct{} // closed when the worker returned
 	once   sync.Once
 	loop   bool
 	run    sync.Mutex // one reconcile at a time
@@ -270,7 +271,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 
 func newExposure(env *sdk.Env) (*exposure, error) {
 	x := &exposure{env: env, file: state.New(env.StateDir, "serve.json"), want: map[string]bool{}, errs: map[string]error{},
-		ok: map[string]bool{}, kick: make(chan struct{}, 1), stop: make(chan struct{})}
+		ok: map[string]bool{}, kick: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
 	if err := x.file.Load(&x.st); err != nil {
 		return nil, err
 	}
@@ -418,7 +419,13 @@ func (x *exposure) router() string {
 // worker reconciles on every Apply and every retrySeconds: it notices drift
 // (tailscaled restarted, someone removed a handler) and retries failures.
 func (x *exposure) worker() {
+	defer close(x.done)
 	for {
+		select {
+		case <-x.stop: // checked first: a kick that raced Close never runs tailscale again
+			return
+		default:
+		}
 		x.reconcile()
 		select {
 		case <-x.stop:
@@ -431,6 +438,12 @@ func (x *exposure) worker() {
 
 func (x *exposure) close() {
 	x.once.Do(func() { close(x.stop) })
+	x.mu.Lock()
+	loop := x.loop
+	x.mu.Unlock()
+	if loop { // no tailscale call after Close: a reconcile in flight finishes first
+		<-x.done
+	}
 	x.front.Close()
 	x.Close()
 	// The serve handlers stay: tailscaled keeps serving them (--bg) while

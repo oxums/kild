@@ -52,7 +52,7 @@ Operation id `list-incidents` · token or session
 
 Body: `Incident[]`
 
-## Open an incident (admins)
+## Open an incident or schedule maintenance (admins)
 
 ```http
 POST /v1/status-page/incidents
@@ -68,9 +68,14 @@ Operation id `create-incident` · token or session
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `affected` | `string[]` |  | Item keys (GET /v1/status-page/services); empty: the whole page. |
 | `body` | `string` | yes | The first update: what is happening, in plain words. |
-| `impact` | `"none" \| "minor" \| "major" \| "critical"` | yes |  |
-| `status` | `"investigating" \| "identified" \| "monitoring" \| "resolved" \| ""` |  | Default investigating. |
+| `endsAt` | `string (date-time)` |  | Maintenance: required, after startsAt. |
+| `impact` | `"none" \| "minor" \| "major" \| "critical" \| ""` |  | Default minor, or none for maintenance. |
+| `kind` | `"incident" \| "maintenance" \| ""` |  | Default incident. |
+| `nextUpdateAt` | `string (date-time)` |  | When you promise the next update. |
+| `startsAt` | `string (date-time)` |  | Maintenance: required. |
+| `status` | `"investigating" \| "identified" \| "monitoring" \| "resolved" \| "scheduled" \| "in_progress" \| "completed" \| ""` |  | Default investigating, or scheduled for maintenance. |
 | `title` | `string` | yes |  |
 
 ### Responses
@@ -81,11 +86,16 @@ Operation id `create-incident` · token or session
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `affected` | `string[]` |  | Item keys it concerns; empty: the whole page. |
 | `createdAt` | `string (date-time)` | yes |  |
+| `endsAt` | `string (date-time)` |  | Maintenance only. |
 | `id` | `string` | yes |  |
 | `impact` | `"none" \| "minor" \| "major" \| "critical"` | yes |  |
+| `kind` | `"incident" \| "maintenance" \| ""` |  | Empty: incident. |
+| `nextUpdateAt` | `string (date-time)` |  | When the next update is promised; hidden once it passes. |
 | `resolvedAt` | `string (date-time)` |  |  |
-| `status` | `"investigating" \| "identified" \| "monitoring" \| "resolved"` | yes |  |
+| `startsAt` | `string (date-time)` |  | Maintenance only. |
+| `status` | `"investigating" \| "identified" \| "monitoring" \| "resolved" \| "scheduled" \| "in_progress" \| "completed"` | yes | Maintenance: scheduled, in_progress, completed. On the page a scheduled window shows in progress from startsAt and completed after endsAt. |
 | `title` | `string` | yes |  |
 | `updates` | `Update[]` | yes | Newest first. |
 
@@ -109,7 +119,7 @@ Removes it from the page and its history. To close one, post a resolved update i
 
 **204** No Content
 
-## Post an update on an incident (admins)
+## Post an update on an incident or maintenance (admins)
 
 ```http
 POST /v1/status-page/incidents/{id}/updates
@@ -117,7 +127,7 @@ POST /v1/status-page/incidents/{id}/updates
 
 Operation id `update-incident` · token or session
 
-Status resolved closes it; it stays on the page for statuspage.page.history_days.
+Status resolved (or completed, for maintenance) closes it; it stays on the page for statuspage.page.history_days.
 
 ### Parameters
 
@@ -133,9 +143,13 @@ Status resolved closes it; it stays on the page for statuspage.page.history_days
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `affected` | `string[]` |  | Replace the affected items; omitted keeps them, [] is the whole page. |
 | `body` | `string` | yes |  |
+| `endsAt` | `string (date-time)` |  | Maintenance: move the window; omitted keeps it. |
 | `impact` | `"none" \| "minor" \| "major" \| "critical" \| ""` |  | Change the impact; empty keeps it. |
-| `status` | `"investigating" \| "identified" \| "monitoring" \| "resolved"` | yes |  |
+| `nextUpdateAt` | `string (date-time)` |  | The next promise; omitted: none. |
+| `startsAt` | `string (date-time)` |  | Maintenance: move the window; omitted keeps it. |
+| `status` | `"investigating" \| "identified" \| "monitoring" \| "resolved" \| "scheduled" \| "in_progress" \| "completed"` | yes |  |
 | `title` | `string` |  | Rename; empty keeps it. |
 
 ### Responses
@@ -146,11 +160,16 @@ Status resolved closes it; it stays on the page for statuspage.page.history_days
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `affected` | `string[]` |  | Item keys it concerns; empty: the whole page. |
 | `createdAt` | `string (date-time)` | yes |  |
+| `endsAt` | `string (date-time)` |  | Maintenance only. |
 | `id` | `string` | yes |  |
 | `impact` | `"none" \| "minor" \| "major" \| "critical"` | yes |  |
+| `kind` | `"incident" \| "maintenance" \| ""` |  | Empty: incident. |
+| `nextUpdateAt` | `string (date-time)` |  | When the next update is promised; hidden once it passes. |
 | `resolvedAt` | `string (date-time)` |  |  |
-| `status` | `"investigating" \| "identified" \| "monitoring" \| "resolved"` | yes |  |
+| `startsAt` | `string (date-time)` |  | Maintenance only. |
+| `status` | `"investigating" \| "identified" \| "monitoring" \| "resolved" \| "scheduled" \| "in_progress" \| "completed"` | yes | Maintenance: scheduled, in_progress, completed. On the page a scheduled window shows in progress from startsAt and completed after endsAt. |
 | `title` | `string` | yes |  |
 | `updates` | `Update[]` | yes | Newest first. |
 
@@ -172,8 +191,10 @@ Every environment with its services and whether the page shows them: production 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `components` | `StatusChoiceComponent[]` | yes | Kild's own components, listed under Platform while statuspage.page.show_components is on. |
 | `environments` | `StatusChoiceEnv[]` | yes | Production first, then by project and environment name. |
 | `newServices` | `boolean` | yes | statuspage.page.new_services: whether services not chosen yet are shown. |
+| `showComponents` | `boolean` | yes | statuspage.page.show_components. |
 
 ## Choose which services the status page lists (admins)
 
@@ -193,6 +214,7 @@ Replaces every choice. Environments missing from the body follow the production 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `components` | `object` |  | Platform component item key: shown or hidden. Missing: shown (while statuspage.page.show_components is on). |
 | `environments` | `object` | yes | Environment id: shown or hidden. Missing: shown when the environment is production. |
 | `services` | `object` | yes | environmentId/resourceId: shown or hidden. Missing: a new service, shown when statuspage.page.new_services is on. |
 
@@ -204,6 +226,8 @@ Replaces every choice. Environments missing from the body follow the production 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `components` | `StatusChoiceComponent[]` | yes | Kild's own components, listed under Platform while statuspage.page.show_components is on. |
 | `environments` | `StatusChoiceEnv[]` | yes | Production first, then by project and environment name. |
 | `newServices` | `boolean` | yes | statuspage.page.new_services: whether services not chosen yet are shown. |
+| `showComponents` | `boolean` | yes | statuspage.page.show_components. |
 

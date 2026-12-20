@@ -106,3 +106,37 @@ func TestSpan(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderMaintenance(t *testing.T) {
+	now := time.Date(2026, 12, 20, 14, 0, 0, 0, time.UTC)
+	at := func(m int) *time.Time { v := now.Add(time.Duration(m) * time.Minute); return &v }
+	p := samplePage(now)
+	p.Incidents[0].Affected, p.Incidents[0].NextUpdateAt = []string{"k1"}, at(30)
+	p.Incidents = append(p.Incidents,
+		Incident{ID: "m_now", Kind: KindMaintenance, Title: "Disk swap", Status: InProgress, StartsAt: at(-10), EndsAt: at(50), CreatedAt: now.Add(-time.Hour),
+			Affected: []string{"k3"}, Updates: []Update{{At: now.Add(-time.Hour), Status: Scheduled}}},
+		Incident{ID: "m_later", Kind: KindMaintenance, Title: "Upgrade", Status: Scheduled, StartsAt: at(24 * 60), EndsAt: at(25 * 60), CreatedAt: now,
+			Updates: []Update{{At: now, Status: Scheduled, Body: "Short."}}})
+	p.Raise()
+	p.Finish()
+	r, err := Render(p, Options{Path: "/status", Now: now, HistoryDays: 14})
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(r.HTML)
+	for _, want := range []string{
+		`<a class="chip" href="#i-k1">api</a>`,   // affected services link their rows
+		`data-until="2026-12-20T14:30:00Z"`,      // the promised next update
+		`class="inc imp-maint"`, ">Maintenance<", // the window under way is a card
+		`class="row s-maintenance"`,         // and shows its component as maintenance
+		`<section id="upcoming"`, "Upgrade", // the later one is listed as upcoming
+		`type="application/atom+xml"`, `popovertarget="sub"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(html, `<section id="upcoming" aria-labelledby="h-up" data-rev="`) && strings.Contains(html[strings.Index(html, `<section id="upcoming"`):strings.Index(html, `<section id="upcoming"`)+160], " hidden>") {
+		t.Error("upcoming is shown when there is one")
+	}
+}

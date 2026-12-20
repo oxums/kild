@@ -43,7 +43,14 @@ const (
 	Identified    = "identified"
 	Monitoring    = "monitoring"
 	Resolved      = "resolved"
+	// Maintenance windows (Kind maintenance).
+	Scheduled  = "scheduled"
+	InProgress = "in_progress"
+	Completed  = "completed"
 )
+
+// KindMaintenance marks a maintenance window; empty Kind is an incident.
+const KindMaintenance = "maintenance"
 
 // Item is one row on the page.
 type Item struct {
@@ -59,20 +66,28 @@ type Item struct {
 // Update is one note on an incident's timeline.
 type Update struct {
 	At     time.Time `json:"at"`
-	Status string    `json:"status" enum:"investigating,identified,monitoring,resolved"`
+	Status string    `json:"status" enum:"investigating,identified,monitoring,resolved,scheduled,in_progress,completed"`
 	Body   string    `json:"body"`
 }
 
 // Incident is a note an admin writes on the page.
 type Incident struct {
-	ID         string     `json:"id"`
-	Title      string     `json:"title"`
-	Impact     string     `json:"impact" enum:"none,minor,major,critical"`
-	Status     string     `json:"status" enum:"investigating,identified,monitoring,resolved"`
-	Updates    []Update   `json:"updates" doc:"Newest first."`
-	CreatedAt  time.Time  `json:"createdAt"`
-	ResolvedAt *time.Time `json:"resolvedAt,omitempty"`
+	ID           string     `json:"id"`
+	Title        string     `json:"title"`
+	Kind         string     `json:"kind,omitempty" enum:"incident,maintenance," doc:"Empty: incident."`
+	Impact       string     `json:"impact" enum:"none,minor,major,critical"`
+	Status       string     `json:"status" enum:"investigating,identified,monitoring,resolved,scheduled,in_progress,completed" doc:"Maintenance: scheduled, in_progress, completed. On the page a scheduled window shows in progress from startsAt and completed after endsAt."`
+	Affected     []string   `json:"affected,omitempty" doc:"Item keys it concerns; empty: the whole page."`
+	NextUpdateAt *time.Time `json:"nextUpdateAt,omitempty" doc:"When the next update is promised; hidden once it passes."`
+	StartsAt     *time.Time `json:"startsAt,omitempty" doc:"Maintenance only."`
+	EndsAt       *time.Time `json:"endsAt,omitempty" doc:"Maintenance only."`
+	Updates      []Update   `json:"updates" doc:"Newest first."`
+	CreatedAt    time.Time  `json:"createdAt"`
+	ResolvedAt   *time.Time `json:"resolvedAt,omitempty"`
 }
+
+// Closed: resolved, or a completed maintenance window.
+func (in Incident) Closed() bool { return in.Status == Resolved || in.Status == Completed }
 
 // Page is everything the public page shows.
 type Page struct {
@@ -90,14 +105,17 @@ type Page struct {
 
 // Finish fills the overall verdict: the worst item, raised by open incidents' impact.
 func (p *Page) Finish() {
-	worst := Operational
+	worst, maint := Operational, false
 	for _, it := range p.Items {
 		if rank[it.Health] > rank[worst] {
 			worst = it.Health
 		}
 	}
 	for _, in := range p.Incidents {
-		if in.Status == Resolved {
+		if in.Closed() || in.Kind == KindMaintenance {
+			if in.Kind == KindMaintenance && in.Status == InProgress && len(in.Affected) == 0 {
+				maint = true
+			}
 			continue
 		}
 		h := map[string]Health{"minor": Degraded, "major": PartialOutage, "critical": MajorOutage}[in.Impact]
@@ -108,8 +126,11 @@ func (p *Page) Finish() {
 	if worst == Operational {
 		for _, it := range p.Items {
 			if it.Health == Maintenance {
-				worst = Maintenance
+				maint = true
 			}
+		}
+		if maint {
+			worst = Maintenance
 		}
 	}
 	p.Overall = worst

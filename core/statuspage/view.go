@@ -108,7 +108,8 @@ type pageView struct {
 	CSS                    template.CSS
 	JS                     template.JS
 	FontURL                string
-	Active                 []incView
+	Active, Upcoming       []incView
+	UpcomingRev            string
 	Groups                 []groupView
 	GroupsRev              string
 	Past                   []pastDay
@@ -152,7 +153,12 @@ type incView struct {
 	ID, Title, Impact, ImpactLabel, Status, StatusLabel, Rev string
 	CreatedTxt, AgoTxt                                       string
 	Created, Resolved                                        time.Time
-	IsResolved                                               bool
+	IsResolved, IsMaint                                      bool
+	Window                                                   string // maintenance: "Dec 22, 02:00 to 03:00"
+	EndsISO, EndsTxt                                         string
+	NextISO, NextTxt                                         string // a promise still in the future
+	Affected                                                 []chip
+	Starts                                                   time.Time
 	Took                                                     string
 	Updates                                                  []updView
 	From, To                                                 string // ISO, for the tooltip's overlap
@@ -204,27 +210,38 @@ func view(p *Page, o Options) pageView {
 	}
 
 	cutoff := o.Now.AddDate(0, 0, -o.HistoryDays)
-	var past []incView
-	for _, in := range p.Incidents {
-		iv := incidentView(in, o.Zone, o.Now)
-		if in.Status != Resolved {
-			v.Active = append(v.Active, iv)
-			continue
-		}
-		if o.HistoryDays > 0 && in.ResolvedAt != nil && in.ResolvedAt.After(cutoff) {
-			past = append(past, iv)
-		}
+	names := map[string]string{}
+	for _, it := range p.Items {
+		names[it.Key] = it.Name
 	}
-	if len(v.Active) > 0 {
-		newest := p.Incidents[0]
-		for _, in := range p.Incidents {
-			if in.Status != Resolved && latest(in).After(latest(newest)) || newest.Status == Resolved {
-				newest = in
+	var past []incView
+	var newest *Incident
+	for i, in := range p.Incidents {
+		iv := incidentView(in, o.Zone, o.Now, names)
+		switch {
+		case in.Closed():
+			if o.HistoryDays > 0 && in.ResolvedAt != nil && in.ResolvedAt.After(cutoff) {
+				past = append(past, iv)
+			}
+		case in.Kind == KindMaintenance && in.Status == Scheduled:
+			v.Upcoming = append(v.Upcoming, iv)
+		default:
+			v.Active = append(v.Active, iv)
+			if in.Kind != KindMaintenance && (newest == nil || latest(in).After(latest(*newest))) {
+				newest = &p.Incidents[i]
 			}
 		}
-		v.BannerHref = "#inc-" + newest.ID
-		v.Sub = newest.Title + " · updated " + ago(o.Now.Sub(latest(newest)))
 	}
+	sort.SliceStable(v.Upcoming, func(i, j int) bool { return v.Upcoming[i].Starts.Before(v.Upcoming[j].Starts) })
+	if newest != nil {
+		v.BannerHref = "#inc-" + newest.ID
+		v.Sub = newest.Title + " · updated " + ago(o.Now.Sub(latest(*newest)))
+	}
+	var urevs []string
+	for _, u := range v.Upcoming {
+		urevs = append(urevs, u.Rev)
+	}
+	v.UpcomingRev = rev(urevs...)
 	sort.SliceStable(past, func(i, j int) bool { return past[i].Resolved.After(past[j].Resolved) })
 	for _, iv := range past {
 		day := time.Date(iv.Resolved.In(o.Zone).Year(), iv.Resolved.In(o.Zone).Month(), iv.Resolved.In(o.Zone).Day(), 0, 0, 0, 0, o.Zone)
@@ -369,21 +386,50 @@ func subLine(p *Page) string {
 	return "Everything is running normally."
 }
 
-func incidentView(in Incident, loc *time.Location, now time.Time) incView {
+type chip struct{ Key, Name string }
+
+func incidentView(in Incident, loc *time.Location, now time.Time, names map[string]string) incView {
 	iv := incView{ID: in.ID, Title: in.Title, Impact: in.Impact, ImpactLabel: capitalize(in.Impact), Status: in.Status, StatusLabel: statusWord(in.Status),
 		Created: in.CreatedAt, IsResolved: in.Status == Resolved, From: in.CreatedAt.UTC().Format(time.RFC3339),
-		CreatedTxt: in.CreatedAt.In(loc).Format("Jan 2, 15:04 MST"), AgoTxt: ago(now.Sub(in.CreatedAt))}
+		CreatedTxt: in.CreatedAt.In(loc).Format("Jan 2, 15:04 MST"), AgoTxt: ago(now.Sub(in.CreatedAt)), IsMaint: in.Kind == KindMaintenance}
+	if in.Closed() {
+		iv.IsResolved = true
+	}
+	for _, k := range in.Affected {
+		if n, ok := names[k]; ok {
+			iv.Affected = append(iv.Affected, chip{k, n})
+		}
+	}
+	if in.NextUpdateAt != nil && in.NextUpdateAt.After(now) && !in.Closed() {
+		iv.NextISO, iv.NextTxt = in.NextUpdateAt.UTC().Format(time.RFC3339), in.NextUpdateAt.In(loc).Format("15:04 MST")
+	}
+	if iv.IsMaint && in.StartsAt != nil && in.EndsAt != nil {
+		a, b := in.StartsAt.In(loc), in.EndsAt.In(loc)
+		iv.Starts = *in.StartsAt
+		iv.Window = a.Format("Jan 2, 15:04") + " to " + b.Format("15:04 MST")
+		if a.YearDay() != b.YearDay() {
+			iv.Window = a.Format("Jan 2, 15:04") + " to " + b.Format("Jan 2, 15:04 MST")
+		}
+		iv.EndsISO, iv.EndsTxt = in.EndsAt.UTC().Format(time.RFC3339), b.Format("15:04 MST")
+		iv.From = in.StartsAt.UTC().Format(time.RFC3339)
+		if in.ResolvedAt == nil {
+			iv.To = iv.EndsISO
+		}
+	}
 	if in.ResolvedAt != nil {
 		iv.Resolved = *in.ResolvedAt
 		iv.To = in.ResolvedAt.UTC().Format(time.RFC3339)
 		iv.Took = "resolved after " + span(in.ResolvedAt.Sub(in.CreatedAt))
+		if in.Kind == KindMaintenance {
+			iv.Took = "maintenance, completed"
+		}
 	}
 	var parts []string
 	for i, u := range in.Updates {
 		iv.Updates = append(iv.Updates, updView{At: u.At, AtTxt: u.At.In(loc).Format("Jan 2, 15:04 MST"), Status: u.Status, Label: statusWord(u.Status), Body: linkify(u.Body), Newest: i == 0, Resolving: i == 0 && u.Status == Resolved})
 		parts = append(parts, u.At.String()+u.Status+u.Body)
 	}
-	iv.Rev = rev(append(parts, in.Title, in.Impact, in.Status)...)
+	iv.Rev = rev(append(parts, in.Title, in.Impact, in.Status, iv.NextISO, iv.Window, fmt.Sprint(iv.Affected))...)
 	return iv
 }
 

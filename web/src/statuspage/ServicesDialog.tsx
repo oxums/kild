@@ -10,7 +10,7 @@
 // https://www.openstatus.dev/changelog/page-component-visibility,
 // https://support.statusgator.com/support/solutions/articles/47001261033-hide-monitors-on-your-status-page).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Database, Eye, EyeOff, Focus, Layers, RotateCcw, Server } from "lucide-react";
+import { Boxes, Copy, Database, Eye, EyeOff, Focus, Layers, RotateCcw, Server } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 import { cn } from "@/lib/cn";
@@ -26,7 +26,7 @@ import { SearchInput } from "@/ui/input";
 import { Skeleton } from "@/ui/skeleton";
 import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
-import { changeCount, countShown, defaultsOf, draftOf, groupByProject, payloadOf, svcKey, type ChoiceEnv, type ChoiceService, type Choices, type Draft } from "./selection";
+import { changeCount, countShown, defaultsOf, draftOf, groupByProject, payloadOf, svcKey, type ChoiceComponent, type ChoiceEnv, type ChoiceService, type Choices, type Draft } from "./selection";
 
 export const SERVICES_KEY = ["statuspage", "services"] as const;
 
@@ -50,9 +50,12 @@ export function ServicesDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   const counts = data && draft ? countShown(data, draft) : null;
   const changes = data && draft ? changeCount(data, draft) : 0;
   const groups = data ? groupByProject(data.environments, query) : [];
+  const q2 = query.trim().toLowerCase();
+  const comps = data ? data.components.filter((c) => !q2 || c.name.toLowerCase().includes(q2) || "platform".includes(q2)) : [];
 
   const setEnv = (id: string, v: boolean) => setDraft((d) => d && { ...d, envs: { ...d.envs, [id]: v } });
   const setSvcs = (pairs: [string, boolean][]) => setDraft((d) => d && { ...d, services: { ...d.services, ...Object.fromEntries(pairs) } });
+  const setComps = (pairs: [string, boolean][]) => setDraft((d) => d && { ...d, components: { ...d.components, ...Object.fromEntries(pairs) } });
   const only = (env: ChoiceEnv) =>
     setDraft((d) => d && { ...d, envs: Object.fromEntries(Object.keys(d.envs).map((id) => [id, id === env.id])) });
 
@@ -86,7 +89,7 @@ export function ServicesDialog({ open, onOpenChange }: { open: boolean; onOpenCh
       size="lg"
       initialFocus={search}
       title="Choose services"
-      description="Which environments and services the public status page lists. Visitors see names and health only, never URLs or domains."
+      description="Which environments, services and platform components the public status page lists. Visitors see names and health only, never URLs or domains."
       footer={
         <>
           <Button variant="ghost" icon={RotateCcw} disabled={!data} onClick={() => void reset()} className="mr-auto">
@@ -118,7 +121,7 @@ export function ServicesDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               <Skeleton key={i} className="h-9 w-full rounded-sm" />
             ))}
           </div>
-        ) : groups.length === 0 ? (
+        ) : groups.length === 0 && comps.length === 0 ? (
           <EmptyState
             icon={Layers}
             title={query ? `Nothing matches “${query}”` : "No environments yet"}
@@ -145,6 +148,9 @@ export function ServicesDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               </div>
             </section>
           ))
+        )}
+        {data && draft && comps.length > 0 && (
+          <Platform comps={comps} all={data.components} draft={draft} enabled={data.showComponents} onChange={setComps} />
         )}
         {data && (
           <p className="text-xs text-fg-subtle">
@@ -241,6 +247,52 @@ function ServiceRow({ env, s, on, newServices, onChange, onOnly }: { env: Choice
       </label>
       {!s.chosen && <span className="text-[10px] text-fg-faint">{newServices ? "new · on by default" : "new · off by default"}</span>}
       <Switch id={id} checked={on} onCheckedChange={onChange} aria-label={`Show ${s.name} on the status page`} />
+    </li>
+  );
+}
+
+// Kild's own components, listed last on the page in a folded Platform group.
+function Platform({ comps, all, draft, enabled, onChange }: { comps: ChoiceComponent[]; all: ChoiceComponent[]; draft: Draft; enabled: boolean; onChange(pairs: [string, boolean][]): void }) {
+  const on = (c: ChoiceComponent) => draft.components[c.key] ?? c.shown;
+  const count = all.filter(on).length;
+  const every = (v: boolean) => onChange(all.map((c) => [c.key, v]));
+  const menu = useContextMenu(() => [
+    { kind: "item", label: "Switch every component on", icon: Eye, disabled: count === all.length ? "Every component is on" : false, onSelect: () => every(true) },
+    { kind: "item", label: "Switch every component off", icon: EyeOff, disabled: count === 0 ? "Every component is off" : false, onSelect: () => every(false) },
+  ]);
+  return (
+    <section className="flex flex-col gap-1">
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the menu is a shortcut; every action is also a switch */}
+      <h3 onContextMenu={menu} className="flex items-center gap-2 px-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase">
+        <span className="flex-1">Platform</span>
+        <span className="normal-case tracking-normal tabular">{`${count} of ${all.length}`}</span>
+      </h3>
+      <ul className={cn("overflow-hidden rounded-lg bg-surface-2/60 py-1 shadow-[0_0_0_1px_var(--color-line)] transition-opacity duration-200", !enabled && "opacity-50")}>
+        {comps.map((c) => (
+          <ComponentRow key={c.key} c={c} on={on(c)} onChange={(v) => onChange([[c.key, v]])} onOnly={() => onChange(all.map((x) => [x.key, x.key === c.key]))} />
+        ))}
+      </ul>
+      {!enabled && <p className="px-1 text-xs text-fg-subtle">“Show platform components” is off, so the page lists none of these. Your choices here apply when it is on.</p>}
+    </section>
+  );
+}
+
+function ComponentRow({ c, on, onChange, onOnly }: { c: ChoiceComponent; on: boolean; onChange(v: boolean): void; onOnly(): void }) {
+  const id = `cmp-${c.key}`;
+  const menu = useContextMenu(() => [
+    { kind: "item", label: on ? "Hide from the status page" : "Show on the status page", icon: on ? EyeOff : Eye, onSelect: () => onChange(!on) },
+    { kind: "item", label: "Show only this component", icon: Focus, onSelect: onOnly },
+    { kind: "separator" },
+    { kind: "item", label: "Copy name", icon: Copy, onSelect: () => void copy(c.name, "name") },
+  ]);
+  return (
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the menu is a shortcut; the switch does the same
+    <li onContextMenu={menu} className="flex h-9 items-center gap-2.5 rounded-sm px-3 transition-colors duration-150 hover:bg-tint/[0.04]">
+      <Boxes size={13} className="shrink-0 text-fg-subtle" aria-hidden />
+      <label htmlFor={id} className={cn("min-w-0 flex-1 truncate text-[13px] transition-colors duration-150", on ? "text-fg" : "text-fg-muted")}>
+        {c.name}
+      </label>
+      <Switch id={id} checked={on} onCheckedChange={onChange} aria-label={`Show ${c.name} on the status page`} />
     </li>
   );
 }

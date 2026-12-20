@@ -25,11 +25,29 @@
     for (const el of scope.querySelectorAll("time[data-f]")) {
       const t = Date.parse(el.dateTime);
       if (isNaN(t)) continue;
-      el.textContent = el.dataset.f === "ago" ? ago(t) : fAbs.format(t);
+      el.textContent = el.dataset.f === "ago" ? ago(t) : el.dataset.f === "time" ? fTime.format(t) : fAbs.format(t);
       el.title = new Date(t).toString();
     }
   }
   times(d);
+  // A promise of the next update disappears once it has passed.
+  const lapse = () => d.querySelectorAll("[data-until]").forEach((el) => { el.hidden = Date.parse(el.dataset.until) < Date.now(); });
+  lapse();
+
+  // Subscribe: absolute addresses, copy with a confirmation.
+  for (const i of d.querySelectorAll("input[data-abs]")) {
+    const pre = i.dataset.abs, rest = i.value.slice(pre.length);
+    i.value = pre + location.origin + rest;
+  }
+  d.addEventListener("click", async (e) => {
+    const b = e.target.closest && e.target.closest(".copy");
+    if (!b) return;
+    const input = b.parentElement.querySelector("input");
+    try { await navigator.clipboard.writeText(input.value); } catch { input.select(); d.execCommand("copy"); }
+    b.textContent = "Copied";
+    b.classList.remove("done"); void b.offsetWidth; b.classList.add("done");
+    setTimeout(() => { b.textContent = "Copy"; b.classList.remove("done"); }, 1600);
+  });
   if ($("zone")) $("zone").textContent = "Times in " + zone;
 
   // Theme: Auto follows the system; a choice is remembered on this device.
@@ -76,6 +94,7 @@
     }
     checked.classList.toggle("late", refresh > 0 && s > refresh * 3);
     if (fg && refresh) fg.style.strokeDasharray = Math.min(100, (s / refresh) * 100) + " 100";
+    lapse();
     d.querySelectorAll('time[data-f="ago"]').forEach((el) => { const t = Date.parse(el.dateTime); if (!isNaN(t)) el.textContent = ago(t); });
   }
   let next = 0;
@@ -139,7 +158,7 @@
       const n = adopt(ob, nb);
       if (changed) { n.classList.add("chg"); said.push("Status changed to " + words[n.dataset.h] + "."); }
     }
-    for (const id of ["active", "past"]) {
+    for (const id of ["active", "upcoming", "past"]) {
       const nn = doc.getElementById(id), on = $(id);
       if (!nn || !on || nn.dataset.rev === on.dataset.rev) continue;
       const before = new Map([...on.querySelectorAll("[id^=inc-]")].map((e) => [e.id, e.dataset.rev]));

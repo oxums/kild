@@ -16,6 +16,13 @@ const (
 type Selection struct {
 	Environments map[string]bool `json:"environments" doc:"Environment id: shown or hidden. Missing: shown when the environment is production."`
 	Services     map[string]bool `json:"services" doc:"environmentId/resourceId: shown or hidden. Missing: a new service, shown when statuspage.page.new_services is on."`
+	Components   map[string]bool `json:"components,omitempty" doc:"Platform component item key: shown or hidden. Missing: shown (while statuspage.page.show_components is on)."`
+}
+
+// ComponentShown says whether a platform component is listed.
+func (s Selection) ComponentShown(key string) bool {
+	v, ok := s.Components[key]
+	return !ok || v
 }
 
 // ServiceKey is a service's key in Selection.Services.

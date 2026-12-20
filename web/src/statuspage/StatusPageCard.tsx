@@ -9,7 +9,7 @@
 // https://www.openstatus.dev/docs/reference/status-page). This card edits every
 // statuspage.page.* setting (GroupMeta.covers); rows are the screen's own.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, ChevronDown, Copy, ExternalLink, ListChecks, MessageSquarePlus, Plus, Power, Trash2 } from "lucide-react";
+import { CheckCircle2, ChevronDown, Copy, ExternalLink, ListChecks, MessageSquarePlus, Plus, Power, Trash2, Wrench } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { useSpring } from "@/lib/motion";
@@ -31,13 +31,17 @@ import { countShown, draftOf } from "./selection";
 import { ServicesDialog, useStatusServices } from "./ServicesDialog";
 
 type Health = "operational" | "degraded" | "partial_outage" | "major_outage";
-type Status = "investigating" | "identified" | "monitoring" | "resolved";
+type Status = "investigating" | "identified" | "monitoring" | "resolved" | "scheduled" | "in_progress" | "completed";
 type Impact = "none" | "minor" | "major" | "critical";
 interface Incident {
   id: string;
   title: string;
+  kind?: "incident" | "maintenance";
   impact: Impact;
   status: Status;
+  affected?: string[];
+  startsAt?: string;
+  endsAt?: string;
   updates: { at: string; status: Status; body: string }[];
   createdAt: string;
 }
@@ -50,7 +54,10 @@ interface Page {
 const tone: Record<Health, string> = { operational: "var(--color-success)", degraded: "var(--color-warning)", partial_outage: "var(--color-warning)", major_outage: "var(--color-danger)" };
 const KEY = ["statuspage"] as const;
 const STATUSES: Status[] = ["investigating", "identified", "monitoring", "resolved"];
+const MAINT_STATUSES: Status[] = ["scheduled", "in_progress", "completed"];
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const words = (s: string) => cap(s.replace("_", " "));
+const closed = (i: Incident) => i.status === "resolved" || i.status === "completed";
 
 const ENABLED = "statuspage.page.enabled";
 const SECTIONS = {
@@ -121,7 +128,7 @@ function Heading({ children, action }: { children: ReactNode; action?: ReactNode
 export function StatusPageCard({ row, focus }: { row: RowFor; focus?: ReadonlySet<string> }) {
   const spring = useSpring("gentle");
   const on = useResolvedSetting(ENABLED)?.value === true;
-  const [editing, setEditing] = useState<Incident | "new" | null>(null);
+  const [editing, setEditing] = useState<Editing>(null);
   const [choosing, setChoosing] = useState(false);
   const [advOpen, setAdvOpen] = useState(false);
   const showAdv = advOpen || SECTIONS.advanced.some((k) => focus?.has(k));
@@ -141,9 +148,14 @@ export function StatusPageCard({ row, focus }: { row: RowFor; focus?: ReadonlySe
         <Rows keys={SECTIONS.uptime} row={row} focus={focus} />
         <Heading
           action={
-            <Button size="xs" variant="ghost" icon={Plus} onClick={() => setEditing("new")}>
-              New incident
-            </Button>
+            <span className="flex gap-1">
+              <Button size="xs" variant="ghost" icon={Wrench} onClick={() => setEditing("maint")}>
+                Maintenance
+              </Button>
+              <Button size="xs" variant="ghost" icon={Plus} onClick={() => setEditing("new")}>
+                New incident
+              </Button>
+            </span>
           }
         >
           Incidents
@@ -274,7 +286,7 @@ function Incidents({ on, onEdit }: { on: boolean; onEdit(i: Incident): void }) {
   const spring = useSpring("snappy");
   const incidents = useQuery({ queryKey: [...KEY, "incidents"], queryFn: () => call<Incident[]>("/v1/status-page/incidents"), retry: false, enabled: on });
   const refresh = () => void qc.invalidateQueries({ queryKey: KEY });
-  const open = (incidents.data ?? []).filter((i) => i.status !== "resolved");
+  const open = (incidents.data ?? []).filter((i) => !closed(i));
   return (
     <div className="flex flex-col gap-1 px-2 pb-2">
       <ul className="flex flex-col gap-1">
@@ -307,9 +319,13 @@ function IncidentRow({ i, onEdit, onChanged }: { i: Incident; onEdit(): void; on
       toast({ tone: "danger", title: "Couldn't delete the incident", description: errorText(e) });
     }
   };
+  const maint = i.kind === "maintenance";
   const resolve = async () => {
     try {
-      await call(`/v1/status-page/incidents/${encodeURIComponent(i.id)}/updates`, { method: "POST", json: { status: "resolved", body: "This incident has been resolved." } });
+      await call(`/v1/status-page/incidents/${encodeURIComponent(i.id)}/updates`, {
+        method: "POST",
+        json: maint ? { status: "completed", body: "This maintenance is complete." } : { status: "resolved", body: "This incident has been resolved." },
+      });
       onChanged();
     } catch (e) {
       toast({ tone: "danger", title: "Couldn't resolve the incident", description: errorText(e) });
@@ -317,7 +333,7 @@ function IncidentRow({ i, onEdit, onChanged }: { i: Incident; onEdit(): void; on
   };
   const menu = useContextMenu(() => [
     { kind: "item", label: "Post an update…", icon: MessageSquarePlus, onSelect: onEdit },
-    { kind: "item", label: "Resolve", icon: CheckCircle2, disabled: i.status === "resolved" && "Already resolved", onSelect: () => void resolve() },
+    { kind: "item", label: maint ? "Complete" : "Resolve", icon: CheckCircle2, disabled: closed(i) && (maint ? "Already completed" : "Already resolved"), onSelect: () => void resolve() },
     { kind: "separator" },
     { kind: "item", label: "Delete…", icon: Trash2, danger: true, onSelect: () => void remove() },
   ]);
@@ -328,70 +344,154 @@ function IncidentRow({ i, onEdit, onChanged }: { i: Incident; onEdit(): void; on
       onContextMenu={menu}
       className="flex h-9 w-full items-center gap-2.5 rounded-sm px-2 text-left text-[13px] transition-[background-color,scale] duration-150 ease-out hover:bg-tint/[0.04] active:scale-[0.99] k-ring"
     >
-      <span className={cn("size-2 shrink-0 rounded-full", i.status === "resolved" ? "bg-success" : i.impact === "critical" || i.impact === "major" ? "bg-danger" : "bg-warning")} aria-hidden />
-      <span className={cn("min-w-0 flex-1 truncate", i.status === "resolved" ? "text-fg-muted" : "text-fg")}>{i.title}</span>
-      <span className="text-xs text-fg-subtle">{cap(i.status)}</span>
+      {maint ? (
+        <Wrench size={12} className={cn("shrink-0", closed(i) ? "text-fg-subtle" : "text-accent")} aria-hidden />
+      ) : (
+        <span className={cn("size-2 shrink-0 rounded-full", closed(i) ? "bg-success" : i.impact === "critical" || i.impact === "major" ? "bg-danger" : "bg-warning")} aria-hidden />
+      )}
+      <span className={cn("min-w-0 flex-1 truncate", closed(i) ? "text-fg-muted" : "text-fg")}>{i.title}</span>
+      <span className="text-xs text-fg-subtle">{maint && i.status === "scheduled" && i.startsAt ? new Date(i.startsAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : words(i.status)}</span>
     </button>
   );
 }
 
-function IncidentDialog({ editing, onClose }: { editing: Incident | "new" | null; onClose(): void }) {
+type Editing = Incident | "new" | "maint" | null;
+const NEXT = [
+  { value: "15", label: "15 min" },
+  { value: "30", label: "30 min" },
+  { value: "60", label: "1 h" },
+  { value: "0", label: "None" },
+];
+/** A Date as a datetime-local value, in the browser's zone. */
+const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+/** The default maintenance start: this time tomorrow, rounded up to the hour. */
+function tomorrowOnTheHour() {
+  return new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000 + 86_400_000);
+}
+const isoOf = (v: string) => (v ? new Date(v).toISOString() : undefined);
+
+function IncidentDialog({ editing, onClose }: { editing: Editing; onClose(): void }) {
   const qc = useQueryClient();
-  const isNew = editing === "new";
-  const inc = editing && editing !== "new" ? editing : null;
+  const isNew = editing === "new" || editing === "maint";
+  const inc = editing && typeof editing === "object" ? editing : null;
+  const maint = editing === "maint" || inc?.kind === "maintenance";
+  const services = useStatusServices(!!editing);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [impact, setImpact] = useState<Impact>("minor");
   const [status, setStatus] = useState<Status>("investigating");
-  const [seen, setSeen] = useState<typeof editing>(null);
+  const [affected, setAffected] = useState<string[]>([]);
+  const [next, setNext] = useState("30");
+  const [starts, setStarts] = useState("");
+  const [ends, setEnds] = useState("");
+  const [seen, setSeen] = useState<Editing>(null);
   if (editing !== seen) {
     // reset the form when another incident opens (derived state, no effect)
     setSeen(editing);
     setTitle(inc?.title ?? "");
     setBody("");
-    setImpact(inc?.impact ?? "minor");
-    setStatus(inc ? (inc.status === "investigating" ? "identified" : inc.status) : "investigating");
+    setImpact(inc?.impact ?? (maint ? "none" : "minor"));
+    setStatus(inc ? (inc.status === "investigating" ? "identified" : inc.status) : maint ? "scheduled" : "investigating");
+    setAffected(inc?.affected ?? []);
+    setNext("30");
+    const hour = tomorrowOnTheHour();
+    setStarts(inc?.startsAt ? localInput(new Date(inc.startsAt)) : localInput(hour));
+    setEnds(inc?.endsAt ? localInput(new Date(inc.endsAt)) : localInput(new Date(hour.getTime() + 3_600_000)));
   }
+  const closing = status === "resolved" || status === "completed";
+  const badWindow = maint && (!starts || !ends || new Date(ends) <= new Date(starts));
   const save = async () => {
+    const nextUpdateAt = !maint && !closing && next !== "0" ? new Date(Date.now() + +next * 60_000).toISOString() : undefined;
+    const win = maint ? { startsAt: isoOf(starts), endsAt: isoOf(ends) } : {};
     try {
-      if (isNew) await call("/v1/status-page/incidents", { method: "POST", json: { title, body, impact, status } });
-      else if (inc) await call(`/v1/status-page/incidents/${encodeURIComponent(inc.id)}/updates`, { method: "POST", json: { status, body, impact, title } });
+      if (isNew) await call("/v1/status-page/incidents", { method: "POST", json: { title, body, impact, status, kind: maint ? "maintenance" : "incident", affected, nextUpdateAt, ...win } });
+      else if (inc) await call(`/v1/status-page/incidents/${encodeURIComponent(inc.id)}/updates`, { method: "POST", json: { status, body, impact, title, affected, nextUpdateAt, ...win } });
       void qc.invalidateQueries({ queryKey: KEY });
       onClose();
     } catch (e) {
-      toast({ tone: "danger", title: "Couldn't save the incident", description: errorText(e) });
+      toast({ tone: "danger", title: maint ? "Couldn't save the maintenance" : "Couldn't save the incident", description: errorText(e) });
     }
   };
+  const pickable = [
+    ...(services.data?.environments ?? []).filter((e) => e.shown).flatMap((e) => e.services.filter((x) => x.shown).map((x) => ({ key: x.key, name: x.name, hint: e.name }))),
+    ...(services.data?.showComponents ? services.data.components.filter((c) => c.shown).map((c) => ({ key: c.key, name: c.name, hint: "platform" })) : []),
+  ];
+  const toggle = (k: string) => setAffected((a) => (a.includes(k) ? a.filter((x) => x !== k) : [...a, k]));
   return (
     <Dialog
       open={!!editing}
       onOpenChange={(o) => !o && onClose()}
-      title={isNew ? "Open an incident" : "Post an update"}
-      description="Shown on the public status page right away. Write for your users: what is affected and what you are doing."
+      title={isNew ? (maint ? "Schedule maintenance" : "Open an incident") : "Post an update"}
+      description={
+        maint
+          ? "Shown on the public page as upcoming, then in progress and completed on schedule. Affected services show Maintenance while it runs."
+          : "Shown on the public status page right away. Write for your users: what is affected and what you are doing."
+      }
       footer={
-        <Button variant="primary" disabled={!title.trim() || !body.trim()} onClick={save}>
-          {isNew ? "Publish" : "Post update"}
+        <Button variant="primary" disabled={!title.trim() || !body.trim() || badWindow} onClick={save}>
+          {isNew ? (maint ? "Schedule" : "Publish") : "Post update"}
         </Button>
       }
     >
       <div className="flex flex-col gap-3">
         <Field label="Title" htmlFor="inc-title">
-          <Input id="inc-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Deploys are slow" />
+          <Input id="inc-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={maint ? "Database upgrade" : "Deploys are slow"} />
         </Field>
+        {maint && (
+          <div className="grid grid-cols-2 gap-x-2">
+            <Field label="Starts" htmlFor="inc-starts">
+              <Input id="inc-starts" type="datetime-local" value={starts} onChange={(e) => setStarts(e.target.value)} />
+            </Field>
+            <Field label="Ends" htmlFor="inc-ends" error={badWindow && starts && ends ? "Ends after it starts" : undefined}>
+              <Input id="inc-ends" type="datetime-local" value={ends} onChange={(e) => setEnds(e.target.value)} />
+            </Field>
+          </div>
+        )}
         <Field label="Status">
-          <Segmented aria-label="Status" value={status} onChange={setStatus} items={STATUSES.map((s) => ({ value: s, label: cap(s) }))} />
+          <Segmented aria-label="Status" value={status} onChange={setStatus} items={(maint ? MAINT_STATUSES : STATUSES).map((s) => ({ value: s, label: words(s) }))} />
         </Field>
-        <Field label="Impact">
-          <Segmented aria-label="Impact" value={impact} onChange={setImpact} items={(["none", "minor", "major", "critical"] as Impact[]).map((s) => ({ value: s, label: cap(s) }))} />
+        {!maint && (
+          <Field label="Impact">
+            <Segmented aria-label="Impact" value={impact} onChange={setImpact} items={(["none", "minor", "major", "critical"] as Impact[]).map((s) => ({ value: s, label: cap(s) }))} />
+          </Field>
+        )}
+        <Field label="Affected" hint={affected.length ? `${affected.length} chosen: they are raised to the impact and linked from the update.` : "None chosen: it concerns the whole page."}>
+          <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+            {services.isPending && <Skeleton className="h-7 w-40 rounded-full" />}
+            {pickable.map((x) => {
+              const on = affected.includes(x.key);
+              return (
+                <button
+                  key={x.key}
+                  type="button"
+                  aria-pressed={on}
+                  title={x.hint}
+                  onClick={() => toggle(x.key)}
+                  className={cn(
+                    "k-ring h-7 rounded-full px-2.5 text-xs transition-[background-color,color,scale] duration-150 ease-out active:scale-[0.96]",
+                    on ? "bg-accent text-white" : "bg-tint/[0.06] text-fg-muted hover:text-fg",
+                  )}
+                >
+                  {x.name}
+                </button>
+              );
+            })}
+            {services.data && !pickable.length && <span className="text-xs text-fg-subtle">The page lists no services yet.</span>}
+          </div>
         </Field>
         <Field label="Update" htmlFor="inc-body">
-          <Textarea id="inc-body" value={body} onChange={(e) => setBody(e.target.value)} placeholder="We are looking into slow builds on one node." />
+          <Textarea id="inc-body" value={body} onChange={(e) => setBody(e.target.value)} placeholder={maint ? "We are upgrading the database; expect a few seconds of failed requests." : "We are looking into slow builds on one node."} />
         </Field>
+        {!maint && !closing && (
+          <Field label="Next update in" hint="Shown on the page as a promise; it disappears once the time passes.">
+            <Segmented aria-label="Next update in" value={next} onChange={setNext} items={NEXT} />
+          </Field>
+        )}
         {inc && inc.updates.length > 0 && (
           <ol className="flex flex-col gap-1.5 border-l border-line pl-3 text-xs text-fg-muted">
             {inc.updates.map((u, i) => (
               <li key={i}>
-                <b className="font-medium text-fg">{cap(u.status)}</b> · {u.body} <span className="text-fg-faint">{new Date(u.at).toLocaleString()}</span>
+                <b className="font-medium text-fg">{words(u.status)}</b> · {u.body} <span className="text-fg-faint">{new Date(u.at).toLocaleString()}</span>
               </li>
             ))}
           </ol>

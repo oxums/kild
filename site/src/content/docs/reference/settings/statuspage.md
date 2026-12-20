@@ -302,7 +302,7 @@ How often an open page checks for changes and updates only what changed, without
 
 **Show platform components**
 
-List the instance's running components (sources, builders, storage…) under Platform.
+List the instance's running components (sources, builders, storage…) last, in a folded Platform group. Choose which in Choose services.
 
 | | |
 |---|---|

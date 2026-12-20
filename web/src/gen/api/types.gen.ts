@@ -2246,14 +2246,37 @@ export type CreateInBody = {
 
 export type CreateInBody1 = {
     /**
+     * Item keys (GET /v1/status-page/services); empty: the whole page.
+     */
+    affected?: Array<string> | null;
+    /**
      * The first update: what is happening, in plain words.
      */
     body: string;
-    impact: 'none' | 'minor' | 'major' | 'critical';
     /**
-     * Default investigating.
+     * Maintenance: required, after startsAt.
      */
-    status?: 'investigating' | 'identified' | 'monitoring' | 'resolved' | '';
+    endsAt?: string;
+    /**
+     * Default minor, or none for maintenance.
+     */
+    impact?: 'none' | 'minor' | 'major' | 'critical' | '';
+    /**
+     * Default incident.
+     */
+    kind?: 'incident' | 'maintenance' | '';
+    /**
+     * When you promise the next update.
+     */
+    nextUpdateAt?: string;
+    /**
+     * Maintenance: required.
+     */
+    startsAt?: string;
+    /**
+     * Default investigating, or scheduled for maintenance.
+     */
+    status?: 'investigating' | 'identified' | 'monitoring' | 'resolved' | 'scheduled' | 'in_progress' | 'completed' | '';
     title: string;
 };
 
@@ -5573,11 +5596,34 @@ export type InboxPage = {
 };
 
 export type Incident = {
+    /**
+     * Item keys it concerns; empty: the whole page.
+     */
+    affected?: Array<string> | null;
     createdAt: string;
+    /**
+     * Maintenance only.
+     */
+    endsAt?: string;
     id: string;
     impact: 'none' | 'minor' | 'major' | 'critical';
+    /**
+     * Empty: incident.
+     */
+    kind?: 'incident' | 'maintenance' | '';
+    /**
+     * When the next update is promised; hidden once it passes.
+     */
+    nextUpdateAt?: string;
     resolvedAt?: string;
-    status: 'investigating' | 'identified' | 'monitoring' | 'resolved';
+    /**
+     * Maintenance only.
+     */
+    startsAt?: string;
+    /**
+     * Maintenance: scheduled, in_progress, completed. On the page a scheduled window shows in progress from startsAt and completed after endsAt.
+     */
+    status: 'investigating' | 'identified' | 'monitoring' | 'resolved' | 'scheduled' | 'in_progress' | 'completed';
     title: string;
     /**
      * Newest first.
@@ -10026,6 +10072,12 @@ export type SchemaView = {
 
 export type Selection = {
     /**
+     * Platform component item key: shown or hidden. Missing: shown (while statuspage.page.show_components is on).
+     */
+    components?: {
+        [key: string]: boolean;
+    };
+    /**
      * Environment id: shown or hidden. Missing: shown when the environment is production.
      */
     environments: {
@@ -10722,6 +10774,12 @@ export type Stats = {
     p99: number | null;
 };
 
+export type StatusChoiceComponent = {
+    key: string;
+    name: string;
+    shown: boolean;
+};
+
 export type StatusChoiceEnv = {
     id: string;
     name: string;
@@ -10761,6 +10819,10 @@ export type StatusChoiceService = {
 
 export type StatusChoices = {
     /**
+     * Kild's own components, listed under Platform while statuspage.page.show_components is on.
+     */
+    components: Array<StatusChoiceComponent> | null;
+    /**
      * Production first, then by project and environment name.
      */
     environments: Array<StatusChoiceEnv> | null;
@@ -10768,6 +10830,10 @@ export type StatusChoices = {
      * statuspage.page.new_services: whether services not chosen yet are shown.
      */
     newServices: boolean;
+    /**
+     * statuspage.page.show_components.
+     */
+    showComponents: boolean;
 };
 
 export type StatusView = {
@@ -12024,7 +12090,7 @@ export type UnreadOutBody = {
 export type Update = {
     at: string;
     body: string;
-    status: 'investigating' | 'identified' | 'monitoring' | 'resolved';
+    status: 'investigating' | 'identified' | 'monitoring' | 'resolved' | 'scheduled' | 'in_progress' | 'completed';
 };
 
 export type UpdateBody = {
@@ -12064,12 +12130,28 @@ export type UpdateEvent = {
 };
 
 export type UpdateInBody = {
+    /**
+     * Replace the affected items; omitted keeps them, [] is the whole page.
+     */
+    affected?: Array<string>;
     body: string;
+    /**
+     * Maintenance: move the window; omitted keeps it.
+     */
+    endsAt?: string;
     /**
      * Change the impact; empty keeps it.
      */
     impact?: 'none' | 'minor' | 'major' | 'critical' | '';
-    status: 'investigating' | 'identified' | 'monitoring' | 'resolved';
+    /**
+     * The next promise; omitted: none.
+     */
+    nextUpdateAt?: string;
+    /**
+     * Maintenance: move the window; omitted keeps it.
+     */
+    startsAt?: string;
+    status: 'investigating' | 'identified' | 'monitoring' | 'resolved' | 'scheduled' | 'in_progress' | 'completed';
     /**
      * Rename; empty keeps it.
      */

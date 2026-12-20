@@ -125,6 +125,24 @@ func TestStatusPageServices(t *testing.T) {
 	if res := anon.do("GET", "/status/cal-sans.woff2", nil, nil); res.StatusCode != 200 || res.Header.Get("Content-Type") != "font/woff2" || !strings.Contains(res.Header.Get("Cache-Control"), "immutable") {
 		t.Fatalf("font: %d %v", res.StatusCode, res.Header)
 	}
+
+	// Maintenance needs its window; incidents and maintenance reach the page and the Atom feed.
+	owner.fails(422, "bad_window", "POST", "/v1/status-page/incidents", map[string]any{"title": "Upgrade", "body": "Short.", "kind": "maintenance"})
+	owner.fails(422, "bad_status", "POST", "/v1/status-page/incidents", map[string]any{"title": "Slow", "body": "x", "status": "scheduled"})
+	start := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	owner.ok("POST", "/v1/status-page/incidents", map[string]any{"title": "Upgrade", "body": "Short.", "kind": "maintenance", "startsAt": start, "endsAt": start.Add(time.Hour)}, nil)
+	owner.ok("POST", "/v1/status-page/incidents", map[string]any{"title": "Slow builds", "body": "Looking.", "affected": []string{"0123456789"}, "nextUpdateAt": start}, nil)
+	res = anon.do("GET", "/status", nil, nil, "Accept: text/html")
+	body, _ = io.ReadAll(res.Body)
+	if !strings.Contains(string(body), `<section id="upcoming"`) || !strings.Contains(string(body), "Upgrade") || !strings.Contains(string(body), "Next update by") {
+		t.Fatalf("maintenance and the next update on the page:\n%s", body)
+	}
+	res = anon.do("GET", "/status?format=atom", nil, nil)
+	feed, _ := io.ReadAll(res.Body)
+	if !strings.HasPrefix(res.Header.Get("Content-Type"), "application/atom+xml") || !strings.Contains(string(feed), "<title>Investigating: Slow builds</title>") || !strings.Contains(string(feed), "/status#inc-") {
+		t.Fatalf("atom: %v\n%s", res.Header, feed)
+	}
+
 	owner.ok("PUT", "/v1/config/instance/statuspage.page.enabled", map[string]any{"value": false}, nil)
 	if res := anon.do("GET", "/status/cal-sans.woff2", nil, nil); res.Header.Get("Content-Type") == "font/woff2" {
 		t.Fatal("off: the page's paths pass through")

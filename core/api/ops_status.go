@@ -43,7 +43,7 @@ var (
 	setStatusProdNames = config.NewString("statuspage.page.production_names", "production,prod", config.IsAdvanced(),
 		config.Desc("Production environment names", "Comma-separated environment names whose services the page shows by default; protected environments count too. Choose services overrides this per environment."))
 	setStatusComponents = config.NewBool("statuspage.page.show_components", true,
-		config.Desc("Show platform components", "List the instance's running components (sources, builders, storage…) under Platform."))
+		config.Desc("Show platform components", "List the instance's running components (sources, builders, storage…) last, in a folded Platform group. Choose which in Choose services."))
 	setStatusHistory = config.NewInt("statuspage.page.history_days", 14, config.UnitOf("days"), config.Range(0, 365),
 		config.Desc("Resolved incidents shown", "How many days a resolved incident stays on the page."))
 	setStatusCache = config.NewDuration("statuspage.page.cache_ttl", 15*time.Second, config.UnitOf("ms"), config.Range(0, 600_000), config.IsAdvanced(),
@@ -164,6 +164,23 @@ func (s *Server) statusPageHandler(next http.Handler) http.Handler {
 		}
 		h.Set("Cache-Control", fmt.Sprintf("public, max-age=%d, stale-while-revalidate=60, stale-if-error=600", ttl))
 		h.Set("Vary", "Accept, Accept-Encoding")
+		if r.URL.Query().Get("format") == "atom" {
+			base := s.publicURL()
+			if base == "" {
+				base = baseOf(r)
+			}
+			feed, err := statuspage.Atom(out.page, base+path, 50)
+			if err != nil {
+				http.Error(w, "the feed could not be built: "+err.Error(), http.StatusInternalServerError)
+				return
+			}
+			h.Set("Content-Type", "application/atom+xml; charset=utf-8")
+			h.Set("Access-Control-Allow-Origin", "*")
+			if r.Method != http.MethodHead {
+				_, _ = w.Write(feed)
+			}
+			return
+		}
 		body, gz, etag, ctype := out.html, out.htmlGz, out.etag, "text/html; charset=utf-8"
 		if wantsJSON(r) {
 			body, gz, etag, ctype = out.json, out.jsonGz, out.jetag, "application/json"
@@ -305,15 +322,22 @@ func (s *Server) dropStatusCache() {
 }
 
 func (s *Server) buildStatusPage(ctx context.Context) (*statuspage.Page, error) {
-	p := &statuspage.Page{Schema: 2, Title: setStatusTitle.Get(s.cfg, config.Instance), Timezone: s.statusZone().String(),
+	p := &statuspage.Page{Schema: 2, Title: setStatusTitle.Get(s.cfg, config.Instance), Description: setStatusDescription.Get(s.cfg, config.Instance), Timezone: s.statusZone().String(),
 		RefreshSeconds: setStatusRefresh.Get(s.cfg, config.Instance), UpdatedAt: time.Now(), Incidents: []statuspage.Incident{}, Items: []statuspage.Item{}}
 	all, err := s.incidents(ctx)
 	if err != nil {
 		return nil, err
 	}
-	cutoff := time.Now().AddDate(0, 0, -setStatusHistory.Get(s.cfg, config.Instance))
+	now := time.Now()
+	cutoff := now.AddDate(0, 0, -setStatusHistory.Get(s.cfg, config.Instance))
 	for _, in := range all {
-		if in.Status != statuspage.Resolved || in.ResolvedAt != nil && in.ResolvedAt.After(cutoff) {
+		if st := in.Effective(now); st != in.Status { // a window that started or ended on schedule
+			in.Status = st
+			if in.Closed() && in.ResolvedAt == nil {
+				in.ResolvedAt = in.EndsAt
+			}
+		}
+		if !in.Closed() || in.ResolvedAt != nil && in.ResolvedAt.After(cutoff) {
 			p.Incidents = append(p.Incidents, in)
 		}
 	}
@@ -345,16 +369,22 @@ func (s *Server) buildStatusPage(ctx context.Context) (*statuspage.Page, error) 
 			}
 		}
 	}
-	// Kild's own components come last, under Platform (the owner, D188).
-	if setStatusComponents.Get(s.cfg, config.Instance) && s.host != nil {
+	// Kild's own components come last, under Platform, the ones the owner picked (D188).
+	if cat.ShowComponents && s.host != nil {
+		shownC := map[string]bool{}
+		for _, c := range cat.Components {
+			shownC[c.Key] = c.Shown
+		}
 		snaps := s.host.List()
 		sort.Slice(snaps, func(i, j int) bool { return snaps[i].Name < snaps[j].Name })
 		for _, c := range snaps {
-			if h, ok := statuspage.FromComponent(string(c.State), c.Enabled); ok && !strings.HasSuffix(c.Component, "/fake") {
-				p.Items = append(p.Items, statuspage.Item{Key: statuspage.Key("component", c.Name), Name: c.Name, Group: platformGroup, Kind: "component", Health: h})
+			k := statuspage.Key("component", c.Name)
+			if h, ok := statuspage.FromComponent(string(c.State), c.Enabled); ok && shownC[k] {
+				p.Items = append(p.Items, statuspage.Item{Key: k, Name: c.Name, Group: platformGroup, Kind: "component", Health: h})
 			}
 		}
 	}
+	p.Raise()
 	p.Finish()
 	s.attachUptime(p)
 	return p, nil
@@ -385,7 +415,7 @@ func (s *Server) incidents(ctx context.Context) ([]statuspage.Incident, error) {
 		page.After = list.Next
 	}
 	sort.SliceStable(out, func(i, j int) bool {
-		oi, oj := out[i].Status != statuspage.Resolved, out[j].Status != statuspage.Resolved
+		oi, oj := !out[i].Closed(), !out[j].Closed()
 		if oi != oj {
 			return oi
 		}
@@ -443,7 +473,7 @@ func (s *Server) registerStatusPage() {
 			if err := admin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			if n := len(in.Body.Environments) + len(in.Body.Services); n > 100_000 {
+			if n := len(in.Body.Environments) + len(in.Body.Services) + len(in.Body.Components); n > 100_000 {
 				return nil, problem(http.StatusUnprocessableEntity, "too_many_choices", "Too many choices", fmt.Sprintf("The body names %d environments and services; the limit is 100000. Send only the ones this instance has.", n))
 			}
 			c := s.statusCache()
@@ -498,23 +528,37 @@ func (s *Server) registerStatusPage() {
 
 	type createIn struct {
 		Body struct {
-			Title  string `json:"title" minLength:"1" maxLength:"200"`
-			Impact string `json:"impact" enum:"none,minor,major,critical" default:"minor"`
-			Status string `json:"status,omitempty" enum:"investigating,identified,monitoring,resolved," doc:"Default investigating."`
-			Body   string `json:"body" minLength:"1" maxLength:"5000" doc:"The first update: what is happening, in plain words."`
+			Title        string     `json:"title" minLength:"1" maxLength:"200"`
+			Kind         string     `json:"kind,omitempty" enum:"incident,maintenance," doc:"Default incident."`
+			Impact       string     `json:"impact,omitempty" enum:"none,minor,major,critical," doc:"Default minor, or none for maintenance."`
+			Status       string     `json:"status,omitempty" enum:"investigating,identified,monitoring,resolved,scheduled,in_progress,completed," doc:"Default investigating, or scheduled for maintenance."`
+			Body         string     `json:"body" minLength:"1" maxLength:"5000" doc:"The first update: what is happening, in plain words."`
+			Affected     []string   `json:"affected,omitempty" maxItems:"500" doc:"Item keys (GET /v1/status-page/services); empty: the whole page."`
+			NextUpdateAt *time.Time `json:"nextUpdateAt,omitempty" doc:"When you promise the next update."`
+			StartsAt     *time.Time `json:"startsAt,omitempty" doc:"Maintenance: required."`
+			EndsAt       *time.Time `json:"endsAt,omitempty" doc:"Maintenance: required, after startsAt."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "create-incident", Method: http.MethodPost, Path: "/v1/status-page/incidents", Tags: tags,
-		Summary: "Open an incident (admins)"},
+		Summary: "Open an incident or schedule maintenance (admins)"},
 		func(ctx context.Context, in *createIn) (*struct{ Body statuspage.Incident }, error) {
 			if err := admin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
+			b := in.Body
 			now := time.Now().UTC()
-			inc := statuspage.Incident{Title: in.Body.Title, Impact: in.Body.Impact, Status: firstNonEmpty(in.Body.Status, statuspage.Investigating), CreatedAt: now}
-			inc.Updates = []statuspage.Update{{At: now, Status: inc.Status, Body: in.Body.Body}}
-			if inc.Status == statuspage.Resolved {
-				inc.ResolvedAt = &now
+			kind := ""
+			if b.Kind == statuspage.KindMaintenance {
+				kind = statuspage.KindMaintenance
+			}
+			inc := statuspage.Incident{Title: b.Title, Kind: kind, Impact: firstNonEmpty(b.Impact, map[string]string{"": "minor", statuspage.KindMaintenance: "none"}[kind]), Status: firstNonEmpty(b.Status, map[string]string{"": statuspage.Investigating, statuspage.KindMaintenance: statuspage.Scheduled}[kind]),
+				Affected: b.Affected, NextUpdateAt: b.NextUpdateAt, StartsAt: b.StartsAt, EndsAt: b.EndsAt, CreatedAt: now}
+			if err := checkIncident(&inc); err != nil {
+				return nil, err
+			}
+			inc.Updates = []statuspage.Update{{At: now, Status: inc.Status, Body: b.Body}}
+			if inc.Closed() {
+				inc.ResolvedAt, inc.NextUpdateAt = &now, nil
 			}
 			if err := s.saveIncident(ctx, &inc); err != nil {
 				return nil, s.fail(err)
@@ -525,14 +569,18 @@ func (s *Server) registerStatusPage() {
 	type updateIn struct {
 		ID   string `path:"id"`
 		Body struct {
-			Status string `json:"status" enum:"investigating,identified,monitoring,resolved"`
-			Body   string `json:"body" minLength:"1" maxLength:"5000"`
-			Impact string `json:"impact,omitempty" enum:"none,minor,major,critical," doc:"Change the impact; empty keeps it."`
-			Title  string `json:"title,omitempty" maxLength:"200" doc:"Rename; empty keeps it."`
+			Status       string     `json:"status" enum:"investigating,identified,monitoring,resolved,scheduled,in_progress,completed"`
+			Body         string     `json:"body" minLength:"1" maxLength:"5000"`
+			Impact       string     `json:"impact,omitempty" enum:"none,minor,major,critical," doc:"Change the impact; empty keeps it."`
+			Title        string     `json:"title,omitempty" maxLength:"200" doc:"Rename; empty keeps it."`
+			Affected     *[]string  `json:"affected,omitempty" maxItems:"500" doc:"Replace the affected items; omitted keeps them, [] is the whole page."`
+			NextUpdateAt *time.Time `json:"nextUpdateAt,omitempty" doc:"The next promise; omitted: none."`
+			StartsAt     *time.Time `json:"startsAt,omitempty" doc:"Maintenance: move the window; omitted keeps it."`
+			EndsAt       *time.Time `json:"endsAt,omitempty" doc:"Maintenance: move the window; omitted keeps it."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "update-incident", Method: http.MethodPost, Path: "/v1/status-page/incidents/{id}/updates", Tags: tags,
-		Summary: "Post an update on an incident (admins)", Description: "Status resolved closes it; it stays on the page for statuspage.page.history_days."},
+		Summary: "Post an update on an incident or maintenance (admins)", Description: "Status resolved (or completed, for maintenance) closes it; it stays on the page for statuspage.page.history_days."},
 		func(ctx context.Context, in *updateIn) (*struct{ Body statuspage.Incident }, error) {
 			if err := admin(ctx); err != nil {
 				return nil, s.fail(err)
@@ -545,15 +593,29 @@ func (s *Server) registerStatusPage() {
 			if err := json.Unmarshal(rec.Data, &inc); err != nil {
 				return nil, s.fail(err)
 			}
+			b := in.Body
 			inc.ID = rec.ID
 			now := time.Now().UTC()
-			inc.Status = in.Body.Status
-			inc.Impact = firstNonEmpty(in.Body.Impact, inc.Impact)
-			inc.Title = firstNonEmpty(in.Body.Title, inc.Title)
-			inc.Updates = append([]statuspage.Update{{At: now, Status: in.Body.Status, Body: in.Body.Body}}, inc.Updates...)
+			inc.Status = b.Status
+			inc.Impact = firstNonEmpty(b.Impact, inc.Impact)
+			inc.Title = firstNonEmpty(b.Title, inc.Title)
+			if b.Affected != nil {
+				inc.Affected = *b.Affected
+			}
+			if b.StartsAt != nil {
+				inc.StartsAt = b.StartsAt
+			}
+			if b.EndsAt != nil {
+				inc.EndsAt = b.EndsAt
+			}
+			inc.NextUpdateAt = b.NextUpdateAt
+			if err := checkIncident(&inc); err != nil {
+				return nil, err
+			}
+			inc.Updates = append([]statuspage.Update{{At: now, Status: b.Status, Body: b.Body}}, inc.Updates...)
 			inc.ResolvedAt = nil
-			if inc.Status == statuspage.Resolved {
-				inc.ResolvedAt = &now
+			if inc.Closed() {
+				inc.ResolvedAt, inc.NextUpdateAt = &now, nil
 			}
 			if err := s.saveIncident(ctx, &inc); err != nil {
 				return nil, s.fail(err)
@@ -578,6 +640,34 @@ func (s *Server) registerStatusPage() {
 		})
 }
 
+// checkIncident validates what the enums cannot: statuses per kind and the maintenance window.
+func checkIncident(in *statuspage.Incident) error {
+	maint := in.Kind == statuspage.KindMaintenance
+	switch in.Status {
+	case statuspage.Scheduled, statuspage.InProgress, statuspage.Completed:
+		if !maint {
+			return problem(http.StatusUnprocessableEntity, "bad_status", "Not a status for an incident",
+				fmt.Sprintf("%s is for maintenance windows. An incident is investigating, identified, monitoring or resolved; to schedule maintenance send kind maintenance.", in.Status))
+		}
+	default:
+		if maint {
+			return problem(http.StatusUnprocessableEntity, "bad_status", "Not a status for maintenance",
+				fmt.Sprintf("%s is for incidents. Maintenance is scheduled, in_progress or completed.", in.Status))
+		}
+	}
+	if maint && (in.StartsAt == nil || in.EndsAt == nil || !in.EndsAt.After(*in.StartsAt)) {
+		return problem(http.StatusUnprocessableEntity, "bad_window", "The maintenance window is incomplete",
+			"Send startsAt and endsAt, with endsAt after startsAt, for example 2026-12-22T02:00:00Z and 2026-12-22T03:00:00Z.")
+	}
+	for _, k := range in.Affected {
+		if len(k) == 0 || len(k) > 64 {
+			return problem(http.StatusUnprocessableEntity, "bad_affected", "An affected item key is not valid",
+				"Use the key field of GET /v1/status-page/services (environments' services and components).")
+		}
+	}
+	return nil
+}
+
 func (s *Server) saveIncident(ctx context.Context, inc *statuspage.Incident) error {
 	data, err := json.Marshal(inc)
 	if err != nil {
@@ -594,8 +684,16 @@ func (s *Server) saveIncident(ctx context.Context, inc *statuspage.Incident) err
 
 // statusChoices is every environment the page may list, for Choose services.
 type statusChoices struct {
-	Environments []statusChoiceEnv `json:"environments" doc:"Production first, then by project and environment name."`
-	NewServices  bool              `json:"newServices" doc:"statuspage.page.new_services: whether services not chosen yet are shown."`
+	Environments   []statusChoiceEnv       `json:"environments" doc:"Production first, then by project and environment name."`
+	Components     []statusChoiceComponent `json:"components" doc:"Kild's own components, listed under Platform while statuspage.page.show_components is on."`
+	ShowComponents bool                    `json:"showComponents" doc:"statuspage.page.show_components."`
+	NewServices    bool                    `json:"newServices" doc:"statuspage.page.new_services: whether services not chosen yet are shown."`
+}
+
+type statusChoiceComponent struct {
+	Key   string `json:"key"`
+	Name  string `json:"name"`
+	Shown bool   `json:"shown"`
 }
 
 type statusChoiceEnv struct {
@@ -647,7 +745,17 @@ func (s *Server) statusCatalog(ctx context.Context) (*statusChoices, error) {
 	}
 	newOn := setStatusNewServices.Get(s.cfg, config.Instance)
 	prod := setStatusProdNames.Get(s.cfg, config.Instance)
-	out := &statusChoices{Environments: []statusChoiceEnv{}, NewServices: newOn}
+	out := &statusChoices{Environments: []statusChoiceEnv{}, Components: []statusChoiceComponent{}, NewServices: newOn, ShowComponents: setStatusComponents.Get(s.cfg, config.Instance)}
+	if s.host != nil {
+		snaps := s.host.List()
+		sort.Slice(snaps, func(i, j int) bool { return snaps[i].Name < snaps[j].Name })
+		for _, c := range snaps {
+			if _, ok := statuspage.FromComponent(string(c.State), c.Enabled); ok && !strings.HasSuffix(c.Component, "/fake") {
+				k := statuspage.Key("component", c.Name)
+				out.Components = append(out.Components, statusChoiceComponent{Key: k, Name: c.Name, Shown: sel.ComponentShown(k)})
+			}
+		}
+	}
 	for _, e := range envs {
 		head := heads[e.ID]
 		if head == nil || head.Document == nil {

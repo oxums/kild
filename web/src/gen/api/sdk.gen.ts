@@ -8002,7 +8002,7 @@ export const listIncidents = <ThrowOnError extends boolean = false>(options?: Op
 });
 
 /**
- * Open an incident (admins)
+ * Open an incident or schedule maintenance (admins)
  */
 export const createIncident = <ThrowOnError extends boolean = false>(options: Options<CreateIncidentData, ThrowOnError>): RequestResult<CreateIncidentResponses, CreateIncidentErrors, ThrowOnError> => (options.client ?? client).post<CreateIncidentResponses, CreateIncidentErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -8034,9 +8034,9 @@ export const deleteIncident = <ThrowOnError extends boolean = false>(options: Op
 });
 
 /**
- * Post an update on an incident (admins)
+ * Post an update on an incident or maintenance (admins)
  *
- * Status resolved closes it; it stays on the page for statuspage.page.history_days.
+ * Status resolved (or completed, for maintenance) closes it; it stays on the page for statuspage.page.history_days.
  */
 export const updateIncident = <ThrowOnError extends boolean = false>(options: Options<UpdateIncidentData, ThrowOnError>): RequestResult<UpdateIncidentResponses, UpdateIncidentErrors, ThrowOnError> => (options.client ?? client).post<UpdateIncidentResponses, UpdateIncidentErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

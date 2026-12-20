@@ -93,6 +93,10 @@ func requestBase(ctx context.Context) string {
 	if r == nil {
 		return ""
 	}
+	return baseOf(r)
+}
+
+func baseOf(r *http.Request) string {
 	scheme := "http"
 	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
 		scheme = "https"

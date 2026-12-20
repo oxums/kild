@@ -1,0 +1,143 @@
+---
+title: Tool caches (Turborepo, Nx, Bazel, Gradle and more)
+description: Share the remote caches of Turborepo, Nx, Bazel, Gradle, Maven, ccache, sccache and Go between Kild's builds, your laptop and other CI, with pull requests kept from poisoning what everyone reads.
+sidebar:
+  order: 10
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Build tools with a remote cache skip work any machine has done before. Kild serves those caches itself, behind one gateway, and keeps the entries in your build cache component next to BuildKit's layers.
+
+| Tool | Cache URL | How the tool finds it |
+|---|---|---|
+| Turborepo | `/v1/cache/turbo` | `TURBO_API`, `TURBO_TOKEN`, `TURBO_TEAM` |
+| Nx | `/v1/cache/nx` | `NX_SELF_HOSTED_REMOTE_CACHE_SERVER`, `NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN` |
+| Bazel | `/v1/cache/bazel` | a bazelrc with `--remote_cache` and an `Authorization` header |
+| Gradle | `/v1/cache/gradle` | an init script with an `HttpBuildCache` |
+| Maven | `/v1/cache/maven` | `MAVEN_OPTS` and a `<server>` in `settings.xml` (needs the build cache extension) |
+| ccache | `/v1/cache/ccache` | `CCACHE_REMOTE_STORAGE` (ccache 4.4+) |
+| sccache | `/v1/cache/sccache` | `SCCACHE_WEBDAV_*` (its WebDAV backend) |
+| Go | `/v1/cache/go` | `GOCACHEPROG="kild cacheprog"` (Go 1.24+, outside Kild's builds) |
+
+A cache problem is always a miss for the tool: an expired token, a full quota, a slow or missing store or an entry that is too large never fails a build. The tool builds without the cache and says so in its own way.
+
+## What you need
+
+- A build cache component that keeps tool caches: **bc/local** (one node) or **bc/s3** (shared by several build nodes). bc/none and bc/registry cannot, and a component from before tool caches answers that it does not. Add one in **Settings › Components**.
+- Tool caches are on by default (`toolcache.enabled`, a beta flag). Each tool has its own switch.
+
+Open **Settings › Build cache › Tool caches** (or the palette: *Tool caches…*). Pick a project to see each tool's size, entries, hit rate, the time Turborepo says the hits saved, and when the project's quota last turned an upload away. Every row has a switch, and its menu (right-click) copies the settings, opens them, copies the cache URL or clears the tool's cache.
+
+```sh
+kild cache tools                 # the same figures for the linked project
+kild cache clear-tool turbo      # asks first; --yes for scripts
+```
+
+## In Kild's builds
+
+Each build gets a short-lived token and every enabled tool's settings as **build secrets**, and the build log says which ones. A secret your service defines itself with the same name wins. In a Dockerfile, mount the ones your tool needs on the step that runs it (Dockerfile syntax 1.10 or newer for `env=`):
+
+```dockerfile
+# syntax=docker/dockerfile:1.10
+
+# Turborepo
+RUN --mount=type=secret,id=TURBO_API,env=TURBO_API \
+    --mount=type=secret,id=TURBO_TOKEN,env=TURBO_TOKEN \
+    --mount=type=secret,id=TURBO_TEAM,env=TURBO_TEAM \
+    npx turbo run build
+
+# Nx
+RUN --mount=type=secret,id=NX_SELF_HOSTED_REMOTE_CACHE_SERVER,env=NX_SELF_HOSTED_REMOTE_CACHE_SERVER \
+    --mount=type=secret,id=NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN,env=NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN \
+    npx nx run-many -t build
+
+# Bazel: the bazelrc goes where Bazel reads the system rc file
+RUN --mount=type=secret,id=kild_bazelrc,target=/etc/bazel.bazelrc bazel build //...
+
+# Gradle (turn caching on with org.gradle.caching=true or --build-cache)
+RUN --mount=type=secret,id=kild_gradle_init,target=/root/.gradle/init.d/kild-cache.gradle \
+    ./gradlew build --build-cache
+
+# Maven (with maven-build-cache-extension in .mvn/extensions.xml)
+RUN --mount=type=secret,id=kild_maven_settings,target=/root/.m2/settings.xml \
+    --mount=type=secret,id=MAVEN_OPTS,env=MAVEN_OPTS \
+    mvn -B package
+
+# ccache
+RUN --mount=type=secret,id=CCACHE_REMOTE_STORAGE,env=CCACHE_REMOTE_STORAGE make
+
+# sccache
+RUN --mount=type=secret,id=SCCACHE_WEBDAV_ENDPOINT,env=SCCACHE_WEBDAV_ENDPOINT \
+    --mount=type=secret,id=SCCACHE_WEBDAV_TOKEN,env=SCCACHE_WEBDAV_TOKEN \
+    --mount=type=secret,id=SCCACHE_WEBDAV_DISABLE_CREATE_DIR,env=SCCACHE_WEBDAV_DISABLE_CREATE_DIR \
+    RUSTC_WRAPPER=sccache cargo build --release
+```
+
+Secrets never end up in an image layer. A step without the mounts simply builds without the cache.
+
+<Aside type="caution">
+The token in a build's secrets lasts the build's timeout plus `toolcache.token.build_grace`. Don't copy it into the image or a file the image keeps.
+</Aside>
+
+## Who writes what
+
+Every entry lives in a **scope**. A token says which scopes it reads, in order, and the one it writes:
+
+| Who | Reads | Writes |
+|---|---|---|
+| A build of an environment's own branch | `shared` | `shared` |
+| A pull request build | `pr-<n>`, then `shared` | `pr-<n>` |
+| A build from a fork | nothing (no token) | nothing |
+| You, with `kild cache env` | `user-<you>`, then `shared` | `user-<you>` |
+
+So a pull request gets the shared cache's speed but can never change what other builds read, and code from a fork never sees the project's entries. With `toolcache.shared_write = protected`, only builds in protected environments write `shared`; the others write a scope of their own (`env-<id>`) and read `shared`. Asking to write another scope (the `X-Kild-Cache-Scope` header) is refused.
+
+## On your laptop or another CI
+
+```sh
+kild cache env turbo             # prints the variables for your shell
+eval "$(kild cache env turbo)"   # sh, bash, zsh
+kild cache env turbo --shell fish | source
+kild cache env bazel > ~/.bazelrc.kild   # tools that read a file print the file
+```
+
+`kild cache env` asks for a token (default lifetime `toolcache.token.lifetime`, `--ttl 7d` for another) that reads your own scope, then the shared one, and writes your own. `--read-only` writes nothing. `--write-shared` writes the shared scope, for a trusted CI runner of your default branch; it needs deploy rights. **Use outside Kild** on the Tool caches screen shows the same output with a copy button. The token goes in the tool's settings as a bearer token, or as the password with any user name.
+
+### Go
+
+Go 1.24 and newer can hand its build cache to a helper program. `kild cacheprog` keeps the cache in a local directory and shares it through Kild:
+
+```sh
+eval "$(kild cache env go)"      # sets GOCACHEPROG="kild cacheprog", KILD_CACHE_URL and KILD_CACHE_TOKEN
+go build ./...
+```
+
+Without the variables, or when Kild can't be reached, it is a plain local cache (`KILD_CACHEPROG_DIR`, by default the user cache directory's `kild/gocache`), and it says once that the remote is not usable. Kild's own builds don't ship the kild binary, so Go's cache is for machines with the CLI.
+
+## Size and pruning
+
+| Setting | Default | What it does |
+|---|---|---|
+| `toolcache.quota.max_bytes` | the build cache's limit | Past it uploads are refused (a miss) and the oldest entries pruned. |
+| `toolcache.prune.max_age` | 14 days | Entries no build read or wrote for this long go. |
+| `toolcache.blob.max_bytes` | 2 GiB | A larger upload is refused before its body is read. |
+| `toolcache.prune.interval` | 1 hour | How often every project is pruned. |
+
+When the quota is full, pruning starts at once and brings the project down to 90 percent, so the next upload fits. bc/s3 prunes by last write, since S3 has no last read time.
+
+## When it doesn't hit
+
+| What the tool sees | Why | Fix |
+|---|---|---|
+| 401 | The token expired or is not Kild's | Run `kild cache env <tool>` again; in builds, raise `toolcache.token.build_grace`. |
+| 403 | The tool's cache is off, the token is not for this tool, or it asked to write a scope it may not | Turn the tool on in Tool caches; get a token for the tool. |
+| 404 | Not cached yet (a miss) | Nothing: the first run fills it. |
+| 413 | The entry is over `toolcache.blob.max_bytes`, or (Gradle, Maven) the quota is full | Raise the limit, or let pruning make room. |
+| 429 | Over `toolcache.rate` requests per second for this token | Raise `toolcache.rate` and `toolcache.rate_burst`. |
+| 503 | No build cache component keeps tool caches | Add bc/local or bc/s3, or set `toolcache.instance`. |
+| 507 | The project's quota is full | Raise `toolcache.quota.max_bytes`. |
+
+ccache's HTTP storage doesn't speak HTTPS. If Kild is only reachable over HTTPS, set `toolcache.endpoint` to an `http://` address of the server that the build reaches on a private network.
+
+The API is in the reference: [Tool caches](/reference/api/tool-caches/).

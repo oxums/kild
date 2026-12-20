@@ -1606,6 +1606,16 @@
       "status": "active",
       "issue": "P3b wave 1",
       "go": "TestScanBaseImageMoves"
+    },
+    {
+      "id": "toolcache.build-twice",
+      "title": "Tool caches: a build logs which tools got the gateway's settings as build secrets; Turborepo with a token from POST /v1/cache/token misses, uploads and hits the second time, the cache screen counts the hit and the time saved, and clearing asks for the tool's id",
+      "row": "Auto building, git integration, external registries",
+      "phase": "P3",
+      "area": "deploy",
+      "status": "active",
+      "issue": "P3b wave 2",
+      "go": "TestToolCacheBuildTwice"
     }
   ]
 }

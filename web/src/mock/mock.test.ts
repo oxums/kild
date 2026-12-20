@@ -5,7 +5,7 @@ import { qk } from "@/api/queries";
 import type { EnvironmentView } from "@/api/types";
 import { LiveClient } from "@/live/client";
 import { connectLiveToQueries } from "@/live/sync";
-import { loadResolved } from "@/settings/store";
+import { getSetting, loadResolved } from "@/settings/store";
 import { startMock, stopMock } from "./index";
 
 const set = (key: string, value: unknown) => ({ key, value, source: "override" as const, ref: { scope: "user" as const } });
@@ -47,7 +47,8 @@ describe("mock backend", () => {
     client.subscribe(["env.env_prod", "env.env_prod.metrics", "env.nope"], v0.seq);
     await vi.advanceTimersByTimeAsync(50);
     expect([...client.denied]).toEqual(["env.nope"]);
-    expect(metrics.length).toBeGreaterThanOrEqual(300); // ~5 min of history in one batch
+    // one sparkline window of history in one batch
+    expect(metrics.length).toBeGreaterThanOrEqual(Math.ceil(getSetting("ui.canvas.sparkline_window") / getSetting("ui.mock.tick")));
 
     const staged = api.stageUpdate("env_prod", "res_web", { name: "Frontend", variables: { PORT: "8080" } });
     await vi.advanceTimersByTimeAsync(200);

@@ -125,7 +125,7 @@ func settings(over map[string]any) *config.Resolver {
 		"helpers.backoff.initial": 1,
 		"helpers.backoff.max":     5,
 		"helpers.retries":         3,
-		"helpers.timeout.stall":   1000,
+		"helpers.timeout.stall":   30_000, // generous: a busy CI runner can pause a local download for over a second
 		"helpers.lock.poll":       10,
 	}
 	for k, v := range over {
@@ -358,7 +358,7 @@ func TestStallResumes(t *testing.T) {
 		return true
 	}
 	start := time.Now()
-	mustEnsure(t, newMgr(t, t.TempDir(), manifestFor(s.URL, blob, TarGz), nil))
+	mustEnsure(t, newMgr(t, t.TempDir(), manifestFor(s.URL, blob, TarGz), map[string]any{"helpers.timeout.stall": 1000}))
 	if rs := s.rangeHeaders(); len(rs) != 2 || rs[1] != "bytes=5000-" {
 		t.Fatalf("want a resume from 5000 after the stall, got %q", rs)
 	}

@@ -35,8 +35,8 @@ func (s *Server) newEngine() *deploy.Engine {
 	return deploy.New(deploy.Options{
 		Store: s.st, Config: s.cfg, Jobs: s.jobs, Version: s.version, Logger: s.log,
 		Components: &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent},
-		Logs:       s.logs.append,
-		Admit:      s.admitDeployment, // quotas and component grants (ops_team_init.go)
+		Logs:       s.watchOOM(s.logs.append), // right-sizing hears out-of-memory kills (ops_insight.go, D214)
+		Admit:      s.admitDeployment,         // quotas and component grants (ops_team_init.go)
 		Pull:       s.publishPull,
 		Redact: func(resID, text string) string { // set once telemetry is wired (telemetry.go)
 			if s.logs.redact == nil {

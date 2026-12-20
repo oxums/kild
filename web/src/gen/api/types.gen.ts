@@ -1952,6 +1952,31 @@ export type Capability = {
     unit?: string;
 };
 
+export type CapacityFitInBody = {
+    /**
+     * Only this node.
+     */
+    nodeId?: string;
+    /**
+     * An existing service: its limits (kill line) times its replicas.
+     */
+    resourceId?: string;
+    /**
+     * Or the sizes themselves.
+     */
+    specs?: Array<InsightSpec> | null;
+    /**
+     * A bundled template id: each of its services at quota.unset.memory and quota.unset.cpu (templates set no limits).
+     */
+    template?: string;
+};
+
+export type CapacityView = {
+    at: number;
+    nodes: Array<InsightNode> | null;
+    notes?: Array<string> | null;
+};
+
 export type Caps = {
     actions: Array<string> | null;
     fields: Array<string> | null;
@@ -3937,6 +3962,22 @@ export type Discovery = {
     userinfoEndpoint?: string;
 };
 
+export type DismissSuggestionInBody = {
+    /**
+     * Hide it for this many days (0: insight.dismiss.days).
+     */
+    days?: number;
+    /**
+     * Hide it until an out-of-memory kill (that one always shows).
+     */
+    forGood?: boolean;
+};
+
+export type DismissedSuggestion = {
+    dismissal: InsightDismissal;
+    suggestion: InsightSuggestion;
+};
+
 export type DocsHit = {
     /**
      * The page's file in the docs site, such as guides/github-app.mdx. Pass it to GET /v1/docs/page.
@@ -4863,6 +4904,14 @@ export type FileView = {
     variable?: string;
 };
 
+export type FitView = {
+    nodes: Array<InsightFit> | null;
+    /**
+     * What was counted.
+     */
+    specs: Array<InsightSpec> | null;
+};
+
 export type Fix = {
     label: string;
     query: string;
@@ -4968,6 +5017,12 @@ export type FneditorStatus = {
      * The VS Code version, once unpacked.
      */
     version?: string;
+};
+
+export type ForecastView = {
+    forecast: InsightForecast;
+    node: string;
+    shares: Array<InsightShare> | null;
 };
 
 export type ForgeOAuthStatus = {
@@ -6775,6 +6830,245 @@ export type Info = {
      * The host key in authorized_keys form, for known_hosts.
      */
     publicKey: string;
+};
+
+export type InsightDim = {
+    capacity: number;
+    /**
+     * Limits plus the use of workloads without one: what is promised.
+     */
+    committed: number;
+    committedPct: number;
+    /**
+     * Capacity minus the higher of committed and used; negative when overcommitted.
+     */
+    free: number;
+    /**
+     * False when the node did not say its capacity.
+     */
+    known: boolean;
+    /**
+     * Sum of the limits of the workloads that have one (memory: their kill lines).
+     */
+    limits: number;
+    limitsPct: number;
+    /**
+     * Memory: kept from reclaim (memory.low). CPU has no reservations in Kild.
+     */
+    reserved: number;
+    reservedPct: number;
+    /**
+     * Workloads with no limit: they can use up to the capacity.
+     */
+    unlimited: number;
+    used: number;
+    usedPct: number;
+};
+
+export type InsightDismissal = {
+    at: number;
+    by?: string;
+    /**
+     * Time (ms) it shows again; absent: dismissed for good.
+     */
+    until?: number;
+};
+
+export type InsightEvidence = {
+    /**
+     * Usage over the window, the peak of each bucket.
+     */
+    chart?: Array<InsightPoint> | null;
+    /**
+     * Share of the window with metrics, 0..1.
+     */
+    coverage: number;
+    /**
+     * Days of metrics.
+     */
+    days: number;
+    /**
+     * Time (ms) of the last out-of-memory kill.
+     */
+    lastOom?: number;
+    oomKills?: number;
+    /**
+     * Which percentile.
+     */
+    pctOf: number;
+    /**
+     * The highest value in the window (bytes or vCPU).
+     */
+    peak: number;
+    /**
+     * The percentile value (insight.memory.percentile or insight.cpu.percentile).
+     */
+    percentile: number;
+    /**
+     * Replicas: each one's CPU percentile.
+     */
+    replicas?: Array<number> | null;
+    /**
+     * Cron jobs: runs seen in the window.
+     */
+    runs?: number;
+};
+
+export type InsightFit = {
+    /**
+     * What does not fit, with the numbers.
+     */
+    blocking?: Array<string> | null;
+    cpuAfterPct: number;
+    diskAfterPct?: number;
+    fits: boolean;
+    memoryAfterPct: number;
+    name: string;
+    nodeId: string;
+    /**
+     * Fits, but: CPU is shared, so a CPU shortfall slows things down instead of refusing them.
+     */
+    warnings?: Array<string> | null;
+};
+
+export type InsightForecast = {
+    bytesPerDay: number;
+    /**
+     * Days of data the line is fitted to.
+     */
+    days: number;
+    /**
+     * Days until full at the fitted rate (only when growing).
+     */
+    daysLeft?: number;
+    /**
+     * False under insight.forecast.min_days of data after the last cleanup.
+     */
+    enough: boolean;
+    /**
+     * Time (ms) the line starts: after the last cleanup.
+     */
+    fittedFrom?: number;
+    /**
+     * Time (ms) the line reaches the size.
+     */
+    fullAt?: number;
+    growing: boolean;
+    /**
+     * The usage the line was fitted to.
+     */
+    line?: Array<InsightPoint> | null;
+    size: number;
+    text: string;
+    used: number;
+};
+
+export type InsightNode = {
+    cpu: InsightDim;
+    /**
+     * The server's data directory filesystem; agent nodes report none.
+     */
+    disk?: InsightDim;
+    id: string;
+    memory: InsightDim;
+    name: string;
+    notes?: Array<string> | null;
+    /**
+     * An agent node (D169: no host metrics, so no disk).
+     */
+    remote: boolean;
+    workloads: number;
+};
+
+export type InsightNote = {
+    name: string;
+    resourceId: string;
+    text: string;
+};
+
+export type InsightPoint = {
+    t: number;
+    v: number;
+};
+
+export type InsightShare = {
+    bytes: number;
+    category: 'volumes' | 'registry' | 'build_cache' | 'telemetry' | 'other';
+    /**
+     * False when it could not be measured (the reason is in note).
+     */
+    measured: boolean;
+    note?: string;
+    /**
+     * Of the used bytes.
+     */
+    pct: number;
+};
+
+export type InsightSpec = {
+    /**
+     * vCPU per replica (0: no limit; CPU only warns).
+     */
+    cpu?: number;
+    /**
+     * Bytes of new volumes.
+     */
+    disk?: number;
+    /**
+     * Bytes per replica: the kill line when the OOM kill threshold is on, else the memory limit.
+     */
+    memory: number;
+    name?: string;
+    replicas?: number;
+};
+
+export type InsightStaged = {
+    at: number;
+    by?: string;
+    changesetId: string;
+    value: number;
+};
+
+export type InsightSuggestion = {
+    confidence: 'high' | 'medium' | 'low';
+    /**
+     * The service config key the change sets: memoryLimit, cpuLimit, replicas or sleepWhenIdle.
+     */
+    config: string;
+    /**
+     * Bytes, vCPU or replicas; 0 when there is no limit.
+     */
+    current: number;
+    dimension: 'memory' | 'cpu' | 'replicas' | 'sleep';
+    direction: 'lower' | 'raise' | 'new' | 'enable';
+    environmentId: string;
+    evidence: InsightEvidence;
+    /**
+     * Stable: environment~resource~dimension.
+     */
+    id: string;
+    kind: string;
+    name: string;
+    /**
+     * Raised after an out-of-memory kill: shown even when dismissed for good.
+     */
+    oom?: boolean;
+    /**
+     * The raise would exceed this quota (named, with its numbers).
+     */
+    quota?: string;
+    resourceId: string;
+    staged?: InsightStaged;
+    suggested: number;
+    /**
+     * One line: what changes and the evidence.
+     */
+    summary: string;
+    warnings?: Array<string> | null;
+    /**
+     * The reasoning, step by step.
+     */
+    why: Array<string> | null;
 };
 
 export type InstallationStatus = {
@@ -13049,6 +13343,13 @@ export type StageInBody = {
     spec: Spec;
 };
 
+export type StageSuggestionInBody = {
+    /**
+     * Stage this value instead of the suggested one (bytes, vCPU or replicas).
+     */
+    value?: number;
+};
+
 export type StagedChange = {
     after?: unknown;
     before?: unknown;
@@ -13069,6 +13370,11 @@ export type StagedOutBody = {
      * The new volume resource, staged in your draft.
      */
     volumeId: string;
+};
+
+export type StagedSuggestion = {
+    changeset: ChangesetView;
+    suggestion: InsightSuggestion;
 };
 
 export type StagedTemplate = {
@@ -13448,6 +13754,31 @@ export type Suggestion = {
      * The example value; empty when the file only names it.
      */
     value?: string;
+};
+
+export type SuggestionList = {
+    /**
+     * When they were computed (ms).
+     */
+    computedAt: number;
+    /**
+     * How long Dismiss hides one (insight.dismiss.days).
+     */
+    dismissDays: number;
+    /**
+     * Hidden by a dismissal, with it.
+     */
+    dismissed: Array<DismissedSuggestion> | null;
+    environmentId: string;
+    /**
+     * Services without a suggestion and why (not enough data…).
+     */
+    notes: Array<InsightNote> | null;
+    suggestions: Array<InsightSuggestion> | null;
+    /**
+     * The look-back window (insight.window).
+     */
+    windowMs: number;
 };
 
 export type Summary = {
@@ -18779,6 +19110,81 @@ export type ToolCacheGatewayResponses = {
 
 export type ToolCacheGatewayResponse = ToolCacheGatewayResponses[keyof ToolCacheGatewayResponses];
 
+export type GetCapacityData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/capacity';
+};
+
+export type GetCapacityErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetCapacityError = GetCapacityErrors[keyof GetCapacityErrors];
+
+export type GetCapacityResponses = {
+    /**
+     * OK
+     */
+    200: CapacityView;
+};
+
+export type GetCapacityResponse = GetCapacityResponses[keyof GetCapacityResponses];
+
+export type CapacityFitData = {
+    body: CapacityFitInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/capacity/fit';
+};
+
+export type CapacityFitErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CapacityFitError = CapacityFitErrors[keyof CapacityFitErrors];
+
+export type CapacityFitResponses = {
+    /**
+     * OK
+     */
+    200: FitView;
+};
+
+export type CapacityFitResponse = CapacityFitResponses[keyof CapacityFitResponses];
+
+export type CapacityForecastData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/capacity/forecast';
+};
+
+export type CapacityForecastErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CapacityForecastError = CapacityForecastErrors[keyof CapacityForecastErrors];
+
+export type CapacityForecastResponses = {
+    /**
+     * OK
+     */
+    200: ForecastView;
+};
+
+export type CapacityForecastResponse = CapacityForecastResponses[keyof CapacityForecastResponses];
+
 export type DeleteCertificateData = {
     body?: never;
     path: {
@@ -23527,6 +23933,38 @@ export type StartOrderResponses = {
 };
 
 export type StartOrderResponse = StartOrderResponses[keyof StartOrderResponses];
+
+export type ListSuggestionsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Compute again now instead of using suggestions younger than insight.cache.max_age.
+         */
+        refresh?: boolean;
+    };
+    url: '/v1/environments/{id}/suggestions';
+};
+
+export type ListSuggestionsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListSuggestionsError = ListSuggestionsErrors[keyof ListSuggestionsErrors];
+
+export type ListSuggestionsResponses = {
+    /**
+     * OK
+     */
+    200: SuggestionList;
+};
+
+export type ListSuggestionsResponse = ListSuggestionsResponses[keyof ListSuggestionsResponses];
 
 export type PreviewSyncData = {
     body?: never;
@@ -34235,6 +34673,90 @@ export type SetStatusPageServicesResponses = {
 };
 
 export type SetStatusPageServicesResponse = SetStatusPageServicesResponses[keyof SetStatusPageServicesResponses];
+
+export type UndismissSuggestionData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/suggestions/{id}/dismiss';
+};
+
+export type UndismissSuggestionErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UndismissSuggestionError = UndismissSuggestionErrors[keyof UndismissSuggestionErrors];
+
+export type UndismissSuggestionResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type UndismissSuggestionResponse = UndismissSuggestionResponses[keyof UndismissSuggestionResponses];
+
+export type DismissSuggestionData = {
+    body?: DismissSuggestionInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/suggestions/{id}/dismiss';
+};
+
+export type DismissSuggestionErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DismissSuggestionError = DismissSuggestionErrors[keyof DismissSuggestionErrors];
+
+export type DismissSuggestionResponses = {
+    /**
+     * OK
+     */
+    200: InsightDismissal;
+};
+
+export type DismissSuggestionResponse = DismissSuggestionResponses[keyof DismissSuggestionResponses];
+
+export type StageSuggestionData = {
+    body?: StageSuggestionInBody;
+    path: {
+        /**
+         * The suggestion id (environment~resource~dimension).
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/suggestions/{id}/stage';
+};
+
+export type StageSuggestionErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StageSuggestionError = StageSuggestionErrors[keyof StageSuggestionErrors];
+
+export type StageSuggestionResponses = {
+    /**
+     * OK
+     */
+    200: StagedSuggestion;
+};
+
+export type StageSuggestionResponse = StageSuggestionResponses[keyof StageSuggestionResponses];
 
 export type ListTeamUsersData = {
     body?: never;

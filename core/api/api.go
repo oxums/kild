@@ -286,6 +286,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startChat(ctx)       // chat operations: interrupted interactions, deployment messages (ops_chat.go, D209)
 	s.startSvcAccess(ctx)  // share links' expiry (ops_access.go, D199)
 	s.startRotation(ctx)   // rotation schedules and age warnings (ops_rotation.go, D205)
+	s.startInsight(ctx)    // right-sizing refresh (ops_insight.go, D214)
 	s.startEgress(ctx)     // egress accounting (ops_egress.go, D89)
 	s.startStatusPage(ctx) // status page uptime recorder (ops_status_uptime.go, D188)
 	s.startSandboxes()     // sandbox timeouts (ops_sandbox.go, D90)
@@ -500,7 +501,7 @@ func schemaNamer(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
-	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat"}[path.Base(t.PkgPath())]
+	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "insight": "Insight"}[path.Base(t.PkgPath())]
 	if prefix != "" && !strings.HasPrefix(name, prefix) {
 		name = prefix + name
 	}

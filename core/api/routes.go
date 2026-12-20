@@ -78,6 +78,7 @@ func (s *Server) register() {
 	s.registerChat()            // chat operations: interactions, links, subscriptions (ops_chat.go, D209); after registerNotify
 	s.registerSvcAccess()       // access policies and share links (ops_access.go, ops_share.go, D199); after registerRouter
 	s.registerRotation()        // secret rotation (ops_rotation.go, D205)
+	s.registerInsight()         // right-sizing and capacity (ops_insight.go, D214)
 	s.registerEgress()          // egress policy, address check, accounting (ops_egress.go, D89)
 	s.registerStatic()          // static sites: uploads, rollback, files (ops_static.go, D208)
 	s.registerFunctions()       // functions: editor, HTTP triggers, invocations (ops_functions.go)

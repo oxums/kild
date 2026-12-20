@@ -60,6 +60,9 @@ func TestExposedPorts(t *testing.T) {
 
 	sb, err := w.m.Create(ctx, w.env, "usr_test", sandbox.SandboxCreate{Name: "web"}, true)
 	must(t, err)
+	if sb.State != sandbox.StateRunning {
+		t.Fatalf("it did not start, so Expose would only say \"no network\": %s: %s", sb.State, sb.Message)
+	}
 	p, l, err := w.m.Expose(ctx, sb.ID, "usr_test", sandbox.PortExpose{Port: 3000})
 	must(t, err)
 	wantHost := "3000-" + strings.ReplaceAll(sb.ID, "_", "-") + ".kild.localhost"

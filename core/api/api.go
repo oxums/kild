@@ -143,6 +143,7 @@ type Server struct {
 	previews *previews.Manager // PR environments (ops_previews.go)
 	gates    *gates.Gates      // deploy gates: approvals, windows, schedules, dependencies (ops_gates.go)
 	scan     *scanState        // image scanning and base image watch (ops_scan.go, D203, D204)
+	svcAcc   *accessState      // access policies and share links (ops_access.go, ops_share.go, D199)
 	egress   *egress.Service   // egress policy, address check and accounting (ops_egress.go, D89)
 	src      *sourcesState     // GitHub repository cache, shared with repoGate (ops_sources.go, ops_envs_sources.go)
 
@@ -257,9 +258,10 @@ func (s *Server) Start(ctx context.Context) {
 	}
 	s.startTeam(ctx)
 	s.startPreviews(ctx)
-	s.startEnvLife(ctx) // envlife: schedule and lifetime tick (ops_envs_life_init.go)
-	s.gates.Start(ctx)  // re-checks waiting deployments (ops_gates.go)
-	s.startScan(ctx)    // scanner tools, daily re-check (ops_scan.go)
+	s.startEnvLife(ctx)   // envlife: schedule and lifetime tick (ops_envs_life_init.go)
+	s.gates.Start(ctx)    // re-checks waiting deployments (ops_gates.go)
+	s.startScan(ctx)      // scanner tools, daily re-check (ops_scan.go)
+	s.startSvcAccess(ctx) // share links' expiry (ops_access.go, D199)
 	s.startCache(ctx)
 	s.startObsP2(ctx)
 	s.startStorage(ctx)    // bucket reconcile and grace-period erase (ops_buckets.go)

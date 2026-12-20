@@ -72,6 +72,7 @@ func (s *Server) register() {
 	s.registerSnapshots()       // volume snapshots (ops_snapshots.go)
 	s.registerEnvLife()         // envlife: branching, history, lifetimes, sleep schedules (ops_envs_life_init.go)
 	s.registerRouter()          // router rules, pages, maintenance, certificates (ops_router.go, ops_certs.go)
+	s.registerSvcAccess()       // access policies and share links (ops_access.go, ops_share.go, D199); after registerRouter
 	s.registerEgress()          // egress policy, address check, accounting (ops_egress.go, D89)
 	s.registerFunctions()       // functions: editor, HTTP triggers, invocations (ops_functions.go)
 	s.registerFunctionEditor()  // VS Code editor, working copies, development tests, function agent (ops_function_editor.go, D122)

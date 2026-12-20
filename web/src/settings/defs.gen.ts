@@ -3,6 +3,7 @@
 import type { SettingDef } from "./types";
 
 export interface SettingValues {
+  "ui.access.session_presets": string;
   "ui.activity.page_size": number;
   "ui.add.compose_max_services": number;
   "ui.add.default_branch": string;
@@ -448,6 +449,7 @@ export interface SettingValues {
   "ui.setup.dns_check_delay": number;
   "ui.setup.doctor_stale": number;
   "ui.setup.token_check_delay": number;
+  "ui.share.lifetime_presets": string;
   "ui.shortcuts.enabled": boolean;
   "ui.shortcuts.panel_tab_1": string;
   "ui.shortcuts.panel_tab_2": string;
@@ -558,6 +560,19 @@ export interface SettingValues {
 export type SettingKey = keyof SettingValues;
 
 export const settingDefs: readonly SettingDef[] = [
+  {
+    "key": "ui.access.session_presets",
+    "kind": "string",
+    "default": "0,1h,8h,1d,7d,30d",
+    "title": "Sign-in lengths",
+    "description": "The session lengths the Access tab offers, comma-separated (m, h, d); 0 is access.session.max_age.",
+    "group": "ui.access",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
   {
     "key": "ui.activity.page_size",
     "kind": "int",
@@ -7183,6 +7198,18 @@ export const settingDefs: readonly SettingDef[] = [
     "unit": "ms",
     "client": true,
     "advanced": true
+  },
+  {
+    "key": "ui.share.lifetime_presets",
+    "kind": "string",
+    "default": "15m,1h,1d,7d",
+    "title": "Share link lifetimes",
+    "description": "The lifetimes the Share dialog and Extend offer, comma-separated (m, h, d). Longer than share.max_lifetime shows disabled.",
+    "group": "ui.share",
+    "scopes": [
+      "user"
+    ],
+    "client": true
   },
   {
     "key": "ui.shortcuts.enabled",

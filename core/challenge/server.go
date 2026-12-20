@@ -66,14 +66,29 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.verify(w, q)
 	case strings.HasPrefix(rest, "/challenge/cap/") && r.Method == http.MethodPost:
 		s.proxy(w, q, strings.TrimPrefix(rest, "/challenge/cap/"))
+	case strings.HasPrefix(rest, "/access/") && AccessPages != nil: // sign-in and share links (core/access, D199)
+		AccessPages(w, r, Visit{Project: q.project, Resource: q.resource, ClientIP: q.clientIP, HTTPS: q.https, Reserved: q.reserved,
+			Workspace: q.workspace, Chain: q.chain, Host: r.Host, Path: strings.TrimPrefix(rest, "/access")})
 	default:
 		s.render(w, http.StatusNotFound, pageData{Title: "Nothing here", Message: "Kild reserves " + q.reserved + " on this site for its own pages, and this is not one of them.", Home: true})
 	}
 }
 
+// Visit is a reserved-path request as the router described it.
+type Visit struct {
+	Project, Resource, ClientIP, Reserved, Workspace, Host string
+	Path                                                   string // after <reserved>/access
+	HTTPS                                                  bool
+	Chain                                                  config.Chain
+}
+
+// AccessPages serves <reserved>/access/* (core/access); nil: not found.
+var AccessPages func(w http.ResponseWriter, r *http.Request, v Visit)
+
 // SafeRedirect keeps rd only when it is a path on this host outside the
-// reserved path; anything else (another host, a scheme, //host, a
-// backslash trick, control characters) becomes "/".
+// reserved path (the sign-in page, <reserved>/access/login, excepted, so a
+// challenge can lead back to it); anything else (another host, a scheme,
+// //host, a backslash trick, control characters) becomes "/".
 func SafeRedirect(rd, reserved string) string {
 	if rd == "" || rd[0] != '/' || strings.HasPrefix(rd, "//") || strings.ContainsAny(rd, "\\\r\n\t\x00") {
 		return "/"
@@ -82,7 +97,7 @@ func SafeRedirect(rd, reserved string) string {
 	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
 		return "/"
 	}
-	if reserved != "" && (u.Path == reserved || strings.HasPrefix(u.Path, reserved+"/")) {
+	if reserved != "" && (u.Path == reserved || strings.HasPrefix(u.Path, reserved+"/")) && u.Path != reserved+"/access/login" && u.Path != reserved+"/access/share" {
 		return "/"
 	}
 	return rd

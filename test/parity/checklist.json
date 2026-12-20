@@ -1616,6 +1616,16 @@
       "status": "active",
       "issue": "P3b wave 2",
       "go": "TestToolCacheBuildTwice"
+    },
+    {
+      "id": "access.policy-share",
+      "title": "Access policies and share links: a policy stages (emailed codes without SMTP are refused naming notify.smtp.host), the password, machine tokens (names only, the value once), sign everyone out and the project default ask first where they should; a share link is made, listed, extended (a stale version is refused), revoked after confirming, and a one-minute link runs out",
+      "row": "Private networks, automatic domains",
+      "phase": "P3",
+      "area": "router",
+      "status": "active",
+      "issue": "P3b wave 2",
+      "go": "TestAccessPolicyAndShare"
     }
   ]
 }

@@ -53,6 +53,7 @@ var configOutside = map[string]Impact{
 	"errorPages":   ImpactNone,
 	"buildingPage": ImpactNone,
 	"maxBodyBytes": ImpactNone, // the router's request body limit (core/router/edge/gate.go)
+	"access":       ImpactNone, // the access policy, checked at the router (core/access, D199)
 }
 
 var schemaImpacts = sync.OnceValue(func() map[domain.ResourceKind]map[string]Impact {

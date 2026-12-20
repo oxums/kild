@@ -545,10 +545,17 @@ func (s *Service) Delete(ctx context.Context, ops store.Ops, id string) error {
 
 // ---- route tables ----
 
+// ShareRoutes adds a route per live share link (set by the API from
+// core/share), before Decorate fills rules, pages and gates.
+var ShareRoutes func(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot, meta map[string]deploy.RouteMeta, ups map[string][]*ingressv1.Endpoint)
+
 // Decorate adds rules, pages, maintenance and certificates to the tables
 // (deploy.DecorateRoutes). It reads one head revision per environment and
 // three record lists for all projects, whatever the number of routes.
 func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot, meta map[string]deploy.RouteMeta, ups map[string][]*ingressv1.Endpoint) {
+	if ShareRoutes != nil { // share links' hosts, which then get rules, pages and gates like any route (core/share, D199)
+		ShareRoutes(ctx, tables, meta, ups)
+	}
 	envs, projects := map[string]*domain.Document{}, map[string]bool{}
 	for _, m := range meta {
 		envs[m.EnvironmentID] = nil

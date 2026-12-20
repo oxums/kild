@@ -88,6 +88,7 @@ func (s *Server) registerTeam() {
 				if err != nil {
 					return nil, s.fail(err)
 				}
+				s.accessMembersChanged(ctx, sc.scope, in.ID) // Kild-account sessions on protected services renew (D199)
 				return &struct{ Body *domain.Membership }{m}, nil
 			})
 		huma.Register(s.api, huma.Operation{OperationID: "remove-" + sc.name + "-member", Method: http.MethodDelete, Path: sc.base + "/{userId}", Tags: tags,
@@ -101,7 +102,11 @@ func (s *Server) registerTeam() {
 				if !in.Confirm {
 					return nil, confirmRequired("Removing a member", "?confirm=true")
 				}
-				return nil, s.fail(s.team.teams.RemoveMember(ctx, p, sc.scope, in.ID, in.UserID))
+				if err := s.team.teams.RemoveMember(ctx, p, sc.scope, in.ID, in.UserID); err != nil {
+					return nil, s.fail(err)
+				}
+				s.accessMembersChanged(ctx, sc.scope, in.ID) // their sessions on protected services end at the next request (D199)
+				return nil, nil
 			})
 	}
 

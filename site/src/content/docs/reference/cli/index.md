@@ -13,6 +13,15 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 
 | Command | What it does |
 |---|---|
+| [`kild access`](/reference/cli/kild-access/) | Who may open a service: its policy, password, machine tokens and sign-out |
+| [`kild access password`](/reference/cli/kild-access-password/) | The shared password visitors type |
+| [`kild access password remove`](/reference/cli/kild-access-password-remove/) | Remove it; those signed in with it are signed out (asks first) |
+| [`kild access password set`](/reference/cli/kild-access-password-set/) | Set or change it (asked without echo, or --stdin); signs out those who used the old one |
+| [`kild access sign-out-all`](/reference/cli/kild-access-sign-out-all/) | End every visitor's session (asks first; --yes for scripts) |
+| [`kild access tokens`](/reference/cli/kild-access-tokens/) | Machine tokens: programs send one as Authorization: Bearer |
+| [`kild access tokens create`](/reference/cli/kild-access-tokens-create/) | Make a token; its value is shown once |
+| [`kild access tokens delete`](/reference/cli/kild-access-tokens-delete/) | Delete a token; programs using it are refused (asks first) |
+| [`kild access tokens list`](/reference/cli/kild-access-tokens-list/) | Tokens by name (their values are never shown again) |
 | [`kild agent`](/reference/cli/kild-agent/) | Run the privileged node agent (root): images, containers, volumes |
 | [`kild agent images`](/reference/cli/kild-agent-images/) | List, pull, remove and prune the node's images |
 | [`kild agent images ls`](/reference/cli/kild-agent-images-ls/) | List images |
@@ -298,6 +307,10 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild service variables get`](/reference/cli/kild-service-variables-get/) | Print one variable's value |
 | [`kild service variables set`](/reference/cli/kild-service-variables-set/) | Set variables (value - reads stdin), applied at once |
 | [`kild service variables unset`](/reference/cli/kild-service-variables-unset/) | Remove variables, applied at once |
+| [`kild share`](/reference/cli/kild-share/) | Open a service to anyone with a link, for a while (share links) |
+| [`kild share extend`](/reference/cli/kild-share-extend/) | Make a link work longer (from now if it already expired) |
+| [`kild share list`](/reference/cli/kild-share-list/) | Share links in the environment (or of one service), newest first |
+| [`kild share revoke`](/reference/cli/kild-share-revoke/) | Stop a link at once (asks first; --yes for scripts) |
 | [`kild shell`](/reference/cli/kild-shell/) | Open a terminal in a running service or sandbox |
 | [`kild sleep`](/reference/cli/kild-sleep/) | Put a running service to sleep now; the next request wakes it |
 | [`kild snapshots`](/reference/cli/kild-snapshots/) | Volume snapshots: list, take, restore, clone, delete |

@@ -1,0 +1,94 @@
+---
+title: Access policies and share links
+description: Put a sign-in in front of a service (a password, emailed codes, Kild accounts, single sign-on, your tailnet, office addresses or machine tokens), pass the signed-in identity to your app, and share a private service for a while with a link that expires by itself.
+sidebar:
+  order: 7
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+An **access policy** asks visitors to sign in before they reach a service. It is part of the service's config, so it is staged, reviewed and deployed like any change, and the check runs in the router: a signed-in visitor never waits on Kild's server. A **share link** opens a private service, or one of its ports, to anyone holding the URL until it expires, is used up or is revoked.
+
+Access checks run in `n/caddy`, `n/nginx`, `n/traefik` and `n/envoy`. A policy for a service served by a router that cannot run them is refused when staged, with the router's name.
+
+## Protect a service
+
+Right-click a service (or one of its ports) and pick **Access…**, or open the service and its **Access** tab. Switch it to **Protected** and pick the ways in. Any one of them lets a visitor in.
+
+| Way in | What the visitor does | Needs |
+|---|---|---|
+| Kild account | Signs in to Kild; members of the project get in (narrow it to some emails or `@domains`). | `server.public_url` |
+| Single sign-on | Signs in to Kild through your identity provider (any of its accounts, member or not; narrow it). | `server.public_url` and an SSO provider |
+| Emailed code | Types the 6-digit code mailed to an allowed address (`*`, `@example.com` or exact emails). | SMTP (`notify.smtp.host`) |
+| Password | Types the service's shared password. Changing it signs everyone out. | Set it in the panel |
+| Tailnet | Nothing: people on your tailnet (all, or some logins or `@domains`) get in through the service's `n/ts` exposure. | `net.publish.exposure_only` on |
+| Addresses | Nothing: requests from these addresses or CIDRs (an office network) get in. | |
+| Machine tokens | Programs send `Authorization: Bearer <token>`. | Make a token in the panel |
+
+Staging a policy whose way in is not ready is refused and says what to set, for example `kild config set notify.smtp.host smtp.example.com`.
+
+As config, under the service's `config`:
+
+```json
+{ "access": {
+    "protected": true,
+    "methods": { "kild": {}, "email": { "allow": ["@example.com"] }, "tokens": true },
+    "bypass": ["/healthz", "/webhooks/*"],
+    "sessionSeconds": 43200 } }
+```
+
+**Scope.** `hosts` protects only some of the service's domains and `paths` only some paths (`/admin`, `/admin/*` or `/admin/`); empty means everything. **Bypass** paths never ask (health checks, webhooks from other services). Paths are matched as the router normalises them: `/webhooks/../admin` is `/admin`, and a path with an encoded slash or backslash (`%2F`, `%5C`) is always protected and never bypassed, since an app may read it differently.
+
+**Project default.** In the project's settings, a default policy applies to every service that sets none. Mark it **Previews only** to protect pull request previews (every preview needs a Kild login) while production stays as it is.
+
+## What the visitor sees
+
+A browser loading a page goes to the sign-in card at `/.kild/access/login` (`router.reserved_path`), signs in, and comes back to the page it asked for. Programs, `fetch` calls and WebSocket upgrades get **401** with `WWW-Authenticate` (JSON when they accept JSON), never a redirect they cannot follow.
+
+A sign-in lasts `access.session.max_age` (24 hours) unless the policy sets `sessionSeconds`. It ends early when the policy or the password changes, when you **Sign everyone out**, and, for Kild and SSO sign-ins, when the project's members change: those visitors go back through Kild once, silently, and are let in again only if they still qualify.
+
+Emailed codes last `access.code.lifetime` (10 minutes) and work once. After `access.code.attempts` (5) wrong codes the code stops working, and asking again does not reset the count until the old code would have expired; another code can be asked for after `access.code.resend_interval` (60 s). The page answers the same way for every address, so it does not tell who may sign in. Wrong passwords are limited to `access.password.attempts` (10) per address per `access.password.window` (10 minutes).
+
+<Aside type="caution" title="Clocks">
+The router checks sessions with its own clock. Up to `access.clock_leeway` (60 s) of difference with Kild's server is accepted; beyond it sessions are refused with a message that says so. Keep both in sync with NTP.
+</Aside>
+
+## Who signed in: the identity headers
+
+The service receives:
+
+| Header | Value |
+|---|---|
+| `X-Kild-User` | The user id, email, tailnet login, `token:<name>` or `address:<ip>` |
+| `X-Kild-Email` | The email, when there is one |
+| `X-Kild-Identity` | A signed token (JWT, ES256) with `iss`, `aud` (the service id), `sub`, `email`, `method`, `host`, `iat`, `nbf` and `exp` (`access.identity.lifetime`, 5 minutes) |
+
+The same headers sent by a client are always removed, and a machine token's `Authorization` header never reaches the app. To trust the identity without trusting the network, verify `X-Kild-Identity` with the project's keys at `https://<your service>/.kild/access/jwks.json` (or Kild's `/.well-known/kild/jwks.json`).
+
+## Machine tokens
+
+Turn on **Machine tokens** in the policy and make one per program (CI smoke tests, a monitor). Its value is shown once: Kild keeps only its SHA-256. Programs send it as `Authorization: Bearer kat_…`. Deleting a token stops it at the next route sync.
+
+```sh
+kild access tokens create ci-smoke web
+```
+
+## Share links
+
+Right-click a service or a port and pick **Share…**, or run:
+
+```sh
+kild share web --for 2h --uses 3 --password
+```
+
+The link is `https://share-<random>.<ui.forms.domains.base>`, so that base needs a wildcard DNS record pointing at your router. It works for `share.default_lifetime` (1 hour) unless you pick another time, at most `share.max_lifetime` (7 days). A password and a visitor limit are optional; a use is a browser let in, not a request. The service's own access policy does not apply on the link.
+
+A link to a sleeping service wakes it like its own domains do. The router refuses an expired link from its own config, so it stops at its expiry even while Kild's server is down. You can **Extend** or **Revoke** a link from the service's **Share links** list (or `kild share extend` and `kild share revoke`); revoking asks first and cuts off everyone at once. An environment holds at most `share.max_per_environment` (50) live links, and a pull request preview never inherits the base environment's links.
+
+<Aside>
+Share links open web ports. Links to TCP ports are not available yet.
+</Aside>
+
+## API
+
+Everything above is in the API, under the tags **Access** and **Share links**: `GET /v1/resources/{id}/access`, `PUT /v1/resources/{id}/access/password`, `POST /v1/resources/{id}/access/tokens`, `POST /v1/services/{id}/access/sign-out-all`, `PUT /v1/projects/{id}/access-default`, `POST /v1/resources/{id}/shares`, `GET /v1/environments/{id}/shares`, `POST /v1/shares/{id}/extend` and `DELETE /v1/shares/{id}`. Changes arrive on the live socket as `access.updated` and `share.updated` on the environment's topic.

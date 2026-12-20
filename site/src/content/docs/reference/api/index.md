@@ -32,6 +32,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | Group | Operations |
 |---|---|
 | [AI](/reference/api/ai/) | 12 |
+| [Access](/reference/api/access/) | 11 |
 | [Activity](/reference/api/activity/) | 1 |
 | [Admin](/reference/api/admin/) | 2 |
 | [Assistant](/reference/api/assistant/) | 15 |
@@ -85,6 +86,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Security](/reference/api/security/) | 4 |
 | [Settings](/reference/api/settings/) | 4 |
 | [Setup](/reference/api/setup/) | 2 |
+| [Share links](/reference/api/share-links/) | 4 |
 | [Shell](/reference/api/shell/) | 7 |
 | [Single sign-on](/reference/api/single-sign-on/) | 13 |
 | [Sources](/reference/api/sources/) | 10 |
@@ -102,4 +104,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Webhooks](/reference/api/webhooks/) | 16 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
 
-579 operations in all.
+594 operations in all.

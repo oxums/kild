@@ -270,6 +270,103 @@ export type AcceptInBody = {
     token: string;
 };
 
+export type AccessPolicy = {
+    /**
+     * Paths that never ask, e.g. /healthz or /webhooks* (matched on the path as the router normalises it).
+     */
+    bypass?: Array<string> | null;
+    /**
+     * Protect only these of the service's domains; empty: all of them.
+     */
+    hosts?: Array<string> | null;
+    methods: Methods;
+    /**
+     * Protect only these paths (/admin, /admin* or /admin/); empty: every path.
+     */
+    paths?: Array<string> | null;
+    /**
+     * false: anyone can open the service (the other fields are kept but unused).
+     */
+    protected: boolean;
+    /**
+     * How long a sign-in lasts, in seconds; 0: access.session.max_age.
+     */
+    sessionSeconds?: number;
+};
+
+export type AccessReady = {
+    /**
+     * SMTP is set up (notify.smtp.host).
+     */
+    email: boolean;
+    /**
+     * server.public_url is set (Kild accounts, single sign-on).
+     */
+    publicUrl: boolean;
+    /**
+     * router.reserved_path: sign-in pages live under it.
+     */
+    reservedPath: string;
+    /**
+     * Every enabled router runs access checks.
+     */
+    routers: boolean;
+    /**
+     * Enabled single sign-on providers.
+     */
+    sso: Array<PublicProvider> | null;
+    /**
+     * net.publish.exposure_only is on (tailnet identities are trusted).
+     */
+    tailscale: boolean;
+};
+
+export type AccessStatus = {
+    hasPassword: boolean;
+    passwordSetAt?: string;
+    /**
+     * The last "sign everyone out".
+     */
+    signedOutAt?: string;
+    /**
+     * Machine tokens by name (their values are never shown again).
+     */
+    tokens: Array<TokenEntry> | null;
+};
+
+export type AccessView = {
+    canEdit: boolean;
+    /**
+     * The project's default policy, if any.
+     */
+    default: ProjectDflt;
+    /**
+     * The project default applies (the service sets none).
+     */
+    fromDefault: boolean;
+    /**
+     * The service sets config.access itself.
+     */
+    own: boolean;
+    /**
+     * The policy that applies: the service's own, else the project default, else public.
+     */
+    policy: AccessPolicy;
+    /**
+     * What each way in needs, and whether this instance has it.
+     */
+    ready: AccessReady;
+    /**
+     * The sign-in page on the service's first domain.
+     */
+    signIn?: string;
+    status: AccessStatus;
+    /**
+     * Bypass paths worth considering (health checks, webhooks).
+     */
+    suggest: Array<string> | null;
+};
+
 export type Action = {
     /**
      * challenge: a clearance works only from the address that earned it.
@@ -423,6 +520,13 @@ export type AlertsOutBody = {
      */
     history: Array<AlertEvent> | null;
     next?: string;
+};
+
+export type AllowMethod = {
+    /**
+     * Emails, @example.com domains, or * (anyone).
+     */
+    allow?: Array<string> | null;
 };
 
 export type Amount = {
@@ -3903,6 +4007,17 @@ export type ExtendInBody = {
     days?: number;
 };
 
+export type ExtendInBody1 = {
+    /**
+     * Added to its expiry (from now if it already expired); the result may be at most share.max_lifetime from now.
+     */
+    bySeconds: number;
+    /**
+     * The version you saw; another change since answers 409.
+     */
+    ifVersion?: number;
+};
+
 export type Field = {
     /**
      * The RailQL name this Kild name stands for, or the other way round.
@@ -6790,6 +6905,37 @@ export type Membership = {
     userId: string;
 };
 
+export type Methods = {
+    /**
+     * Addresses or CIDRs that get in without signing in (an office network).
+     */
+    addresses?: Array<string> | null;
+    /**
+     * A code emailed to an allowed address (needs SMTP).
+     */
+    email?: AllowMethod;
+    /**
+     * A Kild account that is a member of the project; allow narrows it to some emails or @domains.
+     */
+    kild?: AllowMethod;
+    /**
+     * A shared password (set it with PUT /v1/resources/{id}/access/password; stored sealed).
+     */
+    password?: boolean;
+    /**
+     * Signed in to Kild through single sign-on (any account of the identity provider, member or not); allow narrows it.
+     */
+    sso?: SsoMethod;
+    /**
+     * A tailnet user (routes published through an n/ts exposure only); allow: logins or @domains, empty: everyone on the tailnet.
+     */
+    tailscale?: AllowMethod;
+    /**
+     * Machine tokens (made in Access settings) let programs in with Authorization: Bearer.
+     */
+    tokens?: boolean;
+};
+
 export type Metric = {
     alias?: string;
     doc: string;
@@ -8148,6 +8294,14 @@ export type ProjectCreatedBody = {
     project: Project;
 };
 
+export type ProjectDflt = {
+    policy: AccessPolicy;
+    /**
+     * Apply it only in pull request preview environments (every PR preview needs a Kild login).
+     */
+    previewsOnly: boolean;
+};
+
 export type ProjectInBody = {
     description?: string;
     /**
@@ -8664,6 +8818,13 @@ export type PutInBody2 = {
 export type PutOutBody = {
     checks: Array<PublishCheck> | null;
     publishing: PublishingView;
+};
+
+export type PwInBody = {
+    /**
+     * The shared password (stored sealed; never returned).
+     */
+    password: string;
 };
 
 export type QlPlan = {
@@ -10217,6 +10378,17 @@ export type SsoIdentity = {
     userId: string;
 };
 
+export type SsoMethod = {
+    /**
+     * Emails or @domains; empty: anyone the provider signs in.
+     */
+    allow?: Array<string> | null;
+    /**
+     * An SSO provider id; empty: any enabled provider.
+     */
+    provider?: string;
+};
+
 export type SsoPolicy = {
     /**
      * Password sign-in is refused, except the owner's break-glass sign-in.
@@ -11201,6 +11373,29 @@ export type SetupStatusBody = {
     setupComplete: boolean;
 };
 
+export type ShareCreate = {
+    /**
+     * How long it works; 0: share.default_lifetime (at most share.max_lifetime).
+     */
+    lifetimeSeconds?: number;
+    /**
+     * Visitors it lets in (one per browser); 0: no limit.
+     */
+    maxUses?: number;
+    /**
+     * Who or what it is for.
+     */
+    note?: string;
+    /**
+     * Visitors type it once (stored sealed).
+     */
+    password?: string;
+    /**
+     * The service port to open; 0: its PORT.
+     */
+    port?: number;
+};
+
 export type ShareInBody = {
     /**
      * Only report what would be sent (lines, bytes, secrets masked); uploads nothing and is not rate limited.
@@ -11243,6 +11438,59 @@ export type ShareProviderView = {
      * Why it is disabled.
      */
     reason?: string;
+};
+
+export type ShareView = {
+    createdAt: string;
+    createdBy?: string;
+    environmentId: string;
+    expiresAt: string;
+    hasPassword: boolean;
+    host: string;
+    id: string;
+    /**
+     * Not expired and not used up.
+     */
+    live: boolean;
+    /**
+     * Visitors it lets in; 0: no limit.
+     */
+    maxUses?: number;
+    /**
+     * Who or what it is for.
+     */
+    note?: string;
+    /**
+     * Sealed; never returned by the API.
+     */
+    password?: string;
+    /**
+     * The service port it opens; 0: the service's PORT.
+     */
+    port?: number;
+    projectId: string;
+    resourceId: string;
+    /**
+     * The router (ingress instance) that serves it.
+     */
+    router: string;
+    /**
+     * The service's name.
+     */
+    service?: string;
+    /**
+     * Its service has a deployment on the router, so the link answers.
+     */
+    serving: boolean;
+    url: string;
+    /**
+     * Visitors let in so far (one per browser that opened it).
+     */
+    uses: number;
+    /**
+     * Raised by every change; send it back as ifVersion to change only what you saw.
+     */
+    version: number;
 };
 
 export type SharedFile = {
@@ -12552,6 +12800,13 @@ export type Timer = {
     state: 'ticking' | 'terminal' | 'held' | 'off';
 };
 
+export type TokInBody = {
+    /**
+     * What uses it, e.g. ci-smoke-tests.
+     */
+    name: string;
+};
+
 export type Token = {
     createdAt: string;
     device?: TokenDevice;
@@ -12570,6 +12825,14 @@ export type Token = {
     trustId?: string;
     type: string;
     userId: string;
+};
+
+export type TokenCreated = {
+    token: TokenEntry;
+    /**
+     * Send it as Authorization: Bearer <value>. Kild keeps only its hash, so copy it now.
+     */
+    value: string;
 };
 
 export type TokenDevice = {
@@ -12594,6 +12857,18 @@ export type TokenDevice = {
      * The client's version.
      */
     version: string;
+};
+
+export type TokenEntry = {
+    createdAt: string;
+    createdBy?: string;
+    hash?: string;
+    id: string;
+    /**
+     * When the core last saw it (shortcut: routers check tokens on their own and do not report use yet).
+     */
+    lastUsedAt?: string;
+    name: string;
 };
 
 export type TokenInBody = {
@@ -14671,6 +14946,20 @@ export type WsPutInBodyWritable = {
     windows: Array<GateWindowWritable> | null;
 };
 
+export type AccessJwksData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/.well-known/kild/jwks.json';
+};
+
+export type AccessJwksResponses = {
+    /**
+     * A JWK Set
+     */
+    200: unknown;
+};
+
 export type McpData = {
     /**
      * One JSON-RPC 2.0 message.
@@ -14698,6 +14987,29 @@ export type McpResponses = {
 };
 
 export type McpResponse = McpResponses[keyof McpResponses];
+
+export type AccessHandoffData = {
+    body?: never;
+    path?: never;
+    query: {
+        resource: string;
+        host: string;
+        proto?: 'http' | 'https';
+        method?: 'kild' | 'sso';
+        /**
+         * A path on the service to return to.
+         */
+        rd?: string;
+    };
+    url: '/v1/access/handoff';
+};
+
+export type AccessHandoffErrors = {
+    /**
+     * A page saying why not, and what to do
+     */
+    403: unknown;
+};
 
 export type RunDoctorData = {
     body?: never;
@@ -21158,6 +21470,41 @@ export type ScheduleChangesResponses = {
 
 export type ScheduleChangesResponse = ScheduleChangesResponses[keyof ScheduleChangesResponses];
 
+export type ListSharesData = {
+    body?: never;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Only this service's links.
+         */
+        resource?: string;
+    };
+    url: '/v1/environments/{id}/shares';
+};
+
+export type ListSharesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListSharesError = ListSharesErrors[keyof ListSharesErrors];
+
+export type ListSharesResponses = {
+    /**
+     * OK
+     */
+    200: Array<ShareView> | null;
+};
+
+export type ListSharesResponse = ListSharesResponses[keyof ListSharesResponses];
+
 export type SleepEnvironmentData = {
     body?: never;
     path: {
@@ -24163,6 +24510,92 @@ export type UpdateProjectResponses = {
 
 export type UpdateProjectResponse = UpdateProjectResponses[keyof UpdateProjectResponses];
 
+export type DeleteProjectAccessDefaultData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        confirm?: boolean;
+    };
+    url: '/v1/projects/{id}/access-default';
+};
+
+export type DeleteProjectAccessDefaultErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteProjectAccessDefaultError = DeleteProjectAccessDefaultErrors[keyof DeleteProjectAccessDefaultErrors];
+
+export type DeleteProjectAccessDefaultResponses = {
+    /**
+     * OK
+     */
+    200: ProjectDflt;
+};
+
+export type DeleteProjectAccessDefaultResponse = DeleteProjectAccessDefaultResponses[keyof DeleteProjectAccessDefaultResponses];
+
+export type GetProjectAccessDefaultData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/access-default';
+};
+
+export type GetProjectAccessDefaultErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetProjectAccessDefaultError = GetProjectAccessDefaultErrors[keyof GetProjectAccessDefaultErrors];
+
+export type GetProjectAccessDefaultResponses = {
+    /**
+     * OK
+     */
+    200: ProjectDflt;
+};
+
+export type GetProjectAccessDefaultResponse = GetProjectAccessDefaultResponses[keyof GetProjectAccessDefaultResponses];
+
+export type SetProjectAccessDefaultData = {
+    body: ProjectDflt;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/access-default';
+};
+
+export type SetProjectAccessDefaultErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetProjectAccessDefaultError = SetProjectAccessDefaultErrors[keyof SetProjectAccessDefaultErrors];
+
+export type SetProjectAccessDefaultResponses = {
+    /**
+     * OK
+     */
+    200: ProjectDflt;
+};
+
+export type SetProjectAccessDefaultResponse = SetProjectAccessDefaultResponses[keyof SetProjectAccessDefaultResponses];
+
 export type ListProjectActivityData = {
     body?: never;
     path: {
@@ -26826,6 +27259,149 @@ export type MigratePublishingResponses = {
 
 export type MigratePublishingResponse = MigratePublishingResponses[keyof MigratePublishingResponses];
 
+export type GetServiceAccessData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/access';
+};
+
+export type GetServiceAccessErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetServiceAccessError = GetServiceAccessErrors[keyof GetServiceAccessErrors];
+
+export type GetServiceAccessResponses = {
+    /**
+     * OK
+     */
+    200: AccessView;
+};
+
+export type GetServiceAccessResponse = GetServiceAccessResponses[keyof GetServiceAccessResponses];
+
+export type DeleteServiceAccessPasswordData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        confirm?: boolean;
+    };
+    url: '/v1/resources/{id}/access/password';
+};
+
+export type DeleteServiceAccessPasswordErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteServiceAccessPasswordError = DeleteServiceAccessPasswordErrors[keyof DeleteServiceAccessPasswordErrors];
+
+export type DeleteServiceAccessPasswordResponses = {
+    /**
+     * OK
+     */
+    200: AccessView;
+};
+
+export type DeleteServiceAccessPasswordResponse = DeleteServiceAccessPasswordResponses[keyof DeleteServiceAccessPasswordResponses];
+
+export type SetServiceAccessPasswordData = {
+    body: PwInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/access/password';
+};
+
+export type SetServiceAccessPasswordErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetServiceAccessPasswordError = SetServiceAccessPasswordErrors[keyof SetServiceAccessPasswordErrors];
+
+export type SetServiceAccessPasswordResponses = {
+    /**
+     * OK
+     */
+    200: AccessView;
+};
+
+export type SetServiceAccessPasswordResponse = SetServiceAccessPasswordResponses[keyof SetServiceAccessPasswordResponses];
+
+export type CreateAccessTokenData = {
+    body: TokInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/access/tokens';
+};
+
+export type CreateAccessTokenErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateAccessTokenError = CreateAccessTokenErrors[keyof CreateAccessTokenErrors];
+
+export type CreateAccessTokenResponses = {
+    /**
+     * OK
+     */
+    200: TokenCreated;
+};
+
+export type CreateAccessTokenResponse = CreateAccessTokenResponses[keyof CreateAccessTokenResponses];
+
+export type DeleteAccessTokenData = {
+    body?: never;
+    path: {
+        id: string;
+        tokenId: string;
+    };
+    query?: {
+        confirm?: boolean;
+    };
+    url: '/v1/resources/{id}/access/tokens/{tokenId}';
+};
+
+export type DeleteAccessTokenErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteAccessTokenError = DeleteAccessTokenErrors[keyof DeleteAccessTokenErrors];
+
+export type DeleteAccessTokenResponses = {
+    /**
+     * OK
+     */
+    200: AccessView;
+};
+
+export type DeleteAccessTokenResponse = DeleteAccessTokenResponses[keyof DeleteAccessTokenResponses];
+
 export type ListResourceBackendsData = {
     body?: never;
     path: {
@@ -28578,6 +29154,36 @@ export type TryRouterRulesResponses = {
 
 export type TryRouterRulesResponse = TryRouterRulesResponses[keyof TryRouterRulesResponses];
 
+export type CreateShareData = {
+    body: ShareCreate;
+    path: {
+        /**
+         * Service id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/shares';
+};
+
+export type CreateShareErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateShareError = CreateShareErrors[keyof CreateShareErrors];
+
+export type CreateShareResponses = {
+    /**
+     * OK
+     */
+    200: ShareView;
+};
+
+export type CreateShareResponse = CreateShareResponses[keyof CreateShareResponses];
+
 export type ResourceShellData = {
     body?: never;
     path: {
@@ -29822,6 +30428,35 @@ export type GetProjectFileSchemaResponses = {
 
 export type GetProjectFileSchemaResponse = GetProjectFileSchemaResponses[keyof GetProjectFileSchemaResponses];
 
+export type SignOutAllData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        confirm?: boolean;
+    };
+    url: '/v1/services/{id}/access/sign-out-all';
+};
+
+export type SignOutAllErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SignOutAllError = SignOutAllErrors[keyof SignOutAllErrors];
+
+export type SignOutAllResponses = {
+    /**
+     * OK
+     */
+    200: AccessView;
+};
+
+export type SignOutAllResponse = SignOutAllResponses[keyof SignOutAllResponses];
+
 export type SignOutData = {
     body?: never;
     path?: never;
@@ -30071,6 +30706,69 @@ export type ConfirmRecoveryKeySavedResponses = {
 };
 
 export type ConfirmRecoveryKeySavedResponse = ConfirmRecoveryKeySavedResponses[keyof ConfirmRecoveryKeySavedResponses];
+
+export type RevokeShareData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Required: the link stops working for everyone at once.
+         */
+        confirm?: boolean;
+        /**
+         * The version you saw; another change since answers 409.
+         */
+        ifVersion?: number;
+    };
+    url: '/v1/shares/{id}';
+};
+
+export type RevokeShareErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RevokeShareError = RevokeShareErrors[keyof RevokeShareErrors];
+
+export type RevokeShareResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RevokeShareResponse = RevokeShareResponses[keyof RevokeShareResponses];
+
+export type ExtendShareData = {
+    body: ExtendInBody1;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/shares/{id}/extend';
+};
+
+export type ExtendShareErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ExtendShareError = ExtendShareErrors[keyof ExtendShareErrors];
+
+export type ExtendShareResponses = {
+    /**
+     * OK
+     */
+    200: ShareView;
+};
+
+export type ExtendShareResponse = ExtendShareResponses[keyof ExtendShareResponses];
 
 export type ListSourceAccessData = {
     body?: never;

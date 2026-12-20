@@ -11,6 +11,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 
 | Area | Settings |
 |---|---|
+| [`access`](/reference/settings/access/) | 10 |
 | [`agent`](/reference/settings/agent/) | 12 |
 | [`ai`](/reference/settings/ai/) | 27 |
 | [`api`](/reference/settings/api/) | 11 |
@@ -35,7 +36,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`envs`](/reference/settings/envs/) | 19 |
 | [`events`](/reference/settings/events/) | 6 |
 | [`files`](/reference/settings/files/) | 8 |
-| [`flags`](/reference/settings/flags/) | 2 |
+| [`flags`](/reference/settings/flags/) | 3 |
 | [`functions`](/reference/settings/functions/) | 43 |
 | [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |
@@ -65,6 +66,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`sandbox`](/reference/settings/sandbox/) | 32 |
 | [`scan`](/reference/settings/scan/) | 18 |
 | [`server`](/reference/settings/server/) | 9 |
+| [`share`](/reference/settings/share/) | 5 |
 | [`sources`](/reference/settings/sources/) | 5 |
 | [`sshgw`](/reference/settings/sshgw/) | 17 |
 | [`sso`](/reference/settings/sso/) | 7 |
@@ -79,7 +81,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`toolcache`](/reference/settings/toolcache/) | 26 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 552 |
+| [`ui`](/reference/settings/ui/) | 554 |
 | [`update`](/reference/settings/update/) | 22 |
 | [`updates`](/reference/settings/updates/) | 2 |
 | [`vars`](/reference/settings/vars/) | 1 |

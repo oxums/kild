@@ -34,6 +34,7 @@ import { StatusText } from "./DeploymentsTab";
 import { PullCard } from "./PullCard";
 import { RolloutBar } from "@/release/RolloutBar";
 import { RunnerFix, runnerFixOf } from "./runner-fix";
+import { SecurityTab, securityLabel, useDeploymentScan } from "@/scan/SecurityTab";
 import { pausedNote } from "./runtime/logic";
 import { PauseButton } from "./runtime/PauseButton";
 
@@ -65,8 +66,9 @@ const ENDED = new Set(["removed", "failed", "crashed", "skipped", "cancelled"]);
 
 function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initialTab?: SheetTab }) {
   const subject = { resourceId: d.resourceId, deploymentId: d.id };
-  const [tab, setTab] = useState<LogTab | "diff">(initialTab === "diff-live" ? "diff" : (initialTab ?? "build"));
+  const [tab, setTab] = useState<LogTab | "diff" | "security">(initialTab === "diff-live" ? "diff" : (initialTab ?? "build"));
   const writeUrl = useWriteUrl();
+  const scan = useDeploymentScan(d.id, d.environmentId).data;
   const components = useQuery({ queryKey: qk.components, queryFn: () => api.components(), enabled: !!d.containerBackend }).data;
   // A pull already under way (or one that failed) when the sheet opens; live events take over from here.
   useQuery({
@@ -245,9 +247,12 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
             { value: "build", label: builds(d) ? "Build logs" : "Deploy logs" },
             { value: "runtime", label: "Runtime logs" },
             { value: "diff", label: "Diff" },
+            { value: "security", label: securityLabel(scan) },
           ]}
         />
-        {tab === "diff" ? (
+        {tab === "security" ? (
+          <SecurityTab d={d} />
+        ) : tab === "diff" ? (
           <DeploymentDiff d={d} all={all} initialBase={initialTab === "diff-live" ? "live" : "previous"} />
         ) : (
           <>

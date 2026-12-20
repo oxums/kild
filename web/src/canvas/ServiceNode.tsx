@@ -28,6 +28,7 @@ import { cardSeries, useReportsStats } from "./functionSeries";
 import { Sparklines } from "./Sparklines";
 import { BucketNode } from "@/buckets/BucketNode";
 import { FileTab, useFileDrop } from "@/panel/files/FileTab";
+import { ScanShield } from "@/scan/ScanShield";
 
 function RenameInput({ envId, id, name }: { envId: string; id: string; name: string }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -224,6 +225,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
               {r.name}
             </span>
           )}
+          {!isVolume && <ScanShield envId={envId} resourceId={id} />}
         </div>
         <DomainLine links={cardLinks(r)} name={r.name} />
         {isVolume ? (

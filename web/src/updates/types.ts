@@ -3,7 +3,7 @@
 import type { UpdateEvent as P2Event, UpdateState as P2State } from "@/cache/types";
 
 export type UpdateMode = "off" | "notify" | "stage" | "auto";
-export type UpdateSource = "image" | "template";
+export type UpdateSource = "image" | "template" | "base";
 export type UpdateTrack = "digest" | "patch" | "minor" | "major" | "pattern";
 export type UpdateBefore = "none" | "snapshot" | "backup" | "both";
 export type UpdateStatus = "up-to-date" | "available" | "staged" | "waiting" | "preparing" | "deploying" | "soaking" | "rolled-back" | "failed" | "skipped" | "error" | "";

@@ -92,6 +92,7 @@ import { UpdatesCard } from "@/update/UpdatesCard";
 import { TokensSettingsCard } from "@/tokens/SettingsCard";
 import { TeamNavLink } from "@/team/TeamNavLink";
 import { AuditSettingsCard } from "@/audit/SettingsCard";
+import { ScanSettingsCard } from "@/scan/ScanSettingsCard";
 import { ChallengeProviderCard } from "@/router/ChallengeProviderCard";
 import { GeoIPCard } from "@/router/GeoIPCard";
 import { getSetting, loadResolved, mergeDefs, resolvedSetting, settingDef, sourceOf, useAllDefs, useResolvedSetting } from "./store";
@@ -177,6 +178,12 @@ const GROUPS: Record<string, GroupMeta> = {
   "audit.retention": { title: "Audit log", icon: ScrollText, blurb: "How long audit entries are kept and how often old ones are pruned. The log itself is on its own page.", preview: () => <AuditSettingsCard /> },
   "audit.value": { title: "Audit values", icon: ScrollText },
   "audit.export": { title: "Audit export", icon: ScrollText },
+  "Image scanning": {
+    title: "Image scanning",
+    icon: ShieldAlert,
+    blurb: "Vulnerability scans of every built or pulled image with Syft and Grype, the policy that warns or blocks, and the project's ignores. Nothing downloads until scanning is on or you click.",
+    preview: (ctx) => <ScanSettingsCard scope={ctx.scope} />,
+  },
   Challenge: {
     title: "Challenges",
     icon: ShieldCheck,

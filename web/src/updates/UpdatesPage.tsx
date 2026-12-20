@@ -127,7 +127,7 @@ function Row({ u, first }: { u: UpdateState; first: boolean }) {
               <span className="truncate">{u.name}</span>
               <span className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">{MODE_LABEL[u.mode] ?? u.mode}</span>
               <span className="shrink-0 text-[10px] text-fg-subtle">
-                {u.source === "template" ? "template" : u.track ?? "digest"}
+                {u.source === "template" ? "template" : u.source === "base" ? "base image" : u.track ?? "digest"}
                 {u.window ? " · window" : ""}
               </span>
             </div>

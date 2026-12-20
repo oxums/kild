@@ -132,6 +132,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   const hostError = auto ? null : (dnsLabelError(host) ?? (clash ? `${host}.internal is used by “${clash.name}”` : null));
   const showHostError = hostError && (tried || !settling(host) || settled === host) ? hostError : null;
   const runsOnBackend = resource.kind === "service" || resource.kind === "database" || resource.kind === "cron";
+  const noProcess = resource.kind === "queue"; // nothing runs: no hostname, no start order (queues/SettingsTab adds its Connection section)
   const backendDirty = runsOnBackend && backend !== savedBackend;
   const count = dirty.length + (hostDirty ? 1 : 0) + (backendDirty ? 1 : 0);
   // Source fields always deploy; a hostname moves the network alias (restart); another backend redeploys.
@@ -292,7 +293,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
             ...(fn ? { target: "function" as const, runner: runner?.component, isolate } : {}),
           }}
           slots={{
-            Networking: { meta: NETWORKING, node: network, summary: netSummary },
+            ...(noProcess ? {} : { Networking: { meta: NETWORKING, node: network, summary: netSummary } }),
             ...(fn ? { Source: { node: <FunctionSourceSection resource={resource} /> } } : {}),
             ...(resource.kind === "database" ? { Image: { meta: IMAGE, node: <ImageSection envId={envId} resource={resource} />, summary: src?.image } } : {}),
             ...(runsOnBackend ? { Deploy: { ...(resource.kind === "database" ? { meta: DEPLOY } : {}), node: backendPicker } } : {}),
@@ -301,12 +302,12 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
         </HintMode>
       ) : (
         <>
-          {network}
+          {!noProcess && network}
           {runsOnBackend && backendPicker}
           <p className="text-xs text-fg-subtle">This service's components don't have other options yet.</p>
         </>
       )}
-      <DependsOnField envId={envId} resource={resource} />
+      {!noProcess && <DependsOnField envId={envId} resource={resource} />}
       {superuserHidden && showSuperuser(resource) && (
         <Button size="sm" variant="secondary" icon={KeyRound} className="mt-4 self-start" onClick={() => setSuperuserHidden(resource.id, false)}>
           Show superuser info

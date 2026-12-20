@@ -22,9 +22,12 @@ import { queryClient } from "./queryClient";
 /** Bucket panel tabs (web/src/buckets); "settings" is shared with the service panel. */
 export type BucketTab = "objects" | "keys" | "usage" | "connect";
 const BUCKET_TABS: BucketTab[] = ["objects", "keys", "usage", "connect"];
-export type PanelTab = "deployments" | "data" | "variables" | "metrics" | "shell" | "settings" | "files" | "cron" | "router" | "code" | BucketTab;
-// Every tab ServicePanel and BucketPanel show: one missing here is dropped from the URL, so it can't be opened.
-const TABS: PanelTab[] = ["deployments", "data", "variables", "metrics", "shell", "settings", "files", "cron", "router", "code", ...BUCKET_TABS];
+/** Queue panel tabs (web/src/queues); "metrics" and "settings" are shared with the service panel. */
+export type QueueTab = "messages" | "consumers";
+const QUEUE_TABS: QueueTab[] = ["messages", "consumers"];
+export type PanelTab = "deployments" | "data" | "variables" | "metrics" | "shell" | "settings" | "files" | "cron" | "router" | "code" | BucketTab | QueueTab;
+// Every tab ServicePanel, BucketPanel and QueuePanel show: one missing here is dropped from the URL, so it can't be opened.
+const TABS: PanelTab[] = ["deployments", "data", "variables", "metrics", "shell", "settings", "files", "cron", "router", "code", ...BUCKET_TABS, ...QUEUE_TABS];
 
 export interface CanvasSearch {
   /** Selected resource ids, comma-separated. */

@@ -1,0 +1,72 @@
+// "Connect to queue": a service or function card's submenu listing the
+// environment's queues; picking one stages <NAME>_QUEUE_URL and
+// <NAME>_QUEUE_TOKEN as references (D42: the reference draws the wire). The
+// queue's card has the same list the other way round ("Connect a service").
+import { Cable, Inbox } from "lucide-react";
+import { runAction } from "@/actions/registry";
+import { qk } from "@/api/queries";
+import type { EnvironmentView, ID, Resource } from "@/api/types";
+import { queryClient } from "@/app/queryClient";
+import type { MenuEntry } from "@/ui/menu-types";
+import { connectVariables } from "./logic";
+import { connectToQueue } from "./ops";
+
+const resources = (envId: ID) => queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.resources ?? [];
+const byName = (a: Resource, b: Resource) => a.name.localeCompare(b.name);
+/** What can publish or consume: anything that runs code. */
+export const isQueueClient = (r?: Resource) => r?.kind === "service" || r?.kind === "function" || r?.kind === "cron";
+
+/** One row per queue of the environment; one the service already references says so. */
+export function connectQueueItems(envId: ID, serviceId: ID): MenuEntry[] {
+  const svc = resources(envId).find((r) => r.id === serviceId);
+  const queues = resources(envId).filter((r) => r.kind === "queue").sort(byName);
+  if (!svc) return [];
+  if (!queues.length)
+    return [
+      { kind: "label", label: "No queues in this environment yet" },
+      { kind: "item", label: "Add queue", icon: Inbox, onSelect: () => void runAction("canvas.addQueue") },
+    ];
+  return [
+    { kind: "label", label: "Stages QUEUE_URL and QUEUE_TOKEN; draws the wire" },
+    ...queues.map(
+      (q): MenuEntry => ({
+        kind: "item",
+        label: `${q.name} · ${Object.keys(connectVariables(q.name))[0]}`,
+        icon: Inbox,
+        disabled: svc.references.includes(q.id) ? `${svc.name} already uses ${q.name}` : false,
+        onSelect: () => void connectToQueue(envId, q.id, svc.id),
+      }),
+    ),
+  ];
+}
+
+/** A service, function or cron card's "Connect to queue" submenu; null on other cards. */
+export function connectQueueMenu(envId: ID, serviceId: ID): MenuEntry | null {
+  if (!isQueueClient(resources(envId).find((r) => r.id === serviceId))) return null;
+  return { kind: "submenu", label: "Connect to queue", icon: Cable, items: connectQueueItems(envId, serviceId) };
+}
+
+/** A queue card's "Connect a service" submenu: the same staging, picked from the queue's side. */
+export function connectServiceMenu(envId: ID, queueId: ID): MenuEntry {
+  const q = resources(envId).find((r) => r.id === queueId);
+  const clients = resources(envId).filter(isQueueClient).sort(byName);
+  return {
+    kind: "submenu",
+    label: "Connect a service",
+    icon: Cable,
+    disabled: !q ? "Not found" : clients.length ? false : "No services or functions in this environment yet: add one first",
+    items: q
+      ? [
+          { kind: "label", label: `Stages ${Object.keys(connectVariables(q.name)).join(" and ")}` },
+          ...clients.map(
+            (r): MenuEntry => ({
+              kind: "item",
+              label: r.name,
+              disabled: r.references.includes(q.id) ? `Already uses ${q.name}` : false,
+              onSelect: () => void connectToQueue(envId, q.id, r.id),
+            }),
+          ),
+        ]
+      : [],
+  };
+}

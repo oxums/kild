@@ -273,7 +273,7 @@ function Header({ envId, r, tab, onTabChange }: { envId: string; r: Resource; ta
 const selectOnMount = (el: HTMLInputElement | null) => el?.select();
 
 /** The service name in Cal Sans; click to rename in place (Enter saves, Escape cancels). */
-function NameField({
+export function NameField({
   name,
   editing,
   onEditingChange,

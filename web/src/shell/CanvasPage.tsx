@@ -15,6 +15,7 @@ import { volumeIn } from "@/canvas/attach";
 import { ServicePanel } from "@/panel/ServicePanel";
 import { VolumePanel } from "@/panel/VolumePanel";
 import { BucketPanel, useIsBucket } from "@/buckets/BucketPanel";
+import { QueuePanel, useIsQueue } from "@/queues/QueuePanel";
 import { FilePanel } from "@/panel/files/FilePanel";
 import { fileIn } from "@/panel/files/ops";
 import { getSetting, useSetting, useSettingDef } from "@/settings/store";
@@ -58,6 +59,7 @@ export function CanvasPage() {
   // A volume (its tab under a service, or its own card) opens the volume panel (D46).
   const isVolume = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => !!single && !!volumeIn(v, single) }).data ?? false;
   const isBucket = useIsBucket(envId, single);
+  const isQueue = useIsQueue(envId, single);
   // A mounted file's tab opens the file panel (D24, D46).
   const isFile = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => !!single && !!fileIn(v, single) }).data ?? false;
 
@@ -85,7 +87,7 @@ export function CanvasPage() {
             style={{ width: "var(--k-panel-w, 440px)" }}
           >
             <PanelResizer />
-            {single && isFile ? <FilePanel key={single} envId={envId} fileId={single} onClose={() => setSearch({ sel: undefined })} /> : single && isBucket ? <BucketPanel key={single} envId={envId} bucketId={single} tab={tab} onTabChange={(t) => setSearch({ tab: t as PanelTab })} onClose={() => setSearch({ sel: undefined })} /> : single && isVolume ? (
+            {single && isFile ? <FilePanel key={single} envId={envId} fileId={single} onClose={() => setSearch({ sel: undefined })} /> : single && isBucket ? <BucketPanel key={single} envId={envId} bucketId={single} tab={tab} onTabChange={(t) => setSearch({ tab: t as PanelTab })} onClose={() => setSearch({ sel: undefined })} /> : single && isQueue ? <QueuePanel key={single} envId={envId} queueId={single} tab={tab} onTabChange={(t) => setSearch({ tab: t as PanelTab })} onClose={() => setSearch({ sel: undefined })} /> : single && isVolume ? (
               <VolumePanel key={single} envId={envId} volumeId={single} onClose={() => setSearch({ sel: undefined })} />
             ) : single ? (
               <ServicePanel

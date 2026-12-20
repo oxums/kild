@@ -14,6 +14,7 @@ import { toast } from "@/ui/toast";
 import { cleanMountPath, freeMountPath, mountPathError, volumeIn } from "./attach";
 import { dependentsFirst, dependentsOf } from "./dependents";
 import { confirmDependents } from "./DependentsPrompt";
+import { confirmQueueDeletes } from "@/queues/delete";
 import { sizeChoices } from "./volume-sizes";
 
 // Reads of the cached view. Called in render, pass `v` from a query hook (useEnvironmentView): the
@@ -315,6 +316,7 @@ export async function remove(envId: ID, ids: ID[]) {
   const resources = view(envId)?.resources ?? [];
   const dependents = dependentsOf(resources, ids);
   if (dependents.length && !(await confirmDependents(list, dependents))) return;
+  if (!(await confirmQueueDeletes(resources, ids))) return; // a queue says what it holds and how long it is kept
   let last: Changeset | null = null;
   for (const id of dependentsFirst(resources, ids)) {
     try {

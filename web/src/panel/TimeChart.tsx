@@ -40,6 +40,12 @@ const DAY = 86_400_000;
 const timeTicks = (_u: uPlot, splits: number[], _i: number, _space: number, incr: number) =>
   splits.map((v) => (incr >= DAY ? tickDay : tickTime).format(v));
 
+/** Running sums for a stacked chart: series k is drawn at the sum of series 1..k (uPlot's stacking recipe); the legend keeps the raw values. */
+function stack(d: uPlot.AlignedData): uPlot.AlignedData {
+  let acc: (number | null | undefined)[] | null = null;
+  return [d[0], ...d.slice(1).map((col) => (acc = Array.from(col, (v, i) => (v ?? 0) + (acc?.[i] ?? 0))))] as uPlot.AlignedData;
+}
+
 export function TimeChart({
   title,
   data,
@@ -49,6 +55,7 @@ export function TimeChart({
   className,
   compact,
   style = "area",
+  stacked,
 }: {
   title: string;
   /** [times in ms, ...one array per series]. */
@@ -61,6 +68,8 @@ export function TimeChart({
   compact?: boolean;
   /** How the series are drawn (setting ui.metrics.chart_style). */
   style?: ChartStyle;
+  /** Stack the series (parts of one total, the first at the bottom); hover shows each part's own value. */
+  stacked?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const plot = useRef<uPlot | null>(null);
@@ -83,7 +92,7 @@ export function TimeChart({
     const i = u.cursor.idx ?? (u.data[0]?.length ? u.data[0].length - 1 : null);
     seriesRef.current.forEach((s, k) => {
       const el = values.current[k];
-      const v = i == null ? null : u.data[k + 1]?.[i];
+      const v = i == null ? null : dataRef.current[k + 1]?.[i]; // the raw value, also when stacked
       if (el) el.textContent = v == null ? "–" : s.fmt(v);
     });
     if (when.current) {
@@ -139,9 +148,11 @@ export function TimeChart({
           };
         }),
       ],
+      // Stacked: each band fills down to the series under it, not to zero.
+      bands: stacked ? series.slice(1).map((_, i): uPlot.Band => ({ series: [i + 2, i + 1] })) : undefined,
       hooks: { setCursor: [showLegend], setData: [showLegend] },
     };
-    const u = new uPlot(opts, dataRef.current, el);
+    const u = new uPlot(opts, stacked ? stack(dataRef.current) : dataRef.current, el);
     plot.current = u;
     showLegend(u);
     const ro = new ResizeObserver(() => u.setSize({ width: el.clientWidth, height }));
@@ -152,11 +163,11 @@ export function TimeChart({
       plot.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- data flows through setData below
-  }, [height, sync, syncKey, colors, series.length, compact, style]);
+  }, [height, sync, syncKey, colors, series.length, compact, style, stacked]);
 
   useEffect(() => {
-    plot.current?.setData(data);
-  }, [data]);
+    plot.current?.setData(stacked ? stack(data) : data);
+  }, [data, stacked]);
 
   const empty = !data[0]?.length;
   return (

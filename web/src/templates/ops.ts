@@ -69,11 +69,11 @@ export async function deployTemplate(envId: ID, input: DeployTemplateInput, labe
   return out;
 }
 
-/** Stages `to`'s connection variables to `from` (D42: the reference draws the wire). */
-export async function connectTo(envId: ID, from: ID, to: ID): Promise<boolean> {
+/** Stages `to`'s connection variables to `from` (D42: the reference draws the wire); `variables` names them (name → `from`'s key), else the server picks. */
+export async function connectTo(envId: ID, from: ID, to: ID, variables?: Record<string, string>): Promise<boolean> {
   const before = view(envId)?.changeset;
   try {
-    const out = await templatesApi.connect(envId, { from, to });
+    const out = await templatesApi.connect(envId, { from, to, ...(variables ? { variables } : {}) });
     setChangeset(envId, out.changeset);
     const refs = new Set(view(envId)?.resources.find((r) => r.id === to)?.references ?? []);
     syncReferenceWires(envId, to, refs, new Set([...refs, from]));

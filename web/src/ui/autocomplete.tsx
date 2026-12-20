@@ -8,7 +8,14 @@ import { Input } from "./input";
 
 type InputProps = Omit<React.ComponentProps<typeof Input>, "value" | "onChange" | "defaultValue">;
 
-export function AutocompleteInput({ value, onChange, items, ...input }: InputProps & { value: string; onChange(v: string): void; items: readonly string[] }) {
+/** `label`: what a suggestion shows, when the item is longer (e.g. the whole query a term completes). */
+export function AutocompleteInput({
+  value,
+  onChange,
+  items,
+  label,
+  ...input
+}: InputProps & { value: string; onChange(v: string): void; items: readonly string[]; label?(item: string): string }) {
   const density = useSetting("ui.menu.density");
   return (
     <Base.Root items={items} value={value} onValueChange={(v) => onChange(v)} openOnInputClick>
@@ -34,7 +41,7 @@ export function AutocompleteInput({ value, onChange, items, ...input }: InputPro
                     density === "comfortable" ? "h-[30px]" : "h-[26px]",
                   )}
                 >
-                  {item}
+                  {label ? label(item) : item}
                 </Base.Item>
               )}
             </Base.List>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildWaterfall, fmtUs, parentIndex, selfTimeUs, ticks, visibleRows } from "./logic";
+import { buildWaterfall, fmtUs, parentIndex, selfTimeUs, ticks, traceQuerySuggestions, visibleRows } from "./logic";
 import { matches, tokens } from "./mock";
 import type { Span } from "./types";
 
@@ -118,5 +118,21 @@ describe("mock filter syntax", () => {
     expect(matches("level>=error", get, "")).toBe(false);
     expect(matches("orders", get, "GET /orders")).toBe(true);
     expect(matches("name=GET*", get, "")).toBe(true);
+  });
+});
+
+describe("traceQuerySuggestions", () => {
+  const seen = { names: ["GET /orders", "db.query"], services: ["api"] };
+  it("completes a key, then its values, in the last term only", () => {
+    expect(traceQuerySuggestions("kind=server st", seen)).toEqual(["kind=server status="]);
+    expect(traceQuerySuggestions("status=", seen)).toEqual(["status=error", "status=ok"]);
+    expect(traceQuerySuggestions("-kind=c", seen)).toEqual(["-kind=client", "-kind=consumer"]);
+  });
+  it("quotes names with spaces and offers seen services", () => {
+    expect(traceQuerySuggestions("name=", seen)).toEqual(['name="GET /orders"', "name=db.query"]);
+    expect(traceQuerySuggestions("service=a", seen)).toEqual(["service=api"]);
+  });
+  it("offers nothing once a term is complete", () => {
+    expect(traceQuerySuggestions("status=error", seen)).toEqual([]);
   });
 });

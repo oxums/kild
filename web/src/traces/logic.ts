@@ -155,3 +155,26 @@ export function selfTimeUs(span: Span, children: Span[]): number {
 export const TRACE_RANGES = { "15m": 9e5, "1h": 36e5, "6h": 216e5, "24h": 864e5, "7d": 6048e5 } as const;
 export type TraceRange = keyof typeof TRACE_RANGES;
 export const isTraceRange = (v: unknown): v is TraceRange => typeof v === "string" && v in TRACE_RANGES;
+
+/** Keys the span filter takes (core/telemetry/query MatchSpan), then common OpenTelemetry attributes. */
+const SPAN_KEYS = ["name=", "kind=", "status=", "service=", "@http.route=", "@http.request.method=", "@http.response.status_code=", "@url.path=", "@db.system=", "@db.statement=", "@rpc.method=", "@messaging.system="];
+const SPAN_VALUES: Record<string, readonly string[]> = { kind: ["server", "client", "internal", "producer", "consumer"], status: ["error", "ok"] };
+
+/**
+ * Completions for the trace filter's last term: a key, or a value for kind=, status=, name= and
+ * service= (from the traces on screen). Each is the whole query with that term completed.
+ */
+export function traceQuerySuggestions(q: string, seen: { names: readonly string[]; services: readonly string[] }): string[] {
+  const last = /\S*$/.exec(q)![0];
+  const neg = last.startsWith("-") ? "-" : "";
+  const head = q.slice(0, q.length - last.length) + neg;
+  const term = last.slice(neg.length);
+  const eq = term.indexOf("=");
+  const key = term.slice(0, eq);
+  const opts =
+    eq < 0
+      ? SPAN_KEYS
+      : [...new Set(key === "name" ? seen.names : key === "service" ? seen.services : (SPAN_VALUES[key] ?? []))].filter(Boolean).map((v) => `${key}=${/[\s"]/.test(v) ? `"${v.replaceAll('"', "")}"` : v}`);
+  const t = term.toLowerCase();
+  return opts.filter((o) => o.toLowerCase().startsWith(t) && o.toLowerCase() !== t).map((o) => head + o);
+}

@@ -4,7 +4,7 @@
 // outliers stand out, hovering a dot highlights its row and clicking opens it.
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { CircleAlert, Copy, Filter, Link2, ScrollText, Waypoints, X } from "lucide-react";
+import { CircleAlert, Copy, Filter, Link2, ScrollText, Search, Waypoints, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { setAppContext } from "@/app/context";
 import { tracesRoute, type TracesSearch } from "@/app/router";
@@ -16,14 +16,15 @@ import { ResourceIcon } from "@/panel/ResourceIcon";
 import { Button } from "@/ui/button";
 import { openContextMenu } from "@/ui/context-menu";
 import { EmptyState } from "@/ui/empty-state";
-import { Input, SearchInput } from "@/ui/input";
+import { AutocompleteInput } from "@/ui/autocomplete";
+import { Input } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
 import { SpinnerFill } from "@/ui/spinners";
 import { telemetry } from "./api";
 import { errText } from "./http";
-import { fmtUs, isTraceRange, TRACE_RANGES, type TraceRange } from "./logic";
+import { fmtUs, isTraceRange, TRACE_RANGES, traceQuerySuggestions, type TraceRange } from "./logic";
 import { EnvSelect, useNow, useProjectEnv, useServiceColor } from "./parts";
 import { useObsSetting } from "./settings";
 import { getSetting } from "@/settings/store";
@@ -49,7 +50,8 @@ export function TracesPage() {
     setQ(search.q ?? "");
   }
   useEffect(() => {
-    if (q === (search.q ?? "")) return;
+    // A term still being typed (status=) waits for its value or Enter.
+    if (q === (search.q ?? "") || /=$/.test(q)) return;
     const t = setTimeout(() => void navigate({ search: (s: TracesSearch) => ({ ...s, q: q || undefined }), replace: true }), 450);
     return () => clearTimeout(t);
   }, [q, search.q, navigate]);
@@ -65,6 +67,8 @@ export function TracesPage() {
     placeholderData: (prev) => prev,
   });
   const items = res.data ?? [];
+  const cut = q.length - /\S*$/.exec(q)![0].length;
+  const suggestions = traceQuerySuggestions(q, { names: items.map((t) => t.rootName), services: items.flatMap((t) => t.services ?? []) });
   const [hover, setHover] = useState<string | null>(null);
   const filtered = !!(search.service || search.q || search.min || search.errors);
   const open = (t: TraceSummary) => void navigate({ to: "/p/$projectId/traces/$traceId", params: { projectId, traceId: t.traceId }, search: {} });
@@ -84,15 +88,20 @@ export function TracesPage() {
       </header>
 
       <div className="flex shrink-0 flex-wrap items-center gap-2 pb-3">
-        <SearchInput
-          value={q}
-          onChange={setQ}
-          onKeyDown={(e) => e.key === "Enter" && go({ q: q || undefined })}
-          placeholder="name=GET @http.route=/orders status=error kind=server"
-          aria-label="Filter spans"
-          className="min-w-72 flex-1 font-mono"
-          mono
-        />
+        <div className="relative min-w-72 flex-1">
+          <Search aria-hidden size={14} className="pointer-events-none absolute top-1/2 left-2.5 z-10 -translate-y-1/2 text-fg-subtle" />
+          <AutocompleteInput
+            value={q}
+            onChange={setQ}
+            items={suggestions}
+            label={(s) => s.slice(cut)}
+            onKeyDown={(e) => e.key === "Enter" && !e.defaultPrevented && go({ q: q || undefined })}
+            placeholder="name=GET @http.route=/orders status=error kind=server"
+            aria-label="Filter spans"
+            className="pl-8"
+            mono
+          />
+        </div>
         <EnvSelect envs={envs} value={search.env === "all" ? "all" : envId} onChange={(v) => go({ env: v, service: undefined })} />
         <Select
           aria-label="Service"

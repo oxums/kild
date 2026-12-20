@@ -52,6 +52,7 @@ import { useReduce, useSpring } from "@/lib/motion";
 import { getSetting, useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
 import { confirm } from "@/ui/confirm";
+import { DnsDomainStatus } from "@/dns/DomainDns";
 import { openContextMenu } from "@/ui/context-menu";
 import { Input } from "@/ui/input";
 import { Switch } from "@/ui/switch";
@@ -796,6 +797,8 @@ function DomainRow({
         {/* Only when it isn't the plain router (the default says nothing); last on the line, so it moves nothing. */}
         {d.kind === "generated" && publisher && publisher.kind !== "router" && <PublisherChip p={publisher} className="ml-auto" />}
       </div>
+      {/* Custom domains: the connected DNS provider's records and steps (D201), all in src/dns. */}
+      {d.kind === "custom" && !pending && !cover && coverKnown && <DnsDomainStatus host={d.host} target={cname} environmentId={where?.environmentId} />}
       <AnimatePresence initial={false}>
         {internal && trustOpen && ca && (
           <motion.div

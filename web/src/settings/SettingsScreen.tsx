@@ -73,6 +73,7 @@ import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
 import { AI_CHOICE_KEYS } from "./ai/ChoiceCards";
 import { PUBLISH_KEYS, PublishingCard } from "@/publishing/PublishingCard";
+import { DnsSettingsCard } from "@/dns/SettingsCard";
 import { AiProvidersCard } from "./ai/ProvidersCard";
 import { sourceStyle, sourceTip } from "./source-style";
 import { ComponentFieldRow, ComponentsSettingsCard, componentsQuery, type ComponentField } from "./components-card";
@@ -136,8 +137,15 @@ const GROUPS: Record<string, GroupMeta> = {
   Networking: {
     title: "Networking",
     icon: Waypoints,
-    blurb: "How Kild publishes the names it makes: through this server's router, Cloudflare Tunnel (one wildcard) or Tailscale (each name a Service). A domain or sandbox port can pick another when you add it.",
-    preview: (ctx) => <PublishingCard {...ctx} />,
+    blurb: "How Kild publishes the names it makes: through this server's router, Cloudflare Tunnel (one wildcard) or Tailscale (each name a Service). A domain or sandbox port can pick another when you add it. Connect a DNS provider (Domains and DNS) and Kild creates custom domains' records.",
+    preview: (ctx) => (
+      <>
+        <PublishingCard {...ctx} />
+        <div className="border-t border-line">
+          <DnsSettingsCard />
+        </div>
+      </>
+    ),
     covers: PUBLISH_KEYS,
   },
   "ui.cache": { title: "Build cache", icon: HardDrive, blurb: "Build cache usage and hit rates, the registry's pull-through cache, and image auto-updates are on their own page.", preview: () => <CacheSettingsCard /> },

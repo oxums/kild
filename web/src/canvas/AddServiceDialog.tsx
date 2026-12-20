@@ -28,6 +28,7 @@ import { emptyDraft, fromDetected, plan as planOf, score, strong, type Draft, ty
 import { stagePlan } from "./add/stage";
 import { bucketAddRows } from "@/buckets/add";
 import { queueAddRows } from "@/queues/add";
+import { kvAddRows } from "@/kv/add";
 import { deployFolderTo } from "@/panel/upload";
 import { queueStaticUpload } from "@/static/deploy";
 import { freeMountPath } from "./attach";
@@ -238,6 +239,7 @@ function TypeList({
     ...addTypes.map((t) => ({ value: `type ${t.id}`, label: t.label, hint: t.hint, keywords: t.keywords, icon: <TypeTile t={t} />, disabled: t.disabled, pick: () => onPick(t.id) })),
     ...bucketAddRows(),
     ...queueAddRows(),
+    ...kvAddRows(),
     ...(query ? deep : []),
   ];
   const ranked = query

@@ -28,6 +28,7 @@ import { cardSeries, useReportsStats } from "./functionSeries";
 import { Sparklines } from "./Sparklines";
 import { BucketNode } from "@/buckets/BucketNode";
 import { QueueNode } from "@/queues/QueueNode";
+import { KVNode } from "@/kv/KVNode";
 import { FileTab, useFileDrop } from "@/panel/files/FileTab";
 import { ScanShield } from "@/scan/ScanShield";
 import { StaticBadge } from "@/static/StaticBadge";
@@ -193,12 +194,13 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
   const height = useSetting("ui.canvas.node.height");
   const volumeH = useSetting("ui.canvas.node.volume_height");
   const spring = useSpring("bouncy");
-  const drop = useFileDrop(envId, id, !!r && r.kind !== "volume" && r.kind !== "bucket" && r.kind !== "static" && r.kind !== "queue");
+  const drop = useFileDrop(envId, id, !!r && r.kind !== "volume" && r.kind !== "bucket" && r.kind !== "static" && r.kind !== "queue" && r.kind !== "kv");
   const stats = useReportsStats(id);
 
   if (!r) return <div style={{ width, height }} />;
   if (r.kind === "bucket") return <BucketNode id={id} />;
   if (r.kind === "queue") return <QueueNode id={id} />;
+  if (r.kind === "kv") return <KVNode id={id} />;
   const tone = r.status ? serviceStatus(r.status).tone : "old";
   const isVolume = r.kind === "volume";
 

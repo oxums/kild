@@ -161,7 +161,7 @@ export interface ImagePull {
   reason?: "auth" | "not_found" | "platform" | "rate_limit" | "no_space" | "network" | "tls" | "other";
 }
 
-export type ResourceKind = "service" | "function" | "database" | "bucket" | "volume" | "sandbox" | "cron" | "static" | "queue";
+export type ResourceKind = "service" | "function" | "database" | "bucket" | "volume" | "sandbox" | "cron" | "static" | "queue" | "kv";
 
 /**
  * Where a volume's usedBytes comes from: measured by the volume driver, notDeployed (no data on

@@ -10,6 +10,8 @@ import { cacheMenu } from "@/cache/menus";
 import { bucketMenu } from "@/buckets/menus";
 import { queueMenu } from "@/queues/menus";
 import { connectQueueMenu } from "@/queues/connect";
+import { kvMenu } from "@/kv/menus";
+import { connectKVMenu } from "@/kv/connect";
 import type { Icon, WireRef } from "@/api/types";
 import { bytes } from "@/lib/format";
 import { signal } from "@/panel/panel-store";
@@ -43,6 +45,7 @@ export function paneMenu(): MenuEntry[] {
     actionItem("canvas.addVolume"),
     actionItem("canvas.addBucket"),
     actionItem("canvas.addQueue"),
+    actionItem("canvas.addKV"),
     actionItem("canvas.fromTemplate"),
     sep,
     actionItem("canvas.paste"),
@@ -140,6 +143,10 @@ export function nodeMenu(envId: string, id: string): MenuEntry[] {
     const q = { targets: [id] };
     return [...queueMenu(envId, id), sep, actionItem("service.rename", q), iconMenu(envId, id), colourMenu(envId, id), actionItem("service.group", q, "Group"), sep, actionItem("service.delete", q, "Delete…")];
   }
+  if (ops.resourceOf(envId, id)?.kind === "kv") {
+    const q = { targets: [id] };
+    return [...kvMenu(envId, id), sep, actionItem("service.rename", q), iconMenu(envId, id), colourMenu(envId, id), actionItem("service.group", q, "Group"), sep, actionItem("service.delete", q, "Delete…")];
+  }
   const t = { targets: [id] };
   const url = urlEntries(envId, id);
   return [
@@ -168,7 +175,7 @@ export function nodeMenu(envId: string, id: string): MenuEntry[] {
     ...releaseMenu(envId, id),
     ...backendMenu(envId, id),
     sep,
-    ...[nodeConnectMenu(envId, id), connectQueueMenu(envId, id)].filter((m): m is MenuEntry => !!m),
+    ...[nodeConnectMenu(envId, id), connectQueueMenu(envId, id), connectKVMenu(envId, id)].filter((m): m is MenuEntry => !!m),
     ...obsMenu(id),
     sep,
     actionItem("service.duplicate", t),

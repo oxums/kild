@@ -132,7 +132,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   const hostError = auto ? null : (dnsLabelError(host) ?? (clash ? `${host}.internal is used by “${clash.name}”` : null));
   const showHostError = hostError && (tried || !settling(host) || settled === host) ? hostError : null;
   const runsOnBackend = resource.kind === "service" || resource.kind === "database" || resource.kind === "cron";
-  const noProcess = resource.kind === "queue"; // nothing runs: no hostname, no start order (queues/SettingsTab adds its Connection section)
+  const noProcess = resource.kind === "queue" || resource.kind === "kv"; // nothing runs: no hostname, no start order (queues/SettingsTab adds its Connection section)
   const backendDirty = runsOnBackend && backend !== savedBackend;
   const count = dirty.length + (hostDirty ? 1 : 0) + (backendDirty ? 1 : 0);
   // Source fields always deploy; a hostname moves the network alias (restart); another backend redeploys.

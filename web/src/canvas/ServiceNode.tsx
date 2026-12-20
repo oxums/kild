@@ -31,6 +31,7 @@ import { QueueNode } from "@/queues/QueueNode";
 import { FileTab, useFileDrop } from "@/panel/files/FileTab";
 import { ScanShield } from "@/scan/ScanShield";
 import { StaticBadge } from "@/static/StaticBadge";
+import { SizingChip } from "@/insight/SizingChip";
 
 function RenameInput({ envId, id, name }: { envId: string; id: string; name: string }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -230,6 +231,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
           )}
           {r.kind === "static" && <StaticBadge />}
           {!isVolume && <ScanShield envId={envId} resourceId={id} />}
+          {(r.kind === "service" || r.kind === "database" || r.kind === "cron") && <SizingChip envId={envId} resourceId={id} />}
         </div>
         <DomainLine links={cardLinks(r)} name={r.name} />
         {isVolume ? (

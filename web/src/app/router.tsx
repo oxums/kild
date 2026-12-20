@@ -134,13 +134,15 @@ export interface MetricsSearch {
   q?: string;
   range?: string;
   viz?: string;
+  /** Right-sizing: a service whose suggestions open (the card's chip, D214). */
+  svc?: string;
 }
 
 export const metricsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/p/$projectId/e/$envId/metrics",
   // q, range, viz: the query explorer's query, so a link opens the same chart
-  validateSearch: (s: Record<string, unknown>): MetricsSearch => ({ ...(s.section === "dashboards" ? { section: "dashboards" as const } : {}), q: str(s.q), range: str(s.range), viz: str(s.viz) }),
+  validateSearch: (s: Record<string, unknown>): MetricsSearch => ({ ...(s.section === "dashboards" ? { section: "dashboards" as const } : {}), q: str(s.q), range: str(s.range), viz: str(s.viz), svc: str(s.svc) }),
   component: lazyRouteComponent(() => import("@/shell/routePages"), "MetricsRoute"),
 });
 
@@ -270,6 +272,13 @@ const doctorRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/doctor",
   component: lazyRouteComponent(() => import("@/screens/Doctor"), "DoctorPage"),
+});
+
+/** Capacity per node, will-it-fit and the disk forecast (web/src/insight, D214); instance admins. */
+const capacityRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/capacity",
+  component: lazyRouteComponent(() => import("@/insight/CapacityPage"), "CapacityPage"),
 });
 
 const galleryRoute = createRoute({
@@ -422,7 +431,7 @@ const routeTree = rootRoute.addChildren([
   sshAuthorizeRoute,
   chatLinkRoute,
   bareRoute.addChildren([sandboxTerminalRoute]),
-  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute, flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, cacheSettingsRoute, updatesSettingsRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute]),
+  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute, capacityRoute, flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, cacheSettingsRoute, updatesSettingsRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute]),
 ]);
 
 export const router = createRouter({

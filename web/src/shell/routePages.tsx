@@ -24,6 +24,7 @@ export function MetricsRoute() {
       projectId={projectId}
       envId={envId}
       tab={search.section}
+      focus={search.svc}
       explorer={{ q: search.q, range: search.range, viz: search.viz }}
       onExplorer={(patch) => void navigate({ search: (s) => ({ ...s, ...patch }), replace: true })}
     />

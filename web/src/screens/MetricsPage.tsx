@@ -27,6 +27,7 @@ import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
 import { DashboardsList } from "@/dashboards/DashboardsPage";
+import { SizingSection } from "@/insight/SizingSection";
 import { MetricsTabs } from "./MetricsTabs";
 import { Explorer, type ExplorerSearch } from "@/explorer/Explorer";
 import { RequestCharts } from "@/explorer/RequestCharts";
@@ -85,12 +86,15 @@ export function MetricsPage({
   projectId,
   envId,
   tab,
+  focus,
   explorer = {},
   onExplorer = () => undefined,
 }: {
   projectId: string;
   envId: string;
   tab?: "dashboards";
+  /** Right-sizing: the service whose suggestions open first (D214). */
+  focus?: string;
   /** The query explorer's query, range and view, from the address. */
   explorer?: ExplorerSearch;
   onExplorer?(patch: ExplorerSearch): void;
@@ -153,6 +157,7 @@ export function MetricsPage({
           <MetricsTabs projectId={projectId} envId={envId} value={tab === "dashboards" ? "dashboards" : "services"} />
         </div>
       </header>
+      {tab !== "dashboards" && <SizingSection envId={envId} focus={focus} />}
       {tab !== "dashboards" && showExplorer && <Explorer projectId={projectId} envId={envId} resources={resources} search={explorer} onSearch={onExplorer} />}
       {tab !== "dashboards" && showRequests && (
         <section className="flex flex-col gap-3" aria-label="Requests">

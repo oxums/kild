@@ -1,0 +1,69 @@
+---
+title: Analytics and counting filters
+description: See visitors, requests, top pages, referrers, countries and errors for each web service, counted from the router's logs with no script, and keep bots and your own checks out with counting filters.
+sidebar:
+  order: 11
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Every web service has an **Analytics** tab. It counts what the router saw: no script on your pages, no cookies, nothing sent to another company.
+
+- **Visitors**: distinct visitors per day, estimated (within about 2%), summed over the period. Someone who comes on two days counts twice, as in Plausible.
+- **Requests**, **latency** (median and p95) and the **error share** (answered 5xx), each with its change against the period just before.
+- One chart per hour (up to 7 days) or per day (longer periods, starting at your local midnight).
+- The top **pages**, **referrers**, **countries**, **status codes** and **user agents**, and what the counting filters **kept out**, by preset or rule.
+
+Counts appear within a minute of a request (`analytics.flush.interval`) and are kept 13 months (`analytics.retention`). Right-click any row or the chart for its actions: **Show these requests** opens the raw requests in the explorer, a user agent can be excluded or always counted, and everything can be copied.
+
+## How visitors are counted
+
+A visitor is a hash of the service, the address and the user agent, with a random salt that changes every UTC day and is deleted a few minutes after the day ends (`analytics.salt.grace`). The hashes go into a HyperLogLog sketch per service and hour, so Kild can estimate how many there were but cannot list them, and nothing links one day to the next. Addresses never reach the stored counts; the raw HTTP logs keep them for as long as the logs are kept.
+
+Countries need a GeoIP database. Without one the countries table shows `(unknown)` and says how to add one: upload a GeoLite2 or DB-IP Country file in **Settings › GeoIP**, or turn on the DB-IP Lite download.
+
+## Counting filters
+
+Bots, crawlers and your own health checks would otherwise drown the numbers. Open **Filters** in the tab:
+
+- **What counts**: everything except what is excluded (default), or only what is on the Always count list.
+- **Presets**, one click each: search engines, AI crawlers, social media embeds, SEO tools, uptime monitors, Kild's own checks, non-browser user agents (curl, scripts), headless browsers, feed readers, scanners and private addresses. A new service follows the project's defaults (`analytics.filters.default_presets`).
+- **Exclude** and **Always count**: rules by user agent (contains, is, or a pattern), address, range (CIDR) or network (ASN, needs `geoip.asn.path`). Type a value and Kild guesses the kind: `203.0.113.9` is an address, `10.0.0.0/8` a range, `AS15169` a network, `/bot\d+/` a pattern. Always count beats Exclude. **Exclude my visits** adds the address Kild sees for you, or your whole network.
+- **Test**: type a user agent and an address and see at once whether it would count, and which rule decided.
+- **Preview**: what the filters you are editing would have kept out of the last 7 days of logs (`analytics.preview.window`), next to what the applied ones keep out.
+
+**Stage** puts the change in the environment's changes like any setting. Filters apply to requests from the moment the change is applied.
+
+<Aside type="tip">
+Each preset is pinned at the version the service was set up with, so a Kild update never changes your counts by itself. When a preset has a newer list, the tab says so and the filters show what it adds and removes; **Use today's lists** moves to it.
+</Aside>
+
+## Recount
+
+**Recount from the logs** (in the tab's ⋯ menu or `kild analytics recount web`) counts again every whole hour the raw HTTP logs still hold, with the filters applied now, and replaces those hours' counts. Older hours keep theirs, and the current hour keeps counting live. It runs in the background with a progress bar, and resumes where it stopped after a restart.
+
+## From the CLI and the API
+
+```sh
+kild analytics web                 # the last 7 days
+kild analytics web --range 30d
+kild analytics presets
+kild analytics test web --ua 'Mozilla/5.0 (compatible; GPTBot/1.2)' --ip 203.0.113.9
+kild analytics recount web --yes
+```
+
+The API is `GET /v1/services/{id}/analytics`, `GET /v1/analytics/presets`, and `POST /v1/services/{id}/analytics/test`, `/preview` and `/recount`; the filters are the service's `config.analytics` in the IaC file. The tab refreshes from the live events `analytics.updated` and `analytics.recount` on `env.<id>`.
+
+## When something looks wrong
+
+| What you see | Why | Fix |
+|---|---|---|
+| "Analytics is off for this project" | `analytics.enabled` is off. | Turn it on in the project's settings, or `kild config set analytics.enabled true`. |
+| "Nothing is counted" | Only Always count matches count, and that list is empty. | Add rules under Always count, or count everything except the excluded. |
+| "Network (ASN) rules match nothing" | No ASN database is set. | Set `geoip.asn.path` to a GeoLite2 or DB-IP ASN `.mmdb` file. |
+| Countries are all `(unknown)` | No country database. | Settings › GeoIP, as above. |
+| "access lines were skipped" under the tables | Requests arrived faster than they could be counted. | Raise `analytics.ingest.buffer` (needs a restart). |
+| "Analytics storage problem" | The project's `analytics.db` is full (`projdb.file.max_bytes`) or the disk is. | Free disk space or raise the setting. Hours that could not be written are kept in memory for `analytics.flush.max_failures` minutes first. |
+| A notification "A project data file was damaged and replaced" | SQLite found the project's `analytics.db` corrupt. | Nothing to do for new counts: Kild moved it aside as `analytics.db.corrupt-<time>` and started a new one. To keep the history, stop Kild and copy a backup over the new file. |
+| A notification "Analytics hours were lost" | Hours could not be written for `analytics.flush.max_failures` flushes in a row (disk full or the file's quota). | Free disk space or raise `projdb.file.max_bytes`; the notification says which. |
+| A page shows as `(other)` | More than `analytics.rollup.max_keys` different values in one hour. | Raise the setting, or leave it: it bounds memory against random paths. |

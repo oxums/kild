@@ -1578,16 +1578,6 @@
       "go": "TestReleaseIacRoundTrip"
     },
     {
-      "id": "gate.challenge",
-      "title": "Edge gate: the cap template stages, a challenge provider links to a fake Cap (a wrong secret is named by Test, the stored secret is never returned), Try sends a browser to /.kild/challenge and gives a program 403, a bad rate limit and a country rule without GeoIP are refused when staged, unlinking asks first",
-      "row": "Private networks, automatic domains",
-      "phase": "P3",
-      "area": "router",
-      "status": "active",
-      "issue": "P3b wave 1",
-      "go": "TestGateChallengeProvider"
-    },
-    {
       "id": "scan.policy",
       "title": "Image scan policy with the fake scanner: warn deploys and flags the finding (with the service card's shield), block fails the next deploy naming the policy, an ignore with a reason and an expiry lets it through, a rollback is never blocked",
       "row": "Auto building, git integration, external registries",
@@ -1608,6 +1598,16 @@
       "go": "TestScanBaseImageMoves"
     },
     {
+      "id": "analytics.counts",
+      "title": "Router analytics: the router's access lines are counted per service (requests, visitors, top paths), a service without filters follows the default presets, Test says why Googlebot is not counted and runs a draft, Preview reads the logs, a bad rule is refused when staged, and Recount runs to its end",
+      "row": "Deploy, build and HTTP logs, metrics",
+      "phase": "P3",
+      "area": "obs",
+      "status": "active",
+      "issue": "P3b wave 2",
+      "go": "TestAnalyticsCounts"
+    },
+    {
       "id": "toolcache.build-twice",
       "title": "Tool caches: a build logs which tools got the gateway's settings as build secrets; Turborepo with a token from POST /v1/cache/token misses, uploads and hits the second time, the cache screen counts the hit and the time saved, and clearing asks for the tool's id",
       "row": "Auto building, git integration, external registries",
@@ -1616,6 +1616,16 @@
       "status": "active",
       "issue": "P3b wave 2",
       "go": "TestToolCacheBuildTwice"
+    },
+    {
+      "id": "gate.challenge",
+      "title": "Edge gate: the cap template stages, a challenge provider links to a fake Cap (a wrong secret is named by Test, the stored secret is never returned), Try sends a browser to /.kild/challenge and gives a program 403, a bad rate limit and a country rule without GeoIP are refused when staged, unlinking asks first",
+      "row": "Private networks, automatic domains",
+      "phase": "P3",
+      "area": "router",
+      "status": "active",
+      "issue": "P3b wave 1",
+      "go": "TestGateChallengeProvider"
     },
     {
       "id": "access.policy-share",

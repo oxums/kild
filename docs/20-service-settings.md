@@ -157,6 +157,10 @@ Generated domains are `<service>-<random>.<ui.forms.domains.base>`. A service ma
 
 A `tcp` or `udp` entry forwards public port `publicPort` to `port`; a `tcp` entry may set `"proxyProtocol": true` so each connection starts with a PROXY protocol v2 header carrying the client's address (refused on `udp`). Its row shows the port's live state (listening, no replica, asleep, refusing, error) and a Test connection action; see [networking](06-networking.md#tcp-and-udp-ports) and D98.
 
+### Analytics
+
+`analytics` sets which of the router's requests count in the service's Analytics tab (D38, D241): `{count, exclude, alwaysCount, presets, off}`. `count` is `all-except-excluded` (default) or `only-allowlisted`. `exclude` and `alwaysCount` are lists of `{kind, value, note}` with kind `ua` (the user agent contains the value, any case), `ua-exact`, `ua-regex` (RE2), `ip`, `cidr` or `asn` (needs `geoip.asn.path`); Always count beats Exclude. `presets` is `[{id, version}]` from `GET /v1/analytics/presets` (search engines, AI crawlers, social embeds, SEO tools, uptime monitors, Kild's own checks, non-browser user agents, headless browsers, feed readers, scanners, private addresses); absent, the service follows `analytics.filters.default_presets`. `off: true` stops counting the service. At most `analytics.filters.max_rules` rules of `analytics.filters.max_rule_bytes` each. Changes apply to requests from then on; Recount (`kild analytics recount`) applies them to the hours the raw logs still hold. See the [analytics guide](../site/src/content/docs/guides/analytics.mdx).
+
 ## Egress
 
 Where the service may connect to (D89). The project sets the policy (Egress page, `egress.mode` and `egress.allow`); a service may set its own mode.

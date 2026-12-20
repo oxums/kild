@@ -21,6 +21,7 @@ var (
 	UICanvasWireFade     = NewDuration("ui.canvas.wire.fade", 900*time.Millisecond, ui(Desc("Expired wire fade", "How long a traffic wire takes to fade out when the services stop talking."), Range(0, 5000), StepOf(50), UnitOf("ms"), IsAdvanced())...)
 	UICanvasLayoutGapX   = NewInt("ui.canvas.layout.gap_x", 140, ui(Desc("Auto-layout column gap", "Horizontal space between columns when tidying the canvas."), Range(20, 600), UnitOf("px"), IsAdvanced())...)
 	UICanvasLayoutGapY   = NewInt("ui.canvas.layout.gap_y", 72, ui(Desc("Auto-layout row gap", "Vertical space between services in a column."), Range(10, 400), UnitOf("px"), IsAdvanced())...)
+	UICanvasUnstack      = NewInt("ui.canvas.unstack_within", 12, ui(Desc("Unstack cards", "Two services this close (in px, both axes) count as stacked on top of each other: the later one is pushed aside by a card width plus the column gap, and saved there. 0 turns it off."), Range(0, 200), UnitOf("px"), IsAdvanced())...)
 	UICanvasNudge        = NewInt("ui.canvas.nudge", 8, ui(Desc("Arrow-key nudge", "How far the arrow keys move selected services. Shift moves ten times as far."), Range(1, 100), UnitOf("px"), IsAdvanced())...)
 	UICanvasDupOffset    = NewInt("ui.canvas.duplicate_offset", 32, ui(Desc("Duplicate offset", "Where a duplicated or pasted service lands relative to the original."), Range(0, 400), UnitOf("px"), IsAdvanced())...)
 

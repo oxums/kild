@@ -65,3 +65,25 @@ export function layered(nodes: LayoutInput[], w: number, gapX: number, gapY: num
   });
   return out;
 }
+
+/**
+ * Cards stacked on top of each other: each one within `within` px (on both axes) of a spot an
+ * earlier card holds is pushed right by `step` until its spot is free. Earlier items stay put.
+ * Returns only the cards that move.
+ */
+export function unstack(items: readonly { id: string; x: number; y: number }[], step: number, within: number): Record<string, { x: number; y: number }> {
+  const out: Record<string, { x: number; y: number }> = {};
+  if (within <= 0 || step <= 0) return out;
+  const taken: { x: number; y: number }[] = [];
+  const near = (p: { x: number; y: number }) => taken.some((t) => Math.abs(t.x - p.x) < within && Math.abs(t.y - p.y) < within);
+  for (const it of items) {
+    let p = { x: it.x, y: it.y };
+    if (near(p)) {
+      do p = { x: p.x + step, y: p.y };
+      while (near(p));
+      out[it.id] = p;
+    }
+    taken.push(p);
+  }
+  return out;
+}

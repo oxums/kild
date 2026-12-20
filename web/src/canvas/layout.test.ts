@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layered } from "./layout";
+import { layered, unstack } from "./layout";
 
 const n = (id: string, refs: string[] = [], y = 0) => ({ id, refs, x: 0, y, h: 100 });
 
@@ -26,5 +26,24 @@ describe("layered", () => {
 
   it("handles an empty canvas", () => {
     expect(layered([], 200, 100, 50)).toEqual({});
+  });
+});
+
+describe("unstack", () => {
+  it("pushes later stacked cards right until free, and leaves the rest", () => {
+    const moved = unstack(
+      [
+        { id: "a", x: 0, y: 0 },
+        { id: "b", x: 3, y: -2 },
+        { id: "c", x: 0, y: 0 },
+        { id: "d", x: 500, y: 0 },
+      ],
+      400,
+      12,
+    );
+    expect(moved).toEqual({ b: { x: 403, y: -2 }, c: { x: 800, y: 0 } });
+  });
+  it("is off at 0", () => {
+    expect(unstack([{ id: "a", x: 0, y: 0 }, { id: "b", x: 0, y: 0 }], 400, 0)).toEqual({});
   });
 });

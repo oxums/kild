@@ -2492,6 +2492,21 @@ How much history the node sparklines show.
 | Scopes | instance, user |
 | Environment | `KILD_UI_CANVAS_SPARKLINE_WINDOW` |
 
+### `ui.canvas.unstack_within`
+
+**Unstack cards** · _advanced, visible to the dashboard_
+
+Two services this close (in px, both axes) count as stacked on top of each other: the later one is pushed aside by a card width plus the column gap, and saved there. 0 turns it off.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `12` |
+| Unit | px |
+| Range | 0 – 200 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_UNSTACK_WITHIN` |
+
 ### `ui.canvas.viewport_delay`
 
 **View link delay** · _advanced, visible to the dashboard_

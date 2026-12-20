@@ -40,7 +40,7 @@ import { CanvasStore } from "./engine/store";
 import { Surface } from "./engine/Surface";
 import type { Draft } from "./add/plan";
 import { canvasHandle, type AddMode } from "./handle";
-import { layered } from "./layout";
+import { layered, unstack } from "./layout";
 import { multiMenu, nodeMenu, paneMenu, volumeMenu } from "./menus";
 import { NodeIcon } from "./NodeIcon";
 import { NoteCard } from "./NoteCard";
@@ -290,6 +290,21 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
       },
     }).then(save);
   };
+
+  // Services stacked on the same spot (a paste, an import, two adds at once): the later ones
+  // spring aside and are saved there. Cards in a drag or already moving are left alone.
+  useEffect(() => {
+    const v = ops.view(envId);
+    if (!v) return;
+    const free = v.resources.filter((r) => !store.dragging.has(r.id) && !animating.current.has(r.id));
+    const moves = unstack(
+      free.map((r) => ({ id: r.id, ...r.position })),
+      getSetting("ui.canvas.node.width") + getSetting("ui.canvas.layout.gap_x"),
+      getSetting("ui.canvas.unstack_within"),
+    );
+    if (Object.keys(moves).length) void springPositions(moves);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- runs when the cards change; springPositions is rebuilt every render
+  }, [store, envId, structure]);
 
   const rememberMove = (label: string, before: Positions, after: Positions) =>
     pushUndo({ label, undo: () => springPositions(before), redo: () => springPositions(after) });

@@ -153,6 +153,7 @@ export interface SettingValues {
   "ui.canvas.sparkline_smooth": boolean;
   "ui.canvas.sparkline_stroke": number;
   "ui.canvas.sparkline_window": number;
+  "ui.canvas.unstack_within": number;
   "ui.canvas.viewport_delay": number;
   "ui.canvas.viewport_in_url": boolean;
   "ui.canvas.wire.colour_mode": "brand" | "neutral";
@@ -2788,6 +2789,22 @@ export const settingDefs: readonly SettingDef[] = [
     "key": "ui.canvas.viewport_delay",
     "kind": "duration",
     "default": 250,
+  {
+    "key": "ui.canvas.unstack_within",
+    "kind": "int",
+    "default": 12,
+    "title": "Unstack cards",
+    "description": "Two services this close (in px, both axes) count as stacked on top of each other: the later one is pushed aside by a card width plus the column gap, and saved there. 0 turns it off.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 200,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
     "title": "View link delay",
     "description": "Wait after panning or zooming before the address bar is updated.",
     "group": "ui.canvas",

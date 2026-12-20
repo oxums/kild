@@ -4,6 +4,7 @@ import { BackupsHost } from "@/backups/BackupsHost";
 import { EnvsHost } from "@/envs/EnvsHost";
 import { FilesHost } from "@/files/FilesHost";
 import { GatesHost } from "@/gates/GatesHost";
+import { ReleaseHost } from "@/release/ReleaseHost";
 import { ComponentDialogHost } from "@/screens/component-disable";
 import { RecoveryKeyDialogHost } from "@/settings/security";
 import { GitHubUrlsHost } from "@/sources/AppUrls";
@@ -26,6 +27,8 @@ export function AppShell() {
       <EnvsHost />
       {/* Deploy gates: approvals, windows, break glass, scheduled changes (src/gates). */}
       <GatesHost />
+      {/* Blue-green and canary releases of the open environment, live (src/release, D196). */}
+      <ReleaseHost />
       {/* The file browser sheet (src/files, D26). */}
       <FilesHost />
       {/* The assistant chat panel (src/assistant, D106), loaded on first open (mod+J). */}

@@ -28,6 +28,8 @@ import "@/templates/actions";
 // File mount actions (file.*: the file tab's menu, D46).
 import "@/panel/files/actions";
 import "@/panel/runtime/actions";
+// Blue-green and canary release actions (release.*, D196).
+import "@/release/actions";
 import "@/update/actions";
 // Database Data tab actions (data.*: Open data, Query…, Pooling…, Extensions…).
 import "@/data/actions";

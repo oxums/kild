@@ -32,6 +32,7 @@ import { DeploymentDiff } from "./DeploymentDiff";
 import { fixPermissions, permHintVolume } from "./volume-perms";
 import { StatusText } from "./DeploymentsTab";
 import { PullCard } from "./PullCard";
+import { RolloutBar } from "@/release/RolloutBar";
 import { RunnerFix, runnerFixOf } from "./runner-fix";
 import { pausedNote } from "./runtime/logic";
 import { PauseButton } from "./runtime/PauseButton";
@@ -232,6 +233,8 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
           </span>
         </Tip>
       </div>
+
+      <RolloutBar envId={d.environmentId} deploymentId={d.id} />
 
       <div className="flex flex-col gap-2">
         <Tabs

@@ -42,6 +42,7 @@ import { Domains } from "./widgets/Domains";
 import { StringList } from "./widgets/StringList";
 import { BytesSlider, RateSlider, Unit, UnitText, type Common } from "./widgets/units";
 import { Truncated } from "@/ui/tooltip";
+import { ReleaseField } from "@/release/ReleaseField";
 
 type Value = Record<string, unknown>;
 export interface TestResult {
@@ -317,6 +318,8 @@ function SchemaField({
         <Domains value={value} onChange={onChange} serviceName={context?.name ?? "app"} servicePort={context?.httpPort} routeErrors={context?.routeErrors} routePorts={context?.routePorts} resourceId={context?.resourceId} target={context?.target} runner={context?.runner} isolate={context?.isolate} envId={context?.envId} disabled={readOnly} />
       </div>
     );
+
+  if (spec.widget === "release") return <ReleaseField value={value} onChange={onChange} readOnly={readOnly} resourceId={context?.resourceId} />;
 
   if (spec.widget === "json") return <JsonField id={id} spec={spec} label={label} hint={hint} error={error} value={value} readOnly={readOnly} onChange={onChange} onBlur={onBlur} />;
 

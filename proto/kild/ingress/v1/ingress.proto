@@ -61,6 +61,16 @@ message Capabilities {
   // Exposures (D88): the host suffixes this exposure can publish (n/cf: its
   // zone; n/ts: the tailnet's MagicDNS suffix once known). Empty: any host.
   repeated string host_suffixes = 15;
+  // Release splits (D196): honours HttpRoute.split, picking a group (a
+  // deployment) by its share first and an endpoint inside it second.
+  bool weighted_backends = 16;
+  // Honours Split.sticky (the cookie that keeps a visitor on one group) and
+  // Split.header (the tester header that reaches one group at any share).
+  bool split_sticky = 17;
+  // Runs the edge gate (core/router/gate, D197): the rate_limit and
+  // challenge rule actions, HttpRoute.gate_json and max_body_bytes, the
+  // reserved path and the country field.
+  bool gate = 18;
 }
 
 message GetCapabilitiesRequest {}
@@ -196,6 +206,50 @@ message HttpRoute {
   // no Server-Timing entries (kild-router, kild-upstream) to its answers.
   // False, the default: it adds them, unless its own serverTiming is off.
   bool no_server_timing = 24;
+  // A release in progress (D196): the share of new requests each
+  // deployment gets. Unset: every live endpoint shares the traffic.
+  Split split = 25;
+  // The edge gate's config for this route (core/router/gate.Config, JSON),
+  // set when the route uses the gate: rate_limit or challenge rules, a
+  // country condition, or a later check (access, waf). Holds the project's
+  // signing keys for clearance cookies, so it travels only over the
+  // component socket. Empty: no gate, and /.kild/ is not reserved.
+  string gate_json = 26;
+  // The largest request body the route accepts (Content-Length or what was
+  // read); larger requests get 413. 0: no limit of Kild's own.
+  uint64 max_body_bytes = 27;
+}
+
+// Split is a traffic split between deployments (blue-green and canary
+// releases, D196). A router picks the group first and an endpoint of that
+// group second, so replica counts never skew the share: the tester header
+// (when it names a group that has live endpoints), then the sticky cookie
+// (when it names such a group), then a draw by permille. A cookie or header
+// naming no such group is ignored, and with sticky on the cookie is set
+// again to the group drawn. Groups with no live endpoint are left out of
+// the draw; with none left, the route's live endpoints serve as without a
+// split. Endpoints of deployments in no group get no new requests while a
+// group has live endpoints.
+message Split {
+  repeated SplitGroup groups = 1;
+  SplitSticky sticky = 2; // unset: no cookie
+  SplitHeader header = 3; // unset: no tester header
+}
+
+message SplitGroup {
+  string deployment_id = 1; // matches Endpoint.deployment_id
+  uint32 permille = 2; // 0 to 1000; the groups' shares add up to 1000
+}
+
+message SplitSticky {
+  string cookie = 1; // the cookie's name; its value is a deployment id
+  uint32 max_age_s = 2; // 0: a session cookie
+}
+
+message SplitHeader {
+  string name = 1; // e.g. X-Kild-Canary
+  string value = 2; // the exact value that selects the group
+  string deployment_id = 3; // the group it selects
 }
 
 message L4Route {
@@ -396,6 +450,10 @@ message AccessLogEntry {
   string remote_addr = 14;
   string user_agent = 15;
   string rule_id = 16; // the router rule that decided (terminal), if any
+  string country = 18; // two-letter code from the gate's GeoIP database; empty: unknown
+  // What the gate did: rate_limited, delayed, challenged, cleared, denied,
+  // waf. Empty: nothing.
+  string gate = 19;
 }
 
 message AccessLogsResponse {

@@ -262,7 +262,11 @@ type Capabilities struct {
 	MaintenanceTeamBypass bool `protobuf:"varint,14,opt,name=maintenance_team_bypass,json=maintenanceTeamBypass,proto3" json:"maintenance_team_bypass,omitempty"`
 	// Exposures (D88): the host suffixes this exposure can publish (n/cf: its
 	// zone; n/ts: the tailnet's MagicDNS suffix once known). Empty: any host.
-	HostSuffixes  []string `protobuf:"bytes,15,rep,name=host_suffixes,json=hostSuffixes,proto3" json:"host_suffixes,omitempty"`
+	HostSuffixes []string `protobuf:"bytes,15,rep,name=host_suffixes,json=hostSuffixes,proto3" json:"host_suffixes,omitempty"`
+	// Runs the edge gate (core/router/gate, D197): the rate_limit and
+	// challenge rule actions, HttpRoute.gate_json and max_body_bytes, the
+	// reserved path and the country field.
+	Gate          bool `protobuf:"varint,18,opt,name=gate,proto3" json:"gate,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -400,6 +404,13 @@ func (x *Capabilities) GetHostSuffixes() []string {
 		return x.HostSuffixes
 	}
 	return nil
+}
+
+func (x *Capabilities) GetGate() bool {
+	if x != nil {
+		return x.Gate
+	}
+	return false
 }
 
 type GetCapabilitiesRequest struct {
@@ -964,8 +975,17 @@ type HttpRoute struct {
 	// no Server-Timing entries (kild-router, kild-upstream) to its answers.
 	// False, the default: it adds them, unless its own serverTiming is off.
 	NoServerTiming bool `protobuf:"varint,24,opt,name=no_server_timing,json=noServerTiming,proto3" json:"no_server_timing,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The edge gate's config for this route (core/router/gate.Config, JSON),
+	// set when the route uses the gate: rate_limit or challenge rules, a
+	// country condition, or a later check (access, waf). Holds the project's
+	// signing keys for clearance cookies, so it travels only over the
+	// component socket. Empty: no gate, and /.kild/ is not reserved.
+	GateJson string `protobuf:"bytes,26,opt,name=gate_json,json=gateJson,proto3" json:"gate_json,omitempty"`
+	// The largest request body the route accepts (Content-Length or what was
+	// read); larger requests get 413. 0: no limit of Kild's own.
+	MaxBodyBytes  uint64 `protobuf:"varint,27,opt,name=max_body_bytes,json=maxBodyBytes,proto3" json:"max_body_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *HttpRoute) Reset() {
@@ -1143,6 +1163,20 @@ func (x *HttpRoute) GetNoServerTiming() bool {
 		return x.NoServerTiming
 	}
 	return false
+}
+
+func (x *HttpRoute) GetGateJson() string {
+	if x != nil {
+		return x.GateJson
+	}
+	return ""
+}
+
+func (x *HttpRoute) GetMaxBodyBytes() uint64 {
+	if x != nil {
+		return x.MaxBodyBytes
+	}
+	return 0
 }
 
 type L4Route struct {
@@ -2408,23 +2442,27 @@ func (x *AccessLogsRequest) GetRouteIds() []string {
 
 // The fixed access-log schema (docs/09-observability.md).
 type AccessLogEntry struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TimeMs        int64                  `protobuf:"varint,1,opt,name=time_ms,json=timeMs,proto3" json:"time_ms,omitempty"`
-	RouteId       string                 `protobuf:"bytes,2,opt,name=route_id,json=routeId,proto3" json:"route_id,omitempty"`
-	DeploymentId  string                 `protobuf:"bytes,3,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
-	Replica       string                 `protobuf:"bytes,4,opt,name=replica,proto3" json:"replica,omitempty"`
-	Method        string                 `protobuf:"bytes,5,opt,name=method,proto3" json:"method,omitempty"`
-	Host          string                 `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
-	Path          string                 `protobuf:"bytes,7,opt,name=path,proto3" json:"path,omitempty"`
-	Status        uint32                 `protobuf:"varint,8,opt,name=status,proto3" json:"status,omitempty"`
-	BytesIn       uint64                 `protobuf:"varint,9,opt,name=bytes_in,json=bytesIn,proto3" json:"bytes_in,omitempty"`
-	BytesOut      uint64                 `protobuf:"varint,10,opt,name=bytes_out,json=bytesOut,proto3" json:"bytes_out,omitempty"`
-	DurationMs    uint32                 `protobuf:"varint,11,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
-	UpstreamMs    uint32                 `protobuf:"varint,12,opt,name=upstream_ms,json=upstreamMs,proto3" json:"upstream_ms,omitempty"`
-	TraceId       string                 `protobuf:"bytes,13,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
-	RemoteAddr    string                 `protobuf:"bytes,14,opt,name=remote_addr,json=remoteAddr,proto3" json:"remote_addr,omitempty"`
-	UserAgent     string                 `protobuf:"bytes,15,opt,name=user_agent,json=userAgent,proto3" json:"user_agent,omitempty"`
-	RuleId        string                 `protobuf:"bytes,16,opt,name=rule_id,json=ruleId,proto3" json:"rule_id,omitempty"` // the router rule that decided (terminal), if any
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	TimeMs       int64                  `protobuf:"varint,1,opt,name=time_ms,json=timeMs,proto3" json:"time_ms,omitempty"`
+	RouteId      string                 `protobuf:"bytes,2,opt,name=route_id,json=routeId,proto3" json:"route_id,omitempty"`
+	DeploymentId string                 `protobuf:"bytes,3,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
+	Replica      string                 `protobuf:"bytes,4,opt,name=replica,proto3" json:"replica,omitempty"`
+	Method       string                 `protobuf:"bytes,5,opt,name=method,proto3" json:"method,omitempty"`
+	Host         string                 `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
+	Path         string                 `protobuf:"bytes,7,opt,name=path,proto3" json:"path,omitempty"`
+	Status       uint32                 `protobuf:"varint,8,opt,name=status,proto3" json:"status,omitempty"`
+	BytesIn      uint64                 `protobuf:"varint,9,opt,name=bytes_in,json=bytesIn,proto3" json:"bytes_in,omitempty"`
+	BytesOut     uint64                 `protobuf:"varint,10,opt,name=bytes_out,json=bytesOut,proto3" json:"bytes_out,omitempty"`
+	DurationMs   uint32                 `protobuf:"varint,11,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	UpstreamMs   uint32                 `protobuf:"varint,12,opt,name=upstream_ms,json=upstreamMs,proto3" json:"upstream_ms,omitempty"`
+	TraceId      string                 `protobuf:"bytes,13,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
+	RemoteAddr   string                 `protobuf:"bytes,14,opt,name=remote_addr,json=remoteAddr,proto3" json:"remote_addr,omitempty"`
+	UserAgent    string                 `protobuf:"bytes,15,opt,name=user_agent,json=userAgent,proto3" json:"user_agent,omitempty"`
+	RuleId       string                 `protobuf:"bytes,16,opt,name=rule_id,json=ruleId,proto3" json:"rule_id,omitempty"` // the router rule that decided (terminal), if any
+	Country      string                 `protobuf:"bytes,18,opt,name=country,proto3" json:"country,omitempty"`             // two-letter code from the gate's GeoIP database; empty: unknown
+	// What the gate did: rate_limited, delayed, challenged, cleared, denied,
+	// waf. Empty: nothing.
+	Gate          string `protobuf:"bytes,19,opt,name=gate,proto3" json:"gate,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2571,6 +2609,20 @@ func (x *AccessLogEntry) GetRuleId() string {
 	return ""
 }
 
+func (x *AccessLogEntry) GetCountry() string {
+	if x != nil {
+		return x.Country
+	}
+	return ""
+}
+
+func (x *AccessLogEntry) GetGate() string {
+	if x != nil {
+		return x.Gate
+	}
+	return ""
+}
+
 type AccessLogsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Entries       []*AccessLogEntry      `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
@@ -2619,7 +2671,7 @@ var File_kild_ingress_v1_ingress_proto protoreflect.FileDescriptor
 
 const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\n" +
-	"\x1dkild/ingress/v1/ingress.proto\x12\x0fkild.ingress.v1\x1a!kild/component/v1/component.proto\"\xbd\x04\n" +
+	"\x1dkild/ingress/v1/ingress.proto\x12\x0fkild.ingress.v1\x1a!kild/component/v1/component.proto\"\xd1\x04\n" +
 	"\fCapabilities\x12)\n" +
 	"\x04role\x18\x01 \x01(\x0e2\x15.kild.ingress.v1.RoleR\x04role\x125\n" +
 	"\ttls_modes\x18\x02 \x03(\x0e2\x18.kild.ingress.v1.TlsModeR\btlsModes\x12%\n" +
@@ -2641,7 +2693,8 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\frule_actions\x18\f \x03(\tR\vruleActions\x12!\n" +
 	"\fcustom_pages\x18\r \x01(\bR\vcustomPages\x126\n" +
 	"\x17maintenance_team_bypass\x18\x0e \x01(\bR\x15maintenanceTeamBypass\x12#\n" +
-	"\rhost_suffixes\x18\x0f \x03(\tR\fhostSuffixes\"\x18\n" +
+	"\rhost_suffixes\x18\x0f \x03(\tR\fhostSuffixes\x12\x12\n" +
+	"\x04gate\x18\x12 \x01(\bR\x04gate\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"\\\n" +
 	"\x17GetCapabilitiesResponse\x12A\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1d.kild.ingress.v1.CapabilitiesR\fcapabilities\"\xdd\x01\n" +
@@ -2686,7 +2739,7 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\x0frequest_headers\x18\x02 \x03(\v2/.kild.ingress.v1.RuleTarget.RequestHeadersEntryR\x0erequestHeaders\x1aA\n" +
 	"\x13RequestHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xff\b\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc2\t\n" +
 	"\tHttpRoute\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05hosts\x18\x02 \x03(\tR\x05hosts\x12\x1f\n" +
@@ -2717,7 +2770,9 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\frule_targets\x18\x12 \x03(\v2+.kild.ingress.v1.HttpRoute.RuleTargetsEntryR\vruleTargets\x12\x1a\n" +
 	"\bexposure\x18\x16 \x01(\tR\bexposure\x12%\n" +
 	"\x0eexposure_token\x18\x17 \x01(\tR\rexposureToken\x12(\n" +
-	"\x10no_server_timing\x18\x18 \x01(\bR\x0enoServerTiming\x1aA\n" +
+	"\x10no_server_timing\x18\x18 \x01(\bR\x0enoServerTiming\x12\x1b\n" +
+	"\tgate_json\x18\x1a \x01(\tR\bgateJson\x12$\n" +
+	"\x0emax_body_bytes\x18\x1b \x01(\x04R\fmaxBodyBytes\x1aA\n" +
 	"\x13RequestHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aB\n" +
@@ -2830,7 +2885,7 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\x04host\x18\a \x01(\tR\x04host\"H\n" +
 	"\x11AccessLogsRequest\x12\x16\n" +
 	"\x06follow\x18\x01 \x01(\bR\x06follow\x12\x1b\n" +
-	"\troute_ids\x18\x02 \x03(\tR\brouteIds\"\xc9\x03\n" +
+	"\troute_ids\x18\x02 \x03(\tR\brouteIds\"\xf7\x03\n" +
 	"\x0eAccessLogEntry\x12\x17\n" +
 	"\atime_ms\x18\x01 \x01(\x03R\x06timeMs\x12\x19\n" +
 	"\broute_id\x18\x02 \x01(\tR\arouteId\x12#\n" +
@@ -2852,7 +2907,9 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"remoteAddr\x12\x1d\n" +
 	"\n" +
 	"user_agent\x18\x0f \x01(\tR\tuserAgent\x12\x17\n" +
-	"\arule_id\x18\x10 \x01(\tR\x06ruleId\"O\n" +
+	"\arule_id\x18\x10 \x01(\tR\x06ruleId\x12\x18\n" +
+	"\acountry\x18\x12 \x01(\tR\acountry\x12\x12\n" +
+	"\x04gate\x18\x13 \x01(\tR\x04gate\"O\n" +
 	"\x12AccessLogsResponse\x129\n" +
 	"\aentries\x18\x01 \x03(\v2\x1f.kild.ingress.v1.AccessLogEntryR\aentries*@\n" +
 	"\x04Role\x12\x14\n" +

@@ -106,6 +106,15 @@ export declare type Capabilities = Message<"kild.ingress.v1.Capabilities"> & {
    * @generated from field: repeated string host_suffixes = 15;
    */
   hostSuffixes: string[];
+
+  /**
+   * Runs the edge gate (core/router/gate, D197): the rate_limit and
+   * challenge rule actions, HttpRoute.gate_json and max_body_bytes, the
+   * reserved path and the country field.
+   *
+   * @generated from field: bool gate = 18;
+   */
+  gate: boolean;
 };
 
 /**
@@ -534,6 +543,25 @@ export declare type HttpRoute = Message<"kild.ingress.v1.HttpRoute"> & {
    * @generated from field: bool no_server_timing = 24;
    */
   noServerTiming: boolean;
+
+  /**
+   * The edge gate's config for this route (core/router/gate.Config, JSON),
+   * set when the route uses the gate: rate_limit or challenge rules, a
+   * country condition, or a later check (access, waf). Holds the project's
+   * signing keys for clearance cookies, so it travels only over the
+   * component socket. Empty: no gate, and /.kild/ is not reserved.
+   *
+   * @generated from field: string gate_json = 26;
+   */
+  gateJson: string;
+
+  /**
+   * The largest request body the route accepts (Content-Length or what was
+   * read); larger requests get 413. 0: no limit of Kild's own.
+   *
+   * @generated from field: uint64 max_body_bytes = 27;
+   */
+  maxBodyBytes: bigint;
 };
 
 /**
@@ -1305,6 +1333,21 @@ export declare type AccessLogEntry = Message<"kild.ingress.v1.AccessLogEntry"> &
    * @generated from field: string rule_id = 16;
    */
   ruleId: string;
+
+  /**
+   * two-letter code from the gate's GeoIP database; empty: unknown
+   *
+   * @generated from field: string country = 18;
+   */
+  country: string;
+
+  /**
+   * What the gate did: rate_limited, delayed, challenged, cleared, denied,
+   * waf. Empty: nothing.
+   *
+   * @generated from field: string gate = 19;
+   */
+  gate: string;
 };
 
 /**

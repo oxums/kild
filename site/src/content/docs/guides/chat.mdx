@@ -1,0 +1,89 @@
+---
+title: Discord and Slack
+description: Run Kild from Discord and Slack with /kild: status, deploy, rollback, logs, sleep and wake, approve and reject, and ask the assistant, as your own Kild account. Deployments show up as one message that updates itself, with Approve and Roll back buttons.
+sidebar:
+  order: 15
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Connect a Discord or Slack app and your team can run Kild from chat. Every command runs as the Kild account the chat user linked, so it can do exactly what that account may do in the dashboard, no more. A channel can also follow a project: each deployment appears there as one message that updates itself from start to finish, with **Approve**, **Reject**, **Roll back** and **View logs** buttons.
+
+<Aside type="caution">
+Discord and Slack must be able to reach this server: set `server.public_url` to an address they can open (Settings › Server › Public URL, or `kild config set server.public_url https://kild.example.com`). A private or `localhost` address shows a warning in Settings › Chat.
+</Aside>
+
+## Connect Discord
+
+1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an application.
+2. Add a chat bot in Kild: **Settings › Chat › Add a chat bot › Discord** (or Components › Add › `chat/discord`). Paste the **Application ID** and **Public Key** (General Information) and the **Bot token** (Bot › Reset Token).
+3. Copy the **interactions URL** Kild shows (`https://kild.example.com/v1/chat/<instance>/interactions`) into **General Information › Interactions Endpoint URL** and save. Discord checks it right away; Kild answers the check.
+4. Invite the bot: OAuth2 › URL Generator with the scopes **bot** and **applications.commands** and the permissions **View Channel**, **Send Messages** and **Embed Links**.
+5. Press **Test** in Settings › Chat. It checks the token and registers the `/kild` command (the name is the instance's **Slash command** setting).
+
+## Connect Slack
+
+1. At [api.slack.com/apps](https://api.slack.com/apps), create an app from scratch.
+2. Under **OAuth & Permissions**, add the bot token scopes **commands** and **chat:write** (and **chat:write.public** to post in public channels without inviting the bot), then install the app to the workspace.
+3. Add a chat bot in Kild (**Settings › Chat › Add a chat bot › Slack**, or `chat/slack`): paste the **Bot User OAuth Token** (`xoxb-…`) and the **Signing Secret** (Basic Information).
+4. Copy the interactions URL Kild shows into both **Slash Commands › Create New Command** (command `/kild`) and **Interactivity & Shortcuts › Request URL**.
+5. Press **Test** in Settings › Chat.
+
+Bot tokens and signing secrets are sealed like every component secret: no API answer, log line or export shows them.
+
+## Link your account
+
+Run `/kild link` in a channel the bot is in. Kild answers only to you with a one-time link (it works once, for `chat.link.lifetime`). Open it, sign in, check that the chat account and the Kild account are the ones you expect, and press **Link account**. Opening the link links nothing: only that button does.
+
+One chat account links to one Kild account. `/kild whoami` says which, `/kild unlink` undoes it, and **Settings › Chat › Linked accounts** lists yours (admins can see everyone's and unlink any).
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/kild status [service or environment]` | What runs and how it is. |
+| `/kild deploy <service> [environment]` | Deploys the current revision again. |
+| `/kild rollback <service> [environment]` | Goes back to the previous deployment that ran. |
+| `/kild logs <service> [environment] [lines]` | The newest log lines, secrets masked, only to you. |
+| `/kild sleep <environment>`, `/kild wake <environment>` | Puts an environment to sleep or wakes it. |
+| `/kild approve <request>`, `/kild reject <request> [reason]` | Decides a waiting change request. |
+| `/kild ask <question>` | Asks the Kild assistant. |
+| `/kild link`, `/kild unlink`, `/kild whoami`, `/kild help` | Your link, and the command list. |
+
+Name things as `service`, `environment/service` or `project/environment/service`. In a channel that follows a project, that project is assumed.
+
+On a protected environment, deploy, rollback and sleep ask again with a **Yes** button that only you can press and that stops working after `chat.confirm.lifetime`. Turn that off with `chat.production.confirm`.
+
+## Follow a project in a channel
+
+In the project's **Notifications** settings, under **Chat**, add the channel: pick the bot, paste the channel id (Discord: right-click the channel › Copy Channel ID, with Developer Mode on; Slack: the channel's details, at the bottom), and choose what to announce. These are notification channels, so they take the same event patterns, minimum severity and environment filter as any other.
+
+With **Show deployments live** on, each deployment is one message that Kild edits as it goes (queued, building, deploying, live or failed). While it waits for approval it carries **Approve** and **Reject**; once live, **Roll back**; and always **View logs**. Pressing a button checks your permission at that moment, as your linked account: a viewer who presses Approve is told what role it needs. If two people press Approve at once, one approval counts and the other is told who approved.
+
+From the API: `GET` and `PUT /v1/projects/{id}/chat/subscriptions`.
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| `flags.chat` | on | The whole feature. |
+| `chat.link.lifetime` | 10 min | How long a `/kild link` link works. |
+| `chat.confirm.lifetime` | 5 min | How long a confirmation button works. |
+| `chat.production.confirm` | on | Ask again before deploy, rollback and sleep on protected environments. |
+| `chat.logs.private` | on | Log excerpts only to the person who asked. |
+| `chat.logs.max_lines` | 30 | Lines in a log excerpt. |
+| `chat.send.queue` | 100 | Messages waiting per channel during a rate limit. |
+| `chat.send.attempts`, `chat.send.max_wait` | 6, 2 min | Tries per message, and the longest wait between them. |
+| `chat.dedupe.window` | 1 h | A request the platform sends again in this time runs once. |
+| `chat.signature.window` | 5 min | How old a signed request may be. |
+| `chat.ingest.max_bytes` | 256 KiB | The largest request accepted. |
+| `chat.call.timeout`, `chat.command.timeout` | 15 s, 2 min | One call to Discord or Slack, and one command. |
+
+## When something goes wrong
+
+- **"Link your Kild account first"**: run `/kild link`.
+- **"Kild has no public address"**: set `server.public_url` (see above).
+- **A command is refused**: the answer says which permission your account lacks; a project owner gives it in Project › Team.
+- **Kild cannot post in a channel**: the bot was removed or lost a permission. Admins get one notification and Settings › Chat lists the channel with the fix; invite the bot back and press **Send test**.
+- **Discord or Slack says the URL did not answer, or requests are refused**: Settings › Chat counts refused requests. A wrong public key or signing secret refuses everything; a server clock that is off refuses requests as replays (the server log says so). Fix the clock with `timedatectl set-ntp true`.
+- **An answer came as a channel message**: the command took longer than the platform keeps its reply open (Discord 15 minutes, Slack 30). Private answers are never posted in the channel; run the command again.

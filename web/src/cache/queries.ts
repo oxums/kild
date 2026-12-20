@@ -6,7 +6,7 @@ import { useTopic } from "@/live/LiveProvider";
 import { useSetting } from "@/settings/store";
 import { cache } from "./api";
 import { updateBusy } from "./logic";
-import type { ImagePruneProgress, UpdateState } from "./types";
+import type { ImagePruneProgress, ToolId, UpdateState } from "./types";
 
 export const ck = {
   all: ["cache"] as const,
@@ -16,12 +16,29 @@ export const ck = {
   images: ["cache", "images"] as const,
   updates: (projectId: string) => ["cache", "updates", projectId] as const,
   update: (resourceId: string) => ["cache", "update", resourceId] as const,
+  tools: (projectId: string) => ["cache", "tools", projectId] as const,
+  toolToken: (projectId: string, tool: string, readOnly: boolean) => ["cache", "tool-token", projectId, tool, readOnly] as const,
 };
 
 /** Usage of every project you can read (projectId ""), or one. */
 export function useCacheUsage(projectId = "") {
   const every = useSetting("ui.cache.refresh_interval");
   return useQuery({ queryKey: ck.usage(projectId), queryFn: () => cache.usage(projectId || undefined), refetchInterval: every, staleTime: 10_000 });
+}
+
+/** A project's tool caches (Turborepo, Nx, Bazel…). */
+export function useToolCaches(projectId: string) {
+  const every = useSetting("ui.cache.refresh_interval");
+  return useQuery({ queryKey: ck.tools(projectId), queryFn: () => cache.toolCaches(projectId), enabled: !!projectId, refetchInterval: every, staleTime: 10_000 });
+}
+
+/**
+ * A token and one tool's settings for use outside Kild. Minted once per
+ * (project, tool, read-only) while the sheet is open, then kept: every
+ * mint is audited, so reopening the sheet shows the same token.
+ */
+export function useToolToken(projectId: string, tool: ToolId, readOnly: boolean, enabled: boolean) {
+  return useQuery({ queryKey: ck.toolToken(projectId, tool, readOnly), queryFn: () => cache.toolToken({ projectId, tools: [tool], readOnly }), enabled: enabled && !!projectId, staleTime: Infinity, gcTime: 10 * 60_000, retry: false });
 }
 
 /** The node's pulled images (agent image store). */

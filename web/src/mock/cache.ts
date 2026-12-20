@@ -5,10 +5,13 @@
 // deploying → soaking → up to date on timers). State is in memory.
 //
 // Try the failure paths: checking "quay.io" reports it unreachable; an image
-// whose name contains "flaky" rolls back after Deploy.
+// whose name contains "flaky" rolls back after Deploy; a project whose name
+// contains "legacy" has no build cache component that keeps tool caches.
+// Tool caches: figures stable per project and tool, switches and clears kept
+// in memory, tokens minted like the server's (ktc1.…, a fake signature).
 import { ApiError } from "@/api/api";
 import type { CacheApi } from "@/cache/api";
-import type { CacheProjectUsage, ImagePruneProgress, MirrorUpstream, NodeImage, UpdateEvent, UpdateState } from "@/cache/types";
+import type { CacheProjectUsage, ImagePruneProgress, MirrorUpstream, NodeImage, ToolCachesView, ToolCacheView, ToolId, ToolSetup, UpdateEvent, UpdateState } from "@/cache/types";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "./index";
 
@@ -28,6 +31,9 @@ const fail = (status: number, what: string, detail: string, code?: string) => ne
 
 interface State {
   cleared: Record<string, true>;
+  /** project/tool → off, or emptied. */
+  toolOff: Record<string, true>;
+  toolCleared: Record<string, true>;
   upstreams: MirrorUpstream[];
   updates: Record<string, UpdateState>;
   images: NodeImage[];
@@ -54,6 +60,8 @@ function createMockCache(): CacheApi {
   });
   const st: State = {
     cleared: {},
+    toolOff: {},
+    toolCleared: {},
     upstreams: [up("docker.io", "https://registry-1.docker.io", 14, 412, 61, 3), up("ghcr.io", "https://ghcr.io", 4, 88, 12), up("quay.io", "https://quay.io", 0, 0, 0)],
     updates: {},
     images: [
@@ -121,6 +129,46 @@ function createMockCache(): CacheApi {
         })();
         return clone(st.updates[r.id]!);
       });
+  }
+
+  const TOOLS: [ToolId, string, boolean][] = [["turbo", "Turborepo", true], ["nx", "Nx", true], ["bazel", "Bazel", true], ["gradle", "Gradle", true], ["maven", "Maven", true], ["ccache", "ccache", true], ["sccache", "sccache", true], ["go", "Go", false]];
+  const base = `${location.origin}/v1/cache`;
+  function toolsOf(projectId: string): ToolCachesView {
+    const p = s().projects.find((x) => x.id === projectId);
+    if (!p) throw fail(404, "Project not found", "It may have been deleted. Refresh the page.");
+    const legacy = /legacy/i.test(p.name);
+    const tools = TOOLS.map(([id, name, inBuilds]): ToolCacheView => {
+      const k = `${projectId}/${id}`;
+      const used = rnd(k) > 0.45 && !st.toolCleared[k]; // about half the tools are in use
+      const hits = used ? Math.floor(40 + rnd(`${k}h`) * 900) : 0;
+      const misses = used ? Math.floor(5 + rnd(`${k}m`) * 300) : 0;
+      return {
+        id, name, inBuilds, savesTime: id === "turbo", enabled: !st.toolOff[k],
+        bytes: used ? Math.round((20 + rnd(`${k}b`) * 1800) * MB) : 0, entries: used ? Math.floor(30 + rnd(`${k}e`) * 4000) : 0,
+        lastUsedMs: used ? now - rnd(`${k}l`) * 30 * H : undefined, hits, misses, uploads: misses, refused: used && rnd(`${k}r`) > 0.7 ? Math.floor(rnd(`${k}r`) * 12) : 0,
+        hitRate: hits + misses ? hits / (hits + misses) : 0, savedMs: id === "turbo" && used ? hits * 4200 : undefined,
+        quotaHitAt: used && rnd(`${k}q`) > 0.8 ? now - 3 * H : undefined, url: `${base}/${id}`,
+      };
+    });
+    return {
+      enabled: true, available: !legacy, reason: legacy ? "no running build cache component keeps tool caches: bc/none and bc/registry cannot, and a component built before tool caches existed does not. Add bc/local (one node) or bc/s3 (shared) in Settings > Components, or set toolcache.instance" : undefined,
+      instanceId: legacy ? undefined : "bc-local-1", component: legacy ? undefined : "bc/local", bytes: tools.reduce((n, t) => n + t.bytes, 0), quotaBytes: 20 * 2 ** 30,
+      maxAgeMs: 14 * 24 * H, maxBlobBytes: 2 * 2 ** 30, sharedWrite: "environments", tools,
+    };
+  }
+  function setupOf(id: ToolId, name: string, token: string, writes: boolean, projectId: string): ToolSetup {
+    const u = `${base}/${id}`;
+    const v: Record<ToolId, Omit<ToolSetup, "tool" | "name" | "url">> = {
+      turbo: { vars: { TURBO_API: u, TURBO_TOKEN: token, TURBO_TEAM: projectId } },
+      nx: { vars: { NX_SELF_HOSTED_REMOTE_CACHE_SERVER: u, NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: token } },
+      bazel: { files: [{ id: "kild_bazelrc", path: "/etc/bazel.bazelrc (or add the lines to .bazelrc)", content: `build --remote_cache=${u}\nbuild --remote_header=Authorization=Bearer ${token}\nbuild --remote_local_fallback\n${writes ? "" : "build --remote_upload_local_results=false\n"}` }], notes: ["Bazel prints a warning and builds locally when the cache cannot be reached."] },
+      gradle: { files: [{ id: "kild_gradle_init", path: "~/.gradle/init.d/kild-cache.gradle", content: `gradle.settingsEvaluated { settings ->\n    settings.buildCache {\n        remote(HttpBuildCache) {\n            url = '${u}/'\n            push = ${writes}\n            credentials {\n                username = 'kild'\n                password = '${token}'\n            }\n        }\n    }\n}\n` }], notes: ["Turn on caching with org.gradle.caching=true in gradle.properties (or --build-cache)."] },
+      maven: { vars: { MAVEN_OPTS: `-Dmaven.build.cache.remote.enabled=true -Dmaven.build.cache.remote.url=${u} -Dmaven.build.cache.remote.server.id=kild-cache -Dmaven.build.cache.remote.save.enabled=${writes}` }, files: [{ id: "kild_maven_settings", path: "~/.m2/settings.xml (merge the <server> entry)", content: `<settings>\n  <servers>\n    <server>\n      <id>kild-cache</id>\n      <username>kild</username>\n      <password>${token}</password>\n    </server>\n  </servers>\n</settings>\n` }], notes: ["Needs the maven-build-cache-extension in .mvn/extensions.xml."] },
+      ccache: { vars: { CCACHE_REMOTE_STORAGE: `${u}|bearer-token=${token}` }, notes: [...(u.startsWith("https:") ? ["ccache's HTTP storage does not speak HTTPS: set toolcache.endpoint to an http:// address of this server that the build reaches (a private network), or use a ccache remote storage helper."] : []), "ccache 4.4 or newer."] },
+      sccache: { vars: { SCCACHE_WEBDAV_ENDPOINT: u, SCCACHE_WEBDAV_TOKEN: token, SCCACHE_WEBDAV_DISABLE_CREATE_DIR: "true", ...(writes ? {} : { SCCACHE_WEBDAV_RW_MODE: "READ_ONLY" }) } },
+      go: { vars: { GOCACHEPROG: "kild cacheprog", KILD_CACHE_URL: u, KILD_CACHE_TOKEN: token }, notes: ["Go 1.24 or newer, with the kild CLI on the PATH. Entries are kept in a local directory too, so a cache that cannot be reached only slows the first build."] },
+    };
+    return { tool: id, name, url: u, ...v[id] };
   }
 
   const event = (u: UpdateState, action: UpdateEvent["action"], message: string) => {
@@ -227,6 +275,38 @@ function createMockCache(): CacheApi {
         hostsToml: `# Written by Kild: pull ${u.name} images through its pull-through cache.\nserver = "${u.url}"\n\n[host."http://localhost:5000/v2/mirror/${u.name}"]\n  capabilities = ["pull", "resolve"]\n  override_path = true\n`,
         buildkitToml: `[registry."${u.name}"]\n  mirrors = ["${u.path}"]\n`,
       }));
+    },
+
+    async toolCaches(projectId) {
+      await sleep(180);
+      return toolsOf(projectId);
+    },
+    async setToolCache(projectId, tool, enabled) {
+      await sleep(250);
+      if (enabled) delete st.toolOff[`${projectId}/${tool}`];
+      else st.toolOff[`${projectId}/${tool}`] = true;
+      return toolsOf(projectId);
+    },
+    async clearToolCache(projectId, tool, confirm) {
+      await sleep(400);
+      if (confirm !== tool) throw fail(422, "Name does not match", `Type "${tool}" exactly to clear its cache.`, "confirm_mismatch");
+      const v = toolsOf(projectId);
+      if (!v.available) throw fail(503, "Tool cache unavailable", v.reason ?? "", "tool_cache_unavailable");
+      const t = v.tools!.find((x) => x.id === tool)!;
+      st.toolCleared[`${projectId}/${tool}`] = true;
+      return { freedBytes: t.bytes, removedEntries: t.entries };
+    },
+    async toolToken(input) {
+      await sleep(300);
+      const v = toolsOf(input.projectId);
+      if (!v.available) throw fail(503, "No tool cache store", v.reason ?? "", "tool_cache_unavailable");
+      const me = "user_mock";
+      const read = input.writeShared ? ["shared"] : [`user-${me}`, "shared"];
+      const write = input.readOnly ? "" : input.writeShared ? "shared" : `user-${me}`;
+      const exp = Date.now() + (input.ttlMs || 12 * H);
+      const token = `ktc1.${btoa(JSON.stringify({ p: input.projectId, x: Math.floor(exp / 1000) })).replace(/=+$/, "")}.mock-signature`;
+      const tools = TOOLS.filter(([id]) => !input.tools?.length || input.tools.includes(id));
+      return { token, expiresAt: new Date(exp).toISOString(), read, write: write || undefined, setups: tools.map(([id, name]) => setupOf(id, name, token, !!write, input.projectId)) };
     },
 
     async updates(projectId) {

@@ -1,5 +1,5 @@
 // Pure helpers for the cache screens (tested in logic.test.ts).
-import type { CacheProjectUsage, ImagePruneProgress, MirrorStats, UpdateState, UpdateStatus } from "./types";
+import type { CacheProjectUsage, ImagePruneProgress, MirrorStats, ToolCacheToken, ToolCacheView, ToolSetup, UpdateState, UpdateStatus } from "./types";
 
 export type HitTone = "good" | "fair" | "poor" | "none";
 
@@ -79,3 +79,53 @@ export function sortUsage(ps: CacheProjectUsage[]): CacheProjectUsage[] {
 
 /** Percent of the project's cap used (0 when uncapped), clamped 0..100. */
 export const capPct = (p: Pick<CacheProjectUsage, "bytes" | "maxBytes">) => (p.maxBytes > 0 ? Math.min(100, (p.bytes / p.maxBytes) * 100) : 0);
+
+// ---- tool caches ----
+
+export type ToolShell = "sh" | "fish" | "powershell" | "cmd";
+
+/** The shell a person on this machine most likely uses (Windows: PowerShell). */
+export function defaultShell(platform: string = typeof navigator === "undefined" ? "" : navigator.platform): ToolShell {
+  return /^win/i.test(platform) ? "powershell" : "sh";
+}
+
+/** One variable for a shell, quoted the way `kild cache env` quotes it. */
+export function shellLine(shell: ToolShell, k: string, v: string): string {
+  switch (shell) {
+    case "powershell":
+      return `$env:${k} = '${v.replaceAll("'", "''")}'`;
+    case "fish":
+      return `set -gx ${k} '${v.replaceAll("'", "\\'")}'`;
+    case "cmd":
+      return `set "${k}=${v}"`;
+    default:
+      return `export ${k}='${v.replaceAll("'", "'\\''")}'`;
+  }
+}
+
+/** A setup as `kild cache env <tool>` prints it: a comment, the variables (sorted), then each file. */
+export function renderSetup(st: ToolSetup, tok: Pick<ToolCacheToken, "read" | "write" | "expiresAt">, shell: ToolShell, projectId: string): string {
+  const c = shell === "cmd" ? "REM" : "#";
+  const until = new Date(tok.expiresAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const out = [`${c} ${st.name} cache of project ${projectId}: reads ${(tok.read ?? []).join(" then ")}, writes ${tok.write || "nothing"}, until ${until}`];
+  const vars = st.vars ?? {};
+  const keys = Object.keys(vars).sort();
+  for (const k of keys) out.push(shellLine(shell, k, vars[k]!));
+  const files = st.files ?? [];
+  for (const f of files) {
+    out.push(keys.length || files.length > 1 ? `${c} --- ${f.path} ---` : `${c} goes in ${f.path}`);
+    out.push(f.content.replace(/\n$/, ""));
+  }
+  return `${out.join("\n")}\n`;
+}
+
+/** Lookups (hits + misses) and the hit tooltip of a tool's cache. */
+export function toolHits(t: Pick<ToolCacheView, "hits" | "misses" | "savesTime" | "savedMs" | "name">): { lookups: number; title: string } {
+  const lookups = t.hits + t.misses;
+  if (!lookups) return { lookups, title: `${t.name} has not asked the cache yet` };
+  const saved = t.savesTime && t.savedMs ? `, saving about ${Math.round(t.savedMs / 60_000)} min of task time` : "";
+  return { lookups, title: `${t.hits} of ${lookups} lookups came from the cache${saved}` };
+}
+
+/** Whether the quota turned an upload away recently (`withinMs`). */
+export const quotaRecent = (t: Pick<ToolCacheView, "quotaHitAt">, now: number, withinMs: number) => !!t.quotaHitAt && now - t.quotaHitAt < withinMs;

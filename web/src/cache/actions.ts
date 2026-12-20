@@ -1,7 +1,7 @@
 // Cache and image update actions (cache.*, image.*): one behaviour for the
 // palette, the canvas service menu and buttons. Imported once by
 // shell/actions.ts; keeps its imports light (the screen loads lazily).
-import { DatabaseZap, Eraser, HardDrive, RefreshCcwDot } from "lucide-react";
+import { DatabaseZap, Eraser, Hammer, HardDrive, RefreshCcwDot } from "lucide-react";
 import { registerActions, type ActionCtx } from "@/actions/registry";
 import { router } from "@/app/router";
 import { resourceOf } from "@/canvas/ops";
@@ -46,6 +46,14 @@ registerActions([
     icon: HardDrive,
     keywords: ["cache", "buildkit", "layers", "disk", "prune", "hit rate", "mirror", "pull-through", "docker hub", "rate limit", "image updates"],
     run: () => void router.navigate({ to: "/settings/cache" }),
+  },
+  {
+    id: "cache.tools",
+    title: "Tool caches…",
+    group: "Build cache",
+    icon: Hammer,
+    keywords: ["turborepo", "turbo", "nx", "bazel", "gradle", "maven", "ccache", "sccache", "go", "gocacheprog", "remote cache", "build tools"],
+    run: () => void router.navigate({ to: "/settings/cache", hash: "tools" }),
   },
   {
     id: "cache.updates",

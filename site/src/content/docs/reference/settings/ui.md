@@ -1348,6 +1348,35 @@ How many services (largest first) each project lists before a Show all button.
 | Scopes | instance, user |
 | Environment | `KILD_UI_CACHE_SERVICES_SHOWN` |
 
+### `ui.cache.tool_full_window`
+
+**Tool cache full warning** · _advanced, visible to the dashboard_
+
+A tool cache shows a Full badge when the project's quota (toolcache.quota.max_bytes) turned one of its uploads away within this long.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `86400000` |
+| Unit | ms |
+| Range | 60000 – 2.592e+09 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CACHE_TOOL_FULL_WINDOW` |
+
+### `ui.cache.tool_shell`
+
+**Shell for tool cache settings** · _visible to the dashboard_
+
+The shell the Use outside Kild sheet writes variables for. auto: PowerShell on Windows, sh elsewhere.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"auto"` |
+| Options | `auto`, `sh`, `fish`, `powershell`, `cmd` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CACHE_TOOL_SHELL` |
+
 ## ui.canvas
 
 ### `ui.canvas.attach.max_tabs`

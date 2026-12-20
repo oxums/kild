@@ -197,3 +197,76 @@ export interface UpdateState {
   skipped: string[] | null;
   history: UpdateEvent[] | null;
 }
+
+// ---- tool caches (core/api/ops_toolcache.go, D206) ----
+
+export type ToolId = "turbo" | "nx" | "bazel" | "gradle" | "maven" | "ccache" | "sccache" | "go";
+
+export interface ToolCacheView {
+  id: ToolId;
+  name: string;
+  /** toolcache.<id>.enabled for the project. */
+  enabled: boolean;
+  /** Kild sets it up in its own builds (Go needs the kild CLI, so only outside Kild). */
+  inBuilds: boolean;
+  /** The tool reports how long a cached task took (Turborepo). */
+  savesTime: boolean;
+  bytes: number;
+  entries: number;
+  lastUsedMs?: number;
+  hits: number;
+  misses: number;
+  uploads: number;
+  refused: number;
+  /** 0..1 */
+  hitRate: number;
+  savedMs?: number;
+  /** When an upload last found the quota full (unix ms). */
+  quotaHitAt?: number;
+  url: string;
+}
+
+export interface ToolCachesView {
+  /** toolcache.enabled for the project. */
+  enabled: boolean;
+  /** A running build cache component keeps tool caches. */
+  available: boolean;
+  /** Why not, and how to fix it. */
+  reason?: string;
+  instanceId?: string;
+  component?: string;
+  bytes: number;
+  /** 0: no limit. */
+  quotaBytes: number;
+  maxAgeMs: number;
+  maxBlobBytes: number;
+  sharedWrite: "environments" | "protected";
+  tools: ToolCacheView[] | null;
+}
+
+export interface ToolSetupFile {
+  /** The build secret id in Kild's builds. */
+  id: string;
+  /** Where the tool looks for it. */
+  path: string;
+  content: string;
+}
+
+export interface ToolSetup {
+  tool: ToolId;
+  name: string;
+  url: string;
+  vars?: Record<string, string>;
+  files?: ToolSetupFile[] | null;
+  notes?: string[] | null;
+}
+
+export interface ToolCacheToken {
+  token: string;
+  expiresAt: string;
+  /** Scopes read, in order. */
+  read: string[] | null;
+  /** The scope written; empty: read-only. */
+  write?: string;
+  setups: ToolSetup[] | null;
+}

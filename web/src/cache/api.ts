@@ -1,12 +1,13 @@
 // The build cache REST seam (core/api/ops_cache.go): build cache usage and
-// pruning, the registry's pull-through cache, and image auto-updates.
+// pruning, tool caches (ops_toolcache.go), the registry's pull-through
+// cache, and image auto-updates.
 // Live: fetch with the session cookie, an Idempotency-Key on every POST,
 // problems mapped to ApiError so screens show the server's what/why/fix.
 // Mock (?mock=1): src/mock/cache.ts, loaded on first use.
 import { ApiError } from "@/api/api";
 import { toApiError } from "@/api/http";
 import { bootMode } from "@/app/boot";
-import type { CacheFreed, CacheUsage, ImagesPruned, MirrorCheck, MirrorFreed, MirrorHost, MirrorsView, NodeImages, UpdateState } from "./types";
+import type { CacheFreed, CacheUsage, ImagesPruned, MirrorCheck, MirrorFreed, MirrorHost, MirrorsView, NodeImages, ToolCachesView, ToolCacheToken, ToolId, UpdateState } from "./types";
 
 export interface PruneInput {
   projectId: string;
@@ -14,6 +15,16 @@ export interface PruneInput {
   instanceId?: string;
   maxBytes?: number;
   maxAgeMs?: number;
+}
+
+export interface ToolTokenInput {
+  projectId: string;
+  /** Empty: every tool. */
+  tools?: ToolId[];
+  ttlMs?: number;
+  /** Write the shared scope builds read (needs deploy rights). */
+  writeShared?: boolean;
+  readOnly?: boolean;
 }
 
 export interface CacheApi {
@@ -32,6 +43,14 @@ export interface CacheApi {
   pruneImages(): Promise<ImagesPruned>;
   /** `namespace`: as listed (a sandbox image's); omitted for the agent's own. */
   removeImage(ref: string, namespace?: string): Promise<void>;
+
+  /** Tool caches (Turborepo, Nx, Bazel…) of a project. */
+  toolCaches(projectId: string): Promise<ToolCachesView>;
+  setToolCache(projectId: string, tool: ToolId, enabled: boolean): Promise<ToolCachesView>;
+  /** Removes every entry of the tool; `confirm` is the tool's id, typed by the user. */
+  clearToolCache(projectId: string, tool: ToolId, confirm: string): Promise<CacheFreed>;
+  /** A token with each tool's settings, for use outside Kild (what `kild cache env` prints). */
+  toolToken(input: ToolTokenInput): Promise<ToolCacheToken>;
 
   updates(projectId: string): Promise<UpdateState[]>;
   update(resourceId: string): Promise<UpdateState | null>;
@@ -83,6 +102,11 @@ const live: CacheApi = {
   images: () => get("/v1/cache/images"),
   pruneImages: () => post("/v1/cache/images/prune"),
   removeImage: async (ref, namespace) => void (await call(`/v1/cache/images?ref=${enc(ref)}${namespace ? `&namespace=${enc(namespace)}` : ""}`, { method: "DELETE" })),
+
+  toolCaches: (projectId) => get(`/v1/projects/${enc(projectId)}/tool-caches`),
+  setToolCache: async (projectId, tool, enabled) => (await (await call(`/v1/projects/${enc(projectId)}/tool-caches/${enc(tool)}`, { method: "PUT", json: { enabled } })).json()) as ToolCachesView,
+  clearToolCache: async (projectId, tool, confirm) => (await (await call(`/v1/projects/${enc(projectId)}/tool-caches/${enc(tool)}?confirm=${enc(confirm)}`, { method: "DELETE" })).json()) as CacheFreed,
+  toolToken: (input) => post("/v1/cache/token", input),
 
   updates: async (projectId) => (await get<UpdateState[] | null>(`/v1/image-updates?projectId=${enc(projectId)}`)) ?? [],
   update: (id) => get(`/v1/resources/${enc(id)}/image-update`),

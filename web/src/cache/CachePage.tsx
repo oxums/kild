@@ -1,14 +1,16 @@
 // Settings › Build cache: the build cache instances, usage per project and
 // service with hit rates (prune and clear with typed confirmation), the
 // registry's pull-through cache per upstream (stats, check, empty, the
-// containerd / BuildKit config), and the node's pulled images (disk in use
-// and unused, prune unused, remove one). Image updates moved to Settings › App updates (web/src/updates).
+// containerd / BuildKit config), tool caches per project (Turborepo, Nx,
+// Bazel… on or off, size, hits, clear, and their settings for use outside
+// Kild), and the node's pulled images (disk in use and unused, prune unused,
+// remove one). Image updates moved to Settings › App updates (web/src/updates).
 // Layout follows macOS System Settings like the rest of Settings: inset cards
 // of rows; every row has a context menu with the same actions as its buttons.
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Boxes, ChevronDown, Cloud, CloudOff, HardDrive, MoreHorizontal, Package, Scissors, Server, Wifi, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Boxes, ChevronDown, Cloud, CloudOff, Hammer, HardDrive, MoreHorizontal, Package, Scissors, Server, SquareTerminal, Wifi, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { setAppContext } from "@/app/context";
 import { problemOf } from "@/backups/logic";
 import { ProblemCard } from "@/backups/parts";
@@ -23,19 +25,26 @@ import { CheckButton } from "@/ui/check-button";
 import { openContextMenu, useContextMenu } from "@/ui/context-menu";
 import { Dialog } from "@/ui/dialog";
 import { Segmented } from "@/ui/segmented";
+import { Select } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
+import { SpinnerFill } from "@/ui/spinners";
+import { Switch } from "@/ui/switch";
 import type { MenuEntry } from "@/ui/menu-types";
 import { SwapLabel } from "@/ui/swap-label";
 import { Tip, Truncated } from "@/ui/tooltip";
-import { capPct, hitColor, hitTone, mirrorHitRate, prunePct, sortUsage } from "./logic";
-import { imageMenu, projectMenu, serviceMenu, upstreamMenu } from "./menus";
+import { capPct, defaultShell, hitColor, hitTone, mirrorHitRate, prunePct, quotaRecent, renderSetup, sortUsage, toolHits, type ToolShell } from "./logic";
+import { imageMenu, projectMenu, serviceMenu, toolMenu, upstreamMenu } from "./menus";
 import * as ops from "./ops";
-import { useCacheUsage, useImagePrune, useMirrorHosts, useMirrors, useNodeImages } from "./queries";
-import type { CacheInstance, CacheProjectUsage, CacheServiceUsage, MirrorUpstream, NodeImage } from "./types";
+import { useCacheUsage, useImagePrune, useMirrorHosts, useMirrors, useNodeImages, useToolCaches, useToolToken } from "./queries";
+import type { CacheInstance, CacheProjectUsage, CacheServiceUsage, MirrorUpstream, NodeImage, ToolCacheView, ToolId } from "./types";
 
 export function CachePage() {
   const navigate = useNavigate();
   useEffect(() => setAppContext({ view: "settings", selection: [] }), []);
+  useEffect(() => {
+    const id = window.location.hash.slice(1); // #tools from the palette's Tool caches…
+    if (id) document.getElementById(id)?.scrollIntoView({ block: "start" });
+  }, []);
   return (
     <div className="mx-auto h-full max-w-4xl overflow-y-auto px-2 pt-4 pb-24" style={{ scrollbarGutter: "stable" }}>
       <div className="mb-6 flex items-center gap-3">
@@ -45,6 +54,7 @@ export function CachePage() {
         <span className="text-xs text-fg-subtle">Faster rebuilds, fewer pulls from Docker Hub.</span>
       </div>
       <Usage />
+      <ToolCaches />
       <Mirrors />
       <Images />
     </div>
@@ -250,6 +260,201 @@ function ServiceRow({ projectId, s }: { projectId: string; s: CacheServiceUsage 
         <More menu={() => serviceMenu(projectId, s)} />
       </span>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- tool caches
+
+/** ui.cache.tool_shell, with auto resolved for this machine. */
+function useToolShell(): ToolShell {
+  const s = useSetting("ui.cache.tool_shell");
+  return s === "auto" ? defaultShell() : s;
+}
+
+const sharedWriteText = { environments: "every environment's own builds", protected: "builds in protected environments" } as const;
+
+function ToolCaches() {
+  const usage = useCacheUsage();
+  const projects = useMemo(() => (usage.data?.projects ?? []).map((p) => ({ id: p.id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name)), [usage.data]);
+  const [picked, setPicked] = useState("");
+  const project = projects.find((p) => p.id === picked) ?? projects[0];
+  const q = useToolCaches(project?.id ?? "");
+  const [sheet, setSheet] = useState<ToolId | null>(null);
+  const v = q.data;
+  const tools = v?.tools ?? [];
+  const off = !v ? "Loading" : !v.enabled ? "Tool caches are off for this project" : !v.available ? "No build cache component keeps tool caches" : false;
+  const pct = v && v.quotaBytes > 0 ? Math.min(100, (v.bytes / v.quotaBytes) * 100) : 0;
+  return (
+    <Section
+      id="tools"
+      title="Tool caches"
+      icon={Hammer}
+      blurb="Remote caches for Turborepo, Nx, Bazel, Gradle, Maven, ccache, sccache and Go, behind one gateway in Kild. Builds get them set up on their own: a pull request reads the shared cache and writes its own, a fork gets none."
+      action={
+        project && (
+          <span className="flex items-center gap-1.5">
+            {projects.length > 1 && <Select variant="bare" aria-label="Project" value={project.id} onChange={setPicked} items={projects.map((p) => ({ value: p.id, label: p.name }))} />}
+            <Button size="sm" variant="ghost" icon={SquareTerminal} disabled={!!off} onClick={() => setSheet(tools[0]?.id ?? "turbo")}>
+              Use outside Kild
+            </Button>
+          </span>
+        )
+      }
+    >
+      {usage.isPending || (project && q.isPending) ? (
+        <SkeletonRows n={4} />
+      ) : usage.isError ? (
+        <Failed error={usage.error} retry={() => usage.refetch()} />
+      ) : !project ? (
+        <Empty>No project yet. Tool caches belong to a project: create one, and its builds get them.</Empty>
+      ) : q.isError ? (
+        <Failed error={q.error} retry={() => q.refetch()} />
+      ) : !v!.enabled ? (
+        <Empty>
+          <SettingText text="Tool caches are off for this project. Turn on toolcache.enabled to serve Turborepo, Bazel and the others from Kild." />
+        </Empty>
+      ) : (
+        <>
+          {!v!.available && (
+            <div className="px-3 pt-3">
+              <ProblemCard problem={{ code: "tool_cache_unavailable", what: "Nowhere to keep tool caches", why: v!.reason ?? "", fix: "" }} />
+            </div>
+          )}
+          <div className={cn(rowCls, "bg-tint/[0.015]")}>
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-medium text-fg">{project.name}</div>
+              <Truncated as="div" className="text-2xs text-fg-subtle">
+                {v!.component ? `In ${v!.component}. ` : ""}The shared cache is written by {sharedWriteText[v!.sharedWrite] ?? v!.sharedWrite} (toolcache.shared_write).
+              </Truncated>
+            </div>
+            {v!.quotaBytes > 0 ? (
+              <Tip content={`${bytes(v!.bytes)} of the ${bytes(v!.quotaBytes)} limit (toolcache.quota.max_bytes). Past it, uploads are refused and the oldest entries pruned.`}>
+                <span className="flex w-40 items-center gap-2">
+                  <Bar pct={pct} color={pct >= 90 ? "bg-warning" : "bg-accent"} className="flex-1" />
+                  <span className="w-8 text-right font-mono text-2xs text-fg-subtle tabular">{Math.round(pct)}%</span>
+                </span>
+              </Tip>
+            ) : (
+              <span className="w-40 text-2xs text-fg-subtle">No size limit</span>
+            )}
+            <span className="w-20 text-right font-mono text-xs text-fg tabular">{bytes(v!.bytes)}</span>
+            <span className="w-[66px]" />
+          </div>
+          {tools.map((t) => (
+            <ToolRow key={t.id} project={project} t={t} off={off} onSheet={() => setSheet(t.id)} />
+          ))}
+        </>
+      )}
+      {project && <OutsideDialog project={project} tool={sheet} tools={tools} onTool={setSheet} onClose={() => setSheet(null)} />}
+    </Section>
+  );
+}
+
+function ToolRow({ project, t, off, onSheet }: { project: { id: string; name: string }; t: ToolCacheView; off: string | false; onSheet(): void }) {
+  const shell = useToolShell();
+  const fullWindow = useSetting("ui.cache.tool_full_window");
+  const [now] = useState(() => Date.now());
+  const menu = useContextMenu(() => toolMenu(project, t, shell, onSheet, off));
+  const hits = toolHits(t);
+  const full = quotaRecent(t, now, fullWindow);
+  return (
+    <>
+      <Divider />
+      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; every entry is also a button */}
+      <div className="group flex min-h-12 items-center gap-3 px-4 py-2" onContextMenu={menu}>
+        <span className={cn("grid size-7 shrink-0 place-items-center rounded-md bg-surface-3 font-mono text-[11px] font-semibold text-fg-muted transition-opacity duration-200", !t.enabled && "opacity-45")}>{t.name.slice(0, 2)}</span>
+        <div className={cn("min-w-0 flex-1 transition-opacity duration-200", !t.enabled && "opacity-55")}>
+          <div className="flex items-center gap-2 text-[13px] text-fg">
+            {t.name}
+            {!t.inBuilds && (
+              <Tip content="Kild's builds can't run kild cacheprog, so Go's cache is for machines with the kild CLI: run kild cache env go.">
+                <span className="rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">outside Kild</span>
+              </Tip>
+            )}
+            {full && (
+              <Tip content={`The project's tool caches were full ${ago(t.quotaHitAt!)}: an upload was turned away and the oldest entries are being pruned. Raise toolcache.quota.max_bytes if it keeps happening.`}>
+                <span className="rounded-full bg-warning/15 px-1.5 text-[10px] leading-4 font-medium text-warning">full</span>
+              </Tip>
+            )}
+          </div>
+          <Truncated as="div" className="text-2xs text-fg-subtle">
+            {t.entries ? `${t.entries} ${t.entries === 1 ? "entry" : "entries"}` : "Empty"}
+            {t.lastUsedMs ? ` · used ${ago(t.lastUsedMs)}` : ""}
+            {t.savesTime && t.savedMs ? ` · saved ${duration(t.savedMs)}` : ""}
+            {t.refused ? ` · ${t.refused} refused` : ""}
+          </Truncated>
+        </div>
+        <HitRate rate={t.hitRate} builds={hits.lookups} title={hits.title} />
+        <span className="w-20 text-right font-mono text-xs text-fg-muted tabular">{bytes(t.bytes)}</span>
+        <Switch checked={t.enabled} onCheckedChange={(on) => void ops.toggleTool(project.id, t, on)} aria-label={`${t.name} cache`} />
+        <span className="flex w-7 justify-end opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+          <More menu={() => toolMenu(project, t, shell, onSheet, off)} />
+        </span>
+      </div>
+    </>
+  );
+}
+
+/** Use outside Kild: one tool's settings with a token, for a laptop or another CI (what `kild cache env` prints). */
+function OutsideDialog({ project, tool, tools, onTool, onClose }: { project: { id: string; name: string }; tool: ToolId | null; tools: ToolCacheView[]; onTool(t: ToolId): void; onClose(): void }) {
+  const auto = useToolShell();
+  const [shell, setShell] = useState<ToolShell | null>(null);
+  const sh = shell ?? auto;
+  const [readOnly, setReadOnly] = useState(false);
+  const roId = useId();
+  const id = tool ?? "turbo";
+  const q = useToolToken(project.id, id, readOnly, tool !== null);
+  const st = q.data?.setups?.find((x) => x.tool === id);
+  const text = q.data && st ? renderSetup(st, q.data, sh, project.id) : "";
+  const cli = `kild cache env ${id} --project ${project.id}${readOnly ? " --read-only" : ""}`;
+  return (
+    <Dialog
+      open={tool !== null}
+      onOpenChange={(o) => !o && onClose()}
+      size="lg"
+      title={`Use ${project.name}'s tool caches outside Kild`}
+      description="A token for a laptop or another CI. It reads your own scope, then the shared one, and writes your own, so nothing you build changes what Kild's builds read. Keep it out of your repository."
+      footer={<Button onClick={onClose}>Done</Button>}
+    >
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Select aria-label="Tool" value={id} onChange={onTool} items={tools.map((t) => ({ value: t.id, label: t.name, disabled: !t.enabled, description: t.enabled ? undefined : "Off for this project" }))} className="w-40" />
+          <Segmented
+            value={sh}
+            onChange={setShell}
+            size="sm"
+            aria-label="Shell"
+            items={[
+              { value: "sh", label: "sh" },
+              { value: "fish", label: "fish" },
+              { value: "powershell", label: "PowerShell" },
+              { value: "cmd", label: "cmd" },
+            ]}
+          />
+          <span className="flex items-center gap-1.5 text-xs text-fg-muted">
+            <Switch id={roId} checked={readOnly} onCheckedChange={setReadOnly} />
+            <label htmlFor={roId}>Read only</label>
+          </span>
+          <span className="flex-1" />
+          {q.isFetching && <SpinnerFill size={14} className="text-fg-subtle" />}
+          <CopyButton text={text} what={`${st?.name ?? id} settings`} />
+        </div>
+        {/* Fixed height: switching tools, shells or loading never resizes the dialog. */}
+        <pre className="h-72 overflow-auto rounded-md bg-surface-2 p-3 font-mono text-2xs leading-relaxed whitespace-pre-wrap break-all text-fg-muted shadow-[0_0_0_1px_var(--color-line)]">
+          {q.isPending ? "Minting a token…" : q.isError ? [problemOf(q.error).what, problemOf(q.error).why, problemOf(q.error).fix].filter(Boolean).join("\n") : text || "The server returned no settings for this tool."}
+        </pre>
+        <ul className="flex min-h-8 flex-col gap-1 text-2xs text-pretty text-fg-subtle">
+          {(st?.notes ?? []).map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+        <div className="flex items-center gap-2 rounded-md bg-tint/[0.03] px-3 py-2 text-2xs text-fg-muted">
+          <span>From a terminal:</span>
+          <code className="min-w-0 flex-1 truncate font-mono text-fg">{cli}</code>
+          <CopyButton text={cli} what="command" />
+        </div>
+      </div>
+    </Dialog>
   );
 }
 

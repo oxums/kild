@@ -7,9 +7,9 @@ import { bytes } from "@/lib/format";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { cache } from "./api";
-import { shortDigest } from "./logic";
+import { renderSetup, shortDigest, type ToolShell } from "./logic";
 import { ck, putUpdate } from "./queries";
-import type { CacheFreed, CacheProjectUsage, MirrorUpstream, UpdateState } from "./types";
+import type { CacheFreed, CacheProjectUsage, MirrorUpstream, ToolCachesView, ToolCacheView, ToolId, UpdateState } from "./types";
 
 export { copy };
 
@@ -143,6 +143,55 @@ export async function copyHosts(upstream?: string) {
     await copy(h.map((x) => `# /etc/containerd/certs.d/${x.upstream}/hosts.toml\n${x.hostsToml}`).join("\n"), upstream ? `${upstream} hosts.toml` : "hosts.toml files");
   } catch (err) {
     toastProblem(err, "Couldn't load the mirror config");
+  }
+}
+
+// ---- tool caches ----
+
+/** Turns one tool's cache on or off for a project; the switch moves at once and goes back if the server says no. */
+export async function toggleTool(projectId: string, t: Pick<ToolCacheView, "id" | "name">, enabled: boolean) {
+  const key = ck.tools(projectId);
+  await queryClient.cancelQueries({ queryKey: key });
+  const before = queryClient.getQueryData<ToolCachesView>(key);
+  queryClient.setQueryData<ToolCachesView>(key, (v) => v && { ...v, tools: (v.tools ?? []).map((x) => (x.id === t.id ? { ...x, enabled } : x)) });
+  try {
+    queryClient.setQueryData(key, await cache.setToolCache(projectId, t.id, enabled));
+    toast({ title: `${t.name} cache ${enabled ? "on" : "off"}`, description: enabled ? "Its next builds read and fill it." : "Its requests are refused, so it builds without the cache, and builds get nothing set up for it.", tone: "success", duration: 2500 });
+  } catch (err) {
+    queryClient.setQueryData(key, before);
+    toastProblem(err, `Couldn't turn ${t.name}'s cache ${enabled ? "on" : "off"}`);
+  }
+}
+
+/** Empties one tool's cache in a project (every scope). Typed confirm: the tool's id. */
+export async function clearTool(projectId: string, projectName: string, t: Pick<ToolCacheView, "id" | "name" | "bytes" | "entries">) {
+  const ok = await confirm({
+    title: `Clear ${t.name}'s cache in ${projectName}?`,
+    body: `${t.entries} ${t.entries === 1 ? "entry" : "entries"} (${bytes(t.bytes)}) go, from the shared cache, pull requests and people's own. The next ${t.name} runs do the work again and fill it.`,
+    confirmLabel: "Clear cache",
+    danger: true,
+    typeToConfirm: t.id,
+  });
+  if (!ok) return;
+  try {
+    freedToast(await cache.clearToolCache(projectId, t.id, t.id), `Cleared ${t.name}`);
+  } catch (err) {
+    toastProblem(err, `Couldn't clear ${t.name}'s cache`);
+  }
+  void refresh();
+}
+
+/** Copies a tool's settings (with a fresh token) for a shell. The token is a secret: the toast never shows it. */
+export async function copyToolSettings(projectId: string, tool: ToolId, name: string, shell: ToolShell) {
+  try {
+    const tok = await queryClient.fetchQuery({ queryKey: ck.toolToken(projectId, tool, false), queryFn: () => cache.toolToken({ projectId, tools: [tool] }), staleTime: Infinity });
+    const st = tok.setups?.find((x) => x.tool === tool);
+    if (!st) return toast({ title: `No settings for ${name}`, description: "The server didn't return this tool's settings. Update the server and reload the page.", tone: "danger" });
+    await navigator.clipboard.writeText(renderSetup(st, tok, shell, projectId));
+    toast({ title: `Copied ${name} settings`, description: `With a token valid until ${new Date(tok.expiresAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}. Keep it out of your repository.`, tone: "success", duration: 3000 });
+  } catch (err) {
+    if (err instanceof DOMException) return toast({ title: `Couldn't copy ${name} settings`, description: "The browser blocked clipboard access. Allow it for this site, or open Use outside Kild and select the text.", tone: "danger" });
+    toastProblem(err, `Couldn't get ${name} settings`);
   }
 }
 

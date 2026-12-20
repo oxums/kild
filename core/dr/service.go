@@ -219,10 +219,11 @@ func (s *Service) Create(ctx context.Context, userID, trigger string, in CreateE
 	if err := s.put(store.WithActor(ctx, userID), v, EvQueued, &audit.Entry{Action: "instance.export_created", After: v}); err != nil {
 		return nil, err
 	}
+	run := *v // the run updates its own copy: the caller encodes v while the export runs
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		s.exec(v, []byte(in.Passphrase))
+		s.exec(&run, []byte(in.Passphrase))
 	}()
 	return v, nil
 }

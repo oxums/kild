@@ -253,7 +253,7 @@ func TestPruneLRU(t *testing.T) {
 	now := time.Now()
 	for i, k := range []string{"a", "b", "c"} {
 		s.now = func() time.Time { return now.Add(time.Duration(i) * time.Minute) }
-		if _, err := s.Put(hdr(k, 100, ""), bytes.NewReader(make([]byte, 100)), 0); err != nil {
+		if _, err := s.Put(hdr(k, 10_000, ""), bytes.NewReader(make([]byte, 10_000)), 0); err != nil {
 			t.Fatal(err)
 		}
 		at := now.Add(time.Duration(i) * time.Minute)
@@ -263,7 +263,7 @@ func TestPruneLRU(t *testing.T) {
 	if _, err := read(t, s, "a"); err != nil { // a is now the most recent
 		t.Fatal(err)
 	}
-	res, err := s.Delete(&buildcachev1.BlobKey{WorkspaceId: "ws"}, 150, 0)
+	res, err := s.Delete(&buildcachev1.BlobKey{WorkspaceId: "ws"}, 15_000, 0) // sizes on disk include each blob's small trailer
 	if err != nil || res.Removed != 2 {
 		t.Fatalf("prune: %v %v", res, err)
 	}

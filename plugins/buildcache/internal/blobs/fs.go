@@ -27,6 +27,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -146,6 +147,10 @@ type trailer struct {
 func open(p string) (*os.File, trailer, time.Time, error) {
 	var t trailer
 	f, err := os.Open(p) //nolint:gosec // p is built from hashes under Root
+	for i := 0; err != nil && !errors.Is(err, fs.ErrNotExist) && runtime.GOOS == "windows" && i < 5; i++ {
+		time.Sleep(time.Duration(i+1) * 10 * time.Millisecond) // a rename over p is in progress (a sharing violation)
+		f, err = os.Open(p)                                    //nolint:gosec // as above
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, t, time.Time{}, ErrNotFound
 	}

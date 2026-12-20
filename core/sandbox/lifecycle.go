@@ -31,6 +31,9 @@ type SandboxCreate struct {
 	TimeoutSeconds int               `json:"timeoutSeconds,omitempty" minimum:"0" doc:"Lifetime before sandbox.timeout_action. Default: sandbox.timeout; at most sandbox.timeout_max."`
 	Env            map[string]string `json:"env,omitempty" doc:"Environment variables of its main process and every command. With snapshot: every command gets them, but the restored main process keeps the environment it was saved with."`
 	Metadata       map[string]string `json:"metadata,omitempty" doc:"Your own key/values, returned as given."`
+	// What its timeout does, for this sandbox only (sandbox.timeout_action is the default).
+	DeleteOnTimeout      bool `json:"deleteOnTimeout,omitempty" doc:"Delete it when its timeout runs out, instead of what sandbox.timeout_action says (pause, by default)."`
+	SnapshotBeforeDelete bool `json:"snapshotBeforeDelete,omitempty" doc:"When its timeout deletes it, save a snapshot first (a checkpoint you can start a new sandbox from). Needs a backend that checkpoints (c/gvisor); elsewhere it is deleted without one."`
 }
 
 var nameGrammar = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,62}$`)
@@ -47,6 +50,7 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 	now := m.o.Now().UTC()
 	rec := &record{WorkspaceID: env.WorkspaceID, Sandbox: Sandbox{ID: domain.NewID("sandbox"), EnvironmentID: env.ID, ProjectID: env.ProjectID, Name: req.Name,
 		Image: strings.TrimSpace(req.Image), CPU: req.CPU, MemoryBytes: req.MemoryBytes, Network: req.Network, Metadata: req.Metadata, State: StateCreating,
+		DeleteOnTimeout: req.DeleteOnTimeout, SnapshotBeforeDelete: req.SnapshotBeforeDelete,
 		Message: "Starting", CreatedBy: actor, CreatedAt: now}}
 	if req.Snapshot != "" {
 		snap, err := m.loadSnapshot(ctx, req.Snapshot)

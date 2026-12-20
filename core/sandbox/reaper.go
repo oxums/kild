@@ -84,8 +84,18 @@ func (m *Manager) Reap(ctx context.Context) {
 			}
 		case rec.State != StateCreating && m.timedOut(rec, now):
 			action := setTimeoutAction.Get(m.cfg, chain)
+			if rec.DeleteOnTimeout {
+				action = "delete"
+			}
 			if action == "pause" && (rec.State != StateRunning || !m.checkpoints(ctx, rec.Backend)) {
 				action = "delete" // nothing to save, or a backend that cannot
+			}
+			if action == "delete" && rec.SnapshotBeforeDelete && rec.State == StateRunning && m.checkpoints(ctx, rec.Backend) {
+				if _, err := m.TakeSnapshot(ctx, rec.ID, "", "timeout"); err != nil {
+					// Pause instead of losing its state (sandbox.paused_retention then applies).
+					m.log.Warn("sandbox: snapshot before the timeout deletes it failed; pausing it instead", "sandbox", rec.ID, "err", err)
+					action = "pause"
+				}
 			}
 			m.reap(ctx, rec.ID, action, "past its timeout")
 		}

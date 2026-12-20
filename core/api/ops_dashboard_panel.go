@@ -38,7 +38,7 @@ func (s *Server) registerDashboardPanel(tags []string) {
 			Shared    bool   `json:"shared,omitempty" doc:"Only when a new dashboard is made: share it with the project (needs edit permission). Otherwise it is private to you."`
 			Title     string `json:"title" minLength:"1" maxLength:"120" doc:"The panel's title."`
 			Query     string `json:"query" minLength:"1" doc:"A telemetry query (the query language; check it with validate-telemetry-query first)."`
-			Kind      string `json:"kind,omitempty" enum:"line,area,bar,stat,logs,traces,heatmap,histogram" doc:"How it is shown. Default: heatmap for a histogram rollup, logs for rows, traces for traces and spans, else line."`
+			Kind      string `json:"kind,omitempty" enum:"line,area,bar,stacked,step,pie,table,stat,logs,traces,heatmap,histogram" doc:"How it is shown. Default: heatmap for a histogram rollup, logs for rows, traces for traces and spans, else line."`
 			Unit      string `json:"unit,omitempty" enum:"none,percent,bytes,bps,ms,s,cores,count" doc:"How values are formatted."`
 			Color     string `json:"color,omitempty" doc:"A palette name (blue, green, orange, purple, red, teal, yellow, pink); empty for automatic."`
 			W         int    `json:"w,omitempty" minimum:"0" maximum:"12" doc:"Width in grid columns (of 12). Default 12 for heatmaps, logs and traces, else 6."`

@@ -143,15 +143,18 @@ type Sandbox struct {
 	Metadata      map[string]string `json:"metadata,omitempty" doc:"The caller's own key/values (E2B metadata)."`
 	FromSnapshot  string            `json:"fromSnapshot,omitempty" doc:"The snapshot it started from."`
 	CanCheckpoint bool              `json:"canCheckpoint" doc:"Its backend can pause, resume and snapshot it."`
-	TimeoutAt     time.Time         `json:"timeoutAt" doc:"When sandbox.timeout_action happens if its time keeps running down: timer.at + timer.leftMs. While timer.state is not ticking it is where it would be if ticking resumed at timer.at."`
-	Timer         *Timer            `json:"timer,omitempty" doc:"Its timeout: base and extra time left, and whether they run down (D151)."`
-	PausedAt      *time.Time        `json:"pausedAt,omitempty"`
-	CreatedBy     string            `json:"createdBy,omitempty"`
-	CreatedAt     time.Time         `json:"createdAt"`
-	UpdatedAt     time.Time         `json:"updatedAt"`
-	Ports         []SandboxPort     `json:"ports,omitempty" doc:"Its exposed ports (POST /v1/sandboxes/{id}/ports)."`
-	BootMs        int64             `json:"bootMs,omitempty" doc:"How long its start took in milliseconds, not counting the image pull (pullMs). Absent while it starts, when it failed to start, and for sandboxes started before Kild measured it. Resume does not change it."`
-	PullMs        int64             `json:"pullMs,omitempty" doc:"How long its start spent pulling and extracting the image, in milliseconds. Absent when the image was already on the server or the backend does not report pulls."`
+	// The create request's choices for its timeout (SandboxCreate).
+	DeleteOnTimeout      bool          `json:"deleteOnTimeout" doc:"Its timeout deletes it, whatever sandbox.timeout_action says."`
+	SnapshotBeforeDelete bool          `json:"snapshotBeforeDelete" doc:"Its timeout saves a snapshot before deleting it."`
+	TimeoutAt            time.Time     `json:"timeoutAt" doc:"When sandbox.timeout_action happens if its time keeps running down: timer.at + timer.leftMs. While timer.state is not ticking it is where it would be if ticking resumed at timer.at."`
+	Timer                *Timer        `json:"timer,omitempty" doc:"Its timeout: base and extra time left, and whether they run down (D151)."`
+	PausedAt             *time.Time    `json:"pausedAt,omitempty"`
+	CreatedBy            string        `json:"createdBy,omitempty"`
+	CreatedAt            time.Time     `json:"createdAt"`
+	UpdatedAt            time.Time     `json:"updatedAt"`
+	Ports                []SandboxPort `json:"ports,omitempty" doc:"Its exposed ports (POST /v1/sandboxes/{id}/ports)."`
+	BootMs               int64         `json:"bootMs,omitempty" doc:"How long its start took in milliseconds, not counting the image pull (pullMs). Absent while it starts, when it failed to start, and for sandboxes started before Kild measured it. Resume does not change it."`
+	PullMs               int64         `json:"pullMs,omitempty" doc:"How long its start spent pulling and extracting the image, in milliseconds. Absent when the image was already on the server or the backend does not report pulls."`
 	// Pull is never stored: Get and List fill it in while it starts.
 	Pull *deploy.PullState `json:"pull,omitempty" doc:"While it starts (state creating) and the backend reports pulls: its image pull, with phase, bytes, per-layer progress, a smoothed speed and the time left. Live updates are sandbox.pull events on env.<id> (typed kild.live.v1.ImagePull with resourceId = this sandbox's id; ephemeral)."`
 }

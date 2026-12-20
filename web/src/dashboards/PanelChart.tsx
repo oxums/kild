@@ -1,12 +1,14 @@
 // A panel's time-series chart on uPlot, styled like panel/TimeChart (same
 // axes, fonts, gradient fill, imperative legend that follows the cursor) but
-// with the panel palette's colours, several series, and line / area / bar.
+// with the panel palette's colours, several series, and line / area / bar /
+// stacked area / step. A stacked chart's legend reads the raw values, not the sums.
 // Cursors are synced across the panels of one dashboard.
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { cn } from "@/lib/cn";
 import { useSetting } from "@/settings/store";
+import { stack, type TimeKind } from "./logic";
 import { themedColor, tokenColor, useThemedColor } from "@/theme/colors";
 import { useThemeVersion } from "@/theme/theme";
 
@@ -54,7 +56,7 @@ export function PanelChart({
   syncKey,
   className,
 }: {
-  kind: "line" | "area" | "bar";
+  kind: TimeKind;
   data: uPlot.AlignedData;
   series: PanelSeries[];
   fmt: (v: number) => string;
@@ -82,7 +84,7 @@ export function PanelChart({
     const i = u.cursor.idx ?? (u.data[0]?.length ? u.data[0].length - 1 : null);
     values.current.forEach((el, k) => {
       if (!el) return;
-      const v = i == null ? null : u.data[k + 1]?.[i];
+      const v = i == null ? null : dataRef.current[k + 1]?.[i];
       el.textContent = v == null ? "–" : fmtRef.current(v);
     });
     if (when.current) {
@@ -96,6 +98,8 @@ export function PanelChart({
     if (!el) return;
     const axis = { stroke: tokenColor("--color-fg-subtle"), font: `10px ${css("--font-mono")}`, grid: { stroke: tokenColor("--color-line"), width: 1 }, ticks: { show: false } };
     const bars = uPlot.paths.bars?.({ size: [0.7, 24], radius: 0.25 });
+    const steps = uPlot.paths.stepped?.({ align: 1 });
+    const stacked = kind === "stacked" ? stack(dataRef.current) : null;
     const ls = labels.split("\u0000");
     const lines = colors ? colors.split("\u0000").map((color, i) => ({ color: themedColor(color), label: ls[i] ?? "" })) : [];
     const u = new uPlot(
@@ -105,6 +109,7 @@ export function PanelChart({
         ms: 1,
         padding: [6, 6, 0, 0],
         legend: { show: false },
+        bands: stacked?.bands,
         cursor: { sync: sync && syncKey ? { key: syncKey } : undefined, drag: { x: false, y: false }, points: { size: 6, width: 2 } },
         scales: { y: { range: (_u, min, max) => [Math.min(0, min), max > 0 ? max * 1.15 : 1] } },
         axes: [
@@ -116,15 +121,17 @@ export function PanelChart({
           ...lines.map((s) => ({
             label: s.label,
             stroke: s.color,
-            width: kind === "bar" ? 0 : 2,
+            width: kind === "bar" ? 0 : kind === "stacked" ? 1.5 : 2,
             // dense charts draw no dots, but a lone point between gaps would vanish without one
             points: kind === "bar" ? { show: false } : { show: false, size: 5, width: 0, fill: s.color, filter: (up: uPlot, si: number) => { const ix = isolated(up.data[si] ?? []); return ix.length ? ix : null; } },
             spanGaps: false,
-            paths: kind === "bar" ? bars : undefined,
+            paths: kind === "bar" ? bars : kind === "step" ? steps : undefined,
             // every line gets a soft gradient under it, fainter the more lines share the chart
             fill:
               kind === "bar"
                 ? alpha(s.color, "cc")
+                : kind === "stacked"
+                  ? alpha(s.color, "66") // a band per layer: flat fills read as parts of one whole
                 : (up: uPlot) => {
                     const g = up.ctx.createLinearGradient(0, up.bbox.top, 0, up.bbox.top + up.bbox.height);
                     g.addColorStop(0, alpha(s.color, kind === "area" ? "55" : lines.length === 1 ? "30" : lines.length <= 3 ? "1c" : "10"));
@@ -135,7 +142,7 @@ export function PanelChart({
         ],
         hooks: { setCursor: [showLegend], setData: [showLegend] },
       },
-      dataRef.current,
+      (stacked?.data ?? dataRef.current) as uPlot.AlignedData,
       el,
     );
     plot.current = u;
@@ -150,8 +157,8 @@ export function PanelChart({
   }, [kind, colors, labels, sync, syncKey, showLegend, theme]);
 
   useEffect(() => {
-    plot.current?.setData(data);
-  }, [data]);
+    plot.current?.setData((kind === "stacked" ? stack(data).data : data) as uPlot.AlignedData);
+  }, [data, kind]);
 
   const empty = !data[0]?.length;
   return (

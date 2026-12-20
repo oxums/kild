@@ -11,7 +11,11 @@ export const RANGE_MS: Record<DashRange, number> = { "5m": 3e5, "15m": 9e5, "1h"
 export const isRange = (v: unknown): v is DashRange => typeof v === "string" && (RANGES as string[]).includes(v);
 
 export const UNITS: Unit[] = ["none", "count", "percent", "bytes", "bps", "ms", "s", "cores"];
-export const KINDS: PanelKind[] = ["line", "area", "bar", "stat", "logs", "traces", "heatmap", "histogram"];
+export const KINDS: PanelKind[] = ["line", "area", "bar", "stacked", "step", "pie", "table", "stat", "logs", "traces", "heatmap", "histogram"];
+/** Kinds that chart series over time (PanelChart). */
+export const TIME_KINDS = ["line", "area", "bar", "stacked", "step"] as const;
+export type TimeKind = (typeof TIME_KINDS)[number];
+export const isTimeKind = (k: string): k is TimeKind => (TIME_KINDS as readonly string[]).includes(k);
 
 const compactNum = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 
@@ -35,6 +39,13 @@ export function fmtValue(v: number, unit: Unit | undefined): string {
     default:
       return Math.abs(v) >= 1000 ? compactNum.format(v) : String(Number(v.toPrecision(3)));
   }
+}
+
+/** The kinds a panel can switch to in place (its context menu's "Show as"), keeping its query; [] when none. */
+export function switchKinds(kind: PanelKind): PanelKind[] {
+  if (kind === "logs" || kind === "traces") return [];
+  if (kind === "heatmap" || kind === "histogram") return ["heatmap", "histogram", "stat"];
+  return [...TIME_KINDS, "pie", "table", "stat"];
 }
 
 /** Which signals a panel kind may use (the server's NormalizeDashboard rules). */
@@ -118,4 +129,68 @@ export function newPanel(kind: PanelKind = "line"): Omit<Panel, "x" | "y"> {
   if (kind === "heatmap" || kind === "histogram") return { id, title: "Request latency", kind, signal: "query", query: "http rollup histogram(total_duration)", w: 6, h: 4 };
   if (kind === "stat") return { id, title: "Memory now", kind, signal: "metrics", query: "memory", aggregate: "sum", unit: "bytes", w: 3, h: 2 };
   return { id, title: "CPU by service", kind, signal: "metrics", query: "cpu", aggregate: "sum", groupBy: "service", unit: "cores", w: 6, h: 3 };
+}
+
+/**
+ * Stacked columns for a stacked area chart: each series sits on the ones
+ * before it (a gap counts as 0 once something is under it), with the uPlot
+ * bands that fill between neighbours (https://leeoniya.github.io/uPlot/demos/stacked-series.html).
+ */
+export function stack(data: readonly ArrayLike<number | null | undefined>[]): { data: (number | null)[][]; bands: { series: [number, number] }[] } {
+  const [times = [], ...cols] = data;
+  const acc: (number | null)[] = Array.from({ length: times.length }, () => null);
+  const out = cols.map((col) =>
+    acc.map((_, i) => {
+      const v = col[i];
+      if (v == null && acc[i] == null) return null;
+      return (acc[i] = (acc[i] ?? 0) + (v ?? 0));
+    }),
+  );
+  return { data: [Array.from(times, (t) => t ?? null), ...out], bands: cols.slice(1).map((_, i) => ({ series: [i + 2, i + 1] as [number, number] })) };
+}
+
+/** One series boiled down for a table or donut. */
+export interface SeriesSummary {
+  label: string;
+  color: string;
+  points: [number, number][];
+  last: number | undefined;
+  min: number | undefined;
+  avg: number | undefined;
+  max: number | undefined;
+  sum: number;
+}
+
+export function summarize(series: { label: string; color: string; points: [number, number][] | null }[]): SeriesSummary[] {
+  return series.map(({ label, color, points }) => {
+    const pts = points ?? [];
+    const ys = pts.map((p) => p[1]).filter(Number.isFinite);
+    const sum = ys.reduce((a, b) => a + b, 0);
+    return { label, color, points: pts, last: ys.at(-1), min: ys.length ? Math.min(...ys) : undefined, avg: ys.length ? sum / ys.length : undefined, max: ys.length ? Math.max(...ys) : undefined, sum };
+  });
+}
+
+/** What a donut slice measures: counts add up over the range, anything else (bytes, cores, %) is read now. */
+export const sliceValue = (s: SeriesSummary, unit: string | undefined) => (unit === "count" ? s.sum : (s.last ?? 0));
+
+export interface Slice {
+  label: string;
+  color: string;
+  value: number;
+  share: number;
+}
+
+/**
+ * Donut slices, largest first (read clockwise from 12 o'clock); past `max`
+ * the smallest merge into one Other slice so no sliver is unreadable.
+ */
+export function donutSlices(items: { label: string; color: string; value: number }[], max: number, otherColor = "#8b8b90"): Slice[] {
+  const pos = items.filter((x) => Number.isFinite(x.value) && x.value > 0).sort((a, b) => b.value - a.value);
+  const total = pos.reduce((a, b) => a + b.value, 0);
+  if (!total) return [];
+  const keep = pos.length > max ? pos.slice(0, Math.max(1, max - 1)) : pos;
+  const rest = pos.slice(keep.length).reduce((a, b) => a + b.value, 0);
+  const out = keep.map((x) => ({ ...x, share: x.value / total }));
+  if (rest > 0) out.push({ label: `Other (${pos.length - keep.length})`, color: otherColor, value: rest, share: rest / total });
+  return out;
 }

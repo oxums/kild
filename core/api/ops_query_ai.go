@@ -34,7 +34,7 @@ var setQueryWriterSeries = config.NewInt("assistant.query.sample_series", 8,
 type QueryWriteInput struct {
 	Request     string `json:"request" minLength:"1" maxLength:"20000" doc:"What the query should show, or how to change the current one, in plain words: \"p95 latency by service\", \"make it a heatmap\", \"only 5xx\". Longest: assistant.query.max_request_length."`
 	Query       string `json:"query,omitempty" maxLength:"100000" doc:"The query now in the bar, so a request can refer to it. Empty: write one from scratch."`
-	Viz         string `json:"viz,omitempty" enum:"line,bar,number,heatmap,histogram,rows," doc:"The view the current query is drawn in."`
+	Viz         string `json:"viz,omitempty" enum:"line,bar,stacked,step,pie,table,number,heatmap,histogram,rows," doc:"The view the current query is drawn in."`
 	Environment string `json:"environment,omitempty" doc:"Only this environment (its settings apply). Default: every environment of the project."`
 }
 

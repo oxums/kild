@@ -5497,7 +5497,7 @@ export type InBody = {
     /**
      * How it is shown. Default: heatmap for a histogram rollup, logs for rows, traces for traces and spans, else line.
      */
-    kind?: 'line' | 'area' | 'bar' | 'stat' | 'logs' | 'traces' | 'heatmap' | 'histogram';
+    kind?: 'line' | 'area' | 'bar' | 'stacked' | 'step' | 'pie' | 'table' | 'stat' | 'logs' | 'traces' | 'heatmap' | 'histogram';
     /**
      * A telemetry query (the query language; check it with validate-telemetry-query first).
      */
@@ -7097,9 +7097,9 @@ export type Panel = {
      */
     id: string;
     /**
-     * line, area and bar chart a series; stat shows the latest value; logs and traces list matching records; heatmap and histogram show a distribution (signal query with a histogram rollup).
+     * line, area, bar, stacked (stacked area) and step chart a series over time; pie (a donut) and table break the series down by their labels; stat shows the latest value; logs and traces list matching records; heatmap and histogram show a distribution (signal query with a histogram rollup).
      */
-    kind: 'line' | 'area' | 'bar' | 'stat' | 'logs' | 'traces' | 'heatmap' | 'histogram';
+    kind: 'line' | 'area' | 'bar' | 'stacked' | 'step' | 'pie' | 'table' | 'stat' | 'logs' | 'traces' | 'heatmap' | 'histogram';
     query: string;
     /**
      * metrics: Query is a metric query. logs: Query is a log filter; charts count matching lines. traces: Query filters spans. query: Query is a telemetry query (the query language, D155).
@@ -8204,7 +8204,7 @@ export type QueryAnswer = {
     /**
      * The view to draw it in, when the request asked for one.
      */
-    viz?: 'line' | 'bar' | 'number' | 'heatmap' | 'histogram' | 'rows' | '';
+    viz?: 'line' | 'bar' | 'stacked' | 'step' | 'pie' | 'table' | 'number' | 'heatmap' | 'histogram' | 'rows' | '';
 };
 
 export type QueryInBody = {
@@ -8278,7 +8278,7 @@ export type QueryWriteInput = {
     /**
      * The view the current query is drawn in.
      */
-    viz?: 'line' | 'bar' | 'number' | 'heatmap' | 'histogram' | 'rows' | '';
+    viz?: 'line' | 'bar' | 'stacked' | 'step' | 'pie' | 'table' | 'number' | 'heatmap' | 'histogram' | 'rows' | '';
 };
 
 export type QueueConsumerView = {
@@ -9555,6 +9555,10 @@ export type Sandbox = {
     cpu: number;
     createdAt: string;
     createdBy?: string;
+    /**
+     * Its timeout deletes it, whatever sandbox.timeout_action says.
+     */
+    deleteOnTimeout: boolean;
     environmentId: string;
     /**
      * The snapshot it started from.
@@ -9592,6 +9596,10 @@ export type Sandbox = {
      * How long its start spent pulling and extracting the image, in milliseconds. Absent when the image was already on the server or the backend does not report pulls.
      */
     pullMs?: number;
+    /**
+     * Its timeout saves a snapshot before deleting it.
+     */
+    snapshotBeforeDelete: boolean;
     state: 'creating' | 'running' | 'pausing' | 'paused' | 'resuming' | 'stopped' | 'failed';
     /**
      * When sandbox.timeout_action happens if its time keeps running down: timer.at + timer.leftMs. While timer.state is not ticking it is where it would be if ticking resumed at timer.at.
@@ -9609,6 +9617,10 @@ export type SandboxCreate = {
      * vCPUs. Default: sandbox.cpu.default (with snapshot: the snapshot's); at most sandbox.cpu.max.
      */
     cpu?: number;
+    /**
+     * Delete it when its timeout runs out, instead of what sandbox.timeout_action says (pause, by default).
+     */
+    deleteOnTimeout?: boolean;
     /**
      * Environment variables of its main process and every command. With snapshot: every command gets them, but the restored main process keeps the environment it was saved with.
      */
@@ -9641,6 +9653,10 @@ export type SandboxCreate = {
      * Start from this snapshot instead: its memory and files, exactly as they were.
      */
     snapshot?: string;
+    /**
+     * When its timeout deletes it, save a snapshot first (a checkpoint you can start a new sandbox from). Needs a backend that checkpoints (c/gvisor); elsewhere it is deleted without one.
+     */
+    snapshotBeforeDelete?: boolean;
     /**
      * Lifetime before sandbox.timeout_action. Default: sandbox.timeout; at most sandbox.timeout_max.
      */
@@ -14724,7 +14740,7 @@ export type GetDeviceAuthorizationResponses = {
 export type GetDeviceAuthorizationResponse = GetDeviceAuthorizationResponses[keyof GetDeviceAuthorizationResponses];
 
 export type ApproveDeviceAuthorizationData = {
-    body: TokensApproveInput;
+    body?: TokensApproveInput;
     path: {
         code: string;
     };

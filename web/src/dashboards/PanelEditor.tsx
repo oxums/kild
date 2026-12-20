@@ -1,9 +1,12 @@
 // The panel editor: what a panel shows (kind, signal, query, aggregate,
 // group by, unit, colour) with a live preview that updates as you type.
-import { AreaChart, BarChart3, ChartColumnBig, Grid3x3, Hash, LineChart, ScrollText, Waypoints } from "lucide-react";
-import { useDeferredValue, useState, type ComponentProps, type ReactNode } from "react";
+import { motion } from "motion/react";
+import { useDeferredValue, useId, useState, type ComponentProps, type ReactNode } from "react";
 import { useOpenKey } from "@/traces/parts";
 import { cn } from "@/lib/cn";
+import { useSpring } from "@/lib/motion";
+import { rovingKeys } from "@/ui/roving";
+import { Tip } from "@/ui/tooltip";
 import { QueryField } from "@/explorer/QueryField";
 import { parsePalette, useObsSetting } from "@/traces/settings";
 import { AutocompleteInput } from "@/ui/autocomplete";
@@ -12,19 +15,27 @@ import { Sheet } from "@/ui/dialog";
 import { Field, Input } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
-import { newPanel, signalsFor, UNITS } from "./logic";
+import { kindIcon } from "./kinds";
+import { KINDS as KIND_ORDER, newPanel, signalsFor, UNITS } from "./logic";
 import type { Panel, PanelKind, Signal, Unit } from "./types";
 
-const KINDS: { value: PanelKind; label: string; icon: typeof LineChart }[] = [
-  { value: "line", label: "Line", icon: LineChart },
-  { value: "area", label: "Area", icon: AreaChart },
-  { value: "bar", label: "Bar", icon: BarChart3 },
-  { value: "stat", label: "Stat", icon: Hash },
-  { value: "logs", label: "Logs", icon: ScrollText },
-  { value: "traces", label: "Traces", icon: Waypoints },
-  { value: "heatmap", label: "Heatmap", icon: Grid3x3 },
-  { value: "histogram", label: "Histogram", icon: ChartColumnBig },
-];
+const SHORT: Record<PanelKind, string> = { line: "Line", area: "Area", bar: "Bar", stacked: "Stacked", step: "Step", pie: "Donut", table: "Table", stat: "Stat", logs: "Logs", traces: "Traces", heatmap: "Heatmap", histogram: "Histogram" };
+/** What each kind is for, on hover (Grafana's and Datadog's visualization guides, docs in the commit). */
+const WHAT: Record<PanelKind, string> = {
+  line: "Trends over time; best for comparing a few series",
+  area: "One total over time, with weight under the line",
+  bar: "Counts per time bucket",
+  stacked: "Parts of a whole over time: each series on top of the last",
+  step: "Values that jump between levels: replicas, limits, counts",
+  pie: "Each series' share of the whole. Counts add up over the range; other units read now",
+  table: "Each series' now, average and max, sortable",
+  stat: "One big number with a sparkline",
+  logs: "Matching log lines",
+  traces: "Matching traces",
+  heatmap: "A latency distribution over time",
+  histogram: "A latency distribution",
+};
+const KINDS = KIND_ORDER.map((value) => ({ value, label: SHORT[value], icon: kindIcon[value], title: WHAT[value] }));
 const SIGNALS: Signal[] = ["metrics", "logs", "traces", "query"];
 
 const PLACEHOLDER: Record<Signal, string> = { metrics: "cpu service=…", logs: "level>=error \"timed out\"", traces: "name=GET status=error", query: "http rollup histogram(total_duration) | p95" };
@@ -78,7 +89,7 @@ function PanelEditorBody({ panel, open, onClose, onSave, preview, projectId, env
           <Input id="pnl-title" value={p.title} maxLength={120} onChange={(e) => set({ title: e.target.value })} placeholder="CPU by service" />
         </Field>
         <Field label="Show as">
-          <Segmented aria-label="Panel kind" value={p.kind} onChange={setKind} items={KINDS} size="sm" showLabel="all" />
+          <KindPicker value={p.kind} onChange={setKind} />
         </Field>
         <Field label="Data" hint={p.kind === "traces" ? "A traces panel lists traces." : p.signal === "query" ? "Query panels take their unit and colours from the result." : undefined}>
           <Segmented
@@ -134,6 +145,41 @@ function PanelEditorBody({ panel, open, onClose, onSave, preview, projectId, env
         )}
       </div>
     </Sheet>
+  );
+}
+
+/** Every panel kind as a tile, six to a row; the highlight springs to the picked one. Arrow keys move it. */
+function KindPicker({ value, onChange }: { value: PanelKind; onChange: (k: PanelKind) => void }) {
+  const id = useId();
+  const spring = useSpring("snappy");
+  return (
+    <div role="radiogroup" aria-label="Panel kind" tabIndex={-1} onKeyDown={(e) => rovingKeys(e, KINDS, value, onChange)} className="grid grid-cols-6 gap-0.5 rounded-lg bg-surface p-0.5 shadow-[0_0_0_1px_var(--color-line)]">
+      {KINDS.map((k) => {
+        const on = k.value === value;
+        const Icon = k.icon;
+        return (
+          <Tip key={k.value} content={k.title} side="bottom">
+            <button
+              type="button"
+              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG radio-group pattern on buttons, like Segmented
+              role="radio"
+              aria-checked={on}
+              tabIndex={on ? 0 : -1}
+              onClick={() => !on && onChange(k.value)}
+              className={cn(
+                "relative isolate flex h-12 flex-col items-center justify-center gap-1 rounded-md text-2xs font-medium outline-none select-none k-ring",
+                "transition-[color,scale] duration-[calc(160ms*var(--k-dur,1))] ease-out active:scale-[0.96]",
+                on ? "text-fg" : "text-fg-subtle hover:text-fg-muted",
+              )}
+            >
+              {on && <motion.span layoutId={`kind-${id}`} transition={spring} className="absolute inset-0 -z-10 rounded-md bg-surface-3 shadow-[0_1px_0_#ffffff0d_inset]" />}
+              <Icon aria-hidden size={15} strokeWidth={1.9} />
+              {k.label}
+            </button>
+          </Tip>
+        );
+      })}
+    </div>
   );
 }
 

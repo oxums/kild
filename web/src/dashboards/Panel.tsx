@@ -1,10 +1,10 @@
-// One dashboard panel's content: a chart (line, area, bar), the latest value
-// (stat), or a list of log lines or traces. Data comes from usePanelData and
+// One dashboard panel's content: a chart (line, area, bar, stacked, step), a
+// breakdown by series (donut, table), the latest value (stat), or a list of
+// log lines or traces. Data comes from usePanelData and
 // refreshes with the dashboard.
 import { CircleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import type uPlot from "uplot";
-import { cn } from "@/lib/cn";
 import { errText } from "@/traces/http";
 import { LogRows, TraceRows } from "@/traces/parts";
 import { useObsSetting } from "@/traces/settings";
@@ -13,7 +13,8 @@ import { SpinnerScan } from "@/ui/spinners";
 import { parseLines } from "@/explorer/heat";
 import { ResultView, type Viz } from "@/explorer/ResultView";
 import { useSetting } from "@/settings/store";
-import { align, fmtValue, seriesColor, seriesName } from "./logic";
+import { Donut, SeriesTable, Spark } from "./Breakdown";
+import { align, fmtValue, isTimeKind, seriesColor, seriesName, summarize } from "./logic";
 import { PanelChart } from "./PanelChart";
 import { usePanelData } from "./queries";
 import type { DashRange, Panel } from "./types";
@@ -97,29 +98,18 @@ export function PanelBody({
       </div>
     );
   }
-  const data = align(series) as unknown as uPlot.AlignedData;
   const ps = series.map((s, i) => ({ label: seriesName(s, panel.groupBy, names), color: seriesColor(palette, panel.color, i, series.length) }));
-  return <PanelChart kind={panel.kind === "area" || panel.kind === "bar" ? panel.kind : "line"} data={data} series={ps} fmt={fmt} syncKey={syncKey} className="h-full" />;
+  if (panel.kind === "pie" || panel.kind === "table") {
+    const rows = summarize(series.map((s, i) => ({ ...ps[i]!, points: s.points })));
+    return panel.kind === "pie" ? <Donut rows={rows} unit={panel.unit} fmt={fmt} /> : <SeriesTable rows={rows} fmt={fmt} />;
+  }
+  const data = align(series) as unknown as uPlot.AlignedData;
+  return <PanelChart kind={isTimeKind(panel.kind) ? panel.kind : "line"} data={data} series={ps} fmt={fmt} syncKey={syncKey} className="h-full" />;
 }
 
 /** How a query panel's kind shows its result (ResultView falls back when the result can't). */
-const VIZ: Record<Panel["kind"], Viz> = { line: "line", area: "line", bar: "bar", stat: "number", logs: "rows", traces: "rows", heatmap: "heatmap", histogram: "histogram" };
+const VIZ: Record<Panel["kind"], Viz> = { line: "line", area: "line", bar: "bar", stacked: "stacked", step: "step", pie: "pie", table: "table", stat: "number", logs: "rows", traces: "rows", heatmap: "heatmap", histogram: "histogram" };
 
 function Empty({ children }: { children: ReactNode }) {
   return <div className="grid h-full place-items-center text-center text-2xs text-fg-subtle">{children}</div>;
-}
-
-/** A tiny sparkline under a stat (SVG, no axes). */
-function Spark({ points, color }: { points: [number, number][]; color: string }) {
-  if (points.length < 2) return <div className="h-6" />;
-  const xs = points.map((p) => p[0]);
-  const ys = points.map((p) => p[1]);
-  const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
-  const [y0, y1] = [Math.min(0, ...ys), Math.max(...ys)];
-  const path = points.map(([x, y], i) => `${i ? "L" : "M"}${((x - x0) / (x1 - x0 || 1)) * 100},${24 - ((y - y0) / (y1 - y0 || 1)) * 22}`).join(" ");
-  return (
-    <svg viewBox="0 0 100 24" preserveAspectRatio="none" className={cn("mt-1 h-6 w-full")} aria-hidden>
-      <path d={path} fill="none" stroke={color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
 }

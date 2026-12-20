@@ -23,6 +23,10 @@ export function panelKind(viz: Viz): Panel["kind"] {
     case "heatmap":
     case "histogram":
     case "bar":
+    case "stacked":
+    case "step":
+    case "pie":
+    case "table":
       return viz;
     case "number":
       return "stat";

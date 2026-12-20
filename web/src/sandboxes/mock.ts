@@ -144,6 +144,8 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
         metadata: body.metadata,
         fromSnapshot: snap?.id,
         canCheckpoint: true,
+        deleteOnTimeout: !!body.deleteOnTimeout,
+        snapshotBeforeDelete: !!body.snapshotBeforeDelete,
         timeoutAt: ttl(body.timeoutSeconds),
         createdBy: "usr_mock",
         createdAt: now,

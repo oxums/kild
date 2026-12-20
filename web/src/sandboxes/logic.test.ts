@@ -5,7 +5,7 @@ import { addedLabel, can, clip, messageParts, minutesLabel, parseMinutes, pushHi
 import { fakeRun } from "./mock";
 
 const sb = (p: Partial<Sandbox>): Sandbox =>
-  ({ id: "sandbox_1", environmentId: "env_1", projectId: "prj_1", name: "a", image: "ubuntu", state: "running", backend: "c/gvisor", cpu: 1, memoryBytes: 1, network: "isolated", canCheckpoint: true, timeoutAt: "", createdAt: "", updatedAt: "", ...p }) as Sandbox;
+  ({ id: "sandbox_1", environmentId: "env_1", projectId: "prj_1", name: "a", image: "ubuntu", state: "running", backend: "c/gvisor", cpu: 1, memoryBytes: 1, network: "isolated", canCheckpoint: true, deleteOnTimeout: false, snapshotBeforeDelete: false, timeoutAt: "", createdAt: "", updatedAt: "", ...p }) as Sandbox;
 
 describe("sandboxes logic", () => {
   it("counts down", () => {

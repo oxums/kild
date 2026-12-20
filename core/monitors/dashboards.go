@@ -33,7 +33,7 @@ const GridColumns = 12
 type Panel struct {
 	ID        string `json:"id" doc:"Stable within the dashboard."`
 	Title     string `json:"title" maxLength:"120"`
-	Kind      string `json:"kind" enum:"line,area,bar,stat,logs,traces,heatmap,histogram" doc:"line, area and bar chart a series; stat shows the latest value; logs and traces list matching records; heatmap and histogram show a distribution (signal query with a histogram rollup)."`
+	Kind      string `json:"kind" enum:"line,area,bar,stacked,step,pie,table,stat,logs,traces,heatmap,histogram" doc:"line, area, bar, stacked (stacked area) and step chart a series over time; pie (a donut) and table break the series down by their labels; stat shows the latest value; logs and traces list matching records; heatmap and histogram show a distribution (signal query with a histogram rollup)."`
 	Signal    string `json:"signal" enum:"metrics,logs,traces,query" doc:"metrics: Query is a metric query. logs: Query is a log filter; charts count matching lines. traces: Query filters spans. query: Query is a telemetry query (the query language, D155)."`
 	Query     string `json:"query"`
 	Aggregate string `json:"aggregate,omitempty" enum:"sum,avg,max,min,none" doc:"metrics: how series are combined per step (by GroupBy). Default sum."`

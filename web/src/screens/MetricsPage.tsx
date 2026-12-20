@@ -4,7 +4,8 @@
 // the same LogView as a deployment's (search, levels, time, share).
 // shortcut: one service at a time; a merged all-services view needs a cross-resource log query API.
 import { useQueryClient } from "@tanstack/react-query";
-import { ChartSpline, Cpu, EyeOff, MemoryStick, Network, RefreshCw, ScrollText, SlidersHorizontal } from "lucide-react";
+import { AreaChart, BarChart3, ChartSpline, Cpu, EyeOff, LineChart, MemoryStick, Network, RefreshCw, ScrollText, SlidersHorizontal } from "lucide-react";
+import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import type uPlot from "uplot";
 import { api } from "@/api/api";
@@ -16,7 +17,10 @@ import { SpinnerScan } from "@/ui/spinners";
 import type { Resource } from "@/api/types";
 import { cpuSeries, memSeries, netSeries, RANGES, useMetricSeries, type Range } from "@/panel/MetricsTab";
 import { ResourceIcon } from "@/panel/ResourceIcon";
-import { TimeChart } from "@/panel/TimeChart";
+import { TimeChart, type ChartStyle } from "@/panel/TimeChart";
+import { ChartStep } from "@/dashboards/Breakdown";
+import { useReduce, useSpring } from "@/lib/motion";
+import { openContextMenu } from "@/ui/context-menu";
 import { getSetting, useSetting } from "@/settings/store";
 import { EmptyState } from "@/ui/empty-state";
 import { Segmented } from "@/ui/segmented";
@@ -37,18 +41,26 @@ const CHARTS: { id: Chart; label: string; icon: typeof Cpu }[] = [
   { id: "net", label: "Network", icon: Network },
 ];
 
-/** What the page shows, per environment, kept in this browser: hidden services (new ones show) and each card's charts. */
+const STYLES: { id: ChartStyle; label: string; icon: typeof Cpu }[] = [
+  { id: "area", label: "Area", icon: AreaChart },
+  { id: "line", label: "Line", icon: LineChart },
+  { id: "step", label: "Step", icon: ChartStep },
+  { id: "bar", label: "Bars", icon: BarChart3 },
+];
+
+/** What the page shows, per environment, kept in this browser: hidden services (new ones show), each card's charts and how they are drawn. */
 interface Prefs {
   hidden: string[];
   charts: Record<string, Chart[]>;
+  style: Record<string, ChartStyle>;
 }
 const prefsKey = (envId: string) => `kild.metrics.${envId}`;
 function readPrefs(envId: string): Prefs {
   try {
     const v = JSON.parse(localStorage.getItem(prefsKey(envId)) ?? "") as Partial<Prefs>;
-    return { hidden: v.hidden ?? [], charts: v.charts ?? {} };
+    return { hidden: v.hidden ?? [], charts: v.charts ?? {}, style: v.style ?? {} };
   } catch {
-    return { hidden: [], charts: {} };
+    return { hidden: [], charts: {}, style: {} };
   }
 }
 function usePrefs(envId: string) {
@@ -90,6 +102,7 @@ export function MetricsPage({
   const initial = useSetting("ui.metrics.default_range");
   const [range, setRange] = useState<Range>(initial);
   const resources = (view?.resources ?? []).filter((r) => r.kind !== "volume");
+  const defaultStyle = useSetting("ui.metrics.chart_style");
   const [prefs, setPrefs] = usePrefs(envId);
   const shown = resources.filter((r) => !prefs.hidden.includes(r.id));
   const serviceMenu: MenuEntry[] = [
@@ -187,6 +200,8 @@ export function MetricsPage({
               envId={envId}
               charts={prefs.charts[r.id] ?? CHARTS.map((c) => c.id)}
               onCharts={(c) => setPrefs((p) => ({ ...p, charts: { ...p.charts, [r.id]: c } }))}
+              style={prefs.style[r.id] ?? defaultStyle}
+              onStyle={(st) => setPrefs((p) => ({ ...p, style: { ...p.style, [r.id]: st } }))}
               onHide={() => setPrefs((p) => ({ ...p, hidden: [...p.hidden, r.id] }))}
             />
           ))}
@@ -203,6 +218,8 @@ function ResourceCharts({
   envId,
   charts,
   onCharts,
+  style,
+  onStyle,
   onHide,
 }: {
   r: Resource;
@@ -210,8 +227,12 @@ function ResourceCharts({
   envId: string;
   charts: Chart[];
   onCharts(c: Chart[]): void;
+  style: ChartStyle;
+  onStyle(s: ChartStyle): void;
   onHide(): void;
 }) {
+  const spring = useSpring("snappy");
+  const reduce = useReduce();
   const height = useSetting("ui.metrics.page_chart_height");
   const { series } = useMetricSeries(r.id, range);
   const key = `page-${envId}`;
@@ -231,10 +252,14 @@ function ResourceCharts({
       }),
     ),
     { kind: "separator" },
+    { kind: "label", label: "Draw as" },
+    ...STYLES.map((st): MenuEntry => ({ kind: "item", label: st.label, icon: st.icon, checked: style === st.id, onSelect: () => onStyle(st.id) })),
+    { kind: "separator" },
     { kind: "item", label: "Hide from this page", icon: EyeOff, onSelect: onHide },
   ];
   return (
-    <article className="flex flex-col gap-3 rounded-lg bg-surface p-4 shadow-[0_0_0_1px_var(--color-line)]">
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the menu is a shortcut; every entry is also in the card's menu button
+    <article onContextMenu={(e) => openContextMenu(e, menu)} className="flex flex-col gap-3 rounded-lg bg-surface p-4 shadow-[0_0_0_1px_var(--color-line)]">
       <header className="flex items-center gap-2">
         <h2 className="flex min-w-0 flex-1 items-center gap-2 font-display text-[15px] font-semibold">
           <ResourceIcon icon={r.icon} size={18} name={r.name} />
@@ -247,11 +272,12 @@ function ResourceCharts({
         />
       </header>
       {series ? (
-        <div className="grid gap-3" style={cols}>
-          {charts.includes("cpu") && <TimeChart title="CPU" data={[series.t, series.cpu] as uPlot.AlignedData} series={cpuSeries} height={height} syncKey={key} compact />}
-          {charts.includes("mem") && <TimeChart title="Memory" data={[series.t, series.mem] as uPlot.AlignedData} series={memSeries} height={height} syncKey={key} compact />}
-          {charts.includes("net") && <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={key} compact />}
-        </div>
+        // keyed by style: a new style settles in with a spring; the card keeps its height
+        <motion.div key={style} initial={reduce ? false : { opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} transition={spring} className="grid gap-3" style={cols}>
+          {charts.includes("cpu") && <TimeChart title="CPU" data={[series.t, series.cpu] as uPlot.AlignedData} series={cpuSeries} height={height} syncKey={key} compact style={style} />}
+          {charts.includes("mem") && <TimeChart title="Memory" data={[series.t, series.mem] as uPlot.AlignedData} series={memSeries} height={height} syncKey={key} compact style={style} />}
+          {charts.includes("net") && <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={key} compact style={style} />}
+        </motion.div>
       ) : (
         <div className="grid gap-3" style={{ ...cols, height: height + 24 }}>
           {on.map((c) => (

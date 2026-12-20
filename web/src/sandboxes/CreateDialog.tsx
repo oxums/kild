@@ -13,6 +13,7 @@ import { DropdownMenu } from "@/ui/dropdown";
 import { Field, Input } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
+import { Switch } from "@/ui/switch";
 import { sandboxesApi, type Sandbox, type SandboxCreate, type SandboxSnapshot } from "./api";
 import { putSandbox, useSandboxDefaults } from "./queries";
 
@@ -50,6 +51,8 @@ export function CreateDialog({
   const [mem, setMem] = useState("0");
   const [network, setNetwork] = useState<Net>("default");
   const [minutes, setMinutes] = useState("");
+  const [delOnTimeout, setDelOnTimeout] = useState(false);
+  const [snapFirst, setSnapFirst] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [seenFrom, setSeenFrom] = useState(from);
   const d = useSandboxDefaults(envId, open).data;
@@ -80,6 +83,8 @@ export function CreateDialog({
       memoryBytes: Number(mem) || undefined,
       network: network === "default" ? undefined : network,
       timeoutSeconds: Number(minutes) > 0 ? Math.round(Number(minutes) * 60) : undefined,
+      deleteOnTimeout: delOnTimeout || undefined,
+      snapshotBeforeDelete: snapFirst || undefined,
     };
     if (source === "snapshot" && !snap) return setError("Pick a snapshot to start from, or start from an image.");
     try {
@@ -223,6 +228,8 @@ export function CreateDialog({
             <Input type="number" min={1} value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder={String(d ? Math.round(d.timeoutSeconds / 60) : 60)} />
           </Field>
         </div>
+        <Toggle label="Delete at timeout" hint="Instead of what sandbox.timeout_action says (pause, by default)." checked={delOnTimeout} onChange={setDelOnTimeout} />
+        <Toggle label="Snapshot before deleting" hint="When its timeout deletes it, save a snapshot first. Needs a backend that checkpoints (c/gvisor)." checked={snapFirst} onChange={setSnapFirst} />
         {/* One line kept for the error: showing it never moves the form. */}
         <div role="alert" className="min-h-4 text-2xs leading-4 text-pretty text-danger">
           {error}
@@ -230,5 +237,17 @@ export function CreateDialog({
         <button type="submit" hidden aria-label="Create" />
       </form>
     </Dialog>
+  );
+}
+
+function Toggle({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange(v: boolean): void }) {
+  return (
+    <div className="flex items-center justify-between gap-4 text-[13px]">
+      <span>
+        {label}
+        <span className="block text-2xs text-pretty text-fg-subtle">{hint}</span>
+      </span>
+      <Switch checked={checked} onCheckedChange={onChange} aria-label={label} />
+    </div>
   );
 }

@@ -107,9 +107,10 @@ func init() {
 	var name, image string
 	var cpu float64
 	var mem, timeout string
+	var delOnTimeout, snapBeforeDelete bool
 	create := &cobra.Command{
 		Use: "create", Aliases: []string{"new"}, Short: "Start a sandbox and wait until it runs",
-		Example: "  kild sandbox create\n  kild sandbox create --image node:22 --name build --cpu 2 --memory 4GB --lifetime 2h", Args: cobra.NoArgs,
+		Example: "  kild sandbox create\n  kild sandbox create --image node:22 --name build --cpu 2 --memory 4GB --lifetime 2h\n  kild sandbox create --lifetime 1h --delete-on-timeout --snapshot-before-delete", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			s, err := newScope(cmd)
 			if err != nil {
@@ -119,7 +120,7 @@ func init() {
 			if err != nil {
 				return err
 			}
-			body := map[string]any{"name": name, "image": image, "cpu": cpu}
+			body := map[string]any{"name": name, "image": image, "cpu": cpu, "deleteOnTimeout": delOnTimeout, "snapshotBeforeDelete": snapBeforeDelete}
 			if mem != "" {
 				n, err := parseSize(mem)
 				if err != nil {
@@ -158,6 +159,8 @@ func init() {
 	f.Float64Var(&cpu, "cpu", 0, "vCPUs (default: sandbox.cpu.default)")
 	f.StringVar(&mem, "memory", "", "memory, e.g. 2GB (default: sandbox.memory.default)")
 	f.StringVar(&timeout, "lifetime", "", "how long it lives before it pauses or goes, e.g. 30m (default: sandbox.timeout)")
+	f.BoolVar(&delOnTimeout, "delete-on-timeout", false, "delete it when its lifetime runs out, whatever sandbox.timeout_action says")
+	f.BoolVar(&snapBeforeDelete, "snapshot-before-delete", false, "when its lifetime deletes it, save a snapshot first (needs a backend that checkpoints)")
 	sb.AddCommand(verb(create))
 
 	var execTimeout time.Duration

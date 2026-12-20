@@ -360,3 +360,29 @@ func TestForgetWhenTheBackendCannotDelete(t *testing.T) {
 		t.Fatalf("Forget on a healthy backend: left %q, err %v", left, err)
 	}
 }
+
+func TestDeleteOnTimeout(t *testing.T) {
+	w := newWorld(t)
+	ctx := w.ctx
+	// sandbox.timeout_action stays pause: the flags win for these sandboxes only.
+	plain, err := w.m.Create(ctx, w.env, "usr_test", sandbox.SandboxCreate{DeleteOnTimeout: true}, true)
+	must(t, err)
+	saved, err := w.m.Create(ctx, w.env, "usr_test", sandbox.SandboxCreate{Name: "keep", DeleteOnTimeout: true, SnapshotBeforeDelete: true}, true)
+	must(t, err)
+	if !saved.DeleteOnTimeout || !saved.SnapshotBeforeDelete {
+		t.Fatalf("flags not returned: %+v", saved)
+	}
+	w.now = w.now.Add(21 * time.Minute)
+	w.m.Reap(ctx)
+	var pe *sandbox.Problem
+	for _, id := range []string{plain.ID, saved.ID} {
+		if _, err := w.m.Get(ctx, id); !errors.As(err, &pe) || pe.Status != 404 {
+			t.Fatalf("%s after its timeout: %v, want deleted", id, err)
+		}
+	}
+	snaps, err := w.m.Snapshots(ctx, w.env.ID)
+	must(t, err)
+	if len(snaps) != 1 || snaps[0].SandboxID != saved.ID {
+		t.Fatalf("snapshots: %+v, want one of %s", snaps, saved.ID)
+	}
+}

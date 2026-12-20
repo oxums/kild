@@ -7,7 +7,7 @@
 // Duplicate to edit.
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { AreaChart, ArrowLeft, BarChart3, ChartColumnBig, Copy, Ellipsis, Grid3x3, Hash, LayoutDashboard, LineChart, Link2, Lock, Move, Pencil, Plus, RotateCw, ScrollText, Share2, Trash2, Waypoints } from "lucide-react";
+import { ArrowLeft, Copy, Ellipsis, LayoutDashboard, Link2, Lock, Move, Pencil, Plus, RotateCw, Shapes, Share2, Trash2 } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { setAppContext } from "@/app/context";
@@ -31,7 +31,8 @@ import { Select } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 import { COLS, firstFree, moveTo } from "./grid";
-import { newPanel, RANGES } from "./logic";
+import { KIND_LABEL, kindIcon } from "./kinds";
+import { newPanel, RANGES, switchKinds } from "./logic";
 import { NameDialog } from "./NameDialog";
 import { PanelBody } from "./Panel";
 import { PanelEditor } from "./PanelEditor";
@@ -40,8 +41,6 @@ import type { Dashboard, DashRange, Panel, PanelKind } from "./types";
 
 const GAP = 12;
 
-const kindIcon: Record<PanelKind, typeof LineChart> = { line: LineChart, area: AreaChart, bar: BarChart3, stat: Hash, logs: ScrollText, traces: Waypoints, heatmap: Grid3x3, histogram: ChartColumnBig };
-export const KIND_LABEL: Record<PanelKind, string> = { line: "Line chart", area: "Area chart", bar: "Bar chart", stat: "Stat", logs: "Logs", traces: "Traces", heatmap: "Heatmap", histogram: "Histogram" };
 
 const refreshLabel = (s: number) => (s === 0 ? "Off" : s < 60 ? `${s}s` : `${Math.round(s / 60)}m`);
 
@@ -335,6 +334,17 @@ function Grid({
           { kind: "item", label: "Half width", onSelect: () => nudge(p, { w: COLS / 2 }) },
         ],
       },
+      ...(switchKinds(p.kind).length
+        ? ([
+            {
+              kind: "submenu",
+              label: "Show as",
+              icon: Shapes,
+              disabled: ro,
+              items: switchKinds(p.kind).map((k): MenuEntry => ({ kind: "item", label: KIND_LABEL[k], icon: kindIcon[k], checked: p.kind === k, onSelect: () => onLayout(panels.map((x) => (x.id === p.id ? { ...x, kind: k } : x))) })),
+            },
+          ] satisfies MenuEntry[])
+        : []),
       { kind: "separator" },
       { kind: "item", label: "Copy query", icon: Copy, disabled: p.query ? false : "This panel has no query", onSelect: () => void copy(p.query, "the query") },
       { kind: "separator" },
@@ -381,7 +391,10 @@ function Grid({
                 <DropdownMenu align="end" entries={menu(p)} trigger={<IconButton label={`Panel actions: ${p.title}`} icon={Ellipsis} size="icon-sm" className="-my-1" />} />
               </span>
             </header>
-            <div className={cn("min-h-0 flex-1", editing && "pointer-events-none")}>{render(p)}</div>
+            {/* keyed by kind: switching from "Show as" settles in with a spring instead of popping */}
+            <motion.div key={p.kind} initial={reduce ? false : { opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} transition={spring} className={cn("min-h-0 flex-1", editing && "pointer-events-none")}>
+              {render(p)}
+            </motion.div>
             {editing && (
               // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Shift+arrows on the focused panel resize from the keyboard
               <span

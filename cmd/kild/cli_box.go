@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/http"
@@ -49,8 +50,9 @@ The image is any registry image (python:3.13, ghcr.io/org/img), or a bare word n
 of the sandbox presets (ubuntu, alpine, ai-debian, build-debian: sandbox.image.presets and
 sandbox.image.more_presets); a bare word that names no preset is a registry image. No image:
 the server's sandbox.image. It goes in the attached directory's environment, or
---env, or your first environment that isn't protected. It keeps running after you leave
-until its timeout (sandbox.timeout); --rm deletes it when you leave.`,
+--env, or your first environment that isn't protected. It is named box-<6 characters> and
+keeps running after you leave until its timeout (sandbox.timeout), which deletes it with no
+snapshot; --rm deletes it when you leave.`,
 		Example: `  kild box
   kild box ubuntu
   kild box ai-debian
@@ -83,7 +85,7 @@ func runBox(cmd *cobra.Command, image, envArg string, rm bool) error {
 	}
 	sp := stderr.spin("box", "Creating a sandbox in "+envName+"…")
 	var sb boxSandbox
-	if err := c.do(ctx, http.MethodPost, "/v1/environments/"+url.PathEscape(envID)+"/sandboxes", url.Values{"wait": {"false"}}, map[string]string{"image": image}, &sb); err != nil {
+	if err := c.do(ctx, http.MethodPost, "/v1/environments/"+url.PathEscape(envID)+"/sandboxes", url.Values{"wait": {"false"}}, map[string]any{"image": image, "name": boxName(), "deleteOnTimeout": true}, &sb); err != nil {
 		sp.end(gFail, "")
 		return err
 	}
@@ -128,7 +130,7 @@ func runBox(cmd *cobra.Command, image, envArg string, rm bool) error {
 			stderr.step("box", gOK, "Deleted "+sb.ID)
 		}
 	} else if err == nil {
-		stderr.note("box", "Still running until its timeout. Back in: "+stderr.paint(rAccent, "kild shell "+sb.ID))
+		stderr.note("box", "Still running until its timeout deletes it. Back in: "+stderr.paint(rAccent, "kild shell "+sb.ID))
 	}
 	if err != nil {
 		return err
@@ -227,3 +229,6 @@ func boxProgress(sb *boxSandbox) string {
 	}
 	return s
 }
+
+// boxName is box- and 6 random characters, so boxes stand out in the sandbox list.
+func boxName() string { return "box-" + strings.ToLower(rand.Text()[:6]) }

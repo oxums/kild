@@ -200,6 +200,8 @@ export interface SettingValues {
   "ui.components.agent_poll": number;
   "ui.components.usage_preview": number;
   "ui.danger.skip_confirm": boolean;
+  "ui.dashboards.donut_slices": number;
+  "ui.dashboards.donut_thickness": number;
   "ui.dashboards.list_limit": number;
   "ui.dashboards.palette": string;
   "ui.dashboards.refresh_presets": string;
@@ -348,6 +350,7 @@ export interface SettingValues {
   "ui.menu.submenu_delay": number;
   "ui.menu.typeahead": number;
   "ui.metrics.chart_height": number;
+  "ui.metrics.chart_style": "area" | "line" | "step" | "bar";
   "ui.metrics.cursor_sync": boolean;
   "ui.metrics.default_range": "15m" | "1h" | "6h" | "24h" | "7d";
   "ui.metrics.live_tail": boolean;
@@ -3436,6 +3439,36 @@ export const settingDefs: readonly SettingDef[] = [
     "dangerous": true
   },
   {
+    "key": "ui.dashboards.donut_slices",
+    "kind": "int",
+    "default": 6,
+    "title": "Donut slices",
+    "description": "Most slices a donut panel draws, the largest first; the rest merge into one Other slice.",
+    "group": "dashboards",
+    "scopes": [
+      "user"
+    ],
+    "min": 2,
+    "max": 12,
+    "client": true
+  },
+  {
+    "key": "ui.dashboards.donut_thickness",
+    "kind": "int",
+    "default": 28,
+    "title": "Donut ring thickness",
+    "description": "How thick a donut panel's ring is, as a share of its radius.",
+    "group": "dashboards",
+    "scopes": [
+      "user"
+    ],
+    "min": 10,
+    "max": 60,
+    "unit": "%",
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.dashboards.list_limit",
     "kind": "int",
     "default": 30,
@@ -5618,6 +5651,24 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 60,
     "max": 480,
     "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.metrics.chart_style",
+    "kind": "enum",
+    "default": "area",
+    "title": "Metrics page charts",
+    "description": "How the Metrics page draws a service's charts until you pick a style for that service from its menu: area, line, step or bars.",
+    "group": "ui.metrics",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "area",
+      "line",
+      "step",
+      "bar"
+    ],
     "client": true
   },
   {

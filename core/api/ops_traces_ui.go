@@ -42,6 +42,12 @@ var (
 		config.Range(5, 200))...)
 	_ = config.NewString("ui.dashboards.palette", "blue=#4d94f5, orange=#f2a65a, purple=#a372f6, green=#b5e461, pink=#f472b6, yellow=#f5c451, teal=#3fb8ad, red=#f26b6b", obsUI("dashboards",
 		config.Desc("Chart colours", "Series colours in the order they are assigned, as name=#hex, comma-separated. Red is never assigned automatically: it means errors."), config.IsAdvanced())...)
+	_ = config.NewInt("ui.dashboards.donut_slices", 6, obsUI("dashboards",
+		config.Desc("Donut slices", "Most slices a donut panel draws, the largest first; the rest merge into one Other slice."),
+		config.Range(2, 12))...)
+	_ = config.NewInt("ui.dashboards.donut_thickness", 28, obsUI("dashboards",
+		config.Desc("Donut ring thickness", "How thick a donut panel's ring is, as a share of its radius."),
+		config.Range(10, 60), config.UnitOf("%"), config.IsAdvanced())...)
 	_ = config.NewInt("ui.monitors.history_page", 50, obsUI("monitors",
 		config.Desc("History per page", "How many alert history entries load at a time."),
 		config.Range(10, 500), config.IsAdvanced())...)

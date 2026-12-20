@@ -1,12 +1,13 @@
 // One query result, drawn the way the visualisation switcher says: series as
-// line, bar or numbers; a histogram as a heatmap with percentile lines, as
+// line, bar, stacked area, step, a donut, a table or numbers; a histogram as a heatmap with percentile lines, as
 // bars, as lines (p50 p99 avg…), or as the stats row; events as rows.
-import { BarChart3, ChartLine, Grid3x3, Hash, Rows3, ChartColumn } from "lucide-react";
+import { BarChart3, ChartLine, ChartPie, Grid3x3, Hash, Layers, Rows3, ChartColumn, Table2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type uPlot from "uplot";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
-import { align, seriesColor, zeroGrid } from "@/dashboards/logic";
+import { ChartStep, Donut, SeriesTable } from "@/dashboards/Breakdown";
+import { align, seriesColor, summarize, zeroGrid } from "@/dashboards/logic";
 import { PanelChart } from "@/dashboards/PanelChart";
 import { useSetting } from "@/settings/store";
 import { useObsSetting } from "@/traces/settings";
@@ -15,22 +16,26 @@ import type { QueryResult } from "./api";
 import { bars, fmtUnit, heatGrid, line, LINE_KEYS, type LineKey } from "./heat";
 import { Heatmap, HistogramBars } from "./Heatmap";
 
-export type Viz = "line" | "bar" | "number" | "heatmap" | "histogram" | "rows";
+export type Viz = "line" | "bar" | "stacked" | "step" | "pie" | "table" | "number" | "heatmap" | "histogram" | "rows";
 
 const VIZ: Record<Viz, { label: string; icon: SegmentedItem<Viz>["icon"] }> = {
   heatmap: { label: "Heatmap", icon: Grid3x3 },
   histogram: { label: "Histogram", icon: ChartColumn },
   line: { label: "Line", icon: ChartLine },
   bar: { label: "Bar", icon: BarChart3 },
+  stacked: { label: "Stacked", icon: Layers },
+  step: { label: "Step", icon: ChartStep },
+  pie: { label: "Donut", icon: ChartPie },
+  table: { label: "Table", icon: Table2 },
   number: { label: "Number", icon: Hash },
   rows: { label: "Rows", icon: Rows3 },
 };
 
-/** The views a result can take, the first being its default. */
+/** The views a result can take, the first being its default (core/assistant VizFor is the same table). */
 export function vizFor(kind: QueryResult["kind"] | undefined): Viz[] {
   if (kind === "histogram") return ["heatmap", "histogram", "line", "number"];
   if (kind === "rows" || kind === "traces" || kind === "spans") return ["rows"];
-  return ["line", "bar", "number"];
+  return ["line", "bar", "stacked", "step", "pie", "table", "number"];
 }
 
 export const vizItems = (kind: QueryResult["kind"] | undefined): SegmentedItem<Viz>[] => vizFor(kind).map((v) => ({ value: v, label: VIZ[v].label, icon: VIZ[v].icon }));
@@ -77,9 +82,13 @@ export function ResultView({
   }
   if (v === "rows") return <Rows r={r} names={names} height={height} />;
   if (v === "number") return <Numbers r={r} names={names} />;
-  const data = align(r.series, zeroGrid(r, zero)) as unknown as uPlot.AlignedData;
   const ps = r.series.map((s, i) => ({ label: labelText(s.labels, names), color: seriesColor(palette, undefined, i, r.series.length) }));
-  return <PanelChart kind={v === "bar" ? "bar" : "line"} data={data} series={ps} fmt={fmt} syncKey={syncKey} className="h-full" />;
+  if (v === "pie" || v === "table") {
+    const rows = summarize(r.series.map((s, i) => ({ ...ps[i]!, points: s.points })));
+    return v === "pie" ? <Donut rows={rows} unit={r.kind === "counter" && !r.unit ? "count" : r.unit} fmt={fmt} /> : <SeriesTable rows={rows} fmt={fmt} />;
+  }
+  const data = align(r.series, zeroGrid(r, zero)) as unknown as uPlot.AlignedData;
+  return <PanelChart kind={v === "bar" || v === "stacked" || v === "step" ? v : "line"} data={data} series={ps} fmt={fmt} syncKey={syncKey} className="h-full" />;
 }
 
 /** Count, avg, p50, p90, p99 and max of a histogram result. */

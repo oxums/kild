@@ -12,6 +12,9 @@ import { useSetting, useSettingReader } from "@/settings/store";
 import { tokenColor } from "@/theme/colors";
 import { useThemeVersion } from "@/theme/theme";
 
+/** How a TimeChart draws its series: soft gradient under a line, the bare line, steps, or bars. */
+export type ChartStyle = "area" | "line" | "step" | "bar";
+
 export interface ChartSeries {
   label: string;
   color: Extract<SettingKey, `ui.color.${string}`>;
@@ -45,6 +48,7 @@ export function TimeChart({
   syncKey,
   className,
   compact,
+  style = "area",
 }: {
   title: string;
   /** [times in ms, ...one array per series]. */
@@ -55,6 +59,8 @@ export function TimeChart({
   className?: string;
   /** Small multiples: values without labels, lighter axes. */
   compact?: boolean;
+  /** How the series are drawn (setting ui.metrics.chart_style). */
+  style?: ChartStyle;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const plot = useRef<uPlot | null>(null);
@@ -95,6 +101,9 @@ export function TimeChart({
       grid: { stroke: tokenColor("--color-line"), width: 1 },
       ticks: { show: false },
     };
+    // several series' bars sit side by side in each step (uPlot bars align -1 | 0 | 1)
+    const pathsFor = (i: number) =>
+      style === "step" ? uPlot.paths.stepped?.({ align: 1 }) : style === "bar" ? uPlot.paths.bars?.({ size: [series.length > 1 ? 0.4 : 0.7, 16], radius: 0.25, align: series.length > 1 ? (i ? 1 : -1) : 0 }) : undefined;
     const opts: uPlot.Options = {
       width: el.clientWidth,
       height,
@@ -113,14 +122,15 @@ export function TimeChart({
       ],
       series: [
         {},
-        ...series.map((s) => {
+        ...series.map((s, i) => {
           const c = tokenColor(tokenOf(s.color));
           return {
             label: s.label,
             stroke: c,
-            width: 1.5,
+            width: style === "bar" ? 0 : 1.5,
             points: { show: false },
-            fill: (u: uPlot) => {
+            paths: pathsFor(i),
+            fill: style === "line" ? undefined : style === "bar" ? alpha(c, "cc") : (u: uPlot) => {
               const g = u.ctx.createLinearGradient(0, u.bbox.top, 0, u.bbox.top + u.bbox.height);
               g.addColorStop(0, alpha(c, "38"));
               g.addColorStop(1, alpha(c, "00"));
@@ -142,7 +152,7 @@ export function TimeChart({
       plot.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- data flows through setData below
-  }, [height, sync, syncKey, colors, series.length, compact]);
+  }, [height, sync, syncKey, colors, series.length, compact, style]);
 
   useEffect(() => {
     plot.current?.setData(data);

@@ -62,7 +62,7 @@ func TestMergeAndWindow(t *testing.T) {
 	if *u.Percent != 97.91 {
 		t.Fatalf("percent over two observed days: %v", *u.Percent)
 	}
-	if Key("svc", "e/r") != Key("svc", "e/r") || Key("svc", "e/r") == Key("component", "e/r") || len(Key("svc", "x")) != 10 {
+	if k := Key("svc", "e/r"); k != Key("svc", "e/r") || Key("svc", "e/r") == Key("component", "e/r") || len(Key("svc", "x")) != 10 {
 		t.Fatal("keys are stable, kind-scoped, 10 hex characters")
 	}
 }

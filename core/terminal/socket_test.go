@@ -31,7 +31,7 @@ func TestExitAfterFinishBetweenReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }()
 	for {
 		_, b, err := conn.Read(ctx)
 		if err != nil {

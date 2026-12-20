@@ -143,7 +143,9 @@ func TestWatch(t *testing.T) {
 	}
 	time.Sleep(450 * time.Millisecond) // two more polls: the request must be gone, not applied again
 	cancel()
-	<-done
+	if err := <-done; err != context.Canceled {
+		t.Errorf("watch ended with %v, want context.Canceled", err)
+	}
 	if runs.Load() != 1 {
 		t.Errorf("applied %d times, want once", runs.Load())
 	}

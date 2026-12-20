@@ -1087,7 +1087,7 @@ question. --keep-token forgets it without revoking (the token stays valid).`,
 			if flagJSON {
 				return printJSON(map[string]string{"instance": c.name, "url": c.base.String()})
 			}
-			fmt.Fprintln(os.Stdout, c.base.String())
+			_, _ = fmt.Fprintln(os.Stdout, c.base.String())
 			if open {
 				if err := openLink(c.base.String()); err != nil {
 					stderr.step("", gInfo, "Couldn't open a browser here ("+err.Error()+"): open the address yourself.")

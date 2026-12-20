@@ -273,7 +273,8 @@ func view(p *Page, o Options) pageView {
 			gv.Rollup = Label(gv.Worst)
 		}
 		calm := gv.Worst == Operational
-		gv.Open = !(calm && (o.CollapseGroups == "operational" || o.CollapseGroups == "platform" && g.Name == "Platform"))
+		collapse := o.CollapseGroups == "operational" || o.CollapseGroups == "platform" && g.Name == "Platform"
+		gv.Open = !calm || !collapse
 		gv.Rev = rev(gv.Name, gv.Rollup, fmt.Sprint(gv.Open), strings.Join(keys, ","))
 		revs = append(revs, gv.Rev)
 		v.Groups = append(v.Groups, gv)

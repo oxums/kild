@@ -203,7 +203,7 @@ func boxImage(ctx context.Context, c *apiClient, envID, image string) (string, e
 // boxSlug lower-cases s and joins its words with dashes: "AI · Debian" is "ai-debian".
 func boxSlug(s string) string {
 	return strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9')
 	}), "-")
 }
 

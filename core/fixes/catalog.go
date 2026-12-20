@@ -14,7 +14,6 @@ var (
 	host         = initsys.Host()
 	restartKild  = host.Restart("kild")
 	restartAgent = host.Restart("kild-agent")
-	agentLogs    = host.Logs("kild-agent", 100)
 	_, agentEnv  = host.SetEnv("kild-agent", "HTTPS_PROXY=http://<proxy>:<port>")
 )
 

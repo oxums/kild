@@ -29,9 +29,14 @@ const (
 	Degraded      Health = "degraded"
 	PartialOutage Health = "partial_outage"
 	MajorOutage   Health = "major_outage"
+	// Maintenance: a maintenance window that lists the item is in progress.
+	Maintenance Health = "maintenance"
+	// Paused: the owner paused the service on purpose. It does not count
+	// against uptime and never raises the overall verdict.
+	Paused Health = "paused"
 )
 
-var rank = map[Health]int{Operational: 0, Degraded: 1, PartialOutage: 2, MajorOutage: 3}
+var rank = map[Health]int{Operational: 0, Paused: 0, Maintenance: 0, Degraded: 1, PartialOutage: 2, MajorOutage: 3}
 
 // Incident statuses and impacts.
 const (
@@ -43,9 +48,13 @@ const (
 
 // Item is one row on the page.
 type Item struct {
-	Name   string `json:"name"`
-	Group  string `json:"group" doc:"Components, or the service's project and environment."`
-	Health Health `json:"health" enum:"operational,degraded,partial_outage,major_outage"`
+	Key     string   `json:"key" doc:"Stable and opaque: survives renames, hides internal ids."`
+	Name    string   `json:"name"`
+	Group   string   `json:"group" doc:"Platform, or the service's project and environment."`
+	Kind    string   `json:"kind" enum:"service,database,component"`
+	Health  Health   `json:"health" enum:"operational,degraded,partial_outage,major_outage,maintenance,paused" doc:"maintenance and paused were added later: tolerate values you do not know."`
+	Uptime  *Uptime  `json:"uptime,omitempty" doc:"Omitted when statuspage.page.uptime is off."`
+	History *History `json:"history,omitempty" doc:"Omitted when statuspage.page.uptime is off."`
 }
 
 // Update is one note on an incident's timeline.
@@ -68,12 +77,16 @@ type Incident struct {
 
 // Page is everything the public page shows.
 type Page struct {
-	Title     string     `json:"title"`
-	Overall   Health     `json:"overall" enum:"operational,degraded,partial_outage,major_outage"`
-	Summary   string     `json:"summary" doc:"One line for the banner."`
-	Incidents []Incident `json:"incidents" doc:"Open ones first, then resolved ones within statuspage.page.history_days."`
-	Items     []Item     `json:"items"`
-	UpdatedAt time.Time  `json:"updatedAt"`
+	Schema         int        `json:"schema" doc:"2: items carry key, kind, uptime and history."`
+	Title          string     `json:"title"`
+	Description    string     `json:"description"`
+	Timezone       string     `json:"timezone" doc:"The zone day bars are cut in (statuspage.page.timezone)."`
+	RefreshSeconds int        `json:"refreshSeconds" doc:"How often polling is worth it."`
+	Overall        Health     `json:"overall" enum:"operational,degraded,partial_outage,major_outage,maintenance,paused"`
+	Summary        string     `json:"summary" doc:"One line for the banner."`
+	Incidents      []Incident `json:"incidents" doc:"Open ones first, then resolved ones within statuspage.page.history_days."`
+	Items          []Item     `json:"items"`
+	UpdatedAt      time.Time  `json:"updatedAt"`
 }
 
 // Finish fills the overall verdict: the worst item, raised by open incidents' impact.
@@ -93,13 +106,32 @@ func (p *Page) Finish() {
 			worst = h
 		}
 	}
+	if worst == Operational {
+		for _, it := range p.Items {
+			if it.Health == Maintenance {
+				worst = Maintenance
+			}
+		}
+	}
 	p.Overall = worst
-	p.Summary = map[Health]string{
+	p.Summary = Headline(worst)
+}
+
+// Headline is the banner's words for an overall state.
+func Headline(h Health) string {
+	return map[Health]string{
 		Operational:   "All systems operational",
-		Degraded:      "Some systems are degraded",
+		Degraded:      "Some services are degraded",
 		PartialOutage: "Partial outage",
 		MajorOutage:   "Major outage",
-	}[worst]
+		Maintenance:   "Maintenance in progress",
+		Paused:        "All systems operational",
+	}[h]
+}
+
+// Label is the one-word status of a row.
+func Label(h Health) string {
+	return map[Health]string{Operational: "Operational", Degraded: "Degraded", PartialOutage: "Partial outage", MajorOutage: "Major outage", Maintenance: "Maintenance", Paused: "Paused"}[h]
 }
 
 // FromDeployment maps a service's newest deployment state to its health.
@@ -109,8 +141,10 @@ func FromDeployment(state string) (Health, bool) {
 		return Operational, true // the previous deployment serves until a new one is live
 	case "failed":
 		return Degraded, true // the new version failed; the old one may still serve
-	case "crashed", "paused": // paused: down on purpose, but down for visitors
+	case "crashed":
 		return MajorOutage, true
+	case "paused": // down on purpose: its own state, not an outage (the owner, D188)
+		return Paused, true
 	}
 	return "", false // removed: not shown
 }
@@ -135,10 +169,8 @@ func FromComponent(state string, enabled bool) (Health, bool) {
 var files embed.FS
 
 var page = template.Must(template.New("page.html").Funcs(template.FuncMap{
-	"label": func(h Health) string {
-		return map[Health]string{Operational: "Operational", Degraded: "Degraded", PartialOutage: "Partial outage", MajorOutage: "Major outage"}[h]
-	},
-	"when": func(t time.Time) string { return t.UTC().Format("Jan 2, 15:04 UTC") },
+	"label": Label,
+	"when":  func(t time.Time) string { return t.UTC().Format("Jan 2, 15:04 UTC") },
 }).ParseFS(files, "page.html"))
 
 // Render writes the HTML page; refresh is the auto-reload interval in seconds (0: none).

@@ -27,10 +27,14 @@ Anyone may read it while statuspage.page.enabled is on; while it is off it answe
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `description` | `string` | yes |  |
 | `incidents` | `Incident[]` | yes | Open ones first, then resolved ones within statuspage.page.history_days. |
 | `items` | `StatuspageItem[]` | yes |  |
-| `overall` | `"operational" \| "degraded" \| "partial_outage" \| "major_outage"` | yes |  |
+| `overall` | `"operational" \| "degraded" \| "partial_outage" \| "major_outage" \| "maintenance" \| "paused"` | yes |  |
+| `refreshSeconds` | `integer (int64)` | yes | How often polling is worth it. |
+| `schema` | `integer (int64)` | yes | 2: items carry key, kind, uptime and history. |
 | `summary` | `string` | yes | One line for the banner. |
+| `timezone` | `string` | yes | The zone day bars are cut in (statuspage.page.timezone). |
 | `title` | `string` | yes |  |
 | `updatedAt` | `string (date-time)` | yes |  |
 

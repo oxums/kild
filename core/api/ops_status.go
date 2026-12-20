@@ -55,6 +55,7 @@ type statusCache struct {
 	at   time.Time
 	page *statuspage.Page
 	sel  sync.Mutex // serialises read-modify-write of the selection record
+	up   uptimeState
 }
 
 func (s *Server) statusCache() *statusCache { return &s.statusPage }
@@ -114,7 +115,8 @@ func (s *Server) dropStatusCache() {
 }
 
 func (s *Server) buildStatusPage(ctx context.Context) (*statuspage.Page, error) {
-	p := &statuspage.Page{Title: setStatusTitle.Get(s.cfg, config.Instance), UpdatedAt: time.Now(), Incidents: []statuspage.Incident{}, Items: []statuspage.Item{}}
+	p := &statuspage.Page{Schema: 2, Title: setStatusTitle.Get(s.cfg, config.Instance), Timezone: s.statusZone().String(),
+		RefreshSeconds: setStatusRefresh.Get(s.cfg, config.Instance), UpdatedAt: time.Now(), Incidents: []statuspage.Incident{}, Items: []statuspage.Item{}}
 	all, err := s.incidents(ctx)
 	if err != nil {
 		return nil, err
@@ -125,16 +127,7 @@ func (s *Server) buildStatusPage(ctx context.Context) (*statuspage.Page, error) 
 			p.Incidents = append(p.Incidents, in)
 		}
 	}
-	if setStatusComponents.Get(s.cfg, config.Instance) && s.host != nil {
-		snaps := s.host.List()
-		sort.Slice(snaps, func(i, j int) bool { return snaps[i].Name < snaps[j].Name })
-		for _, c := range snaps {
-			if h, ok := statuspage.FromComponent(string(c.State), c.Enabled); ok && !strings.HasSuffix(c.Component, "/fake") {
-				p.Items = append(p.Items, statuspage.Item{Name: c.Name, Group: "Platform", Health: h})
-			}
-		}
-	}
-	cat, err := s.statusCatalog(ctx)
+	cat, err := s.statusCatalog(ctx) // four queries plus the selection record, whatever the size
 	if err != nil {
 		return nil, err
 	}
@@ -152,21 +145,33 @@ func (s *Server) buildStatusPage(ctx context.Context) (*statuspage.Page, error) 
 		if !e.Shown {
 			continue
 		}
-		var rows []statuspage.Item
 		for _, sv := range e.Services {
 			d := latest[e.ID][sv.ID]
 			if !sv.Shown || d == nil {
 				continue // hidden, or never deployed
 			}
 			if h, ok := statuspage.FromDeployment(string(d.State)); ok {
-				rows = append(rows, statuspage.Item{Name: sv.Name, Group: e.ProjectName + " · " + e.Name, Health: h})
+				p.Items = append(p.Items, statuspage.Item{Key: sv.Key, Name: sv.Name, Group: e.ProjectName + " · " + e.Name, Kind: sv.Kind, Health: h})
 			}
 		}
-		p.Items = append(p.Items, rows...)
+	}
+	// Kild's own components come last, under Platform (the owner, D188).
+	if setStatusComponents.Get(s.cfg, config.Instance) && s.host != nil {
+		snaps := s.host.List()
+		sort.Slice(snaps, func(i, j int) bool { return snaps[i].Name < snaps[j].Name })
+		for _, c := range snaps {
+			if h, ok := statuspage.FromComponent(string(c.State), c.Enabled); ok && !strings.HasSuffix(c.Component, "/fake") {
+				p.Items = append(p.Items, statuspage.Item{Key: statuspage.Key("component", c.Name), Name: c.Name, Group: platformGroup, Kind: "component", Health: h})
+			}
+		}
 	}
 	p.Finish()
+	s.attachUptime(p)
 	return p, nil
 }
+
+// platformGroup is the group of Kild's own components on the page.
+const platformGroup = "Platform"
 
 // incidents reads every incident, open ones first, then newest first.
 func (s *Server) incidents(ctx context.Context) ([]statuspage.Incident, error) {
@@ -415,6 +420,7 @@ type statusChoiceEnv struct {
 
 type statusChoiceService struct {
 	ID     string `json:"id"`
+	Key    string `json:"key" doc:"The item's key on the public page."`
 	Name   string `json:"name"`
 	Kind   string `json:"kind" enum:"service,database"`
 	Shown  bool   `json:"shown" doc:"Listed while its environment is shown."`
@@ -463,7 +469,7 @@ func (s *Server) statusCatalog(ctx context.Context) (*statusChoices, error) {
 			if r == nil || r.Kind != domain.KindService && r.Kind != domain.KindDatabase {
 				continue
 			}
-			ce.Services = append(ce.Services, statusChoiceService{ID: id, Name: r.Name, Kind: string(r.Kind), Shown: sel.ServiceShown(e.ID, id, newOn), Chosen: sel.Chosen(e.ID, id)})
+			ce.Services = append(ce.Services, statusChoiceService{ID: id, Key: statuspage.Key("service", statuspage.ServiceKey(e.ID, id)), Name: r.Name, Kind: string(r.Kind), Shown: sel.ServiceShown(e.ID, id, newOn), Chosen: sel.Chosen(e.ID, id)})
 		}
 		sort.Slice(ce.Services, func(i, j int) bool { return ce.Services[i].Name < ce.Services[j].Name })
 		out.Environments = append(out.Environments, ce)

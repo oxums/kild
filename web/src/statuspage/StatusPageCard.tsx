@@ -56,8 +56,20 @@ const ENABLED = "statuspage.page.enabled";
 const SECTIONS = {
   page: ["statuspage.page.title", "statuspage.page.path"],
   shown: ["statuspage.page.new_services", "statuspage.page.show_components"],
+  uptime: ["statuspage.page.uptime", "statuspage.page.uptime_days", "statuspage.page.timezone"],
   incidents: ["statuspage.page.history_days"],
-  advanced: ["statuspage.page.production_names", "statuspage.page.refresh_seconds", "statuspage.page.cache_ttl"],
+  advanced: [
+    "statuspage.page.production_names",
+    "statuspage.uptime.partial_weight",
+    "statuspage.uptime.partial_minutes",
+    "statuspage.uptime.major_minutes",
+    "statuspage.uptime.noise_seconds",
+    "statuspage.history.sample_interval",
+    "statuspage.history.flush_interval",
+    "statuspage.history.retention_days",
+    "statuspage.page.refresh_seconds",
+    "statuspage.page.cache_ttl",
+  ],
 } as const;
 /** Every setting this card edits (the GROUPS entry's covers). */
 export const STATUS_KEYS: readonly string[] = [ENABLED, ...Object.values(SECTIONS).flat()];
@@ -110,6 +122,8 @@ export function StatusPageCard({ row, focus }: { row: RowFor; focus?: ReadonlySe
         <ServicesRow onChoose={() => setChoosing(true)} on={on} />
         <div className="mx-4 h-px bg-line" />
         <Rows keys={SECTIONS.shown} row={row} focus={focus} />
+        <Heading>Uptime</Heading>
+        <Rows keys={SECTIONS.uptime} row={row} focus={focus} />
         <Heading
           action={
             <Button size="xs" variant="ghost" icon={Plus} onClick={() => setEditing("new")}>

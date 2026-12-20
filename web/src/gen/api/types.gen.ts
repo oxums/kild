@@ -2548,6 +2548,16 @@ export type DatabaseView = {
     version?: string;
 };
 
+export type DayDetail = {
+    date: string;
+    degradedSeconds: number;
+    maintenanceSeconds: number;
+    majorSeconds: number;
+    observedSeconds: number;
+    partialSeconds: number;
+    pausedSeconds: number;
+};
+
 export type DecideInBody = {
     /**
      * Required when the changes delete resources.
@@ -4921,6 +4931,21 @@ export type Hint = {
     why: string;
 };
 
+export type History = {
+    /**
+     * One letter per day: o no disruption, d minor, p significant, x severe, u paused, n no data.
+     */
+    days: string;
+    /**
+     * Only days that are not clean.
+     */
+    disruptions: Array<DayDetail> | null;
+    /**
+     * The first day, YYYY-MM-DD in the page's time zone.
+     */
+    start: string;
+};
+
 export type HistoryEntry = {
     /**
      * The author's name; empty for system changes.
@@ -7022,16 +7047,29 @@ export type PackageList = {
 };
 
 export type Page = {
+    description: string;
     /**
      * Open ones first, then resolved ones within statuspage.page.history_days.
      */
     incidents: Array<Incident> | null;
     items: Array<StatuspageItem> | null;
-    overall: 'operational' | 'degraded' | 'partial_outage' | 'major_outage';
+    overall: 'operational' | 'degraded' | 'partial_outage' | 'major_outage' | 'maintenance' | 'paused';
+    /**
+     * How often polling is worth it.
+     */
+    refreshSeconds: number;
+    /**
+     * 2: items carry key, kind, uptime and history.
+     */
+    schema: number;
     /**
      * One line for the banner.
      */
     summary: string;
+    /**
+     * The zone day bars are cut in (statuspage.page.timezone).
+     */
+    timezone: string;
     title: string;
     updatedAt: string;
 };
@@ -10709,6 +10747,10 @@ export type StatusChoiceService = {
      */
     chosen: boolean;
     id: string;
+    /**
+     * The item's key on the public page.
+     */
+    key: string;
     kind: 'service' | 'database';
     name: string;
     /**
@@ -10747,11 +10789,27 @@ export type StatusView = {
 
 export type StatuspageItem = {
     /**
-     * Components, or the service's project and environment.
+     * Platform, or the service's project and environment.
      */
     group: string;
-    health: 'operational' | 'degraded' | 'partial_outage' | 'major_outage';
+    /**
+     * maintenance and paused were added later: tolerate values you do not know.
+     */
+    health: 'operational' | 'degraded' | 'partial_outage' | 'major_outage' | 'maintenance' | 'paused';
+    /**
+     * Omitted when statuspage.page.uptime is off.
+     */
+    history?: History;
+    /**
+     * Stable and opaque: survives renames, hides internal ids.
+     */
+    key: string;
+    kind: 'service' | 'database' | 'component';
     name: string;
+    /**
+     * Omitted when statuspage.page.uptime is off.
+     */
+    uptime?: Uptime;
 };
 
 export type Step = {
@@ -12170,6 +12228,21 @@ export type UpstreamInBody = {
      * The upstream's name, typed by the user.
      */
     confirm: string;
+};
+
+export type Uptime = {
+    /**
+     * The window: statuspage.page.uptime_days.
+     */
+    days: number;
+    /**
+     * Days in the window with data.
+     */
+    observedDays: number;
+    /**
+     * Floored to two decimals; null with no data.
+     */
+    percent: number | null;
 };
 
 export type Usage = {

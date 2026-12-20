@@ -9,6 +9,51 @@ sidebar:
 
 ## statuspage.page
 
+### `statuspage.history.flush_interval`
+
+**Uptime write interval** · _advanced_
+
+How often the counts are saved. A crash loses at most this much, shown as no data.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300000` |
+| Unit | ms |
+| Range | 60000 – 3.6e+06 |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_HISTORY_FLUSH_INTERVAL` |
+
+### `statuspage.history.retention_days`
+
+**Uptime history kept** · _advanced_
+
+Day records older than this are deleted once a day.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `400` |
+| Unit | days |
+| Range | 30 – 3650 |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_HISTORY_RETENTION_DAYS` |
+
+### `statuspage.history.sample_interval`
+
+**Uptime sample interval** · _advanced_
+
+How often the server records each item's state. Shorter catches briefer blips; a gap over two intervals counts as no data.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 15000 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_HISTORY_SAMPLE_INTERVAL` |
+
 ### `statuspage.page.cache_ttl`
 
 **Cache** · _advanced_
@@ -119,6 +164,19 @@ List the instance's running components (sources, builders, storage…) under Pla
 | Scopes | instance |
 | Environment | `KILD_STATUSPAGE_PAGE_SHOW_COMPONENTS` |
 
+### `statuspage.page.timezone`
+
+**Time zone**
+
+Where a day starts for the uptime bars, and the times shown to visitors without JavaScript (others see their own zone). An IANA name such as UTC or Europe/Rome.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"UTC"` |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_PAGE_TIMEZONE` |
+
 ### `statuspage.page.title`
 
 **Title**
@@ -131,4 +189,92 @@ The heading of the page and its browser tab.
 | Default | `"Status"` |
 | Scopes | instance |
 | Environment | `KILD_STATUSPAGE_PAGE_TITLE` |
+
+### `statuspage.page.uptime`
+
+**Uptime**
+
+What each row shows: day bars and the uptime percent, bars only, or neither (the status word only).
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"bars_percent"` |
+| Options | `bars_percent`, `bars`, `off` |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_PAGE_UPTIME` |
+
+### `statuspage.page.uptime_days`
+
+**Uptime days**
+
+Days of bars per row. Narrow screens show the last 60 or 30. Over 90 a bar gets too thin to point at.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `90` |
+| Unit | days |
+| Range | 7 – 90 |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_PAGE_UPTIME_DAYS` |
+
+### `statuspage.uptime.major_minutes`
+
+**Red day** · _advanced_
+
+Weighted minutes of downtime that colour a day red.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `60` |
+| Unit | min |
+| Range | 1 – 1440 |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_UPTIME_MAJOR_MINUTES` |
+
+### `statuspage.uptime.noise_seconds`
+
+**Ignore blips under** · _advanced_
+
+Disruption shorter than this leaves the day green, so one sample caught mid-deploy does not stain it.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `120` |
+| Unit | s |
+| Range | 0 – 3600 |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_UPTIME_NOISE_SECONDS` |
+
+### `statuspage.uptime.partial_minutes`
+
+**Orange day** · _advanced_
+
+Weighted minutes of downtime that colour a day orange.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `20` |
+| Unit | min |
+| Range | 1 – 1440 |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_UPTIME_PARTIAL_MINUTES` |
+
+### `statuspage.uptime.partial_weight`
+
+**Partial outage weight** · _advanced_
+
+How much a minute of partial outage counts as downtime. 0.3 is Atlassian Statuspage's rule, 1 is incident.io's.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `0.3` |
+| Range | 0 – 1 |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_UPTIME_PARTIAL_WEIGHT` |
 

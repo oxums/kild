@@ -108,6 +108,22 @@ export declare type Capabilities = Message<"kild.ingress.v1.Capabilities"> & {
   hostSuffixes: string[];
 
   /**
+   * Release splits (D196): honours HttpRoute.split, picking a group (a
+   * deployment) by its share first and an endpoint inside it second.
+   *
+   * @generated from field: bool weighted_backends = 16;
+   */
+  weightedBackends: boolean;
+
+  /**
+   * Honours Split.sticky (the cookie that keeps a visitor on one group) and
+   * Split.header (the tester header that reaches one group at any share).
+   *
+   * @generated from field: bool split_sticky = 17;
+   */
+  splitSticky: boolean;
+
+  /**
    * Runs the edge gate (core/router/gate, D197): the rate_limit and
    * challenge rule actions, HttpRoute.gate_json and max_body_bytes, the
    * reserved path and the country field.
@@ -545,6 +561,14 @@ export declare type HttpRoute = Message<"kild.ingress.v1.HttpRoute"> & {
   noServerTiming: boolean;
 
   /**
+   * A release in progress (D196): the share of new requests each
+   * deployment gets. Unset: every live endpoint shares the traffic.
+   *
+   * @generated from field: kild.ingress.v1.Split split = 25;
+   */
+  split?: Split | undefined;
+
+  /**
    * The edge gate's config for this route (core/router/gate.Config, JSON),
    * set when the route uses the gate: rate_limit or challenge rules, a
    * country condition, or a later check (access, waf). Holds the project's
@@ -569,6 +593,129 @@ export declare type HttpRoute = Message<"kild.ingress.v1.HttpRoute"> & {
  * Use `create(HttpRouteSchema)` to create a new message.
  */
 export declare const HttpRouteSchema: GenMessage<HttpRoute>;
+
+/**
+ * Split is a traffic split between deployments (blue-green and canary
+ * releases, D196). A router picks the group first and an endpoint of that
+ * group second, so replica counts never skew the share: the tester header
+ * (when it names a group that has live endpoints), then the sticky cookie
+ * (when it names such a group), then a draw by permille. A cookie or header
+ * naming no such group is ignored, and with sticky on the cookie is set
+ * again to the group drawn. Groups with no live endpoint are left out of
+ * the draw; with none left, the route's live endpoints serve as without a
+ * split. Endpoints of deployments in no group get no new requests while a
+ * group has live endpoints.
+ *
+ * @generated from message kild.ingress.v1.Split
+ */
+export declare type Split = Message<"kild.ingress.v1.Split"> & {
+  /**
+   * @generated from field: repeated kild.ingress.v1.SplitGroup groups = 1;
+   */
+  groups: SplitGroup[];
+
+  /**
+   * unset: no cookie
+   *
+   * @generated from field: kild.ingress.v1.SplitSticky sticky = 2;
+   */
+  sticky?: SplitSticky | undefined;
+
+  /**
+   * unset: no tester header
+   *
+   * @generated from field: kild.ingress.v1.SplitHeader header = 3;
+   */
+  header?: SplitHeader | undefined;
+};
+
+/**
+ * Describes the message kild.ingress.v1.Split.
+ * Use `create(SplitSchema)` to create a new message.
+ */
+export declare const SplitSchema: GenMessage<Split>;
+
+/**
+ * @generated from message kild.ingress.v1.SplitGroup
+ */
+export declare type SplitGroup = Message<"kild.ingress.v1.SplitGroup"> & {
+  /**
+   * matches Endpoint.deployment_id
+   *
+   * @generated from field: string deployment_id = 1;
+   */
+  deploymentId: string;
+
+  /**
+   * 0 to 1000; the groups' shares add up to 1000
+   *
+   * @generated from field: uint32 permille = 2;
+   */
+  permille: number;
+};
+
+/**
+ * Describes the message kild.ingress.v1.SplitGroup.
+ * Use `create(SplitGroupSchema)` to create a new message.
+ */
+export declare const SplitGroupSchema: GenMessage<SplitGroup>;
+
+/**
+ * @generated from message kild.ingress.v1.SplitSticky
+ */
+export declare type SplitSticky = Message<"kild.ingress.v1.SplitSticky"> & {
+  /**
+   * the cookie's name; its value is a deployment id
+   *
+   * @generated from field: string cookie = 1;
+   */
+  cookie: string;
+
+  /**
+   * 0: a session cookie
+   *
+   * @generated from field: uint32 max_age_s = 2;
+   */
+  maxAgeS: number;
+};
+
+/**
+ * Describes the message kild.ingress.v1.SplitSticky.
+ * Use `create(SplitStickySchema)` to create a new message.
+ */
+export declare const SplitStickySchema: GenMessage<SplitSticky>;
+
+/**
+ * @generated from message kild.ingress.v1.SplitHeader
+ */
+export declare type SplitHeader = Message<"kild.ingress.v1.SplitHeader"> & {
+  /**
+   * e.g. X-Kild-Canary
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * the exact value that selects the group
+   *
+   * @generated from field: string value = 2;
+   */
+  value: string;
+
+  /**
+   * the group it selects
+   *
+   * @generated from field: string deployment_id = 3;
+   */
+  deploymentId: string;
+};
+
+/**
+ * Describes the message kild.ingress.v1.SplitHeader.
+ * Use `create(SplitHeaderSchema)` to create a new message.
+ */
+export declare const SplitHeaderSchema: GenMessage<SplitHeader>;
 
 /**
  * @generated from message kild.ingress.v1.L4Route

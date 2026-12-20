@@ -156,13 +156,6 @@ func (a AnalysisSpec) thresholdOf() float64 {
 	return 20
 }
 
-func (a AnalysisSpec) percentile() float64 {
-	if a.Percentile > 0 {
-		return a.Percentile
-	}
-	return 95
-}
-
 // releaseOf reads a resource's release config (rolling when absent or malformed: TestDefaultRolling).
 func releaseOf(r *domain.Resource) ReleaseConfig {
 	var s struct {
@@ -299,7 +292,8 @@ func cookieName(s string) bool {
 		return false
 	}
 	for _, c := range s {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_') {
+		ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_'
+		if !ok {
 			return false
 		}
 	}

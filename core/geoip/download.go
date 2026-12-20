@@ -68,16 +68,16 @@ func (p *DBProblem) Error() string { return p.What + ": " + p.Why + ". " + p.Fix
 // DBState is one edition's row on the settings page.
 type DBState struct {
 	Edition
-	State   string    `json:"state" enum:"missing,downloading,installed,update,failed"`
-	Done    int64     `json:"done,omitempty" doc:"downloading: bytes received."`
-	Total   int64     `json:"total,omitempty" doc:"downloading: bytes expected (0: unknown)."`
-	Version string    `json:"version,omitempty" doc:"installed: the month it was published, YYYY-MM."`
-	Latest  string    `json:"latest,omitempty" doc:"update: the newer month on offer."`
-	Type    string    `json:"type,omitempty" doc:"installed: database_type."`
-	Built   time.Time `json:"built,omitzero"`
-	Size    int64     `json:"size,omitempty" doc:"installed: bytes on disk."`
-	Path    string    `json:"path"`
-	Problem *DBProblem  `json:"problem,omitempty" doc:"failed: what happened, why and how to fix it."`
+	State   string     `json:"state" enum:"missing,downloading,installed,update,failed"`
+	Done    int64      `json:"done,omitempty" doc:"downloading: bytes received."`
+	Total   int64      `json:"total,omitempty" doc:"downloading: bytes expected (0: unknown)."`
+	Version string     `json:"version,omitempty" doc:"installed: the month it was published, YYYY-MM."`
+	Latest  string     `json:"latest,omitempty" doc:"update: the newer month on offer."`
+	Type    string     `json:"type,omitempty" doc:"installed: database_type."`
+	Built   time.Time  `json:"built,omitzero"`
+	Size    int64      `json:"size,omitempty" doc:"installed: bytes on disk."`
+	Path    string     `json:"path"`
+	Problem *DBProblem `json:"problem,omitempty" doc:"failed: what happened, why and how to fix it."`
 }
 
 type sidecar struct {
@@ -359,7 +359,7 @@ func (m *Manager) fetch(ctx context.Context, e Edition, p *progress) error {
 	if err != nil {
 		return err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	m.mu.Lock()
 	p.total = max(res.ContentLength, 0)
 	m.mu.Unlock()

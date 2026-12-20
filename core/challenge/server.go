@@ -226,7 +226,7 @@ func (s *Service) siteverify(ctx context.Context, p *Binding, token string) (ok 
 		s.failed(p, b, err)
 		return false, "", fmt.Errorf("the Cap provider at %s could not be reached: %w", p.URL, err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	var sv siteverifyResponse
 	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&sv); err != nil {
 		s.failed(p, b, err)
@@ -340,7 +340,7 @@ func (s *Service) Test(ctx context.Context, p Provider) error {
 	if err != nil {
 		return fmt.Errorf("the Cap provider at %s could not be reached (%v); check that the Cap service runs and that Kild's server can reach this URL", p.URL, err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	var sv siteverifyResponse
 	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&sv); err != nil {
 		return fmt.Errorf("%s answered %s with something that is not Cap's JSON; check that the URL is Cap's base URL (not its dashboard path)", p.URL, res.Status)

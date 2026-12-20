@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -508,13 +507,4 @@ func plural(n int, one, many string) string {
 		return "1 " + one
 	}
 	return fmt.Sprintf("%d %s", n, many)
-}
-
-func firstNonEmpty(v ...string) string {
-	for _, x := range v {
-		if strings.TrimSpace(x) != "" {
-			return x
-		}
-	}
-	return ""
 }

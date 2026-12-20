@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -113,6 +114,13 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 	if err := m.save(ctx, rec); err != nil {
 		return nil, err
 	}
+	// Copied before boot: from here its goroutine owns rec (ports and timer change in place).
+	out := rec.Sandbox
+	out.Ports = slices.Clone(rec.Ports)
+	if rec.Timer != nil {
+		t := *rec.Timer
+		out.Timer = &t
+	}
 	done := m.boot(rec, req.Env, setCreateTimeout.Get(m.cfg, chain))
 	if wait {
 		select {
@@ -122,7 +130,6 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 			return nil, ctx.Err()
 		}
 	}
-	out := rec.Sandbox
 	return &out, nil
 }
 

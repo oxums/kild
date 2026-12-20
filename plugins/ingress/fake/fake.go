@@ -352,7 +352,7 @@ func (r *router) GetCapabilities(context.Context, *connect.Request[ingressv1.Get
 		Role:          ingressv1.Role_ROLE_ROUTER,
 		TlsModes:      []ingressv1.TlsMode{ingressv1.TlsMode_TLS_MODE_AUTO, ingressv1.TlsMode_TLS_MODE_ON_DEMAND, ingressv1.TlsMode_TLS_MODE_PROVIDED, ingressv1.TlsMode_TLS_MODE_OFF},
 		WildcardHosts: true, Websockets: true, StickySessions: true, L4Tcp: true, L4Udp: true, AccessLogs: true, RateLimits: true,
-		RuleFields: rules.Fields, RuleActions: rules.Actions, CustomPages: true, MaintenanceTeamBypass: true, Gate: true,
+		RuleFields: rules.Fields, RuleActions: rules.Actions, CustomPages: true, MaintenanceTeamBypass: true, Gate: true, Access: true,
 		WeightedBackends: true, SplitSticky: true, // release splits (D196): simulated requests follow the shares
 	}}), nil
 }

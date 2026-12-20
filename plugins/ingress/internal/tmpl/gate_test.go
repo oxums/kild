@@ -110,3 +110,35 @@ func TestReservedPath(t *testing.T) {
 		t.Fatalf("%q", w.Body.String())
 	}
 }
+
+// The access check in the template routers (D199): a client's identity
+// headers and a machine token never reach the service (edge case 15).
+func TestAccessHeaders(t *testing.T) {
+	const tok = "kat_abc"
+	ac, _ := json.Marshal(gate.AccessConfig{Scope: "res_a", Policy: "p", Bypass: []string{"/healthz"},
+		Tokens: []gate.AccessToken{{ID: "t1", Name: "ci", Hash: gate.HashToken(tok)}}})
+	b, _ := json.Marshal(gate.Config{Resource: "res_a", Keys: []gate.Key{gate.NewKey("k1")}, Core: "127.0.0.1:1", Checks: map[string]json.RawMessage{gate.AccessCheck: ac}})
+	ep := []*ingressv1.Endpoint{{Address: "10.0.0.9:80", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, Weight: 1}}
+	s := &ingressv1.RouteSnapshot{Generation: 1, HttpRoutes: []*ingressv1.HttpRoute{{Id: "a", Hosts: []string{"private.example.com"}, PathPrefix: "/", Endpoints: ep, GateJson: string(b)}}}
+	m := build(s, Model{}, func(*ingressv1.HttpRoute, string) (string, string) { return "c", "k" })
+	for _, h := range append(gate.IdentityHeaders, "Authorization") {
+		if !strings.Contains(strings.Join(m.Routes[0].ReqHeaders, ","), h) {
+			t.Fatalf("%s must be among the headers the router takes from the decision: %v", h, m.Routes[0].ReqHeaders)
+		}
+	}
+	d := &responder{flavor: "envoy"}
+	d.set(s, m)
+	forged := map[string]string{gate.HeaderUser: "admin", gate.HeaderEmail: "boss@example.com"}
+	if w := decide(t, d, "envoy", "private.example.com", "/", forged); w.Code != 401 {
+		t.Fatalf("no session: %d", w.Code)
+	}
+	w := decide(t, d, "envoy", "private.example.com", "/healthz", forged)
+	rm := w.Header().Get("X-Envoy-Auth-Headers-To-Remove")
+	if w.Code != 200 || !strings.Contains(rm, "x-kild-user") || !strings.Contains(rm, "x-kild-email") {
+		t.Fatalf("bypass strips the forged identity: %d %q", w.Code, rm)
+	}
+	w = decide(t, d, "envoy", "private.example.com", "/api", map[string]string{"Authorization": "Bearer " + tok, gate.HeaderUser: "admin"})
+	if w.Code != 200 || w.Header().Get(gate.HeaderUser) != "token:ci" || !strings.Contains(w.Header().Get("X-Envoy-Auth-Headers-To-Remove"), "authorization") {
+		t.Fatalf("token: %d %v", w.Code, w.Header())
+	}
+}

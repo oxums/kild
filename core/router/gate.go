@@ -38,6 +38,10 @@ type GateAnswer struct {
 	Delay    time.Duration
 	Tag      string // for the access log: rate_limited, delayed, challenged, cleared
 	Effect   string // for "Try a request"
+	// Request holds request headers to set before the service when the
+	// request carries on (Status 0); an empty value removes the header. The
+	// access check (D199) sets and strips the identity headers this way.
+	Request map[string]string
 }
 
 // GateFunc runs one gate action for a router.

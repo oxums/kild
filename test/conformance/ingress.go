@@ -163,6 +163,28 @@ func init() {
 				t.Errorf("a malformed gate config should fail at /httpRoutes/0/gateJson, got %v", errs)
 			}
 		}},
+		Scenario{Name: "router-access", Description: "a router that runs access checks (D199) declares the edge gate too and accepts a route whose gate config carries an access policy and a share link's pass", Run: func(t *T) {
+			c := ingressClient(t)
+			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&ingressv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			if !caps.Msg.Capabilities.GetAccess() {
+				t.Skipf("no access checks")
+			}
+			if !caps.Msg.Capabilities.GetGate() {
+				t.Errorf("access checks run in the edge gate: a router with access must declare gate")
+			}
+			gate := `{"v":1,"resource":"res_acc","keys":[{"id":"k1","secret":"c2VjcmV0LXNlY3JldC1zZWNyZXQtc2VjcmV0LTEyMzQ="}],"reserved":"/.kild","core":"127.0.0.1:9","checks":{"access":%s}}`
+			policy := ingressRoute("access")
+			policy.GateJson = fmt.Sprintf(gate, `{"scope":"res_acc","policy":"p1","maxAge":86400,"leeway":60,"bypass":["/healthz"],"addresses":["10.0.0.0/8"],"tokens":[{"id":"t1","name":"ci","hash":"`+strings.Repeat("a", 64)+`"}]}`)
+			link := ingressRoute("access")
+			link.Id, link.Hosts = "share:shr_conformance", []string{"share-conformance.example.com"}
+			link.GateJson = fmt.Sprintf(gate, `{"scope":"share:shr_conformance","policy":"s1","open":true,"expires":4102444800}`)
+			res, err := c.Validate(t.Context(), connect.NewRequest(&ingressv1.ValidateRequest{Snapshot: &ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{policy, link}}}))
+			t.Must(err, "Validate")
+			for _, e := range res.Msg.Diagnostics.GetErrors() {
+				t.Errorf("valid access route rejected at %q: %s", e.Path, e.Message)
+			}
+		}},
 		Scenario{Name: "maintenance-team-bypass", Description: "a router that declares team bypass (D66) accepts a maintenance bypass secret and points at a malformed one", Run: func(t *T) {
 			c := ingressClient(t)
 			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&ingressv1.GetCapabilitiesRequest{}))

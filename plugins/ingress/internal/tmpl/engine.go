@@ -270,7 +270,7 @@ func (r *Router) Capabilities() *ingressv1.Capabilities {
 		Role:          ingressv1.Role_ROLE_ROUTER,
 		TlsModes:      []ingressv1.TlsMode{ingressv1.TlsMode_TLS_MODE_AUTO, ingressv1.TlsMode_TLS_MODE_PROVIDED, ingressv1.TlsMode_TLS_MODE_OFF},
 		WildcardHosts: true, Websockets: true, StickySessions: true, AccessLogs: r.cfg.Get().AccessLogs,
-		RuleFields: fields, RuleActions: actions, MaintenanceTeamBypass: true, Gate: true, // the edge gate runs in the decision service (gate.go)
+		RuleFields: fields, RuleActions: actions, MaintenanceTeamBypass: true, Gate: true, Access: true, // the edge gate runs in the decision service (gate.go)
 		WeightedBackends: true, SplitSticky: true, // release splits (split.go, D196)
 	}
 }

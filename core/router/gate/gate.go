@@ -200,8 +200,13 @@ func (g *Gate) compile(raw string) *compiled {
 		}
 		c.geo = geoip.Shared(c.cfg.GeoIP, GeoIPReload)
 		regMu.RLock()
+		for name := range c.cfg.Checks {
+			if !slices.ContainsFunc(checks, func(r registered) bool { return r.name == name }) {
+				c.err = fmt.Errorf("gate check %s is unknown to this router", name)
+			}
+		}
 		for _, r := range checks {
-			if cr, ok := c.cfg.Checks[r.name]; ok {
+			if cr, ok := c.cfg.Checks[r.name]; ok && c.err == nil {
 				ch, err := r.make(cr)
 				if err != nil {
 					c.err = fmt.Errorf("gate check %s: %w", r.name, err)
@@ -230,19 +235,42 @@ func (g *Gate) Country(raw, ip string) string {
 	return c.geo.DB().Country(a)
 }
 
-// Checks runs the later stages in order; nil: carry on.
+// Checks runs the later stages in order; nil: carry on. A check that lets
+// the request carry on (Status 0) may still set request headers: they are
+// merged, and the next check runs. A config naming a check this router does
+// not know (a newer core, an older router), or a config it cannot read,
+// refuses the request: an access policy must never be skipped silently.
 func (g *Gate) Checks(routeID, raw string, r router.GateRequest, country string) *router.GateAnswer {
 	c := g.compile(raw)
+	if c.err != nil && (c.cfg == nil || len(c.cfg.Checks) > 0) {
+		return &router.GateAnswer{Status: http.StatusServiceUnavailable, Tag: "denied",
+			Headers: map[string]string{"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "Retry-After": "30"},
+			Body:    "Kild: this router cannot run the checks this service needs (" + c.err.Error() + "). Update the router component (Settings › Components) so it matches the Kild server.\n"}
+	}
 	if len(c.checks) == 0 {
 		return nil
 	}
 	req := &Request{GateRequest: r, Route: routeID, Config: c.cfg, Country: country, Now: g.Now()}
+	var out *router.GateAnswer
 	for _, ch := range c.checks {
-		if a := ch.Decide(req); a != nil {
+		a := ch.Decide(req)
+		if a == nil {
+			continue
+		}
+		if a.Status != 0 {
 			return a
 		}
+		if out == nil {
+			out = &router.GateAnswer{Request: map[string]string{}}
+		}
+		for k, v := range a.Request {
+			out.Request[k] = v
+		}
+		if a.Tag != "" {
+			out.Tag = a.Tag
+		}
 	}
-	return nil
+	return out
 }
 
 // Func is the GateFunc a router passes to router.EvaluateGate for one

@@ -272,7 +272,12 @@ type Capabilities struct {
 	// Runs the edge gate (core/router/gate, D197): the rate_limit and
 	// challenge rule actions, HttpRoute.gate_json and max_body_bytes, the
 	// reserved path and the country field.
-	Gate          bool `protobuf:"varint,18,opt,name=gate,proto3" json:"gate,omitempty"`
+	Gate bool `protobuf:"varint,18,opt,name=gate,proto3" json:"gate,omitempty"`
+	// Runs the access check (D199) inside the gate: gate_json's checks.access
+	// (core/router/gate.AccessConfig), the identity headers it sets and the
+	// client's copies it removes. A protected service is refused when staged
+	// while an enabled router lacks it.
+	Access        bool `protobuf:"varint,19,opt,name=access,proto3" json:"access,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -429,6 +434,13 @@ func (x *Capabilities) GetSplitSticky() bool {
 func (x *Capabilities) GetGate() bool {
 	if x != nil {
 		return x.Gate
+	}
+	return false
+}
+
+func (x *Capabilities) GetAccess() bool {
+	if x != nil {
+		return x.Access
 	}
 	return false
 }
@@ -2935,7 +2947,7 @@ var File_kild_ingress_v1_ingress_proto protoreflect.FileDescriptor
 
 const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\n" +
-	"\x1dkild/ingress/v1/ingress.proto\x12\x0fkild.ingress.v1\x1a!kild/component/v1/component.proto\"\xa1\x05\n" +
+	"\x1dkild/ingress/v1/ingress.proto\x12\x0fkild.ingress.v1\x1a!kild/component/v1/component.proto\"\xb9\x05\n" +
 	"\fCapabilities\x12)\n" +
 	"\x04role\x18\x01 \x01(\x0e2\x15.kild.ingress.v1.RoleR\x04role\x125\n" +
 	"\ttls_modes\x18\x02 \x03(\x0e2\x18.kild.ingress.v1.TlsModeR\btlsModes\x12%\n" +
@@ -2960,7 +2972,8 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\rhost_suffixes\x18\x0f \x03(\tR\fhostSuffixes\x12+\n" +
 	"\x11weighted_backends\x18\x10 \x01(\bR\x10weightedBackends\x12!\n" +
 	"\fsplit_sticky\x18\x11 \x01(\bR\vsplitSticky\x12\x12\n" +
-	"\x04gate\x18\x12 \x01(\bR\x04gate\"\x18\n" +
+	"\x04gate\x18\x12 \x01(\bR\x04gate\x12\x16\n" +
+	"\x06access\x18\x13 \x01(\bR\x06access\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"\\\n" +
 	"\x17GetCapabilitiesResponse\x12A\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1d.kild.ingress.v1.CapabilitiesR\fcapabilities\"\xdd\x01\n" +

@@ -134,6 +134,13 @@ func (h *gateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 			if done, err := gateAnswer(w, r, *ans, "gate"); done {
 				return err
 			}
+			for k, v := range ans.Request { // the access check's identity headers (D199); "" strips one a client sent
+				if v == "" {
+					r.Header.Del(k)
+				} else {
+					r.Header.Set(k, v)
+				}
+			}
 		}
 	}
 	return next.ServeHTTP(w, r)

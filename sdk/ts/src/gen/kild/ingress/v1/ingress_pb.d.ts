@@ -131,6 +131,16 @@ export declare type Capabilities = Message<"kild.ingress.v1.Capabilities"> & {
    * @generated from field: bool gate = 18;
    */
   gate: boolean;
+
+  /**
+   * Runs the access check (D199) inside the gate: gate_json's checks.access
+   * (core/router/gate.AccessConfig), the identity headers it sets and the
+   * client's copies it removes. A protected service is refused when staged
+   * while an enabled router lacks it.
+   *
+   * @generated from field: bool access = 19;
+   */
+  access: boolean;
 };
 
 /**

@@ -299,7 +299,7 @@ func Visitor(kind string, h http.Header) string {
 // otherHeaders are client-address headers no connector of that kind sets:
 // a visitor could send them to forge an address downstream.
 var otherHeaders = map[string][]string{
-	Cloudflare: {"X-Real-Ip", "True-Client-Ip"},
+	Cloudflare: {"X-Real-Ip", "True-Client-Ip", "Tailscale-User-Login", "Tailscale-User-Name", "Tailscale-User-Profile-Pic"}, // a Cloudflare visitor never has a tailnet identity (D199)
 	Tailscale:  {"CF-Connecting-IP", "CF-Connecting-IPv6", "Cf-Pseudo-IPv4", "True-Client-Ip", "X-Real-Ip"},
 }
 

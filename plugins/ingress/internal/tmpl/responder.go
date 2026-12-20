@@ -255,6 +255,17 @@ func (d *responder) decide(w http.ResponseWriter, r *http.Request, router string
 		if a := edgeGate.Checks(ri.rt.Id, ri.rt.GateJson, g, country); a != nil && a.Status != 0 {
 			res.Outcome, res.DecidedBy, res.Status, res.Body, res.Location = "gate", "gate", a.Status, a.Body, a.Location
 			res.ResponseHeaders = a.Headers
+		} else if a != nil { // the access check's identity headers (D199); "" leaves one out, so the router removes it
+			if res.RequestHeaders == nil {
+				res.RequestHeaders = map[string]string{}
+			}
+			for k, v := range a.Request {
+				if v == "" {
+					delete(res.RequestHeaders, k)
+				} else {
+					res.RequestHeaders[k] = v
+				}
+			}
 		}
 	}
 	switch res.Outcome {

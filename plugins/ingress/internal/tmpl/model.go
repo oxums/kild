@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	rules "github.com/lu2000luk/kild/core/router"
+	"github.com/lu2000luk/kild/core/router/gate"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
@@ -163,6 +164,13 @@ func build(s *ingressv1.RouteSnapshot, base Model, certFor func(rt *ingressv1.Ht
 			TimeoutSeconds: int((rt.TimeoutMs + 999) / 1000), Auth: len(rs) > 0 || rt.GetMaintenance().GetActive(),
 			ReqHeaders: req, RespHeaders: resp, SetRequest: rt.RequestHeaders, SetResponse: rt.ResponseHeaders, MaxBodyBytes: rt.MaxBodyBytes}
 		r.Auth = r.Auth || rt.GateJson != "" // the edge gate runs in the decision service (gate.go)
+		if gate.HasAccess(rt.GateJson) {     // the access check sets the identity headers, and strips a client's (D199)
+			for _, k := range append(slices.Clone(gate.IdentityHeaders), "Authorization") { // a machine token is removed
+				if !slices.Contains(r.ReqHeaders, k) {
+					r.ReqHeaders = append(r.ReqHeaders, k)
+				}
+			}
+		}
 		ids := make([]string, 0, len(rt.RuleTargets))
 		for id := range rt.RuleTargets {
 			ids = append(ids, id)

@@ -51,6 +51,7 @@ import (
 	"github.com/lu2000luk/kild/core/live"
 	"github.com/lu2000luk/kild/core/previews"
 	"github.com/lu2000luk/kild/core/queue"
+	"github.com/lu2000luk/kild/core/rotation"
 	"github.com/lu2000luk/kild/core/router/edge"
 	"github.com/lu2000luk/kild/core/sandbox"
 	"github.com/lu2000luk/kild/core/secrets"
@@ -149,6 +150,7 @@ type Server struct {
 	an       *analyticsState   // router analytics and per-project data files (ops_analytics.go, D202)
 	egress   *egress.Service   // egress policy, address check and accounting (ops_egress.go, D89)
 	src      *sourcesState     // GitHub repository cache, shared with repoGate (ops_sources.go, ops_envs_sources.go)
+	rot      *rotation.Engine  // secret rotation (ops_rotation.go, D205)
 
 	updates *update.Checker // self-update status, checks and requests (ops_update.go)
 
@@ -273,6 +275,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startRouter(ctx)     // uploaded certificate expiry warnings (ops_router.go)
 	s.startDNS(ctx)        // DNS records of custom domains (ops_dns.go, D201)
 	s.startSvcAccess(ctx)  // share links' expiry (ops_access.go, D199)
+	s.startRotation(ctx)   // rotation schedules and age warnings (ops_rotation.go, D205)
 	s.startEgress(ctx)     // egress accounting (ops_egress.go, D89)
 	s.startStatusPage(ctx) // status page uptime recorder (ops_status_uptime.go, D188)
 	s.startSandboxes()     // sandbox timeouts (ops_sandbox.go, D90)
@@ -478,7 +481,7 @@ func schemaNamer(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
-	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS"}[path.Base(t.PkgPath())]
+	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation"}[path.Base(t.PkgPath())]
 	if prefix != "" && !strings.HasPrefix(name, prefix) {
 		name = prefix + name
 	}

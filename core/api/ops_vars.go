@@ -101,7 +101,7 @@ func (s *Server) sharedPatch(ctx context.Context, tx store.Tx, e *domain.Environ
 		if err != nil {
 			return domain.Patch{}, err
 		}
-		nv := domain.Variable{Value: val, Sealed: v.Sealed, Scope: scope}
+		nv := domain.Variable{Value: val, Sealed: v.Sealed, Scope: scope, Rotation: check.SharedVariables[k].Rotation} // a new value keeps its schedule
 		edits[k] = nv
 		check.SharedVariables[k] = nv
 	}

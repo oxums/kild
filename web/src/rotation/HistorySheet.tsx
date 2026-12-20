@@ -1,12 +1,11 @@
 // A variable's rotations, newest first (D205): state, trigger, who, when and
 // how long, each opening its step log. Live: rotation.updated refreshes it.
 // The row menu has Show steps, Open progress (a running one), Copy run id.
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Copy, History, ListTree, RotateCw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-import { qk } from "@/api/queries";
-import type { Session } from "@/api/types";
+import { sessionQuery } from "@/api/queries";
 import { ErrorNote } from "@/envs/parts";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
@@ -81,7 +80,7 @@ function RunRow({ run: r, req, first }: { run: RunView; req: RotationRequest; fi
   const [open, setOpen] = useState(first && isActive(r));
   const spring = useSpring("bouncy");
   const reduce = useReduce();
-  const me = useQueryClient().getQueryData<Session | null>(qk.session)?.user.id;
+  const me = useQuery(sessionQuery).data?.user.id;
   const who = r.by === "system" || !r.by ? "Kild" : r.by === me ? "you" : r.by;
   const menu = useContextMenu(() => [
     { kind: "item", label: open ? "Hide steps" : "Show steps", icon: ListTree, onSelect: () => setOpen((o) => !o) },

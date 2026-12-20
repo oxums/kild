@@ -307,7 +307,10 @@ func verifyJWT(t *testing.T, tok string, jwk JWK) map[string]any {
 	if err := json.Unmarshal(dec(p[0]), &hdr); err != nil || hdr["alg"] != "ES256" || hdr["kid"] != jwk.Kid {
 		t.Fatalf("header %v %v", hdr, err)
 	}
-	pub := &ecdsa.PublicKey{Curve: elliptic.P256(), X: new(big.Int).SetBytes(dec(jwk.X)), Y: new(big.Int).SetBytes(dec(jwk.Y))}
+	pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), append(append([]byte{4}, dec(jwk.X)...), dec(jwk.Y)...))
+	if err != nil {
+		t.Fatalf("the published key is not a P-256 point: %v", err)
+	}
 	sig := dec(p[2])
 	sum := sha256.Sum256([]byte(p[0] + "." + p[1]))
 	if len(sig) != 64 || !ecdsa.Verify(pub, sum[:], new(big.Int).SetBytes(sig[:32]), new(big.Int).SetBytes(sig[32:])) {

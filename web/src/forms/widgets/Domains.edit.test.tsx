@@ -36,10 +36,13 @@ beforeEach(() => {
   el = document.createElement("div");
   document.body.append(el);
   root = createRoot(el);
-  setApi({ checkDomainDns, checkDomainAvailable } as unknown as KildApi);
+  // The DNS steps' SettingText loads every setting definition once.
+  setApi({ checkDomainDns, checkDomainAvailable, settings: async () => ({ defs: [], values: [] }) } as unknown as KildApi);
   setPublishingApi({ get: async () => structuredClone(view) } as unknown as PublishingApi);
   setLocalCaApi({ get: async () => ({ available: false, certificateUrl: "", internalSuffixes: [], allInternal: false, plainHttpSuffixes: [], sha256: "" }) });
   vi.stubGlobal("fetch", async () => new Response(null));
+  // jsdom has no ResizeObserver; the DNS steps' AutoHeight observes its content.
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   putResolved({ key: "ui.forms.domains.check_debounce", value: 0, source: "override", ref: { scope: "user" } });
 });
 afterEach(() => {

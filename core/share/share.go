@@ -258,7 +258,8 @@ func validHost(h string) bool {
 			return false
 		}
 		for _, c := range label {
-			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			ok := c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-'
+			if !ok {
 				return false
 			}
 		}

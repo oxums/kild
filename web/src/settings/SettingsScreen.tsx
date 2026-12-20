@@ -98,6 +98,7 @@ import { AuditSettingsCard } from "@/audit/SettingsCard";
 import { ScanSettingsCard } from "@/scan/ScanSettingsCard";
 import { ChallengeProviderCard } from "@/router/ChallengeProviderCard";
 import { GeoIPCard } from "@/router/GeoIPCard";
+import { CONNECT_KEYS, ConnectIcon, ConnectSettingsCard } from "@/connect/ConnectCard";
 import { getSetting, loadResolved, mergeDefs, resolvedSetting, settingDef, sourceOf, useAllDefs, useResolvedSetting } from "./store";
 import type { SettingDef } from "./types";
 import { ThemePicker } from "@/theme/ThemePicker";
@@ -211,6 +212,13 @@ const GROUPS: Record<string, GroupMeta> = {
     icon: Waypoints,
     blurb: "The databases that turn addresses into countries and networks, for country rules and analytics. Use your own MMDB file or download DB-IP Lite; nothing downloads until you click.",
     preview: () => <GeoIPCard />,
+  },
+  "kild connect": {
+    title: "kild connect",
+    icon: ConnectIcon,
+    blurb: "Join an environment's network from a laptop: its services as local ports, or a WireGuard tunnel. On per environment, with the devices connected now.",
+    preview: (ctx) => <ConnectSettingsCard {...ctx} row={(def) => <Row def={def} hit={NO_HIT} scope={ctx.scope} />} />,
+    covers: CONNECT_KEYS,
   },
 };
 /** A row drawn by a card, outside search: nothing highlighted. */

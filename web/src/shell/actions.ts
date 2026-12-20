@@ -56,6 +56,8 @@ import "@/access/actions";
 import "@/rotation/actions";
 // Egress page (nav.egress).
 import "@/egress/actions";
+// kild connect (connect.open: the environment's connect settings and devices).
+import "@/connect/actions";
 // Capacity page (nav.capacity, D214).
 import "@/insight/actions";
 // Themes (theme.*: dark, light, high contrast, match system, toggle).

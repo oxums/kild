@@ -87,6 +87,7 @@ export function ProjectEnvSelector() {
     { kind: "separator" },
     actionItem("env.rename"),
     actionItem("env.protection"),
+    actionItem("connect.open"),
     actionItem("env.requests"),
     actionItem("gates.open"),
     actionItem("gates.schedule"),

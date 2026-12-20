@@ -113,7 +113,8 @@ message TlsPolicy {
   // component id and its config, secrets included, so the router builds the
   // same provider in process and writes and cleans up _acme-challenge
   // records itself. Like private_key_pem, it travels only over the component
-  // socket and is never logged or stored by the router.
+  // socket, is never logged, and routers keep it in memory or in their own
+  // 0600 storage.
   string dns_component = 6; // e.g. "dns/cloudflare"
   string dns_config_json = 7;
   // Wildcard names to get one certificate for instead of one per host:

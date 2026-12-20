@@ -262,7 +262,8 @@ export declare type TlsPolicy = Message<"kild.ingress.v1.TlsPolicy"> & {
    * component id and its config, secrets included, so the router builds the
    * same provider in process and writes and cleans up _acme-challenge
    * records itself. Like private_key_pem, it travels only over the component
-   * socket and is never logged or stored by the router.
+   * socket, is never logged, and routers keep it in memory or in their own
+   * 0600 storage.
    *
    * e.g. "dns/cloudflare"
    *

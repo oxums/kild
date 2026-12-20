@@ -623,7 +623,8 @@ type TlsPolicy struct {
 	// component id and its config, secrets included, so the router builds the
 	// same provider in process and writes and cleans up _acme-challenge
 	// records itself. Like private_key_pem, it travels only over the component
-	// socket and is never logged or stored by the router.
+	// socket, is never logged, and routers keep it in memory or in their own
+	// 0600 storage.
 	DnsComponent  string `protobuf:"bytes,6,opt,name=dns_component,json=dnsComponent,proto3" json:"dns_component,omitempty"` // e.g. "dns/cloudflare"
 	DnsConfigJson string `protobuf:"bytes,7,opt,name=dns_config_json,json=dnsConfigJson,proto3" json:"dns_config_json,omitempty"`
 	// Wildcard names to get one certificate for instead of one per host:

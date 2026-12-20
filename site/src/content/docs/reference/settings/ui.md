@@ -7022,6 +7022,47 @@ How often the list of your open shell sessions refreshes while it is shown.
 
 ## ui.theme
 
+### `ui.theme.color`
+
+**Theme colour** · _visible to the dashboard_
+
+Tints surfaces, lines and the accent of the Kild palette from one colour, in dark and light, like Chrome's colour themes. Grey is the untinted look. Named palettes bring their own colours.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"grey"` |
+| Options | `grey`, `blue`, `aqua`, `green`, `viridian`, `citron`, `orange`, `apricot`, `rose`, `pink`, `fuchsia`, `violet`, `custom` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_THEME_COLOR` |
+
+### `ui.theme.custom_color`
+
+**Custom theme colour** · _visible to the dashboard_
+
+The colour the Kild palette is tinted from when the theme colour is Custom.
+
+| | |
+|---|---|
+| Type | `color` |
+| Default | `"#4d94f5"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_THEME_CUSTOM_COLOR` |
+
+### `ui.theme.dark`
+
+**Dark theme** · _visible to the dashboard_
+
+The palette of the dark appearance, also the one "Match system" uses when the system is dark. Kild is tinted by the theme colour; the others are open palettes (web/src/styles/palettes.css).
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"kild"` |
+| Options | `kild`, `oled`, `nord`, `dracula`, `tokyo-night`, `catppuccin-mocha`, `catppuccin-macchiato`, `catppuccin-frappe`, `gruvbox-dark`, `rose-pine`, `solarized-dark`, `one-dark`, `everforest-dark`, `kanagawa`, `espresso` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_THEME_DARK` |
+
 ### `ui.theme.hc.focus_color`
 
 **High-contrast focus ring** · _visible to the dashboard_
@@ -7047,6 +7088,20 @@ Colour of the keyboard focus ring in the high-contrast theme.
 | Range | 1 – 6 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_THEME_HC_FOCUS_WIDTH` |
+
+### `ui.theme.light`
+
+**Light theme** · _visible to the dashboard_
+
+The palette of the light appearance, also the one "Match system" uses when the system is light.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"kild"` |
+| Options | `kild`, `paper`, `crema`, `catppuccin-latte`, `gruvbox-light`, `rose-pine-dawn`, `solarized-light`, `everforest-light` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_THEME_LIGHT` |
 
 ### `ui.theme.light.color_strength`
 

@@ -1,6 +1,8 @@
 // Themes (P2b): dark, light and high contrast, or "match system". The choice
 // is the per-user setting ui.theme.mode; this module puts the resolved theme
-// on <html data-theme>, keeps a copy in localStorage for the no-flash head
+// on <html data-theme>, the dark or light palette (ui.theme.dark/light) on
+// data-palette, or the Kild palette's colour tint (ui.theme.color) on
+// data-seed with --k-seed-h/--k-seed-c (src/styles/palettes.css), keeps a copy in localStorage for the no-flash head
 // script in index.html (the pattern from https://nextjs.org/docs/app/guides/preventing-flash-before-hydration
 // and swyx's "Avoiding Flash of Unthemed Code", https://swyx.io/avoid-fotc),
 // and animates switches as one View Transition (a circular reveal from the
@@ -10,6 +12,7 @@
 import { useSyncExternalStore } from "react";
 import { reduceMotion } from "@/lib/motion";
 import { getSetting, resolvedSetting, subscribeSetting } from "@/settings/store";
+import { KILD, seedOf, type Seed } from "./palettes";
 
 export type ThemeMode = "system" | "dark" | "light" | "hc";
 export type ThemeName = "dark" | "light" | "hc";
@@ -26,12 +29,30 @@ export function resolveTheme(mode: ThemeMode, followContrast: boolean, sys: { da
   return sys.dark ? "dark" : "light";
 }
 
+/** What the page looks like: the appearance, plus a named palette or a Kild colour tint (never both). */
+export interface Look {
+  kind: ThemeName;
+  palette: string | null;
+  seed: Seed | null;
+}
+
+/** Pure: the palette or tint an appearance shows. High contrast keeps its own colours. Mirrored in index.html. */
+export function resolveLook(kind: ThemeName, slots: { dark: string; light: string }, seed: Seed | null): Look {
+  if (kind === "hc") return { kind, palette: null, seed: null };
+  const palette = slots[kind];
+  return palette && palette !== KILD ? { kind, palette, seed: null } : { kind, palette: null, seed };
+}
+
+const lookKey = (l: Look) => `${l.kind}|${l.palette ?? ""}|${l.seed ? `${l.seed.h},${l.seed.c}` : ""}`;
+
 const mq = (q: string) => (typeof matchMedia === "function" ? matchMedia(q) : null);
 const darkMq = mq("(prefers-color-scheme: dark)");
 const contrastMq = mq("(prefers-contrast: more)");
 
 const listeners = new Set<() => void>();
 let current: ThemeName = (typeof document !== "undefined" && (document.documentElement.dataset.theme as ThemeName)) || "dark";
+/** The applied look, as a key; the head script's is unknown, so the first sync always applies. */
+let currentKey = "";
 /** Bumped after every switch: canvas-drawn colours (charts) re-read their tokens. */
 let version = 0;
 
@@ -53,24 +74,36 @@ export function useThemeVersion(): number {
   return useSyncExternalStore(subscribeTheme, () => version);
 }
 
-function wanted(): ThemeName {
-  return resolveTheme(getSetting("ui.theme.mode") as ThemeMode, getSetting("ui.theme.system_contrast"), {
+function wanted(): Look {
+  const kind = resolveTheme(getSetting("ui.theme.mode") as ThemeMode, getSetting("ui.theme.system_contrast"), {
     dark: darkMq?.matches ?? true,
     moreContrast: contrastMq?.matches ?? false,
   });
+  return resolveLook(kind, { dark: getSetting("ui.theme.dark"), light: getSetting("ui.theme.light") }, wantedSeed());
 }
+
+const wantedSeed = () => seedOf(getSetting("ui.theme.color"), getSetting("ui.theme.custom_color"));
 
 /** Where the next reveal starts: the last pointer press (menu row, palette entry, settings control). */
 let origin: { x: number; y: number } | null = null;
 if (typeof window !== "undefined") window.addEventListener("pointerdown", (e) => (origin = { x: e.clientX, y: e.clientY }), { capture: true, passive: true });
 
-function set(name: ThemeName) {
+function set(look: Look) {
+  const { kind: name, palette, seed } = look;
   const root = document.documentElement;
   root.setAttribute("data-theme-switching", "");
   root.dataset.theme = name;
+  if (palette) root.dataset.palette = palette;
+  else delete root.dataset.palette;
+  if (seed) {
+    root.dataset.seed = "";
+    root.style.setProperty("--k-seed-h", String(seed.h));
+    root.style.setProperty("--k-seed-c", String(seed.c));
+  } else delete root.dataset.seed;
   root.style.colorScheme = name === "light" ? "light" : "dark";
   document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", root.style.colorScheme);
   current = name;
+  currentKey = lookKey(look);
   version++;
   listeners.forEach((f) => f());
   // Transitions come back once the new colours have been painted.
@@ -78,25 +111,43 @@ function set(name: ThemeName) {
   requestAnimationFrame(() => requestAnimationFrame(() => root.removeAttribute("data-theme-switching")));
 }
 
-function switchTo(name: ThemeName, animate: boolean) {
-  if (name === current && document.documentElement.dataset.theme === name) return;
+/** A reveal is running: later changes apply at once inside it. */
+let revealing = false;
+let quiet = false;
+
+/** Runs f (setting writes) and applies the theme change it causes without a reveal: a custom colour being dragged. */
+export function withoutReveal(f: () => void) {
+  quiet = true;
+  f();
+  queueMicrotask(() => (quiet = false)); // after the sync f queued
+}
+
+function switchTo(look: Look, animate: boolean) {
+  if (lookKey(look) === currentKey) return;
+  if (revealing) return set(look);
   const root = document.documentElement;
   const anim = getSetting("ui.theme.transition");
   const dur = getSetting("ui.theme.transition_duration") / getSetting("ui.motion.speed");
   const start = (document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } }).startViewTransition;
-  if (!animate || anim === "none" || !dur || !start || reduceMotion(matchMedia("(prefers-reduced-motion: reduce)").matches)) return set(name);
+  if (!animate || anim === "none" || !dur || !start || reduceMotion(matchMedia("(prefers-reduced-motion: reduce)").matches)) return set(look);
   const o = origin ?? { x: innerWidth / 2, y: 0 };
   root.style.setProperty("--k-theme-x", `${o.x}px`);
   root.style.setProperty("--k-theme-y", `${o.y}px`);
   root.style.setProperty("--k-theme-r", `${Math.hypot(Math.max(o.x, innerWidth - o.x), Math.max(o.y, innerHeight - o.y))}px`);
   root.style.setProperty("--k-theme-dur", `${dur}ms`);
   root.dataset.themeAnim = anim;
-  start.call(document, () => set(name)).finished.finally(() => delete root.dataset.themeAnim);
+  revealing = true;
+  start.call(document, () => set(look)).finished.finally(() => {
+    revealing = false;
+    delete root.dataset.themeAnim;
+  });
 }
 
 function cache() {
   try {
-    localStorage.setItem(THEME_CACHE_KEY, JSON.stringify({ mode: getSetting("ui.theme.mode"), contrast: getSetting("ui.theme.system_contrast") }));
+    // Older pages wrote only mode and contrast; the head script treats missing fields as the Kild palette, untinted.
+    const v = { mode: getSetting("ui.theme.mode"), contrast: getSetting("ui.theme.system_contrast"), dark: getSetting("ui.theme.dark"), light: getSetting("ui.theme.light"), seed: wantedSeed() };
+    localStorage.setItem(THEME_CACHE_KEY, JSON.stringify(v));
   } catch {
     /* private mode: the head script falls back to dark */
   }
@@ -108,14 +159,25 @@ export function startTheme(): () => void {
   // generated default must not flash over a cached light theme.
   const loaded = () => resolvedSetting("ui.theme.mode") !== undefined;
   let first = true;
-  const sync = () => {
+  const run = () => {
     if (!loaded()) return;
     cache();
-    switchTo(wanted(), !first);
+    switchTo(wanted(), !first && !quiet);
     first = false;
   };
-  sync();
-  const offs = [subscribeSetting("ui.theme.mode", sync), subscribeSetting("ui.theme.system_contrast", sync)];
+  // One switch (one reveal) for settings written together, e.g. a palette and the appearance.
+  let queued = false;
+  const sync = () => {
+    if (queued) return;
+    queued = true;
+    queueMicrotask(() => {
+      queued = false;
+      run();
+    });
+  };
+  run();
+  const keys = ["ui.theme.mode", "ui.theme.system_contrast", "ui.theme.dark", "ui.theme.light", "ui.theme.color", "ui.theme.custom_color"];
+  const offs = keys.map((k) => subscribeSetting(k, sync));
   const onSys = () => getSetting("ui.theme.mode") === "system" && sync();
   darkMq?.addEventListener("change", onSys);
   contrastMq?.addEventListener("change", onSys);

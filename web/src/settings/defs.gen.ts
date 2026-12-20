@@ -488,8 +488,12 @@ export interface SettingValues {
   "ui.terminal.renderer": "dom" | "webgl";
   "ui.terminal.scrollback": number;
   "ui.terminal.sessions_refresh": number;
+  "ui.theme.color": "grey" | "blue" | "aqua" | "green" | "viridian" | "citron" | "orange" | "apricot" | "rose" | "pink" | "fuchsia" | "violet" | "custom";
+  "ui.theme.custom_color": string;
+  "ui.theme.dark": "kild" | "oled" | "nord" | "dracula" | "tokyo-night" | "catppuccin-mocha" | "catppuccin-macchiato" | "catppuccin-frappe" | "gruvbox-dark" | "rose-pine" | "solarized-dark" | "one-dark" | "everforest-dark" | "kanagawa" | "espresso";
   "ui.theme.hc.focus_color": string;
   "ui.theme.hc.focus_width": number;
+  "ui.theme.light": "kild" | "paper" | "crema" | "catppuccin-latte" | "gruvbox-light" | "rose-pine-dawn" | "solarized-light" | "everforest-light";
   "ui.theme.light.color_strength": number;
   "ui.theme.mode": "system" | "dark" | "light" | "hc";
   "ui.theme.system_contrast": boolean;
@@ -2786,10 +2790,6 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
-    "key": "ui.canvas.viewport_delay",
-    "kind": "duration",
-    "default": 250,
-  {
     "key": "ui.canvas.unstack_within",
     "kind": "int",
     "default": 12,
@@ -2805,6 +2805,10 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true,
     "advanced": true
   },
+  {
+    "key": "ui.canvas.viewport_delay",
+    "kind": "duration",
+    "default": 250,
     "title": "View link delay",
     "description": "Wait after panning or zooming before the address bar is updated.",
     "group": "ui.canvas",
@@ -7733,6 +7737,74 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.theme.color",
+    "kind": "enum",
+    "default": "grey",
+    "title": "Theme colour",
+    "description": "Tints surfaces, lines and the accent of the Kild palette from one colour, in dark and light, like Chrome's colour themes. Grey is the untinted look. Named palettes bring their own colours.",
+    "group": "ui.theme",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "grey",
+      "blue",
+      "aqua",
+      "green",
+      "viridian",
+      "citron",
+      "orange",
+      "apricot",
+      "rose",
+      "pink",
+      "fuchsia",
+      "violet",
+      "custom"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.theme.custom_color",
+    "kind": "color",
+    "default": "#4d94f5",
+    "title": "Custom theme colour",
+    "description": "The colour the Kild palette is tinted from when the theme colour is Custom.",
+    "group": "ui.theme",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.theme.dark",
+    "kind": "enum",
+    "default": "kild",
+    "title": "Dark theme",
+    "description": "The palette of the dark appearance, also the one \"Match system\" uses when the system is dark. Kild is tinted by the theme colour; the others are open palettes (web/src/styles/palettes.css).",
+    "group": "ui.theme",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "kild",
+      "oled",
+      "nord",
+      "dracula",
+      "tokyo-night",
+      "catppuccin-mocha",
+      "catppuccin-macchiato",
+      "catppuccin-frappe",
+      "gruvbox-dark",
+      "rose-pine",
+      "solarized-dark",
+      "one-dark",
+      "everforest-dark",
+      "kanagawa",
+      "espresso"
+    ],
+    "client": true
+  },
+  {
     "key": "ui.theme.hc.focus_color",
     "kind": "color",
     "default": "#ffd60a",
@@ -7759,6 +7831,28 @@ export const settingDefs: readonly SettingDef[] = [
     "unit": "px",
     "client": true,
     "advanced": true
+  },
+  {
+    "key": "ui.theme.light",
+    "kind": "enum",
+    "default": "kild",
+    "title": "Light theme",
+    "description": "The palette of the light appearance, also the one \"Match system\" uses when the system is light.",
+    "group": "ui.theme",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "kild",
+      "paper",
+      "crema",
+      "catppuccin-latte",
+      "gruvbox-light",
+      "rose-pine-dawn",
+      "solarized-light",
+      "everforest-light"
+    ],
+    "client": true
   },
   {
     "key": "ui.theme.light.color_strength",

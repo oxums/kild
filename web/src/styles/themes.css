@@ -20,7 +20,8 @@
  */
 
 /* ---------------------------------------------------------------- light */
-:root[data-theme="light"] {
+:root[data-theme="light"],
+[data-theme-preview="light"] {
   color-scheme: light;
 
   --color-bg: #eeeef1;

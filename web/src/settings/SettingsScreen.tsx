@@ -94,6 +94,7 @@ import { TeamNavLink } from "@/team/TeamNavLink";
 import { AuditSettingsCard } from "@/audit/SettingsCard";
 import { getSetting, loadResolved, mergeDefs, resolvedSetting, settingDef, sourceOf, useAllDefs, useResolvedSetting, useSettingsVersion } from "./store";
 import type { SettingDef } from "./types";
+import { ThemePicker } from "@/theme/ThemePicker";
 
 interface GroupMeta {
   title: string;
@@ -115,7 +116,13 @@ interface PreviewContext {
 const GROUPS: Record<string, GroupMeta> = {
   "ui.components": { title: "Components", icon: Box, blurb: "Every mounted component. Open one to change its configuration; search finds their fields too.", preview: () => <ComponentsSettingsCard /> },
   update: { title: "Updates", icon: RotateCw, blurb: "Which releases this instance gets, and one-click updates with automatic rollback.", preview: () => <UpdatesCard />, covers: ["update.channel"] },
-  "ui.theme": { title: "Appearance", icon: SunMoon, blurb: "Dark, light or high contrast, or follow the system. Also in the command palette and the canvas menu." },
+  "ui.theme": {
+    title: "Appearance",
+    icon: SunMoon,
+    blurb: "Dark, light or high contrast, or follow the system with a dark and a light theme of your choice. Tint Kild with a colour, or pick a palette. Also in the command palette (Theme…).",
+    preview: () => <ThemePicker />,
+    covers: ["ui.theme.mode", "ui.theme.dark", "ui.theme.light", "ui.theme.color", "ui.theme.custom_color"],
+  },
   AI: {
     title: "AI",
     icon: Bot,

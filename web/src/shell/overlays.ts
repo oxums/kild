@@ -1,7 +1,7 @@
 // Open state of the shell's global overlays, reachable from actions.
 import { useSyncExternalStore } from "react";
 
-type Overlay = "palette" | "shortcuts" | null;
+type Overlay = "palette" | "shortcuts" | "theme" | null;
 let open: Overlay = null;
 const subs = new Set<() => void>();
 

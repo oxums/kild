@@ -6,20 +6,28 @@
     <meta name="color-scheme" content="dark" />
     <!--
       No flash of the wrong theme: applied before the stylesheet paints, from the
-      copy src/theme/theme.ts keeps of ui.theme.mode (same rules as resolveTheme).
+      copy src/theme/theme.ts keeps of the theme settings (same rules as resolveTheme
+      and resolveLook). An older copy without dark, light or seed means the Kild palette, untinted.
       https://nextjs.org/docs/app/guides/preventing-flash-before-hydration
     -->
     <script>
       (function () {
         var t = "dark";
+        var r = document.documentElement;
         try {
           var c = JSON.parse(localStorage.getItem("kild.theme") || "{}");
           t = c.mode || "dark";
           if (t === "system") {
             t = c.contrast !== false && matchMedia("(prefers-contrast: more)").matches ? "hc" : matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
           }
+          var p = t === "dark" ? c.dark : t === "light" ? c.light : null;
+          if (p && p !== "kild") r.dataset.palette = p;
+          else if (t !== "hc" && c.seed && typeof c.seed.h === "number") {
+            r.dataset.seed = "";
+            r.style.setProperty("--k-seed-h", String(c.seed.h));
+            r.style.setProperty("--k-seed-c", String(c.seed.c));
+          }
         } catch (e) {}
-        var r = document.documentElement;
         r.dataset.theme = t;
         r.style.colorScheme = t === "light" ? "light" : "dark";
       })();

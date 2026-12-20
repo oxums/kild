@@ -1,7 +1,7 @@
 // Writes appearance settings onto :root as CSS variables, and keeps derived
 // non-React consumers (metrics window size) in step.
 import { metricsStore } from "@/live/stores";
-import { getSetting, subscribeAll } from "./store";
+import { getSetting, settingSource, subscribeAll } from "./store";
 
 const colorVars: [string, Parameters<typeof getSetting>[0]][] = [
   ["--k-net-in", "ui.color.net_in"],
@@ -24,7 +24,18 @@ const colorVars: [string, Parameters<typeof getSetting>[0]][] = [
 
 function apply() {
   const root = document.documentElement;
-  for (const [v, key] of colorVars) root.style.setProperty(v, String(getSetting(key)));
+  // Only colours the user changed: a palette's own colours are the fallbacks
+  // (src/styles/palettes.css), and light palettes read the -light copy.
+  for (const [v, key] of colorVars) {
+    if (settingSource(key) === "default") {
+      root.style.removeProperty(v);
+      root.style.removeProperty(`${v}-light`);
+      continue;
+    }
+    const c = String(getSetting(key));
+    root.style.setProperty(v, c);
+    root.style.setProperty(`${v}-light`, `color-mix(in oklab, ${c} var(--k-light-mix, 72%), black)`);
+  }
   root.style.setProperty("--k-scale", String(getSetting("ui.layout.scale")));
   root.style.setProperty("--k-radius", String(getSetting("ui.layout.radius")));
   root.style.setProperty("--k-dur", String(1 / getSetting("ui.motion.speed")));

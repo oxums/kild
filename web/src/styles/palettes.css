@@ -1,0 +1,705 @@
+/*
+ * Named palettes and colour seeds (D-number in docs/01-decisions.md).
+ *
+ * <html data-theme> stays the appearance (dark, light, hc), so every rule
+ * that branches on it keeps working; a palette is a second attribute,
+ * data-palette, scoped to its appearance, that overrides only the tokens that
+ * differ. A colour seed (data-seed, the Chrome-like row) is generated here
+ * from one hue, --k-seed-h, and a chroma factor, --k-seed-c, written by
+ * src/theme/theme.ts and the head script in index.html.
+ *
+ * User colours (ui.color.*) still win: settings/apply.ts writes --k-<name>
+ * (and --k-<name>-light, already darkened for light themes) only when the user
+ * changed the colour, so the fallbacks below are each palette's own.
+ *
+ * [data-theme-preview] / [data-palette-preview] put a palette on one element
+ * (the picker's live mini cards); everything else reads the page's theme.
+ *
+ * Every palette is checked by src/theme/contrast.test.ts: body and muted text
+ * 4.5:1 and subtle text 3:1 on every surface, the accent and state colours
+ * 3:1 on the background and surface, and text on the accent 3:1.
+ *
+ * Sources and licences (colour values are the projects' published palettes;
+ * where a value had to move to pass the contrast tests it is noted):
+ * - Nord, Arctic Ice Studio, MIT: https://www.nordtheme.com/docs/colors-and-palettes
+ * - Dracula, Zeno Rocha, MIT: https://draculatheme.com/contribute
+ * - Tokyo Night, enkia, MIT: https://github.com/enkia/tokyo-night-vscode-theme
+ * - Catppuccin, MIT: https://github.com/catppuccin/palette
+ * - Gruvbox, Pavel Pertsev, MIT/X11: https://github.com/morhetz/gruvbox
+ * - Rosé Pine, MIT: https://rosepinetheme.com/palette/
+ * - Solarized, Ethan Schoonover, MIT: https://ethanschoonover.com/solarized/
+ * - One Dark, GitHub Atom, MIT: https://github.com/atom/atom/tree/master/packages/one-dark-ui
+ * - Everforest, sainnhe, MIT: https://github.com/sainnhe/everforest
+ * - Kanagawa, rebelot, MIT: https://github.com/rebelot/kanagawa.nvim
+ * - OLED, Paper, Espresso and Crema are Kild's own.
+ * - Seeds: Material 3 tonal colour roles (dark scheme: primary tone 80 with
+ *   on-primary tone 20; light: primary tone 40 with on-primary 100; tinted
+ *   neutrals for surfaces): https://m3.material.io/styles/color/roles and
+ *   Chrome's "Customize Chrome" colour row.
+ */
+
+/* The base dark tokens a mini card needs when the page itself is light (the
+   same values as @theme in app.css; the contrast test keeps them equal). */
+[data-theme-preview="dark"] {
+  color-scheme: dark;
+  --color-bg: #0f0f10;
+  --color-canvas: #171718;
+  --color-surface: #1f1f21;
+  --color-surface-2: #262628;
+  --color-surface-3: #2e2e31;
+  --color-line: #ffffff14;
+  --color-fg: #f4f4f5;
+  --color-fg-muted: #a1a1a8;
+  --color-fg-subtle: #6b6b73;
+  --color-accent: var(--k-accent, #4d94f5);
+  --color-on-accent: #ffffff;
+  --color-live: var(--k-live, #5ed37f);
+}
+
+/* ============================================================ colour seeds */
+/* Grey is no data-seed at all: today's look. Lightness is the tone, chroma
+   scales with --k-seed-c (1 for the row, the picked colour's own for Custom). */
+:root[data-theme="dark"][data-seed],
+[data-theme-preview="dark"][data-seed] {
+  --color-bg: oklch(0.165 calc(0.012 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-canvas: oklch(0.195 calc(0.015 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-surface: oklch(0.225 calc(0.018 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-surface-2: oklch(0.255 calc(0.02 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-surface-3: oklch(0.285 calc(0.022 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-overlay: oklch(0.235 calc(0.018 * var(--k-seed-c, 1)) var(--k-seed-h) / 0.95);
+  --color-line: oklch(0.9 calc(0.04 * var(--k-seed-c, 1)) var(--k-seed-h) / 0.09);
+  --color-line-strong: oklch(0.9 calc(0.04 * var(--k-seed-c, 1)) var(--k-seed-h) / 0.15);
+  --color-grid-dot: oklch(0.9 calc(0.04 * var(--k-seed-c, 1)) var(--k-seed-h) / 0.13);
+  --color-fg: oklch(0.965 calc(0.008 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-fg-muted: oklch(0.78 calc(0.025 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-fg-subtle: oklch(0.65 calc(0.03 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-fg-faint: oklch(0.48 calc(0.03 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-accent: var(--k-accent, oklch(0.8 calc(0.11 * var(--k-seed-c, 1)) var(--k-seed-h)));
+  --color-on-accent: oklch(0.25 calc(0.05 * var(--k-seed-c, 1)) var(--k-seed-h));
+}
+:root[data-theme="light"][data-seed],
+[data-theme-preview="light"][data-seed] {
+  --color-bg: oklch(0.94 calc(0.014 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-canvas: oklch(0.97 calc(0.01 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-surface: oklch(0.993 calc(0.004 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-surface-2: oklch(0.955 calc(0.012 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-surface-3: oklch(0.925 calc(0.018 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-overlay: oklch(0.993 calc(0.004 * var(--k-seed-c, 1)) var(--k-seed-h) / 0.95);
+  --color-line: oklch(0.3 calc(0.05 * var(--k-seed-c, 1)) var(--k-seed-h) / 0.11);
+  --color-line-strong: oklch(0.3 calc(0.05 * var(--k-seed-c, 1)) var(--k-seed-h) / 0.19);
+  --color-grid-dot: oklch(0.3 calc(0.05 * var(--k-seed-c, 1)) var(--k-seed-h) / 0.17);
+  --color-fg: oklch(0.21 calc(0.02 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-fg-muted: oklch(0.42 calc(0.03 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-fg-subtle: oklch(0.5 calc(0.035 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-fg-faint: oklch(0.7 calc(0.03 * var(--k-seed-c, 1)) var(--k-seed-h));
+  --color-accent: var(--k-accent-light, oklch(0.5 calc(0.12 * var(--k-seed-c, 1)) var(--k-seed-h)));
+}
+
+/* ============================================================ dark palettes */
+:root[data-theme="dark"][data-palette="oled"],
+[data-palette-preview="oled"] {
+  --color-bg: #000000;
+  --color-canvas: #000000;
+  --color-surface: #0b0b0c;
+  --color-surface-2: #141416;
+  --color-surface-3: #1d1d20;
+  --color-overlay: #0e0e10f2;
+  --color-line: #ffffff17;
+  --color-line-strong: #ffffff29;
+  --color-grid-dot: #ffffff1a;
+  --color-fg: #f4f4f5;
+  --color-fg-muted: #ababb3;
+  --color-fg-subtle: #85858d;
+  --color-fg-faint: #55555c;
+  --color-accent: var(--k-accent, #4d94f5);
+  --color-live: var(--k-live, #5ed37f);
+  --color-building: var(--k-building, #8f86f7);
+  --color-crashed: var(--k-crashed, #f26b6b);
+  --color-danger: var(--k-crashed, #f26b6b);
+  --color-restarting: var(--k-restarting, #f5c451);
+  --color-paused: var(--k-paused, #f5c451);
+  --color-staged: var(--k-staged, #f5c451);
+  --color-warning: #f5c451;
+  --color-shadow: #000000;
+}
+
+:root[data-theme="dark"][data-palette="nord"],
+[data-palette-preview="nord"] {
+  /* nord0-3 surfaces with one darker step (#242933) for the page behind them. */
+  --color-bg: #242933;
+  --color-canvas: #2a2f3a;
+  --color-surface: #2e3440;
+  --color-surface-2: #353b49;
+  --color-surface-3: #3b4252;
+  --color-overlay: #2e3440f2;
+  --color-line: #d8dee91a;
+  --color-line-strong: #d8dee92e;
+  --color-grid-dot: #d8dee91f;
+  --color-fg: #eceff4;
+  --color-fg-muted: #d8dee9;
+  --color-fg-subtle: #a3adc0;
+  --color-fg-faint: #616e88;
+  --color-accent: var(--k-accent, #88c0d0);
+  --color-on-accent: #2e3440;
+  --color-live: var(--k-live, #a3be8c);
+  --color-building: var(--k-building, #b48ead);
+  /* nord11 #bf616a lifted to read on nord0. */
+  --color-crashed: var(--k-crashed, #d8737c);
+  --color-danger: var(--k-crashed, #d8737c);
+  --color-restarting: var(--k-restarting, #ebcb8b);
+  --color-paused: var(--k-paused, #d08770);
+  --color-staged: var(--k-staged, #ebcb8b);
+  --color-warning: #ebcb8b;
+  --color-term-cyan: #8fbcbb;
+  --color-term-pink: #b48ead;
+}
+
+:root[data-theme="dark"][data-palette="dracula"],
+[data-palette-preview="dracula"] {
+  --color-bg: #191a21;
+  --color-canvas: #21222c;
+  --color-surface: #282a36;
+  --color-surface-2: #303241;
+  --color-surface-3: #383a4c;
+  --color-overlay: #282a36f2;
+  --color-line: #f8f8f21a;
+  --color-line-strong: #f8f8f22e;
+  --color-grid-dot: #f8f8f21f;
+  --color-fg: #f8f8f2;
+  --color-fg-muted: #c9cbe0;
+  --color-fg-subtle: #959fcc;
+  --color-fg-faint: #6272a4;
+  --color-accent: var(--k-accent, #bd93f9);
+  --color-on-accent: #21222c;
+  --color-live: var(--k-live, #50fa7b);
+  --color-building: var(--k-building, #bd93f9);
+  --color-crashed: var(--k-crashed, #ff5555);
+  --color-danger: var(--k-crashed, #ff5555);
+  --color-restarting: var(--k-restarting, #f1fa8c);
+  --color-paused: var(--k-paused, #ffb86c);
+  --color-staged: var(--k-staged, #f1fa8c);
+  --color-warning: #f1fa8c;
+  --color-term-cyan: #8be9fd;
+  --color-term-pink: #ff79c6;
+}
+
+:root[data-theme="dark"][data-palette="tokyo-night"],
+[data-palette-preview="tokyo-night"] {
+  --color-bg: #16161e;
+  --color-canvas: #1a1b26;
+  --color-surface: #1f2335;
+  --color-surface-2: #24283b;
+  --color-surface-3: #292e42;
+  --color-overlay: #1f2335f2;
+  --color-line: #c0caf51a;
+  --color-line-strong: #c0caf52e;
+  --color-grid-dot: #c0caf51f;
+  --color-fg: #c0caf5;
+  --color-fg-muted: #a9b1d6;
+  --color-fg-subtle: #7f86a8;
+  --color-fg-faint: #565f89;
+  --color-accent: var(--k-accent, #7aa2f7);
+  --color-on-accent: #1a1b26;
+  --color-live: var(--k-live, #9ece6a);
+  --color-building: var(--k-building, #bb9af7);
+  --color-crashed: var(--k-crashed, #f7768e);
+  --color-danger: var(--k-crashed, #f7768e);
+  --color-restarting: var(--k-restarting, #e0af68);
+  --color-paused: var(--k-paused, #ff9e64);
+  --color-staged: var(--k-staged, #e0af68);
+  --color-warning: #e0af68;
+  --color-term-cyan: #7dcfff;
+  --color-term-pink: #bb9af7;
+}
+
+/* Catppuccin: crust, mantle, base, surface0/1 as the surfaces; mauve accent. */
+:root[data-theme="dark"][data-palette="catppuccin-mocha"],
+[data-palette-preview="catppuccin-mocha"] {
+  --color-bg: #11111b;
+  --color-canvas: #181825;
+  --color-surface: #1e1e2e;
+  --color-surface-2: #313244;
+  --color-surface-3: #45475a;
+  --color-overlay: #1e1e2ef2;
+  --color-line: #cdd6f41a;
+  --color-line-strong: #cdd6f42e;
+  --color-grid-dot: #cdd6f41f;
+  --color-fg: #cdd6f4;
+  --color-fg-muted: #bac2de;
+  --color-fg-subtle: #9399b2;
+  --color-fg-faint: #6c7086;
+  --color-accent: var(--k-accent, #cba6f7);
+  --color-on-accent: #11111b;
+  --color-live: var(--k-live, #a6e3a1);
+  --color-building: var(--k-building, #b4befe);
+  --color-crashed: var(--k-crashed, #f38ba8);
+  --color-danger: var(--k-crashed, #f38ba8);
+  --color-restarting: var(--k-restarting, #f9e2af);
+  --color-paused: var(--k-paused, #fab387);
+  --color-staged: var(--k-staged, #f9e2af);
+  --color-warning: #f9e2af;
+  --color-term-cyan: #94e2d5;
+  --color-term-pink: #f5c2e7;
+}
+
+:root[data-theme="dark"][data-palette="catppuccin-macchiato"],
+[data-palette-preview="catppuccin-macchiato"] {
+  --color-bg: #181926;
+  --color-canvas: #1e2030;
+  --color-surface: #24273a;
+  --color-surface-2: #2d3045;
+  --color-surface-3: #363a4f;
+  --color-overlay: #24273af2;
+  --color-line: #cad3f51a;
+  --color-line-strong: #cad3f52e;
+  --color-grid-dot: #cad3f51f;
+  --color-fg: #cad3f5;
+  --color-fg-muted: #b8c0e0;
+  --color-fg-subtle: #939ab7;
+  --color-fg-faint: #6e738d;
+  --color-accent: var(--k-accent, #c6a0f6);
+  --color-on-accent: #181926;
+  --color-live: var(--k-live, #a6da95);
+  --color-building: var(--k-building, #b7bdf8);
+  --color-crashed: var(--k-crashed, #ed8796);
+  --color-danger: var(--k-crashed, #ed8796);
+  --color-restarting: var(--k-restarting, #eed49f);
+  --color-paused: var(--k-paused, #f5a97f);
+  --color-staged: var(--k-staged, #eed49f);
+  --color-warning: #eed49f;
+  --color-term-cyan: #8bd5ca;
+  --color-term-pink: #f5bde6;
+}
+
+:root[data-theme="dark"][data-palette="catppuccin-frappe"],
+[data-palette-preview="catppuccin-frappe"] {
+  --color-bg: #232634;
+  --color-canvas: #292c3c;
+  --color-surface: #303446;
+  --color-surface-2: #383c50;
+  --color-surface-3: #414559;
+  --color-overlay: #303446f2;
+  --color-line: #c6d0f51a;
+  --color-line-strong: #c6d0f52e;
+  --color-grid-dot: #c6d0f51f;
+  --color-fg: #c6d0f5;
+  --color-fg-muted: #b5bfe2;
+  --color-fg-subtle: #a5adce;
+  --color-fg-faint: #737994;
+  --color-accent: var(--k-accent, #ca9ee6);
+  --color-on-accent: #232634;
+  --color-live: var(--k-live, #a6d189);
+  --color-building: var(--k-building, #babbf1);
+  --color-crashed: var(--k-crashed, #e78284);
+  --color-danger: var(--k-crashed, #e78284);
+  --color-restarting: var(--k-restarting, #e5c890);
+  --color-paused: var(--k-paused, #ef9f76);
+  --color-staged: var(--k-staged, #e5c890);
+  --color-warning: #e5c890;
+  --color-term-cyan: #81c8be;
+  --color-term-pink: #f4b8e4;
+}
+
+:root[data-theme="dark"][data-palette="gruvbox-dark"],
+[data-palette-preview="gruvbox-dark"] {
+  --color-bg: #1d2021;
+  --color-canvas: #282828;
+  --color-surface: #32302f;
+  --color-surface-2: #3c3836;
+  --color-surface-3: #504945;
+  --color-overlay: #32302ff2;
+  --color-line: #ebdbb21a;
+  --color-line-strong: #ebdbb22e;
+  --color-grid-dot: #ebdbb21f;
+  --color-fg: #fbf1c7;
+  --color-fg-muted: #d5c4a1;
+  --color-fg-subtle: #a89984;
+  --color-fg-faint: #7c6f64;
+  --color-accent: var(--k-accent, #83a598);
+  --color-on-accent: #1d2021;
+  --color-live: var(--k-live, #b8bb26);
+  --color-building: var(--k-building, #d3869b);
+  --color-crashed: var(--k-crashed, #fb4934);
+  --color-danger: var(--k-crashed, #fb4934);
+  --color-restarting: var(--k-restarting, #fabd2f);
+  --color-paused: var(--k-paused, #fe8019);
+  --color-staged: var(--k-staged, #fabd2f);
+  --color-warning: #fabd2f;
+  --color-term-cyan: #8ec07c;
+  --color-term-pink: #d3869b;
+}
+
+:root[data-theme="dark"][data-palette="rose-pine"],
+[data-palette-preview="rose-pine"] {
+  --color-bg: #13111d;
+  --color-canvas: #191724;
+  --color-surface: #1f1d2e;
+  --color-surface-2: #26233a;
+  --color-surface-3: #2d2a42;
+  --color-overlay: #1f1d2ef2;
+  --color-line: #e0def41a;
+  --color-line-strong: #e0def42e;
+  --color-grid-dot: #e0def41f;
+  --color-fg: #e0def4;
+  --color-fg-muted: #bdb9d6;
+  --color-fg-subtle: #908caa;
+  --color-fg-faint: #6e6a86;
+  --color-accent: var(--k-accent, #c4a7e7);
+  --color-on-accent: #191724;
+  /* Rosé Pine has no green; a soft green in its tone keeps "live" green. */
+  --color-live: var(--k-live, #9ccfa4);
+  --color-building: var(--k-building, #c4a7e7);
+  --color-crashed: var(--k-crashed, #eb6f92);
+  --color-danger: var(--k-crashed, #eb6f92);
+  --color-restarting: var(--k-restarting, #f6c177);
+  --color-paused: var(--k-paused, #ebbcba);
+  --color-staged: var(--k-staged, #f6c177);
+  --color-warning: #f6c177;
+  --color-term-cyan: #9ccfd8;
+  --color-term-pink: #ebbcba;
+}
+
+/* base03/02 surfaces; base2 for body text, since base0 is too faint for it. */
+:root[data-theme="dark"][data-palette="solarized-dark"],
+[data-palette-preview="solarized-dark"] {
+  --color-bg: #00202a;
+  --color-canvas: #00252f;
+  --color-surface: #002b36;
+  --color-surface-2: #04303c;
+  --color-surface-3: #073642;
+  --color-overlay: #002b36f2;
+  --color-line: #93a1a11f;
+  --color-line-strong: #93a1a133;
+  --color-grid-dot: #93a1a124;
+  --color-fg: #eee8d5;
+  --color-fg-muted: #a2afaf;
+  --color-fg-subtle: #839496;
+  --color-fg-faint: #586e75;
+  --color-accent: var(--k-accent, #268bd2);
+  --color-on-accent: #fdf6e3;
+  --color-live: var(--k-live, #859900);
+  /* violet, red and orange lifted to read on base03. */
+  --color-building: var(--k-building, #8a8fe0);
+  --color-crashed: var(--k-crashed, #f0524d);
+  --color-danger: var(--k-crashed, #f0524d);
+  --color-restarting: var(--k-restarting, #b58900);
+  --color-paused: var(--k-paused, #e8692f);
+  --color-staged: var(--k-staged, #b58900);
+  --color-warning: #b58900;
+  --color-term-cyan: #2aa198;
+  --color-term-pink: #d33682;
+}
+
+:root[data-theme="dark"][data-palette="one-dark"],
+[data-palette-preview="one-dark"] {
+  --color-bg: #1b1d23;
+  --color-canvas: #21252b;
+  --color-surface: #282c34;
+  --color-surface-2: #2f333d;
+  --color-surface-3: #383d48;
+  --color-overlay: #282c34f2;
+  --color-line: #abb2bf1a;
+  --color-line-strong: #abb2bf2e;
+  --color-grid-dot: #abb2bf1f;
+  --color-fg: #d7dae0;
+  --color-fg-muted: #abb2bf;
+  --color-fg-subtle: #8b929e;
+  --color-fg-faint: #5c6370;
+  --color-accent: var(--k-accent, #61afef);
+  --color-on-accent: #1b1d23;
+  --color-live: var(--k-live, #98c379);
+  --color-building: var(--k-building, #c678dd);
+  --color-crashed: var(--k-crashed, #e06c75);
+  --color-danger: var(--k-crashed, #e06c75);
+  --color-restarting: var(--k-restarting, #e5c07b);
+  --color-paused: var(--k-paused, #d19a66);
+  --color-staged: var(--k-staged, #e5c07b);
+  --color-warning: #e5c07b;
+  --color-term-cyan: #56b6c2;
+  --color-term-pink: #c678dd;
+}
+
+:root[data-theme="dark"][data-palette="everforest-dark"],
+[data-palette-preview="everforest-dark"] {
+  --color-bg: #232a2e;
+  --color-canvas: #2d353b;
+  --color-surface: #343f44;
+  --color-surface-2: #3d484d;
+  --color-surface-3: #475258;
+  --color-overlay: #343f44f2;
+  --color-line: #d3c6aa1a;
+  --color-line-strong: #d3c6aa2e;
+  --color-grid-dot: #d3c6aa1f;
+  --color-fg: #e6dfca;
+  --color-fg-muted: #d3c6aa;
+  --color-fg-subtle: #a7b1a8;
+  --color-fg-faint: #7a8478;
+  --color-accent: var(--k-accent, #7fbbb3);
+  --color-on-accent: #232a2e;
+  --color-live: var(--k-live, #a7c080);
+  --color-building: var(--k-building, #d699b6);
+  --color-crashed: var(--k-crashed, #e67e80);
+  --color-danger: var(--k-crashed, #e67e80);
+  --color-restarting: var(--k-restarting, #dbbc7f);
+  --color-paused: var(--k-paused, #e69875);
+  --color-staged: var(--k-staged, #dbbc7f);
+  --color-warning: #dbbc7f;
+  --color-term-cyan: #83c092;
+  --color-term-pink: #d699b6;
+}
+
+/* Kanagawa Wave: sumiInk surfaces, fujiWhite text. */
+:root[data-theme="dark"][data-palette="kanagawa"],
+[data-palette-preview="kanagawa"] {
+  --color-bg: #16161d;
+  --color-canvas: #1a1a22;
+  --color-surface: #1f1f28;
+  --color-surface-2: #2a2a37;
+  --color-surface-3: #363646;
+  --color-overlay: #1f1f28f2;
+  --color-line: #dcd7ba1a;
+  --color-line-strong: #dcd7ba2e;
+  --color-grid-dot: #dcd7ba1f;
+  --color-fg: #dcd7ba;
+  --color-fg-muted: #c8c093;
+  --color-fg-subtle: #9890ad;
+  --color-fg-faint: #727169;
+  --color-accent: var(--k-accent, #7e9cd8);
+  --color-on-accent: #1f1f28;
+  --color-live: var(--k-live, #98bb6c);
+  --color-building: var(--k-building, #957fb8);
+  --color-crashed: var(--k-crashed, #e46876);
+  --color-danger: var(--k-crashed, #e46876);
+  --color-restarting: var(--k-restarting, #e6c384);
+  --color-paused: var(--k-paused, #ffa066);
+  --color-staged: var(--k-staged, #e6c384);
+  --color-warning: #ff9e3b;
+  --color-term-cyan: #7fb4ca;
+  --color-term-pink: #d27e99;
+}
+
+/* Kild's coffee: roasted browns, cream text, a caramel accent. */
+:root[data-theme="dark"][data-palette="espresso"],
+[data-palette-preview="espresso"] {
+  --color-bg: #17110d;
+  --color-canvas: #1d1611;
+  --color-surface: #241b15;
+  --color-surface-2: #2d221b;
+  --color-surface-3: #372a21;
+  --color-overlay: #241b15f2;
+  --color-line: #f3e9dc1a;
+  --color-line-strong: #f3e9dc2e;
+  --color-grid-dot: #f3e9dc1f;
+  --color-fg: #f3e9dc;
+  --color-fg-muted: #cbbaa8;
+  --color-fg-subtle: #a28d7a;
+  --color-fg-faint: #6f5d4f;
+  --color-accent: var(--k-accent, #d9a066);
+  --color-on-accent: #1d1611;
+  --color-live: var(--k-live, #a3c27a);
+  --color-building: var(--k-building, #b8a1e0);
+  --color-crashed: var(--k-crashed, #e87a68);
+  --color-danger: var(--k-crashed, #e87a68);
+  --color-restarting: var(--k-restarting, #e8c170);
+  --color-paused: var(--k-paused, #e8c170);
+  --color-staged: var(--k-staged, #e8c170);
+  --color-warning: #e8c170;
+  --color-term-cyan: #8cc5b5;
+  --color-term-pink: #e39aa8;
+}
+
+/* =========================================================== light palettes */
+/* Light palettes pick state colours that already read on light surfaces; a
+   user colour arrives darkened as --k-<name>-light (settings/apply.ts). */
+
+/* Kild's warm paper: off-white stock, ink-blue accent. States as the light theme. */
+:root[data-theme="light"][data-palette="paper"],
+[data-palette-preview="paper"] {
+  --color-bg: #ebe5d8;
+  --color-canvas: #f5f0e6;
+  --color-surface: #fbf8f1;
+  --color-surface-2: #f2ecdf;
+  --color-surface-3: #e7dfcf;
+  --color-overlay: #fbf8f1f2;
+  --color-line: #3b30201a;
+  --color-line-strong: #3b30202e;
+  --color-grid-dot: #3b302029;
+  --color-fg: #2b2620;
+  --color-fg-muted: #554d43;
+  --color-fg-subtle: #6b6257;
+  --color-fg-faint: #a39a8c;
+  --color-accent: var(--k-accent-light, #2f5d8a);
+  --color-on-accent: #fbf8f1;
+  --color-shadow: #3b3020;
+}
+
+/* Kild's coffee, light: cream and milk foam, a roast-brown accent. */
+:root[data-theme="light"][data-palette="crema"],
+[data-palette-preview="crema"] {
+  --color-bg: #ede2d3;
+  --color-canvas: #f6eee3;
+  --color-surface: #fdf8f2;
+  --color-surface-2: #f3e9dd;
+  --color-surface-3: #e9dccb;
+  --color-overlay: #fdf8f2f2;
+  --color-line: #3a24141a;
+  --color-line-strong: #3a24142e;
+  --color-grid-dot: #3a241429;
+  --color-fg: #2e2118;
+  --color-fg-muted: #594434;
+  --color-fg-subtle: #765f4e;
+  --color-fg-faint: #b09a86;
+  --color-accent: var(--k-accent-light, #8f5226);
+  --color-on-accent: #fdf8f2;
+  --color-shadow: #3a2414;
+}
+
+/* Catppuccin Latte; the bright states are darkened a step to read on base. */
+:root[data-theme="light"][data-palette="catppuccin-latte"],
+[data-palette-preview="catppuccin-latte"] {
+  --color-bg: #dce0e8;
+  --color-canvas: #e6e9ef;
+  --color-surface: #eff1f5;
+  --color-surface-2: #e6e9ef;
+  --color-surface-3: #dce0e8;
+  --color-overlay: #eff1f5f2;
+  --color-line: #4c4f691f;
+  --color-line-strong: #4c4f6933;
+  --color-grid-dot: #4c4f692e;
+  --color-fg: #4c4f69;
+  --color-fg-muted: #5c5f77;
+  --color-fg-subtle: #6c6f85;
+  --color-fg-faint: #9ca0b0;
+  --color-accent: var(--k-accent-light, #8839ef);
+  --color-on-accent: #eff1f5;
+  --color-live: var(--k-live-light, #3a8f27);
+  --color-building: var(--k-building-light, #5a6ee8);
+  --color-crashed: var(--k-crashed-light, #d20f39);
+  --color-danger: var(--k-crashed-light, #d20f39);
+  --color-restarting: var(--k-restarting-light, #b06f12);
+  --color-paused: var(--k-paused-light, #d45707);
+  --color-staged: var(--k-staged-light, #b06f12);
+  --color-warning: #b06f12;
+  --color-term-cyan: #157f85;
+  --color-term-pink: #c24fa3;
+}
+
+/* Gruvbox light uses Gruvbox's own "faded" accents, made for light backgrounds. */
+:root[data-theme="light"][data-palette="gruvbox-light"],
+[data-palette-preview="gruvbox-light"] {
+  --color-bg: #f2e5bc;
+  --color-canvas: #fbf1c7;
+  --color-surface: #f9f5d7;
+  --color-surface-2: #f2e5bc;
+  --color-surface-3: #ebdbb2;
+  --color-overlay: #f9f5d7f2;
+  --color-line: #3c38361f;
+  --color-line-strong: #3c383633;
+  --color-grid-dot: #3c38362e;
+  --color-fg: #282828;
+  --color-fg-muted: #504945;
+  --color-fg-subtle: #665c54;
+  --color-fg-faint: #a89984;
+  --color-accent: var(--k-accent-light, #076678);
+  --color-on-accent: #fbf1c7;
+  --color-live: var(--k-live-light, #79740e);
+  --color-building: var(--k-building-light, #8f3f71);
+  --color-crashed: var(--k-crashed-light, #9d0006);
+  --color-danger: var(--k-crashed-light, #9d0006);
+  --color-restarting: var(--k-restarting-light, #b57614);
+  --color-paused: var(--k-paused-light, #af3a03);
+  --color-staged: var(--k-staged-light, #b57614);
+  --color-warning: #b57614;
+  --color-term-cyan: #427b58;
+  --color-term-pink: #8f3f71;
+}
+
+/* Rosé Pine Dawn; text one step darker than its own for 4.5:1 on every surface. */
+:root[data-theme="light"][data-palette="rose-pine-dawn"],
+[data-palette-preview="rose-pine-dawn"] {
+  --color-bg: #f2e9e1;
+  --color-canvas: #faf4ed;
+  --color-surface: #fffaf3;
+  --color-surface-2: #f4ede8;
+  --color-surface-3: #ece3dc;
+  --color-overlay: #fffaf3f2;
+  --color-line: #5752791f;
+  --color-line-strong: #57527933;
+  --color-grid-dot: #5752792e;
+  --color-fg: #464268;
+  --color-fg-muted: #575279;
+  --color-fg-subtle: #736f8e;
+  --color-fg-faint: #9893a5;
+  --color-accent: var(--k-accent-light, #286983);
+  --color-on-accent: #fffaf3;
+  --color-live: var(--k-live-light, #4f8a5b);
+  --color-building: var(--k-building-light, #907aa9);
+  --color-crashed: var(--k-crashed-light, #b4637a);
+  --color-danger: var(--k-crashed-light, #b4637a);
+  --color-restarting: var(--k-restarting-light, #b2741a);
+  --color-paused: var(--k-paused-light, #b9665f);
+  --color-staged: var(--k-staged-light, #b2741a);
+  --color-warning: #b2741a;
+  --color-term-cyan: #3f7c87;
+  --color-term-pink: #b4637a;
+}
+
+:root[data-theme="light"][data-palette="solarized-light"],
+[data-palette-preview="solarized-light"] {
+  --color-bg: #eee8d5;
+  --color-canvas: #f7f0dd;
+  --color-surface: #fdf6e3;
+  --color-surface-2: #f5efdc;
+  --color-surface-3: #eee8d5;
+  --color-overlay: #fdf6e3f2;
+  --color-line: #0736421f;
+  --color-line-strong: #07364233;
+  --color-grid-dot: #0736422e;
+  --color-fg: #073642;
+  --color-fg-muted: #4b5f66;
+  --color-fg-subtle: #5f747b;
+  --color-fg-faint: #93a1a1;
+  --color-accent: var(--k-accent-light, #268bd2);
+  --color-on-accent: #fdf6e3;
+  /* green, yellow and cyan darkened to read on base3. */
+  --color-live: var(--k-live-light, #687800);
+  --color-building: var(--k-building-light, #6c71c4);
+  --color-crashed: var(--k-crashed-light, #dc322f);
+  --color-danger: var(--k-crashed-light, #dc322f);
+  --color-restarting: var(--k-restarting-light, #8f6c00);
+  --color-paused: var(--k-paused-light, #cb4b16);
+  --color-staged: var(--k-staged-light, #8f6c00);
+  --color-warning: #8f6c00;
+  --color-term-cyan: #1f7f78;
+  --color-term-pink: #d33682;
+}
+
+:root[data-theme="light"][data-palette="everforest-light"],
+[data-palette-preview="everforest-light"] {
+  --color-bg: #efebd4;
+  --color-canvas: #f4f0d9;
+  --color-surface: #fdf6e3;
+  --color-surface-2: #f4f0d9;
+  --color-surface-3: #e6e2cc;
+  --color-overlay: #fdf6e3f2;
+  --color-line: #5c6a721f;
+  --color-line-strong: #5c6a7233;
+  --color-grid-dot: #5c6a722e;
+  --color-fg: #3e4a50;
+  --color-fg-muted: #525f66;
+  --color-fg-subtle: #6b7a82;
+  --color-fg-faint: #a6b0a0;
+  --color-accent: var(--k-accent-light, #2f7fab);
+  --color-on-accent: #fdf6e3;
+  /* The bright states darkened a step to read on bg0. */
+  --color-live: var(--k-live-light, #6a7a00);
+  --color-building: var(--k-building-light, #c4569f);
+  --color-crashed: var(--k-crashed-light, #e5403d);
+  --color-danger: var(--k-crashed-light, #e5403d);
+  --color-restarting: var(--k-restarting-light, #a87700);
+  --color-paused: var(--k-paused-light, #c75f10);
+  --color-staged: var(--k-staged-light, #a87700);
+  --color-warning: #a87700;
+  --color-term-cyan: #23805c;
+  --color-term-pink: #c4569f;
+}

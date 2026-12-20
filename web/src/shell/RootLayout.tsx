@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { sessionQuery } from "@/api/queries";
 import { loadSettings } from "@/app/boot";
 import { ReconnectPill } from "@/live/ReconnectPill";
+import { ThemeDialog } from "@/theme/ThemePicker";
 import { ConfirmHost } from "@/ui/confirm";
 import { ContextMenuHost } from "@/ui/context-menu";
 import { Toaster } from "@/ui/toast";
@@ -26,6 +27,7 @@ export function RootLayout() {
       <Outlet />
       <CommandPalette />
       <ShortcutSheet />
+      <ThemeDialog />
       <ReconnectPill />
       <MockBadge />
       <ContextMenuHost />

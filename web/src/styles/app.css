@@ -4,6 +4,7 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/jetbrains-mono";
 @import "./themes.css";
+@import "./palettes.css";
 
 @font-face {
   font-family: "Cal Sans";

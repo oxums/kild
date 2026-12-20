@@ -8,12 +8,12 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Copy, Link2, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
-import { formatDuration } from "@/forms/validate";
 import { cn } from "@/lib/cn";
 import { confirm } from "@/ui/confirm";
 import { useContextMenu } from "@/ui/context-menu";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
+import { formatTime, timeBase, toMs } from "./duration";
 import { findSettingKeys, settingPath, type ScopeRef } from "./links";
 import { resetSetting } from "./screen-write";
 import { allDefs, ensureAllDefs, sourceOf, useAllDefs, useResolvedSetting, useSettingDef } from "./store";
@@ -33,7 +33,8 @@ export function formatSettingValue(def: SettingDef, v: unknown): string {
   if (def.secret) return v === "set" ? "set" : "not set";
   if (v === undefined || v === null || v === "") return "empty";
   if (typeof v === "boolean") return v ? "on" : "off";
-  if (def.kind === "duration" && typeof v === "number") return formatDuration(v);
+  const base = timeBase(def);
+  if (base && typeof v === "number") return formatTime(toMs(v, base), base);
   if (typeof v === "object") return JSON.stringify(v);
   return def.unit ? `${String(v)} ${def.unit}` : String(v);
 }

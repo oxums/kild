@@ -16,6 +16,7 @@ export function Slider({
   unit,
   className,
   onCommit,
+  valueText,
   "aria-label": ariaLabel,
 }: {
   value: number;
@@ -27,6 +28,8 @@ export function Slider({
   className?: string;
   /** Fires once when the drag ends (save here to avoid a request per pixel). */
   onCommit?: (v: number) => void;
+  /** What a screen reader says for a value (e.g. "5 minutes" when the slider moves over stop indexes). */
+  valueText?: (v: number) => string;
   "aria-label"?: string;
 }) {
   return (
@@ -44,6 +47,7 @@ export function Slider({
           <Base.Indicator className="rounded-full bg-accent" />
           <Base.Thumb
             aria-label={ariaLabel}
+            getAriaValueText={valueText ? (_, v) => valueText(v) : undefined}
             className={cn(
               "size-3.5 rounded-full bg-white shadow-[0_1px_3px_#0008,0_0_0_0.5px_#0003] outline-none",
               "transition-[scale,box-shadow] duration-[calc(200ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.36,0.64,1)]",

@@ -292,6 +292,8 @@ export interface SettingValues {
   "ui.forms.domains.tcp_port_min": number;
   "ui.forms.domains.trust_hint": boolean;
   "ui.forms.domains.trust_probe_timeout": number;
+  "ui.forms.duration.ms_max": number;
+  "ui.forms.duration.steps": string;
   "ui.forms.error_delay": number;
   "ui.forms.rate.steps": string;
   "ui.forms.sections.collapsed": string;
@@ -4797,6 +4799,36 @@ export const settingDefs: readonly SettingDef[] = [
     "max": 60000,
     "step": 500,
     "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.forms.duration.ms_max",
+    "kind": "duration",
+    "default": 5000,
+    "title": "Milliseconds up to",
+    "description": "A time setting whose range ends at or under this keeps milliseconds and a plain slider, since fractions of a second matter there (animation lengths, typing delays). Longer ones show seconds, minutes, hours or days.",
+    "group": "ui.forms",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 60000,
+    "step": 500,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.forms.duration.steps",
+    "kind": "string",
+    "default": "1s, 2s, 5s, 10s, 15s, 30s, 1m, 2m, 5m, 10m, 15m, 30m, 1h, 2h, 6h, 12h, 1d, 2d, 7d, 14d, 30d, 90d, 180d, 365d",
+    "title": "Time slider steps",
+    "description": "Stops that time sliders in Settings snap to, separated by commas (s, m, h, d). Both ends of a setting's range are always stops; a narrow range walks in whole seconds, minutes or hours instead. Type an exact value in the field next to the slider.",
+    "group": "ui.forms",
+    "scopes": [
+      "user"
+    ],
     "client": true,
     "advanced": true
   },

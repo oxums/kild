@@ -9,6 +9,35 @@ sidebar:
 
 ## dashboards
 
+### `ui.dashboards.donut_slices`
+
+**Donut slices** · _visible to the dashboard_
+
+Most slices a donut panel draws, the largest first; the rest merge into one Other slice.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `6` |
+| Range | 2 – 12 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_DASHBOARDS_DONUT_SLICES` |
+
+### `ui.dashboards.donut_thickness`
+
+**Donut ring thickness** · _advanced, visible to the dashboard_
+
+How thick a donut panel's ring is, as a share of its radius.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `28` |
+| Unit | % |
+| Range | 10 – 60 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_DASHBOARDS_DONUT_THICKNESS` |
+
 ### `ui.dashboards.list_limit`
 
 **Rows in list panels** · _visible to the dashboard_
@@ -4357,6 +4386,34 @@ How long the dashboard waits for a local-CA domain to answer over HTTPS before i
 | Scopes | instance, user |
 | Environment | `KILD_UI_FORMS_DOMAINS_TRUST_PROBE_TIMEOUT` |
 
+### `ui.forms.duration.ms_max`
+
+**Milliseconds up to** · _advanced, visible to the dashboard_
+
+A time setting whose range ends at or under this keeps milliseconds and a plain slider, since fractions of a second matter there (animation lengths, typing delays). Longer ones show seconds, minutes, hours or days.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5000` |
+| Unit | ms |
+| Range | 0 – 60000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FORMS_DURATION_MS_MAX` |
+
+### `ui.forms.duration.steps`
+
+**Time slider steps** · _advanced, visible to the dashboard_
+
+Stops that time sliders in Settings snap to, separated by commas (s, m, h, d). Both ends of a setting's range are always stops; a narrow range walks in whole seconds, minutes or hours instead. Type an exact value in the field next to the slider.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"1s, 2s, 5s, 10s, 15s, 30s, 1m, 2m, 5m, 10m, 15m, 30m, 1h, 2h, 6h, 12h, 1d, 2d, 7d, 14d, 30d, 90d, 180d, 365d"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FORMS_DURATION_STEPS` |
+
 ### `ui.forms.error_delay`
 
 **Typing grace before errors** · _advanced, visible to the dashboard_
@@ -5184,6 +5241,20 @@ Height of each chart in the service panel's Metrics tab.
 | Range | 60 – 480 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_METRICS_CHART_HEIGHT` |
+
+### `ui.metrics.chart_style`
+
+**Metrics page charts** · _visible to the dashboard_
+
+How the Metrics page draws a service's charts until you pick a style for that service from its menu: area, line, step or bars.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"area"` |
+| Options | `area`, `line`, `step`, `bar` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_METRICS_CHART_STYLE` |
 
 ### `ui.metrics.cursor_sync`
 

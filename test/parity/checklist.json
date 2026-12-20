@@ -1688,6 +1688,16 @@
       "go": "TestChatApproveDeploy"
     },
     {
+      "id": "connect.ports",
+      "title": "kild connect: switched on per environment, a ports-mode session answers the SSH gateway and a token for that environment only, a connection through the gateway with it reaches a port inside, the device is listed, and revoking it (asked first) ends its sign-ins and heartbeat",
+      "row": "Web terminal and SSH",
+      "phase": "P3",
+      "area": "access",
+      "status": "active",
+      "issue": "P3b wave 5",
+      "go": "TestConnectPorts"
+    },
+    {
       "id": "insight.capacity",
       "title": "Right-sizing and capacity: a new service's suggestions say there is not enough data yet, the capacity view lists this server with its memory, a spec too big for any node does not fit and names why, and the disk forecast answers",
       "row": "Healthchecks, restart policy, teardown, custom start command, resource limits",

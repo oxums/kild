@@ -1,0 +1,116 @@
+---
+title: kild connect
+description: Reach an environment's databases and services from your own computer, as local ports with no admin rights, or join its network over WireGuard. Each device is listed and can be revoked at once.
+sidebar:
+  order: 17
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+`kild connect` puts an environment's services on your computer, so a local database client, a test script or your app in development can reach them as if it ran inside. It has two modes:
+
+| | Ports (the default) | Tunnel |
+|---|---|---|
+| What you get | Each service and database on `127.0.0.1` | The environment's whole network, its addresses and `.internal` names |
+| Needs | Nothing: no admin rights, no extra software | Linux or macOS, `wireguard-tools`, sudo |
+| Goes through | The SSH gateway (TCP) | WireGuard (UDP) |
+| Windows | Yes | Not yet: use ports mode |
+
+## Turn it on for an environment
+
+Every environment starts with `kild connect` off. In the environment's **Settings**, open **kild connect** (or pick **kild connect…** in the environment menu), switch it on and choose which modes it allows. From a terminal:
+
+```sh
+kild config set connect.environment.enabled true --scope environment --id <environment id>
+kild config set connect.environment.modes ports --scope environment --id <environment id>
+```
+
+Connecting needs the right to edit the environment. A protected environment (production) follows its protection exactly as the SSH gateway does: only those allowed to change it can connect.
+
+## Ports mode
+
+```sh
+kild connect production
+```
+
+kild prints a small table: each service, its local address, its state and the line to copy, such as `postgres://127.0.0.1:5432`. Keep it running; Ctrl-C disconnects and says so.
+
+- **Local ports.** Each service gets its own port number on `127.0.0.1`. Ports below 1024 move up by 10000 (port 80 becomes 10080), because they need admin rights. A port already in use moves to the next free one.
+- **Pick ports yourself** with `-s`, in the order `kubectl port-forward` uses: `-s db` (only that service), `-s api:8080` (that port of it), `-s db:15432:5432` (local 15432 to its 5432). A port you picked that is taken is an error naming the next free one.
+- **Other addresses inside** the environment: `--to 10.89.0.7:9000`. Public addresses are refused, as for `ssh -L`.
+- **Redeploys** are picked up without reconnecting: every new connection is dialled by the service's `.internal` name.
+- **Sleep and network changes**: kild reconnects by itself, waiting a little longer after each failure (at most `connect.reconnect.max_backoff`). Connections opened meanwhile wait for it.
+- **An asleep environment** is refused with how to wake it: `kild connect production --wake`.
+
+Only TCP goes through ports mode. Crons, functions, sandboxes and buckets are listed as unavailable with why; a bucket has its own S3 address.
+
+### Run your app with the service's variables
+
+```sh
+kild connect production --as api
+```
+
+starts a shell with the `api` service's variables, its `.internal` addresses pointed at the local ports. Sealed variables stay sealed: they are never sent to your computer.
+
+## Tunnel mode
+
+```sh
+kild connect production --mode tunnel
+```
+
+joins the environment's network over WireGuard. Every address and `.internal` name works as it does inside, and nothing else is routed: your internet traffic does not go through Kild, and the tunnel reaches no other environment and not the server itself.
+
+- **Your key stays with you.** kild makes the device's private key on your computer and sends only the public key.
+- **Before anything changes**, kild checks that no network your computer is on overlaps the environment's, and stops if one does (traffic would go to the wrong place).
+- **Names**: only `.internal` goes to the environment's resolver (systemd-resolved on Linux, `/etc/resolver` on macOS); everything else resolves as before.
+- **No answer** within `connect.handshake.timeout` usually means the network blocks UDP. kild brings the tunnel down and suggests ports mode, which uses the SSH gateway's TCP port.
+
+The server needs WireGuard too: Linux 5.6 or later (or `wireguard-dkms`) and `wireguard-tools` on the node, and the UDP port `connect.wireguard.port` (51820, plus one per further environment) open in its firewall. If clients reach the node under another name than Kild's own address, set `connect.wireguard.host`.
+
+## Devices
+
+Each computer is one device, named after its host name (`--device` to change it). Connecting again from the same device replaces its earlier session; two computers are two devices. A device's session ends after `connect.peer.ttl` (12 hours); connect again to continue.
+
+The environment's **kild connect** settings list the devices: who, which system, since when, last seen and traffic. **Revoke** is in each row and its right-click menu. It asks first, then cuts the device off at once, and the `kild connect` on that computer says who revoked it. From a terminal:
+
+```sh
+kild connect devices production
+kild connect revoke cpr_1a2b3c
+```
+
+You can revoke your own devices; revoking someone else's needs the right to manage the project. Connecting, disconnecting and revoking are in the audit log.
+
+<Aside type="tip">
+If `kild connect` was killed (a crash, a closed laptop lid with no battery), its device expires by itself. To undo it now, tunnel included: `kild connect --cleanup`.
+</Aside>
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| `flags.connect` | on | The feature for the whole server |
+| `connect.environment.enabled` | off | Per environment: allow `kild connect` |
+| `connect.environment.modes` | both | Per environment: ports, tunnel or both |
+| `connect.peer.ttl` | 12h | How long a device's session lasts |
+| `connect.local.bind` | 127.0.0.1 | The address local ports listen on |
+| `connect.reconnect.max_backoff` | 30s | The longest wait between reconnects |
+| `connect.heartbeat.interval` | 30s | How often the CLI reports in |
+| `connect.handshake.timeout` | 15s | How long tunnel mode waits for the node |
+| `connect.sweep.interval` | 30s | How often the server syncs tunnels and removes expired devices |
+| `connect.wireguard.port` | 51820 | The first environment's UDP port |
+| `connect.wireguard.host` | Kild's address | The host clients reach the node at |
+| `connect.pool.base` | 10.249.0.0/16 | Addresses for tunnel devices |
+| `connect.pool.prefix` | 24 | One block of that size per environment |
+
+## When something goes wrong
+
+| Message | Why | Fix |
+|---|---|---|
+| kild connect is off for this environment | The environment's switch is off | `kild config set connect.environment.enabled true --scope environment --id <environment id>` |
+| The SSH gateway is off | Ports mode runs through it | `kild config set sshgw.enabled true`, then restart Kild, or use `--mode tunnel` |
+| Port forwarding is off | `sshgw.forward.enabled` is off for the environment | `kild config set sshgw.forward.enabled true` |
+| Local port 5432 is taken | Another program listens on it | The message names the next free port: `-s db:5433:5432` |
+| Tunnel mode needs wg-quick | `wireguard-tools` is not installed | `sudo apt install wireguard-tools` or `brew install wireguard-tools` |
+| This computer's network overlaps the environment's | Your network uses the same addresses | Use ports mode, or ask an admin to change `connect.pool.base` |
+| The tunnel got no answer | UDP is blocked on this network | Use ports mode: `kild connect <environment>` |
+| No more tunnel addresses | Every address in the pool is used | Revoke unused devices, or lower `connect.pool.prefix` |

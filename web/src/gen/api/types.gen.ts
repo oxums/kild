@@ -37,6 +37,10 @@ export type AiProvider = {
      * ai/openai, ai/openrouter, ai/anthropic, ai/gemini…
      */
     component: string;
+    /**
+     * The icon set on this instance (PATCH /v1/components/{id}); shown instead of icon.
+     */
+    customIcon?: Icon;
     defaultEffort?: string;
     defaultModel?: string;
     /**
@@ -49,7 +53,7 @@ export type AiProvider = {
     effortLevels: Array<string> | null;
     enabled: boolean;
     /**
-     * A Lucide name, or svgl:<slug> for a logo.
+     * The component's icon: a Lucide name, or svgl:<slug> for a logo.
      */
     icon?: string;
     id: string;
@@ -2006,6 +2010,10 @@ export type ComponentView = {
      */
     fix?: string;
     healthy: boolean;
+    /**
+     * Its own icon; absent: the catalog's (the component's) icon.
+     */
+    icon?: Icon;
     id: string;
     isDefault: boolean;
     kind: string;
@@ -2237,6 +2245,10 @@ export type CreateInBody = {
      * Validated against the component's schema. Default: its defaults.
      */
     config?: unknown;
+    /**
+     * Its own icon. Default: the catalog's.
+     */
+    icon?: Icon;
     /**
      * Make it the default instance of its kind.
      */
@@ -8604,7 +8616,11 @@ export type Release = {
 };
 
 export type RenameInBody = {
-    name: string;
+    /**
+     * Its own icon; {} goes back to the catalog's.
+     */
+    icon?: Icon;
+    name?: string;
 };
 
 export type RenameInBody1 = {

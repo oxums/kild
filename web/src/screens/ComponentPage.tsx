@@ -8,12 +8,12 @@
 import type { StateTone } from "@/ui/status";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArrowLeft, Boxes, Ellipsis, Power, PowerOff, RotateCcw, Settings2, Star, Trash2, Wrench, Zap } from "lucide-react";
+import { ArrowLeft, Boxes, Ellipsis, Power, PowerOff, RotateCcw, Settings2, Smile, Star, Trash2, Undo2, Wrench, Zap } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { api, ApiError } from "@/api/api";
 import { qk } from "@/api/queries";
-import type { ComponentInstance, ComponentState, ComponentTransition, JsonSchema } from "@/api/types";
+import type { ComponentInstance, ComponentState, ComponentTransition, Icon, JsonSchema } from "@/api/types";
 import { SchemaForm } from "@/forms/SchemaForm";
 import { secretIsSet, validateAll, widgetFor, formatBytes, formatDuration } from "@/forms/validate";
 import { cn } from "@/lib/cn";
@@ -32,7 +32,8 @@ import { Skeleton } from "@/ui/skeleton";
 import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
 import { Tip, Truncated } from "@/ui/tooltip";
-import { AgentPill, componentLabel, componentTone, agentPoll, canDeleteComponent, controlComponent, deleteComponent, HealthBadge, setComponentEnabled } from "./component-state";
+import { AgentPill, componentLabel, componentTone, agentPoll, canDeleteComponent, controlComponent, deleteComponent, HealthBadge, setComponentEnabled, setComponentIcon } from "./component-state";
+import { InstanceLogoPicker } from "@/components/InstanceLogo";
 import { ComponentAccess } from "@/team/ComponentAccess";
 import { TierBadge } from "@/components/TierBadge";
 import { decodeHash } from "@/settings/links";
@@ -110,7 +111,7 @@ export function ComponentPage({ id }: { id: string }) {
 }
 
 /** Shared by the header's More menu and the page's context menu. */
-function componentActions(c: ComponentInstance, qc: QueryClient, onConfigure: () => void, onDeleted: () => void): MenuEntry[] {
+function componentActions(c: ComponentInstance, qc: QueryClient, onConfigure: () => void, onDeleted: () => void, onPickIcon: () => void): MenuEntry[] {
   const del: MenuEntry[] = canDeleteComponent(c)
     ? [{ kind: "separator" }, { kind: "item", label: "Delete…", icon: Trash2, danger: true, onSelect: () => void deleteComponent(qc, c).then((ok) => ok && onDeleted()) }]
     : [];
@@ -123,6 +124,8 @@ function componentActions(c: ComponentInstance, qc: QueryClient, onConfigure: ()
     ];
   return [
     { kind: "item", label: "Configure…", icon: Settings2, onSelect: onConfigure },
+    { kind: "item", label: "Change icon…", icon: Smile, onSelect: onPickIcon },
+    { kind: "item", label: "Reset icon", icon: Undo2, disabled: !c.icon?.kind && "Already the component's own icon", onSelect: () => void setComponentIcon(qc, c, null) },
     { kind: "item", label: "Restart", icon: RotateCcw, disabled: !c.enabled && "Disabled: enable it first", onSelect: () => void controlComponent(c, "restart") },
     c.enabled
       ? { kind: "item", label: "Disable…", icon: PowerOff, danger: true, onSelect: () => void setComponentEnabled(qc, c, false) }
@@ -133,14 +136,32 @@ function componentActions(c: ComponentInstance, qc: QueryClient, onConfigure: ()
   ];
 }
 
+const BOXES: Icon = { kind: "lucide", value: "boxes" };
+
 function Header({ c, onConfigure }: { c: ComponentInstance; onConfigure(): void }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const onDeleted = () => void navigate({ to: "/components" });
-  const menu = useContextMenu(() => componentActions(c, qc, onConfigure, onDeleted));
+  const [pickingIcon, setPickingIcon] = useState(false);
+  const pickIcon = () => setPickingIcon(true);
+  const menu = useContextMenu(() => componentActions(c, qc, onConfigure, onDeleted, pickIcon));
+  // The catalog gives the fallback logo; the Add dialogs share this cache.
+  const catalog = useQuery({ queryKey: [...qk.components, "catalog"], queryFn: () => api.componentCatalog(), staleTime: 60_000 });
+  const catalogIcon = catalog.data?.find((x) => x.component === c.component)?.icon;
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- every entry is also in the More menu
     <header className="flex items-start gap-4" onContextMenu={menu}>
+      <InstanceLogoPicker
+        icon={catalogIcon}
+        custom={c.icon}
+        name={c.name}
+        size={52}
+        fallback={BOXES}
+        disabled={c.agent}
+        open={pickingIcon}
+        onOpenChange={setPickingIcon}
+        onChange={(icon) => void setComponentIcon(qc, c, icon)}
+      />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2.5">
           <h1 className="truncate font-display text-[28px] leading-9 font-semibold">{c.name}</h1>
@@ -184,7 +205,7 @@ function Header({ c, onConfigure }: { c: ComponentInstance; onConfigure(): void 
       <DropdownMenu
         align="end"
         trigger={<IconButton label="More actions" icon={Ellipsis} variant="secondary" />}
-        entries={componentActions(c, qc, onConfigure, onDeleted)}
+        entries={componentActions(c, qc, onConfigure, onDeleted, pickIcon)}
       />
       <Button variant="primary" icon={Settings2} onClick={onConfigure}>
         {c.configNote ? "View configuration" : "Configure"}

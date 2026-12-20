@@ -746,6 +746,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
           id: server.newId("cmp"),
           kind,
           name: input.name || input.component,
+          icon: input.icon,
           isDefault: false,
           enabled: false,
           state: "created",
@@ -778,6 +779,14 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
         if (s().components.some((x) => x.id !== id && x.name.toLowerCase() === name.trim().toLowerCase()))
           throw new ApiError(409, "That name is taken", `Another component is called “${name.trim()}”. Pick another name.`, "name_taken");
         c.name = name.trim();
+        server.persist();
+        return publicInstance(c);
+      }),
+    setComponentIcon: (id, icon) =>
+      call(() => {
+        const c = s().components.find((x) => x.id === id);
+        if (!c) throw new ApiError(404, "Component not found", `No component ${id}: it was deleted. Reload the page.`);
+        c.icon = icon ?? undefined;
         server.persist();
         return publicInstance(c);
       }),

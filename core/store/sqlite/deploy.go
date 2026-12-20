@@ -211,13 +211,17 @@ func (c *conn) ServingDeployments(ctx context.Context, envID string) (map[string
 
 // ---- component instances ----
 
-const componentCols = `id, kind, component, version, name, config, config_version, node_id, is_default, enabled, created_at, updated_at`
+const componentCols = `id, kind, component, version, name, icon, config, config_version, node_id, is_default, enabled, created_at, updated_at`
 
 func scanComponent(r scanner) (*domain.ComponentInstance, error) {
 	var ci domain.ComponentInstance
 	var cfg sql.NullString
+	var icon string
 	var created, updated int64
-	err := r.Scan(&ci.ID, &ci.Kind, &ci.Component, &ci.Version, &ci.Name, &cfg, &ci.ConfigVersion, &ci.NodeID, &ci.IsDefault, &ci.Enabled, &created, &updated)
+	err := r.Scan(&ci.ID, &ci.Kind, &ci.Component, &ci.Version, &ci.Name, &icon, &cfg, &ci.ConfigVersion, &ci.NodeID, &ci.IsDefault, &ci.Enabled, &created, &updated)
+	if err == nil {
+		err = fromJSON(icon, &ci.Icon)
+	}
 	ci.Config, ci.CreatedAt, ci.UpdatedAt = rawFrom(cfg), fromMS(created), fromMS(updated)
 	return &ci, err
 }
@@ -231,8 +235,8 @@ func (c *conn) CreateComponentInstance(ctx context.Context, ci *domain.Component
 	}
 	ci.CreatedAt, ci.UpdatedAt = now(), now()
 	return c.write(ctx, func(c *conn) error {
-		if _, err := c.db.ExecContext(ctx, `INSERT INTO component_instances (`+componentCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			ci.ID, ci.Kind, ci.Component, ci.Version, ci.Name, rawOrNil(ci.Config), ci.ConfigVersion, ci.NodeID, boolInt(ci.IsDefault), boolInt(ci.Enabled), ms(ci.CreatedAt), ms(ci.UpdatedAt)); err != nil {
+		if _, err := c.db.ExecContext(ctx, `INSERT INTO component_instances (`+componentCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			ci.ID, ci.Kind, ci.Component, ci.Version, ci.Name, toJSON(ci.Icon), rawOrNil(ci.Config), ci.ConfigVersion, ci.NodeID, boolInt(ci.IsDefault), boolInt(ci.Enabled), ms(ci.CreatedAt), ms(ci.UpdatedAt)); err != nil {
 			return mapErr(err)
 		}
 		return c.componentEvent(ctx, "component.created", ci.ID, ci)
@@ -267,6 +271,22 @@ func (c *conn) UpdateComponentInstance(ctx context.Context, ci *domain.Component
 			return err
 		}
 		return c.componentEvent(ctx, "component.updated", ci.ID, ci)
+	})
+}
+
+func (c *conn) SetComponentInstanceIcon(ctx context.Context, id string, icon domain.Icon) error {
+	if !icon.Valid() {
+		return invalid("component icon needs a kind (emoji, lucide, svgl or upload) and a value, or neither for the catalog's icon")
+	}
+	return c.write(ctx, func(c *conn) error {
+		if err := mustAffect(c.db.ExecContext(ctx, `UPDATE component_instances SET icon = ?, updated_at = ? WHERE id = ?`, toJSON(icon), ms(now()), id)); err != nil {
+			return err
+		}
+		ci, err := c.GetComponentInstance(ctx, id)
+		if err != nil {
+			return err
+		}
+		return c.componentEvent(ctx, "component.updated", id, ci)
 	})
 }
 

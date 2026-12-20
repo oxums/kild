@@ -4,6 +4,7 @@
 // and this month's token usage. Adding, configuring and removing providers is
 // the components API (api.createComponent…). ?mock=1 uses ./mock.ts.
 // shortcut: hand-written fetch while gen/openapi lags the server; swap for sdk.gen calls after `just gen`.
+import type { Icon } from "@/api/types";
 import { call } from "@/components/api";
 import { backendOf } from "@/traces/http";
 
@@ -28,8 +29,10 @@ export interface AIProvider {
   type: string;
   /** The component's display name, e.g. "OpenAI". */
   displayName: string;
-  /** "svgl:<slug>" or a Lucide name. */
+  /** The component's icon: "svgl:<slug>" or a Lucide name. */
   icon?: string;
+  /** The icon set on this instance; shown instead of icon. */
+  customIcon?: Icon;
   enabled: boolean;
   isDefault: boolean;
   state: string;

@@ -34,7 +34,7 @@ import { sourceStyle, sourceTip } from "../source-style";
 import { resolvedSetting, settingDef, sourceOf, useResolvedSetting, useSettingDef } from "../store";
 import type { AIProviders } from "./api";
 import { setProviderEnabled } from "./actions";
-import { ProviderLogo } from "./AddProviderDialog";
+import { InstanceLogo } from "@/components/InstanceLogo";
 import { AiWidget } from "./controls";
 import { useStringSetting } from "./hooks";
 import { pickProvider } from "./logic";
@@ -151,7 +151,7 @@ function ChoiceCard({ coding = false, data, scope, focus, onAdd, onFix }: { codi
             className="flex items-center gap-2 overflow-hidden text-[13px] text-fg"
           >
             <span className="flex min-w-0 items-center gap-2 pt-1.5">
-              {p && <ProviderLogo icon={p.icon} name={p.displayName} size={16} />}
+              {p && <InstanceLogo icon={p.icon} custom={p.customIcon} name={p.displayName} size={16} />}
               <span className="truncate">{p?.name ?? "Nothing"}</span>
               {shownModel && <span className="truncate font-mono text-2xs text-fg-muted">{shownModel}</span>}
               {shownEffort && <span className="shrink-0 rounded-full bg-tint/[0.06] px-1.5 text-2xs leading-4 text-fg-muted">{shownEffort}</span>}

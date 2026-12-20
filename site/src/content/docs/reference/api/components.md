@@ -188,6 +188,7 @@ Validates the config, stores the instance and starts it. Invalid config answers 
 |---|---|---|---|
 | `component` | `string` | yes | Component id, e.g. c/fake. |
 | `config` | `any` |  | Validated against the component's schema. Default: its defaults. |
+| `icon` | `Icon` |  | Its own icon. Default: the catalog's. |
 | `isDefault` | `boolean` |  | Make it the default instance of its kind. |
 | `name` | `string` |  |  |
 
@@ -208,6 +209,7 @@ Validates the config, stores the instance and starts it. Invalid config answers 
 | `enabled` | `boolean` | yes |  |
 | `fix` | `string` |  | Set when this instance can't work where it runs: why, and the steps that fix it. |
 | `healthy` | `boolean` | yes |  |
+| `icon` | `Icon` |  | Its own icon; absent: the catalog's (the component's) icon. |
 | `id` | `string` | yes |  |
 | `isDefault` | `boolean` | yes |  |
 | `kind` | `string` | yes |  |
@@ -272,13 +274,15 @@ Operation id `get-component` · token or session
 | `instance` | `ComponentView` | yes |  |
 | `transitions` | `ComponentTransition[]` | yes | Newest first. |
 
-## Rename a component instance
+## Rename a component instance or change its icon
 
 ```http
 PATCH /v1/components/{id}
 ```
 
 Operation id `rename-component` · token or session
+
+Send name, icon or both. The icon shows in Settings › AI and on the component page; {} resets it to the component's own.
 
 ### Parameters
 
@@ -294,7 +298,8 @@ Operation id `rename-component` · token or session
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `name` | `string` | yes |  |
+| `icon` | `Icon` |  | Its own icon; {} goes back to the catalog's. |
+| `name` | `string` |  |  |
 
 ### Responses
 
@@ -380,6 +385,7 @@ Validates, then reconfigures live or restarts, as the component supports. A reje
 | `enabled` | `boolean` | yes |  |
 | `fix` | `string` |  | Set when this instance can't work where it runs: why, and the steps that fix it. |
 | `healthy` | `boolean` | yes |  |
+| `icon` | `Icon` |  | Its own icon; absent: the catalog's (the component's) icon. |
 | `id` | `string` | yes |  |
 | `isDefault` | `boolean` | yes |  |
 | `kind` | `string` | yes |  |

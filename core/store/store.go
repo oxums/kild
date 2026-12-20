@@ -227,7 +227,8 @@ type Ops interface {
 	ListComponentInstances(ctx context.Context, kind string) ([]*domain.ComponentInstance, error) // kind "" = all
 	UpdateComponentInstance(ctx context.Context, c *domain.ComponentInstance) error               // not IsDefault or Kind; Component only to a replacement of the same kind
 	DeleteComponentInstance(ctx context.Context, id string) error
-	SetDefaultComponentInstance(ctx context.Context, kind, id string) error // unsets the previous default
+	SetDefaultComponentInstance(ctx context.Context, kind, id string) error          // unsets the previous default
+	SetComponentInstanceIcon(ctx context.Context, id string, icon domain.Icon) error // the only write of Icon: config saves never clobber it
 	PutComponentGrant(ctx context.Context, g *domain.ComponentGrant) error
 	DeleteComponentGrant(ctx context.Context, g *domain.ComponentGrant) error
 	ListComponentGrants(ctx context.Context, instanceIDs ...string) ([]*domain.ComponentGrant, error) // batch

@@ -324,6 +324,7 @@ type ComponentInstance struct {
 	Component     string          `json:"component"` // "c/container"
 	Version       string          `json:"version,omitempty"`
 	Name          string          `json:"name"`
+	Icon          Icon            `json:"icon,omitzero"`    // empty: the catalog's icon
 	Config        json.RawMessage `json:"config,omitempty"` // validated by the component's schema; secrets by reference
 	ConfigVersion int             `json:"configVersion"`
 	NodeID        string          `json:"nodeId,omitempty"` // pinned node, if any

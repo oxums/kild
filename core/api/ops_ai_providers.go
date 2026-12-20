@@ -32,27 +32,28 @@ import (
 
 // AIProvider is one ai/* instance as the AI settings show it.
 type AIProvider struct {
-	ID            string    `json:"id"`
-	Name          string    `json:"name"`
-	Component     string    `json:"component" doc:"ai/openai, ai/openrouter, ai/anthropic, ai/gemini…"`
-	Type          string    `json:"type" doc:"The provider kind it reports: openai, openrouter, anthropic, gemini, fake."`
-	DisplayName   string    `json:"displayName" doc:"The component's name, e.g. OpenAI."`
-	Icon          string    `json:"icon,omitempty" doc:"A Lucide name, or svgl:<slug> for a logo."`
-	Enabled       bool      `json:"enabled"`
-	IsDefault     bool      `json:"isDefault"`
-	State         string    `json:"state"`
-	StateMessage  string    `json:"stateMessage,omitempty"`
-	BaseURL       string    `json:"baseUrl,omitempty" doc:"Its API URL (admins only)."`
-	Available     bool      `json:"available" doc:"It can answer now."`
-	Problem       string    `json:"problem,omitempty" doc:"Why it can't answer, and the fix."`
-	DefaultModel  string    `json:"defaultModel,omitempty"`
-	Models        []AIModel `json:"models"`
-	ModelsLive    bool      `json:"modelsLive" doc:"The models came from the provider's API, not the configured or built-in list."`
-	EffortLevels  []string  `json:"effortLevels" doc:"The effort values it accepts, lowest first; empty: no effort control."`
-	DefaultEffort string    `json:"defaultEffort,omitempty"`
-	PromptCaching bool      `json:"promptCaching"`
-	OwnKey        bool      `json:"ownKey" doc:"You stored a key of your own for it."`
-	OwnKeyCount   *int      `json:"ownKeyCount,omitempty" doc:"How many people stored their own key for it (admins only). Deleting the provider deletes those keys too."`
+	ID            string      `json:"id"`
+	Name          string      `json:"name"`
+	Component     string      `json:"component" doc:"ai/openai, ai/openrouter, ai/anthropic, ai/gemini…"`
+	Type          string      `json:"type" doc:"The provider kind it reports: openai, openrouter, anthropic, gemini, fake."`
+	DisplayName   string      `json:"displayName" doc:"The component's name, e.g. OpenAI."`
+	Icon          string      `json:"icon,omitempty" doc:"The component's icon: a Lucide name, or svgl:<slug> for a logo."`
+	CustomIcon    domain.Icon `json:"customIcon,omitzero" doc:"The icon set on this instance (PATCH /v1/components/{id}); shown instead of icon."`
+	Enabled       bool        `json:"enabled"`
+	IsDefault     bool        `json:"isDefault"`
+	State         string      `json:"state"`
+	StateMessage  string      `json:"stateMessage,omitempty"`
+	BaseURL       string      `json:"baseUrl,omitempty" doc:"Its API URL (admins only)."`
+	Available     bool        `json:"available" doc:"It can answer now."`
+	Problem       string      `json:"problem,omitempty" doc:"Why it can't answer, and the fix."`
+	DefaultModel  string      `json:"defaultModel,omitempty"`
+	Models        []AIModel   `json:"models"`
+	ModelsLive    bool        `json:"modelsLive" doc:"The models came from the provider's API, not the configured or built-in list."`
+	EffortLevels  []string    `json:"effortLevels" doc:"The effort values it accepts, lowest first; empty: no effort control."`
+	DefaultEffort string      `json:"defaultEffort,omitempty"`
+	PromptCaching bool        `json:"promptCaching"`
+	OwnKey        bool        `json:"ownKey" doc:"You stored a key of your own for it."`
+	OwnKeyCount   *int        `json:"ownKeyCount,omitempty" doc:"How many people stored their own key for it (admins only). Deleting the provider deletes those keys too."`
 }
 
 // AISelection is what a scope resolves to.
@@ -130,7 +131,7 @@ func (s *Server) aiProvider(ctx context.Context, snap component.Snapshot, rec *d
 	_, v.Type, _ = strings.Cut(snap.Component, "/")
 	v.DisplayName = v.Type
 	if rec != nil {
-		v.IsDefault = rec.IsDefault
+		v.IsDefault, v.CustomIcon = rec.IsDefault, rec.Icon
 	}
 	if info, err := s.host.Describe(ctx, snap.Component); err == nil { // cached after the first call
 		v.DisplayName, v.Icon = info.DisplayName, info.Icon

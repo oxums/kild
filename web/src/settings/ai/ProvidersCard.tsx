@@ -28,10 +28,12 @@ import {
   Power,
   RotateCw,
   Settings2,
+  Smile,
   Sparkles,
   Star,
   Tag,
   Trash2,
+  Undo2,
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -55,7 +57,10 @@ import { getSetting, useSetting } from "../store";
 import { formatHuman } from "../number-format";
 import { aiApi, aiKeys, type AIPriceStatus, type AIProvider, type AIProviders } from "./api";
 import { deleteProvider, pickProviderHere, refreshAi, removeOwnKey, setDefaultProvider, setProviderEnabled } from "./actions";
-import { AddProviderDialog, ProviderLogo } from "./AddProviderDialog";
+import type { Icon } from "@/api/types";
+import { InstanceLogoPicker } from "@/components/InstanceLogo";
+import { setComponentIcon } from "@/screens/component-state";
+import { AddProviderDialog } from "./AddProviderDialog";
 import { ChoiceCards } from "./ChoiceCards";
 import { onAddRequest, takeAddRequest } from "./add-request";
 import { AiDialogHost, openAiDialog } from "./dialogs";
@@ -195,7 +200,17 @@ function NoProviders({ canManage, onAdd }: { canManage: boolean; onAdd(): void }
   );
 }
 
-function entriesFor(p: AIProvider, o: { canManage: boolean; scope?: string; names: string[]; test(): void; edit(): void; qc: ReturnType<typeof useQueryClient> }): MenuEntry[] {
+/** Shows the new icon at once, then saves it; a failure puts the old one back (the refresh does). */
+async function setProviderIcon(qc: ReturnType<typeof useQueryClient>, p: AIProvider, icon: Icon | null) {
+  putProvider(qc, { ...p, customIcon: icon ?? undefined });
+  await setComponentIcon(qc, p, icon);
+  await refreshAi(qc);
+}
+
+function entriesFor(
+  p: AIProvider,
+  o: { canManage: boolean; scope?: string; names: string[]; test(): void; edit(): void; pickIcon(): void; qc: ReturnType<typeof useQueryClient> },
+): MenuEntry[] {
   const admin = o.canManage ? false : "Only admins can change providers";
   const at = parseScope(o.scope);
   const where = at?.id ? ` for this ${at.scope}` : "";
@@ -207,6 +222,8 @@ function entriesFor(p: AIProvider, o: { canManage: boolean; scope?: string; name
     { kind: "separator" },
     { kind: "item", label: "Edit…", icon: Settings2, disabled: admin, onSelect: o.edit },
     { kind: "item", label: "Rename…", icon: Pencil, disabled: admin, onSelect: () => openAiDialog("rename", p) },
+    { kind: "item", label: "Change icon…", icon: Smile, disabled: admin, onSelect: o.pickIcon },
+    { kind: "item", label: "Reset icon", icon: Undo2, disabled: admin || (!p.customIcon?.kind && `Already ${p.displayName}'s icon`), onSelect: () => void setProviderIcon(o.qc, p, null) },
     { kind: "item", label: "Duplicate…", icon: CopyPlus, disabled: admin, onSelect: () => openAiDialog("duplicate", p, o.names) },
     { kind: "item", label: p.enabled ? "Turn off" : "Turn on", icon: Power, disabled: admin, onSelect: () => void setProviderEnabled(o.qc, p, !p.enabled) },
     { kind: "separator" },
@@ -261,7 +278,8 @@ function ProviderRow({
     setFlash(r.data?.ok ? "ok" : "fail");
   };
   const edit = () => void navigate({ to: "/components/$id", params: { id: p.id }, hash: "configure" });
-  const entries = () => entriesFor(p, { canManage: data.canManage, scope, names, test: () => void test(), edit, qc });
+  const [pickingIcon, setPickingIcon] = useState(false);
+  const entries = () => entriesFor(p, { canManage: data.canManage, scope, names, test: () => void test(), edit, pickIcon: () => setPickingIcon(true), qc });
   const menu = useContextMenu(entries);
 
   const result = h.data;
@@ -281,7 +299,16 @@ function ProviderRow({
     <div onContextMenu={menu} className="group/p rounded-md px-2 py-2 transition-colors duration-150 hover:bg-tint/[0.03]">
       <div className="flex items-center gap-3">
         <span className={cn("transition-[opacity,filter] duration-300", !p.enabled && "opacity-50 grayscale")}>
-          <ProviderLogo icon={p.icon} name={p.displayName} size={32} />
+          <InstanceLogoPicker
+            icon={p.icon}
+            custom={p.customIcon}
+            name={p.name}
+            size={32}
+            disabled={!data.canManage}
+            open={pickingIcon}
+            onOpenChange={setPickingIcon}
+            onChange={(icon) => void setProviderIcon(qc, p, icon)}
+          />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">

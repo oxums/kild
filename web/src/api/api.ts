@@ -283,12 +283,14 @@ export interface KildApi {
   /** Components that can be added, with their settings schema and defaults. */
   componentCatalog(): Promise<ComponentCatalogItem[]>;
   /** Creates and starts an instance; isDefault makes it the default of its kind. */
-  createComponent(input: { component: string; name?: string; config?: Record<string, unknown>; isDefault?: boolean }): Promise<ComponentInstance>;
+  createComponent(input: { component: string; name?: string; config?: Record<string, unknown>; isDefault?: boolean; icon?: Icon }): Promise<ComponentInstance>;
   /** Creates every component this build ships that works with its defaults and doesn't exist yet (idempotent; D76). */
   addMissingComponents(): Promise<ComponentApplyResult[]>;
   /** Makes it the default instance of its kind. */
   setDefaultComponent(id: ID): Promise<ComponentInstance>;
   renameComponent(id: ID, name: string): Promise<ComponentInstance>;
+  /** null goes back to the catalog's icon. */
+  setComponentIcon(id: ID, icon: Icon | null): Promise<ComponentInstance>;
   /** Drains, stops and deletes it; confirmName is its exact name (the server's ?confirm=). */
   deleteComponent(id: ID, confirmName: string): Promise<void>;
 

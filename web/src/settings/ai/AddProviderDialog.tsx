@@ -11,10 +11,9 @@ import { AnimatePresence, motion } from "motion/react";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "@/api/api";
 import { qk } from "@/api/queries";
-import type { ComponentCatalogItem, ComponentInstance, JsonSchema } from "@/api/types";
-import { NodeIcon } from "@/canvas/NodeIcon";
+import type { ComponentCatalogItem, ComponentInstance, Icon, JsonSchema } from "@/api/types";
+import { InstanceLogo, InstanceLogoPicker } from "@/components/InstanceLogo";
 import { SchemaForm } from "@/forms/SchemaForm";
-import { iconOf } from "@/forms/widgets/common";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { errorText } from "@/panel/ops";
@@ -29,14 +28,6 @@ import { refreshAi } from "./actions";
 import { SecretInput, TestResult } from "./dialogs";
 import { putProvider } from "./hooks";
 import { BASE_URL_PRESETS, fieldsOf, KEY_PAGES, nextName, orderCatalog, typeOf } from "./logic";
-
-export function ProviderLogo({ icon, name, size = 28 }: { icon?: string; name: string; size?: number }) {
-  return (
-    <span className="grid shrink-0 place-items-center rounded-[8px] bg-surface-2 text-fg-muted shadow-[0_0_0_1px_var(--color-line)]" style={{ width: size, height: size }}>
-      <NodeIcon icon={iconOf(icon) ?? { kind: "lucide", value: "sparkles" }} name={name} size={Math.round(size * 0.6)} />
-    </span>
-  );
-}
 
 /** Springs its height to its content's, so steps of different sizes don't jump. */
 function AutoHeight({ children }: { children: ReactNode }) {
@@ -150,7 +141,7 @@ function Picker({ items, loading, error, retry, onPick }: { items: ComponentCata
           transition={{ type: "spring", duration: 0.4, bounce: 0.3, delay: i * 0.03 }}
           className="group flex items-start gap-3 rounded-md bg-surface-2 p-3 text-left shadow-[0_0_0_1px_var(--color-line)] transition-[box-shadow,background-color,scale] duration-150 ease-out hover:bg-surface-3 hover:shadow-[0_0_0_1px_var(--color-line-strong)] active:scale-[0.98] k-ring"
         >
-          <ProviderLogo icon={it.icon} name={it.displayName} size={36} />
+          <InstanceLogo icon={it.icon} name={it.displayName} size={36} />
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1 text-[13px] font-medium text-fg">
               {it.displayName}
@@ -191,6 +182,7 @@ function ProviderForm({
   const [url, setUrl] = useState(() => String((f.baseUrl && item.defaults[f.baseUrl]) ?? presets[0]?.url ?? ""));
   const [key, setKey] = useState("");
   const [isDefault, setIsDefault] = useState(firstProvider);
+  const [icon, setIcon] = useState<Icon | null>(null);
   const [more, setMore] = useState(false);
   const [extra, setExtra] = useState<Record<string, unknown>>(() => ({ ...item.defaults }));
   const [error, setError] = useState<string | null>(null);
@@ -206,7 +198,7 @@ function ProviderForm({
     if (f.baseUrl) config[f.baseUrl] = url.trim();
     const secret: Record<string, unknown> = f.key && key.trim() ? { [f.key]: key.trim() } : {};
     try {
-      const made = await api.createComponent({ component: item.component, name: name.trim(), config: { ...config, ...secret }, isDefault });
+      const made = await api.createComponent({ component: item.component, name: name.trim(), config: { ...config, ...secret }, isDefault, icon: icon ?? undefined });
       await refreshAi(qc);
       try {
         const r = await aiApi.test(made.id);
@@ -229,7 +221,7 @@ function ProviderForm({
       }}
     >
       <div className="flex items-center gap-3">
-        <ProviderLogo icon={item.icon} name={item.displayName} size={36} />
+        <InstanceLogoPicker icon={item.icon} custom={icon ?? undefined} onChange={setIcon} name={name.trim() || item.displayName} size={36} />
         <Field label="Name" htmlFor={ids.name} className="flex-1" hint="Tell several of one type apart, e.g. “OpenAI (team)” and “OpenAI (personal)”.">
           {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- the step opens to type this */}
           <Input id={ids.name} autoFocus value={name} onChange={(e) => setName(e.target.value)} className="h-8 text-[13px]" />
@@ -342,7 +334,7 @@ function Done({ step, onClose, onResult }: { step: Extract<Step, { kind: "done" 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3">
-        <ProviderLogo icon={item.icon} name={made.name} size={36} />
+        <InstanceLogo icon={item.icon} custom={made.icon} name={made.name} size={36} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px] font-medium text-fg">{made.name}</div>
           <div className="truncate font-mono text-2xs text-fg-subtle">{made.id}</div>

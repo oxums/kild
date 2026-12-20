@@ -233,7 +233,7 @@ function DuplicateDialog({ req: { p, names }, open, close }: DialogProps) {
       const config = Object.fromEntries(Object.entries(instance.config).filter(([k]) => !schema.properties?.[k]?.["x-secret"]));
       const f = fieldsOf(schema);
       if (f.key && key.trim()) config[f.key] = key.trim();
-      const made = await api.createComponent({ component: p.component, name: name.trim(), config });
+      const made = await api.createComponent({ component: p.component, name: name.trim(), config, icon: instance.icon });
       close();
       toast({ title: `${made.name} created`, description: key.trim() || !f.key ? "Checking that it answers…" : "Add its API key with Edit… before it can answer.", tone: "success" });
       await refreshAi(qc);

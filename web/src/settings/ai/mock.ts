@@ -192,6 +192,7 @@ export function mockAiApi(): AiApi {
       type,
       displayName: t?.displayName ?? type,
       icon: t?.icon,
+      customIcon: c.icon,
       enabled: c.enabled,
       isDefault: c.isDefault,
       state: c.state,

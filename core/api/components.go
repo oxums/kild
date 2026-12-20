@@ -182,6 +182,9 @@ func (c ComponentStore) DeleteInstance(ctx context.Context, id string) error {
 			if _, err := ai.DeleteInstanceKeys(ctx, tx, id); err != nil {
 				return fmt.Errorf("delete people's own keys for %s: %w", ci.Name, err)
 			}
+			if err := ai.DeleteBudget(ctx, tx, id); err != nil {
+				return fmt.Errorf("delete the spend limit and prices of %s: %w", ci.Name, err)
+			}
 		}
 		return tx.DeleteComponentInstance(ctx, id)
 	})
@@ -207,6 +210,7 @@ type ComponentView struct {
 	Component    string               `json:"component"`
 	Version      string               `json:"version,omitempty"`
 	Name         string               `json:"name"`
+	Icon         domain.Icon          `json:"icon,omitzero" doc:"Its own icon; absent: the catalog's (the component's) icon."`
 	IsDefault    bool                 `json:"isDefault"`
 	Mode         component.Mode       `json:"mode"`
 	State        component.State      `json:"state"`
@@ -272,7 +276,7 @@ func (s *Server) componentView(ctx context.Context, snap component.Snapshot, rec
 		v.Kind, _, _ = strings.Cut(snap.Component, "/")
 	}
 	if rec != nil {
-		v.IsDefault, v.UpdatedAt = rec.IsDefault, rec.UpdatedAt
+		v.IsDefault, v.Icon, v.UpdatedAt = rec.IsDefault, rec.Icon, rec.UpdatedAt
 	}
 	if c, err := s.host.Config(ctx, snap.ID); err == nil {
 		v.Config, v.SecretsSet = c.Config, c.SecretsSet
@@ -629,6 +633,14 @@ func (s *Server) handOverDefault(ctx context.Context, id, newDefault string) err
 	return nil
 }
 
+// checkComponentIcon is checkGroup's icon rule, said for a component.
+func checkComponentIcon(i domain.Icon) error {
+	if !i.Valid() {
+		return fmt.Errorf("%w: component icon %+v needs a kind (emoji, lucide, svgl or upload) and a value, or neither to show the component's own icon; pick one in the icon picker", store.ErrInvalid, i)
+	}
+	return nil
+}
+
 func (s *Server) registerComponents() {
 	tags := []string{"Components"}
 	s.registerRequirements()
@@ -670,6 +682,7 @@ func (s *Server) registerComponents() {
 			Name      string          `json:"name,omitempty"`
 			Config    json.RawMessage `json:"config,omitempty" doc:"Validated against the component's schema. Default: its defaults."`
 			IsDefault bool            `json:"isDefault,omitempty" doc:"Make it the default instance of its kind."`
+			Icon      domain.Icon     `json:"icon,omitzero" doc:"Its own icon. Default: the catalog's."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "create-component", Method: http.MethodPost, Path: "/v1/components", Tags: tags,
@@ -677,6 +690,9 @@ func (s *Server) registerComponents() {
 			"Components that need root (c/gvisor, v/nfs and the rest the agent runs) are created under the kild agent when one runs, as agent:<short id> (agent:gvisor, then agent:gvisor-2…).", DefaultStatus: http.StatusCreated},
 		func(ctx context.Context, in *createIn) (*struct{ Body ComponentView }, error) {
 			if err := s.admin(ctx); err != nil {
+				return nil, s.fail(err)
+			}
+			if err := checkComponentIcon(in.Body.Icon); err != nil {
 				return nil, s.fail(err)
 			}
 			if ac, ok := s.agent.(agentComponents); ok && slices.Contains(agent.HostSide, in.Body.Component) {
@@ -696,6 +712,11 @@ func (s *Server) registerComponents() {
 			if in.Body.IsDefault {
 				kind, _, _ := strings.Cut(snap.Component, "/")
 				if err := s.st.SetDefaultComponentInstance(ctx, kind, snap.ID); err != nil {
+					return nil, s.fail(err)
+				}
+			}
+			if in.Body.Icon.Kind != "" {
+				if err := s.st.SetComponentInstanceIcon(ctx, snap.ID, in.Body.Icon); err != nil {
 					return nil, s.fail(err)
 				}
 			}
@@ -742,20 +763,40 @@ func (s *Server) registerComponents() {
 	type renameIn struct {
 		ID   string `path:"id"`
 		Body struct {
-			Name string `json:"name" minLength:"1" maxLength:"100"`
+			Name *string      `json:"name,omitempty" minLength:"1" maxLength:"100"`
+			Icon *domain.Icon `json:"icon,omitempty" doc:"Its own icon; {} goes back to the catalog's."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "rename-component", Method: http.MethodPatch, Path: "/v1/components/{id}", Tags: tags,
-		Summary: "Rename a component instance"},
+		Summary: "Rename a component instance or change its icon", Description: "Send name, icon or both. The icon shows in Settings › AI and on the component page; {} resets it to the component's own."},
 		func(ctx context.Context, in *renameIn) (*detail, error) {
 			if err := s.admin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			if err := agentManaged(in.ID, "rename"); err != nil {
+			if in.Body.Name == nil && in.Body.Icon == nil {
+				return nil, s.fail(fmt.Errorf("%w: nothing to change: send name, icon or both", store.ErrInvalid))
+			}
+			action := "rename"
+			if in.Body.Name == nil {
+				action = "change the icon of"
+			}
+			if err := agentManaged(in.ID, action); err != nil {
 				return nil, s.fail(err)
 			}
-			if _, err := s.host.Update(ctx, in.ID, component.UpdateRequest{Name: &in.Body.Name}); err != nil {
-				return nil, s.fail(err)
+			if in.Body.Icon != nil {
+				if err := checkComponentIcon(*in.Body.Icon); err != nil {
+					return nil, s.fail(err)
+				}
+			}
+			if in.Body.Name != nil {
+				if _, err := s.host.Update(ctx, in.ID, component.UpdateRequest{Name: in.Body.Name}); err != nil {
+					return nil, s.fail(err)
+				}
+			}
+			if in.Body.Icon != nil {
+				if err := s.st.SetComponentInstanceIcon(ctx, in.ID, *in.Body.Icon); err != nil {
+					return nil, s.fail(err)
+				}
 			}
 			return get(ctx, in.ID)
 		})

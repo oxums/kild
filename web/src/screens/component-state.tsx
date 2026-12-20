@@ -5,7 +5,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { api } from "@/api/api";
 import { qk } from "@/api/queries";
-import type { ComponentInstance, ComponentState, ComponentTransition } from "@/api/types";
+import type { ComponentInstance, ComponentState, ComponentTransition, Icon } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/panel/ops";
 import { confirm } from "@/ui/confirm";
@@ -238,6 +238,20 @@ export async function setComponentEnabled(qc: QueryClient, c: ComponentInstance,
 
 /** The agent's default instances (core/deploy agentInstances): deployments run on them, so the server refuses to delete them. */
 const AGENT_DEFAULTS = new Set(["agent:container", "agent:dir", "agent:bridge"]);
+
+/** Sets an instance's own icon, or (null) goes back to its component's. Shown at once; a failure puts the old one back and a toast says why. */
+export async function setComponentIcon(qc: QueryClient, c: { id: string; name: string }, icon: Icon | null): Promise<boolean> {
+  qc.setQueryData<Detail>(qk.component(c.id), (d) => d && { ...d, instance: { ...d.instance, icon: icon ?? undefined } });
+  try {
+    await api.setComponentIcon(c.id, icon);
+    return true;
+  } catch (e) {
+    toast({ title: `Couldn't change the icon of ${c.name}`, description: errorText(e), tone: "danger" });
+    return false;
+  } finally {
+    await Promise.all([qc.invalidateQueries({ queryKey: qk.components }), qc.invalidateQueries({ queryKey: qk.component(c.id) })]);
+  }
+}
 
 export const canDeleteComponent = (c: ComponentInstance) => !AGENT_DEFAULTS.has(c.id);
 

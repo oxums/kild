@@ -1649,7 +1649,9 @@ export const getComponent = <ThrowOnError extends boolean = false>(options: Opti
 });
 
 /**
- * Rename a component instance
+ * Rename a component instance or change its icon
+ *
+ * Send name, icon or both. The icon shows in Settings › AI and on the component page; {} resets it to the component's own.
  */
 export const renameComponent = <ThrowOnError extends boolean = false>(options: Options<RenameComponentData, ThrowOnError>): RequestResult<RenameComponentResponses, RenameComponentErrors, ThrowOnError> => (options.client ?? client).patch<RenameComponentResponses, RenameComponentErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

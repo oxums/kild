@@ -21,7 +21,7 @@ import { Tip } from "@/ui/tooltip";
 import type { Change } from "../screen-controls";
 import type { SettingDef } from "../types";
 import type { AIModel } from "./api";
-import { ProviderLogo } from "./AddProviderDialog";
+import { InstanceLogo } from "@/components/InstanceLogo";
 import { isCoding, useAiProviders, useSelectedProvider, useStringSetting } from "./hooks";
 import { contextLabel, defaultProvider, effortOptions, matchModel, modelEffortLevels, pickProvider, providerOptions, selectedModel, sortModels } from "./logic";
 
@@ -64,7 +64,7 @@ function ProviderControl({ def, value, onChange, scope, wide }: Props) {
         badge: o.badge,
         badgeTone: o.badgeTone,
         disabled: o.disabled,
-        icon: o.provider ? <ProviderLogo icon={o.provider.icon} name={o.provider.displayName} size={16} /> : undefined,
+        icon: o.provider ? <InstanceLogo icon={o.provider.icon} custom={o.provider.customIcon} name={o.provider.displayName} size={16} /> : undefined,
       }))}
     />
   );

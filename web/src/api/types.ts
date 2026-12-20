@@ -557,6 +557,8 @@ export interface ComponentInstance {
   component: string; // "c/container"
   version?: string;
   name: string;
+  /** Its own icon; absent: the catalog's (ComponentCatalogItem.icon). */
+  icon?: Icon;
   isDefault: boolean;
   /** false: kept stopped, also across server restarts. */
   enabled: boolean;

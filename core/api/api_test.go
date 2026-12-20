@@ -124,6 +124,7 @@ func newHarness(t *testing.T, opts ...func(*api.Options)) *harness {
 func (h *harness) fakes() {
 	h.t.Helper()
 	ctx := store.WithActor(context.Background(), "system")
+	var ids []string
 	for _, f := range []struct{ id, cfg string }{
 		{"c/fake", `{"pullSeconds":0.01,"startSeconds":0.05,"stopSeconds":0.01,"healthSeconds":0.2,"logLinesPerMinute":0,"tickMillis":20}`},
 		{"b/fake", `{"stepSeconds":0.01,"linesPerStep":1}`},
@@ -140,6 +141,22 @@ func (h *harness) fakes() {
 		kind, _, _ := strings.Cut(f.id, "/")
 		if err := h.st.SetDefaultComponentInstance(ctx, kind, snap.ID); err != nil {
 			h.t.Fatal(f.id, err)
+		}
+		ids = append(ids, snap.ID)
+	}
+	// They start in the background; calls fail as unavailable until each serves
+	// (slow runners, e.g. Windows CI, took longer than the first test request).
+	deadline := time.Now().Add(20 * time.Second)
+	for _, id := range ids {
+		for {
+			s, err := h.host.Get(id)
+			if err == nil && s.State == component.StateServing {
+				break
+			}
+			if time.Now().After(deadline) {
+				h.t.Fatalf("fake component %s not serving: %+v %v", id, s, err)
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
 	}
 }

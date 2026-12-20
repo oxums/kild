@@ -13,7 +13,7 @@ import { Popover } from "@base-ui/react/popover";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Bell, CheckCheck, PartyPopper, RotateCw, Settings2 } from "lucide-react";
-import { motion, useAnimationControls } from "motion/react";
+import { AnimatePresence, motion, useAnimationControls } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { useAppContext } from "@/app/context";
 import { cn } from "@/lib/cn";
@@ -97,10 +97,12 @@ function BellPanel({ enabled, unread }: { enabled: boolean; unread: number }) {
   const router = useRouter();
   const navigate = useNavigate();
   const size = useSetting("ui.notify.bell_size");
-  const inbox = useInbox(false, enabled);
+  // Unread only: read ones live on the Notifications page. A row read here stays in the cache as read, so filter too.
+  const inbox = useInbox(true, enabled);
   const now = useNow();
+  const spring = useSpring("snappy");
   const list = useRef<HTMLDivElement>(null);
-  const items = (inbox.data?.pages.flatMap((p) => p.items) ?? []).slice(0, size);
+  const items = (inbox.data?.pages.flatMap((p) => p.items) ?? []).filter((x) => !x.read).slice(0, size);
   const groups = groupByDay(items, now);
   const push = (p: string) => {
     setBellOpen(false);
@@ -143,6 +145,8 @@ function BellPanel({ enabled, unread }: { enabled: boolean; unread: number }) {
           const item = id && items.find((x) => x.id === id);
           if (item && e.key === "e") {
             e.preventDefault();
+            // The row leaves the list, so hand focus to its neighbour first.
+            if (!moveFocus(list.current, "ArrowDown") || document.activeElement?.getAttribute("data-id") === item.id) moveFocus(list.current, "ArrowUp");
             void markRead(qc, [item.id], !item.read);
           }
         }}
@@ -160,20 +164,25 @@ function BellPanel({ enabled, unread }: { enabled: boolean; unread: number }) {
         ) : items.length === 0 ? (
           <CaughtUp />
         ) : (
-          groups.map((g) => (
-            <section key={g.key} aria-label={g.label}>
-              <h3 className="sticky top-0 z-10 -mx-1.5 bg-overlay px-4 pt-2 pb-1 text-2xs font-medium tracking-wide text-fg-subtle uppercase backdrop-blur-xl">{g.label}</h3>
-              {g.items.map((it) => (
-                <NotificationRow
-                  key={it.id}
-                  item={it}
-                  now={now}
-                  onOpen={() => (it.link ? openItem(qc, it, push) : void markRead(qc, [it.id]))}
-                  onContextMenu={(e) => openContextMenu(e, itemMenu(qc, it, push))}
-                />
-              ))}
-            </section>
-          ))
+          <AnimatePresence initial={false}>
+            {groups.map((g) => (
+              <motion.section key={g.key} aria-label={g.label} exit={{ opacity: 0, height: 0 }} transition={spring} className="overflow-hidden">
+                <h3 className="sticky top-0 z-10 -mx-1.5 bg-overlay px-4 pt-2 pb-1 text-2xs font-medium tracking-wide text-fg-subtle uppercase backdrop-blur-xl">{g.label}</h3>
+                <AnimatePresence initial={false}>
+                  {g.items.map((it) => (
+                    <motion.div key={it.id} exit={{ opacity: 0, height: 0 }} transition={spring} className="overflow-hidden">
+                      <NotificationRow
+                        item={it}
+                        now={now}
+                        onOpen={() => (it.link ? openItem(qc, it, push) : void markRead(qc, [it.id]))}
+                        onContextMenu={(e) => openContextMenu(e, itemMenu(qc, it, push))}
+                      />
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
+              </motion.section>
+            ))}
+          </AnimatePresence>
         )}
       </div>
       <div className="flex h-10 shrink-0 items-center justify-between border-t border-line bg-canvas/40 pr-2 pl-4 text-2xs text-fg-subtle">

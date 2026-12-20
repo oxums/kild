@@ -224,7 +224,7 @@ export function Inbox() {
       </div>
 
       {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- rich rows, not a native select */}
-      <div role="listbox" tabIndex={-1} aria-label="Notifications" aria-multiselectable className="min-h-0 flex-1 overflow-y-auto rounded-lg bg-surface/60 p-1.5 shadow-[0_0_0_1px_var(--color-line)]">
+      <div role="listbox" tabIndex={-1} aria-label="Notifications" aria-multiselectable className="min-h-0 flex-1 overflow-y-auto rounded-lg bg-surface p-1.5 shadow-[0_0_0_1px_var(--color-line)]">
         {inbox.isPending ? (
           <InboxSkeleton />
         ) : inbox.isError ? (
@@ -240,7 +240,7 @@ export function Inbox() {
         ) : (
           groups.map((g) => (
             <section key={g.key} aria-label={g.label}>
-              <h3 className="sticky top-0 z-10 -mx-1.5 -mt-1.5 bg-surface/95 px-4 pt-3 pb-1 text-2xs font-medium tracking-wide text-fg-subtle uppercase backdrop-blur">{g.label}</h3>
+              <h3 className="sticky top-0 z-10 -mx-1.5 -mt-1.5 bg-surface px-4 pt-3 pb-1 text-2xs font-medium tracking-wide text-fg-subtle uppercase">{g.label}</h3>
               {g.items.map((it) => (
                 <NotificationRow
                   key={it.id}

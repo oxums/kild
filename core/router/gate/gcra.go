@@ -2,6 +2,7 @@ package gate
 
 import (
 	"crypto/sha256"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -59,6 +60,7 @@ type Limiter struct {
 // NewLimiter makes a limiter holding at most maxKeys buckets.
 func NewLimiter(maxKeys int) *Limiter {
 	l := &Limiter{start: time.Now(), sweepNs: int64(time.Second)}
+	l.last.Store(math.MinInt64) // a time read just before start counts as negative, not as start
 	l.maxKeys.Store(int64(maxKeys))
 	for i := range l.sh {
 		l.sh[i].tat = map[BucketKey]int64{}

@@ -77,6 +77,9 @@ func TestLiveTicksReadNoDatabaseOnceWarm(t *testing.T) {
 	doc.Resources["res_api"] = &domain.Resource{Kind: domain.KindService, Name: "api"}
 	e := &domain.Environment{ProjectID: p.ID, Name: "production"}
 	must(t, st.CreateEnvironment(ctx, e, doc))
+	// Volume usage counts as fresh: its background refresh reads the index too
+	// and, landing late on a slow runner, would add to the counts below.
+	s.vols.envs = map[string]*envVolUsage{e.ID: {at: time.Now()}}
 
 	metrics := &metricsProducer{s}
 	topic := "env." + e.ID + ".metrics"

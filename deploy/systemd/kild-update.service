@@ -10,6 +10,7 @@ After=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/kild update apply --request --name kild
+Environment=KILD_UPDATE_BASE_URL=https://cdn.lu2000luk.com/kild
 # systemd gives a oneshot no HOME; the CLI then looks for ./kild/cli.json and fails.
 Environment=HOME=/root
 # A run that dies before taking the request must not re-fire kild-update.path until systemd gives up.

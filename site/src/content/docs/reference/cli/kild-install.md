@@ -10,9 +10,12 @@ sidebar:
 Install a Kild instance on this Linux machine
 
 Runs the Kild installer (install.sh, built into this kild) on this machine:
-a service user, the data directory, the systemd units, then the setup link.
-Every installer flag passes through, e.g. --port, --name, --data-dir, --with,
---channel, --dry-run, --yes. kild install --help shows them all.
+a service user, the data directory, the services, then the setup link. The
+services are systemd units, or OpenRC, runit or SysVinit services where one of
+those runs the host (detected; --init picks one, --init none installs no
+service, for a container). Every installer flag passes through, e.g. --port,
+--name, --data-dir, --with, --channel, --dry-run, --yes. kild install --help
+shows them all.
 
 Afterwards the CLI is in instance mode (see kild mode). Already installed:
 kild install --repair reruns the installer, which finishes a half-done install

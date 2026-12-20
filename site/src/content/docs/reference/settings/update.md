@@ -56,7 +56,7 @@ Pre-update database copies kept in &lt;data>/backups; older ones the updater mad
 
 **Release base URL** · _advanced_
 
-Where releases are downloaded from: &lt;base>/v&lt;version>/kild_&lt;version>_linux_&lt;arch>.tar.gz with SHA256SUMS next to it, and &lt;base>/&lt;channel>.txt naming each channel's version. Empty: the download site this build was published to (GitHub releases for builds without one). Point it at a mirror or an R2/S3 bucket. Read from the environment only (the systemd units; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
+Where releases are downloaded from: &lt;base>/v&lt;version>/kild_&lt;version>_linux_&lt;arch>.tar.gz with SHA256SUMS next to it, and &lt;base>/&lt;channel>.txt naming each channel's version. Empty: the download site this build was published to (GitHub releases for builds without one). Point it at a mirror or an R2/S3 bucket. Read from the environment only (the systemd units, or /etc/&lt;name>/&lt;name>.env under OpenRC, runit and SysVinit; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
 
 | | |
 |---|---|
@@ -126,7 +126,7 @@ How often to look for a newer release.
 
 **Signer identity** · _advanced_
 
-Regular expression the keyless signing certificate's identity must match. Read from the environment only (the systemd units; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
+Regular expression the keyless signing certificate's identity must match. Read from the environment only (the systemd units, or /etc/&lt;name>/&lt;name>.env under OpenRC, runit and SysVinit; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
 
 | | |
 |---|---|
@@ -139,7 +139,7 @@ Regular expression the keyless signing certificate's identity must match. Read f
 
 **Signer OIDC issuer** · _advanced_
 
-OIDC issuer of the keyless signing certificate. Read from the environment only (the systemd units; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
+OIDC issuer of the keyless signing certificate. Read from the environment only (the systemd units, or /etc/&lt;name>/&lt;name>.env under OpenRC, runit and SysVinit; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
 
 | | |
 |---|---|
@@ -152,7 +152,7 @@ OIDC issuer of the keyless signing certificate. Read from the environment only (
 
 **cosign public key** · _advanced_
 
-Path to a cosign public key for releases signed with a key (a self-hosted mirror). Empty: keyless, checked against the identity and issuer below. Read from the environment only (the systemd units; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
+Path to a cosign public key for releases signed with a key (a self-hosted mirror). Empty: keyless, checked against the identity and issuer below. Read from the environment only (the systemd units, or /etc/&lt;name>/&lt;name>.env under OpenRC, runit and SysVinit; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
 
 | | |
 |---|---|
@@ -165,7 +165,7 @@ Path to a cosign public key for releases signed with a key (a self-hosted mirror
 
 **cosign program** · _advanced_
 
-Path or name of the cosign binary used to verify signatures. Read from the environment only (the systemd units; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
+Path or name of the cosign binary used to verify signatures. Read from the environment only (the systemd units, or /etc/&lt;name>/&lt;name>.env under OpenRC, runit and SysVinit; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
 
 | | |
 |---|---|
@@ -193,7 +193,7 @@ An update refuses to start unless the disks hold the download, the binary copies
 
 **GitHub API** · _advanced_
 
-GitHub API root (GitHub Enterprise: https://&lt;host>/api/v3). Read from the environment only (the systemd units; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
+GitHub API root (GitHub Enterprise: https://&lt;host>/api/v3). Read from the environment only (the systemd units, or /etc/&lt;name>/&lt;name>.env under OpenRC, runit and SysVinit; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
 
 | | |
 |---|---|
@@ -206,7 +206,7 @@ GitHub API root (GitHub Enterprise: https://&lt;host>/api/v3). Read from the env
 
 **GitHub repository** · _advanced_
 
-owner/name of the repository whose releases are used when update.base_url is empty. Read from the environment only (the systemd units; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
+owner/name of the repository whose releases are used when update.base_url is empty. Read from the environment only (the systemd units, or /etc/&lt;name>/&lt;name>.env under OpenRC, runit and SysVinit; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
 
 | | |
 |---|---|
@@ -262,7 +262,7 @@ When an update is rolled back before the new server ever became healthy, put bac
 
 **Signature check** · _dangerous, advanced_
 
-auto: verify the cosign signature of SHA256SUMS when cosign is installed and the release is signed, warn otherwise. require: refuse unsigned releases or a missing cosign. off: checksums only. Read from the environment only (the systemd units; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
+auto: verify the cosign signature of SHA256SUMS when cosign is installed and the release is signed, warn otherwise. require: refuse unsigned releases or a missing cosign. off: checksums only. Read from the environment only (the systemd units, or /etc/&lt;name>/&lt;name>.env under OpenRC, runit and SysVinit; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
 
 | | |
 |---|---|
@@ -287,11 +287,26 @@ On the stable channel, a release is offered (and installed automatically, see up
 | Scopes | instance |
 | Environment | `KILD_UPDATE_STABLE_DELAY` |
 
+### `update.watch.interval`
+
+**Request watch interval** · _advanced_
+
+Under OpenRC, runit and SysVinit a small root service looks for the dashboard's update request this often and applies it; systemd starts the updater from a path unit instead and ignores this. Read from the environment only (the systemd units, or /etc/&lt;name>/&lt;name>.env under OpenRC, runit and SysVinit; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2000` |
+| Unit | ms |
+| Range | 200 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_UPDATE_WATCH_INTERVAL` |
+
 ### `update.work_dir`
 
 **Updater work directory** · _advanced_
 
-Root-owned directory for downloads and the updater's state. Empty: next to the data directory (&lt;data>-update, e.g. /var/lib/kild-update). Read from the environment only (the systemd units; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
+Root-owned directory for downloads and the updater's state. Empty: next to the data directory (&lt;data>-update, e.g. /var/lib/kild-update). Read from the environment only (the systemd units, or /etc/&lt;name>/&lt;name>.env under OpenRC, runit and SysVinit; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
 
 | | |
 |---|---|

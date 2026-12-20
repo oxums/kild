@@ -592,7 +592,7 @@ func errInstanceModeLink() error {
 		port = defaultInstancePort
 	}
 	return &cliError{What: "kild link connects this CLI to a remote instance",
-		Why: fmt.Sprintf("This machine runs a Kild instance (%s.service, port %d), so the CLI is in instance mode and already talks to it.", firstNonEmpty(m.Name, "kild"), port),
+		Why: fmt.Sprintf("This machine runs a Kild instance (the %s service, port %d), so the CLI is in instance mode and already talks to it.", firstNonEmpty(m.Name, "kild"), port),
 		Fix: "Sign in to it, attach this directory to a service, or manage other instances from here too:",
 		Cmd: "kild login\nkild attach\nkild mode user", Code: "instance_mode"}
 }

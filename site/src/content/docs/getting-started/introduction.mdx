@@ -38,7 +38,7 @@ Kild ships as one static Go binary with the web UI embedded. Each role is a subc
 | `kild dev` | The server with fake components, for development on any OS. |
 | `kild link`, `kild up`, `kild logs`, … | The CLI, talking to a server over its API. |
 
-The installer runs the server and the agent as two systemd services. On one machine they speak the same protocol they will speak across several nodes: a single node is a cluster of one.
+The installer runs the server and the agent as two services of the host's init system (systemd, or OpenRC, runit or SysVinit). On one machine they speak the same protocol they will speak across several nodes: a single node is a cluster of one.
 
 ### Components are named `kind/name`
 

@@ -11,11 +11,17 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/lu2000luk/kild/core/initsys"
 )
 
 // System is everything the updater does to the host, so tests can fake it.
 type System interface {
 	Systemctl(ctx context.Context, args ...string) (string, error)
+	// Run runs a command of another init system (initsys.Argv) and returns its output.
+	Run(ctx context.Context, argv ...string) (string, error)
+	// Alive reports whether the kild process recorded in pidFile runs, and its pid.
+	Alive(pidFile string) (int, bool)
 	// Health asks the server on port for /v1/health and returns its version.
 	Health(ctx context.Context, port int) (string, error)
 	// Version runs `bin version` and returns the version it prints.
@@ -29,19 +35,25 @@ type System interface {
 // Host is the real System.
 type Host struct{}
 
-func (Host) Systemctl(ctx context.Context, args ...string) (string, error) {
+func (h Host) Systemctl(ctx context.Context, args ...string) (string, error) {
+	return h.Run(ctx, append([]string{"systemctl"}, args...)...)
+}
+
+func (Host) Run(ctx context.Context, argv ...string) (string, error) {
 	var out, errb bytes.Buffer
-	cmd := exec.CommandContext(ctx, "systemctl", args...)
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // the init system's own tools
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
 		msg := strings.TrimSpace(errb.String())
 		if msg == "" {
 			msg = strings.TrimSpace(out.String())
 		}
-		return out.String(), fmt.Errorf("systemctl %s: %w: %s", strings.Join(args, " "), err, msg)
+		return out.String(), fmt.Errorf("%s: %w: %s", strings.Join(argv, " "), err, msg)
 	}
 	return out.String(), nil
 }
+
+func (Host) Alive(pidFile string) (int, bool) { return initsys.Alive(pidFile) }
 
 func (Host) Health(ctx context.Context, port int) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)

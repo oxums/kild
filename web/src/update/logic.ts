@@ -42,7 +42,7 @@ export function progressOf(r: Run | undefined): number | undefined {
 /** Pulls the first shell command out of a fix text ("… : sudo kild update rollback"), for the copy button. */
 export function commandOf(fix: string | undefined): string | undefined {
   if (!fix) return undefined;
-  const m = fix.match(/\b((?:sudo |sh |curl |journalctl |systemctl )[^;()]*?)(?:\s*$|;|\s+\(|\.\s|\))/);
+  const m = fix.match(/\b((?:sudo |sh |curl |journalctl |systemctl |rc-service )[^;()]*?)(?:\s*$|;|\s+\(|\.\s|\))/);
   return m?.[1]?.trim().replace(/[.,]$/, "");
 }
 

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Log of the kild service: svlogd keeps /var/log/kild/current and
+# rotates it (1 MB a file, 10 files; a file named config in that directory
+# changes it, see svlogd(8)). Written by scripts/install.sh.
+mkdir -p /var/log/kild
+exec svlogd -tt /var/log/kild

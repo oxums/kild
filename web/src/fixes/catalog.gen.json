@@ -158,7 +158,7 @@
     "steps": [
       {
         "text": "Read the denial",
-        "command": "sudo journalctl -k --no-pager | grep -iE 'apparmor|seccomp' | tail -n 20"
+        "command": "sudo dmesg | grep -iE 'apparmor|seccomp' | tail -n 20"
       },
       {
         "text": "Make sure AppArmor runs on the host",

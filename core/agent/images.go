@@ -14,6 +14,8 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/image"
+
+	"github.com/lu2000luk/kild/core/initsys"
 )
 
 // imageService connects to containerd on first use, so an agent whose
@@ -46,7 +48,7 @@ func (s *imageService) get(ctx context.Context) (*image.Service, context.Context
 				_ = cl.Close()
 			}
 			return nil, ctx, errors.New("containerd is not reachable at " + addr + ": " + err.Error() +
-				". Install and start it: apt-get install -y containerd && systemctl enable --now containerd")
+				". Install it (apt-get install -y containerd, or your distribution's package) and start it: " + initsys.Host().Hint("enable", "containerd"))
 		}
 		s.client = cl
 		s.svc = image.New(image.Options{Client: cl, MaxConcurrentDownloads: setPullConcurrency.Get(s.cfg, config.Instance),

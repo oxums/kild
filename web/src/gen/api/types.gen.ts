@@ -1433,7 +1433,7 @@ export type Capability = {
      */
     reason?: UpdateError;
     /**
-     * The systemd unit that applies requests, e.g. kild-update.service.
+     * The systemd unit that applies requests, e.g. kild-update.service; under OpenRC, runit and SysVinit the watcher service, e.g. kild-update.
      */
     unit?: string;
 };

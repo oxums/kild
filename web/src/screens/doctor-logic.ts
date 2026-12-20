@@ -97,7 +97,7 @@ export function impactOf(c: Check): { disables: string; instead: string } | unde
     case "host.kvm":
       return { disables: "MicroVM runtimes (Firecracker)", instead: "Containers (c/container), which work as usual" };
     case "host.systemd":
-      return { disables: "Restart after a crash or reboot (the installer's units)", instead: "Another supervisor running kild server" };
+      return { disables: "Restart after a crash or reboot (the installer's services)", instead: "Another supervisor running kild server" };
     case "host.firewall":
       return c.value === "no tools"
         ? { disables: "The bridge network (n/bridge) and service isolation", instead: "Install nftables" }
@@ -224,7 +224,7 @@ const CHIP_LABEL: Record<string, string> = {
   "host.disk": "Disk",
   "host.cgroup": "cgroup v2",
   "host.kvm": "KVM",
-  "host.systemd": "systemd",
+  "host.systemd": "Init",
   "host.docker": "Docker",
   "host.firewall": "Firewall",
   "host.container": "Env",

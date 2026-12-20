@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
+
+	"github.com/lu2000luk/kild/core/initsys"
 )
 
 // Release is one published version.
@@ -66,6 +68,12 @@ func NewSource() *Source {
 		API:    strings.TrimRight(SetGitHubAPI.Get(r, c), "/"),
 		Client: &http.Client{Transport: t, Timeout: SetHTTPTimeout.Get(r, c)},
 	}
+}
+
+// tokenFix says where a GitHub token goes on this host's init system.
+func tokenFix() string {
+	fix, cmd := initsys.Host().SetEnv("kild", "GITHUB_TOKEN=<token>")
+	return fix + " (" + cmd + ")"
 }
 
 // trustedConfig resolves defaults and KILD_* environment variables only (see trusted).
@@ -309,7 +317,7 @@ func (s *Source) fetch(ctx context.Context, url string, maxBytes int64) ([]byte,
 	case (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests) && strings.HasPrefix(url, s.API+"/"):
 		return nil, &Error{Code: CodeNetwork, What: "GitHub refused the release list (rate limit)",
 			Why: "anonymous GitHub API calls are limited to 60 an hour per address, and this address used them up",
-			Fix: "wait an hour, or give the server a token: systemctl edit kild, add Environment=GITHUB_TOKEN=<token>, then systemctl restart kild"}
+			Fix: "wait an hour, or give the server a token: " + tokenFix()}
 	case resp.StatusCode != http.StatusOK:
 		return nil, &Error{Code: CodeNetwork, What: fmt.Sprintf("the release server answered %s for %s", resp.Status, url),
 			Why: "it is down, or update.base_url points at the wrong place", Fix: "retry later, or check: curl -fsSI " + url}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/initsys"
 	upd "github.com/lu2000luk/kild/core/update"
 )
 
@@ -30,6 +32,7 @@ func init() {
 		name    string
 		plan    upd.Plan
 		request bool
+		watch   bool
 		pick    = map[string]*bool{"stable": new(bool), "beta": new(bool), "nightly": new(bool)}
 	)
 	addPlanFlags := func(c *cobra.Command) {
@@ -52,6 +55,9 @@ func init() {
 			if *on {
 				plan.Channel = ch
 			}
+		}
+		if watch {
+			return runUpdateWatch(cmd.Context(), name)
 		}
 		if inUserMode() && !request { // user mode: the CLI updates itself (cli_selfupdate.go)
 			if plan.File != "" {
@@ -86,7 +92,7 @@ In instance mode it updates this host's kild (installed by install.sh) in place,
      the new server never became healthy, the database copy) is put back
 
 Workloads keep running throughout. Releases come from update.base_url (empty:
-GitHub), which root reads only from the environment and the systemd units
+GitHub), which root reads only from the environment and the service files
 (install.sh --base-url writes it there), never from the dashboard.
 
 An interrupted run (killed, reboot) is finished or undone the next time any
@@ -109,6 +115,8 @@ through the <name>-update.service unit.`,
 	addPlanFlags(apply)
 	apply.Flags().BoolVar(&request, "request", false, "apply the dashboard's request in <data>/update/request.json, if any")
 	_ = apply.Flags().MarkHidden("request")
+	apply.Flags().BoolVar(&watch, "watch", false, "keep running and apply each dashboard request as it arrives (the <name>-update service under OpenRC, runit and SysVinit)")
+	_ = apply.Flags().MarkHidden("watch")
 
 	var channel string
 	check := &cobra.Command{Use: "check", Short: "Show whether a newer release is available (no root needed)", Args: cobra.NoArgs,
@@ -145,6 +153,31 @@ current database aside: changes made since that update are lost.`,
 		cmd.AddCommand(cli(c))
 	}
 	root.AddCommand(cli(cmd))
+}
+
+// runUpdateWatch is the <name>-update service under OpenRC, runit and SysVinit
+// (D194), where no systemd path unit starts the updater: it waits for the
+// dashboard's request and runs `kild update apply --request` for each. The
+// run is a child started from the installed path, so after an update the next
+// one uses the new binary even though this loop still runs the old one, and
+// stopping this service does not kill an update halfway.
+func runUpdateWatch(ctx context.Context, name string) error {
+	m, err := initsys.ReadMarker(name)
+	if err != nil || m.Bin == "" || m.DataDir == "" {
+		return &cliError{What: "No install marker for " + name, Why: "The update watcher finds the data directory and the binary in " + filepath.Join(initsys.MarkerDir(), name+".json") + ", which is missing or incomplete.",
+			Fix: "Rerun the installer, which writes it:", Cmd: "sh install.sh --name " + name, Code: "not_installed"}
+	}
+	err = upd.Watch(ctx, m.DataDir, func() {
+		c := exec.Command(m.Bin, "update", "apply", "--request", "--name", name) //nolint:gosec // the installed kild, named by the root-owned marker
+		c.Stdout, c.Stderr = os.Stdout, os.Stderr
+		if err := c.Run(); err != nil {
+			stderr.step("update", gWarn, "The update run ended with an error (it is also shown in the dashboard): "+err.Error())
+		}
+	})
+	if errors.Is(err, context.Canceled) {
+		return nil
+	}
+	return err
 }
 
 // updErr turns an update error into the CLI's what/why/fix layout.

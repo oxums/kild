@@ -94,6 +94,7 @@ type fakeHost struct {
 	migrate      map[string]bool // versions that change kild.db on start
 	free         uint64
 	calls        []string
+	ran          []string // commands of another init system
 }
 
 func (h *fakeHost) Systemctl(_ context.Context, args ...string) (string, error) {
@@ -137,6 +138,37 @@ func (h *fakeHost) Systemctl(_ context.Context, args ...string) (string, error) 
 		return "active\n", nil
 	}
 	return "", nil
+}
+
+// Run is another init system's start/stop/restart: the same state machine,
+// reached through initsys.Argv (rc-service <unit> <verb>, sv -w 30 <verb>
+// <dir>/<unit>, <dir>/<unit> <verb>).
+func (h *fakeHost) Run(ctx context.Context, argv ...string) (string, error) {
+	h.mu.Lock()
+	h.ran = append(h.ran, strings.Join(argv, " "))
+	h.mu.Unlock()
+	verb, unit := argv[len(argv)-1], filepath.Base(argv[0])
+	switch argv[0] {
+	case "rc-service":
+		unit = argv[1]
+	case "sv":
+		verb, unit = argv[3], filepath.Base(argv[4])
+	}
+	return h.Systemctl(ctx, verb, unit)
+}
+
+// Alive is the pid file a launcher writes: the server's while it runs, the
+// agent's with a pid that changes on every look while it crash-loops.
+func (h *fakeHost) Alive(pidFile string) (int, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if filepath.Base(pidFile) != h.in.AgentUnit()+".pid" {
+		return 100, h.running != ""
+	}
+	if h.badAgent[h.versionOf(h.in.Bin)] {
+		h.agentRestart++
+	}
+	return 200 + h.agentRestart, true
 }
 
 func (h *fakeHost) versionOf(bin string) string {

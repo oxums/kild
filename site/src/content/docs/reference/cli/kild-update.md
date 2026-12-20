@@ -30,7 +30,7 @@ In instance mode it updates this host's kild (installed by install.sh) in place,
      the new server never became healthy, the database copy) is put back
 
 Workloads keep running throughout. Releases come from update.base_url (empty:
-GitHub), which root reads only from the environment and the systemd units
+GitHub), which root reads only from the environment and the service files
 (install.sh --base-url writes it there), never from the dashboard.
 
 An interrupted run (killed, reboot) is finished or undone the next time any

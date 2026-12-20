@@ -6,7 +6,7 @@ Kild is a modular, self-hosted deployment platform in the style of Railway. Ever
 
 ## Install
 
-On a 64-bit Linux host with systemd:
+On a 64-bit Linux host with systemd, OpenRC, runit or SysVinit:
 
 ```sh
 curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh

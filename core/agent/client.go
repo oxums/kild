@@ -14,6 +14,8 @@ import (
 	"github.com/lu2000luk/kild/core/component"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 	"github.com/lu2000luk/kild/gen/kild/agent/v1/agentv1connect"
+
+	"github.com/lu2000luk/kild/core/initsys"
 )
 
 // Client is the server's side of the agent protocol.
@@ -42,7 +44,7 @@ func Dial(socket, tokenFile string) (*Client, error) {
 	tr := &http.Transport{Protocols: &protocols, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		c, err := d.DialContext(ctx, "unix", socket)
 		if err != nil {
-			return nil, fmt.Errorf("the kild agent is not reachable at %s (%w). Start it: systemctl start kild-agent; check: journalctl -u kild-agent", socket, err)
+			return nil, fmt.Errorf("the kild agent is not reachable at %s (%w). Start it: %s; check: %s", socket, err, initsys.Host().Hint("start", "kild-agent"), initsys.Host().Logs("kild-agent", 50))
 		}
 		return c, nil
 	}}

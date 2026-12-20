@@ -1,0 +1,39 @@
+#!/bin/sh
+# Kild server launcher, for init systems without unit files (OpenRC, runit,
+# SysVinit). The kild service runs it as root: it sets the environment, makes
+# the runtime directory, drops to the unprivileged user kild and becomes
+# `kild server`. Written by scripts/install.sh and rewritten on every install;
+# the copy for default paths is deploy/launchers/kild.run. Local settings (a
+# proxy, a token) go in /etc/kild/kild.env, which the installer leaves alone.
+export KILD_PORT='7680'
+export XDG_RUNTIME_DIR='/run/kild-server'
+export HOME='/var/lib/kild'
+export USER='kild'
+export LOGNAME='kild'
+export KILD_UPDATE_BASE_URL='https://cdn.lu2000luk.com/kild'
+# Local settings: KEY=value lines, read last so they win.
+if [ -r /etc/kild/kild.env ]; then
+	set -a
+	. /etc/kild/kild.env
+	set +a
+fi
+umask 0027
+ulimit -n 65536 2>/dev/null
+# A private runtime directory, emptied on every start: rootless BuildKit keeps
+# its sockets in $XDG_RUNTIME_DIR. Not /run/kild: the agent's socket may live there.
+rm -rf /run/kild-server
+mkdir -m 0700 /run/kild-server && chown kild:kild /run/kild-server || exit 1
+# Master key. By default the server generates /var/lib/kild/keys/master.key on
+# first start. A key file kept outside the data dir is safer: when
+# /etc/kild/master.key exists, the service user gets a private copy of it in
+# memory (/run is a tmpfs) and cannot read the file itself. It must be the key
+# the instance was created with (move it: mv /var/lib/kild/keys/master.key /etc/kild/master.key).
+if [ -f /etc/kild/master.key ]; then
+	install -m 0400 -o kild -g kild /etc/kild/master.key /run/kild-server/kild-master-key || exit 1
+	export CREDENTIALS_DIRECTORY=/run/kild-server
+fi
+echo $$ >/run/kild.pid
+cd /
+# setpriv (util-linux) switches user and keeps one capability, for ports 80/443.
+# New privileges stay allowed: rootless BuildKit needs the setuid newuidmap.
+exec /usr/bin/setpriv --reuid kild --regid kild --init-groups --inh-caps +net_bind_service --ambient-caps +net_bind_service /usr/local/bin/kild server --data /var/lib/kild

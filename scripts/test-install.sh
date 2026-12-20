@@ -264,6 +264,17 @@ c_dryrun() {
 	has 'would write /etc/systemd/system/kild-install-dry-agent.service'
 	has 'Dry run complete'
 	has 'would run usermod --add-subuids'
+	# Another init system (D194): the same dry run plans launchers and init
+	# scripts instead of units. /tmp stands in for /etc/init.d, which not every
+	# systemd host has; a dry run writes nothing there.
+	# shellcheck disable=SC2046 # common prints one flag per line on purpose
+	KILD_NO_AGENT=0 KILD_UNIT_DIR=/tmp inst $(common dry 18704) --version "$V1" --dry-run --init sysvinit
+	rc_is 0
+	has 'would write /tmp/kild-install-dry (mode 0755)'
+	has 'would write /tmp/kild-install-dry-agent (mode 0755)'
+	has 'usr/local/lib/kild/kild-install-dry.run (mode 0755)'
+	hasnt 'would run systemctl'
+	has 'Dry run complete'
 	[ "$(subids)" = "$sub0" ] || bad "dry run changed /etc/subuid or /etc/subgid"
 	after=$(listing)
 	[ "$before" = "$after" ] || bad "dry run changed files: $(printf '%s\n%s' "$before" "$after" | sort | uniq -u | head -5 | tr '\n' ' ')"
@@ -721,7 +732,7 @@ c_nosystemd() {
 	begin nosystemd
 	inst --prefix /var/lib/kild-install-nosd --name kild-install-nosd --port 18703 --version "$V1" --base-url "file://$REL" --yes --no-systemd
 	rc_is 0
-	has 'No systemd units were written'
+	has 'No services were written'
 	has 'server --data /var/lib/kild-install-nosd/var/lib/kild-install-nosd --listen :18703'
 	true_ test -x /var/lib/kild-install-nosd/usr/local/bin/kild
 	true_ test ! -f /etc/systemd/system/kild-install-nosd.service
@@ -794,7 +805,7 @@ c_failures() {
 		end
 
 		KILD_INSTALL_NO_SYSTEMD=1 KILD_INSTALL_WSL=0 KILD_INSTALL_CONTAINER=0 fails systemd-missing systemd-missing 1 $D
-		has 'sh install.sh --no-systemd'
+		has 'sh install.sh --init none'
 		KILD_INSTALL_NO_SYSTEMD=1 KILD_INSTALL_WSL=1 fails systemd-wsl systemd-missing 1 $D
 		has 'wsl --shutdown'
 		has 'systemd=true'

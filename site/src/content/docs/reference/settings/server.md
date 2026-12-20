@@ -78,6 +78,22 @@ Comma-separated origins also allowed to call the API with the session cookie and
 | Scopes | instance |
 | Environment | `KILD_SERVER_HTTP_TRUSTED_ORIGINS` |
 
+## server.init
+
+### `server.init`
+
+**Init system** · _needs restart, advanced_
+
+Which init system manages the kild services on this host. It decides the commands Kild's messages suggest (systemctl, rc-service, sv, service). auto: detected (systemd, OpenRC, runit or SysVinit; none inside a container). Read from the environment only (KILD_SERVER_INIT), which the installer sets when it is run with --init. Updates use what the installer recorded in /etc/kild/instances/&lt;name>.json.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"auto"` |
+| Options | `auto`, `systemd`, `openrc`, `runit`, `sysvinit`, `none` |
+| Scopes | instance |
+| Environment | `KILD_SERVER_INIT` |
+
 ## server.public_url
 
 ### `server.public_url`

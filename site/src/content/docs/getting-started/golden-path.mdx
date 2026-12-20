@@ -21,7 +21,7 @@ You need Kild [installed](/getting-started/install/) and the setup link it print
 
 3. **Recovery key.** Download or copy the recovery key and confirm you saved it. With a copy of the database, it can decrypt every stored secret, so keep it somewhere safe and offline. You can print it again later on the server with `kild secrets recovery-key`.
 
-4. **Your host.** The wizard runs the same checks as `kild doctor`: OS, architecture, memory, disk, cgroup v2, KVM, systemd, firewall, network tools, subordinate IDs. Any check that is not ok says why, with a fix and a copyable command. Fix what matters and press **Check again**.
+4. **Your host.** The wizard runs the same checks as `kild doctor`: OS, architecture, memory, disk, cgroup v2, KVM, the init system, firewall, network tools, subordinate IDs. Any check that is not ok says why, with a fix and a copyable command. Fix what matters and press **Check again**.
 
 5. **Reachability.** Choose how people reach your apps. **Public address** (ports 80 and 443 on this host) is available now; Cloudflare Tunnel and Tailscale are shown as coming later. Optionally type a domain, such as `apps.example.com`: the wizard checks live that it, and a wildcard under it, resolve to this host, and tells you which DNS record to add if not.
 

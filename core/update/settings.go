@@ -8,10 +8,11 @@ import (
 
 // trusted is how a setting the root updater acts on is read. The service user
 // can write instance.yaml and the database, so the download source and the
-// signature policy come only from the environment (the systemd units, which
+// signature policy come only from the environment (the systemd units, or under
+// another init system the launchers and /etc/<name>/<name>.env, all of which
 // root owns; install.sh --base-url writes KILD_UPDATE_BASE_URL there) and the
 // defaults. Otherwise a compromised server could point root at its own binary.
-const trusted = " Read from the environment only (the systemd units; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it."
+const trusted = " Read from the environment only (the systemd units, or /etc/<name>/<name>.env under OpenRC, runit and SysVinit; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it."
 
 var (
 	SetChannel = config.NewEnum("update.channel", "stable", []string{"stable", "beta", "nightly"},
@@ -76,6 +77,9 @@ var (
 	SetDiskHeadroom = config.NewInt("update.disk.headroom", 256<<20,
 		config.Desc("Free disk to keep", "An update refuses to start unless the disks hold the download, the binary copies and the database copy plus this much."),
 		config.UnitOf("bytes"), config.Range(0, 1<<40), config.GroupOf("update"), config.IsAdvanced())
+	SetWatchInterval = config.NewDuration("update.watch.interval", 2*time.Second,
+		config.Desc("Request watch interval", "Under OpenRC, runit and SysVinit a small root service looks for the dashboard's update request this often and applies it; systemd starts the updater from a path unit instead and ignores this."+trusted),
+		config.Range(200, float64(time.Minute.Milliseconds())), config.UnitOf("ms"), config.GroupOf("update"), config.IsAdvanced())
 	SetWorkDir = config.NewString("update.work_dir", "",
 		config.Desc("Updater work directory", "Root-owned directory for downloads and the updater's state. Empty: next to the data directory (<data>-update, e.g. /var/lib/kild-update)."+trusted),
 		config.GroupOf("update"), config.IsAdvanced())

@@ -16,6 +16,7 @@ User=kild
 Group=kild
 ExecStart=/usr/local/bin/kild server --data /var/lib/kild
 Environment=KILD_PORT=7680
+Environment=KILD_UPDATE_BASE_URL=https://cdn.lu2000luk.com/kild
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=30s

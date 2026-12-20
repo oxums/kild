@@ -7,7 +7,7 @@ sidebar:
 
 import { Aside, Steps, Tabs, TabItem, FileTree } from '@astrojs/starlight/components';
 
-The installer is one POSIX shell script. It checks the host, downloads and verifies the release, creates a service user and the data directory, writes two systemd units (server and agent), starts them, waits until the server is healthy and prints the one-time setup link.
+The installer is one POSIX shell script. It checks the host, downloads and verifies the release, creates a service user and the data directory, writes two services (server and agent) for the host's init system (systemd units, or OpenRC, runit or SysVinit services), starts them, waits until the server is healthy and prints the one-time setup link.
 
 ```sh
 curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh
@@ -21,18 +21,18 @@ Reruns are safe. The same command finishes a half-done run, upgrades to a newer 
 |---|---|---|
 | OS | 64-bit Linux | macOS, Windows and the BSDs are refused with a pointer to a Linux VM or WSL2 |
 | CPU | amd64 or arm64; riscv64 is experimental | 32-bit CPUs are refused |
-| Init | systemd | Refused, unless you pass `--no-systemd` and supervise `kild server` yourself |
+| Init | systemd, OpenRC, runit or SysVinit (detected; see [Other init systems](#other-init-systems)) | Refused, unless you pass `--init none` and supervise `kild server` and `kild agent` yourself |
 | Privileges | root, or `sudo` / `doas` | sudo asks for your password when a terminal is attached |
 | Memory | 512 MB minimum, 2 GB recommended | Below the minimum it stops; below the recommendation it warns and suggests swap |
 | Disk | 1 GB free for the data directory, 10 GB recommended | Same: stop below the minimum, warn below the recommendation |
 | Port | 7680 free (dashboard and API) | It offers the next free port, or stops and prints the `--port` to use |
-| Tools | `curl` or `wget`, `sha256sum` or `shasum`, `tar`, `gzip`, `awk`, `sed`, `grep`, `mktemp`, `df`, and `useradd` when the service user does not exist | It stops and prints the package-manager command for your distribution |
+| Tools | `curl` or `wget`, `sha256sum` or `shasum`, `tar`, `gzip`, `awk`, `sed`, `grep`, `mktemp`, `df`, and `useradd` when the service user does not exist. Without systemd also `setpriv` from util-linux and the init system's own tools | It stops and prints the package-manager command for your distribution |
 
 These are not required to install, but the parts that use them will not work until they are present. The installer warns about each one it finds missing:
 
 | Missing | Effect | Fix (Debian/Ubuntu) |
 |---|---|---|
-| cgroup v2 | No container limits or metrics | Boot with `systemd.unified_cgroup_hierarchy=1` |
+| cgroup v2 | No container limits or metrics | Boot with `systemd.unified_cgroup_hierarchy=1` (OpenRC: `rc_cgroup_mode="unified"` in `/etc/rc.conf`) |
 | `ip`, `nft` | The network component (`net/bridge`) does not start | `sudo apt-get install -y iproute2 nftables` |
 | `newuidmap`, `newgidmap` | Builds (rootless BuildKit) fail | `sudo apt-get install -y uidmap` |
 | AppArmor blocking user namespaces (Ubuntu 23.10+) | Builds fail | See [troubleshooting](#warnings-that-do-not-stop-the-install) below |
@@ -43,7 +43,7 @@ These are not required to install, but the parts that use them will not work unt
 Docker is not required, and the installer never installs or changes it. On a host that already runs Docker, see [`--docker-forward`](#docker-hosts).
 
 <Aside>
-The installer detects Debian, Ubuntu, Raspbian, Mint, Pop!_OS, Fedora, RHEL, CentOS, Rocky, AlmaLinux, Amazon Linux, Oracle Linux, openSUSE, SLES, Alpine, Arch, Manjaro and EndeavourOS to print the right package commands. Other distributions continue with a warning.
+The installer detects Debian, Ubuntu, Raspbian, Mint, Pop!_OS, Fedora, RHEL, CentOS, Rocky, AlmaLinux, Amazon Linux, Oracle Linux, openSUSE, SLES, Alpine, Arch, Manjaro, EndeavourOS, Artix and Void to print the right package commands. Other distributions continue with a warning.
 </Aside>
 
 ## Install
@@ -95,10 +95,11 @@ Every flag has an environment-variable twin; when both are set, the flag wins. R
 | `--user NAME` | `KILD_USER` | `kild` | Service user, created if missing |
 | `--data-dir DIR` | `KILD_DATA_DIR` | `/var/lib/<name>` | Data directory |
 | `--port PORT` | `KILD_PORT` | `7680` | Dashboard and API port |
-| `--master-key-file F` | `KILD_MASTER_KEY_FILE` | `/etc/<name>/master.key` | Master key kept outside the data directory, passed with systemd `LoadCredential` when the file exists |
+| `--master-key-file F` | `KILD_MASTER_KEY_FILE` | `/etc/<name>/master.key` | Master key kept outside the data directory, passed with systemd `LoadCredential` when the file exists (other init systems: a private copy in `/run`) |
 | `--no-start` | `KILD_NO_START` | | Install and enable, but do not start |
-| `--no-agent` | `KILD_NO_AGENT` | | Skip the agent unit |
-| `--no-systemd` | `KILD_NO_SYSTEMD` | | Binary and data directory only, no units |
+| `--no-agent` | `KILD_NO_AGENT` | | Skip the agent service |
+| `--init SYSTEM` | `KILD_INIT` | `auto` | The init system that runs the services: `auto` (detect), `systemd`, `openrc`, `runit`, `sysvinit`, or `none` for the binary and data directory only. See [Other init systems](#other-init-systems) |
+| `--no-systemd` | `KILD_NO_SYSTEMD` | | The same as `--init none` |
 | `--docker-forward` | `KILD_DOCKER_FORWARD=1` | asked | On a Docker host whose `FORWARD` policy is `DROP`, let Kild's bridges through |
 | `--no-docker-forward` | `KILD_DOCKER_FORWARD=0` | | Never add those rules |
 | `--require-signature` | `KILD_REQUIRE_SIGNATURE` | | Fail when the cosign signature cannot be checked |
@@ -108,7 +109,7 @@ Every flag has an environment-variable twin; when both are set, the flag wins. R
 | `--force` | `KILD_FORCE` | | Reinstall even if this version is already there |
 | `--uninstall` | `KILD_UNINSTALL` | | Remove the units and binary, keep the data |
 | `--purge` | `KILD_PURGE` | | With `--uninstall`: also delete the data |
-| `--print-unit KIND` | | | Print the `server`, `agent` or `docker-forward` unit and exit |
+| `--print-unit KIND` | | | Print a service file and exit: `server`, `agent` or `update` (for `--init`, systemd by default), `docker-forward` and `update-path` (systemd), `server-run`, `agent-run` and `update-run` (the launchers of the other init systems), `server-log`, `agent-log` and `update-log` (runit's log services) |
 | `-h`, `--help` | | | Show the help |
 
 Tunables without a flag, all environment variables:
@@ -120,7 +121,12 @@ Tunables without a flag, all environment variables:
 | `KILD_INSTALL_MIN_DISK_MB` / `KILD_INSTALL_REC_DISK_MB` | `1024` / `10240` | Disk floor (stop) and recommendation (warn) |
 | `KILD_INSTALL_MIN_MEM_MB` / `KILD_INSTALL_REC_MEM_MB` | `512` / `2048` | Memory floor and recommendation |
 | `KILD_INSTALL_WARN_PORTS` | `80 443` | Ports the router wants; a busy one gets a warning |
-| `KILD_UNIT_DIR` | `/etc/systemd/system` | Where the units are written |
+| `KILD_UNIT_DIR` | `/etc/systemd/system` | Where the service files are written. OpenRC and SysVinit: `/etc/init.d`. runit: `/etc/sv`, or `/etc/runit/sv` on Artix |
+| `KILD_RUNIT_SVDIR` | `$SVDIR`, else the first of `/var/service`, `/run/runit/service`, `/etc/service` that exists | runit: the directory `runsvdir` watches, where the services are linked |
+| `KILD_LIB_DIR` | `/usr/local/lib/kild` | OpenRC, runit, SysVinit: where the launchers go |
+| `KILD_LOG_DIR` | `/var/log` | OpenRC, runit, SysVinit: where the services log |
+| `KILD_RESPAWN_DELAY` | `5` | OpenRC, SysVinit: seconds before a service that exited is started again (runit always waits 1 s) |
+| `KILD_STOP_WAIT` | `30` | OpenRC, runit, SysVinit: seconds a service gets to stop before it is killed (systemd: `TimeoutStopSec=30s` in the unit) |
 | `KILD_SUBID_COUNT` | `65536` | Size of the service user's `/etc/subuid` and `/etc/subgid` range |
 | `KILD_IPTABLES`, `KILD_DOCKER_CHAIN`, `KILD_BRIDGE_MATCH` | `iptables`, `DOCKER-USER`, `kild-b+` | The Docker `FORWARD` fix |
 | `KILD_COSIGN_IDENTITY`, `KILD_COSIGN_ISSUER` | Kild's release workflow | Who must have signed the release |
@@ -239,6 +245,94 @@ When a check finds something the installer can fix with one command (a missing p
 
 Docker sets the iptables `FORWARD` policy to `DROP`, which also drops your Kild containers' internet traffic. On such a host the installer asks whether to add two rules to Docker's `DOCKER-USER` chain. `--docker-forward` (or `--yes`) adds them without asking, kept by `kild-docker-forward.service` across Docker restarts; `--no-docker-forward` never adds them and removes them if a previous run did.
 
+## Other init systems
+
+Kild also installs on hosts that systemd does not run. The installer asks the host what does, in this order, and writes that init system's services:
+
+| Init system | Detected by | Where you find it | Service files |
+|---|---|---|---|
+| systemd | `/run/systemd/system` exists | Debian, Ubuntu, Fedora, RHEL, Arch, openSUSE | `/etc/systemd/system/kild*.service` |
+| OpenRC | `/run/openrc/softlevel` exists | Alpine, Gentoo, Artix | `/etc/init.d/kild`, `kild-agent`, `kild-update` |
+| runit | PID 1 is `runit` or `runsvdir` | Void, Artix | `/etc/sv/<service>/run` and `log/run`, linked into `/var/service` |
+| SysVinit | PID 1 is `init`, and `/etc/inittab` and `/etc/init.d` exist | Devuan, MX Linux, antiX | `/etc/init.d/kild`, `kild-agent`, `kild-update` |
+| none | Nothing above matched | Containers, s6, dinit | None: see [No init system](#no-init-system) |
+
+`--init` (or `KILD_INIT`) names one instead of detecting, for a host the rules get wrong, such as runit used as a supervisor under another PID 1:
+
+```sh
+curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh -s -- --init runit
+```
+
+The choice is recorded in `/etc/kild/instances/<name>.json`, which `kild update` and `--uninstall` read, and the services start the server with `KILD_SERVER_INIT` set, so every command Kild suggests (in errors, `kild doctor` and the dashboard) is the one for your init system.
+
+### How the services are built
+
+OpenRC, runit and SysVinit have no unit files, so each service is two files:
+
+- A **launcher**, `/usr/local/lib/kild/<service>.run`, the same shell script on all three. It sets the environment, reads your local settings from `/etc/kild/<service>.env`, writes its pid to `/run/<service>.pid` and becomes `kild`. The server's launcher first drops root with `setpriv` (util-linux), keeping one capability, `CAP_NET_BIND_SERVICE`.
+- A small **service file** in the init system's own format, which runs the launcher, keeps it running and says where its output goes. OpenRC uses `supervise-daemon`, runit uses `runsv`, and the SysVinit script leaves a small loop in the background, because SysVinit does not restart a service that exits.
+
+They need `setpriv` from util-linux (on Alpine: `sudo apk add setpriv`; the BusyBox applet of the same name cannot switch user) and the init system's own tools: `rc-service`, `rc-update` and `supervise-daemon`; `sv` and `svlogd`; or `setsid`. The installer checks for them and offers to install what is missing.
+
+The installer rewrites the launchers and service files on every run. Put your own settings in the `.env` files, which it writes once and then leaves alone:
+
+```sh
+sudoedit /etc/kild/kild.env        # for example: HTTPS_PROXY=http://proxy.example:3128
+sudo rc-service kild restart       # see the table below for runit and SysVinit
+```
+
+### Commands
+
+| | systemd | OpenRC | runit | SysVinit |
+|---|---|---|---|---|
+| Start | `sudo systemctl start kild` | `sudo rc-service kild start` | `sudo sv up kild` | `sudo service kild start` |
+| Stop | `sudo systemctl stop kild` | `sudo rc-service kild stop` | `sudo sv down kild` | `sudo service kild stop` |
+| Restart | `sudo systemctl restart kild` | `sudo rc-service kild restart` | `sudo sv restart kild` | `sudo service kild restart` |
+| Status | `systemctl status kild` | `rc-service kild status` | `sudo sv status kild` | `service kild status` |
+| Follow the log | `journalctl -u kild -f` | `sudo tail -f /var/log/kild.log` | `sudo tail -f /var/log/kild/current` | `sudo tail -f /var/log/kild.log` |
+| Local settings | `sudo systemctl edit kild` | `/etc/kild/kild.env` | `/etc/kild/kild.env` | `/etc/kild/kild.env` |
+| Log rotation | journald | logrotate (`/etc/logrotate.d/kild`) | `svlogd`: 1 MB a file, 10 files | logrotate (`/etc/logrotate.d/kild`) |
+
+The agent is `kild-agent` everywhere, with its log in `/var/log/kild-agent.log` (runit: `/var/log/kild-agent/current`). The logrotate file is written only when `/etc/logrotate.d` exists; without logrotate the two plain log files grow until you rotate them.
+
+One-click updates from the dashboard work on all four. Under systemd a path unit starts the root updater; elsewhere a third service, `kild-update`, runs as root and looks for the dashboard's request file every 2 seconds ([`update.watch.interval`](/reference/settings/update/)). `sudo kild update` works the same everywhere.
+
+### What systemd does that the others cannot
+
+| With systemd | With OpenRC, runit or SysVinit |
+|---|---|
+| The server runs as the unprivileged `kild` user and holds only `CAP_NET_BIND_SERVICE` | The same, through `setpriv` |
+| Filesystem sandbox: `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices` | Not available. The server sees the host's files with the permissions of the `kild` user |
+| Kernel protections: `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectKernelLogs`, `ProtectControlGroups`, `ProtectClock`, `RestrictRealtime`, `LockPersonality` | Not available as a sandbox; an unprivileged user is refused most of these by the kernel anyway |
+| Seccomp filters: `SystemCallArchitectures=native`, `RestrictAddressFamilies` | Not available |
+| `LoadCredential` hands the master key to the server | The launcher copies the key into `/run/kild-server` (in memory, mode 0400, owned by `kild`) at each start; the server still cannot read the file in `/etc` |
+| Restart on failure, giving up after 5 starts in 5 minutes | OpenRC and SysVinit: again after 5 s (`KILD_RESPAWN_DELAY`). runit: again after 1 s. None of them gives up |
+| `KillMode=process`: stopping the agent leaves workloads running | The same: only the agent process is signalled |
+| `Delegate=yes`: the agent owns its cgroup subtree | The agent creates its cgroups as root. On OpenRC the workloads go under `/kild-workloads`, because OpenRC up to 0.44 keeps the server itself in the cgroup `/kild` |
+| `OOMScoreAdjust`, `LimitNOFILE`, `UMask` | The same values, set by the launcher |
+| The journal | Plain log files (see above) |
+| `kild-docker-forward.service` keeps Docker's `FORWARD` fix across Docker restarts | Not available. The installer prints the two `iptables` rules to add yourself |
+| The installer sees a crash at once ("the unit failed") | It waits for the health check to time out (`KILD_HEALTH_TIMEOUT`), then shows the last log lines |
+
+On OpenRC, containers also need cgroup v2 alone on `/sys/fs/cgroup`: set `rc_cgroup_mode="unified"` in `/etc/rc.conf`, run `sudo rc-update add cgroups sysinit` and reboot. The installer and `kild doctor` say so when it is missing.
+
+### No init system
+
+Inside a container, or under an init system the installer does not manage (s6, dinit), auto-detection stops with `systemd-missing` and names this flag:
+
+```sh
+sh install.sh --init none
+```
+
+It installs the binary, the data directory and the install marker, writes no service and prints the two commands to supervise yourself:
+
+```sh
+/usr/local/bin/kild agent                                        # as root: containers, networks, volumes
+/usr/local/bin/kild server --data /var/lib/kild --listen :7680   # the dashboard and API
+```
+
+The data directory is created for root; if you run the server as another user, give it to that user (`chown -R`). Nothing can restart the server there, so `kild update` refuses and tells you what to do instead: stop both commands, rerun `sh install.sh --init none --force`, start them again.
+
 ## Upgrade
 
 Rerun the installer. It installs the newest release on your channel, or the one you name:
@@ -284,6 +378,8 @@ sudo cp -p /var/lib/kild/backups/kild-0.2.0-20261213T101500Z.db /var/lib/kild/ki
 sudo systemctl start kild
 ```
 
+On OpenRC, runit or SysVinit, stop and start the service with [its own commands](#commands).
+
 ## Interrupted runs
 
 The installer records its progress in `/var/lib/kild/.install-state`. If a run is interrupted (Ctrl+C, a lost SSH session, a reboot), run the same command again: it says where the last run stopped and finishes from there.
@@ -294,7 +390,7 @@ The installer records its progress in `/var/lib/kild/.install-state`. If a run i
 curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh -s -- --uninstall
 ```
 
-This stops and removes the units, the binary and the subordinate ID ranges the installer added. The data directory stays, so a later install picks it up again. It asks for confirmation; without a terminal, add `--yes`.
+This stops and removes the services (units, or the init scripts and launchers of the init system recorded at install time), the binary and the subordinate ID ranges the installer added. The data directory stays, so a later install picks it up again. It asks for confirmation; without a terminal, add `--yes`.
 
 To delete everything, including the database, secrets and build cache:
 
@@ -318,7 +414,8 @@ Every error prints what happened, why, and how to fix it, with the exact command
 |---|---|---|
 | `os-unsupported` | Not Linux (macOS, Windows, a BSD) | macOS: a Lima VM (`limactl start template://ubuntu`), then run the installer inside it. Windows: `wsl --install -d Ubuntu`, enable systemd, run it there |
 | `arch-unsupported` | A 32-bit or unknown CPU | Use an amd64 or arm64 host; check 64-bit support with `grep -o -w lm /proc/cpuinfo` |
-| `systemd-missing` | systemd is not running | WSL: `printf '[boot]\nsystemd=true\n' \| sudo tee -a /etc/wsl.conf`, then `wsl --shutdown` from Windows. Containers or other inits: `sh install.sh --no-systemd` |
+| `systemd-missing` | No init system the installer knows is running (systemd, OpenRC, runit, SysVinit) | WSL: `printf '[boot]\nsystemd=true\n' \| sudo tee -a /etc/wsl.conf`, then `wsl --shutdown` from Windows. If one of the four does run the host: `sh install.sh --init openrc` (or `runit`, `sysvinit`). Containers and other inits: `sh install.sh --init none` |
+| `init-dir-missing` | The service directory of the init system named with `--init` does not exist | Let the installer detect it (`--init auto`), or name the directory: `KILD_UNIT_DIR` for OpenRC and SysVinit, `KILD_RUNIT_SVDIR` for runit |
 | `not-root` | Not root, and no sudo | `su -c 'sh install.sh'` |
 | `sudo-denied` | sudo refused (wrong password, not in sudoers) | Run as root, or ask an admin to add you to the sudo group |
 | `sudo-needs-terminal` | sudo needs a password but there is no terminal | Run from an interactive shell: `curl -fsSL … \| sudo sh -s --` |
@@ -342,7 +439,7 @@ Every error prints what happened, why, and how to fix it, with the exact command
 | `binary-broken` | The new binary does not run: wrong CPU or OS, or a `noexec` temp directory | Use the build for your architecture; with `noexec` `/tmp`, run `TMPDIR=/var/tmp sh install.sh` |
 | `install-failed` | The binary could not be written to `/usr/local/bin` (read-only or full) | Check with `df -h /usr/local/bin`, free space, rerun |
 | `useradd-failed` | The service user could not be created | Create it yourself, or pass an existing one: `sh install.sh --user <user>` |
-| `health-failed` | Installed, but the server crashed or did not answer `/v1/health` in time | Read `journalctl -u kild -n 50 --no-pager`, fix the cause, rerun. A slow host can wait longer: `KILD_HEALTH_TIMEOUT=180` |
+| `health-failed` | Installed, but the server crashed or did not answer `/v1/health` in time | Read `journalctl -u kild -n 50 --no-pager` (without systemd: the log file it names), fix the cause, rerun. A slow host can wait longer: `KILD_HEALTH_TIMEOUT=180` |
 | `upgrade-rolled-back` | The new version failed its health check; the previous one is back and healthy | Read the new version's logs (`journalctl -u kild -n 50 --no-pager`), report them, retry later with `--version` |
 | `rollback-failed` | Both the new and the previous version fail to start | Likely the host or the data. Read the logs; restore the snapshot it names with the command it prints |
 | `confirmation-needed` | `--uninstall` or `--purge` without a terminal to confirm on | Run from a terminal, or add `--yes` |

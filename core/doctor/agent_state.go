@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"regexp"
 	"strings"
+
+	"github.com/lu2000luk/kild/core/initsys"
 )
 
 // swapCmd adds a 2 GB swap file (host.memory).
@@ -30,12 +32,12 @@ func (p *Probe) agentStateCheck(dir string) Check {
 		c.Status, c.Value = Fail, "symlink"
 		c.Detail = dir + " is a symbolic link. The agent runs as root and would follow it wherever it points, so whoever planted it could make root write there."
 		c.Fix = "Remove the link and restart the agent, which recreates the directory root-owned with mode 0700."
-		c.Command = "sudo rm " + q + " && sudo systemctl restart kild-agent"
+		c.Command = "sudo rm " + q + " && " + initsys.Detect(p.FS).Restart("kild-agent")
 	case !mode.IsDir():
 		c.Status, c.Value = Fail, "not a directory"
 		c.Detail = dir + " exists but isn't a directory, so the agent can't keep its state there."
 		c.Fix = "Look at what it is, remove it, and restart the agent, which recreates it as a root-owned directory."
-		c.Command = "sudo rm " + q + " && sudo systemctl restart kild-agent"
+		c.Command = "sudo rm " + q + " && " + initsys.Detect(p.FS).Restart("kild-agent")
 	case uid != 0 || mode.Perm()&0o077 != 0:
 		c.Status, c.Value = Fail, fmt.Sprintf("owner uid %d, mode %04o", uid, mode.Perm())
 		c.Detail = dir + " must be owned by root with mode 0700: anyone else who can write to it could change what the root agent reads and runs."

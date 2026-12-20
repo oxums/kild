@@ -37,6 +37,8 @@ import (
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/gen/kild/agent/v1/agentv1connect"
+
+	"github.com/lu2000luk/kild/core/initsys"
 )
 
 var (
@@ -378,7 +380,7 @@ func listen(path, group string) (net.Listener, error) {
 	}
 	if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
 		_ = c.Close()
-		return nil, fmt.Errorf("another kild agent is already listening on %s. Stop it first (systemctl stop kild-agent), or set agent.socket.path", path)
+		return nil, fmt.Errorf("another kild agent is already listening on %s. Stop it first (%s), or set agent.socket.path", path, initsys.Host().Hint("stop", "kild-agent"))
 	}
 	_ = os.Remove(path) // a stale socket from a crashed agent
 	ln, err := net.Listen("unix", path)

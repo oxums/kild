@@ -1,0 +1,25 @@
+#!/sbin/openrc-run
+# Kild agent (containers, networks, volumes on this node), as an OpenRC service.
+# supervise-daemon runs the launcher, /usr/local/lib/kild/kild-agent.run, and starts
+# it again 5s after it exits. Written by scripts/install.sh and rewritten on
+# every install; the copy for default paths is deploy/openrc/kild-agent. Local
+# settings go in /etc/kild/kild-agent.env.
+export KILD_SERVER_INIT=openrc
+
+description="Kild agent (containers, networks, volumes on this node)"
+supervisor=supervise-daemon
+command=/usr/local/lib/kild/kild-agent.run
+pidfile=/run/kild-agent.supervisor.pid
+output_log=/var/log/kild-agent.log
+error_log=/var/log/kild-agent.log
+respawn_delay=5
+respawn_max=0
+# Stopping or restarting the agent leaves its workloads running (it adopts them
+# again when it starts): supervise-daemon signals the agent alone, and OpenRC
+# must not kill what else is in the service's cgroup.
+rc_cgroup_cleanup="NO"
+
+depend() {
+	after network-online
+	want cgroups
+}

@@ -7,12 +7,14 @@ import (
 	"os"
 	"os/user"
 	"strconv"
+
+	"github.com/lu2000luk/kild/core/initsys"
 )
 
 func requireRoot() error {
 	if os.Geteuid() != 0 {
 		return fmt.Errorf("kild agent must run as root (it starts containers and manages the network); it runs as uid %d. "+
-			"Start it with systemd (systemctl start kild-agent) or sudo kild agent", os.Geteuid())
+			"Start it as a service (%s) or sudo kild agent", os.Geteuid(), initsys.Host().Hint("start", "kild-agent"))
 	}
 	return nil
 }

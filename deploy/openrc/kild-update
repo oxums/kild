@@ -1,0 +1,20 @@
+#!/sbin/openrc-run
+# Kild update watcher (dashboard update requests), as an OpenRC service.
+# supervise-daemon runs the launcher, /usr/local/lib/kild/kild-update.run, and starts
+# it again 5s after it exits. Written by scripts/install.sh and rewritten on
+# every install; the copy for default paths is deploy/openrc/kild-update. Local
+# settings go in /etc/kild/kild-update.env.
+export KILD_SERVER_INIT=openrc
+
+description="Kild update watcher (dashboard update requests)"
+supervisor=supervise-daemon
+command=/usr/local/lib/kild/kild-update.run
+pidfile=/run/kild-update.supervisor.pid
+output_log=/var/log/kild-update.log
+error_log=/var/log/kild-update.log
+respawn_delay=5
+respawn_max=0
+
+depend() {
+	after network-online
+}

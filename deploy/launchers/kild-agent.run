@@ -1,0 +1,18 @@
+#!/bin/sh
+# Kild agent launcher, for init systems without unit files (OpenRC, runit,
+# SysVinit). It stays root: the agent manages containers, network namespaces,
+# nftables, cgroups and volumes on this node. Written by scripts/install.sh and
+# rewritten on every install; the copy for default paths is
+# deploy/launchers/kild-agent.run. Local settings go in /etc/kild/kild-agent.env.
+# Local settings: KEY=value lines, read last so they win.
+if [ -r /etc/kild/kild-agent.env ]; then
+	set -a
+	. /etc/kild/kild-agent.env
+	set +a
+fi
+ulimit -n 1048576 2>/dev/null
+# The kernel should kill a workload before the agent.
+printf '%s\n' -500 >/proc/self/oom_score_adj 2>/dev/null
+echo $$ >/run/kild-agent.pid
+cd /
+exec /usr/local/bin/kild agent --config /etc/kild/agent.yaml

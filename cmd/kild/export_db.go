@@ -21,6 +21,8 @@ import (
 	"github.com/lu2000luk/kild/core/store/mysql"
 	"github.com/lu2000luk/kild/core/store/postgres"
 	"github.com/lu2000luk/kild/core/store/sqlite"
+
+	"github.com/lu2000luk/kild/core/initsys"
 )
 
 // openConfiguredStore opens the system database store.engine names: SQLite in
@@ -69,7 +71,7 @@ func refuseRunning(dataDir string, cfg *config.Resolver, what string) error {
 		return fmt.Errorf("no Kild database at %s: pass --data (or KILD_DATA_DIR) pointing at the server's data directory", p)
 	}
 	if sqliteInUse(p) {
-		return fmt.Errorf("%s is in use by a running Kild server, and %s needs it stopped so no write is lost: stop it (sudo systemctl stop kild, or Ctrl-C in its terminal) and run this again", p, what)
+		return fmt.Errorf("%s is in use by a running Kild server, and %s needs it stopped so no write is lost: stop it (%s, or Ctrl-C in its terminal) and run this again", p, what, initsys.Host().Hint("stop", "kild"))
 	}
 	return nil
 }

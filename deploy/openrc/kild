@@ -1,0 +1,22 @@
+#!/sbin/openrc-run
+# Kild server (dashboard, API, deploy engine), as an OpenRC service.
+# supervise-daemon runs the launcher, /usr/local/lib/kild/kild.run, and starts
+# it again 5s after it exits. Written by scripts/install.sh and rewritten on
+# every install; the copy for default paths is deploy/openrc/kild. Local
+# settings go in /etc/kild/kild.env.
+export KILD_SERVER_INIT=openrc
+
+description="Kild server (dashboard, API, deploy engine)"
+supervisor=supervise-daemon
+command=/usr/local/lib/kild/kild.run
+pidfile=/run/kild.supervisor.pid
+output_log=/var/log/kild.log
+error_log=/var/log/kild.log
+respawn_delay=5
+respawn_max=0
+# Time to finish open requests before SIGKILL.
+retry="TERM/30/KILL/5"
+
+depend() {
+	after network-online kild-agent
+}

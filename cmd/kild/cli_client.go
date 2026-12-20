@@ -22,6 +22,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lu2000luk/kild/core/fixes"
+
+	"github.com/lu2000luk/kild/core/initsys"
 )
 
 // Flags shared by every command that talks to a server.
@@ -298,7 +300,7 @@ func (c *apiClient) transportErr(err error) error {
 	case isRefused(err):
 		e.What, e.Code = "Nothing is listening at "+host, "refused"
 		e.Why = "The connection was refused: Kild is not running there, or it listens on another port (the default is 7680)."
-		e.Fix = "Start the server (on Linux: sudo systemctl start kild), or use the right port, e.g.:"
+		e.Fix = "Start the server (on Linux: " + initsys.Host().Hint("start", "kild") + "), or use the right port, e.g.:"
 		e.Cmd = c.relink("http://" + c.base.Hostname() + ":7680")
 	case errors.As(err, &unknownCA):
 		e.What, e.Code = host+"'s certificate isn't trusted", "tls_unknown_ca"
@@ -410,7 +412,7 @@ func (c *apiClient) problemErr(res *http.Response) error {
 	case "unavailable":
 		e.Fix = "The server is starting or shutting down. Try again in a moment."
 	case "internal":
-		e.Fix = "Try again. If it keeps failing, read the server's logs (journalctl -u kild) or run: kild doctor --remote"
+		e.Fix = "Try again. If it keeps failing, read the server's logs (on its host: " + initsys.Host().Logs("kild", 100) + ") or run: kild doctor --remote"
 	case "timeout":
 		e.Fix = "Try again; the server may be busy."
 	}

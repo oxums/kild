@@ -10,7 +10,7 @@ sidebar:
 Check this computer (and with --remote, the server) for problems
 
 Runs the same checks as the setup wizard: OS and architecture, CPU, memory, disk
-space for the data directory, cgroup v2, KVM, systemd, firewall, the ingress ports,
+space for the data directory, cgroup v2, KVM, the init system, firewall, the ingress ports,
 the public address and, with --domain, that the domain's DNS points here. Every check
 that isn't ok says why and how to fix it; a fix that is a shell command is printed
 alone on the next line, so it can be copied as is (or read from --json: .command).

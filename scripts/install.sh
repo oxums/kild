@@ -7,8 +7,9 @@
 #                  sh install.sh --help
 #
 # Installs the single static `kild` binary, a service user, the data directory
-# and two systemd units (server + agent), starts them, waits for /v1/health and
-# prints the one-time setup link. Reruns are safe: it finishes a half-done run,
+# and two services (server + agent): systemd units, or OpenRC, runit or
+# SysVinit services where one of those runs the host (--init). It starts them,
+# waits for /v1/health and prints the one-time setup link. Reruns are safe: it finishes a half-done run,
 # upgrades (snapshot + automatic rollback) or only repairs what is missing.
 # Plan: docs/14-dev-release.md (Install, Upgrades), look: docs/22-terminal-ui.md.
 #
@@ -40,6 +41,15 @@
 #   KILD_INSTALL_MIN_MEM_MB=512    KILD_INSTALL_REC_MEM_MB=2048    (fail / warn)
 #   KILD_INSTALL_WARN_PORTS="80 443"  ports the router wants; busy ones get a warning
 #   KILD_UNIT_DIR=/etc/systemd/system   KILD_SCRIPT_URL (printed in hints)
+#     (the service files; OpenRC and SysVinit: /etc/init.d, runit: /etc/sv or /etc/runit/sv)
+#   KILD_RUNIT_SVDIR  the directory runsvdir watches (else $SVDIR, /var/service,
+#                     /run/runit/service or /etc/service, the first that exists)
+#   KILD_LIB_DIR=/usr/local/lib/kild  the launchers OpenRC, runit and SysVinit run
+#   KILD_LOG_DIR=/var/log             their logs (<name>.log; runit: <name>/current)
+#   KILD_RESPAWN_DELAY=5              seconds before a service that exited is started
+#                                     again (OpenRC, SysVinit; runit waits 1 s)
+#   KILD_STOP_WAIT=30                 seconds a service gets to stop before SIGKILL
+#                                     (OpenRC, runit, SysVinit; systemd: TimeoutStopSec)
 #   KILD_SUBID_COUNT=65536  size of the service user's /etc/subuid + /etc/subgid range
 #   KILD_IPTABLES=iptables  KILD_DOCKER_CHAIN=DOCKER-USER  KILD_BRIDGE_MATCH=kild-b+
 #     (the Docker FORWARD fix; the match must follow net/bridge's namePrefix)
@@ -51,6 +61,7 @@
 #   KILD_INSTALL_UNAME_S / _UNAME_M   pretend to be another OS / CPU
 #   KILD_INSTALL_OS_RELEASE=PATH      read this instead of /etc/os-release
 #   KILD_INSTALL_NO_SYSTEMD=1         pretend systemd is not running
+#   KILD_INSTALL_INIT=<init>          pretend this init system runs the host
 #   KILD_INSTALL_WSL / _CONTAINER     1 or 0: pretend to be (or not be) in WSL / a container
 #   KILD_INSTALL_CGROUP=v1            pretend cgroup v2 is missing
 #   KILD_INSTALL_USERNS_RESTRICT=1    pretend AppArmor blocks unprivileged user namespaces
@@ -91,6 +102,7 @@
 #     REST rate limits (60/h unauthenticated, 403/429) and /releases/latest links.
 #   systemd.exec(5) / systemd.resource-control(5): LoadCredential (v247+),
 #     ProtectSystem=strict + ReadWritePaths, Delegate=, KillMode=process.
+#   Other init systems (D194): see "other init systems" below.
 #   Extras (--with): opt-in by flag only, never a prompt, never removed by an
 #     uninstall unless named, like k3s' INSTALL_K3S_SKIP_* / INSTALL_K3S_EXEC and
 #     Coolify's optional env toggles (both opt-in, safe to rerun). Tailscale
@@ -150,6 +162,12 @@ MASTER_KEY_FILE=${KILD_MASTER_KEY_FILE:-}
 NO_START=$(flag_env "${KILD_NO_START:-}")
 NO_AGENT=$(flag_env "${KILD_NO_AGENT:-}")
 NO_SYSTEMD=$(flag_env "${KILD_NO_SYSTEMD:-}")
+INIT=${KILD_INIT:-auto}
+RESPAWN_DELAY=${KILD_RESPAWN_DELAY:-5}
+STOP_WAIT=${KILD_STOP_WAIT:-30}
+SETPRIV=/usr/bin/setpriv
+SV_ACTIVE=''
+SV_LINKED=''
 DRY=$(flag_env "${KILD_DRY_RUN:-}")
 YES=$(flag_env "${KILD_YES:-}")
 NO_RUN_FIXES=$(flag_env "${KILD_NO_RUN_FIXES:-}")
@@ -511,8 +529,12 @@ Options (environment twin in brackets; flags win):
   --master-key-file F master key outside the data dir, passed with systemd
                       LoadCredential when the file exists      [KILD_MASTER_KEY_FILE, /etc/<name>/master.key]
   --no-start          install and enable, do not start         [KILD_NO_START]
-  --no-agent          skip the agent unit                      [KILD_NO_AGENT]
-  --no-systemd        binary and data dir only, no units       [KILD_NO_SYSTEMD]
+  --no-agent          skip the agent service                   [KILD_NO_AGENT]
+  --init SYSTEM       the init system that runs the services: auto (detect),
+                      systemd, openrc, runit, sysvinit, or none: binary and
+                      data dir only, for a container or another init system
+                                                               [KILD_INIT, auto]
+  --no-systemd        same as --init none                      [KILD_NO_SYSTEMD]
   --docker-forward    on a Docker host whose FORWARD policy is DROP, let Kild's
                       bridges through (DOCKER-USER rules, kept by a unit) [KILD_DOCKER_FORWARD=1]
   --no-docker-forward never add them (asked otherwise; --yes adds) [KILD_DOCKER_FORWARD=0]
@@ -530,7 +552,11 @@ Options (environment twin in brackets; flags win):
   --force             reinstall even if this version is there  [KILD_FORCE]
   --uninstall         remove units and binary, keep data       [KILD_UNINSTALL]
   --purge             with --uninstall: also delete the data   [KILD_PURGE]
-  --print-unit KIND   print the server, agent, docker-forward, update or update-path unit and exit
+  --print-unit KIND   print a service file and exit: server, agent, update (for
+                      --init, default systemd), docker-forward, update-path
+                      (systemd), server-run, agent-run, update-run (the launchers
+                      of the other init systems), server-log, agent-log,
+                      update-log (runit's log services)
   -h, --help          this help
 
 Only the kild CLI (Linux or macOS; Windows: install.ps1), to manage instances
@@ -551,7 +577,7 @@ parse_args() {
 		_a_opt=$1 _a_val='' _a_has=0
 		case $_a_opt in --*=*) _a_val=${_a_opt#*=} _a_opt=${_a_opt%%=*} _a_has=1 ;; esac
 		case $_a_opt in
-		--version | --channel | --base-url | --binary | --sha256 | --prefix | --name | --user | --data-dir | --port | --print-unit | --master-key-file | --with | --install-dir)
+		--version | --channel | --base-url | --binary | --sha256 | --prefix | --name | --user | --data-dir | --port | --print-unit | --master-key-file | --with | --install-dir | --init)
 			if [ "$_a_has" = 0 ]; then
 				[ $# -ge 2 ] || usage_error "$_a_opt needs a value" "It was the last word on the command line."
 				_a_val=$2
@@ -572,11 +598,12 @@ parse_args() {
 			--master-key-file) MASTER_KEY_FILE=$_a_val ;;
 			--with) WITH=${WITH:+$WITH,}$_a_val ;;
 			--install-dir) INSTALL_DIR=$_a_val ;;
+			--init) INIT=$_a_val ;;
 			esac
 			;;
 		--no-start) NO_START=1 ;;
 		--no-agent) NO_AGENT=1 ;;
-		--no-systemd) NO_SYSTEMD=1 ;;
+		--no-systemd) NO_SYSTEMD=1 INIT=none ;;
 		--docker-forward) DOCKER_FWD=1 ;;
 		--no-docker-forward) DOCKER_FWD=0 ;;
 		--require-signature) REQUIRE_SIG=1 ;;
@@ -610,7 +637,13 @@ parse_args() {
 	for _a_w in $(printf '%s' "$WITH" | tr ',' ' '); do
 		case $_a_w in tailscale) ;; *) usage_error "Unknown extra: $_a_w" "--with takes a comma-separated list of extras; the only one so far is tailscale." ;; esac
 	done
-	case $PRINT_UNIT in '' | server | agent | docker-forward | update | update-path) ;; *) usage_error "Unknown unit: $PRINT_UNIT" "--print-unit takes server, agent, docker-forward, update or update-path." ;; esac
+	case $PRINT_UNIT in '' | server | agent | docker-forward | update | update-path | server-run | agent-run | update-run | server-log | agent-log | update-log) ;; *) usage_error "Unknown unit: $PRINT_UNIT" "--print-unit takes server, agent, update, docker-forward, update-path, server-run, agent-run, update-run, server-log, agent-log or update-log." ;; esac
+	case $INIT in sysv) INIT=sysvinit ;; esac
+	case $INIT in auto | systemd | openrc | runit | sysvinit | none) ;; *) usage_error "Unknown init system: $INIT" "--init takes auto, systemd, openrc, runit, sysvinit or none." "sh install.sh --init auto" ;; esac
+	case $RESPAWN_DELAY in '' | *[!0-9]*) usage_error "KILD_RESPAWN_DELAY must be a number of seconds: $RESPAWN_DELAY" "It is how long OpenRC and SysVinit wait before starting a service that exited." ;; esac
+	case $STOP_WAIT in '' | *[!0-9]*) usage_error "KILD_STOP_WAIT must be a number of seconds: $STOP_WAIT" "It is how long OpenRC, runit and SysVinit let a service stop before they kill it." ;; esac
+	# --init none and --no-systemd are one thing; a named init system wins over KILD_NO_SYSTEMD.
+	case $INIT in none) NO_SYSTEMD=1 ;; auto) [ "$NO_SYSTEMD" = 1 ] && INIT=none ;; *) NO_SYSTEMD=0 ;; esac
 	for _a_p in "$PREFIX" "$DATA_DIR" "$MASTER_KEY_FILE"; do
 		case $_a_p in '' | /*) ;; *) usage_error "Path must be absolute: $_a_p" "--prefix, --data-dir and --master-key-file need a path starting with /." ;; esac
 	done
@@ -625,6 +658,8 @@ parse_args() {
 	DATA_DIR=${DATA_DIR%/}
 	[ -z "$MASTER_KEY_FILE" ] && MASTER_KEY_FILE=$ETC_DIR/master.key
 	UNIT_DIR=${KILD_UNIT_DIR:-/etc/systemd/system}
+	LIB_DIR=${KILD_LIB_DIR:-$PREFIX/usr/local/lib/kild}
+	LOG_DIR=${KILD_LOG_DIR:-$PREFIX/var/log}
 	STATE=$DATA_DIR/.install-state
 	AGENT=$NAME-agent
 	AGENT_DIR=$PREFIX/var/lib/$NAME-agent
@@ -657,6 +692,9 @@ agent_env() {
 	[ "$1" = agent ] && [ "$SVC_USER" != kild ] && printf '\nEnvironment=KILD_AGENT_SOCKET_GROUP=%s' "$SVC_USER"
 	# Root-owned, outside the service user's data dir (D51); the server's doctor checks it.
 	[ "$AGENT_DIR" != /var/lib/kild-agent ] && printf '\nEnvironment=KILD_AGENT_STATE_DIR=%s' "$AGENT_DIR"
+	# OpenRC up to 0.44 keeps a service in the cgroup /<service>, so the server's
+	# own cgroup would be where workloads go by default: give them another parent.
+	[ "$1" = agent ] && [ "$INIT" = openrc ] && printf '\nEnvironment=KILD_AGENT_CGROUP_PARENT=/%s-workloads' "$NAME"
 	return 0
 }
 
@@ -875,6 +913,362 @@ WantedBy=docker.service
 EOF
 }
 
+# ------------------------------------------------- other init systems (D194) --
+# OpenRC, runit and SysVinit have no unit files, so each service is two files:
+#   a launcher, $LIB_DIR/<service>.run, the same for all three: it sets the
+#   environment, reads the local settings in /etc/<name>/<service>.env, drops
+#   root with setpriv (the server only) and becomes kild, after writing its
+#   pid to /run/<service>.pid (how the installer and the updater tell that it
+#   runs, whatever the init system);
+#   a small service file in the init system's own format, which runs the
+#   launcher and says where its output goes.
+# The install guide lists what systemd did and these cannot
+# (site/src/content/docs/getting-started/install.mdx, "Other init systems").
+# scripts/check-units.sh diffs these renderers against deploy/ too.
+# Sources: k3s install.sh, create_openrc_service_file (supervise-daemon,
+# output_log, respawn_delay, logrotate with copytruncate); openrc-run(8) and
+# supervise-daemon(8); runit's runsv(8), sv(8) and svlogd(8); the LSB init
+# script header (Debian wiki, LSBInitScripts); setpriv(1).
+
+# env_exports: the Environment=K=V lines of agent_env and update_env as shell exports.
+env_exports() { sed -n "s/^Environment=\([A-Za-z_][A-Za-z0-9_]*\)=\(.*\)$/export \1='\2'/p"; }
+
+# svc_of server|agent|update: the service's name.
+svc_of() { case $1 in server) printf '%s' "$NAME" ;; agent) printf '%s' "$AGENT" ;; *) printf '%s' "$UPD" ;; esac; }
+svc_desc() {
+	case $1 in
+	server) printf 'Kild server (dashboard, API, deploy engine)' ;;
+	agent) printf 'Kild agent (containers, networks, volumes on this node)' ;;
+	*) printf 'Kild update watcher (dashboard update requests)' ;;
+	esac
+}
+# svc_copy server|agent|update: the file name of the copy for default paths.
+svc_copy() { case $1 in server) printf kild ;; *) printf 'kild-%s' "$1" ;; esac; }
+
+# launcher_env SVC: the launcher lines that read SVC's local settings.
+launcher_env() {
+	cat <<EOF
+# Local settings: KEY=value lines, read last so they win.
+if [ -r $ETC_DIR/$1.env ]; then
+	set -a
+	. $ETC_DIR/$1.env
+	set +a
+fi
+EOF
+}
+
+# render_launcher server|agent|update
+render_launcher() {
+	case $1 in
+	server)
+		cat <<EOF
+#!/bin/sh
+# Kild server launcher, for init systems without unit files (OpenRC, runit,
+# SysVinit). The $NAME service runs it as root: it sets the environment, makes
+# the runtime directory, drops to the unprivileged user $SVC_USER and becomes
+# \`kild server\`. Written by scripts/install.sh and rewritten on every install;
+# the copy for default paths is deploy/launchers/kild.run. Local settings (a
+# proxy, a token) go in $ETC_DIR/$NAME.env, which the installer leaves alone.
+export KILD_PORT='$PORT'
+export XDG_RUNTIME_DIR='/run/$NAME-server'
+export HOME='$DATA_DIR'
+export USER='$SVC_USER'
+export LOGNAME='$SVC_USER'
+EOF
+		{
+			agent_env server
+			update_env
+			printf '\n'
+		} | env_exports
+		launcher_env "$NAME"
+		cat <<EOF
+umask 0027
+ulimit -n 65536 2>/dev/null
+# A private runtime directory, emptied on every start: rootless BuildKit keeps
+# its sockets in \$XDG_RUNTIME_DIR. Not /run/$NAME: the agent's socket may live there.
+rm -rf /run/$NAME-server
+mkdir -m 0700 /run/$NAME-server && chown $SVC_USER:$SVC_USER /run/$NAME-server || exit 1
+# Master key. By default the server generates $DATA_DIR/keys/master.key on
+# first start. A key file kept outside the data dir is safer: when
+# $MASTER_KEY_FILE exists, the service user gets a private copy of it in
+# memory (/run is a tmpfs) and cannot read the file itself. It must be the key
+# the instance was created with (move it: mv $DATA_DIR/keys/master.key $MASTER_KEY_FILE).
+if [ -f $MASTER_KEY_FILE ]; then
+	install -m 0400 -o $SVC_USER -g $SVC_USER $MASTER_KEY_FILE /run/$NAME-server/kild-master-key || exit 1
+	export CREDENTIALS_DIRECTORY=/run/$NAME-server
+fi
+echo \$\$ >/run/$NAME.pid
+cd /
+# setpriv (util-linux) switches user and keeps one capability, for ports 80/443.
+# New privileges stay allowed: rootless BuildKit needs the setuid newuidmap.
+exec $SETPRIV --reuid $SVC_USER --regid $SVC_USER --init-groups --inh-caps +net_bind_service --ambient-caps +net_bind_service $BIN server --data $DATA_DIR
+EOF
+		;;
+	agent)
+		cat <<EOF
+#!/bin/sh
+# Kild agent launcher, for init systems without unit files (OpenRC, runit,
+# SysVinit). It stays root: the agent manages containers, network namespaces,
+# nftables, cgroups and volumes on this node. Written by scripts/install.sh and
+# rewritten on every install; the copy for default paths is
+# deploy/launchers/kild-agent.run. Local settings go in $ETC_DIR/$AGENT.env.
+EOF
+		{
+			agent_env agent
+			printf '\n'
+		} | env_exports
+		launcher_env "$AGENT"
+		cat <<EOF
+ulimit -n 1048576 2>/dev/null
+# The kernel should kill a workload before the agent.
+printf '%s\n' -500 >/proc/self/oom_score_adj 2>/dev/null
+echo \$\$ >/run/$AGENT.pid
+cd /
+exec $BIN agent --config $ETC_DIR/agent.yaml
+EOF
+		;;
+	*)
+		cat <<EOF
+#!/bin/sh
+# Kild update watcher launcher, for init systems without unit files (OpenRC,
+# runit, SysVinit). systemd starts the updater from a path unit; here a small
+# root service waits for the dashboard's request, $DATA_DIR/update/request.json,
+# and then runs \`kild update apply --request\` (download, verify, back up, swap,
+# health-check, roll back on failure; core/update). The server stays
+# unprivileged, with no socket or sudo rule in between. Written by
+# scripts/install.sh and rewritten on every install; the copy for default paths
+# is deploy/launchers/kild-update.run. Local settings go in $ETC_DIR/$UPD.env.
+export HOME='/root'
+EOF
+		launcher_env "$UPD"
+		cat <<EOF
+echo \$\$ >/run/$UPD.pid
+cd /
+exec $BIN update apply --request --watch --name $NAME
+EOF
+		;;
+	esac
+}
+
+# render_openrc server|agent|update: /etc/init.d/<service> for OpenRC.
+render_openrc() {
+	_ro_svc=$(svc_of "$1")
+	cat <<EOF
+#!/sbin/openrc-run
+# $(svc_desc "$1"), as an OpenRC service.
+# supervise-daemon runs the launcher, $LIB_DIR/$_ro_svc.run, and starts
+# it again ${RESPAWN_DELAY}s after it exits. Written by scripts/install.sh and rewritten on
+# every install; the copy for default paths is deploy/openrc/$(svc_copy "$1"). Local
+# settings go in $ETC_DIR/$_ro_svc.env.
+export KILD_SERVER_INIT=openrc
+
+description="$(svc_desc "$1")"
+supervisor=supervise-daemon
+command=$LIB_DIR/$_ro_svc.run
+pidfile=/run/$_ro_svc.supervisor.pid
+output_log=$LOG_DIR/$_ro_svc.log
+error_log=$LOG_DIR/$_ro_svc.log
+respawn_delay=$RESPAWN_DELAY
+respawn_max=0
+EOF
+	case $1 in
+	server)
+		cat <<EOF
+# Time to finish open requests before SIGKILL.
+retry="TERM/$STOP_WAIT/KILL/5"
+
+depend() {
+	after network-online $AGENT
+}
+EOF
+		;;
+	agent)
+		cat <<EOF
+# Stopping or restarting the agent leaves its workloads running (it adopts them
+# again when it starts): supervise-daemon signals the agent alone, and OpenRC
+# must not kill what else is in the service's cgroup.
+rc_cgroup_cleanup="NO"
+
+depend() {
+	after network-online
+	want cgroups
+}
+EOF
+		;;
+	*)
+		cat <<EOF
+
+depend() {
+	after network-online
+}
+EOF
+		;;
+	esac
+}
+
+# render_runit server|agent|update [log]: <service>/run, or <service>/log/run.
+render_runit() {
+	_rr_svc=$(svc_of "$1")
+	if [ "${2:-}" = log ]; then
+		cat <<EOF
+#!/bin/sh
+# Log of the $_rr_svc service: svlogd keeps $LOG_DIR/$_rr_svc/current and
+# rotates it (1 MB a file, 10 files; a file named config in that directory
+# changes it, see svlogd(8)). Written by scripts/install.sh.
+mkdir -p $LOG_DIR/$_rr_svc
+exec svlogd -tt $LOG_DIR/$_rr_svc
+EOF
+		return 0
+	fi
+	cat <<EOF
+#!/bin/sh
+# $(svc_desc "$1"), as a runit service.
+# runsv runs this, and again one second after it exits. The work is in the
+# launcher. Written by scripts/install.sh and rewritten on every install; the
+# copy for default paths is deploy/runit/$(svc_copy "$1")/run. Local settings go in
+# $ETC_DIR/$_rr_svc.env.
+exec 2>&1
+export KILD_SERVER_INIT=runit
+exec $LIB_DIR/$_rr_svc.run
+EOF
+}
+
+# render_sysv server|agent|update: /etc/init.d/<service> for SysVinit.
+render_sysv() {
+	_rs_svc=$(svc_of "$1")
+	printf '#!/bin/sh\n### BEGIN INIT INFO\n# Provides:          %s\n' "$_rs_svc"
+	# shellcheck disable=SC2016 # $network and friends are LSB facility names
+	printf '# Required-Start:    $network $remote_fs $syslog\n# Required-Stop:     $network $remote_fs $syslog\n'
+	[ "$1" = server ] && printf '# Should-Start:      %s\n' "$AGENT"
+	printf '# Default-Start:     2 3 4 5\n# Default-Stop:      0 1 6\n# Short-Description: %s\n### END INIT INFO\n' "$(svc_desc "$1")"
+	cat <<EOF
+# $(svc_desc "$1"), as a SysVinit service.
+# SysVinit does not restart a service that exits, so \`start\` leaves a small
+# loop in the background that runs the launcher, $LIB_DIR/$_rs_svc.run,
+# and again ${RESPAWN_DELAY}s after it exits. Written by scripts/install.sh and rewritten on
+# every install; the copy for default paths is deploy/sysvinit/$(svc_copy "$1"). Local
+# settings go in $ETC_DIR/$_rs_svc.env.
+export KILD_SERVER_INIT=sysvinit
+NAME=$_rs_svc
+RUN=$LIB_DIR/$_rs_svc.run
+LOG=$LOG_DIR/$_rs_svc.log
+LOOP=/run/$_rs_svc.loop.pid # the loop
+PID=/run/$_rs_svc.pid # kild, written by the launcher
+RESPAWN=$RESPAWN_DELAY
+STOP_WAIT=$STOP_WAIT
+EOF
+	cat <<'EOF'
+
+# shortcut: a pid file is trusted when its process exists (/run is emptied at
+# boot); upgrade to a /proc/<pid>/comm check if recycled pids ever bite.
+alive() { [ -r "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+
+case ${1:-} in
+start)
+	if alive "$LOOP" || alive "$PID"; then
+		echo "$NAME is already running"
+		exit 0
+	fi
+	echo "Starting $NAME"
+	setsid "$0" run </dev/null >/dev/null 2>&1 &
+	;;
+run)
+	# The loop `start` leaves behind. TERM stops kild (and only kild: the
+	# agent's workloads keep running), then the loop.
+	echo $$ >"$LOOP"
+	exec >>"$LOG" 2>&1
+	child=''
+	trap 'kill "$child" 2>/dev/null; wait; exit 0' TERM INT
+	while :; do
+		"$RUN" &
+		child=$!
+		wait "$child"
+		rc=$?
+		echo "$(date '+%Y-%m-%d %H:%M:%S') $NAME exited with status $rc; starting it again in ${RESPAWN}s"
+		sleep "$RESPAWN" &
+		child=$!
+		wait "$child"
+	done
+	;;
+stop)
+	if ! alive "$LOOP" && ! alive "$PID"; then
+		echo "$NAME is not running"
+		rm -f "$LOOP" "$PID"
+		exit 0
+	fi
+	echo "Stopping $NAME"
+	# The loop passes TERM on to kild; without a loop, tell kild itself.
+	if alive "$LOOP"; then kill "$(cat "$LOOP")"; else kill "$(cat "$PID")"; fi
+	i=0
+	while alive "$LOOP" || alive "$PID"; do
+		if [ "$i" -ge "$STOP_WAIT" ]; then
+			for f in "$LOOP" "$PID"; do alive "$f" && kill -KILL "$(cat "$f")"; done
+			break
+		fi
+		i=$((i + 1))
+		sleep 1
+	done
+	rm -f "$LOOP" "$PID"
+	;;
+restart | force-reload)
+	"$0" stop
+	"$0" start
+	;;
+status)
+	if alive "$PID"; then
+		echo "$NAME is running (pid $(cat "$PID"))"
+	elif alive "$LOOP"; then
+		echo "$NAME exited and is being started again (see $LOG)"
+		exit 1
+	else
+		echo "$NAME is not running"
+		exit 3
+	fi
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart|status}" >&2
+	exit 2
+	;;
+esac
+EOF
+}
+
+# render_service server|agent|update: the service file for $INIT.
+render_service() {
+	case $INIT in
+	openrc) render_openrc "$1" ;;
+	runit) render_runit "$1" ;;
+	sysvinit) render_sysv "$1" ;;
+	*) case $1 in server) render_server_unit ;; agent) render_agent_unit ;; *) render_update_unit ;; esac ;;
+	esac
+}
+
+# render_logrotate: OpenRC and SysVinit write plain log files that only grow.
+# copytruncate, as k3s does: the services keep their log open.
+render_logrotate() {
+	cat <<EOF
+# Logs of the Kild services. Written once by scripts/install.sh; yours to edit.
+$LOG_DIR/$NAME.log $LOG_DIR/$AGENT.log $LOG_DIR/$UPD.log {
+	weekly
+	rotate 4
+	missingok
+	notifempty
+	compress
+	copytruncate
+}
+EOF
+}
+
+# render_env_file SVC: the local settings file, written once.
+render_env_file() {
+	cat <<EOF
+# Local settings of the $1 service: one KEY=value per line, read when it
+# starts (after a change: $(svc_hint restart "$1")). The installer never
+# overwrites this file. For example:
+#HTTPS_PROXY=http://proxy.example:3128
+EOF
+}
+
 # ----------------------------------------------------------------- state -----
 # <data>/.install-state: key=value lines. Parsed with sed, never sourced (the
 # data dir belongs to the service user).
@@ -1019,12 +1413,13 @@ detect_distro() {
 		fedora | rhel | centos | rocky | almalinux | amzn | ol) if have dnf || ! have yum; then PKG=dnf; else PKG=yum; fi ;;
 		opensuse* | sles | suse) PKG=zypper ;;
 		alpine) PKG=apk ;;
-		arch | manjaro | endeavouros) PKG=pacman ;;
+		arch | manjaro | endeavouros | artix) PKG=pacman ;;
+		void) PKG=xbps ;;
 		esac
 		[ -n "$PKG" ] && KNOWN_DISTRO=1 && break
 	done
 	if [ -z "$PKG" ]; then
-		for _p in apt-get:apt dnf:dnf yum:yum zypper:zypper apk:apk pacman:pacman brew:brew; do
+		for _p in apt-get:apt dnf:dnf yum:yum zypper:zypper apk:apk pacman:pacman xbps-install:xbps brew:brew; do
 			if have "${_p%%:*}"; then PKG=${_p#*:} && break; fi
 		done
 	fi
@@ -1048,6 +1443,10 @@ pkg_cmd() {
 		apk:newuidmap | apk:newgidmap) _c=shadow-uidmap ;;
 		*:newuidmap | *:newgidmap) _c=shadow ;;
 		*:awk) _c=gawk ;;
+		apk:setpriv) ;; # its own package on Alpine
+		*:setpriv | *:setsid) _c=util-linux ;;
+		*:rc-service | *:rc-update | *:supervise-daemon) _c=openrc ;;
+		*:sv | *:svlogd) _c=runit ;;
 		esac
 		case " $_pk " in *" $_c "*) ;; *) _pk="$_pk $_c" ;; esac
 	done
@@ -1059,6 +1458,7 @@ pkg_cmd() {
 	zypper) printf 'sudo zypper install -y %s' "$_pk" ;;
 	apk) printf 'sudo apk add %s' "$_pk" ;;
 	pacman) printf 'sudo pacman -S --needed --noconfirm %s' "$_pk" ;;
+	xbps) printf 'sudo xbps-install -Sy %s' "$_pk" ;;
 	brew) printf 'brew install %s' "$_pk" ;;
 	*) printf 'install with your package manager: %s' "$_pk" ;;
 	esac
@@ -1076,14 +1476,238 @@ is_container() {
 }
 has_systemd() { ! truthy "${KILD_INSTALL_NO_SYSTEMD:-}" && [ -d /run/systemd/system ] && have systemctl; }
 
+# ------------------------------------------------------- init systems --------
+# detect_init: the init system that runs this host. The same rules, in the
+# same order, as core/initsys.Detect, which the server and `kild doctor` use.
+detect_init() {
+	if [ -n "${KILD_INSTALL_INIT:-}" ]; then
+		printf '%s' "$KILD_INSTALL_INIT"
+		return 0
+	fi
+	_di=$(cat /proc/1/comm 2>/dev/null)
+	if has_systemd; then
+		printf systemd
+	elif [ -e /run/openrc/softlevel ]; then
+		printf openrc
+	elif [ "$_di" = runit ] || [ "$_di" = runsvdir ]; then
+		printf runit
+	elif [ "$_di" = init ] && [ -f /etc/inittab ] && [ -d /etc/init.d ]; then
+		printf sysvinit
+	else
+		printf none
+	fi
+}
+init_label() { case $INIT in openrc) printf OpenRC ;; runit) printf runit ;; sysvinit) printf SysVinit ;; none) printf none ;; *) printf systemd ;; esac; }
+
+# init_paths: where $INIT keeps its service files (KILD_UNIT_DIR overrides),
+# and for runit the directory runsvdir watches.
+init_paths() {
+	case $INIT in
+	openrc | sysvinit) UNIT_DIR=${KILD_UNIT_DIR:-/etc/init.d} ;;
+	runit)
+		if [ -z "${KILD_UNIT_DIR:-}" ]; then
+			UNIT_DIR=/etc/sv
+			[ ! -d /etc/sv ] && [ -d /etc/runit/sv ] && UNIT_DIR=/etc/runit/sv # Artix
+		fi
+		SV_ACTIVE=${SV_ACTIVE:-${KILD_RUNIT_SVDIR:-${SVDIR:-}}}
+		if [ -z "$SV_ACTIVE" ]; then
+			SV_ACTIVE=/var/service # Void
+			for _ip in /var/service /run/runit/service /etc/service; do
+				[ -d "$_ip" ] && SV_ACTIVE=$_ip && break
+			done
+		fi
+		;;
+	esac
+	# rc-service, sv and update-rc.d live in sbin, which a plain user's PATH may lack.
+	case $INIT in openrc | runit | sysvinit) PATH=$PATH:/usr/local/sbin:/usr/sbin:/sbin ;; esac
+	return 0
+}
+
+# find_setpriv: util-linux's setpriv, which can switch user. BusyBox has an
+# applet of the same name without --reuid (Alpine's default), and OpenRC puts
+# /bin first in a service's PATH, so the launcher gets the full path.
+find_setpriv() {
+	for _fs in "$(command -v setpriv 2>/dev/null)" /usr/bin/setpriv /bin/setpriv /usr/sbin/setpriv; do
+		if [ -x "$_fs" ] && "$_fs" --help 2>&1 | grep -q -- --reuid; then
+			SETPRIV=$_fs
+			return 0
+		fi
+	done
+	return 1
+}
+
+# quiet CMD…: run, keeping the init system's own chatter out of the output.
+quiet() {
+	if [ "$DRY" = 1 ]; then
+		run "$@"
+	else
+		run "$@" >>"$STAGE/svc.log" 2>&1
+	fi
+}
+
+# svc_file SVC: the file that says SVC is installed.
+svc_file() {
+	case $INIT in
+	systemd) printf '%s' "$UNIT_DIR/$1.service" ;;
+	runit) printf '%s' "$UNIT_DIR/$1/run" ;;
+	*) printf '%s' "$UNIT_DIR/$1" ;;
+	esac
+}
+# svc_active SVC: is it running? Without systemd: the pid its launcher wrote.
+svc_active() {
+	case $INIT in
+	systemd) systemctl is-active --quiet "$1" 2>/dev/null ;;
+	none) return 1 ;;
+	*)
+		_sa=$(cat "/run/$1.pid" 2>/dev/null)
+		[ -n "$_sa" ] && [ "$(cat "/proc/$_sa/comm" 2>/dev/null)" = kild ]
+		;;
+	esac
+}
+# svc_ctl start|stop|restart SVC (core/initsys.Argv is the same table).
+svc_ctl() {
+	case $INIT in
+	openrc) quiet rc-service "$2" "$1" ;;
+	runit) quiet sv -w "$STOP_WAIT" "$1" "$SV_ACTIVE/$2" ;;
+	sysvinit) quiet "$UNIT_DIR/$2" "$1" ;;
+	*) run systemctl "$1" "$2" ;;
+	esac
+}
+# svc_up SVC start|restart: bring it up. A runit service linked a moment ago
+# is starting already; restarting it would only interrupt its first start.
+svc_up() {
+	case " $SV_LINKED " in *" $1 "*) return 0 ;; esac
+	svc_ctl "$2" "$1"
+}
+# svc_enable SVC: start it at boot. runit starts it right away too.
+svc_enable() {
+	case $INIT in
+	openrc) [ -e "/etc/runlevels/default/$1" ] || quiet rc-update add "$1" default ;;
+	runit)
+		if ! $SUDO test -e "$SV_ACTIVE/$1"; then
+			run ln -s "$UNIT_DIR/$1" "$SV_ACTIVE/$1"
+			SV_LINKED="$SV_LINKED $1"
+		fi
+		# runsvdir looks for new services every 5 s; sv needs its runsv.
+		_se_i=0
+		while [ "$DRY" = 0 ] && [ $_se_i -lt 10 ] && ! $SUDO test -e "$SV_ACTIVE/$1/supervise/ok"; do
+			_se_i=$((_se_i + 1))
+			sleep 1
+		done
+		;;
+	sysvinit)
+		if have update-rc.d; then
+			quiet update-rc.d "$1" defaults
+		elif have chkconfig; then
+			quiet chkconfig --add "$1"
+		else
+			warn start "Cannot make $1 start at boot: neither update-rc.d nor chkconfig is installed"
+			detail "It runs now. Link $UNIT_DIR/$1 into your runlevel directories (S and K links in /etc/rc?.d) the way your distribution does it."
+		fi
+		;;
+	*) systemctl is-enabled --quiet "$1" 2>/dev/null || run systemctl enable --quiet "$1" ;;
+	esac
+}
+# svc_remove SVC: stop it, forget it and delete its service file (not systemd).
+svc_remove() {
+	case $INIT in
+	openrc)
+		quiet rc-service "$1" stop
+		[ -e "/etc/runlevels/default/$1" ] && quiet rc-update del "$1" default
+		run rm -f "$UNIT_DIR/$1"
+		;;
+	runit)
+		$SUDO test -e "$SV_ACTIVE/$1/supervise/ok" && quiet sv -w "$STOP_WAIT" force-stop "$SV_ACTIVE/$1"
+		run rm -f "$SV_ACTIVE/$1"
+		;;
+	sysvinit)
+		quiet "$UNIT_DIR/$1" stop
+		if have update-rc.d; then quiet update-rc.d -f "$1" remove; elif have chkconfig; then quiet chkconfig --del "$1"; fi
+		run rm -f "$UNIT_DIR/$1"
+		;;
+	esac
+}
+# svc_log SVC: the file its output goes to (not systemd: the journal).
+svc_log() { case $INIT in runit) printf '%s' "$LOG_DIR/$1/current" ;; *) printf '%s' "$LOG_DIR/$1.log" ;; esac; }
+# logs_cmd SVC N: the command that shows its last N log lines.
+logs_cmd() {
+	case $INIT in
+	openrc | runit | sysvinit) printf 'sudo tail -n %s %s' "$2" "$(svc_log "$1")" ;;
+	*) printf 'journalctl -u %s -n %s --no-pager' "$1" "$2" ;;
+	esac
+}
+# svc_hint start|stop|restart|status|disable SVC: the command a person runs
+# (the table of core/initsys.Hint).
+svc_hint() {
+	case $INIT:$1 in
+	openrc:status) printf 'rc-service %s status' "$2" ;;
+	openrc:disable) printf 'sudo rc-service %s stop; sudo rc-update del %s default' "$2" "$2" ;;
+	openrc:*) printf 'sudo rc-service %s %s' "$2" "$1" ;;
+	runit:start) printf 'sudo sv up %s' "$SV_ACTIVE/$2" ;;
+	runit:stop) printf 'sudo sv down %s' "$SV_ACTIVE/$2" ;;
+	runit:disable) printf 'sudo rm %s' "$SV_ACTIVE/$2" ;;
+	runit:*) printf 'sudo sv %s %s' "$1" "$SV_ACTIVE/$2" ;;
+	sysvinit:status) printf 'service %s status' "$2" ;;
+	sysvinit:disable) printf 'sudo service %s stop; sudo update-rc.d %s remove' "$2" "$2" ;;
+	sysvinit:*) printf 'sudo service %s %s' "$2" "$1" ;;
+	*:status) printf 'systemctl status %s' "$2" ;;
+	*:disable) printf 'sudo systemctl disable --now %s' "$2" ;;
+	*) printf 'sudo systemctl %s %s' "$1" "$2" ;;
+	esac
+}
+
+# put_changed FILE MODE <content: write FILE when it differs; notes the change.
+put_changed() {
+	cat >"$STAGE/new"
+	$SUDO cmp -s "$STAGE/new" "$1" 2>/dev/null && return 0
+	put "$1" "$2" <"$STAGE/new"
+	_units_changed=1
+}
+
+# write_services KIND…: launchers, service files, settings files and log
+# rotation for OpenRC, runit and SysVinit.
+write_services() {
+	_ws_dirs="$LIB_DIR $ETC_DIR $LOG_DIR"
+	for _ws_k in "$@"; do
+		[ "$INIT" = runit ] && _ws_dirs="$_ws_dirs $UNIT_DIR/$(svc_of "$_ws_k")/log"
+	done
+	# shellcheck disable=SC2086 # list of directories
+	run mkdir -p $_ws_dirs
+	for _ws_k in "$@"; do
+		_ws_s=$(svc_of "$_ws_k")
+		render_launcher "$_ws_k" >"$STAGE/unit"
+		put_changed "$LIB_DIR/$_ws_s.run" 0755 <"$STAGE/unit"
+		render_service "$_ws_k" >"$STAGE/unit"
+		put_changed "$(svc_file "$_ws_s")" 0755 <"$STAGE/unit"
+		if [ "$INIT" = runit ]; then
+			render_runit "$_ws_k" log >"$STAGE/unit"
+			put_changed "$UNIT_DIR/$_ws_s/log/run" 0755 <"$STAGE/unit"
+		fi
+		# Root only: a proxy URL or a token may hold a password.
+		$SUDO test -e "$ETC_DIR/$_ws_s.env" || render_env_file "$_ws_s" | put "$ETC_DIR/$_ws_s.env" 0600
+	done
+	if [ "$INIT" != runit ] && [ -d "$PREFIX/etc/logrotate.d" ] && ! $SUDO test -e "$PREFIX/etc/logrotate.d/$NAME"; then
+		render_logrotate | put "$PREFIX/etc/logrotate.d/$NAME" 0644
+	fi
+	return 0
+}
+
 check_host() {
 	detect_distro
+	# --init auto asks the host; a named init system is taken at its word.
+	_ch_auto=0
+	if [ "$INIT" = auto ]; then
+		_ch_auto=1
+		INIT=$(detect_init)
+	fi
+	init_paths
 	SYSTEMD_V=''
 	has_systemd && SYSTEMD_V=$(systemctl --version 2>/dev/null | awk 'NR==1{print $2}')
 	CG=v2
 	if [ "${KILD_INSTALL_CGROUP:-}" = v1 ] || [ ! -f /sys/fs/cgroup/cgroup.controllers ]; then CG=v1; fi
 	_h="Linux $ARCH $DOT $D_NAME"
 	[ -n "$SYSTEMD_V" ] && _h="$_h $DOT systemd $SYSTEMD_V"
+	case $INIT in openrc | runit | sysvinit) _h="$_h $DOT $(init_label)" ;; esac
 	[ "$CG" = v2 ] && _h="$_h $DOT cgroup v2"
 	is_wsl && _h="$_h $DOT WSL"
 	ok host "$_h"
@@ -1093,26 +1717,50 @@ check_host() {
 	if [ "$KNOWN_DISTRO" = 0 ]; then
 		warn host "Unknown distribution (${D_ID:-no /etc/os-release}): continuing, but package hints may be wrong"
 	fi
-	if [ "$NO_SYSTEMD" = 0 ] && [ -z "$SYSTEMD_V" ]; then
-		if is_wsl; then
+	if { [ "$_ch_auto" = 1 ] && [ "$INIT" = none ]; } || { [ "$INIT" = systemd ] && [ -z "$SYSTEMD_V" ]; }; then
+		if [ "$_ch_auto" = 0 ]; then
+			fail host systemd-missing "--init systemd was given, but systemd is not running on this host" \
+				"/run/systemd/system is missing or systemctl is not installed, so the units could not be started." \
+				"Let the installer detect the init system (systemd, OpenRC, runit or SysVinit):" "sh install.sh --init auto$(same_flags)"
+		elif is_wsl; then
 			fail host systemd-missing "systemd is not running in this WSL distro" \
-				"Kild runs as two systemd services, and WSL starts systemd only when /etc/wsl.conf asks for it." \
+				"Kild runs as two services of the init system, and WSL starts systemd only when /etc/wsl.conf asks for it." \
 				"Enable it, restart WSL from Windows (PowerShell), then rerun the installer:" \
 				"printf '[boot]\\nsystemd=true\\n' | sudo tee -a /etc/wsl.conf" "wsl --shutdown"
 		elif is_container; then
-			fail host systemd-missing "systemd is not running (this looks like a container)" \
-				"Kild installs systemd services; containers usually have no init system." \
-				"Install only the binary and data dir, then run the server in the foreground:" "sh install.sh --no-systemd"
+			fail host systemd-missing "No init system is running (this looks like a container)" \
+				"Kild installs services for systemd, OpenRC, runit or SysVinit; containers usually run none of them." \
+				"Install only the binary and data dir, then run the server in the foreground:" "sh install.sh --init none$(same_flags)"
 		else
-			fail host systemd-missing "systemd is not running on this host" \
-				"Kild installs two systemd services (server and agent); /run/systemd/system is missing, so another init (OpenRC, runit, s6) is in charge." \
-				"Install the binary only and supervise 'kild server' with your init system:" "sh install.sh --no-systemd"
+			fail host systemd-missing "No init system that Kild can install services for was found" \
+				"Kild knows systemd, OpenRC, runit and SysVinit. Here /run/systemd/system and /run/openrc/softlevel are missing and PID 1 is '$(cat /proc/1/comm 2>/dev/null)', so another init (s6, dinit) is in charge." \
+				"If one of the four does run your services, name it. Otherwise install the binary only and supervise 'kild server' and 'kild agent' with your init system:" \
+				"sh install.sh --init openrc$(same_flags)   # or runit, sysvinit" "sh install.sh --init none$(same_flags)"
 		fi
+	fi
+	if [ "$_ch_auto" = 0 ] && [ "$INIT" != none ] && [ "$INIT" != systemd ] && [ "$(detect_init)" != "$INIT" ]; then
+		warn host "--init $INIT was given, but this host looks like it runs '$(detect_init)': writing $(init_label) services as asked"
+	fi
+	case $INIT in runit) _ch_dir=$SV_ACTIVE ;; openrc | sysvinit) _ch_dir=$UNIT_DIR ;; *) _ch_dir='' ;; esac
+	if [ -n "$_ch_dir" ] && [ ! -d "$_ch_dir" ]; then
+		if [ "$INIT" = runit ]; then
+			fail host init-dir-missing "runit's service directory was not found ($_ch_dir)" \
+				"runsvdir runs the services linked into one directory: /var/service on Void, /run/runit/service on Artix, /etc/service on Debian. None of them exists here." \
+				"Name the directory your runsvdir watches (see it with: ps -o args= -C runsvdir), then rerun:" "KILD_RUNIT_SVDIR=/path/to/service sh install.sh --init runit$(same_flags)"
+		fi
+		fail host init-dir-missing "$(init_label)'s service directory $_ch_dir does not exist" \
+			"$(init_label) keeps its services there, so it does not seem to be installed on this host." \
+			"Let the installer detect the init system, or name the directory it should write to:" "sh install.sh --init auto$(same_flags)" "KILD_UNIT_DIR=/path/to/init.d sh install.sh --init $INIT$(same_flags)"
 	fi
 	if [ "$CG" = v1 ]; then
 		warn host "cgroup v2 is not mounted: container limits and metrics will not work"
 		if is_container; then
 			detail "Inside a container the host decides this. Run Kild on the host or a VM with cgroup v2."
+		elif [ "$INIT" = openrc ]; then
+			detail "Enable the unified hierarchy: set rc_cgroup_mode=\"unified\" in /etc/rc.conf and start the cgroups service at boot, then reboot:"
+			cmdl "sudo sed -i 's/^#*rc_cgroup_mode=.*/rc_cgroup_mode=\"unified\"/' /etc/rc.conf && sudo rc-update add cgroups sysinit"
+		elif [ "$INIT" = runit ] || [ "$INIT" = sysvinit ]; then
+			detail "Mount cgroup v2 alone on /sys/fs/cgroup: boot the kernel with cgroup_no_v1=all (on Void, also set CGROUP_MODE=unified in /etc/rc.conf), then reboot."
 		else
 			detail "Enable the unified hierarchy: add systemd.unified_cgroup_hierarchy=1 to GRUB_CMDLINE_LINUX in /etc/default/grub, then regenerate the config and reboot:"
 			cmdl "sudo update-grub   # Fedora/RHEL: sudo grub2-mkconfig -o /boot/grub2/grub.cfg"
@@ -1150,7 +1798,7 @@ need_root() {
 				"Rerun as root, or ask an admin to add you to the sudo group:" "su -c 'sh install.sh$(same_flags)'" "$_r_again"
 		fi
 		fail root sudo-needs-terminal "Not running as root, and sudo needs a password but there is no terminal to ask on" \
-			"The installer must create a user, write /etc/systemd/system and start services. sudo -n failed and stdin/tty are not interactive." \
+			"The installer must create a user, write service files and start services. sudo -n failed and stdin/tty are not interactive." \
 			"Run it as root (or with a passwordless sudo rule) from an interactive shell:" "$_r_again"
 	fi
 	if have doas && doas -n true 2>/dev/null; then
@@ -1159,7 +1807,7 @@ need_root() {
 		return
 	fi
 	fail root not-root "Not running as root and sudo is not installed" \
-		"The installer must create a user, write /etc/systemd/system and start services, which needs root." \
+		"The installer must create a user, write service files and start services, which needs root." \
 		"Rerun as root (su asks for the root password):" "su -c 'sh install.sh$(same_flags)'" "curl -fsSL $SCRIPT_URL | su -c sh"
 }
 
@@ -1179,11 +1827,25 @@ check_deps() {
 	if [ "$NO_SYSTEMD" = 0 ] && [ "$UNINSTALL" = 0 ] && [ "$CLI_MODE" = 0 ] && ! id "$SVC_USER" >/dev/null 2>&1; then
 		have useradd || _missing="$_missing useradd"
 	fi
+	# What the services of the other init systems run with (D194).
+	_init_need='' _dep_init=''
+	if [ "$UNINSTALL" = 0 ] && [ "$CLI_MODE" = 0 ]; then
+		case $INIT in
+		openrc) _init_need="rc-service rc-update supervise-daemon" ;;
+		runit) _init_need="sv svlogd" ;;
+		sysvinit) _init_need="setsid" ;;
+		esac
+	fi
+	if [ -n "$_init_need" ]; then
+		for _c in $_init_need; do have "$_c" || _missing="$_missing $_c"; done
+		find_setpriv || _missing="$_missing setpriv"
+		_dep_init=" The $(init_label) services also need $(printf '%s' "$_init_need" | sed 's/ /, /g'), and setpriv from util-linux to run the server without root (BusyBox's setpriv cannot switch user)."
+	fi
 	_missing=${_missing# }
 	if [ -n "$_missing" ]; then
 		# shellcheck disable=SC2086 # word splitting of the command list is intended
 		print_error deps missing-deps "Missing commands: $_missing" \
-			"The installer needs curl (or wget) to download and health-check, sha256sum to verify, tar and gzip to unpack, and useradd to create the service user." \
+			"The installer needs curl (or wget) to download and health-check, sha256sum to verify, tar and gzip to unpack, and useradd to create the service user.$_dep_init" \
 			"Install them, then rerun:" "$(pkg_cmd $_missing)"
 		# shellcheck disable=SC2086 # word list
 		if [ -z "${DEPS_FIXED:-}" ] && pkg_fix deps $_missing; then
@@ -1318,7 +1980,7 @@ check_ports() {
 	if [ -n "$_pt" ]; then
 		_pt_name=${_pt% *} _pt_pid=${_pt#* }
 		# Our own running server holds it on a rerun or upgrade: fine.
-		if [ "$_pt_name" = kild ] && has_systemd && systemctl is-active --quiet "$NAME" 2>/dev/null; then
+		if [ "$_pt_name" = kild ] && svc_active "$NAME"; then
 			ok ports "$PORT is served by the running $NAME"
 		else
 			_pt_free=$PORT
@@ -1351,9 +2013,9 @@ check_ports() {
 		case $_pw_unit in '' | *.scope | -*) _pw_unit=$_pw_name ;; esac
 		warn ports "Port $_pp is used by $_pw_name${_pw_pid:+ (pid $_pw_pid)}: Kild's router cannot serve HTTPS until it is free"
 		detail "Kild works without it (dashboard on :$PORT). To let Kild route your apps, stop the other web server:"
-		cmdl "sudo systemctl disable --now $_pw_unit"
+		cmdl "$(svc_hint disable "$_pw_unit")"
 		# risky: it stops a web server that may be serving sites; default no, never --yes.
-		if fixit ports risky "sudo systemctl disable --now $_pw_unit"; then
+		if fixit ports risky "$(svc_hint disable "$_pw_unit")"; then
 			if [ -z "$(port_user "$_pp")" ]; then
 				ok ports "Port $_pp is free now"
 			else
@@ -1588,7 +2250,7 @@ wait_health() {
 		if http_get "http://127.0.0.1:$PORT/v1/health" "$STAGE/health.json" && grep -q '"status": *"ok"' "$STAGE/health.json"; then
 			return 0
 		fi
-		if [ "$NO_SYSTEMD" = 0 ]; then
+		if [ "$INIT" = systemd ]; then
 			[ "$(systemctl is-active "$NAME" 2>/dev/null)" = failed ] && return 2
 			_wh_n=$(systemctl show -p NRestarts --value "$NAME" 2>/dev/null)
 			[ "${_wh_n:-0}" -ge 2 ] 2>/dev/null && return 2
@@ -1601,7 +2263,11 @@ health_version() { sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$STAGE/health.js
 
 show_journal() {
 	detail "Last log lines of $NAME:"
-	$SUDO journalctl -u "$NAME" -n 12 --no-pager -o cat 2>/dev/null | while IFS= read -r _sj; do
+	if [ "$INIT" = systemd ]; then
+		$SUDO journalctl -u "$NAME" -n 12 --no-pager -o cat 2>/dev/null
+	else
+		$SUDO tail -n 12 "$(svc_log "$NAME")" 2>/dev/null
+	fi | while IFS= read -r _sj; do
 		printf '           %s%s%s\n' "$DIM" "$(printf '%s' "$_sj" | cut -c1-$((W - 12)))" "$RST"
 	done
 }
@@ -1703,6 +2369,16 @@ forward_drops() { $SUDO "$IPT" -S FORWARD 2>/dev/null | grep -q -- '^-P FORWARD 
 # docker_forward: on a Docker host with FORWARD DROP, install $FWD (asks first).
 docker_forward() {
 	CUR=docker
+	if [ "$INIT" != systemd ]; then
+		# The fix is a unit tied to docker.service, which only systemd can run.
+		if [ "$DOCKER_FWD" != 0 ] && has_docker && have "$IPT" && forward_drops; then
+			warn docker "Docker's FORWARD policy is DROP: Kild containers will have no internet until Kild's bridges are allowed through"
+			detail "Under systemd the installer adds a unit for this; $(init_label) has no equivalent. Add the two rules yourself, and again whenever Docker restarts:"
+			cmdl "sudo $IPT -I $FWD_CHAIN -i $FWD_MATCH -j ACCEPT"
+			cmdl "sudo $IPT -I $FWD_CHAIN -o $FWD_MATCH -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+		fi
+		return 0
+	fi
 	_df_unit=$UNIT_DIR/$FWD.service
 	_df_want=0
 	_df_have=0
@@ -1882,6 +2558,82 @@ uninstall_tailscale() {
 	fi
 }
 
+# units_systemd: the units step of install_flow under systemd.
+units_systemd() {
+	render_server_unit >"$STAGE/server.unit"
+	if ! $SUDO cmp -s "$STAGE/server.unit" "$UNIT_DIR/$NAME.service" 2>/dev/null; then
+		put "$UNIT_DIR/$NAME.service" 0644 <"$STAGE/server.unit"
+		_units_changed=1
+	fi
+	if [ "$_agent" = 1 ]; then
+		render_agent_unit >"$STAGE/agent.unit"
+		if ! $SUDO cmp -s "$STAGE/agent.unit" "$UNIT_DIR/$AGENT.service" 2>/dev/null; then
+			put "$UNIT_DIR/$AGENT.service" 0644 <"$STAGE/agent.unit"
+			_units_changed=1
+		fi
+	fi
+	if [ "$_upd" = 1 ]; then
+		render_update_unit >"$STAGE/update.unit"
+		render_update_path_unit >"$STAGE/update.path"
+		for _uf in update.unit:$UPD.service update.path:$UPD.path; do
+			if ! $SUDO cmp -s "$STAGE/${_uf%%:*}" "$UNIT_DIR/${_uf#*:}" 2>/dev/null; then
+				put "$UNIT_DIR/${_uf#*:}" 0644 <"$STAGE/${_uf%%:*}"
+				_units_changed=1
+			fi
+		done
+	fi
+	[ "$_units_changed" = 1 ] && run systemctl daemon-reload
+	_ul="$NAME.service"
+	[ "$_agent" = 1 ] && _ul="$_ul, $AGENT.service"
+	if [ "$_units_changed" = 1 ]; then ok units "Wrote $_ul in $UNIT_DIR"; else ok units "$_ul unchanged"; fi
+	if [ "$_agent" = 0 ] && [ "$NO_AGENT" = 0 ]; then
+		warn units "Agent unit skipped: this kild has no 'agent' command yet (containers need it)"
+		detail "Once a kild with the agent is installed, rerun the installer (or --force) and it adds $AGENT.service."
+	fi
+	[ -f "$MASTER_KEY_FILE" ] && info units "Master key comes from $MASTER_KEY_FILE (LoadCredential)"
+	if [ "$_upd" = 1 ]; then
+		if run systemctl enable --now --quiet "$UPD.path" 2>/dev/null; then
+			ok units "One-click updates on ($UPD.path)"
+		else
+			warn units "$UPD.path did not start: the dashboard cannot start updates (sudo kild update still works)"
+			cmdl "systemctl status $UPD.path --no-pager"
+		fi
+	fi
+}
+
+# units_other: the same step for OpenRC, runit and SysVinit (D194).
+units_other() {
+	set -- server
+	[ "$_agent" = 1 ] && set -- "$@" agent
+	[ "$_upd" = 1 ] && set -- "$@" update
+	write_services "$@"
+	_ul=$NAME
+	[ "$_agent" = 1 ] && _ul="$_ul, $AGENT"
+	if [ "$_units_changed" = 1 ]; then
+		ok units "Wrote the $(init_label) services $_ul in $UNIT_DIR (launchers in $LIB_DIR)"
+	else
+		ok units "$(init_label) services $_ul unchanged"
+	fi
+	if [ "$_agent" = 0 ] && [ "$NO_AGENT" = 0 ]; then
+		warn units "Agent service skipped: this kild has no 'agent' command yet (containers need it)"
+		detail "Once a kild with the agent is installed, rerun the installer (or --force) and it adds the $AGENT service."
+	fi
+	[ -f "$MASTER_KEY_FILE" ] && info units "Master key comes from $MASTER_KEY_FILE (the server gets a private copy in /run/$NAME-server)"
+	if [ "$_upd" = 1 ]; then
+		# The watcher that hands the dashboard's update requests to root.
+		svc_enable "$UPD"
+		_uo_verb=start
+		if [ "$_changed_bin" = 1 ] || [ "$_units_changed" = 1 ]; then _uo_verb=restart; fi
+		if svc_up "$UPD" "$_uo_verb"; then
+			ok units "One-click updates on (the $UPD service watches $DATA_DIR/update)"
+		else
+			warn units "$UPD did not start: the dashboard cannot start updates (sudo kild update still works)"
+			cmdl "$(logs_cmd "$UPD" 20)"
+		fi
+	fi
+	return 0
+}
+
 # ----------------------------------------------------------------- install ---
 install_flow() {
 	OLD_VER='' OLD_SHA='' NEW_VER='' NEW_SHA='' NEW_FILE='' USER_CREATED=0
@@ -1959,10 +2711,12 @@ install_flow() {
 	else
 		info plan "kild $NEW_VER is installed: check the files, units and service, fix what is off"
 	fi
-	if [ "$NO_SYSTEMD" = 0 ]; then
+	if [ "$INIT" = systemd ]; then
 		info plan "data $DATA_DIR $DOT port $PORT $DOT user $SVC_USER $DOT unit $NAME"
+	elif [ "$NO_SYSTEMD" = 0 ]; then
+		info plan "data $DATA_DIR $DOT port $PORT $DOT user $SVC_USER $DOT $(init_label) service $NAME"
 	else
-		info plan "data $DATA_DIR $DOT no systemd units"
+		info plan "data $DATA_DIR $DOT no services (--init none)"
 	fi
 	if [ "$DRY" = 0 ] && can_prompt; then
 		confirm plan "Continue?" y || { info plan "Cancelled; nothing was changed"; exit 0; }
@@ -2011,13 +2765,13 @@ install_flow() {
 
 	# snapshot + stop (upgrade) ---------------------------------------------
 	_was_active=0
-	if [ "$NO_SYSTEMD" = 0 ] && systemctl is-active --quiet "$NAME" 2>/dev/null; then _was_active=1; fi
+	if svc_active "$NAME"; then _was_active=1; fi
 	SNAP=''
 	if [ "$_upgrade" = 1 ]; then
 		step snapshot
 		CUR=backup
 		if [ "$_was_active" = 1 ]; then
-			run systemctl stop "$NAME"
+			svc_ctl stop "$NAME"
 			ok backup "Stopped $NAME so the database copy is consistent"
 		fi
 		if $SUDO test -f "$DATA_DIR/kild.db"; then
@@ -2072,13 +2826,17 @@ install_flow() {
 		rail
 		_ns_run="$BIN server --data $DATA_DIR --listen :$PORT"
 		panel "kild $NEW_VER is installed" <<EOF
-No systemd units were written (--no-systemd).
+No services were written (--init none).
 Start the server in the foreground (as an unprivileged user):
 >$_ns_run
 It prints the one-time setup link, then answers on
 >http://localhost:$PORT
-Supervise that command with your init system to keep it running.
-Uninstall: sh install.sh --uninstall --no-systemd$(same_flags)
+Deploying containers also needs the agent, as root:
+>$BIN agent
+Supervise both commands with your init system (s6, dinit, a
+container entrypoint) to keep them running. To update: stop
+them, rerun this installer with --force, start them again.
+Uninstall: sh install.sh --uninstall$(same_flags)
 EOF
 		return 0
 	fi
@@ -2090,75 +2848,48 @@ EOF
 		if [ "$DRY" = 1 ] || "$BIN" agent --help 2>/dev/null | grep -q 'kild agent'; then _agent=1; fi
 	fi
 	_units_changed=0
-	render_server_unit >"$STAGE/server.unit"
-	if ! $SUDO cmp -s "$STAGE/server.unit" "$UNIT_DIR/$NAME.service" 2>/dev/null; then
-		put "$UNIT_DIR/$NAME.service" 0644 <"$STAGE/server.unit"
-		_units_changed=1
-	fi
-	if [ "$_agent" = 1 ]; then
-		render_agent_unit >"$STAGE/agent.unit"
-		if ! $SUDO cmp -s "$STAGE/agent.unit" "$UNIT_DIR/$AGENT.service" 2>/dev/null; then
-			put "$UNIT_DIR/$AGENT.service" 0644 <"$STAGE/agent.unit"
-			_units_changed=1
-		fi
-	fi
 	_upd=0
-	if [ "$DRY" = 1 ] || "$BIN" update --help 2>/dev/null | grep -q 'kild update'; then
-		_upd=1
-		render_update_unit >"$STAGE/update.unit"
-		render_update_path_unit >"$STAGE/update.path"
-		for _uf in update.unit:$UPD.service update.path:$UPD.path; do
-			if ! $SUDO cmp -s "$STAGE/${_uf%%:*}" "$UNIT_DIR/${_uf#*:}" 2>/dev/null; then
-				put "$UNIT_DIR/${_uf#*:}" 0644 <"$STAGE/${_uf%%:*}"
-				_units_changed=1
-			fi
-		done
-	fi
-	[ "$_units_changed" = 1 ] && run systemctl daemon-reload
-	_ul="$NAME.service"
-	[ "$_agent" = 1 ] && _ul="$_ul, $AGENT.service"
-	if [ "$_units_changed" = 1 ]; then ok units "Wrote $_ul in $UNIT_DIR"; else ok units "$_ul unchanged"; fi
-	if [ "$_agent" = 0 ] && [ "$NO_AGENT" = 0 ]; then
-		warn units "Agent unit skipped: this kild has no 'agent' command yet (containers need it)"
-		detail "Once a kild with the agent is installed, rerun the installer (or --force) and it adds $AGENT.service."
-	fi
-	[ -f "$MASTER_KEY_FILE" ] && info units "Master key comes from $MASTER_KEY_FILE (LoadCredential)"
-	if [ "$_upd" = 1 ]; then
-		if run systemctl enable --now --quiet "$UPD.path" 2>/dev/null; then
-			ok units "One-click updates on ($UPD.path)"
-		else
-			warn units "$UPD.path did not start: the dashboard cannot start updates (sudo kild update still works)"
-			cmdl "systemctl status $UPD.path --no-pager"
-		fi
-	fi
+	if [ "$DRY" = 1 ] || "$BIN" update --help 2>/dev/null | grep -q 'kild update'; then _upd=1; fi
+	if [ "$INIT" = systemd ]; then units_systemd; else units_other; fi
 	docker_forward
 
 	# start ------------------------------------------------------------------
 	step start
 	_en=$NAME
 	[ "$_agent" = 1 ] && _en="$AGENT $NAME"
-	# shellcheck disable=SC2086 # unit list
-	systemctl is-enabled --quiet $_en 2>/dev/null || run systemctl enable --quiet $_en
+	if [ "$INIT" = systemd ]; then
+		# shellcheck disable=SC2086 # unit list
+		systemctl is-enabled --quiet $_en 2>/dev/null || run systemctl enable --quiet $_en
+	elif [ "$NO_START" = 0 ] || [ "$INIT" != runit ]; then
+		for _e in $_en; do svc_enable "$_e"; done
+	fi
 	if [ "$NO_START" = 1 ]; then
 		NEW_SHA=${NEW_SHA:-$OLD_SHA}
 		step 'done'
-		ok start "Enabled $_en; not started (--no-start)"
+		_ns_cmd=$(svc_hint start "$NAME")
+		if [ "$INIT" = runit ]; then
+			# runit has no "enabled but stopped": a linked service starts at once.
+			ok start "Wrote $_en; not linked into $SV_ACTIVE yet (--no-start)"
+			_ns_cmd="sudo ln -s$(for _e in $_en; do printf ' %s' "$UNIT_DIR/$_e"; done) $SV_ACTIVE/"
+		else
+			ok start "Enabled $_en; not started (--no-start)"
+		fi
 		write_marker
 		rail
 		panel "kild $NEW_VER is installed" <<EOF
 Start it when you are ready:
->sudo systemctl start $NAME
+>$_ns_cmd
 Then this installer (rerun) or 'sudo cat $DATA_DIR/setup-link'
 shows the one-time setup link.
 EOF
 		return 0
 	fi
 	if [ "$_agent" = 1 ]; then
-		if [ "$_changed_bin" = 1 ] || [ "$_units_changed" = 1 ]; then run systemctl restart "$AGENT"; else run systemctl start "$AGENT"; fi
+		if [ "$_changed_bin" = 1 ] || [ "$_units_changed" = 1 ]; then svc_up "$AGENT" restart; else svc_up "$AGENT" start; fi
 	fi
 	if [ "$_changed_bin" = 1 ] || [ "$_units_changed" = 1 ] || [ "$_was_active" = 0 ]; then
-		run systemctl reset-failed "$NAME" 2>/dev/null
-		run systemctl restart "$NAME"
+		[ "$INIT" = systemd ] && run systemctl reset-failed "$NAME" 2>/dev/null
+		svc_up "$NAME" restart
 		ok start "Started $_en"
 	else
 		ok start "$NAME is running (unchanged)"
@@ -2180,39 +2911,39 @@ EOF
 			[ $_hr = 2 ] && _why="kild $NEW_VER crashed on start (the unit failed or keeps restarting)"
 			warn health "$_why: rolling back to $OLD_VER"
 			show_journal
-			run systemctl stop "$NAME"
+			svc_ctl stop "$NAME"
 			run cp -p "$BIN_DIR/kild.previous" "$BIN_DIR/.kild.rollback" && run mv -f "$BIN_DIR/.kild.rollback" "$BIN"
-			run systemctl reset-failed "$NAME" 2>/dev/null
-			run systemctl start "$NAME"
+			[ "$INIT" = systemd ] && run systemctl reset-failed "$NAME" 2>/dev/null
+			svc_ctl start "$NAME"
 			NEW_VER=$OLD_VER NEW_SHA=$OLD_SHA
 			if spin health "Waiting for kild $OLD_VER" wait_health; then
 				state_write 'done'
 				fail health upgrade-rolled-back "Upgrade to ${VERSION} failed; kild $OLD_VER is back and healthy" \
 					"$_why. Your data is untouched${SNAP:+; the pre-upgrade database copy is $SNAP}." \
-					"Read the new version's logs above or in full, and report them; retry later with --version:" "journalctl -u $NAME -n 50 --no-pager"
+					"Read the new version's logs above or in full, and report them; retry later with --version:" "$(logs_cmd "$NAME" 50)"
 			fi
 			fail health rollback-failed "Upgrade failed and the previous version does not start either" \
 				"Both kild ${VERSION} and $OLD_VER failed the health check: the problem is likely the host or the data, not the binary." \
 				"Read the logs; to restore the pre-upgrade database, stop the service and copy the snapshot back:" \
-				"journalctl -u $NAME -n 50 --no-pager" "sudo systemctl stop $NAME && sudo cp -p ${SNAP:-<snapshot>} $DATA_DIR/kild.db && sudo systemctl start $NAME"
+				"$(logs_cmd "$NAME" 50)" "$(svc_hint stop "$NAME") && sudo cp -p ${SNAP:-<snapshot>} $DATA_DIR/kild.db && $(svc_hint start "$NAME")"
 		fi
 		show_journal
 		_why="The service did not answer on http://127.0.0.1:$PORT/v1/health within ${HEALTH_TIMEOUT}s."
 		[ $_hr = 2 ] && _why="The service crashed on start (the unit failed or keeps restarting)."
 		fail health health-failed "kild $NEW_VER is installed but not healthy" "$_why See the log lines above." \
 			"Read the full log, fix the cause, then rerun this installer (it resumes); a slow host can wait longer:" \
-			"journalctl -u $NAME -n 50 --no-pager" "KILD_HEALTH_TIMEOUT=180 sh install.sh$(same_flags)"
+			"$(logs_cmd "$NAME" 50)" "KILD_HEALTH_TIMEOUT=180 sh install.sh$(same_flags)"
 	fi
 	_hv=$(health_version)
 	ok health "Healthy $DOT kild ${_hv:-$NEW_VER} answers on :$PORT"
 	[ -n "$_hv" ] && [ "$_hv" != "$NEW_VER" ] && warn health "It reports version $_hv, expected $NEW_VER"
 	if [ "$_agent" = 1 ]; then
-		if systemctl is-active --quiet "$AGENT"; then
+		if svc_active "$AGENT"; then
 			ok health "$AGENT is running"
 		else
 			warn health "$AGENT is not running: the dashboard works, deploying containers does not"
-			detail "See why (containerd missing is the usual cause), fix it, then: sudo systemctl restart $AGENT"
-			cmdl "journalctl -u $AGENT -n 50 --no-pager"
+			detail "See why (containerd missing is the usual cause), fix it, then: $(svc_hint restart "$AGENT")"
+			cmdl "$(logs_cmd "$AGENT" 50)"
 		fi
 	fi
 	step 'done'
@@ -2229,8 +2960,22 @@ json_str() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 write_marker() {
 	CUR=marker
 	run mkdir -p "$MARKER_DIR"
-	printf '{"name":"%s","bin":"%s","dataDir":"%s","port":%s,"version":"%s"}\n' \
-		"$(json_str "$NAME")" "$(json_str "$BIN")" "$(json_str "$DATA_DIR")" "$PORT" "$(json_str "$NEW_VER")" | put "$MARKER" 0644
+	# init, user and agent tell the updater how to restart the services; without
+	# systemd it also needs the service directory and the server's environment
+	# files, which it cannot ask the init system for (core/initsys.Marker).
+	_wm_agent=false
+	[ "${_agent:-0}" = 1 ] && _wm_agent=true
+	_wm_more=''
+	case $INIT in
+	openrc | runit | sysvinit)
+		_wm_dir=$UNIT_DIR
+		[ "$INIT" = runit ] && _wm_dir=$SV_ACTIVE
+		_wm_more=$(printf ',"svcDir":"%s","envFiles":["%s","%s"]' "$(json_str "$_wm_dir")" "$(json_str "$LIB_DIR/$NAME.run")" "$(json_str "$ETC_DIR/$NAME.env")")
+		;;
+	esac
+	printf '{"name":"%s","bin":"%s","dataDir":"%s","port":%s,"version":"%s","init":"%s","user":"%s","agent":%s%s}\n' \
+		"$(json_str "$NAME")" "$(json_str "$BIN")" "$(json_str "$DATA_DIR")" "$PORT" "$(json_str "$NEW_VER")" \
+		"$INIT" "$(json_str "$SVC_USER")" "$_wm_agent" "$_wm_more" | put "$MARKER" 0644
 	ok marker "$MARKER: the kild CLI runs in instance mode here"
 }
 
@@ -2266,8 +3011,12 @@ finish_panel() {
 		printf '%s\n' ''
 		[ -n "$TS_NEXT" ] && printf '%-12s%s\n' 'Tailscale' "$TS_NEXT"
 		printf '%-12s%s\n' 'Check host' "$_kd doctor"
-		printf '%-12s%s\n' 'Status' "systemctl status $NAME"
-		printf '%-12s%s\n' 'Logs' "journalctl -u $NAME -f"
+		printf '%-12s%s\n' 'Status' "$(svc_hint status "$NAME")"
+		if [ "$INIT" = systemd ]; then
+			printf '%-12s%s\n' 'Logs' "journalctl -u $NAME -f"
+		else
+			printf '%-12s%s\n' 'Logs' "sudo tail -f $(svc_log "$NAME")"
+		fi
 		printf '%-12s%s\n' 'Uninstall' "sh install.sh --uninstall$(same_flags)"
 	} | panel "kild $NEW_VER is running"
 	printf '\n'
@@ -2308,7 +3057,31 @@ uninstall_flow() {
 	SUBUID_RANGE=$(state_get subuid_range)
 	SUBGID_RANGE=$(state_get subgid_range)
 	_found=0
-	if has_systemd; then
+	# The init system the install was made for: its marker knows (D194).
+	if [ "$INIT" = auto ]; then
+		INIT=$($SUDO sed -n 's/.*"init":"\([a-z]*\)".*/\1/p' "$MARKER" 2>/dev/null | head -n 1)
+		[ -z "$INIT" ] && INIT=$(detect_init)
+	fi
+	[ "$INIT" = runit ] && [ -z "${KILD_RUNIT_SVDIR:-}" ] && SV_ACTIVE=$($SUDO sed -n 's/.*"svcDir":"\([^"]*\)".*/\1/p' "$MARKER" 2>/dev/null | head -n 1)
+	init_paths
+	if [ "$INIT" = openrc ] || [ "$INIT" = runit ] || [ "$INIT" = sysvinit ]; then
+		for _u in "$UPD" "$NAME" "$AGENT"; do
+			$SUDO test -e "$(svc_file "$_u")" || continue
+			_found=1
+			svc_remove "$_u"
+			ok remove "Stopped and removed the $(init_label) service $_u"
+			[ "$_u" = "$AGENT" ] && detail "Workloads started by the agent keep running; remove them in the dashboard first if you want them gone."
+		done
+		if [ "$_found" = 1 ]; then
+			if [ "$INIT" = runit ]; then
+				# runsvdir drops an unlinked service within 5 s; its runsv then exits.
+				[ "$DRY" = 1 ] || sleep 6
+				run rm -rf "$UNIT_DIR/$UPD" "$UNIT_DIR/$NAME" "$UNIT_DIR/$AGENT"
+			fi
+			run rm -f "$LIB_DIR/$UPD.run" "$LIB_DIR/$NAME.run" "$LIB_DIR/$AGENT.run" "$PREFIX/etc/logrotate.d/$NAME"
+			run rmdir "$LIB_DIR" 2>/dev/null || :
+		fi
+	elif has_systemd; then
 		if [ -f "$UNIT_DIR/$UPD.path" ]; then
 			run systemctl disable --now --quiet "$UPD.path" 2>/dev/null
 			run rm -f "$UNIT_DIR/$UPD.path"
@@ -2631,7 +3404,14 @@ main() {
 		exit 0
 	fi
 	if [ -n "$PRINT_UNIT" ]; then
-		case $PRINT_UNIT in server) render_server_unit ;; agent) render_agent_unit ;; update) render_update_unit ;; update-path) render_update_path_unit ;; *) render_fwd_unit ;; esac
+		case $INIT in auto | none) INIT=systemd ;; esac
+		case $PRINT_UNIT in
+		docker-forward) render_fwd_unit ;;
+		update-path) render_update_path_unit ;;
+		*-run) render_launcher "${PRINT_UNIT%-run}" ;;
+		*-log) render_runit "${PRINT_UNIT%-log}" log ;;
+		*) render_service "$PRINT_UNIT" ;;
+		esac
 		exit 0
 	fi
 	trap cleanup EXIT

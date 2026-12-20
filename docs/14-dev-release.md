@@ -33,11 +33,11 @@ The conformance kit and the fake components are written in P0, before any real c
 
 ## Install
 
-- A one-line script detects the distribution and architecture, verifies the checksum and signature, installs one static binary, writes two systemd units (server and agent), creates the data directory with correct ownership, and prints the setup link.
+- A one-line script detects the distribution and architecture, verifies the checksum and signature, installs one static binary, writes two services (server and agent) for the host's init system (systemd units, or OpenRC, runit or SysVinit services, D194), creates the data directory with correct ownership, and prints the setup link.
 - **Docker is not required.** The installer does not install it.
 - `.deb` and `.rpm` packages and an air-gapped tarball are also published.
 - **Helper binaries are fetched when a component is enabled**, pinned by digest in a manifest signed with each release. Bundling everything would make a very large binary and force a core release for every runtime fix.
-- **Requirements**: a 64-bit Linux with cgroup v2 and systemd, x86-64 or arm64. A riscv64 host is experimental (P4b); riscv64 workloads on other hosts are covered by D12. Inside an unprivileged container or on a host without KVM, the installer disables the components that cannot work instead of failing.
+- **Requirements**: a 64-bit Linux with cgroup v2 and systemd, OpenRC, runit or SysVinit (D194), x86-64 or arm64. A riscv64 host is experimental (P4b); riscv64 workloads on other hosts are covered by D12. Inside an unprivileged container or on a host without KVM, the installer disables the components that cannot work instead of failing.
 
 ## Upgrades
 

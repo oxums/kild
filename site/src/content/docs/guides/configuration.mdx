@@ -94,6 +94,13 @@ Environment=KILD_UI_FORMS_DOMAINS_BASE=apps.example.com
 sudo systemctl restart kild
 ```
 
+OpenRC, runit and SysVinit have no drop-ins. There the variables go in `/etc/kild/kild.env` (the agent's in `/etc/kild/kild-agent.env`), one `KEY=value` per line; the installer writes these files once and never overwrites them. Restart the service afterwards with [your init system's command](/getting-started/install/#commands):
+
+```sh
+echo 'KILD_UI_FORMS_DOMAINS_BASE=apps.example.com' | sudo tee -a /etc/kild/kild.env
+sudo rc-service kild restart
+```
+
 ## Overrides in the dashboard and API
 
 Open **Settings** in the dashboard (G then S). Each setting shows its current value, whether it is Kild's default, set for the whole instance, your own, or locked by a file or variable, and whether it needs a restart. Changes you make there are your own (the user scope) and apply at once; **Reset to default** removes them. A setting that may not be overridden per user, such as `ui.forms.domains.base`, is changed with `instance.yaml`, a `KILD_*` variable, or the API.

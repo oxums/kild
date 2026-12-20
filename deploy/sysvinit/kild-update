@@ -1,0 +1,95 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          kild-update
+# Required-Start:    $network $remote_fs $syslog
+# Required-Stop:     $network $remote_fs $syslog
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: Kild update watcher (dashboard update requests)
+### END INIT INFO
+# Kild update watcher (dashboard update requests), as a SysVinit service.
+# SysVinit does not restart a service that exits, so `start` leaves a small
+# loop in the background that runs the launcher, /usr/local/lib/kild/kild-update.run,
+# and again 5s after it exits. Written by scripts/install.sh and rewritten on
+# every install; the copy for default paths is deploy/sysvinit/kild-update. Local
+# settings go in /etc/kild/kild-update.env.
+export KILD_SERVER_INIT=sysvinit
+NAME=kild-update
+RUN=/usr/local/lib/kild/kild-update.run
+LOG=/var/log/kild-update.log
+LOOP=/run/kild-update.loop.pid # the loop
+PID=/run/kild-update.pid # kild, written by the launcher
+RESPAWN=5
+STOP_WAIT=30
+
+# shortcut: a pid file is trusted when its process exists (/run is emptied at
+# boot); upgrade to a /proc/<pid>/comm check if recycled pids ever bite.
+alive() { [ -r "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+
+case ${1:-} in
+start)
+	if alive "$LOOP" || alive "$PID"; then
+		echo "$NAME is already running"
+		exit 0
+	fi
+	echo "Starting $NAME"
+	setsid "$0" run </dev/null >/dev/null 2>&1 &
+	;;
+run)
+	# The loop `start` leaves behind. TERM stops kild (and only kild: the
+	# agent's workloads keep running), then the loop.
+	echo $$ >"$LOOP"
+	exec >>"$LOG" 2>&1
+	child=''
+	trap 'kill "$child" 2>/dev/null; wait; exit 0' TERM INT
+	while :; do
+		"$RUN" &
+		child=$!
+		wait "$child"
+		rc=$?
+		echo "$(date '+%Y-%m-%d %H:%M:%S') $NAME exited with status $rc; starting it again in ${RESPAWN}s"
+		sleep "$RESPAWN" &
+		child=$!
+		wait "$child"
+	done
+	;;
+stop)
+	if ! alive "$LOOP" && ! alive "$PID"; then
+		echo "$NAME is not running"
+		rm -f "$LOOP" "$PID"
+		exit 0
+	fi
+	echo "Stopping $NAME"
+	# The loop passes TERM on to kild; without a loop, tell kild itself.
+	if alive "$LOOP"; then kill "$(cat "$LOOP")"; else kill "$(cat "$PID")"; fi
+	i=0
+	while alive "$LOOP" || alive "$PID"; do
+		if [ "$i" -ge "$STOP_WAIT" ]; then
+			for f in "$LOOP" "$PID"; do alive "$f" && kill -KILL "$(cat "$f")"; done
+			break
+		fi
+		i=$((i + 1))
+		sleep 1
+	done
+	rm -f "$LOOP" "$PID"
+	;;
+restart | force-reload)
+	"$0" stop
+	"$0" start
+	;;
+status)
+	if alive "$PID"; then
+		echo "$NAME is running (pid $(cat "$PID"))"
+	elif alive "$LOOP"; then
+		echo "$NAME exited and is being started again (see $LOG)"
+		exit 1
+	else
+		echo "$NAME is not running"
+		exit 3
+	fi
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart|status}" >&2
+	exit 2
+	;;
+esac

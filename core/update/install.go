@@ -2,15 +2,18 @@ package update
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/initsys"
 )
 
-// Install is one kild installed by scripts/install.sh, read from its systemd unit.
+// Install is one kild installed by scripts/install.sh, read from its systemd
+// unit or, under another init system, from its install marker.
 type Install struct {
 	Name    string            `json:"name"` // unit name: kild, or what install.sh --name gave
 	Bin     string            `json:"bin"`
@@ -20,7 +23,13 @@ type Install struct {
 	Agent   bool              `json:"agent"` // <name>-agent.service exists
 	WorkDir string            `json:"workDir"`
 	Env     map[string]string `json:"-"`
+	// Init manages the services ("" = systemd); SvcDir is initsys.Argv's dir.
+	Init   initsys.Kind `json:"init,omitempty"`
+	SvcDir string       `json:"-"`
 }
+
+// systemd reports whether systemctl manages this install.
+func (in Install) systemd() bool { return in.Init == "" || in.Init == initsys.Systemd }
 
 // AgentUnit is the agent's unit name.
 func (in Install) AgentUnit() string { return in.Name + "-agent" }
@@ -37,6 +46,23 @@ func (in Install) Previous() string { return filepath.Join(in.BinDir(), "kild.pr
 // Discover reads the server unit name: its binary, data directory, port,
 // service user and environment.
 func Discover(ctx context.Context, sys System, name string) (Install, error) {
+	in, err := discover(ctx, sys, name)
+	if err != nil {
+		return in, err
+	}
+	in.WorkDir = in.DataDir + "-update"
+	if v := in.Env[SetWorkDir.EnvName()]; v != "" {
+		in.WorkDir = v
+	} else if v := SetWorkDir.Get(trustedConfig(), config.Instance); v != "" {
+		in.WorkDir = v
+	}
+	return in, nil
+}
+
+func discover(ctx context.Context, sys System, name string) (Install, error) {
+	if m, err := initsys.ReadMarker(name); err == nil && m.Init != initsys.Systemd {
+		return fromMarker(m)
+	}
 	out, err := sys.Systemctl(ctx, "show", name+".service", "--no-pager", "-p", "LoadState", "-p", "ExecStart", "-p", "Environment", "-p", "User")
 	if err != nil {
 		return Install{}, &Error{Code: CodeNoSystemd, Err: err, What: "cannot ask systemd about " + name + ".service", Why: err.Error(),
@@ -49,18 +75,43 @@ func Discover(ctx context.Context, sys System, name string) (Install, error) {
 	if a, err := sys.Systemctl(ctx, "show", in.AgentUnit()+".service", "--no-pager", "-p", "LoadState", "--value"); err == nil {
 		in.Agent = strings.TrimSpace(a) == "loaded"
 	}
-	in.WorkDir = in.DataDir + "-update"
-	if v := in.Env[SetWorkDir.EnvName()]; v != "" {
-		in.WorkDir = v
-	} else if v := SetWorkDir.Get(trustedConfig(), config.Instance); v != "" {
-		in.WorkDir = v
+	return in, nil
+}
+
+// fromMarker is an install under OpenRC, runit or SysVinit: there is no unit
+// to ask, so the installer's marker says where everything is, and the files
+// it names (the server's launcher, then /etc/<name>/<name>.env; root owns
+// both) hold the environment a systemd unit would.
+func fromMarker(m initsys.Marker) (Install, error) {
+	in := Install{Name: m.Name, Bin: m.Bin, DataDir: m.DataDir, Port: m.Port, User: m.User, Agent: m.Agent, Init: m.Init, SvcDir: m.SvcDir, Env: map[string]string{}}
+	if m.Init == initsys.None {
+		return in, &Error{Code: CodeNoSystemd, What: "no init system runs this kild, so it cannot update itself",
+			Why: "it was installed with --init none (a container, or an init system the installer does not manage): nothing here can stop and start the server",
+			Fix: "stop kild server, install the new binary (sh install.sh --init none --force --name " + m.Name + "), then start it again"}
 	}
+	if in.Bin == "" || in.DataDir == "" {
+		return in, &Error{Code: CodeNotInstalled, What: "the install marker of " + m.Name + " is incomplete",
+			Why: "it names no binary or data directory (" + filepath.Join(initsys.MarkerDir(), m.Name+".json") + ")",
+			Fix: "rerun the installer to rewrite it: sh install.sh --name " + m.Name}
+	}
+	for _, f := range m.EnvFiles {
+		if b, err := os.ReadFile(f); err == nil { //nolint:gosec // root-owned files named by the root-owned marker
+			maps.Copy(in.Env, initsys.ParseEnv(b))
+		}
+	}
+	if p, err := strconv.Atoi(in.Env["KILD_PORT"]); err == nil && p > 0 {
+		in.Port = p
+	}
+	if in.Port <= 0 {
+		in.Port = 7680
+	}
+	in.adoptEnv()
 	return in, nil
 }
 
 // parseUnit reads `systemctl show -p LoadState -p ExecStart -p Environment -p User`.
 func parseUnit(name, out string) (Install, error) {
-	in := Install{Name: name, Port: 7680, Env: map[string]string{}}
+	in := Install{Name: name, Port: 7680, Env: map[string]string{}, Init: initsys.Systemd}
 	props := map[string]string{}
 	for line := range strings.SplitSeq(out, "\n") {
 		if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok {

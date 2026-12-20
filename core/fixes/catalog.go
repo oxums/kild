@@ -1,14 +1,21 @@
 package fixes
 
+import "github.com/lu2000luk/kild/core/initsys"
+
 // The built-in catalog. Order matters: the first match wins, so specific
 // patterns come before generic ones (inotify before disk full, a missing OCI
 // runtime before a missing entrypoint). Sources for the messages and fixes are
 // in docs/01-decisions.md (D146); the samples each pattern must match, and the
 // texts it must not, are in fixes_test.go.
 
-const (
-	restartAgent = "sudo systemctl restart kild-agent"
-	agentLogs    = "sudo journalctl -u kild-agent -n 100 --no-pager"
+// Commands follow this host's init system (D194): systemctl and journalctl
+// under systemd, rc-service, sv or service and a log file elsewhere.
+var (
+	host         = initsys.Host()
+	restartKild  = host.Restart("kild")
+	restartAgent = host.Restart("kild-agent")
+	agentLogs    = host.Logs("kild-agent", 100)
+	_, agentEnv  = host.SetEnv("kild-agent", "HTTPS_PROXY=http://<proxy>:<port>")
 )
 
 // distro is one command per distribution family.
@@ -68,8 +75,8 @@ var builtin = []Pattern{
 		Code: "containerd_down", Title: "containerd is not running",
 		Why: "The container backend talks to containerd over its socket and nothing answers there: containerd is stopped, crashed, or not installed.",
 		Steps: steps(
-			do("Start it and keep it on at boot", "sudo systemctl enable --now containerd"),
-			do("If it does not stay up, read why", "sudo journalctl -u containerd -n 100 --no-pager"),
+			do("Start it and keep it on at boot", host.Hint("enable", "containerd")),
+			do("If it does not stay up, read why", host.Logs("containerd", 100)),
 		),
 	}},
 	{Match: `sandbox is not running`, Hint: Hint{
@@ -84,9 +91,9 @@ var builtin = []Pattern{
 		Code: "docker_down", Title: "Docker or Podman is not reachable",
 		Why: "The c/docker backend cannot reach the daemon's socket: the daemon is stopped, or Kild's user may not use the socket.",
 		Steps: steps(
-			do("Docker: start it", "sudo systemctl enable --now docker"),
+			do("Docker: start it", host.Hint("enable", "docker")),
 			do("Podman: start its API socket", "sudo systemctl enable --now podman.socket"),
-			do("Permission denied: let Kild's user use the socket, then restart Kild", "sudo usermod -aG docker kild && sudo systemctl restart kild"),
+			do("Permission denied: let Kild's user use the socket, then restart Kild", "sudo usermod -aG docker kild && "+restartKild),
 		),
 		Docs: "https://docs.docker.com/engine/install/linux-postinstall/",
 	}},
@@ -113,8 +120,8 @@ var builtin = []Pattern{
 		Code: "lsm_denied", Title: "AppArmor or seccomp blocked the container",
 		Why: "The runtime could not apply the container's security profile, or the profile denied what the workload did. Common in nested containers, where the outer one hides /proc/self/attr, and on kernels built without seccomp.",
 		Steps: steps(
-			do("Read the denial", "sudo journalctl -k --no-pager | grep -iE 'apparmor|seccomp' | tail -n 20"),
-			do("Make sure AppArmor runs on the host", "sudo systemctl enable --now apparmor"),
+			do("Read the denial", "sudo dmesg | grep -iE 'apparmor|seccomp' | tail -n 20"),
+			do("Make sure AppArmor runs on the host", host.Hint("enable", "apparmor")),
 			do("Nested container: run Kild's agent on the host or in a VM, or allow nesting in the outer container."),
 		),
 	}},
@@ -330,7 +337,7 @@ var builtin = []Pattern{
 		Why: "Nothing answered at {1}:{2}: the program there is down or listens on another port, a firewall drops the traffic, this server has no internet, or it needs a proxy that is not set.",
 		Steps: steps(
 			do("Test the connection from this server", "curl -v --max-time 5 telnet://{1}:{2}"),
-			do("Behind a proxy: give it to the agent (HTTPS_PROXY), then restart it", "sudo systemctl edit kild-agent"),
+			do("Behind a proxy: give it to the agent (HTTPS_PROXY), then restart it", agentEnv),
 		),
 	}},
 	{Match: `TLS handshake timeout|network is unreachable|no route to host`, Hint: Hint{
@@ -338,7 +345,7 @@ var builtin = []Pattern{
 		Why: "The other host did not answer: no internet, a firewall dropping the traffic, a proxy that is needed but not set, or the other side is down.",
 		Steps: steps(
 			do("Test the connection", "curl -sSI https://registry-1.docker.io/v2/"),
-			do("Behind a proxy: give it to the agent (HTTPS_PROXY), then restart it", "sudo systemctl edit kild-agent"),
+			do("Behind a proxy: give it to the agent (HTTPS_PROXY), then restart it", agentEnv),
 		),
 	}},
 	{Match: `(layer|blob|pull|fetch|copy|extract)[^\n]*unexpected EOF|failed to (extract|register) layer|archive/tar: invalid tar header|digest mismatch|failed size validation|unexpected commit digest`, Hint: Hint{
@@ -430,21 +437,21 @@ var builtin = []Pattern{
 		Why: "Another process holds Kild's SQLite file: a second Kild server on the same data directory, a backup tool, or a sqlite3 shell left open.",
 		Steps: steps(
 			do("See who has it open", "sudo lsof /var/lib/kild/kild.db*"),
-			do("Stop the other process (only one Kild server may use a data directory), then restart Kild", "sudo systemctl restart kild"),
+			do("Stop the other process (only one Kild server may use a data directory), then restart Kild", restartKild),
 		),
 	}},
 	{Match: `attempt to write a readonly database|SQLITE_READONLY|readonly database`, Hint: Hint{
 		Code: "db_readonly", Title: "Kild may not write its database",
 		Why: "The database file or its folder belongs to another user (often root, after running kild with sudo), or the disk is read-only.",
 		Steps: steps(
-			do("Give the data directory back to Kild's user", "sudo chown -R kild:kild /var/lib/kild && sudo systemctl restart kild"),
+			do("Give the data directory back to Kild's user", "sudo chown -R kild:kild /var/lib/kild && "+restartKild),
 		),
 	}},
 	{Match: `database disk image is malformed|SQLITE_CORRUPT|file is not a database`, Hint: Hint{
 		Code: "db_corrupt", Title: "Kild's database file is damaged",
 		Why: "The SQLite file was cut short or overwritten: a full disk, a power loss without a journal, or a copy taken while Kild was writing.",
 		Steps: steps(
-			do("Check it (with Kild stopped)", "sudo systemctl stop kild && sudo sqlite3 /var/lib/kild/kild.db 'PRAGMA integrity_check'"),
+			do("Check it (with Kild stopped)", host.Hint("stop", "kild")+" && sudo sqlite3 /var/lib/kild/kild.db 'PRAGMA integrity_check'"),
 			do("Restore the latest instance backup (Settings › Backups), or ask for help with the output above"),
 		),
 	}},
@@ -482,7 +489,7 @@ var builtin = []Pattern{
 		Code: "state_dir_permission", Title: "Kild may not write its own files",
 		Why: "Files in Kild's data directory belong to another user, usually root after running a kild command with sudo.",
 		Steps: steps(
-			do("Give them back to Kild's user", "sudo chown -R kild:kild /var/lib/kild && sudo systemctl restart kild"),
+			do("Give them back to Kild's user", "sudo chown -R kild:kild /var/lib/kild && "+restartKild),
 		),
 	}},
 }

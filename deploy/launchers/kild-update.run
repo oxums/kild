@@ -1,0 +1,19 @@
+#!/bin/sh
+# Kild update watcher launcher, for init systems without unit files (OpenRC,
+# runit, SysVinit). systemd starts the updater from a path unit; here a small
+# root service waits for the dashboard's request, /var/lib/kild/update/request.json,
+# and then runs `kild update apply --request` (download, verify, back up, swap,
+# health-check, roll back on failure; core/update). The server stays
+# unprivileged, with no socket or sudo rule in between. Written by
+# scripts/install.sh and rewritten on every install; the copy for default paths
+# is deploy/launchers/kild-update.run. Local settings go in /etc/kild/kild-update.env.
+export HOME='/root'
+# Local settings: KEY=value lines, read last so they win.
+if [ -r /etc/kild/kild-update.env ]; then
+	set -a
+	. /etc/kild/kild-update.env
+	set +a
+fi
+echo $$ >/run/kild-update.pid
+cd /
+exec /usr/local/bin/kild update apply --request --watch --name kild

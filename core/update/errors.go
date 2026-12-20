@@ -7,6 +7,8 @@ import (
 	"syscall"
 
 	"github.com/lu2000luk/kild/core/helpers"
+
+	"github.com/lu2000luk/kild/core/initsys"
 )
 
 // Code names a failure. Stable: the API, the CLI and the dashboard match on it.
@@ -77,7 +79,7 @@ func AsError(err error) *Error {
 		return e
 	}
 	return &Error{Code: CodeIO, What: "the update failed", Why: err.Error(), Err: err,
-		Fix: "read the log (journalctl -u kild-update -n 50 --no-pager), fix the cause and retry: sudo kild update apply"}
+		Fix: "read the log (" + initsys.Host().Logs("kild-update", 50) + "), fix the cause and retry: sudo kild update apply"}
 }
 
 // fsErr explains a file system failure while doing something to path.

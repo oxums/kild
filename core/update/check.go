@@ -9,6 +9,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/initsys"
 )
 
 // Checker is the server's side of updates: it looks for new releases on a
@@ -33,6 +34,10 @@ type Checker struct {
 	mu   sync.Mutex
 	last checkRecord
 	unit string // this server's systemd unit, "" when not under systemd
+	// watcher is this install's marker when another init system runs it (D194).
+	watcher     initsys.Marker
+	watched     bool
+	watcherOnce sync.Once
 }
 
 type checkRecord struct {
@@ -47,7 +52,7 @@ type checkRecord struct {
 // Capability says whether the dashboard can start updates on this host.
 type Capability struct {
 	Enabled bool   `json:"enabled"`
-	Unit    string `json:"unit,omitempty" doc:"The systemd unit that applies requests, e.g. kild-update.service."`
+	Unit    string `json:"unit,omitempty" doc:"The systemd unit that applies requests, e.g. kild-update.service; under OpenRC, runit and SysVinit the watcher service, e.g. kild-update."`
 	Reason  *Error `json:"reason,omitempty" doc:"Why the dashboard cannot update, and how to enable it."`
 }
 
@@ -258,14 +263,28 @@ func (c *Checker) Status(ctx context.Context) Status {
 	return st
 }
 
-// capability: the server runs as a systemd unit and <unit>-update.path is active.
+// capability: the server runs as a systemd unit and <unit>-update.path is
+// active, or under another init system and its <name>-update watcher runs.
 func (c *Checker) capability(ctx context.Context) Capability {
+	c.watcherOnce.Do(func() { // the marker does not change while the server runs
+		m, ok := initsys.MarkerFor(c.DataDir)
+		c.watcher, c.watched = m, ok && m.Init != initsys.Systemd && m.Init != initsys.None
+	})
+	if m := c.watcher; c.watched {
+		upd := m.Name + "-update"
+		if _, ok := initsys.Alive(initsys.PIDFile(upd)); !ok {
+			return Capability{Unit: upd, Reason: &Error{Code: CodeNoDashboard, What: "one-click updates are off on this host",
+				Why: "the " + upd + " service, which hands dashboard requests to root, is not running",
+				Fix: "start it: " + m.Init.Hint("start", upd) + "  (if it does not exist, rerun the installer: sh install.sh --name " + m.Name + ")"}}
+		}
+		return Capability{Enabled: true, Unit: upd}
+	}
 	if c.unit == "" {
 		c.unit = selfUnit()
 	}
 	if c.unit == "" || c.Sys == nil {
 		return Capability{Reason: &Error{Code: CodeNoDashboard, What: "updates cannot be started from the dashboard here",
-			Why: "this server does not run as a systemd service (kild dev, or started by hand)",
+			Why: "no init system runs this server as a service (kild dev, started by hand, or installed with --init none)",
 			Fix: "install with install.sh to get one-click updates, or update from a shell: sudo kild update"}}
 	}
 	upd := c.unit + "-update"

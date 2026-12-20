@@ -29,6 +29,8 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/netx"
 	"github.com/lu2000luk/kild/core/tailscale"
+
+	"github.com/lu2000luk/kild/core/initsys"
 )
 
 // Settings (the config system: nothing below is hard-coded).
@@ -124,6 +126,8 @@ type Host struct {
 	Docker       bool     `json:"docker" doc:"An existing Docker install (Kild does not need it)."`
 	Firewall     []string `json:"firewall,omitempty" doc:"Firewall tools found: ufw, firewalld, nft, iptables."`
 	PublicIP     string   `json:"publicIp,omitempty"`
+
+	init initsys.Kind // not sent: the host.systemd check says which one it is
 }
 
 // Report is the result of a run.
@@ -287,7 +291,8 @@ func (p *Probe) Host(dataDir string) Host {
 	if p.GOOS == "linux" {
 		h.CgroupV2 = p.exists("sys/fs/cgroup/cgroup.controllers")
 		h.KVM = p.exists("dev/kvm")
-		h.Systemd = p.exists("run/systemd/system")
+		h.init = initsys.Detect(p.FS)
+		h.Systemd = h.init == initsys.Systemd
 	}
 	switch {
 	case strings.Contains(strings.ToLower(h.Kernel), "microsoft"):
@@ -419,14 +424,18 @@ func (p *Probe) hostChecks(h Host, l Limits) []Check {
 		add(Check{ID: "host.memory", Title: "Memory", Status: OK, Value: Bytes(h.MemTotal), Detail: Bytes(h.MemAvailable) + " available"})
 	}
 
+	journalFix, journalCmd := " and shrinks the system journal", " && sudo journalctl --vacuum-size=200M"
+	if h.init == initsys.OpenRC || h.init == initsys.Runit || h.init == initsys.SysV {
+		journalFix, journalCmd = "", "" // no systemd journal to trim
+	}
 	switch {
 	case h.DataDir == "" || h.DiskTotal == 0:
 		add(Check{ID: "host.disk", Title: "Disk", Status: Skip, Detail: "Couldn't measure the data directory's disk."})
 	case h.DiskFree < l.DiskFail:
 		add(Check{ID: "host.disk", Title: "Disk", Status: Fail, Value: Bytes(h.DiskFree) + " free",
 			Detail:  fmt.Sprintf("%s has less than %s free: builds, images and the database will fail to write.", h.DataDir, Bytes(l.DiskFail)),
-			Fix:     "Free space: the command removes images no workload uses and shrinks the system journal. Or move the data directory to a larger disk (KILD_DATA_DIR).",
-			Command: "sudo kild agent images prune && sudo journalctl --vacuum-size=200M", Offer: OfferYes})
+			Fix:     "Free space: the command removes images no workload uses" + journalFix + ". Or move the data directory to a larger disk (KILD_DATA_DIR).",
+			Command: "sudo kild agent images prune" + journalCmd, Offer: OfferYes})
 	case h.DiskFree < l.DiskWarn:
 		add(Check{ID: "host.disk", Title: "Disk", Status: Warn, Value: Bytes(h.DiskFree) + " free",
 			Detail: fmt.Sprintf("%s has less than %s free; images and build caches grow quickly.", h.DataDir, Bytes(l.DiskWarn)),
@@ -438,13 +447,18 @@ func (p *Probe) hostChecks(h Host, l Limits) []Check {
 	if h.OS != "linux" {
 		return out
 	}
+	cgroupFix, cgroupCmd := "Boot with cgroup v2: the command adds systemd.unified_cgroup_hierarchy=1 to GRUB_CMDLINE_LINUX in /etc/default/grub and updates GRUB. Reboot afterwards.",
+		`sudo sed -i 's/^GRUB_CMDLINE_LINUX="/&systemd.unified_cgroup_hierarchy=1 /' /etc/default/grub && sudo update-grub`
+	if h.init == initsys.OpenRC { // Alpine and Gentoo mount v1 and v2 side by side ("hybrid") unless told otherwise
+		cgroupFix, cgroupCmd = `Tell OpenRC to mount only cgroup v2: the command sets rc_cgroup_mode="unified" in /etc/rc.conf and turns the cgroups service on. Reboot afterwards.`,
+			`sudo sed -i 's/^#\{0,1\} *rc_cgroup_mode=.*/rc_cgroup_mode="unified"/' /etc/rc.conf && sudo rc-update add cgroups sysinit`
+	}
 	if h.CgroupV2 {
 		add(Check{ID: "host.cgroup", Title: "cgroup v2", Status: OK, Value: "unified", Detail: "Per-service CPU and memory limits and metrics work."})
 	} else {
 		add(Check{ID: "host.cgroup", Title: "cgroup v2", Status: Fail, Value: "missing",
-			Detail:  "The container runtime needs the unified cgroup hierarchy for limits and metrics.",
-			Fix:     "Boot with cgroup v2: the command adds systemd.unified_cgroup_hierarchy=1 to GRUB_CMDLINE_LINUX in /etc/default/grub and updates GRUB. Reboot afterwards.",
-			Command: `sudo sed -i 's/^GRUB_CMDLINE_LINUX="/&systemd.unified_cgroup_hierarchy=1 /' /etc/default/grub && sudo update-grub`})
+			Detail: "The container runtime needs the unified cgroup hierarchy for limits and metrics.",
+			Fix:    cgroupFix, Command: cgroupCmd})
 	}
 	if h.KVM {
 		add(Check{ID: "host.kvm", Title: "KVM", Status: OK, Value: "available", Detail: "MicroVM runtimes (Firecracker) can run here."})
@@ -454,16 +468,20 @@ func (p *Probe) hostChecks(h Host, l Limits) []Check {
 			Fix:     "Only needed for microVMs: enable nested virtualisation on the VM, or use a bare-metal host. Where the CPU supports it, the command loads the KVM module.",
 			Command: "sudo modprobe kvm_intel || sudo modprobe kvm_amd", Offer: OfferYes})
 	}
-	if h.Systemd {
-		add(Check{ID: "host.systemd", Title: "systemd", Status: OK, Value: "running"})
-	} else {
-		fix, cmd := "Run kild server under another supervisor, or install on a host booted with systemd.", ""
+	// The id stays host.systemd (the dashboard and scripts know it); it is the
+	// init system, whichever of the supported ones it is (D194).
+	switch h.init {
+	case initsys.Systemd, initsys.OpenRC, initsys.Runit, initsys.SysV:
+		add(Check{ID: "host.systemd", Title: "Init system", Status: OK, Value: h.init.Label(),
+			Detail: "The installer's services keep the server and agent running and start them after a reboot."})
+	default:
+		fix, cmd := "Install on a host booted with systemd, OpenRC, runit or SysVinit (the installer sets the services up), or run kild server and sudo kild agent under your own supervisor.", ""
 		if h.Container == "wsl" {
 			fix = "The command adds [boot] systemd=true to /etc/wsl.conf. Then run wsl --shutdown from Windows and reopen the distro."
 			cmd = `printf '[boot]\nsystemd=true\n' | sudo tee -a /etc/wsl.conf`
 		}
-		add(Check{ID: "host.systemd", Title: "systemd", Status: Warn, Value: "not running",
-			Detail: "The installer's units keep the server and agent running and restart them after a crash or reboot.", Fix: fix, Command: cmd})
+		add(Check{ID: "host.systemd", Title: "Init system", Status: Warn, Value: "none found",
+			Detail: "No systemd, OpenRC, runit or SysVinit runs this host, so nothing restarts the server and agent after a crash or reboot.", Fix: fix, Command: cmd})
 	}
 	switch h.Container {
 	case "":
@@ -520,7 +538,7 @@ func (p *Probe) portChecks(l Limits) []Check {
 				name := strings.Fields(owner)[0]
 				c.Detail = fmt.Sprintf("%s listens on port %d, so the ingress can't serve your apps there.", owner, port)
 				c.Fix = fmt.Sprintf("Stop and disable %s with the command, or move it to another port.", name)
-				c.Command = "sudo systemctl disable --now " + shellQuote(name)
+				c.Command = initsys.Detect(p.FS).Hint("disable", shellQuote(name))
 				c.Offer = OfferNo
 			} else {
 				c.Detail = fmt.Sprintf("Another program listens on port %d, so the ingress can't serve your apps there.", port)
@@ -615,8 +633,9 @@ func (p *Probe) publicIP(ctx context.Context, l Limits) (string, Check) {
 	}
 	c.Status, c.Value = Warn, "unknown"
 	c.Detail = "Couldn't reach any address lookup service, so this host may be offline or behind a proxy: " + strings.Join(errs, "; ")
-	c.Fix = "Check outbound HTTPS (curl -sS https://api.ipify.org). Behind a proxy, the command opens an override for the kild unit: add Environment=HTTPS_PROXY=http://<proxy>:<port> under [Service]."
-	c.Command = "sudo systemctl edit kild"
+	fix, cmd := initsys.Detect(p.FS).SetEnv("kild", "HTTPS_PROXY=http://<proxy>:<port>")
+	c.Fix = "Check outbound HTTPS (curl -sS https://api.ipify.org). Behind a proxy, " + fix + "."
+	c.Command = cmd
 	return "", c
 }
 

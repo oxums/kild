@@ -61,6 +61,8 @@ sudo systemctl restart kild
 ```
 
 A GitHub token for a private repository or to lift the API rate limit goes the same way: `Environment=GITHUB_TOKEN=…`.
+
+On OpenRC, runit and SysVinit the trusted place is `/etc/kild/kild.env`, which root owns and the server's launcher reads: add the line `KILD_UPDATE_BASE_URL=https://releases.example.com/kild` (or `GITHUB_TOKEN=…`) and restart the server.
 </Aside>
 
 ## Update
@@ -71,6 +73,8 @@ A GitHub token for a private repository or to lift the API rate limit goes the s
 Open **Settings › Updates**. When a newer release is on your channel, it shows the version and its release notes; **Update now** installs it after you confirm. Each step appears live, and a toast says how it went. **Roll back** (also in the card's context menu and the command palette) goes back to the version before the last update.
 
 The dashboard needs the `kild-update.path` unit the installer sets up: the server only writes a request file, and systemd starts the root updater for it. If the card says one-click updates are off, it names the command to turn them on, usually `sudo systemctl enable --now kild-update.path`.
+
+On OpenRC, runit and SysVinit a small root service, `kild-update`, does the path unit's job: it looks for the request file every 2 seconds (`update.watch.interval`) and runs the updater. The command the card names there starts that service, for example `sudo rc-service kild-update start`.
 
 </TabItem>
 <TabItem label="CLI">

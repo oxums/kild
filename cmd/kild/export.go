@@ -40,6 +40,8 @@ import (
 	"github.com/lu2000luk/kild/core/dr"
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store/sqlite"
+
+	"github.com/lu2000luk/kild/core/initsys"
 )
 
 // drCLI turns a dr.Error into the CLI's what/why/fix error.
@@ -650,8 +652,8 @@ func readPassphraseFileLoose(path string) ([]byte, error) {
 func importNext(in importFlags, res *dr.ImportResult) {
 	t := stderr
 	h := res.Header
-	start := "sudo systemctl start kild"
-	if !isSystemdDir(in.dataDir) {
+	start := initsys.Host().Hint("start", "kild")
+	if !isServiceDir(in.dataDir) {
 		start = "kild server --data " + in.dataDir
 	}
 	lines := []string{
@@ -687,8 +689,13 @@ func hasPart(h *dr.Header, part string) bool {
 	return false
 }
 
-func isSystemdDir(dir string) bool {
-	_, err := os.Stat("/etc/systemd/system/kild.service")
+// isServiceDir: dir is the data directory of the kild service installed here
+// (any init system), so "start the service" is the next step.
+func isServiceDir(dir string) bool {
+	if _, ok := initsys.MarkerFor(dir); ok {
+		return true
+	}
+	_, err := os.Stat("/etc/systemd/system/kild.service") // installs older than the marker
 	return err == nil && dir == "/var/lib/kild"
 }
 

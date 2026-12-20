@@ -28,7 +28,7 @@ import (
 
 // Updater applies and rolls back updates of one install. It runs as root
 // (`sudo kild update`, or the <name>-update.service oneshot the dashboard
-// triggers). Design and sources: docs/14-dev-release.md › Upgrades.
+// triggers; under OpenRC, runit and SysVinit the <name>-update watcher, see Watch). Design and sources: docs/14-dev-release.md › Upgrades.
 //
 // An update: resolve the version → download SHA256SUMS, verify its signature
 // → download the archive and check its sha256 → stage the new binary and run
@@ -40,7 +40,8 @@ import (
 // The server goes first, then the agent: the control plane is upgraded before
 // the nodes, as k3s and the Kubernetes version-skew policy require (an agent
 // may lag the server, never lead it). Workloads keep running throughout: the
-// agent's unit uses KillMode=process.
+// agent's unit uses KillMode=process, and the other init systems signal only
+// the agent's own process.
 type Updater struct {
 	In      Install
 	Sys     System
@@ -98,7 +99,7 @@ func Open(ctx context.Context, sys System, name string, req *Request) (*Updater,
 	if err != nil {
 		u.unlock()
 		return nil, &Error{Code: CodeNotInstalled, Err: err, What: "the service user " + in.User + " does not exist",
-			Why: in.Name + ".service runs as it", Fix: "rerun the installer to recreate it: sh install.sh --name " + in.Name}
+			Why: "the " + in.Name + " service runs as it", Fix: "rerun the installer to recreate it: sh install.sh --name " + in.Name}
 	}
 	if u.data, err = openDataDir(in.DataDir, uid, gid); err != nil {
 		u.unlock()
@@ -200,7 +201,7 @@ func (u *Updater) finish(phase Phase, e *Error) *State {
 func (u *Updater) fail(ctx context.Context, err error) (*State, error) {
 	e := AsError(err)
 	if u.st.ServerStopped {
-		if _, serr := u.Sys.Systemctl(ctx, "start", u.In.Name); serr == nil {
+		if _, serr := u.ctl(ctx, "start", u.In.Name); serr == nil {
 			u.logf(u.st.Step, false, "Started %s again on kild %s", u.In.Name, u.st.From)
 		}
 	}
@@ -245,8 +246,8 @@ func (u *Updater) Recover(ctx context.Context) {
 		return
 	}
 	if r.ServerStopped || stepIndex(r.Step) >= stepIndex(StepSwap) {
-		_, _ = u.Sys.Systemctl(ctx, "reset-failed", u.In.Name)
-		_, _ = u.Sys.Systemctl(ctx, "start", u.In.Name)
+		_, _ = u.ctl(ctx, "reset-failed", u.In.Name)
+		_, _ = u.ctl(ctx, "start", u.In.Name)
 		if err := u.waitHealth(ctx, ""); err == nil {
 			u.logf(r.Step, false, "%s is running again", u.In.Name)
 		}
@@ -315,11 +316,11 @@ func (u *Updater) Apply(ctx context.Context, p Plan) (*State, error) {
 
 	// backup point
 	u.logf(StepBackup, false, "Stopping %s for a consistent database copy (workloads keep running)", u.In.Name)
-	if out, _ := u.Sys.Systemctl(ctx, "is-active", u.In.Name); strings.TrimSpace(out) == "active" {
-		if _, err := u.Sys.Systemctl(ctx, "stop", u.In.Name); err != nil {
+	if u.active(ctx, u.In.Name) {
+		if _, err := u.ctl(ctx, "stop", u.In.Name); err != nil {
 			_ = os.Remove(staged)
 			return u.fail(ctx, &Error{Code: CodeIO, Err: err, What: "could not stop " + u.In.Name, Why: err.Error(),
-				Fix: "check it: systemctl status " + u.In.Name + " --no-pager; then retry: sudo kild update"})
+				Fix: "check it: " + u.In.Init.Hint("status", u.In.Name) + "; then retry: sudo kild update"})
 		}
 		u.st.ServerStopped = true
 	}
@@ -623,9 +624,9 @@ func (u *Updater) restore(rel string) error {
 // verifyNew starts the server on the new binary, then restarts the agent.
 func (u *Updater) verifyNew(ctx context.Context, ver string) error {
 	u.logf(StepServer, false, "Starting %s on kild %s", u.In.Name, ver)
-	_, _ = u.Sys.Systemctl(ctx, "reset-failed", u.In.Name)
-	if _, err := u.Sys.Systemctl(ctx, "start", u.In.Name); err != nil {
-		return &Error{Code: CodeIO, Err: err, What: "systemd could not start " + u.In.Name, Why: err.Error()}
+	_, _ = u.ctl(ctx, "reset-failed", u.In.Name)
+	if _, err := u.ctl(ctx, "start", u.In.Name); err != nil {
+		return &Error{Code: CodeIO, Err: err, What: u.In.Init.Label() + " could not start " + u.In.Name, Why: err.Error()}
 	}
 	if err := u.waitHealth(ctx, ver); err != nil {
 		return err
@@ -636,29 +637,24 @@ func (u *Updater) verifyNew(ctx context.Context, ver string) error {
 		u.logf(StepAgent, false, "No agent unit on this host: skipped")
 		return nil
 	}
-	before, _ := u.Sys.Systemctl(ctx, "show", u.In.AgentUnit(), "-p", "NRestarts", "--value")
+	before := u.agentMark(ctx, true)
 	u.logf(StepAgent, false, "Restarting %s on kild %s (workloads keep running)", u.In.AgentUnit(), ver)
-	if _, err := u.Sys.Systemctl(ctx, "restart", u.In.AgentUnit()); err != nil {
-		return &Error{Code: CodeIO, Err: err, What: "systemd could not restart " + u.In.AgentUnit(), Why: err.Error()}
+	if _, err := u.ctl(ctx, "restart", u.In.AgentUnit()); err != nil {
+		return &Error{Code: CodeIO, Err: err, What: u.In.Init.Label() + " could not restart " + u.In.AgentUnit(), Why: err.Error()}
 	}
 	u.st.AgentRestart = true
+	if !u.In.systemd() {
+		before = u.agentMark(ctx, false)
+	}
 	settle := SetAgentSettle.Get(u.cfg, config.Instance)
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-time.After(settle):
 	}
-	out, _ := u.Sys.Systemctl(ctx, "show", u.In.AgentUnit(), "-p", "ActiveState", "-p", "NRestarts")
-	props := map[string]string{}
-	for line := range strings.SplitSeq(out, "\n") {
-		if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
-			props[k] = v
-		}
-	}
-	if props["ActiveState"] != "active" || strings.TrimSpace(props["NRestarts"]) != strings.TrimSpace(before) {
+	if why := u.agentUnsettled(ctx, before); why != "" {
 		return &Error{Code: CodeIO, What: u.In.AgentUnit() + " did not stay up on kild " + ver,
-			Why: fmt.Sprintf("after %s it is %q and restarted %s times (was %s)", settle, props["ActiveState"], props["NRestarts"], strings.TrimSpace(before)),
-			Fix: "read why: journalctl -u " + u.In.AgentUnit() + " -n 50 --no-pager"}
+			Why: "after " + settle.String() + " " + why, Fix: "read why: " + u.In.Init.Logs(u.In.AgentUnit(), 50)}
 	}
 	u.logf(StepAgent, false, "%s is running on kild %s", u.In.AgentUnit(), ver)
 	return nil
@@ -680,13 +676,13 @@ func (u *Updater) waitHealth(ctx context.Context, want string) error {
 		default:
 			last = err.Error()
 		}
-		if out, _ := u.Sys.Systemctl(ctx, "show", u.In.Name, "-p", "ActiveState", "--value"); strings.TrimSpace(out) == "failed" {
+		if u.failed(ctx, u.In.Name) {
 			return &Error{Code: CodeIO, What: "kild " + want + " crashed on start", Why: u.In.Name + ".service failed (" + last + ")",
-				Fix: "read why: journalctl -u " + u.In.Name + " -n 100 --no-pager"}
+				Fix: "read why: " + u.In.Init.Logs(u.In.Name, 100)}
 		}
 		if !u.Now().Before(deadline) {
 			return &Error{Code: CodeIO, What: "kild " + want + " did not become healthy within " + timeout.String(), Why: last,
-				Fix: "read why: journalctl -u " + u.In.Name + " -n 100 --no-pager; a slow host can wait longer: KILD_UPDATE_HEALTH_TIMEOUT=180s"}
+				Fix: "read why: " + u.In.Init.Logs(u.In.Name, 100) + "; a slow host can wait longer: KILD_UPDATE_HEALTH_TIMEOUT=180s"}
 		}
 		select {
 		case <-ctx.Done():
@@ -701,11 +697,11 @@ func (u *Updater) rollback(ctx context.Context, cause error) (*State, error) {
 	c := AsError(cause)
 	st := u.st
 	u.logf(StepRollback, true, "%s: rolling back to kild %s", c.What, st.From)
-	_, _ = u.Sys.Systemctl(ctx, "stop", u.In.Name)
+	_, _ = u.ctl(ctx, "stop", u.In.Name)
 	if err := copyBin(u.In.Previous(), u.In.Bin); err != nil {
 		e := fsErr("restoring the previous binary", u.In.Bin, err)
 		e.Code, e.What = CodeRollbackFailed, "the update failed and the previous binary could not be put back: "+e.What
-		e.Fix = "put it back by hand: sudo cp -p " + u.In.Previous() + " " + u.In.Bin + " && sudo systemctl restart " + u.In.Name
+		e.Fix = "put it back by hand: sudo cp -p " + u.In.Previous() + " " + u.In.Bin + " && " + u.In.Init.Restart(u.In.Name)
 		return u.finish(PhaseFailed, e), e
 	}
 	if _, err := os.Stat(u.In.Previous() + ".keep"); err == nil {
@@ -719,20 +715,20 @@ func (u *Updater) rollback(ctx context.Context, cause error) (*State, error) {
 		}
 	}
 	if st.AgentRestart {
-		_, _ = u.Sys.Systemctl(ctx, "restart", u.In.AgentUnit())
+		_, _ = u.ctl(ctx, "restart", u.In.AgentUnit())
 	}
-	_, _ = u.Sys.Systemctl(ctx, "reset-failed", u.In.Name)
-	_, _ = u.Sys.Systemctl(ctx, "start", u.In.Name)
+	_, _ = u.ctl(ctx, "reset-failed", u.In.Name)
+	_, _ = u.ctl(ctx, "start", u.In.Name)
 	if err := u.waitHealth(ctx, st.From); err != nil {
 		e := &Error{Code: CodeRollbackFailed, Err: err, What: "the update to " + st.To + " failed and kild " + st.From + " does not start either",
 			Why: "both versions failed the health check, so the cause is likely the host or the data, not the binary (" + AsError(err).Why + ")",
-			Fix: "read the logs (journalctl -u " + u.In.Name + " -n 100 --no-pager); to put the pre-update database back: sudo systemctl stop " + u.In.Name +
-				" && sudo cp -p " + filepath.Join(u.In.DataDir, st.Snapshot) + " " + filepath.Join(u.In.DataDir, "kild.db") + " && sudo systemctl start " + u.In.Name}
+			Fix: "read the logs (" + u.In.Init.Logs(u.In.Name, 100) + "); to put the pre-update database back: " + u.In.Init.Hint("stop", u.In.Name) +
+				" && sudo cp -p " + filepath.Join(u.In.DataDir, st.Snapshot) + " " + filepath.Join(u.In.DataDir, "kild.db") + " && " + u.In.Init.Hint("start", u.In.Name)}
 		return u.finish(PhaseFailed, e), e
 	}
 	u.logf(StepRollback, false, "kild %s is back and healthy", st.From)
 	e := &Error{Code: CodeRolledBack, Err: cause, What: "the update to " + st.To + " failed, so kild " + st.From + " is back",
-		Why: c.What + ": " + c.Why, Fix: "nothing was lost. Read why (journalctl -u " + u.In.Name + " -n 100 --no-pager), report it, and retry later: sudo kild update"}
+		Why: c.What + ": " + c.Why, Fix: "nothing was lost. Read why (" + u.In.Init.Logs(u.In.Name, 100) + "), report it, and retry later: sudo kild update"}
 	return u.finish(PhaseRolledBack, e), e
 }
 
@@ -777,7 +773,7 @@ func (u *Updater) Rollback(ctx context.Context, restoreDB bool, by string) (*Sta
 		}
 	}
 	u.logf(StepBackup, false, "Stopping %s", u.In.Name)
-	_, _ = u.Sys.Systemctl(ctx, "stop", u.In.Name)
+	_, _ = u.ctl(ctx, "stop", u.In.Name)
 	u.st.ServerStopped = true
 	if restoreDB {
 		aside, err := u.snapshot(cur, "-before-rollback")
@@ -800,13 +796,13 @@ func (u *Updater) Rollback(ctx context.Context, restoreDB bool, by string) (*Sta
 	if err := u.verifyNew(ctx, prev); err != nil {
 		c := AsError(err)
 		u.logf(StepRollback, true, "%s: putting kild %s back", c.What, cur)
-		_, _ = u.Sys.Systemctl(ctx, "stop", u.In.Name)
+		_, _ = u.ctl(ctx, "stop", u.In.Name)
 		_ = swapFiles(u.In.Bin, u.In.Previous())
-		_, _ = u.Sys.Systemctl(ctx, "restart", u.In.AgentUnit())
-		_, _ = u.Sys.Systemctl(ctx, "reset-failed", u.In.Name)
-		_, _ = u.Sys.Systemctl(ctx, "start", u.In.Name)
+		_, _ = u.ctl(ctx, "restart", u.In.AgentUnit())
+		_, _ = u.ctl(ctx, "reset-failed", u.In.Name)
+		_, _ = u.ctl(ctx, "start", u.In.Name)
 		e := &Error{Code: CodeRolledBack, Err: err, What: "kild " + prev + " did not start, so kild " + cur + " is back", Why: c.What + ": " + c.Why,
-			Fix: "read why: journalctl -u " + u.In.Name + " -n 100 --no-pager"}
+			Fix: "read why: " + u.In.Init.Logs(u.In.Name, 100)}
 		return u.finish(PhaseRolledBack, e), e
 	}
 	u.logf(StepDone, false, "kild %s is back and healthy (kild %s kept as %s)", prev, cur, u.In.Previous())

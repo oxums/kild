@@ -86,6 +86,8 @@ journalctl -u kild -n 50 --no-pager      # server, last 50 lines
 journalctl -u kild-agent -n 50 --no-pager
 ```
 
+Without systemd they log to files: `/var/log/kild.log` and `/var/log/kild-agent.log` on OpenRC and SysVinit, `/var/log/kild/current` and `/var/log/kild-agent/current` on runit (`sudo tail -n 50 <file>`). Wherever this guide says `systemctl` or `systemctl edit`, use [your init system's command](/getting-started/install/#commands) and `/etc/kild/kild.env`. Kild's own messages and `kild doctor` already print the command for the init system it runs under.
+
 For more detail, run the server at debug level with a drop-in (`sudo systemctl edit kild`):
 
 ```ini

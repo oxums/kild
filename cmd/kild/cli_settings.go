@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/lu2000luk/kild/core/initsys"
 )
 
 type apiSettingDef struct {
@@ -269,7 +271,7 @@ func init() {
 				return err
 			}
 			if at == "instance" && r.Locked != "" {
-				return &cliError{What: d.Key + " is set by " + r.Locked, Why: "A value from instance.yaml or a KILD_* variable can't be changed through the API.", Fix: "Change it in " + r.Locked + ", then restart Kild:", Cmd: "sudo systemctl restart kild", Code: "setting_locked"}
+				return &cliError{What: d.Key + " is set by " + r.Locked, Why: "A value from instance.yaml or a KILD_* variable can't be changed through the API.", Fix: "Change it in " + r.Locked + ", then restart Kild:", Cmd: initsys.Host().Restart("kild"), Code: "setting_locked"}
 			}
 			body := map[string]any{"value": settingValue(d, args[1])}
 			if d.Dangerous {
@@ -291,7 +293,7 @@ func init() {
 			}
 			stderr.step("config", gOK, fmt.Sprintf("%s = %s (%s)", d.Key, shownValue(d, out), at))
 			if d.Restart {
-				stderr.note("restart", "Takes effect after Kild restarts: sudo systemctl restart kild")
+				stderr.note("restart", "Takes effect after Kild restarts: "+initsys.Host().Restart("kild"))
 			}
 			return nil
 		},

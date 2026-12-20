@@ -1,0 +1,9 @@
+#!/bin/sh
+# Kild agent (containers, networks, volumes on this node), as a runit service.
+# runsv runs this, and again one second after it exits. The work is in the
+# launcher. Written by scripts/install.sh and rewritten on every install; the
+# copy for default paths is deploy/runit/kild-agent/run. Local settings go in
+# /etc/kild/kild-agent.env.
+exec 2>&1
+export KILD_SERVER_INIT=runit
+exec /usr/local/lib/kild/kild-agent.run

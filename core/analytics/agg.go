@@ -5,7 +5,6 @@ import (
 	"errors"
 	"math"
 	"math/bits"
-	"sort"
 )
 
 // ---- HyperLogLog (Flajolet et al. 2007, with HLL++'s sparse form for small sets) ----
@@ -224,8 +223,6 @@ const (
 	DimFiltered = "filtered" // the preset or rule that kept a request out
 )
 
-var dims = []string{DimPath, DimReferrer, DimCountry, DimStatus, DimUA, DimFiltered}
-
 // Other is the key past the cap.
 const Other = "(other)"
 
@@ -259,27 +256,6 @@ func (a *agg) bump(dim, key string, n int64, maxKeys int) {
 		key = Other
 	}
 	m[key] += n
-}
-
-func (a *agg) merge(o *agg, maxKeys int) {
-	a.requests += o.requests
-	a.filtered += o.filtered
-	a.s2, a.s3, a.s4, a.s5 = a.s2+o.s2, a.s3+o.s3, a.s4+o.s4, a.s5+o.s5
-	a.bytesOut += o.bytesOut
-	a.unhashed += o.unhashed
-	a.lat.merge(o.lat)
-	a.vis.merge(o.vis)
-	for d, m := range o.dims {
-		// Largest keys first, so the cap keeps the ones that matter.
-		keys := make([]string, 0, len(m))
-		for k := range m {
-			keys = append(keys, k)
-		}
-		sort.Slice(keys, func(i, j int) bool { return m[keys[i]] > m[keys[j]] || m[keys[i]] == m[keys[j]] && keys[i] < keys[j] })
-		for _, k := range keys {
-			a.bump(d, k, m[k], maxKeys)
-		}
-	}
 }
 
 func (a *agg) empty() bool { return a.requests == 0 && a.filtered == 0 }

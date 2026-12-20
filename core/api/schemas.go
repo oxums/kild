@@ -336,6 +336,9 @@ func (s *Server) checkConfig(k domain.ResourceKind, cfg map[string]any) error {
 	if err := s.checkReleaseConfig(cfg); err != nil { // config.release (ops_release.go, D196)
 		return err
 	}
+	if err := s.checkAnalyticsConfig(cfg); err != nil { // config.analytics (ops_analytics.go, D202)
+		return err
+	}
 	if err := s.checkAccessConfig(k, cfg); err != nil { // config.access (ops_access.go, D199)
 		return err
 	}

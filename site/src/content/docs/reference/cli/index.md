@@ -29,6 +29,10 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild agent images pull`](/reference/cli/kild-agent-images-pull/) | Pull an image for this node (or --arch) |
 | [`kild agent images rm`](/reference/cli/kild-agent-images-rm/) | Remove an image no workload uses |
 | [`kild agent status`](/reference/cli/kild-agent-status/) | Show the agent's checks and host components |
+| [`kild analytics`](/reference/cli/kild-analytics/) | Router analytics: visitors, requests, top pages, and the counting filters |
+| [`kild analytics presets`](/reference/cli/kild-analytics-presets/) | The filter presets, with their version and what they match |
+| [`kild analytics recount`](/reference/cli/kild-analytics-recount/) | Rebuild the counts from the raw HTTP logs with the current filters |
+| [`kild analytics test`](/reference/cli/kild-analytics-test/) | Would a request with this user agent and address be counted? |
 | [`kild apply`](/reference/cli/kild-apply/) | Make the live environments match the project file |
 | [`kild approvals`](/reference/cli/kild-approvals/) | What waits for approval in the linked environment |
 | [`kild approve`](/reference/cli/kild-approve/) | Approve a change request or a waiting deploy |

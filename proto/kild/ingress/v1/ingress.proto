@@ -455,6 +455,7 @@ message AccessLogEntry {
   string remote_addr = 14;
   string user_agent = 15;
   string rule_id = 16; // the router rule that decided (terminal), if any
+  string referer = 17; // the Referer request header as sent; empty: none (analytics, D202)
   string country = 18; // two-letter code from the gate's GeoIP database; empty: unknown
   // What the gate did: rate_limited, delayed, challenged, cleared, denied,
   // waf. Empty: nothing.

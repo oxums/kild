@@ -62,6 +62,8 @@ var sources = []*Source{
 			Field{Name: "rx_bytes", Kild: "@bytes_in", Numeric: true, Unit: "B", Doc: "Bytes received from the client."},
 			Field{Name: "src_ip", Kild: "@remote_addr", Label: true, Doc: "The client's address."},
 			Field{Name: "client_ua", Kild: "@user_agent", Label: true, Doc: "The client's User-Agent."},
+			Field{Name: "referer", Kild: "@referer", Label: true, Doc: "The Referer header, credential values in its query replaced by REDACTED; empty: none (Kild)."},
+			Field{Name: "country", Kild: "@country", Label: true, Doc: "Two-letter country code from the router's GeoIP database; empty: unknown (Kild)."},
 			Field{Name: "trace_id", Kild: "@trace_id", Label: true, Doc: "The request's trace (Kild)."},
 			Field{Name: "route_id", Kild: "@route_id", Label: true, Doc: "The route that matched (Kild)."},
 			Field{Name: "rule_id", Kild: "@rule_id", Label: true, Doc: "The router rule that answered, if any (Kild)."},

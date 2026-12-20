@@ -558,6 +558,306 @@ export type AnalysisSpec = {
     threshold?: number;
 };
 
+export type AnalyticsConfig = {
+    /**
+     * Requests matching any of these are counted even when an exclude rule or preset matches.
+     */
+    alwaysCount?: Array<AnalyticsRule> | null;
+    /**
+     * all-except-excluded (default) counts everything the exclude list does not match; only-allowlisted counts only what always-count matches.
+     */
+    count?: 'all-except-excluded' | 'only-allowlisted' | '';
+    /**
+     * Requests matching any of these are not counted.
+     */
+    exclude?: Array<AnalyticsRule> | null;
+    /**
+     * Stop counting this service (stored rollups stay).
+     */
+    off?: boolean;
+    /**
+     * Presets that exclude. Absent: analytics.filters.default_presets; an empty list: none.
+     */
+    presets?: Array<AnalyticsPresetRef> | null;
+};
+
+export type AnalyticsCount = {
+    key: string;
+    n: number;
+    /**
+     * Filtered breakdown: what the key is, in words.
+     */
+    name?: string;
+};
+
+export type AnalyticsPoint = {
+    filtered: number;
+    requests: number;
+    t: string;
+    visitors: number;
+};
+
+export type AnalyticsPreset = {
+    /**
+     * On in analytics.filters.default_presets' default.
+     */
+    default: boolean;
+    description: string;
+    /**
+     * Also matches a request with no user agent.
+     */
+    emptyUserAgent?: boolean;
+    /**
+     * Whole user agents matched case-insensitively.
+     */
+    exact?: Array<string> | null;
+    id: string;
+    name: string;
+    /**
+     * Address ranges (CIDR).
+     */
+    ranges?: Array<string> | null;
+    /**
+     * Substrings matched case-insensitively.
+     */
+    userAgents?: Array<string> | null;
+    version: string;
+};
+
+export type AnalyticsPresetRef = {
+    id: string;
+    /**
+     * Empty: always today's version.
+     */
+    version?: string;
+};
+
+export type AnalyticsPresetUpdate = {
+    added: Array<string> | null;
+    from: string;
+    id: string;
+    removed: Array<string> | null;
+    to: string;
+};
+
+export type AnalyticsPresetsOut = {
+    /**
+     * analytics.filters.default_presets, for the project when one is given.
+     */
+    defaults: Array<string> | null;
+    presets: Array<AnalyticsPreset> | null;
+    /**
+     * The caller's address as Kild sees it (for "Exclude my visits").
+     */
+    yourAddress?: string;
+};
+
+export type AnalyticsPreview = {
+    /**
+     * Every line of the window was read (else analytics.preview.max_lines stopped it, newest first).
+     */
+    complete: boolean;
+    /**
+     * What the applied filters keep out.
+     */
+    current: AnalyticsShare;
+    from: string;
+    /**
+     * Access lines read.
+     */
+    lines: number;
+    /**
+     * What the given filters would keep out.
+     */
+    proposed: AnalyticsShare;
+    to: string;
+};
+
+export type AnalyticsPreviewInBody = {
+    /**
+     * The filters to preview.
+     */
+    config: AnalyticsConfig;
+};
+
+export type AnalyticsRecountState = {
+    by?: string;
+    /**
+     * The next hour to rewrite; an interrupted recount resumes here.
+     */
+    cursor: string;
+    /**
+     * Hours rewritten.
+     */
+    done: number;
+    error?: string;
+    finished?: string;
+    /**
+     * The first hour rewritten: the oldest the raw logs still hold.
+     */
+    from: string;
+    started: string;
+    state: 'running' | 'done' | 'failed';
+    total: number;
+    /**
+     * The hour the recount began in, not rewritten: it is still being counted live.
+     */
+    until: string;
+};
+
+export type AnalyticsRule = {
+    kind: 'ua' | 'ua-exact' | 'ua-regex' | 'ip' | 'cidr' | 'asn';
+    /**
+     * Why it is there, shown next to it.
+     */
+    note?: string;
+    value: string;
+};
+
+export type AnalyticsShare = {
+    by: Array<AnalyticsCount> | null;
+    filtered: number;
+    /**
+     * 0 to 1.
+     */
+    share: number;
+};
+
+export type AnalyticsStats = {
+    /**
+     * Lines dropped because the buffer (analytics.ingest.buffer) was full: not counted.
+     */
+    dropped: number;
+    queued: number;
+    /**
+     * Access lines offered since the server started.
+     */
+    seen: number;
+};
+
+export type AnalyticsStatus = {
+    /**
+     * A GeoIP ASN database is in use (ASN rules match only then).
+     */
+    asnDb: boolean;
+    /**
+     * A GeoIP country database is in use.
+     */
+    countryDb: boolean;
+    /**
+     * The service has no presets of its own: analytics.filters.default_presets apply.
+     */
+    defaulted: boolean;
+    /**
+     * count is only-allowlisted and always count is empty: nothing counts.
+     */
+    emptyAllowlist: boolean;
+    flushEverySeconds: number;
+    /**
+     * Presets this service holds at an older version: what moving to today's adds and removes.
+     */
+    presetUpdates: Array<AnalyticsPresetUpdate> | null;
+    /**
+     * The presets in effect.
+     */
+    presets: Array<AnalyticsPresetRef> | null;
+    stats: AnalyticsStats;
+    /**
+     * ASN rules are set but no ASN database is: they match nothing.
+     */
+    unusedAsnRules: boolean;
+};
+
+export type AnalyticsTestInBody = {
+    address?: string;
+    /**
+     * Filters to try (the editor's draft). Absent: the applied ones.
+     */
+    config?: AnalyticsConfig;
+    userAgent?: string;
+};
+
+export type AnalyticsTestResult = {
+    /**
+     * The address as read; empty when none or unreadable.
+     */
+    address?: string;
+    asn?: number;
+    /**
+     * The preset id or rule that decided; empty: nothing matched, so it counts.
+     */
+    by?: string;
+    byName?: string;
+    counted: boolean;
+    country?: string;
+    /**
+     * Where the deciding entry is.
+     */
+    list?: 'exclude' | 'alwaysCount' | 'mode' | '';
+    why: string;
+};
+
+export type AnalyticsTotals = {
+    bytesOut: number;
+    /**
+     * Share of counted requests answered 5xx, 0 to 1.
+     */
+    errorShare: number;
+    /**
+     * Requests the counting filters kept out.
+     */
+    filtered: number;
+    p50Ms: number;
+    p95Ms: number;
+    requests: number;
+    status4xx: number;
+    status5xx: number;
+    /**
+     * Estimated: the sum of daily distinct visitors (a visitor on two days counts twice).
+     */
+    visitors: number;
+};
+
+export type AnalyticsView = {
+    /**
+     * The applied config.analytics (empty: the defaults).
+     */
+    config: AnalyticsConfig;
+    countries: Array<AnalyticsCount> | null;
+    /**
+     * analytics.enabled for this project.
+     */
+    enabled: boolean;
+    /**
+     * Kept-out requests by preset or rule.
+     */
+    filtered: Array<AnalyticsCount> | null;
+    from: string;
+    /**
+     * Without a country database: how to get one.
+     */
+    geoipFix?: string;
+    paths: Array<AnalyticsCount> | null;
+    /**
+     * The same length of time just before, for the tiles' changes.
+     */
+    previous: AnalyticsTotals;
+    recount?: AnalyticsRecountState;
+    referrers: Array<AnalyticsCount> | null;
+    retentionDays: number;
+    series: Array<AnalyticsPoint> | null;
+    /**
+     * The oldest hour stored for this service.
+     */
+    since?: string;
+    status: AnalyticsStatus;
+    statuses: Array<AnalyticsCount> | null;
+    step: 'hour' | 'day';
+    to: string;
+    totals: AnalyticsTotals;
+    userAgents: Array<AnalyticsCount> | null;
+};
+
 export type AppliedDomain = {
     /**
      * Hostname; a wildcard custom domain keeps its *. prefix.
@@ -1041,6 +1341,10 @@ export type BotPreset = {
      * Substrings matched case-insensitively.
      */
     userAgents: Array<string> | null;
+    /**
+     * Set on entries of History only: the bundle version this list had.
+     */
+    version?: string;
 };
 
 export type BranchDatabase = {
@@ -15909,6 +16213,36 @@ export type GetAiStatusResponses = {
 
 export type GetAiStatusResponse = GetAiStatusResponses[keyof GetAiStatusResponses];
 
+export type ListAnalyticsPresetsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * A project id: its defaults.
+         */
+        project?: string;
+    };
+    url: '/v1/analytics/presets';
+};
+
+export type ListAnalyticsPresetsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListAnalyticsPresetsError = ListAnalyticsPresetsErrors[keyof ListAnalyticsPresetsErrors];
+
+export type ListAnalyticsPresetsResponses = {
+    /**
+     * OK
+     */
+    200: AnalyticsPresetsOut;
+};
+
+export type ListAnalyticsPresetsResponse = ListAnalyticsPresetsResponses[keyof ListAnalyticsPresetsResponses];
+
 export type GetAssistantApprovalData = {
     body?: never;
     path: {
@@ -30456,6 +30790,137 @@ export type SignOutAllResponses = {
 };
 
 export type SignOutAllResponse = SignOutAllResponses[keyof SignOutAllResponses];
+
+export type GetServiceAnalyticsData = {
+    body?: never;
+    path: {
+        /**
+         * Service (resource) id.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * The period up to now. Ignored when from and to are set.
+         */
+        range?: '24h' | '7d' | '30d' | '90d' | '12m' | '';
+        /**
+         * Start (RFC 3339), rounded down to the hour.
+         */
+        from?: string;
+        /**
+         * End (RFC 3339, exclusive), rounded up to the hour.
+         */
+        to?: string;
+        /**
+         * Minutes east of UTC: day steps start at your local midnight.
+         */
+        tz?: number;
+    };
+    url: '/v1/services/{id}/analytics';
+};
+
+export type GetServiceAnalyticsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetServiceAnalyticsError = GetServiceAnalyticsErrors[keyof GetServiceAnalyticsErrors];
+
+export type GetServiceAnalyticsResponses = {
+    /**
+     * OK
+     */
+    200: AnalyticsView;
+};
+
+export type GetServiceAnalyticsResponse = GetServiceAnalyticsResponses[keyof GetServiceAnalyticsResponses];
+
+export type PreviewServiceAnalyticsData = {
+    body: AnalyticsPreviewInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/services/{id}/analytics/preview';
+};
+
+export type PreviewServiceAnalyticsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PreviewServiceAnalyticsError = PreviewServiceAnalyticsErrors[keyof PreviewServiceAnalyticsErrors];
+
+export type PreviewServiceAnalyticsResponses = {
+    /**
+     * OK
+     */
+    200: AnalyticsPreview;
+};
+
+export type PreviewServiceAnalyticsResponse = PreviewServiceAnalyticsResponses[keyof PreviewServiceAnalyticsResponses];
+
+export type RecountServiceAnalyticsData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/services/{id}/analytics/recount';
+};
+
+export type RecountServiceAnalyticsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RecountServiceAnalyticsError = RecountServiceAnalyticsErrors[keyof RecountServiceAnalyticsErrors];
+
+export type RecountServiceAnalyticsResponses = {
+    /**
+     * OK
+     */
+    200: AnalyticsRecountState;
+};
+
+export type RecountServiceAnalyticsResponse = RecountServiceAnalyticsResponses[keyof RecountServiceAnalyticsResponses];
+
+export type TestServiceAnalyticsData = {
+    body: AnalyticsTestInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/services/{id}/analytics/test';
+};
+
+export type TestServiceAnalyticsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TestServiceAnalyticsError = TestServiceAnalyticsErrors[keyof TestServiceAnalyticsErrors];
+
+export type TestServiceAnalyticsResponses = {
+    /**
+     * OK
+     */
+    200: AnalyticsTestResult;
+};
+
+export type TestServiceAnalyticsResponse = TestServiceAnalyticsResponses[keyof TestServiceAnalyticsResponses];
 
 export type SignOutData = {
     body?: never;

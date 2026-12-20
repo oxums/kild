@@ -32,8 +32,9 @@ func (s *Server) register() {
 	s.registerEnvsProtection() // change requests for protected environments (ops_envs_protection.go)
 	s.registerPreviews()       // PR environments (ops_previews.go); after registerBuild
 	s.registerGates()          // deploy gates (ops_gates.go); after registerPreviews
-	s.registerScan()           // image scanning (ops_scan.go); after registerGates
 	s.registerRelease()        // blue-green and canary releases (ops_release.go, D196)
+	s.registerScan()           // image scanning (ops_scan.go); after registerGates
+	s.registerAnalytics()      // router analytics (ops_analytics.go, D202)
 	s.registerLogs()
 	s.registerConfig()
 	s.registerComponents()

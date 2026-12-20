@@ -530,13 +530,22 @@ func accessLine(e *ingressv1.AccessLogEntry, router string) Line {
 		"upstream_ms": u(uint64(e.UpstreamMs)), "bytes_in": u(e.BytesIn), "bytes_out": u(e.BytesOut), "route_id": e.RouteId,
 		"status_class": statusClass(u(uint64(e.Status))), // queries group by it (http_status_class, D155)
 	}
-	for k, v := range map[string]string{"remote_addr": e.RemoteAddr, "user_agent": e.UserAgent, "trace_id": e.TraceId, "rule_id": e.RuleId, "query": q, "ingress": router} { // rule_id: router rules (core/router)
+	for k, v := range map[string]string{"remote_addr": e.RemoteAddr, "user_agent": e.UserAgent, "trace_id": e.TraceId, "rule_id": e.RuleId, "query": q, "ingress": router, "referer": scrubURL(e.Referer), "country": e.Country} { // rule_id: router rules (core/router); referer, country: analytics (D202)
 		if v != "" {
 			attrs[k] = v
 		}
 	}
 	return Line{Time: time.UnixMilli(e.TimeMs), Stream: "http", Level: level, Attrs: attrs,
 		Text: fmt.Sprintf("%s %s%s %d %dms %s", e.Method, e.Host, target, e.Status, e.DurationMs, humanBytes(e.BytesOut))}
+}
+
+// scrubURL redacts credential values in a URL's query (a Referer can carry
+// another site's tokens).
+func scrubURL(u string) string {
+	if base, q, ok := strings.Cut(u, "?"); ok {
+		return base + "?" + ScrubQuery(q)
+	}
+	return u
 }
 
 func humanBytes(n uint64) string {

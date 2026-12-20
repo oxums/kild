@@ -192,7 +192,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 }
 
 func parseLog(line []byte) *ingressv1.AccessLogEntry {
-	var l struct{ T, Route, Host, Method, Path, Status, In, Out, Dur, Up, IP, UA, Rule, Rid string }
+	var l struct{ T, Route, Host, Method, Path, Status, In, Out, Dur, Up, IP, UA, Ref, Rule, Rid string }
 	if json.Unmarshal(line, &l) != nil {
 		return nil
 	}
@@ -210,5 +210,5 @@ func parseLog(line []byte) *ingressv1.AccessLogEntry {
 	t, _ := strconv.ParseFloat(l.T, 64)
 	return &ingressv1.AccessLogEntry{TimeMs: int64(t * 1000), RouteId: id, Method: l.Method, Host: l.Host, Path: l.Path,
 		Status: uint32(u(l.Status)), BytesIn: u(l.In), BytesOut: u(l.Out), DurationMs: uint32(u(l.Dur)), UpstreamMs: uint32(u(l.Up)),
-		RemoteAddr: l.IP, UserAgent: dash(l.UA), RuleId: dash(l.Rule), TraceId: dash(l.Rid)}
+		RemoteAddr: l.IP, UserAgent: dash(l.UA), Referer: dash(l.Ref), RuleId: dash(l.Rule), TraceId: dash(l.Rid)}
 }

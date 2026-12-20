@@ -62,6 +62,7 @@ resources:
                 up: "%RESP(X-ENVOY-UPSTREAM-SERVICE-TIME)%"
                 ip: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
                 ua: "%REQ(USER-AGENT)%"
+                ref: "%REQ(REFERER)%"
                 rule: "%RESP(X-KILD-RULE)%"
                 rid: "%REQ(X-REQUEST-ID)%"
         http_filters:

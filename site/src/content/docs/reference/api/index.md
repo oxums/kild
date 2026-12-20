@@ -35,6 +35,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Access](/reference/api/access/) | 11 |
 | [Activity](/reference/api/activity/) | 1 |
 | [Admin](/reference/api/admin/) | 2 |
+| [Analytics](/reference/api/analytics/) | 5 |
 | [Assistant](/reference/api/assistant/) | 15 |
 | [Audit](/reference/api/audit/) | 3 |
 | [Auth](/reference/api/auth/) | 10 |
@@ -104,4 +105,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Webhooks](/reference/api/webhooks/) | 16 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
 
-594 operations in all.
+599 operations in all.

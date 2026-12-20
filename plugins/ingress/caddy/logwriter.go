@@ -119,6 +119,9 @@ func (r *router) parseAccess(line []byte) *ingressv1.AccessLogEntry {
 	if ua := a.Request.Headers["User-Agent"]; len(ua) > 0 {
 		e.UserAgent = ua[0]
 	}
+	if ref := a.Request.Headers["Referer"]; len(ref) > 0 {
+		e.Referer = ref[0]
+	}
 	switch v := a.UpstreamMs.(type) {
 	case float64:
 		e.UpstreamMs = uint32(v)

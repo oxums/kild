@@ -92,7 +92,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 
 // parseLog reads one line of the "kild" log_format.
 func parseLog(line []byte) *ingressv1.AccessLogEntry {
-	var l struct{ T, Route, Host, Method, Path, Status, In, Out, Dur, Up, Addr, IP, UA, Rule, Rid string }
+	var l struct{ T, Route, Host, Method, Path, Status, In, Out, Dur, Up, Addr, IP, UA, Ref, Rule, Rid string }
 	if json.Unmarshal(line, &l) != nil || l.Route == "" || l.Route == "-" {
 		return nil
 	}
@@ -104,5 +104,5 @@ func parseLog(line []byte) *ingressv1.AccessLogEntry {
 	u := func(s string) uint64 { v, _ := strconv.ParseUint(s, 10, 64); return v }
 	return &ingressv1.AccessLogEntry{TimeMs: int64(f(l.T) * 1000), RouteId: l.Route, Method: l.Method, Host: l.Host, Path: l.Path,
 		Status: uint32(u(l.Status)), BytesIn: u(l.In), BytesOut: u(l.Out), DurationMs: uint32(f(l.Dur) * 1000), UpstreamMs: uint32(f(l.Up) * 1000),
-		RemoteAddr: l.IP, UserAgent: l.UA, RuleId: l.Rule, TraceId: l.Rid}
+		RemoteAddr: l.IP, UserAgent: l.UA, Referer: l.Ref, RuleId: l.Rule, TraceId: l.Rid}
 }

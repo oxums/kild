@@ -138,12 +138,13 @@ type Server struct {
 	runops  *runopsState    // cron monitoring, memory policy (ops_cronmon.go, ops_memory.go)
 	edge    *edge.Service   // router rules, pages, maintenance, uploaded certificates (ops_router.go, ops_certs.go)
 	gate    *gateState      // challenge providers, clearance keys, GeoIP (ops_gate.go)
+	svcAcc  *accessState    // access policies and share links (ops_access.go, ops_share.go, D199)
 	vols    volUsageCache   // measured volume usage (volume_usage.go)
 
 	previews *previews.Manager // PR environments (ops_previews.go)
 	gates    *gates.Gates      // deploy gates: approvals, windows, schedules, dependencies (ops_gates.go)
 	scan     *scanState        // image scanning and base image watch (ops_scan.go, D203, D204)
-	svcAcc   *accessState      // access policies and share links (ops_access.go, ops_share.go, D199)
+	an       *analyticsState   // router analytics and per-project data files (ops_analytics.go, D202)
 	egress   *egress.Service   // egress policy, address check and accounting (ops_egress.go, D89)
 	src      *sourcesState     // GitHub repository cache, shared with repoGate (ops_sources.go, ops_envs_sources.go)
 
@@ -261,13 +262,14 @@ func (s *Server) Start(ctx context.Context) {
 	s.startEnvLife(ctx)   // envlife: schedule and lifetime tick (ops_envs_life_init.go)
 	s.gates.Start(ctx)    // re-checks waiting deployments (ops_gates.go)
 	s.startScan(ctx)      // scanner tools, daily re-check (ops_scan.go)
-	s.startSvcAccess(ctx) // share links' expiry (ops_access.go, D199)
+	s.startAnalytics(ctx) // counting and flushing (ops_analytics.go, D202)
 	s.startCache(ctx)
 	s.startObsP2(ctx)
 	s.startStorage(ctx)    // bucket reconcile and grace-period erase (ops_buckets.go)
 	s.startData(ctx)       // database sizes and quota (ops_dbsize.go)
 	s.startRunops(ctx)     // cron ping cleanup, host memory pressure (ops_cronmon.go)
 	s.startRouter(ctx)     // uploaded certificate expiry warnings (ops_router.go)
+	s.startSvcAccess(ctx)  // share links' expiry (ops_access.go, D199)
 	s.startEgress(ctx)     // egress accounting (ops_egress.go, D89)
 	s.startStatusPage(ctx) // status page uptime recorder (ops_status_uptime.go, D188)
 	s.startSandboxes()     // sandbox timeouts (ops_sandbox.go, D90)
@@ -473,7 +475,7 @@ func schemaNamer(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
-	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP"}[path.Base(t.PkgPath())]
+	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics"}[path.Base(t.PkgPath())]
 	if prefix != "" && !strings.HasPrefix(name, prefix) {
 		name = prefix + name
 	}

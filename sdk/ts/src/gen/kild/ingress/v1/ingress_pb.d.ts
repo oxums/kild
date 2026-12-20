@@ -1492,6 +1492,13 @@ export declare type AccessLogEntry = Message<"kild.ingress.v1.AccessLogEntry"> &
   ruleId: string;
 
   /**
+   * the Referer request header as sent; empty: none (analytics, D202)
+   *
+   * @generated from field: string referer = 17;
+   */
+  referer: string;
+
+  /**
    * two-letter code from the gate's GeoIP database; empty: unknown
    *
    * @generated from field: string country = 18;

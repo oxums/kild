@@ -699,6 +699,48 @@
   },
   "service": {
     "properties": {
+      "analytics": {
+        "description": "Which requests count in analytics: presets that keep known bots out, an exclude list and an always-count list (D38).",
+        "properties": {
+          "alwaysCount": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "count": {
+            "enum": [
+              "all-except-excluded",
+              "only-allowlisted"
+            ],
+            "type": "string"
+          },
+          "exclude": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "off": {
+            "type": "boolean"
+          },
+          "presets": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "title": "Analytics",
+        "type": "object",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "docs": "20-service-settings.md#analytics",
+          "group": "Networking",
+          "order": 9,
+          "widget": "analytics"
+        }
+      },
       "architecture": {
         "default": "default",
         "enum": [

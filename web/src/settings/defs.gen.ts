@@ -30,6 +30,9 @@ export interface SettingValues {
   "ui.add.width": number;
   "ui.ai.health_interval": number;
   "ui.ai.spend_top_users": number;
+  "ui.analytics.chart_height": number;
+  "ui.analytics.default_range": "24h" | "7d" | "30d" | "90d" | "12m";
+  "ui.analytics.show_filtered": boolean;
   "ui.assistant.attachments.image_max_px": number;
   "ui.assistant.attachments.image_quality": number;
   "ui.assistant.enter_sends": boolean;
@@ -188,12 +191,14 @@ export interface SettingValues {
   "ui.color.crashed": string;
   "ui.color.disk_read": string;
   "ui.color.disk_write": string;
+  "ui.color.filtered": string;
   "ui.color.invocation_errors": string;
   "ui.color.invocations": string;
   "ui.color.live": string;
   "ui.color.net_in": string;
   "ui.color.net_out": string;
   "ui.color.old": string;
+  "ui.color.pageviews": string;
   "ui.color.paused": string;
   "ui.color.queued": string;
   "ui.color.ram": string;
@@ -202,6 +207,7 @@ export interface SettingValues {
   "ui.color.selected": string;
   "ui.color.staged": string;
   "ui.color.storage": string;
+  "ui.color.visitors": string;
   "ui.components.agent_poll": number;
   "ui.components.usage_preview": number;
   "ui.danger.skip_confirm": boolean;
@@ -939,6 +945,51 @@ export const settingDefs: readonly SettingDef[] = [
     "max": 100,
     "client": true,
     "advanced": true
+  },
+  {
+    "key": "ui.analytics.chart_height",
+    "kind": "int",
+    "default": 160,
+    "title": "Analytics chart height",
+    "group": "ui.analytics",
+    "scopes": [
+      "user"
+    ],
+    "min": 80,
+    "max": 480,
+    "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.analytics.default_range",
+    "kind": "enum",
+    "default": "7d",
+    "title": "Default analytics range",
+    "description": "The period the Analytics tab opens on.",
+    "group": "ui.analytics",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "24h",
+      "7d",
+      "30d",
+      "90d",
+      "12m"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.analytics.show_filtered",
+    "kind": "bool",
+    "default": false,
+    "title": "Show filtered requests",
+    "description": "Draw the requests the counting filters kept out (bots and your own checks) on the Analytics chart.",
+    "group": "ui.analytics",
+    "scopes": [
+      "user"
+    ],
+    "client": true
   },
   {
     "key": "ui.assistant.attachments.image_max_px",
@@ -3328,6 +3379,18 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.color.filtered",
+    "kind": "color",
+    "default": "#8b8b90",
+    "title": "Filtered requests",
+    "description": "Analytics charts: what the counting filters kept out.",
+    "group": "ui.color",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
     "key": "ui.color.invocation_errors",
     "kind": "color",
     "default": "#f26b6b",
@@ -3389,6 +3452,18 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "color",
     "default": "#8b8b90",
     "title": "Old / inactive",
+    "group": "ui.color",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.color.pageviews",
+    "kind": "color",
+    "default": "#5ec8d8",
+    "title": "Requests (analytics)",
+    "description": "Analytics charts: counted requests.",
     "group": "ui.color",
     "scopes": [
       "user"
@@ -3483,6 +3558,18 @@ export const settingDefs: readonly SettingDef[] = [
     "default": "#a372f6",
     "title": "Stored data",
     "description": "Total data stored, on bucket cards and charts.",
+    "group": "ui.color",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.color.visitors",
+    "kind": "color",
+    "default": "#4d94f5",
+    "title": "Visitors",
+    "description": "Analytics charts.",
     "group": "ui.color",
     "scopes": [
       "user"

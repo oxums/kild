@@ -2735,6 +2735,7 @@ type AccessLogEntry struct {
 	RemoteAddr   string                 `protobuf:"bytes,14,opt,name=remote_addr,json=remoteAddr,proto3" json:"remote_addr,omitempty"`
 	UserAgent    string                 `protobuf:"bytes,15,opt,name=user_agent,json=userAgent,proto3" json:"user_agent,omitempty"`
 	RuleId       string                 `protobuf:"bytes,16,opt,name=rule_id,json=ruleId,proto3" json:"rule_id,omitempty"` // the router rule that decided (terminal), if any
+	Referer      string                 `protobuf:"bytes,17,opt,name=referer,proto3" json:"referer,omitempty"`             // the Referer request header as sent; empty: none (analytics, D202)
 	Country      string                 `protobuf:"bytes,18,opt,name=country,proto3" json:"country,omitempty"`             // two-letter code from the gate's GeoIP database; empty: unknown
 	// What the gate did: rate_limited, delayed, challenged, cleared, denied,
 	// waf. Empty: nothing.
@@ -2881,6 +2882,13 @@ func (x *AccessLogEntry) GetUserAgent() string {
 func (x *AccessLogEntry) GetRuleId() string {
 	if x != nil {
 		return x.RuleId
+	}
+	return ""
+}
+
+func (x *AccessLogEntry) GetReferer() string {
+	if x != nil {
+		return x.Referer
 	}
 	return ""
 }
@@ -3180,7 +3188,7 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\x04host\x18\a \x01(\tR\x04host\"H\n" +
 	"\x11AccessLogsRequest\x12\x16\n" +
 	"\x06follow\x18\x01 \x01(\bR\x06follow\x12\x1b\n" +
-	"\troute_ids\x18\x02 \x03(\tR\brouteIds\"\xf7\x03\n" +
+	"\troute_ids\x18\x02 \x03(\tR\brouteIds\"\x91\x04\n" +
 	"\x0eAccessLogEntry\x12\x17\n" +
 	"\atime_ms\x18\x01 \x01(\x03R\x06timeMs\x12\x19\n" +
 	"\broute_id\x18\x02 \x01(\tR\arouteId\x12#\n" +
@@ -3203,6 +3211,7 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\n" +
 	"user_agent\x18\x0f \x01(\tR\tuserAgent\x12\x17\n" +
 	"\arule_id\x18\x10 \x01(\tR\x06ruleId\x12\x18\n" +
+	"\areferer\x18\x11 \x01(\tR\areferer\x12\x18\n" +
 	"\acountry\x18\x12 \x01(\tR\acountry\x12\x12\n" +
 	"\x04gate\x18\x13 \x01(\tR\x04gate\"O\n" +
 	"\x12AccessLogsResponse\x129\n" +

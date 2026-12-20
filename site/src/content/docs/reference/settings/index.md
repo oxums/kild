@@ -14,6 +14,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`access`](/reference/settings/access/) | 10 |
 | [`agent`](/reference/settings/agent/) | 12 |
 | [`ai`](/reference/settings/ai/) | 27 |
+| [`analytics`](/reference/settings/analytics/) | 20 |
 | [`api`](/reference/settings/api/) | 11 |
 | [`assistant`](/reference/settings/assistant/) | 34 |
 | [`audit`](/reference/settings/audit/) | 4 |
@@ -56,6 +57,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`notify`](/reference/settings/notify/) | 23 |
 | [`outbound`](/reference/settings/outbound/) | 4 |
 | [`previews`](/reference/settings/previews/) | 11 |
+| [`projdb`](/reference/settings/projdb/) | 4 |
 | [`queue`](/reference/settings/queue/) | 7 |
 | [`quota`](/reference/settings/quota/) | 18 |
 | [`registry`](/reference/settings/registry/) | 24 |
@@ -81,7 +83,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`toolcache`](/reference/settings/toolcache/) | 26 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 554 |
+| [`ui`](/reference/settings/ui/) | 560 |
 | [`update`](/reference/settings/update/) | 22 |
 | [`updates`](/reference/settings/updates/) | 2 |
 | [`vars`](/reference/settings/vars/) | 1 |

@@ -12,7 +12,7 @@ error_log stderr warn;
 events { worker_connections 4096; }
 
 http {
-  log_format kild escape=json '{"t":"$msec","route":"$kild_route","host":"$host","method":"$request_method","path":"$request_uri","status":"$status","in":"$request_length","out":"$bytes_sent","dur":"$request_time","up":"$upstream_response_time","addr":"$upstream_addr","ip":"$remote_addr","ua":"$http_user_agent","rule":"$upstream_http_x_kild_rule","rid":"$request_id"}';
+  log_format kild escape=json '{"t":"$msec","route":"$kild_route","host":"$host","method":"$request_method","path":"$request_uri","status":"$status","in":"$request_length","out":"$bytes_sent","dur":"$request_time","up":"$upstream_response_time","addr":"$upstream_addr","ip":"$remote_addr","ua":"$http_user_agent","ref":"$http_referer","rule":"$upstream_http_x_kild_rule","rid":"$request_id"}';
   access_log {{nq .AccessLog}} kild;
   server_names_hash_bucket_size 128;
   client_max_body_size 0;

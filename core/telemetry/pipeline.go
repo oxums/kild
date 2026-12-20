@@ -96,9 +96,12 @@ type Pipeline struct {
 	req     requests
 	// Tap sees every record queued (after rate limiting), for exporters
 	// (core/otlp). It must not block. Set before Run.
-	Tap   Tap
-	stats PipelineStats
-	wake  chan struct{}
+	Tap Tap
+	// Analytics sees every record before rate limiting (core/analytics,
+	// D202). It must not block. Set before Run.
+	Analytics func(*telemetryv1.LogRecord)
+	stats     PipelineStats
+	wake      chan struct{}
 }
 
 // NewPipeline builds a Pipeline; call Run to start sending.
@@ -151,6 +154,9 @@ func (p *Pipeline) Log(r *telemetryv1.LogRecord) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.observe(r) // every request counts, even one whose line is rate limited
+	if p.Analytics != nil {
+		p.Analytics(r)
+	}
 	if rate > 0 {
 		key := r.Labels[KeyService] + "/" + r.Labels[KeyReplica]
 		now := p.now()

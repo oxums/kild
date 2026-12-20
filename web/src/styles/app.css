@@ -63,6 +63,9 @@
   --color-cpu: var(--k-cpu, #4d94f5);
   --color-disk-read: var(--k-disk-read, #5ec8d8);
   --color-disk-write: var(--k-disk-write, #e879a6);
+  --color-visitors: var(--k-visitors, #4d94f5);
+  --color-pageviews: var(--k-pageviews, #5ec8d8);
+  --color-filtered: var(--k-filtered, #8b8b90);
 
   /* State colours. */
   --color-live: var(--k-live, #5ed37f);

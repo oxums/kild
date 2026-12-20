@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   Asterisk,
   Ban,
+  ChartNoAxesColumnIncreasing,
   Copy,
   Eye,
   FileText,
@@ -112,6 +113,16 @@ registerActions([
   // ---- panel ----
   ...tabActions,
   // shortcut: no Alt+N slot (ui.shortcuts.panel_tab_1..5 are taken; a panel_tab_6 needs a Go config key). Palette only.
+  {
+    id: "panel.tab.analytics",
+    title: "Show analytics",
+    group: "Panel",
+    icon: ChartNoAxesColumnIncreasing,
+    keywords: ["visitors", "pageviews", "traffic", "referrers", "bots", "filters", "countries"],
+    when: () => !!getPanel(),
+    disabled: () => noPanel(),
+    run: () => getPanel()?.setTab("analytics"),
+  },
   {
     id: "panel.tab.files",
     title: "Show files",

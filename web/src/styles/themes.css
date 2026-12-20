@@ -48,6 +48,9 @@
   --color-cpu: color-mix(in oklab, var(--k-cpu, #4d94f5) var(--k-light-mix, 72%), black);
   --color-disk-read: color-mix(in oklab, var(--k-disk-read, #5ec8d8) var(--k-light-mix, 72%), black);
   --color-disk-write: color-mix(in oklab, var(--k-disk-write, #e879a6) var(--k-light-mix, 72%), black);
+  --color-visitors: color-mix(in oklab, var(--k-visitors, #4d94f5) var(--k-light-mix, 72%), black);
+  --color-pageviews: color-mix(in oklab, var(--k-pageviews, #5ec8d8) var(--k-light-mix, 72%), black);
+  --color-filtered: color-mix(in oklab, var(--k-filtered, #8b8b90) var(--k-light-mix, 72%), black);
   --color-live: color-mix(in oklab, var(--k-live, #5ed37f) var(--k-light-mix, 72%), black);
   --color-building: color-mix(in oklab, var(--k-building, #8f86f7) var(--k-light-mix, 72%), black);
   --color-crashed: color-mix(in oklab, var(--k-crashed, #f26b6b) var(--k-light-mix, 72%), black);
@@ -107,6 +110,9 @@
   --color-cpu: color-mix(in oklab, var(--k-cpu, #4d94f5) 70%, white);
   --color-disk-read: color-mix(in oklab, var(--k-disk-read, #5ec8d8) 70%, white);
   --color-disk-write: color-mix(in oklab, var(--k-disk-write, #e879a6) 70%, white);
+  --color-visitors: color-mix(in oklab, var(--k-visitors, #4d94f5) 70%, white);
+  --color-pageviews: color-mix(in oklab, var(--k-pageviews, #5ec8d8) 70%, white);
+  --color-filtered: color-mix(in oklab, var(--k-filtered, #8b8b90) 70%, white);
   --color-live: color-mix(in oklab, var(--k-live, #5ed37f) 70%, white);
   --color-building: color-mix(in oklab, var(--k-building, #8f86f7) 70%, white);
   --color-crashed: color-mix(in oklab, var(--k-crashed, #f26b6b) 70%, white);

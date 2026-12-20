@@ -43,6 +43,7 @@ import { StringList } from "./widgets/StringList";
 import { BytesSlider, RateSlider, Unit, UnitText, type Common } from "./widgets/units";
 import { Truncated } from "@/ui/tooltip";
 import { ReleaseField } from "@/release/ReleaseField";
+import { AnalyticsField } from "@/analytics/AnalyticsField";
 
 type Value = Record<string, unknown>;
 export interface TestResult {
@@ -320,6 +321,8 @@ function SchemaField({
     );
 
   if (spec.widget === "release") return <ReleaseField value={value} onChange={onChange} readOnly={readOnly} resourceId={context?.resourceId} />;
+
+  if (spec.widget === "analytics") return <AnalyticsField value={value} label={label} />;
 
   if (spec.widget === "json") return <JsonField id={id} spec={spec} label={label} hint={hint} error={error} value={value} readOnly={readOnly} onChange={onChange} onBlur={onBlur} />;
 

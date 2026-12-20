@@ -42,9 +42,11 @@ import { AccessTab } from "@/access/AccessTab";
 const ShellTab = lazy(() => import("@/shell-tab/ShellTab").then((m) => ({ default: m.ShellTab })));
 import { FolderOpen } from "lucide-react";
 import { FileCode2 } from "lucide-react";
+import { ChartNoAxesColumnIncreasing } from "lucide-react";
+import { AnalyticsTab } from "@/analytics/AnalyticsTab";
 const FunctionTab = lazy(() => import("@/functions/FunctionTab").then((m) => ({ default: m.FunctionTab })));
 
-type Tab = "deployments" | "data" | "cron" | "variables" | "files" | "router" | "access" | "metrics" | "shell" | "settings" | "code";
+type Tab = "deployments" | "data" | "cron" | "variables" | "files" | "router" | "access" | "metrics" | "analytics" | "shell" | "settings" | "code";
 
 const tabs = [
   { value: "deployments" as const, label: "Deployments", icon: GalleryVerticalEnd },
@@ -60,6 +62,8 @@ const tabs = [
   // Services only: who can open it, and its share links (web/src/access, D199).
   { value: "access" as const, label: "Access", icon: ShieldCheck },
   { value: "metrics" as const, label: "Metrics", icon: ChartSpline },
+  // Services only: visitors and requests the router counted, and the counting filters (web/src/analytics, D202).
+  { value: "analytics" as const, label: "Analytics", icon: ChartNoAxesColumnIncreasing },
   // Functions only, where Shell sits for the rest: the code editor, Deploy, Test, invocations and triggers (web/src/functions).
   { value: "code" as const, label: "Code", icon: FileCode2 },
   // Not for functions: an isolate has no shell to open.
@@ -70,7 +74,7 @@ const tabs = [
 const loaded = () => true;
 
 /** The tabs this resource shows: Cron runs only for a scheduled service. */
-const tabsOf = (r: Resource | undefined) => tabs.filter((t) => (t.value !== "cron" || isCron(r)) && (t.value !== "router" || r?.kind === "service") && (t.value !== "access" || r?.kind === "service") && (t.value !== "code" || r?.kind === "function") && (t.value !== "shell" || r?.kind !== "function")).flatMap(dataTab(r));
+const tabsOf = (r: Resource | undefined) => tabs.filter((t) => (t.value !== "cron" || isCron(r)) && (t.value !== "router" || r?.kind === "service") && (t.value !== "access" || r?.kind === "service") && (t.value !== "analytics" || r?.kind === "service") && (t.value !== "code" || r?.kind === "function") && (t.value !== "shell" || r?.kind !== "function")).flatMap(dataTab(r));
 /** Data: databases only, disabled with the reason until the first deploy. */
 const dataTab = (r: Resource | undefined) => (t: (typeof tabs)[number]): (Omit<(typeof tabs)[number], "disabled"> & { disabled?: string })[] =>
   t.value !== "data" ? [t] : r?.kind === "database" ? [{ ...t, disabled: r.status ? undefined : "Deploy it first" }] : [];
@@ -178,6 +182,7 @@ export function ServicePanel({
             )}
             {current === "router" && <RouterTab envId={envId} resource={r} />}
             {current === "access" && <AccessTab envId={envId} resource={r} />}
+            {current === "analytics" && <AnalyticsTab envId={envId} resource={r} />}
             {current === "metrics" && <MetricsTab resourceId={r.id} requests={r.kind === "service" || r.kind === "function"} />}
             {current === "settings" && <SettingsTab envId={envId} resource={r} />}
             {current === "code" && (

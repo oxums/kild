@@ -77,4 +77,5 @@ var Supported = map[string][]string{
 	"egress":     {"1.0"}, // D89
 	"function":   {"1.0"}, // P3 functions (f/*)
 	"ai":         {"1.0"}, // P3 model providers (ai/*, D105)
+	"dns":        {"1.0"}, // P3b DNS providers (dns/*, D201)
 }

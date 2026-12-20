@@ -1,0 +1,120 @@
+// UNSTABLE: may change without notice until Phase 3b freezes it.
+//
+// kild.dns.v1 (D201, docs/30-p3b-build.md "dns"): the dns/* contract. A
+// provider lists the zones its credentials reach and reads and writes records
+// in them. The core decides what to write (core/dns): ownership markers,
+// conflicts, drift and retries live there, never in a provider.
+//
+// Records follow libdns (https://pkg.go.dev/github.com/libdns/libdns): a name
+// relative to its zone ("@" for the apex, "www", "*.apps"), lower case and in
+// punycode; data as in a zone file without quotes or escapes (a TXT record's
+// text as it is, a CNAME target fully qualified with its trailing dot).
+//
+// Errors are connect errors whose message says what happened, why and the
+// fix: CodeUnauthenticated (the credentials are wrong), CodePermissionDenied
+// (they lack a permission, named in the message), CodeResourceExhausted (the
+// provider rate-limited us; a Retry-After header in the error metadata, in
+// seconds, when the provider said), CodeUnavailable (the provider could not
+// be reached), CodeNotFound (no such zone), CodeFailedPrecondition (the
+// request cannot work as configured, for example a TSIG clock skew).
+syntax = "proto3";
+
+package kild.dns.v1;
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/dns/v1;dnsv1";
+
+service DNSService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  // Asks the provider now whether the configured credentials work and what
+  // they reach. A failure is ok false with the reason, not an error.
+  rpc Validate(ValidateRequest) returns (ValidateResponse);
+  rpc ListZones(ListZonesRequest) returns (ListZonesResponse);
+  rpc ListRecords(ListRecordsRequest) returns (ListRecordsResponse);
+  // For every (name, type) in the request the zone ends up holding exactly
+  // the request's records of that name and type (libdns SetRecords); other
+  // names and types are untouched. Idempotent. Providers batch into as few
+  // calls as their API allows; a failure part way leaves the zone in a state
+  // the next call converges from.
+  rpc UpsertRecords(UpsertRecordsRequest) returns (UpsertRecordsResponse);
+  // Deletes the records that match: name and type always, data and ttl only
+  // when set (libdns DeleteRecords). Records that do not exist are ignored.
+  rpc DeleteRecords(DeleteRecordsRequest) returns (DeleteRecordsResponse);
+}
+
+message Capabilities {
+  string provider = 1; // "cloudflare", "route53", "hetzner", "digitalocean", "rfc2136", "fake"
+  repeated string record_types = 2; // what it can write: A, AAAA, CNAME, TXT, CAA…
+  // The record type that points a zone apex at a host name (CNAME
+  // flattening, ALIAS, ANAME); empty: none, the apex takes A and AAAA.
+  string apex_alias_type = 3;
+  bool proxied = 4; // Record.proxied means something here (Cloudflare)
+  uint32 min_ttl_seconds = 5; // lower TTLs are raised to it
+  uint32 max_batch = 6; // records per write call; 0: no limit
+  bool list_zones = 7; // ListZones asks the provider; false: the configured zones
+  bool atomic_batch = 8; // one UpsertRecords call is all or nothing
+  // The least the credentials need, in the provider's words, for the form
+  // and for errors: "Zone → DNS → Edit and Zone → Zone → Read".
+  string permissions = 9;
+}
+
+message Zone {
+  string name = 1; // "example.com", no trailing dot
+  string id = 2; // the provider's id, when it has one
+}
+
+message Record {
+  string name = 1; // relative to the zone: "@", "www", "*.apps", "_kild.www"
+  string type = 2; // upper case: A, AAAA, CNAME, TXT, CAA, ALIAS
+  string data = 3;
+  uint32 ttl_seconds = 4; // 0: the provider's default (on write), any (on delete)
+  bool proxied = 5; // Cloudflare's orange cloud
+}
+
+message GetCapabilitiesRequest {}
+
+message GetCapabilitiesResponse {
+  Capabilities capabilities = 1;
+}
+
+message ValidateRequest {}
+
+message ValidateResponse {
+  bool ok = 1;
+  string message = 2; // ok false: what failed, why, the fix (naming the permission)
+  repeated Zone zones = 3;
+}
+
+message ListZonesRequest {}
+
+message ListZonesResponse {
+  repeated Zone zones = 1;
+}
+
+message ListRecordsRequest {
+  string zone = 1;
+}
+
+message ListRecordsResponse {
+  repeated Record records = 1;
+}
+
+message UpsertRecordsRequest {
+  string zone = 1;
+  repeated Record records = 2;
+}
+
+message UpsertRecordsResponse {
+  repeated Record records = 1; // as written: TTLs after raising to the minimum
+  // Notes for the user: a TTL raised to the provider's minimum, a proxied
+  // flag the provider ignores.
+  repeated string notes = 2;
+}
+
+message DeleteRecordsRequest {
+  string zone = 1;
+  repeated Record records = 2;
+}
+
+message DeleteRecordsResponse {
+  repeated Record deleted = 1;
+}

@@ -26,6 +26,7 @@ import (
 	_ "github.com/lu2000luk/kild/plugins/buildcache/fake"
 	_ "github.com/lu2000luk/kild/plugins/builder/fake"
 	_ "github.com/lu2000luk/kild/plugins/container/fake"
+	_ "github.com/lu2000luk/kild/plugins/dns/fake"
 	_ "github.com/lu2000luk/kild/plugins/egress/fake"
 	_ "github.com/lu2000luk/kild/plugins/function/fake"
 	_ "github.com/lu2000luk/kild/plugins/ingress/fake"

@@ -10,7 +10,7 @@ Zero-dependency clients for the Kild queue data API (D207, D252) in Go, TypeScri
 
 ## Environment variables
 
-When the canvas connects a service to a queue named `orders`, Kild sets `ORDERS_QUEUE_URL` and `ORDERS_QUEUE_TOKEN` on that service. `fromEnv("orders")` reads them (the name is upper-cased and every non-alphanumeric character becomes `_`). With no name it reads `QUEUE_URL` and `QUEUE_TOKEN`. `QUEUE_TOKEN` may publish and consume; `QUEUE_PUBLISH_TOKEN` may only publish.
+When the canvas connects a service to a queue named `orders`, Kild sets `ORDERS_QUEUE_URL` and `ORDERS_QUEUE_TOKEN` on that service. `fromEnv("orders")` reads them, with the same rule Connect uses (D272, pinned by `sdk/envnames.json`): every run of characters other than ASCII letters and digits becomes one `_`, the rest is upper-cased, a trailing `_QUEUE` is dropped (so `orders_queue` and `jobs-queue` give `ORDERS_QUEUE_URL` and `JOBS_QUEUE_URL`), and a prefix that starts with a digit or with `KILD` gets `Q_` in front (`3d-renders` gives `Q_3D_RENDERS_QUEUE_URL`). With no name, or the name `queue`, it reads `QUEUE_URL` and `QUEUE_TOKEN`. `QUEUE_TOKEN` may publish and consume; `QUEUE_PUBLISH_TOKEN` may only publish.
 
 A missing variable raises an error that names it. Fix: connect the service to the queue on the canvas, then redeploy so the variable is injected. On Workers, pass your bindings as the `env` argument of the TypeScript `fromEnv`.
 

@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from kild_queue import Queue, QueueError, QueueNetworkError  # noqa: E402
+from kild_queue import Queue, QueueError, QueueNetworkError, env_names  # noqa: E402
 
 
 class Fake:
@@ -168,6 +168,14 @@ class FromEnvTests(unittest.TestCase):
         q = Queue.from_env("my-orders.v2", env={"MY_ORDERS_V2_QUEUE_URL": "http://x/q/", "MY_ORDERS_V2_QUEUE_TOKEN": "kdt_a"})
         self.assertEqual(q.url, "http://x/q")
         self.assertEqual(Queue.from_env(env={"QUEUE_URL": "http://y", "QUEUE_TOKEN": "t"}).url, "http://y")
+
+    def test_shared_rule(self):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "envnames.json")
+        with open(path, encoding="utf-8") as f:
+            cases = [c for c in json.load(f)["cases"] if c["kind"] == "queue"]
+        self.assertTrue(cases)
+        for c in cases:
+            self.assertEqual(env_names(c["name"]), {"url": c["url"], "token": c["token"]}, c["name"])
 
 
 class ConsumeTests(Base):

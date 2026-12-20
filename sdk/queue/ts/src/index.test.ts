@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { Queue, QueueError } from "./index";
+import { readFileSync } from "node:fs";
+import { Queue, QueueError, envNames } from "./index";
 
 type Rec = { method: string; path: string; headers: Headers; body: Uint8Array };
 
@@ -107,6 +108,12 @@ describe("fromEnv", () => {
     const q = Queue.fromEnv("my-orders.v2", {}, { MY_ORDERS_V2_QUEUE_URL: "http://x/q/", MY_ORDERS_V2_QUEUE_TOKEN: "kdt_a" });
     expect(q.url).toBe("http://x/q");
     expect(Queue.fromEnv(undefined, {}, { QUEUE_URL: "http://y", QUEUE_TOKEN: "t" }).url).toBe("http://y");
+  });
+  test("follows the shared rule in sdk/envnames.json", () => {
+    const v = JSON.parse(readFileSync(new URL("../../../envnames.json", import.meta.url), "utf8"));
+    const cases = v.cases.filter((c: any) => c.kind === "queue");
+    expect(cases.length).toBeGreaterThan(0);
+    for (const c of cases) expect([c.name, envNames(c.name)]).toEqual([c.name, { url: c.url, token: c.token }]);
   });
 });
 

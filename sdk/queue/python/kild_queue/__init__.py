@@ -15,6 +15,7 @@ import base64
 import json as _json
 import os
 import random
+import re
 import threading
 import time
 import urllib.error
@@ -111,8 +112,20 @@ class Message:
 
 
 def env_names(name: Optional[str] = None) -> Dict[str, str]:
-    """The variables from_env reads: "orders" gives ORDERS_QUEUE_URL and ORDERS_QUEUE_TOKEN."""
-    p = "".join(c if c.isascii() and c.isalnum() else "_" for c in name.upper()) + "_" if name else ""
+    """The variables from_env reads, the rule Connect uses (D272, pinned by sdk/envnames.json).
+
+    Every run of characters other than ASCII letters and digits becomes one "_", the rest is upper-cased,
+    a trailing "_QUEUE" is dropped, and a prefix that starts with a digit or with KILD gets "Q_" in front.
+    "orders" and "orders_queue" give ORDERS_QUEUE_URL and ORDERS_QUEUE_TOKEN; no name gives QUEUE_URL.
+    """
+    p = re.sub(r"[^A-Za-z0-9]+", "_", name or "").strip("_").upper()
+    if p == "QUEUE":
+        p = ""
+    elif p.endswith("_QUEUE"):
+        p = p[:-6]
+    if p[:1].isdigit() or p == "KILD" or p.startswith("KILD_"):
+        p = "Q_" + p
+    p = p + "_" if p else ""
     return {"url": p + "QUEUE_URL", "token": p + "QUEUE_TOKEN"}
 
 

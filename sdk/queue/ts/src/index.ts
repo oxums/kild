@@ -125,10 +125,19 @@ export class Message {
 
 export type Handler = (message: Message, ctx: { signal: AbortSignal }) => unknown | Promise<unknown>;
 
-/** The variable names fromEnv reads: "orders" gives ORDERS_QUEUE_URL and ORDERS_QUEUE_TOKEN. */
+/**
+ * The variable names fromEnv reads, the rule Connect uses (D272, pinned by sdk/envnames.json): every run of
+ * characters other than ASCII letters and digits becomes one "_", the rest is upper-cased, a trailing "_QUEUE"
+ * is dropped, and a prefix that starts with a digit or with KILD gets "Q_" in front. "orders" and
+ * "orders_queue" give ORDERS_QUEUE_URL and ORDERS_QUEUE_TOKEN; no name gives QUEUE_URL and QUEUE_TOKEN.
+ */
 export function envNames(name?: string): { url: string; token: string } {
-  const p = name ? name.toUpperCase().replace(/[^A-Z0-9]/g, "_") + "_" : "";
-  return { url: `${p}QUEUE_URL`, token: `${p}QUEUE_TOKEN` };
+  let p = (name ?? "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").toUpperCase();
+  if (p === "QUEUE") p = "";
+  else if (p.endsWith("_QUEUE")) p = p.slice(0, -6);
+  if (/^\d/.test(p) || p === "KILD" || p.startsWith("KILD_")) p = `Q_${p}`;
+  const n = (k: string) => (p ? `${p}_QUEUE_${k}` : `QUEUE_${k}`);
+  return { url: n("URL"), token: n("TOKEN") };
 }
 
 function defaultEnv(): Record<string, string | undefined> {

@@ -1,0 +1,35 @@
+{
+  "about": "The one naming rule for the variables Connect stages and an SDK's fromEnv reads (D272). The web app (web/src/lib/envnames.ts), sdk/queue and sdk/kv (Go, TypeScript, Python) all test against this file. prefix(name, kind): every run of characters other than ASCII letters and digits becomes one underscore; leading and trailing underscores go; the rest is upper-cased (ASCII only, so every language agrees); a trailing _<WORD> (QUEUE or KV) is dropped and a name that is just <WORD> gives no prefix; a prefix that starts with a digit, or is KILD or starts with KILD_, gets <SHORT>_ in front (Q for queues, KV for key-value). The variables are <prefix>_<WORD>_URL and <prefix>_<WORD>_TOKEN, or <WORD>_URL and <WORD>_TOKEN without a prefix.",
+  "kinds": {
+    "queue": { "word": "QUEUE", "short": "Q" },
+    "kv": { "word": "KV", "short": "KV" }
+  },
+  "cases": [
+    { "kind": "queue", "name": "", "prefix": "", "url": "QUEUE_URL", "token": "QUEUE_TOKEN" },
+    { "kind": "queue", "name": "queue", "prefix": "", "url": "QUEUE_URL", "token": "QUEUE_TOKEN" },
+    { "kind": "queue", "name": "orders", "prefix": "ORDERS", "url": "ORDERS_QUEUE_URL", "token": "ORDERS_QUEUE_TOKEN" },
+    { "kind": "queue", "name": "orders_queue", "prefix": "ORDERS", "url": "ORDERS_QUEUE_URL", "token": "ORDERS_QUEUE_TOKEN" },
+    { "kind": "queue", "name": "jobs-queue", "prefix": "JOBS", "url": "JOBS_QUEUE_URL", "token": "JOBS_QUEUE_TOKEN" },
+    { "kind": "queue", "name": "Mail out", "prefix": "MAIL_OUT", "url": "MAIL_OUT_QUEUE_URL", "token": "MAIL_OUT_QUEUE_TOKEN" },
+    { "kind": "queue", "name": "my-orders.v2", "prefix": "MY_ORDERS_V2", "url": "MY_ORDERS_V2_QUEUE_URL", "token": "MY_ORDERS_V2_QUEUE_TOKEN" },
+    { "kind": "queue", "name": "image resize--jobs", "prefix": "IMAGE_RESIZE_JOBS", "url": "IMAGE_RESIZE_JOBS_QUEUE_URL", "token": "IMAGE_RESIZE_JOBS_QUEUE_TOKEN" },
+    { "kind": "queue", "name": "  _orders_ ", "prefix": "ORDERS", "url": "ORDERS_QUEUE_URL", "token": "ORDERS_QUEUE_TOKEN" },
+    { "kind": "queue", "name": "3d-renders", "prefix": "Q_3D_RENDERS", "url": "Q_3D_RENDERS_QUEUE_URL", "token": "Q_3D_RENDERS_QUEUE_TOKEN" },
+    { "kind": "queue", "name": "kild", "prefix": "Q_KILD", "url": "Q_KILD_QUEUE_URL", "token": "Q_KILD_QUEUE_TOKEN" },
+    { "kind": "queue", "name": "kild events", "prefix": "Q_KILD_EVENTS", "url": "Q_KILD_EVENTS_QUEUE_URL", "token": "Q_KILD_EVENTS_QUEUE_TOKEN" },
+    { "kind": "queue", "name": "kildare", "prefix": "KILDARE", "url": "KILDARE_QUEUE_URL", "token": "KILDARE_QUEUE_TOKEN" },
+    { "kind": "queue", "name": "✉️", "prefix": "", "url": "QUEUE_URL", "token": "QUEUE_TOKEN" },
+    { "kind": "queue", "name": "café", "prefix": "CAF", "url": "CAF_QUEUE_URL", "token": "CAF_QUEUE_TOKEN" },
+    { "kind": "queue", "name": "straße", "prefix": "STRA_E", "url": "STRA_E_QUEUE_URL", "token": "STRA_E_QUEUE_TOKEN" },
+    { "kind": "queue", "name": "queue queue", "prefix": "QUEUE", "url": "QUEUE_QUEUE_URL", "token": "QUEUE_QUEUE_TOKEN" },
+    { "kind": "kv", "name": "", "prefix": "", "url": "KV_URL", "token": "KV_TOKEN" },
+    { "kind": "kv", "name": "kv", "prefix": "", "url": "KV_URL", "token": "KV_TOKEN" },
+    { "kind": "kv", "name": "sessions", "prefix": "SESSIONS", "url": "SESSIONS_KV_URL", "token": "SESSIONS_KV_TOKEN" },
+    { "kind": "kv", "name": "sessions_kv", "prefix": "SESSIONS", "url": "SESSIONS_KV_URL", "token": "SESSIONS_KV_TOKEN" },
+    { "kind": "kv", "name": "Feature cache", "prefix": "FEATURE_CACHE", "url": "FEATURE_CACHE_KV_URL", "token": "FEATURE_CACHE_KV_TOKEN" },
+    { "kind": "kv", "name": "cache.kv", "prefix": "CACHE", "url": "CACHE_KV_URL", "token": "CACHE_KV_TOKEN" },
+    { "kind": "kv", "name": "2fa codes", "prefix": "KV_2FA_CODES", "url": "KV_2FA_CODES_KV_URL", "token": "KV_2FA_CODES_KV_TOKEN" },
+    { "kind": "kv", "name": "KILD_state", "prefix": "KV_KILD_STATE", "url": "KV_KILD_STATE_KV_URL", "token": "KV_KILD_STATE_KV_TOKEN" },
+    { "kind": "kv", "name": "sessions queue", "prefix": "SESSIONS_QUEUE", "url": "SESSIONS_QUEUE_KV_URL", "token": "SESSIONS_QUEUE_KV_TOKEN" }
+  ]
+}

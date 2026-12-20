@@ -1,32 +1,19 @@
 // Pure queue logic: names, numbers, message bodies, paging and guards. No
 // React and no requests, so every rule here is pinned by logic.test.ts.
+import { envNames, envPrefix } from "@/lib/envnames";
 import type { MessagePage, QueueMessage, QueueSample, QueueView } from "./types";
 
 // ---- Connect to queue ----
 
-/**
- * The variable prefix for a queue: its name upper-cased with every run of
- * other characters as one "_" (core/api connectVars does the same), a
- * trailing "_QUEUE" dropped so "jobs-queue" gives JOBS_QUEUE_URL, not
- * JOBS_QUEUE_QUEUE_URL. A prefix that would start with a digit or with
- * KILD (reserved for Kild's own variables) gets "Q_" in front.
- */
+/** The variable prefix for a queue: the shared rule in lib/envnames.ts, so it matches the SDKs' fromEnv. */
 export function queuePrefix(name: string): string {
-  let p = name
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  if (p.endsWith("_QUEUE")) p = p.slice(0, -"_QUEUE".length);
-  else if (p === "QUEUE") p = "";
-  if (/^\d/.test(p) || p === "KILD" || p.startsWith("KILD_")) p = `Q_${p}`;
-  return p;
+  return envPrefix(name, "queue");
 }
 
 /** The two variables Connect to queue stages: variable name → the queue's exported key. */
 export function connectVariables(queueName: string): Record<string, string> {
-  const p = queuePrefix(queueName);
-  const n = (k: string) => (p ? `${p}_${k}` : k);
-  return { [n("QUEUE_URL")]: "QUEUE_URL", [n("QUEUE_TOKEN")]: "QUEUE_TOKEN" };
+  const n = envNames(queueName, "queue");
+  return { [n.url]: "QUEUE_URL", [n.token]: "QUEUE_TOKEN" };
 }
 
 // ---- numbers ----

@@ -64,22 +64,48 @@ func New(url, token string, opts ...Option) (*Client, error) {
 	return c, nil
 }
 
-// EnvNames returns the two variable names FromEnv reads for a connection name: "orders" gives
-// ORDERS_QUEUE_URL and ORDERS_QUEUE_TOKEN; the empty name gives QUEUE_URL and QUEUE_TOKEN.
+// EnvNames returns the two variable names FromEnv reads for a queue name, the rule Connect uses (D272,
+// pinned by sdk/envnames.json): every run of characters other than ASCII letters and digits becomes one "_",
+// the rest is upper-cased, a trailing "_QUEUE" is dropped, and a prefix that starts with a digit or with
+// KILD gets "Q_" in front. "orders" and "orders_queue" give ORDERS_QUEUE_URL and ORDERS_QUEUE_TOKEN; the
+// empty name gives QUEUE_URL and QUEUE_TOKEN.
 func EnvNames(name string) (urlVar, tokenVar string) {
-	prefix := ""
-	if name != "" {
-		var b strings.Builder
-		for _, r := range strings.ToUpper(name) {
-			if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
-				b.WriteRune(r)
-			} else {
-				b.WriteByte('_')
-			}
-		}
-		prefix = b.String() + "_"
+	p := envPrefix(name, "QUEUE", "Q")
+	if p != "" {
+		p += "_"
 	}
-	return prefix + "QUEUE_URL", prefix + "QUEUE_TOKEN"
+	return p + "QUEUE_URL", p + "QUEUE_TOKEN"
+}
+
+func envPrefix(name, word, short string) string {
+	var b strings.Builder
+	gap := false
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		switch {
+		case 'a' <= c && c <= 'z':
+			c -= 'a' - 'A'
+		case 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		default:
+			gap = true
+			continue
+		}
+		if gap && b.Len() > 0 {
+			b.WriteByte('_')
+		}
+		gap = false
+		b.WriteByte(c)
+	}
+	p := b.String()
+	if p == word {
+		p = ""
+	} else {
+		p = strings.TrimSuffix(p, "_"+word)
+	}
+	if p != "" && (p[0] >= '0' && p[0] <= '9' || p == "KILD" || strings.HasPrefix(p, "KILD_")) {
+		p = short + "_" + p
+	}
+	return p
 }
 
 // FromEnv builds a client from the variables Kild sets when the canvas connects a service to a queue.

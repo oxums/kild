@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -217,6 +218,33 @@ func TestNonJSONError(t *testing.T) {
 	var e *Error
 	if !errors.As(err, &e) || e.Status != 502 || e.Detail != "bad gateway" {
 		t.Fatalf("%v", err)
+	}
+}
+
+// TestEnvNamesShared checks the rule against the vectors the web app and every SDK share (D272).
+func TestEnvNamesShared(t *testing.T) {
+	raw, err := os.ReadFile("../envnames.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Cases []struct{ Kind, Name, URL, Token string }
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, c := range v.Cases {
+		if c.Kind != "queue" {
+			continue
+		}
+		n++
+		if u, tk := EnvNames(c.Name); u != c.URL || tk != c.Token {
+			t.Errorf("EnvNames(%q) = %s, %s; want %s, %s", c.Name, u, tk, c.URL, c.Token)
+		}
+	}
+	if n == 0 {
+		t.Fatal("no queue cases in sdk/envnames.json")
 	}
 }
 

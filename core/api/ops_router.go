@@ -44,6 +44,7 @@ func (s *Server) initRouter() {
 func (s *Server) startRouter(ctx context.Context) {
 	s.wg.Add(1)
 	go func() { defer s.wg.Done(); s.edge.Run(ctx) }()
+	s.startGate(ctx) // the challenge pages' listener, the GeoIP refresh (ops_gate.go)
 }
 
 // routerCaps is what every enabled router can run (the intersection), so a
@@ -83,7 +84,8 @@ func (s *Server) checkRouterConfig(k domain.ResourceKind, set map[string]any) er
 	raw, hasRules := set["routerRules"]
 	pages, hasPages := set["errorPages"]
 	building, hasBuilding := set["buildingPage"]
-	if !hasRules && !hasPages && !hasBuilding {
+	maxBody, hasMaxBody := set["maxBodyBytes"]
+	if !hasRules && !hasPages && !hasBuilding && !hasMaxBody {
 		return nil
 	}
 	var errs []string
@@ -96,7 +98,13 @@ func (s *Server) checkRouterConfig(k domain.ResourceKind, set map[string]any) er
 			errs = append(errs, "config.routerRules: not a list of rules ("+err.Error()+")")
 		} else if err := router.Validate(rs, s.edge.Limits(config.Instance), s.routerCaps(context.Background()), nil); err != nil {
 			errs = append(errs, "config.routerRules: "+err.Error())
+		} else {
+			errs = append(errs, s.checkGateRules(rs)...)
 		}
+	}
+	var n *int64
+	if hasMaxBody && (remarshal(maxBody, &n) != nil || n != nil && *n < 0) {
+		errs = append(errs, fmt.Sprintf("config.maxBodyBytes: %v is not a whole number of bytes of 0 or more; set e.g. 10485760 for 10 MB, 0 for no limit, or null to follow router.body.max_bytes", maxBody))
 	}
 	if hasPages {
 		var p router.Pages
@@ -226,6 +234,7 @@ type RuleHits struct {
 
 func (s *Server) registerRouter() {
 	s.initRouter()
+	s.registerGate() // rate limits, challenges, firewall presets, GeoIP (ops_gate.go)
 	tags := []string{"Router"}
 
 	huma.Register(s.api, huma.Operation{OperationID: "get-router-format", Method: http.MethodGet, Path: "/v1/router/format", Tags: tags,

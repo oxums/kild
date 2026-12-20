@@ -43,6 +43,7 @@ const (
 const (
 	HeaderToken    = "X-Kild-Gate-Token" // proves the request came from a router
 	HeaderResource = "X-Kild-Resource"   // the route's service
+	HeaderProject  = "X-Kild-Project"    // the route's project (its keys and challenge provider)
 	HeaderClientIP = "X-Kild-Client-Ip"  // the gate's client address
 	HeaderProto    = "X-Forwarded-Proto"
 	HeaderHost     = "X-Forwarded-Host"
@@ -320,7 +321,11 @@ func (g *Gate) challenge(cfg *Config, rule router.Rule, r router.GateRequest) ro
 	if Cleared(cfg, rule, r, g.Now()) {
 		return router.GateAnswer{Tag: "cleared", Effect: "holds a clearance: carries on"}
 	}
-	return router.Challenge(cfg.ReservedPath(), r)
+	ans := router.Challenge(cfg.ReservedPath(), r)
+	if rule.Then.Mode == "checkbox" && ans.Location != "" {
+		ans.Location += "&m=checkbox"
+	}
+	return ans
 }
 
 func (g *Gate) rateLimit(routeID string, cfg *Config, rule router.Rule, r router.GateRequest, peek bool) router.GateAnswer {

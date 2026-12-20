@@ -76,6 +76,8 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild certs delete`](/reference/cli/kild-certs-delete/) | Delete a certificate (its key is destroyed) |
 | [`kild certs request`](/reference/cli/kild-certs-request/) | Generate a signing request; Kild keeps the key. Prints the CSR |
 | [`kild certs upload`](/reference/cli/kild-certs-upload/) | Upload a certificate chain and key (or complete a signing request with --replace) |
+| [`kild challenge`](/reference/cli/kild-challenge/) | The Cap instance that checks visitors on challenged routes |
+| [`kild challenge rotate-keys`](/reference/cli/kild-challenge-rotate-keys/) | Make a new clearance signing key (the current one stays valid) |
 | [`kild completion`](/reference/cli/kild-completion/) | Generate the autocompletion script for the specified shell |
 | [`kild completion bash`](/reference/cli/kild-completion-bash/) | Generate the autocompletion script for bash |
 | [`kild completion fish`](/reference/cli/kild-completion-fish/) | Generate the autocompletion script for fish |
@@ -138,6 +140,10 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild function list`](/reference/cli/kild-function-list/) | List an environment's functions |
 | [`kild function logs`](/reference/cli/kild-function-logs/) | Show a function's logs, or follow them live (-f) |
 | [`kild gates`](/reference/cli/kild-gates/) | The linked environment's deploy gates right now |
+| [`kild geoip`](/reference/cli/kild-geoip/) | GeoIP databases for country rules and analytics (admin) |
+| [`kild geoip check`](/reference/cli/kild-geoip-check/) | Look for a newer month of a downloaded database |
+| [`kild geoip download`](/reference/cli/kild-geoip-download/) | Download or update DB-IP Lite (CC BY 4.0) |
+| [`kild geoip remove`](/reference/cli/kild-geoip-remove/) | Delete a downloaded database |
 | [`kild helpers`](/reference/cli/kild-helpers/) | Download and manage helper binaries (Caddy, BuildKit, VictoriaMetrics, VictoriaLogs) |
 | [`kild helpers fetch`](/reference/cli/kild-helpers-fetch/) | Download helpers now (resumes an interrupted download) |
 | [`kild helpers list`](/reference/cli/kild-helpers-list/) | Show each helper, its pinned version and whether it is downloaded |

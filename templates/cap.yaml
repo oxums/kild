@@ -1,11 +1,14 @@
 # Cap: a self-hosted, privacy-friendly CAPTCHA (proof of work instead of puzzles), with Valkey.
 # Followed the official docs:
-#   https://trycap.dev/guide/standalone/                                     (image tiago2/cap:4, port 3000, /usr/src/app/data)
+#   https://trycap.dev/guide/capd/                                           (image tiago2/cap:4, port 3000, /usr/src/app/data)
 #   https://trycap.dev/guide/capd/options.html                               (ADMIN_KEY, VALKEY_URL, DATA_DIR)
 #   https://github.com/tiagozip/cap/blob/main/capd/docker-compose.duckdb.yml (the Valkey flags; DuckDB analytics on the volume)
 # ADMIN_KEY is the dashboard password: read it in the Cap service's Variables. Behind Kild's router,
 # set Instance settings › Visitor location › Your proxy to X-Forwarded-For so each visitor gets
 # their own rate limit (capd ignores forwarding headers until you pick one).
+# As Kild's challenge provider (D198): make a site key in the dashboard, then link it in Settings ›
+# Router › Challenge provider with this service's private URL (http://cap:3000), the site key and
+# its secret. Visitors' browsers reach Cap through /.kild/challenge/cap/, so no public domain is needed.
 services:
   cap:
     image: tiago2/cap:${VERSION}
@@ -40,7 +43,7 @@ x-kild:
   category: tool
   tags: [captcha, security, bot-protection]
   icon: { kind: lucide, value: shield-check, color: "#2563eb" }
-  docs: https://trycap.dev/guide/standalone/
+  docs: https://trycap.dev/guide/capd/
   order: 19
   inputs:
     - { name: VERSION, title: Version, default: 4.1.1, description: Tag of tiago2/cap; 4 follows every 4.x release. }

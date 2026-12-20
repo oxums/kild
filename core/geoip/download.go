@@ -56,17 +56,17 @@ var Editions = []Edition{
 		File: "dbip-asn-lite.mmdb", ApproxBytes: 9 << 20, urlName: "asn", typeWord: "asn"},
 }
 
-// Problem is a failure with what happened, why and how to fix it.
-type Problem struct {
+// DBProblem is a failure with what happened, why and how to fix it.
+type DBProblem struct {
 	What string `json:"what"`
 	Why  string `json:"why,omitempty"`
 	Fix  string `json:"fix,omitempty"`
 }
 
-func (p *Problem) Error() string { return p.What + ": " + p.Why + ". " + p.Fix }
+func (p *DBProblem) Error() string { return p.What + ": " + p.Why + ". " + p.Fix }
 
-// State is one edition's row on the settings page.
-type State struct {
+// DBState is one edition's row on the settings page.
+type DBState struct {
 	Edition
 	State   string    `json:"state" enum:"missing,downloading,installed,update,failed"`
 	Done    int64     `json:"done,omitempty" doc:"downloading: bytes received."`
@@ -77,7 +77,7 @@ type State struct {
 	Built   time.Time `json:"built,omitzero"`
 	Size    int64     `json:"size,omitempty" doc:"installed: bytes on disk."`
 	Path    string    `json:"path"`
-	Problem *Problem  `json:"problem,omitempty" doc:"failed: what happened, why and how to fix it."`
+	Problem *DBProblem  `json:"problem,omitempty" doc:"failed: what happened, why and how to fix it."`
 }
 
 type sidecar struct {
@@ -102,14 +102,14 @@ type Manager struct {
 
 	mu      sync.Mutex
 	running map[string]*progress
-	failed  map[string]*Problem
+	failed  map[string]*DBProblem
 	meta    map[string]*DB // by path: the last file read, reused while size and time match
 }
 
 // NewManager makes a manager for dir.
 func NewManager(dir string) *Manager {
 	return &Manager{Dir: dir, Base: "https://download.db-ip.com/free/", Client: &http.Client{Timeout: 10 * time.Minute},
-		MaxBytes: 512 << 20, Now: time.Now, running: map[string]*progress{}, failed: map[string]*Problem{}}
+		MaxBytes: 512 << 20, Now: time.Now, running: map[string]*progress{}, failed: map[string]*DBProblem{}}
 }
 
 func edition(id string) (Edition, bool) {
@@ -142,8 +142,8 @@ func (m *Manager) readSidecar(e Edition) sidecar {
 }
 
 // List is every edition's state.
-func (m *Manager) List() []State {
-	out := make([]State, 0, len(Editions))
+func (m *Manager) List() []DBState {
+	out := make([]DBState, 0, len(Editions))
 	for _, e := range Editions {
 		out = append(out, m.state(e))
 	}
@@ -151,16 +151,16 @@ func (m *Manager) List() []State {
 }
 
 // Get is one edition's state.
-func (m *Manager) Get(id string) (State, error) {
+func (m *Manager) Get(id string) (DBState, error) {
 	e, ok := edition(id)
 	if !ok {
-		return State{}, fmt.Errorf("no database %q; use one of country, asn", id)
+		return DBState{}, fmt.Errorf("no database %q; use one of country, asn", id)
 	}
 	return m.state(e), nil
 }
 
-func (m *Manager) state(e Edition) State {
-	s := State{Edition: e, State: "missing", Path: filepath.Join(m.Dir, e.File)}
+func (m *Manager) state(e Edition) DBState {
+	s := DBState{Edition: e, State: "missing", Path: filepath.Join(m.Dir, e.File)}
 	m.mu.Lock()
 	p, fail := m.running[e.ID], m.failed[e.ID]
 	if p != nil {
@@ -236,11 +236,11 @@ func (m *Manager) Download(id string) error {
 		err := m.fetch(ctx, e, p)
 		m.mu.Lock()
 		delete(m.running, id)
-		var pr *Problem
+		var pr *DBProblem
 		if errors.As(err, &pr) {
 			m.failed[id] = pr
 		} else if err != nil {
-			m.failed[id] = &Problem{What: "Downloading " + e.Name + " failed", Why: err.Error(), Fix: "Try again; if it keeps failing, put a .mmdb file at " + m.Path(id) + " yourself"}
+			m.failed[id] = &DBProblem{What: "Downloading " + e.Name + " failed", Why: err.Error(), Fix: "Try again; if it keeps failing, put a .mmdb file at " + m.Path(id) + " yourself"}
 		}
 		m.mu.Unlock()
 		cancel()
@@ -282,28 +282,28 @@ func (m *Manager) DownloadSync(ctx context.Context, id string) error {
 	}
 }
 
-func explainNet(e Edition, err error) *Problem {
+func explainNet(e Edition, err error) *DBProblem {
 	var dns *net.DNSError
 	switch {
 	case errors.Is(err, context.Canceled):
-		return &Problem{What: "Downloading " + e.Name + " was cancelled", Fix: "Download it again when you are ready"}
+		return &DBProblem{What: "Downloading " + e.Name + " was cancelled", Fix: "Download it again when you are ready"}
 	case errors.As(err, &dns):
-		return &Problem{What: "Kild could not reach download.db-ip.com", Why: "the name does not resolve (" + dns.Err + "): this server may have no internet access or no DNS",
+		return &DBProblem{What: "Kild could not reach download.db-ip.com", Why: "the name does not resolve (" + dns.Err + "): this server may have no internet access or no DNS",
 			Fix: "Check the server's network (curl -I https://download.db-ip.com/free/), or download the .mmdb file elsewhere and set geoip.database.path"}
 	default:
-		return &Problem{What: "Kild could not reach download.db-ip.com", Why: err.Error(),
+		return &DBProblem{What: "Kild could not reach download.db-ip.com", Why: err.Error(),
 			Fix: "Check the server's internet access and any proxy (HTTPS_PROXY), or download the .mmdb file elsewhere and set geoip.database.path"}
 	}
 }
 
-func explainDisk(path string, err error) *Problem {
+func explainDisk(path string, err error) *DBProblem {
 	switch {
 	case errors.Is(err, syscall.ENOSPC):
-		return &Problem{What: "The disk is full", Why: "writing " + path + " failed: no space left", Fix: "Free some space on the disk holding " + filepath.Dir(path) + " and try again"}
+		return &DBProblem{What: "The disk is full", Why: "writing " + path + " failed: no space left", Fix: "Free some space on the disk holding " + filepath.Dir(path) + " and try again"}
 	case errors.Is(err, fs.ErrPermission):
-		return &Problem{What: "Kild may not write " + filepath.Dir(path), Why: err.Error(), Fix: "Give the Kild service user write access to " + filepath.Dir(path) + " (chown it to that user)"}
+		return &DBProblem{What: "Kild may not write " + filepath.Dir(path), Why: err.Error(), Fix: "Give the Kild service user write access to " + filepath.Dir(path) + " (chown it to that user)"}
 	}
-	return &Problem{What: "Writing " + path + " failed", Why: err.Error(), Fix: "Check the disk and the folder's permissions, then try again"}
+	return &DBProblem{What: "Writing " + path + " failed", Why: err.Error(), Fix: "Check the disk and the folder's permissions, then try again"}
 }
 
 // get opens this month's file, or last month's when this month's is not out yet.
@@ -330,7 +330,7 @@ func (m *Manager) get(ctx context.Context, e Edition) (*http.Response, string, e
 			break
 		}
 	}
-	return nil, "", &Problem{What: "DB-IP did not send " + e.Name, Why: fmt.Sprintf("download.db-ip.com answered %d for this month's and last month's file", last),
+	return nil, "", &DBProblem{What: "DB-IP did not send " + e.Name, Why: fmt.Sprintf("download.db-ip.com answered %d for this month's and last month's file", last),
 		Fix: "Try again later; if it lasts, DB-IP may have moved the files: download the .mmdb file from https://db-ip.com/db/lite.php and set geoip.database.path"}
 }
 
@@ -365,7 +365,7 @@ func (m *Manager) fetch(ctx context.Context, e Edition, p *progress) error {
 	m.mu.Unlock()
 	zr, err := gzip.NewReader(&counter{r: res.Body, m: m, p: p})
 	if err != nil {
-		return &Problem{What: "The download is not a gzip file", Why: err.Error(), Fix: "Try again; DB-IP may have sent an error page"}
+		return &DBProblem{What: "The download is not a gzip file", Why: err.Error(), Fix: "Try again; DB-IP may have sent an error page"}
 	}
 	f, err := os.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -378,23 +378,23 @@ func (m *Manager) fetch(ctx context.Context, e Edition, p *progress) error {
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
-	fail := func(pr *Problem) error { _ = os.Remove(part); return pr }
+	fail := func(pr *DBProblem) error { _ = os.Remove(part); return pr }
 	switch {
 	case errors.Is(err, context.Canceled) || ctx.Err() != nil:
 		return fail(explainNet(e, context.Canceled))
 	case err != nil && (errors.Is(err, syscall.ENOSPC) || errors.Is(err, fs.ErrPermission)):
 		return fail(explainDisk(part, err))
 	case err != nil:
-		return fail(&Problem{What: "The download of " + e.Name + " broke off", Why: err.Error(), Fix: "Try again"})
+		return fail(&DBProblem{What: "The download of " + e.Name + " broke off", Why: err.Error(), Fix: "Try again"})
 	case n > m.MaxBytes:
-		return fail(&Problem{What: "The unpacked file is larger than " + fmt.Sprint(m.MaxBytes>>20) + " MB", Why: "a GeoIP database is far smaller; this is not one", Fix: "Try again later, or raise geoip.download.max_bytes if DB-IP's files really grew"})
+		return fail(&DBProblem{What: "The unpacked file is larger than " + fmt.Sprint(m.MaxBytes>>20) + " MB", Why: "a GeoIP database is far smaller; this is not one", Fix: "Try again later, or raise geoip.download.max_bytes if DB-IP's files really grew"})
 	}
 	db, err := Open(part)
 	if err != nil {
-		return fail(&Problem{What: "The downloaded file is not a valid database", Why: err.Error(), Fix: "Try again; if it keeps failing, DB-IP may be publishing a broken file this month"})
+		return fail(&DBProblem{What: "The downloaded file is not a valid database", Why: err.Error(), Fix: "Try again; if it keeps failing, DB-IP may be publishing a broken file this month"})
 	}
 	if !strings.Contains(strings.ToLower(db.Type), e.typeWord) {
-		return fail(&Problem{What: "DB-IP sent the wrong database", Why: "expected a " + e.typeWord + " database, got " + db.Type, Fix: "Try again later"})
+		return fail(&DBProblem{What: "DB-IP sent the wrong database", Why: "expected a " + e.typeWord + " database, got " + db.Type, Fix: "Try again later"})
 	}
 	if err := os.Rename(part, final); err != nil {
 		return fail(explainDisk(final, err))
@@ -426,10 +426,10 @@ func (m *Manager) Remove(id string) error {
 
 // Check asks DB-IP whether a newer month than the installed one is out
 // (a HEAD request), and records it so the row shows Update.
-func (m *Manager) Check(ctx context.Context, id string) (State, error) {
+func (m *Manager) Check(ctx context.Context, id string) (DBState, error) {
 	e, ok := edition(id)
 	if !ok {
-		return State{}, fmt.Errorf("no database %q; use one of country, asn", id)
+		return DBState{}, fmt.Errorf("no database %q; use one of country, asn", id)
 	}
 	final := filepath.Join(m.Dir, e.File)
 	if _, err := os.Stat(final); err != nil {
@@ -438,12 +438,12 @@ func (m *Manager) Check(ctx context.Context, id string) (State, error) {
 	mon := month(m.Now())
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, m.url(e, mon), nil)
 	if err != nil {
-		return State{}, err
+		return DBState{}, err
 	}
 	req.Header.Set("User-Agent", "Kild")
 	res, err := m.Client.Do(req)
 	if err != nil {
-		return State{}, explainNet(e, err)
+		return DBState{}, explainNet(e, err)
 	}
 	_ = res.Body.Close()
 	sc := m.readSidecar(e)

@@ -890,6 +890,43 @@ export type BackupUsage = {
     count: number;
 };
 
+export type Binding = {
+    hasSecret: boolean;
+    /**
+     * The Cap service Kild deployed from the cap template, if any (shown as a link).
+     */
+    resourceId?: string;
+    scope: ChallengeScope;
+    /**
+     * The site key's secret; write only (sealed, never returned). Empty on PUT: keep the current one.
+     */
+    secret?: string;
+    /**
+     * The site key from Cap's dashboard.
+     */
+    siteKey: string;
+    updatedAt?: string;
+    /**
+     * Cap's base URL as the Kild server reaches it, e.g. http://cap:3000 (private is fine: browsers talk to Cap through /.kild).
+     */
+    url: string;
+};
+
+export type BotPreset = {
+    /**
+     * A sensible list to block; the others are mostly for analytics' filters.
+     */
+    block: boolean;
+    description: string;
+    id: string;
+    name: string;
+    rule: Rule;
+    /**
+     * Substrings matched case-insensitively.
+     */
+    userAgents: Array<string> | null;
+};
+
 export type BranchDatabase = {
     /**
      * Ids of the environments that have it.
@@ -1584,6 +1621,11 @@ export type Certificate = {
      * What to know about it (not publicly trusted, root included).
      */
     warnings?: Array<string> | null;
+};
+
+export type ChallengeScope = {
+    id?: string;
+    kind: 'instance' | 'workspace' | 'project';
 };
 
 export type ChangeInBody = {
@@ -4858,6 +4900,112 @@ export type GatesView = {
     workspaceWindows: Array<GateWindow> | null;
 };
 
+export type GeoIpdbProblem = {
+    fix?: string;
+    what: string;
+    why?: string;
+};
+
+export type GeoIpdbState = {
+    /**
+     * About how much is downloaded (compressed).
+     */
+    approxBytes: number;
+    built?: string;
+    description: string;
+    /**
+     * downloading: bytes received.
+     */
+    done?: number;
+    file: string;
+    id: string;
+    /**
+     * update: the newer month on offer.
+     */
+    latest?: string;
+    name: string;
+    path: string;
+    /**
+     * failed: what happened, why and how to fix it.
+     */
+    problem?: GeoIpdbProblem;
+    /**
+     * installed: bytes on disk.
+     */
+    size?: number;
+    state: 'missing' | 'downloading' | 'installed' | 'update' | 'failed';
+    /**
+     * downloading: bytes expected (0: unknown).
+     */
+    total?: number;
+    /**
+     * installed: database_type.
+     */
+    type?: string;
+    /**
+     * installed: the month it was published, YYYY-MM.
+     */
+    version?: string;
+};
+
+export type GeoIpFile = {
+    built?: string;
+    checked?: string;
+    /**
+     * Why the file on disk is not in use: what, why and how to fix it.
+     */
+    error?: string;
+    /**
+     * A database is in use (perhaps an older one, when error is set).
+     */
+    loaded: boolean;
+    path: string;
+    /**
+     * The setting that names it.
+     */
+    setting: string;
+    size?: number;
+    /**
+     * The database's edition, like DBIP-Country-Lite.
+     */
+    type?: string;
+};
+
+export type GeoIpStatus = {
+    /**
+     * DB-IP Lite is CC BY 4.0: show this link wherever its data is used.
+     */
+    attribution: GeoIpStatusAttributionStruct;
+    /**
+     * geoip.dbip.auto_update.
+     */
+    autoUpdate: boolean;
+    /**
+     * The DB-IP Lite databases Kild can download.
+     */
+    databases: Array<GeoIpdbState> | null;
+    /**
+     * Your own files: shown as rows when their setting is set.
+     */
+    files: Array<GeoIpFile> | null;
+    /**
+     * Why country conditions cannot run, and what to do.
+     */
+    problem?: string;
+    ready: boolean;
+    /**
+     * The country database routers read now; empty: none, and country conditions are refused.
+     */
+    using: string;
+};
+
+export type GeoIpStatusAttributionStruct = {
+    license: string;
+    licenseUrl: string;
+    text: string;
+    url: string;
+};
+
 export type GitHubAccount = {
     connectedAt: string;
     /**
@@ -7674,6 +7822,23 @@ export type Position = {
     y: number;
 };
 
+export type PresetsOutBody = {
+    /**
+     * router.body.max_bytes for the project (0: none).
+     */
+    bodyMax: number;
+    bots: Array<BotPreset> | null;
+    /**
+     * The bundled bot lists' version (YYYY-MM).
+     */
+    botsVersion: string;
+    /**
+     * A country database is set up, so country presets can run.
+     */
+    geoip: boolean;
+    geoipHint?: string;
+};
+
 export type PresignInBody = {
     /**
      * GET: make browsers save the file instead of showing it.
@@ -7975,6 +8140,25 @@ export type Protection = {
     users?: Array<string> | null;
 };
 
+export type Provider = {
+    /**
+     * The Cap service Kild deployed from the cap template, if any (shown as a link).
+     */
+    resourceId?: string;
+    /**
+     * The site key's secret; write only (sealed, never returned). Empty on PUT: keep the current one.
+     */
+    secret?: string;
+    /**
+     * The site key from Cap's dashboard.
+     */
+    siteKey: string;
+    /**
+     * Cap's base URL as the Kild server reaches it, e.g. http://cap:3000 (private is fine: browsers talk to Cap through /.kild).
+     */
+    url: string;
+};
+
 export type ProviderBudget = {
     limit: Limit;
     /**
@@ -7983,6 +8167,22 @@ export type ProviderBudget = {
     prices?: {
         [key: string]: Price;
     };
+};
+
+export type ProviderView = {
+    /**
+     * The provider bound at this scope (null: none; the effective one applies).
+     */
+    bound: Binding;
+    canManage: boolean;
+    /**
+     * The provider that applies here: this scope's, else the workspace's, else the instance's (secret never shown).
+     */
+    effective: Binding;
+    /**
+     * Kild is skipping the effective provider after failures in a row (challenge.breaker.*).
+     */
+    unreachable: boolean;
 };
 
 export type PruneInBody = {
@@ -9586,6 +9786,13 @@ export type RotateInBody1 = {
     graceSeconds?: number;
 };
 
+export type RotateInBody2 = {
+    /**
+     * Required: clearances signed with the key before the current one stop working.
+     */
+    confirm: boolean;
+};
+
 export type RotateOutBody = {
     at: string;
     /**
@@ -9624,6 +9831,10 @@ export type RotateOutBody1 = {
      * The new token: same name, type, binding and scopes.
      */
     token: Token;
+};
+
+export type RotateOutBody2 = {
+    keyId: string;
 };
 
 export type RouteError = {
@@ -11916,6 +12127,30 @@ export type TemplateView = {
     version: number;
 };
 
+export type TestInBody = {
+    /**
+     * With an empty secret: test with the secret stored for this project (its effective provider).
+     */
+    project?: string;
+    /**
+     * The Cap service Kild deployed from the cap template, if any (shown as a link).
+     */
+    resourceId?: string;
+    /**
+     * The site key's secret; write only (sealed, never returned). Empty on PUT: keep the current one.
+     */
+    secret?: string;
+    /**
+     * The site key from Cap's dashboard.
+     */
+    siteKey: string;
+    /**
+     * Cap's base URL as the Kild server reaches it, e.g. http://cap:3000 (private is fine: browsers talk to Cap through /.kild).
+     */
+    url: string;
+    workspace?: string;
+};
+
 export type TestOutBody = {
     message: string;
     ok: boolean;
@@ -11923,6 +12158,11 @@ export type TestOutBody = {
      * Each check the component ran, with its fix when it failed (components that report steps).
      */
     steps: Array<PublishCheck> | null;
+};
+
+export type TestOutBody1 = {
+    message: string;
+    ok: boolean;
 };
 
 export type TestResult = {
@@ -16340,6 +16580,31 @@ export type ReplaceCertificateResponses = {
 };
 
 export type ReplaceCertificateResponse = ReplaceCertificateResponses[keyof ReplaceCertificateResponses];
+
+export type TestChallengeProviderData = {
+    body: TestInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/challenge-provider/test';
+};
+
+export type TestChallengeProviderErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TestChallengeProviderError = TestChallengeProviderErrors[keyof TestChallengeProviderErrors];
+
+export type TestChallengeProviderResponses = {
+    /**
+     * OK
+     */
+    200: TestOutBody1;
+};
+
+export type TestChallengeProviderResponse = TestChallengeProviderResponses[keyof TestChallengeProviderResponses];
 
 export type WithdrawChangeRequestData = {
     body?: never;
@@ -21414,6 +21679,142 @@ export type PreviewWindowsResponses = {
 
 export type PreviewWindowsResponse = PreviewWindowsResponses[keyof PreviewWindowsResponses];
 
+export type RemoveGeoipData = {
+    body?: never;
+    path: {
+        id: 'country' | 'asn';
+    };
+    query?: {
+        /**
+         * Required: country conditions stop matching when the country database goes.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/geoip/databases/{id}';
+};
+
+export type RemoveGeoipErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RemoveGeoipError = RemoveGeoipErrors[keyof RemoveGeoipErrors];
+
+export type RemoveGeoipResponses = {
+    /**
+     * OK
+     */
+    200: GeoIpStatus;
+};
+
+export type RemoveGeoipResponse = RemoveGeoipResponses[keyof RemoveGeoipResponses];
+
+export type CheckGeoipData = {
+    body?: never;
+    path: {
+        id: 'country' | 'asn';
+    };
+    query?: never;
+    url: '/v1/geoip/databases/{id}/check';
+};
+
+export type CheckGeoipErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CheckGeoipError = CheckGeoipErrors[keyof CheckGeoipErrors];
+
+export type CheckGeoipResponses = {
+    /**
+     * OK
+     */
+    200: GeoIpStatus;
+};
+
+export type CheckGeoipResponse = CheckGeoipResponses[keyof CheckGeoipResponses];
+
+export type DownloadGeoipData = {
+    body?: never;
+    path: {
+        id: 'country' | 'asn';
+    };
+    query?: never;
+    url: '/v1/geoip/databases/{id}/download';
+};
+
+export type DownloadGeoipErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DownloadGeoipError = DownloadGeoipErrors[keyof DownloadGeoipErrors];
+
+export type DownloadGeoipResponses = {
+    /**
+     * OK
+     */
+    200: GeoIpStatus;
+};
+
+export type DownloadGeoipResponse = DownloadGeoipResponses[keyof DownloadGeoipResponses];
+
+export type DownloadAllGeoipData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/geoip/download-all';
+};
+
+export type DownloadAllGeoipErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DownloadAllGeoipError = DownloadAllGeoipErrors[keyof DownloadAllGeoipErrors];
+
+export type DownloadAllGeoipResponses = {
+    /**
+     * OK
+     */
+    200: GeoIpStatus;
+};
+
+export type DownloadAllGeoipResponse = DownloadAllGeoipResponses[keyof DownloadAllGeoipResponses];
+
+export type GetGeoipStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/geoip/status';
+};
+
+export type GetGeoipStatusErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetGeoipStatusError = GetGeoipStatusErrors[keyof GetGeoipStatusErrors];
+
+export type GetGeoipStatusResponses = {
+    /**
+     * OK
+     */
+    200: GeoIpStatus;
+};
+
+export type GetGeoipStatusResponse = GetGeoipStatusResponses[keyof GetGeoipStatusResponses];
+
 export type HealthData = {
     body?: never;
     path?: never;
@@ -21540,6 +21941,92 @@ export type GetLocalCaCertificateResponses = {
 };
 
 export type GetLocalCaCertificateResponse = GetLocalCaCertificateResponses[keyof GetLocalCaCertificateResponses];
+
+export type DeleteInstanceChallengeProviderData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Required: challenged routes then use the next scope's provider, or none.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/instance/challenge-provider';
+};
+
+export type DeleteInstanceChallengeProviderErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteInstanceChallengeProviderError = DeleteInstanceChallengeProviderErrors[keyof DeleteInstanceChallengeProviderErrors];
+
+export type DeleteInstanceChallengeProviderResponses = {
+    /**
+     * OK
+     */
+    200: ProviderView;
+};
+
+export type DeleteInstanceChallengeProviderResponse = DeleteInstanceChallengeProviderResponses[keyof DeleteInstanceChallengeProviderResponses];
+
+export type GetInstanceChallengeProviderData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/instance/challenge-provider';
+};
+
+export type GetInstanceChallengeProviderErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetInstanceChallengeProviderError = GetInstanceChallengeProviderErrors[keyof GetInstanceChallengeProviderErrors];
+
+export type GetInstanceChallengeProviderResponses = {
+    /**
+     * OK
+     */
+    200: ProviderView;
+};
+
+export type GetInstanceChallengeProviderResponse = GetInstanceChallengeProviderResponses[keyof GetInstanceChallengeProviderResponses];
+
+export type PutInstanceChallengeProviderData = {
+    body: Provider;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/instance/challenge-provider';
+};
+
+export type PutInstanceChallengeProviderErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PutInstanceChallengeProviderError = PutInstanceChallengeProviderErrors[keyof PutInstanceChallengeProviderErrors];
+
+export type PutInstanceChallengeProviderResponses = {
+    /**
+     * OK
+     */
+    200: ProviderView;
+};
+
+export type PutInstanceChallengeProviderResponse = PutInstanceChallengeProviderResponses[keyof PutInstanceChallengeProviderResponses];
 
 export type ListInstanceExportsData = {
     body?: never;
@@ -23278,6 +23765,92 @@ export type CreateCertificateRequestResponses = {
 
 export type CreateCertificateRequestResponse = CreateCertificateRequestResponses[keyof CreateCertificateRequestResponses];
 
+export type DeleteProjectChallengeProviderData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Required: challenged routes then use the next scope's provider, or none.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/projects/{id}/challenge-provider';
+};
+
+export type DeleteProjectChallengeProviderErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteProjectChallengeProviderError = DeleteProjectChallengeProviderErrors[keyof DeleteProjectChallengeProviderErrors];
+
+export type DeleteProjectChallengeProviderResponses = {
+    /**
+     * OK
+     */
+    200: ProviderView;
+};
+
+export type DeleteProjectChallengeProviderResponse = DeleteProjectChallengeProviderResponses[keyof DeleteProjectChallengeProviderResponses];
+
+export type GetProjectChallengeProviderData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/challenge-provider';
+};
+
+export type GetProjectChallengeProviderErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetProjectChallengeProviderError = GetProjectChallengeProviderErrors[keyof GetProjectChallengeProviderErrors];
+
+export type GetProjectChallengeProviderResponses = {
+    /**
+     * OK
+     */
+    200: ProviderView;
+};
+
+export type GetProjectChallengeProviderResponse = GetProjectChallengeProviderResponses[keyof GetProjectChallengeProviderResponses];
+
+export type PutProjectChallengeProviderData = {
+    body: Provider;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/challenge-provider';
+};
+
+export type PutProjectChallengeProviderErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PutProjectChallengeProviderError = PutProjectChallengeProviderErrors[keyof PutProjectChallengeProviderErrors];
+
+export type PutProjectChallengeProviderResponses = {
+    /**
+     * OK
+     */
+    200: ProviderView;
+};
+
+export type PutProjectChallengeProviderResponse = PutProjectChallengeProviderResponses[keyof PutProjectChallengeProviderResponses];
+
 export type ListDashboardsData = {
     body?: never;
     path: {
@@ -23746,6 +24319,33 @@ export type SetProjectErrorPagesResponses = {
 };
 
 export type SetProjectErrorPagesResponse = SetProjectErrorPagesResponses[keyof SetProjectErrorPagesResponses];
+
+export type RotateGateKeysData = {
+    body: RotateInBody2;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/gate/rotate-keys';
+};
+
+export type RotateGateKeysErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RotateGateKeysError = RotateGateKeysErrors[keyof RotateGateKeysErrors];
+
+export type RotateGateKeysResponses = {
+    /**
+     * OK
+     */
+    200: RotateOutBody2;
+};
+
+export type RotateGateKeysResponse = RotateGateKeysResponses[keyof RotateGateKeysResponses];
 
 export type IacApplyData = {
     body: IaCApplyInput;
@@ -27622,6 +28222,36 @@ export type SwapRestoreResponses = {
 
 export type SwapRestoreResponse = SwapRestoreResponses[keyof SwapRestoreResponses];
 
+export type GetFirewallPresetsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Project id, for its settings.
+         */
+        project?: string;
+    };
+    url: '/v1/router/firewall-presets';
+};
+
+export type GetFirewallPresetsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetFirewallPresetsError = GetFirewallPresetsErrors[keyof GetFirewallPresetsErrors];
+
+export type GetFirewallPresetsResponses = {
+    /**
+     * OK
+     */
+    200: PresetsOutBody;
+};
+
+export type GetFirewallPresetsResponse = GetFirewallPresetsResponses[keyof GetFirewallPresetsResponses];
+
 export type GetRouterFormatData = {
     body?: never;
     path?: never;
@@ -29987,6 +30617,92 @@ export type GetWorkspaceResponses = {
 };
 
 export type GetWorkspaceResponse = GetWorkspaceResponses[keyof GetWorkspaceResponses];
+
+export type DeleteWorkspaceChallengeProviderData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Required: challenged routes then use the next scope's provider, or none.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/workspaces/{id}/challenge-provider';
+};
+
+export type DeleteWorkspaceChallengeProviderErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteWorkspaceChallengeProviderError = DeleteWorkspaceChallengeProviderErrors[keyof DeleteWorkspaceChallengeProviderErrors];
+
+export type DeleteWorkspaceChallengeProviderResponses = {
+    /**
+     * OK
+     */
+    200: ProviderView;
+};
+
+export type DeleteWorkspaceChallengeProviderResponse = DeleteWorkspaceChallengeProviderResponses[keyof DeleteWorkspaceChallengeProviderResponses];
+
+export type GetWorkspaceChallengeProviderData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/workspaces/{id}/challenge-provider';
+};
+
+export type GetWorkspaceChallengeProviderErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetWorkspaceChallengeProviderError = GetWorkspaceChallengeProviderErrors[keyof GetWorkspaceChallengeProviderErrors];
+
+export type GetWorkspaceChallengeProviderResponses = {
+    /**
+     * OK
+     */
+    200: ProviderView;
+};
+
+export type GetWorkspaceChallengeProviderResponse = GetWorkspaceChallengeProviderResponses[keyof GetWorkspaceChallengeProviderResponses];
+
+export type PutWorkspaceChallengeProviderData = {
+    body: Provider;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/workspaces/{id}/challenge-provider';
+};
+
+export type PutWorkspaceChallengeProviderErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PutWorkspaceChallengeProviderError = PutWorkspaceChallengeProviderErrors[keyof PutWorkspaceChallengeProviderErrors];
+
+export type PutWorkspaceChallengeProviderResponses = {
+    /**
+     * OK
+     */
+    200: ProviderView;
+};
+
+export type PutWorkspaceChallengeProviderResponse = PutWorkspaceChallengeProviderResponses[keyof PutWorkspaceChallengeProviderResponses];
 
 export type GetWorkspaceWindowsData = {
     body?: never;

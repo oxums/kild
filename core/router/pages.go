@@ -256,6 +256,15 @@ func DownAnswer(state, host string) (jsonBody, text string) {
 	return `{"error":"deploy_failed"}`, "Kild: " + host + " has no running deployment: its latest deploy failed. Its owner can open the deploy's logs in Kild and deploy again.\n"
 }
 
+// KildPage is a page in the look of Kild's router pages, with no countdown,
+// for the core's own pages under the reserved path (the challenge page).
+// title and foot are plain text; bodyHTML is trusted HTML placed after the
+// text paragraph.
+func KildPage(kind, title, text, bodyHTML, foot, service, accent string) string {
+	e := html.EscapeString
+	return Fill(builtin(kind, e(title), e(text)+"</p>"+bodyHTML+"<p hidden>", e(foot), false), service, 0, "", accent)
+}
+
 // NotFoundPage is the page for a host no route claims. {{host}} is left for
 // the router (the request's host), like {{request_id}}.
 func NotFoundPage() string {

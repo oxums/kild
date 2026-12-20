@@ -253,7 +253,7 @@ func TestRulesRejected(t *testing.T) {
 	cfg, _, _ := testConfig(t, nil)
 	r := startRouter(t, cfg)
 	snap := &ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{
-		{Id: "a", Hosts: []string{"a.localhost"}, RulesJson: `[{"id":"c","when":{"field":"country","op":"equals","value":"DE"},"then":{"type":"block"}}]`},
+		{Id: "a", Hosts: []string{"a.localhost"}, RulesJson: `[{"id":"c","when":{"field":"country","op":"equals","value":"DE"},"then":{"type":"rate_limit","rate":0}}]`},
 		{Id: "b", Hosts: []string{"b.localhost"}, RulesJson: `[{"id":"r","then":{"type":"route","service":"res_missing"}}]`},
 		{Id: "c", Hosts: []string{"c.localhost"}, RulesJson: `[{"id":"h","then":{"type":"headers","headers":[{"where":"request","name":"Host","value":"evil"}]}}]`},
 		{Id: "d", Hosts: []string{"d.localhost"}, Maintenance: &ingressv1.Maintenance{Active: true, BypassSecret: `x"} || true`}},

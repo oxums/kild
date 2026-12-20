@@ -21,6 +21,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`backup`](/reference/settings/backup/) | 36 |
 | [`build`](/reference/settings/build/) | 16 |
 | [`cache`](/reference/settings/cache/) | 7 |
+| [`challenge`](/reference/settings/challenge/) | 7 |
 | [`coding`](/reference/settings/coding/) | 14 |
 | [`component`](/reference/settings/component/) | 37 |
 | [`conformance`](/reference/settings/conformance/) | 9 |
@@ -34,9 +35,11 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`envs`](/reference/settings/envs/) | 19 |
 | [`events`](/reference/settings/events/) | 6 |
 | [`files`](/reference/settings/files/) | 8 |
-| [`flags`](/reference/settings/flags/) | 1 |
+| [`flags`](/reference/settings/flags/) | 2 |
 | [`functions`](/reference/settings/functions/) | 43 |
+| [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |
+| [`geoip`](/reference/settings/geoip/) | 6 |
 | [`helpers`](/reference/settings/helpers/) | 24 |
 | [`iac`](/reference/settings/iac/) | 2 |
 | [`image`](/reference/settings/image/) | 3 |
@@ -56,7 +59,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`quota`](/reference/settings/quota/) | 18 |
 | [`registry`](/reference/settings/registry/) | 24 |
 | [`release`](/reference/settings/release/) | 16 |
-| [`router`](/reference/settings/router/) | 23 |
+| [`router`](/reference/settings/router/) | 26 |
 | [`runtime`](/reference/settings/runtime/) | 1 |
 | [`s3`](/reference/settings/s3/) | 34 |
 | [`sandbox`](/reference/settings/sandbox/) | 32 |

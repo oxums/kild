@@ -175,6 +175,8 @@ type ServiceConfig struct {
 	Pages router.Pages  `json:"errorPages"`
 	// BuildingPage overrides router.pages.building for this service; absent: the setting.
 	BuildingPage *bool `json:"buildingPage"`
+	// MaxBodyBytes overrides router.body.max_bytes for this service (0: no limit of Kild's own); absent: the setting.
+	MaxBodyBytes *int64 `json:"maxBodyBytes"`
 }
 
 // BuildingOn reports whether a service shows the building page: its own
@@ -602,6 +604,7 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 	now := s.now()
 	builtin := map[bool]router.Pages{true: router.BuiltinPages(true), false: router.BuiltinPages(false)}
 	chain := s.chains(ctx)
+	var gates []*gated
 	for _, t := range tables {
 		for _, rt := range t.HttpRoutes {
 			m, ok := meta[rt.ResourceId]
@@ -641,6 +644,9 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 						}
 					}
 				}
+			}
+			if g := s.gateRoute(ctx, rt, m, res, sc, c); g != nil {
+				gates = append(gates, g)
 			}
 			// Pages: the service's, else the project's, else Kild's.
 			mt := maint[rt.ResourceId]
@@ -717,6 +723,7 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 			}
 		}
 	}
+	s.fillGates(ctx, gates)
 }
 
 // pickCert chooses the certificate for a route's hosts. shortcut: one

@@ -136,6 +136,7 @@ type Server struct {
 	data    dataState       // database sizes for the database storage quota (ops_dbsize.go)
 	runops  *runopsState    // cron monitoring, memory policy (ops_cronmon.go, ops_memory.go)
 	edge    *edge.Service   // router rules, pages, maintenance, uploaded certificates (ops_router.go, ops_certs.go)
+	gate    *gateState      // challenge providers, clearance keys, GeoIP (ops_gate.go)
 	vols    volUsageCache   // measured volume usage (volume_usage.go)
 
 	previews *previews.Manager // PR environments (ops_previews.go)
@@ -463,7 +464,7 @@ func schemaNamer(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
-	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate"}[path.Base(t.PkgPath())]
+	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "geoip": "GeoIP"}[path.Base(t.PkgPath())]
 	if prefix != "" && !strings.HasPrefix(name, prefix) {
 		name = prefix + name
 	}

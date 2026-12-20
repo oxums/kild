@@ -35,6 +35,7 @@ func Forward(cfg *Config, clientIP, proto string) http.Handler {
 			}
 			pr.Out.Header.Set(HeaderToken, cfg.Token)
 			pr.Out.Header.Set(HeaderResource, cfg.Resource)
+			pr.Out.Header.Set(HeaderProject, cfg.Project)
 			pr.Out.Header.Set(HeaderClientIP, clientIP)
 			pr.Out.Header.Set(HeaderHost, host)
 			pr.Out.Header.Set(HeaderProto, proto)

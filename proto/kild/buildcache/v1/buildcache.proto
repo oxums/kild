@@ -22,13 +22,34 @@ service BuildCacheService {
   rpc Prune(PruneRequest) returns (PruneResponse);
   // "Clear cache and rebuild".
   rpc Purge(PurgeRequest) returns (PurgeResponse);
+
+  // Tool caches (D206): content blobs for build tools (Turborepo, Nx, Bazel,
+  // Gradle, Maven, ccache, sccache, Go), reached through the core's cache
+  // gateway. Only components that declare tool_caches implement them; the
+  // others answer Unimplemented, which the core treats as tool_caches false.
+  //
+  // Stat of one blob, or (key.key empty) the total size and count of every
+  // blob under key's workspace, project, tool and scope (empty fields widen).
+  rpc BlobStat(BlobStatRequest) returns (BlobStatResponse);
+  // The blob's info, then its bytes in chunks. A missing blob is NotFound.
+  // A blob is read whole or not at all: never a mix of two writes.
+  rpc BlobGet(BlobGetRequest) returns (stream BlobGetResponse);
+  // The header first (key, size, SHA-256), then the bytes. The blob becomes
+  // readable only once every byte arrived and matched size and hash (written
+  // under a temporary name, then renamed); anything else stores nothing.
+  // Two writers of one key both succeed and the last whole blob wins.
+  rpc BlobPut(stream BlobPutRequest) returns (BlobPutResponse);
+  // Deletes one blob, or (key.key empty) every blob under the prefix; with
+  // max_bytes or max_age_ms set, only the least recently used ones beyond
+  // those limits (pruning). A blob being read stays whole for that reader.
+  rpc BlobDelete(BlobDeleteRequest) returns (BlobDeleteResponse);
 }
 
 message Capabilities {
   bool shared = 1; // usable from several build nodes
   bool remote = 2;
   bool size_limits = 3;
-  bool tool_caches = 4; // blob Get/Put/Stat (P3b)
+  bool tool_caches = 4; // implements the Blob* calls (D206)
   // Stores nothing (bc/none): Resolve returns disabled descriptors without
   // imports or exports, and Usage is always zero.
   bool none = 5;
@@ -116,4 +137,85 @@ message PurgeRequest {
 
 message PurgeResponse {
   uint64 freed_bytes = 1;
+}
+
+// Where a tool cache blob lives. workspace_id is required: blobs are never
+// shared across workspaces. scope is the poisoning boundary (D206, D231):
+// "shared" (written by trusted builds), "pr-<n>" (a pull request's own),
+// "user-<id>" (a person's, from `kild cache env`).
+message BlobKey {
+  string workspace_id = 1;
+  string project_id = 2;
+  string tool = 3; // turbo, nx, bazel, gradle, maven, ccache, sccache, go
+  string scope = 4;
+  // The tool's own key: [A-Za-z0-9._-] segments joined by '/', no "." or
+  // ".." segment, at most 512 bytes. Components refuse anything else.
+  string key = 5;
+}
+
+message BlobInfo {
+  uint64 size = 1;
+  string sha256 = 2; // lowercase hex of the body
+  int64 last_used_ms = 3;
+  int64 created_ms = 4;
+  // What the tool asked to keep with the blob (Turborepo's x-artifact-tag and
+  // duration, Go's output id): at most 1 KiB of keys and values in all, so it
+  // fits S3 user metadata.
+  map<string, string> meta = 5;
+}
+
+message BlobStatRequest {
+  BlobKey key = 1;
+}
+
+message BlobStatResponse {
+  bool found = 1; // one blob: it exists; a prefix: at least one blob
+  BlobInfo info = 2; // one blob only
+  uint64 bytes = 3; // a prefix: the sum of sizes (one blob: its size)
+  uint64 entries = 4;
+  int64 last_used_ms = 5;
+}
+
+message BlobGetRequest {
+  BlobKey key = 1;
+}
+
+message BlobGetResponse {
+  oneof part {
+    BlobInfo info = 1; // first message
+    bytes chunk = 2;
+  }
+}
+
+message BlobPutHeader {
+  BlobKey key = 1;
+  // The body's length; -1: unknown (chunked upload), the stream's end decides.
+  int64 size = 2;
+  string sha256 = 3; // lowercase hex; empty: computed, not checked
+  map<string, string> meta = 4;
+  // Refuse a blob larger than this before storing anything (0: the
+  // component's own limit only).
+  uint64 max_bytes = 5;
+}
+
+message BlobPutRequest {
+  oneof part {
+    BlobPutHeader header = 1; // first message
+    bytes chunk = 2;
+  }
+}
+
+message BlobPutResponse {
+  BlobInfo info = 1;
+}
+
+message BlobDeleteRequest {
+  BlobKey key = 1;
+  uint64 max_bytes = 2; // prefix pruning: keep at most this many bytes
+  int64 max_age_ms = 3; // prefix pruning: remove blobs unused for longer
+}
+
+message BlobDeleteResponse {
+  uint64 freed_bytes = 1;
+  uint64 removed = 2;
 }

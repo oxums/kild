@@ -28,7 +28,8 @@ type client struct {
 	region, bucket             string
 	accessKey, secret, session string
 	pathStyle                  bool
-	hc                         *http.Client
+	hc                         *http.Client // with the request timeout
+	stream                     *http.Client // tool cache blobs: no total timeout, only for the response headers
 	now                        func() time.Time
 }
 
@@ -135,8 +136,14 @@ type s3Error struct {
 
 func (e *s3Error) Error() string { return e.Code + ": " + e.Message }
 
-// do sends a signed request for key ("" = the bucket itself).
+// do sends a signed request for key ("" = the bucket itself) with a small body.
 func (c *client) do(ctx context.Context, method, key string, q url.Values, body []byte, hdr http.Header) (*http.Response, error) {
+	return c.send(ctx, c.hc, method, key, q, bytes.NewReader(body), int64(len(body)), sha256Hex(body), hdr)
+}
+
+// send sends a signed request whose body is length bytes hashing to hash
+// (hex SHA-256: S3 refuses a body that does not match it).
+func (c *client) send(ctx context.Context, hc *http.Client, method, key string, q url.Values, body io.Reader, length int64, hash string, hdr http.Header) (*http.Response, error) {
 	u := *c.endpoint
 	path := "/" + key
 	if c.pathStyle {
@@ -146,27 +153,32 @@ func (c *client) do(ctx context.Context, method, key string, q url.Values, body 
 	}
 	u.Path, u.RawPath = path, uriEncode(path, true)
 	u.RawQuery = canonicalQuery(q) // on the wire exactly as signed
-	req, err := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
 		return nil, err
+	}
+	req.ContentLength = length
+	if length == 0 {
+		req.Body = http.NoBody
 	}
 	for k, vs := range hdr {
 		req.Header[k] = vs
 	}
-	hash := sha256Hex(body)
 	req.Header.Set("X-Amz-Content-Sha256", hash)
 	if c.session != "" {
 		req.Header.Set("X-Amz-Security-Token", c.session)
 	}
 	sign(req, c.accessKey, c.secret, c.region, "s3", c.now(), hash)
-	res, err := c.hc.Do(req)
+	res, err := hc.Do(req)
 	if err != nil {
 		return nil, c.netErr(err)
 	}
 	if res.StatusCode >= 300 {
 		defer drain(res)
 		e := &s3Error{Status: res.StatusCode}
-		_ = xml.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(e) // no XML: the status says enough
+		if method != http.MethodHead {
+			_ = xml.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(e) // no XML: the status says enough
+		}
 		if e.Code == "" {
 			e.Code = strconv.Itoa(res.StatusCode)
 			e.Message = res.Status

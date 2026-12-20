@@ -34,7 +34,7 @@ type Capabilities struct {
 	Shared     bool                   `protobuf:"varint,1,opt,name=shared,proto3" json:"shared,omitempty"` // usable from several build nodes
 	Remote     bool                   `protobuf:"varint,2,opt,name=remote,proto3" json:"remote,omitempty"`
 	SizeLimits bool                   `protobuf:"varint,3,opt,name=size_limits,json=sizeLimits,proto3" json:"size_limits,omitempty"`
-	ToolCaches bool                   `protobuf:"varint,4,opt,name=tool_caches,json=toolCaches,proto3" json:"tool_caches,omitempty"` // blob Get/Put/Stat (P3b)
+	ToolCaches bool                   `protobuf:"varint,4,opt,name=tool_caches,json=toolCaches,proto3" json:"tool_caches,omitempty"` // implements the Blob* calls (D206)
 	// Stores nothing (bc/none): Resolve returns disabled descriptors without
 	// imports or exports, and Usage is always zero.
 	None          bool `protobuf:"varint,5,opt,name=none,proto3" json:"none,omitempty"`
@@ -897,6 +897,730 @@ func (x *PurgeResponse) GetFreedBytes() uint64 {
 	return 0
 }
 
+// Where a tool cache blob lives. workspace_id is required: blobs are never
+// shared across workspaces. scope is the poisoning boundary (D206, D231):
+// "shared" (written by trusted builds), "pr-<n>" (a pull request's own),
+// "user-<id>" (a person's, from `kild cache env`).
+type BlobKey struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	WorkspaceId string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	ProjectId   string                 `protobuf:"bytes,2,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	Tool        string                 `protobuf:"bytes,3,opt,name=tool,proto3" json:"tool,omitempty"` // turbo, nx, bazel, gradle, maven, ccache, sccache, go
+	Scope       string                 `protobuf:"bytes,4,opt,name=scope,proto3" json:"scope,omitempty"`
+	// The tool's own key: [A-Za-z0-9._-] segments joined by '/', no "." or
+	// ".." segment, at most 512 bytes. Components refuse anything else.
+	Key           string `protobuf:"bytes,5,opt,name=key,proto3" json:"key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlobKey) Reset() {
+	*x = BlobKey{}
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlobKey) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlobKey) ProtoMessage() {}
+
+func (x *BlobKey) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlobKey.ProtoReflect.Descriptor instead.
+func (*BlobKey) Descriptor() ([]byte, []int) {
+	return file_kild_buildcache_v1_buildcache_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *BlobKey) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *BlobKey) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *BlobKey) GetTool() string {
+	if x != nil {
+		return x.Tool
+	}
+	return ""
+}
+
+func (x *BlobKey) GetScope() string {
+	if x != nil {
+		return x.Scope
+	}
+	return ""
+}
+
+func (x *BlobKey) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+type BlobInfo struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Size       uint64                 `protobuf:"varint,1,opt,name=size,proto3" json:"size,omitempty"`
+	Sha256     string                 `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"` // lowercase hex of the body
+	LastUsedMs int64                  `protobuf:"varint,3,opt,name=last_used_ms,json=lastUsedMs,proto3" json:"last_used_ms,omitempty"`
+	CreatedMs  int64                  `protobuf:"varint,4,opt,name=created_ms,json=createdMs,proto3" json:"created_ms,omitempty"`
+	// What the tool asked to keep with the blob (Turborepo's x-artifact-tag and
+	// duration, Go's output id): at most 1 KiB of keys and values in all, so it
+	// fits S3 user metadata.
+	Meta          map[string]string `protobuf:"bytes,5,rep,name=meta,proto3" json:"meta,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlobInfo) Reset() {
+	*x = BlobInfo{}
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlobInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlobInfo) ProtoMessage() {}
+
+func (x *BlobInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlobInfo.ProtoReflect.Descriptor instead.
+func (*BlobInfo) Descriptor() ([]byte, []int) {
+	return file_kild_buildcache_v1_buildcache_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *BlobInfo) GetSize() uint64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *BlobInfo) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *BlobInfo) GetLastUsedMs() int64 {
+	if x != nil {
+		return x.LastUsedMs
+	}
+	return 0
+}
+
+func (x *BlobInfo) GetCreatedMs() int64 {
+	if x != nil {
+		return x.CreatedMs
+	}
+	return 0
+}
+
+func (x *BlobInfo) GetMeta() map[string]string {
+	if x != nil {
+		return x.Meta
+	}
+	return nil
+}
+
+type BlobStatRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           *BlobKey               `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlobStatRequest) Reset() {
+	*x = BlobStatRequest{}
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlobStatRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlobStatRequest) ProtoMessage() {}
+
+func (x *BlobStatRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlobStatRequest.ProtoReflect.Descriptor instead.
+func (*BlobStatRequest) Descriptor() ([]byte, []int) {
+	return file_kild_buildcache_v1_buildcache_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *BlobStatRequest) GetKey() *BlobKey {
+	if x != nil {
+		return x.Key
+	}
+	return nil
+}
+
+type BlobStatResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Found         bool                   `protobuf:"varint,1,opt,name=found,proto3" json:"found,omitempty"` // one blob: it exists; a prefix: at least one blob
+	Info          *BlobInfo              `protobuf:"bytes,2,opt,name=info,proto3" json:"info,omitempty"`    // one blob only
+	Bytes         uint64                 `protobuf:"varint,3,opt,name=bytes,proto3" json:"bytes,omitempty"` // a prefix: the sum of sizes (one blob: its size)
+	Entries       uint64                 `protobuf:"varint,4,opt,name=entries,proto3" json:"entries,omitempty"`
+	LastUsedMs    int64                  `protobuf:"varint,5,opt,name=last_used_ms,json=lastUsedMs,proto3" json:"last_used_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlobStatResponse) Reset() {
+	*x = BlobStatResponse{}
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlobStatResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlobStatResponse) ProtoMessage() {}
+
+func (x *BlobStatResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlobStatResponse.ProtoReflect.Descriptor instead.
+func (*BlobStatResponse) Descriptor() ([]byte, []int) {
+	return file_kild_buildcache_v1_buildcache_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *BlobStatResponse) GetFound() bool {
+	if x != nil {
+		return x.Found
+	}
+	return false
+}
+
+func (x *BlobStatResponse) GetInfo() *BlobInfo {
+	if x != nil {
+		return x.Info
+	}
+	return nil
+}
+
+func (x *BlobStatResponse) GetBytes() uint64 {
+	if x != nil {
+		return x.Bytes
+	}
+	return 0
+}
+
+func (x *BlobStatResponse) GetEntries() uint64 {
+	if x != nil {
+		return x.Entries
+	}
+	return 0
+}
+
+func (x *BlobStatResponse) GetLastUsedMs() int64 {
+	if x != nil {
+		return x.LastUsedMs
+	}
+	return 0
+}
+
+type BlobGetRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           *BlobKey               `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlobGetRequest) Reset() {
+	*x = BlobGetRequest{}
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlobGetRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlobGetRequest) ProtoMessage() {}
+
+func (x *BlobGetRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlobGetRequest.ProtoReflect.Descriptor instead.
+func (*BlobGetRequest) Descriptor() ([]byte, []int) {
+	return file_kild_buildcache_v1_buildcache_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *BlobGetRequest) GetKey() *BlobKey {
+	if x != nil {
+		return x.Key
+	}
+	return nil
+}
+
+type BlobGetResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Part:
+	//
+	//	*BlobGetResponse_Info
+	//	*BlobGetResponse_Chunk
+	Part          isBlobGetResponse_Part `protobuf_oneof:"part"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlobGetResponse) Reset() {
+	*x = BlobGetResponse{}
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlobGetResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlobGetResponse) ProtoMessage() {}
+
+func (x *BlobGetResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlobGetResponse.ProtoReflect.Descriptor instead.
+func (*BlobGetResponse) Descriptor() ([]byte, []int) {
+	return file_kild_buildcache_v1_buildcache_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *BlobGetResponse) GetPart() isBlobGetResponse_Part {
+	if x != nil {
+		return x.Part
+	}
+	return nil
+}
+
+func (x *BlobGetResponse) GetInfo() *BlobInfo {
+	if x != nil {
+		if x, ok := x.Part.(*BlobGetResponse_Info); ok {
+			return x.Info
+		}
+	}
+	return nil
+}
+
+func (x *BlobGetResponse) GetChunk() []byte {
+	if x != nil {
+		if x, ok := x.Part.(*BlobGetResponse_Chunk); ok {
+			return x.Chunk
+		}
+	}
+	return nil
+}
+
+type isBlobGetResponse_Part interface {
+	isBlobGetResponse_Part()
+}
+
+type BlobGetResponse_Info struct {
+	Info *BlobInfo `protobuf:"bytes,1,opt,name=info,proto3,oneof"` // first message
+}
+
+type BlobGetResponse_Chunk struct {
+	Chunk []byte `protobuf:"bytes,2,opt,name=chunk,proto3,oneof"`
+}
+
+func (*BlobGetResponse_Info) isBlobGetResponse_Part() {}
+
+func (*BlobGetResponse_Chunk) isBlobGetResponse_Part() {}
+
+type BlobPutHeader struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Key   *BlobKey               `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// The body's length; -1: unknown (chunked upload), the stream's end decides.
+	Size   int64             `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
+	Sha256 string            `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"` // lowercase hex; empty: computed, not checked
+	Meta   map[string]string `protobuf:"bytes,4,rep,name=meta,proto3" json:"meta,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Refuse a blob larger than this before storing anything (0: the
+	// component's own limit only).
+	MaxBytes      uint64 `protobuf:"varint,5,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlobPutHeader) Reset() {
+	*x = BlobPutHeader{}
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlobPutHeader) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlobPutHeader) ProtoMessage() {}
+
+func (x *BlobPutHeader) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlobPutHeader.ProtoReflect.Descriptor instead.
+func (*BlobPutHeader) Descriptor() ([]byte, []int) {
+	return file_kild_buildcache_v1_buildcache_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *BlobPutHeader) GetKey() *BlobKey {
+	if x != nil {
+		return x.Key
+	}
+	return nil
+}
+
+func (x *BlobPutHeader) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *BlobPutHeader) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *BlobPutHeader) GetMeta() map[string]string {
+	if x != nil {
+		return x.Meta
+	}
+	return nil
+}
+
+func (x *BlobPutHeader) GetMaxBytes() uint64 {
+	if x != nil {
+		return x.MaxBytes
+	}
+	return 0
+}
+
+type BlobPutRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Part:
+	//
+	//	*BlobPutRequest_Header
+	//	*BlobPutRequest_Chunk
+	Part          isBlobPutRequest_Part `protobuf_oneof:"part"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlobPutRequest) Reset() {
+	*x = BlobPutRequest{}
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlobPutRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlobPutRequest) ProtoMessage() {}
+
+func (x *BlobPutRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlobPutRequest.ProtoReflect.Descriptor instead.
+func (*BlobPutRequest) Descriptor() ([]byte, []int) {
+	return file_kild_buildcache_v1_buildcache_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *BlobPutRequest) GetPart() isBlobPutRequest_Part {
+	if x != nil {
+		return x.Part
+	}
+	return nil
+}
+
+func (x *BlobPutRequest) GetHeader() *BlobPutHeader {
+	if x != nil {
+		if x, ok := x.Part.(*BlobPutRequest_Header); ok {
+			return x.Header
+		}
+	}
+	return nil
+}
+
+func (x *BlobPutRequest) GetChunk() []byte {
+	if x != nil {
+		if x, ok := x.Part.(*BlobPutRequest_Chunk); ok {
+			return x.Chunk
+		}
+	}
+	return nil
+}
+
+type isBlobPutRequest_Part interface {
+	isBlobPutRequest_Part()
+}
+
+type BlobPutRequest_Header struct {
+	Header *BlobPutHeader `protobuf:"bytes,1,opt,name=header,proto3,oneof"` // first message
+}
+
+type BlobPutRequest_Chunk struct {
+	Chunk []byte `protobuf:"bytes,2,opt,name=chunk,proto3,oneof"`
+}
+
+func (*BlobPutRequest_Header) isBlobPutRequest_Part() {}
+
+func (*BlobPutRequest_Chunk) isBlobPutRequest_Part() {}
+
+type BlobPutResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Info          *BlobInfo              `protobuf:"bytes,1,opt,name=info,proto3" json:"info,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlobPutResponse) Reset() {
+	*x = BlobPutResponse{}
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlobPutResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlobPutResponse) ProtoMessage() {}
+
+func (x *BlobPutResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlobPutResponse.ProtoReflect.Descriptor instead.
+func (*BlobPutResponse) Descriptor() ([]byte, []int) {
+	return file_kild_buildcache_v1_buildcache_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *BlobPutResponse) GetInfo() *BlobInfo {
+	if x != nil {
+		return x.Info
+	}
+	return nil
+}
+
+type BlobDeleteRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           *BlobKey               `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	MaxBytes      uint64                 `protobuf:"varint,2,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`   // prefix pruning: keep at most this many bytes
+	MaxAgeMs      int64                  `protobuf:"varint,3,opt,name=max_age_ms,json=maxAgeMs,proto3" json:"max_age_ms,omitempty"` // prefix pruning: remove blobs unused for longer
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlobDeleteRequest) Reset() {
+	*x = BlobDeleteRequest{}
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlobDeleteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlobDeleteRequest) ProtoMessage() {}
+
+func (x *BlobDeleteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlobDeleteRequest.ProtoReflect.Descriptor instead.
+func (*BlobDeleteRequest) Descriptor() ([]byte, []int) {
+	return file_kild_buildcache_v1_buildcache_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *BlobDeleteRequest) GetKey() *BlobKey {
+	if x != nil {
+		return x.Key
+	}
+	return nil
+}
+
+func (x *BlobDeleteRequest) GetMaxBytes() uint64 {
+	if x != nil {
+		return x.MaxBytes
+	}
+	return 0
+}
+
+func (x *BlobDeleteRequest) GetMaxAgeMs() int64 {
+	if x != nil {
+		return x.MaxAgeMs
+	}
+	return 0
+}
+
+type BlobDeleteResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FreedBytes    uint64                 `protobuf:"varint,1,opt,name=freed_bytes,json=freedBytes,proto3" json:"freed_bytes,omitempty"`
+	Removed       uint64                 `protobuf:"varint,2,opt,name=removed,proto3" json:"removed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlobDeleteResponse) Reset() {
+	*x = BlobDeleteResponse{}
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlobDeleteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlobDeleteResponse) ProtoMessage() {}
+
+func (x *BlobDeleteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_buildcache_v1_buildcache_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlobDeleteResponse.ProtoReflect.Descriptor instead.
+func (*BlobDeleteResponse) Descriptor() ([]byte, []int) {
+	return file_kild_buildcache_v1_buildcache_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *BlobDeleteResponse) GetFreedBytes() uint64 {
+	if x != nil {
+		return x.FreedBytes
+	}
+	return 0
+}
+
+func (x *BlobDeleteResponse) GetRemoved() uint64 {
+	if x != nil {
+		return x.Removed
+	}
+	return 0
+}
+
 var File_kild_buildcache_v1_buildcache_proto protoreflect.FileDescriptor
 
 const file_kild_buildcache_v1_buildcache_proto_rawDesc = "" +
@@ -966,14 +1690,76 @@ const file_kild_buildcache_v1_buildcache_proto_rawDesc = "" +
 	"\x05scope\x18\x01 \x01(\v2\x19.kild.buildcache.v1.ScopeR\x05scope\"0\n" +
 	"\rPurgeResponse\x12\x1f\n" +
 	"\vfreed_bytes\x18\x01 \x01(\x04R\n" +
-	"freedBytes2\x94\x04\n" +
+	"freedBytes\"\x87\x01\n" +
+	"\aBlobKey\x12!\n" +
+	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x02 \x01(\tR\tprojectId\x12\x12\n" +
+	"\x04tool\x18\x03 \x01(\tR\x04tool\x12\x14\n" +
+	"\x05scope\x18\x04 \x01(\tR\x05scope\x12\x10\n" +
+	"\x03key\x18\x05 \x01(\tR\x03key\"\xec\x01\n" +
+	"\bBlobInfo\x12\x12\n" +
+	"\x04size\x18\x01 \x01(\x04R\x04size\x12\x16\n" +
+	"\x06sha256\x18\x02 \x01(\tR\x06sha256\x12 \n" +
+	"\flast_used_ms\x18\x03 \x01(\x03R\n" +
+	"lastUsedMs\x12\x1d\n" +
+	"\n" +
+	"created_ms\x18\x04 \x01(\x03R\tcreatedMs\x12:\n" +
+	"\x04meta\x18\x05 \x03(\v2&.kild.buildcache.v1.BlobInfo.MetaEntryR\x04meta\x1a7\n" +
+	"\tMetaEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"@\n" +
+	"\x0fBlobStatRequest\x12-\n" +
+	"\x03key\x18\x01 \x01(\v2\x1b.kild.buildcache.v1.BlobKeyR\x03key\"\xac\x01\n" +
+	"\x10BlobStatResponse\x12\x14\n" +
+	"\x05found\x18\x01 \x01(\bR\x05found\x120\n" +
+	"\x04info\x18\x02 \x01(\v2\x1c.kild.buildcache.v1.BlobInfoR\x04info\x12\x14\n" +
+	"\x05bytes\x18\x03 \x01(\x04R\x05bytes\x12\x18\n" +
+	"\aentries\x18\x04 \x01(\x04R\aentries\x12 \n" +
+	"\flast_used_ms\x18\x05 \x01(\x03R\n" +
+	"lastUsedMs\"?\n" +
+	"\x0eBlobGetRequest\x12-\n" +
+	"\x03key\x18\x01 \x01(\v2\x1b.kild.buildcache.v1.BlobKeyR\x03key\"e\n" +
+	"\x0fBlobGetResponse\x122\n" +
+	"\x04info\x18\x01 \x01(\v2\x1c.kild.buildcache.v1.BlobInfoH\x00R\x04info\x12\x16\n" +
+	"\x05chunk\x18\x02 \x01(\fH\x00R\x05chunkB\x06\n" +
+	"\x04part\"\x81\x02\n" +
+	"\rBlobPutHeader\x12-\n" +
+	"\x03key\x18\x01 \x01(\v2\x1b.kild.buildcache.v1.BlobKeyR\x03key\x12\x12\n" +
+	"\x04size\x18\x02 \x01(\x03R\x04size\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256\x12?\n" +
+	"\x04meta\x18\x04 \x03(\v2+.kild.buildcache.v1.BlobPutHeader.MetaEntryR\x04meta\x12\x1b\n" +
+	"\tmax_bytes\x18\x05 \x01(\x04R\bmaxBytes\x1a7\n" +
+	"\tMetaEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"m\n" +
+	"\x0eBlobPutRequest\x12;\n" +
+	"\x06header\x18\x01 \x01(\v2!.kild.buildcache.v1.BlobPutHeaderH\x00R\x06header\x12\x16\n" +
+	"\x05chunk\x18\x02 \x01(\fH\x00R\x05chunkB\x06\n" +
+	"\x04part\"C\n" +
+	"\x0fBlobPutResponse\x120\n" +
+	"\x04info\x18\x01 \x01(\v2\x1c.kild.buildcache.v1.BlobInfoR\x04info\"}\n" +
+	"\x11BlobDeleteRequest\x12-\n" +
+	"\x03key\x18\x01 \x01(\v2\x1b.kild.buildcache.v1.BlobKeyR\x03key\x12\x1b\n" +
+	"\tmax_bytes\x18\x02 \x01(\x04R\bmaxBytes\x12\x1c\n" +
+	"\n" +
+	"max_age_ms\x18\x03 \x01(\x03R\bmaxAgeMs\"O\n" +
+	"\x12BlobDeleteResponse\x12\x1f\n" +
+	"\vfreed_bytes\x18\x01 \x01(\x04R\n" +
+	"freedBytes\x12\x18\n" +
+	"\aremoved\x18\x02 \x01(\x04R\aremoved2\xf4\x06\n" +
 	"\x11BuildCacheService\x12j\n" +
 	"\x0fGetCapabilities\x12*.kild.buildcache.v1.GetCapabilitiesRequest\x1a+.kild.buildcache.v1.GetCapabilitiesResponse\x12U\n" +
 	"\bValidate\x12#.kild.buildcache.v1.ValidateRequest\x1a$.kild.buildcache.v1.ValidateResponse\x12R\n" +
 	"\aResolve\x12\".kild.buildcache.v1.ResolveRequest\x1a#.kild.buildcache.v1.ResolveResponse\x12L\n" +
 	"\x05Usage\x12 .kild.buildcache.v1.UsageRequest\x1a!.kild.buildcache.v1.UsageResponse\x12L\n" +
 	"\x05Prune\x12 .kild.buildcache.v1.PruneRequest\x1a!.kild.buildcache.v1.PruneResponse\x12L\n" +
-	"\x05Purge\x12 .kild.buildcache.v1.PurgeRequest\x1a!.kild.buildcache.v1.PurgeResponseB?Z=github.com/lu2000luk/kild/gen/kild/buildcache/v1;buildcachev1b\x06proto3"
+	"\x05Purge\x12 .kild.buildcache.v1.PurgeRequest\x1a!.kild.buildcache.v1.PurgeResponse\x12U\n" +
+	"\bBlobStat\x12#.kild.buildcache.v1.BlobStatRequest\x1a$.kild.buildcache.v1.BlobStatResponse\x12T\n" +
+	"\aBlobGet\x12\".kild.buildcache.v1.BlobGetRequest\x1a#.kild.buildcache.v1.BlobGetResponse0\x01\x12T\n" +
+	"\aBlobPut\x12\".kild.buildcache.v1.BlobPutRequest\x1a#.kild.buildcache.v1.BlobPutResponse(\x01\x12[\n" +
+	"\n" +
+	"BlobDelete\x12%.kild.buildcache.v1.BlobDeleteRequest\x1a&.kild.buildcache.v1.BlobDeleteResponseB?Z=github.com/lu2000luk/kild/gen/kild/buildcache/v1;buildcachev1b\x06proto3"
 
 var (
 	file_kild_buildcache_v1_buildcache_proto_rawDescOnce sync.Once
@@ -987,7 +1773,7 @@ func file_kild_buildcache_v1_buildcache_proto_rawDescGZIP() []byte {
 	return file_kild_buildcache_v1_buildcache_proto_rawDescData
 }
 
-var file_kild_buildcache_v1_buildcache_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_kild_buildcache_v1_buildcache_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_kild_buildcache_v1_buildcache_proto_goTypes = []any{
 	(*Capabilities)(nil),            // 0: kild.buildcache.v1.Capabilities
 	(*GetCapabilitiesRequest)(nil),  // 1: kild.buildcache.v1.GetCapabilitiesRequest
@@ -1005,40 +1791,71 @@ var file_kild_buildcache_v1_buildcache_proto_goTypes = []any{
 	(*PruneResponse)(nil),           // 13: kild.buildcache.v1.PruneResponse
 	(*PurgeRequest)(nil),            // 14: kild.buildcache.v1.PurgeRequest
 	(*PurgeResponse)(nil),           // 15: kild.buildcache.v1.PurgeResponse
-	nil,                             // 16: kild.buildcache.v1.CacheRef.AttrsEntry
-	nil,                             // 17: kild.buildcache.v1.CacheRef.SecretAttrsEntry
-	(*v1.Diagnostics)(nil),          // 18: kild.component.v1.Diagnostics
+	(*BlobKey)(nil),                 // 16: kild.buildcache.v1.BlobKey
+	(*BlobInfo)(nil),                // 17: kild.buildcache.v1.BlobInfo
+	(*BlobStatRequest)(nil),         // 18: kild.buildcache.v1.BlobStatRequest
+	(*BlobStatResponse)(nil),        // 19: kild.buildcache.v1.BlobStatResponse
+	(*BlobGetRequest)(nil),          // 20: kild.buildcache.v1.BlobGetRequest
+	(*BlobGetResponse)(nil),         // 21: kild.buildcache.v1.BlobGetResponse
+	(*BlobPutHeader)(nil),           // 22: kild.buildcache.v1.BlobPutHeader
+	(*BlobPutRequest)(nil),          // 23: kild.buildcache.v1.BlobPutRequest
+	(*BlobPutResponse)(nil),         // 24: kild.buildcache.v1.BlobPutResponse
+	(*BlobDeleteRequest)(nil),       // 25: kild.buildcache.v1.BlobDeleteRequest
+	(*BlobDeleteResponse)(nil),      // 26: kild.buildcache.v1.BlobDeleteResponse
+	nil,                             // 27: kild.buildcache.v1.CacheRef.AttrsEntry
+	nil,                             // 28: kild.buildcache.v1.CacheRef.SecretAttrsEntry
+	nil,                             // 29: kild.buildcache.v1.BlobInfo.MetaEntry
+	nil,                             // 30: kild.buildcache.v1.BlobPutHeader.MetaEntry
+	(*v1.Diagnostics)(nil),          // 31: kild.component.v1.Diagnostics
 }
 var file_kild_buildcache_v1_buildcache_proto_depIdxs = []int32{
 	0,  // 0: kild.buildcache.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.buildcache.v1.Capabilities
-	16, // 1: kild.buildcache.v1.CacheRef.attrs:type_name -> kild.buildcache.v1.CacheRef.AttrsEntry
-	17, // 2: kild.buildcache.v1.CacheRef.secret_attrs:type_name -> kild.buildcache.v1.CacheRef.SecretAttrsEntry
+	27, // 1: kild.buildcache.v1.CacheRef.attrs:type_name -> kild.buildcache.v1.CacheRef.AttrsEntry
+	28, // 2: kild.buildcache.v1.CacheRef.secret_attrs:type_name -> kild.buildcache.v1.CacheRef.SecretAttrsEntry
 	4,  // 3: kild.buildcache.v1.CacheDescriptors.imports:type_name -> kild.buildcache.v1.CacheRef
 	4,  // 4: kild.buildcache.v1.CacheDescriptors.exports:type_name -> kild.buildcache.v1.CacheRef
 	3,  // 5: kild.buildcache.v1.ValidateRequest.scope:type_name -> kild.buildcache.v1.Scope
-	18, // 6: kild.buildcache.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	31, // 6: kild.buildcache.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
 	3,  // 7: kild.buildcache.v1.ResolveRequest.scope:type_name -> kild.buildcache.v1.Scope
 	5,  // 8: kild.buildcache.v1.ResolveResponse.descriptors:type_name -> kild.buildcache.v1.CacheDescriptors
 	3,  // 9: kild.buildcache.v1.UsageRequest.scope:type_name -> kild.buildcache.v1.Scope
 	3,  // 10: kild.buildcache.v1.PruneRequest.scope:type_name -> kild.buildcache.v1.Scope
 	3,  // 11: kild.buildcache.v1.PurgeRequest.scope:type_name -> kild.buildcache.v1.Scope
-	1,  // 12: kild.buildcache.v1.BuildCacheService.GetCapabilities:input_type -> kild.buildcache.v1.GetCapabilitiesRequest
-	6,  // 13: kild.buildcache.v1.BuildCacheService.Validate:input_type -> kild.buildcache.v1.ValidateRequest
-	8,  // 14: kild.buildcache.v1.BuildCacheService.Resolve:input_type -> kild.buildcache.v1.ResolveRequest
-	10, // 15: kild.buildcache.v1.BuildCacheService.Usage:input_type -> kild.buildcache.v1.UsageRequest
-	12, // 16: kild.buildcache.v1.BuildCacheService.Prune:input_type -> kild.buildcache.v1.PruneRequest
-	14, // 17: kild.buildcache.v1.BuildCacheService.Purge:input_type -> kild.buildcache.v1.PurgeRequest
-	2,  // 18: kild.buildcache.v1.BuildCacheService.GetCapabilities:output_type -> kild.buildcache.v1.GetCapabilitiesResponse
-	7,  // 19: kild.buildcache.v1.BuildCacheService.Validate:output_type -> kild.buildcache.v1.ValidateResponse
-	9,  // 20: kild.buildcache.v1.BuildCacheService.Resolve:output_type -> kild.buildcache.v1.ResolveResponse
-	11, // 21: kild.buildcache.v1.BuildCacheService.Usage:output_type -> kild.buildcache.v1.UsageResponse
-	13, // 22: kild.buildcache.v1.BuildCacheService.Prune:output_type -> kild.buildcache.v1.PruneResponse
-	15, // 23: kild.buildcache.v1.BuildCacheService.Purge:output_type -> kild.buildcache.v1.PurgeResponse
-	18, // [18:24] is the sub-list for method output_type
-	12, // [12:18] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	29, // 12: kild.buildcache.v1.BlobInfo.meta:type_name -> kild.buildcache.v1.BlobInfo.MetaEntry
+	16, // 13: kild.buildcache.v1.BlobStatRequest.key:type_name -> kild.buildcache.v1.BlobKey
+	17, // 14: kild.buildcache.v1.BlobStatResponse.info:type_name -> kild.buildcache.v1.BlobInfo
+	16, // 15: kild.buildcache.v1.BlobGetRequest.key:type_name -> kild.buildcache.v1.BlobKey
+	17, // 16: kild.buildcache.v1.BlobGetResponse.info:type_name -> kild.buildcache.v1.BlobInfo
+	16, // 17: kild.buildcache.v1.BlobPutHeader.key:type_name -> kild.buildcache.v1.BlobKey
+	30, // 18: kild.buildcache.v1.BlobPutHeader.meta:type_name -> kild.buildcache.v1.BlobPutHeader.MetaEntry
+	22, // 19: kild.buildcache.v1.BlobPutRequest.header:type_name -> kild.buildcache.v1.BlobPutHeader
+	17, // 20: kild.buildcache.v1.BlobPutResponse.info:type_name -> kild.buildcache.v1.BlobInfo
+	16, // 21: kild.buildcache.v1.BlobDeleteRequest.key:type_name -> kild.buildcache.v1.BlobKey
+	1,  // 22: kild.buildcache.v1.BuildCacheService.GetCapabilities:input_type -> kild.buildcache.v1.GetCapabilitiesRequest
+	6,  // 23: kild.buildcache.v1.BuildCacheService.Validate:input_type -> kild.buildcache.v1.ValidateRequest
+	8,  // 24: kild.buildcache.v1.BuildCacheService.Resolve:input_type -> kild.buildcache.v1.ResolveRequest
+	10, // 25: kild.buildcache.v1.BuildCacheService.Usage:input_type -> kild.buildcache.v1.UsageRequest
+	12, // 26: kild.buildcache.v1.BuildCacheService.Prune:input_type -> kild.buildcache.v1.PruneRequest
+	14, // 27: kild.buildcache.v1.BuildCacheService.Purge:input_type -> kild.buildcache.v1.PurgeRequest
+	18, // 28: kild.buildcache.v1.BuildCacheService.BlobStat:input_type -> kild.buildcache.v1.BlobStatRequest
+	20, // 29: kild.buildcache.v1.BuildCacheService.BlobGet:input_type -> kild.buildcache.v1.BlobGetRequest
+	23, // 30: kild.buildcache.v1.BuildCacheService.BlobPut:input_type -> kild.buildcache.v1.BlobPutRequest
+	25, // 31: kild.buildcache.v1.BuildCacheService.BlobDelete:input_type -> kild.buildcache.v1.BlobDeleteRequest
+	2,  // 32: kild.buildcache.v1.BuildCacheService.GetCapabilities:output_type -> kild.buildcache.v1.GetCapabilitiesResponse
+	7,  // 33: kild.buildcache.v1.BuildCacheService.Validate:output_type -> kild.buildcache.v1.ValidateResponse
+	9,  // 34: kild.buildcache.v1.BuildCacheService.Resolve:output_type -> kild.buildcache.v1.ResolveResponse
+	11, // 35: kild.buildcache.v1.BuildCacheService.Usage:output_type -> kild.buildcache.v1.UsageResponse
+	13, // 36: kild.buildcache.v1.BuildCacheService.Prune:output_type -> kild.buildcache.v1.PruneResponse
+	15, // 37: kild.buildcache.v1.BuildCacheService.Purge:output_type -> kild.buildcache.v1.PurgeResponse
+	19, // 38: kild.buildcache.v1.BuildCacheService.BlobStat:output_type -> kild.buildcache.v1.BlobStatResponse
+	21, // 39: kild.buildcache.v1.BuildCacheService.BlobGet:output_type -> kild.buildcache.v1.BlobGetResponse
+	24, // 40: kild.buildcache.v1.BuildCacheService.BlobPut:output_type -> kild.buildcache.v1.BlobPutResponse
+	26, // 41: kild.buildcache.v1.BuildCacheService.BlobDelete:output_type -> kild.buildcache.v1.BlobDeleteResponse
+	32, // [32:42] is the sub-list for method output_type
+	22, // [22:32] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_kild_buildcache_v1_buildcache_proto_init() }
@@ -1046,13 +1863,21 @@ func file_kild_buildcache_v1_buildcache_proto_init() {
 	if File_kild_buildcache_v1_buildcache_proto != nil {
 		return
 	}
+	file_kild_buildcache_v1_buildcache_proto_msgTypes[21].OneofWrappers = []any{
+		(*BlobGetResponse_Info)(nil),
+		(*BlobGetResponse_Chunk)(nil),
+	}
+	file_kild_buildcache_v1_buildcache_proto_msgTypes[23].OneofWrappers = []any{
+		(*BlobPutRequest_Header)(nil),
+		(*BlobPutRequest_Chunk)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_buildcache_v1_buildcache_proto_rawDesc), len(file_kild_buildcache_v1_buildcache_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

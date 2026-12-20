@@ -177,7 +177,9 @@ func load(raw json.RawMessage) (Config, *client, error) {
 		return cfg, nil, err
 	}
 	return cfg, &client{endpoint: u, region: cfg.Region, bucket: cfg.Bucket, accessKey: cfg.AccessKeyID, secret: cfg.SecretAccessKey,
-		session: cfg.SessionToken, pathStyle: cfg.UsePathStyle, hc: &http.Client{Timeout: time.Duration(cfg.RequestTimeoutSeconds) * time.Second}, now: time.Now}, nil
+		session: cfg.SessionToken, pathStyle: cfg.UsePathStyle, hc: &http.Client{Timeout: time.Duration(cfg.RequestTimeoutSeconds) * time.Second},
+		stream: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: time.Duration(cfg.RequestTimeoutSeconds) * time.Second}},
+		now:    time.Now}, nil
 }
 
 // check lists one key to prove endpoint, bucket and credentials work.
@@ -242,7 +244,7 @@ func scopePrefix(cfg Config, m meta) string {
 }
 
 func (c *cache) GetCapabilities(context.Context, *connect.Request[buildcachev1.GetCapabilitiesRequest]) (*connect.Response[buildcachev1.GetCapabilitiesResponse], error) {
-	return connect.NewResponse(&buildcachev1.GetCapabilitiesResponse{Capabilities: &buildcachev1.Capabilities{Shared: true, Remote: true, SizeLimits: true}}), nil
+	return connect.NewResponse(&buildcachev1.GetCapabilitiesResponse{Capabilities: &buildcachev1.Capabilities{Shared: true, Remote: true, SizeLimits: true, ToolCaches: true}}), nil
 }
 
 func validate(s *buildcachev1.Scope) *componentv1.Diagnostics {

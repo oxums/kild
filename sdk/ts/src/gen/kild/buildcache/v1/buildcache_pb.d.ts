@@ -40,7 +40,7 @@ export declare type Capabilities = Message<"kild.buildcache.v1.Capabilities"> & 
   sizeLimits: boolean;
 
   /**
-   * blob Get/Put/Stat (P3b)
+   * implements the Blob* calls (D206)
    *
    * @generated from field: bool tool_caches = 4;
    */
@@ -406,6 +406,338 @@ export declare type PurgeResponse = Message<"kild.buildcache.v1.PurgeResponse"> 
 export declare const PurgeResponseSchema: GenMessage<PurgeResponse>;
 
 /**
+ * Where a tool cache blob lives. workspace_id is required: blobs are never
+ * shared across workspaces. scope is the poisoning boundary (D206, D231):
+ * "shared" (written by trusted builds), "pr-<n>" (a pull request's own),
+ * "user-<id>" (a person's, from `kild cache env`).
+ *
+ * @generated from message kild.buildcache.v1.BlobKey
+ */
+export declare type BlobKey = Message<"kild.buildcache.v1.BlobKey"> & {
+  /**
+   * @generated from field: string workspace_id = 1;
+   */
+  workspaceId: string;
+
+  /**
+   * @generated from field: string project_id = 2;
+   */
+  projectId: string;
+
+  /**
+   * turbo, nx, bazel, gradle, maven, ccache, sccache, go
+   *
+   * @generated from field: string tool = 3;
+   */
+  tool: string;
+
+  /**
+   * @generated from field: string scope = 4;
+   */
+  scope: string;
+
+  /**
+   * The tool's own key: [A-Za-z0-9._-] segments joined by '/', no "." or
+   * ".." segment, at most 512 bytes. Components refuse anything else.
+   *
+   * @generated from field: string key = 5;
+   */
+  key: string;
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobKey.
+ * Use `create(BlobKeySchema)` to create a new message.
+ */
+export declare const BlobKeySchema: GenMessage<BlobKey>;
+
+/**
+ * @generated from message kild.buildcache.v1.BlobInfo
+ */
+export declare type BlobInfo = Message<"kild.buildcache.v1.BlobInfo"> & {
+  /**
+   * @generated from field: uint64 size = 1;
+   */
+  size: bigint;
+
+  /**
+   * lowercase hex of the body
+   *
+   * @generated from field: string sha256 = 2;
+   */
+  sha256: string;
+
+  /**
+   * @generated from field: int64 last_used_ms = 3;
+   */
+  lastUsedMs: bigint;
+
+  /**
+   * @generated from field: int64 created_ms = 4;
+   */
+  createdMs: bigint;
+
+  /**
+   * What the tool asked to keep with the blob (Turborepo's x-artifact-tag and
+   * duration, Go's output id): at most 1 KiB of keys and values in all, so it
+   * fits S3 user metadata.
+   *
+   * @generated from field: map<string, string> meta = 5;
+   */
+  meta: { [key: string]: string };
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobInfo.
+ * Use `create(BlobInfoSchema)` to create a new message.
+ */
+export declare const BlobInfoSchema: GenMessage<BlobInfo>;
+
+/**
+ * @generated from message kild.buildcache.v1.BlobStatRequest
+ */
+export declare type BlobStatRequest = Message<"kild.buildcache.v1.BlobStatRequest"> & {
+  /**
+   * @generated from field: kild.buildcache.v1.BlobKey key = 1;
+   */
+  key?: BlobKey | undefined;
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobStatRequest.
+ * Use `create(BlobStatRequestSchema)` to create a new message.
+ */
+export declare const BlobStatRequestSchema: GenMessage<BlobStatRequest>;
+
+/**
+ * @generated from message kild.buildcache.v1.BlobStatResponse
+ */
+export declare type BlobStatResponse = Message<"kild.buildcache.v1.BlobStatResponse"> & {
+  /**
+   * one blob: it exists; a prefix: at least one blob
+   *
+   * @generated from field: bool found = 1;
+   */
+  found: boolean;
+
+  /**
+   * one blob only
+   *
+   * @generated from field: kild.buildcache.v1.BlobInfo info = 2;
+   */
+  info?: BlobInfo | undefined;
+
+  /**
+   * a prefix: the sum of sizes (one blob: its size)
+   *
+   * @generated from field: uint64 bytes = 3;
+   */
+  bytes: bigint;
+
+  /**
+   * @generated from field: uint64 entries = 4;
+   */
+  entries: bigint;
+
+  /**
+   * @generated from field: int64 last_used_ms = 5;
+   */
+  lastUsedMs: bigint;
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobStatResponse.
+ * Use `create(BlobStatResponseSchema)` to create a new message.
+ */
+export declare const BlobStatResponseSchema: GenMessage<BlobStatResponse>;
+
+/**
+ * @generated from message kild.buildcache.v1.BlobGetRequest
+ */
+export declare type BlobGetRequest = Message<"kild.buildcache.v1.BlobGetRequest"> & {
+  /**
+   * @generated from field: kild.buildcache.v1.BlobKey key = 1;
+   */
+  key?: BlobKey | undefined;
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobGetRequest.
+ * Use `create(BlobGetRequestSchema)` to create a new message.
+ */
+export declare const BlobGetRequestSchema: GenMessage<BlobGetRequest>;
+
+/**
+ * @generated from message kild.buildcache.v1.BlobGetResponse
+ */
+export declare type BlobGetResponse = Message<"kild.buildcache.v1.BlobGetResponse"> & {
+  /**
+   * @generated from oneof kild.buildcache.v1.BlobGetResponse.part
+   */
+  part: {
+    /**
+     * first message
+     *
+     * @generated from field: kild.buildcache.v1.BlobInfo info = 1;
+     */
+    value: BlobInfo;
+    case: "info";
+  } | {
+    /**
+     * @generated from field: bytes chunk = 2;
+     */
+    value: Uint8Array;
+    case: "chunk";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobGetResponse.
+ * Use `create(BlobGetResponseSchema)` to create a new message.
+ */
+export declare const BlobGetResponseSchema: GenMessage<BlobGetResponse>;
+
+/**
+ * @generated from message kild.buildcache.v1.BlobPutHeader
+ */
+export declare type BlobPutHeader = Message<"kild.buildcache.v1.BlobPutHeader"> & {
+  /**
+   * @generated from field: kild.buildcache.v1.BlobKey key = 1;
+   */
+  key?: BlobKey | undefined;
+
+  /**
+   * The body's length; -1: unknown (chunked upload), the stream's end decides.
+   *
+   * @generated from field: int64 size = 2;
+   */
+  size: bigint;
+
+  /**
+   * lowercase hex; empty: computed, not checked
+   *
+   * @generated from field: string sha256 = 3;
+   */
+  sha256: string;
+
+  /**
+   * @generated from field: map<string, string> meta = 4;
+   */
+  meta: { [key: string]: string };
+
+  /**
+   * Refuse a blob larger than this before storing anything (0: the
+   * component's own limit only).
+   *
+   * @generated from field: uint64 max_bytes = 5;
+   */
+  maxBytes: bigint;
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobPutHeader.
+ * Use `create(BlobPutHeaderSchema)` to create a new message.
+ */
+export declare const BlobPutHeaderSchema: GenMessage<BlobPutHeader>;
+
+/**
+ * @generated from message kild.buildcache.v1.BlobPutRequest
+ */
+export declare type BlobPutRequest = Message<"kild.buildcache.v1.BlobPutRequest"> & {
+  /**
+   * @generated from oneof kild.buildcache.v1.BlobPutRequest.part
+   */
+  part: {
+    /**
+     * first message
+     *
+     * @generated from field: kild.buildcache.v1.BlobPutHeader header = 1;
+     */
+    value: BlobPutHeader;
+    case: "header";
+  } | {
+    /**
+     * @generated from field: bytes chunk = 2;
+     */
+    value: Uint8Array;
+    case: "chunk";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobPutRequest.
+ * Use `create(BlobPutRequestSchema)` to create a new message.
+ */
+export declare const BlobPutRequestSchema: GenMessage<BlobPutRequest>;
+
+/**
+ * @generated from message kild.buildcache.v1.BlobPutResponse
+ */
+export declare type BlobPutResponse = Message<"kild.buildcache.v1.BlobPutResponse"> & {
+  /**
+   * @generated from field: kild.buildcache.v1.BlobInfo info = 1;
+   */
+  info?: BlobInfo | undefined;
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobPutResponse.
+ * Use `create(BlobPutResponseSchema)` to create a new message.
+ */
+export declare const BlobPutResponseSchema: GenMessage<BlobPutResponse>;
+
+/**
+ * @generated from message kild.buildcache.v1.BlobDeleteRequest
+ */
+export declare type BlobDeleteRequest = Message<"kild.buildcache.v1.BlobDeleteRequest"> & {
+  /**
+   * @generated from field: kild.buildcache.v1.BlobKey key = 1;
+   */
+  key?: BlobKey | undefined;
+
+  /**
+   * prefix pruning: keep at most this many bytes
+   *
+   * @generated from field: uint64 max_bytes = 2;
+   */
+  maxBytes: bigint;
+
+  /**
+   * prefix pruning: remove blobs unused for longer
+   *
+   * @generated from field: int64 max_age_ms = 3;
+   */
+  maxAgeMs: bigint;
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobDeleteRequest.
+ * Use `create(BlobDeleteRequestSchema)` to create a new message.
+ */
+export declare const BlobDeleteRequestSchema: GenMessage<BlobDeleteRequest>;
+
+/**
+ * @generated from message kild.buildcache.v1.BlobDeleteResponse
+ */
+export declare type BlobDeleteResponse = Message<"kild.buildcache.v1.BlobDeleteResponse"> & {
+  /**
+   * @generated from field: uint64 freed_bytes = 1;
+   */
+  freedBytes: bigint;
+
+  /**
+   * @generated from field: uint64 removed = 2;
+   */
+  removed: bigint;
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobDeleteResponse.
+ * Use `create(BlobDeleteResponseSchema)` to create a new message.
+ */
+export declare const BlobDeleteResponseSchema: GenMessage<BlobDeleteResponse>;
+
+/**
  * @generated from service kild.buildcache.v1.BuildCacheService
  */
 export declare const BuildCacheService: GenService<{
@@ -462,6 +794,58 @@ export declare const BuildCacheService: GenService<{
     methodKind: "unary";
     input: typeof PurgeRequestSchema;
     output: typeof PurgeResponseSchema;
+  },
+  /**
+   * Tool caches (D206): content blobs for build tools (Turborepo, Nx, Bazel,
+   * Gradle, Maven, ccache, sccache, Go), reached through the core's cache
+   * gateway. Only components that declare tool_caches implement them; the
+   * others answer Unimplemented, which the core treats as tool_caches false.
+   *
+   * Stat of one blob, or (key.key empty) the total size and count of every
+   * blob under key's workspace, project, tool and scope (empty fields widen).
+   *
+   * @generated from rpc kild.buildcache.v1.BuildCacheService.BlobStat
+   */
+  blobStat: {
+    methodKind: "unary";
+    input: typeof BlobStatRequestSchema;
+    output: typeof BlobStatResponseSchema;
+  },
+  /**
+   * The blob's info, then its bytes in chunks. A missing blob is NotFound.
+   * A blob is read whole or not at all: never a mix of two writes.
+   *
+   * @generated from rpc kild.buildcache.v1.BuildCacheService.BlobGet
+   */
+  blobGet: {
+    methodKind: "server_streaming";
+    input: typeof BlobGetRequestSchema;
+    output: typeof BlobGetResponseSchema;
+  },
+  /**
+   * The header first (key, size, SHA-256), then the bytes. The blob becomes
+   * readable only once every byte arrived and matched size and hash (written
+   * under a temporary name, then renamed); anything else stores nothing.
+   * Two writers of one key both succeed and the last whole blob wins.
+   *
+   * @generated from rpc kild.buildcache.v1.BuildCacheService.BlobPut
+   */
+  blobPut: {
+    methodKind: "client_streaming";
+    input: typeof BlobPutRequestSchema;
+    output: typeof BlobPutResponseSchema;
+  },
+  /**
+   * Deletes one blob, or (key.key empty) every blob under the prefix; with
+   * max_bytes or max_age_ms set, only the least recently used ones beyond
+   * those limits (pruning). A blob being read stays whole for that reader.
+   *
+   * @generated from rpc kild.buildcache.v1.BuildCacheService.BlobDelete
+   */
+  blobDelete: {
+    methodKind: "unary";
+    input: typeof BlobDeleteRequestSchema;
+    output: typeof BlobDeleteResponseSchema;
   },
 }>;
 

@@ -19,7 +19,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/buildcache/v1/buildcache.proto.
  */
 export const file_kild_buildcache_v1_buildcache: GenFile = /*@__PURE__*/
-  fileDesc("CiNraWxkL2J1aWxkY2FjaGUvdjEvYnVpbGRjYWNoZS5wcm90bxISa2lsZC5idWlsZGNhY2hlLnYxImYKDENhcGFiaWxpdGllcxIOCgZzaGFyZWQYASABKAgSDgoGcmVtb3RlGAIgASgIEhMKC3NpemVfbGltaXRzGAMgASgIEhMKC3Rvb2xfY2FjaGVzGAQgASgIEgwKBG5vbmUYBSABKAgiGAoWR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdCJRChdHZXRDYXBhYmlsaXRpZXNSZXNwb25zZRI2CgxjYXBhYmlsaXRpZXMYASABKAsyIC5raWxkLmJ1aWxkY2FjaGUudjEuQ2FwYWJpbGl0aWVzIp4BCgVTY29wZRIUCgx3b3Jrc3BhY2VfaWQYASABKAkSEgoKcHJvamVjdF9pZBgCIAEoCRISCgpzZXJ2aWNlX2lkGAMgASgJEg4KBmJyYW5jaBgEIAEoCRIWCg5kZWZhdWx0X2JyYW5jaBgFIAEoCRIUCgxhcmNoaXRlY3R1cmUYBiABKAkSGQoRZmFsbGJhY2tfYnJhbmNoZXMYByADKAki9wEKCENhY2hlUmVmEgwKBHR5cGUYASABKAkSNgoFYXR0cnMYAiADKAsyJy5raWxkLmJ1aWxkY2FjaGUudjEuQ2FjaGVSZWYuQXR0cnNFbnRyeRJDCgxzZWNyZXRfYXR0cnMYAyADKAsyLS5raWxkLmJ1aWxkY2FjaGUudjEuQ2FjaGVSZWYuU2VjcmV0QXR0cnNFbnRyeRosCgpBdHRyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEaMgoQU2VjcmV0QXR0cnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIpsBChBDYWNoZURlc2NyaXB0b3JzEi0KB2ltcG9ydHMYASADKAsyHC5raWxkLmJ1aWxkY2FjaGUudjEuQ2FjaGVSZWYSLQoHZXhwb3J0cxgCIAMoCzIcLmtpbGQuYnVpbGRjYWNoZS52MS5DYWNoZVJlZhIXCg9tb3VudF9uYW1lc3BhY2UYAyABKAkSEAoIZGlzYWJsZWQYBCABKAgiOwoPVmFsaWRhdGVSZXF1ZXN0EigKBXNjb3BlGAEgASgLMhkua2lsZC5idWlsZGNhY2hlLnYxLlNjb3BlIkcKEFZhbGlkYXRlUmVzcG9uc2USMwoLZGlhZ25vc3RpY3MYASABKAsyHi5raWxkLmNvbXBvbmVudC52MS5EaWFnbm9zdGljcyI6Cg5SZXNvbHZlUmVxdWVzdBIoCgVzY29wZRgBIAEoCzIZLmtpbGQuYnVpbGRjYWNoZS52MS5TY29wZSJMCg9SZXNvbHZlUmVzcG9uc2USOQoLZGVzY3JpcHRvcnMYASABKAsyJC5raWxkLmJ1aWxkY2FjaGUudjEuQ2FjaGVEZXNjcmlwdG9ycyI4CgxVc2FnZVJlcXVlc3QSKAoFc2NvcGUYASABKAsyGS5raWxkLmJ1aWxkY2FjaGUudjEuU2NvcGUiRAoNVXNhZ2VSZXNwb25zZRINCgVieXRlcxgBIAEoBBIPCgdlbnRyaWVzGAIgASgEEhMKC2xhc3RfaGl0X21zGAMgASgDIl8KDFBydW5lUmVxdWVzdBIoCgVzY29wZRgBIAEoCzIZLmtpbGQuYnVpbGRjYWNoZS52MS5TY29wZRIRCgltYXhfYnl0ZXMYAiABKAQSEgoKbWF4X2FnZV9tcxgDIAEoAyI9Cg1QcnVuZVJlc3BvbnNlEhMKC2ZyZWVkX2J5dGVzGAEgASgEEhcKD3JlbW92ZWRfZW50cmllcxgCIAEoBCI4CgxQdXJnZVJlcXVlc3QSKAoFc2NvcGUYASABKAsyGS5raWxkLmJ1aWxkY2FjaGUudjEuU2NvcGUiJAoNUHVyZ2VSZXNwb25zZRITCgtmcmVlZF9ieXRlcxgBIAEoBDKUBAoRQnVpbGRDYWNoZVNlcnZpY2USagoPR2V0Q2FwYWJpbGl0aWVzEioua2lsZC5idWlsZGNhY2hlLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaKy5raWxkLmJ1aWxkY2FjaGUudjEuR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USVQoIVmFsaWRhdGUSIy5raWxkLmJ1aWxkY2FjaGUudjEuVmFsaWRhdGVSZXF1ZXN0GiQua2lsZC5idWlsZGNhY2hlLnYxLlZhbGlkYXRlUmVzcG9uc2USUgoHUmVzb2x2ZRIiLmtpbGQuYnVpbGRjYWNoZS52MS5SZXNvbHZlUmVxdWVzdBojLmtpbGQuYnVpbGRjYWNoZS52MS5SZXNvbHZlUmVzcG9uc2USTAoFVXNhZ2USIC5raWxkLmJ1aWxkY2FjaGUudjEuVXNhZ2VSZXF1ZXN0GiEua2lsZC5idWlsZGNhY2hlLnYxLlVzYWdlUmVzcG9uc2USTAoFUHJ1bmUSIC5raWxkLmJ1aWxkY2FjaGUudjEuUHJ1bmVSZXF1ZXN0GiEua2lsZC5idWlsZGNhY2hlLnYxLlBydW5lUmVzcG9uc2USTAoFUHVyZ2USIC5raWxkLmJ1aWxkY2FjaGUudjEuUHVyZ2VSZXF1ZXN0GiEua2lsZC5idWlsZGNhY2hlLnYxLlB1cmdlUmVzcG9uc2VCP1o9Z2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC9idWlsZGNhY2hlL3YxO2J1aWxkY2FjaGV2MWIGcHJvdG8z", [file_kild_component_v1_component]);
+  fileDesc("CiNraWxkL2J1aWxkY2FjaGUvdjEvYnVpbGRjYWNoZS5wcm90bxISa2lsZC5idWlsZGNhY2hlLnYxImYKDENhcGFiaWxpdGllcxIOCgZzaGFyZWQYASABKAgSDgoGcmVtb3RlGAIgASgIEhMKC3NpemVfbGltaXRzGAMgASgIEhMKC3Rvb2xfY2FjaGVzGAQgASgIEgwKBG5vbmUYBSABKAgiGAoWR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdCJRChdHZXRDYXBhYmlsaXRpZXNSZXNwb25zZRI2CgxjYXBhYmlsaXRpZXMYASABKAsyIC5raWxkLmJ1aWxkY2FjaGUudjEuQ2FwYWJpbGl0aWVzIp4BCgVTY29wZRIUCgx3b3Jrc3BhY2VfaWQYASABKAkSEgoKcHJvamVjdF9pZBgCIAEoCRISCgpzZXJ2aWNlX2lkGAMgASgJEg4KBmJyYW5jaBgEIAEoCRIWCg5kZWZhdWx0X2JyYW5jaBgFIAEoCRIUCgxhcmNoaXRlY3R1cmUYBiABKAkSGQoRZmFsbGJhY2tfYnJhbmNoZXMYByADKAki9wEKCENhY2hlUmVmEgwKBHR5cGUYASABKAkSNgoFYXR0cnMYAiADKAsyJy5raWxkLmJ1aWxkY2FjaGUudjEuQ2FjaGVSZWYuQXR0cnNFbnRyeRJDCgxzZWNyZXRfYXR0cnMYAyADKAsyLS5raWxkLmJ1aWxkY2FjaGUudjEuQ2FjaGVSZWYuU2VjcmV0QXR0cnNFbnRyeRosCgpBdHRyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEaMgoQU2VjcmV0QXR0cnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIpsBChBDYWNoZURlc2NyaXB0b3JzEi0KB2ltcG9ydHMYASADKAsyHC5raWxkLmJ1aWxkY2FjaGUudjEuQ2FjaGVSZWYSLQoHZXhwb3J0cxgCIAMoCzIcLmtpbGQuYnVpbGRjYWNoZS52MS5DYWNoZVJlZhIXCg9tb3VudF9uYW1lc3BhY2UYAyABKAkSEAoIZGlzYWJsZWQYBCABKAgiOwoPVmFsaWRhdGVSZXF1ZXN0EigKBXNjb3BlGAEgASgLMhkua2lsZC5idWlsZGNhY2hlLnYxLlNjb3BlIkcKEFZhbGlkYXRlUmVzcG9uc2USMwoLZGlhZ25vc3RpY3MYASABKAsyHi5raWxkLmNvbXBvbmVudC52MS5EaWFnbm9zdGljcyI6Cg5SZXNvbHZlUmVxdWVzdBIoCgVzY29wZRgBIAEoCzIZLmtpbGQuYnVpbGRjYWNoZS52MS5TY29wZSJMCg9SZXNvbHZlUmVzcG9uc2USOQoLZGVzY3JpcHRvcnMYASABKAsyJC5raWxkLmJ1aWxkY2FjaGUudjEuQ2FjaGVEZXNjcmlwdG9ycyI4CgxVc2FnZVJlcXVlc3QSKAoFc2NvcGUYASABKAsyGS5raWxkLmJ1aWxkY2FjaGUudjEuU2NvcGUiRAoNVXNhZ2VSZXNwb25zZRINCgVieXRlcxgBIAEoBBIPCgdlbnRyaWVzGAIgASgEEhMKC2xhc3RfaGl0X21zGAMgASgDIl8KDFBydW5lUmVxdWVzdBIoCgVzY29wZRgBIAEoCzIZLmtpbGQuYnVpbGRjYWNoZS52MS5TY29wZRIRCgltYXhfYnl0ZXMYAiABKAQSEgoKbWF4X2FnZV9tcxgDIAEoAyI9Cg1QcnVuZVJlc3BvbnNlEhMKC2ZyZWVkX2J5dGVzGAEgASgEEhcKD3JlbW92ZWRfZW50cmllcxgCIAEoBCI4CgxQdXJnZVJlcXVlc3QSKAoFc2NvcGUYASABKAsyGS5raWxkLmJ1aWxkY2FjaGUudjEuU2NvcGUiJAoNUHVyZ2VSZXNwb25zZRITCgtmcmVlZF9ieXRlcxgBIAEoBCJdCgdCbG9iS2V5EhQKDHdvcmtzcGFjZV9pZBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJEgwKBHRvb2wYAyABKAkSDQoFc2NvcGUYBCABKAkSCwoDa2V5GAUgASgJIrUBCghCbG9iSW5mbxIMCgRzaXplGAEgASgEEg4KBnNoYTI1NhgCIAEoCRIUCgxsYXN0X3VzZWRfbXMYAyABKAMSEgoKY3JlYXRlZF9tcxgEIAEoAxI0CgRtZXRhGAUgAygLMiYua2lsZC5idWlsZGNhY2hlLnYxLkJsb2JJbmZvLk1ldGFFbnRyeRorCglNZXRhRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASI7Cg9CbG9iU3RhdFJlcXVlc3QSKAoDa2V5GAEgASgLMhsua2lsZC5idWlsZGNhY2hlLnYxLkJsb2JLZXkigwEKEEJsb2JTdGF0UmVzcG9uc2USDQoFZm91bmQYASABKAgSKgoEaW5mbxgCIAEoCzIcLmtpbGQuYnVpbGRjYWNoZS52MS5CbG9iSW5mbxINCgVieXRlcxgDIAEoBBIPCgdlbnRyaWVzGAQgASgEEhQKDGxhc3RfdXNlZF9tcxgFIAEoAyI6Cg5CbG9iR2V0UmVxdWVzdBIoCgNrZXkYASABKAsyGy5raWxkLmJ1aWxkY2FjaGUudjEuQmxvYktleSJYCg9CbG9iR2V0UmVzcG9uc2USLAoEaW5mbxgBIAEoCzIcLmtpbGQuYnVpbGRjYWNoZS52MS5CbG9iSW5mb0gAEg8KBWNodW5rGAIgASgMSABCBgoEcGFydCLSAQoNQmxvYlB1dEhlYWRlchIoCgNrZXkYASABKAsyGy5raWxkLmJ1aWxkY2FjaGUudjEuQmxvYktleRIMCgRzaXplGAIgASgDEg4KBnNoYTI1NhgDIAEoCRI5CgRtZXRhGAQgAygLMisua2lsZC5idWlsZGNhY2hlLnYxLkJsb2JQdXRIZWFkZXIuTWV0YUVudHJ5EhEKCW1heF9ieXRlcxgFIAEoBBorCglNZXRhRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJeCg5CbG9iUHV0UmVxdWVzdBIzCgZoZWFkZXIYASABKAsyIS5raWxkLmJ1aWxkY2FjaGUudjEuQmxvYlB1dEhlYWRlckgAEg8KBWNodW5rGAIgASgMSABCBgoEcGFydCI9Cg9CbG9iUHV0UmVzcG9uc2USKgoEaW5mbxgBIAEoCzIcLmtpbGQuYnVpbGRjYWNoZS52MS5CbG9iSW5mbyJkChFCbG9iRGVsZXRlUmVxdWVzdBIoCgNrZXkYASABKAsyGy5raWxkLmJ1aWxkY2FjaGUudjEuQmxvYktleRIRCgltYXhfYnl0ZXMYAiABKAQSEgoKbWF4X2FnZV9tcxgDIAEoAyI6ChJCbG9iRGVsZXRlUmVzcG9uc2USEwoLZnJlZWRfYnl0ZXMYASABKAQSDwoHcmVtb3ZlZBgCIAEoBDL0BgoRQnVpbGRDYWNoZVNlcnZpY2USagoPR2V0Q2FwYWJpbGl0aWVzEioua2lsZC5idWlsZGNhY2hlLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaKy5raWxkLmJ1aWxkY2FjaGUudjEuR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USVQoIVmFsaWRhdGUSIy5raWxkLmJ1aWxkY2FjaGUudjEuVmFsaWRhdGVSZXF1ZXN0GiQua2lsZC5idWlsZGNhY2hlLnYxLlZhbGlkYXRlUmVzcG9uc2USUgoHUmVzb2x2ZRIiLmtpbGQuYnVpbGRjYWNoZS52MS5SZXNvbHZlUmVxdWVzdBojLmtpbGQuYnVpbGRjYWNoZS52MS5SZXNvbHZlUmVzcG9uc2USTAoFVXNhZ2USIC5raWxkLmJ1aWxkY2FjaGUudjEuVXNhZ2VSZXF1ZXN0GiEua2lsZC5idWlsZGNhY2hlLnYxLlVzYWdlUmVzcG9uc2USTAoFUHJ1bmUSIC5raWxkLmJ1aWxkY2FjaGUudjEuUHJ1bmVSZXF1ZXN0GiEua2lsZC5idWlsZGNhY2hlLnYxLlBydW5lUmVzcG9uc2USTAoFUHVyZ2USIC5raWxkLmJ1aWxkY2FjaGUudjEuUHVyZ2VSZXF1ZXN0GiEua2lsZC5idWlsZGNhY2hlLnYxLlB1cmdlUmVzcG9uc2USVQoIQmxvYlN0YXQSIy5raWxkLmJ1aWxkY2FjaGUudjEuQmxvYlN0YXRSZXF1ZXN0GiQua2lsZC5idWlsZGNhY2hlLnYxLkJsb2JTdGF0UmVzcG9uc2USVAoHQmxvYkdldBIiLmtpbGQuYnVpbGRjYWNoZS52MS5CbG9iR2V0UmVxdWVzdBojLmtpbGQuYnVpbGRjYWNoZS52MS5CbG9iR2V0UmVzcG9uc2UwARJUCgdCbG9iUHV0EiIua2lsZC5idWlsZGNhY2hlLnYxLkJsb2JQdXRSZXF1ZXN0GiMua2lsZC5idWlsZGNhY2hlLnYxLkJsb2JQdXRSZXNwb25zZSgBElsKCkJsb2JEZWxldGUSJS5raWxkLmJ1aWxkY2FjaGUudjEuQmxvYkRlbGV0ZVJlcXVlc3QaJi5raWxkLmJ1aWxkY2FjaGUudjEuQmxvYkRlbGV0ZVJlc3BvbnNlQj9aPWdpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvYnVpbGRjYWNoZS92MTtidWlsZGNhY2hldjFiBnByb3RvMw", [file_kild_component_v1_component]);
 
 /**
  * @generated from message kild.buildcache.v1.Capabilities
@@ -43,7 +43,7 @@ export type Capabilities = Message<"kild.buildcache.v1.Capabilities"> & {
   sizeLimits: boolean;
 
   /**
-   * blob Get/Put/Stat (P3b)
+   * implements the Blob* calls (D206)
    *
    * @generated from field: bool tool_caches = 4;
    */
@@ -425,6 +425,349 @@ export const PurgeResponseSchema: GenMessage<PurgeResponse> = /*@__PURE__*/
   messageDesc(file_kild_buildcache_v1_buildcache, 15);
 
 /**
+ * Where a tool cache blob lives. workspace_id is required: blobs are never
+ * shared across workspaces. scope is the poisoning boundary (D206, D231):
+ * "shared" (written by trusted builds), "pr-<n>" (a pull request's own),
+ * "user-<id>" (a person's, from `kild cache env`).
+ *
+ * @generated from message kild.buildcache.v1.BlobKey
+ */
+export type BlobKey = Message<"kild.buildcache.v1.BlobKey"> & {
+  /**
+   * @generated from field: string workspace_id = 1;
+   */
+  workspaceId: string;
+
+  /**
+   * @generated from field: string project_id = 2;
+   */
+  projectId: string;
+
+  /**
+   * turbo, nx, bazel, gradle, maven, ccache, sccache, go
+   *
+   * @generated from field: string tool = 3;
+   */
+  tool: string;
+
+  /**
+   * @generated from field: string scope = 4;
+   */
+  scope: string;
+
+  /**
+   * The tool's own key: [A-Za-z0-9._-] segments joined by '/', no "." or
+   * ".." segment, at most 512 bytes. Components refuse anything else.
+   *
+   * @generated from field: string key = 5;
+   */
+  key: string;
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobKey.
+ * Use `create(BlobKeySchema)` to create a new message.
+ */
+export const BlobKeySchema: GenMessage<BlobKey> = /*@__PURE__*/
+  messageDesc(file_kild_buildcache_v1_buildcache, 16);
+
+/**
+ * @generated from message kild.buildcache.v1.BlobInfo
+ */
+export type BlobInfo = Message<"kild.buildcache.v1.BlobInfo"> & {
+  /**
+   * @generated from field: uint64 size = 1;
+   */
+  size: bigint;
+
+  /**
+   * lowercase hex of the body
+   *
+   * @generated from field: string sha256 = 2;
+   */
+  sha256: string;
+
+  /**
+   * @generated from field: int64 last_used_ms = 3;
+   */
+  lastUsedMs: bigint;
+
+  /**
+   * @generated from field: int64 created_ms = 4;
+   */
+  createdMs: bigint;
+
+  /**
+   * What the tool asked to keep with the blob (Turborepo's x-artifact-tag and
+   * duration, Go's output id): at most 1 KiB of keys and values in all, so it
+   * fits S3 user metadata.
+   *
+   * @generated from field: map<string, string> meta = 5;
+   */
+  meta: { [key: string]: string };
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobInfo.
+ * Use `create(BlobInfoSchema)` to create a new message.
+ */
+export const BlobInfoSchema: GenMessage<BlobInfo> = /*@__PURE__*/
+  messageDesc(file_kild_buildcache_v1_buildcache, 17);
+
+/**
+ * @generated from message kild.buildcache.v1.BlobStatRequest
+ */
+export type BlobStatRequest = Message<"kild.buildcache.v1.BlobStatRequest"> & {
+  /**
+   * @generated from field: kild.buildcache.v1.BlobKey key = 1;
+   */
+  key?: BlobKey | undefined;
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobStatRequest.
+ * Use `create(BlobStatRequestSchema)` to create a new message.
+ */
+export const BlobStatRequestSchema: GenMessage<BlobStatRequest> = /*@__PURE__*/
+  messageDesc(file_kild_buildcache_v1_buildcache, 18);
+
+/**
+ * @generated from message kild.buildcache.v1.BlobStatResponse
+ */
+export type BlobStatResponse = Message<"kild.buildcache.v1.BlobStatResponse"> & {
+  /**
+   * one blob: it exists; a prefix: at least one blob
+   *
+   * @generated from field: bool found = 1;
+   */
+  found: boolean;
+
+  /**
+   * one blob only
+   *
+   * @generated from field: kild.buildcache.v1.BlobInfo info = 2;
+   */
+  info?: BlobInfo | undefined;
+
+  /**
+   * a prefix: the sum of sizes (one blob: its size)
+   *
+   * @generated from field: uint64 bytes = 3;
+   */
+  bytes: bigint;
+
+  /**
+   * @generated from field: uint64 entries = 4;
+   */
+  entries: bigint;
+
+  /**
+   * @generated from field: int64 last_used_ms = 5;
+   */
+  lastUsedMs: bigint;
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobStatResponse.
+ * Use `create(BlobStatResponseSchema)` to create a new message.
+ */
+export const BlobStatResponseSchema: GenMessage<BlobStatResponse> = /*@__PURE__*/
+  messageDesc(file_kild_buildcache_v1_buildcache, 19);
+
+/**
+ * @generated from message kild.buildcache.v1.BlobGetRequest
+ */
+export type BlobGetRequest = Message<"kild.buildcache.v1.BlobGetRequest"> & {
+  /**
+   * @generated from field: kild.buildcache.v1.BlobKey key = 1;
+   */
+  key?: BlobKey | undefined;
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobGetRequest.
+ * Use `create(BlobGetRequestSchema)` to create a new message.
+ */
+export const BlobGetRequestSchema: GenMessage<BlobGetRequest> = /*@__PURE__*/
+  messageDesc(file_kild_buildcache_v1_buildcache, 20);
+
+/**
+ * @generated from message kild.buildcache.v1.BlobGetResponse
+ */
+export type BlobGetResponse = Message<"kild.buildcache.v1.BlobGetResponse"> & {
+  /**
+   * @generated from oneof kild.buildcache.v1.BlobGetResponse.part
+   */
+  part: {
+    /**
+     * first message
+     *
+     * @generated from field: kild.buildcache.v1.BlobInfo info = 1;
+     */
+    value: BlobInfo;
+    case: "info";
+  } | {
+    /**
+     * @generated from field: bytes chunk = 2;
+     */
+    value: Uint8Array;
+    case: "chunk";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobGetResponse.
+ * Use `create(BlobGetResponseSchema)` to create a new message.
+ */
+export const BlobGetResponseSchema: GenMessage<BlobGetResponse> = /*@__PURE__*/
+  messageDesc(file_kild_buildcache_v1_buildcache, 21);
+
+/**
+ * @generated from message kild.buildcache.v1.BlobPutHeader
+ */
+export type BlobPutHeader = Message<"kild.buildcache.v1.BlobPutHeader"> & {
+  /**
+   * @generated from field: kild.buildcache.v1.BlobKey key = 1;
+   */
+  key?: BlobKey | undefined;
+
+  /**
+   * The body's length; -1: unknown (chunked upload), the stream's end decides.
+   *
+   * @generated from field: int64 size = 2;
+   */
+  size: bigint;
+
+  /**
+   * lowercase hex; empty: computed, not checked
+   *
+   * @generated from field: string sha256 = 3;
+   */
+  sha256: string;
+
+  /**
+   * @generated from field: map<string, string> meta = 4;
+   */
+  meta: { [key: string]: string };
+
+  /**
+   * Refuse a blob larger than this before storing anything (0: the
+   * component's own limit only).
+   *
+   * @generated from field: uint64 max_bytes = 5;
+   */
+  maxBytes: bigint;
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobPutHeader.
+ * Use `create(BlobPutHeaderSchema)` to create a new message.
+ */
+export const BlobPutHeaderSchema: GenMessage<BlobPutHeader> = /*@__PURE__*/
+  messageDesc(file_kild_buildcache_v1_buildcache, 22);
+
+/**
+ * @generated from message kild.buildcache.v1.BlobPutRequest
+ */
+export type BlobPutRequest = Message<"kild.buildcache.v1.BlobPutRequest"> & {
+  /**
+   * @generated from oneof kild.buildcache.v1.BlobPutRequest.part
+   */
+  part: {
+    /**
+     * first message
+     *
+     * @generated from field: kild.buildcache.v1.BlobPutHeader header = 1;
+     */
+    value: BlobPutHeader;
+    case: "header";
+  } | {
+    /**
+     * @generated from field: bytes chunk = 2;
+     */
+    value: Uint8Array;
+    case: "chunk";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobPutRequest.
+ * Use `create(BlobPutRequestSchema)` to create a new message.
+ */
+export const BlobPutRequestSchema: GenMessage<BlobPutRequest> = /*@__PURE__*/
+  messageDesc(file_kild_buildcache_v1_buildcache, 23);
+
+/**
+ * @generated from message kild.buildcache.v1.BlobPutResponse
+ */
+export type BlobPutResponse = Message<"kild.buildcache.v1.BlobPutResponse"> & {
+  /**
+   * @generated from field: kild.buildcache.v1.BlobInfo info = 1;
+   */
+  info?: BlobInfo | undefined;
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobPutResponse.
+ * Use `create(BlobPutResponseSchema)` to create a new message.
+ */
+export const BlobPutResponseSchema: GenMessage<BlobPutResponse> = /*@__PURE__*/
+  messageDesc(file_kild_buildcache_v1_buildcache, 24);
+
+/**
+ * @generated from message kild.buildcache.v1.BlobDeleteRequest
+ */
+export type BlobDeleteRequest = Message<"kild.buildcache.v1.BlobDeleteRequest"> & {
+  /**
+   * @generated from field: kild.buildcache.v1.BlobKey key = 1;
+   */
+  key?: BlobKey | undefined;
+
+  /**
+   * prefix pruning: keep at most this many bytes
+   *
+   * @generated from field: uint64 max_bytes = 2;
+   */
+  maxBytes: bigint;
+
+  /**
+   * prefix pruning: remove blobs unused for longer
+   *
+   * @generated from field: int64 max_age_ms = 3;
+   */
+  maxAgeMs: bigint;
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobDeleteRequest.
+ * Use `create(BlobDeleteRequestSchema)` to create a new message.
+ */
+export const BlobDeleteRequestSchema: GenMessage<BlobDeleteRequest> = /*@__PURE__*/
+  messageDesc(file_kild_buildcache_v1_buildcache, 25);
+
+/**
+ * @generated from message kild.buildcache.v1.BlobDeleteResponse
+ */
+export type BlobDeleteResponse = Message<"kild.buildcache.v1.BlobDeleteResponse"> & {
+  /**
+   * @generated from field: uint64 freed_bytes = 1;
+   */
+  freedBytes: bigint;
+
+  /**
+   * @generated from field: uint64 removed = 2;
+   */
+  removed: bigint;
+};
+
+/**
+ * Describes the message kild.buildcache.v1.BlobDeleteResponse.
+ * Use `create(BlobDeleteResponseSchema)` to create a new message.
+ */
+export const BlobDeleteResponseSchema: GenMessage<BlobDeleteResponse> = /*@__PURE__*/
+  messageDesc(file_kild_buildcache_v1_buildcache, 26);
+
+/**
  * @generated from service kild.buildcache.v1.BuildCacheService
  */
 export const BuildCacheService: GenService<{
@@ -481,6 +824,58 @@ export const BuildCacheService: GenService<{
     methodKind: "unary";
     input: typeof PurgeRequestSchema;
     output: typeof PurgeResponseSchema;
+  },
+  /**
+   * Tool caches (D206): content blobs for build tools (Turborepo, Nx, Bazel,
+   * Gradle, Maven, ccache, sccache, Go), reached through the core's cache
+   * gateway. Only components that declare tool_caches implement them; the
+   * others answer Unimplemented, which the core treats as tool_caches false.
+   *
+   * Stat of one blob, or (key.key empty) the total size and count of every
+   * blob under key's workspace, project, tool and scope (empty fields widen).
+   *
+   * @generated from rpc kild.buildcache.v1.BuildCacheService.BlobStat
+   */
+  blobStat: {
+    methodKind: "unary";
+    input: typeof BlobStatRequestSchema;
+    output: typeof BlobStatResponseSchema;
+  },
+  /**
+   * The blob's info, then its bytes in chunks. A missing blob is NotFound.
+   * A blob is read whole or not at all: never a mix of two writes.
+   *
+   * @generated from rpc kild.buildcache.v1.BuildCacheService.BlobGet
+   */
+  blobGet: {
+    methodKind: "server_streaming";
+    input: typeof BlobGetRequestSchema;
+    output: typeof BlobGetResponseSchema;
+  },
+  /**
+   * The header first (key, size, SHA-256), then the bytes. The blob becomes
+   * readable only once every byte arrived and matched size and hash (written
+   * under a temporary name, then renamed); anything else stores nothing.
+   * Two writers of one key both succeed and the last whole blob wins.
+   *
+   * @generated from rpc kild.buildcache.v1.BuildCacheService.BlobPut
+   */
+  blobPut: {
+    methodKind: "client_streaming";
+    input: typeof BlobPutRequestSchema;
+    output: typeof BlobPutResponseSchema;
+  },
+  /**
+   * Deletes one blob, or (key.key empty) every blob under the prefix; with
+   * max_bytes or max_age_ms set, only the least recently used ones beyond
+   * those limits (pruning). A blob being read stays whole for that reader.
+   *
+   * @generated from rpc kild.buildcache.v1.BuildCacheService.BlobDelete
+   */
+  blobDelete: {
+    methodKind: "unary";
+    input: typeof BlobDeleteRequestSchema;
+    output: typeof BlobDeleteResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_kild_buildcache_v1_buildcache, 0);

@@ -23,6 +23,7 @@ import (
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
 	"github.com/lu2000luk/kild/gen/kild/buildcache/v1/buildcachev1connect"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	"github.com/lu2000luk/kild/plugins/buildcache/internal/blobs"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 	"github.com/lu2000luk/kild/sdk/go/sim"
 )
@@ -56,6 +57,23 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 	if err := c.load(); err != nil {
 		return nil, err
 	}
+	// Tool cache blobs are real files (in the state directory, else a
+	// temporary one), so the gateway and a parity build see real hits.
+	dir := ""
+	if env.StateDir != "" {
+		dir = filepath.Join(env.StateDir, "blobs")
+	} else {
+		d, err := os.MkdirTemp("", "bc-fake-blobs-")
+		if err != nil {
+			return nil, fmt.Errorf("create a temporary directory for tool cache blobs: %w", err)
+		}
+		dir = d
+	}
+	bs, err := blobs.New(dir)
+	if err != nil {
+		return nil, err
+	}
+	c.blobs = bs
 	return &sdk.Plugin{
 		Info: sdk.Info{
 			ID: ID, Kind: "buildcache", Version: "0.1.0", DisplayName: "Fake build cache", Icon: "database",
@@ -99,6 +117,7 @@ type cache struct {
 
 	mu      sync.Mutex
 	entries map[string]*entry
+	blobs   *blobs.Store // tool caches (D206)
 }
 
 func key(ws, project, service, branch, arch string) string {
@@ -153,7 +172,23 @@ func (c *cache) save() error {
 }
 
 func (c *cache) GetCapabilities(context.Context, *connect.Request[buildcachev1.GetCapabilitiesRequest]) (*connect.Response[buildcachev1.GetCapabilitiesResponse], error) {
-	return connect.NewResponse(&buildcachev1.GetCapabilitiesResponse{Capabilities: &buildcachev1.Capabilities{SizeLimits: true}}), nil
+	return connect.NewResponse(&buildcachev1.GetCapabilitiesResponse{Capabilities: &buildcachev1.Capabilities{SizeLimits: true, ToolCaches: true}}), nil
+}
+
+func (c *cache) BlobStat(_ context.Context, req *connect.Request[buildcachev1.BlobStatRequest]) (*connect.Response[buildcachev1.BlobStatResponse], error) {
+	return blobs.Stat(c.blobs, req)
+}
+
+func (c *cache) BlobGet(ctx context.Context, req *connect.Request[buildcachev1.BlobGetRequest], stream *connect.ServerStream[buildcachev1.BlobGetResponse]) error {
+	return blobs.Get(ctx, c.blobs, req, stream)
+}
+
+func (c *cache) BlobPut(_ context.Context, stream *connect.ClientStream[buildcachev1.BlobPutRequest]) (*connect.Response[buildcachev1.BlobPutResponse], error) {
+	return blobs.Put(c.blobs, stream, 0)
+}
+
+func (c *cache) BlobDelete(_ context.Context, req *connect.Request[buildcachev1.BlobDeleteRequest]) (*connect.Response[buildcachev1.BlobDeleteResponse], error) {
+	return blobs.Delete(c.blobs, req)
 }
 
 func validate(s *buildcachev1.Scope) *componentv1.Diagnostics {

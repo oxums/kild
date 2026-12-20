@@ -64,6 +64,7 @@ type fakeS3 struct {
 type fakeObj struct {
 	data []byte
 	mod  time.Time
+	meta http.Header // x-amz-meta-*
 }
 
 const fakePage = 3
@@ -136,14 +137,31 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = w.Write([]byte(`<DeleteResult></DeleteResult>`))
 	case key != "" && r.Method == http.MethodPut:
-		f.objs[key] = fakeObj{body, time.Now()}
-	case key != "" && r.Method == http.MethodGet:
+		meta := http.Header{}
+		for k, v := range r.Header {
+			if strings.HasPrefix(strings.ToLower(k), "x-amz-meta-") {
+				meta[k] = v
+			}
+		}
+		f.objs[key] = fakeObj{body, time.Now(), meta}
+	case key != "" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
 		o, ok := f.objs[key]
 		if !ok {
+			if r.Method == http.MethodHead {
+				w.WriteHeader(404) // HEAD answers carry no body
+				return
+			}
 			s3Fail(w, 404, "NoSuchKey", "no key")
 			return
 		}
-		_, _ = w.Write(o.data)
+		for k, v := range o.meta {
+			w.Header()[k] = v
+		}
+		w.Header().Set("Last-Modified", o.mod.UTC().Format(http.TimeFormat))
+		w.Header().Set("Content-Length", strconv.Itoa(len(o.data)))
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(o.data)
+		}
 	default:
 		s3Fail(w, 501, "NotImplemented", r.Method+" "+r.URL.String())
 	}
@@ -249,11 +267,11 @@ func TestUsagePrune(t *testing.T) {
 	}
 	f.mu.Lock()
 	for i := range 7 { // more than a listing page
-		f.objs[fmt.Sprintf("%sblobs/sha256:%02d", ex["prefix"], i)] = fakeObj{bytes.Repeat([]byte("x"), 100), time.Now()}
+		f.objs[fmt.Sprintf("%sblobs/sha256:%02d", ex["prefix"], i)] = fakeObj{bytes.Repeat([]byte("x"), 100), time.Now(), nil}
 	}
-	f.objs[ex["prefix"]+"manifests/cache"] = fakeObj{[]byte("{}"), time.Now()}
-	f.objs["kild-cache/ws_b/p1/web/main/amd64/blobs/x"] = fakeObj{[]byte("other"), time.Now()}
-	f.objs["kild-cache/stray"] = fakeObj{[]byte("stray"), time.Now()}
+	f.objs[ex["prefix"]+"manifests/cache"] = fakeObj{[]byte("{}"), time.Now(), nil}
+	f.objs["kild-cache/ws_b/p1/web/main/amd64/blobs/x"] = fakeObj{[]byte("other"), time.Now(), nil}
+	f.objs["kild-cache/stray"] = fakeObj{[]byte("stray"), time.Now(), nil}
 	metaSize := len(f.objs[ex["prefix"]+metaFile].data)
 	f.mu.Unlock()
 

@@ -29,6 +29,7 @@ import (
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
 	"github.com/lu2000luk/kild/gen/kild/buildcache/v1/buildcachev1connect"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	"github.com/lu2000luk/kild/plugins/buildcache/internal/blobs"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
@@ -86,8 +87,12 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 			if err := os.MkdirAll(dir, 0o750); err != nil {
 				return fmt.Errorf("create the cache directory %s: %w. Check its permissions or choose another cacheDir", dir, err)
 			}
+			bs, err := blobs.New(filepath.Join(dir, "_tools"))
+			if err != nil {
+				return err
+			}
 			c.mu.Lock()
-			c.cfg, c.dir = cfg, dir
+			c.cfg, c.dir, c.blobs = cfg, dir, bs
 			c.mu.Unlock()
 			return nil
 		},
@@ -99,10 +104,11 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 
 type cache struct {
 	buildcachev1connect.UnimplementedBuildCacheServiceHandler
-	env *sdk.Env
-	mu  sync.Mutex // serializes changes to the tree
-	cfg Config
-	dir string
+	env   *sdk.Env
+	mu    sync.Mutex // serializes changes to the tree
+	cfg   Config
+	dir   string
+	blobs *blobs.Store // tool caches (D206), under <dir>/_tools
 }
 
 const metaFile = "kild-scope.json"
@@ -137,7 +143,48 @@ func (c *cache) scopeDir(m meta) string {
 }
 
 func (c *cache) GetCapabilities(context.Context, *connect.Request[buildcachev1.GetCapabilitiesRequest]) (*connect.Response[buildcachev1.GetCapabilitiesResponse], error) {
-	return connect.NewResponse(&buildcachev1.GetCapabilitiesResponse{Capabilities: &buildcachev1.Capabilities{SizeLimits: true}}), nil
+	return connect.NewResponse(&buildcachev1.GetCapabilitiesResponse{Capabilities: &buildcachev1.Capabilities{SizeLimits: true, ToolCaches: true}}), nil
+}
+
+func (c *cache) store() (*blobs.Store, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.blobs == nil {
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("bc/local is not configured yet"))
+	}
+	return c.blobs, nil
+}
+
+func (c *cache) BlobStat(_ context.Context, req *connect.Request[buildcachev1.BlobStatRequest]) (*connect.Response[buildcachev1.BlobStatResponse], error) {
+	s, err := c.store()
+	if err != nil {
+		return nil, err
+	}
+	return blobs.Stat(s, req)
+}
+
+func (c *cache) BlobGet(ctx context.Context, req *connect.Request[buildcachev1.BlobGetRequest], stream *connect.ServerStream[buildcachev1.BlobGetResponse]) error {
+	s, err := c.store()
+	if err != nil {
+		return err
+	}
+	return blobs.Get(ctx, s, req, stream)
+}
+
+func (c *cache) BlobPut(_ context.Context, stream *connect.ClientStream[buildcachev1.BlobPutRequest]) (*connect.Response[buildcachev1.BlobPutResponse], error) {
+	s, err := c.store()
+	if err != nil {
+		return nil, err
+	}
+	return blobs.Put(s, stream, 0)
+}
+
+func (c *cache) BlobDelete(_ context.Context, req *connect.Request[buildcachev1.BlobDeleteRequest]) (*connect.Response[buildcachev1.BlobDeleteResponse], error) {
+	s, err := c.store()
+	if err != nil {
+		return nil, err
+	}
+	return blobs.Delete(s, req)
 }
 
 func validate(s *buildcachev1.Scope) *componentv1.Diagnostics {

@@ -55,6 +55,18 @@ const (
 	BuildCacheServicePruneProcedure = "/kild.buildcache.v1.BuildCacheService/Prune"
 	// BuildCacheServicePurgeProcedure is the fully-qualified name of the BuildCacheService's Purge RPC.
 	BuildCacheServicePurgeProcedure = "/kild.buildcache.v1.BuildCacheService/Purge"
+	// BuildCacheServiceBlobStatProcedure is the fully-qualified name of the BuildCacheService's
+	// BlobStat RPC.
+	BuildCacheServiceBlobStatProcedure = "/kild.buildcache.v1.BuildCacheService/BlobStat"
+	// BuildCacheServiceBlobGetProcedure is the fully-qualified name of the BuildCacheService's BlobGet
+	// RPC.
+	BuildCacheServiceBlobGetProcedure = "/kild.buildcache.v1.BuildCacheService/BlobGet"
+	// BuildCacheServiceBlobPutProcedure is the fully-qualified name of the BuildCacheService's BlobPut
+	// RPC.
+	BuildCacheServiceBlobPutProcedure = "/kild.buildcache.v1.BuildCacheService/BlobPut"
+	// BuildCacheServiceBlobDeleteProcedure is the fully-qualified name of the BuildCacheService's
+	// BlobDelete RPC.
+	BuildCacheServiceBlobDeleteProcedure = "/kild.buildcache.v1.BuildCacheService/BlobDelete"
 )
 
 // BuildCacheServiceClient is a client for the kild.buildcache.v1.BuildCacheService service.
@@ -68,6 +80,26 @@ type BuildCacheServiceClient interface {
 	Prune(context.Context, *connect.Request[v1.PruneRequest]) (*connect.Response[v1.PruneResponse], error)
 	// "Clear cache and rebuild".
 	Purge(context.Context, *connect.Request[v1.PurgeRequest]) (*connect.Response[v1.PurgeResponse], error)
+	// Tool caches (D206): content blobs for build tools (Turborepo, Nx, Bazel,
+	// Gradle, Maven, ccache, sccache, Go), reached through the core's cache
+	// gateway. Only components that declare tool_caches implement them; the
+	// others answer Unimplemented, which the core treats as tool_caches false.
+	//
+	// Stat of one blob, or (key.key empty) the total size and count of every
+	// blob under key's workspace, project, tool and scope (empty fields widen).
+	BlobStat(context.Context, *connect.Request[v1.BlobStatRequest]) (*connect.Response[v1.BlobStatResponse], error)
+	// The blob's info, then its bytes in chunks. A missing blob is NotFound.
+	// A blob is read whole or not at all: never a mix of two writes.
+	BlobGet(context.Context, *connect.Request[v1.BlobGetRequest]) (*connect.ServerStreamForClient[v1.BlobGetResponse], error)
+	// The header first (key, size, SHA-256), then the bytes. The blob becomes
+	// readable only once every byte arrived and matched size and hash (written
+	// under a temporary name, then renamed); anything else stores nothing.
+	// Two writers of one key both succeed and the last whole blob wins.
+	BlobPut(context.Context) *connect.ClientStreamForClient[v1.BlobPutRequest, v1.BlobPutResponse]
+	// Deletes one blob, or (key.key empty) every blob under the prefix; with
+	// max_bytes or max_age_ms set, only the least recently used ones beyond
+	// those limits (pruning). A blob being read stays whole for that reader.
+	BlobDelete(context.Context, *connect.Request[v1.BlobDeleteRequest]) (*connect.Response[v1.BlobDeleteResponse], error)
 }
 
 // NewBuildCacheServiceClient constructs a client for the kild.buildcache.v1.BuildCacheService
@@ -117,6 +149,30 @@ func NewBuildCacheServiceClient(httpClient connect.HTTPClient, baseURL string, o
 			connect.WithSchema(buildCacheServiceMethods.ByName("Purge")),
 			connect.WithClientOptions(opts...),
 		),
+		blobStat: connect.NewClient[v1.BlobStatRequest, v1.BlobStatResponse](
+			httpClient,
+			baseURL+BuildCacheServiceBlobStatProcedure,
+			connect.WithSchema(buildCacheServiceMethods.ByName("BlobStat")),
+			connect.WithClientOptions(opts...),
+		),
+		blobGet: connect.NewClient[v1.BlobGetRequest, v1.BlobGetResponse](
+			httpClient,
+			baseURL+BuildCacheServiceBlobGetProcedure,
+			connect.WithSchema(buildCacheServiceMethods.ByName("BlobGet")),
+			connect.WithClientOptions(opts...),
+		),
+		blobPut: connect.NewClient[v1.BlobPutRequest, v1.BlobPutResponse](
+			httpClient,
+			baseURL+BuildCacheServiceBlobPutProcedure,
+			connect.WithSchema(buildCacheServiceMethods.ByName("BlobPut")),
+			connect.WithClientOptions(opts...),
+		),
+		blobDelete: connect.NewClient[v1.BlobDeleteRequest, v1.BlobDeleteResponse](
+			httpClient,
+			baseURL+BuildCacheServiceBlobDeleteProcedure,
+			connect.WithSchema(buildCacheServiceMethods.ByName("BlobDelete")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -128,6 +184,10 @@ type buildCacheServiceClient struct {
 	usage           *connect.Client[v1.UsageRequest, v1.UsageResponse]
 	prune           *connect.Client[v1.PruneRequest, v1.PruneResponse]
 	purge           *connect.Client[v1.PurgeRequest, v1.PurgeResponse]
+	blobStat        *connect.Client[v1.BlobStatRequest, v1.BlobStatResponse]
+	blobGet         *connect.Client[v1.BlobGetRequest, v1.BlobGetResponse]
+	blobPut         *connect.Client[v1.BlobPutRequest, v1.BlobPutResponse]
+	blobDelete      *connect.Client[v1.BlobDeleteRequest, v1.BlobDeleteResponse]
 }
 
 // GetCapabilities calls kild.buildcache.v1.BuildCacheService.GetCapabilities.
@@ -160,6 +220,26 @@ func (c *buildCacheServiceClient) Purge(ctx context.Context, req *connect.Reques
 	return c.purge.CallUnary(ctx, req)
 }
 
+// BlobStat calls kild.buildcache.v1.BuildCacheService.BlobStat.
+func (c *buildCacheServiceClient) BlobStat(ctx context.Context, req *connect.Request[v1.BlobStatRequest]) (*connect.Response[v1.BlobStatResponse], error) {
+	return c.blobStat.CallUnary(ctx, req)
+}
+
+// BlobGet calls kild.buildcache.v1.BuildCacheService.BlobGet.
+func (c *buildCacheServiceClient) BlobGet(ctx context.Context, req *connect.Request[v1.BlobGetRequest]) (*connect.ServerStreamForClient[v1.BlobGetResponse], error) {
+	return c.blobGet.CallServerStream(ctx, req)
+}
+
+// BlobPut calls kild.buildcache.v1.BuildCacheService.BlobPut.
+func (c *buildCacheServiceClient) BlobPut(ctx context.Context) *connect.ClientStreamForClient[v1.BlobPutRequest, v1.BlobPutResponse] {
+	return c.blobPut.CallClientStream(ctx)
+}
+
+// BlobDelete calls kild.buildcache.v1.BuildCacheService.BlobDelete.
+func (c *buildCacheServiceClient) BlobDelete(ctx context.Context, req *connect.Request[v1.BlobDeleteRequest]) (*connect.Response[v1.BlobDeleteResponse], error) {
+	return c.blobDelete.CallUnary(ctx, req)
+}
+
 // BuildCacheServiceHandler is an implementation of the kild.buildcache.v1.BuildCacheService
 // service.
 type BuildCacheServiceHandler interface {
@@ -172,6 +252,26 @@ type BuildCacheServiceHandler interface {
 	Prune(context.Context, *connect.Request[v1.PruneRequest]) (*connect.Response[v1.PruneResponse], error)
 	// "Clear cache and rebuild".
 	Purge(context.Context, *connect.Request[v1.PurgeRequest]) (*connect.Response[v1.PurgeResponse], error)
+	// Tool caches (D206): content blobs for build tools (Turborepo, Nx, Bazel,
+	// Gradle, Maven, ccache, sccache, Go), reached through the core's cache
+	// gateway. Only components that declare tool_caches implement them; the
+	// others answer Unimplemented, which the core treats as tool_caches false.
+	//
+	// Stat of one blob, or (key.key empty) the total size and count of every
+	// blob under key's workspace, project, tool and scope (empty fields widen).
+	BlobStat(context.Context, *connect.Request[v1.BlobStatRequest]) (*connect.Response[v1.BlobStatResponse], error)
+	// The blob's info, then its bytes in chunks. A missing blob is NotFound.
+	// A blob is read whole or not at all: never a mix of two writes.
+	BlobGet(context.Context, *connect.Request[v1.BlobGetRequest], *connect.ServerStream[v1.BlobGetResponse]) error
+	// The header first (key, size, SHA-256), then the bytes. The blob becomes
+	// readable only once every byte arrived and matched size and hash (written
+	// under a temporary name, then renamed); anything else stores nothing.
+	// Two writers of one key both succeed and the last whole blob wins.
+	BlobPut(context.Context, *connect.ClientStream[v1.BlobPutRequest]) (*connect.Response[v1.BlobPutResponse], error)
+	// Deletes one blob, or (key.key empty) every blob under the prefix; with
+	// max_bytes or max_age_ms set, only the least recently used ones beyond
+	// those limits (pruning). A blob being read stays whole for that reader.
+	BlobDelete(context.Context, *connect.Request[v1.BlobDeleteRequest]) (*connect.Response[v1.BlobDeleteResponse], error)
 }
 
 // NewBuildCacheServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -217,6 +317,30 @@ func NewBuildCacheServiceHandler(svc BuildCacheServiceHandler, opts ...connect.H
 		connect.WithSchema(buildCacheServiceMethods.ByName("Purge")),
 		connect.WithHandlerOptions(opts...),
 	)
+	buildCacheServiceBlobStatHandler := connect.NewUnaryHandler(
+		BuildCacheServiceBlobStatProcedure,
+		svc.BlobStat,
+		connect.WithSchema(buildCacheServiceMethods.ByName("BlobStat")),
+		connect.WithHandlerOptions(opts...),
+	)
+	buildCacheServiceBlobGetHandler := connect.NewServerStreamHandler(
+		BuildCacheServiceBlobGetProcedure,
+		svc.BlobGet,
+		connect.WithSchema(buildCacheServiceMethods.ByName("BlobGet")),
+		connect.WithHandlerOptions(opts...),
+	)
+	buildCacheServiceBlobPutHandler := connect.NewClientStreamHandler(
+		BuildCacheServiceBlobPutProcedure,
+		svc.BlobPut,
+		connect.WithSchema(buildCacheServiceMethods.ByName("BlobPut")),
+		connect.WithHandlerOptions(opts...),
+	)
+	buildCacheServiceBlobDeleteHandler := connect.NewUnaryHandler(
+		BuildCacheServiceBlobDeleteProcedure,
+		svc.BlobDelete,
+		connect.WithSchema(buildCacheServiceMethods.ByName("BlobDelete")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.buildcache.v1.BuildCacheService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case BuildCacheServiceGetCapabilitiesProcedure:
@@ -231,6 +355,14 @@ func NewBuildCacheServiceHandler(svc BuildCacheServiceHandler, opts ...connect.H
 			buildCacheServicePruneHandler.ServeHTTP(w, r)
 		case BuildCacheServicePurgeProcedure:
 			buildCacheServicePurgeHandler.ServeHTTP(w, r)
+		case BuildCacheServiceBlobStatProcedure:
+			buildCacheServiceBlobStatHandler.ServeHTTP(w, r)
+		case BuildCacheServiceBlobGetProcedure:
+			buildCacheServiceBlobGetHandler.ServeHTTP(w, r)
+		case BuildCacheServiceBlobPutProcedure:
+			buildCacheServiceBlobPutHandler.ServeHTTP(w, r)
+		case BuildCacheServiceBlobDeleteProcedure:
+			buildCacheServiceBlobDeleteHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -262,4 +394,20 @@ func (UnimplementedBuildCacheServiceHandler) Prune(context.Context, *connect.Req
 
 func (UnimplementedBuildCacheServiceHandler) Purge(context.Context, *connect.Request[v1.PurgeRequest]) (*connect.Response[v1.PurgeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.buildcache.v1.BuildCacheService.Purge is not implemented"))
+}
+
+func (UnimplementedBuildCacheServiceHandler) BlobStat(context.Context, *connect.Request[v1.BlobStatRequest]) (*connect.Response[v1.BlobStatResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.buildcache.v1.BuildCacheService.BlobStat is not implemented"))
+}
+
+func (UnimplementedBuildCacheServiceHandler) BlobGet(context.Context, *connect.Request[v1.BlobGetRequest], *connect.ServerStream[v1.BlobGetResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("kild.buildcache.v1.BuildCacheService.BlobGet is not implemented"))
+}
+
+func (UnimplementedBuildCacheServiceHandler) BlobPut(context.Context, *connect.ClientStream[v1.BlobPutRequest]) (*connect.Response[v1.BlobPutResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.buildcache.v1.BuildCacheService.BlobPut is not implemented"))
+}
+
+func (UnimplementedBuildCacheServiceHandler) BlobDelete(context.Context, *connect.Request[v1.BlobDeleteRequest]) (*connect.Response[v1.BlobDeleteResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.buildcache.v1.BuildCacheService.BlobDelete is not implemented"))
 }

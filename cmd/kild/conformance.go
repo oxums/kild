@@ -31,6 +31,7 @@ import (
 	_ "github.com/lu2000luk/kild/plugins/function/fake"
 	_ "github.com/lu2000luk/kild/plugins/ingress/fake"
 	_ "github.com/lu2000luk/kild/plugins/network/fake"
+	_ "github.com/lu2000luk/kild/plugins/queue/fake"
 	_ "github.com/lu2000luk/kild/plugins/source/fake"
 	_ "github.com/lu2000luk/kild/plugins/storage/fake"
 	_ "github.com/lu2000luk/kild/plugins/telemetry/fake"

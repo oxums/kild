@@ -42,6 +42,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -88,6 +89,23 @@ func IsFull(err error) bool { return errors.Is(err, ErrFull) }
 type Schema struct {
 	Name       string
 	Migrations []string
+	// Family makes the schema serve every file named "<Name>_<suffix>" too
+	// (suffix: lowercase letters, digits, underscores), for features that keep
+	// one file per resource: built-in queues use "queue_<resource>" (D251).
+	Family bool
+	// Options, when set, is read each time a file opens (its size limit and
+	// durability); nil: projdb.file.max_bytes and synchronous NORMAL.
+	Options func(cfg *config.Resolver) FileOptions
+}
+
+// FileOptions tune the files of one schema.
+type FileOptions struct {
+	MaxBytes        int64  // the file's size limit; 0: projdb.file.max_bytes
+	MaxBytesSetting string // the setting MaxBytes comes from, named in ErrFull
+	// Synchronous is SQLite's synchronous pragma for the writer: "FULL" syncs
+	// the write-ahead log on every commit, so an acknowledged write survives
+	// a power cut; "" or "NORMAL" syncs at checkpoints only.
+	Synchronous string
 }
 
 var (
@@ -113,11 +131,15 @@ func Register(s Schema) {
 func schema(name string) (Schema, error) {
 	regMu.RLock()
 	defer regMu.RUnlock()
-	s, ok := registry[name]
-	if !ok {
-		return Schema{}, fmt.Errorf("projdb: no schema %q is registered", name)
+	if s, ok := registry[name]; ok {
+		return s, nil
 	}
-	return s, nil
+	if fam, _, ok := strings.Cut(name, "_"); ok {
+		if s, ok := registry[fam]; ok && s.Family {
+			return s, nil
+		}
+	}
+	return Schema{}, fmt.Errorf("projdb: no schema %q is registered", name)
 }
 
 // Querier is what a read gets: queries on the file's read-only connections.
@@ -166,6 +188,7 @@ type file struct {
 	evict    bool // close once idle (over the open limit, or being deleted)
 	corrupt  error
 	maxPages int
+	setting  string // the size limit's setting, for ErrFull
 }
 
 // New makes a Manager. Nothing is opened until first use.
@@ -366,7 +389,7 @@ func (m *Manager) classify(f *file, err error) error {
 		size, _ := m.Size(f.k.project, f.k.name)
 		limit := int64(f.maxPages) * pageSize
 		if size >= limit-pageSize*16 {
-			return fmt.Errorf("%w: %s reached projdb.file.max_bytes (%d bytes); shorten the retention of what it keeps or raise the setting (%v)", ErrFull, f.path, limit, err)
+			return fmt.Errorf("%w: %s reached %s (%d bytes); shorten the retention of what it keeps or raise the setting (%v)", ErrFull, f.path, f.setting, limit, err)
 		}
 		return fmt.Errorf("%w: the disk holding %s is full; free space there (%v)", ErrFull, f.path, err)
 	case 11, 26: // SQLITE_CORRUPT, SQLITE_NOTADB
@@ -493,14 +516,28 @@ func (m *Manager) tryOpen(ctx context.Context, k key, path string, sc Schema) (*
 		return nil, fmt.Errorf("projdb: create %s: %w; check that the Kild service user can write the data directory", filepath.Dir(path), err)
 	}
 	cfg := m.o.Config
-	maxPages := max(16, SetFileMax.Get(cfg, config.Instance)/pageSize)
+	fo := FileOptions{}
+	if sc.Options != nil {
+		fo = sc.Options(cfg)
+	}
+	if fo.MaxBytes <= 0 {
+		fo.MaxBytes, fo.MaxBytesSetting = int64(SetFileMax.Get(cfg, config.Instance)), SetFileMax.Key
+	}
+	if fo.MaxBytesSetting == "" {
+		fo.MaxBytesSetting = SetFileMax.Key
+	}
+	sync := "NORMAL"
+	if strings.EqualFold(fo.Synchronous, "FULL") {
+		sync = "FULL"
+	}
+	maxPages := int(max(16, fo.MaxBytes/pageSize))
 	dsn := func(extra ...string) string {
 		q := url.Values{}
 		for _, p := range append([]string{
 			fmt.Sprintf("busy_timeout(%d)", SetBusyTimeout.Get(cfg, config.Instance).Milliseconds()),
 			fmt.Sprintf("page_size(%d)", pageSize),
 			"journal_mode(WAL)",
-			"synchronous(NORMAL)",
+			"synchronous(" + sync + ")",
 			fmt.Sprintf("max_page_count(%d)", maxPages),
 		}, extra...) {
 			q.Add("_pragma", p)
@@ -527,7 +564,7 @@ func (m *Manager) tryOpen(ctx context.Context, k key, path string, sc Schema) (*
 	n := SetReaders.Get(cfg, config.Instance)
 	r.SetMaxOpenConns(n)
 	r.SetMaxIdleConns(n)
-	f := &file{k: k, path: path, w: w, r: r, jobs: make(chan job), stopped: make(chan struct{}), maxPages: maxPages}
+	f := &file{k: k, path: path, w: w, r: r, jobs: make(chan job), stopped: make(chan struct{}), maxPages: maxPages, setting: fo.MaxBytesSetting}
 	go f.writer()
 	return f, nil
 }

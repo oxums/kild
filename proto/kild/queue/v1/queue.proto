@@ -1,0 +1,244 @@
+// UNSTABLE: may change without notice until Phase 3b freezes it.
+//
+// kild.queue.v1 (D207, D251, docs/30-p3b-build.md "queues"): the q/* contract.
+// A store keeps the messages of queue resources and delivers them at least
+// once: a pull leases messages for a visibility timeout under a receipt drawn
+// per delivery; an ack with that receipt deletes the message, a nack makes it
+// visible again after a delay or moves it to the dead letters once it ran out
+// of attempts, and a lease that runs out makes it visible again (after
+// Amazon SQS: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html).
+//
+// The core owns queue names, tokens, push delivery and the dashboard
+// (core/queues, core/dataapi); a store owns durability and the delivery rules
+// below. A queue name is opaque to the store: "<project id>/<resource id>".
+//
+// Receipts: a store draws a new receipt for every delivery. Nack and Extend
+// with a receipt from an earlier delivery of a message that is still there
+// are CodeFailedPrecondition (stale: another consumer holds it now); Ack says
+// so per receipt (ACK_STATUS_STALE). Ack and Nack of a message that is gone
+// (acked already, purged) succeed and say gone, so a consumer may retry them
+// freely: acks are idempotent.
+//
+// Errors are connect errors whose message says what happened, why and the
+// fix: CodeNotFound (no such queue: Ensure it first), CodeInvalidArgument (a
+// bad request; for a batch the message names the index), CodeResourceExhausted
+// (the store is full: the message names the setting), CodeUnavailable (the
+// store cannot be reached), CodeFailedPrecondition (a stale receipt).
+syntax = "proto3";
+
+package kild.queue.v1;
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/queue/v1;queuev1";
+
+service QueueService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  // Creates a queue or updates its settings. Idempotent.
+  rpc Ensure(EnsureRequest) returns (EnsureResponse);
+  // Removes a queue and every message in it. A missing queue is no error.
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+  // Counts by state, kept as counters: constant time, never a scan.
+  rpc Stats(StatsRequest) returns (StatsResponse);
+  // Stores a batch, all or nothing, synced before it answers.
+  rpc Publish(PublishRequest) returns (PublishResponse);
+  // Leases up to max visible messages, waiting up to wait_ms for one.
+  rpc Pull(PullRequest) returns (PullResponse);
+  rpc Ack(AckRequest) returns (AckResponse);
+  rpc Nack(NackRequest) returns (NackResponse);
+  // Pushes a held message's visibility out (a consumer still working).
+  rpc Extend(ExtendRequest) returns (ExtendResponse);
+  // Reads messages without leasing them, a page at a time by sequence.
+  rpc Peek(PeekRequest) returns (PeekResponse);
+  // Deletes messages: every one, or those in one state.
+  rpc Purge(PurgeRequest) returns (PurgeResponse);
+  // Moves dead messages back to ready with their attempts reset.
+  rpc Requeue(RequeueRequest) returns (RequeueResponse);
+  // Moves held or ready messages to the dead letters now.
+  rpc Kill(KillRequest) returns (KillResponse);
+}
+
+message Capabilities {
+  string store = 1; // "builtin", "redis", "fake"
+  bool ordering_key = 2; // Message.group is honoured: one message of a group in flight, in order
+  bool dedup = 3; // Message.dedup_id within the queue's dedup window
+  bool long_poll = 4; // PullRequest.wait_ms is honoured
+  bool peek = 5;
+  bool per_message_visibility = 6; // PullRequest.visibility_ms and Extend apply per message
+  uint64 max_body_bytes = 7; // 0: no limit of its own
+}
+
+// Settings are a queue's delivery rules (the resource's config).
+message Settings {
+  uint32 visibility_ms = 1; // default lease of a pull
+  uint32 max_attempts = 2; // deliveries before a message is dead
+  uint32 retry_base_ms = 3; // nack without a delay: base * 2^(attempts-1)
+  uint32 retry_max_ms = 4;
+  uint32 delay_ms = 5; // default delay of a published message
+  uint32 dedup_window_ms = 6;
+  uint64 max_body_bytes = 7;
+  // The store's size limit for this queue (bytes); 0: the store's own.
+  uint64 max_queue_bytes = 8;
+}
+
+enum State {
+  STATE_UNSPECIFIED = 0;
+  STATE_READY = 1; // waiting, visible from visible_at_ms (a delay or a retry)
+  STATE_INFLIGHT = 2; // leased; visible again at visible_at_ms
+  STATE_DEAD = 3; // out of attempts, or moved there by hand
+}
+
+message Message {
+  string id = 1;
+  bytes body = 2;
+  string content_type = 3;
+  string group = 4; // ordering key; empty: none
+  string dedup_id = 5;
+  uint32 attempts = 6; // deliveries so far, this one included
+  uint32 max_attempts = 7;
+  State state = 8;
+  int64 visible_at_ms = 9;
+  int64 created_at_ms = 10;
+  string last_error = 11;
+  string receipt = 12; // Pull only
+  uint64 seq = 13; // store order; Peek pages by it
+}
+
+message GetCapabilitiesRequest {}
+message GetCapabilitiesResponse {
+  Capabilities capabilities = 1;
+}
+
+message EnsureRequest {
+  string queue = 1;
+  Settings settings = 2;
+}
+message EnsureResponse {}
+
+message DeleteRequest {
+  string queue = 1;
+}
+message DeleteResponse {}
+
+message StatsRequest {
+  string queue = 1;
+}
+message StatsResponse {
+  uint64 ready = 1; // visible now or after a delay (ready state)
+  uint64 inflight = 2; // leased, including leases that ran out and wait for the next pull
+  uint64 dead = 3;
+  uint64 delayed = 4; // of ready: not visible yet; 0 when the store cannot tell cheaply
+  int64 oldest_ready_ms = 5; // created_at of the oldest ready message; 0: none
+  // Running totals since the queue was made, for rates.
+  uint64 published = 6;
+  uint64 acked = 7;
+  uint64 nacked = 8;
+  uint64 dead_lettered = 9;
+  uint64 size_bytes = 10; // what it takes in the store; 0: unknown
+  // Messages a pull would return now: ready ones past their delay and leases
+  // that ran out (of an ordering group, only its head). Push delivery checks
+  // it before waking a sleeping target.
+  uint64 due = 11;
+}
+
+message PublishRequest {
+  string queue = 1;
+  repeated OutMessage messages = 2;
+  // Overrides the queue's dedup window for this batch (moving messages in
+  // from another queue keeps their ids for longer); 0: the queue's.
+  uint32 dedup_window_ms = 3;
+}
+
+message OutMessage {
+  bytes body = 1;
+  string content_type = 2;
+  string group = 3;
+  string dedup_id = 4;
+  int64 delay_ms = 5; // -1: none; 0: the queue's default delay
+  uint32 max_attempts = 6; // 0: the queue's
+}
+
+message PublishResponse {
+  repeated string ids = 1; // in request order; a deduplicated message gets the first one's id
+  repeated bool duplicate = 2;
+}
+
+message PullRequest {
+  string queue = 1;
+  uint32 max = 2;
+  uint32 visibility_ms = 3; // 0: the queue's
+  uint32 wait_ms = 4; // long poll; 0: answer at once
+}
+message PullResponse {
+  repeated Message messages = 1;
+}
+
+message AckRequest {
+  string queue = 1;
+  repeated string receipts = 2;
+}
+enum AckStatus {
+  ACK_STATUS_UNSPECIFIED = 0;
+  ACK_STATUS_ACKED = 1; // deleted now
+  ACK_STATUS_GONE = 2; // already gone (acked before, purged): nothing to do
+  ACK_STATUS_STALE = 3; // the receipt is from an earlier delivery: another consumer holds it
+}
+
+message AckResponse {
+  repeated AckStatus statuses = 1; // per receipt, in order; the others are acked even when one is stale
+}
+
+message NackRequest {
+  string queue = 1;
+  string receipt = 2;
+  int64 delay_ms = 3; // -1: the queue's backoff; else visible again after this
+  string error = 4; // why, kept on the message
+}
+message NackResponse {
+  bool gone = 1;
+  bool dead = 2; // it ran out of attempts and moved to the dead letters
+}
+
+message ExtendRequest {
+  string queue = 1;
+  string receipt = 2;
+  uint32 visibility_ms = 3; // from now
+}
+message ExtendResponse {
+  int64 visible_at_ms = 1;
+}
+
+message PeekRequest {
+  string queue = 1;
+  State state = 2; // unspecified: every state
+  uint64 after_seq = 3;
+  uint32 limit = 4;
+  string id = 5; // one message by id
+}
+message PeekResponse {
+  repeated Message messages = 1;
+  uint64 next_seq = 2; // 0: no more
+}
+
+message PurgeRequest {
+  string queue = 1;
+  State state = 2; // unspecified: every message
+}
+message PurgeResponse {
+  uint64 deleted = 1;
+}
+
+message RequeueRequest {
+  string queue = 1;
+  repeated string ids = 2; // empty: every dead message
+}
+message RequeueResponse {
+  uint64 requeued = 1;
+}
+
+message KillRequest {
+  string queue = 1;
+  repeated string ids = 2;
+  string reason = 3;
+}
+message KillResponse {
+  uint64 killed = 1;
+}

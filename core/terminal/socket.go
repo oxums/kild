@@ -145,19 +145,7 @@ func (m *Manager) Serve(w http.ResponseWriter, r *http.Request, origins []string
 		}
 		select {
 		case <-more:
-			select {
-			case <-s.Done():
-				if d, n, _, _ := s.Read(offset, frame); len(d) > 0 { // flush what the shell printed last
-					offset = n
-					_ = conn.Write(ctx, websocket.MessageBinary, d)
-					continue
-				}
-				code, reason := s.Exit()
-				writeJSON(ctx, conn, m, ServerMsg{Type: "exit", ID: s.ID, Code: &code, Reason: reason, Offset: offset})
-				_ = conn.Close(websocket.StatusNormalClosure, "session ended")
-				return
-			default:
-			}
+		case <-s.Done(): // finish swaps in a fresh notify, so a Read after it gets one that never fires
 		case why := <-a.kick:
 			writeJSON(ctx, conn, m, ServerMsg{Type: "detached", ID: s.ID, Reason: why})
 			_ = conn.Close(websocket.StatusNormalClosure, "detached")
@@ -165,6 +153,19 @@ func (m *Manager) Serve(w http.ResponseWriter, r *http.Request, origins []string
 		case <-ctx.Done():
 			_ = conn.CloseNow()
 			return
+		}
+		select {
+		case <-s.Done():
+			if d, n, _, _ := s.Read(offset, frame); len(d) > 0 { // flush what the shell printed last
+				offset = n
+				_ = conn.Write(ctx, websocket.MessageBinary, d)
+				continue
+			}
+			code, reason := s.Exit()
+			writeJSON(ctx, conn, m, ServerMsg{Type: "exit", ID: s.ID, Code: &code, Reason: reason, Offset: offset})
+			_ = conn.Close(websocket.StatusNormalClosure, "session ended")
+			return
+		default:
 		}
 	}
 }

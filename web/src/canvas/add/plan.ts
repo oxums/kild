@@ -6,6 +6,7 @@ import type { Folder } from "@/panel/upload";
 import { cleanMountPath, mountPathError } from "../attach";
 import { detect, guessIcon, joinImage, parseCompose, parseDockerRun, registryLabel, splitImage, type Detected } from "../detect";
 import { engines, type AddTypeId } from "./catalog";
+import { staticPlan, type StaticDraft } from "@/static/plan";
 
 /** One resource the plan stages. */
 export interface StageItem {
@@ -84,6 +85,8 @@ export interface Draft {
   folder?: Folder;
   /** A function: its runner and starter (web/src/functions/AddFunctionForm); the image is `image`. */
   fn?: { runner: string; label: string; preset?: string; public: boolean; needsImage: boolean };
+  /** A static site: repository or folder, and its build (web/src/static/plan.ts). */
+  static?: StaticDraft;
 }
 
 export const emptyDraft = (): Draft => ({
@@ -330,6 +333,8 @@ export function plan(type: AddTypeId, d: Draft, o: PlanDefaults): Plan {
         return folderPlan(d, o);
       case "empty":
         return { items: [{ name: d.name.trim() || "service", kind: "service", icon: { kind: "lucide", value: "box" } }], lines: ["No source yet: add a repository or an image in Settings"] };
+      case "static":
+        return staticPlan(d, o);
       case "function":
         return functionPlan(d);
       default:

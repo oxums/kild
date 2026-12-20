@@ -39,6 +39,7 @@ import { DocsLink, Reveal, SchemaIcon, Section } from "./widgets/common";
 import { Connection } from "./widgets/Connection";
 import { CronField } from "./widgets/CronField";
 import { Domains } from "./widgets/Domains";
+import { StaticProxyField } from "@/static/ProxyField";
 import { StringList } from "./widgets/StringList";
 import { BytesSlider, RateSlider, Unit, UnitText, type Common } from "./widgets/units";
 import { Truncated } from "@/ui/tooltip";
@@ -323,6 +324,13 @@ function SchemaField({
   if (spec.widget === "release") return <ReleaseField value={value} onChange={onChange} readOnly={readOnly} resourceId={context?.resourceId} />;
 
   if (spec.widget === "analytics") return <AnalyticsField value={value} label={label} />;
+
+  if (spec.widget === "staticProxy")
+    return (
+      <Field label={label} hint={hint} error={error}>
+        <StaticProxyField value={value} onChange={onChange} envId={context?.envId} resourceId={context?.resourceId} disabled={readOnly} />
+      </Field>
+    );
 
   if (spec.widget === "json") return <JsonField id={id} spec={spec} label={label} hint={hint} error={error} value={value} readOnly={readOnly} onChange={onChange} onBlur={onBlur} />;
 

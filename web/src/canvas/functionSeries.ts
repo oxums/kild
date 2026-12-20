@@ -15,8 +15,12 @@ export const functionSeries: readonly Series[] = [
 
 export const functionStatsSeries: readonly Series[] = [...functionSeries, { key: "mem", color: "ui.color.ram" }, { key: "cpu", color: "ui.color.cpu" }];
 
+/** A static site (web/src/static) runs no container: requests per second only, counted at the router. */
+export const staticSeries: readonly Series[] = [functionSeries[0]!];
+
 /** The card's lines for a resource kind; undefined: the service default (net in, net out, RAM, CPU). */
 export function cardSeries(kind: string, stats: boolean): readonly Series[] | undefined {
+  if (kind === "static") return staticSeries;
   if (kind !== "function") return undefined;
   return stats ? functionStatsSeries : functionSeries;
 }

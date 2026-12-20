@@ -379,8 +379,10 @@ const serviceSchema: JsonSchema = {
 };
 const databaseSchema: JsonSchema = noSim(mirrored.database as unknown as JsonSchema);
 /** A resource kind's config schema as the server has it now. */
-export const schemaOf = (kind: Resource["kind"]): JsonSchema => (kind === "database" ? databaseSchema : kind === "volume" ? volumeSchema : serviceSchema);
+export const schemaOf = (kind: Resource["kind"]): JsonSchema =>
+  kind === "database" ? databaseSchema : kind === "volume" ? volumeSchema : kind === "static" ? staticSchema : serviceSchema;
 const volumeSchema: JsonSchema = mirrored.volume as JsonSchema;
+const staticSchema: JsonSchema = mirrored.static as unknown as JsonSchema;
 
 const dockerSchema: JsonSchema = {
   type: "object",

@@ -44,6 +44,8 @@ import { FolderOpen } from "lucide-react";
 import { FileCode2 } from "lucide-react";
 import { ChartNoAxesColumnIncreasing } from "lucide-react";
 import { AnalyticsTab } from "@/analytics/AnalyticsTab";
+import { StaticDeploymentsTab } from "@/static/DeploymentsTab";
+import { StaticFilesTab } from "@/static/FilesTab";
 const FunctionTab = lazy(() => import("@/functions/FunctionTab").then((m) => ({ default: m.FunctionTab })));
 
 type Tab = "deployments" | "data" | "cron" | "variables" | "files" | "router" | "access" | "metrics" | "analytics" | "shell" | "settings" | "code";
@@ -74,7 +76,10 @@ const tabs = [
 const loaded = () => true;
 
 /** The tabs this resource shows: Cron runs only for a scheduled service. */
-const tabsOf = (r: Resource | undefined) => tabs.filter((t) => (t.value !== "cron" || isCron(r)) && (t.value !== "router" || r?.kind === "service") && (t.value !== "access" || r?.kind === "service") && (t.value !== "analytics" || r?.kind === "service") && (t.value !== "code" || r?.kind === "function") && (t.value !== "shell" || r?.kind !== "function")).flatMap(dataTab(r));
+/** Static sites (web/src/static): no shell, code, cron or variables; Router, Access and Analytics work as for services. */
+const staticHides = new Set(["shell", "code", "cron", "variables"]);
+const web = (r: Resource | undefined) => r?.kind === "service" || r?.kind === "static";
+const tabsOf = (r: Resource | undefined) => tabs.filter((t) => !(r?.kind === "static" && staticHides.has(t.value)) && (t.value !== "cron" || isCron(r)) && (t.value !== "router" || web(r)) && (t.value !== "access" || web(r)) && (t.value !== "analytics" || web(r)) && (t.value !== "code" || r?.kind === "function") && (t.value !== "shell" || r?.kind !== "function")).flatMap(dataTab(r));
 /** Data: databases only, disabled with the reason until the first deploy. */
 const dataTab = (r: Resource | undefined) => (t: (typeof tabs)[number]): (Omit<(typeof tabs)[number], "disabled"> & { disabled?: string })[] =>
   t.value !== "data" ? [t] : r?.kind === "database" ? [{ ...t, disabled: r.status ? undefined : "Deploy it first" }] : [];
@@ -170,11 +175,11 @@ export function ServicePanel({
             className="absolute -inset-x-1 -top-1 bottom-0 overflow-x-hidden overflow-y-auto px-1 pt-1 pb-6"
             style={{ scrollbarGutter: "stable" }}
           >
-            {current === "deployments" && <DeploymentsTab envId={envId} resource={r} />}
+            {current === "deployments" && (r.kind === "static" ? <StaticDeploymentsTab envId={envId} resource={r} /> : <DeploymentsTab envId={envId} resource={r} />)}
             {current === "data" && <DataTab envId={envId} resource={r} />}
             {current === "cron" && <CronTab envId={envId} resource={r} />}
             {current === "variables" && <VariablesTab envId={envId} resource={r} />}
-            {current === "files" && <FilesTab envId={envId} resource={r} />}
+            {current === "files" && (r.kind === "static" ? <StaticFilesTab resource={r} /> : <FilesTab envId={envId} resource={r} />)}
             {current === "shell" && (
               <Suspense fallback={null}>
                 <ShellTab envId={envId} resource={r} />
@@ -183,7 +188,7 @@ export function ServicePanel({
             {current === "router" && <RouterTab envId={envId} resource={r} />}
             {current === "access" && <AccessTab envId={envId} resource={r} />}
             {current === "analytics" && <AnalyticsTab envId={envId} resource={r} />}
-            {current === "metrics" && <MetricsTab resourceId={r.id} requests={r.kind === "service" || r.kind === "function"} />}
+            {current === "metrics" && <MetricsTab resourceId={r.id} requests={r.kind === "service" || r.kind === "function" || r.kind === "static"} />}
             {current === "settings" && <SettingsTab envId={envId} resource={r} />}
             {current === "code" && (
               <Suspense fallback={null}>
@@ -226,7 +231,7 @@ function Header({ envId, r, tab, onTabChange }: { envId: string; r: Resource; ta
     actionItem("panel.open_url"),
     { kind: "separator" },
     ...(isCron(r) ? [actionItem("service.runCron", { targets: [r.id] }, "Run now")] : []),
-    r.status?.state === "sleeping" ? actionItem("service.wake", { targets: [r.id] }, "Wake now") : actionItem("service.sleep", { targets: [r.id] }, "Sleep now"),
+    ...(r.kind === "static" ? [] : [r.status?.state === "sleeping" ? actionItem("service.wake", { targets: [r.id] }, "Wake now") : actionItem("service.sleep", { targets: [r.id] }, "Sleep now")]), // a static site has no process to sleep
     ...(r.kind === "function" || (r.kind === "service" && !isCron(r)) ? [pauseItem(envId, r)] : []),
     { kind: "separator" },
     actionItem("panel.close"),

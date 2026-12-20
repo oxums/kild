@@ -8,6 +8,7 @@ import { slugLabel } from "@/lib/dns";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { flushPendingUploads } from "./upload";
+import { flushStaticUploads } from "@/static/deploy";
 import { mergeBindings } from "./backend-logic";
 import { askApproval } from "@/envs/store";
 
@@ -68,7 +69,10 @@ export async function stage(envId: string, resourceId: string, patch: ResourcePa
 export async function applyStaged(envId: string, input: { message?: string; deploy: boolean }) {
   const out = await applyOrConfirm(envId, input);
   // Folders picked for services that were only staged go up now that the services exist.
-  if (out && input.deploy) flushPendingUploads(envId);
+  if (out && input.deploy) {
+    flushPendingUploads(envId);
+    flushStaticUploads(envId); // folders dropped for static sites (web/src/static)
+  }
   return out;
 }
 

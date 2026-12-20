@@ -1,11 +1,11 @@
 // What the Add picker offers: the service types (step 1), database engines and
 // starter templates. Order follows Railway's "New" menu (repo, database,
 // template, image, function, volume, empty), with Kild's extra sources beside them.
-import { Box, Container, Database, FileCode2, FolderUp, GitBranch, GitFork, HardDrive, LayoutTemplate, SquareFunction, type LucideIcon } from "lucide-react";
+import { Box, Container, Database, FileCode2, FolderUp, GitBranch, GitFork, Globe, HardDrive, LayoutTemplate, SquareFunction, type LucideIcon } from "lucide-react";
 import type { Icon } from "@/api/types";
 import type { SettingKey } from "@/settings/defs.gen";
 
-export type AddTypeId = "repo" | "git" | "folder" | "image" | "database" | "compose" | "template" | "function" | "empty" | "volume";
+export type AddTypeId = "repo" | "git" | "folder" | "image" | "database" | "compose" | "template" | "function" | "empty" | "volume" | "static";
 
 export interface AddType {
   id: AddTypeId;
@@ -27,6 +27,7 @@ export const addTypes: AddType[] = [
   { id: "git", label: "Git repository", hint: "GitLab, Gitea, Forgejo or any Git URL", glyph: GitFork, keywords: ["gitlab", "gitea", "forgejo", "bitbucket", "codeberg", "git", "url", "ssh"] },
   { id: "folder", label: "Folder", hint: "Upload a project from your computer", glyph: FolderUp, keywords: ["upload", "folder", "local", "files", "kild up", "directory", "drop"] },
   { id: "compose", label: "Compose or docker run", hint: "Paste a docker-compose.yml or a docker run command", glyph: FileCode2, keywords: ["compose", "docker-compose", "yaml", "docker run", "import", "stack"] },
+  { id: "static", label: "Static site", hint: "HTML, Vite, Astro… built from a repo or dropped as a folder", glyph: Globe, keywords: ["static", "site", "html", "vite", "astro", "jamstack", "spa", "pages", "netlify", "website", "docs", "hugo", "dist"] },
   { id: "function", label: "Function", hint: "Code that runs on a request, a schedule or a queue", glyph: SquareFunction, keywords: ["function", "serverless", "lambda", "worker", "cron", "queue", "deno", "workerd", "edge"] },
   { id: "volume", label: "Volume", hint: "Persistent disk attached to a service", glyph: HardDrive, keywords: ["volume", "disk", "storage", "persist", "mount"] },
   { id: "empty", label: "Empty service", hint: "Name it now, set its source later", glyph: Box, keywords: ["empty", "blank", "service", "placeholder"] },

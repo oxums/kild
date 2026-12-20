@@ -29,6 +29,7 @@ import { Sparklines } from "./Sparklines";
 import { BucketNode } from "@/buckets/BucketNode";
 import { FileTab, useFileDrop } from "@/panel/files/FileTab";
 import { ScanShield } from "@/scan/ScanShield";
+import { StaticBadge } from "@/static/StaticBadge";
 
 function RenameInput({ envId, id, name }: { envId: string; id: string; name: string }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -190,7 +191,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
   const height = useSetting("ui.canvas.node.height");
   const volumeH = useSetting("ui.canvas.node.volume_height");
   const spring = useSpring("bouncy");
-  const drop = useFileDrop(envId, id, !!r && r.kind !== "volume" && r.kind !== "bucket");
+  const drop = useFileDrop(envId, id, !!r && r.kind !== "volume" && r.kind !== "bucket" && r.kind !== "static");
   const stats = useReportsStats(id);
 
   if (!r) return <div style={{ width, height }} />;
@@ -225,6 +226,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
               {r.name}
             </span>
           )}
+          {r.kind === "static" && <StaticBadge />}
           {!isVolume && <ScanShield envId={envId} resourceId={id} />}
         </div>
         <DomainLine links={cardLinks(r)} name={r.name} />

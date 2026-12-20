@@ -32,6 +32,7 @@ import { QuickAddForm } from "@/templates/QuickAdd";
 import { cleanRootDir, type Draft, type Plan } from "./plan";
 import { repoRef } from "@/sources/logic";
 import { AddFunctionForm } from "@/functions/AddFunctionForm";
+import { AddStaticForm } from "@/static/AddStaticForm";
 
 export interface FormProps {
   envId: string;
@@ -59,6 +60,7 @@ export function StepForm(p: FormProps) {
       {p.type === "volume" ? <VolumeForm {...p} /> : null}
       {p.type === "folder" ? <FolderForm {...p} /> : null}
       {p.type === "function" ? <AddFunctionForm draft={p.draft} set={p.set} /> : null}
+      {p.type === "static" ? <AddStaticForm {...p} /> : null}
       {p.type === "empty" ? (
         <Field label="Name" htmlFor="k-add-name" hint="Set its repository or image later, in Settings">
           <Input id="k-add-name" {...first} value={p.draft.name} placeholder="service" onChange={(e) => p.set({ name: e.target.value })} />

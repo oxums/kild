@@ -28,6 +28,7 @@ import { emptyDraft, fromDetected, plan as planOf, score, strong, type Draft, ty
 import { stagePlan } from "./add/stage";
 import { bucketAddRows } from "@/buckets/add";
 import { deployFolderTo } from "@/panel/upload";
+import { queueStaticUpload } from "@/static/deploy";
 import { freeMountPath } from "./attach";
 import { StepForm } from "./add/StepForm";
 import { createFunction } from "@/functions/AddFunctionForm";
@@ -360,6 +361,7 @@ function TypeStep({
     localStorage.setItem(LAST_KEY, type);
     // The service is only staged: its folder waits and uploads right after the deploy that creates it.
     if (type === "folder" && draft.folder && ids[0]) void deployFolderTo(envId, ids[0], draft.folder);
+    if (type === "static" && draft.static?.mode === "folder" && draft.folder && ids[0]) queueStaticUpload(envId, ids[0], draft.folder);
     onDone();
     if (ids.length) canvasHandle.get()?.select(ids);
     if (ids[0] && getSetting("ui.add.open_after")) canvasHandle.get()?.openResource(ids[0]);

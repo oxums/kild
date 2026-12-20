@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kild-kv"
+version = "0.1.0"
+description = "Client for Kild key-value stores: get, put, compare-and-set, list, bulk, counters and watch. Standard library only."
+requires-python = ">=3.9"
+dependencies = []
+license = { text = "MIT" }
+
+[tool.setuptools]
+packages = ["kild_kv"]

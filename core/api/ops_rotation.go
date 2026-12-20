@@ -94,13 +94,8 @@ func (s *Server) rotationAdvanceJob(ctx context.Context, j *domain.Job) error {
 
 // ---- operations ----
 
-type rotationVarIn struct {
-	ID       string `path:"id" doc:"The environment."`
-	Name     string `path:"name" doc:"The variable."`
-	Resource string `query:"resource" doc:"The resource it belongs to; leave out for a shared variable."`
-}
-
-func (in *rotationVarIn) owner() string { return cmpOrStr(in.Resource, vars.SharedOwner) }
+// rotationOwner is the owner of a variable named by ?resource= (none: shared).
+func rotationOwner(resource string) string { return cmpOrStr(resource, vars.SharedOwner) }
 
 func cmpOrStr(a, b string) string {
 	if a != "" {
@@ -179,13 +174,15 @@ func (s *Server) registerRotationOps() {
 	huma.Register(s.api, huma.Operation{OperationID: "plan-variable-rotation", Method: http.MethodGet, Path: "/v1/environments/{id}/variables/{name}/rotation/plan", Tags: tags,
 		Summary: "What rotating a variable would redeploy, in which order, and what to know first"},
 		func(ctx context.Context, in *struct {
-			rotationVarIn
-			Rotator string `query:"rotator" enum:"random,database,hook," doc:"Plan for this rotator instead of the variable's own."`
+			ID       string `path:"id" doc:"The environment."`
+			Name     string `path:"name" doc:"The variable."`
+			Resource string `query:"resource" doc:"The resource it belongs to; leave out for a shared variable."`
+			Rotator  string `query:"rotator" enum:"random,database,hook," doc:"Plan for this rotator instead of the variable's own."`
 		}) (*struct{ Body *rotation.Plan }, error) {
 			if _, _, _, err := s.rotationEnv(ctx, in.ID, authz.Read, false); err != nil {
 				return nil, s.fail(err)
 			}
-			pl, err := s.rot.PlanFor(ctx, in.ID, in.owner(), in.Name, cmpOrStr(in.Rotator, domain.RotatorRandom))
+			pl, err := s.rot.PlanFor(ctx, in.ID, rotationOwner(in.Resource), in.Name, cmpOrStr(in.Rotator, domain.RotatorRandom))
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -196,14 +193,16 @@ func (s *Server) registerRotationOps() {
 		Summary:     "Stage a sealed variable's rotation settings",
 		Description: "Goes into your draft like any edit: it applies with the next deploy. A hook rotator gets a signing secret the first time (or with regenerateSecret), returned once."},
 		func(ctx context.Context, in *struct {
-			rotationVarIn
-			Body RotationInput
+			ID       string `path:"id" doc:"The environment."`
+			Name     string `path:"name" doc:"The variable."`
+			Resource string `query:"resource" doc:"The resource it belongs to; leave out for a shared variable."`
+			Body     RotationInput
 		}) (*struct{ Body RotationStaged }, error) {
 			p, e, _, err := s.rotationEnv(ctx, in.ID, authz.Stage, false)
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			out, err := s.stageRotation(ctx, p, e, in.owner(), in.Name, &in.Body)
+			out, err := s.stageRotation(ctx, p, e, rotationOwner(in.Resource), in.Name, &in.Body)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -213,8 +212,10 @@ func (s *Server) registerRotationOps() {
 	huma.Register(s.api, huma.Operation{OperationID: "remove-variable-rotation", Method: http.MethodDelete, Path: "/v1/environments/{id}/variables/{name}/rotation", Tags: tags,
 		Summary: "Stage removing a variable's rotation settings and schedule"},
 		func(ctx context.Context, in *struct {
-			rotationVarIn
-			Confirm bool `query:"confirm"`
+			ID       string `path:"id" doc:"The environment."`
+			Name     string `path:"name" doc:"The variable."`
+			Resource string `query:"resource" doc:"The resource it belongs to; leave out for a shared variable."`
+			Confirm  bool   `query:"confirm"`
 		}) (*struct{ Body RotationStaged }, error) {
 			p, e, _, err := s.rotationEnv(ctx, in.ID, authz.Stage, false)
 			if err != nil {
@@ -223,7 +224,7 @@ func (s *Server) registerRotationOps() {
 			if !in.Confirm {
 				return nil, confirmRequired("Removing "+in.Name+"'s rotation schedule (its signing secret is dropped)", "?confirm=true")
 			}
-			out, err := s.stageRotation(ctx, p, e, in.owner(), in.Name, nil)
+			out, err := s.stageRotation(ctx, p, e, rotationOwner(in.Resource), in.Name, nil)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -236,8 +237,10 @@ func (s *Server) registerRotationOps() {
 		Description: "Makes a new value, switches it in a system changeset, redeploys every resource using it in dependency order, " +
 			"and retires the old value after rotation.grace. A failure before the switch changes nothing; after it, the old value is put back. Needs Edit and Deploy."},
 		func(ctx context.Context, in *struct {
-			rotationVarIn
-			Body rotateBody
+			ID       string `path:"id" doc:"The environment."`
+			Name     string `path:"name" doc:"The variable."`
+			Resource string `query:"resource" doc:"The resource it belongs to; leave out for a shared variable."`
+			Body     rotateBody
 		}) (*struct{ Body rotation.RunView }, error) {
 			p, e, pr, err := s.rotationEnv(ctx, in.ID, authz.Edit, true)
 			if err != nil {
@@ -250,7 +253,7 @@ func (s *Server) registerRotationOps() {
 				return nil, problem(http.StatusForbidden, "feature_off", "Secret rotation is off",
 					"Secret rotation is switched off for this project (flags.rotation). Turn it on in Settings › Flags, or run kild config set flags.rotation true.")
 			}
-			r, err := s.rot.Start(ctx, rotation.StartRequest{EnvironmentID: e.ID, Owner: in.owner(), Name: in.Name,
+			r, err := s.rot.Start(ctx, rotation.StartRequest{EnvironmentID: e.ID, Owner: rotationOwner(in.Resource), Name: in.Name,
 				Rotator: cmpOrStr(in.Body.Rotator, domain.RotatorRandom), Trigger: rotation.TriggerManual, By: p.User.ID})
 			if err != nil {
 				return nil, s.rotationFail(err, r)
@@ -262,8 +265,10 @@ func (s *Server) registerRotationOps() {
 	huma.Register(s.api, huma.Operation{OperationID: "list-variable-rotations", Method: http.MethodGet, Path: "/v1/environments/{id}/variables/{name}/rotations", Tags: tags,
 		Summary: "A variable's rotations, newest first"},
 		func(ctx context.Context, in *struct {
-			rotationVarIn
-			Limit int `query:"limit" minimum:"0" maximum:"500" default:"50"`
+			ID       string `path:"id" doc:"The environment."`
+			Name     string `path:"name" doc:"The variable."`
+			Resource string `query:"resource" doc:"The resource it belongs to; leave out for a shared variable."`
+			Limit    int    `query:"limit" minimum:"0" maximum:"500" default:"50"`
 		}) (*runsOut, error) {
 			if _, _, _, err := s.rotationEnv(ctx, in.ID, authz.Read, false); err != nil {
 				return nil, s.fail(err)
@@ -274,7 +279,7 @@ func (s *Server) registerRotationOps() {
 			}
 			out := []rotation.RunView{}
 			for _, r := range runs {
-				if r.Owner == in.owner() && r.Name == in.Name && (in.Limit == 0 || len(out) < in.Limit) {
+				if r.Owner == rotationOwner(in.Resource) && r.Name == in.Name && (in.Limit == 0 || len(out) < in.Limit) {
 					out = append(out, r.View())
 				}
 			}
@@ -301,7 +306,7 @@ func (s *Server) registerRotationOps() {
 		Description: "Before the switch it is undone and nothing changes. During the redeploys the old value is put back. " +
 			"After them only retiring the old value is skipped (it stays valid; rotate again to retire it)."},
 		func(ctx context.Context, in *struct {
-			runIn
+			ID   string `path:"id" doc:"The rotation."`
 			Body struct {
 				Confirm bool `json:"confirm,omitempty"`
 			}

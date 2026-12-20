@@ -508,7 +508,8 @@ func (e *Engine) open(ctx context.Context, r *Run, sealed string) (string, error
 func lockedBy(r *Run, active []*Run) *Run {
 	var first *Run
 	for _, a := range active {
-		if a.ID == r.ID || !(a.Key() == r.Key() || r.Database != "" && a.Database == r.Database) {
+		sameDB := r.Database != "" && a.Database == r.Database
+		if a.ID == r.ID || a.Key() != r.Key() && !sameDB {
 			continue
 		}
 		if a.CreatedAt.Before(r.CreatedAt) || a.CreatedAt.Equal(r.CreatedAt) && a.ID < r.ID {

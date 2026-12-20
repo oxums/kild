@@ -41,7 +41,14 @@ type Service struct {
 	authz  *authz.Authorizer
 	log    *slog.Logger
 	redact func(ctx context.Context, projectID string) (func(string) string, error)
+	chat   ChatPoster
 }
+
+// ChatPoster posts a notification through a chat channel's bot (core/chatops, D259).
+type ChatPoster func(ctx context.Context, c *NotificationChannel, n Notification) error
+
+// SetChat installs the poster of chat channels. Call before Start.
+func (s *Service) SetChat(f ChatPoster) { s.chat = f }
 
 const jobDeliver = "notify.deliver"
 

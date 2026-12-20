@@ -24,7 +24,7 @@ import type { Channel, ChannelInput, ChannelType, Severity } from "./types";
 
 const TYPES: ChannelType[] = ["inapp", "email", "slack", "discord", "webhook"];
 const blank = (): ChannelInput => ({ name: "Slack", type: "slack", enabled: true, emails: [], url: "", events: ["*"], minSeverity: "warning", projectIds: [], environmentIds: [] });
-const defaultName: Record<ChannelType, string> = { email: "Email", slack: "Slack", discord: "Discord", webhook: "Webhook", inapp: "Inbox" };
+const defaultName: Record<ChannelType, string> = { email: "Email", slack: "Slack", discord: "Discord", webhook: "Webhook", inapp: "Inbox", chat: "Chat" };
 
 export interface EditorTarget {
   /** Editing this channel; absent = a new one. */
@@ -242,7 +242,7 @@ function EditorBody({ target, projectId, onClose }: { target: EditorTarget; proj
 }
 
 /** Toggle chips; none chosen means "all". */
-function Chips({ options, value, onChange }: { options: { id: string; label: string }[]; value: string[]; onChange: (v: string[]) => void }) {
+export function Chips({ options, value, onChange }: { options: { id: string; label: string }[]; value: string[]; onChange: (v: string[]) => void }) {
   if (!options.length) return <div className="text-xs leading-7 text-fg-subtle">None to pick from.</div>;
   return (
     <div className="flex flex-wrap gap-1">

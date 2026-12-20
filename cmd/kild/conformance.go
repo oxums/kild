@@ -24,6 +24,7 @@ import (
 	// and dev mode (same package) can run them in-process.
 	_ "github.com/lu2000luk/kild/plugins/ai/fake"
 	_ "github.com/lu2000luk/kild/plugins/buildcache/fake"
+	_ "github.com/lu2000luk/kild/plugins/chat/fake"
 	_ "github.com/lu2000luk/kild/plugins/builder/fake"
 	_ "github.com/lu2000luk/kild/plugins/container/fake"
 	_ "github.com/lu2000luk/kild/plugins/dns/fake"

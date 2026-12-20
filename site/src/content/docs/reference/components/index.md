@@ -26,6 +26,9 @@ The components built into the `kild` binary, generated from each component's own
 | [`b/gh`](/reference/components/b-gh/) | builder | Deploys what a GitHub Actions workflow built: waits for the run, takes its artifact and wraps the executable in an image. Failed runs skip the deployment. |
 | [`b/nixpacks`](/reference/components/b-nixpacks/) | builder | Builds with Nixpacks for projects that use a nixpacks.toml. Legacy: Railpack is its successor. |
 | [`b/railpack`](/reference/components/b-railpack/) | builder | Zero-config builds: detects the language and framework and builds an image without a Dockerfile. |
+| [`chat/discord`](/reference/components/chat-discord/) | chat | Run Kild from Discord with /kild, and get deploys, approvals and alerts in your channels. |
+| [`chat/fake`](/reference/components/chat-fake/) | chat | A chat platform kept in memory. For dev mode, UI work and tests; never talks to Discord or Slack. |
+| [`chat/slack`](/reference/components/chat-slack/) | chat | Run Kild from Slack with /kild, and get deploys, approvals and alerts in your channels. |
 | [`c/container`](/reference/components/c-container/) | container | Runs workloads as hardened containers with containerd and crun. The default backend. |
 | [`c/docker`](/reference/components/c-docker/) | container | Runs workloads on an existing Docker or Podman daemon over its API socket. Optional; c/container stays the default. |
 | [`c/fake`](/reference/components/c-fake/) | container | Runs pretend workloads in memory, with live logs and metrics. For dev mode, UI work and tests. |
@@ -103,6 +106,9 @@ Every component has a published tier, computed from where it comes from and the 
 | `b/gh` | official |
 | `b/nixpacks` | official |
 | `b/railpack` | official |
+| `chat/discord` | official |
+| `chat/fake` | official |
+| `chat/slack` | official |
 | `c/container` | official |
 | `c/docker` | official |
 | `c/fake` | official |

@@ -36,6 +36,7 @@ import {
   Link2,
   ListTree,
   MessageSquare,
+  MessagesSquare,
   Copy,
   Palette,
   PanelRight,
@@ -74,6 +75,7 @@ import { Tip } from "@/ui/tooltip";
 import { AI_CHOICE_KEYS } from "./ai/ChoiceCards";
 import { PUBLISH_KEYS, PublishingCard } from "@/publishing/PublishingCard";
 import { DnsSettingsCard } from "@/dns/SettingsCard";
+import { ChatSettingsCard } from "@/chat/SettingsCard";
 import { AiProvidersCard } from "./ai/ProvidersCard";
 import { sourceStyle, sourceTip } from "./source-style";
 import { ComponentFieldRow, ComponentsSettingsCard, componentsQuery, type ComponentField } from "./components-card";
@@ -171,6 +173,12 @@ const GROUPS: Record<string, GroupMeta> = {
   Coding: { title: "Coding tasks", icon: Code2, blurb: "Agents that change your repositories in a sandbox. Which model they ask is under AI." },
   "sources.github": { title: "GitHub", icon: FolderGit2, blurb: "The GitHub App everyone deploys repositories through, and your own GitHub account.", preview: () => <GitHubSourcesSection /> },
   "sources.forge": { title: "GitLab, Gitea & git", icon: GitBranch, blurb: "Sources besides GitHub: GitLab, Gitea, Forgejo and plain git with deploy keys.", preview: () => <ForgeSourcesSection /> },
+  Chat: {
+    title: "Chat",
+    icon: MessagesSquare,
+    blurb: "Run Kild from Discord and Slack: the bots, their guided setup and test, and the chat accounts linked to Kild users. Which channels hear about a project is under Notifications › Settings.",
+    preview: () => <ChatSettingsCard />,
+  },
   "imports.api": { title: "Imports", icon: Download, blurb: "Bring a project over from Railway, Heroku or CapRover.", preview: () => <ImportsCard /> },
   "statuspage.page": {
     title: "Status page",
@@ -419,6 +427,8 @@ export function SettingsScreen({
       }
     for (const g of pageHits) if (!groups.has(g)) groups.set(g, []);
     if ((securityHit || !words.length) && !scopeRef && !groups.has("ui.security")) groups.set("ui.security", []);
+    // Chat's server settings are admins' only, but everyone manages their linked chat accounts there.
+    if (!words.length && !scopeRef && !groups.has("Chat")) groups.set("Chat", []);
     // A group named outright ("components", "build cache") leads; then a pasted key's group.
     const named = [...pageHits].find((g) => metaOf(g).title.toLowerCase() === words.join(" ").toLowerCase());
     const first = named ?? (exactHit ? groupOf(exactHit.def) : compHits[0]?.hit.exact ? "ui.components" : undefined);

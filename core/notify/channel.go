@@ -24,10 +24,11 @@ const (
 	TypeDiscord = "discord"
 	TypeWebhook = "webhook"
 	TypeInapp   = "inapp"
+	TypeChat    = "chat" // a chat/* bot posting in one channel (core/chatops, D209, D259)
 )
 
 // ChannelTypes lists the types in picker order.
-var ChannelTypes = []string{TypeEmail, TypeSlack, TypeDiscord, TypeWebhook, TypeInapp}
+var ChannelTypes = []string{TypeEmail, TypeSlack, TypeDiscord, TypeWebhook, TypeInapp, TypeChat}
 
 // NotificationChannel scopes: a person's own rules, or a project's team rules.
 const (
@@ -52,8 +53,13 @@ type NotificationChannel struct {
 	Scope          string   `json:"scope" enum:"user,project"`
 	ScopeID        string   `json:"scopeId"`
 	Name           string   `json:"name"`
-	Type           string   `json:"type" enum:"email,slack,discord,webhook,inapp"`
+	Type           string   `json:"type" enum:"email,slack,discord,webhook,inapp,chat"`
 	Enabled        bool     `json:"enabled"`
+	// Chat (D259): the bot of a chat/* instance posting in one channel.
+	ChatInstance    string `json:"chatInstance,omitempty" doc:"Chat: the chat/* component instance whose bot posts."`
+	ChatChannel     string `json:"chatChannel,omitempty" doc:"Chat: the platform's channel id (Discord channel id, Slack C… id)."`
+	ChatChannelName string `json:"chatChannelName,omitempty" doc:"Chat: the channel's name, for people."`
+	ChatDeployments bool   `json:"chatDeployments,omitempty" doc:"Chat: each deployment is one message edited in place from start to end, with Approve, Reject, Roll back and View logs (deployment.* notifications are then not posted again)."`
 	Emails         []string `json:"emails,omitempty" doc:"Email: recipients. Empty on a personal channel: your own address."`
 	URL            string   `json:"url,omitempty" doc:"Slack, Discord, webhook: the address, masked (it works as a password)."`
 	Events         []string `json:"events" doc:"Event patterns: *, alert.*, deployment.failed."`
@@ -93,7 +99,7 @@ type stored struct {
 // empty URL keeps the stored one.
 type NotificationChannelInput struct {
 	Name           *string   `json:"name,omitempty" maxLength:"100"`
-	Type           *string   `json:"type,omitempty" enum:"email,slack,discord,webhook,inapp"`
+	Type           *string   `json:"type,omitempty" enum:"email,slack,discord,webhook,inapp,chat"`
 	Enabled        *bool     `json:"enabled,omitempty"`
 	Emails         *[]string `json:"emails,omitempty" maxItems:"50"`
 	URL            *string   `json:"url,omitempty" maxLength:"2000" doc:"Slack or Discord incoming-webhook address, or your webhook endpoint. Empty on update: keep."`
@@ -101,6 +107,11 @@ type NotificationChannelInput struct {
 	MinSeverity    *Severity `json:"minSeverity,omitempty" enum:"info,warning,critical" doc:"Default warning."`
 	ProjectIDs     *[]string `json:"projectIds,omitempty" maxItems:"500"`
 	EnvironmentIDs *[]string `json:"environmentIds,omitempty" maxItems:"500"`
+	// Chat (D259).
+	ChatInstance    *string `json:"chatInstance,omitempty" maxLength:"200" doc:"Chat: the chat/* component instance whose bot posts."`
+	ChatChannel     *string `json:"chatChannel,omitempty" maxLength:"200" doc:"Chat: the platform's channel id."`
+	ChatChannelName *string `json:"chatChannelName,omitempty" maxLength:"200"`
+	ChatDeployments *bool   `json:"chatDeployments,omitempty"`
 }
 
 func invalidf(format string, a ...any) error {
@@ -150,6 +161,17 @@ func (in NotificationChannelInput) apply(c *NotificationChannel, allowHTTP bool)
 	if in.EnvironmentIDs != nil {
 		c.EnvironmentIDs = slices.Compact(slices.Sorted(slices.Values(*in.EnvironmentIDs)))
 	}
+	for _, f := range []struct {
+		in  *string
+		out *string
+	}{{in.ChatInstance, &c.ChatInstance}, {in.ChatChannel, &c.ChatChannel}, {in.ChatChannelName, &c.ChatChannelName}} {
+		if f.in != nil {
+			*f.out = strings.TrimSpace(*f.in)
+		}
+	}
+	if in.ChatDeployments != nil {
+		c.ChatDeployments = *in.ChatDeployments
+	}
 	if len(c.Events) == 0 {
 		c.Events = []string{"*"}
 	}
@@ -167,6 +189,8 @@ func (in NotificationChannelInput) apply(c *NotificationChannel, allowHTTP bool)
 		return "", invalidf("projectIds is for personal channels; a project channel only gets its own project's notifications")
 	case c.Scope == ScopeProject && c.Type == TypeEmail && len(c.Emails) == 0:
 		return "", invalidf("a project email channel needs at least one address in emails")
+	case c.Type == TypeChat && (c.ChatInstance == "" || c.ChatChannel == ""):
+		return "", invalidf("a chat channel needs chatInstance (the chat/* instance) and chatChannel (the channel id): pick them in the project's Notifications settings, under Chat")
 	}
 	for _, p := range c.Events {
 		if !validPattern(p) {
@@ -202,7 +226,7 @@ func checkChannelURL(typ, raw string, allowHTTP bool) error {
 		return invalidf("url: %v", err)
 	}
 	// Any host: Mattermost and Rocket.Chat accept Slack's format, and Discord-compatible servers exist.
-	if typ == TypeEmail || typ == TypeInapp {
+	if typ == TypeEmail || typ == TypeInapp || typ == TypeChat {
 		return invalidf("url: %s channels have no URL", typ)
 	}
 	return nil
@@ -441,4 +465,20 @@ func (s *Service) allRecords(ctx context.Context, f store.RecordFilter) ([]*stor
 		}
 		p.After = l.Next
 	}
+}
+
+// ChatChannels lists every channel of type chat, any scope (core/chatops:
+// which projects a chat channel serves).
+func (s *Service) ChatChannels(ctx context.Context) ([]*NotificationChannel, error) {
+	recs, err := s.allRecords(ctx, store.RecordFilter{Kind: kindChannel})
+	if err != nil {
+		return nil, err
+	}
+	out := []*NotificationChannel{}
+	for _, r := range recs {
+		if c, err := fromRecord(r); err == nil && c.Type == TypeChat {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }

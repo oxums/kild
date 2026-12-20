@@ -75,6 +75,7 @@ func (s *Server) register() {
 	s.registerEnvLife()         // envlife: branching, history, lifetimes, sleep schedules (ops_envs_life_init.go)
 	s.registerRouter()          // router rules, pages, maintenance, certificates (ops_router.go, ops_certs.go)
 	s.registerDNS()             // DNS providers: zones, records, repair, drift (ops_dns.go, D201)
+	s.registerChat()            // chat operations: interactions, links, subscriptions (ops_chat.go, D209); after registerNotify
 	s.registerSvcAccess()       // access policies and share links (ops_access.go, ops_share.go, D199); after registerRouter
 	s.registerRotation()        // secret rotation (ops_rotation.go, D205)
 	s.registerEgress()          // egress policy, address check, accounting (ops_egress.go, D89)

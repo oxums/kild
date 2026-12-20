@@ -36,6 +36,7 @@ import (
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/backup"
+	"github.com/lu2000luk/kild/core/chatops"
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
@@ -154,6 +155,8 @@ type Server struct {
 	rot      *rotation.Engine  // secret rotation (ops_rotation.go, D205)
 
 	updates *update.Checker // self-update status, checks and requests (ops_update.go)
+
+	chatops *chatops.Service // chat operations: Discord and Slack (ops_chat.go, D209)
 
 	sandboxes *sandbox.Manager // sandboxes on c/gvisor (ops_sandbox.go, D90)
 	aiP3      *aiP3            // model providers, assistant, coding tasks, MCP (ops_ai.go, ops_coding.go, ops_mcp.go)
@@ -280,6 +283,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startRunops(ctx)     // cron ping cleanup, host memory pressure (ops_cronmon.go)
 	s.startRouter(ctx)     // uploaded certificate expiry warnings (ops_router.go)
 	s.startDNS(ctx)        // DNS records of custom domains (ops_dns.go, D201)
+	s.startChat(ctx)       // chat operations: interrupted interactions, deployment messages (ops_chat.go, D209)
 	s.startSvcAccess(ctx)  // share links' expiry (ops_access.go, D199)
 	s.startRotation(ctx)   // rotation schedules and age warnings (ops_rotation.go, D205)
 	s.startEgress(ctx)     // egress accounting (ops_egress.go, D89)
@@ -368,7 +372,7 @@ func (s *Server) recover(next http.Handler) http.Handler {
 
 func (s *Server) limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Body != nil && r.Body != http.NoBody && !ownBodyLimit(r.URL.Path) && !toolcache.IsGatewayPath(r.URL.Path) { // the gateway: toolcache.blob.max_bytes
+		if r.Body != nil && r.Body != http.NoBody && !ownBodyLimit(r.URL.Path) && !toolcache.IsGatewayPath(r.URL.Path) && !isChatIngest(r.URL.Path) { // the gateway: toolcache.blob.max_bytes
 			r.Body = http.MaxBytesReader(w, r.Body, int64(setMaxBody.Get(s.cfg, config.Instance)))
 		}
 		next.ServeHTTP(w, r)
@@ -496,7 +500,7 @@ func schemaNamer(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
-	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue"}[path.Base(t.PkgPath())]
+	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat"}[path.Base(t.PkgPath())]
 	if prefix != "" && !strings.HasPrefix(name, prefix) {
 		name = prefix + name
 	}

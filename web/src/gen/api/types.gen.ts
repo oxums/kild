@@ -2216,6 +2216,140 @@ export type ChannelTestResult = {
     status?: number;
 };
 
+export type ChatBroken = {
+    channel: string;
+    /**
+     * What the platform said, why, and the fix.
+     */
+    error: string;
+    instance: string;
+    since: string;
+};
+
+export type ChatIdentity = {
+    chatUserId: string;
+    chatUserName: string;
+    createdAt: string;
+    /**
+     * instance|chat user id.
+     */
+    id: string;
+    /**
+     * The chat* component instance.
+     */
+    instance: string;
+    platform: 'discord' | 'slack' | 'fake';
+    /**
+     * Discord server or Slack workspace.
+     */
+    teamId?: string;
+    teamName?: string;
+    /**
+     * The Kild user.
+     */
+    userId: string;
+    userName?: string;
+};
+
+export type ChatInstance = {
+    /**
+     * chat/discord, chat/slack or chat/fake.
+     */
+    component: string;
+    /**
+     * Why it does not answer, when not running.
+     */
+    error?: string;
+    id: string;
+    /**
+     * Where the URL goes on the platform's side.
+     */
+    interactionsSetting: string;
+    /**
+     * Paste it where interactionsSetting says. Empty while server.public_url is unset.
+     */
+    interactionsUrl: string;
+    maxText: number;
+    name: string;
+    /**
+     * server.public_url is unset or not reachable from the internet: Discord and Slack cannot call this server (edge case 13).
+     */
+    needsPublicUrl: boolean;
+    platform: string;
+    /**
+     * What to do about it.
+     */
+    publicUrlHelp?: string;
+    running: boolean;
+    /**
+     * What the app needs, in the platform's words.
+     */
+    scopes: string;
+};
+
+export type ChatLinkView = {
+    chatUserId: string;
+    chatUserName: string;
+    expiresAt: string;
+    instance: string;
+    platform: 'discord' | 'slack' | 'fake';
+    teamName?: string;
+};
+
+export type ChatOverview = {
+    /**
+     * Channels the bot cannot post in, with the platform's reason and the fix.
+     */
+    broken: Array<ChatBroken> | null;
+    instances: Array<ChatInstance> | null;
+    /**
+     * Your linked chat accounts.
+     */
+    links: Array<ChatIdentity> | null;
+    /**
+     * Interaction requests refused since start (bad signature or an old timestamp).
+     */
+    refused: number;
+};
+
+export type ChatSubscription = {
+    /**
+     * Set when the bot cannot post there: what happened and the fix.
+     */
+    broken?: string;
+    /**
+     * The platform's channel id (Discord: right-click the channel › Copy Channel ID; Slack: channel details › bottom, C…).
+     */
+    channel: string;
+    channelName?: string;
+    /**
+     * Show each deployment as one message edited in place, with Approve, Reject, Roll back and View logs.
+     */
+    deployments: boolean;
+    enabled: boolean;
+    /**
+     * Only these environments (empty: all).
+     */
+    environmentIds?: Array<string> | null;
+    /**
+     * Event patterns, as notification channels: * (default), alert.*, deployment.failed.
+     */
+    events?: Array<string> | null;
+    /**
+     * The notification channel id; empty on PUT for a new one.
+     */
+    id?: string;
+    /**
+     * The chat* instance whose bot posts.
+     */
+    instance: string;
+    lastError?: string;
+    /**
+     * Default warning.
+     */
+    minSeverity?: 'info' | 'warning' | 'critical';
+};
+
 export type Check = {
     /**
      * The exact shell command that fixes it, nothing else; copy buttons copy only this.
@@ -2709,6 +2843,10 @@ export type ConfigureInBody = {
      * The new config. Secrets left out keep their stored value; null clears one.
      */
     config: unknown;
+};
+
+export type ConfirmChatLinkRequest = {
+    token: string;
 };
 
 export type ConfirmInBody = {
@@ -7913,6 +8051,22 @@ export type Note = {
 };
 
 export type NotificationChannel = {
+    /**
+     * Chat: the platform's channel id (Discord channel id, Slack C… id).
+     */
+    chatChannel?: string;
+    /**
+     * Chat: the channel's name, for people.
+     */
+    chatChannelName?: string;
+    /**
+     * Chat: each deployment is one message edited in place from start to end, with Approve, Reject, Roll back and View logs (deployment.* notifications are then not posted again).
+     */
+    chatDeployments?: boolean;
+    /**
+     * Chat: the chat* component instance whose bot posts.
+     */
+    chatInstance?: string;
     createdAt: string;
     /**
      * Email: recipients. Empty on a personal channel: your own address.
@@ -7946,7 +8100,7 @@ export type NotificationChannel = {
     projectIds?: Array<string> | null;
     scope: 'user' | 'project';
     scopeId: string;
-    type: 'email' | 'slack' | 'discord' | 'webhook' | 'inapp';
+    type: 'email' | 'slack' | 'discord' | 'webhook' | 'inapp' | 'chat';
     updatedAt: string;
     /**
      * Slack, Discord, webhook: the address, masked (it works as a password).
@@ -7955,6 +8109,22 @@ export type NotificationChannel = {
 };
 
 export type NotificationChannelCreated = {
+    /**
+     * Chat: the platform's channel id (Discord channel id, Slack C… id).
+     */
+    chatChannel?: string;
+    /**
+     * Chat: the channel's name, for people.
+     */
+    chatChannelName?: string;
+    /**
+     * Chat: each deployment is one message edited in place from start to end, with Approve, Reject, Roll back and View logs (deployment.* notifications are then not posted again).
+     */
+    chatDeployments?: boolean;
+    /**
+     * Chat: the chat* component instance whose bot posts.
+     */
+    chatInstance?: string;
     createdAt: string;
     /**
      * Email: recipients. Empty on a personal channel: your own address.
@@ -7992,7 +8162,7 @@ export type NotificationChannelCreated = {
      * Webhook channels: the whsec_ signing secret (Standard Webhooks). Shown only now.
      */
     secret?: string;
-    type: 'email' | 'slack' | 'discord' | 'webhook' | 'inapp';
+    type: 'email' | 'slack' | 'discord' | 'webhook' | 'inapp' | 'chat';
     updatedAt: string;
     /**
      * Slack, Discord, webhook: the address, masked (it works as a password).
@@ -8001,6 +8171,16 @@ export type NotificationChannelCreated = {
 };
 
 export type NotificationChannelInput = {
+    /**
+     * Chat: the platform's channel id.
+     */
+    chatChannel?: string;
+    chatChannelName?: string;
+    chatDeployments?: boolean;
+    /**
+     * Chat: the chat* component instance whose bot posts.
+     */
+    chatInstance?: string;
     emails?: Array<string>;
     enabled?: boolean;
     environmentIds?: Array<string>;
@@ -8014,7 +8194,7 @@ export type NotificationChannelInput = {
     minSeverity?: 'info' | 'warning' | 'critical';
     name?: string;
     projectIds?: Array<string>;
-    type?: 'email' | 'slack' | 'discord' | 'webhook' | 'inapp';
+    type?: 'email' | 'slack' | 'discord' | 'webhook' | 'inapp' | 'chat';
     /**
      * Slack or Discord incoming-webhook address, or your webhook endpoint. Empty on update: keep.
      */
@@ -9289,6 +9469,10 @@ export type PurgeInBody = {
      * Only this service. Empty: the whole project.
      */
     serviceId?: string;
+};
+
+export type PutChatSubscriptionsRequest = {
+    subscriptions: Array<ChatSubscription> | null;
 };
 
 export type PutDocInBody = {
@@ -13865,6 +14049,13 @@ export type TestInBody = {
     workspace?: string;
 };
 
+export type TestInBody1 = {
+    /**
+     * Also post a test message in this channel id.
+     */
+    channel?: string;
+};
+
 export type TestOutBody = {
     message: string;
     ok: boolean;
@@ -13877,6 +14068,20 @@ export type TestOutBody = {
 export type TestOutBody1 = {
     message: string;
     ok: boolean;
+};
+
+export type TestOutBody2 = {
+    botName?: string;
+    /**
+     * What happened, and the fix when it failed.
+     */
+    message: string;
+    /**
+     * The test message, when a channel was given.
+     */
+    messageId?: string;
+    ok: boolean;
+    teamName?: string;
 };
 
 export type TestResult = {
@@ -18777,6 +18982,198 @@ export type RejectChangeRequestResponses = {
 };
 
 export type RejectChangeRequestResponse = RejectChangeRequestResponses[keyof RejectChangeRequestResponses];
+
+export type GetChatData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/chat';
+};
+
+export type GetChatErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetChatError = GetChatErrors[keyof GetChatErrors];
+
+export type GetChatResponses = {
+    /**
+     * OK
+     */
+    200: ChatOverview;
+};
+
+export type GetChatResponse = GetChatResponses[keyof GetChatResponses];
+
+export type TestChatInstanceData = {
+    body: TestInBody1;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/chat/instances/{id}/test';
+};
+
+export type TestChatInstanceErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TestChatInstanceError = TestChatInstanceErrors[keyof TestChatInstanceErrors];
+
+export type TestChatInstanceResponses = {
+    /**
+     * OK
+     */
+    200: TestOutBody2;
+};
+
+export type TestChatInstanceResponse = TestChatInstanceResponses[keyof TestChatInstanceResponses];
+
+export type GetChatLinkData = {
+    body?: never;
+    path?: never;
+    query: {
+        token: string;
+    };
+    url: '/v1/chat/link';
+};
+
+export type GetChatLinkErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetChatLinkError = GetChatLinkErrors[keyof GetChatLinkErrors];
+
+export type GetChatLinkResponses = {
+    /**
+     * OK
+     */
+    200: ChatLinkView;
+};
+
+export type GetChatLinkResponse = GetChatLinkResponses[keyof GetChatLinkResponses];
+
+export type ConfirmChatLinkData = {
+    body: ConfirmChatLinkRequest;
+    path?: never;
+    query?: never;
+    url: '/v1/chat/link/confirm';
+};
+
+export type ConfirmChatLinkErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ConfirmChatLinkError = ConfirmChatLinkErrors[keyof ConfirmChatLinkErrors];
+
+export type ConfirmChatLinkResponses = {
+    /**
+     * OK
+     */
+    200: ChatIdentity;
+};
+
+export type ConfirmChatLinkResponse = ConfirmChatLinkResponses[keyof ConfirmChatLinkResponses];
+
+export type ListChatLinksData = {
+    body?: never;
+    path?: never;
+    query?: {
+        all?: boolean;
+    };
+    url: '/v1/chat/links';
+};
+
+export type ListChatLinksErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListChatLinksError = ListChatLinksErrors[keyof ListChatLinksErrors];
+
+export type ListChatLinksResponses = {
+    /**
+     * OK
+     */
+    200: Array<ChatIdentity> | null;
+};
+
+export type ListChatLinksResponse = ListChatLinksResponses[keyof ListChatLinksResponses];
+
+export type UnlinkChatAccountData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/chat/links/{id}';
+};
+
+export type UnlinkChatAccountErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UnlinkChatAccountError = UnlinkChatAccountErrors[keyof UnlinkChatAccountErrors];
+
+export type UnlinkChatAccountResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type UnlinkChatAccountResponse = UnlinkChatAccountResponses[keyof UnlinkChatAccountResponses];
+
+export type ChatInteractionsData = {
+    body?: never;
+    path: {
+        instance: string;
+    };
+    query?: never;
+    url: '/v1/chat/{instance}/interactions';
+};
+
+export type ChatInteractionsErrors = {
+    /**
+     * Bad signature or a timestamp out of the window
+     */
+    401: unknown;
+    /**
+     * No such chat instance, or flags.chat is off
+     */
+    404: unknown;
+    /**
+     * Too large
+     */
+    413: unknown;
+};
+
+export type ChatInteractionsResponses = {
+    /**
+     * The platform's acknowledgement
+     */
+    200: unknown;
+};
 
 export type DeleteCodingTaskData = {
     body?: never;
@@ -26621,6 +27018,63 @@ export type PutProjectChallengeProviderResponses = {
 };
 
 export type PutProjectChallengeProviderResponse = PutProjectChallengeProviderResponses[keyof PutProjectChallengeProviderResponses];
+
+export type ListChatSubscriptionsData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/chat/subscriptions';
+};
+
+export type ListChatSubscriptionsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListChatSubscriptionsError = ListChatSubscriptionsErrors[keyof ListChatSubscriptionsErrors];
+
+export type ListChatSubscriptionsResponses = {
+    /**
+     * OK
+     */
+    200: Array<ChatSubscription> | null;
+};
+
+export type ListChatSubscriptionsResponse = ListChatSubscriptionsResponses[keyof ListChatSubscriptionsResponses];
+
+export type PutChatSubscriptionsData = {
+    body: PutChatSubscriptionsRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/chat/subscriptions';
+};
+
+export type PutChatSubscriptionsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PutChatSubscriptionsError = PutChatSubscriptionsErrors[keyof PutChatSubscriptionsErrors];
+
+export type PutChatSubscriptionsResponses = {
+    /**
+     * OK
+     */
+    200: Array<ChatSubscription> | null;
+};
+
+export type PutChatSubscriptionsResponse = PutChatSubscriptionsResponses[keyof PutChatSubscriptionsResponses];
 
 export type ListDashboardsData = {
     body?: never;

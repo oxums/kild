@@ -2,7 +2,8 @@
 // camelCase; times are RFC 3339.
 
 export type Severity = "info" | "warning" | "critical";
-export type ChannelType = "email" | "slack" | "discord" | "webhook" | "inapp";
+/** chat: a project's Discord or Slack channel through a chat/* bot (D209), managed in the Chat section, not ChannelEditor. */
+export type ChannelType = "email" | "slack" | "discord" | "webhook" | "inapp" | "chat";
 export type ChannelScope = "user" | "project";
 
 export interface EventType {
@@ -53,6 +54,11 @@ export interface Channel {
   emails?: string[];
   /** Slack/Discord/webhook: masked for display, never the full secret URL. */
   url?: string;
+  /** Chat only: the chat/* instance whose bot posts, the platform's channel id and name, and whether deployments show live. */
+  chatInstance?: string;
+  chatChannel?: string;
+  chatChannelName?: string;
+  chatDeployments?: boolean;
   /** Patterns: "*", "alert.*", "deployment.failed". */
   events: string[];
   minSeverity: Severity;

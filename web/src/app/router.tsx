@@ -311,6 +311,14 @@ export const sshAuthorizeRoute = createRoute({
   component: lazyRouteComponent(() => import("@/shell-tab/SshAuthorizePage"), "SshAuthorizePage"),
 });
 
+/** `/kild link` from Discord or Slack (public: signs in inline first). ?token= is the one-time link token. */
+export const chatLinkRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/chat/link",
+  validateSearch: (s: Record<string, unknown>): { token?: string } => ({ token: str(s.token) }),
+  component: lazyRouteComponent(() => import("@/chat/LinkPage"), "ChatLinkPage"),
+});
+
 /** Traces (web/src/traces): search filters live in the URL so a copied link reopens the same search. */
 export interface TracesSearch {
   env?: string;
@@ -412,6 +420,7 @@ const routeTree = rootRoute.addChildren([
   inviteRoute,
   cliAuthorizeRoute,
   sshAuthorizeRoute,
+  chatLinkRoute,
   bareRoute.addChildren([sandboxTerminalRoute]),
   appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute, flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, cacheSettingsRoute, updatesSettingsRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute]),
 ]);

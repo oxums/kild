@@ -1,0 +1,19 @@
+{
+  "type": "block_actions",
+  "user": {"id": "U2147483697", "username": "steve", "name": "steve", "team_id": "T0001"},
+  "api_app_id": "A123456",
+  "token": "Shh_its_a_seekrit",
+  "container": {"type": "message", "message_ts": "1548261231.000200", "channel_id": "C2147483705", "is_ephemeral": false},
+  "trigger_id": "12466734323.1395872398.4a0b3d4b5a2b3e4f",
+  "team": {"id": "T0001", "domain": "example"},
+  "enterprise": null,
+  "is_enterprise_install": false,
+  "channel": {"id": "C2147483705", "name": "test"},
+  "message": {"type": "message", "user": "U0KILD", "ts": "1548261231.000200", "text": "Deploy api?", "blocks": []},
+  "state": {"values": {}},
+  "response_url": "https://hooks.slack.com/actions/T0001/1234/abcd",
+  "actions": [
+    {"action_id": "approve:crq_1", "block_id": "kild", "text": {"type": "plain_text", "text": "Approve", "emoji": true},
+     "value": "approve:crq_1", "style": "primary", "type": "button", "action_ts": "1548426417.840180"}
+  ]
+}

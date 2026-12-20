@@ -1,0 +1,24 @@
+{
+  "id": "1205932475563634719",
+  "application_id": "1180023458023491584",
+  "type": 2,
+  "data": {
+    "id": "1205900000000000001",
+    "name": "kild",
+    "type": 1,
+    "options": [{"name": "command", "type": 3, "value": "  status shop  "}]
+  },
+  "guild_id": "290926798626357999",
+  "channel_id": "645027906669510667",
+  "channel": {"id": "645027906669510667", "name": "ops", "type": 0, "guild_id": "290926798626357999"},
+  "member": {
+    "user": {"id": "53908232506183680", "username": "ada", "global_name": "Ada Lovelace", "discriminator": "0", "avatar": null},
+    "roles": [],
+    "permissions": "2147483647",
+    "nick": null
+  },
+  "token": "aW50ZXJhY3Rpb246MTIwNTkzMjQ3NTU2MzYzNDcxOTpjb21tYW5k",
+  "version": 1,
+  "locale": "en-US",
+  "guild_locale": "en-US"
+}

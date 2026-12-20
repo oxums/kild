@@ -1,7 +1,7 @@
 // One channel: type, name, where it delivers and what, health, the enabled
 // switch and a Send test whose result springs open under the row.
 import { useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, CircleX, Copy, Ellipsis, Gamepad2, Hash, Inbox, Mail, Pencil, Power, Send, Trash2, Webhook, X, type LucideIcon } from "lucide-react";
+import { CircleCheck, CircleX, Copy, Ellipsis, Gamepad2, Hash, Inbox, Mail, MessagesSquare, Pencil, Power, Send, Trash2, Webhook, X, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { ApiError } from "@/api/api";
@@ -24,7 +24,7 @@ import { eventSummary, healthOf, targetSummary, TYPE_LABEL, type Health } from "
 import { dropChannel, nk, putChannel } from "./queries";
 import type { Channel, ChannelType, EventType, TestResult } from "./types";
 
-export const TYPE_ICON: Record<ChannelType, LucideIcon> = { email: Mail, slack: Hash, discord: Gamepad2, webhook: Webhook, inapp: Inbox };
+export const TYPE_ICON: Record<ChannelType, LucideIcon> = { email: Mail, slack: Hash, discord: Gamepad2, webhook: Webhook, inapp: Inbox, chat: MessagesSquare };
 // Brand logos from SVGL where the channel is a product people recognise by its mark.
 const BRAND: Partial<Record<ChannelType, string>> = { slack: "slack", discord: "discord" };
 
@@ -110,7 +110,7 @@ export function ChannelRow({ channel: c, projectId, events, onEdit, onDuplicate 
     { kind: "item", label: "Send test", icon: Send, onSelect: test, disabled: c.enabled ? false : "Turn the channel on to test it" },
     { kind: "item", label: "Edit…", icon: Pencil, onSelect: onEdit },
     { kind: "item", label: c.enabled ? "Disable" : "Enable", icon: Power, onSelect: () => void setEnabled(!c.enabled) },
-    { kind: "item", label: "Duplicate…", icon: Copy, onSelect: onDuplicate },
+    { kind: "item", label: "Duplicate…", icon: Copy, onSelect: onDuplicate, disabled: c.type === "chat" ? "Add another chat channel under the project's chat section" : false },
     { kind: "separator" },
     { kind: "item", label: "Delete…", icon: Trash2, danger: true, onSelect: () => void remove() },
   ];

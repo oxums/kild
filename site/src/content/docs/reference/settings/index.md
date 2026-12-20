@@ -24,6 +24,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`build`](/reference/settings/build/) | 16 |
 | [`cache`](/reference/settings/cache/) | 7 |
 | [`challenge`](/reference/settings/challenge/) | 7 |
+| [`chat`](/reference/settings/chat/) | 13 |
 | [`coding`](/reference/settings/coding/) | 14 |
 | [`component`](/reference/settings/component/) | 37 |
 | [`conformance`](/reference/settings/conformance/) | 9 |
@@ -40,7 +41,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`envs`](/reference/settings/envs/) | 19 |
 | [`events`](/reference/settings/events/) | 6 |
 | [`files`](/reference/settings/files/) | 8 |
-| [`flags`](/reference/settings/flags/) | 7 |
+| [`flags`](/reference/settings/flags/) | 8 |
 | [`functions`](/reference/settings/functions/) | 43 |
 | [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |

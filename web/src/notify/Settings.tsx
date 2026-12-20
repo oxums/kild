@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 import { useProjects } from "@/api/queries";
 import { useAppContext } from "@/app/context";
 import { lastLocation } from "@/app/last";
+import { ChatSubscriptions, editChatSubscription } from "@/chat/Subscriptions";
 import { problemOf } from "@/screens/fields";
 import { Button } from "@/ui/button";
 import { DropdownMenu } from "@/ui/dropdown";
@@ -40,6 +41,7 @@ export function NotifySettings() {
           events={events}
         />
       )}
+      {project && <ChatSubscriptions key={`chat-${project.id}`} projectId={project.id} projectName={project.name} />}
       <PrefsSection events={events} />
     </div>
   );
@@ -122,7 +124,7 @@ function ChannelSection({ title, blurb, projectId, events }: { title: string; bl
         />
       ) : (
         channels.data.map((c) => (
-          <ChannelRow key={c.id} channel={c} projectId={projectId} events={events} onEdit={() => setEditing({ channel: c })} onDuplicate={() => setEditing({ initial: inputOf(c, true) })} />
+          <ChannelRow key={c.id} channel={c} projectId={projectId} events={events} onEdit={() => (c.type === "chat" ? editChatSubscription(c.id) : setEditing({ channel: c }))} onDuplicate={() => setEditing({ initial: inputOf(c, true) })} />
         ))
       )}
       <ChannelEditor target={editing} projectId={projectId} onClose={() => setEditing(null)} />

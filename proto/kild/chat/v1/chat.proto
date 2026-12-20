@@ -1,0 +1,173 @@
+// UNSTABLE: may change without notice until Phase 3b freezes it.
+//
+// kild.chat.v1 (D209, D259, docs/30-p3b-build.md "chat"): the chat/* contract.
+// A chat platform component (Discord, Slack) verifies and translates; the
+// commands, who may run them and what a channel hears belong to the core
+// (core/chatops). One instance is one bot (one Discord application, one
+// Slack app in one workspace).
+//
+// Interactions arrive over the platform's public interactions URL
+// (/v1/chat/{instance}/interactions on this server): the core hands the
+// untouched request to Ingest, which checks the platform's signature before
+// it parses anything, answers the platform at once (a PING, Slack's URL
+// verification, or a deferred acknowledgement) and returns the neutral
+// interaction for the core to run. The core then answers through Respond
+// (the reply token, valid for reply_ttl_ms) or, once that has expired,
+// through Send to the channel. Socket transports (Discord Gateway, Slack
+// Socket Mode) would add a stream of interactions later; none exists yet.
+//
+// Errors are connect errors whose message says what happened, why and the
+// fix: CodeUnauthenticated (the bot token is wrong or revoked),
+// CodePermissionDenied (the bot may not post there: not in the channel, a
+// missing scope or permission, named in the message), CodeNotFound (no such
+// channel or message), CodeResourceExhausted (the platform rate-limited the
+// bot; a Retry-After header in the error metadata, in seconds),
+// CodeUnavailable (the platform could not be reached), CodeFailedPrecondition
+// on Respond when the reply token expired.
+syntax = "proto3";
+
+package kild.chat.v1;
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/chat/v1;chatv1";
+
+service ChatService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  // Asks the platform now whether the bot's credentials work. A failure is
+  // ok false with the reason and the fix, not an error. Discord also
+  // registers the /kild command here (a bulk overwrite, idempotent).
+  rpc Validate(ValidateRequest) returns (ValidateResponse);
+  // One interactions request, untouched. Never an error for a bad request:
+  // status 401 with refused set (nothing parsed), or the platform's answer.
+  rpc Ingest(IngestRequest) returns (IngestResponse);
+  // Posts a new message in a channel.
+  rpc Send(SendRequest) returns (SendResponse);
+  // Replaces a message the bot posted.
+  rpc Update(UpdateRequest) returns (UpdateResponse);
+  // Answers an interaction through its reply token.
+  rpc Respond(RespondRequest) returns (RespondResponse);
+}
+
+message Capabilities {
+  string platform = 1; // "discord", "slack", "fake"
+  uint32 max_text = 2; // characters of Message.text the platform shows
+  uint32 max_fields = 3;
+  uint32 max_buttons = 4;
+  uint32 max_action_id = 5; // characters of Button.action_id
+  int64 reply_ttl_ms = 6; // how long a reply token works
+  // What the app needs, in the platform's words, for setup and errors:
+  // "OAuth2 scopes bot and applications.commands; bot permissions View
+  // Channel, Send Messages, Embed Links".
+  string scopes = 7;
+  // Where the interactions URL goes on the platform's side, for setup.
+  string interactions_setting = 8;
+}
+
+message GetCapabilitiesRequest {}
+
+message GetCapabilitiesResponse {
+  Capabilities capabilities = 1;
+}
+
+message ValidateRequest {
+  // This server's interactions URL for the instance (Discord's command
+  // registration does not need it; shown in messages).
+  string interactions_url = 1;
+}
+
+message ValidateResponse {
+  bool ok = 1;
+  string message = 2; // "Connected as @kild in Acme." or what failed, why and the fix
+  string bot_name = 3;
+  string team_name = 4; // the Slack workspace; empty on Discord
+}
+
+message IngestRequest {
+  string method = 1;
+  map<string, string> headers = 2; // lower-case names, values joined by ","
+  bytes body = 3;
+  int64 now_unix_ms = 4; // the core's clock, for the timestamp window
+  int64 window_ms = 5; // how old a signed timestamp may be (chat.signature.window)
+  // First words of /kild commands whose answer only the caller sees (the
+  // platform must know when it acknowledges: Discord's deferred response
+  // is ephemeral or not from the start).
+  repeated string private_commands = 6;
+}
+
+message IngestResponse {
+  uint32 status = 1;
+  string content_type = 2;
+  bytes body = 3;
+  // Set when the request was refused before parsing: why, for the log and
+  // the counter (never shown to the caller). status is then 401.
+  string refused = 4;
+  // The interaction for the core to run; absent for PINGs and handshakes.
+  Interaction interaction = 5;
+}
+
+message Interaction {
+  string id = 1; // the platform's id, unique per interaction (deduplication)
+  string kind = 2; // "command" or "button"
+  string user_id = 3;
+  string user_name = 4;
+  string team_id = 5; // Discord guild, Slack workspace
+  string team_name = 6;
+  string channel_id = 7;
+  string channel_name = 8;
+  string text = 9; // command: what follows /kild
+  string action_id = 10; // button: its action id
+  string message_id = 11; // button: the message it sits on
+  string reply_token = 12; // opaque; for Respond
+  int64 reply_expires_unix_ms = 13;
+  bool private = 14; // the acknowledgement was private (only the caller sees the answer)
+}
+
+message Message {
+  string title = 1;
+  string text = 2; // plain text, line breaks kept
+  string severity = 3; // "info", "success", "warning", "critical": the colour
+  repeated Field fields = 4;
+  repeated Button buttons = 5;
+  string link = 6; // absolute URL of the full view
+  string link_label = 7;
+  string footer = 8;
+  bool code = 9; // text is a log excerpt: shown in a code block
+}
+
+message Field {
+  string name = 1;
+  string value = 2;
+}
+
+message Button {
+  string action_id = 1; // comes back as Interaction.action_id
+  string label = 2;
+  string style = 3; // "primary", "danger" or "" (plain)
+}
+
+message SendRequest {
+  string channel_id = 1;
+  Message message = 2;
+}
+
+message SendResponse {
+  string message_id = 1;
+}
+
+message UpdateRequest {
+  string channel_id = 1;
+  string message_id = 2;
+  Message message = 3;
+}
+
+message UpdateResponse {}
+
+message RespondRequest {
+  string reply_token = 1;
+  Message message = 2;
+  // Only the caller sees it (a button's answer to the one who pressed).
+  bool private = 3;
+  // Replace the deferred answer of a command instead of adding a message.
+  bool replace = 4;
+}
+
+message RespondResponse {}

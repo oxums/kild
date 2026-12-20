@@ -48,6 +48,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Canvas](/reference/api/canvas/) | 12 |
 | [Certificates](/reference/api/certificates/) | 5 |
 | [Changes](/reference/api/changes/) | 5 |
+| [Chat](/reference/api/chat/) | 9 |
 | [Coding](/reference/api/coding/) | 7 |
 | [Components](/reference/api/components/) | 21 |
 | [Cron](/reference/api/cron/) | 3 |
@@ -107,4 +108,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Webhooks](/reference/api/webhooks/) | 16 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
 
-631 operations in all.
+640 operations in all.

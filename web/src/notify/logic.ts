@@ -147,8 +147,10 @@ export function eventSummary(patterns: string[], minSeverity: Severity, all: Eve
 }
 
 /** Where a channel delivers, in a few words. */
-export function targetSummary(c: Pick<Channel, "type" | "scope" | "emails" | "url">): string {
+export function targetSummary(c: Pick<Channel, "type" | "scope" | "emails" | "url" | "chatChannel" | "chatChannelName">): string {
   switch (c.type) {
+    case "chat":
+      return c.chatChannelName ? `#${c.chatChannelName.replace(/^#/, "")}` : (c.chatChannel ?? "No channel");
     case "email":
       if (c.emails?.length) return c.emails.length > 2 ? `${c.emails.slice(0, 2).join(", ")} +${c.emails.length - 2}` : c.emails.join(", ");
       return c.scope === "user" ? "Your email address" : "No addresses yet";
@@ -172,7 +174,7 @@ export function healthOf(c: Pick<Channel, "enabled" | "failures" | "lastSuccessA
 
 // ---------------------------------------------------------------- validation
 
-export const TYPE_LABEL: Record<ChannelType, string> = { email: "Email", slack: "Slack", discord: "Discord", webhook: "Webhook", inapp: "In-app" };
+export const TYPE_LABEL: Record<ChannelType, string> = { email: "Email", slack: "Slack", discord: "Discord", webhook: "Webhook", inapp: "In-app", chat: "Chat" };
 
 export const URL_HINT: Partial<Record<ChannelType, { placeholder: string; hint: string }>> = {
   slack: { placeholder: "https://hooks.slack.com/services/T000/B000/XXXX", hint: "Slack › Apps › Incoming Webhooks › Add New Webhook to Workspace, then copy the URL." },

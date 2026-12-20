@@ -81,6 +81,12 @@ func (s *Service) deliver(ctx context.Context, c *NotificationChannel, d deliver
 			return 0, &DeliveryError{What: "could not read the channel's address", Why: err.Error(), Fix: "edit the channel and paste its URL again"}
 		}
 		return s.post(ctx, c.Type, sec, d)
+	case TypeChat:
+		if s.chat == nil {
+			return 0, &DeliveryError{What: "chat operations are not running", Why: "this server has no component host, or flags.chat is off",
+				Fix: "turn chat on: kild config set flags.chat true"}
+		}
+		return 0, s.chat(ctx, c, d.N)
 	}
 	return 0, nil // inapp is written at send time
 }

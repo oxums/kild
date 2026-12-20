@@ -31,6 +31,9 @@ type memDP struct {
 	avoid  []netip.Prefix
 	// egress (D89)
 	learned []learned
+	// kild connect (connect.go)
+	conn      map[string]connectSpec // by device
+	connCalls int                    // ensureConnect calls
 }
 
 func newMem() *memDP {
@@ -51,6 +54,7 @@ func (m *memDP) deleteLink(_ context.Context, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.links, name)
+	delete(m.conn, name)
 	return nil
 }
 func (m *memDP) ensureWorkload(_ context.Context, w workloadSpec) (string, error) {
@@ -91,6 +95,7 @@ func (m *memDP) sweep(_ context.Context, prefix string, keepLinks, keepNS map[st
 	for l := range m.links {
 		if strings.HasPrefix(l, prefix) && !keepLinks[l] {
 			delete(m.links, l)
+			delete(m.conn, l)
 		}
 	}
 	for n := range m.ns {
@@ -127,6 +132,31 @@ func (m *memDP) probe(_ context.Context, ns string, _ netip.Addr, _ string, _ ti
 		return 0, "", fmt.Errorf("no namespace %s", ns)
 	}
 	return 200, "203.0.113.7\n", nil
+}
+
+func (m *memDP) ensureConnect(_ context.Context, s connectSpec) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.conn == nil {
+		m.conn = map[string]connectSpec{}
+	}
+	s.Peers = append([]*networkv1.ConnectPeer(nil), s.Peers...)
+	m.links[s.Dev], m.conn[s.Dev] = true, s
+	m.connCalls++
+	return nil
+}
+func (m *memDP) connectStatus(_ context.Context, dev string) ([]*networkv1.ConnectPeerStatus, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.conn[dev]
+	if !ok {
+		return nil, fmt.Errorf("no device %s", dev)
+	}
+	out := []*networkv1.ConnectPeerStatus{}
+	for _, p := range s.Peers {
+		out = append(out, &networkv1.ConnectPeerStatus{PublicKey: p.PublicKey})
+	}
+	return out, nil
 }
 
 func TestConformance(t *testing.T) {

@@ -81,6 +81,7 @@ func (s *Server) register() {
 	s.registerInsight()         // right-sizing and capacity (ops_insight.go, D214)
 	s.registerEgress()          // egress policy, address check, accounting (ops_egress.go, D89)
 	s.registerStatic()          // static sites: uploads, rollback, files (ops_static.go, D208)
+	s.registerConnect()         // kild connect: ports sessions, tunnel peers, devices (ops_connect.go, D211)
 	s.registerFunctions()       // functions: editor, HTTP triggers, invocations (ops_functions.go)
 	s.registerFunctionEditor()  // VS Code editor, working copies, development tests, function agent (ops_function_editor.go, D122)
 	s.registerQueues()          // message queues (ops_queue.go)

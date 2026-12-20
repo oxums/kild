@@ -8,6 +8,7 @@ package fake
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -78,7 +79,7 @@ var instanceSchema = sim.WithChaos(`{
 // New is the Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {
 	n := &network{env: env, chaos: sim.NewChaotic(env), networks: map[string]*networkv1.Network{},
-		attachments: map[string]*networkv1.Attachment{}, totals: map[string]*pairTotal{}, stop: make(chan struct{}), started: time.Now()}
+		attachments: map[string]*networkv1.Attachment{}, connects: map[string]*networkv1.SetConnectRequest{}, totals: map[string]*pairTotal{}, stop: make(chan struct{}), started: time.Now()}
 	if err := n.load(); err != nil {
 		return nil, err
 	}
@@ -107,10 +108,11 @@ type network struct {
 	chaos *sim.Chaotic
 
 	mu          sync.Mutex
-	networks    map[string]*networkv1.Network    // by spec id
-	attachments map[string]*networkv1.Attachment // by id
-	totals      map[string]*pairTotal            // "a|b" → bytes so far
-	started     time.Time                        // egress counters grow from here (egress.go)
+	networks    map[string]*networkv1.Network           // by spec id
+	attachments map[string]*networkv1.Attachment        // by id
+	connects    map[string]*networkv1.SetConnectRequest // kild connect tunnels, by network id; memory only
+	totals      map[string]*pairTotal                   // "a|b" → bytes so far
+	started     time.Time                               // egress counters grow from here (egress.go)
 	stop        chan struct{}
 	stopOnce    sync.Once
 }
@@ -314,7 +316,7 @@ func validateSpec(s *networkv1.NetworkSpec) *componentv1.Diagnostics {
 func (n *network) GetCapabilities(context.Context, *connect.Request[networkv1.GetCapabilitiesRequest]) (*connect.Response[networkv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&networkv1.GetCapabilitiesResponse{Capabilities: &networkv1.Capabilities{
 		Ipv4: true, Ipv6: true, HostPorts: true, Dns: true, TrafficCounters: true, CrossEnvironment: true, Limits: true,
-		EgressAllowlist: true, EgressPaths: true, EgressCounters: true, Probe: true,
+		EgressAllowlist: true, EgressPaths: true, EgressCounters: true, Probe: true, Connect: true,
 		AttachmentKinds: []networkv1.AttachmentKind{networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS, networkv1.AttachmentKind_ATTACHMENT_KIND_TAP},
 	}}), nil
 }
@@ -371,6 +373,7 @@ func (n *network) DeleteNetwork(_ context.Context, req *connect.Request[networkv
 		}
 	}
 	delete(n.networks, req.Msg.Id)
+	delete(n.connects, req.Msg.Id)
 	if err := n.save(); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -555,4 +558,68 @@ func (n *network) WatchTraffic(ctx context.Context, req *connect.Request[network
 			}
 		}
 	}
+}
+
+// SetConnect keeps kild connect's tunnel in memory: the same checks as
+// net/bridge, peers that never shake hands.
+func (n *network) SetConnect(_ context.Context, req *connect.Request[networkv1.SetConnectRequest]) (*connect.Response[networkv1.SetConnectResponse], error) {
+	r := req.Msg
+	if r.NetworkId == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("/networkId: network id is required"))
+	}
+	if r.PrivateKey != "" {
+		if err := checkConnect(r); err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		}
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if _, ok := n.networks[r.NetworkId]; !ok {
+		if r.PrivateKey == "" {
+			return connect.NewResponse(&networkv1.SetConnectResponse{}), nil
+		}
+		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("no network %q: deploy a service in that environment first, which creates it, then connect again", r.NetworkId))
+	}
+	if r.PrivateKey == "" {
+		delete(n.connects, r.NetworkId)
+		return connect.NewResponse(&networkv1.SetConnectResponse{}), nil
+	}
+	n.connects[r.NetworkId] = clone(r)
+	out := &networkv1.SetConnectResponse{Device: fmt.Sprintf("kildc%x", sim.Seed(r.NetworkId)&0xffffff)}
+	for _, p := range r.Peers {
+		out.Peers = append(out.Peers, &networkv1.ConnectPeerStatus{PublicKey: p.PublicKey})
+	}
+	return connect.NewResponse(out), nil
+}
+
+func wgKey(s string) bool {
+	b, err := base64.StdEncoding.DecodeString(s)
+	return err == nil && len(b) == 32
+}
+
+func checkConnect(r *networkv1.SetConnectRequest) error {
+	if !wgKey(r.PrivateKey) {
+		return errors.New("/privateKey: not a WireGuard key (base64 of 32 bytes): generate one with `wg genkey`")
+	}
+	addr, err := netip.ParsePrefix(r.Address)
+	if err != nil || !addr.Addr().Is4() || addr.Bits() > 30 {
+		return fmt.Errorf("/address: %q is not an IPv4 address with a prefix of /30 or wider, like 10.249.3.1/24", r.Address)
+	}
+	if r.ListenPort < 1 || r.ListenPort > 65535 {
+		return fmt.Errorf("/listenPort: %d is not a UDP port (1-65535): set connect.wireguard.port to a free port", r.ListenPort)
+	}
+	pool := addr.Masked()
+	keys, addrs := map[string]bool{}, map[netip.Addr]bool{addr.Addr(): true}
+	for i, p := range r.Peers {
+		if !wgKey(p.PublicKey) || keys[p.PublicKey] {
+			return fmt.Errorf("/peers/%d/publicKey: %q is not a WireGuard key (base64 of 32 bytes) or is listed twice", i, p.PublicKey)
+		}
+		keys[p.PublicKey] = true
+		a, err := netip.ParsePrefix(p.Address)
+		if err != nil || !a.Addr().Is4() || a.Bits() != 32 || !pool.Contains(a.Addr()) || addrs[a.Addr()] {
+			return fmt.Errorf("/peers/%d/address: %q is not a free /32 inside %s: give each peer its own address there", i, p.Address, pool)
+		}
+		addrs[a.Addr()] = true
+	}
+	return nil
 }

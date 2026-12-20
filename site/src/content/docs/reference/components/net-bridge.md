@@ -51,4 +51,5 @@ Set on the component instance (Settings › Components).
 | `counterSetSize` | integer | `65536` | Traffic counter capacity: Address pairs tracked for traffic wires. Changing it resets the counters. (range 1024 – 1.048576e+06; advanced) |
 | `limitBurstMillis` | integer | `100` | Rate limit burst: How much traffic over the limit is let through at once, as milliseconds of the rate. (unit ms; range 1 – 10000; advanced) |
 | `minIntervalMillis` | integer | `250` | Fastest traffic sample: Counters are read from the kernel at most this often, however many watchers there are. (unit ms; range 50 – 60000; advanced) |
+| `connectMtu` | integer | `1420` | kild connect tunnel MTU: MTU of the WireGuard interface laptops join with kild connect. 1420 is wg-quick's default: a 1500 link minus WireGuard's 80 bytes. Lower it when connections stall behind PPPoE or another tunnel. (range 1280 – 9000; advanced) |
 

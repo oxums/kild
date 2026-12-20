@@ -113,6 +113,9 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild config reset`](/reference/cli/kild-config-reset/) | Remove an override; the value from the next level applies again |
 | [`kild config set`](/reference/cli/kild-config-set/) | Change a setting (validated by the server) |
 | [`kild conformance`](/reference/cli/kild-conformance/) | Run a component's conformance suite |
+| [`kild connect`](/reference/cli/kild-connect/) | Reach an environment's services from this computer (local ports, or a WireGuard tunnel) |
+| [`kild connect devices`](/reference/cli/kild-connect-devices/) | Devices connected to an environment |
+| [`kild connect revoke`](/reference/cli/kild-connect-revoke/) | Cut a device off at once (asks first; --yes for scripts) |
 | [`kild cron`](/reference/cli/kild-cron/) | Show a cron service's schedule, next runs and recent runs |
 | [`kild cron run`](/reference/cli/kild-cron-run/) | Run a cron service now, outside its schedule |
 | [`kild cron stop`](/reference/cli/kild-cron-stop/) | Stop a running cron run |

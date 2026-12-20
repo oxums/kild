@@ -335,7 +335,7 @@ func (l *linux) forgetCounters(ctx context.Context, table string, addrs []netip.
 }
 
 func (l *linux) sweep(ctx context.Context, prefix string, keepLinks, keepNS map[string]bool) error {
-	mine := regexp.MustCompile(`^` + regexp.QuoteMeta(prefix) + `[bvwg][0-9a-z]+$`) // g: egress path devices (D89)
+	mine := regexp.MustCompile(`^` + regexp.QuoteMeta(prefix) + `[bvwgc][0-9a-z]+$`) // g: egress path devices (D89), c: kild connect tunnels (D211)
 	out, err := l.run(ctx, "", "ip", "-j", "link", "show")
 	if err != nil {
 		return err

@@ -228,6 +228,9 @@ var schemes = map[Engine][]string{
 
 var defaultPorts = map[Engine]string{Postgres: "5432", MySQL: "3306", Redis: "6379", Mongo: "27017", CouchDB: "5984", Qdrant: "6333"}
 
+// DefaultPort is the engine's usual TCP port ("" when unknown).
+func DefaultPort(e Engine) string { return defaultPorts[e] }
+
 func parseTarget(engine Engine, rawURL string) (*target, error) {
 	want, ok := schemes[engine]
 	if !ok {

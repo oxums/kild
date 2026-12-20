@@ -1306,6 +1306,17 @@ export type BaseImage = {
     ref: string;
 };
 
+export type BeatInBody = {
+    /**
+     * Ports mode: bytes from the device into the environment since it connected.
+     */
+    rxBytes?: number;
+    /**
+     * Ports mode: bytes back to the device.
+     */
+    txBytes?: number;
+};
+
 export type Binding = {
     hasSecret: boolean;
     /**
@@ -2886,6 +2897,44 @@ export type Conflict = {
     resourceId?: string;
 };
 
+export type ConnectForward = {
+    /**
+     * The name dialled inside the environment: <hostname>.internal.
+     */
+    host: string;
+    /**
+     * The suggested local port: the same, moved up by 10000 below 1024. The CLI takes the next free one when it is taken.
+     */
+    localPort: number;
+    port: number;
+    resourceId?: string;
+    /**
+     * For the line to copy: postgres, mysql, redis, mongodb or http.
+     */
+    scheme?: string;
+    /**
+     * The service's name, or the destination asked for.
+     */
+    service: string;
+    /**
+     * running: answers now. asleep: wake it with --wake. stopped: not deployed or stopped by hand.
+     */
+    state: 'running' | 'asleep' | 'stopped';
+};
+
+export type ConnectGateway = {
+    host: string;
+    /**
+     * The gateway's host key (authorized_keys form); the CLI accepts no other.
+     */
+    hostKey: string;
+    port: number;
+    /**
+     * The SSH user: the workload connections are dialled from (any running one in the environment).
+     */
+    user: string;
+};
+
 export type ConnectInBody = {
     /**
      * The database (or any resource that exports variables); may be staged, not yet deployed.
@@ -2903,9 +2952,171 @@ export type ConnectInBody = {
     };
 };
 
+export type ConnectInfo = {
+    /**
+     * The flag is on (flags.connect).
+     */
+    available: boolean;
+    /**
+     * You may revoke anyone's device here.
+     */
+    canManage: boolean;
+    /**
+     * The command to copy.
+     */
+    command: string;
+    /**
+     * Live devices, newest first.
+     */
+    devices: Array<ConnectPeerView> | null;
+    /**
+     * connect.environment.enabled for this environment.
+     */
+    enabled: boolean;
+    /**
+     * Why ports mode cannot work now, with the fix; empty when it can.
+     */
+    gateway?: string;
+    modes: 'ports' | 'tunnel' | 'both';
+    /**
+     * The environment's WireGuard endpoint once a device used tunnel mode.
+     */
+    tunnel?: string;
+};
+
 export type ConnectOutBody = {
     changeset: ChangesetView;
     variables: Array<ConnectedVar> | null;
+};
+
+export type ConnectPeerView = {
+    /**
+     * Tunnel mode: the device's address in the environment's block.
+     */
+    address?: string;
+    createdAt: string;
+    /**
+     * The device's name (its host name unless --device gave one).
+     */
+    device: string;
+    environmentId: string;
+    expiresAt: string;
+    id: string;
+    /**
+     * Its last heartbeat or WireGuard handshake.
+     */
+    lastSeenAt?: string;
+    /**
+     * It is one of your own devices.
+     */
+    mine: boolean;
+    mode: 'ports' | 'tunnel';
+    projectId: string;
+    /**
+     * Tunnel mode: the device's WireGuard public key.
+     */
+    publicKey?: string;
+    revokedAt?: string;
+    /**
+     * Who revoked it (a user name), or "replaced" when the same device connected again.
+     */
+    revokedBy?: string;
+    /**
+     * Bytes from the device into the environment.
+     */
+    rxBytes: number;
+    /**
+     * Operating system and architecture, e.g. darwin/arm64.
+     */
+    system?: string;
+    /**
+     * Ports mode: the short token it signs in to the SSH gateway with.
+     */
+    tokenId?: string;
+    /**
+     * Bytes from the environment to the device.
+     */
+    txBytes: number;
+    userId: string;
+    userName?: string;
+};
+
+export type ConnectSession = {
+    /**
+     * connect.local.bind
+     */
+    bind: string;
+    expiresAt: string;
+    forwards: Array<ConnectForward> | null;
+    gateway: ConnectGateway;
+    /**
+     * connect.handshake.timeout
+     */
+    handshakeSeconds: number;
+    /**
+     * connect.heartbeat.interval
+     */
+    heartbeatSeconds: number;
+    /**
+     * connect.reconnect.max_backoff
+     */
+    maxBackoffSeconds: number;
+    peer: ConnectPeerView;
+    /**
+     * The SSH password: a token for this environment only, ending at expiresAt. Shown once.
+     */
+    token: string;
+    unavailable: Array<ConnectUnavailable> | null;
+};
+
+export type ConnectTunnel = {
+    /**
+     * The device's tunnel address, 10.249.3.7/32.
+     */
+    address: string;
+    /**
+     * What the tunnel routes: the environment's network and the node's tunnel address. Nothing else.
+     */
+    allowedIps: Array<string> | null;
+    /**
+     * connect.local.bind
+     */
+    bind: string;
+    /**
+     * The environment's resolver, for .internal names only (split DNS).
+     */
+    dns?: string;
+    /**
+     * The suffix the resolver answers: internal.
+     */
+    domain: string;
+    /**
+     * host:port the device sends WireGuard packets to.
+     */
+    endpoint: string;
+    /**
+     * connect.handshake.timeout
+     */
+    handshakeSeconds: number;
+    /**
+     * connect.heartbeat.interval
+     */
+    heartbeatSeconds: number;
+    /**
+     * connect.reconnect.max_backoff
+     */
+    maxBackoffSeconds: number;
+    peer: ConnectPeerView;
+    /**
+     * The node's WireGuard public key.
+     */
+    publicKey: string;
+};
+
+export type ConnectUnavailable = {
+    reason: string;
+    resourceId: string;
+    service: string;
 };
 
 export type ConnectedVar = {
@@ -8785,6 +8996,21 @@ export type PauseInBody = {
     reason?: string;
 };
 
+export type PeerInBody = {
+    /**
+     * The device's name; the CLI sends its host name.
+     */
+    device: string;
+    /**
+     * The device's WireGuard public key (base64). The private key never leaves the device.
+     */
+    publicKey: string;
+    /**
+     * e.g. darwin/arm64.
+     */
+    system?: string;
+};
+
 export type Permissions = {
     /**
      * Extra environment variables it may read beyond its own.
@@ -12749,6 +12975,25 @@ export type ServiceUsage = {
     resourceId: string;
     rxBytes: number;
     txBytes: number;
+};
+
+export type SessionInBody = {
+    /**
+     * Extra host:port destinations inside the environment (a private address); the gateway's forwarding rule applies.
+     */
+    destinations?: Array<string> | null;
+    /**
+     * The device's name; the CLI sends its host name.
+     */
+    device: string;
+    /**
+     * Only these: a service's name, or name:port for one port (also one it does not declare). Empty: every service and database.
+     */
+    services?: Array<string> | null;
+    /**
+     * e.g. darwin/arm64.
+     */
+    system?: string;
 };
 
 export type SessionItem = {
@@ -20511,6 +20756,71 @@ export type SetSettingResponses = {
 
 export type SetSettingResponse = SetSettingResponses[keyof SetSettingResponses];
 
+export type RevokeConnectPeerData = {
+    body?: never;
+    path: {
+        /**
+         * Device id.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Required: the device is cut off at once.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/connect/peers/{id}';
+};
+
+export type RevokeConnectPeerErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RevokeConnectPeerError = RevokeConnectPeerErrors[keyof RevokeConnectPeerErrors];
+
+export type RevokeConnectPeerResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RevokeConnectPeerResponse = RevokeConnectPeerResponses[keyof RevokeConnectPeerResponses];
+
+export type ConnectHeartbeatData = {
+    body: BeatInBody;
+    path: {
+        /**
+         * Device id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/connect/peers/{id}/heartbeat';
+};
+
+export type ConnectHeartbeatErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ConnectHeartbeatError = ConnectHeartbeatErrors[keyof ConnectHeartbeatErrors];
+
+export type ConnectHeartbeatResponses = {
+    /**
+     * OK
+     */
+    200: ConnectPeerView;
+};
+
+export type ConnectHeartbeatResponse = ConnectHeartbeatResponses[keyof ConnectHeartbeatResponses];
+
 export type GetDeploymentData = {
     body?: never;
     path: {
@@ -22575,6 +22885,36 @@ export type CreateCodingTaskResponses = {
 
 export type CreateCodingTaskResponse = CreateCodingTaskResponses[keyof CreateCodingTaskResponses];
 
+export type GetConnectData = {
+    body?: never;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/connect';
+};
+
+export type GetConnectErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetConnectError = GetConnectErrors[keyof GetConnectErrors];
+
+export type GetConnectResponses = {
+    /**
+     * OK
+     */
+    200: ConnectInfo;
+};
+
+export type GetConnectResponse = GetConnectResponses[keyof GetConnectResponses];
+
 export type ConnectResourcesData = {
     body: ConnectInBody;
     path: {
@@ -22604,6 +22944,96 @@ export type ConnectResourcesResponses = {
 };
 
 export type ConnectResourcesResponse = ConnectResourcesResponses[keyof ConnectResourcesResponses];
+
+export type ListConnectPeersData = {
+    body?: never;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/connect/peers';
+};
+
+export type ListConnectPeersErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListConnectPeersError = ListConnectPeersErrors[keyof ListConnectPeersErrors];
+
+export type ListConnectPeersResponses = {
+    /**
+     * OK
+     */
+    200: Array<ConnectPeerView> | null;
+};
+
+export type ListConnectPeersResponse = ListConnectPeersResponses[keyof ListConnectPeersResponses];
+
+export type CreateConnectPeerData = {
+    body: PeerInBody;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/connect/peers';
+};
+
+export type CreateConnectPeerErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateConnectPeerError = CreateConnectPeerErrors[keyof CreateConnectPeerErrors];
+
+export type CreateConnectPeerResponses = {
+    /**
+     * OK
+     */
+    200: ConnectTunnel;
+};
+
+export type CreateConnectPeerResponse = CreateConnectPeerResponses[keyof CreateConnectPeerResponses];
+
+export type CreateConnectSessionData = {
+    body: SessionInBody;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/connect/sessions';
+};
+
+export type CreateConnectSessionErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateConnectSessionError = CreateConnectSessionErrors[keyof CreateConnectSessionErrors];
+
+export type CreateConnectSessionResponses = {
+    /**
+     * OK
+     */
+    200: ConnectSession;
+};
+
+export type CreateConnectSessionResponse = CreateConnectSessionResponses[keyof CreateConnectSessionResponses];
 
 export type ListEnvironmentDeploymentsData = {
     body?: never;

@@ -28,6 +28,12 @@ service NetworkService {
   // Fetch a URL from inside the network, the way a workload with the given
   // egress policy would (D89): "which address does the outside see?".
   rpc Probe(ProbeRequest) returns (ProbeResponse);
+  // kild connect's tunnel mode (D211, D264): one WireGuard interface per
+  // network that laptops join as peers. A peer reaches that network (and its
+  // resolver) and nothing else. Idempotent: the request is the whole desired
+  // state, peers not listed are removed; no private key removes the
+  // interface and its rules.
+  rpc SetConnect(SetConnectRequest) returns (SetConnectResponse);
 }
 
 enum AttachmentKind {
@@ -52,6 +58,7 @@ message Capabilities {
   bool egress_paths = 11; // honours EgressPolicy.path (WireGuard next hop, TCP redirect)
   bool egress_counters = 12; // reports Attachment.egress_tx_bytes / egress_rx_bytes
   bool probe = 13; // implements Probe
+  bool connect = 14; // implements SetConnect (kild connect's tunnel mode, D211)
 }
 
 message GetCapabilitiesRequest {}
@@ -257,4 +264,30 @@ message ProbeResponse {
   uint32 status = 1; // HTTP status; 0 when the request failed
   string body = 2; // the first 4 KiB
   string error = 3; // why it failed, and how to fix it
+}
+
+// ConnectPeer is one laptop joined to a network's connect interface.
+message ConnectPeer {
+  string public_key = 1; // base64 Curve25519; the private key never leaves the laptop
+  string address = 2; // its tunnel address, "10.249.3.7/32"
+}
+
+message SetConnectRequest {
+  string network_id = 1;
+  string private_key = 2; // base64; travels only over the component socket. Empty: remove the interface
+  string address = 3; // the interface's own address with the pool's prefix, "10.249.3.1/24"
+  uint32 listen_port = 4; // UDP
+  repeated ConnectPeer peers = 5; // the whole set; peers not listed are removed
+}
+
+message ConnectPeerStatus {
+  string public_key = 1;
+  int64 last_handshake_unix = 2; // 0: never
+  uint64 rx_bytes = 3; // from the peer
+  uint64 tx_bytes = 4; // to the peer
+}
+
+message SetConnectResponse {
+  string device = 1; // the interface's name on the node; empty when removed
+  repeated ConnectPeerStatus peers = 2;
 }

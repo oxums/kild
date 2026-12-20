@@ -39,6 +39,7 @@ import (
 	"github.com/lu2000luk/kild/core/chatops"
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
+	kconnect "github.com/lu2000luk/kild/core/connect"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/dns"
 	"github.com/lu2000luk/kild/core/domain"
@@ -156,7 +157,8 @@ type Server struct {
 
 	updates *update.Checker // self-update status, checks and requests (ops_update.go)
 
-	chatops *chatops.Service // chat operations: Discord and Slack (ops_chat.go, D209)
+	chatops *chatops.Service  // chat operations: Discord and Slack (ops_chat.go, D209)
+	conn    *kconnect.Service // kild connect: devices and tunnels (ops_connect.go, D211)
 
 	sandboxes *sandbox.Manager // sandboxes on c/gvisor (ops_sandbox.go, D90)
 	aiP3      *aiP3            // model providers, assistant, coding tasks, MCP (ops_ai.go, ops_coding.go, ops_mcp.go)
@@ -293,7 +295,8 @@ func (s *Server) Start(ctx context.Context) {
 	s.startAI(ctx)         // coding tasks: recover interrupted ones (ops_ai.go)
 	// Queue reconcile, metrics and push delivery (ops_queues.go, D207).
 	s.startQueueResources(ctx)
-	s.startStatic(ctx) // kild static-serve and the cleanup of unused site files (ops_static.go, D208)
+	s.startStatic(ctx)  // kild static-serve and the cleanup of unused site files (ops_static.go, D208)
+	s.startConnect(ctx) // kild connect: expired devices and tunnel peers (ops_connect.go, D211)
 	// Function triggers and runners (ops_functions.go).
 	s.startFunctions(ctx)
 	if s.host != nil {
@@ -501,7 +504,7 @@ func schemaNamer(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
-	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "insight": "Insight"}[path.Base(t.PkgPath())]
+	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "connect": "Connect", "insight": "Insight"}[path.Base(t.PkgPath())]
 	if prefix != "" && !strings.HasPrefix(name, prefix) {
 		name = prefix + name
 	}

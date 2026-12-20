@@ -15,6 +15,12 @@ import (
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
+// ForwardAllowed is forwardAllowed for kild connect's own destinations (D263).
+func ForwardAllowed(host string, public bool) error { return forwardAllowed(host, public) }
+
+// SetForwardPublic is sshgw.forward.public.
+var SetForwardPublic = setForwardPublic
+
 // forwardAllowed says whether ssh -L may reach host from inside a service:
 // the service itself, the environment's .internal names and private
 // addresses always (when forwarding is on); public addresses only with

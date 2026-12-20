@@ -102,6 +102,13 @@ export declare type Capabilities = Message<"kild.network.v1.Capabilities"> & {
    * @generated from field: bool probe = 13;
    */
   probe: boolean;
+
+  /**
+   * implements SetConnect (kild connect's tunnel mode, D211)
+   *
+   * @generated from field: bool connect = 14;
+   */
+  connect: boolean;
 };
 
 /**
@@ -977,6 +984,137 @@ export declare type ProbeResponse = Message<"kild.network.v1.ProbeResponse"> & {
 export declare const ProbeResponseSchema: GenMessage<ProbeResponse>;
 
 /**
+ * ConnectPeer is one laptop joined to a network's connect interface.
+ *
+ * @generated from message kild.network.v1.ConnectPeer
+ */
+export declare type ConnectPeer = Message<"kild.network.v1.ConnectPeer"> & {
+  /**
+   * base64 Curve25519; the private key never leaves the laptop
+   *
+   * @generated from field: string public_key = 1;
+   */
+  publicKey: string;
+
+  /**
+   * its tunnel address, "10.249.3.7/32"
+   *
+   * @generated from field: string address = 2;
+   */
+  address: string;
+};
+
+/**
+ * Describes the message kild.network.v1.ConnectPeer.
+ * Use `create(ConnectPeerSchema)` to create a new message.
+ */
+export declare const ConnectPeerSchema: GenMessage<ConnectPeer>;
+
+/**
+ * @generated from message kild.network.v1.SetConnectRequest
+ */
+export declare type SetConnectRequest = Message<"kild.network.v1.SetConnectRequest"> & {
+  /**
+   * @generated from field: string network_id = 1;
+   */
+  networkId: string;
+
+  /**
+   * base64; travels only over the component socket. Empty: remove the interface
+   *
+   * @generated from field: string private_key = 2;
+   */
+  privateKey: string;
+
+  /**
+   * the interface's own address with the pool's prefix, "10.249.3.1/24"
+   *
+   * @generated from field: string address = 3;
+   */
+  address: string;
+
+  /**
+   * UDP
+   *
+   * @generated from field: uint32 listen_port = 4;
+   */
+  listenPort: number;
+
+  /**
+   * the whole set; peers not listed are removed
+   *
+   * @generated from field: repeated kild.network.v1.ConnectPeer peers = 5;
+   */
+  peers: ConnectPeer[];
+};
+
+/**
+ * Describes the message kild.network.v1.SetConnectRequest.
+ * Use `create(SetConnectRequestSchema)` to create a new message.
+ */
+export declare const SetConnectRequestSchema: GenMessage<SetConnectRequest>;
+
+/**
+ * @generated from message kild.network.v1.ConnectPeerStatus
+ */
+export declare type ConnectPeerStatus = Message<"kild.network.v1.ConnectPeerStatus"> & {
+  /**
+   * @generated from field: string public_key = 1;
+   */
+  publicKey: string;
+
+  /**
+   * 0: never
+   *
+   * @generated from field: int64 last_handshake_unix = 2;
+   */
+  lastHandshakeUnix: bigint;
+
+  /**
+   * from the peer
+   *
+   * @generated from field: uint64 rx_bytes = 3;
+   */
+  rxBytes: bigint;
+
+  /**
+   * to the peer
+   *
+   * @generated from field: uint64 tx_bytes = 4;
+   */
+  txBytes: bigint;
+};
+
+/**
+ * Describes the message kild.network.v1.ConnectPeerStatus.
+ * Use `create(ConnectPeerStatusSchema)` to create a new message.
+ */
+export declare const ConnectPeerStatusSchema: GenMessage<ConnectPeerStatus>;
+
+/**
+ * @generated from message kild.network.v1.SetConnectResponse
+ */
+export declare type SetConnectResponse = Message<"kild.network.v1.SetConnectResponse"> & {
+  /**
+   * the interface's name on the node; empty when removed
+   *
+   * @generated from field: string device = 1;
+   */
+  device: string;
+
+  /**
+   * @generated from field: repeated kild.network.v1.ConnectPeerStatus peers = 2;
+   */
+  peers: ConnectPeerStatus[];
+};
+
+/**
+ * Describes the message kild.network.v1.SetConnectResponse.
+ * Use `create(SetConnectResponseSchema)` to create a new message.
+ */
+export declare const SetConnectResponseSchema: GenMessage<SetConnectResponse>;
+
+/**
  * @generated from enum kild.network.v1.AttachmentKind
  */
 export enum AttachmentKind {
@@ -1098,6 +1236,20 @@ export declare const NetworkService: GenService<{
     methodKind: "unary";
     input: typeof ProbeRequestSchema;
     output: typeof ProbeResponseSchema;
+  },
+  /**
+   * kild connect's tunnel mode (D211, D264): one WireGuard interface per
+   * network that laptops join as peers. A peer reaches that network (and its
+   * resolver) and nothing else. Idempotent: the request is the whole desired
+   * state, peers not listed are removed; no private key removes the
+   * interface and its rules.
+   *
+   * @generated from rpc kild.network.v1.NetworkService.SetConnect
+   */
+  setConnect: {
+    methodKind: "unary";
+    input: typeof SetConnectRequestSchema;
+    output: typeof SetConnectResponseSchema;
   },
 }>;
 

@@ -41,6 +41,14 @@ type ruleAtt struct {
 	Redirect uint16   // l7 path: TCP leaving is redirected to this port on the gateway
 }
 
+// ruleConnect is one network's kild connect tunnel (connect.go).
+type ruleConnect struct {
+	Dev    string // the WireGuard interface
+	Bridge string // the network's bridge, the only place its peers may go
+	Pool   string // the tunnel's subnet, "10.249.3.0/24"
+	GW4    string // the network's IPv4 gateway, where its resolver listens
+}
+
 type ruleInput struct {
 	Table       string
 	BridgeGlob  string   // "kild-b*"
@@ -53,6 +61,7 @@ type ruleInput struct {
 	SetSize     int      // elements per counter set
 	BurstMillis int      // limit burst, as milliseconds of the rate
 	Priority    int      // filter chains' priority (lower runs first)
+	Connect     []ruleConnect
 }
 
 type family struct {
@@ -132,13 +141,21 @@ func render(in ruleInput) string {
 		w("add chain %s %s { %s }", t, c.name, c.spec)
 		w("flush chain %s %s", t, c.name)
 	}
-	for _, c := range []string{"host_in", "wl_out", "wl_peer", "wl_in", "lim_out", "lim_in", "count"} {
+	for _, c := range []string{"host_in", "wl_out", "wl_peer", "wl_in", "lim_out", "lim_in", "count", "cn_out", "cn_in"} {
 		w("add chain %s %s", t, c)
 		w("flush chain %s %s", t, c)
 	}
 	r := func(chain, rule string, a ...any) { w("add rule %s %s %s", t, chain, fmt.Sprintf(rule, a...)) }
 
-	// Hooks: only packets entering or leaving one of our bridges are looked at.
+	// Hooks: only packets entering or leaving one of our bridges, or coming
+	// out of a kild connect tunnel, are looked at. A tunnel's own UDP arrives
+	// on the physical interface and passes this table (policy accept); another
+	// firewall on the host (ufw, firewalld) may still drop it, and then its
+	// listen port has to be opened there.
+	for _, c := range in.Connect { // before the generic rules: a peer is never routed anywhere but its own bridge
+		r("input", "iifname %s jump cn_in", quote(c.Dev))
+		r("forward", "iifname %s jump cn_out", quote(c.Dev))
+	}
 	r("input", "iifname %s jump host_in", glob)
 	r("forward", "iifname %s jump wl_out", glob)
 	r("forward", "oifname %s jump wl_in", glob)
@@ -203,8 +220,26 @@ func render(in ruleInput) string {
 	// Anything routed → workload: peers were checked in wl_out; from outside only replies.
 	r("wl_in", "jump lim_in")
 	r("wl_in", "iifname %s return", glob)
+	for _, c := range in.Connect {
+		r("wl_in", "iifname %s oifname %s ip saddr %s return", quote(c.Dev), quote(c.Bridge), c.Pool)
+	}
 	r("wl_in", "ct state established,related return")
 	r("wl_in", "%s", reject)
+
+	// kild connect peers: their own environment's bridge and its resolver; not the node, its LAN or the internet.
+	for _, c := range in.Connect {
+		r("cn_out", "iifname %s oifname %s ip saddr %s return", quote(c.Dev), quote(c.Bridge), c.Pool)
+	}
+	r("cn_out", "ct state established,related return")
+	r("cn_out", "%s", reject)
+	r("cn_in", "ct state established,related accept")
+	for _, c := range in.Connect {
+		if c.GW4 != "" {
+			r("cn_in", "iifname %s ip daddr %s meta l4proto { tcp, udp } th dport 53 accept", quote(c.Dev), c.GW4)
+		}
+	}
+	r("cn_in", "icmp type echo-request accept")
+	r("cn_in", "%s", reject)
 
 	// Per-workload limits (D47). A blocked workload keeps DNS so its errors stay readable.
 	burst := func(rate uint64) uint64 { return max(1500, rate*uint64(max(1, in.BurstMillis))/1000) }

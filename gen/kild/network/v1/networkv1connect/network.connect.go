@@ -66,6 +66,9 @@ const (
 	NetworkServiceWatchTrafficProcedure = "/kild.network.v1.NetworkService/WatchTraffic"
 	// NetworkServiceProbeProcedure is the fully-qualified name of the NetworkService's Probe RPC.
 	NetworkServiceProbeProcedure = "/kild.network.v1.NetworkService/Probe"
+	// NetworkServiceSetConnectProcedure is the fully-qualified name of the NetworkService's SetConnect
+	// RPC.
+	NetworkServiceSetConnectProcedure = "/kild.network.v1.NetworkService/SetConnect"
 )
 
 // NetworkServiceClient is a client for the kild.network.v1.NetworkService service.
@@ -85,6 +88,12 @@ type NetworkServiceClient interface {
 	// Fetch a URL from inside the network, the way a workload with the given
 	// egress policy would (D89): "which address does the outside see?".
 	Probe(context.Context, *connect.Request[v1.ProbeRequest]) (*connect.Response[v1.ProbeResponse], error)
+	// kild connect's tunnel mode (D211, D264): one WireGuard interface per
+	// network that laptops join as peers. A peer reaches that network (and its
+	// resolver) and nothing else. Idempotent: the request is the whole desired
+	// state, peers not listed are removed; no private key removes the
+	// interface and its rules.
+	SetConnect(context.Context, *connect.Request[v1.SetConnectRequest]) (*connect.Response[v1.SetConnectResponse], error)
 }
 
 // NewNetworkServiceClient constructs a client for the kild.network.v1.NetworkService service. By
@@ -158,6 +167,12 @@ func NewNetworkServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(networkServiceMethods.ByName("Probe")),
 			connect.WithClientOptions(opts...),
 		),
+		setConnect: connect.NewClient[v1.SetConnectRequest, v1.SetConnectResponse](
+			httpClient,
+			baseURL+NetworkServiceSetConnectProcedure,
+			connect.WithSchema(networkServiceMethods.ByName("SetConnect")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -173,6 +188,7 @@ type networkServiceClient struct {
 	listAttachments *connect.Client[v1.ListAttachmentsRequest, v1.ListAttachmentsResponse]
 	watchTraffic    *connect.Client[v1.WatchTrafficRequest, v1.WatchTrafficResponse]
 	probe           *connect.Client[v1.ProbeRequest, v1.ProbeResponse]
+	setConnect      *connect.Client[v1.SetConnectRequest, v1.SetConnectResponse]
 }
 
 // GetCapabilities calls kild.network.v1.NetworkService.GetCapabilities.
@@ -225,6 +241,11 @@ func (c *networkServiceClient) Probe(ctx context.Context, req *connect.Request[v
 	return c.probe.CallUnary(ctx, req)
 }
 
+// SetConnect calls kild.network.v1.NetworkService.SetConnect.
+func (c *networkServiceClient) SetConnect(ctx context.Context, req *connect.Request[v1.SetConnectRequest]) (*connect.Response[v1.SetConnectResponse], error) {
+	return c.setConnect.CallUnary(ctx, req)
+}
+
 // NetworkServiceHandler is an implementation of the kild.network.v1.NetworkService service.
 type NetworkServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -242,6 +263,12 @@ type NetworkServiceHandler interface {
 	// Fetch a URL from inside the network, the way a workload with the given
 	// egress policy would (D89): "which address does the outside see?".
 	Probe(context.Context, *connect.Request[v1.ProbeRequest]) (*connect.Response[v1.ProbeResponse], error)
+	// kild connect's tunnel mode (D211, D264): one WireGuard interface per
+	// network that laptops join as peers. A peer reaches that network (and its
+	// resolver) and nothing else. Idempotent: the request is the whole desired
+	// state, peers not listed are removed; no private key removes the
+	// interface and its rules.
+	SetConnect(context.Context, *connect.Request[v1.SetConnectRequest]) (*connect.Response[v1.SetConnectResponse], error)
 }
 
 // NewNetworkServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -311,6 +338,12 @@ func NewNetworkServiceHandler(svc NetworkServiceHandler, opts ...connect.Handler
 		connect.WithSchema(networkServiceMethods.ByName("Probe")),
 		connect.WithHandlerOptions(opts...),
 	)
+	networkServiceSetConnectHandler := connect.NewUnaryHandler(
+		NetworkServiceSetConnectProcedure,
+		svc.SetConnect,
+		connect.WithSchema(networkServiceMethods.ByName("SetConnect")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.network.v1.NetworkService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NetworkServiceGetCapabilitiesProcedure:
@@ -333,6 +366,8 @@ func NewNetworkServiceHandler(svc NetworkServiceHandler, opts ...connect.Handler
 			networkServiceWatchTrafficHandler.ServeHTTP(w, r)
 		case NetworkServiceProbeProcedure:
 			networkServiceProbeHandler.ServeHTTP(w, r)
+		case NetworkServiceSetConnectProcedure:
+			networkServiceSetConnectHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -380,4 +415,8 @@ func (UnimplementedNetworkServiceHandler) WatchTraffic(context.Context, *connect
 
 func (UnimplementedNetworkServiceHandler) Probe(context.Context, *connect.Request[v1.ProbeRequest]) (*connect.Response[v1.ProbeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.network.v1.NetworkService.Probe is not implemented"))
+}
+
+func (UnimplementedNetworkServiceHandler) SetConnect(context.Context, *connect.Request[v1.SetConnectRequest]) (*connect.Response[v1.SetConnectResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.network.v1.NetworkService.SetConnect is not implemented"))
 }

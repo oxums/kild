@@ -76,6 +76,8 @@ type Config struct {
 	EgressDNSMinTTL  int `json:"egressDnsMinTtlSeconds"`
 	EgressDNSMaxTTL  int `json:"egressDnsMaxTtlSeconds"`
 	EgressProbeBytes int `json:"egressProbeMaxBytes"`
+	// kild connect's tunnel mode (connect.go).
+	ConnectMTU int `json:"connectMtu"`
 }
 
 var instanceSchema = []byte(`{
@@ -127,7 +129,9 @@ var instanceSchema = []byte(`{
     "egressDnsMaxTtlSeconds": {"type": "integer", "default": 3600, "minimum": 1, "maximum": 604800, "title": "Allow-list: longest address lifetime",
       "description": "An address learned from DNS is forgotten after this long at most, so an allow-list follows a name that moves.", "x-ui": {"group": "Egress paths", "order": 54, "unit": "s", "advanced": true}},
     "egressProbeMaxBytes": {"type": "integer", "default": 4096, "minimum": 64, "maximum": 1048576, "title": "Address check: body kept",
-      "description": "How much of the check URL's answer is returned.", "x-ui": {"group": "Egress paths", "order": 55, "advanced": true}}
+      "description": "How much of the check URL's answer is returned.", "x-ui": {"group": "Egress paths", "order": 55, "advanced": true}},
+    "connectMtu": {"type": "integer", "default": 1420, "minimum": 1280, "maximum": 9000, "title": "kild connect tunnel MTU",
+      "description": "MTU of the WireGuard interface laptops join with kild connect. 1420 is wg-quick's default: a 1500 link minus WireGuard's 80 bytes. Lower it when connections stall behind PPPoE or another tunnel.", "x-ui": {"group": "kild connect", "order": 60, "advanced": true}}
   }
 }`)
 
@@ -168,6 +172,8 @@ type netState struct {
 	nw        *networkv1.Network
 	index     int
 	resolvers []*resolver
+	connect   *networkv1.SetConnectRequest // kild connect's tunnel (connect.go); nil: none
+	connectUp bool                         // connect was applied to the host in this run
 }
 
 type attState struct {
@@ -296,6 +302,7 @@ func checkIfname(name string) error {
 type savedNet struct {
 	Network json.RawMessage `json:"network"`
 	Index   int             `json:"index"`
+	Connect json.RawMessage `json:"connect,omitempty"` // SetConnectRequest (connect.go)
 }
 
 type savedAtt struct {
@@ -343,7 +350,14 @@ func (n *network) load() error {
 		if err := protojson.Unmarshal(s.Network, nw); err != nil {
 			return fmt.Errorf("read %s: %w", path, err)
 		}
-		n.nets[nw.Spec.GetId()] = &netState{nw: nw, index: s.Index}
+		ns := &netState{nw: nw, index: s.Index}
+		if len(s.Connect) > 0 {
+			ns.connect = &networkv1.SetConnectRequest{}
+			if err := protojson.Unmarshal(s.Connect, ns.connect); err != nil {
+				return fmt.Errorf("read %s: %w", path, err)
+			}
+		}
+		n.nets[nw.Spec.GetId()] = ns
 	}
 	for _, s := range p.Attachments {
 		a := &networkv1.Attachment{}
@@ -365,7 +379,11 @@ func (n *network) save() error {
 	p := persisted{Prefix: n.prefix, NextSeq: n.nextSeq, Paths: n.paths}
 	for _, ns := range n.sortedNets() {
 		raw, _ := protojson.Marshal(ns.nw)
-		p.Networks = append(p.Networks, savedNet{Network: raw, Index: ns.index})
+		sn := savedNet{Network: raw, Index: ns.index}
+		if ns.connect != nil {
+			sn.Connect, _ = protojson.Marshal(ns.connect)
+		}
+		p.Networks = append(p.Networks, sn)
 	}
 	for _, as := range n.sortedAtts("") {
 		raw, _ := protojson.Marshal(as.a)
@@ -503,6 +521,9 @@ func (n *network) reconcile(ctx context.Context) error {
 	keepLinks, keepNS := map[string]bool{}, map[string]bool{}
 	for _, ns := range n.nets {
 		keepLinks[n.bridgeName(ns.index)] = true
+		if ns.connect != nil {
+			keepLinks[n.connectDev(ns.index)] = true
+		}
 	}
 	for _, as := range n.atts {
 		keepLinks[n.vethName(as.seq)] = true
@@ -531,6 +552,15 @@ func (n *network) reconcile(ctx context.Context) error {
 	}
 	if err := n.syncPaths(ctx); err != nil {
 		return err
+	}
+	for _, ns := range n.sortedNets() {
+		if ns.connect == nil {
+			continue
+		}
+		// A tunnel that cannot come up must not take the environments' networking down with it.
+		if err := n.ensureConnect(ctx, ns); err != nil {
+			n.env.Logger.Warn("kild connect's tunnel interface did not come back", "network", ns.nw.Spec.GetId(), "device", n.connectDev(ns.index), "err", err)
+		}
 	}
 	if err := n.applyRules(ctx); err != nil {
 		return err
@@ -676,6 +706,16 @@ func (n *network) applyRules(ctx context.Context) error {
 		n.egressRule(&ra, as.a.GetEgress())
 		in.Atts = append(in.Atts, ra)
 	}
+	for _, ns := range n.sortedNets() {
+		if ns.connect == nil {
+			continue
+		}
+		pool, err := netip.ParsePrefix(ns.connect.Address)
+		if err != nil {
+			continue
+		}
+		in.Connect = append(in.Connect, ruleConnect{Dev: n.connectDev(ns.index), Bridge: n.bridgeName(ns.index), Pool: pool.Masked().String(), GW4: ns.nw.GatewayIpv4})
+	}
 	return n.dp.applyRules(ctx, n.table(), render(in))
 }
 
@@ -684,7 +724,7 @@ func (n *network) applyRules(ctx context.Context) error {
 func (n *network) GetCapabilities(context.Context, *connect.Request[networkv1.GetCapabilitiesRequest]) (*connect.Response[networkv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&networkv1.GetCapabilitiesResponse{Capabilities: &networkv1.Capabilities{
 		Ipv4: true, Ipv6: true, Dns: true, TrafficCounters: n.dp.countsBridgedTraffic(), CrossEnvironment: true, Limits: true,
-		EgressAllowlist: true, EgressPaths: true, EgressCounters: n.dp.countsBridgedTraffic(), Probe: true,
+		EgressAllowlist: true, EgressPaths: true, EgressCounters: n.dp.countsBridgedTraffic(), Probe: true, Connect: true,
 		AttachmentKinds: []networkv1.AttachmentKind{networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS},
 	}}), nil
 }
@@ -782,6 +822,11 @@ func (n *network) DeleteNetwork(ctx context.Context, req *connect.Request[networ
 		}
 	}
 	ns.stopResolvers()
+	if ns.connect != nil {
+		if err := n.dp.deleteLink(ctx, n.connectDev(ns.index)); err != nil {
+			return nil, internal(err)
+		}
+	}
 	if err := n.dp.deleteLink(ctx, n.bridgeName(ns.index)); err != nil {
 		return nil, internal(err)
 	}

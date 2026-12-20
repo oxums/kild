@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/netip"
 	"time"
+
+	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 )
 
 // dataplane is everything net/bridge asks of the host. The Linux one drives
@@ -37,6 +39,12 @@ type dataplane interface {
 	allowLearned(ctx context.Context, table string, els []learned) error
 	// probe fetches url from inside namespace ns, resolving through gw.
 	probe(ctx context.Context, ns string, gw netip.Addr, url string, timeout time.Duration, max int) (status int, body string, err error)
+
+	// kild connect's tunnel mode (connect.go).
+	// ensureConnect brings up the WireGuard interface idempotently and syncs its peers exactly.
+	ensureConnect(ctx context.Context, s connectSpec) error
+	// connectStatus reads the peers' handshakes and transfer counters.
+	connectStatus(ctx context.Context, dev string) ([]*networkv1.ConnectPeerStatus, error)
 }
 
 type workloadSpec struct {

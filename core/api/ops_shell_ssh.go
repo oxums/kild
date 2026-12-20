@@ -80,6 +80,16 @@ func (b *sshBackend) LoginToken(ctx context.Context, token, remote string) (*aut
 	return p, nil
 }
 
+// Alive ends gateway connections whose token was revoked or expired after
+// sign-in (kild connect revokes a device's token, D265): one indexed read.
+func (b *sshBackend) Alive(ctx context.Context, p *auth.Principal) bool {
+	if p.Token == nil {
+		return true
+	}
+	_, err := b.s.st.GetTokenByHash(ctx, p.Token.Hash)
+	return !errors.Is(err, store.ErrNotFound)
+}
+
 func (b *sshBackend) LoginKey(ctx context.Context, key ssh.PublicKey) (*auth.Principal, error) {
 	fp := ssh.FingerprintSHA256(key)
 	uid, err := b.keyOwner(ctx, fp)

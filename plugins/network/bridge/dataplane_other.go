@@ -8,6 +8,8 @@ import (
 	"net/netip"
 	"runtime"
 	"time"
+
+	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 )
 
 // errNotLinux explains why the component cannot run here.
@@ -46,4 +48,9 @@ func (unsupported) deletePath(context.Context, pathSpec) error            { retu
 func (unsupported) allowLearned(context.Context, string, []learned) error { return errNotLinux }
 func (unsupported) probe(context.Context, string, netip.Addr, string, time.Duration, int) (int, string, error) {
 	return 0, "", errNotLinux
+}
+
+func (unsupported) ensureConnect(context.Context, connectSpec) error { return errNotLinux }
+func (unsupported) connectStatus(context.Context, string) ([]*networkv1.ConnectPeerStatus, error) {
+	return nil, errNotLinux
 }

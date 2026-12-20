@@ -122,6 +122,12 @@ type Backend interface {
 	Audit(ctx context.Context, p *auth.Principal, t *Target, action string, meta map[string]any)
 }
 
+// Aliver is an optional Backend method: false ends the connection within
+// one watch tick (10 s), for a credential revoked after sign-in.
+type Aliver interface {
+	Alive(ctx context.Context, p *auth.Principal) bool
+}
+
 // Options wire a Gateway.
 type Options struct {
 	Config    *config.Resolver
@@ -454,6 +460,10 @@ func (g *Gateway) watch(ctx context.Context, sc *ssh.ServerConn, c *activityConn
 			return
 		case now := <-t.C:
 			if exp := p.ExpiresAt(); !exp.IsZero() && now.After(exp) {
+				_ = sc.Close()
+				return
+			}
+			if a, ok := g.o.Backend.(Aliver); ok && !a.Alive(ctx, p) { // revoked since sign-in (kild connect, D265)
 				_ = sc.Close()
 				return
 			}

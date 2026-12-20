@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -205,7 +206,8 @@ func (b *bucketBlobs) Put(h *buildcachev1.BlobPutHeader, body io.Reader, limit u
 		return nil, err
 	}
 	spool.Fsync = false // a crash loses the spool, never a blob
-	sk := &buildcachev1.BlobKey{WorkspaceId: "spool", Tool: "s3", Key: fmt.Sprintf("u%d", time.Now().UnixNano())}
+	// The clock alone repeats on Windows: two uploads would share a spool file.
+	sk := &buildcachev1.BlobKey{WorkspaceId: "spool", Tool: "s3", Key: fmt.Sprintf("u%d-%d", time.Now().UnixNano(), spoolSeq.Add(1))}
 	in, err := spool.Put(&buildcachev1.BlobPutHeader{Key: sk, Size: h.Size, Sha256: h.Sha256, Meta: h.Meta}, body, limit)
 	if err != nil {
 		return nil, err
@@ -229,6 +231,9 @@ func (b *bucketBlobs) Put(h *buildcachev1.BlobPutHeader, body io.Reader, limit u
 	in.Meta, in.CreatedMs, in.LastUsedMs = h.Meta, time.Now().UnixMilli(), time.Now().UnixMilli()
 	return in, nil
 }
+
+// spoolSeq tells apart uploads that start in the same clock tick.
+var spoolSeq atomic.Uint64
 
 func (b *bucketBlobs) spoolDir() string {
 	if b.tmpDir != "" {

@@ -309,6 +309,8 @@ func (s *Service) AcceptInvite(ctx context.Context, p *auth.Principal, in Accept
 	}
 	var out *auth.Principal
 	var cookie string
+	var used *domain.Invite
+	var joiner *domain.User
 	err = s.st.Tx(ctx, func(tx store.Tx) error {
 		ts, err := s.teamStore(tx)
 		if err != nil {
@@ -361,6 +363,7 @@ func (s *Service) AcceptInvite(ctx context.Context, p *auth.Principal, in Accept
 		if err := grantInvite(ctx, tx, inv, u.ID); err != nil {
 			return err
 		}
+		used, joiner = inv, u
 		ctx := store.WithActor(ctx, u.ID)
 		if err := tx.Emit(inviteEvent(ctx, "invite.accepted", inv)); err != nil {
 			return err
@@ -376,6 +379,9 @@ func (s *Service) AcceptInvite(ctx context.Context, p *auth.Principal, in Accept
 		out, cookie, err = s.auth.OpenSession(ctx, tx, u, meta)
 		return err
 	})
+	if err == nil && s.onAcc != nil && used != nil {
+		s.onAcc(context.WithoutCancel(ctx), used, joiner)
+	}
 	return out, cookie, err
 }
 

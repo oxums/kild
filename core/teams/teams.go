@@ -84,6 +84,8 @@ type Options struct {
 	// SSOOnly reports whether password accounts are refused (core/sso); nil: never.
 	SSOOnly func(ctx context.Context) bool
 	Now     func() time.Time
+	// OnAccepted runs after an invite is used (committed): u joined through inv. nil: nothing.
+	OnAccepted func(ctx context.Context, inv *domain.Invite, u *domain.User)
 }
 
 // Service implements team management.
@@ -94,6 +96,7 @@ type Service struct {
 	authz   *authz.Authorizer
 	ssoOnly func(ctx context.Context) bool
 	now     func() time.Time
+	onAcc   func(ctx context.Context, inv *domain.Invite, u *domain.User)
 
 	mu    sync.Mutex
 	fails map[string]*failure
@@ -105,7 +108,7 @@ type failure struct {
 }
 
 func New(o Options) *Service {
-	s := &Service{st: o.Store, cfg: o.Config, auth: o.Auth, authz: o.Authz, ssoOnly: o.SSOOnly, now: o.Now, fails: map[string]*failure{}}
+	s := &Service{st: o.Store, cfg: o.Config, auth: o.Auth, authz: o.Authz, ssoOnly: o.SSOOnly, now: o.Now, onAcc: o.OnAccepted, fails: map[string]*failure{}}
 	if s.cfg == nil {
 		s.cfg = config.NewResolver(nil, nil)
 	}

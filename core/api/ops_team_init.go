@@ -11,6 +11,8 @@ import (
 	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/quota"
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/sso"
@@ -29,8 +31,43 @@ type teamP2 struct {
 func (s *Server) initTeam() {
 	s.team.quota = quota.New(s.cfg)
 	s.team.sso = sso.New(sso.Options{Store: s.st, Config: s.cfg, Auth: s.Auth, Authz: s.Authz, GitHubApp: s.ssoGitHubApp})
-	s.team.teams = teams.New(teams.Options{Store: s.st, Config: s.cfg, Auth: s.Auth, Authz: s.Authz, SSOOnly: s.team.sso.SSOOnly})
+	s.team.teams = teams.New(teams.Options{Store: s.st, Config: s.cfg, Auth: s.Auth, Authz: s.Authz, SSOOnly: s.team.sso.SSOOnly, OnAccepted: s.inviteAccepted})
 	s.Auth.PasswordPolicy = s.team.sso.PasswordPolicy
+}
+
+func init() {
+	notify.RegisterEvent(notify.EventType{Name: "invite.accepted", Group: "Team", Title: "Your invite was used",
+		Description: "Someone joined through an invite you created. Only its creator is told, in their inbox.", Severity: notify.Info})
+}
+
+// inviteAccepted tells an invite's creator that it was used (a personal notice: their inbox only).
+func (s *Server) inviteAccepted(ctx context.Context, inv *domain.Invite, u *domain.User) {
+	if s.p2.notify == nil || inv.CreatedBy == "" || inv.CreatedBy == u.ID {
+		return
+	}
+	who := u.Name
+	if who == "" {
+		who = u.Email
+	}
+	fields := map[string]string{"Account": u.Email}
+	if inv.InstanceRole == domain.InstanceAdmin {
+		fields["Instance role"] = "admin"
+	}
+	if inv.WorkspaceRole != "" {
+		fields["Workspace role"] = string(inv.WorkspaceRole)
+	}
+	if inv.ProjectRole != "" {
+		fields["Project role"] = string(inv.ProjectRole)
+	}
+	if inv.Note != "" {
+		fields["Invite note"] = inv.Note
+	}
+	n := notify.Notification{Event: "invite.accepted", Severity: notify.Info, Title: who + " accepted your invite",
+		Body: who + " joined through the invite you created on " + inv.CreatedAt.Format("2 Jan 2006") + ".", Link: "/team",
+		UserIDs: []string{inv.CreatedBy}, Fields: fields, DedupKey: "invite.accepted:" + inv.ID}
+	if err := s.p2.notify.Send(ctx, n); err != nil {
+		s.log.Warn("invite notification not sent", "invite", inv.ID, "err", err)
+	}
 }
 
 func (s *Server) startTeam(ctx context.Context) {

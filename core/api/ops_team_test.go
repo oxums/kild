@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -63,6 +64,12 @@ func TestTeamAPI(t *testing.T) {
 	anon.ok("POST", "/v1/invites/accept", map[string]string{"token": inv.Secret, "name": "Carol", "password": "correct horse battery"}, nil)
 	anon.ok("GET", members, nil, &list) // signed in by the accept
 	anon.fails(410, "invite_gone", "POST", "/v1/invites/accept", map[string]string{"token": inv.Secret, "password": "correct horse battery"})
+	// Its creator hears about it, in their inbox.
+	var inbox struct{ Items []struct{ Title string } }
+	owner.ok("GET", "/v1/me/notifications", nil, &inbox)
+	if !slices.ContainsFunc(inbox.Items, func(i struct{ Title string }) bool { return i.Title == "Carol accepted your invite" }) {
+		t.Fatalf("inviter's inbox: %+v", inbox.Items)
+	}
 
 	// Audit: filters and paging are real query parameters.
 	var a struct {

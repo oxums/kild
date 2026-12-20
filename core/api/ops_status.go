@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -21,32 +22,39 @@ import (
 	"github.com/lu2000luk/kild/core/store"
 )
 
-// The public status page (core/statuspage): off until an admin turns it on.
-// It shows only names and health, never reasons, hosts or errors.
+// The public status page (core/statuspage): off until an admin turns it on,
+// then public. It shows only names and health, never URLs, domains, reasons
+// or errors. Off means off for everyone: there is no signed-in preview.
 
 var (
 	setStatusEnabled = config.NewBool("statuspage.page.enabled", false,
-		config.Desc("Public status page", "Serve a status page anyone can open, without signing in, at statuspage.page.path."))
+		config.Desc("Status page", "Serve a public status page at statuspage.page.path that anyone can open without signing in. Off: the page and its JSON answer 404."))
 	setStatusPath = config.NewString("statuspage.page.path", "/status",
-		config.Desc("Status page address", "The path the public status page is served at; ?format=json gives the same data as JSON."))
+		config.Desc("Address", "The path the page is served at; ?format=json gives the same data as JSON."))
 	setStatusTitle = config.NewString("statuspage.page.title", "Status",
-		config.Desc("Status page title", "The heading of the public status page."))
-	setStatusEnvs = config.NewString("statuspage.page.environments", "",
-		config.Desc("Services shown", "Comma-separated environment ids whose services and databases are listed. Empty: none (only components and incidents)."))
+		config.Desc("Title", "The heading of the page and its browser tab."))
+	setStatusNewServices = config.NewBool("statuspage.page.new_services", true,
+		config.Desc("Enable new services on status page by default", "A service added to a shown environment appears on the page by itself. Off: it stays hidden until you pick it in Choose services. Turning this off keeps every service that is on the page now."))
+	setStatusProdNames = config.NewString("statuspage.page.production_names", "production,prod", config.IsAdvanced(),
+		config.Desc("Production environment names", "Comma-separated environment names whose services the page shows by default; protected environments count too. Choose services overrides this per environment."))
 	setStatusComponents = config.NewBool("statuspage.page.show_components", true,
-		config.Desc("Show components", "List the instance's running components (sources, builders, storage…) on the status page."))
+		config.Desc("Show platform components", "List the instance's running components (sources, builders, storage…) under Platform."))
 	setStatusHistory = config.NewInt("statuspage.page.history_days", 14, config.UnitOf("days"), config.Range(0, 365),
-		config.Desc("Resolved incidents shown", "How many days resolved incidents stay on the page."))
-	setStatusCache = config.NewDuration("statuspage.page.cache_ttl", 15*time.Second, config.UnitOf("ms"), config.Range(0, 600_000),
-		config.Desc("Status page cache", "How long the public page reuses what it read, so heavy traffic does not reach the database."))
-	setStatusRefresh = config.NewInt("statuspage.page.refresh_seconds", 60, config.UnitOf("s"), config.Range(0, 3600),
-		config.Desc("Status page auto-refresh", "The page reloads itself this often. 0: never."))
+		config.Desc("Resolved incidents shown", "How many days a resolved incident stays on the page."))
+	setStatusCache = config.NewDuration("statuspage.page.cache_ttl", 15*time.Second, config.UnitOf("ms"), config.Range(0, 600_000), config.IsAdvanced(),
+		config.Desc("Cache", "How long the page reuses what it read, so heavy traffic does not reach the database. Incidents and service choices clear it at once."))
+	setStatusRefresh = config.NewInt("statuspage.page.refresh_seconds", 60, config.UnitOf("s"), config.Range(0, 3600), config.IsAdvanced(),
+		config.Desc("Auto-refresh", "The open page reloads itself this often. 0: never."))
 )
+
+// legacyStatusEnvs is the removed setting the service choices replaced (see statuspage.Legacy).
+const legacyStatusEnvs = "statuspage.page.environments"
 
 type statusCache struct {
 	mu   sync.Mutex
 	at   time.Time
 	page *statuspage.Page
+	sel  sync.Mutex // serialises read-modify-write of the selection record
 }
 
 func (s *Server) statusCache() *statusCache { return &s.statusPage }
@@ -126,49 +134,35 @@ func (s *Server) buildStatusPage(ctx context.Context) (*statuspage.Page, error) 
 			}
 		}
 	}
-	var envIDs []string
-	for _, id := range strings.Split(setStatusEnvs.Get(s.cfg, config.Instance), ",") {
-		if id = strings.TrimSpace(id); id != "" {
-			envIDs = append(envIDs, id)
+	cat, err := s.statusCatalog(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var shown []string
+	for _, e := range cat.Environments {
+		if e.Shown {
+			shown = append(shown, e.ID)
 		}
 	}
-	if len(envIDs) > 0 {
-		heads, err := s.st.HeadDocuments(ctx, envIDs) // one query for every environment
-		if err != nil {
-			return nil, err
+	latest, err := s.st.LatestDeploymentsIn(ctx, shown) // one query for every environment
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range cat.Environments {
+		if !e.Shown {
+			continue
 		}
-		for _, envID := range envIDs {
-			head := heads[envID]
-			if head == nil || head.Document == nil {
-				continue // deleted since it was listed
+		var rows []statuspage.Item
+		for _, sv := range e.Services {
+			d := latest[e.ID][sv.ID]
+			if !sv.Shown || d == nil {
+				continue // hidden, or never deployed
 			}
-			group := envID
-			if e, err := s.st.GetEnvironment(ctx, envID); err == nil {
-				group = e.Name
-				if pr, err := s.st.GetProject(ctx, e.ProjectID); err == nil {
-					group = pr.Name + " · " + e.Name
-				}
+			if h, ok := statuspage.FromDeployment(string(d.State)); ok {
+				rows = append(rows, statuspage.Item{Name: sv.Name, Group: e.ProjectName + " · " + e.Name, Health: h})
 			}
-			latest, err := s.st.LatestDeployments(ctx, envID)
-			if err != nil {
-				return nil, err
-			}
-			var rows []statuspage.Item
-			for id, r := range head.Document.Resources {
-				if r == nil || r.Kind != domain.KindService && r.Kind != domain.KindDatabase {
-					continue
-				}
-				d := latest[id]
-				if d == nil {
-					continue // never deployed
-				}
-				if h, ok := statuspage.FromDeployment(string(d.State)); ok {
-					rows = append(rows, statuspage.Item{Name: r.Name, Group: group, Health: h})
-				}
-			}
-			sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
-			p.Items = append(p.Items, rows...)
 		}
+		p.Items = append(p.Items, rows...)
 	}
 	p.Finish()
 	return p, nil
@@ -217,11 +211,11 @@ func (s *Server) registerStatusPage() {
 
 	huma.Register(s.api, huma.Operation{OperationID: "get-status-page", Method: http.MethodGet, Path: "/v1/status-page", Tags: tags,
 		Summary:     "The public status page as JSON",
-		Description: "Anyone may read it while statuspage.page.enabled is on; admins may always (a preview). The HTML page is at statuspage.page.path.",
+		Description: "Anyone may read it while statuspage.page.enabled is on; while it is off it answers 404 for everyone. The HTML page is at statuspage.page.path.",
 		Security:    public},
 		func(ctx context.Context, _ *empty) (*struct{ Body *statuspage.Page }, error) {
-			if !setStatusEnabled.Get(s.cfg, config.Instance) && admin(ctx) != nil {
-				return nil, problem(http.StatusNotFound, "status_page_off", "The status page is off", "An admin turns it on with statuspage.page.enabled (Settings › Status page).")
+			if !setStatusEnabled.Get(s.cfg, config.Instance) {
+				return nil, problem(http.StatusNotFound, "status_page_off", "The status page is off", "An admin turns it on in Settings › Status page, or with `kild config set statuspage.page.enabled true`.")
 			}
 			p, err := s.cachedStatusPage(ctx)
 			if err != nil {
@@ -229,6 +223,67 @@ func (s *Server) registerStatusPage() {
 			}
 			return &struct{ Body *statuspage.Page }{p}, nil
 		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "get-status-page-services", Method: http.MethodGet, Path: "/v1/status-page/services", Tags: tags,
+		Summary:     "Which services the status page lists (admins)",
+		Description: "Every environment with its services and whether the page shows them: production environments and, while statuspage.page.new_services is on, their new services by default."},
+		func(ctx context.Context, _ *empty) (*struct{ Body *statusChoices }, error) {
+			if err := admin(ctx); err != nil {
+				return nil, s.fail(err)
+			}
+			cat, err := s.statusCatalog(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body *statusChoices }{cat}, nil
+		})
+
+	type selectionIn struct {
+		Body statuspage.Selection
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "set-status-page-services", Method: http.MethodPut, Path: "/v1/status-page/services", Tags: tags,
+		Summary:     "Choose which services the status page lists (admins)",
+		Description: "Replaces every choice. Environments missing from the body follow the production rule; services missing are new and follow statuspage.page.new_services, so send every service you showed the user."},
+		func(ctx context.Context, in *selectionIn) (*struct{ Body *statusChoices }, error) {
+			if err := admin(ctx); err != nil {
+				return nil, s.fail(err)
+			}
+			if n := len(in.Body.Environments) + len(in.Body.Services); n > 100_000 {
+				return nil, problem(http.StatusUnprocessableEntity, "too_many_choices", "Too many choices", fmt.Sprintf("The body names %d environments and services; the limit is 100000. Send only the ones this instance has.", n))
+			}
+			c := s.statusCache()
+			c.sel.Lock()
+			err := s.saveStatusSelection(ctx, in.Body)
+			c.sel.Unlock()
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			cat, err := s.statusCatalog(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body *statusChoices }{cat}, nil
+		})
+
+	// Turning statuspage.page.new_services off pins every service on the page
+	// now, so only services added later stay hidden.
+	var newOn atomic.Bool
+	newOn.Store(setStatusNewServices.Get(s.cfg, config.Instance))
+	s.cfg.OnChange(func(_ config.Ref, key string) {
+		if key != setStatusNewServices.Key {
+			return
+		}
+		now := setStatusNewServices.Get(s.cfg, config.Instance)
+		if newOn.Swap(now) && !now {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				if err := s.pinStatusServices(ctx); err != nil {
+					s.log.Error("status page: keeping the shown services", "err", err)
+				}
+			}()
+		}
+	})
 
 	huma.Register(s.api, huma.Operation{OperationID: "list-incidents", Method: http.MethodGet, Path: "/v1/status-page/incidents", Tags: tags,
 		Summary: "Every incident (admins)"},
@@ -340,4 +395,165 @@ func (s *Server) saveIncident(ctx context.Context, inc *statuspage.Incident) err
 	inc.ID = r.ID
 	s.dropStatusCache()
 	return nil
+}
+
+// statusChoices is every environment the page may list, for Choose services.
+type statusChoices struct {
+	Environments []statusChoiceEnv `json:"environments" doc:"Production first, then by project and environment name."`
+	NewServices  bool              `json:"newServices" doc:"statuspage.page.new_services: whether services not chosen yet are shown."`
+}
+
+type statusChoiceEnv struct {
+	ID          string                `json:"id"`
+	Name        string                `json:"name"`
+	ProjectID   string                `json:"projectId"`
+	ProjectName string                `json:"projectName"`
+	Production  bool                  `json:"production" doc:"Protected, or named in statuspage.page.production_names."`
+	Shown       bool                  `json:"shown" doc:"The page lists this environment's shown services."`
+	Services    []statusChoiceService `json:"services" doc:"By name. Never their URLs: the page does not show them."`
+}
+
+type statusChoiceService struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Kind   string `json:"kind" enum:"service,database"`
+	Shown  bool   `json:"shown" doc:"Listed while its environment is shown."`
+	Chosen bool   `json:"chosen" doc:"An admin picked it; false: new, following statuspage.page.new_services."`
+}
+
+// statusCatalog reads every environment and its services with the choices
+// applied: five queries whatever the number of projects (no N+1).
+func (s *Server) statusCatalog(ctx context.Context) (*statusChoices, error) {
+	projects, err := s.st.ListProjects(ctx, store.ProjectFilter{}, store.Page{Limit: 100_000})
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(projects.Items))
+	names := map[string]string{}
+	for i, p := range projects.Items {
+		ids[i], names[p.ID] = p.ID, p.Name
+	}
+	envs, err := s.st.ListEnvironments(ctx, ids...)
+	if err != nil {
+		return nil, err
+	}
+	envIDs := make([]string, len(envs))
+	for i, e := range envs {
+		envIDs[i] = e.ID
+	}
+	heads, err := s.st.HeadDocuments(ctx, envIDs)
+	if err != nil {
+		return nil, err
+	}
+	sel, err := s.statusSelection(ctx, envIDs)
+	if err != nil {
+		return nil, err
+	}
+	newOn := setStatusNewServices.Get(s.cfg, config.Instance)
+	prod := setStatusProdNames.Get(s.cfg, config.Instance)
+	out := &statusChoices{Environments: []statusChoiceEnv{}, NewServices: newOn}
+	for _, e := range envs {
+		head := heads[e.ID]
+		if head == nil || head.Document == nil {
+			continue // deleted since it was listed
+		}
+		isProd := statuspage.IsProduction(e.Name, e.Protected, prod)
+		ce := statusChoiceEnv{ID: e.ID, Name: e.Name, ProjectID: e.ProjectID, ProjectName: names[e.ProjectID], Production: isProd, Shown: sel.EnvShown(e.ID, isProd), Services: []statusChoiceService{}}
+		for id, r := range head.Document.Resources {
+			if r == nil || r.Kind != domain.KindService && r.Kind != domain.KindDatabase {
+				continue
+			}
+			ce.Services = append(ce.Services, statusChoiceService{ID: id, Name: r.Name, Kind: string(r.Kind), Shown: sel.ServiceShown(e.ID, id, newOn), Chosen: sel.Chosen(e.ID, id)})
+		}
+		sort.Slice(ce.Services, func(i, j int) bool { return ce.Services[i].Name < ce.Services[j].Name })
+		out.Environments = append(out.Environments, ce)
+	}
+	sort.SliceStable(out.Environments, func(i, j int) bool {
+		a, b := out.Environments[i], out.Environments[j]
+		if a.Production != b.Production {
+			return a.Production
+		}
+		if a.ProjectName != b.ProjectName {
+			return a.ProjectName < b.ProjectName
+		}
+		return a.Name < b.Name
+	})
+	return out, nil
+}
+
+// statusSelection reads the stored choices; before any were saved, the removed
+// statuspage.page.environments list (if one was set) stands in for them.
+func (s *Server) statusSelection(ctx context.Context, envIDs []string) (statuspage.Selection, error) {
+	var sel statuspage.Selection
+	rec, err := s.st.GetRecord(ctx, statuspage.SelectionKind, statuspage.SelectionID)
+	if err == nil {
+		if err := json.Unmarshal(rec.Data, &sel); err != nil {
+			return sel, fmt.Errorf("reading the status page's service choices: %w", err)
+		}
+		return sel, nil
+	}
+	if !errors.Is(err, store.ErrNotFound) {
+		return sel, err
+	}
+	rows, err := s.st.ListOverrides(ctx, []config.Ref{{Scope: config.ScopeInstance}})
+	if err != nil {
+		return sel, err
+	}
+	for _, o := range rows {
+		var list string
+		if o.Key == legacyStatusEnvs && json.Unmarshal(o.Value, &list) == nil {
+			if legacy, ok := statuspage.Legacy(list, envIDs); ok {
+				return legacy, nil
+			}
+		}
+	}
+	return sel, nil
+}
+
+func (s *Server) saveStatusSelection(ctx context.Context, sel statuspage.Selection) error {
+	data, err := json.Marshal(sel)
+	if err != nil {
+		return err
+	}
+	if err := s.st.PutRecord(ctx, &store.Record{Kind: statuspage.SelectionKind, ID: statuspage.SelectionID, Scope: "instance", Data: data}); err != nil {
+		return fmt.Errorf("saving the status page's service choices: %w", err)
+	}
+	s.dropStatusCache()
+	return nil
+}
+
+// pinStatusServices records every service not chosen yet as shown, as it was
+// while statuspage.page.new_services was on.
+func (s *Server) pinStatusServices(ctx context.Context) error {
+	c := s.statusCache()
+	c.sel.Lock()
+	defer c.sel.Unlock()
+	cat, err := s.statusCatalog(ctx)
+	if err != nil {
+		return err
+	}
+	ids := make([]string, len(cat.Environments))
+	for i, e := range cat.Environments {
+		ids[i] = e.ID
+	}
+	sel, err := s.statusSelection(ctx, ids)
+	if err != nil {
+		return err
+	}
+	if sel.Services == nil {
+		sel.Services = map[string]bool{}
+	}
+	pinned := 0
+	for _, e := range cat.Environments {
+		for _, sv := range e.Services {
+			if !sv.Chosen {
+				sel.Services[statuspage.ServiceKey(e.ID, sv.ID)] = true
+				pinned++
+			}
+		}
+	}
+	if pinned == 0 {
+		return nil
+	}
+	return s.saveStatusSelection(ctx, sel)
 }

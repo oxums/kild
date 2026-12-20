@@ -11,9 +11,9 @@ sidebar:
 
 ### `statuspage.page.cache_ttl`
 
-**Status page cache**
+**Cache** · _advanced_
 
-How long the public page reuses what it read, so heavy traffic does not reach the database.
+How long the page reuses what it read, so heavy traffic does not reach the database. Incidents and service choices clear it at once.
 
 | | |
 |---|---|
@@ -26,9 +26,9 @@ How long the public page reuses what it read, so heavy traffic does not reach th
 
 ### `statuspage.page.enabled`
 
-**Public status page**
+**Status page**
 
-Serve a status page anyone can open, without signing in, at statuspage.page.path.
+Serve a public status page at statuspage.page.path that anyone can open without signing in. Off: the page and its JSON answer 404.
 
 | | |
 |---|---|
@@ -37,24 +37,11 @@ Serve a status page anyone can open, without signing in, at statuspage.page.path
 | Scopes | instance |
 | Environment | `KILD_STATUSPAGE_PAGE_ENABLED` |
 
-### `statuspage.page.environments`
-
-**Services shown**
-
-Comma-separated environment ids whose services and databases are listed. Empty: none (only components and incidents).
-
-| | |
-|---|---|
-| Type | `string` |
-| Default | `""` |
-| Scopes | instance |
-| Environment | `KILD_STATUSPAGE_PAGE_ENVIRONMENTS` |
-
 ### `statuspage.page.history_days`
 
 **Resolved incidents shown**
 
-How many days resolved incidents stay on the page.
+How many days a resolved incident stays on the page.
 
 | | |
 |---|---|
@@ -65,11 +52,24 @@ How many days resolved incidents stay on the page.
 | Scopes | instance |
 | Environment | `KILD_STATUSPAGE_PAGE_HISTORY_DAYS` |
 
+### `statuspage.page.new_services`
+
+**Enable new services on status page by default**
+
+A service added to a shown environment appears on the page by itself. Off: it stays hidden until you pick it in Choose services. Turning this off keeps every service that is on the page now.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_PAGE_NEW_SERVICES` |
+
 ### `statuspage.page.path`
 
-**Status page address**
+**Address**
 
-The path the public status page is served at; ?format=json gives the same data as JSON.
+The path the page is served at; ?format=json gives the same data as JSON.
 
 | | |
 |---|---|
@@ -78,11 +78,24 @@ The path the public status page is served at; ?format=json gives the same data a
 | Scopes | instance |
 | Environment | `KILD_STATUSPAGE_PAGE_PATH` |
 
+### `statuspage.page.production_names`
+
+**Production environment names** · _advanced_
+
+Comma-separated environment names whose services the page shows by default; protected environments count too. Choose services overrides this per environment.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"production,prod"` |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_PAGE_PRODUCTION_NAMES` |
+
 ### `statuspage.page.refresh_seconds`
 
-**Status page auto-refresh**
+**Auto-refresh** · _advanced_
 
-The page reloads itself this often. 0: never.
+The open page reloads itself this often. 0: never.
 
 | | |
 |---|---|
@@ -95,9 +108,9 @@ The page reloads itself this often. 0: never.
 
 ### `statuspage.page.show_components`
 
-**Show components**
+**Show platform components**
 
-List the instance's running components (sources, builders, storage…) on the status page.
+List the instance's running components (sources, builders, storage…) under Platform.
 
 | | |
 |---|---|
@@ -108,9 +121,9 @@ List the instance's running components (sources, builders, storage…) on the st
 
 ### `statuspage.page.title`
 
-**Status page title**
+**Title**
 
-The heading of the public status page.
+The heading of the page and its browser tab.
 
 | | |
 |---|---|

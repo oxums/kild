@@ -1,10 +1,17 @@
-// Settings › Status page: a live preview of the public page's verdict, its
-// address, and the incidents (open, post an update, resolve, delete). The
-// toggle, path and the rest are the statuspage.page.* settings listed under it.
+// Settings › Status page. The on/off switch leads; while the page is off
+// everything under it is dimmed and inert (still laid out, so turning it on
+// moves nothing), and the overview offers one way to turn it on. Rows are
+// grouped the way hosted status pages group their settings: the page itself,
+// what it shows, incidents, then advanced tuning (Atlassian Statuspage's
+// components and incidents, Better Stack's and OpenStatus's per-page resource
+// lists; https://support.atlassian.com/statuspage/docs/show-service-status-with-components/,
+// https://betterstack.com/docs/uptime/getting-started-with-status-pages/,
+// https://www.openstatus.dev/docs/reference/status-page). This card edits every
+// statuspage.page.* setting (GroupMeta.covers); rows are the screen's own.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Copy, ExternalLink, MessageSquarePlus, Plus, Trash2 } from "lucide-react";
+import { CheckCircle2, ChevronDown, Copy, ExternalLink, ListChecks, MessageSquarePlus, Plus, Power, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useSpring } from "@/lib/motion";
 import { cn } from "@/lib/cn";
 import { copy, errorText } from "@/panel/ops";
@@ -16,8 +23,12 @@ import { Field, Input, Textarea } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
-import { useSetting } from "@/settings/store";
+import { useResolvedSetting, useSettingDef } from "@/settings/store";
+import { writeSetting } from "@/settings/screen-write";
+import type { SettingDef } from "@/settings/types";
 import { call } from "@/imports/http";
+import { countShown, draftOf } from "./selection";
+import { ServicesDialog, useStatusServices } from "./ServicesDialog";
 
 type Health = "operational" | "degraded" | "partial_outage" | "major_outage";
 type Status = "investigating" | "identified" | "monitoring" | "resolved";
@@ -41,49 +52,218 @@ const KEY = ["statuspage"] as const;
 const STATUSES: Status[] = ["investigating", "identified", "monitoring", "resolved"];
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function StatusPageCard() {
-  const qc = useQueryClient();
-  const spring = useSpring("snappy");
-  const page = useQuery({ queryKey: [...KEY, "page"], queryFn: () => call<Page>("/v1/status-page"), retry: false });
-  const incidents = useQuery({ queryKey: [...KEY, "incidents"], queryFn: () => call<Incident[]>("/v1/status-page/incidents"), retry: false });
-  const [editing, setEditing] = useState<Incident | "new" | null>(null);
-  const refresh = () => void qc.invalidateQueries({ queryKey: KEY });
-  const path = String(useSetting("statuspage.page.path" as never) ?? "/status");
-  const url = `${location.origin}/${path.replace(/^\/+/, "")}`;
-  const open = (incidents.data ?? []).filter((i) => i.status !== "resolved");
+const ENABLED = "statuspage.page.enabled";
+const SECTIONS = {
+  page: ["statuspage.page.title", "statuspage.page.path"],
+  shown: ["statuspage.page.new_services", "statuspage.page.show_components"],
+  incidents: ["statuspage.page.history_days"],
+  advanced: ["statuspage.page.production_names", "statuspage.page.refresh_seconds", "statuspage.page.cache_ttl"],
+} as const;
+/** Every setting this card edits (the GROUPS entry's covers). */
+export const STATUS_KEYS: readonly string[] = [ENABLED, ...Object.values(SECTIONS).flat()];
+
+/** Draws one setting row; the Settings screen passes its own. */
+export type RowFor = (def: SettingDef) => ReactNode;
+
+const ring = "shadow-[inset_0_0_0_2px_color-mix(in_oklab,var(--color-accent),transparent_60%)]";
+
+function SettingRow({ k, row, focus }: { k: string; row: RowFor; focus?: ReadonlySet<string> }) {
+  const def = useSettingDef(k);
+  if (!def) return null;
+  return <div className={cn("rounded-sm transition-shadow duration-500", focus?.has(k) && ring)}>{row(def)}</div>;
+}
+
+function Rows({ keys, row, focus }: { keys: readonly string[]; row: RowFor; focus?: ReadonlySet<string> }) {
+  return keys.map((k, i) => (
+    <div key={k}>
+      {i > 0 && <div className="mx-4 h-px bg-line" />}
+      <SettingRow k={k} row={row} focus={focus} />
+    </div>
+  ));
+}
+
+function Heading({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex flex-col gap-3 px-4 py-3.5">
-      <div className="flex items-center gap-2.5">
-        {page.data ? (
-          <motion.span layout transition={spring} className="size-2.5 shrink-0 rounded-full" style={{ background: tone[page.data.overall] }} aria-hidden />
-        ) : (
+    <div className="flex h-9 items-end gap-2 border-t border-line px-4 pb-1">
+      <h3 className="flex-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase">{children}</h3>
+      {action}
+    </div>
+  );
+}
+
+export function StatusPageCard({ row, focus }: { row: RowFor; focus?: ReadonlySet<string> }) {
+  const spring = useSpring("gentle");
+  const on = useResolvedSetting(ENABLED)?.value === true;
+  const [editing, setEditing] = useState<Incident | "new" | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const [advOpen, setAdvOpen] = useState(false);
+  const showAdv = advOpen || SECTIONS.advanced.some((k) => focus?.has(k));
+  return (
+    <div className="flex flex-col">
+      <SettingRow k={ENABLED} row={row} focus={focus} />
+      <Overview on={on} onIncident={() => setEditing("new")} />
+      {/* Off: dimmed and inert, never hidden, so nothing moves when it turns on. */}
+      <div inert={!on} aria-disabled={!on} className={cn("transition-[opacity,filter] duration-300 ease-out", !on && "opacity-45 saturate-50")}>
+        <Heading>Page</Heading>
+        <Rows keys={SECTIONS.page} row={row} focus={focus} />
+        <Heading>What's shown</Heading>
+        <ServicesRow onChoose={() => setChoosing(true)} on={on} />
+        <div className="mx-4 h-px bg-line" />
+        <Rows keys={SECTIONS.shown} row={row} focus={focus} />
+        <Heading
+          action={
+            <Button size="xs" variant="ghost" icon={Plus} onClick={() => setEditing("new")}>
+              New incident
+            </Button>
+          }
+        >
+          Incidents
+        </Heading>
+        <Incidents on={on} onEdit={setEditing} />
+        <div className="mx-4 h-px bg-line" />
+        <Rows keys={SECTIONS.incidents} row={row} focus={focus} />
+        <div className="border-t border-line">
+          <button
+            type="button"
+            aria-expanded={showAdv}
+            onClick={() => setAdvOpen((v) => !v)}
+            className="k-ring flex h-9 w-full items-center gap-1.5 px-4 text-[11px] font-medium tracking-wide text-fg-subtle uppercase transition-colors hover:text-fg"
+          >
+            Advanced
+            <ChevronDown size={12} aria-hidden className={cn("transition-transform duration-200 ease-out", showAdv && "rotate-180")} />
+          </button>
+          <AnimatePresence initial={false}>
+            {showAdv && (
+              <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
+                <Rows keys={SECTIONS.advanced} row={row} focus={focus} />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+      <IncidentDialog editing={editing} onClose={() => setEditing(null)} />
+      <ServicesDialog open={choosing} onOpenChange={setChoosing} />
+    </div>
+  );
+}
+
+/** The live verdict and address, or (while off) the one way to turn the page on. */
+function Overview({ on, onIncident }: { on: boolean; onIncident(): void }) {
+  const spring = useSpring("snappy");
+  const page = useQuery({ queryKey: [...KEY, "page"], queryFn: () => call<Page>("/v1/status-page"), retry: false, enabled: on });
+  const pathSetting = useResolvedSetting("statuspage.page.path");
+  const path = String(pathSetting?.value ?? "/status");
+  const url = `${location.origin}/${path.replace(/^\/+/, "")}`;
+  const menu = useContextMenu(() => [
+    { kind: "item", label: "Open the status page", icon: ExternalLink, disabled: on ? false : "The status page is off", onSelect: () => void window.open(url, "_blank", "noopener") },
+    { kind: "item", label: "Copy address", icon: Copy, disabled: on ? false : "The status page is off", onSelect: () => void copy(url, "address") },
+    { kind: "item", label: "New incident…", icon: Plus, disabled: on ? false : "The status page is off", onSelect: onIncident },
+    { kind: "separator" },
+    on
+      ? { kind: "item", label: "Turn the status page off…", icon: Power, danger: true, onSelect: () => void turnOff() }
+      : { kind: "item", label: "Turn the status page on", icon: Power, onSelect: () => void turnOn() },
+  ]);
+  return (
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; every action is also a button
+    <div onContextMenu={menu} className="mx-3 mb-3 flex min-h-14 items-center gap-3 rounded-lg bg-surface-2/70 px-3.5 py-2.5 shadow-[0_0_0_1px_var(--color-line)]">
+      <span className="relative grid size-2.5 shrink-0 place-items-center" aria-hidden>
+        {on && page.data ? (
+          <motion.span layout transition={spring} className="size-2.5 rounded-full" style={{ background: tone[page.data.overall] }} />
+        ) : on ? (
           <Skeleton className="size-2.5 rounded-full" />
+        ) : (
+          <span className="size-2.5 rounded-full bg-fg-faint" />
         )}
-        <span className="min-w-0 flex-1 truncate text-[13px] text-fg">
-          {page.error ? <span className="text-danger">{errorText(page.error)}</span> : (page.data?.summary ?? <Skeleton className="inline-block h-3.5 w-40" />)}
-        </span>
-        <Button size="xs" variant="ghost" icon={Copy} onClick={() => void copy(url, "address")}>
-          Copy address
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[13px] text-fg">
+          {!on ? "The status page is off" : page.error ? <span className="text-danger">{errorText(page.error)}</span> : (page.data?.summary ?? <Skeleton className="inline-block h-3.5 w-40" />)}
+        </p>
+        <p className="truncate text-xs text-fg-subtle">
+          {on ? (
+            <a href={url} target="_blank" rel="noopener noreferrer" className="k-ring rounded-[3px] transition-colors hover:text-fg">
+              {url.replace(/^https?:\/\//, "")}
+            </a>
+          ) : (
+            `Visitors to ${url.replace(/^https?:\/\//, "")} get "not found". Turn it on to publish names and health, never URLs.`
+          )}
+        </p>
+      </div>
+      <div inert={!on} className={cn("flex items-center gap-1 transition-opacity duration-300", !on && "opacity-45")}>
+        <Button size="xs" variant="ghost" icon={Copy} disabled={!on} onClick={() => void copy(url, "address")}>
+          Copy
         </Button>
-        <Button size="xs" variant="ghost" icon={ExternalLink} onClick={() => void window.open(url, "_blank", "noopener")}>
+        <Button size="xs" variant="ghost" icon={ExternalLink} disabled={!on} onClick={() => void window.open(url, "_blank", "noopener")}>
           Open
         </Button>
-        <Button size="xs" icon={Plus} onClick={() => setEditing("new")}>
-          Incident
-        </Button>
       </div>
+      <AnimatePresence initial={false} mode="popLayout">
+        {!on && (
+          <motion.span key="on" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={spring}>
+            <Button size="xs" variant="primary" icon={Power} onClick={turnOn}>
+              Turn on
+            </Button>
+          </motion.span>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+const turnOn = () => writeSetting(ENABLED, true);
+async function turnOff() {
+  const ok = await confirm({ title: "Turn the status page off?", body: "Visitors and anything polling it get \"not found\" until you turn it back on. Incidents and choices are kept.", confirmLabel: "Turn off", danger: true });
+  if (ok) await writeSetting(ENABLED, false);
+}
+
+/** Services on the page, with the dialog that picks them. */
+function ServicesRow({ on, onChoose }: { on: boolean; onChoose(): void }) {
+  const q = useStatusServices(on);
+  const c = q.data ? countShown(q.data, draftOf(q.data)) : null;
+  const menu = useContextMenu(() => [{ kind: "item", label: "Choose services…", icon: ListChecks, onSelect: onChoose }]);
+  return (
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; the button does the same
+    <div onContextMenu={menu} className="flex min-h-14 items-center gap-6 px-4 py-2.5">
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] text-fg">Services</p>
+        <p className="mt-0.5 text-xs text-pretty text-fg-subtle">
+          Every service of your production environments by default. Visitors see names and health only, never URLs or domains.
+        </p>
+      </div>
+      <span className="w-44 text-right text-xs text-fg-subtle tabular">
+        {q.error ? <span className="text-danger">{errorText(q.error)}</span> : c ? `${c.services} ${c.services === 1 ? "service" : "services"} · ${c.envs} ${c.envs === 1 ? "environment" : "environments"}` : on ? <Skeleton className="ml-auto h-3 w-28" /> : null}
+      </span>
+      <Button size="sm" icon={ListChecks} onClick={onChoose}>
+        Choose services…
+      </Button>
+    </div>
+  );
+}
+
+function Incidents({ on, onEdit }: { on: boolean; onEdit(i: Incident): void }) {
+  const qc = useQueryClient();
+  const spring = useSpring("snappy");
+  const incidents = useQuery({ queryKey: [...KEY, "incidents"], queryFn: () => call<Incident[]>("/v1/status-page/incidents"), retry: false, enabled: on });
+  const refresh = () => void qc.invalidateQueries({ queryKey: KEY });
+  const open = (incidents.data ?? []).filter((i) => i.status !== "resolved");
+  return (
+    <div className="flex flex-col gap-1 px-2 pb-2">
       <ul className="flex flex-col gap-1">
         <AnimatePresence initial={false}>
           {(incidents.data ?? []).slice(0, 8).map((i) => (
             <motion.li key={i.id} layout initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.98 }} transition={spring}>
-              <IncidentRow i={i} onEdit={() => setEditing(i)} onChanged={refresh} />
+              <IncidentRow i={i} onEdit={() => onEdit(i)} onChanged={refresh} />
             </motion.li>
           ))}
         </AnimatePresence>
       </ul>
-      {incidents.data && incidents.data.length === 0 && <p className="text-xs text-fg-subtle">No incidents. Open one when something is wrong; it shows on the public page at once.</p>}
-      {open.length > 0 && <p className="text-xs text-fg-subtle">{open.length} open: the public page shows them first.</p>}
-      <IncidentDialog editing={editing} onClose={() => setEditing(null)} onSaved={refresh} />
+      <p className="px-2 text-xs text-fg-subtle">
+        {incidents.error
+          ? `Couldn't read the incidents: ${errorText(incidents.error)}`
+          : open.length > 0
+            ? `${open.length} open: the page shows them first and its verdict follows their impact.`
+            : "No open incidents. Open one when something is wrong; it shows on the page at once."}
+      </p>
     </div>
   );
 }
@@ -126,7 +306,8 @@ function IncidentRow({ i, onEdit, onChanged }: { i: Incident; onEdit(): void; on
   );
 }
 
-function IncidentDialog({ editing, onClose, onSaved }: { editing: Incident | "new" | null; onClose(): void; onSaved(): void }) {
+function IncidentDialog({ editing, onClose }: { editing: Incident | "new" | null; onClose(): void }) {
+  const qc = useQueryClient();
   const isNew = editing === "new";
   const inc = editing && editing !== "new" ? editing : null;
   const [title, setTitle] = useState("");
@@ -146,7 +327,7 @@ function IncidentDialog({ editing, onClose, onSaved }: { editing: Incident | "ne
     try {
       if (isNew) await call("/v1/status-page/incidents", { method: "POST", json: { title, body, impact, status } });
       else if (inc) await call(`/v1/status-page/incidents/${encodeURIComponent(inc.id)}/updates`, { method: "POST", json: { status, body, impact, title } });
-      onSaved();
+      void qc.invalidateQueries({ queryKey: KEY });
       onClose();
     } catch (e) {
       toast({ tone: "danger", title: "Couldn't save the incident", description: errorText(e) });

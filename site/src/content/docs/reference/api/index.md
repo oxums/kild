@@ -86,7 +86,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Shell](/reference/api/shell/) | 7 |
 | [Single sign-on](/reference/api/single-sign-on/) | 13 |
 | [Sources](/reference/api/sources/) | 10 |
-| [Status page](/reference/api/status-page/) | 5 |
+| [Status page](/reference/api/status-page/) | 7 |
 | [Superuser setup](/reference/api/superuser-setup/) | 2 |
 | [Team](/reference/api/team/) | 17 |
 | [Templates](/reference/api/templates/) | 5 |
@@ -99,4 +99,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Webhooks](/reference/api/webhooks/) | 16 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
 
-534 operations in all.
+536 operations in all.

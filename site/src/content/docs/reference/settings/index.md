@@ -62,7 +62,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`sources`](/reference/settings/sources/) | 5 |
 | [`sshgw`](/reference/settings/sshgw/) | 17 |
 | [`sso`](/reference/settings/sso/) | 7 |
-| [`statuspage`](/reference/settings/statuspage/) | 8 |
+| [`statuspage`](/reference/settings/statuspage/) | 9 |
 | [`storage`](/reference/settings/storage/) | 1 |
 | [`store`](/reference/settings/store/) | 26 |
 | [`superuser`](/reference/settings/superuser/) | 6 |

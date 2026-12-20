@@ -10,7 +10,7 @@
 // server refuses.
 import { ForgeSourcesSection } from "@/sources/ForgeSourcesSection";
 import { ImportsCard } from "@/imports/ImportsCard";
-import { StatusPageCard } from "@/statuspage/StatusPageCard";
+import { STATUS_KEYS, StatusPageCard } from "@/statuspage/StatusPageCard";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -154,7 +154,13 @@ const GROUPS: Record<string, GroupMeta> = {
   "sources.github": { title: "GitHub", icon: FolderGit2, blurb: "The GitHub App everyone deploys repositories through, and your own GitHub account.", preview: () => <GitHubSourcesSection /> },
   "sources.forge": { title: "GitLab, Gitea & git", icon: GitBranch, blurb: "Sources besides GitHub: GitLab, Gitea, Forgejo and plain git with deploy keys.", preview: () => <ForgeSourcesSection /> },
   "imports.api": { title: "Imports", icon: Download, blurb: "Bring a project over from Railway, Heroku or CapRover.", preview: () => <ImportsCard /> },
-  "statuspage.page": { title: "Status page", icon: Activity, blurb: "A public page with component and service health and your incident notes.", preview: () => <StatusPageCard /> },
+  "statuspage.page": {
+    title: "Status page",
+    icon: Activity,
+    blurb: "A public page with the health of your production services and platform, and the incidents you post. Names and health only, never URLs.",
+    preview: ({ scope, focus }) => <StatusPageCard focus={focus} row={(def) => <Row def={def} hit={NO_HIT} scope={scope} />} />,
+    covers: STATUS_KEYS,
+  },
   "ui.backups": { title: "Backups", icon: Archive, blurb: "Backups, restores and instance export. Destinations and every policy are on their own page.", preview: () => <BackupsSettingsCard /> },
   "ui.updates": { title: "App updates", icon: RefreshCcwDot, blurb: "New versions of deployed images and templates, on their own page.", preview: () => <UpdatesSettingsCard /> },
   "ui.security": { title: "Security", icon: ShieldCheck, blurb: "The master key that encrypts every secret on this instance.", preview: () => <SecuritySection /> },
@@ -163,6 +169,8 @@ const GROUPS: Record<string, GroupMeta> = {
   "audit.value": { title: "Audit values", icon: ScrollText },
   "audit.export": { title: "Audit export", icon: ScrollText },
 };
+/** A row drawn by a card, outside search: nothing highlighted. */
+const NO_HIT: SearchHit = { score: 0, title: [], description: [], key: [], fuzzy: false };
 /** The Security group's own rows (not settings), so search finds them too. */
 const SECURITY_ROWS = prepareDoc({
   key: "ui.security.recovery_key",

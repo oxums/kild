@@ -9986,6 +9986,21 @@ export type SchemaView = {
     units: Array<string> | null;
 };
 
+export type Selection = {
+    /**
+     * Environment id: shown or hidden. Missing: shown when the environment is production.
+     */
+    environments: {
+        [key: string]: boolean;
+    };
+    /**
+     * environmentId/resourceId: shown or hidden. Missing: a new service, shown when statuspage.page.new_services is on.
+     */
+    services: {
+        [key: string]: boolean;
+    };
+};
+
 export type SendProjectNotificationResponse = {
     /**
      * True when an identical dedupKey was sent within notify.dedup_window: nothing was sent.
@@ -10667,6 +10682,50 @@ export type Stats = {
     p50: number | null;
     p90: number | null;
     p99: number | null;
+};
+
+export type StatusChoiceEnv = {
+    id: string;
+    name: string;
+    /**
+     * Protected, or named in statuspage.page.production_names.
+     */
+    production: boolean;
+    projectId: string;
+    projectName: string;
+    /**
+     * By name. Never their URLs: the page does not show them.
+     */
+    services: Array<StatusChoiceService> | null;
+    /**
+     * The page lists this environment's shown services.
+     */
+    shown: boolean;
+};
+
+export type StatusChoiceService = {
+    /**
+     * An admin picked it; false: new, following statuspage.page.new_services.
+     */
+    chosen: boolean;
+    id: string;
+    kind: 'service' | 'database';
+    name: string;
+    /**
+     * Listed while its environment is shown.
+     */
+    shown: boolean;
+};
+
+export type StatusChoices = {
+    /**
+     * Production first, then by project and environment name.
+     */
+    environments: Array<StatusChoiceEnv> | null;
+    /**
+     * statuspage.page.new_services: whether services not chosen yet are shown.
+     */
+    newServices: boolean;
 };
 
 export type StatusView = {
@@ -28188,6 +28247,56 @@ export type UpdateIncidentResponses = {
 };
 
 export type UpdateIncidentResponse = UpdateIncidentResponses[keyof UpdateIncidentResponses];
+
+export type GetStatusPageServicesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/status-page/services';
+};
+
+export type GetStatusPageServicesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetStatusPageServicesError = GetStatusPageServicesErrors[keyof GetStatusPageServicesErrors];
+
+export type GetStatusPageServicesResponses = {
+    /**
+     * OK
+     */
+    200: StatusChoices;
+};
+
+export type GetStatusPageServicesResponse = GetStatusPageServicesResponses[keyof GetStatusPageServicesResponses];
+
+export type SetStatusPageServicesData = {
+    body: Selection;
+    path?: never;
+    query?: never;
+    url: '/v1/status-page/services';
+};
+
+export type SetStatusPageServicesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetStatusPageServicesError = SetStatusPageServicesErrors[keyof SetStatusPageServicesErrors];
+
+export type SetStatusPageServicesResponses = {
+    /**
+     * OK
+     */
+    200: StatusChoices;
+};
+
+export type SetStatusPageServicesResponse = SetStatusPageServicesResponses[keyof SetStatusPageServicesResponses];
 
 export type ListTeamUsersData = {
     body?: never;

@@ -54,8 +54,18 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const ENABLED = "statuspage.page.enabled";
 const SECTIONS = {
-  page: ["statuspage.page.title", "statuspage.page.path"],
-  shown: ["statuspage.page.new_services", "statuspage.page.show_components"],
+  page: [
+    "statuspage.page.title",
+    "statuspage.page.path",
+    "statuspage.page.description",
+    "statuspage.page.logo_url",
+    "statuspage.page.home_url",
+    "statuspage.page.home_label",
+    "statuspage.page.accent",
+    "statuspage.page.theme",
+    "statuspage.page.show_powered_by",
+  ],
+  shown: ["statuspage.page.new_services", "statuspage.page.show_components", "statuspage.page.collapse_groups"],
   uptime: ["statuspage.page.uptime", "statuspage.page.uptime_days", "statuspage.page.timezone"],
   incidents: ["statuspage.page.history_days"],
   advanced: [
@@ -69,6 +79,11 @@ const SECTIONS = {
     "statuspage.history.retention_days",
     "statuspage.page.refresh_seconds",
     "statuspage.page.cache_ttl",
+    "statuspage.page.motion",
+    "statuspage.page.indexable",
+    "statuspage.page.allow_embed",
+    "statuspage.page.lang",
+    "statuspage.page.max_width",
   ],
 } as const;
 /** Every setting this card edits (the GROUPS entry's covers). */

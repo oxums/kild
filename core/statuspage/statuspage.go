@@ -14,7 +14,6 @@ package statuspage
 import (
 	"embed"
 	"html/template"
-	"io"
 	"time"
 )
 
@@ -165,21 +164,13 @@ func FromComponent(state string, enabled bool) (Health, bool) {
 	return Degraded, true // starting up
 }
 
-//go:embed page.html
+//go:embed page.html unavailable.html
 var files embed.FS
 
-var page = template.Must(template.New("page.html").Funcs(template.FuncMap{
-	"label": Label,
-	"when":  func(t time.Time) string { return t.UTC().Format("Jan 2, 15:04 UTC") },
-}).ParseFS(files, "page.html"))
-
-// Render writes the HTML page; refresh is the auto-reload interval in seconds (0: none).
-func Render(w io.Writer, p *Page, refresh int) error {
-	return page.Execute(w, struct {
-		*Page
-		Refresh int
-	}{p, refresh})
-}
+var (
+	page        = template.Must(template.New("page.html").Funcs(funcs).ParseFS(files, "page.html"))
+	unavailable = template.Must(template.New("unavailable.html").ParseFS(files, "unavailable.html"))
+)
 
 // Group is the items under one heading, in page order.
 type Group struct {

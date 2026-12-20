@@ -2,12 +2,17 @@ package api
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -44,52 +49,237 @@ var (
 	setStatusCache = config.NewDuration("statuspage.page.cache_ttl", 15*time.Second, config.UnitOf("ms"), config.Range(0, 600_000), config.IsAdvanced(),
 		config.Desc("Cache", "How long the page reuses what it read, so heavy traffic does not reach the database. Incidents and service choices clear it at once."))
 	setStatusRefresh = config.NewInt("statuspage.page.refresh_seconds", 60, config.UnitOf("s"), config.Range(0, 3600), config.IsAdvanced(),
-		config.Desc("Auto-refresh", "The open page reloads itself this often. 0: never."))
+		config.Desc("Auto-refresh", "How often an open page checks for changes and updates only what changed, without reloading. 0: never."))
+
+	// The page's look (D188).
+	setStatusDescription = config.NewString("statuspage.page.description", "",
+		config.Desc("Description", "One line for search results and link previews (Slack, iMessage). Empty: the current verdict."))
+	setStatusLogo = config.NewString("statuspage.page.logo_url", "", config.CheckedBy(checkStatusURL(true)),
+		config.Desc("Logo", "An https:// image URL or a path on this server, shown 24 px tall before the title. Empty: none."))
+	setStatusHome = config.NewString("statuspage.page.home_url", "", config.CheckedBy(checkStatusURL(false)),
+		config.Desc("Home link", "An https:// link in the page's header, for example your website. Empty: none."))
+	setStatusHomeLabel = config.NewString("statuspage.page.home_label", "Home",
+		config.Desc("Home link text", "The words of the home link."))
+	setStatusAccent = config.NewColor("statuspage.page.accent", "#2f6fd6",
+		config.Desc("Accent colour", "Links and focus rings. Dark mode uses a lighter mix of it."))
+	setStatusTheme = config.NewEnum("statuspage.page.theme", "auto", []string{"auto", "light", "dark"},
+		config.Desc("Theme", "Auto follows each visitor's system and shows a switch in the footer; light or dark fixes it."))
+	setStatusCollapse = config.NewEnum("statuspage.page.collapse_groups", "platform", []string{"never", "platform", "operational"},
+		config.Desc("Fold groups", "platform: the Platform group starts folded while it is all operational; operational: every all-operational group does; never: none. A group with a problem always starts open."))
+	setStatusMotion = config.NewEnum("statuspage.page.motion", "full", []string{"full", "reduced", "off"}, config.IsAdvanced(),
+		config.Desc("Motion", "Animations on the page. Visitors who ask their system for less motion always get reduced."))
+	setStatusPoweredBy = config.NewBool("statuspage.page.show_powered_by", true,
+		config.Desc("Show \"Powered by Kild\"", "A small credit in the footer."))
+	setStatusIndexable = config.NewBool("statuspage.page.indexable", false, config.IsAdvanced(),
+		config.Desc("Let search engines index it", "Off sends noindex, so the page stays out of search results."))
+	setStatusEmbed = config.NewBool("statuspage.page.allow_embed", false, config.IsAdvanced(),
+		config.Desc("Allow embedding", "Let other sites show the page in an iframe. Off blocks framing (clickjacking protection)."))
+	setStatusLang = config.NewString("statuspage.page.lang", "en", config.IsAdvanced(),
+		config.Desc("Language tag", "The page's lang attribute (en, it, de…), for screen readers and translation."))
+	setStatusMaxWidth = config.NewInt("statuspage.page.max_width", 720, config.UnitOf("px"), config.Range(560, 960), config.IsAdvanced(),
+		config.Desc("Column width", "The page's content width on wide screens."))
 )
+
+// checkStatusURL accepts https URLs (and, for images, a path on this server).
+func checkStatusURL(pathOK bool) func(string) error {
+	return func(v string) error {
+		if v == "" || pathOK && strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "//") {
+			return nil
+		}
+		u, err := url.Parse(v)
+		if err != nil || u.Scheme != "https" || u.Host == "" {
+			if pathOK {
+				return fmt.Errorf("%q is not an https:// URL or a path on this server: use https://example.com/logo.svg or /logo.svg", v)
+			}
+			return fmt.Errorf("%q is not an https:// URL: use for example https://example.com", v)
+		}
+		return nil
+	}
+}
 
 // legacyStatusEnvs is the removed setting the service choices replaced (see statuspage.Legacy).
 const legacyStatusEnvs = "statuspage.page.environments"
 
 type statusCache struct {
-	mu   sync.Mutex
-	at   time.Time
-	page *statuspage.Page
-	sel  sync.Mutex // serialises read-modify-write of the selection record
-	up   uptimeState
+	mu     sync.Mutex
+	at     time.Time
+	page   *statuspage.Page
+	out    *statusOut // page rendered, for the public handler
+	good   *statusOut // the last good rendering, served stale when a rebuild fails
+	failAt time.Time  // the last failed rebuild: wait before trying again
+	sel    sync.Mutex // serialises read-modify-write of the selection record
+	up     uptimeState
+}
+
+// statusOut is one rendering in every format the handler serves, gzipped once.
+type statusOut struct {
+	page             *statuspage.Page
+	html, htmlGz     []byte
+	json, jsonGz     []byte
+	etag, jetag, csp string
 }
 
 func (s *Server) statusCache() *statusCache { return &s.statusPage }
 
-// statusPageHandler serves the public page at statuspage.page.path; other paths pass through.
+// statusPageHandler serves the public page at statuspage.page.path (HTML,
+// ?format=json) and its font; other paths pass through, also while it is off.
 func (s *Server) statusPageHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := "/" + strings.Trim(setStatusPath.Get(s.cfg, config.Instance), "/")
-		if r.Method != http.MethodGet && r.Method != http.MethodHead || strings.TrimRight(r.URL.Path, "/") != path || path == "/" ||
+		at := strings.TrimRight(r.URL.Path, "/")
+		if r.Method != http.MethodGet && r.Method != http.MethodHead || at != path && at != path+"/cal-sans.woff2" || path == "/" ||
 			strings.HasPrefix(path, "/v1/") || !setStatusEnabled.Get(s.cfg, config.Instance) {
 			next.ServeHTTP(w, r)
 			return
 		}
-		p, err := s.cachedStatusPage(r.Context())
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		if at != path { // the headline font: public, versioned in its URL, cached for a year
+			h.Set("Content-Type", "font/woff2")
+			h.Set("Cache-Control", "public, max-age=31536000, immutable")
+			h.Set("Access-Control-Allow-Origin", "*")
+			_, _ = w.Write(statuspage.Font())
+			return
+		}
+		out, stale, err := s.statusOutput(r.Context())
 		if err != nil {
 			s.log.Error("status page", "err", err)
-			writeProblem(w, http.StatusServiceUnavailable, "status_unavailable", "Status unavailable", "The status page could not be read. Try again in a moment.")
+			retry := 15
+			h.Set("Retry-After", strconv.Itoa(retry))
+			h.Set("Cache-Control", "no-store")
+			if wantsJSON(r) {
+				writeProblem(w, http.StatusServiceUnavailable, "status_unavailable", "Status unavailable",
+					"Kild could not read its own state (the database is busy or restarting). Retry in 15 s; nothing you need to do.")
+				return
+			}
+			h.Set("Content-Type", "text/html; charset=utf-8")
+			h.Set("Content-Security-Policy", statuspage.UnavailableCSP())
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = statuspage.RenderUnavailable(w, setStatusTitle.Get(s.cfg, config.Instance), retry)
 			return
 		}
-		w.Header().Set("Cache-Control", "public, max-age=15")
-		if r.URL.Query().Get("format") == "json" || strings.Contains(r.Header.Get("Accept"), "application/json") {
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(p)
+		ttl := int(setStatusCache.Get(s.cfg, config.Instance) / time.Second)
+		if stale {
+			ttl = 0
+		}
+		h.Set("Cache-Control", fmt.Sprintf("public, max-age=%d, stale-while-revalidate=60, stale-if-error=600", ttl))
+		h.Set("Vary", "Accept, Accept-Encoding")
+		body, gz, etag, ctype := out.html, out.htmlGz, out.etag, "text/html; charset=utf-8"
+		if wantsJSON(r) {
+			body, gz, etag, ctype = out.json, out.jsonGz, out.jetag, "application/json"
+		} else {
+			h.Set("Content-Security-Policy", out.csp+frameAncestors(setStatusEmbed.Get(s.cfg, config.Instance)))
+			h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+			if !setStatusEmbed.Get(s.cfg, config.Instance) {
+				h.Set("X-Frame-Options", "DENY")
+			}
+		}
+		h.Set("ETag", etag)
+		if match := r.Header.Get("If-None-Match"); match != "" && strings.Contains(match, strings.TrimPrefix(etag, "W/")) {
+			w.WriteHeader(http.StatusNotModified)
 			return
 		}
-		var buf bytes.Buffer
-		if err := statuspage.Render(&buf, p, setStatusRefresh.Get(s.cfg, config.Instance)); err != nil {
-			s.log.Error("status page render", "err", err)
-			writeProblem(w, http.StatusInternalServerError, "internal", "Internal error", "The status page could not be drawn. It has been logged.")
+		h.Set("Content-Type", ctype)
+		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") && gz != nil {
+			h.Set("Content-Encoding", "gzip")
+			body = gz
+		}
+		h.Set("Content-Length", strconv.Itoa(len(body)))
+		if r.Method == http.MethodHead {
 			return
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(buf.Bytes())
+		_, _ = w.Write(body)
 	})
+}
+
+func wantsJSON(r *http.Request) bool {
+	return r.URL.Query().Get("format") == "json" || strings.Contains(r.Header.Get("Accept"), "application/json")
+}
+
+func frameAncestors(allow bool) string {
+	if allow {
+		return "; frame-ancestors *"
+	}
+	return "; frame-ancestors 'none'"
+}
+
+// statusOutput is the rendered page from memory; it rebuilds after
+// statuspage.page.cache_ttl. When a rebuild fails it serves the last good
+// rendering marked stale (and waits 5 s before the next try, so an outage
+// of the database is not hammered by visitors).
+func (s *Server) statusOutput(ctx context.Context) (*statusOut, bool, error) {
+	c := s.statusCache()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	fresh := c.page != nil && time.Since(c.at) < setStatusCache.Get(s.cfg, config.Instance)
+	if fresh && c.out != nil && c.out.page == c.page {
+		return c.out, false, nil
+	}
+	if !fresh {
+		if time.Since(c.failAt) < 5*time.Second && c.good != nil {
+			return s.staleOut(c.good), true, nil
+		}
+		p, err := s.buildStatusPage(ctx)
+		if err != nil {
+			c.failAt = time.Now()
+			if c.good != nil {
+				s.log.Warn("status page: serving the last good page", "err", err)
+				return s.staleOut(c.good), true, nil
+			}
+			return nil, false, err
+		}
+		c.page, c.at = p, time.Now()
+	}
+	out, err := s.renderStatus(c.page, time.Time{})
+	if err != nil {
+		return nil, false, err
+	}
+	c.out, c.good = out, out
+	return out, false, nil
+}
+
+func (s *Server) staleOut(good *statusOut) *statusOut {
+	out, err := s.renderStatus(good.page, good.page.UpdatedAt)
+	if err != nil {
+		return good
+	}
+	return out
+}
+
+func (s *Server) renderStatus(p *statuspage.Page, stale time.Time) (*statusOut, error) {
+	o := statuspage.Options{
+		Path: "/" + strings.Trim(setStatusPath.Get(s.cfg, config.Instance), "/"), Lang: setStatusLang.Get(s.cfg, config.Instance),
+		Description: setStatusDescription.Get(s.cfg, config.Instance), LogoURL: setStatusLogo.Get(s.cfg, config.Instance),
+		HomeURL: setStatusHome.Get(s.cfg, config.Instance), HomeLabel: setStatusHomeLabel.Get(s.cfg, config.Instance),
+		Accent: setStatusAccent.Get(s.cfg, config.Instance), Theme: setStatusTheme.Get(s.cfg, config.Instance), Motion: setStatusMotion.Get(s.cfg, config.Instance),
+		Uptime: setStatusUptime.Get(s.cfg, config.Instance), CollapseGroups: setStatusCollapse.Get(s.cfg, config.Instance),
+		MaxWidth: setStatusMaxWidth.Get(s.cfg, config.Instance), Refresh: setStatusRefresh.Get(s.cfg, config.Instance),
+		HistoryDays: setStatusHistory.Get(s.cfg, config.Instance), UptimeDays: setStatusUptimeDays.Get(s.cfg, config.Instance),
+		Weight: setStatusWeight.Get(s.cfg, config.Instance), PoweredBy: setStatusPoweredBy.Get(s.cfg, config.Instance),
+		Indexable: setStatusIndexable.Get(s.cfg, config.Instance), Zone: s.statusZone(), Stale: stale,
+	}
+	r, err := statuspage.Render(p, o)
+	if err != nil {
+		return nil, err
+	}
+	js, err := json.Marshal(p)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(js[:bytes.LastIndex(js, []byte(`"updatedAt"`))+1])
+	return &statusOut{page: p, html: r.HTML, htmlGz: gzipped(r.HTML), json: js, jsonGz: gzipped(js), etag: r.ETag, jetag: `W/"` + hex.EncodeToString(sum[:8]) + `"`, csp: r.CSP}, nil
+}
+
+func gzipped(b []byte) []byte {
+	var buf bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	if _, err := zw.Write(b); err != nil {
+		return nil
+	}
+	if err := zw.Close(); err != nil {
+		return nil
+	}
+	return buf.Bytes()
 }
 
 func (s *Server) cachedStatusPage(ctx context.Context) (*statuspage.Page, error) {
@@ -110,7 +300,7 @@ func (s *Server) cachedStatusPage(ctx context.Context) (*statuspage.Page, error)
 func (s *Server) dropStatusCache() {
 	c := s.statusCache()
 	c.mu.Lock()
-	c.page = nil
+	c.page, c.out = nil, nil
 	c.mu.Unlock()
 }
 

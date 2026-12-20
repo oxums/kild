@@ -54,6 +54,32 @@ How often the server records each item's state. Shorter catches briefer blips; a
 | Scopes | instance |
 | Environment | `KILD_STATUSPAGE_HISTORY_SAMPLE_INTERVAL` |
 
+### `statuspage.page.accent`
+
+**Accent colour**
+
+Links and focus rings. Dark mode uses a lighter mix of it.
+
+| | |
+|---|---|
+| Type | `color` |
+| Default | `"#2f6fd6"` |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_PAGE_ACCENT` |
+
+### `statuspage.page.allow_embed`
+
+**Allow embedding** · _advanced_
+
+Let other sites show the page in an iframe. Off blocks framing (clickjacking protection).
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `false` |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_PAGE_ALLOW_EMBED` |
+
 ### `statuspage.page.cache_ttl`
 
 **Cache** · _advanced_
@@ -68,6 +94,33 @@ How long the page reuses what it read, so heavy traffic does not reach the datab
 | Range | 0 – 600000 |
 | Scopes | instance |
 | Environment | `KILD_STATUSPAGE_PAGE_CACHE_TTL` |
+
+### `statuspage.page.collapse_groups`
+
+**Fold groups**
+
+platform: the Platform group starts folded while it is all operational; operational: every all-operational group does; never: none. A group with a problem always starts open.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"platform"` |
+| Options | `never`, `platform`, `operational` |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_PAGE_COLLAPSE_GROUPS` |
+
+### `statuspage.page.description`
+
+**Description**
+
+One line for search results and link previews (Slack, iMessage). Empty: the current verdict.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_PAGE_DESCRIPTION` |
 
 ### `statuspage.page.enabled`
 
@@ -96,6 +149,100 @@ How many days a resolved incident stays on the page.
 | Range | 0 – 365 |
 | Scopes | instance |
 | Environment | `KILD_STATUSPAGE_PAGE_HISTORY_DAYS` |
+
+### `statuspage.page.home_label`
+
+**Home link text**
+
+The words of the home link.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"Home"` |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_PAGE_HOME_LABEL` |
+
+### `statuspage.page.home_url`
+
+**Home link**
+
+An https:// link in the page's header, for example your website. Empty: none.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_PAGE_HOME_URL` |
+
+### `statuspage.page.indexable`
+
+**Let search engines index it** · _advanced_
+
+Off sends noindex, so the page stays out of search results.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `false` |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_PAGE_INDEXABLE` |
+
+### `statuspage.page.lang`
+
+**Language tag** · _advanced_
+
+The page's lang attribute (en, it, de…), for screen readers and translation.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"en"` |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_PAGE_LANG` |
+
+### `statuspage.page.logo_url`
+
+**Logo**
+
+An https:// image URL or a path on this server, shown 24 px tall before the title. Empty: none.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_PAGE_LOGO_URL` |
+
+### `statuspage.page.max_width`
+
+**Column width** · _advanced_
+
+The page's content width on wide screens.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `720` |
+| Unit | px |
+| Range | 560 – 960 |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_PAGE_MAX_WIDTH` |
+
+### `statuspage.page.motion`
+
+**Motion** · _advanced_
+
+Animations on the page. Visitors who ask their system for less motion always get reduced.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"full"` |
+| Options | `full`, `reduced`, `off` |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_PAGE_MOTION` |
 
 ### `statuspage.page.new_services`
 
@@ -140,7 +287,7 @@ Comma-separated environment names whose services the page shows by default; prot
 
 **Auto-refresh** · _advanced_
 
-The open page reloads itself this often. 0: never.
+How often an open page checks for changes and updates only what changed, without reloading. 0: never.
 
 | | |
 |---|---|
@@ -163,6 +310,33 @@ List the instance's running components (sources, builders, storage…) under Pla
 | Default | `true` |
 | Scopes | instance |
 | Environment | `KILD_STATUSPAGE_PAGE_SHOW_COMPONENTS` |
+
+### `statuspage.page.show_powered_by`
+
+**Show "Powered by Kild"**
+
+A small credit in the footer.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_PAGE_SHOW_POWERED_BY` |
+
+### `statuspage.page.theme`
+
+**Theme**
+
+Auto follows each visitor's system and shows a switch in the footer; light or dark fixes it.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"auto"` |
+| Options | `auto`, `light`, `dark` |
+| Scopes | instance |
+| Environment | `KILD_STATUSPAGE_PAGE_THEME` |
 
 ### `statuspage.page.timezone`
 

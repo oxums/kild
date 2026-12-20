@@ -147,9 +147,18 @@ func Key(kind, id string) string {
 
 // Uptime is an item's uptime over the shown window.
 type Uptime struct {
-	Days         int      `json:"days" doc:"The window: statuspage.page.uptime_days."`
-	ObservedDays int      `json:"observedDays" doc:"Days in the window with data."`
-	Percent      *float64 `json:"percent" doc:"Floored to two decimals; null with no data."`
+	Days         int              `json:"days" doc:"The window: statuspage.page.uptime_days."`
+	ObservedDays int              `json:"observedDays" doc:"Days in the window with data."`
+	Percent      *float64         `json:"percent" doc:"Floored to two decimals; null with no data."`
+	windows      map[int]*float64 // the last 60 and 30 days, for narrow screens
+}
+
+// percent is the uptime over the last w days of the window.
+func (u Uptime) percent(w int) *float64 {
+	if w >= u.Days {
+		return u.Percent
+	}
+	return u.windows[w]
 }
 
 // History is an item's day bars, oldest first.
@@ -194,5 +203,11 @@ func Window(byDate map[string]Counts, today time.Time, days int, t Thresholds) (
 	}
 	h.Days = b.String()
 	u.Percent = Percent(list, t.Weight)
+	u.windows = map[int]*float64{}
+	for _, w := range []int{60, 30} {
+		if w < days {
+			u.windows[w] = Percent(list[days-w:], t.Weight)
+		}
+	}
 	return u, h
 }

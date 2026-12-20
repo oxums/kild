@@ -1,57 +1,96 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.Lang}}" data-theme="{{.Opt.Theme}}" data-motion="{{.Opt.Motion}}" data-refresh="{{.Opt.Refresh}}" data-zone="{{.ZoneName}}" data-weight="{{printf "%g" .Opt.Weight}}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-{{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}}">{{end}}
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{.Title}}: {{.Summary}}</title>
-<style>
-:root{--bg:#fbfbfd;--card:#fff;--fg:#1d1d1f;--muted:#6e6e73;--line:rgba(0,0,0,.08);--ok:#30a46c;--warn:#f5a524;--part:#f76b15;--bad:#e5484d}
-@media (prefers-color-scheme:dark){:root{--bg:#0b0b0d;--card:#161618;--fg:#f5f5f7;--muted:#98989d;--line:rgba(255,255,255,.08)}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-main{max-width:44rem;margin:0 auto;padding:3rem 1rem 4rem}
-h1{font-size:1.15rem;font-weight:600;margin:0 0 1.25rem;letter-spacing:-.01em}
-.banner{display:flex;align-items:center;gap:.75rem;padding:1rem 1.1rem;border-radius:14px;background:var(--card);border:1px solid var(--line);box-shadow:0 1px 2px rgba(0,0,0,.04);font-weight:600;font-size:1rem}
-.dot{width:10px;height:10px;border-radius:50%;flex:none;background:var(--ok)}
-.operational .dot,.dot.operational{background:var(--ok)}
-.degraded .dot,.dot.degraded{background:var(--warn)}
-.partial_outage .dot,.dot.partial_outage{background:var(--part)}
-.major_outage .dot,.dot.major_outage{background:var(--bad)}
-.banner .dot{box-shadow:0 0 0 0 currentColor;animation:pulse 2.4s cubic-bezier(.34,1.56,.64,1) infinite}
-@keyframes pulse{0%{transform:scale(.85)}50%{transform:scale(1.15)}100%{transform:scale(.85)}}
-section{margin-top:2rem}
-h2{font-size:.75rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:0 0 .5rem}
-.list{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-.row{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.65rem 1.1rem;border-top:1px solid var(--line);animation:rise .5s cubic-bezier(.34,1.56,.64,1) both}
-.row:first-child{border-top:0}
-.state{display:flex;align-items:center;gap:.5rem;color:var(--muted);font-size:.85rem;white-space:nowrap}
-.inc{padding:1rem 1.1rem;border-top:1px solid var(--line);animation:rise .5s cubic-bezier(.34,1.56,.64,1) both}
-.inc:first-child{border-top:0}
-.inc h3{margin:0 0 .35rem;font-size:.95rem}
-.upd{margin:.35rem 0 0;color:var(--fg)}
-.upd b{text-transform:capitalize}
-.upd time,.muted{color:var(--muted);font-size:.8rem}
-.impact-critical h3,.impact-major h3{color:var(--bad)}
-.impact-minor h3{color:var(--part)}
-footer{margin-top:2.5rem;color:var(--muted);font-size:.8rem;text-align:center}
-@keyframes rise{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){*{animation:none!important}}
-</style>
+<meta name="description" content="{{if .Opt.Description}}{{.Opt.Description}}{{else}}{{.Summary}}. {{.Sub}}{{end}}">
+<meta property="og:title" content="{{.Title}}: {{.Summary}}">
+<meta property="og:description" content="{{.Sub}}">
+<meta property="og:type" content="website">
+<meta name="robots" content="{{if .Opt.Indexable}}index, follow{{else}}noindex, nofollow{{end}}">
+<meta name="color-scheme" content="{{if eq .Opt.Theme "light"}}light{{else if eq .Opt.Theme "dark"}}dark{{else}}light dark{{end}}">
+<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f0f10" media="(prefers-color-scheme: dark)">
+<link rel="icon" id="favicon" href="{{.Favicon}}">
+<link rel="preload" href="{{.FontURL}}" as="font" type="font/woff2" crossorigin>
+<link rel="alternate" type="application/json" href="?format=json" title="JSON">
+{{if .Opt.Refresh}}<noscript><meta http-equiv="refresh" content="{{.Opt.Refresh}}"></noscript>{{end}}
+<style>{{.CSS}}</style>
+<style>{{.VarsCSS}}</style>
 </head>
 <body>
-<main>
-<h1>{{.Title}}</h1>
-<div class="banner {{.Overall}}" role="status"><span class="dot" aria-hidden="true"></span>{{.Summary}}</div>
-{{if .Incidents}}<section aria-labelledby="inc"><h2 id="inc">Incidents</h2><div class="list">
-{{range .Incidents}}<article class="inc impact-{{.Impact}}"><h3>{{.Title}}{{if eq .Status "resolved"}} <span class="muted">· resolved</span>{{end}}</h3>
-{{range .Updates}}<p class="upd"><b>{{.Status}}</b> · {{.Body}} <time datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{when .At}}</time></p>{{end}}
-</article>{{end}}
-</div></section>{{end}}
-{{range .Groups}}<section><h2>{{.Name}}</h2><div class="list">
-{{range .Items}}<div class="row"><span>{{.Name}}</span><span class="state"><span class="dot {{.Health}}" aria-hidden="true"></span>{{label .Health}}</span></div>{{end}}
-</div></section>{{end}}
-<footer>Updated {{when .UpdatedAt}} · <a href="?format=json" style="color:inherit">JSON</a></footer>
+<a class="skip" href="#services">Skip to services</a>
+<svg class="sprite" aria-hidden="true">
+<symbol id="i-ok" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.8 8.2l2.1 2.1 4.3-4.6" fill="none" class="k" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-deg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.8 8h6.4" class="k" stroke-width="1.8" stroke-linecap="round"/></symbol>
+<symbol id="i-part" viewBox="0 0 16 16"><path d="M8 1.2 15.2 14H.8z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 5.6v4" class="k" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="11.8" r="1" class="kf"/></symbol>
+<symbol id="i-maj" viewBox="0 0 16 16"><path d="M5.1 1h5.8L15 5.1v5.8L10.9 15H5.1L1 10.9V5.1z" fill="currentColor"/><path d="M5.6 5.6l4.8 4.8m0-4.8-4.8 4.8" class="k" stroke-width="1.7" stroke-linecap="round"/></symbol>
+<symbol id="i-mnt" viewBox="0 0 16 16"><rect x="1" y="1" width="14" height="14" rx="4" fill="currentColor"/><path d="M10.6 4.1a2.4 2.4 0 0 0-3 3l-3 3 1.3 1.3 3-3a2.4 2.4 0 0 0 3-3l-1.4 1.4-1.2-.3-.3-1.2z" class="kf"/></symbol>
+<symbol id="i-pau" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M6.4 5.3v5.4m3.2-5.4v5.4" class="k" stroke-width="1.8" stroke-linecap="round"/></symbol>
+<symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M8 7.3v4" class="k" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="4.9" r="1" class="kf"/></symbol>
+<symbol id="i-db" viewBox="0 0 16 16"><ellipse cx="8" cy="4" rx="5" ry="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+<symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+<header class="top"><div class="col bar">
+{{if .Opt.LogoURL}}<img class="logo" src="{{.Opt.LogoURL}}" alt="" width="24" height="24">{{end}}
+<h1 class="title">{{.Title}}</h1>
+<span class="grow"></span>
+{{if .Opt.HomeURL}}<a class="home" href="{{.Opt.HomeURL}}">{{.Opt.HomeLabel}}<svg class="ic sm"><use href="#i-chev"/></svg></a>{{end}}
+</div></header>
+{{if .StaleTxt}}<p class="col stale" role="note">{{.StaleTxt}}</p>{{end}}
+<main class="col" id="main">
+<section aria-labelledby="h-now" class="now">
+<h2 id="h-now" class="vh">Current status</h2>
+{{if .BannerHref}}<a id="banner" class="banner s-{{.Overall}}" href="{{.BannerHref}}" data-rev="{{.BannerRev}}" data-h="{{.Overall}}">{{else}}<div id="banner" class="banner s-{{.Overall}}" data-rev="{{.BannerRev}}" data-h="{{.Overall}}">{{end}}
+<span class="disc">{{if eq .Overall "operational"}}<span class="halo"></span>{{end}}<svg class="ic lg"><use href="#{{if and (eq .Overall "operational") (not .Groups)}}i-info{{else}}{{icon .Overall}}{{end}}"/></svg></span>
+<span class="btxt"><span class="head">{{.Summary}}</span><span class="sub">{{.Sub}}</span></span>
+{{if .BannerHref}}</a>{{else}}</div>{{end}}
+</section>
+<section id="active" aria-labelledby="h-active" data-rev="{{range .Active}}{{.Rev}}{{end}}"{{if not .Active}} hidden{{end}}>
+<h2 id="h-active" class="sec">Active incidents</h2>
+{{range .Active}}{{template "inc" .}}{{end}}
+</section>
+<section id="services" aria-labelledby="h-svc" data-rev="{{.GroupsRev}}">
+<h2 id="h-svc" class="vh">Services</h2>
+{{range .Groups}}<details class="group" id="{{.ID}}" data-rev="{{.Rev}}"{{if .Open}} open{{end}}>
+<summary><svg class="ic sm chev"><use href="#i-chev"/></svg><h3 class="gname">{{.Name}}</h3><span class="roll s-{{.Worst}}"><svg class="ic sm"><use href="#{{icon .Worst}}"/></svg>{{.Rollup}}</span></summary>
+<div class="card rows">
+{{if $.Bars}}<div class="axis" aria-hidden="true">{{range $.Windows}}<span class="w w{{.}}">{{.}} days ago</span>{{end}}<span>Today</span></div>{{end}}
+{{range .Items}}<div class="row s-{{.Health}}" id="i-{{.Key}}" data-rev="{{.Rev}}" data-h="{{.Health}}">
+<div class="l1"><svg class="ic"><use href="#{{icon .Health}}"/></svg><span class="name">{{.Name}}</span>{{if eq .Kind "database"}}<svg class="ic sm kind" role="img" aria-label="database"><use href="#i-db"/></svg>{{end}}<span class="grow"></span>{{if $.Percent}}{{range .Percents}}<span class="pct w w{{.Window}}" title="{{.Title}}">{{.Text}}</span>{{end}}{{end}}<span class="lbl">{{label .Health}}</span></div>
+{{if and $.Bars .Bars}}<div class="strip" role="img" tabindex="0" aria-label="{{.Aria}}" data-start="{{.Start}}" data-name="{{.Name}}">{{range .Bars}}<i class="{{code .Code}}"{{if .Data}} data-s="{{.Data}}"{{end}}></i>{{end}}</div>{{end}}
+</div>
+{{end}}</div>
+</details>
+{{end}}</section>
+<p class="legend" aria-label="Legend"><span class="s-operational"><svg class="ic sm"><use href="#i-ok"/></svg>Operational</span><span class="s-degraded"><svg class="ic sm"><use href="#i-deg"/></svg>Degraded</span><span class="s-partial_outage"><svg class="ic sm"><use href="#i-part"/></svg>Partial outage</span><span class="s-major_outage"><svg class="ic sm"><use href="#i-maj"/></svg>Major outage</span><span class="s-maintenance"><svg class="ic sm"><use href="#i-mnt"/></svg>Maintenance</span><span class="s-paused"><svg class="ic sm"><use href="#i-pau"/></svg>Paused</span>{{if .Bars}}<span class="nd"><i></i>No data</span>{{end}}</p>
+{{if .Opt.HistoryDays}}<section id="past" aria-labelledby="h-past" data-rev="{{.PastRev}}">
+<h2 id="h-past" class="sec">Past incidents</h2>
+{{range .Past}}<h3 class="day"><time datetime="{{dayISO .Date}}">{{day .Date}}</time></h3>
+<div class="card">{{range .Incidents}}<details class="pinc" id="inc-{{.ID}}" data-from="{{.From}}" data-to="{{.To}}" data-title="{{.Title}}">
+<summary><svg class="ic sm chev"><use href="#i-chev"/></svg><span class="ptitle">{{.Title}}</span>{{if ne .Impact "none"}}<span class="pill s-{{health .Impact}}">{{.ImpactLabel}}</span>{{end}}<span class="took">{{.Took}}</span></summary>
+<ol class="tl">{{range .Updates}}{{template "upd" .}}{{end}}</ol>
+</details>{{end}}</div>
+{{end}}<p class="quiet">{{if .Past}}No other incidents in the last {{.Opt.HistoryDays}} {{plural .Opt.HistoryDays "day" "days"}}.{{else}}<svg class="ic sm s-operational"><use href="#i-ok"/></svg>No incidents in the last {{.Opt.HistoryDays}} {{plural .Opt.HistoryDays "day" "days"}}.{{end}}</p>
+</section>{{end}}
 </main>
+<footer class="col foot">
+<div class="checked"><span class="ring" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" class="bg"/><circle cx="8" cy="8" r="6" class="fg" pathLength="100"/></svg><svg class="ld-fill" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" opacity=".2" r="10.25" stroke-width="2.5"/><circle class="ld-fill-pie" cx="12" cy="12" pathLength="100" r="3.75" stroke-width="7.5" transform="rotate(-90 12 12)"/></svg><span class="ld-atom"><span class="ld-atom-shell"></span><span class="ld-atom-orbit o1"><span class="ld-atom-spin"><span class="ld-atom-ring"></span></span></span><span class="ld-atom-orbit o2"><span class="ld-atom-spin"><span class="ld-atom-ring"></span></span></span><span class="ld-atom-orbit o3"><span class="ld-atom-spin"><span class="ld-atom-ring"></span></span></span></span></span><span id="checked" data-at="{{.UpdatedISO}}">Checked {{.UpdatedTxt}}</span></div>
+<span id="zone">Times in {{.ZoneName}}</span>
+<span class="grow"></span>
+{{if eq .Opt.Theme "auto"}}<div class="theme" role="group" aria-label="Theme"><span class="thumb" aria-hidden="true"></span><button type="button" data-t="auto" aria-pressed="true">Auto</button><button type="button" data-t="light" aria-pressed="false">Light</button><button type="button" data-t="dark" aria-pressed="false">Dark</button></div>{{end}}
+<nav class="links" aria-label="Formats"><a href="?format=json">JSON</a>{{if .Opt.PoweredBy}}<a href="https://github.com/lu2000luk/kild" rel="noopener">Powered by Kild</a>{{end}}</nav>
+</footer>
+<p id="live" class="vh" role="status" aria-live="polite" aria-atomic="true"></p>
+<div id="tip" class="tip" aria-hidden="true"></div>
+<script>{{.JS}}</script>
 </body>
 </html>
+{{define "inc"}}<article class="inc imp-{{.Impact}}" id="inc-{{.ID}}" data-rev="{{.Rev}}" data-from="{{.From}}" data-to="{{.To}}" data-title="{{.Title}}">
+<div class="ih"><h3>{{.Title}}</h3>{{if ne .Impact "none"}}<span class="pill s-{{health .Impact}}"><svg class="ic sm"><use href="#{{impIcon .Impact}}"/></svg>{{.ImpactLabel}}</span>{{end}}</div>
+<p class="meta">Started <time datetime="{{iso .Created}}" data-f="abs">{{.CreatedTxt}}</time> · <time datetime="{{iso .Created}}" data-f="ago">{{.AgoTxt}}</time></p>
+<ol class="tl">{{range recent .Updates}}{{template "upd" .}}{{end}}</ol>
+{{with older .Updates}}<details class="more"><summary>Show {{len .}} earlier {{plural (len .) "update" "updates"}}</summary><ol class="tl">{{range .}}{{template "upd" .}}{{end}}</ol></details>{{end}}
+</article>{{end}}
+{{define "upd"}}<li class="{{if .Resolving}}done{{else if .Newest}}now{{end}}"><div class="uh"><b>{{.Label}}</b><time datetime="{{iso .At}}" data-f="abs">{{.AtTxt}}</time></div><p>{{.Body}}</p></li>{{end}}

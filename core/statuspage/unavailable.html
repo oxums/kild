@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="refresh" content="{{.Retry}}">
+<title>{{.Title}}: temporarily unavailable</title>
+<style>{{.CSS}}</style>
+</head>
+<body>
+<header class="top"><div class="col bar"><h1 class="title">{{.Title}}</h1></div></header>
+<main class="col">
+<div class="banner s-degraded"><span class="btxt"><span class="head">Status is temporarily unavailable</span><span class="sub">Kild could not read its own state (the database is busy or restarting). This page retries in {{.Retry}} s; there is nothing you need to do.</span></span></div>
+</main>
+</body>
+</html>

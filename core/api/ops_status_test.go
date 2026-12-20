@@ -1,6 +1,8 @@
 package api_test
 
 import (
+	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -104,5 +106,27 @@ func TestStatusPageServices(t *testing.T) {
 	h.client().ok("GET", "/v1/status-page", nil, &page)
 	if page.Overall != "operational" {
 		t.Fatalf("page: %+v", page)
+	}
+
+	// The HTML page: hashed CSP, no framing, an ETag that answers 304, gzip on request.
+	anon := h.client()
+	res := anon.do("GET", "/status", nil, nil, "Accept: text/html")
+	body, _ := io.ReadAll(res.Body)
+	csp, etag := res.Header.Get("Content-Security-Policy"), res.Header.Get("ETag")
+	if res.StatusCode != 200 || !strings.Contains(csp, "script-src 'sha256-") || !strings.Contains(csp, "frame-ancestors 'none'") || etag == "" || !strings.Contains(string(body), `id="banner"`) {
+		t.Fatalf("html: %d csp=%q etag=%q", res.StatusCode, csp, etag)
+	}
+	if res := anon.do("GET", "/status", nil, nil, "Accept: text/html", "If-None-Match: "+etag); res.StatusCode != 304 {
+		t.Fatalf("revalidation: %d", res.StatusCode)
+	}
+	if res := anon.do("GET", "/status?format=json", nil, nil, "Accept-Encoding: gzip"); res.Header.Get("Content-Encoding") != "gzip" || !strings.HasPrefix(res.Header.Get("Content-Type"), "application/json") {
+		t.Fatalf("gzip json: %v", res.Header)
+	}
+	if res := anon.do("GET", "/status/cal-sans.woff2", nil, nil); res.StatusCode != 200 || res.Header.Get("Content-Type") != "font/woff2" || !strings.Contains(res.Header.Get("Cache-Control"), "immutable") {
+		t.Fatalf("font: %d %v", res.StatusCode, res.Header)
+	}
+	owner.ok("PUT", "/v1/config/instance/statuspage.page.enabled", map[string]any{"value": false}, nil)
+	if res := anon.do("GET", "/status/cal-sans.woff2", nil, nil); res.Header.Get("Content-Type") == "font/woff2" {
+		t.Fatal("off: the page's paths pass through")
 	}
 }

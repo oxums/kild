@@ -1,0 +1,90 @@
+---
+title: DNS providers and automatic records
+description: Connect Cloudflare, Route 53, Hetzner, DigitalOcean or any RFC 2136 server so Kild creates and repairs your custom domains' records, gets wildcard certificates through DNS-01, and keeps automatic domains in your own zone.
+sidebar:
+  order: 13
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Without a DNS provider, adding a custom domain shows the record to create (a CNAME to the service's generated domain) and waits until public DNS answers with it. With one connected, Kild writes that record itself, checks it is visible, and the router gets the certificate.
+
+## Connect a provider
+
+Open **Settings › Domains and DNS** and pick **Connect a provider**, or run `kild components add dns/cloudflare`. Each provider says which permission is enough; **Test** lists the zones it reaches.
+
+| Provider | Component | What to give it |
+|---|---|---|
+| Cloudflare | `dns/cloudflare` | An API token with **Zone › DNS › Edit** on the zones Kild may write (and Zone › Read). |
+| Amazon Route 53 | `dns/route53` | An access key allowed `route53:ListHostedZones`, `ListResourceRecordSets` and `ChangeResourceRecordSets`. Public hosted zones only. |
+| Hetzner | `dns/hetzner` | A **Read & Write** API token of the Hetzner Cloud project that holds the zones (the old DNS Console tokens no longer work). |
+| DigitalOcean | `dns/digitalocean` | A token with the `domain:read`, `domain:create`, `domain:update` and `domain:delete` scopes. |
+| BIND, Knot, PowerDNS, others | `dns/rfc2136` | The server, the zones, and a TSIG key the server's `update-policy` allows for them (and AXFR, to list records). |
+
+Credentials are sealed like every component secret: no API answer, log line or export shows them.
+
+## Adding a custom domain
+
+When the domain's zone is connected, the domain form shows **Create the records for me**, on by default, with the exact records Kild will write before anything is written. Then three steps turn green on their own: **Records created**, **Visible in public DNS**, **Certificate issued**. Turn the switch off to keep doing it by hand (`kild dns manual shop.example.com`); Kild then leaves the records alone.
+
+Kild writes a CNAME to the service's generated domain. At a zone apex, where a CNAME is not allowed, it uses the provider's alias type (Cloudflare flattens a CNAME there) or A and AAAA records with this server's addresses: `dns.address.ipv4` and `dns.address.ipv6`, else what `server.public_url`'s host resolves to.
+
+From the command line:
+
+```sh
+kild dns zones                    # every connected zone
+kild dns plan shop.example.com    # the records, their state and the three steps
+kild dns apply shop.example.com   # write them now
+kild dns records example.com      # the whole zone, Kild's records marked
+```
+
+## Which records Kild touches
+
+Beside every name it manages, Kild writes a TXT record at `_kild.<name>` (`_kild._wildcard.apps` for `*.apps`) saying `heritage=kild` and this server's owner id. Kild changes or deletes a record only when that marker is there and names this server:
+
+- **A record Kild did not make is in the way** (a conflict): Kild leaves it and says which record it is. Delete it at the provider and Kild creates its own at the next check, or manage the domain by hand. A record that already says what Kild wants is adopted.
+- **Someone deleted Kild's record**: it is recreated and reported.
+- **Someone changed Kild's record**: the domain row shows it as drifted, with **Repair** (`kild dns repair shop.example.com`). Set `dns.drift` to `repair` to put Kild's value back on its own.
+- **You removed the domain**: Kild deletes its records and then the marker. If the provider is down, the deletion waits as a tombstone and is retried; `kild dns drift` lists it.
+
+Two Kild servers can share a zone: each keeps to its own names.
+
+<Aside type="tip">
+If two connected providers reach the same zone, Kild writes nothing there until you pick one: `kild dns use example.com <instance>`. When zones nest (`example.com` and `eu.example.com`), the longer one holds its names.
+</Aside>
+
+## Wildcards and DNS-01
+
+A wildcard custom domain (`*.shop.example.com`) needs a certificate that only the DNS-01 challenge can prove. With its zone connected, the router writes the `_acme-challenge` TXT record through the same provider, waits for it (`dns.propagation.timeout`), gets one wildcard certificate and deletes the record, also when issuance failed. Records behind Cloudflare's proxy (`dns.cloudflare.proxied`) get their certificates the same way, since the HTTP challenge would reach Cloudflare instead of this server.
+
+If the zone has CAA records that leave out Let's Encrypt (`dns.caa.issuer`), the domain shows the CAA record to add.
+
+<Aside type="note">
+DNS-01 runs in the built-in Caddy router (`n/caddy`). The nginx, Traefik and Envoy routers keep the HTTP challenge for now.
+</Aside>
+
+## Automatic domains in your own zone
+
+Generated domains are `<service>-<random>.<ui.forms.domains.base>`. Point that base at your own zone (say `apps.example.com`) and set `domains.auto.zone` to `example.com`: Kild keeps `*.apps.example.com` pointing at this server and gets one wildcard certificate for it, so a new service's domain works the moment it is generated.
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| `flags.dns` | on | The whole feature. |
+| `dns.reconcile.interval` | 15 min | How often every zone is checked (also after every applied change). |
+| `dns.drift` | report | `report` or `repair` records changed by hand. |
+| `dns.record.ttl` | 300 s | TTL of Kild's records; raised to the provider's minimum. |
+| `dns.propagation.timeout` | 10 min | How long a new record may take to show, and the DNS-01 wait. |
+| `dns.batch.max` | 100 | Records per provider call. |
+| `dns.cloudflare.proxied` | off | Write Cloudflare records proxied (orange cloud). |
+| `dns.address.ipv4`, `dns.address.ipv6` | empty | This server's public addresses for A and AAAA records. |
+| `domains.auto.zone` | empty | The zone that holds the generated domains' base. |
+| `dns.retry.max`, `dns.failing.after` | 15 min, 3 | Backoff of a failing provider, and when admins hear about it. |
+
+## When something goes wrong
+
+- **"Kild cannot work out this domain's records"** at a zone apex: the provider has no alias type and Kild does not know this server's address. Set it: `kild config set dns.address.ipv4 203.0.113.7`.
+- **Permission denied**: the message names the permission the token lacks; give it and press Test.
+- **Rate limited**: Kild waits as long as the provider asks (Retry-After) and tries again; the domain shows when.
+- **TSIG BADTIME** (RFC 2136): this server's clock is off by more than the key's fudge. Sync it: `timedatectl set-ntp true`.

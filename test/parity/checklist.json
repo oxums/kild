@@ -1646,6 +1646,16 @@
       "status": "active",
       "issue": "P3b wave 3",
       "go": "TestSecretRotation"
+    },
+    {
+      "id": "dns.domain-ready",
+      "title": "DNS providers: the dev instance's fake provider lists its zone, a custom domain in it is planned with the exact CNAME and ownership marker before anything is written, applying makes Kild create them, the zone marks them as Kild's, and removing the domain deletes them",
+      "row": "Private networks, automatic domains",
+      "phase": "P3",
+      "area": "router",
+      "status": "active",
+      "issue": "P3b wave 3",
+      "go": "TestDNSDomainReady"
     }
   ]
 }

@@ -109,6 +109,7 @@ Take the next free number at the moment of writing for decisions (D219 is the ne
 | | 29 `waf_json` | `waf` |
 | `ingress.v1 AccessLogEntry` | 17 `referer` | `analytics` |
 | | 18 `country`, 19 `gate` (what the gate did: `rate_limited`, `challenged`, `cleared`, `denied`, `waf`) | `gate` |
+| `ingress.v1 TlsPolicy` | 6 `dns_component`, 7 `dns_config_json`, 8 `dns_wildcards`, 9 `dns_propagation_timeout_ms` | `dns` |
 | `builder.v1 BuildResult` | 14 `base_images` | `scan` |
 | `buildcache.v1` | rpcs `BlobGet`, `BlobPut`, `BlobStat`, `BlobDelete` | `toolcache` |
 | New contracts | `proto/kild/dns/v1`, `chat/v1`, `queue/v1`, `kv/v1`; `component.Supported` gains `dns`, `chat`, `queue`, `kv` | `dns`, `chat`, `queues`, `kv` |

@@ -74,12 +74,15 @@
   border-radius: var(--radius-lg);
   outline: none;
 }
-.k-node-shell[data-selected],
-.k-node-shell[data-dragging] {
+/* Notes sit under services; a selected service above the rest; whatever is dragged on top of all. */
+.k-node-shell:not([aria-roledescription="note"]) {
   z-index: 1;
 }
-.k-node-shell[data-dragging] {
+.k-node-shell[data-selected]:not([aria-roledescription="note"]) {
   z-index: 2;
+}
+.k-node-shell[data-dragging] {
+  z-index: 3;
   cursor: grabbing;
 }
 .k-node-shell:focus-visible .k-node {

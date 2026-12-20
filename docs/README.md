@@ -36,6 +36,7 @@ This folder is the plan. Nothing here is built yet.
 | [19-p0-build.md](19-p0-build.md) | How the P0 build is split between agents, and the interfaces fixed first |
 | [20-service-settings.md](20-service-settings.md) | Every field of a service's Settings tab, its schema hints, and what enforces it |
 | [18-ui-design.md](18-ui-design.md) | The owner's dashboard design: top bar, canvas, nodes, wires, context menus, service panel, icon picker |
+| [30-p3b-build.md](30-p3b-build.md) | The P3b second wave: audit of what exists, owner questions, shared seams, waves and one builder brief per package with its research and edge cases |
 
 ## Conventions
 

@@ -402,7 +402,9 @@ function Progress({ s, reconnecting }: { s: UpdateStatus; reconnecting: boolean 
       <span className="flex h-4 items-center gap-1.5 truncate font-mono text-2xs text-fg-subtle">
         {reconnecting ? (
           <>
-            <SpinnerAtom size={11} /> The server is restarting on the new version
+            <SpinnerAtom size={11} className="shrink-0" />
+            {/* Trimmed to cap height so the mono text centres on the spinner (the font sits high in its line box). */}
+            <span className="truncate [text-box:trim-both_cap_alphabetic]">The server is restarting on the new version</span>
           </>
         ) : (
           (last?.msg ?? (s.pending ? `Handed to ${s.dashboard.unit ?? "the updater"}…` : ""))

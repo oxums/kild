@@ -282,6 +282,15 @@ type WriteOptions struct {
 	Max       int64 // refuse more than this many bytes in total (offset included)
 }
 
+// sendErr keeps the component's answer: a Send that hits io.EOF means the
+// component already replied, and CloseAndReceive holds why (connect-go docs).
+func sendErr(send, closeErr error) error {
+	if closeErr != nil && errors.Is(send, io.EOF) {
+		return closeErr
+	}
+	return errors.Join(send, closeErr)
+}
+
 // ErrTooLarge is returned when a write passes WriteOptions.Max.
 var ErrTooLarge = errors.New("too large")
 
@@ -293,7 +302,7 @@ func (t *Target) Write(ctx context.Context, p string, r io.Reader, o WriteOption
 	if err := s.Send(&filesv1.WriteFileRequest{Msg: &filesv1.WriteFileRequest_Start{Start: &filesv1.WriteStart{
 		Target: t.ID, Path: p, Mode: o.Mode, Exclusive: o.Exclusive, Truncate: o.Offset == 0, Offset: o.Offset}}}); err != nil {
 		_, rerr := s.CloseAndReceive()
-		return nil, Err(errors.Join(err, rerr))
+		return nil, Err(sendErr(err, rerr))
 	}
 	buf := make([]byte, 64<<10)
 	total := o.Offset
@@ -308,7 +317,7 @@ func (t *Target) Write(ctx context.Context, p string, r io.Reader, o WriteOption
 			}
 			if err := s.Send(&filesv1.WriteFileRequest{Msg: &filesv1.WriteFileRequest_Data{Data: append([]byte(nil), buf[:n]...)}}); err != nil {
 				_, cerr := s.CloseAndReceive()
-				return nil, Err(errors.Join(err, cerr))
+				return nil, Err(sendErr(err, cerr))
 			}
 		}
 		if errors.Is(rerr, io.EOF) {

@@ -100,7 +100,9 @@ type accessLine struct {
 	Upstream   string  `json:"kild_upstream"`
 	UpstreamMs any     `json:"kild_upstream_ms"` // a number, or "" when nothing was proxied
 	Trace      string  `json:"kild_trace"`
-	Rule       string  `json:"kild_rule"` // the router rule that decided (rules.go)
+	Rule       string  `json:"kild_rule"`    // the router rule that decided (rules.go)
+	Country    string  `json:"kild_country"` // gate.go
+	Gate       string  `json:"kild_gate"`    // what the gate did (gate.go)
 }
 
 // parseAccess maps one Caddy access-log line to the fixed schema.
@@ -112,7 +114,7 @@ func (r *router) parseAccess(line []byte) *ingressv1.AccessLogEntry {
 	e := &ingressv1.AccessLogEntry{
 		TimeMs: int64(a.TS * 1000), RouteId: a.Route, Method: a.Request.Method, Host: a.Request.Host, Path: a.Request.URI,
 		Status: a.Status, BytesIn: a.BytesRead, BytesOut: a.Size, DurationMs: uint32(a.Duration * 1000), RemoteAddr: a.Request.RemoteIP,
-		TraceId: traceID(a.Trace), RuleId: a.Rule,
+		TraceId: traceID(a.Trace), RuleId: a.Rule, Country: a.Country, Gate: a.Gate,
 	}
 	if ua := a.Request.Headers["User-Agent"]; len(ua) > 0 {
 		e.UserAgent = ua[0]

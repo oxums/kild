@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -131,6 +132,35 @@ func init() {
 			t.Must(err, "Validate")
 			if errs := res.Msg.Diagnostics.GetErrors(); len(errs) == 0 || errs[0].Path != "/httpRoutes/0/rulesJson" {
 				t.Errorf("an invalid regular expression should fail at /httpRoutes/0/rulesJson, got %v", errs)
+			}
+		}},
+		Scenario{Name: "router-gate", Description: "a router that runs the edge gate (D197) accepts rate_limit and challenge rules with a gate config, points at a malformed gate config, and declares both actions", Run: func(t *T) {
+			c := ingressClient(t)
+			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&ingressv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			if !caps.Msg.Capabilities.GetGate() {
+				t.Skipf("no edge gate")
+			}
+			for _, a := range []string{"rate_limit", "challenge"} {
+				if !slices.Contains(caps.Msg.Capabilities.GetRuleActions(), a) {
+					t.Errorf("a router with the gate must declare the %s action", a)
+				}
+			}
+			good := ingressRoute("gate")
+			good.RulesJson = `[{"id":"rl","then":{"type":"rate_limit","rate":100,"per":"minute","burst":20}},{"id":"ch","when":{"field":"path","op":"prefix","value":"/app"},"then":{"type":"challenge","mode":"auto"}}]`
+			good.GateJson = `{"v":1,"resource":"res_gate","keys":[{"id":"k1","secret":"c2VjcmV0LXNlY3JldC1zZWNyZXQtc2VjcmV0LTEyMzQ="}],"reserved":"/.kild","core":"127.0.0.1:9","clearance":3600}`
+			good.MaxBodyBytes = 1 << 20
+			res, err := c.Validate(t.Context(), connect.NewRequest(&ingressv1.ValidateRequest{Snapshot: &ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{good}}}))
+			t.Must(err, "Validate")
+			for _, e := range res.Msg.Diagnostics.GetErrors() {
+				t.Errorf("valid gate route rejected at %q: %s", e.Path, e.Message)
+			}
+			bad := ingressRoute("gate")
+			bad.GateJson = `{"v":1,`
+			res, err = c.Validate(t.Context(), connect.NewRequest(&ingressv1.ValidateRequest{Snapshot: &ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{bad}}}))
+			t.Must(err, "Validate")
+			if errs := res.Msg.Diagnostics.GetErrors(); len(errs) == 0 || errs[0].Path != "/httpRoutes/0/gateJson" {
+				t.Errorf("a malformed gate config should fail at /httpRoutes/0/gateJson, got %v", errs)
 			}
 		}},
 		Scenario{Name: "maintenance-team-bypass", Description: "a router that declares team bypass (D66) accepts a maintenance bypass secret and points at a malformed one", Run: func(t *T) {

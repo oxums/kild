@@ -32,6 +32,7 @@ import (
 	"connectrpc.com/connect"
 
 	rules "github.com/lu2000luk/kild/core/router"
+	"github.com/lu2000luk/kild/core/router/gate"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
@@ -147,7 +148,7 @@ type Router struct {
 
 // New makes the component for a flavor.
 func New(f *Flavor, env *sdk.Env) (*Router, error) {
-	r := &Router{f: f, env: env, dec: &responder{}, proc: &proc{log: env.Logger}, stop: make(chan struct{})}
+	r := &Router{f: f, env: env, dec: &responder{flavor: f.Router}, proc: &proc{log: env.Logger}, stop: make(chan struct{})}
 	r.certs = newCerts(filepath.Join(r.stateDir(), "certs"), env.Logger, func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
@@ -263,11 +264,12 @@ func (r *Router) close() {
 // ---- Driver ----
 
 func (r *Router) Capabilities() *ingressv1.Capabilities {
+	fields, actions := gateCaps(r.f)
 	return &ingressv1.Capabilities{
 		Role:          ingressv1.Role_ROLE_ROUTER,
 		TlsModes:      []ingressv1.TlsMode{ingressv1.TlsMode_TLS_MODE_AUTO, ingressv1.TlsMode_TLS_MODE_PROVIDED, ingressv1.TlsMode_TLS_MODE_OFF},
 		WildcardHosts: true, Websockets: true, StickySessions: true, AccessLogs: r.cfg.Get().AccessLogs,
-		RuleFields: r.f.Fields, RuleActions: r.f.Actions, MaintenanceTeamBypass: true,
+		RuleFields: fields, RuleActions: actions, MaintenanceTeamBypass: true, Gate: true, // the edge gate runs in the decision service (gate.go)
 	}
 }
 
@@ -284,7 +286,8 @@ func (r *Router) Check(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 		}
 		rs, err := rules.Parse([]byte(rt.RulesJson))
 		if err == nil {
-			err = rules.Validate(rs, rules.Limits{}, rules.Caps{Fields: r.f.Fields, Actions: r.f.Actions}, nil)
+			fields, actions := gateCaps(r.f)
+			err = rules.Validate(rs, rules.Limits{}, rules.Caps{Fields: fields, Actions: actions}, nil)
 		}
 		if err != nil {
 			bad(p+"/rulesJson", "rules", "router rules: "+err.Error())
@@ -292,6 +295,9 @@ func (r *Router) Check(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 			if msg := r.f.CheckRules(rs, s); msg != "" {
 				bad(p+"/rulesJson", "rules", msg)
 			}
+		}
+		if _, err := gate.Parse(rt.GateJson); err != nil { // the edge gate (gate.go)
+			bad(p+"/gateJson", "gate", err.Error())
 		}
 		if sec := rt.GetMaintenance().GetBypassSecret(); sec != "" && !rules.ValidBypassSecret(sec) {
 			bad(p+"/maintenance/bypassSecret", "format", "the team-bypass secret must be 22-128 characters of A-Z a-z 0-9 - _ (the core makes these; switch maintenance off and on to get a new one)")

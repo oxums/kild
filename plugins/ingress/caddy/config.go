@@ -119,13 +119,19 @@ func (c *Config) route(rt *ingressv1.HttpRoute) obj {
 	if rt.ExposureToken != "" { // before the rules: kild-exposure-strip removes the token
 		handle = append(handle, visitorHandler(rt.ExposureToken))
 	}
+	if g := gatePre(rt); g != nil { // body limit, client address, country, the reserved path (gate.go)
+		handle = append(handle, g)
+	}
 	if m := maintenanceHandler(rt); m != nil {
 		handle = append(handle, m)
 	}
 	if rs, err := routeRules(rt); err == nil && len(rs) > 0 { // invalid rules are reported by Validate and left out
-		if rr := ruleRoutes(rs); len(rr) > 0 {
+		if rr := ruleRoutes(rs, rt); len(rr) > 0 {
 			handle = append(handle, obj{"handler": "subroute", "routes": rr})
 		}
+	}
+	if g := gateChecks(rt); g != nil { // the WAF and access checks, after the rules (D197)
+		handle = append(handle, g)
 	}
 	if len(rt.ResponseHeaders) > 0 {
 		set := obj{}

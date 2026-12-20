@@ -19,10 +19,12 @@ import (
 // wrote is escaped for Caddy's replacer (\{ \}) so it can never read
 // placeholders (a body echoing {http.request.header.Cookie}).
 
-// ruleFields and ruleActions are what n/caddy compiles (no GeoIP: country is P3b).
+// ruleFields and ruleActions are what n/caddy compiles. country, rate_limit
+// and challenge run through the edge gate (gate.go): the core gives a route
+// that uses them a gate config.
 var (
-	ruleFields  = []string{"path", "host", "method", "query", "header", "cookie", "ip", "user_agent"}
-	ruleActions = []string{"block", "redirect", "respond", "rewrite", "headers", "cache", "route"}
+	ruleFields  = []string{"path", "host", "method", "query", "header", "cookie", "ip", "country", "user_agent"}
+	ruleActions = []string{"block", "redirect", "respond", "rewrite", "headers", "cache", "route", "rate_limit", "challenge"}
 )
 
 const ruleVar = "kild_service" // set by route actions, read by the proxy step
@@ -79,6 +81,8 @@ func placeholder(c rules.Cond) string {
 		return "{http.request.header.User-Agent}"
 	case "ip":
 		return "{http.vars.client_ip}"
+	case "country":
+		return "{http.vars." + countryVar + "}" // set by the gate's pre handler; "" when unknown
 	}
 	return `""`
 }
@@ -97,8 +101,6 @@ func celCond(c rules.Cond) string {
 			parts[i] = celCond(s)
 		}
 		e = "(" + strings.Join(parts, op) + ")"
-	case c.Field == "country":
-		e = "false" // not in ruleFields; staging refuses it for this router
 	default:
 		ph := placeholder(c)
 		switch c.Op {
@@ -196,7 +198,7 @@ func textResponse(status int, body string, headers obj) obj {
 }
 
 // ruleRoutes compiles a route's rules into Caddy routes for one subroute.
-func ruleRoutes(rs []rules.Rule) []any {
+func ruleRoutes(rs []rules.Rule, rt *ingressv1.HttpRoute) []any {
 	var out []any
 	for _, r := range rs {
 		if r.Disabled {
@@ -238,6 +240,11 @@ func ruleRoutes(rs []rules.Rule) []any {
 			handle = append(handle, obj{"handler": "headers", "response": obj{"set": obj{"Cache-Control": []string{a.Cache.CacheControl()}}, "deferred": true}})
 		case "route":
 			handle = append(handle, obj{"handler": "vars", ruleVar: a.Service})
+		case "rate_limit", "challenge":
+			if rt.GateJson == "" {
+				continue // the core gives every route with a gate action a gate config; without one it carries on
+			}
+			handle = append(handle, gateRule(rt, r))
 		default:
 			continue
 		}

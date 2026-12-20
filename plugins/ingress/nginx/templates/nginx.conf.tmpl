@@ -118,6 +118,9 @@ http {
 {{- end}}
 {{- define "location"}}{{$r := .R}}
       set $kild_route {{nq $r.ID}};
+{{- if $r.MaxBodyBytes}}
+      client_max_body_size {{$r.MaxBodyBytes}};
+{{- end}}
 {{- if $r.RedirectTo}}
       return 308 {{nqv $r.RedirectTo "$request_uri"}};
 {{- else if not $r.Upstreams}}

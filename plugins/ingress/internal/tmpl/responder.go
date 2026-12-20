@@ -43,8 +43,9 @@ type table struct {
 }
 
 type responder struct {
-	table atomic.Pointer[table]
-	certs *certs
+	table  atomic.Pointer[table]
+	certs  *certs
+	flavor string // nginx, traefik or envoy: how the client address arrives (gate.go)
 }
 
 func (d *responder) set(s *ingressv1.RouteSnapshot, m Model) {
@@ -105,8 +106,10 @@ func (d *responder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.decide(w, r, r.URL.Query().Get("router"), r.URL.Path == "/render")
 	case r.URL.Path == "/healthz":
 		w.WriteHeader(http.StatusNoContent)
-	default: // a route with no endpoints is sent here
-		d.noEndpoints(w, r)
+	default: // a route with no endpoints is sent here, and the gate's reserved path
+		if !d.reserved(w, r) {
+			d.noEndpoints(w, r)
+		}
 	}
 }
 
@@ -215,6 +218,13 @@ func (d *responder) decide(w http.ResponseWriter, r *http.Request, router string
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(body))
 	}
+	var gateFn rules.GateFunc
+	country := ""
+	if ri.rt.GateJson != "" { // the edge gate (gate.go): the address it trusts, the country
+		ip = trustedIP(d.flavor, r)
+		country = edgeGate.Country(ri.rt.GateJson, ip)
+		gateFn = edgeGate.Func(ri.rt.Id, ri.rt.GateJson, router == "nginx" && render)
+	}
 	if m := ri.rt.GetMaintenance(); m.GetActive() {
 		if bypassed, redirect := maintenanceBypass(m, r, u, ip, proto); redirect != nil {
 			answer(http.StatusFound, redirect, "", "maintenance")
@@ -235,13 +245,20 @@ func (d *responder) decide(w http.ResponseWriter, r *http.Request, router string
 			return
 		}
 	}
-	res, err := rules.Evaluate(ri.rules, rules.Request{Method: method, URL: proto + "://" + host + uri, Headers: headers, IP: ip})
+	res, err := rules.EvaluateGate(ri.rules, rules.Request{Method: method, URL: proto + "://" + host + uri, Headers: headers, IP: ip, Country: country}, gateFn)
 	if err != nil {
 		http.Error(w, "Kild: "+err.Error(), http.StatusBadRequest)
 		return
 	}
+	if res.DecidedBy == "" && ri.rt.GateJson != "" { // the later checks: waf, access
+		g := rules.GateRequest{Method: method, Host: host, Path: u.EscapedPath(), Query: u.RawQuery, IP: ip, Country: country, Header: r.Header}
+		if a := edgeGate.Checks(ri.rt.Id, ri.rt.GateJson, g, country); a != nil && a.Status != 0 {
+			res.Outcome, res.DecidedBy, res.Status, res.Body, res.Location = "gate", "gate", a.Status, a.Body, a.Location
+			res.ResponseHeaders = a.Headers
+		}
+	}
 	switch res.Outcome {
-	case "block", "respond", "redirect":
+	case "block", "respond", "redirect", "rate_limit", "challenge", "gate":
 		h := http.Header{}
 		for k, v := range res.ResponseHeaders {
 			if v != "" {

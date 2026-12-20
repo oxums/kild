@@ -55,6 +55,7 @@ type Route struct {
 	RespHeaders    []string // response headers it may set
 	SetRequest     map[string]string
 	SetResponse    map[string]string
+	MaxBodyBytes   uint64 // the largest request body (nginx client_max_body_size); 0: none of Kild's own
 }
 
 // Upstream is one endpoint.
@@ -157,7 +158,8 @@ func build(s *ingressv1.RouteSnapshot, base Model, certFor func(rt *ingressv1.Ht
 		r := &Route{ID: rt.Id, Name: ident("r_", rt.Id), Hosts: rt.Hosts, Prefix: "/" + strings.Trim(rt.PathPrefix, "/"),
 			Upstreams: upstreams(rt.Endpoints), TLS: tlsOn(rt), RedirectTo: strings.TrimSuffix(rt.RedirectTo, "/"), Websockets: rt.Websockets, Sticky: rt.Sticky,
 			TimeoutSeconds: int((rt.TimeoutMs + 999) / 1000), Auth: len(rs) > 0 || rt.GetMaintenance().GetActive(),
-			ReqHeaders: req, RespHeaders: resp, SetRequest: rt.RequestHeaders, SetResponse: rt.ResponseHeaders}
+			ReqHeaders: req, RespHeaders: resp, SetRequest: rt.RequestHeaders, SetResponse: rt.ResponseHeaders, MaxBodyBytes: rt.MaxBodyBytes}
+		r.Auth = r.Auth || rt.GateJson != "" // the edge gate runs in the decision service (gate.go)
 		ids := make([]string, 0, len(rt.RuleTargets))
 		for id := range rt.RuleTargets {
 			ids = append(ids, id)
@@ -187,6 +189,7 @@ func build(s *ingressv1.RouteSnapshot, base Model, certFor func(rt *ingressv1.Ht
 			sv.Locations = append(sv.Locations, r)
 		}
 	}
+	addReserved(s, m.Routes, servers) // the gate's reserved path, once per gated host (gate.go)
 	for _, sv := range servers {
 		if key := fmt.Sprint(false, sv.Host); sv.TLS && servers[key] == nil && hasSuffix(sv.Host, m.PlainSuffixes) {
 			servers[key] = &Server{Host: sv.Host, Locations: slices.Clone(sv.Locations)}

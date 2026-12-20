@@ -25,6 +25,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	rules "github.com/lu2000luk/kild/core/router"
+	"github.com/lu2000luk/kild/core/router/gate"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
@@ -253,6 +254,8 @@ func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 			bad(p+"/rulesJson", "rules", err.Error())
 		} else if err := rules.Validate(rs, rules.Limits{}, rules.Caps{}, nil); err != nil {
 			bad(p+"/rulesJson", "rules", "router rules: "+err.Error())
+		} else if _, err := gate.Parse(rt.GateJson); err != nil {
+			bad(p+"/gateJson", "gate", err.Error())
 		}
 		if sec := rt.GetMaintenance().GetBypassSecret(); sec != "" && !rules.ValidBypassSecret(sec) {
 			bad(p+"/maintenance/bypassSecret", "format", "the team-bypass secret must be 22-128 characters of A-Z a-z 0-9 - _")
@@ -345,7 +348,7 @@ func (r *router) GetCapabilities(context.Context, *connect.Request[ingressv1.Get
 		Role:          ingressv1.Role_ROLE_ROUTER,
 		TlsModes:      []ingressv1.TlsMode{ingressv1.TlsMode_TLS_MODE_AUTO, ingressv1.TlsMode_TLS_MODE_ON_DEMAND, ingressv1.TlsMode_TLS_MODE_PROVIDED, ingressv1.TlsMode_TLS_MODE_OFF},
 		WildcardHosts: true, Websockets: true, StickySessions: true, L4Tcp: true, L4Udp: true, AccessLogs: true, RateLimits: true,
-		RuleFields: rules.Fields, RuleActions: rules.Actions, CustomPages: true, MaintenanceTeamBypass: true,
+		RuleFields: rules.Fields, RuleActions: rules.Actions, CustomPages: true, MaintenanceTeamBypass: true, Gate: true,
 	}}), nil
 }
 
@@ -421,6 +424,9 @@ func (r *router) WatchStatus(ctx context.Context, _ *connect.Request[ingressv1.W
 
 // ---- access logs ----
 
+// edgeGate keeps the fake router's rate-limit counters, as a real one does (D197).
+var edgeGate = gate.New()
+
 var (
 	paths   = []string{"/", "/api/users", "/api/orders", "/api/orders/42", "/healthz", "/static/app.js", "/login", "/api/search?q=kild", "/favicon.ico"}
 	methods = []string{"GET", "GET", "GET", "GET", "GET", "POST", "PUT", "DELETE"}
@@ -492,10 +498,18 @@ func (r *router) entry(now time.Time) *ingressv1.AccessLogEntry {
 		return answered()
 	}
 	if rs, err := rules.Parse([]byte(rt.RulesJson)); err == nil && len(rs) > 0 {
-		if res, err := rules.Evaluate(rs, rules.Request{Method: e.Method, URL: "http://" + host + e.Path, IP: e.RemoteAddr,
-			Headers: map[string]string{"User-Agent": e.UserAgent}}); err == nil && res.DecidedBy != "" {
-			e.Status, e.RuleId, e.DurationMs = uint32(res.Status), res.DecidedBy, 1
-			return answered()
+		var gf rules.GateFunc
+		if rt.GateJson != "" { // the edge gate as a real router runs it (D197)
+			gf = edgeGate.Func(rt.Id, rt.GateJson, false)
+			e.Country = edgeGate.Country(rt.GateJson, e.RemoteAddr)
+		}
+		if res, err := rules.EvaluateGate(rs, rules.Request{Method: e.Method, URL: "http://" + host + e.Path, IP: e.RemoteAddr, Country: e.Country,
+			Headers: map[string]string{"User-Agent": e.UserAgent}}, gf); err == nil {
+			e.Gate = res.Gate
+			if res.DecidedBy != "" {
+				e.Status, e.RuleId, e.DurationMs = uint32(res.Status), res.DecidedBy, 1
+				return answered()
+			}
 		}
 	}
 	switch {

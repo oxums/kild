@@ -2685,6 +2685,18 @@ export type Cond = {
     values?: Array<string> | null;
 };
 
+export type Config = {
+    buildCommand?: string;
+    buildImage?: string;
+    cleanUrls?: boolean;
+    installCommand?: string;
+    notFound?: string;
+    outputDirectory?: string;
+    proxy?: Array<Proxy> | null;
+    rootDirectory?: string;
+    spa?: boolean;
+};
+
 export type ConfigInBody = {
     /**
      * The new config. Secrets left out keep their stored value; null clears one.
@@ -3642,6 +3654,19 @@ export type DetectInBody = {
     rootDirectory?: string;
 };
 
+export type DetectInBody1 = {
+    branch?: string;
+    /**
+     * The project the site goes in (you need edit rights on it).
+     */
+    projectId: string;
+    /**
+     * github.com/owner/name or a clone URL.
+     */
+    repo: string;
+    rootDirectory?: string;
+};
+
 export type DetectResult = {
     attempts: Array<Attempt> | null;
     /**
@@ -4083,6 +4108,18 @@ export type EmptyInBody = {
      * The bucket's name (or S3 name), typed to confirm.
      */
     confirm: string;
+};
+
+export type Entry = {
+    /**
+     * The file's SHA-256, lower-case hex.
+     */
+    hash: string;
+    /**
+     * Slash-separated, relative to the site's root: index.html, assets/app.3f2a.js.
+     */
+    path: string;
+    size: number;
 };
 
 export type EnvImportInBody = {
@@ -5207,6 +5244,12 @@ export type FunctionsFile = {
     path: string;
 };
 
+export type FunctionsLimits = {
+    concurrency?: number;
+    memoryMb?: number;
+    timeoutMs?: number;
+};
+
 export type FunctionsSource = {
     /**
      * git, build: a push to the branch redeploys the function (default true). git sources redeploy only when the push changes the path.
@@ -5805,6 +5848,17 @@ export type HeaderOp = {
     where?: 'request' | 'response';
 };
 
+export type HeaderRule = {
+    detach?: Array<string> | null;
+    host?: string;
+    line: number;
+    path: string;
+    set?: Array<[
+        string,
+        string
+    ] | null> | null;
+};
+
 export type HealthResponse = {
     status: string;
     version: string;
@@ -6298,7 +6352,7 @@ export type IaCResource = {
      */
     group?: string;
     icon?: Icon;
-    kind: 'service' | 'function' | 'database' | 'bucket' | 'volume' | 'sandbox' | 'cron';
+    kind: 'service' | 'function' | 'database' | 'bucket' | 'volume' | 'sandbox' | 'cron' | 'static' | 'queue';
     /**
      * Display name. Default: the key.
      */
@@ -6976,9 +7030,18 @@ export type Limit = {
 };
 
 export type Limits = {
-    concurrency?: number;
-    memoryMb?: number;
-    timeoutMs?: number;
+    /**
+     * static.file.max_bytes
+     */
+    fileBytes: number;
+    /**
+     * static.files.max
+     */
+    files: number;
+    /**
+     * static.site.max_bytes
+     */
+    siteBytes: number;
 };
 
 export type ListBucketKeysResponse = {
@@ -7760,7 +7823,7 @@ export type NewServiceInput = {
      */
     hostname?: string;
     icon?: Icon;
-    kind: 'service' | 'function' | 'database' | 'bucket' | 'volume' | 'sandbox' | 'cron';
+    kind: 'service' | 'function' | 'database' | 'bucket' | 'volume' | 'sandbox' | 'cron' | 'static' | 'queue';
     name: string;
     position?: Position;
     source?: SourceView;
@@ -8857,6 +8920,17 @@ export type ProviderView = {
     unreachable: boolean;
 };
 
+export type Proxy = {
+    /**
+     * A path or a prefix ending in *: /api*.
+     */
+    path: string;
+    /**
+     * The resource id of a service or function in the same environment.
+     */
+    service: string;
+};
+
 export type PruneInBody = {
     /**
      * Only this build cache instance.
@@ -9686,6 +9760,18 @@ export type RecoveryKeyView = {
     text: string;
 };
 
+export type Redirect = {
+    force?: boolean;
+    from: string;
+    host?: string;
+    line: number;
+    query?: {
+        [key: string]: string;
+    };
+    status: number;
+    to: string;
+};
+
 export type RedriveInBody = {
     /**
      * Dead messages to deliver again; empty: all of them.
@@ -10321,6 +10407,13 @@ export type RevokeOtherSessionsResponse = {
 };
 
 export type RollbackInBody = {
+    /**
+     * A kept deployment of the site (canRollback in GET /v1/static/{id}).
+     */
+    deployment: string;
+};
+
+export type RollbackInBody1 = {
     /**
      * Must be true. Without it the answer is 428 with what would happen.
      */
@@ -11955,6 +12048,18 @@ export type SeriesView = {
     ] | null> | null;
 };
 
+export type ServeStatus = {
+    addr: string;
+    pid?: number;
+    /**
+     * Why it is not running, and how to fix it.
+     */
+    reason?: string;
+    running: boolean;
+    since: string;
+    version?: string;
+};
+
 export type ServiceUsage = {
     environmentId: string;
     resourceId: string;
@@ -12471,7 +12576,7 @@ export type Spec = {
      * f/oci: the image to run.
      */
     image?: string;
-    limits?: Limits;
+    limits?: FunctionsLimits;
     /**
      * Set by Kild on a deployment's copy of the spec: where its fetched files came from. Ignored when saving.
      */
@@ -12591,6 +12696,17 @@ export type StagedTemplate = {
     plan: TemplatePlan;
 };
 
+export type StartInBody = {
+    /**
+     * Every file of the site: path, SHA-256 and size.
+     */
+    files: Array<Entry> | null;
+    /**
+     * The deployment's title (default: Upload by <you>).
+     */
+    message?: string;
+};
+
 export type StartOutBody = {
     /**
      * Open it in the browser; the forge sends the admin back to this server.
@@ -12623,6 +12739,145 @@ export type State = {
     step: string;
     to?: string;
     updatedAt: string;
+};
+
+export type StaticCommitView = {
+    deployment: DeploymentView;
+    /**
+     * Files left out (dot files, case clashes).
+     */
+    warnings?: Array<Warning> | null;
+};
+
+export type StaticDeployView = {
+    branch?: string;
+    /**
+     * Who started it.
+     */
+    by?: string;
+    bytes: number;
+    /**
+     * Kept, not live, and went live once.
+     */
+    canRollback: boolean;
+    commit?: string;
+    createdAt: string;
+    deploymentId: string;
+    files: number;
+    /**
+     * Its files are kept (static.deployments.keep), so it can be rolled back to.
+     */
+    kept: boolean;
+    /**
+     * Its files are what the site serves now.
+     */
+    live: boolean;
+    message?: string;
+    /**
+     * Where its files came from.
+     */
+    origin?: 'upload' | 'build' | '';
+    state: string;
+    title: string;
+};
+
+export type StaticDetected = {
+    buildCommand?: string;
+    /**
+     * As the builder names it: vite, astro, next…; empty when none was found.
+     */
+    framework?: string;
+    /**
+     * Empty: Kild picks the package manager from the lock file.
+     */
+    installCommand?: string;
+    /**
+     * What to check before the first deploy.
+     */
+    notes?: Array<string> | null;
+    outputDirectory: string;
+};
+
+export type StaticFileView = {
+    /**
+     * The site ships a .br copy.
+     */
+    brotli?: boolean;
+    /**
+     * Served gzip-compressed to browsers that accept it.
+     */
+    gzip?: boolean;
+    hash: string;
+    /**
+     * A hashed name: cached by browsers for static.cache.assets.
+     */
+    immutable?: boolean;
+    path: string;
+    size: number;
+    type: string;
+};
+
+export type StaticFilesView = {
+    bytes: number;
+    deploymentId: string;
+    /**
+     * Sorted by path. The rules files (_redirects, _headers) are read, never served, and are left out.
+     */
+    files: Array<StaticFileView> | null;
+};
+
+export type StaticRulesView = {
+    headers: Array<HeaderRule> | null;
+    redirects: Array<Redirect> | null;
+    /**
+     * Bad lines (with their numbers), redirect loops, files left out.
+     */
+    warnings: Array<Warning> | null;
+};
+
+export type StaticSiteView = {
+    /**
+     * Newest first: the kept ones, and any newer still on its way or failed.
+     */
+    deployments: Array<StaticDeployView> | null;
+    environmentId: string;
+    id: string;
+    /**
+     * static.deployments.keep
+     */
+    keep: number;
+    limits: Limits;
+    live?: StaticDeployView;
+    name: string;
+    repo?: string;
+    rules: StaticRulesView;
+    /**
+     * kild static-serve, which answers every site.
+     */
+    serve: ServeStatus;
+    settings: Config;
+    /**
+     * Its first domain.
+     */
+    url?: string;
+};
+
+export type StaticUploadView = {
+    bytes: number;
+    /**
+     * The upload's id: send each missing file to PUT /v1/static/blobs/{hash}?deploy={deploy}, then commit.
+     */
+    deploy: string;
+    /**
+     * Resume (GET it, send what is missing) before then.
+     */
+    expiresAt: string;
+    files: number;
+    /**
+     * Hashes to send, once each. Empty: commit now.
+     */
+    missing: Array<string> | null;
+    missingBytes: number;
 };
 
 export type Stats = {
@@ -14712,6 +14967,12 @@ export type WakeInBody = {
     hours?: number;
 };
 
+export type Warning = {
+    file: string;
+    line?: number;
+    text: string;
+};
+
 export type Webhook = {
     createdAt: string;
     description?: string;
@@ -15646,7 +15907,7 @@ export type SpecWritable = {
      * f/oci: the image to run.
      */
     image?: string;
-    limits?: Limits;
+    limits?: FunctionsLimits;
     permissions?: Permissions;
     /**
      * Process runners: the port the function listens on (0: the runner's default, 8080).
@@ -16301,7 +16562,7 @@ export type CheckForUpdateResponses = {
 export type CheckForUpdateResponse = CheckForUpdateResponses[keyof CheckForUpdateResponses];
 
 export type RollbackUpdateData = {
-    body: RollbackInBody;
+    body: RollbackInBody1;
     path?: never;
     query?: never;
     url: '/v1/admin/update/rollback';
@@ -32661,6 +32922,209 @@ export type SsoCallbackData = {
     };
     url: '/v1/sso/{key}/callback';
 };
+
+export type DetectStaticBuildData = {
+    body: DetectInBody1;
+    path?: never;
+    query?: never;
+    url: '/v1/static/detect';
+};
+
+export type DetectStaticBuildErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DetectStaticBuildError = DetectStaticBuildErrors[keyof DetectStaticBuildErrors];
+
+export type DetectStaticBuildResponses = {
+    /**
+     * OK
+     */
+    200: StaticDetected;
+};
+
+export type DetectStaticBuildResponse = DetectStaticBuildResponses[keyof DetectStaticBuildResponses];
+
+export type GetStaticSiteData = {
+    body?: never;
+    path: {
+        /**
+         * The static site's resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/static/{id}';
+};
+
+export type GetStaticSiteErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetStaticSiteError = GetStaticSiteErrors[keyof GetStaticSiteErrors];
+
+export type GetStaticSiteResponses = {
+    /**
+     * OK
+     */
+    200: StaticSiteView;
+};
+
+export type GetStaticSiteResponse = GetStaticSiteResponses[keyof GetStaticSiteResponses];
+
+export type StartStaticUploadData = {
+    body: StartInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/static/{id}/deploys';
+};
+
+export type StartStaticUploadErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StartStaticUploadError = StartStaticUploadErrors[keyof StartStaticUploadErrors];
+
+export type StartStaticUploadResponses = {
+    /**
+     * Created
+     */
+    201: StaticUploadView;
+};
+
+export type StartStaticUploadResponse = StartStaticUploadResponses[keyof StartStaticUploadResponses];
+
+export type GetStaticUploadData = {
+    body?: never;
+    path: {
+        id: string;
+        /**
+         * The upload's id (upl_…).
+         */
+        deploy: string;
+    };
+    query?: never;
+    url: '/v1/static/{id}/deploys/{deploy}';
+};
+
+export type GetStaticUploadErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetStaticUploadError = GetStaticUploadErrors[keyof GetStaticUploadErrors];
+
+export type GetStaticUploadResponses = {
+    /**
+     * OK
+     */
+    200: StaticUploadView;
+};
+
+export type GetStaticUploadResponse = GetStaticUploadResponses[keyof GetStaticUploadResponses];
+
+export type CommitStaticUploadData = {
+    body?: never;
+    path: {
+        id: string;
+        /**
+         * The upload's id (upl_…).
+         */
+        deploy: string;
+    };
+    query?: never;
+    url: '/v1/static/{id}/deploys/{deploy}/commit';
+};
+
+export type CommitStaticUploadErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CommitStaticUploadError = CommitStaticUploadErrors[keyof CommitStaticUploadErrors];
+
+export type CommitStaticUploadResponses = {
+    /**
+     * Created
+     */
+    201: StaticCommitView;
+};
+
+export type CommitStaticUploadResponse = CommitStaticUploadResponses[keyof CommitStaticUploadResponses];
+
+export type ListStaticFilesData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * A kept deployment; empty: the live one.
+         */
+        deployment?: string;
+    };
+    url: '/v1/static/{id}/files';
+};
+
+export type ListStaticFilesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListStaticFilesError = ListStaticFilesErrors[keyof ListStaticFilesErrors];
+
+export type ListStaticFilesResponses = {
+    /**
+     * OK
+     */
+    200: StaticFilesView;
+};
+
+export type ListStaticFilesResponse = ListStaticFilesResponses[keyof ListStaticFilesResponses];
+
+export type RollbackStaticSiteData = {
+    body: RollbackInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/static/{id}/rollback';
+};
+
+export type RollbackStaticSiteErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RollbackStaticSiteError = RollbackStaticSiteErrors[keyof RollbackStaticSiteErrors];
+
+export type RollbackStaticSiteResponses = {
+    /**
+     * Created
+     */
+    201: DeploymentView;
+};
+
+export type RollbackStaticSiteResponse = RollbackStaticSiteResponses[keyof RollbackStaticSiteResponses];
 
 export type GetStatusPageData = {
     body?: never;

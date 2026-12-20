@@ -1,0 +1,133 @@
+{
+  "cycles": null,
+  "rules": [
+    {
+      "line": 2,
+      "from": "/home301",
+      "to": "/",
+      "status": 301
+    },
+    {
+      "line": 3,
+      "from": "/home302",
+      "to": "/",
+      "status": 302
+    },
+    {
+      "line": 4,
+      "from": "/querystrings",
+      "to": "/?query=string",
+      "status": 301
+    },
+    {
+      "line": 5,
+      "from": "/twitch",
+      "to": "https://twitch.tv",
+      "status": 301
+    },
+    {
+      "line": 6,
+      "from": "/trailing",
+      "to": "/trailing/",
+      "status": 301
+    },
+    {
+      "line": 7,
+      "from": "/notrailing/",
+      "to": "/notrailing",
+      "status": 301
+    },
+    {
+      "line": 8,
+      "from": "/page/",
+      "to": "/page2/#fragment",
+      "status": 301
+    },
+    {
+      "line": 9,
+      "from": "/blog/*",
+      "to": "https://blog.my.domain/:splat",
+      "status": 301
+    },
+    {
+      "line": 10,
+      "from": "/products/:code/:name",
+      "to": "/products?code=:code\u0026name=:name",
+      "status": 301
+    },
+    {
+      "line": 11,
+      "from": "/movies/:title",
+      "to": "/media/:title",
+      "status": 301
+    },
+    {
+      "line": 12,
+      "from": "/a",
+      "to": "/b",
+      "status": 200
+    },
+    {
+      "line": 13,
+      "from": "/b",
+      "to": "/c",
+      "status": 200
+    },
+    {
+      "line": 14,
+      "from": "/about/faq/*",
+      "to": "/about/faqs",
+      "status": 200
+    },
+    {
+      "line": 16,
+      "from": "/home",
+      "to": "/",
+      "status": 301
+    },
+    {
+      "line": 17,
+      "from": "/blog/*",
+      "to": "/blog/404.html",
+      "status": 404
+    },
+    {
+      "line": 18,
+      "from": "/blog/:year/:month/:date/:slug",
+      "to": "/news/:year/:month/:date/:slug",
+      "status": 301
+    },
+    {
+      "line": 19,
+      "from": "/shop",
+      "query": {
+        "id": ":id"
+      },
+      "to": "/blog/:id",
+      "status": 301
+    },
+    {
+      "line": 20,
+      "from": "/blog/*",
+      "to": "/news/:splat",
+      "status": 200
+    }
+  ],
+  "warnings": [
+    {
+      "file": "_redirects",
+      "line": 21,
+      "text": "Line 21 is ignored: its source \"workers.example.com/*\" does not start with / or https://. Fix: write /workers.example.com/* for a path, or https://workers.example.com/* to match one domain."
+    },
+    {
+      "file": "_redirects",
+      "line": 22,
+      "text": "Line 22 is ignored: it has the condition Country=us, and Kild does not support Netlify conditions (Country, Language, Role, Cookie, Sign). Applying it without the condition could expose pages to everyone. Fix: remove Country to apply the rule to every visitor, or delete the line."
+    },
+    {
+      "file": "_redirects",
+      "line": 23,
+      "text": "Line 23 is ignored: it has the condition Cookie=preview, and Kild does not support Netlify conditions (Country, Language, Role, Cookie, Sign). Applying it without the condition could expose pages to everyone. Fix: remove Cookie to apply the rule to every visitor, or delete the line."
+    }
+  ]
+}

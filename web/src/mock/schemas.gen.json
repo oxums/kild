@@ -2546,6 +2546,322 @@
       }
     }
   },
+  "static": {
+    "properties": {
+      "analytics": {
+        "description": "Which requests count in analytics: presets that keep known bots out, an exclude list and an always-count list (D38).",
+        "properties": {
+          "alwaysCount": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "count": {
+            "enum": [
+              "all-except-excluded",
+              "only-allowlisted"
+            ],
+            "type": "string"
+          },
+          "exclude": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "off": {
+            "type": "boolean"
+          },
+          "presets": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "title": "Analytics",
+        "type": "object",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "docs": "20-service-settings.md#analytics",
+          "group": "Networking",
+          "order": 9,
+          "widget": "analytics"
+        }
+      },
+      "autoDeploy": {
+        "default": true,
+        "title": "Deploy on push",
+        "type": "boolean",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "group": "Source",
+          "order": 4,
+          "showIf": {
+            "repo": true
+          }
+        }
+      },
+      "branch": {
+        "description": "Pushes to this branch deploy the site. Empty: the default branch.",
+        "title": "Branch",
+        "type": "string",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "group": "Source",
+          "icon": "git-branch",
+          "order": 2,
+          "placeholder": "Default branch",
+          "showIf": {
+            "repo": true
+          },
+          "widget": "connection"
+        }
+      },
+      "buildCommand": {
+        "description": "Run after installing dependencies. Empty: no build, the output folder is served as it is in the repository.",
+        "title": "Build command",
+        "type": "string",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "group": "Build",
+          "order": 1,
+          "placeholder": "npm run build",
+          "showIf": {
+            "repo": true
+          },
+          "widget": "code"
+        }
+      },
+      "buildImage": {
+        "description": "The image the build runs in. Empty: static.build.image (Node).",
+        "title": "Build image",
+        "type": "string",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "advanced": true,
+          "group": "Build",
+          "order": 4,
+          "placeholder": "node:22-bookworm-slim",
+          "showIf": {
+            "repo": true
+          }
+        }
+      },
+      "cleanUrls": {
+        "default": true,
+        "description": "/about serves about.html; /about.html and /about/ redirect to /about.",
+        "title": "Clean URLs",
+        "type": "boolean",
+        "x-kild-impact": "restart",
+        "x-ui": {
+          "group": "Serving",
+          "order": 2
+        }
+      },
+      "domains": {
+        "items": {
+          "properties": {
+            "exposure": {
+              "type": "string"
+            },
+            "host": {
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "generated",
+                "custom",
+                "tunnel"
+              ],
+              "type": "string"
+            },
+            "via": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "title": "Public domains",
+        "type": "array",
+        "x-kild-impact": "restart",
+        "x-ui": {
+          "group": "Networking",
+          "order": 1,
+          "widget": "domains"
+        }
+      },
+      "installCommand": {
+        "description": "Empty: Kild picks npm, pnpm, yarn or bun from the lock file.",
+        "title": "Install command",
+        "type": "string",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "advanced": true,
+          "group": "Build",
+          "order": 3,
+          "placeholder": "pnpm install --frozen-lockfile",
+          "showIf": {
+            "repo": true
+          },
+          "widget": "code"
+        }
+      },
+      "notFound": {
+        "default": "404.html",
+        "description": "A file of the site shown with status 404. Empty: Kild's page.",
+        "title": "Not-found page",
+        "type": "string",
+        "x-kild-impact": "restart",
+        "x-ui": {
+          "group": "Serving",
+          "order": 3,
+          "placeholder": "404.html"
+        }
+      },
+      "outputDirectory": {
+        "default": "dist",
+        "description": "The folder the build writes, relative to the root directory (. for the root).",
+        "title": "Output directory",
+        "type": "string",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "group": "Build",
+          "order": 2,
+          "placeholder": "dist",
+          "showIf": {
+            "repo": true
+          }
+        }
+      },
+      "proxy": {
+        "items": {
+          "properties": {
+            "path": {
+              "description": "A path, or a prefix ending in /*.",
+              "type": "string"
+            },
+            "service": {
+              "description": "A service or function of the environment.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "service"
+          ],
+          "type": "object"
+        },
+        "maxItems": 50,
+        "title": "Proxy rules",
+        "type": "array",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "group": "Proxy",
+          "help": "The router sends these paths to the service directly, so forms and APIs work on the site's own address.",
+          "order": 1,
+          "widget": "staticProxy"
+        }
+      },
+      "repo": {
+        "description": "Empty: the site is deployed by uploading a folder (kild up --static ./dist, or drop it on the Deployments tab).",
+        "title": "Repository",
+        "type": "string",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "group": "Source",
+          "icon": "svgl:github",
+          "order": 1,
+          "placeholder": "github.com/owner/repo",
+          "widget": "connection"
+        }
+      },
+      "rootDirectory": {
+        "description": "The folder the build runs in (monorepos).",
+        "title": "Root directory",
+        "type": "string",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "group": "Source",
+          "order": 3,
+          "placeholder": "/apps/web",
+          "showIf": {
+            "repo": true
+          }
+        }
+      },
+      "spa": {
+        "default": false,
+        "description": "Page addresses that are not files get index.html (the app's router takes over). Missing files with an extension stay 404.",
+        "title": "Single-page app",
+        "type": "boolean",
+        "x-kild-impact": "restart",
+        "x-ui": {
+          "group": "Serving",
+          "order": 1
+        }
+      },
+      "watchPaths": {
+        "description": "Gitignore-style patterns: a push deploys only when it changes a matching file.",
+        "items": {
+          "type": "string"
+        },
+        "title": "Watch paths",
+        "type": "array",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "group": "Source",
+          "order": 5,
+          "placeholder": "Add pattern, e.g. /docs/**",
+          "showIf": {
+            "repo": true
+          },
+          "widget": "stringlist"
+        }
+      }
+    },
+    "type": "object",
+    "x-ui": {
+      "groups": {
+        "Analytics": {
+          "description": "Visitors and pages, counted at the router.",
+          "icon": "chart-line",
+          "order": 6
+        },
+        "Build": {
+          "description": "How the site is built, and which folder is served.",
+          "docs": "../site/src/content/docs/guides/static-sites.mdx#build",
+          "icon": "hammer",
+          "order": 2
+        },
+        "Networking": {
+          "description": "The addresses the site answers on.",
+          "docs": "../site/src/content/docs/guides/static-sites.mdx#domains",
+          "icon": "network",
+          "order": 5
+        },
+        "Proxy": {
+          "description": "Paths the router sends to a service instead.",
+          "docs": "../site/src/content/docs/guides/static-sites.mdx#proxy",
+          "icon": "arrow-right-left",
+          "order": 4
+        },
+        "Serving": {
+          "description": "How addresses map to files.",
+          "docs": "../site/src/content/docs/guides/static-sites.mdx#serving",
+          "icon": "globe",
+          "order": 3
+        },
+        "Source": {
+          "description": "Where the files come from and when it deploys.",
+          "docs": "../site/src/content/docs/guides/static-sites.mdx#source",
+          "icon": "code-xml",
+          "order": 1
+        }
+      }
+    }
+  },
   "volume": {
     "properties": {
       "sizeBytes": {

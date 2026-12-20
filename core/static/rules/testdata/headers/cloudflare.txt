@@ -1,0 +1,44 @@
+# This is a comment
+/secure/page
+	X-Frame-Options: DENY
+	X-Content-Type-Options: nosniff
+	Referrer-Policy: no-referrer
+
+/static/*
+	Access-Control-Allow-Origin: *
+	X-Robots-Tag: nosnippet
+
+https://myproject.pages.dev/*
+	X-Robots-Tag: noindex
+
+/*
+  Content-Security-Policy: default-src 'self';
+
+/*.jpg
+  ! Content-Security-Policy
+
+/assets/*
+  Cache-Control: public, max-age=0, s-maxage=86400
+
+/assets/model.bin
+  ! Cache-Control
+  Cache-Control: public, max-age=604800
+
+/movies/:title
+  x-movie-name: You are watching ":title"
+
+https://:project.pages.dev/*
+	Access-Control-Allow-Origin: https://staging.:project.pages.dev/
+
+https://:version.:project.pages.dev/*
+	X-Robots-Tag: noindex
+
+/app/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: document-domain=()
+  Content-Security-Policy: script-src 'self'; frame-ancestors 'none';
+
+/about/faq/*
+  Link: </about/faqs>; rel="canonical"

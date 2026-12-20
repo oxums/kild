@@ -1,0 +1,141 @@
+{
+  "cycles": null,
+  "rules": [
+    {
+      "line": 2,
+      "from": "/tabs",
+      "to": "/tabbed",
+      "status": 302
+    },
+    {
+      "line": 3,
+      "from": "/spaces",
+      "to": "/spaced",
+      "status": 307,
+      "force": true
+    },
+    {
+      "line": 4,
+      "from": "/x",
+      "to": "/javascript-is-fine-in-a-path",
+      "status": 308
+    },
+    {
+      "line": 17,
+      "from": "/ph-:name",
+      "to": "/x",
+      "status": 301
+    },
+    {
+      "line": 19,
+      "from": "/twice/*",
+      "to": "/y/:splat/:nope",
+      "status": 301
+    },
+    {
+      "line": 20,
+      "from": "/fragment",
+      "to": "/x",
+      "status": 301
+    },
+    {
+      "line": 23,
+      "from": "/caf/%C3%A9",
+      "to": "/cafe",
+      "status": 301
+    },
+    {
+      "line": 24,
+      "from": "/r/*",
+      "to": "/:splat",
+      "status": 301
+    }
+  ],
+  "warnings": [
+    {
+      "file": "_redirects",
+      "line": 5,
+      "text": "Line 5 is ignored: the destination \"javascript:alert(1)\" uses the javascript: scheme; only http and https destinations are allowed, because other schemes can run code or read files in the visitor's browser. Fix: point it at an https:// page."
+    },
+    {
+      "file": "_redirects",
+      "line": 6,
+      "text": "Line 6 is ignored: the destination \"data:text/html,hi\" uses the data: scheme; only http and https destinations are allowed, because other schemes can run code or read files in the visitor's browser. Fix: point it at an https:// page."
+    },
+    {
+      "file": "_redirects",
+      "line": 7,
+      "text": "Line 7 is ignored: the destination \"file:///etc/passwd\" uses the file: scheme; only http and https destinations are allowed, because other schemes can run code or read files in the visitor's browser. Fix: point it at an https:// page."
+    },
+    {
+      "file": "_redirects",
+      "line": 8,
+      "text": "Line 8 is ignored: the destination \"//evil.example.com\" starts with //, which browsers read as another host. Fix: write https://evil.example.com for another site, or a single / for this one."
+    },
+    {
+      "file": "_redirects",
+      "line": 9,
+      "text": "Line 9 is ignored: its source \"/up/../secret\" has a .. segment, which could reach outside the site. Fix: write the path without .. segments."
+    },
+    {
+      "file": "_redirects",
+      "line": 10,
+      "text": "Line 10 is ignored: the destination \"/a/../../etc/passwd\" has a .. segment, which could reach outside the site. Fix: write the path without .. segments."
+    },
+    {
+      "file": "_redirects",
+      "line": 11,
+      "text": "Line 11 is ignored: the destination \"/a/%2e%2e/b\" has a .. segment, which could reach outside the site. Fix: write the path without .. segments."
+    },
+    {
+      "file": "_redirects",
+      "line": 12,
+      "text": "Line 12 is ignored: its source \"/back\\\\slash\" has a backslash, which some servers treat as /. Fix: use / between segments, or %5C for a literal backslash."
+    },
+    {
+      "file": "_redirects",
+      "line": 13,
+      "text": "Line 13 is ignored: status 418 is not supported. Use 200 (rewrite), 301, 302, 303, 307 or 308 (redirect), or 401, 403, 404, 410 or 451 (serve the destination with that error status). Fix: change 418 to one of those."
+    },
+    {
+      "file": "_redirects",
+      "line": 14,
+      "text": "Line 14 is ignored: \"extra\" after the destination is neither a status code nor a condition. Fix: write from to [status], like /a /b 301."
+    },
+    {
+      "file": "_redirects",
+      "line": 15,
+      "text": "Line 15 is ignored: it has the condition Role=admin, and Kild does not support Netlify conditions (Country, Language, Role, Cookie, Sign). Applying it without the condition could expose pages to everyone. Fix: remove Role to apply the rule to every visitor, or delete the line."
+    },
+    {
+      "file": "_redirects",
+      "line": 16,
+      "text": "Line 16 is ignored: \"/:a/:a\" uses the placeholder :a twice; each name can be captured once. Fix: rename one of them."
+    },
+    {
+      "file": "_redirects",
+      "line": 18,
+      "text": "Line 18 is ignored: \"/x/:name*\" has the placeholder :name followed by \"*\" in the same segment; a placeholder must fill a whole segment. Fix: use :name alone between \"/\", or a * splat."
+    },
+    {
+      "file": "_redirects",
+      "line": 19,
+      "text": "Line 19: the destination uses :nope, but the source captures no :nope, so it is sent as the literal text \":nope\". Fix: capture it in the source or remove it from the destination."
+    },
+    {
+      "file": "_redirects",
+      "line": 20,
+      "text": "Line 20: \"/fragment#here\" has a #fragment, which browsers never send to the server, so it is ignored for matching. Fix: remove #here from the source."
+    },
+    {
+      "file": "_redirects",
+      "line": 21,
+      "text": "Line 21 is ignored: its source \"https://example.com:8443/*\" has a port in the host; rules match on the host name only, whatever the port. Fix: remove :8443."
+    },
+    {
+      "file": "_redirects",
+      "line": 22,
+      "text": "Line 22 is ignored: its source \"https://user@example.com/*\" has \"@\" in the host, which a domain name cannot hold. Fix: remove any user@ part, and write internationalized domains in their xn-- (punycode) form."
+    }
+  ]
+}

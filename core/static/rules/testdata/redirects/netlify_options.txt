@@ -1,0 +1,59 @@
+# From https://docs.netlify.com/manage/routing/redirects/redirect-options/
+# Redirect with a 301
+/home         /              301
+# Redirect with a 302
+/my-redirect  /              302
+# Show a custom 404 for this path
+/ecommerce    /store-closed  404
+# Rewrite a path
+/pass-through /index.html    200
+
+/en/* /en/404.html 404
+/de/* /de/404.html 404
+
+/best-pets/dogs  /best-pets/cats.html 200!
+
+/news/*  /blog/:splat
+
+# This will redirect /jobs/customer-ninja-rockstar
+/jobs/customer-ninja-rockstar  /careers/support-engineer
+# This will redirect all paths under /jobs except the path above
+/jobs/*                        /careers/:splat
+# This will never trigger, because the rule above will trigger first
+/jobs/outdated-job-link        /careers/position-filled
+
+# Not possible: an asterisk in the middle of a path
+/jobs/*.html /careers/:splat
+
+/news/:month/:date/:year/:slug  /blog/:year/:month/:date/:slug
+
+/store id=:id  /blog/:id  301
+/articles id=:id tag=:tag /posts/:tag/:id 301
+
+# Both values - ordering from the browser doesn't matter; this will cover either.
+/path/* param1=:value1 param2=:value2 /otherpath/:value1/:value2/:splat 301
+# One value or the other.  Must match exactly.
+/path/* param1=:value1 /otherpath/:value1/:splat 301
+/path/* param2=:value2 /otherpath/:value2/:splat 301
+# Base case, when no params are passed.
+/path/* /otherpath/:splat 301
+
+# These rules are effectively the same:
+# either rule alone would trigger on both paths
+/blog/title-with-a-typo    /blog/typo-free-title
+/blog/title-with-a-typo/   /blog/typo-free-title
+# This rule will cause an infinite redirect
+# because the paths are effectively the same
+/blog/remove-my-slashes/   /blog/remove-my-slashes  301!
+
+/old-path https://siteb.netlify.app/new-path 200
+
+http://blog.yoursite.com/*  https://www.yoursite.com/blog/:splat 301!
+https://blog.yoursite.com/* https://www.yoursite.com/blog/:splat 301!
+https://frontend.yoursite.com/login/* https://backend.yoursite.com/:splat 200
+
+/       /anz       302  Country=au,nz
+/israel /israel/he 302  Language=he
+/products    /en-us/products 301!  Language=en-us
+/products    /en/products    301!  Language=en
+/* /legacy/:splat 200 Cookie=is_legacy,my_other_cookie

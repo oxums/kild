@@ -33,6 +33,19 @@ type ImageFile struct {
 	Content []byte
 }
 
+// ImageRef is one regular file ImageFilesTo stored: the reference its sink returned.
+type ImageRef struct {
+	Path string // relative to the asked path (a single file: its base name)
+	Ref  string
+	Size int64
+}
+
+// Sink stores one file's content (read to the end) and returns a reference
+// to it: ImageFilesTo keeps references, not bytes, so a large folder costs
+// disk, not memory. A file a later layer replaces was stored anyway; the
+// caller's store drops what nothing references.
+type Sink func(r io.Reader) (ref string, size int64, err error)
+
 // FileLimits bound what ImageFiles keeps.
 type FileLimits struct {
 	MaxBytes int // the files together; 0: no limit
@@ -51,6 +64,27 @@ var (
 // they were read from. Symbolic links and hard links are skipped and listed
 // in skipped, so the caller can say so.
 func (r *Registry) ImageFiles(ctx context.Context, ref, dir, arch string, lim FileLimits) (files []ImageFile, abs string, skipped []string, err error) {
+	fs, abs, err := r.imageLayers(ctx, ref, dir, arch, lim, nil)
+	if err != nil {
+		return nil, abs, nil, err
+	}
+	files, err = fs.result()
+	return files, abs, fs.skipped, err
+}
+
+// ImageFilesTo is ImageFiles for large folders (a static site's build
+// output, D208): each file is handed to sink as it is read.
+func (r *Registry) ImageFilesTo(ctx context.Context, ref, dir, arch string, lim FileLimits, sink Sink) (files []ImageRef, abs string, skipped []string, err error) {
+	fs, abs, err := r.imageLayers(ctx, ref, dir, arch, lim, sink)
+	if err != nil {
+		return nil, abs, nil, err
+	}
+	files, err = fs.refs()
+	return files, abs, fs.skipped, err
+}
+
+// imageLayers applies the image's layers under dir.
+func (r *Registry) imageLayers(ctx context.Context, ref, dir, arch string, lim FileLimits, sink Sink) (_ *layered, abs string, err error) {
 	up, repo, tag := r.remoteUpstream(ref)
 	if _, dg, ok := strings.Cut(ref, "@"); ok {
 		tag = dg
@@ -87,19 +121,19 @@ func (r *Registry) ImageFiles(ctx context.Context, ref, dir, arch string, lim Fi
 		} `json:"manifests"`
 	}
 	if err := get("/manifests/"+tag, manifestAccept, &m); err != nil {
-		return nil, "", nil, err
+		return nil, "", err
 	}
 	for _, c := range m.Manifests {
 		if c.Platform != nil && c.Platform.OS == "linux" && c.Platform.Architecture == arch {
 			m.Manifests = nil
 			if err := get("/manifests/"+c.Digest, manifestAccept, &m); err != nil {
-				return nil, "", nil, err
+				return nil, "", err
 			}
 			break
 		}
 	}
 	if len(m.Manifests) > 0 {
-		return nil, "", nil, fmt.Errorf("the image %s has no linux/%s variant", ref, arch)
+		return nil, "", fmt.Errorf("the image %s has no linux/%s variant", ref, arch)
 	}
 	workdir := "/"
 	if m.Config != nil && m.Config.Digest != "" {
@@ -109,7 +143,7 @@ func (r *Registry) ImageFiles(ctx context.Context, ref, dir, arch string, lim Fi
 			} `json:"config"`
 		}
 		if err := get("/blobs/"+m.Config.Digest, "", &cfg); err != nil {
-			return nil, "", nil, err
+			return nil, "", err
 		}
 		if cfg.Config.WorkingDir != "" {
 			workdir = cfg.Config.WorkingDir
@@ -121,10 +155,11 @@ func (r *Registry) ImageFiles(ctx context.Context, ref, dir, arch string, lim Fi
 	}
 	abs = path.Clean("/" + abs)
 	fs := newLayered(abs, lim)
+	fs.sink = sink
 	for _, l := range m.Layers {
 		res, err := r.upstream(ctx, up, http.MethodGet, repo, "/blobs/"+l.Digest, nil)
 		if err != nil {
-			return nil, abs, nil, err
+			return nil, abs, err
 		}
 		if res.StatusCode != http.StatusOK {
 			err = upstreamErr(up, repo, l.Digest, res)
@@ -133,24 +168,31 @@ func (r *Registry) ImageFiles(ctx context.Context, ref, dir, arch string, lim Fi
 		}
 		_ = res.Body.Close() // read above
 		if err != nil {
-			return nil, abs, nil, fmt.Errorf("layer %s: %w", l.Digest, err)
+			return nil, abs, fmt.Errorf("layer %s: %w", l.Digest, err)
 		}
 	}
-	files, err = fs.result()
-	return files, abs, fs.skipped, err
+	return fs, abs, nil
 }
 
 // layered is the part of an image's filesystem under one path, built layer by layer.
 type layered struct {
 	root    string
 	lim     FileLimits
-	files   map[string][]byte // absolute path → content
+	files   map[string]layerFile // absolute path → content
 	size    int
 	skipped []string
+	sink    Sink // set: contents go to it, files hold references
+}
+
+// layerFile is a file's content, or the sink's reference to it.
+type layerFile struct {
+	b   []byte
+	ref string
+	n   int
 }
 
 func newLayered(root string, lim FileLimits) *layered {
-	return &layered{root: root, lim: lim, files: map[string][]byte{}}
+	return &layered{root: root, lim: lim, files: map[string]layerFile{}}
 }
 
 func (f *layered) under(p string) bool {
@@ -161,7 +203,7 @@ func (f *layered) under(p string) bool {
 func (f *layered) drop(p string) {
 	for k, v := range f.files {
 		if k == p || strings.HasPrefix(k, strings.TrimSuffix(p, "/")+"/") {
-			f.size -= len(v)
+			f.size -= v.n
 			delete(f.files, k)
 		}
 	}
@@ -188,7 +230,7 @@ func (f *layered) apply(body io.Reader, mediaType string) error {
 		rd = g
 	}
 	tr := tar.NewReader(rd)
-	own := map[string][]byte{}
+	own := map[string]layerFile{}
 	var hide []string // whiteouts and opaque directories of this layer
 	var opaque []string
 	for {
@@ -218,21 +260,33 @@ func (f *layered) apply(body io.Reader, mediaType string) error {
 				hide = append(hide, name) // a file replaces a directory on the way to root
 				continue
 			}
-			if f.lim.MaxFiles > 0 && len(own)+len(f.files) >= f.lim.MaxFiles && f.files[name] == nil && own[name] == nil {
+			_, had := f.files[name]
+			_, mine := own[name]
+			if f.lim.MaxFiles > 0 && len(own)+len(f.files) >= f.lim.MaxFiles && !had && !mine {
 				return fmt.Errorf("%w: more than %d files under %s", ErrTooLarge, f.lim.MaxFiles, f.root)
 			}
 			budget := int64(1 << 62)
 			if f.lim.MaxBytes > 0 {
 				budget = int64(f.lim.MaxBytes-f.size) + 1
 			}
-			b, err := io.ReadAll(io.LimitReader(tr, max(budget, 1)))
-			if err != nil {
-				return err
+			var lf layerFile
+			if f.sink != nil {
+				ref, n, err := f.sink(io.LimitReader(tr, max(budget, 1)))
+				if err != nil {
+					return err
+				}
+				lf = layerFile{ref: ref, n: int(n)}
+			} else {
+				b, err := io.ReadAll(io.LimitReader(tr, max(budget, 1)))
+				if err != nil {
+					return err
+				}
+				lf = layerFile{b: b, n: len(b)}
 			}
-			if f.lim.MaxBytes > 0 && f.size+len(b) > f.lim.MaxBytes {
+			if f.lim.MaxBytes > 0 && f.size+lf.n > f.lim.MaxBytes {
 				return fmt.Errorf("%w: the files under %s add up to more than %d bytes", ErrTooLarge, f.root, f.lim.MaxBytes)
 			}
-			own[name] = b
+			own[name] = lf
 		case tar.TypeSymlink, tar.TypeLink:
 			if f.under(name) {
 				f.skipped = append(f.skipped, name)
@@ -248,10 +302,10 @@ func (f *layered) apply(body io.Reader, mediaType string) error {
 	for k, v := range own {
 		f.drop(k + "/") // a file replaces a directory of the same name
 		if old, ok := f.files[k]; ok {
-			f.size -= len(old)
+			f.size -= old.n
 		}
 		f.files[k] = v
-		f.size += len(v)
+		f.size += v.n
 	}
 	if f.lim.MaxBytes > 0 && f.size > f.lim.MaxBytes {
 		return fmt.Errorf("%w: the files under %s add up to more than %d bytes", ErrTooLarge, f.root, f.lim.MaxBytes)
@@ -262,14 +316,30 @@ func (f *layered) apply(body io.Reader, mediaType string) error {
 // result is the files relative to the root, sorted (a single file: its base name).
 func (f *layered) result() ([]ImageFile, error) {
 	if b, ok := f.files[f.root]; ok {
-		return []ImageFile{{Path: path.Base(f.root), Content: b}}, nil
+		return []ImageFile{{Path: path.Base(f.root), Content: b.b}}, nil
 	}
 	if len(f.files) == 0 {
 		return nil, fmt.Errorf("%w: nothing at %s", ErrNoSuchPath, f.root)
 	}
 	out := make([]ImageFile, 0, len(f.files))
 	for k, v := range f.files {
-		out = append(out, ImageFile{Path: strings.TrimPrefix(strings.TrimPrefix(k, f.root), "/"), Content: v})
+		out = append(out, ImageFile{Path: strings.TrimPrefix(strings.TrimPrefix(k, f.root), "/"), Content: v.b})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out, nil
+}
+
+// refs is result for a sink: the references, sorted by path.
+func (f *layered) refs() ([]ImageRef, error) {
+	if v, ok := f.files[f.root]; ok {
+		return []ImageRef{{Path: path.Base(f.root), Ref: v.ref, Size: int64(v.n)}}, nil
+	}
+	if len(f.files) == 0 {
+		return nil, fmt.Errorf("%w: nothing at %s", ErrNoSuchPath, f.root)
+	}
+	out := make([]ImageRef, 0, len(f.files))
+	for k, v := range f.files {
+		out = append(out, ImageRef{Path: strings.TrimPrefix(strings.TrimPrefix(k, f.root), "/"), Ref: v.ref, Size: int64(v.n)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out, nil

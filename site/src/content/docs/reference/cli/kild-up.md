@@ -16,6 +16,11 @@ until it is live or fails.
 Left out: .git, node_modules, .kild, and whatever .gitignore and .kildignore files
 (gitignore syntax, at any depth) exclude. Uploads over --max-size are refused.
 
+For a static site (picked by itself when the service is one, or with --static),
+the directory is the site's files: kild up hashes them, sends only the files the
+server does not have yet, and the new version goes live with one atomic switch.
+An interrupted upload resumes when you run the same command again.
+
 ## Usage
 
 ```sh
@@ -31,6 +36,7 @@ kild up [path] [flags]
   kild up --dry-run            # pack only: show what would be sent
   kild up --detach             # don't wait for the deployment
   kild up --max-size 500MB
+  kild up ./dist --static      # deploy built files to a static site
 ```
 
 ## Flags
@@ -43,9 +49,12 @@ kild up [path] [flags]
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
 | `--max-size` | `string` | `100MB` | largest compressed upload; env KILD_MAX_SIZE |
 | `-m, --message` | `string` | none | deployment title (default "kild up by &lt;you>") |
+| `--parallel` | `int` | `6` | static sites: files sent at once; env KILD_PARALLEL |
 | `--poll-interval` | `duration` | `1s` | how often to check the deployment's state; env KILD_POLL_INTERVAL |
+| `--retries` | `int` | `4` | static sites: tries again per file after a network or server error; env KILD_RETRIES |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
 | `--service` | `string` | none | service name or id (default: the linked one) |
+| `--static` | `bool` | `false` | send the folder's files to a static site (default when the service is one) |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
 | `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
 

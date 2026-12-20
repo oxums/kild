@@ -1,0 +1,7 @@
+# From https://docs.netlify.com/manage/routing/redirects/rewrites-proxies/
+/app/*  /app/index.html  200!
+/best-pets/dogs  /best-pets/cats.html 200!
+/api/*  https://api.example.com/:splat  200
+/netlify-site/*  https://my-other-site.netlify.app/:splat  200
+# The SPA rule goes last
+/*  /index.html  200

@@ -27,7 +27,10 @@ const (
 	KindCron     ResourceKind = "cron"
 )
 
-var ResourceKinds = []ResourceKind{KindService, KindFunction, KindDatabase, KindBucket, KindVolume, KindSandbox, KindCron}
+// KindStatic is a static site (P3b, D208): files served by kild static-serve, no container.
+const KindStatic ResourceKind = "static"
+
+var ResourceKinds = []ResourceKind{KindService, KindFunction, KindDatabase, KindBucket, KindVolume, KindSandbox, KindCron, KindStatic}
 
 type IconKind string
 

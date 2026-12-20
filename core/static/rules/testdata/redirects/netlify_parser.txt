@@ -1,0 +1,28 @@
+# Fixtures of netlify/build packages/redirect-parser/tests/fixtures/redirects_file
+# comment_full: this is just an old leftover
+/blog/my-post.php  /blog/my-post # this is just an old leftover
+/10thmagnitude   http://www.10thmagnitude.com/   301
+/bananastand     http://eepurl.com/Lgde5         301
+  /home              /
+http://hello.bitballoon.com/* http://www.hello.com/:splat
+/      page=news      /news
+/blog  post=:post_id  /blog/:post_id
+/      _escaped_fragment_=/about    /about
+/blog/my-post-ads.php  /blog/my-post#ads # this is a valid anchor with a comment
+/*  https://www.bitballoon.com/:splat 301!
+/admin/* 200
+/admin/* 200!
+/api/*  https://api.bitballoon.com/*   200
+/test https://www.bitballoon.com/test=hello 301
+/  /china 302 Country=ch,tw
+/donate source=:source email=:email /donate/usa?source=:source&email=:email 302 Country=us
+/api/*   https://api.example.com/:splat   200!  Sign=API_SECRET
+/from /to not_a_status
+/m/scge/legal source=:source
+/	index.html
+/blog	blog.html
+/swfobject.html?detectflash=false 301
+http:// /to
+# invalid_mistaken_headers
+/backup/*
+    Basic-Auth: dev@example.com:secret

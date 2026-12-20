@@ -309,8 +309,9 @@ const uploadPath = "/v1/resources/%s/upload" // served by the core for a g/uploa
 
 func init() {
 	var maxSize, message string
-	var detach, dryRun bool
+	var detach, dryRun, isStatic bool
 	var poll time.Duration
+	var so staticOpts
 	up := &cobra.Command{
 		Use:   "up [path]",
 		Short: "Deploy this directory to the linked service",
@@ -319,20 +320,26 @@ it to the linked service, which builds and deploys it; then follows the deployme
 until it is live or fails.
 
 Left out: .git, node_modules, .kild, and whatever .gitignore and .kildignore files
-(gitignore syntax, at any depth) exclude. Uploads over --max-size are refused.`,
+(gitignore syntax, at any depth) exclude. Uploads over --max-size are refused.
+
+For a static site (picked by itself when the service is one, or with --static),
+the directory is the site's files: kild up hashes them, sends only the files the
+server does not have yet, and the new version goes live with one atomic switch.
+An interrupted upload resumes when you run the same command again.`,
 		Example: `  kild up
   kild up ./web --service web
   kild up -m "Fix the checkout total"
   kild up --dry-run            # pack only: show what would be sent
   kild up --detach             # don't wait for the deployment
-  kild up --max-size 500MB`,
+  kild up --max-size 500MB
+  kild up ./dist --static      # deploy built files to a static site`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			limit, err := humanize.ParseBytes(maxSize)
 			if err != nil {
 				return &cliError{What: "Can't read --max-size " + maxSize, Why: err.Error(), Fix: "Use a size like 100MB or 1GB.", Code: "usage"}
 			}
-			return runUp(cmd, firstArg(args), int64(limit), message, detach, dryRun, poll)
+			return runUp(cmd, firstArg(args), int64(limit), message, detach, dryRun, poll, isStatic, so)
 		},
 	}
 	f := up.Flags()
@@ -342,6 +349,9 @@ Left out: .git, node_modules, .kild, and whatever .gitignore and .kildignore fil
 	f.BoolVar(&dryRun, "dry-run", false, "pack and report the size, upload nothing")
 	f.DurationVar(&poll, "poll-interval", time.Second, "how often to check the deployment's state; env KILD_POLL_INTERVAL")
 	f.String("service", "", "service name or id (default: the linked one)")
+	f.BoolVar(&isStatic, "static", false, "send the folder's files to a static site (default when the service is one)")
+	f.IntVar(&so.parallel, "parallel", 6, "static sites: files sent at once; env KILD_PARALLEL")
+	f.IntVar(&so.retries, "retries", 4, "static sites: tries again per file after a network or server error; env KILD_RETRIES")
 	_ = up.RegisterFlagCompletionFunc("service", completeServices)
 	root.AddCommand(cli(clientFlags(up)))
 
@@ -380,7 +390,7 @@ func deployed(d apiDeployment) error {
 	return nil
 }
 
-func runUp(cmd *cobra.Command, dir string, limit int64, message string, detach, dryRun bool, poll time.Duration) error {
+func runUp(cmd *cobra.Command, dir string, limit int64, message string, detach, dryRun bool, poll time.Duration, isStatic bool, so staticOpts) error {
 	ctx := cmd.Context()
 	svcFlag, _ := cmd.Flags().GetString("service")
 	var s *service
@@ -399,6 +409,9 @@ func runUp(cmd *cobra.Command, dir string, limit int64, message string, detach, 
 	dir, _ = filepath.Abs(dir)
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return &cliError{What: "Can't deploy " + dir, Why: "It is not a directory.", Fix: "Pass the directory to deploy:", Cmd: "kild up ./path/to/app", Code: "usage"}
+	}
+	if isStatic || (s != nil && isStaticSite(ctx, s)) {
+		return runUpStatic(cmd, s, dir, message, detach, dryRun, poll, so)
 	}
 	if !flagJSON {
 		title := "Deploy " + filepath.Base(dir)

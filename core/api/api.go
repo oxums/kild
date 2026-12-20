@@ -55,6 +55,7 @@ import (
 	"github.com/lu2000luk/kild/core/router/edge"
 	"github.com/lu2000luk/kild/core/sandbox"
 	"github.com/lu2000luk/kild/core/secrets"
+	"github.com/lu2000luk/kild/core/static"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/telemetry/ql"
 	"github.com/lu2000luk/kild/core/toolcache"
@@ -159,6 +160,10 @@ type Server struct {
 
 	fn    *functions.Service // functions: deploy seam, triggers, invocations (ops_functions.go)
 	queue *queue.Table       // message queues on the system database (ops_queue.go)
+
+	// Static sites: deploy seams, kild static-serve, uploads (ops_static.go, D208).
+	static     *static.Service
+	staticRead *static.Server
 
 	stop    context.CancelFunc
 	wg      sync.WaitGroup
@@ -280,6 +285,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startStatusPage(ctx) // status page uptime recorder (ops_status_uptime.go, D188)
 	s.startSandboxes()     // sandbox timeouts (ops_sandbox.go, D90)
 	s.startAI(ctx)         // coding tasks: recover interrupted ones (ops_ai.go)
+	s.startStatic(ctx) // kild static-serve and the cleanup of unused site files (ops_static.go, D208)
 	// Function triggers and runners (ops_functions.go).
 	s.startFunctions(ctx)
 	if s.host != nil {

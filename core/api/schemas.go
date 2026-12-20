@@ -251,6 +251,8 @@ func configSchemaFor(k domain.ResourceKind) json.RawMessage {
 		return bucketSchema // ops_buckets.go
 	case domain.KindVolume:
 		return volumeSchema
+	case domain.KindStatic:
+		return staticSchema // ops_static.go (D208)
 	}
 	return serviceSchema
 }
@@ -340,6 +342,9 @@ func (s *Server) checkConfig(k domain.ResourceKind, cfg map[string]any) error {
 		return err
 	}
 	if err := s.checkAccessConfig(k, cfg); err != nil { // config.access (ops_access.go, D199)
+		return err
+	}
+	if err := s.checkStaticConfig(k, cfg); err != nil { // a static site's build and serving settings (ops_static.go, D208)
 		return err
 	}
 	text, _ := cfg["dockerfileInline"].(string)

@@ -1,0 +1,22 @@
+# From https://docs.netlify.com/manage/routing/headers/
+# a path:
+/templates/index.html
+  # headers for that path:
+  X-Frame-Options: DENY
+
+# another path:
+/templates/index2.html
+  # headers for that path:
+  X-Frame-Options: SAMEORIGIN
+
+/*
+  cache-control: max-age=0
+  cache-control: no-cache
+  cache-control: no-store
+  cache-control: must-revalidate
+
+# Not allowed: wildcards and placeholders in the same segment
+/templates/:placeholder*
+  X-A: 1
+/templates/*:placeholder
+  X-B: 1

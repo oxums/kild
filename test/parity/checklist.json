@@ -1656,6 +1656,16 @@
       "status": "active",
       "issue": "P3b wave 3",
       "go": "TestDNSDomainReady"
+    },
+    {
+      "id": "static.upload-serve-rollback",
+      "title": "Static sites: a folder is uploaded file by file (a second version sends only what changed), kild static-serve answers it with clean URLs, _redirects, _headers and immutable hashed assets, a second version goes live with one switch, and a rollback brings the first back without an upload",
+      "row": "Auto building, git integration, external registries",
+      "phase": "P3",
+      "area": "deploy",
+      "status": "active",
+      "issue": "P3b wave 4",
+      "go": "TestStaticUploadServeRollback"
     }
   ]
 }

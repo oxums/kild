@@ -124,7 +124,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 	activators := map[activator.Key]bool{}    // sleeping deployments' targets in use
 	meta := map[string]RouteMeta{}            // resource id → where it lives (router rules, router_seam.go)
 	ups := map[string][]*ingressv1.Endpoint{} // resource id → HTTP endpoints, public or not (route rules' targets)
-	fnIDs := map[string]string{}              // isolate function resource id → its FunctionHeader value (function_seam.go)
+	fnIDs := map[string][2]string{}           // isolate function or static site resource id → its header and value (function_seam.go)
 	for _, d := range deps {
 		snap := ReadSnapshot(d)
 		rid := snap.Bindings[KindIngress]
@@ -142,7 +142,8 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 		}
 		e.addRoutes(tables[rid], d, &snap, addrs[nid], activators, ups)
 		if isolate(&snap) {
-			fnIDs[d.ResourceID] = d.EnvironmentID + "/" + d.ResourceID
+			hn, hv := routeHeader(&snap, d)
+			fnIDs[d.ResourceID] = [2]string{hn, hv}
 		}
 		meta[d.ResourceID] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, Name: resourceName(snap.Resource),
 			Sleeping: d.State == domain.DeploySleeping || meta[d.ResourceID].Sleeping, Paused: d.State == domain.DeployPaused || meta[d.ResourceID].Paused}
@@ -291,7 +292,7 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 		return out
 	}
 	if isolate(snap) { // no port and no container: every domain goes to the function gateway
-		e.addFunctionRoutes(t, d, snap, functionEndpoints(d, state, deadline), ups)
+		e.addFunctionRoutes(t, d, snap, functionEndpoints(d, snap, state, deadline), ups)
 		return
 	}
 	// Web domains are grouped by target port (D73): each its own, else the

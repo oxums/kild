@@ -74,3 +74,16 @@ Rotate now, rotation schedules and secret age warnings for sealed variables (D20
 | Scopes | instance, project |
 | Environment | `KILD_FLAGS_ROTATION` |
 
+### `flags.static`
+
+**Static sites** · _visible to the dashboard_
+
+Static site resources: content-addressed file sets served by kild static-serve, with instant rollback, _redirects and _headers.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, project |
+| Environment | `KILD_FLAGS_STATIC` |
+

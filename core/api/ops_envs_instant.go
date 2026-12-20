@@ -182,7 +182,7 @@ func (s *Server) deployChanges(ctx context.Context, tx store.Tx, e *domain.Envir
 			}
 		case r != nil && deployable(r.Kind):
 			impact := resourceImpact(before, rev.Document, rd)
-			if impact == ImpactNone {
+			if impact == ImpactNone || (rd.Change == domain.ResourceAdded && staticAwaitsUpload(r)) {
 				continue
 			}
 			req := deploy.Request{Env: e, Doc: rev.Document, Revision: rev.Number, Resource: rd.ID, Title: title}

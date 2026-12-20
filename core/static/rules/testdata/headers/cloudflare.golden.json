@@ -1,0 +1,156 @@
+{
+  "rules": [
+    {
+      "line": 2,
+      "path": "/secure/page",
+      "set": [
+        [
+          "X-Frame-Options",
+          "DENY"
+        ],
+        [
+          "X-Content-Type-Options",
+          "nosniff"
+        ],
+        [
+          "Referrer-Policy",
+          "no-referrer"
+        ]
+      ]
+    },
+    {
+      "line": 7,
+      "path": "/static/*",
+      "set": [
+        [
+          "Access-Control-Allow-Origin",
+          "*"
+        ],
+        [
+          "X-Robots-Tag",
+          "nosnippet"
+        ]
+      ]
+    },
+    {
+      "line": 11,
+      "path": "/*",
+      "host": "myproject.pages.dev",
+      "set": [
+        [
+          "X-Robots-Tag",
+          "noindex"
+        ]
+      ]
+    },
+    {
+      "line": 14,
+      "path": "/*",
+      "set": [
+        [
+          "Content-Security-Policy",
+          "default-src 'self';"
+        ]
+      ]
+    },
+    {
+      "line": 17,
+      "path": "/*.jpg",
+      "detach": [
+        "Content-Security-Policy"
+      ]
+    },
+    {
+      "line": 20,
+      "path": "/assets/*",
+      "set": [
+        [
+          "Cache-Control",
+          "public, max-age=0, s-maxage=86400"
+        ]
+      ]
+    },
+    {
+      "line": 23,
+      "path": "/assets/model.bin",
+      "set": [
+        [
+          "Cache-Control",
+          "public, max-age=604800"
+        ]
+      ],
+      "detach": [
+        "Cache-Control"
+      ]
+    },
+    {
+      "line": 27,
+      "path": "/movies/:title",
+      "set": [
+        [
+          "X-Movie-Name",
+          "You are watching \":title\""
+        ]
+      ]
+    },
+    {
+      "line": 30,
+      "path": "/*",
+      "host": ":project.pages.dev",
+      "set": [
+        [
+          "Access-Control-Allow-Origin",
+          "https://staging.:project.pages.dev/"
+        ]
+      ]
+    },
+    {
+      "line": 33,
+      "path": "/*",
+      "host": ":version.:project.pages.dev",
+      "set": [
+        [
+          "X-Robots-Tag",
+          "noindex"
+        ]
+      ]
+    },
+    {
+      "line": 36,
+      "path": "/app/*",
+      "set": [
+        [
+          "X-Frame-Options",
+          "DENY"
+        ],
+        [
+          "X-Content-Type-Options",
+          "nosniff"
+        ],
+        [
+          "Referrer-Policy",
+          "no-referrer"
+        ],
+        [
+          "Permissions-Policy",
+          "document-domain=()"
+        ],
+        [
+          "Content-Security-Policy",
+          "script-src 'self'; frame-ancestors 'none';"
+        ]
+      ]
+    },
+    {
+      "line": 43,
+      "path": "/about/faq/*",
+      "set": [
+        [
+          "Link",
+          "\u003c/about/faqs\u003e; rel=\"canonical\""
+        ]
+      ]
+    }
+  ],
+  "warnings": null
+}

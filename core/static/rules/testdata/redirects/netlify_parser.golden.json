@@ -1,0 +1,162 @@
+{
+  "cycles": null,
+  "rules": [
+    {
+      "line": 3,
+      "from": "/blog/my-post.php",
+      "to": "/blog/my-post",
+      "status": 301
+    },
+    {
+      "line": 4,
+      "from": "/10thmagnitude",
+      "to": "http://www.10thmagnitude.com/",
+      "status": 301
+    },
+    {
+      "line": 5,
+      "from": "/bananastand",
+      "to": "http://eepurl.com/Lgde5",
+      "status": 301
+    },
+    {
+      "line": 6,
+      "from": "/home",
+      "to": "/",
+      "status": 301
+    },
+    {
+      "line": 7,
+      "host": "hello.bitballoon.com",
+      "from": "/*",
+      "to": "http://www.hello.com/:splat",
+      "status": 301
+    },
+    {
+      "line": 8,
+      "from": "/",
+      "query": {
+        "page": "news"
+      },
+      "to": "/news",
+      "status": 301
+    },
+    {
+      "line": 9,
+      "from": "/blog",
+      "query": {
+        "post": ":post_id"
+      },
+      "to": "/blog/:post_id",
+      "status": 301
+    },
+    {
+      "line": 10,
+      "from": "/",
+      "query": {
+        "_escaped_fragment_": "/about"
+      },
+      "to": "/about",
+      "status": 301
+    },
+    {
+      "line": 11,
+      "from": "/blog/my-post-ads.php",
+      "to": "/blog/my-post#ads",
+      "status": 301
+    },
+    {
+      "line": 12,
+      "from": "/*",
+      "to": "https://www.bitballoon.com/:splat",
+      "status": 301,
+      "force": true
+    },
+    {
+      "line": 13,
+      "from": "/admin/*",
+      "to": "/admin/:splat",
+      "status": 200
+    },
+    {
+      "line": 14,
+      "from": "/admin/*",
+      "to": "/admin/:splat",
+      "status": 200,
+      "force": true
+    },
+    {
+      "line": 16,
+      "from": "/test",
+      "to": "https://www.bitballoon.com/test=hello",
+      "status": 301
+    }
+  ],
+  "warnings": [
+    {
+      "file": "_redirects",
+      "line": 15,
+      "text": "Line 15 is ignored: it rewrites /api/* to the outside URL https://api.bitballoon.com/* with status 200, which would proxy another site under this domain. Kild serves 200 rewrites only from this site and services of its environment. Fix: to reach a service of the environment, add a proxy rule in the site's Settings (Proxy: /api/* to the service); to send visitors to the other site, use 301 or 302 instead of 200."
+    },
+    {
+      "file": "_redirects",
+      "line": 16,
+      "text": "Line 16 (/test) never applies: line 12 (/*) matches the same requests and comes first, and only the first matching rule applies. Fix: move line 16 above line 12, or delete it."
+    },
+    {
+      "file": "_redirects",
+      "line": 17,
+      "text": "Line 17 is ignored: it has the condition Country=ch,tw, and Kild does not support Netlify conditions (Country, Language, Role, Cookie, Sign). Applying it without the condition could expose pages to everyone. Fix: remove Country to apply the rule to every visitor, or delete the line."
+    },
+    {
+      "file": "_redirects",
+      "line": 18,
+      "text": "Line 18 is ignored: it has the condition Country=us, and Kild does not support Netlify conditions (Country, Language, Role, Cookie, Sign). Applying it without the condition could expose pages to everyone. Fix: remove Country to apply the rule to every visitor, or delete the line."
+    },
+    {
+      "file": "_redirects",
+      "line": 19,
+      "text": "Line 19 is ignored: it has the condition Sign=API_SECRET, and Kild does not support Netlify conditions (Country, Language, Role, Cookie, Sign). Applying it without the condition could expose pages to everyone. Fix: remove Sign to apply the rule to every visitor, or delete the line."
+    },
+    {
+      "file": "_redirects",
+      "line": 20,
+      "text": "Line 20 is ignored: \"not_a_status\" after the destination is neither a status code nor a condition. Fix: write from to [status], like /from /to 301."
+    },
+    {
+      "file": "_redirects",
+      "line": 21,
+      "text": "Line 21 is ignored: it has query parameters but no destination. Fix: add the destination after them, like /m/scge/legal source=:source /new."
+    },
+    {
+      "file": "_redirects",
+      "line": 22,
+      "text": "Line 22 is ignored: the destination \"index.html\" must start with /, http:// or https://. Fix: write /index.html for a page of this site, or a full https:// URL for another site."
+    },
+    {
+      "file": "_redirects",
+      "line": 23,
+      "text": "Line 23 is ignored: the destination \"blog.html\" must start with /, http:// or https://. Fix: write /blog.html for a page of this site, or a full https:// URL for another site."
+    },
+    {
+      "file": "_redirects",
+      "line": 24,
+      "text": "Line 24 is ignored: its source \"/swfobject.html?detectflash=false\" has a ?query, which never matches because sources match the path. Fix: list query parameters after the path, separated by spaces, like /swfobject.html detectflash=false."
+    },
+    {
+      "file": "_redirects",
+      "line": 25,
+      "text": "Line 25 is ignored: its source \"http://\" has no host after the scheme. Fix: write https://example.com/path, or start with / to match every domain of the site."
+    },
+    {
+      "file": "_redirects",
+      "line": 27,
+      "text": "Line 27 (\"/backup/*\") has a source but no destination, so it is ignored. Each line is: from to [status], like /old /new 301. Fix: add where /backup/* should go."
+    },
+    {
+      "file": "_redirects",
+      "line": 28,
+      "text": "Line 28 (\"Basic-Auth: dev@example.com:secret\") looks like a header, not a redirect, so it is ignored. Headers belong in the _headers file, indented under a path line. Fix: move it to _headers."
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+  X-Orphan: no path above
+/empty
+/a /b 301
+/two/*/stars/*
+  X-A: 1
+/ok
+  Bad Name: x
+  X-Empty:
+  !X-No-Space
+  ! X-Detached
+  just text
+  Connection: close
+  Content-Length: 5
+  Location: /elsewhere
+  Set-Cookie: a=b
+  Server-Timing: miss
+  Content-Type: text/plain; charset=utf-8
+ftp://example.com/x
+  X-C: 1
+/q?x=1
+  X-Q: 1

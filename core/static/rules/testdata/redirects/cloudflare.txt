@@ -1,0 +1,23 @@
+# From https://developers.cloudflare.com/pages/configuration/redirects/
+/home301 / 301
+/home302 / 302
+/querystrings /?query=string 301
+/twitch https://twitch.tv
+/trailing /trailing/ 301
+/notrailing/ /notrailing 301
+/page/ /page2/#fragment 301
+/blog/* https://blog.my.domain/:splat
+/products/:code/:name /products?code=:code&name=:name
+/movies/:title /media/:title
+/a /b 200
+/b /c 200
+/about/faq/* /about/faqs 200
+# The advanced-redirects table
+/home / 301
+/blog/* /blog/404.html 404
+/blog/:year/:month/:date/:slug /news/:year/:month/:date/:slug
+/shop id=:id /blog/:id 301
+/blog/* /news/:splat 200
+workers.example.com/* workers.example.com/blog/:splat 301
+/ /us 302 Country=us
+/* /preview/:splat 302 Cookie=preview

@@ -158,7 +158,7 @@ func TestFunctionRuleTargets(t *testing.T) {
 	tables := map[string]*ingressv1.RouteSnapshot{"caddy": {HttpRoutes: []*ingressv1.HttpRoute{
 		{Id: "res_web:8080", Hosts: []string{"Shop.example.com"}, RuleTargets: map[string]*ingressv1.RuleTarget{"res_fn": {}, "res_svc": {}}},
 	}}}
-	e.functionRuleTargets(tables, map[string]string{"res_fn": "env_1/res_fn"})
+	e.functionRuleTargets(tables, map[string][2]string{"res_fn": {FunctionHeader, "env_1/res_fn"}})
 	rt := tables["caddy"].HttpRoutes[0].RuleTargets
 	if rt["res_fn"].RequestHeaders[FunctionHeader] != "env_1/res_fn" || len(rt["res_svc"].RequestHeaders) != 0 {
 		t.Errorf("targets %v", rt)

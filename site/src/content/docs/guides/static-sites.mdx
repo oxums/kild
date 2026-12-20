@@ -1,0 +1,147 @@
+---
+title: Static sites
+description: Deploy a folder of files, or a repository that builds one, as a site with atomic deploys, instant rollback, _redirects and _headers, and no container.
+sidebar:
+  order: 11
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A static site is a resource of its own kind: no container, no port, nothing to keep warm. Its files are stored once by their SHA-256, a deployment is a list of paths and hashes, and going live is one atomic switch of a pointer, so a request never sees half of a new version. Rolling back is the same switch, with no build and no upload.
+
+Every site is answered by one small process, `kild static-serve`, which Kild starts and watches. It runs on its own, so restarting or updating Kild never takes your sites down.
+
+## Source
+
+Add one from the canvas: **Add › Static site**.
+
+- **From a repository.** Kild looks at the repository and fills in the build command, the install command and the output folder for the frameworks it knows (Vite, Astro, Next.js export, SvelteKit with the static adapter, Gatsby, Docusaurus, Nuxt generate, Remix SPA mode, Eleventy, Hugo and others). Check the notes it shows: a Next.js site needs `output: 'export'`, a SvelteKit site needs `@sveltejs/adapter-static`.
+- **By dropping a folder.** Drop the built folder (`dist`, `build`, `out`) on the dialog, or later on the site's Deployments tab. The browser hashes the files and sends only those the server does not have yet.
+
+From a terminal:
+
+```sh
+npm run build
+kild up ./dist --static        # --static is picked by itself when the linked service is a static site
+```
+
+`kild up` hashes every file, sends the missing ones a few at a time (`--parallel`, default 6, tries again after a network or server error up to `--retries` times), then deploys. An interrupted upload resumes when you run the same command again. `.gitignore` and `.kildignore` files in the folder apply.
+
+## Build
+
+| Setting | Default | |
+|---|---|---|
+| Build command | detected | Runs in the repository (or its root directory) after the install. |
+| Install command | from the lockfile | `npm ci`, `pnpm install --frozen-lockfile`, `yarn install --frozen-lockfile` or `bun install --frozen-lockfile`. |
+| Output directory | `dist` | The folder the build writes, relative to the root directory. A build that leaves it empty fails and says which folder it looked in. |
+| Build image | `static.build.image` (`node:22-bookworm-slim`) | Any image with the tools your build needs. |
+
+The build runs like any Kild build: logs stream to the Deployments tab, tool caches and the build cache apply, and nothing goes live until the files are stored.
+
+## Serving
+
+An address is answered in this order, as Netlify does:
+
+1. A forced rule in `_redirects` (`301!`, `200!`).
+2. The file itself.
+3. With **clean URLs** on (the default): `/about` serves `about.html`, `/docs/` serves `docs/index.html`; `/about.html` redirects to `/about` and `/docs` to `/docs/`. Each address redirects at most once.
+4. The other `_redirects` rules.
+5. With **single-page app** on: `index.html` for page navigations only. A missing script, image or `fetch` still gets a 404, so a broken asset is never answered with HTML.
+6. The not-found page (`404.html` by default) with status 404.
+
+Cache headers come by themselves. Files whose names carry a content hash (`app.3f2a9c1d.js`) or that sit under `static.cache.immutable_dirs` (`assets`, `_astro`, `_next/static`, `_app/immutable` and others) get `public, max-age=31536000, immutable` (`static.cache.assets`); everything else gets `max-age=0, must-revalidate`, so a new deployment is seen at once. Every file has a strong ETag, text files get a gzip copy when it saves space (`static.compress.min_bytes`), and `.br` or `.gz` files your build made are served to browsers that accept them. A range request is always served from the uncompressed file.
+
+Dot files are left out except `.well-known` (`static.dotfiles`).
+
+### _redirects
+
+Put a `_redirects` file at the root of the output folder. The syntax is Netlify's and Cloudflare Pages':
+
+```text
+/old-blog/*      /blog/:splat        301
+/docs            /docs/getting-started
+/app/*           /app/index.html     200
+/news/:year/:id  /articles/:id       302
+/legacy          /                   301!
+/search  q=:q    /find?term=:q       302
+```
+
+- The status defaults to 301. A `!` forces the rule even when a file exists at the address.
+- `200` rewrites to another file of the site without changing the address. To send requests to a service, use the Proxy setting instead.
+- `*` may only end the source; `:name` fills a whole path segment.
+- Rules that loop (`/a /b`, `/b /a`) or can never apply are reported with their line numbers when you deploy, in the deployment's log and on the Deployments tab. Bad lines are skipped, never fatal.
+
+### _headers
+
+```text
+/*
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+
+/assets/*
+  ! X-Frame-Options
+  Access-Control-Allow-Origin: *
+```
+
+Headers of every matching block apply; a name set twice is joined with `, `. `! Name` removes a header an earlier block or Kild set. Headers that would break responses (`Content-Length`, `Content-Encoding`, `Transfer-Encoding`, `Set-Cookie`, `Location` and the other framing and hop-by-hop headers) are refused with a warning.
+
+Limits: `static.redirects.max` (2000) and `static.headers.max` (100) rules.
+
+## Proxy
+
+Paths the router sends to a service or function of the same environment instead of the site, for an API next to a frontend:
+
+| Path | Service |
+|---|---|
+| `/api/*` | api |
+| `/auth/callback` | auth |
+
+A path ending in `/*` sends everything under it; any other path is exact. The router handles these directly, with no extra hop through the site.
+
+## Domains
+
+A static site gets domains like a service: a generated one, your own (with automatic certificates and [DNS providers](/guides/dns/)), or a tunnel. Access policies, share links, the edge gate and analytics work the same, on the site's Router, Access and Analytics tabs.
+
+## Deployments and rollback
+
+The Deployments tab lists the deployments whose files Kild keeps: the newest `static.deployments.keep` (20). Right-click one for **Roll back to this**: it asks first, then the switch is instant. From a terminal:
+
+```sh
+kild rollback docs <deployment>   # the site, then a kept deployment
+```
+
+Files no deployment uses any more are removed by a cleanup every `static.sweep.interval`, never before `static.sweep.grace` (a day) has passed, so an upload in progress and a deployment just replaced are safe. Preview environments share files with their base, so a preview of a large site costs only what changed.
+
+## Limits
+
+| Setting | Default |
+|---|---|
+| `static.files.max` | 20,000 files |
+| `static.file.max_bytes` | 25 MiB per file |
+| `static.site.max_bytes` | 1 GiB per deployment |
+| `static.upload.ttl` | an upload can be resumed for 24 hours |
+
+All of them can be set per instance, workspace or project in **Settings › Static sites**. The whole feature is the beta flag `flags.static`.
+
+## API
+
+Uploads are three calls, after Netlify's file-digest deploys and Cloudflare Pages' missing-hash check:
+
+```sh
+# 1. Offer every file: path, SHA-256, size. The answer lists the hashes to send.
+curl -X POST "$KILD/v1/static/$SITE/deploys" -H "Authorization: Bearer $TOKEN" \
+  -d '{"files":[{"path":"index.html","hash":"e3b0…","size":1234}],"message":"Release 42"}'
+# → {"deploy":"upl_…","missing":["e3b0…"],"missingBytes":1234,"expiresAt":"…"}
+
+# 2. Send each missing file as the raw body, in any order, in parallel, again after a failure.
+curl -X PUT "$KILD/v1/static/blobs/e3b0…?deploy=upl_…" -H "Authorization: Bearer $TOKEN" --data-binary @index.html
+
+# 3. Deploy.
+curl -X POST "$KILD/v1/static/$SITE/deploys/upl_…/commit" -H "Authorization: Bearer $TOKEN"
+```
+
+`GET /v1/static/{id}/deploys/{deploy}` says what an interrupted upload still lacks. A body whose hash or size differs from the one offered is refused and nothing is stored. The token needs deploy rights on the environment. `GET /v1/static/{id}` returns the site, its kept deployments, the live rules with their warnings and the state of `kild static-serve`; `GET /v1/static/{id}/files` lists a deployment's files; `POST /v1/static/{id}/rollback` rolls back. See the [API reference](/reference/api/static-sites/).
+
+<Aside type="caution" title="When sites do not answer">
+The site's page shows why when `kild static-serve` is not running, with the fix. The usual causes: another program on `static.serve.addr` (`127.0.0.1:7391`; pick another port and restart Kild), or a disk that is full. Its log is `static/serve.log` in Kild's data directory.
+</Aside>

@@ -1,0 +1,13 @@
+# From https://docs.netlify.com/manage/routing/redirects/overview/
+# Redirects from what the browser requests to what we serve
+/home                /
+/blog/my-post.php    /blog/my-post
+/news                /blog
+/cuties              https://www.petsofnetlify.com
+/authors/c%C3%A9line /authors/about-c%C3%A9line
+
+# This rule will trigger at /blog/my-old-title
+/blog/my-old-title   /blog/my-new-title
+
+# This rule will never trigger because the previous rule triggers first
+/blog/my-old-title   /blog/an-even-better-title

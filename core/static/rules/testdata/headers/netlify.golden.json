@@ -1,0 +1,58 @@
+{
+  "rules": [
+    {
+      "line": 3,
+      "path": "/templates/index.html",
+      "set": [
+        [
+          "X-Frame-Options",
+          "DENY"
+        ]
+      ]
+    },
+    {
+      "line": 8,
+      "path": "/templates/index2.html",
+      "set": [
+        [
+          "X-Frame-Options",
+          "SAMEORIGIN"
+        ]
+      ]
+    },
+    {
+      "line": 12,
+      "path": "/*",
+      "set": [
+        [
+          "Cache-Control",
+          "max-age=0"
+        ],
+        [
+          "Cache-Control",
+          "no-cache"
+        ],
+        [
+          "Cache-Control",
+          "no-store"
+        ],
+        [
+          "Cache-Control",
+          "must-revalidate"
+        ]
+      ]
+    }
+  ],
+  "warnings": [
+    {
+      "file": "_headers",
+      "line": 19,
+      "text": "Line 19 and its header lines are ignored: \"/templates/:placeholder*\" has the placeholder :placeholder followed by \"*\" in the same segment; a placeholder must fill a whole segment. Fix: use :placeholder alone between \"/\", or a * splat."
+    },
+    {
+      "file": "_headers",
+      "line": 21,
+      "text": "Line 21 and its header lines are ignored: \"/templates/*:placeholder\" has a placeholder right after the * splat; a placeholder must start its own segment. Fix: write */:name or use the * alone."
+    }
+  ]
+}

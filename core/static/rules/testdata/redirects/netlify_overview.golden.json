@@ -1,0 +1,54 @@
+{
+  "cycles": null,
+  "rules": [
+    {
+      "line": 3,
+      "from": "/home",
+      "to": "/",
+      "status": 301
+    },
+    {
+      "line": 4,
+      "from": "/blog/my-post.php",
+      "to": "/blog/my-post",
+      "status": 301
+    },
+    {
+      "line": 5,
+      "from": "/news",
+      "to": "/blog",
+      "status": 301
+    },
+    {
+      "line": 6,
+      "from": "/cuties",
+      "to": "https://www.petsofnetlify.com",
+      "status": 301
+    },
+    {
+      "line": 7,
+      "from": "/authors/c%C3%A9line",
+      "to": "/authors/about-c%C3%A9line",
+      "status": 301
+    },
+    {
+      "line": 10,
+      "from": "/blog/my-old-title",
+      "to": "/blog/my-new-title",
+      "status": 301
+    },
+    {
+      "line": 13,
+      "from": "/blog/my-old-title",
+      "to": "/blog/an-even-better-title",
+      "status": 301
+    }
+  ],
+  "warnings": [
+    {
+      "file": "_redirects",
+      "line": 13,
+      "text": "Line 13 (/blog/my-old-title) never applies: line 10 (/blog/my-old-title) matches the same requests and comes first, and only the first matching rule applies. Fix: move line 13 above line 10, or delete it."
+    }
+  ]
+}

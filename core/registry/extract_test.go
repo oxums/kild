@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"errors"
+	"io"
 	"testing"
 )
 
@@ -77,5 +78,38 @@ func TestLayeredSingleFileAndLimits(t *testing.T) {
 	many := newLayered("/d", FileLimits{MaxFiles: 1})
 	if err := many.apply(layer(t, [2]string{"d/a", "1"}, [2]string{"d/b", "2"}), gz); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("over max files: %v", err)
+	}
+}
+
+// A sink receives each file as it is read; later layers win and limits hold (D208).
+func TestLayeredSink(t *testing.T) {
+	const gz = "application/vnd.oci.image.layer.v1.tar+gzip"
+	var stored []string
+	fs := newLayered("/kild-static", FileLimits{MaxBytes: 10})
+	fs.sink = func(r io.Reader) (string, int64, error) {
+		b, err := io.ReadAll(r)
+		stored = append(stored, string(b))
+		return "ref:" + string(b), int64(len(b)), err
+	}
+	for _, l := range []*bytes.Buffer{
+		layer(t, [2]string{"kild-static/index.html", "v1"}, [2]string{"other/x", "no"}),
+		layer(t, [2]string{"kild-static/index.html", "v2"}, [2]string{"kild-static/a/b.css", "css"}),
+	} {
+		if err := fs.apply(l, gz); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := fs.refs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != (ImageRef{Path: "a/b.css", Ref: "ref:css", Size: 3}) || got[1] != (ImageRef{Path: "index.html", Ref: "ref:v2", Size: 2}) {
+		t.Fatalf("refs = %+v", got)
+	}
+	if len(stored) != 3 {
+		t.Fatalf("stored %v, want the three files under the path", stored)
+	}
+	if err := fs.apply(layer(t, [2]string{"kild-static/big", "0123456789"}), gz); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("over the byte limit: err = %v", err)
 	}
 }

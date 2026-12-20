@@ -1,0 +1,103 @@
+{
+  "rules": [
+    {
+      "line": 6,
+      "path": "/ok",
+      "set": [
+        [
+          "Server-Timing",
+          "miss"
+        ],
+        [
+          "Content-Type",
+          "text/plain; charset=utf-8"
+        ]
+      ],
+      "detach": [
+        "X-Detached"
+      ]
+    },
+    {
+      "line": 20,
+      "path": "/q",
+      "set": [
+        [
+          "X-Q",
+          "1"
+        ]
+      ]
+    }
+  ],
+  "warnings": [
+    {
+      "file": "_headers",
+      "line": 1,
+      "text": "Line 1 (\"X-Orphan: no path above\") is a header line with no path above it, so it applies nowhere. Fix: put a path line like /* above it, and indent the header lines."
+    },
+    {
+      "file": "_headers",
+      "line": 2,
+      "text": "Line 2 (/empty) has no header lines under it, so it does nothing. Fix: add indented lines like \"  X-Frame-Options: DENY\" below it, or delete it."
+    },
+    {
+      "file": "_headers",
+      "line": 3,
+      "text": "Line 3 (\"/a /b 301\") has text after the path, but a path line holds one URL, with headers on the indented lines below it. Redirect lines (from to status) belong in _redirects. Fix: keep only /a on this line."
+    },
+    {
+      "file": "_headers",
+      "line": 4,
+      "text": "Line 4 and its header lines are ignored: \"/two/*/stars/*\" has more than one * splat; only one is allowed. Fix: keep the last * and use named :placeholders for the other segments."
+    },
+    {
+      "file": "_headers",
+      "line": 7,
+      "text": "Line 7: \"Bad Name\" is not a valid header name (letters, digits and !#$%\u0026'*+-.^_`|~ only, no spaces). Fix: write it like X-Frame-Options."
+    },
+    {
+      "file": "_headers",
+      "line": 8,
+      "text": "Line 8: the header X-Empty has no value, so it is ignored. Fix: add a value after the colon, or use \"! X-Empty\" to remove the header."
+    },
+    {
+      "file": "_headers",
+      "line": 9,
+      "text": "Line 9 (\"!X-No-Space\"): a detach needs one space after the !, like \"! X-No-Space\". Fix: add the space."
+    },
+    {
+      "file": "_headers",
+      "line": 11,
+      "text": "Line 11 (\"just text\") is not a header: header lines are \"Name: value\", or \"! Name\" to remove one. Fix: add the colon, or start a new block with a path that begins with /."
+    },
+    {
+      "file": "_headers",
+      "line": 12,
+      "text": "Line 12: Connection cannot be set from _headers, so it is ignored: it describes one network connection, not the file, so proxies drop or misread it. Fix: delete the line."
+    },
+    {
+      "file": "_headers",
+      "line": 13,
+      "text": "Line 13: Content-Length cannot be set from _headers, so it is ignored: the server computes it from the bytes it sends, and a wrong value breaks downloads. Fix: delete the line."
+    },
+    {
+      "file": "_headers",
+      "line": 14,
+      "text": "Line 14: Location cannot be set from _headers, so it is ignored: redirects belong in _redirects. Fix: add a line like /from /to 301 there."
+    },
+    {
+      "file": "_headers",
+      "line": 15,
+      "text": "Line 15: Set-Cookie cannot be set from _headers, so it is ignored: every visitor and cache would get the same cookie from a static file. Fix: set cookies from a service of the environment."
+    },
+    {
+      "file": "_headers",
+      "line": 18,
+      "text": "Line 18 and its header lines are ignored: the path \"ftp://example.com/x\" uses the scheme ftp:, but it can only be a path or an http(s) URL. Fix: write /path or https://host/path."
+    },
+    {
+      "file": "_headers",
+      "line": 20,
+      "text": "Line 20: the path \"/q?x=1\" has a ?query, but _headers rules match the path only, so it is ignored. Fix: write /q."
+    }
+  ]
+}

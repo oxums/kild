@@ -53,11 +53,19 @@ const FunctionHeader = "X-Kild-Function"
 // while a deployment serves (Active, or Draining during its overlap; DRAINING
 // once it stops), none while one is on its way or failed, so the building
 // and deploy failed pages still show.
-func functionEndpoints(d *domain.Deployment, state ingressv1.EndpointState, deadline int64) []*ingressv1.Endpoint {
-	if FunctionEndpoint == nil || (d.State != domain.DeployActive && d.State != domain.DeployDraining) {
+func functionEndpoints(d *domain.Deployment, snap *Snapshot, state ingressv1.EndpointState, deadline int64) []*ingressv1.Endpoint {
+	if d.State != domain.DeployActive && d.State != domain.DeployDraining {
 		return nil
 	}
-	addr := FunctionEndpoint(d)
+	addr := ""
+	switch {
+	case staticSite(snap): // kild static-serve (static_seam.go)
+		if StaticEndpoint != nil {
+			addr = StaticEndpoint()
+		}
+	case FunctionEndpoint != nil:
+		addr = FunctionEndpoint(d)
+	}
 	if addr == "" {
 		return nil
 	}
@@ -114,12 +122,16 @@ func (e *Engine) addFunctionRoutes(t *ingressv1.RouteSnapshot, d *domain.Deploym
 				return
 			}
 		}
+		hn, hv := routeHeader(snap, d) // X-Kild-Function, or a static site's X-Kild-Site
 		r := &ingressv1.HttpRoute{Id: id, Hosts: hosts, ResourceId: d.ResourceID, TimeoutMs: timeout, Endpoints: append([]*ingressv1.Endpoint(nil), eps...),
-			RequestHeaders: map[string]string{FunctionHeader: d.EnvironmentID + "/" + d.ResourceID}}
+			RequestHeaders: map[string]string{hn: hv}}
 		mk(r)
 		t.HttpRoutes = append(t.HttpRoutes, r)
 	}
 	id := d.ResourceID + ":fn"
+	if staticSite(snap) {
+		id = d.ResourceID + ":site"
+	}
 	if len(hosts) > 0 {
 		add(id, hosts, func(r *ingressv1.HttpRoute) { r.DnsTarget = target })
 	}
@@ -136,7 +148,7 @@ func (e *Engine) addFunctionRoutes(t *ingressv1.RouteSnapshot, d *domain.Deploym
 // replacing whatever a client sent), and the hosts of every route whose
 // rules send requests there are remembered for RuleHosts, which the gateway
 // accepts for that function besides its own domains.
-func (e *Engine) functionRuleTargets(tables map[string]*ingressv1.RouteSnapshot, fnIDs map[string]string) {
+func (e *Engine) functionRuleTargets(tables map[string]*ingressv1.RouteSnapshot, fnIDs map[string][2]string) {
 	hosts := map[string][]string{}
 	for _, t := range tables {
 		for _, r := range t.HttpRoutes {
@@ -145,7 +157,7 @@ func (e *Engine) functionRuleTargets(tables map[string]*ingressv1.RouteSnapshot,
 				if !ok || tg == nil {
 					continue
 				}
-				tg.RequestHeaders = map[string]string{FunctionHeader: v}
+				tg.RequestHeaders = map[string]string{v[0]: v[1]} // a static site's target names it with SiteHeader
 				for _, h := range r.Hosts {
 					hosts[id] = append(hosts[id], strings.ToLower(h))
 				}
@@ -179,7 +191,8 @@ func FunctionHosts(snap *Snapshot) []string {
 }
 
 func isolate(snap *Snapshot) bool {
-	return IsolateFunction != nil && DeployIsolate != nil && snap.Resource != nil && snap.Resource.Kind == domain.KindFunction && IsolateFunction(snap.Resource)
+	return staticSite(snap) || // a static site goes the same way (static_seam.go)
+		IsolateFunction != nil && DeployIsolate != nil && snap.Resource != nil && snap.Resource.Kind == domain.KindFunction && IsolateFunction(snap.Resource)
 }
 
 // stepIsolate is stepQueued for an isolate function: gates, then Building
@@ -192,15 +205,31 @@ func (e *Engine) stepIsolate(ctx context.Context, d *domain.Deployment, snap *Sn
 		e.logs(d.ResourceID, d.ID, "system", "Warning: "+w)
 	}
 	if plan := fetchPlan(snap); plan != nil {
+		if staticSite(snap) {
+			e.logs(d.ResourceID, d.ID, "build", logmark.Step("Building the site: "+plan.What))
+			_, err := e.transition(ctx, d, domain.DeployBuilding, "build", "Building")
+			return false, err
+		}
 		e.logs(d.ResourceID, d.ID, "build", logmark.Step("Fetching the function's code: "+plan.What))
 		_, err := e.transition(ctx, d, domain.DeployBuilding, "build", "Fetching code")
 		return false, err
+	}
+	if staticSite(snap) && StaticFiles(snap.Resource) == "" { // uploads only: serve the live deployment's files again
+		if done, err := e.staticAdopt(ctx, d, snap); done || err != nil {
+			return true, err
+		}
 	}
 	_, err := e.transition(ctx, d, domain.DeployDeploying, "start", "Deploying")
 	return false, err
 }
 
 func fetchPlan(snap *Snapshot) *FetchPlan {
+	if staticSite(snap) {
+		if StaticFetch == nil || StaticFetched == nil {
+			return nil
+		}
+		return StaticFetch(snap.Resource)
+	}
 	if FetchFunction == nil || FetchedFunction == nil {
 		return nil
 	}
@@ -233,8 +262,12 @@ func (e *Engine) fetchIsolate(ctx context.Context, d *domain.Deployment, snap *S
 	if err != nil || img == "" {
 		return true, err // failed and recorded, or retried
 	}
-	e.logs(d.ResourceID, d.ID, "build", logmark.Step("Reading the function's code out of the image"))
-	r, notes, fail := FetchedFunction(ctx, snap, plan, img)
+	fetched, what := FetchedFunction, "Reading the function's code out of the image"
+	if staticSite(snap) {
+		fetched, what = StaticFetched, "Storing the site's files from the build"
+	}
+	e.logs(d.ResourceID, d.ID, "build", logmark.Step(what))
+	r, notes, fail := fetched(ctx, snap, plan, img)
 	for _, n := range notes {
 		e.logs(d.ResourceID, d.ID, "build", "Note: "+n)
 	}
@@ -264,6 +297,9 @@ func (e *Engine) fetchIsolate(ctx context.Context, d *domain.Deployment, snap *S
 
 // deployIsolate is deploy for an isolate function.
 func (e *Engine) deployIsolate(ctx context.Context, d *domain.Deployment, snap *Snapshot) error {
+	if staticSite(snap) {
+		return e.deployStatic(ctx, d, snap) // static_seam.go
+	}
 	env, err := e.openEnv(ctx, d, snap.Env, snap.SecretEnv)
 	if err != nil {
 		_, ferr := e.fail(ctx, d, domain.DeployFailed, err.Error())

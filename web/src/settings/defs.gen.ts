@@ -479,6 +479,14 @@ export interface SettingValues {
   "ui.sources.virtualize_after": number;
   "ui.sources.yours_first": boolean;
   "ui.ssh.key_label_max": number;
+  "ui.static.files.row_height": number;
+  "ui.static.hash.concurrency": number;
+  "ui.static.rules_open": boolean;
+  "ui.static.time_refresh": number;
+  "ui.static.upload.backoff": number;
+  "ui.static.upload.backoff_max": number;
+  "ui.static.upload.concurrency": number;
+  "ui.static.upload.retries": number;
   "ui.team.invite_presets": string;
   "ui.team.list_stagger": number;
   "ui.team.quota_warn": number;
@@ -7616,6 +7624,129 @@ export const settingDefs: readonly SettingDef[] = [
     ],
     "min": 1,
     "max": 1000,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.static.files.row_height",
+    "kind": "int",
+    "default": 30,
+    "title": "Site file row height",
+    "description": "Height of one row in a static site's Files tab.",
+    "group": "Static sites",
+    "scopes": [
+      "user"
+    ],
+    "min": 22,
+    "max": 48,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.static.hash.concurrency",
+    "kind": "int",
+    "default": 4,
+    "title": "Files hashed at once",
+    "description": "How many files the browser reads and fingerprints (SHA-256) at a time before an upload. Higher is faster on large folders and uses more memory.",
+    "group": "Static sites",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 32,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.static.rules_open",
+    "kind": "bool",
+    "default": true,
+    "title": "Show redirect and header rules",
+    "description": "A site's Deployments tab lists the live deployment's _redirects and _headers rules under the deployments. Toggling the section in the tab remembers your choice here.",
+    "group": "Static sites",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.static.time_refresh",
+    "kind": "duration",
+    "default": 30000,
+    "title": "Deployment times refresh",
+    "description": "How often relative times on a site's Deployments tab (5m ago) are brought up to date.",
+    "group": "Static sites",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 600000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.static.upload.backoff",
+    "kind": "duration",
+    "default": 500,
+    "title": "Retry wait",
+    "description": "The first wait before a file is sent again; each further retry waits twice as long, up to the longest retry wait.",
+    "group": "Static sites",
+    "scopes": [
+      "user"
+    ],
+    "min": 50,
+    "max": 60000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.static.upload.backoff_max",
+    "kind": "duration",
+    "default": 10000,
+    "title": "Longest retry wait",
+    "description": "The longest wait between two tries of one file.",
+    "group": "Static sites",
+    "scopes": [
+      "user"
+    ],
+    "min": 100,
+    "max": 600000,
+    "step": 100,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.static.upload.concurrency",
+    "kind": "int",
+    "default": 6,
+    "title": "Parallel file uploads",
+    "description": "How many files of a site the browser sends at once when you drop a folder. Lower it on a slow or shared connection.",
+    "group": "Static sites",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 32,
+    "client": true
+  },
+  {
+    "key": "ui.static.upload.retries",
+    "kind": "int",
+    "default": 4,
+    "title": "Upload retries",
+    "description": "How many times one file is sent again after a network error or a server hiccup before the upload stops. A stopped upload resumes from where it was: drop the same folder again.",
+    "group": "Static sites",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 20,
     "client": true,
     "advanced": true
   },

@@ -1,0 +1,218 @@
+{
+  "cycles": null,
+  "rules": [
+    {
+      "line": 3,
+      "from": "/home",
+      "to": "/",
+      "status": 301
+    },
+    {
+      "line": 5,
+      "from": "/my-redirect",
+      "to": "/",
+      "status": 302
+    },
+    {
+      "line": 7,
+      "from": "/ecommerce",
+      "to": "/store-closed",
+      "status": 404
+    },
+    {
+      "line": 9,
+      "from": "/pass-through",
+      "to": "/index.html",
+      "status": 200
+    },
+    {
+      "line": 11,
+      "from": "/en/*",
+      "to": "/en/404.html",
+      "status": 404
+    },
+    {
+      "line": 12,
+      "from": "/de/*",
+      "to": "/de/404.html",
+      "status": 404
+    },
+    {
+      "line": 14,
+      "from": "/best-pets/dogs",
+      "to": "/best-pets/cats.html",
+      "status": 200,
+      "force": true
+    },
+    {
+      "line": 16,
+      "from": "/news/*",
+      "to": "/blog/:splat",
+      "status": 301
+    },
+    {
+      "line": 19,
+      "from": "/jobs/customer-ninja-rockstar",
+      "to": "/careers/support-engineer",
+      "status": 301
+    },
+    {
+      "line": 21,
+      "from": "/jobs/*",
+      "to": "/careers/:splat",
+      "status": 301
+    },
+    {
+      "line": 23,
+      "from": "/jobs/outdated-job-link",
+      "to": "/careers/position-filled",
+      "status": 301
+    },
+    {
+      "line": 28,
+      "from": "/news/:month/:date/:year/:slug",
+      "to": "/blog/:year/:month/:date/:slug",
+      "status": 301
+    },
+    {
+      "line": 30,
+      "from": "/store",
+      "query": {
+        "id": ":id"
+      },
+      "to": "/blog/:id",
+      "status": 301
+    },
+    {
+      "line": 31,
+      "from": "/articles",
+      "query": {
+        "id": ":id",
+        "tag": ":tag"
+      },
+      "to": "/posts/:tag/:id",
+      "status": 301
+    },
+    {
+      "line": 34,
+      "from": "/path/*",
+      "query": {
+        "param1": ":value1",
+        "param2": ":value2"
+      },
+      "to": "/otherpath/:value1/:value2/:splat",
+      "status": 301
+    },
+    {
+      "line": 36,
+      "from": "/path/*",
+      "query": {
+        "param1": ":value1"
+      },
+      "to": "/otherpath/:value1/:splat",
+      "status": 301
+    },
+    {
+      "line": 37,
+      "from": "/path/*",
+      "query": {
+        "param2": ":value2"
+      },
+      "to": "/otherpath/:value2/:splat",
+      "status": 301
+    },
+    {
+      "line": 39,
+      "from": "/path/*",
+      "to": "/otherpath/:splat",
+      "status": 301
+    },
+    {
+      "line": 43,
+      "from": "/blog/title-with-a-typo",
+      "to": "/blog/typo-free-title",
+      "status": 301
+    },
+    {
+      "line": 44,
+      "from": "/blog/title-with-a-typo/",
+      "to": "/blog/typo-free-title",
+      "status": 301
+    },
+    {
+      "line": 47,
+      "from": "/blog/remove-my-slashes/",
+      "to": "/blog/remove-my-slashes",
+      "status": 301,
+      "force": true
+    },
+    {
+      "line": 51,
+      "host": "blog.yoursite.com",
+      "from": "/*",
+      "to": "https://www.yoursite.com/blog/:splat",
+      "status": 301,
+      "force": true
+    },
+    {
+      "line": 52,
+      "host": "blog.yoursite.com",
+      "from": "/*",
+      "to": "https://www.yoursite.com/blog/:splat",
+      "status": 301,
+      "force": true
+    }
+  ],
+  "warnings": [
+    {
+      "file": "_redirects",
+      "line": 23,
+      "text": "Line 23 (/jobs/outdated-job-link) never applies: line 21 (/jobs/*) matches the same requests and comes first, and only the first matching rule applies. Fix: move line 23 above line 21, or delete it."
+    },
+    {
+      "file": "_redirects",
+      "line": 26,
+      "text": "Line 26 is ignored: \"/jobs/*.html\" has a * that is not at the end; a splat in _redirects can only end the path (like /jobs/*), so /jobs/*.html cannot work. Fix: end the path with * and order more specific rules above it."
+    },
+    {
+      "file": "_redirects",
+      "line": 44,
+      "text": "Line 44 (/blog/title-with-a-typo/) never applies: line 43 (/blog/title-with-a-typo) matches the same requests and comes first, and only the first matching rule applies. Fix: move line 44 above line 43, or delete it."
+    },
+    {
+      "file": "_redirects",
+      "line": 49,
+      "text": "Line 49 is ignored: it rewrites /old-path to the outside URL https://siteb.netlify.app/new-path with status 200, which would proxy another site under this domain. Kild serves 200 rewrites only from this site and services of its environment. Fix: to reach a service of the environment, add a proxy rule in the site's Settings (Proxy: /old-path to the service); to send visitors to the other site, use 301 or 302 instead of 200."
+    },
+    {
+      "file": "_redirects",
+      "line": 53,
+      "text": "Line 53 is ignored: it rewrites /login/* to the outside URL https://backend.yoursite.com/:splat with status 200, which would proxy another site under this domain. Kild serves 200 rewrites only from this site and services of its environment. Fix: to reach a service of the environment, add a proxy rule in the site's Settings (Proxy: /login/* to the service); to send visitors to the other site, use 301 or 302 instead of 200."
+    },
+    {
+      "file": "_redirects",
+      "line": 55,
+      "text": "Line 55 is ignored: it has the condition Country=au,nz, and Kild does not support Netlify conditions (Country, Language, Role, Cookie, Sign). Applying it without the condition could expose pages to everyone. Fix: remove Country to apply the rule to every visitor, or delete the line."
+    },
+    {
+      "file": "_redirects",
+      "line": 56,
+      "text": "Line 56 is ignored: it has the condition Language=he, and Kild does not support Netlify conditions (Country, Language, Role, Cookie, Sign). Applying it without the condition could expose pages to everyone. Fix: remove Language to apply the rule to every visitor, or delete the line."
+    },
+    {
+      "file": "_redirects",
+      "line": 57,
+      "text": "Line 57 is ignored: it has the condition Language=en-us, and Kild does not support Netlify conditions (Country, Language, Role, Cookie, Sign). Applying it without the condition could expose pages to everyone. Fix: remove Language to apply the rule to every visitor, or delete the line."
+    },
+    {
+      "file": "_redirects",
+      "line": 58,
+      "text": "Line 58 is ignored: it has the condition Language=en, and Kild does not support Netlify conditions (Country, Language, Role, Cookie, Sign). Applying it without the condition could expose pages to everyone. Fix: remove Language to apply the rule to every visitor, or delete the line."
+    },
+    {
+      "file": "_redirects",
+      "line": 59,
+      "text": "Line 59 is ignored: it has the condition Cookie=is_legacy,my_other_cookie, and Kild does not support Netlify conditions (Country, Language, Role, Cookie, Sign). Applying it without the condition could expose pages to everyone. Fix: remove Cookie to apply the rule to every visitor, or delete the line."
+    }
+  ]
+}

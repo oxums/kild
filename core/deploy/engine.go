@@ -319,6 +319,7 @@ func (e *Engine) Create(ctx context.Context, tx store.Tx, req Request) (*domain.
 			snap.Image, snap.CommitSha, snap.Git, snap.Repo, snap.RepoURL = img, old.CommitSha, old.Git, old.Repo, old.RepoURL
 			reused, digest = true, req.Reuse.ImageDigest // kept on the row so image retention protects it (ProtectedImages)
 		}
+		staticReuse(snap, req.Reuse) // a static site's settings change serves the same files (static_seam.go)
 	}
 	defPort := setDefaultPort.Get(e.cfg, e.chain(req.Env.ProjectID, req.Env.ID))
 	snap.Port = vars.HTTPPort(r, defPort)
@@ -449,6 +450,8 @@ func (e *Engine) Rollback(ctx context.Context, tx store.Tx, target *domain.Deplo
 	}
 	if img := firstOf(target.ImageDigest, snap.Image); img != "" {
 		snap.Image = img
+	} else if err := staticRollbackCheck(&snap, target); err != nil {
+		return nil, err
 	} else if !isolate(&snap) || fetchPlan(&snap) != nil { // an isolate function's snapshot holds its code (once fetched): no image needed
 		return nil, fmt.Errorf("%w: deployment %s never produced an image (it is %s), so there is nothing to roll back to; pick a deployment that went live",
 			store.ErrInvalid, target.ID, target.State)

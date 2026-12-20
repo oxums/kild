@@ -1,0 +1,24 @@
+# Tabs, runs of spaces and trailing whitespace
+/tabs	/tabbed		302   
+/spaces        /spaced     307!
+/x /javascript-is-fine-in-a-path 308
+/evil javascript:alert(1) 302
+/data data:text/html,hi 302
+/file file:///etc/passwd 302
+/proto //evil.example.com 302
+/up/../secret /x
+/down /a/../../etc/passwd
+/enc /a/%2e%2e/b
+/back\slash /x
+/teapot /x 418
+/a /b 301 extra
+/c /d 301 Role=admin
+/:a/:a /x
+/ph-:name /x
+/x/:name* /y
+/twice/* /y/:splat/:nope
+/fragment#here /x
+https://example.com:8443/* /x
+https://user@example.com/* /x
+/caf/é /cafe
+/r/* /:splat 301

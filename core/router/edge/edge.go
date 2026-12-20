@@ -549,6 +549,10 @@ func (s *Service) Delete(ctx context.Context, ops store.Ops, id string) error {
 // core/share), before Decorate fills rules, pages and gates.
 var ShareRoutes func(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot, meta map[string]deploy.RouteMeta, ups map[string][]*ingressv1.Endpoint)
 
+// ManagedRules are rules Kild adds before a resource's own (a static site's
+// proxies, core/static, D208); set at start, nil: none.
+var ManagedRules func(r *domain.Resource) []router.Rule
+
 // Decorate adds rules, pages, maintenance and certificates to the tables
 // (deploy.DecorateRoutes). It reads one head revision per environment and
 // three record lists for all projects, whatever the number of routes.
@@ -625,6 +629,9 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 				res = doc.Resources[rt.ResourceId]
 			}
 			sc := ConfigOf(res)
+			if ManagedRules != nil {
+				sc.Rules = append(ManagedRules(res), sc.Rules...)
+			}
 			name := m.Name
 			if res != nil {
 				name = res.Name

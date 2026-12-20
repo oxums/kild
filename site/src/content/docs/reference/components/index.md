@@ -53,6 +53,9 @@ The components built into the `kild` binary, generated from each component's own
 | [`n/ts`](/reference/components/n-ts/) | ingress | Publishes services on your tailnet (and optionally the internet with Funnel) through this host's Tailscale, with no open port on this host. |
 | [`net/bridge`](/reference/components/net-bridge/) | network | One Linux bridge per environment, a namespace per workload, internal DNS, isolation, egress, limits and per-wire traffic counters. |
 | [`net/fake`](/reference/components/net-fake/) | network | Allocates addresses in memory and reports pretend per-wire traffic. For dev mode, UI work and tests. |
+| [`q/builtin`](/reference/components/q-builtin/) | queue | Queues kept by Kild itself in one SQLite file per queue: at-least-once delivery, retries, dead letters, ordering keys and deduplication. Nothing to install. |
+| [`q/fake`](/reference/components/q-fake/) | queue | The built-in engine on a throwaway directory, with outage and latency switches. For dev mode, UI work and tests. |
+| [`q/redis`](/reference/components/q-redis/) | queue | Queues in a Redis or Valkey server you run: at-least-once delivery, retries, dead letters and deduplication (no ordering keys). |
 | [`g/fake`](/reference/components/g-fake/) | source | A pretend git forge with repositories, webhooks and CI. For dev mode, UI work and tests. |
 | [`g/git`](/reference/components/g-git/) | source | Any git server over HTTPS or SSH with a deploy key. No webhooks: branches are polled on an interval. |
 | [`g/gitea`](/reference/components/g-gitea/) | source | Gitea, Forgejo and Codeberg with an access token or OAuth: webhooks or polling, pull-request previews, commit statuses and PR comments. |
@@ -127,6 +130,9 @@ Every component has a published tier, computed from where it comes from and the 
 | `n/ts` | official |
 | `net/bridge` | official |
 | `net/fake` | official |
+| `q/builtin` | official |
+| `q/fake` | official |
+| `q/redis` | official |
 | `g/fake` | official |
 | `g/git` | official |
 | `g/gitea` | official |

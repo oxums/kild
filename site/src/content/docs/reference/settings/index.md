@@ -29,6 +29,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`conformance`](/reference/settings/conformance/) | 9 |
 | [`cronmon`](/reference/settings/cronmon/) | 9 |
 | [`dashboards`](/reference/settings/dashboards/) | 2 |
+| [`dataapi`](/reference/settings/dataapi/) | 4 |
 | [`db`](/reference/settings/db/) | 12 |
 | [`deploy`](/reference/settings/deploy/) | 60 |
 | [`dns`](/reference/settings/dns/) | 13 |
@@ -39,7 +40,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`envs`](/reference/settings/envs/) | 19 |
 | [`events`](/reference/settings/events/) | 6 |
 | [`files`](/reference/settings/files/) | 8 |
-| [`flags`](/reference/settings/flags/) | 6 |
+| [`flags`](/reference/settings/flags/) | 7 |
 | [`functions`](/reference/settings/functions/) | 43 |
 | [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |
@@ -60,7 +61,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`outbound`](/reference/settings/outbound/) | 4 |
 | [`previews`](/reference/settings/previews/) | 11 |
 | [`projdb`](/reference/settings/projdb/) | 4 |
-| [`queue`](/reference/settings/queue/) | 7 |
+| [`queue`](/reference/settings/queue/) | 27 |
 | [`quota`](/reference/settings/quota/) | 18 |
 | [`registry`](/reference/settings/registry/) | 24 |
 | [`release`](/reference/settings/release/) | 16 |
@@ -88,7 +89,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`toolcache`](/reference/settings/toolcache/) | 26 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 569 |
+| [`ui`](/reference/settings/ui/) | 578 |
 | [`update`](/reference/settings/update/) | 22 |
 | [`updates`](/reference/settings/updates/) | 2 |
 | [`vars`](/reference/settings/vars/) | 1 |

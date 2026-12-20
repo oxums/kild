@@ -379,6 +379,7 @@ export interface SettingValues {
   "ui.mock.latency_max": number;
   "ui.mock.latency_min": number;
   "ui.mock.log_every": number;
+  "ui.mock.queue_interval": number;
   "ui.mock.tick": number;
   "ui.mock.traffic_ttl": number;
   "ui.monitors.clock": number;
@@ -431,6 +432,14 @@ export interface SettingValues {
   "ui.query.suggestion_docs": boolean;
   "ui.query.suggestions_max": number;
   "ui.query.value_suggestions": number;
+  "ui.queues.age_warn": number;
+  "ui.queues.chart_height": number;
+  "ui.queues.hex_max_bytes": number;
+  "ui.queues.page_size": number;
+  "ui.queues.preview_chars": number;
+  "ui.queues.refresh": number;
+  "ui.queues.send_content_type": "application/json" | "text/plain" | "auto";
+  "ui.queues.spark_points": number;
   "ui.rotation.interval_presets": string;
   "ui.router.cert_warn_days": number;
   "ui.router.hits_hours": number;
@@ -6126,6 +6135,23 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.mock.queue_interval",
+    "kind": "duration",
+    "default": 15000,
+    "title": "Demo data: queue samples",
+    "description": "How often the in-browser demo backend publishes a queue's live sample (the server uses queue.metrics.interval).",
+    "group": "ui.mock",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 600000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.mock.tick",
     "kind": "duration",
     "default": 1000,
@@ -6913,6 +6939,132 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true,
     "advanced": true,
     "zero": "Off: only fixed values"
+  },
+  {
+    "key": "ui.queues.age_warn",
+    "kind": "duration",
+    "default": 60000,
+    "title": "Old message warning",
+    "description": "The oldest waiting message's age turns orange on the card and in the panel above this: nothing may be consuming the queue. 0 turns the warning off.",
+    "group": "ui.queues",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 604800000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true
+  },
+  {
+    "key": "ui.queues.chart_height",
+    "kind": "int",
+    "default": 120,
+    "title": "Queue chart height",
+    "description": "Height of each chart in a queue's Metrics tab.",
+    "group": "ui.queues",
+    "scopes": [
+      "user"
+    ],
+    "min": 60,
+    "max": 400,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.queues.hex_max_bytes",
+    "kind": "int",
+    "default": 65536,
+    "title": "Largest hex view",
+    "description": "Most bytes of a binary message the peek sheet shows as hex; Copy body still copies all of it.",
+    "group": "ui.queues",
+    "scopes": [
+      "user"
+    ],
+    "min": 256,
+    "max": 16777216,
+    "unit": "bytes",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.queues.page_size",
+    "kind": "int",
+    "default": 50,
+    "title": "Messages per page",
+    "description": "How many messages the Messages tab loads at a time; scrolling to the end loads the next page (the server caps a page at 1000).",
+    "group": "ui.queues",
+    "scopes": [
+      "user"
+    ],
+    "min": 10,
+    "max": 1000,
+    "client": true
+  },
+  {
+    "key": "ui.queues.preview_chars",
+    "kind": "int",
+    "default": 120,
+    "title": "Message preview length",
+    "description": "How many characters of a message's body its row in the Messages tab shows.",
+    "group": "ui.queues",
+    "scopes": [
+      "user"
+    ],
+    "min": 20,
+    "max": 1000,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.queues.refresh",
+    "kind": "duration",
+    "default": 30000,
+    "title": "Queue refresh",
+    "description": "How often an open queue panel re-reads consumers and push targets. Depth and rates arrive live; 0 means only live updates.",
+    "group": "ui.queues",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 600000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.queues.send_content_type",
+    "kind": "enum",
+    "default": "application/json",
+    "title": "Test message type",
+    "description": "The content type Send a test message starts with; auto lets the server pick JSON when the body is JSON, else text.",
+    "group": "ui.queues",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "application/json",
+      "text/plain",
+      "auto"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.queues.spark_points",
+    "kind": "int",
+    "default": 40,
+    "title": "Queue card graph points",
+    "description": "How many recent samples the depth graph on a queue's card draws (one sample every queue.metrics.interval).",
+    "group": "ui.queues",
+    "scopes": [
+      "user"
+    ],
+    "min": 8,
+    "max": 240,
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.rotation.interval_presets",

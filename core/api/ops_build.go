@@ -491,5 +491,6 @@ func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request) {
 func ownBodyLimit(p string) bool {
 	return strings.HasPrefix(p, "/webhooks/") || (strings.HasPrefix(p, "/v1/resources/") && strings.HasSuffix(p, "/upload")) ||
 		strings.HasSuffix(p, "/objects/content") || // bucket uploads stream (ops_buckets.go)
-		strings.HasPrefix(p, "/v1/component-packages/") // packages stream to disk, capped by component.packages.max_bytes (ops_packages.go)
+		strings.HasPrefix(p, "/v1/component-packages/") || // packages stream to disk, capped by component.packages.max_bytes (ops_packages.go)
+		strings.HasPrefix(p, "/v1/data/") // the data API: dataapi.body.max_bytes (core/dataapi)
 }

@@ -225,9 +225,9 @@ func Resolve(ctx context.Context, in Input) (*Resolved, error) {
 		if p.RunOnly {
 			scope = domain.VarRun
 		}
-		put(p.Name, value{s: val}, scope)
+		put(p.Name, value{s: val, secret: p.Secret}, scope)
 		if in.RailwayAliases && p.Alias != "" {
-			put(p.Alias, value{s: val}, scope)
+			put(p.Alias, value{s: val, secret: p.Secret}, scope)
 		}
 	}
 	for _, k := range sortedKeys(Exports(r)) {
@@ -308,7 +308,7 @@ func (e *evaluator) eval(node string) (value, error) {
 	}
 	owner, key, _ := strings.Cut(node, "/")
 	var raw domain.Variable
-	isTemplate := true
+	isTemplate, platSecret := true, false
 	switch owner {
 	case SharedOwner:
 		raw = e.in.Doc.SharedVariables[key]
@@ -322,11 +322,11 @@ func (e *evaluator) eval(node string) (value, error) {
 		} else if ex, ok := Exports(r)[key]; ok {
 			raw = domain.Variable{Value: ex.Template}
 		} else {
-			isTemplate = false // platform value: literal
+			isTemplate, platSecret = false, platformSecret(key) // platform value: literal
 			raw = domain.Variable{Value: e.platformOf(owner)[key]}
 		}
 	}
-	text, secret := raw.Value, false
+	text, secret := raw.Value, platSecret
 	if IsSealed(raw) {
 		if e.in.Open == nil {
 			return value{}, fmt.Errorf("sealed variable %s needs the secret store, which is not available", e.res.Label(node))

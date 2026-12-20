@@ -35,6 +35,7 @@ func (s *Server) register() {
 	s.registerRelease()        // blue-green and canary releases (ops_release.go, D196)
 	s.registerScan()           // image scanning (ops_scan.go); after registerGates
 	s.registerAnalytics()      // router analytics (ops_analytics.go, D202)
+	s.registerQueueResources() // queue resources and the data API, in analytics' project data files (ops_queues.go, D207)
 	s.registerLogs()
 	s.registerConfig()
 	s.registerComponents()

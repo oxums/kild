@@ -56,7 +56,8 @@ type Message struct {
 	MaxAttempts int       `json:"maxAttempts"`
 	LastError   string    `json:"lastError,omitempty"`
 	CreatedAt   time.Time `json:"createdAt"`
-	receipt     string
+	// Receipt is the lease ack and nack present (a queue resource's receipt for messages routed to one, core/queues).
+	Receipt string `json:"-"`
 }
 
 // Queue is what consumers and senders use. Names are scoped: "<scope>/<name>".
@@ -178,20 +179,20 @@ func (t *Table) Receive(ctx context.Context, queue string, n int, visibility tim
 	}
 	out := make([]Message, len(rows))
 	for i, r := range rows {
-		out[i] = Message{ID: r.ID, Body: r.Body, Attempts: r.Attempts, MaxAttempts: r.MaxAttempts, LastError: r.LastError, CreatedAt: r.CreatedAt, receipt: receipt}
+		out[i] = Message{ID: r.ID, Body: r.Body, Attempts: r.Attempts, MaxAttempts: r.MaxAttempts, LastError: r.LastError, CreatedAt: r.CreatedAt, Receipt: receipt}
 	}
 	return out, nil
 }
 
 func (t *Table) Ack(ctx context.Context, _ string, m Message) error {
-	return t.Store.AckQueueMessage(ctx, m.ID, m.receipt)
+	return t.Store.AckQueueMessage(ctx, m.ID, m.Receipt)
 }
 
 func (t *Table) Nack(ctx context.Context, _ string, m Message, retryAfter time.Duration, reason string) error {
 	if r := []rune(reason); len(r) > 2000 {
 		reason = string(r[:1999]) + "…"
 	}
-	return t.Store.NackQueueMessage(ctx, m.ID, m.receipt, t.now().Add(max(retryAfter, 0)), reason)
+	return t.Store.NackQueueMessage(ctx, m.ID, m.Receipt, t.now().Add(max(retryAfter, 0)), reason)
 }
 
 // Wait implements Queue.

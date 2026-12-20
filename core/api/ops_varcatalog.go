@@ -93,7 +93,11 @@ func variableCatalog(pr *domain.Project, e *domain.Environment, doc *domain.Docu
 			cr.Keys = append(cr.Keys, CatalogKey{Name: k, Kind: "export", Description: ex[k].Description, Value: ex[k].Template})
 		}
 		for _, pv := range vars.PlatformVars(vars.Platform{Project: pr, Env: e, ResourceID: id, Resource: r, Host: hosts[id], Version: version}) {
-			cr.Keys = append(cr.Keys, CatalogKey{Name: pv.Name, Kind: "platform", Description: pv.Description, Value: pv.Value, Alias: pv.Alias})
+			ck := CatalogKey{Name: pv.Name, Kind: "platform", Description: pv.Description, Value: pv.Value, Alias: pv.Alias}
+			if pv.Secret {
+				ck.Value, ck.Sealed = "", true
+			}
+			cr.Keys = append(cr.Keys, ck)
 		}
 		out.Resources = append(out.Resources, cr)
 	}

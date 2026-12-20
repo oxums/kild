@@ -1,0 +1,102 @@
+---
+title: Queues
+description: Add a queue to the canvas, publish to it from any service, and have Kild deliver its messages to a service or a function, with retries, dead letters and ordering. Every message is delivered at least once.
+sidebar:
+  order: 14
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A queue is a resource on the canvas, like a database. Services publish messages to it over HTTP, and its messages reach a consumer in one of three ways: Kild **pushes** them to a service or function, a function's **queue trigger** receives them, or your own code **pulls** them.
+
+Add one from the canvas: **Add queue** in its right-click menu, or pick **Queue** in the add picker. It needs nothing else: its messages are kept by Kild itself, in one file per queue in the project's data directory. To keep them in Redis instead, install `q/redis` and bind the queue (or the whole environment) to it in the queue's Settings, or set `queue.instance` for every queue.
+
+## Publish from a service
+
+A queue offers three values that services reference like any variable:
+
+| Value | What it is |
+|---|---|
+| `QUEUE_URL` | The queue's address in the data API, `https://<kild>/v1/data/queues/<id>` |
+| `QUEUE_TOKEN` | A token that may publish and consume |
+| `QUEUE_PUBLISH_TOKEN` | A token that may only publish |
+
+Right-click a service, function or cron job and pick **Connect to queue**: it stages these two variables for a queue named `orders` (or set them yourself in the service's Variables, for instance to give it only the publish token):
+
+```
+ORDERS_QUEUE_URL=${{ orders.QUEUE_URL }}
+ORDERS_QUEUE_TOKEN=${{ orders.QUEUE_TOKEN }}
+```
+
+The reference draws a wire on the canvas. Tokens are sealed: previews and the Variables tab never show them, and only someone allowed to manage the project can copy them from the queue's menu (**Copy → QUEUE_TOKEN**).
+
+Then publish with one request:
+
+```sh
+curl -X POST "$ORDERS_QUEUE_URL/messages" \
+  -H "Authorization: Bearer $ORDERS_QUEUE_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"order": 42}'
+```
+
+The body is kept as sent, in any content type up to the queue's **Max message size**. Headers set the rest: `Kild-Group` (an ordering key), `Kild-Dedup-Id`, `Kild-Delay` (milliseconds) and `Kild-Max-Attempts`. To publish up to `queue.send.max_batch` messages at once, all or none, POST `{"messages": [...]}` to `/batch`.
+
+Small clients for Go, TypeScript (`@kild/queue`) and Python are in `sdk/queue`. `Queue.fromEnv("orders")` reads the two variables above.
+
+## Deliver to a service or a function
+
+In the queue's Settings, **Push** sends each message to a service or a function as a `POST` to the path you choose, with the message as the body and its details in headers (`Kild-Message-Id`, `Kild-Attempt`, `Kild-Group`, and the CloudEvents `ce-*` headers). Set how many deliveries run at once and how many a second.
+
+- A `2xx` answer acknowledges the message.
+- Any other answer, a timeout or a refused connection is a failed attempt: the message comes back after the retry delay.
+- A sleeping service is woken when a message is due, and the wait does not count as an attempt. An idle queue never wakes it.
+- A stopped target holds the messages and the queue says why. A deleted one pauses delivery until you pick another target.
+
+A function can instead consume a queue with a **queue trigger** naming it. A trigger that names a queue resource uses it; any other name uses the function queue Kild keeps for itself. Messages already waiting under that name move to the queue resource when it is created, without losing or doubling any.
+
+## Pull from your own code
+
+With `QUEUE_TOKEN`, a worker pulls, handles and acknowledges:
+
+| Request | What it does |
+|---|---|
+| `POST /pull` `{"max": 10, "waitMs": 20000}` | Leases up to `max` messages, waiting up to `waitMs` (at most `queue.pull.max_wait`) for one to arrive |
+| `POST /ack` `{"receipts": [...]}` | Deletes them; a receipt from an older delivery answers 409 |
+| `POST /nack` `{"receipt": "...", "delayMs": 5000, "error": "..."}` | Hands one back now or after a delay; `delayMs: -1` uses the queue's backoff |
+| `POST /extend` `{"receipt": "...", "visibilityMs": 60000}` | Keeps working on it for longer |
+| `GET` | Ready, in flight, dead and delayed counts |
+
+## How delivery works
+
+- **At least once.** A pulled message is hidden for the **visibility timeout**. Acknowledged in time, it is gone; otherwise it comes back with a new receipt, so the old one can no longer acknowledge it. Make handlers safe to run twice.
+- **Retries.** A failed attempt waits the retry delay, doubling from **Retry base** up to **Retry max**. After **Max attempts** the message moves to the dead letters, with the last error.
+- **Ordering.** Messages with the same `Kild-Group` are delivered one at a time in the order they were published; the next waits until the one before is acknowledged or dead. Queues kept in Redis have no ordering key and refuse one.
+- **Deduplication.** A message with the `Kild-Dedup-Id` of another published within the **Dedup window** is accepted and dropped, and the answer says `"duplicate": true`.
+- **Restarts.** Messages in flight when Kild stops come back when their visibility timeout ends, as if the consumer had crashed.
+
+<Aside type="caution">
+A message is never delivered exactly once. A consumer that charges a card or sends an email should record the message id and skip ids it has seen.
+</Aside>
+
+## The queue's page
+
+The queue's card shows its depth, the age of its oldest message and its rates, sampled every `queue.metrics.interval`. Its page lists the messages by state, its consumers and its push targets with their state.
+
+Right-click a queue or a message for the fast actions: **Send a test message**, **Peek**, **Retry** (dead letters back to ready, with Undo), **Move to dead letter**, **Purge** (asks for the queue's name first) and **Copy**. **Rotate tokens** makes every token of the queue stop working at once and can redeploy the services that reference it.
+
+Deleting a queue keeps its messages for `queue.delete_grace` (7 days), so undoing the delete brings them back.
+
+## Limits and errors
+
+The data API allows `dataapi.rate` requests a second per token (500) and answers 429 with `Retry-After` above it; a body over `dataapi.body.max_bytes` (1 MiB) answers 413. Every error says what happened and how to fix it:
+
+| Answer | Why | Fix |
+|---|---|---|
+| 401 `token_revoked` | The queue's tokens were rotated | Redeploy the service so it gets the new token |
+| 403 `token_other_resource` | The token belongs to another queue | Reference this queue's `QUEUE_TOKEN` |
+| 403 `token_verb` | A publish-only token tried to consume | Use `QUEUE_TOKEN` |
+| 409 | A receipt from an older delivery | The message was redelivered: let the newer delivery finish |
+| 507 `queue_full` | The queue reached its size limit (`queue.file.max_bytes`) | Consume or purge, or raise the limit |
+| 503 `store_unavailable` | Redis or the queue's file cannot be reached | The answer names the store and what failed |
+
+Turn queues off for the whole server with `kild config set flags.queues false`.

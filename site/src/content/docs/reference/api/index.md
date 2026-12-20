@@ -78,7 +78,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Observability](/reference/api/observability/) | 15 |
 | [Previews](/reference/api/previews/) | 3 |
 | [Projects](/reference/api/projects/) | 6 |
-| [Queues](/reference/api/queues/) | 5 |
+| [Queues](/reference/api/queues/) | 14 |
 | [Registry cache](/reference/api/registry-cache/) | 5 |
 | [Releases](/reference/api/releases/) | 4 |
 | [Resources](/reference/api/resources/) | 2 |
@@ -107,4 +107,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Webhooks](/reference/api/webhooks/) | 16 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
 
-622 operations in all.
+631 operations in all.

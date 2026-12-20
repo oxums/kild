@@ -25,12 +25,13 @@ const (
 	KindVolume   ResourceKind = "volume"
 	KindSandbox  ResourceKind = "sandbox"
 	KindCron     ResourceKind = "cron"
+	KindQueue    ResourceKind = "queue" // P3b queues (D207)
 )
 
 // KindStatic is a static site (P3b, D208): files served by kild static-serve, no container.
 const KindStatic ResourceKind = "static"
 
-var ResourceKinds = []ResourceKind{KindService, KindFunction, KindDatabase, KindBucket, KindVolume, KindSandbox, KindCron, KindStatic}
+var ResourceKinds = []ResourceKind{KindService, KindFunction, KindDatabase, KindBucket, KindVolume, KindSandbox, KindCron, KindStatic, KindQueue}
 
 type IconKind string
 

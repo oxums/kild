@@ -1666,6 +1666,16 @@
       "status": "active",
       "issue": "P3b wave 4",
       "go": "TestStaticUploadServeRollback"
+    },
+    {
+      "id": "queues.push-and-trigger",
+      "title": "Queues: a service references a queue's URL and publish token (sealed in previews), what it publishes through the data API is pushed to a function, another queue's messages reach a function by its queue trigger, and a token never opens another queue or consumes when it may only publish",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P3",
+      "area": "queues",
+      "status": "active",
+      "issue": "P3b wave 3",
+      "go": "TestQueuesPushAndTrigger"
     }
   ]
 }

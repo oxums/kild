@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/lu2000luk/kild/core/domain"
 )
@@ -369,6 +370,8 @@ type PlatformVar struct {
 	Description string
 	Value       string
 	RunOnly     bool // set on deployments only, not at build time
+	// Secret values are redacted like sealed ones: in logs, views and the deployment (a queue's tokens).
+	Secret bool
 }
 
 // PlatformDefs is the platform set in display order (values filled by PlatformVars).
@@ -405,6 +408,10 @@ var PlatformDefs = []PlatformVar{
 	{Name: "KILD_VOLUME_NAME", Alias: "RAILWAY_VOLUME_NAME", Description: "The first attached volume's name", RunOnly: true},
 	{Name: "KILD_VOLUME_MOUNT_PATH", Alias: "RAILWAY_VOLUME_MOUNT_PATH", Description: "Where the first attached volume is mounted", RunOnly: true},
 	{Name: "KILD_VOLUMES", Description: "Every attached volume, as JSON: [{\"name\",\"mountPath\"}]", RunOnly: true},
+	// A queue's own values (D207): what a service connected to it references.
+	{Name: "QUEUE_URL", Description: "The queue's data API address: POST /messages, /pull, /ack"},
+	{Name: "QUEUE_TOKEN", Description: "A token that may publish to and consume from the queue", Secret: true},
+	{Name: "QUEUE_PUBLISH_TOKEN", Description: "A token that may only publish to the queue", Secret: true},
 }
 
 // Platform is what the platform values of one resource are computed from.
@@ -479,6 +486,11 @@ func PlatformVars(p Platform) []PlatformVar {
 		b, _ := json.Marshal(p.Volumes)
 		values["KILD_VOLUMES"] = string(b)
 	}
+	if f, ok := kindValues.Load(p.Resource.Kind); ok {
+		for k, v := range f.(func(Platform) map[string]string)(p) {
+			values[k] = v
+		}
+	}
 	out := make([]PlatformVar, 0, len(PlatformDefs))
 	for _, d := range PlatformDefs {
 		if d.Value = values[d.Name]; d.Value != "" {
@@ -486,6 +498,23 @@ func PlatformVars(p Platform) []PlatformVar {
 		}
 	}
 	return out
+}
+
+var kindValues sync.Map // domain.ResourceKind → func(Platform) map[string]string
+
+// SetKindValues adds platform values to every resource of kind k, computed by
+// f (a queue's QUEUE_URL and tokens, set by the queues feature at startup).
+// Only names listed in PlatformDefs are kept.
+func SetKindValues(k domain.ResourceKind, f func(Platform) map[string]string) { kindValues.Store(k, f) }
+
+// platformSecret reports whether a platform value is redacted like a sealed one.
+func platformSecret(name string) bool {
+	for _, d := range PlatformDefs {
+		if d.Name == name {
+			return d.Secret
+		}
+	}
+	return false
 }
 
 // TCPHost is the host people connect to for a TCP/UDP port stored with

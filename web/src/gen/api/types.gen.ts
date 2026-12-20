@@ -9550,10 +9550,50 @@ export type QueryWriteInput = {
     viz?: 'line' | 'bar' | 'stacked' | 'step' | 'pie' | 'table' | 'number' | 'heatmap' | 'histogram' | 'rows' | '';
 };
 
+export type QueueConnection = {
+    /**
+     * May only publish (QUEUE_PUBLISH_TOKEN).
+     */
+    publishToken: string;
+    /**
+     * May publish and consume (QUEUE_TOKEN).
+     */
+    token: string;
+    url: string;
+};
+
+export type QueueConsumer = {
+    /**
+     * The client's address and user agent.
+     */
+    client: string;
+    lastPull: string;
+    pulls: number;
+    /**
+     * A long poll of it is waiting now.
+     */
+    waiting: boolean;
+};
+
 export type QueueConsumerView = {
     batchSize?: number;
     functionId: string;
     name: string;
+};
+
+export type QueueCount = {
+    count: number;
+};
+
+export type QueueIdsInBody = {
+    /**
+     * The messages; requeue with none: every dead letter.
+     */
+    ids?: Array<string> | null;
+    /**
+     * Move to dead letters: why, kept on the messages.
+     */
+    reason?: string;
 };
 
 export type QueueMessageView = {
@@ -9573,6 +9613,162 @@ export type QueueMessageView = {
     visibleAt: string;
 };
 
+export type QueuePeekPage = {
+    items: Array<QueueResourceMessageView> | null;
+    /**
+     * Pass as after for the next page; absent on the last.
+     */
+    next?: number;
+};
+
+export type QueuePurgeInBody = {
+    /**
+     * The queue's name: a purge cannot be undone.
+     */
+    confirm: string;
+    /**
+     * Only these; empty: every message, in flight too.
+     */
+    state?: 'ready' | 'dead' | '';
+};
+
+export type QueuePushState = {
+    at: string;
+    delivered: number;
+    failed: number;
+    lastError?: string;
+    /**
+     * Why it is waiting or paused, and what to do.
+     */
+    message?: string;
+    state: 'running' | 'waiting' | 'paused';
+    target: string;
+};
+
+export type QueueResourceMessageView = {
+    attempts: number;
+    /**
+     * The body, when it is JSON.
+     */
+    body?: unknown;
+    contentType: string;
+    createdAt: string;
+    /**
+     * The body as base64, when it is not JSON.
+     */
+    data?: string;
+    dedupId?: string;
+    group?: string;
+    id: string;
+    lastError?: string;
+    maxAttempts: number;
+    seq: number;
+    size: number;
+    state: 'ready' | 'inflight' | 'dead';
+    visibleAt: string;
+};
+
+export type QueueResourceView = {
+    consumers: Array<QueueConsumer> | null;
+    environmentId: string;
+    /**
+     * Functions with a queue trigger on it.
+     */
+    functions: Array<QueueConsumerView> | null;
+    /**
+     * How long its messages are kept after it is deleted (queue.delete_grace).
+     */
+    graceMs: number;
+    id: string;
+    name: string;
+    /**
+     * The store supports ordering keys (q/builtin).
+     */
+    ordering: boolean;
+    /**
+     * Why its storage is not ready, and what to do.
+     */
+    problem?: string;
+    push: Array<QueuePushState> | null;
+    settings: QueueSettingsView;
+    stats: QueueSample;
+    /**
+     * builtin, or the q* component instance that keeps its messages.
+     */
+    store: string;
+    tokenGeneration: number;
+    /**
+     * Messages it holds in every state: what deleting it would remove after the grace period.
+     */
+    total: number;
+    /**
+     * The data API address services use (QUEUE_URL).
+     */
+    url: string;
+};
+
+export type QueueRotateInBody = {
+    /**
+     * The queue's name: every token it has stops working at once.
+     */
+    confirm: string;
+    /**
+     * Redeploy the services that reference it, so they get the new token.
+     */
+    redeploy?: boolean;
+};
+
+export type QueueRotation = {
+    /**
+     * Services that reference the queue; until redeployed they get 401.
+     */
+    connected: Array<string> | null;
+    generation: number;
+    /**
+     * Services redeployed with the new token.
+     */
+    redeployed: Array<string> | null;
+};
+
+export type QueueSample = {
+    /**
+     * Messages acknowledged a second.
+     */
+    acked: number;
+    at: string;
+    dead: number;
+    delayed: number;
+    /**
+     * Failed deliveries (nacks) a second.
+     */
+    failed: number;
+    inflight: number;
+    /**
+     * Age of the oldest ready message; 0 when none waits.
+     */
+    oldestAgeMs: number;
+    /**
+     * Messages published a second.
+     */
+    published: number;
+    ready: number;
+    sizeBytes: number;
+};
+
+export type QueueSendInBody = {
+    /**
+     * The message, as text (JSON is sent as application/json).
+     */
+    body: string;
+    /**
+     * Empty: application/json when body is JSON, else text/plain.
+     */
+    contentType?: string;
+    dedupId?: string;
+    delayMs?: number;
+    group?: string;
+};
+
 export type QueueSendInput = {
     /**
      * Deliver them no sooner than this.
@@ -9586,6 +9782,16 @@ export type QueueSendInput = {
      * Message bodies: any JSON value each.
      */
     messages: Array<unknown> | null;
+};
+
+export type QueueSettingsView = {
+    dedupWindowMs: number;
+    delayMs: number;
+    maxAttempts: number;
+    maxBytes: number;
+    retryBaseMs: number;
+    retryMaxMs: number;
+    visibilityMs: number;
 };
 
 export type QueueView = {
@@ -28762,6 +28968,277 @@ export type MigratePublishingResponses = {
 };
 
 export type MigratePublishingResponse = MigratePublishingResponses[keyof MigratePublishingResponses];
+
+export type GetQueueResourceData = {
+    body?: never;
+    path: {
+        /**
+         * The queue resource's id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/queues/{id}';
+};
+
+export type GetQueueResourceErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetQueueResourceError = GetQueueResourceErrors[keyof GetQueueResourceErrors];
+
+export type GetQueueResourceResponses = {
+    /**
+     * OK
+     */
+    200: QueueResourceView;
+};
+
+export type GetQueueResourceResponse = GetQueueResourceResponses[keyof GetQueueResourceResponses];
+
+export type QueueResourceConnectionData = {
+    body?: never;
+    path: {
+        /**
+         * The queue resource's id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/queues/{id}/connection';
+};
+
+export type QueueResourceConnectionErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type QueueResourceConnectionError = QueueResourceConnectionErrors[keyof QueueResourceConnectionErrors];
+
+export type QueueResourceConnectionResponses = {
+    /**
+     * OK
+     */
+    200: QueueConnection;
+};
+
+export type QueueResourceConnectionResponse = QueueResourceConnectionResponses[keyof QueueResourceConnectionResponses];
+
+export type DeadLetterQueueResourceMessagesData = {
+    body: QueueIdsInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/queues/{id}/dead-letter';
+};
+
+export type DeadLetterQueueResourceMessagesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeadLetterQueueResourceMessagesError = DeadLetterQueueResourceMessagesErrors[keyof DeadLetterQueueResourceMessagesErrors];
+
+export type DeadLetterQueueResourceMessagesResponses = {
+    /**
+     * OK
+     */
+    200: QueueCount;
+};
+
+export type DeadLetterQueueResourceMessagesResponse = DeadLetterQueueResourceMessagesResponses[keyof DeadLetterQueueResourceMessagesResponses];
+
+export type ListQueueResourceMessagesData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Only messages in this state; empty: all.
+         */
+        state?: 'ready' | 'inflight' | 'dead' | '';
+        /**
+         * The next cursor of the previous page.
+         */
+        after?: number;
+        /**
+         * 0: 50.
+         */
+        limit?: number;
+        /**
+         * One message by id.
+         */
+        message?: string;
+    };
+    url: '/v1/queues/{id}/messages';
+};
+
+export type ListQueueResourceMessagesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListQueueResourceMessagesError = ListQueueResourceMessagesErrors[keyof ListQueueResourceMessagesErrors];
+
+export type ListQueueResourceMessagesResponses = {
+    /**
+     * OK
+     */
+    200: QueuePeekPage;
+};
+
+export type ListQueueResourceMessagesResponse = ListQueueResourceMessagesResponses[keyof ListQueueResourceMessagesResponses];
+
+export type SendQueueResourceMessageData = {
+    body: QueueSendInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/queues/{id}/messages';
+};
+
+export type SendQueueResourceMessageErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SendQueueResourceMessageError = SendQueueResourceMessageErrors[keyof SendQueueResourceMessageErrors];
+
+export type SendQueueResourceMessageResponses = {
+    /**
+     * OK
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type SendQueueResourceMessageResponse = SendQueueResourceMessageResponses[keyof SendQueueResourceMessageResponses];
+
+export type QueueResourceMetricsData = {
+    body?: never;
+    path: {
+        /**
+         * The queue resource's id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/queues/{id}/metrics';
+};
+
+export type QueueResourceMetricsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type QueueResourceMetricsError = QueueResourceMetricsErrors[keyof QueueResourceMetricsErrors];
+
+export type QueueResourceMetricsResponses = {
+    /**
+     * OK
+     */
+    200: Array<QueueSample> | null;
+};
+
+export type QueueResourceMetricsResponse = QueueResourceMetricsResponses[keyof QueueResourceMetricsResponses];
+
+export type PurgeQueueResourceData = {
+    body: QueuePurgeInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/queues/{id}/purge';
+};
+
+export type PurgeQueueResourceErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PurgeQueueResourceError = PurgeQueueResourceErrors[keyof PurgeQueueResourceErrors];
+
+export type PurgeQueueResourceResponses = {
+    /**
+     * OK
+     */
+    200: QueueCount;
+};
+
+export type PurgeQueueResourceResponse = PurgeQueueResourceResponses[keyof PurgeQueueResourceResponses];
+
+export type RequeueQueueResourceData = {
+    body: QueueIdsInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/queues/{id}/requeue';
+};
+
+export type RequeueQueueResourceErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RequeueQueueResourceError = RequeueQueueResourceErrors[keyof RequeueQueueResourceErrors];
+
+export type RequeueQueueResourceResponses = {
+    /**
+     * OK
+     */
+    200: QueueCount;
+};
+
+export type RequeueQueueResourceResponse = RequeueQueueResourceResponses[keyof RequeueQueueResourceResponses];
+
+export type RotateQueueResourceTokensData = {
+    body: QueueRotateInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/queues/{id}/rotate';
+};
+
+export type RotateQueueResourceTokensErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RotateQueueResourceTokensError = RotateQueueResourceTokensErrors[keyof RotateQueueResourceTokensErrors];
+
+export type RotateQueueResourceTokensResponses = {
+    /**
+     * OK
+     */
+    200: QueueRotation;
+};
+
+export type RotateQueueResourceTokensResponse = RotateQueueResourceTokensResponses[keyof RotateQueueResourceTokensResponses];
 
 export type GetServiceAccessData = {
     body?: never;

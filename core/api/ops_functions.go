@@ -24,6 +24,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/functions"
 	"github.com/lu2000luk/kild/core/queue"
+	"github.com/lu2000luk/kild/core/queues"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/telemetry"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
@@ -45,7 +46,13 @@ func init() {
 // queue on the system database, and the trigger token for containers
 // (chained after the OTLP variables, initObsP2).
 func (s *Server) initFunctions() {
-	s.queue = &queue.Table{Store: s.st, Config: s.cfg}
+	// Queue names that are queue resources go to them (core/queues, D254); the rest stay on the table.
+	s.queue = &queues.Router{Legacy: &queue.Table{Store: s.st, Config: s.cfg}, Service: func() *queues.Service {
+		if s.qr == nil || !queues.Flag.On(s.cfg, config.Instance) {
+			return nil
+		}
+		return s.qr.svc
+	}}
 	s.fn = functions.New(&functions.Service{Config: s.cfg, Store: s.st, Engine: s.deploy, Queue: s.queue, Log: s.log.With("area", "functions"),
 		Logs:     func(resID, depID, stream string, lines ...string) { s.logs.append(resID, depID, stream, lines...) },
 		LogLines: s.functionLogLines, OTEL: s.isolateOTEL, Spans: s.functionSpans,

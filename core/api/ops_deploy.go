@@ -403,7 +403,11 @@ func (s *Server) registerDeploy() {
 				if pv.RunOnly {
 					scope = "run"
 				}
-				out = append(out, VariableView{Name: pv.Name, Value: pv.Value, Platform: true, Scope: scope})
+				v := VariableView{Name: pv.Name, Value: pv.Value, Platform: true, Scope: scope}
+				if pv.Secret { // a queue token: Copy token on the queue reads it (ops_queues.go)
+					v.Value, v.Sealed = "", true
+				}
+				out = append(out, v)
 			}
 			return &struct{ Body []VariableView }{out}, nil
 		})

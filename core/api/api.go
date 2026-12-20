@@ -159,7 +159,8 @@ type Server struct {
 	aiP3      *aiP3            // model providers, assistant, coding tasks, MCP (ops_ai.go, ops_coding.go, ops_mcp.go)
 
 	fn    *functions.Service // functions: deploy seam, triggers, invocations (ops_functions.go)
-	queue *queue.Table       // message queues on the system database (ops_queue.go)
+	queue queue.Queue        // message queues: the table queue, routed to queue resources by name (ops_queue.go, core/queues)
+	qr    *queuesState       // queue resources and the data API (ops_queues.go, D207)
 
 	// Static sites: deploy seams, kild static-serve, uploads (ops_static.go, D208).
 	static     *static.Service
@@ -285,6 +286,8 @@ func (s *Server) Start(ctx context.Context) {
 	s.startStatusPage(ctx) // status page uptime recorder (ops_status_uptime.go, D188)
 	s.startSandboxes()     // sandbox timeouts (ops_sandbox.go, D90)
 	s.startAI(ctx)         // coding tasks: recover interrupted ones (ops_ai.go)
+	// Queue reconcile, metrics and push delivery (ops_queues.go, D207).
+	s.startQueueResources(ctx)
 	s.startStatic(ctx) // kild static-serve and the cleanup of unused site files (ops_static.go, D208)
 	// Function triggers and runners (ops_functions.go).
 	s.startFunctions(ctx)
@@ -337,6 +340,8 @@ func (s *Server) Handler() http.Handler {
 		}
 	}
 	cop.AddInsecureBypassPattern("/fn/") // public function triggers (ops_functions.go): anonymous, no cookie reaches them
+	// The data API: bearer resource tokens only, never a cookie, so nothing to forge.
+	cop.AddInsecureBypassPattern("/v1/data/")
 	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusForbidden, "cross_origin", "Cross-origin request refused",
 			"This request came from another site. Add its origin to server.http.trusted_origins if it is yours.")
@@ -394,6 +399,10 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		}
 		if gw := s.gatewayHandler(r.URL.Path); gw != nil { // tool caches check their own tokens, on the raw path (ops_toolcache.go)
 			gw.ServeHTTP(w, r)
+			return
+		}
+		if d := s.dataHandler(r.URL.Path); d != nil { // the data API checks resource tokens itself (ops_queues.go, core/dataapi)
+			d.ServeHTTP(w, r)
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), reqKey{}, r))
@@ -487,7 +496,7 @@ func schemaNamer(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
-	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation"}[path.Base(t.PkgPath())]
+	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue"}[path.Base(t.PkgPath())]
 	if prefix != "" && !strings.HasPrefix(name, prefix) {
 		name = prefix + name
 	}

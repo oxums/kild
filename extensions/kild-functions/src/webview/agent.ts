@@ -45,7 +45,7 @@ export function mountAgent(app: HTMLElement, vsc: Vsc) {
   app.innerHTML = `
 <header class="chat-head">
   <span class="head-ico">${glyph.spark}</span>
-  <div class="grow head-text"><div class="ell head-title" id="title">New conversation</div><div class="ell muted head-sub" id="sub"></div></div>
+  <span class="grow"></span>
   <button type="button" class="icon" id="history" title="Past conversations">${glyph.history}</button>
   <button type="button" class="icon" id="new" title="New conversation">${glyph.plus}</button>
 </header>
@@ -294,8 +294,6 @@ export function mountAgent(app: HTMLElement, vsc: Vsc) {
     const s = state;
     if (!s) return;
     const a = s.agent;
-    $("title").textContent = a.title || (a.items.length ? "Conversation" : "New conversation");
-    $("sub").textContent = `${s.name} · edits your working copy, never deploys`;
     // A row or two arriving springs in; a whole conversation (the first draw, or one resumed) just appears.
     const fresh = a.items.filter((it, i) => !shown.has(keyOf(it, i))).length;
     drawRows(a.items, !first && fresh <= 2);

@@ -121,10 +121,11 @@ type Options struct {
 
 // Gates is the gate service. Build with New, then Start.
 type Gates struct {
-	o   Options
-	log *slog.Logger
-	mu  sync.Mutex  // one approval request per deployment batch: creation is serialised (single node)
-	acc accessCache // approval-check access per source instance (access.go)
+	o    Options
+	log  *slog.Logger
+	mu   sync.Mutex      // one approval request per deployment batch: creation is serialised (single node)
+	acc  accessCache     // approval-check access per source instance (access.go)
+	scan deploy.GateFunc // the image scan's verdict (scan.go); nil: none
 }
 
 // New builds the service, installs the deploy gate and registers its jobs.

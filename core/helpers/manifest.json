@@ -100,6 +100,56 @@
           "files": ["victoria-logs-prod"]
         }
       }
+    },
+    {
+      "name": "syft",
+      "version": "1.58.0",
+      "description": "Syft, the bill of materials (SBOM) generator image scanning uses. Fetched only once an admin downloads it or turns scanning on.",
+      "homepage": "https://github.com/anchore/syft/releases/tag/v1.58.0",
+      "checksum_source": "sha256: syft_1.58.0_checksums.txt release asset (cosign keyless Sigstore bundle syft_1.58.0_checksums.txt.sigstore.json, identity https://github.com/anchore/syft/.github/workflows/release.yaml@refs/heads/main); matches the GitHub release asset digest",
+      "platforms": {
+        "linux/amd64": {
+          "url": "https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_linux_amd64.tar.gz",
+          "sha256": "8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8",
+          "size": 31785991,
+          "unpacked": 110000000,
+          "archive": "tar.gz",
+          "files": ["syft"]
+        },
+        "linux/arm64": {
+          "url": "https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_linux_arm64.tar.gz",
+          "sha256": "3d9c44f7ce58599d3bd81461dfec1db79d0df5590485376831b079896448b1e2",
+          "size": 28895079,
+          "unpacked": 105000000,
+          "archive": "tar.gz",
+          "files": ["syft"]
+        }
+      }
+    },
+    {
+      "name": "grype",
+      "version": "0.124.0",
+      "description": "Grype, the vulnerability matcher image scanning uses (its database is a separate download). Fetched only once an admin downloads it or turns scanning on.",
+      "homepage": "https://github.com/anchore/grype/releases/tag/v0.124.0",
+      "checksum_source": "sha256: grype_0.124.0_checksums.txt release asset (cosign keyless Sigstore bundle grype_0.124.0_checksums.txt.sigstore.json, identity https://github.com/anchore/grype/.github/workflows/release.yaml@refs/heads/main); matches the GitHub release asset digest",
+      "platforms": {
+        "linux/amd64": {
+          "url": "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz",
+          "sha256": "eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe",
+          "size": 33110825,
+          "unpacked": 115000000,
+          "archive": "tar.gz",
+          "files": ["grype"]
+        },
+        "linux/arm64": {
+          "url": "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_arm64.tar.gz",
+          "sha256": "aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145",
+          "size": 30097764,
+          "unpacked": 110000000,
+          "archive": "tar.gz",
+          "files": ["grype"]
+        }
+      }
     }
   ]
 }

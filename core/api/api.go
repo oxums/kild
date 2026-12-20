@@ -141,6 +141,7 @@ type Server struct {
 
 	previews *previews.Manager // PR environments (ops_previews.go)
 	gates    *gates.Gates      // deploy gates: approvals, windows, schedules, dependencies (ops_gates.go)
+	scan     *scanState        // image scanning and base image watch (ops_scan.go, D203, D204)
 	egress   *egress.Service   // egress policy, address check and accounting (ops_egress.go, D89)
 	src      *sourcesState     // GitHub repository cache, shared with repoGate (ops_sources.go, ops_envs_sources.go)
 
@@ -257,6 +258,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startPreviews(ctx)
 	s.startEnvLife(ctx) // envlife: schedule and lifetime tick (ops_envs_life_init.go)
 	s.gates.Start(ctx)  // re-checks waiting deployments (ops_gates.go)
+	s.startScan(ctx)    // scanner tools, daily re-check (ops_scan.go)
 	s.startCache(ctx)
 	s.startObsP2(ctx)
 	s.startStorage(ctx)    // bucket reconcile and grace-period erase (ops_buckets.go)
@@ -464,7 +466,7 @@ func schemaNamer(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
-	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "geoip": "GeoIP"}[path.Base(t.PkgPath())]
+	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP"}[path.Base(t.PkgPath())]
 	if prefix != "" && !strings.HasPrefix(name, prefix) {
 		name = prefix + name
 	}

@@ -129,6 +129,11 @@ func (g *Gates) Check(ctx context.Context, d *domain.Deployment, snap *deploy.Sn
 			reasons = append(reasons, wait)
 		}
 	}
+	if v, err := g.scanVerdict(ctx, d, snap); err != nil || v.Fail != "" { // the image scan (scan.go)
+		return v, err
+	} else if v.Wait {
+		reasons = append(reasons, v.Reason)
+	}
 	if len(reasons) == 0 {
 		return deploy.GateVerdict{}, nil
 	}

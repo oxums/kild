@@ -133,7 +133,7 @@ var cmdGroupOf = map[string]string{
 	"backup": "ops", "restore": "ops", "restores": "ops", "snapshots": "ops", "volumes": "ops", "buckets": "ops", "db": "ops", "cron": "ops",
 	"files": "ops", "maintenance": "ops", "router": "ops", "certs": "ops", "cache": "ops", "traces": "ops", "otel": "ops", "monitors": "ops",
 	"notifications": "ops", "webhooks": "ops", "flags": "ops", "updates": "ops", "sleep": "ops", "wake": "ops", "pause": "ops", "resume": "ops",
-	"gates": "ops", "approvals": "ops", "freeze": "ops", "schedule": "ops", "break-glass": "ops", "superuser": "ops",
+	"gates": "ops", "scan": "ops", "approvals": "ops", "freeze": "ops", "schedule": "ops", "break-glass": "ops", "superuser": "ops",
 
 	"members": "team", "invites": "team", "audit": "team", "tokens": "team", "auth": "team", "ssh-key": "team", "sso": "team",
 	"config": "team", "sources": "team", "packages": "team", "components": "team",

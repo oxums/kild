@@ -107,7 +107,7 @@ const (
 // Zero values keep P2's behaviour: the image source, the digest track, nothing saved before.
 type Policy struct {
 	Mode         string        `json:"mode" enum:"off,notify,stage,auto"`
-	Source       string        `json:"source,omitempty" enum:"image,template,"`
+	Source       string        `json:"source,omitempty" enum:"image,template,base,"`
 	Track        string        `json:"track,omitempty" enum:"digest,patch,minor,major,pattern,"`
 	Pattern      string        `json:"pattern,omitempty"`
 	Schedule     string        `json:"schedule,omitempty" doc:"Cron expression (UTC) for checks. Empty: every autoupdate.interval."`
@@ -133,7 +133,9 @@ func cmp(v, def string) string {
 }
 
 // byTag reports whether updates change the tag (and so the document) rather than the digest.
-func (p Policy) byTag() bool { return p.source() == SourceTemplate || p.track() != TrackDigest }
+func (p Policy) byTag() bool {
+	return p.source() == SourceTemplate || p.source() != SourceBase && p.track() != TrackDigest // a base moves by digest; applying it rebuilds
+}
 
 // Service is one followed service.
 type Service struct {
@@ -144,6 +146,9 @@ type Service struct {
 	// service now ("" when it was not added from a template).
 	TemplateImage string
 	Policy        Policy
+	// Bases are the images a built service's last build started FROM, with
+	// the digests they had then (the base source, base.go).
+	Bases []BaseImage
 }
 
 // Key identifies a service in one environment.
@@ -151,6 +156,9 @@ func (s Service) Key() string { return s.EnvironmentID + "/" + s.ResourceID }
 
 // followKey is what the state is kept for: the tag (digest track) or the repository (tag updates).
 func (s Service) followKey() string {
+	if s.Policy.source() == SourceBase {
+		return baseFollowKey(s.Bases)
+	}
 	if s.Policy.byTag() {
 		r, _ := splitTag(s.Image)
 		return r + " (" + s.Policy.source() + "/" + s.Policy.track() + ")"
@@ -190,7 +198,7 @@ type UpdateState struct {
 	Image         string        `json:"image" doc:"The image as the document has it."`
 	Follow        string        `json:"follow" doc:"What is followed: the tag (digest track) or the repository, with source and track."`
 	Mode          string        `json:"mode"`
-	Source        string        `json:"source" enum:"image,template"`
+	Source        string        `json:"source" enum:"image,template,base"`
 	Track         string        `json:"track" enum:"digest,patch,minor,major,pattern"`
 	Window        string        `json:"window,omitempty"`
 	Before        string        `json:"before" enum:"none,snapshot,backup,both"`
@@ -215,6 +223,8 @@ type UpdateState struct {
 	Error         string        `json:"error,omitempty"`
 	Skipped       []string      `json:"skipped" doc:"Versions never applied automatically (failed updates, or skipped by hand). The settings' skip list adds to it."`
 	History       []UpdateEvent `json:"history" doc:"Newest first."`
+	Bases         []BaseImage   `json:"bases,omitempty" doc:"Base source: the base images followed, with the digests of the last build."`
+	BaseNotified  []string      `json:"baseNotified,omitempty" doc:"Base source: ref@digest pairs already announced (one notice each)."`
 }
 
 // Host is what the updater needs from the rest of Kild.
@@ -378,6 +388,9 @@ func (e *Engine) next(s Service, now time.Time) time.Time {
 			return sch.Next(now.UTC())
 		}
 	}
+	if s.Policy.source() == SourceBase {
+		return now.Add(baseInterval(e.cfg))
+	}
 	return now.Add(setInterval.Get(e.cfg, config.Instance))
 }
 
@@ -390,6 +403,13 @@ func (e *Engine) record(st *UpdateState, ev UpdateEvent) {
 
 // short shortens a digest to the 12 characters docker shows; tags pass through.
 func short(v string) string {
+	if strings.Contains(v, ",") { // the base source: one digest per base image
+		parts := strings.Split(v, ",")
+		for i, p := range parts {
+			parts[i] = short(p)
+		}
+		return strings.Join(parts, ", ")
+	}
 	if _, h, ok := strings.Cut(v, ":"); ok && strings.HasPrefix(v, "sha256:") && len(h) >= 12 {
 		return h[:12]
 	}
@@ -397,10 +417,12 @@ func short(v string) string {
 }
 
 // latest finds the newest version the policy allows: the version and the image that deploys it.
-func (e *Engine) latest(ctx context.Context, s Service, st *UpdateState) (ver, image string, err error) {
+func (e *Engine) latest(ctx context.Context, s Service, st *UpdateState, now time.Time) (ver, image string, err error) {
 	repo, tag := splitTag(s.Image)
 	skip := append(slices.Clone(st.Skipped), s.Policy.Skip...)
 	switch {
+	case s.Policy.source() == SourceBase:
+		return e.baseLatest(ctx, s, now)
 	case s.Policy.source() == SourceTemplate:
 		if s.TemplateImage == "" {
 			return "", "", errors.New("this service was not added from a template, so the template source has nothing to follow: set its update source to image")
@@ -451,7 +473,7 @@ func changelog(labels map[string]string) string {
 func (e *Engine) check(ctx context.Context, s Service, st *UpdateState, now time.Time) {
 	cctx, cancel := context.WithTimeout(ctx, setCheckTimeout.Get(e.cfg, config.Instance))
 	defer cancel()
-	ver, image, err := e.latest(cctx, s, st)
+	ver, image, err := e.latest(cctx, s, st, now)
 	st.CheckedAt = now
 	if err != nil {
 		st.Error, st.NextCheck = err.Error(), now.Add(setRetry.Get(e.cfg, config.Instance))
@@ -467,6 +489,9 @@ func (e *Engine) check(ctx context.Context, s Service, st *UpdateState, now time
 	}
 	if s.Policy.byTag() {
 		_, st.Current = splitTag(s.Image) // the document says what runs
+	}
+	if s.Policy.source() == SourceBase && e.baseCurrent(s, st, ver, now) {
+		return // the last build says what runs; a rebuild that kept the old base is skipped
 	}
 	if st.Current == "" {
 		st.Current, st.Latest, st.LatestImage, st.Status = ver, ver, image, StatusUpToDate
@@ -508,7 +533,7 @@ func (e *Engine) check(ctx context.Context, s Service, st *UpdateState, now time
 			e.stage(ctx, s, st, now)
 		}
 	default:
-		if st.Status != StatusAvailable || isNew {
+		if (st.Status != StatusAvailable || isNew) && e.baseAnnounce(s, st, ver) {
 			e.host.Notify(ctx, s, "image.update.available", fmt.Sprintf("Update available for %s: %s → %s", s.Name, short(st.Current), short(ver)))
 		}
 		st.Status = StatusAvailable
@@ -525,11 +550,16 @@ func (e *Engine) stage(ctx context.Context, s Service, st *UpdateState, now time
 			return
 		}
 		st.ChangesetID = id
+	} else if s.Policy.source() == SourceBase {
+		// Nothing to pull ahead: applying it rebuilds the service.
 	} else if err := e.host.Prefetch(ctx, st.LatestImage); err != nil {
 		e.log.Info("could not pre-pull a staged update; it is pulled on deploy", "image", st.LatestImage, "err", err)
 	}
 	st.Status = StatusStaged
 	e.record(st, UpdateEvent{At: now, Action: "staged", From: st.Current, To: st.Latest, Changelog: st.Changelog, Message: "Update to " + short(st.Latest) + " waits for review"})
+	if !e.baseAnnounce(s, st, st.Latest) {
+		return
+	}
 	e.host.Notify(ctx, s, "image.update.staged", fmt.Sprintf("Update for %s is ready to review (%s → %s)", s.Name, short(st.Current), short(st.Latest)))
 }
 

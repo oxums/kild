@@ -1586,6 +1586,26 @@
       "status": "active",
       "issue": "P3b wave 1",
       "go": "TestGateChallengeProvider"
+    },
+    {
+      "id": "scan.policy",
+      "title": "Image scan policy with the fake scanner: warn deploys and flags the finding (with the service card's shield), block fails the next deploy naming the policy, an ignore with a reason and an expiry lets it through, a rollback is never blocked",
+      "row": "Auto building, git integration, external registries",
+      "phase": "P3",
+      "area": "deploy",
+      "status": "active",
+      "issue": "P3b wave 1",
+      "go": "TestScanPolicy"
+    },
+    {
+      "id": "scan.base-watch",
+      "title": "Base image watch: a built service follows the image its Dockerfile starts FROM; when that tag moves on the registry, the service gets a staged update",
+      "row": "Auto building, git integration, external registries",
+      "phase": "P3",
+      "area": "deploy",
+      "status": "active",
+      "issue": "P3b wave 1",
+      "go": "TestScanBaseImageMoves"
     }
   ]
 }

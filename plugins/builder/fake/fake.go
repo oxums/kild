@@ -295,12 +295,16 @@ func (b *builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 	if len(platforms) == 0 && len(c.Platforms) > 0 {
 		platforms = c.Platforms[:1]
 	}
+	base := "docker.io/library/alpine:latest"
+	if v := r.BuildArgs["FAKE_BASE_IMAGE"]; v != "" { // tests point base image watch at their own registry
+		base = v
+	}
 	b.env.Logger.Info("build finished", "build", r.BuildId, "image", ref)
 	return &builderv1.BuildResult{
 		ImageRef: ref, Digest: "sha256:" + hex.EncodeToString(digest[:]), Platforms: platforms,
 		SizeBytes: 20<<20 + binary.BigEndian.Uint64(digest[:8])%(300<<20), StartCommand: plan.StartCommand,
 		Ports: plan.Ports, User: "app", Plan: plan,
-		BaseImages: []*builderv1.BaseImage{{Ref: "docker.io/library/alpine:latest"}}, // what base image watch follows (D204)
+		BaseImages: []*builderv1.BaseImage{{Ref: base}}, // what base image watch follows (D204)
 	}, nil
 }
 

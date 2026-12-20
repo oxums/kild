@@ -189,6 +189,9 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		e.logs(d.ResourceID, d.ID, "build", "Built elsewhere: "+result.ExternalUrl)
 	}
 	e.logs(d.ResourceID, d.ID, "build", "Build finished: "+img)
+	if obs := ResultObserver; obs != nil { // base images and the image scan (scan_seam.go)
+		obs(ctx, d, snap, img, result)
+	}
 	if obs := BuildObserver; obs != nil {
 		stats.Duration = time.Since(stats.Started)
 		obs(stats)

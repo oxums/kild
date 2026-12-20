@@ -890,6 +890,18 @@ export type BackupUsage = {
     count: number;
 };
 
+export type BaseImage = {
+    /**
+     * The digest it had at the build.
+     */
+    digest: string;
+    /**
+     * Pinned by digest in the Dockerfile: never reported as moved.
+     */
+    pinned?: boolean;
+    ref: string;
+};
+
 export type Binding = {
     hasSecret: boolean;
     /**
@@ -5768,6 +5780,27 @@ export type IdsInBody = {
     ids: Array<string> | null;
 };
 
+export type IgnoreInBody = {
+    /**
+     * When it stops applying: at most a year ahead.
+     */
+    expires: string;
+    note?: string;
+    reason: 'not_used' | 'tolerable_risk' | 'inaccurate' | 'fix_started' | 'no_bandwidth';
+    /**
+     * The vulnerability id, such as CVE-2024-1234.
+     */
+    vuln: string;
+};
+
+export type IgnoresOutBody = {
+    /**
+     * Newest expiry first; expired ones too, so they can be renewed.
+     */
+    ignores: Array<ScanIgnore> | null;
+    reasons: Array<string> | null;
+};
+
 export type ImageChoice = {
     /**
      * The repository it runs now.
@@ -10611,6 +10644,257 @@ export type Saved = {
     state: 'done' | 'pending' | 'failed';
 };
 
+export type ScanCounts = {
+    critical: number;
+    /**
+     * Findings with a fixed version.
+     */
+    fixable: number;
+    high: number;
+    low: number;
+    medium: number;
+    negligible: number;
+    total: number;
+    unknown: number;
+};
+
+export type ScanDeploymentScan = {
+    /**
+     * The database it was matched against is older than scan.db.max_age_warn.
+     */
+    dbStale: boolean;
+    /**
+     * Counts with the project's active ignores left out.
+     */
+    effective: ScanCounts;
+    /**
+     * scan.enabled.
+     */
+    enabled: boolean;
+    /**
+     * Findings at or above the policy severity, after ignores.
+     */
+    flagged: number;
+    /**
+     * Active ignores by vulnerability id.
+     */
+    ignored: {
+        [key: string]: ScanIgnore;
+    };
+    /**
+     * scan.policy for the project.
+     */
+    policy: 'ignore' | 'warn' | 'block';
+    /**
+     * Why there is no result: what, why, the fix.
+     */
+    problem?: ScanProblem;
+    report?: ScanReport;
+    /**
+     * scan.policy.severity for the project.
+     */
+    severity: 'critical' | 'high' | 'medium' | 'low';
+    state: 'none' | 'queued' | 'scanning' | 'done' | 'empty' | 'unavailable' | 'skipped' | 'failed';
+};
+
+export type ScanEnvironmentScan = {
+    enabled: boolean;
+    policy: 'ignore' | 'warn' | 'block';
+    services: Array<ScanServiceScan> | null;
+    severity: 'critical' | 'high' | 'medium' | 'low';
+};
+
+export type ScanFinding = {
+    fixState?: 'fixed' | 'not-fixed' | 'wont-fix' | 'unknown' | '';
+    /**
+     * Versions that fix it; empty: no fix known.
+     */
+    fixedIn?: Array<string> | null;
+    /**
+     * CVE, GHSA or distribution advisory id.
+     */
+    id: string;
+    /**
+     * Where in the image the package was found.
+     */
+    location?: string;
+    package: string;
+    severity: 'critical' | 'high' | 'medium' | 'low' | 'negligible' | 'unknown';
+    /**
+     * Package type: deb, apk, rpm, go-module, npm, python…
+     */
+    type?: string;
+    /**
+     * The advisory.
+     */
+    url?: string;
+    version: string;
+};
+
+export type ScanIgnore = {
+    by: string;
+    byName?: string;
+    createdAt: string;
+    expires: string;
+    id: string;
+    note?: string;
+    projectId: string;
+    reason: 'not_used' | 'tolerable_risk' | 'inaccurate' | 'fix_started' | 'no_bandwidth';
+    /**
+     * The vulnerability id (CVE-…, GHSA-…).
+     */
+    vuln: string;
+};
+
+export type ScanProblem = {
+    /**
+     * The exact command or setting that fixes it.
+     */
+    fix?: string;
+    /**
+     * The config entry to raise, when a limit stopped it.
+     */
+    setting?: string;
+    what: string;
+    why?: string;
+};
+
+export type ScanProgress = {
+    done?: number;
+    /**
+     * Where the download is.
+     */
+    phase: 'waiting' | 'download' | 'retry' | 'verify' | 'extract' | 'check';
+    /**
+     * 0: unknown (the database download reports no size).
+     */
+    total?: number;
+};
+
+export type ScanReport = {
+    /**
+     * Every finding, exact, before ignores.
+     */
+    counts: ScanCounts;
+    /**
+     * When the vulnerability database it was matched against was built.
+     */
+    dbBuilt?: string;
+    digest: string;
+    /**
+     * Environments that ran this image (live updates go there).
+     */
+    envs?: Array<string> | null;
+    /**
+     * Most severe first, at most scan.report.max_findings.
+     */
+    findings: Array<ScanFinding> | null;
+    /**
+     * <digest>|<os>/<arch>.
+     */
+    id: string;
+    /**
+     * The reference it was first scanned as.
+     */
+    image: string;
+    /**
+     * When it was last matched against the database.
+     */
+    matchedAt?: string;
+    /**
+     * Ids first seen at the last match (the daily re-check).
+     */
+    new?: Array<string> | null;
+    /**
+     * Packages in the bill of materials.
+     */
+    packages: number;
+    /**
+     * The platform scanned: the one that deploys (linux/amd64…).
+     */
+    platform: string;
+    problem?: ScanProblem;
+    queuedAt?: string;
+    /**
+     * When the bill of materials was made.
+     */
+    scannedAt?: string;
+    /**
+     * Tool versions: syft 1.58.0, grype 0.124.0.
+     */
+    scanner?: string;
+    state: 'queued' | 'scanning' | 'done' | 'empty' | 'unavailable' | 'skipped' | 'failed';
+    /**
+     * Rows were cut: counts still cover every finding.
+     */
+    truncated: boolean;
+    /**
+     * Totals per vulnerability id, for counts after ignores.
+     */
+    vulns?: {
+        [key: string]: ScanVuln;
+    };
+};
+
+export type ScanServiceScan = {
+    /**
+     * After the project's active ignores.
+     */
+    counts: ScanCounts;
+    deploymentId: string;
+    /**
+     * Findings at or above the policy severity after ignores: the card shows a shield above 0.
+     */
+    flagged: number;
+    resourceId: string;
+    state: 'none' | 'queued' | 'scanning' | 'done' | 'empty' | 'unavailable' | 'skipped' | 'failed';
+};
+
+export type ScanTool = {
+    /**
+     * When it was downloaded (the database: when it was built).
+     */
+    date?: string;
+    description: string;
+    /**
+     * Bytes a download fetches, when known.
+     */
+    downloadSize?: number;
+    /**
+     * The version a download fetches (the pinned one; the database: newest).
+     */
+    latest?: string;
+    name: 'syft' | 'grype' | 'db';
+    path?: string;
+    platform: string;
+    problem?: ScanProblem;
+    progress?: ScanProgress;
+    /**
+     * Bytes on disk.
+     */
+    size?: number;
+    state: 'missing' | 'downloading' | 'installed' | 'update' | 'failed';
+    title: string;
+    /**
+     * Installed: its version (the database: its schema and build date).
+     */
+    version?: string;
+};
+
+export type ScanToolsView = {
+    /**
+     * scan.enabled.
+     */
+    enabled: boolean;
+    tools: Array<ScanTool> | null;
+};
+
+export type ScanVuln = {
+    f: number;
+    n: number;
+    s: string;
+};
+
 export type SchedInBody = {
     /**
      * When to apply, RFC 3339 with an offset, e.g. 2026-12-19T22:00:00+01:00.
@@ -12829,6 +13113,14 @@ export type UpdateRequest = {
 };
 
 export type UpdateState = {
+    /**
+     * Base source: ref@digest pairs already announced (one notice each).
+     */
+    baseNotified?: Array<string> | null;
+    /**
+     * Base source: the base images followed, with the digests of the last build.
+     */
+    bases?: Array<BaseImage> | null;
     before: 'none' | 'snapshot' | 'backup' | 'both';
     /**
      * Release notes of the newest version, from its org.opencontainers.image.source or .url label.
@@ -12887,7 +13179,7 @@ export type UpdateState = {
      * Versions never applied automatically (failed updates, or skipped by hand). The settings' skip list adds to it.
      */
     skipped: Array<string> | null;
-    source: 'image' | 'template';
+    source: 'image' | 'template' | 'base';
     status: 'up-to-date' | 'available' | 'staged' | 'waiting' | 'preparing' | 'deploying' | 'soaking' | 'rolled-back' | 'failed' | 'skipped' | 'error' | '';
     /**
      * The version an update in progress applies.
@@ -17831,6 +18123,66 @@ export type ActRolloutResponses = {
 
 export type ActRolloutResponse = ActRolloutResponses[keyof ActRolloutResponses];
 
+export type GetDeploymentScanData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/deployments/{id}/scan';
+};
+
+export type GetDeploymentScanErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetDeploymentScanError = GetDeploymentScanErrors[keyof GetDeploymentScanErrors];
+
+export type GetDeploymentScanResponses = {
+    /**
+     * OK
+     */
+    200: ScanDeploymentScan;
+};
+
+export type GetDeploymentScanResponse = GetDeploymentScanResponses[keyof GetDeploymentScanResponses];
+
+export type RescanDeploymentData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/deployments/{id}/scan';
+};
+
+export type RescanDeploymentErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RescanDeploymentError = RescanDeploymentErrors[keyof RescanDeploymentErrors];
+
+export type RescanDeploymentResponses = {
+    /**
+     * OK
+     */
+    200: ScanDeploymentScan;
+};
+
+export type RescanDeploymentResponse = RescanDeploymentResponses[keyof RescanDeploymentResponses];
+
 export type GetDocsPageData = {
     body?: never;
     path?: never;
@@ -20510,6 +20862,36 @@ export type CreateSandboxResponses = {
 
 export type CreateSandboxResponse = CreateSandboxResponses[keyof CreateSandboxResponses];
 
+export type GetEnvironmentScanData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/scan';
+};
+
+export type GetEnvironmentScanErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetEnvironmentScanError = GetEnvironmentScanErrors[keyof GetEnvironmentScanErrors];
+
+export type GetEnvironmentScanResponses = {
+    /**
+     * OK
+     */
+    200: ScanEnvironmentScan;
+};
+
+export type GetEnvironmentScanResponse = GetEnvironmentScanResponses[keyof GetEnvironmentScanResponses];
+
 export type ListSchedulesData = {
     body?: never;
     path: {
@@ -21866,6 +22248,45 @@ export type ListImageUpdatesResponses = {
 };
 
 export type ListImageUpdatesResponse = ListImageUpdatesResponses[keyof ListImageUpdatesResponses];
+
+export type GetImageSbomData = {
+    body?: never;
+    path: {
+        /**
+         * The image digest, sha256:….
+         */
+        digest: string;
+    };
+    query?: {
+        /**
+         * SPDX 2.3 JSON, CycloneDX JSON, or Syft's own JSON.
+         */
+        format?: 'spdx' | 'cyclonedx' | 'syft';
+        /**
+         * os/arch scanned; default: the first one scanned.
+         */
+        platform?: string;
+    };
+    url: '/v1/images/{digest}/sbom';
+};
+
+export type GetImageSbomErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetImageSbomError = GetImageSbomErrors[keyof GetImageSbomErrors];
+
+export type GetImageSbomResponses = {
+    /**
+     * OK
+     */
+    200: string;
+};
+
+export type GetImageSbomResponse = GetImageSbomResponses[keyof GetImageSbomResponses];
 
 export type ListExposuresData = {
     body?: never;
@@ -25217,6 +25638,100 @@ export type ListPreviewsResponses = {
 };
 
 export type ListPreviewsResponse = ListPreviewsResponses[keyof ListPreviewsResponses];
+
+export type ListScanIgnoresData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/scan/ignores';
+};
+
+export type ListScanIgnoresErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListScanIgnoresError = ListScanIgnoresErrors[keyof ListScanIgnoresErrors];
+
+export type ListScanIgnoresResponses = {
+    /**
+     * OK
+     */
+    200: IgnoresOutBody;
+};
+
+export type ListScanIgnoresResponse = ListScanIgnoresResponses[keyof ListScanIgnoresResponses];
+
+export type AddScanIgnoreData = {
+    body: IgnoreInBody;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/scan/ignores';
+};
+
+export type AddScanIgnoreErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type AddScanIgnoreError = AddScanIgnoreErrors[keyof AddScanIgnoreErrors];
+
+export type AddScanIgnoreResponses = {
+    /**
+     * OK
+     */
+    200: ScanIgnore;
+};
+
+export type AddScanIgnoreResponse = AddScanIgnoreResponses[keyof AddScanIgnoreResponses];
+
+export type RemoveScanIgnoreData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        /**
+         * Ignore id.
+         */
+        ignore: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/scan/ignores/{ignore}';
+};
+
+export type RemoveScanIgnoreErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RemoveScanIgnoreError = RemoveScanIgnoreErrors[keyof RemoveScanIgnoreErrors];
+
+export type RemoveScanIgnoreResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RemoveScanIgnoreResponse = RemoveScanIgnoreResponses[keyof RemoveScanIgnoreResponses];
 
 export type SearchProjectLogsData = {
     body?: never;
@@ -28816,6 +29331,137 @@ export type AddSandboxTimeResponses = {
 };
 
 export type AddSandboxTimeResponse = AddSandboxTimeResponses[keyof AddSandboxTimeResponses];
+
+export type ListScanToolsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/scan/tools';
+};
+
+export type ListScanToolsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListScanToolsError = ListScanToolsErrors[keyof ListScanToolsErrors];
+
+export type ListScanToolsResponses = {
+    /**
+     * OK
+     */
+    200: ScanToolsView;
+};
+
+export type ListScanToolsResponse = ListScanToolsResponses[keyof ListScanToolsResponses];
+
+export type DownloadAllScanToolsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/scan/tools/download-all';
+};
+
+export type DownloadAllScanToolsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DownloadAllScanToolsError = DownloadAllScanToolsErrors[keyof DownloadAllScanToolsErrors];
+
+export type DownloadAllScanToolsResponses = {
+    /**
+     * OK
+     */
+    200: ScanToolsView;
+};
+
+export type DownloadAllScanToolsResponse = DownloadAllScanToolsResponses[keyof DownloadAllScanToolsResponses];
+
+export type RemoveScanToolData = {
+    body?: never;
+    path: {
+        name: 'syft' | 'grype' | 'db';
+    };
+    query?: never;
+    url: '/v1/scan/tools/{name}';
+};
+
+export type RemoveScanToolErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RemoveScanToolError = RemoveScanToolErrors[keyof RemoveScanToolErrors];
+
+export type RemoveScanToolResponses = {
+    /**
+     * OK
+     */
+    200: ScanToolsView;
+};
+
+export type RemoveScanToolResponse = RemoveScanToolResponses[keyof RemoveScanToolResponses];
+
+export type CheckScanToolData = {
+    body?: never;
+    path: {
+        name: 'syft' | 'grype' | 'db';
+    };
+    query?: never;
+    url: '/v1/scan/tools/{name}/check';
+};
+
+export type CheckScanToolErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CheckScanToolError = CheckScanToolErrors[keyof CheckScanToolErrors];
+
+export type CheckScanToolResponses = {
+    /**
+     * OK
+     */
+    200: ScanTool;
+};
+
+export type CheckScanToolResponse = CheckScanToolResponses[keyof CheckScanToolResponses];
+
+export type DownloadScanToolData = {
+    body?: never;
+    path: {
+        name: 'syft' | 'grype' | 'db';
+    };
+    query?: never;
+    url: '/v1/scan/tools/{name}/download';
+};
+
+export type DownloadScanToolErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DownloadScanToolError = DownloadScanToolErrors[keyof DownloadScanToolErrors];
+
+export type DownloadScanToolResponses = {
+    /**
+     * OK
+     */
+    200: ScanToolsView;
+};
+
+export type DownloadScanToolResponse = DownloadScanToolResponses[keyof DownloadScanToolResponses];
 
 export type CancelScheduleData = {
     body?: never;

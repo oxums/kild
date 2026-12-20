@@ -157,6 +157,8 @@ type Engine struct {
 	hook    func(ctx context.Context, step, deploymentID string) error
 	admit   func(ctx context.Context, tx store.Tx, req Request, bindings map[string]string) error
 	gate    GateFunc // "may this deploy start now" (core/gates); nil: always (deps_gate.go)
+	// imageGate is asked again once the image is known (core/scan, scan_seam.go).
+	imageGate GateFunc
 
 	mu         sync.Mutex
 	running    map[string]context.CancelCauseFunc // deployment id → cancel of the step running here
@@ -768,6 +770,9 @@ func (e *Engine) step(ctx context.Context, d *domain.Deployment, snap *Snapshot)
 		_, err = e.storeImageAndMove(ctx, d, img)
 		return false, err
 	case domain.DeployDeploying:
+		if held, err := e.holdForImage(ctx, d, snap); held || err != nil { // the image's scan (scan_seam.go)
+			return true, err
+		}
 		return true, e.deploy(ctx, d, snap)
 	}
 	return true, nil

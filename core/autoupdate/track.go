@@ -41,6 +41,7 @@ const (
 const (
 	SourceImage    = "image"    // the image's registry
 	SourceTemplate = "template" // the version Kild's template catalog recommends now
+	SourceBase     = "base"     // the base images a built service started FROM (base.go, D204)
 )
 
 // version is a parsed tag: numeric parts and a compatibility suffix.

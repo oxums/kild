@@ -1,0 +1,95 @@
+{
+ "matches": [
+  {
+   "vulnerability": {
+    "id": "CVE-2024-45491",
+    "dataSource": "https://security-tracker.debian.org/tracker/CVE-2024-45491",
+    "namespace": "debian:distro:debian:12",
+    "severity": "Critical",
+    "urls": [],
+    "description": "An issue was discovered in libexpat before 2.6.3.",
+    "cvss": [],
+    "fix": {"versions": ["2.5.0-1+deb12u1"], "state": "fixed"},
+    "advisories": []
+   },
+   "relatedVulnerabilities": [],
+   "matchDetails": [],
+   "artifact": {
+    "id": "a1b2c3d4e5f60718",
+    "name": "libexpat1",
+    "version": "2.5.0-1",
+    "type": "deb",
+    "locations": [{"path": "/usr/share/doc/libexpat1/copyright", "layerID": "sha256:aaaa"}],
+    "language": "",
+    "licenses": ["MIT"],
+    "cpes": ["cpe:2.3:a:libexpat_project:libexpat:2.5.0-1:*:*:*:*:*:*:*"],
+    "purl": "pkg:deb/debian/libexpat1@2.5.0-1?arch=amd64&distro=debian-12",
+    "upstreams": [{"name": "expat"}]
+   }
+  },
+  {
+   "vulnerability": {
+    "id": "GHSA-v6h2-p8h4-qcjw",
+    "dataSource": "https://github.com/advisories/GHSA-v6h2-p8h4-qcjw",
+    "namespace": "github:language:go",
+    "severity": "Medium",
+    "urls": ["https://github.com/advisories/GHSA-v6h2-p8h4-qcjw"],
+    "fix": {"versions": [], "state": "not-fixed"},
+    "advisories": []
+   },
+   "relatedVulnerabilities": [],
+   "matchDetails": [],
+   "artifact": {
+    "id": "0f1e2d3c4b5a6978",
+    "name": "golang.org/x/net",
+    "version": "v0.25.0",
+    "type": "go-module",
+    "locations": [{"path": "/app/server"}],
+    "purl": "pkg:golang/golang.org/x/net@v0.25.0"
+   }
+  },
+  {
+   "vulnerability": {
+    "id": "CVE-2023-4039",
+    "dataSource": "",
+    "namespace": "debian:distro:debian:12",
+    "severity": "negligible",
+    "urls": ["https://security-tracker.debian.org/tracker/CVE-2023-4039"],
+    "fix": {"versions": [], "state": "wont-fix"}
+   },
+   "artifact": {
+    "name": "libgcc-s1",
+    "version": "12.2.0-14",
+    "type": "deb",
+    "locations": []
+   }
+  },
+  {
+   "vulnerability": {
+    "id": "CVE-2099-0001",
+    "dataSource": "https://nvd.nist.gov/vuln/detail/CVE-2099-0001",
+    "severity": "Unknown",
+    "fix": {"versions": [], "state": "unknown"}
+   },
+   "artifact": {"name": "left-pad", "version": "1.3.0", "type": "npm", "locations": [{"path": "/app/node_modules/left-pad/package.json"}]}
+  }
+ ],
+ "ignoredMatches": [],
+ "source": {"type": "sbom", "target": {"name": "sbom.syft.json"}},
+ "distro": {"name": "debian", "version": "12", "idLike": []},
+ "descriptor": {
+  "name": "grype",
+  "version": "0.124.0",
+  "configuration": {"output": ["json"]},
+  "db": {
+   "status": {
+    "schemaVersion": "v6.1.3",
+    "from": "https://grype.anchore.io/databases/v6/vulnerability-db_v6.1.3_2026-12-19T01:30:42Z_1766108012.tar.zst",
+    "built": "2026-12-19T01:30:42Z",
+    "path": "/var/lib/kild/scan/db/v-1/6/vulnerability.db",
+    "valid": true
+   }
+  },
+  "timestamp": "2026-12-20T09:12:33.481219Z"
+ }
+}

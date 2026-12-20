@@ -435,6 +435,9 @@ export interface SettingValues {
   "ui.sandboxes.output_bytes": number;
   "ui.sandboxes.ports_poll": number;
   "ui.sandboxes.timeout_warning": number;
+  "ui.scan.ignore_days": number;
+  "ui.scan.poll_interval": number;
+  "ui.scan.rows_shown": number;
   "ui.security.code_columns": number;
   "ui.security.code_stagger": number;
   "ui.settings.debounce": number;
@@ -6961,6 +6964,52 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 0,
     "max": 3600000,
     "unit": "ms",
+    "client": true
+  },
+  {
+    "key": "ui.scan.ignore_days",
+    "kind": "int",
+    "default": 90,
+    "title": "Ignore for",
+    "description": "The expiry an Ignore offers first, in days from today (the server allows up to a year).",
+    "group": "ui.scan",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 365,
+    "unit": "days",
+    "client": true
+  },
+  {
+    "key": "ui.scan.poll_interval",
+    "kind": "duration",
+    "default": 3000,
+    "title": "Scan progress refresh",
+    "description": "While a scan runs or a scanner tool downloads, its state is re-read this often (live events usually come first).",
+    "group": "ui.scan",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 120000,
+    "step": 500,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.scan.rows_shown",
+    "kind": "int",
+    "default": 100,
+    "title": "Findings shown",
+    "description": "Findings listed in a deployment's Security tab before a Show all button.",
+    "group": "ui.scan",
+    "scopes": [
+      "user"
+    ],
+    "min": 10,
+    "max": 5000,
     "client": true
   },
   {

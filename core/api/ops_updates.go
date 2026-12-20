@@ -71,6 +71,10 @@ func (h updateHost) Services(ctx context.Context) ([]autoupdate.Service, error) 
 	if err != nil {
 		return nil, err
 	}
+	var bases map[string][]autoupdate.BaseImage // built services' base images (base image watch, D204)
+	if autoupdate.SetBaseEnabled.Get(s.cfg, config.Instance) {
+		bases = s.scanBases(ctx, envIDs)
+	}
 	var out []autoupdate.Service
 	for _, e := range envs {
 		rev := heads[e.ID]
@@ -88,7 +92,16 @@ func (h updateHost) Services(ctx context.Context) ([]autoupdate.Service, error) 
 				continue
 			}
 			var sp updateSpec
-			if json.Unmarshal(r.Spec, &sp) != nil || sp.Source.Image == "" || sp.Source.Repo != "" {
+			if json.Unmarshal(r.Spec, &sp) != nil {
+				continue
+			}
+			if sp.Source.Repo != "" {
+				if sv, ok := baseService(s.cfg, chain, e, rid, r, sp, bases[e.ID+"/"+rid]); ok {
+					out = append(out, sv)
+				}
+				continue
+			}
+			if sp.Source.Image == "" {
 				continue
 			}
 			pol := sp.Config.Policy(s.cfg, chain)
@@ -107,6 +120,25 @@ func (h updateHost) Services(ctx context.Context) ([]autoupdate.Service, error) 
 		}
 	}
 	return out, nil
+}
+
+// baseService follows the base images of a service built from a repository
+// (D204). Its Updates setting applies; left on Project default it notifies
+// unless the project default is stronger, so a moved base is never silent
+// while updates.base.enabled is on. Off stays off.
+func baseService(cfg *config.Resolver, chain config.Chain, e *domain.Environment, rid string, r *domain.Resource, sp updateSpec, b []autoupdate.BaseImage) (autoupdate.Service, bool) {
+	if len(b) == 0 { // built before base image watch, or nothing recorded yet: the watch starts at the next build
+		return autoupdate.Service{}, false
+	}
+	pol := sp.Config.Policy(cfg, chain)
+	if m := strings.TrimSpace(sp.Config.Mode); (m == "" || m == autoupdate.ModeDefault) && (pol.Mode == "" || pol.Mode == autoupdate.ModeOff) {
+		pol.Mode = autoupdate.ModeNotify
+	}
+	if pol.Mode == autoupdate.ModeOff {
+		return autoupdate.Service{}, false
+	}
+	pol.Source = autoupdate.SourceBase
+	return autoupdate.Service{ProjectID: e.ProjectID, EnvironmentID: e.ID, ResourceID: rid, Name: r.Name, Kind: string(r.Kind), Image: b[0].Ref, Policy: pol, Bases: b}, true
 }
 
 // templateImage is the image the bundled template renders for a service now,

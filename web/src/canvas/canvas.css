@@ -325,7 +325,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 2px;
   padding: 0 14px 0 10px;
   cursor: grab;
   color: var(--color-fg);
@@ -339,7 +339,7 @@
   width: 28px;
   height: 28px;
   flex: none;
-  border-radius: var(--radius-sm);
+  border-radius: max(var(--radius-xs), calc(var(--radius-xl) - 8px)); /* concentric with the box's corner (about 8px in): a circle at the default radius */
   outline: none; /* focus shows as the hover tint, not a second ring */
   transition:
     background-color calc(140ms * var(--k-dur, 1)) var(--ease-out),
@@ -384,19 +384,6 @@
   box-shadow: 0 0 0 1.5px var(--k-group);
   user-select: text;
   -webkit-user-select: text;
-}
-.k-group-count {
-  flex: none;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: 999px;
-  overflow: hidden;
-  text-align: center;
-  font-size: 11px;
-  line-height: 20px;
-  color: color-mix(in oklab, var(--k-group) 70%, var(--color-fg));
-  background: color-mix(in oklab, var(--k-group) 16%, transparent);
 }
 /* Corner handles of the clicked group; constant size on screen. */
 .k-group-corner {

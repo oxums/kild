@@ -28,7 +28,7 @@ var (
 	UINoteMinHeight = NewInt("ui.canvas.note.min_height", 64, ui(Desc("Smallest note height", ""), Range(32, 600), UnitOf("px"), IsAdvanced())...)
 	UINoteColor     = NewEnum("ui.canvas.note.color", "yellow", []string{"yellow", "orange", "pink", "violet", "blue", "green", "grey"}, ui(Desc("New note colour", "Colours come from the theme's palette, so notes read in every theme."))...)
 	UINoteFontSize  = NewFloat("ui.canvas.note.font_size", 13, ui(Desc("Note text size", ""), Range(9, 32), StepOf(0.5), UnitOf("px"))...)
-	UINoteTilt      = NewFloat("ui.canvas.note.tilt", 0.6, ui(Desc("Note tilt", "A slight paper-like rotation for unselected notes, in degrees (each note leans its own way). 0 keeps them straight."), Range(0, 4), StepOf(0.1), UnitOf("°"))...)
+	UINoteTilt      = NewFloat("ui.canvas.note.tilt", 0, ui(Desc("Note tilt", "A slight paper-like rotation for unselected notes, in degrees (each note leans its own way). 0 keeps them straight."), Range(0, 4), StepOf(0.1), UnitOf("°"))...)
 
 	// ---- architecture export ----
 	UIExportFormat   = NewEnum("ui.export.format", "png", []string{"png", "svg", "mermaid", "json"}, ui(Desc("Export format", "Default format in the Export architecture dialog."))...)

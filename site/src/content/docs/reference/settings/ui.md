@@ -2272,7 +2272,7 @@ A slight paper-like rotation for unselected notes, in degrees (each note leans i
 | | |
 |---|---|
 | Type | `float` |
-| Default | `0.6` |
+| Default | `0` |
 | Unit | ° |
 | Range | 0 – 4 |
 | Scopes | instance, user |

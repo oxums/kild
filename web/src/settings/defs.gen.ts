@@ -2569,7 +2569,7 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.canvas.note.tilt",
     "kind": "float",
-    "default": 0.6,
+    "default": 0,
     "title": "Note tilt",
     "description": "A slight paper-like rotation for unselected notes, in degrees (each note leans its own way). 0 keeps them straight.",
     "group": "ui.canvas",

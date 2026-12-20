@@ -1,5 +1,5 @@
 // Group boxes behind the cards (D152): a rounded box in a soft wash of its
-// colour with a stronger outline and a header (icon, title, card count), like
+// colour with a stronger outline and a header (icon, title), like
 // Railway's service groups and Figma sections. Drag the header (or the body,
 // ui.canvas.group.drag_body) to move the box with every card whose centre is
 // inside it and every box wholly inside it; drag an edge or corner to resize
@@ -264,30 +264,11 @@ function GroupBox({ g, envId, store, onMoved, onPick }: LayerProps & { g: Group 
             {g.title}
           </span>
         )}
-        <AnimatePresence initial={false}>
-          {count > 0 && (
-            <motion.span key="n" className="k-group-count tabular" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} transition={spring}>
-              <NumberRoll n={count} />
-            </motion.span>
-          )}
-        </AnimatePresence>
       </div>
       {(["nw", "ne", "sw", "se"] as const).map((c) => (
         <span key={c} className="k-group-corner" data-c={c} aria-hidden />
       ))}
     </motion.section>
-  );
-}
-
-/** The card count, rolling to its new value. */
-function NumberRoll({ n }: { n: number }) {
-  const spring = useSpring("snappy");
-  return (
-    <AnimatePresence mode="popLayout" initial={false}>
-      <motion.span key={n} initial={{ y: "-60%", opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: "60%", opacity: 0 }} transition={spring} style={{ display: "inline-block" }}>
-        {n}
-      </motion.span>
-    </AnimatePresence>
   );
 }
 

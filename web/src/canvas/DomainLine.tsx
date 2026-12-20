@@ -93,7 +93,7 @@ export function DomainLine({ links, name }: { links: CardLink[]; name: string })
             exit={{ opacity: 0, scale: reduce ? 1 : 0.6, transition: { duration: 0.12 } }}
             transition={spring}
           >
-            <More links={links.slice(1)} cname={cname} />
+            <More links={links} cname={cname} />
           </motion.span>
         )}
       </AnimatePresence>
@@ -125,9 +125,10 @@ function HostLink({ link, cname }: { link: CardLink; cname: string }) {
   );
 }
 
-/** +N: hover (after the tooltip delay), click or keyboard focus opens the other domains. */
+/** +N: hover (after the tooltip delay), click or keyboard focus lists every domain, the card's own first. */
 function More({ links, cname }: { links: CardLink[]; cname: string }) {
   const [open, setOpen] = useState(false);
+  const n = links.length - 1;
   const delay = useSetting("ui.feedback.tooltip_delay");
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
@@ -135,7 +136,7 @@ function More({ links, cname }: { links: CardLink[]; cname: string }) {
         openOnHover
         delay={delay}
         closeDelay={120}
-        aria-label={`${links.length} more ${links.length === 1 ? "domain" : "domains"}`}
+        aria-label={`${n} more ${n === 1 ? "domain" : "domains"}: show all ${links.length}`}
         // Keyboard focus opens it too (a mouse click toggles it as usual); Tab then moves into the list.
         onFocus={(e) => e.currentTarget.matches(":focus-visible") && setOpen(true)}
         className={cn(
@@ -143,7 +144,7 @@ function More({ links, cname }: { links: CardLink[]; cname: string }) {
           "transition-[background-color,color,scale] duration-150 ease-out hover:bg-tint/[0.12] hover:text-fg active:scale-[0.94] data-popup-open:bg-tint/[0.12] data-popup-open:text-fg",
         )}
       >
-        +{links.length}
+        +{n}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={12} className="z-50">
@@ -157,7 +158,7 @@ function More({ links, cname }: { links: CardLink[]; cname: string }) {
               "data-starting-style:scale-[0.94] data-starting-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-ending-style:duration-[calc(100ms*var(--k-dur,1))]",
             )}
           >
-            <ul aria-label="Other domains">
+            <ul aria-label="Domains">
               {links.map((l) => (
                 <Row key={l.host} link={l} cname={cname} />
               ))}

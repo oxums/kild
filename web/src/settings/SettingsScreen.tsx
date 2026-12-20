@@ -92,7 +92,7 @@ import { UpdatesCard } from "@/update/UpdatesCard";
 import { TokensSettingsCard } from "@/tokens/SettingsCard";
 import { TeamNavLink } from "@/team/TeamNavLink";
 import { AuditSettingsCard } from "@/audit/SettingsCard";
-import { getSetting, loadResolved, mergeDefs, resolvedSetting, settingDef, sourceOf, useAllDefs, useResolvedSetting, useSettingsVersion } from "./store";
+import { getSetting, loadResolved, mergeDefs, resolvedSetting, settingDef, sourceOf, useAllDefs, useResolvedSetting } from "./store";
 import type { SettingDef } from "./types";
 import { ThemePicker } from "@/theme/ThemePicker";
 
@@ -305,7 +305,6 @@ export function SettingsScreen({
 }) {
   const scopeRef = parseScope(scope);
   const loaded = useServerSettings(scopeRef);
-  const version = useSettingsVersion();
   const navigate = useNavigate();
   const scroller = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -519,9 +518,10 @@ export function SettingsScreen({
     // oxlint-disable-next-line react/set-state-in-effect
     setActive(groupOf(def));
     reveal.current = def.key;
-    // Runs again as settings (version) and components arrive; handled keeps it to once per link.
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- version is the store's change signal for settingDef()
-  }, [target, version, loaded, comps.isFetched, comps.data, comps.isError, navigate, onQueryChange, onScopeChange, query, scopeRef]);
+    // Runs again as defs and components arrive; handled keeps it to once per link. Keyed on defs, not the
+    // settings version: that re-rendered this whole screen on every setting change (a theme switch felt laggy).
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- defs is the store's change signal for settingDef()
+  }, [target, defs, loaded, comps.isFetched, comps.data, comps.isError, navigate, onQueryChange, onScopeChange, query, scopeRef]);
   // After every render until the row exists (the query clears and Advanced opens a render or two later).
   useEffect(() => {
     const key = reveal.current;

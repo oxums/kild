@@ -7160,7 +7160,7 @@ With the theme set to match the system, an "Increase contrast" system setting pi
 
 ### `ui.theme.transition`
 
-**Theme switch animation** · _visible to the dashboard_
+**Theme switch animation** · _advanced, visible to the dashboard_
 
 Reveal grows the new theme in a circle from where you switched it; fade crossfades; none switches at once. Reduced motion always switches at once.
 

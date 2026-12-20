@@ -120,8 +120,16 @@ function SeedRow() {
 
   const items = [...SEEDS.map((s) => ({ id: s.id as string, label: s.label, seed: seedOf(s.id, custom) })), { id: "custom", label: "Custom", seed: seedOf("custom", custom) }];
   const anySelected = showing && items.some((s) => s.id === color);
+  // The browser opens its colour popup at the input, so move the (invisible) input onto the Custom swatch first.
+  const openPicker = () => {
+    const el = picker.current;
+    const at = el?.parentElement?.querySelector<HTMLElement>('[data-pick="custom"]')?.getBoundingClientRect();
+    if (!el) return;
+    if (at) Object.assign(el.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px`, height: `${at.height}px` });
+    el.click();
+  };
   const choose = (s: string) => {
-    if (s === "custom") picker.current?.click();
+    if (s === "custom") openPicker();
     if (s !== "custom" || color === "custom") applyColor(s);
   };
   return (
@@ -141,13 +149,13 @@ function SeedRow() {
                 role="option"
                 aria-selected={selected}
                 aria-label={s.label}
-                data-pick=""
+                data-pick={s.id}
                 tabIndex={tabStop(selected, i === 0, anySelected)}
                 onClick={() => choose(s.id)}
                 onContextMenu={(e) =>
                   openContextMenu(e, [
                     { kind: "item", label: "Apply", icon: Check, disabled: selected ? "This colour is in use" : false, onSelect: () => applyColor(s.id) },
-                    ...(s.id === "custom" ? [{ kind: "item" as const, label: "Choose colour…", icon: Pipette, onSelect: () => picker.current?.click() }] : []),
+                    ...(s.id === "custom" ? [{ kind: "item" as const, label: "Choose colour…", icon: Pipette, onSelect: openPicker }] : []),
                     { kind: "separator" },
                     { kind: "item", label: s.id === "custom" ? "Copy colour" : "Copy name", onSelect: () => void copyText(s.id === "custom" ? custom : s.label, s.id === "custom" ? "Colour" : "Name") },
                   ])

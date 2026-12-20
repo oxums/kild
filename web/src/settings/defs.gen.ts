@@ -7931,7 +7931,8 @@ export const settingDefs: readonly SettingDef[] = [
       "fade",
       "none"
     ],
-    "client": true
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.theme.transition_duration",

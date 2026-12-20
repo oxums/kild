@@ -22,33 +22,45 @@ const colorVars: [string, Parameters<typeof getSetting>[0]][] = [
   ["--k-accent", "ui.color.accent"],
 ];
 
+const last = new Map<string, string | null>();
+/** Sets (or, with null, removes) a :root variable only when it changed: every write restyles the whole page. */
+function put(root: HTMLElement, name: string, value: string | null) {
+  if (last.get(name) === value) return;
+  last.set(name, value);
+  if (value === null) root.style.removeProperty(name);
+  else root.style.setProperty(name, value);
+}
+
 function apply() {
   const root = document.documentElement;
   // Only colours the user changed: a palette's own colours are the fallbacks
   // (src/styles/palettes.css), and light palettes read the -light copy.
   for (const [v, key] of colorVars) {
     if (settingSource(key) === "default") {
-      root.style.removeProperty(v);
-      root.style.removeProperty(`${v}-light`);
+      put(root, v, null);
+      put(root, `${v}-light`, null);
       continue;
     }
     const c = String(getSetting(key));
-    root.style.setProperty(v, c);
-    root.style.setProperty(`${v}-light`, `color-mix(in oklab, ${c} var(--k-light-mix, 72%), black)`);
+    put(root, v, c);
+    put(root, `${v}-light`, `color-mix(in oklab, ${c} var(--k-light-mix, 72%), black)`);
   }
-  root.style.setProperty("--k-scale", String(getSetting("ui.layout.scale")));
-  root.style.setProperty("--k-radius", String(getSetting("ui.layout.radius")));
-  root.style.setProperty("--k-dur", String(1 / getSetting("ui.motion.speed")));
-  root.style.setProperty("--k-open-scale", String(getSetting("ui.motion.app_open_scale")));
-  root.style.setProperty("--k-status-ring", `${getSetting("ui.canvas.node.status_ring")}px`);
+  put(root, "--k-scale", String(getSetting("ui.layout.scale")));
+  put(root, "--k-radius", String(getSetting("ui.layout.radius")));
+  put(root, "--k-dur", String(1 / getSetting("ui.motion.speed")));
+  put(root, "--k-open-scale", String(getSetting("ui.motion.app_open_scale")));
+  put(root, "--k-status-ring", `${getSetting("ui.canvas.node.status_ring")}px`);
   // Themes (P2b, src/styles/themes.css).
-  root.style.setProperty("--k-light-mix", `${Math.round(getSetting("ui.theme.light.color_strength") * 100)}%`);
-  root.style.setProperty("--k-hc-focus", String(getSetting("ui.theme.hc.focus_color")));
-  root.style.setProperty("--k-hc-focus-w", `${getSetting("ui.theme.hc.focus_width")}px`);
-  root.style.setProperty("--k-panel-w", `${getSetting("ui.layout.panel_width")}px`);
+  put(root, "--k-light-mix", `${Math.round(getSetting("ui.theme.light.color_strength") * 100)}%`);
+  put(root, "--k-hc-focus", String(getSetting("ui.theme.hc.focus_color")));
+  put(root, "--k-hc-focus-w", `${getSetting("ui.theme.hc.focus_width")}px`);
+  put(root, "--k-panel-w", `${getSetting("ui.layout.panel_width")}px`);
   const reduce = getSetting("ui.motion.reduce");
-  if (reduce === "system") root.removeAttribute("data-motion");
-  else root.setAttribute("data-motion", reduce === "always" ? "reduce" : "full");
+  const motion = reduce === "system" ? null : reduce === "always" ? "reduce" : "full";
+  if (root.getAttribute("data-motion") !== motion) {
+    if (motion === null) root.removeAttribute("data-motion");
+    else root.setAttribute("data-motion", motion);
+  }
   metricsStore.capacity = Math.max(10, Math.round(getSetting("ui.canvas.sparkline_window") / 1000));
 }
 

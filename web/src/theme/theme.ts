@@ -106,9 +106,9 @@ function set(look: Look) {
   currentKey = lookKey(look);
   version++;
   listeners.forEach((f) => f());
-  // Transitions come back once the new colours have been painted.
-  void root.offsetHeight;
-  requestAnimationFrame(() => requestAnimationFrame(() => root.removeAttribute("data-theme-switching")));
+  // Transitions come back once the new colours have been painted (no forced reflow here: it cost a whole
+  // extra style and layout pass). During a reveal they come back when it ends, not mid-animation.
+  if (!revealing) requestAnimationFrame(() => requestAnimationFrame(() => root.removeAttribute("data-theme-switching")));
 }
 
 /** A reveal is running: later changes apply at once inside it. */
@@ -128,18 +128,25 @@ function switchTo(look: Look, animate: boolean) {
   const root = document.documentElement;
   const anim = getSetting("ui.theme.transition");
   const dur = getSetting("ui.theme.transition_duration") / getSetting("ui.motion.speed");
-  const start = (document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } }).startViewTransition;
+  const start = (document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> } }).startViewTransition;
   if (!animate || anim === "none" || !dur || !start || reduceMotion(matchMedia("(prefers-reduced-motion: reduce)").matches)) return set(look);
   const o = origin ?? { x: innerWidth / 2, y: 0 };
-  root.style.setProperty("--k-theme-x", `${o.x}px`);
-  root.style.setProperty("--k-theme-y", `${o.y}px`);
-  root.style.setProperty("--k-theme-r", `${Math.hypot(Math.max(o.x, innerWidth - o.x), Math.max(o.y, innerHeight - o.y))}px`);
-  root.style.setProperty("--k-theme-dur", `${dur}ms`);
-  root.dataset.themeAnim = anim;
+  const r = Math.hypot(Math.max(o.x, innerWidth - o.x), Math.max(o.y, innerHeight - o.y));
   revealing = true;
-  start.call(document, () => set(look)).finished.finally(() => {
+  const vt = start.call(document, () => set(look));
+  // Animated on the snapshot itself (Web Animations, not CSS variables on :root): nothing on the page is
+  // restyled to start it, and the browser can run it off the main thread.
+  void vt.ready
+    .then(() =>
+      root.animate(
+        anim === "fade" ? { opacity: [0, 1] } : { clipPath: [`circle(0px at ${o.x}px ${o.y}px)`, `circle(${r}px at ${o.x}px ${o.y}px)`] },
+        { duration: dur, easing: anim === "fade" ? "cubic-bezier(0.23, 1, 0.32, 1)" : "cubic-bezier(0.32, 0.72, 0, 1)", fill: "both", pseudoElement: "::view-transition-new(root)" },
+      ),
+    )
+    .catch(() => {});
+  vt.finished.finally(() => {
     revealing = false;
-    delete root.dataset.themeAnim;
+    root.removeAttribute("data-theme-switching");
   });
 }
 

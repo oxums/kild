@@ -94,7 +94,7 @@ func TestObservabilityP2Demo(t *testing.T) {
 	}
 	for deadline := time.Now().Add(30 * time.Second); len(trace.Spans) < 3; time.Sleep(250 * time.Millisecond) {
 		res := owner.do("GET", "/v1/projects/"+pid+"/traces/"+traceID, nil, &trace)
-		res.Body.Close()
+		_ = res.Body.Close()
 		if time.Now().After(deadline) {
 			t.Fatalf("trace never readable: %d spans", len(trace.Spans))
 		}

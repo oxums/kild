@@ -95,6 +95,8 @@ type Variable struct {
 	SecretRef string        `json:"secretRef,omitempty"`
 	Sealed    bool          `json:"sealed,omitempty"`
 	Scope     VariableScope `json:"scope,omitempty"`
+	// Rotation is a sealed value's rotation settings and last rotation (D205, rotation.go).
+	Rotation *VariableRotation `json:"rotation,omitempty"`
 }
 
 type VolumeAttachment struct {

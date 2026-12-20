@@ -96,7 +96,7 @@ func serveTurbo(rq *request) {
 			head := rq.r.Method == http.MethodHead
 			rq.serveBlob(hash, func(h http.Header, in *buildcachev1.BlobInfo) {
 				for hdr, m := range turboHeaders {
-					if v := in.Meta[m]; v != "" && !(head && m == "tag") {
+					if v := in.Meta[m]; v != "" && (!head || m != "tag") {
 						h.Set(hdr, v)
 					}
 				}

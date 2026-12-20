@@ -1,0 +1,90 @@
+---
+title: Rate limits, challenges and firewall
+description: Limit how often clients may call a service, ask visitors to prove they are human with a self-hosted Cap, block countries, addresses and known bad bots, and cap request sizes, all as router rules.
+sidebar:
+  order: 6
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+Kild's router runs an **edge gate** in front of your services: rate limits and challenges are router rules like redirects and headers, so they sit in the same ordered list, are staged and tried the same way, and need no deploy. They run in `n/caddy`, `n/nginx`, `n/traefik` and `n/envoy`; `n/ts` has no gate, and staging such a rule for a service it serves is refused with the reason.
+
+The order at the router is fixed: the client address the router trusts, your rules from top to bottom, then later checks (the WAF, access policies), then the service.
+
+## Rate limits
+
+Open a service's **Router** tab, **Add rule**, and pick **Rate limit** as the action:
+
+> Allow **100** requests per **minute** per **client address**, burst **20**. When over: **Reject with 429**.
+
+| Field | Meaning |
+|---|---|
+| Counted per | `ip` (the client address; IPv6 clients are grouped by network, `gate.rate.ipv6_prefix`, 64 by default), `token` (the `Authorization` header) or `header:<Name>` (an API key header). A request without the header counts against its address. |
+| Burst | How many requests may come at once before the rate applies. Default: the rate. |
+| When over | **Reject** answers 429 (or your status) with `Retry-After`, `RateLimit-Policy` and `RateLimit`. **Challenge** sends browsers to the human check and programs get 429. **Slow down** holds the request up to `gate.rate.max_delay` (2 s), at most `gate.rate.max_delayed` (256) at once, then 429. |
+
+The limiter is GCRA: one stored time per client, exact bursts, no background refill. Counters live in each router process: they survive route updates (a changed rule starts afresh) and reset when the router restarts. A router tracks at most `gate.rate.max_keys` clients (100,000); past that, new clients pass and are counted, so a flood cannot fill its memory.
+
+As JSON:
+
+```json
+{ "id": "login-limit", "when": { "field": "path", "op": "prefix", "value": "/login" },
+  "then": { "type": "rate_limit", "key": "ip", "rate": 10, "per": "minute", "burst": 5, "over": "reject" } }
+```
+
+## Challenges with Cap
+
+A **Challenge** rule asks visitors to prove they are human before they reach the service. Kild uses [Cap](https://trycap.dev), a self-hosted, privacy-friendly CAPTCHA that uses proof of work instead of puzzles.
+
+<Steps>
+
+1. Deploy the **Cap** template (or click **Deploy a Cap instance** on a challenge rule). It runs Cap with Valkey.
+2. Open Cap's dashboard (its admin key is in the service's Variables), create a site key and copy the key and its secret.
+3. In **Settings › Challenges**, enter Cap's private URL (`http://cap:3000`), the site key and the secret, press **Test**, then **Save**. Bind it for the instance, a workspace or one project: the nearest one applies.
+
+</Steps>
+
+A browser loading a page without a valid pass is sent to `/.kild/challenge`, solves the check (automatically, or after ticking a box with mode **Checkbox**) and comes back to the page it asked for. Kild verifies the answer with Cap, then sets a signed cookie, `kild_clearance`, that lasts `challenge.clearance` (12 hours) unless the rule says otherwise. **Tie the pass to the client address** makes a visitor who changes network solve it again.
+
+Programs (an `Accept` without `text/html`, a non-browser User-Agent, or anything but GET) cannot solve a challenge: they get **403** with `X-Kild-Challenge: required`, as JSON when they accept JSON. The rule editor warns when a challenge can catch API paths such as `/api/`, `/v1/` or `/graphql`.
+
+<Aside type="caution" title="When Cap is down">
+With `challenge.on_unreachable` set to `allow` (the default), visitors pass and the project gets one alert (`challenge.unreachable`): a broken Cap never takes your site down. `block` shows a try-again page instead. After `challenge.breaker.failures` failed calls in a row, Kild stops asking Cap for `challenge.breaker.cooldown`, so visitors never each wait for the timeout.
+</Aside>
+
+Cap never needs a public address: browsers talk to it through `/.kild/challenge/cap/`, and Kild passes the visitor's address in `X-Forwarded-For` (pick **X-Forwarded-For** in Cap's instance settings so each visitor gets their own limit).
+
+### The reserved path
+
+`/.kild` (`router.reserved_path`) is Kild's own on every host that has gate rules: requests under it go to Kild before any rule, and your rules never see them. Hosts without gate rules leave it to your app.
+
+### Keys
+
+Passes are signed with a key per project, kept encrypted by Kild. `kild challenge rotate-keys` (or **Rotate keys** in the settings card) makes a new key; passes signed with the current one keep working until they expire.
+
+## Firewall presets
+
+The **Firewall** section of the Router tab adds ordinary rules for you:
+
+- **Block countries**: a `country` condition with the codes you type (needs a GeoIP database, below).
+- **Allow only these addresses**: blocks everyone outside your ranges.
+- **Block known bad bots**: bundled User-Agent lists (AI crawlers, vulnerability scanners, SEO tools) as block rules.
+- **Limit request size**: bodies over the limit get 413 at the router (`maxBodyBytes` on the service, else `router.body.max_bytes`). `n/caddy` and `n/nginx` enforce it.
+
+## GeoIP
+
+Country conditions and analytics' countries need a GeoIP database. In **Settings › GeoIP**:
+
+- **Your file**: set `geoip.database.path` to an MMDB file (MaxMind GeoLite2 or GeoIP2 Country, DB-IP Country) on the routers' machine. Kild reloads it when it changes and keeps the previous one if the new file is broken.
+- **DB-IP Lite**: download the free country and ASN databases with one click (`kild geoip download country`). Nothing downloads until you ask; `geoip.dbip.auto_update` refreshes them monthly. DB-IP Lite is licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): [IP Geolocation by DB-IP](https://db-ip.com).
+
+Without a database, staging a country rule is refused with these steps.
+
+## From the command line
+
+```sh
+kild geoip                         # the databases and what routers read
+kild geoip download --all --wait   # DB-IP Lite country and ASN
+kild challenge --url http://cap:3000 --site-key 9a1b… --secret-stdin < secret.txt --test
+kild challenge rotate-keys
+```

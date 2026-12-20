@@ -1576,6 +1576,16 @@
       "status": "active",
       "issue": "P3b wave 1",
       "go": "TestReleaseIacRoundTrip"
+    },
+    {
+      "id": "gate.challenge",
+      "title": "Edge gate: the cap template stages, a challenge provider links to a fake Cap (a wrong secret is named by Test, the stored secret is never returned), Try sends a browser to /.kild/challenge and gives a program 403, a bad rate limit and a country rule without GeoIP are refused when staged, unlinking asks first",
+      "row": "Private networks, automatic domains",
+      "phase": "P3",
+      "area": "router",
+      "status": "active",
+      "issue": "P3b wave 1",
+      "go": "TestGateChallengeProvider"
     }
   ]
 }

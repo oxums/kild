@@ -1,0 +1,593 @@
+// Package projdb keeps application data in per-project SQLite files, never in
+// the system database (D202): `<data>/appdata/<project id>/<name>.db`.
+// Analytics rollups use it first; built-in queues, key-value stores and the
+// webhook inspector follow. Application traffic therefore never runs a query
+// on the control plane, and a feature built on it adds no system migration.
+//
+// Using it:
+//
+//	func init() {
+//		projdb.Register(projdb.Schema{Name: "analytics", Migrations: []string{
+//			`CREATE TABLE hours (...)`, // 1: never edit or reorder a shipped step
+//			`ALTER TABLE hours ADD COLUMN x INTEGER`, // 2
+//		}})
+//	}
+//	m := projdb.New(projdb.Options{Dir: filepath.Join(dataDir, "appdata"), Config: cfg})
+//	err := m.Write(ctx, projectID, "analytics", func(tx *sql.Tx) error { ... })
+//	err = m.Read(ctx, projectID, "analytics", func(q projdb.Querier) error { ... })
+//
+// Each file has one writer: writes queue on a channel and a goroutine of the
+// file runs them one at a time, in the order they were asked, each in its own
+// transaction. Reads use a pool of read-only connections next to it (WAL lets
+// them run during a write). At most projdb.open.max files are open; the
+// least recently used idle one is closed to make room, and one in use is
+// never closed under its caller. Each file is capped at
+// projdb.file.max_bytes through SQLite's max_page_count, so a full file
+// fails the write (ErrFull) instead of filling the disk. A file SQLite
+// reports corrupt is quarantined: renamed next to itself with a
+// `.corrupt-<time>` suffix, a fresh one made, and Options.OnQuarantine
+// called (the core sends an alert).
+//
+// Sources: SQLite's WAL, pragma (max_page_count, user_version), VACUUM INTO
+// and "How To Corrupt An SQLite Database File" pages (sqlite.org).
+package projdb
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sync"
+	"time"
+
+	sqlite "modernc.org/sqlite"
+
+	"github.com/lu2000luk/kild/core/config"
+)
+
+var (
+	SetOpenMax = config.NewInt("projdb.open.max", 64,
+		config.Desc("Open project data files", "Most per-project data files (analytics, queues, key-value stores) kept open at once. Past this the least recently used idle file is closed; it opens again on its next use."),
+		config.Range(2, 10_000), config.In(config.ScopeInstance), config.IsAdvanced(), config.GroupOf("Project data"))
+	SetFileMax = config.NewInt("projdb.file.max_bytes", 2<<30,
+		config.Desc("Project data file size limit", "Largest one per-project data file may grow (for example a project's analytics). Writes past it fail and say so; shorten the feature's retention or raise this."),
+		config.UnitOf("bytes"), config.Range(1<<20, 1<<40), config.In(config.ScopeInstance), config.GroupOf("Project data"))
+	SetBusyTimeout = config.NewDuration("projdb.busy_timeout", 5*time.Second,
+		config.Desc("Project data busy timeout", "How long a read waits for a project data file that is locked (by a checkpoint, say) before it fails."),
+		config.UnitOf("ms"), config.Range(100, 120_000), config.In(config.ScopeInstance), config.IsAdvanced(), config.GroupOf("Project data"))
+	SetReaders = config.NewInt("projdb.readers", 4,
+		config.Desc("Readers per project data file", "Read-only connections each open project data file keeps, so pages can read while it is written."),
+		config.Range(1, 64), config.In(config.ScopeInstance), config.IsAdvanced(), config.GroupOf("Project data"))
+)
+
+// pageSize is the page size of every file this package creates (SQLite's
+// default); max_page_count is projdb.file.max_bytes divided by it.
+const pageSize = 4096
+
+var (
+	// ErrFull: the file reached projdb.file.max_bytes, or the disk is full.
+	ErrFull = errors.New("project data file is full")
+	// ErrCorrupt: SQLite found the file damaged; it is quarantined once its
+	// current users are done, and the next call gets a fresh file.
+	ErrCorrupt = errors.New("project data file is corrupt")
+	// ErrClosed: the manager was closed, or the file is being deleted.
+	ErrClosed = errors.New("project data files are closed")
+)
+
+// IsFull reports whether err means the file or the disk ran out of room.
+func IsFull(err error) bool { return errors.Is(err, ErrFull) }
+
+// Schema is one named file kind: its migrations, applied in order, each once,
+// recorded in the file's user_version. Never edit or reorder a shipped step:
+// add a new one.
+type Schema struct {
+	Name       string
+	Migrations []string
+}
+
+var (
+	regMu    sync.RWMutex
+	registry = map[string]Schema{}
+	validID  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+	validNm  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+)
+
+// Register adds a file kind. Call it from init; a bad or repeated name panics.
+func Register(s Schema) {
+	if !validNm.MatchString(s.Name) {
+		panic("projdb: bad schema name " + s.Name)
+	}
+	regMu.Lock()
+	defer regMu.Unlock()
+	if _, dup := registry[s.Name]; dup {
+		panic("projdb: schema registered twice: " + s.Name)
+	}
+	registry[s.Name] = s
+}
+
+func schema(name string) (Schema, error) {
+	regMu.RLock()
+	defer regMu.RUnlock()
+	s, ok := registry[name]
+	if !ok {
+		return Schema{}, fmt.Errorf("projdb: no schema %q is registered", name)
+	}
+	return s, nil
+}
+
+// Querier is what a read gets: queries on the file's read-only connections.
+type Querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// Options configure a Manager.
+type Options struct {
+	Dir    string // the appdata directory: files live at Dir/<project>/<name>.db
+	Config *config.Resolver
+	Log    *slog.Logger
+	// OnQuarantine is told a corrupt file was moved aside (to moved) and a
+	// fresh one made. It must not block.
+	OnQuarantine func(project, name, moved string, cause error)
+	now          func() time.Time
+}
+
+type key struct{ project, name string }
+
+// Manager opens, caches and closes the files. Safe for concurrent use.
+type Manager struct {
+	o    Options
+	mu   sync.Mutex
+	cond *sync.Cond // signalled when a file's refs drop
+	open map[key]*file
+	tick uint64 // use clock for LRU
+	done bool
+}
+
+type job struct {
+	ctx context.Context
+	fn  func(ctx context.Context, db *sql.DB) error
+	res chan error
+}
+
+type file struct {
+	k        key
+	path     string
+	w, r     *sql.DB
+	jobs     chan job
+	stopped  chan struct{}
+	refs     int
+	used     uint64
+	evict    bool // close once idle (over the open limit, or being deleted)
+	corrupt  error
+	maxPages int
+}
+
+// New makes a Manager. Nothing is opened until first use.
+func New(o Options) *Manager {
+	if o.Config == nil {
+		o.Config = config.NewResolver(nil, nil)
+	}
+	if o.Log == nil {
+		o.Log = slog.Default()
+	}
+	if o.now == nil {
+		o.now = time.Now
+	}
+	m := &Manager{o: o, open: map[key]*file{}}
+	m.cond = sync.NewCond(&m.mu)
+	return m
+}
+
+// Path is where a project's file lives (whether or not it exists yet).
+func (m *Manager) Path(project, name string) (string, error) {
+	if !validID.MatchString(project) {
+		return "", fmt.Errorf("projdb: %q is not a project id", project)
+	}
+	if !validNm.MatchString(name) {
+		return "", fmt.Errorf("projdb: %q is not a file name", name)
+	}
+	return filepath.Join(m.o.Dir, project, name+".db"), nil
+}
+
+// Write runs fn in a transaction on the file's single writer, after every
+// write asked for before it. fn's error rolls the transaction back.
+func (m *Manager) Write(ctx context.Context, project, name string, fn func(tx *sql.Tx) error) error {
+	return m.exec(ctx, project, name, func(ctx context.Context, db *sql.DB) error {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if err := fn(tx); err != nil {
+			_ = tx.Rollback() // fn's error is the one to report
+			return err
+		}
+		return tx.Commit()
+	})
+}
+
+// Read runs fn with the file's read-only connections. Don't keep q after fn returns.
+func (m *Manager) Read(ctx context.Context, project, name string, fn func(q Querier) error) error {
+	f, err := m.acquire(ctx, project, name)
+	if err != nil {
+		return err
+	}
+	err = m.classify(f, fn(f.r))
+	m.release(f)
+	return err
+}
+
+// Backup copies a consistent snapshot of the file to dest (which must not
+// exist) with VACUUM INTO, queued like a write so it sees every write before it.
+func (m *Manager) Backup(ctx context.Context, project, name, dest string) error {
+	if _, err := os.Stat(dest); err == nil {
+		return fmt.Errorf("projdb: backup target %s already exists; pick a new file name", dest)
+	}
+	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+		return err
+	}
+	return m.exec(ctx, project, name, func(ctx context.Context, db *sql.DB) error {
+		_, err := db.ExecContext(ctx, `VACUUM INTO ?`, dest)
+		return err
+	})
+}
+
+// Size is the file's size on disk with its write-ahead log (0 when it does not exist).
+func (m *Manager) Size(project, name string) (int64, error) {
+	p, err := m.Path(project, name)
+	if err != nil {
+		return 0, err
+	}
+	var n int64
+	for _, s := range []string{"", "-wal"} {
+		if st, err := os.Stat(p + s); err == nil {
+			n += st.Size()
+		}
+	}
+	return n, nil
+}
+
+// Exists reports whether the file is on disk (a read never creates one: callers check first to skip empty projects).
+func (m *Manager) Exists(project, name string) bool {
+	p, err := m.Path(project, name)
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(p)
+	return err == nil
+}
+
+// Projects lists the projects that have a file of this name on disk.
+func (m *Manager) Projects(name string) []string {
+	ents, err := os.ReadDir(m.o.Dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range ents {
+		if e.IsDir() && validID.MatchString(e.Name()) && m.Exists(e.Name(), name) {
+			out = append(out, e.Name())
+		}
+	}
+	return out
+}
+
+// Delete closes a file once its current users are done and removes it.
+func (m *Manager) Delete(ctx context.Context, project, name string) error {
+	p, err := m.Path(project, name)
+	if err != nil {
+		return err
+	}
+	m.closeWhere(func(k key) bool { return k.project == project && k.name == name })
+	return removeFiles(p)
+}
+
+// DeleteProject closes and removes every file of a project (the project was deleted).
+func (m *Manager) DeleteProject(ctx context.Context, project string) error {
+	if !validID.MatchString(project) {
+		return fmt.Errorf("projdb: %q is not a project id", project)
+	}
+	m.closeWhere(func(k key) bool { return k.project == project })
+	return os.RemoveAll(filepath.Join(m.o.Dir, project))
+}
+
+// Close closes every file, waiting for current users.
+func (m *Manager) Close() error {
+	m.mu.Lock()
+	m.done = true
+	m.mu.Unlock()
+	m.closeWhere(func(key) bool { return true })
+	return nil
+}
+
+// closeWhere marks the matching files to close, waits until each is idle, and closes it.
+func (m *Manager) closeWhere(match func(key) bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for {
+		busy := false
+		for k, f := range m.open {
+			if !match(k) {
+				continue
+			}
+			f.evict = true
+			if f.refs > 0 {
+				busy = true
+				continue
+			}
+			delete(m.open, k)
+			f.close()
+		}
+		if !busy {
+			return
+		}
+		m.cond.Wait()
+	}
+}
+
+func (m *Manager) exec(ctx context.Context, project, name string, fn func(ctx context.Context, db *sql.DB) error) error {
+	f, err := m.acquire(ctx, project, name)
+	if err != nil {
+		return err
+	}
+	defer m.release(f)
+	j := job{ctx: ctx, fn: fn, res: make(chan error, 1)}
+	select {
+	case f.jobs <- j:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case err = <-j.res:
+	case <-ctx.Done():
+		// The job may still run; its result is dropped (res is buffered).
+		return ctx.Err()
+	}
+	return m.classify(f, err)
+}
+
+// classify turns SQLite's full and corrupt codes into ErrFull and ErrCorrupt
+// with what to do, and marks a corrupt file for quarantine.
+func (m *Manager) classify(f *file, err error) error {
+	if err == nil {
+		return nil
+	}
+	var se *sqlite.Error
+	if !errors.As(err, &se) {
+		return err
+	}
+	switch se.Code() & 0xff {
+	case 13: // SQLITE_FULL
+		size, _ := m.Size(f.k.project, f.k.name)
+		limit := int64(f.maxPages) * pageSize
+		if size >= limit-pageSize*16 {
+			return fmt.Errorf("%w: %s reached projdb.file.max_bytes (%d bytes); shorten the retention of what it keeps or raise the setting (%v)", ErrFull, f.path, limit, err)
+		}
+		return fmt.Errorf("%w: the disk holding %s is full; free space there (%v)", ErrFull, f.path, err)
+	case 11, 26: // SQLITE_CORRUPT, SQLITE_NOTADB
+		m.mu.Lock()
+		if f.corrupt == nil {
+			f.corrupt = err
+		}
+		f.evict = true
+		m.mu.Unlock()
+		return fmt.Errorf("%w: %s (%v); it is moved aside and a fresh file made", ErrCorrupt, f.path, err)
+	}
+	return err
+}
+
+func (m *Manager) acquire(ctx context.Context, project, name string) (*file, error) {
+	p, err := m.Path(project, name)
+	if err != nil {
+		return nil, err
+	}
+	sc, err := schema(name)
+	if err != nil {
+		return nil, err
+	}
+	k := key{project, name}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for {
+		if m.done {
+			return nil, ErrClosed
+		}
+		f := m.open[k]
+		if f == nil {
+			break
+		}
+		if !f.evict {
+			m.tick++
+			f.used, f.refs = m.tick, f.refs+1
+			return f, nil
+		}
+		// Closing (evicted, corrupt or deleted): wait for it to go, then open afresh.
+		m.cond.Wait()
+	}
+	m.makeRoom()
+	f, err := m.openFile(ctx, k, p, sc)
+	if err != nil {
+		return nil, err
+	}
+	m.tick++
+	f.used, f.refs = m.tick, 1
+	m.open[k] = f
+	return f, nil
+}
+
+// makeRoom closes least recently used idle files past projdb.open.max. Holds m.mu.
+func (m *Manager) makeRoom() {
+	limit := SetOpenMax.Get(m.o.Config, config.Instance)
+	for len(m.open) >= limit {
+		var lru *file
+		for _, f := range m.open {
+			if f.refs == 0 && (lru == nil || f.used < lru.used) {
+				lru = f
+			}
+		}
+		if lru == nil {
+			// shortcut: every open file is in use, so the limit is passed for a moment; busy ones close on release.
+			for _, f := range m.open {
+				f.evict = true
+			}
+			return
+		}
+		delete(m.open, lru.k)
+		lru.close()
+	}
+}
+
+func (m *Manager) release(f *file) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	f.refs--
+	if f.refs > 0 || !f.evict {
+		return
+	}
+	if m.open[f.k] == f {
+		delete(m.open, f.k)
+	}
+	f.close()
+	if f.corrupt != nil {
+		m.quarantine(f.k, f.path, f.corrupt)
+	}
+	m.cond.Broadcast()
+}
+
+// quarantine moves a damaged file (and its WAL and shared memory) aside. Holds m.mu.
+func (m *Manager) quarantine(k key, path string, cause error) {
+	moved := fmt.Sprintf("%s.corrupt-%s", path, m.o.now().UTC().Format("20060102T150405.000"))
+	for _, s := range []string{"", "-wal", "-shm"} {
+		if err := os.Rename(path+s, moved+s); err != nil && !errors.Is(err, os.ErrNotExist) {
+			m.o.Log.Error("projdb: could not move a corrupt file aside", "path", path+s, "err", err)
+		}
+	}
+	m.o.Log.Error("projdb: corrupt file quarantined; a fresh one is used", "project", k.project, "name", k.name, "moved", moved, "cause", cause)
+	if m.o.OnQuarantine != nil {
+		m.o.OnQuarantine(k.project, k.name, moved, cause)
+	}
+}
+
+// openFile opens (creating) a file and migrates it; a file SQLite cannot read
+// as a database is quarantined and replaced at once. Holds m.mu.
+func (m *Manager) openFile(ctx context.Context, k key, path string, sc Schema) (*file, error) {
+	f, err := m.tryOpen(ctx, k, path, sc)
+	if err == nil {
+		return f, nil
+	}
+	var se *sqlite.Error
+	if errors.As(err, &se) && (se.Code()&0xff == 11 || se.Code()&0xff == 26) {
+		m.quarantine(k, path, err)
+		return m.tryOpen(ctx, k, path, sc)
+	}
+	return nil, err
+}
+
+func (m *Manager) tryOpen(ctx context.Context, k key, path string, sc Schema) (*file, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("projdb: create %s: %w; check that the Kild service user can write the data directory", filepath.Dir(path), err)
+	}
+	cfg := m.o.Config
+	maxPages := max(16, SetFileMax.Get(cfg, config.Instance)/pageSize)
+	dsn := func(extra ...string) string {
+		q := url.Values{}
+		for _, p := range append([]string{
+			fmt.Sprintf("busy_timeout(%d)", SetBusyTimeout.Get(cfg, config.Instance).Milliseconds()),
+			fmt.Sprintf("page_size(%d)", pageSize),
+			"journal_mode(WAL)",
+			"synchronous(NORMAL)",
+			fmt.Sprintf("max_page_count(%d)", maxPages),
+		}, extra...) {
+			q.Add("_pragma", p)
+		}
+		return path + "?" + q.Encode()
+	}
+	w, err := sql.Open("sqlite", dsn()+"&_txlock=immediate")
+	if err != nil {
+		return nil, err
+	}
+	w.SetMaxOpenConns(1)
+	w.SetMaxIdleConns(1)
+	w.SetConnMaxLifetime(0)
+	w.SetConnMaxIdleTime(0)
+	if err := migrate(ctx, w, sc); err != nil {
+		_ = w.Close() // the migration error is the one to report
+		return nil, err
+	}
+	r, err := sql.Open("sqlite", dsn("query_only(1)"))
+	if err != nil {
+		_ = w.Close() // the open error is the one to report
+		return nil, err
+	}
+	n := SetReaders.Get(cfg, config.Instance)
+	r.SetMaxOpenConns(n)
+	r.SetMaxIdleConns(n)
+	f := &file{k: k, path: path, w: w, r: r, jobs: make(chan job), stopped: make(chan struct{}), maxPages: maxPages}
+	go f.writer()
+	return f, nil
+}
+
+// writer runs the file's writes one at a time, in arrival order (a channel's
+// blocked senders are served first in, first out).
+func (f *file) writer() {
+	defer close(f.stopped)
+	for j := range f.jobs {
+		if err := j.ctx.Err(); err != nil {
+			j.res <- err
+			continue
+		}
+		j.res <- j.fn(j.ctx, f.w)
+	}
+}
+
+func (f *file) close() {
+	close(f.jobs)
+	<-f.stopped
+	_ = f.r.Close() // closing: nothing left to report to
+	_ = f.w.Close()
+}
+
+// migrate applies the schema's missing steps, each in its own transaction
+// with the user_version bump, so a crash leaves a whole step or none.
+func migrate(ctx context.Context, db *sql.DB, sc Schema) error {
+	var v int
+	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&v); err != nil {
+		return err
+	}
+	if v > len(sc.Migrations) {
+		return fmt.Errorf("projdb: %s.db is at schema version %d, newer than this Kild knows (%d); it was written by a newer Kild: update Kild, or restore the file from before the downgrade", sc.Name, v, len(sc.Migrations))
+	}
+	for i := v; i < len(sc.Migrations); i++ {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, sc.Migrations[i]); err != nil {
+			_ = tx.Rollback() // the migration error is the one to report
+			return fmt.Errorf("projdb: %s.db migration %d: %w", sc.Name, i+1, err)
+		}
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, i+1)); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func removeFiles(path string) error {
+	var errs []error
+	for _, s := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(path + s); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}

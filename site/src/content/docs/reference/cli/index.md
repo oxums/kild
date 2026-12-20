@@ -264,6 +264,13 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild release switch-back`](/reference/cli/kild-release-switch-back/) | Blue-green: send all traffic back to the old version |
 | [`kild remove`](/reference/cli/kild-remove/) | Revoke an instance's token and forget it |
 | [`kild resume`](/reference/cli/kild-resume/) | Resume a paused service or function and wait until it serves |
+| [`kild rotation`](/reference/cli/kild-rotation/) | Sealed variables: their age, rotation schedule and last rotation |
+| [`kild rotation cancel`](/reference/cli/kild-rotation-cancel/) | Cancel a running rotation (asks first; --yes for scripts) |
+| [`kild rotation history`](/reference/cli/kild-rotation-history/) | A variable's rotations, newest first |
+| [`kild rotation now`](/reference/cli/kild-rotation-now/) | Rotate a sealed variable now (asks first; --yes for scripts) |
+| [`kild rotation set`](/reference/cli/kild-rotation-set/) | Stage how a sealed variable rotates and how often (apply the changeset to take effect) |
+| [`kild rotation show`](/reference/cli/kild-rotation-show/) | One rotation and its steps |
+| [`kild rotation unset`](/reference/cli/kild-rotation-unset/) | Stage removing a variable's rotation settings (asks first) |
 | [`kild router`](/reference/cli/kild-router/) | Router rules of a service (edit them in the dashboard or the IaC file) |
 | [`kild router try`](/reference/cli/kild-router-try/) | Try a request against a service's router rules |
 | [`kild run`](/reference/cli/kild-run/) | Run a local command with the service's variables |

@@ -431,6 +431,7 @@ export interface SettingValues {
   "ui.query.suggestion_docs": boolean;
   "ui.query.suggestions_max": number;
   "ui.query.value_suggestions": number;
+  "ui.rotation.interval_presets": string;
   "ui.router.cert_warn_days": number;
   "ui.router.hits_hours": number;
   "ui.router.hits_refresh": number;
@@ -6904,6 +6905,18 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true,
     "advanced": true,
     "zero": "Off: only fixed values"
+  },
+  {
+    "key": "ui.rotation.interval_presets",
+    "kind": "string",
+    "default": "30,60,90,180,365",
+    "title": "Rotation intervals",
+    "description": "The schedules the Schedule rotation dialog offers, in days, comma-separated; Custom takes any other count.",
+    "group": "ui.rotation",
+    "scopes": [
+      "user"
+    ],
+    "client": true
   },
   {
     "key": "ui.router.cert_warn_days",

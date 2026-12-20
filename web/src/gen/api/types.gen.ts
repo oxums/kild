@@ -1762,6 +1762,10 @@ export type CacheUsage = {
     projects: Array<CacheProjectUsage> | null;
 };
 
+export type CancelRotationRequest = {
+    confirm?: boolean;
+};
+
 export type CanvasGroup = {
     /**
      * #rrggbb; empty: the first colour of the palette setting ui.canvas.group.colors.
@@ -10448,6 +10452,17 @@ export type RolloutView = {
     weight: number;
 };
 
+export type RotateBody = {
+    /**
+     * Must be true: rotating replaces a live credential.
+     */
+    confirm?: boolean;
+    /**
+     * When the variable has no settings yet (default random).
+     */
+    rotator?: 'random' | 'database' | 'hook' | '';
+};
+
 export type RotateInBody = {
     /**
      * Must be true: the old recovery key stops working.
@@ -10515,6 +10530,212 @@ export type RotateOutBody1 = {
 
 export type RotateOutBody2 = {
     keyId: string;
+};
+
+export type RotationInput = {
+    /**
+     * database: the database resource (default: the variable's own resource).
+     */
+    database?: string;
+    /**
+     * Rotate on a schedule, every this many days (0: only when asked).
+     */
+    everyDays?: number;
+    /**
+     * hook: an https URL, or fn:<function id> of this environment.
+     */
+    hook?: string;
+    /**
+     * random and database: the password length (0: rotation.password.length).
+     */
+    length?: number;
+    /**
+     * hook: make a new signing secret (returned once).
+     */
+    regenerateSecret?: boolean;
+    /**
+     * random: a new password Kild makes. database: a new password set on the database login too. hook: your endpoint or function makes it.
+     */
+    rotator: 'random' | 'database' | 'hook';
+    /**
+     * database: the variable holding the login name (default: the name with PASSWORD changed to USER).
+     */
+    userVar?: string;
+};
+
+export type RotationPlan = {
+    active?: RotationRunView;
+    /**
+     * Why it would wait now.
+     */
+    busy?: string;
+    /**
+     * Resources whose environment holds the value (ids).
+     */
+    dependents: Array<string> | null;
+    /**
+     * Their names, in the same order.
+     */
+    names: Array<string> | null;
+    rotator: 'random' | 'database' | 'hook';
+    /**
+     * What to know first.
+     */
+    warnings: Array<string> | null;
+    /**
+     * The redeploy order, by resource name.
+     */
+    waves: Array<Array<string> | null> | null;
+};
+
+export type RotationRunView = {
+    /**
+     * Who asked: a user id, or system.
+     */
+    by: string;
+    cancelAsked?: boolean;
+    createdAt: string;
+    /**
+     * database: the database resource.
+     */
+    database?: string;
+    /**
+     * Resources whose environment holds the value.
+     */
+    dependents: Array<string> | null;
+    /**
+     * Resource id → the deployment this rotation started for it.
+     */
+    deployments?: {
+        [key: string]: string;
+    };
+    engine?: string;
+    environmentId: string;
+    /**
+     * Why it failed: what happened, why, and how to fix it.
+     */
+    error?: string;
+    finishedAt?: string;
+    /**
+     * The old value is retired no earlier than this.
+     */
+    graceUntil?: string;
+    id: string;
+    /**
+     * database: the login services used before.
+     */
+    login?: string;
+    /**
+     * The variable.
+     */
+    name: string;
+    /**
+     * database: the login they use after.
+     */
+    newLogin?: string;
+    /**
+     * Resources still running with the old value: finish waits for them.
+     */
+    oldUsers?: Array<string> | null;
+    /**
+     * The resource the variable belongs to, or "shared".
+     */
+    owner: string;
+    ownerName: string;
+    projectId: string;
+    rotator: 'random' | 'database' | 'hook';
+    /**
+     * Dependents not redeployed: a database that reads the login only at its first start.
+     */
+    skipped?: Array<string> | null;
+    state: 'running' | 'waiting' | 'succeeded' | 'failed' | 'rolled-back' | 'cancelled';
+    step: 'create' | 'set' | 'test' | 'switch' | 'verify' | 'finish' | 'undo' | 'rollback' | 'done';
+    steps: Array<RotationStepLog> | null;
+    /**
+     * database: how the login rotates (core/dbx/rotate.go).
+     */
+    strategy?: 'alternate' | 'dual' | 'copy' | 'single' | '';
+    /**
+     * The revision that switched the value.
+     */
+    switchRevision?: number;
+    switchedAt?: string;
+    trigger: 'manual' | 'schedule';
+    updatedAt: string;
+    userVar?: string;
+    /**
+     * Why it waits, and what lets it go on.
+     */
+    waiting?: string;
+    warnings?: Array<string> | null;
+    wave: number;
+    waveAt?: string;
+    /**
+     * Redeploy order: each wave runs healthy before the next starts.
+     */
+    waves: Array<Array<string> | null> | null;
+};
+
+export type RotationSecretView = {
+    /**
+     * The rotation running now.
+     */
+    active?: RotationRunView;
+    ageDays: number;
+    /**
+     * The history read ends before that: it is at least this old.
+     */
+    atLeast?: boolean;
+    /**
+     * Why a due rotation waits (a deploy window).
+     */
+    deferred?: string;
+    hookSecretSet?: boolean;
+    /**
+     * The last one that ended.
+     */
+    last?: RotationRunView;
+    name: string;
+    /**
+     * When its schedule rotates it next.
+     */
+    nextDue?: string;
+    /**
+     * The resource it belongs to, or shared.
+     */
+    owner: string;
+    ownerName: string;
+    /**
+     * Its rotation settings (hookSecret is never returned).
+     */
+    rotation?: VariableRotation;
+    /**
+     * When it got its current value: the revision that last changed it.
+     */
+    since: string;
+    /**
+     * Older than secrets.age.warn with no schedule.
+     */
+    warn: boolean;
+    /**
+     * secrets.age.warn in days (0: never).
+     */
+    warnDays: number;
+};
+
+export type RotationStaged = {
+    changesetId: string;
+    /**
+     * Only when a new signing secret was made: shown this once. Verify hook requests with it (Standard Webhooks).
+     */
+    hookSecret?: string;
+};
+
+export type RotationStepLog = {
+    at: string;
+    message?: string;
+    state: 'done' | 'failed' | 'waiting' | 'info';
+    step: string;
 };
 
 export type RouteError = {
@@ -14266,6 +14487,7 @@ export type ValidateOutBody = {
 };
 
 export type Variable = {
+    rotation?: VariableRotation;
     scope?: string;
     sealed?: boolean;
     secretRef?: string;
@@ -14280,6 +14502,49 @@ export type VariableCatalog = {
      */
     resources: Array<CatalogResource> | null;
     shared: Array<CatalogKey> | null;
+};
+
+export type VariableRotation = {
+    /**
+     * database, alternating users: the original login.
+     */
+    baseLogin?: string;
+    /**
+     * database, alternating users: the second login Kild made. Only a login named here is reused.
+     */
+    clone?: string;
+    /**
+     * database: the database resource whose login it is (default: the variable's own resource).
+     */
+    database?: string;
+    /**
+     * Rotate once the value is this many days old. 0: only when asked (Rotate now).
+     */
+    everyDays?: number;
+    /**
+     * hook: an https:// URL, or fn:<function resource id> for a function in this environment.
+     */
+    hook?: string;
+    /**
+     * hook: the Standard Webhooks signing secret, sealed. Never returned; the API shows whether it is set.
+     */
+    hookSecret?: string;
+    /**
+     * random, database: characters of a new password (0: rotation.password.length).
+     */
+    length?: number;
+    /**
+     * When Kild last rotated it.
+     */
+    rotatedAt?: string;
+    /**
+     * How a new value is made. Empty: rotated by hand only (age warnings still apply).
+     */
+    rotator?: 'random' | 'database' | 'hook' | '';
+    /**
+     * database: the variable next to this one that holds the login name (default: the name with PASSWORD changed to USER, e.g. POSTGRES_USER; root for *_ROOT_PASSWORD).
+     */
+    userVar?: string;
 };
 
 export type VariableView = {
@@ -22220,6 +22485,33 @@ export type ScheduleChangesResponses = {
 
 export type ScheduleChangesResponse = ScheduleChangesResponses[keyof ScheduleChangesResponses];
 
+export type ListEnvironmentSecretsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/secrets';
+};
+
+export type ListEnvironmentSecretsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListEnvironmentSecretsError = ListEnvironmentSecretsErrors[keyof ListEnvironmentSecretsErrors];
+
+export type ListEnvironmentSecretsResponses = {
+    /**
+     * OK
+     */
+    200: Array<RotationSecretView> | null;
+};
+
+export type ListEnvironmentSecretsResponse = ListEnvironmentSecretsResponses[keyof ListEnvironmentSecretsResponses];
+
 export type ListSharesData = {
     body?: never;
     path: {
@@ -22550,6 +22842,140 @@ export type ImportEnvResponses = {
 };
 
 export type ImportEnvResponse = ImportEnvResponses[keyof ImportEnvResponses];
+
+export type RotateVariableData = {
+    body: RotateBody;
+    path?: never;
+    query?: never;
+    url: '/v1/environments/{id}/variables/{name}/rotate';
+};
+
+export type RotateVariableErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RotateVariableError = RotateVariableErrors[keyof RotateVariableErrors];
+
+export type RotateVariableResponses = {
+    /**
+     * Accepted
+     */
+    202: RotationRunView;
+};
+
+export type RotateVariableResponse = RotateVariableResponses[keyof RotateVariableResponses];
+
+export type RemoveVariableRotationData = {
+    body?: never;
+    path?: never;
+    query?: {
+        confirm?: boolean;
+    };
+    url: '/v1/environments/{id}/variables/{name}/rotation';
+};
+
+export type RemoveVariableRotationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RemoveVariableRotationError = RemoveVariableRotationErrors[keyof RemoveVariableRotationErrors];
+
+export type RemoveVariableRotationResponses = {
+    /**
+     * OK
+     */
+    200: RotationStaged;
+};
+
+export type RemoveVariableRotationResponse = RemoveVariableRotationResponses[keyof RemoveVariableRotationResponses];
+
+export type SetVariableRotationData = {
+    body: RotationInput;
+    path?: never;
+    query?: never;
+    url: '/v1/environments/{id}/variables/{name}/rotation';
+};
+
+export type SetVariableRotationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetVariableRotationError = SetVariableRotationErrors[keyof SetVariableRotationErrors];
+
+export type SetVariableRotationResponses = {
+    /**
+     * OK
+     */
+    200: RotationStaged;
+};
+
+export type SetVariableRotationResponse = SetVariableRotationResponses[keyof SetVariableRotationResponses];
+
+export type PlanVariableRotationData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Plan for this rotator instead of the variable's own.
+         */
+        rotator?: 'random' | 'database' | 'hook' | '';
+    };
+    url: '/v1/environments/{id}/variables/{name}/rotation/plan';
+};
+
+export type PlanVariableRotationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PlanVariableRotationError = PlanVariableRotationErrors[keyof PlanVariableRotationErrors];
+
+export type PlanVariableRotationResponses = {
+    /**
+     * OK
+     */
+    200: RotationPlan;
+};
+
+export type PlanVariableRotationResponse = PlanVariableRotationResponses[keyof PlanVariableRotationResponses];
+
+export type ListVariableRotationsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        limit?: number;
+    };
+    url: '/v1/environments/{id}/variables/{name}/rotations';
+};
+
+export type ListVariableRotationsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListVariableRotationsError = ListVariableRotationsErrors[keyof ListVariableRotationsErrors];
+
+export type ListVariableRotationsResponses = {
+    /**
+     * OK
+     */
+    200: Array<RotationRunView> | null;
+};
+
+export type ListVariableRotationsResponse = ListVariableRotationsResponses[keyof ListVariableRotationsResponses];
 
 export type GetEnvironmentViewData = {
     body?: never;
@@ -30396,6 +30822,61 @@ export type SwapRestoreResponses = {
 };
 
 export type SwapRestoreResponse = SwapRestoreResponses[keyof SwapRestoreResponses];
+
+export type GetRotationData = {
+    body?: never;
+    path: {
+        /**
+         * The rotation.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/rotations/{id}';
+};
+
+export type GetRotationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetRotationError = GetRotationErrors[keyof GetRotationErrors];
+
+export type GetRotationResponses = {
+    /**
+     * OK
+     */
+    200: RotationRunView;
+};
+
+export type GetRotationResponse = GetRotationResponses[keyof GetRotationResponses];
+
+export type CancelRotationData = {
+    body: CancelRotationRequest;
+    path?: never;
+    query?: never;
+    url: '/v1/rotations/{id}/cancel';
+};
+
+export type CancelRotationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CancelRotationError = CancelRotationErrors[keyof CancelRotationErrors];
+
+export type CancelRotationResponses = {
+    /**
+     * OK
+     */
+    200: RotationRunView;
+};
+
+export type CancelRotationResponse = CancelRotationResponses[keyof CancelRotationResponses];
 
 export type GetFirewallPresetsData = {
     body?: never;

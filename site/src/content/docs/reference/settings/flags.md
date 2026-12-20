@@ -61,3 +61,16 @@ Services may release a new version next to the old one and move traffic in steps
 | Scopes | instance, project |
 | Environment | `KILD_FLAGS_RELEASE` |
 
+### `flags.rotation`
+
+**Secret rotation** · _visible to the dashboard_
+
+Rotate now, rotation schedules and secret age warnings for sealed variables (D205). Off: no rotations start; ones already running finish.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, project |
+| Environment | `KILD_FLAGS_ROTATION` |
+

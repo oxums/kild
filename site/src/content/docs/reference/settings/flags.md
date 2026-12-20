@@ -61,6 +61,19 @@ Rate limits, challenges and firewall presets in router rules (rate_limit and cha
 | Scopes | instance, project |
 | Environment | `KILD_FLAGS_GATE` |
 
+### `flags.insight`
+
+**Right-sizing and capacity** · _visible to the dashboard_
+
+Suggestions to lower or raise memory and CPU limits, change replicas or sleep when idle, from the last days of metrics; the Capacity page with will-it-fit and a disk forecast.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, project |
+| Environment | `KILD_FLAGS_INSIGHT` |
+
 ### `flags.queues`
 
 **Queues** · _visible to the dashboard_

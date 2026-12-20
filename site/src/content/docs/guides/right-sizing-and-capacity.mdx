@@ -1,0 +1,90 @@
+---
+title: Right-sizing and capacity
+description: Kild reads a week of each service's memory and CPU and suggests limits that fit, never below what the service has used. The capacity planner shows what every node has, what is promised and what is free, checks whether something new fits, and says when a disk fills up.
+sidebar:
+  order: 16
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Kild keeps metrics for every service. Right-sizing turns them into suggestions: a memory limit that is too tight, a CPU limit nothing uses, a replica that idles, a web service nobody calls. Each one says how sure it is and why, and applying it is an ordinary staged edit you review and confirm.
+
+Suggestions show in **Metrics** above the explorer, and as a small gauge on each service on the canvas (a skull after an out-of-memory kill). Right-click a suggestion:
+
+- **Apply…** stages the new value as a changeset. Review it, then apply it like any edit.
+- **Why?** opens the evidence: the window, how much of it had data, the peak, the percentile and the rule that fired.
+- **Dismiss for 30 days** hides it (`insight.dismiss.days`). **Dismiss for good** hides it until you undo it.
+- **Copy** copies the suggestion as text, **Copy id** its id for the API.
+
+The command palette has **Right-sizing** and **Capacity**.
+
+Right-sizing is on by default (beta). Turn it off for the instance or one project with `kild config set flags.insight false`.
+
+## How a suggestion is made
+
+Suggestions are computed once a day (`insight.interval`), when you open them and they are older than `insight.cache.max_age` (1 hour), when you press Refresh, and right after an out-of-memory kill. They come from four queries per environment, however many services it has, over `insight.window` (7 days) at `insight.resolution` (5 minutes).
+
+**Enough data first.** A service needs data in `insight.coverage.min` (80%) of the window before Kild suggests anything; a new service shows "Not enough data yet" with how much it has. A cron job needs `insight.cron.min_runs` (3) runs instead, and only the peaks of its runs count, so the time between runs does not make it look idle.
+
+**Memory** is sized like the Kubernetes Vertical Pod Autoscaler: the `insight.memory.percentile` (99th) of the busiest replica, plus `insight.memory.margin` (15%), and never below the highest peak seen plus the margin. Values round up to `insight.memory.step` (64 MiB), with `insight.memory.min` (32 MiB) as the floor.
+
+- **Raise** when the peak reached `insight.pressure` (90%) of the limit.
+- **Lower** only when the new value is at least `insight.hysteresis` (20%) below the current one, so a limit does not flap.
+- **After an out-of-memory kill** the suggestion is a raise of the limit by `insight.oom.raise` (25%), at least `insight.oom.min_raise` (100 MiB), and never below the peak plus the margin. It is marked high confidence even with little data, and it shows again even if you dismissed it earlier.
+- **No limit set**: a suggested first limit from the peak plus the margin.
+- **Databases** never get fewer replicas, and a lower memory limit warns that the database may use spare memory as cache.
+- **Runtimes that size their heap to the limit** (Java, .NET, Go with `GOMEMLIMIT`, Node with `--max-old-space-size`, or a service with `memorySizeRuntimes`) grow into any limit, so a lower suggestion for them is low confidence and says why.
+
+**CPU** uses the `insight.cpu.percentile` (95th) of the busiest replica plus `insight.cpu.margin` (15%), and never below the peak, rounded to `insight.cpu.step` (0.05 vCPU). Cron jobs get no CPU suggestion.
+
+**Replicas**: one fewer when every replica's CPU stayed under `insight.idle.cpu` (0.02 vCPU). A hot replica beside idle ones is sized from the hot one.
+
+**Sleep when idle**: a web service with no requests for `insight.idle.days` (7 days) gets a suggestion to turn on sleep when idle.
+
+Confidence is high with a full window, medium with less, and low when a warning applies (spiky use, a self-sizing runtime).
+
+### Applying
+
+**Apply…** stages exactly what you would have typed in the editor: the normal changeset, checked against config rules and quotas. If the raise would pass a project quota, the suggestion says so before you stage it and names the setting (for example `quota.project.memory`). A staged suggestion is marked as staged and is not recomputed under you.
+
+## Capacity
+
+**Capacity** (instance admins only) has one card per node: this server, and each agent host. For memory, CPU and disk it shows:
+
+- **Used**: what the workloads use now (the last `insight.capacity.recent`, 5 minutes).
+- **Reserved**: memory set aside for high-priority services (`memory.priority.*.protect_percent`).
+- **Committed**: the sum of the limits. Above 100% means the node is overcommitted; a service without a limit counts as unlimited and is listed.
+- **Free**: capacity minus committed.
+
+**Will it fit?** checks a new service (its sizes, or a template) or a copy of an existing one against a node. Memory and disk must fit; CPU only warns, because CPU is shared, not reserved.
+
+**Disk forecast** fits a line to the last `insight.forecast.window` (14 days) of disk use at `insight.forecast.step` (1 hour) and says when the disk fills. A drop of `insight.forecast.drop` (20%) or more, such as a cleanup, restarts the fit from after the drop, so an old trend does not count. Less than `insight.forecast.min_days` (3) of data, or growth under `insight.forecast.flat_bytes_per_day` (1 MiB a day), reads "Not growing". The forecast also shows what the disk holds: volumes, images, build cache, backups and telemetry, measured every `insight.disk.measure_interval` (1 hour).
+
+<Aside type="note">
+Autoscaling is not part of Kild yet, so suggestions treat the replica count as fixed and only suggest one fewer at a time.
+</Aside>
+
+## API
+
+| Method and path | What it does |
+|---|---|
+| `GET /v1/environments/{id}/suggestions?refresh=true` | The environment's suggestions, notes and dismissed ones. `refresh` recomputes. |
+| `POST /v1/suggestions/{id}/stage` | Stages a suggestion as a changeset. Body `{"value": 536870912}` overrides the value. |
+| `POST /v1/suggestions/{id}/dismiss` | Body `{"days": 30}` or `{"forGood": true}`. |
+| `DELETE /v1/suggestions/{id}/dismiss` | Shows it again. |
+| `GET /v1/capacity` | Every node's memory, CPU and disk. Admins only. |
+| `POST /v1/capacity/fit` | Body `{"resourceId": "..."}`, `{"template": "..."}` or `{"specs": [...]}`, with an optional `nodeId`. |
+| `GET /v1/capacity/forecast` | The disk forecast and what the disk holds. |
+
+A suggestion id is `environment~resource~dimension`. Live updates arrive as `insight.updated` on the environment's topic.
+
+## Errors
+
+| Error | Why | Fix |
+|---|---|---|
+| `feature_off` | `flags.insight` is off. | `kild config set flags.insight true` |
+| `no_telemetry` | No metrics store is running, so there is nothing to read. | Start o/victoria in Settings › Components, wait a few days, then open it again. |
+| `insight_failed` | The metrics store answered with an error and there were no earlier suggestions to show. | The message holds the store's error; check the store in Settings › Components. |
+| `admin_only` | Capacity shows every project's use of the nodes. | Ask an admin to open it, or to make you an admin in Settings › Users. |
+| `bad_spec` | A fit with negative sizes or nothing to fit. | Give `resourceId`, `template` or `specs`, sizes 0 or more. |
+| `not_found` | The suggestion was applied, recomputed away, or the id is wrong. | Refresh the list. |

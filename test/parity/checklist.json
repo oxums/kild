@@ -1686,6 +1686,16 @@
       "status": "active",
       "issue": "P3b wave 4",
       "go": "TestChatApproveDeploy"
+    },
+    {
+      "id": "insight.capacity",
+      "title": "Right-sizing and capacity: a new service's suggestions say there is not enough data yet, the capacity view lists this server with its memory, a spec too big for any node does not fit and names why, and the disk forecast answers",
+      "row": "Healthchecks, restart policy, teardown, custom start command, resource limits",
+      "phase": "P3",
+      "area": "obs",
+      "status": "active",
+      "issue": "P3b wave 5",
+      "go": "TestInsightRoutes"
     }
   ]
 }

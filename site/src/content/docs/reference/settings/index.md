@@ -41,7 +41,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`envs`](/reference/settings/envs/) | 19 |
 | [`events`](/reference/settings/events/) | 6 |
 | [`files`](/reference/settings/files/) | 8 |
-| [`flags`](/reference/settings/flags/) | 8 |
+| [`flags`](/reference/settings/flags/) | 9 |
 | [`functions`](/reference/settings/functions/) | 43 |
 | [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |
@@ -50,6 +50,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`iac`](/reference/settings/iac/) | 2 |
 | [`image`](/reference/settings/image/) | 3 |
 | [`imports`](/reference/settings/imports/) | 2 |
+| [`insight`](/reference/settings/insight/) | 31 |
 | [`jobs`](/reference/settings/jobs/) | 11 |
 | [`limits`](/reference/settings/limits/) | 6 |
 | [`live`](/reference/settings/live/) | 20 |

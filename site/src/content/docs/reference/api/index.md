@@ -83,6 +83,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Registry cache](/reference/api/registry-cache/) | 5 |
 | [Releases](/reference/api/releases/) | 4 |
 | [Resources](/reference/api/resources/) | 2 |
+| [Right-sizing and capacity](/reference/api/right-sizing-and-capacity/) | 7 |
 | [Router](/reference/api/router/) | 28 |
 | [Sandboxes](/reference/api/sandboxes/) | 22 |
 | [Secret rotation](/reference/api/secret-rotation/) | 8 |
@@ -108,4 +109,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Webhooks](/reference/api/webhooks/) | 16 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
 
-640 operations in all.
+647 operations in all.

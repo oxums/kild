@@ -75,19 +75,20 @@ var running = struct {
 	byAddr map[string]*resolver
 }{byAddr: map[string]*resolver{}}
 
-// listenBoth opens UDP and TCP on one port. With port 0 (tests) the TCP side
-// may find the port taken or reserved, so a few fresh ports are tried.
+// listenBoth opens UDP and TCP on one port. With port 0 (tests) the UDP side
+// may find the port taken, so a few fresh ports are tried. TCP picks first:
+// Windows hands out UDP ports in sequence, through runs of TCP-reserved ones.
 func listenBoth(addr string) (net.PacketConn, net.Listener, error) {
 	for try := 0; ; try++ {
-		udp, err := net.ListenPacket("udp", addr)
+		tcp, err := net.Listen("tcp", addr)
 		if err != nil {
 			return nil, nil, err
 		}
-		tcp, err := net.Listen("tcp", udp.LocalAddr().String())
+		udp, err := net.ListenPacket("udp", tcp.Addr().String())
 		if err == nil {
 			return udp, tcp, nil
 		}
-		_ = udp.Close()
+		_ = tcp.Close()
 		if !strings.HasSuffix(addr, ":0") || try == 20 {
 			return nil, nil, err
 		}

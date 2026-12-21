@@ -4,12 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
@@ -146,10 +147,25 @@ func RuleSource(service, path string) string { return "rule:" + service + ":" + 
 // URLSource is the source of a capture URL.
 func URLSource(id string) string { return "url:" + id }
 
+var idSeq struct {
+	sync.Mutex
+	ms, n uint64
+}
+
+// newRowID is 13 hex digits of milliseconds and 10 of sequence, always increasing (like a
+// monotonic ULID): lists and the keep-count prune order by id, and on Windows's coarse clock
+// several captures share a millisecond. A new millisecond starts the sequence at a random value.
 func newRowID(now time.Time) string {
-	var b [5]byte
-	_, _ = rand.Read(b[:])
-	return fmt.Sprintf("%013x%s", now.UnixMilli(), hex.EncodeToString(b[:]))
+	idSeq.Lock()
+	defer idSeq.Unlock()
+	if ms := uint64(max(now.UnixMilli(), 0)); ms > idSeq.ms {
+		var b [8]byte
+		_, _ = rand.Read(b[:])
+		idSeq.ms, idSeq.n = ms, binary.BigEndian.Uint64(b[:])>>25 // 39 bits: room to count up within 10 digits
+	} else {
+		idSeq.n++
+	}
+	return fmt.Sprintf("%013x%010x", idSeq.ms, idSeq.n)
 }
 
 func sealAD(project, id string) string { return "inspector:" + project + ":" + id }

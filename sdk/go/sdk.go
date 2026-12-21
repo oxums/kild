@@ -69,6 +69,10 @@ type Plugin struct {
 	Validate func(ctx context.Context, config json.RawMessage, binding bool) *componentv1.Diagnostics
 	// Test backs the "Test connection" button. Default: schema validation only.
 	Test func(ctx context.Context, config json.RawMessage) *componentv1.TestConfigResponse
+	// CheckOnConfigure runs Test after every Configure and fails the start when it does not pass, so a component
+	// whose backend refuses its credentials shows an error instead of coming up healthy. Set it when Test only
+	// checks the connection (no side effects that must wait, nothing that costs money).
+	CheckOnConfigure bool
 	// ResolveOptions fills x-options dropdowns.
 	ResolveOptions func(ctx context.Context, req *componentv1.ResolveOptionsRequest) ([]*componentv1.Option, error)
 	// Migrate upgrades a config from an older version to Info.ConfigVersion.

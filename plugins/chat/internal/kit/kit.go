@@ -78,6 +78,7 @@ func Plugin(s Spec) sdk.Factory {
 				return &componentv1.TestConfigResponse{Ok: v.Ok, Message: v.Message}
 			},
 		}
+		pl.CheckOnConfigure = !s.Fake // a bad token or application id is an error at start, not a silent bot (Validate also registers the command)
 		if s.Fake {
 			pl.Health, pl.Close = chaos.Health, chaos.Stop
 		}

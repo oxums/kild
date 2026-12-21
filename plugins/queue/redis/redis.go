@@ -98,6 +98,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 		Mount: func(mux *http.ServeMux, o ...connect.HandlerOption) {
 			mux.Handle(queuev1connect.NewQueueServiceHandler(st, o...))
 		},
+		CheckOnConfigure: true, // an unreachable Redis is an error at start
 		Test: func(ctx context.Context, raw json.RawMessage) *componentv1.TestConfigResponse {
 			c, err := sdk.Decode[Config](raw)
 			if err != nil {

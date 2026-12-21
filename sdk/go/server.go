@@ -210,6 +210,16 @@ func (c *componentService) Configure(ctx context.Context, req *connect.Request[c
 	if err := c.s.plugin.Configure(ctx, req.Msg.Config); err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
+	if c.s.plugin.CheckOnConfigure && c.s.plugin.Test != nil {
+		// Unavailable, not FailedPrecondition: the host retries with backoff, so a backend that was only down comes back by itself.
+		if res := c.s.plugin.Test(ctx, req.Msg.Config); res == nil || !res.Ok {
+			msg := "its connection check failed"
+			if res != nil && res.Message != "" {
+				msg = res.Message
+			}
+			return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("started, but the connection check failed: %s. Fix the settings and save (Test shows each step), or wait for the retry", msg))
+		}
+	}
 	c.s.configured.Store(true)
 	return connect.NewResponse(&componentv1.ConfigureResponse{}), nil
 }

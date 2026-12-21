@@ -108,6 +108,7 @@ func Plugin(s Spec) sdk.Factory {
 				return &componentv1.TestConfigResponse{Ok: ok, Message: msg}
 			},
 		}
+		pl.CheckOnConfigure = !s.Fake // a token the provider refuses is an error at start
 		if s.Fake {
 			pl.Health, pl.Close = chaos.Health, chaos.Stop
 		}

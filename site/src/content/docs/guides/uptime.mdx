@@ -1,0 +1,109 @@
+---
+title: Uptime checks and status page subscriptions
+description: HTTP, TCP, DNS and certificate checks, probes that check from elsewhere with kild probe, email and webhook subscriptions to the status page, and a static copy of the page on its own domain.
+sidebar:
+  order: 21
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+An uptime monitor checks something from the outside and alerts when it stops answering. It can be an HTTP URL, a TCP port, a DNS name or a TLS certificate. Visitors of your status page (**Settings › Status page**) can subscribe to incident updates by email or webhook, and the page can be published as a static copy that stays up while Kild itself is down.
+
+These features are on by default and sit behind the `flags.uptime` flag. HTTP checks work with it off.
+
+## Checks
+
+Create one from **Metrics › Monitors › New monitor › Uptime check**, then pick the type:
+
+| Type | Up when | Fields |
+|---|---|---|
+| HTTP | The status code is accepted (default 200 to 399), the body contains the keyword, and it answers in time | URL, method, accepted status, body text, slowest time |
+| TCP | The port accepts a connection; with **Send** and **Reply contains**, the reply holds the text | Host, port, send, reply contains |
+| DNS | The name resolves; with **Expect**, one answer matches | Name, record type (A, AAAA, CNAME, MX, NS, TXT), expect, resolver |
+| Certificate | The certificate is valid now, trusted, issued for the name, and does not expire within the warning | Host, port (443), days |
+
+The message of a failed check says which of these went wrong: for a DNS check it tells apart a name that does not exist, a resolver that timed out and an answer that differs from what you expect; for a certificate, an expired one, one for another name, a self-signed one and one that expires in 9 days.
+
+A check that fails is tried again before it counts as down (`monitors.uptime.retries`, default 1, `monitors.uptime.retry_delay` apart), so one dropped packet does not alert. **Fire after** and **Keep firing for** in the editor add more hysteresis on top. Monitors start at a fixed offset of up to `monitors.jitter`, so a restart does not run every check at the same moment.
+
+Checks refuse loopback and link-local addresses (`127.0.0.1`, `169.254.169.254`) unless `monitors.uptime.allow_local` is on.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `monitors.uptime.timeout` | 10 s | Per attempt, HTTP, TCP and certificate checks |
+| `monitors.dns.timeout` | 5 s | Per attempt, DNS checks |
+| `monitors.cert.expires_within` | 14 days | A certificate check is down this long before expiry, unless the monitor sets its own days |
+| `monitors.uptime.retries` | 1 | Attempts after a failure before down |
+| `monitors.jitter` | 30 s | The spread of first runs |
+
+Right-click a monitor for **Run now**, **Edit**, **Duplicate**, **Pause**, **Copy address** and **Delete**.
+
+## Check from elsewhere: probes
+
+A probe runs the project's uptime checks from another machine or region and reports back. A site that fails only from Kild's own network then shows up as one source saying down, not as an outage everywhere.
+
+1. **Metrics › Monitors › Probes › New probe**, or `kild probe create eu-west`.
+2. Run the command it shows (the token is shown once) on the other machine:
+
+```sh
+KILD_PROBE_TOKEN=kpr_… kild probe run --server https://kild.example.com
+```
+
+The probe asks for its checks every `probe.poll.interval` (30 s), runs them and posts the results. A monitor's state then combines its sources, each labelled in the message (`Kild: …; probe eu-west: …`), by `probe.quorum`: `any` (one source down is down, the default), `majority` or `all`. A probe that stops reporting is shown as silent and never counts as down.
+
+When the probe cannot reach Kild for `probe.down_after` (5 min), it posts once to its **fallback webhooks** (Slack, Discord or any https URL) by itself, and once more when Kild answers again. It remembers this across restarts, in a state file readable only by its user.
+
+Deleting a probe or giving it a new token stops the running probe at its next poll with the reason.
+
+### One-shot checks
+
+`kild probe` also checks once from where you run it, with no server:
+
+```sh
+kild probe http https://example.com --expect 200-299 --keyword ok
+kild probe tcp db.example.com:5432
+kild probe tcp mail.example.com:25 --expect 220
+kild probe dns example.com --type MX --want "10 mx.example.com"
+kild probe cert example.com --within 21
+```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Up |
+| 1 | Down |
+| 2 | Bad input or flags |
+| 3 | `kild probe run` only: the token was revoked |
+
+Add `--json` for the result as JSON, `--retries 2` to try again before saying down.
+
+## Subscriptions
+
+While the status page is on (or a static copy is published), its **Subscribe** menu takes an email address, and optionally a webhook URL. Every subscription is confirmed by email first: the link is valid for `statuspage.confirm.lifetime` (24 h) and works once. Until it is used, nothing is sent.
+
+Each incident update then goes to every confirmed subscriber. Emails carry a one-click unsubscribe ([RFC 8058](https://datatracker.ietf.org/doc/rfc8058)): mail apps show an Unsubscribe button that works without opening anything. Webhooks get a JSON body signed with [Standard Webhooks](https://www.standardwebhooks.com/) headers; the signing secret is shown on the confirmation page.
+
+```json
+{ "type": "incident.updated", "timestamp": "2026-12-20T10:00:00Z",
+  "page": { "title": "Status", "url": "https://status.example.com" },
+  "incident": { "incidentId": "…", "title": "Checkout is slow", "status": "investigating", "impact": "minor", "body": "…", "at": "…" },
+  "unsubscribe": "https://kild.example.com/status/unsubscribe?t=…" }
+```
+
+Several updates to one incident in quick succession collapse: a subscriber who has not got the older one yet gets only the newest. Sending is paced at `statuspage.subscribers.send_rate` per second. A subscriber whose mail bounces for good, or whose webhook answers 410, is disabled at once; one that fails `statuspage.subscribers.max_failures` times in a row too. Admins see why under **Settings › Status page › Subscriptions** and can re-enable them there.
+
+Abuse limits: the form answers the same whether an address is new or already subscribed, so it cannot be used to find out who subscribed; it accepts `statuspage.subscribe.per_address` attempts per visitor and `statuspage.subscribe.global` in total per `statuspage.subscribe.window`; a confirmation mail goes to one address at most every `statuspage.confirm.resend_after`; and the list holds at most `statuspage.subscribers.max`.
+
+<Aside type="caution">
+Subscriptions need email: set up **Settings › Notifications › Email** (`notify.smtp.host`) and `server.public_url`. The Subscriptions section says which is missing.
+</Aside>
+
+The subscriber list is for admins only, through the API too (`GET /v1/status-page/subscribers`); the public page never shows it.
+
+## A static copy on its own domain
+
+Pick a [static site](/guides/static-sites/) under **Settings › Status page › Static copy**. Kild renders the page as files (the page, its JSON, its Atom feed and font) and deploys them to the site on every change (after `statuspage.publish.debounce`) and every `statuspage.publish.interval`. Every file is uploaded before the site switches to the new set in one step, so a failed publish leaves the previous copy serving. After `statuspage.publish.alert_after` failures in a row, instance admins get one notification, and one more when it works again.
+
+The copy keeps a "made" time; past `statuspage.publish.stale_after` it tells visitors it may be out of date.
+
+- **Custom domain**: add it on the site's Domains tab. With a connected DNS zone Kild writes the records; otherwise the Static copy section lists the records to add by hand. Links in mail and feeds move to the domain once its certificate is issued, never before.
+- **Protected**: give the site an [access policy](/guides/access-and-share-links/). Visitors then sign in the way the policy says before they see the copy. Turn `statuspage.page.enabled` off to serve only the protected copy.

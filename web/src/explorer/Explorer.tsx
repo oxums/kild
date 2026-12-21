@@ -1,6 +1,6 @@
 // The query explorer at the top of the Metrics page (D155): the query bar with
 // highlighting and autocomplete, range and Run, suggestion and saved-query
-// chips (saved queries live on the server: ./SavedQueries.tsx), the "1 series · 30s step · unit ms · live" line, the view switcher,
+// chips (saved queries live on the server: ./SavedQueries.tsx), the "1 series · 30s step · unit ms" line, the live badge and the view switcher,
 // Add to dashboard, and the query plan. The query, range and view live in the
 // address, so a link opens the same chart. Primary actions are also on the
 // chart's context menu. The query runs by itself once typing pauses
@@ -294,15 +294,6 @@ export function Explorer({
                   <span title={r.plan.note}>from request metrics</span>
                 </>
               )}
-              {live && (
-                <>
-                  <span aria-hidden>·</span>
-                  <span className="inline-flex items-center gap-1 text-[var(--color-live)]">
-                    <span className={cn("size-1.5 rounded-full bg-[var(--color-live)]", !reduce && "animate-pulse")} />
-                    live
-                  </span>
-                </>
-              )}
             </>
           ) : (
             <span>{res.isFetching ? "Running…" : " "}</span>
@@ -328,6 +319,12 @@ export function Explorer({
               );
             })}
           </div>
+        )}
+        {r && live && (
+          <span className="inline-flex items-center gap-1 font-mono text-2xs text-[var(--color-live)]">
+            <span className={cn("size-1.5 rounded-full bg-[var(--color-live)]", !reduce && "animate-pulse")} />
+            live
+          </span>
         )}
         {r && <Segmented size="sm" aria-label="View" value={viz} onChange={(v) => onSearch({ viz: v })} items={vizItems(r.kind)} showLabel="active" />}
         <Button size="sm" icon={LayoutDashboard} onClick={forRan(() => setAdding(true))} disabled={!r}>

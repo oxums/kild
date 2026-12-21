@@ -19,15 +19,10 @@ import { NotFound } from "@/shell/NotFound";
 import { lastLocation } from "./last";
 import { queryClient } from "./queryClient";
 
-/** Bucket panel tabs (web/src/buckets); "settings" is shared with the service panel. */
-export type BucketTab = "objects" | "keys" | "usage" | "connect";
-const BUCKET_TABS: BucketTab[] = ["objects", "keys", "usage", "connect"];
-/** Queue panel tabs (web/src/queues); "metrics" and "settings" are shared with the service panel. */
-export type QueueTab = "messages" | "consumers";
-const QUEUE_TABS: QueueTab[] = ["messages", "consumers"];
-export type PanelTab = "deployments" | "data" | "variables" | "metrics" | "shell" | "settings" | "files" | "cron" | "router" | "code" | BucketTab | QueueTab;
-// Every tab ServicePanel, BucketPanel and QueuePanel show: one missing here is dropped from the URL, so it can't be opened.
-const TABS: PanelTab[] = ["deployments", "data", "variables", "metrics", "shell", "settings", "files", "cron", "router", "code", ...BUCKET_TABS, ...QUEUE_TABS];
+/** A panel tab's id. Each panel checks it against the tabs it shows and falls back to its first,
+ *  so the URL keeps any well-formed id: a list here went stale every time a panel gained a tab. */
+export type PanelTab = string;
+const panelTab = (v: unknown) => (typeof v === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(v) ? v : undefined);
 
 export interface CanvasSearch {
   /** Selected resource ids, comma-separated. */
@@ -121,7 +116,7 @@ export const canvasRoute = createRoute({
   path: "/p/$projectId/e/$envId",
   validateSearch: (s: Record<string, unknown>): CanvasSearch => ({
     sel: str(s.sel),
-    tab: TABS.includes(s.tab as PanelTab) ? (s.tab as PanelTab) : undefined,
+    tab: panelTab(s.tab),
     vp: str(s.vp),
     dep: str(s.dep),
     logs: str(s.logs),

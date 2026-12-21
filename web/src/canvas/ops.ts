@@ -328,6 +328,16 @@ export async function remove(envId: ID, ids: ID[]) {
     }
   }
   const changeIds = (last?.changes ?? []).filter((c) => c.op === "delete" && ids.includes(c.resourceId)).map((c) => c.id);
+  // One never deployed has no delete to stage: the server drops its staged create, so its card goes now.
+  const dropped = ids.filter((id) => !(last?.changes ?? []).some((c) => c.op === "delete" && c.resourceId === id));
+  if (dropped.length) {
+    patch(envId, (v) => ({ ...v, resources: v.resources.filter((r) => !dropped.includes(r.id)) }));
+    void queryClient.invalidateQueries({ queryKey: qk.env(envId) });
+  }
+  if (last && dropped.length === ids.length) {
+    toast({ title: one ? `${list[0]} removed` : `${ids.length} services removed`, description: one ? "It was never deployed, so it is gone at once." : "They were never deployed, so they are gone at once." });
+    return;
+  }
   const n = dependents.length;
   // Their dependency arrows go; a deleted attached volume is detached from its service server-side.
   if (n || ids.some((id) => attachedVolume(envId, id))) void queryClient.invalidateQueries({ queryKey: qk.env(envId) });

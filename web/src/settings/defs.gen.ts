@@ -448,6 +448,7 @@ export interface SettingValues {
   "ui.query.percentile_lines": string;
   "ui.query.recent_suggestions": number;
   "ui.query.request_charts": boolean;
+  "ui.query.saved_search_from": number;
   "ui.query.suggestion_docs": boolean;
   "ui.query.suggestions_max": number;
   "ui.query.value_suggestions": number;
@@ -7194,6 +7195,22 @@ export const settingDefs: readonly SettingDef[] = [
       "user"
     ],
     "client": true
+  },
+  {
+    "key": "ui.query.saved_search_from",
+    "kind": "int",
+    "default": 8,
+    "title": "Search saved queries from",
+    "description": "A search field appears beside the saved queries once there are more than this many.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 500,
+    "client": true,
+    "advanced": true,
+    "zero": "Always"
   },
   {
     "key": "ui.query.suggestion_docs",

@@ -111,6 +111,7 @@ Validates (the query must parse, the URL must be http or https) and starts evalu
 | `query` | `string` |  | query: a telemetry query, like http{service=api} rollup histogram(total_duration) \| p95 or ((http{http_status>=500} rollup count) / (http rollup count)) \| to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
 | `recoverThreshold` | `number (double)` |  | Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold. |
 | `repeatSeconds` | `integer (int64)` |  | Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never. |
+| `savedQuery` | `string` |  | query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor. |
 | `serviceId` | `string` |  | Only this service's data (resource id). Empty: the whole project. |
 | `severity` | `"critical" \| "warning" \| "info"` |  | Default warning. |
 | `signal` | `"metrics" \| "logs"` |  | absence: which data must keep arriving. Default metrics. |
@@ -151,6 +152,7 @@ Validates (the query must parse, the URL must be http or https) and starts evalu
 | `query` | `string` |  | query: a telemetry query, like http{service=api} rollup histogram(total_duration) \| p95 or ((http{http_status>=500} rollup count) / (http rollup count)) \| to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
 | `recoverThreshold` | `number (double)` |  | Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold. |
 | `repeatSeconds` | `integer (int64)` |  | Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never. |
+| `savedQuery` | `string` |  | query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor. |
 | `serviceId` | `string` |  | Only this service's data (resource id). Empty: the whole project. |
 | `severity` | `"critical" \| "warning" \| "info"` |  | Default warning. |
 | `signal` | `"metrics" \| "logs"` |  | absence: which data must keep arriving. Default metrics. |
@@ -228,6 +230,7 @@ Operation id `get-monitor` · token or session
 | `query` | `string` |  | query: a telemetry query, like http{service=api} rollup histogram(total_duration) \| p95 or ((http{http_status>=500} rollup count) / (http rollup count)) \| to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
 | `recoverThreshold` | `number (double)` |  | Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold. |
 | `repeatSeconds` | `integer (int64)` |  | Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never. |
+| `savedQuery` | `string` |  | query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor. |
 | `serviceId` | `string` |  | Only this service's data (resource id). Empty: the whole project. |
 | `severity` | `"critical" \| "warning" \| "info"` |  | Default warning. |
 | `signal` | `"metrics" \| "logs"` |  | absence: which data must keep arriving. Default metrics. |
@@ -285,6 +288,7 @@ Replaces its settings. Changing the kind, query or URL resets the alert state; o
 | `query` | `string` |  | query: a telemetry query, like http{service=api} rollup histogram(total_duration) \| p95 or ((http{http_status>=500} rollup count) / (http rollup count)) \| to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
 | `recoverThreshold` | `number (double)` |  | Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold. |
 | `repeatSeconds` | `integer (int64)` |  | Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never. |
+| `savedQuery` | `string` |  | query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor. |
 | `serviceId` | `string` |  | Only this service's data (resource id). Empty: the whole project. |
 | `severity` | `"critical" \| "warning" \| "info"` |  | Default warning. |
 | `signal` | `"metrics" \| "logs"` |  | absence: which data must keep arriving. Default metrics. |
@@ -325,6 +329,7 @@ Replaces its settings. Changing the kind, query or URL resets the alert state; o
 | `query` | `string` |  | query: a telemetry query, like http{service=api} rollup histogram(total_duration) \| p95 or ((http{http_status>=500} rollup count) / (http rollup count)) \| to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
 | `recoverThreshold` | `number (double)` |  | Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold. |
 | `repeatSeconds` | `integer (int64)` |  | Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never. |
+| `savedQuery` | `string` |  | query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor. |
 | `serviceId` | `string` |  | Only this service's data (resource id). Empty: the whole project. |
 | `severity` | `"critical" \| "warning" \| "info"` |  | Default warning. |
 | `signal` | `"metrics" \| "logs"` |  | absence: which data must keep arriving. Default metrics. |
@@ -605,6 +610,7 @@ Evaluates an unsaved monitor once and says what it saw and whether it would fire
 | `query` | `string` |  | query: a telemetry query, like http{service=api} rollup histogram(total_duration) \| p95 or ((http{http_status>=500} rollup count) / (http rollup count)) \| to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
 | `recoverThreshold` | `number (double)` |  | Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold. |
 | `repeatSeconds` | `integer (int64)` |  | Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never. |
+| `savedQuery` | `string` |  | query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor. |
 | `serviceId` | `string` |  | Only this service's data (resource id). Empty: the whole project. |
 | `severity` | `"critical" \| "warning" \| "info"` |  | Default warning. |
 | `signal` | `"metrics" \| "logs"` |  | absence: which data must keep arriving. Default metrics. |

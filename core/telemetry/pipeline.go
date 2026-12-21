@@ -100,8 +100,10 @@ type Pipeline struct {
 	// Analytics sees every record before rate limiting (core/analytics,
 	// D202). It must not block. Set before Run.
 	Analytics func(*telemetryv1.LogRecord)
-	stats     PipelineStats
-	wake      chan struct{}
+	// LogMetrics sees every record before rate limiting (core/queries, D213). It must not block. Set before Run.
+	LogMetrics func(*telemetryv1.LogRecord)
+	stats      PipelineStats
+	wake       chan struct{}
 }
 
 // NewPipeline builds a Pipeline; call Run to start sending.
@@ -156,6 +158,9 @@ func (p *Pipeline) Log(r *telemetryv1.LogRecord) bool {
 	p.observe(r) // every request counts, even one whose line is rate limited
 	if p.Analytics != nil {
 		p.Analytics(r)
+	}
+	if p.LogMetrics != nil {
+		p.LogMetrics(r)
 	}
 	if rate > 0 {
 		key := r.Labels[KeyService] + "/" + r.Labels[KeyReplica]

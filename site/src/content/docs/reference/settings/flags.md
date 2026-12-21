@@ -100,6 +100,19 @@ Key-value resources on the canvas: services read and write keys through the data
 | Scopes | instance, project |
 | Environment | `KILD_FLAGS_KV` |
 
+### `flags.queries`
+
+**Saved queries and log-based metrics** · _visible to the dashboard_
+
+Queries saved on the server and shared with a project or workspace, pinned to dashboards and monitors; metrics counted from log lines as they arrive.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, project |
+| Environment | `KILD_FLAGS_QUERIES` |
+
 ### `flags.queues`
 
 **Queues** · _visible to the dashboard_

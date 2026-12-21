@@ -289,6 +289,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startSvcAccess(ctx)  // share links' expiry (ops_access.go, D199)
 	s.startRotation(ctx)   // rotation schedules and age warnings (ops_rotation.go, D205)
 	s.startInsight(ctx)    // right-sizing refresh (ops_insight.go, D214)
+	s.startQueries(ctx)    // log-based metrics: reload, send intervals (ops_queries.go, D213)
 	s.startEgress(ctx)     // egress accounting (ops_egress.go, D89)
 	s.startStatusPage(ctx) // status page uptime recorder (ops_status_uptime.go, D188)
 	s.startSandboxes()     // sandbox timeouts (ops_sandbox.go, D90)
@@ -532,6 +533,8 @@ type Problem struct {
 	RetryAfter int               `json:"retryAfterSeconds,omitempty" doc:"When to retry (also sent as Retry-After)."`
 	Dependents []Dependent       `json:"dependents,omitempty" doc:"For has_dependents: the resources that wait for the one being deleted (dependsOn)."`
 	Hint       *fixes.Hint       `json:"hint,omitempty" doc:"A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error."`
+	// QueryUsers: for has_dependents on a saved query (D280), what follows it.
+	QueryUsers []QueryUser `json:"queryUsers,omitempty" doc:"For has_dependents on a saved query: the dashboards, monitors and release analyses that follow it."`
 	// Diagnostics: for invalid_query on telemetry queries, each problem with where, why, the fix and corrected queries (D155).
 	Diagnostics []ql.Diagnostic `json:"diagnostics,omitempty" doc:"For invalid_query on a telemetry query: each error with its place in the query, why, how to fix it and corrected queries."`
 }

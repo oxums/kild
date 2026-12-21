@@ -218,6 +218,9 @@ func metricByName(n string) (Metric, bool) {
 			return m, true
 		}
 	}
+	if strings.HasPrefix(n, LogMetricPrefix) { // log-based metrics (D213): counts or sums per interval, like request metrics
+		return Metric{Name: n, Kind: KindCounter, delta: true, stored: n, Doc: "A log-based metric: lines (or a field's sum) per interval."}, true
+	}
 	if strings.HasSuffix(n, "_total") {
 		return Metric{Name: n, Kind: KindCounter, cumulative: true, stored: n}, false
 	}

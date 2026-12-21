@@ -31,19 +31,21 @@ const GridColumns = 12
 
 // Panel is one chart, number or list.
 type Panel struct {
-	ID        string `json:"id" doc:"Stable within the dashboard."`
-	Title     string `json:"title" maxLength:"120"`
-	Kind      string `json:"kind" enum:"line,area,bar,stacked,step,pie,table,stat,logs,traces,heatmap,histogram" doc:"line, area, bar, stacked (stacked area) and step chart a series over time; pie (a donut) and table break the series down by their labels; stat shows the latest value; logs and traces list matching records; heatmap and histogram show a distribution (signal query with a histogram rollup)."`
-	Signal    string `json:"signal" enum:"metrics,logs,traces,query" doc:"metrics: Query is a metric query. logs: Query is a log filter; charts count matching lines. traces: Query filters spans. query: Query is a telemetry query (the query language, D155)."`
-	Query     string `json:"query"`
-	Aggregate string `json:"aggregate,omitempty" enum:"sum,avg,max,min,none" doc:"metrics: how series are combined per step (by GroupBy). Default sum."`
-	GroupBy   string `json:"groupBy,omitempty" doc:"metrics: one line per value of this label (service, replica…). Empty: one line."`
-	Unit      string `json:"unit,omitempty" enum:"none,percent,bytes,bps,ms,s,cores,count" doc:"How values are formatted."`
-	Color     string `json:"color,omitempty" doc:"A palette name (blue, green, orange, purple, red, teal, yellow, pink) or empty for automatic."`
-	X         int    `json:"x" minimum:"0" maximum:"11"`
-	Y         int    `json:"y" minimum:"0"`
-	W         int    `json:"w" minimum:"1" maximum:"12"`
-	H         int    `json:"h" minimum:"1" maximum:"12" doc:"In grid rows (about 80 px each)."`
+	ID     string `json:"id" doc:"Stable within the dashboard."`
+	Title  string `json:"title" maxLength:"120"`
+	Kind   string `json:"kind" enum:"line,area,bar,stacked,step,pie,table,stat,logs,traces,heatmap,histogram" doc:"line, area, bar, stacked (stacked area) and step chart a series over time; pie (a donut) and table break the series down by their labels; stat shows the latest value; logs and traces list matching records; heatmap and histogram show a distribution (signal query with a histogram rollup)."`
+	Signal string `json:"signal" enum:"metrics,logs,traces,query" doc:"metrics: Query is a metric query. logs: Query is a log filter; charts count matching lines. traces: Query filters spans. query: Query is a telemetry query (the query language, D155)."`
+	Query  string `json:"query"`
+	// SavedQuery: signal query panels may follow a saved query (core/queries, D280).
+	SavedQuery string `json:"savedQuery,omitempty" doc:"signal query: a saved query to follow by id. Its current text replaces query on every save, and editing the saved query updates this panel."`
+	Aggregate  string `json:"aggregate,omitempty" enum:"sum,avg,max,min,none" doc:"metrics: how series are combined per step (by GroupBy). Default sum."`
+	GroupBy    string `json:"groupBy,omitempty" doc:"metrics: one line per value of this label (service, replica…). Empty: one line."`
+	Unit       string `json:"unit,omitempty" enum:"none,percent,bytes,bps,ms,s,cores,count" doc:"How values are formatted."`
+	Color      string `json:"color,omitempty" doc:"A palette name (blue, green, orange, purple, red, teal, yellow, pink) or empty for automatic."`
+	X          int    `json:"x" minimum:"0" maximum:"11"`
+	Y          int    `json:"y" minimum:"0"`
+	W          int    `json:"w" minimum:"1" maximum:"12"`
+	H          int    `json:"h" minimum:"1" maximum:"12" doc:"In grid rows (about 80 px each)."`
 }
 
 // Dashboard is a saved arrangement of panels.
@@ -189,6 +191,31 @@ func (s *Service) Dashboard(ctx context.Context, id string) (*Dashboard, error) 
 
 // SaveDashboard creates (empty ID) or replaces a dashboard.
 func (s *Service) SaveDashboard(ctx context.Context, d *Dashboard) error {
+	owner, loaded := store.Actor(ctx), d.ID == ""
+	for i := range d.Panels {
+		p := &d.Panels[i]
+		if p.SavedQuery == "" {
+			continue
+		}
+		if !loaded { // the stored owner and project decide what it may follow
+			old, err := s.Dashboard(ctx, d.ID)
+			if err != nil {
+				return err
+			}
+			d.ProjectID, owner, loaded = old.ProjectID, old.OwnerID, true
+		}
+		if p.Signal != "query" {
+			return invalid("panel %s: only signal query panels follow a saved query", p.Title)
+		}
+		if s.SavedQuery == nil {
+			return invalid("panel %s: saved queries are turned off (flags.queries); put the query text in query instead", p.Title)
+		}
+		q, err := s.SavedQuery(ctx, p.SavedQuery, d.ProjectID, owner, d.Shared)
+		if err != nil {
+			return err
+		}
+		p.Query = q
+	}
 	if err := s.NormalizeDashboard(d); err != nil {
 		return err
 	}

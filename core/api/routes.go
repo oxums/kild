@@ -70,6 +70,7 @@ func (s *Server) register() {
 	s.registerQueryWriter()     // the spark button: a query from plain words (ops_query_ai.go, D166)
 	s.registerMonitors()        // monitors and alerts (ops_monitors.go)
 	s.registerDashboards()      // dashboards (ops_monitors_dashboards.go)
+	s.registerQueries()         // saved queries and log-based metrics (ops_queries.go, D213); after registerDashboards
 	s.registerBuckets()         // buckets, objects, keys (ops_buckets.go)
 	s.registerSnapshots()       // volume snapshots (ops_snapshots.go)
 	s.registerEnvLife()         // envlife: branching, history, lifetimes, sleep schedules (ops_envs_life_init.go)

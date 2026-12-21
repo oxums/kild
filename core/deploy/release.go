@@ -129,6 +129,7 @@ type AnalysisSpec struct {
 	Metric     string   `json:"metric"`               // error_rate | latency | restarts | query
 	Percentile float64  `json:"percentile,omitempty"` // latency: 50 to 99.9 (default 95)
 	Query      string   `json:"query,omitempty"`      // query: a query in the query language (D155), grouped by deployment
+	SavedQuery string   `json:"savedQuery,omitempty"` // query: or a saved query's id (core/queries, D280), read when the analysis runs
 	Threshold  *float64 `json:"threshold,omitempty"`  // how much worse than the old version it may be (see thresholdOf)
 	Max        *float64 `json:"max,omitempty"`        // an absolute ceiling, whatever the old version does
 	FromStep   int      `json:"fromStep,omitempty"`   // 1-based step it starts at; 0: the first
@@ -268,8 +269,8 @@ func ValidateRelease(rc ReleaseConfig, lim ReleaseLimits) []FieldError {
 				bad(p+".percentile", "a latency percentile is 50 to 99.9, got %g", a.Percentile)
 			}
 		case MetricQuery:
-			if strings.TrimSpace(a.Query) == "" {
-				bad(p+".query", "a query metric needs a query grouped by deployment, e.g. http{http_status>=500} rollup count by deployment")
+			if strings.TrimSpace(a.Query) == "" && a.SavedQuery == "" {
+				bad(p+".query", "a query metric needs a query grouped by deployment, e.g. http{http_status>=500} rollup count by deployment, or a savedQuery id")
 			}
 		default:
 			bad(p+".metric", "%q is not a metric: use error_rate, latency, restarts or query", a.Metric)

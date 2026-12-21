@@ -330,7 +330,13 @@ func (s *Server) releaseAnalyze(ctx context.Context, r *deploy.Rollout, a deploy
 			return deploy.Sample{}, deploy.Sample{}, err
 		}
 	default: // query: the user's own, grouped by deployment
-		if values, err = byDep(a.Query); err != nil {
+		q := a.Query
+		if a.SavedQuery != "" { // by id, so a rename never breaks it (D280)
+			if q, err = s.savedQueryText(ctx, a.SavedQuery, r.ProjectID, "", true); err != nil {
+				return deploy.Sample{}, deploy.Sample{}, err
+			}
+		}
+		if values, err = byDep(q); err != nil {
 			return deploy.Sample{}, deploy.Sample{}, err
 		}
 	}

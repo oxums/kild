@@ -555,6 +555,7 @@ export type AnalysisSpec = {
     metric: string;
     percentile?: number;
     query?: string;
+    savedQuery?: string;
     threshold?: number;
 };
 
@@ -8081,6 +8082,132 @@ export type LogLine = {
     trace_id?: string;
 };
 
+export type LogMetricChange = {
+    at: string;
+    by: string;
+    what: string;
+};
+
+export type LogMetricInput = {
+    description?: string;
+    /**
+     * Empty: count lines. Otherwise sum this numeric field.
+     */
+    field?: string;
+    /**
+     * Up to queries.metrics.max_labels fields to split by (environment is always a label).
+     */
+    labels?: Array<string> | null;
+    /**
+     * Required to create; cannot change (series are stored by name).
+     */
+    name?: string;
+    /**
+     * logs{…} or http{…}: a source and a filter only.
+     */
+    query: string;
+    /**
+     * The saved query it was made from, if any.
+     */
+    savedQuery?: string;
+};
+
+export type LogMetricList = {
+    metrics: Array<LogMetricView> | null;
+};
+
+export type LogMetricPreview = {
+    /**
+     * queries.metrics.max_series: past it, new combinations go to (other).
+     */
+    maxSeries: number;
+    /**
+     * The query the preview ran over the logs.
+     */
+    query: string;
+    /**
+     * How far back it read (queries.metrics.preview_range).
+     */
+    rangeMs: number;
+    result: QlResult;
+    /**
+     * Label combinations in the range (environment included).
+     */
+    series: number;
+};
+
+export type LogMetricPreviewInput = {
+    environment?: string;
+    field?: string;
+    labels?: Array<string> | null;
+    query: string;
+};
+
+export type LogMetricStatus = {
+    /**
+     * More combinations than the cap arrived; they are counted under (other).
+     */
+    capped: boolean;
+    /**
+     * Why the metric cannot count now (a service its filter names was removed, …): it keeps its last working definition.
+     */
+    error?: string;
+    /**
+     * Matching lines skipped because the field was missing or not a number.
+     */
+    invalid: number;
+    /**
+     * Matching lines older than the metric or than Kild's start (resent after a restart), not counted again.
+     */
+    late: number;
+    /**
+     * Lines counted since Kild started.
+     */
+    lines: number;
+    /**
+     * Label combinations seen, up to queries.metrics.max_series.
+     */
+    series: number;
+};
+
+export type LogMetricView = {
+    /**
+     * Edits, oldest first: charts mark them.
+     */
+    readonly changes: Array<LogMetricChange> | null;
+    readonly createdAt: string;
+    readonly createdBy: string;
+    description?: string;
+    /**
+     * Empty: count matching lines. Otherwise sum this numeric field per interval (total_duration, @amount); lines where it is missing or not a number are skipped and counted as invalid.
+     */
+    field?: string;
+    readonly id: string;
+    /**
+     * Fields to split series by (service, level, @tier). environment is always a label too.
+     */
+    labels: Array<string> | null;
+    /**
+     * Stored as kild_log_<name>: query it with metric kild_log_<name>.
+     */
+    name: string;
+    readonly projectId: string;
+    /**
+     * logs{…} or http{…}: a source and a filter, judged one line at a time. No rollup or stages.
+     */
+    query: string;
+    /**
+     * The saved query it was made from, if any (informational).
+     */
+    savedQuery?: string;
+    status: LogMetricStatus;
+    /**
+     * The name in the metrics store: query it with metric <stored>.
+     */
+    stored: string;
+    readonly updatedAt: string;
+};
+
 export type LogRecordView = {
     attributes: {
         [key: string]: string;
@@ -8561,6 +8688,10 @@ export type Monitor = {
      * Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never.
      */
     repeatSeconds?: number;
+    /**
+     * query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor.
+     */
+    savedQuery?: string;
     /**
      * Only this service's data (resource id). Empty: the whole project.
      */
@@ -9155,6 +9286,10 @@ export type Panel = {
     kind: 'line' | 'area' | 'bar' | 'stacked' | 'step' | 'pie' | 'table' | 'stat' | 'logs' | 'traces' | 'heatmap' | 'histogram';
     query: string;
     /**
+     * signal query: a saved query to follow by id. Its current text replaces query on every save, and editing the saved query updates this panel.
+     */
+    savedQuery?: string;
+    /**
      * metrics: Query is a metric query. logs: Query is a log filter; charts count matching lines. traces: Query filters spans. query: Query is a telemetry query (the query language, D155).
      */
     signal: 'metrics' | 'logs' | 'traces' | 'query';
@@ -9704,6 +9839,10 @@ export type Problem = {
      * A URI reference that identifies the specific occurrence of the problem.
      */
     instance?: string;
+    /**
+     * For has_dependents on a saved query: the dashboards, monitors and release analyses that follow it.
+     */
+    queryUsers?: Array<QueryUser> | null;
     /**
      * When to retry (also sent as Retry-After).
      */
@@ -10451,6 +10590,35 @@ export type QueryInput = {
 export type QueryOutBody = {
     classification: DbClassification;
     result: DbResult;
+};
+
+export type QueryUser = {
+    /**
+     * detach=true stops it following (it keeps the text). Release analyses are service settings: change them in the service's Release settings.
+     */
+    detachable: boolean;
+    environmentId?: string;
+    /**
+     * In a project you cannot see, or someone's private dashboard: only its kind is shown.
+     */
+    hidden?: boolean;
+    /**
+     * The dashboard, monitor or service id.
+     */
+    id: string;
+    /**
+     * dashboard: a query panel. monitor: a query monitor. release: a service's release analysis.
+     */
+    kind: 'dashboard' | 'monitor' | 'release';
+    /**
+     * Empty when hidden.
+     */
+    name: string;
+    projectId: string;
+};
+
+export type QueryUserList = {
+    users: Array<QueryUser> | null;
 };
 
 export type QueryWriteInput = {
@@ -12744,6 +12912,139 @@ export type Saved = {
     state: 'done' | 'pending' | 'failed';
 };
 
+export type SavedQuery = {
+    readonly createdAt: string;
+    description?: string;
+    /**
+     * The environment it was saved with (empty: all). Opening it selects that environment if the viewer can see it.
+     */
+    environment?: string;
+    readonly id: string;
+    name: string;
+    readonly ownerId: string;
+    /**
+     * The project it was saved in: the one it is shared with when share is project.
+     */
+    projectId: string;
+    /**
+     * A query in the query language (D155).
+     */
+    query: string;
+    /**
+     * The range it was saved with.
+     */
+    range?: '15m' | '1h' | '6h' | '24h' | '7d' | '30d' | '';
+    /**
+     * private: only its owner. project: everyone who can read the project. workspace: every member of the workspace, in each of its projects.
+     */
+    share: 'private' | 'project' | 'workspace';
+    readonly updatedAt: string;
+    readonly workspaceId: string;
+};
+
+export type SavedQueryImport = {
+    items: Array<SavedQueryImportItem> | null;
+    projectId: string;
+};
+
+export type SavedQueryImportItem = {
+    query: string;
+    title: string;
+};
+
+export type SavedQueryImported = {
+    created: Array<SavedQuery> | null;
+    skipped: Array<SkippedQuery> | null;
+};
+
+export type SavedQueryInput = {
+    description?: string;
+    environment?: string;
+    name: string;
+    /**
+     * The project it is saved in (and shared with, for share project).
+     */
+    projectId: string;
+    query: string;
+    range?: '15m' | '1h' | '6h' | '24h' | '7d' | '30d' | '';
+    /**
+     * Default private.
+     */
+    share?: 'private' | 'project' | 'workspace' | '';
+};
+
+export type SavedQueryList = {
+    queries: Array<SavedQueryView> | null;
+};
+
+export type SavedQueryPatch = {
+    description?: string;
+    environment?: string;
+    name?: string;
+    query?: string;
+    range?: '15m' | '1h' | '6h' | '24h' | '7d' | '30d' | '';
+    share?: 'private' | 'project' | 'workspace';
+};
+
+export type SavedQueryRun = {
+    end?: number;
+    environment?: string;
+    /**
+     * Where it runs: always with your permissions there.
+     */
+    projectId: string;
+    rows?: number;
+    start?: number;
+    step?: number;
+    whole?: boolean;
+};
+
+export type SavedQueryUpdated = {
+    query: SavedQueryView;
+    /**
+     * What follows it by id: a rename breaks none of them; a new text reaches each.
+     */
+    users: Array<QueryUser> | null;
+    /**
+     * Followers that could not be updated, and why.
+     */
+    warnings: Array<string> | null;
+};
+
+export type SavedQueryView = {
+    /**
+     * The viewer may rename, change, share or delete it.
+     */
+    canEdit: boolean;
+    readonly createdAt: string;
+    description?: string;
+    /**
+     * The environment it was saved with (empty: all). Opening it selects that environment if the viewer can see it.
+     */
+    environment?: string;
+    readonly id: string;
+    name: string;
+    readonly ownerId: string;
+    /**
+     * The project it was saved in: the one it is shared with when share is project.
+     */
+    projectId: string;
+    /**
+     * A query in the query language (D155).
+     */
+    query: string;
+    /**
+     * The range it was saved with.
+     */
+    range?: '15m' | '1h' | '6h' | '24h' | '7d' | '30d' | '';
+    /**
+     * private: only its owner. project: everyone who can read the project. workspace: every member of the workspace, in each of its projects.
+     */
+    share: 'private' | 'project' | 'workspace';
+    readonly updatedAt: string;
+    readonly workspaceId: string;
+};
+
 export type ScanCounts = {
     critical: number;
     /**
@@ -13514,6 +13815,11 @@ export type Sizes = {
     tables: number;
     total: number;
     volumes: number;
+};
+
+export type SkippedQuery = {
+    query: string;
+    why: string;
 };
 
 export type SleepInBody = {
@@ -16891,6 +17197,39 @@ export type ListOutBody7Writable = {
     items: Array<CronMonitorViewWritable> | null;
 };
 
+export type LogMetricListWritable = {
+    metrics: Array<LogMetricViewWritable> | null;
+};
+
+export type LogMetricViewWritable = {
+    description?: string;
+    /**
+     * Empty: count matching lines. Otherwise sum this numeric field per interval (total_duration, @amount); lines where it is missing or not a number are skipped and counted as invalid.
+     */
+    field?: string;
+    /**
+     * Fields to split series by (service, level, @tier). environment is always a label too.
+     */
+    labels: Array<string> | null;
+    /**
+     * Stored as kild_log_<name>: query it with metric kild_log_<name>.
+     */
+    name: string;
+    /**
+     * logs{…} or http{…}: a source and a filter, judged one line at a time. No rollup or stages.
+     */
+    query: string;
+    /**
+     * The saved query it was made from, if any (informational).
+     */
+    savedQuery?: string;
+    status: LogMetricStatus;
+    /**
+     * The name in the metrics store: query it with metric <stored>.
+     */
+    stored: string;
+};
+
 export type MonitorWritable = {
     /**
      * metric: each fires when any series breaches (replicas, services); sum and avg combine the series first. Default each.
@@ -16961,6 +17300,10 @@ export type MonitorWritable = {
      * Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never.
      */
     repeatSeconds?: number;
+    /**
+     * query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor.
+     */
+    savedQuery?: string;
     /**
      * Only this service's data (resource id). Empty: the whole project.
      */
@@ -17053,6 +17396,81 @@ export type RailwayImportInputWritable = {
      * An account, workspace or project token (railway.com/account/tokens). Used for this request only, never stored.
      */
     token?: string;
+};
+
+export type SavedQueryWritable = {
+    description?: string;
+    /**
+     * The environment it was saved with (empty: all). Opening it selects that environment if the viewer can see it.
+     */
+    environment?: string;
+    name: string;
+    /**
+     * The project it was saved in: the one it is shared with when share is project.
+     */
+    projectId: string;
+    /**
+     * A query in the query language (D155).
+     */
+    query: string;
+    /**
+     * The range it was saved with.
+     */
+    range?: '15m' | '1h' | '6h' | '24h' | '7d' | '30d' | '';
+    /**
+     * private: only its owner. project: everyone who can read the project. workspace: every member of the workspace, in each of its projects.
+     */
+    share: 'private' | 'project' | 'workspace';
+};
+
+export type SavedQueryImportedWritable = {
+    created: Array<SavedQueryWritable> | null;
+    skipped: Array<SkippedQuery> | null;
+};
+
+export type SavedQueryListWritable = {
+    queries: Array<SavedQueryViewWritable> | null;
+};
+
+export type SavedQueryUpdatedWritable = {
+    query: SavedQueryViewWritable;
+    /**
+     * What follows it by id: a rename breaks none of them; a new text reaches each.
+     */
+    users: Array<QueryUser> | null;
+    /**
+     * Followers that could not be updated, and why.
+     */
+    warnings: Array<string> | null;
+};
+
+export type SavedQueryViewWritable = {
+    /**
+     * The viewer may rename, change, share or delete it.
+     */
+    canEdit: boolean;
+    description?: string;
+    /**
+     * The environment it was saved with (empty: all). Opening it selects that environment if the viewer can see it.
+     */
+    environment?: string;
+    name: string;
+    /**
+     * The project it was saved in: the one it is shared with when share is project.
+     */
+    projectId: string;
+    /**
+     * A query in the query language (D155).
+     */
+    query: string;
+    /**
+     * The range it was saved with.
+     */
+    range?: '15m' | '1h' | '6h' | '24h' | '7d' | '30d' | '';
+    /**
+     * private: only its owner. project: everyone who can read the project. workspace: every member of the workspace, in each of its projects.
+     */
+    share: 'private' | 'project' | 'workspace';
 };
 
 export type SleepScheduleWritable = {
@@ -29097,6 +29515,163 @@ export type IacPullResponses = {
 
 export type IacPullResponse = IacPullResponses[keyof IacPullResponses];
 
+export type ListLogMetricsData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/log-metrics';
+};
+
+export type ListLogMetricsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListLogMetricsError = ListLogMetricsErrors[keyof ListLogMetricsErrors];
+
+export type ListLogMetricsResponses = {
+    /**
+     * OK
+     */
+    200: LogMetricList;
+};
+
+export type ListLogMetricsResponse = ListLogMetricsResponses[keyof ListLogMetricsResponses];
+
+export type CreateLogMetricData = {
+    body: LogMetricInput;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/log-metrics';
+};
+
+export type CreateLogMetricErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateLogMetricError = CreateLogMetricErrors[keyof CreateLogMetricErrors];
+
+export type CreateLogMetricResponses = {
+    /**
+     * Created
+     */
+    201: LogMetricView;
+};
+
+export type CreateLogMetricResponse = CreateLogMetricResponses[keyof CreateLogMetricResponses];
+
+export type PreviewLogMetricData = {
+    body: LogMetricPreviewInput;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/log-metrics/preview';
+};
+
+export type PreviewLogMetricErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PreviewLogMetricError = PreviewLogMetricErrors[keyof PreviewLogMetricErrors];
+
+export type PreviewLogMetricResponses = {
+    /**
+     * OK
+     */
+    200: LogMetricPreview;
+};
+
+export type PreviewLogMetricResponse = PreviewLogMetricResponses[keyof PreviewLogMetricResponses];
+
+export type DeleteLogMetricData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        metricId: string;
+    };
+    query?: {
+        /**
+         * The metric's name.
+         */
+        confirm?: string;
+    };
+    url: '/v1/projects/{id}/log-metrics/{metricId}';
+};
+
+export type DeleteLogMetricErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteLogMetricError = DeleteLogMetricErrors[keyof DeleteLogMetricErrors];
+
+export type DeleteLogMetricResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteLogMetricResponse = DeleteLogMetricResponses[keyof DeleteLogMetricResponses];
+
+export type UpdateLogMetricData = {
+    body: LogMetricInput;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        metricId: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/log-metrics/{metricId}';
+};
+
+export type UpdateLogMetricErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdateLogMetricError = UpdateLogMetricErrors[keyof UpdateLogMetricErrors];
+
+export type UpdateLogMetricResponses = {
+    /**
+     * OK
+     */
+    200: LogMetricView;
+};
+
+export type UpdateLogMetricResponse = UpdateLogMetricResponses[keyof UpdateLogMetricResponses];
+
 export type ListProjectMembersData = {
     body?: never;
     path: {
@@ -30827,6 +31402,230 @@ export type MigratePublishingResponses = {
 };
 
 export type MigratePublishingResponse = MigratePublishingResponses[keyof MigratePublishingResponses];
+
+export type ListSavedQueriesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Also list the queries shared with this project and its workspace. Without it: only your private ones.
+         */
+        project?: string;
+    };
+    url: '/v1/queries';
+};
+
+export type ListSavedQueriesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListSavedQueriesError = ListSavedQueriesErrors[keyof ListSavedQueriesErrors];
+
+export type ListSavedQueriesResponses = {
+    /**
+     * OK
+     */
+    200: SavedQueryList;
+};
+
+export type ListSavedQueriesResponse = ListSavedQueriesResponses[keyof ListSavedQueriesResponses];
+
+export type CreateSavedQueryData = {
+    body: SavedQueryInput;
+    path?: never;
+    query?: never;
+    url: '/v1/queries';
+};
+
+export type CreateSavedQueryErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateSavedQueryError = CreateSavedQueryErrors[keyof CreateSavedQueryErrors];
+
+export type CreateSavedQueryResponses = {
+    /**
+     * Created
+     */
+    201: SavedQueryView;
+};
+
+export type CreateSavedQueryResponse = CreateSavedQueryResponses[keyof CreateSavedQueryResponses];
+
+export type ImportSavedQueriesData = {
+    body: SavedQueryImport;
+    path?: never;
+    query?: never;
+    url: '/v1/queries/import';
+};
+
+export type ImportSavedQueriesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ImportSavedQueriesError = ImportSavedQueriesErrors[keyof ImportSavedQueriesErrors];
+
+export type ImportSavedQueriesResponses = {
+    /**
+     * OK
+     */
+    200: SavedQueryImported;
+};
+
+export type ImportSavedQueriesResponse = ImportSavedQueriesResponses[keyof ImportSavedQueriesResponses];
+
+export type DeleteSavedQueryData = {
+    body?: never;
+    path: {
+        queryId: string;
+    };
+    query?: {
+        /**
+         * The saved query's name.
+         */
+        confirm?: string;
+        /**
+         * Stop dashboards and monitors following it; they keep its text.
+         */
+        detach?: boolean;
+    };
+    url: '/v1/queries/{queryId}';
+};
+
+export type DeleteSavedQueryErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteSavedQueryError = DeleteSavedQueryErrors[keyof DeleteSavedQueryErrors];
+
+export type DeleteSavedQueryResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteSavedQueryResponse = DeleteSavedQueryResponses[keyof DeleteSavedQueryResponses];
+
+export type GetSavedQueryData = {
+    body?: never;
+    path: {
+        queryId: string;
+    };
+    query?: never;
+    url: '/v1/queries/{queryId}';
+};
+
+export type GetSavedQueryErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetSavedQueryError = GetSavedQueryErrors[keyof GetSavedQueryErrors];
+
+export type GetSavedQueryResponses = {
+    /**
+     * OK
+     */
+    200: SavedQueryView;
+};
+
+export type GetSavedQueryResponse = GetSavedQueryResponses[keyof GetSavedQueryResponses];
+
+export type UpdateSavedQueryData = {
+    body: SavedQueryPatch;
+    path: {
+        queryId: string;
+    };
+    query?: never;
+    url: '/v1/queries/{queryId}';
+};
+
+export type UpdateSavedQueryErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdateSavedQueryError = UpdateSavedQueryErrors[keyof UpdateSavedQueryErrors];
+
+export type UpdateSavedQueryResponses = {
+    /**
+     * OK
+     */
+    200: SavedQueryUpdated;
+};
+
+export type UpdateSavedQueryResponse = UpdateSavedQueryResponses[keyof UpdateSavedQueryResponses];
+
+export type RunSavedQueryData = {
+    body: SavedQueryRun;
+    path: {
+        queryId: string;
+    };
+    query?: never;
+    url: '/v1/queries/{queryId}/run';
+};
+
+export type RunSavedQueryErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RunSavedQueryError = RunSavedQueryErrors[keyof RunSavedQueryErrors];
+
+export type RunSavedQueryResponses = {
+    /**
+     * OK
+     */
+    200: QlResult;
+};
+
+export type RunSavedQueryResponse = RunSavedQueryResponses[keyof RunSavedQueryResponses];
+
+export type ListSavedQueryUsersData = {
+    body?: never;
+    path: {
+        queryId: string;
+    };
+    query?: never;
+    url: '/v1/queries/{queryId}/users';
+};
+
+export type ListSavedQueryUsersErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListSavedQueryUsersError = ListSavedQueryUsersErrors[keyof ListSavedQueryUsersErrors];
+
+export type ListSavedQueryUsersResponses = {
+    /**
+     * OK
+     */
+    200: QueryUserList;
+};
+
+export type ListSavedQueryUsersResponse = ListSavedQueryUsersResponses[keyof ListSavedQueryUsersResponses];
 
 export type GetQueueResourceData = {
     body?: never;

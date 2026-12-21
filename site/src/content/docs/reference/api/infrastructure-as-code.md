@@ -71,6 +71,7 @@ Plans again inside one transaction and refuses with 409 plan_stale when the resu
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `hint` | `Hint` |  | A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error. |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
+| `queryUsers` | `QueryUser[]` |  | For has_dependents on a saved query: the dashboards, monitors and release analyses that follow it. |
 | `retryAfterSeconds` | `integer (int64)` |  | When to retry (also sent as Retry-After). |
 | `status` | `integer (int64)` |  | HTTP status code |
 | `title` | `string` |  | A short, human-readable summary of the problem type. This value should not change between occurrences of the error. |
@@ -90,6 +91,7 @@ Plans again inside one transaction and refuses with 409 plan_stale when the resu
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `hint` | `Hint` |  | A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error. |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
+| `queryUsers` | `QueryUser[]` |  | For has_dependents on a saved query: the dashboards, monitors and release analyses that follow it. |
 | `retryAfterSeconds` | `integer (int64)` |  | When to retry (also sent as Retry-After). |
 | `status` | `integer (int64)` |  | HTTP status code |
 | `title` | `string` |  | A short, human-readable summary of the problem type. This value should not change between occurrences of the error. |
@@ -109,6 +111,7 @@ Plans again inside one transaction and refuses with 409 plan_stale when the resu
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `hint` | `Hint` |  | A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error. |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
+| `queryUsers` | `QueryUser[]` |  | For has_dependents on a saved query: the dashboards, monitors and release analyses that follow it. |
 | `retryAfterSeconds` | `integer (int64)` |  | When to retry (also sent as Retry-After). |
 | `status` | `integer (int64)` |  | HTTP status code |
 | `title` | `string` |  | A short, human-readable summary of the problem type. This value should not change between occurrences of the error. |
@@ -128,6 +131,7 @@ Plans again inside one transaction and refuses with 409 plan_stale when the resu
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `hint` | `Hint` |  | A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error. |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
+| `queryUsers` | `QueryUser[]` |  | For has_dependents on a saved query: the dashboards, monitors and release analyses that follow it. |
 | `retryAfterSeconds` | `integer (int64)` |  | When to retry (also sent as Retry-After). |
 | `status` | `integer (int64)` |  | HTTP status code |
 | `title` | `string` |  | A short, human-readable summary of the problem type. This value should not change between occurrences of the error. |
@@ -147,6 +151,7 @@ Plans again inside one transaction and refuses with 409 plan_stale when the resu
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `hint` | `Hint` |  | A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error. |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
+| `queryUsers` | `QueryUser[]` |  | For has_dependents on a saved query: the dashboards, monitors and release analyses that follow it. |
 | `retryAfterSeconds` | `integer (int64)` |  | When to retry (also sent as Retry-After). |
 | `status` | `integer (int64)` |  | HTTP status code |
 | `title` | `string` |  | A short, human-readable summary of the problem type. This value should not change between occurrences of the error. |
@@ -214,6 +219,7 @@ Read-only: what applying the file would add, change and remove in each of its en
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `hint` | `Hint` |  | A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error. |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
+| `queryUsers` | `QueryUser[]` |  | For has_dependents on a saved query: the dashboards, monitors and release analyses that follow it. |
 | `retryAfterSeconds` | `integer (int64)` |  | When to retry (also sent as Retry-After). |
 | `status` | `integer (int64)` |  | HTTP status code |
 | `title` | `string` |  | A short, human-readable summary of the problem type. This value should not change between occurrences of the error. |
@@ -233,6 +239,7 @@ Read-only: what applying the file would add, change and remove in each of its en
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `hint` | `Hint` |  | A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error. |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
+| `queryUsers` | `QueryUser[]` |  | For has_dependents on a saved query: the dashboards, monitors and release analyses that follow it. |
 | `retryAfterSeconds` | `integer (int64)` |  | When to retry (also sent as Retry-After). |
 | `status` | `integer (int64)` |  | HTTP status code |
 | `title` | `string` |  | A short, human-readable summary of the problem type. This value should not change between occurrences of the error. |
@@ -252,6 +259,7 @@ Read-only: what applying the file would add, change and remove in each of its en
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `hint` | `Hint` |  | A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error. |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
+| `queryUsers` | `QueryUser[]` |  | For has_dependents on a saved query: the dashboards, monitors and release analyses that follow it. |
 | `retryAfterSeconds` | `integer (int64)` |  | When to retry (also sent as Retry-After). |
 | `status` | `integer (int64)` |  | HTTP status code |
 | `title` | `string` |  | A short, human-readable summary of the problem type. This value should not change between occurrences of the error. |

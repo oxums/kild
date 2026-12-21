@@ -81,13 +81,14 @@ type Monitor struct {
 	Name          string `json:"name" minLength:"1" maxLength:"120"`
 	Kind          string `json:"kind" enum:"metric,logs,absence,uptime,cron,query" doc:"query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron)."`
 
-	Query     string   `json:"query,omitempty" doc:"query: a telemetry query, like http{service=api} rollup histogram(total_duration) | p95 or ((http{http_status>=500} rollup count) / (http rollup count)) | to %. Otherwise Kild filter syntax. metric: \"cpu\", \"memory service=…\". logs: \"level>=error\", \"\\\"timed out\\\"\". The project (and environment and service, when set) is always added."`
-	Aggregate string   `json:"aggregate,omitempty" enum:"avg,max,min,sum,last" doc:"metric: how each series is reduced over the window. Default avg."`
-	Across    string   `json:"across,omitempty" enum:"each,sum,avg" doc:"metric: each fires when any series breaches (replicas, services); sum and avg combine the series first. Default each."`
-	Op        string   `json:"op,omitempty" enum:">,>=,<,<=,==,!=" doc:"Comparison with the threshold. Default >."`
-	Threshold float64  `json:"threshold" required:"false" doc:"metric: the value. logs: the line count. uptime: the slowest acceptable response in ms (0: any)."`
-	Recover   *float64 `json:"recoverThreshold,omitempty" doc:"Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold."`
-	Signal    string   `json:"signal,omitempty" enum:"metrics,logs" doc:"absence: which data must keep arriving. Default metrics."`
+	SavedQuery string   `json:"savedQuery,omitempty" doc:"query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor."`
+	Query      string   `json:"query,omitempty" doc:"query: a telemetry query, like http{service=api} rollup histogram(total_duration) | p95 or ((http{http_status>=500} rollup count) / (http rollup count)) | to %. Otherwise Kild filter syntax. metric: \"cpu\", \"memory service=…\". logs: \"level>=error\", \"\\\"timed out\\\"\". The project (and environment and service, when set) is always added."`
+	Aggregate  string   `json:"aggregate,omitempty" enum:"avg,max,min,sum,last" doc:"metric: how each series is reduced over the window. Default avg."`
+	Across     string   `json:"across,omitempty" enum:"each,sum,avg" doc:"metric: each fires when any series breaches (replicas, services); sum and avg combine the series first. Default each."`
+	Op         string   `json:"op,omitempty" enum:">,>=,<,<=,==,!=" doc:"Comparison with the threshold. Default >."`
+	Threshold  float64  `json:"threshold" required:"false" doc:"metric: the value. logs: the line count. uptime: the slowest acceptable response in ms (0: any)."`
+	Recover    *float64 `json:"recoverThreshold,omitempty" doc:"Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold."`
+	Signal     string   `json:"signal,omitempty" enum:"metrics,logs" doc:"absence: which data must keep arriving. Default metrics."`
 
 	URL          string `json:"url,omitempty" doc:"uptime: the address to check (http or https)."`
 	Method       string `json:"method,omitempty" enum:"GET,HEAD,POST" doc:"uptime: default GET."`
@@ -202,6 +203,11 @@ type Service struct {
 	Notifier  Notifier
 	Points    func(pts ...*telemetryv1.MetricPoint) // uptime results into the metrics store; may be nil
 	Cron      CronChecker                           // cron monitors (core/cronmon); nil: they fail with a reason
+	// SavedQuery resolves the saved query a monitor or panel follows
+	// (core/queries, D280): its text, if the reference is allowed for a
+	// thing in projectID owned by ownerID (shared: everyone in the project
+	// sees it). Nil: saved queries are off.
+	SavedQuery func(ctx context.Context, id, projectID, ownerID string, shared bool) (string, error)
 
 	locks sync.Map // monitor id → *sync.Mutex: state read-modify-write
 	wake  chan struct{}
@@ -479,6 +485,9 @@ func (s *Service) state(ctx context.Context, m *Monitor) (*AlertState, error) {
 
 // Create validates and stores a new monitor.
 func (s *Service) Create(ctx context.Context, m *Monitor) error {
+	if err := s.followSaved(ctx, m); err != nil {
+		return err
+	}
 	if err := s.Normalize(m); err != nil {
 		return err
 	}
@@ -507,6 +516,10 @@ func (s *Service) Update(ctx context.Context, m *Monitor) error {
 		return err
 	}
 	carryCron(old, m)
+	m.ProjectID = old.ProjectID
+	if err := s.followSaved(ctx, m); err != nil {
+		return err
+	}
 	if err := s.Normalize(m); err != nil {
 		return err
 	}
@@ -628,4 +641,23 @@ func (s *Service) changeState(ctx context.Context, m *Monitor, fn func(*AlertSta
 // Emit publishes a live event on the project's topic (for API-level changes such as unsharing a dashboard).
 func (s *Service) Emit(ctx context.Context, projectID, kind, id string, v any) {
 	s.emit(ctx, projectID, kind, id, v)
+}
+
+// followSaved fills a monitor's query from the saved query it follows.
+func (s *Service) followSaved(ctx context.Context, m *Monitor) error {
+	if m.SavedQuery == "" {
+		return nil
+	}
+	if m.Kind != "query" {
+		return invalid("savedQuery: only query monitors follow a saved query; use kind query")
+	}
+	if s.SavedQuery == nil {
+		return invalid("savedQuery: saved queries are turned off (flags.queries); put the query text in query instead")
+	}
+	q, err := s.SavedQuery(ctx, m.SavedQuery, m.ProjectID, "", true)
+	if err != nil {
+		return err
+	}
+	m.Query = q
+	return nil
 }

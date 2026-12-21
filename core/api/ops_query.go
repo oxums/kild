@@ -45,6 +45,9 @@ var (
 		config.UnitOf("ms"), config.Range(0, 365*86_400_000), config.IsAdvanced())
 )
 
+// qlBackendOverride replaces the telemetry store queries run on (tests: queries_export_test.go).
+var qlBackendOverride ql.Backend
+
 // qlStore is the telemetry store as core/telemetry/ql's Backend.
 type qlStore struct {
 	c telemetryv1connect.TelemetryServiceClient
@@ -165,8 +168,12 @@ type QueryInput struct {
 // runQuery runs a query over a project (and a service, for monitors).
 func (s *Server) runQuery(ctx context.Context, projectID, serviceID string, in QueryInput) (*ql.Result, error) {
 	c, ok := s.telemetryClient()
-	if !ok {
+	if !ok && qlBackendOverride == nil {
 		return nil, s.storeErr(errNoStore)
+	}
+	var b ql.Backend = qlStore{c}
+	if qlBackendOverride != nil {
+		b = qlBackendOverride
 	}
 	o, err := s.qlOptions(ctx, projectID, in.Environment, c)
 	if err != nil {
@@ -184,7 +191,7 @@ func (s *Server) runQuery(ctx context.Context, projectID, serviceID string, in Q
 	if in.End > 0 {
 		r.End = time.UnixMilli(in.End)
 	}
-	res, err := ql.Run(ctx, qlStore{c}, o, r)
+	res, err := ql.Run(ctx, b, o, r)
 	var qe *ql.Error
 	switch {
 	case errors.As(err, &qe):

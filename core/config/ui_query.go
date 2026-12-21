@@ -22,5 +22,6 @@ var (
 	UIQueryRecent   = NewInt("ui.query.recent_suggestions", 5, ui(Desc("Recent queries suggested", "Recent queries listed first when the query bar is empty or you type the start of one."), Range(0, 50), IsAdvanced())...)
 	UIQueryAINote   = NewDuration("ui.query.ai_note_duration", 15*time.Second, ui(Desc("AI change note", "How long the note under the query bar stays after the spark button changed the query (what changed, and Undo). Hovering it keeps it; running the query with Enter closes it."), Range(1000, 120_000), StepOf(500), UnitOf("ms"), IsAdvanced())...)
 	UIQueryAIHints  = NewString("ui.query.ai_suggestions", "Make it a heatmap|Group by service|Only 5xx|Compare with a day ago", ui(Desc("AI request suggestions", "One-click requests under the spark button's prompt, separated by |. Empty shows none."))...)
+	UIQuerySavedMin = NewInt("ui.query.saved_search_from", 8, ui(Desc("Search saved queries from", "A search field appears beside the saved queries once there are more than this many."), Range(0, 500), ZeroMeans("Always"), IsAdvanced())...)
 	UIQueryRequests = NewBool("ui.query.request_charts", true, ui(Desc("Request charts", "Request rate by status class, error share, latency percentiles and the latency heatmap on the Metrics page and each service's Metrics tab."))...)
 )

@@ -46,6 +46,11 @@ const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
 const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/signin",
+  // Already signed in: straight to the app. Asks the server (not the cache), so an expired or revoked cookie still gets the form.
+  beforeLoad: async ({ context }) => {
+    const session = await context.queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 }).catch(() => null);
+    if (session && !session.recoveryKeyPending) throw redirect({ to: "/" });
+  },
   component: lazyRouteComponent(() => import("@/screens/SignIn"), "SignInScreen"),
 });
 

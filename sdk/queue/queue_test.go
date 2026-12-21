@@ -367,7 +367,10 @@ func TestConsumeRetryAfter(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Errorf("consume after stop: %v", err)
 	}
-	if gap := times[1].Sub(times[0]); gap < 950*time.Millisecond {
+	mu.Lock() // a pull still in flight at stop may append
+	gap := times[1].Sub(times[0])
+	mu.Unlock()
+	if gap < 950*time.Millisecond {
 		t.Errorf("second pull came after %s, Retry-After was 1s", gap)
 	}
 	emu.Lock()

@@ -22,6 +22,14 @@ until mkdir "$lock" 2>/dev/null; do
 done
 echo $$ >"$lock/pid"; echo "$*" >"$lock/cmd"
 trap 'rm -rf "$lock"' EXIT INT TERM
+# Go never limits its build cache's size (it only drops what 5 days left unused), and our test runs
+# write tens of GB a day. Holding the lock, so no other heavy command is reading it.
+min_free="${KILD_HEAVY_MIN_FREE_GB:-60}"
+free=$(df -Pk "$(dirname "$0")" 2>/dev/null | awk 'NR==2 {print int($4 / 1048576)}')
+if [ -n "$free" ] && [ "$free" -lt "$min_free" ] && command -v go >/dev/null; then
+  echo "heavy: ${free} GB free, under ${min_free} (KILD_HEAVY_MIN_FREE_GB): clearing the Go build cache, this run is slower" >&2
+  go clean -cache || true
+fi
 export GOFLAGS="-p=${KILD_HEAVY_GO_P:-2} ${GOFLAGS:-}" GOMAXPROCS="${KILD_HEAVY_PROCS:-4}"
 export KILD_TEST_WORKERS="${KILD_TEST_WORKERS:-2}" NODE_OPTIONS="--max-old-space-size=${KILD_HEAVY_NODE_MB:-2048} ${NODE_OPTIONS:-}"
 "$@"

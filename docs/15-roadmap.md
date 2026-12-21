@@ -141,7 +141,7 @@ One stack that works end to end with zero configuration.
 
 ### KV and queue connection strings (P3c)
 
-Planned, not started; built next, after P3b and before P4. Plan: [32-kv-queue-compat-plan.md](32-kv-queue-compat-plan.md).
+Planned; built in parallel with P4 and P4x (owner, 2026-12-21). Plan: [32-kv-queue-compat-plan.md](32-kv-queue-compat-plan.md).
 
 | Area | Deliverables |
 |---|---|
@@ -205,12 +205,12 @@ Part of P4. The phases run in order; W1 to W3 can overlap once W0 is in. The des
 
 ### kild-tcp-over-http (P4x)
 
-Planned, not started; built right after P4's exit criteria pass and before P4b. Plan: [31-tcp-over-http-plan.md](31-tcp-over-http-plan.md).
+Planned; built in parallel with P3c and P4 (owner, 2026-12-21). Plan: [31-tcp-over-http-plan.md](31-tcp-over-http-plan.md).
 
 | Area | Deliverables |
 |---|---|
 | Server | A generated address per forwarded TCP port (a subdomain with wildcard DNS, else a path on the instance address), one WebSocket per TCP connection, the service's access policy on the upgrade, accounting and limits as settings |
-| Client | `kild-tcp`, a small Rust program: a CLI and a gpui GUI that open saved addresses as `localhost` ports, with browser sign-in for protected services |
+| Client | `kild-tcp`, a small Rust program: a CLI and an `fltk` GUI that open saved addresses as `localhost` ports, with browser sign-in for protected services |
 | Web | **Make an HTTP address** next to each TCP port, with the command, the download and the addresses already made |
 
 **Exit criteria**

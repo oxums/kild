@@ -38,7 +38,7 @@ This folder is the plan. Nothing here is built yet.
 | [18-ui-design.md](18-ui-design.md) | The owner's dashboard design: top bar, canvas, nodes, wires, context menus, service panel, icon picker |
 | [30-p3b-build.md](30-p3b-build.md) | The P3b second wave: audit of what exists, owner questions, shared seams, waves and one builder brief per package with its research and edge cases |
 | [32-kv-queue-compat-plan.md](32-kv-queue-compat-plan.md) | P3c, planned next: optional connection strings for KV (Redis protocol) and queues (SQS API) as compatibility adapters over the Kild resources; owner answers, design and edge cases |
-| [31-tcp-over-http-plan.md](31-tcp-over-http-plan.md) | P4x, planned for later: kild-tcp-over-http, a generated HTTPS address per forwarded TCP port and the small Rust client (CLI and gpui GUI) that opens it as a localhost port; owner answers and open questions |
+| [31-tcp-over-http-plan.md](31-tcp-over-http-plan.md) | P4x: kild-tcp-over-http, a generated HTTPS address per forwarded TCP port and the small Rust client (CLI and `fltk` GUI) that opens it as a localhost port; owner answers and open questions |
 
 ## Conventions
 

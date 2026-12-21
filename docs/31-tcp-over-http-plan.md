@@ -1,6 +1,6 @@
 # kild-tcp-over-http: plan (to be built later)
 
-**Status: planned, not started.** Milestone **P4x**, right after P4's exit criteria pass and before P4b ([15-roadmap.md](15-roadmap.md)). Nothing here is built yet; the decision numbers are given when it is built.
+**Status: planned, not started.** Milestone **P4x**, built in parallel with P3c and P4 ([15-roadmap.md](15-roadmap.md)). Nothing here is built yet; the decision numbers are given when it is built.
 
 ## What it is
 
@@ -15,7 +15,7 @@ Typical use: a teammate opens the production database in their SQL client, a con
 | Who may use an address | The service's access policy (D199). A public service works with the address alone; a protected one makes kild-tcp sign in once through the browser and keep a token |
 | What the address looks like | A generated subdomain (`pg-7k2x.tcp.example.com`) when the instance has wildcard DNS for its automatic domains; otherwise a path on the instance's own web address (`https://kild.example.com/tcp/pg-7k2x`) |
 | Protocol | Its own minimal protocol, separate from `kild connect`'s HTTP mode: one WebSocket per TCP connection, nothing else |
-| Where in the roadmap | Right after P4, as P4x |
+| Where in the roadmap | P4x. First planned right after P4; since 2026-12-21 built in parallel with P3c and P4 |
 
 ## Prior art (research to repeat and deepen at build time)
 
@@ -24,7 +24,7 @@ Typical use: a teammate opens the production database in their SQL client, a con
 - websocat (Rust): the plain "one WebSocket per connection" model and its CLI ergonomics. https://github.com/vi/websocat
 - chisel (Go) and inlets: TCP over HTTP with a multiplexer, for comparison with the minimal one-WebSocket-per-connection choice.
 - RFC 6455 (WebSocket) and RFC 8441 (WebSocket over HTTP/2): the transport; HTTP/2 lets many WebSockets share one TLS connection where the path allows it.
-- gpui (Zed's UI framework, Apache 2.0) for the GUI: https://www.gpui.rs/ and https://github.com/zed-industries/zed/tree/main/crates/gpui. Its Windows and Linux support must be checked at build time; if it is not good enough on a platform, that platform ships CLI first.
+- `fltk` (fltk-rs, MIT, the owner's choice on 2026-12-21 over gpui) for the GUI: https://crates.io/crates/fltk and https://github.com/fltk-rs/fltk-rs. Statically linked FLTK 1.4, no DLLs, a small binary, Rust 1.71 or newer. The `fltk-bundled` feature downloads prebuilt libraries for amd64 Windows and amd64 and arm64 Linux and macOS; other targets (Windows on arm64) build FLTK from source with CMake. On Linux the window needs the X11, pango and cairo libraries, so the CLI must not link them: the GUI is its own cargo feature or binary.
 
 ## Design
 
@@ -43,7 +43,7 @@ Typical use: a teammate opens the production database in their SQL client, a con
 One binary, two faces:
 
 - **CLI**: `kild-tcp <address> [--port 5432] [--bind 127.0.0.1]` listens locally and prints `postgres is on localhost:5432`. `kild-tcp add <address>` saves it; `kild-tcp up` opens every saved one; `kild-tcp login <address>` signs in for a protected service; `kild-tcp ls`, `rm`. Honours `HTTPS_PROXY` and the system proxy, and a custom CA for instances on a private certificate.
-- **GUI (gpui)**: a small window and tray or menu bar icon listing saved addresses, each with an on/off switch, its local port (editable), status (connected, connecting, sign-in needed, target down) and live traffic. Paste an address to add it; sign-in opens the browser. Follows Kild's look (docs/18-ui-design.md) as far as gpui allows.
+- **GUI (`fltk`)**: a small window listing saved addresses, each with an on/off switch, its local port (editable), status (connected, connecting, sign-in needed, target down) and live traffic. Paste an address to add it; sign-in opens the browser. Follows Kild's look (docs/18-ui-design.md) as far as FLTK allows: own-drawn rows and switches with short spring animations on FLTK timers, dark and light. FLTK has no tray icon; one is added only if a small crate does it well on Windows and macOS.
 - **Behaviour**: one WebSocket per accepted local connection, opened on demand; reconnects with backoff; a local port already in use is named with the fix (`--port`); errors explain what happened, why and how to fix it, like the rest of Kild.
 - **Distribution**: built for Linux, macOS and Windows on amd64 and arm64 by the release workflow, signed (cosign for the archives; code signing for the macOS and Windows GUI when the owner has certificates), published to R2 next to Kild's own files, and offered on the button's popover as a download for the visitor's platform.
 
@@ -58,7 +58,7 @@ Proxies that strip `Upgrade` (detect and say so), HTTP/1.1-only paths, idle time
 
 ## Questions left for build time
 
-- The gpui GUI on Windows and Linux: ship together with macOS, or CLI first there?
+- The tray icon: worth a second dependency, or is a window enough?
 - Auto-update for kild-tcp (a check against the release bucket like the CLI's self-update), or package managers (Homebrew, winget, Scoop)?
 - Should the Go `kild` CLI also open these addresses (`kild tcp <address>`), for people who already have it?
 - UDP ports: later through a datagram framing, or not at all?

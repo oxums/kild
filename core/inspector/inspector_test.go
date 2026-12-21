@@ -758,6 +758,7 @@ func TestConcurrentCaptures(t *testing.T) {
 	defer srv.Close()
 	var wg sync.WaitGroup
 	var bad atomic.Int64
+	var first atomic.Value // what the first failure got, to tell why
 	for i := range 40 {
 		wg.Add(1)
 		go func() {
@@ -767,16 +768,22 @@ func TestConcurrentCaptures(t *testing.T) {
 				target = url + "/hooks/n"
 			}
 			res, err := http.Post(target, "application/json", strings.NewReader(fmt.Sprintf(`{"n":%d}`, i)))
-			if err != nil || res.StatusCode != 200 {
+			if err != nil {
 				bad.Add(1)
+				first.CompareAndSwap(nil, fmt.Sprintf("%s: %v", target, err))
 				return
 			}
+			b, _ := io.ReadAll(res.Body)
 			_ = res.Body.Close()
+			if res.StatusCode != 200 {
+				bad.Add(1)
+				first.CompareAndSwap(nil, fmt.Sprintf("%s: %s %s", target, res.Status, b))
+			}
 		}()
 	}
 	wg.Wait()
 	if bad.Load() != 0 {
-		t.Fatalf("%d requests failed", bad.Load())
+		t.Fatalf("%d requests failed, the first with %v", bad.Load(), first.Load())
 	}
 	r.wait(ListQuery{Service: r.svc}, 20)
 	if p, _ := r.s.List(r.ctx, r.pid, r.env, ListQuery{Source: URLSource(u.ID)}); len(p.Items) != 20 {

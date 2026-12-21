@@ -1,6 +1,6 @@
 ---
 title: Rate limits, challenges and firewall
-description: Limit how often clients may call a service, ask visitors to prove they are human with a self-hosted Cap, block countries, addresses and known bad bots, and cap request sizes, all as router rules.
+description: Limit how often clients may call a service, ask visitors to prove they are human with a self-hosted Cap, block countries, addresses and known bad bots, cap request sizes, and turn on the OWASP Core Rule Set.
 sidebar:
   order: 6
 ---
@@ -71,6 +71,32 @@ The **Firewall** section of the Router tab adds ordinary rules for you:
 - **Block known bad bots**: bundled User-Agent lists (AI crawlers, vulnerability scanners, SEO tools) as block rules.
 - **Limit request size**: bodies over the limit get 413 at the router (`maxBodyBytes` on the service, else `router.body.max_bytes`). `n/caddy` and `n/nginx` enforce it.
 
+## Web application firewall
+
+The **Managed rules** card in the Firewall section runs the [OWASP Core Rule Set](https://coreruleset.org) (bundled with Kild, no download) in front of the service: SQL injection, cross-site scripting, path traversal, command injection, protocol abuse and scanners. It runs inside `n/caddy`, which sees request bodies; the other routers cannot, so staging it for a service they serve is refused and names `n/caddy`.
+
+<Steps>
+
+1. Turn it on. It starts in **Detect only**: nothing is blocked, and every request it would have blocked is logged.
+2. Use the service for a few days. The card counts what was blocked and what would have been, by rule.
+3. For each false alarm, pick **Exclude…** on the card, or right-click the request in the HTTP logs and pick **Add exclusion…**. Choose this path, its folder, or every path. The exclusion is staged with your other changes.
+4. Switch to **Block** once the card stays quiet.
+
+</Steps>
+
+| Setting | Meaning |
+|---|---|
+| Mode | **Detect only** logs (`waf-detect:<rule ids>` in the HTTP log); **Block** answers 403 (`waf:<rule ids>`). Visitors never see which rules matched. |
+| Paranoia | 1 hardly ever raises a false alarm; 2 catches more and needs a few exclusions; 3 and 4 are for sites ready to tune many rules. |
+| Threshold | The anomaly score that blocks. Each matching rule adds to it (critical 5, error 4, warning 3, notice 2), so 5 blocks on one critical match. Raise it to block only on several. |
+| Exclusions | Rule ids skipped on a path (`/search`), under a folder (`/api/*`), or everywhere. An id that is not a rule of the bundled set is refused: `kild waf rules sql` lists them. |
+
+Request bodies (forms, multipart uploads, JSON and XML) are inspected up to `waf.body.inspect_bytes` (128 KiB); the rest streams to the service unread, or gets 413 when `waf.body.on_oversize` is block. WebSocket messages are not inspected, only the handshake. Raw uploads (`application/octet-stream`, `text/plain`) are refused by rule 920420 until you add their type to `waf.allowed_content_types`; binary bodies then also need rule 920250 excluded on the upload path. If the firewall itself fails, the request goes through and the log says `waf-error`; set `waf.on_error` to block to answer 503 instead.
+
+<Aside type="caution">
+Each distinct paranoia level, threshold and body limit is a compiled rule set of a few tens of MB in the router. Kild keeps at most `waf.engines.max` (16); staging a 17th combination is refused with the ones in use.
+</Aside>
+
 ## GeoIP
 
 Country conditions and analytics' countries need a GeoIP database. In **Settings › GeoIP**:
@@ -87,4 +113,8 @@ kild geoip                         # the databases and what routers read
 kild geoip download --all --wait   # DB-IP Lite country and ASN
 kild challenge --url http://cap:3000 --site-key 9a1b… --secret-stdin < secret.txt --test
 kild challenge rotate-keys
+kild waf web                       # the firewall of a service, and how to change it
+kild waf rules sql                 # the bundled rules an exclusion can name
+kild waf exclude web 942100 --path /search
+kild logs web -q waf               # what it matched
 ```

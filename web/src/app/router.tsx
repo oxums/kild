@@ -422,6 +422,13 @@ export const egressRoute = createRoute({
   component: lazyRouteComponent(() => import("@/egress/EgressPage"), "EgressPage"),
 });
 
+/** An environment's capture URLs and what they recorded (web/src/inspector, D210). */
+export const capturesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/p/$projectId/capture-urls",
+  component: lazyRouteComponent(() => import("@/inspector/CaptureURLsPage"), "CaptureURLsPage"),
+});
+
 const routeTree = rootRoute.addChildren([
   signInRoute,
   setupRoute,
@@ -431,7 +438,7 @@ const routeTree = rootRoute.addChildren([
   sshAuthorizeRoute,
   chatLinkRoute,
   bareRoute.addChildren([sandboxTerminalRoute]),
-  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute, capacityRoute, flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, cacheSettingsRoute, updatesSettingsRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute]),
+  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute, capacityRoute, flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, cacheSettingsRoute, updatesSettingsRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute, capturesRoute]),
 ]);
 
 export const router = createRouter({

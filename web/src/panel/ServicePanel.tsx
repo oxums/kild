@@ -43,12 +43,14 @@ const ShellTab = lazy(() => import("@/shell-tab/ShellTab").then((m) => ({ defaul
 import { FolderOpen } from "lucide-react";
 import { FileCode2 } from "lucide-react";
 import { ChartNoAxesColumnIncreasing } from "lucide-react";
+import { Webhook } from "lucide-react";
 import { AnalyticsTab } from "@/analytics/AnalyticsTab";
+import { WebhooksTab } from "@/inspector/WebhooksTab";
 import { StaticDeploymentsTab } from "@/static/DeploymentsTab";
 import { StaticFilesTab } from "@/static/FilesTab";
 const FunctionTab = lazy(() => import("@/functions/FunctionTab").then((m) => ({ default: m.FunctionTab })));
 
-type Tab = "deployments" | "data" | "cron" | "variables" | "files" | "router" | "access" | "metrics" | "analytics" | "shell" | "settings" | "code";
+type Tab = "deployments" | "data" | "cron" | "variables" | "files" | "router" | "access" | "metrics" | "analytics" | "webhooks" | "shell" | "settings" | "code";
 
 const tabs = [
   { value: "deployments" as const, label: "Deployments", icon: GalleryVerticalEnd },
@@ -66,6 +68,8 @@ const tabs = [
   { value: "metrics" as const, label: "Metrics", icon: ChartSpline },
   // Services only: visitors and requests the router counted, and the counting filters (web/src/analytics, D202).
   { value: "analytics" as const, label: "Analytics", icon: ChartNoAxesColumnIncreasing },
+  // Services only: recorded webhooks, replay and compare (web/src/inspector, D210).
+  { value: "webhooks" as const, label: "Webhooks", icon: Webhook },
   // Functions only, where Shell sits for the rest: the code editor, Deploy, Test, invocations and triggers (web/src/functions).
   { value: "code" as const, label: "Code", icon: FileCode2 },
   // Not for functions: an isolate has no shell to open.
@@ -79,7 +83,7 @@ const loaded = () => true;
 /** Static sites (web/src/static): no shell, code, cron or variables; Router, Access and Analytics work as for services. */
 const staticHides = new Set(["shell", "code", "cron", "variables"]);
 const web = (r: Resource | undefined) => r?.kind === "service" || r?.kind === "static";
-const tabsOf = (r: Resource | undefined) => tabs.filter((t) => !(r?.kind === "static" && staticHides.has(t.value)) && (t.value !== "cron" || isCron(r)) && (t.value !== "router" || web(r)) && (t.value !== "access" || web(r)) && (t.value !== "analytics" || web(r)) && (t.value !== "code" || r?.kind === "function") && (t.value !== "shell" || r?.kind !== "function")).flatMap(dataTab(r));
+const tabsOf = (r: Resource | undefined) => tabs.filter((t) => !(r?.kind === "static" && staticHides.has(t.value)) && (t.value !== "cron" || isCron(r)) && (t.value !== "router" || web(r)) && (t.value !== "access" || web(r)) && (t.value !== "analytics" || web(r)) && (t.value !== "webhooks" || r?.kind === "service") && (t.value !== "code" || r?.kind === "function") && (t.value !== "shell" || r?.kind !== "function")).flatMap(dataTab(r));
 /** Data: databases only, disabled with the reason until the first deploy. */
 const dataTab = (r: Resource | undefined) => (t: (typeof tabs)[number]): (Omit<(typeof tabs)[number], "disabled"> & { disabled?: string })[] =>
   t.value !== "data" ? [t] : r?.kind === "database" ? [{ ...t, disabled: r.status ? undefined : "Deploy it first" }] : [];
@@ -188,6 +192,7 @@ export function ServicePanel({
             {current === "router" && <RouterTab envId={envId} resource={r} />}
             {current === "access" && <AccessTab envId={envId} resource={r} />}
             {current === "analytics" && <AnalyticsTab envId={envId} resource={r} />}
+            {current === "webhooks" && <WebhooksTab envId={envId} resource={r} />}
             {current === "metrics" && <MetricsTab resourceId={r.id} requests={r.kind === "service" || r.kind === "function" || r.kind === "static"} />}
             {current === "settings" && <SettingsTab envId={envId} resource={r} />}
             {current === "code" && (

@@ -139,6 +139,23 @@ One stack that works end to end with zero configuration.
 | Resources | Static sites; queues (`q/*`) and key-value stores (`kv/*`) |
 | Templates | The bundled template browser; generate a template from a project |
 
+### KV and queue connection strings (P3c)
+
+Planned, not started; built next, after P3b and before P4. Plan: [32-kv-queue-compat-plan.md](32-kv-queue-compat-plan.md).
+
+| Area | Deliverables |
+|---|---|
+| KV | An optional Redis connection string per KV resource: a RESP2/RESP3 front for strings, TTL, counters, `SCAN` and keyspace notifications, on the environment network, with per-resource keys |
+| Queues | An optional SQS-compatible endpoint per queue resource (JSON and query protocols, SigV4), mapped onto publish, pull, ack, extend and stats |
+| Reach | Always on the environment network; reachable from outside only with an opt-in toggle, over TLS, behind the access policy |
+| Web | The Connection string section (toggles, keys, supported commands, client snippets) and **Copy connection string** in the card context menus |
+
+**Exit criteria**
+
+- redis-py, ioredis and go-redis use a `kv/builtin` resource and a `kv/redis` resource as a cache with TTLs and a rate limiter, from a service wired on the canvas, and an unsupported command gets an error naming it.
+- boto3, the AWS SDK for JavaScript v3 and Celery's SQS transport send, receive, extend and delete messages on a `q/builtin` queue, and a message that is never deleted reaches the dead letters after its last attempt.
+- Revoking a key closes its open connections within a second; turning the connection string off removes the variables in the same staged change.
+
 ## Phase 4: Isolation and scale
 
 | Area | Deliverables |

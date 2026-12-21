@@ -535,12 +535,27 @@ func accessLine(e *ingressv1.AccessLogEntry, router string) Line {
 			attrs[k] = v
 		}
 	}
+	if IsPreviewRoute(e.RouteId) {
+		attrs[AttrPreview] = "true" // only when true: records without it, old ones included, are live traffic (D310)
+	}
 	text := fmt.Sprintf("%s %s%s %d %dms %s", e.Method, e.Host, target, e.Status, e.DurationMs, humanBytes(e.BytesOut))
 	if e.Gate == "waf" && strings.HasPrefix(e.RuleId, "waf") { // the firewall's rule ids, which the HTTP log's menu reads (D217)
 		text += " " + e.RuleId
 	}
 	return Line{Time: time.UnixMilli(e.TimeMs), Stream: "http", Level: level, Attrs: attrs, Text: text}
 }
+
+// AttrPreview marks a request to a static site's deployment preview (D308):
+// queries leave those out unless they ask (http{include_previews}, D310).
+const AttrPreview = "preview"
+
+// previewRoute is in the id of every preview route core/static adds
+// ("<res>:site" + static.PreviewRoutePrefix + "<deployment>"), spelled here
+// so this package does not import core/static (its tests check they agree).
+const previewRoute = ":site:p:"
+
+// IsPreviewRoute reports whether a route id is a deployment preview's.
+func IsPreviewRoute(routeID string) bool { return strings.Contains(routeID, previewRoute) }
 
 // scrubURL redacts credential values in a URL's query (a Referer can carry
 // another site's tokens).

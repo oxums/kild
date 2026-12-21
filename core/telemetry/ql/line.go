@@ -68,13 +68,11 @@ func CompileLine(q, field string, labels []string, o Options) (*Line, error) {
 	src := sourceByName(pl.Source)
 	l := &leaf{pl: pl, src: src}
 	out := &Line{Source: src.Name, Terms: append([]query.Term{}, src.base...)}
-	if pl.Filter != nil {
-		ts, err := c.lower(pl.Filter, src, l)
-		if err != nil {
-			return nil, err
-		}
-		out.Terms = append(out.Terms, ts...)
+	ts, _, err := c.sourceFilter(pl.Filter, src, l) // http leaves previews out unless asked (D310)
+	if err != nil {
+		return nil, err
 	}
+	out.Terms = append(out.Terms, ts...)
 	if field != "" {
 		kild, f, err := c.fieldOf(fieldRef(field), src, false)
 		if err != nil {

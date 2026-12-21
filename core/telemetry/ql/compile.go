@@ -103,15 +103,13 @@ func (c *compiler) pipeline(pl *Pipeline) (cnode, error) {
 		return nil, errf("E_NOT_SUPPORTED", pl.Pos, pl.Pos+len(pl.Source), "Query http, logs, build_logs, traces, spans or metric <name>.", "%s: %s", pl.Source, src.Missing)
 	}
 	l.src = src
-	if pl.Filter != nil {
-		ts, err := c.lower(pl.Filter, src, l)
-		if err != nil {
-			return nil, err
-		}
-		l.filter = ts
-		if c.onlySearch(pl.Filter) {
-			c.warn(diag("W_EXPENSIVE_FILTER", pl.FilterPos, pl.FilterEnd, "a message search alone reads every line in the range", "Add a label such as service=api."))
-		}
+	ts, filter, err := c.sourceFilter(pl.Filter, src, l)
+	if err != nil {
+		return nil, err
+	}
+	l.filter = ts
+	if filter != nil && c.onlySearch(filter) {
+		c.warn(diag("W_EXPENSIVE_FILTER", pl.FilterPos, pl.FilterEnd, "a message search alone reads every line in the range", "Add a label such as service=api."))
 	}
 	r := pl.Rollup
 	if r == nil {
@@ -189,6 +187,97 @@ func (c *compiler) pipeline(pl *Pipeline) (cnode, error) {
 	}
 	l.t.labels, l.t.known = append([]string{}, l.by...), true
 	return l, nil
+}
+
+// sourceFilter lowers a source's filter: what the source leaves out unless an
+// option is on (D310), then the filter's own terms. It also returns the
+// filter without its options.
+func (c *compiler) sourceFilter(f FNode, src *Source, l *leaf) ([]query.Term, FNode, error) {
+	f, on := c.options(f, src)
+	var ts []query.Term
+	for _, o := range src.Options {
+		if !on[o.Name] {
+			ts = append(ts, o.exclude)
+		}
+	}
+	if f != nil {
+		own, err := c.lower(f, src, l)
+		if err != nil {
+			return nil, nil, err
+		}
+		ts = append(ts, own...)
+	}
+	return ts, f, nil
+}
+
+// options takes the source's options (bare words like include_previews) out
+// of the filter's top level, and reports which are on: written, or implied by
+// a comparison on their field anywhere in the filter (http{preview=true}).
+// An option nested in OR, NOT or parentheses stays, and lower refuses it.
+func (c *compiler) options(f FNode, src *Source) (FNode, map[string]bool) {
+	on := map[string]bool{}
+	if f == nil || len(src.Options) == 0 {
+		return f, on
+	}
+	take := func(n FNode) bool {
+		if s, ok := n.(*FSearch); ok && s.Bare {
+			if o := src.option(s.Text); o != nil {
+				on[o.Name] = true
+				return true
+			}
+		}
+		return false
+	}
+	switch n := f.(type) {
+	case *FSearch:
+		if take(n) {
+			f = nil
+		}
+	case *FAnd:
+		var keep []FNode
+		for _, x := range n.Items {
+			if !take(x) {
+				keep = append(keep, x)
+			}
+		}
+		switch len(keep) {
+		case 0:
+			f = nil
+		case 1:
+			f = keep[0]
+		default:
+			f = &FAnd{Pos: n.Pos, End: n.End, Items: keep}
+		}
+	}
+	for _, o := range src.Options {
+		if !on[o.Name] && compares(f, o.field) {
+			on[o.Name] = true
+		}
+	}
+	return f, on
+}
+
+// compares reports whether the filter compares field anywhere.
+func compares(n FNode, field string) bool {
+	switch n := n.(type) {
+	case *FCmp:
+		return !n.Field.Custom && n.Field.Name == field
+	case *FNot:
+		return compares(n.X, field)
+	case *FAnd:
+		for _, x := range n.Items {
+			if compares(x, field) {
+				return true
+			}
+		}
+	case *FOr:
+		for _, x := range n.Items {
+			if compares(x, field) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (c *compiler) onlySearch(n FNode) bool {
@@ -382,6 +471,12 @@ func (c *compiler) lower(n FNode, src *Source, l *leaf) ([]query.Term, error) {
 		}
 		return []query.Term{{Op: "and", Any: []*query.Filter{{Terms: ts}}, Not: true}}, nil
 	case *FSearch:
+		if src != nil && n.Bare {
+			if o := src.option(n.Text); o != nil {
+				return nil, errf("E_FILTER_SYNTAX", n.Pos, n.End, "Write it beside the other terms, at the top of the filter: "+o.Example+".",
+					"%s is an option of the whole source, so it cannot sit inside OR, - or parentheses", o.Name)
+			}
+		}
 		if src == nil || !src.Message {
 			what := "metrics"
 			if src != nil {
@@ -461,6 +556,17 @@ func (c *compiler) cmp(n *FCmp, src *Source, l *leaf) ([]query.Term, error) {
 				fixValue(c.q, n, lv, []string{"debug", "info", "warn", "error", "fatal"})...)}}
 		}
 		t.Value = lv
+	case src != nil && src.Name == "http" && name == "preview" && op != "=*" && op != "!=*":
+		// only previews carry the attribute ("true"), so false is written as its absence (D310)
+		b, err := strconv.ParseBool(strings.ToLower(v))
+		if err != nil {
+			return nil, &Error{Diags: []Diagnostic{diag("E_UNKNOWN_VALUE", n.ValuePos, n.End, "preview takes true or false", "Pick one of them.",
+				fixValue(c.q, n, strings.ToLower(v), []string{"true", "false"})...)}}
+		}
+		if op != "=" && op != "!=" && op != "=~" && op != "!~" {
+			return nil, errf("E_FILTER_OPERATOR", n.Pos, n.End, "Write preview=true or preview=false.", "preview takes = and !=")
+		}
+		return []query.Term{{Attr: true, Key: "preview", Op: "=", Value: "true", Not: b == (op == "!=" || op == "!~")}}, nil
 	case src != nil && src.Name == "http" && name == "http_status_class" && op != "=*" && op != "!=*":
 		cls := strings.ToLower(v)
 		if len(cls) != 3 || cls[1:] != "xx" || cls[0] < '1' || cls[0] > '5' {

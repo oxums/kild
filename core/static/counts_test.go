@@ -21,8 +21,9 @@ func statsOf(t *testing.T, sv *Server) Stats {
 	return st
 }
 
-// Counting: live requests by class; previews, unknown sites and sites with
-// nothing live make no counter; the counts need the token.
+// Counting: live requests by class, previews apart (D310); unknown sites,
+// sites with nothing live and unknown previews make no counter; the counts
+// need the token.
 func TestRequestCounts(t *testing.T) {
 	sv, _ := site(t, map[string]string{"/index.html": "<h1>hi</h1>", "/about.html": "about"}, Site{CleanURLs: true}, FileSetOptions{})
 	sv.Token = "secret-token-secret-token-secret-token"
@@ -34,9 +35,12 @@ func TestRequestCounts(t *testing.T) {
 	do(sv, "POST", "env1/web", "/")                                                                      // 405
 	do(sv, "GET", "env1/web", "/", "If-None-Match", do(sv, "GET", "env1/web", "/").Header().Get("ETag")) // 200 then 304
 	do(sv, "GET", "env1/other", "/")                                                                     // nothing live: no counter
-	if w := do(sv, "GET", "env1/web@d1", "/"); w.Code != 200 {                                           // a preview (from the history): not counted
+	if w := do(sv, "GET", "env1/web@d1", "/"); w.Code != 200 {                                           // a preview (from the history): counted apart
 		t.Fatalf("preview: %d", w.Code)
 	}
+	do(sv, "GET", "env1/web@d1", "/missing") // a preview's 404
+	do(sv, "GET", "env1/web@nope", "/")      // no such deployment: no counter
+	do(sv, "GET", "env1/other@d1", "/")      // nor for an unknown site's preview
 
 	if w := do(sv, "GET", "", StatsPath, TokenHdr, "wrong"); w.Code != http.StatusForbidden {
 		t.Fatalf("stats with a wrong token: %d", w.Code)
@@ -45,7 +49,7 @@ func TestRequestCounts(t *testing.T) {
 	if got.Boot == "" || got.Started.IsZero() || len(got.Sites) != 1 {
 		t.Fatalf("stats %+v", got)
 	}
-	if c := got.Sites["env1/web"]; c != (Counts{8, 4, 2, 2, 0}) {
+	if c := got.Sites["env1/web"]; c != (Counts{8, 4, 2, 2, 0, 2, 1, 0, 1, 0}) {
 		t.Fatalf("counts %v", c)
 	}
 }
@@ -55,26 +59,36 @@ func TestCountingAllocatesNothing(t *testing.T) {
 	var c counters
 	c.init()
 	key := "env1/web"
-	c.site(key).add(200)
-	if n := testing.AllocsPerRun(1000, func() { c.site(key).add(404) }); n != 0 {
+	c.site(key).add(200, false)
+	if n := testing.AllocsPerRun(1000, func() { c.site(key).add(404, false) }); n != 0 {
 		t.Fatalf("%v allocations per request", n)
+	}
+	header := "env1/web@dep_1"
+	if n := testing.AllocsPerRun(1000, func() { c.site(header[:len("env1/web")]).add(200, true) }); n != 0 {
+		t.Fatalf("%v allocations per preview request", n)
 	}
 }
 
 func TestParseStats(t *testing.T) {
 	var c counters
 	c.init()
-	c.site("e/a").add(503)
-	c.site("e/b").add(204)
+	c.site("e/a").add(503, false)
+	c.site("e/b").add(204, false)
+	c.site("e/b").add(502, true)
 	var b bytes.Buffer
 	if err := c.write(&b); err != nil {
 		t.Fatal(err)
 	}
 	st, err := ParseStats(&b)
-	if err != nil || st.Boot != c.boot || st.Sites["e/a"] != (Counts{1, 0, 0, 0, 1}) || st.Sites["e/b"] != (Counts{1, 1, 0, 0, 0}) {
+	if err != nil || st.Boot != c.boot || st.Sites["e/a"] != (Counts{1, 0, 0, 0, 1}) || st.Sites["e/b"] != (Counts{1, 1, 0, 0, 0, 1, 0, 0, 0, 1}) {
 		t.Fatalf("%+v %v", st, err)
 	}
-	for _, bad := range []string{"", "e/a 1 2 3 4 5\n", "boot x notanumber\n", "boot x 1\ne/a 1 2\n", "boot x 1\ne/a 1 2 3 4 -5\n"} {
+	// an older kild static-serve writes five counts: no previews
+	st, err = ParseStats(strings.NewReader("boot x 1\ne/a 3 2 1 0 0\n"))
+	if err != nil || st.Sites["e/a"] != (Counts{3, 2, 1}) {
+		t.Fatalf("old format: %+v %v", st, err)
+	}
+	for _, bad := range []string{"", "e/a 1 2 3 4 5\n", "boot x notanumber\n", "boot x 1\ne/a 1 2\n", "boot x 1\ne/a 1 2 3 4 -5\n", "boot x 1\ne/a 1 2 3 4 5 6 7\n", "boot x 1\ne/a 1 2 3 4 5 6 7 8 9 x\n"} {
 		if _, err := ParseStats(strings.NewReader(bad)); err == nil {
 			t.Errorf("%q parsed", bad)
 		}
@@ -94,13 +108,18 @@ func TestCollector(t *testing.T) {
 	if r := c.Sites()["e/s"]; r.PerSec != 10 || r.Totals != (Counts{120, 105, 5, 5, 5}) {
 		t.Fatalf("steady: %+v", r)
 	}
+	// preview requests add to their own totals, never to the live rate (D310)
+	c.Update(Stats{Boot: "a", Started: boot1.Started, Sites: map[string]Counts{"e/s": {120, 105, 5, 5, 5, 50, 40, 0, 0, 10}, "e/gone": {10, 10}}}, t0.Add(3*time.Second))
+	if r := c.Sites()["e/s"]; r.PerSec != 0 || r.Totals[Preview+ClassAll] != 50 || r.Totals[Preview+Class5xx] != 10 || r.Totals[ClassAll] != 120 {
+		t.Fatalf("previews: %+v", r)
+	}
 	if r := c.Sites()["e/gone"]; r.PerSec != 0 {
 		t.Fatalf("a quiet site: %+v", r)
 	}
 	// kild static-serve restarted 1 s before this read: 6 new requests over that second, added to the totals.
 	c.Update(Stats{Boot: "b", Started: t0.Add(3 * time.Second), Sites: map[string]Counts{"e/s": {6, 6}}}, t0.Add(4*time.Second))
 	r := c.Sites()["e/s"]
-	if r.PerSec != 6 || r.Totals != (Counts{126, 111, 5, 5, 5}) {
+	if r.PerSec != 6 || r.Totals != (Counts{126, 111, 5, 5, 5, 50, 40, 0, 0, 10}) {
 		t.Fatalf("after a restart: %+v", r)
 	}
 	if _, ok := c.Sites()["e/gone"]; ok {

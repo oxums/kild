@@ -955,3 +955,15 @@ func BenchmarkMatch(b *testing.B) {
 		m.Match(browser, a, 0)
 	}
 }
+
+// Requests to a deployment preview are not the site's visitors (D310).
+func TestPreviewRequestsSkipped(t *testing.T) {
+	r := rec(time.Unix(600, 0), "/", browser, "203.0.113.9", 200)
+	if _, ok := LineFromRecord(r); !ok {
+		t.Fatal("a live request was skipped")
+	}
+	r.Attributes["preview"] = "true"
+	if _, ok := LineFromRecord(r); ok {
+		t.Fatal("a preview request was counted")
+	}
+}

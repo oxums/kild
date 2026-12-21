@@ -247,8 +247,8 @@ export interface KildApi {
   rollback(deploymentId: ID): Promise<Deployment>;
   abort(deploymentId: ID): Promise<void>;
   /** Series for the Metrics tab: [timesMs, cpu, memBytes, rxBps, txBps]. */
-  /** invocations / invocationErrors: functions only, runs per step. requests: functions' HTTP invocations, static sites' requests (with requestErrors, the 5xx ones), per step. */
-  metrics(resourceId: ID, range: string): Promise<{ t: number[]; cpu: number[]; mem: number[]; rx: number[]; tx: number[]; invocations?: number[]; invocationErrors?: number[]; requests?: number[]; requestErrors?: number[] }>;
+  /** invocations / invocationErrors: functions only, runs per step. requests: functions' HTTP invocations, static sites' requests (with requestErrors, the 5xx ones), per step. previewRequests / previewRequestErrors: static sites' deployment previews, apart (D310). */
+  metrics(resourceId: ID, range: string): Promise<{ t: number[]; cpu: number[]; mem: number[]; rx: number[]; tx: number[]; invocations?: number[]; invocationErrors?: number[]; requests?: number[]; requestErrors?: number[]; previewRequests?: number[]; previewRequestErrors?: number[] }>;
   /** Kept log lines, oldest first, filtered on the server (older lines for scrolling back: beforeSeq). */
   logs(resourceId: ID, query: LogQuery): Promise<LogEntry[]>;
   /**

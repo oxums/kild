@@ -81,6 +81,7 @@ var (
 	UIColorCalls      = NewColor("ui.color.invocations", "#5ed37f", ui(Desc("Invocations", "Function invocation charts."))...)
 	UIColorRequests   = NewColor("ui.color.requests", "#ffd43b", ui(Desc("Requests", "HTTP requests per second on function cards."))...)
 	UIColorCallErrors = NewColor("ui.color.invocation_errors", "#f26b6b", ui(Desc("Failed invocations", ""))...)
+	UIColorPreviewReq = NewColor("ui.color.preview_requests", "#b197fc", ui(Desc("Preview requests", "Requests to a static site's deployment previews, on its Metrics tab."))...)
 	UIColorDiskRead   = NewColor("ui.color.disk_read", "#5ec8d8", ui(Desc("Disk read", "Disk I/O charts (sandboxes)."))...)
 	UIColorDiskWrite  = NewColor("ui.color.disk_write", "#e879a6", ui(Desc("Disk write", ""))...)
 	UIColorLive       = NewColor("ui.color.live", "#5ed37f", ui(Desc("Live / built", ""))...)

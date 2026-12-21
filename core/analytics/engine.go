@@ -117,9 +117,11 @@ type Line struct {
 	BytesOut                     int64
 }
 
-// LineFromRecord reads an http-stream log record (false for any other).
+// LineFromRecord reads an http-stream log record (false for any other, and
+// for a request to a deployment preview: analytics are the site's real
+// visitors, D310).
 func LineFromRecord(r *telemetryv1.LogRecord) (Line, bool) {
-	if r == nil || r.Labels["stream"] != "http" || r.Labels["service"] == "" || r.Labels["project"] == "" {
+	if r == nil || r.Labels["stream"] != "http" || r.Labels["service"] == "" || r.Labels["project"] == "" || r.Attributes["preview"] == "true" {
 		return Line{}, false
 	}
 	a := r.Attributes

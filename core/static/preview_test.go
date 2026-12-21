@@ -11,6 +11,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/telemetry"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
@@ -172,6 +173,9 @@ func TestPreviewRoutes(t *testing.T) {
 	if p.Id != "web:site:p:"+fresh || p.Hosts[0] != want || p.DnsTarget != want || p.ResourceId != "web" || len(p.Endpoints) != 1 || p.Endpoints[0].Address != "127.0.0.1:7391" || p.Endpoints[0].DeploymentId != fresh ||
 		p.TimeoutMs != 30000 || p.RequestHeaders[SiteHeader] != "env1/web@"+fresh || p.ResponseHeaders["X-Robots-Tag"] != "noindex" {
 		t.Fatalf("route %+v", p)
+	}
+	if !telemetry.IsPreviewRoute(p.Id) || telemetry.IsPreviewRoute(rs[0].Id) { // the router's request events mark previews by this id (D310)
+		t.Fatalf("telemetry does not tell preview route %q from site route %q", p.Id, rs[0].Id)
 	}
 
 	setInstance(t, cfg, "static.previews.enabled", false)

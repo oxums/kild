@@ -42,6 +42,13 @@ export const requestSeries: ChartSeries[] = [
   { label: "Requests", color: "ui.color.requests", fmt: (v) => `${Math.round(v)}` },
   { label: "5xx", color: "ui.color.crashed", fmt: (v) => `${Math.round(v)}` },
 ];
+/** Static sites: requests to deployment previews, kept apart from the site's own traffic (D310). */
+export const previewRequestSeries: ChartSeries[] = [
+  { label: "Preview requests", color: "ui.color.preview_requests", fmt: (v) => `${Math.round(v)}` },
+  { label: "5xx", color: "ui.color.crashed", fmt: (v) => `${Math.round(v)}` },
+];
+/** Whether a site's previews had any request in the range: no chart for a site nobody previewed. */
+export const hasPreviewTraffic = (previewRequests?: number[]) => (previewRequests ?? []).some((n) => n > 0);
 export const cpuSeries: ChartSeries[] = [{ label: "CPU", color: "ui.color.cpu", fmt: cores }];
 export const memSeries: ChartSeries[] = [{ label: "RAM", color: "ui.color.ram", fmt: (v) => bytes(v) }];
 export const netSeries: ChartSeries[] = [
@@ -146,6 +153,15 @@ export function MetricsTab({ resourceId, requests, process = true }: { resourceI
               title="Requests"
               data={[query.data.t, query.data.requests, query.data.requestErrors ?? query.data.requests.map(() => 0)] as uPlot.AlignedData}
               series={requestSeries}
+              height={height}
+              syncKey={`m-${resourceId}`}
+            />
+          )}
+          {!query.data?.invocations && query.data?.previewRequests && hasPreviewTraffic(query.data.previewRequests) && (
+            <TimeChart
+              title="Preview requests"
+              data={[query.data.t, query.data.previewRequests, query.data.previewRequestErrors ?? query.data.previewRequests.map(() => 0)] as uPlot.AlignedData}
+              series={previewRequestSeries}
               height={height}
               syncKey={`m-${resourceId}`}
             />

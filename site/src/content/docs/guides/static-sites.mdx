@@ -139,7 +139,9 @@ A preview exists only while its deployment's files are kept (`static.deployments
 
 ## Requests
 
-`kild static-serve` counts each site's requests by status class. The canvas card draws requests per second live, and the site's Metrics tab shows requests and 5xx answers per step when a telemetry component keeps history (`static_requests_total` and `static_request_errors_total` in the [query explorer](/guides/saved-queries/)). Previews are not counted. A restart of `kild static-serve` or of Kild never makes the numbers go negative.
+`kild static-serve` counts each site's requests by status class. The canvas card draws requests per second live, and the site's Metrics tab shows requests and 5xx answers per step when a telemetry component keeps history (`static_requests_total` and `static_request_errors_total` in the [query explorer](/guides/saved-queries/)). A restart of `kild static-serve` or of Kild never makes the numbers go negative.
+
+Requests to [deployment previews](#deployment-previews) are counted apart, so the site's numbers stay its real traffic: they never reach the card's live rate, `static_requests_total` or the site's web analytics. They are stored as `static_preview_requests_total` and `static_preview_request_errors_total`, and the Metrics tab shows a **Preview requests** chart when a preview had any request in the range (its colour is `ui.color.preview_requests`). The router's request log marks them too: `http` queries leave them out unless they ask with `http{include_previews}`, and `http{preview=true}` is preview traffic only (see the [query language](/reference/query-language/#deployment-previews)).
 
 ## Limits
 

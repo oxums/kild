@@ -298,3 +298,31 @@ describe("guessViz", () => {
     expect(guessViz("http rollup count | rate")).toBe("line");
   });
 });
+
+describe("source options", () => {
+  const schema = {
+    sources: [
+      {
+        name: "http",
+        doc: "Requests",
+        rollups: true,
+        fields: [{ name: "preview", label: true, values: ["true", "false"], doc: "A deployment preview's request" }],
+        options: [{ name: "include_previews", doc: "Also read deployment previews' requests.", example: "http{include_previews} rollup count by preview" }],
+      },
+      { name: "logs", doc: "Lines", rollups: true, message: true, fields: [] },
+    ],
+  } as unknown as QlSchema;
+
+  it("offers http{include_previews} in the filter, with its doc and example, and not in other sources", () => {
+    const items = complete(contextAt("http{inc", 8), schema);
+    expect(items[0]).toMatchObject({ label: "include_previews", kind: "keyword", insert: "include_previews ", example: "http{include_previews} rollup count by preview" });
+    expect(items[0]!.doc).toContain("previews");
+    expect(complete(contextAt("logs{inc", 8), schema).map((c) => c.label)).not.toContain("include_previews");
+    const q = "http{inc";
+    expect(applyCompletion(q, contextAt(q, q.length), items[0]!).query).toBe("http{include_previews ");
+  });
+
+  it("offers preview's values", () => {
+    expect(complete(contextAt("http{preview=", 13), schema).map((c) => c.label)).toEqual(["true", "false"]);
+  });
+});

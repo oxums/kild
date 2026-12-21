@@ -131,16 +131,17 @@ func (sv *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		mh = ptr.Manifest
-		// Counted only once the site is known to exist, so stray requests make no counters.
-		sw := statusPool.Get().(*statusWriter)
-		sw.ResponseWriter, sw.status = w, 0
-		defer func(c *siteCount) {
-			c.add(cmp.Or(sw.status, http.StatusOK))
-			sw.ResponseWriter = nil
-			statusPool.Put(sw)
-		}(sv.counts.site(site))
-		w = sw
 	}
+	// Counted only once the site (or the preview's deployment) is known to exist, so stray
+	// requests make no counters; previews apart (D310). The key is a slice of the header: no allocation.
+	sw := statusPool.Get().(*statusWriter)
+	sw.ResponseWriter, sw.status = w, 0
+	defer func(c *siteCount) {
+		c.add(cmp.Or(sw.status, http.StatusOK), preview)
+		sw.ResponseWriter = nil
+		statusPool.Put(sw)
+	}(sv.counts.site(site[:len(env)+1+len(res)]))
+	w = sw
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		plain(w, r, http.StatusMethodNotAllowed, "Method not allowed", "A static site answers GET and HEAD only. To send forms or API calls, add a proxy rule (Settings → Proxy) to a service.")

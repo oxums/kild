@@ -14,7 +14,9 @@ import (
 // duration histogram by service and status class (a "vmrange" label holding
 // "lo...hi" like VictoriaMetrics' own buckets), into the metrics store,
 // which keeps them for its own (longer) retention. http rollups that only use
-// those labels can read them instead of raw log records.
+// those labels can read them instead of raw log records. Requests to
+// deployment previews carry preview="true" (D310); series without the label,
+// old ones included, are live traffic, which is what preview!="true" keeps.
 
 type preaggSpec struct {
 	metric string
@@ -22,7 +24,7 @@ type preaggSpec struct {
 	by     []string     // metric labels, in l.by order
 }
 
-var preaggLabel = map[string]string{"service": "service", "environment": "environment", "http_status_class": "status_class", "method": "method"}
+var preaggLabel = map[string]string{"service": "service", "environment": "environment", "http_status_class": "status_class", "method": "method", "preview": "preview"}
 
 // preaggPlan says whether an http rollup can (and should) read request metrics, and why.
 func (rn *runner) preaggPlan(l *leaf) (*preaggSpec, string) {
@@ -69,6 +71,12 @@ func preaggTerm(t query.Term, withMethod bool) ([]query.Term, bool) {
 	switch {
 	case !t.Attr && (t.Key == "service" || t.Key == "environment") && (t.Op == "=" || t.Op == "!="):
 		return []query.Term{t}, true
+	case t.Attr && t.Key == "preview" && t.Op == "=" && t.Value == "true": // the only form compile writes
+		op := "="
+		if t.Not {
+			op = "!="
+		}
+		return []query.Term{{Key: "preview", Op: op, Value: "true"}}, true
 	case t.Attr && t.Key == "method" && withMethod && (t.Op == "=" || t.Op == "!=") && !t.Not:
 		return []query.Term{{Key: "method", Op: t.Op, Value: t.Value}}, true
 	case t.Op == "and" && !t.Not || t.Attr && t.Key == "status" && query.Numeric(t.Op):

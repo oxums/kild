@@ -6,7 +6,8 @@ package static
 // and two atomic adds, with no lock and no allocation (the status recorder is
 // pooled). The core reads the counters from StatsPath (with the stop token)
 // and turns them into rates and stored counters (Collector). Preview requests
-// are not counted: the numbers are the site's own traffic.
+// (D308) are counted apart, at Preview+class (D310): the site's own numbers
+// stay its real traffic, and preview traffic is a series of its own.
 
 import (
 	"bufio"
@@ -36,22 +37,31 @@ const (
 	classes
 )
 
-// Counts are one site's requests since kild static-serve started, by class.
-type Counts [classes]uint64
+// Preview starts the preview requests' classes in Counts: Preview+ClassAll…
+const Preview = classes
 
-type siteCount struct{ n [classes]atomic.Uint64 }
+// Counts are one site's requests since kild static-serve started, by class:
+// the live deployment's at ClassAll…, its previews' at Preview+ClassAll….
+type Counts [2 * classes]uint64
 
-func (c *siteCount) add(status int) {
-	c.n[ClassAll].Add(1)
+type siteCount struct{ n [2 * classes]atomic.Uint64 }
+
+// add counts one request; preview: it went to a deployment's preview.
+func (c *siteCount) add(status int, preview bool) {
+	o := 0
+	if preview {
+		o = Preview
+	}
+	c.n[o+ClassAll].Add(1)
 	switch {
 	case status >= 500:
-		c.n[Class5xx].Add(1)
+		c.n[o+Class5xx].Add(1)
 	case status >= 400:
-		c.n[Class4xx].Add(1)
+		c.n[o+Class4xx].Add(1)
 	case status >= 300:
-		c.n[Class3xx].Add(1)
+		c.n[o+Class3xx].Add(1)
 	default:
-		c.n[Class2xx].Add(1)
+		c.n[o+Class2xx].Add(1)
 	}
 }
 
@@ -103,14 +113,20 @@ func (c *counters) site(site string) *siteCount {
 }
 
 // write answers the counts as text: "boot <id> <started unix ms>", then one
-// line per site with requests: "<env>/<res> <all> <2xx> <3xx> <4xx> <5xx>".
+// line per site with requests: "<env>/<res> <all> <2xx> <3xx> <4xx> <5xx>",
+// then the same five for its previews (an older kild static-serve wrote the
+// first five only; ParseStats reads both).
 func (c *counters) write(w io.Writer) error {
 	c.init()
 	bw := bufio.NewWriter(w)
 	_, _ = fmt.Fprintf(bw, "boot %s %d\n", c.boot, c.started.UnixMilli())
 	if m := c.m.Load(); m != nil {
 		for k, s := range *m {
-			_, _ = fmt.Fprintf(bw, "%s %d %d %d %d %d\n", k, s.n[0].Load(), s.n[1].Load(), s.n[2].Load(), s.n[3].Load(), s.n[4].Load())
+			_, _ = bw.WriteString(k)
+			for i := range s.n {
+				_, _ = fmt.Fprintf(bw, " %d", s.n[i].Load())
+			}
+			_ = bw.WriteByte('\n')
 		}
 	}
 	return bw.Flush()
@@ -137,9 +153,9 @@ func ParseStats(r io.Reader) (Stats, error) {
 				return st, fmt.Errorf("bad boot line %q", sc.Text())
 			}
 			st.Boot, st.Started = f[1], time.UnixMilli(ms)
-		case len(f) == 1+classes:
+		case len(f) == 1+classes || len(f) == 1+2*classes: // an older kild static-serve: no preview counts
 			var c Counts
-			for i := range c {
+			for i := range f[1:] {
 				v, err := strconv.ParseUint(f[i+1], 10, 64)
 				if err != nil {
 					return st, fmt.Errorf("bad count line %q", sc.Text())

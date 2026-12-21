@@ -24,11 +24,20 @@ const httpFields = [
   ["client_ua", "User agent", false, false],
   ["service", "The Kild service", false, true],
   ["environment", "The environment", false, true],
+  ["preview", "true for a request to a static site's deployment preview", false, true],
 ] as const;
 
 export const mockSchema: SchemaView = {
   sources: [
-    { name: "http", doc: "Every request through Kild's router", custom: false, message: false, rollups: true, fields: httpFields.map(([name, doc, numeric, label]) => ({ name, doc, numeric, label, values: name === "http_status_class" ? ["1xx", "2xx", "3xx", "4xx", "5xx"] : name === "method" ? ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] : undefined })) },
+    {
+      name: "http",
+      doc: "Every request through Kild's router. Requests to static sites' deployment previews are left out: http{include_previews} brings them in.",
+      custom: false,
+      message: false,
+      rollups: true,
+      fields: httpFields.map(([name, doc, numeric, label]) => ({ name, doc, numeric, label, values: name === "http_status_class" ? ["1xx", "2xx", "3xx", "4xx", "5xx"] : name === "method" ? ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] : name === "preview" ? ["true", "false"] : undefined })),
+      options: [{ name: "include_previews", doc: "Also read requests to static sites' deployment previews, which http leaves out so charts, alerts and rollups show real traffic. Filtering on preview brings them in too: http{preview=true}.", example: "http{include_previews} rollup count by preview" }],
+    },
     { name: "logs", doc: "Your services' log lines", custom: true, message: true, rollups: true, fields: [{ name: "level", doc: "debug … fatal", numeric: false, label: true, values: ["debug", "info", "warn", "error", "fatal"] }, { name: "service", doc: "The Kild service", numeric: false, label: true }] },
     { name: "build_logs", doc: "Build output", custom: true, message: true, rollups: true, fields: [{ name: "service", doc: "The Kild service", numeric: false, label: true }] },
     { name: "spans", doc: "Spans of one trace", custom: true, message: false, rollups: false, fields: [{ name: "trace_id", doc: "The trace", numeric: false, label: false }] },

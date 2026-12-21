@@ -53,6 +53,13 @@ func TestMetricFilterSubset(t *testing.T) {
 		f.Match(rec("stdout", map[string]string{"status": "503", "method": "POST"})) {
 		t.Fatal("the http filter or its stream does not hold")
 	}
+	if f.Match(rec("http", map[string]string{"status": "503", "method": "POST", "preview": "true"})) {
+		t.Fatal("a log-based metric on http counted a preview request (D310)")
+	}
+	l, err = CompileLine(`http{include_previews}`, "", nil, Options{})
+	if err != nil || !(&query.Filter{Terms: l.Terms}).Match(rec("http", map[string]string{"preview": "true"})) {
+		t.Fatalf("include_previews: %v %+v", err, l)
+	}
 
 	for _, c := range []struct{ q, field string }{{`logs`, "message"}, {`http`, "path"}, {`http`, "nope"}} {
 		if _, err := CompileLine(c.q, c.field, nil, Options{}); err == nil {

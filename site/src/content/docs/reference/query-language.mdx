@@ -58,7 +58,7 @@ Every query is scoped to one project (and, when you pick one, one environment). 
 
 ### `http`
 
-Every request Kild's router served, one event each. `count` counts requests.
+Every request Kild's router served, one event each. `count` counts requests. Requests to static sites' [deployment previews](/guides/static-sites/#deployment-previews) are left out unless the query asks for them (see [Deployment previews](#deployment-previews) below).
 
 | RailQL field | Kild name | Stored as | Kind | Notes |
 |---|---|---|---|---|
@@ -82,11 +82,27 @@ Every request Kild's router served, one event each. `count` counts requests.
 | `trace_id` | | `@trace_id` | label | The request's trace (Kild) |
 | `route_id` | | `@route_id` | label | The route that matched (Kild) |
 | `rule_id` | | `@rule_id` | label | The router rule that answered, if any (Kild) |
+| `preview` | | `@preview` | label | `true` for a request to a static site's deployment preview; takes `true` and `false` with `=` and `!=` (Kild) |
 | `level` | | `level` | label | `debug` `info` `warn` `error` `fatal` |
 
 Both names work everywhere: `http{status>=500} rollup histogram(duration_ms)` is the same query as `http{http_status>=500} rollup histogram(total_duration)`.
 
 `query` keeps the query string as sent, minus the values of credential parameters (`token`, `access_token`, `api_key`, `key`, `secret`, `password`, `sig`, `signature`, `code`, `session` and the like, any case), which read `REDACTED`, as the OpenTelemetry conventions for `url.query` ask. Filter one arg with `:` (contains): `http{query:"page=2"}`, or `query:"utm_source="` for requests that carry it. `path` and `query` take as many values as there are URLs, so `by path` or `by query` can exceed `telemetry.query.max_series` (50) and fail with `E_SERIES_LIMIT`: narrow the filter (`path=/api/*`) or the range first.
+
+#### Deployment previews
+
+Requests to a static site's deployment previews (`<deployment>--<site>` hosts) are your own checks before a deployment goes live, not the site's traffic. So `http` leaves them out by default: request charts, dashboards, alerts, log-based metrics, rollups and request metrics all show real traffic only. A query brings them in with the `include_previews` option, a bare word in the filter beside the other terms, the way Elasticsearch's wildcards skip hidden indices unless asked:
+
+```text
+http{include_previews} rollup count by preview | rate     -- every request, split live and preview
+http{preview=true} rollup count by host                    -- preview traffic only
+http{include_previews service=docs} rollup histogram(total_duration) | p95
+```
+
+- Comparing `preview` anywhere in the filter brings previews in too, so `http{preview=true}` needs no option. `preview=false` (or `-preview=true`) is live traffic only, like no option at all.
+- The option belongs to the whole source: written inside `OR`, after `-` or in parentheses, it gives `E_FILTER_SYNTAX`. Other sources have no options, so `logs{include_previews}` stays a message search.
+- Requests stored before previews were marked have no `preview` attribute and count as live traffic, in raw logs and in request metrics alike.
+- `by preview` gives `true` for previews and an empty value for live requests.
 
 RailQL fields Kild's router does not record give `E_NOT_SUPPORTED`, with what to use instead:
 
@@ -350,6 +366,10 @@ Others give `E_ROLLUP_ON_COUNTER` or `E_STAGE_TYPE`, and summing a gauge `E_SUM_
 | `invocations_total` | counter | invocations | Function invocations |
 | `invocation_errors_total` | counter | invocations | Failed function invocations |
 | `http_invocations_total` | counter | invocations | Function invocations by an HTTP request (the rest are schedules and queues) |
+| `static_requests_total` | counter | requests | Requests to a static site's live deployment that `kild static-serve` answered |
+| `static_request_errors_total` | counter | requests | The same, answered with a 5xx status |
+| `static_preview_requests_total` | counter | requests | Requests to a static site's deployment previews, counted apart from its live traffic |
+| `static_preview_request_errors_total` | counter | requests | Preview requests answered with a 5xx status |
 | `kild_http_requests` | counter | requests | Requests per interval, from [request metrics](#request-metrics-and-retention) |
 
 Railway's names work too, mapped onto Kild's:
@@ -400,13 +420,15 @@ Raw access logs are kept as long as logs (90 days by default), and metrics can b
 | `kild_http_requests` | `service`, `environment`, `status_class` (`1xx` to `5xx`, or `other`), `method` (any method outside the usual nine is `other`) | Requests in the interval |
 | `kild_http_duration_ms_bucket` | `service`, `environment`, `status_class`, `vmrange` | Requests whose total duration fell in the bucket |
 
+Both carry `preview="true"` on requests to a static site's deployment preview and no `preview` label otherwise, so `http` reads them with `preview!="true"` unless the query includes previews.
+
 The interval is `telemetry.requests.interval` (1 min); the latency bucket bounds are `telemetry.requests.buckets` (5 ms to 30 s); `telemetry.requests.enabled` turns them off.
 
 The planner reads request metrics instead of raw logs for an `http` query when all of these hold:
 
 - the rollup is `count`, or `histogram(total_duration)`;
-- it groups only by `service`, `environment`, `http_status_class` or `method` (not `method` with a histogram);
-- it filters only on `service` and `environment` (`=` and `!=`), `method` (with `count`), `http_status_class`, or `http_status` ranges on whole hundreds like `http_status>=500` (`http_status>=404` splits a class and needs raw logs);
+- it groups only by `service`, `environment`, `http_status_class`, `method` (not `method` with a histogram) or `preview`;
+- it filters only on `service` and `environment` (`=` and `!=`), `method` (with `count`), `http_status_class`, `http_status` ranges on whole hundreds like `http_status>=500` (`http_status>=404` splits a class and needs raw logs), or `preview` (and `include_previews`);
 
 and one of these:
 

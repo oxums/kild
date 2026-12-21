@@ -18,8 +18,8 @@ import (
 
 // SiteRate is a site's requests as the core last read them.
 type SiteRate struct {
-	PerSec float64 // every request, per second over the last read's window
-	Totals Counts  // since the core started, by class (ClassAll…)
+	PerSec float64 // every live request (previews left out), per second over the last read's window
+	Totals Counts  // since the core started, by class (ClassAll…; previews at Preview+ClassAll…)
 }
 
 // Collector turns successive Stats into rates and running totals.

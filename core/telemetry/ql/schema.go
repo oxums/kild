@@ -22,18 +22,43 @@ type Field struct {
 
 // Source is something to query.
 type Source struct {
-	Name     string  `json:"name"`
-	Doc      string  `json:"doc"`
-	Fields   []Field `json:"fields"`
-	Custom   bool    `json:"custom" doc:"Takes @key for the app's own fields."`
-	Message  bool    `json:"message" doc:"Takes \"quoted\" message search."`
-	Rollups  bool    `json:"rollups" doc:"Takes rollup …; otherwise it lists rows."`
-	Count    string  `json:"countUnit,omitempty" doc:"What count counts."`
-	Missing  string  `json:"-"`
+	Name     string         `json:"name"`
+	Doc      string         `json:"doc"`
+	Fields   []Field        `json:"fields"`
+	Custom   bool           `json:"custom" doc:"Takes @key for the app's own fields."`
+	Message  bool           `json:"message" doc:"Takes \"quoted\" message search."`
+	Rollups  bool           `json:"rollups" doc:"Takes rollup …; otherwise it lists rows."`
+	Count    string         `json:"countUnit,omitempty" doc:"What count counts."`
+	Options  []SourceOption `json:"options,omitempty" doc:"Words written in the filter that change what the source reads: http{include_previews}."`
+	Missing  string         `json:"-"`
 	base     []query.Term
 	preagg   bool
 	rowsOnly string // traces | spans
 }
+
+// SourceOption is a bare word in a source's filter, beside its terms, that
+// brings in events the source leaves out by default (D310), like
+// Elasticsearch's hidden indices that wildcards skip unless asked.
+type SourceOption struct {
+	Name    string     `json:"name"`
+	Doc     string     `json:"doc"`
+	Example string     `json:"example"`
+	field   string     // comparing this field opts in too: http{preview=true}
+	exclude query.Term // what the source leaves out without the option
+}
+
+// option is the source's option named w (any case), or nil.
+func (s *Source) option(w string) *SourceOption {
+	for i := range s.Options {
+		if strings.EqualFold(s.Options[i].Name, w) {
+			return &s.Options[i]
+		}
+	}
+	return nil
+}
+
+// OptIncludePreviews brings requests to static sites' deployment previews into http.
+const OptIncludePreviews = "include_previews"
 
 var scopeLabels = []Field{
 	{Name: "service", Kild: "service", Label: true, Doc: "The service, by name or id. Wildcards match names: service=api-*."},
@@ -46,8 +71,11 @@ var levelField = Field{Name: "level", Kild: "level", Label: true, Values: []stri
 	Doc: "The normalised level. Kild also compares severities: level>=warn."}
 
 var sources = []*Source{
-	{Name: "http", Doc: "Every request the router served, one event each.", Rollups: true, Count: "requests", preagg: true,
+	{Name: "http", Doc: "Every request the router served, one event each. Requests to static sites' deployment previews are left out: http{include_previews} brings them in.", Rollups: true, Count: "requests", preagg: true,
 		base: []query.Term{{Key: "stream", Op: "=", Value: "http"}},
+		Options: []SourceOption{{Name: OptIncludePreviews, Example: "http{include_previews} rollup count by preview",
+			Doc:   "Also read requests to static sites' deployment previews (<deployment>--<site> hosts), which http leaves out so charts, alerts and rollups show real traffic. Filtering on preview brings them in too: http{preview=true} is preview traffic only (Kild).",
+			field: "preview", exclude: query.Term{Attr: true, Key: "preview", Op: "=", Value: "true", Not: true}}},
 		Fields: append(append([]Field{}, scopeLabels...),
 			Field{Name: "method", Kild: "@method", Label: true, Values: []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}, Doc: "The request method."},
 			Field{Name: "host", Kild: "@host", Label: true, Doc: "The domain the request was sent to: host=api.example.com."},
@@ -67,6 +95,7 @@ var sources = []*Source{
 			Field{Name: "trace_id", Kild: "@trace_id", Label: true, Doc: "The request's trace (Kild)."},
 			Field{Name: "route_id", Kild: "@route_id", Label: true, Doc: "The route that matched (Kild)."},
 			Field{Name: "rule_id", Kild: "@rule_id", Label: true, Doc: "The router rule that answered, if any (Kild)."},
+			Field{Name: "preview", Kild: "@preview", Label: true, Values: []string{"true", "false"}, Doc: "true for a request to a static site's deployment preview. http leaves those out unless the filter says include_previews or compares preview: http{preview=true} (Kild)."},
 			levelField,
 			Field{Name: "domain", Kild: "@host", Label: true, Alias: "host", Doc: "Another name for host."},
 			Field{Name: "status", Kild: "@status", Label: true, Numeric: true, Alias: "http_status", Doc: "Kild's name for http_status."},
@@ -195,8 +224,10 @@ var metrics = []Metric{
 	{Name: "invocations_total", Kind: KindCounter, cumulative: true, Unit: "invocations", Doc: "Function invocations."},
 	{Name: "invocation_errors_total", Kind: KindCounter, cumulative: true, Unit: "invocations", Doc: "Failed function invocations."},
 	{Name: "http_invocations_total", Kind: KindCounter, cumulative: true, Unit: "invocations", Doc: "Function invocations by an HTTP request (the rest are schedules and queues)."},
-	{Name: "static_requests_total", Kind: KindCounter, cumulative: true, Unit: "requests", Doc: "Static site requests kild static-serve answered (previews not counted)."},
-	{Name: "static_request_errors_total", Kind: KindCounter, cumulative: true, Unit: "requests", Doc: "Static site requests answered with a 5xx status."},
+	{Name: "static_requests_total", Kind: KindCounter, cumulative: true, Unit: "requests", Doc: "Requests to a static site's live deployment that kild static-serve answered (previews are static_preview_requests_total)."},
+	{Name: "static_request_errors_total", Kind: KindCounter, cumulative: true, Unit: "requests", Doc: "Requests to a static site's live deployment answered with a 5xx status."},
+	{Name: "static_preview_requests_total", Kind: KindCounter, cumulative: true, Unit: "requests", Doc: "Requests to a static site's deployment previews (<deployment>--<site> hosts), counted apart from its live traffic."},
+	{Name: "static_preview_request_errors_total", Kind: KindCounter, cumulative: true, Unit: "requests", Doc: "Requests to a static site's deployment previews answered with a 5xx status."},
 	{Name: PreaggRequests, Kind: KindCounter, delta: true, Unit: "requests", Doc: "Requests per interval, by service, status_class and method (pre-aggregated from http, kept with metrics)."},
 	{Name: "railway.cpu.time", Kind: KindCounter, Unit: "s", Alias: "cpu", perSecond: true, stored: "cpu", Doc: "CPU time (Kild's cpu, in cores, as a counter: | rate gives cores)."},
 	{Name: "railway.memory.usage", Kind: KindUpDown, Unit: "B", Alias: "memory", stored: "memory", Doc: "Memory in use (Kild's memory)."},
@@ -284,6 +315,7 @@ var Examples = []Example{
 	{"When each deployment went live", "metric deployment_revision | max by service"},
 	{"Requests compared to a day ago (Kild)", "(http rollup count) / (http rollup count offset 1d)"},
 	{"Failed traces", "traces{status=error}"},
+	{"Deployment preview traffic (Kild)", "http{preview=true} rollup count by host | rate"},
 }
 
 // Schema describes the language.

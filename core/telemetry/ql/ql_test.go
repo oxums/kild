@@ -213,6 +213,10 @@ func TestErrors(t *testing.T) {
 		{"http{colour=red} rollup count", "E_UNKNOWN_FIELD"},
 		{"http{http_status_class=6xx} rollup count", "E_UNKNOWN_VALUE"},
 		{"http{path>5} rollup count", "E_FILTER_OPERATOR"},
+		{"http{include_previews OR method=GET} rollup count", "E_FILTER_SYNTAX"},
+		{"http{-include_previews} rollup count", "E_FILTER_SYNTAX"},
+		{"http{preview=maybe} rollup count", "E_UNKNOWN_VALUE"},
+		{"http{preview>1} rollup count", "E_FILTER_OPERATOR"},
 		{"metric host_cpu_percent", "E_ADMIN_ONLY"},
 		{"http rollup count |", "E_SYNTAX"},
 		{"http rollup cunt", "E_SYNTAX"},
@@ -297,18 +301,25 @@ func TestPlannerGolden(t *testing.T) {
 		rollups   string // fn(field)@q as alias, comma separated
 		by        string
 	}{
-		{"http rollup count", "project=p1 stream=http", "count() as v", ""},
-		{"http{method=GET} rollup count by http_status_class", "project=p1 stream=http @method=GET", "count() as v", "@status_class"},
-		{"http{http_status>=500} rollup count by service", "project=p1 stream=http @status>=500", "count() as v", "service"},
-		{"http{http_status_class=5xx} rollup count", "project=p1 stream=http (@status>=500 @status<600)", "count() as v", ""},
-		{"http{http_status_class!=2xx} rollup count", "project=p1 stream=http -(@status>=200 @status<300)", "count() as v", ""},
-		{"http{method=GET OR method=HEAD} rollup count", "project=p1 stream=http (@method=GET OR @method=HEAD)", "count() as v", ""},
-		{"http{-path:/health} rollup count", "project=p1 stream=http -@path=*/health*", "count() as v", ""},
-		{"http{path=/api/*} rollup count", "project=p1 stream=http @path=/api/*", "count() as v", ""},
-		{"http{total_duration>2s} rollup count", "project=p1 stream=http @duration_ms>2000", "count() as v", ""},
-		{"http rollup avg(total_duration) by method", "project=p1 stream=http", "avg(@duration_ms) as v", "@method"},
-		{"http rollup histogram(total_duration) | p95", "project=p1 stream=http", "quantile(@duration_ms)@0.95 as v", ""},
-		{"http rollup count_distinct(src_ip)", "project=p1 stream=http", "count_distinct(@remote_addr) as v", ""},
+		{"http rollup count", "project=p1 stream=http -@preview=true", "count() as v", ""},
+		{"http{method=GET} rollup count by http_status_class", "project=p1 stream=http -@preview=true @method=GET", "count() as v", "@status_class"},
+		{"http{http_status>=500} rollup count by service", "project=p1 stream=http -@preview=true @status>=500", "count() as v", "service"},
+		{"http{http_status_class=5xx} rollup count", "project=p1 stream=http -@preview=true (@status>=500 @status<600)", "count() as v", ""},
+		{"http{http_status_class!=2xx} rollup count", "project=p1 stream=http -@preview=true -(@status>=200 @status<300)", "count() as v", ""},
+		{"http{method=GET OR method=HEAD} rollup count", "project=p1 stream=http -@preview=true (@method=GET OR @method=HEAD)", "count() as v", ""},
+		{"http{-path:/health} rollup count", "project=p1 stream=http -@preview=true -@path=*/health*", "count() as v", ""},
+		{"http{path=/api/*} rollup count", "project=p1 stream=http -@preview=true @path=/api/*", "count() as v", ""},
+		{"http{total_duration>2s} rollup count", "project=p1 stream=http -@preview=true @duration_ms>2000", "count() as v", ""},
+		{"http rollup avg(total_duration) by method", "project=p1 stream=http -@preview=true", "avg(@duration_ms) as v", "@method"},
+		{"http rollup histogram(total_duration) | p95", "project=p1 stream=http -@preview=true", "quantile(@duration_ms)@0.95 as v", ""},
+		{"http rollup count_distinct(src_ip)", "project=p1 stream=http -@preview=true", "count_distinct(@remote_addr) as v", ""},
+		{"http{include_previews} rollup count", "project=p1 stream=http", "count() as v", ""},
+		{"http{include_previews method=GET} rollup count by preview", "project=p1 stream=http @method=GET", "count() as v", "@preview"},
+		{"http(method=GET Include_Previews) rollup count", "project=p1 stream=http @method=GET", "count() as v", ""},
+		{"http{preview=true} rollup count by host", "project=p1 stream=http @preview=true", "count() as v", "@host"},
+		{"http{preview=false} rollup count", "project=p1 stream=http -@preview=true", "count() as v", ""},
+		{"http{preview!=true} rollup count", "project=p1 stream=http -@preview=true", "count() as v", ""},
+		{"http{-preview=true OR method=GET} rollup count", "project=p1 stream=http (-@preview=true OR @method=GET)", "count() as v", ""},
 		{"logs{level=error} rollup count by service", "project=p1 stream!=http stream!=build level=error", "count() as v", "service"},
 		{"logs{\"connection refused\"} rollup count", "project=p1 stream!=http stream!=build \"connection refused\"", "count() as v", ""},
 		{"logs rollup count by @error.code", "project=p1 stream!=http stream!=build", "count() as v", "@error.code"},
@@ -497,8 +508,52 @@ func TestRows(t *testing.T) {
 	if row.Fields["http_status"] != "503" || row.Fields["total_duration"] != "12" || row.Fields["http_status_class"] != "5xx" {
 		t.Errorf("fields %+v", row.Fields)
 	}
-	if !strings.Contains(f.logs[0].Query, "@status>=500") {
+	if !strings.Contains(f.logs[0].Query, "@status>=500") || !strings.Contains(f.logs[0].Query, "-@preview=true") {
 		t.Errorf("filter %q", f.logs[0].Query)
+	}
+}
+
+// Preview requests (D310): left out of http unless asked; old records,
+// which have no preview attribute, are live traffic.
+func TestPreviewOption(t *testing.T) {
+	live := query.Record{Get: func(attr bool, k string) string { return map[string]string{"stream": "http", "project": "p1"}[k] }}
+	prev := query.Record{Get: func(attr bool, k string) string {
+		if attr {
+			return map[string]string{"preview": "true"}[k]
+		}
+		return map[string]string{"stream": "http", "project": "p1"}[k]
+	}}
+	for q, want := range map[string][2]bool{ // matches live, preview
+		"http":                                 {true, false},
+		"http{include_previews}":               {true, true},
+		"http{preview=true}":                   {false, true},
+		"http{preview=false}":                  {true, false},
+		"http{include_previews -preview=true}": {true, false},
+	} {
+		f := &fakeStore{}
+		run(t, f, opts(), q, time.Hour)
+		flt, err := query.Parse(f.logs[0].Query)
+		if err != nil {
+			t.Fatalf("%q: %v", q, err)
+		}
+		if got := [2]bool{flt.Match(live), flt.Match(prev)}; got != want {
+			t.Errorf("%q (%s): matches live, preview %v, want %v", q, f.logs[0].Query, got, want)
+		}
+	}
+	// only a search would be left: no expensive-filter warning for the option alone
+	res := run(t, &fakeStore{onStats: constant(1)}, opts(), "http{include_previews} rollup count", time.Hour)
+	if hasCode(res.Warnings, "W_EXPENSIVE_FILTER") {
+		t.Errorf("warnings %+v", res.Warnings)
+	}
+	// logs has no options: the word stays a message search
+	f := &fakeStore{}
+	run(t, f, opts(), "logs{include_previews}", time.Hour)
+	if !strings.Contains(f.logs[0].Query, `"include_previews"`) {
+		t.Errorf("logs filter %q", f.logs[0].Query)
+	}
+	s := sourceByName("http")
+	if s.option("include_previews") == nil || s.field("preview") == nil || !strings.Contains(s.Doc, "include_previews") {
+		t.Error("the schema does not describe the option")
 	}
 }
 
@@ -574,10 +629,13 @@ func TestPreaggregated(t *testing.T) {
 	cases := []struct {
 		q, query, by string
 	}{
-		{"http rollup count by http_status_class", `"kild_http_requests" project=p1`, "status_class"},
-		{"http{http_status>=500} rollup count", `"kild_http_requests" project=p1 status_class!=other status_class!=1xx status_class!=2xx status_class!=3xx status_class!=4xx`, ""},
-		{"http{http_status_class!=2xx method=GET} rollup count by service", `"kild_http_requests" project=p1 status_class!=2xx method=GET`, "service"},
-		{"http rollup histogram(total_duration) | p95", `"kild_http_duration_ms_bucket" project=p1`, "vmrange"},
+		{"http rollup count by http_status_class", `"kild_http_requests" project=p1 preview!=true`, "status_class"},
+		{"http{http_status>=500} rollup count", `"kild_http_requests" project=p1 preview!=true status_class!=other status_class!=1xx status_class!=2xx status_class!=3xx status_class!=4xx`, ""},
+		{"http{http_status_class!=2xx method=GET} rollup count by service", `"kild_http_requests" project=p1 preview!=true status_class!=2xx method=GET`, "service"},
+		{"http rollup histogram(total_duration) | p95", `"kild_http_duration_ms_bucket" project=p1 preview!=true`, "vmrange"},
+		{"http{include_previews} rollup count by preview", `"kild_http_requests" project=p1`, "preview"},
+		{"http{preview=true} rollup histogram(total_duration) | p95", `"kild_http_duration_ms_bucket" project=p1 preview=true`, "vmrange"},
+		{"http{preview=false method=GET} rollup count", `"kild_http_requests" project=p1 preview!=true method=GET`, ""},
 	}
 	for _, c := range cases {
 		f := &fakeStore{onMet: met, onStats: constant(1)}

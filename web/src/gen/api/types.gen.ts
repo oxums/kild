@@ -11715,6 +11715,10 @@ export type QlSource = {
     message: boolean;
     name: string;
     /**
+     * Words written in the filter that change what the source reads: http{include_previews}.
+     */
+    options?: Array<SourceOption> | null;
+    /**
      * Takes rollup …; otherwise it lists rows.
      */
     rollups: boolean;
@@ -14646,6 +14650,14 @@ export type Series = {
     invocations?: Array<number> | null;
     mem: Array<number> | null;
     /**
+     * Static sites: preview requests answered with a 5xx status in each step.
+     */
+    previewRequestErrors?: Array<number> | null;
+    /**
+     * Static sites: requests to the site's deployment previews in each step (not in requests).
+     */
+    previewRequests?: Array<number> | null;
+    /**
      * Static sites: requests answered with a 5xx status in each step.
      */
     requestErrors?: Array<number> | null;
@@ -15163,6 +15175,12 @@ export type SocketStats = {
      * The subprotocol the function picked.
      */
     protocol?: string;
+};
+
+export type SourceOption = {
+    doc: string;
+    example: string;
+    name: string;
 };
 
 export type SourceView = {
@@ -15984,6 +16002,17 @@ export type TeamUser = {
     name: string;
     personalWorkspaceId?: string;
     role: 'owner' | 'admin' | 'user';
+};
+
+export type TeamUserOwned = {
+    /**
+     * Own AI provider keys (one per provider).
+     */
+    aiKeys: number;
+    /**
+     * Personal git credentials (one per host).
+     */
+    gitCredentials: number;
 };
 
 export type Telemetry = {
@@ -39489,6 +39518,14 @@ export type DeleteTeamUserData = {
          * Must be the user's email: their account, sessions, tokens and memberships are deleted.
          */
         confirm?: string;
+        /**
+         * Keep their personal git credentials (sealed) instead of deleting them with the account.
+         */
+        keepGitCredentials?: boolean;
+        /**
+         * Keep their own AI provider keys (sealed) instead of deleting them with the account.
+         */
+        keepAiKeys?: boolean;
     };
     url: '/v1/team/users/{id}';
 };
@@ -39537,6 +39574,33 @@ export type UpdateTeamUserResponses = {
 };
 
 export type UpdateTeamUserResponse = UpdateTeamUserResponses[keyof UpdateTeamUserResponses];
+
+export type GetTeamUserOwnedData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/team/users/{id}/owned';
+};
+
+export type GetTeamUserOwnedErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetTeamUserOwnedError = GetTeamUserOwnedErrors[keyof GetTeamUserOwnedErrors];
+
+export type GetTeamUserOwnedResponses = {
+    /**
+     * OK
+     */
+    200: TeamUserOwned;
+};
+
+export type GetTeamUserOwnedResponse = GetTeamUserOwnedResponses[keyof GetTeamUserOwnedResponses];
 
 export type GetTelemetryQuerySchemaData = {
     body?: never;

@@ -486,6 +486,8 @@ export function complete(c: CompletionContext, schema: QlSchema | undefined, opt
     case "field":
       items = c.source === "metric" ? metricLabels() : (src?.fields ?? []).map(fieldItem);
       if (src?.custom) items.push(custom);
+      // a source's options (http{include_previews}, D310): a bare word beside the terms
+      for (const o of src?.options ?? []) items.push({ label: o.name, kind: "keyword", insert: `${o.name} `, detail: o.doc, signature: `${src!.name}{${o.name} …}`, doc: o.doc, example: o.example });
       if (c.source !== "metric") items.push({ label: "OR", kind: "keyword", insert: "OR ", detail: "Either side may match", signature: "term OR term", doc: "Either side may match. Terms side by side all have to match.", example: "logs{level=error OR level=fatal}" });
       break;
     case "op": {

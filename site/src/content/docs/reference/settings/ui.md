@@ -3250,6 +3250,19 @@ A deployment stopped by hand until Resume.
 | Scopes | instance, user |
 | Environment | `KILD_UI_COLOR_PAUSED` |
 
+### `ui.color.preview_requests`
+
+**Preview requests** · _visible to the dashboard_
+
+Requests to a static site's deployment previews, on its Metrics tab.
+
+| | |
+|---|---|
+| Type | `color` |
+| Default | `"#b197fc"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_COLOR_PREVIEW_REQUESTS` |
+
 ### `ui.color.queued`
 
 **Queued** · _visible to the dashboard_

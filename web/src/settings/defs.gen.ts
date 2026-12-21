@@ -200,6 +200,7 @@ export interface SettingValues {
   "ui.color.old": string;
   "ui.color.pageviews": string;
   "ui.color.paused": string;
+  "ui.color.preview_requests": string;
   "ui.color.queued": string;
   "ui.color.ram": string;
   "ui.color.requests": string;
@@ -3531,6 +3532,18 @@ export const settingDefs: readonly SettingDef[] = [
     "default": "#f5c451",
     "title": "Paused",
     "description": "A deployment stopped by hand until Resume.",
+    "group": "ui.color",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.color.preview_requests",
+    "kind": "color",
+    "default": "#b197fc",
+    "title": "Preview requests",
+    "description": "Requests to a static site's deployment previews, on its Metrics tab.",
     "group": "ui.color",
     "scopes": [
       "user"

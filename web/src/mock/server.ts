@@ -1117,7 +1117,7 @@ export class MockServer implements MockHub {
   }
 
   /** Series for the Metrics tab over `range` ("5m", "1h", "24h", "7d"…). */
-  metrics(rid: string, range: string): { t: number[]; cpu: number[]; mem: number[]; rx: number[]; tx: number[]; invocations?: number[]; invocationErrors?: number[]; requests?: number[]; requestErrors?: number[] } {
+  metrics(rid: string, range: string): { t: number[]; cpu: number[]; mem: number[]; rx: number[]; tx: number[]; invocations?: number[]; invocationErrors?: number[]; requests?: number[]; requestErrors?: number[]; previewRequests?: number[]; previewRequestErrors?: number[] } {
     const { envId, resource } = this.findResource(rid);
     const span = parseRange(range);
     const h = this.ensureHistory(envId);
@@ -1146,7 +1146,9 @@ export class MockServer implements MockHub {
     if (resource.kind === "static") {
       // Demo static traffic (D307, counted by kild static-serve): requests follow the CPU model, a 5xx now and then.
       const requests = out.cpu.map((c) => demoCalls(c).requestsPerSec);
-      return { ...out, requests, requestErrors: requests.map((n, i) => (i % 23 === 0 ? Math.min(n, 1) : 0)) };
+      // and a reviewer opening a deployment preview now and then (D310), counted apart
+      const previewRequests = out.t.map((_, i) => (i % 40 < 6 ? 2 + (i % 3) : 0));
+      return { ...out, requests, requestErrors: requests.map((n, i) => (i % 23 === 0 ? Math.min(n, 1) : 0)), previewRequests, previewRequestErrors: previewRequests.map(() => 0) };
     }
     if (resource.kind !== "function") return out;
     // Demo invocations: a steady trickle that follows the CPU, a failure now and then.

@@ -633,7 +633,9 @@ func (s *Server) startStatic(ctx context.Context) {
 
 // storeStaticCounts writes every static site's request totals to the
 // telemetry store each telemetry.metrics.store_interval, as counters
-// (static_requests_total, static_request_errors_total for 5xx), like
+// (static_requests_total, static_request_errors_total for 5xx, and the same
+// two for deployment previews: static_preview_requests_total,
+// static_preview_request_errors_total, D310), like
 // functions' invocation counts: the resource metrics answer turns them into
 // requests per step. The totals only grow while the core runs (core/static
 // Collector folds kild static-serve's restarts in); a core restart starts
@@ -657,7 +659,9 @@ func (s *Server) storeStaticCounts(ctx context.Context) {
 			}
 			labels := map[string]string{telemetry.KeyService: resID, telemetry.KeyEnvironment: envID, telemetry.KeyProject: s.projectOf(ctx, envID)}
 			s.obs.pipe.Metrics(&telemetryv1.MetricPoint{Name: "static_requests_total", Labels: labels, TimeMs: now, Value: float64(sr.Totals[static.ClassAll])},
-				&telemetryv1.MetricPoint{Name: "static_request_errors_total", Labels: labels, TimeMs: now, Value: float64(sr.Totals[static.Class5xx])})
+				&telemetryv1.MetricPoint{Name: "static_request_errors_total", Labels: labels, TimeMs: now, Value: float64(sr.Totals[static.Class5xx])},
+				&telemetryv1.MetricPoint{Name: "static_preview_requests_total", Labels: labels, TimeMs: now, Value: float64(sr.Totals[static.Preview+static.ClassAll])},
+				&telemetryv1.MetricPoint{Name: "static_preview_request_errors_total", Labels: labels, TimeMs: now, Value: float64(sr.Totals[static.Preview+static.Class5xx])})
 		}
 	}
 }

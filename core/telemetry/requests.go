@@ -17,6 +17,8 @@ import (
 const (
 	MetricRequests = "kild_http_requests"           // {project, environment, service, status_class, method}: requests in the interval
 	MetricDuration = "kild_http_duration_ms_bucket" // {project, environment, service, status_class, vmrange}: requests whose total duration fell in "lo...hi" ms
+	// Both also carry preview="true" on requests to a deployment preview (D310), and no
+	// preview label otherwise, so series written before it read as live traffic.
 )
 
 var (
@@ -38,7 +40,10 @@ func RequestMetricsOn(cfg *config.Resolver) bool { return setReqEnabled.Get(cfg,
 // odd clients cannot grow the label set.
 var requestMethods = map[string]bool{"GET": true, "HEAD": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "OPTIONS": true, "CONNECT": true, "TRACE": true}
 
-type reqKey struct{ project, environment, service, class, extra string }
+type reqKey struct {
+	project, environment, service, class, extra string
+	preview                                     bool
+}
 
 type reqWindow struct {
 	counts map[reqKey]float64 // extra: method
@@ -114,7 +119,8 @@ func (p *Pipeline) observe(r *telemetryv1.LogRecord) {
 		w = &reqWindow{counts: map[reqKey]float64{}, hist: map[reqKey]float64{}}
 		rq.windows[start] = w
 	}
-	k := reqKey{project: r.Labels[KeyProject], environment: r.Labels[KeyEnvironment], service: r.Labels[KeyService], class: statusClass(r.Attributes["status"])}
+	k := reqKey{project: r.Labels[KeyProject], environment: r.Labels[KeyEnvironment], service: r.Labels[KeyService], class: statusClass(r.Attributes["status"]),
+		preview: r.Attributes[AttrPreview] == "true"}
 	m := strings.ToUpper(r.Attributes["method"])
 	if !requestMethods[m] {
 		m = "other"
@@ -155,6 +161,9 @@ func (p *Pipeline) closedRequests(final bool) []*telemetryv1.MetricPoint {
 			}
 			if k.environment != "" {
 				lb[KeyEnvironment] = k.environment
+			}
+			if k.preview {
+				lb[AttrPreview] = "true"
 			}
 			out = append(out, &telemetryv1.MetricPoint{Name: name, Labels: lb, TimeMs: end, Value: v})
 		}

@@ -266,7 +266,8 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 	}
 	// Dev/test switches for the fake backend (namespaced: real backends ignore fake/*).
 	if cfg.SimulateCrash {
-		spec.RuntimeHints["fake/exitAfter"], spec.RuntimeHints["fake/exitCode"] = "1ms", "1"
+		// 0s: it exits as it starts. With 1ms it ran for a millisecond, and a readiness poll landing there made the deploy active.
+		spec.RuntimeHints["fake/exitAfter"], spec.RuntimeHints["fake/exitCode"] = "0s", "1"
 		spec.RuntimeHints["fake/lastWords"] = "Error: simulated crash (simulateCrash is on in this service's settings)"
 	}
 	if cfg.SimulateBuildFailure && d.RollbackOf == "" {

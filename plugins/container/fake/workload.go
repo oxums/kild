@@ -44,11 +44,12 @@ func (w *workload) hintDuration(name string) time.Duration {
 }
 
 // exitAt is when the workload ends by itself (exitAfter / oomAfter hints), or 0.
+// exitAfter=0s exits the moment it would run, so it is never seen running.
 func (w *workload) exitAt() (int64, bool) {
 	if d := w.hintDuration("oomAfter"); d > 0 {
 		return w.runningAt() + d.Milliseconds(), true
 	}
-	if d := w.hintDuration("exitAfter"); d > 0 {
+	if d, err := time.ParseDuration(w.hint("exitAfter")); err == nil && d >= 0 {
 		return w.runningAt() + d.Milliseconds(), false
 	}
 	return 0, false

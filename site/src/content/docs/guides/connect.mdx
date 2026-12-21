@@ -1,20 +1,22 @@
 ---
 title: kild connect
-description: Reach an environment's databases and services from your own computer, as local ports with no admin rights, or join its network over WireGuard. Each device is listed and can be revoked at once.
+description: Reach an environment's databases and services from your own computer, as local ports with no admin rights (over SSH, or over the dashboard's own HTTPS address), or join its network over WireGuard. Each device is listed and can be revoked at once.
 sidebar:
   order: 17
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-`kild connect` puts an environment's services on your computer, so a local database client, a test script or your app in development can reach them as if it ran inside. It has two modes:
+`kild connect` puts an environment's services on your computer, so a local database client, a test script or your app in development can reach them as if it ran inside. It has three modes:
 
-| | Ports (the default) | Tunnel |
-|---|---|---|
-| What you get | Each service and database on `127.0.0.1` | The environment's whole network, its addresses and `.internal` names |
-| Needs | Nothing: no admin rights, no extra software | Linux or macOS, `wireguard-tools`, sudo |
-| Goes through | The SSH gateway (TCP) | WireGuard (UDP) |
-| Windows | Yes | Not yet: use ports mode |
+| | Ports (the default) | HTTP | Tunnel |
+|---|---|---|---|
+| What you get | Each service and database on `127.0.0.1` | The same, plus a local proxy that reaches every `.internal` name | The environment's whole network, its addresses and `.internal` names |
+| Needs | Nothing: no admin rights, no extra software | Nothing | Linux or macOS, `wireguard-tools`, sudo |
+| Goes through | The SSH gateway's port (TCP) | The address you open the dashboard at (HTTPS, port 443), corporate proxies included | WireGuard (UDP) |
+| Windows | Yes | Yes | Not yet: use ports or http mode |
+
+New environments allow ports and http mode; tunnel mode is turned on per environment.
 
 ## Turn it on for an environment
 
@@ -22,8 +24,10 @@ Every environment starts with `kild connect` off. In the environment's **Setting
 
 ```sh
 kild config set connect.environment.enabled true --scope environment --id <environment id>
-kild config set connect.environment.modes ports --scope environment --id <environment id>
+kild config set connect.environment.modes ports+http --scope environment --id <environment id>
 ```
+
+`connect.environment.modes` is one mode or several joined with `+`: `ports`, `http`, `tunnel`, `ports+http`, `tunnel+http`, `both` (ports and tunnel) or `all`. In the settings they are three toggles.
 
 Connecting needs the right to edit the environment. A protected environment (production) follows its protection exactly as the SSH gateway does: only those allowed to change it can connect.
 
@@ -52,6 +56,39 @@ kild connect production --as api
 
 starts a shell with the `api` service's variables, its `.internal` addresses pointed at the local ports. Sealed variables stay sealed: they are never sent to your computer.
 
+## HTTP mode
+
+```sh
+kild connect production --mode http
+```
+
+is ports mode carried over the address you open the dashboard at, so it works where only the web gets out: a hotel or office network that allows port 443 and nothing else, or a company network that only lets traffic through its HTTP proxy. It needs no SSH port, no UDP and no admin rights. The local ports, `-s`, `--to`, `--as`, reconnecting and the device list work exactly as in ports mode.
+
+- **Corporate proxies.** kild uses `HTTPS_PROXY` (and `ALL_PROXY`) as set in the shell it runs in. The proxy must allow WebSockets to Kild's address; the dashboard's live updates need the same.
+- **Encrypted twice.** The connection is SSH inside HTTPS, and kild checks the gateway's own key, so a proxy that inspects HTTPS still cannot read or change it.
+- **Idle proxies.** kild sends a keepalive every `connect.http.keepalive` (20 s), well under the idle timeouts of Cloudflare (100 s) and nginx (60 s). Lower it if something on your path closes idle connections sooner.
+
+### The local proxy: `.internal` names without root
+
+HTTP mode also runs a local proxy on `127.0.0.1:1080` (or the next free port; `--proxy-port` picks one, `--proxy-port 0` turns it off). It speaks HTTP (`CONNECT` too) and SOCKS5 on one port, and sends every `.internal` name and the services' short names into the environment. Everything else goes out directly from your computer, so you can leave it set.
+
+In another shell, point programs at it:
+
+```sh
+eval "$(kild connect env)"                    # bash, zsh
+kild connect env --shell fish | source        # fish
+kild connect env | Invoke-Expression          # PowerShell
+curl http://web.internal:3000
+```
+
+`kild connect env` prints `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` (`socks5h`, so names resolve inside) and `NO_PROXY` for the running session (the newest, or `kild connect env staging`). For a browser, set its proxy auto-config address to `http://127.0.0.1:1080/proxy.pac`: only `.internal` names use the proxy.
+
+Programs that ignore proxy settings, such as `psql` and most database clients, use the local ports instead (`postgres://127.0.0.1:5432`), which always work.
+
+<Aside>
+kild does not edit `/etc/hosts`: that needs admin rights, and every service would need its own loopback address. Use the proxy, the local ports, or tunnel mode.
+</Aside>
+
 ## Tunnel mode
 
 ```sh
@@ -63,7 +100,7 @@ joins the environment's network over WireGuard. Every address and `.internal` na
 - **Your key stays with you.** kild makes the device's private key on your computer and sends only the public key.
 - **Before anything changes**, kild checks that no network your computer is on overlaps the environment's, and stops if one does (traffic would go to the wrong place).
 - **Names**: only `.internal` goes to the environment's resolver (systemd-resolved on Linux, `/etc/resolver` on macOS); everything else resolves as before.
-- **No answer** within `connect.handshake.timeout` usually means the network blocks UDP. kild brings the tunnel down and suggests ports mode, which uses the SSH gateway's TCP port.
+- **No answer** within `connect.handshake.timeout` usually means the network blocks UDP. kild brings the tunnel down and suggests ports mode, which uses the SSH gateway's TCP port, or http mode, which uses only HTTPS.
 
 The server needs WireGuard too: Linux 5.6 or later (or `wireguard-dkms`) and `wireguard-tools` on the node, and the UDP port `connect.wireguard.port` (51820, plus one per further environment) open in its firewall. If clients reach the node under another name than Kild's own address, set `connect.wireguard.host`.
 
@@ -71,7 +108,7 @@ The server needs WireGuard too: Linux 5.6 or later (or `wireguard-dkms`) and `wi
 
 Each computer is one device, named after its host name (`--device` to change it). Connecting again from the same device replaces its earlier session; two computers are two devices. A device's session ends after `connect.peer.ttl` (12 hours); connect again to continue.
 
-The environment's **kild connect** settings list the devices: who, which system, since when, last seen and traffic. **Revoke** is in each row and its right-click menu. It asks first, then cuts the device off at once, and the `kild connect` on that computer says who revoked it. From a terminal:
+The environment's **kild connect** settings list the devices: who, which mode (Ports, HTTP or Tunnel), which system, since when, last seen and traffic. **Revoke** is in each row and its right-click menu. It asks first, then cuts the device off at once, and the `kild connect` on that computer says who revoked it. From a terminal:
 
 ```sh
 kild connect devices production
@@ -90,12 +127,15 @@ If `kild connect` was killed (a crash, a closed laptop lid with no battery), its
 |---|---|---|
 | `flags.connect` | on | The feature for the whole server |
 | `connect.environment.enabled` | off | Per environment: allow `kild connect` |
-| `connect.environment.modes` | both | Per environment: ports, tunnel or both |
+| `connect.environment.modes` | all | Per environment: which modes, joined with `+` (`both`, `all` too) |
+| `connect.http.keepalive` | 20s | HTTP mode: how often the CLI keeps its WebSocket alive |
+| `connect.http.proxy_port` | 1080 | HTTP mode: the local proxy's port (0: none) |
+| `sshgw.forward.max_open` | 512 | Forwarded connections one device may hold open at once |
 | `connect.peer.ttl` | 12h | How long a device's session lasts |
 | `connect.local.bind` | 127.0.0.1 | The address local ports listen on |
 | `connect.reconnect.max_backoff` | 30s | The longest wait between reconnects |
 | `connect.heartbeat.interval` | 30s | How often the CLI reports in |
-| `connect.handshake.timeout` | 15s | How long tunnel mode waits for the node |
+| `connect.handshake.timeout` | 15s | How long tunnel mode waits for the node; in http mode, how long the local proxy waits for a program |
 | `connect.sweep.interval` | 30s | How often the server syncs tunnels and removes expired devices |
 | `connect.wireguard.port` | 51820 | The first environment's UDP port |
 | `connect.wireguard.host` | Kild's address | The host clients reach the node at |
@@ -107,10 +147,17 @@ If `kild connect` was killed (a crash, a closed laptop lid with no battery), its
 | Message | Why | Fix |
 |---|---|---|
 | kild connect is off for this environment | The environment's switch is off | `kild config set connect.environment.enabled true --scope environment --id <environment id>` |
-| The SSH gateway is off | Ports mode runs through it | `kild config set sshgw.enabled true`, then restart Kild, or use `--mode tunnel` |
+| The SSH gateway is off | Ports mode runs through its port | `kild config set sshgw.enabled true`, then restart Kild, or use `--mode http` |
+| http mode is off for this environment | `connect.environment.modes` does not include it | The message names the value to set, e.g. `kild config set connect.environment.modes ports+http --scope environment --id <environment id>` |
+| The WebSocket to kild.example.com was refused | A company proxy blocks WebSockets, or the router in front of Kild does not pass `Upgrade` | Ask for WebSockets to Kild's address; nginx needs `proxy_http_version 1.1` and the `Upgrade`/`Connection` headers. Or use ports mode |
+| Your HTTP proxy refused the connection | `HTTPS_PROXY` points at a proxy that said no | Check `HTTPS_PROXY`, or unset it to connect directly |
+| kild.example.com has no http mode | The server is older than the CLI | Update Kild, or use ports mode |
+| Local port 1080 is taken (with `--proxy-port`) | Another program listens on it | The message names a free one: `--proxy-port 1082` |
+| No kild connect proxy is running | `kild connect env` found no running http-mode session | Start `kild connect <environment> --mode http` in another terminal first |
+| This connection has 512 forwarded connections open | `sshgw.forward.max_open` | Close some, or an admin raises it |
 | Port forwarding is off | `sshgw.forward.enabled` is off for the environment | `kild config set sshgw.forward.enabled true` |
 | Local port 5432 is taken | Another program listens on it | The message names the next free port: `-s db:5433:5432` |
 | Tunnel mode needs wg-quick | `wireguard-tools` is not installed | `sudo apt install wireguard-tools` or `brew install wireguard-tools` |
 | This computer's network overlaps the environment's | Your network uses the same addresses | Use ports mode, or ask an admin to change `connect.pool.base` |
-| The tunnel got no answer | UDP is blocked on this network | Use ports mode: `kild connect <environment>` |
+| The tunnel got no answer | UDP is blocked on this network | Use http mode: `kild connect <environment> --mode http` |
 | No more tunnel addresses | Every address in the pool is used | Revoke unused devices, or lower `connect.pool.prefix` |

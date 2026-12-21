@@ -1,7 +1,7 @@
 // Mock kild connect (?mock=1, D211): production has four devices (your laptop
 // in tunnel mode and live now, your desktop in ports mode gone quiet, Grace's
-// laptop in tunnel mode never seen yet, Grace's ports-mode laptop live with
-// traffic), so the live dot, "47m ago", "Not yet", addresses, keys and Revoke
+// laptop in tunnel mode never seen yet, Grace's http-mode laptop live with
+// traffic, D312), so the live dot, "47m ago", "Not yet", addresses, keys and Revoke
 // all show; staging has a gateway that cannot listen (the ports warning); the
 // side-quest environment has no devices (the empty state). The switch, the
 // modes and the gateway settings come from the settings store; devices live in
@@ -80,7 +80,7 @@ export function mockConnect(now: () => number = Date.now) {
       {
         live: true,
         rate: [900, 12_000],
-        peer: { ...base, id: `cpr_${envId}_4`, userId: GRACE.id, userName: GRACE.name, device: "grace-air", system: "darwin/arm64", mode: "ports", createdAt: at(5 * HOUR), expiresAt: at(5 * HOUR - ttl()), rxBytes: 1_250_000, txBytes: 27_800_000 },
+        peer: { ...base, id: `cpr_${envId}_4`, userId: GRACE.id, userName: GRACE.name, device: "grace-air", system: "darwin/arm64", mode: "http", createdAt: at(5 * HOUR), expiresAt: at(5 * HOUR - ttl()), rxBytes: 1_250_000, txBytes: 27_800_000 },
       },
     ];
     if (list.some((d) => d.peer.mode === "tunnel")) tunnels.add(envId);
@@ -109,7 +109,7 @@ export function mockConnect(now: () => number = Date.now) {
   };
 
   const gateway = (envId: string): string | undefined => {
-    if (!setting("sshgw.enabled", true)) return "Ports mode runs through it. An admin turns it on with kild config set sshgw.enabled true (then restart Kild), or use --mode tunnel.";
+    if (!setting("sshgw.enabled", true)) return "Ports mode runs through it. An admin turns it on with kild config set sshgw.enabled true (then restart Kild), or use --mode http (the dashboard's own address) or --mode tunnel.";
     const fixed = ENVS[envId]?.gateway;
     if (fixed) return fixed;
     if (!setting("sshgw.forward.enabled", true))
@@ -127,7 +127,7 @@ export function mockConnect(now: () => number = Date.now) {
         available: true,
         // The server's default is off; the demo starts on so every part of the card shows. A value set in the store wins.
         enabled: setting(SETTING_ENABLED, true),
-        modes: setting<ConnectModes>(SETTING_MODES, "both"),
+        modes: setting<ConnectModes>(SETTING_MODES, "all"),
         gateway: gateway(envId),
         tunnel: tunnels.has(envId) ? `${host}:${setting("connect.wireguard.port", 51820) + (env?.index ?? 0)}` : undefined,
         command: `kild connect ${env?.name ?? envId} --project ${env?.project ?? "example-project"}`,

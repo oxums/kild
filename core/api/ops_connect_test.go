@@ -122,7 +122,8 @@ func TestConnectAPI(t *testing.T) {
 	}
 	owner.ok("POST", "/v1/connect/peers/"+s.Peer.ID+"/heartbeat", map[string]any{"rxBytes": 4, "txBytes": 4}, nil)
 
-	// Tunnel mode on the fake network component.
+	// Tunnel mode on the fake network component (off by default since http mode, D312).
+	owner.ok("PUT", "/v1/config/environment/connect.environment.modes?id="+env, map[string]any{"value": "all"}, nil)
 	pub := wgPub(t)
 	var tun struct {
 		Address, PublicKey, Endpoint, DNS, Domain string

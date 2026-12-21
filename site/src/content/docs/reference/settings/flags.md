@@ -39,7 +39,7 @@ Run Kild from Discord and Slack: /kild status, deploy, rollback, logs, approve a
 
 **kild connect** · _visible to the dashboard_
 
-Join an environment's network from a laptop: its services as local ports over the SSH gateway, or a WireGuard tunnel.
+Join an environment's network from a laptop: its services as local ports over the SSH gateway or over the dashboard's own HTTPS address, or a WireGuard tunnel.
 
 | | |
 |---|---|

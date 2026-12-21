@@ -113,6 +113,6 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Webhook inspector](/reference/api/webhook-inspector/) | 12 |
 | [Webhooks](/reference/api/webhooks/) | 16 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
-| [kild connect](/reference/api/kild-connect/) | 6 |
+| [kild connect](/reference/api/kild-connect/) | 7 |
 
-729 operations in all.
+730 operations in all.

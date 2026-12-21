@@ -35,7 +35,10 @@ import (
 // scoped to this environment and the services to forward; the CLI listens
 // on 127.0.0.1 and dials each by its .internal name through the gateway.
 // Tunnel mode: POST peers records the laptop's WireGuard public key and
-// answers its address, the node's key and endpoint. Edit rights on the
+// answers its address, the node's key and endpoint. HTTP mode (D312) is
+// ports mode with the SSH connection carried in a WebSocket on this origin
+// (GET /v1/connect/peers/{id}/stream, ops_connect_stream.go), for networks
+// that only let the web through. Edit rights on the
 // environment (a protected one needs its grant); everything is audited.
 // Live: connect.updated on env.<id>.
 
@@ -73,6 +76,7 @@ type ConnectSession struct {
 	Gateway     ConnectGateway       `json:"gateway"`
 	Forwards    []ConnectForward     `json:"forwards"`
 	Unavailable []ConnectUnavailable `json:"unavailable"`
+	Stream      string               `json:"stream,omitempty" doc:"HTTP mode: the WebSocket path that carries the SSH connection, on this server's own address (send the token as Authorization: Bearer). Empty in ports mode."`
 	ConnectClient
 }
 
@@ -82,6 +86,8 @@ type ConnectClient struct {
 	HeartbeatSeconds int    `json:"heartbeatSeconds" doc:"connect.heartbeat.interval"`
 	MaxBackoffSecs   int    `json:"maxBackoffSeconds" doc:"connect.reconnect.max_backoff"`
 	HandshakeSeconds int    `json:"handshakeSeconds" doc:"connect.handshake.timeout"`
+	KeepaliveSeconds int    `json:"keepaliveSeconds" doc:"connect.http.keepalive"`
+	ProxyPort        int    `json:"proxyPort" doc:"connect.http.proxy_port (0: no local proxy)"`
 }
 
 // ConnectTunnel is a tunnel-mode device's configuration.
@@ -106,7 +112,7 @@ type ConnectPeerView struct {
 type ConnectInfo struct {
 	Available bool              `json:"available" doc:"The flag is on (flags.connect)."`
 	Enabled   bool              `json:"enabled" doc:"connect.environment.enabled for this environment."`
-	Modes     string            `json:"modes" enum:"ports,tunnel,both"`
+	Modes     string            `json:"modes" enum:"ports+http,ports,http,tunnel,tunnel+http,both,all" doc:"connect.environment.modes: modes joined with +; both is ports+tunnel, all every mode."`
 	Gateway   string            `json:"gateway,omitempty" doc:"Why ports mode cannot work now, with the fix; empty when it can."`
 	Tunnel    string            `json:"tunnel,omitempty" doc:"The environment's WireGuard endpoint once a device used tunnel mode."`
 	Command   string            `json:"command" doc:"The command to copy."`
@@ -125,7 +131,8 @@ func (s *Server) connectChanged(ctx context.Context, envID, id string) {
 
 func (s *Server) connectClient(chain config.Chain) ConnectClient {
 	return ConnectClient{Bind: kconnect.SetLocalBind.Get(s.cfg, chain), HeartbeatSeconds: int(kconnect.SetHeartbeat.Get(s.cfg, chain) / time.Second),
-		MaxBackoffSecs: int(kconnect.SetMaxBackoff.Get(s.cfg, chain) / time.Second), HandshakeSeconds: int(kconnect.SetHandshake.Get(s.cfg, chain) / time.Second)}
+		MaxBackoffSecs: int(kconnect.SetMaxBackoff.Get(s.cfg, chain) / time.Second), HandshakeSeconds: int(kconnect.SetHandshake.Get(s.cfg, chain) / time.Second),
+		KeepaliveSeconds: int(kconnect.SetHTTPKeepalive.Get(s.cfg, chain) / time.Second), ProxyPort: kconnect.SetHTTPProxyPort.Get(s.cfg, chain)}
 }
 
 // connectAllowed checks the flag, the environment's switch and the mode.
@@ -138,14 +145,35 @@ func (s *Server) connectAllowed(e *domain.Environment, chain config.Chain, mode 
 			"Each environment is off until someone turns it on: Environment settings › kild connect, or kild config set connect.environment.enabled true --scope environment --id "+e.ID+".")
 	}
 	if m := kconnect.SetModes.Get(s.cfg, chain); !kconnect.Allows(m, mode) {
-		other := kconnect.ModePorts
-		if mode == kconnect.ModePorts {
-			other = kconnect.ModeTunnel
+		use := "Allow it"
+		for _, o := range []string{kconnect.ModePorts, kconnect.ModeHTTP, kconnect.ModeTunnel} {
+			if o != mode && kconnect.Allows(m, o) {
+				use = "Use --mode " + o + ", or allow it"
+				break
+			}
 		}
 		return problem(http.StatusConflict, "mode_off", mode+" mode is off for "+e.Name,
-			fmt.Sprintf("connect.environment.modes is %s here. Use --mode %s, or allow both: kild config set connect.environment.modes both --scope environment --id %s.", m, other, e.ID))
+			fmt.Sprintf("connect.environment.modes is %s here. %s: kild config set connect.environment.modes %s --scope environment --id %s.", m, use, withMode(m, mode), e.ID))
 	}
 	return nil
+}
+
+// withMode is the modes value that adds mode to m, for the fix in mode_off.
+func withMode(m, mode string) string {
+	var set []string
+	for _, o := range []string{kconnect.ModePorts, kconnect.ModeTunnel, kconnect.ModeHTTP} {
+		if o == mode || kconnect.Allows(m, o) {
+			set = append(set, o)
+		}
+	}
+	switch v := strings.Join(set, "+"); {
+	case len(set) == 3:
+		return "all"
+	case v == "ports+tunnel":
+		return "both"
+	default:
+		return v
+	}
 }
 
 func (s *Server) connectService() *kconnect.Service {
@@ -182,8 +210,10 @@ func (s *Server) connectHooks() kconnect.Hooks {
 	}
 }
 
-// connectEnded revokes a ports device's token, so the gateway drops it.
+// connectEnded revokes a ports or http device's token, so the gateway drops
+// it, and closes its http-mode WebSockets at once.
 func (s *Server) connectEnded(ctx context.Context, p *kconnect.Peer) {
+	s.connStreams.end(p.ID)
 	if p.TokenID != "" {
 		if err := s.st.RevokeToken(ctx, p.TokenID); err != nil && !errors.Is(err, store.ErrNotFound) {
 			s.log.Warn("connect: revoke the device's token", "peer", p.ID, "err", err)
@@ -426,6 +456,7 @@ func connectJump(doc *domain.Document, fw []ConnectForward) string {
 func (s *Server) registerConnect() {
 	tags := []string{"kild connect"}
 	svc := s.connectService()
+	s.registerConnectStream()
 
 	type infoIn struct {
 		ID string `path:"id" doc:"Environment id."`
@@ -445,7 +476,7 @@ func (s *Server) registerConnect() {
 			out := ConnectInfo{Available: kconnect.Flag.OnFor(s.cfg, e.ProjectID), Enabled: kconnect.SetEnvEnabled.Get(s.cfg, chain), Modes: kconnect.SetModes.Get(s.cfg, chain),
 				Command: "kild connect " + domain.Slugify(e.Name) + " --project " + domain.Slugify(pr.Name), Devices: []ConnectPeerView{}}
 			out.CanManage = s.Authz.Check(ctx, p, authz.Manage, authz.Resource{Kind: authz.KindEnvironment, ID: e.ID, WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID, Env: e}) == nil
-			if err := s.connectGatewayOK(chain); err != nil {
+			if err := s.connectGatewayOK(chain, kconnect.ModePorts); err != nil {
 				var pe *Problem
 				if errors.As(err, &pe) {
 					out.Gateway = pe.Detail
@@ -469,20 +500,25 @@ func (s *Server) registerConnect() {
 		Body struct {
 			Device       string   `json:"device" minLength:"1" maxLength:"64" doc:"The device's name; the CLI sends its host name."`
 			System       string   `json:"system,omitempty" maxLength:"64" doc:"e.g. darwin/arm64."`
+			Mode         string   `json:"mode,omitempty" enum:"ports,http" doc:"ports (default): the CLI dials the SSH gateway. http: it carries the same SSH connection in a WebSocket on this server's address (the answer's stream), for networks that only allow the web."`
 			Services     []string `json:"services,omitempty" maxItems:"100" doc:"Only these: a service's name, or name:port for one port (also one it does not declare). Empty: every service and database."`
 			Destinations []string `json:"destinations,omitempty" maxItems:"20" doc:"Extra host:port destinations inside the environment (a private address); the gateway's forwarding rule applies."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "create-connect-session", Method: http.MethodPost, Path: "/v1/environments/{id}/connect/sessions", Tags: tags,
-		Summary: "Start a ports-mode session",
+		Summary: "Start a ports-mode or http-mode session",
 		Description: "Records the device (replacing the same device's earlier session), makes a token for this environment only that ends after connect.peer.ttl, " +
-			"and answers the SSH gateway with its host key and the forwards. Edit rights; audited."},
+			"and answers the SSH gateway with its host key and the forwards. In http mode the answer's stream is the WebSocket that carries the SSH connection. Edit rights; audited."},
 		func(ctx context.Context, in *sessionIn) (*struct{ Body ConnectSession }, error) {
-			p, e, pr, chain, err := s.connectCaller(ctx, in.ID, kconnect.ModePorts)
+			mode := kconnect.ModePorts
+			if in.Body.Mode == kconnect.ModeHTTP {
+				mode = kconnect.ModeHTTP
+			}
+			p, e, pr, chain, err := s.connectCaller(ctx, in.ID, mode)
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			if err := s.connectGatewayOK(chain); err != nil {
+			if err := s.connectGatewayOK(chain, mode); err != nil {
 				return nil, s.fail(err)
 			}
 			head, err := s.st.GetRevision(ctx, e.ID, 0)
@@ -527,7 +563,7 @@ func (s *Server) registerConnect() {
 				return nil, s.fail(err)
 			}
 			peer, _, replaced, err := svc.Upsert(ctx, kconnect.Input{ProjectID: e.ProjectID, EnvironmentID: e.ID, UserID: p.User.ID, UserName: p.User.Name,
-				Device: in.Body.Device, System: in.Body.System, Mode: kconnect.ModePorts, TokenID: tok.ID, Chain: chain})
+				Device: in.Body.Device, System: in.Body.System, Mode: mode, TokenID: tok.ID, Chain: chain})
 			if err != nil {
 				_ = s.st.RevokeToken(ctx, tok.ID)
 				return nil, s.fail(err)
@@ -542,6 +578,9 @@ func (s *Server) registerConnect() {
 			}
 			out := ConnectSession{Peer: s.connectView(peer, p.User.ID), Token: secret, ExpiresAt: tok.ExpiresAt, Forwards: fw, Unavailable: un, ConnectClient: s.connectClient(chain),
 				Gateway: ConnectGateway{Host: host, Port: info.Port, User: jump + "." + e.ID + "." + e.ProjectID, HostKey: info.PublicKey}}
+			if mode == kconnect.ModeHTTP {
+				out.Stream = "/v1/connect/peers/" + peer.ID + "/stream"
+			}
 			if out.Forwards == nil {
 				out.Forwards = []ConnectForward{}
 			}
@@ -721,16 +760,23 @@ func (s *Server) connectCaller(ctx context.Context, envID, mode string) (*auth.P
 	return p, e, pr, chain, nil
 }
 
-// connectGatewayOK explains why ports mode cannot work now, naming the setting.
-func (s *Server) connectGatewayOK(chain config.Chain) error {
+// connectGatewayOK explains why ports or http mode cannot work now, naming
+// the setting. HTTP mode needs the gateway but not its TCP listener.
+func (s *Server) connectGatewayOK(chain config.Chain, mode string) error {
 	gw := s.sshGateway()
 	switch {
+	case mode == kconnect.ModeHTTP && gw == nil:
+		return problem(http.StatusConflict, "gateway_off", "The SSH gateway is not running", "HTTP mode carries its connection in a WebSocket, and the gateway serves it. It starts with kild server and kild dev; check the server log for why it did not start.")
+	case mode == kconnect.ModeHTTP: // no TCP listener needed; forwarding is checked below
+		if !sshgw.SetForward.Get(s.cfg, chain) {
+			return problem(http.StatusConflict, "forwarding_off", "Port forwarding is off", "HTTP mode forwards through the SSH gateway's rules, and sshgw.forward.enabled is off for this environment. Turn it on: kild config set sshgw.forward.enabled true.")
+		}
 	case !sshgw.SetEnabled.Get(s.cfg, config.Instance):
-		return problem(http.StatusConflict, "gateway_off", "The SSH gateway is off", "Ports mode runs through it. An admin turns it on with kild config set sshgw.enabled true (then restart Kild), or use --mode tunnel.")
+		return problem(http.StatusConflict, "gateway_off", "The SSH gateway is off", "Ports mode runs through its port. An admin turns it on with kild config set sshgw.enabled true (then restart Kild), or use --mode http (the dashboard's own address) or --mode tunnel.")
 	case gw == nil:
 		return problem(http.StatusConflict, "gateway_off", "The SSH gateway is not running", "It starts with kild server and kild dev; check the server log for why it did not start.")
 	case !gw.Info().Listening:
-		return problem(http.StatusConflict, "gateway_off", "The SSH gateway is not listening", gw.Info().Error)
+		return problem(http.StatusConflict, "gateway_off", "The SSH gateway is not listening", gw.Info().Error+" Or use --mode http, which needs no gateway port.")
 	case !sshgw.SetForward.Get(s.cfg, chain):
 		return problem(http.StatusConflict, "forwarding_off", "Port forwarding is off", "Ports mode forwards through the SSH gateway, and sshgw.forward.enabled is off for this environment. Turn it on: kild config set sshgw.forward.enabled true.")
 	}

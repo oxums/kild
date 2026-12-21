@@ -76,6 +76,9 @@ var (
 		config.Desc("SSH sign-in attempts", "Keys and passwords one connection may try."), config.Range(1, 100), config.IsAdvanced())
 	setMaxConns = config.NewInt("sshgw.max_connections", 256,
 		config.Desc("SSH connections", "Open connections the gateway accepts at once."), config.Range(1, 100000), config.IsAdvanced())
+	setMaxForwards = config.NewInt("sshgw.forward.max_open", 512,
+		config.Desc("Forwarded connections per client", "Forwarded connections (ssh -L, kild connect) one SSH connection may hold open at once; more are refused with this setting's name. 0: no limit. A browser opens a few dozen."),
+		config.Range(0, 100000), config.IsAdvanced())
 	setMaxSFTPBuffer = config.NewInt("sshgw.sftp.reorder_bytes", 64<<20,
 		config.Desc("SFTP reorder buffer", "Out-of-order write data held per uploaded file while an earlier chunk is in flight."),
 		config.UnitOf("bytes"), config.Range(1<<20, 1<<32), config.IsAdvanced())
@@ -307,6 +310,26 @@ func (g *Gateway) Start(ctx context.Context) {
 	}()
 }
 
+// ErrBusy: the gateway is closing or holds sshgw.max_connections already.
+var ErrBusy = errors.New("the SSH gateway holds sshgw.max_connections connections already, or is shutting down")
+
+// ServeConn serves one SSH connection that arrived another way: kild
+// connect's http mode carries it in a WebSocket on the HTTPS origin (D312).
+// It counts toward sshgw.max_connections, works while the TCP listener is
+// off, and returns when the connection ends.
+func (g *Gateway) ServeConn(ctx context.Context, c net.Conn) error {
+	if g.closing.Load() || g.open.Add(1) > int64(setMaxConns.Get(g.o.Config, config.Instance)) {
+		g.open.Add(-1)
+		_ = c.Close()
+		return ErrBusy
+	}
+	defer g.open.Add(-1)
+	g.wg.Add(1)
+	defer g.wg.Done()
+	g.serve(ctx, c)
+	return nil
+}
+
 func portOf(addr string) string {
 	if _, p, err := net.SplitHostPort(addr); err == nil {
 		return ":" + p
@@ -434,6 +457,7 @@ func (g *Gateway) serve(ctx context.Context, raw net.Conn) {
 			}
 		}
 	}()
+	var forwards atomic.Int64
 	for nc := range chans {
 		switch nc.ChannelType() {
 		case "session":
@@ -443,7 +467,16 @@ func (g *Gateway) serve(ctx context.Context, raw net.Conn) {
 			}
 			go g.session(cctx, p, sc.User(), rerr, ch, creqs)
 		case "direct-tcpip":
-			go g.forward(cctx, p, sc.User(), nc)
+			if n := int64(setMaxForwards.Get(g.o.Config, config.Instance)); n > 0 && forwards.Load() >= n {
+				_ = nc.Reject(ssh.ResourceShortage, fmt.Sprintf("kild: this connection has %d forwarded connections open, the most sshgw.forward.max_open allows. "+
+					"Close some, or an admin raises it: kild config set sshgw.forward.max_open %d", n, n*2))
+				continue
+			}
+			forwards.Add(1)
+			go func() {
+				defer forwards.Add(-1)
+				g.forward(cctx, p, sc.User(), nc)
+			}()
 		default:
 			_ = nc.Reject(ssh.UnknownChannelType, "Kild's SSH gateway opens sessions and -L forwards only")
 		}

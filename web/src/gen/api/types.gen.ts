@@ -3423,7 +3423,10 @@ export type ConnectInfo = {
      * Why ports mode cannot work now, with the fix; empty when it can.
      */
     gateway?: string;
-    modes: 'ports' | 'tunnel' | 'both';
+    /**
+     * connect.environment.modes: modes joined with +; both is ports+tunnel, all every mode.
+     */
+    modes: 'ports+http' | 'ports' | 'http' | 'tunnel' | 'tunnel+http' | 'both' | 'all';
     /**
      * The environment's WireGuard endpoint once a device used tunnel mode.
      */
@@ -3456,7 +3459,10 @@ export type ConnectPeerView = {
      * It is one of your own devices.
      */
     mine: boolean;
-    mode: 'ports' | 'tunnel';
+    /**
+     * ports: SSH gateway. http: the same carried over the dashboard's HTTPS address. tunnel: WireGuard.
+     */
+    mode: 'ports' | 'tunnel' | 'http';
     projectId: string;
     /**
      * Tunnel mode: the device's WireGuard public key.
@@ -3476,7 +3482,7 @@ export type ConnectPeerView = {
      */
     system?: string;
     /**
-     * Ports mode: the short token it signs in to the SSH gateway with.
+     * Ports and http mode: the short token it signs in to the SSH gateway with.
      */
     tokenId?: string;
     /**
@@ -3504,10 +3510,22 @@ export type ConnectSession = {
      */
     heartbeatSeconds: number;
     /**
+     * connect.http.keepalive
+     */
+    keepaliveSeconds: number;
+    /**
      * connect.reconnect.max_backoff
      */
     maxBackoffSeconds: number;
     peer: ConnectPeerView;
+    /**
+     * connect.http.proxy_port (0: no local proxy)
+     */
+    proxyPort: number;
+    /**
+     * HTTP mode: the WebSocket path that carries the SSH connection, on this server's own address (send the token as Authorization: Bearer). Empty in ports mode.
+     */
+    stream?: string;
     /**
      * The SSH password: a token for this environment only, ending at expiresAt. Shown once.
      */
@@ -3549,10 +3567,18 @@ export type ConnectTunnel = {
      */
     heartbeatSeconds: number;
     /**
+     * connect.http.keepalive
+     */
+    keepaliveSeconds: number;
+    /**
      * connect.reconnect.max_backoff
      */
     maxBackoffSeconds: number;
     peer: ConnectPeerView;
+    /**
+     * connect.http.proxy_port (0: no local proxy)
+     */
+    proxyPort: number;
     /**
      * The node's WireGuard public key.
      */
@@ -14762,6 +14788,10 @@ export type SessionInBody = {
      */
     device: string;
     /**
+     * ports (default): the CLI dials the SSH gateway. http: it carries the same SSH connection in a WebSocket on this server's address (the answer's stream), for networks that only allow the web.
+     */
+    mode?: 'ports' | 'http';
+    /**
      * Only these: a service's name, or name:port for one port (also one it does not declare). Empty: every service and database.
      */
     services?: Array<string> | null;
@@ -23163,6 +23193,18 @@ export type ConnectHeartbeatResponses = {
 };
 
 export type ConnectHeartbeatResponse = ConnectHeartbeatResponses[keyof ConnectHeartbeatResponses];
+
+export type ConnectStreamData = {
+    body?: never;
+    path: {
+        /**
+         * Device id (the session's peer.id).
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/connect/peers/{id}/stream';
+};
 
 export type GetDeploymentData = {
     body?: never;

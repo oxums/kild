@@ -16,7 +16,28 @@ export const SETTING_HEARTBEAT = "connect.heartbeat.interval";
 /** The settings this section edits in place (the Settings screen hides their plain rows). */
 export const CONNECT_KEYS: readonly string[] = [SETTING_ENABLED, SETTING_MODES];
 
-export const allows = (modes: ConnectModes, mode: ConnectMode) => modes === "both" || modes === mode;
+/** The modes in the order the card and the CLI offer them. */
+export const MODE_ORDER: readonly ConnectMode[] = ["ports", "http", "tunnel"];
+
+/** The modes a connect.environment.modes value allows. */
+export function modeSet(modes: ConnectModes): ConnectMode[] {
+  if (modes === "all") return [...MODE_ORDER];
+  const parts = (modes === "both" ? "ports+tunnel" : modes).split("+");
+  return MODE_ORDER.filter((m) => parts.includes(m));
+}
+
+export const allows = (modes: ConnectModes, mode: ConnectMode) => modeSet(modes).includes(mode);
+
+/** The setting's value for a set of modes (the server's enum: ports+tunnel is "both", all three "all"); undefined for none. */
+export function toModes(set: readonly ConnectMode[]): ConnectModes | undefined {
+  const on = MODE_ORDER.filter((m) => set.includes(m));
+  if (on.length === 3) return "all";
+  if (on.length === 0) return undefined;
+  const v = on.join("+");
+  if (v === "ports+tunnel") return "both";
+  if (v === "http+tunnel") return "tunnel+http";
+  return v as ConnectModes;
+}
 
 /** Whether a device's last heartbeat is recent enough to call it live. */
 export function isLive(lastSeenAt: string | undefined, now: number, heartbeatMs = HEARTBEAT_DEFAULT_MS): boolean {
@@ -49,9 +70,9 @@ export function traffic(d: Pick<ConnectPeerView, "rxBytes" | "txBytes">): { in: 
 /** Who a device belongs to, for rows and confirmations. */
 export const ownerOf = (d: Pick<ConnectPeerView, "mine" | "userName" | "userId">) => (d.mine ? "You" : d.userName || d.userId);
 
-/** The command to copy; with only tunnel mode allowed it asks for it (the server answers mode_off otherwise). */
+/** The command to copy; without ports mode it asks for the first mode allowed (the server answers mode_off otherwise). */
 export function commandFor(info: Pick<ConnectInfo, "command" | "modes">, mode?: ConnectMode): string {
-  const m = mode ?? (info.modes === "tunnel" ? "tunnel" : undefined);
+  const m = mode ?? (allows(info.modes, "ports") ? undefined : modeSet(info.modes)[0]);
   return m ? `${info.command} --mode ${m}` : info.command;
 }
 

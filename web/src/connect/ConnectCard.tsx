@@ -12,12 +12,15 @@
 // - Fly's `fly proxy` and Railway's TCP proxy / `railway connect`: the one
 //   command to run, copyable in place, rather than a wall of docs.
 // - NN/g on relative timestamps: relative for scanning, absolute in a tooltip.
+// - The modes are a set (D312), so they are toggle buttons (WAI-ARIA APG
+//   "Button" with aria-pressed, as a toolbar's Bold/Italic), not a radio
+//   group; the last one on stays on, with the reason in its tooltip.
 // - Changing numbers sit in fixed-width tabular columns so a row never moves
 //   (fix-layout-shift skill), rows enter and leave with a height spring (as the
 //   share links list does).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Ban, Copy, Flag, Laptop, Network, Terminal, TriangleAlert } from "lucide-react";
+import { Ban, Copy, Flag, Globe, Laptop, Network, Terminal, TriangleAlert } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { projectsQuery } from "@/api/queries";
@@ -37,22 +40,25 @@ import { confirm } from "@/ui/confirm";
 import { openContextMenu, useContextMenu } from "@/ui/context-menu";
 import { DropdownMenu } from "@/ui/dropdown";
 import type { MenuEntry } from "@/ui/menu-types";
-import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
 import { connectApi, connectKey, useConnect, useHeartbeatMs } from "./api";
-import { allows, CONNECT_KEYS, commandFor, cutOff, deviceList, isLive, ownerOf, seenLabel, SETTING_ENABLED, SETTING_MODES, TICK_MS, traffic, until } from "./logic";
-import type { ConnectInfo, ConnectModes, ConnectPeerView } from "./types";
+import { allows, CONNECT_KEYS, commandFor, cutOff, deviceList, isLive, MODE_ORDER, modeSet, ownerOf, seenLabel, SETTING_ENABLED, SETTING_MODES, TICK_MS, toModes, traffic, until } from "./logic";
+import type { ConnectInfo, ConnectMode, ConnectModes, ConnectPeerView } from "./types";
 
 export { CONNECT_KEYS, Laptop as ConnectIcon };
 
-const MODES: { value: ConnectModes; label: string; hint: string }[] = [
-  { value: "ports", label: "Ports", hint: "Services as local ports through the SSH gateway. No admin rights needed on the laptop." },
-  { value: "tunnel", label: "Tunnel", hint: "A WireGuard tunnel into the network, with .internal names. Linux and macOS, needs root." },
-  { value: "both", label: "Both", hint: "Either one: the CLI picks with --mode." },
-];
+const MODES: Record<ConnectMode, { label: string; short: string; hint: string }> = {
+  ports: { label: "Ports", short: "local ports over the SSH port", hint: "Services as local ports through the SSH gateway. No admin rights needed on the laptop." },
+  http: {
+    label: "HTTP",
+    short: "the same over HTTPS, through web-only firewalls",
+    hint: "Ports mode over this dashboard's own HTTPS address, plus a local proxy for .internal names. Works where only the web gets out, through corporate proxies. No admin rights.",
+  },
+  tunnel: { label: "Tunnel", short: "WireGuard, needs root", hint: "A WireGuard tunnel into the network, with .internal names. Linux and macOS, needs root." },
+};
 
 const ring = "shadow-[inset_0_0_0_2px_color-mix(in_oklab,var(--color-accent),transparent_60%)]";
 
@@ -200,12 +206,13 @@ function Ready({ envId, envName, info, focus }: { envId: string; envName: string
   const setModes = async (m: ConnectModes) => {
     if (m === info.modes) return;
     const cut = cutOff(devices, info.enabled, m);
+    const off = [...new Set(cut.map((d) => MODES[d.mode].label))].join(" and ");
     if (
       cut.length &&
       !(await confirm({
-        title: m === "both" ? "Change the modes?" : `Allow only ${m} mode?`,
-        body: `${deviceList(cut)} ${cut.length === 1 ? "uses" : "use"} the other mode and ${cut.length === 1 ? "is" : "are"} disconnected at the next sweep. Their CLI says why and how to connect with --mode ${m === "tunnel" ? "tunnel" : "ports"}.`,
-        confirmLabel: "Change modes",
+        title: `Turn ${off} mode off?`,
+        body: `${deviceList(cut)} ${cut.length === 1 ? "uses" : "use"} it and ${cut.length === 1 ? "is" : "are"} disconnected at the next sweep. Their CLI says why and how to connect with --mode ${modeSet(m)[0]}.`,
+        confirmLabel: "Turn off",
         danger: true,
       }))
     )
@@ -213,7 +220,8 @@ function Ready({ envId, envName, info, focus }: { envId: string; envName: string
     await write(SETTING_MODES, m, { modes: m });
   };
 
-  const hint = MODES.find((x) => x.value === info.modes)?.hint ?? "";
+  const on = modeSet(info.modes);
+  const hint = on.map((m) => `${MODES[m].label}: ${MODES[m].short}.`).join(" ");
   const showList = info.enabled || devices.length > 0;
 
   return (
@@ -246,13 +254,7 @@ function Ready({ envId, envName, info, focus }: { envId: string; envName: string
           >
             <div className="flex flex-col gap-2.5 px-4 pt-1 pb-3">
               <div data-setting={SETTING_MODES} className={cn("flex items-center gap-3 rounded-sm transition-shadow duration-500", focus?.has(SETTING_MODES) && ring)}>
-                <Segmented
-                  size="sm"
-                  aria-label="Connect modes"
-                  value={info.modes}
-                  onChange={(m) => void setModes(m)}
-                  items={MODES.map((m) => ({ value: m.value, label: m.label, title: m.hint, disabled: lockedModes ? `Locked: ${lockedModes}` : undefined }))}
-                />
+                <ModeToggles on={on} locked={lockedModes} onChange={(m) => void setModes(m)} />
                 {/* Two lines reserved, and the hints crossfade in place: switching modes never moves what's below. */}
                 <div className="relative h-8 min-w-0 flex-1">
                   <AnimatePresence initial={false} mode="popLayout">
@@ -272,13 +274,13 @@ function Ready({ envId, envName, info, focus }: { envId: string; envName: string
 
               <CommandRow info={info} />
 
-              {info.gateway && info.modes !== "tunnel" && (
+              {info.gateway && allows(info.modes, "ports") && (
                 <output className="k-rise flex items-start gap-2 rounded-md bg-warning/10 px-2.5 py-2 text-xs text-pretty text-warning">
                   <TriangleAlert size={13} className="mt-px shrink-0" aria-hidden />
                   <span>
                     <span className="font-medium">Ports mode can't connect right now. </span>
                     <SettingText text={info.gateway} />
-                    {info.modes === "both" && " Tunnel mode still works: kild connect --mode tunnel."}
+                    {allows(info.modes, "http") ? " HTTP mode still works: kild connect --mode http." : allows(info.modes, "tunnel") && " Tunnel mode still works: kild connect --mode tunnel."}
                   </span>
                 </output>
               )}
@@ -325,6 +327,13 @@ function CommandRow({ info }: { info: ConnectInfo }) {
       icon: Terminal,
       disabled: allows(info.modes, "ports") ? false : "Ports mode is off here",
       onSelect: () => void copy(commandFor(info, "ports"), "command"),
+    },
+    {
+      kind: "item",
+      label: "Copy for http mode",
+      icon: Globe,
+      disabled: allows(info.modes, "http") ? false : "HTTP mode is off here",
+      onSelect: () => void copy(commandFor(info, "http"), "command"),
     },
     {
       kind: "item",
@@ -423,7 +432,7 @@ function DeviceRow({ d, now, heartbeat, envId, envName, canManage }: { d: Connec
     }
   };
 
-  const tunnelOnly = d.mode === "tunnel" ? false : "Ports-mode devices have no tunnel address";
+  const tunnelOnly = d.mode === "tunnel" ? false : `${MODES[d.mode]?.label ?? d.mode}-mode devices have no tunnel address`;
   const menu: MenuEntry[] = [
     { kind: "item", label: `${verb}…`, icon: Ban, danger: true, disabled: blocked, onSelect: () => void revoke() },
     { kind: "separator" },
@@ -472,9 +481,63 @@ function DeviceRow({ d, now, heartbeat, envId, envName, canManage }: { d: Connec
 
 function ModeBadge({ mode }: { mode: ConnectPeerView["mode"] }) {
   return (
-    <span className={cn("shrink-0 rounded-full px-1.5 py-px text-2xs leading-none font-medium", mode === "tunnel" ? "bg-accent/12 text-accent" : "bg-tint/[0.07] text-fg-muted")}>
-      {mode === "tunnel" ? "Tunnel" : "Ports"}
-    </span>
+    <Tip content={MODES[mode]?.hint}>
+      <span
+        className={cn(
+          "shrink-0 rounded-full px-1.5 py-px text-2xs leading-none font-medium",
+          mode === "tunnel" ? "bg-accent/12 text-accent" : mode === "http" ? "bg-net-out/12 text-net-out" : "bg-tint/[0.07] text-fg-muted",
+        )}
+      >
+        {MODES[mode]?.label ?? mode}
+      </span>
+    </Tip>
+  );
+}
+
+/** The allowed modes as toggle buttons in one pill: each springs its own highlight in and out; the last one on cannot be turned off. */
+function ModeToggles({ on, locked, onChange }: { on: ConnectMode[]; locked?: string; onChange: (m: ConnectModes) => void }) {
+  const spring = useSpring("bouncy");
+  const reduce = useReduce();
+  return (
+    <fieldset aria-label="Connect modes" className="m-0 inline-flex min-w-0 shrink-0 items-center gap-0.5 rounded-full border-0 bg-surface p-0.5 shadow-[0_0_0_1px_var(--color-line)]">
+      {MODE_ORDER.map((m) => {
+        const pressed = on.includes(m);
+        const next = toModes(pressed ? on.filter((x) => x !== m) : [...on, m]);
+        const blocked = locked ? `Locked: ${locked}` : next ? undefined : "One mode stays on. To stop all of them, turn kild connect off above.";
+        return (
+          <Tip key={m} content={blocked ?? `${MODES[m].hint} ${pressed ? "Click to turn it off." : "Click to allow it too."}`} side="bottom">
+            <button
+              type="button"
+              aria-pressed={pressed}
+              aria-disabled={!!blocked || undefined}
+              onClick={() => !blocked && next && onChange(next)}
+              className={cn(
+                "relative isolate inline-flex h-6 items-center justify-center rounded-full px-2 text-xs font-medium outline-none select-none",
+                "transition-[color,scale] duration-[calc(160ms*var(--k-dur,1))] ease-out active:not-aria-disabled:scale-[0.96]",
+                pressed ? "text-fg" : "text-fg-subtle hover:not-aria-disabled:text-fg-muted",
+                blocked && !pressed && "cursor-not-allowed opacity-40",
+                blocked && pressed && "cursor-not-allowed",
+                "k-ring",
+              )}
+            >
+              <AnimatePresence initial={false}>
+                {pressed && (
+                  <motion.span
+                    key="on"
+                    initial={{ opacity: 0, scale: reduce ? 1 : 0.85 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: reduce ? 1 : 0.85 }}
+                    transition={spring}
+                    className="absolute inset-0 -z-10 rounded-full bg-surface-3 shadow-[0_1px_0_#ffffff0d_inset]"
+                  />
+                )}
+              </AnimatePresence>
+              {MODES[m].label}
+            </button>
+          </Tip>
+        );
+      })}
+    </fieldset>
   );
 }
 

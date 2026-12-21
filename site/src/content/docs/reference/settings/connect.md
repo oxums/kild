@@ -26,13 +26,13 @@ Let people with edit rights join this environment's network from their computer.
 
 **Connect modes**
 
-ports: services as local ports over the SSH gateway, no admin rights needed. tunnel: a WireGuard tunnel into the network (Linux and macOS, needs root on the laptop). both: either.
+ports: services as local ports over the SSH gateway, no admin rights needed. http: the same over the dashboard's HTTPS address, for networks that only allow the web (and a local proxy for .internal names). tunnel: a WireGuard tunnel into the network (Linux and macOS, needs root on the laptop). Join them with +; both is ports+tunnel, all is every mode.
 
 | | |
 |---|---|
 | Type | `enum` |
-| Default | `"both"` |
-| Options | `ports`, `tunnel`, `both` |
+| Default | `"all"` |
+| Options | `ports+http`, `ports`, `http`, `tunnel`, `tunnel+http`, `both`, `all` |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_CONNECT_ENVIRONMENT_MODES` |
 
@@ -40,7 +40,7 @@ ports: services as local ports over the SSH gateway, no admin rights needed. tun
 
 **Handshake timeout** · _advanced_
 
-Tunnel mode: how long the CLI waits for the first WireGuard handshake before it gives up and suggests ports mode (UDP may be blocked).
+Tunnel mode: how long the CLI waits for the first WireGuard handshake before it gives up and suggests ports mode (UDP may be blocked). HTTP mode: how long the local proxy waits for a program to say where it connects, and for an address outside the environment to answer.
 
 | | |
 |---|---|
@@ -65,6 +65,35 @@ How often a connected CLI reports traffic and learns whether its device was revo
 | Range | 5000 – 600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_CONNECT_HEARTBEAT_INTERVAL` |
+
+### `connect.http.keepalive`
+
+**HTTP mode keepalive** · _advanced_
+
+HTTP mode: how often the CLI sends a keepalive through its WebSocket, so proxies on the way (Cloudflare closes idle WebSockets after 100 s, nginx after 60 s) keep it open, and a dead connection is noticed. Stay under the shortest idle timeout on the path.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `20000` |
+| Unit | ms |
+| Range | 5000 – 300000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_CONNECT_HTTP_KEEPALIVE` |
+
+### `connect.http.proxy_port`
+
+**Local proxy port** · _advanced_
+
+HTTP mode: the port of the CLI's local proxy (HTTP CONNECT and SOCKS5 on one port) that reaches .internal names without root. Taken: the next free one. 0: no proxy, local ports only.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1080` |
+| Range | 0 – 65535 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_CONNECT_HTTP_PROXY_PORT` |
 
 ### `connect.local.bind`
 

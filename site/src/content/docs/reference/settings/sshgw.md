@@ -82,6 +82,20 @@ Allow ssh -L into this scope's environments, dialled from inside the chosen serv
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SSHGW_FORWARD_ENABLED` |
 
+### `sshgw.forward.max_open`
+
+**Forwarded connections per client** · _advanced_
+
+Forwarded connections (ssh -L, kild connect) one SSH connection may hold open at once; more are refused with this setting's name. 0: no limit. A browser opens a few dozen.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `512` |
+| Range | 0 – 100000 |
+| Scopes | instance |
+| Environment | `KILD_SSHGW_FORWARD_MAX_OPEN` |
+
 ### `sshgw.forward.public`
 
 **Forward to the internet** · _dangerous_

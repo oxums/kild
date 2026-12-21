@@ -1,7 +1,7 @@
 // Package connect is `kild connect` (D211, D263 to D266): a laptop joins an
 // environment's network. Every connected device is a record (connect.peer):
-// in ports mode it holds the short token the CLI signs in to the SSH gateway
-// with, in tunnel mode the device's WireGuard public key (the private key is
+// in ports and http mode it holds the short token the CLI signs in to the SSH
+// gateway with (http mode carries that SSH in a WebSocket, D312), in tunnel mode the device's WireGuard public key (the private key is
 // made on the laptop and never leaves it) and its address from the
 // environment's block of connect.pool.base. One device per user, device name
 // and mode: connecting again replaces it. A device works until it expires
@@ -51,10 +51,10 @@ type Peer struct {
 	UserName      string     `json:"userName,omitempty"`
 	Device        string     `json:"device" doc:"The device's name (its host name unless --device gave one)."`
 	System        string     `json:"system,omitempty" doc:"Operating system and architecture, e.g. darwin/arm64."`
-	Mode          string     `json:"mode" enum:"ports,tunnel"`
+	Mode          string     `json:"mode" enum:"ports,tunnel,http" doc:"ports: SSH gateway. http: the same carried over the dashboard's HTTPS address. tunnel: WireGuard."`
 	PublicKey     string     `json:"publicKey,omitempty" doc:"Tunnel mode: the device's WireGuard public key."`
 	Address       string     `json:"address,omitempty" doc:"Tunnel mode: the device's address in the environment's block."`
-	TokenID       string     `json:"tokenId,omitempty" doc:"Ports mode: the short token it signs in to the SSH gateway with."`
+	TokenID       string     `json:"tokenId,omitempty" doc:"Ports and http mode: the short token it signs in to the SSH gateway with."`
 	CreatedAt     time.Time  `json:"createdAt"`
 	ExpiresAt     time.Time  `json:"expiresAt"`
 	LastSeenAt    *time.Time `json:"lastSeenAt,omitempty" doc:"Its last heartbeat or WireGuard handshake."`
@@ -486,7 +486,7 @@ func (s *Service) Heartbeat(ctx context.Context, id string, rx, tx uint64) (*Pee
 		}
 		now := s.Now().UTC().Truncate(time.Second)
 		p.LastSeenAt = &now
-		if p.Mode == ModePorts { // a tunnel's counters come from the node
+		if p.Mode != ModeTunnel { // a tunnel's counters come from the node
 			p.RxBytes, p.TxBytes = max(p.RxBytes, rx), max(p.TxBytes, tx)
 		}
 		out = p

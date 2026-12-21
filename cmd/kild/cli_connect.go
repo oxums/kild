@@ -5,9 +5,13 @@ package main
 // admin rights: one SSH connection to the gateway, listeners on 127.0.0.1,
 // and every new local connection dialled by the service's .internal name,
 // so a redeploy is picked up without reconnecting. Tunnel mode
-// (cli_connect_tunnel.go) is a WireGuard interface on Linux and macOS.
+// (cli_connect_tunnel.go) is a WireGuard interface on Linux and macOS. HTTP
+// mode (cli_connect_http.go, D312) is ports mode with the SSH connection
+// carried in a WebSocket on the dashboard's address, plus a local proxy for
+// .internal names.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -63,6 +67,8 @@ type connectClientCfg struct {
 	HeartbeatSeconds int    `json:"heartbeatSeconds"`
 	MaxBackoffSecs   int    `json:"maxBackoffSeconds"`
 	HandshakeSeconds int    `json:"handshakeSeconds"`
+	KeepaliveSeconds int    `json:"keepaliveSeconds"`
+	ProxyPort        int    `json:"proxyPort"`
 }
 
 type connectSession struct {
@@ -80,6 +86,7 @@ type connectSession struct {
 		Service string `json:"service"`
 		Reason  string `json:"reason"`
 	} `json:"unavailable"`
+	Stream string `json:"stream"` // http mode: the WebSocket path
 	connectClientCfg
 }
 
@@ -214,6 +221,7 @@ type portsRun struct {
 	dial  func(ctx context.Context, s *connectSession) (tunnelClient, error)
 	beat  func(ctx context.Context, peerID string, rx, tx int64) error
 	say   func(g glyph, text string)
+	via   string // what keep says it cannot reach
 
 	mu      sync.Mutex
 	sess    *connectSession
@@ -224,7 +232,7 @@ type portsRun struct {
 }
 
 func newPortsRun(ctx context.Context, sess *connectSession) *portsRun {
-	return &portsRun{ctx: ctx, sess: sess, ready: make(chan struct{}), say: func(glyph, string) {}}
+	return &portsRun{ctx: ctx, sess: sess, ready: make(chan struct{}), say: func(glyph, string) {}, via: "the gateway"}
 }
 
 // client waits for a usable SSH client, at most wait.
@@ -272,7 +280,13 @@ func (r *portsRun) keep() error {
 				return nil
 			}
 			var ce *cliError
+			if errors.As(err, &ce) && connectFatal(ce.Code) {
+				return err
+			}
 			if errors.As(err, &ce) && ce.Code == "auth_refused" { // the token went: renew once, else stop
+				if gone := r.revoked(sess); gone != nil { // revoked or replaced, not expired: renewing would undo it
+					return gone
+				}
 				ns, serr := r.start(r.ctx)
 				if serr != nil {
 					return serr
@@ -283,7 +297,7 @@ func (r *portsRun) keep() error {
 			}
 			wait := backoff(attempt, maxWait)
 			attempt++
-			r.say(gWarn, fmt.Sprintf("Can't reach the gateway (%v). Trying again in %s.", err, wait.Round(100*time.Millisecond)))
+			r.say(gWarn, fmt.Sprintf("Can't reach %s (%v). Trying again in %s.", r.via, err, wait.Round(100*time.Millisecond)))
 			select {
 			case <-time.After(wait):
 			case <-r.ctx.Done():
@@ -315,6 +329,30 @@ func (r *portsRun) keep() error {
 	return nil
 }
 
+// revoked asks the server why the session's token went: a device that
+// was revoked or replaced ends the run with its reason (nil when it only
+// expired, or Kild cannot say).
+func (r *portsRun) revoked(sess *connectSession) error {
+	if r.beat == nil {
+		return nil
+	}
+	var ce *cliError
+	if err := r.beat(r.ctx, sess.Peer.ID, r.rx.Load(), r.tx.Load()); errors.As(err, &ce) && (ce.Code == "peer_revoked" || ce.Code == "peer_replaced") {
+		return ce
+	}
+	return nil
+}
+
+// connectFatal: a refusal that reconnecting cannot fix (revoked, mode
+// turned off, a proxy that will never pass the WebSocket).
+func connectFatal(code string) bool {
+	switch code {
+	case "mode_off", "connect_off", "connect_disabled", "forwarding_off", "wrong_token", "wrong_mode", "upgrade_refused", "server_too_old", "forbidden":
+		return true
+	}
+	return strings.HasPrefix(code, "peer_")
+}
+
 // serve accepts local connections for f and pipes each to a new channel
 // dialled by name, so every connection reaches the current deployment.
 func (r *portsRun) serve(ln net.Listener, f connectForward) {
@@ -339,6 +377,12 @@ func (r *portsRun) pipe(c net.Conn, f connectForward) {
 		r.say(gWarn, fmt.Sprintf("%s: %v", f.Service, gatewayReason(err)))
 		return
 	}
+	r.join(c, rc)
+}
+
+// join pipes a local connection and a forwarded one both ways, counting
+// traffic; each side's EOF is passed on as a half-close.
+func (r *portsRun) join(c, rc net.Conn) {
 	defer func() { _ = rc.Close() }()
 	done := make(chan struct{}, 2)
 	go func() { n, _ := io.Copy(rc, c); r.rx.Add(n); closeWrite(rc); done <- struct{}{} }()
@@ -387,15 +431,22 @@ func (r *portsRun) heartbeat() error {
 
 // sshDial opens the SSH connection, accepting only the gateway's own key.
 func sshDial(ctx context.Context, s *connectSession) (tunnelClient, error) {
-	hk, _, _, _, err := ssh.ParseAuthorizedKey([]byte(s.Gateway.HostKey))
-	if err != nil {
-		return nil, &cliError{What: "The gateway sent no usable host key", Why: err.Error(), Fix: "Update the server and this CLI to the same version.", Code: "bad_response"}
-	}
 	addr := net.JoinHostPort(s.Gateway.Host, strconv.Itoa(s.Gateway.Port))
 	d := net.Dialer{Timeout: 15 * time.Second, KeepAlive: 15 * time.Second}
 	nc, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
+	}
+	return sshOver(ctx, nc, addr, s, 15*time.Second)
+}
+
+// sshOver signs in to the gateway over nc (TCP, or http mode's WebSocket)
+// and keeps it alive every keepalive, so a dead connection is noticed.
+func sshOver(ctx context.Context, nc net.Conn, addr string, s *connectSession, keepalive time.Duration) (tunnelClient, error) {
+	hk, _, _, _, err := ssh.ParseAuthorizedKey([]byte(s.Gateway.HostKey))
+	if err != nil {
+		_ = nc.Close()
+		return nil, &cliError{What: "The gateway sent no usable host key", Why: err.Error(), Fix: "Update the server and this CLI to the same version.", Code: "bad_response"}
 	}
 	cfg := &ssh.ClientConfig{User: s.Gateway.User, Auth: []ssh.AuthMethod{ssh.Password(s.Token)}, HostKeyCallback: ssh.FixedHostKey(hk), Timeout: 15 * time.Second}
 	stop := context.AfterFunc(ctx, func() { _ = nc.Close() }) // Ctrl-C mid-handshake
@@ -410,7 +461,7 @@ func sshDial(ctx context.Context, s *connectSession) (tunnelClient, error) {
 	}
 	cl := ssh.NewClient(conn, chans, reqs)
 	go func() { // notice a dead connection after sleep: keepalives fail, the client closes, keep() reconnects
-		t := time.NewTicker(15 * time.Second)
+		t := time.NewTicker(keepalive)
 		defer t.Stop()
 		for {
 			select {
@@ -425,7 +476,7 @@ func sshDial(ctx context.Context, s *connectSession) (tunnelClient, error) {
 						_ = cl.Close()
 						return
 					}
-				case <-time.After(10 * time.Second):
+				case <-time.After(max(keepalive*2/3, 5*time.Second)):
 					_ = cl.Close()
 					return
 				}
@@ -439,6 +490,7 @@ func sshDial(ctx context.Context, s *connectSession) (tunnelClient, error) {
 // it when the CLI was killed.
 type connectState struct {
 	Server, PeerID, Mode, Conf, Iface string
+	Env, Proxy                        string `json:",omitempty"` // http mode: the environment and its local proxy's address, for kild connect env
 }
 
 func connectDir() string {
@@ -495,9 +547,10 @@ func init() {
 	var mode, device, as string
 	var services, dests []string
 	var wake, cleanup bool
+	var proxyPort int
 	cmd := &cobra.Command{
 		Use:   "connect [environment]",
-		Short: "Reach an environment's services from this computer (local ports, or a WireGuard tunnel)",
+		Short: "Reach an environment's services from this computer (local ports over SSH or HTTPS, or a WireGuard tunnel)",
 		Long: `Ports mode (the default) needs no admin rights: each service and database listens on
 127.0.0.1 (the same port, moved up by 10000 below 1024, or the next free one), through the
 SSH gateway. Connections are dialled by the service's .internal name, so a redeploy is picked
@@ -507,6 +560,12 @@ Ctrl-C disconnects.
 --as <service> starts a shell with that service's variables, its .internal addresses pointed
 at the local ports (sealed values are never sent here).
 
+--mode http does the same over the address you open the dashboard at (HTTPS, port 443):
+for networks that only let the web out, through a corporate proxy (HTTPS_PROXY is honoured),
+with no SSH port and no admin rights. It also runs a local proxy (HTTP CONNECT and SOCKS5 on
+127.0.0.1:1080, or the next free port) that reaches every .internal name: point a browser at
+its proxy.pac, or run eval "$(kild connect env)" in another shell.
+
 --mode tunnel joins the environment's network with WireGuard (Linux and macOS, needs root and
 wireguard-tools; kild asks for sudo): every address and .internal name works as inside it, and nothing else is
 routed. The environment must allow kild connect (Environment settings).`,
@@ -514,6 +573,8 @@ routed. The environment must allow kild connect (Environment settings).`,
   kild connect production -s db -s api:8080
   kild connect staging -s db:15432:5432
   kild connect production --as api
+  kild connect production --mode http
+  eval "$(kild connect env)"            # in another shell: curl http://web.internal:3000
   kild connect production --mode tunnel
   kild connect --cleanup
   kild connect devices production`,
@@ -541,16 +602,19 @@ routed. The environment must allow kild connect (Environment settings).`,
 				sp.end(gOK, "Waking "+sc.envLabel(e)+": its services start now")
 			}
 			switch mode {
-			case "ports", "":
-				return connectPorts(ctx, sc, e, device, services, dests, as, wake)
+			case "ports", "", "http":
+				return connectPorts(ctx, sc, e, connectOpts{device: device, services: services, dests: dests, as: as, wake: wake, mode: cmp.Or(mode, "ports"),
+					proxyPort: proxyPort, proxyExplicit: cmd.Flags().Changed("proxy-port")})
 			case "tunnel":
 				return connectTunnel(ctx, sc, e, device)
 			}
-			return &cliError{What: "Unknown mode " + strconv.Quote(mode), Fix: "Use ports (no admin rights) or tunnel (WireGuard):", Cmd: "kild connect " + e.Name + " --mode ports", Code: "usage"}
+			return &cliError{What: "Unknown mode " + strconv.Quote(mode), Why: "kild connect has three: ports, http and tunnel.",
+				Fix: "Use ports (SSH port, no admin rights), http (the dashboard's HTTPS address, no admin rights) or tunnel (WireGuard):", Cmd: "kild connect " + e.Name + " --mode http", Code: "usage"}
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&mode, "mode", "ports", "ports (local ports, no admin rights) or tunnel (WireGuard, Linux and macOS)")
+	f.StringVar(&mode, "mode", "ports", "ports (local ports over the SSH gateway), http (the same over the dashboard's HTTPS address, plus a local proxy) or tunnel (WireGuard, Linux and macOS)")
+	f.IntVar(&proxyPort, "proxy-port", 0, "http mode: the local proxy's port (default connect.http.proxy_port, 1080, or the next free one; 0 turns the proxy off)")
 	f.StringArrayVarP(&services, "service", "s", nil, "only this service: name, name:REMOTE or name:LOCAL:REMOTE (repeat it)")
 	f.StringArrayVar(&dests, "to", nil, "also forward to host:port inside the environment, a private address (repeat it)")
 	f.StringVar(&as, "as", "", "start a shell with this service's variables, pointed at the local ports")
@@ -611,11 +675,20 @@ routed. The environment must allow kild connect (Environment settings).`,
 			return nil
 		}}
 	envRefFlags(devices)
-	cmd.AddCommand(cli(clientFlags(devices)), cli(clientFlags(revoke)))
+	cmd.AddCommand(cli(clientFlags(devices)), cli(clientFlags(revoke)), cli(connectEnvCmd()))
 	root.AddCommand(cli(clientFlags(cmd)))
 }
 
-func connectPorts(ctx context.Context, sc *scope, e apiEnv, device string, services, dests []string, as string, wake bool) error {
+// connectOpts are kild connect's flags for ports and http mode.
+type connectOpts struct {
+	device, as, mode    string
+	services, dests     []string
+	wake, proxyExplicit bool
+	proxyPort           int
+}
+
+func connectPorts(ctx context.Context, sc *scope, e apiEnv, o connectOpts) error {
+	device, services, dests, as, wake := o.device, o.services, o.dests, o.as, o.wake
 	var specs []connectSpec
 	var names []string
 	for _, s := range services {
@@ -631,6 +704,9 @@ func connectPorts(ctx context.Context, sc *scope, e apiEnv, device string, servi
 		names = append(names, n)
 	}
 	body := map[string]any{"device": deviceName(device), "system": runtime.GOOS + "/" + runtime.GOARCH, "services": names, "destinations": dests}
+	if o.mode == "http" {
+		body["mode"] = "http"
+	}
 	start := func(ctx context.Context) (*connectSession, error) {
 		var s connectSession
 		err := sc.c.do(ctx, http.MethodPost, envPath(e.ID, "/connect/sessions"), nil, body, &s)
@@ -656,6 +732,9 @@ func connectPorts(ctx context.Context, sc *scope, e apiEnv, device string, servi
 	sp.end(gOK, "Session ready")
 	r := newPortsRun(ctx, sess)
 	r.start, r.dial = start, sshDial
+	if o.mode == "http" {
+		r.dial, r.via = wsDialer(sc.c), sc.c.base.Host
+	}
 	r.beat = func(ctx context.Context, id string, rx, tx int64) error {
 		return sc.c.do(ctx, http.MethodPost, "/v1/connect/peers/"+url.PathEscape(id)+"/heartbeat", nil, map[string]any{"rxBytes": rx, "txBytes": tx}, nil)
 	}
@@ -669,6 +748,11 @@ func connectPorts(ctx context.Context, sc *scope, e apiEnv, device string, servi
 		r.mu.Unlock()
 		_ = sc.c.do(dctx, http.MethodDelete, "/v1/connect/peers/"+url.PathEscape(id), url.Values{"confirm": {"true"}}, nil, nil)
 		_ = os.Remove(filepath.Join(connectDir(), id+".json"))
+	}
+	if o.mode == "http" && sess.Stream == "" { // an older server ignored the mode and made a ports session
+		disconnect()
+		return &cliError{What: sc.c.base.Host + " has no http mode", Why: "The server is older than this CLI (" + versionString() + "): it answered a ports-mode session.",
+			Fix: "Update Kild on the server (Settings › Updates, or kild self-update there), or connect in ports mode:", Cmd: "kild connect " + e.Name, Code: "server_too_old"}
 	}
 	// Local ports first: a taken port is reported before anything else.
 	used := map[int]bool{}
@@ -692,11 +776,39 @@ func connectPorts(ctx context.Context, sc *scope, e apiEnv, device string, servi
 		}
 		lns = append(lns, ln)
 	}
-	saveConnectState(sess.Peer.ID, connectState{Server: sc.c.base.String(), PeerID: sess.Peer.ID, Mode: "ports"})
+	var proxy net.Listener
+	if o.mode == "http" {
+		port, explicit := sess.ProxyPort, o.proxyExplicit
+		if explicit {
+			port = o.proxyPort
+		}
+		if port > 0 {
+			ln, err := listenProxy(sess.Bind, port, explicit, func(a string) (net.Listener, error) { return net.Listen("tcp", a) })
+			if err != nil {
+				disconnect()
+				return err
+			}
+			proxy = ln
+			defer func() { _ = ln.Close() }()
+		}
+	}
+	st := connectState{Server: sc.c.base.String(), PeerID: sess.Peer.ID, Mode: o.mode, Env: e.Name}
+	if proxy != nil {
+		st.Proxy = proxy.Addr().String()
+	}
+	saveConnectState(sess.Peer.ID, st)
 	if flagJSON {
-		_ = printJSON(map[string]any{"peer": sess.Peer, "forwards": fw})
+		out := map[string]any{"peer": sess.Peer, "forwards": fw}
+		if proxy != nil {
+			out["proxy"], out["env"] = proxy.Addr().String(), proxyEnv(proxy.Addr().String())
+		}
+		_ = printJSON(out)
 	} else {
-		stdout.step("connect", gActive, sc.envLabel(e)+stdout.dot()+"ports mode through "+net.JoinHostPort(sess.Gateway.Host, strconv.Itoa(sess.Gateway.Port))+stdout.dot()+"TCP only")
+		via := "ports mode through " + net.JoinHostPort(sess.Gateway.Host, strconv.Itoa(sess.Gateway.Port))
+		if o.mode == "http" {
+			via = "http mode through " + sc.c.base.Host
+		}
+		stdout.step("connect", gActive, sc.envLabel(e)+stdout.dot()+via+stdout.dot()+"TCP only")
 		w := 0
 		for _, f := range fw {
 			w = max(w, len(f.Service))
@@ -714,10 +826,17 @@ func connectPorts(ctx context.Context, sc *scope, e apiEnv, device string, servi
 		for _, u := range sess.Unavailable {
 			stdout.printf("%s %s %s\n", stdout.label(""), stdout.glyph(gNone), stdout.paint(rDim, u.Service+": "+u.Reason))
 		}
+		if proxy != nil {
+			printProxy(proxy.Addr().String())
+		}
 		stdout.note("", "Ctrl-C disconnects.")
 	}
 	for i, ln := range lns {
 		go r.serve(ln, fw[i])
+	}
+	if proxy != nil {
+		lp := &localProxy{run: r, inside: insideHost(fw)}
+		go lp.serve(proxy)
 	}
 	errs := make(chan error, 3)
 	go func() { errs <- r.keep() }()

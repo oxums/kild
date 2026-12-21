@@ -160,8 +160,9 @@ type Server struct {
 
 	updates *update.Checker // self-update status, checks and requests (ops_update.go)
 
-	chatops *chatops.Service  // chat operations: Discord and Slack (ops_chat.go, D209)
-	conn    *kconnect.Service // kild connect: devices and tunnels (ops_connect.go, D211)
+	chatops     *chatops.Service  // chat operations: Discord and Slack (ops_chat.go, D209)
+	conn        *kconnect.Service // kild connect: devices and tunnels (ops_connect.go, D211)
+	connStreams connectStreams    // kild connect http mode: open WebSockets per device (ops_connect_stream.go, D312)
 
 	insp *inspector.Service // the webhook inspector: recordings, replays, capture URLs (ops_inspector.go, D210)
 	waf  *waf.Service       // the web application firewall's route check and stage checks (ops_waf.go, D217)

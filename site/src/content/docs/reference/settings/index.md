@@ -29,7 +29,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`coding`](/reference/settings/coding/) | 14 |
 | [`component`](/reference/settings/component/) | 37 |
 | [`conformance`](/reference/settings/conformance/) | 9 |
-| [`connect`](/reference/settings/connect/) | 12 |
+| [`connect`](/reference/settings/connect/) | 14 |
 | [`cronmon`](/reference/settings/cronmon/) | 9 |
 | [`dashboards`](/reference/settings/dashboards/) | 2 |
 | [`dataapi`](/reference/settings/dataapi/) | 4 |
@@ -84,7 +84,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`server`](/reference/settings/server/) | 9 |
 | [`share`](/reference/settings/share/) | 5 |
 | [`sources`](/reference/settings/sources/) | 5 |
-| [`sshgw`](/reference/settings/sshgw/) | 17 |
+| [`sshgw`](/reference/settings/sshgw/) | 18 |
 | [`sso`](/reference/settings/sso/) | 7 |
 | [`static`](/reference/settings/static/) | 24 |
 | [`statuspage`](/reference/settings/statuspage/) | 48 |

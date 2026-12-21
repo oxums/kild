@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commandFor, cutOff, deviceList, isLive, ownerOf, seenLabel, traffic, until } from "./logic";
+import { allows, commandFor, cutOff, deviceList, isLive, modeSet, ownerOf, seenLabel, toModes, traffic, until } from "./logic";
 import type { ConnectPeerView } from "./types";
 
 const NOW = Date.parse("2026-12-21T12:00:00Z");
@@ -82,6 +82,29 @@ describe("commandFor", () => {
   it("takes an explicit mode", () => {
     expect(commandFor({ command, modes: "both" }, "ports")).toBe(`${command} --mode ports`);
   });
+  it("asks for http mode when ports mode is off", () => {
+    expect(commandFor({ command, modes: "ports+http" })).toBe(command);
+    expect(commandFor({ command, modes: "http" })).toBe(`${command} --mode http`);
+    expect(commandFor({ command, modes: "tunnel+http" })).toBe(`${command} --mode http`);
+  });
+});
+
+describe("modes", () => {
+  it("reads every value of the setting, the old ones included", () => {
+    expect(modeSet("both")).toEqual(["ports", "tunnel"]);
+    expect(modeSet("all")).toEqual(["ports", "http", "tunnel"]);
+    expect(modeSet("ports+http")).toEqual(["ports", "http"]);
+    expect(modeSet("tunnel+http")).toEqual(["http", "tunnel"]);
+    expect(allows("ports+http", "tunnel")).toBe(false);
+  });
+  it("writes a set back as the server's enum value", () => {
+    expect(toModes(["http", "ports"])).toBe("ports+http");
+    expect(toModes(["tunnel", "ports"])).toBe("both");
+    expect(toModes(["tunnel", "http"])).toBe("tunnel+http");
+    expect(toModes(["tunnel", "http", "ports"])).toBe("all");
+    expect(toModes(["http"])).toBe("http");
+    expect(toModes([])).toBeUndefined();
+  });
 });
 
 describe("cutOff", () => {
@@ -93,6 +116,7 @@ describe("cutOff", () => {
     expect(cutOff(list, true, "tunnel").map((d) => d.id)).toEqual(["a"]);
     expect(cutOff(list, true, "ports").map((d) => d.id)).toEqual(["b"]);
     expect(cutOff(list, true, "both")).toEqual([]);
+    expect(cutOff([...list, dev({ id: "c", mode: "http" })], true, "ports+http").map((d) => d.id)).toEqual(["b"]);
   });
 });
 

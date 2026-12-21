@@ -1,8 +1,10 @@
 // kild connect REST shapes (core/api/ops_connect.go). Written by hand until the
 // generated client (web/src/gen/api) is regenerated with them.
 
-export type ConnectModes = "ports" | "tunnel" | "both";
-export type ConnectMode = "ports" | "tunnel";
+/** connect.environment.modes: modes joined with +; "both" (ports+tunnel) and "all" are kept from before http mode (D312). */
+export type ConnectModes = "ports+http" | "ports" | "http" | "tunnel" | "tunnel+http" | "both" | "all";
+/** ports: SSH gateway. http: the same over the dashboard's HTTPS address. tunnel: WireGuard. */
+export type ConnectMode = "ports" | "http" | "tunnel";
 
 /** A connected device (ConnectPeerView: kconnect.Peer plus mine). */
 export interface ConnectPeerView {

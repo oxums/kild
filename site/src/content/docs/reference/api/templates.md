@@ -51,6 +51,7 @@ The selected services and databases of the head revision as a template file (Com
 |---|---|---|---|
 | `keys` | `object` | yes | Template key by resource id. |
 | `omitted` | `TemplateExportNote[]` | yes | What is not in the template, and why. |
+| `pin` | `"tag" \| "digest"` | yes | How images were pinned: the request's pin, else templates.export.pin. |
 | `secrets` | `TemplateSecretFinding[]` | yes |  |
 | `source` | `string` | yes | The template file (Compose with x-kild). |
 | `warnings` | `TemplateExportNote[]` | yes | What was changed or needs a look. |

@@ -9,6 +9,7 @@ import { RotationHost } from "@/rotation/RotationHost";
 import { ComponentDialogHost } from "@/screens/component-disable";
 import { RecoveryKeyDialogHost } from "@/settings/security";
 import { GitHubUrlsHost } from "@/sources/AppUrls";
+import { SaveTemplateHost } from "@/templates/export/SaveTemplateHost";
 import { TopBar } from "./TopBar";
 
 /** Signed-in frame: top bar over a full-height work area. Desktop only (D30). */
@@ -34,6 +35,8 @@ export function AppShell() {
       <RotationHost />
       {/* The file browser sheet (src/files, D26). */}
       <FilesHost />
+      {/* Save as template: the environment export wizard (src/templates/export). */}
+      <SaveTemplateHost />
       {/* The assistant chat panel (src/assistant, D106), loaded on first open (mod+J). */}
       <AssistantHost />
     </div>

@@ -15,6 +15,8 @@ import type { MenuEntry } from "@/ui/menu-types";
 import { connectKey, guessConnectKey } from "./logic";
 import { connectTo } from "./ops";
 import { openEnvImport } from "./store";
+// The hub and Save as template (nav.templates, env.saveTemplate).
+import "./hub/actions";
 
 const envOf = (c: ActionCtx) => c.envId ?? canvasHandle.get()?.envId ?? "";
 const resources = (envId: ID) => queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.resources ?? [];

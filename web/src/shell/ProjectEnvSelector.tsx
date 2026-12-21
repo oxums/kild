@@ -77,6 +77,7 @@ export function ProjectEnvSelector() {
     actionItem("env.sync"),
     actionItem("env.branch"),
     actionItem("previews.open"),
+    actionItem("env.saveTemplate"),
     {
       kind: "item",
       label: "Copy environment id",

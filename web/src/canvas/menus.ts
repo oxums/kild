@@ -60,6 +60,7 @@ export function paneMenu(): MenuEntry[] {
     actionItem("canvas.addNote"),
     actionItem("canvas.addGroup"),
     actionItem("canvas.export"),
+    actionItem("env.saveTemplate"),
     sep,
     actionItem("nav.webhooks", undefined, "Project webhooks"),
     actionItem("nav.traces", undefined, "Project traces"),

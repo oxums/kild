@@ -20,6 +20,7 @@ import type {
   TemplateQuery,
   TemplateView,
 } from "./types";
+import type { ExportInput, ExportResult, HubEntry, PrivateTemplate, SavePrivateInput } from "./hub/types";
 
 export interface TemplatesApi {
   list(q?: TemplateQuery): Promise<TemplateView[]>;
@@ -99,3 +100,50 @@ export const templatesApi = new Proxy({} as TemplatesApi, {
     (...args: unknown[]) =>
       backend().then((b) => (b[k] as (...a: unknown[]) => unknown)(...args)),
 }) as TemplatesApi;
+
+// ---- the hub and Save as template (ops_templates_hub.go, ops_templates_export.go) ----
+
+export interface TemplateHubApi {
+  /** Every card: bundled first, then the templates of the workspaces you belong to (only `workspace`'s when given). */
+  hub(workspace?: ID): Promise<HubEntry[]>;
+  privateList(workspace: ID): Promise<{ templates: PrivateTemplate[]; max: number }>;
+  privateGet(workspace: ID, id: string): Promise<PrivateTemplate>;
+  /** 422 template_too_big or template_invalid, 409 limit_reached. */
+  privateSave(workspace: ID, input: SavePrivateInput): Promise<PrivateTemplate>;
+  privateDelete(workspace: ID, id: string): Promise<void>;
+  /** Reads the environment's applied revision. 422 empty_selection or export_failed, 404 feature_off. */
+  exportEnv(envId: ID, input: ExportInput, signal?: AbortSignal): Promise<ExportResult>;
+}
+
+const ws = (w: ID) => `/v1/workspaces/${enc(w)}/templates`;
+const liveHub: TemplateHubApi = {
+  hub: async (w) => (await call<HubEntry[] | null>(`/v1/templates/hub${w ? `?workspace=${enc(w)}` : ""}`)) ?? [],
+  privateList: async (w) => {
+    const r = await call<{ templates: PrivateTemplate[] | null; max: number }>(ws(w));
+    return { ...r, templates: r.templates ?? [] };
+  },
+  privateGet: (w, id) => call(`${ws(w)}/${enc(id)}`),
+  privateSave: (w, input) => call(ws(w), { method: "POST", json: input }),
+  privateDelete: async (w, id) => void (await call(`${ws(w)}/${enc(id)}`, { method: "DELETE" })),
+  exportEnv: async (envId, input, signal) => {
+    const r = await call<ExportResult>(`/v1/environments/${enc(envId)}/template/export`, { method: "POST", json: input, signal });
+    return { ...r, keys: r.keys ?? {}, warnings: r.warnings ?? [], omitted: r.omitted ?? [], secrets: r.secrets ?? [] };
+  },
+};
+
+let hubOverride: TemplateHubApi | null = null;
+let hubMock: Promise<TemplateHubApi> | null = null;
+const hubBackend = (): Promise<TemplateHubApi> =>
+  hubOverride ? Promise.resolve(hubOverride) : bootMode() === "mock" ? (hubMock ??= import("@/mock/templates-hub").then((m) => m.mockTemplateHub())) : Promise.resolve(liveHub);
+
+/** Tests: replace the hub backend. */
+export function setTemplateHubApi(a: TemplateHubApi | null) {
+  hubOverride = a;
+}
+
+/** The hub and export API, live or mock like templatesApi. */
+export const templateHubApi = new Proxy({} as TemplateHubApi, {
+  get: (_, k: keyof TemplateHubApi) =>
+    (...args: unknown[]) =>
+      hubBackend().then((b) => (b[k] as (...a: unknown[]) => unknown)(...args)),
+}) as TemplateHubApi;

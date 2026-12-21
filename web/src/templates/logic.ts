@@ -17,7 +17,7 @@ export const csv = (s: string) =>
     .filter(Boolean);
 
 /** Category chips: the configured order first, then any others alphabetically. */
-export function categoryOrder(list: TemplateView[], configured: string[]): string[] {
+export function categoryOrder(list: { category?: string }[], configured: string[]): string[] {
   const present = new Set(list.map((t) => t.category).filter((c): c is string => !!c));
   const first = configured.filter((c) => present.has(c));
   return [...first, ...[...present].filter((c) => !first.includes(c)).sort()];

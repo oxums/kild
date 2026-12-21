@@ -289,6 +289,9 @@ func TestPrivateImage(t *testing.T) {
 	if !slices.Equal(hosts, []string{"App", "Ghcr"}) {
 		t.Errorf("private image warnings: %v", hosts)
 	}
+	if x.Pin != "digest" {
+		t.Errorf("pin = %q", x.Pin)
+	}
 	if !strings.Contains(x.Source, "registry.acme.dev:5000/team/app:2.1@sha256:abab") || note(x.Warnings, "digest_unknown") == nil {
 		t.Errorf("digest pin:\n%s\n%+v", x.Source, x.Warnings)
 	}

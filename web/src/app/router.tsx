@@ -281,6 +281,16 @@ const capacityRoute = createRoute({
   component: lazyRouteComponent(() => import("@/insight/CapacityPage"), "CapacityPage"),
 });
 
+/** The template hub (web/src/templates/hub): q, cat and tags filter it, so a link reproduces the view; /templates/<id> opens a template's sheet over it. */
+export const templatesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/templates",
+  validateSearch: (s: Record<string, unknown>): { q?: string; cat?: string; tags?: string } => ({ q: str(s.q), cat: str(s.cat), tags: str(s.tags) }),
+  component: lazyRouteComponent(() => import("@/templates/hub/HubPage"), "HubPage"),
+});
+// No component: the hub reads the id and keeps the sheet mounted while it animates out.
+export const templateRoute = createRoute({ getParentRoute: () => templatesRoute, path: "$id" });
+
 const galleryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/dev/ui",
@@ -438,7 +448,7 @@ const routeTree = rootRoute.addChildren([
   sshAuthorizeRoute,
   chatLinkRoute,
   bareRoute.addChildren([sandboxTerminalRoute]),
-  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute, capacityRoute, flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, cacheSettingsRoute, updatesSettingsRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute, capturesRoute]),
+  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute, capacityRoute, templatesRoute.addChildren([templateRoute]), flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, cacheSettingsRoute, updatesSettingsRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute, capturesRoute]),
 ]);
 
 export const router = createRouter({

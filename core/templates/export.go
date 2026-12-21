@@ -105,6 +105,7 @@ type Exported struct {
 	Warnings []ExportNote      `json:"warnings" doc:"What was changed or needs a look."`
 	Omitted  []ExportNote      `json:"omitted" doc:"What is not in the template, and why."`
 	Secrets  []SecretFinding   `json:"secrets"`
+	Pin      string            `json:"pin" enum:"tag,digest" doc:"How images were pinned: the request's pin, else templates.export.pin."`
 }
 
 // ConfigKeys are the service settings a template carries as they are
@@ -247,6 +248,10 @@ func Export(doc *domain.Document, o ExportOptions) (*Exported, error) {
 	}
 	_ = enc.Close()
 	x.out.Source = buf.String()
+	x.out.Pin = "tag"
+	if x.o.Pin == "digest" {
+		x.out.Pin = "digest"
+	}
 	for _, k := range slices.Sorted(maps.Keys(x.findings)) {
 		x.out.Secrets = append(x.out.Secrets, *x.findings[k])
 	}

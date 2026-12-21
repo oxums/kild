@@ -15587,6 +15587,10 @@ export type TemplateExported = {
      * What is not in the template, and why.
      */
     omitted: Array<TemplateExportNote> | null;
+    /**
+     * How images were pinned: the request's pin, else templates.export.pin.
+     */
+    pin: 'tag' | 'digest';
     secrets: Array<TemplateSecretFinding> | null;
     /**
      * The template file (Compose with x-kild).

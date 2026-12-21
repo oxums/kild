@@ -327,8 +327,8 @@ func BenchmarkLogMetrics(b *testing.B) { bench(20)(b) }
 // allows: the pipeline's default limit is 500 lines/s per replica, so even
 // 100 replicas leave 20 µs a line; the bound is 50 µs to stay stable on CI.
 func TestLogMetricsCost(t *testing.T) {
-	if testing.Short() {
-		t.Skip("timing")
+	if testing.Short() || raceOn {
+		t.Skip("timing: not under -short or the race detector")
 	}
 	r := testing.Benchmark(bench(20))
 	if per := time.Duration(r.NsPerOp()); per > 50*time.Microsecond {

@@ -5,7 +5,7 @@
 // the project's alerts feed. Live over project.<id>; nothing polls.
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Activity, Bell, Sigma, CalendarClock, BellOff, BellRing, Copy, Ellipsis, FlaskConical, Globe, Pencil, Plus, ScrollText, SearchX, Trash2, UserCheck, UserX } from "lucide-react";
+import { Activity, Bell, Sigma, CalendarClock, BellOff, BellRing, Copy, CopyPlus, Ellipsis, FlaskConical, Globe, Pause, Pencil, Play, Plus, RadioTower, ScrollText, SearchX, Trash2, UserCheck, UserX, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { setAppContext } from "@/app/context";
@@ -32,10 +32,12 @@ import { Switch } from "@/ui/switch";
 import { monitorsApi } from "./api";
 import { MonitorEditor, TestResult } from "./Editor";
 import { useObsLive } from "./live";
-import { blank, canAck, describe, isAcked, isSilenced, STATE_LABEL, stateOf, unitOf } from "./logic";
+import { blank, canAck, describe, isAcked, isSilenced, STATE_LABEL, stateOf, toInput, unitOf } from "./logic";
+import { ProbesPanel, useProbes } from "./Probes";
+import { toast } from "@/ui/toast";
 import { AckedTag, SeverityTag, SilencedTag, StateGlyph, StatePill, stateText } from "./parts";
 import { ackMonitor, deleteMonitor, setEnabled, silenceMonitor, silencePresets, unsilenceMonitor, useAlerts, useHistory, useMonitors } from "./queries";
-import type { AlertEvent, CheckResult, Monitor, MonitorKind } from "./types";
+import type { AlertEvent, CheckResult, Monitor, MonitorInput, MonitorKind } from "./types";
 import { Truncated } from "@/ui/tooltip";
 
 const KIND_ICON: Record<MonitorKind, typeof Activity> = { metric: Activity, logs: ScrollText, absence: SearchX, uptime: Globe, cron: CalendarClock, query: Sigma };
@@ -51,6 +53,9 @@ export function MonitorsPage() {
   const { envs, envId, resources } = useProjectEnv(projectId, search.env);
   const [editing, setEditing] = useState<Monitor | null>(null);
   const [silencing, setSilencing] = useState<Monitor | null>(null);
+  const [dupe, setDupe] = useState<MonitorInput | null>(null);
+  const [probesOpen, setProbesOpen] = useState(false);
+  const probes = useProbes(projectId);
   useObsLive(projectId);
   useEffect(() => setAppContext({ projectId, envId, view: "metrics", selection: [] }), [projectId, envId]); // a section of Metrics
 
@@ -58,8 +63,8 @@ export function MonitorsPage() {
   const selected = all.find((m) => m.id === search.monitor);
   const firing = all.filter((m) => stateOf(m) === "firing").length;
   const pending = all.filter((m) => stateOf(m) === "pending").length;
-  const preset = useMemo(() => (search.new ? { ...blank(search.new, { environmentId: search.env ?? envId, serviceId: search.service }) } : undefined), [search.new, search.env, search.service, envId]);
-  const editorOpen = !!search.new || !!editing;
+  const preset = useMemo(() => dupe ?? (search.new ? { ...blank(search.new, { environmentId: search.env ?? envId, serviceId: search.service }) } : undefined), [dupe, search.new, search.env, search.service, envId]);
+  const editorOpen = !!search.new || !!editing || !!dupe;
   const newMonitor = (k: MonitorKind) => go({ new: k });
 
   const presets = useObsSetting("ui.monitors.silence_presets");
@@ -68,6 +73,7 @@ export function MonitorsPage() {
     edit: () => setEditing(m),
     silence: () => setSilencing(m),
     test: () => go({ monitor: m.id }),
+    duplicate: () => (setEditing(null), setDupe({ ...toInput(m), name: `${m.name} copy` })),
     del: async () => {
       if ((await deleteMonitor(qc, m)) && search.monitor === m.id) go({ monitor: undefined });
     },
@@ -119,14 +125,25 @@ export function MonitorsPage() {
           <aside aria-label="Monitors" className="-mx-1 flex w-[340px] shrink-0 flex-col overflow-y-auto px-1 pb-2">
             <button
               type="button"
-              onClick={() => go({ monitor: undefined })}
-              className={cn("mb-1 flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] outline-none k-ring transition-colors duration-[calc(140ms*var(--k-dur,1))]", !selected ? "bg-tint/[0.07]" : "hover:bg-tint/[0.04]")}
+              onClick={() => (setProbesOpen(false), go({ monitor: undefined }))}
+              className={cn("mb-1 flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] outline-none k-ring transition-colors duration-[calc(140ms*var(--k-dur,1))]", !selected && !probesOpen ? "bg-tint/[0.07]" : "hover:bg-tint/[0.04]")}
             >
               <span className="grid size-6 place-items-center rounded-xs bg-tint/[0.06] text-fg-muted">
                 <BellRing size={13} aria-hidden />
               </span>
               <span className="flex-1 text-fg">Alerts</span>
               {firing + pending > 0 && <span className="rounded-full bg-danger/14 px-1.5 text-2xs leading-5 text-danger tabular-nums">{firing + pending} active</span>}
+            </button>
+            <button
+              type="button"
+              onClick={() => (setProbesOpen(true), go({ monitor: undefined }))}
+              className={cn("mb-1 flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] outline-none k-ring transition-colors duration-[calc(140ms*var(--k-dur,1))]", probesOpen && !selected ? "bg-tint/[0.07]" : "hover:bg-tint/[0.04]")}
+            >
+              <span className="grid size-6 place-items-center rounded-xs bg-tint/[0.06] text-fg-muted">
+                <RadioTower size={13} aria-hidden />
+              </span>
+              <span className="flex-1 text-fg">Probes</span>
+              <span className="text-2xs text-fg-subtle tabular-nums">{probes.data ? (probes.data.length ? `${probes.data.filter((p) => p.reporting).length} of ${probes.data.length} reporting` : "Check from elsewhere") : ""}</span>
             </button>
             {list.data ? (
               <MonitorList monitors={all} selected={selected?.id} onSelect={(id) => go({ monitor: id })} menu={menu} onEdit={setEditing} />
@@ -147,6 +164,10 @@ export function MonitorsPage() {
                 <Fade key={selected.id}>
                   <MonitorDetail m={selected} menu={menu(selected)} onEdit={() => setEditing(selected)} onSilence={() => setSilencing(selected)} />
                 </Fade>
+              ) : probesOpen ? (
+                <Fade key="probes">
+                  <ProbesPanel projectId={projectId} monitors={all.filter((m) => m.kind === "uptime")} />
+                </Fade>
               ) : (
                 <Fade key="feed">
                   <AlertsFeed projectId={projectId} monitors={all} onOpen={(id) => go({ monitor: id })} />
@@ -166,10 +187,12 @@ export function MonitorsPage() {
         resources={resources}
         onClose={() => {
           setEditing(null);
+          setDupe(null);
           go({ new: undefined, service: undefined });
         }}
         onSaved={(m) => {
           setEditing(null);
+          setDupe(null);
           go({ new: undefined, service: undefined, monitor: m.id });
         }}
       />
@@ -196,11 +219,14 @@ function Fade({ children }: { children: React.ReactNode }) {
 
 // ---------------------------------------------------------------- menu
 
-function monitorMenu(m: Monitor, a: { presets: string; edit: () => void; silence: () => void; test: () => void; del: () => void; qc: ReturnType<typeof useQueryClient> }): MenuEntry[] {
+function monitorMenu(m: Monitor, a: { presets: string; edit: () => void; silence: () => void; test: () => void; duplicate: () => void; del: () => void; qc: ReturnType<typeof useQueryClient> }): MenuEntry[] {
   const silenced = isSilenced(m);
+  const target = m.kind !== "uptime" ? "" : !m.checkType || m.checkType === "http" ? (m.url ?? "") : m.checkType === "dns" ? (m.host ?? "") : `${m.host ?? ""}:${m.port || 443}`;
   return [
+    { kind: "item", label: "Run now", icon: Zap, shortcut: ["r"], onSelect: () => void runNow(m) },
     { kind: "item", label: "Edit…", icon: Pencil, shortcut: ["e"], onSelect: a.edit },
-    { kind: "item", label: "Test now", icon: FlaskConical, shortcut: ["t"], onSelect: a.test },
+    { kind: "item", label: "Duplicate…", icon: CopyPlus, shortcut: ["d"], onSelect: a.duplicate },
+    { kind: "item", label: "Open details", icon: FlaskConical, shortcut: ["t"], onSelect: a.test },
     { kind: "separator" },
     isAcked(m)
       ? { kind: "item", label: "Unacknowledge", icon: UserX, onSelect: () => void ackMonitor(a.qc, m, false) }
@@ -217,11 +243,23 @@ function monitorMenu(m: Monitor, a: { presets: string; edit: () => void; silence
             { kind: "item", label: "Until…", onSelect: a.silence },
           ],
         },
-    { kind: "item", label: m.enabled ? "Disable" : "Enable", checked: m.enabled, onSelect: () => void setEnabled(a.qc, m, !m.enabled) },
+    { kind: "item", label: m.enabled ? "Pause" : "Resume", icon: m.enabled ? Pause : Play, shortcut: ["p"], onSelect: () => void setEnabled(a.qc, m, !m.enabled) },
     { kind: "separator" },
+    ...(target ? [{ kind: "item", label: "Copy address", icon: Copy, onSelect: () => void copy(target, "the address") } as MenuEntry] : []),
     { kind: "item", label: "Copy id", icon: Copy, onSelect: () => void copy(m.id, "the monitor id") },
     { kind: "item", label: "Delete…", icon: Trash2, danger: true, shortcut: ["delete"], onSelect: a.del },
   ];
+}
+
+/** Runs a saved monitor once without changing its state, and says what it saw. */
+async function runNow(m: Monitor) {
+  try {
+    const r = await monitorsApi.run(m.projectId, m.id);
+    const bad = !!r.error || r.breach;
+    toast({ tone: bad ? "danger" : "success", title: r.error ? `${m.name}: the check failed` : r.breach ? `${m.name}: it would fire now` : `${m.name}: it wouldn't fire now`, description: r.error ?? r.message });
+  } catch (e) {
+    toast({ tone: "danger", title: `Couldn't run ${m.name}`, description: errText(e) });
+  }
 }
 
 // ---------------------------------------------------------------- list

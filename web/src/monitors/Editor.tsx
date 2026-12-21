@@ -1,5 +1,5 @@
 // The monitor editor: kind (metric, logs, absence, uptime), its query or
-// URL, the condition, timing (Prometheus' for / keep_firing_for, Alertmanager's
+// check (HTTP, TCP, DNS, certificate: UptimeFields), the condition, timing (Prometheus' for / keep_firing_for, Alertmanager's
 // repeat), scope and severity, with Test: the server evaluates the unsaved
 // rule once and says what it saw and whether it would fire.
 import { useQueryClient } from "@tanstack/react-query";
@@ -24,13 +24,14 @@ import { monitorsApi } from "./api";
 import { blank, changeKind, describe, draftErrors, fmtSeconds, parseSeconds, toInput, unitOf } from "./logic";
 import { saveMonitor } from "./queries";
 import { QueryField } from "@/explorer/QueryField";
+import { UptimeFields } from "./UptimeFields";
 import type { CheckResult, Monitor, MonitorInput, MonitorKind } from "./types";
 
 const KINDS: { value: MonitorKind; label: string; icon: typeof Activity; title: string }[] = [
   { value: "metric", label: "Metric", icon: Activity, title: "A threshold on a metric: CPU, memory, network, disk" },
   { value: "logs", label: "Logs", icon: ScrollText, title: "Too many matching log lines in the window" },
   { value: "absence", label: "Absence", icon: SearchX, title: "Fires when data stops arriving" },
-  { value: "uptime", label: "Uptime", icon: Globe, title: "An HTTP check from the Kild server" },
+  { value: "uptime", label: "Uptime", icon: Globe, title: "An HTTP, TCP, DNS or certificate check, from the Kild server and any probes" },
   { value: "cron", label: "Cron job", icon: CalendarClock, title: "A scheduled job: missed, late, failed or too-long runs" },
   { value: "query", label: "Query", icon: Sigma, title: "A threshold on any telemetry query: p95 latency, 5xx share, errors per second" },
 ];
@@ -148,27 +149,7 @@ function MonitorEditorBody({
         {d.kind === "cron" ? (
           <CronFields projectId={projectId} monitorId={monitor?.id ?? null} d={d} set={set} resources={resources} touched={touched} />
         ) : d.kind === "uptime" ? (
-          <>
-            <div className="grid grid-cols-[96px_1fr] gap-2">
-              <Field label="Method">
-                <Select className="w-full min-w-0" aria-label="Method" value={d.method ?? "GET"} onChange={(method) => set({ method })} items={["GET", "HEAD", "POST"].map((m) => ({ value: m as "GET", label: m }))} />
-              </Field>
-              <Field label="URL" htmlFor="mon-url" error={show("url")} hint="Checked from the Kild server">
-                <Input id="mon-url" mono value={d.url ?? ""} onChange={(e) => set({ url: e.target.value })} placeholder="https://example.com/health" spellCheck={false} />
-              </Field>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <Field label="Accepted status" htmlFor="mon-status" hint="200-399 or 200,204">
-                <Input id="mon-status" mono value={d.expectStatus ?? ""} onChange={(e) => set({ expectStatus: e.target.value })} placeholder="200-399" />
-              </Field>
-              <Field label="Body contains" htmlFor="mon-kw" hint="Optional">
-                <Input id="mon-kw" value={d.keyword ?? ""} onChange={(e) => set({ keyword: e.target.value || undefined })} placeholder="ok" />
-              </Field>
-              <Field label="Slowest, ms" htmlFor="mon-slow" hint="0: any">
-                <Input id="mon-slow" mono inputMode="numeric" value={d.threshold ?? ""} onChange={(e) => set({ threshold: Number(e.target.value) || undefined })} placeholder="2000" />
-              </Field>
-            </div>
-          </>
+          <UptimeFields d={d} set={set} setD={(x) => (setD(x), setTest(null))} show={show} />
         ) : (
           <>
             {d.kind === "absence" && (

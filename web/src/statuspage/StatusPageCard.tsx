@@ -29,6 +29,8 @@ import type { SettingDef } from "@/settings/types";
 import { call } from "@/imports/http";
 import { countShown, draftOf } from "./selection";
 import { ServicesDialog, useStatusServices } from "./ServicesDialog";
+import { PublishSection, SITE_KEY } from "./Publish";
+import { SubscribersSection } from "./Subscribers";
 
 type Health = "operational" | "degraded" | "partial_outage" | "major_outage";
 type Status = "investigating" | "identified" | "monitoring" | "resolved" | "scheduled" | "in_progress" | "completed";
@@ -75,6 +77,8 @@ const SECTIONS = {
   shown: ["statuspage.page.new_services", "statuspage.page.show_components", "statuspage.page.collapse_groups"],
   uptime: ["statuspage.page.uptime", "statuspage.page.uptime_days", "statuspage.page.timezone"],
   incidents: ["statuspage.page.history_days"],
+  subscriptions: ["statuspage.subscribers.email", "statuspage.subscribers.webhook"],
+  copy: ["statuspage.publish.stale_after"],
   advanced: [
     "statuspage.page.production_names",
     "statuspage.uptime.partial_weight",
@@ -91,10 +95,22 @@ const SECTIONS = {
     "statuspage.page.allow_embed",
     "statuspage.page.lang",
     "statuspage.page.max_width",
+    "statuspage.subscribers.max",
+    "statuspage.subscribers.send_rate",
+    "statuspage.subscribers.batch",
+    "statuspage.subscribers.max_failures",
+    "statuspage.confirm.lifetime",
+    "statuspage.confirm.resend_after",
+    "statuspage.subscribe.per_address",
+    "statuspage.subscribe.global",
+    "statuspage.subscribe.window",
+    "statuspage.publish.interval",
+    "statuspage.publish.debounce",
+    "statuspage.publish.alert_after",
   ],
 } as const;
-/** Every setting this card edits (the GROUPS entry's covers). */
-export const STATUS_KEYS: readonly string[] = [ENABLED, ...Object.values(SECTIONS).flat()];
+/** Every setting this card edits (the GROUPS entry's covers); the copy's site is the picker in PublishSection. */
+export const STATUS_KEYS: readonly string[] = [ENABLED, SITE_KEY, ...Object.values(SECTIONS).flat()];
 
 /** Draws one setting row; the Settings screen passes its own. */
 export type RowFor = (def: SettingDef) => ReactNode;
@@ -128,6 +144,9 @@ function Heading({ children, action }: { children: ReactNode; action?: ReactNode
 export function StatusPageCard({ row, focus }: { row: RowFor; focus?: ReadonlySet<string> }) {
   const spring = useSpring("gentle");
   const on = useResolvedSetting(ENABLED)?.value === true;
+  // A static copy uses every setting below too, so they stay live while it is chosen, even with the page here off.
+  const site = useResolvedSetting(SITE_KEY)?.value;
+  const active = on || !!site;
   const [editing, setEditing] = useState<Editing>(null);
   const [choosing, setChoosing] = useState(false);
   const [advOpen, setAdvOpen] = useState(false);
@@ -136,12 +155,12 @@ export function StatusPageCard({ row, focus }: { row: RowFor; focus?: ReadonlySe
     <div className="flex flex-col">
       <SettingRow k={ENABLED} row={row} focus={focus} />
       <Overview on={on} onIncident={() => setEditing("new")} />
-      {/* Off: dimmed and inert, never hidden, so nothing moves when it turns on. */}
-      <div inert={!on} aria-disabled={!on} className={cn("transition-[opacity,filter] duration-300 ease-out", !on && "opacity-45 saturate-50")}>
+      {/* Off (and no copy): dimmed and inert, never hidden, so nothing moves when it turns on. */}
+      <div inert={!active} aria-disabled={!active} className={cn("transition-[opacity,filter] duration-300 ease-out", !active && "opacity-45 saturate-50")}>
         <Heading>Page</Heading>
         <Rows keys={SECTIONS.page} row={row} focus={focus} />
         <Heading>What's shown</Heading>
-        <ServicesRow onChoose={() => setChoosing(true)} on={on} />
+        <ServicesRow onChoose={() => setChoosing(true)} on={active} />
         <div className="mx-4 h-px bg-line" />
         <Rows keys={SECTIONS.shown} row={row} focus={focus} />
         <Heading>Uptime</Heading>
@@ -160,9 +179,22 @@ export function StatusPageCard({ row, focus }: { row: RowFor; focus?: ReadonlySe
         >
           Incidents
         </Heading>
-        <Incidents on={on} onEdit={setEditing} />
+        <Incidents on={active} onEdit={setEditing} />
         <div className="mx-4 h-px bg-line" />
         <Rows keys={SECTIONS.incidents} row={row} focus={focus} />
+      </div>
+      {/* Subscriptions and the copy work with the page off too: that is how the page is served only behind the site's access policy. */}
+      <div>
+        <Heading>Subscriptions</Heading>
+        <Rows keys={SECTIONS.subscriptions} row={row} focus={focus} />
+        <SubscribersSection on />
+        <Heading>Static copy</Heading>
+        <div className={cn("rounded-sm transition-shadow duration-500", focus?.has(SITE_KEY) && ring)}>
+          <PublishSection />
+        </div>
+        <Rows keys={SECTIONS.copy} row={row} focus={focus} />
+      </div>
+      <div inert={!active} aria-disabled={!active} className={cn("transition-[opacity,filter] duration-300 ease-out", !active && "opacity-45 saturate-50")}>
         <div className="border-t border-line">
           <button
             type="button"

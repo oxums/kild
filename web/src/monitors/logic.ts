@@ -1,7 +1,7 @@
 // Pure monitor helpers: state ranking and labels, the one-line rule summary,
 // duration fields ("5m" ⇄ seconds), editor drafts.
 import { cronErrors } from "@/cronmon/logic";
-import type { AlertStateName, Monitor, MonitorInput, MonitorKind } from "./types";
+import type { AlertStateName, CheckType, Monitor, MonitorInput, MonitorKind } from "./types";
 
 export const STATE_RANK: Record<AlertStateName, number> = { firing: 0, resolving: 1, pending: 2, ok: 3, paused: 4 };
 
@@ -62,7 +62,7 @@ export function describe(m: MonitorInput): string {
     case "absence":
       return `No ${m.signal === "logs" ? "log lines" : "metric samples"}${m.query ? ` for “${m.query}”` : ""} for ${win}`;
     case "uptime":
-      return `${m.method || "GET"} ${m.url || "?"}${m.threshold ? ` slower than ${m.threshold}ms` : ""}${m.keyword ? ` without “${m.keyword}”` : ""}`;
+      return describeCheck(m);
     case "query":
       return `${m.query || "?"} ${op} ${m.threshold ?? 0} over ${win}${m.across && m.across !== "each" ? ` (${m.across} of series)` : ""}`;
     case "cron": {
@@ -83,7 +83,7 @@ export function blank(kind: MonitorKind, scope: { environmentId?: string; servic
     case "absence":
       return { ...base, query: scope.serviceId ? `cpu service=${scope.serviceId}` : "cpu", signal: "metrics" };
     case "uptime":
-      return { ...base, url: "https://", method: "GET", expectStatus: "200-399", op: undefined };
+      return { ...base, checkType: "http", url: "https://", method: "GET", expectStatus: "200-399", op: undefined };
     case "query":
       return { ...base, query: "http rollup histogram(total_duration) | p95", across: "each", threshold: 500 };
     case "cron":
@@ -108,7 +108,7 @@ export function draftErrors(d: MonitorInput): Partial<Record<keyof MonitorInput,
   const e: Partial<Record<keyof MonitorInput, string>> = {};
   if (!d.name.trim()) e.name = "Name the monitor";
   if (d.kind === "metric" && (!d.query?.trim() || d.query.trim().split(/\s+/)[0]!.includes("="))) e.query = "Start with the metric name, like: cpu service=…";
-  if (d.kind === "uptime" && !/^https?:\/\/\S+\.\S+/.test(d.url ?? "")) e.url = "An http:// or https:// address, like https://example.com/health";
+  if (d.kind === "uptime") Object.assign(e, checkErrors(d));
   if (d.kind === "cron") Object.assign(e, cronErrors(d));
   for (const k of ["intervalSeconds", "windowSeconds", "forSeconds", "keepFiringForSeconds"] as const) if (Number.isNaN(d[k])) e[k] = "Use 30s, 5m, 1h or 1d";
   return e;
@@ -124,4 +124,62 @@ export function unitOf(m: Pick<MonitorInput, "kind" | "query">): "count" | "ms" 
   if (/_bps$/.test(name)) return "bps";
   if (name === "cpu") return "cores";
   return "none";
+}
+
+// ---------------------------------------------------------------- uptime checks (D218, D283)
+
+/** One line for an uptime check: "GET https://…", "tcp db:5432 expects “220”", "dns MX example.com", "cert example.com (14 d)". */
+export function describeCheck(m: MonitorInput): string {
+  switch (m.checkType ?? "http") {
+    case "tcp":
+      return `TCP ${m.host || "?"}:${m.port || "?"}${m.expect ? ` answers “${m.expect}”` : " accepts connections"}`;
+    case "dns":
+      return `DNS ${m.record || "A"} ${m.host || "?"}${m.expect ? ` has ${m.expect}` : " resolves"}${m.resolver ? ` at ${m.resolver}` : ""}`;
+    case "cert":
+      return `Certificate of ${m.host || "?"}${m.port && m.port !== 443 ? `:${m.port}` : ""} valid${m.expiresWithinDays ? ` for over ${m.expiresWithinDays} days` : ""}`;
+    default:
+      return `${m.method || "GET"} ${m.url || "?"}${m.threshold ? ` slower than ${m.threshold}ms` : ""}${m.keyword ? ` without “${m.keyword}”` : ""}`;
+  }
+}
+
+/** Switching check type keeps name, timing and scope; target fields start fresh. */
+export function changeCheck(d: MonitorInput, t: CheckType): MonitorInput {
+  const { url: _u, method: _m, expectStatus: _s, keyword: _k, threshold: _t, host, port: _p, send: _se, expect: _e, record: _r, resolver: _re, expiresWithinDays: _x, ...rest } = d;
+  const keepHost = t !== "http" ? { host: host || hostOf(d.url) } : {};
+  switch (t) {
+    case "tcp":
+      return { ...rest, checkType: t, ...keepHost };
+    case "dns":
+      return { ...rest, checkType: t, ...keepHost, record: "A" };
+    case "cert":
+      return { ...rest, checkType: t, ...keepHost, port: 443 };
+    default:
+      return { ...rest, checkType: "http", url: host ? `https://${host}` : "https://", method: "GET", expectStatus: "200-399" };
+  }
+}
+
+/** The host of a URL, or undefined. */
+export function hostOf(url?: string): string | undefined {
+  try {
+    return url ? new URL(url).hostname || undefined : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const HOST = /^(?=.{1,253}$)([a-z0-9_]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9_]([a-z0-9-]{0,61}[a-z0-9])?)*\.?$|^\[?[0-9a-f:.]+\]?$/i;
+
+/** What the server would refuse for the check's type, as you type. */
+export function checkErrors(d: MonitorInput): Partial<Record<keyof MonitorInput, string>> {
+  const e: Partial<Record<keyof MonitorInput, string>> = {};
+  const t = d.checkType ?? "http";
+  if (t === "http") {
+    if (!/^https?:\/\/\S+\.\S+/.test(d.url ?? "")) e.url = "An http:// or https:// address, like https://example.com/health";
+    return e;
+  }
+  if (!HOST.test((d.host ?? "").trim())) e.host = t === "dns" ? "A name to look up, like example.com" : "A host name or IP address, like db.example.com";
+  if (t === "tcp" && !(d.port && d.port >= 1 && d.port <= 65535)) e.port = "A port from 1 to 65535";
+  if (t === "cert" && d.port !== undefined && (d.port < 1 || d.port > 65535)) e.port = "A port from 1 to 65535 (443 for HTTPS)";
+  if (d.retries !== undefined && (d.retries < 0 || d.retries > 10 || !Number.isInteger(d.retries))) e.retries = "0 to 10";
+  return e;
 }

@@ -12,6 +12,8 @@ export type Monitor = Omit<G.Monitor, "enabled" | "notify" | "state"> & { enable
 export type MonitorKind = Monitor["kind"];
 export type Op = NonNullable<Monitor["op"]>;
 export type Severity = NonNullable<Monitor["severity"]>;
+export type CheckType = NonNullable<Monitor["checkType"]>;
+export type RecordType = NonNullable<Monitor["record"]>;
 
 /** What the editor sends (create, update, test). */
 export type MonitorInput = Omit<Monitor, "id" | "projectId" | "createdBy" | "createdAt" | "updatedAt" | "state">;

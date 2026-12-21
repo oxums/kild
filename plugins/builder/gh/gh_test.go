@@ -38,7 +38,7 @@ import (
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
 	"github.com/lu2000luk/kild/plugins/builder/gh"
-	"github.com/lu2000luk/kild/plugins/builder/gh/artifact"
+	"github.com/lu2000luk/kild/plugins/builder/internal/artifact"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 	"github.com/lu2000luk/kild/test/conformance"
 )

@@ -12,7 +12,7 @@ import (
 	"connectrpc.com/connect"
 
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/plugins/builder/gh/artifact"
+	"github.com/lu2000luk/kild/plugins/builder/internal/artifact"
 )
 
 // Detect checks the workflow exists, uploads an artifact and has a recent

@@ -15,7 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
-	"github.com/lu2000luk/kild/plugins/builder/gh/artifact"
+	"github.com/lu2000luk/kild/plugins/builder/internal/artifact"
 	"github.com/lu2000luk/kild/plugins/builder/internal/bk"
 )
 

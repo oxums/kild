@@ -1,0 +1,67 @@
+---
+title: Saved queries and log metrics
+description: Save queries from the explorer, share them with your project or workspace, let dashboards and monitors follow them, and turn a logs query into a metric counted as lines arrive.
+sidebar:
+  order: 19
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A query you use often can be **saved**. It appears as a chip under the query bar on the Metrics page, in every browser you sign in from, and others can use it if you share it.
+
+## Save a query
+
+Run a query in the explorer, open the menu beside **Add to dashboard** and pick **Save query…**. Give it a name and choose who sees it:
+
+- **Only me**: private. Nobody else sees it.
+- **Project**: everyone who can read the project sees it; project editors may change it.
+- **Workspace**: every member of the workspace sees it, in each of its projects.
+
+A shared query is only text. Running it always uses the viewer's own permissions, so sharing never shows anyone data they could not already read.
+
+The query is checked when you save it. If it cannot run, the error says what is wrong, why, and how to fix it.
+
+Right-click a saved chip for everything else: **Run**, **Edit in the bar**, **Rename…**, **Share…**, **Duplicate**, **Copy link**, **Copy query**, **Pin to dashboard…**, **Create metric…**, **Create monitor…** and **Delete…**. When there are more than `ui.query.saved_search_from` (8) saved queries, a search field appears beside them.
+
+<Aside>
+Queries this browser saved as chips before Kild stored them on the server are offered for import once. If you said no, the explorer's menu keeps an **Import chips from this browser** item until you do. Duplicates are skipped.
+</Aside>
+
+## Dashboards and monitors follow a saved query
+
+**Pin to dashboard** and **Create monitor** from a saved query make a panel or monitor that follows it by id. A release analysis can follow one too (`savedQuery` in the service's release settings):
+
+- **Rename it** and nothing breaks.
+- **Change its text** and every panel and monitor that follows it changes too.
+- **Make it more private** while something outside the new audience follows it, and Kild refuses and lists what follows it.
+- **Delete it** and Kild first lists what follows it. Dashboards and monitors keep its last text and stop following it. A release analysis must be pointed at another query first, in that service's Release settings.
+
+## Metrics from logs
+
+**Create metric…** turns a `logs{…}` or `http{…}` filter into a metric named `kild_log_<name>`. Each interval (`queries.metrics.interval`, 1 minute) it either counts the matching lines or sums a number field from them, such as `@duration_ms`. You can split it by up to 3 fields (`queries.metrics.max_labels`). It is always split by environment.
+
+- The dialog previews the last hour of logs (`queries.metrics.preview_range`): how many series it would make, and a chart of what it would have counted.
+- Chart it like any metric: `metric kild_log_checkout_errors rollup sum by environment`. Use it in dashboards and monitors as well.
+- **Log metrics…** in the explorer's menu lists them with their health: lines counted since Kild started, lines without a number in the field, the number of series, and whether the series cap was reached.
+
+How counting works:
+
+- **It counts from creation onwards.** Lines already stored are not counted, and nothing is backfilled. This is the same rule as Datadog's and Google Cloud's log-based metrics.
+- **A restart loses at most the interval in progress.** Kild never counts a line twice, even when an OpenTelemetry exporter sends it again after the restart.
+- **Series are capped per metric** (`queries.metrics.max_series`, 100). Past that, new combinations are counted under `(other)`. Split by fields with few values, such as level or region, never by user ids or URLs.
+- A project has at most `queries.metrics.max` (20) log metrics.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `flags.queries` | on | Saved queries and log metrics. Off: their API answers 404. |
+| `queries.saved.max` | 500 | Saved queries per owner, project or workspace. |
+| `queries.text.max_bytes` | 16 KiB | Longest saved query. |
+| `queries.metrics.max` | 20 | Log metrics per project. |
+| `queries.metrics.max_labels` | 3 | Fields a metric can be split by. |
+| `queries.metrics.max_series` | 100 | Series per metric before `(other)`. |
+| `queries.metrics.interval` | 1m | Length of one point. |
+| `queries.metrics.label_max_bytes` | 128 | Longest label value; longer values are cut. |
+| `queries.metrics.preview_range` | 1h | How far back the preview reads. |
+| `queries.metrics.changes_kept` | 20 | Edits remembered per metric. |
+
+The API is under `/v1/queries` and `/v1/projects/{id}/log-metrics`. See the [API reference](/reference/api/saved-queries/).

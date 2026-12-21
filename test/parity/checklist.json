@@ -1746,6 +1746,16 @@
       "status": "active",
       "issue": "P3b wave 5",
       "go": "TestInspectorRecordReplay"
+    },
+    {
+      "id": "templates.export-round-trip",
+      "title": "Template hub and export: the hub lists the bundled index; an environment with a service wired to a bundled Postgres is exported with no secret in the file, saved to its workspace, and deployed into an empty environment with the same resources and wire",
+      "row": "Templates",
+      "phase": "P3",
+      "area": "templates",
+      "status": "active",
+      "issue": "P3b wave 6",
+      "go": "TestTemplateExportParity"
     }
   ]
 }

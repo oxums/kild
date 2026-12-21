@@ -53,5 +53,6 @@ Aliases: `template`, `tpl`
 | Command | What it does |
 |---|---|
 | [`kild templates deploy`](/reference/cli/kild-templates-deploy/) | Add a template (bundled, or a template/Compose file) to the linked environment |
+| [`kild templates export`](/reference/cli/kild-templates-export/) | Write an environment as a template file (Save as template) |
 | [`kild templates show`](/reference/cli/kild-templates-show/) | Print a template's source and inputs |
 

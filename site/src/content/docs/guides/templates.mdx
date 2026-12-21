@@ -1,0 +1,61 @@
+---
+title: Template hub and Save as template
+description: Browse every template in the hub, deploy one into any environment, and turn an environment into a template of your own without copying its secrets.
+sidebar:
+  order: 22
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+## The hub
+
+Open **Templates** (`/templates`). Every bundled template is a card with its services; your workspaces' own templates sit beside them with a Private badge.
+
+- Type to search: it matches names, descriptions, tags, service names and images, and forgives typos. `/` jumps to the search box, the arrow keys move between cards, Enter opens one.
+- Pick categories and tags in the rail to narrow the list. The address keeps your search and filters, so a link shows the same view.
+- Open a card to see its services as a small diagram, what it asks for, and **Deploy to…**: choose a project and environment and the usual form opens there.
+- Right-click a card for the fast actions: Deploy…, View source, Copy link, Duplicate as my template, Report broken.
+
+A link to a template that doesn't exist (renamed, removed, or private to another workspace) shows the closest matches instead.
+
+## Save an environment as a template
+
+Right-click the environment and pick **Save as template…**:
+
+1. **Services.** Pick what goes in. Volumes attached to them come along with their size, never their data.
+2. **Secrets.** Each secret-looking value is listed with why it was flagged. Choose **Generate** (a new random value on every deploy), **Ask the installer** (a required field in the form) or **Keep** (written into the file as it is).
+3. **Images.** Pin by tag, or by the digest of the last deployment.
+
+The preview shows the file, the warnings and a **Not included** list that says what was left out, why, and what to do about it. Then **Copy**, **Download** or **Save to workspace**.
+
+<Aside type="caution">
+Keep writes the value into the file, and anyone with the file can read it. Sealed values are never written, even with Keep: they always become a field to fill in.
+</Aside>
+
+What stays behind, because it belongs to this environment: custom domains (generated domains come back with a new name), public TCP ports, access policies, registry logins, and resources a template can't describe (uploaded code, functions, sandboxes, cron jobs, static sites, queues and key-value stores). References between the services you export keep working; a reference to something you left out becomes a field to fill in.
+
+## From the command line
+
+```sh
+kild templates export --env production -o shop.yaml
+kild templates export --service web --service Postgres --secret res_123/STRIPE_KEY=input --pin digest
+kild templates export --save --title "Shop"
+```
+
+The file goes to standard output (or `-o`); the secrets with their keys, the warnings and what was not included go to standard error. `--save` keeps it in the project's workspace.
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| `templates.private.max` | 100 | Most templates one workspace keeps |
+| `templates.private.max_bytes` | 256 KiB | Largest template file a workspace keeps |
+| `templates.export.pin` | `tag` | Pin images by `tag` or `digest` |
+| `flags.templates` | on | Workspace templates and Save as template |
+| `templates.gallery.enabled` | on | The bundled templates, in the hub and the add picker |
+| `ui.templates.hub_card_width` | 248 px | Smallest card width in the hub |
+| `ui.templates.hub_close_matches` | 3 | Close matches shown for an unknown template |
+| `ui.templates.report_url` | the Kild issue tracker | Where Report broken goes |
+| `ui.templates.export_preview_debounce` | 250 ms | Wait before refreshing the export preview |
+
+The file format is described in [the template reference](https://github.com/oxums/kild/blob/master/docs/templates.md).

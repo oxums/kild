@@ -50,6 +50,7 @@ type Resource struct {
 	Name      string              `json:"name"`
 	Kind      domain.ResourceKind `json:"kind"`
 	Icon      domain.Icon         `json:"icon,omitzero"`
+	Group     string              `json:"group,omitempty" doc:"Canvas group label (x-kild.group)."`
 	Image     string              `json:"image,omitempty"`
 	Git       *GitBuild           `json:"git,omitempty" doc:"Built from this git repository (a Compose git URL build context) instead of an image."`
 	Config    map[string]any      `json:"config,omitempty"`
@@ -178,7 +179,10 @@ func Render(t *Template, in RenderInput) (*Plan, error) {
 	volRes := map[string]int{} // volume key → index in p.Resources (volumes are appended after services)
 	var volumes []Resource
 	for _, s := range svcs {
-		r := Resource{Key: s.Key, Name: names[s.Key], Kind: s.Kind, Icon: s.Icon, Image: s.Image, Config: map[string]any{}, Variables: map[string]string{}}
+		r := Resource{Key: s.Key, Name: names[s.Key], Kind: s.Kind, Icon: s.Icon, Group: s.Ext.Group, Image: s.Image, Config: maps.Clone(s.Ext.Config), Variables: map[string]string{}}
+		if r.Config == nil {
+			r.Config = map[string]any{} // x-kild.config first: the Compose fields below win
+		}
 		switch {
 		case s.Git != nil:
 			r.Git = s.Git
@@ -375,11 +379,19 @@ func adopt(s *Service, bt *Template, bs *Service, vols map[string]VolumeExt) {
 			s.Env = append(s.Env, v)
 		}
 	}
-	exports := s.Ext.Exports
+	own := s.Ext
 	s.Ext = bs.Ext
 	s.Ext.Exports = maps.Clone(bs.Ext.Exports)
-	maps.Copy(s.Ext.Exports, exports)
+	maps.Copy(s.Ext.Exports, own.Exports)
 	s.Ext.Name = ""
+	// What the service says of itself wins over the bundled template's (an exported template, D290).
+	s.Ext.Group, s.Ext.Config = own.Group, own.Config
+	if len(own.Domains) > 0 {
+		s.Ext.Domains = own.Domains
+	}
+	if own.Superuser != nil {
+		s.Ext.Superuser = own.Superuser
+	}
 	s.Ext.adoptedFrom = bt.ID
 	s.Kind = bs.Kind
 	if s.Healthcheck == "" {

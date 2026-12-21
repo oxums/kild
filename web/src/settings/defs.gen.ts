@@ -529,10 +529,14 @@ export interface SettingValues {
   "ui.templates.connect_selected": boolean;
   "ui.templates.env_max_kib": number;
   "ui.templates.env_overwrite": boolean;
+  "ui.templates.export_preview_debounce": number;
   "ui.templates.form_columns": number;
+  "ui.templates.hub_card_width": number;
+  "ui.templates.hub_close_matches": number;
   "ui.templates.list_stale": number;
   "ui.templates.options_stale": number;
   "ui.templates.preview_debounce": number;
+  "ui.templates.report_url": string;
   "ui.templates.secret_names": string;
   "ui.templates.starters": string;
   "ui.terminal.copy_on_select": boolean;
@@ -8413,6 +8417,23 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.templates.export_preview_debounce",
+    "kind": "duration",
+    "default": 250,
+    "title": "Export preview delay",
+    "description": "In Save as template, wait this long after a change before asking the server for the new preview.",
+    "group": "ui.templates",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3000,
+    "step": 25,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.templates.form_columns",
     "kind": "int",
     "default": 2,
@@ -8425,6 +8446,37 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 1,
     "max": 2,
     "client": true
+  },
+  {
+    "key": "ui.templates.hub_card_width",
+    "kind": "int",
+    "default": 248,
+    "title": "Hub card width",
+    "description": "Smallest width of a template card in the hub; the grid fits as many columns as there is room for.",
+    "group": "ui.templates",
+    "scopes": [
+      "user"
+    ],
+    "min": 180,
+    "max": 480,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.templates.hub_close_matches",
+    "kind": "int",
+    "default": 3,
+    "title": "Close matches",
+    "description": "How many similar templates a link to an unknown template suggests.",
+    "group": "ui.templates",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 10,
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.templates.list_stale",
@@ -8474,6 +8526,19 @@ export const settingDefs: readonly SettingDef[] = [
     "max": 3000,
     "step": 25,
     "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.templates.report_url",
+    "kind": "string",
+    "default": "https://github.com/oxums/kild/issues/new",
+    "title": "Report a broken template",
+    "description": "Where Report broken on a template card opens; the template's id, title and error are added as the issue's title and body.",
+    "group": "ui.templates",
+    "scopes": [
+      "user"
+    ],
     "client": true,
     "advanced": true
   },

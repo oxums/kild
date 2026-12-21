@@ -7616,6 +7616,21 @@ Start the .env import with Overwrite on, replacing variables that already exist.
 | Scopes | instance, user |
 | Environment | `KILD_UI_TEMPLATES_ENV_OVERWRITE` |
 
+### `ui.templates.export_preview_debounce`
+
+**Export preview delay** · _advanced, visible to the dashboard_
+
+In Save as template, wait this long after a change before asking the server for the new preview.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `250` |
+| Unit | ms |
+| Range | 0 – 3000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TEMPLATES_EXPORT_PREVIEW_DEBOUNCE` |
+
 ### `ui.templates.form_columns`
 
 **Template form columns** · _visible to the dashboard_
@@ -7629,6 +7644,35 @@ Short fields of a template form sit side by side in two columns; toggles, long h
 | Range | 1 – 2 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_TEMPLATES_FORM_COLUMNS` |
+
+### `ui.templates.hub_card_width`
+
+**Hub card width** · _advanced, visible to the dashboard_
+
+Smallest width of a template card in the hub; the grid fits as many columns as there is room for.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `248` |
+| Unit | px |
+| Range | 180 – 480 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TEMPLATES_HUB_CARD_WIDTH` |
+
+### `ui.templates.hub_close_matches`
+
+**Close matches** · _advanced, visible to the dashboard_
+
+How many similar templates a link to an unknown template suggests.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `3` |
+| Range | 0 – 10 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TEMPLATES_HUB_CLOSE_MATCHES` |
 
 ### `ui.templates.list_stale`
 
@@ -7674,6 +7718,19 @@ After you stop typing in a template form or a pasted Compose file, wait this lon
 | Range | 0 – 3000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_TEMPLATES_PREVIEW_DEBOUNCE` |
+
+### `ui.templates.report_url`
+
+**Report a broken template** · _advanced, visible to the dashboard_
+
+Where Report broken on a template card opens; the template's id, title and error are added as the issue's title and body.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"https://github.com/oxums/kild/issues/new"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TEMPLATES_REPORT_URL` |
 
 ### `ui.templates.secret_names`
 

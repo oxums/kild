@@ -378,6 +378,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild superuser`](/reference/cli/kild-superuser/) | Show how to get into a service's app the first time: its setup link or admin login |
 | [`kild templates`](/reference/cli/kild-templates/) | List the template gallery |
 | [`kild templates deploy`](/reference/cli/kild-templates-deploy/) | Add a template (bundled, or a template/Compose file) to the linked environment |
+| [`kild templates export`](/reference/cli/kild-templates-export/) | Write an environment as a template file (Save as template) |
 | [`kild templates show`](/reference/cli/kild-templates-show/) | Print a template's source and inputs |
 | [`kild tokens`](/reference/cli/kild-tokens/) | Create, rotate and revoke API tokens; manage OIDC trust rules for CI |
 | [`kild tokens create`](/reference/cli/kild-tokens-create/) | Create an API token (the secret is shown once) |

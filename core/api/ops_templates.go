@@ -663,7 +663,7 @@ func (s *Server) stagePlan(ctx context.Context, p *auth.Principal, e *domain.Env
 			if r.Meta != nil {
 				spec["template"] = r.Meta
 			}
-			res := &domain.Resource{Kind: r.Kind, Name: r.Name, Icon: r.Icon, Spec: mustJSON(spec)}
+			res := &domain.Resource{Kind: r.Kind, Name: r.Name, Icon: r.Icon, Group: r.Group, Spec: mustJSON(spec)}
 			if cs, err = tx.AddPatch(ctx, cs.ID, domain.Patch{ResourceID: id, Op: domain.PatchPut, Value: mustJSON(res)}); err != nil {
 				return err
 			}

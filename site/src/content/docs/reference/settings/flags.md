@@ -178,6 +178,19 @@ Static site resources: content-addressed file sets served by kild static-serve, 
 | Scopes | instance, project |
 | Environment | `KILD_FLAGS_STATIC` |
 
+### `flags.templates`
+
+**Template hub and export** · _visible to the dashboard_
+
+Workspace templates in the hub and Save as template (export an environment as a template). The bundled gallery follows templates.gallery.enabled.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, project |
+| Environment | `KILD_FLAGS_TEMPLATES` |
+
 ### `flags.uptime`
 
 **Uptime checks, subscriptions and probes** · _visible to the dashboard_

@@ -276,6 +276,10 @@ type ServiceExt struct {
 	When       string            `yaml:"when" json:"when,omitempty" doc:"Include the service only when this condition holds."`
 	// Superuser is how to get into the app the first time (D77): stored as config.superuserSetup.
 	Superuser *superuser.Setup `yaml:"superuser" json:"superuser,omitempty" doc:"How to get into the app the first time: a setup link or the admin login, from variables, logs or a command."`
+	// Group is the canvas group the resource joins (D290).
+	Group string `yaml:"group" json:"group,omitempty" doc:"Canvas group label of the resource it creates."`
+	// Config is service settings carried as they are (ConfigKeys, D290): what an export keeps that Compose has no field for.
+	Config map[string]any `yaml:"config" json:"config,omitempty" doc:"Service settings set as written (healthcheckPath, autoDeploy, watchPaths…; the list is ConfigKeys)."`
 
 	adoptedFrom string // set by adopt: the bundled template it took its metadata from
 }
@@ -771,6 +775,14 @@ func decodeService(key string, n *yaml.Node) (Service, error) {
 	}
 	if s.Image == "" && s.Build == "" {
 		return s, fmt.Errorf("services.%s: give it an image or a build", key)
+	}
+	for _, k := range slices.Sorted(maps.Keys(raw.Ext.Config)) {
+		if !slices.Contains(ConfigKeys, k) {
+			return s, fmt.Errorf("services.%s.x-kild.config.%s: a template can't set this setting; set it after deploying, or use one of %s", key, k, strings.Join(ConfigKeys, ", "))
+		}
+		if !plainSetting(normJSON(raw.Ext.Config[k])) {
+			return s, fmt.Errorf("services.%s.x-kild.config.%s: write a plain value or a list of them", key, k)
+		}
 	}
 	if raw.Build.Inline != "" && strings.TrimSpace(raw.Build.Dockerfile) != "" {
 		return s, fmt.Errorf("services.%s.build: give dockerfile or dockerfile_inline, not both", key)

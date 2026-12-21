@@ -85,6 +85,8 @@ x-kild:
 | `domains` | Public domains and TCP/UDP ports created with it (see Domains). |
 | `when` | Keep the service only while this condition holds (see Conditions). |
 | `superuser` | How to get into the app the first time: a setup link or the admin login (see Superuser setup). |
+| `group` | The canvas group the resource joins (its label). |
+| `config` | Service settings the template sets (D290), plain values only, from this list: `healthcheckPath`, `healthcheckTimeout`, `livenessChecks`, `livenessInterval`, `livenessThreshold`, `drainingSeconds`, `autoDeploy`, `waitForCi`, `watchPaths`, `builder`, `staticDir`, `skipBuilds`, `volumeOwner`, `architecture`, `ingressLimit`, `egressLimit`, `imageUpdates`, `imageUpdateTrack`, `imageUpdatePattern`, `imageUpdateSkip`, `imageUpdateSoak`, `imageUpdateRollback`. Any other key fails to load. A database that adopts a bundled template keeps its own `group`, `config`, `domains` and `superuser`. |
 
 Top-level volumes take `x-kild: {size, backup}`.
 
@@ -315,8 +317,34 @@ A public repository needs no setup: with no source provider knowing it, the buil
 | `POST /v1/environments/{id}/connect` | Stage the reference variables that connect a service to a database. |
 | `GET /v1/resources/{id}/database/images`, `POST /v1/resources/{id}/database/image`, `POST /v1/resources/{id}/database/replace` | A database's image switches within its engine and type changes (D113): the images come from the database templates' `images`, `imageNotes` and engines, a type change renders the new template in the database's place. |
 | `GET /v1/resources/{id}/superuser`, `POST /v1/resources/{id}/superuser/run` | A service's superuser setup link or login (see Superuser setup). |
+| `GET /v1/templates/hub` | The hub: the bundled index (`templates/index.json`) plus the private templates of your workspaces (`?workspace=` for one). A template that doesn't load is listed with `broken: {what, why, fix}`. |
+| `GET /v1/workspaces/{id}/templates`, `GET` / `DELETE /v1/workspaces/{id}/templates/{tid}`, `POST /v1/workspaces/{id}/templates` | A workspace's own templates (see Workspace templates). |
+| `POST /v1/environments/{id}/template/export` | Make a template from the environment (see Save as template). Changes nothing. |
 
-Settings: `templates.sources.*` (see Sources and security), `ui.templates.options_stale` (how long the form reuses fetched options), `templates.volume.size`, `templates.gallery.enabled`, `templates.versions.{valkey,clickhouse,libsql}`, `db.pooler.image_tag` (PgBouncer, pinned by digest), the `ui.add.versions.*` entries the database inputs name, `ui.add.compose_max_services` (also enforced by the server), and `superuser.logs.max_lines`, `superuser.logs.lookback`, `superuser.command.timeout`, `superuser.command.max_bytes`, `superuser.rate.count`, `superuser.rate.window` (Superuser setup).
+Settings: `templates.sources.*` (see Sources and security), `ui.templates.options_stale` (how long the form reuses fetched options), `templates.volume.size`, `templates.gallery.enabled`, `templates.versions.{valkey,clickhouse,libsql}`, `db.pooler.image_tag` (PgBouncer, pinned by digest), the `ui.add.versions.*` entries the database inputs name, `ui.add.compose_max_services` (also enforced by the server), and `superuser.logs.max_lines`, `superuser.logs.lookback`, `superuser.command.timeout`, `superuser.command.max_bytes`, `superuser.rate.count`, `superuser.rate.window` (Superuser setup), `templates.private.max`, `templates.private.max_bytes`, `templates.export.pin` and `flags.templates` (workspace templates and export), and `ui.templates.hub_card_width`, `ui.templates.hub_close_matches`, `ui.templates.report_url`, `ui.templates.export_preview_debounce` (the hub and the export wizard).
+
+## The hub
+
+`/templates` lists every bundled template and your workspaces' own: search (fuzzy, over title, description, tags, service names and images), category and tag filters, and deep links (`/templates/<id>`, with the filters in the query). The hub reads one index, `templates/index.json`, made by `kild gen-templates-index` as part of `just gen` and checked by `TestTemplateIndexCurrent` (D287): after changing a template, run `just gen`, or `KILD_UPDATE_TEMPLATES_INDEX=1 go test ./core/templates -run TestTemplateIndexCurrent`. Every bundled template needs `x-kild.title` and `x-kild.category`.
+
+## Workspace templates
+
+A workspace keeps its own templates (D288): Save as template, Duplicate as my template in the hub, or `POST /v1/workspaces/{id}/templates` with `{source, id?, title?}`. At most `templates.private.max` (100) per workspace and `templates.private.max_bytes` (256 KiB) each; the file must load. An id equal to a bundled one gets a `my-` prefix, a taken one `-2`. They are loaded again whenever they are listed, so one that a newer Kild reads more strictly shows as broken with the reason instead of failing.
+
+## Save as template
+
+The environment's context menu (Save as template…), `kild templates export`, or `POST /v1/environments/{id}/template/export` turn the deployed environment into a template (D289): pick the resources, decide each secret, pin the images, then copy, download or save it.
+
+- **Secrets are never copied unless you say so.** Sealed values become required inputs (or `${{ secret(32) }}`), even when keep is asked. A value a bundled template generated is generated again. A secret-looking name or a random-looking value defaults to generate (random) or an input; keep writes it as is.
+- **Wires and volumes travel, data doesn't.** References between exported resources keep working; one to a resource left out becomes a required input. Volumes keep their size and mount, not their files.
+- **What belongs to this environment stays.** Custom domains, tunnel exposures, public ports, ids, access policies and registry logins are left out; generated domains come back with a new host.
+- **Not included** lists what a template can't hold, with why and what to do: uploads (push the code to git), functions, sandboxes, crons, static sites, queues, key-value stores, binary files.
+- Images keep their tag, or with pin digest (`templates.export.pin`) the digest of their last deployment.
+
+```
+kild templates export --env production --service web --service Postgres --secret res_123/STRIPE_KEY=input -o shop.yaml
+kild templates export --save --title "Shop"
+```
 
 ## Bundled templates
 

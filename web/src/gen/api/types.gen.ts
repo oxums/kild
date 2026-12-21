@@ -10287,6 +10287,52 @@ export type PriceStatus = {
     source: string;
 };
 
+export type PrivateTemplate = {
+    /**
+     * Set when the template doesn't load: it is listed, not deployable.
+     */
+    broken?: TemplateBroken;
+    buckets?: number;
+    category: string;
+    createdByName?: string;
+    description?: string;
+    docs?: string;
+    icon?: Icon;
+    id: string;
+    /**
+     * How many inputs its form asks.
+     */
+    inputs?: number;
+    order?: number;
+    /**
+     * A workspace's own template (deploy it with its source).
+     */
+    private?: boolean;
+    quickAdd?: boolean;
+    /**
+     * How many of them must be filled in.
+     */
+    required?: number;
+    /**
+     * What it creates (volumes and buckets are counted, not listed).
+     */
+    services: Array<TemplateIndexService> | null;
+    /**
+     * Private: the file's size in bytes.
+     */
+    size?: number;
+    /**
+     * The template file (only when one template is read).
+     */
+    source?: string;
+    tags?: Array<string> | null;
+    title: string;
+    updatedAt?: string;
+    volumes?: number;
+    workspaceId?: string;
+    workspaceName?: string;
+};
+
 export type ProbeCheck = {
     intervalSeconds: number;
     monitorId: string;
@@ -10337,7 +10383,10 @@ export type ProbeResult = {
     monitorId: string;
     reason?: string;
     up: boolean;
-    value: number;
+    /**
+     * ms for http, tcp and dns; days left for cert; -1 when none.
+     */
+    value?: number;
 };
 
 export type ProbeResults = {
@@ -15467,6 +15516,12 @@ export type TemplateBackup = {
     restore: Array<string> | null;
 };
 
+export type TemplateBroken = {
+    fix: string;
+    what: string;
+    why: string;
+};
+
 export type TemplateBucketSpec = {
     icon?: Icon;
     key: string;
@@ -15504,6 +15559,45 @@ export type TemplateDomainSpec = {
     when?: string;
 };
 
+export type TemplateExportNote = {
+    /**
+     * What happened, why, and what to do.
+     */
+    detail: string;
+    /**
+     * The variable, domain, file or setting concerned.
+     */
+    key?: string;
+    /**
+     * dangling_reference, secret_kept, sealed_kept, private_image, digest_unknown, custom_domain, public_port, upload_source, no_source, kind_unsupported, setting_dropped, access_policy, volume_unattached, volume_group, file_binary, depends_dropped, shared_variable.
+     */
+    kind: string;
+    resource?: string;
+    resourceId?: string;
+};
+
+export type TemplateExported = {
+    /**
+     * Template key by resource id.
+     */
+    keys: {
+        [key: string]: string;
+    };
+    /**
+     * What is not in the template, and why.
+     */
+    omitted: Array<TemplateExportNote> | null;
+    secrets: Array<TemplateSecretFinding> | null;
+    /**
+     * The template file (Compose with x-kild).
+     */
+    source: string;
+    /**
+     * What was changed or needs a look.
+     */
+    warnings: Array<TemplateExportNote> | null;
+};
+
 export type TemplateExtension = {
     /**
      * Image that has it; ${MAJOR} is the Postgres major version.
@@ -15518,6 +15612,65 @@ export type TemplateGitBuild = {
     dockerfile?: string;
     ref?: string;
     repo: string;
+};
+
+export type TemplateHubEntry = {
+    /**
+     * Set when the template doesn't load: it is listed, not deployable.
+     */
+    broken?: TemplateBroken;
+    buckets?: number;
+    category: string;
+    createdByName?: string;
+    description?: string;
+    docs?: string;
+    icon?: Icon;
+    id: string;
+    /**
+     * How many inputs its form asks.
+     */
+    inputs?: number;
+    order?: number;
+    /**
+     * A workspace's own template (deploy it with its source).
+     */
+    private?: boolean;
+    quickAdd?: boolean;
+    /**
+     * How many of them must be filled in.
+     */
+    required?: number;
+    /**
+     * What it creates (volumes and buckets are counted, not listed).
+     */
+    services: Array<TemplateIndexService> | null;
+    /**
+     * Private: the file's size in bytes.
+     */
+    size?: number;
+    tags?: Array<string> | null;
+    title: string;
+    updatedAt?: string;
+    volumes?: number;
+    workspaceId?: string;
+    workspaceName?: string;
+};
+
+export type TemplateIndexService = {
+    /**
+     * Keys it starts after (the diagram's arrows).
+     */
+    dependsOn?: Array<string> | null;
+    icon?: Icon;
+    image?: string;
+    key: string;
+    kind: string;
+    name: string;
+    /**
+     * Gets a public domain or proxy.
+     */
+    public?: boolean;
+    when?: string;
 };
 
 export type TemplateInput = {
@@ -15718,6 +15871,10 @@ export type TemplateResource = {
      * Built from this git repository (a Compose git URL build context) instead of an image.
      */
     git?: TemplateGitBuild;
+    /**
+     * Canvas group label (x-kild.group).
+     */
+    group?: string;
     icon?: Icon;
     image?: string;
     /**
@@ -15734,6 +15891,33 @@ export type TemplateResource = {
     variables?: {
         [key: string]: string;
     };
+};
+
+export type TemplateSecretFinding = {
+    choice: 'generate' | 'input' | 'keep';
+    /**
+     * What may be chosen; keep is never offered for sealed values (they are write-only).
+     */
+    choices: Array<string> | null;
+    /**
+     * The input it became, when choice is input.
+     */
+    input?: string;
+    /**
+     * Pass it in secrets: <resource id>/<NAME>, shared/<NAME> or <resource id>/file:<path>.
+     */
+    key: string;
+    /**
+     * Plain values: its length (the value itself is never returned).
+     */
+    length?: number;
+    /**
+     * The variable, or the file's path.
+     */
+    name: string;
+    resource?: string;
+    resourceId?: string;
+    why: 'sealed' | 'generated' | 'name' | 'entropy' | 'content';
 };
 
 export type TemplateServiceInfo = {
@@ -16486,6 +16670,59 @@ export type ToolCachesView = {
 
 export type ToolInBody = {
     enabled: boolean;
+};
+
+export type TplExportInBody = {
+    /**
+     * Default starter.
+     */
+    category?: string;
+    description?: string;
+    /**
+     * x-kild.id; default a slug of the title.
+     */
+    id?: string;
+    /**
+     * Images by tag or by the deployed digest; default templates.export.pin.
+     */
+    pin?: 'tag' | 'digest' | '';
+    /**
+     * Per secret (its key from a first export): generate, input or keep. keep writes a plain value into the file; sealed values are never written.
+     */
+    secrets?: {
+        [key: string]: string;
+    };
+    /**
+     * Resource ids to put in the template; volumes attached to them come along without data. At least one.
+     */
+    services: Array<string> | null;
+    /**
+     * Default: the first service's name.
+     */
+    title?: string;
+};
+
+export type TplPrivateListBody = {
+    /**
+     * templates.private.max for this workspace.
+     */
+    max: number;
+    templates: Array<PrivateTemplate> | null;
+};
+
+export type TplPrivateSaveInBody = {
+    /**
+     * Its id in the workspace; default its x-kild.id or a slug of its title. A bundled template's id gets a my- prefix.
+     */
+    slug?: string;
+    /**
+     * The template file (Compose with x-kild).
+     */
+    source: string;
+    /**
+     * Shown in the hub; default its x-kild.title.
+     */
+    title?: string;
 };
 
 export type TraceOut = {
@@ -26195,6 +26432,36 @@ export type SyncEnvironmentResponses = {
 };
 
 export type SyncEnvironmentResponse = SyncEnvironmentResponses[keyof SyncEnvironmentResponses];
+
+export type ExportTemplateData = {
+    body: TplExportInBody;
+    path: {
+        /**
+         * Environment id: its head revision is exported.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/template/export';
+};
+
+export type ExportTemplateErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ExportTemplateError = ExportTemplateErrors[keyof ExportTemplateErrors];
+
+export type ExportTemplateResponses = {
+    /**
+     * OK
+     */
+    200: TemplateExported;
+};
+
+export type ExportTemplateResponse = ExportTemplateResponses[keyof ExportTemplateResponses];
 
 export type DeployTemplateData = {
     body: DeployTemplateInput;
@@ -38217,6 +38484,36 @@ export type ListTemplatesResponses = {
 
 export type ListTemplatesResponse = ListTemplatesResponses[keyof ListTemplatesResponses];
 
+export type TemplateHubData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Only this workspace's own templates (the bundled ones are always listed).
+         */
+        workspace?: string;
+    };
+    url: '/v1/templates/hub';
+};
+
+export type TemplateHubErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TemplateHubError = TemplateHubErrors[keyof TemplateHubErrors];
+
+export type TemplateHubResponses = {
+    /**
+     * OK
+     */
+    200: Array<TemplateHubEntry> | null;
+};
+
+export type TemplateHubResponse = TemplateHubResponses[keyof TemplateHubResponses];
+
 export type TemplateInputOptionsData = {
     body: TemplateOptionsInput;
     path?: never;
@@ -39186,6 +39483,134 @@ export type WorkspaceQuotaResponses = {
 };
 
 export type WorkspaceQuotaResponse = WorkspaceQuotaResponses[keyof WorkspaceQuotaResponses];
+
+export type ListWorkspaceTemplatesData = {
+    body?: never;
+    path: {
+        /**
+         * Workspace id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/workspaces/{id}/templates';
+};
+
+export type ListWorkspaceTemplatesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListWorkspaceTemplatesError = ListWorkspaceTemplatesErrors[keyof ListWorkspaceTemplatesErrors];
+
+export type ListWorkspaceTemplatesResponses = {
+    /**
+     * OK
+     */
+    200: TplPrivateListBody;
+};
+
+export type ListWorkspaceTemplatesResponse = ListWorkspaceTemplatesResponses[keyof ListWorkspaceTemplatesResponses];
+
+export type SaveWorkspaceTemplateData = {
+    body: TplPrivateSaveInBody;
+    path: {
+        /**
+         * Workspace id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/workspaces/{id}/templates';
+};
+
+export type SaveWorkspaceTemplateErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SaveWorkspaceTemplateError = SaveWorkspaceTemplateErrors[keyof SaveWorkspaceTemplateErrors];
+
+export type SaveWorkspaceTemplateResponses = {
+    /**
+     * OK
+     */
+    200: PrivateTemplate;
+};
+
+export type SaveWorkspaceTemplateResponse = SaveWorkspaceTemplateResponses[keyof SaveWorkspaceTemplateResponses];
+
+export type DeleteWorkspaceTemplateData = {
+    body?: never;
+    path: {
+        /**
+         * Workspace id.
+         */
+        id: string;
+        /**
+         * The template's id in the workspace.
+         */
+        tid: string;
+    };
+    query?: never;
+    url: '/v1/workspaces/{id}/templates/{tid}';
+};
+
+export type DeleteWorkspaceTemplateErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteWorkspaceTemplateError = DeleteWorkspaceTemplateErrors[keyof DeleteWorkspaceTemplateErrors];
+
+export type DeleteWorkspaceTemplateResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteWorkspaceTemplateResponse = DeleteWorkspaceTemplateResponses[keyof DeleteWorkspaceTemplateResponses];
+
+export type GetWorkspaceTemplateData = {
+    body?: never;
+    path: {
+        /**
+         * Workspace id.
+         */
+        id: string;
+        /**
+         * The template's id in the workspace.
+         */
+        tid: string;
+    };
+    query?: never;
+    url: '/v1/workspaces/{id}/templates/{tid}';
+};
+
+export type GetWorkspaceTemplateErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetWorkspaceTemplateError = GetWorkspaceTemplateErrors[keyof GetWorkspaceTemplateErrors];
+
+export type GetWorkspaceTemplateResponses = {
+    /**
+     * OK
+     */
+    200: PrivateTemplate;
+};
+
+export type GetWorkspaceTemplateResponse = GetWorkspaceTemplateResponses[keyof GetWorkspaceTemplateResponses];
 
 export type SourceWebhookData = {
     body?: never;

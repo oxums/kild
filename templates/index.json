@@ -1,0 +1,4521 @@
+[
+  {
+    "id": "postgres",
+    "title": "PostgreSQL",
+    "description": "The relational database. Connection URL, pooling, extensions and an explorer built in.",
+    "category": "database",
+    "tags": [
+      "sql",
+      "relational",
+      "postgres",
+      "pgvector"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "postgresql"
+    },
+    "docs": "https://www.postgresql.org/docs/",
+    "order": 1,
+    "quickAdd": true,
+    "services": [
+      {
+        "key": "postgres",
+        "name": "Postgres",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:17"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 1
+  },
+  {
+    "id": "redis",
+    "title": "Redis",
+    "description": "In-memory key-value store for caches, queues and sessions.",
+    "category": "database",
+    "tags": [
+      "cache",
+      "key-value",
+      "queue",
+      "nosql"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "redis"
+    },
+    "docs": "https://redis.io/docs/",
+    "order": 2,
+    "quickAdd": true,
+    "services": [
+      {
+        "key": "redis",
+        "name": "Redis",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "redis"
+        },
+        "image": "redis:8"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 1
+  },
+  {
+    "id": "mysql",
+    "title": "MySQL",
+    "description": "The popular open-source relational database.",
+    "category": "database",
+    "tags": [
+      "sql",
+      "relational",
+      "mysql"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "mysql"
+    },
+    "docs": "https://dev.mysql.com/doc/",
+    "order": 3,
+    "quickAdd": true,
+    "services": [
+      {
+        "key": "mysql",
+        "name": "MySQL",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "mysql"
+        },
+        "image": "mysql:8.4"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 1
+  },
+  {
+    "id": "mariadb",
+    "title": "MariaDB",
+    "description": "The community-developed fork of MySQL.",
+    "category": "database",
+    "tags": [
+      "sql",
+      "relational",
+      "mysql",
+      "mariadb"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "mariadb"
+    },
+    "docs": "https://mariadb.com/kb/en/documentation/",
+    "order": 4,
+    "quickAdd": true,
+    "services": [
+      {
+        "key": "mariadb",
+        "name": "MariaDB",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "mariadb"
+        },
+        "image": "mariadb:12.3"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 1
+  },
+  {
+    "id": "valkey",
+    "title": "Valkey",
+    "description": "Open-source (BSD) Redis fork; the same protocol and REDIS_URL.",
+    "category": "database",
+    "tags": [
+      "cache",
+      "key-value",
+      "redis",
+      "nosql"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "database-zap",
+      "color": "#6983ff"
+    },
+    "docs": "https://valkey.io/docs/",
+    "order": 5,
+    "quickAdd": true,
+    "services": [
+      {
+        "key": "valkey",
+        "name": "Valkey",
+        "kind": "database",
+        "icon": {
+          "kind": "lucide",
+          "value": "database-zap",
+          "color": "#6983ff"
+        },
+        "image": "valkey/valkey:8"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 1
+  },
+  {
+    "id": "couchdb",
+    "title": "CouchDB",
+    "description": "Document database with an HTTP/JSON API and multi-master replication.",
+    "category": "database",
+    "tags": [
+      "document",
+      "nosql",
+      "json",
+      "replication",
+      "couchdb"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "couchdb"
+    },
+    "docs": "https://docs.couchdb.org/en/stable/",
+    "order": 6,
+    "quickAdd": true,
+    "services": [
+      {
+        "key": "couchdb",
+        "name": "CouchDB",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "couchdb"
+        },
+        "image": "couchdb:3.5"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 1
+  },
+  {
+    "id": "dragonfly",
+    "title": "Dragonfly",
+    "description": "Redis-compatible in-memory store, multi-threaded; the same REDIS_URL.",
+    "category": "database",
+    "tags": [
+      "cache",
+      "key-value",
+      "redis",
+      "nosql",
+      "dragonfly"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "dragonfly"
+    },
+    "docs": "https://www.dragonflydb.io/docs",
+    "order": 6,
+    "quickAdd": true,
+    "services": [
+      {
+        "key": "dragonfly",
+        "name": "Dragonfly",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "dragonfly"
+        },
+        "image": "docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.0"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 1
+  },
+  {
+    "id": "mongo",
+    "title": "MongoDB",
+    "description": "Document database. FerretDB is its open-source alternative.",
+    "category": "database",
+    "tags": [
+      "document",
+      "nosql",
+      "mongo"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "mongodb"
+    },
+    "docs": "https://www.mongodb.com/docs/",
+    "order": 6,
+    "quickAdd": true,
+    "services": [
+      {
+        "key": "mongo",
+        "name": "MongoDB",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "mongodb"
+        },
+        "image": "mongo:9.0"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 1
+  },
+  {
+    "id": "qdrant",
+    "title": "Qdrant",
+    "description": "Vector database for semantic search and RAG, with filters on payloads.",
+    "category": "database",
+    "tags": [
+      "vector",
+      "embeddings",
+      "search",
+      "ai",
+      "rag",
+      "qdrant"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "qdrant"
+    },
+    "docs": "https://qdrant.tech/documentation/",
+    "order": 6,
+    "quickAdd": true,
+    "services": [
+      {
+        "key": "qdrant",
+        "name": "Qdrant",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "qdrant"
+        },
+        "image": "qdrant/qdrant:v1.20.3"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 1
+  },
+  {
+    "id": "scylladb",
+    "title": "ScyllaDB",
+    "description": "Cassandra-compatible wide-column database (CQL). No explorer yet; use cqlsh.",
+    "category": "database",
+    "tags": [
+      "cql",
+      "cassandra",
+      "wide-column",
+      "nosql",
+      "scylla"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "scylladb"
+    },
+    "docs": "https://docs.scylladb.com/manual/stable/",
+    "order": 6,
+    "quickAdd": true,
+    "services": [
+      {
+        "key": "scylladb",
+        "name": "ScyllaDB",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "scylladb"
+        },
+        "image": "scylladb/scylla:2026.1"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 1
+  },
+  {
+    "id": "clickhouse",
+    "title": "ClickHouse",
+    "description": "Column-oriented database for analytics over billions of rows, queried with SQL.",
+    "category": "database",
+    "tags": [
+      "analytics",
+      "olap",
+      "columnar",
+      "sql"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "clickhouse"
+    },
+    "docs": "https://clickhouse.com/docs",
+    "order": 7,
+    "services": [
+      {
+        "key": "clickhouse",
+        "name": "ClickHouse",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "clickhouse"
+        },
+        "image": "clickhouse/clickhouse-server:26.8"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 1
+  },
+  {
+    "id": "libsql",
+    "title": "libSQL",
+    "description": "SQLite as a server (sqld, the open-source core of Turso), reachable from every service in the environment.",
+    "category": "database",
+    "tags": [
+      "sqlite",
+      "libsql",
+      "turso",
+      "sql"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "feather",
+      "color": "#4ff8d2"
+    },
+    "docs": "https://github.com/tursodatabase/libsql/blob/main/docs/DOCKER.md",
+    "order": 8,
+    "services": [
+      {
+        "key": "libsql",
+        "name": "libSQL",
+        "kind": "database",
+        "icon": {
+          "kind": "lucide",
+          "value": "feather",
+          "color": "#4ff8d2"
+        },
+        "image": "ghcr.io/tursodatabase/libsql-server:v0.24.33"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 1
+  },
+  {
+    "id": "sqlite",
+    "title": "SQLite",
+    "description": "A SQLite database file on a volume with a password-protected web editor (sqlite-web). For SQLite your services can reach, use libSQL.",
+    "category": "database",
+    "tags": [
+      "sqlite",
+      "sql",
+      "file"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "sqlite"
+    },
+    "docs": "https://github.com/coleifer/sqlite-web",
+    "order": 9,
+    "services": [
+      {
+        "key": "sqlite",
+        "name": "SQLite",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "sqlite"
+        },
+        "image": "ghcr.io/coleifer/sqlite-web:0.8.2"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 2
+  },
+  {
+    "id": "n8n",
+    "title": "n8n",
+    "description": "Workflow automation with PostgreSQL and a public domain for its editor and webhooks.",
+    "category": "starter",
+    "tags": [
+      "automation",
+      "workflows",
+      "low-code"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "n8n"
+    },
+    "docs": "https://docs.n8n.io/hosting/",
+    "order": 10,
+    "services": [
+      {
+        "key": "n8n",
+        "name": "n8n",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "n8n"
+        },
+        "image": "n8nio/n8n:latest",
+        "dependsOn": [
+          "postgres"
+        ],
+        "public": true
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:17"
+      }
+    ]
+  },
+  {
+    "id": "umami",
+    "title": "Umami",
+    "description": "Privacy-friendly web analytics with PostgreSQL.",
+    "category": "starter",
+    "tags": [
+      "analytics",
+      "privacy"
+    ],
+    "icon": {
+      "kind": "emoji",
+      "value": "📈"
+    },
+    "docs": "https://umami.is/docs",
+    "order": 11,
+    "services": [
+      {
+        "key": "umami",
+        "name": "Umami",
+        "kind": "service",
+        "icon": {
+          "kind": "emoji",
+          "value": "📈"
+        },
+        "image": "ghcr.io/umami-software/umami:postgresql-latest",
+        "dependsOn": [
+          "postgres"
+        ],
+        "public": true
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:17"
+      }
+    ]
+  },
+  {
+    "id": "ghost",
+    "title": "Ghost",
+    "description": "Publishing platform for blogs and newsletters, with MySQL and a public domain.",
+    "category": "starter",
+    "tags": [
+      "blog",
+      "cms",
+      "newsletter"
+    ],
+    "icon": {
+      "kind": "emoji",
+      "value": "👻"
+    },
+    "docs": "https://docs.ghost.org/",
+    "order": 12,
+    "services": [
+      {
+        "key": "ghost",
+        "name": "Ghost",
+        "kind": "service",
+        "icon": {
+          "kind": "emoji",
+          "value": "👻"
+        },
+        "image": "ghost:6",
+        "dependsOn": [
+          "mysql"
+        ],
+        "public": true
+      },
+      {
+        "key": "mysql",
+        "name": "mysql",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "mysql"
+        },
+        "image": "mysql:8.4"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 1
+  },
+  {
+    "id": "uptime-kuma",
+    "title": "Uptime Kuma",
+    "description": "Self-hosted uptime monitoring with a status page.",
+    "category": "starter",
+    "tags": [
+      "monitoring",
+      "status-page",
+      "uptime"
+    ],
+    "icon": {
+      "kind": "emoji",
+      "value": "📶"
+    },
+    "docs": "https://github.com/louislam/uptime-kuma/wiki",
+    "order": 13,
+    "services": [
+      {
+        "key": "uptime-kuma",
+        "name": "Uptime Kuma",
+        "kind": "service",
+        "icon": {
+          "kind": "emoji",
+          "value": "📶"
+        },
+        "image": "louislam/uptime-kuma:1",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 1
+  },
+  {
+    "id": "minecraft",
+    "title": "Minecraft server",
+    "description": "A Minecraft Java server (Paper, Purpur, Fabric or Vanilla) with a public address for players, live version lists and backed-up worlds.",
+    "category": "starter",
+    "tags": [
+      "game",
+      "minecraft",
+      "paper",
+      "fabric"
+    ],
+    "icon": {
+      "kind": "emoji",
+      "value": "⛏️"
+    },
+    "docs": "https://docker-minecraft-server.readthedocs.io/",
+    "order": 14,
+    "services": [
+      {
+        "key": "minecraft",
+        "name": "Minecraft",
+        "kind": "service",
+        "icon": {
+          "kind": "emoji",
+          "value": "⛏️"
+        },
+        "image": "itzg/minecraft-server:latest",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 15,
+    "required": 1
+  },
+  {
+    "id": "typebot",
+    "title": "Typebot",
+    "description": "Chatbot builder with a visual editor, a public viewer, PostgreSQL and MinIO for uploads.",
+    "category": "starter",
+    "tags": [
+      "chatbot",
+      "forms",
+      "no-code",
+      "automation"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "bot",
+      "color": "#0042DA"
+    },
+    "docs": "https://docs.typebot.com/self-hosting/deploy/docker",
+    "order": 14,
+    "services": [
+      {
+        "key": "builder",
+        "name": "Typebot",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "bot",
+          "color": "#0042DA"
+        },
+        "image": "baptistearno/typebot-builder:3.19.1",
+        "dependsOn": [
+          "postgres",
+          "minio"
+        ],
+        "public": true
+      },
+      {
+        "key": "viewer",
+        "name": "Typebot Viewer",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "message-circle",
+          "color": "#0042DA"
+        },
+        "image": "baptistearno/typebot-viewer:3.19.1",
+        "dependsOn": [
+          "builder"
+        ],
+        "public": true
+      },
+      {
+        "key": "minio",
+        "name": "MinIO",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "minio"
+        },
+        "image": "pgsty/minio:RELEASE.2026-08-04T00-00-00Z",
+        "public": true
+      },
+      {
+        "key": "minio-init",
+        "name": "Bucket setup",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "folder-plus"
+        },
+        "image": "pgsty/minio:RELEASE.2026-08-04T00-00-00Z",
+        "dependsOn": [
+          "minio"
+        ]
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:16"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 9,
+    "required": 5
+  },
+  {
+    "id": "librechat",
+    "title": "LibreChat",
+    "description": "One chat UI for OpenAI, Anthropic, Google and more, with search and chat with your files.",
+    "category": "starter",
+    "tags": [
+      "ai",
+      "chat",
+      "llm",
+      "rag"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "messages-square",
+      "color": "#10a37f"
+    },
+    "docs": "https://www.librechat.ai/docs/local/docker",
+    "order": 15,
+    "services": [
+      {
+        "key": "librechat",
+        "name": "LibreChat",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "messages-square",
+          "color": "#10a37f"
+        },
+        "image": "ghcr.io/librechat-ai/librechat:v0.8.9",
+        "dependsOn": [
+          "mongodb",
+          "meilisearch",
+          "rag-api"
+        ],
+        "public": true
+      },
+      {
+        "key": "mongodb",
+        "name": "mongodb",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "mongodb"
+        },
+        "image": "mongo:8.0"
+      },
+      {
+        "key": "meilisearch",
+        "name": "Meilisearch",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "search",
+          "color": "#ff5caa"
+        },
+        "image": "getmeili/meilisearch:v1.35.1"
+      },
+      {
+        "key": "vectordb",
+        "name": "vectordb",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "pgvector/pgvector:pg17"
+      },
+      {
+        "key": "rag-api",
+        "name": "RAG API",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "brain-circuit",
+          "color": "#10a37f"
+        },
+        "image": "ghcr.io/librechat-ai/librechat-rag-api-dev-lite:v0.9.2",
+        "dependsOn": [
+          "vectordb"
+        ]
+      }
+    ],
+    "volumes": 4,
+    "inputs": 6
+  },
+  {
+    "id": "instatic",
+    "title": "Instatic CMS",
+    "description": "Visual CMS with real-time co-editing that publishes plain HTML and CSS, on SQLite.",
+    "category": "starter",
+    "tags": [
+      "cms",
+      "website",
+      "sqlite",
+      "no-code"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "layout-template",
+      "color": "#6d28d9"
+    },
+    "docs": "https://github.com/CoreBunch/instatic/blob/main/docs/deployment/docker-image.md",
+    "order": 16,
+    "services": [
+      {
+        "key": "instatic",
+        "name": "Instatic",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "layout-template",
+          "color": "#6d28d9"
+        },
+        "image": "ghcr.io/corebunch/instatic:0.0.24",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 1
+  },
+  {
+    "id": "itsaplan",
+    "title": "It's a Plan",
+    "description": "Project tracker with boards, cycles and AI agents that work on tasks, an open-source Linear alternative.",
+    "category": "starter",
+    "tags": [
+      "project-management",
+      "issues",
+      "kanban",
+      "ai",
+      "mcp"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "kanban",
+      "color": "#5e6ad2"
+    },
+    "docs": "https://github.com/croffasia/itsaplan/blob/main/docs/self-hosting.md",
+    "order": 17,
+    "services": [
+      {
+        "key": "proxy",
+        "name": "itsaplan",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "kanban",
+          "color": "#5e6ad2"
+        },
+        "image": "caddy:2-alpine",
+        "dependsOn": [
+          "web",
+          "api"
+        ],
+        "public": true
+      },
+      {
+        "key": "web",
+        "name": "web",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "app-window",
+          "color": "#5e6ad2"
+        },
+        "image": "ghcr.io/croffasia/itsaplan-web:1.15.0",
+        "dependsOn": [
+          "api"
+        ]
+      },
+      {
+        "key": "api",
+        "name": "api",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "server",
+          "color": "#5e6ad2"
+        },
+        "image": "ghcr.io/croffasia/itsaplan-api:1.15.0",
+        "dependsOn": [
+          "postgres"
+        ]
+      },
+      {
+        "key": "worker",
+        "name": "worker",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "cog",
+          "color": "#5e6ad2"
+        },
+        "image": "ghcr.io/croffasia/itsaplan-worker:1.15.0",
+        "dependsOn": [
+          "api"
+        ]
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:17"
+      }
+    ],
+    "buckets": 1,
+    "inputs": 1
+  },
+  {
+    "id": "twenty",
+    "title": "Twenty CRM",
+    "description": "The open-source CRM, with a background worker, PostgreSQL, Redis and a Kild bucket for files.",
+    "category": "starter",
+    "tags": [
+      "crm",
+      "sales",
+      "contacts"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "contact",
+      "color": "#141414"
+    },
+    "docs": "https://docs.twenty.com/developers/self-host/capabilities/docker-compose",
+    "order": 18,
+    "services": [
+      {
+        "key": "server",
+        "name": "Twenty",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "contact",
+          "color": "#141414"
+        },
+        "image": "twentycrm/twenty:v2.72.0",
+        "dependsOn": [
+          "postgres",
+          "redis"
+        ],
+        "public": true
+      },
+      {
+        "key": "worker",
+        "name": "Twenty Worker",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "cog",
+          "color": "#141414"
+        },
+        "image": "twentycrm/twenty:v2.72.0",
+        "dependsOn": [
+          "server"
+        ]
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:16"
+      },
+      {
+        "key": "redis",
+        "name": "redis",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "redis"
+        },
+        "image": "redis:8"
+      }
+    ],
+    "buckets": 1,
+    "inputs": 1
+  },
+  {
+    "id": "cap",
+    "title": "Cap",
+    "description": "Self-hosted CAPTCHA that uses proof of work instead of puzzles, with a dashboard and Valkey.",
+    "category": "tool",
+    "tags": [
+      "captcha",
+      "security",
+      "bot-protection"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "shield-check",
+      "color": "#2563eb"
+    },
+    "docs": "https://trycap.dev/guide/capd/",
+    "order": 19,
+    "services": [
+      {
+        "key": "cap",
+        "name": "Cap",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "shield-check",
+          "color": "#2563eb"
+        },
+        "image": "tiago2/cap:4.1.1",
+        "dependsOn": [
+          "valkey"
+        ],
+        "public": true
+      },
+      {
+        "key": "valkey",
+        "name": "valkey",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "database-zap",
+          "color": "#6983ff"
+        },
+        "image": "valkey/valkey:9-alpine"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 1
+  },
+  {
+    "id": "minio",
+    "title": "MinIO",
+    "description": "S3-compatible object storage; the S3 API and the web console each get a public domain.",
+    "category": "tool",
+    "tags": [
+      "s3",
+      "storage",
+      "objects"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "minio"
+    },
+    "docs": "https://hub.docker.com/r/pgsty/minio",
+    "order": 20,
+    "services": [
+      {
+        "key": "minio",
+        "name": "MinIO",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "minio"
+        },
+        "image": "pgsty/minio:RELEASE.2026-08-04T00-00-00Z",
+        "public": true
+      }
+    ]
+  },
+  {
+    "id": "nocodb",
+    "title": "NocoDB",
+    "description": "Spreadsheet-style database app (an Airtable alternative) on PostgreSQL, with Redis.",
+    "category": "starter",
+    "tags": [
+      "no-code",
+      "database",
+      "spreadsheet",
+      "airtable"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "sheet",
+      "color": "#3366ff"
+    },
+    "docs": "https://nocodb.com/docs/self-hosting/environment-variables",
+    "order": 20,
+    "services": [
+      {
+        "key": "nocodb",
+        "name": "NocoDB",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "sheet",
+          "color": "#3366ff"
+        },
+        "image": "nocodb/nocodb:2026.11.0",
+        "dependsOn": [
+          "postgres",
+          "redis"
+        ],
+        "public": true
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:17"
+      },
+      {
+        "key": "redis",
+        "name": "redis",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "redis"
+        },
+        "image": "redis:7"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 2
+  },
+  {
+    "id": "odoo",
+    "title": "Odoo",
+    "description": "Open-source business apps (CRM, sales, invoicing, inventory, website…) on PostgreSQL.",
+    "category": "starter",
+    "tags": [
+      "erp",
+      "crm",
+      "accounting",
+      "business"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "briefcase-business",
+      "color": "#714b67"
+    },
+    "docs": "https://www.odoo.com/documentation/19.0/administration/on_premise.html",
+    "order": 21,
+    "services": [
+      {
+        "key": "odoo",
+        "name": "Odoo",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "briefcase-business",
+          "color": "#714b67"
+        },
+        "image": "odoo:19.0",
+        "dependsOn": [
+          "postgres"
+        ],
+        "public": true
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:17"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 2,
+    "required": 1
+  },
+  {
+    "id": "calcom",
+    "title": "Cal.com",
+    "description": "Scheduling infrastructure with booking pages, calendar sync and a setup wizard, on PostgreSQL.",
+    "category": "starter",
+    "tags": [
+      "scheduling",
+      "calendar",
+      "booking"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "cal"
+    },
+    "docs": "https://cal.diy/docker",
+    "order": 22,
+    "services": [
+      {
+        "key": "calcom",
+        "name": "Cal.com",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "cal"
+        },
+        "image": "calcom/cal.com:v6.2.0",
+        "dependsOn": [
+          "postgres"
+        ],
+        "public": true
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:17"
+      }
+    ],
+    "inputs": 7
+  },
+  {
+    "id": "spacetimedb",
+    "title": "SpacetimeDB",
+    "description": "Database and server in one; publish modules with the spacetime CLI and connect clients over WebSocket.",
+    "category": "database",
+    "tags": [
+      "realtime",
+      "multiplayer",
+      "games",
+      "wasm"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "orbit",
+      "color": "#a880ff"
+    },
+    "docs": "https://spacetimedb.com/docs/how-to/deploy/self-hosting",
+    "order": 23,
+    "services": [
+      {
+        "key": "spacetimedb",
+        "name": "SpacetimeDB",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "orbit",
+          "color": "#a880ff"
+        },
+        "image": "clockworklabs/spacetime:v2.18.0",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 1
+  },
+  {
+    "id": "imagor",
+    "title": "imagor",
+    "description": "Image processing server with signed thumbor-style URLs; resizes, crops and converts on the fly.",
+    "category": "tool",
+    "tags": [
+      "images",
+      "thumbnails",
+      "cdn",
+      "thumbor"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "image",
+      "color": "#f59e0b"
+    },
+    "docs": "https://docs.imagor.net/configuration",
+    "order": 24,
+    "services": [
+      {
+        "key": "imagor",
+        "name": "imagor",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "image",
+          "color": "#f59e0b"
+        },
+        "image": "shumc/imagor:1.10.8",
+        "public": true
+      }
+    ],
+    "inputs": 3
+  },
+  {
+    "id": "pocketbase",
+    "title": "PocketBase",
+    "description": "Open-source backend in one file (database, auth, file storage, admin UI), built with PocketBase's own Dockerfile.",
+    "category": "starter",
+    "tags": [
+      "backend",
+      "database",
+      "auth",
+      "sqlite"
+    ],
+    "icon": {
+      "kind": "emoji",
+      "value": "🗃️"
+    },
+    "docs": "https://pocketbase.io/docs/",
+    "order": 25,
+    "services": [
+      {
+        "key": "pocketbase",
+        "name": "PocketBase",
+        "kind": "service",
+        "icon": {
+          "kind": "emoji",
+          "value": "🗃️"
+        },
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 2,
+    "required": 1
+  },
+  {
+    "id": "strapi",
+    "title": "Strapi",
+    "description": "Headless CMS built from your Strapi project's repository with Strapi's production Dockerfile, PostgreSQL 17 and a public domain.",
+    "category": "starter",
+    "tags": [
+      "cms",
+      "headless",
+      "api",
+      "node"
+    ],
+    "icon": {
+      "kind": "emoji",
+      "value": "🚀"
+    },
+    "docs": "https://docs.strapi.io/cms/installation/docker",
+    "order": 26,
+    "services": [
+      {
+        "key": "strapi",
+        "name": "Strapi",
+        "kind": "service",
+        "icon": {
+          "kind": "emoji",
+          "value": "🚀"
+        },
+        "dependsOn": [
+          "postgres"
+        ],
+        "public": true
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:17"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 3,
+    "required": 1
+  },
+  {
+    "id": "wordpress",
+    "title": "WordPress",
+    "description": "The blogging and website CMS, with MySQL 8.4, a public domain and its files on a backed-up volume.",
+    "category": "starter",
+    "tags": [
+      "cms",
+      "blog",
+      "website",
+      "php"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "wordpress"
+    },
+    "docs": "https://hub.docker.com/_/wordpress",
+    "order": 27,
+    "services": [
+      {
+        "key": "wordpress",
+        "name": "WordPress",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "wordpress"
+        },
+        "image": "wordpress:7-apache",
+        "dependsOn": [
+          "mysql"
+        ],
+        "public": true
+      },
+      {
+        "key": "mysql",
+        "name": "mysql",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "mysql"
+        },
+        "image": "mysql:8.4"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 2
+  },
+  {
+    "id": "gitea",
+    "title": "Gitea",
+    "description": "Self-hosted Git with issues, pull requests, packages and Actions, on PostgreSQL, with Git over SSH on a public port.",
+    "category": "starter",
+    "tags": [
+      "git",
+      "code",
+      "ci",
+      "devops"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "git-branch",
+      "color": "#609926"
+    },
+    "docs": "https://docs.gitea.com/installation/install-with-docker",
+    "order": 28,
+    "services": [
+      {
+        "key": "gitea",
+        "name": "Gitea",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "git-branch",
+          "color": "#609926"
+        },
+        "image": "docker.gitea.com/gitea:28",
+        "dependsOn": [
+          "postgres"
+        ],
+        "public": true
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:17"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 3
+  },
+  {
+    "id": "forgejo",
+    "title": "Forgejo",
+    "description": "Community-run Git forge with issues, pull requests, packages and Actions, on PostgreSQL, MySQL or MariaDB, with Git over SSH on a public port.",
+    "category": "starter",
+    "tags": [
+      "git",
+      "code",
+      "ci",
+      "devops"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "git-fork",
+      "color": "#fb923c"
+    },
+    "docs": "https://forgejo.org/docs/latest/admin/installation/docker/",
+    "order": 29,
+    "services": [
+      {
+        "key": "forgejo",
+        "name": "Forgejo",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "git-fork",
+          "color": "#fb923c"
+        },
+        "image": "codeberg.org/forgejo/forgejo:17",
+        "dependsOn": [
+          "postgres",
+          "mysql",
+          "mariadb"
+        ],
+        "public": true
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:17",
+        "when": "DB == postgres"
+      },
+      {
+        "key": "mysql",
+        "name": "mysql",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "mysql"
+        },
+        "image": "mysql:8.4",
+        "when": "DB == mysql"
+      },
+      {
+        "key": "mariadb",
+        "name": "mariadb",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "mariadb"
+        },
+        "image": "mariadb:11.8",
+        "when": "DB == mariadb"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 4
+  },
+  {
+    "id": "gitlab",
+    "title": "GitLab CE",
+    "description": "The complete DevOps platform in one container (Git, issues, merge requests, CI). Needs at least 4 GB of memory; the first start takes 5 to 10 minutes.",
+    "category": "starter",
+    "tags": [
+      "git",
+      "code",
+      "ci",
+      "devops"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "gitlab"
+    },
+    "docs": "https://docs.gitlab.com/install/docker/installation/",
+    "order": 30,
+    "services": [
+      {
+        "key": "gitlab",
+        "name": "GitLab",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "gitlab"
+        },
+        "image": "gitlab/gitlab-ce:19.6.4-ce.0",
+        "public": true
+      }
+    ],
+    "volumes": 3,
+    "inputs": 4
+  },
+  {
+    "id": "code-server",
+    "title": "code-server",
+    "description": "VS Code in the browser behind a generated password, with your home directory (settings, extensions, projects) on a volume.",
+    "category": "tool",
+    "tags": [
+      "ide",
+      "vscode",
+      "editor",
+      "development"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "vscode"
+    },
+    "docs": "https://coder.com/docs/code-server/install#docker",
+    "order": 31,
+    "services": [
+      {
+        "key": "code-server",
+        "name": "code-server",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "vscode"
+        },
+        "image": "codercom/code-server:4.150.0",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 1
+  },
+  {
+    "id": "grafana",
+    "title": "Grafana",
+    "description": "Dashboards and alerting for your metrics, logs and traces, with a generated admin login.",
+    "category": "tool",
+    "tags": [
+      "monitoring",
+      "dashboards",
+      "observability",
+      "metrics"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "grafana"
+    },
+    "docs": "https://grafana.com/docs/grafana/latest/setup-grafana/installation/docker/",
+    "order": 32,
+    "services": [
+      {
+        "key": "grafana",
+        "name": "Grafana",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "grafana"
+        },
+        "image": "grafana/grafana:13.3",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 3
+  },
+  {
+    "id": "mediawiki",
+    "title": "MediaWiki",
+    "description": "The wiki engine behind Wikipedia, installed on the first start with MariaDB, uploads on and an admin account.",
+    "category": "starter",
+    "tags": [
+      "wiki",
+      "knowledge-base",
+      "documentation",
+      "php"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "mediawiki"
+    },
+    "docs": "https://www.mediawiki.org/wiki/Manual:Installing_MediaWiki",
+    "order": 33,
+    "services": [
+      {
+        "key": "mediawiki",
+        "name": "MediaWiki",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "mediawiki"
+        },
+        "image": "mediawiki:1.43",
+        "dependsOn": [
+          "mariadb"
+        ],
+        "public": true
+      },
+      {
+        "key": "mariadb",
+        "name": "mariadb",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "mariadb"
+        },
+        "image": "mariadb:11.8"
+      }
+    ],
+    "volumes": 2,
+    "inputs": 4
+  },
+  {
+    "id": "metube",
+    "title": "MeTube",
+    "description": "Download videos and audio from YouTube and 1,000+ sites with yt-dlp, behind a login, onto a volume.",
+    "category": "tool",
+    "tags": [
+      "youtube",
+      "video",
+      "downloader",
+      "media"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "youtube"
+    },
+    "docs": "https://github.com/alexta69/metube",
+    "order": 34,
+    "services": [
+      {
+        "key": "proxy",
+        "name": "MeTube",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "youtube"
+        },
+        "image": "caddy:2-alpine",
+        "when": "${AUTH}",
+        "dependsOn": [
+          "metube"
+        ],
+        "public": true
+      },
+      {
+        "key": "metube",
+        "name": "metube-app",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "youtube"
+        },
+        "image": "ghcr.io/alexta69/metube:2026.12.14",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 4
+  },
+  {
+    "id": "searxng",
+    "title": "SearXNG",
+    "description": "Private metasearch across Google, Bing, DuckDuckGo and 200+ engines, without tracking or ads.",
+    "category": "tool",
+    "tags": [
+      "search",
+      "privacy",
+      "metasearch"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "search",
+      "color": "#3050ff"
+    },
+    "docs": "https://docs.searxng.org/admin/installation-docker.html",
+    "order": 35,
+    "services": [
+      {
+        "key": "searxng",
+        "name": "SearXNG",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "search",
+          "color": "#3050ff"
+        },
+        "image": "searxng/searxng:2026.12.12-24d2ed53d",
+        "dependsOn": [
+          "valkey"
+        ],
+        "public": true
+      },
+      {
+        "key": "valkey",
+        "name": "valkey",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "database-zap",
+          "color": "#6983ff"
+        },
+        "image": "valkey/valkey:9-alpine"
+      }
+    ],
+    "volumes": 2,
+    "inputs": 2
+  },
+  {
+    "id": "privatebin",
+    "title": "PrivateBin",
+    "description": "Zero-knowledge pastebin: text is encrypted in the browser, so the server only stores ciphertext.",
+    "category": "tool",
+    "tags": [
+      "pastebin",
+      "privacy",
+      "encryption",
+      "sharing"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "file-lock",
+      "color": "#3b82f6"
+    },
+    "docs": "https://github.com/PrivateBin/docker-nginx-fpm-alpine",
+    "order": 36,
+    "services": [
+      {
+        "key": "privatebin",
+        "name": "PrivateBin",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "file-lock",
+          "color": "#3b82f6"
+        },
+        "image": "privatebin/nginx-fpm-alpine:2.1.1",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 2
+  },
+  {
+    "id": "meilisearch",
+    "title": "Meilisearch",
+    "description": "Lightning-fast, typo-tolerant search API for sites and apps, with a generated master key.",
+    "category": "tool",
+    "tags": [
+      "search",
+      "full-text",
+      "api"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "search",
+      "color": "#ff5caa"
+    },
+    "docs": "https://www.meilisearch.com/docs/guides/docker",
+    "order": 37,
+    "services": [
+      {
+        "key": "meilisearch",
+        "name": "Meilisearch",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "search",
+          "color": "#ff5caa"
+        },
+        "image": "getmeili/meilisearch:v1.60",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 2
+  },
+  {
+    "id": "rabbitmq",
+    "title": "RabbitMQ",
+    "description": "Message broker for queues and pub/sub over AMQP, with the management UI on a public domain.",
+    "category": "tool",
+    "tags": [
+      "queue",
+      "messaging",
+      "amqp",
+      "broker"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "rabbit",
+      "color": "#ff6600"
+    },
+    "docs": "https://www.rabbitmq.com/docs/download",
+    "order": 38,
+    "services": [
+      {
+        "key": "rabbitmq",
+        "name": "RabbitMQ",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "rabbit",
+          "color": "#ff6600"
+        },
+        "image": "rabbitmq:4-management",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 3
+  },
+  {
+    "id": "elasticsearch",
+    "title": "Elasticsearch",
+    "description": "Search and analytics engine, one node with security on. The host needs vm.max_map_count=262144.",
+    "category": "tool",
+    "tags": [
+      "search",
+      "full-text",
+      "analytics",
+      "logs"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "scan-search",
+      "color": "#00bfb3"
+    },
+    "docs": "https://www.elastic.co/docs/deploy-manage/deploy/self-managed/install-elasticsearch-with-docker",
+    "order": 39,
+    "services": [
+      {
+        "key": "elasticsearch",
+        "name": "Elasticsearch",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "scan-search",
+          "color": "#00bfb3"
+        },
+        "image": "docker.elastic.co/elasticsearch/elasticsearch:9.5.7",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 5
+  },
+  {
+    "id": "github-runner",
+    "title": "GitHub Actions runner",
+    "description": "A self-hosted runner for a repository or organization, registered on the first start. Jobs that need Docker aren't supported.",
+    "category": "tool",
+    "tags": [
+      "ci",
+      "github",
+      "actions",
+      "runner"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "github"
+    },
+    "docs": "https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/adding-self-hosted-runners",
+    "order": 40,
+    "services": [
+      {
+        "key": "runner",
+        "name": "GitHub Runner",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "github"
+        },
+        "image": "ghcr.io/actions/actions-runner:2.339.0"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 5,
+    "required": 2
+  },
+  {
+    "id": "livekit",
+    "title": "LiveKit",
+    "description": "WebRTC media server for video, voice and AI agents, with signaling on HTTPS and media on a public UDP port.",
+    "category": "tool",
+    "tags": [
+      "webrtc",
+      "video",
+      "audio",
+      "realtime",
+      "sfu"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "radio-tower",
+      "color": "#1fd5f9"
+    },
+    "docs": "https://docs.livekit.io/home/self-hosting/deployment/",
+    "order": 41,
+    "services": [
+      {
+        "key": "livekit",
+        "name": "LiveKit",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "radio-tower",
+          "color": "#1fd5f9"
+        },
+        "image": "livekit/livekit-server:v1.14",
+        "public": true
+      }
+    ],
+    "inputs": 5
+  },
+  {
+    "id": "zero",
+    "title": "Zero",
+    "description": "Rocicorp's sync engine (zero-cache) with PostgreSQL set up for logical replication. Your app provides the query and mutate endpoints.",
+    "category": "tool",
+    "tags": [
+      "sync",
+      "realtime",
+      "local-first",
+      "postgres"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "zap",
+      "color": "#ff5c00"
+    },
+    "docs": "https://zero.rocicorp.dev/docs/deployment",
+    "order": 42,
+    "services": [
+      {
+        "key": "zero-cache",
+        "name": "Zero",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "zap",
+          "color": "#ff5c00"
+        },
+        "image": "rocicorp/zero:1.13.0",
+        "dependsOn": [
+          "postgres"
+        ],
+        "public": true
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:17"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 4
+  },
+  {
+    "id": "convex",
+    "title": "Convex",
+    "description": "The reactive backend (database, functions, file storage, scheduling) with its dashboard, on PostgreSQL. Push code with npx convex deploy.",
+    "category": "tool",
+    "tags": [
+      "backend",
+      "database",
+      "realtime",
+      "functions",
+      "baas"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "convex"
+    },
+    "docs": "https://github.com/convex/convex-backend/blob/main/self-hosted/README.md",
+    "order": 43,
+    "services": [
+      {
+        "key": "backend",
+        "name": "Convex",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "convex"
+        },
+        "image": "ghcr.io/convex/convex-backend:fa68909b90cbb3d19f59ba9155bc9b86dbc54008",
+        "dependsOn": [
+          "postgres"
+        ],
+        "public": true
+      },
+      {
+        "key": "convex-site",
+        "name": "Convex HTTP actions",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "convex"
+        },
+        "image": "caddy:2-alpine",
+        "public": true
+      },
+      {
+        "key": "dashboard",
+        "name": "Convex dashboard",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "convex"
+        },
+        "image": "ghcr.io/convex/convex-dashboard:fa68909b90cbb3d19f59ba9155bc9b86dbc54008",
+        "dependsOn": [
+          "backend"
+        ],
+        "public": true
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:17"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 2
+  },
+  {
+    "id": "hermes-agent",
+    "title": "Hermes Agent",
+    "description": "Nous Research's self-improving AI agent with its Webapp, memory, skills, cron and chat gateways. Bring a model provider key.",
+    "category": "tool",
+    "tags": [
+      "ai",
+      "agent",
+      "llm",
+      "assistant",
+      "nous-research"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "brain",
+      "color": "#7c5cff"
+    },
+    "docs": "https://hermes-agent.nousresearch.com/docs/user-guide/docker",
+    "order": 44,
+    "services": [
+      {
+        "key": "hermes",
+        "name": "Hermes Agent",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "brain",
+          "color": "#7c5cff"
+        },
+        "image": "nousresearch/hermes-agent:v1.0.4",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 7
+  },
+  {
+    "id": "lobechat",
+    "title": "LobeHub",
+    "description": "The AI chat and agent workspace (LobeChat) with accounts, knowledge base and uploads, on ParadeDB, Redis and a Kild bucket.",
+    "category": "tool",
+    "tags": [
+      "ai",
+      "chat",
+      "llm",
+      "agents",
+      "lobechat"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "sparkles",
+      "color": "#000000"
+    },
+    "docs": "https://lobehub.com/docs/self-hosting/server-database/docker-compose",
+    "order": 45,
+    "services": [
+      {
+        "key": "lobe",
+        "name": "LobeHub",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "sparkles",
+          "color": "#000000"
+        },
+        "image": "lobehub/lobehub:2.3.9",
+        "dependsOn": [
+          "postgres",
+          "redis"
+        ],
+        "public": true
+      },
+      {
+        "key": "postgres",
+        "name": "ParadeDB",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "paradedb/paradedb:0.28.0-pg17"
+      },
+      {
+        "key": "redis",
+        "name": "redis",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "redis"
+        },
+        "image": "redis:8-alpine"
+      }
+    ],
+    "volumes": 1,
+    "buckets": 1,
+    "inputs": 6
+  },
+  {
+    "id": "supabase",
+    "title": "Supabase",
+    "description": "Postgres with auth, REST and GraphQL APIs, realtime, storage, edge functions and Studio. Nine services; plan on 4 GB of memory.",
+    "category": "tool",
+    "tags": [
+      "postgres",
+      "backend",
+      "baas",
+      "auth",
+      "realtime",
+      "storage"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "supabase"
+    },
+    "docs": "https://supabase.com/docs/guides/self-hosting/docker",
+    "order": 46,
+    "services": [
+      {
+        "key": "gateway",
+        "name": "Supabase API",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "supabase"
+        },
+        "image": "caddy:2-alpine",
+        "dependsOn": [
+          "studio",
+          "auth",
+          "rest",
+          "realtime",
+          "storage",
+          "functions"
+        ],
+        "public": true
+      },
+      {
+        "key": "studio",
+        "name": "Supabase Studio",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "supabase"
+        },
+        "image": "supabase/studio:2026.12.14-sha-342e6e2",
+        "dependsOn": [
+          "meta"
+        ]
+      },
+      {
+        "key": "auth",
+        "name": "Supabase Auth",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "supabase"
+        },
+        "image": "supabase/gotrue:v2.199.0",
+        "dependsOn": [
+          "db"
+        ]
+      },
+      {
+        "key": "rest",
+        "name": "Supabase REST",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "supabase"
+        },
+        "image": "postgrest/postgrest:v14.18",
+        "dependsOn": [
+          "db"
+        ]
+      },
+      {
+        "key": "realtime",
+        "name": "Supabase Realtime",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "supabase"
+        },
+        "image": "supabase/realtime:v2.177.1",
+        "dependsOn": [
+          "db"
+        ]
+      },
+      {
+        "key": "storage",
+        "name": "Supabase Storage",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "supabase"
+        },
+        "image": "supabase/storage-api:v1.98.7",
+        "dependsOn": [
+          "db",
+          "imgproxy"
+        ]
+      },
+      {
+        "key": "imgproxy",
+        "name": "Supabase imgproxy",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "supabase"
+        },
+        "image": "ghcr.io/imgproxy/imgproxy:v4.0.25"
+      },
+      {
+        "key": "meta",
+        "name": "Supabase Meta",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "supabase"
+        },
+        "image": "supabase/postgres-meta:v0.100.1",
+        "dependsOn": [
+          "db"
+        ]
+      },
+      {
+        "key": "functions",
+        "name": "Supabase Functions",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "supabase"
+        }
+      },
+      {
+        "key": "db",
+        "name": "Supabase Postgres",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "supabase"
+        },
+        "image": "supabase/postgres:17.6.1.136"
+      }
+    ],
+    "volumes": 4,
+    "buckets": 1,
+    "inputs": 24
+  },
+  {
+    "id": "appwrite",
+    "title": "Appwrite",
+    "description": "The backend platform (auth, databases, storage, realtime, messaging) and its console, on MariaDB, Redis and ClickHouse. Functions and sites are not included. Plan on 4 GB of memory.",
+    "category": "tool",
+    "tags": [
+      "backend",
+      "baas",
+      "auth",
+      "database",
+      "storage",
+      "realtime"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "appwrite"
+    },
+    "docs": "https://appwrite.io/docs/advanced/self-hosting",
+    "order": 47,
+    "services": [
+      {
+        "key": "proxy",
+        "name": "Appwrite",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "appwrite"
+        },
+        "image": "caddy:2-alpine",
+        "dependsOn": [
+          "appwrite",
+          "realtime",
+          "console"
+        ],
+        "public": true
+      },
+      {
+        "key": "console",
+        "name": "Appwrite console",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "appwrite"
+        },
+        "image": "appwrite/new:1.2.401-self-hosted"
+      },
+      {
+        "key": "appwrite",
+        "name": "Appwrite API",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "appwrite"
+        },
+        "image": "appwrite/appwrite:2.8.0",
+        "dependsOn": [
+          "mariadb",
+          "redis",
+          "clickhouse"
+        ]
+      },
+      {
+        "key": "realtime",
+        "name": "Appwrite realtime",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "appwrite"
+        },
+        "image": "appwrite/appwrite:2.8.0",
+        "dependsOn": [
+          "appwrite"
+        ]
+      },
+      {
+        "key": "worker",
+        "name": "Appwrite worker",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "appwrite"
+        },
+        "image": "appwrite/appwrite:2.8.0",
+        "dependsOn": [
+          "appwrite"
+        ]
+      },
+      {
+        "key": "scheduler",
+        "name": "Appwrite scheduler",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "appwrite"
+        },
+        "image": "appwrite/appwrite:2.8.0",
+        "dependsOn": [
+          "appwrite"
+        ]
+      },
+      {
+        "key": "mariadb",
+        "name": "mariadb",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "mariadb"
+        },
+        "image": "mariadb:10.11"
+      },
+      {
+        "key": "redis",
+        "name": "redis",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "redis"
+        },
+        "image": "redis:7.4-alpine"
+      },
+      {
+        "key": "clickhouse",
+        "name": "clickhouse",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "clickhouse"
+        },
+        "image": "clickhouse/clickhouse-server:26.4-alpine"
+      }
+    ],
+    "volumes": 3,
+    "buckets": 1,
+    "inputs": 9
+  },
+  {
+    "id": "pgbouncer",
+    "title": "PgBouncer",
+    "description": "Connection pooler for Postgres. Turn it on from a Postgres database's Pooling tab.",
+    "category": "tool",
+    "tags": [
+      "postgres",
+      "pooler",
+      "connections"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "waves",
+      "color": "#336791"
+    },
+    "docs": "https://www.pgbouncer.org/config.html",
+    "order": 50,
+    "services": [
+      {
+        "key": "pgbouncer",
+        "name": "placeholder-pooler",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "waves",
+          "color": "#336791"
+        },
+        "image": "edoburu/pgbouncer:v1.26.1-p0@sha256:488422e38cff912895d0d65d8963fcd306e6ac589a724398b6eb8e294e94d624"
+      }
+    ],
+    "inputs": 5,
+    "required": 1
+  },
+  {
+    "id": "pgweb",
+    "title": "pgweb",
+    "description": "A web-based Postgres explorer next to your database (Kild's own explorer is built in).",
+    "category": "tool",
+    "tags": [
+      "postgres",
+      "explorer",
+      "admin"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "table-2",
+      "color": "#336791"
+    },
+    "docs": "https://github.com/sosedoff/pgweb",
+    "order": 51,
+    "services": [
+      {
+        "key": "pgweb",
+        "name": "placeholder-pgweb",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "table-2",
+          "color": "#336791"
+        },
+        "image": "sosedoff/pgweb:latest",
+        "public": true
+      }
+    ],
+    "inputs": 1,
+    "required": 1
+  },
+  {
+    "id": "immich",
+    "title": "Immich",
+    "description": "Photo and video backup with mobile apps, face recognition and smart search, on Immich's Postgres (VectorChord) and Valkey.",
+    "category": "starter",
+    "tags": [
+      "photos",
+      "videos",
+      "backup",
+      "gallery",
+      "media"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "images",
+      "color": "#4250af"
+    },
+    "docs": "https://docs.immich.app/install/docker-compose",
+    "order": 52,
+    "services": [
+      {
+        "key": "immich",
+        "name": "Immich",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "images",
+          "color": "#4250af"
+        },
+        "image": "ghcr.io/immich-app/immich-server:v3.4.3",
+        "dependsOn": [
+          "database",
+          "redis"
+        ],
+        "public": true
+      },
+      {
+        "key": "ml",
+        "name": "Immich ML",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "sparkles",
+          "color": "#4250af"
+        },
+        "image": "ghcr.io/immich-app/immich-machine-learning:v3.4.3"
+      },
+      {
+        "key": "redis",
+        "name": "redis",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "database-zap",
+          "color": "#6983ff"
+        },
+        "image": "valkey/valkey:9"
+      },
+      {
+        "key": "database",
+        "name": "Immich Postgres",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0"
+      }
+    ],
+    "volumes": 3,
+    "inputs": 6
+  },
+  {
+    "id": "excalidraw",
+    "title": "Excalidraw",
+    "description": "Hand-drawn-style whiteboard with live collaboration through its own collaboration server (excalidraw-room).",
+    "category": "tool",
+    "tags": [
+      "whiteboard",
+      "diagrams",
+      "drawing",
+      "collaboration"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "pen-tool",
+      "color": "#6965db"
+    },
+    "docs": "https://github.com/excalidraw/excalidraw#self-hosting",
+    "order": 53,
+    "services": [
+      {
+        "key": "excalidraw",
+        "name": "Excalidraw",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "pen-tool",
+          "color": "#6965db"
+        },
+        "image": "excalidraw/excalidraw:latest@sha256:f7ee194addd607bf831d2af0f0a34463dd4225e426cf35199ef0b12a803398e9",
+        "dependsOn": [
+          "room"
+        ],
+        "public": true
+      },
+      {
+        "key": "room",
+        "name": "Excalidraw room",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "users",
+          "color": "#6965db"
+        },
+        "image": "excalidraw/excalidraw-room:latest@sha256:2fe999f9be4379e3ee282fc45d75d84a691a6383dde33544514cc395287c7a70",
+        "public": true
+      }
+    ],
+    "inputs": 2
+  },
+  {
+    "id": "gotify",
+    "title": "Gotify",
+    "description": "Push notification server with a REST API, WebSocket stream, web UI and Android app, on SQLite.",
+    "category": "tool",
+    "tags": [
+      "notifications",
+      "push",
+      "alerts",
+      "websocket"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "bell-ring",
+      "color": "#3f8fd2"
+    },
+    "docs": "https://gotify.net/docs/install",
+    "order": 54,
+    "services": [
+      {
+        "key": "gotify",
+        "name": "Gotify",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "bell-ring",
+          "color": "#3f8fd2"
+        },
+        "image": "gotify/server:3.2.0",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 4
+  },
+  {
+    "id": "wastebin",
+    "title": "wastebin",
+    "description": "Minimal pastebin with syntax highlighting, expiring and burn-after-reading pastes and optional encryption, on SQLite.",
+    "category": "tool",
+    "tags": [
+      "pastebin",
+      "sharing",
+      "code"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "clipboard-paste",
+      "color": "#ffb454"
+    },
+    "docs": "https://github.com/matze/wastebin",
+    "order": 55,
+    "services": [
+      {
+        "key": "wastebin",
+        "name": "wastebin",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "clipboard-paste",
+          "color": "#ffb454"
+        },
+        "image": "quxfoo/wastebin:3.9.0",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 5
+  },
+  {
+    "id": "yourls",
+    "title": "YOURLS",
+    "description": "URL shortener with click stats, a bookmarklet, an API and plugins, on MySQL 8.4.",
+    "category": "tool",
+    "tags": [
+      "url-shortener",
+      "links",
+      "analytics"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "link",
+      "color": "#2a85b3"
+    },
+    "docs": "https://hub.docker.com/_/yourls",
+    "order": 56,
+    "services": [
+      {
+        "key": "yourls",
+        "name": "YOURLS",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "link",
+          "color": "#2a85b3"
+        },
+        "image": "yourls:1.10.6-apache",
+        "dependsOn": [
+          "mysql"
+        ],
+        "public": true
+      },
+      {
+        "key": "mysql",
+        "name": "mysql",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "mysql"
+        },
+        "image": "mysql:8.4"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 4
+  },
+  {
+    "id": "posthog",
+    "title": "PostHog",
+    "description": "Product analytics with session replay, feature flags, experiments, surveys and a data pipeline, from the official hobby stack (ClickHouse, Redpanda, PostgreSQL, Redis, Temporal) with Kild buckets for files and recordings.",
+    "category": "starter",
+    "tags": [
+      "analytics",
+      "product-analytics",
+      "session-replay",
+      "feature-flags",
+      "experiments",
+      "clickhouse"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "posthog"
+    },
+    "docs": "https://posthog.com/docs/self-host",
+    "order": 57,
+    "services": [
+      {
+        "key": "proxy",
+        "name": "PostHog",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "posthog"
+        },
+        "image": "caddy:2-alpine",
+        "dependsOn": [
+          "web",
+          "capture",
+          "feature-flags"
+        ],
+        "public": true
+      },
+      {
+        "key": "web",
+        "name": "PostHog web",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "posthog"
+        },
+        "image": "posthog/posthog:91bf421c3992a75773e7b2a5194978f76b57fa22",
+        "dependsOn": [
+          "db",
+          "db-init",
+          "redis7",
+          "clickhouse",
+          "kafka-init",
+          "personhog-router"
+        ]
+      },
+      {
+        "key": "worker",
+        "name": "PostHog worker",
+        "kind": "service",
+        "image": "posthog/posthog:91bf421c3992a75773e7b2a5194978f76b57fa22",
+        "dependsOn": [
+          "db",
+          "redis7",
+          "clickhouse",
+          "kafka",
+          "web",
+          "personhog-router"
+        ]
+      },
+      {
+        "key": "temporal-django-worker",
+        "name": "PostHog Temporal worker",
+        "kind": "service",
+        "image": "posthog/posthog:91bf421c3992a75773e7b2a5194978f76b57fa22",
+        "dependsOn": [
+          "db",
+          "redis7",
+          "clickhouse",
+          "kafka",
+          "temporal",
+          "personhog-router"
+        ]
+      },
+      {
+        "key": "plugins",
+        "name": "PostHog plugins",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog-node:master",
+        "dependsOn": [
+          "db",
+          "redis7",
+          "valkey",
+          "clickhouse",
+          "kafka",
+          "personhog-router",
+          "cyclotron-node-migrate"
+        ]
+      },
+      {
+        "key": "cyclotron-node-migrate",
+        "name": "cyclotron-node-migrate",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog/sqlx-migrate:master",
+        "dependsOn": [
+          "db-init"
+        ]
+      },
+      {
+        "key": "db-init",
+        "name": "db-init",
+        "kind": "service",
+        "dependsOn": [
+          "db"
+        ]
+      },
+      {
+        "key": "personhog-tables-ready",
+        "name": "personhog-tables-ready",
+        "kind": "service",
+        "dependsOn": [
+          "db"
+        ]
+      },
+      {
+        "key": "ingestion-analytics-processor",
+        "name": "ingestion-analytics-processor",
+        "kind": "service",
+        "dependsOn": [
+          "db",
+          "redis7",
+          "clickhouse",
+          "kafka",
+          "personhog-router-leader",
+          "personhog-leader",
+          "personhog-identity",
+          "personhog-tables-ready"
+        ]
+      },
+      {
+        "key": "ingestion-heatmaps-processor",
+        "name": "ingestion-heatmaps-processor",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog-node:master",
+        "dependsOn": [
+          "db",
+          "redis7",
+          "clickhouse",
+          "kafka",
+          "personhog-tables-ready"
+        ]
+      },
+      {
+        "key": "ingestion-analytics-main-consumer",
+        "name": "ingestion-analytics-main-consumer",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog/ingestion-consumer:master",
+        "dependsOn": [
+          "kafka-init",
+          "ingestion-analytics-processor"
+        ]
+      },
+      {
+        "key": "ingestion-analytics-historical-consumer",
+        "name": "ingestion-analytics-historical-consumer",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog/ingestion-consumer:master",
+        "dependsOn": [
+          "kafka-init",
+          "ingestion-analytics-processor"
+        ]
+      },
+      {
+        "key": "ingestion-analytics-overflow-consumer",
+        "name": "ingestion-analytics-overflow-consumer",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog/ingestion-consumer:master",
+        "dependsOn": [
+          "kafka-init",
+          "ingestion-analytics-processor"
+        ]
+      },
+      {
+        "key": "ingestion-heatmaps-consumer",
+        "name": "ingestion-heatmaps-consumer",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog/ingestion-consumer:master",
+        "dependsOn": [
+          "kafka-init",
+          "ingestion-heatmaps-processor"
+        ]
+      },
+      {
+        "key": "ingestion-sessionreplay",
+        "name": "Replay ingestion",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog-node:master",
+        "dependsOn": [
+          "db",
+          "redis7",
+          "kafka"
+        ]
+      },
+      {
+        "key": "recording-api",
+        "name": "recording-api",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog-node:master",
+        "dependsOn": [
+          "db",
+          "redis7",
+          "clickhouse"
+        ]
+      },
+      {
+        "key": "capture",
+        "name": "Capture",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog/capture:master",
+        "dependsOn": [
+          "kafka",
+          "redis7"
+        ]
+      },
+      {
+        "key": "replay-capture",
+        "name": "Replay capture",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog/capture:master",
+        "dependsOn": [
+          "kafka",
+          "redis7"
+        ]
+      },
+      {
+        "key": "property-defs-rs",
+        "name": "property-defs-rs",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog/property-defs-rs:master",
+        "dependsOn": [
+          "kafka-init",
+          "db"
+        ]
+      },
+      {
+        "key": "feature-flags",
+        "name": "Feature flags",
+        "kind": "service",
+        "dependsOn": [
+          "db",
+          "redis7"
+        ]
+      },
+      {
+        "key": "hypercache-server",
+        "name": "hypercache-server",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog/hypercache-server:master",
+        "dependsOn": [
+          "redis7"
+        ]
+      },
+      {
+        "key": "personhog-replica",
+        "name": "personhog-replica",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog/personhog-replica:master",
+        "dependsOn": [
+          "db"
+        ]
+      },
+      {
+        "key": "personhog-router",
+        "name": "personhog-router",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog/personhog-router:master",
+        "dependsOn": [
+          "personhog-replica"
+        ]
+      },
+      {
+        "key": "personhog-router-leader",
+        "name": "personhog-router-leader",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog/personhog-router:master",
+        "dependsOn": [
+          "etcd",
+          "personhog-replica"
+        ]
+      },
+      {
+        "key": "personhog-leader",
+        "name": "personhog-leader",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog/personhog-leader:master",
+        "dependsOn": [
+          "db",
+          "kafka-init",
+          "personhog-etcd-init",
+          "personhog-tables-ready"
+        ]
+      },
+      {
+        "key": "personhog-writer",
+        "name": "personhog-writer",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog/personhog-writer:master",
+        "dependsOn": [
+          "db",
+          "kafka-init",
+          "personhog-etcd-init"
+        ]
+      },
+      {
+        "key": "personhog-identity",
+        "name": "personhog-identity",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog/personhog-identity:master",
+        "dependsOn": [
+          "db",
+          "personhog-router-leader",
+          "personhog-tables-ready"
+        ]
+      },
+      {
+        "key": "personhog-publisher",
+        "name": "personhog-publisher",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog/personhog-publisher:master",
+        "dependsOn": [
+          "db",
+          "kafka-init"
+        ]
+      },
+      {
+        "key": "personhog-changelog-relay",
+        "name": "personhog-changelog-relay",
+        "kind": "service",
+        "image": "ghcr.io/posthog/posthog/personhog-changelog-relay:master",
+        "dependsOn": [
+          "kafka-init",
+          "personhog-etcd-init"
+        ]
+      },
+      {
+        "key": "etcd",
+        "name": "etcd",
+        "kind": "service",
+        "image": "quay.io/coreos/etcd:v3.6.8"
+      },
+      {
+        "key": "personhog-etcd-init",
+        "name": "personhog-etcd-init",
+        "kind": "service",
+        "image": "quay.io/coreos/etcd:v3.6.8",
+        "dependsOn": [
+          "etcd"
+        ]
+      },
+      {
+        "key": "temporal",
+        "name": "temporal",
+        "kind": "service",
+        "image": "temporalio/auto-setup:1.26.2",
+        "dependsOn": [
+          "db"
+        ]
+      },
+      {
+        "key": "kafka",
+        "name": "Redpanda",
+        "kind": "service",
+        "image": "docker.io/redpandadata/redpanda:v25.1.9"
+      },
+      {
+        "key": "kafka-init",
+        "name": "kafka-init",
+        "kind": "service",
+        "dependsOn": [
+          "kafka"
+        ]
+      },
+      {
+        "key": "zookeeper",
+        "name": "zookeeper",
+        "kind": "service",
+        "image": "zookeeper:3.7.0"
+      },
+      {
+        "key": "clickhouse",
+        "name": "ClickHouse",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "clickhouse"
+        },
+        "dependsOn": [
+          "kafka",
+          "zookeeper"
+        ]
+      },
+      {
+        "key": "db",
+        "name": "db",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:15-alpine"
+      },
+      {
+        "key": "redis7",
+        "name": "Redis",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "redis"
+        },
+        "image": "redis:7.2-alpine"
+      },
+      {
+        "key": "valkey",
+        "name": "Valkey",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "redis"
+        },
+        "image": "valkey/valkey:8.1-alpine"
+      }
+    ],
+    "volumes": 6,
+    "buckets": 2,
+    "inputs": 19
+  },
+  {
+    "id": "gotenberg",
+    "title": "Gotenberg",
+    "description": "A document-to-PDF API (Chromium and LibreOffice) for HTML, Markdown, URLs and Office files, private by default with optional basic-auth public access.",
+    "category": "tool",
+    "tags": [
+      "pdf",
+      "documents",
+      "conversion",
+      "api",
+      "chromium",
+      "libreoffice"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "file-output",
+      "color": "#2f6fde"
+    },
+    "docs": "https://gotenberg.dev/docs/getting-started/introduction",
+    "order": 58,
+    "services": [
+      {
+        "key": "gotenberg",
+        "name": "Gotenberg",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "file-output",
+          "color": "#2f6fde"
+        },
+        "image": "gotenberg/gotenberg:9.15.0",
+        "public": true
+      }
+    ],
+    "inputs": 4
+  },
+  {
+    "id": "convertx",
+    "title": "ConvertX",
+    "description": "A web file converter for over a thousand formats (FFmpeg, ImageMagick, LibreOffice, Pandoc, Calibre), with accounts and automatic cleanup.",
+    "category": "tool",
+    "tags": [
+      "files",
+      "conversion",
+      "media",
+      "documents",
+      "images"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "arrow-left-right",
+      "color": "#7c3aed"
+    },
+    "docs": "https://github.com/C4illin/ConvertX",
+    "order": 59,
+    "services": [
+      {
+        "key": "convertx",
+        "name": "ConvertX",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "arrow-left-right",
+          "color": "#7c3aed"
+        },
+        "image": "ghcr.io/c4illin/convertx:v0.20.0",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 5
+  },
+  {
+    "id": "glance",
+    "title": "Glance",
+    "description": "A fast self-hosted dashboard for feeds, weather, markets, releases, videos and service monitors, configured from a variable, with a generated login.",
+    "category": "tool",
+    "tags": [
+      "dashboard",
+      "homepage",
+      "rss",
+      "startpage",
+      "monitoring"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "layout-dashboard",
+      "color": "#e0a526"
+    },
+    "docs": "https://github.com/glanceapp/glance/blob/main/docs/configuration.md",
+    "order": 60,
+    "services": [
+      {
+        "key": "glance",
+        "name": "Glance",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "layout-dashboard",
+          "color": "#e0a526"
+        },
+        "image": "glanceapp/glance:v0.8.8",
+        "public": true
+      }
+    ],
+    "inputs": 6
+  },
+  {
+    "id": "gogs",
+    "title": "Gogs",
+    "description": "A small, simple self-hosted Git service with issues, pull requests and wikis, on PostgreSQL, with Git over SSH on a public port.",
+    "category": "starter",
+    "tags": [
+      "git",
+      "code",
+      "devops"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "git-fork",
+      "color": "#f47c20"
+    },
+    "docs": "https://github.com/gogs/gogs/blob/main/docker/README.md",
+    "order": 61,
+    "services": [
+      {
+        "key": "gogs",
+        "name": "Gogs",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "git-fork",
+          "color": "#f47c20"
+        },
+        "image": "gogs/gogs:0.14.4",
+        "dependsOn": [
+          "postgres"
+        ],
+        "public": true
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:17"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 5
+  },
+  {
+    "id": "penpot",
+    "title": "Penpot",
+    "description": "The open-source design and prototyping tool with real-time collaboration, on PostgreSQL, Valkey and a Kild bucket for assets, with the exporter, admin console and MCP server.",
+    "category": "starter",
+    "tags": [
+      "design",
+      "prototyping",
+      "figma",
+      "ui",
+      "collaboration"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "penpot"
+    },
+    "docs": "https://help.penpot.app/technical-guide/getting-started/docker/",
+    "order": 62,
+    "services": [
+      {
+        "key": "frontend",
+        "name": "Penpot",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "penpot"
+        },
+        "image": "penpotapp/frontend:2.20",
+        "dependsOn": [
+          "backend",
+          "exporter",
+          "admin"
+        ],
+        "public": true
+      },
+      {
+        "key": "backend",
+        "name": "Penpot backend",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "penpot"
+        },
+        "image": "penpotapp/backend:2.20",
+        "dependsOn": [
+          "postgres",
+          "valkey"
+        ]
+      },
+      {
+        "key": "exporter",
+        "name": "Penpot exporter",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "penpot"
+        },
+        "image": "penpotapp/exporter:2.20",
+        "dependsOn": [
+          "valkey"
+        ]
+      },
+      {
+        "key": "admin",
+        "name": "Penpot admin console",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "penpot"
+        },
+        "image": "penpotapp/admin-console:2.20",
+        "dependsOn": [
+          "postgres"
+        ]
+      },
+      {
+        "key": "mcp",
+        "name": "Penpot MCP",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "penpot"
+        },
+        "image": "penpotapp/mcp:2.20"
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:17"
+      },
+      {
+        "key": "valkey",
+        "name": "valkey",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "database-zap",
+          "color": "#6983ff"
+        },
+        "image": "valkey/valkey:8"
+      }
+    ],
+    "buckets": 1,
+    "inputs": 9
+  },
+  {
+    "id": "open-webui",
+    "title": "Open WebUI",
+    "description": "A chat interface for LLMs with accounts, history, knowledge bases and web search, for any OpenAI-compatible API, with an optional CPU-only Ollama.",
+    "category": "tool",
+    "tags": [
+      "ai",
+      "chat",
+      "llm",
+      "ollama",
+      "openai",
+      "rag"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "openwebui"
+    },
+    "docs": "https://docs.openwebui.com/",
+    "order": 63,
+    "services": [
+      {
+        "key": "open-webui",
+        "name": "Open WebUI",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "openwebui"
+        },
+        "image": "ghcr.io/open-webui/open-webui:v0.14.1",
+        "public": true
+      },
+      {
+        "key": "ollama",
+        "name": "Ollama",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "ollama"
+        },
+        "image": "ollama/ollama:0.40.23",
+        "when": "${OLLAMA}"
+      }
+    ],
+    "volumes": 2,
+    "inputs": 8,
+    "required": 1
+  },
+  {
+    "id": "rustfs",
+    "title": "RustFS",
+    "description": "S3-compatible object storage written in Rust; the S3 API and the web console each get a public domain.",
+    "category": "tool",
+    "tags": [
+      "s3",
+      "storage",
+      "objects",
+      "minio"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "hard-drive",
+      "color": "#d8501c"
+    },
+    "docs": "https://docs.rustfs.com/",
+    "order": 64,
+    "services": [
+      {
+        "key": "rustfs",
+        "name": "RustFS",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "hard-drive",
+          "color": "#d8501c"
+        },
+        "image": "rustfs/rustfs:1.0.7",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 4
+  },
+  {
+    "id": "copyparty",
+    "title": "copyparty",
+    "description": "A file server in the browser with resumable uploads, deduplication, thumbnails, search and an audio player, plus WebDAV and optional SFTP.",
+    "category": "tool",
+    "tags": [
+      "files",
+      "file-sharing",
+      "upload",
+      "webdav",
+      "sftp",
+      "nas"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "folder-open",
+      "color": "#f39c12"
+    },
+    "docs": "https://github.com/9001/copyparty/blob/hovudstraum/scripts/docker/README.md",
+    "order": 65,
+    "services": [
+      {
+        "key": "copyparty",
+        "name": "copyparty",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "folder-open",
+          "color": "#f39c12"
+        },
+        "image": "copyparty/ac:1.20.29",
+        "public": true
+      }
+    ],
+    "volumes": 2,
+    "inputs": 5
+  },
+  {
+    "id": "send",
+    "title": "Send",
+    "description": "End-to-end encrypted file sharing with links that expire after a time or a number of downloads (timvisee's Firefox Send fork), with Redis.",
+    "category": "tool",
+    "tags": [
+      "file-sharing",
+      "encryption",
+      "privacy",
+      "upload"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "send",
+      "color": "#0a84ff"
+    },
+    "docs": "https://github.com/timvisee/send/blob/master/docs/docker.md",
+    "order": 66,
+    "services": [
+      {
+        "key": "send",
+        "name": "Send",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "send",
+          "color": "#0a84ff"
+        },
+        "image": "registry.gitlab.com/timvisee/send:v3.5.2",
+        "dependsOn": [
+          "redis"
+        ],
+        "public": true
+      },
+      {
+        "key": "redis",
+        "name": "redis",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "redis"
+        },
+        "image": "redis:8-alpine"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 6
+  },
+  {
+    "id": "affine",
+    "title": "AFFiNE",
+    "description": "Docs, whiteboards and a wiki in one collaborative workspace, with its migration job, PostgreSQL with pgvector and Redis.",
+    "category": "starter",
+    "tags": [
+      "docs",
+      "wiki",
+      "whiteboard",
+      "notes",
+      "knowledge-base"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "notebook-pen",
+      "color": "#1E96EB"
+    },
+    "docs": "https://docs.affine.pro/self-host-affine/install/docker-compose-recommend",
+    "order": 67,
+    "services": [
+      {
+        "key": "affine",
+        "name": "AFFiNE",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "notebook-pen",
+          "color": "#1E96EB"
+        },
+        "image": "ghcr.io/toeverything/affine:0.27.4",
+        "dependsOn": [
+          "postgres",
+          "redis",
+          "migration"
+        ],
+        "public": true
+      },
+      {
+        "key": "migration",
+        "name": "AFFiNE migrations",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "notebook-pen",
+          "color": "#1E96EB"
+        },
+        "image": "ghcr.io/toeverything/affine:0.27.4",
+        "dependsOn": [
+          "postgres",
+          "redis"
+        ]
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "pgvector/pgvector:pg16"
+      },
+      {
+        "key": "redis",
+        "name": "redis",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "redis"
+        },
+        "image": "redis:8-alpine"
+      }
+    ],
+    "volumes": 2,
+    "inputs": 6
+  },
+  {
+    "id": "jellyfin",
+    "title": "Jellyfin",
+    "description": "A media server for films, shows, music and photos, with its library, config and media on volumes (CPU transcoding only).",
+    "category": "starter",
+    "tags": [
+      "media",
+      "streaming",
+      "video",
+      "music",
+      "movies"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "clapperboard",
+      "color": "#AA5CC3"
+    },
+    "docs": "https://jellyfin.org/docs/general/installation/container",
+    "order": 68,
+    "services": [
+      {
+        "key": "jellyfin",
+        "name": "Jellyfin",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "clapperboard",
+          "color": "#AA5CC3"
+        },
+        "image": "jellyfin/jellyfin:12.4",
+        "public": true
+      }
+    ],
+    "volumes": 3,
+    "inputs": 2
+  },
+  {
+    "id": "kener",
+    "title": "Kener",
+    "description": "A status page with monitors, incidents and email alerts, on SQLite with Redis for its job queue.",
+    "category": "tool",
+    "tags": [
+      "status-page",
+      "monitoring",
+      "uptime",
+      "incidents"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "activity",
+      "color": "#16A34A"
+    },
+    "docs": "https://kener.ing/docs/v4/setup/environment-variables",
+    "order": 69,
+    "services": [
+      {
+        "key": "kener",
+        "name": "Kener",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "activity",
+          "color": "#16A34A"
+        },
+        "image": "rajnandan1/kener:4.2.3",
+        "dependsOn": [
+          "redis"
+        ],
+        "public": true
+      },
+      {
+        "key": "redis",
+        "name": "redis",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "redis"
+        },
+        "image": "redis:7-alpine"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 7
+  },
+  {
+    "id": "sftpgo",
+    "title": "SFTPGo",
+    "description": "An SFTP, WebDAV and web file server with users, quotas and a web admin, with SFTP on a public TCP port.",
+    "category": "tool",
+    "tags": [
+      "sftp",
+      "webdav",
+      "files",
+      "file-transfer",
+      "storage"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "folder-lock",
+      "color": "#2563EB"
+    },
+    "docs": "https://docs.sftpgo.com/latest/docker/",
+    "order": 70,
+    "services": [
+      {
+        "key": "sftpgo",
+        "name": "SFTPGo",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "folder-lock",
+          "color": "#2563EB"
+        },
+        "image": "drakkan/sftpgo:v2.8.0-alpine",
+        "public": true
+      }
+    ],
+    "volumes": 2,
+    "inputs": 3
+  },
+  {
+    "id": "archivebox",
+    "title": "ArchiveBox",
+    "description": "A self-hosted web archive that saves pages as HTML, screenshots, PDFs and media, with built-in Sonic search and headless Chromium.",
+    "category": "tool",
+    "tags": [
+      "archive",
+      "bookmarks",
+      "web-archiving",
+      "search"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "archive",
+      "color": "#7C5CFF"
+    },
+    "docs": "https://github.com/ArchiveBox/ArchiveBox/wiki/Docker",
+    "order": 71,
+    "services": [
+      {
+        "key": "archivebox",
+        "name": "ArchiveBox",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "archive",
+          "color": "#7C5CFF"
+        },
+        "image": "archivebox/archivebox:0.9.77",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 7
+  },
+  {
+    "id": "medusa",
+    "title": "Medusa",
+    "description": "Headless commerce API and admin dashboard built from your Medusa project's repository, with PostgreSQL 17, Redis and the first admin created for you.",
+    "category": "starter",
+    "tags": [
+      "commerce",
+      "ecommerce",
+      "headless",
+      "api",
+      "node"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "medusa"
+    },
+    "docs": "https://docs.medusajs.com/learn/deployment/general",
+    "order": 72,
+    "services": [
+      {
+        "key": "medusa",
+        "name": "Medusa",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "medusa"
+        },
+        "dependsOn": [
+          "postgres",
+          "redis"
+        ],
+        "public": true
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:17"
+      },
+      {
+        "key": "redis",
+        "name": "redis",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "redis"
+        },
+        "image": "redis:8-alpine"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 5,
+    "required": 2
+  },
+  {
+    "id": "plausible",
+    "title": "Plausible Analytics",
+    "description": "Privacy-friendly web analytics without cookies (Community Edition), on PostgreSQL 17 and a low-memory ClickHouse.",
+    "category": "starter",
+    "tags": [
+      "analytics",
+      "privacy",
+      "web",
+      "stats"
+    ],
+    "icon": {
+      "kind": "svgl",
+      "value": "plausible"
+    },
+    "docs": "https://github.com/plausible/community-edition",
+    "order": 73,
+    "services": [
+      {
+        "key": "plausible",
+        "name": "Plausible",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "plausible"
+        },
+        "image": "ghcr.io/plausible/community-edition:v3.2.2",
+        "dependsOn": [
+          "postgres",
+          "clickhouse"
+        ],
+        "public": true
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:17"
+      },
+      {
+        "key": "clickhouse",
+        "name": "ClickHouse",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "clickhouse"
+        },
+        "image": "clickhouse/clickhouse-server:24.12-alpine"
+      }
+    ],
+    "volumes": 2,
+    "inputs": 9
+  },
+  {
+    "id": "activepieces",
+    "title": "Activepieces",
+    "description": "No-code automation with hundreds of pieces, AI agents and MCP servers, on PostgreSQL 17 (pgvector) and Redis.",
+    "category": "starter",
+    "tags": [
+      "automation",
+      "workflow",
+      "no-code",
+      "ai",
+      "mcp",
+      "zapier"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "workflow",
+      "color": "#8142e3"
+    },
+    "docs": "https://www.activepieces.com/docs/install/options/docker-compose",
+    "order": 74,
+    "services": [
+      {
+        "key": "activepieces",
+        "name": "Activepieces",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "workflow",
+          "color": "#8142e3"
+        },
+        "image": "ghcr.io/activepieces/activepieces:0.95.0",
+        "dependsOn": [
+          "postgres",
+          "redis"
+        ],
+        "public": true
+      },
+      {
+        "key": "postgres",
+        "name": "Postgres",
+        "kind": "database",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "pgvector/pgvector:1.0.0-pg17"
+      },
+      {
+        "key": "redis",
+        "name": "redis",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "redis"
+        },
+        "image": "redis:8-alpine"
+      }
+    ],
+    "volumes": 2,
+    "inputs": 11
+  },
+  {
+    "id": "neko",
+    "title": "neko",
+    "description": "A shared virtual browser in a container that several people watch and control together over WebRTC, with media on a public UDP port.",
+    "category": "tool",
+    "tags": [
+      "browser",
+      "webrtc",
+      "remote",
+      "watch-party",
+      "streaming"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "cat",
+      "color": "#19bd9c"
+    },
+    "docs": "https://neko.m1k1o.net/docs/v3/installation/docker-images",
+    "order": 75,
+    "services": [
+      {
+        "key": "neko",
+        "name": "neko",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "cat",
+          "color": "#19bd9c"
+        },
+        "image": "ghcr.io/m1k1o/neko/firefox:3.2",
+        "public": true
+      }
+    ],
+    "inputs": 7
+  },
+  {
+    "id": "rsshub",
+    "title": "RSSHub",
+    "description": "RSS feeds for thousands of sites that have none, with a Redis cache and an optional headless Chromium for browser routes.",
+    "category": "tool",
+    "tags": [
+      "rss",
+      "feeds",
+      "scraping",
+      "news"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "rss",
+      "color": "#f5712c"
+    },
+    "docs": "https://docs.rsshub.app/deploy/",
+    "order": 76,
+    "services": [
+      {
+        "key": "rsshub",
+        "name": "RSSHub",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "rss",
+          "color": "#f5712c"
+        },
+        "image": "diygod/rsshub:2026-12-17",
+        "dependsOn": [
+          "redis",
+          "browserless"
+        ],
+        "public": true
+      },
+      {
+        "key": "redis",
+        "name": "redis",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "redis"
+        },
+        "image": "redis:8-alpine",
+        "when": "${REDIS}"
+      },
+      {
+        "key": "browserless",
+        "name": "Chromium",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "chromium"
+        },
+        "image": "ghcr.io/browserless/chromium:v2.66.0",
+        "when": "${BROWSER}"
+      }
+    ],
+    "inputs": 6
+  },
+  {
+    "id": "windmill",
+    "title": "Windmill",
+    "description": "Scripts, workflows and internal apps run by a pool of workers, with the editor's language servers and debugger, on PostgreSQL 18.",
+    "category": "starter",
+    "tags": [
+      "automation",
+      "workflows",
+      "scripts",
+      "cron",
+      "low-code",
+      "internal-tools"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "wind",
+      "color": "#3B82F6"
+    },
+    "docs": "https://www.windmill.dev/docs/advanced/self_host",
+    "order": 77,
+    "services": [
+      {
+        "key": "windmill",
+        "name": "Windmill",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "wind",
+          "color": "#3B82F6"
+        },
+        "image": "ghcr.io/windmill-labs/windmill:1.911.0",
+        "dependsOn": [
+          "db"
+        ],
+        "public": true
+      },
+      {
+        "key": "worker",
+        "name": "Windmill workers",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "wind",
+          "color": "#3B82F6"
+        },
+        "image": "ghcr.io/windmill-labs/windmill:1.911.0",
+        "dependsOn": [
+          "db"
+        ]
+      },
+      {
+        "key": "worker-native",
+        "name": "Windmill native worker",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "wind",
+          "color": "#3B82F6"
+        },
+        "image": "ghcr.io/windmill-labs/windmill:1.911.0",
+        "dependsOn": [
+          "db"
+        ]
+      },
+      {
+        "key": "extra",
+        "name": "Windmill LSP and debugger",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "wind",
+          "color": "#3B82F6"
+        },
+        "image": "ghcr.io/windmill-labs/windmill-extra:1.911.0",
+        "when": "${LSP}"
+      },
+      {
+        "key": "gateway",
+        "name": "Windmill gateway",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "wind",
+          "color": "#3B82F6"
+        },
+        "image": "caddy:2-alpine",
+        "when": "${LSP}",
+        "dependsOn": [
+          "windmill"
+        ],
+        "public": true
+      },
+      {
+        "key": "db",
+        "name": "db",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:18"
+      }
+    ],
+    "volumes": 1,
+    "inputs": 4
+  },
+  {
+    "id": "logto",
+    "title": "Logto",
+    "description": "Sign-in, OpenID Connect and OAuth for your apps, with SSO, MFA and organizations; the endpoint and the Admin Console each get a domain, on PostgreSQL 17.",
+    "category": "starter",
+    "tags": [
+      "auth",
+      "identity",
+      "oidc",
+      "oauth",
+      "sso",
+      "login"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "key-round",
+      "color": "#5D34F2"
+    },
+    "docs": "https://docs.logto.io/logto-oss/get-started-with-oss",
+    "order": 78,
+    "services": [
+      {
+        "key": "logto",
+        "name": "Logto",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "key-round",
+          "color": "#5D34F2"
+        },
+        "image": "svhd/logto:1.47.0",
+        "dependsOn": [
+          "postgres"
+        ],
+        "public": true
+      },
+      {
+        "key": "console",
+        "name": "Logto Admin Console",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "key-round",
+          "color": "#5D34F2"
+        },
+        "image": "caddy:2-alpine",
+        "dependsOn": [
+          "logto"
+        ],
+        "public": true
+      },
+      {
+        "key": "postgres",
+        "name": "postgres",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "postgresql"
+        },
+        "image": "postgres:17"
+      }
+    ],
+    "inputs": 2
+  },
+  {
+    "id": "fluxer",
+    "title": "Fluxer",
+    "description": "An open source chat app with servers, channels, DMs and voice and video calls, in one container with its own database and search.",
+    "category": "starter",
+    "tags": [
+      "chat",
+      "messaging",
+      "voice",
+      "video",
+      "community",
+      "discord-alternative"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "messages-square",
+      "color": "#4641D9"
+    },
+    "docs": "https://docs.fluxer.com/operator/",
+    "order": 79,
+    "services": [
+      {
+        "key": "fluxer",
+        "name": "Fluxer",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "messages-square",
+          "color": "#4641D9"
+        },
+        "image": "ghcr.io/fluxerapp/fluxer:2026.1217.10828",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 10
+  },
+  {
+    "id": "worldmonitor",
+    "title": "World Monitor",
+    "description": "A real-time global intelligence dashboard (conflicts, disasters, flights, ships, markets, country risk) with a REST API and MCP server, on Redis, with seeders that keep it filled.",
+    "category": "starter",
+    "tags": [
+      "dashboard",
+      "osint",
+      "geopolitics",
+      "maps",
+      "news",
+      "mcp"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "earth",
+      "color": "#10B981"
+    },
+    "docs": "https://github.com/koala73/worldmonitor/blob/main/SELF_HOSTING.md",
+    "order": 80,
+    "services": [
+      {
+        "key": "worldmonitor",
+        "name": "World Monitor",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "earth",
+          "color": "#10B981"
+        },
+        "image": "ghcr.io/koala73/worldmonitor-selfhosted:2.11.11",
+        "dependsOn": [
+          "redis-rest",
+          "ais-relay"
+        ],
+        "public": true
+      },
+      {
+        "key": "ais-relay",
+        "name": "World Monitor relay",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "earth",
+          "color": "#10B981"
+        },
+        "image": "ghcr.io/koala73/worldmonitor-ais-relay:2.11.11",
+        "dependsOn": [
+          "redis-rest"
+        ]
+      },
+      {
+        "key": "redis-rest",
+        "name": "World Monitor Redis REST",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "earth",
+          "color": "#10B981"
+        },
+        "image": "ghcr.io/koala73/worldmonitor-redis-rest:2.11.11",
+        "dependsOn": [
+          "redis"
+        ]
+      },
+      {
+        "key": "seeders",
+        "name": "World Monitor seeders",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "earth",
+          "color": "#10B981"
+        },
+        "when": "${SEEDERS}",
+        "dependsOn": [
+          "redis-rest"
+        ]
+      },
+      {
+        "key": "redis",
+        "name": "redis",
+        "kind": "service",
+        "icon": {
+          "kind": "svgl",
+          "value": "redis"
+        },
+        "image": "redis:7-alpine"
+      }
+    ],
+    "inputs": 20
+  },
+  {
+    "id": "kasmvnc",
+    "title": "KasmVNC desktop",
+    "description": "A Linux desktop or a single app (Chrome, Firefox, VS Code…) in your browser through KasmVNC, from Kasm's images, behind a generated login, with the home directory on a volume.",
+    "category": "tool",
+    "tags": [
+      "desktop",
+      "vnc",
+      "remote",
+      "browser",
+      "linux",
+      "kasm"
+    ],
+    "icon": {
+      "kind": "lucide",
+      "value": "monitor",
+      "color": "#2563EB"
+    },
+    "docs": "https://hub.docker.com/r/kasmweb/ubuntu-noble-desktop",
+    "order": 81,
+    "services": [
+      {
+        "key": "desktop",
+        "name": "Desktop",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "monitor",
+          "color": "#2563EB"
+        },
+        "image": "kasmweb/ubuntu-noble-desktop:1.19.0"
+      },
+      {
+        "key": "web",
+        "name": "Desktop web",
+        "kind": "service",
+        "icon": {
+          "kind": "lucide",
+          "value": "monitor",
+          "color": "#2563EB"
+        },
+        "image": "caddy:2-alpine",
+        "dependsOn": [
+          "desktop"
+        ],
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 5
+  }
+]

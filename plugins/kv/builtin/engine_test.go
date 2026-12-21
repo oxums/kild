@@ -367,12 +367,25 @@ func TestWatchSlowReader(t *testing.T) {
 	}()
 	r.put("a", "1")
 	<-started
-	start := time.Now()
-	for i := range 200 { // far past the buffer while the reader is stuck
-		r.put("a", fmt.Sprint(i))
-	}
-	if time.Since(start) > 10*time.Second {
-		t.Fatalf("writers waited for the reader: %v", time.Since(start))
+	// Writers that waited for the reader would never finish, as it stays stuck until
+	// release: no time limit on the writes themselves, which are slow on Windows CI disks.
+	wrote := make(chan error, 1)
+	go func() {
+		for i := range 200 { // far past the buffer while the reader is stuck
+			if _, err := r.e.Put(context.Background(), req(&kvv1.PutRequest{Store: r.s, Key: "a", Value: []byte(fmt.Sprint(i))})); err != nil {
+				wrote <- err
+				return
+			}
+		}
+		wrote <- nil
+	}()
+	select {
+	case err := <-wrote:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Minute):
+		t.Fatal("writers waited for the reader")
 	}
 	close(release)
 	select {

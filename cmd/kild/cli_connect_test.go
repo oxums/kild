@@ -88,6 +88,11 @@ type fakeSSH struct {
 func newFakeSSH(v *atomic.Value) *fakeSSH { return &fakeSSH{version: v, closed: make(chan struct{})} }
 
 func (f *fakeSSH) Dial(_, addr string) (net.Conn, error) {
+	select {
+	case <-f.closed: // like ssh.Client: a closed client opens no channels
+		return nil, io.EOF
+	default:
+	}
 	f.mu.Lock()
 	f.dialled = append(f.dialled, addr)
 	f.mu.Unlock()
@@ -175,12 +180,29 @@ func TestReconnect(t *testing.T) {
 	}
 	var said []string
 	var mu sync.Mutex
-	r.say = func(_ glyph, s string) { mu.Lock(); said = append(said, s); mu.Unlock() }
+	dropped := make(chan struct{})
+	var once sync.Once
+	r.say = func(_ glyph, s string) {
+		mu.Lock()
+		said = append(said, s)
+		mu.Unlock()
+		if strings.HasPrefix(s, "The connection dropped") {
+			once.Do(func() { close(dropped) })
+		}
+	}
 	go func() { _ = r.keep() }()
 	if _, _, err := r.client(time.Second); err != nil {
 		t.Fatal(err)
 	}
 	_ = first.Close() // the laptop slept
+	// Wait until keep() has noticed the drop: before that the dead client is
+	// still current, and a connection made in that window is the gateway's
+	// error to report, not a wait for the reconnect.
+	select {
+	case <-dropped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the drop went unnoticed")
+	}
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	defer func() { _ = ln.Close() }()
 	go r.serve(ln, connectForward{Service: "web", Host: "web.internal", Port: 80})

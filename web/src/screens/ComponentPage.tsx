@@ -411,8 +411,8 @@ function Capabilities({ caps }: { caps?: Record<string, unknown> }) {
   );
 }
 
-function display(s: JsonSchema, v: unknown): string {
-  if (s["x-secret"]) return secretIsSet(v) ? "set" : "not set";
+function display(s: JsonSchema, v: unknown, stored = false): string {
+  if (s["x-secret"]) return secretIsSet(v) ? "set" : stored ? "set · hidden" : "not set"; // stored: kept on the server, never sent back
   if (v === undefined || v === null || v === "") return "—";
   const w = widgetFor(s);
   if (typeof v === "number" && w === "duration") return formatDuration(v);
@@ -431,8 +431,8 @@ function ConfigSummary({ c }: { c: ComponentInstance }) {
         {props.map(([k, s]) => (
           <div key={k} className="flex items-baseline gap-2">
             <dt className="shrink-0 text-fg-subtle">{s.title ?? k}</dt>
-            <dd className="min-w-0 flex-1 truncate text-right font-mono text-[11px] text-fg-muted" title={display(s, c.config[k])}>
-              {display(s, c.config[k])}
+            <dd className="min-w-0 flex-1 truncate text-right font-mono text-[11px] text-fg-muted" title={display(s, c.config[k], !!c.secretsSet?.includes(`/${k}`))}>
+              {display(s, c.config[k], !!c.secretsSet?.includes(`/${k}`))}
             </dd>
           </div>
         ))}
@@ -519,6 +519,7 @@ function Configure({ c, open, onOpenChange, focus }: { c: ComponentInstance; ope
         showErrors={tried}
         onTest={c.agent ? undefined : (v) => api.testComponent(c.id, v)}
         focus={focus}
+        secretsSet={c.secretsSet}
       />
     </Sheet>
   );

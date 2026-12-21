@@ -7,7 +7,7 @@
 // Group/Categorization ideas, expressed as x-ui hints on the schema itself.
 import { ChevronRight, Eye, EyeOff, KeyRound, Plus, PlugZap, RotateCcw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { use, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, use, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { JsonSchema, RouteError, RoutePort, SchemaGroupMeta } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
@@ -68,7 +68,11 @@ export interface SchemaFormProps {
   slots?: Record<string, { meta?: SchemaGroupMeta; node: ReactNode; summary?: string; end?: boolean }>;
   /** A top-level field to open, scroll to and light up (a /components/<id>#<field> link). */
   focus?: string;
+  /** JSON pointers of secrets that are stored but never sent back (the API's secretsSet), so they read "Set · hidden". */
+  secretsSet?: string[] | null;
 }
+
+const StoredSecrets = createContext<readonly string[]>([]);
 
 export interface FormContext {
   name?: string;
@@ -90,7 +94,7 @@ export interface FormContext {
   envId?: string;
 }
 
-export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErrors, className, context, slots, focus }: SchemaFormProps) {
+export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErrors, className, context, slots, focus, secretsSet }: SchemaFormProps) {
   const v = value ?? {};
   const list = sections(schema);
   for (const [name, slot] of Object.entries(slots ?? {}))
@@ -147,6 +151,7 @@ export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErro
   };
 
   return (
+    <StoredSecrets value={secretsSet ?? []}>
     <div className={cn("flex flex-col gap-5", className)}>
       {list.map((g) =>
         g.name === "" ? (
@@ -168,6 +173,7 @@ export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErro
       )}
       {schema["x-test"] && onTest && <TestConnection value={v} onTest={onTest} invalid={Object.keys(errors).length > 0} />}
     </div>
+    </StoredSecrets>
   );
 }
 
@@ -441,6 +447,7 @@ function Widget({
   onBlur: () => void;
   autoFocus?: boolean;
 }) {
+  const storedSecrets = use(StoredSecrets);
   const s = spec.schema;
   const ui = s["x-ui"];
   const ph = ui?.placeholder ?? (s.default !== undefined && s.default !== "" ? String(s.default) : undefined);
@@ -466,7 +473,7 @@ function Widget({
     case "password":
       return <PasswordInput {...common} value={(value as string) ?? ""} onChange={onChange} />;
     case "secret":
-      return <SecretInput {...common} value={value} onChange={onChange} />;
+      return <SecretInput {...common} value={value} onChange={onChange} stored={storedSecrets.includes(`/${spec.key}`)} />;
     case "number":
       return (
         <div className="relative">
@@ -638,11 +645,15 @@ function PasswordInput({ value, onChange, ...common }: Common & { value: string;
   );
 }
 
-/** x-secret: never shows the stored value. "Set" or "Not set", and Replace to type a new one. */
-function SecretInput({ value, onChange, ...common }: Common & { value: unknown; onChange: (v: unknown) => void }) {
+/**
+ * x-secret: never shows the stored value. "Set" or "Not set", and Replace to type a new one.
+ * stored: the server holds one it does not send back; leaving the field empty keeps it (absent, not "").
+ */
+function SecretInput({ value, onChange: change, stored, ...common }: Common & { value: unknown; onChange: (v: unknown) => void; stored?: boolean }) {
   const [original] = useState(value);
   const [replacing, setReplacing] = useState(false);
-  const set = secretIsSet(original);
+  const set = secretIsSet(original) || !!stored;
+  const onChange = (v: unknown) => change(stored && !secretIsSet(original) && v === "" ? undefined : v);
   if (!replacing && set)
     return (
       <div className="flex h-8 items-center gap-2 rounded-sm bg-surface-2 px-2.5 shadow-[0_0_0_1px_var(--color-line)]">

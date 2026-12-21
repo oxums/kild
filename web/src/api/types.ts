@@ -569,6 +569,8 @@ export interface ComponentInstance {
   nextRetryAt?: ISODate;
   restarts: number;
   config: Record<string, unknown>;
+  /** JSON pointers of the secrets it has stored: config leaves them out (never sent back). */
+  secretsSet?: string[] | null;
   configSchema: JsonSchema;
   capabilities?: Record<string, unknown>;
   updatedAt: ISODate;

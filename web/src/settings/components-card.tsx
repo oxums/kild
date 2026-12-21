@@ -110,8 +110,8 @@ export interface ComponentField {
   schema: JsonSchema;
 }
 
-function show(s: JsonSchema, v: unknown): string {
-  if (s["x-secret"]) return secretIsSet(v) ? "set" : "not set";
+function show(s: JsonSchema, v: unknown, stored = false): string {
+  if (s["x-secret"]) return secretIsSet(v) ? "set" : stored ? "set · hidden" : "not set"; // stored: kept on the server, never sent back
   if (v === undefined || v === null || v === "") return "—";
   return typeof v === "object" ? JSON.stringify(v) : String(v);
 }
@@ -147,7 +147,7 @@ export function ComponentFieldRow({ f, title, description, keyText }: { f: Compo
         {description && <p className="mt-0.5 text-xs text-pretty text-fg-subtle">{description}</p>}
         <p className="mt-0.5 font-mono text-[10px] text-fg-faint">{keyText}</p>
       </div>
-      <span className="max-w-48 truncate font-mono text-xs text-fg-muted">{show(f.schema, f.c.config[f.field])}</span>
+      <span className="max-w-48 truncate font-mono text-xs text-fg-muted">{show(f.schema, f.c.config[f.field], !!f.c.secretsSet?.includes(`/${f.field}`))}</span>
       <ChevronRight size={14} className="shrink-0 text-fg-faint transition-transform duration-150 group-hover/row:translate-x-0.5" />
     </motion.button>
   );

@@ -533,7 +533,7 @@ func TestManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	if m.Name != "Kild acme" || m.Hook["url"] != "https://hooks.acme.test/webhooks/g/github" || m.Perms["statuses"] != "write" || m.Perms["contents"] != "write" ||
-		m.Perms["actions"] != "read" || len(m.Perms) != 8 || strings.Join(m.Events, ",") != "push,pull_request,check_suite,check_run,status,workflow_run" || !m.SetupUpdate ||
+		m.Perms["actions"] != "read" || len(m.Perms) != 7 || m.Perms["email_addresses"] != "" || strings.Join(m.Events, ",") != "push,pull_request,check_suite,check_run,status,workflow_run" || !m.SetupUpdate ||
 		len(m.Callbacks) != 2 || m.Callbacks[1] != "https://tunnel.acme.test/v1/sso/github/callback" {
 		t.Fatalf("manifest %s", b)
 	}

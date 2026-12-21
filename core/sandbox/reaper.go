@@ -87,6 +87,9 @@ func (m *Manager) Reap(ctx context.Context) {
 			if rec.DeleteOnTimeout {
 				action = "delete"
 			}
+			if rec.PauseOnTimeout {
+				action = "pause"
+			}
 			if action == "pause" && (rec.State != StateRunning || !m.checkpoints(ctx, rec.Backend)) {
 				action = "delete" // nothing to save, or a backend that cannot
 			}

@@ -58,6 +58,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Databases](/reference/api/databases/) | 11 |
 | [Deploy gates](/reference/api/deploy-gates/) | 10 |
 | [Deployments](/reference/api/deployments/) | 12 |
+| [Dev boxes](/reference/api/dev-boxes/) | 11 |
 | [Docs](/reference/api/docs/) | 2 |
 | [Doctor](/reference/api/doctor/) | 2 |
 | [Egress](/reference/api/egress/) | 6 |
@@ -114,4 +115,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 6 |
 
-711 operations in all.
+722 operations in all.

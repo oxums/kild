@@ -232,6 +232,12 @@ export interface SettingValues {
   "ui.data.result_height": number;
   "ui.data.row_height": number;
   "ui.deployments.glow_motion": boolean;
+  "ui.devboxes.countdown_tick": number;
+  "ui.devboxes.default_pane": "overview" | "shell";
+  "ui.devboxes.idle_warning": number;
+  "ui.devboxes.list_refresh": number;
+  "ui.devboxes.log_refresh": number;
+  "ui.devboxes.owner_filter": "mine" | "all";
   "ui.diff.context": number;
   "ui.diff.font_size": number;
   "ui.diff.highlight": boolean;
@@ -3968,6 +3974,101 @@ export const settingDefs: readonly SettingDef[] = [
     "group": "ui.deployments",
     "scopes": [
       "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.devboxes.countdown_tick",
+    "kind": "duration",
+    "default": 1000,
+    "title": "Countdown refresh",
+    "description": "How often the time until an idle dev box stops updates.",
+    "group": "ui.devboxes",
+    "scopes": [
+      "user"
+    ],
+    "min": 250,
+    "max": 60000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.devboxes.default_pane",
+    "kind": "enum",
+    "default": "overview",
+    "title": "Opens on",
+    "description": "The view a dev box opens on; Shell only when it is yours and running.",
+    "group": "ui.devboxes",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "overview",
+      "shell"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.devboxes.idle_warning",
+    "kind": "duration",
+    "default": 300000,
+    "title": "Idle stop warning",
+    "description": "Time left below which a dev box's idle countdown turns to a warning.",
+    "group": "ui.devboxes",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3600000,
+    "unit": "ms",
+    "client": true
+  },
+  {
+    "key": "ui.devboxes.list_refresh",
+    "kind": "duration",
+    "default": 30000,
+    "title": "List refresh",
+    "description": "While a dev box runs, how often the list is asked again for idle timers (they change without events). 0: only on events.",
+    "group": "ui.devboxes",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 600000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.devboxes.log_refresh",
+    "kind": "duration",
+    "default": 2000,
+    "title": "Setup log refresh",
+    "description": "How often the open dev box's setup log is fetched while it boots or sets up. 0: only when its step changes.",
+    "group": "ui.devboxes",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 60000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.devboxes.owner_filter",
+    "kind": "enum",
+    "default": "mine",
+    "title": "Shows first",
+    "description": "Whose dev boxes the page lists when it opens: yours or everyone's.",
+    "group": "ui.devboxes",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "mine",
+      "all"
     ],
     "client": true
   },

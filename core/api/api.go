@@ -37,6 +37,7 @@ import (
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/backup"
 	"github.com/lu2000luk/kild/core/chatops"
+	"github.com/lu2000luk/kild/core/coding"
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	kconnect "github.com/lu2000luk/kild/core/connect"
@@ -167,6 +168,7 @@ type Server struct {
 
 	sandboxes *sandbox.Manager // sandboxes on c/gvisor (ops_sandbox.go, D90)
 	aiP3      *aiP3            // model providers, assistant, coding tasks, MCP (ops_ai.go, ops_coding.go, ops_mcp.go)
+	devbx     *coding.Devboxes // dev boxes: devcontainer.json, prebuilds, idle stop (ops_devboxes.go, D212)
 
 	fn    *functions.Service // functions: deploy seam, triggers, invocations (ops_functions.go)
 	queue queue.Queue        // message queues: the table queue, routed to queue resources by name (ops_queue.go, core/queues)
@@ -299,6 +301,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startStatusPage(ctx) // status page uptime recorder (ops_status_uptime.go, D188)
 	s.startSandboxes()     // sandbox timeouts (ops_sandbox.go, D90)
 	s.startAI(ctx)         // coding tasks: recover interrupted ones (ops_ai.go)
+	s.startDevboxes(ctx)   // dev boxes: interrupted setups, the idle probe (ops_devboxes.go, D292)
 	// Queue reconcile, metrics and push delivery (ops_queues.go, D207).
 	s.startQueueResources(ctx)
 	s.startStatic(ctx)  // kild static-serve and the cleanup of unused site files (ops_static.go, D208)
@@ -333,6 +336,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	s.deploy.Stop()
 	s.stopDoor() // the tunnel door, after the last route sync could reopen it (ops_publish_kild.go)
 	s.stopAI()   // coding tasks, before their sandboxes (ops_ai.go)
+	s.stopDevboxes()
 	s.stopSandboxes()
 	if s.iex != nil {
 		s.iex.Stop()

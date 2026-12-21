@@ -35,6 +35,7 @@ var nounRefs = map[string][]string{
 	"environment": {"env"},
 	"service":     {"service"},
 	"sandbox":     {"sandbox"},
+	"devbox":      {"devbox"},
 	"function":    {"service"},
 }
 
@@ -129,6 +130,7 @@ var cmdGroupOf = map[string]string{
 	"project": "build", "environment": "build", "service": "build", "variables": "build", "logs": "build", "shell": "build", "ssh": "build",
 	"redeploy": "build", "release": "build", "run": "build", "preview": "build", "apply": "build", "plan": "build", "pull": "build", "import": "build",
 	"templates": "build", "sandbox": "build", "box": "build", "function": "build", "publish": "build",
+	"devbox": "build",
 
 	"backup": "ops", "restore": "ops", "restores": "ops", "snapshots": "ops", "volumes": "ops", "buckets": "ops", "db": "ops", "cron": "ops",
 	"files": "ops", "maintenance": "ops", "router": "ops", "certs": "ops", "cache": "ops", "traces": "ops", "otel": "ops", "monitors": "ops",

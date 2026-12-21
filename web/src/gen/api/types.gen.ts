@@ -4523,12 +4523,354 @@ export type Detected = {
     reason: string;
 };
 
+export type DevFeature = {
+    options?: {
+        [key: string]: unknown;
+    };
+    /**
+     * As written: an OCI reference (ghcr.io/devcontainers/features/node:1) or ./<folder> in .devcontainer.
+     */
+    ref: string;
+};
+
+export type DevLifecycle = {
+    args?: Array<string> | null;
+    parallel?: {
+        [key: string]: DevLifecycle;
+    };
+    shell?: string;
+};
+
 export type DevLog = {
     lines: Array<FunctionDevLogLine> | null;
     /**
      * Send it back as after for the next lines.
      */
     nextSeq: number;
+};
+
+export type DevMount = {
+    source: string;
+    target: string;
+};
+
+export type Devbox = {
+    branch?: string;
+    /**
+     * Its devcontainer.json as read.
+     */
+    config?: Devcontainer;
+    cpu: number;
+    createdAt: string;
+    /**
+     * Its volume's size.
+     */
+    diskBytes: number;
+    /**
+     * The environment its sandbox runs in.
+     */
+    environmentId: string;
+    /**
+     * The checkout in the dev box (workspaceFolder).
+     */
+    folder: string;
+    /**
+     * devbox_… id.
+     */
+    id: string;
+    /**
+     * While running: when it stops if nothing uses it (its sandbox's timer). Absent while something keeps it up.
+     */
+    idleAt?: string;
+    /**
+     * Why it is not counting down: terminal, held.
+     */
+    idleReason?: string;
+    image?: string;
+    memoryBytes: number;
+    /**
+     * What it is doing, or what went wrong, why and how to fix it.
+     */
+    message?: string;
+    name: string;
+    /**
+     * private: attached to the environment's private network.
+     */
+    network: 'isolated' | 'private';
+    /**
+     * Something to know about its last start (a cold start after a failed resume).
+     */
+    notice?: string;
+    /**
+     * The person it belongs to: only they open its editor, shells and ports.
+     */
+    ownerId: string;
+    ports?: Array<DevboxPort>;
+    /**
+     * The prebuild it started from.
+     */
+    prebuild?: string;
+    projectId: string;
+    /**
+     * Its owner left the project: it is deleted devbox.member_grace after this.
+     */
+    removedAt?: string;
+    /**
+     * owner/name
+     */
+    repository: string;
+    sandboxId?: string;
+    /**
+     * The service whose variables it has (attached).
+     */
+    service?: string;
+    /**
+     * The source provider instance (g*) it clones with.
+     */
+    source: string;
+    startedAt?: string;
+    state: 'creating' | 'setting_up' | 'running' | 'stopping' | 'stopped' | 'starting' | 'setup_failed' | 'failed';
+    /**
+     * The setup step running.
+     */
+    step?: string;
+    stoppedAt?: string;
+    updatedAt: string;
+    /**
+     * Empty: no volume driver, so its files live only in its sandbox.
+     */
+    volumeDriver?: string;
+};
+
+export type DevboxCreate = {
+    /**
+     * Join the environment's private network (it reaches the services there by name). Needs deploy rights on it (a protected environment's grant).
+     */
+    attach?: boolean;
+    /**
+     * Default: the repository's default branch.
+     */
+    branch?: string;
+    /**
+     * Default: hostRequirements.cpus, else devbox.cpu.
+     */
+    cpu?: number;
+    /**
+     * Default: hostRequirements.storage, else devbox.disk.default; at most devbox.disk.max.
+     */
+    diskBytes?: number;
+    /**
+     * Environment its sandbox runs in. Default: the project's first environment.
+     */
+    environmentId?: string;
+    /**
+     * Default: hostRequirements.memory, else devbox.memory.
+     */
+    memoryBytes?: number;
+    /**
+     * Default: the repository's name and branch.
+     */
+    name?: string;
+    /**
+     * owner/name of the repository.
+     */
+    repository: string;
+    /**
+     * With attach: a service whose variables the dev box gets (its running deployment's).
+     */
+    service?: string;
+    /**
+     * Source provider instance (g*). Default: the default one.
+     */
+    source?: string;
+};
+
+export type DevboxLimits = {
+    /**
+     * devbox.cpu
+     */
+    cpu: number;
+    /**
+     * Disk your dev boxes reserve.
+     */
+    diskBytes: number;
+    /**
+     * devbox.disk.default
+     */
+    diskDefault: number;
+    /**
+     * devbox.disk.max
+     */
+    diskMax: number;
+    /**
+     * devbox.enabled
+     */
+    enabled: boolean;
+    /**
+     * devbox.idle_timeout
+     */
+    idleTimeoutMs: number;
+    /**
+     * devbox.user.max_disk
+     */
+    maxDiskBytes: number;
+    /**
+     * devbox.user.max_running
+     */
+    maxRunning: number;
+    /**
+     * devbox.user.max_total
+     */
+    maxTotal: number;
+    /**
+     * devbox.memory
+     */
+    memoryBytes: number;
+    /**
+     * devbox.project.max_running
+     */
+    projectMaxRunning: number;
+    /**
+     * devbox.project.max_total
+     */
+    projectMaxTotal: number;
+    /**
+     * Your dev boxes running or starting now.
+     */
+    running: number;
+    /**
+     * Your dev boxes here.
+     */
+    total: number;
+};
+
+export type DevboxList = {
+    /**
+     * You may stop and delete other people's dev boxes here (project admin).
+     */
+    canManage: boolean;
+    items: Array<Devbox>;
+    limits: DevboxLimits;
+    /**
+     * The owners' names by user id (one query).
+     */
+    owners: {
+        [key: string]: string;
+    };
+};
+
+export type DevboxPort = {
+    /**
+     * The browser editor's port.
+     */
+    editor?: boolean;
+    /**
+     * portsAttributes label, or Editor.
+     */
+    label?: string;
+    message?: string;
+    /**
+     * Only for the owner: the URL with the token that lets the browser in (a private port answers 401 without it).
+     */
+    openUrl?: string;
+    port: number;
+    /**
+     * not_listening: the router serves it but nothing in the dev box listens on it (on 0.0.0.0) yet.
+     */
+    state: 'provisioning' | 'ready' | 'paused' | 'error' | 'not_listening';
+    url?: string;
+};
+
+export type DevboxPrebuilds = {
+    /**
+     * Newest first, without logs (GET /v1/devbox-prebuilds/{id} has one's).
+     */
+    items: Array<Prebuild>;
+    settings: PrebuildConfig;
+};
+
+export type DevboxView = {
+    devbox: Devbox;
+    /**
+     * The newest devbox.log.max_lines lines of its setup.
+     */
+    log: Array<string>;
+    /**
+     * You own it: ports carry openUrl, and its editor, shells and SSH are yours.
+     */
+    owner: boolean;
+};
+
+export type Devcontainer = {
+    buildArgs?: {
+        [key: string]: string;
+    };
+    containerEnv?: {
+        [key: string]: string;
+    };
+    containerUser?: string;
+    /**
+     * build.context, relative to the repository root.
+     */
+    context?: string;
+    /**
+     * hostRequirements.cpus.
+     */
+    cpus?: number;
+    /**
+     * build.dockerfile, relative to the repository root.
+     */
+    dockerfile?: string;
+    /**
+     * customizations.vscode.extensions: installed in the browser editor.
+     */
+    extensions?: Array<string> | null;
+    featureOnCreate?: Array<DevLifecycle> | null;
+    featurePostCreate?: Array<DevLifecycle> | null;
+    featurePostStart?: Array<DevLifecycle> | null;
+    featureUpdateContent?: Array<DevLifecycle> | null;
+    /**
+     * In install order.
+     */
+    features?: Array<DevFeature> | null;
+    forwardPorts?: Array<number> | null;
+    image?: string;
+    /**
+     * hostRequirements.memory.
+     */
+    memoryBytes?: number;
+    mounts?: Array<DevMount> | null;
+    name?: string;
+    /**
+     * Properties accepted that change nothing here, and why.
+     */
+    notes?: Array<string> | null;
+    onCreateCommand?: DevLifecycle;
+    /**
+     * Where it was read from; empty: none, so devbox.default_image.
+     */
+    path?: string;
+    /**
+     * portsAttributes labels.
+     */
+    portLabels?: {
+        [key: string]: string;
+    };
+    postCreateCommand?: DevLifecycle;
+    postStartCommand?: DevLifecycle;
+    /**
+     * ${containerEnv:VAR} stays a reference, read in the shell.
+     */
+    remoteEnv?: {
+        [key: string]: string;
+    };
+    remoteUser?: string;
+    /**
+     * hostRequirements.storage.
+     */
+    storageBytes?: number;
+    updateContentCommand?: DevLifecycle;
+    workspaceFolder?: string;
 };
 
 export type DeviceAuthOut = {
@@ -10081,6 +10423,68 @@ export type PosInBody = {
 export type Position = {
     x: number;
     y: number;
+};
+
+export type Prebuild = {
+    branch: string;
+    /**
+     * The commit it was set up from.
+     */
+    commit?: string;
+    config?: Devcontainer;
+    createdAt: string;
+    environmentId: string;
+    finishedAt?: string;
+    /**
+     * prebuild_… id.
+     */
+    id: string;
+    image?: string;
+    /**
+     * Hash of the dev container files and lockfiles.
+     */
+    key?: string;
+    log?: Array<string> | null;
+    message?: string;
+    projectId: string;
+    repository: string;
+    /**
+     * While building.
+     */
+    sandboxId?: string;
+    /**
+     * Its sandbox snapshot.
+     */
+    snapshotId?: string;
+    source: string;
+    state: 'building' | 'ready' | 'failed';
+    step?: string;
+    volumeDriver?: string;
+    volumeId?: string;
+    volumeSnapshot?: string;
+};
+
+export type PrebuildConfig = {
+    /**
+     * Where prebuilds run; dev boxes in this environment use them. Default: the project's first environment.
+     */
+    environmentId?: string;
+    /**
+     * Branches prebuilt on every push.
+     */
+    targets: Array<PrebuildTarget>;
+};
+
+export type PrebuildTarget = {
+    branch: string;
+    /**
+     * owner/name
+     */
+    repository: string;
+    /**
+     * Source provider instance (g*). Default: the default one.
+     */
+    source?: string;
 };
 
 export type PresetsOutBody = {
@@ -22838,6 +23242,188 @@ export type RescanDeploymentResponses = {
 
 export type RescanDeploymentResponse = RescanDeploymentResponses[keyof RescanDeploymentResponses];
 
+export type GetDevboxPrebuildData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/devbox-prebuilds/{id}';
+};
+
+export type GetDevboxPrebuildErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetDevboxPrebuildError = GetDevboxPrebuildErrors[keyof GetDevboxPrebuildErrors];
+
+export type GetDevboxPrebuildResponses = {
+    /**
+     * OK
+     */
+    200: Prebuild;
+};
+
+export type GetDevboxPrebuildResponse = GetDevboxPrebuildResponses[keyof GetDevboxPrebuildResponses];
+
+export type DeleteDevboxData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * true: delete it, its sandbox and its volume (its files). Needed.
+         */
+        confirm?: string;
+    };
+    url: '/v1/devboxes/{id}';
+};
+
+export type DeleteDevboxErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteDevboxError = DeleteDevboxErrors[keyof DeleteDevboxErrors];
+
+export type DeleteDevboxResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteDevboxResponse = DeleteDevboxResponses[keyof DeleteDevboxResponses];
+
+export type GetDevboxData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/devboxes/{id}';
+};
+
+export type GetDevboxErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetDevboxError = GetDevboxErrors[keyof GetDevboxErrors];
+
+export type GetDevboxResponses = {
+    /**
+     * OK
+     */
+    200: DevboxView;
+};
+
+export type GetDevboxResponse = GetDevboxResponses[keyof GetDevboxResponses];
+
+export type RebuildDevboxData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/devboxes/{id}/rebuild';
+};
+
+export type RebuildDevboxErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RebuildDevboxError = RebuildDevboxErrors[keyof RebuildDevboxErrors];
+
+export type RebuildDevboxResponses = {
+    /**
+     * OK
+     */
+    200: Devbox;
+};
+
+export type RebuildDevboxResponse = RebuildDevboxResponses[keyof RebuildDevboxResponses];
+
+export type StartDevboxData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/devboxes/{id}/start';
+};
+
+export type StartDevboxErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StartDevboxError = StartDevboxErrors[keyof StartDevboxErrors];
+
+export type StartDevboxResponses = {
+    /**
+     * OK
+     */
+    200: Devbox;
+};
+
+export type StartDevboxResponse = StartDevboxResponses[keyof StartDevboxResponses];
+
+export type StopDevboxData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/devboxes/{id}/stop';
+};
+
+export type StopDevboxErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StopDevboxError = StopDevboxErrors[keyof StopDevboxErrors];
+
+export type StopDevboxResponses = {
+    /**
+     * OK
+     */
+    200: Devbox;
+};
+
+export type StopDevboxResponse = StopDevboxResponses[keyof StopDevboxResponses];
+
 export type ListDnsDriftData = {
     body?: never;
     path?: never;
@@ -30711,6 +31297,149 @@ export type DuplicateDashboardResponses = {
 };
 
 export type DuplicateDashboardResponse = DuplicateDashboardResponses[keyof DuplicateDashboardResponses];
+
+export type ListDevboxesData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * me: only yours.
+         */
+        owner?: 'me' | 'all';
+    };
+    url: '/v1/projects/{id}/devboxes';
+};
+
+export type ListDevboxesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListDevboxesError = ListDevboxesErrors[keyof ListDevboxesErrors];
+
+export type ListDevboxesResponses = {
+    /**
+     * OK
+     */
+    200: DevboxList;
+};
+
+export type ListDevboxesResponse = ListDevboxesResponses[keyof ListDevboxesResponses];
+
+export type CreateDevboxData = {
+    body: DevboxCreate;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/devboxes';
+};
+
+export type CreateDevboxErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateDevboxError = CreateDevboxErrors[keyof CreateDevboxErrors];
+
+export type CreateDevboxResponses = {
+    /**
+     * Created
+     */
+    201: Devbox;
+};
+
+export type CreateDevboxResponse = CreateDevboxResponses[keyof CreateDevboxResponses];
+
+export type ListDevboxPrebuildsData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/devboxes/prebuilds';
+};
+
+export type ListDevboxPrebuildsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListDevboxPrebuildsError = ListDevboxPrebuildsErrors[keyof ListDevboxPrebuildsErrors];
+
+export type ListDevboxPrebuildsResponses = {
+    /**
+     * OK
+     */
+    200: DevboxPrebuilds;
+};
+
+export type ListDevboxPrebuildsResponse = ListDevboxPrebuildsResponses[keyof ListDevboxPrebuildsResponses];
+
+export type SetDevboxPrebuildsData = {
+    body: PrebuildConfig;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/devboxes/prebuilds';
+};
+
+export type SetDevboxPrebuildsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetDevboxPrebuildsError = SetDevboxPrebuildsErrors[keyof SetDevboxPrebuildsErrors];
+
+export type SetDevboxPrebuildsResponses = {
+    /**
+     * OK
+     */
+    200: PrebuildConfig;
+};
+
+export type SetDevboxPrebuildsResponse = SetDevboxPrebuildsResponses[keyof SetDevboxPrebuildsResponses];
+
+export type RunDevboxPrebuildData = {
+    body: PrebuildTarget;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/devboxes/prebuilds/run';
+};
+
+export type RunDevboxPrebuildErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RunDevboxPrebuildError = RunDevboxPrebuildErrors[keyof RunDevboxPrebuildErrors];
+
+export type RunDevboxPrebuildResponses = {
+    /**
+     * Accepted
+     */
+    202: Prebuild;
+};
+
+export type RunDevboxPrebuildResponse = RunDevboxPrebuildResponses[keyof RunDevboxPrebuildResponses];
 
 export type GetProjectEgressData = {
     body?: never;

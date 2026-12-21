@@ -35,6 +35,18 @@ type SandboxCreate struct {
 	// What its timeout does, for this sandbox only (sandbox.timeout_action is the default).
 	DeleteOnTimeout      bool `json:"deleteOnTimeout,omitempty" doc:"Delete it when its timeout runs out, instead of what sandbox.timeout_action says (pause, by default)."`
 	SnapshotBeforeDelete bool `json:"snapshotBeforeDelete,omitempty" doc:"When its timeout deletes it, save a snapshot first (a checkpoint you can start a new sandbox from). Needs a backend that checkpoints (c/gvisor); elsewhere it is deleted without one."`
+	// For Kild's own callers (dev boxes, core/coding), never the API:
+	ID             string  `json:"-"` // its id, chosen up front (a volume is leased to it before it starts); "" makes one
+	Mounts         []Mount `json:"-"` // volumes it mounts, leased to ID by the caller
+	PauseOnTimeout bool    `json:"-"` // its timeout pauses it whatever sandbox.timeout_action says (deleted only when it cannot pause)
+}
+
+// Mount is a volume a sandbox mounts. The caller creates the volume and takes
+// its lease for the sandbox's id first (core/coding's dev boxes).
+type Mount struct {
+	VolumeID string `json:"volumeId"`
+	Path     string `json:"path"`
+	Lease    uint64 `json:"lease,omitempty"`
 }
 
 var nameGrammar = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,62}$`)
@@ -49,7 +61,11 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 		return nil, problem(422, "invalid", "Name not valid", "Use 1-63 letters, digits, spaces, '.', '_' and '-', starting with a letter or digit.")
 	}
 	now := m.o.Now().UTC()
-	rec := &record{WorkspaceID: env.WorkspaceID, Sandbox: Sandbox{ID: domain.NewID("sandbox"), EnvironmentID: env.ID, ProjectID: env.ProjectID, Name: req.Name,
+	id := req.ID
+	if id == "" {
+		id = domain.NewID("sandbox")
+	}
+	rec := &record{WorkspaceID: env.WorkspaceID, Mounts: req.Mounts, PauseOnTimeout: req.PauseOnTimeout, Sandbox: Sandbox{ID: id, EnvironmentID: env.ID, ProjectID: env.ProjectID, Name: req.Name,
 		Image: strings.TrimSpace(req.Image), CPU: req.CPU, MemoryBytes: req.MemoryBytes, Network: req.Network, Metadata: req.Metadata, State: StateCreating,
 		DeleteOnTimeout: req.DeleteOnTimeout, SnapshotBeforeDelete: req.SnapshotBeforeDelete,
 		Message: "Starting", CreatedBy: actor, CreatedAt: now}}
@@ -254,6 +270,9 @@ func (m *Manager) start(ctx context.Context, rec *record, env map[string]string)
 		Stop:        &containerv1.StopPolicy{Signal: "SIGTERM", GracePeriodMs: 5000},
 		Network:     join,
 		RestoreFrom: rec.FromSnapshot,
+	}
+	for _, mt := range rec.Mounts {
+		spec.Mounts = append(spec.Mounts, &containerv1.Mount{VolumeId: mt.VolumeID, Path: mt.Path, LeaseGeneration: mt.Lease})
 	}
 	// A restore must repeat the saved argv (runsc rejects any other), so it comes
 	// from the snapshot; older snapshots without one fall back to sandbox.command.

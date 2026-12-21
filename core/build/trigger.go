@@ -70,7 +70,9 @@ type Trigger struct {
 	approval func(ctx context.Context, instance string, ev *sourcev1.SourceEvent) error
 	// access handles EVENT_TYPE_ACCESS_CHANGED: the forge's grants changed (core/gates).
 	access func(ctx context.Context, instance string, ev *sourcev1.SourceEvent) error
-	mu     sync.Mutex
+	// push also sees every push (dev box prebuilds, core/coding); its error is logged, never retried.
+	push func(ctx context.Context, instance string, ev *sourcev1.SourceEvent) error
+	mu   sync.Mutex
 	// shortcut: poll cursors live in memory, so the first poll after a restart only records heads and a push made while
 	// the server was down is caught by the next push or a webhook; persist them when the store gets a key-value table.
 	cursors map[string][]byte // per instance|repo|refs
@@ -96,6 +98,12 @@ func (t *Trigger) OnPullRequest(f func(ctx context.Context, instance string, ev 
 // core/gates. Set it before jobs start.
 func (t *Trigger) OnApproval(f func(ctx context.Context, instance string, ev *sourcev1.SourceEvent) error) {
 	t.approval = f
+}
+
+// OnPush sets a second handler of pushes, beside deployments: dev box
+// prebuilds (core/coding). Set it before jobs start.
+func (t *Trigger) OnPush(f func(ctx context.Context, instance string, ev *sourcev1.SourceEvent) error) {
+	t.push = f
 }
 
 // OnAccessChanged sets the handler of EVENT_TYPE_ACCESS_CHANGED (core/gates
@@ -163,6 +171,11 @@ func (t *Trigger) eventJob(ctx context.Context, job *domain.Job) error {
 	}
 	switch ev.Type {
 	case sourcev1.EventType_EVENT_TYPE_PUSH:
+		if t.push != nil {
+			if err := t.push(ctx, a.Instance, ev); err != nil {
+				slog.Warn("build: push handler", "repository", ev.Repository, "ref", ev.Ref, "err", err)
+			}
+		}
 	case sourcev1.EventType_EVENT_TYPE_PR_OPENED, sourcev1.EventType_EVENT_TYPE_PR_UPDATED, sourcev1.EventType_EVENT_TYPE_PR_CLOSED:
 		if t.pr != nil {
 			return t.pr(ctx, a.Instance, ev)

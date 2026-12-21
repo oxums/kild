@@ -1,0 +1,172 @@
+package api_test
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
+)
+
+type devboxView struct {
+	ID, State, Message, SandboxID, OwnerID, Network string
+}
+
+// waitDevbox waits until a dev box leaves the states that are still moving.
+func (c *client) waitDevbox(id string) devboxView {
+	c.h.t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		var v struct{ Devbox devboxView }
+		c.ok("GET", "/v1/devboxes/"+id, nil, &v)
+		switch v.Devbox.State {
+		case "creating", "setting_up", "starting", "stopping":
+		default:
+			return v.Devbox
+		}
+		if time.Now().After(deadline) {
+			c.h.t.Fatalf("dev box %s still %s", id, v.Devbox.State)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// TestDevboxRoutes calls every dev box route (D212, D291-D294): create, list
+// with quotas, get with its log, stop, start, rebuild, delete (confirmed),
+// prebuild settings, run and get, and the git credential endpoint. A dev
+// box is its owner's: others in the project see it but neither open its
+// sandbox nor start it; a project admin may stop it. Attaching to the
+// environment's network needs deploy rights there (TestAttachNeedsGrant, edge case 12).
+func TestDevboxRoutes(t *testing.T) {
+	h := newHarness(t)
+	h.fakes()
+	owner := h.setupOwner()
+	p := owner.project("devboxes")
+	base := "/v1/projects/" + p.Project.ID + "/devboxes"
+
+	var b devboxView
+	owner.ok("POST", base, map[string]any{"repository": "acme/web", "branch": "main", "name": "web main"}, &b)
+	if b.State != "creating" || b.SandboxID == "" || b.Network != "isolated" {
+		t.Fatalf("create: %+v", b)
+	}
+	var list struct {
+		Items  []devboxView
+		Limits struct {
+			Enabled            bool
+			Running, Total     int
+			MaxRunning         int
+			IdleTimeoutMs      int64
+			DiskMax, DiskBytes int64
+		}
+	}
+	owner.ok("GET", base+"?owner=me", nil, &list)
+	if len(list.Items) != 1 || !list.Limits.Enabled || list.Limits.Total != 1 || list.Limits.MaxRunning != 2 || list.Limits.IdleTimeoutMs != 30*60_000 || list.Limits.DiskBytes == 0 {
+		t.Fatalf("list: %+v", list)
+	}
+	b = owner.waitDevbox(b.ID)
+	var view struct {
+		Devbox devboxView
+		Log    []string
+		Owner  bool
+	}
+	owner.ok("GET", "/v1/devboxes/"+b.ID, nil, &view)
+	if !view.Owner || len(view.Log) == 0 {
+		t.Fatalf("get: %+v", view)
+	}
+	owner.ok("GET", "/v1/sandboxes/"+b.SandboxID, nil, nil)
+
+	// Someone else in the project.
+	dev := h.user(owner, "dev@example.com", "user")
+	var devUser struct{ User struct{ ID string } }
+	dev.ok("GET", "/v1/session", nil, &devUser)
+	if err := h.st.PutMembership(store.WithActor(context.Background(), "system"), &domain.Membership{Scope: domain.MemberOfProject, ScopeID: p.Project.ID,
+		UserID: devUser.User.ID, Role: string(domain.ProjectEditor)}); err != nil {
+		t.Fatal(err)
+	}
+	var other struct{ Owner bool }
+	dev.ok("GET", "/v1/devboxes/"+b.ID, nil, &other)
+	if other.Owner {
+		t.Fatal("not the owner")
+	}
+	if pb := dev.fails(http.StatusForbidden, "devbox_owner_only", "GET", "/v1/sandboxes/"+b.SandboxID, nil); !strings.Contains(pb.Detail, "only its owner") {
+		t.Fatalf("detail %q", pb.Detail)
+	}
+	dev.fails(http.StatusForbidden, "devbox_owner_only", "POST", "/v1/sandboxes/"+b.SandboxID+"/exec", map[string]any{"command": "cat /workspaces/.kild/token"})
+	dev.fails(http.StatusForbidden, "not_owner", "POST", "/v1/devboxes/"+b.ID+"/start", nil)
+	dev.fails(http.StatusForbidden, "not_owner", "POST", "/v1/devboxes/"+b.ID+"/stop", nil)
+	dev.fails(http.StatusForbidden, "not_owner", "DELETE", "/v1/devboxes/"+b.ID+"?confirm=true", nil)
+
+	// TestAttachNeedsGrant: on a protected environment only its roles deploy, so an editor cannot attach.
+	owner.ok("PATCH", "/v1/environments/"+p.Environment.ID, map[string]any{"protected": true, "protection": map[string]any{"roles": []string{"owner"}}}, nil)
+	if pb := dev.fails(http.StatusForbidden, "attach_needs_deploy", "POST", base, map[string]any{"repository": "acme/web", "attach": true}); !strings.Contains(pb.Detail, "grant") {
+		t.Fatalf("detail %q", pb.Detail)
+	}
+	dev.fails(http.StatusForbidden, "forbidden", "POST", base, map[string]any{"repository": "acme/web"})
+	owner.ok("PATCH", "/v1/environments/"+p.Environment.ID, map[string]any{"protection": map[string]any{"roles": []string{"owner"}, "users": []string{devUser.User.ID}}}, nil)
+	var mine devboxView
+	dev.ok("POST", base, map[string]any{"repository": "acme/web", "attach": true}, &mine)
+	if mine.Network != "private" {
+		t.Fatalf("with the grant: %+v", mine)
+	}
+	var attached devboxView
+	owner.ok("POST", base, map[string]any{"repository": "acme/web", "attach": true}, &attached)
+	if attached.Network != "private" {
+		t.Fatalf("attached: %+v", attached)
+	}
+	// A project admin stops someone's dev box.
+	owner.waitDevbox(mine.ID)
+	var stopped devboxView
+	owner.ok("POST", "/v1/devboxes/"+mine.ID+"/stop", nil, &stopped)
+	if stopped.State != "stopped" {
+		t.Fatalf("admin stop: %+v", stopped)
+	}
+
+	// The owner's own operations.
+	owner.ok("POST", "/v1/devboxes/"+b.ID+"/stop", nil, &b)
+	if b.State != "stopped" {
+		t.Fatalf("stop: %+v", b)
+	}
+	owner.ok("POST", "/v1/devboxes/"+b.ID+"/start", nil, &b)
+	owner.waitDevbox(b.ID)
+	owner.ok("POST", "/v1/devboxes/"+b.ID+"/rebuild", nil, &b)
+	if b.State != "creating" {
+		t.Fatalf("rebuild: %+v", b)
+	}
+	owner.waitDevbox(b.ID)
+	owner.fails(http.StatusPreconditionRequired, "confirmation_required", "DELETE", "/v1/devboxes/"+b.ID, nil)
+	owner.ok("DELETE", "/v1/devboxes/"+b.ID+"?confirm=true", nil, nil)
+	owner.fails(http.StatusNotFound, "not_found", "GET", "/v1/devboxes/"+b.ID, nil)
+
+	// Prebuilds.
+	var pbs struct {
+		Settings struct {
+			EnvironmentID string
+			Targets       []struct{ Repository, Branch string }
+		}
+		Items []struct{ ID string }
+	}
+	owner.ok("GET", base+"/prebuilds", nil, &pbs)
+	if len(pbs.Settings.Targets) != 0 || pbs.Items == nil {
+		t.Fatalf("prebuilds: %+v", pbs)
+	}
+	owner.ok("PUT", base+"/prebuilds", map[string]any{"targets": []map[string]any{{"repository": "acme/web", "branch": "main"}}}, &pbs.Settings)
+	if pbs.Settings.EnvironmentID != p.Environment.ID || len(pbs.Settings.Targets) != 1 {
+		t.Fatalf("set prebuilds: %+v", pbs.Settings)
+	}
+	owner.fails(http.StatusUnprocessableEntity, "invalid", "PUT", base+"/prebuilds", map[string]any{"targets": []map[string]any{{"repository": "nope", "branch": "main"}}})
+	var run struct{ ID, State string }
+	owner.ok("POST", base+"/prebuilds/run", map[string]any{"repository": "acme/web", "branch": "main"}, &run)
+	if run.ID == "" {
+		t.Fatalf("run: %+v", run)
+	}
+	owner.ok("GET", "/v1/devbox-prebuilds/"+run.ID, nil, nil)
+
+	// The git helper's endpoint takes a dev box token, never a session.
+	res, body := owner.raw("POST", "/v1/devbox-git/credential", strings.NewReader("protocol=https\nhost=github.com\n"))
+	if res.StatusCode != http.StatusUnauthorized || !strings.Contains(string(body), "bad_devbox_token") {
+		t.Fatalf("credential: %d %s", res.StatusCode, body)
+	}
+}

@@ -125,6 +125,22 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild default`](/reference/cli/kild-default/) | Show or set the default instance (used when a command names none) |
 | [`kild detach`](/reference/cli/kild-detach/) | Detach this directory from its service (removes .kild/link.json) |
 | [`kild dev`](/reference/cli/kild-dev/) | Run Kild for development: fake components, a demo project, Vite-friendly |
+| [`kild devbox`](/reference/cli/kild-devbox/) | Dev boxes: personal development environments from a repository (create, open, ssh, stop, rebuild, prebuilds) |
+| [`kild devbox create`](/reference/cli/kild-devbox-create/) | Create a dev box from a repository and follow its setup |
+| [`kild devbox delete`](/reference/cli/kild-devbox-delete/) | Delete a dev box with its files |
+| [`kild devbox list`](/reference/cli/kild-devbox-list/) | List a project's dev boxes and your quotas |
+| [`kild devbox logs`](/reference/cli/kild-devbox-logs/) | Print a dev box's setup log |
+| [`kild devbox open`](/reference/cli/kild-devbox-open/) | Open a dev box's browser editor |
+| [`kild devbox prebuilds`](/reference/cli/kild-devbox-prebuilds/) | Prebuilds: dev boxes set up ahead on every push, so new ones start in seconds |
+| [`kild devbox prebuilds list`](/reference/cli/kild-devbox-prebuilds-list/) | The branches prebuilt on every push, and the prebuilds |
+| [`kild devbox prebuilds run`](/reference/cli/kild-devbox-prebuilds-run/) | Prebuild a branch's newest commit now (a running one of the same branch is cancelled) |
+| [`kild devbox prebuilds set`](/reference/cli/kild-devbox-prebuilds-set/) | Set the branches prebuilt on every push (replaces the list) |
+| [`kild devbox rebuild`](/reference/cli/kild-devbox-rebuild/) | Set a dev box up again from its devcontainer.json (keeps /workspaces) |
+| [`kild devbox shell`](/reference/cli/kild-devbox-shell/) | Open a terminal in a dev box |
+| [`kild devbox show`](/reference/cli/kild-devbox-show/) | A dev box's state, ports and the end of its setup log |
+| [`kild devbox ssh`](/reference/cli/kild-devbox-ssh/) | SSH into a dev box through Kild's SSH gateway |
+| [`kild devbox start`](/reference/cli/kild-devbox-start/) | Start a stopped dev box where it left off |
+| [`kild devbox stop`](/reference/cli/kild-devbox-stop/) | Stop a dev box (memory and files are kept) |
 | [`kild dns`](/reference/cli/kild-dns/) | DNS providers: the records Kild keeps for custom domains |
 | [`kild dns apply`](/reference/cli/kild-dns-apply/) | Create a domain's records now (turns "Create the records for me" on) |
 | [`kild dns drift`](/reference/cli/kild-dns-drift/) | Records in the way, changed by hand, or waiting to be deleted |

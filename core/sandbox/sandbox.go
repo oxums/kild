@@ -198,6 +198,9 @@ type record struct {
 	Attachment  string   `json:"attachment,omitempty"`
 	AccessToken string   `json:"accessToken,omitempty"` // lets requests into its private ports (ports.go)
 	Clock       clock    `json:"clock"`                 // its timeout (timer.go)
+	// Set by Kild's own callers (SandboxCreate): its volumes, and a timeout that pauses.
+	Mounts         []Mount `json:"mounts,omitempty"`
+	PauseOnTimeout bool    `json:"pauseOnTimeout,omitempty"`
 }
 
 // Components is what the manager reaches (deploy.Components satisfies it).

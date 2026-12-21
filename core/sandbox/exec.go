@@ -20,6 +20,8 @@ type SandboxExec struct {
 	Env       map[string]string `json:"env,omitempty"`
 	Stdin     string            `json:"stdin,omitempty" doc:"Sent to its standard input, which is then closed."`
 	TimeoutMs int               `json:"timeoutMs,omitempty" minimum:"0" doc:"Stop waiting after this long (exit code 124). Default: sandbox.exec.timeout."`
+	// Quiet is not activity: the timeout is not refilled (dev boxes' idle probe, core/coding).
+	Quiet bool `json:"-"`
 }
 
 // SandboxExecResult is a finished command.
@@ -59,14 +61,16 @@ func (m *Manager) Exec(ctx context.Context, id string, req SandboxExec, out func
 	if err != nil {
 		return 0, false, err
 	}
-	if err := m.reset(ctx, id); err != nil {
-		return 0, false, err
-	}
-	defer func() {
-		if err := m.reset(context.WithoutCancel(ctx), id); err != nil {
-			m.log.Debug("sandbox: refilling its time after a command", "sandbox", id, "err", err)
+	if !req.Quiet {
+		if err := m.reset(ctx, id); err != nil {
+			return 0, false, err
 		}
-	}()
+		defer func() {
+			if err := m.reset(context.WithoutCancel(ctx), id); err != nil {
+				m.log.Debug("sandbox: refilling its time after a command", "sandbox", id, "err", err)
+			}
+		}()
+	}
 	argv := req.Args
 	if len(argv) == 0 {
 		if strings.TrimSpace(req.Command) == "" {

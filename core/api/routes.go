@@ -100,6 +100,7 @@ func (s *Server) register() {
 	s.registerPackages()        // drop-in component packages (ops_packages.go, D99)
 	s.registerFlags()           // platform feature flags (ops_flags.go, D100)
 	s.registerAI()              // model providers, assistant, coding tasks, MCP (ops_ai.go); after registerSandboxes
+	s.registerDevboxes()        // dev boxes (ops_devboxes.go, D212); after registerSandboxes and registerBuild
 	s.registerFixes()           // known failures and their fixes (ops_fixes.go, D146)
 	s.registerDocs()            // documentation search for the assistant and MCP (ops_docs.go)
 	s.registerEvents()

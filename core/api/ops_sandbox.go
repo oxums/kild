@@ -58,6 +58,9 @@ func (s *Server) sandboxAccess(ctx context.Context, p *auth.Principal, act authz
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	if err := devboxGuard(sb, p); err != nil { // a dev box's sandbox is its owner's alone (ops_devboxes.go, D292)
+		return nil, nil, nil, err
+	}
 	s.sbx().Touch(ctx, sb) // a request keeps a hold (sandbox.hold_idle)
 	return sb, e, pr, nil
 }

@@ -1766,6 +1766,16 @@
       "status": "active",
       "issue": "P3b wave 7",
       "go": "TestWAFParity"
+    },
+    {
+      "id": "devboxes.lifecycle",
+      "title": "Dev boxes: a dev box from a repository answers at once with its sandbox and sets itself up from devcontainer.json (on a backend with a shell: the create command runs and the forwarded port is served, privately); its sandbox is its owner's alone; it stops keeping its files, starts again, and is deleted only when confirmed",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P3",
+      "area": "devboxes",
+      "status": "active",
+      "issue": "P3b wave 7",
+      "go": "TestDevboxesLifecycle"
     }
   ]
 }

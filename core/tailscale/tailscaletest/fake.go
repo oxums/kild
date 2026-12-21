@@ -122,7 +122,8 @@ func lock(path string) (func(), error) {
 			_ = f.Close()
 			return func() { _ = os.Remove(path + ".lock") }, nil
 		}
-		if !os.IsExist(err) { // the state's directory is gone: the test ended
+		// Windows answers "Access is denied" while another process's delete of the lock is pending: busy too.
+		if !os.IsExist(err) && !os.IsPermission(err) { // the state's directory is gone: the test ended
 			return nil, err
 		}
 		// A CLI process killed by its caller's timeout leaves the lock behind; holders

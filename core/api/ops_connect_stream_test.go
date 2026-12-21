@@ -100,9 +100,18 @@ func TestConnectHTTPMode(t *testing.T) {
 	if err := h.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "sshgw.forward.max_open", 1, ""); err != nil {
 		t.Fatal(err)
 	}
-	held, err := cl.Dial("tcp", echo)
-	if err != nil {
-		t.Fatal(err)
+	// The echo streams above close asynchronously on the gateway's side: wait for their slots to free.
+	var (
+		held net.Conn
+		err  error
+	)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if held, err = cl.Dial("tcp", echo); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
 	}
 	if _, err := cl.Dial("tcp", echo); err == nil || !strings.Contains(err.Error(), "sshgw.forward.max_open") {
 		t.Fatalf("over the cap: %v", err)

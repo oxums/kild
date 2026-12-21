@@ -81,7 +81,6 @@ export function GeoIPCard() {
             <DownloadRow
               key={d.id}
               name={`DB-IP Lite ${d.name}`}
-              description={d.description}
               icon={d.id === "asn" ? Network : Globe2}
               state={states[i]!}
               path={d.path}

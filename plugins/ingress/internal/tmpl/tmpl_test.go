@@ -197,3 +197,16 @@ func TestNoEndpointPages(t *testing.T) {
 		t.Errorf("starting: %q %v", w.Body, w.Header())
 	}
 }
+
+// TestFallThrough (D210): a capture rule's target lists Kild's recording
+// listener live and the service's endpoints draining; nginx and the other
+// template routers render the draining ones as backup upstreams, so the
+// webhook reaches the service when Kild is down.
+func TestFallThrough(t *testing.T) {
+	ups := upstreams([]*ingressv1.Endpoint{
+		{Address: "10.0.0.1:7000", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE},
+		{Address: "10.0.0.9:80", State: ingressv1.EndpointState_ENDPOINT_STATE_DRAINING}})
+	if len(ups) != 2 || ups[0].Backup || !ups[1].Backup || ups[1].Addr != "10.0.0.9:80" {
+		t.Fatalf("%+v", ups)
+	}
+}

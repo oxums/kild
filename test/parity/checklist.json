@@ -1726,6 +1726,16 @@
       "status": "active",
       "issue": "P3b wave 5",
       "go": "TestInsightRoutes"
+    },
+    {
+      "id": "inspector.record-replay",
+      "title": "Webhook inspector: a service's capture rule reaches the router as a managed rule, a capture URL records a signed webhook and forwards it, and a replay with the signature kept delivers the same body and signature header, marked as a replay",
+      "row": "API and tokens, webhooks",
+      "phase": "P3",
+      "area": "router",
+      "status": "active",
+      "issue": "P3b wave 5",
+      "go": "TestInspectorRecordReplay"
     }
   ]
 }

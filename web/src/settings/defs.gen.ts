@@ -326,6 +326,11 @@ export interface SettingValues {
   "ui.gates.upcoming": number;
   "ui.icons.page": number;
   "ui.icons.recent": number;
+  "ui.inspector.body_max_chars": number;
+  "ui.inspector.filter_debounce": number;
+  "ui.inspector.list_width": number;
+  "ui.inspector.new_highlight": number;
+  "ui.inspector.page_size": number;
   "ui.kv.editor_max_bytes": number;
   "ui.kv.expire_presets": string;
   "ui.kv.expiry_soon": number;
@@ -5347,6 +5352,85 @@ export const settingDefs: readonly SettingDef[] = [
     ],
     "min": 0,
     "max": 48,
+    "client": true
+  },
+  {
+    "key": "ui.inspector.body_max_chars",
+    "kind": "int",
+    "default": 200000,
+    "title": "Longest body shown",
+    "description": "Most characters of a request or answer body the Webhooks tab draws; Copy body still copies all of it.",
+    "group": "ui.inspector",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 5000000,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.inspector.filter_debounce",
+    "kind": "duration",
+    "default": 250,
+    "title": "Path filter delay",
+    "description": "How long the Webhooks tab waits after you stop typing in the path filter before asking the server.",
+    "group": "ui.inspector",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 2000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.inspector.list_width",
+    "kind": "int",
+    "default": 320,
+    "title": "Webhook list width",
+    "description": "Width of the list of recorded requests on the left of the Webhooks tab; the request and its answer fill the rest.",
+    "group": "ui.inspector",
+    "scopes": [
+      "user"
+    ],
+    "min": 220,
+    "max": 640,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.inspector.new_highlight",
+    "kind": "duration",
+    "default": 1600,
+    "title": "New request highlight",
+    "description": "How long a request that just arrived stays highlighted in the list. 0 turns the highlight off.",
+    "group": "ui.inspector",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 10000,
+    "step": 100,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.inspector.page_size",
+    "kind": "int",
+    "default": 50,
+    "title": "Recordings per page",
+    "description": "How many recorded requests the Webhooks tab loads at a time; scrolling to the end loads the next page (the server caps a page at 200).",
+    "group": "ui.inspector",
+    "scopes": [
+      "user"
+    ],
+    "min": 10,
+    "max": 200,
     "client": true
   },
   {

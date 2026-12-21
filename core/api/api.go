@@ -49,6 +49,7 @@ import (
 	"github.com/lu2000luk/kild/core/fixes"
 	"github.com/lu2000luk/kild/core/functions"
 	"github.com/lu2000luk/kild/core/gates"
+	"github.com/lu2000luk/kild/core/inspector"
 	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/live"
 	"github.com/lu2000luk/kild/core/previews"
@@ -159,6 +160,8 @@ type Server struct {
 
 	chatops *chatops.Service  // chat operations: Discord and Slack (ops_chat.go, D209)
 	conn    *kconnect.Service // kild connect: devices and tunnels (ops_connect.go, D211)
+
+	insp *inspector.Service // the webhook inspector: recordings, replays, capture URLs (ops_inspector.go, D210)
 
 	sandboxes *sandbox.Manager // sandboxes on c/gvisor (ops_sandbox.go, D90)
 	aiP3      *aiP3            // model providers, assistant, coding tasks, MCP (ops_ai.go, ops_coding.go, ops_mcp.go)
@@ -298,6 +301,8 @@ func (s *Server) Start(ctx context.Context) {
 	s.startQueueResources(ctx)
 	s.startStatic(ctx)  // kild static-serve and the cleanup of unused site files (ops_static.go, D208)
 	s.startConnect(ctx) // kild connect: expired devices and tunnel peers (ops_connect.go, D211)
+	// The webhook inspector's recording writer, capture URL forwards and cleanup (ops_inspector.go, D210).
+	s.startInspector(ctx)
 	// Function triggers and runners (ops_functions.go).
 	s.startFunctions(ctx)
 	if s.host != nil {
@@ -408,6 +413,10 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		}
 		if gw := s.gatewayHandler(r.URL.Path); gw != nil { // tool caches check their own tokens, on the raw path (ops_toolcache.go)
 			gw.ServeHTTP(w, r)
+			return
+		}
+		if c := s.captureHandler(r.URL.Path); c != nil { // capture URLs: the token is the credential (ops_inspector.go, D278)
+			c.ServeHTTP(w, r)
 			return
 		}
 		if d := s.dataHandler(r.URL.Path); d != nil { // the data API checks resource tokens itself (ops_queues.go, core/dataapi)

@@ -95,6 +95,42 @@ func liveEndpoints(eps []*ingressv1.Endpoint) []*ingressv1.Endpoint {
 	return live
 }
 
+// fallbackEndpoints are a rule target's endpoints in the order to try them,
+// and whether to fall back: one live endpoint with draining ones behind it is
+// the webhook inspector's recorder in front of the service (D275), and the
+// draining ones are tried only when it cannot be reached, as the template
+// routers do with backup upstreams. Anything else: liveEndpoints.
+func fallbackEndpoints(eps []*ingressv1.Endpoint) ([]*ingressv1.Endpoint, bool) {
+	var live, draining []*ingressv1.Endpoint
+	for _, e := range eps {
+		switch e.State {
+		case ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, ingressv1.EndpointState_ENDPOINT_STATE_ACTIVATOR:
+			live = append(live, e)
+		case ingressv1.EndpointState_ENDPOINT_STATE_DRAINING:
+			draining = append(draining, e)
+		}
+	}
+	if len(live) == 1 && len(draining) > 0 {
+		return append(live, draining...), true
+	}
+	return liveEndpoints(eps), false
+}
+
+// withFallback makes a reverse_proxy try its upstreams in order: "first"
+// picks the first available one, a failed dial marks it unavailable for
+// fallbackFailMillis (passive health check) and the retry picks the next.
+func (c *Config) withFallback(rp obj, n int) {
+	if rp["handler"] != "reverse_proxy" {
+		return
+	}
+	rp["load_balancing"] = obj{"selection_policy": obj{"policy": "first"}, "retries": n - 1}
+	ms := c.FallbackMillis
+	if ms <= 0 { // an instance saved before the setting: its schema default
+		ms = 10_000
+	}
+	rp["health_checks"] = obj{"passive": obj{"fail_duration": dur(ms), "max_fails": 1}}
+}
+
 // pathMatch turns a prefix into Caddy path patterns: "/api" matches /api and
 // /api/..., never /apix.
 func pathMatch(prefix string) []string {
@@ -157,7 +193,11 @@ func (c *Config) route(rt *ingressv1.HttpRoute) obj {
 		var routes []any
 		for _, id := range ids {
 			// The target's own headers (an isolate function's X-Kild-Function, D126) replace the route's and the client's.
-			up := c.upstream(rt, liveEndpoints(rt.RuleTargets[id].GetEndpoints()), rt.RuleTargets[id].GetRequestHeaders())
+			eps, fallback := fallbackEndpoints(rt.RuleTargets[id].GetEndpoints())
+			up := c.upstream(rt, eps, rt.RuleTargets[id].GetRequestHeaders())
+			if fallback {
+				c.withFallback(up, len(eps))
+			}
 			routes = append(routes, obj{"match": []any{obj{"vars": obj{ruleVar: []string{id}}}},
 				"handle": []any{up}, "terminal": true})
 		}

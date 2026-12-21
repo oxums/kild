@@ -553,6 +553,15 @@ var ShareRoutes func(ctx context.Context, tables map[string]*ingressv1.RouteSnap
 // proxies, core/static, D208); set at start, nil: none.
 var ManagedRules func(r *domain.Resource) []router.Rule
 
+// CaptureTarget is the rule target id the webhook inspector's managed rules route to.
+const CaptureTarget = "kild-capture"
+
+// Captures gives a route's webhook inspector rules (core/inspector, D210,
+// D275): rules put before the service's own that route matching paths to
+// CaptureTarget, and that target (the recording listener, with the
+// service's endpoints behind it as backups). Set at start; nil: none.
+var Captures func(ctx context.Context, rt *ingressv1.HttpRoute, m deploy.RouteMeta, r *domain.Resource) ([]router.Rule, *ingressv1.RuleTarget)
+
 // Decorate adds rules, pages, maintenance and certificates to the tables
 // (deploy.DecorateRoutes). It reads one head revision per environment and
 // three record lists for all projects, whatever the number of routes.
@@ -632,6 +641,13 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 			if ManagedRules != nil {
 				sc.Rules = append(ManagedRules(res), sc.Rules...)
 			}
+			var capture *ingressv1.RuleTarget
+			if Captures != nil {
+				var rs []router.Rule
+				if rs, capture = Captures(ctx, rt, m, res); capture != nil {
+					sc.Rules = append(rs, sc.Rules...)
+				}
+			}
 			name := m.Name
 			if res != nil {
 				name = res.Name
@@ -642,6 +658,9 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 				if mm.EnvironmentID == m.EnvironmentID && id != rt.ResourceId && len(ups[id]) > 0 {
 					services[id] = true
 				}
+			}
+			if capture != nil {
+				services[CaptureTarget] = true
 			}
 			if len(sc.Rules) > 0 {
 				if err := router.Validate(sc.Rules, s.Limits(c), router.Caps{}, services); err != nil {
@@ -656,6 +675,9 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 							}
 							rt.RuleTargets[r.Then.Service] = &ingressv1.RuleTarget{Endpoints: ups[r.Then.Service]}
 						}
+					}
+					if capture != nil {
+						rt.RuleTargets[CaptureTarget] = capture
 					}
 				}
 			}

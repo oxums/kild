@@ -935,6 +935,41 @@
           "widget": "richselect"
         }
       },
+      "capture": {
+        "description": "Paths whose requests are recorded on the Webhooks tab (D210). The request still reaches the service untouched.",
+        "items": {
+          "properties": {
+            "keepAge": {
+              "maximum": 31536000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "keepCount": {
+              "maximum": 1000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "path": {
+              "maxLength": 512,
+              "minLength": 1,
+              "pattern": "^/[^?#\\s]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "maxItems": 100,
+        "title": "Webhook capture",
+        "type": "array",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "docs": "20-service-settings.md#webhook-inspector",
+          "hidden": true
+        }
+      },
       "ciCheckNames": {
         "description": "Check run or status names, exactly as GitHub shows them. Failed checks skip the push; skipped or neutral ones never block.",
         "items": {

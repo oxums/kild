@@ -348,6 +348,9 @@ func (s *Server) checkConfig(k domain.ResourceKind, cfg map[string]any) error {
 	if err := s.checkAccessConfig(k, cfg); err != nil { // config.access (ops_access.go, D199)
 		return err
 	}
+	if err := s.checkCaptureConfig(k, cfg); err != nil { // config.capture (ops_inspector.go, D210)
+		return err
+	}
 	if err := s.checkStaticConfig(k, cfg); err != nil { // a static site's build and serving settings (ops_static.go, D208)
 		return err
 	}

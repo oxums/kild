@@ -1994,6 +1994,384 @@ export type Caps = {
     fields: Array<string> | null;
 };
 
+export type CaptureBody = {
+    /**
+     * A binary body, base64.
+     */
+    base64?: string;
+    /**
+     * Shown decoded from encoding; the stored bytes are the raw ones.
+     */
+    decoded: boolean;
+    /**
+     * Content-Encoding as sent (gzip, deflate, zstd, br).
+     */
+    encoding?: string;
+    /**
+     * A form body's fields.
+     */
+    form?: Array<CaptureParam> | null;
+    /**
+     * Bytes kept (inspector.body.max_bytes).
+     */
+    kept: number;
+    kind: 'empty' | 'json' | 'text' | 'form' | 'multipart' | 'binary';
+    note?: string;
+    parts?: Array<CaptureBodyPart> | null;
+    /**
+     * The stored bytes as sent, base64, when asked for (raw=true): what kild inspector replay --to sends.
+     */
+    raw?: string;
+    /**
+     * The full length on the wire.
+     */
+    size: number;
+    text?: string;
+    truncated: boolean;
+};
+
+export type CaptureBodyPart = {
+    base64?: string;
+    contentType?: string;
+    filename?: string;
+    name?: string;
+    size: number;
+    text?: string;
+};
+
+export type CaptureCleared = {
+    deleted: number;
+};
+
+export type CaptureCurl = {
+    command: string;
+};
+
+export type CaptureDetail = {
+    at: string;
+    contentType?: string;
+    durationMs: number;
+    error?: string;
+    /**
+     * Kild could not reach the target; the 502 is Kild's own.
+     */
+    failed: boolean;
+    forwards?: Array<CaptureForward> | null;
+    hops: number;
+    host?: string;
+    id: string;
+    /**
+     * The client left before sending the whole body.
+     */
+    incomplete: boolean;
+    /**
+     * Refused at the replay hop limit (inspector.replay.max_hops).
+     */
+    loop: boolean;
+    method: string;
+    /**
+     * Why Replay is off, and what to change.
+     */
+    notReplayable?: string;
+    path: string;
+    query: Array<CaptureParam> | null;
+    /**
+     * The client's address as the router saw it.
+     */
+    remote?: string;
+    replay: boolean;
+    /**
+     * Set on a replay: the recording it replays.
+     */
+    replayOf?: string;
+    replayable: boolean;
+    request: CaptureBody;
+    /**
+     * The full request body length, whether or not all of it was kept.
+     */
+    requestBytes: number;
+    requestHeaders: Array<CaptureHeader> | null;
+    response: CaptureBody;
+    responseBytes: number;
+    responseHeaders: Array<CaptureHeader> | null;
+    /**
+     * Masked values are shown: the caller has the reveal permission and asked for it.
+     */
+    revealed: boolean;
+    /**
+     * The service it was recorded on; empty for a capture URL.
+     */
+    service?: string;
+    signature?: CaptureSignature;
+    /**
+     * rule:<service>:<path> or url:<capture URL id>.
+     */
+    source: string;
+    /**
+     * The answer's status; 0 when there was none.
+     */
+    status: number;
+    /**
+     * The answer was a stream; its body is not kept.
+     */
+    streamed: boolean;
+    /**
+     * Where a replay or forward went.
+     */
+    target?: string;
+    /**
+     * The request body was kept cut (inspector.body.max_bytes): it cannot be replayed.
+     */
+    truncated: boolean;
+};
+
+export type CaptureForward = {
+    attempts: number;
+    error?: string;
+    nextAt?: string;
+    state: 'pending' | 'done' | 'failed';
+    status?: number;
+    target: string;
+};
+
+export type CaptureForwardTarget = {
+    /**
+     * With service: the path to post to; empty: the path the request came on (after the capture URL).
+     */
+    path?: string;
+    /**
+     * A service of this environment (its id), reached on its private address.
+     */
+    service?: string;
+    /**
+     * Any http(s) address, reached through the outbound guard (no private addresses unless an admin allows them).
+     */
+    url?: string;
+};
+
+export type CaptureHeader = {
+    /**
+     * The value is hidden (inspector.redact.headers); the reveal permission (Edit on the environment) shows it.
+     */
+    masked?: boolean;
+    name: string;
+    value: string;
+};
+
+export type CaptureList = {
+    /**
+     * inspector.body.max_bytes here.
+     */
+    bodyMax: number;
+    /**
+     * The caller may reveal masked values and delete recordings.
+     */
+    canEdit: boolean;
+    /**
+     * The caller may replay (Deploy).
+     */
+    canSend: boolean;
+    /**
+     * Requests proxied but not recorded since the server started (a full queue or file).
+     */
+    dropped: number;
+    /**
+     * flags.inspector for this project.
+     */
+    enabled: boolean;
+    items: Array<CaptureSummary> | null;
+    maxHops: number;
+    /**
+     * Pass as before for the next (older) page; empty on the last one.
+     */
+    next?: string;
+    /**
+     * The masked header names (inspector.redact.headers).
+     */
+    redacted: Array<string> | null;
+    /**
+     * The applied config.capture.
+     */
+    rules: Array<CaptureRule> | null;
+};
+
+export type CapturePage = {
+    /**
+     * Requests proxied but not recorded since the server started (a full queue or file).
+     */
+    dropped: number;
+    items: Array<CaptureSummary> | null;
+    /**
+     * Pass as before for the next (older) page; empty on the last one.
+     */
+    next?: string;
+};
+
+export type CaptureParam = {
+    masked?: boolean;
+    name: string;
+    value: string;
+};
+
+export type CaptureReplayInput = {
+    /**
+     * target environment: the environment to send to (needs Deploy there).
+     */
+    environment?: string;
+    /**
+     * resign: the provider's scheme.
+     */
+    scheme?: 'stripe' | 'github' | 'slack' | 'standard' | '';
+    /**
+     * resign: the endpoint's signing secret; used for this replay only, never stored or logged.
+     */
+    secret?: string;
+    /**
+     * target service: another service of the same environment (its id).
+     */
+    service?: string;
+    /**
+     * strip (default): signature and credential headers are left out; keep: sent as recorded (needs Edit, the reveal permission); resign: signed again with secret.
+     */
+    signatures?: 'strip' | 'keep' | 'resign' | '';
+    /**
+     * service: the recording's own service (or service); environment: the service of the same name in environment; url: any address, through the outbound guard.
+     */
+    target: 'service' | 'environment' | 'url';
+    /**
+     * target url: the base address; the recording's path and query are added.
+     */
+    url?: string;
+};
+
+export type CaptureRule = {
+    /**
+     * Milliseconds a recording is kept; 0: inspector.keep.age.
+     */
+    keepAge?: number;
+    /**
+     * Recordings kept; 0: inspector.keep.count.
+     */
+    keepCount?: number;
+    /**
+     * The path to record: /stripe (exactly), /hooks* (everything under it) or a glob such as /hooks*events.
+     */
+    path: string;
+};
+
+export type CaptureSignature = {
+    ageSeconds?: number;
+    header: string;
+    note: string;
+    /**
+     * stripe, github, slack, standard, shopify, twilio, paddle.
+     */
+    provider: string;
+    /**
+     * Kild can sign a replay again with the secret you give.
+     */
+    resign: boolean;
+    /**
+     * The signature covers a time: the receiver refuses it once older than its tolerance.
+     */
+    timestamped: boolean;
+    toleranceSeconds?: number;
+};
+
+export type CaptureSummary = {
+    at: string;
+    contentType?: string;
+    durationMs: number;
+    error?: string;
+    /**
+     * Kild could not reach the target; the 502 is Kild's own.
+     */
+    failed: boolean;
+    hops: number;
+    id: string;
+    /**
+     * The client left before sending the whole body.
+     */
+    incomplete: boolean;
+    /**
+     * Refused at the replay hop limit (inspector.replay.max_hops).
+     */
+    loop: boolean;
+    method: string;
+    path: string;
+    replay: boolean;
+    /**
+     * Set on a replay: the recording it replays.
+     */
+    replayOf?: string;
+    /**
+     * The full request body length, whether or not all of it was kept.
+     */
+    requestBytes: number;
+    responseBytes: number;
+    /**
+     * The service it was recorded on; empty for a capture URL.
+     */
+    service?: string;
+    /**
+     * rule:<service>:<path> or url:<capture URL id>.
+     */
+    source: string;
+    /**
+     * The answer's status; 0 when there was none.
+     */
+    status: number;
+    /**
+     * The answer was a stream; its body is not kept.
+     */
+    streamed: boolean;
+    /**
+     * Where a replay or forward went.
+     */
+    target?: string;
+    /**
+     * The request body was kept cut (inspector.body.max_bytes): it cannot be replayed.
+     */
+    truncated: boolean;
+};
+
+export type CaptureUrlInput = {
+    /**
+     * Milliseconds; 0: inspector.keep.age.
+     */
+    keepAge?: number;
+    keepCount?: number;
+    name?: string;
+    /**
+     * The answer's status; 0: 200.
+     */
+    status?: number;
+    /**
+     * Where each request is forwarded, with retries (inspector.forward.attempts). Empty: only recorded.
+     */
+    targets?: Array<CaptureForwardTarget> | null;
+};
+
+export type CaptureUrlView = {
+    /**
+     * Where to point the sender; masked for callers without Edit.
+     */
+    address: string;
+    createdAt: string;
+    id: string;
+    keepAge?: number;
+    keepCount?: number;
+    masked: boolean;
+    name: string;
+    rotatedAt?: string;
+    /**
+     * The status the capture URL answers with.
+     */
+    status: number;
+    targets: Array<CaptureForwardTarget> | null;
+    warning?: string;
+};
+
 export type CatalogFunction = {
     description: string;
     name: string;
@@ -23254,6 +23632,365 @@ export type BulkResourcesResponses = {
 
 export type BulkResourcesResponse = BulkResourcesResponses[keyof BulkResourcesResponses];
 
+export type ListCaptureUrlsData = {
+    body?: never;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/capture-urls';
+};
+
+export type ListCaptureUrlsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListCaptureUrlsError = ListCaptureUrlsErrors[keyof ListCaptureUrlsErrors];
+
+export type ListCaptureUrlsResponses = {
+    /**
+     * OK
+     */
+    200: Array<CaptureUrlView> | null;
+};
+
+export type ListCaptureUrlsResponse = ListCaptureUrlsResponses[keyof ListCaptureUrlsResponses];
+
+export type CreateCaptureUrlData = {
+    body: CaptureUrlInput;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/capture-urls';
+};
+
+export type CreateCaptureUrlErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateCaptureUrlError = CreateCaptureUrlErrors[keyof CreateCaptureUrlErrors];
+
+export type CreateCaptureUrlResponses = {
+    /**
+     * Created
+     */
+    201: CaptureUrlView;
+};
+
+export type CreateCaptureUrlResponse = CreateCaptureUrlResponses[keyof CreateCaptureUrlResponses];
+
+export type DeleteCaptureUrlData = {
+    body?: never;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+        /**
+         * Capture URL id.
+         */
+        url: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/capture-urls/{url}';
+};
+
+export type DeleteCaptureUrlErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteCaptureUrlError = DeleteCaptureUrlErrors[keyof DeleteCaptureUrlErrors];
+
+export type DeleteCaptureUrlResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteCaptureUrlResponse = DeleteCaptureUrlResponses[keyof DeleteCaptureUrlResponses];
+
+export type UpdateCaptureUrlData = {
+    body: CaptureUrlInput;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+        /**
+         * Capture URL id.
+         */
+        url: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/capture-urls/{url}';
+};
+
+export type UpdateCaptureUrlErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdateCaptureUrlError = UpdateCaptureUrlErrors[keyof UpdateCaptureUrlErrors];
+
+export type UpdateCaptureUrlResponses = {
+    /**
+     * OK
+     */
+    200: CaptureUrlView;
+};
+
+export type UpdateCaptureUrlResponse = UpdateCaptureUrlResponses[keyof UpdateCaptureUrlResponses];
+
+export type ListCaptureUrlCapturesData = {
+    body?: never;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+        /**
+         * Capture URL id.
+         */
+        url: string;
+    };
+    query?: {
+        before?: string;
+        limit?: number;
+        method?: string;
+        status?: '2xx' | '3xx' | '4xx' | '5xx' | 'failed' | '';
+        q?: string;
+    };
+    url: '/v1/environments/{id}/capture-urls/{url}/captures';
+};
+
+export type ListCaptureUrlCapturesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListCaptureUrlCapturesError = ListCaptureUrlCapturesErrors[keyof ListCaptureUrlCapturesErrors];
+
+export type ListCaptureUrlCapturesResponses = {
+    /**
+     * OK
+     */
+    200: CapturePage;
+};
+
+export type ListCaptureUrlCapturesResponse = ListCaptureUrlCapturesResponses[keyof ListCaptureUrlCapturesResponses];
+
+export type RotateCaptureUrlData = {
+    body?: never;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+        /**
+         * Capture URL id.
+         */
+        url: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/capture-urls/{url}/rotate';
+};
+
+export type RotateCaptureUrlErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RotateCaptureUrlError = RotateCaptureUrlErrors[keyof RotateCaptureUrlErrors];
+
+export type RotateCaptureUrlResponses = {
+    /**
+     * OK
+     */
+    200: CaptureUrlView;
+};
+
+export type RotateCaptureUrlResponse = RotateCaptureUrlResponses[keyof RotateCaptureUrlResponses];
+
+export type DeleteCaptureData = {
+    body?: never;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+        /**
+         * Recording id.
+         */
+        capture: string;
+    };
+    query?: {
+        /**
+         * Show masked headers and query values (needs Edit on the environment). Audited.
+         */
+        reveal?: boolean;
+        /**
+         * Also send the request body as stored (base64), for a replay from your machine.
+         */
+        raw?: boolean;
+    };
+    url: '/v1/environments/{id}/captures/{capture}';
+};
+
+export type DeleteCaptureErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteCaptureError = DeleteCaptureErrors[keyof DeleteCaptureErrors];
+
+export type DeleteCaptureResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteCaptureResponse = DeleteCaptureResponses[keyof DeleteCaptureResponses];
+
+export type GetCaptureData = {
+    body?: never;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+        /**
+         * Recording id.
+         */
+        capture: string;
+    };
+    query?: {
+        /**
+         * Show masked headers and query values (needs Edit on the environment). Audited.
+         */
+        reveal?: boolean;
+        /**
+         * Also send the request body as stored (base64), for a replay from your machine.
+         */
+        raw?: boolean;
+    };
+    url: '/v1/environments/{id}/captures/{capture}';
+};
+
+export type GetCaptureErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetCaptureError = GetCaptureErrors[keyof GetCaptureErrors];
+
+export type GetCaptureResponses = {
+    /**
+     * OK
+     */
+    200: CaptureDetail;
+};
+
+export type GetCaptureResponse = GetCaptureResponses[keyof GetCaptureResponses];
+
+export type GetCaptureCurlData = {
+    body?: never;
+    path: {
+        id: string;
+        capture: string;
+    };
+    query?: {
+        /**
+         * Put masked values in the command (needs Edit). Audited.
+         */
+        reveal?: boolean;
+        /**
+         * The address to call; empty: https:// and the host the request came on.
+         */
+        base?: string;
+    };
+    url: '/v1/environments/{id}/captures/{capture}/curl';
+};
+
+export type GetCaptureCurlErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetCaptureCurlError = GetCaptureCurlErrors[keyof GetCaptureCurlErrors];
+
+export type GetCaptureCurlResponses = {
+    /**
+     * OK
+     */
+    200: CaptureCurl;
+};
+
+export type GetCaptureCurlResponse = GetCaptureCurlResponses[keyof GetCaptureCurlResponses];
+
+export type ReplayCaptureData = {
+    body: CaptureReplayInput;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+        /**
+         * Recording id.
+         */
+        capture: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/captures/{capture}/replay';
+};
+
+export type ReplayCaptureErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ReplayCaptureError = ReplayCaptureErrors[keyof ReplayCaptureErrors];
+
+export type ReplayCaptureResponses = {
+    /**
+     * OK
+     */
+    200: CaptureDetail;
+};
+
+export type ReplayCaptureResponse = ReplayCaptureResponses[keyof ReplayCaptureResponses];
+
 export type ListChangeRequestsData = {
     body?: never;
     path: {
@@ -35286,6 +36023,84 @@ export type TestServiceAnalyticsResponses = {
 };
 
 export type TestServiceAnalyticsResponse = TestServiceAnalyticsResponses[keyof TestServiceAnalyticsResponses];
+
+export type ListServiceCapturesData = {
+    body?: never;
+    path: {
+        /**
+         * Service (resource) id.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * The last id of the previous page.
+         */
+        before?: string;
+        /**
+         * 0: 50.
+         */
+        limit?: number;
+        method?: string;
+        /**
+         * failed: Kild could not reach the service, the client left, or a loop was stopped.
+         */
+        status?: '2xx' | '3xx' | '4xx' | '5xx' | 'failed' | '';
+        /**
+         * Part of the path.
+         */
+        q?: string;
+    };
+    url: '/v1/services/{id}/captures';
+};
+
+export type ListServiceCapturesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListServiceCapturesError = ListServiceCapturesErrors[keyof ListServiceCapturesErrors];
+
+export type ListServiceCapturesResponses = {
+    /**
+     * OK
+     */
+    200: CaptureList;
+};
+
+export type ListServiceCapturesResponse = ListServiceCapturesResponses[keyof ListServiceCapturesResponses];
+
+export type ClearServiceCapturesData = {
+    body?: never;
+    path: {
+        /**
+         * Service (resource) id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/services/{id}/captures/clear';
+};
+
+export type ClearServiceCapturesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ClearServiceCapturesError = ClearServiceCapturesErrors[keyof ClearServiceCapturesErrors];
+
+export type ClearServiceCapturesResponses = {
+    /**
+     * OK
+     */
+    200: CaptureCleared;
+};
+
+export type ClearServiceCapturesResponse = ClearServiceCapturesResponses[keyof ClearServiceCapturesResponses];
 
 export type SignOutData = {
     body?: never;

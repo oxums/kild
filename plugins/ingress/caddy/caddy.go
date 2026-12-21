@@ -71,6 +71,7 @@ type Config struct {
 	InstallTrust      bool     `json:"installTrust"`
 	StorageDir        string   `json:"storageDir"`
 	DialTimeoutMillis int      `json:"dialTimeoutMillis"`
+	FallbackMillis    int      `json:"fallbackFailMillis"` // D275: how long an unreachable first endpoint of a fallback target is skipped
 	UDPIdleMillis     int      `json:"udpIdleTimeoutMillis"`
 	UDPMaxSessions    int      `json:"udpMaxSessions"`
 	UDPBufferBytes    int      `json:"udpMaxDatagramBytes"`
@@ -109,6 +110,8 @@ var instanceSchema = []byte(`{
     "storageDir": {"type": "string", "default": "", "title": "Certificate storage",
       "description": "Certificates and ACME accounts persist here, so restarts never hit rate limits. Empty: the component's state directory.", "x-ui": {"group": "Certificates", "order": 16, "advanced": true}},
     "dialTimeoutMillis": {"type": "integer", "default": 5000, "minimum": 100, "maximum": 120000, "title": "Upstream connect timeout", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
+    "fallbackFailMillis": {"type": "integer", "default": 10000, "minimum": 100, "maximum": 600000, "title": "Fallback skip time",
+      "description": "When the webhook inspector's recorder in front of a service cannot be reached, requests go straight to the service and the recorder is skipped this long before it is tried again.", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
     "serverTiming": {"type": "boolean", "default": true, "title": "Server-Timing header",
       "description": "Answers carry Server-Timing entries kild-router (time in this router) and kild-upstream (its wait for the service's headers), so you can tell Kild's time from the network's. Durations only: no names, ids or addresses. Visitors see it too. Per project or environment: the net.server_timing setting; this turns it off for every route of this router.", "x-ui": {"group": "Proxy", "order": 21, "advanced": true}},
     "udpIdleTimeoutMillis": {"type": "integer", "default": 60000, "minimum": 1000, "maximum": 3600000, "title": "UDP session idle timeout", "description": "A UDP client that sends and gets nothing for this long loses its session (and its pinned replica).", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},

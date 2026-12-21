@@ -877,6 +877,8 @@
           "buildpacks",
           "static",
           "actions",
+          "gitlab",
+          "forgejo",
           "nixpacks"
         ],
         "title": "Builder",
@@ -921,6 +923,21 @@
               "icon": "svgl:github",
               "label": "GitHub Actions artifact",
               "value": "actions"
+            },
+            {
+              "description": "Runs the executable a GitLab CI job kept as artifacts; no build here (b/gl).",
+              "docs": "20-service-settings.md#builders",
+              "icon": "svgl:gitlab",
+              "label": "GitLab CI artifact",
+              "value": "gitlab"
+            },
+            {
+              "badge": "Beta",
+              "description": "Runs the executable a Forgejo or Gitea workflow uploaded (b/fj, behind builders.fj.enabled).",
+              "docs": "20-service-settings.md#builders",
+              "icon": "svgl:gitea",
+              "label": "Forgejo Actions artifact",
+              "value": "forgejo"
             },
             {
               "badge": "Legacy",
@@ -1303,7 +1320,11 @@
           "order": 5,
           "placeholder": "--port $PORT",
           "showIf": {
-            "builder": "actions"
+            "builder": [
+              "actions",
+              "gitlab",
+              "forgejo"
+            ]
           }
         }
       },
@@ -1317,7 +1338,10 @@
           "order": 3,
           "placeholder": "app-linux-{arch}",
           "showIf": {
-            "builder": "actions"
+            "builder": [
+              "actions",
+              "forgejo"
+            ]
           }
         }
       },
@@ -1331,7 +1355,11 @@
           "order": 6,
           "placeholder": "debian:bookworm-slim",
           "showIf": {
-            "builder": "actions"
+            "builder": [
+              "actions",
+              "gitlab",
+              "forgejo"
+            ]
           }
         }
       },
@@ -1345,7 +1373,11 @@
           "order": 4,
           "placeholder": "bin/server",
           "showIf": {
-            "builder": "actions"
+            "builder": [
+              "actions",
+              "gitlab",
+              "forgejo"
+            ]
           }
         }
       },
@@ -1359,7 +1391,24 @@
           "order": 2,
           "placeholder": "build.yml",
           "showIf": {
-            "builder": "actions"
+            "builder": [
+              "actions",
+              "forgejo"
+            ]
+          }
+        }
+      },
+      "glJob": {
+        "description": "The CI job whose artifacts hold the app; {arch} becomes amd64 or arm64. A failed pipeline skips the deploy.",
+        "title": "Job",
+        "type": "string",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "group": "Build",
+          "order": 2,
+          "placeholder": "build",
+          "showIf": {
+            "builder": "gitlab"
           }
         }
       },

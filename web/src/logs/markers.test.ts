@@ -24,6 +24,8 @@ describe("parseMarker", () => {
   it("splits a raw line like the server", () => {
     expect(splitMarker("[kild:step] Pulling nginx")).toEqual({ marker: "step", text: "Pulling nginx" });
     expect(splitMarker("[kild:red]x")).toEqual({ marker: "red", text: "x" });
+    expect(splitMarker("[kild:ci]job build of pipeline #7 · running · https://g/p/7")).toEqual({ marker: "ci", text: "job build of pipeline #7 · running · https://g/p/7" });
+    expect(splitMarker("[kild:ci:x]y")).toEqual({ text: "[kild:ci:x]y" });
     expect(splitMarker("[kild:nope]x")).toEqual({ text: "[kild:nope]x" });
     expect(splitMarker(" [kild:red]x")).toEqual({ text: " [kild:red]x" });
   });

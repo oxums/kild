@@ -69,6 +69,8 @@ var extras = []proposalSpec{
 	{kind: "g", component: "g/upload", name: "Uploads", why: "Deploy a folder or a .tar.gz without git, from the dashboard or kild up."},
 	{kind: "b", component: "b/dockerfile", name: "Dockerfile", why: "Builds the repository's Dockerfile with BuildKit; services with a Dockerfile use it.", linux: true},
 	{kind: "b", component: "b/gh", name: "GitHub Actions", why: "Deploys what a GitHub Actions workflow built; pick it in a service's Build settings."},
+	{kind: "b", component: "b/gl", name: "GitLab CI", why: "Deploys what a GitLab CI job built; pick it in a service's Build settings. Its token comes from the repository's g/gitlab instance (read_api, Reporter)."},
+	{kind: "b", component: "b/fj", name: "Forgejo Actions", needs: "Needs Forgejo 16 or Gitea 1.25 and builders.fj.enabled on (off by default until its API is checked against a real server); a token with read:repository."},
 	{kind: "bc", component: "bc/registry", name: "Registry build cache", why: "Keeps build caches in Kild's embedded registry, shared by every build node."},
 	{kind: "bc", component: "bc/none", name: "No build cache", why: "Every build starts cold: for a project that must never reuse layers."},
 	{kind: "bc", component: "bc/s3", name: "S3 build cache", needs: "Needs an S3 bucket and access keys."},

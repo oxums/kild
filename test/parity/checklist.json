@@ -1776,6 +1776,16 @@
       "status": "active",
       "issue": "P3b wave 7",
       "go": "TestDevboxesLifecycle"
+    },
+    {
+      "id": "forgebuild.gl-builder",
+      "title": "Builds on GitLab CI (b/gl): a service with the GitLab CI artifact builder waits for its commit's pipeline on a fake GitLab, and a failed job skips the deployment naming the pipeline",
+      "row": "Auto building, git integration, external registries",
+      "phase": "P3",
+      "area": "buildx",
+      "status": "active",
+      "issue": "P3b wave 7",
+      "go": "TestForgebuildGitLabSkips"
     }
   ]
 }

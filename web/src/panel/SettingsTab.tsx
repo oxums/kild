@@ -48,6 +48,7 @@ import { ImageSection } from "@/data/ImageSection";
 import { CopyButton } from "./CopyButton";
 import { stage } from "./ops";
 import { BackendPicker } from "./BackendPicker";
+import { CiSetupCard } from "@/forgebuild/CiSetupCard";
 import { DEFAULT as DEFAULT_BACKEND } from "./backend-logic";
 
 /** The Networking section when the schema doesn't describe one (databases): the hostname lives there too. */
@@ -297,6 +298,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
             ...(fn ? { Source: { node: <FunctionSourceSection resource={resource} /> } } : {}),
             ...(resource.kind === "database" ? { Image: { meta: IMAGE, node: <ImageSection envId={envId} resource={resource} />, summary: src?.image } } : {}),
             ...(runsOnBackend ? { Deploy: { ...(resource.kind === "database" ? { meta: DEPLOY } : {}), node: backendPicker } } : {}),
+            ...(schema?.properties?.builder ? { Build: { node: <CiSetupCard builder={draft.builder} value={draft} />, end: true } } : {}),
           }}
         />
         </HintMode>

@@ -23,7 +23,9 @@ The components built into the `kild` binary, generated from each component's own
 | [`bc/s3`](/reference/components/bc-s3/) | buildcache | Keeps BuildKit caches in an S3-compatible bucket (AWS, R2, MinIO…), per workspace, project, service and branch. Shared by every build node. |
 | [`b/dockerfile`](/reference/components/b-dockerfile/) | builder | Builds the repository's Dockerfile with BuildKit and pushes the image to the registry. |
 | [`b/fake`](/reference/components/b-fake/) | builder | Pretends to build images, with streamed steps and logs. For dev mode, UI work and tests. |
+| [`b/fj`](/reference/components/b-fj/) | builder | Deploys what a Forgejo or Gitea Actions workflow built: waits for the run, takes its artifact and wraps the executable in an image. Failed runs skip the deployment. |
 | [`b/gh`](/reference/components/b-gh/) | builder | Deploys what a GitHub Actions workflow built: waits for the run, takes its artifact and wraps the executable in an image. Failed runs skip the deployment. |
+| [`b/gl`](/reference/components/b-gl/) | builder | Deploys what a GitLab CI job built: waits for the pipeline, takes the job's artifacts and wraps the executable in an image. Failed pipelines skip the deployment. |
 | [`b/nixpacks`](/reference/components/b-nixpacks/) | builder | Builds with Nixpacks for projects that use a nixpacks.toml. Legacy: Railpack is its successor. |
 | [`b/railpack`](/reference/components/b-railpack/) | builder | Zero-config builds: detects the language and framework and builds an image without a Dockerfile. |
 | [`chat/discord`](/reference/components/chat-discord/) | chat | Run Kild from Discord with /kild, and get deploys, approvals and alerts in your channels. |
@@ -106,7 +108,9 @@ Every component has a published tier, computed from where it comes from and the 
 | `bc/s3` | official |
 | `b/dockerfile` | official |
 | `b/fake` | official |
+| `b/fj` | official |
 | `b/gh` | official |
+| `b/gl` | official |
 | `b/nixpacks` | official |
 | `b/railpack` | official |
 | `chat/discord` | official |

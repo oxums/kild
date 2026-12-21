@@ -598,6 +598,8 @@ function markerClass(m: Marker, runningStep: boolean): string | undefined {
       return runningStep ? "text-ram" : "text-fg-muted";
     case "healthcheck":
       return "text-warning";
+    case "ci":
+      return "text-accent";
     case "killed":
       return "font-medium text-[color-mix(in_oklab,var(--color-crashed)_72%,black)]";
   }

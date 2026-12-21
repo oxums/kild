@@ -64,8 +64,8 @@ export interface SchemaFormProps {
   className?: string;
   /** Facts widgets need about the thing being configured (the domains widget names generated domains after it). */
   context?: FormContext;
-  /** Extra content at the top of a section, by x-ui.group name; a group with no fields gets a section of its own. */
-  slots?: Record<string, { meta?: SchemaGroupMeta; node: ReactNode; summary?: string }>;
+  /** Extra content at the top of a section (`end`: under its basic fields, so a card that a field reveals never moves that field), by x-ui.group name; a group with no fields gets a section of its own. */
+  slots?: Record<string, { meta?: SchemaGroupMeta; node: ReactNode; summary?: string; end?: boolean }>;
   /** A top-level field to open, scroll to and light up (a /components/<id>#<field> link). */
   focus?: string;
 }
@@ -134,8 +134,9 @@ export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErro
     const direct = g.name !== "" && !g.basic.length;
     return (
       <>
-        {slots?.[g.name]?.node}
+        {!slots?.[g.name]?.end && slots?.[g.name]?.node}
         {fields(direct ? g.advanced : g.basic)}
+        {slots?.[g.name]?.end && slots[g.name]!.node}
         {!direct && g.advanced.length > 0 && (
           <AdvancedToggle count={g.advanced.length} hasErrors={failing(g.advanced)} forceOpen={g.advanced.some((f) => f.key === focus)}>
             {fields(g.advanced)}

@@ -35,12 +35,12 @@ var SetInlineMax = config.NewInt("deploy.build.dockerfile_inline_max_bytes", 64*
 // still running, or replays the finished one's result.
 func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot) (string, error) {
 	id := snap.Bindings[KindBuilder]
-	if gh, why := e.actionsBuilder(ctx, snap); gh != "" || why != "" {
+	if ci, why := e.ciBuilderFor(ctx, snap); ci != "" || why != "" {
 		if why != "" {
 			_, err := e.fail(ctx, d, domain.DeployFailed, why)
 			return "", err
 		}
-		id = gh // builder "actions": b/gh, unless the resource binds a builder itself
+		id = ci // builders "actions", "gitlab", "forgejo": b/gh, b/gl, b/fj, unless the resource binds a builder itself (forgebuild.go)
 	}
 	if id == "" {
 		_, err := e.fail(ctx, d, domain.DeployFailed, missingBinding(KindBuilder))
@@ -53,7 +53,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		return "", err
 	}
 	id = e.namedBuilder(ctx, snap, id, cfg.Builder) // builder "nixpacks": b/nixpacks (core/deploy/builder_named.go)
-	id, toDockerfile := e.dockerfileBuilder(ctx, snap, id, cfg.Builder == "dockerfile" || cfg.Builder != "actions" && cfg.DockerfileInline != "")
+	id, toDockerfile := e.dockerfileBuilder(ctx, snap, id, cfg.Builder == "dockerfile" || ciBuilders[cfg.Builder].component == "" && cfg.DockerfileInline != "")
 	b, err := e.comps.Builder(id)
 	if err != nil {
 		return "", err
@@ -119,14 +119,14 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	e.addToolCaches(ctx, d, snap, req, timeout) // Turborepo, Bazel and other tools' caches (toolcache_seam.go, D206)
 
 	req.Options = builderOptions(snap.Resource)
-	if cfg.Builder == "actions" && (req.Options["workflow"] == "" || req.Options["executable"] == "") {
-		// Not set in the service: take b/gh's proposals (core/build.PlanOptions; the service's own values win).
+	if cb, ok := ciBuilders[cfg.Builder]; ok && (req.Options[cb.name] == "" || req.Options["executable"] == "") {
+		// Not set in the service: take the CI builder's proposals (core/build.PlanOptions; the service's own values win).
 		if det, err := b.Detect(ctx, connect.NewRequest(&builderv1.DetectRequest{Source: src, Options: req.Options})); err != nil {
-			e.logs(d.ResourceID, d.ID, "build", "Note: could not ask the builder which workflow and executable to use: "+err.Error())
+			e.logs(d.ResourceID, d.ID, "build", "Note: could not ask the builder which "+cb.name+" and executable to use: "+err.Error())
 		} else if det.Msg.Matched {
 			req.Options = build.PlanOptions(req.Options, det.Msg.Plan)
-			e.logs(d.ResourceID, d.ID, "build", fmt.Sprintf("Using the builder's proposals: workflow %q, artifact %q, executable %q. Set them in the service's Build settings to pin them.",
-				req.Options["workflow"], req.Options["artifact"], req.Options["executable"]))
+			e.logs(d.ResourceID, d.ID, "build", fmt.Sprintf("Using the builder's proposals: %s %q, artifact %q, executable %q. Set them in the service's Build settings to pin them.",
+				cb.name, req.Options[cb.name], req.Options["artifact"], req.Options["executable"]))
 		}
 	}
 	var result *builderv1.BuildResult

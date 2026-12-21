@@ -23,13 +23,15 @@ type BuildStats struct {
 var BuildObserver func(BuildStats)
 
 // builderOptions are the resource's BuildRequest.options: its builderOptions
-// map, plus the GitHub Actions fields of the settings form (builder "actions").
+// map, plus the CI artifact fields of the settings form (builders "actions",
+// "gitlab" and "forgejo": the job or workflow, artifact, executable…).
 func builderOptions(r *domain.Resource) map[string]string {
 	var sp struct {
 		Config struct {
 			BuilderOptions map[string]string `json:"builderOptions"`
 			Builder        string            `json:"builder"`
 			GhWorkflow     string            `json:"ghWorkflow"`
+			GlJob          string            `json:"glJob"`
 			GhArtifact     string            `json:"ghArtifact"`
 			GhExecutable   string            `json:"ghExecutable"`
 			GhArgs         string            `json:"ghArgs"`
@@ -46,8 +48,12 @@ func builderOptions(r *domain.Resource) map[string]string {
 	for k, v := range c.BuilderOptions {
 		out[k] = v
 	}
-	if c.Builder == "actions" {
-		for k, v := range map[string]string{"workflow": c.GhWorkflow, "artifact": c.GhArtifact, "executable": c.GhExecutable, "args": c.GhArgs,
+	if cb, ok := ciBuilders[c.Builder]; ok {
+		name := c.GhWorkflow
+		if cb.name == "job" {
+			name = c.GlJob
+		}
+		for k, v := range map[string]string{cb.name: name, "artifact": c.GhArtifact, "executable": c.GhExecutable, "args": c.GhArgs,
 			"baseImage": c.GhBaseImage, "branch": c.GhBranch, "port": c.Port.String()} {
 			if v != "" && out[k] == "" {
 				out[k] = v
@@ -58,29 +64,6 @@ func builderOptions(r *domain.Resource) map[string]string {
 		return nil
 	}
 	return out
-}
-
-// actionsBuilder is the b/gh instance for a resource whose builder setting
-// is "actions" and that binds no builder itself ("" otherwise), or why there is none.
-func (e *Engine) actionsBuilder(ctx context.Context, snap *Snapshot) (string, string) {
-	if specOf(snap.Resource).Config.Builder != "actions" || snap.Resource == nil || snap.Resource.Bindings[aspects[KindBuilder]] != "" {
-		return "", ""
-	}
-	const missing = "This service builds from a GitHub Actions artifact, but no b/gh builder is set up. Add one in Settings → Components (component b/gh), or pick another builder in the service's Build settings."
-	list, err := e.comps.Instances(ctx, KindBuilder)
-	if err != nil {
-		return "", "Cannot list builders to find b/gh: " + err.Error()
-	}
-	pick := ""
-	for _, ci := range list {
-		if ci.Component == "b/gh" && ci.Enabled && (pick == "" || ci.IsDefault) {
-			pick = ci.ID
-		}
-	}
-	if pick == "" {
-		return "", missing
-	}
-	return pick, ""
 }
 
 // dockerfileBuilder is the builder for a service that builds a Dockerfile

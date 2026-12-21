@@ -29,7 +29,8 @@ export type Marker =
   | { kind: "step" }
   | { kind: "wait"; seconds: number }
   | { kind: "healthcheck"; left?: number; total?: number }
-  | { kind: "killed" };
+  | { kind: "killed" }
+  | { kind: "ci" }; // an external CI run's state: "label · status · url[ · job url]" (b/gl, b/fj)
 
 const num = (s: string | undefined) => (s !== undefined && /^\d{1,9}(?:\.\d+)?$/.test(s) ? Number(s) : undefined); // core/logmark: the same rule
 
@@ -40,6 +41,7 @@ export function parseMarker(m: string | undefined): Marker | undefined {
   switch (name) {
     case "step":
     case "killed":
+    case "ci":
       return arg === undefined ? { kind: name } : undefined;
     case "estimated_wait": {
       const seconds = num(arg);

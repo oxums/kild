@@ -1,0 +1,95 @@
+---
+title: Deploy what GitLab CI or Forgejo Actions built
+description: Let your own GitLab CI or Forgejo Actions pipeline build the app, and have Kild wait for it, take the artifact, wrap the executable in an image and deploy it.
+sidebar:
+  order: 24
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Your CI already builds the app. Kild can deploy exactly that: it waits for the pipeline of the commit, skips the deploy if the pipeline failed, downloads the artifact, wraps the executable in a small image and deploys it. No Dockerfile and no second build.
+
+| Forge | Builder | Component |
+|---|---|---|
+| GitLab (gitlab.com or self-managed) | **GitLab CI artifact** | `b/gl` |
+| Forgejo 16+ or Gitea 1.25+ | **Forgejo Actions artifact** (beta) | `b/fj` |
+
+## 1. Make a token
+
+The token only needs to read. Make the smallest one that works:
+
+| Forge | Where | Scopes |
+|---|---|---|
+| GitLab | Project › Settings › Access tokens | `read_api`, role **Reporter** |
+| Forgejo, Gitea | User settings › Applications | `read:repository` |
+
+Use it as the repository connection's token (the service's **Source**), or set it as `token` on the component in **Settings › Components**. If you want aborting a deploy to cancel the pipeline too, turn on `cancelOnAbort` on the component; the token then needs `api` with the **Developer** role on GitLab, or `write:repository` on Forgejo.
+
+<Aside type="note">
+A self-managed server with its own certificate authority: paste the CA's PEM into the component's `caCert`. Without it, the build fails at once and says so.
+</Aside>
+
+## 2. Keep the app as an artifact
+
+GitLab, in `.gitlab-ci.yml`:
+
+```yaml
+build:
+  image: golang:1.24
+  script:
+    - CGO_ENABLED=0 go build -o bin/server .
+  artifacts:
+    paths: [bin/server]
+    expire_in: 1 week
+```
+
+Forgejo, in `.forgejo/workflows/build.yml`:
+
+```yaml
+on: push
+jobs:
+  build:
+    runs-on: docker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24" }
+      - run: CGO_ENABLED=0 go build -o bin/server .
+      - uses: actions/upload-artifact@v3
+        with:
+          name: app-linux-amd64
+          path: bin/server
+```
+
+`{arch}` in a job or artifact name becomes `amd64` or `arm64`, so one pipeline can build both architectures.
+
+## 3. Pick the builder
+
+In the service's settings, **Build › Builder**: pick **GitLab CI artifact** or **Forgejo Actions artifact**, then fill:
+
+| Field | GitLab | Forgejo |
+|---|---|---|
+| Job or workflow | **Job**: `build` | **Workflow**: `build.yml` |
+| Artifact | (the job's archive) | `app-linux-{arch}`; empty takes the run's only one |
+| Executable | `bin/server` | `bin/server` |
+| Arguments, Base image | optional | optional |
+
+The settings show a setup card for the forge you picked, with these values ready to copy. Empty fields are proposed from the newest successful run when you detect the service.
+
+<Aside type="caution">
+Forgejo builds are off on a new server. An admin turns them on with `builders.fj.enabled` (instance settings, Builders). `b/fj` asks the server's version and refuses Forgejo before 16.0 or Gitea before 1.25, naming the minimum.
+</Aside>
+
+## What you see
+
+The deployment page shows the pipeline as a card: its name, its state (a spinner while it runs) and **Open pipeline**. Right-click it for Open pipeline, Copy pipeline URL, Copy job URL, Retry and Cancel (which asks first). The job's log streams into the build log.
+
+| The pipeline | The deployment |
+|---|---|
+| still running | waits (polling slows down while nothing changes, and honours the forge's rate limits) |
+| succeeded | builds the image and deploys |
+| failed, cancelled, skipped | skipped, with the reason and the link |
+| artifacts expired | skipped: run the pipeline again, or keep artifacts longer (`artifacts:expire_in`) |
+| succeeded without the job or artifact | fails, listing the jobs or artifacts it has |
+
+The archive is capped in size (`maxArtifactMB`, `maxExtractedMB`, `maxFiles`), checked against the size and digest the forge announces, and the token never leaves the forge's API host: a download redirected to object storage goes there without it. Every wait and limit is a setting on the component.

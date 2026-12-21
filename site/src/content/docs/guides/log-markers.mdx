@@ -24,6 +24,7 @@ echo "[kild:green] Migrations done"
 | `[kild:estimated_wait:30]` | A countdown from 30 seconds at the end of the line. At 0 a spinner takes its place. The next line hides it. |
 | `[kild:healthcheck:300]` | A yellow line with a bar of the time left (300 seconds) at the end, until the next line. `[kild:healthcheck:240/300]` means 240 seconds left of a 300-second budget. |
 | `[kild:killed]` | A dark red line with a skull at the start. |
+| `[kild:ci]` | A blue line naming an external CI run: `label · state · pipeline link · job link`. The GitLab CI and Forgejo Actions builders write one each time the run changes; the deployment page shows the newest as a card. |
 
 ## Rules
 

@@ -298,7 +298,7 @@ func (p *logPrinter) print(l *logLine) {
 	text := sanitize(l.Text)
 	// Line markers (docs/09-observability.md): the terminal's nearest colour.
 	mr, marked := map[string]role{"killed": rRed, "red": rRed, "step": rAccent, "blue": rAccent, "green": rGreen, "yellow": rYellow, "orange": rYellow,
-		"gray": rDim, "healthcheck": rYellow}[strings.SplitN(l.Marker, ":", 2)[0]]
+		"gray": rDim, "healthcheck": rYellow, "ci": rAccent}[strings.SplitN(l.Marker, ":", 2)[0]]
 	switch {
 	case marked:
 		if l.Marker == "killed" {

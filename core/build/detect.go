@@ -154,6 +154,10 @@ func builderOrder(setting string) []string {
 		return []string{"b/railpack"}
 	case "actions":
 		return []string{"b/gh"}
+	case "gitlab":
+		return []string{"b/gl"}
+	case "forgejo":
+		return []string{"b/fj"}
 	case "nixpacks":
 		return []string{"b/nixpacks"}
 	}

@@ -104,12 +104,13 @@ A log line can start with a marker that sets how the log view draws it (D85). Th
 | `[kild:estimated_wait:30]` | A countdown from 30 s at the end; past 0 a spinner until the next line, which hides it |
 | `[kild:healthcheck:300]`, `[kild:healthcheck:240/300]` | Yellow, with a bar of the time left (300 s, or 240 s left of 300 s) until the next line |
 | `[kild:killed]` | Dark red, with a skull at the start |
+| `[kild:ci]` | Blue; an external CI run as `label · state · pipeline url · job url`, shown on the deployment page as a card (D300) |
 
 Rules: the tag must be the very first thing on the line (no spaces or colour codes before it); one space after it is dropped; seconds are whole or decimal numbers; an unknown or malformed tag stays as text. "Next line" means the next line of the same stream (stdout, stderr, system, build) and deployment. Durations come from line timestamps, so old logs show each step's final time.
 
 The API sends the marker in `marker` (no brackets) and the text without it; the raw line is `[kild:<marker>] <text>`. `kild logs` colours marked lines and `--json` passes `marker` through.
 
-Kild marks its own lines: build steps (builder phases, BuildKit steps) and deploy steps (pull, start, restart, stop, wake) as `step`, a failed build step `red`, health waits `healthcheck`, crashes, OOM kills and timed-out tasks `killed`, and the restart backoff `estimated_wait`.
+Kild marks its own lines: build steps (builder phases, BuildKit steps) and deploy steps (pull, start, restart, stop, wake) as `step`, a failed build step `red`, health waits `healthcheck`, crashes, OOM kills and timed-out tasks `killed`, the restart backoff `estimated_wait`, and the state of a GitLab CI or Forgejo Actions run `ci`.
 
 ## Alerts and notifications
 

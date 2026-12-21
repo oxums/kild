@@ -33,6 +33,7 @@ import { fixPermissions, permHintVolume } from "./volume-perms";
 import { StatusText } from "./DeploymentsTab";
 import { PullCard } from "./PullCard";
 import { RolloutBar } from "@/release/RolloutBar";
+import { CiCard } from "@/forgebuild/CiCard";
 import { RunnerFix, runnerFixOf } from "./runner-fix";
 import { SecurityTab, securityLabel, useDeploymentScan } from "@/scan/SecurityTab";
 import { pausedNote } from "./runtime/logic";
@@ -237,6 +238,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
       </div>
 
       <RolloutBar envId={d.environmentId} deploymentId={d.id} />
+      <CiCard d={d} />
 
       <div className="flex flex-col gap-2">
         <Tabs

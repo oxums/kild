@@ -73,7 +73,46 @@ The build happens in the user's GitHub workflow. Kild takes the artifact that wo
 - `Detect` checks that the workflow exists, has an upload step and has a recent successful run, and proposes values for `artifact` and `executable` from that run. The proposals fill only what the service leaves empty (`core/build.PlanOptions`): `POST /v1/build/detect` returns them as `builderOptions` to save, and a build of a service without `ghWorkflow` or `ghExecutable` uses them and says so in its log.
 - An artifact that is itself an image archive (the output of `docker save`) is loaded as the image as-is.
 - Artifacts from fork pull requests are untrusted code and follow the fork policy in "PR environments" below.
-- The same contract serves GitLab job artifacts and Forgejo Actions artifacts as `b/gl` and `b/fj` (P3b, see [17-adopted-features.md](17-adopted-features.md)).
+- The same contract serves GitLab job artifacts and Forgejo Actions artifacts as `b/gl` and `b/fj` (below).
+
+### `b/gl` and `b/fj`: deploy what GitLab CI or Forgejo Actions built
+
+The same idea as `b/gh` for GitLab CI (`b/gl`, builder `gitlab`) and Forgejo or Gitea Actions (`b/fj`, builder `forgejo`, beta). Both run on one shared flow (`plugins/builder/internal/cibuild`, D299) over the shared artifact package (`plugins/builder/internal/artifact`, D216); each builder only speaks its forge's API.
+
+**Configuration (per resource)**
+
+| Field | `b/gl` | `b/fj` |
+|---|---|---|
+| Job or workflow | `glJob`: the CI job whose artifacts hold the app; `{arch}` allowed | `ghWorkflow`: the workflow file or name |
+| Artifact | the job's artifacts archive | `ghArtifact`: the uploaded artifact's name; empty takes the run's only one |
+| `ghExecutable`, `ghArgs`, `ghBaseImage` | as `b/gh` | as `b/gh` |
+
+**Component settings (Setup › Components)**: `apiURL` (empty: `https://<repository host>/api/v4` or `/api/v1`), `token` (empty: the repository connection's token), `caCert` (PEM of a self-hosted server's certificate authority), `cancelOnAbort` (off), `streamLogs` and `logMaxKB`, `pollIntervalSeconds` and `pollMaxSeconds`, `runAppearSeconds`, `waitTimeoutSeconds`, `rateLimitMaxWaitSeconds`, `pipelinesConsidered`, `maxArtifactMB`, `maxExtractedMB`, `maxFiles`, the base images and the registry. `b/fj` also has `minVersion` (Forgejo, default 16.0) and `minGiteaVersion` (default 1.25). The instance setting `builders.fj.enabled` (off) gates `b/fj`; the feature flag `flags.forgebuild` (beta, on) gates both.
+
+**Tokens, smallest that works**
+
+| Forge | Read (default) | With `cancelOnAbort` |
+|---|---|---|
+| GitLab | project access token, `read_api`, role Reporter | `api`, role Developer |
+| Forgejo, Gitea | `read:repository` | `write:repository` |
+
+A refused token fails the build with the scope it needs and the page that makes one. An expired token says so (GitLab answers `401` for both).
+
+**What happens**
+
+1. The builder finds the run for the deployment's commit (or the branch's newest, when there is no commit): GitLab lists pipelines with `sha`, newest first, and takes the newest one whose job succeeded, else one still running; Forgejo and Gitea list Actions runs and filter on the commit and workflow.
+2. A run still going is polled: every `pollIntervalSeconds`, half as long again each time nothing changes, up to `pollMaxSeconds`, back to the start on a change. A `429` waits for `Retry-After` or `RateLimit-Reset` (at most `rateLimitMaxWaitSeconds`); errors back off the same way and stop after `retryLimit` in a row. Each state change is one `[kild:ci]` log line (label, state, pipeline link, job link) that the deployment page shows as a card; the job's own log streams into the build log, resuming from what was already shown (GitLab: `Range` on the trace, else the bytes already seen are skipped).
+3. A failed, cancelled or skipped run gives a Skipped deployment with the reason and the link. Artifacts that expired skip too, saying to run the pipeline again or keep artifacts longer (`artifacts:expire_in`).
+4. The archive downloads with a size cap and, when the forge gives one, the announced size and digest checked; the token is only ever sent to the API's own host and scheme, never to the object storage a download redirects to, and an `https` URL is never followed to `http`.
+5. From here it is `b/gh`: safe extraction, the ELF check, the image, the registry.
+
+**Consequences**
+
+- Aborting a deploy stops Kild's wait; with `cancelOnAbort` it also cancels the pipeline. A pipeline cancelled on the forge skips the deploy.
+- Two deploys racing on one branch each read the run of their own commit, never each other's; neither cancels a pipeline unless `cancelOnAbort` is on.
+- A job name that is not in the pipeline fails the build listing the jobs it has; a pipeline that succeeds but kept no artifacts fails saying to add `artifacts: paths:`. Builds run in the external CI, so the tool caches (`toolcache`) do not apply.
+- `b/fj` asks `/api/v1/version` on connect: `X.Y.Z+gitea-A.B.C` is Forgejo, anything else Gitea. An older server is refused naming the minimum: Forgejo before 16.0 has no run artifact API (pull request #12140), Gitea before 1.25 has no `/actions/runs`. Gitea's run, artifact and job shapes differ from Forgejo's; both are read.
+- The service settings show a setup card for the chosen forge: the token's scopes and the page that makes it, where it goes, and a CI file to start from.
 
 ## Build cache (`bc/*`)
 

@@ -157,7 +157,6 @@ export function MetricsPage({
           <MetricsTabs projectId={projectId} envId={envId} value={tab === "dashboards" ? "dashboards" : "services"} />
         </div>
       </header>
-      {tab !== "dashboards" && <SizingSection envId={envId} focus={focus} />}
       {tab !== "dashboards" && showExplorer && <Explorer projectId={projectId} envId={envId} resources={resources} search={explorer} onSearch={onExplorer} />}
       {tab !== "dashboards" && showRequests && (
         <section className="flex flex-col gap-3" aria-label="Requests">
@@ -213,6 +212,7 @@ export function MetricsPage({
         </div>
       )}
       {tab !== "dashboards" && <LogExplorer resources={resources} />}
+      {tab !== "dashboards" && <SizingSection envId={envId} focus={focus} />}
     </div>
   );
 }

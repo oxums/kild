@@ -127,7 +127,8 @@ func TestFetchFromFile(t *testing.T) {
 
 	set(SetIntegrity.Key, sri512([]byte("something else")))
 	c.Ensure()
-	for c.Status().State == StateDownloading && time.Now().Before(deadline) {
+	// Missing too: Ensure can land while the first download is still clearing; that one then starts this.
+	for st := c.Status().State; (st == StateDownloading || st == StateMissing) && time.Now().Before(deadline); st = c.Status().State {
 		time.Sleep(20 * time.Millisecond)
 	}
 	if st := c.Status(); st.State != StateFailed || !strings.Contains(st.Error, "does not match") {

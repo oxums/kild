@@ -126,6 +126,12 @@ func (c *Cache) Ensure() Status {
 		ctx, cancel := context.WithTimeout(context.Background(), SetTimeout.Get(c.Config, config.Instance))
 		defer cancel()
 		err := c.fetch(ctx, u, in, k)
+		// A build pinned while this one ran was turned away by the running check: start it now.
+		defer func() {
+			if _, _, now := c.pin(); now != k {
+				c.Ensure()
+			}
+		}()
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		c.running = ""

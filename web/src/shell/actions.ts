@@ -56,6 +56,8 @@ import "@/access/actions";
 import "@/rotation/actions";
 // Egress page (nav.egress).
 import "@/egress/actions";
+// Dev boxes (nav.devboxes "Go to dev boxes", devboxes.new, D212).
+import "@/devboxes/actions";
 // Webhook inspector (nav.captureUrls, service.webhooks, D210).
 import "@/inspector/actions";
 // kild connect (connect.open: the environment's connect settings and devices).

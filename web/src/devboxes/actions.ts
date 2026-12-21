@@ -1,0 +1,164 @@
+// Dev box operations shared by the context menus, the card and header
+// buttons, the keyboard and the palette (nav.devboxes, devboxes.new): each
+// confirms what is dangerous, updates the cache from the answer and explains
+// failures with the server's what/why/fix.
+import { Code2, Copy, Hammer, KeyRound, Laptop, Play, Plus, Square, SquareTerminal, Trash2 } from "lucide-react";
+import { registerActions, type ActionCtx } from "@/actions/registry";
+import { router } from "@/app/router";
+import { errText } from "@/traces/http";
+import { copy } from "@/sandboxes/actions";
+import { openSandboxSsh } from "@/sandboxes/SandboxSsh";
+import { shellApi } from "@/shell-tab/api";
+import { confirm } from "@/ui/confirm";
+import type { MenuEntry } from "@/ui/menu-types";
+import { toast } from "@/ui/toast";
+import { devboxesApi, type Devbox } from "./api";
+import { busy, can } from "./logic";
+import { dropDevbox, putDevbox } from "./queries";
+
+export type Me = { id: string; manager: boolean };
+
+/**
+ * Opens its browser editor in a new tab. The window opens inside the click
+ * (popup blockers allow only that), then goes to the owner's openUrl, fetched
+ * when the list's copy has none (only GET /v1/devboxes/{id} carries it).
+ */
+export async function openEditor(b: Devbox) {
+  const w = window.open("", "_blank");
+  if (w) w.opener = null;
+  try {
+    let url = b.ports?.find((p) => p.editor)?.openUrl;
+    if (!url) url = (await devboxesApi.get(b.id)).devbox.ports?.find((p) => p.editor)?.openUrl;
+    if (!url) throw new Error("Its editor has no address yet. Wait until its setup log says the editor started, or Rebuild it if setup failed.");
+    if (w) w.location.href = url;
+    else window.open(url, "_blank", "noopener");
+  } catch (e) {
+    w?.close();
+    toast({ title: `Couldn't open ${b.name}'s editor`, description: errText(e), tone: "danger" });
+  }
+}
+
+/** Copies the gateway's ssh command for its sandbox (GET /v1/ssh?resourceId=). */
+export async function copySsh(b: Devbox) {
+  if (!b.sandboxId) return;
+  try {
+    const info = await shellApi.ssh(b.sandboxId);
+    if (!info.command) {
+      toast({
+        title: "No SSH command",
+        description: info.error ?? (info.enabled ? "The SSH gateway isn't listening yet. Try again in a moment." : "The SSH gateway is off. An admin turns it on in Settings → Config (sshgw.enabled)."),
+        tone: "danger",
+      });
+      return;
+    }
+    copy(info.command, "SSH command");
+  } catch (e) {
+    toast({ title: "Couldn't get the SSH command", description: errText(e), tone: "danger" });
+  }
+}
+
+export async function startDevbox(b: Devbox) {
+  await toast.promise(devboxesApi.start(b.id), {
+    loading: `Starting ${b.name}…`,
+    success: (x) => (putDevbox(x), { title: `${b.name} is starting`, description: x.notice || "It picks up where it stopped: memory and files." }),
+    error: `Couldn't start ${b.name}`,
+  });
+}
+
+export async function stopDevbox(b: Devbox, me: Me) {
+  if (b.ownerId !== me.id) {
+    const ok = await confirm({
+      title: `Stop someone's dev box ${b.name}?`,
+      body: "It belongs to someone else, who may be working in it right now. Its memory and files are kept; its owner starts it again.",
+      confirmLabel: "Stop it",
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  await toast.promise(devboxesApi.stop(b.id), {
+    loading: `Stopping ${b.name}…`,
+    success: (x) => (putDevbox(x), { title: `${b.name} is stopping`, description: "Its memory and files are kept, and it no longer counts as running. Start picks up where it left off." }),
+    error: `Couldn't stop ${b.name}`,
+  });
+}
+
+export async function rebuildDevbox(b: Devbox) {
+  const failed = b.state === "setup_failed" || b.state === "failed";
+  if (!failed) {
+    const ok = await confirm({
+      title: `Rebuild ${b.name}?`,
+      body: "It is set up again from its devcontainer.json in a new sandbox. Files under /workspaces stay; running processes, open terminals and anything installed outside /workspaces are gone.",
+      confirmLabel: "Rebuild",
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  await toast.promise(devboxesApi.rebuild(b.id), {
+    loading: `Rebuilding ${b.name}…`,
+    success: (x) => (putDevbox(x), { title: `Rebuilding ${b.name}`, description: "Its setup log shows each step." }),
+    error: `Couldn't rebuild ${b.name}`,
+  });
+}
+
+export async function deleteDevbox(b: Devbox): Promise<boolean> {
+  const ok = await confirm({
+    title: `Delete dev box ${b.name}?`,
+    body: `${b.name}, its sandbox and its volume are deleted for good. Every file in it is lost, with uncommitted changes and commits you have not pushed to ${b.repository}.`,
+    confirmLabel: "Delete dev box",
+    danger: true,
+    hold: busy(b.state) || b.state === "running",
+  });
+  if (!ok) return false;
+  await toast.promise(devboxesApi.remove(b.id), {
+    loading: `Deleting ${b.name}…`,
+    success: () => (dropDevbox(b.projectId, b.id), { title: `${b.name} deleted` }),
+    error: `Couldn't delete ${b.name}`,
+  });
+  return true;
+}
+
+/** The dev box's context menu: the primary actions first, each also a button on its card or detail. */
+export function devboxMenu(b: Devbox, me: Me, openShell: () => void, onGone?: () => void): MenuEntry[] {
+  const c = can(b, me);
+  const swallow = () => {};
+  return [
+    { kind: "item", label: "Open in browser IDE", icon: Code2, shortcut: ["o"], disabled: c.open, onSelect: () => void openEditor(b) },
+    { kind: "item", label: "Open shell", icon: SquareTerminal, shortcut: ["t"], disabled: c.shell, onSelect: openShell },
+    { kind: "item", label: "Copy SSH command", icon: Copy, disabled: c.ssh, onSelect: () => void copySsh(b) },
+    { kind: "item", label: "SSH, VS Code and JetBrains…", icon: KeyRound, disabled: c.ssh, onSelect: () => b.sandboxId && openSandboxSsh(b.sandboxId) },
+    { kind: "separator" },
+    b.state === "stopped"
+      ? { kind: "item", label: "Start", icon: Play, shortcut: ["s"], disabled: c.start, onSelect: () => void startDevbox(b).catch(swallow) }
+      : { kind: "item", label: "Stop", icon: Square, shortcut: ["s"], disabled: c.stop, onSelect: () => void stopDevbox(b, me).catch(swallow) },
+    { kind: "item", label: b.state === "setup_failed" || b.state === "failed" ? "Retry setup" : "Rebuild…", icon: Hammer, shortcut: ["r"], disabled: c.rebuild, onSelect: () => void rebuildDevbox(b).catch(swallow) },
+    { kind: "separator" },
+    { kind: "item", label: "Copy repository", icon: Copy, onSelect: () => copy(b.branch ? `${b.repository}@${b.branch}` : b.repository, "Repository") },
+    { kind: "item", label: "Copy ID", icon: Copy, onSelect: () => copy(b.id, "Dev box ID") },
+    { kind: "separator" },
+    { kind: "item", label: "Delete…", icon: Trash2, danger: true, shortcut: ["mod", "backspace"], disabled: c.delete, onSelect: () => void deleteDevbox(b).then((gone) => gone && onGone?.(), swallow) },
+  ];
+}
+
+const needProject = (c: ActionCtx) => (c.projectId ? false : "Open a project first");
+
+registerActions([
+  {
+    id: "nav.devboxes",
+    title: "Go to dev boxes",
+    group: "Navigate",
+    icon: Laptop,
+    shortcut: ["g", "b"],
+    keywords: ["devbox", "dev box", "codespace", "devcontainer", "dev container", "ide", "editor", "vscode", "jetbrains", "ssh", "environment", "prebuild"],
+    disabled: needProject,
+    run: (c) => void router.navigate({ to: "/p/$projectId/devboxes", params: { projectId: c.projectId! } }),
+  },
+  {
+    id: "devboxes.new",
+    title: "New dev box…",
+    group: "Dev boxes",
+    icon: Plus,
+    keywords: ["devbox", "dev box", "codespace", "devcontainer", "create"],
+    disabled: needProject,
+    run: (c) => void router.navigate({ to: "/p/$projectId/devboxes", params: { projectId: c.projectId! }, search: { new: true } }),
+  },
+]);

@@ -5,7 +5,7 @@
 import { ArrowUpRight, Bug, Copy, CopyPlus, FileCode2, Link2, Rocket, Trash2 } from "lucide-react";
 import { projectsQuery, qk } from "@/api/queries";
 import type { Environment, Project } from "@/api/types";
-import { getAppContext } from "@/app/context";
+import { getAppContext, type AppContext } from "@/app/context";
 import { lastLocation } from "@/app/last";
 import { queryClient } from "@/app/queryClient";
 import { router } from "@/app/router";
@@ -28,10 +28,13 @@ export const hk = {
 type Projects = { projects: Project[]; environments: Environment[] };
 const projects = () => queryClient.getQueryData<Projects>(qk.projects);
 
-/** The workspace new templates are saved to (the open project's). */
-export function workspaceNow(): string | undefined {
-  return currentWorkspace(projects()?.projects ?? [], getAppContext().projectId, lastLocation().projectId);
+/** The workspace new templates are saved to (the open project's). Render code passes useProjects().data and useAppContext(). */
+export function workspaceOf(data: Projects | undefined, ctx: AppContext): string | undefined {
+  return currentWorkspace(data?.projects ?? [], ctx.projectId, lastLocation().projectId);
 }
+
+/** workspaceOf from the stores' current values, for event handlers. */
+export const workspaceNow = () => workspaceOf(projects(), getAppContext());
 
 /** The template file: a bundled template from the gallery, a private one from its workspace. */
 export async function sourceOf(e: HubEntry): Promise<string> {
@@ -68,14 +71,12 @@ export async function deployTo(e: HubEntry, projectId: string, envId: string) {
   open();
 }
 
-/** "Deploy to ▸": this environment first, then every project's environments. */
-export function deployEntries(e: HubEntry): MenuEntry[] {
-  const data = projects();
+/** "Deploy to ▸": this environment first, then every project's environments. Render code passes useProjects().data and useAppContext(). */
+export function deployEntries(e: HubEntry, data: Projects | undefined, ctx: AppContext): MenuEntry[] {
   if (!data) {
     void queryClient.fetchQuery(projectsQuery).then(refreshContextMenu, () => {});
     return [{ kind: "label", label: "Loading projects…" }];
   }
-  const ctx = getAppContext();
   const here = data.environments.find((x) => x.id === ctx.envId);
   const hereProject = here && data.projects.find((p) => p.id === here.projectId);
   const envItem = (env: Environment, label = env.name): MenuEntry => ({ kind: "item", label, onSelect: () => void deployTo(e, env.projectId, env.id) });
@@ -142,21 +143,22 @@ export function report(e: HubEntry) {
   if (url) window.open(url, "_blank", "noopener");
 }
 
-export const reportDisabled = () => (getSetting("ui.templates.report_url").trim() ? false : "Set ui.templates.report_url to where reports go");
+/** Why Report broken is off; render code passes useSetting("ui.templates.report_url"). */
+export const reportDisabled = (url: string) => (url.trim() ? false : "Set ui.templates.report_url to where reports go");
 
 /** The card's menu: the fastest actions first; the sheet has each of them too. */
 export function cardMenu(e: HubEntry, open: { sheet(): void; source(): void }): MenuEntry[] {
   return [
     e.broken
       ? { kind: "item", label: "Deploy to…", icon: Rocket, disabled: `Not deployable: ${e.broken.what}`, onSelect: () => {} }
-      : { kind: "submenu", label: "Deploy to", icon: Rocket, items: deployEntries(e) },
+      : { kind: "submenu", label: "Deploy to", icon: Rocket, items: deployEntries(e, projects(), getAppContext()) },
     { kind: "item", label: "Details", icon: ArrowUpRight, shortcut: ["enter"], onSelect: open.sheet },
     { kind: "item", label: "View source", icon: FileCode2, onSelect: open.source },
     { kind: "separator" },
     { kind: "item", label: "Copy link", icon: Link2, onSelect: () => void copy(linkOf(e), "the link") },
     { kind: "item", label: "Copy template id", icon: Copy, onSelect: () => void copy(e.id, "the template id") },
     { kind: "item", label: "Duplicate as my template", icon: CopyPlus, disabled: e.broken && !e.private ? "It doesn't load, so there is nothing to copy" : false, onSelect: () => void duplicate(e) },
-    { kind: "item", label: "Report broken…", icon: Bug, disabled: reportDisabled(), onSelect: () => report(e) },
+    { kind: "item", label: "Report broken…", icon: Bug, disabled: reportDisabled(getSetting("ui.templates.report_url")), onSelect: () => report(e) },
     ...(e.private ? ([{ kind: "separator" }, { kind: "item", label: "Delete…", icon: Trash2, danger: true, onSelect: () => void removePrivate(e) }] as MenuEntry[]) : []),
   ];
 }

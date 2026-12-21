@@ -11,7 +11,7 @@ import { AlertTriangle, Lock, MoreHorizontal, SearchX, X } from "lucide-react";
 import { motion } from "motion/react";
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useProjects } from "@/api/queries";
-import { setAppContext } from "@/app/context";
+import { setAppContext, useAppContext } from "@/app/context";
 import { templatesRoute } from "@/app/router";
 import { NodeIcon } from "@/canvas/NodeIcon";
 import { Problem } from "@/data/parts";
@@ -26,7 +26,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { templateHubApi } from "../api";
 import { csv, templateIcon } from "../logic";
 import { categoryLabel, facets, filterHits, gridMove, hubSearch, hubSummary, indexHub, searchHub, tagsOf, toggleTag, type HubFilter, type HubHit, type HubSearch } from "./logic";
-import { cardMenu, hk, workspaceNow } from "./ops";
+import { cardMenu, hk, workspaceOf } from "./ops";
 import { Highlight, SourceDialog } from "./parts";
 import { HubSheet } from "./HubSheet";
 import type { HubEntry } from "./types";
@@ -40,7 +40,8 @@ const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isCon
 
 export function HubPage() {
   useEffect(() => setAppContext({ view: "other", selection: [] }), []);
-  useProjects(); // Deploy to… lists them
+  const projects = useProjects().data; // Deploy to… lists them
+  const appCtx = useAppContext();
   const search = templatesRoute.useSearch();
   const id = (useParams({ strict: false }) as { id?: string }).id;
   const navigate = useNavigate();
@@ -190,7 +191,7 @@ export function HubPage() {
           )}
         </div>
       </section>
-      <HubSheet id={id} list={q.data} loading={q.isPending} workspace={workspaceNow()} onClose={() => go(hubSearch(text, f), { id: undefined })} onPick={(e) => go(hubSearch(text, f), { id: e.id, replace: true })} onSource={viewSource} />
+      <HubSheet id={id} list={q.data} loading={q.isPending} workspace={workspaceOf(projects, appCtx)} onClose={() => go(hubSearch(text, f), { id: undefined })} onPick={(e) => go(hubSearch(text, f), { id: e.id, replace: true })} onSource={viewSource} />
       <SourceDialog entry={source} open={sourceOpen} onClose={() => setSourceOpen(false)} />
     </div>
   );

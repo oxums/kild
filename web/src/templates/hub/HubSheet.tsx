@@ -8,6 +8,7 @@ import { ArrowUpRight, Bug, ChevronDown, CopyPlus, FileCode2, Globe, HardDrive, 
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { useProjects } from "@/api/queries";
+import { useAppContext } from "@/app/context";
 import { NodeIcon } from "@/canvas/NodeIcon";
 import { useReduce, useSpring } from "@/lib/motion";
 import { copy } from "@/panel/ops";
@@ -73,7 +74,9 @@ function DetailsSkeleton() {
 }
 
 function Footer({ e, onDeleted }: { e: HubEntry; onDeleted(): void }) {
-  useProjects(); // the Deploy to… list follows the projects as they load
+  const projects = useProjects().data; // the Deploy to… list follows the projects as they load
+  const ctx = useAppContext();
+  const noReport = reportDisabled(useSetting("ui.templates.report_url"));
   return (
     <>
       {e.private && (
@@ -82,14 +85,14 @@ function Footer({ e, onDeleted }: { e: HubEntry; onDeleted(): void }) {
         </Button>
       )}
       {e.broken ? (
-        <Button size="sm" icon={Bug} disabled={!!reportDisabled()} title={reportDisabled() || undefined} onClick={() => report(e)}>
+        <Button size="sm" icon={Bug} disabled={!!noReport} title={noReport || undefined} onClick={() => report(e)}>
           Report broken…
         </Button>
       ) : (
         <DropdownMenu
           align="end"
           side="top"
-          entries={deployEntries(e)}
+          entries={deployEntries(e, projects, ctx)}
           trigger={
             <Button size="sm" variant="primary" icon={Rocket} iconRight={ChevronDown}>
               Deploy to…
@@ -102,6 +105,7 @@ function Footer({ e, onDeleted }: { e: HubEntry; onDeleted(): void }) {
 }
 
 function Details({ e, onSource }: { e: HubEntry; onSource(): void }) {
+  const noReport = reportDisabled(useSetting("ui.templates.report_url"));
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   const item = (k: number) => ({ initial: { opacity: 0, y: reduce ? 0 : 6 }, animate: { opacity: 1, y: 0 }, transition: { ...spring, delay: reduce ? 0 : k * 0.04 } });
@@ -170,7 +174,7 @@ function Details({ e, onSource }: { e: HubEntry; onSource(): void }) {
           Duplicate as my template
         </Button>
         {!e.broken && (
-          <Button size="xs" variant="ghost" icon={Bug} disabled={!!reportDisabled()} title={reportDisabled() || undefined} onClick={() => report(e)}>
+          <Button size="xs" variant="ghost" icon={Bug} disabled={!!noReport} title={noReport || undefined} onClick={() => report(e)}>
             Report broken…
           </Button>
         )}

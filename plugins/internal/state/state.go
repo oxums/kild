@@ -9,6 +9,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"syscall"
+	"time"
 )
 
 // File is one state file; an empty dir keeps everything in memory.
@@ -52,5 +55,26 @@ func (f File) Save(v any) error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, f.path)
+	return Rename(tmp, f.path)
+}
+
+// Rename is os.Rename, retried for up to about 2 s while Windows reports the
+// target busy. An antivirus or the search indexer that opens a file just
+// written makes MoveFileEx fail with access denied or a sharing violation for
+// a moment; Go's own cmd/go/internal/robustio retries the same errors for the
+// same reason. Other errors, and every error elsewhere, return at once.
+func Rename(from, to string) error {
+	for wait := time.Millisecond; ; wait *= 2 {
+		err := os.Rename(from, to)
+		if err == nil || !busy(err) || wait > time.Second {
+			return err
+		}
+		time.Sleep(wait)
+	}
+}
+
+// busy: ERROR_ACCESS_DENIED (5) or ERROR_SHARING_VIOLATION (32), on Windows only.
+func busy(err error) bool {
+	var e syscall.Errno
+	return runtime.GOOS == "windows" && errors.As(err, &e) && (e == 5 || e == 32)
 }

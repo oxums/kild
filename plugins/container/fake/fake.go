@@ -5,7 +5,8 @@
 // seed, and the workload table is persisted in the state directory, so a
 // restarted backend reattaches to its running workloads (Recover, List).
 //
-// Runtime hints for tests and demos: fake/exitAfter=5s, fake/exitCode=1,
+// Runtime hints for tests and demos: fake/exitAfter=5s (0s: exits as it
+// starts, never running), fake/exitCode=1,
 // fake/oomAfter=30s, fake/failPull=true, fake/imageUser=1000:1000 (the
 // image's USER, for volume initialisation: volumes.go), fake/lastWords=text
 // (lines written to stderr as it exits).
@@ -30,6 +31,7 @@ import (
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
+	"github.com/lu2000luk/kild/plugins/internal/state"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 	"github.com/lu2000luk/kild/sdk/go/sim"
 )
@@ -248,7 +250,7 @@ func (b *backend) save() error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return state.Rename(tmp, path)
 }
 
 func (b *backend) sorted() []*workload {

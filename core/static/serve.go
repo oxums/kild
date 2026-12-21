@@ -501,7 +501,9 @@ func (sv *Server) control(w http.ResponseWriter, r *http.Request) {
 			plain(w, r, http.StatusForbidden, "Forbidden", "Only the Kild server that started this process may stop it.")
 			return
 		}
+		w.Header().Set("Content-Length", "0")
 		w.WriteHeader(http.StatusAccepted)
+		_ = http.NewResponseController(w).Flush() // the answer is out before a Stop that closes connections at once
 		go sv.Stop()
 	default:
 		plain(w, r, http.StatusNotFound, "No site", "This is kild static-serve. Requests reach a site through the router, which names it.")

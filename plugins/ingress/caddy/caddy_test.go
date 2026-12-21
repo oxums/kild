@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"io"
 	"log"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -31,14 +32,20 @@ import (
 	"github.com/lu2000luk/kild/test/conformance"
 )
 
+// freePort returns a port free now, below every OS's ephemeral range: Caddy binds
+// it only when a route needs it, and a port 0 picked from that range is often
+// taken by then by another package's outgoing connection (Windows CI flake).
 func freePort(t *testing.T) int {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range 100 {
+		p := 20000 + rand.IntN(12000)
+		if l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(p)); err == nil {
+			_ = l.Close()
+			return p
+		}
 	}
-	defer func() { _ = l.Close() }()
-	return l.Addr().(*net.TCPAddr).Port
+	t.Fatal("no free port in 20000-31999")
+	return 0
 }
 
 func testConfig(t *testing.T, extra map[string]any) (json.RawMessage, int, int) {

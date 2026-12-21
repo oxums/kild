@@ -170,7 +170,7 @@ Policy lives in the core; components provide paths out.
 | `e/direct` | Masquerade through the host, with the core policy | P1 |
 | `e/gateway` | WireGuard tunnel to a small VPS the user owns, which gives a stable source address | P3 |
 | `e/ts` | Routes to tailnet destinations through the host's own Tailscale, and to the internet through the exit node the host uses (D109) | P3 |
-| `e/cf` | Cloudflare Mesh private routes. It reaches private destinations; on free plans it does not give a stable public address | P4 |
+| `e/cf` | Cloudflare Mesh private routes. It reaches private destinations; on free plans it does not give a stable public address | P4c |
 
 A project can combine components by destination, for example `e/ts` for private ranges and `e/gateway` for everything else.
 

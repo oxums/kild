@@ -158,22 +158,23 @@ Planned; built in parallel with P4 and P4x (owner, 2026-12-21). Plan: [32-kv-que
 
 ## Phase 4: Isolation and scale
 
+Build plan: [33-p4-build.md](33-p4-build.md). No machines are rented for the exit checks (owner, 2026-12-21): they are proven in CI, and the plan lists what stays unproven on real hardware.
+
 | Area | Deliverables |
 |---|---|
 | MicroVMs | `c/microvm` with the Rust guest init; `v/image`; sandbox snapshots and warm pools; builds inside a microVM as an option |
 | Multi-node | Agent join, the WireGuard mesh, placement, replicas across nodes, regions, registry access for other nodes |
 | Databases | Postgres high availability and conversion; point-in-time recovery; guided major upgrades |
-| More backends | `c/kvm` through Incus; `c/kubernetes` with `v/csi`; PVM as an experimental option |
-| More components | `e/cf`; `f/wasm` (WASM functions, phases W0 to W5 below, D123); the remaining `f/source` presets |
+| More components | `f/wasm` (WASM functions, phases W0 to W5 below, D123); the remaining `f/source` presets |
 | Ecosystem | The component index, signing and trust tiers; WASM components; Rust and Python SDKs |
 | AI | Automations: trigger, prompt and workspace template |
 | IaC | The TypeScript SDK |
 
 **Exit criteria**
 
-- A service's replicas run on two nodes and keep serving when one node is powered off.
+- A service's replicas run on two nodes and keep serving when one node (any but the server's) is powered off.
 - A container and a microVM in one environment reach each other by name.
-- A Postgres cluster spread over two nodes fails over, and a single-node cluster is labelled as process-level only.
+- A Postgres cluster on two nodes, with a third machine that only votes, fails over by itself; with exactly two machines a Promote button does it; and a single-node cluster is labelled as process-level only.
 - A sandbox resumes from a snapshot in well under a second on a warm node.
 - A third-party signed component installs from the index, and an unsigned one is refused without the admin setting.
 - With an arm64 node joined to an amd64 instance, an arm64 project is placed on it natively.
@@ -226,9 +227,20 @@ Planned; built in parallel with P3c and P4 (owner, 2026-12-21). Plan: [31-tcp-ov
 | Environments | Time travel including volumes and databases |
 | Insight | Error grouping; fleet view |
 | Resources | GPU on the backends that support it; durable workflows |
-| Architectures | Emulation on `c/kvm`; riscv64 workloads; Kild on a riscv64 host (experimental) |
+| Architectures | riscv64 workloads; Kild on a riscv64 host (experimental) |
 | System database | CouchDB (experimental), with its published list of limits |
 | IaC | Terraform provider; Pulumi through the bridge |
+
+### More backends (P4c)
+
+Moved out of P4 by the owner on 2026-12-21; nothing was cut. Built after P4b. The briefs are in [33-p4-build.md](33-p4-build.md).
+
+| Area | Features |
+|---|---|
+| Kubernetes | `c/kubernetes` with `v/csi`: a cluster as one target, in a package of its own |
+| Virtual machines | `c/kvm` through Incus, and emulation on it |
+| Outgoing traffic | `e/cf`: Cloudflare Mesh private routes |
+| Isolation | PVM as an experimental option: microVMs on hosts without KVM. It needs a patched host kernel |
 
 ## Risks
 

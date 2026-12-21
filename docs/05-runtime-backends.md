@@ -111,13 +111,13 @@ Upstream Firecracker, with the virtual machine monitor swappable (Cloud Hypervis
 
 **PVM** (running without hardware virtualisation) is an experimental option: `vmm: cloud-hypervisor` with `accel: pvm`, documented as "you supply a patched host kernel and a patched guest kernel". It is not a separate backend and is not promoted in the UI.
 
-### `c/kvm` (P4)
+### `c/kvm` (P4c)
 
 Regular virtual machines, implemented by wrapping Incus. A VM is its own resource kind sharing the common workload base (image source, env, ports, network, limits, health) and adding VM-only fields: a persistent root disk, a cloud image with cloud-init, a serial or graphical console in the browser, snapshots.
 
 "Run an OCI image inside a VM for isolation" is `c/microvm`, not this.
 
-### `c/kubernetes` (P4)
+### `c/kubernetes` (P4c)
 
 A whole cluster is one target. Mapping:
 
@@ -182,7 +182,7 @@ What follows from the choice:
 - **Functions**: isolate runners run on the node's own architecture only. Process-tier functions follow the rules above.
 - **GPUs** are only offered on native placements.
 
-Phases: the field, native placement and arm64 hosts in P1; emulation on `c/container` and in builds in P3; choosing between nodes of different architectures arrives with multi-node in P4; `c/kvm` emulation and riscv64 in P4b.
+Phases: the field, native placement and arm64 hosts in P1; emulation on `c/container` and in builds in P3; choosing between nodes of different architectures arrives with multi-node in P4; riscv64 in P4b and `c/kvm` emulation in P4c.
 
 ## Volumes (`v/*`)
 
@@ -194,7 +194,7 @@ Volumes are their own kind. Each backend declares which volume kinds it accepts 
 | `v/btrfs`, `v/zfs` | Subvolume or dataset | Yes, cheap clones and quotas | P2 |
 | `v/image` | Raw image or LVM thin volume, for microVMs and VMs | Depends on backing | P4 |
 | `v/nfs` | Shared mount | No | P3 (D92): v/dir's layout on an NFS export the node mounts (`server`, `export`, `version`, `options`); `mode: existing` uses an NFS mount you already manage at `mountPoint` |
-| `v/csi` | For `c/kubernetes` | Driver-dependent | P4 |
+| `v/csi` | For `c/kubernetes` | Driver-dependent | P4c |
 | `v/bucket` | A volume stored in a bucket | Experimental | Not scheduled |
 
 Contract: create, resize (grow only), attach, detach, snapshot, clone, restore, usage.

@@ -28,6 +28,18 @@ Each has a recommended default. A builder follows the default unless the owner a
 | Q14 | `e/cf` needs Cloudflare's own client on the host and a Cloudflare account (free for 50 nodes [cf-mesh]) | Drive the host's `warp-cli` as `e/ts` drives the host's Tailscale (D109), private destinations only, never the whole host's traffic. Drop the package if the client cannot be limited to that | A closed-source client and a third-party account | Wave 7 |
 | Q15 | Some exit criteria need real machines. Rent them? | Yes, by the hour, only for the exit check of waves 3 and 4: one x64 server outside your network, one arm64 server, one x64 server with KVM. Nothing standing | Cost | End of wave 3 |
 
+**Owner answers (2026-12-21).** They win over the table above and over any brief that says otherwise.
+
+| # | Answer |
+|---|---|
+| Q1 | Nothing is cut. `kubernetes`, `incus`, `ecf` and PVM move to a later milestone, **P4c** ([15-roadmap.md](15-roadmap.md)); their briefs stay here. P4 is 17 packages in 6 waves |
+| Q2 | Yes: automatic failover with two database nodes and a third machine that only votes; with exactly two machines, replication and a **Promote** button labelled "manual failover" |
+| Q3 | Yes: any node except the server's may be powered off. While the server's node is down the rest keeps serving and nothing can be changed |
+| Q10 | Yes to all four: runs as the person who created it, only opens pull requests, off by default, a monthly budget is required |
+| Q15 | **No rented machines.** Exit checks are what unit tests and CI can prove. What only real machines can show is listed in "Never run on real machines" below, in [01-decisions.md](01-decisions.md) "Facts to verify" and in the feature's docs page, and is never reported as checked |
+
+The other questions follow their recommended defaults until the owner says otherwise.
+
 ## Audit: what exists today
 
 Read from the code on 2026-12-21 (`58efd5d1`). Done means usable end to end; partial means a base exists but the feature does not; missing means nothing beyond a mention. "Dropped" rows are finished and are in no wave.
@@ -70,7 +82,16 @@ The owner has one Windows PC and no second Linux machine. Each brief ends with a
 |---|---|
 | **Unit** (any machine, Windows included) | State machines, parsers, planners, certificates and tunnels over loopback, conformance suites against fakes, everything in the web app |
 | **CI** (GitHub's standard runners, free for this public repository [gh-runners]) | Real Linux as root: containerd, nftables, WireGuard, btrfs and ZFS on loop devices, Docker, a Kubernetes cluster in containers [kind-action]. **Nested KVM works on x64**: GitHub documents hardware acceleration for 2 vCPU and larger Linux runners once a udev rule opens `/dev/kvm` [gh-kvm]. **On arm64 nothing documents it**, and Arm's own guide says nested virtualisation needs bare metal or very new hardware [arm-nested], so plan for no KVM there: arm64 microVM code is compiled and unit-tested only. Two nodes run as two privileged containers on one runner, each with its own containerd and agent, which is how kind builds its nodes [kind-design]; `docker kill` is the power switch |
-| **Real machines** (Q15) | NAT and firewalls between networks, a machine that really loses power, snapshot speed (nested KVM is slower), arm64 with KVM, a Cloudflare account |
+| **Real machines** (none, Q15) | NAT and firewalls between networks, a machine that really loses power, snapshot speed (nested KVM is slower), arm64 with KVM, a Cloudflare account |
+
+**Never run on real machines** (Q15). Each package takes the CI stand-in and says so in its report and its docs page:
+
+| Claim | CI stand-in | Stays unproven |
+|---|---|---|
+| Serving goes on when a node loses power (`placement`, `pgha`) | `docker kill` of a node container on one runner | A real power cut, disks that lose their last writes |
+| Nodes find each other across networks (`nodes`, `mesh`) | Network namespaces with nftables NAT and blocked UDP | Home routers, provider firewalls |
+| An arm64 node on an amd64 instance (`placement`) | Placement with fake nodes of both architectures, plus the suite on an arm64 runner | The two in one installation |
+| Sandbox resume well under a second (`snapshots`) | Ten runs with nested KVM on x64; the numbers are printed and kept | Bare metal speed, arm64 with KVM |
 
 No CI job runs as root today: every Linux test behind `KILD_TEST_CONTAINERD`, `KILD_TEST_C_CONTAINER`, `KILD_TEST_BTRFS_ROOT`, `KILD_TEST_ZFS_PARENT` and `KILD_TEST_PRJQUOTA` is skipped. The first commit of `nodes` adds that job, because everything after it depends on it.
 
@@ -95,11 +116,11 @@ The owner's machine runs about three agents at once. A wave starts when the one 
 | 5 | `index` | The component index: browse, install, update, revoke | Q9 |
 | 5 | `wasm4` | `f/wasm` W4: language presets and compiling from the editor | `wasm2` |
 | 5 | `pgupgrade` | Guided Postgres major upgrades with a check and an undo | `pitr` |
-| 6 | `kubernetes` | `c/kubernetes` and `v/csi`: a cluster as one target | `index`; Q12 |
 | 6 | `sdks` | Component SDKs for Rust and Python | Q8 |
 | 6 | `wasm5` | `f/wasm` W5: Spin apps, a shared compile cache, WASM components | `wasm4`, `mesh` |
-| 7 | `incus` | `c/kvm`: virtual machines through Incus | `mesh`; Q13 |
-| 7 | `ecf` | `e/cf`: Cloudflare Mesh private routes | Q14 |
+| P4c | `kubernetes` | `c/kubernetes` and `v/csi`: a cluster as one target | `index`; Q12 |
+| P4c | `incus` | `c/kvm`: virtual machines through Incus | `mesh`; Q13 |
+| P4c | `ecf` | `e/cf`: Cloudflare Mesh private routes | Q14 |
 
 Exit criteria covered: two nodes and power off (`placement`), a container and a microVM by name (`mesh`, `microvm`), Postgres over two nodes (`pgha`), sandbox resume (`snapshots`), the index (`index`), arm64 (`placement`), WASM languages (`wasm4`).
 
@@ -658,7 +679,7 @@ export default defineProject({ project: "shop", environments: ["production", "st
 
 **Cite in commits.** [fc-snap] [fc-clones] [fc-uffd] [e2b-snap] [e2b-arch] [fc-restore-dev].
 
-**Exit checks.** The sandbox exit criterion on a real machine: 95 of 100 resumes under 500 ms.
+**Exit checks.** Resume is correct in every case in CI, and the times of ten runs with nested KVM are printed and kept. The target on bare metal, 95 of 100 resumes under 500 ms, stays unproven (Q15).
 
 #### `pgha`: Postgres that survives a machine (D360)
 
@@ -1128,6 +1149,6 @@ Facts to verify by the builder that needs them: whether arm64 runners have `/dev
 1. After each wave: the lead reviews the wave's commits, runs `just check`, `just build` and the size budget once through `sh scripts/heavy.sh`, and checks that `linux-root` (and `linux-kvm` from wave 3) is green.
 2. Every edge case above has a passing test or a written reason in the commit. Every settings key exists with its default. Each package's docs page is published.
 3. Decisions D350 to D370 move from Proposed to what was built, with the owner's answers. "Facts to verify" gets what no test could show.
-4. After wave 3, on rented machines (Q15): replicas on two servers keep serving when one is powered off; an arm64 node takes an arm64 project; a container and a microVM reach each other by name.
-5. After wave 4, on rented machines: Postgres fails over with three machines and the single-node label is right; a sandbox resumes well under a second.
-6. After all: the phase's exit criteria in [15-roadmap.md](15-roadmap.md) are ticked one by one with a link to the CI run or the date of the real run.
+4. After wave 3, in CI: replicas on two node containers keep serving when one is killed; a container and a microVM reach each other by name; placement picks an arm64 node for an arm64 project (fake nodes) and the suite passes on an arm64 runner.
+5. After wave 4, in CI: Postgres fails over with two databases and three voters in containers, and the single-node label is right; the resume times are printed.
+6. After all: the phase's exit criteria in [15-roadmap.md](15-roadmap.md) are ticked one by one with a link to the CI run and a note on what no real machine has shown (Q15).

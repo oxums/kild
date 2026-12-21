@@ -213,6 +213,7 @@ type Service struct {
 
 	umu     sync.RWMutex
 	urls    map[string]urlEntry // token hash → capture URL
+	uver    uint64              // bumped by every setURL, so LoadURLs can tell its read went stale
 	pending sync.Map            // project id → true: has forwards to run
 
 	rmu     sync.Mutex

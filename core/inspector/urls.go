@@ -76,12 +76,32 @@ func newToken() string {
 func tokenAD(id string) string { return KindURL + ":" + id }
 
 // LoadURLs reads every capture URL into memory (a capture never queries the system database).
+// A URL saved or deleted while it reads makes it read again, so the older list never replaces it.
 func (s *Service) LoadURLs(ctx context.Context) error {
+	for {
+		s.umu.RLock()
+		v := s.uver
+		s.umu.RUnlock()
+		m, err := s.readURLs(ctx)
+		if err != nil {
+			return err
+		}
+		s.umu.Lock()
+		if s.uver == v {
+			s.urls = m
+			s.umu.Unlock()
+			return nil
+		}
+		s.umu.Unlock()
+	}
+}
+
+func (s *Service) readURLs(ctx context.Context) (map[string]urlEntry, error) {
 	m := map[string]urlEntry{}
 	for page := (store.Page{Limit: 500}); ; {
 		list, err := s.o.Store.ListRecords(ctx, store.RecordFilter{Kind: KindURL}, page)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, rec := range list.Items {
 			var u CaptureURL
@@ -94,15 +114,13 @@ func (s *Service) LoadURLs(ctx context.Context) error {
 		}
 		page.After = list.Next
 	}
-	s.umu.Lock()
-	s.urls = m
-	s.umu.Unlock()
-	return nil
+	return m, nil
 }
 
 func (s *Service) setURL(hash string, e *urlEntry) {
 	s.umu.Lock()
 	defer s.umu.Unlock()
+	s.uver++
 	if e == nil {
 		delete(s.urls, hash)
 	} else {

@@ -1,6 +1,7 @@
 // Add the explorer's query to a dashboard as a panel (signal query): pick a
 // custom dashboard or make a new one, name the panel, and it lands under the
-// dashboard's last row in the view the explorer shows.
+// dashboard's last row in the view the explorer shows. From a saved query, the
+// panel follows it by id (D280): a new text reaches the panel too.
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type ComponentProps } from "react";
 import { createDashboard, saveDashboard, toInput, useDashboards } from "@/dashboards/queries";
@@ -40,7 +41,7 @@ export function AddToDashboard(props: ComponentProps<typeof Body>) {
   return <Body key={useOpenKey(props.open)} {...props} />;
 }
 
-function Body({ open, onClose, projectId, query, viz, title: initialTitle }: { open: boolean; onClose(): void; projectId: string; query: string; viz: Viz; title: string }) {
+function Body({ open, onClose, projectId, query, savedQuery, viz, title: initialTitle }: { open: boolean; onClose(): void; projectId: string; query: string; savedQuery?: string; viz: Viz; title: string }) {
   const qc = useQueryClient();
   const { data: list } = useDashboards(projectId);
   const custom = (list ?? []).filter((d) => !d.builtin);
@@ -53,7 +54,7 @@ function Body({ open, onClose, projectId, query, viz, title: initialTitle }: { o
     if (!title.trim()) return setError("Name the panel");
     const kind = panelKind(viz);
     const big = kind === "heatmap" || kind === "logs";
-    const panel = (y: number): Panel => ({ id: `pnl_${Math.random().toString(36).slice(2, 10)}`, title: title.trim(), kind, signal: "query", query, x: 0, y, w: big ? 12 : 6, h: big ? 4 : 3 });
+    const panel = (y: number): Panel => ({ id: `pnl_${Math.random().toString(36).slice(2, 10)}`, title: title.trim(), kind, signal: "query", query, savedQuery, x: 0, y, w: big ? 12 : 6, h: big ? 4 : 3 });
     try {
       let d;
       if (target === NEW) {
@@ -64,7 +65,7 @@ function Body({ open, onClose, projectId, query, viz, title: initialTitle }: { o
         const y = full.panels.reduce((m, p) => Math.max(m, p.y + p.h), 0);
         d = await saveDashboard(qc, full, { ...toInput(full), panels: [...full.panels, panel(y)] });
       }
-      toast({ tone: "success", title: `Added to “${d.name}”`, description: "The panel runs the same query, on the dashboard's range." });
+      toast({ tone: "success", title: `Added to “${d.name}”`, description: savedQuery ? "The panel follows the saved query: when it changes, the panel does too." : "The panel runs the same query, on the dashboard's range." });
       onClose();
     } catch (err) {
       setError(errText(err));

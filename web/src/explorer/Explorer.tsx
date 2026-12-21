@@ -1,13 +1,13 @@
 // The query explorer at the top of the Metrics page (D155): the query bar with
 // highlighting and autocomplete, range and Run, suggestion and saved-query
-// chips, the "1 series · 30s step · unit ms · live" line, the view switcher,
+// chips (saved queries live on the server: ./SavedQueries.tsx), the "1 series · 30s step · unit ms · live" line, the view switcher,
 // Add to dashboard, and the query plan. The query, range and view live in the
 // address, so a link opens the same chart. Primary actions are also on the
 // chart's context menu. The query runs by itself once typing pauses
 // (ui.query.autorun_delay) when it has no errors, and the spark button beside
 // the bar writes or changes it from plain words (D166).
 import { useQueryClient } from "@tanstack/react-query";
-import { BellPlus, Bookmark, BookmarkMinus, ChevronDown, Copy, LayoutDashboard, Link2, Play, Radio, Workflow, X } from "lucide-react";
+import { Activity, BellPlus, Bookmark, ChevronDown, Copy, Download, LayoutDashboard, LineChart, Link2, Play, Radio, Workflow } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
@@ -26,10 +26,13 @@ import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 import { queryApi, QueryError, type Diagnostic, type QueryResult } from "./api";
 import { AddToDashboard } from "./AddToDashboard";
+import { CreateMetric, LogMetricsDialog } from "./LogMetrics";
 import { LINE_KEYS, parseLines, type LineKey } from "./heat";
 import { fmtStep, parseChips, type Chip } from "./lang";
 import { isQRange, qk, QRANGES, useQlSchema, useQueryCheck, useQueryRun, type QRange } from "./queries";
 import { QueryBar } from "./QueryBar";
+import { SaveDialog, SavedRow, type SavedActions } from "./SavedQueries";
+import { importItems, LOCAL_SAVED, localChips, refreshSaved, savedApi, takeOffer, useSavedQueries, type SavedQueryView } from "./saved";
 import { ResultView, StatsRow, vizFor, vizItems, type Viz } from "./ResultView";
 
 export interface ExplorerSearch {
@@ -39,7 +42,6 @@ export interface ExplorerSearch {
 }
 
 const HISTORY = "kild.query.history";
-const SAVED = "kild.query.saved";
 const readList = <T,>(k: string): T[] => {
   try {
     const v = JSON.parse(localStorage.getItem(k) ?? "[]");
@@ -70,6 +72,7 @@ export function Explorer({
   const height = useSetting("ui.query.chart_height");
   const historyMax = useSetting("ui.query.history_max");
   const autorunMs = useSetting("ui.query.autorun_delay");
+  const searchFrom = useSetting("ui.query.saved_search_from");
   const spring = useSpring("snappy");
   const reduce = useReduce();
 
@@ -82,7 +85,11 @@ export function Explorer({
   const [adding, setAdding] = useState(false);
   const [alerting, setAlerting] = useState(false);
   const [history, setHistory] = useState<string[]>(() => readList<string>(HISTORY));
-  const [saved, setSaved] = useState<Chip[]>(() => readList<Chip>(SAVED));
+  const { data: savedList } = useSavedQueries(projectId);
+  const saved = savedList ?? [];
+  // the saved query the dialogs act on; undefined: the explorer's own query
+  const [target, setTarget] = useState<SavedQueryView>();
+  const [dialog, setDialog] = useState<"save" | "rename" | "metric" | "metrics">();
   // the URL changed under us (back, a link): show its query. A run of our own
   // (own) keeps the draft: a run while typing must not eat what was typed since.
   const [seen, setSeen] = useState(ran);
@@ -147,14 +154,48 @@ export function Explorer({
       clearTimeout(t);
     };
   }, [draft, ran, autorunMs, projectId, envId, qc]);
-  const chips = [...parseChips(chipSpec), ...saved];
-  const isSaved = saved.some((c) => c.query === ran);
-  const toggleSaved = () => {
-    const next = isSaved ? saved.filter((c) => c.query !== ran) : [...saved, { title: ran.length > 28 ? `${ran.slice(0, 26)}…` : ran, query: ran }];
-    setSaved(next);
-    localStorage.setItem(SAVED, JSON.stringify(next));
-    toast({ tone: "success", title: isSaved ? "Removed from saved queries" : "Saved", description: isSaved ? undefined : "It is a chip under the query bar now, in this browser." });
+  const chips: Chip[] = parseChips(chipSpec);
+  const savedHere = saved.find((c) => c.query === ran);
+  const titleOf = (q: string) => saved.find((c) => c.query === q)?.name ?? chips.find((c) => c.query === q)?.title;
+  // The chips this browser saved before saved queries moved to the server:
+  // offered once, and kept in the menu until imported.
+  const [local, setLocal] = useState(() => localChips());
+  const importLocal = async () => {
+    const items = importItems(local, saved);
+    try {
+      const done = items.length ? await savedApi.import(projectId, items) : { created: [], skipped: [] };
+      // the old list stays under another key, so nothing the browser held is lost
+      localStorage.setItem(`${LOCAL_SAVED}.imported`, localStorage.getItem(LOCAL_SAVED) ?? "[]");
+      localStorage.removeItem(LOCAL_SAVED);
+      setLocal([]);
+      await refreshSaved(qc, projectId);
+      const skipped = done.skipped ?? [];
+      toast({
+        tone: skipped.length ? "info" : "success",
+        title: `Imported ${done.created?.length ?? 0} saved ${done.created?.length === 1 ? "query" : "queries"}`,
+        description: skipped.length ? `Skipped ${skipped.map((x) => `“${x.query.length > 40 ? `${x.query.slice(0, 38)}…` : x.query}” (${x.why})`).join(", ")}.` : "They are private to you; right-click one to share it.",
+      });
+    } catch (err) {
+      toast({ tone: "danger", title: "Couldn't import the saved chips", description: `${errText(err)}. They are still in this browser: try again from the explorer's menu.` });
+    }
   };
+  const importRef = useRef(importLocal);
+  useEffect(() => {
+    importRef.current = importLocal;
+  });
+  useEffect(() => {
+    if (savedList && takeOffer())
+      toast({ title: "Move your saved chips to Kild?", description: "Saved queries now live on the server: on every device, shareable, and dashboards can follow them.", duration: Infinity, action: { label: "Import", onClick: () => void importRef.current() } });
+  }, [savedList]);
+  const actions: SavedActions = {
+    run: (q) => void run(q.query),
+    edit: (q) => setDraft(q.query),
+    rename: (q) => (setTarget(q), setDialog("rename")),
+    pin: (q) => (setTarget(q), setAdding(true)),
+    metric: (q) => (setTarget(q), setDialog("metric")),
+    monitor: (q) => (setTarget(q), setAlerting(true)),
+  };
+  const forRan = (f: () => void) => () => (setTarget(undefined), f());
   const copy = (text: string, what: string) => void navigator.clipboard.writeText(text).then(() => toast({ tone: "success", title: `Copied ${what}` }));
   const link = () => {
     const u = new URL(location.href);
@@ -163,12 +204,18 @@ export function Explorer({
     return u.toString();
   };
   const menu: MenuEntry[] = [
-    { kind: "item", label: "Add to dashboard…", icon: LayoutDashboard, disabled: r ? false : "Run the query first", onSelect: () => setAdding(true) },
-    { kind: "item", label: "Create alert…", icon: BellPlus, disabled: r && r.kind !== "histogram" && r.kind !== "rows" ? false : "Alerts need numbers: read one from the histogram (| p95) or roll the rows up", onSelect: () => setAlerting(true) },
+    { kind: "item", label: "Add to dashboard…", icon: LayoutDashboard, disabled: r ? false : "Run the query first", onSelect: forRan(() => setAdding(true)) },
+    { kind: "item", label: "Create alert…", icon: BellPlus, disabled: r && r.kind !== "histogram" && r.kind !== "rows" ? false : "Alerts need numbers: read one from the histogram (| p95) or roll the rows up", onSelect: forRan(() => setAlerting(true)) },
     { kind: "separator" },
     { kind: "item", label: "Copy query", icon: Copy, onSelect: () => copy(ran, "the query") },
     { kind: "item", label: "Copy link", icon: Link2, onSelect: () => copy(link(), "a link to this chart") },
-    { kind: "item", label: isSaved ? "Remove from saved" : "Save as a chip", icon: isSaved ? BookmarkMinus : Bookmark, onSelect: toggleSaved },
+    savedHere
+      ? { kind: "item", label: `Saved as “${savedHere.name}”…`, icon: Bookmark, checked: true, disabled: savedHere.canEdit ? false : "Someone else saved it; save your own copy from its menu", onSelect: () => actions.rename(savedHere) }
+      : { kind: "item", label: "Save query…", icon: Bookmark, onSelect: forRan(() => setDialog("save")) },
+    { kind: "separator" },
+    { kind: "item", label: "Create metric…", icon: Activity, disabled: /^\s*(logs|http)\b/.test(ran) ? false : "Metrics come from log lines: start the query with logs{…} or http{…}", onSelect: forRan(() => setDialog("metric")) },
+    { kind: "item", label: "Log metrics…", icon: LineChart, onSelect: () => setDialog("metrics") },
+    ...(local.length ? [{ kind: "item" as const, label: `Import ${local.length} saved ${local.length === 1 ? "chip" : "chips"} from this browser`, icon: Download, onSelect: () => void importLocal() }] : []),
     { kind: "separator" },
     { kind: "item", label: "Live", icon: Radio, checked: live, onSelect: () => setLive((l) => !l) },
     { kind: "item", label: "Query plan", icon: Workflow, checked: planOpen, onSelect: () => setPlanOpen((o) => !o) },
@@ -198,7 +245,7 @@ export function Explorer({
         </Button>
       </div>
 
-      {chips.length > 0 && (
+      {chips.length + saved.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           {chips.map((c) => (
             <button
@@ -211,7 +258,7 @@ export function Explorer({
                   { kind: "item", label: "Run", icon: Play, onSelect: () => void run(c.query) },
                   { kind: "item", label: "Edit in the bar", onSelect: () => setDraft(c.query) },
                   { kind: "item", label: "Copy query", icon: Copy, onSelect: () => copy(c.query, "the query") },
-                  ...(saved.includes(c) ? [{ kind: "separator" as const }, { kind: "item" as const, label: "Remove", icon: X, onSelect: () => (setSaved(saved.filter((x) => x !== c)), localStorage.setItem(SAVED, JSON.stringify(saved.filter((x) => x !== c)))) }] : []),
+                  { kind: "item", label: "Save query…", icon: Bookmark, onSelect: () => (setTarget(undefined), setDraft(c.query), void run(c.query), setDialog("save")) },
                 ])
               }
               className={cn(
@@ -219,10 +266,10 @@ export function Explorer({
                 c.query === ran ? "bg-fg text-bg" : "bg-surface-3 text-fg-muted shadow-[0_0_0_1px_var(--color-line)] hover:text-fg",
               )}
             >
-              {saved.includes(c) && <Bookmark size={10} className="mr-1 inline -translate-y-px" aria-hidden />}
               {c.title}
             </button>
           ))}
+          <SavedRow list={saved} current={ran} actions={actions} searchFrom={searchFrom} />
         </div>
       )}
 
@@ -283,7 +330,7 @@ export function Explorer({
           </div>
         )}
         {r && <Segmented size="sm" aria-label="View" value={viz} onChange={(v) => onSearch({ viz: v })} items={vizItems(r.kind)} showLabel="active" />}
-        <Button size="sm" icon={LayoutDashboard} onClick={() => setAdding(true)} disabled={!r}>
+        <Button size="sm" icon={LayoutDashboard} onClick={forRan(() => setAdding(true))} disabled={!r}>
           Add to dashboard
         </Button>
         <DropdownMenu align="end" entries={menu} trigger={<IconButton label="More" size="icon-sm" icon={ChevronDown} />} />
@@ -328,12 +375,32 @@ export function Explorer({
         )}
       </AnimatePresence>
 
-      <AddToDashboard open={adding} onClose={() => setAdding(false)} projectId={projectId} query={ran} viz={viz} title={chips.find((c) => c.query === ran)?.title ?? "Query"} />
+      <AddToDashboard
+        open={adding}
+        onClose={() => setAdding(false)}
+        projectId={projectId}
+        query={target?.query ?? ran}
+        savedQuery={target?.id ?? savedHere?.id}
+        viz={target ? "line" : viz}
+        title={target?.name ?? titleOf(ran) ?? "Query"}
+      />
+      <SaveDialog open={dialog === "save" || dialog === "rename"} onClose={() => setDialog(undefined)} projectId={projectId} envId={envId} range={range} query={ran} edit={dialog === "rename" ? target : undefined} />
+      <CreateMetric
+        open={dialog === "metric"}
+        onClose={() => setDialog(undefined)}
+        projectId={projectId}
+        envId={envId}
+        query={target?.query ?? ran}
+        title={target?.name ?? titleOf(ran) ?? "lines"}
+        savedQuery={target?.id ?? savedHere?.id}
+        onChart={(q) => void run(q)}
+      />
+      <LogMetricsDialog open={dialog === "metrics"} onClose={() => setDialog(undefined)} projectId={projectId} onChart={(q) => void run(q)} />
       <MonitorEditor
         open={alerting}
         projectId={projectId}
         monitor={null}
-        preset={{ ...blank("query", { environmentId: envId }), name: chips.find((c) => c.query === ran)?.title ?? "", query: ran, threshold: r?.series[0]?.points.at(-1)?.[1] ? Number((r.series[0].points.at(-1)![1] * 1.5).toPrecision(2)) : 0 }}
+        preset={{ ...blank("query", { environmentId: envId }), name: target?.name ?? titleOf(ran) ?? "", query: target?.query ?? ran, savedQuery: target?.id ?? savedHere?.id, threshold: r?.series[0]?.points.at(-1)?.[1] ? Number((r.series[0].points.at(-1)![1] * 1.5).toPrecision(2)) : 0 }}
         envs={[]}
         resources={resources}
         onClose={() => setAlerting(false)}

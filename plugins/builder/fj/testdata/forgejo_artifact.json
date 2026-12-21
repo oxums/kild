@@ -1,0 +1,11 @@
+{
+  "id": 88,
+  "name": "hello-amd64",
+  "size_in_bytes": 1000,
+  "archive_download_url": "https://forgejo.example/api/v1/repos/acme/hello/actions/artifacts/88/zip",
+  "expired": false,
+  "run_id": 412,
+  "created_at": "2026-12-20T10:02:00Z",
+  "updated_at": "2026-12-20T10:02:00Z",
+  "expires_at": "2027-03-20T10:02:00Z"
+}

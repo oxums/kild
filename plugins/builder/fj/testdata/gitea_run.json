@@ -1,0 +1,16 @@
+{
+  "id": 77,
+  "url": "https://gitea.example/api/v1/repos/acme/hello/actions/runs/77",
+  "html_url": "https://gitea.example/acme/hello/actions/runs/5",
+  "display_title": "Build the server",
+  "path": "build.yml@refs/heads/main",
+  "event": "push",
+  "run_attempt": 1,
+  "run_number": 5,
+  "head_sha": "0000000000000000000000000000000000000000",
+  "head_branch": "main",
+  "status": "completed",
+  "conclusion": "success",
+  "started_at": "2026-12-20T10:00:05Z",
+  "completed_at": "2026-12-20T10:03:00Z"
+}

@@ -15,6 +15,8 @@ func TestParse(t *testing.T) {
 		{"[kild:healthcheck:240/300]Waiting", "healthcheck:240/300", "Waiting"},
 		{"[kild:healthcheck]Waiting", "healthcheck", "Waiting"},
 		{"[kild:killed]  two spaces", "killed", " two spaces"},
+		{"[kild:ci] pipeline #4 · running · https://g/p/4", "ci", "pipeline #4 · running · https://g/p/4"},
+		{"[kild:ci:x]y", "", "[kild:ci:x]y"},
 		// Not markers: kept as they are.
 		{"[kild:magenta]x", "", "[kild:magenta]x"},
 		{"[kild:estimated_wait]x", "", "[kild:estimated_wait]x"},
@@ -33,6 +35,9 @@ func TestParse(t *testing.T) {
 }
 
 func TestWriters(t *testing.T) {
+	if got := CI("job build of pipeline #4", "running", "https://g/p/4", "https://g/j/9"); got != "[kild:ci]job build of pipeline #4 · running · https://g/p/4 · https://g/j/9" {
+		t.Errorf("CI = %q", got)
+	}
 	if got := Step("[kild:red]x"); got != "[kild:red]x" {
 		t.Errorf("double mark: %q", got)
 	}

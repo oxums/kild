@@ -9,6 +9,7 @@
 //	[kild:healthcheck:300]          yellow, a bar of the 300 s left, hidden by the next line
 //	[kild:healthcheck:240/300]      the same, 240 s left of a 300 s budget
 //	[kild:killed]                   dark red with a skull
+//	[kild:ci]                       a CI run a builder waits for (b/gl, b/fj): "label · status · run URL[ · job URL]"
 //
 // Like GitHub Actions' ::workflow commands:: and TeamCity's ##teamcity[…]
 // service messages, a marker only counts at the start of the line.
@@ -50,7 +51,7 @@ func Parse(line string) (marker, text string) {
 func valid(m string) bool {
 	name, arg, hasArg := strings.Cut(m, ":")
 	switch name {
-	case "step", "killed":
+	case "step", "killed", "ci":
 		return !hasArg
 	case "estimated_wait":
 		return hasArg && seconds(arg)
@@ -88,6 +89,16 @@ func secs(d time.Duration) string {
 
 // Step marks a line that starts a step (stopwatch until the next line).
 func Step(line string) string { return mark("step", line) }
+
+// CI marks a line naming the CI run a build waits for: the deployment page
+// shows it as a card with the run's links (web/src/forgebuild).
+func CI(label, status, runURL, jobURL string) string {
+	line := label + " · " + status + " · " + runURL
+	if jobURL != "" {
+		line += " · " + jobURL
+	}
+	return mark("ci", line)
+}
 
 // Killed marks a line that reports a process killed or crashed.
 func Killed(line string) string { return mark("killed", line) }

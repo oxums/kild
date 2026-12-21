@@ -495,12 +495,7 @@ type importFlags struct {
 // masterFrom reads the master key from --recovery-key-file, --recovery-code or KILD_MASTER_KEY.
 func masterFrom(in importFlags) ([]byte, error) {
 	parse := func(v, where string) ([]byte, error) {
-		k, _, _, err := secrets.LoadMasterKey("", func(name string) string {
-			if name == secrets.EnvMasterKey {
-				return v
-			}
-			return ""
-		})
+		k, err := secrets.ParseKey(v)
 		if err != nil {
 			return nil, &cliError{What: "The recovery key in " + where + " is not valid", Why: "It must be the 13 groups of 4 characters from the recovery key file, or base64 of 32 bytes.",
 				Fix: "Copy it again from kild-recovery-key-<id>.txt (dashes and case do not matter).", Code: "bad_recovery_key", err: err}

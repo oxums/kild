@@ -67,6 +67,10 @@ func wrapErr(where string, err error) error {
 	return nil
 }
 
+// ParseKey reads a key someone typed or saved. Unlike LoadMasterKey it never falls back to other
+// sources and never makes a new key.
+func ParseKey(v string) ([]byte, error) { return parseKey([]byte(v)) }
+
 func parseKey(raw []byte) ([]byte, error) {
 	s := strings.TrimSpace(string(raw))
 	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding, base64.RawStdEncoding, base64.RawURLEncoding} {

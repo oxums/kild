@@ -53,6 +53,18 @@ func TestMasterFromRecoveryKey(t *testing.T) {
 	if _, err := masterFrom(importFlags{code: "not-a-code"}); !errors.As(err, &ce) || ce.Code != "bad_recovery_key" {
 		t.Fatalf("bad code: %v", err)
 	}
+	// Regression: an unreadable recovery file made a new random key, wrote it to
+	// ./keys/master.key and returned it as if it had come from the file.
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("wrong.txt", []byte("Saved at: today\n\nnot a key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if k, err := masterFrom(importFlags{keyFile: "wrong.txt"}); k != nil || !errors.As(err, &ce) || ce.Code != "bad_recovery_key" {
+		t.Fatalf("wrong recovery file: key returned %v, err %v", k != nil, err)
+	}
+	if _, err := os.Stat("keys"); err == nil {
+		t.Fatal("a key file was written to the current folder")
+	}
 }
 
 func TestDownloadResumesAndChecks(t *testing.T) {

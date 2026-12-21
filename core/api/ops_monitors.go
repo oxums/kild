@@ -343,6 +343,7 @@ func (s *Server) registerMonitors() {
 			}
 			return out, nil
 		})
+	s.registerProbes() // external probes (ops_probe.go, D285)
 }
 
 // auditObs records a dangerous observability action (deleting, muting alerts).

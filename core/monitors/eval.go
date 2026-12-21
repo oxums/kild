@@ -2,18 +2,13 @@ package monitors
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
-	"io"
 	"math"
-	"net"
-	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
@@ -75,7 +70,13 @@ func (s *Service) Run(ctx context.Context) {
 			now := time.Now()
 			for _, m := range mons {
 				mu.Lock()
-				due := m.Enabled && now.Sub(last[m.ID]) >= s.interval(m)
+				iv := s.interval(m)
+				l, seen := last[m.ID]
+				if !seen { // a stable offset per monitor, so a restart does not run every check at once
+					l = firstDue(m.ID, now, iv, setJitter.Get(s.Config, config.Instance))
+					last[m.ID] = l
+				}
+				due := m.Enabled && now.Sub(l) >= iv
 				if due {
 					last[m.ID] = now
 				}
@@ -447,69 +448,6 @@ func reduce(series []*telemetryv1.Series, agg, across, op string) (float64, stri
 		worst.labels = ""
 	}
 	return worst.v, worst.labels, true
-}
-
-// uptimeClient refuses loopback and link-local destinations unless allowed,
-// checked at connect time so DNS cannot point a name at them afterwards.
-func (s *Service) uptimeClient(timeout time.Duration) *http.Client {
-	allowLocal := setUptimeLocal.Get(s.Config, config.Instance)
-	d := &net.Dialer{Timeout: timeout, Control: func(_, address string, _ syscall.RawConn) error {
-		host, _, _ := net.SplitHostPort(address)
-		ip := net.ParseIP(host)
-		if !allowLocal && ip != nil && (ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsMulticast()) {
-			return fmt.Errorf("%s is a local address; uptime checks of local addresses are off (setting monitors.uptime.allow_local)", ip)
-		}
-		return nil
-	}}
-	tr := &http.Transport{DialContext: d.DialContext, TLSHandshakeTimeout: timeout, ResponseHeaderTimeout: timeout,
-		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DisableKeepAlives: true}
-	return &http.Client{Transport: tr, Timeout: timeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 5 {
-			return errors.New("more than 5 redirects")
-		}
-		return nil
-	}}
-}
-
-func (s *Service) uptime(ctx context.Context, m *Monitor) (CheckResult, error) {
-	timeout := setUptimeTimeout.Get(s.Config, config.Instance)
-	if m.TimeoutMs > 0 {
-		timeout = time.Duration(m.TimeoutMs) * time.Millisecond
-	}
-	req, err := http.NewRequestWithContext(ctx, m.Method, m.URL, nil)
-	if err != nil {
-		return CheckResult{}, err
-	}
-	req.Header.Set("User-Agent", "kild-uptime")
-	start := time.Now()
-	res, err := s.uptimeClient(timeout).Do(req)
-	elapsed := time.Since(start)
-	ms := float64(elapsed.Milliseconds())
-	up := 0.0
-	defer func() { s.uptimePoint(m, up, ms) }()
-	if err != nil {
-		return CheckResult{Breach: true, Value: -1, HasValue: true, Message: fmt.Sprintf("%s %s failed after %s: %v", m.Method, m.URL, elapsed.Round(time.Millisecond), err)}, nil
-	}
-	defer func() { _ = res.Body.Close() }() // read side
-	ranges, _ := parseStatus(m.ExpectStatus)
-	okStatus := false
-	for _, r := range ranges {
-		okStatus = okStatus || (res.StatusCode >= r[0] && res.StatusCode <= r[1])
-	}
-	if !okStatus {
-		return CheckResult{Breach: true, Value: ms, HasValue: true, Message: fmt.Sprintf("%s answered %s in %s; expected %s.", m.URL, res.Status, elapsed.Round(time.Millisecond), m.ExpectStatus)}, nil
-	}
-	if m.Keyword != "" {
-		body, _ := io.ReadAll(io.LimitReader(res.Body, int64(setUptimeBody.Get(s.Config, config.Instance))))
-		if !strings.Contains(string(body), m.Keyword) {
-			return CheckResult{Breach: true, Value: ms, HasValue: true, Message: fmt.Sprintf("%s answered %s but the body does not contain %q.", m.URL, res.Status, m.Keyword)}, nil
-		}
-	}
-	if m.Threshold > 0 && ms > m.Threshold {
-		return CheckResult{Breach: true, Value: ms, HasValue: true, Message: fmt.Sprintf("%s answered %s in %s, slower than %sms.", m.URL, res.Status, elapsed.Round(time.Millisecond), fmtNum(m.Threshold))}, nil
-	}
-	up = 1
-	return CheckResult{Value: ms, HasValue: true, Message: fmt.Sprintf("%s answered %s in %s.", m.URL, res.Status, elapsed.Round(time.Millisecond))}, nil
 }
 
 // uptimePoint stores an uptime result as metrics, so dashboards can chart it.

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{.Lang}}" data-theme="{{.Opt.Theme}}" data-motion="{{.Opt.Motion}}" data-refresh="{{.Opt.Refresh}}" data-zone="{{.ZoneName}}" data-weight="{{printf "%g" .Opt.Weight}}">
+<html lang="{{.Lang}}"{{if .Opt.CopyStale}} data-stale="{{.Opt.CopyStale}}"{{end}} data-theme="{{.Opt.Theme}}" data-motion="{{.Opt.Motion}}" data-refresh="{{.Opt.Refresh}}" data-zone="{{.ZoneName}}" data-weight="{{printf "%g" .Opt.Weight}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -14,8 +14,8 @@
 <meta name="theme-color" content="#0f0f10" media="(prefers-color-scheme: dark)">
 <link rel="icon" id="favicon" href="{{.Favicon}}">
 <link rel="preload" href="{{.FontURL}}" as="font" type="font/woff2" crossorigin>
-<link rel="alternate" type="application/json" href="?format=json" title="JSON">
-<link rel="alternate" type="application/atom+xml" href="?format=atom" title="{{.Title}} updates">
+<link rel="alternate" type="application/json" href="{{.Opt.JSONURL}}" title="JSON">
+<link rel="alternate" type="application/atom+xml" href="{{.Opt.FeedURL}}" title="{{.Title}} updates">
 {{if .Opt.Refresh}}<noscript><meta http-equiv="refresh" content="{{.Opt.Refresh}}"></noscript>{{end}}
 <style>{{.CSS}}</style>
 <style>{{.VarsCSS}}</style>
@@ -43,10 +43,16 @@
 </div></header>
 <div id="sub" class="pop" popover>
 <h2 class="popt">Get updates</h2>
-<p class="pops">No account needed. Each incident update is a new entry.</p>
-<label class="field"><span>Atom feed</span><span class="cp"><input readonly value="{{.Opt.Path}}?format=atom" data-abs aria-label="Atom feed address"><button type="button" class="copy" aria-label="Copy the Atom feed address">Copy</button></span></label>
-<label class="field"><span>Slack, in any channel</span><span class="cp"><input readonly value="/feed subscribe {{.Opt.Path}}?format=atom" data-abs="/feed subscribe " aria-label="Slack command"><button type="button" class="copy" aria-label="Copy the Slack command">Copy</button></span></label>
-<label class="field"><span>JSON, for scripts</span><span class="cp"><input readonly value="{{.Opt.Path}}?format=json" data-abs aria-label="JSON address"><button type="button" class="copy" aria-label="Copy the JSON address">Copy</button></span></label>
+<p class="pops">{{if .SubForm}}Every incident update, by email{{if .Opt.SubWebhook}} or webhook{{end}}. No account needed.{{else}}No account needed. Each incident update is a new entry.{{end}}</p>
+{{if .SubForm}}<form class="subf" method="post" action="{{.Opt.SubscribeURL}}">
+<label class="field"><span>{{if .Opt.SubEmail}}Email{{else}}Email, to confirm the webhook{{end}}</span><span class="cp"><input type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="you@example.com" aria-label="Your email address"><button class="copy">Subscribe</button></span></label>
+{{if .Opt.SubWebhook}}{{if .Opt.SubEmail}}<details class="whk"><summary>Or post to a webhook</summary>{{end}}<label class="field"><span>Webhook URL</span><input class="url" type="url" name="webhook"{{if not .Opt.SubEmail}} required{{end}} maxlength="2048" placeholder="https://example.com/hooks/status" aria-label="Webhook URL"></label>{{if .Opt.SubEmail}}</details>{{end}}{{end}}
+<input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+<p class="pops fine">One email to confirm, then one per update. Every email has a one-click unsubscribe.</p>
+</form>{{end}}
+<label class="field"><span>Atom feed</span><span class="cp"><input readonly value="{{.Opt.FeedURL}}" data-abs aria-label="Atom feed address"><button type="button" class="copy" aria-label="Copy the Atom feed address">Copy</button></span></label>
+<label class="field"><span>Slack, in any channel</span><span class="cp"><input readonly value="/feed subscribe {{.Opt.FeedURL}}" data-abs="/feed subscribe " aria-label="Slack command"><button type="button" class="copy" aria-label="Copy the Slack command">Copy</button></span></label>
+<label class="field"><span>JSON, for scripts</span><span class="cp"><input readonly value="{{.Opt.JSONURL}}" data-abs aria-label="JSON address"><button type="button" class="copy" aria-label="Copy the JSON address">Copy</button></span></label>
 </div>
 {{if .StaleTxt}}<p class="col stale" role="note">{{.StaleTxt}}</p>{{end}}
 <main class="col" id="main">
@@ -98,7 +104,7 @@
 <span id="zone">Times in {{.ZoneName}}</span>
 <span class="grow"></span>
 {{if eq .Opt.Theme "auto"}}<div class="theme" role="group" aria-label="Theme"><span class="thumb" aria-hidden="true"></span><button type="button" data-t="auto" aria-pressed="true">Auto</button><button type="button" data-t="light" aria-pressed="false">Light</button><button type="button" data-t="dark" aria-pressed="false">Dark</button></div>{{end}}
-<nav class="links" aria-label="Formats"><a href="?format=json">JSON</a>{{if .Opt.PoweredBy}}<a href="https://github.com/lu2000luk/kild" rel="noopener">Powered by Kild</a>{{end}}</nav>
+<nav class="links" aria-label="Formats"><a href="{{.Opt.JSONURL}}">JSON</a>{{if .Opt.PoweredBy}}<a href="https://github.com/lu2000luk/kild" rel="noopener">Powered by Kild</a>{{end}}</nav>
 </footer>
 <p id="live" class="vh" role="status" aria-live="polite" aria-atomic="true"></p>
 <div id="tip" class="tip" aria-hidden="true"></div>

@@ -91,27 +91,36 @@ Validates (the query must parse, the URL must be http or https) and starts evalu
 |---|---|---|---|
 | `across` | `"each" \| "sum" \| "avg"` |  | metric: each fires when any series breaches (replicas, services); sum and avg combine the series first. Default each. |
 | `aggregate` | `"avg" \| "max" \| "min" \| "sum" \| "last"` |  | metric: how each series is reduced over the window. Default avg. |
+| `checkType` | `"http" \| "tcp" \| "dns" \| "cert" \| ""` |  | uptime: http (default), tcp, dns or cert. tcp, dns and cert need flags.uptime. |
 | `createdAt` | `string (date-time)` | yes |  |
 | `createdBy` | `string` |  |  |
 | `cron` | `CronSpec` |  | cron: what to watch and which problems alert (core/cronmon). |
 | `enabled` | `boolean` |  | Default true. Off: not evaluated (state paused). |
 | `environmentId` | `string` |  | Only this environment's data. Empty: every environment of the project. |
+| `expect` | `string` |  | uptime tcp: text the reply must contain; without it, a port that accepts and stays silent is up. dns: a value the answer must hold (TXT: contain). |
 | `expectStatus` | `string` |  | uptime: accepted status codes, e.g. 200-399 (default) or 200,204. |
+| `expiresWithinDays` | `integer (int64)` |  | uptime cert: down when the certificate expires within this many days. 0: monitors.cert.expires_within. |
 | `forSeconds` | `integer (int64)` |  | The condition must hold this long before the alert fires (pending until then). |
+| `host` | `string` |  | uptime tcp and cert: the host to connect to. dns: the name to look up. |
 | `id` | `string` | yes |  |
 | `intervalSeconds` | `integer (int64)` |  | How often to evaluate. 0: monitors.default_interval. |
 | `keepFiringForSeconds` | `integer (int64)` |  | Once firing, keep firing this long after the condition clears (stops flapping). |
 | `keyword` | `string` |  | uptime: text the response body must contain. |
-| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
+| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
 | `method` | `"GET" \| "HEAD" \| "POST"` |  | uptime: default GET. |
 | `name` | `string` | yes |  |
 | `notify` | `boolean` |  | Default true. Send notifications on firing and resolving (the activity feed always records them). |
 | `op` | `">" \| ">=" \| "<" \| "<=" \| "==" \| "!="` |  | Comparison with the threshold. Default >. |
+| `port` | `integer (int64)` |  | uptime tcp: required. cert: default 443. |
 | `projectId` | `string` | yes |  |
 | `query` | `string` |  | query: a telemetry query, like http{service=api} rollup histogram(total_duration) \| p95 or ((http{http_status>=500} rollup count) / (http rollup count)) \| to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
+| `record` | `"A" \| "AAAA" \| "CNAME" \| "MX" \| "NS" \| "TXT" \| ""` |  | uptime dns: the record type, default A. |
 | `recoverThreshold` | `number (double)` |  | Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold. |
 | `repeatSeconds` | `integer (int64)` |  | Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never. |
+| `resolver` | `string` |  | uptime dns: a resolver's address (1.1.1.1 or 1.1.1.1:53). Empty: the system's. |
+| `retries` | `integer (int64)` |  | uptime: attempts after a failure before it counts as down. Omitted: monitors.uptime.retries. |
 | `savedQuery` | `string` |  | query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor. |
+| `send` | `string` |  | uptime tcp: bytes to send once connected (\n, \r, \t and \xNN are escapes). |
 | `serviceId` | `string` |  | Only this service's data (resource id). Empty: the whole project. |
 | `severity` | `"critical" \| "warning" \| "info"` |  | Default warning. |
 | `signal` | `"metrics" \| "logs"` |  | absence: which data must keep arriving. Default metrics. |
@@ -132,27 +141,36 @@ Validates (the query must parse, the URL must be http or https) and starts evalu
 |---|---|---|---|
 | `across` | `"each" \| "sum" \| "avg"` |  | metric: each fires when any series breaches (replicas, services); sum and avg combine the series first. Default each. |
 | `aggregate` | `"avg" \| "max" \| "min" \| "sum" \| "last"` |  | metric: how each series is reduced over the window. Default avg. |
+| `checkType` | `"http" \| "tcp" \| "dns" \| "cert" \| ""` |  | uptime: http (default), tcp, dns or cert. tcp, dns and cert need flags.uptime. |
 | `createdAt` | `string (date-time)` | yes |  |
 | `createdBy` | `string` |  |  |
 | `cron` | `CronSpec` |  | cron: what to watch and which problems alert (core/cronmon). |
 | `enabled` | `boolean` |  | Default true. Off: not evaluated (state paused). |
 | `environmentId` | `string` |  | Only this environment's data. Empty: every environment of the project. |
+| `expect` | `string` |  | uptime tcp: text the reply must contain; without it, a port that accepts and stays silent is up. dns: a value the answer must hold (TXT: contain). |
 | `expectStatus` | `string` |  | uptime: accepted status codes, e.g. 200-399 (default) or 200,204. |
+| `expiresWithinDays` | `integer (int64)` |  | uptime cert: down when the certificate expires within this many days. 0: monitors.cert.expires_within. |
 | `forSeconds` | `integer (int64)` |  | The condition must hold this long before the alert fires (pending until then). |
+| `host` | `string` |  | uptime tcp and cert: the host to connect to. dns: the name to look up. |
 | `id` | `string` | yes |  |
 | `intervalSeconds` | `integer (int64)` |  | How often to evaluate. 0: monitors.default_interval. |
 | `keepFiringForSeconds` | `integer (int64)` |  | Once firing, keep firing this long after the condition clears (stops flapping). |
 | `keyword` | `string` |  | uptime: text the response body must contain. |
-| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
+| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
 | `method` | `"GET" \| "HEAD" \| "POST"` |  | uptime: default GET. |
 | `name` | `string` | yes |  |
 | `notify` | `boolean` |  | Default true. Send notifications on firing and resolving (the activity feed always records them). |
 | `op` | `">" \| ">=" \| "<" \| "<=" \| "==" \| "!="` |  | Comparison with the threshold. Default >. |
+| `port` | `integer (int64)` |  | uptime tcp: required. cert: default 443. |
 | `projectId` | `string` | yes |  |
 | `query` | `string` |  | query: a telemetry query, like http{service=api} rollup histogram(total_duration) \| p95 or ((http{http_status>=500} rollup count) / (http rollup count)) \| to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
+| `record` | `"A" \| "AAAA" \| "CNAME" \| "MX" \| "NS" \| "TXT" \| ""` |  | uptime dns: the record type, default A. |
 | `recoverThreshold` | `number (double)` |  | Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold. |
 | `repeatSeconds` | `integer (int64)` |  | Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never. |
+| `resolver` | `string` |  | uptime dns: a resolver's address (1.1.1.1 or 1.1.1.1:53). Empty: the system's. |
+| `retries` | `integer (int64)` |  | uptime: attempts after a failure before it counts as down. Omitted: monitors.uptime.retries. |
 | `savedQuery` | `string` |  | query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor. |
+| `send` | `string` |  | uptime tcp: bytes to send once connected (\n, \r, \t and \xNN are escapes). |
 | `serviceId` | `string` |  | Only this service's data (resource id). Empty: the whole project. |
 | `severity` | `"critical" \| "warning" \| "info"` |  | Default warning. |
 | `signal` | `"metrics" \| "logs"` |  | absence: which data must keep arriving. Default metrics. |
@@ -210,27 +228,36 @@ Operation id `get-monitor` · token or session
 |---|---|---|---|
 | `across` | `"each" \| "sum" \| "avg"` |  | metric: each fires when any series breaches (replicas, services); sum and avg combine the series first. Default each. |
 | `aggregate` | `"avg" \| "max" \| "min" \| "sum" \| "last"` |  | metric: how each series is reduced over the window. Default avg. |
+| `checkType` | `"http" \| "tcp" \| "dns" \| "cert" \| ""` |  | uptime: http (default), tcp, dns or cert. tcp, dns and cert need flags.uptime. |
 | `createdAt` | `string (date-time)` | yes |  |
 | `createdBy` | `string` |  |  |
 | `cron` | `CronSpec` |  | cron: what to watch and which problems alert (core/cronmon). |
 | `enabled` | `boolean` |  | Default true. Off: not evaluated (state paused). |
 | `environmentId` | `string` |  | Only this environment's data. Empty: every environment of the project. |
+| `expect` | `string` |  | uptime tcp: text the reply must contain; without it, a port that accepts and stays silent is up. dns: a value the answer must hold (TXT: contain). |
 | `expectStatus` | `string` |  | uptime: accepted status codes, e.g. 200-399 (default) or 200,204. |
+| `expiresWithinDays` | `integer (int64)` |  | uptime cert: down when the certificate expires within this many days. 0: monitors.cert.expires_within. |
 | `forSeconds` | `integer (int64)` |  | The condition must hold this long before the alert fires (pending until then). |
+| `host` | `string` |  | uptime tcp and cert: the host to connect to. dns: the name to look up. |
 | `id` | `string` | yes |  |
 | `intervalSeconds` | `integer (int64)` |  | How often to evaluate. 0: monitors.default_interval. |
 | `keepFiringForSeconds` | `integer (int64)` |  | Once firing, keep firing this long after the condition clears (stops flapping). |
 | `keyword` | `string` |  | uptime: text the response body must contain. |
-| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
+| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
 | `method` | `"GET" \| "HEAD" \| "POST"` |  | uptime: default GET. |
 | `name` | `string` | yes |  |
 | `notify` | `boolean` |  | Default true. Send notifications on firing and resolving (the activity feed always records them). |
 | `op` | `">" \| ">=" \| "<" \| "<=" \| "==" \| "!="` |  | Comparison with the threshold. Default >. |
+| `port` | `integer (int64)` |  | uptime tcp: required. cert: default 443. |
 | `projectId` | `string` | yes |  |
 | `query` | `string` |  | query: a telemetry query, like http{service=api} rollup histogram(total_duration) \| p95 or ((http{http_status>=500} rollup count) / (http rollup count)) \| to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
+| `record` | `"A" \| "AAAA" \| "CNAME" \| "MX" \| "NS" \| "TXT" \| ""` |  | uptime dns: the record type, default A. |
 | `recoverThreshold` | `number (double)` |  | Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold. |
 | `repeatSeconds` | `integer (int64)` |  | Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never. |
+| `resolver` | `string` |  | uptime dns: a resolver's address (1.1.1.1 or 1.1.1.1:53). Empty: the system's. |
+| `retries` | `integer (int64)` |  | uptime: attempts after a failure before it counts as down. Omitted: monitors.uptime.retries. |
 | `savedQuery` | `string` |  | query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor. |
+| `send` | `string` |  | uptime tcp: bytes to send once connected (\n, \r, \t and \xNN are escapes). |
 | `serviceId` | `string` |  | Only this service's data (resource id). Empty: the whole project. |
 | `severity` | `"critical" \| "warning" \| "info"` |  | Default warning. |
 | `signal` | `"metrics" \| "logs"` |  | absence: which data must keep arriving. Default metrics. |
@@ -268,27 +295,36 @@ Replaces its settings. Changing the kind, query or URL resets the alert state; o
 |---|---|---|---|
 | `across` | `"each" \| "sum" \| "avg"` |  | metric: each fires when any series breaches (replicas, services); sum and avg combine the series first. Default each. |
 | `aggregate` | `"avg" \| "max" \| "min" \| "sum" \| "last"` |  | metric: how each series is reduced over the window. Default avg. |
+| `checkType` | `"http" \| "tcp" \| "dns" \| "cert" \| ""` |  | uptime: http (default), tcp, dns or cert. tcp, dns and cert need flags.uptime. |
 | `createdAt` | `string (date-time)` | yes |  |
 | `createdBy` | `string` |  |  |
 | `cron` | `CronSpec` |  | cron: what to watch and which problems alert (core/cronmon). |
 | `enabled` | `boolean` |  | Default true. Off: not evaluated (state paused). |
 | `environmentId` | `string` |  | Only this environment's data. Empty: every environment of the project. |
+| `expect` | `string` |  | uptime tcp: text the reply must contain; without it, a port that accepts and stays silent is up. dns: a value the answer must hold (TXT: contain). |
 | `expectStatus` | `string` |  | uptime: accepted status codes, e.g. 200-399 (default) or 200,204. |
+| `expiresWithinDays` | `integer (int64)` |  | uptime cert: down when the certificate expires within this many days. 0: monitors.cert.expires_within. |
 | `forSeconds` | `integer (int64)` |  | The condition must hold this long before the alert fires (pending until then). |
+| `host` | `string` |  | uptime tcp and cert: the host to connect to. dns: the name to look up. |
 | `id` | `string` | yes |  |
 | `intervalSeconds` | `integer (int64)` |  | How often to evaluate. 0: monitors.default_interval. |
 | `keepFiringForSeconds` | `integer (int64)` |  | Once firing, keep firing this long after the condition clears (stops flapping). |
 | `keyword` | `string` |  | uptime: text the response body must contain. |
-| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
+| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
 | `method` | `"GET" \| "HEAD" \| "POST"` |  | uptime: default GET. |
 | `name` | `string` | yes |  |
 | `notify` | `boolean` |  | Default true. Send notifications on firing and resolving (the activity feed always records them). |
 | `op` | `">" \| ">=" \| "<" \| "<=" \| "==" \| "!="` |  | Comparison with the threshold. Default >. |
+| `port` | `integer (int64)` |  | uptime tcp: required. cert: default 443. |
 | `projectId` | `string` | yes |  |
 | `query` | `string` |  | query: a telemetry query, like http{service=api} rollup histogram(total_duration) \| p95 or ((http{http_status>=500} rollup count) / (http rollup count)) \| to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
+| `record` | `"A" \| "AAAA" \| "CNAME" \| "MX" \| "NS" \| "TXT" \| ""` |  | uptime dns: the record type, default A. |
 | `recoverThreshold` | `number (double)` |  | Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold. |
 | `repeatSeconds` | `integer (int64)` |  | Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never. |
+| `resolver` | `string` |  | uptime dns: a resolver's address (1.1.1.1 or 1.1.1.1:53). Empty: the system's. |
+| `retries` | `integer (int64)` |  | uptime: attempts after a failure before it counts as down. Omitted: monitors.uptime.retries. |
 | `savedQuery` | `string` |  | query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor. |
+| `send` | `string` |  | uptime tcp: bytes to send once connected (\n, \r, \t and \xNN are escapes). |
 | `serviceId` | `string` |  | Only this service's data (resource id). Empty: the whole project. |
 | `severity` | `"critical" \| "warning" \| "info"` |  | Default warning. |
 | `signal` | `"metrics" \| "logs"` |  | absence: which data must keep arriving. Default metrics. |
@@ -309,27 +345,36 @@ Replaces its settings. Changing the kind, query or URL resets the alert state; o
 |---|---|---|---|
 | `across` | `"each" \| "sum" \| "avg"` |  | metric: each fires when any series breaches (replicas, services); sum and avg combine the series first. Default each. |
 | `aggregate` | `"avg" \| "max" \| "min" \| "sum" \| "last"` |  | metric: how each series is reduced over the window. Default avg. |
+| `checkType` | `"http" \| "tcp" \| "dns" \| "cert" \| ""` |  | uptime: http (default), tcp, dns or cert. tcp, dns and cert need flags.uptime. |
 | `createdAt` | `string (date-time)` | yes |  |
 | `createdBy` | `string` |  |  |
 | `cron` | `CronSpec` |  | cron: what to watch and which problems alert (core/cronmon). |
 | `enabled` | `boolean` |  | Default true. Off: not evaluated (state paused). |
 | `environmentId` | `string` |  | Only this environment's data. Empty: every environment of the project. |
+| `expect` | `string` |  | uptime tcp: text the reply must contain; without it, a port that accepts and stays silent is up. dns: a value the answer must hold (TXT: contain). |
 | `expectStatus` | `string` |  | uptime: accepted status codes, e.g. 200-399 (default) or 200,204. |
+| `expiresWithinDays` | `integer (int64)` |  | uptime cert: down when the certificate expires within this many days. 0: monitors.cert.expires_within. |
 | `forSeconds` | `integer (int64)` |  | The condition must hold this long before the alert fires (pending until then). |
+| `host` | `string` |  | uptime tcp and cert: the host to connect to. dns: the name to look up. |
 | `id` | `string` | yes |  |
 | `intervalSeconds` | `integer (int64)` |  | How often to evaluate. 0: monitors.default_interval. |
 | `keepFiringForSeconds` | `integer (int64)` |  | Once firing, keep firing this long after the condition clears (stops flapping). |
 | `keyword` | `string` |  | uptime: text the response body must contain. |
-| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
+| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
 | `method` | `"GET" \| "HEAD" \| "POST"` |  | uptime: default GET. |
 | `name` | `string` | yes |  |
 | `notify` | `boolean` |  | Default true. Send notifications on firing and resolving (the activity feed always records them). |
 | `op` | `">" \| ">=" \| "<" \| "<=" \| "==" \| "!="` |  | Comparison with the threshold. Default >. |
+| `port` | `integer (int64)` |  | uptime tcp: required. cert: default 443. |
 | `projectId` | `string` | yes |  |
 | `query` | `string` |  | query: a telemetry query, like http{service=api} rollup histogram(total_duration) \| p95 or ((http{http_status>=500} rollup count) / (http rollup count)) \| to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
+| `record` | `"A" \| "AAAA" \| "CNAME" \| "MX" \| "NS" \| "TXT" \| ""` |  | uptime dns: the record type, default A. |
 | `recoverThreshold` | `number (double)` |  | Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold. |
 | `repeatSeconds` | `integer (int64)` |  | Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never. |
+| `resolver` | `string` |  | uptime dns: a resolver's address (1.1.1.1 or 1.1.1.1:53). Empty: the system's. |
+| `retries` | `integer (int64)` |  | uptime: attempts after a failure before it counts as down. Omitted: monitors.uptime.retries. |
 | `savedQuery` | `string` |  | query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor. |
+| `send` | `string` |  | uptime tcp: bytes to send once connected (\n, \r, \t and \xNN are escapes). |
 | `serviceId` | `string` |  | Only this service's data (resource id). Empty: the whole project. |
 | `severity` | `"critical" \| "warning" \| "info"` |  | Default warning. |
 | `signal` | `"metrics" \| "logs"` |  | absence: which data must keep arriving. Default metrics. |
@@ -590,27 +635,36 @@ Evaluates an unsaved monitor once and says what it saw and whether it would fire
 |---|---|---|---|
 | `across` | `"each" \| "sum" \| "avg"` |  | metric: each fires when any series breaches (replicas, services); sum and avg combine the series first. Default each. |
 | `aggregate` | `"avg" \| "max" \| "min" \| "sum" \| "last"` |  | metric: how each series is reduced over the window. Default avg. |
+| `checkType` | `"http" \| "tcp" \| "dns" \| "cert" \| ""` |  | uptime: http (default), tcp, dns or cert. tcp, dns and cert need flags.uptime. |
 | `createdAt` | `string (date-time)` | yes |  |
 | `createdBy` | `string` |  |  |
 | `cron` | `CronSpec` |  | cron: what to watch and which problems alert (core/cronmon). |
 | `enabled` | `boolean` |  | Default true. Off: not evaluated (state paused). |
 | `environmentId` | `string` |  | Only this environment's data. Empty: every environment of the project. |
+| `expect` | `string` |  | uptime tcp: text the reply must contain; without it, a port that accepts and stays silent is up. dns: a value the answer must hold (TXT: contain). |
 | `expectStatus` | `string` |  | uptime: accepted status codes, e.g. 200-399 (default) or 200,204. |
+| `expiresWithinDays` | `integer (int64)` |  | uptime cert: down when the certificate expires within this many days. 0: monitors.cert.expires_within. |
 | `forSeconds` | `integer (int64)` |  | The condition must hold this long before the alert fires (pending until then). |
+| `host` | `string` |  | uptime tcp and cert: the host to connect to. dns: the name to look up. |
 | `id` | `string` | yes |  |
 | `intervalSeconds` | `integer (int64)` |  | How often to evaluate. 0: monitors.default_interval. |
 | `keepFiringForSeconds` | `integer (int64)` |  | Once firing, keep firing this long after the condition clears (stops flapping). |
 | `keyword` | `string` |  | uptime: text the response body must contain. |
-| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
+| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
 | `method` | `"GET" \| "HEAD" \| "POST"` |  | uptime: default GET. |
 | `name` | `string` | yes |  |
 | `notify` | `boolean` |  | Default true. Send notifications on firing and resolving (the activity feed always records them). |
 | `op` | `">" \| ">=" \| "<" \| "<=" \| "==" \| "!="` |  | Comparison with the threshold. Default >. |
+| `port` | `integer (int64)` |  | uptime tcp: required. cert: default 443. |
 | `projectId` | `string` | yes |  |
 | `query` | `string` |  | query: a telemetry query, like http{service=api} rollup histogram(total_duration) \| p95 or ((http{http_status>=500} rollup count) / (http rollup count)) \| to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
+| `record` | `"A" \| "AAAA" \| "CNAME" \| "MX" \| "NS" \| "TXT" \| ""` |  | uptime dns: the record type, default A. |
 | `recoverThreshold` | `number (double)` |  | Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold. |
 | `repeatSeconds` | `integer (int64)` |  | Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never. |
+| `resolver` | `string` |  | uptime dns: a resolver's address (1.1.1.1 or 1.1.1.1:53). Empty: the system's. |
+| `retries` | `integer (int64)` |  | uptime: attempts after a failure before it counts as down. Omitted: monitors.uptime.retries. |
 | `savedQuery` | `string` |  | query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor. |
+| `send` | `string` |  | uptime tcp: bytes to send once connected (\n, \r, \t and \xNN are escapes). |
 | `serviceId` | `string` |  | Only this service's data (resource id). Empty: the whole project. |
 | `severity` | `"critical" \| "warning" \| "info"` |  | Default warning. |
 | `signal` | `"metrics" \| "logs"` |  | absence: which data must keep arriving. Default metrics. |

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>{{.Title}}: {{.Head}}</title>
+<style>{{.CSS}}</style>
+</head>
+<body>
+<header class="top"><div class="col bar"><h1 class="title">{{.Title}}</h1></div></header>
+<main class="col">
+<div class="banner s-{{.Tone}}"><span class="btxt"><span class="head">{{.Head}}</span><span class="sub">{{.Sub}}</span></span></div>
+{{if .Action}}<form method="post" action="{{.Action}}" class="card notice-f"><input type="hidden" name="t" value="{{.Token}}"><button class="copy">{{.Button}}</button></form>{{end}}
+{{if .Secret}}<div class="card notice-f"><label class="field"><span>Signing secret for your webhook (shown once; verify the webhook-signature header with it, Standard Webhooks)</span><span class="cp"><input readonly value="{{.Secret}}" aria-label="Webhook signing secret"></span></label></div>{{end}}
+{{if .Back}}<p class="quiet"><a href="{{.Back}}">Back to the status page</a></p>{{end}}
+</main>
+</body>
+</html>

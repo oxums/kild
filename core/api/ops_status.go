@@ -101,14 +101,15 @@ func checkStatusURL(pathOK bool) func(string) error {
 const legacyStatusEnvs = "statuspage.page.environments"
 
 type statusCache struct {
-	mu     sync.Mutex
-	at     time.Time
-	page   *statuspage.Page
-	out    *statusOut // page rendered, for the public handler
-	good   *statusOut // the last good rendering, served stale when a rebuild fails
-	failAt time.Time  // the last failed rebuild: wait before trying again
-	sel    sync.Mutex // serialises read-modify-write of the selection record
-	up     uptimeState
+	mu           sync.Mutex
+	at           time.Time
+	page         *statuspage.Page
+	out          *statusOut // page rendered, for the public handler
+	good         *statusOut // the last good rendering, served stale when a rebuild fails
+	failAt       time.Time  // the last failed rebuild: wait before trying again
+	sel          sync.Mutex // serialises read-modify-write of the selection record
+	up           uptimeState
+	statusExtras // subscriptions and the static copy (ops_status_publish.go)
 }
 
 // statusOut is one rendering in every format the handler serves, gzipped once.
@@ -127,6 +128,9 @@ func (s *Server) statusPageHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := "/" + strings.Trim(setStatusPath.Get(s.cfg, config.Instance), "/")
 		at := strings.TrimRight(r.URL.Path, "/")
+		if path != "/" && !strings.HasPrefix(path, "/v1/") && s.serveStatusLinks(w, r, path) {
+			return
+		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead || at != path && at != path+"/cal-sans.woff2" || path == "/" ||
 			strings.HasPrefix(path, "/v1/") || !setStatusEnabled.Get(s.cfg, config.Instance) {
 			next.ServeHTTP(w, r)
@@ -264,16 +268,9 @@ func (s *Server) staleOut(good *statusOut) *statusOut {
 }
 
 func (s *Server) renderStatus(p *statuspage.Page, stale time.Time) (*statusOut, error) {
-	o := statuspage.Options{
-		Path: "/" + strings.Trim(setStatusPath.Get(s.cfg, config.Instance), "/"), Lang: setStatusLang.Get(s.cfg, config.Instance),
-		Description: setStatusDescription.Get(s.cfg, config.Instance), LogoURL: setStatusLogo.Get(s.cfg, config.Instance),
-		HomeURL: setStatusHome.Get(s.cfg, config.Instance), HomeLabel: setStatusHomeLabel.Get(s.cfg, config.Instance),
-		Accent: setStatusAccent.Get(s.cfg, config.Instance), Theme: setStatusTheme.Get(s.cfg, config.Instance), Motion: setStatusMotion.Get(s.cfg, config.Instance),
-		Uptime: setStatusUptime.Get(s.cfg, config.Instance), CollapseGroups: setStatusCollapse.Get(s.cfg, config.Instance),
-		MaxWidth: setStatusMaxWidth.Get(s.cfg, config.Instance), Refresh: setStatusRefresh.Get(s.cfg, config.Instance),
-		HistoryDays: setStatusHistory.Get(s.cfg, config.Instance), UptimeDays: setStatusUptimeDays.Get(s.cfg, config.Instance),
-		Weight: setStatusWeight.Get(s.cfg, config.Instance), PoweredBy: setStatusPoweredBy.Get(s.cfg, config.Instance),
-		Indexable: setStatusIndexable.Get(s.cfg, config.Instance), Zone: s.statusZone(), Stale: stale,
+	o := s.statusOptions(stale)
+	if l := s.subscriptions().Limits(); s.subscriptionsOpen() && l.EmailConfigured && (l.EmailOn || l.WebhookOn) {
+		o.SubscribeURL, o.SubEmail, o.SubWebhook = o.Path+"/subscribe", l.EmailOn, l.WebhookOn
 	}
 	r, err := statuspage.Render(p, o)
 	if err != nil {
@@ -285,6 +282,21 @@ func (s *Server) renderStatus(p *statuspage.Page, stale time.Time) (*statusOut, 
 	}
 	sum := sha256.Sum256(js[:bytes.LastIndex(js, []byte(`"updatedAt"`))+1])
 	return &statusOut{page: p, html: r.HTML, htmlGz: gzipped(r.HTML), json: js, jsonGz: gzipped(js), etag: r.ETag, jetag: `W/"` + hex.EncodeToString(sum[:8]) + `"`, csp: r.CSP}, nil
+}
+
+// statusOptions are the page's settings, shared by the page and its copy.
+func (s *Server) statusOptions(stale time.Time) statuspage.Options {
+	return statuspage.Options{
+		Path: "/" + strings.Trim(setStatusPath.Get(s.cfg, config.Instance), "/"), Lang: setStatusLang.Get(s.cfg, config.Instance),
+		Description: setStatusDescription.Get(s.cfg, config.Instance), LogoURL: setStatusLogo.Get(s.cfg, config.Instance),
+		HomeURL: setStatusHome.Get(s.cfg, config.Instance), HomeLabel: setStatusHomeLabel.Get(s.cfg, config.Instance),
+		Accent: setStatusAccent.Get(s.cfg, config.Instance), Theme: setStatusTheme.Get(s.cfg, config.Instance), Motion: setStatusMotion.Get(s.cfg, config.Instance),
+		Uptime: setStatusUptime.Get(s.cfg, config.Instance), CollapseGroups: setStatusCollapse.Get(s.cfg, config.Instance),
+		MaxWidth: setStatusMaxWidth.Get(s.cfg, config.Instance), Refresh: setStatusRefresh.Get(s.cfg, config.Instance),
+		HistoryDays: setStatusHistory.Get(s.cfg, config.Instance), UptimeDays: setStatusUptimeDays.Get(s.cfg, config.Instance),
+		Weight: setStatusWeight.Get(s.cfg, config.Instance), PoweredBy: setStatusPoweredBy.Get(s.cfg, config.Instance),
+		Indexable: setStatusIndexable.Get(s.cfg, config.Instance), Zone: s.statusZone(), Stale: stale,
+	}
 }
 
 func gzipped(b []byte) []byte {
@@ -319,6 +331,7 @@ func (s *Server) dropStatusCache() {
 	c.mu.Lock()
 	c.page, c.out = nil, nil
 	c.mu.Unlock()
+	s.touchPublish()
 }
 
 func (s *Server) buildStatusPage(ctx context.Context) (*statuspage.Page, error) {
@@ -635,9 +648,13 @@ func (s *Server) registerStatusPage() {
 			if err := s.st.DeleteRecord(ctx, statuspage.RecordKind, in.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 				return nil, s.fail(err)
 			}
+			s.subscriptions().Drop(ctx, in.ID)
 			s.dropStatusCache()
 			return nil, nil
 		})
+
+	s.registerStatusSubscribe()
+	s.registerStatusPublish()
 }
 
 // checkIncident validates what the enums cannot: statuses per kind and the maintenance window.
@@ -679,6 +696,7 @@ func (s *Server) saveIncident(ctx context.Context, inc *statuspage.Incident) err
 	}
 	inc.ID = r.ID
 	s.dropStatusCache()
+	s.enqueueStatusUpdate(ctx, inc)
 	return nil
 }
 

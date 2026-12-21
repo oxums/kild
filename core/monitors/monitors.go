@@ -18,8 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -79,7 +77,7 @@ type Monitor struct {
 	EnvironmentID string `json:"environmentId,omitempty" doc:"Only this environment's data. Empty: every environment of the project."`
 	ServiceID     string `json:"serviceId,omitempty" doc:"Only this service's data (resource id). Empty: the whole project."`
 	Name          string `json:"name" minLength:"1" maxLength:"120"`
-	Kind          string `json:"kind" enum:"metric,logs,absence,uptime,cron,query" doc:"query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron)."`
+	Kind          string `json:"kind" enum:"metric,logs,absence,uptime,cron,query" doc:"query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron)."`
 
 	SavedQuery string   `json:"savedQuery,omitempty" doc:"query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor."`
 	Query      string   `json:"query,omitempty" doc:"query: a telemetry query, like http{service=api} rollup histogram(total_duration) | p95 or ((http{http_status>=500} rollup count) / (http rollup count)) | to %. Otherwise Kild filter syntax. metric: \"cpu\", \"memory service=…\". logs: \"level>=error\", \"\\\"timed out\\\"\". The project (and environment and service, when set) is always added."`
@@ -95,6 +93,16 @@ type Monitor struct {
 	ExpectStatus string `json:"expectStatus,omitempty" doc:"uptime: accepted status codes, e.g. 200-399 (default) or 200,204."`
 	Keyword      string `json:"keyword,omitempty" doc:"uptime: text the response body must contain."`
 	TimeoutMs    int    `json:"timeoutMs,omitempty" minimum:"0" maximum:"120000" doc:"uptime: default monitors.uptime.timeout."`
+
+	CheckType         string `json:"checkType,omitempty" enum:"http,tcp,dns,cert," doc:"uptime: http (default), tcp, dns or cert. tcp, dns and cert need flags.uptime."`
+	Host              string `json:"host,omitempty" maxLength:"253" doc:"uptime tcp and cert: the host to connect to. dns: the name to look up."`
+	Port              int    `json:"port,omitempty" minimum:"0" maximum:"65535" doc:"uptime tcp: required. cert: default 443."`
+	Send              string `json:"send,omitempty" maxLength:"1024" doc:"uptime tcp: bytes to send once connected (\\n, \\r, \\t and \\xNN are escapes)."`
+	Expect            string `json:"expect,omitempty" maxLength:"1024" doc:"uptime tcp: text the reply must contain; without it, a port that accepts and stays silent is up. dns: a value the answer must hold (TXT: contain)."`
+	Record            string `json:"record,omitempty" enum:"A,AAAA,CNAME,MX,NS,TXT," doc:"uptime dns: the record type, default A."`
+	Resolver          string `json:"resolver,omitempty" maxLength:"64" doc:"uptime dns: a resolver's address (1.1.1.1 or 1.1.1.1:53). Empty: the system's."`
+	ExpiresWithinDays int    `json:"expiresWithinDays,omitempty" minimum:"0" maximum:"365" doc:"uptime cert: down when the certificate expires within this many days. 0: monitors.cert.expires_within."`
+	Retries           *int   `json:"retries,omitempty" minimum:"0" maximum:"10" doc:"uptime: attempts after a failure before it counts as down. Omitted: monitors.uptime.retries."`
 
 	Cron *CronSpec `json:"cron,omitempty" doc:"cron: what to watch and which problems alert (core/cronmon)."`
 
@@ -208,6 +216,9 @@ type Service struct {
 	// thing in projectID owned by ownerID (shared: everyone in the project
 	// sees it). Nil: saved queries are off.
 	SavedQuery func(ctx context.Context, id, projectID, ownerID string, shared bool) (string, error)
+	// ProbeResults gives what external probes last posted for an uptime
+	// monitor (core/api ops_probe.go, D285). Nil: no probes.
+	ProbeResults func(ctx context.Context, m *Monitor) []ProbeResult
 
 	locks sync.Map // monitor id → *sync.Mutex: state read-modify-write
 	wake  chan struct{}
@@ -326,41 +337,13 @@ func (s *Service) Normalize(m *Monitor) error {
 			return invalid("an absence monitor on metrics needs the metric name first, like: cpu service=…")
 		}
 	case "uptime":
-		def(&m.Method, "GET")
-		def(&m.ExpectStatus, "200-399")
-		u, err := url.Parse(m.URL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return invalid("url %q: give a full http:// or https:// address", m.URL)
-		}
-		if _, err := parseStatus(m.ExpectStatus); err != nil {
-			return invalid("expectStatus: %v", err)
-		}
+		return s.normalizeUptime(m)
 	case "cron":
 		return s.normalizeCron(m)
 	default:
 		return invalid("kind %q: use metric, logs, absence, uptime, cron or query", m.Kind)
 	}
 	return nil
-}
-
-// parseStatus reads "200-399,404" into ranges.
-func parseStatus(s string) ([][2]int, error) {
-	var out [][2]int
-	for _, part := range strings.Split(s, ",") {
-		part = strings.TrimSpace(part)
-		lo, hi, isRange := strings.Cut(part, "-")
-		a, err1 := strconv.Atoi(strings.TrimSpace(lo))
-		b := a
-		var err2 error
-		if isRange {
-			b, err2 = strconv.Atoi(strings.TrimSpace(hi))
-		}
-		if err1 != nil || err2 != nil || a < 100 || b > 599 || a > b {
-			return nil, fmt.Errorf("%q is not a status code or range like 200-399", part)
-		}
-		out = append(out, [2]int{a, b})
-	}
-	return out, nil
 }
 
 func decode[T any](r *store.Record) (*T, error) {
@@ -527,7 +510,7 @@ func (s *Service) Update(ctx context.Context, m *Monitor) error {
 	if _, err := s.put(ctx, KindMonitor, m.ID, "project", m.ProjectID, m); err != nil {
 		return err
 	}
-	if old.Kind != m.Kind || old.Query != m.Query || old.URL != m.URL {
+	if old.Kind != m.Kind || old.Query != m.Query || old.URL != m.URL || old.CheckType != m.CheckType || old.Host != m.Host || old.Port != m.Port || old.Record != m.Record {
 		_ = s.resetState(ctx, m) // a different check: its old state means nothing
 	}
 	m.State, _ = s.state(ctx, m)

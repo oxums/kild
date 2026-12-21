@@ -244,6 +244,15 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild preview enable`](/reference/cli/kild-preview-enable/) | Create PR environments for the linked project's new pull requests |
 | [`kild preview list`](/reference/cli/kild-preview-list/) | List the linked project's PR environments |
 | [`kild preview remove`](/reference/cli/kild-preview-remove/) | Stop a PR environment now and delete it |
+| [`kild probe`](/reference/cli/kild-probe/) | Uptime checks from this machine: one-shot, or as a probe for a project |
+| [`kild probe cert`](/reference/cli/kild-probe-cert/) | Check a TLS certificate: valid, trusted, for the name, not expiring soon |
+| [`kild probe create`](/reference/cli/kild-probe-create/) | Create a probe and print its token, once |
+| [`kild probe delete`](/reference/cli/kild-probe-delete/) | Delete a probe; its token stops working at once (asks first) |
+| [`kild probe dns`](/reference/cli/kild-probe-dns/) | Resolve a name; optionally compare it with the records you expect |
+| [`kild probe http`](/reference/cli/kild-probe-http/) | Fetch a URL; up when the status matches (default 2xx or 3xx) |
+| [`kild probe list`](/reference/cli/kild-probe-list/) | The project's probes and whether each is reporting |
+| [`kild probe run`](/reference/cli/kild-probe-run/) | Run as a probe: fetch the project's checks, run them, report results |
+| [`kild probe tcp`](/reference/cli/kild-probe-tcp/) | Open a TCP connection; optionally send a line and expect a reply |
 | [`kild project`](/reference/cli/kild-project/) | Projects: list, create, rename, delete, their environments; apply staged changes |
 | [`kild project apply`](/reference/cli/kild-project-apply/) | Apply your staged changes in every environment of the project (or one) |
 | [`kild project create`](/reference/cli/kild-project-create/) | Create a project and its first environment |

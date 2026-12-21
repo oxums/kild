@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"io"
 	"math"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -46,7 +47,16 @@ type Options struct {
 	PoweredBy, Indexable                                 bool
 	Zone                                                 *time.Location
 	Stale                                                time.Time // non-zero: this is the last good page, served because a rebuild failed
-	Now                                                  time.Time
+	// FeedURL and JSONURL: the Atom and JSON addresses (default: Path?format=…).
+	FeedURL, JSONURL string
+	// SubscribeURL is where the Subscribe form posts (D284); empty: no form.
+	// SubEmail and SubWebhook say which kinds it offers.
+	SubscribeURL         string
+	SubEmail, SubWebhook bool
+	// CopyStale, for a published copy (D286): after this many seconds the
+	// copy says it may be out of date. 0: a live page.
+	CopyStale int
+	Now       time.Time
 }
 
 // Rendered is one rendering with what its headers need.
@@ -66,8 +76,20 @@ func Render(p *Page, o Options) (*Rendered, error) {
 	html := buf.Bytes()
 	sum := sha256.Sum256(bytes.ReplaceAll(bytes.ReplaceAll(html, []byte(v.UpdatedISO), nil), []byte(v.UpdatedTxt), nil))
 	csp := "default-src 'none'; style-src " + hashSrc(pageCSS, string(v.VarsCSS)) + "; script-src " + hashSrc(pageJS) +
-		"; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'"
+		"; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action " + formAction(o.SubscribeURL)
 	return &Rendered{HTML: html, ETag: `W/"` + hex.EncodeToString(sum[:8]) + `"`, CSP: csp}, nil
+}
+
+// formAction allows the Subscribe form's target only: this origin, or the
+// instance's when a published copy posts back to it.
+func formAction(target string) string {
+	if target == "" {
+		return "'none'"
+	}
+	if u, err := url.Parse(target); err == nil && u.Host != "" && (u.Scheme == "https" || u.Scheme == "http") {
+		return u.Scheme + "://" + u.Host
+	}
+	return "'self'"
 }
 
 func hashSrc(blocks ...string) string {
@@ -108,6 +130,7 @@ type pageView struct {
 	CSS                    template.CSS
 	JS                     template.JS
 	FontURL                string
+	SubForm                bool
 	Active, Upcoming       []incView
 	UpcomingRev            string
 	Groups                 []groupView
@@ -188,6 +211,13 @@ func view(p *Page, o Options) pageView {
 		UpdatedTxt: p.UpdatedAt.In(o.Zone).Format("Jan 2, 15:04 MST"), ZoneName: o.Zone.String(), CSS: template.CSS(pageCSS), JS: template.JS(pageJS),
 		FontURL: strings.TrimRight(o.Path, "/") + "/cal-sans.woff2?v=" + FontVersion, Lang: o.Lang,
 		Bars: o.Uptime != "off", Percent: o.Uptime == "bars_percent"}
+	if v.Opt.FeedURL == "" {
+		v.Opt.FeedURL = o.Path + "?format=atom"
+	}
+	if v.Opt.JSONURL == "" {
+		v.Opt.JSONURL = o.Path + "?format=json"
+	}
+	v.SubForm = o.SubscribeURL != "" && (o.SubEmail || o.SubWebhook)
 	if v.Lang == "" {
 		v.Lang = "en"
 	}

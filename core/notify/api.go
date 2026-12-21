@@ -43,6 +43,10 @@ type Notification struct {
 	Data     json.RawMessage `json:"data,omitempty" doc:"Machine-readable payload, passed to webhooks unchanged."`
 	// Time is when it happened; Send fills it when zero.
 	Time time.Time `json:"time,omitzero"`
+	// Unsubscribe, for mail to people outside Kild (status page subscribers,
+	// D284): a one-click https unsubscribe URL. Email then carries it as
+	// List-Unsubscribe with List-Unsubscribe-Post (RFC 8058) and in the footer.
+	Unsubscribe string `json:"-"`
 }
 
 // Sender is what other areas depend on (Service implements it), so tests can fake it.

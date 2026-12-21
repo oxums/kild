@@ -178,3 +178,16 @@ Static site resources: content-addressed file sets served by kild static-serve, 
 | Scopes | instance, project |
 | Environment | `KILD_FLAGS_STATIC` |
 
+### `flags.uptime`
+
+**Uptime checks, subscriptions and probes** · _visible to the dashboard_
+
+TCP, DNS and certificate checks, status page subscriptions by email and webhook, a published static copy of the status page, and kild probe.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, project |
+| Environment | `KILD_FLAGS_UPTIME` |
+

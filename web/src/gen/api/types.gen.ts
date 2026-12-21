@@ -2861,6 +2861,73 @@ export type CheckResult = {
     value: number;
 };
 
+export type CheckSpec = {
+    /**
+     * tcp: text the reply must contain. dns: a value the answer must hold (TXT: contain).
+     */
+    expect?: string;
+    /**
+     * http: accepted status codes, like 200-399.
+     */
+    expectStatus?: string;
+    /**
+     * cert: down when the certificate expires within this many days.
+     */
+    expiresWithinDays?: number;
+    /**
+     * tcp, cert: the host to connect to. dns: the name to look up.
+     */
+    host?: string;
+    /**
+     * http: text the body must contain.
+     */
+    keyword?: string;
+    /**
+     * http: slower than this is down. 0: any.
+     */
+    maxMs?: number;
+    /**
+     * http: GET, HEAD or POST.
+     */
+    method?: string;
+    /**
+     * tcp: required. cert: default 443.
+     */
+    port?: number;
+    /**
+     * dns: A, AAAA, CNAME, MX, NS or TXT.
+     */
+    record?: string;
+    /**
+     * dns: a resolver's address (1.1.1.1 or 1.1.1.1:53). Empty: the system's.
+     */
+    resolver?: string;
+    /**
+     * Attempts after a failure before saying down.
+     */
+    retries?: number;
+    /**
+     * Between attempts.
+     */
+    retryDelayMs?: number;
+    /**
+     * tcp: bytes to send once connected; \n, \r and \t are escapes.
+     */
+    send?: string;
+    /**
+     * Per attempt.
+     */
+    timeoutMs?: number;
+    /**
+     * http (default), tcp, dns or cert.
+     */
+    type: 'http' | 'tcp' | 'dns' | 'cert';
+    /**
+     * http: the address to check.
+     */
+    url?: string;
+};
+
 export type ChmodInBody = {
     /**
      * Permission bits, e.g. 493 for 0o755.
@@ -9001,6 +9068,10 @@ export type Monitor = {
      * metric: how each series is reduced over the window. Default avg.
      */
     aggregate?: 'avg' | 'max' | 'min' | 'sum' | 'last';
+    /**
+     * uptime: http (default), tcp, dns or cert. tcp, dns and cert need flags.uptime.
+     */
+    checkType?: 'http' | 'tcp' | 'dns' | 'cert' | '';
     readonly createdAt: string;
     readonly createdBy?: string;
     /**
@@ -9016,13 +9087,25 @@ export type Monitor = {
      */
     environmentId?: string;
     /**
+     * uptime tcp: text the reply must contain; without it, a port that accepts and stays silent is up. dns: a value the answer must hold (TXT: contain).
+     */
+    expect?: string;
+    /**
      * uptime: accepted status codes, e.g. 200-399 (default) or 200,204.
      */
     expectStatus?: string;
     /**
+     * uptime cert: down when the certificate expires within this many days. 0: monitors.cert.expires_within.
+     */
+    expiresWithinDays?: number;
+    /**
      * The condition must hold this long before the alert fires (pending until then).
      */
     forSeconds?: number;
+    /**
+     * uptime tcp and cert: the host to connect to. dns: the name to look up.
+     */
+    host?: string;
     readonly id: string;
     /**
      * How often to evaluate. 0: monitors.default_interval.
@@ -9037,7 +9120,7 @@ export type Monitor = {
      */
     keyword?: string;
     /**
-     * query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron).
+     * query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron).
      */
     kind: 'metric' | 'logs' | 'absence' | 'uptime' | 'cron' | 'query';
     /**
@@ -9053,11 +9136,19 @@ export type Monitor = {
      * Comparison with the threshold. Default >.
      */
     op?: '>' | '>=' | '<' | '<=' | '==' | '!=';
+    /**
+     * uptime tcp: required. cert: default 443.
+     */
+    port?: number;
     readonly projectId: string;
     /**
      * query: a telemetry query, like http{service=api} rollup histogram(total_duration) | p95 or ((http{http_status>=500} rollup count) / (http rollup count)) | to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added.
      */
     query?: string;
+    /**
+     * uptime dns: the record type, default A.
+     */
+    record?: 'A' | 'AAAA' | 'CNAME' | 'MX' | 'NS' | 'TXT' | '';
     /**
      * Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold.
      */
@@ -9067,9 +9158,21 @@ export type Monitor = {
      */
     repeatSeconds?: number;
     /**
+     * uptime dns: a resolver's address (1.1.1.1 or 1.1.1.1:53). Empty: the system's.
+     */
+    resolver?: string;
+    /**
+     * uptime: attempts after a failure before it counts as down. Omitted: monitors.uptime.retries.
+     */
+    retries?: number;
+    /**
      * query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor.
      */
     savedQuery?: string;
+    /**
+     * uptime tcp: bytes to send once connected (\n, \r, \t and \xNN are escapes).
+     */
+    send?: string;
     /**
      * Only this service's data (resource id). Empty: the whole project.
      */
@@ -10184,6 +10287,119 @@ export type PriceStatus = {
     source: string;
 };
 
+export type ProbeCheck = {
+    intervalSeconds: number;
+    monitorId: string;
+    name: string;
+    spec: CheckSpec;
+};
+
+export type ProbeCreateInBody = {
+    /**
+     * https:// webhooks (Slack, Discord, anything) the probe posts to by itself when this instance stops answering for probe.down_after.
+     */
+    fallback?: Array<string> | null;
+    /**
+     * Uptime monitor ids to run; empty: every enabled uptime monitor of the project.
+     */
+    monitors?: Array<string> | null;
+    /**
+     * Where it runs, like eu-west or office.
+     */
+    name: string;
+};
+
+export type ProbeListOutBody = {
+    items: Array<ProbeView> | null;
+};
+
+export type ProbePlan = {
+    checks: Array<ProbeCheck> | null;
+    /**
+     * How long the instance may stay silent before the probe posts to the fallback targets (probe.down_after).
+     */
+    downAfterSeconds: number;
+    /**
+     * Webhook URLs the probe posts to by itself when this instance stops answering.
+     */
+    fallback: Array<string> | null;
+    /**
+     * How often to ask for checks (probe.poll.interval).
+     */
+    pollSeconds: number;
+    probeId: string;
+    probeName: string;
+};
+
+export type ProbeResult = {
+    at: string;
+    message: string;
+    monitorId: string;
+    reason?: string;
+    up: boolean;
+    value: number;
+};
+
+export type ProbeResults = {
+    results: Array<ProbeResult> | null;
+};
+
+export type ProbeResultsOutBody = {
+    accepted: number;
+    /**
+     * Monitor ids not in this probe's checks any more (deleted, disabled or unassigned).
+     */
+    ignored: Array<string> | null;
+};
+
+export type ProbeUpdateInBody = {
+    /**
+     * Replaces the fallback webhooks; omitted keeps them (they are only shown redacted).
+     */
+    fallback?: Array<string>;
+    /**
+     * Replaces the monitors; omitted keeps them, [] is every uptime monitor.
+     */
+    monitors?: Array<string>;
+    /**
+     * Empty keeps it.
+     */
+    name?: string;
+    /**
+     * Replace the token: the running probe stops with the reason, start it again with the new one.
+     */
+    newToken?: boolean;
+};
+
+export type ProbeView = {
+    /**
+     * With the token: the command that starts the probe.
+     */
+    command?: string;
+    createdAt: string;
+    createdBy?: string;
+    /**
+     * The fallback webhooks, host only: their paths are secrets.
+     */
+    fallback: Array<string> | null;
+    id: string;
+    lastSeenAt?: string;
+    /**
+     * Monitor ids it runs; empty: every enabled uptime monitor of the project.
+     */
+    monitors: Array<string> | null;
+    name: string;
+    projectId: string;
+    /**
+     * It asked for its checks within three poll intervals. A silent probe is not reporting, never down.
+     */
+    reporting: boolean;
+    /**
+     * Only when created or given a new token: copy it now, it is not shown again.
+     */
+    token?: string;
+};
+
 export type Problem = {
     /**
      * Stable machine-readable error code, e.g. not_found, conflict, confirmation_required.
@@ -10436,6 +10652,24 @@ export type PublishCreate = {
     name?: string;
 };
 
+export type PublishDomainView = {
+    host: string;
+    message?: string;
+    /**
+     * auto: Kild writes the records (core/dns); manual or none: add them by hand.
+     */
+    mode?: 'auto' | 'manual' | 'none' | '';
+    /**
+     * DNS points at Kild and the certificate is issued.
+     */
+    ready: boolean;
+    /**
+     * The records to add by hand; names are relative to the zone (@: its apex).
+     */
+    records?: Array<DnsRec> | null;
+    step?: string;
+};
+
 export type PublishExposureEdit = {
     /**
      * DNS-free mode (D137): you made the * record; Kild never creates, changes or deletes DNS records, and publishes only names one label under the wildcard. Turning it on runs the checks (it needs a wildcard). Records Kild made before stay.
@@ -10483,6 +10717,19 @@ export type PublishProblem = {
     why?: string;
 };
 
+export type PublishSiteView = {
+    environmentId: string;
+    environmentName: string;
+    id: string;
+    name: string;
+    projectId: string;
+    projectName: string;
+    /**
+     * The site has an access policy: the copy is the page's protected mode.
+     */
+    protected: boolean;
+};
+
 export type PublishStale = {
     /**
      * The default publisher's base.
@@ -10496,6 +10743,25 @@ export type PublishStale = {
      * The bases they are on.
      */
     from: Array<string> | null;
+};
+
+export type PublishState = {
+    bytes: number;
+    /**
+     * Attempts that failed in a row.
+     */
+    failures: number;
+    files: number;
+    lastAttempt?: string;
+    /**
+     * Why the last attempt failed, with the fix.
+     */
+    lastError?: string;
+    /**
+     * When the live copy was made.
+     */
+    lastSuccess?: string;
+    running: boolean;
 };
 
 export type PublishTunnel = {
@@ -10523,6 +10789,35 @@ export type PublishTunnel = {
      * QUIC's smoothed round trip to the edge in ms, averaged over the connections; absent over HTTP/2.
      */
     rttMs?: number;
+};
+
+export type PublishView = {
+    /**
+     * Every static site on the instance.
+     */
+    choices: Array<PublishSiteView> | null;
+    /**
+     * The site's custom domains and whether each is ready.
+     */
+    domains: Array<PublishDomainView> | null;
+    /**
+     * Why the chosen site cannot be used, with the fix.
+     */
+    error?: string;
+    /**
+     * statuspage.page.enabled: the page on this server is public too.
+     */
+    pagePublic: boolean;
+    /**
+     * Where links in mail and feeds point: a ready custom domain, otherwise the page on this server.
+     */
+    pageUrl: string;
+    /**
+     * The chosen static site; absent when none is chosen.
+     */
+    site?: PublishSiteView;
+    staleAfterSeconds: number;
+    state: PublishState;
 };
 
 export type Publisher = {
@@ -14798,6 +15093,30 @@ export type StatusChoices = {
     showComponents: boolean;
 };
 
+export type StatusSubscribeInBody = {
+    /**
+     * Where the confirmation link goes (and, without webhook, the updates).
+     */
+    email: string;
+    /**
+     * An https:// URL to post updates to, signed with Standard Webhooks; confirmed through the email.
+     */
+    webhook?: string;
+};
+
+export type StatusSubscribeOutBody = {
+    message: string;
+};
+
+export type StatusSubscribersOutBody = {
+    blocker?: string;
+    /**
+     * By id. Never public.
+     */
+    items: Array<SubscriberView> | null;
+    next?: string;
+};
+
 export type StatusView = {
     /**
      * Failed because a service it depends on failed: that service's name ("A and B" for several). It redeploys by itself once that one runs again (gates.dependencies.redeploy).
@@ -14876,6 +15195,19 @@ export type StrategySupport = {
 export type Subject = {
     id: string;
     kind: 'workspace' | 'project' | 'user';
+};
+
+export type SubscriberView = {
+    confirmedAt?: string;
+    createdAt: string;
+    disabledReason?: string;
+    email: string;
+    failures: number;
+    id: string;
+    kind: 'email' | 'webhook';
+    lastSentAt?: string;
+    state: 'unconfirmed' | 'active' | 'disabled';
+    url?: string;
 };
 
 export type SuggestInBody = {
@@ -17618,6 +17950,10 @@ export type MonitorWritable = {
      */
     aggregate?: 'avg' | 'max' | 'min' | 'sum' | 'last';
     /**
+     * uptime: http (default), tcp, dns or cert. tcp, dns and cert need flags.uptime.
+     */
+    checkType?: 'http' | 'tcp' | 'dns' | 'cert' | '';
+    /**
      * cron: what to watch and which problems alert (core/cronmon).
      */
     cron?: CronSpecWritable;
@@ -17630,13 +17966,25 @@ export type MonitorWritable = {
      */
     environmentId?: string;
     /**
+     * uptime tcp: text the reply must contain; without it, a port that accepts and stays silent is up. dns: a value the answer must hold (TXT: contain).
+     */
+    expect?: string;
+    /**
      * uptime: accepted status codes, e.g. 200-399 (default) or 200,204.
      */
     expectStatus?: string;
     /**
+     * uptime cert: down when the certificate expires within this many days. 0: monitors.cert.expires_within.
+     */
+    expiresWithinDays?: number;
+    /**
      * The condition must hold this long before the alert fires (pending until then).
      */
     forSeconds?: number;
+    /**
+     * uptime tcp and cert: the host to connect to. dns: the name to look up.
+     */
+    host?: string;
     /**
      * How often to evaluate. 0: monitors.default_interval.
      */
@@ -17650,7 +17998,7 @@ export type MonitorWritable = {
      */
     keyword?: string;
     /**
-     * query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron).
+     * query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron).
      */
     kind: 'metric' | 'logs' | 'absence' | 'uptime' | 'cron' | 'query';
     /**
@@ -17667,9 +18015,17 @@ export type MonitorWritable = {
      */
     op?: '>' | '>=' | '<' | '<=' | '==' | '!=';
     /**
+     * uptime tcp: required. cert: default 443.
+     */
+    port?: number;
+    /**
      * query: a telemetry query, like http{service=api} rollup histogram(total_duration) | p95 or ((http{http_status>=500} rollup count) / (http rollup count)) | to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added.
      */
     query?: string;
+    /**
+     * uptime dns: the record type, default A.
+     */
+    record?: 'A' | 'AAAA' | 'CNAME' | 'MX' | 'NS' | 'TXT' | '';
     /**
      * Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold.
      */
@@ -17679,9 +18035,21 @@ export type MonitorWritable = {
      */
     repeatSeconds?: number;
     /**
+     * uptime dns: a resolver's address (1.1.1.1 or 1.1.1.1:53). Empty: the system's.
+     */
+    resolver?: string;
+    /**
+     * uptime: attempts after a failure before it counts as down. Omitted: monitors.uptime.retries.
+     */
+    retries?: number;
+    /**
      * query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor.
      */
     savedQuery?: string;
+    /**
+     * uptime tcp: bytes to send once connected (\n, \r, \t and \xNN are escapes).
+     */
+    send?: string;
     /**
      * Only this service's data (resource id). Empty: the whole project.
      */
@@ -29015,6 +29383,68 @@ export type PingCronMonitorSignalResponses = {
 
 export type PingCronMonitorSignalResponse = PingCronMonitorSignalResponses[keyof PingCronMonitorSignalResponses];
 
+export type ProbeChecksData = {
+    body?: never;
+    headers?: {
+        /**
+         * The probe token (kpr_…).
+         */
+        'X-Kild-Probe-Token'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/v1/probe/checks';
+};
+
+export type ProbeChecksErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ProbeChecksError = ProbeChecksErrors[keyof ProbeChecksErrors];
+
+export type ProbeChecksResponses = {
+    /**
+     * OK
+     */
+    200: ProbePlan;
+};
+
+export type ProbeChecksResponse = ProbeChecksResponses[keyof ProbeChecksResponses];
+
+export type ProbeResultsData = {
+    body: ProbeResults;
+    headers?: {
+        /**
+         * The probe token (kpr_…).
+         */
+        'X-Kild-Probe-Token'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/v1/probe/results';
+};
+
+export type ProbeResultsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ProbeResultsError = ProbeResultsErrors[keyof ProbeResultsErrors];
+
+export type ProbeResultsResponses = {
+    /**
+     * OK
+     */
+    200: ProbeResultsOutBody;
+};
+
+export type ProbeResultsResponse = ProbeResultsResponses[keyof ProbeResultsResponses];
+
 export type ListProjectsData = {
     body?: never;
     path?: never;
@@ -31159,6 +31589,133 @@ export type ListPreviewsResponses = {
 };
 
 export type ListPreviewsResponse = ListPreviewsResponses[keyof ListPreviewsResponses];
+
+export type ListProbesData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/probes';
+};
+
+export type ListProbesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListProbesError = ListProbesErrors[keyof ListProbesErrors];
+
+export type ListProbesResponses = {
+    /**
+     * OK
+     */
+    200: ProbeListOutBody;
+};
+
+export type ListProbesResponse = ListProbesResponses[keyof ListProbesResponses];
+
+export type CreateProbeData = {
+    body: ProbeCreateInBody;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/probes';
+};
+
+export type CreateProbeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateProbeError = CreateProbeErrors[keyof CreateProbeErrors];
+
+export type CreateProbeResponses = {
+    /**
+     * Created
+     */
+    201: ProbeView;
+};
+
+export type CreateProbeResponse = CreateProbeResponses[keyof CreateProbeResponses];
+
+export type DeleteProbeData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        probeId: string;
+    };
+    query?: {
+        /**
+         * The probe's name.
+         */
+        confirm?: string;
+    };
+    url: '/v1/projects/{id}/probes/{probeId}';
+};
+
+export type DeleteProbeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteProbeError = DeleteProbeErrors[keyof DeleteProbeErrors];
+
+export type DeleteProbeResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteProbeResponse = DeleteProbeResponses[keyof DeleteProbeResponses];
+
+export type UpdateProbeData = {
+    body: ProbeUpdateInBody;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        probeId: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/probes/{probeId}';
+};
+
+export type UpdateProbeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdateProbeError = UpdateProbeErrors[keyof UpdateProbeErrors];
+
+export type UpdateProbeResponses = {
+    /**
+     * OK
+     */
+    200: ProbeView;
+};
+
+export type UpdateProbeResponse = UpdateProbeResponses[keyof UpdateProbeResponses];
 
 export type ListScanIgnoresData = {
     body?: never;
@@ -37205,6 +37762,61 @@ export type UpdateIncidentResponses = {
 
 export type UpdateIncidentResponse = UpdateIncidentResponses[keyof UpdateIncidentResponses];
 
+export type GetStatusPublishData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Check the custom domains now instead of using the last check (at most five minutes old).
+         */
+        fresh?: boolean;
+    };
+    url: '/v1/status-page/publish';
+};
+
+export type GetStatusPublishErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetStatusPublishError = GetStatusPublishErrors[keyof GetStatusPublishErrors];
+
+export type GetStatusPublishResponses = {
+    /**
+     * OK
+     */
+    200: PublishView;
+};
+
+export type GetStatusPublishResponse = GetStatusPublishResponses[keyof GetStatusPublishResponses];
+
+export type PublishStatusPageData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/status-page/publish';
+};
+
+export type PublishStatusPageErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PublishStatusPageError = PublishStatusPageErrors[keyof PublishStatusPageErrors];
+
+export type PublishStatusPageResponses = {
+    /**
+     * OK
+     */
+    200: PublishView;
+};
+
+export type PublishStatusPageResponse = PublishStatusPageResponses[keyof PublishStatusPageResponses];
+
 export type GetStatusPageServicesData = {
     body?: never;
     path?: never;
@@ -37254,6 +37866,116 @@ export type SetStatusPageServicesResponses = {
 };
 
 export type SetStatusPageServicesResponse = SetStatusPageServicesResponses[keyof SetStatusPageServicesResponses];
+
+export type SubscribeStatusPageData = {
+    body: StatusSubscribeInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/status-page/subscribe';
+};
+
+export type SubscribeStatusPageErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SubscribeStatusPageError = SubscribeStatusPageErrors[keyof SubscribeStatusPageErrors];
+
+export type SubscribeStatusPageResponses = {
+    /**
+     * Accepted
+     */
+    202: StatusSubscribeOutBody;
+};
+
+export type SubscribeStatusPageResponse = SubscribeStatusPageResponses[keyof SubscribeStatusPageResponses];
+
+export type ListStatusSubscribersData = {
+    body?: never;
+    path?: never;
+    query?: {
+        cursor?: string;
+        /**
+         * Default 100.
+         */
+        limit?: number;
+    };
+    url: '/v1/status-page/subscribers';
+};
+
+export type ListStatusSubscribersErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListStatusSubscribersError = ListStatusSubscribersErrors[keyof ListStatusSubscribersErrors];
+
+export type ListStatusSubscribersResponses = {
+    /**
+     * OK
+     */
+    200: StatusSubscribersOutBody;
+};
+
+export type ListStatusSubscribersResponse = ListStatusSubscribersResponses[keyof ListStatusSubscribersResponses];
+
+export type DeleteStatusSubscriberData = {
+    body?: never;
+    path: {
+        subscriberId: string;
+    };
+    query?: never;
+    url: '/v1/status-page/subscribers/{subscriberId}';
+};
+
+export type DeleteStatusSubscriberErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteStatusSubscriberError = DeleteStatusSubscriberErrors[keyof DeleteStatusSubscriberErrors];
+
+export type DeleteStatusSubscriberResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteStatusSubscriberResponse = DeleteStatusSubscriberResponses[keyof DeleteStatusSubscriberResponses];
+
+export type EnableStatusSubscriberData = {
+    body?: never;
+    path: {
+        subscriberId: string;
+    };
+    query?: never;
+    url: '/v1/status-page/subscribers/{subscriberId}/enable';
+};
+
+export type EnableStatusSubscriberErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type EnableStatusSubscriberError = EnableStatusSubscriberErrors[keyof EnableStatusSubscriberErrors];
+
+export type EnableStatusSubscriberResponses = {
+    /**
+     * OK
+     */
+    200: SubscriberView;
+};
+
+export type EnableStatusSubscriberResponse = EnableStatusSubscriberResponses[keyof EnableStatusSubscriberResponses];
 
 export type UndismissSuggestionData = {
     body?: never;

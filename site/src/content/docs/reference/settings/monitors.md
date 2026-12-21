@@ -144,6 +144,51 @@ How often the scheduler looks for monitors that are due.
 
 ## monitors.uptime
 
+### `monitors.cert.expires_within`
+
+**Certificate warning**
+
+A certificate check is down when the certificate expires within this, unless the monitor sets its own number of days.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1209600000` |
+| Unit | ms |
+| Range | 8.64e+07 – 3.1536e+10 |
+| Scopes | instance |
+| Environment | `KILD_MONITORS_CERT_EXPIRES_WITHIN` |
+
+### `monitors.dns.timeout`
+
+**DNS check timeout**
+
+How long a DNS check waits for the resolver, per attempt.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5000` |
+| Unit | ms |
+| Range | 200 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_MONITORS_DNS_TIMEOUT` |
+
+### `monitors.jitter`
+
+**Spread checks** · _advanced_
+
+Monitors start at a fixed offset of up to this (or their interval, if shorter), so checks do not all run at the same moment after a restart.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `30000` |
+| Unit | ms |
+| Range | 0 – 3.6e+06 |
+| Scopes | instance |
+| Environment | `KILD_MONITORS_JITTER` |
+
 ### `monitors.uptime.allow_local`
 
 **Uptime checks of local addresses** · _advanced_
@@ -171,6 +216,35 @@ Bytes of a response body read when looking for the keyword.
 | Range | 1024 – 6.7108864e+07 |
 | Scopes | instance |
 | Environment | `KILD_MONITORS_UPTIME_MAX_BODY` |
+
+### `monitors.uptime.retries`
+
+**Retries before down**
+
+An uptime check that fails is tried again this many times before it counts as down, so one dropped packet does not alert. A monitor may set its own.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1` |
+| Range | 0 – 10 |
+| Scopes | instance |
+| Environment | `KILD_MONITORS_UPTIME_RETRIES` |
+
+### `monitors.uptime.retry_delay`
+
+**Retry after** · _advanced_
+
+The wait between attempts of a failing uptime check.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2000` |
+| Unit | ms |
+| Range | 0 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_MONITORS_UPTIME_RETRY_DELAY` |
 
 ### `monitors.uptime.timeout`
 

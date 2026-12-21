@@ -82,6 +82,7 @@ func (s *Server) statusThresholds() statuspage.Thresholds {
 
 // startStatusPage runs the uptime recorder while the page is on.
 func (s *Server) startStatusPage(ctx context.Context) {
+	s.startStatusExtras(ctx)
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()

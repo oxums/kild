@@ -185,7 +185,10 @@ func (s *Service) buildMail(from *mail.Address, to []string, n Notification, msg
 	h("Auto-Submitted", "auto-generated") // RFC 3834: no vacation auto-replies
 	h("X-Auto-Response-Suppress", "All")
 	h("X-Kild-Event", n.Event)
-	if base := DashboardURL(s.cfg); base != "" {
+	if n.Unsubscribe != "" { // RFC 8058 one-click: the receiver POSTs List-Unsubscribe=One-Click to the URL
+		h("List-Unsubscribe", "<"+n.Unsubscribe+">")
+		h("List-Unsubscribe-Post", "List-Unsubscribe=One-Click")
+	} else if base := DashboardURL(s.cfg); base != "" {
 		h("List-Unsubscribe", "<"+base+"/notifications?tab=settings>")
 	}
 	b.WriteString("\r\n")

@@ -84,15 +84,21 @@
   // ---- "Checked" ring and in-place refresh ----
   const ring = d.querySelector(".ring"), fg = ring && ring.querySelector(".fg"), checked = $("checked");
   let last = Date.now(), failed = 0, timer = 0, busy = false;
+  // A published copy (D286) says how old it is, and warns past data-stale seconds.
+  const copyStale = +root.dataset.stale || 0;
+  let made = checked ? Date.parse(checked.dataset.at) : 0;
   function tick() {
     if (!checked) return;
     const s = Math.max(0, (Date.now() - last) / 1000);
     if (failed) {
       checked.textContent = "Offline. Retrying in " + Math.max(0, Math.ceil((next - Date.now()) / 1000)) + " s";
+    } else if (copyStale && made) {
+      const age = Math.max(0, (Date.now() - made) / 1000);
+      checked.textContent = "Copy made " + (age < 60 ? "just now" : span(age) + " ago") + (age > copyStale ? ", may be out of date" : "");
     } else {
       checked.textContent = "Checked " + (s < 5 ? "just now" : s < 60 ? Math.floor(s) + " s ago" : span(s) + " ago");
     }
-    checked.classList.toggle("late", refresh > 0 && s > refresh * 3);
+    checked.classList.toggle("late", copyStale ? Date.now() - made > copyStale * 1000 : refresh > 0 && s > refresh * 3);
     if (fg && refresh) fg.style.strokeDasharray = Math.min(100, (s / refresh) * 100) + " 100";
     lapse();
     d.querySelectorAll('time[data-f="ago"]').forEach((el) => { const t = Date.parse(el.dateTime); if (!isNaN(t)) el.textContent = ago(t); });
@@ -113,7 +119,10 @@
     try {
       const r = await fetch(location.pathname + location.search, { cache: "no-cache", headers: { Accept: "text/html" } });
       if (!r.ok && r.status !== 304) throw new Error(r.status);
-      apply(new DOMParser().parseFromString(await r.text(), "text/html"));
+      const doc = new DOMParser().parseFromString(await r.text(), "text/html");
+      apply(doc);
+      const c = doc.getElementById("checked");
+      if (c) made = Date.parse(c.dataset.at);
       failed = 0;
       last = Date.now();
       ring && ring.classList.remove("off");

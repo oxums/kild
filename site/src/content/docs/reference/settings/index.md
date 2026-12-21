@@ -42,7 +42,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`envs`](/reference/settings/envs/) | 19 |
 | [`events`](/reference/settings/events/) | 6 |
 | [`files`](/reference/settings/files/) | 8 |
-| [`flags`](/reference/settings/flags/) | 13 |
+| [`flags`](/reference/settings/flags/) | 14 |
 | [`functions`](/reference/settings/functions/) | 43 |
 | [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |
@@ -60,11 +60,12 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`logs`](/reference/settings/logs/) | 25 |
 | [`mcp`](/reference/settings/mcp/) | 13 |
 | [`memory`](/reference/settings/memory/) | 25 |
-| [`monitors`](/reference/settings/monitors/) | 12 |
+| [`monitors`](/reference/settings/monitors/) | 17 |
 | [`net`](/reference/settings/net/) | 17 |
 | [`notify`](/reference/settings/notify/) | 23 |
 | [`outbound`](/reference/settings/outbound/) | 4 |
 | [`previews`](/reference/settings/previews/) | 11 |
+| [`probe`](/reference/settings/probe/) | 4 |
 | [`projdb`](/reference/settings/projdb/) | 4 |
 | [`queries`](/reference/settings/queries/) | 9 |
 | [`queue`](/reference/settings/queue/) | 27 |
@@ -84,7 +85,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`sshgw`](/reference/settings/sshgw/) | 17 |
 | [`sso`](/reference/settings/sso/) | 7 |
 | [`static`](/reference/settings/static/) | 20 |
-| [`statuspage`](/reference/settings/statuspage/) | 32 |
+| [`statuspage`](/reference/settings/statuspage/) | 48 |
 | [`storage`](/reference/settings/storage/) | 1 |
 | [`store`](/reference/settings/store/) | 26 |
 | [`superuser`](/reference/settings/superuser/) | 6 |

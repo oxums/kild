@@ -165,15 +165,18 @@ var emailHTML = template.Must(template.New("email").Parse(`<!doctype html>
 {{range .Fields}}<tr><td style="padding:6px 12px 6px 0;color:#6e6e73;white-space:nowrap;vertical-align:top;border-top:1px solid #f0f0f2">{{.K}}</td><td style="padding:6px 0;border-top:1px solid #f0f0f2;word-break:break-word">{{.V}}</td></tr>{{end}}
 </table></td></tr>{{end}}
 {{if .Link}}<tr><td style="padding:20px 24px 4px"><a href="{{.Link}}" style="display:inline-block;background:#1d1d1f;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 16px;border-radius:9px">Open in {{.Sender}}</a></td></tr>{{end}}
-<tr><td style="padding:18px 24px 22px;font-size:12px;line-height:1.5;color:#86868b">{{.When}}{{if .Manage}} · <a href="{{.Manage}}" style="color:#86868b">Manage notifications</a>{{end}}</td></tr>
+<tr><td style="padding:18px 24px 22px;font-size:12px;line-height:1.5;color:#86868b">{{.When}}{{if .Manage}} · <a href="{{.Manage}}" style="color:#86868b">{{.ManageLabel}}</a>{{end}}</td></tr>
 </table></td></tr></table></body></html>`))
 
 type kv struct{ K, V string }
 
 func emailBody(cfg *config.Resolver, n Notification, link, base string) (string, []byte, error) {
-	manage := ""
+	manage, manageLabel := "", "Manage notifications"
 	if base != "" {
 		manage = base + "/notifications?tab=settings"
+	}
+	if n.Unsubscribe != "" {
+		manage, manageLabel = n.Unsubscribe, "Unsubscribe"
 	}
 	when := n.Time.UTC().Format("Mon, 2 Jan 2006 15:04 MST")
 	sender := setSenderName.Get(cfg, config.Instance)
@@ -196,11 +199,11 @@ func emailBody(cfg *config.Resolver, n Notification, link, base string) (string,
 	}
 	plain.WriteString("-- \n" + eventTitle(n.Event) + " · " + when + "\n")
 	if manage != "" {
-		plain.WriteString("Manage notifications: " + manage + "\n")
+		plain.WriteString(manageLabel + ": " + manage + "\n")
 	}
 
 	var html bytes.Buffer
-	err := emailHTML.Execute(&html, map[string]any{"Title": n.Title, "Body": n.Body, "Fields": fields, "Link": link, "Manage": manage,
+	err := emailHTML.Execute(&html, map[string]any{"Title": n.Title, "Body": n.Body, "Fields": fields, "Link": link, "Manage": manage, "ManageLabel": manageLabel,
 		"Color": template.CSS(severityColor(cfg, n.Severity)), "Severity": severityLabel(n.Severity), "Event": eventTitle(n.Event), "When": when, "Sender": sender})
 	if err != nil {
 		return "", nil, err

@@ -79,6 +79,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Notifications](/reference/api/notifications/) | 22 |
 | [Observability](/reference/api/observability/) | 15 |
 | [Previews](/reference/api/previews/) | 3 |
+| [Probes](/reference/api/probes/) | 6 |
 | [Projects](/reference/api/projects/) | 6 |
 | [Queues](/reference/api/queues/) | 14 |
 | [Registry cache](/reference/api/registry-cache/) | 5 |
@@ -97,7 +98,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Single sign-on](/reference/api/single-sign-on/) | 13 |
 | [Sources](/reference/api/sources/) | 10 |
 | [Static sites](/reference/api/static-sites/) | 7 |
-| [Status page](/reference/api/status-page/) | 7 |
+| [Status page](/reference/api/status-page/) | 13 |
 | [Superuser setup](/reference/api/superuser-setup/) | 2 |
 | [Team](/reference/api/team/) | 17 |
 | [Templates](/reference/api/templates/) | 5 |
@@ -113,4 +114,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 6 |
 
-689 operations in all.
+701 operations in all.

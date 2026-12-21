@@ -165,15 +165,17 @@ export const codingRoute = createRoute({
   component: lazyRouteComponent(() => import("@/coding/CodingRoute"), "CodingRoute"),
 });
 
-// Dev boxes (D212, D291): box: the open one; pane: its view; new: New dev box; prebuilds: the Prebuilds sheet.
+// Dev boxes (D212, D291): box: the open one; pane: its view; new: New dev box; prebuilds: the Prebuilds sheet; git: the Git credentials sheet (D306), with gitHost prefilled.
 export const devboxesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/p/$projectId/devboxes",
-  validateSearch: (s: Record<string, unknown>): { box?: string; pane?: "overview" | "shell"; new?: true; prebuilds?: true } => ({
+  validateSearch: (s: Record<string, unknown>): { box?: string; pane?: "overview" | "shell"; new?: true; prebuilds?: true; git?: true; gitHost?: string } => ({
     box: str(s.box),
     pane: s.pane === "overview" || s.pane === "shell" ? s.pane : undefined,
     new: s.new === true || s.new === "true" ? true : undefined,
     prebuilds: s.prebuilds === true || s.prebuilds === "true" ? true : undefined,
+    git: s.git === true || s.git === "true" ? true : undefined,
+    gitHost: str(s.gitHost),
   }),
   component: lazyRouteComponent(() => import("@/devboxes/DevboxesPage"), "DevboxesRoute"),
 });

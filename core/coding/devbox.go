@@ -103,7 +103,7 @@ var (
 		config.Desc("Browser editor", "Run VS Code in the browser (openvscode-server) in each dev box, on a private port only its owner opens."))
 	SetDevIDEPort = config.NewInt("devbox.ide.port", 13337, config.Range(1024, 65535), devScoped, config.GroupOf(devGroup), config.IsAdvanced(),
 		config.Desc("Editor port", "The port the browser editor listens on inside the dev box."))
-	SetDevIDEVersion = config.NewString("devbox.ide.version", "1.105.1", devScoped, config.GroupOf(devGroup), config.IsAdvanced(),
+	SetDevIDEVersion = config.NewString("devbox.ide.version", "1.109.5", devScoped, config.GroupOf(devGroup), config.IsAdvanced(),
 		config.Desc("Editor version", "openvscode-server release the editor downloads (https://github.com/gitpod-io/openvscode-server/releases), cached on the dev box's volume."))
 	SetDevIDECommand = config.NewString("devbox.ide.command", defaultIDECommand, devScoped, config.GroupOf(devGroup), config.IsAdvanced(),
 		config.Desc("Editor command", "Shell lines that start the editor in the background. $KILD_IDE_VERSION, $KILD_IDE_PORT, $KILD_FOLDER and $KILD_EXTENSIONS (space-separated ids) are set."))
@@ -184,6 +184,8 @@ type Devbox struct {
 	VolumeDriver  string        `json:"volumeDriver,omitempty" doc:"Empty: no volume driver, so its files live only in its sandbox."`
 	Prebuild      string        `json:"prebuild,omitempty" doc:"The prebuild it started from."`
 	Folder        string        `json:"folder" doc:"The checkout in the dev box (workspaceFolder)."`
+	GitHost       string        `json:"gitHost,omitempty" doc:"Its checkout's git host (origin's), known after setup: personal git credentials for it let its owner push (D306)."`
+	GitHelper     bool          `json:"gitHelper,omitempty" doc:"Kild's git credential helper is set up in it (it needs server.public_url)."`
 	Config        *Devcontainer `json:"config,omitempty" doc:"Its devcontainer.json as read."`
 	Ports         []DevboxPort  `json:"ports,omitempty" nullable:"false"`
 	IdleAt        *time.Time    `json:"idleAt,omitempty" doc:"While running: when it stops if nothing uses it (its sandbox's timer). Absent while something keeps it up."`

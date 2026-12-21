@@ -3,11 +3,14 @@
 // setup_failed), setup steps and log, the idle countdown, quotas with
 // what/why/fix, owner-only ports and live events on project.<id>. A
 // repository named */fail fails its postCreateCommand, to try that path; one
-// teammate's dev box shows what someone else's looks like.
+// teammate's dev box shows what someone else's looks like. Git credentials
+// (D306) live in memory: a dev box's push state follows them, and a token
+// containing "revoked" is marked refused, to try that banner.
 import { ApiError } from "@/api/api";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
-import type { Devbox, DevboxCreate, DevboxesApi, DevboxView, Prebuild, PrebuildConfig, PrebuildTarget } from "./api";
+import type { Devbox, DevboxCreate, DevboxesApi, DevboxGitPush, DevboxView, GitCredential, Prebuild, PrebuildConfig, PrebuildTarget } from "./api";
+import { gitHostOf } from "./gitcreds";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -24,6 +27,15 @@ export function mockDevboxes(): DevboxesApi {
   const boxes = new Map<string, Rec>();
   const prebuilds = new Map<string, Prebuild>();
   const configs = new Map<string, PrebuildConfig>();
+  const creds = new Map<string, GitCredential>();
+  const pushOf = (): DevboxGitPush => {
+    const host = "github.com";
+    const credential = creds.get(host);
+    if (!credential)
+      return { state: "no_credential", host, message: `Pushing to ${host} will fail: the project's source gives dev boxes a read-only credential, and you have no git credential of your own for ${host}. Add a personal access token with write access: kild devbox git-credentials add ${host} (or Dev boxes → Git credentials).` };
+    if (credential.rejectedAt) return { state: "rejected", host, credential, message: `${host} refused your token: it expired or was revoked. Create a new one there and replace it: kild devbox git-credentials add ${host}.` };
+    return { state: "ready", host, credential };
+  };
   const emit = (projectId: string, kind: string, id: string, body: unknown) => server.publish(`project.${projectId}`, kind, id, { case: "json", value: jsonBytes(body) }, false);
   const find = (id: string) => {
     const r = boxes.get(id);
@@ -158,7 +170,7 @@ export function mockDevboxes(): DevboxesApi {
       const owner = r.box.ownerId === me();
       const box = clone(r.box);
       if (owner) box.ports = box.ports?.map((p) => ({ ...p, openUrl: p.url ? `${p.url}/?kild_token=mock` : undefined }));
-      return { devbox: box, log: [...r.log], owner } satisfies DevboxView;
+      return { devbox: box, log: [...r.log], owner, git: owner ? pushOf() : undefined } satisfies DevboxView;
     },
     create: async (projectId, body) => {
       const env = server.state.environments.find((e) => e.id === body.environmentId) ?? server.state.environments.find((e) => e.projectId === projectId);
@@ -240,6 +252,26 @@ export function mockDevboxes(): DevboxesApi {
       const p = prebuilds.get(id);
       if (!p) throw new ApiError(404, "No such prebuild", `${id} does not exist: older prebuilds are removed after devbox.prebuilds.keep.`, "not_found");
       return clone(p);
+    },
+    gitCredentials: async () => [...creds.values()].sort((a, b) => a.host.localeCompare(b.host)).map(clone),
+    setGitCredential: async (body) => {
+      await sleep(400);
+      const h = gitHostOf(body.host);
+      if ("error" in h) throw new ApiError(422, "Not a git host", h.error, "invalid_host");
+      const token = body.token.trim();
+      if (!token || /[\r\n]/.test(token)) throw new ApiError(422, "No token", `Paste a personal access token from ${h.host} as one line.`, "invalid");
+      const prev = creds.get(h.host);
+      // core/coding tokenHint: the prefix up to the last _ or - of the first 12 characters, and the last four.
+      const cut = Math.max(token.slice(0, 12).lastIndexOf("_"), token.slice(0, 12).lastIndexOf("-"));
+      const hint = token.length < 12 ? "…" : `${token.length >= 24 && cut > 0 ? token.slice(0, cut + 1) : ""}…${token.slice(-4)}`;
+      const c: GitCredential = { host: h.host, username: body.username || undefined, hint, createdAt: prev?.createdAt ?? now(), updatedAt: now(), rejectedAt: token.includes("revoked") ? now() : undefined };
+      creds.set(h.host, c);
+      return clone(c);
+    },
+    removeGitCredential: async (host) => {
+      const h = gitHostOf(host);
+      const key = "host" in h ? h.host : host;
+      if (!creds.delete(key)) throw new ApiError(404, `No credential for ${key}`, `You have no git credential for ${key}. List yours: kild devbox git-credentials list.`, "not_found");
     },
   });
 }

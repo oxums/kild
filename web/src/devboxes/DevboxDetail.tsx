@@ -2,8 +2,10 @@
 // notice, its owner leaving, a failed setup with Retry), then Overview (the
 // setup log, its ports with their lock and state, its devcontainer.json as
 // read) or Shell (its sandbox's terminal, owner only). The header buttons are
-// the context menu's primary actions.
-import { Code2, Copy, ExternalLink, FileCode2, Hammer, Info, Lock, MoreHorizontal, Play, Plug, ScrollText, Square, SquareTerminal, TriangleAlert, type LucideIcon } from "lucide-react";
+// the context menu's primary actions. For its owner, a banner says when a
+// push will fail (no git credential of theirs for its host, or one the host
+// refused) with the fix: Add a token opens Git credentials on that host.
+import { Code2, Copy, ExternalLink, FileCode2, Hammer, Info, KeyRound, Lock, MoreHorizontal, Play, Plug, ScrollText, Square, SquareTerminal, TriangleAlert, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { bytes, cores } from "@/lib/format";
@@ -21,7 +23,8 @@ import { SpinnerScan } from "@/ui/spinners";
 import { toneText } from "@/ui/status";
 import { Tabs } from "@/ui/tabs";
 import { Tip } from "@/ui/tooltip";
-import type { Devbox, DevboxPort, Devcontainer } from "./api";
+import type { Devbox, DevboxGitPush, DevboxPort, Devcontainer } from "./api";
+import { fixedByToken, pushBanner } from "./gitcreds";
 import { devboxMenu, openEditor, rebuildDevbox, startDevbox, stopDevbox, type Me } from "./actions";
 import type { Pane } from "./DevboxesPage";
 import { IdleLine, StateMark } from "./parts";
@@ -30,7 +33,7 @@ import { useDevbox } from "./queries";
 
 const swallow = () => {};
 
-export function DevboxDetail({ b: listed, me, pane, onPane, onGone }: { b: Devbox; me: Me; pane?: Pane; onPane(p: Pane): void; onGone(): void }) {
+export function DevboxDetail({ b: listed, me, pane, onPane, onGone, onGit }: { b: Devbox; me: Me; pane?: Pane; onPane(p: Pane): void; onGone(): void; onGit(host?: string): void }) {
   const q = useDevbox(listed.id);
   // The list copy follows every event; the GET adds the owner's port URLs and the log.
   const b = q.data ? { ...listed, ports: q.data.devbox.ports, config: q.data.devbox.config ?? listed.config } : listed;
@@ -76,7 +79,7 @@ export function DevboxDetail({ b: listed, me, pane, onPane, onGone }: { b: Devbo
         <DropdownMenu align="end" entries={devboxMenu(b, me, () => onPane("shell"), onGone)} trigger={<IconButton label="More" size="icon-sm" icon={MoreHorizontal} />} />
       </header>
 
-      <Banners b={b} me={me} failed={failed} retry={c.rebuild} />
+      <Banners b={b} me={me} failed={failed} retry={c.rebuild} git={b.state === "running" ? q.data?.git : undefined} onGit={onGit} />
 
       <Tabs
         className="px-4"
@@ -137,9 +140,26 @@ function Banner({ tone, icon: Icon, children, action }: { tone: "warning" | "dan
   );
 }
 
-function Banners({ b, me, failed, retry }: { b: Devbox; me: Me; failed: boolean; retry: string | false }) {
+function Banners({ b, me, failed, retry, git, onGit }: { b: Devbox; me: Me; failed: boolean; retry: string | false; git?: DevboxGitPush; onGit(host?: string): void }) {
+  const push = pushBanner(git?.state);
   return (
     <AnimatePresence initial={false}>
+      {push && git && (
+        <Banner
+          key="push"
+          tone={push}
+          icon={KeyRound}
+          action={
+            fixedByToken(git.state) && (
+              <Button size="xs" icon={KeyRound} onClick={() => onGit(git.host)}>
+                {git.state === "rejected" ? "Replace token" : "Add a token"}
+              </Button>
+            )
+          }
+        >
+          {git.message}
+        </Banner>
+      )}
       {b.removedAt && (
         <Banner key="removed" tone="warning" icon={TriangleAlert}>
           {b.ownerId === me.id ? "You" : "Its owner"} left the project on {new Date(b.removedAt).toLocaleString()}: this dev box is stopped and deleted after devbox.member_grace. Push anything you need to {b.repository} before then.

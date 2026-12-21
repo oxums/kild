@@ -272,12 +272,16 @@ func establishedOn(procNet string, ports map[int]bool) int {
 // ErrBadDevToken: the helper's token is not a dev box's current one.
 var ErrBadDevToken = errors.New("bad dev box token")
 
-// GitCredential answers git's credential helper "get" (git-credential(1)
-// format: key=value lines) for the dev box whose token this is: a fresh
-// short-lived credential from its source provider, only for its own
-// repository's host and path. Another host or repository gets an empty
-// answer, so git asks its next helper.
-func (d *Devboxes) GitCredential(ctx context.Context, token, input string) (string, error) {
+// GitCredential answers git's credential helper (git-credential(1) format:
+// key=value lines) for the dev box whose token this is. op is the helper's
+// action (empty: get). get: its owner's personal credential for the host
+// (D306, within devbox.git.personal_scope), so pushes work, else a fresh
+// short-lived read credential from its source provider, only for its own
+// repository's host and path; another host or repository gets an empty
+// answer, so git asks its next helper. erase (git got a 401 with it) marks
+// the personal credential refused; store (it worked) clears that. Git
+// ignores what store and erase answer.
+func (d *Devboxes) GitCredential(ctx context.Context, token, op, input string) (string, error) {
 	id, _, ok := strings.Cut(strings.TrimPrefix(token, "kdbx_"), ".")
 	if !strings.HasPrefix(token, "kdbx_") || !ok || id == "" {
 		return "", ErrBadDevToken
@@ -296,9 +300,42 @@ func (d *Devboxes) GitCredential(ctx context.Context, token, input string) (stri
 	}
 	in := map[string]string{}
 	for _, l := range strings.Split(input, "\n") {
-		if k, v, ok := strings.Cut(strings.TrimSpace(l), "="); ok {
-			in[k] = v
+		if k, v, ok := strings.Cut(strings.TrimRight(l, "\r"), "="); ok {
+			in[strings.TrimSpace(k)] = v
 		}
+	}
+	personal, host, plain, err := d.personalFor(ctx, r, in)
+	if err != nil {
+		return "", err
+	}
+	now := d.Now().UTC()
+	switch op {
+	case "", "get":
+	case "erase", "store":
+		if personal == nil || !tokenMatches(in["password"], plain) {
+			return "", nil
+		}
+		return "", d.touchGitCred(ctx, r.OwnerID, host, personal.Token, func(c *gitCredRecord) (bool, bool) {
+			if op == "erase" {
+				c.RejectedAt = &now
+				return true, true
+			}
+			if c.RejectedAt == nil {
+				return false, false
+			}
+			c.RejectedAt = nil
+			return true, true
+		})
+	default:
+		return "", nil // git-credential(1): ignore what is not supported
+	}
+	if personal != nil {
+		if personal.LastUsedAt == nil || now.Sub(*personal.LastUsedAt) >= SetDevGitUsedEvery.Get(d.Config, config.Instance) {
+			if err := d.touchGitCred(ctx, r.OwnerID, host, personal.Token, func(c *gitCredRecord) (bool, bool) { c.LastUsedAt = &now; return true, false }); err != nil {
+				d.Log.Warn("could not save a git credential's last use", "user", r.OwnerID, "host", host, "err", err)
+			}
+		}
+		return fmt.Sprintf("username=%s\npassword=%s\n", firstNonEmpty(personal.Username, DefaultGitUsername), plain), nil
 	}
 	cred, err := d.credential(ctx, r.Source, r.Repository)
 	if err != nil {

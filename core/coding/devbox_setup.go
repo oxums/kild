@@ -473,16 +473,19 @@ func (x *devRun) finish(notice string, created bool) error {
 }
 
 // gitHelper puts the credential helper and the dev box's token on its volume
-// and points the checkout's git at it. The helper asks Kild for a
-// short-lived credential on every use; git keeps none.
+// and points the checkout's git at it. The helper asks Kild for a credential
+// on every use (the owner's own for the host, else the source's short-lived
+// read one); git keeps none. It also notes the checkout's git host and, when
+// its owner has no credential for it, that pushes will fail and the fix.
 func (x *devRun) gitHelper() error {
 	r := x.r
+	r.GitHost, r.GitHelper = x.originHost(), false
 	url := ""
 	if x.d.KildURL != nil {
 		url = strings.TrimSuffix(x.d.KildURL(), "/")
 	}
 	if url == "" {
-		x.logf("Note: no git credential helper: server.public_url is not set, so the dev box cannot reach Kild. Pull and push with your own credentials.")
+		x.logf("Note: no git credential helper: server.public_url is not set, so the dev box cannot reach Kild for the repository's credential or your own. Git asks for a username and token instead. An admin sets server.public_url, then Rebuild.")
 		return nil
 	}
 	token, hash := newDevToken(r.ID)
@@ -497,16 +500,38 @@ git -c safe.directory='*' -C "$KILD_FOLDER" config credential.useHttpPath true`,
 	if err != nil {
 		return fmt.Errorf("could not set up git's credential helper: %w", err)
 	}
-	r.TokenHash = hash
+	r.TokenHash, r.GitHelper = hash, true
+	if p, err := x.d.GitPush(x.ctx, &r.Devbox, r.OwnerID); err == nil && p.State != PushReady && p.State != PushUnknown {
+		x.logf("Note: %s", p.Message)
+	}
 	return nil
+}
+
+// originHost is the checkout's origin host ("" when unknown), read quietly:
+// a URL with a token in it never reaches the log.
+func (x *devRun) originHost() string {
+	res, err := x.d.Boxes.Run(x.ctx, x.r.SandboxID, sandbox.SandboxExec{Args: []string{"git", "-c", "safe.directory=*", "-C", x.r.Folder, "config", "--get", "remote.origin.url"}, TimeoutMs: 10_000, Quiet: true})
+	if err != nil || res == nil || res.ExitCode != 0 {
+		return ""
+	}
+	u := strings.TrimSpace(res.Stdout)
+	if !strings.HasPrefix(strings.ToLower(u), "https://") {
+		return ""
+	}
+	h, err := GitHost(u)
+	if err != nil {
+		return ""
+	}
+	return h
 }
 
 func gitHelperScript(url string) string {
 	return `#!/bin/sh
-# Kild's git credential helper for this dev box: it asks Kild for a short-lived
-# credential for this repository on each use. Git stores nothing.
-[ "$1" = get ] || exit 0
-exec curl -fsS --max-time 30 -X POST -H "X-Kild-Devbox-Token: $(cat ` + devKildDir + `/token)" -H "Content-Type: text/plain" --data-binary @- ` + shellQuote(url+"/v1/devbox-git/credential") + `
+# Kild's git credential helper for this dev box: get asks Kild for a credential
+# (your own for the host, else the repository's read-only one) on each use;
+# store and erase tell Kild whether your own one worked. Git stores nothing.
+case "$1" in get) ;; store|erase) exec >/dev/null 2>&1 ;; *) exit 0 ;; esac
+exec curl -fsS --max-time 30 -X POST -H "X-Kild-Devbox-Token: $(cat ` + devKildDir + `/token)" -H "Content-Type: text/plain" --data-binary @- ` + shellQuote(url+"/v1/devbox-git/credential") + `"?op=$1"
 `
 }
 

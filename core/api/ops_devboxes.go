@@ -63,9 +63,10 @@ type DevboxLimits struct {
 
 // DevboxView is a dev box with its setup log.
 type DevboxView struct {
-	Devbox *coding.Devbox `json:"devbox"`
-	Log    []string       `json:"log" nullable:"false" doc:"The newest devbox.log.max_lines lines of its setup."`
-	Owner  bool           `json:"owner" doc:"You own it: ports carry openUrl, and its editor, shells and SSH are yours."`
+	Devbox *coding.Devbox        `json:"devbox"`
+	Log    []string              `json:"log" nullable:"false" doc:"The newest devbox.log.max_lines lines of its setup."`
+	Owner  bool                  `json:"owner" doc:"You own it: ports carry openUrl, and its editor, shells and SSH are yours."`
+	Git    *coding.DevboxGitPush `json:"git,omitempty" doc:"Only for its owner: whether you can push from it (your git credential for its host), and the fix when not."`
 }
 
 // DevboxPrebuilds is a project's prebuild settings and prebuilds.
@@ -420,6 +421,9 @@ func (s *Server) registerDevboxes() {
 			}
 			if v.Owner {
 				s.devboxOpenURLs(ctx, b)
+				if v.Git, err = d.GitPush(ctx, b, p.User.ID); err != nil {
+					return nil, s.fail(err)
+				}
 			}
 			return &struct{ Body DevboxView }{v}, nil
 		})
@@ -573,9 +577,11 @@ func (s *Server) registerDevboxes() {
 
 	// git's credential helper in a dev box: its own token, no user session (D292).
 	s.mux.HandleFunc("POST /v1/devbox-git/credential", s.serveDevboxGitCredential)
+	s.registerDevboxGitCredentials()
 }
 
-// serveDevboxGitCredential answers git-credential(1) "get" for a dev box's helper.
+// serveDevboxGitCredential answers git-credential(1) for a dev box's helper:
+// ?op=get (the default), store or erase.
 func (s *Server) serveDevboxGitCredential(w http.ResponseWriter, r *http.Request) {
 	token := r.Header.Get("X-Kild-Devbox-Token")
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
@@ -583,7 +589,7 @@ func (s *Server) serveDevboxGitCredential(w http.ResponseWriter, r *http.Request
 		writeProblem(w, http.StatusRequestEntityTooLarge, "too_large", "Request too large", "git sends a few lines; this was over 64 KiB.")
 		return
 	}
-	out, err := s.devboxes().GitCredential(r.Context(), token, string(body))
+	out, err := s.devboxes().GitCredential(r.Context(), token, r.URL.Query().Get("op"), string(body))
 	switch {
 	case errors.Is(err, coding.ErrBadDevToken):
 		writeProblem(w, http.StatusUnauthorized, "bad_devbox_token", "Dev box token not valid",

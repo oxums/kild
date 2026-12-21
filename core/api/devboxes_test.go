@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -168,5 +169,64 @@ func TestDevboxRoutes(t *testing.T) {
 	res, body := owner.raw("POST", "/v1/devbox-git/credential", strings.NewReader("protocol=https\nhost=github.com\n"))
 	if res.StatusCode != http.StatusUnauthorized || !strings.Contains(string(body), "bad_devbox_token") {
 		t.Fatalf("credential: %d %s", res.StatusCode, body)
+	}
+}
+
+// TestGitCredentialRoutes (D306): add, replace, list without the token,
+// refusals with the fix, project tokens refused, remove and 404; a dev box's
+// view tells its owner whether pushes work.
+func TestGitCredentialRoutes(t *testing.T) {
+	h := newHarness(t)
+	h.fakes()
+	owner := h.setupOwner()
+	p := owner.project("gitcreds")
+	type cred struct{ Host, Username, Hint, Token string }
+	var list struct{ Items []cred }
+	owner.ok("GET", "/v1/me/git-credentials", nil, &list)
+	if list.Items == nil || len(list.Items) != 0 {
+		t.Fatalf("empty list, not null: %+v", list)
+	}
+	const secret = "ghp_APItoken0123456789abcdefWXYZ"
+	var c cred
+	owner.ok("POST", "/v1/me/git-credentials", map[string]any{"host": "https://GitHub.com/acme/web.git", "username": "octo", "token": secret}, &c)
+	if c.Host != "github.com" || c.Hint != "ghp_…WXYZ" || c.Token != "" {
+		t.Fatalf("%+v", c)
+	}
+	owner.ok("POST", "/v1/me/git-credentials", map[string]any{"host": "git.example.com:8443", "token": "forgejo0123456789abcdef"}, nil)
+	res := owner.do("GET", "/v1/me/git-credentials", nil, &list)
+	raw, _ := io.ReadAll(res.Body)
+	if len(list.Items) != 2 || strings.Contains(string(raw), "APItoken") || strings.Contains(string(raw), "kild:enc") {
+		t.Fatalf("listed without tokens: %s", raw)
+	}
+	if pb := owner.fails(http.StatusUnprocessableEntity, "invalid_host", "POST", "/v1/me/git-credentials", map[string]any{"host": "git@github.com:acme/web", "token": "x"}); !strings.Contains(pb.Detail, "HTTPS") {
+		t.Fatalf("%q", pb.Detail)
+	}
+	owner.fails(http.StatusUnprocessableEntity, "invalid", "POST", "/v1/me/git-credentials", map[string]any{"host": "github.com", "token": "a\nb"})
+
+	var tok struct{ Secret string }
+	owner.ok("POST", "/v1/me/tokens", map[string]any{"type": "prj", "name": "ci", "environmentId": p.Environment.ID, "expiresAt": time.Now().Add(time.Hour).Format(time.RFC3339)}, &tok)
+	bot := h.client()
+	bot.hdr.Set("Authorization", "Bearer "+tok.Secret)
+	bot.fails(http.StatusForbidden, "personal_only", "GET", "/v1/me/git-credentials", nil)
+	bot.fails(http.StatusForbidden, "personal_only", "POST", "/v1/me/git-credentials", map[string]any{"host": "github.com", "token": "x"})
+
+	// The owner's view of a dev box says whether pushes work.
+	var b devboxView
+	owner.ok("POST", "/v1/projects/"+p.Project.ID+"/devboxes", map[string]any{"repository": "acme/web"}, &b)
+	owner.waitDevbox(b.ID)
+	var view struct {
+		Git *struct{ State, Host, Message string }
+	}
+	owner.ok("GET", "/v1/devboxes/"+b.ID, nil, &view)
+	if view.Git == nil || view.Git.State == "" {
+		t.Fatalf("push state for its owner: %+v", view.Git)
+	}
+
+	owner.ok("DELETE", "/v1/me/git-credentials/GitHub.com", nil, nil)
+	owner.fails(http.StatusNotFound, "not_found", "DELETE", "/v1/me/git-credentials/github.com", nil)
+	owner.ok("DELETE", "/v1/me/git-credentials/git.example.com:8443", nil, nil)
+	owner.ok("GET", "/v1/me/git-credentials", nil, &list)
+	if len(list.Items) != 0 {
+		t.Fatalf("%+v", list)
 	}
 }

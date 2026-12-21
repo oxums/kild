@@ -60,9 +60,10 @@ type apiDevbox struct {
 }
 
 type apiDevboxView struct {
-	Devbox apiDevbox `json:"devbox"`
-	Log    []string  `json:"log"`
-	Owner  bool      `json:"owner"`
+	Devbox apiDevbox     `json:"devbox"`
+	Log    []string      `json:"log"`
+	Owner  bool          `json:"owner"`
+	Git    *apiDevboxGit `json:"git"`
 }
 
 type apiDevboxLimits struct {
@@ -395,6 +396,13 @@ Only you open yours; project admins may stop or delete it.`,
 		}
 		if b.Prebuild != "" {
 			stdout.step("prebuild", gNone, b.Prebuild)
+		}
+		if g := v.Git; g != nil && g.State != "unknown" {
+			if g.State == "ready" {
+				stdout.step("push", gOK, "with your credential for "+g.Host)
+			} else {
+				stdout.step("push", gWarn, g.Message)
+			}
 		}
 		for _, p := range b.Ports {
 			label := p.Label
@@ -740,6 +748,7 @@ service's variables.`,
 	dbx.AddCommand(sshCmd)
 
 	dbx.AddCommand(prebuildsCmd())
+	dbx.AddCommand(gitCredsCmd())
 	root.AddCommand(dbx)
 }
 

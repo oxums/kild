@@ -161,4 +161,13 @@ registerActions([
     disabled: needProject,
     run: (c) => void router.navigate({ to: "/p/$projectId/devboxes", params: { projectId: c.projectId! }, search: { new: true } }),
   },
+  {
+    id: "devboxes.git_credentials",
+    title: "Git credentials…",
+    group: "Dev boxes",
+    icon: KeyRound,
+    keywords: ["git", "push", "token", "personal access token", "pat", "credential", "github", "gitlab", "forgejo", "devbox", "dev box"],
+    disabled: needProject,
+    run: (c) => void router.navigate({ to: "/p/$projectId/devboxes", params: { projectId: c.projectId! }, search: { git: true } }),
+  },
 ]);

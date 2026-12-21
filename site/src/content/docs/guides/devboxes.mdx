@@ -235,11 +235,28 @@ Attaching can reach the environment's databases and read its secrets, so it need
 
 ## Git credentials
 
-The checkout's git asks Kild for a credential on every use, through a helper the dev box keeps at `/workspaces/.kild/git-credential-kild`. Each answer is a short-lived credential from the source provider, for this repository only; git stores none. The helper needs `server.public_url` set so the dev box can reach Kild.
+The checkout's git asks Kild for a credential on every use, through a helper the dev box keeps at `/workspaces/.kild/git-credential-kild`; git stores none. The helper needs `server.public_url` set so the dev box can reach Kild.
 
-<Aside type="caution">
-With GitHub the credential is read-only for now: clone, fetch and pull work, but to push, sign in with your own credentials in the dev box (for example `gh auth login`).
-</Aside>
+The project's source gives dev boxes a short-lived **read-only** credential: clone, fetch and pull work. To push, add a token of your own for the repository's host. Kild never creates write tokens; you bring yours, once, and every dev box of yours uses it.
+
+```sh
+kild devbox git-credentials add github.com                 # asks for the token without echo
+echo "$TOKEN" | kild devbox git-credentials add github.com --stdin
+kild devbox git-credentials add git.example.com:8443 --username me
+kild devbox git-credentials list
+kild devbox git-credentials remove github.com
+```
+
+Or open **Dev boxes › Git credentials**. A dev box whose pushes would fail says so on its page, in `kild devbox show` and in its setup log, with the fix.
+
+- **Which token.** GitHub: a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for the repositories you push to, with **Contents: read and write**. GitLab: a personal access token with `write_repository`. Forgejo, Gitea and Codeberg: an access token with repository write.
+- **Username.** GitHub and GitLab accept any, so it may stay empty (`x-access-token` is sent). Forgejo, Gitea and Bitbucket need your username there.
+- **One per host**, in every project. Adding one for a host you have replaces it; running dev boxes use the new one at once.
+- **Kept safe.** The token is encrypted at rest and never shown again: lists show only its hint (`ghp_…a1b2`), when you set it and when a dev box last used it. Only your own dev boxes get it, only over HTTPS.
+- **Refused tokens.** When the host refuses it (expired or revoked), git tells Kild and the credential shows **Refused: replace it**. A push that works clears that.
+- **Scope.** `devbox.git.personal_scope` (per project): `host` (default) hands your token to git for any repository on that host, so forks and submodules push too; `repository` only for the dev box's own repository; `off` never.
+
+The API: `GET` and `POST /v1/me/git-credentials`, `DELETE /v1/me/git-credentials/{host}` (your session or a personal access token; project and deploy tokens cannot).
 
 ## Leaving a project
 
@@ -270,6 +287,8 @@ Dev boxes run on the server's own CPU architecture and are never emulated (gViso
 | **Port not listening** | Bind the server to `0.0.0.0`, not `127.0.0.1` |
 | **The SSH gateway is not running** | `kild config set sshgw.enabled true` and `kild config set sshgw.listen :2222` |
 | **Dev box token not valid** (from git) | The dev box was rebuilt, deleted, or its owner left: `kild devbox <name> rebuild` |
+| **Push fails: permission denied, 403 or "Authentication failed"** | Add a token with write access for the host: `kild devbox git-credentials add <host>` (the dev box's own credential is read-only) |
+| **Your token for a host was refused** | It expired or was revoked: create a new one there, then `kild devbox git-credentials add <host>` again |
 | **Its prebuild was older than the dev container files** | Expected after a lockfile change; the next prebuild of the branch catches up (`kild devbox prebuilds run owner/repo@branch`) |
 | **Prebuilds need a volume driver that snapshots** | Use `v/dir`, `v/zfs` or `v/btrfs` for the prebuilds' environment |
 

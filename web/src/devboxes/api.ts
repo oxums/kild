@@ -5,10 +5,10 @@
 // devbox.prebuilds.updated on project.<id>. ?mock=1 uses ./mock.ts, loaded
 // on first use.
 import * as sdk from "@/gen/api/sdk.gen";
-import type { Devbox, DevboxCreate, DevboxLimits, DevboxList, DevboxPort, DevboxPrebuilds, DevboxView, Devcontainer, Prebuild, PrebuildConfig, PrebuildTarget } from "@/gen/api/types.gen";
+import type { Devbox, DevboxCreate, DevboxGitPush, DevboxLimits, DevboxList, DevboxPort, DevboxPrebuilds, DevboxView, Devcontainer, GitCredential, GitCredentialSet, Prebuild, PrebuildConfig, PrebuildTarget } from "@/gen/api/types.gen";
 import { arr, backendOf, o } from "@/traces/http";
 
-export type { Devbox, DevboxCreate, DevboxLimits, DevboxList, DevboxPort, DevboxPrebuilds, DevboxView, Devcontainer, Prebuild, PrebuildConfig, PrebuildTarget };
+export type { Devbox, DevboxCreate, DevboxGitPush, DevboxLimits, DevboxList, DevboxPort, DevboxPrebuilds, DevboxView, Devcontainer, GitCredential, GitCredentialSet, Prebuild, PrebuildConfig, PrebuildTarget };
 
 export interface DevboxesApi {
   /** owner "me": only yours. The limits always count yours. */
@@ -25,6 +25,11 @@ export interface DevboxesApi {
   setPrebuilds(projectId: string, body: PrebuildConfig): Promise<PrebuildConfig>;
   runPrebuild(projectId: string, target: PrebuildTarget): Promise<Prebuild>;
   prebuild(id: string): Promise<Prebuild>;
+  /** Your own git credentials (D306), by host, never the tokens. */
+  gitCredentials(): Promise<GitCredential[]>;
+  /** Adds or replaces the one for body.host. */
+  setGitCredential(body: GitCredentialSet): Promise<GitCredential>;
+  removeGitCredential(host: string): Promise<void>;
 }
 
 const live: DevboxesApi = {
@@ -48,6 +53,9 @@ const live: DevboxesApi = {
   setPrebuilds: async (projectId, body) => (await sdk.setDevboxPrebuilds({ ...o, path: { id: projectId }, body })).data,
   runPrebuild: async (projectId, body) => (await sdk.runDevboxPrebuild({ ...o, path: { id: projectId }, body })).data,
   prebuild: async (id) => (await sdk.getDevboxPrebuild({ ...o, path: { id } })).data,
+  gitCredentials: async () => arr((await sdk.listGitCredentials({ ...o })).data.items),
+  setGitCredential: async (body) => (await sdk.setGitCredential({ ...o, body })).data,
+  removeGitCredential: async (host) => void (await sdk.deleteGitCredential({ ...o, path: { host } })),
 };
 
 const b = backendOf<DevboxesApi>(live, () => import("./mock").then((m) => m.mockDevboxes()));

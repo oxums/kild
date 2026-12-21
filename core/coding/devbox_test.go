@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -50,11 +51,12 @@ type fakeBoxes struct {
 	procNet   string
 	listening []sandbox.ListeningPort
 	gate      map[string]chan struct{} // a command containing the key waits for the channel
+	origin    string                   // git config --get remote.origin.url
 }
 
 func newFakeBoxes() *fakeBoxes {
 	return &fakeBoxes{boxes: map[string]*sandbox.Sandbox{}, files: map[string]string{}, exit: map[string]int32{}, gate: map[string]chan struct{}{},
-		keyOut: "go.sum 1111\ncommit abc123\n"}
+		keyOut: "go.sum 1111\ncommit abc123\n", origin: "https://github.com/acme/web.git\n"}
 }
 
 func notFound(id string) error {
@@ -170,6 +172,12 @@ func (f *fakeBoxes) Run(ctx context.Context, id string, req sandbox.SandboxExec)
 	defer f.mu.Unlock()
 	ok := func(out string) (*sandbox.SandboxExecResult, error) {
 		return &sandbox.SandboxExecResult{Stdout: out}, nil
+	}
+	if len(req.Args) > 0 && req.Args[0] == "git" && slices.Contains(req.Args, "remote.origin.url") {
+		if f.origin == "" {
+			return &sandbox.SandboxExecResult{ExitCode: 1}, nil
+		}
+		return ok(f.origin)
 	}
 	if len(req.Args) >= 2 && req.Args[0] == "cat" {
 		if req.Args[1] == "--" {
@@ -955,7 +963,7 @@ func TestMemberRemoved(t *testing.T) {
 	if got.RemovedAt == nil || !strings.Contains(got.Message, "no longer has access") {
 		t.Fatalf("%+v", got)
 	}
-	if _, err := w.d.GitCredential(w.ctx, "kdbx_"+b.ID+".x", ""); !errors.Is(err, ErrBadDevToken) {
+	if _, err := w.d.GitCredential(w.ctx, "kdbx_"+b.ID+".x", "", ""); !errors.Is(err, ErrBadDevToken) {
 		t.Fatalf("its token stops working: %v", err)
 	}
 	w.mu.Lock()
@@ -1026,27 +1034,27 @@ func TestGitCredentialHelper(t *testing.T) {
 	if strings.Contains(string(raw), token) || r.TokenHash != tokenHash(token) {
 		t.Fatal("only the hash is stored")
 	}
-	out, err := w.d.GitCredential(w.ctx, token, "protocol=https\nhost=github.com\npath=acme/web.git\n")
+	out, err := w.d.GitCredential(w.ctx, token, "get", "protocol=https\nhost=github.com\npath=acme/web.git\n")
 	if err != nil || !strings.Contains(out, "username=x-access-token\npassword="+testPassword+"\n") || !strings.Contains(out, "password_expiry_utc=1798761600") {
 		t.Fatalf("%q %v", out, err)
 	}
 	for _, in := range []string{"protocol=https\nhost=github.com\npath=acme/other.git\n", "protocol=https\nhost=evil.example\n", "protocol=http\nhost=github.com\n"} {
-		if out, err := w.d.GitCredential(w.ctx, token, in); err != nil || out != "" {
+		if out, err := w.d.GitCredential(w.ctx, token, "", in); err != nil || out != "" {
 			t.Fatalf("%q: another repository or host gets nothing: %q %v", in, out, err)
 		}
 	}
-	if out, _ := w.d.GitCredential(w.ctx, token, "protocol=https\nhost=GitHub.com\n"); out == "" {
+	if out, _ := w.d.GitCredential(w.ctx, token, "", "protocol=https\nhost=GitHub.com\n"); out == "" {
 		t.Fatal("without a path (useHttpPath off) the host decides")
 	}
 	for _, bad := range []string{"", "kdbx_", token + "x", "kdbx_devbox_nope.abc", strings.Replace(token, "kdbx_", "kdbx", 1)} {
-		if _, err := w.d.GitCredential(w.ctx, bad, ""); !errors.Is(err, ErrBadDevToken) {
+		if _, err := w.d.GitCredential(w.ctx, bad, "", ""); !errors.Is(err, ErrBadDevToken) {
 			t.Fatalf("%q: %v", bad, err)
 		}
 	}
 	_, err = w.d.Rebuild(w.ctx, w.env, b.ID)
 	must(t, err)
 	w.wait(b.ID, DevRunning)
-	if _, err := w.d.GitCredential(w.ctx, token, ""); !errors.Is(err, ErrBadDevToken) {
+	if _, err := w.d.GitCredential(w.ctx, token, "", ""); !errors.Is(err, ErrBadDevToken) {
 		t.Fatal("a rebuild replaces the token")
 	}
 	if strings.Contains(strings.Join(w.boxes.scripts(), "\n"), "credential.helper store") {

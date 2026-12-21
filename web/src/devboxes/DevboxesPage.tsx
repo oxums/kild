@@ -12,9 +12,10 @@
 // workspace schedule (a stop deadline shown and bumped by activity, sessions
 // as activity), Apple HIG (compact list rows, context menus mirror visible
 // controls). Every card action is also a button and a key: O editor, T shell,
-// S start/stop, R rebuild, ⌘⌫ delete.
+// S start/stop, R rebuild, ⌘⌫ delete. Git credentials (D306) opens your own
+// tokens per git host, which pushing from a dev box needs.
 import { useQuery } from "@tanstack/react-query";
-import { Boxes, Clock, Laptop, Lock, MoreHorizontal, Plus, TriangleAlert, UserRound } from "lucide-react";
+import { Boxes, Clock, KeyRound, Laptop, Lock, MoreHorizontal, Plus, TriangleAlert, UserRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { projectsQuery, sessionQuery } from "@/api/queries";
@@ -40,8 +41,9 @@ import { DevboxDetail } from "./DevboxDetail";
 import { IdleLine, StateMark } from "./parts";
 import { deleteDevbox, devboxMenu, openEditor, rebuildDevbox, startDevbox, stopDevbox, type Me } from "./actions";
 import { can, quotaFill, quotaOf, quotaText, stateLabel, stateTone, stepLabel } from "./logic";
+import { GitCredentialsSheet } from "./GitCredentialsSheet";
 import { PrebuildsSheet } from "./PrebuildsSheet";
-import { useDevboxes, useDevboxesLive } from "./queries";
+import { useDevboxes, useDevboxesLive, useGitCredentialsLive } from "./queries";
 
 export type Pane = "overview" | "shell";
 
@@ -58,9 +60,12 @@ export function DevboxesRoute() {
       pane={search.pane}
       creating={!!search.new}
       prebuilds={!!search.prebuilds}
+      git={!!search.git}
+      gitHost={search.gitHost}
       onSelect={(box, pane) => set({ box, pane })}
       onCreating={(o) => set({ new: o || undefined })}
       onPrebuilds={(o) => set({ prebuilds: o || undefined })}
+      onGit={(o, host) => set({ git: o || undefined, gitHost: o ? host : undefined })}
     />
   );
 }
@@ -77,11 +82,15 @@ function DevboxesPage(p: {
   pane?: Pane;
   creating: boolean;
   prebuilds: boolean;
+  git: boolean;
+  gitHost?: string;
   onSelect(id: string | undefined, pane?: Pane): void;
   onCreating(o: boolean): void;
   onPrebuilds(o: boolean): void;
+  onGit(o: boolean, host?: string): void;
 }) {
   useDevboxesLive(p.projectId);
+  useGitCredentialsLive();
   const list = useDevboxes(p.projectId);
   const me = useMe(list.data?.canManage);
   const [who, setWho] = useState<"mine" | "all">(useSetting("ui.devboxes.owner_filter"));
@@ -110,6 +119,9 @@ function DevboxesPage(p: {
               { value: "all", label: "Everyone", icon: Boxes },
             ]}
           />
+          <Button size="sm" icon={KeyRound} title="Your own token per git host, so your dev boxes can push" onClick={() => p.onGit(true)}>
+            Git credentials
+          </Button>
           <Button size="sm" icon={Clock} onClick={() => p.onPrebuilds(true)}>
             Prebuilds
           </Button>
@@ -162,7 +174,7 @@ function DevboxesPage(p: {
           </ul>
           <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]">
             {current ? (
-              <DevboxDetail key={current.id} b={current} me={me} pane={p.pane} onPane={(pane) => p.onSelect(current.id, pane)} onGone={() => p.onSelect(undefined)} />
+              <DevboxDetail key={current.id} b={current} me={me} pane={p.pane} onPane={(pane) => p.onSelect(current.id, pane)} onGone={() => p.onSelect(undefined)} onGit={(host) => p.onGit(true, host)} />
             ) : (
               <EmptyState icon={Laptop} title="This dev box is gone" body="It was deleted. Pick another one on the left." />
             )}
@@ -172,6 +184,7 @@ function DevboxesPage(p: {
 
       <CreateDevboxDialog projectId={p.projectId} open={p.creating} onOpenChange={p.onCreating} limits={limits} items={all} me={me.id} onCreated={(b) => p.onSelect(b.id, "overview")} />
       <PrebuildsSheet projectId={p.projectId} open={p.prebuilds} onOpenChange={p.onPrebuilds} />
+      <GitCredentialsSheet open={p.git} onOpenChange={(o) => p.onGit(o)} host={p.gitHost} />
       <SandboxSshHost />
     </div>
   );

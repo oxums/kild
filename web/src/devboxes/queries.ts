@@ -9,7 +9,7 @@ import { queryClient } from "@/app/queryClient";
 import { useLiveStatus, useTopic } from "@/live/LiveProvider";
 import { parseJsonBytes } from "@/live/frames";
 import { getSetting } from "@/settings/store";
-import { devboxesApi, type Devbox, type DevboxList, type DevboxPrebuilds, type DevboxView, type Prebuild, type PrebuildConfig } from "./api";
+import { devboxesApi, type Devbox, type DevboxList, type DevboxPrebuilds, type DevboxView, type GitCredential, type Prebuild, type PrebuildConfig } from "./api";
 import { busy } from "./logic";
 
 export const qks = {
@@ -17,6 +17,7 @@ export const qks = {
   box: (id: string) => ["devbox", id] as const,
   prebuilds: (projectId: string) => ["devbox-prebuilds", projectId] as const,
   prebuild: (id: string) => ["devbox-prebuild", id] as const,
+  gitCreds: ["git-credentials"] as const,
 };
 
 /**
@@ -122,5 +123,28 @@ export function useDevboxesLive(projectId: string) {
       case "devbox.prebuilds.updated":
         if (ev.payload.case === "json") putPrebuildSettings(projectId, parseJsonBytes<PrebuildConfig>(ev.payload.value));
     }
+  });
+}
+
+/** Your git credentials (D306): one request, then devbox.git_credential.updated on user.<id> keeps them current. */
+export const useGitCredentials = () => useQuery({ queryKey: qks.gitCreds, queryFn: () => devboxesApi.gitCredentials(), staleTime: Infinity });
+
+/** Puts a saved credential into the cache (sorted by host) and refreshes open dev boxes' push state. */
+export function putGitCredential(c: GitCredential) {
+  queryClient.setQueryData<GitCredential[]>(qks.gitCreds, (l) => (l ? [...l.filter((x) => x.host !== c.host), c].sort((a, b) => a.host.localeCompare(b.host)) : l));
+  void queryClient.invalidateQueries({ queryKey: ["devbox"] });
+}
+
+export function dropGitCredential(host: string) {
+  queryClient.setQueryData<GitCredential[]>(qks.gitCreds, (l) => l?.filter((x) => x.host !== host));
+  void queryClient.invalidateQueries({ queryKey: ["devbox"] });
+}
+
+/** A credential changed elsewhere (another tab, the CLI, a refused push): refetch it and the open dev boxes' push state. */
+export function useGitCredentialsLive() {
+  useTopic("user", (ev) => {
+    if (ev.kind !== "devbox.git_credential.updated") return;
+    void queryClient.invalidateQueries({ queryKey: qks.gitCreds });
+    void queryClient.invalidateQueries({ queryKey: ["devbox"] });
   });
 }

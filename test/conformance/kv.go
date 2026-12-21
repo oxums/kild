@@ -245,13 +245,13 @@ func init() {
 		Scenario{Name: "expiry", Description: "an expired key is gone for every read at once; Expire sets and clears an expiry", Run: func(t *T) {
 			s := kvNew(t)
 			c := kvClient(t)
-			soon := time.Now().Add(300 * time.Millisecond).UnixMilli()
+			soon := time.Now().Add(2 * time.Second).UnixMilli() // room for a Put and a Get on a slow disk (Windows CI: over 100 ms a write)
 			_, err := c.Put(t.Context(), connect.NewRequest(&kvv1.PutRequest{Store: s, Key: "t", Value: []byte("x"), ExpiresAtMs: soon}))
 			t.Must(err, "Put with expiry")
 			if e, err := kvGet(t, s, "t"); err != nil || e.ExpiresAtMs != soon {
 				t.Fatalf("Get before expiry: %v %v", e, err)
 			}
-			t.Eventually(3*time.Second, "the key expires", func() bool { _, err := kvGet(t, s, "t"); return connect.CodeOf(err) == connect.CodeNotFound })
+			t.Eventually(5*time.Second, "the key expires", func() bool { _, err := kvGet(t, s, "t"); return connect.CodeOf(err) == connect.CodeNotFound })
 			if keys := kvKeys(t, s, "", 100); len(keys) != 0 {
 				t.Errorf("an expired key is listed: %v", keys)
 			}

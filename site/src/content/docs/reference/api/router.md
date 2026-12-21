@@ -271,7 +271,6 @@ Challenged routes then use the next scope's provider; with none, visitors pass o
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | `string` | yes |  |
 | `confirm` | query | `boolean` |  | Required: challenged routes then use the next scope's provider, or none. |
 
 ### Responses
@@ -297,12 +296,6 @@ Operation id `get-instance-challenge-provider` · token or session
 
 The Cap instance that checks visitors on routes with a challenge rule, bound at this scope, and the one that applies here (project, else workspace, else instance). The secret is never returned.
 
-### Parameters
-
-| Name | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | `string` | yes |  |
-
 ### Responses
 
 **200** OK · `application/json`
@@ -325,12 +318,6 @@ PUT /v1/instance/challenge-provider
 Operation id `put-instance-challenge-provider` · token or session
 
 Links a Cap instance: its base URL as the Kild server reaches it, a site key and its secret (sealed; leave it empty to keep the stored one). Test it first with POST /v1/challenge-provider/test. Needs manage rights at the scope; audited.
-
-### Parameters
-
-| Name | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | `string` | yes |  |
 
 ### Request body
 

@@ -94,7 +94,14 @@ export function ChallengeProviderCard({ scope }: { scope?: string }) {
     <div onContextMenu={menu} className="flex flex-col gap-2.5 px-4 py-3">
       <p className="flex min-h-5 items-center gap-1.5 text-xs text-fg-muted">
         <ShieldCheck size={13} className={cn(v?.effective ? (v.unreachable ? "text-paused" : "text-live") : "text-fg-faint")} aria-hidden />
-        {!v
+        {!v && q.isError ? (
+          <span role="alert" className="text-danger">
+            Couldn't load the challenge provider: {errorText(q.error)}{" "}
+            <button type="button" onClick={() => void q.refetch()} className="cursor-pointer font-medium underline underline-offset-2">
+              Try again
+            </button>
+          </span>
+        ) : !v
           ? "Loading…"
           : inherited
             ? `Inherited from the ${inherited.scope.kind}: ${inherited.url}. Set one here to override it.`

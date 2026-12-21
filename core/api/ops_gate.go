@@ -253,83 +253,101 @@ func (s *Server) registerGate() {
 		ID      string `path:"id"`
 		Confirm bool   `query:"confirm" doc:"Required: challenged routes then use the next scope's provider, or none."`
 	}
+	type provOut struct{ Body ProviderView }
+	// The instance routes have no {id}: a path field in their input would be required and always missing (422).
+	type instanceProviderIn struct{}
+	type instanceProviderPutIn struct{ Body challenge.Provider }
+	type instanceProviderDelIn struct {
+		Confirm bool `query:"confirm" doc:"Required: challenged routes then use the next scope's provider, or none."`
+	}
 	for _, sc := range []struct{ kind, path, name string }{
 		{"instance", "/v1/instance/challenge-provider", "instance"},
 		{"workspace", "/v1/workspaces/{id}/challenge-provider", "workspace"},
 		{"project", "/v1/projects/{id}/challenge-provider", "project"},
 	} {
-		huma.Register(s.api, huma.Operation{OperationID: "get-" + sc.name + "-challenge-provider", Method: http.MethodGet, Path: sc.path, Tags: tags,
+		get := func(ctx context.Context, id string) (*provOut, error) {
+			scope, ws, pid, can, err := scopeOf(ctx, sc.kind, id, authz.Read)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			v, err := view(ctx, scope, ws, pid, can)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &provOut{*v}, nil
+		}
+		put := func(ctx context.Context, id string, body *challenge.Provider) (*provOut, error) {
+			scope, ws, pid, can, err := scopeOf(ctx, sc.kind, id, authz.Manage)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			err = s.st.Tx(ctx, func(tx store.Tx) error {
+				before, err := s.gate.ch.Set(ctx, tx, scope, body)
+				if err != nil {
+					return err
+				}
+				after := *body
+				after.Secret = ""
+				return audit.RecordWith(ctx, s.cfg, tx, audit.Entry{Action: "challenge.provider.set", TargetKind: sc.name, TargetID: scope.ID,
+					WorkspaceID: ws, ProjectID: pid, Before: before, After: after})
+			})
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			v, err := view(ctx, scope, ws, pid, can)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &provOut{*v}, nil
+		}
+		del := func(ctx context.Context, id string, confirm bool) (*provOut, error) {
+			scope, ws, pid, can, err := scopeOf(ctx, sc.kind, id, authz.Manage)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if !confirm {
+				return nil, s.fail(problem(http.StatusPreconditionRequired, "confirmation_required", "Confirmation required",
+					"Unlinking the challenge provider changes what visitors on challenged routes see. Repeat the request with ?confirm=true."))
+			}
+			err = s.st.Tx(ctx, func(tx store.Tx) error {
+				before, err := s.gate.ch.Set(ctx, tx, scope, nil)
+				if err != nil || before == nil {
+					return err
+				}
+				return audit.RecordWith(ctx, s.cfg, tx, audit.Entry{Action: "challenge.provider.remove", TargetKind: sc.name, TargetID: scope.ID,
+					WorkspaceID: ws, ProjectID: pid, Before: before})
+			})
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			v, err := view(ctx, scope, ws, pid, can)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &provOut{*v}, nil
+		}
+		getOp := huma.Operation{OperationID: "get-" + sc.name + "-challenge-provider", Method: http.MethodGet, Path: sc.path, Tags: tags,
 			Summary: "The " + sc.name + "'s challenge provider",
 			Description: "The Cap instance that checks visitors on routes with a challenge rule, bound at this scope, and the one that applies here " +
-				"(project, else workspace, else instance). The secret is never returned."},
-			func(ctx context.Context, in *scopeIn) (*struct{ Body ProviderView }, error) {
-				scope, ws, pid, can, err := scopeOf(ctx, sc.kind, in.ID, authz.Read)
-				if err != nil {
-					return nil, s.fail(err)
-				}
-				v, err := view(ctx, scope, ws, pid, can)
-				if err != nil {
-					return nil, s.fail(err)
-				}
-				return &struct{ Body ProviderView }{*v}, nil
-			})
-		huma.Register(s.api, huma.Operation{OperationID: "put-" + sc.name + "-challenge-provider", Method: http.MethodPut, Path: sc.path, Tags: tags,
+				"(project, else workspace, else instance). The secret is never returned."}
+		putOp := huma.Operation{OperationID: "put-" + sc.name + "-challenge-provider", Method: http.MethodPut, Path: sc.path, Tags: tags,
 			Summary: "Bind the " + sc.name + "'s challenge provider",
 			Description: "Links a Cap instance: its base URL as the Kild server reaches it, a site key and its secret (sealed; leave it empty to keep the stored one). " +
-				"Test it first with POST /v1/challenge-provider/test. Needs manage rights at the scope; audited."},
-			func(ctx context.Context, in *putIn) (*struct{ Body ProviderView }, error) {
-				scope, ws, pid, can, err := scopeOf(ctx, sc.kind, in.ID, authz.Manage)
-				if err != nil {
-					return nil, s.fail(err)
-				}
-				err = s.st.Tx(ctx, func(tx store.Tx) error {
-					before, err := s.gate.ch.Set(ctx, tx, scope, &in.Body)
-					if err != nil {
-						return err
-					}
-					after := in.Body
-					after.Secret = ""
-					return audit.RecordWith(ctx, s.cfg, tx, audit.Entry{Action: "challenge.provider.set", TargetKind: sc.name, TargetID: scope.ID,
-						WorkspaceID: ws, ProjectID: pid, Before: before, After: after})
-				})
-				if err != nil {
-					return nil, s.fail(err)
-				}
-				v, err := view(ctx, scope, ws, pid, can)
-				if err != nil {
-					return nil, s.fail(err)
-				}
-				return &struct{ Body ProviderView }{*v}, nil
-			})
-		huma.Register(s.api, huma.Operation{OperationID: "delete-" + sc.name + "-challenge-provider", Method: http.MethodDelete, Path: sc.path, Tags: tags,
+				"Test it first with POST /v1/challenge-provider/test. Needs manage rights at the scope; audited."}
+		delOp := huma.Operation{OperationID: "delete-" + sc.name + "-challenge-provider", Method: http.MethodDelete, Path: sc.path, Tags: tags,
 			Summary:     "Unlink the " + sc.name + "'s challenge provider",
-			Description: "Challenged routes then use the next scope's provider; with none, visitors pass or are blocked as challenge.on_unreachable says. Needs confirm=true; audited."},
-			func(ctx context.Context, in *delIn) (*struct{ Body ProviderView }, error) {
-				scope, ws, pid, can, err := scopeOf(ctx, sc.kind, in.ID, authz.Manage)
-				if err != nil {
-					return nil, s.fail(err)
-				}
-				if !in.Confirm {
-					return nil, s.fail(problem(http.StatusPreconditionRequired, "confirmation_required", "Confirmation required",
-						"Unlinking the challenge provider changes what visitors on challenged routes see. Repeat the request with ?confirm=true."))
-				}
-				err = s.st.Tx(ctx, func(tx store.Tx) error {
-					before, err := s.gate.ch.Set(ctx, tx, scope, nil)
-					if err != nil || before == nil {
-						return err
-					}
-					return audit.RecordWith(ctx, s.cfg, tx, audit.Entry{Action: "challenge.provider.remove", TargetKind: sc.name, TargetID: scope.ID,
-						WorkspaceID: ws, ProjectID: pid, Before: before})
-				})
-				if err != nil {
-					return nil, s.fail(err)
-				}
-				v, err := view(ctx, scope, ws, pid, can)
-				if err != nil {
-					return nil, s.fail(err)
-				}
-				return &struct{ Body ProviderView }{*v}, nil
+			Description: "Challenged routes then use the next scope's provider; with none, visitors pass or are blocked as challenge.on_unreachable says. Needs confirm=true; audited."}
+		if sc.kind == "instance" {
+			huma.Register(s.api, getOp, func(ctx context.Context, _ *instanceProviderIn) (*provOut, error) { return get(ctx, "") })
+			huma.Register(s.api, putOp, func(ctx context.Context, in *instanceProviderPutIn) (*provOut, error) { return put(ctx, "", &in.Body) })
+			huma.Register(s.api, delOp, func(ctx context.Context, in *instanceProviderDelIn) (*provOut, error) {
+				return del(ctx, "", in.Confirm)
 			})
+			continue
+		}
+		huma.Register(s.api, getOp, func(ctx context.Context, in *scopeIn) (*provOut, error) { return get(ctx, in.ID) })
+		huma.Register(s.api, putOp, func(ctx context.Context, in *putIn) (*provOut, error) { return put(ctx, in.ID, &in.Body) })
+		huma.Register(s.api, delOp, func(ctx context.Context, in *delIn) (*provOut, error) { return del(ctx, in.ID, in.Confirm) })
 	}
 
 	type testIn struct {

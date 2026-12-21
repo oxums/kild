@@ -5285,7 +5285,7 @@ export const getLocalCaCertificate = <ThrowOnError extends boolean = false>(opti
  *
  * Challenged routes then use the next scope's provider; with none, visitors pass or are blocked as challenge.on_unreachable says. Needs confirm=true; audited.
  */
-export const deleteInstanceChallengeProvider = <ThrowOnError extends boolean = false>(options: Options<DeleteInstanceChallengeProviderData, ThrowOnError>): RequestResult<DeleteInstanceChallengeProviderResponses, DeleteInstanceChallengeProviderErrors, ThrowOnError> => (options.client ?? client).delete<DeleteInstanceChallengeProviderResponses, DeleteInstanceChallengeProviderErrors, ThrowOnError>({
+export const deleteInstanceChallengeProvider = <ThrowOnError extends boolean = false>(options?: Options<DeleteInstanceChallengeProviderData, ThrowOnError>): RequestResult<DeleteInstanceChallengeProviderResponses, DeleteInstanceChallengeProviderErrors, ThrowOnError> => (options?.client ?? client).delete<DeleteInstanceChallengeProviderResponses, DeleteInstanceChallengeProviderErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'kild_session',
@@ -5300,7 +5300,7 @@ export const deleteInstanceChallengeProvider = <ThrowOnError extends boolean = f
  *
  * The Cap instance that checks visitors on routes with a challenge rule, bound at this scope, and the one that applies here (project, else workspace, else instance). The secret is never returned.
  */
-export const getInstanceChallengeProvider = <ThrowOnError extends boolean = false>(options: Options<GetInstanceChallengeProviderData, ThrowOnError>): RequestResult<GetInstanceChallengeProviderResponses, GetInstanceChallengeProviderErrors, ThrowOnError> => (options.client ?? client).get<GetInstanceChallengeProviderResponses, GetInstanceChallengeProviderErrors, ThrowOnError>({
+export const getInstanceChallengeProvider = <ThrowOnError extends boolean = false>(options?: Options<GetInstanceChallengeProviderData, ThrowOnError>): RequestResult<GetInstanceChallengeProviderResponses, GetInstanceChallengeProviderErrors, ThrowOnError> => (options?.client ?? client).get<GetInstanceChallengeProviderResponses, GetInstanceChallengeProviderErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'kild_session',

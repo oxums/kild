@@ -28808,9 +28808,7 @@ export type GetLocalCaCertificateResponse = GetLocalCaCertificateResponses[keyof
 
 export type DeleteInstanceChallengeProviderData = {
     body?: never;
-    path: {
-        id: string;
-    };
+    path?: never;
     query?: {
         /**
          * Required: challenged routes then use the next scope's provider, or none.
@@ -28840,9 +28838,7 @@ export type DeleteInstanceChallengeProviderResponse = DeleteInstanceChallengePro
 
 export type GetInstanceChallengeProviderData = {
     body?: never;
-    path: {
-        id: string;
-    };
+    path?: never;
     query?: never;
     url: '/v1/instance/challenge-provider';
 };
@@ -28867,9 +28863,7 @@ export type GetInstanceChallengeProviderResponse = GetInstanceChallengeProviderR
 
 export type PutInstanceChallengeProviderData = {
     body: Provider;
-    path: {
-        id: string;
-    };
+    path?: never;
     query?: never;
     url: '/v1/instance/challenge-provider';
 };

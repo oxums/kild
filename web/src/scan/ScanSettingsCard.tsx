@@ -101,7 +101,6 @@ function ToolsCard() {
           <DownloadRow
             key={t.name}
             name={t.title}
-            description={`${t.description} · ${t.platform}`}
             icon={ICONS[t.name]}
             state={states[i]!}
             path={t.path}
@@ -113,9 +112,6 @@ function ToolsCard() {
           />
         ))
       )}
-      <p className="text-2xs text-fg-subtle">
-        Syft and Grype by Anchore, Apache 2.0. Binaries are checked against pinned SHA-256 sums; the database refreshes every scan.db.interval.
-      </p>
     </div>
   );
 }

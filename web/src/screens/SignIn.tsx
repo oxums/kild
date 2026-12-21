@@ -49,15 +49,11 @@ export function SignInScreen() {
           <a href="/setup" className="text-fg-muted underline-offset-2 hover:text-fg hover:underline">
             First run? Set up this instance
           </a>
-        ) : (
-          "Forgot your password? Ask an admin of this instance to reset it."
-        )
+        ) : null
       }
     >
       <AuthCard>
-        <form className="flex flex-col" noValidate>
-          <h2 className="mb-1 text-base font-medium text-fg">Sign in</h2>
-          <p className="mb-5 text-[13px] text-fg-muted">Welcome back. Your canvas is where you left it.</p>
+        <form className="flex flex-col" aria-label="Sign in" noValidate>
           <SignInNotice />
           <FormError error={error} attempt={attempt} />
           <Field label="Email" htmlFor="signin-email">

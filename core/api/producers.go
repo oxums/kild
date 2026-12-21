@@ -10,6 +10,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/functions"
+	"github.com/lu2000luk/kild/core/static"
 	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
 )
 
@@ -49,6 +50,7 @@ func (p *metricsProducer) Sample(ctx context.Context, topic string) (*domain.Eve
 		counts = p.s.fn.Counts()
 	}
 	maxGap := 3 * p.Interval()
+	var sites map[string]static.SiteRate // static sites' requests, read once for every environment watched (D307)
 	out := &livev1.MetricsSample{}
 	for id, r := range doc.Resources {
 		if r != nil && r.Kind == domain.KindBucket {
@@ -63,6 +65,12 @@ func (p *metricsProducer) Sample(ctx context.Context, topic string) (*domain.Eve
 		if r.Kind == domain.KindFunction {
 			inv, req := p.s.obs.fnRates.at(id, counts[id], now, maxGap)
 			rm.InvocationsPerSec, rm.RequestsPerSec = float32(inv), float32(req)
+		}
+		if r.Kind == domain.KindStatic && p.s.static != nil {
+			if sites == nil {
+				sites = p.s.static.Rates(ctx, p.Interval()/2)
+			}
+			rm.RequestsPerSec = float32(sites[envID+"/"+id].PerSec)
 		}
 		for _, va := range r.Volumes {
 			if v := doc.Resources[va.Volume]; v != nil {

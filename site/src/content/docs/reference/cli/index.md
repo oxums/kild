@@ -14,9 +14,13 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | Command | What it does |
 |---|---|
 | [`kild access`](/reference/cli/kild-access/) | Who may open a service: its policy, password, machine tokens and sign-out |
+| [`kild access apply`](/reference/cli/kild-access-apply/) | Replace the policy with one from a JSON or YAML file (- for stdin) |
+| [`kild access edit`](/reference/cli/kild-access-edit/) | Edit the policy as YAML in your editor (--editor, VISUAL or EDITOR) |
 | [`kild access password`](/reference/cli/kild-access-password/) | The shared password visitors type |
 | [`kild access password remove`](/reference/cli/kild-access-password-remove/) | Remove it; those signed in with it are signed out (asks first) |
 | [`kild access password set`](/reference/cli/kild-access-password-set/) | Set or change it (asked without echo, or --stdin); signs out those who used the old one |
+| [`kild access reset`](/reference/cli/kild-access-reset/) | Drop the service's own policy: it follows the project default (public without one) |
+| [`kild access set`](/reference/cli/kild-access-set/) | Change the policy with flags: protect, ways in, allow lists, addresses, scope, session |
 | [`kild access sign-out-all`](/reference/cli/kild-access-sign-out-all/) | End every visitor's session (asks first; --yes for scripts) |
 | [`kild access tokens`](/reference/cli/kild-access-tokens/) | Machine tokens: programs send one as Authorization: Bearer |
 | [`kild access tokens create`](/reference/cli/kild-access-tokens-create/) | Make a token; its value is shown once |
@@ -128,6 +132,10 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild devbox`](/reference/cli/kild-devbox/) | Dev boxes: personal development environments from a repository (create, open, ssh, stop, rebuild, prebuilds) |
 | [`kild devbox create`](/reference/cli/kild-devbox-create/) | Create a dev box from a repository and follow its setup |
 | [`kild devbox delete`](/reference/cli/kild-devbox-delete/) | Delete a dev box with its files |
+| [`kild devbox git-credentials`](/reference/cli/kild-devbox-git-credentials/) | Your git credentials: a token per git host, so git in your dev boxes can push |
+| [`kild devbox git-credentials add`](/reference/cli/kild-devbox-git-credentials-add/) | Add or replace your token for a git host (asked without echo, or --stdin) |
+| [`kild devbox git-credentials list`](/reference/cli/kild-devbox-git-credentials-list/) | Your git credentials by host (never the tokens) |
+| [`kild devbox git-credentials remove`](/reference/cli/kild-devbox-git-credentials-remove/) | Forget your token for a git host |
 | [`kild devbox list`](/reference/cli/kild-devbox-list/) | List a project's dev boxes and your quotas |
 | [`kild devbox logs`](/reference/cli/kild-devbox-logs/) | Print a dev box's setup log |
 | [`kild devbox open`](/reference/cli/kild-devbox-open/) | Open a dev box's browser editor |
@@ -386,6 +394,8 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild sso`](/reference/cli/kild-sso/) | Single sign-on emergency tools (run on the server host) |
 | [`kild sso unlock`](/reference/cli/kild-sso-unlock/) | Turn SSO-only off so password sign-in works again |
 | [`kild start-order`](/reference/cli/kild-start-order/) | The order the linked environment's services start in (dependsOn) |
+| [`kild static`](/reference/cli/kild-static/) | Static sites: deployments and their preview addresses |
+| [`kild static deployments`](/reference/cli/kild-static-deployments/) | List a static site's deployments, which is live, and each one's preview URL |
 | [`kild status`](/reference/cli/kild-status/) | Show the server, your login, the linked service and its latest deployment |
 | [`kild store`](/reference/cli/kild-store/) | Export, import or move Kild's own system database (SQLite, Postgres, MariaDB) |
 | [`kild store copy`](/reference/cli/kild-store-copy/) | Copy the system database into another engine (the server must be stopped) |

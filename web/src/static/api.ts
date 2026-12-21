@@ -36,6 +36,8 @@ export interface StaticDeploy {
   origin?: Origin;
   commit?: string;
   branch?: string;
+  /** Its own address, always serving its files (before or after it is live), with the site's access rules and noindex (D308). */
+  previewUrl?: string;
 }
 
 /** A _redirects rule (core/static/rules.Redirect). */
@@ -110,6 +112,8 @@ export interface StaticSite {
   /** static.deployments.keep */
   keep: number;
   settings: StaticConfig;
+  /** Why deployments have no preview address, and how to turn them on. */
+  previewsOff?: string;
 }
 
 export interface StaticFile {
@@ -149,6 +153,8 @@ export interface UploadView {
 export interface CommitView {
   deployment: Deployment;
   warnings?: RuleWarning[];
+  /** The deployment's preview address: it answers already, while the deployment waits or builds. */
+  previewUrl?: string;
 }
 
 export interface Detected {

@@ -10,6 +10,7 @@ import { getAction, runAction } from "@/actions/registry";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api/api";
 import { qk, useResource } from "@/api/queries";
+import { PreviewRow } from "@/static/parts";
 import type { ComponentInstance, Deployment } from "@/api/types";
 import { ago, duration } from "@/lib/format";
 import { useTopic } from "@/live/LiveProvider";
@@ -133,6 +134,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
             <p className="min-w-0 text-fg-muted select-text">{pausedNote(d.message)}</p>
           </div>
         )}
+        {resource?.kind === "static" && <PreviewRow siteId={d.resourceId} deploymentId={d.id} />}
         <Row k="Revision">
           <span className="font-mono text-xs">#{d.revision}</span>
         </Row>

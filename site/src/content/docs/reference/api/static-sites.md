@@ -38,6 +38,7 @@ Operation id `get-static-site` · token or session
 | `limits` | `Limits` | yes |  |
 | `live` | `StaticDeployView` |  |  |
 | `name` | `string` | yes |  |
+| `previewsOff` | `string` |  | Why deployments have no preview address, and how to turn them on. Empty: previews are on. |
 | `repo` | `string` |  |  |
 | `rules` | `StaticRulesView` | yes |  |
 | `serve` | `ServeStatus` | yes | kild static-serve, which answers every site. |
@@ -142,6 +143,7 @@ Checks that every file was sent (409 with the missing paths otherwise: send them
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `deployment` | `DeploymentView` | yes |  |
+| `previewUrl` | `string` |  | The deployment's preview address: it answers already, while the deployment waits or builds. |
 | `warnings` | `Warning[]` |  | Files left out (dot files, case clashes). |
 
 ## A deployment's files

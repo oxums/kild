@@ -74,7 +74,7 @@ export function StaticFilesTab({ resource }: { resource: Resource }) {
       ) : !all ? (
         <Loading rows />
       ) : (
-        <List site={s} files={shown} live={dep === s.live?.deploymentId} dim={stale} empty={all.length > 0} />
+        <List site={s} files={shown} live={dep === s.live?.deploymentId} preview={kept.find((d) => d.deploymentId === dep)?.previewUrl} dim={stale} empty={all.length > 0} />
       )}
     </div>
   );
@@ -98,7 +98,7 @@ function Loading({ rows }: { rows?: boolean }) {
   );
 }
 
-function List({ site, files, live, dim, empty }: { site: StaticSite; files: StaticFile[]; live: boolean; dim: boolean; empty: boolean }) {
+function List({ site, files, live, preview, dim, empty }: { site: StaticSite; files: StaticFile[]; live: boolean; preview?: string; dim: boolean; empty: boolean }) {
   "use no memo"; // @tanstack/react-virtual returns a mutable instance the React Compiler must not memoise
   const rowH = useStaticSetting("ui.static.files.row_height");
   const scroller = useRef<HTMLDivElement>(null);
@@ -115,7 +115,7 @@ function List({ site, files, live, dim, empty }: { site: StaticSite; files: Stat
         {v.getVirtualItems().map((it) => {
           const f = files[it.index]!;
           return (
-            <Row key={it.key} site={site} f={f} live={live} style={{ height: it.size, transform: `translateY(${it.start}px)` }} />
+            <Row key={it.key} site={site} f={f} live={live} preview={preview} style={{ height: it.size, transform: `translateY(${it.start}px)` }} />
           );
         })}
       </div>
@@ -123,8 +123,8 @@ function List({ site, files, live, dim, empty }: { site: StaticSite; files: Stat
   );
 }
 
-function Row({ site, f, live, style }: { site: StaticSite; f: StaticFile; live: boolean; style: CSSProperties }) {
-  const url = live ? fileUrl(site.url, f.path) : undefined;
+function Row({ site, f, live, preview, style }: { site: StaticSite; f: StaticFile; live: boolean; preview?: string; style: CSSProperties }) {
+  const url = live ? fileUrl(site.url, f.path) : fileUrl(preview, f.path);
   const slash = f.path.lastIndexOf("/");
   return (
     <div
@@ -133,7 +133,7 @@ function Row({ site, f, live, style }: { site: StaticSite; f: StaticFile; live: 
       aria-label={`${f.path}, ${typeLabel(f.type, f.path)}, ${bytes(f.size)}`}
       tabIndex={0}
       style={style}
-      onContextMenu={(e) => openContextMenu(e, () => fileMenu(site, f, live))}
+      onContextMenu={(e) => openContextMenu(e, () => fileMenu(site, f, live, preview))}
       onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && url && window.open(url, "_blank", "noopener,noreferrer")}
       className="group absolute top-0 left-0 flex w-full items-center gap-2 px-2.5 text-xs outline-none hover:bg-tint/[0.04] focus-visible:bg-tint/[0.06] focus-visible:ring-1 focus-visible:ring-accent/60 focus-visible:ring-inset"
     >
@@ -156,7 +156,7 @@ function Row({ site, f, live, style }: { site: StaticSite; f: StaticFile; live: 
         {typeLabel(f.type, f.path)}
       </span>
       <span className="w-16 shrink-0 text-right font-mono text-[11px] text-fg-muted tabular">{bytes(f.size, 1)}</span>
-      <DropdownMenu align="end" entries={fileMenu(site, f, live)} trigger={<IconButton label="More" icon={MoreHorizontal} size="icon-sm" className="size-5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100" />} />
+      <DropdownMenu align="end" entries={fileMenu(site, f, live, preview)} trigger={<IconButton label="More" icon={MoreHorizontal} size="icon-sm" className="size-5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100" />} />
     </div>
   );
 }

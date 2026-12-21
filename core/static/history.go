@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,16 +28,23 @@ type Kept struct {
 // history writes are one writer per process (the core); kild static-serve never writes.
 var histMu sync.Mutex
 
-func (s *Store) historyPath(env, res string) (string, error) {
+func (s *Store) listPath(dir, env, res string) (string, error) {
 	if !safeID(env) || !safeID(res) {
 		return "", fmt.Errorf("site %q/%q: not a valid id", env, res)
 	}
-	return filepath.Join(s.Root, "history", env, res), nil
+	return filepath.Join(s.Root, dir, env, res), nil
 }
 
 // History is a site's kept deployments, oldest first.
-func (s *Store) History(env, res string) ([]Kept, error) {
-	p, err := s.historyPath(env, res)
+func (s *Store) History(env, res string) ([]Kept, error) { return s.readList("history", env, res) }
+
+// Staged is a site's deployments with a manifest made before they went live
+// (or without going live: an upload waiting for approval), oldest first:
+// their previews (D308).
+func (s *Store) Staged(env, res string) ([]Kept, error) { return s.readList("previews", env, res) }
+
+func (s *Store) readList(dir, env, res string) ([]Kept, error) {
+	p, err := s.listPath(dir, env, res)
 	if err != nil {
 		return nil, err
 	}
@@ -62,9 +70,22 @@ func (s *Store) History(env, res string) ([]Kept, error) {
 // Remember records a deployment that went live, keeping the newest keep
 // entries (one per deployment).
 func (s *Store) Remember(env, res string, k Kept, keep int) error {
+	return s.remember("history", env, res, k, keep)
+}
+
+// Stage records a deployment's manifest for its preview, keeping the newest
+// keep entries (one per deployment).
+func (s *Store) Stage(env, res string, k Kept, keep int) error {
+	if !ValidHash(k.Manifest) {
+		return ErrBadHash
+	}
+	return s.remember("previews", env, res, k, keep)
+}
+
+func (s *Store) remember(dir, env, res string, k Kept, keep int) error {
 	histMu.Lock()
 	defer histMu.Unlock()
-	list, err := s.History(env, res)
+	list, err := s.readList(dir, env, res)
 	if err != nil {
 		return err
 	}
@@ -84,20 +105,68 @@ func (s *Store) Remember(env, res string, k Kept, keep int) error {
 		b.Write(raw)
 		b.WriteByte('\n')
 	}
-	p, _ := s.historyPath(env, res)
+	p, _ := s.listPath(dir, env, res)
 	return writeAtomic(p, b.Bytes())
 }
 
-// Forget removes a deleted site's history and pointer, so the sweep frees its files.
+// Previews are the deployments of a site that have a preview: the staged
+// ones and the kept ones (deployments made before previews existed are only
+// kept), one per deployment, oldest first.
+func (s *Store) Previews(env, res string) ([]Kept, error) {
+	staged, err := s.Staged(env, res)
+	if err != nil {
+		return nil, err
+	}
+	kept, err := s.History(env, res)
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool, len(staged))
+	out := append([]Kept(nil), staged...)
+	for _, k := range staged {
+		seen[k.Deployment] = true
+	}
+	for _, k := range kept {
+		if !seen[k.Deployment] {
+			out = append(out, k)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Kept) int { return strings.Compare(a.Deployment, b.Deployment) }) // ids sort by creation time
+	return out, nil
+}
+
+// Preview is deployment dep's entry; fs.ErrNotExist when it has no preview.
+// Read on every preview request: two small files, no cache to go stale.
+func (s *Store) Preview(env, res, dep string) (Kept, error) {
+	if !safeID(dep) {
+		return Kept{}, fs.ErrNotExist
+	}
+	for _, read := range []func(string, string) ([]Kept, error){s.Staged, s.History} {
+		list, err := read(env, res)
+		if err != nil {
+			return Kept{}, err
+		}
+		for i := len(list) - 1; i >= 0; i-- {
+			if list[i].Deployment == dep && ValidHash(list[i].Manifest) {
+				return list[i], nil
+			}
+		}
+	}
+	return Kept{}, fs.ErrNotExist
+}
+
+// Forget removes a deleted site's history, previews and pointer, so the sweep frees its files.
 func (s *Store) Forget(env, res string) error {
 	histMu.Lock()
 	defer histMu.Unlock()
-	p, err := s.historyPath(env, res)
-	if err != nil {
-		return err
-	}
-	if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	for _, dir := range []string{"history", "previews"} {
+		p, err := s.listPath(dir, env, res)
+		if err != nil {
+			return err
+		}
+		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 	}
 	return s.Unlive(env, res)
 }

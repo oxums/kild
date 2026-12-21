@@ -37,6 +37,11 @@ export const callSeries: ChartSeries[] = [
   { label: "Invocations", color: "ui.color.invocations", fmt: (v) => `${Math.round(v)}` },
   { label: "Failed", color: "ui.color.invocation_errors", fmt: (v) => `${Math.round(v)}` },
 ];
+/** Static sites: requests kild static-serve answered per step, and the 5xx ones (D307). */
+export const requestSeries: ChartSeries[] = [
+  { label: "Requests", color: "ui.color.requests", fmt: (v) => `${Math.round(v)}` },
+  { label: "5xx", color: "ui.color.crashed", fmt: (v) => `${Math.round(v)}` },
+];
 export const cpuSeries: ChartSeries[] = [{ label: "CPU", color: "ui.color.cpu", fmt: cores }];
 export const memSeries: ChartSeries[] = [{ label: "RAM", color: "ui.color.ram", fmt: (v) => bytes(v) }];
 export const netSeries: ChartSeries[] = [
@@ -88,7 +93,7 @@ export function useMetricSeries(resourceId: string, range: Range) {
   return { query, series };
 }
 
-export function MetricsTab({ resourceId, requests }: { resourceId: string; /** Also show the router's request charts (services and functions). */ requests?: boolean }) {
+export function MetricsTab({ resourceId, requests, process = true }: { resourceId: string; /** Also show the router's request charts (services and functions). */ requests?: boolean; /** CPU, memory and network charts; false for a static site, which runs no process. */ process?: boolean }) {
   const initial = useSetting("ui.metrics.default_range");
   const [range, setRange] = useState<Range>(initial);
   const height = useSetting("ui.metrics.chart_height");
@@ -136,9 +141,25 @@ export function MetricsTab({ resourceId, requests }: { resourceId: string; /** A
               syncKey={`m-${resourceId}`}
             />
           )}
-          <TimeChart title="CPU" data={[series.t, series.cpu] as uPlot.AlignedData} series={cpuSeries} height={height} syncKey={`m-${resourceId}`} />
-          <TimeChart title="Memory" data={[series.t, series.mem] as uPlot.AlignedData} series={memSeries} height={height} syncKey={`m-${resourceId}`} />
-          <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={`m-${resourceId}`} />
+          {!query.data?.invocations && query.data?.requests && (
+            <TimeChart
+              title="Requests"
+              data={[query.data.t, query.data.requests, query.data.requestErrors ?? query.data.requests.map(() => 0)] as uPlot.AlignedData}
+              series={requestSeries}
+              height={height}
+              syncKey={`m-${resourceId}`}
+            />
+          )}
+          {!process && !query.data?.requests && (
+            <EmptyState icon={ChartSpline} title="No request history yet" body="kild static-serve counts this site's requests, and their history is kept by a telemetry component. None is running: add one in Settings › Components (telemetry), then requests show here. Live requests per second show on the canvas card meanwhile." />
+          )}
+          {process && (
+            <>
+              <TimeChart title="CPU" data={[series.t, series.cpu] as uPlot.AlignedData} series={cpuSeries} height={height} syncKey={`m-${resourceId}`} />
+              <TimeChart title="Memory" data={[series.t, series.mem] as uPlot.AlignedData} series={memSeries} height={height} syncKey={`m-${resourceId}`} />
+              <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={`m-${resourceId}`} />
+            </>
+          )}
         </>
       )}
       {requests && requestCharts && projectId && envId && (

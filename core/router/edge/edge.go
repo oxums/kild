@@ -549,6 +549,10 @@ func (s *Service) Delete(ctx context.Context, ops store.Ops, id string) error {
 // core/share), before Decorate fills rules, pages and gates.
 var ShareRoutes func(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot, meta map[string]deploy.RouteMeta, ups map[string][]*ingressv1.Endpoint)
 
+// PreviewRoutes adds a route per static site deployment preview (set by the
+// API from core/static, D308), filled like any route of the site.
+var PreviewRoutes func(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot, meta map[string]deploy.RouteMeta, ups map[string][]*ingressv1.Endpoint)
+
 // ManagedRules are rules Kild adds before a resource's own (a static site's
 // proxies, core/static, D208); set at start, nil: none.
 var ManagedRules func(r *domain.Resource) []router.Rule
@@ -568,6 +572,9 @@ var Captures func(ctx context.Context, rt *ingressv1.HttpRoute, m deploy.RouteMe
 func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot, meta map[string]deploy.RouteMeta, ups map[string][]*ingressv1.Endpoint) {
 	if ShareRoutes != nil { // share links' hosts, which then get rules, pages and gates like any route (core/share, D199)
 		ShareRoutes(ctx, tables, meta, ups)
+	}
+	if PreviewRoutes != nil { // static sites' deployment previews: the site's rules, pages and gates (D308)
+		PreviewRoutes(ctx, tables, meta, ups)
 	}
 	envs, projects := map[string]*domain.Document{}, map[string]bool{}
 	for _, m := range meta {

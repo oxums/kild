@@ -119,6 +119,17 @@ const WARNINGS: RuleWarning[] = [
   { file: "_headers", text: "2 dot files were left out (.env, .DS_Store): static.dotfiles serves only .well-known." },
 ];
 
+/** A deployment's preview address, as core/static.PreviewHost makes it ({deployment}--{site}.<ui.forms.domains.base>, D308). */
+export function mockPreviewUrl(deploymentId: string, generatedHost: string | undefined, name: string): string {
+  const site = (generatedHost?.split(".")[0] || name)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const id = deploymentId.replace(/^dep_/, "").toLowerCase().replace(/[^a-z0-9-]/g, "");
+  const label = `${id}--${site.slice(0, Math.max(0, 61 - id.length))}`.replace(/-+$/, "");
+  return `https://${label}.kild.localhost`;
+}
+
 let instance: StaticApi | null = null;
 
 export function mockStatic(): StaticApi {
@@ -171,6 +182,8 @@ export function createMockStatic(server: MockServer): StaticApi {
     const live = all.find((d) => d.state === "active" && metaOf(d, all));
     let kept = 0;
     const rows: StaticDeploy[] = [];
+    const generated = r.appliedDomains?.find((x) => x.kind === "generated")?.host;
+    const previewsOff = r.name.toLowerCase().includes("nopreview") ? "Deployment previews are off (static.previews.enabled). Turn them on: kild config set static.previews.enabled true" : undefined;
     for (const d of all) {
       const m = metaOf(d, all);
       const isKept = !!m && kept < KEEP && d.state !== "failed";
@@ -193,6 +206,7 @@ export function createMockStatic(server: MockServer): StaticApi {
         origin: m?.origin ?? (r.source?.repo ? "build" : "upload"),
         commit: d.commitSha,
         branch: r.source?.branch || (r.source?.repo ? "main" : undefined),
+        previewUrl: !previewsOff && m && (isKept || isLive || inFlight) ? mockPreviewUrl(d.id, generated, r.name) : undefined,
       });
     }
     const host = r.appliedDomains?.[0]?.host;
@@ -210,6 +224,7 @@ export function createMockStatic(server: MockServer): StaticApi {
       limits: LIMITS,
       keep: KEEP,
       settings: (r.config ?? {}) as StaticSite["settings"],
+      previewsOff,
     };
   };
 
@@ -305,7 +320,8 @@ export function createMockStatic(server: MockServer): StaticApi {
       const d = server.createDeployment(id, { title: u.message || `Upload by ${server.state.user.name}`, skipBuild: true });
       meta.set(d.id, { files, origin: "upload", by: server.state.user.name });
       uploads.delete(deploy);
-      return { deployment: d, warnings };
+      const site = server.headResource(id);
+      return { deployment: d, warnings, previewUrl: site?.name.toLowerCase().includes("nopreview") ? undefined : mockPreviewUrl(d.id, site?.appliedDomains?.find((x) => x.kind === "generated")?.host, site?.name ?? "site") };
     },
     async rollback(id, deployment) {
       await lag();

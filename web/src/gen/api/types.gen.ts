@@ -4575,6 +4575,14 @@ export type Devbox = {
      */
     folder: string;
     /**
+     * Kild's git credential helper is set up in it (it needs server.public_url).
+     */
+    gitHelper?: boolean;
+    /**
+     * Its checkout's git host (origin's), known after setup: personal git credentials for it let its owner push (D306).
+     */
+    gitHost?: string;
+    /**
      * devbox_… id.
      */
     id: string;
@@ -4685,6 +4693,22 @@ export type DevboxCreate = {
     source?: string;
 };
 
+export type DevboxGitPush = {
+    /**
+     * Your credential for host, when there is one.
+     */
+    credential?: GitCredential;
+    /**
+     * Its repository's git host (origin's).
+     */
+    host?: string;
+    /**
+     * Unless ready: what happens on push, why, and the fix.
+     */
+    message?: string;
+    state: 'ready' | 'rejected' | 'no_credential' | 'no_helper' | 'off' | 'unknown';
+};
+
 export type DevboxLimits = {
     /**
      * devbox.cpu
@@ -4791,6 +4815,10 @@ export type DevboxPrebuilds = {
 
 export type DevboxView = {
     devbox: Devbox;
+    /**
+     * Only for its owner: whether you can push from it (your git credential for its host), and the fix when not.
+     */
+    git?: DevboxGitPush;
     /**
      * The newest devbox.log.max_lines lines of its setup.
      */
@@ -6836,6 +6864,56 @@ export type GeoIpStatusAttributionStruct = {
     licenseUrl: string;
     text: string;
     url: string;
+};
+
+export type GitCredListBody = {
+    /**
+     * By host.
+     */
+    items: Array<GitCredential>;
+};
+
+export type GitCredential = {
+    createdAt: string;
+    /**
+     * The token's prefix and last four characters (ghp_…a1b2), to tell tokens apart.
+     */
+    hint: string;
+    /**
+     * Lowercase host, with :port unless it is 443.
+     */
+    host: string;
+    /**
+     * When git in one of your dev boxes last got it (to devbox.git.last_used_interval).
+     */
+    lastUsedAt?: string;
+    /**
+     * When the host last refused it (git erased it after a 401): it expired or was revoked. Set a new token; a push that works clears this.
+     */
+    rejectedAt?: string;
+    /**
+     * When the token was last set.
+     */
+    updatedAt: string;
+    /**
+     * Sent to git with the token. Empty: x-access-token, which GitHub and GitLab accept; Forgejo, Gitea and Bitbucket need your username there.
+     */
+    username?: string;
+};
+
+export type GitCredentialSet = {
+    /**
+     * github.com, git.example.com:8443, or a repository URL (only its host is kept). HTTPS only.
+     */
+    host: string;
+    /**
+     * A personal access token with write access to the repositories (GitHub: fine-grained, Contents read and write). Stored encrypted; never shown again.
+     */
+    token: string;
+    /**
+     * Your username on the host. Empty: x-access-token (GitHub, GitLab).
+     */
+    username?: string;
 };
 
 export type GitHubAccount = {
@@ -14568,7 +14646,11 @@ export type Series = {
     invocations?: Array<number> | null;
     mem: Array<number> | null;
     /**
-     * Functions: invocations by an HTTP request in each step.
+     * Static sites: requests answered with a 5xx status in each step.
+     */
+    requestErrors?: Array<number> | null;
+    /**
+     * Functions: invocations by an HTTP request in each step. Static sites: requests kild static-serve answered in each step.
      */
     requests?: Array<number> | null;
     rx: Array<number> | null;
@@ -15335,6 +15417,10 @@ export type State = {
 export type StaticCommitView = {
     deployment: DeploymentView;
     /**
+     * The deployment's preview address: it answers already, while the deployment waits or builds.
+     */
+    previewUrl?: string;
+    /**
      * Files left out (dot files, case clashes).
      */
     warnings?: Array<Warning> | null;
@@ -15368,6 +15454,10 @@ export type StaticDeployView = {
      * Where its files came from.
      */
     origin?: 'upload' | 'build' | '';
+    /**
+     * Its own address, which always serves this deployment's files (also before or after it is live), with the site's access rules and X-Robots-Tag: noindex. Empty: no preview (see previewsOff, static.previews.max_age, or its files are no longer kept).
+     */
+    previewUrl?: string;
     state: string;
     title: string;
 };
@@ -15440,6 +15530,10 @@ export type StaticSiteView = {
     limits: Limits;
     live?: StaticDeployView;
     name: string;
+    /**
+     * Why deployments have no preview address, and how to turn them on. Empty: previews are on.
+     */
+    previewsOff?: string;
     repo?: string;
     rules: StaticRulesView;
     /**
@@ -29481,6 +29575,86 @@ export type GetMeResponses = {
 };
 
 export type GetMeResponse = GetMeResponses[keyof GetMeResponses];
+
+export type ListGitCredentialsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/me/git-credentials';
+};
+
+export type ListGitCredentialsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListGitCredentialsError = ListGitCredentialsErrors[keyof ListGitCredentialsErrors];
+
+export type ListGitCredentialsResponses = {
+    /**
+     * OK
+     */
+    200: GitCredListBody;
+};
+
+export type ListGitCredentialsResponse = ListGitCredentialsResponses[keyof ListGitCredentialsResponses];
+
+export type SetGitCredentialData = {
+    body: GitCredentialSet;
+    path?: never;
+    query?: never;
+    url: '/v1/me/git-credentials';
+};
+
+export type SetGitCredentialErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetGitCredentialError = SetGitCredentialErrors[keyof SetGitCredentialErrors];
+
+export type SetGitCredentialResponses = {
+    /**
+     * OK
+     */
+    200: GitCredential;
+};
+
+export type SetGitCredentialResponse = SetGitCredentialResponses[keyof SetGitCredentialResponses];
+
+export type DeleteGitCredentialData = {
+    body?: never;
+    path: {
+        /**
+         * The host as listed, like github.com or git.example.com:8443.
+         */
+        host: string;
+    };
+    query?: never;
+    url: '/v1/me/git-credentials/{host}';
+};
+
+export type DeleteGitCredentialErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteGitCredentialError = DeleteGitCredentialErrors[keyof DeleteGitCredentialErrors];
+
+export type DeleteGitCredentialResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteGitCredentialResponse = DeleteGitCredentialResponses[keyof DeleteGitCredentialResponses];
 
 export type ListMyIdentitiesData = {
     body?: never;

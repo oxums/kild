@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { StaticDeploy, StaticFile } from "./api";
-import { fileUrl, filesLabel, filterFiles, mergeStates, originLabel, proxyErrors, proxyPathError, rollbackBlock, ruleRows, share, suggestRoot, typeLabel, warningsByLine } from "./logic";
+import { mockPreviewUrl } from "@/mock/static";
+import { fileUrl, filesLabel, filterFiles, mergeStates, originLabel, previewBlock, proxyErrors, proxyPathError, rollbackBlock, ruleRows, share, suggestRoot, typeLabel, warningsByLine } from "./logic";
 
 const dep = (o: Partial<StaticDeploy> = {}): StaticDeploy => ({
   deploymentId: "dep_1",
@@ -13,6 +14,30 @@ const dep = (o: Partial<StaticDeploy> = {}): StaticDeploy => ({
   files: 3,
   bytes: 100,
   ...o,
+});
+
+describe("previewBlock", () => {
+  const site = { keep: 20 };
+  it("offers a deployment with a preview address, live or not", () => {
+    expect(previewBlock(dep({ previewUrl: "https://a--b.kild.localhost" }), site)).toBe(false);
+    expect(previewBlock(dep({ previewUrl: "https://a--b.kild.localhost", live: true, kept: false }), site)).toBe(false);
+  });
+  it("says why not: previews off first, then what the deployment lacks", () => {
+    expect(previewBlock(dep(), { keep: 20, previewsOff: "Deployment previews are off (static.previews.enabled)." })).toMatch(/static\.previews\.enabled/);
+    expect(previewBlock(dep({ state: "building" }), site)).toMatch(/once its files are stored/);
+    expect(previewBlock(dep({ state: "failed" }), site)).toMatch(/no files/);
+    expect(previewBlock(dep({ kept: false }), { keep: 7 })).toMatch(/newest 7 deployments/);
+    expect(previewBlock(dep(), site)).toMatch(/static\.previews\.max_age/);
+  });
+});
+
+describe("mockPreviewUrl (mirrors core/static.PreviewHost)", () => {
+  it("puts the deployment before the site's generated label, in one DNS label", () => {
+    expect(mockPreviewUrl("dep_01jfx3k9w2c8v5n7m4q6r1t0yz", "blog-x7k2.kild.localhost", "Blog")).toBe("https://01jfx3k9w2c8v5n7m4q6r1t0yz--blog-x7k2.kild.localhost");
+    expect(mockPreviewUrl("dep_01jfx3k9w2c8v5n7m4q6r1t0yz", undefined, "My Docs!")).toBe("https://01jfx3k9w2c8v5n7m4q6r1t0yz--my-docs.kild.localhost");
+    const long = mockPreviewUrl("dep_01jfx3k9w2c8v5n7m4q6r1t0yz", undefined, "x".repeat(80));
+    expect(new URL(long).hostname.split(".")[0]!.length).toBeLessThanOrEqual(63);
+  });
 });
 
 describe("rollbackBlock", () => {

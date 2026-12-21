@@ -195,6 +195,8 @@ var metrics = []Metric{
 	{Name: "invocations_total", Kind: KindCounter, cumulative: true, Unit: "invocations", Doc: "Function invocations."},
 	{Name: "invocation_errors_total", Kind: KindCounter, cumulative: true, Unit: "invocations", Doc: "Failed function invocations."},
 	{Name: "http_invocations_total", Kind: KindCounter, cumulative: true, Unit: "invocations", Doc: "Function invocations by an HTTP request (the rest are schedules and queues)."},
+	{Name: "static_requests_total", Kind: KindCounter, cumulative: true, Unit: "requests", Doc: "Static site requests kild static-serve answered (previews not counted)."},
+	{Name: "static_request_errors_total", Kind: KindCounter, cumulative: true, Unit: "requests", Doc: "Static site requests answered with a 5xx status."},
 	{Name: PreaggRequests, Kind: KindCounter, delta: true, Unit: "requests", Doc: "Requests per interval, by service, status_class and method (pre-aggregated from http, kept with metrics)."},
 	{Name: "railway.cpu.time", Kind: KindCounter, Unit: "s", Alias: "cpu", perSecond: true, stored: "cpu", Doc: "CPU time (Kild's cpu, in cores, as a counter: | rate gives cores)."},
 	{Name: "railway.memory.usage", Kind: KindUpDown, Unit: "B", Alias: "memory", stored: "memory", Doc: "Memory in use (Kild's memory)."},

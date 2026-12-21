@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -246,6 +247,7 @@ func runUpStatic(cmd *cobra.Command, s *service, dir, message string, detach, dr
 	var out struct {
 		Deployment apiDeployment   `json:"deployment"`
 		Warnings   []staticWarning `json:"warnings"`
+		PreviewURL string          `json:"previewUrl"`
 	}
 	if err := s.c.do(ctx, http.MethodPost, base+"/"+url.PathEscape(u.Deploy)+"/commit", nil, nil, &out); err != nil {
 		return err
@@ -253,6 +255,9 @@ func runUpStatic(cmd *cobra.Command, s *service, dir, message string, detach, dr
 	writeResume(s.id, nil)
 	for _, w := range out.Warnings {
 		stderr.step("", gWarn, w.Text)
+	}
+	if out.PreviewURL != "" && !flagJSON {
+		stderr.step("preview", gInfo, "This deployment's own address: "+stderr.paint(rAccent, out.PreviewURL)+stderr.paint(rDim, stderr.dot()+"answers now, also before it goes live"))
 	}
 	if detach {
 		return deployed(out.Deployment)
@@ -374,4 +379,56 @@ func putBlob(ctx context.Context, s *service, deploy, hash, file string, sent *a
 	}
 	_, _ = io.Copy(io.Discard, res.Body)
 	return n.Load(), false, nil
+}
+
+// kild static deployments: a site's deployments with their preview addresses (D308).
+func init() {
+	c := &cobra.Command{Use: "static", Short: "Static sites: deployments and their preview addresses"}
+	ls := &cobra.Command{Use: "deployments [site]", Aliases: []string{"previews", "ls"}, Short: "List a static site's deployments, which is live, and each one's preview URL", Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			arg := ""
+			if len(args) > 0 {
+				arg = args[0]
+			}
+			r, err := resolveEnvResource(cmd, "static", arg)
+			if err != nil {
+				return err
+			}
+			var v struct {
+				Deployments []struct {
+					DeploymentID string    `json:"deploymentId"`
+					State        string    `json:"state"`
+					Title        string    `json:"title"`
+					CreatedAt    time.Time `json:"createdAt"`
+					Live         bool      `json:"live"`
+					PreviewURL   string    `json:"previewUrl"`
+				} `json:"deployments"`
+				PreviewsOff string `json:"previewsOff"`
+			}
+			if err := r.c.do(cmd.Context(), http.MethodGet, "/v1/static/"+url.PathEscape(r.id), nil, nil, &v); err != nil {
+				return err
+			}
+			if flagJSON {
+				return printJSON(v.Deployments)
+			}
+			if len(v.Deployments) == 0 {
+				stdout.step("static", gInfo, r.name+" has no deployments yet. Deploy it: kild up ./dist --static")
+				return nil
+			}
+			rows := make([][]string, 0, len(v.Deployments))
+			for _, d := range v.Deployments {
+				state := d.State
+				if d.Live {
+					state = "live"
+				}
+				rows = append(rows, []string{d.DeploymentID, state, ago(d.CreatedAt), cmp.Or(d.PreviewURL, "-"), d.Title})
+			}
+			table(stdout, []string{"DEPLOYMENT", "STATE", "CREATED", "PREVIEW", "TITLE"}, rows)
+			if v.PreviewsOff != "" {
+				stdout.step("", gInfo, v.PreviewsOff)
+			}
+			return nil
+		}}
+	c.AddCommand(ls)
+	root.AddCommand(cli(clientFlags(c)))
 }

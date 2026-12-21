@@ -112,6 +112,35 @@ kild rollback docs <deployment>   # the site, then a kept deployment
 
 Files no deployment uses any more are removed by a cleanup every `static.sweep.interval`, never before `static.sweep.grace` (a day) has passed, so an upload in progress and a deployment just replaced are safe. Preview environments share files with their base, so a preview of a large site costs only what changed.
 
+## Deployment previews
+
+Every deployment has its own address that always serves that deployment's files, like a Netlify deploy permalink:
+
+```text
+https://<deployment>--<site>.<ui.forms.domains.base>
+https://01jfx3k9w2c8v5n7m4q6r1t0yz--docs-x7k2.apps.example.com
+```
+
+It answers as soon as the files are stored, so an upload waiting for approval can be checked before it goes live, and an older deployment can be checked before you roll back to it. A preview keeps the site's access policy, proxy rules and error pages, and every answer carries `X-Robots-Tag: noindex`, so search engines never list it. Open one with the eye button on a Deployments row (or press <kbd>P</kbd> on a focused row), from the row's menu (**Open preview**, **Copy preview URL**), or from the deployment's sheet. Files of a deployment that is not live open on its preview from the Files tab. From a terminal:
+
+```sh
+kild static deployments docs   # each deployment, which is live, and its preview URL
+```
+
+`kild up --static` prints the new deployment's preview address after the upload.
+
+| Setting | Default |
+|---|---|
+| `static.previews.enabled` | on (instance, workspace or project) |
+| `static.previews.max_age` | 30 days; older deployments have no preview (0: as long as their files are kept) |
+| `static.previews.host_pattern` | `{deployment}--{site}`: one label, so the wildcard DNS record and certificate of the base cover it |
+
+A preview exists only while its deployment's files are kept (`static.deployments.keep`). With a public base, set up [automatic domains](/guides/dns/) (`domains.auto.zone`) so one wildcard certificate covers every preview: without it, each preview host gets a certificate of its own, and Let's Encrypt allows 50 per registered domain per week.
+
+## Requests
+
+`kild static-serve` counts each site's requests by status class. The canvas card draws requests per second live, and the site's Metrics tab shows requests and 5xx answers per step when a telemetry component keeps history (`static_requests_total` and `static_request_errors_total` in the [query explorer](/guides/saved-queries/)). Previews are not counted. A restart of `kild static-serve` or of Kild never makes the numbers go negative.
+
 ## Limits
 
 | Setting | Default |

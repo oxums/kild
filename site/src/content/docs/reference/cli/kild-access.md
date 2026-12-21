@@ -9,7 +9,7 @@ sidebar:
 
 Who may open a service: its policy, password, machine tokens and sign-out
 
-Shows the access policy that applies (the service's own, else the project default), whether a password is set, its machine tokens and what the instance still lacks for it, with the fix. The policy itself is the service's access config: edit it in the dashboard or the project file.
+Shows the access policy that applies (the service's own, else the project default), whether a password is set, its machine tokens and what the instance still lacks for it, with the fix. Change the policy with set (flags), edit (your editor), apply -f (a file) or reset (follow the project default): each applies like the dashboard's Access tab, or only stages with --stage.
 
 ## Usage
 
@@ -21,6 +21,8 @@ kild access [service] [flags]
 
 ```sh
   kild access web
+  kild access set web --protect --add-method kild --add-bypass /healthz
+  kild access edit web
   kild access password set web
   kild access tokens create ci-smoke web
   kild access sign-out-all web
@@ -51,7 +53,11 @@ kild access [service] [flags]
 
 | Command | What it does |
 |---|---|
+| [`kild access apply`](/reference/cli/kild-access-apply/) | Replace the policy with one from a JSON or YAML file (- for stdin) |
+| [`kild access edit`](/reference/cli/kild-access-edit/) | Edit the policy as YAML in your editor (--editor, VISUAL or EDITOR) |
 | [`kild access password`](/reference/cli/kild-access-password/) | The shared password visitors type |
+| [`kild access reset`](/reference/cli/kild-access-reset/) | Drop the service's own policy: it follows the project default (public without one) |
+| [`kild access set`](/reference/cli/kild-access-set/) | Change the policy with flags: protect, ways in, allow lists, addresses, scope, session |
 | [`kild access sign-out-all`](/reference/cli/kild-access-sign-out-all/) | End every visitor's session (asks first; --yes for scripts) |
 | [`kild access tokens`](/reference/cli/kild-access-tokens/) | Machine tokens: programs send one as Authorization: Bearer |
 

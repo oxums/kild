@@ -11,6 +11,7 @@
 //	blobs/<aa>/<sha256>          file contents, file sets and manifests
 //	live/<env>/<resource>        the pointer: {"manifest": "<sha256>", ...}
 //	history/<env>/<resource>     the site's recent file sets, newest last (one JSON line each)
+//	previews/<env>/<resource>    deployments' manifests made before going live, for their previews (same format)
 //	uploads/<id>.json            uploads started and not committed yet
 //	tmp/                         files being written (renamed into blobs/)
 //	serve.json, serve.token      kild static-serve's settings and its stop token

@@ -38,7 +38,11 @@ type Service struct {
 	ImageFilesTo func(ctx context.Context, ref, dir, arch string, lim registry.FileLimits, sink registry.Sink) ([]registry.ImageRef, string, []string, error)
 	Now          func() time.Time
 
+	// Counts are kild static-serve's request counts as last read (collect.go).
+	Counts Collector
+
 	sweepMu sync.Mutex
+	statsMu sync.Mutex
 }
 
 // New makes the service over <dataDir>/static and sets the deploy seams.
@@ -251,7 +255,7 @@ func (s *Service) SiteOf(r *domain.Resource, projectID string) Site {
 	return Site{SPA: c.SPA, CleanURLs: c.Clean(), NotFound: c.NotFoundPage(), CacheAssetsMs: SetCacheAssets.Get(s.Config, ch).Milliseconds(), ImmutableDirs: dirs}
 }
 
-// deploy is deploy.StaticDeploy: the manifest, the pointer, the history.
+// deploy is deploy.StaticDeploy: the manifest, the preview, the pointer, the history.
 func (s *Service) deploy(ctx context.Context, d *domain.Deployment, r *domain.Resource) ([]string, string, error) {
 	st := StateOf(r)
 	if st == nil {
@@ -262,8 +266,7 @@ func (s *Service) deploy(ctx context.Context, d *domain.Deployment, r *domain.Re
 		return nil, "", err
 	}
 	ch := chain(env.ProjectID)
-	m, h, err := s.Blobs.NewManifest(st.FileSet, s.SiteOf(r, env.ProjectID),
-		RuleLimits{Redirects: SetRedirectsMax.Get(s.Config, ch), Headers: SetHeadersMax.Get(s.Config, ch)}, s.Now())
+	m, h, err := s.manifest(st, r, env.ProjectID)
 	var me *MissingError
 	if errors.As(err, &me) {
 		return nil, "The site cannot go live: " + me.Error() + ". The live site is unchanged.", nil
@@ -271,13 +274,39 @@ func (s *Service) deploy(ctx context.Context, d *domain.Deployment, r *domain.Re
 	if err != nil {
 		return nil, "", err
 	}
-	if err := s.Blobs.SetLive(d.EnvironmentID, d.ResourceID, Pointer{Manifest: h, Deployment: d.ID, At: s.Now().UTC()}); err != nil {
+	k := Kept{Deployment: d.ID, FileSet: st.FileSet, Manifest: h, At: s.Now().UTC()}
+	if err := s.Blobs.Stage(d.EnvironmentID, d.ResourceID, k, SetKeep.Get(s.Config, ch)); err != nil {
+		s.Log.Warn("static sites: record a deployment's preview", "deployment", d.ID, "err", err)
+	}
+	if err := s.Blobs.SetLive(d.EnvironmentID, d.ResourceID, Pointer{Manifest: h, Deployment: d.ID, At: k.At}); err != nil {
 		return nil, "", fmt.Errorf("switching the site live: %w", err)
 	}
-	if err := s.Blobs.Remember(d.EnvironmentID, d.ResourceID, Kept{Deployment: d.ID, FileSet: st.FileSet, Manifest: h, At: s.Now().UTC()}, SetKeep.Get(s.Config, ch)); err != nil {
+	if err := s.Blobs.Remember(d.EnvironmentID, d.ResourceID, k, SetKeep.Get(s.Config, ch)); err != nil {
 		s.Log.Warn("static sites: remember a deployment (its files may be cleaned up early)", "deployment", d.ID, "err", err)
 	}
 	return WarningLines(m.Warnings), "", nil
+}
+
+func (s *Service) manifest(st *State, r *domain.Resource, projectID string) (*Manifest, string, error) {
+	ch := chain(projectID)
+	return s.Blobs.NewManifest(st.FileSet, s.SiteOf(r, projectID),
+		RuleLimits{Redirects: SetRedirectsMax.Get(s.Config, ch), Headers: SetHeadersMax.Get(s.Config, ch)}, s.Now())
+}
+
+// Stage makes deployment d's manifest before it goes live, so its preview
+// answers while it waits (for approval, or in the queue): the API calls it
+// when an upload is committed. A build's deployment goes live right after
+// its files are stored and is staged by deploy.
+func (s *Service) Stage(d *domain.Deployment, r *domain.Resource, projectID string) error {
+	st := StateOf(r)
+	if st == nil {
+		return nil
+	}
+	_, h, err := s.manifest(st, r, projectID)
+	if err != nil {
+		return err
+	}
+	return s.Blobs.Stage(d.EnvironmentID, d.ResourceID, Kept{Deployment: d.ID, FileSet: st.FileSet, Manifest: h, At: s.Now().UTC()}, SetKeep.Get(s.Config, chain(projectID)))
 }
 
 // WarningLines formats warnings for a log: "_redirects line 4: …".

@@ -1,5 +1,7 @@
 // Small pieces shared by the static site screens.
-import { Info } from "lucide-react";
+import { ExternalLink, Info } from "lucide-react";
+import { copy } from "@/backups/ops";
+import { IconButton } from "@/ui/button";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/cn";
@@ -7,7 +9,8 @@ import { useSpring } from "@/lib/motion";
 import { settingNode } from "@/settings/SettingLink";
 import { useSetting } from "@/settings/store";
 import { SpinnerClassic, SpinnerFill } from "@/ui/spinners";
-import type { ServeStatus } from "./api";
+import { useStaticSite, type ServeStatus } from "./api";
+import { openPreview } from "./ops";
 import { useStaticSetting } from "./settings";
 
 /** Now, refreshed every ui.static.time_refresh, for relative times without impure renders (one interval per tab). */
@@ -73,5 +76,22 @@ export function LiveDot({ className }: { className?: string }) {
       <span className="absolute inset-0 rounded-full bg-live/40 motion-safe:animate-ping motion-safe:[animation-duration:2.4s]" />
       <span className="relative size-2 rounded-full bg-live" />
     </span>
+  );
+}
+
+/** The deployment sheet's Preview row for a static site's deployment (D308): its own address (click copies), open beside it. */
+export function PreviewRow({ siteId, deploymentId }: { siteId: string; deploymentId: string }) {
+  const url = useStaticSite(siteId).data?.deployments.find((d) => d.deploymentId === deploymentId)?.previewUrl;
+  if (!url) return null;
+  return (
+    <>
+      <dt className="text-fg-subtle">Preview</dt>
+      <dd className="flex min-w-0 items-center gap-1">
+        <button type="button" title="Copy the preview's URL" onClick={() => void copy(url, "the preview's URL")} className="truncate font-mono text-xs text-fg-muted hover:text-fg">
+          {url.replace(/^https:\/\//, "")}
+        </button>
+        <IconButton label="Open preview" icon={ExternalLink} size="icon-sm" className="size-5 shrink-0" onClick={() => openPreview(url)} />
+      </dd>
+    </>
   );
 }

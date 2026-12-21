@@ -292,7 +292,9 @@ func (s *Server) registerDeploy() {
 		// Functions only: runs per step, from invocations_total (every invocation, recorded or not).
 		Invocations []uint64 `json:"invocations,omitempty" doc:"Functions: invocations in each step (tests excluded)."`
 		Failures    []uint64 `json:"invocationErrors,omitempty" doc:"Functions: failed invocations (an error, or a 5xx answer) in each step."`
-		Requests    []uint64 `json:"requests,omitempty" doc:"Functions: invocations by an HTTP request in each step."`
+		Requests    []uint64 `json:"requests,omitempty" doc:"Functions: invocations by an HTTP request in each step. Static sites: requests kild static-serve answered in each step."`
+		// Static sites only: from static_request_errors_total.
+		RequestErrors []uint64 `json:"requestErrors,omitempty" doc:"Static sites: requests answered with a 5xx status in each step."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "resource-metrics", Method: http.MethodGet, Path: "/v1/resources/{id}/metrics", Tags: []string{"Observability"},
 		Summary: "Metric history of a resource", Description: "120 points over the range. Live samples arrive on env.<id>.metrics."},
@@ -323,6 +325,17 @@ func (s *Server) registerDeploy() {
 			}
 			const points = 120
 			calls := func(out *series) {
+				if r.Kind == domain.KindStatic { // counted by kild static-serve (D307)
+					t, v, ok := s.querySeries(ctx, in.ID, span, points, "static_requests_total", "static_request_errors_total")
+					if !ok {
+						return
+					}
+					if len(out.T) == 0 {
+						out.T = t
+					}
+					out.Requests, out.RequestErrors = increases(v["static_requests_total"]), increases(v["static_request_errors_total"])
+					return
+				}
 				if r.Kind != domain.KindFunction {
 					return
 				}

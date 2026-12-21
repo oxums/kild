@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -97,8 +98,14 @@ func TestStaticAPI(t *testing.T) {
 				t.Fatalf("put blob: %d", got)
 			}
 		}
-		var c struct{ Deployment struct{ ID string } }
+		var c struct {
+			Deployment struct{ ID string }
+			PreviewURL string
+		}
 		owner.ok("POST", base+"/deploys/"+u.Deploy+"/commit", nil, &c)
+		if !strings.HasPrefix(c.PreviewURL, "https://") || !strings.Contains(c.PreviewURL, strings.TrimPrefix(c.Deployment.ID, "dep_")+"--docs.") {
+			t.Fatalf("commit's preview URL %q", c.PreviewURL)
+		}
 		if st := owner.waitDeployment(c.Deployment.ID); st != "active" {
 			t.Fatalf("deployment %s: %s", c.Deployment.ID, st)
 		}
@@ -114,6 +121,23 @@ func TestStaticAPI(t *testing.T) {
 		t.Fatalf("second upload asks for %v", u.Missing)
 	}
 	second := deploy("<h1>two</h1>")
+
+	// Every kept deployment has its own preview address, the live one too (D304).
+	var pv struct {
+		Deployments []struct {
+			DeploymentID, PreviewURL string
+			Live                     bool
+		}
+		PreviewsOff string
+	}
+	owner.ok("GET", base, nil, &pv)
+	urls := map[string]string{}
+	for _, d := range pv.Deployments {
+		urls[d.DeploymentID] = d.PreviewURL
+	}
+	if pv.PreviewsOff != "" || urls[first] == "" || urls[second] == "" || urls[first] == urls[second] {
+		t.Fatalf("preview URLs %+v", pv)
+	}
 
 	var files struct {
 		Files []struct {

@@ -193,7 +193,7 @@ export function ServicePanel({
             {current === "access" && <AccessTab envId={envId} resource={r} />}
             {current === "analytics" && <AnalyticsTab envId={envId} resource={r} />}
             {current === "webhooks" && <WebhooksTab envId={envId} resource={r} />}
-            {current === "metrics" && <MetricsTab resourceId={r.id} requests={r.kind === "service" || r.kind === "function" || r.kind === "static"} />}
+            {current === "metrics" && <MetricsTab resourceId={r.id} requests={r.kind === "service" || r.kind === "function" || r.kind === "static"} process={r.kind !== "static"} />}
             {current === "settings" && <SettingsTab envId={envId} resource={r} />}
             {current === "code" && (
               <Suspense fallback={null}>

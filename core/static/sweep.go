@@ -19,7 +19,8 @@ type SweepResult struct {
 }
 
 // Sweep removes stored files that nothing uses: not a live site's, not one of
-// the newest keep deployments of a site, not in an upload still open. A file
+// the newest keep deployments of a site (live once, or staged with a
+// preview), not in an upload still open. A file
 // younger than grace is never removed, so an upload or a build in progress
 // (whose files nothing references yet) keeps them. alive reports whether a
 // site still exists; a deleted one's history and pointer go first, so its
@@ -89,6 +90,22 @@ func (s *Store) Sweep(now time.Time, grace time.Duration, keep int, alive func(e
 			return
 		}
 		list, _ := s.History(env, res)
+		if keep > 0 && len(list) > keep {
+			list = list[len(list)-keep:]
+		}
+		for _, k := range list {
+			useSet(k.FileSet)
+			useManifest(k.Manifest)
+		}
+	})
+	sites("previews", func(env, res string) { // deployments' previews (D308): an upload waiting for approval keeps its files
+		if !isAlive(env, res) {
+			if s.Forget(env, res) == nil {
+				out.SitesRemoved++
+			}
+			return
+		}
+		list, _ := s.Staged(env, res)
 		if keep > 0 && len(list) > keep {
 			list = list[len(list)-keep:]
 		}

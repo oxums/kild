@@ -2,11 +2,13 @@
 // one marked by a green dot and a "Live" pill that springs to the new row on a
 // rollback (Vercel's Instant Rollback, Netlify's "Publish deploy"). Roll back
 // from a row's button (on hover or focus), its ⋯ menu or its context menu,
-// always after a confirmation naming what goes live. The whole tab takes a
+// always after a confirmation naming what goes live. Every deployment opens on
+// its own preview address (Netlify's deploy permalinks, D308): the eye button,
+// P on a focused row, or the menus. The whole tab takes a
 // dropped folder (Netlify's deploy dropzone, Cloudflare Pages' direct upload).
 // Under the list: what Kild keeps, then the live deployment's rules.
 import { useState, useSyncExternalStore, type DragEvent, type ReactNode } from "react";
-import { AlertCircle, ExternalLink, FolderUp, GalleryVerticalEnd, MoreHorizontal, RotateCcw, RotateCw, X } from "lucide-react";
+import { AlertCircle, ExternalLink, Eye, FolderUp, GalleryVerticalEnd, MoreHorizontal, RotateCcw, RotateCw, X } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import type { Resource } from "@/api/types";
 import { cn } from "@/lib/cn";
@@ -27,8 +29,8 @@ import { toast } from "@/ui/toast";
 import { Truncated } from "@/ui/tooltip";
 import { useStaticSite, type StaticDeploy, type StaticSite } from "./api";
 import { cancelUpload, deployFolderToSite, retryUpload, useSiteUpload } from "./deploy";
-import { filesLabel, IN_FLIGHT, mergeStates, originLabel, rollbackBlock, share } from "./logic";
-import { deployMenu, goingLiveStore, rollbackTo } from "./ops";
+import { filesLabel, IN_FLIGHT, mergeStates, originLabel, previewBlock, rollbackBlock, share } from "./logic";
+import { deployMenu, goingLiveStore, openPreview, rollbackTo } from "./ops";
 import { LiveDot, ServeBanner, StateSpinner, useNow } from "./parts";
 import { RulesSection } from "./Rules";
 
@@ -118,6 +120,7 @@ function Body({ envId, resource }: { envId: string; resource: Resource }) {
       )}
       <p className="mt-3 text-2xs text-pretty text-fg-subtle">
         {settingNode(`Kild keeps the files of the newest ${s.keep} deployments (static.deployments.keep), so any of them goes live again at once.`)}
+        {s.previewsOff ? <> {settingNode(s.previewsOff)}</> : " Each has its own preview address, with the site's access rules, hidden from search engines."}
       </p>
       <RulesSection site={s} />
     </div>
@@ -133,6 +136,7 @@ function Row({ site, d, now, live }: { site: StaticSite; d: StaticDeploy; now: n
   const failed = d.state === "failed" || d.state === "crashed";
   const meta = [originLabel(d), d.files ? filesLabel(d.files) : "", d.bytes ? bytes(d.bytes, 1) : "", d.by ? `by ${d.by}` : "", ago(d.createdAt, now)].filter(Boolean).join(" · ");
   const logs = () => openDeployment(site.id, d.deploymentId, "build");
+  const noPreview = previewBlock(d, site);
   return (
     <motion.li
       layout="position"
@@ -141,7 +145,11 @@ function Row({ site, d, now, live }: { site: StaticSite; d: StaticDeploy; now: n
       exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.15 } }}
       transition={spring}
       onContextMenu={menu}
-      onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && logs()}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter") logs();
+        else if (e.key.toLowerCase() === "p" && !e.metaKey && !e.ctrlKey && !e.altKey && d.previewUrl) openPreview(d.previewUrl);
+      }}
       onDoubleClick={logs}
       tabIndex={0}
       aria-label={`${d.title}, ${live ? "live" : stateLabel(d.state)}`}
@@ -168,7 +176,7 @@ function Row({ site, d, now, live }: { site: StaticSite; d: StaticDeploy; now: n
         )}
       </div>
       {/* A fixed slot: the pill, the button or the state swap in place, so nothing moves. */}
-      <div className="flex w-[6.5rem] shrink-0 items-center justify-end gap-1">
+      <div className="flex w-[8.25rem] shrink-0 items-center justify-end gap-1">
         {live ? (
           <motion.span layoutId={`static-live-${site.id}`} transition={spring} className="inline-flex h-5 items-center rounded-full bg-live/15 px-2 text-2xs font-medium text-live">
             Live
@@ -186,6 +194,18 @@ function Row({ site, d, now, live }: { site: StaticSite; d: StaticDeploy; now: n
         ) : (
           <span className={cn("text-2xs", flying ? toneText.building : failed ? toneText.crashed : "text-fg-subtle")}>{flying || failed ? stateLabel(d.state) : d.kept ? "" : "Cleaned up"}</span>
         )}
+        {/* Always in place, shown on hover or focus: nothing moves when it appears. */}
+        <IconButton
+          label={noPreview ? `No preview: ${noPreview}` : "Open preview"}
+          shortcut={noPreview ? undefined : ["P"]}
+          icon={Eye}
+          size="icon-sm"
+          disabled={!!noPreview}
+          className="size-6 opacity-0 transition-[opacity,scale] group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 disabled:group-hover:opacity-40"
+          onClick={() => {
+            if (d.previewUrl) openPreview(d.previewUrl);
+          }}
+        />
         <DropdownMenu align="end" entries={deployMenu(site, d)} trigger={<IconButton label="More" icon={MoreHorizontal} size="icon-sm" className="size-6" />} />
       </div>
     </motion.li>

@@ -57,6 +57,14 @@ var (
 		config.Desc("Upload lifetime", "How long an upload that was started but not committed can be resumed."))
 	SetBuildImage = config.NewString("static.build.image", "node:22-bookworm-slim", config.GroupOf(group),
 		config.Desc("Build image", "The image a static site's build command runs in. It needs a shell; corepack (pnpm, yarn) and npm come with the Node images."))
+	SetPreviews = config.NewBool("static.previews.enabled", true, scoped, config.GroupOf(group),
+		config.Desc("Deployment previews", "Every deployment of a static site gets its own address, https://<deployment>--<site>.<ui.forms.domains.base>, that always serves that deployment's files, so it can be checked before or after it goes live. Previews keep the site's access rules and tell search engines not to index them (X-Robots-Tag: noindex)."))
+	SetPreviewMaxAge = config.NewDuration("static.previews.max_age", 30*24*time.Hour, scoped, config.UnitOf("ms"), config.Range(0, 3650*24*3600*1000), config.GroupOf(group),
+		config.Desc("Preview lifetime", "Deployments older than this have no preview address any more (their files may still be kept for rollbacks). 0: as long as the files are kept (static.deployments.keep)."))
+	SetPreviewHost = config.NewString("static.previews.host_pattern", "{deployment}--{site}", scoped, config.GroupOf(group), config.IsAdvanced(),
+		config.Desc("Preview host", "A preview's host, before .<ui.forms.domains.base>. {deployment} is the deployment's id without dep_, {site} the first label of the site's generated domain (else its name). Keep it one label so the base's wildcard DNS record and certificate cover it; {site} is shortened to fit 63 characters."))
+	SetStatsTimeout = config.NewDuration("static.serve.stats_timeout", 2*time.Second, config.UnitOf("ms"), config.Range(100, 60_000), config.GroupOf(group), config.IsAdvanced(),
+		config.Desc("Request count read timeout", "How long Kild waits for kild static-serve's request counts. They are read at most once per live metrics tick and per telemetry store interval."))
 	SetBuildRead = config.NewDuration("static.build.read_timeout", 5*time.Minute, config.UnitOf("ms"), config.Range(1000, 3_600_000), config.GroupOf(group), config.IsAdvanced(),
 		config.Desc("Reading the build output", "How long copying a static site's built files out of the build image may take (the build itself is bound by deploy.build.timeout)."))
 )

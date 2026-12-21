@@ -14,6 +14,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -30,6 +31,8 @@ import (
 	"github.com/lu2000luk/kild/core/static"
 	"github.com/lu2000luk/kild/core/static/rules"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/telemetry"
+	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
 
 const staticDocs = "../site/src/content/docs/guides/static-sites.mdx" // relative to ui.docs.base_url (docs/)
@@ -88,6 +91,7 @@ type StaticDeployView struct {
 	Origin       string    `json:"origin,omitempty" enum:"upload,build," doc:"Where its files came from."`
 	Commit       string    `json:"commit,omitempty"`
 	Branch       string    `json:"branch,omitempty"`
+	PreviewURL   string    `json:"previewUrl,omitempty" doc:"Its own address, which always serves this deployment's files (also before or after it is live), with the site's access rules and X-Robots-Tag: noindex. Empty: no preview (see previewsOff, static.previews.max_age, or its files are no longer kept)."`
 }
 
 // StaticRulesView is the live deployment's parsed rules files.
@@ -111,6 +115,7 @@ type StaticSiteView struct {
 	Limits        static.Limits      `json:"limits"`
 	Keep          int                `json:"keep" doc:"static.deployments.keep"`
 	Settings      static.Config      `json:"settings"`
+	PreviewsOff   string             `json:"previewsOff,omitempty" doc:"Why deployments have no preview address, and how to turn them on. Empty: previews are on."`
 }
 
 // StaticFileView is one file of a deployment.
@@ -144,6 +149,7 @@ type StaticUploadView struct {
 // StaticCommitView is a committed upload.
 type StaticCommitView struct {
 	Deployment DeploymentView  `json:"deployment"`
+	PreviewURL string          `json:"previewUrl,omitempty" doc:"The deployment's preview address: it answers already, while the deployment waits or builds."`
 	Warnings   []rules.Warning `json:"warnings,omitempty" doc:"Files left out (dot files, case clashes)."`
 }
 
@@ -158,7 +164,8 @@ func (s *Server) registerStatic() {
 		}
 		return s.cache.reg.ImageFilesTo(ctx, ref, dir, arch, lim, sink)
 	}
-	edge.ManagedRules = static.ProxyRules // a site's proxies are router rules (no extra hop)
+	edge.ManagedRules = static.ProxyRules       // a site's proxies are router rules (no extra hop)
+	edge.PreviewRoutes = s.static.PreviewRoutes // each deployment's own address (D308)
 	tags := []string{"Static sites"}
 
 	type idIn struct {
@@ -311,7 +318,14 @@ func (s *Server) registerStatic() {
 				return nil, s.fail(err)
 			}
 			s.static.Blobs.DeleteUpload(u.ID)
-			return &struct{ Body *StaticCommitView }{&StaticCommitView{Deployment: deploymentView(d), Warnings: warns}}, nil
+			out := &StaticCommitView{Deployment: deploymentView(d), Warnings: warns}
+			if err := s.static.Stage(d, nr, e.ProjectID); err != nil { // its preview answers while it waits; deploy stages it again otherwise
+				s.log.Warn("static site: stage a deployment's preview", "deployment", d.ID, "err", err)
+			} else {
+				out.PreviewURL = s.static.PreviewConfigFor(e.ProjectID).URL(static.Kept{Deployment: d.ID}, static.SiteLabel(generatedDomain(nr), nr.Name), time.Now())
+				s.deploy.ResyncRoutes() // the preview's route
+			}
+			return &struct{ Body *StaticCommitView }{out}, nil
 		})
 
 	type rollbackIn struct {
@@ -531,6 +545,15 @@ func (s *Server) staticView(ctx context.Context, e *domain.Environment, id strin
 		}
 	}
 	kept := s.static.KeptOf(e.ID, id)
+	pc := s.static.PreviewConfigFor(e.ProjectID)
+	v.PreviewsOff = pc.Off
+	previews := map[string]static.Kept{}
+	if list, err := s.static.Blobs.Previews(e.ID, id); err == nil {
+		for _, k := range list {
+			previews[k.Deployment] = k
+		}
+	}
+	site, now := static.SiteLabel(generatedDomain(r), r.Name), time.Now()
 	live, lerr := s.static.Blobs.Live(e.ID, id)
 	if lerr != nil && !errors.Is(lerr, fs.ErrNotExist) {
 		s.log.Warn("static site: live pointer", "site", id, "err", lerr)
@@ -553,6 +576,9 @@ func (s *Server) staticView(ctx context.Context, e *domain.Environment, id strin
 			dv.Files, dv.Bytes, dv.Origin = st.Files, st.Bytes, st.Origin.Kind
 		}
 		dv.CanRollback = isKept && !dv.Live
+		if k, ok := previews[d.ID]; ok {
+			dv.PreviewURL = pc.URL(k, site, now)
+		}
 		if dv.Live {
 			seenLive = true
 			cp := dv
@@ -569,6 +595,19 @@ func (s *Server) staticView(ctx context.Context, e *domain.Environment, id strin
 	}
 	slices.SortStableFunc(v.Deployments, func(a, b StaticDeployView) int { return b.CreatedAt.Compare(a.CreatedAt) })
 	return v, nil
+}
+
+// generatedDomain is a resource's first generated domain (the routes' DNS target), "" none.
+func generatedDomain(r *domain.Resource) string {
+	domains, _ := specOf(r).Config["domains"].([]any)
+	for _, dm := range domains {
+		if m, ok := dm.(map[string]any); ok && m["kind"] == "generated" {
+			if h, _ := m["host"].(string); h != "" {
+				return h
+			}
+		}
+	}
+	return ""
 }
 
 // checkStaticConfig validates a static site's settings when staged.
@@ -589,6 +628,38 @@ func (s *Server) startStatic(ctx context.Context) {
 		return
 	}
 	s.wg.Go(func() { s.static.Run(ctx) })
+	s.wg.Go(func() { s.storeStaticCounts(ctx) })
+}
+
+// storeStaticCounts writes every static site's request totals to the
+// telemetry store each telemetry.metrics.store_interval, as counters
+// (static_requests_total, static_request_errors_total for 5xx), like
+// functions' invocation counts: the resource metrics answer turns them into
+// requests per step. The totals only grow while the core runs (core/static
+// Collector folds kild static-serve's restarts in); a core restart starts
+// them again, which readers treat as a reset. Deleted sites are left out.
+func (s *Server) storeStaticCounts(ctx context.Context) {
+	for {
+		every := setStoreEvery.Get(s.cfg, config.Instance)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+		if s.obs == nil || s.obs.pipe == nil || !static.Flag.On(s.cfg, config.Instance) {
+			continue
+		}
+		now := time.Now().UnixMilli()
+		for k, sr := range s.static.Rates(ctx, every/2) {
+			envID, resID, _ := strings.Cut(k, "/")
+			if e, err := s.index.env(ctx, resID); err != nil || e != envID {
+				continue // the site was deleted (or moved): no counter for it
+			}
+			labels := map[string]string{telemetry.KeyService: resID, telemetry.KeyEnvironment: envID, telemetry.KeyProject: s.projectOf(ctx, envID)}
+			s.obs.pipe.Metrics(&telemetryv1.MetricPoint{Name: "static_requests_total", Labels: labels, TimeMs: now, Value: float64(sr.Totals[static.ClassAll])},
+				&telemetryv1.MetricPoint{Name: "static_request_errors_total", Labels: labels, TimeMs: now, Value: float64(sr.Totals[static.Class5xx])})
+		}
+	}
 }
 
 // staticAwaitsUpload: a new static site with no repository and no files has

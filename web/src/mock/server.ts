@@ -1046,7 +1046,7 @@ export class MockServer implements MockHub {
         case: "metrics",
         value: {
           resources: [...k.res].map(([id, s]) => ({
-            ...(this.headResource(id)?.kind === "function" ? demoCalls(s.cpu) : {}),
+            ...(this.headResource(id)?.kind === "function" ? demoCalls(s.cpu) : this.headResource(id)?.kind === "static" ? { requestsPerSec: demoCalls(s.cpu).requestsPerSec } : {}),
             resourceId: id,
             cpu: s.cpu,
             memoryBytes: BigInt(Math.round(s.mem)),
@@ -1117,7 +1117,7 @@ export class MockServer implements MockHub {
   }
 
   /** Series for the Metrics tab over `range` ("5m", "1h", "24h", "7d"…). */
-  metrics(rid: string, range: string): { t: number[]; cpu: number[]; mem: number[]; rx: number[]; tx: number[]; invocations?: number[]; invocationErrors?: number[]; requests?: number[] } {
+  metrics(rid: string, range: string): { t: number[]; cpu: number[]; mem: number[]; rx: number[]; tx: number[]; invocations?: number[]; invocationErrors?: number[]; requests?: number[]; requestErrors?: number[] } {
     const { envId, resource } = this.findResource(rid);
     const span = parseRange(range);
     const h = this.ensureHistory(envId);
@@ -1143,6 +1143,11 @@ export class MockServer implements MockHub {
       }
     }
     for (const k of h) if (k.t >= now - span) add(k.t, k.res.get(rid));
+    if (resource.kind === "static") {
+      // Demo static traffic (D307, counted by kild static-serve): requests follow the CPU model, a 5xx now and then.
+      const requests = out.cpu.map((c) => demoCalls(c).requestsPerSec);
+      return { ...out, requests, requestErrors: requests.map((n, i) => (i % 23 === 0 ? Math.min(n, 1) : 0)) };
+    }
     if (resource.kind !== "function") return out;
     // Demo invocations: a steady trickle that follows the CPU, a failure now and then.
     const invocations = out.cpu.map((c) => demoCalls(c).invocationsPerSec);

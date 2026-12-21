@@ -123,6 +123,49 @@ Largest feature download.
 | Scopes | instance, workspace, project |
 | Environment | `KILD_DEVBOX_FEATURES_MAX_BYTES` |
 
+### `devbox.git.last_used_interval`
+
+**Last used precision** · _advanced_
+
+A git credential's last use is saved at most this often, so an editor fetching in a loop does not write on every request.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 8.64e+07 |
+| Scopes | instance |
+| Environment | `KILD_DEVBOX_GIT_LAST_USED_INTERVAL` |
+
+### `devbox.git.max_credentials`
+
+**Git credentials per person** · _advanced_
+
+How many git hosts one person may keep a credential for.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `50` |
+| Range | 1 – 1000 |
+| Scopes | instance |
+| Environment | `KILD_DEVBOX_GIT_MAX_CREDENTIALS` |
+
+### `devbox.git.personal_scope`
+
+**Personal git credentials**
+
+Which git requests in a dev box get its owner's own credential for the host (added under Dev boxes → Git credentials, or kild devbox git-credentials add). host: any repository there, so forks and submodules push too. repository: only the dev box's own repository. off: never, so git has only the source's read-only credential and pushes fail.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"host"` |
+| Options | `host`, `repository`, `off` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_DEVBOX_GIT_PERSONAL_SCOPE` |
+
 ### `devbox.ide.command`
 
 **Editor command** · _advanced_
@@ -172,7 +215,7 @@ openvscode-server release the editor downloads (https://github.com/gitpod-io/ope
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"1.105.1"` |
+| Default | `"1.109.5"` |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_DEVBOX_IDE_VERSION` |
 

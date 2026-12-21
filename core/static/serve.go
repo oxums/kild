@@ -1,6 +1,7 @@
 package static
 
 import (
+	"cmp"
 	"container/list"
 	"crypto/subtle"
 	"encoding/json"
@@ -53,6 +54,7 @@ type Server struct {
 	Stop   func() // called on an authorised stop
 	cache  *manifestCache
 	initMu sync.Once
+	counts counters
 }
 
 // NewServer is a server over st with a manifest cache of size n.
@@ -60,7 +62,9 @@ func NewServer(st *Store, n int, log *slog.Logger) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Server{Store: st, Log: log, cache: newManifestCache(n)}
+	sv := &Server{Store: st, Log: log, cache: newManifestCache(n)}
+	sv.counts.init() // its boot id and start time
+	return sv
 }
 
 func (sv *Server) init() {
@@ -93,10 +97,49 @@ func (sv *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		sv.control(w, r)
 		return
 	}
-	env, res, ok := strings.Cut(site, "/")
+	env, rest, ok := strings.Cut(site, "/")
+	res, dep, preview := strings.Cut(rest, "@") // "<env>/<res>@<deployment>": a deployment's preview (D308)
 	if !ok {
 		plain(w, r, http.StatusBadRequest, "Bad site header", "The router sent a site name Kild cannot read ("+site+").")
 		return
+	}
+	var mh string
+	if preview {
+		w.Header().Set("X-Robots-Tag", "noindex") // a preview is never the address to index (Netlify, Vercel, Cloudflare Pages do the same)
+		k, err := sv.Store.Preview(env, res, dep)
+		if errors.Is(err, fs.ErrNotExist) {
+			plain(w, r, http.StatusNotFound, "Preview not found", "This deployment's files are no longer kept (static.deployments.keep), so it has no preview. Open a newer deployment's preview from the site's Deployments tab.")
+			return
+		}
+		if err != nil {
+			sv.Log.Error("static: read previews", "site", site, "err", err)
+			w.Header().Set("Retry-After", "1")
+			plain(w, r, http.StatusServiceUnavailable, "Preview unavailable", "Kild cannot read this site's deployments ("+err.Error()+"). Try again; if it keeps happening, check the disk under the data directory's static folder.")
+			return
+		}
+		mh = k.Manifest
+	} else {
+		ptr, err := sv.Store.Live(env, res)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			sv.Log.Error("static: read live pointer", "site", site, "err", err)
+			w.Header().Set("Retry-After", "1")
+			plain(w, r, http.StatusServiceUnavailable, "Site unavailable", "Kild cannot read which version of this site is live ("+err.Error()+"). Try again; if it keeps happening, redeploy the site.")
+			return
+		}
+		if err != nil {
+			plain(w, r, http.StatusNotFound, "Nothing deployed yet", "This static site has no live deployment. Deploy one: kild up --static ./dist, or connect a repository.")
+			return
+		}
+		mh = ptr.Manifest
+		// Counted only once the site is known to exist, so stray requests make no counters.
+		sw := statusPool.Get().(*statusWriter)
+		sw.ResponseWriter, sw.status = w, 0
+		defer func(c *siteCount) {
+			c.add(cmp.Or(sw.status, http.StatusOK))
+			sw.ResponseWriter = nil
+			statusPool.Put(sw)
+		}(sv.counts.site(site))
+		w = sw
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
@@ -112,20 +155,9 @@ func (sv *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		redirect(w, r, c, http.StatusMovedPermanently)
 		return
 	}
-	ptr, err := sv.Store.Live(env, res)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		sv.Log.Error("static: read live pointer", "site", site, "err", err)
-		w.Header().Set("Retry-After", "1")
-		plain(w, r, http.StatusServiceUnavailable, "Site unavailable", "Kild cannot read which version of this site is live ("+err.Error()+"). Try again; if it keeps happening, redeploy the site.")
-		return
-	}
+	m, err := sv.Manifest(mh)
 	if err != nil {
-		plain(w, r, http.StatusNotFound, "Nothing deployed yet", "This static site has no live deployment. Deploy one: kild up --static ./dist, or connect a repository.")
-		return
-	}
-	m, err := sv.Manifest(ptr.Manifest)
-	if err != nil {
-		sv.Log.Error("static: read manifest", "site", site, "manifest", ptr.Manifest, "err", err)
+		sv.Log.Error("static: read manifest", "site", site, "manifest", mh, "err", err)
 		plain(w, r, http.StatusServiceUnavailable, "Site files unavailable", "Kild cannot read this site's file list. Redeploy the site; if it keeps happening, check the disk under the data directory's static folder.")
 		return
 	}
@@ -455,6 +487,14 @@ func (sv *Server) control(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == HealthPath && r.Method == http.MethodGet:
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(sv.Health) // the prober went away: nothing to do
+	case r.URL.Path == StatsPath && r.Method == http.MethodGet:
+		if sv.Token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get(TokenHdr)), []byte(sv.Token)) != 1 {
+			plain(w, r, http.StatusForbidden, "Forbidden", "Only the Kild server that started this process may read its counts.")
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = sv.counts.write(w) // the core went away: it reads again
 	case r.URL.Path == StopPath && r.Method == http.MethodPost:
 		if sv.Token == "" || sv.Stop == nil || subtle.ConstantTimeCompare([]byte(r.Header.Get(TokenHdr)), []byte(sv.Token)) != 1 {
 			plain(w, r, http.StatusForbidden, "Forbidden", "Only the Kild server that started this process may stop it.")

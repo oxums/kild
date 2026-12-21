@@ -1,7 +1,7 @@
 // What the static site screens do: roll back (confirmed, with an undo), copy,
 // open, jump to a deployment's files or logs. Every surface (row buttons,
 // context menus, the ⋯ menu) calls these, so they behave the same.
-import { Copy, ExternalLink, FileText, FolderTree, Hash, Link2, RotateCcw, ScrollText } from "lucide-react";
+import { Copy, Eye, ExternalLink, FileText, FolderTree, Hash, Link, Link2, RotateCcw, ScrollText } from "lucide-react";
 import { qk } from "@/api/queries";
 import { queryClient } from "@/app/queryClient";
 import { copy } from "@/backups/ops";
@@ -12,7 +12,7 @@ import { confirm } from "@/ui/confirm";
 import type { MenuEntry } from "@/ui/menu-types";
 import { toast } from "@/ui/toast";
 import { staticApi, staticKey, type StaticDeploy, type StaticFile, type StaticSite } from "./api";
-import { fileUrl, filesLabel, originLabel, rollbackBlock } from "./logic";
+import { fileUrl, filesLabel, originLabel, previewBlock, rollbackBlock } from "./logic";
 
 // ---- optimistic "going live" marks, so the live pill moves the moment you confirm ----
 
@@ -83,12 +83,19 @@ export function takeFilesPick(siteId: string): string | undefined {
 }
 
 const open = (url: string) => window.open(url, "_blank", "noopener,noreferrer");
+/** Opens a deployment's preview in a new tab. */
+export function openPreview(url: string): void {
+  open(url);
+}
 const noUrl = "The site has no domain yet: add one in Settings › Networking";
 
 /** A deployment row's menu (context menu and the ⋯ button). */
 export function deployMenu(site: StaticSite, d: StaticDeploy): MenuEntry[] {
   const block = rollbackBlock(d, site.keep);
+  const noPreview = previewBlock(d, site);
   return [
+    { kind: "item", label: "Open preview", icon: Eye, disabled: noPreview, onSelect: () => d.previewUrl && openPreview(d.previewUrl) },
+    { kind: "item", label: "Copy preview URL", icon: Link, disabled: noPreview, onSelect: () => d.previewUrl && void copy(d.previewUrl, "the preview's URL") },
     { kind: "item", label: "Roll back to this…", icon: RotateCcw, disabled: block, onSelect: () => void rollbackTo(site, d) },
     { kind: "separator" },
     { kind: "item", label: "Open site", icon: ExternalLink, disabled: site.url ? false : noUrl, onSelect: () => site.url && open(site.url) },
@@ -101,12 +108,12 @@ export function deployMenu(site: StaticSite, d: StaticDeploy): MenuEntry[] {
 }
 
 /** A file row's menu. */
-export function fileMenu(site: StaticSite | undefined, f: StaticFile, live: boolean): MenuEntry[] {
-  const url = fileUrl(site?.url, f.path);
-  const why = !site?.url ? noUrl : !live ? "Only the live deployment is served: roll back to it to open its files" : false;
+export function fileMenu(site: StaticSite | undefined, f: StaticFile, live: boolean, preview?: string): MenuEntry[] {
+  const url = live ? fileUrl(site?.url, f.path) : fileUrl(preview, f.path); // a kept deployment's file opens on its preview
+  const why = live ? (!site?.url ? noUrl : false) : !preview ? "This deployment has no preview address (see its row's menu): roll back to it to open its files" : false;
   return [
-    { kind: "item", label: "Open", icon: ExternalLink, disabled: why, onSelect: () => url && open(url) },
-    { kind: "item", label: "Copy URL", icon: Link2, disabled: site?.url ? false : noUrl, onSelect: () => url && void copy(url, "the file's URL") },
+    { kind: "item", label: live ? "Open" : "Open in preview", icon: ExternalLink, disabled: why, onSelect: () => url && open(url) },
+    { kind: "item", label: "Copy URL", icon: Link2, disabled: why, onSelect: () => url && void copy(url, "the file's URL") },
     { kind: "separator" },
     { kind: "item", label: "Copy path", icon: FileText, onSelect: () => void copy(f.path, "the path") },
     { kind: "item", label: "Copy hash", icon: Hash, onSelect: () => void copy(f.hash, "the SHA-256") },

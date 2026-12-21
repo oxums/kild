@@ -178,6 +178,47 @@ How many deployments' file lists kild static-serve keeps in memory. Each is a fe
 | Scopes | instance |
 | Environment | `KILD_STATIC_MANIFESTS_CACHE` |
 
+### `static.previews.enabled`
+
+**Deployment previews**
+
+Every deployment of a static site gets its own address, https://&lt;deployment>--&lt;site>.&lt;ui.forms.domains.base>, that always serves that deployment's files, so it can be checked before or after it goes live. Previews keep the site's access rules and tell search engines not to index them (X-Robots-Tag: noindex).
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_STATIC_PREVIEWS_ENABLED` |
+
+### `static.previews.host_pattern`
+
+**Preview host** · _advanced_
+
+A preview's host, before .&lt;ui.forms.domains.base>. {deployment} is the deployment's id without dep_, {site} the first label of the site's generated domain (else its name). Keep it one label so the base's wildcard DNS record and certificate cover it; {site} is shortened to fit 63 characters.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"{deployment}--{site}"` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_STATIC_PREVIEWS_HOST_PATTERN` |
+
+### `static.previews.max_age`
+
+**Preview lifetime**
+
+Deployments older than this have no preview address any more (their files may still be kept for rollbacks). 0: as long as the files are kept (static.deployments.keep).
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2592000000` |
+| Unit | ms |
+| Range | 0 – 3.1536e+11 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_STATIC_PREVIEWS_MAX_AGE` |
+
 ### `static.redirects.max`
 
 **Redirect rules**
@@ -234,6 +275,21 @@ The longest wait between two starts of kild static-serve when it keeps exiting.
 | Range | 1000 – 3.6e+06 |
 | Scopes | instance |
 | Environment | `KILD_STATIC_SERVE_RESTART_BACKOFF` |
+
+### `static.serve.stats_timeout`
+
+**Request count read timeout** · _advanced_
+
+How long Kild waits for kild static-serve's request counts. They are read at most once per live metrics tick and per telemetry store interval.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2000` |
+| Unit | ms |
+| Range | 100 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_STATIC_SERVE_STATS_TIMEOUT` |
 
 ### `static.site.max_bytes`
 

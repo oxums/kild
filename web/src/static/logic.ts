@@ -14,6 +14,16 @@ export function rollbackBlock(d: StaticDeploy, keep: number): string | false {
   return false;
 }
 
+/** Whether the deployment has a preview address, and if not, why (the disabled menu row's reason). */
+export function previewBlock(d: Pick<StaticDeploy, "previewUrl" | "kept" | "live" | "state">, site: { previewsOff?: string; keep: number }): string | false {
+  if (d.previewUrl) return false;
+  if (site.previewsOff) return site.previewsOff;
+  if (IN_FLIGHT.has(d.state)) return "It gets one once its files are stored";
+  if (d.state === "failed" || d.state === "cancelled") return "It stored no files to preview";
+  if (!d.kept && !d.live) return `Its files were cleaned up: Kild keeps the newest ${site.keep} deployments (static.deployments.keep)`;
+  return "It is older than static.previews.max_age";
+}
+
 /** The row's state: the live deployments list is fresher than the site view, when it knows the deployment. */
 export function mergeStates(rows: StaticDeploy[], fresh: { id: string; state: DeploymentState }[] | undefined): StaticDeploy[] {
   if (!fresh?.length) return rows;

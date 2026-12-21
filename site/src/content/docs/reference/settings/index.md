@@ -35,7 +35,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`dataapi`](/reference/settings/dataapi/) | 4 |
 | [`db`](/reference/settings/db/) | 12 |
 | [`deploy`](/reference/settings/deploy/) | 60 |
-| [`devbox`](/reference/settings/devbox/) | 27 |
+| [`devbox`](/reference/settings/devbox/) | 30 |
 | [`dns`](/reference/settings/dns/) | 13 |
 | [`docs`](/reference/settings/docs/) | 3 |
 | [`doctor`](/reference/settings/doctor/) | 13 |
@@ -86,7 +86,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`sources`](/reference/settings/sources/) | 5 |
 | [`sshgw`](/reference/settings/sshgw/) | 17 |
 | [`sso`](/reference/settings/sso/) | 7 |
-| [`static`](/reference/settings/static/) | 20 |
+| [`static`](/reference/settings/static/) | 24 |
 | [`statuspage`](/reference/settings/statuspage/) | 48 |
 | [`storage`](/reference/settings/storage/) | 1 |
 | [`store`](/reference/settings/store/) | 26 |

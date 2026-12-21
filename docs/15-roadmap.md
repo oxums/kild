@@ -186,6 +186,22 @@ Part of P4. The phases run in order; W1 to W3 can overlap once W0 is in. The des
 - A `.cwasm` upload is refused until the dangerous setting is on (W2).
 - Rolling back restores the earlier artifact by digest, with no rebuild.
 
+### kild-tcp-over-http (P4x)
+
+Planned, not started; built right after P4's exit criteria pass and before P4b. Plan: [31-tcp-over-http-plan.md](31-tcp-over-http-plan.md).
+
+| Area | Deliverables |
+|---|---|
+| Server | A generated address per forwarded TCP port (a subdomain with wildcard DNS, else a path on the instance address), one WebSocket per TCP connection, the service's access policy on the upgrade, accounting and limits as settings |
+| Client | `kild-tcp`, a small Rust program: a CLI and a gpui GUI that open saved addresses as `localhost` ports, with browser sign-in for protected services |
+| Web | **Make an HTTP address** next to each TCP port, with the command, the download and the addresses already made |
+
+**Exit criteria**
+
+- A Postgres port behind a protected service is opened from a laptop that can only reach HTTPS through a corporate proxy, with `kild-tcp <address>`, and a SQL client connects to `localhost:5432`.
+- Revoking the address or changing the access policy closes open connections at once.
+
+
 ### Second wave (P4b)
 
 | Area | Features |

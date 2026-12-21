@@ -37,10 +37,11 @@ This folder is the plan. Nothing here is built yet.
 | [20-service-settings.md](20-service-settings.md) | Every field of a service's Settings tab, its schema hints, and what enforces it |
 | [18-ui-design.md](18-ui-design.md) | The owner's dashboard design: top bar, canvas, nodes, wires, context menus, service panel, icon picker |
 | [30-p3b-build.md](30-p3b-build.md) | The P3b second wave: audit of what exists, owner questions, shared seams, waves and one builder brief per package with its research and edge cases |
+| [31-tcp-over-http-plan.md](31-tcp-over-http-plan.md) | P4x, planned for later: kild-tcp-over-http, a generated HTTPS address per forwarded TCP port and the small Rust client (CLI and gpui GUI) that opens it as a localhost port; owner answers and open questions |
 
 ## Conventions
 
-- **Phase tags** `P0` to `P4` refer to the phases in [15-roadmap.md](15-roadmap.md). `P2b`, `P3b` and `P4b` are the second wave of a phase: adopted features that start only after that phase's exit criteria pass.
+- **Phase tags** `P0` to `P4` refer to the phases in [15-roadmap.md](15-roadmap.md). `P2b`, `P3b` and `P4b` are the second wave of a phase: adopted features that start only after that phase's exit criteria pass. `P4x` (kild-tcp-over-http) is a small milestone between P4 and P4b.
 - **Component ids** are `kind/name`, for example `c/container` or `n/cf`. Third-party components use `vendor.kind/name`.
 - **"Core"** means code compiled into the `kild` binary. **"Component"** means a plugin behind a versioned contract.
 - Version numbers, licences and CVE ids quoted from research were gathered on 2026-12-09 and were not all independently confirmed. Check each one before pinning a dependency. The ones that matter most are listed at the end of [01-decisions.md](01-decisions.md).

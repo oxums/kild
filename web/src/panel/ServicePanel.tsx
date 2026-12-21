@@ -17,6 +17,7 @@ import { useSettingReader } from "@/settings/store";
 import { IconButton } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import { EmptyState } from "@/ui/empty-state";
+import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { IconTabs } from "@/ui/tabs";
 import { Tip } from "@/ui/tooltip";
@@ -88,6 +89,16 @@ const tabsOf = (r: Resource | undefined) => tabs.filter((t) => !(r?.kind === "st
 const dataTab = (r: Resource | undefined) => (t: (typeof tabs)[number]): (Omit<(typeof tabs)[number], "disabled"> & { disabled?: string })[] =>
   t.value !== "data" ? [t] : r?.kind === "database" ? [{ ...t, disabled: r.status ? undefined : "Deploy it first" }] : [];
 
+/** Sections shown inside another tab, so the icon row stays short: the parent's icon stays lit and a switch
+ *  at the top of the tab picks the section. Their ids stay tab ids, so links and actions still open them. */
+const parentOf: Partial<Record<Tab, Tab>> = { access: "router", analytics: "metrics", webhooks: "settings" };
+const sectionLabel: Partial<Record<Tab, string>> = { router: "Rules", metrics: "Usage", settings: "General" };
+/** The sections of the tab `top` this resource has, in tab order (one: no switch). */
+const sectionsOf = (r: Resource | undefined, top: Tab) =>
+  tabsOf(r)
+    .filter((t) => t.value === top || parentOf[t.value] === top)
+    .map((t) => ({ value: t.value, label: sectionLabel[t.value] ?? t.label, icon: t.icon }));
+
 /** Starts the tab queries before the tab is shown, so switching is instant. */
 function prefetch(resourceId: string, t: Tab) {
   if (t === "deployments") void queryClient.prefetchQuery({ queryKey: qk.deployments(resourceId), queryFn: () => api.deployments(resourceId) });
@@ -110,6 +121,8 @@ export function ServicePanel({
   const r = useResource(envId, resourceId);
   const isPending = useQuery({ ...envQuery(envId), select: loaded }).isPending;
   const current: Tab = tabsOf(r).some((t) => t.value === tab && !t.disabled) ? (tab as Tab) : "deployments";
+  const top = parentOf[current] ?? current;
+  const sections = sectionsOf(r, top);
   const reduce = useReduce();
   const fade = useSpring("snappy");
 
@@ -164,9 +177,10 @@ export function ServicePanel({
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape closes the panel from anywhere inside it
     <section aria-label={`${r.name} panel`} className="flex h-full flex-col gap-4 pt-4" onKeyDown={onKeyDown}>
-      <Header envId={envId} r={r} tab={current} onTabChange={onTabChange} />
+      <Header envId={envId} r={r} tab={top} onTabChange={onTabChange} />
       <SleepBanner envId={envId} resource={r} />
       <PauseBanner envId={envId} resource={r} />
+      {sections.length > 1 && <Segmented size="sm" aria-label="Sections" className="self-start" value={current} onChange={onTabChange} items={sections} />}
       <div className="relative min-h-0 flex-1">
         <AnimatePresence initial={false}>
           <motion.div
@@ -268,7 +282,9 @@ function Header({ envId, r, tab, onTabChange }: { envId: string; r: Resource; ta
           aria-label="Service sections"
           value={tab}
           onChange={(t) => onTabChange(t)}
-          items={tabsOf(r).map((t) => ({ ...t, shortcut: panelTabShortcut(t.value, get) }))}
+          items={tabsOf(r)
+            .filter((t) => !parentOf[t.value])
+            .map((t) => ({ ...t, shortcut: panelTabShortcut(t.value, get) }))}
         />
       </div>
     </header>

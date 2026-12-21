@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adminsAfter, formatDim, grantText, initials, meter, ownedRows, parseDim, parseDomains, parseInviteToken, safeRedirect, ssoStartUrl, validateMappings, hasErrors } from "./logic";
+import { adminsAfter, dropLeftover, formatDim, leftoverSummary, leftoverWho, grantText, initials, meter, ownedRows, parseDim, parseDomains, parseInviteToken, safeRedirect, ssoStartUrl, validateMappings, hasErrors } from "./logic";
 
 describe("parseInviteToken", () => {
   it("reads #token=", () => expect(parseInviteToken("#token=kild_inv_abc-DEF_123")).toBe("kild_inv_abc-DEF_123"));
@@ -112,5 +112,30 @@ describe("ownedRows", () => {
   });
   it("keeps every row, without counts, when counting failed", () => {
     expect(ownedRows(null).map((r) => [r.key, r.count])).toEqual([["gitCredentials", undefined], ["aiKeys", undefined]]);
+  });
+});
+
+describe("leftovers", () => {
+  const rec = (id: string, kind: "git_credential" | "ai_key") => ({ id, kind, label: id, createdAt: "2026-01-01T00:00:00Z" });
+  const list = [
+    { userId: "usr_a", email: "a@example.com", gitCredentials: 1, aiKeys: 1, records: [rec("usr_a:github.com", "git_credential"), rec("usr_a:openai", "ai_key")] },
+    { userId: "usr_b", gitCredentials: 0, aiKeys: 1, records: [rec("usr_b:openai", "ai_key")] },
+  ];
+  it("names a former user by name, email, then id", () => {
+    expect(leftoverWho({ userId: "usr_a", name: "Ada", email: "a@example.com" })).toBe("Ada");
+    expect(leftoverWho(list[0]!)).toBe("a@example.com");
+    expect(leftoverWho(list[1]!)).toBe("usr_b");
+  });
+  it("summarises counts, skipping zeros", () => {
+    expect(leftoverSummary({ gitCredentials: 2, aiKeys: 1 })).toBe("2 git credentials · 1 AI key");
+    expect(leftoverSummary({ gitCredentials: 0, aiKeys: 3 })).toBe("3 AI keys");
+  });
+  it("drops one record and recounts", () => {
+    const out = dropLeftover(list, "usr_a", "usr_a:openai");
+    expect(out.map((o) => [o.userId, o.gitCredentials, o.aiKeys, o.records.length])).toEqual([["usr_a", 1, 0, 1], ["usr_b", 0, 1, 1]]);
+  });
+  it("drops the user with their last record, or all at once", () => {
+    expect(dropLeftover(list, "usr_b", "usr_b:openai").map((o) => o.userId)).toEqual(["usr_a"]);
+    expect(dropLeftover(list, "usr_a").map((o) => o.userId)).toEqual(["usr_b"]);
   });
 });

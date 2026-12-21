@@ -8659,6 +8659,42 @@ export type LayoutInBody1 = {
     };
 };
 
+export type LeftoverRecord = {
+    createdAt: string;
+    /**
+     * Git credentials: the token's prefix and last four characters. AI keys keep no hint.
+     */
+    hint?: string;
+    /**
+     * The record id, for DELETE /v1/team/leftovers/{userId}/{kind}/{id}.
+     */
+    id: string;
+    kind: 'git_credential' | 'ai_key';
+    /**
+     * The git host, or the AI provider instance.
+     */
+    label: string;
+    /**
+     * Git credentials: when a dev box last got it.
+     */
+    lastUsedAt?: string;
+};
+
+export type LeftoverUser = {
+    aiKeys: number;
+    /**
+     * From the user.deleted audit entry; empty once it was pruned.
+     */
+    email?: string;
+    gitCredentials: number;
+    name?: string;
+    records: Array<LeftoverRecord>;
+    /**
+     * The deleted user's id.
+     */
+    userId: string;
+};
+
 export type Lifetime = {
     /**
      * What happens on expiry. sleep keeps everything and can be undone; delete removes the environment.
@@ -15986,6 +16022,10 @@ export type TargetStats = {
      * otlp, prometheus or loki.
      */
     target: string;
+};
+
+export type TeamLeftovers = {
+    users: Array<LeftoverUser>;
 };
 
 export type TeamUser = {
@@ -39473,6 +39513,90 @@ export type StageSuggestionResponses = {
 };
 
 export type StageSuggestionResponse = StageSuggestionResponses[keyof StageSuggestionResponses];
+
+export type ListTeamLeftoversData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/team/leftovers';
+};
+
+export type ListTeamLeftoversErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListTeamLeftoversError = ListTeamLeftoversErrors[keyof ListTeamLeftoversErrors];
+
+export type ListTeamLeftoversResponses = {
+    /**
+     * OK
+     */
+    200: TeamLeftovers;
+};
+
+export type ListTeamLeftoversResponse = ListTeamLeftoversResponses[keyof ListTeamLeftoversResponses];
+
+export type DeleteTeamLeftoversData = {
+    body?: never;
+    path: {
+        userId: string;
+    };
+    query?: never;
+    url: '/v1/team/leftovers/{userId}';
+};
+
+export type DeleteTeamLeftoversErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteTeamLeftoversError = DeleteTeamLeftoversErrors[keyof DeleteTeamLeftoversErrors];
+
+export type DeleteTeamLeftoversResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteTeamLeftoversResponse = DeleteTeamLeftoversResponses[keyof DeleteTeamLeftoversResponses];
+
+export type DeleteTeamLeftoverData = {
+    body?: never;
+    path: {
+        userId: string;
+        kind: 'git_credential' | 'ai_key';
+        /**
+         * The record id from GET /v1/team/leftovers.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/team/leftovers/{userId}/{kind}/{id}';
+};
+
+export type DeleteTeamLeftoverErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteTeamLeftoverError = DeleteTeamLeftoverErrors[keyof DeleteTeamLeftoverErrors];
+
+export type DeleteTeamLeftoverResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteTeamLeftoverResponse = DeleteTeamLeftoverResponses[keyof DeleteTeamLeftoverResponses];
 
 export type ListTeamUsersData = {
     body?: never;

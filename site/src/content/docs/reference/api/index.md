@@ -101,7 +101,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Static sites](/reference/api/static-sites/) | 7 |
 | [Status page](/reference/api/status-page/) | 13 |
 | [Superuser setup](/reference/api/superuser-setup/) | 2 |
-| [Team](/reference/api/team/) | 18 |
+| [Team](/reference/api/team/) | 21 |
 | [Templates](/reference/api/templates/) | 11 |
 | [Token federation](/reference/api/token-federation/) | 7 |
 | [Tokens](/reference/api/tokens/) | 6 |
@@ -115,4 +115,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 6 |
 
-726 operations in all.
+729 operations in all.

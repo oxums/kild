@@ -205,6 +205,7 @@ func (s *Server) registerTeam() {
 				teams.OwnedRecords{Kind: coding.KindGitCredential, Delete: !in.KeepGitCredentials},
 				teams.OwnedRecords{Kind: ai.RecordUserKey, Delete: !in.KeepAIKeys}))
 		})
+	s.registerTeamLeftovers(tags)
 
 	// ---- invites ----
 

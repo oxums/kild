@@ -10,6 +10,7 @@ export const tm = {
   members: (scope: MemberScope, id: string) => ["team", "members", scope, id] as const,
   users: ["team", "users"] as const,
   owned: (userId: string) => ["team", "owned", userId] as const,
+  leftovers: ["team", "leftovers"] as const,
   invites: (ws: string) => ["team", "invites", ws] as const,
   grants: (cid: string) => ["team", "grants", cid] as const,
   quota: (ws: string) => ["team", "quota", ws] as const,
@@ -25,6 +26,7 @@ export const useWorkspaces = () => useQuery({ queryKey: tm.workspaces, queryFn: 
 export const useMembers = (scope: MemberScope, id: string | undefined) =>
   useQuery({ queryKey: tm.members(scope, id ?? ""), queryFn: () => teamApi.members(scope, id!), enabled: !!id, ...focus });
 export const useTeamUsers = (enabled = true) => useQuery({ queryKey: tm.users, queryFn: () => teamApi.users(), enabled, ...focus });
+export const useLeftovers = () => useQuery({ queryKey: tm.leftovers, queryFn: () => teamApi.leftovers(), ...focus });
 export const useInvites = (ws: string | undefined) => useQuery({ queryKey: tm.invites(ws ?? ""), queryFn: () => teamApi.invites(ws), enabled: !!ws, ...focus });
 export const useGrants = (cid: string, enabled = true) => useQuery({ queryKey: tm.grants(cid), queryFn: () => teamApi.grants(cid), enabled, retry: false });
 export const useQuota = (ws: string | undefined) => useQuery({ queryKey: tm.quota(ws ?? ""), queryFn: () => teamApi.quota(ws!), enabled: !!ws, ...focus });

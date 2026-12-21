@@ -3,7 +3,7 @@
 // server's main refusals (last_admin, self_change, owner_protected) so the
 // error paths can be seen too. Lives only in the session.
 import { ApiError } from "@/api/api";
-import type { ComponentGrant, InviteItem, Member, SsoIdentity, SsoProviderView, TeamApi, TeamUser, Workspace } from "./api";
+import type { ComponentGrant, InviteItem, LeftoverUser, Member, SsoIdentity, SsoProviderView, TeamApi, TeamUser, Workspace } from "./api";
 
 const now = () => new Date().toISOString();
 const days = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
@@ -16,6 +16,21 @@ export function mockTeam(): TeamApi {
     { id: "usr_grace", name: "Grace Hopper", email: "grace@example.com", role: "admin", disabled: false, hasPassword: true, createdAt: days(-60), lastSeenAt: days(-1) },
     { id: "usr_linus", name: "Linus T", email: "linus@example.com", role: "user", disabled: false, hasPassword: false, createdAt: days(-20), lastSeenAt: days(-3) },
     { id: "usr_ken", name: "Ken Thompson", email: "ken@example.com", role: "user", disabled: true, hasPassword: true, createdAt: days(-200) },
+  ];
+  const leftovers: LeftoverUser[] = [
+    {
+      userId: "usr_alan",
+      name: "Alan Turing",
+      email: "alan@example.com",
+      gitCredentials: 2,
+      aiKeys: 1,
+      records: [
+        { kind: "git_credential", id: "usr_alan:github.com", label: "github.com", hint: "ghp_…9f3a", createdAt: days(-120), lastUsedAt: days(-14) },
+        { kind: "git_credential", id: "usr_alan:git.example.com:8443", label: "git.example.com:8443", hint: "glpat-…c1d2", createdAt: days(-80) },
+        { kind: "ai_key", id: "usr_alan:openai", label: "openai", createdAt: days(-40) },
+      ],
+    },
+    { userId: "usr_6f2c91d0", gitCredentials: 0, aiKeys: 1, records: [{ kind: "ai_key", id: "usr_6f2c91d0:anthropic", label: "anthropic", createdAt: days(-300) }] },
   ];
   const workspaces: Workspace[] = [{ id: "ws_main", name: "Acme", slug: "acme", personal: false, createdAt: days(-90), updatedAt: days(-1) }];
   const roles: Record<string, Record<string, string>> = { ws_main: { usr_owner: "admin", usr_grace: "member", usr_linus: "deployer" } };
@@ -37,6 +52,7 @@ export function mockTeam(): TeamApi {
       const u = users.find((x) => x.id === uid)!;
       return { userId: uid, name: u.name, email: u.email, avatarUrl: u.avatarUrl, role, scope: "workspace", scopeId: wsId, since: u.createdAt, lastSeenAt: u.lastSeenAt, instanceRole: u.role, disabled: u.disabled };
     });
+  const owned = (uid: string) => ({ gitCredentials: uid === "usr_grace" ? 2 : uid === "usr_linus" ? 1 : 0, aiKeys: uid === "usr_grace" ? 1 : 0 });
   const lastAdmin = (wsId: string, uid: string, role?: string) => roles[wsId]?.[uid] === "admin" && role !== "admin" && Object.values(roles[wsId] ?? {}).filter((r) => r === "admin").length === 1;
   const refuse = (status: number, code: string, title: string, detail: string) => Promise.reject(new ApiError(status, title, detail, code));
   const discovery = (issuer: string) => ({ issuer, authorizationEndpoint: `${issuer}/authorize`, tokenEndpoint: `${issuer}/token`, jwksUri: `${issuer}/keys`, codeChallengeMethods: ["S256"], authorizationResponseIssParameterSupported: true, redirectUri: "" });
@@ -62,9 +78,30 @@ export function mockTeam(): TeamApi {
       Object.assign(u, patch);
       return wait(u);
     },
-    userOwned: (uid) => wait({ gitCredentials: uid === "usr_grace" ? 2 : uid === "usr_linus" ? 1 : 0, aiKeys: uid === "usr_grace" ? 1 : 0 }),
-    deleteUser: (uid) => {
-      users.splice(users.findIndex((x) => x.id === uid), 1);
+    userOwned: (uid) => wait(owned(uid)),
+    deleteUser: (uid, _email, keep) => {
+      const u = users.splice(users.findIndex((x) => x.id === uid), 1)[0]!;
+      const n = owned(uid);
+      const records: LeftoverUser["records"] = [
+        ...(keep?.gitCredentials ? ["github.com", "gitlab.com"].slice(0, n.gitCredentials).map((h) => ({ kind: "git_credential" as const, id: `${uid}:${h}`, label: h, hint: "ghp_…77aa", createdAt: days(-30) })) : []),
+        ...(keep?.aiKeys && n.aiKeys ? [{ kind: "ai_key" as const, id: `${uid}:openai`, label: "openai", createdAt: days(-12) }] : []),
+      ];
+      if (records.length) leftovers.push({ userId: uid, name: u.name, email: u.email, gitCredentials: records.filter((r) => r.kind === "git_credential").length, aiKeys: records.filter((r) => r.kind === "ai_key").length, records });
+      return wait(undefined);
+    },
+    leftovers: () => wait(leftovers),
+    deleteLeftovers: (uid) => {
+      leftovers.splice(leftovers.findIndex((x) => x.userId === uid), 1);
+      return wait(undefined);
+    },
+    deleteLeftover: (uid, kind, rid) => {
+      const i = leftovers.findIndex((x) => x.userId === uid);
+      const o = leftovers[i];
+      if (!o?.records.some((r) => r.id === rid)) return refuse(404, "not_found", "No such leftover", "It was deleted already. Reload the list.");
+      o.records = o.records.filter((r) => r.id !== rid);
+      if (kind === "git_credential") o.gitCredentials--;
+      else o.aiKeys--;
+      if (!o.records.length) leftovers.splice(i, 1);
       return wait(undefined);
     },
     invites: () => wait(invites),

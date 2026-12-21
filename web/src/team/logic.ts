@@ -2,7 +2,7 @@
 // redirects, quota meter math and parsing, mapping validation. Tested in
 // logic.test.ts.
 import { bytes } from "@/lib/format";
-import type { GroupMapping, InviteItem, InviteView, Member, Workspace } from "./api";
+import type { GroupMapping, InviteItem, InviteView, LeftoverUser, Member, Workspace } from "./api";
 
 // ---------------------------------------------------------------- roles
 
@@ -227,4 +227,26 @@ export function ownedRows(owned: { gitCredentials: number; aiKeys: number } | nu
     { key: "aiKeys", label: "Also delete their AI keys", count: owned?.aiKeys },
   ];
   return owned ? rows.filter((r) => (r.count ?? 0) > 0) : rows;
+}
+
+// ---------------------------------------------------------------- leftovers of deleted users (D311)
+
+/** A former user's name: their name or email from the audit log, else their id. */
+export const leftoverWho = (o: Pick<LeftoverUser, "userId" | "name" | "email">) => o.name || o.email || o.userId;
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** "2 git credentials · 1 AI key". */
+export function leftoverSummary(o: Pick<LeftoverUser, "gitCredentials" | "aiKeys">): string {
+  return [o.gitCredentials && plural(o.gitCredentials, "git credential"), o.aiKeys && plural(o.aiKeys, "AI key")].filter(Boolean).join(" · ");
+}
+
+/** The list without one record (recounted), or without the whole user when it was their last one or no record id is given. */
+export function dropLeftover(list: LeftoverUser[], userId: string, recordId?: string): LeftoverUser[] {
+  return list.flatMap((o) => {
+    if (o.userId !== userId) return [o];
+    const records = recordId ? o.records.filter((r) => r.id !== recordId) : [];
+    if (!records.length) return [];
+    return [{ ...o, records, gitCredentials: records.filter((r) => r.kind === "git_credential").length, aiKeys: records.filter((r) => r.kind === "ai_key").length }];
+  });
 }

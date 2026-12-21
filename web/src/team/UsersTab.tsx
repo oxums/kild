@@ -18,6 +18,7 @@ import { Segmented } from "@/ui/segmented";
 import { Switch } from "@/ui/switch";
 import { Tip } from "@/ui/tooltip";
 import type { TeamUser } from "./api";
+import { Leftovers } from "./Leftovers";
 import { matchesPerson } from "./logic";
 import { deleteUser, setUserDisabled, setUserRole } from "./ops";
 import { card, Chip, Person, RoleSelect, Rows, Section, SkeletonRows } from "./parts";
@@ -36,6 +37,7 @@ export function UsersTab() {
   const list = all.filter((u) => matchesPerson(u, query) && (filter === "all" || (filter === "admins" ? u.role !== "user" : u.disabled)));
 
   return (
+    <>
     <Section title="Users" icon={UserCog} blurb="Every account on this instance. Disabling signs someone out everywhere at once; deleting removes their account, sessions, tokens and memberships.">
       <div className="mb-2 flex items-center gap-2">
         <Segmented
@@ -75,6 +77,8 @@ export function UsersTab() {
         )}
       </div>
     </Section>
+    <Leftovers />
+    </>
   );
 }
 

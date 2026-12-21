@@ -8,8 +8,8 @@ import { getSetting } from "@/settings/store";
 import { problemOf } from "@/tokens/parts";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
-import { teamApi, type InviteItem, type Member, type MemberScope, type SsoProviderView, type Subject, type TeamUser } from "./api";
-import { ownedRows, roleLabel } from "./logic";
+import { teamApi, type InviteItem, type LeftoverRecord, type LeftoverUser, type Member, type MemberScope, type SsoProviderView, type Subject, type TeamUser } from "./api";
+import { dropLeftover, leftoverSummary, leftoverWho, ownedRows, roleLabel } from "./logic";
 import { OwnedChoices, type OwnedChoice } from "./OwnedChoices";
 import { drop, tm, upsert } from "./queries";
 
@@ -153,9 +153,51 @@ export async function deleteUser(u: TeamUser) {
   try {
     await teamApi.deleteUser(u.id, u.email, { gitCredentials: !choice.gitCredentials || undefined, aiKeys: !choice.aiKeys || undefined });
     toast({ title: `Deleted ${who(u)}`, tone: "success" });
+    if (!choice.gitCredentials || !choice.aiKeys) void qc.invalidateQueries({ queryKey: tm.leftovers });
   } catch (err) {
     void qc.invalidateQueries({ queryKey: tm.users });
     fail(`Couldn't delete ${who(u)}`, err);
+  }
+}
+
+// Leftovers of deleted users (D311): nothing can use them, so deleting loses nothing but is still final.
+const leftoverKind = (r: LeftoverRecord) => (r.kind === "git_credential" ? "git credential" : "AI key");
+
+export async function deleteLeftover(o: LeftoverUser, r: LeftoverRecord) {
+  const ok = await confirm({
+    title: `Delete ${leftoverWho(o)}'s ${leftoverKind(r)} for ${r.label}?`,
+    body: "Their account is gone, so nothing uses it. The sealed secret is erased for good.",
+    confirmLabel: `Delete ${leftoverKind(r)}`,
+    danger: true,
+  });
+  if (!ok) return;
+  qc.setQueryData<LeftoverUser[]>(tm.leftovers, (l) => l && dropLeftover(l, o.userId, r.id));
+  try {
+    await teamApi.deleteLeftover(o.userId, r.kind, r.id);
+    toast({ title: `Deleted the ${leftoverKind(r)} for ${r.label}`, tone: "success" });
+  } catch (err) {
+    fail(`Couldn't delete the ${leftoverKind(r)} for ${r.label}`, err);
+  } finally {
+    void qc.invalidateQueries({ queryKey: tm.leftovers });
+  }
+}
+
+export async function deleteLeftovers(o: LeftoverUser) {
+  const ok = await confirm({
+    title: `Delete everything ${leftoverWho(o)} left?`,
+    body: `${leftoverSummary(o)}. Their account is gone, so nothing uses them. The sealed secrets are erased for good.`,
+    confirmLabel: "Delete all",
+    danger: true,
+  });
+  if (!ok) return;
+  qc.setQueryData<LeftoverUser[]>(tm.leftovers, (l) => l && dropLeftover(l, o.userId));
+  try {
+    await teamApi.deleteLeftovers(o.userId);
+    toast({ title: `Deleted what ${leftoverWho(o)} left`, tone: "success" });
+  } catch (err) {
+    fail(`Couldn't delete what ${leftoverWho(o)} left`, err);
+  } finally {
+    void qc.invalidateQueries({ queryKey: tm.leftovers });
   }
 }
 

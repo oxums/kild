@@ -16,6 +16,8 @@ import type {
   InviteItem,
   InviteOutBody,
   InviteView,
+  LeftoverRecord,
+  LeftoverUser,
   Member,
   Membership,
   PublicOutBody,
@@ -31,7 +33,7 @@ import type {
   Workspace,
 } from "@/gen/api/types.gen";
 
-export type { ComponentGrant, Discovery, GroupMapping, InviteItem, InviteOutBody, InviteView, Member, PublicOutBody, QuotaReport, SsoIdentity, SsoPolicy, SsoProviderBody, SsoProviderView, Subject, TeamUser, TeamUserOwned, Workspace };
+export type { ComponentGrant, Discovery, GroupMapping, InviteItem, InviteOutBody, InviteView, LeftoverRecord, LeftoverUser, Member, PublicOutBody, QuotaReport, SsoIdentity, SsoPolicy, SsoProviderBody, SsoProviderView, Subject, TeamUser, TeamUserOwned, Workspace };
 
 export type MemberScope = "workspace" | "project";
 export type LimitScope = "instance" | "workspace" | "project";
@@ -60,6 +62,10 @@ export interface TeamApi {
   userOwned(id: string): Promise<TeamUserOwned>;
   /** `email` must be the user's email (typed confirmation). Their git credentials and AI keys go too unless kept. */
   deleteUser(id: string, email: string, keep?: { gitCredentials?: boolean; aiKeys?: boolean }): Promise<void>;
+  /** Records deleted users left because they were kept (D311). */
+  leftovers(): Promise<LeftoverUser[]>;
+  deleteLeftovers(userId: string): Promise<void>;
+  deleteLeftover(userId: string, kind: LeftoverRecord["kind"], id: string): Promise<void>;
 
   invites(workspaceId?: string): Promise<InviteItem[]>;
   createInvite(input: InviteInput): Promise<InviteOutBody>;
@@ -136,6 +142,9 @@ function createLive(): TeamApi {
     userOwned: async (id) => (await sdk.getTeamUserOwned({ ...o, path: { id } })).data,
     deleteUser: async (id, email, keep) =>
       void (await sdk.deleteTeamUser({ ...o, path: { id }, query: { confirm: email, keepGitCredentials: keep?.gitCredentials, keepAiKeys: keep?.aiKeys } })),
+    leftovers: async () => (await sdk.listTeamLeftovers(o)).data.users,
+    deleteLeftovers: async (userId) => void (await sdk.deleteTeamLeftovers({ ...o, path: { userId } })),
+    deleteLeftover: async (userId, kind, id) => void (await sdk.deleteTeamLeftover({ ...o, path: { userId, kind, id } })),
 
     invites: async (workspaceId) => (await sdk.listInvites({ ...o, query: workspaceId ? { workspaceId } : undefined })).data ?? [],
     createInvite: async (input) => (await sdk.createInvite({ ...o, body: input })).data,

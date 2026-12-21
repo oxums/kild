@@ -49,6 +49,23 @@ func TestAccessStageChecks(t *testing.T) {
 	if !v.Policy.Protected || !v.Own || v.Status.HasPassword {
 		t.Fatalf("view: %+v", v)
 	}
+	var staged struct{ Changes []any }
+	// A staged policy replaces the old one: a way in it leaves out is off (not merged back in).
+	owner.ok("POST", "/v1/environments/"+env+"/changeset/changes", map[string]any{"op": "update", "resourceId": id, "patch": map[string]any{"config": map[string]any{
+		"access": map[string]any{"protected": true, "methods": map[string]any{"tokens": true}, "bypass": []string{"/healthz"}}}}}, &staged)
+	if len(staged.Changes) > 0 { // else applied as staged (envs.changes.instant_apply: access needs no restart)
+		owner.ok("POST", "/v1/environments/"+env+"/changeset/apply", map[string]any{"message": "tokens only", "deploy": false}, nil)
+	}
+	var rv struct {
+		Policy struct {
+			Methods map[string]any `json:"methods"`
+			Bypass  []string       `json:"bypass"`
+		} `json:"policy"`
+	}
+	owner.ok("GET", "/v1/resources/"+id+"/access", nil, &rv)
+	if _, on := rv.Policy.Methods["password"]; on || rv.Policy.Methods["tokens"] != true || len(rv.Policy.Bypass) != 1 {
+		t.Fatalf("the new policy should replace the old: %+v", rv.Policy)
+	}
 	owner.ok("PUT", "/v1/resources/"+id+"/access/password", map[string]any{"password": "correct horse"}, nil)
 	owner.fails(428, "", "POST", "/v1/services/"+id+"/access/sign-out-all", nil)
 	owner.ok("POST", "/v1/services/"+id+"/access/sign-out-all?confirm=true", nil, nil)

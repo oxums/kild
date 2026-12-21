@@ -2,8 +2,8 @@ package main
 
 // kild access: a service's access policy (who may open it), its shared
 // password, machine tokens and sign-out (core/api ops_access.go, D199). The
-// policy itself is service config (access): edit it in the dashboard or the
-// project file.
+// policy is service config (access): kild access set, edit, apply and reset
+// change it like the dashboard does (cli_access_edit.go, D305).
 
 import (
 	"encoding/json"
@@ -16,8 +16,8 @@ import (
 )
 
 type cliAllow struct {
-	Allow    []string `json:"allow"`
-	Provider string   `json:"provider"`
+	Provider string   `json:"provider,omitempty" yaml:"provider,omitempty"` // sso only
+	Allow    []string `json:"allow,omitempty" yaml:"allow,omitempty"`
 }
 
 type cliAccessToken struct {
@@ -28,25 +28,14 @@ type cliAccessToken struct {
 }
 
 type cliAccess struct {
-	Policy struct {
-		Protected bool `json:"protected"`
-		Methods   struct {
-			Password  bool      `json:"password"`
-			Email     *cliAllow `json:"email"`
-			Kild      *cliAllow `json:"kild"`
-			SSO       *cliAllow `json:"sso"`
-			Tailscale *cliAllow `json:"tailscale"`
-			Addresses []string  `json:"addresses"`
-			Tokens    bool      `json:"tokens"`
-		} `json:"methods"`
-		Hosts   []string `json:"hosts"`
-		Paths   []string `json:"paths"`
-		Bypass  []string `json:"bypass"`
-		Session int      `json:"sessionSeconds"`
-	} `json:"policy"`
-	Own         bool `json:"own"`
-	FromDefault bool `json:"fromDefault"`
-	Status      *struct {
+	Policy      cliPolicy `json:"policy"`
+	Own         bool      `json:"own"`
+	FromDefault bool      `json:"fromDefault"`
+	Default     *struct {
+		Policy       cliPolicy `json:"policy"`
+		PreviewsOnly bool      `json:"previewsOnly"`
+	} `json:"default"`
+	Status *struct {
 		HasPassword   bool             `json:"hasPassword"`
 		PasswordSetAt *time.Time       `json:"passwordSetAt"`
 		SignedOutAt   *time.Time       `json:"signedOutAt"`
@@ -180,6 +169,18 @@ func printServiceAccess(a cliAccess, svc string) {
 			stdout.step("signout", gNone, "everyone was signed out "+ago(*st.SignedOutAt))
 		}
 	}
+	printAccessProblems(a, svc)
+	if p.Protected && len(a.Suggest) > 0 {
+		stdout.step("", gInfo, "Worth letting through without a sign-in (bypass): "+strings.Join(a.Suggest, ", "))
+	}
+	if !a.CanEdit {
+		stdout.note("", "You can read this policy but not change it (you need edit rights on the environment).")
+		return
+	}
+	stdout.note("", "Change it: kild access set "+quoteArg(svc)+" --help, kild access edit "+quoteArg(svc)+", the dashboard's Access settings, or .kild/project.yaml.")
+}
+
+func printAccessProblems(a cliAccess, svc string) {
 	for _, pr := range accessProblems(a, svc) {
 		stdout.step("", gWarn, pr.What+": "+pr.Why)
 		if pr.Fix != "" {
@@ -189,14 +190,6 @@ func printServiceAccess(a cliAccess, svc string) {
 			stdout.printf("%s   %s\n", stdout.label(""), stdout.paint(rAccent, pr.Cmd))
 		}
 	}
-	if p.Protected && len(a.Suggest) > 0 {
-		stdout.step("", gInfo, "Worth letting through without a sign-in (bypass): "+strings.Join(a.Suggest, ", "))
-	}
-	if !a.CanEdit {
-		stdout.note("", "You can read this policy but not change it (you need edit rights on the environment).")
-		return
-	}
-	stdout.note("", "Change the policy (the service's access config) in the dashboard's Access settings, or under the service in .kild/project.yaml then kild apply.")
 }
 
 func init() {
@@ -204,8 +197,11 @@ func init() {
 		Use:   "access [service]",
 		Short: "Who may open a service: its policy, password, machine tokens and sign-out",
 		Long: "Shows the access policy that applies (the service's own, else the project default), whether a password is set, its machine tokens " +
-			"and what the instance still lacks for it, with the fix. The policy itself is the service's access config: edit it in the dashboard or the project file.",
+			"and what the instance still lacks for it, with the fix. Change the policy with set (flags), edit (your editor), apply -f (a file) " +
+			"or reset (follow the project default): each applies like the dashboard's Access tab, or only stages with --stage.",
 		Example: `  kild access web
+  kild access set web --protect --add-method kild --add-bypass /healthz
+  kild access edit web
   kild access password set web
   kild access tokens create ci-smoke web
   kild access sign-out-all web`,
@@ -266,7 +262,7 @@ func init() {
 			}
 			stdout.step(r.Name, gOK, "password set")
 			if !a.Policy.Protected || !a.Policy.Methods.Password {
-				stdout.note("", "The policy does not let visitors in with a password yet: turn on methods.password in its Access settings.")
+				stdout.note("", "The policy does not let visitors in with a password yet: kild access set "+quoteArg(r.Name)+" --protect --add-method password")
 			}
 			return nil
 		}}
@@ -336,7 +332,7 @@ func init() {
 			stdout.step(args[0], gOK, "token made for "+r.Name+stdout.dot()+out.Token.ID)
 			bigLine(out.Value)
 			stdout.step("", gWarn, "Copy it now: Kild keeps only its hash and can't show it again.")
-			stdout.note("", "Programs send it as Authorization: Bearer <token>. It works while the policy has methods.tokens on.")
+			stdout.note("", "Programs send it as Authorization: Bearer <token>. It works while the policy lets machine tokens in: kild access set "+quoteArg(r.Name)+" --add-method tokens")
 			return nil
 		}}
 	tDelete := &cobra.Command{Use: "delete <token id> [service]", Short: "Delete a token; programs using it are refused (asks first)", Args: cobra.RangeArgs(1, 2),
@@ -360,6 +356,7 @@ func init() {
 	}
 
 	accessCmd.AddCommand(cli(clientFlags(signOut)), cli(password), cli(tokens))
+	accessCmd.AddCommand(accessEditCmds()...)
 	root.AddCommand(cli(clientFlags(accessCmd)))
 }
 

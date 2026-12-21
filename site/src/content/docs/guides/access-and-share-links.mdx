@@ -39,6 +39,19 @@ As config, under the service's `config`:
 
 **Scope.** `hosts` protects only some of the service's domains and `paths` only some paths (`/admin`, `/admin/*` or `/admin/`); empty means everything. **Bypass** paths never ask (health checks, webhooks from other services). Paths are matched as the router normalises them: `/webhooks/../admin` is `/admin`, and a path with an encoded slash or backslash (`%2F`, `%5C`) is always protected and never bypassed, since an app may read it differently.
 
+**From the command line.** `kild access web` shows the policy that applies and what is missing for it. These change it the way the **Access** tab does: only that change is applied (or applied as it is staged, where changes apply at once), and `--stage` only stages it.
+
+```sh
+kild access set web --protect --add-method kild --allow email=@example.com --session 12h
+kild access set web --add-ip 203.0.113.0/24 --add-bypass /healthz,/webhooks/*
+kild access edit web                                # the policy as YAML in your editor
+kild access web --json | jq .policy > policy.json   # the same shape as config.access
+kild access apply -f policy.json web                # replaces the whole policy
+kild access reset web                               # follow the project default again
+```
+
+Lists take `--add-*` and `--remove-*`; allowing someone on a way in (`--allow kild=@example.com`) turns it on. Turning protection off, allowing `*` emails, single sign-on with no allow list, a `/0` address or a `/*` bypass asks first; scripts pass `--yes`. A file with an unknown field is refused, so a typo can't drop a way in.
+
 **Project default.** In the project's settings, a default policy applies to every service that sets none. Mark it **Previews only** to protect pull request previews (every preview needs a Kild login) while production stays as it is.
 
 ## What the visitor sees

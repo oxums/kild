@@ -42,7 +42,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`envs`](/reference/settings/envs/) | 19 |
 | [`events`](/reference/settings/events/) | 6 |
 | [`files`](/reference/settings/files/) | 8 |
-| [`flags`](/reference/settings/flags/) | 15 |
+| [`flags`](/reference/settings/flags/) | 16 |
 | [`functions`](/reference/settings/functions/) | 43 |
 | [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |
@@ -96,9 +96,10 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`toolcache`](/reference/settings/toolcache/) | 26 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 607 |
+| [`ui`](/reference/settings/ui/) | 609 |
 | [`update`](/reference/settings/update/) | 22 |
 | [`updates`](/reference/settings/updates/) | 2 |
 | [`vars`](/reference/settings/vars/) | 1 |
 | [`volumes`](/reference/settings/volumes/) | 7 |
+| [`waf`](/reference/settings/waf/) | 13 |
 | [`webhooks`](/reference/settings/webhooks/) | 16 |

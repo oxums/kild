@@ -530,13 +530,16 @@ func accessLine(e *ingressv1.AccessLogEntry, router string) Line {
 		"upstream_ms": u(uint64(e.UpstreamMs)), "bytes_in": u(e.BytesIn), "bytes_out": u(e.BytesOut), "route_id": e.RouteId,
 		"status_class": statusClass(u(uint64(e.Status))), // queries group by it (http_status_class, D155)
 	}
-	for k, v := range map[string]string{"remote_addr": e.RemoteAddr, "user_agent": e.UserAgent, "trace_id": e.TraceId, "rule_id": e.RuleId, "query": q, "ingress": router, "referer": scrubURL(e.Referer), "country": e.Country} { // rule_id: router rules (core/router); referer, country: analytics (D202)
+	for k, v := range map[string]string{"remote_addr": e.RemoteAddr, "user_agent": e.UserAgent, "trace_id": e.TraceId, "rule_id": e.RuleId, "query": q, "ingress": router, "referer": scrubURL(e.Referer), "country": e.Country, "gate": e.Gate} { // rule_id: router rules (core/router); referer, country: analytics (D202); gate: the edge gate (D197)
 		if v != "" {
 			attrs[k] = v
 		}
 	}
-	return Line{Time: time.UnixMilli(e.TimeMs), Stream: "http", Level: level, Attrs: attrs,
-		Text: fmt.Sprintf("%s %s%s %d %dms %s", e.Method, e.Host, target, e.Status, e.DurationMs, humanBytes(e.BytesOut))}
+	text := fmt.Sprintf("%s %s%s %d %dms %s", e.Method, e.Host, target, e.Status, e.DurationMs, humanBytes(e.BytesOut))
+	if e.Gate == "waf" && strings.HasPrefix(e.RuleId, "waf") { // the firewall's rule ids, which the HTTP log's menu reads (D217)
+		text += " " + e.RuleId
+	}
+	return Line{Time: time.UnixMilli(e.TimeMs), Stream: "http", Level: level, Attrs: attrs, Text: text}
 }
 
 // scrubURL redacts credential values in a URL's query (a Referer can carry

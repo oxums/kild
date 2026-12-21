@@ -204,3 +204,16 @@ TCP, DNS and certificate checks, status page subscriptions by email and webhook,
 | Scopes | instance, project |
 | Environment | `KILD_FLAGS_UPTIME` |
 
+### `flags.waf`
+
+**Web application firewall** · _visible to the dashboard_
+
+The managed rule set (Coraza with the OWASP Core Rule Set) on services' Router tab. Off: config.waf is refused when staged and left out of route tables.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, project |
+| Environment | `KILD_FLAGS_WAF` |
+

@@ -277,7 +277,13 @@ type Capabilities struct {
 	// (core/router/gate.AccessConfig), the identity headers it sets and the
 	// client's copies it removes. A protected service is refused when staged
 	// while an enabled router lacks it.
-	Access        bool `protobuf:"varint,19,opt,name=access,proto3" json:"access,omitempty"`
+	Access bool `protobuf:"varint,19,opt,name=access,proto3" json:"access,omitempty"`
+	// Runs the WAF check (D217) inside the gate: gate_json's checks.waf
+	// (core/router/gate.WAFConfig), Coraza with the OWASP Core Rule Set over
+	// the request line, headers and body. Needs the body, so only n/caddy
+	// declares it; a service with a firewall is refused when staged while an
+	// enabled router lacks it. HttpRoute field 29 (waf_json) stays unused.
+	Waf           bool `protobuf:"varint,20,opt,name=waf,proto3" json:"waf,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -441,6 +447,13 @@ func (x *Capabilities) GetGate() bool {
 func (x *Capabilities) GetAccess() bool {
 	if x != nil {
 		return x.Access
+	}
+	return false
+}
+
+func (x *Capabilities) GetWaf() bool {
+	if x != nil {
+		return x.Waf
 	}
 	return false
 }
@@ -2995,7 +3008,7 @@ var File_kild_ingress_v1_ingress_proto protoreflect.FileDescriptor
 
 const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\n" +
-	"\x1dkild/ingress/v1/ingress.proto\x12\x0fkild.ingress.v1\x1a!kild/component/v1/component.proto\"\xb9\x05\n" +
+	"\x1dkild/ingress/v1/ingress.proto\x12\x0fkild.ingress.v1\x1a!kild/component/v1/component.proto\"\xcb\x05\n" +
 	"\fCapabilities\x12)\n" +
 	"\x04role\x18\x01 \x01(\x0e2\x15.kild.ingress.v1.RoleR\x04role\x125\n" +
 	"\ttls_modes\x18\x02 \x03(\x0e2\x18.kild.ingress.v1.TlsModeR\btlsModes\x12%\n" +
@@ -3021,7 +3034,8 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\x11weighted_backends\x18\x10 \x01(\bR\x10weightedBackends\x12!\n" +
 	"\fsplit_sticky\x18\x11 \x01(\bR\vsplitSticky\x12\x12\n" +
 	"\x04gate\x18\x12 \x01(\bR\x04gate\x12\x16\n" +
-	"\x06access\x18\x13 \x01(\bR\x06access\"\x18\n" +
+	"\x06access\x18\x13 \x01(\bR\x06access\x12\x10\n" +
+	"\x03waf\x18\x14 \x01(\bR\x03waf\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"\\\n" +
 	"\x17GetCapabilitiesResponse\x12A\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1d.kild.ingress.v1.CapabilitiesR\fcapabilities\"\xdd\x01\n" +

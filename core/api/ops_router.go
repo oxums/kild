@@ -235,6 +235,7 @@ type RuleHits struct {
 func (s *Server) registerRouter() {
 	s.initRouter()
 	s.registerGate() // rate limits, challenges, firewall presets, GeoIP (ops_gate.go)
+	s.registerWAF()  // the managed rule set (ops_waf.go, D217)
 	tags := []string{"Router"}
 
 	huma.Register(s.api, huma.Operation{OperationID: "get-router-format", Method: http.MethodGet, Path: "/v1/router/format", Tags: tags,

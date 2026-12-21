@@ -86,7 +86,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Releases](/reference/api/releases/) | 4 |
 | [Resources](/reference/api/resources/) | 2 |
 | [Right-sizing and capacity](/reference/api/right-sizing-and-capacity/) | 7 |
-| [Router](/reference/api/router/) | 28 |
+| [Router](/reference/api/router/) | 32 |
 | [Sandboxes](/reference/api/sandboxes/) | 22 |
 | [Saved queries](/reference/api/saved-queries/) | 13 |
 | [Secret rotation](/reference/api/secret-rotation/) | 8 |
@@ -114,4 +114,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 6 |
 
-707 operations in all.
+711 operations in all.

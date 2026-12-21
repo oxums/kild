@@ -471,6 +471,8 @@ export interface SettingValues {
   "ui.router.hits_refresh": number;
   "ui.router.try_debounce": number;
   "ui.router.try_url": string;
+  "ui.router.waf_days": number;
+  "ui.router.waf_limit": number;
   "ui.sandboxes.countdown_tick": number;
   "ui.sandboxes.default_tab": "terminal" | "run" | "metrics" | "info";
   "ui.sandboxes.extend_minutes": string;
@@ -7555,6 +7557,36 @@ export const settingDefs: readonly SettingDef[] = [
       "user"
     ],
     "client": true
+  },
+  {
+    "key": "ui.router.waf_days",
+    "kind": "int",
+    "default": 7,
+    "title": "Firewall match window",
+    "description": "How many days back the Router tab's firewall card counts and lists what the firewall blocked or would have blocked.",
+    "group": "ui.router",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 90,
+    "unit": "d",
+    "client": true
+  },
+  {
+    "key": "ui.router.waf_limit",
+    "kind": "int",
+    "default": 200,
+    "title": "Firewall matches listed",
+    "description": "How many recent firewall matches the Router tab reads from the HTTP logs.",
+    "group": "ui.router",
+    "scopes": [
+      "user"
+    ],
+    "min": 10,
+    "max": 5000,
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.sandboxes.countdown_tick",

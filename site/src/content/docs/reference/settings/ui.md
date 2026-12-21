@@ -7031,6 +7031,35 @@ The path or URL the Try a request box starts with.
 | Scopes | instance, user |
 | Environment | `KILD_UI_ROUTER_TRY_URL` |
 
+### `ui.router.waf_days`
+
+**Firewall match window** · _visible to the dashboard_
+
+How many days back the Router tab's firewall card counts and lists what the firewall blocked or would have blocked.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `7` |
+| Unit | d |
+| Range | 1 – 90 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_ROUTER_WAF_DAYS` |
+
+### `ui.router.waf_limit`
+
+**Firewall matches listed** · _advanced, visible to the dashboard_
+
+How many recent firewall matches the Router tab reads from the HTTP logs.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `200` |
+| Range | 10 – 5000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_ROUTER_WAF_LIMIT` |
+
 ## ui.sandboxes
 
 ### `ui.sandboxes.countdown_tick`

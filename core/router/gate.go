@@ -26,6 +26,10 @@ const ChallengeHeader = "X-Kild-Challenge"
 type GateRequest struct {
 	Method, Host, Path, Query, IP, Country string
 	Header                                 http.Header
+	// HTTP is the request itself where the router has it (n/caddy), for a
+	// check that reads the body (the WAF, D217); nil in the decision service
+	// of the template routers, which never see bodies.
+	HTTP *http.Request
 }
 
 // GateAnswer is what a gate action did. Status 0: the request carries on
@@ -42,6 +46,10 @@ type GateAnswer struct {
 	// request carries on (Status 0); an empty value removes the header. The
 	// access check (D199) sets and strips the identity headers this way.
 	Request map[string]string
+	// Rule names what decided for the access line when it is not a router
+	// rule: the WAF's matched Core Rule Set ids ("waf:942100,941100", or
+	// "waf-detect:…" when it only detected).
+	Rule string
 }
 
 // GateFunc runs one gate action for a router.

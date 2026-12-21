@@ -469,6 +469,9 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 			if err := s.checkConfig(ni.Kind, cfg); err != nil {
 				return err
 			}
+			if err := s.checkWAFStage(ctx, e, id, cfg); err != nil { // ops_waf.go, D217
+				return err
+			}
 			if err := s.fillGeneratedHosts(ctx, e, r.Name, cfg); err != nil {
 				return err
 			}
@@ -497,6 +500,9 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 				return err
 			}
 			if err := s.checkReleaseStage(ctx, e, draft, cur, in.Body.Patch.Config); err != nil { // ops_release.go, D196
+				return err
+			}
+			if err := s.checkWAFStage(ctx, e, in.Body.ResourceID, in.Body.Patch.Config); err != nil { // ops_waf.go, D217
 				return err
 			}
 			if err := s.prepareVariables(ctx, tx, e, in.Body.ResourceID, in.Body.Patch); err != nil {

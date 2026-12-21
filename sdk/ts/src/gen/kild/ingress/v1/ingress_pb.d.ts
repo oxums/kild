@@ -141,6 +141,17 @@ export declare type Capabilities = Message<"kild.ingress.v1.Capabilities"> & {
    * @generated from field: bool access = 19;
    */
   access: boolean;
+
+  /**
+   * Runs the WAF check (D217) inside the gate: gate_json's checks.waf
+   * (core/router/gate.WAFConfig), Coraza with the OWASP Core Rule Set over
+   * the request line, headers and body. Needs the body, so only n/caddy
+   * declares it; a service with a firewall is refused when staged while an
+   * enabled router lacks it. HttpRoute field 29 (waf_json) stays unused.
+   *
+   * @generated from field: bool waf = 20;
+   */
+  waf: boolean;
 };
 
 /**

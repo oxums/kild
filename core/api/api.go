@@ -63,6 +63,7 @@ import (
 	"github.com/lu2000luk/kild/core/telemetry/ql"
 	"github.com/lu2000luk/kild/core/toolcache"
 	"github.com/lu2000luk/kild/core/update"
+	"github.com/lu2000luk/kild/core/waf"
 )
 
 var (
@@ -162,6 +163,7 @@ type Server struct {
 	conn    *kconnect.Service // kild connect: devices and tunnels (ops_connect.go, D211)
 
 	insp *inspector.Service // the webhook inspector: recordings, replays, capture URLs (ops_inspector.go, D210)
+	waf  *waf.Service       // the web application firewall's route check and stage checks (ops_waf.go, D217)
 
 	sandboxes *sandbox.Manager // sandboxes on c/gvisor (ops_sandbox.go, D90)
 	aiP3      *aiP3            // model providers, assistant, coding tasks, MCP (ops_ai.go, ops_coding.go, ops_mcp.go)

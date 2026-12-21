@@ -93,7 +93,7 @@ func gateRequest(r *http.Request) rules.GateRequest {
 	if err != nil {
 		host = r.Host
 	}
-	return rules.GateRequest{Method: r.Method, Host: host, Path: r.URL.EscapedPath(), Query: r.URL.RawQuery, IP: ip, Country: country, Header: r.Header}
+	return rules.GateRequest{Method: r.Method, Host: host, Path: r.URL.EscapedPath(), Query: r.URL.RawQuery, IP: ip, Country: country, Header: r.Header, HTTP: r}
 }
 
 func (h *gateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp.Handler) error {
@@ -131,7 +131,14 @@ func (h *gateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 	case "checks":
 		g := gateRequest(r)
 		if ans := edgeGate.Checks(h.Route, h.Config, g, g.Country); ans != nil {
-			if done, err := gateAnswer(w, r, *ans, "gate"); done {
+			rule := "gate"
+			if ans.Rule != "" { // the WAF's matched rule ids (waf.go), logged even when it only detected
+				rule = ans.Rule
+				if ans.Status == 0 {
+					logField(r, gateRuleLogKey, rule)
+				}
+			}
+			if done, err := gateAnswer(w, r, *ans, rule); done {
 				return err
 			}
 			for k, v := range ans.Request { // the access check's identity headers (D199); "" strips one a client sent

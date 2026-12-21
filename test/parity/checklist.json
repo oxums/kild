@@ -1756,6 +1756,16 @@
       "status": "active",
       "issue": "P3b wave 6",
       "go": "TestTemplateExportParity"
+    },
+    {
+      "id": "router.waf",
+      "title": "Web application firewall: a service stages the managed rule set in block mode at paranoia level 2 and its view shows the settings filled in; an exclusion for a Core Rule Set rule on a path is added from the API and merged into the draft; an exclusion naming a rule the bundled rule set does not have is refused with the command to look it up",
+      "row": "Private networks, automatic domains",
+      "phase": "P3",
+      "area": "router",
+      "status": "active",
+      "issue": "P3b wave 7",
+      "go": "TestWAFParity"
     }
   ]
 }

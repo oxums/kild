@@ -684,6 +684,7 @@ func (r *router) GetCapabilities(context.Context, *connect.Request[ingressv1.Get
 		WildcardHosts: true, Websockets: true, StickySessions: true, L4Tcp: true, L4Udp: true, AccessLogs: true,
 		RuleFields: ruleFields, RuleActions: ruleActions, CustomPages: true, MaintenanceTeamBypass: true, Gate: true, Access: true,
 		WeightedBackends: true, SplitSticky: true, // release splits (split.go, D196)
+		Waf: true, // Coraza with the Core Rule Set in the gate (waf.go, D217)
 	}}), nil
 }
 

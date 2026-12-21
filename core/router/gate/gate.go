@@ -269,6 +269,9 @@ func (g *Gate) Checks(routeID, raw string, r router.GateRequest, country string)
 		if a.Tag != "" {
 			out.Tag = a.Tag
 		}
+		if a.Rule != "" {
+			out.Rule = a.Rule
+		}
 	}
 	return out
 }

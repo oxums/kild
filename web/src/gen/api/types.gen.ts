@@ -17422,6 +17422,159 @@ export type VolumeView = {
     volumeGroup?: string;
 };
 
+export type WafConfig = {
+    contentTypes?: string;
+    exclusions?: Array<WafExclusion> | null;
+    inspectBytes: number;
+    /**
+     * How many compiled rule sets a router keeps (waf.engines.max).
+     */
+    maxEngines?: number;
+    /**
+     * How many matched rule ids the access line names.
+     */
+    maxLogRules?: number;
+    /**
+     * Allowed request methods, space separated (tx.allowed_methods).
+     */
+    methods?: string;
+    /**
+     * detect (log only) or block.
+     */
+    mode: string;
+    /**
+     * An engine error or panic: pass or block (503).
+     */
+    onError: string;
+    /**
+     * A body over InspectBytes: pass (inspect the start) or block (413).
+     */
+    onOversize: string;
+    /**
+     * The Core Rule Set's blocking paranoia level, 1 to 4.
+     */
+    paranoia: number;
+    /**
+     * The inbound anomaly score that blocks (the Core Rule Set's default is 5: one critical match).
+     */
+    threshold: number;
+};
+
+export type WafExclusion = {
+    /**
+     * /exact, /prefix* or empty for every path.
+     */
+    path?: string;
+    /**
+     * Rule ids, such as 942100.
+     */
+    rules: Array<number> | null;
+};
+
+export type WafExclusionInput = {
+    /**
+     * /exact, /prefix* or empty for every path.
+     */
+    path?: string;
+    /**
+     * Rule ids from the HTTP log line, such as 942100.
+     */
+    rules: Array<number> | null;
+};
+
+export type WafPolicy = {
+    /**
+     * On or off; unset: waf.enabled.
+     */
+    enabled?: boolean;
+    /**
+     * Rules skipped everywhere or on a path.
+     */
+    exclusions?: Array<WafExclusion> | null;
+    /**
+     * detect or block; unset: waf.mode.
+     */
+    mode?: 'detect' | 'block' | '';
+    /**
+     * 1 to 4; unset: waf.paranoia.
+     */
+    paranoia?: number;
+    /**
+     * Unset: waf.threshold.
+     */
+    threshold?: number;
+};
+
+export type WafRuleList = {
+    rules: Array<WafRuleView> | null;
+    version: string;
+};
+
+export type WafRuleView = {
+    /**
+     * What it detects, such as SQL injection.
+     */
+    category: string;
+    docs: string;
+    /**
+     * Its file in the Core Rule Set, for its docs.
+     */
+    file: string;
+    id: number;
+    line: number;
+    message: string;
+    /**
+     * The paranoia level it runs from (1 to 4).
+     */
+    paranoia: number;
+    severity?: string;
+};
+
+export type WafView = {
+    canEdit: boolean;
+    /**
+     * What the router runs with the settings filled in.
+     */
+    effective: WafConfig;
+    /**
+     * Distinct compiled rule sets the routes need now.
+     */
+    engines: number;
+    /**
+     * waf.engines.max.
+     */
+    enginesMax: number;
+    /**
+     * flags.waf is on.
+     */
+    flag: boolean;
+    /**
+     * What the settings give a service that sets nothing.
+     */
+    inherited: WafConfig;
+    inheritedOn: boolean;
+    /**
+     * The firewall runs for this service.
+     */
+    on: boolean;
+    /**
+     * The service sets config.waf itself.
+     */
+    own: boolean;
+    /**
+     * The service's own config.waf, as in your draft when you have one.
+     */
+    policy: WafPolicy;
+    /**
+     * Enabled routers that cannot run the firewall (only n/caddy can).
+     */
+    routersWithout: Array<string> | null;
+    /**
+     * The bundled OWASP Core Rule Set release.
+     */
+    version: string;
+};
+
 export type WakeInBody = {
     /**
      * Keep it awake this long despite the schedule. 0 = envs.sleep.wake_hours.
@@ -35628,6 +35781,63 @@ export type SuggestResourceVariablesResponses = {
 
 export type SuggestResourceVariablesResponse = SuggestResourceVariablesResponses[keyof SuggestResourceVariablesResponses];
 
+export type GetServiceWafData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/waf';
+};
+
+export type GetServiceWafErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetServiceWafError = GetServiceWafErrors[keyof GetServiceWafErrors];
+
+export type GetServiceWafResponses = {
+    /**
+     * OK
+     */
+    200: WafView;
+};
+
+export type GetServiceWafResponse = GetServiceWafResponses[keyof GetServiceWafResponses];
+
+export type AddServiceWafExclusionData = {
+    body: WafExclusionInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/waf/exclusions';
+};
+
+export type AddServiceWafExclusionErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type AddServiceWafExclusionError = AddServiceWafExclusionErrors[keyof AddServiceWafExclusionErrors];
+
+export type AddServiceWafExclusionResponses = {
+    /**
+     * OK
+     */
+    200: WafView;
+};
+
+export type AddServiceWafExclusionResponse = AddServiceWafExclusionResponses[keyof AddServiceWafExclusionResponses];
+
 export type WakeResourceData = {
     body?: never;
     path: {
@@ -38731,6 +38941,61 @@ export type CreateUserResponses = {
 };
 
 export type CreateUserResponse = CreateUserResponses[keyof CreateUserResponses];
+
+export type ListWafRulesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/waf/rules';
+};
+
+export type ListWafRulesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListWafRulesError = ListWafRulesErrors[keyof ListWafRulesErrors];
+
+export type ListWafRulesResponses = {
+    /**
+     * OK
+     */
+    200: WafRuleList;
+};
+
+export type ListWafRulesResponse = ListWafRulesResponses[keyof ListWafRulesResponses];
+
+export type OpenWafRuleDocsData = {
+    body?: never;
+    path: {
+        /**
+         * A Core Rule Set rule id, such as 942100.
+         */
+        rule: number;
+    };
+    query?: never;
+    url: '/v1/waf/rules/{rule}/docs';
+};
+
+export type OpenWafRuleDocsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type OpenWafRuleDocsError = OpenWafRuleDocsErrors[keyof OpenWafRuleDocsErrors];
+
+export type OpenWafRuleDocsResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type OpenWafRuleDocsResponse = OpenWafRuleDocsResponses[keyof OpenWafRuleDocsResponses];
 
 export type GetWebhookDeliveryData = {
     body?: never;

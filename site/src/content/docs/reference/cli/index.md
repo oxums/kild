@@ -410,6 +410,9 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild version`](/reference/cli/kild-version/) | Print the version |
 | [`kild volumes`](/reference/cli/kild-volumes/) | Volume tools: fix permissions (snapshots: kild snapshots) |
 | [`kild volumes fix-permissions`](/reference/cli/kild-volumes-fix-permissions/) | Give every file of a volume to the user its service runs as (asks first) |
+| [`kild waf`](/reference/cli/kild-waf/) | A service's web application firewall (OWASP Core Rule Set at the router) |
+| [`kild waf exclude`](/reference/cli/kild-waf-exclude/) | Stage an exclusion for a false positive (applies with your other changes) |
+| [`kild waf rules`](/reference/cli/kild-waf-rules/) | The bundled rules an exclusion can name (search by id, words or category) |
 | [`kild wake`](/reference/cli/kild-wake/) | Wake a sleeping service and wait until it serves |
 | [`kild webhooks`](/reference/cli/kild-webhooks/) | Signed outgoing webhooks: endpoints, test events, the delivery log and redelivery |
 | [`kild webhooks create`](/reference/cli/kild-webhooks-create/) | Add a webhook; prints its signing secret |

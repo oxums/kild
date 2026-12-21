@@ -2523,6 +2523,62 @@
           "placeholder": "1000:1000"
         }
       },
+      "waf": {
+        "description": "The OWASP Core Rule Set at the router (n/caddy, D217). Unset fields follow the waf.* settings.",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "exclusions": {
+            "items": {
+              "properties": {
+                "path": {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                "rules": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "maxItems": 500,
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "rules"
+              ],
+              "type": "object"
+            },
+            "maxItems": 10000,
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "detect",
+              "block"
+            ],
+            "type": "string"
+          },
+          "paranoia": {
+            "maximum": 4,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "threshold": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "title": "Web application firewall",
+        "type": "object",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "docs": "20-service-settings.md#web-application-firewall",
+          "hidden": true
+        }
+      },
       "waitForCi": {
         "default": false,
         "description": "Deploy a push only after its checks (GitHub Actions and others) pass.",

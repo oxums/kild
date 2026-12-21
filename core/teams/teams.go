@@ -444,9 +444,58 @@ func (s *Service) mayChangeUser(p *auth.Principal, u *domain.User) error {
 	return nil
 }
 
-// DeleteUser deletes a user, their sessions, tokens and memberships. Their
-// personal workspace stays for an admin to clean up.
-func (s *Service) DeleteUser(ctx context.Context, p *auth.Principal, id string) error {
+// OwnedRecords is a kind of record a person owns (scope user, scope id their
+// user id) that outlives their account unless deleted with it: personal git
+// credentials, own AI keys. Delete false keeps them (D309).
+type OwnedRecords struct {
+	Kind   string
+	Delete bool
+}
+
+// ownedRecordIDs lists the ids of user's records of kind, every page.
+func ownedRecordIDs(ctx context.Context, ops store.Ops, kind, user string) ([]string, error) {
+	var ids []string
+	page := store.Page{Limit: 500}
+	for {
+		l, err := ops.ListRecords(ctx, store.RecordFilter{Kind: kind, Scope: "user", ScopeIDs: []string{user}}, page)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range l.Items {
+			ids = append(ids, r.ID)
+		}
+		if l.Next == "" {
+			return ids, nil
+		}
+		page.After = l.Next
+	}
+}
+
+// OwnedCounts counts a user's records of each kind (instance admins), for the
+// delete confirmation.
+func (s *Service) OwnedCounts(ctx context.Context, p *auth.Principal, id string, kinds ...string) (map[string]int, error) {
+	if err := s.manageInstance(ctx, p); err != nil {
+		return nil, err
+	}
+	if _, err := s.st.GetUser(ctx, id); err != nil {
+		return nil, err
+	}
+	out := make(map[string]int, len(kinds))
+	for _, k := range kinds {
+		ids, err := ownedRecordIDs(ctx, s.st, k, id)
+		if err != nil {
+			return nil, err
+		}
+		out[k] = len(ids)
+	}
+	return out, nil
+}
+
+// DeleteUser deletes a user, their sessions, tokens and memberships, and in
+// the same transaction their owned records of each kind marked Delete. Their
+// personal workspace stays for an admin to clean up. The audit entry counts
+// what was deleted and kept, never values.
+func (s *Service) DeleteUser(ctx context.Context, p *auth.Principal, id string, owned ...OwnedRecords) error {
 	if err := s.manageInstance(ctx, p); err != nil {
 		return err
 	}
@@ -475,11 +524,29 @@ func (s *Service) DeleteUser(ctx context.Context, p *auth.Principal, id string) 
 					"They are the only admin of workspace "+m.ScopeID+". Make someone else its admin first, then delete the account.")
 			}
 		}
+		deleted, kept := map[string]int{}, map[string]int{}
+		for _, o := range owned {
+			ids, err := ownedRecordIDs(ctx, tx, o.Kind, id)
+			if err != nil {
+				return err
+			}
+			if !o.Delete {
+				kept[o.Kind] = len(ids)
+				continue
+			}
+			for _, rid := range ids {
+				if err := tx.DeleteRecord(ctx, o.Kind, rid); err != nil && !errors.Is(err, store.ErrNotFound) {
+					return err
+				}
+			}
+			deleted[o.Kind] = len(ids)
+		}
 		if err := tx.DeleteUser(ctx, id); err != nil {
 			return err
 		}
 		return audit.RecordWith(ctx, s.cfg, tx, audit.Entry{Action: "user.deleted", TargetKind: "user", TargetID: u.ID, TargetName: u.Email,
-			Before: map[string]any{"email": u.Email, "name": u.Name, "role": u.Role}})
+			Before: map[string]any{"email": u.Email, "name": u.Name, "role": u.Role},
+			After:  map[string]any{"ownedDeleted": deleted, "ownedKept": kept}})
 	})
 }
 

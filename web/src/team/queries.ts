@@ -9,6 +9,7 @@ export const tm = {
   workspaces: ["team", "workspaces"] as const,
   members: (scope: MemberScope, id: string) => ["team", "members", scope, id] as const,
   users: ["team", "users"] as const,
+  owned: (userId: string) => ["team", "owned", userId] as const,
   invites: (ws: string) => ["team", "invites", ws] as const,
   grants: (cid: string) => ["team", "grants", cid] as const,
   quota: (ws: string) => ["team", "quota", ws] as const,

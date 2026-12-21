@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adminsAfter, formatDim, grantText, initials, meter, parseDim, parseDomains, parseInviteToken, safeRedirect, ssoStartUrl, validateMappings, hasErrors } from "./logic";
+import { adminsAfter, formatDim, grantText, initials, meter, ownedRows, parseDim, parseDomains, parseInviteToken, safeRedirect, ssoStartUrl, validateMappings, hasErrors } from "./logic";
 
 describe("parseInviteToken", () => {
   it("reads #token=", () => expect(parseInviteToken("#token=kild_inv_abc-DEF_123")).toBe("kild_inv_abc-DEF_123"));
@@ -102,5 +102,15 @@ describe("misc", () => {
   it("describes grants", () => {
     expect(grantText({ workspaceRole: "deployer", workspaceName: "Acme", instanceRole: "user" })).toBe("Deployer in Acme");
     expect(grantText({ instanceRole: "user" })).toBe("An account on this instance");
+  });
+});
+
+describe("ownedRows", () => {
+  it("hides kinds the user has none of", () => {
+    expect(ownedRows({ gitCredentials: 2, aiKeys: 0 }).map((r) => [r.key, r.count])).toEqual([["gitCredentials", 2]]);
+    expect(ownedRows({ gitCredentials: 0, aiKeys: 0 })).toEqual([]);
+  });
+  it("keeps every row, without counts, when counting failed", () => {
+    expect(ownedRows(null).map((r) => [r.key, r.count])).toEqual([["gitCredentials", undefined], ["aiKeys", undefined]]);
   });
 });

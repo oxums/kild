@@ -62,6 +62,7 @@ export function mockTeam(): TeamApi {
       Object.assign(u, patch);
       return wait(u);
     },
+    userOwned: (uid) => wait({ gitCredentials: uid === "usr_grace" ? 2 : uid === "usr_linus" ? 1 : 0, aiKeys: uid === "usr_grace" ? 1 : 0 }),
     deleteUser: (uid) => {
       users.splice(users.findIndex((x) => x.id === uid), 1);
       return wait(undefined);

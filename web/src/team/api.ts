@@ -27,10 +27,11 @@ import type {
   SsoProviderView,
   Subject,
   TeamUser,
+  TeamUserOwned,
   Workspace,
 } from "@/gen/api/types.gen";
 
-export type { ComponentGrant, Discovery, GroupMapping, InviteItem, InviteOutBody, InviteView, Member, PublicOutBody, QuotaReport, SsoIdentity, SsoPolicy, SsoProviderBody, SsoProviderView, Subject, TeamUser, Workspace };
+export type { ComponentGrant, Discovery, GroupMapping, InviteItem, InviteOutBody, InviteView, Member, PublicOutBody, QuotaReport, SsoIdentity, SsoPolicy, SsoProviderBody, SsoProviderView, Subject, TeamUser, TeamUserOwned, Workspace };
 
 export type MemberScope = "workspace" | "project";
 export type LimitScope = "instance" | "workspace" | "project";
@@ -55,8 +56,10 @@ export interface TeamApi {
   /** Every instance user (all pages; admins only). */
   users(): Promise<TeamUser[]>;
   updateUser(id: string, patch: { role?: "admin" | "user"; disabled?: boolean }): Promise<TeamUser>;
-  /** `email` must be the user's email (typed confirmation). */
-  deleteUser(id: string, email: string): Promise<void>;
+  /** How many git credentials and AI keys deleting the user deletes (D309). */
+  userOwned(id: string): Promise<TeamUserOwned>;
+  /** `email` must be the user's email (typed confirmation). Their git credentials and AI keys go too unless kept. */
+  deleteUser(id: string, email: string, keep?: { gitCredentials?: boolean; aiKeys?: boolean }): Promise<void>;
 
   invites(workspaceId?: string): Promise<InviteItem[]>;
   createInvite(input: InviteInput): Promise<InviteOutBody>;
@@ -130,7 +133,9 @@ function createLive(): TeamApi {
       return out;
     },
     updateUser: async (id, patch) => (await sdk.updateTeamUser({ ...o, path: { id }, body: patch })).data,
-    deleteUser: async (id, email) => void (await sdk.deleteTeamUser({ ...o, path: { id }, query: { confirm: email } })),
+    userOwned: async (id) => (await sdk.getTeamUserOwned({ ...o, path: { id } })).data,
+    deleteUser: async (id, email, keep) =>
+      void (await sdk.deleteTeamUser({ ...o, path: { id }, query: { confirm: email, keepGitCredentials: keep?.gitCredentials, keepAiKeys: keep?.aiKeys } })),
 
     invites: async (workspaceId) => (await sdk.listInvites({ ...o, query: workspaceId ? { workspaceId } : undefined })).data ?? [],
     createInvite: async (input) => (await sdk.createInvite({ ...o, body: input })).data,

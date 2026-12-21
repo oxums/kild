@@ -214,3 +214,17 @@ export function parseDim(text: string, unit?: string): number | null {
 
 /** The setting behind a dimension at a level. */
 export const limitKey = (level: "workspace" | "project", dim: string) => `quota.${level}.${dim}`;
+
+/** Owned data a user delete asks about (D309): one row per kind they have, none when the count is 0. Unknown counts (the count failed) keep every row. */
+export interface OwnedRow {
+  key: "gitCredentials" | "aiKeys";
+  label: string;
+  count?: number;
+}
+export function ownedRows(owned: { gitCredentials: number; aiKeys: number } | null): OwnedRow[] {
+  const rows: OwnedRow[] = [
+    { key: "gitCredentials", label: "Also delete their git credentials", count: owned?.gitCredentials },
+    { key: "aiKeys", label: "Also delete their AI keys", count: owned?.aiKeys },
+  ];
+  return owned ? rows.filter((r) => (r.count ?? 0) > 0) : rows;
+}

@@ -8,8 +8,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/ai"
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/coding"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/quota"
@@ -45,6 +47,12 @@ type TeamUser struct {
 	LastSeenAt  *time.Time `json:"lastSeenAt,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	HasPassword bool       `json:"hasPassword" doc:"False for accounts that only sign in with SSO."`
+}
+
+// TeamUserOwned counts what a user owns that deleting them deletes unless kept.
+type TeamUserOwned struct {
+	GitCredentials int `json:"gitCredentials" doc:"Personal git credentials (one per host)."`
+	AIKeys         int `json:"aiKeys" doc:"Own AI provider keys (one per provider)."`
 }
 
 func teamUser(u *domain.User) TeamUser {
@@ -154,13 +162,33 @@ func (s *Server) registerTeam() {
 			return &struct{ Body TeamUser }{teamUser(u)}, nil
 		})
 
+	type userOwnedIn struct {
+		ID string `path:"id"`
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "get-team-user-owned", Method: http.MethodGet, Path: "/v1/team/users/{id}/owned", Tags: tags,
+		Summary: "What a user owns (admins)", Description: "How many personal git credentials and own AI keys a user has: deleting the user deletes them unless kept. Counts only."},
+		func(ctx context.Context, in *userOwnedIn) (*struct{ Body TeamUserOwned }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			n, err := s.team.teams.OwnedCounts(ctx, p, in.ID, coding.KindGitCredential, ai.RecordUserKey)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body TeamUserOwned }{TeamUserOwned{GitCredentials: n[coding.KindGitCredential], AIKeys: n[ai.RecordUserKey]}}, nil
+		})
+
 	type userDeleteIn struct {
-		ID      string `path:"id"`
-		Confirm string `query:"confirm" doc:"Must be the user's email: their account, sessions, tokens and memberships are deleted."`
+		ID                 string `path:"id"`
+		Confirm            string `query:"confirm" doc:"Must be the user's email: their account, sessions, tokens and memberships are deleted."`
+		KeepGitCredentials bool   `query:"keepGitCredentials" doc:"Keep their personal git credentials (sealed) instead of deleting them with the account."`
+		KeepAIKeys         bool   `query:"keepAiKeys" doc:"Keep their own AI provider keys (sealed) instead of deleting them with the account."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "delete-team-user", Method: http.MethodDelete, Path: "/v1/team/users/{id}", Tags: tags,
 		Summary: "Delete a user (admins)", DefaultStatus: http.StatusNoContent,
-		Description: "Requires ?confirm=<their email>. Their personal workspace stays for an admin to clean up. Audited."},
+		Description: "Requires ?confirm=<their email>. Their personal git credentials and own AI keys go with them in the same transaction unless ?keepGitCredentials=true or ?keepAiKeys=true (see GET /v1/team/users/{id}/owned). " +
+			"Their personal workspace stays for an admin to clean up. Audited with counts of what was deleted and kept."},
 		func(ctx context.Context, in *userDeleteIn) (*empty, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -173,7 +201,9 @@ func (s *Server) registerTeam() {
 			if !strings.EqualFold(in.Confirm, u.Email) {
 				return nil, confirmRequired("Deleting "+u.Email, "?confirm="+u.Email)
 			}
-			return nil, s.fail(s.team.teams.DeleteUser(ctx, p, in.ID))
+			return nil, s.fail(s.team.teams.DeleteUser(ctx, p, in.ID,
+				teams.OwnedRecords{Kind: coding.KindGitCredential, Delete: !in.KeepGitCredentials},
+				teams.OwnedRecords{Kind: ai.RecordUserKey, Delete: !in.KeepAIKeys}))
 		})
 
 	// ---- invites ----

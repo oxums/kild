@@ -2,12 +2,15 @@
 // ones confirm first (typed confirmation where access is lost or SSO-only is
 // switched on), writes patch the cache optimistically and roll back, and
 // every failure toasts the server's title, detail and fix.
+import { createElement } from "react";
 import { queryClient as qc } from "@/app/queryClient";
+import { getSetting } from "@/settings/store";
 import { problemOf } from "@/tokens/parts";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { teamApi, type InviteItem, type Member, type MemberScope, type SsoProviderView, type Subject, type TeamUser } from "./api";
-import { roleLabel } from "./logic";
+import { ownedRows, roleLabel } from "./logic";
+import { OwnedChoices, type OwnedChoice } from "./OwnedChoices";
 import { drop, tm, upsert } from "./queries";
 
 export function fail(title: string, err: unknown) {
@@ -124,17 +127,31 @@ async function patchUser(u: TeamUser, patch: { role?: "admin" | "user"; disabled
 }
 
 export async function deleteUser(u: TeamUser) {
+  // Counted before the dialog opens, so its rows never pop in under the cursor. A failed count, or one slower than
+  // ui.feedback.spinner_delay (so the dialog never waits behind a spinner), shows every row without numbers.
+  const owned = await Promise.race([
+    qc.fetchQuery({ queryKey: tm.owned(u.id), queryFn: () => teamApi.userOwned(u.id), staleTime: 5_000 }).catch(() => null),
+    new Promise<null>((r) => setTimeout(() => r(null), getSetting("ui.feedback.spinner_delay"))),
+  ]);
+  const rows = ownedRows(owned);
+  const choice: OwnedChoice = { gitCredentials: true, aiKeys: true };
   const ok = await confirm({
     title: `Delete ${who(u)}?`,
-    body: "Their account, sessions, API tokens and memberships are deleted. Their personal workspace stays for you to clean up. This can't be undone.",
+    body: createElement(
+      "div",
+      null,
+      "Their account, sessions, API tokens and memberships are deleted. Their personal workspace stays for you to clean up. This can't be undone.",
+      createElement(OwnedChoices, { rows, choice }),
+    ),
     confirmLabel: "Delete user",
     danger: true,
     typeToConfirm: u.email,
   });
   if (!ok) return;
   drop<TeamUser>(qc, tm.users, (x) => x.id === u.id);
+  qc.removeQueries({ queryKey: tm.owned(u.id) });
   try {
-    await teamApi.deleteUser(u.id, u.email);
+    await teamApi.deleteUser(u.id, u.email, { gitCredentials: !choice.gitCredentials || undefined, aiKeys: !choice.aiKeys || undefined });
     toast({ title: `Deleted ${who(u)}`, tone: "success" });
   } catch (err) {
     void qc.invalidateQueries({ queryKey: tm.users });

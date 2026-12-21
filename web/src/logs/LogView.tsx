@@ -53,6 +53,8 @@ import { colorize, type Span } from "./colorize";
 import { Highlighted } from "./Highlighted";
 import { KilledIcon, MarkerEnd } from "./MarkerEnd";
 import { MARKER_COLORS, markerEnds, markerOf, type Marker } from "./markers";
+import { parseWafLine } from "@/router/waf";
+import { wafEntries } from "@/router/wafMenu";
 
 export interface LogViewProps {
   /** Filter state is kept per key (survives tab switches). */
@@ -259,7 +261,9 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, dep
   const lineMenu = (l: LogEntry): MenuEntry[] => {
     const sel = window.getSelection()?.toString().trim() ?? "";
     const lv = levelOf(l, stderrLevel);
+    const waf = parseWafLine(l.text); // a request the firewall matched (D217)
     return [
+      ...(waf ? ([...wafEntries(resourceId, waf.ids, waf.path), { kind: "separator" }] as MenuEntry[]) : []),
       ...(l.traceId && projectId
         ? ([
             { kind: "item", label: "Open trace", icon: Waypoints, onSelect: () => void router?.navigate({ to: "/p/$projectId/traces/$traceId", params: { projectId, traceId: l.traceId! }, search: { span: l.spanId || undefined } }) },

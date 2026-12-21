@@ -33,6 +33,7 @@ export function FirewallSection({
   onAdd,
   bodyLimit,
   onBodyLimit,
+  extra,
 }: {
   projectId?: string;
   rules: Rule[];
@@ -40,6 +41,8 @@ export function FirewallSection({
   /** The service's own limit (config.maxBodyBytes); undefined: the setting. */
   bodyLimit?: number | null;
   onBodyLimit?(bytes: number | null): void;
+  /** Full-width cards after the presets: the managed rules (WafCard, D217). */
+  extra?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const spring = useSpring("snappy");
@@ -62,7 +65,7 @@ export function FirewallSection({
         className="flex cursor-pointer items-center gap-2 self-start rounded-sm text-sm font-semibold k-ring"
       >
         <span id="firewall-h">Firewall</span>
-        <span className="text-xs font-normal text-fg-subtle">countries, addresses, bots, request size</span>
+        <span className="text-xs font-normal text-fg-subtle">countries, addresses, bots, request size{extra ? ", managed rules" : ""}</span>
         <ChevronDown size={14} className={cn("text-fg-muted transition-transform duration-200", open && "rotate-180")} aria-hidden />
       </button>
       <AnimatePresence initial={false}>
@@ -127,6 +130,7 @@ export function FirewallSection({
                   )}
                 </div>
               </Preset>
+              {extra && <div className="sm:col-span-2">{extra}</div>}
             </div>
           </motion.div>
         )}

@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { cn } from "@/lib/cn";
+import { alignCursorPoints } from "./cursorPoints";
 import type { SettingKey } from "@/settings/defs.gen";
 import { useSetting, useSettingReader } from "@/settings/store";
 import { tokenColor } from "@/theme/colors";
@@ -150,7 +151,7 @@ export function TimeChart({
       ],
       // Stacked: each band fills down to the series under it, not to zero.
       bands: stacked ? series.slice(1).map((_, i): uPlot.Band => ({ series: [i + 2, i + 1] })) : undefined,
-      hooks: { setCursor: [showLegend], setData: [showLegend] },
+      hooks: { setCursor: [showLegend, alignCursorPoints], setData: [showLegend] },
     };
     const u = new uPlot(opts, stacked ? stack(dataRef.current) : dataRef.current, el);
     plot.current = u;

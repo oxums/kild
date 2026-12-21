@@ -7,6 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { cn } from "@/lib/cn";
+import { alignCursorPoints } from "@/panel/cursorPoints";
 import { useSetting } from "@/settings/store";
 import { stack, type TimeKind } from "./logic";
 import { themedColor, tokenColor, useThemedColor } from "@/theme/colors";
@@ -140,7 +141,7 @@ export function PanelChart({
                   },
           })),
         ],
-        hooks: { setCursor: [showLegend], setData: [showLegend] },
+        hooks: { setCursor: [showLegend, alignCursorPoints], setData: [showLegend] },
       },
       (stacked?.data ?? dataRef.current) as uPlot.AlignedData,
       el,

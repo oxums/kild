@@ -118,7 +118,7 @@ type KVServiceClient interface {
 	// Keys of a namespace by prefix, a page at a time from a cursor.
 	List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error)
 	// Changes after a version, as they commit.
-	Watch(context.Context, *connect.Request[v1.WatchRequest]) (*connect.ServerStreamForClient[v1.WatchEvent], error)
+	Watch(context.Context, *connect.Request[v1.WatchRequest]) (*connect.ServerStreamForClient[v1.WatchResponse], error)
 	// Deletes every key of one namespace, in batches.
 	Clear(context.Context, *connect.Request[v1.ClearRequest]) (*connect.Response[v1.ClearResponse], error)
 	// Every key with its value, from one snapshot when snapshot_export is set.
@@ -208,7 +208,7 @@ func NewKVServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...c
 			connect.WithSchema(kVServiceMethods.ByName("List")),
 			connect.WithClientOptions(opts...),
 		),
-		watch: connect.NewClient[v1.WatchRequest, v1.WatchEvent](
+		watch: connect.NewClient[v1.WatchRequest, v1.WatchResponse](
 			httpClient,
 			baseURL+KVServiceWatchProcedure,
 			connect.WithSchema(kVServiceMethods.ByName("Watch")),
@@ -243,7 +243,7 @@ type kVServiceClient struct {
 	incr            *connect.Client[v1.IncrRequest, v1.IncrResponse]
 	expire          *connect.Client[v1.ExpireRequest, v1.ExpireResponse]
 	list            *connect.Client[v1.ListRequest, v1.ListResponse]
-	watch           *connect.Client[v1.WatchRequest, v1.WatchEvent]
+	watch           *connect.Client[v1.WatchRequest, v1.WatchResponse]
 	clear           *connect.Client[v1.ClearRequest, v1.ClearResponse]
 	export          *connect.Client[v1.ExportRequest, v1.ExportResponse]
 }
@@ -309,7 +309,7 @@ func (c *kVServiceClient) List(ctx context.Context, req *connect.Request[v1.List
 }
 
 // Watch calls kild.kv.v1.KVService.Watch.
-func (c *kVServiceClient) Watch(ctx context.Context, req *connect.Request[v1.WatchRequest]) (*connect.ServerStreamForClient[v1.WatchEvent], error) {
+func (c *kVServiceClient) Watch(ctx context.Context, req *connect.Request[v1.WatchRequest]) (*connect.ServerStreamForClient[v1.WatchResponse], error) {
 	return c.watch.CallServerStream(ctx, req)
 }
 
@@ -346,7 +346,7 @@ type KVServiceHandler interface {
 	// Keys of a namespace by prefix, a page at a time from a cursor.
 	List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error)
 	// Changes after a version, as they commit.
-	Watch(context.Context, *connect.Request[v1.WatchRequest], *connect.ServerStream[v1.WatchEvent]) error
+	Watch(context.Context, *connect.Request[v1.WatchRequest], *connect.ServerStream[v1.WatchResponse]) error
 	// Deletes every key of one namespace, in batches.
 	Clear(context.Context, *connect.Request[v1.ClearRequest]) (*connect.Response[v1.ClearResponse], error)
 	// Every key with its value, from one snapshot when snapshot_export is set.
@@ -539,7 +539,7 @@ func (UnimplementedKVServiceHandler) List(context.Context, *connect.Request[v1.L
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.kv.v1.KVService.List is not implemented"))
 }
 
-func (UnimplementedKVServiceHandler) Watch(context.Context, *connect.Request[v1.WatchRequest], *connect.ServerStream[v1.WatchEvent]) error {
+func (UnimplementedKVServiceHandler) Watch(context.Context, *connect.Request[v1.WatchRequest], *connect.ServerStream[v1.WatchResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("kild.kv.v1.KVService.Watch is not implemented"))
 }
 

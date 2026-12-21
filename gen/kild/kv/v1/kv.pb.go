@@ -1975,7 +1975,7 @@ func (x *WatchRequest) GetFromSince() bool {
 	return false
 }
 
-type WatchEvent struct {
+type WatchResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Type          EventType              `protobuf:"varint,1,opt,name=type,proto3,enum=kild.kv.v1.EventType" json:"type,omitempty"`
 	Ns            string                 `protobuf:"bytes,2,opt,name=ns,proto3" json:"ns,omitempty"`
@@ -1986,20 +1986,20 @@ type WatchEvent struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *WatchEvent) Reset() {
-	*x = WatchEvent{}
+func (x *WatchResponse) Reset() {
+	*x = WatchResponse{}
 	mi := &file_kild_kv_v1_kv_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *WatchEvent) String() string {
+func (x *WatchResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*WatchEvent) ProtoMessage() {}
+func (*WatchResponse) ProtoMessage() {}
 
-func (x *WatchEvent) ProtoReflect() protoreflect.Message {
+func (x *WatchResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_kild_kv_v1_kv_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -2011,40 +2011,40 @@ func (x *WatchEvent) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use WatchEvent.ProtoReflect.Descriptor instead.
-func (*WatchEvent) Descriptor() ([]byte, []int) {
+// Deprecated: Use WatchResponse.ProtoReflect.Descriptor instead.
+func (*WatchResponse) Descriptor() ([]byte, []int) {
 	return file_kild_kv_v1_kv_proto_rawDescGZIP(), []int{30}
 }
 
-func (x *WatchEvent) GetType() EventType {
+func (x *WatchResponse) GetType() EventType {
 	if x != nil {
 		return x.Type
 	}
 	return EventType_EVENT_TYPE_UNSPECIFIED
 }
 
-func (x *WatchEvent) GetNs() string {
+func (x *WatchResponse) GetNs() string {
 	if x != nil {
 		return x.Ns
 	}
 	return ""
 }
 
-func (x *WatchEvent) GetKey() string {
+func (x *WatchResponse) GetKey() string {
 	if x != nil {
 		return x.Key
 	}
 	return ""
 }
 
-func (x *WatchEvent) GetVersion() uint64 {
+func (x *WatchResponse) GetVersion() uint64 {
 	if x != nil {
 		return x.Version
 	}
 	return 0
 }
 
-func (x *WatchEvent) GetExpiresAtMs() int64 {
+func (x *WatchResponse) GetExpiresAtMs() int64 {
 	if x != nil {
 		return x.ExpiresAtMs
 	}
@@ -2391,9 +2391,8 @@ const file_kild_kv_v1_kv_proto_rawDesc = "" +
 	"\x0eall_namespaces\x18\x05 \x01(\bR\rallNamespaces\x12!\n" +
 	"\fheartbeat_ms\x18\x06 \x01(\rR\vheartbeatMs\x12\x1d\n" +
 	"\n" +
-	"from_since\x18\a \x01(\bR\tfromSince\"\x97\x01\n" +
-	"\n" +
-	"WatchEvent\x12)\n" +
+	"from_since\x18\a \x01(\bR\tfromSince\"\x9a\x01\n" +
+	"\rWatchResponse\x12)\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x15.kild.kv.v1.EventTypeR\x04type\x12\x0e\n" +
 	"\x02ns\x18\x02 \x01(\tR\x02ns\x12\x10\n" +
 	"\x03key\x18\x03 \x01(\tR\x03key\x12\x18\n" +
@@ -2417,7 +2416,7 @@ const file_kild_kv_v1_kv_proto_rawDesc = "" +
 	"\x11EVENT_TYPE_EXPIRE\x10\x03\x12\x14\n" +
 	"\x10EVENT_TYPE_CLEAR\x10\x04\x12\x15\n" +
 	"\x11EVENT_TYPE_RESYNC\x10\x05\x12\x13\n" +
-	"\x0fEVENT_TYPE_PING\x10\x062\xc9\a\n" +
+	"\x0fEVENT_TYPE_PING\x10\x062\xcc\a\n" +
 	"\tKVService\x12Z\n" +
 	"\x0fGetCapabilities\x12\".kild.kv.v1.GetCapabilitiesRequest\x1a#.kild.kv.v1.GetCapabilitiesResponse\x12?\n" +
 	"\x06Ensure\x12\x19.kild.kv.v1.EnsureRequest\x1a\x1a.kild.kv.v1.EnsureResponse\x129\n" +
@@ -2430,8 +2429,8 @@ const file_kild_kv_v1_kv_proto_rawDesc = "" +
 	"\x04Bulk\x12\x17.kild.kv.v1.BulkRequest\x1a\x18.kild.kv.v1.BulkResponse\x129\n" +
 	"\x04Incr\x12\x17.kild.kv.v1.IncrRequest\x1a\x18.kild.kv.v1.IncrResponse\x12?\n" +
 	"\x06Expire\x12\x19.kild.kv.v1.ExpireRequest\x1a\x1a.kild.kv.v1.ExpireResponse\x129\n" +
-	"\x04List\x12\x17.kild.kv.v1.ListRequest\x1a\x18.kild.kv.v1.ListResponse\x12;\n" +
-	"\x05Watch\x12\x18.kild.kv.v1.WatchRequest\x1a\x16.kild.kv.v1.WatchEvent0\x01\x12<\n" +
+	"\x04List\x12\x17.kild.kv.v1.ListRequest\x1a\x18.kild.kv.v1.ListResponse\x12>\n" +
+	"\x05Watch\x12\x18.kild.kv.v1.WatchRequest\x1a\x19.kild.kv.v1.WatchResponse0\x01\x12<\n" +
 	"\x05Clear\x12\x18.kild.kv.v1.ClearRequest\x1a\x19.kild.kv.v1.ClearResponse\x12A\n" +
 	"\x06Export\x12\x19.kild.kv.v1.ExportRequest\x1a\x1a.kild.kv.v1.ExportResponse0\x01B/Z-github.com/lu2000luk/kild/gen/kild/kv/v1;kvv1b\x06proto3"
 
@@ -2481,7 +2480,7 @@ var file_kild_kv_v1_kv_proto_goTypes = []any{
 	(*ListRequest)(nil),             // 28: kild.kv.v1.ListRequest
 	(*ListResponse)(nil),            // 29: kild.kv.v1.ListResponse
 	(*WatchRequest)(nil),            // 30: kild.kv.v1.WatchRequest
-	(*WatchEvent)(nil),              // 31: kild.kv.v1.WatchEvent
+	(*WatchResponse)(nil),           // 31: kild.kv.v1.WatchResponse
 	(*ClearRequest)(nil),            // 32: kild.kv.v1.ClearRequest
 	(*ClearResponse)(nil),           // 33: kild.kv.v1.ClearResponse
 	(*ExportRequest)(nil),           // 34: kild.kv.v1.ExportRequest
@@ -2497,7 +2496,7 @@ var file_kild_kv_v1_kv_proto_depIdxs = []int32{
 	19, // 6: kild.kv.v1.Op.delete:type_name -> kild.kv.v1.DeleteRequest
 	21, // 7: kild.kv.v1.BulkRequest.ops:type_name -> kild.kv.v1.Op
 	3,  // 8: kild.kv.v1.ListResponse.entries:type_name -> kild.kv.v1.Entry
-	0,  // 9: kild.kv.v1.WatchEvent.type:type_name -> kild.kv.v1.EventType
+	0,  // 9: kild.kv.v1.WatchResponse.type:type_name -> kild.kv.v1.EventType
 	3,  // 10: kild.kv.v1.ExportResponse.entries:type_name -> kild.kv.v1.Entry
 	4,  // 11: kild.kv.v1.KVService.GetCapabilities:input_type -> kild.kv.v1.GetCapabilitiesRequest
 	6,  // 12: kild.kv.v1.KVService.Ensure:input_type -> kild.kv.v1.EnsureRequest
@@ -2526,7 +2525,7 @@ var file_kild_kv_v1_kv_proto_depIdxs = []int32{
 	25, // 35: kild.kv.v1.KVService.Incr:output_type -> kild.kv.v1.IncrResponse
 	27, // 36: kild.kv.v1.KVService.Expire:output_type -> kild.kv.v1.ExpireResponse
 	29, // 37: kild.kv.v1.KVService.List:output_type -> kild.kv.v1.ListResponse
-	31, // 38: kild.kv.v1.KVService.Watch:output_type -> kild.kv.v1.WatchEvent
+	31, // 38: kild.kv.v1.KVService.Watch:output_type -> kild.kv.v1.WatchResponse
 	33, // 39: kild.kv.v1.KVService.Clear:output_type -> kild.kv.v1.ClearResponse
 	35, // 40: kild.kv.v1.KVService.Export:output_type -> kild.kv.v1.ExportResponse
 	26, // [26:41] is the sub-list for method output_type

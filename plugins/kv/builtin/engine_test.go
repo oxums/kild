@@ -110,13 +110,13 @@ func (r *rig) stats() *kvv1.StatsResponse {
 }
 
 // watch collects events until n arrived or the deadline passed.
-func (r *rig) watch(m *kvv1.WatchRequest, n int, within time.Duration) ([]*kvv1.WatchEvent, error) {
+func (r *rig) watch(m *kvv1.WatchRequest, n int, within time.Duration) ([]*kvv1.WatchResponse, error) {
 	m.Store = r.s
 	ctx, cancel := context.WithTimeout(context.Background(), within)
 	defer cancel()
-	var got []*kvv1.WatchEvent
+	var got []*kvv1.WatchResponse
 	stop := errors.New("enough")
-	err := r.e.WatchTo(ctx, m, func(ev *kvv1.WatchEvent) error {
+	err := r.e.WatchTo(ctx, m, func(ev *kvv1.WatchResponse) error {
 		got = append(got, ev)
 		if len(got) >= n {
 			return stop
@@ -349,10 +349,10 @@ func TestWatchSlowReader(t *testing.T) {
 	r := newRig(t, nil, map[string]any{"kv.watch.buffer": 16})
 	since := r.put("a", "0").Version
 	release, started := make(chan struct{}), make(chan struct{})
-	done := make(chan []*kvv1.WatchEvent, 1)
+	done := make(chan []*kvv1.WatchResponse, 1)
 	go func() {
-		var got []*kvv1.WatchEvent
-		_ = r.e.WatchTo(context.Background(), &kvv1.WatchRequest{Store: r.s, Since: since}, func(ev *kvv1.WatchEvent) error {
+		var got []*kvv1.WatchResponse
+		_ = r.e.WatchTo(context.Background(), &kvv1.WatchRequest{Store: r.s, Since: since}, func(ev *kvv1.WatchResponse) error {
 			if len(got) == 0 {
 				close(started)
 				<-release // the reader stalls on its first event

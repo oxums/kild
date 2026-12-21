@@ -54,7 +54,7 @@ service KVService {
   // Keys of a namespace by prefix, a page at a time from a cursor.
   rpc List(ListRequest) returns (ListResponse);
   // Changes after a version, as they commit.
-  rpc Watch(WatchRequest) returns (stream WatchEvent);
+  rpc Watch(WatchRequest) returns (stream WatchResponse);
   // Deletes every key of one namespace, in batches.
   rpc Clear(ClearRequest) returns (ClearResponse);
   // Every key with its value, from one snapshot when snapshot_export is set.
@@ -241,7 +241,7 @@ message WatchRequest {
   uint32 heartbeat_ms = 6; // a PING after this long without events; 0: none
   bool from_since = 7; // since is meant as given, so 0 is every change still kept (a client resuming on an empty store)
 }
-message WatchEvent {
+message WatchResponse {
   EventType type = 1;
   string ns = 2;
   string key = 3;

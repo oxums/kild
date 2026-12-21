@@ -922,9 +922,9 @@ export declare type WatchRequest = Message<"kild.kv.v1.WatchRequest"> & {
 export declare const WatchRequestSchema: GenMessage<WatchRequest>;
 
 /**
- * @generated from message kild.kv.v1.WatchEvent
+ * @generated from message kild.kv.v1.WatchResponse
  */
-export declare type WatchEvent = Message<"kild.kv.v1.WatchEvent"> & {
+export declare type WatchResponse = Message<"kild.kv.v1.WatchResponse"> & {
   /**
    * @generated from field: kild.kv.v1.EventType type = 1;
    */
@@ -952,10 +952,10 @@ export declare type WatchEvent = Message<"kild.kv.v1.WatchEvent"> & {
 };
 
 /**
- * Describes the message kild.kv.v1.WatchEvent.
- * Use `create(WatchEventSchema)` to create a new message.
+ * Describes the message kild.kv.v1.WatchResponse.
+ * Use `create(WatchResponseSchema)` to create a new message.
  */
-export declare const WatchEventSchema: GenMessage<WatchEvent>;
+export declare const WatchResponseSchema: GenMessage<WatchResponse>;
 
 /**
  * @generated from message kild.kv.v1.ClearRequest
@@ -1213,7 +1213,7 @@ export declare const KVService: GenService<{
   watch: {
     methodKind: "server_streaming";
     input: typeof WatchRequestSchema;
-    output: typeof WatchEventSchema;
+    output: typeof WatchResponseSchema;
   },
   /**
    * Deletes every key of one namespace, in batches.

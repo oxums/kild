@@ -1000,7 +1000,7 @@ func (e *Engine) List(ctx context.Context, req *connect.Request[kvv1.ListRequest
 }
 
 // Watch streams changes; see WatchTo.
-func (e *Engine) Watch(ctx context.Context, req *connect.Request[kvv1.WatchRequest], stream *connect.ServerStream[kvv1.WatchEvent]) error {
+func (e *Engine) Watch(ctx context.Context, req *connect.Request[kvv1.WatchRequest], stream *connect.ServerStream[kvv1.WatchResponse]) error {
 	return e.WatchTo(ctx, req.Msg, stream.Send)
 }
 
@@ -1011,7 +1011,7 @@ var ErrTooOld = errors.New("since is older than the changes this store keeps")
 // ends or send fails. A since the log no longer covers is CodeOutOfRange
 // before anything is sent; a reader that falls behind the log's tail later
 // gets a RESYNC event and the stream ends.
-func (e *Engine) WatchTo(ctx context.Context, m *kvv1.WatchRequest, send func(*kvv1.WatchEvent) error) error {
+func (e *Engine) WatchTo(ctx context.Context, m *kvv1.WatchRequest, send func(*kvv1.WatchResponse) error) error {
 	s, err := e.s(m.Store, false)
 	if err != nil {
 		return err
@@ -1071,7 +1071,7 @@ func (e *Engine) WatchTo(ctx context.Context, m *kvv1.WatchRequest, send func(*k
 			return err
 		}
 		if lost {
-			return send(&kvv1.WatchEvent{Type: kvv1.EventType_EVENT_TYPE_RESYNC, Version: pos})
+			return send(&kvv1.WatchResponse{Type: kvv1.EventType_EVENT_TYPE_RESYNC, Version: pos})
 		}
 		for _, x := range evs {
 			pos = x.v
@@ -1081,7 +1081,7 @@ func (e *Engine) WatchTo(ctx context.Context, m *kvv1.WatchRequest, send func(*k
 			if x.t != int32(kvv1.EventType_EVENT_TYPE_CLEAR) && (x.key < m.Prefix || (end != "" && x.key >= end)) {
 				continue
 			}
-			if err := send(&kvv1.WatchEvent{Type: kvv1.EventType(x.t), Ns: x.ns, Key: x.key, Version: x.v, ExpiresAtMs: x.exp}); err != nil {
+			if err := send(&kvv1.WatchResponse{Type: kvv1.EventType(x.t), Ns: x.ns, Key: x.key, Version: x.v, ExpiresAtMs: x.exp}); err != nil {
 				return err
 			}
 			last = time.Now()
@@ -1092,7 +1092,7 @@ func (e *Engine) WatchTo(ctx context.Context, m *kvv1.WatchRequest, send func(*k
 		wait := SetWatchPoll.Get(e.cfg, config.Instance)
 		if beat > 0 {
 			if left := beat - time.Since(last); left <= 0 {
-				if err := send(&kvv1.WatchEvent{Type: kvv1.EventType_EVENT_TYPE_PING, Version: pos}); err != nil {
+				if err := send(&kvv1.WatchResponse{Type: kvv1.EventType_EVENT_TYPE_PING, Version: pos}); err != nil {
 					return err
 				}
 				last = time.Now()

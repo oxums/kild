@@ -820,11 +820,11 @@ func (s *Service) dataWatch(w http.ResponseWriter, r *http.Request, res dataapi.
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	beat := SetWatchHeartbeat.Get(s.cfg, config.Instance)
-	evs := make(chan *kvv1.WatchEvent, 64)
+	evs := make(chan *kvv1.WatchResponse, 64)
 	done := make(chan error, 1)
 	go func() {
 		done <- k.Backend.Watch(ctx, &kvv1.WatchRequest{Store: k.StoreName(), Ns: ns, Prefix: q.Get("prefix"), Since: from, FromSince: given, HeartbeatMs: uint32(beat.Milliseconds())}, //nolint:gosec // bounded
-			func(ev *kvv1.WatchEvent) error {
+			func(ev *kvv1.WatchResponse) error {
 				select {
 				case evs <- ev:
 					return nil
@@ -835,7 +835,7 @@ func (s *Service) dataWatch(w http.ResponseWriter, r *http.Request, res dataapi.
 	}()
 	// The store refuses a since it no longer covers at once: wait a moment for
 	// that answer so it can still be a 410 instead of an event.
-	var first *kvv1.WatchEvent
+	var first *kvv1.WatchResponse
 	select {
 	case err := <-done:
 		if err != nil {
@@ -862,7 +862,7 @@ func (s *Service) dataWatch(w http.ResponseWriter, r *http.Request, res dataapi.
 	if !write(": watching\n\n") {
 		return
 	}
-	emit := func(ev *kvv1.WatchEvent) bool {
+	emit := func(ev *kvv1.WatchResponse) bool {
 		if ev.Type == kvv1.EventType_EVENT_TYPE_PING {
 			return write(fmt.Sprintf("id: %d\n: ping\n\n", ev.Version))
 		}

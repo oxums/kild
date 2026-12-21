@@ -123,7 +123,7 @@ type Backend interface {
 	List(context.Context, *connect.Request[kvv1.ListRequest]) (*connect.Response[kvv1.ListResponse], error)
 	Clear(context.Context, *connect.Request[kvv1.ClearRequest]) (*connect.Response[kvv1.ClearResponse], error)
 	// Watch sends changes to send until ctx ends, send fails or the store ends the stream.
-	Watch(ctx context.Context, m *kvv1.WatchRequest, send func(*kvv1.WatchEvent) error) error
+	Watch(ctx context.Context, m *kvv1.WatchRequest, send func(*kvv1.WatchResponse) error) error
 	// Export sends every entry, a page at a time.
 	Export(ctx context.Context, m *kvv1.ExportRequest, send func(*kvv1.ExportResponse) error) error
 }
@@ -131,7 +131,7 @@ type Backend interface {
 // engineBackend is the core's own engine as a Backend (its streams call send directly).
 type engineBackend struct{ *builtin.Engine }
 
-func (b engineBackend) Watch(ctx context.Context, m *kvv1.WatchRequest, send func(*kvv1.WatchEvent) error) error {
+func (b engineBackend) Watch(ctx context.Context, m *kvv1.WatchRequest, send func(*kvv1.WatchResponse) error) error {
 	return b.WatchTo(ctx, m, send)
 }
 
@@ -142,7 +142,7 @@ func (b engineBackend) Export(ctx context.Context, m *kvv1.ExportRequest, send f
 // clientBackend is a kv/* component as a Backend.
 type clientBackend struct{ kvv1connect.KVServiceClient }
 
-func (b clientBackend) Watch(ctx context.Context, m *kvv1.WatchRequest, send func(*kvv1.WatchEvent) error) error {
+func (b clientBackend) Watch(ctx context.Context, m *kvv1.WatchRequest, send func(*kvv1.WatchResponse) error) error {
 	st, err := b.KVServiceClient.Watch(ctx, connect.NewRequest(m))
 	if err != nil {
 		return err

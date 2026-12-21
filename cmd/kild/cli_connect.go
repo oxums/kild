@@ -210,7 +210,6 @@ type tunnelClient interface {
 // them (replaced on reconnect), counters and the device's heartbeat.
 type portsRun struct {
 	ctx   context.Context
-	out   io.Writer
 	start func(ctx context.Context) (*connectSession, error) // POST sessions (also renews)
 	dial  func(ctx context.Context, s *connectSession) (tunnelClient, error)
 	beat  func(ctx context.Context, peerID string, rx, tx int64) error

@@ -215,8 +215,11 @@ func TestRevokeLive(t *testing.T) {
 // restarted and lost its peers gets them back from the records.
 func TestAgentRestartRestoresPeers(t *testing.T) {
 	f := newFixture(t, nil)
-	f.tunnel(t, "env_a", "u1", "laptop")
-	f.tunnel(t, "env_a", "u2", "desk")
+	for _, d := range [][2]string{{"u1", "laptop"}, {"u2", "desk"}} {
+		if _, _, err := f.tunnel(t, "env_a", d[0], d[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
 	node := &fakeNode{peers: map[string][]string{}}
 	_ = f.svc.Sweep(f.ctx, node.hooks())
 	node.peers = map[string][]string{} // the agent restarted

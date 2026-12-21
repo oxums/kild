@@ -127,6 +127,21 @@ The window access.password.attempts counts over.
 | Scopes | instance, workspace, project |
 | Environment | `KILD_ACCESS_PASSWORD_WINDOW` |
 
+### `access.read_retry_interval`
+
+**Retry after a failed policy read** · _advanced_
+
+When Kild's database can't be read while routes are built, protected services keep their last policy (or refuse visitors if there is none yet), and the routes are built again after this long.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2000` |
+| Unit | ms |
+| Range | 1000 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_ACCESS_READ_RETRY_INTERVAL` |
+
 ### `access.session.max_age`
 
 **Sign-in lasts**

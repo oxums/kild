@@ -1,21 +1,23 @@
 // The Access tab of a service (D199): "Who can open this service?" Public or
 // Protected, the ways in as cards, where it asks, the session length, the
-// service's password and machine tokens, "Sign everyone out", the project
-// default and the service's share links.
+// service's password and machine tokens, "Sign everyone out" and the service's
+// share links. The defaults of the project, workspace and instance are edited
+// in Settings (DefaultsCard); this tab only names the one that applies (D313).
 //
 // The policy is service config (config.access): edits build a local draft and
 // "Stage" puts it in the environment's draft changeset like every setting.
 // It needs no restart (D74), so where such changes apply at once the button
-// says "Apply". A service without its own policy shows the project default
-// with an "inherited" badge; editing it makes the service's own copy.
+// says "Apply". A service without its own policy shows the default it follows,
+// named in a badge; editing it makes the service's own copy.
 // References: Cloudflare Access applications and login methods, Vercel
 // Deployment Protection, Netlify password protection, Tailscale Funnel's
 // prerequisite checklist (cited in the commit).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Globe, LockKeyhole, LogOut, ShieldAlert, Undo2 } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { Globe, Layers, LockKeyhole, LogOut, ShieldAlert, Undo2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-import { useEnvironmentView } from "@/api/queries";
+import { projectsQuery, useEnvironmentView } from "@/api/queries";
 import type { Resource } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
@@ -30,9 +32,8 @@ import { Skeleton } from "@/ui/skeleton";
 import { SwapLabel } from "@/ui/swap-label";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
-import { accessApi, accessKey, useAccessLive, useDurationSetting, type AccessPolicy, type AccessView } from "./api";
-import { DefaultCard } from "./DefaultCard";
-import { canonical, policyErrors, PUBLIC } from "./logic";
+import { accessApi, accessKey, useAccessLive, useDefaultsLive, useDurationSetting, type AccessPolicy, type AccessView } from "./api";
+import { canonical, defaultNote, policyErrors, PUBLIC, scopeName, scopeText } from "./logic";
 import { PolicyEditor } from "./PolicyEditor";
 import { PasswordControl, TokensControl } from "./ServiceSecrets";
 import { SharesList } from "./SharesList";
@@ -46,6 +47,9 @@ export function AccessTab({ envId, resource }: { envId: string; resource: Resour
   useAccessLive(envId);
   const q = useQuery({ queryKey: accessKey.view(resource.id), queryFn: () => accessApi.view(resource.id) });
   const env = useEnvironmentView(envId).data;
+  const projectId = env?.environment.projectId;
+  const workspaceId = useQuery({ ...projectsQuery, select: (d) => d.projects.find((p) => p.id === projectId)?.workspaceId }).data;
+  useDefaultsLive(projectId, workspaceId);
   const v = q.data;
   const defaultSession = useDurationSetting("access.session.max_age", 86_400);
 
@@ -62,7 +66,7 @@ export function AccessTab({ envId, resource }: { envId: string; resource: Resour
         <Skeleton className="h-40 w-full rounded-[12px]" />
       </div>
     );
-  return <Editor envId={envId} resource={resource} view={v} instant={!!env?.instantApply} projectId={env?.environment.projectId} defaultSession={defaultSession} />;
+  return <Editor envId={envId} resource={resource} view={v} instant={!!env?.instantApply} projectId={projectId} defaultSession={defaultSession} />;
 }
 
 function Editor({ envId, resource, view, instant, projectId, defaultSession }: { envId: string; resource: Resource; view: AccessView; instant: boolean; projectId?: string; defaultSession: number }) {
@@ -78,12 +82,16 @@ function Editor({ envId, resource, view, instant, projectId, defaultSession }: {
     if (canonical(draft) === seenKey) setDraft(saved);
   }
   const dirty = canonical(draft) !== savedKey;
-  const inherited = !own && view.fromDefault && !dirty;
+  const inherited = !own && view.fromDefault && !!view.defaultFrom && !dirty;
   const readOnly = view.canEdit ? false : "You need deploy rights on this environment to change who can open it.";
   const invalid = Object.keys(policyErrors(draft)).length > 0;
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   const qc = useQueryClient();
+  const navigate = useNavigate();
+  const from = view.default ? view.defaultFrom : undefined;
+  // At the scope that sets the default; with none, at this project, where one can be set.
+  const openDefaults = () => void navigate({ to: "/settings", search: { section: "Access", scope: from ? scopeText(from) : projectId ? `project:${projectId}` : undefined } });
   const hosts = (resource.appliedDomains ?? []).map((d) => d.host);
 
   const save = () => stage(envId, resource.id, { config: { ...resource.config, access: draft } }, "access policy");
@@ -112,11 +120,12 @@ function Editor({ envId, resource, view, instant, projectId, defaultSession }: {
     { kind: "separator" },
     {
       kind: "item",
-      label: "Follow the project default",
+      label: "Follow the default",
       icon: Undo2,
-      disabled: readOnly || (!own ? "It already follows it" : !view.default?.policy?.protected ? "The project has no default" : false),
+      disabled: readOnly || (!own ? "It already follows it" : !view.default ? "No default is set; open the defaults to set one" : false),
       onSelect: () => void followDefault(),
     },
+    { kind: "item", label: "Open the defaults in Settings", icon: Layers, onSelect: openDefaults },
     { kind: "item", label: "Sign everyone out…", icon: LogOut, danger: true, disabled: readOnly || false, onSelect: () => void signOutAll() },
   ]);
 
@@ -142,15 +151,15 @@ function Editor({ envId, resource, view, instant, projectId, defaultSession }: {
               </h3>
               <AnimatePresence>
                 {inherited && (
-                  <motion.span
-                    initial={{ opacity: 0, scale: 0.9 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.9 }}
-                    transition={spring}
-                    className="rounded-full bg-accent/12 px-1.5 py-px text-2xs text-accent"
-                  >
-                    <Tip content="This service sets no policy of its own, so the project default applies. Change anything to give it its own.">
-                      <span>Project default</span>
+                  <motion.span initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={spring} className="flex">
+                    <Tip content={`This service sets no policy of its own, so the default of ${scopeName(from!)} applies. Change anything here to give it its own, or click to open the default.`}>
+                      <button
+                        type="button"
+                        onClick={openDefaults}
+                        className="k-ring rounded-full bg-accent/12 px-1.5 py-px text-2xs text-accent outline-none first-letter:uppercase transition-[background-color,scale] duration-150 ease-out hover:bg-accent/20 active:scale-95"
+                      >
+                        {from!.kind} default
+                      </button>
                     </Tip>
                   </motion.span>
                 )}
@@ -186,6 +195,13 @@ function Editor({ envId, resource, view, instant, projectId, defaultSession }: {
             ]}
           />
         </div>
+        <p className="flex min-h-5 items-center gap-1.5 border-t border-line pt-2 text-2xs text-fg-subtle">
+          <Layers size={11} className="shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 truncate">{defaultNote(view, !!own)}</span>
+          <button type="button" onClick={openDefaults} className="k-ring shrink-0 rounded-[4px] text-fg-muted underline decoration-line-strong underline-offset-2 outline-none transition-colors duration-150 hover:text-fg">
+            Open in Settings
+          </button>
+        </p>
         {!view.ready.routers && draft.protected && (
           <p className="flex items-start gap-1.5 text-2xs leading-4 text-warning">
             <ShieldAlert size={12} className="mt-0.5 shrink-0" aria-hidden />
@@ -230,8 +246,6 @@ function Editor({ envId, resource, view, instant, projectId, defaultSession }: {
           </motion.div>
         )}
       </AnimatePresence>
-
-      {projectId && <DefaultCard projectId={projectId} view={view} defaultSession={defaultSession} readOnly={readOnly} />}
 
       <SharesList envId={envId} resourceId={resource.id} canShare={view.canEdit} />
 

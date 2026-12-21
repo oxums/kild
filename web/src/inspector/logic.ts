@@ -148,5 +148,8 @@ export function rulePathError(p: string): string | null {
   return null;
 }
 
+/** An address a rule's pattern matches, for the test command: /hooks/* → /hooks/test. */
+export const samplePath = (p: string) => p.replaceAll("*", "test");
+
 /** "rule:<service>:<path>" → the rule's path, for the row's tooltip. */
 export const rulePath = (source: string) => (source.startsWith("rule:") ? source.slice(source.indexOf(":", 5) + 1) : "");

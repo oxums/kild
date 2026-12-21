@@ -379,7 +379,7 @@ function IncidentRow({ i, onEdit, onChanged }: { i: Incident; onEdit(): void; on
       {maint ? (
         <Wrench size={12} className={cn("shrink-0", closed(i) ? "text-fg-subtle" : "text-accent")} aria-hidden />
       ) : (
-        <span className={cn("size-2 shrink-0 rounded-full", closed(i) ? "bg-success" : i.impact === "critical" || i.impact === "major" ? "bg-danger" : "bg-warning")} aria-hidden />
+        <span className={cn("size-2 shrink-0 rounded-full", closed(i) ? "bg-live" : i.impact === "critical" || i.impact === "major" ? "bg-danger" : "bg-warning")} aria-hidden />
       )}
       <span className={cn("min-w-0 flex-1 truncate", closed(i) ? "text-fg-muted" : "text-fg")}>{i.title}</span>
       <span className="text-xs text-fg-subtle">{maint && i.status === "scheduled" && i.startsAt ? new Date(i.startsAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : words(i.status)}</span>

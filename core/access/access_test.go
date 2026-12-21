@@ -501,7 +501,7 @@ func TestNoPolicyIsPublic(t *testing.T) {
 	if c := f.routeCheck(f.env); c != nil {
 		t.Fatalf("no config.access: no check, got %+v", c)
 	}
-	if p, on := Effective(&domain.Resource{Kind: domain.KindService, Spec: json.RawMessage(`{"source":{"image":"x"}}`)}, nil, false); on || p.Protected {
+	if p, on := Effective(&domain.Resource{Kind: domain.KindService, Spec: json.RawMessage(`{"source":{"image":"x"}}`)}, nil); on || p.Protected {
 		t.Fatal("no policy is public")
 	}
 	f.setPolicy(&Policy{Protected: false, Methods: Methods{Password: true}})
@@ -531,7 +531,7 @@ func TestPreviewCopiesPolicyOnly(t *testing.T) {
 	}
 	// A previews-only default protects the preview's unprotected services, not production.
 	f.setPolicy(nil)
-	if _, err := f.svc.SetDefault(f.ctx, f.st, f.pid, &ProjectDflt{Policy: *pwPolicy(), PreviewsOnly: true}); err != nil {
+	if _, err := f.svc.SetDefault(f.ctx, f.st, DefaultScope{"project", f.pid}, &ProjectDflt{Policy: *pwPolicy(), PreviewsOnly: true}); err != nil {
 		t.Fatal(err)
 	}
 	if c := f.routeCheck(f.env); c != nil {

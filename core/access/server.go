@@ -24,7 +24,6 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/notify"
-	"github.com/lu2000luk/kild/core/previews"
 	"github.com/lu2000luk/kild/core/router"
 	"github.com/lu2000luk/kild/core/router/edge"
 	"github.com/lu2000luk/kild/core/router/gate"
@@ -68,7 +67,6 @@ type target struct {
 	cfg      gate.AccessConfig
 	link     *share.Link
 	accent   string
-	preview  bool
 	keys     []gate.Key
 	chain    config.Chain
 	maxAge   int
@@ -152,7 +150,7 @@ func (t *target) cookie(name, value string, maxAge int) *http.Cookie {
 }
 
 // target reads what a visit needs: the head revision, the policy, the
-// service's state and the project's keys (four reads).
+// service's state, the defaults above it and the project's keys.
 func (s *Service) target(ctx context.Context, envOf EnvOf, v challenge.Visit) (*target, error) {
 	t := &target{v: v, name: "this site", chain: v.Chain, nowUnix: s.now().Unix(), clientIP: v.ClientIP}
 	t.accent = edge.SetPagesAccent.Get(s.cfg, v.Chain)
@@ -181,10 +179,11 @@ func (s *Service) target(ctx context.Context, envOf EnvOf, v challenge.Visit) (*
 	if t.state, _, err = getJSON[stateRecord](ctx, s.st, KindState, v.Resource); err != nil {
 		return nil, err
 	}
-	if _, err := previews.Get(ctx, s.st, env); err == nil {
-		t.preview = true
+	d, _, err := s.defaultFor(ctx, v.Project, env, t.project)
+	if err != nil {
+		return nil, err
 	}
-	t.policy, t.on = Effective(t.res, t.project.Default, t.preview)
+	t.policy, t.on = Effective(t.res, d)
 	t.on = t.on && Flag.On(s.cfg, t.chain)
 	leeway := int(SetClockLeeway.Get(s.cfg, config.Instance) / time.Second)
 	t.cfg = s.compile(t.policy, t.state, v.Resource, t.chain, leeway)
@@ -571,12 +570,11 @@ func (s *Service) Handoff(ctx context.Context, envID, rid, host, method string, 
 	if res == nil {
 		return "", &HandoffError{"No such service", "The service was deleted."}
 	}
-	pr, _, err := getJSON[projectRecord](ctx, s.st, KindProject, env.ProjectID)
+	d, _, err := s.DefaultFor(ctx, env.ProjectID, envID)
 	if err != nil {
 		return "", err
 	}
-	_, perr := previews.Get(ctx, s.st, envID)
-	p, on := Effective(res, pr.Default, perr == nil)
+	p, on := Effective(res, d)
 	if !on {
 		return "", &HandoffError{"Nothing to sign in to", res.Name + " is public now."}
 	}

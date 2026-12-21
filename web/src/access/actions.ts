@@ -1,8 +1,10 @@
 // Access actions for the palette, menus and shortcuts (registered from
 // shell/actions.ts): Share… opens the share dialog, Access… the service's
-// Access tab. accessMenu puts both in a canvas service's context menu.
-import { Share2, ShieldCheck } from "lucide-react";
+// Access tab, Default access policies… Settings at the open project's scope
+// (everywhere without one). accessMenu puts the first two in a canvas service's context menu.
+import { Layers, Share2, ShieldCheck } from "lucide-react";
 import { actionItem, registerActions, type ActionCtx } from "@/actions/registry";
+import { router } from "@/app/router";
 import { canvasHandle } from "@/canvas/handle";
 import { resourceOf } from "@/canvas/ops";
 import type { MenuEntry } from "@/ui/menu-types";
@@ -40,6 +42,14 @@ registerActions([
     when: (c) => c.targets.length > 0,
     disabled: oneService,
     run: (c) => canvasHandle.get()?.openResource(c.targets[0]!, "access"),
+  },
+  {
+    id: "access.defaults",
+    title: "Default access policies…",
+    group: "Navigate",
+    icon: Layers,
+    keywords: ["access", "default", "protect", "previews", "login", "workspace", "instance", "policy", "settings"],
+    run: (c) => void router.navigate({ to: "/settings", search: { section: "Access", scope: c.projectId ? `project:${c.projectId}` : undefined } }),
   },
 ]);
 

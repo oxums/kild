@@ -205,7 +205,7 @@ function EnvBlock({
       <div onContextMenu={menu} className="flex h-11 items-center gap-2.5 px-3">
         <label htmlFor={id} className="flex min-w-0 flex-1 items-center gap-2 text-[13px] text-fg">
           <span className="truncate">{env.name}</span>
-          {env.production && <span className="rounded-full bg-success/15 px-1.5 text-[10px] leading-4 font-medium text-success">production</span>}
+          {env.production && <span className="rounded-full bg-live/15 px-1.5 text-[10px] leading-4 font-medium text-live">production</span>}
         </label>
         <span className="w-20 text-right text-xs text-fg-subtle tabular">{env.services.length ? `${count} of ${env.services.length}` : "no services"}</span>
         <Switch id={id} checked={shown} onCheckedChange={onEnv} aria-label={`Show ${env.name} on the status page`} />

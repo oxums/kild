@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compare, flatten, matches, parseTarget, prepend, previousOf, rulePath, rulePathError, statusLabel, statusTone } from "./logic";
+import { compare, flatten, matches, parseTarget, prepend, previousOf, rulePath, rulePathError, samplePath, statusLabel, statusTone } from "./logic";
 import type { CaptureBody, CaptureDetail, CaptureSummary } from "./types";
 
 const row = (id: string, o: Partial<CaptureSummary> = {}): CaptureSummary => ({
@@ -85,5 +85,7 @@ describe("forms", () => {
     expect(rulePathError("hooks")).toMatch(/Start the path/);
     expect(rulePathError("/a?b=1")).toMatch(/no query/);
     expect(rulePath("rule:res_web:/hooks/*")).toBe("/hooks/*");
+    expect(samplePath("/hooks/*")).toBe("/hooks/test");
+    expect(samplePath("/hooks/stripe")).toBe("/hooks/stripe");
   });
 });

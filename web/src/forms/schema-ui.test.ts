@@ -37,6 +37,22 @@ describe("showIf", () => {
   });
 });
 
+describe("x-ui.hidden", () => {
+  it("draws and validates nothing for a hidden property, basic or advanced", () => {
+    const schema: JsonSchema = {
+      type: "object",
+      required: ["capture"],
+      properties: {
+        name: { type: "string" },
+        capture: { type: "array", items: { type: "object" }, "x-ui": { hidden: true } },
+        waf: { type: "object", properties: { paranoia: { type: "integer", maximum: 4 } }, "x-ui": { hidden: true, advanced: true, group: "WAF" } },
+      },
+    };
+    expect(sections(schema).map((s) => [s.name, ...s.basic, ...s.advanced].map((f) => (typeof f === "string" ? f : f.key)))).toEqual([["", "name"]]);
+    expect(validateAll(schema, { waf: { paranoia: 9 } })).toEqual({});
+  });
+});
+
 describe("slider snapping", () => {
   it("prefers multipleOf, then x-ui.snap, then the type", () => {
     expect(stepOf({ type: "number", multipleOf: 0.25, minimum: 0.25, maximum: 32, "x-ui": { snap: 1 } })).toBe(0.25);

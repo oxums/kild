@@ -31,6 +31,7 @@ const (
 	KindProject = "access.project" // id = project id: membership changes, identity key, project default
 	KindState   = "access.state"   // id = resource id (scope project): sign-out-all, password, machine tokens
 	KindCode    = "access.code"    // id = digest of resource and email (scope project): an emailed code
+	KindDefault = "access.default" // id "instance" or "workspace:<id>": the default policy there (a project's is in access.project)
 	KindHandoff = "access.handoff" // id = digest of the code (scope project): a Kild sign-in on its way to a service host
 )
 
@@ -42,10 +43,42 @@ type projectRecord struct {
 	Default   *ProjectDflt `json:"default,omitempty"`
 }
 
-// ProjectDflt is a project's default policy, for services without their own.
+// ProjectDflt is a project's, workspace's or instance's default policy, for
+// services without their own.
 type ProjectDflt struct {
 	Policy       Policy `json:"policy"`
 	PreviewsOnly bool   `json:"previewsOnly" doc:"Apply it only in pull request preview environments (every PR preview needs a Kild login)."`
+}
+
+// DefaultScope names where a default policy is set.
+type DefaultScope struct {
+	Kind string // instance, workspace or project
+	ID   string // empty for the instance
+}
+
+func (d DefaultScope) recordID() string {
+	if d.Kind == "instance" {
+		return "instance"
+	}
+	return d.Kind + ":" + d.ID
+}
+
+// Defaults are the default policies above a service, nil where none is set.
+type Defaults struct{ Project, Workspace, Instance *ProjectDflt }
+
+// For is the default that decides, and the kind of scope it was set at: the
+// nearest one set, public ones included. One for previews only does not count
+// elsewhere, so the next scope decides there.
+func (d Defaults) For(preview bool) (*ProjectDflt, string) {
+	for _, x := range []struct {
+		d    *ProjectDflt
+		kind string
+	}{{d.Project, "project"}, {d.Workspace, "workspace"}, {d.Instance, "instance"}} {
+		if x.d != nil && (!x.d.PreviewsOnly || preview) {
+			return x.d, x.kind
+		}
+	}
+	return nil, ""
 }
 
 // stateRecord is one service's access state.
@@ -96,6 +129,8 @@ type Service struct {
 
 	mu       sync.Mutex
 	cache    *memo
+	good     map[string]*projectEntry // what each project last read as, for when the store fails; dropped by every write here
+	retrying bool                     // a sync is due because a read failed
 	idKeys   map[string]cachedKey
 	limited  map[string]time.Time // audit "limited" once per window
 	sendWait sync.WaitGroup
@@ -112,7 +147,7 @@ func New(st store.Store, cfg *config.Resolver, log *slog.Logger, mail Mailer, ke
 		log = slog.Default()
 	}
 	return &Service{st: st, cfg: cfg, log: log.With("area", "access"), mail: mail, keys: keys, shares: shares, now: time.Now,
-		attempts: gate.NewLimiter(100_000), idKeys: map[string]cachedKey{}, limited: map[string]time.Time{},
+		attempts: gate.NewLimiter(100_000), idKeys: map[string]cachedKey{}, good: map[string]*projectEntry{}, limited: map[string]time.Time{},
 		PublicURL: func() string { return "" }}
 }
 
@@ -191,7 +226,7 @@ func (s *Service) MembersChanged(ctx context.Context, pids ...string) error {
 		return nil
 	})
 	if err == nil {
-		s.changed()
+		s.Changed()
 	}
 	return err
 }
@@ -206,7 +241,7 @@ func (s *Service) SignOutAll(ctx context.Context, ops store.Ops, pid, rid string
 	if err := putJSON(ctx, ops, KindState, rid, pid, st); err != nil {
 		return err
 	}
-	s.changed()
+	s.Changed()
 	return nil
 }
 
@@ -231,7 +266,7 @@ func (s *Service) SetPassword(ctx context.Context, ops store.Ops, pid, rid, pass
 	if err := putJSON(ctx, ops, KindState, rid, pid, st); err != nil {
 		return err
 	}
-	s.changed()
+	s.Changed()
 	return nil
 }
 
@@ -287,7 +322,7 @@ func (s *Service) CreateToken(ctx context.Context, ops store.Ops, pid, rid, name
 	if err := putJSON(ctx, ops, KindState, rid, pid, st); err != nil {
 		return nil, "", err
 	}
-	s.changed()
+	s.Changed()
 	t.Hash = ""
 	return &t, value, nil
 }
@@ -307,33 +342,140 @@ func (s *Service) DeleteToken(ctx context.Context, ops store.Ops, pid, rid, id s
 	if err := putJSON(ctx, ops, KindState, rid, pid, st); err != nil {
 		return nil, err
 	}
-	s.changed()
+	s.Changed()
 	t.Hash = ""
 	return &t, nil
 }
 
-// Default reads a project's default policy (nil: none).
-func (s *Service) Default(ctx context.Context, pid string) (*ProjectDflt, error) {
-	pr, _, err := getJSON[projectRecord](ctx, s.st, KindProject, pid)
-	if err != nil {
-		return nil, err
+// Default reads the default policy set at exactly one scope (nil: none).
+func (s *Service) Default(ctx context.Context, ops store.Ops, at DefaultScope) (*ProjectDflt, error) {
+	if at.Kind == "project" {
+		pr, _, err := getJSON[projectRecord](ctx, ops, KindProject, at.ID)
+		if err != nil {
+			return nil, err
+		}
+		return pr.Default, nil
 	}
-	return pr.Default, nil
+	up, err := uppers(ctx, ops, []string{at.ID})
+	return up[at.recordID()], err
 }
 
-// SetDefault sets (nil: removes) a project's default policy.
-func (s *Service) SetDefault(ctx context.Context, ops store.Ops, pid string, d *ProjectDflt) (*ProjectDflt, error) {
-	pr, _, err := getJSON[projectRecord](ctx, ops, KindProject, pid)
+// SetDefault sets (nil: removes) a scope's default policy and returns the
+// one before. In a transaction, call Changed once it is committed.
+func (s *Service) SetDefault(ctx context.Context, ops store.Ops, at DefaultScope, d *ProjectDflt) (*ProjectDflt, error) {
+	var before *ProjectDflt
+	if at.Kind == "project" {
+		pr, _, err := getJSON[projectRecord](ctx, ops, KindProject, at.ID)
+		if err != nil {
+			return nil, err
+		}
+		before, pr.Default = pr.Default, d
+		if err := putJSON(ctx, ops, KindProject, at.ID, at.ID, pr); err != nil {
+			return nil, err
+		}
+		s.Changed()
+		return before, nil
+	}
+	if at.Kind == "workspace" { // deleted meanwhile: no record may outlive it
+		if _, err := ops.GetWorkspace(ctx, at.ID); err != nil {
+			return nil, err
+		}
+	}
+	old, rec, err := getJSON[ProjectDflt](ctx, ops, KindDefault, at.recordID())
 	if err != nil {
 		return nil, err
 	}
-	before := pr.Default
-	pr.Default = d
-	if err := putJSON(ctx, ops, KindProject, pid, pid, pr); err != nil {
+	if rec != nil {
+		before = old
+	}
+	switch {
+	case d != nil:
+		data, _ := json.Marshal(d)
+		err = ops.PutRecord(ctx, &store.Record{Kind: KindDefault, ID: at.recordID(), Scope: at.Kind, ScopeID: at.ID, Data: data})
+	case rec != nil:
+		err = ops.DeleteRecord(ctx, KindDefault, at.recordID())
+	}
+	if err != nil {
 		return nil, err
 	}
-	s.changed()
+	s.Changed()
 	return before, nil
+}
+
+// uppers reads the defaults of the instance (id "") and workspaces, by
+// record id; nil ids: all of them. One that can't be decoded is an error:
+// left out, it would open what it protects.
+func uppers(ctx context.Context, ops store.Ops, ids []string) (map[string]*ProjectDflt, error) {
+	out := map[string]*ProjectDflt{}
+	for page := (store.Page{Limit: 500}); ; {
+		list, err := ops.ListRecords(ctx, store.RecordFilter{Kind: KindDefault, ScopeIDs: ids}, page)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range list.Items {
+			var d ProjectDflt
+			if err := json.Unmarshal(r.Data, &d); err != nil {
+				return nil, fmt.Errorf("the default access policy %s can't be read: %w", r.ID, err)
+			}
+			out[r.ID] = &d
+		}
+		if list.Next == "" {
+			return out, nil
+		}
+		page.After = list.Next
+	}
+}
+
+// DefaultsOf reads the defaults set at the instance, workspaces and
+// projects (three queries however many): the instance's, then by id.
+func (s *Service) DefaultsOf(ctx context.Context, instance bool, wsIDs, pids []string) (inst *ProjectDflt, ws, pr map[string]*ProjectDflt, err error) {
+	ws, pr = map[string]*ProjectDflt{}, map[string]*ProjectDflt{}
+	ids := slices.Clone(wsIDs)
+	if instance {
+		ids = append(ids, "")
+	}
+	if len(ids) > 0 {
+		up, err := uppers(ctx, s.st, ids)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		inst = up["instance"]
+		for _, id := range wsIDs {
+			ws[id] = up["workspace:"+id]
+		}
+	}
+	recs, _, err := listJSON[projectRecord](ctx, s.st, KindProject, pids)
+	for id, r := range recs {
+		pr[id] = r.Default
+	}
+	return inst, ws, pr, err
+}
+
+// DefaultFor is the default that applies in an environment, and where it was
+// set (nil: none).
+func (s *Service) DefaultFor(ctx context.Context, pid, envID string) (*ProjectDflt, DefaultScope, error) {
+	rec, _, err := getJSON[projectRecord](ctx, s.st, KindProject, pid)
+	if err != nil {
+		return nil, DefaultScope{}, err
+	}
+	return s.defaultFor(ctx, pid, envID, rec)
+}
+
+func (s *Service) defaultFor(ctx context.Context, pid, envID string, rec *projectRecord) (*ProjectDflt, DefaultScope, error) {
+	pr, err := s.st.GetProject(ctx, pid) // its workspace now, wherever the caller found it
+	if err != nil {
+		return nil, DefaultScope{}, err
+	}
+	up, err := uppers(ctx, s.st, []string{"", pr.WorkspaceID})
+	if err != nil {
+		return nil, DefaultScope{}, err
+	}
+	_, err = previews.Get(ctx, s.st, envID)
+	if err != nil && !errors.Is(err, previews.ErrNotPreview) {
+		return nil, DefaultScope{}, err
+	}
+	d, kind := Defaults{Project: rec.Default, Workspace: up["workspace:"+pr.WorkspaceID], Instance: up["instance"]}.For(err == nil)
+	return d, DefaultScope{Kind: kind, ID: map[string]string{"project": pid, "workspace": pr.WorkspaceID}[kind]}, nil
 }
 
 // identityKey returns a project's identity key, creating it once.
@@ -406,12 +548,12 @@ func (s *Service) JWKS(ctx context.Context, pids ...string) ([]gate.JWK, error) 
 // ---- compiling routes ----
 
 // Effective is the policy that applies to a resource: its own, else the
-// project default (in preview environments only when it says so).
-func Effective(r *domain.Resource, d *ProjectDflt, preview bool) (Policy, bool) {
+// default that applies to it (Defaults.For), else public.
+func Effective(r *domain.Resource, d *ProjectDflt) (Policy, bool) {
 	if p, ok := Of(r); ok {
 		return p, p.Protected
 	}
-	if d != nil && d.Policy.Protected && (!d.PreviewsOnly || preview) {
+	if d != nil && d.Policy.Protected {
 		return d.Policy, true
 	}
 	return Policy{}, false
@@ -426,6 +568,7 @@ type memo struct {
 	at       time.Time
 	projects map[string]*projectEntry
 	envs     map[string]*envEntry
+	upper    map[string]*ProjectDflt // every instance and workspace default (uppers); nil: not read yet
 }
 
 type projectEntry struct {
@@ -434,6 +577,8 @@ type projectEntry struct {
 	states  map[string]*stateRecord
 	preview map[string]bool
 	ws      string
+	dflts   Defaults
+	unread  bool // the store failed and there is nothing to fall back on
 }
 
 type envEntry struct {
@@ -442,15 +587,19 @@ type envEntry struct {
 
 const memoTTL = time.Second
 
-// changed drops the memo and syncs the routers soon.
-func (s *Service) changed() {
-	s.Invalidate()
+// Changed drops what was read before a write (the fallback too: it may be
+// more open than what was just written) and syncs the routers soon.
+func (s *Service) Changed() {
+	s.mu.Lock()
+	s.cache = nil
+	clear(s.good)
+	s.mu.Unlock()
 	if s.Resync != nil {
 		s.Resync()
 	}
 }
 
-// Invalidate drops what route compiling read (called on every write here).
+// Invalidate drops what route compiling read, so the next table reads again.
 func (s *Service) Invalidate() {
 	s.mu.Lock()
 	s.cache = nil
@@ -468,27 +617,81 @@ func (s *Service) project(ctx context.Context, pid string) *projectEntry {
 	if e != nil {
 		return e
 	}
-	e = &projectEntry{rec: &projectRecord{}, states: map[string]*stateRecord{}, preview: map[string]bool{}}
-	if prs, recs, err := listJSON[projectRecord](ctx, s.st, KindProject, []string{pid}); err != nil {
-		s.log.Warn("access: read project record", "project", pid, "err", err)
-	} else if prs[pid] != nil {
-		e.rec, e.raw = prs[pid], recs[pid]
-	}
-	if states, _, err := listJSON[stateRecord](ctx, s.st, KindState, []string{pid}); err != nil {
-		s.log.Warn("access: read service states", "project", pid, "err", err)
-	} else {
-		e.states = states
-	}
-	if ps, err := previews.List(ctx, s.st, pid); err == nil {
-		for _, p := range ps {
-			e.preview[p.EnvironmentID] = true
+	e, err := s.readProject(ctx, m, pid)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) { // a deleted project's last routes: nothing to retry
+			s.log.Warn("access: read a project's policies; keeping the last ones", "project", pid, "err", err)
+			s.retry()
 		}
+		s.mu.Lock()
+		if last := s.good[pid]; last != nil {
+			e = last
+		} else {
+			e.unread = true
+		}
+		s.mu.Unlock()
 	}
-	e.ws = workspaceOf(ctx, s.st, pid)
 	s.mu.Lock()
 	m.projects[pid] = e
+	if err == nil && s.cache == m { // no write since the read
+		s.good[pid] = e
+	}
 	s.mu.Unlock()
 	return e
+}
+
+// readProject reads what a project's routes need. Any error means the whole
+// entry is unusable: a missing default or sign-out time would let people in.
+func (s *Service) readProject(ctx context.Context, m *memo, pid string) (*projectEntry, error) {
+	e := &projectEntry{preview: map[string]bool{}}
+	pr, err := s.st.GetProject(ctx, pid)
+	if err != nil {
+		return e, err
+	}
+	e.ws = pr.WorkspaceID
+	if e.rec, e.raw, err = getJSON[projectRecord](ctx, s.st, KindProject, pid); err != nil {
+		return e, err
+	}
+	if e.states, _, err = listJSON[stateRecord](ctx, s.st, KindState, []string{pid}); err != nil {
+		return e, err
+	}
+	ps, err := previews.List(ctx, s.st, pid)
+	if err != nil {
+		return e, err
+	}
+	for _, p := range ps {
+		e.preview[p.EnvironmentID] = true
+	}
+	s.mu.Lock()
+	up := m.upper
+	s.mu.Unlock()
+	if up == nil { // once per route table, whatever the number of workspaces
+		if up, err = uppers(ctx, s.st, nil); err != nil {
+			return e, err
+		}
+		s.mu.Lock()
+		m.upper = up
+		s.mu.Unlock()
+	}
+	e.dflts = Defaults{Project: e.rec.Default, Workspace: up["workspace:"+e.ws], Instance: up["instance"]}
+	return e, nil
+}
+
+// retry syncs the routers again after a failed read, sooner than the
+// periodic sync would (one timer at a time).
+func (s *Service) retry() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.retrying || s.Resync == nil {
+		return
+	}
+	s.retrying = true
+	time.AfterFunc(SetReadRetry.Get(s.cfg, config.Instance), func() {
+		s.mu.Lock()
+		s.retrying = false
+		s.mu.Unlock()
+		s.Resync()
+	})
 }
 
 func (s *Service) env(ctx context.Context, envID string) *envEntry {
@@ -522,6 +725,16 @@ func (s *Service) env(ctx context.Context, envID string) *envEntry {
 func (s *Service) RouteCheck(ctx context.Context, rt *ingressv1.HttpRoute, m deploy.RouteMeta, res *domain.Resource) json.RawMessage {
 	pe := s.project(ctx, m.ProjectID)
 	c := edge.ChainEnv(pe.ws, m.ProjectID, m.EnvironmentID)
+	if pe.unread && (pe.ws == "" || Flag.On(s.cfg, c)) { // fail closed; the sign-in page reads the policy again
+		scope := rt.ResourceId
+		if id, ok := strings.CutPrefix(rt.Id, share.RoutePrefix); ok {
+			scope = "share:" + id
+		} else if own, set := Of(res); set && !own.Protected {
+			return nil // public by its own policy, whatever could not be read
+		}
+		raw, _ := json.Marshal(gate.AccessConfig{Scope: scope, Policy: "unread"})
+		return raw
+	}
 	if !Flag.On(s.cfg, c) {
 		return nil
 	}
@@ -541,7 +754,8 @@ func (s *Service) RouteCheck(ctx context.Context, rt *ingressv1.HttpRoute, m dep
 		raw, _ := json.Marshal(cfg)
 		return raw
 	}
-	p, on := Effective(res, pe.rec.Default, pe.preview[m.EnvironmentID])
+	d, _ := pe.dflts.For(pe.preview[m.EnvironmentID])
+	p, on := Effective(res, d)
 	if !on {
 		return nil
 	}
@@ -590,11 +804,4 @@ func (s *Service) compile(p Policy, st *stateRecord, rid string, c config.Chain,
 		}
 	}
 	return cfg
-}
-
-func workspaceOf(ctx context.Context, st store.Store, pid string) string {
-	if p, err := st.GetProject(ctx, pid); err == nil {
-		return p.WorkspaceID
-	}
-	return ""
 }

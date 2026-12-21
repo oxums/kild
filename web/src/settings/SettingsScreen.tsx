@@ -31,6 +31,7 @@ import {
   FolderGit2,
   Keyboard,
   KeyRound,
+  LockKeyhole,
   Laugh,
   LayoutPanelLeft,
   Link2,
@@ -96,6 +97,7 @@ import { TokensSettingsCard } from "@/tokens/SettingsCard";
 import { TeamNavLink } from "@/team/TeamNavLink";
 import { AuditSettingsCard } from "@/audit/SettingsCard";
 import { ScanSettingsCard } from "@/scan/ScanSettingsCard";
+import { DefaultsCard } from "@/access/DefaultsCard";
 import { ChallengeProviderCard } from "@/router/ChallengeProviderCard";
 import { GeoIPCard } from "@/router/GeoIPCard";
 import { CONNECT_KEYS, ConnectIcon, ConnectSettingsCard } from "@/connect/ConnectCard";
@@ -200,6 +202,12 @@ const GROUPS: Record<string, GroupMeta> = {
     icon: ShieldAlert,
     blurb: "Vulnerability scans of every built or pulled image with Syft and Grype, the policy that warns or blocks, and the project's ignores. Nothing downloads until scanning is on or you click.",
     preview: (ctx) => <ScanSettingsCard scope={ctx.scope} />,
+  },
+  Access: {
+    title: "Service access",
+    icon: LockKeyhole,
+    blurb: "Who can open the services that set no access policy of their own. The nearest default applies: the project's, else its workspace's, else this instance's.",
+    preview: (ctx) => <DefaultsCard {...ctx} />,
   },
   Challenge: {
     title: "Challenges",
@@ -437,6 +445,8 @@ export function SettingsScreen({
     if ((securityHit || !words.length) && !scopeRef && !groups.has("ui.security")) groups.set("ui.security", []);
     // Chat's server settings are admins' only, but everyone manages their linked chat accounts there.
     if (!words.length && !scopeRef && !groups.has("Chat")) groups.set("Chat", []);
+    // Likewise the default access policies: workspace and project managers set theirs, at any scope.
+    if (!words.length && !groups.has("Access")) groups.set("Access", []);
     // A group named outright ("components", "build cache") leads; then a pasted key's group.
     const named = [...pageHits].find((g) => metaOf(g).title.toLowerCase() === words.join(" ").toLowerCase());
     const first = named ?? (exactHit ? groupOf(exactHit.def) : compHits[0]?.hit.exact ? "ui.components" : undefined);

@@ -93,14 +93,22 @@ export function PagesEditor({
         </div>
       </header>
       <div className="grid grid-cols-1 gap-2 @xl:grid-cols-2">
-        <textarea
-          aria-label={`${kinds.find((k) => k.value === kind)!.label} page HTML`}
-          spellCheck={false}
-          value={html}
-          placeholder={`Empty: the default page (shown on the right). Placeholders: {{service}}, {{retry_after}}, {{request_id}}, {{status}}, {{state}} (${kind === "building" ? "Waiting, Building or Deploying" : (stateOf[kind] ?? "Building")}), {{accent}}.`}
-          onChange={(e) => setDraft({ ...draft, [kind]: e.target.value })}
-          className="h-56 resize-none rounded-[10px] bg-surface-2 p-2.5 font-mono text-2xs leading-4 shadow-[0_0_0_1px_var(--color-line)] outline-none focus-visible:shadow-[0_0_0_2px_var(--color-accent)]"
-        />
+        <div className="relative">
+          <textarea
+            aria-label={`${kinds.find((k) => k.value === kind)!.label} page HTML`}
+            spellCheck={false}
+            value={html}
+            placeholder={`Empty: the default page (shown on the right). Placeholders: {{service}}, {{retry_after}}, {{request_id}}, {{status}}, {{state}} (${kind === "building" ? "Waiting, Building or Deploying" : (stateOf[kind] ?? "Building")}), {{accent}}.`}
+            onChange={(e) => setDraft({ ...draft, [kind]: e.target.value })}
+            className="block h-56 w-full resize-none rounded-[10px] bg-surface-2 p-2.5 pb-7 font-mono text-2xs leading-4 shadow-[0_0_0_1px_var(--color-line)] outline-none focus-visible:shadow-[0_0_0_2px_var(--color-accent)]"
+          />
+          {/* In the editor's corner, not the button row: the row has no width to spare at the panel's default size. */}
+          {maxBytes !== undefined && (
+            <span className={cn("pointer-events-none absolute right-2 bottom-1.5 rounded-[6px] bg-surface-2 px-1 text-2xs whitespace-nowrap tabular-nums", over ? "text-danger" : "text-fg-subtle")}>
+              {bytes(size, 1)} / {bytes(maxBytes)}
+            </span>
+          )}
+        </div>
         {/* sandbox with no tokens: no scripts, no same-origin access; the page is the user's own HTML. */}
         {/* Drawn at twice the size and scaled down: a thumbnail of the real page, not a page squeezed into a narrow column. */}
         <div className="relative h-56 overflow-hidden rounded-[10px] bg-white shadow-[0_0_0_1px_var(--color-line)]">
@@ -129,9 +137,6 @@ export function PagesEditor({
             e.target.value = "";
           }}
         />
-        <span className={cn("text-2xs tabular-nums", over ? "text-danger" : "text-fg-subtle")}>
-          {maxBytes !== undefined ? `${bytes(size, 1)} / ${bytes(maxBytes)}` : ""}
-        </span>
         <span className="flex-1" />
         <Button size="sm" variant="ghost" disabled={!dirty} onClick={() => setDraft(pages)}>
           Discard

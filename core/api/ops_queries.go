@@ -27,6 +27,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/access"
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
@@ -188,6 +189,7 @@ func (s *Server) queriesCleanup(ctx context.Context, e domain.Event) {
 		drop(queries.KindSaved, "user")
 	case "workspace.deleted":
 		drop(queries.KindSaved, "workspace")
+		drop(access.KindDefault, "workspace") // its default access policy (D313)
 	case "project.deleted":
 		drop(queries.KindSaved, "project")
 		drop(queries.KindMetric, "project")

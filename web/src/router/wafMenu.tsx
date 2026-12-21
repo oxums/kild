@@ -1,5 +1,5 @@
 // The firewall's actions on a matched request (D217), shared by the HTTP log's
-// line menu and the WAF card: "Add exclusion…" (asks where, then stages the
+// line menu and the WAF tab: "Add exclusion…" (asks where, then stages the
 // exclusion in your draft), "Copy rule id" and "Open rule docs". The scope
 // picker follows Cloudflare's WAF exceptions (skip a rule for a matching
 // request) and the Core Rule Set's tuning guide (remove a rule by id on a

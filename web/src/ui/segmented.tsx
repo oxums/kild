@@ -30,7 +30,7 @@ export function FitSegmented<T extends string>({
 }: {
   value: T;
   onChange: (v: T) => void;
-  items: { value: T; label: string }[];
+  items: { value: T; label: string; title?: string }[];
   disabled?: boolean;
   placeholder?: string;
   "aria-label"?: string;

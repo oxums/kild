@@ -1,19 +1,21 @@
-// Recorded requests: the list on the left (method, path, status, time, size;
-// new ones spring in at the top and glow for ui.inspector.new_highlight), the
-// request and its answer on the right. Used by a service's Webhooks tab and by
-// a capture URL. References: Stripe CLI's event list, Hookdeck's request
-// inspector (request / response side by side, Retry, Bookmark), GitHub's
-// Recent Deliveries (Redeliver, request and response tabs).
+// Recorded requests and the picked one with its answer. Two layouts, chosen
+// by the width there is (ui.inspector.split_min_width), not the window's: side
+// by side when both fit, else one column where a request opens over the list
+// and Back or Escape returns to its row (Android's list-detail layout, one
+// pane when compact, two when expanded). Used by a service's Webhooks tab and
+// by a capture URL. References: Hookdeck's request inspector (retry, bookmark,
+// request details), GitHub's Recent Deliveries (redeliver, request and
+// response tabs), CKEditor's webhook request list (status first).
 //
+// New rows spring in at the top and glow for ui.inspector.new_highlight.
 // Every row's context menu has the fast actions: Replay…, Replay to…, Copy as
 // cURL, Copy body, Copy header value, Compare with previous, Delete. The
 // detail's buttons reach the same. The arrow keys move through the list
-// without animation (keyboard actions never animate). The detail pane is
-// always there, so selecting never moves the list.
+// without animation (keyboard actions never animate).
 import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query";
-import { ArrowLeftRight, Copy, Eye, EyeOff, FileCode2, Hash, Lock, MoreHorizontal, Radio, Repeat, Scissors, Send, ShieldAlert, Trash2, Webhook, X } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Eye, EyeOff, FileCode2, Hash, Lock, MoreHorizontal, Repeat, Scissors, SearchX, Send, ShieldAlert, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { queryClient } from "@/app/queryClient";
 import { ago, bytes } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -25,7 +27,7 @@ import { openContextMenu, refreshContextMenu, useContextMenu } from "@/ui/contex
 import { EmptyState } from "@/ui/empty-state";
 import { SearchInput } from "@/ui/input";
 import type { MenuEntry } from "@/ui/menu-types";
-import { Segmented } from "@/ui/segmented";
+import { FitSegmented, Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { SpinnerScan } from "@/ui/spinners";
 import { Tip } from "@/ui/tooltip";
@@ -38,17 +40,17 @@ import type { CaptureBody, CaptureDetail, CaptureHeader, CapturePage, CaptureQue
 export type StatusFilter = NonNullable<CaptureQuery["status"]>;
 export type Filter = { status: StatusFilter; q: string };
 
-const toneText: Record<Tone, string> = {
-  ok: "text-success",
-  redirect: "text-accent",
-  client: "text-warning",
-  server: "text-danger",
-  failed: "text-danger",
-  none: "text-fg-subtle",
+const tonePill: Record<Tone, string> = {
+  ok: "bg-live/12 text-live",
+  redirect: "bg-accent/12 text-accent",
+  client: "bg-warning/12 text-warning",
+  server: "bg-danger/12 text-danger",
+  failed: "bg-danger/12 text-danger",
+  none: "bg-tint/[0.06] text-fg-subtle",
 };
 const methodTone: Record<string, string> = {
   GET: "text-accent",
-  POST: "text-success",
+  POST: "text-live",
   PUT: "text-warning",
   PATCH: "text-warning",
   DELETE: "text-danger",
@@ -96,9 +98,11 @@ export function Captures({
   q,
   filter,
   onFilter,
+  settling = false,
   canEdit,
   canSend,
   curlBase,
+  above,
   empty,
   dropped = 0,
 }: {
@@ -106,18 +110,44 @@ export function Captures({
   q: UseInfiniteQueryResult<InfiniteData<CapturePage>>;
   filter: Filter;
   onFilter(f: Filter): void;
+  /** The typed filter has not reached the query yet. */
+  settling?: boolean;
   canEdit: boolean;
   canSend: boolean;
   curlBase: string;
+  /** Shown over the list, and covered by an open request in the narrow layout. */
+  above?: ReactNode;
+  /** Shown instead of the list and its filters while nothing is recorded. */
   empty: ReactNode;
   dropped?: number;
 }) {
-  const width = useSetting("ui.inspector.list_width");
+  const listWidth = useSetting("ui.inspector.list_width");
+  const splitAt = useSetting("ui.inspector.split_min_width");
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  // Measured before paint, so the first frame already has the right layout.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const read = () => setWidth(el.clientWidth);
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const split = width >= splitAt;
+  const reduce = useReduce();
+  const spring = useSpring("snappy");
+
   const list = useMemo(() => flatten(q.data?.pages), [q.data]);
   const [picked, setPicked] = useState<string | null>(null);
-  const [view, setView] = useState<"request" | "answer" | "compare">("request");
-  // Nothing picked (or it was deleted): the newest one.
-  const selected = list.find((s) => s.id === picked) ?? list[0] ?? null;
+  const [view, setView] = useState<View>("request");
+  const chosen = list.find((s) => s.id === picked) ?? null;
+  // Side by side, the newest shows until you pick one. In one column nothing opens by itself.
+  const selected = chosen ?? (split ? (list[0] ?? null) : null);
+  const pushed = !split && !!chosen;
+  const filtered = !!filter.status || !!filter.q || settling;
+  const at = selected ? list.indexOf(selected) : -1;
 
   const end = useRef<HTMLDivElement>(null);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = q;
@@ -129,130 +159,174 @@ export function Captures({
     return () => io.disconnect();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
-  const onKey = (e: KeyboardEvent) => {
+  const focusRow = (id: string) => document.getElementById(`capture-${id}`)?.focus();
+  const onKey = (e: KeyboardEvent, from: CaptureSummary) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
-    const i = selected ? list.indexOf(selected) : -1;
-    const next = list[Math.max(0, Math.min(list.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))];
-    if (next) {
-      setPicked(next.id);
-      document.getElementById(`capture-${next.id}`)?.focus();
-    }
+    const next = list[Math.max(0, Math.min(list.length - 1, list.indexOf(from) + (e.key === "ArrowDown" ? 1 : -1)))];
+    if (!next) return;
+    if (split) setPicked(next.id);
+    focusRow(next.id);
   };
+  const back = () => {
+    const id = picked;
+    setPicked(null);
+    // After the list is interactive again.
+    if (id) requestAnimationFrame(() => focusRow(id));
+  };
+  const detail = selected && (
+    <Detail key={selected.id} envId={envId} s={selected} list={list} view={view} onView={setView} canEdit={canEdit} canSend={canSend} curlBase={curlBase} onDeleted={() => setPicked(null)} />
+  );
+
+  const rows = q.isPending ? (
+    <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden" aria-busy aria-label="Loading recordings">
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <Skeleton key={i} className="h-12 w-full shrink-0" />
+      ))}
+    </div>
+  ) : q.isError ? (
+    <EmptyState icon={X} title="Couldn't load the recordings" body={q.error instanceof Error ? q.error.message : String(q.error)} action={<Button onClick={() => q.refetch()}>Try again</Button>} />
+  ) : !list.length ? (
+    <EmptyState
+      icon={SearchX}
+      title="No requests match"
+      body="Nothing recorded fits this filter."
+      action={
+        <Button size="sm" onClick={() => onFilter({ status: "", q: "" })}>
+          Clear filter
+        </Button>
+      }
+    />
+  ) : (
+    <div className="flex min-h-0 flex-1 gap-3">
+      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pt-0.5 [scrollbar-width:thin]" style={split ? { flex: `0 0 ${listWidth}px`, scrollbarGutter: "stable" } : undefined}>
+        <ul aria-label="Recorded requests" className="flex flex-col gap-0.5">
+          <AnimatePresence initial={false}>
+            {list.map((s) => (
+              <Row
+                key={s.id}
+                envId={envId}
+                s={s}
+                active={split && s.id === selected?.id}
+                opens={!split}
+                onPick={() => setPicked(s.id)}
+                onKey={(e) => onKey(e, s)}
+                menu={() =>
+                  captureMenu({
+                    envId,
+                    s,
+                    list,
+                    canEdit,
+                    canSend,
+                    curlBase,
+                    onCompare: () => {
+                      setPicked(s.id);
+                      setView("compare");
+                    },
+                    onDeleted: () => setPicked(null),
+                  })
+                }
+              />
+            ))}
+          </AnimatePresence>
+        </ul>
+        <div ref={end} className="grid h-9 place-items-center">
+          {isFetchingNextPage ? <SpinnerScan size={14} className="text-fg-subtle" /> : hasNextPage ? <Button size="xs" variant="ghost" onClick={() => fetchNextPage()}>Load more</Button> : null}
+        </div>
+      </div>
+      {split && detail}
+    </div>
+  );
 
   return (
-    <div className="flex min-h-0 flex-1 gap-3">
-      <div className="flex min-h-0 shrink-0 flex-col gap-2" style={{ width }}>
-        <div className="flex h-8 items-center gap-1.5">
-          <SearchInput className="min-w-0 flex-1" placeholder="Filter by path" value={filter.q} onChange={(v) => onFilter({ ...filter, q: v })} aria-label="Filter by path" />
-        </div>
-        <Segmented<StatusFilter>
-          aria-label="Status"
-          size="sm"
-          value={filter.status}
-          onChange={(status) => onFilter({ ...filter, status })}
-          items={[
-            { value: "", label: "All" },
-            { value: "2xx", label: "2xx" },
-            { value: "4xx", label: "4xx" },
-            { value: "5xx", label: "5xx" },
-            { value: "failed", label: "Failed", title: "Kild could not reach the service, the sender left early, or a replay loop was stopped" },
-          ]}
-        />
-        {/* Always one line high: the dropped count or the hint. */}
-        <div className="flex h-5 items-center gap-1 text-2xs text-fg-subtle">
-          {dropped > 0 ? (
-            <Tip content="Requests that reached the service but were not recorded: the recording queue (inspector.queue) or the project's data file (inspector.file.max_bytes) was full. Nothing was refused.">
-              <span className="inline-flex items-center gap-1 text-warning">
-                <ShieldAlert size={12} />
-                <span className="tabular">{dropped}</span> not recorded
-              </span>
-            </Tip>
-          ) : (
-            <span className="inline-flex items-center gap-1">
-              <Radio size={12} className="text-success" />
-              Live · right-click a request for its actions
-            </span>
-          )}
-        </div>
-        <div
-          className="min-h-0 flex-1 overflow-y-auto rounded-md [scrollbar-width:thin]"
-          style={{ scrollbarGutter: "stable" }}
-        >
-          {q.isPending ? (
-            <div className="flex flex-col gap-1" aria-busy aria-label="Loading recordings">
-              {[0, 1, 2, 3, 4, 5].map((i) => (
-                <Skeleton key={i} className="h-10 w-full" />
-              ))}
-            </div>
-          ) : q.isError ? (
-            <EmptyState icon={X} title="Couldn't load the recordings" body={q.error instanceof Error ? q.error.message : String(q.error)} action={<Button onClick={() => q.refetch()}>Try again</Button>} />
-          ) : !list.length ? (
-            empty
-          ) : (
-            <ul aria-label="Recorded requests" className="flex flex-col gap-0.5">
-              <AnimatePresence initial={false}>
-                {list.map((s) => (
-                  <Row
-                    key={s.id}
-                    envId={envId}
-                    s={s}
-                    active={s.id === selected?.id}
-                    onPick={() => setPicked(s.id)}
-                    onKey={onKey}
-                    menu={() =>
-                      captureMenu({
-                        envId,
-                        s,
-                        list,
-                        canEdit,
-                        canSend,
-                        curlBase,
-                        onCompare: () => {
-                          setPicked(s.id);
-                          setView("compare");
-                        },
-                        onDeleted: () => setPicked(null),
-                      })
-                    }
-                  />
-                ))}
-              </AnimatePresence>
-            </ul>
-          )}
-          <div ref={end} className="grid h-9 place-items-center">
-            {isFetchingNextPage ? <SpinnerScan size={14} className="text-fg-subtle" /> : hasNextPage ? <Button size="xs" variant="ghost" onClick={() => fetchNextPage()}>Load more</Button> : null}
-          </div>
-        </div>
-      </div>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col rounded-[14px] bg-surface-2 shadow-[0_0_0_1px_var(--color-line)]">
-        {selected ? (
-          <Detail
-            key={selected.id}
-            envId={envId}
-            s={selected}
-            list={list}
-            view={view}
-            onView={setView}
-            canEdit={canEdit}
-            canSend={canSend}
-            curlBase={curlBase}
-            onDeleted={() => setPicked(null)}
-          />
+    <div ref={box} className="relative flex min-h-0 flex-1 flex-col">
+      <motion.div
+        inert={pushed}
+        initial={false}
+        animate={{ opacity: pushed ? 0 : 1, x: pushed && !reduce ? -16 : 0 }}
+        transition={spring}
+        className="flex min-h-0 flex-1 flex-col gap-3"
+      >
+        {above}
+        {q.isSuccess && !list.length && !filtered ? (
+          empty
         ) : (
-          <EmptyState icon={Webhook} title="No request picked" body="Pick a request on the left to see it and its answer." />
+          <>
+            {!q.isError && (
+              <div className="flex shrink-0 items-center gap-2">
+                <SearchInput className="min-w-28 flex-1" placeholder="Filter by path" value={filter.q} onChange={(v) => onFilter({ ...filter, q: v })} aria-label="Filter by path" />
+                {/* As wide as its five segments; a pop-up select when the panel is too narrow for them. */}
+                <div className="min-w-0 flex-[0_1_15rem]">
+                  <FitSegmented<StatusFilter>
+                    aria-label="Status"
+                    value={filter.status}
+                    onChange={(status) => onFilter({ ...filter, status })}
+                    items={[
+                      { value: "", label: "All" },
+                      { value: "2xx", label: "2xx" },
+                      { value: "4xx", label: "4xx" },
+                      { value: "5xx", label: "5xx" },
+                      { value: "failed", label: "Failed", title: "Kild could not reach the service, the sender left early, or a replay loop was stopped" },
+                    ]}
+                  />
+                </div>
+              </div>
+            )}
+            {dropped > 0 && (
+              <Tip content="They reached the service but were not recorded: the recording queue (inspector.queue) or the project's data file (inspector.file.max_bytes) was full. Nothing was refused.">
+                <p className="k-rise flex shrink-0 items-center gap-1.5 self-start rounded-full bg-warning/12 px-2.5 py-1 text-2xs text-fg">
+                  <ShieldAlert size={12} className="text-warning" />
+                  <span className="tabular">{dropped}</span> not recorded
+                </p>
+              </Tip>
+            )}
+            {rows}
+          </>
         )}
-      </div>
+      </motion.div>
+      {/* One column (Android's list-detail, iOS navigation): the request covers the list, Back and Escape return to its row. */}
+      <AnimatePresence initial={false}>
+        {pushed && (
+          <motion.div
+            key="detail"
+            initial={{ opacity: 0, x: reduce ? 0 : 32 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: reduce ? 0 : 32, transition: { duration: 0.14 } }}
+            transition={spring}
+            className="absolute inset-0 flex min-h-0 flex-col gap-2"
+            onKeyDown={(e) => {
+              // Escape goes back one step; the panel closes on the next one.
+              if (e.key !== "Escape" || e.defaultPrevented || (e.target as HTMLElement).closest("input, textarea, [role=dialog]")) return;
+              e.preventDefault();
+              back();
+            }}
+          >
+            <div className="flex shrink-0 items-center gap-1">
+              <Button autoFocus size="sm" variant="ghost" icon={ChevronLeft} className="-ml-1.5" onClick={back}>
+                Requests
+              </Button>
+              <span className="flex-1" />
+              <IconButton label="Newer request" icon={ChevronUp} size="icon-sm" disabled={at <= 0} onClick={() => setPicked(list[at - 1]!.id)} />
+              <IconButton label="Older request" icon={ChevronDown} size="icon-sm" disabled={at < 0 || at >= list.length - 1} onClick={() => setPicked(list[at + 1]!.id)} />
+            </div>
+            {detail}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
 
-function Row({ envId, s, active, onPick, onKey, menu }: { envId: string; s: CaptureSummary; active: boolean; onPick(): void; onKey(e: KeyboardEvent): void; menu: () => MenuEntry[] }) {
+function StatusPill({ s, className }: { s: CaptureSummary; className?: string }) {
+  const tone = statusTone(s);
+  return <span className={cn("grid h-5 min-w-10 shrink-0 place-items-center rounded-[6px] px-1.5 font-mono text-[11px] font-semibold tabular", tonePill[tone], className)}>{statusLabel(s)}</span>;
+}
+
+function Row({ envId, s, active, opens, onPick, onKey, menu }: { envId: string; s: CaptureSummary; active: boolean; /** Picking it opens it over the list. */ opens: boolean; onPick(): void; onKey(e: KeyboardEvent): void; menu: () => MenuEntry[] }) {
   const fresh = useFresh(s.id);
   const reduce = useReduce();
   const spring = useSpring("bouncy");
   const onMenu = useContextMenu(menu);
-  const tone = statusTone(s);
   const path = rulePath(s.source);
   return (
     <motion.li
@@ -271,29 +345,38 @@ function Row({ envId, s, active, onPick, onKey, menu }: { envId: string; s: Capt
         onKeyDown={onKey}
         onPointerEnter={() => void queryClient.prefetchQuery({ queryKey: inspectorKey.detail(s.id, false), queryFn: () => inspectorApi.get(envId, s.id), staleTime: 60_000 }).catch(() => undefined)}
         className={cn(
-          "grid h-10 w-full grid-cols-[3.25rem_1fr_auto] items-center gap-x-2 rounded-md px-2 text-left outline-none",
+          "group flex h-12 w-full items-center gap-2.5 rounded-md px-2 text-left outline-none",
           "transition-[background-color,box-shadow] duration-[calc(500ms*var(--k-dur,1))] ease-out focus-visible:ring-2 focus-visible:ring-accent/60",
           active ? "bg-accent/[0.1]" : "hover:bg-tint/[0.04]",
           fresh && !active && "bg-accent/[0.06] shadow-[inset_2px_0_0_var(--color-accent)]",
         )}
       >
-        <span className={cn("font-mono text-[11px] font-semibold", methodTone[s.method] ?? "text-fg-muted")}>{s.method}</span>
-        <span className="flex min-w-0 flex-col">
-          <span className="flex min-w-0 items-center gap-1">
-            {s.replay && <Repeat size={11} className="shrink-0 text-accent" aria-label="Replay" />}
-            {s.truncated && <Scissors size={11} className="shrink-0 text-warning" aria-label="Body cut" />}
+        <StatusPill s={s} />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs">
+            <span className={cn("shrink-0 text-[11px] font-semibold", methodTone[s.method] ?? "text-fg-muted")}>{s.method}</span>
             <Tip content={path ? `Recorded by the rule ${path}` : s.target ? `Sent to ${s.target}` : s.path} disabled={!path && !s.target}>
-              <span className="truncate font-mono text-xs text-fg">{s.path}</span>
+              <span className="truncate text-fg">{s.path}</span>
             </Tip>
           </span>
-          <span className="text-2xs text-fg-subtle tabular">
-            {bytes(s.requestBytes)} · {s.durationMs} ms
+          <span className="flex min-w-0 items-center gap-1.5 text-2xs text-fg-subtle tabular">
+            <span className="shrink-0">
+              {bytes(s.requestBytes)} · {s.durationMs} ms
+            </span>
+            {s.replay && (
+              <span className="flex shrink-0 items-center gap-0.5 text-accent">
+                <Repeat size={10} aria-hidden /> Replay
+              </span>
+            )}
+            {s.truncated && (
+              <span className="flex shrink-0 items-center gap-0.5 text-warning">
+                <Scissors size={10} aria-hidden /> Body cut
+              </span>
+            )}
           </span>
         </span>
-        <span className="flex flex-col items-end">
-          <span className={cn("font-mono text-xs font-medium tabular", toneText[tone])}>{statusLabel(s)}</span>
-          <span className="w-[7ch] text-right text-2xs text-fg-subtle tabular">{ago(s.at)}</span>
-        </span>
+        <span className="min-w-[7ch] shrink-0 text-right text-2xs text-fg-subtle tabular">{ago(s.at)}</span>
+        {opens && <ChevronRight size={14} aria-hidden className="-ml-1 shrink-0 text-fg-faint transition-transform duration-[calc(160ms*var(--k-dur,1))] ease-out group-hover:translate-x-0.5" />}
       </button>
     </motion.li>
   );
@@ -330,16 +413,22 @@ function Detail({
   const more = (e: { clientX: number; clientY: number }) =>
     openContextMenu(e, () => captureMenu({ envId, s, list, canEdit, canSend, curlBase, onCompare: () => onView("compare"), onDeleted }));
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
-        <span className={cn("font-mono text-xs font-semibold", methodTone[s.method] ?? "text-fg-muted")}>{s.method}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-sm text-fg" title={s.path}>
-          {s.path}
-        </span>
-        <span className={cn("font-mono text-xs font-medium tabular", toneText[statusTone(s)])}>{statusLabel(s)}</span>
-        <span className="text-2xs text-fg-subtle tabular">{new Date(s.at).toLocaleTimeString()}</span>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col rounded-[14px] bg-surface-2 shadow-[0_0_0_1px_var(--color-line)]">
+      <div className="flex items-center gap-2.5 px-3 pt-3">
+        <StatusPill s={s} />
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-baseline gap-1.5 font-mono">
+            <span className={cn("shrink-0 text-xs font-semibold", methodTone[s.method] ?? "text-fg-muted")}>{s.method}</span>
+            <span className="truncate text-[13px] text-fg" title={s.path}>
+              {s.path}
+            </span>
+          </div>
+          <div className="truncate text-2xs text-fg-subtle tabular">
+            {new Date(s.at).toLocaleTimeString()} · {s.durationMs} ms · {bytes(s.requestBytes)}
+          </div>
+        </div>
       </div>
-      <div className="flex h-11 items-center gap-1.5 px-3">
+      <div className="flex h-11 items-center gap-1 px-3">
         <Tip content={!canSend ? "Replaying needs Deploy on this environment" : d && !d.replayable ? d.notReplayable : "Send it again to the same service: signatures and credentials are left out"}>
           <span>
             <Button size="sm" variant="primary" icon={Repeat} disabled={!canSend || (!!d && !d.replayable)} onClick={() => openReplay({ envId, capture: s, pick: "same", canEdit })}>
@@ -357,7 +446,7 @@ function Detail({
         )}
         <IconButton label="More actions" icon={MoreHorizontal} size="icon-sm" onClick={(e) => more(e)} />
       </div>
-      <div className="flex h-9 items-center px-3">
+      <div className="flex h-10 items-center border-b border-line px-3 pb-2">
         <Segmented<View>
           aria-label="Show"
           size="sm"
@@ -370,7 +459,7 @@ function Detail({
           ]}
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 [scrollbar-width:thin]" style={{ scrollbarGutter: "stable" }}>
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-2 pb-4 [scrollbar-width:thin]" style={{ scrollbarGutter: "stable" }}>
         {q.isPending ? (
           <div className="flex flex-col gap-2 pt-1" aria-busy aria-label="Loading the recording">
             <Skeleton className="h-4 w-1/2" />
@@ -440,7 +529,7 @@ function Body({ d, view }: { d: CaptureDetail; view: "request" | "answer" }) {
           <ul className="flex flex-col gap-1 text-xs">
             {d.forwards.map((f) => (
               <li key={f.target} className="flex items-center gap-2 rounded-md bg-surface-3 px-2.5 py-1.5">
-                <span className={cn("size-1.5 shrink-0 rounded-full", f.state === "done" ? "bg-success" : f.state === "failed" ? "bg-danger" : "bg-warning")} />
+                <span className={cn("size-1.5 shrink-0 rounded-full", f.state === "done" ? "bg-live" : f.state === "failed" ? "bg-danger" : "bg-warning")} />
                 <span className="min-w-0 flex-1 truncate font-mono">{f.target}</span>
                 <span className="text-fg-subtle tabular">
                   {f.state === "pending" && f.nextAt ? `try ${f.attempts + 1} ${ago(f.nextAt).replace(" ago", "")}` : f.status ? f.status : f.state}
@@ -585,7 +674,7 @@ function BodyView({ b, streamed }: { b: CaptureBody; streamed: boolean }) {
           ))}
         </div>
       ) : (
-        <pre className="max-h-[480px] min-h-16 overflow-auto rounded-md bg-surface-3 p-3 font-mono text-[11px] leading-[1.55] whitespace-pre-wrap break-all text-fg [scrollbar-width:thin]">
+        <pre className="min-h-16 rounded-md bg-surface-3 p-3 font-mono text-[11px] leading-[1.55] whitespace-pre-wrap break-all text-fg [scrollbar-width:thin]">
           {shown}
           {shown.length < text.length && <span className="text-fg-subtle">{`\n… ${text.length - shown.length} more characters (ui.inspector.body_max_chars). Copy body copies all of them.`}</span>}
         </pre>
@@ -614,7 +703,7 @@ function Compare({ envId, older, newer }: { envId: string; older: CaptureSummary
       </p>
       <pre className="overflow-auto rounded-md bg-surface-3 py-2 font-mono text-[11px] leading-[1.55] [scrollbar-width:thin]">
         {rows.map((r, i) => (
-          <div key={i} className={cn("px-3 whitespace-pre-wrap break-all", r.type === "added" ? "bg-success/12 text-fg" : r.type === "removed" ? "bg-danger/12 text-fg" : "text-fg-muted")}>
+          <div key={i} className={cn("px-3 whitespace-pre-wrap break-all", r.type === "added" ? "bg-live/12 text-fg" : r.type === "removed" ? "bg-danger/12 text-fg" : "text-fg-muted")}>
             <span className="mr-2 inline-block w-2 text-fg-subtle select-none">{r.type === "added" ? "+" : r.type === "removed" ? "-" : " "}</span>
             {r.text}
           </div>

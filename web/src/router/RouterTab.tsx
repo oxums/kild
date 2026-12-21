@@ -34,7 +34,6 @@ import { MaintenanceCard } from "./MaintenanceCard";
 import { PagesEditor } from "./PagesEditor";
 import { RuleEditor } from "./RuleEditor";
 import { FirewallSection } from "./FirewallSection";
-import { WafCard } from "./WafCard";
 import { TryPanel } from "./TryPanel";
 import { SettingLink, SettingText } from "@/settings/SettingLink";
 
@@ -161,7 +160,7 @@ export function RouterTab({ envId, resource }: { envId: string; resource: Resour
         onAdd={(rs) => rs.forEach((r, k) => add(r, k))}
         bodyLimit={typeof resource.config?.maxBodyBytes === "number" ? resource.config.maxBodyBytes : undefined}
         onBodyLimit={(n) => void stage(envId, resource.id, { config: { ...resource.config, maxBodyBytes: n } }, "request size limit")}
-        extra={resource.kind === "service" && <WafCard envId={envId} resource={resource} />}
+        waf={resource.kind === "service"}
       />
 
       <TryPanel resourceId={resource.id} rules={draft} onResult={setCheck} />

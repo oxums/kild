@@ -178,7 +178,7 @@ function FitBox() {
             <motion.ul key="res" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring} className="flex flex-col gap-1.5 text-[13px]">
               {(res.nodes ?? []).map((f) => (
                 <li key={f.nodeId} className="flex items-start gap-2">
-                  {f.fits ? <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-success" /> : <XCircle size={15} className="mt-0.5 shrink-0 text-danger" />}
+                  {f.fits ? <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-live" /> : <XCircle size={15} className="mt-0.5 shrink-0 text-danger" />}
                   <span className="flex flex-col">
                     <span className="text-fg">
                       {f.name}: {f.fits ? "fits" : "does not fit"}
@@ -201,7 +201,7 @@ function FitBox() {
 }
 
 const catLabel: Record<string, string> = { volumes: "Volumes", registry: "Registry", build_cache: "Build caches", telemetry: "Telemetry", other: "Other" };
-const catClass: Record<string, string> = { volumes: "bg-accent", registry: "bg-building", build_cache: "bg-warning", telemetry: "bg-success", other: "bg-tint/30" };
+const catClass: Record<string, string> = { volumes: "bg-accent", registry: "bg-building", build_cache: "bg-warning", telemetry: "bg-live", other: "bg-tint/30" };
 
 function ForecastCard() {
   const q = useQuery({ queryKey: insightKey.forecast, queryFn: insightApi.forecast, retry: false });

@@ -3,16 +3,18 @@
 // Each adds ordinary router rules to the draft (one mechanism, staged and
 // tried like any rule), after Vercel's firewall templates and Cloudflare's
 // custom rules builder. Country presets need a GeoIP database: without one
-// the card says where to get it. Every card has a context menu with its
-// actions; each is also a button.
+// the card says where to get it. The managed rules live in the WAF tab, one
+// row away. Every card has a context menu with its actions; each is also a
+// button.
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Bot, Braces, ChevronDown, Earth, Globe2, Network, Plus, Scale } from "lucide-react";
+import { Bot, Braces, ChevronDown, ChevronRight, Earth, Globe2, Network, Plus, Scale, Shield } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { copy } from "@/panel/ops";
+import { getPanel } from "@/panel/panel-store";
 import { Button } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import { Input } from "@/ui/input";
@@ -33,7 +35,7 @@ export function FirewallSection({
   onAdd,
   bodyLimit,
   onBodyLimit,
-  extra,
+  waf,
 }: {
   projectId?: string;
   rules: Rule[];
@@ -41,8 +43,8 @@ export function FirewallSection({
   /** The service's own limit (config.maxBodyBytes); undefined: the setting. */
   bodyLimit?: number | null;
   onBodyLimit?(bytes: number | null): void;
-  /** Full-width cards after the presets: the managed rules (WafCard, D217). */
-  extra?: ReactNode;
+  /** The service has a WAF tab (managed rules, D217): a row opens it. */
+  waf?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const spring = useSpring("snappy");
@@ -65,7 +67,7 @@ export function FirewallSection({
         className="flex cursor-pointer items-center gap-2 self-start rounded-sm text-sm font-semibold k-ring"
       >
         <span id="firewall-h">Firewall</span>
-        <span className="text-xs font-normal text-fg-subtle">countries, addresses, bots, request size{extra ? ", managed rules" : ""}</span>
+        <span className="text-xs font-normal text-fg-subtle">countries, addresses, bots, request size</span>
         <ChevronDown size={14} className={cn("text-fg-muted transition-transform duration-200", open && "rotate-180")} aria-hidden />
       </button>
       <AnimatePresence initial={false}>
@@ -130,7 +132,20 @@ export function FirewallSection({
                   )}
                 </div>
               </Preset>
-              {extra && <div className="sm:col-span-2">{extra}</div>}
+              {waf && (
+                <button
+                  type="button"
+                  onClick={() => getPanel()?.setTab("waf")}
+                  className="group flex items-center gap-2 rounded-[12px] bg-surface-2 px-3 py-2.5 text-left shadow-[0_0_0_1px_var(--color-line)] transition-[background-color,scale] duration-[calc(160ms*var(--k-dur,1))] ease-out hover:bg-surface-3 active:scale-[0.99] k-ring sm:col-span-2"
+                >
+                  <Shield size={15} className="shrink-0 text-fg-muted" aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] font-medium">Managed rules</span>
+                    <span className="block text-2xs text-fg-subtle">SQL injection, cross-site scripting and other known attacks: Settings › WAF.</span>
+                  </span>
+                  <ChevronRight size={14} className="shrink-0 text-fg-subtle transition-transform duration-[calc(160ms*var(--k-dur,1))] ease-out group-hover:translate-x-0.5" aria-hidden />
+                </button>
+              )}
             </div>
           </motion.div>
         )}

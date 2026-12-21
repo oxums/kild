@@ -1,6 +1,7 @@
 // The web application firewall's pure helpers (D217): reading its matches out
 // of HTTP log lines, the exclusion scopes "Add exclusion…" offers, and the
-// words the WAF card shows for each paranoia level.
+// words the WAF tab shows for each paranoia level.
+import type { WafPolicy, WafView } from "./wafApi";
 
 /** A firewall match read from an HTTP access line (core/telemetry accessLine). */
 export interface WafHit {
@@ -53,6 +54,16 @@ export const PARANOIA: Record<number, string> = {
   4: "Everything: many false alarms, at your own risk.",
 };
 
+/** What runs with this policy (core/waf Effective): its own fields, the settings where it says nothing. */
+export function effectiveWaf(v: Pick<WafView, "flag" | "inherited" | "inheritedOn">, p: WafPolicy = {}) {
+  return {
+    on: v.flag && (p.enabled ?? v.inheritedOn),
+    mode: p.mode || v.inherited.mode,
+    paranoia: p.paranoia || v.inherited.paranoia,
+    threshold: p.threshold || v.inherited.threshold,
+  };
+}
+
 export interface WafCounts {
   blocked: number;
   detected: number;
@@ -60,7 +71,7 @@ export interface WafCounts {
   rules: { id: number; n: number; path: string; detect: boolean }[];
 }
 
-/** Counts firewall matches in log lines (the card's "last N days"). */
+/** Counts firewall matches in log lines (the tab's "last N days"). */
 export function countHits(texts: string[]): WafCounts {
   let blocked = 0;
   let detected = 0;

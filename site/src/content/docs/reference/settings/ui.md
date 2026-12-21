@@ -491,6 +491,20 @@ Height of one span row in the trace waterfall.
 
 ## ui.access
 
+### `ui.access.defaults_rows`
+
+**Default policies shown** · _advanced, visible to the dashboard_
+
+How many workspaces and projects Settings › Service access lists before Show all. Longer lists also get a filter field.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `12` |
+| Range | 3 – 500 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_ACCESS_DEFAULTS_ROWS` |
+
 ### `ui.access.session_presets`
 
 **Sign-in lengths** · _advanced, visible to the dashboard_
@@ -5123,7 +5137,7 @@ How long the Webhooks tab waits after you stop typing in the path filter before 
 
 **Webhook list width** · _advanced, visible to the dashboard_
 
-Width of the list of recorded requests on the left of the Webhooks tab; the request and its answer fill the rest.
+Width of the list of recorded requests when it sits beside the request and its answer (ui.inspector.split_min_width).
 
 | | |
 |---|---|
@@ -5162,6 +5176,21 @@ How many recorded requests the Webhooks tab loads at a time; scrolling to the en
 | Range | 10 – 200 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_INSPECTOR_PAGE_SIZE` |
+
+### `ui.inspector.split_min_width`
+
+**Webhook side-by-side width** · _advanced, visible to the dashboard_
+
+From this much room the Webhooks tab and the capture URLs page show the list and the picked request side by side; with less, a request opens over the list and Back returns to it.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `720` |
+| Unit | px |
+| Range | 480 – 2000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_INSPECTOR_SPLIT_MIN_WIDTH` |
 
 ## ui.kv
 
@@ -7138,7 +7167,7 @@ The path or URL the Try a request box starts with.
 
 **Firewall match window** · _visible to the dashboard_
 
-How many days back the Router tab's firewall card counts and lists what the firewall blocked or would have blocked.
+How many days back a service's WAF tab counts and lists what the firewall blocked or would have blocked.
 
 | | |
 |---|---|
@@ -7153,7 +7182,7 @@ How many days back the Router tab's firewall card counts and lists what the fire
 
 **Firewall matches listed** · _advanced, visible to the dashboard_
 
-How many recent firewall matches the Router tab reads from the HTTP logs.
+How many recent firewall matches the WAF tab reads from the HTTP logs.
 
 | | |
 |---|---|

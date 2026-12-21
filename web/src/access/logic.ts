@@ -1,7 +1,7 @@
 // Pure helpers for the Access tab and share links (D199): countdowns that keep
 // their width, lifetimes inside share.max_lifetime, and policy edits that
 // mirror core/access/policy.go Validate so mistakes show before staging.
-import type { AccessPolicy, AccessReady } from "@/gen/api/types.gen";
+import type { AccessDefaultScope, AccessPolicy, AccessReady, AccessView, ProjectDflt } from "@/gen/api/types.gen";
 
 // ---- time ----
 
@@ -165,6 +165,81 @@ export function summary(p: AccessPolicy | undefined): string {
   if (!p?.protected) return "Public";
   const on = methodsOn(p).map((k) => METHOD_LABEL[k]);
   return on.length ? `Protected · ${on.join(", ")}` : "Protected · no way in yet";
+}
+
+// ---- defaults (D313): the nearest scope that sets one decides ----
+
+/** A scope a default is set at; the instance's id is "". */
+export type ScopeAt = Pick<AccessDefaultScope, "kind" | "id">;
+
+/** As ?scope= in Settings, and as a row's key: "instance", "workspace:<id>". */
+export const scopeText = (s: ScopeAt) => (s.id ? `${s.kind}:${s.id}` : s.kind);
+
+/** In a sentence: "this instance", "the Acme workspace". */
+export const scopeName = (s: ScopeAt & { name: string }) => (s.kind === "instance" ? "this instance" : `the ${s.name} ${s.kind}`);
+
+/** Top down: the instance, then each workspace followed by its projects, by name. */
+export function scopeTree(scopes: readonly AccessDefaultScope[]): AccessDefaultScope[] {
+  const byName = (a: AccessDefaultScope, b: AccessDefaultScope) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+  const projects = scopes.filter((s) => s.kind === "project").sort(byName);
+  const workspaces = scopes.filter((s) => s.kind === "workspace").sort(byName);
+  const listed = new Set(workspaces.map((w) => w.id));
+  return [
+    ...scopes.filter((s) => s.kind === "instance"),
+    ...workspaces.flatMap((w) => [w, ...projects.filter((p) => p.workspaceId === w.id)]),
+    ...projects.filter((p) => !listed.has(p.workspaceId ?? "")), // a token's own project, alone
+  ];
+}
+
+/** The scopes above one that set a default, nearest first, as far as one that applies everywhere. */
+export function above(s: AccessDefaultScope, all: readonly AccessDefaultScope[]): AccessDefaultScope[] {
+  const up = [s.kind === "project" ? all.find((x) => x.kind === "workspace" && x.id === s.workspaceId) : undefined, s.kind === "instance" ? undefined : all.find((x) => x.kind === "instance")];
+  const out: AccessDefaultScope[] = [];
+  for (const x of up) {
+    if (!x?.set || (x.previewsOnly && out.length)) continue; // previews are the nearer one's already
+    out.push(x);
+    if (!x.previewsOnly) break;
+  }
+  return out;
+}
+
+/** One line for a scope's row: its own default, or what it follows from above. */
+export function defaultLine(s: AccessDefaultScope, all: readonly AccessDefaultScope[]): string {
+  if (s.set) return `${s.default ? summary(s.default.policy) : "Set by its admins"}${s.previewsOnly ? " · PR previews only" : ""}`;
+  const up = above(s, all);
+  if (!up.length) return s.kind === "instance" ? "None: services without their own policy are public" : "None set here or above: public";
+  const names = up.map((x) => `${scopeName(x)}${x.previewsOnly ? " in PR previews" : up.length > 1 ? " elsewhere" : ""}`);
+  return `Follows ${names.join(", ")}${up.at(-1)!.previewsOnly ? ", public elsewhere" : ""}`;
+}
+
+/** Whether the default that decides here protects: true, false, or undefined when it can't be told (set by someone else). */
+function protects(chain: readonly (ProjectDflt | "unknown" | null | undefined)[], preview: boolean): boolean | undefined {
+  for (const d of chain) {
+    if (d === "unknown") return undefined;
+    if (d && (!d.previewsOnly || preview)) return d.policy.protected;
+  }
+  return false;
+}
+
+/**
+ * What a new default (null: none) does to the services that follow it, as the
+ * server judges it: "opens" makes protected ones public, "protects" makes
+ * production ask. Where what is above can't be seen, a change that may do
+ * either counts.
+ */
+export function changeEffect(s: AccessDefaultScope, next: ProjectDflt | null, all: readonly AccessDefaultScope[]): "opens" | "protects" | null {
+  const up = above({ ...s, set: false }, all).map((x) => x.default ?? ("unknown" as const));
+  const was = (preview: boolean) => protects([s.default, ...up], preview);
+  const now = (preview: boolean) => protects([next, ...up], preview);
+  if ([false, true].some((p) => was(p) !== false && now(p) === false)) return "opens";
+  return was(false) !== true && now(false) === true ? "protects" : null;
+}
+
+/** What a service's Access tab says about the default: which it follows, or would. */
+export function defaultNote(v: Partial<Pick<AccessView, "default" | "defaultFrom">>, own: boolean): string {
+  if (!v.default || !v.defaultFrom) return own ? "No default is set above it." : "No default is set, so services without their own policy are public.";
+  const from = scopeName(v.defaultFrom);
+  return own ? `Has its own policy, so the default of ${from} doesn't apply.` : `Follows the default of ${from}: ${summary(v.default.policy)}.`;
 }
 
 /** A comparable form: empty lists and off methods dropped, keys sorted. */

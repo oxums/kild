@@ -47,12 +47,19 @@ kild access set web --add-ip 203.0.113.0/24 --add-bypass /healthz,/webhooks/*
 kild access edit web                                # the policy as YAML in your editor
 kild access web --json | jq .policy > policy.json   # the same shape as config.access
 kild access apply -f policy.json web                # replaces the whole policy
-kild access reset web                               # follow the project default again
+kild access reset web                               # follow the default again
 ```
 
 Lists take `--add-*` and `--remove-*`; allowing someone on a way in (`--allow kild=@example.com`) turns it on. Turning protection off, allowing `*` emails, single sign-on with no allow list, a `/0` address or a `/*` bypass asks first; scripts pass `--yes`. A file with an unknown field is refused, so a typo can't drop a way in.
 
-**Project default.** In the project's settings, a default policy applies to every service that sets none. Mark it **Previews only** to protect pull request previews (every preview needs a Kild login) while production stays as it is.
+**Defaults.** A default policy applies to every service that sets none of its own. Set one for a project, a workspace or the whole instance in **Settings › Service access** (each needs manage rights there; the instance's needs an admin). The nearest one applies: the project's, else its workspace's, else the instance's.
+
+- Mark a default **PR previews only** to protect pull request previews (every preview needs a Kild login) while production stays as it is. Outside previews it does not count, so the next scope up decides there.
+- A default can also be **Public**: services there stay open even where the workspace or the instance protects them.
+- A service's **Access** tab says which default it follows, and its badge opens that default. Changing anything in the tab gives the service its own policy; **Follow the default** in the context menu drops it again.
+- A change that would protect every service below, or make protected ones public, asks first (through the API: 428 until you add `confirm=true`).
+
+If Kild's database can't be read while routes are built, services keep the policy they had. With none known yet (just after a start, or right after a change), visitors are refused instead of let in, except on services public by their own policy; Kild tries again after `access.read_retry_interval` (2 s).
 
 ## What the visitor sees
 
@@ -104,4 +111,4 @@ Share links open web ports. Links to TCP ports are not available yet.
 
 ## API
 
-Everything above is in the API, under the tags **Access** and **Share links**: `GET /v1/resources/{id}/access`, `PUT /v1/resources/{id}/access/password`, `POST /v1/resources/{id}/access/tokens`, `POST /v1/services/{id}/access/sign-out-all`, `PUT /v1/projects/{id}/access-default`, `POST /v1/resources/{id}/shares`, `GET /v1/environments/{id}/shares`, `POST /v1/shares/{id}/extend` and `DELETE /v1/shares/{id}`. Changes arrive on the live socket as `access.updated` and `share.updated` on the environment's topic.
+Everything above is in the API, under the tags **Access** and **Share links**: `GET /v1/resources/{id}/access`, `PUT /v1/resources/{id}/access/password`, `POST /v1/resources/{id}/access/tokens`, `POST /v1/services/{id}/access/sign-out-all`, `PUT /v1/projects/{id}/access-default` (also under `/v1/workspaces/{id}` and `/v1/instance`), `GET /v1/access-defaults` (every default you can see), `POST /v1/resources/{id}/shares`, `GET /v1/environments/{id}/shares`, `POST /v1/shares/{id}/extend` and `DELETE /v1/shares/{id}`. Changes arrive on the live socket as `access.updated` and `share.updated` on the environment's topic, and as `access.default.updated` on the instance's, workspace's or project's.

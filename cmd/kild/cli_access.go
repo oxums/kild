@@ -34,7 +34,11 @@ type cliAccess struct {
 	Default     *struct {
 		Policy       cliPolicy `json:"policy"`
 		PreviewsOnly bool      `json:"previewsOnly"`
-	} `json:"default"`
+	} `json:"default"` // the one that applies here, wherever it was set
+	DefaultFrom *struct {
+		Kind string `json:"kind"`
+		Name string `json:"name"`
+	} `json:"defaultFrom"`
 	Status *struct {
 		HasPassword   bool             `json:"hasPassword"`
 		PasswordSetAt *time.Time       `json:"passwordSetAt"`
@@ -52,6 +56,18 @@ type cliAccess struct {
 	SignIn  string   `json:"signIn"`
 	CanEdit bool     `json:"canEdit"`
 	Suggest []string `json:"suggest"`
+}
+
+// followed names the default the service follows ("the shop project's default").
+func (a cliAccess) followed() string {
+	switch f := a.DefaultFrom; {
+	case f == nil:
+		return "the default" // none is set, or the server is older than defaultFrom
+	case f.Kind == "instance":
+		return "the instance's default"
+	default:
+		return "the " + f.Name + " " + f.Kind + "'s default"
+	}
 }
 
 func allowText(m *cliAllow, anyone string) string {
@@ -96,7 +112,7 @@ func printServiceAccess(a cliAccess, svc string) {
 	p := a.Policy
 	from := "its own policy"
 	if a.FromDefault {
-		from = "the project default"
+		from = a.followed()
 	}
 	if !p.Protected {
 		what := "public: anyone can open it"
@@ -196,9 +212,9 @@ func init() {
 	accessCmd := &cobra.Command{
 		Use:   "access [service]",
 		Short: "Who may open a service: its policy, password, machine tokens and sign-out",
-		Long: "Shows the access policy that applies (the service's own, else the project default), whether a password is set, its machine tokens " +
+		Long: "Shows the access policy that applies (the service's own, else the default of its project, workspace or the instance), whether a password is set, its machine tokens " +
 			"and what the instance still lacks for it, with the fix. Change the policy with set (flags), edit (your editor), apply -f (a file) " +
-			"or reset (follow the project default): each applies like the dashboard's Access tab, or only stages with --stage.",
+			"or reset (follow the default): each applies like the dashboard's Access tab, or only stages with --stage.",
 		Example: `  kild access web
   kild access set web --protect --add-method kild --add-bypass /healthz
   kild access edit web

@@ -1,5 +1,5 @@
 // The body of an access policy, shared by a service's Access tab and the
-// project default: ways in as cards that combine (Cloudflare Access login
+// defaults in Settings: ways in as cards that combine (Cloudflare Access login
 // methods, Vercel's protection methods), then scope (domains, paths) and
 // bypass paths with suggestion chips, then the session length. Method and
 // scope stay separate, as Vercel keeps "how" apart from "what". A way in this

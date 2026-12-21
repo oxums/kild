@@ -73,14 +73,14 @@ The **Firewall** section of the Router tab adds ordinary rules for you:
 
 ## Web application firewall
 
-The **Managed rules** card in the Firewall section runs the [OWASP Core Rule Set](https://coreruleset.org) (bundled with Kild, no download) in front of the service: SQL injection, cross-site scripting, path traversal, command injection, protocol abuse and scanners. It runs inside `n/caddy`, which sees request bodies; the other routers cannot, so staging it for a service they serve is refused and names `n/caddy`.
+**Settings › WAF** in the service panel runs the [OWASP Core Rule Set](https://coreruleset.org) (bundled with Kild, no download) in front of the service: SQL injection, cross-site scripting, path traversal, command injection, protocol abuse and scanners. It runs inside `n/caddy`, which sees request bodies; the other routers cannot, so staging it for a service they serve is refused and names `n/caddy`.
 
 <Steps>
 
 1. Turn it on. It starts in **Detect only**: nothing is blocked, and every request it would have blocked is logged.
-2. Use the service for a few days. The card counts what was blocked and what would have been, by rule.
-3. For each false alarm, pick **Exclude…** on the card, or right-click the request in the HTTP logs and pick **Add exclusion…**. Choose this path, its folder, or every path. The exclusion is staged with your other changes.
-4. Switch to **Block** once the card stays quiet.
+2. Use the service for a few days. The tab counts what was blocked and what would have been, and lists the rules that matched most.
+3. For each false alarm, pick **Exclude…** next to the rule, or right-click the request in the HTTP logs and pick **Add exclusion…**. Choose this path, its folder, or every path. The exclusion is staged with your other changes.
+4. Switch to **Block** once the tab stays quiet.
 
 </Steps>
 

@@ -32,7 +32,7 @@ const (
 )
 
 // Policy is a service's access policy: config.access, staged like any
-// config. Absent: the project default (if any), else public.
+// config. Absent: the nearest default (project, workspace, instance), else public.
 type Policy struct {
 	Protected bool     `json:"protected" doc:"false: anyone can open the service (the other fields are kept but unused)."`
 	Methods   Methods  `json:"methods"`
@@ -245,6 +245,9 @@ var (
 	SetIdentityLifetime = config.NewDuration("access.identity.lifetime", 5*time.Minute,
 		config.Desc("Identity token lifetime", "How long the X-Kild-Identity token the service receives is valid (it is minted per request)."),
 		config.UnitOf("ms"), config.Range(10_000, 3_600_000), scopes, config.IsAdvanced(), config.GroupOf("Access"))
+	SetReadRetry = config.NewDuration("access.read_retry_interval", 2*time.Second,
+		config.Desc("Retry after a failed policy read", "When Kild's database can't be read while routes are built, protected services keep their last policy (or refuse visitors if there is none yet), and the routes are built again after this long."),
+		config.UnitOf("ms"), config.Range(1000, 600_000), config.In(config.ScopeInstance), config.IsAdvanced(), config.GroupOf("Access"))
 	SetMaxTokens = config.NewInt("access.tokens.max_per_service", 20,
 		config.Desc("Machine tokens per service", "How many machine tokens one service may have."),
 		config.Range(1, 1000), scopes, config.IsAdvanced(), config.GroupOf("Access"))

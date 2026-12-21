@@ -649,6 +649,8 @@ export interface JsonSchema {
     placeholder?: string;
     help?: string;
     advanced?: boolean;
+    /** Not drawn in the form and not validated: its value has its own editor (the WAF and Webhooks tabs) or none. Kept on save. */
+    hidden?: boolean;
     unit?: string;
     /** Slider snapping (multipleOf wins). */
     snap?: number;

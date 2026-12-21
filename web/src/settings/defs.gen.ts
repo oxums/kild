@@ -3,6 +3,7 @@
 import type { SettingDef } from "./types";
 
 export interface SettingValues {
+  "ui.access.defaults_rows": number;
   "ui.access.session_presets": string;
   "ui.activity.page_size": number;
   "ui.add.compose_max_services": number;
@@ -338,6 +339,7 @@ export interface SettingValues {
   "ui.inspector.list_width": number;
   "ui.inspector.new_highlight": number;
   "ui.inspector.page_size": number;
+  "ui.inspector.split_min_width": number;
   "ui.kv.editor_max_bytes": number;
   "ui.kv.expire_presets": string;
   "ui.kv.expiry_soon": number;
@@ -622,6 +624,21 @@ export interface SettingValues {
 export type SettingKey = keyof SettingValues;
 
 export const settingDefs: readonly SettingDef[] = [
+  {
+    "key": "ui.access.defaults_rows",
+    "kind": "int",
+    "default": 12,
+    "title": "Default policies shown",
+    "description": "How many workspaces and projects Settings › Service access lists before Show all. Longer lists also get a filter field.",
+    "group": "ui.access",
+    "scopes": [
+      "user"
+    ],
+    "min": 3,
+    "max": 500,
+    "client": true,
+    "advanced": true
+  },
   {
     "key": "ui.access.session_presets",
     "kind": "string",
@@ -5511,7 +5528,7 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "int",
     "default": 320,
     "title": "Webhook list width",
-    "description": "Width of the list of recorded requests on the left of the Webhooks tab; the request and its answer fill the rest.",
+    "description": "Width of the list of recorded requests when it sits beside the request and its answer (ui.inspector.split_min_width).",
     "group": "ui.inspector",
     "scopes": [
       "user"
@@ -5552,6 +5569,22 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 10,
     "max": 200,
     "client": true
+  },
+  {
+    "key": "ui.inspector.split_min_width",
+    "kind": "int",
+    "default": 720,
+    "title": "Webhook side-by-side width",
+    "description": "From this much room the Webhooks tab and the capture URLs page show the list and the picked request side by side; with less, a request opens over the list and Back returns to it.",
+    "group": "ui.inspector",
+    "scopes": [
+      "user"
+    ],
+    "min": 480,
+    "max": 2000,
+    "unit": "px",
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.kv.editor_max_bytes",
@@ -7677,7 +7710,7 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "int",
     "default": 7,
     "title": "Firewall match window",
-    "description": "How many days back the Router tab's firewall card counts and lists what the firewall blocked or would have blocked.",
+    "description": "How many days back a service's WAF tab counts and lists what the firewall blocked or would have blocked.",
     "group": "ui.router",
     "scopes": [
       "user"
@@ -7692,7 +7725,7 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "int",
     "default": 200,
     "title": "Firewall matches listed",
-    "description": "How many recent firewall matches the Router tab reads from the HTTP logs.",
+    "description": "How many recent firewall matches the WAF tab reads from the HTTP logs.",
     "group": "ui.router",
     "scopes": [
       "user"

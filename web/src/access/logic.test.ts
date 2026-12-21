@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { AccessPolicy } from "@/gen/api/types.gen";
+import type { AccessDefaultScope, AccessPolicy, ProjectDflt } from "@/gen/api/types.gen";
 import {
+  changeEffect,
+  defaultLine,
+  defaultNote,
+  scopeText,
+  scopeTree,
   addOnce,
   canonical,
   clampLifetime,
@@ -171,5 +176,70 @@ describe("policy edits", () => {
     expect(sessionLabel(8 * 3600)).toBe("8h");
     expect(sessionLabel(30 * 86_400)).toBe("30d");
     expect(sessionLabel(90 * 60)).toBe("90m");
+  });
+});
+
+describe("defaults", () => {
+  const pw: AccessPolicy = { protected: true, methods: { password: true } };
+  const scope = (kind: AccessDefaultScope["kind"], id: string, d: ProjectDflt | null = null, more: Partial<AccessDefaultScope> = {}): AccessDefaultScope => ({
+    kind,
+    id,
+    name: id || "This instance",
+    set: !!d,
+    previewsOnly: !!d?.previewsOnly,
+    default: d ?? undefined,
+    canManage: true,
+    ...more,
+  });
+  const on: ProjectDflt = { policy: pw, previewsOnly: false };
+  const prev: ProjectDflt = { policy: pw, previewsOnly: true };
+  const open: ProjectDflt = { policy: PUBLIC, previewsOnly: false };
+  const inst = (d?: ProjectDflt | null) => scope("instance", "", d);
+  const ws = (d?: ProjectDflt | null) => scope("workspace", "acme", d);
+  const prj = (d?: ProjectDflt | null) => scope("project", "shop", d, { workspaceId: "acme" });
+
+  it("lists the instance, then workspaces with their projects, by name", () => {
+    const rows = [prj(), scope("project", "blog", null, { workspaceId: "acme" }), scope("workspace", "zoo"), ws(), inst()];
+    expect(scopeTree(rows).map((r) => r.id)).toEqual(["", "acme", "blog", "shop", "zoo"]);
+    expect(scopeTree([prj()]).map((r) => r.id)).toEqual(["shop"]); // a token's project, without its workspace
+  });
+
+  it("says what a scope sets or follows", () => {
+    const line = (i: ProjectDflt | null, w: ProjectDflt | null, p: ProjectDflt | null) => defaultLine(prj(p), [inst(i), ws(w), prj(p)]);
+    expect(line(on, null, prev)).toBe("Protected · Password · PR previews only");
+    expect(line(on, on, null)).toBe("Follows the acme workspace");
+    expect(line(on, null, null)).toBe("Follows this instance");
+    expect(line(on, prev, null)).toBe("Follows the acme workspace in PR previews, this instance elsewhere");
+    expect(line(prev, prev, null)).toBe("Follows the acme workspace in PR previews, public elsewhere");
+    expect(line(null, null, null)).toBe("None set here or above: public");
+    expect(defaultLine(inst(), [inst()])).toContain("public");
+    expect(defaultLine({ ...ws(on), default: undefined, canManage: false }, [])).toBe("Set by its admins");
+  });
+
+  it("asks before a change that opens or protects what is below, as the server does", () => {
+    const effect = (i: ProjectDflt | null, before: ProjectDflt | null, after: ProjectDflt | null) => changeEffect(ws(before), after, [inst(i), ws(before)]);
+    expect(effect(null, null, on)).toBe("protects");
+    expect(effect(null, null, prev)).toBeNull();
+    expect(effect(null, on, on)).toBeNull();
+    expect(effect(null, on, prev)).toBe("opens"); // production
+    expect(effect(null, on, null)).toBe("opens");
+    expect(effect(null, prev, null)).toBe("opens"); // previews
+    expect(effect(on, on, null)).toBeNull(); // the instance still protects it
+    expect(effect(on, null, open)).toBe("opens"); // public under a protected instance
+    expect(effect(on, open, null)).toBe("protects");
+    // Set above by someone else, unseen: whatever it may change asks.
+    const hidden = { ...inst(on), default: undefined, canManage: false };
+    expect(changeEffect(ws(), open, [hidden, ws()])).toBe("opens");
+    expect(changeEffect(ws(), on, [hidden, ws()])).toBe("protects");
+    expect(changeEffect(inst(), on, [inst()])).toBe("protects");
+  });
+
+  it("names the default a service follows", () => {
+    const v = { default: on, defaultFrom: { kind: "workspace" as const, id: "acme", name: "Acme" } };
+    expect(defaultNote(v, false)).toBe("Follows the default of the Acme workspace: Protected · Password.");
+    expect(defaultNote(v, true)).toContain("doesn't apply");
+    expect(defaultNote({}, false)).toContain("public");
+    expect(scopeText(inst())).toBe("instance");
+    expect(scopeText(ws())).toBe("workspace:acme");
   });
 });

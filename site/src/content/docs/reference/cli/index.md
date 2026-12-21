@@ -19,7 +19,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild access password`](/reference/cli/kild-access-password/) | The shared password visitors type |
 | [`kild access password remove`](/reference/cli/kild-access-password-remove/) | Remove it; those signed in with it are signed out (asks first) |
 | [`kild access password set`](/reference/cli/kild-access-password-set/) | Set or change it (asked without echo, or --stdin); signs out those who used the old one |
-| [`kild access reset`](/reference/cli/kild-access-reset/) | Drop the service's own policy: it follows the project default (public without one) |
+| [`kild access reset`](/reference/cli/kild-access-reset/) | Drop the service's own policy: it follows the default of its project, workspace or the instance (public without one) |
 | [`kild access set`](/reference/cli/kild-access-set/) | Change the policy with flags: protect, ways in, allow lists, addresses, scope, session |
 | [`kild access sign-out-all`](/reference/cli/kild-access-sign-out-all/) | End every visitor's session (asks first; --yes for scripts) |
 | [`kild access tokens`](/reference/cli/kild-access-tokens/) | Machine tokens: programs send one as Authorization: Bearer |

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countHits, parseIds, parseWafLine, pathLabel, scopePath } from "./waf";
+import { countHits, effectiveWaf, parseIds, parseWafLine, pathLabel, scopePath } from "./waf";
 
 describe("parseWafLine", () => {
   it("reads blocked and detect-only lines", () => {
@@ -43,5 +43,15 @@ describe("parseIds", () => {
   it("splits ids and names the bad words", () => {
     expect(parseIds("942100, 942100 941100")).toEqual({ ids: [942100, 941100], bad: [] });
     expect(parseIds("942100 sqli 12")).toEqual({ ids: [942100], bad: ["sqli", "12"] });
+  });
+});
+
+describe("effectiveWaf", () => {
+  const inherited = { mode: "detect" as const, paranoia: 1, threshold: 5, inspectBytes: 0, onOversize: "pass", onError: "pass" };
+  it("takes the service's own fields, then the settings; the flag wins", () => {
+    expect(effectiveWaf({ flag: true, inherited, inheritedOn: true })).toEqual({ on: true, mode: "detect", paranoia: 1, threshold: 5 });
+    expect(effectiveWaf({ flag: true, inherited, inheritedOn: true }, { enabled: false, mode: "block", paranoia: 3 })).toEqual({ on: false, mode: "block", paranoia: 3, threshold: 5 });
+    expect(effectiveWaf({ flag: true, inherited, inheritedOn: false }, { mode: "", paranoia: 0, enabled: true }).mode).toBe("detect");
+    expect(effectiveWaf({ flag: false, inherited, inheritedOn: true }, { enabled: true }).on).toBe(false);
   });
 });

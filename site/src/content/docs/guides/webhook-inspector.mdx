@@ -9,14 +9,14 @@ import { Aside } from '@astrojs/starlight/components';
 
 The webhook inspector shows exactly what a provider sent your service and what the service answered, and sends it again when you need it. It has two parts:
 
-- **Recording** on a service: pick the paths, and every request to them is kept with its answer on the service's **Webhooks** tab.
+- **Recording** on a service: pick the paths, and every request to them is kept with its answer on the service's **Webhooks** tab (**Settings › Webhooks** in its panel).
 - **Capture URLs**: addresses on Kild that record whatever is sent to them, answer at once, and forward each request to your services or any address, with retries.
 
 It is on by default; `flags.inspector` turns it off for a project or the whole server.
 
 ## Record a service's webhooks
 
-Open the service, go to **Webhooks**, type a path such as `/webhooks/stripe` or `/hooks/*` and press **Record**, then deploy (or apply). The same list is the service setting `capture`:
+Open the service, go to **Settings › Webhooks**, type a path such as `/webhooks/stripe` or `/hooks/*` and press **Record**, then deploy (or apply). The same list is the service setting `capture`:
 
 ```json
 "capture": [{ "path": "/webhooks/*", "keepCount": 200 }]

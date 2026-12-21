@@ -418,7 +418,7 @@ func loadAccessEdit(cmd *cobra.Command, ref string, o *editOpts) (*accessEdit, e
 	return x, nil
 }
 
-// write stages next as the service's policy (nil: follow the project default) and applies it.
+// write stages next as the service's policy (nil: follow the default) and applies it.
 func (x *accessEdit) write(next *cliPolicy, rerun string) error {
 	var after cliPolicy // following the default: the default's policy, else public
 	if next != nil {
@@ -426,7 +426,7 @@ func (x *accessEdit) write(next *cliPolicy, rerun string) error {
 			return err
 		}
 		after = *next
-	} else if d := x.a.Default; d != nil && !d.PreviewsOnly {
+	} else if d := x.a.Default; d != nil {
 		after = d.Policy
 	}
 	diff := policyDiff(x.cur, after)
@@ -435,7 +435,7 @@ func (x *accessEdit) write(next *cliPolicy, rerun string) error {
 		return nil
 	}
 	if next == nil && !x.own {
-		stdout.step(x.r.Name, gInfo, "It already follows the project default.")
+		stdout.step(x.r.Name, gInfo, "It already follows "+x.a.followed()+".")
 		return nil
 	}
 	if !flagJSON {
@@ -460,7 +460,7 @@ func (x *accessEdit) write(next *cliPolicy, rerun string) error {
 	}
 	done := "access policy of " + x.r.Name + " changed"
 	if next == nil {
-		done = x.r.Name + " follows the project default"
+		done = x.r.Name + " follows " + x.a.followed()
 	}
 	if err := printEdit(done, res, "kild service apply "+quoteArg(x.r.Name), ""); err != nil || flagJSON {
 		return err
@@ -484,7 +484,7 @@ func decodePolicy(raw []byte, svc string) (cliPolicy, error) {
 		d.KnownFields(true)
 		err = d.Decode(&p)
 		if errors.Is(err, io.EOF) {
-			return p, &cliError{What: "The policy is empty", Why: "There was nothing to read.", Fix: "Write one (kild access edit shows the format), or follow the project default:", Cmd: "kild access reset " + svc, Code: "empty"}
+			return p, &cliError{What: "The policy is empty", Why: "There was nothing to read.", Fix: "Write one (kild access edit shows the format), or follow the default:", Cmd: "kild access reset " + svc, Code: "empty"}
 		}
 	}
 	if err == nil {
@@ -746,7 +746,7 @@ and as kild access <service> --json | jq .policy. Unknown fields are refused, so
 	reset := &cobra.Command{
 		Use:     "reset [service]",
 		Aliases: []string{"follow-default"},
-		Short:   "Drop the service's own policy: it follows the project default (public without one)",
+		Short:   "Drop the service's own policy: it follows the default of its project, workspace or the instance (public without one)",
 		Example: "  kild access reset web",
 		Args:    cobra.MaximumNArgs(1), ValidArgsFunction: completeServices,
 		RunE: func(cmd *cobra.Command, args []string) error {

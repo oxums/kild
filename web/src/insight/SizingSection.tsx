@@ -249,7 +249,7 @@ export function SizingSection({ envId, focus }: { envId: string; focus?: string 
         <Problem error={q.error} onRetry={() => q.refetch()} />
       ) : rows.length === 0 ? (
         <div className="flex h-12 items-center gap-2 rounded-md bg-tint/[0.03] px-3 text-[13px] text-fg-muted">
-          <Gauge size={15} className="text-success" />
+          <Gauge size={15} className="text-live" />
           Everything is sized right for the last {Math.round((list?.windowMs ?? 0) / 86_400_000)} days.
         </div>
       ) : (

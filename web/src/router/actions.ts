@@ -1,10 +1,11 @@
 // Router actions for the palette and shortcuts (registered from shell/actions.ts):
 // open the certificates page, switch maintenance mode for the selected service,
 // and open it past the maintenance page as a team member (D66).
-import { Construction, DoorOpen, ShieldCheck } from "lucide-react";
+import { Construction, DoorOpen, Shield, ShieldCheck } from "lucide-react";
 import { registerActions, type ActionCtx } from "@/actions/registry";
 import { queryClient } from "@/app/queryClient";
 import { router } from "@/app/router";
+import { canvasHandle } from "@/canvas/handle";
 import { errorText } from "@/panel/ops";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
@@ -37,6 +38,15 @@ registerActions([
     keywords: ["tls", "ssl", "https", "upload certificate", "csr", "signing request", "custom error page", "502", "maintenance page"],
     disabled: needProject,
     run: (c) => void router.navigate({ to: "/p/$projectId/certificates", params: { projectId: c.projectId! } }),
+  },
+  {
+    id: "service.waf",
+    title: "WAF: managed firewall rules",
+    group: "Service",
+    icon: Shield,
+    keywords: ["waf", "firewall", "owasp", "core rule set", "sql injection", "xss", "block attacks", "exclusion"],
+    disabled: one,
+    run: (c) => canvasHandle.get()?.openResource(c.targets[0]!, "waf"),
   },
   {
     id: "service.maintenance",

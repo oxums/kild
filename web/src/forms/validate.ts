@@ -163,10 +163,10 @@ export function snapTo(v: number, step: number, min: number, max: number): numbe
   return Math.min(max, Math.max(min, r));
 }
 
-/** Properties split into Basic and Advanced, each grouped by x-ui.group (first-seen order) and sorted by x-ui.order. */
+/** Properties (but the x-ui.hidden ones) split into Basic and Advanced, each grouped by x-ui.group (first-seen order) and sorted by x-ui.order. */
 export function layout(schema: JsonSchema): { basic: FieldGroup[]; advanced: FieldGroup[] } {
   const req = new Set(schema.required ?? []);
-  const entries = Object.entries(schema.properties ?? {});
+  const entries = Object.entries(schema.properties ?? {}).filter(([, s]) => !s["x-ui"]?.hidden);
   const specs: (FieldSpec & { advanced: boolean; i: number })[] = entries.map(([key, s], i) => ({
     key,
     schema: s,
@@ -306,13 +306,13 @@ export function validateValue(s: JsonSchema, v: unknown, required: boolean): str
   return null;
 }
 
-/** Every problem in an object value, keyed by dotted path. Empty when valid. Fields hidden by x-ui.showIf are skipped. */
+/** Every problem in an object value, keyed by dotted path. Empty when valid. Fields hidden by x-ui.hidden or x-ui.showIf are skipped. */
 export function validateAll(schema: JsonSchema, value: Record<string, unknown> | undefined, prefix = ""): Record<string, string> {
   const out: Record<string, string> = {};
   const req = new Set(schema.required ?? []);
   const seen = shallowDefaults(schema, value);
   for (const [k, s] of Object.entries(schema.properties ?? {})) {
-    if (!isVisible(s, seen)) continue;
+    if (s["x-ui"]?.hidden || !isVisible(s, seen)) continue;
     const v = value?.[k];
     const path = prefix + k;
     if (s.type === "object" && s.properties) {

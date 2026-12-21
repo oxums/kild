@@ -169,6 +169,7 @@ function URLCaptures({ envId, u }: { envId: string; u: CaptureURL }) {
       q={list}
       filter={filter}
       onFilter={setFilter}
+      settling={filter.q !== q}
       canEdit={!u.masked}
       canSend={!u.masked}
       curlBase={base}

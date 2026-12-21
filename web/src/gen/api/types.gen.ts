@@ -270,6 +270,57 @@ export type AcceptInBody = {
     token: string;
 };
 
+export type AccessDefaultFrom = {
+    /**
+     * Empty for the instance.
+     */
+    id: string;
+    kind: 'instance' | 'workspace' | 'project';
+    name: string;
+};
+
+export type AccessDefaultScope = {
+    canManage: boolean;
+    /**
+     * The default, if set and you may manage this scope.
+     */
+    default?: ProjectDflt;
+    /**
+     * Empty for the instance.
+     */
+    id: string;
+    kind: 'instance' | 'workspace' | 'project';
+    name: string;
+    /**
+     * Its default counts in PR previews only.
+     */
+    previewsOnly: boolean;
+    /**
+     * It sets a default (false: it follows the scope above).
+     */
+    set: boolean;
+    /**
+     * A project's workspace.
+     */
+    workspaceId?: string;
+};
+
+export type AccessDefaults = {
+    /**
+     * More projects: pass it as after.
+     */
+    next?: string;
+    /**
+     * What each way in needs, and whether this instance has it.
+     */
+    ready: AccessReady;
+    scopes: Array<AccessDefaultScope>;
+    /**
+     * Bypass paths worth considering (health checks, webhooks).
+     */
+    suggest: Array<string>;
+};
+
 export type AccessPolicy = {
     /**
      * Paths that never ask, e.g. /healthz or /webhooks* (matched on the path as the router normalises it).
@@ -337,11 +388,15 @@ export type AccessStatus = {
 export type AccessView = {
     canEdit: boolean;
     /**
-     * The project's default policy, if any.
+     * The default that applies to this service when it sets no policy: the nearest of its project's, workspace's and the instance's. null: none.
      */
     default: ProjectDflt;
     /**
-     * The project default applies (the service sets none).
+     * The scope that sets default.
+     */
+    defaultFrom?: AccessDefaultFrom;
+    /**
+     * A default applies (the service sets no policy).
      */
     fromDefault: boolean;
     /**
@@ -349,7 +404,7 @@ export type AccessView = {
      */
     own: boolean;
     /**
-     * The policy that applies: the service's own, else the project default, else public.
+     * The policy that applies: the service's own, else the default, else public.
      */
     policy: AccessPolicy;
     /**
@@ -19359,6 +19414,48 @@ export type McpResponses = {
 
 export type McpResponse = McpResponses[keyof McpResponses];
 
+export type ListAccessDefaultsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Cursor for the next page of projects.
+         */
+        after?: string;
+        /**
+         * Projects per page (0 = server default).
+         */
+        limit?: number;
+        /**
+         * Only this workspace, its projects and the instance above it.
+         */
+        workspaceId?: string;
+        /**
+         * Only this project and the scopes above it.
+         */
+        projectId?: string;
+    };
+    url: '/v1/access-defaults';
+};
+
+export type ListAccessDefaultsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListAccessDefaultsError = ListAccessDefaultsErrors[keyof ListAccessDefaultsErrors];
+
+export type ListAccessDefaultsResponses = {
+    /**
+     * OK
+     */
+    200: AccessDefaults;
+};
+
+export type ListAccessDefaultsResponse = ListAccessDefaultsResponses[keyof ListAccessDefaultsResponses];
+
 export type AccessHandoffData = {
     body?: never;
     path?: never;
@@ -28848,6 +28945,91 @@ export type GetLocalCaCertificateResponses = {
 
 export type GetLocalCaCertificateResponse = GetLocalCaCertificateResponses[keyof GetLocalCaCertificateResponses];
 
+export type DeleteInstanceAccessDefaultData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Required: services below may become public.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/instance/access-default';
+};
+
+export type DeleteInstanceAccessDefaultErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteInstanceAccessDefaultError = DeleteInstanceAccessDefaultErrors[keyof DeleteInstanceAccessDefaultErrors];
+
+export type DeleteInstanceAccessDefaultResponses = {
+    /**
+     * OK
+     */
+    200: ProjectDflt;
+};
+
+export type DeleteInstanceAccessDefaultResponse = DeleteInstanceAccessDefaultResponses[keyof DeleteInstanceAccessDefaultResponses];
+
+export type GetInstanceAccessDefaultData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/instance/access-default';
+};
+
+export type GetInstanceAccessDefaultErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetInstanceAccessDefaultError = GetInstanceAccessDefaultErrors[keyof GetInstanceAccessDefaultErrors];
+
+export type GetInstanceAccessDefaultResponses = {
+    /**
+     * OK
+     */
+    200: ProjectDflt;
+};
+
+export type GetInstanceAccessDefaultResponse = GetInstanceAccessDefaultResponses[keyof GetInstanceAccessDefaultResponses];
+
+export type SetInstanceAccessDefaultData = {
+    body: ProjectDflt;
+    path?: never;
+    query?: {
+        /**
+         * Required when the change makes protected services public, or starts protecting them outside previews.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/instance/access-default';
+};
+
+export type SetInstanceAccessDefaultErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetInstanceAccessDefaultError = SetInstanceAccessDefaultErrors[keyof SetInstanceAccessDefaultErrors];
+
+export type SetInstanceAccessDefaultResponses = {
+    /**
+     * OK
+     */
+    200: ProjectDflt;
+};
+
+export type SetInstanceAccessDefaultResponse = SetInstanceAccessDefaultResponses[keyof SetInstanceAccessDefaultResponses];
+
 export type DeleteInstanceChallengeProviderData = {
     body?: never;
     path?: never;
@@ -30902,6 +31084,9 @@ export type DeleteProjectAccessDefaultData = {
         id: string;
     };
     query?: {
+        /**
+         * Required: services below may become public.
+         */
         confirm?: boolean;
     };
     url: '/v1/projects/{id}/access-default';
@@ -30928,9 +31113,6 @@ export type DeleteProjectAccessDefaultResponse = DeleteProjectAccessDefaultRespo
 export type GetProjectAccessDefaultData = {
     body?: never;
     path: {
-        /**
-         * Object id.
-         */
         id: string;
     };
     query?: never;
@@ -30960,7 +31142,12 @@ export type SetProjectAccessDefaultData = {
     path: {
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Workspace default: required when the change makes protected services public, or starts protecting them outside previews.
+         */
+        confirm?: boolean;
+    };
     url: '/v1/projects/{id}/access-default';
 };
 
@@ -40612,6 +40799,97 @@ export type GetWorkspaceResponses = {
 };
 
 export type GetWorkspaceResponse = GetWorkspaceResponses[keyof GetWorkspaceResponses];
+
+export type DeleteWorkspaceAccessDefaultData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Required: services below may become public.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/workspaces/{id}/access-default';
+};
+
+export type DeleteWorkspaceAccessDefaultErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteWorkspaceAccessDefaultError = DeleteWorkspaceAccessDefaultErrors[keyof DeleteWorkspaceAccessDefaultErrors];
+
+export type DeleteWorkspaceAccessDefaultResponses = {
+    /**
+     * OK
+     */
+    200: ProjectDflt;
+};
+
+export type DeleteWorkspaceAccessDefaultResponse = DeleteWorkspaceAccessDefaultResponses[keyof DeleteWorkspaceAccessDefaultResponses];
+
+export type GetWorkspaceAccessDefaultData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/workspaces/{id}/access-default';
+};
+
+export type GetWorkspaceAccessDefaultErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetWorkspaceAccessDefaultError = GetWorkspaceAccessDefaultErrors[keyof GetWorkspaceAccessDefaultErrors];
+
+export type GetWorkspaceAccessDefaultResponses = {
+    /**
+     * OK
+     */
+    200: ProjectDflt;
+};
+
+export type GetWorkspaceAccessDefaultResponse = GetWorkspaceAccessDefaultResponses[keyof GetWorkspaceAccessDefaultResponses];
+
+export type SetWorkspaceAccessDefaultData = {
+    body: ProjectDflt;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Workspace default: required when the change makes protected services public, or starts protecting them outside previews.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/workspaces/{id}/access-default';
+};
+
+export type SetWorkspaceAccessDefaultErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetWorkspaceAccessDefaultError = SetWorkspaceAccessDefaultErrors[keyof SetWorkspaceAccessDefaultErrors];
+
+export type SetWorkspaceAccessDefaultResponses = {
+    /**
+     * OK
+     */
+    200: ProjectDflt;
+};
+
+export type SetWorkspaceAccessDefaultResponse = SetWorkspaceAccessDefaultResponses[keyof SetWorkspaceAccessDefaultResponses];
 
 export type DeleteWorkspaceChallengeProviderData = {
     body?: never;

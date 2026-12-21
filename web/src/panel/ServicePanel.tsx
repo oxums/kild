@@ -2,7 +2,7 @@
 // icon and name (click either to edit), icon tabs on the right, and the tab
 // content crossfading in place. The lead's CanvasPage animates the panel in and
 // out and sets its width (ui.layout.panel_width).
-import { Asterisk, CalendarClock, ChartSpline, GalleryVerticalEnd, Route as RouteIcon, Settings, ShieldCheck, SquareTerminal, X } from "lucide-react";
+import { Asterisk, CalendarClock, ChartSpline, GalleryVerticalEnd, Route as RouteIcon, Settings, Shield, ShieldCheck, SquareTerminal, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { actionItem } from "@/actions/registry";
@@ -38,6 +38,7 @@ import { SettingsTab } from "./SettingsTab";
 import { VariablesTab } from "./VariablesTab";
 import { FilesTab } from "./files/FilesTab";
 import { RouterTab } from "@/router/RouterTab";
+import { WafTab } from "@/router/WafTab";
 import { AccessTab } from "@/access/AccessTab";
 // The Shell tab (wterm + its WASM core) loads on first open.
 const ShellTab = lazy(() => import("@/shell-tab/ShellTab").then((m) => ({ default: m.ShellTab })));
@@ -51,7 +52,7 @@ import { StaticDeploymentsTab } from "@/static/DeploymentsTab";
 import { StaticFilesTab } from "@/static/FilesTab";
 const FunctionTab = lazy(() => import("@/functions/FunctionTab").then((m) => ({ default: m.FunctionTab })));
 
-type Tab = "deployments" | "data" | "cron" | "variables" | "files" | "router" | "access" | "metrics" | "analytics" | "webhooks" | "shell" | "settings" | "code";
+type Tab = "deployments" | "data" | "cron" | "variables" | "files" | "router" | "access" | "metrics" | "analytics" | "waf" | "webhooks" | "shell" | "settings" | "code";
 
 const tabs = [
   { value: "deployments" as const, label: "Deployments", icon: GalleryVerticalEnd },
@@ -69,6 +70,8 @@ const tabs = [
   { value: "metrics" as const, label: "Metrics", icon: ChartSpline },
   // Services only: visitors and requests the router counted, and the counting filters (web/src/analytics, D202).
   { value: "analytics" as const, label: "Analytics", icon: ChartNoAxesColumnIncreasing },
+  // Services only: the managed firewall, its matches and exclusions (web/src/router/WafTab, D217).
+  { value: "waf" as const, label: "WAF", icon: Shield },
   // Services only: recorded webhooks, replay and compare (web/src/inspector, D210).
   { value: "webhooks" as const, label: "Webhooks", icon: Webhook },
   // Functions only, where Shell sits for the rest: the code editor, Deploy, Test, invocations and triggers (web/src/functions).
@@ -84,19 +87,18 @@ const loaded = () => true;
 /** Static sites (web/src/static): no shell, code, cron or variables; Router, Access and Analytics work as for services. */
 const staticHides = new Set(["shell", "code", "cron", "variables"]);
 const web = (r: Resource | undefined) => r?.kind === "service" || r?.kind === "static";
-const tabsOf = (r: Resource | undefined) => tabs.filter((t) => !(r?.kind === "static" && staticHides.has(t.value)) && (t.value !== "cron" || isCron(r)) && (t.value !== "router" || web(r)) && (t.value !== "access" || web(r)) && (t.value !== "analytics" || web(r)) && (t.value !== "webhooks" || r?.kind === "service") && (t.value !== "code" || r?.kind === "function") && (t.value !== "shell" || r?.kind !== "function")).flatMap(dataTab(r));
+const tabsOf = (r: Resource | undefined) => tabs.filter((t) => !(r?.kind === "static" && staticHides.has(t.value)) && (t.value !== "cron" || isCron(r)) && (t.value !== "router" || web(r)) && (t.value !== "access" || web(r)) && (t.value !== "analytics" || web(r)) && ((t.value !== "waf" && t.value !== "webhooks") || r?.kind === "service") && (t.value !== "code" || r?.kind === "function") && (t.value !== "shell" || r?.kind !== "function")).flatMap(dataTab(r));
 /** Data: databases only, disabled with the reason until the first deploy. */
 const dataTab = (r: Resource | undefined) => (t: (typeof tabs)[number]): (Omit<(typeof tabs)[number], "disabled"> & { disabled?: string })[] =>
   t.value !== "data" ? [t] : r?.kind === "database" ? [{ ...t, disabled: r.status ? undefined : "Deploy it first" }] : [];
 
 /** Sections shown inside another tab, so the icon row stays short: the parent's icon stays lit and a switch
  *  at the top of the tab picks the section. Their ids stay tab ids, so links and actions still open them. */
-const parentOf: Partial<Record<Tab, Tab>> = { access: "router", analytics: "metrics", webhooks: "settings" };
+const parentOf: Partial<Record<Tab, Tab>> = { access: "router", analytics: "metrics", waf: "settings", webhooks: "settings" };
 const sectionLabel: Partial<Record<Tab, string>> = { router: "Rules", metrics: "Usage", settings: "General" };
-/** The sections of the tab `top` this resource has, in tab order (one: no switch). */
+/** The sections of the tab `top` this resource has: the tab itself, then the others in tab order (one: no switch). */
 const sectionsOf = (r: Resource | undefined, top: Tab) =>
-  tabsOf(r)
-    .filter((t) => t.value === top || parentOf[t.value] === top)
+  [...tabsOf(r).filter((t) => t.value === top), ...tabsOf(r).filter((t) => parentOf[t.value] === top)]
     .map((t) => ({ value: t.value, label: sectionLabel[t.value] ?? t.label, icon: t.icon }));
 
 /** Starts the tab queries before the tab is shown, so switching is instant. */
@@ -206,6 +208,7 @@ export function ServicePanel({
             {current === "router" && <RouterTab envId={envId} resource={r} />}
             {current === "access" && <AccessTab envId={envId} resource={r} />}
             {current === "analytics" && <AnalyticsTab envId={envId} resource={r} />}
+            {current === "waf" && <WafTab envId={envId} resource={r} />}
             {current === "webhooks" && <WebhooksTab envId={envId} resource={r} />}
             {current === "metrics" && <MetricsTab resourceId={r.id} requests={r.kind === "service" || r.kind === "function" || r.kind === "static"} process={r.kind !== "static"} />}
             {current === "settings" && <SettingsTab envId={envId} resource={r} />}

@@ -102,6 +102,31 @@ func TestAccessPolicyAndShare(t *testing.T) {
 	wantStatus(t, c.call("DELETE", dflt, nil, nil), 428)
 	c.ok(t, "DELETE", dflt+"?confirm=true", nil, nil)
 
+	// The same above it (D313), previews only so nothing else on the instance changes; the overview lists all three.
+	type scopeRow struct {
+		Kind, ID, WorkspaceID string
+		Set, CanManage        bool
+	}
+	var over struct{ Scopes []scopeRow }
+	c.ok(t, "GET", "/v1/access-defaults?projectId="+p.ID, nil, &over)
+	if len(over.Scopes) != 3 {
+		t.Fatalf("the project and the scopes above it: %s", toJSON(over))
+	}
+	row := over.Scopes[2]
+	if over.Scopes[0].Kind != "instance" || over.Scopes[1].Kind != "workspace" || row.ID != p.ID || row.Set || !row.CanManage {
+		t.Fatalf("overview: %s", toJSON(over))
+	}
+	upper := "/v1/workspaces/" + row.WorkspaceID + "/access-default"
+	c.ok(t, "PUT", upper, map[string]any{"policy": map[string]any{"protected": true, "methods": map[string]any{"password": true}}, "previewsOnly": true}, nil)
+	c.ok(t, "GET", "/v1/access-defaults?projectId="+p.ID, nil, &over)
+	if !over.Scopes[1].Set {
+		t.Fatalf("the workspace sets one: %s", toJSON(over))
+	}
+	wantStatus(t, c.call("DELETE", upper, nil, nil), 428)
+	c.ok(t, "DELETE", upper+"?confirm=true", nil, nil)
+	c.ok(t, "GET", "/v1/instance/access-default", nil, nil)
+	wantStatus(t, c.call("DELETE", "/v1/instance/access-default", nil, nil), 428)
+
 	// A share link: made, listed, extended, revoked (asking first).
 	type shareView struct {
 		ID, Host, URL string

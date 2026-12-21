@@ -22,7 +22,6 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/previews"
 	"github.com/lu2000luk/kild/core/router/edge"
 	"github.com/lu2000luk/kild/core/router/gate"
 	"github.com/lu2000luk/kild/core/share"
@@ -33,8 +32,9 @@ import (
 
 // Access policies and share links (D199): the API around core/access and
 // core/share. A policy is a service's config.access (staged, checked here
-// by checkAccessConfig); passwords, machine tokens, "sign everyone out" and
-// the project default are records changed here, each audited. The sign-in
+// by checkAccessConfig); passwords, machine tokens and "sign everyone out"
+// are records changed here, each audited, as are the defaults of projects,
+// workspaces and the instance (ops_access_defaults.go). The sign-in
 // pages are served under the reserved path (core/access, through
 // core/challenge); Kild's own host hands Kild and single sign-on sign-ins
 // over at /v1/access/handoff. Live: access.updated and share.updated on
@@ -87,6 +87,15 @@ func (s *Server) checkAccessConfig(k domain.ResourceKind, cfg map[string]any) er
 	if err := remarshal(raw, &p); err != nil {
 		return fmt.Errorf("%w: config.access: %v. Write it as in the docs (Access policies)", store.ErrInvalid, err)
 	}
+	errs := s.accessProblems(p)
+	if len(errs) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %s. Fix them in the service's Access settings and stage again", store.ErrInvalid, strings.Join(errs, "; "))
+}
+
+// accessProblems is why this instance can't run a policy (empty: it can).
+func (s *Server) accessProblems(p access.Policy) []string {
 	errs, need := p.Validate()
 	if p.Protected {
 		if !access.Flag.On(s.cfg, config.Instance) {
@@ -105,10 +114,7 @@ func (s *Server) checkAccessConfig(k domain.ResourceKind, cfg map[string]any) er
 			errs = append(errs, "config.access: the router "+strings.Join(missing, ", ")+" cannot run access checks; update it (Settings › Components), or serve this service through one that can")
 		}
 	}
-	if len(errs) == 0 {
-		return nil
-	}
-	return fmt.Errorf("%w: %s. Fix them in the service's Access settings and stage again", store.ErrInvalid, strings.Join(errs, "; "))
+	return errs
 }
 
 // routersWithout names enabled routers that lack the access capability.
@@ -139,16 +145,27 @@ func (s *Server) routersWithout(ctx context.Context) []string {
 
 // AccessView is a service's access settings.
 type AccessView struct {
-	Policy      access.Policy       `json:"policy" doc:"The policy that applies: the service's own, else the project default, else public."`
+	Policy      access.Policy       `json:"policy" doc:"The policy that applies: the service's own, else the default, else public."`
 	Own         bool                `json:"own" doc:"The service sets config.access itself."`
-	FromDefault bool                `json:"fromDefault" doc:"The project default applies (the service sets none)."`
+	FromDefault bool                `json:"fromDefault" doc:"A default applies (the service sets no policy)."`
 	Status      *access.Status      `json:"status"`
-	Default     *access.ProjectDflt `json:"default" doc:"The project's default policy, if any."`
+	Default     *access.ProjectDflt `json:"default" doc:"The default that applies to this service when it sets no policy: the nearest of its project's, workspace's and the instance's. null: none."`
+	DefaultFrom *AccessDefaultFrom  `json:"defaultFrom,omitempty" doc:"The scope that sets default."`
 	Ready       AccessReady         `json:"ready" doc:"What each way in needs, and whether this instance has it."`
 	SignIn      string              `json:"signIn,omitempty" doc:"The sign-in page on the service's first domain."`
 	CanEdit     bool                `json:"canEdit"`
 	Suggest     []string            `json:"suggest" doc:"Bypass paths worth considering (health checks, webhooks)."`
 }
+
+// AccessDefaultFrom names the scope a default policy is set at.
+type AccessDefaultFrom struct {
+	Kind string `json:"kind" enum:"instance,workspace,project"`
+	ID   string `json:"id" doc:"Empty for the instance."`
+	Name string `json:"name"`
+}
+
+// accessSuggest are bypass paths the policy editor offers.
+var accessSuggest = []string{"/healthz", "/health", "/webhooks/*", "/.well-known/*", "/favicon.ico"}
 
 // AccessReady says which ways in this instance can offer.
 type AccessReady struct {
@@ -165,27 +182,39 @@ func (s *Server) accessView(ctx context.Context, e *domain.Environment, pr *doma
 	if err != nil {
 		return nil, err
 	}
-	dflt, err := s.svcAcc.svc.Default(ctx, pr.ID)
+	dflt, at, err := s.svcAcc.svc.DefaultFor(ctx, pr.ID, e.ID)
 	if err != nil {
 		return nil, err
 	}
-	v := &AccessView{Status: st, Default: dflt, CanEdit: canEdit, Suggest: []string{"/healthz", "/health", "/webhooks/*", "/.well-known/*", "/favicon.ico"}}
-	own, set := access.Of(r)
-	_, previewErr := previews.Get(ctx, s.st, e.ID)
-	v.Policy, _ = access.Effective(r, dflt, previewErr == nil)
-	v.Own = set
-	v.FromDefault = !set && v.Policy.Protected
-	if set {
-		v.Policy = own
+	v := &AccessView{Status: st, Default: dflt, CanEdit: canEdit, Suggest: accessSuggest}
+	if dflt != nil {
+		v.DefaultFrom = &AccessDefaultFrom{Kind: at.Kind, ID: at.ID, Name: instanceName}
+		switch at.Kind {
+		case "project":
+			v.DefaultFrom.Name = pr.Name
+		case "workspace":
+			ws, err := s.st.GetWorkspace(ctx, at.ID)
+			if err != nil {
+				return nil, err
+			}
+			v.DefaultFrom.Name = ws.Name
+		}
 	}
-	providers, _ := s.team.sso.Public(ctx)
-	v.Ready = AccessReady{Email: s.p2.notify != nil && s.p2.notify.EmailConfigured(), PublicURL: s.publicURL() != "", SSO: providers,
-		Tailscale: deploy.SetExposureOnly.Get(s.cfg, config.Instance), Routers: len(s.routersWithout(ctx)) == 0,
-		ReservedPath: "/" + strings.Trim(edge.SetReservedPath.Get(s.cfg, config.Instance), "/")}
+	_, v.Own = access.Of(r)
+	v.Policy, _ = access.Effective(r, dflt)
+	v.FromDefault = !v.Own && dflt != nil
+	v.Ready = s.accessReady(ctx)
 	if u := serviceURL(r); u != "" {
 		v.SignIn = u + v.Ready.ReservedPath + "/access/login"
 	}
 	return v, nil
+}
+
+func (s *Server) accessReady(ctx context.Context) AccessReady {
+	providers, _ := s.team.sso.Public(ctx)
+	return AccessReady{Email: s.p2.notify != nil && s.p2.notify.EmailConfigured(), PublicURL: s.publicURL() != "", SSO: providers,
+		Tailscale: deploy.SetExposureOnly.Get(s.cfg, config.Instance), Routers: len(s.routersWithout(ctx)) == 0,
+		ReservedPath: "/" + strings.Trim(edge.SetReservedPath.Get(s.cfg, config.Instance), "/")}
 }
 
 // TokenCreated is a new machine token: its value is shown this once.
@@ -204,7 +233,7 @@ func (s *Server) registerSvcAccess() {
 
 	huma.Register(s.api, huma.Operation{OperationID: "get-service-access", Method: http.MethodGet, Path: "/v1/resources/{id}/access", Tags: tags,
 		Summary: "A service's access settings",
-		Description: "The policy that applies (its own config.access, else the project default), its password and machine tokens (names only), " +
+		Description: "The policy that applies (its own config.access, else the nearest default: project, workspace, instance), its password and machine tokens (names only), " +
 			"and what each way in needs from this instance. The policy itself is changed by staging config.access."},
 		func(ctx context.Context, in *resourceIn) (*struct{ Body AccessView }, error) {
 			p, err := me(ctx)
@@ -304,87 +333,7 @@ func (s *Server) registerSvcAccess() {
 			})
 		})
 
-	// ---- the project default ----
-
-	huma.Register(s.api, huma.Operation{OperationID: "get-project-access-default", Method: http.MethodGet, Path: "/v1/projects/{id}/access-default", Tags: tags,
-		Summary: "A project's default access policy", Description: "Applies to services that set no config.access (only in PR preview environments when previewsOnly). null: none."},
-		func(ctx context.Context, in *idPath) (*struct{ Body *access.ProjectDflt }, error) {
-			p, err := me(ctx)
-			if err != nil {
-				return nil, s.fail(err)
-			}
-			pr, err := s.Authz.Project(ctx, p, authz.Read, in.ID)
-			if err != nil {
-				return nil, s.fail(err)
-			}
-			d, err := s.svcAcc.svc.Default(ctx, pr.ID)
-			if err != nil {
-				return nil, s.fail(err)
-			}
-			return &struct{ Body *access.ProjectDflt }{d}, nil
-		})
-	type dfltIn struct {
-		ID   string `path:"id"`
-		Body access.ProjectDflt
-	}
-	huma.Register(s.api, huma.Operation{OperationID: "set-project-access-default", Method: http.MethodPut, Path: "/v1/projects/{id}/access-default", Tags: tags,
-		Summary: "Set a project's default access policy", Description: "E.g. every PR preview needs a Kild login. Checked like config.access. Needs manage rights on the project; audited."},
-		func(ctx context.Context, in *dfltIn) (*struct{ Body *access.ProjectDflt }, error) {
-			p, err := me(ctx)
-			if err != nil {
-				return nil, s.fail(err)
-			}
-			pr, err := s.Authz.Project(ctx, p, authz.Manage, in.ID)
-			if err != nil {
-				return nil, s.fail(err)
-			}
-			if err := s.checkAccessConfig(domain.KindService, map[string]any{"access": in.Body.Policy}); err != nil {
-				return nil, s.fail(err)
-			}
-			d := in.Body
-			err = s.st.Tx(ctx, func(tx store.Tx) error {
-				before, err := s.svcAcc.svc.SetDefault(ctx, tx, pr.ID, &d)
-				if err != nil {
-					return err
-				}
-				return audit.RecordWith(ctx, s.cfg, tx, audit.Entry{Action: "access.default.set", TargetKind: "project", TargetID: pr.ID, TargetName: pr.Name,
-					WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID, Before: before, After: d})
-			})
-			if err != nil {
-				return nil, s.fail(err)
-			}
-			return &struct{ Body *access.ProjectDflt }{&d}, nil
-		})
-	huma.Register(s.api, huma.Operation{OperationID: "delete-project-access-default", Method: http.MethodDelete, Path: "/v1/projects/{id}/access-default", Tags: tags,
-		Summary: "Remove a project's default access policy", Description: "Services without their own policy become public. Needs confirm=true; audited."},
-		func(ctx context.Context, in *struct {
-			ID      string `path:"id"`
-			Confirm bool   `query:"confirm"`
-		}) (*struct{ Body *access.ProjectDflt }, error) {
-			p, err := me(ctx)
-			if err != nil {
-				return nil, s.fail(err)
-			}
-			pr, err := s.Authz.Project(ctx, p, authz.Manage, in.ID)
-			if err != nil {
-				return nil, s.fail(err)
-			}
-			if !in.Confirm {
-				return nil, s.fail(confirmRequired("Removing the default policy makes unprotected services public; it", "?confirm=true"))
-			}
-			err = s.st.Tx(ctx, func(tx store.Tx) error {
-				before, err := s.svcAcc.svc.SetDefault(ctx, tx, pr.ID, nil)
-				if err != nil || before == nil {
-					return err
-				}
-				return audit.RecordWith(ctx, s.cfg, tx, audit.Entry{Action: "access.default.remove", TargetKind: "project", TargetID: pr.ID, TargetName: pr.Name,
-					WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID, Before: before})
-			})
-			if err != nil {
-				return nil, s.fail(err)
-			}
-			return &struct{ Body *access.ProjectDflt }{nil}, nil
-		})
+	s.registerAccessDefaults()
 
 	// ---- browser flows and keys (plain handlers, documented below) ----
 
@@ -433,6 +382,7 @@ func (s *Server) accessWrite(ctx context.Context, id, action string, f func(tx s
 	if err != nil {
 		return nil, s.fail(err)
 	}
+	s.svcAcc.svc.Changed() // again now that it is committed: a route table built meanwhile read the old state
 	s.accessChanged(ctx, e.ID, id)
 	v, err := s.accessView(ctx, e, pr, id, r, true)
 	if err != nil {

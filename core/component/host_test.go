@@ -78,6 +78,21 @@ func (r *recorder) states(id string) []component.State {
 	return out
 }
 
+// statesUntil waits for the recorded states to satisfy ok and returns them
+// joined by commas. The host updates a snapshot before it emits the event, so
+// Get can already show a state the recorder hasn't received yet.
+func (r *recorder) statesUntil(t *testing.T, id string, ok func(states string) bool) string {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got := strings.Join(toStrings(r.states(id)), ",")
+		if ok(got) || time.Now().After(deadline) {
+			return got
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func newHost(t *testing.T, store component.Store, settings *config.Resolver, dir string) (*component.Host, *recorder) {
 	t.Helper()
 	if store == nil {
@@ -135,8 +150,8 @@ func create(t *testing.T, h *component.Host, config json.RawMessage) component.S
 func TestLifecycleIsObservable(t *testing.T) {
 	h, rec := newHost(t, nil, fastSettings(t, nil), "")
 	s := create(t, h, cfg(""))
-	want := []component.State{component.StateStarting, component.StateNegotiating, component.StateConfiguring, component.StateHealthy, component.StateServing}
-	if got := rec.states(s.ID); strings.Join(toStrings(got), ",") != strings.Join(toStrings(want), ",") {
+	want := strings.Join(toStrings([]component.State{component.StateStarting, component.StateNegotiating, component.StateConfiguring, component.StateHealthy, component.StateServing}), ",")
+	if got := rec.statesUntil(t, s.ID, func(st string) bool { return strings.HasSuffix(st, ",serving") }); got != want {
 		t.Errorf("states %v, want %v", got, want)
 	}
 	if len(s.Contracts) != 2 || s.Contracts[1] != (component.Contract{Name: "container", Version: "1.0"}) {
@@ -161,8 +176,7 @@ func TestKillIsRestartedWithBackoff(t *testing.T) {
 	if !strings.Contains(s.LastError, "killed") {
 		t.Errorf("last error %q", s.LastError)
 	}
-	states := toStrings(rec.states(s.ID))
-	if !strings.Contains(strings.Join(states, ","), "serving,backoff,starting") {
+	if states := rec.statesUntil(t, s.ID, func(st string) bool { return strings.Contains(st, "serving,backoff,starting") }); !strings.Contains(states, "serving,backoff,starting") {
 		t.Errorf("states %v should go serving → backoff → starting", states)
 	}
 }
@@ -252,8 +266,8 @@ func TestReconfigureLive(t *testing.T) {
 	if s2.Name != "Edge" || s2.State != component.StateServing || s2.Restarts != 0 {
 		t.Errorf("after update %+v", s2)
 	}
-	if !strings.Contains(strings.Join(toStrings(rec.states(s.ID)), ","), "serving,reconfiguring,serving") {
-		t.Errorf("states %v", rec.states(s.ID))
+	if states := rec.statesUntil(t, s.ID, func(st string) bool { return strings.Contains(st, "serving,reconfiguring,serving") }); !strings.Contains(states, "serving,reconfiguring,serving") {
+		t.Errorf("states %v", states)
 	}
 	// Fields a new config leaves out take the schema defaults, as on Create.
 	if recs, _ := st.ListInstances(context.Background()); len(recs) != 1 || !strings.Contains(string(recs[0].Config), `"cpuCores":8`) {

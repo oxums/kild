@@ -183,6 +183,16 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild import coolify`](/reference/cli/kild-import-coolify/) | Import a Coolify one-click service template |
 | [`kild import dokploy`](/reference/cli/kild-import-dokploy/) | Import a Dokploy template (docker-compose.yml plus template.toml) |
 | [`kild import env`](/reference/cli/kild-import-env/) | Import a .env file as a service's variables (or shared ones with --shared) |
+| [`kild inspector`](/reference/cli/kild-inspector/) | Recorded webhooks: list, show, copy as curl, replay; capture rules and capture URLs |
+| [`kild inspector curl`](/reference/cli/kild-inspector-curl/) | A recorded request as a curl command |
+| [`kild inspector record`](/reference/cli/kild-inspector-record/) | Record requests on a path (a capture rule) |
+| [`kild inspector replay`](/reference/cli/kild-inspector-replay/) | Send a recorded request again: to the service, another environment, or your machine |
+| [`kild inspector show`](/reference/cli/kild-inspector-show/) | One recorded request with its answer |
+| [`kild inspector stop`](/reference/cli/kild-inspector-stop/) | Stop recording a path (or every path); recordings are kept until they age out |
+| [`kild inspector urls`](/reference/cli/kild-inspector-urls/) | Capture URLs: addresses that record any request and forward it with retries |
+| [`kild inspector urls create`](/reference/cli/kild-inspector-urls-create/) | Create a capture URL |
+| [`kild inspector urls delete`](/reference/cli/kild-inspector-urls-delete/) | Delete a capture URL and its recordings |
+| [`kild inspector urls rotate`](/reference/cli/kild-inspector-urls-rotate/) | Give a capture URL a new address (the old one stops at once) |
 | [`kild install`](/reference/cli/kild-install/) | Install a Kild instance on this Linux machine |
 | [`kild instances`](/reference/cli/kild-instances/) | List the linked instances: ID, address, who you are there, token expiry |
 | [`kild instances rename`](/reference/cli/kild-instances-rename/) | Give a linked instance another ID |

@@ -1,0 +1,96 @@
+---
+title: Webhook inspector
+description: Record the webhooks a service receives with their answers, replay them to the same service, another environment or your laptop, and point providers at capture URLs that record and forward with retries.
+sidebar:
+  order: 20
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The webhook inspector shows exactly what a provider sent your service and what the service answered, and sends it again when you need it. It has two parts:
+
+- **Recording** on a service: pick the paths, and every request to them is kept with its answer on the service's **Webhooks** tab.
+- **Capture URLs**: addresses on Kild that record whatever is sent to them, answer at once, and forward each request to your services or any address, with retries.
+
+It is on by default; `flags.inspector` turns it off for a project or the whole server.
+
+## Record a service's webhooks
+
+Open the service, go to **Webhooks**, type a path such as `/webhooks/stripe` or `/hooks/*` and press **Record**, then deploy (or apply). The same list is the service setting `capture`:
+
+```json
+"capture": [{ "path": "/webhooks/*", "keepCount": 200 }]
+```
+
+The router sends requests on those paths through a listener in Kild, which passes them to the service untouched and keeps a copy: method, path, query, headers, the body up to `inspector.body.max_bytes` (256 KiB), the answer, and how long it took. A larger body still reaches the service whole; the recording keeps the first part, says it was cut, and cannot be replayed.
+
+Recording never slows or refuses a request. When more arrive than Kild can write (`inspector.queue`) or the project's data file is full (`inspector.file.max_bytes`), the request still goes through and the tab counts it as not recorded. If Kild itself is down, n/caddy and n/nginx send the request straight to the service.
+
+<Aside type="caution">
+On n/traefik and n/envoy the fall-through is not there yet: while Kild is down, requests on a recorded path answer 502. Record on those routers only while you debug.
+</Aside>
+
+WebSocket upgrades and streamed request bodies (gRPC, ndjson) pass through unrecorded. A server-sent events answer is recorded without its body.
+
+Recordings are kept per rule (`keepCount`, `keepAge`) or by `inspector.keep.count` (500) and `inspector.keep.age` (7 days). A preview environment copies the rules and none of the recordings.
+
+## Read a recording
+
+The list on the left shows the newest first, live: method, path, status, size and when. Filter by status (2xx, 4xx, 5xx, Failed) or part of the path; the arrow keys move through the list. On the right are the request and the answer: query, headers, and the body shown as JSON, a form, multipart parts or base64. Bodies sent compressed (gzip, deflate, zstd) are stored as sent and shown decoded.
+
+**Failed** means Kild could not reach the service (the 502 is Kild's own), the sender left before the body ended, or a replay loop was stopped.
+
+Headers that carry secrets (`Authorization`, cookies, `Stripe-Signature`, `X-Hub-Signature-256` and the rest of `inspector.redact.headers`) and query parameters in `inspector.redact.query` show as `•••••••• (N characters)`. Anyone who can edit the environment can **Reveal** them; each reveal goes to the audit log. Masked values stay masked in **Copy as cURL** and in exports.
+
+**Compare** shows what changed against the previous request to the same path, line by line, with JSON bodies pretty-printed.
+
+Right-click any request for its actions: **Replay…**, **Replay to…**, **Copy as cURL**, **Copy body**, **Copy header value**, **Compare with previous** and **Delete…**.
+
+## Replay
+
+**Replay…** sends the request again to the same service, and **Replay to…** to the service with the same name in another environment, or to any address. The replay is recorded next to the original and marked as one. It needs permission to deploy where it goes, and it is in the audit log.
+
+By default the signature and credential headers are left out. To send them anyway pick **Send as recorded** (needs edit permission), or **Sign again** with the endpoint's secret, used for this replay only:
+
+| Provider | A signature is accepted for | Replay with |
+|---|---|---|
+| Stripe | 5 minutes | Sign again (`whsec_…`) |
+| Slack | 5 minutes | Sign again |
+| Standard Webhooks, Svix | 5 minutes | Sign again (`whsec_…`) |
+| GitHub | No timestamp | Send as recorded, or sign again |
+
+Kild says when a kept signature is older than its provider accepts.
+
+Replays carry `X-Kild-Replay` with a hop count and `X-Kild-Replay-Of`; a request that comes back through a recorded path more than `inspector.replay.max_hops` times is stopped with 508, so a replay can never loop. Each person may replay `inspector.replay.per_minute` times a minute. An address goes through the outbound guard: private addresses are refused unless `outbound.allowed_hosts` lists them.
+
+To send one to your laptop, the CLI does it itself, no tunnel needed:
+
+```sh
+kild inspector replay <id> --to http://localhost:3000
+```
+
+## Capture URLs
+
+A capture URL is an address you give a provider before you have a service for it, or to see exactly what it sends. Open **Capture URLs** from the command palette (or the Webhooks tab's menu) and press **New capture URL**: name it, list where to forward (`service:api/webhooks/stripe` for a service of the environment, or `https://…`), and pick the status it answers with. The address is made at once and copied:
+
+```
+https://kild.example.com/v1/capture/k3x7…
+```
+
+Anything after the token is kept as the path, so `…/v1/capture/<token>/stripe` arrives as `/stripe`. Kild stores each request before it answers; if it cannot, it answers 503 with `Retry-After` so the provider tries again. Forwards then run in the background with growing delays (`inspector.forward.backoff`) up to `inspector.forward.attempts` times, and each recording shows every forward's state.
+
+The token is 256 random bits. Only people who can edit the environment see the address; **Rotate address** gives a new one and the old one stops at once, and **Delete** removes the address and its recordings. Set `server.public_url` so the address has a host providers can reach.
+
+## From the command line
+
+```sh
+kild inspector api                      # the newest recordings of the service api
+kild inspector show <id> --reveal        # one recording, secrets shown (audited)
+kild inspector curl <id>                 # as a curl command
+kild inspector replay <id>               # to the same service
+kild inspector replay <id> --env staging
+kild inspector record api '/webhooks/*'  # stage a capture rule
+kild inspector urls create --name stripe --forward service:api/webhooks/stripe
+```
+
+Everything is in the API too: `GET /v1/services/{id}/captures`, `GET /v1/environments/{id}/captures/{capture}`, `POST …/replay` and `/v1/environments/{id}/capture-urls`.

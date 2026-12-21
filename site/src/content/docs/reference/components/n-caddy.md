@@ -42,6 +42,7 @@ Set on the component instance (Settings › Components).
 | `httpsPort` | integer | `443` | HTTPS port (range 1 – 65535) |
 | `bindHost` | string | `""` | Listen address: Empty: every address of the host. (advanced) |
 | `dialTimeoutMillis` | integer | `5000` | Upstream connect timeout (unit ms; range 100 – 120000; advanced) |
+| `fallbackFailMillis` | integer | `10000` | Fallback skip time: When the webhook inspector's recorder in front of a service cannot be reached, requests go straight to the service and the recorder is skipped this long before it is tried again. (unit ms; range 100 – 600000; advanced) |
 | `gracePeriodMillis` | integer | `30000` | Reload grace period: After a route change, requests still running on the previous config get this long to finish before they are cut (Caddy's grace_period). 0: wait forever. (unit ms; range 0 – 8.64e+07; advanced) |
 | `l4LogMillis` | integer | `10000` | TCP/UDP failure log interval: At most one line per port in this time in the service's logs when the router can't reach the app. (unit ms; range 0 – 3.6e+06; advanced) |
 | `l4ProbeMillis` | integer | `10000` | TCP endpoint check interval: How often the router connects to a replica behind a TCP port that is failing or untried, to report whether the app listens. Replicas that answered are not checked again. 0: off. (unit ms; range 0 – 3.6e+06; advanced) |

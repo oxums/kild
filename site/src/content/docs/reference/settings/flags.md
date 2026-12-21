@@ -87,6 +87,19 @@ Suggestions to lower or raise memory and CPU limits, change replicas or sleep wh
 | Scopes | instance, project |
 | Environment | `KILD_FLAGS_INSIGHT` |
 
+### `flags.inspector`
+
+**Webhook inspector** · _visible to the dashboard_
+
+Record requests that reach a service on chosen paths, replay them, and create capture URLs that store and forward webhooks.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, project |
+| Environment | `KILD_FLAGS_INSPECTOR` |
+
 ### `flags.kv`
 
 **Key-value stores** · _visible to the dashboard_

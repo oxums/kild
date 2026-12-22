@@ -157,15 +157,26 @@ func TestLimitsReachTheRunner(t *testing.T) {
 		t.Errorf("capabilities %v", c)
 	}
 	// Who was refused for want of a place is told when to come back.
-	first := make(chan error, 1)
-	go func() { _, err := b.invoke("f", "/wait?n=600"); first <- err }()
 	b.eventually("a refusal", func() bool {
-		res, err := b.invoke("f", "/")
-		return err == nil && res.Status == 429 && res.RetryAfterMs == 3000
+		first := make(chan error, 1)
+		go func() { _, err := b.invoke("f", "/wait?n=600"); first <- err }()
+		for {
+			select {
+			case err := <-first: // it was the one refused, or over before anybody else came
+				if err != nil {
+					t.Error(err)
+				}
+				return false
+			default:
+			}
+			if res, err := b.invoke("f", "/"); err == nil && res.Status == 429 && res.RetryAfterMs == 3000 {
+				if err := <-first; err != nil {
+					t.Error(err)
+				}
+				return true
+			}
+		}
 	})
-	if err := <-first; err != nil {
-		t.Error(err)
-	}
 	if res, err := b.invoke("f", "/"); err != nil || res.RetryAfterMs != 0 {
 		t.Errorf("afterwards %v, %v", res, err)
 	}

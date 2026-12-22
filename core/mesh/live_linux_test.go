@@ -368,6 +368,16 @@ func TestLargeResponseOverMesh(t *testing.T) {
 		t.Logf("%s: 50 MB in %s", how, time.Since(began).Round(time.Millisecond))
 	}
 	big("direct")
+	session := func() string { // when nd_1 and the server last made one
+		key := strings.TrimSpace(k.sh("ip netns exec kild-tm0 wg show kild-tma-m0 public-key"))
+		for line := range strings.Lines(k.sh("ip netns exec kild-tm1 wg show kild-tmb-m0 latest-handshakes")) {
+			if at, ok := strings.CutPrefix(line, key); ok {
+				return strings.TrimSpace(at)
+			}
+		}
+		return "none"
+	}
+	before := session()
 
 	// Killed half way through, the component comes back and nobody notices.
 	done := make(chan error, 1)
@@ -398,6 +408,9 @@ ip netns exec kild-tm2 nft 'add table inet t; add chain inet t o { type filter h
 		t.Fatal(err)
 	}
 	k.state("nd_1", "nd_2", Relayed)
+	if after := session(); after != before {
+		t.Errorf("a change of one path ended nd_1's session with the server, and for up to 5 seconds nothing passes then: made at %s, now %s", before, after)
+	}
 	big("relayed")
 	k.opens(api.ns, "http://web.internal/", "saw "+api.ip)
 }

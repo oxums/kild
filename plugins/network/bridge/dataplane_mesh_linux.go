@@ -20,6 +20,7 @@ import (
 	"golang.org/x/net/ipv4"
 
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	"github.com/lu2000luk/kild/plugins/network/internal/mesh"
 )
 
 // meshPortTries is how many ports after the wanted one are tried when it is taken.
@@ -72,7 +73,7 @@ func (l *linux) ensureMesh(ctx context.Context, s meshSpec) (uint32, error) {
 		}
 	}
 	// The key goes through stdin so it never shows in the process list.
-	if _, err := l.run(ctx, s.PrivateKey+"\n", "wg", "set", s.Dev, "private-key", "/dev/stdin"); err != nil {
+	if _, err := l.run(ctx, mesh.Clamped(s.PrivateKey)+"\n", "wg", "set", s.Dev, "private-key", "/dev/stdin"); err != nil {
 		return 0, err
 	}
 	if err := l.meshSetPeers(ctx, s); err != nil {

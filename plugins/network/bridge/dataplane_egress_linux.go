@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/plugins/hostreq"
+	"github.com/lu2000luk/kild/plugins/network/internal/mesh"
 	"golang.org/x/sys/unix"
 )
 
@@ -46,7 +47,7 @@ func (l *linux) ensurePath(ctx context.Context, p pathSpec) error {
 		}
 	}
 	// Keys go through stdin so they never show in the process list.
-	if _, err := l.run(ctx, wg.PrivateKey+"\n", "wg", "set", p.Dev, "private-key", "/dev/stdin"); err != nil {
+	if _, err := l.run(ctx, mesh.Clamped(wg.PrivateKey)+"\n", "wg", "set", p.Dev, "private-key", "/dev/stdin"); err != nil {
 		return err
 	}
 	peer := []string{"set", p.Dev, "peer", wg.PeerPublicKey, "endpoint", wg.Endpoint, "allowed-ips", "0.0.0.0/0,::/0"}

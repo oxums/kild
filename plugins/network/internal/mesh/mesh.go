@@ -24,6 +24,18 @@ func NewKey() (string, error) {
 	return base64.StdEncoding.EncodeToString(k.Bytes()), nil
 }
 
+// Clamped is a private key the way the kernel keeps it, with the same public half. Written in any other
+// way, the kernel takes the key it has for a new one and drops every session of the interface.
+func Clamped(private string) string {
+	b, err := base64.StdEncoding.DecodeString(private)
+	if err != nil || len(b) != 32 {
+		return private // wg says what is wrong with it
+	}
+	b[0] &= 248
+	b[31] = b[31]&127 | 64
+	return base64.StdEncoding.EncodeToString(b)
+}
+
 // PublicKey is the public half of a base64 private key, "" for none.
 func PublicKey(private string) string {
 	b, err := base64.StdEncoding.DecodeString(private)

@@ -693,7 +693,7 @@ func TestSdkStdoutNoise(t *testing.T) {
 		each(t, func(t *testing.T, s target) {
 			h := hostFor(t, s)
 			id := create(t, h)
-			eventually(t, 15*time.Second, "healthy instance", func() bool { sn, _ := h.Get(id); return sn.Healthy })
+			eventually(t, 15*time.Second, "serving instance", func() bool { sn, _ := h.Get(id); return sn.State == component.StateServing })
 			conn, err := h.Conn(id)
 			if err != nil {
 				t.Fatal(err)

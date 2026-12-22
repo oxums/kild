@@ -765,7 +765,7 @@ type routingClient struct{ in *instance }
 func (r routingClient) Do(req *http.Request) (*http.Response, error) {
 	p, state := r.in.serving()
 	if p == nil {
-		return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("component instance %s is %s", r.in.id, state))
+		return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("component instance %s takes no calls right now, its state is %s", r.in.id, state))
 	}
 	return p.client.Do(req)
 }

@@ -95,7 +95,7 @@ func TestSdkPackages(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			eventually(t, 15*time.Second, "healthy instance", func() bool { sn, _ := h.Get(snap.ID); return sn.Healthy })
+			eventually(t, 15*time.Second, "serving instance", func() bool { sn, _ := h.Get(snap.ID); return sn.State == component.StateServing })
 		})
 	}
 }

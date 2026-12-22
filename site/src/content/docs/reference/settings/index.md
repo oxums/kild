@@ -52,7 +52,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |
 | [`geoip`](/reference/settings/geoip/) | 6 |
-| [`helpers`](/reference/settings/helpers/) | 30 |
+| [`helpers`](/reference/settings/helpers/) | 33 |
 | [`iac`](/reference/settings/iac/) | 2 |
 | [`image`](/reference/settings/image/) | 3 |
 | [`imports`](/reference/settings/imports/) | 2 |

@@ -42,6 +42,7 @@ import (
 	// Copy-on-write volume drivers: real filesystems, but resolvable by id so
 	// `kild conformance v/btrfs` runs them in-process on a Linux host.
 	_ "github.com/lu2000luk/kild/plugins/volume/btrfs"
+	_ "github.com/lu2000luk/kild/plugins/volume/image"
 	_ "github.com/lu2000luk/kild/plugins/volume/zfs"
 )
 

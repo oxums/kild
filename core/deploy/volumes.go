@@ -133,6 +133,20 @@ func (e *Engine) VolumeGroups(ctx context.Context, env *domain.Environment, doc 
 	return out
 }
 
+// mountedBy maps each volume of doc to the service that mounts it.
+func mountedBy(doc *domain.Document) map[string]*domain.Resource {
+	out := map[string]*domain.Resource{}
+	for _, r := range doc.Resources {
+		if r == nil {
+			continue
+		}
+		for _, va := range r.Volumes {
+			out[va.Volume] = r
+		}
+	}
+	return out
+}
+
 // VolumeUsage is what the volume driver says of one volume's data.
 type VolumeUsage struct {
 	UsedBytes uint64
@@ -151,16 +165,23 @@ func (e *Engine) VolumeUsage(ctx context.Context, env *domain.Environment, doc *
 		return nil
 	}
 	b, err := e.bindings(ctx, e.chain(env.ProjectID, env.ID), doc, &domain.Resource{})
-	if err != nil || b[KindVolume] == "" {
-		return nil
-	}
-	v, err := e.comps.Volume(b[KindVolume])
 	if err != nil {
 		return nil
 	}
-	out := map[string]VolumeUsage{}
+	out, by := map[string]VolumeUsage{}, mountedBy(doc)
 	for id, r := range doc.Resources {
 		if r == nil || r.Kind != domain.KindVolume {
+			continue
+		}
+		driver := b[KindVolume]
+		if s := by[id]; s != nil {
+			driver = firstOf(s.Bindings[aspects[KindVolume]], driver) // a microVM's volumes are disks of another driver (D357)
+		}
+		if driver == "" {
+			continue
+		}
+		v, err := e.comps.Volume(driver)
+		if err != nil {
 			continue
 		}
 		res, err := v.Usage(ctx, connect.NewRequest(&volumev1.UsageRequest{VolumeId: volumeKey(env.ID, id)}))

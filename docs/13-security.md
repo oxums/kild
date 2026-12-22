@@ -110,7 +110,7 @@ A service's superuser setup (D77, [templates.md](templates.md#superuser-setup)) 
 
 ## Known limits, stated honestly
 
-- Hardened containers are not a strong boundary against a determined attacker with a kernel exploit. That is what `c/gvisor` and `c/microvm` are for.
+- Hardened containers are not a strong boundary against a determined attacker with a kernel exploit. That is what `c/gvisor` and `c/microvm` are for ([35-microvm-security.md](35-microvm-security.md) says what a microVM stops and what stays open).
 - Isolates in the function tier are not a security boundary.
 - "High availability" on one node survives a crashed process, not a dead host.
 - Redaction cannot catch a secret an app transforms before printing.

@@ -1,0 +1,171 @@
+# c/microvm (D357) with real Firecracker VMs, in parts that run side by side, so that a fault shows after
+# minutes and names itself: a VM that does not even start fails "start" before the long suite is done.
+#
+#   guest   the kernel (from the cache; built when tools/guest-kernel changed) and kild-init
+#   host    what c/microvm does to the machine: network, jail, limits, images. Starts no VM, waits for nothing
+#   start   the first VM, an image without a shell, Firecracker's jail seen from outside, no way out over vsock
+#   suite   the container conformance suite, each scenario as c/container runs it
+#   failures  no memory, a kernel panic, a flood of output, the clock
+#   state   a restart with VMs running, a volume that grows, a container and a VM that reach each other by name
+#
+# GitHub's amd64 runners have /dev/kvm. Its arm64 ones have not (linux-root says so in every run), so there
+# only "host" runs. A test that fails prints the whole console of each of its VMs, with Firecracker's log.
+# On a laptop: `just test-kvm`, or a part of it: `just test-kvm start`.
+#
+# ci.yml calls this as its job linux-kvm. By itself it runs for every push to a branch check/microvm...: to
+# try a fix, push to the same branch again, since a branch sees its own caches and master's, and no others:
+# the first run on a new one builds the kernel until master has it. "Re-run failed jobs" repeats one part.
+name: kvm
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: ["check/microvm**"]
+
+permissions:
+  contents: read
+
+env:
+  FORCE_COLOR: "1"
+  CARGO_TERM_COLOR: always
+  GOTOOLCHAIN: local # as in ci.yml
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  guest:
+    name: guest
+    runs-on: ubuntu-latest
+    timeout-minutes: 60 # nearly all of it the kernel, when it is not in the cache
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get the kernel from the cache # the same one as microvm-guest.yml's
+        id: kernel
+        uses: actions/cache/restore@v6
+        with:
+          path: kernel
+          key: guest-kernel-amd64-${{ hashFiles('tools/guest-kernel/build.sh', 'tools/guest-kernel/*.config') }}
+      - name: Build the kernel
+        if: steps.kernel.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential flex bison bc libelf-dev xz-utils curl
+          sh tools/guest-kernel/build.sh amd64 kernel
+      - name: Keep the kernel # at once: it takes the longest, and what comes after it may fail
+        if: steps.kernel.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: kernel
+          key: ${{ steps.kernel.outputs.cache-primary-key }}
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            tools/kild-init/target
+          key: kild-init-kvm-${{ hashFiles('tools/kild-init/Cargo.lock', 'tools/kild-init/rust-toolchain.toml') }}
+      - name: Build kild-init
+        working-directory: tools/kild-init
+        run: |
+          rustup toolchain install # rust-toolchain.toml
+          cargo build --locked --release --target x86_64-unknown-linux-musl
+      - name: Pack
+        run: |
+          (cd kernel && sha256sum -c ./*.sha256)
+          mkdir guest
+          cp kernel/kild-guest-kernel-*-amd64 guest/kernel
+          cp tools/kild-init/target/x86_64-unknown-linux-musl/release/kild-init guest/
+          ls -l guest
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kvm-guest
+          path: guest
+          if-no-files-found: error
+          retention-days: 7
+
+  host:
+    name: host (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just
+      - name: Get Go modules and the build cache
+        id: go
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-kvm-${{ runner.arch }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-kvm-${{ runner.arch }}-
+      - name: Test without VMs
+        run: just test-kvm host
+      - name: Keep Go's caches # also when a test failed; on amd64 "start" does it, which compiles more
+        if: always() && runner.arch == 'ARM64' && steps.go.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go.outputs.cache-primary-key }}
+
+  vms:
+    name: ${{ matrix.part }}
+    needs: guest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [start, suite, failures, state]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KILD_TEST_ROOT_NEED_KVM: "1" # a runner without KVM is a failure here, not a skip
+      KILD_TEST_ROOT_TIMEOUT: 25m # a VM in a VM starts slower than on a machine of its own
+      KILD_TEST_ROOT_GUEST_KERNEL: ${{ github.workspace }}/guest/kernel
+      KILD_TEST_ROOT_KILD_INIT: ${{ github.workspace }}/guest/kild-init
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just
+      - name: Get Go modules and the build cache
+        id: go
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-kvm-${{ runner.arch }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-kvm-${{ runner.arch }}-
+      - uses: actions/download-artifact@v8
+        with:
+          name: kvm-guest
+          path: guest
+      # GitHub's udev rule, as in linux-root
+      - name: Open /dev/kvm
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true # fails where there is no such device
+          sudo udevadm settle || true
+          ls -l /dev/kvm || true
+          uname -srm; lscpu | grep -E 'Model name|Virtualization|Hypervisor' || true
+      - name: Test with VMs
+        run: just test-kvm ${{ matrix.part }}
+      - name: Keep Go's caches # also when a test failed, or every try would compile everything
+        if: always() && matrix.part == 'start' && steps.go.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go.outputs.cache-primary-key }}

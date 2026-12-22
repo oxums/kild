@@ -79,7 +79,7 @@ func (b *backend) configure(ctx context.Context, raw json.RawMessage) error {
 	b.mu.Lock()
 	b.client, b.runtime, b.ids, b.started = cl, rt, ids, true
 	b.images = image.New(image.Options{Client: cl, Snapshotter: c.Snapshotter, Registries: regs, CertsDir: c.CertsDir,
-		MaxConcurrentDownloads: c.PullConcurrency, MinFreeBytes: uint64(c.PullMinFreeGiB * (1 << 30)),
+		MaxConcurrentDownloads: c.PullConcurrency, MinFreeBytes: uint64(c.PullMinFreeGiB * (1 << 30)), NoUnpack: b.fl.VM != nil,
 		ProgressInterval: time.Duration(c.PullProgressMs) * time.Millisecond})
 	b.mu.Unlock()
 	b.env.Logger.Info("connected to containerd", "address", c.ContainerdAddress, "namespace", c.Namespace, "runtime", rt)
@@ -147,6 +147,15 @@ func (b *backend) adopt(ctx context.Context) {
 		}
 	}
 	b.env.Logger.Info("re-adopted workloads", "count", len(cs))
+	if b.fl.VM != nil {
+		b.fl.VM.Sweep(func(handle string) bool {
+			if _, err := os.Stat(filepath.Join(b.env.StateDir, "applies", handle+".json")); err == nil {
+				return true // it is started next
+			}
+			_, err := b.load(ctx, cl, handle)
+			return !errdefs.IsNotFound(err)
+		})
+	}
 	b.resumeApplies(ctx)
 }
 
@@ -213,7 +222,13 @@ func (b *backend) onEvent(v any) {
 			delete(b.probes, id)
 		}
 		b.mu.Unlock()
+		if b.fl.VM != nil {
+			b.vmExited(id)
+		}
 	case *apievents.TaskOOM:
+		if b.fl.VM != nil {
+			return // the VM's own cgroup on the host: what the workload ran out of is in VMEnd
+		}
 		id, typ = e.ContainerID, containerv1.EventType_EVENT_TYPE_OOM
 		b.markOOM(id)
 	default:

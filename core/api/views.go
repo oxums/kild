@@ -658,6 +658,10 @@ func summarize(path string, before, after any) string {
 		return "Container backend back to the default"
 	case path == "bindings.backend":
 		return fmt.Sprintf("Run on container backend %v", after)
+	case path == "bindings."+aspectDriver && after == nil:
+		return "Volume driver back to the default"
+	case path == "bindings."+aspectDriver:
+		return fmt.Sprintf("Keep its volumes with volume driver %v", after)
 	case strings.HasPrefix(path, "variables."):
 		k := strings.TrimPrefix(path, "variables.")
 		switch {

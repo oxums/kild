@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -217,18 +216,18 @@ func (b *backend) create(ctx context.Context, o *op) error {
 		}
 		idr = &idRange{Base: base}
 	}
-	binds, err := b.prepareMounts(o, *c, idr)
-	if err != nil {
-		return err
+	var binds []bindMount
+	if b.fl.VM == nil { // a VM's volumes are block devices, and its files are written by the guest (vm.go)
+		if binds, err = b.prepareMounts(o, *c, idr); err != nil {
+			return err
+		}
 	}
 	imgSpec, err := img.Spec(ctx)
 	if err != nil {
 		return fmt.Errorf("read the image config of %s: %w", ref, err)
 	}
-	if hint := o.spec.RuntimeHints["container/runtime"]; hint != "" {
-		if rt, err = exec.LookPath(hint); err != nil {
-			return fmt.Errorf("runtime %q (container/runtime hint) is not installed on this node: %w", hint, err)
-		}
+	if rt, err = b.runtimeFor(o.spec.RuntimeHints["container/runtime"], rt); err != nil {
+		return err
 	}
 	logDir := filepath.Join(b.env.StateDir, "logs", o.handle)
 	if err := writeDriverConfig(logDir, *c); err != nil {
@@ -244,6 +243,9 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	}
 	in := buildInput{Spec: o.spec, Handle: o.handle, Image: imgSpec.Config, Cfg: *c, Binds: binds, IDs: idr,
 		CgroupsPath: cgroupPathFor(c.CgroupParent, o.handle)}
+	if b.fl.VM != nil {
+		return b.createVM(ctx, o, in, cl, img, ref, rt, logDir, labels)
+	}
 	snap, unlock := containerd.WithNewSnapshot(o.handle, img), func() {}
 	copying := false
 	if idr != nil {
@@ -298,14 +300,6 @@ func (b *backend) create(ctx context.Context, o *op) error {
 		b.discard(ctr)
 		return err
 	}
-	exe, err := os.Executable()
-	if err == nil {
-		exe, err = filepath.EvalSymlinks(exe)
-	}
-	if err != nil {
-		b.discard(ctr)
-		return fmt.Errorf("find this binary for the logging driver: %w", err)
-	}
 	var topts []containerd.NewTaskOpts
 	if saved != nil { // create from a snapshot (D90): resume the checkpointed process instead of starting the image's
 		if err := restoreCheck(ctx, ctr, saved, rt); err != nil {
@@ -315,18 +309,32 @@ func (b *backend) create(ctx context.Context, o *op) error {
 		topts = append(topts, containerd.WithRestoreImagePath(b.checkpointDir(saved.ID)))
 		b.sysLog(o.handle, "starting from checkpoint "+saved.ID)
 	}
+	return b.launch(ctx, o, cl, ctr, rt, logDir, func() string { return runAs }, topts...)
+}
+
+// launch runs a container's task and records it as started. runAs is asked once the task exists.
+func (b *backend) launch(ctx context.Context, o *op, cl *containerd.Client, ctr containerd.Container, rt, logDir string, runAs func() string, topts ...containerd.NewTaskOpts) error {
+	exe, err := os.Executable()
+	if err == nil {
+		exe, err = filepath.EvalSymlinks(exe)
+	}
+	if err != nil {
+		b.discard(ctr)
+		return fmt.Errorf("find this binary for the logging driver: %w", err)
+	}
 	begun := b.starting(o.handle, o.spec.GetNetwork().GetNetnsPath())
 	task, err := ctr.NewTask(ctx, cio.BinaryIO(exe, map[string]string{LogDriverArg: logDir}), topts...)
 	if err != nil {
 		b.discard(ctr)
 		return b.startFailed(o.handle, begun, err)
 	}
+	user := runAs()
 	if err := task.Start(ctx); err != nil {
 		b.dropTask(ctx, cl, ctr, task)
 		b.discard(ctr)
 		return b.startFailed(o.handle, begun, err)
 	}
-	_, _ = ctr.SetLabels(context.WithoutCancel(ctx), map[string]string{labelStarted: strconv.FormatInt(time.Now().UnixMilli(), 10), labelRunAs: runAs})
+	_, _ = ctr.SetLabels(context.WithoutCancel(ctx), map[string]string{labelStarted: strconv.FormatInt(time.Now().UnixMilli(), 10), labelRunAs: user})
 	b.sysLog(o.handle, fmt.Sprintf("started (pid %d, runtime %s)", task.Pid(), filepath.Base(rt)))
 	b.startProbe(o.handle, o.spec)
 	return nil
@@ -389,6 +397,53 @@ func explainCreate(err error) error {
 	return err
 }
 
+// leaseHeld checks that a volume is attached to this workload (single writer).
+func leaseHeld(root, workload string, m *containerv1.Mount) error {
+	meta, err := dir.ReadMeta(root, m.VolumeId)
+	if err != nil {
+		return fmt.Errorf("volume %s: %w", m.VolumeId, err)
+	}
+	l := meta.Lease
+	if l != nil && l.WorkloadID == workload && l.Generation == m.LeaseGeneration {
+		return nil
+	}
+	holder := "nobody"
+	if l != nil {
+		holder = fmt.Sprintf("workload %s (generation %d)", l.WorkloadID, l.Generation)
+	}
+	return fmt.Errorf("volume %s is leased to %s, not to this workload with generation %d: attach it to %s first (single writer)",
+		m.VolumeId, holder, m.LeaseGeneration, workload)
+}
+
+func hostsFile(host string) []byte {
+	return []byte("127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n127.0.1.1\t" + host + "\n")
+}
+
+// resolvConf is nil without DNS servers: the image keeps its own.
+func resolvConf(n *containerv1.NetworkJoin) []byte {
+	if len(n.GetDnsServers()) == 0 {
+		return nil
+	}
+	var sb strings.Builder
+	for _, s := range n.DnsServers {
+		sb.WriteString("nameserver " + s + "\n")
+	}
+	if len(n.DnsSearch) > 0 {
+		sb.WriteString("search " + strings.Join(n.DnsSearch, " ") + "\n")
+	}
+	return []byte(sb.String())
+}
+
+func checkNetns(np string, roots []string) error {
+	if _, ok := netnsAllowed(np, roots); !ok {
+		return fmt.Errorf("network namespace %s is outside the allowed directories", np)
+	}
+	if _, err := os.Stat(np); err != nil {
+		return fmt.Errorf("network namespace %s is missing: attach the workload to its network (kild.network.v1 Attach) first: %w", np, err)
+	}
+	return nil
+}
+
 // prepareMounts resolves volumes (inside the v/dir root only, with a valid
 // lease), writes file mounts and network files, and returns bind mounts.
 func (b *backend) prepareMounts(o *op, c Config, idr *idRange) ([]bindMount, error) {
@@ -415,17 +470,8 @@ func (b *backend) prepareMounts(o *op, c Config, idr *idRange) ([]bindMount, err
 			}
 		}
 		if c.RequireLease {
-			meta, err := dir.ReadMeta(root, m.VolumeId)
-			if err != nil {
-				return nil, fmt.Errorf("volume %s: %w", m.VolumeId, err)
-			}
-			if l := meta.Lease; l == nil || l.WorkloadID != o.spec.WorkloadId || l.Generation != m.LeaseGeneration {
-				holder := "nobody"
-				if l != nil {
-					holder = fmt.Sprintf("workload %s (generation %d)", l.WorkloadID, l.Generation)
-				}
-				return nil, fmt.Errorf("volume %s is leased to %s, not to this workload with generation %d: attach it to %s first (single writer)",
-					m.VolumeId, holder, m.LeaseGeneration, o.spec.WorkloadId)
+			if err := leaseHeld(root, o.spec.WorkloadId, m); err != nil {
+				return nil, err
 			}
 		}
 		if idr != nil {
@@ -469,32 +515,21 @@ func (b *backend) prepareMounts(o *op, c Config, idr *idRange) ([]bindMount, err
 	if host == "" {
 		host = o.handle
 	}
-	hosts := "127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n127.0.1.1\t" + host + "\n"
-	p, err := write("hosts", []byte(hosts), 0o644, 0, 0)
+	p, err := write("hosts", hostsFile(host), 0o644, 0, 0)
 	if err != nil {
 		return nil, err
 	}
 	binds = append(binds, bindMount{Source: p, Dest: "/etc/hosts", ReadOnly: true})
-	if len(n.GetDnsServers()) > 0 {
-		var sb strings.Builder
-		for _, s := range n.DnsServers {
-			sb.WriteString("nameserver " + s + "\n")
-		}
-		if len(n.DnsSearch) > 0 {
-			sb.WriteString("search " + strings.Join(n.DnsSearch, " ") + "\n")
-		}
-		p, err := write("resolv.conf", []byte(sb.String()), 0o644, 0, 0)
+	if conf := resolvConf(n); conf != nil {
+		p, err := write("resolv.conf", conf, 0o644, 0, 0)
 		if err != nil {
 			return nil, err
 		}
 		binds = append(binds, bindMount{Source: p, Dest: "/etc/resolv.conf", ReadOnly: true})
 	}
 	if np := n.GetNetnsPath(); np != "" {
-		if _, ok := netnsAllowed(np, c.NetnsRoots); !ok {
-			return nil, fmt.Errorf("network namespace %s is outside the allowed directories", np)
-		}
-		if _, err := os.Stat(np); err != nil {
-			return nil, fmt.Errorf("network namespace %s is missing: attach the workload to its network (kild.network.v1 Attach) first: %w", np, err)
+		if err := checkNetns(np, c.NetnsRoots); err != nil {
+			return nil, err
 		}
 	}
 	return binds, nil
@@ -517,6 +552,9 @@ func (b *backend) remove(ctx context.Context, handle string, all bool) error {
 	b.mu.Unlock()
 	ctr, err := b.load(ctx, cl, handle)
 	if errdefs.IsNotFound(err) {
+		if b.fl.VM != nil {
+			b.fl.VM.Remove(handle)
+		}
 		return nil
 	}
 	if err != nil {
@@ -542,6 +580,9 @@ func (b *backend) remove(ctx context.Context, handle string, all bool) error {
 			_ = os.RemoveAll(d)
 		}
 		_ = os.RemoveAll(filepath.Join(b.env.StateDir, "files", handle))
+	}
+	if b.fl.VM != nil {
+		b.fl.VM.Remove(handle)
 	}
 	return nil
 }

@@ -1,0 +1,285 @@
+// UNSTABLE: may change without notice until Phase 2 freezes it.
+//
+// kild.guest.v1 is what a host says to kild-init, the first process of a
+// microVM (tools/kild-init, D357), over the VM's vsock. No component implements
+// it: c/microvm is the host side.
+//
+// Wire format. The host opens every connection (to `port`, see VSOCK_PORT); a
+// guest never opens one. A message is a 32-bit little-endian length and that
+// many bytes of protobuf. A message over MAX_FRAME ends the connection. The
+// first message is an Open, which says what the connection is for and which
+// versions the host speaks; the guest answers with an Opened or a Failure.
+// After a Failure the guest closes the connection.
+//
+//   control   one at a time, for the VM's whole life. A new one takes over from
+//             the last one (the host's process was replaced, or a snapshot was
+//             resumed, which resets the vsock), and Exited is sent again on it.
+//   output    what the workload writes. When nobody reads, the workload blocks.
+//   the rest  one request each; the connection ends with it.
+//
+// Trust. The host never trusts what comes from the guest: sizes are bounded,
+// texts are shown and not interpreted, and nothing here can name a host path.
+// The guest accepts connections from the host's address only (CID 2).
+syntax = "proto3";
+
+package kild.guest.v1;
+
+import "kild/files/v1/files.proto";
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/guest/v1;guestv1";
+
+enum Limits {
+  LIMITS_UNSPECIFIED = 0;
+  LIMITS_VSOCK_PORT = 1024;
+  LIMITS_MAX_FRAME = 4194304; // 4 MiB
+  LIMITS_CHUNK = 65536; // data messages hold at most this much
+}
+
+// Open is the first message of a connection.
+message Open {
+  // The newest and the oldest version the host speaks. The guest takes the
+  // newest both know, and answers FAILED_PRECONDITION when there is none.
+  uint32 version = 1;
+  uint32 oldest = 2;
+  oneof what {
+    Control control = 10;
+    Output output = 11;
+    Exec exec = 12;
+    Dial dial = 13;
+    Stats stats = 14;
+    kild.files.v1.FilesRequest files = 15; // answered by FromGuest.files
+    kild.files.v1.ReadFileRequest read_file = 16; // answered by FromGuest.read_file messages, then done
+    kild.files.v1.WriteStart write_file = 17; // then ToGuest.data and ToGuest.end; answered by FromGuest.write_file
+    ReloadFile reload_file = 18; // then ToGuest.data and ToGuest.end; answered by done
+  }
+}
+
+message Control {}
+message Output {}
+message Stats {}
+
+// ReloadFile gives a file mount new content in place: same inode, owner and mode.
+message ReloadFile {
+  string path = 1;
+}
+
+// Exec runs a command as the workload runs: its user, environment, limits,
+// root and namespaces.
+message Exec {
+  repeated string args = 1;
+  map<string, string> env = 2; // added to the workload's
+  bool tty = 3;
+  uint32 cols = 4;
+  uint32 rows = 5;
+}
+
+// Dial connects to host:port over TCP from inside the VM. Names are resolved
+// with the workload's resolv.conf.
+message Dial {
+  string host = 1; // "" and "localhost": 127.0.0.1, then ::1
+  uint32 port = 2;
+  uint32 timeout_ms = 3;
+}
+
+// ToGuest is every message after the Open.
+message ToGuest {
+  oneof msg {
+    Configure configure = 1; // control: first, once per VM
+    FileData file_data = 2; // control: the content of Configure.files, before prepare
+    Prepare prepare = 3; // control: set everything up; answered by prepared or failure
+    Start start = 4; // control: run the workload; answered by started or failure
+    Signal signal = 5; // control
+    SetClock set_clock = 6; // control
+    GrowVolume grow_volume = 7; // control: answered by grown
+    Ping ping = 8; // control: answered by pong
+    bytes data = 20; // exec (stdin), dial, write_file, reload_file
+    End end = 21; // no more data
+    Resize resize = 22; // exec with a tty
+  }
+}
+
+// FromGuest is every message the guest sends.
+message FromGuest {
+  oneof msg {
+    Opened opened = 1; // the answer to an Open that starts a conversation (control, output, exec, dial, write_file, reload_file)
+    Failure failure = 2;
+    Prepared prepared = 3; // control
+    Started started = 4; // control
+    Exited exited = 5; // control: the workload ended and every volume is unmounted; the VM turns itself off
+    OomKill oom_kill = 6; // control
+    Grown grown = 7; // control
+    Pong pong = 8; // control
+    bytes stdout = 20; // output, exec
+    bytes stderr = 21; // output, exec
+    bytes data = 22; // dial
+    End end = 23; // output, dial: no more data
+    ExecExit exec_exit = 24; // exec: last message
+    StatsReply stats = 25;
+    kild.files.v1.FilesResponse files = 26;
+    kild.files.v1.ReadFileResponse read_file = 27;
+    kild.files.v1.WriteFileResponse write_file = 28;
+    Done done = 29; // read_file, reload_file: it worked
+  }
+}
+
+message Opened {
+  uint32 version = 1; // the one this connection uses
+  string init_version = 2;
+  string kernel = 3;
+}
+
+// Failure is an error for a person: what happened, why and what to do.
+message Failure {
+  uint32 code = 1; // a Connect code's number (3 invalid argument, 5 not found, 6 already exists, 7 permission denied, 9 failed precondition, 13 internal, 14 unavailable)
+  string message = 2;
+}
+
+message End {}
+message Done {}
+
+message Configure {
+  string hostname = 1;
+  repeated string args = 2; // entrypoint and command, already merged
+  repeated string env = 3; // KEY=value
+  string cwd = 4;
+  string user = 5; // "", "name", "uid", "name:group", "uid:gid"; names are looked up in the image
+  bool tty = 6;
+  repeated string capabilities = 7; // "CAP_CHOWN"…: what the workload keeps, whatever its user is
+  uint64 no_file = 8;
+  uint64 shm_bytes = 9;
+  Limit limit = 10;
+  Network network = 11; // unset: loopback only
+  repeated Volume volumes = 12; // in the order of the block devices after the two of the root filesystem
+  repeated File files = 13;
+  map<string, string> sysctls = 14; // "net.ipv4.ip_unprivileged_port_start": "0"
+  uint32 stop_timeout_ms = 15; // after the workload ended: how long unmounting may take
+}
+
+// Limit is the workload's cgroup inside the VM: running out of memory then
+// ends the workload and not the VM, and is counted as in a container.
+message Limit {
+  uint64 memory_bytes = 1; // 0: what the VM has
+  uint64 memory_high_bytes = 2;
+  uint32 pids = 3; // 0: no limit
+  bool oom_group = 4; // out of memory ends every process of the workload
+}
+
+message Network {
+  string mac = 1; // which interface it is
+  uint32 mtu = 2;
+  repeated string addresses = 3; // with prefix length: "10.89.0.2/24", "fd00::2/64"
+  repeated Route routes = 4;
+  bytes hosts = 5; // /etc/hosts
+  bytes resolv_conf = 6; // /etc/resolv.conf; empty: the image's own
+}
+
+message Route {
+  string to = 1; // "default" or a prefix
+  string via = 2; // "": on the link
+  bool v6 = 3;
+}
+
+message Volume {
+  string path = 1; // where the workload sees it
+  bool read_only = 2;
+  string name = 3; // for messages
+  // Set once in a volume's life, as Docker's volume copy-up (D71): while the
+  // volume is empty, the image's files at path are copied in; when the image
+  // has none, its root goes to the workload's user.
+  bool init = 4;
+  bool no_copy = 5; // init without the copy
+  string owner = 6; // "uid" or "uid:gid": wins over the image's and the user's
+  uint64 copy_max_bytes = 7; // 0: no limit
+}
+
+message File {
+  string path = 1;
+  uint32 mode = 2;
+  uint32 uid = 3;
+  uint32 gid = 4;
+}
+
+message FileData {
+  uint32 index = 1; // into Configure.files
+  bytes data = 2; // appended
+}
+
+message Prepare {}
+
+message Prepared {
+  uint32 uid = 1; // the workload's user, names resolved
+  uint32 gid = 2;
+  repeated VolumeInit volumes = 3; // the volumes with init set
+  uint64 memory_total = 4; // what the guest kernel left, for the overhead shown to people
+}
+
+message VolumeInit {
+  uint32 index = 1; // into Configure.volumes
+  string outcome = 2; // "copied", "owned" or "had-data"
+  string owner = 3; // "uid:gid" of its root
+  uint64 files = 4;
+  uint64 bytes = 5;
+}
+
+message Start {}
+message Started {}
+
+message Signal {
+  uint32 number = 1; // Linux numbering
+  bool all = 2; // every process of the workload
+}
+
+message SetClock {
+  int64 unix_ns = 1;
+}
+
+// GrowVolume: the block device behind a volume has a new size.
+message GrowVolume {
+  uint32 index = 1;
+}
+
+message Grown {
+  uint32 index = 1;
+  uint64 size_bytes = 2;
+  string error = 3; // "": it worked
+}
+
+message Ping {
+  uint64 id = 1;
+}
+
+message Pong {
+  uint64 id = 1;
+}
+
+message Exited {
+  int32 code = 1; // 128 + the signal when a signal ended it
+  bool oom_killed = 2;
+  string error = 3; // a volume that did not unmount
+}
+
+message OomKill {
+  uint64 count = 1; // so far
+}
+
+message Resize {
+  uint32 cols = 1;
+  uint32 rows = 2;
+}
+
+message ExecExit {
+  int32 code = 1;
+}
+
+// StatsReply is the workload's cgroup inside the VM.
+message StatsReply {
+  uint64 memory_bytes = 1; // without the file cache the kernel gives back at once (inactive_file)
+  uint64 memory_limit_bytes = 2;
+  uint32 pids = 3;
+  uint64 oom_kills = 4;
+  uint64 memory_high_bytes = 5;
+  uint64 memory_high_events = 6;
+  double memory_pressure = 7; // memory.pressure, some avg10
+  uint64 disk_used_bytes = 8; // the writable disk
+  uint64 disk_total_bytes = 9;
+}

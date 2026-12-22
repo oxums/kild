@@ -146,6 +146,11 @@ func (b *backend) describe(ctx context.Context, c containerd.Container) (*contai
 			w.State = containerv1.WorkloadState_WORKLOAD_STATE_STARTING
 		case containerd.Stopped:
 			w.State, w.ExitCode, w.FinishedAtMs = containerv1.WorkloadState_WORKLOAD_STATE_EXITED, int32(st.ExitStatus), ms(st.ExitTime) //nolint:gosec // exit codes fit
+			// The exit event, which writes the label, may still be on its way.
+			if b.fl.VM != nil && !w.OomKilled {
+				end, _ := b.fl.VM.Ended(c.ID())
+				w.OomKilled = end.OOM
+			}
 			if w.OomKilled {
 				w.Message = "killed: out of memory (raise the memory limit)"
 			}

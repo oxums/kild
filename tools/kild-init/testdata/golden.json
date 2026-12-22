@@ -1,0 +1,7 @@
+[
+  { "name": "open_control", "hex": "080110015200" },
+  { "name": "to_guest_signal", "hex": "2a02080f" },
+  { "name": "to_guest_data", "hex": "a201026869" },
+  { "name": "from_guest_exited", "hex": "2a050889011001" },
+  { "name": "from_guest_stdout", "hex": "a20102780a" }
+]

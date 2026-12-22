@@ -17,6 +17,9 @@ var root = &cobra.Command{
 }
 
 func main() {
+	if code, ok := ociRuntime(os.Args[1:]); ok { // containerd's shim runs this binary as c/microvm's OCI runtime
+		os.Exit(code)
+	}
 	setupCompletion()
 	polishRoot() // help groups, styled usage errors (cli_nouns.go)
 	// `kild prod service web logs` = `kild --instance=prod service logs --service=web`

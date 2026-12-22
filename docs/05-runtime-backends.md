@@ -57,7 +57,7 @@ Restart policy is enforced by the agent from `Watch` events, so it is identical 
 The agent owns one image and layer store per node, built on containerd's content store. Every backend on the node gets images from it:
 
 - container and gVisor backends unpack to an overlay snapshot;
-- microVM and VM backends convert layers into a block image (ext4 or erofs) once and cache it by digest.
+- microVM and VM backends convert layers into a block image (ext4) once and cache it by digest.
 
 Images always come from a registry (the embedded one or an external one), never from a builder's private store. That is what lets any backend on any node run any build.
 
@@ -99,17 +99,19 @@ Deleting (D147): a workload whose runtime is gone (a sandbox that never booted, 
 
 ### `c/microvm` (P4)
 
-Upstream Firecracker, with the virtual machine monitor swappable (Cloud Hypervisor as the second option).
+Upstream Firecracker behind containerd. Built (D357), and off until an admin adds it. What it protects and what it does not: [35-microvm-security.md](35-microvm-security.md).
 
-- **Root filesystem**: a read-only block image built from the OCI image, plus a sparse writable disk, joined inside the guest with overlayfs.
-- **Guest init and agent** (`kild-init`, Rust): PID 1 in the guest. It talks to the host over vsock and provides exec, logs, stats, health probes and file access. The same agent serves sandboxes.
-- **Network**: one tap device per VM, placed in the namespace the platform prepared.
-- **Jailer** for every VM.
-- **Snapshots**: used for sandbox pause, resume and fast starts. A memory snapshot only restores on the same CPU model and host kernel, and guests are reseeded on restore so they do not share random state.
-- **Guest kernel**: Kild ships and updates one. This is a standing maintenance cost.
-- The component detects a missing `/dev/kvm` and disables itself with a clear message.
-
-**PVM** (running without hardware virtualisation) is an experimental option: `vmm: cloud-hypervisor` with `accel: pvm`, documented as "you supply a patched host kernel and a patched guest kernel". It is not a separate backend and is not promoted in the UI.
+- **How it hangs together**: `c/microvm` is c/container with another OCI runtime, as c/gvisor is. containerd calls `kild microvm-runtime`, which starts one **monitor** per VM. The monitor is the "container's" process: it starts Firecracker through the jailer, talks to `kild-init`, writes the workload's output into containerd's pipes, and ends with the workload's exit code. So pulls, logs, restarts, re-attaching and deleting are the code that containers already use, and a restart of the agent does not touch a VM.
+- **Root filesystem**: a read-only ext4 disk made from the image once and shared by all its VMs (`<state dir>/images/`, by the image's digest, within `maxImageGiB` and `maxImageFiles`), plus a sparse writable disk (`writableDiskGiB`), joined in the guest with overlayfs. The disk is written without mounting anything.
+- **Guest init and agent** (`kild-init`, Rust, `tools/kild-init/`): PID 1 in the guest. It answers the host over vsock (`proto/kild/guest/v1`) and does exec with a terminal, output, statistics, probes, files, the clock and shutdown. It starts from a small initramfs, not from the image, so an image needs nothing of Kild's. The same agent serves sandboxes.
+- **Network**: a tap in the namespace the platform prepared, tied to the veth by two nftables rules. The VM has the veth's MAC and addresses, and can send from those only.
+- **Jailer** for every VM, with a user of its own.
+- **Memory**: the VM gets the service's limit plus `overheadMemoryMiB` (48) for its kernel, and Firecracker may use `hostMemoryMiB` (128) more on the machine. Without a limit a VM gets `defaultMemoryMiB` (512), because a VM's memory has an end. Free memory goes back to the machine through the balloon device. The statistics show the workload's memory, not the VM's.
+- **Volumes**: disks from `v/image` only. A directory would have to be shared with the guest by a file server on the host, which Firecracker does not have on purpose. Kild refuses `v/dir` when the change is staged, and adds `v/image` together with `c/microvm`; a service on it gets that volume driver by itself. The pairing is part of staging a change: a project file that names the backend has to name `bindings.volumeDriver` too, and data never moves from one driver to the other.
+- **Guest kernel**: Kild ships and updates one (`tools/guest-kernel/`), 6.18 with Firecracker's configuration. This is a standing maintenance cost.
+- **Checks**: before it offers itself, the component checks `/dev/kvm` and the right to it, the processor's flags, the kernel, cgroup v2, nftables, mkfs, disk and memory, and then starts a small VM (`bootCheck`). Each failure says what, why and the command. A machine without KVM keeps working as it did.
+- **When a VM does not start**: the service's log has the last `crashLines` lines of its console. For more, set `consoleDir`, which keeps each VM's whole console and Firecracker's log in a file, and `consoleVerbose`, with which the kernel, `kild-init` and Firecracker write every step and not only errors. The tests do the same, and print those files when they fail.
+- **Not in it**: live changes of the limits (a VM restarts with new ones), GPUs, other architectures. Pause, resume and memory snapshots are the package `snapshots` (D359): a memory snapshot only restores on the same CPU model and host kernel, and guests are reseeded on restore so they do not share random state.
 
 ### `c/kvm` (P4c)
 
@@ -192,7 +194,7 @@ Volumes are their own kind. Each backend declares which volume kinds it accepts 
 |---|---|---|---|
 | `v/dir` | Host directory | No | P1 |
 | `v/btrfs`, `v/zfs` | Subvolume or dataset | Yes, cheap clones and quotas | P2 |
-| `v/image` | Raw image or LVM thin volume, for microVMs and VMs | Depends on backing | P4 |
+| `v/image` | One sparse file with an ext4 disk per volume, for microVMs. The size is enforced and grows while the service runs | No | P4, built (D357) |
 | `v/nfs` | Shared mount | No | P3 (D92): v/dir's layout on an NFS export the node mounts (`server`, `export`, `version`, `options`); `mode: existing` uses an NFS mount you already manage at `mountPoint` |
 | `v/csi` | For `c/kubernetes` | Driver-dependent | P4c |
 | `v/bucket` | A volume stored in a bucket | Experimental | Not scheduled |

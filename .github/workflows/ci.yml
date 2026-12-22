@@ -214,6 +214,11 @@ jobs:
       - name: Test as root
         run: just test-root
 
+  # c/microvm (D357) with real Firecracker VMs, in parts of its own that run side by side.
+  linux-kvm:
+    name: linux kvm
+    uses: ./.github/workflows/kvm.yml
+
   # A real server and a real node, as two containers that boot systemd: join, a sandbox there, a crashed
   # server, a cut link, drain and remove. scripts/two-nodes.sh does it all, here and on a laptop with Docker.
   two-nodes:
@@ -387,7 +392,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [go, proto, web, kild-tcp, linux-root, two-nodes, mesh, pitr, presets, sql, pgupgrade]
+    needs: [go, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, pitr, presets, sql, pgupgrade]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 
 	"connectrpc.com/connect"
 
@@ -41,6 +42,16 @@ func (b *backend) openTree(ctx context.Context, handle string) (*fsroot.Tree, er
 }
 
 func (b *backend) Files(ctx context.Context, req *connect.Request[filesv1.FilesRequest]) (*connect.Response[filesv1.FilesResponse], error) {
+	if b.fl.VM != nil {
+		if err := b.vmRunning(ctx, req.Msg.Target); err != nil {
+			return nil, err
+		}
+		res, err := b.fl.VM.Files(ctx, req.Msg)
+		if err != nil {
+			return nil, err
+		}
+		return connect.NewResponse(res), nil
+	}
 	if b.fl.ExecFiles {
 		return b.execFiles(ctx, req)
 	}
@@ -48,6 +59,9 @@ func (b *backend) Files(ctx context.Context, req *connect.Request[filesv1.FilesR
 }
 
 func (b *backend) ReadFile(ctx context.Context, req *connect.Request[filesv1.ReadFileRequest], stream *connect.ServerStream[filesv1.ReadFileResponse]) error {
+	if b.fl.VM != nil {
+		return b.vmReadFile(ctx, req.Msg, stream)
+	}
 	if b.fl.ExecFiles {
 		return b.execReadFile(ctx, req, stream)
 	}
@@ -55,6 +69,9 @@ func (b *backend) ReadFile(ctx context.Context, req *connect.Request[filesv1.Rea
 }
 
 func (b *backend) WriteFile(ctx context.Context, stream *connect.ClientStream[filesv1.WriteFileRequest]) (*connect.Response[filesv1.WriteFileResponse], error) {
+	if b.fl.VM != nil {
+		return b.vmWriteFile(ctx, stream)
+	}
 	if b.fl.ExecFiles {
 		return b.execWriteFile(ctx, stream)
 	}
@@ -77,7 +94,11 @@ func (b *backend) PortForward(ctx context.Context, stream *connect.BidiStream[co
 	if err != nil {
 		return err
 	}
-	conn, err := dialInWorkload(ctx, pid, start.Host, start.Port)
+	dial := func() (net.Conn, error) { return dialInWorkload(ctx, pid, start.Host, start.Port) }
+	if b.fl.VM != nil {
+		dial = func() (net.Conn, error) { return b.fl.VM.Dial(ctx, start.Handle, start.Host, start.Port) }
+	}
+	conn, err := dial()
 	if err != nil {
 		return err
 	}

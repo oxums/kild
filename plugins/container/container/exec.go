@@ -58,7 +58,7 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 	defer func() { _ = stdinW.Close() }()
 	code, err := b.runProcess(ctx, ctr, t, start.Command, start.Env, start.Tty, start.Cols, start.Rows,
 		stdinR, streamWriter{&mu, stream, false}, streamWriter{&mu, stream, true},
-		func(p containerd.Process) {
+		func(p resizer) {
 			go func() { // stdin, resizes and close from the client
 				for {
 					req, err := stream.Receive()
@@ -92,10 +92,18 @@ var execSeq struct {
 	n uint64
 }
 
+// resizer is a running command whose terminal can change its size.
+type resizer interface {
+	Resize(ctx context.Context, cols, rows uint32) error
+}
+
 // runProcess runs a command inside a workload with the workload's own user,
 // environment and limits, and returns its exit code.
 func (b *backend) runProcess(ctx context.Context, ctr containerd.Container, t containerd.Task, cmd []string, env map[string]string,
-	tty bool, cols, rows uint32, stdin io.Reader, stdout, stderr io.Writer, started func(containerd.Process)) (int32, error) {
+	tty bool, cols, rows uint32, stdin io.Reader, stdout, stderr io.Writer, started func(resizer)) (int32, error) {
+	if b.fl.VM != nil {
+		return b.fl.VM.Exec(ctx, ctr.ID(), VMExec{Args: cmd, Env: env, TTY: tty, Cols: cols, Rows: rows, Stdin: stdin, Stdout: stdout, Stderr: stderr, Started: started})
+	}
 	spec, err := ctr.Spec(ctx)
 	if err != nil {
 		return -1, connect.NewError(connect.CodeInternal, err)

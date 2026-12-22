@@ -75,6 +75,8 @@ var extras = []proposalSpec{
 	{kind: "bc", component: "bc/none", name: "No build cache", why: "Every build starts cold: for a project that must never reuse layers."},
 	{kind: "bc", component: "bc/s3", name: "S3 build cache", needs: "Needs an S3 bucket and access keys."},
 	{kind: "c", component: "c/docker", name: "Docker", needs: "Needs Docker or Podman running on this host, with its socket readable by kild."},
+	{kind: "c", component: "c/microvm", name: "MicroVMs", needs: "Needs KVM on this host (a machine with /dev/kvm). Every service that uses it gets its own kernel; v/image is added with it for their volumes."},
+	{kind: "v", component: "v/image", name: "Disk image volumes", needs: "Only for services on c/microvm, and added together with it. Containers keep v/dir."},
 	{kind: "v", component: "v/btrfs", name: "Btrfs volumes", needs: "Needs a btrfs filesystem for the volume directory (snapshots and quotas)."},
 	{kind: "v", component: "v/zfs", name: "ZFS volumes", needs: "Needs a ZFS pool: set the dataset volumes go under, e.g. tank/kild."},
 	{kind: "s", component: "s/s3", name: "S3 buckets", needs: "Needs an S3-compatible endpoint, a bucket and access keys."},

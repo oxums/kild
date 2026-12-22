@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -47,12 +48,12 @@ func Read(dir string) (Sample, error) {
 }
 
 // NetDev reads the network counters of pid's network namespace.
-func NetDev(pid int) (NetCounters, error) {
+func NetDev(pid int, skip ...string) (NetCounters, error) {
 	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/net/dev")
 	if err != nil {
 		return NetCounters{}, fmt.Errorf("network counters of pid %d: %w (the process exited, or the server lacks permission to read it)", pid, err)
 	}
-	return parseNetDev(string(b), nil), nil
+	return parseNetDev(string(b), func(iface string) bool { return !slices.Contains(skip, iface) }), nil
 }
 
 // HostNetDev reads the counters of the server's own network namespace,

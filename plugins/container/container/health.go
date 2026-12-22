@@ -117,9 +117,11 @@ func (b *backend) probeOnce(ctx context.Context, handle string, h *containerv1.H
 		return nil
 	case *containerv1.HealthCheck_Http:
 		pid := int(t.Pid())
-		client := &http.Client{Timeout: timeout, Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) { return dialInNetns(ctx, pid, addr) },
-		}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		transport := &http.Transport{DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) { return dialInNetns(ctx, pid, addr) }}
+		if b.fl.VM != nil {
+			transport = b.httpIn(handle, timeout)
+		}
+		client := &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 		p := pr.Http.GetPath()
 		if p == "" {
 			p = "/"

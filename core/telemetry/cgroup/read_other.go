@@ -9,7 +9,7 @@ const Root = "/sys/fs/cgroup"
 func Read(string) (Sample, error) { return Sample{}, ErrUnsupported }
 
 // NetDev is Linux only.
-func NetDev(int) (NetCounters, error) { return NetCounters{}, ErrUnsupported }
+func NetDev(int, ...string) (NetCounters, error) { return NetCounters{}, ErrUnsupported }
 
 // HostNetDev is Linux only.
 func HostNetDev() (NetCounters, error) { return NetCounters{}, ErrUnsupported }

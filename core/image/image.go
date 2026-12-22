@@ -63,6 +63,9 @@ type Options struct {
 	// ContentRoot is the directory whose free space is checked ("" = /var/lib/containerd).
 	ContentRoot      string
 	ProgressInterval time.Duration
+	// NoUnpack: only fetch the layers, for a backend that does not run on a
+	// snapshot of them (c/microvm makes a block image, D357).
+	NoUnpack bool
 }
 
 // Service is the image service. It is safe for concurrent use.
@@ -172,7 +175,13 @@ func (s *Service) Ensure(ctx context.Context, ref, arch string, auth *Auth, prog
 	}
 	plat := Platform(arch)
 	if img, err := s.o.Client.GetImage(ctx, name); err == nil {
-		ok, _ := img.IsUnpacked(ctx, s.o.Snapshotter)
+		ok := false
+		if s.o.NoUnpack {
+			_, _, _, missing, err := images.Check(ctx, img.ContentStore(), img.Target(), platforms.Only(plat))
+			ok = err == nil && len(missing) == 0
+		} else {
+			ok, _ = img.IsUnpacked(ctx, s.o.Snapshotter)
+		}
 		if ok && matchesPlatform(ctx, img, plat) {
 			if progress != nil {
 				progress(Progress{Status: "done", Cached: true})
@@ -291,14 +300,16 @@ func (s *Service) pull(ctx context.Context, name string, plat ocispec.Platform, 
 			}
 		}
 	}()
-	img, err := s.o.Client.Pull(ctx, name,
+	opts := []containerd.RemoteOpt{
 		containerd.WithPlatformMatcher(platforms.Only(plat)),
-		containerd.WithPullUnpack,
-		containerd.WithPullSnapshotter(s.o.Snapshotter),
 		containerd.WithResolver(s.resolver(ctx, auth)),
 		containerd.WithMaxConcurrentDownloads(s.o.MaxConcurrentDownloads),
 		containerd.WithImageHandler(handler),
-	)
+	}
+	if !s.o.NoUnpack {
+		opts = append(opts, containerd.WithPullUnpack, containerd.WithPullSnapshotter(s.o.Snapshotter))
+	}
+	img, err := s.o.Client.Pull(ctx, name, opts...)
 	close(stop)
 	<-reported
 	if err != nil {

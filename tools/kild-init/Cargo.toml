@@ -1,0 +1,36 @@
+[package]
+name = "kild-init"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "The first process and agent of a Kild microVM"
+
+[lib]
+name = "kild_init"
+
+# `main` is the C one (see src/main.rs), which a test harness would define a second time.
+[[bin]]
+name = "kild-init"
+path = "src/main.rs"
+test = false
+
+# buffa and buffa-codegen are pinned: the code they generate and the code they run must fit.
+[dependencies]
+buffa = { version = "=0.9.2", default-features = false, features = ["fast-utf8", "std"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[build-dependencies]
+buffa-codegen = "=0.9.2"
+
+# A panic unwinds to the thread's edge: a bad request must not end PID 1.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+
+[lints.clippy]
+# A message whose fields are all given today can gain one tomorrow.
+needless_update = "allow"

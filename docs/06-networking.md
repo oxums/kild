@@ -22,7 +22,7 @@ There is one active network component per node. The default is `net/bridge`.
 | Backend | Attachment |
 |---|---|
 | `c/container`, `c/gvisor` | The prepared namespace path is passed in the runtime spec |
-| `c/microvm`, `c/kvm` | The VM monitor starts inside the prepared namespace; traffic is redirected between the veth and the tap; the guest gets its address at boot |
+| `c/microvm`, `c/kvm` | The VM monitor starts inside the prepared namespace; nftables forwards frames between the veth and the tap (table `netdev kild_vm`) and drops what does not come from the VM's own MAC and addresses; the guest gets its addresses at boot |
 | `c/kubernetes` | `foreign`: the cluster keeps its own networking. A per-environment gateway pod joins the mesh, and the cluster's DNS forwards Kild's internal domain to Kild's resolver |
 
 ## Addresses

@@ -11,3 +11,6 @@ const slimBuild = true
 
 // agentStateDir: the slim CLI has no agent, so the doctor skips its directory.
 func agentStateDir(*config.Resolver) string { return "" }
+
+// ociRuntime: microVMs run where the agent does (microvm.go).
+func ociRuntime([]string) (code int, ok bool) { return 0, false }

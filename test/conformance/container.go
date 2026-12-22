@@ -5,7 +5,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 	"github.com/lu2000luk/kild/plugins/volume/dir"
+	"github.com/lu2000luk/kild/plugins/volume/image"
 )
 
 func containerClient(t *T) containerv1connect.ContainerServiceClient {
@@ -80,8 +83,8 @@ func waitState(t *T, handle string, want containerv1.WorkloadState) *containerv1
 // scratchVolume makes a volume the backend can mount and returns its id and
 // lease generation. A backend reading v/dir's layout (volumeRoot in its
 // config: c/container) gets a v/dir volume leased to workloadID, made here
-// directly (the suite runs on the backend's host, as root); the others take
-// any id.
+// directly (the suite runs on the backend's host, as root); one that mounts
+// disk images (volumeRoot too: c/microvm) a v/image one; the others take any id.
 func scratchVolume(t *T, workloadID string) (string, uint64) {
 	id := "conf-vol-" + randID()
 	var cfg struct {
@@ -94,8 +97,20 @@ func scratchVolume(t *T, workloadID string) (string, uint64) {
 	vdir := filepath.Join(cfg.VolumeRoot, id)
 	t.Cleanup(func() { _ = os.RemoveAll(vdir) })
 	meta, _ := json.Marshal(dir.Meta{VolumeID: id, Generation: 1, Lease: &dir.LeaseMeta{WorkloadID: workloadID, Generation: 1}})
-	if err := os.MkdirAll(dir.DataPath(cfg.VolumeRoot, id), 0o755); err != nil {
+	caps, err := containerClient(t).GetCapabilities(t.Context(), connect.NewRequest(&containerv1.GetCapabilitiesRequest{}))
+	t.Must(err, "GetCapabilities")
+	data := dir.DataPath(cfg.VolumeRoot, id)
+	disk := slices.Contains(caps.Msg.GetCapabilities().GetVolumeKinds(), image.Kind)
+	if disk {
+		data = vdir
+	}
+	if err := os.MkdirAll(data, 0o755); err != nil {
 		t.Skipf("can't make a volume under volumeRoot %s (%v): run the suite as root on the backend's host", cfg.VolumeRoot, err)
+	}
+	if disk {
+		if out, err := exec.CommandContext(t.Context(), "mkfs.ext4", "-q", image.DiskPath(cfg.VolumeRoot, id), "64M").CombinedOutput(); err != nil {
+			t.Fatalf("mkfs.ext4 for a scratch volume: %v: %s", err, out)
+		}
 	}
 	if err := os.WriteFile(filepath.Join(vdir, "meta.json"), meta, 0o600); err != nil {
 		t.Skipf("can't write the volume's meta.json (%v)", err)

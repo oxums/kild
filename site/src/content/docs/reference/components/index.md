@@ -35,6 +35,7 @@ The components built into the `kild` binary, generated from each component's own
 | [`c/docker`](/reference/components/c-docker/) | container | Runs workloads on an existing Docker or Podman daemon over its API socket. Optional; c/container stays the default. |
 | [`c/fake`](/reference/components/c-fake/) | container | Runs pretend workloads in memory, with live logs and metrics. For dev mode, UI work and tests. |
 | [`c/gvisor`](/reference/components/c-gvisor/) | container | Runs workloads inside gVisor sandboxes (runsc): a user-space kernel between them and the host, no KVM needed. Pause, resume and snapshots through checkpoints. For untrusted code and Kild's sandboxes. |
+| [`c/microvm`](/reference/components/c-microvm/) | container | Runs each service in a virtual machine of its own, with its own kernel, on Firecracker. The strongest isolation. Needs KVM. Starts in about a second and uses some more memory than a container. Volumes come from v/image. |
 | [`dns/cloudflare`](/reference/components/dns-cloudflare/) | dns | Records in your Cloudflare zones: custom domains set up for you, wildcard certificates through DNS-01. |
 | [`dns/digitalocean`](/reference/components/dns-digitalocean/) | dns | Records in your DigitalOcean domains: custom domains set up for you, wildcard certificates through DNS-01. |
 | [`dns/fake`](/reference/components/dns-fake/) | dns | Zones kept in memory. For dev mode, UI work and tests; never talks to a real DNS provider. |
@@ -81,6 +82,7 @@ The components built into the `kild` binary, generated from each component's own
 | [`v/btrfs`](/reference/components/v-btrfs/) | volume | Volumes as btrfs subvolumes on this node, with instant snapshots, clones and restores. Sizes are enforced when quotas are on. Needs btrfs-progs and a btrfs filesystem. |
 | [`v/dir`](/reference/components/v-dir/) | volume | Volumes stored as directories on this node. Simple and fast; size groups use project quotas where the filesystem has them; no snapshots. |
 | [`v/fake`](/reference/components/v-fake/) | volume | Volumes kept in the component's state directory, with snapshots as full copies. For dev mode, UI work and tests. |
+| [`v/image`](/reference/components/v-image/) | volume | Each volume is an ext4 disk of its own in one file, for microVMs. Sizes are enforced and grow while the service runs. No snapshots yet. |
 | [`v/nfs`](/reference/components/v-nfs/) | volume | Volumes on an NFS export (a NAS or file server), one directory per volume. Data lives off this node; no snapshots or quotas. |
 | [`v/zfs`](/reference/components/v-zfs/) | volume | Volumes as ZFS datasets on this node, with instant snapshots, clones and restores, and enforced sizes (refquota). Needs zfsutils and the zfs kernel module. |
 
@@ -121,6 +123,7 @@ Every component has a published tier, computed from where it comes from and the 
 | `c/docker` | official |
 | `c/fake` | official |
 | `c/gvisor` | official |
+| `c/microvm` | official |
 | `dns/cloudflare` | official |
 | `dns/digitalocean` | official |
 | `dns/fake` | official |
@@ -167,5 +170,6 @@ Every component has a published tier, computed from where it comes from and the 
 | `v/btrfs` | official |
 | `v/dir` | official |
 | `v/fake` | official |
+| `v/image` | official |
 | `v/nfs` | official |
 | `v/zfs` | official |

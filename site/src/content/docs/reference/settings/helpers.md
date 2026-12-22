@@ -160,6 +160,45 @@ Refuse archive entries (and raw downloads without a pinned size) bigger than thi
 | Scopes | instance |
 | Environment | `KILD_HELPERS_EXTRACT_MAX_BYTES` |
 
+### `helpers.firecracker.sha256`
+
+**firecracker sha256 override** · _advanced_
+
+The sha256 of the file at the override URL (64 hex digits). Get it from the project's checksum file or run: sha256sum &lt;file>
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_FIRECRACKER_SHA256` |
+
+### `helpers.firecracker.url`
+
+**firecracker download URL override** · _advanced_
+
+Download firecracker for this host from this URL (.tar.gz, .tgz, .zip, or the bare binary). Set version and sha256 too.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_FIRECRACKER_URL` |
+
+### `helpers.firecracker.version`
+
+**firecracker version override** · _advanced_
+
+Use this version of firecracker instead of the pinned 1.19.0. Set url and sha256 too.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_FIRECRACKER_VERSION` |
+
 ### `helpers.grype.sha256`
 
 **grype sha256 override** · _advanced_

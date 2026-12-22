@@ -107,7 +107,12 @@ func (b *backend) rewriteFiles(ctx context.Context, ctr containerd.Container, ha
 		if max := b.cfg.Get().MaxFileKiB << 10; max > 0 && len(f.Content) > max {
 			return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s is %d bytes; this backend takes files up to %d KiB (maxFileKiB)", f.Path, len(f.Content), max>>10))
 		}
-		if err := writeInPlace(filepath.Join(fdir, "f"+strconv.Itoa(i)), f.Content); err != nil {
+		if b.fl.VM != nil {
+			err = b.fl.VM.Reload(ctx, handle, path.Clean(f.Path), f.Content)
+		} else {
+			err = writeInPlace(filepath.Join(fdir, "f"+strconv.Itoa(i)), f.Content)
+		}
+		if err != nil {
 			return connect.NewError(connect.CodeInternal, fmt.Errorf("rewrite %s: %w", f.Path, err))
 		}
 		spec.Files[i].Content = f.Content

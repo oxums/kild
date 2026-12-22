@@ -101,14 +101,14 @@ func TestRuntimeWithFakeRunsc(t *testing.T) {
 		t.Errorf("runsc's flags were not checked with --version: %q", calls)
 	}
 	// Turned off: no flags, no reason to report.
-	raw, _ = json.Marshal(map[string]any{"runsc": bin, "platform": "systrap", "debugLogs": false})
+	raw, _ = json.Marshal(map[string]any{"runsc": bin, "platform": "systrap", "debugLogs": false, "versionTimeoutMs": 10000})
 	if wrapper, err = g.runtime(context.Background(), container.Config{}, raw, state); err != nil {
 		t.Fatal(err)
 	}
 	if off, _ := os.ReadFile(wrapper); strings.Contains(string(off), "--debug-log") || g.s.Load().logDir != "" {
 		t.Errorf("debugLogs off still passes the flags:\n%s", off)
 	}
-	raw, _ = json.Marshal(map[string]any{"runsc": bin, "platform": "systrap", "overlay": "root:self", "network": "sandbox"})
+	raw, _ = json.Marshal(map[string]any{"runsc": bin, "platform": "systrap", "overlay": "root:self", "network": "sandbox", "versionTimeoutMs": 10000})
 	if wrapper, err = g.runtime(context.Background(), container.Config{}, raw, state); err != nil {
 		t.Fatal(err)
 	}

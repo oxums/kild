@@ -54,6 +54,23 @@ func TestBackendFit(t *testing.T) {
 	if r, w := backendFit(crashed, plain, "", true, nil); r != "" || len(w) != 1 {
 		t.Fatalf("crashed: usable with a warning: %q %v", r, w)
 	}
+
+	// A microVM (D357) mounts disk images only, and says why it cannot start before anyone deploys to it.
+	vm := be("agent:microvm", "c/microvm", "netns", "volume.block")
+	if r, w := backendFit(vm, plain, "agent:bridge", true, &container); r != "" || len(w) != 0 {
+		t.Fatalf("no volumes: %q %v", r, w)
+	}
+	if r, _ := backendFit(vm, withVol, "agent:bridge", true, nil); !strings.Contains(r, "Add v/image") {
+		t.Fatalf("no driver of disk images: %q", r)
+	}
+	vm.disks = []string{"agent:image"}
+	if r, w := backendFit(vm, withVol, "agent:bridge", true, &container); r != "" || len(w) != 1 || !strings.Contains(w[0], "empty volumes") {
+		t.Fatalf("directories do not become disks: %q %v", r, w)
+	}
+	vm.state, vm.why = string(component.StateDegraded), "the processor does not offer virtualization"
+	if r, _ := backendFit(vm, plain, "", true, nil); !strings.Contains(r, vm.why) {
+		t.Fatalf("no KVM: %q", r)
+	}
 }
 
 func TestBindingsPatchAndPaths(t *testing.T) {

@@ -47,6 +47,8 @@ type Flavor struct {
 	// the runtime itself logged about the workload since the attempt began
 	// (appended to the workload's log) and the error to report in err's place.
 	StartFailed func(handle string, since time.Time, err error) (log []string, out error)
+	// VM: each workload is a virtual machine of its own (vm.go).
+	VM VM
 }
 
 // NewFlavor is the Factory of a backend built on this runtime library.

@@ -7,22 +7,29 @@ import type { BackendChoices, BackendOption, ComponentInstance, Resource } from 
 const PROVIDES: Record<string, string[]> = {
   "c/container": ["netns", "exec.tty", "restart-survival", "volume.dir"],
   "c/gvisor": ["netns", "exec.tty", "restart-survival", "volume.dir", "checkpoint", "sandbox"],
+  "c/microvm": ["netns", "exec.tty", "restart-survival", "volume.block"],
   "c/docker": ["exec.tty", "restart-survival", "volume.named", "network.foreign"],
   "c/fake": ["netns", "exec.tty", "restart-survival", "volume.dir"],
 };
 
-const TITLES: Record<string, string> = { "c/container": "Containers", "c/gvisor": "gVisor sandboxes", "c/docker": "Docker / Podman", "c/fake": "Fake containers" };
+const TITLES: Record<string, string> = { "c/container": "Containers", "c/gvisor": "gVisor sandboxes", "c/microvm": "microVMs", "c/docker": "Docker / Podman", "c/fake": "Fake containers" };
 
 const runsOnBackend = (k: Resource["kind"]) => k === "service" || k === "database" || k === "cron";
 
 /** Why `c` can't run `r` ("" when it can), as backendFit does; the mock has a network (net/fake), like a real install. */
-function fit(c: ComponentInstance, r: Resource): string {
+function fit(c: ComponentInstance, r: Resource, all: ComponentInstance[]): string {
   const provides = PROVIDES[c.component] ?? [];
   const name = `${c.name} (${c.component})`;
   if (!runsOnBackend(r.kind)) return `“${r.name}” is a ${r.kind}, which doesn't run on a container backend.`;
   if (!c.enabled) return `${name} is turned off, so nothing can start on it. Turn it on in Settings → Components → ${c.name}, or pick another backend.`;
   if (!provides.includes("netns"))
     return `${name} runs workloads on its own networks and can't join this environment's private network (net/fake), so its deploys would fail. Pick a backend that joins network namespaces, such as c/container or c/gvisor.`;
+  if (provides.includes("volume.block")) {
+    if (c.stateMessage && (c.state === "backoff" || c.state === "degraded")) return `${name} cannot start VMs on this machine: ${c.stateMessage}`;
+    if (r.volumes.length && !all.some((x) => x.component === "v/image" && x.enabled))
+      return `${name} mounts volumes as disk images, and no volume driver here makes those: ${r.name} has volumes, and v/dir keeps them as directories. Add v/image in Settings → Components (Add → Disk image volumes), or detach the volumes, then try again.`;
+    return "";
+  }
   if (r.volumes.length && !provides.includes("volume.dir") && !provides.includes("volume.named"))
     return `${name} can't mount volumes, and ${r.name} has ${r.volumes.length} attached. Detach them, or pick a backend with volume support (c/container, c/gvisor, c/docker).`;
   return "";
@@ -32,7 +39,7 @@ export function mockBackends(components: ComponentInstance[], r: Resource): Back
   const list = components.filter((c) => c.kind === "c");
   const def = list.find((c) => c.isDefault) ?? (list.filter((c) => c.enabled).length === 1 ? list.find((c) => c.enabled) : undefined);
   const options = list.map((c): BackendOption => {
-    const reason = fit(c, r);
+    const reason = fit(c, r, components);
     return {
       id: c.id,
       name: c.name,
@@ -70,7 +77,7 @@ export function checkMockBindings(components: ComponentInstance[], r: Resource, 
         `No container backend instance has the id "${v}": it was deleted, or the id is mistyped. GET /v1/resources/${r.id}/backends lists the ones you can pick.`,
         "backend_unknown",
       );
-    const reason = fit(c, r);
+    const reason = fit(c, r, components);
     if (reason) throw new ApiError(422, `Can't run on ${c.name}`, reason, "backend_unusable");
   }
 }

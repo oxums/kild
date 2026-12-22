@@ -320,6 +320,11 @@ func (tg *target) run(ctx context.Context, kind string, s Scenario) Result {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.failed {
+		if logs, err := tg.h.Logs(tg.id); err == nil && len(logs) > 0 {
+			t.msgs = append(t.msgs, strings.TrimPrefix(formatLogs(logs), "\n"))
+		}
+	}
 	return Result{Kind: kind, Scenario: s.Name, Passed: !t.failed, Skipped: t.skipped && !t.failed, Messages: t.msgs, Duration: time.Since(start)}
 }
 

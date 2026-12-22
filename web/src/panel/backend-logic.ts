@@ -20,6 +20,7 @@ export function mergeBindings(cur: Record<string, string> | undefined, patch: Re
 const BLURBS: Record<string, string> = {
   "c/container": "Hardened containers on containerd. Fastest; shares the host's kernel.",
   "c/gvisor": "gVisor sandbox: its own user-space kernel. Strongest isolation; slower syscalls and disk I/O.",
+  "c/microvm": "Own kernel. Starts in about a second, needs KVM, uses some more memory.",
   "c/docker": "Your Docker or Podman daemon, with its own networks and named volumes.",
   "c/fake": "Pretend workloads in memory, for development.",
 };

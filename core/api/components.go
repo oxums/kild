@@ -447,8 +447,16 @@ func (s *Server) createOnAgent(ctx context.Context, ac agentComponents, componen
 		return ComponentView{}, problem(http.StatusUnprocessableEntity, "invalid_config", "The agent refused this component",
 			err.Error()+". Nothing was created; fix the field it names and try again.")
 	}
+	if with := companions[componentID]; with != "" && !slices.ContainsFunc(list, func(ci *agentv1.ComponentInstance) bool { return ci.Component == with }) {
+		if _, err := ac.PutComponent(ctx, agentName(with, list), with, nil); err != nil {
+			s.log.Warn("a component was added without the one that goes with it: add it in Settings, Components", "component", componentID, "missing", with, "error", err)
+		}
+	}
 	return s.agentView(ctx, deploy.AgentID("", name))
 }
+
+// companions are added on the agent with a component that is half useful without them.
+var companions = map[string]string{"c/microvm": "v/image"} // a microVM's volumes are disk images (D357)
 
 // bridgeComponents turns host events into live events: state changes are
 // logged on component.<id> (and echoed ephemerally on instance for lists),

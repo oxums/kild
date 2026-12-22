@@ -7,6 +7,7 @@
 #
 #   just test-root               everything
 #   just test-root btrfs zfs     some groups: container net mesh btrfs zfs quota obs
+#   just test-kvm                the groups microvm-*, which are not in "everything": they build a kernel first
 #
 # What is missing is installed with the commands Kild shows its users (plugins/hostreq, printed by
 # scripts/hostreq), and stays installed. The rest is this run's own: a containerd on a private socket,
@@ -27,6 +28,7 @@ BTRFS_SIZE=${KILD_TEST_ROOT_BTRFS_SIZE:-4G} # sparse: only what the tests write 
 ZFS_SIZE=${KILD_TEST_ROOT_ZFS_SIZE:-4G}
 QUOTA_FS=${KILD_TEST_ROOT_QUOTA_FS:-ext4 xfs}
 TIMEOUT=${KILD_TEST_ROOT_TIMEOUT:-10m} # per package
+VM_TIMEOUT=${KILD_TEST_ROOT_VM_TIMEOUT:-3m} # per test with VMs, which on CI are VMs in a VM
 BUILDER=${KILD_TEST_ROOT_USER:-${SUDO_USER:-root}}
 # Pulled before the tests, which give a container 30 seconds to run, download included.
 IMAGES=${KILD_TEST_ROOT_IMAGES:-docker.io/library/nginx:1.27-alpine docker.io/library/alpine:3.20}
@@ -52,7 +54,8 @@ esac
 for g in "$@"; do
 	case $g in
 	container | net | mesh | btrfs | zfs | quota | obs) ;;
-	*) die "there is no group '$g'. Groups: container net mesh btrfs zfs quota obs" ;;
+	microvm-host | microvm-start | microvm-suite | microvm-failures | microvm-state) ;;
+	*) die "there is no group '$g'. Groups: container net mesh btrfs zfs quota obs, and microvm-host microvm-start microvm-suite microvm-failures microvm-state" ;;
 	esac
 done
 if [ -e "$DIR" ] && [ ! -e "$DIR/pid" ]; then
@@ -76,7 +79,7 @@ pool_is_ours() { zpool list -vHP "$POOL" 2>/dev/null | grep -qF "$DIR/"; }
 
 cleanup() {
 	cd /
-	for cg in /sys/fs/cgroup/kild-runtime-test /sys/fs/cgroup/kild-obs-demo; do
+	for cg in /sys/fs/cgroup/kild-runtime-test /sys/fs/cgroup/kild-microvm-test /sys/fs/cgroup/kild-obs-demo; do
 		[ ! -e "$cg/cgroup.kill" ] || echo 1 >"$cg/cgroup.kill" # containers first: they hold mounts
 	done
 	pkill -TERM -f "$PROCS"
@@ -86,7 +89,7 @@ cleanup() {
 		i=$((i + 1))
 	done
 	pkill -KILL -f "$PROCS" && sleep 0.5
-	find /sys/fs/cgroup/kild-runtime-test /sys/fs/cgroup/kild-obs-demo -depth -type d -exec rmdir {} \; 2>/dev/null
+	find /sys/fs/cgroup/kild-runtime-test /sys/fs/cgroup/kild-microvm-test /sys/fs/cgroup/kild-obs-demo -depth -type d -exec rmdir {} \; 2>/dev/null
 	sh "$ROOT/plugins/network/bridge/hosttest/cleanup.sh" kild-net- >/dev/null 2>&1
 	sh "$ROOT/plugins/network/bridge/hosttest/cleanup.sh" kild-tm >/dev/null 2>&1
 	if pool_is_ours; then zpool destroy -f "$POOL"; fi
@@ -97,7 +100,7 @@ cleanup() {
 		mounts >&2
 		return
 	fi
-	rm -rf "$DIR" /tmp/kild-net /var/lib/kild-runtime-quota-ext4 /var/lib/kild-runtime-quota-xfs /var/lib/kild-runtime-test-vol /var/lib/kild-obs/demo
+	rm -rf /run/containerd/runc/kild-runtime-test "$DIR" /tmp/kild-net /var/lib/kild-runtime-quota-ext4 /var/lib/kild-runtime-quota-xfs /var/lib/kild-runtime-test-vol /var/lib/kild-obs/demo
 	rmdir /var/lib/kild-obs 2>/dev/null
 }
 
@@ -181,6 +184,7 @@ done <"$DIR/missing"
 # RELEASES.md). cri would open a port, and nri takes over /var/run/nri/nri.sock, which is on by default
 # since 2.0 (docs/NRI.md), from the machine's containerd.
 start_containerd() {
+	[ ! -S "$SOCK" ] || return 0 # another group's
 	cat >"$DIR/containerd.toml" <<-TOML
 		version = 2
 		root = "$DIR/containerd"
@@ -200,6 +204,9 @@ start_containerd() {
 		[ "$i" -le 60 ] || return 1
 		sleep 0.5
 	done
+}
+
+pull_images() {
 	for image in $IMAGES; do # kild-runtime-test is the tests' namespace
 		for pause in 5 15 0; do
 			ctr --address "$SOCK" --namespace kild-runtime-test images pull "$image" >"$DIR/out" 2>&1 && continue 2
@@ -217,6 +224,7 @@ group_container() {
 		result FAIL "$pkg" "the test's own containerd did not start within 30 seconds (its log is above)"
 		return
 	fi
+	pull_images
 	run "$pkg" "TestConformanceContainerd TestHostileLive TestHostileCorpusLive" \
 		env KILD_TEST_CONTAINERD="$SOCK" KILD_TEST_C_CONTAINER="$DIR/bin/c-container" "$DIR/bin/container.test" -test.v -test.timeout "$TIMEOUT" && return
 	echo "-- the end of this containerd's log"
@@ -301,7 +309,90 @@ group_obs() {
 		"$DIR/bin/api.test" -test.v -test.run '^TestObservabilityDemo$' -test.timeout "$TIMEOUT"
 }
 
-for g in "$@"; do "group_$g"; done
+# Virtual machines (D357), in parts that CI runs side by side (.github/workflows/kvm.yml).
+group_microvm() { # group_microvm PART
+	pkg=plugins/container/microvm
+	[ -e "$DIR/bin/microvm.test" ] || build "$DIR/bin/microvm.test" "$pkg" || return
+	case $1 in
+	host) # starts no VM
+		run "$pkg ($1)" "TestPidReuse TestHostLimits TestCgroupEnd TestHostileBlockDevice TestJailMounts TestHostileGuestNetwork TestImageConversion TestConversionDiskFull TestHostileImage TestProbeNet" \
+			"$DIR/bin/microvm.test" -test.v -test.timeout "$TIMEOUT"
+		return
+		;;
+	start) vms="TestBootCheck TestDistrolessGuest TestJailedFirecracker TestVsockIsolation" ;;
+	suite) vms=TestConformanceMicrovm ;;
+	failures) vms="TestRealGuestOom TestRealGuestPanic TestRealLogFlood TestRealClock" ;;
+	state) vms="TestMicrovmReattach TestRealVolume TestReachByName" ;;
+	esac
+	if [ ! -c /dev/kvm ]; then
+		why="this machine has no /dev/kvm, so no VM was started"
+		if [ -n "${KILD_TEST_ROOT_NEED_KVM:-}" ]; then result FAIL "$pkg ($1)" "$why"; else result skip "$pkg ($1)" "$why"; fi
+		return
+	fi
+	prepare_vms || { result FAIL "$pkg ($1)" "there is nothing to start VMs with (see above)"; return; }
+	[ "$1" != suite ] || pull_images
+	run "$pkg ($1)" "$vms" env KILD_TEST_KVM=1 KILD_TEST_CONSOLES="$DIR/consoles" KILD_TEST_CONTAINERD="$SOCK" KILD_TEST_GUEST_KERNEL="$kernel" KILD_TEST_KILD_INIT="$init" \
+		KILD_TEST_C_MICROVM="$DIR/bin/c-microvm" KILD_TEST_C_CONTAINER="$DIR/bin/c-container" KILD_TEST_NET_BRIDGE="$DIR/bin/net-bridge" KILD_TEST_PROBE="$DIR/bin/probe" \
+		KILD_HELPERS_DIR="$DIR/helpers" KILD_CONFORMANCE_SCENARIO_TIMEOUT="$VM_TIMEOUT" \
+		"$DIR/bin/microvm.test" -test.v -test.run "^($(echo "$vms" | tr ' ' '|'))\$" -test.timeout "$TIMEOUT" && return
+	for f in "$DIR"/consoles/*/*.log; do # of a test that was cut off: the others have printed theirs
+		[ -e "$f" ] || continue
+		echo "-- the console of a VM: ${f#"$DIR/consoles/"}"
+		tail -n 300 "$f" | tr -cd '\11\12\40-\176' | sed 's/^/| /'
+		rm -f "$f"
+	done
+	echo "-- the end of this containerd's log"
+	tail -n 50 "$DIR/containerd.log"
+	echo "-- the end of this machine's kernel log"
+	dmesg | tail -n 50
+}
+
+# prepare_vms: what a VM boots, built from this tree unless a variable names it, and what the tests start. Sets
+# kernel and init. The kernel takes some ten minutes and is kept in bin/microvm.
+prepare_vms() {
+	[ ! -e "$DIR/consoles" ] || return "$vms_failed" # another part did it
+	mkdir "$DIR/consoles" || return
+	vms_failed=1
+	arch=$(go env GOARCH)
+	kernel=${KILD_TEST_ROOT_GUEST_KERNEL:-$ROOT/bin/microvm/kild-guest-kernel-$(sed -n 's/^VERSION=//p' tools/guest-kernel/build.sh)-$arch}
+	if [ -e "$kernel" ]; then
+		echo "-- using the guest kernel $kernel; delete it to build it anew"
+	elif [ -n "${KILD_TEST_ROOT_GUEST_KERNEL:-}" ]; then
+		echo "KILD_TEST_ROOT_GUEST_KERNEL names $kernel, which does not exist. Without that variable the kernel is built"
+		return 1
+	elif ! as_builder sh tools/guest-kernel/build.sh "$arch" "$(dirname "$kernel")"; then
+		return 1
+	fi
+	target=$(uname -m)-unknown-linux-musl
+	init=${KILD_TEST_ROOT_KILD_INIT:-$ROOT/tools/kild-init/target/$target/release/kild-init}
+	if [ -z "${KILD_TEST_ROOT_KILD_INIT:-}" ]; then
+		echo "-- compiling tools/kild-init"
+		if ! (cd tools/kild-init && as_builder cargo build --locked --release --target "$target"); then
+			echo "kild-init does not build. It needs Rust: https://rustup.rs, then: rustup target add $target"
+			return 1
+		fi
+	elif [ ! -e "$init" ]; then
+		echo "KILD_TEST_ROOT_KILD_INIT names $init, which does not exist. Without that variable it is built"
+		return 1
+	fi
+	for p in plugins/container/microvm plugins/container/container plugins/network/bridge; do
+		for c in "$p"/cmd/*; do build "$DIR/bin/${c##*/}" "$c" || return; done
+	done
+	CGO_ENABLED=0 build "$DIR/bin/probe" plugins/container/microvm/testdata/probe || return
+	if ! start_containerd; then
+		tail -n 30 "$DIR/containerd.log"
+		echo "the test's own containerd did not start within 30 seconds (its log is above)"
+		return 1
+	fi
+	vms_failed=0
+}
+
+for g in "$@"; do
+	case $g in
+	microvm-*) group_microvm "${g#microvm-}" ;;
+	*) "group_$g" ;;
+	esac
+done
 
 echo
 echo "== summary"

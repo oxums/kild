@@ -1,0 +1,114 @@
+---
+title: MicroVMs
+description: Run a service, a cron job or a sandbox in a small virtual machine with a kernel of its own. What the machine needs, how to turn it on, volumes, memory, limits, security and what to do when a check fails.
+sidebar:
+  order: 26
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+Containers share the machine's kernel. A **microVM** has its own: the service runs in a small virtual machine, and whoever breaks into it still has the VM's walls in front of them. Kild starts microVMs with [Firecracker](https://firecracker-microvm.github.io), which AWS built for Lambda and Fargate.
+
+Nothing else changes. The same image runs, and logs, metrics, the shell, files, health checks, private names and domains work as they do for a container.
+
+| | `c/container` | `c/gvisor` | `c/microvm` |
+|---|---|---|---|
+| Kernel | The machine's | One in a program, in front of the machine's | Its own |
+| Good for | Your own code | Code you do not trust, on any machine | Code you do not trust, at full speed for system calls |
+| Start | Fastest | Fast | About a second |
+| Extra memory | None | A little | About 50 MiB for each |
+| Needs | Linux | Linux | Linux with KVM |
+
+If your machine has no KVM, nothing is missing: `c/container` and `c/gvisor` do not need it.
+
+## What the machine needs
+
+- **KVM**, which is the kernel's way to run virtual machines. A dedicated server has it once virtualization is on in its firmware. A cloud server has it only if the provider allows VMs inside VMs (nested virtualization); many small ones do not.
+- Linux 5.10 or newer with cgroup v2, on amd64 or arm64.
+- `nft`, `ip` and `mkfs.ext4` (the packages `nftables`, `iproute2` and `e2fsprogs`).
+
+To see whether there is KVM: `ls -l /dev/kvm`. The **Doctor** says it too.
+
+<Aside type="caution">
+On arm64 only the parts around the VM are tested. Kild's tests have not started a VM on an arm64 machine yet.
+</Aside>
+
+## Turn it on
+
+<Steps>
+
+1. Open **Settings › Components**, choose **Add**, and pick **microVMs** (`c/microvm`). Kild adds **Disk image volumes** (`v/image`) with it, for the volumes of microVMs.
+
+2. Wait for the first start. Kild downloads Firecracker, the VM's kernel and its init program, checks each against a checksum in this release, and starts a small test VM. The component's page shows the progress.
+
+3. In a service, open **Settings › Deploy**, set **Container backend** to **microVMs** and deploy. The same menu is in the context menu of the service's card.
+
+</Steps>
+
+<Aside>
+The VM's kernel and its init program (`kild-guest-kernel` and `kild-init`) have releases of their own, named `microvm-guest-v…`. If this version of Kild lists none yet, the component does not start, and its message says where to download the two files, which folder to put them in, and which settings (`kernel` and `init`) name files you built yourself.
+</Aside>
+
+If the machine cannot start VMs, the choice stays visible and says why, with the command that fixes it. Your services keep running where they are.
+
+If a VM starts and then ends, the service's log shows the last lines of its console. To see everything, open the settings of `c/microvm`, set **Keep consoles in** to a folder such as `/var/log/kild-vms`, turn on **Everything on the console**, and start the service again. Each VM then has a file there. Turn both off afterwards and delete the folder: Kild does not.
+
+Through the API: `GET /v1/resources/{id}/backends` lists the choices with their reasons, and a staged update with `"patch": {"bindings": {"backend": "agent:microvm"}}` picks one.
+
+## Volumes
+
+A microVM mounts disks, not directories, so its volumes come from `v/image`: one file per volume with an ext4 disk inside. Kild picks that driver by itself when a service runs on microVMs.
+
+- A volume has a real size. A full one gives "no space left" to the service and never fills the machine.
+- Raise the size and apply: the disk grows while the service runs. It cannot shrink.
+- One service writes to a volume at a time.
+- **Existing volumes stay what they are.** A service with volumes from `v/dir` starts on empty ones when you move it to microVMs, and Kild asks before it does that. Move the data with a backup and a restore, or by copying it from a shell.
+- In a project file, set both under `bindings`: `backend` to the microVM component and `volumeDriver` to the disk image driver. Kild pairs them by itself only in the interface and the API.
+
+What a service writes outside its volumes goes to a disk of its own (`writableDiskGiB`, 10 GiB) that is empty again after each start.
+
+## Memory and processors
+
+- A service gets all of the memory it is set to. The VM's own kernel comes on top (`overheadMemoryMiB`, 48 MiB).
+- A VM always has a fixed amount of memory, so a service without a limit gets `defaultMemoryMiB` (512 MiB). Raise the service's limit if it needs more.
+- Memory that the service frees goes back to the machine.
+- A service over its limit is stopped and reported as out of memory, as in a container.
+- New limits need a restart of the VM. Kild starts the new one first when the service has no volume.
+- The service sees as many processors as its CPU limit, rounded up to one or an even number, and can use as much as the limit says.
+
+## What it protects
+
+The VM's program, Firecracker, runs as a user of its own, locked into a folder without anything else in it, with limits on memory, processors and processes. The VM can send network traffic from its own address only, and Kild's rules between environments apply as they do to containers. The machine never opens a disk that a VM wrote to.
+
+Not everything is covered:
+
+- **Keep the machine updated.** A hole in KVM or in the processor is a hole in the wall. The Doctor warns when the processor has a known flaw and nothing guards against it.
+- **SMT.** Two VMs can share one processor core at the same time. If people who do not trust each other run code on this machine, turn it off: `echo off | sudo tee /sys/devices/system/cpu/smt/control`.
+- **Containers next to it** are still containers. To make everyone use microVMs, restrict the other backends in **Settings › Components › Access**.
+
+The full list of attacks, what stops each and which test shows it is in [the threat model](https://github.com/lu2000luk/kild/blob/master/docs/35-microvm-security.md).
+
+## Without internet
+
+On a machine with internet, fetch the files:
+
+```sh
+kild helpers fetch --all --os linux --arch amd64
+```
+
+Copy the folder it names to the server, or set `helpers.mirror` to it. If a download fails, the error names the folder and the files it looks for.
+
+To use a kernel you built yourself, set the component's `kernel` to its path. `tools/guest-kernel` in the repository has the configuration and the build script.
+
+## When something is wrong
+
+| What you see | Why | What to do |
+|---|---|---|
+| "The processor can run VMs, but the kernel's module for it is not loaded" | `/dev/kvm` is missing | `sudo modprobe kvm_intel` or `kvm_amd`, as the message says. If that fails, turn on virtualization in the firmware |
+| "This machine is a virtual one, and its host does not let it run VMs of its own" | No nested virtualization | Proxmox: CPU type **host**. Hyper-V: `Set-VMProcessor -VMName <name> -ExposeVirtualizationExtensions $true`. A cloud server: another type of server |
+| "This WSL has no /dev/kvm" | WSL without nesting | `nestedVirtualization=true` under `[wsl2]` in `.wslconfig`, then `wsl --shutdown` |
+| "A test VM did not start" in the Doctor | The check at the component's start failed | The Doctor shows the VM's last lines. Fix what it says and restart the component |
+| "The filesystem of the volume … is damaged" | The VM found errors on the volume's disk and did not mount it | Restore a backup of the volume. Never repair the disk file on the machine itself: its content comes from the service. Repair a copy of it on another machine |
+| "A microVM needs disk image volumes" | The service has volumes and there is no `v/image` | Add **Disk image volumes** in **Settings › Components** |
+
+All settings: [`c/microvm`](/reference/components/c-microvm/) and [`v/image`](/reference/components/v-image/).

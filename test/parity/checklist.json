@@ -1926,6 +1926,16 @@
       "status": "active",
       "issue": "P4 automations",
       "go": "TestAutomationsFailedDeployment"
+    },
+    {
+      "id": "backends.microvm",
+      "title": "microVMs: a machine that cannot start them says why where the backend is picked, a service with directory volumes is refused with the way out, and it goes on running where it was",
+      "row": "Extensible components: drop-in packages, native libraries, support tiers",
+      "phase": "P4",
+      "area": "components",
+      "status": "active",
+      "issue": "P4 microvm",
+      "go": "TestMicrovmBackend"
     }
   ]
 }

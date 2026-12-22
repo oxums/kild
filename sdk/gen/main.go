@@ -43,7 +43,7 @@ plugins:
 `
 
 // internal contracts, which no component implements.
-var internal = []string{"--exclude-path", "proto/kild/agent", "--exclude-path", "proto/kild/live", "--exclude-path", "proto/kild/node"}
+var internal = []string{"--exclude-path", "proto/kild/agent", "--exclude-path", "proto/kild/guest", "--exclude-path", "proto/kild/live", "--exclude-path", "proto/kild/node"}
 
 func main() {
 	if err := run(); err != nil {

@@ -6,6 +6,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -42,10 +43,19 @@ func (b *backend) sampleOne(ctx context.Context, c containerd.Container) (*conta
 		b.statFailed(c.ID(), "reading its cgroup", spec.Linux.CgroupsPath, err)
 		return nil, statSample{}, false
 	}
-	net, _ := cgroup.NetDev(int(t.Pid()))
-	return &containerv1.WorkloadStats{Handle: c.ID(), MemoryBytes: cg.MemoryBytes, MemoryLimitBytes: cg.MemoryLimitBytes,
+	s := &containerv1.WorkloadStats{Handle: c.ID(), MemoryBytes: cg.MemoryBytes, MemoryLimitBytes: cg.MemoryLimitBytes,
 		Pids: uint32(cg.Pids), OomKills: cg.OOMKills, CpuThrottledUs: cg.CPUThrottledUsec, //nolint:gosec // pid counts fit
-		MemoryHighBytes: cg.MemoryHighBytes, MemoryHighEvents: cg.MemoryHighEvents, MemoryPressure: cg.MemoryPressure}, statSample{cg: cg, net: net}, true
+		MemoryHighBytes: cg.MemoryHighBytes, MemoryHighEvents: cg.MemoryHighEvents, MemoryPressure: cg.MemoryPressure}
+	if b.fl.VM != nil { // the host's cgroup knows a VM's time and I/O, the guest what its workload does with the memory
+		rx, tx, err := b.fl.VM.Stats(ctx, c.ID(), t.Pid(), s)
+		if err != nil {
+			b.statFailed(c.ID(), "asking its VM", spec.Linux.CgroupsPath, err)
+			return nil, statSample{}, false
+		}
+		return s, statSample{cg: cg, net: cgroup.NetCounters{RxBytes: rx, TxBytes: tx}}, true
+	}
+	net, _ := cgroup.NetDev(int(t.Pid()))
+	return s, statSample{cg: cg, net: net}, true
 }
 
 // statFailed warns once per workload and distinct error that a running
@@ -82,11 +92,27 @@ func (b *backend) Stats(ctx context.Context, req *connect.Request[containerv1.St
 			}
 			return true
 		})
-		for _, c := range cs {
+		type one struct {
+			s   *containerv1.WorkloadStats
+			cur statSample
+			ok  bool
+		}
+		all := make([]one, len(cs))
+		var wg sync.WaitGroup
+		for i, c := range cs {
 			if len(want) > 0 && !want[c.ID()] {
 				continue
 			}
-			s, cur, ok := b.sampleOne(ctx, c)
+			read := func() { all[i].s, all[i].cur, all[i].ok = b.sampleOne(ctx, c) }
+			if b.fl.VM == nil {
+				read()
+				continue
+			}
+			wg.Go(read) // a VM that does not answer holds up nobody else's numbers
+		}
+		wg.Wait()
+		for i, c := range cs {
+			s, cur, ok := all[i].s, all[i].cur, all[i].ok
 			if !ok {
 				continue
 			}

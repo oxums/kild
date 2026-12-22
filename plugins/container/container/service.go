@@ -26,7 +26,7 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 	caps := &containerv1.Capabilities{
 		MemorySoftLimit: soft, MemorySoftLimitReason: why, LiveFileReload: true,
 		Isolation: containerv1.Isolation_ISOLATION_PROCESS, ExecTty: true, Checkpoint: containerv1.Checkpoint_CHECKPOINT_NONE,
-		LiveUpdate: true, VolumeKinds: []string{"dir"}, Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
+		LiveUpdate: b.fl.VM == nil, VolumeKinds: b.volumeKinds(), Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
 		NativeArchitectures: []containerv1.Architecture{hostArch()}, RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), //nolint:gosec // bounded by the schema
 		Files: true, PortForward: runtime.GOOS == "linux", VolumeInit: true,
 	}
@@ -296,6 +296,9 @@ func (b *backend) Update(ctx context.Context, req *connect.Request[containerv1.U
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
 		return connect.NewResponse(&containerv1.UpdateResponse{Workload: w}), nil
+	}
+	if b.fl.VM != nil {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("a microVM's processors and memory are fixed while it runs. Redeploy to apply the new limits"))
 	}
 	if r.GetGpus() > 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("c/container has no GPU support yet"))

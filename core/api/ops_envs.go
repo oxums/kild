@@ -53,7 +53,8 @@ type ResourcePatch struct {
 	// Bindings: component instances it runs on (D136); for now only backend.
 	Bindings map[string]*string `json:"bindings,omitempty" doc:"Binding edits, aspect → component instance id; null or \"\" returns that aspect to the default. Only backend (the container backend of a service, database or cron job) can be set: an instance GET /v1/resources/{id}/backends lists as usable. Takes effect with the next deploy."`
 
-	files []domain.FileMount // Files, validated and sealed by prepareFiles
+	files  []domain.FileMount // Files, validated and sealed by prepareFiles
+	driver *string            // the volume driver that goes with the backend ("" the default), set by pairDriver
 	// template replaces spec.template (a database switching product, ops_db_image.go); not in the API.
 	template map[string]any
 }
@@ -432,7 +433,7 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 	var backends *backendCheck
 	if in.Body.Op == "update" {
 		var err error
-		if backends, err = s.prepareBackends(ctx, e, in.Body.Patch); err != nil { // before the transaction: it asks the agent and the components
+		if backends, err = s.prepareBackends(ctx, p, e, in.Body.ResourceID, in.Body.Patch); err != nil { // before the transaction: it asks the agent and the components
 			return nil, err
 		}
 	}
@@ -752,8 +753,12 @@ func mergePatchOf(draft *domain.Document, id string, cur *domain.Resource, rp *R
 	if len(spec) > 0 {
 		mp["spec"] = spec
 	}
-	if len(rp.Bindings) > 0 {
-		mp["bindings"] = bindingsPatch(rp.Bindings) // checked by checkBindings
+	if len(rp.Bindings) > 0 || rp.driver != nil {
+		b := bindingsPatch(rp.Bindings) // checked by checkBindings
+		if rp.driver != nil {
+			b[aspectDriver] = bindingsPatch(map[string]*string{aspectDriver: rp.driver})[aspectDriver]
+		}
+		mp["bindings"] = b
 	}
 	if rp.Variables != nil || rp.SealedVariables != nil {
 		vs := map[string]any{}

@@ -19,7 +19,7 @@ bin_dir := env("KILD_BIN_DIR", "bin")
 web_dir := "web"
 
 # Generated files and directories (checked by check-drift; add new generator outputs here)
-gen_paths := "gen " + web_dir / "src/gen " + web_dir / "src/settings/defs.gen.ts" + " sdk/ts/src/gen sdk/rust/kild.binpb sdk/python/src/kild_component/gen"
+gen_paths := "gen " + web_dir / "src/gen " + web_dir / "src/settings/defs.gen.ts" + " sdk/ts/src/gen sdk/rust/kild.binpb sdk/python/src/kild_component/gen tools/kild-init/guest.binpb"
 
 # Branch that contract changes are compared against (env KILD_BASE_REF)
 base_ref := env("KILD_BASE_REF", "origin/master")
@@ -75,6 +75,7 @@ gen: gen-proto gen-web
 [group('codegen')]
 gen-proto: _web-deps
     buf generate
+    buf build --as-file-descriptor-set --path proto/kild/guest/v1 -o tools/kild-init/guest.binpb
     go run ./sdk/gen
 
 # HOOK for TS generators (settings defs, and the API client agent C adds): chain them into
@@ -166,6 +167,13 @@ test-race *args="./...":
 test-root *groups:
     @[ "$(uname -s)" = Linux ] || exec sh scripts/test-root.sh # says why not, and stops here
     mapfile -d '' -t keep < <(env -0 | grep -zE '^(HOME|GO[A-Z]+|CGO_ENABLED|KILD_TEST_ROOT_[A-Z_]+)=') && $(command -v sudo) env "PATH=$(go env GOROOT)/bin:$PATH" "${keep[@]}" sh scripts/test-root.sh {{ groups }}
+
+# On Linux with KVM, asks for sudo. The first run builds the guest's kernel into bin/microvm (some ten minutes); needs Rust.
+# A test that fails prints its VMs' consoles with Firecracker's log. "host" needs no KVM: what c/microvm does to the machine.
+# Test c/microvm with real Firecracker VMs: `just test-kvm`, or parts: `just test-kvm host start suite failures state`
+[group('test')]
+test-kvm *parts="host start suite failures state":
+    '{{ just_executable() }}' test-root $(printf 'microvm-%s ' {{ parts }})
 
 # Run a real server and a node as two systemd containers: join, sandbox, crash, cut link, drain, remove (Linux with Docker; --mesh, --keep, --clean)
 [group('test')]

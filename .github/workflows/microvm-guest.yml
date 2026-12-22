@@ -1,0 +1,195 @@
+# What a microVM boots (D357): the guest kernel (tools/guest-kernel) and
+# kild-init, its first process (tools/kild-init).
+#
+#   pull request, push to master
+#   or to check/microvm...       → both, on amd64 and arm64, each built on its
+#                                  own architecture; kild-init's tests. The
+#                                  kernel comes from the cache while its
+#                                  inputs are the same
+#   tag microvm-guest-v<version> → all of it, the kernel built anew, then a
+#                                  GitHub release with
+#                                    kild-guest-kernel-<arch>
+#                                    kild-guest-kernel-<arch>.config
+#                                    kild-init-<arch>
+#                                    linux-<version>.tar.xz (GPL-2.0: the source)
+#                                    SHA256SUMS
+#                                  whose addresses and sums go into
+#                                  core/helpers/manifest.json
+name: microvm-guest
+
+on:
+  push:
+    tags: ["microvm-guest-v*"]
+    branches: [master, "check/microvm**"]
+    paths: # path filters are not applied to tag pushes
+      - .github/workflows/microvm-guest.yml
+      - tools/guest-kernel/**
+      - tools/kild-init/**
+      - proto/kild/guest/**
+  pull_request:
+    paths:
+      - .github/workflows/microvm-guest.yml
+      - tools/guest-kernel/**
+      - tools/kild-init/**
+      - proto/kild/guest/**
+  workflow_dispatch:
+
+concurrency:
+  group: microvm-guest-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  kernel:
+    name: kernel (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, os: ubuntu-latest }
+          - { arch: arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check the script
+        run: shellcheck tools/guest-kernel/build.sh
+      - uses: actions/cache@v6
+        id: cache
+        if: "!startsWith(github.ref, 'refs/tags/')" # a release is always built from its source
+        with:
+          path: kernel
+          key: guest-kernel-${{ matrix.arch }}-${{ hashFiles('tools/guest-kernel/build.sh', 'tools/guest-kernel/*.config') }}
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential flex bison bc libelf-dev xz-utils curl
+          sh tools/guest-kernel/build.sh "$ARCH" kernel
+      - name: Pack
+        run: |
+          (cd kernel && sha256sum -c ./*.sha256)
+          mkdir -p dist
+          cp kernel/kild-guest-kernel-*-"$ARCH" "dist/kild-guest-kernel-$ARCH"
+          cp kernel/kild-guest-kernel-*-"$ARCH.config" "dist/kild-guest-kernel-$ARCH.config"
+          ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kild-guest-kernel-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  init:
+    name: kild-init (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { arch: arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+      CC_x86_64_unknown_linux_musl: musl-gcc
+      CC_aarch64_unknown_linux_musl: musl-gcc
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Rust (rust-toolchain.toml) and musl
+        working-directory: tools/kild-init
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            tools/kild-init/target
+          key: kild-init-${{ matrix.arch }}-${{ hashFiles('tools/kild-init/Cargo.lock', 'tools/kild-init/rust-toolchain.toml') }}
+          restore-keys: kild-init-${{ matrix.arch }}-
+      - name: Format
+        working-directory: tools/kild-init
+        run: cargo fmt --check
+      - name: Clippy
+        working-directory: tools/kild-init
+        run: cargo clippy --locked --all-targets -- -D warnings
+      # With musl, as released: its system calls are not glibc's.
+      - name: Test
+        working-directory: tools/kild-init
+        run: cargo test --locked --no-fail-fast --target "$TARGET"
+      - name: Build
+        run: |
+          (cd tools/kild-init && cargo build --locked --release --target "$TARGET")
+          mkdir -p dist
+          cp "tools/kild-init/target/$TARGET/release/kild-init" "dist/kild-init-$ARCH"
+          ls -l dist
+          # The first process of a VM has no libraries to load.
+          if ldd "dist/kild-init-$ARCH" 2>&1 | grep -q '=>'; then echo "::error::kild-init is not static"; exit 1; fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kild-init-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/microvm-guest-v')
+    needs: [kernel, init]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # create the microvm-guest-v<version> release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::release $GITHUB_REF_NAME exists already: servers that pinned its checksums would refuse a new build. Raise the version instead"; exit 1
+          fi
+          linux=$(sed -n 's/^VERSION=//p' tools/guest-kernel/build.sh)
+          sum=$(sed -n 's/^SHA256=\([0-9a-f]*\).*/\1/p' tools/guest-kernel/build.sh)
+          url="https://cdn.kernel.org/pub/linux/kernel/v${linux%%.*}.x/linux-$linux.tar.xz"
+          cd dist
+          # The kernel is GPL-2.0: its source lies beside it, not only at a link.
+          curl -fsSL --retry 3 -o "linux-$linux.tar.xz" "$url"
+          echo "$sum  linux-$linux.tar.xz" | sha256sum -c -
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+          cat SHA256SUMS
+          cat > ../notes.md <<EOF
+          What Kild's microVMs boot, for amd64 and arm64.
+
+          - \`kild-guest-kernel-<arch>\`: Linux $linux, unmodified, licensed under GPL-2.0. Its source is \`linux-$linux.tar.xz\` in this release (from $url, sha256 \`$sum\`), its configuration \`kild-guest-kernel-<arch>.config\`, and the script that built it [tools/guest-kernel](https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA/tools/guest-kernel).
+          - \`kild-init-<arch>\`: the first process of the VM, a static program from [tools/kild-init](https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA/tools/kild-init).
+
+          Built from $GITHUB_SHA by run $GITHUB_RUN_ID.
+          EOF
+          # Not the latest one: that is how scripts/install.sh finds Kild's newest version.
+          gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" --latest=false --title "microVM guest ${GITHUB_REF_NAME#microvm-guest-v}" --notes-file ../notes.md

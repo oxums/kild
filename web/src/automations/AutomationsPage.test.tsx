@@ -80,6 +80,7 @@ const button = (name: string, from: ParentNode = document) => [...from.querySele
 const click = async (b: HTMLElement | undefined) => {
   expect(b).toBeTruthy();
   await act(async () => b!.click());
+  if (b!.getAttribute("role") === "menuitem") await act(async () => new Promise((r) => setTimeout(r, 250))); // it blinks before it runs (ui/context-menu.tsx)
   await settle();
 };
 const rows = () => [...document.querySelectorAll<HTMLElement>('ul[aria-label="Automations"] > li')];

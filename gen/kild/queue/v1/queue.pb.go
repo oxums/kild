@@ -161,6 +161,7 @@ type Capabilities struct {
 	Peek                 bool                   `protobuf:"varint,5,opt,name=peek,proto3" json:"peek,omitempty"`
 	PerMessageVisibility bool                   `protobuf:"varint,6,opt,name=per_message_visibility,json=perMessageVisibility,proto3" json:"per_message_visibility,omitempty"` // PullRequest.visibility_ms and Extend apply per message
 	MaxBodyBytes         uint64                 `protobuf:"varint,7,opt,name=max_body_bytes,json=maxBodyBytes,proto3" json:"max_body_bytes,omitempty"`                         // 0: no limit of its own
+	Attributes           bool                   `protobuf:"varint,8,opt,name=attributes,proto3" json:"attributes,omitempty"`                                                   // keeps Message.attributes and first_received_at_ms (D315)
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -244,6 +245,67 @@ func (x *Capabilities) GetMaxBodyBytes() uint64 {
 	return 0
 }
 
+func (x *Capabilities) GetAttributes() bool {
+	if x != nil {
+		return x.Attributes
+	}
+	return false
+}
+
+// Attribute is one named value sent beside a message's body (SQS message
+// attributes, D315). Names, types and values count towards max_body_bytes.
+type Attribute struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Type          string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`   // "String", "Number" or "Binary", with an optional ".label"
+	Value         []byte                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"` // text as UTF-8
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Attribute) Reset() {
+	*x = Attribute{}
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Attribute) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Attribute) ProtoMessage() {}
+
+func (x *Attribute) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Attribute.ProtoReflect.Descriptor instead.
+func (*Attribute) Descriptor() ([]byte, []int) {
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *Attribute) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *Attribute) GetValue() []byte {
+	if x != nil {
+		return x.Value
+	}
+	return nil
+}
+
 // Settings are a queue's delivery rules (the resource's config).
 type Settings struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -262,7 +324,7 @@ type Settings struct {
 
 func (x *Settings) Reset() {
 	*x = Settings{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[1]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -274,7 +336,7 @@ func (x *Settings) String() string {
 func (*Settings) ProtoMessage() {}
 
 func (x *Settings) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[1]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -287,7 +349,7 @@ func (x *Settings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Settings.ProtoReflect.Descriptor instead.
 func (*Settings) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{1}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Settings) GetVisibilityMs() uint32 {
@@ -347,27 +409,29 @@ func (x *Settings) GetMaxQueueBytes() uint64 {
 }
 
 type Message struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Body          []byte                 `protobuf:"bytes,2,opt,name=body,proto3" json:"body,omitempty"`
-	ContentType   string                 `protobuf:"bytes,3,opt,name=content_type,json=contentType,proto3" json:"content_type,omitempty"`
-	Group         string                 `protobuf:"bytes,4,opt,name=group,proto3" json:"group,omitempty"` // ordering key; empty: none
-	DedupId       string                 `protobuf:"bytes,5,opt,name=dedup_id,json=dedupId,proto3" json:"dedup_id,omitempty"`
-	Attempts      uint32                 `protobuf:"varint,6,opt,name=attempts,proto3" json:"attempts,omitempty"` // deliveries so far, this one included
-	MaxAttempts   uint32                 `protobuf:"varint,7,opt,name=max_attempts,json=maxAttempts,proto3" json:"max_attempts,omitempty"`
-	State         State                  `protobuf:"varint,8,opt,name=state,proto3,enum=kild.queue.v1.State" json:"state,omitempty"`
-	VisibleAtMs   int64                  `protobuf:"varint,9,opt,name=visible_at_ms,json=visibleAtMs,proto3" json:"visible_at_ms,omitempty"`
-	CreatedAtMs   int64                  `protobuf:"varint,10,opt,name=created_at_ms,json=createdAtMs,proto3" json:"created_at_ms,omitempty"`
-	LastError     string                 `protobuf:"bytes,11,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
-	Receipt       string                 `protobuf:"bytes,12,opt,name=receipt,proto3" json:"receipt,omitempty"` // Pull only
-	Seq           uint64                 `protobuf:"varint,13,opt,name=seq,proto3" json:"seq,omitempty"`        // store order; Peek pages by it
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Id                string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Body              []byte                 `protobuf:"bytes,2,opt,name=body,proto3" json:"body,omitempty"`
+	ContentType       string                 `protobuf:"bytes,3,opt,name=content_type,json=contentType,proto3" json:"content_type,omitempty"`
+	Group             string                 `protobuf:"bytes,4,opt,name=group,proto3" json:"group,omitempty"` // ordering key; empty: none
+	DedupId           string                 `protobuf:"bytes,5,opt,name=dedup_id,json=dedupId,proto3" json:"dedup_id,omitempty"`
+	Attempts          uint32                 `protobuf:"varint,6,opt,name=attempts,proto3" json:"attempts,omitempty"` // deliveries so far, this one included
+	MaxAttempts       uint32                 `protobuf:"varint,7,opt,name=max_attempts,json=maxAttempts,proto3" json:"max_attempts,omitempty"`
+	State             State                  `protobuf:"varint,8,opt,name=state,proto3,enum=kild.queue.v1.State" json:"state,omitempty"`
+	VisibleAtMs       int64                  `protobuf:"varint,9,opt,name=visible_at_ms,json=visibleAtMs,proto3" json:"visible_at_ms,omitempty"`
+	CreatedAtMs       int64                  `protobuf:"varint,10,opt,name=created_at_ms,json=createdAtMs,proto3" json:"created_at_ms,omitempty"`
+	LastError         string                 `protobuf:"bytes,11,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
+	Receipt           string                 `protobuf:"bytes,12,opt,name=receipt,proto3" json:"receipt,omitempty"` // Pull only
+	Seq               uint64                 `protobuf:"varint,13,opt,name=seq,proto3" json:"seq,omitempty"`        // store order; Peek pages by it
+	Attributes        map[string]*Attribute  `protobuf:"bytes,14,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	FirstReceivedAtMs int64                  `protobuf:"varint,15,opt,name=first_received_at_ms,json=firstReceivedAtMs,proto3" json:"first_received_at_ms,omitempty"` // its first delivery; 0: never delivered
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Message) Reset() {
 	*x = Message{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[2]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -379,7 +443,7 @@ func (x *Message) String() string {
 func (*Message) ProtoMessage() {}
 
 func (x *Message) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[2]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -392,7 +456,7 @@ func (x *Message) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Message.ProtoReflect.Descriptor instead.
 func (*Message) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{2}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Message) GetId() string {
@@ -486,6 +550,20 @@ func (x *Message) GetSeq() uint64 {
 	return 0
 }
 
+func (x *Message) GetAttributes() map[string]*Attribute {
+	if x != nil {
+		return x.Attributes
+	}
+	return nil
+}
+
+func (x *Message) GetFirstReceivedAtMs() int64 {
+	if x != nil {
+		return x.FirstReceivedAtMs
+	}
+	return 0
+}
+
 type GetCapabilitiesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -494,7 +572,7 @@ type GetCapabilitiesRequest struct {
 
 func (x *GetCapabilitiesRequest) Reset() {
 	*x = GetCapabilitiesRequest{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[3]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -506,7 +584,7 @@ func (x *GetCapabilitiesRequest) String() string {
 func (*GetCapabilitiesRequest) ProtoMessage() {}
 
 func (x *GetCapabilitiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[3]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -519,7 +597,7 @@ func (x *GetCapabilitiesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCapabilitiesRequest.ProtoReflect.Descriptor instead.
 func (*GetCapabilitiesRequest) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{3}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{4}
 }
 
 type GetCapabilitiesResponse struct {
@@ -531,7 +609,7 @@ type GetCapabilitiesResponse struct {
 
 func (x *GetCapabilitiesResponse) Reset() {
 	*x = GetCapabilitiesResponse{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[4]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -543,7 +621,7 @@ func (x *GetCapabilitiesResponse) String() string {
 func (*GetCapabilitiesResponse) ProtoMessage() {}
 
 func (x *GetCapabilitiesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[4]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -556,7 +634,7 @@ func (x *GetCapabilitiesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCapabilitiesResponse.ProtoReflect.Descriptor instead.
 func (*GetCapabilitiesResponse) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{4}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetCapabilitiesResponse) GetCapabilities() *Capabilities {
@@ -576,7 +654,7 @@ type EnsureRequest struct {
 
 func (x *EnsureRequest) Reset() {
 	*x = EnsureRequest{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[5]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -588,7 +666,7 @@ func (x *EnsureRequest) String() string {
 func (*EnsureRequest) ProtoMessage() {}
 
 func (x *EnsureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[5]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -601,7 +679,7 @@ func (x *EnsureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnsureRequest.ProtoReflect.Descriptor instead.
 func (*EnsureRequest) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{5}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *EnsureRequest) GetQueue() string {
@@ -626,7 +704,7 @@ type EnsureResponse struct {
 
 func (x *EnsureResponse) Reset() {
 	*x = EnsureResponse{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[6]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -638,7 +716,7 @@ func (x *EnsureResponse) String() string {
 func (*EnsureResponse) ProtoMessage() {}
 
 func (x *EnsureResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[6]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -651,7 +729,7 @@ func (x *EnsureResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnsureResponse.ProtoReflect.Descriptor instead.
 func (*EnsureResponse) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{6}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{7}
 }
 
 type DeleteRequest struct {
@@ -663,7 +741,7 @@ type DeleteRequest struct {
 
 func (x *DeleteRequest) Reset() {
 	*x = DeleteRequest{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[7]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -675,7 +753,7 @@ func (x *DeleteRequest) String() string {
 func (*DeleteRequest) ProtoMessage() {}
 
 func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[7]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -688,7 +766,7 @@ func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRequest) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{7}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *DeleteRequest) GetQueue() string {
@@ -706,7 +784,7 @@ type DeleteResponse struct {
 
 func (x *DeleteResponse) Reset() {
 	*x = DeleteResponse{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[8]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -718,7 +796,7 @@ func (x *DeleteResponse) String() string {
 func (*DeleteResponse) ProtoMessage() {}
 
 func (x *DeleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[8]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -731,7 +809,7 @@ func (x *DeleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteResponse.ProtoReflect.Descriptor instead.
 func (*DeleteResponse) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{8}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{9}
 }
 
 type StatsRequest struct {
@@ -743,7 +821,7 @@ type StatsRequest struct {
 
 func (x *StatsRequest) Reset() {
 	*x = StatsRequest{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[9]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -755,7 +833,7 @@ func (x *StatsRequest) String() string {
 func (*StatsRequest) ProtoMessage() {}
 
 func (x *StatsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[9]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -768,7 +846,7 @@ func (x *StatsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatsRequest.ProtoReflect.Descriptor instead.
 func (*StatsRequest) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{9}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *StatsRequest) GetQueue() string {
@@ -801,7 +879,7 @@ type StatsResponse struct {
 
 func (x *StatsResponse) Reset() {
 	*x = StatsResponse{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[10]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -813,7 +891,7 @@ func (x *StatsResponse) String() string {
 func (*StatsResponse) ProtoMessage() {}
 
 func (x *StatsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[10]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -826,7 +904,7 @@ func (x *StatsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatsResponse.ProtoReflect.Descriptor instead.
 func (*StatsResponse) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{10}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *StatsResponse) GetReady() uint64 {
@@ -919,7 +997,7 @@ type PublishRequest struct {
 
 func (x *PublishRequest) Reset() {
 	*x = PublishRequest{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[11]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -931,7 +1009,7 @@ func (x *PublishRequest) String() string {
 func (*PublishRequest) ProtoMessage() {}
 
 func (x *PublishRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[11]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -944,7 +1022,7 @@ func (x *PublishRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishRequest.ProtoReflect.Descriptor instead.
 func (*PublishRequest) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{11}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *PublishRequest) GetQueue() string {
@@ -976,13 +1054,14 @@ type OutMessage struct {
 	DedupId       string                 `protobuf:"bytes,4,opt,name=dedup_id,json=dedupId,proto3" json:"dedup_id,omitempty"`
 	DelayMs       int64                  `protobuf:"varint,5,opt,name=delay_ms,json=delayMs,proto3" json:"delay_ms,omitempty"`             // -1: none; 0: the queue's default delay
 	MaxAttempts   uint32                 `protobuf:"varint,6,opt,name=max_attempts,json=maxAttempts,proto3" json:"max_attempts,omitempty"` // 0: the queue's
+	Attributes    map[string]*Attribute  `protobuf:"bytes,7,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *OutMessage) Reset() {
 	*x = OutMessage{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[12]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -994,7 +1073,7 @@ func (x *OutMessage) String() string {
 func (*OutMessage) ProtoMessage() {}
 
 func (x *OutMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[12]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1007,7 +1086,7 @@ func (x *OutMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutMessage.ProtoReflect.Descriptor instead.
 func (*OutMessage) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{12}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *OutMessage) GetBody() []byte {
@@ -1052,6 +1131,13 @@ func (x *OutMessage) GetMaxAttempts() uint32 {
 	return 0
 }
 
+func (x *OutMessage) GetAttributes() map[string]*Attribute {
+	if x != nil {
+		return x.Attributes
+	}
+	return nil
+}
+
 type PublishResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Ids           []string               `protobuf:"bytes,1,rep,name=ids,proto3" json:"ids,omitempty"` // in request order; a deduplicated message gets the first one's id
@@ -1062,7 +1148,7 @@ type PublishResponse struct {
 
 func (x *PublishResponse) Reset() {
 	*x = PublishResponse{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[13]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1074,7 +1160,7 @@ func (x *PublishResponse) String() string {
 func (*PublishResponse) ProtoMessage() {}
 
 func (x *PublishResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[13]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1087,7 +1173,7 @@ func (x *PublishResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishResponse.ProtoReflect.Descriptor instead.
 func (*PublishResponse) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{13}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *PublishResponse) GetIds() []string {
@@ -1116,7 +1202,7 @@ type PullRequest struct {
 
 func (x *PullRequest) Reset() {
 	*x = PullRequest{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[14]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1128,7 +1214,7 @@ func (x *PullRequest) String() string {
 func (*PullRequest) ProtoMessage() {}
 
 func (x *PullRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[14]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1141,7 +1227,7 @@ func (x *PullRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullRequest.ProtoReflect.Descriptor instead.
 func (*PullRequest) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{14}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *PullRequest) GetQueue() string {
@@ -1181,7 +1267,7 @@ type PullResponse struct {
 
 func (x *PullResponse) Reset() {
 	*x = PullResponse{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[15]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1193,7 +1279,7 @@ func (x *PullResponse) String() string {
 func (*PullResponse) ProtoMessage() {}
 
 func (x *PullResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[15]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1206,7 +1292,7 @@ func (x *PullResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullResponse.ProtoReflect.Descriptor instead.
 func (*PullResponse) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{15}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *PullResponse) GetMessages() []*Message {
@@ -1226,7 +1312,7 @@ type AckRequest struct {
 
 func (x *AckRequest) Reset() {
 	*x = AckRequest{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[16]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1238,7 +1324,7 @@ func (x *AckRequest) String() string {
 func (*AckRequest) ProtoMessage() {}
 
 func (x *AckRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[16]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1251,7 +1337,7 @@ func (x *AckRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AckRequest.ProtoReflect.Descriptor instead.
 func (*AckRequest) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{16}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *AckRequest) GetQueue() string {
@@ -1277,7 +1363,7 @@ type AckResponse struct {
 
 func (x *AckResponse) Reset() {
 	*x = AckResponse{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[17]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1289,7 +1375,7 @@ func (x *AckResponse) String() string {
 func (*AckResponse) ProtoMessage() {}
 
 func (x *AckResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[17]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1302,7 +1388,7 @@ func (x *AckResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AckResponse.ProtoReflect.Descriptor instead.
 func (*AckResponse) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{17}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *AckResponse) GetStatuses() []AckStatus {
@@ -1324,7 +1410,7 @@ type NackRequest struct {
 
 func (x *NackRequest) Reset() {
 	*x = NackRequest{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[18]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1336,7 +1422,7 @@ func (x *NackRequest) String() string {
 func (*NackRequest) ProtoMessage() {}
 
 func (x *NackRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[18]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1349,7 +1435,7 @@ func (x *NackRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NackRequest.ProtoReflect.Descriptor instead.
 func (*NackRequest) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{18}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *NackRequest) GetQueue() string {
@@ -1390,7 +1476,7 @@ type NackResponse struct {
 
 func (x *NackResponse) Reset() {
 	*x = NackResponse{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[19]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1402,7 +1488,7 @@ func (x *NackResponse) String() string {
 func (*NackResponse) ProtoMessage() {}
 
 func (x *NackResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[19]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1415,7 +1501,7 @@ func (x *NackResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NackResponse.ProtoReflect.Descriptor instead.
 func (*NackResponse) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{19}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *NackResponse) GetGone() bool {
@@ -1443,7 +1529,7 @@ type ExtendRequest struct {
 
 func (x *ExtendRequest) Reset() {
 	*x = ExtendRequest{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[20]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1455,7 +1541,7 @@ func (x *ExtendRequest) String() string {
 func (*ExtendRequest) ProtoMessage() {}
 
 func (x *ExtendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[20]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1468,7 +1554,7 @@ func (x *ExtendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExtendRequest.ProtoReflect.Descriptor instead.
 func (*ExtendRequest) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{20}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ExtendRequest) GetQueue() string {
@@ -1501,7 +1587,7 @@ type ExtendResponse struct {
 
 func (x *ExtendResponse) Reset() {
 	*x = ExtendResponse{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[21]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1513,7 +1599,7 @@ func (x *ExtendResponse) String() string {
 func (*ExtendResponse) ProtoMessage() {}
 
 func (x *ExtendResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[21]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1526,7 +1612,7 @@ func (x *ExtendResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExtendResponse.ProtoReflect.Descriptor instead.
 func (*ExtendResponse) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{21}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ExtendResponse) GetVisibleAtMs() int64 {
@@ -1549,7 +1635,7 @@ type PeekRequest struct {
 
 func (x *PeekRequest) Reset() {
 	*x = PeekRequest{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[22]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1561,7 +1647,7 @@ func (x *PeekRequest) String() string {
 func (*PeekRequest) ProtoMessage() {}
 
 func (x *PeekRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[22]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1574,7 +1660,7 @@ func (x *PeekRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeekRequest.ProtoReflect.Descriptor instead.
 func (*PeekRequest) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{22}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *PeekRequest) GetQueue() string {
@@ -1622,7 +1708,7 @@ type PeekResponse struct {
 
 func (x *PeekResponse) Reset() {
 	*x = PeekResponse{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[23]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1634,7 +1720,7 @@ func (x *PeekResponse) String() string {
 func (*PeekResponse) ProtoMessage() {}
 
 func (x *PeekResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[23]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1647,7 +1733,7 @@ func (x *PeekResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeekResponse.ProtoReflect.Descriptor instead.
 func (*PeekResponse) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{23}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *PeekResponse) GetMessages() []*Message {
@@ -1674,7 +1760,7 @@ type PurgeRequest struct {
 
 func (x *PurgeRequest) Reset() {
 	*x = PurgeRequest{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[24]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1686,7 +1772,7 @@ func (x *PurgeRequest) String() string {
 func (*PurgeRequest) ProtoMessage() {}
 
 func (x *PurgeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[24]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1699,7 +1785,7 @@ func (x *PurgeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PurgeRequest.ProtoReflect.Descriptor instead.
 func (*PurgeRequest) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{24}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *PurgeRequest) GetQueue() string {
@@ -1725,7 +1811,7 @@ type PurgeResponse struct {
 
 func (x *PurgeResponse) Reset() {
 	*x = PurgeResponse{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[25]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1737,7 +1823,7 @@ func (x *PurgeResponse) String() string {
 func (*PurgeResponse) ProtoMessage() {}
 
 func (x *PurgeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[25]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1750,7 +1836,7 @@ func (x *PurgeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PurgeResponse.ProtoReflect.Descriptor instead.
 func (*PurgeResponse) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{25}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *PurgeResponse) GetDeleted() uint64 {
@@ -1770,7 +1856,7 @@ type RequeueRequest struct {
 
 func (x *RequeueRequest) Reset() {
 	*x = RequeueRequest{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[26]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1782,7 +1868,7 @@ func (x *RequeueRequest) String() string {
 func (*RequeueRequest) ProtoMessage() {}
 
 func (x *RequeueRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[26]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1795,7 +1881,7 @@ func (x *RequeueRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequeueRequest.ProtoReflect.Descriptor instead.
 func (*RequeueRequest) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{26}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *RequeueRequest) GetQueue() string {
@@ -1821,7 +1907,7 @@ type RequeueResponse struct {
 
 func (x *RequeueResponse) Reset() {
 	*x = RequeueResponse{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[27]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1833,7 +1919,7 @@ func (x *RequeueResponse) String() string {
 func (*RequeueResponse) ProtoMessage() {}
 
 func (x *RequeueResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[27]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1846,7 +1932,7 @@ func (x *RequeueResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequeueResponse.ProtoReflect.Descriptor instead.
 func (*RequeueResponse) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{27}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *RequeueResponse) GetRequeued() uint64 {
@@ -1867,7 +1953,7 @@ type KillRequest struct {
 
 func (x *KillRequest) Reset() {
 	*x = KillRequest{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[28]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1879,7 +1965,7 @@ func (x *KillRequest) String() string {
 func (*KillRequest) ProtoMessage() {}
 
 func (x *KillRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[28]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1892,7 +1978,7 @@ func (x *KillRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KillRequest.ProtoReflect.Descriptor instead.
 func (*KillRequest) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{28}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *KillRequest) GetQueue() string {
@@ -1925,7 +2011,7 @@ type KillResponse struct {
 
 func (x *KillResponse) Reset() {
 	*x = KillResponse{}
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[29]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1937,7 +2023,7 @@ func (x *KillResponse) String() string {
 func (*KillResponse) ProtoMessage() {}
 
 func (x *KillResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_queue_v1_queue_proto_msgTypes[29]
+	mi := &file_kild_queue_v1_queue_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1950,7 +2036,7 @@ func (x *KillResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KillResponse.ProtoReflect.Descriptor instead.
 func (*KillResponse) Descriptor() ([]byte, []int) {
-	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{29}
+	return file_kild_queue_v1_queue_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *KillResponse) GetKilled() uint64 {
@@ -1964,7 +2050,7 @@ var File_kild_queue_v1_queue_proto protoreflect.FileDescriptor
 
 const file_kild_queue_v1_queue_proto_rawDesc = "" +
 	"\n" +
-	"\x19kild/queue/v1/queue.proto\x12\rkild.queue.v1\"\xea\x01\n" +
+	"\x19kild/queue/v1/queue.proto\x12\rkild.queue.v1\"\x8a\x02\n" +
 	"\fCapabilities\x12\x14\n" +
 	"\x05store\x18\x01 \x01(\tR\x05store\x12!\n" +
 	"\fordering_key\x18\x02 \x01(\bR\vorderingKey\x12\x14\n" +
@@ -1972,7 +2058,13 @@ const file_kild_queue_v1_queue_proto_rawDesc = "" +
 	"\tlong_poll\x18\x04 \x01(\bR\blongPoll\x12\x12\n" +
 	"\x04peek\x18\x05 \x01(\bR\x04peek\x124\n" +
 	"\x16per_message_visibility\x18\x06 \x01(\bR\x14perMessageVisibility\x12$\n" +
-	"\x0emax_body_bytes\x18\a \x01(\x04R\fmaxBodyBytes\"\xa9\x02\n" +
+	"\x0emax_body_bytes\x18\a \x01(\x04R\fmaxBodyBytes\x12\x1e\n" +
+	"\n" +
+	"attributes\x18\b \x01(\bR\n" +
+	"attributes\"5\n" +
+	"\tAttribute\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\tR\x04type\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\fR\x05value\"\xa9\x02\n" +
 	"\bSettings\x12#\n" +
 	"\rvisibility_ms\x18\x01 \x01(\rR\fvisibilityMs\x12!\n" +
 	"\fmax_attempts\x18\x02 \x01(\rR\vmaxAttempts\x12\"\n" +
@@ -1982,7 +2074,7 @@ const file_kild_queue_v1_queue_proto_rawDesc = "" +
 	"\bdelay_ms\x18\x05 \x01(\rR\adelayMs\x12&\n" +
 	"\x0fdedup_window_ms\x18\x06 \x01(\rR\rdedupWindowMs\x12$\n" +
 	"\x0emax_body_bytes\x18\a \x01(\x04R\fmaxBodyBytes\x12&\n" +
-	"\x0fmax_queue_bytes\x18\b \x01(\x04R\rmaxQueueBytes\"\xff\x02\n" +
+	"\x0fmax_queue_bytes\x18\b \x01(\x04R\rmaxQueueBytes\"\xd1\x04\n" +
 	"\aMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04body\x18\x02 \x01(\fR\x04body\x12!\n" +
@@ -1998,7 +2090,14 @@ const file_kild_queue_v1_queue_proto_rawDesc = "" +
 	"\n" +
 	"last_error\x18\v \x01(\tR\tlastError\x12\x18\n" +
 	"\areceipt\x18\f \x01(\tR\areceipt\x12\x10\n" +
-	"\x03seq\x18\r \x01(\x04R\x03seq\"\x18\n" +
+	"\x03seq\x18\r \x01(\x04R\x03seq\x12F\n" +
+	"\n" +
+	"attributes\x18\x0e \x03(\v2&.kild.queue.v1.Message.AttributesEntryR\n" +
+	"attributes\x12/\n" +
+	"\x14first_received_at_ms\x18\x0f \x01(\x03R\x11firstReceivedAtMs\x1aW\n" +
+	"\x0fAttributesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12.\n" +
+	"\x05value\x18\x02 \x01(\v2\x18.kild.queue.v1.AttributeR\x05value:\x028\x01\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"Z\n" +
 	"\x17GetCapabilitiesResponse\x12?\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1b.kild.queue.v1.CapabilitiesR\fcapabilities\"Z\n" +
@@ -2028,7 +2127,7 @@ const file_kild_queue_v1_queue_proto_rawDesc = "" +
 	"\x0ePublishRequest\x12\x14\n" +
 	"\x05queue\x18\x01 \x01(\tR\x05queue\x125\n" +
 	"\bmessages\x18\x02 \x03(\v2\x19.kild.queue.v1.OutMessageR\bmessages\x12&\n" +
-	"\x0fdedup_window_ms\x18\x03 \x01(\rR\rdedupWindowMs\"\xb2\x01\n" +
+	"\x0fdedup_window_ms\x18\x03 \x01(\rR\rdedupWindowMs\"\xd6\x02\n" +
 	"\n" +
 	"OutMessage\x12\x12\n" +
 	"\x04body\x18\x01 \x01(\fR\x04body\x12!\n" +
@@ -2036,7 +2135,13 @@ const file_kild_queue_v1_queue_proto_rawDesc = "" +
 	"\x05group\x18\x03 \x01(\tR\x05group\x12\x19\n" +
 	"\bdedup_id\x18\x04 \x01(\tR\adedupId\x12\x19\n" +
 	"\bdelay_ms\x18\x05 \x01(\x03R\adelayMs\x12!\n" +
-	"\fmax_attempts\x18\x06 \x01(\rR\vmaxAttempts\"A\n" +
+	"\fmax_attempts\x18\x06 \x01(\rR\vmaxAttempts\x12I\n" +
+	"\n" +
+	"attributes\x18\a \x03(\v2).kild.queue.v1.OutMessage.AttributesEntryR\n" +
+	"attributes\x1aW\n" +
+	"\x0fAttributesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12.\n" +
+	"\x05value\x18\x02 \x01(\v2\x18.kild.queue.v1.AttributeR\x05value:\x028\x01\"A\n" +
 	"\x0fPublishResponse\x12\x10\n" +
 	"\x03ids\x18\x01 \x03(\tR\x03ids\x12\x1c\n" +
 	"\tduplicate\x18\x02 \x03(\bR\tduplicate\"s\n" +
@@ -2131,82 +2236,89 @@ func file_kild_queue_v1_queue_proto_rawDescGZIP() []byte {
 }
 
 var file_kild_queue_v1_queue_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_kild_queue_v1_queue_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_kild_queue_v1_queue_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_kild_queue_v1_queue_proto_goTypes = []any{
 	(State)(0),                      // 0: kild.queue.v1.State
 	(AckStatus)(0),                  // 1: kild.queue.v1.AckStatus
 	(*Capabilities)(nil),            // 2: kild.queue.v1.Capabilities
-	(*Settings)(nil),                // 3: kild.queue.v1.Settings
-	(*Message)(nil),                 // 4: kild.queue.v1.Message
-	(*GetCapabilitiesRequest)(nil),  // 5: kild.queue.v1.GetCapabilitiesRequest
-	(*GetCapabilitiesResponse)(nil), // 6: kild.queue.v1.GetCapabilitiesResponse
-	(*EnsureRequest)(nil),           // 7: kild.queue.v1.EnsureRequest
-	(*EnsureResponse)(nil),          // 8: kild.queue.v1.EnsureResponse
-	(*DeleteRequest)(nil),           // 9: kild.queue.v1.DeleteRequest
-	(*DeleteResponse)(nil),          // 10: kild.queue.v1.DeleteResponse
-	(*StatsRequest)(nil),            // 11: kild.queue.v1.StatsRequest
-	(*StatsResponse)(nil),           // 12: kild.queue.v1.StatsResponse
-	(*PublishRequest)(nil),          // 13: kild.queue.v1.PublishRequest
-	(*OutMessage)(nil),              // 14: kild.queue.v1.OutMessage
-	(*PublishResponse)(nil),         // 15: kild.queue.v1.PublishResponse
-	(*PullRequest)(nil),             // 16: kild.queue.v1.PullRequest
-	(*PullResponse)(nil),            // 17: kild.queue.v1.PullResponse
-	(*AckRequest)(nil),              // 18: kild.queue.v1.AckRequest
-	(*AckResponse)(nil),             // 19: kild.queue.v1.AckResponse
-	(*NackRequest)(nil),             // 20: kild.queue.v1.NackRequest
-	(*NackResponse)(nil),            // 21: kild.queue.v1.NackResponse
-	(*ExtendRequest)(nil),           // 22: kild.queue.v1.ExtendRequest
-	(*ExtendResponse)(nil),          // 23: kild.queue.v1.ExtendResponse
-	(*PeekRequest)(nil),             // 24: kild.queue.v1.PeekRequest
-	(*PeekResponse)(nil),            // 25: kild.queue.v1.PeekResponse
-	(*PurgeRequest)(nil),            // 26: kild.queue.v1.PurgeRequest
-	(*PurgeResponse)(nil),           // 27: kild.queue.v1.PurgeResponse
-	(*RequeueRequest)(nil),          // 28: kild.queue.v1.RequeueRequest
-	(*RequeueResponse)(nil),         // 29: kild.queue.v1.RequeueResponse
-	(*KillRequest)(nil),             // 30: kild.queue.v1.KillRequest
-	(*KillResponse)(nil),            // 31: kild.queue.v1.KillResponse
+	(*Attribute)(nil),               // 3: kild.queue.v1.Attribute
+	(*Settings)(nil),                // 4: kild.queue.v1.Settings
+	(*Message)(nil),                 // 5: kild.queue.v1.Message
+	(*GetCapabilitiesRequest)(nil),  // 6: kild.queue.v1.GetCapabilitiesRequest
+	(*GetCapabilitiesResponse)(nil), // 7: kild.queue.v1.GetCapabilitiesResponse
+	(*EnsureRequest)(nil),           // 8: kild.queue.v1.EnsureRequest
+	(*EnsureResponse)(nil),          // 9: kild.queue.v1.EnsureResponse
+	(*DeleteRequest)(nil),           // 10: kild.queue.v1.DeleteRequest
+	(*DeleteResponse)(nil),          // 11: kild.queue.v1.DeleteResponse
+	(*StatsRequest)(nil),            // 12: kild.queue.v1.StatsRequest
+	(*StatsResponse)(nil),           // 13: kild.queue.v1.StatsResponse
+	(*PublishRequest)(nil),          // 14: kild.queue.v1.PublishRequest
+	(*OutMessage)(nil),              // 15: kild.queue.v1.OutMessage
+	(*PublishResponse)(nil),         // 16: kild.queue.v1.PublishResponse
+	(*PullRequest)(nil),             // 17: kild.queue.v1.PullRequest
+	(*PullResponse)(nil),            // 18: kild.queue.v1.PullResponse
+	(*AckRequest)(nil),              // 19: kild.queue.v1.AckRequest
+	(*AckResponse)(nil),             // 20: kild.queue.v1.AckResponse
+	(*NackRequest)(nil),             // 21: kild.queue.v1.NackRequest
+	(*NackResponse)(nil),            // 22: kild.queue.v1.NackResponse
+	(*ExtendRequest)(nil),           // 23: kild.queue.v1.ExtendRequest
+	(*ExtendResponse)(nil),          // 24: kild.queue.v1.ExtendResponse
+	(*PeekRequest)(nil),             // 25: kild.queue.v1.PeekRequest
+	(*PeekResponse)(nil),            // 26: kild.queue.v1.PeekResponse
+	(*PurgeRequest)(nil),            // 27: kild.queue.v1.PurgeRequest
+	(*PurgeResponse)(nil),           // 28: kild.queue.v1.PurgeResponse
+	(*RequeueRequest)(nil),          // 29: kild.queue.v1.RequeueRequest
+	(*RequeueResponse)(nil),         // 30: kild.queue.v1.RequeueResponse
+	(*KillRequest)(nil),             // 31: kild.queue.v1.KillRequest
+	(*KillResponse)(nil),            // 32: kild.queue.v1.KillResponse
+	nil,                             // 33: kild.queue.v1.Message.AttributesEntry
+	nil,                             // 34: kild.queue.v1.OutMessage.AttributesEntry
 }
 var file_kild_queue_v1_queue_proto_depIdxs = []int32{
 	0,  // 0: kild.queue.v1.Message.state:type_name -> kild.queue.v1.State
-	2,  // 1: kild.queue.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.queue.v1.Capabilities
-	3,  // 2: kild.queue.v1.EnsureRequest.settings:type_name -> kild.queue.v1.Settings
-	14, // 3: kild.queue.v1.PublishRequest.messages:type_name -> kild.queue.v1.OutMessage
-	4,  // 4: kild.queue.v1.PullResponse.messages:type_name -> kild.queue.v1.Message
-	1,  // 5: kild.queue.v1.AckResponse.statuses:type_name -> kild.queue.v1.AckStatus
-	0,  // 6: kild.queue.v1.PeekRequest.state:type_name -> kild.queue.v1.State
-	4,  // 7: kild.queue.v1.PeekResponse.messages:type_name -> kild.queue.v1.Message
-	0,  // 8: kild.queue.v1.PurgeRequest.state:type_name -> kild.queue.v1.State
-	5,  // 9: kild.queue.v1.QueueService.GetCapabilities:input_type -> kild.queue.v1.GetCapabilitiesRequest
-	7,  // 10: kild.queue.v1.QueueService.Ensure:input_type -> kild.queue.v1.EnsureRequest
-	9,  // 11: kild.queue.v1.QueueService.Delete:input_type -> kild.queue.v1.DeleteRequest
-	11, // 12: kild.queue.v1.QueueService.Stats:input_type -> kild.queue.v1.StatsRequest
-	13, // 13: kild.queue.v1.QueueService.Publish:input_type -> kild.queue.v1.PublishRequest
-	16, // 14: kild.queue.v1.QueueService.Pull:input_type -> kild.queue.v1.PullRequest
-	18, // 15: kild.queue.v1.QueueService.Ack:input_type -> kild.queue.v1.AckRequest
-	20, // 16: kild.queue.v1.QueueService.Nack:input_type -> kild.queue.v1.NackRequest
-	22, // 17: kild.queue.v1.QueueService.Extend:input_type -> kild.queue.v1.ExtendRequest
-	24, // 18: kild.queue.v1.QueueService.Peek:input_type -> kild.queue.v1.PeekRequest
-	26, // 19: kild.queue.v1.QueueService.Purge:input_type -> kild.queue.v1.PurgeRequest
-	28, // 20: kild.queue.v1.QueueService.Requeue:input_type -> kild.queue.v1.RequeueRequest
-	30, // 21: kild.queue.v1.QueueService.Kill:input_type -> kild.queue.v1.KillRequest
-	6,  // 22: kild.queue.v1.QueueService.GetCapabilities:output_type -> kild.queue.v1.GetCapabilitiesResponse
-	8,  // 23: kild.queue.v1.QueueService.Ensure:output_type -> kild.queue.v1.EnsureResponse
-	10, // 24: kild.queue.v1.QueueService.Delete:output_type -> kild.queue.v1.DeleteResponse
-	12, // 25: kild.queue.v1.QueueService.Stats:output_type -> kild.queue.v1.StatsResponse
-	15, // 26: kild.queue.v1.QueueService.Publish:output_type -> kild.queue.v1.PublishResponse
-	17, // 27: kild.queue.v1.QueueService.Pull:output_type -> kild.queue.v1.PullResponse
-	19, // 28: kild.queue.v1.QueueService.Ack:output_type -> kild.queue.v1.AckResponse
-	21, // 29: kild.queue.v1.QueueService.Nack:output_type -> kild.queue.v1.NackResponse
-	23, // 30: kild.queue.v1.QueueService.Extend:output_type -> kild.queue.v1.ExtendResponse
-	25, // 31: kild.queue.v1.QueueService.Peek:output_type -> kild.queue.v1.PeekResponse
-	27, // 32: kild.queue.v1.QueueService.Purge:output_type -> kild.queue.v1.PurgeResponse
-	29, // 33: kild.queue.v1.QueueService.Requeue:output_type -> kild.queue.v1.RequeueResponse
-	31, // 34: kild.queue.v1.QueueService.Kill:output_type -> kild.queue.v1.KillResponse
-	22, // [22:35] is the sub-list for method output_type
-	9,  // [9:22] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	33, // 1: kild.queue.v1.Message.attributes:type_name -> kild.queue.v1.Message.AttributesEntry
+	2,  // 2: kild.queue.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.queue.v1.Capabilities
+	4,  // 3: kild.queue.v1.EnsureRequest.settings:type_name -> kild.queue.v1.Settings
+	15, // 4: kild.queue.v1.PublishRequest.messages:type_name -> kild.queue.v1.OutMessage
+	34, // 5: kild.queue.v1.OutMessage.attributes:type_name -> kild.queue.v1.OutMessage.AttributesEntry
+	5,  // 6: kild.queue.v1.PullResponse.messages:type_name -> kild.queue.v1.Message
+	1,  // 7: kild.queue.v1.AckResponse.statuses:type_name -> kild.queue.v1.AckStatus
+	0,  // 8: kild.queue.v1.PeekRequest.state:type_name -> kild.queue.v1.State
+	5,  // 9: kild.queue.v1.PeekResponse.messages:type_name -> kild.queue.v1.Message
+	0,  // 10: kild.queue.v1.PurgeRequest.state:type_name -> kild.queue.v1.State
+	3,  // 11: kild.queue.v1.Message.AttributesEntry.value:type_name -> kild.queue.v1.Attribute
+	3,  // 12: kild.queue.v1.OutMessage.AttributesEntry.value:type_name -> kild.queue.v1.Attribute
+	6,  // 13: kild.queue.v1.QueueService.GetCapabilities:input_type -> kild.queue.v1.GetCapabilitiesRequest
+	8,  // 14: kild.queue.v1.QueueService.Ensure:input_type -> kild.queue.v1.EnsureRequest
+	10, // 15: kild.queue.v1.QueueService.Delete:input_type -> kild.queue.v1.DeleteRequest
+	12, // 16: kild.queue.v1.QueueService.Stats:input_type -> kild.queue.v1.StatsRequest
+	14, // 17: kild.queue.v1.QueueService.Publish:input_type -> kild.queue.v1.PublishRequest
+	17, // 18: kild.queue.v1.QueueService.Pull:input_type -> kild.queue.v1.PullRequest
+	19, // 19: kild.queue.v1.QueueService.Ack:input_type -> kild.queue.v1.AckRequest
+	21, // 20: kild.queue.v1.QueueService.Nack:input_type -> kild.queue.v1.NackRequest
+	23, // 21: kild.queue.v1.QueueService.Extend:input_type -> kild.queue.v1.ExtendRequest
+	25, // 22: kild.queue.v1.QueueService.Peek:input_type -> kild.queue.v1.PeekRequest
+	27, // 23: kild.queue.v1.QueueService.Purge:input_type -> kild.queue.v1.PurgeRequest
+	29, // 24: kild.queue.v1.QueueService.Requeue:input_type -> kild.queue.v1.RequeueRequest
+	31, // 25: kild.queue.v1.QueueService.Kill:input_type -> kild.queue.v1.KillRequest
+	7,  // 26: kild.queue.v1.QueueService.GetCapabilities:output_type -> kild.queue.v1.GetCapabilitiesResponse
+	9,  // 27: kild.queue.v1.QueueService.Ensure:output_type -> kild.queue.v1.EnsureResponse
+	11, // 28: kild.queue.v1.QueueService.Delete:output_type -> kild.queue.v1.DeleteResponse
+	13, // 29: kild.queue.v1.QueueService.Stats:output_type -> kild.queue.v1.StatsResponse
+	16, // 30: kild.queue.v1.QueueService.Publish:output_type -> kild.queue.v1.PublishResponse
+	18, // 31: kild.queue.v1.QueueService.Pull:output_type -> kild.queue.v1.PullResponse
+	20, // 32: kild.queue.v1.QueueService.Ack:output_type -> kild.queue.v1.AckResponse
+	22, // 33: kild.queue.v1.QueueService.Nack:output_type -> kild.queue.v1.NackResponse
+	24, // 34: kild.queue.v1.QueueService.Extend:output_type -> kild.queue.v1.ExtendResponse
+	26, // 35: kild.queue.v1.QueueService.Peek:output_type -> kild.queue.v1.PeekResponse
+	28, // 36: kild.queue.v1.QueueService.Purge:output_type -> kild.queue.v1.PurgeResponse
+	30, // 37: kild.queue.v1.QueueService.Requeue:output_type -> kild.queue.v1.RequeueResponse
+	32, // 38: kild.queue.v1.QueueService.Kill:output_type -> kild.queue.v1.KillResponse
+	26, // [26:39] is the sub-list for method output_type
+	13, // [13:26] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_kild_queue_v1_queue_proto_init() }
@@ -2220,7 +2332,7 @@ func file_kild_queue_v1_queue_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_queue_v1_queue_proto_rawDesc), len(file_kild_queue_v1_queue_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   30,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

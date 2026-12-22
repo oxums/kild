@@ -43,7 +43,7 @@ func TestKVAPI(t *testing.T) {
 	owner.fails(412, "version_mismatch", "PUT", base+"/value", map[string]any{"key": "user/1", "text": "x", "ifVersion": w.Version + 100})
 	owner.fails(412, "version_mismatch", "PUT", base+"/value", map[string]any{"key": "user/1", "text": "x", "ifAbsent": true})
 	owner.fails(413, "value_too_large", "PUT", base+"/value", map[string]any{"key": "big", "text": strings.Repeat("x", 1001)})
-	owner.fails(400, "invalid_key", "PUT", base+"/value", map[string]any{"key": "../x", "text": "x"})
+	owner.fails(400, "invalid_key", "PUT", base+"/value", map[string]any{"key": strings.Repeat("k", 4096), "text": "x"})
 
 	var v struct {
 		Value       map[string]any

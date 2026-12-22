@@ -96,7 +96,7 @@ export function ConsumersTab({ envId, queueId }: { envId: string; queueId: strin
         icon={Download}
         title="Pull clients"
         count={v.consumers.length}
-        empty="No client has pulled lately. A service pulls with QUEUE_URL and QUEUE_TOKEN; connect one to stage them as variables."
+        empty="No client has pulled lately. A service pulls with QUEUE_URL and QUEUE_TOKEN, or with an SQS client once the connection string is on in Settings; connect one to stage its variables."
       >
         {v.consumers.map((c) => (
           <li key={c.client} className="flex h-9 items-center gap-2 rounded-md bg-surface px-3 text-xs shadow-[0_0_0_1px_var(--color-line)]">

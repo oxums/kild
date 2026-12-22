@@ -170,3 +170,24 @@ func (m *memKeys) InsertDataKey(ctx context.Context, k *secrets.DataKey) (*secre
 }
 func (m *memKeys) ListDataKeys(context.Context) ([]*secrets.DataKey, error)        { return nil, nil }
 func (m *memKeys) UpdateDataKeyWrap(context.Context, string, string, []byte) error { return nil }
+
+// A connection string that is on without a value fails the deployment; one that is off is a warning.
+func TestResolveBrokenConnectionString(t *testing.T) {
+	d := testDoc()
+	d.Resources["res_kv"] = &domain.Resource{Kind: domain.KindKV, Name: "Sessions"}
+	d.Resources["res_api"].Variables = map[string]domain.Variable{"CACHE": {Value: "${{ Sessions.REDIS_URL }}"}}
+	why := ""
+	in := Input{Doc: d, ResourceID: "res_api", Platform: func(string) map[string]string { return nil }, Broken: func(id string) string {
+		if id != "res_kv" {
+			t.Errorf("asked about %s", id)
+		}
+		return why
+	}}
+	if r, err := Resolve(context.Background(), in); err != nil || len(r.Warnings) != 1 {
+		t.Fatalf("off: %v %+v", err, r)
+	}
+	why = "the key cannot be read"
+	if _, err := Resolve(context.Background(), in); err == nil || !strings.Contains(err.Error(), "Sessions.REDIS_URL") || !strings.Contains(err.Error(), why) {
+		t.Fatalf("on: %v", err)
+	}
+}

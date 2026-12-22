@@ -58,6 +58,10 @@ Small clients for Go, TypeScript (`@kild/kv`) and Python are in `sdk/kv`. `KV.fr
 
 Keys are up to `kv.key.max_bytes` (512) bytes of UTF-8. They travel in the URL, so encode each one (`encodeURIComponent`; `/` may stay as is) and avoid `.` and `..` segments, `//` and a leading `/`. `?ns=<name>` on any request picks a namespace inside the store, for instance one per tenant.
 
+## Use it with a Redis client
+
+Turn on **Connection string** in the store's Settings and deploy, and Redis clients (redis-py, ioredis, go-redis, redis-cli) use the same keys through one URL, `REDIS_URL`. Strings, counters, expiry and key change events work; transactions, lists, hashes and scripts do not. [Redis and SQS connection strings](/guides/connection-strings/) has the variables, examples, keys and limits.
+
 ## Versions and compare-and-set
 
 Every write moves the store's version forward, and each key carries the version of its last write. Read a key, change it, and write it back with `If-Match` set to the `ETag` you read: if someone else wrote it meanwhile, the answer is 412 `version_mismatch` with the key's `currentVersion`, and nothing was written. Read again and retry.

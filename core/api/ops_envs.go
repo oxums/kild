@@ -481,6 +481,9 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 			if err := s.prepareHosts(ctx, tx, e, draft, id, &ResourcePatch{Config: cfg}); err != nil {
 				return err
 			}
+			if _, err := s.prepareCompat(ctx, e, nil, draft, id, ni.Kind, cfg); err != nil { // connection strings (ops_compat.go)
+				return err
+			}
 			r.Spec = mustJSON(resourceSpec{Source: ni.Source, Config: cfg})
 			patch = domain.Patch{ResourceID: id, Op: domain.PatchPut, Value: mustJSON(r)}
 			if ni.Position != nil {
@@ -526,6 +529,21 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 			}
 			if err := s.prepareHosts(ctx, tx, e, draft, in.Body.ResourceID, in.Body.Patch); err != nil {
 				return err
+			}
+			var more []domain.Patch // variables that go or come back with a connection string (ops_compat.go)
+			if _, ok := in.Body.Patch.Config["compat"]; ok {
+				base, err := tx.GetRevision(ctx, e.ID, cs.BaseRevision)
+				if err != nil {
+					return err
+				}
+				if more, err = s.prepareCompat(ctx, e, base.Document, draft, in.Body.ResourceID, cur.Kind, in.Body.Patch.Config); err != nil {
+					return err
+				}
+			}
+			for _, p := range more {
+				if cs, err = tx.AddPatch(ctx, cs.ID, p); err != nil {
+					return err
+				}
 			}
 			mp, err := mergePatchOf(draft, in.Body.ResourceID, cur, in.Body.Patch, s.serviceVolumeLimit(e), s.usedFn(e.ID))
 			if err != nil {
@@ -587,6 +605,13 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 		}
 		if cs, err = tx.AddPatch(ctx, cs.ID, patch); err != nil {
 			return err
+		}
+		if in.Body.Op == "create" || in.Body.Op == "update" {
+			if next, _, err := tx.DraftDocument(ctx, cs.ID); err != nil {
+				return err
+			} else if err := checkCompatNames(draft, next); err != nil { // private names of connection strings (ops_compat.go)
+				return err
+			}
 		}
 		if instant {
 			if cs, applied, err = s.stageInstant(ctx, tx, p, e, cs); err != nil {
@@ -780,6 +805,10 @@ func (s *Server) discard(ctx context.Context, p *auth.Principal, e *domain.Envir
 		if err != nil {
 			return err
 		}
+		before, _, err := tx.DraftDocument(ctx, cs.ID)
+		if err != nil {
+			return err
+		}
 		baseRes := base.Document.Resources[resID]
 		if resID == "" && field && strings.HasPrefix(ptr, "/volumeGroups/") { // a size group: back to the base value
 			cs, err = tx.AddPatch(ctx, cs.ID, domain.Patch{Op: domain.PatchUpdate, Value: mustJSON(restorePatch(jsonValue(base.Document), ptr))})
@@ -790,6 +819,15 @@ func (s *Server) discard(ctx context.Context, p *auth.Principal, e *domain.Envir
 		}
 		if err != nil {
 			return err
+		}
+		after, _, err := tx.DraftDocument(ctx, cs.ID)
+		if err != nil {
+			return err
+		}
+		for _, pt := range compatFollow(base.Document, before, after) { // variables that go or come back with a connection string (ops_compat.go)
+			if cs, err = tx.AddPatch(ctx, cs.ID, pt); err != nil {
+				return err
+			}
 		}
 		out, err = s.publishDraft(ctx, tx, e, cs)
 		return err

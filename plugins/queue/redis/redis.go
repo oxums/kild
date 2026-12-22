@@ -282,7 +282,7 @@ func seqFromID(id string) (string, bool) {
 // ---- RPCs ----
 
 func (s *Store) GetCapabilities(context.Context, *connect.Request[queuev1.GetCapabilitiesRequest]) (*connect.Response[queuev1.GetCapabilitiesResponse], error) {
-	return connect.NewResponse(&queuev1.GetCapabilitiesResponse{Capabilities: &queuev1.Capabilities{Store: "redis", Dedup: true, LongPoll: true,
+	return connect.NewResponse(&queuev1.GetCapabilitiesResponse{Capabilities: &queuev1.Capabilities{Store: "redis", Attributes: true, Dedup: true, LongPoll: true,
 		Peek: true, PerMessageVisibility: true}}), nil
 }
 
@@ -395,8 +395,8 @@ local now, window, count = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3
 local out = {}
 local added = 0
 for i = 0, count - 1 do
-  local b = 4 + i * 5
-  local body, ct, dd, delay, maxa = ARGV[b], ARGV[b+1], ARGV[b+2], tonumber(ARGV[b+3]), ARGV[b+4]
+  local b = 4 + i * 6
+  local body, ct, dd, delay, maxa, at = ARGV[b], ARGV[b+1], ARGV[b+2], tonumber(ARGV[b+3]), ARGV[b+4], ARGV[b+5]
   local first = false
   if dd ~= '' then first = redis.call('GET', p .. 'dd:' .. dd) end
   if first then
@@ -404,6 +404,7 @@ for i = 0, count - 1 do
   else
     local seq = redis.call('INCR', p .. 'seq')
     redis.call('HSET', p .. 'm:' .. seq, 'b', body, 'ct', ct, 'dd', dd, 'att', 0, 'max', maxa, 'st', 'r', 'rc', '', 'err', '', 'cr', now)
+    if at ~= '' then redis.call('HSET', p .. 'm:' .. seq, 'at', at) end
     redis.call('ZADD', p .. 'z', now + delay, seq)
     redis.call('ZADD', p .. 'all', seq, seq)
     if dd ~= '' then redis.call('SET', p .. 'dd:' .. dd, 'm' .. seq, 'PX', window) end
@@ -429,8 +430,8 @@ func (s *Store) Publish(ctx context.Context, req *connect.Request[queuev1.Publis
 	}
 	for i, m := range req.Msg.Messages {
 		switch {
-		case uint64(len(m.Body)) > st.MaxBodyBytes:
-			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("message %d is %d bytes, over the queue's limit of %d (maxBytes): nothing in this batch was published. Put large payloads in a bucket and send their key, or raise the queue's maxBytes", i, len(m.Body), st.MaxBodyBytes))
+		case uint64(builtin.Size(m)) > st.MaxBodyBytes:
+			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("message %d is %d bytes, over the queue's limit of %d (maxBytes): nothing in this batch was published. Put large payloads in a bucket and send their key, or raise the queue's maxBytes", i, builtin.Size(m), st.MaxBodyBytes))
 		case m.Group != "":
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("message %d has an ordering key, which q/redis does not keep: nothing in this batch was published. Bind the queue to q/builtin for ordered groups, or leave the key out", i))
 		case m.DelayMs < -1:
@@ -444,7 +445,7 @@ func (s *Store) Publish(ctx context.Context, req *connect.Request[queuev1.Publis
 		if attempts == 0 {
 			attempts = st.MaxAttempts
 		}
-		args = append(args, m.Body, m.ContentType, m.DedupId, max(delay, 0), attempts)
+		args = append(args, m.Body, m.ContentType, m.DedupId, max(delay, 0), attempts, builtin.EncodeAttrs(m.Attributes))
 	}
 	res, err := publishScript.Run(ctx, c, []string{s.key(cfg, req.Msg.Queue, "")}, args...).StringSlice()
 	if err != nil {
@@ -480,6 +481,7 @@ for _, seq in ipairs(due) do
     local rc = seq .. '.' .. ARGV[4 + #out]
     redis.call('ZADD', p .. 'z', now + vis, seq)
     redis.call('HSET', mk, 'st', 'f', 'rc', rc, 'att', att + 1)
+    redis.call('HSETNX', mk, 'fr', now)
     if st == 'r' then
       redis.call('HINCRBY', p .. 'c', 'ready', -1)
       redis.call('HINCRBY', p .. 'c', 'inflight', 1)
@@ -554,7 +556,11 @@ func (s *Store) load(ctx context.Context, c *goredis.Client, cfg Config, q strin
 		num := func(k string) int64 { v, _ := strconv.ParseInt(h[k], 10, 64); return v }
 		seq, _ := strconv.ParseUint(sq, 10, 64)
 		m := &queuev1.Message{Id: msgID(sq), Body: []byte(h["b"]), ContentType: h["ct"], DedupId: h["dd"], Attempts: uint32(max(num("att"), 0)), //nolint:gosec // small
-			MaxAttempts: uint32(max(num("max"), 0)), Receipt: h["rc"], CreatedAtMs: num("cr"), LastError: h["err"], Seq: seq} //nolint:gosec // small
+			MaxAttempts: uint32(max(num("max"), 0)), Receipt: h["rc"], CreatedAtMs: num("cr"), LastError: h["err"], Seq: seq, FirstReceivedAtMs: num("fr")} //nolint:gosec // small
+		var err error
+		if m.Attributes, err = builtin.DecodeAttrs([]byte(h["at"])); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("message %s in Redis: %w", m.Id, err))
+		}
 		switch h["st"] {
 		case "r":
 			m.State = queuev1.State_STATE_READY

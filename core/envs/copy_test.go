@@ -222,3 +222,42 @@ func TestRekey(t *testing.T) {
 		t.Fatal("Rekey changed its input")
 	}
 }
+
+// A copy (a duplicate, a PR preview) of a store with a public connection
+// string is private, and a sync keeps who reaches the target from outside
+// (P3c edge case 15, D317).
+func TestConnectionStringStaysPrivateInCopies(t *testing.T) {
+	kv := func(c map[string]any) *domain.Resource {
+		return &domain.Resource{Kind: domain.KindKV, Name: "Sessions", Spec: spec(t, map[string]any{"config": map[string]any{"compat": c}})}
+	}
+	src := domain.NewDocument()
+	src.Resources["res_01kv"] = kv(map[string]any{"enabled": true, "public": true, "addresses": []any{"203.0.113.7"}})
+	src.Resources["res_02web"] = &domain.Resource{Kind: domain.KindService, Name: "Web", Variables: map[string]domain.Variable{
+		"REDIS_URL": {Value: "${{ Sessions.REDIS_URL }}"}, "OUTSIDE": {Value: "${{ Sessions.REDIS_PUBLIC_URL }}"}}}
+	compatOf := func(r *domain.Resource) map[string]any {
+		return specOf(t, r)["config"].(map[string]any)["compat"].(map[string]any)
+	}
+	out, notes := Copy(src, CopyOptions{})
+	if c := compatOf(out.Resources["res_01kv"]); c["public"] != nil || c["enabled"] != true || len(notes) != 2 || notes[0].Kind != NoteTCPProxy || notes[1].Kind != NoteReference || notes[1].Key != "OUTSIDE" {
+		t.Fatalf("copy: %v, notes %v", c, notes)
+	}
+	if vs := out.Resources["res_02web"].Variables; len(vs) != 1 || vs["REDIS_URL"].Value == "" {
+		t.Fatalf("the copy's variables: %v", vs)
+	}
+	if compatOf(src.Resources["res_01kv"])["public"] != true {
+		t.Fatal("Copy changed its input")
+	}
+	target := domain.NewDocument()
+	for _, on := range []bool{true, false} { // one that is off never opens with the sync that turns it on
+		target.Resources["res_01kv"] = kv(map[string]any{"enabled": on, "public": true, "addresses": []any{"198.51.100.1"}})
+		target.Resources["res_02web"] = src.Resources["res_02web"]
+		plan := Plan(src, target, "staging")
+		c := compatOf(plan.desired.Resources["res_01kv"])
+		if c["enabled"] != true || (c["public"] == true) != on || c["addresses"].([]any)[0] != "198.51.100.1" {
+			t.Fatalf("sync into one that is on=%v: %v", on, c)
+		}
+		if vs := plan.desired.Resources["res_02web"].Variables; len(vs) != 2 {
+			t.Fatalf("the sync took the target's variables: %v", vs)
+		}
+	}
+}

@@ -81,6 +81,7 @@ func (s *Server) register() {
 	s.registerDNS()             // DNS providers: zones, records, repair, drift (ops_dns.go, D201)
 	s.registerChat()            // chat operations: interactions, links, subscriptions (ops_chat.go, D209); after registerNotify
 	s.registerSvcAccess()       // access policies and share links (ops_access.go, ops_share.go, D199); after registerRouter
+	s.registerTCPAddresses()    // TCP ports over HTTPS (ops_tcphttp.go, D324); after registerSvcAccess
 	s.registerRotation()        // secret rotation (ops_rotation.go, D205)
 	s.registerInsight()         // right-sizing and capacity (ops_insight.go, D214)
 	s.registerEgress()          // egress policy, address check, accounting (ops_egress.go, D89)

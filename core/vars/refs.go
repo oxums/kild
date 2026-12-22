@@ -136,16 +136,16 @@ func (v *Resolver) Resolve(self string, ref Ref) (node, kind string) {
 	if _, ok := Exports(r)[ref.Key]; ok {
 		return id + "/" + ref.Key, "export"
 	}
-	if key := platformKey(ref.Key); key != "" && (key != "KILD_PUBLIC_DOMAIN" || PublicDomain(r) != "") {
+	if key := platformKey(ref.Key, r.Kind); key != "" && (key != "KILD_PUBLIC_DOMAIN" || PublicDomain(r) != "") {
 		return id + "/" + key, "platform"
 	}
 	return "", ""
 }
 
-// platformKey is the KILD_ name of a platform variable (RAILWAY_ aliases map to it), or "".
-func platformKey(key string) string {
+// platformKey is the KILD_ name of a platform variable a kind of resource has (RAILWAY_ aliases map to it), or "".
+func platformKey(key string, kind domain.ResourceKind) string {
 	for _, p := range PlatformDefs {
-		if p.Name == key || p.Alias != "" && p.Alias == key {
+		if (p.Kind == "" || p.Kind == kind) && (p.Name == key || p.Alias != "" && p.Alias == key) {
 			return p.Name
 		}
 	}
@@ -372,6 +372,8 @@ type PlatformVar struct {
 	RunOnly     bool // set on deployments only, not at build time
 	// Secret values are redacted like sealed ones: in logs, views and the deployment (a queue's tokens).
 	Secret bool
+	// Kind, when set, is the only kind of resource that has the value: on others the name is free.
+	Kind domain.ResourceKind
 }
 
 // PlatformDefs is the platform set in display order (values filled by PlatformVars).
@@ -416,6 +418,20 @@ var PlatformDefs = []PlatformVar{
 	{Name: "KV_URL", Description: "The key-value store's data API address: GET and PUT /keys/{key}"},
 	{Name: "KV_TOKEN", Description: "A token that may read and write the store's keys", Secret: true},
 	{Name: "KV_READ_TOKEN", Description: "A token that may only read the store's keys", Secret: true},
+	// Connection strings (P3c, D320): set while the store's or queue's is on.
+	{Name: "REDIS_URL", Kind: domain.KindKV, Description: "The store's connection string for Redis clients, on the private network", Secret: true},
+	{Name: "REDIS_HOST", Kind: domain.KindKV, Description: "The store's private host for Redis clients"},
+	{Name: "REDIS_PORT", Kind: domain.KindKV, Description: "The store's port for Redis clients"},
+	{Name: "REDIS_PASSWORD", Kind: domain.KindKV, Description: "The key Redis clients sign in with, as the user default", Secret: true},
+	{Name: "REDIS_PUBLIC_URL", Kind: domain.KindKV, Description: "The connection string from outside, over TLS (while Reachable from outside is on)", Secret: true},
+	{Name: "SQS_QUEUE_URL", Kind: domain.KindQueue, Description: "The queue's URL for SQS clients, on the private network"},
+	{Name: "AWS_ENDPOINT_URL_SQS", Kind: domain.KindQueue, Description: "The endpoint AWS SDKs send SQS requests to"},
+	{Name: "AWS_REGION", Kind: domain.KindQueue, Description: "A region, which AWS SDKs insist on; Kild accepts any"},
+	{Name: "AWS_ACCESS_KEY_ID", Kind: domain.KindQueue, Description: "The access key AWS SDKs sign SQS requests with"},
+	{Name: "AWS_SECRET_ACCESS_KEY", Kind: domain.KindQueue, Description: "The access key's secret", Secret: true},
+	{Name: "SQS_ACCESS_KEY_ID", Kind: domain.KindQueue, Description: "AWS_ACCESS_KEY_ID under another name, for a service that also uses a bucket"},
+	{Name: "SQS_SECRET_ACCESS_KEY", Kind: domain.KindQueue, Description: "AWS_SECRET_ACCESS_KEY under another name, for a service that also uses a bucket", Secret: true},
+	{Name: "SQS_PUBLIC_QUEUE_URL", Kind: domain.KindQueue, Description: "The queue's URL from outside (while Reachable from outside is on)"},
 }
 
 // Platform is what the platform values of one resource are computed from.
@@ -511,6 +527,12 @@ var kindValues sync.Map // domain.ResourceKind → func(Platform) map[string]str
 // set by their features at startup).
 // Only names listed in PlatformDefs are kept.
 func SetKindValues(k domain.ResourceKind, f func(Platform) map[string]string) { kindValues.Store(k, f) }
+
+// kindOnly reports whether a platform value belongs to one kind of resource
+// and may be off (a store's connection string).
+func kindOnly(name string) bool {
+	return slices.ContainsFunc(PlatformDefs, func(d PlatformVar) bool { return d.Name == name && d.Kind != "" })
+}
 
 // platformSecret reports whether a platform value is redacted like a sealed one.
 func platformSecret(name string) bool {

@@ -121,7 +121,8 @@ type Line struct {
 // for a request to a deployment preview: analytics are the site's real
 // visitors, D310).
 func LineFromRecord(r *telemetryv1.LogRecord) (Line, bool) {
-	if r == nil || r.Labels["stream"] != "http" || r.Labels["service"] == "" || r.Labels["project"] == "" || r.Attributes["preview"] == "true" {
+	if r == nil || r.Labels["stream"] != "http" || r.Labels["service"] == "" || r.Labels["project"] == "" || r.Attributes["preview"] == "true" ||
+		r.Attributes["gate"] == "tcp" { // a connection through a TCP address, not a visit (D325)
 		return Line{}, false
 	}
 	a := r.Attributes

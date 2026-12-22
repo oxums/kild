@@ -7,9 +7,9 @@ sidebar:
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-This page is for whoever publishes Kild (or a fork of it). Pushing a `v*` tag runs `.github/workflows/release.yml` on a Blacksmith runner. The workflow builds every artifact with GoReleaser, signs the checksums with cosign (keyless, through GitHub's OIDC token), and uploads everything to an R2 bucket. `install.sh` and every instance's self-updater read that bucket.
+This page is for whoever publishes Kild (or a fork of it). Pushing a `v*` tag runs `.github/workflows/release.yml` on a Blacksmith runner. The workflow builds [kild-tcp](/guides/tcp-over-https/) for each system, then everything else with GoReleaser, signs the checksums with cosign (keyless, through GitHub's OIDC token), and uploads everything to an R2 bucket. `install.sh` and every instance's self-updater read that bucket.
 
-CI (`.github/workflows/ci.yml`) stays on GitHub-hosted runners.
+CI (`.github/workflows/ci.yml`) stays on GitHub-hosted runners, and so do the macOS and Windows builds of kild-tcp. Those are free for a public repository; a private one pays for them by the minute, macOS the most.
 
 ## What ends up in the bucket
 
@@ -18,6 +18,8 @@ install.sh                   the installer; its default download site is this bu
 stable.txt                   "0.3.1": the newest stable version (beta.txt, nightly.txt likewise)
 releases.json                every release and when it came out (instances on stable wait 48 h)
 v0.3.1/kild_0.3.1_linux_amd64.tar.gz, …_arm64.tar.gz, .deb, .rpm
+v0.3.1/kild-cli_0.3.1_<os>_<arch>.tar.gz      the CLI alone (.zip for Windows)
+v0.3.1/kild-tcp_0.3.1_<os>_<arch>.tar.gz      linux and darwin, amd64 and arm64 (.zip for Windows)
 v0.3.1/SHA256SUMS            checksums, signed:
 v0.3.1/SHA256SUMS.sigstore.json
 v0.3.1/NOTES.md              the commits since the previous tag; the dashboard shows them
@@ -35,7 +37,7 @@ The binaries know the bucket's URL, because it is built into them. An instance i
 
    Moving the repository changes the identity cosign signs with. Set `REPO` at the top of `scripts/install.sh`, and the defaults of `update.github.repo` and `update.cosign.identity` in `core/update/settings.go`, to the new `org/kild` before your first release.
 
-2. **Connect Blacksmith.** Sign in at [app.blacksmith.sh](https://app.blacksmith.sh) with GitHub and install the Blacksmith GitHub App on the organization, with access to the `kild` repository. Nothing else is needed: the workflow already asks for `runs-on: blacksmith-4vcpu-ubuntu-2404`.
+2. **Connect Blacksmith.** Sign in at [app.blacksmith.sh](https://app.blacksmith.sh) with GitHub and install the Blacksmith GitHub App on the organization, with access to the `kild` repository. Nothing else is needed: the workflow already asks for `blacksmith-4vcpu-ubuntu-2404`, and its `-arm` twin for kild-tcp.
 
 3. **Create the R2 bucket.** In the Cloudflare dashboard, open **R2 Object Storage** → **Create bucket**. Name it, for example, `kild-releases`, and keep the default location.
 
@@ -85,7 +87,7 @@ The binaries know the bucket's URL, because it is built into them. An instance i
 
    A tag with a prerelease part goes to another channel: `v0.4.0-beta.1` or `v0.4.0-rc.1` to **beta**, and `v0.4.0-nightly.20261218` to **nightly**. Only stable releases replace `install.sh`.
 
-3. Watch **Actions** → **release**. It takes a few minutes. The last step checks that the files can be downloaded, and the run's summary prints the install command.
+3. Watch **Actions** → **release**. The six `kild-tcp` jobs run first, then `goreleaser`. The last step checks that the files can be downloaded, and the run's summary prints the install command.
 
 4. Check it from any Linux machine:
 
@@ -98,17 +100,38 @@ The binaries know the bucket's URL, because it is built into them. An instance i
 
 Instances on the stable channel pick the release up at their first check (every 24 hours by default) once it has been out 48 hours; beta and nightly ones at their next check. To see it at once, use **Settings › Updates** → **Check now**, or `kild update check`.
 
+## kild-tcp
+
+kild-tcp is written in Rust (`tools/kild-tcp`), so GoReleaser doesn't build it. Six jobs do, one per system and architecture, and `scripts/package-kild-tcp.sh` packs each result. The `goreleaser` job collects the six archives into `bin/kild-tcp/`, and GoReleaser adds them to the signed `SHA256SUMS`. If one is missing, nothing is published: re-run the failed jobs.
+
+- **Linux.** The command is static and runs on any distribution. The window is built in the `manylinux_2_28` image, for glibc 2.28 or newer. The image's version is pinned in `release.yml`; raise it now and then.
+- **macOS.** Both architectures are built on Apple silicon, for macOS 11 or newer.
+- **Windows.** Nothing needs the Visual C++ runtime.
+
+### Certificates for macOS and Windows
+
+The checksums are signed, but the programs carry no developer certificate yet. People who download them with a browser see this:
+
+| System | What they see | The way past it | What removes it |
+|---|---|---|---|
+| macOS | Gatekeeper blocks the app: Apple could not check it for malware | Open it once, then **System Settings › Privacy & Security › Open Anyway**. For the command: `xattr -d com.apple.quarantine kild-tcp` | An Apple Developer account, a **Developer ID Application** certificate, and notarization |
+| Windows | SmartScreen: "Windows protected your PC" | **More info** → **Run anyway** | A code signing certificate, or Azure Artifact Signing. A new certificate still has to earn its reputation |
+
+The macOS programs are signed ad hoc, only because Apple silicon refuses to run unsigned ones. With certificates, replace the `codesign --sign -` lines in `scripts/package-kild-tcp.sh`, and add notarization there and a signing step for Windows before the archives are packed.
+
 ## When something goes wrong
 
 | What you see | Why | Fix |
 |---|---|---|
 | The job waits forever at "Waiting for a runner" | The Blacksmith app can't reach the repository, or the repository isn't in an organization | Steps 1 and 2 above; in Blacksmith, check the app's repository access |
 | `Not set: variable:KILD_DOWNLOAD_URL …` | A variable or secret is missing or misspelled | Step 6; then **Re-run jobs** |
+| `bin/kild-tcp has no kild-tcp_…` | A kild-tcp archive was not built or handed over | **Re-run failed jobs**. The archives are kept for 7 days; after that, **Re-run all jobs** |
+| `dist/SHA256SUMS does not cover kild-tcp_…` | GoReleaser ran without the archives, or they changed after it | **Re-run all jobs** |
 | `An error occurred (AccessDenied)` while uploading | The token has no write access to this bucket | Create the token again with Object Read & Write on this bucket (step 5) |
 | `… is not reachable: is public access on for the bucket` | The bucket has no public address, or `KILD_DOWNLOAD_URL` doesn't match it | Step 4; the variable must be the custom domain exactly |
 | The installer says the signature doesn't match | The repository moved but `REPO`/`update.cosign.identity` still name the old one | Step 1's second paragraph, then release again |
 | A wrong release went out | — | Within 48 hours no stable instance has it yet: delete its entry from `releases.json` and put the previous version back in `stable.txt` (Cloudflare dashboard → bucket → the files → upload the edited ones), so new installs don't get it either. Instances that already updated stay on it: roll them back with **Settings › Updates** → **Roll back**, or `sudo kild update rollback` |
 
 <Aside>
-Pull requests and pushes to `master` that touch the release setup build a snapshot of every artifact on Blacksmith, so you can check a change to `.goreleaser.yaml` before tagging. Nothing is signed, published or attached to the run. The master builds also keep the Go and bun caches warm: a tag's run can only restore caches saved on the default branch, so releases build from a warm cache.
+Pull requests and pushes to `master` that touch the release setup build a snapshot of every artifact on Blacksmith, so you can check a change to `.goreleaser.yaml` before tagging. Nothing is signed or published; only the kild-tcp archives stay attached to the run, for 7 days. The master builds also keep the Go, bun and Rust caches warm: a tag's run can only restore caches saved on the default branch, so releases build from a warm cache.
 </Aside>

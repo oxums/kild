@@ -66,6 +66,10 @@ With `QUEUE_TOKEN`, a worker pulls, handles and acknowledges:
 | `POST /extend` `{"receipt": "...", "visibilityMs": 60000}` | Keeps working on it for longer |
 | `GET` | Ready, in flight, dead and delayed counts |
 
+## Use it with an SQS client
+
+Turn on **Connection string** in the queue's Settings and deploy, and SQS clients (AWS SDKs, Celery, the aws CLI) send and receive the same messages through `SQS_QUEUE_URL` and a key pair. FIFO queues work too. [Redis and SQS connection strings](/guides/connection-strings/) has the variables, examples, keys and limits.
+
 ## How delivery works
 
 - **At least once.** A pulled message is hidden for the **visibility timeout**. Acknowledged in time, it is gone; otherwise it comes back with a new receipt, so the old one can no longer acknowledge it. Make handlers safe to run twice.

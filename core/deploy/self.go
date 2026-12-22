@@ -190,7 +190,7 @@ func (e *Engine) addSelfRoutes(ctx context.Context, tables map[string]*ingressv1
 			}
 			used[h.Host] = h.Via
 			tables[router].HttpRoutes = append(tables[router].HttpRoutes, &ingressv1.HttpRoute{
-				Id: SelfRouteID(h.Via), Hosts: []string{h.Host}, Websockets: true, Exposure: h.Via,
+				Id: SelfRouteID(h.Via), Hosts: []string{h.Host}, Websockets: true, Exposure: h.Via, CoreStream: true, // TCP addresses and kild connect run through it (D325)
 				Tls:       &ingressv1.TlsPolicy{Mode: ingressv1.TlsMode_TLS_MODE_OFF},
 				TimeoutMs: uint32(SetSelfTimeout.Get(e.cfg, config.Instance).Milliseconds()),
 				Endpoints: []*ingressv1.Endpoint{{Address: addr, State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, Weight: 1}},

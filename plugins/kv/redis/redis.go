@@ -256,7 +256,7 @@ func checkKey(ns, key string, st *kvv1.Settings) error {
 	if why := builtin.ValidNamespace(ns); why != "" {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New(why))
 	}
-	if why := builtin.ValidKey(key, int(st.KeyMaxBytes)); why != "" {
+	if why := builtin.StoreKey(key, int(st.KeyMaxBytes)); why != "" {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New(why))
 	}
 	return nil

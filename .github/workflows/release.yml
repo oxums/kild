@@ -4,6 +4,11 @@
 #   tag v*       → real release: binaries, .deb/.rpm, checksums, SBOMs (syft), keyless signature
 #                  (cosign), uploaded to R2; installs and the self-updater pick it up from there.
 #
+# kild-tcp (Rust, tools/kild-tcp) is built first, one job per archive. The goreleaser job takes the
+# six archives in, so SHA256SUMS and its signature cover them. If one of them fails, the goreleaser
+# job does not start and nothing is published: re-run the failed jobs.
+# Linux is built on Blacksmith, macOS and Windows on GitHub's runners (free for a public repository).
+#
 # The file name matters: install.sh and core/update verify signatures against
 # ".github/workflows/release.yml@refs/tags/v*". Don't rename it.
 #
@@ -22,7 +27,10 @@ on:
       - .goreleaser.yaml
       - .github/workflows/release.yml
       - scripts/publish-r2.sh
+      - scripts/package-kild-tcp.sh
       - scripts/install.ps1 # published next to install.sh
+      - tools/kild-tcp/**
+      - assets/icon.png # the icon of kild-tcp's macOS app
       - cmd/**
       - go.mod
       - go.sum
@@ -33,7 +41,10 @@ on:
       - .goreleaser.yaml
       - .github/workflows/release.yml
       - scripts/publish-r2.sh
+      - scripts/package-kild-tcp.sh
       - scripts/install.ps1 # published next to install.sh
+      - tools/kild-tcp/**
+      - assets/icon.png # the icon of kild-tcp's macOS app
       - cmd/**
       - go.mod
       - go.sum
@@ -56,7 +67,105 @@ defaults:
     shell: bash
 
 jobs:
+  kild-tcp:
+    name: kild-tcp (${{ matrix.os }} ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux, arch: amd64, runner: blacksmith-4vcpu-ubuntu-2404, target: x86_64-unknown-linux-musl, manylinux: manylinux_2_28_x86_64 }
+          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, manylinux: manylinux_2_28_aarch64 }
+          - { os: darwin, arch: amd64, runner: macos-latest, target: x86_64-apple-darwin } # cross-built: Xcode does both
+          - { os: darwin, arch: arm64, runner: macos-latest, target: aarch64-apple-darwin }
+          - { os: windows, arch: amd64, runner: windows-latest }
+          - { os: windows, arch: arm64, runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      KILD_DOWNLOAD_URL: ${{ vars.KILD_DOWNLOAD_URL }} # where it looks for a newer version
+      TARGET: ${{ matrix.target }}
+      # ring's C parts, for musl
+      CC_x86_64_unknown_linux_musl: musl-gcc
+      CC_aarch64_unknown_linux_musl: musl-gcc
+      MACOSX_DEPLOYMENT_TARGET: "11.0" # also LSMinimumSystemVersion in tools/kild-tcp/packaging/Info.plist
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Version
+        run: |
+          v=0.0.0-snapshot
+          [ "$GITHUB_REF_TYPE" != tag ] || v=${GITHUB_REF_NAME#v}
+          echo "KILD_TCP_VERSION=$v" >> "$GITHUB_ENV"
+      - name: Set up Rust (rust-toolchain.toml)
+        working-directory: tools/kild-tcp
+        run: |
+          rustup toolchain install
+          [ -z "$TARGET" ] || rustup target add "$TARGET"
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            tools/kild-tcp/target
+          key: release-kild-tcp-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('tools/kild-tcp/Cargo.lock', 'tools/kild-tcp/rust-toolchain.toml') }}
+          restore-keys: release-kild-tcp-${{ matrix.os }}-${{ matrix.arch }}-
+
+      # The window uses the feature `window` everywhere, which compiles FLTK from the source in the
+      # crate (Cargo.lock pins its hash). `window-bundled` would link whatever binary cfltk's latest
+      # GitHub release holds that day, unchecked, into a signed release.
+
+      # The command is static (musl): it runs on any distribution. The window can't be, since it uses
+      # the desktop's X11, pango and cairo, so it is built where glibc is old: manylinux_2_28
+      # (AlmaLinux 8) gives a program for Debian 10, Ubuntu 20.04, RHEL 8 and newer.
+      # Its own target directory: build scripts made on the runner need the runner's newer glibc.
+      - name: Build (Linux)
+        if: matrix.os == 'linux'
+        working-directory: tools/kild-tcp
+        env:
+          IMAGE: quay.io/pypa/${{ matrix.manylinux }}:2026.12.19-1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          cargo build --locked --release --bin kild-tcp --target "$TARGET"
+          docker run --rm -v "$PWD:/src" -w /src \
+            -v "$(rustup show home):/rustup" -v "$HOME/.cargo:/cargo" -e RUSTUP_HOME=/rustup -e CARGO_HOME=/cargo \
+            -e KILD_TCP_VERSION -e KILD_DOWNLOAD_URL "$IMAGE" sh -euc '
+              dnf install -y -q libX11-devel libXext-devel libXinerama-devel libXcursor-devel libXrender-devel libXfixes-devel libXft-devel fontconfig-devel pango-devel cairo-devel
+              PATH=/cargo/bin:$PATH cargo build --locked --release --features window --bin kild-tcp-window --target-dir target/manylinux'
+          sudo chown -R "$(id -u):$(id -g)" target ~/.cargo # root wrote there; the cache has to read it
+          echo "COMMAND=tools/kild-tcp/target/$TARGET/release/kild-tcp" >> "$GITHUB_ENV"
+          echo "WINDOW=tools/kild-tcp/target/manylinux/release/kild-tcp-window" >> "$GITHUB_ENV"
+      - name: Build (macOS)
+        if: matrix.os == 'darwin'
+        working-directory: tools/kild-tcp
+        run: |
+          cargo build --locked --release --bin kild-tcp --target "$TARGET"
+          cargo build --locked --release --features window --bin kild-tcp-window --target "$TARGET"
+          echo "COMMAND=tools/kild-tcp/target/$TARGET/release/kild-tcp" >> "$GITHUB_ENV"
+          echo "WINDOW=tools/kild-tcp/target/$TARGET/release/kild-tcp-window" >> "$GITHUB_ENV"
+      # crt-static: a fresh Windows has no VCRUNTIME140.dll. FLTK has to be built the same way.
+      - name: Build (Windows)
+        if: matrix.os == 'windows'
+        working-directory: tools/kild-tcp
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          cargo build --locked --release --bin kild-tcp
+          cargo build --locked --release --features window,fltk/static-msvcrt --bin kild-tcp-window
+          echo "COMMAND=tools/kild-tcp/target/release/kild-tcp.exe" >> "$GITHUB_ENV"
+          echo "WINDOW=tools/kild-tcp/target/release/kild-tcp-window.exe" >> "$GITHUB_ENV"
+
+      - name: Pack
+        run: sh scripts/package-kild-tcp.sh "$KILD_TCP_VERSION" "${{ matrix.os }}" "${{ matrix.arch }}" "$COMMAND" "$WINDOW"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kild-tcp-${{ matrix.os }}-${{ matrix.arch }}
+          path: bin/kild-tcp/*
+          if-no-files-found: error
+          retention-days: 7 # only the goreleaser job needs them, also when it is re-run
+
   goreleaser:
+    needs: kild-tcp
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 30
     permissions:
@@ -122,12 +231,29 @@ jobs:
             exit 1
           fi
 
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: kild-tcp-*
+          path: bin/kild-tcp # .goreleaser.yaml adds what is here to SHA256SUMS
+          merge-multiple: true
+      - name: All six kild-tcp archives are here
+        run: |
+          v=0.0.0-snapshot
+          [ "$GITHUB_REF_TYPE" != tag ] || v=${GITHUB_REF_NAME#v}
+          sh scripts/package-kild-tcp.sh check "$v" || { echo "::error::A kild-tcp archive is missing, so nothing is published. Re-run the kild-tcp jobs of this run."; exit 1; }
+
       - name: Snapshot
         if: github.ref_type != 'tag'
         run: just release-snapshot
       - name: Build and sign
         if: github.ref_type == 'tag'
         run: goreleaser release --clean --skip=publish
+      - name: SHA256SUMS covers kild-tcp
+        run: |
+          grep ' kild-tcp_' dist/SHA256SUMS > /tmp/kild-tcp.sums || true
+          n=$(wc -l < /tmp/kild-tcp.sums)
+          [ "$n" -eq 6 ] || { echo "::error::dist/SHA256SUMS covers $n kild-tcp archives, not 6: does checksum.extra_files in .goreleaser.yaml still match bin/kild-tcp/?"; exit 1; }
+          cd bin/kild-tcp && sha256sum -c /tmp/kild-tcp.sums
 
       - name: Publish to R2
         if: github.ref_type == 'tag'
@@ -150,7 +276,7 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           v=${VERSION#v}
-          for f in "v$v/SHA256SUMS" "v$v/kild_${v}_linux_amd64.tar.gz"; do
+          for f in "v$v/SHA256SUMS" "v$v/kild_${v}_linux_amd64.tar.gz" "v$v/kild-tcp_${v}_windows_amd64.zip"; do
             curl -fsSI "$KILD_DOWNLOAD_URL/$f" >/dev/null || { echo "::error::$KILD_DOWNLOAD_URL/$f is not reachable: is public access on for the bucket (R2 → bucket → Settings → Public access / Custom domain)?"; exit 1; }
           done
           echo "### Released kild $v" >> "$GITHUB_STEP_SUMMARY"

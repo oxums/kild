@@ -68,6 +68,64 @@ How soon another code can be sent to the same address for the same service.
 | Scopes | instance, workspace, project |
 | Environment | `KILD_ACCESS_CODE_RESEND_INTERVAL` |
 
+### `access.device.lifetime`
+
+**kild-tcp sign-in window**
+
+How long a sign-in kild-tcp started waits for someone to allow it in a browser. Keep it short: it is the time a stranger has to talk someone into allowing theirs.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `600000` |
+| Unit | ms |
+| Range | 60000 – 3.6e+06 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_ACCESS_DEVICE_LIFETIME` |
+
+### `access.device.max_pending`
+
+**Waiting kild-tcp sign-ins** · _advanced_
+
+How many sign-ins may wait at once on the whole instance (they are kept in memory); more are refused until some finish.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1000` |
+| Range | 10 – 100000 |
+| Scopes | instance |
+| Environment | `KILD_ACCESS_DEVICE_MAX_PENDING` |
+
+### `access.device.max_per_address`
+
+**Waiting kild-tcp sign-ins per network address** · _advanced_
+
+One more from the same network address replaces its oldest, so a stranger can't fill access.device.max_pending.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10` |
+| Range | 1 – 1000 |
+| Scopes | instance |
+| Environment | `KILD_ACCESS_DEVICE_MAX_PER_ADDRESS` |
+
+### `access.device.poll_interval`
+
+**kild-tcp sign-in poll** · _advanced_
+
+How often a waiting kild-tcp asks whether it was allowed.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2000` |
+| Unit | ms |
+| Range | 1000 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_ACCESS_DEVICE_POLL_INTERVAL` |
+
 ### `access.handoff.lifetime`
 
 **Sign-in handoff lifetime** · _advanced_

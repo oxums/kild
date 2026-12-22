@@ -24,7 +24,8 @@ import (
 type ruleNet struct {
 	Bridge    string
 	GW4, GW6  string
-	ReachFrom []string // bridges allowed to open connections into this one
+	ReachFrom []string    // bridges allowed to open connections into this one
+	Services  [][2]uint32 // node services: gateway TCP port → the listener's port (services.go)
 }
 
 // ruleAtt is one attached workload.
@@ -183,6 +184,7 @@ func render(in ruleInput) string {
 		}
 	}
 	r("host_in", "meta l4proto ipv6-icmp accept") // neighbour discovery
+	renderServices(r, in)                         // node services on the gateway (services.go)
 	renderRedirectIn(r, in)                       // l7 egress paths: the proxy port on the gateway (egress.go)
 	if len(in.HostPorts) > 0 {
 		ports := make([]string, len(in.HostPorts))

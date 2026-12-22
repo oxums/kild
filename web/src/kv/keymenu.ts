@@ -6,7 +6,7 @@ import { bindingOf } from "@/lib/binding";
 import { getSetting } from "@/settings/store";
 import type { MenuEntry } from "@/ui/menu-types";
 import { durationLabel, parsePresets } from "./logic";
-import { copyKey, copyValue, deleteKeys, expireKey } from "./ops";
+import { copyKey, copyKeys, copyValue, deleteKeys, expireKey } from "./ops";
 import { openKVDialog, openKVEditor } from "./store";
 import type { KVKey } from "./types";
 
@@ -38,7 +38,7 @@ export function keyMenu(envId: string, kvId: string, k: KVKey, bulk: string[] | 
     ...(bulk
       ? ([
           { kind: "label", label: `${bulk.length} selected` },
-          { kind: "item", label: `Copy ${bulk.length} keys`, icon: Copy, onSelect: () => navigator.clipboard.writeText(bulk.join("\n")) },
+          { kind: "item", label: `Copy ${bulk.length} keys`, icon: Copy, onSelect: () => void copyKeys(bulk) },
           { kind: "item", label: `Delete ${bulk.length} keys…`, icon: Trash2, danger: true, onSelect: () => void deleteKeys(envId, kvId, k.ns, bulk).then((ok) => ok && onDeleted?.()) },
           { kind: "separator" },
         ] satisfies MenuEntry[])

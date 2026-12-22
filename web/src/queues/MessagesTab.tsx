@@ -10,6 +10,7 @@ import { Copy, Eraser, Hash, Inbox, RotateCcw, Send, Skull, X } from "lucide-rea
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { copyText } from "@/canvas/ops";
+import { CopyButton } from "@/panel/CopyButton";
 import { Checkbox } from "@/envs/parts";
 import { ago } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -23,7 +24,7 @@ import type { MenuEntry } from "@/ui/menu-types";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
-import { bodyText, compact, decodeBody, flatten, hexDump, isDelayed, preview, toBase64, visibleSelection } from "./logic";
+import { attributeText, bodyText, compact, decodeBody, flatten, hexDump, isDelayed, preview, toBase64, visibleSelection } from "./logic";
 import { deadLetter, requeue } from "./ops";
 import { Tick } from "./parts";
 import { useMessages, useQueue } from "./queries";
@@ -349,6 +350,38 @@ function Meta({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** What an SQS client sent beside the body. */
+function Attributes({ m }: { m: QueueMessage }) {
+  const list = Object.entries(m.attributes ?? {}).toSorted(([a], [b]) => a.localeCompare(b));
+  if (!list.length) return null;
+  return (
+    <section className="flex flex-col gap-1">
+      <h3 className="text-xs font-medium text-fg-muted">
+        Attributes <span className="font-mono text-2xs text-fg-subtle tabular">{list.length}</span>
+      </h3>
+      <ul>
+        {list.map(([name, a]) => {
+          const text = attributeText(a);
+          return (
+            <li key={name} className="flex min-h-7 items-center gap-2 border-b border-line/60 text-[11px] last:border-0">
+              <span className="w-36 shrink-0 truncate font-mono text-fg-muted" title={name}>
+                {name}
+              </span>
+              <span className="w-16 shrink-0 truncate text-2xs text-fg-subtle" title={a.type}>
+                {a.type}
+              </span>
+              <span className="min-w-0 flex-1 truncate font-mono text-fg" title={text}>
+                {text || <span className="text-fg-subtle">(empty)</span>}
+              </span>
+              <CopyButton text={text} what={`the attribute ${name}`} />
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 function PeekBody({ m }: { m: QueueMessage }) {
   const hexMax = useSetting("ui.queues.hex_max_bytes");
   const d = useMemo(() => decodeBody(m), [m]);
@@ -369,6 +402,7 @@ function PeekBody({ m }: { m: QueueMessage }) {
         {m.group && <Meta label="Group">{m.group}</Meta>}
         {m.dedupId && <Meta label="Deduplication id">{m.dedupId}</Meta>}
       </dl>
+      <Attributes m={m} />
       {m.lastError && (
         <div className="rounded-md bg-danger/10 px-3 py-2 text-xs text-pretty">
           <div className="mb-0.5 font-medium text-danger">Last error</div>

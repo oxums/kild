@@ -87,6 +87,13 @@ export declare type Capabilities = Message$1<"kild.queue.v1.Capabilities"> & {
    * @generated from field: uint64 max_body_bytes = 7;
    */
   maxBodyBytes: bigint;
+
+  /**
+   * keeps Message.attributes and first_received_at_ms (D315)
+   *
+   * @generated from field: bool attributes = 8;
+   */
+  attributes: boolean;
 };
 
 /**
@@ -94,6 +101,34 @@ export declare type Capabilities = Message$1<"kild.queue.v1.Capabilities"> & {
  * Use `create(CapabilitiesSchema)` to create a new message.
  */
 export declare const CapabilitiesSchema: GenMessage<Capabilities>;
+
+/**
+ * Attribute is one named value sent beside a message's body (SQS message
+ * attributes, D315). Names, types and values count towards max_body_bytes.
+ *
+ * @generated from message kild.queue.v1.Attribute
+ */
+export declare type Attribute = Message$1<"kild.queue.v1.Attribute"> & {
+  /**
+   * "String", "Number" or "Binary", with an optional ".label"
+   *
+   * @generated from field: string type = 1;
+   */
+  type: string;
+
+  /**
+   * text as UTF-8
+   *
+   * @generated from field: bytes value = 2;
+   */
+  value: Uint8Array;
+};
+
+/**
+ * Describes the message kild.queue.v1.Attribute.
+ * Use `create(AttributeSchema)` to create a new message.
+ */
+export declare const AttributeSchema: GenMessage<Attribute>;
 
 /**
  * Settings are a queue's delivery rules (the resource's config).
@@ -234,6 +269,18 @@ export declare type Message = Message$1<"kild.queue.v1.Message"> & {
    * @generated from field: uint64 seq = 13;
    */
   seq: bigint;
+
+  /**
+   * @generated from field: map<string, kild.queue.v1.Attribute> attributes = 14;
+   */
+  attributes: { [key: string]: Attribute };
+
+  /**
+   * its first delivery; 0: never delivered
+   *
+   * @generated from field: int64 first_received_at_ms = 15;
+   */
+  firstReceivedAtMs: bigint;
 };
 
 /**
@@ -495,6 +542,11 @@ export declare type OutMessage = Message$1<"kild.queue.v1.OutMessage"> & {
    * @generated from field: uint32 max_attempts = 6;
    */
   maxAttempts: number;
+
+  /**
+   * @generated from field: map<string, kild.queue.v1.Attribute> attributes = 7;
+   */
+  attributes: { [key: string]: Attribute };
 };
 
 /**

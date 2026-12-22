@@ -28,6 +28,7 @@ import (
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
 	"github.com/lu2000luk/kild/plugins/internal/state"
+	"github.com/lu2000luk/kild/plugins/network/internal/services"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 	"github.com/lu2000luk/kild/sdk/go/sim"
 )
@@ -80,7 +81,7 @@ var instanceSchema = sim.WithChaos(`{
 // New is the Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {
 	n := &network{env: env, chaos: sim.NewChaotic(env), networks: map[string]*networkv1.Network{},
-		attachments: map[string]*networkv1.Attachment{}, connects: map[string]*networkv1.SetConnectRequest{}, totals: map[string]*pairTotal{}, stop: make(chan struct{}), started: time.Now()}
+		attachments: map[string]*networkv1.Attachment{}, connects: map[string]*networkv1.SetConnectRequest{}, services: map[string]*networkv1.SetServicesRequest{}, totals: map[string]*pairTotal{}, stop: make(chan struct{}), started: time.Now()}
 	if err := n.load(); err != nil {
 		return nil, err
 	}
@@ -109,11 +110,12 @@ type network struct {
 	chaos *sim.Chaotic
 
 	mu          sync.Mutex
-	networks    map[string]*networkv1.Network           // by spec id
-	attachments map[string]*networkv1.Attachment        // by id
-	connects    map[string]*networkv1.SetConnectRequest // kild connect tunnels, by network id; memory only
-	totals      map[string]*pairTotal                   // "a|b" → bytes so far
-	started     time.Time                               // egress counters grow from here (egress.go)
+	networks    map[string]*networkv1.Network            // by spec id
+	attachments map[string]*networkv1.Attachment         // by id
+	connects    map[string]*networkv1.SetConnectRequest  // kild connect tunnels, by network id; memory only
+	services    map[string]*networkv1.SetServicesRequest // node services, by network id; memory only
+	totals      map[string]*pairTotal                    // "a|b" → bytes so far
+	started     time.Time                                // egress counters grow from here (egress.go)
 	stop        chan struct{}
 	stopOnce    sync.Once
 }
@@ -317,7 +319,7 @@ func validateSpec(s *networkv1.NetworkSpec) *componentv1.Diagnostics {
 func (n *network) GetCapabilities(context.Context, *connect.Request[networkv1.GetCapabilitiesRequest]) (*connect.Response[networkv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&networkv1.GetCapabilitiesResponse{Capabilities: &networkv1.Capabilities{
 		Ipv4: true, Ipv6: true, HostPorts: true, Dns: true, TrafficCounters: true, CrossEnvironment: true, Limits: true,
-		EgressAllowlist: true, EgressPaths: true, EgressCounters: true, Probe: true, Connect: true,
+		EgressAllowlist: true, EgressPaths: true, EgressCounters: true, Probe: true, Connect: true, Services: true,
 		AttachmentKinds: []networkv1.AttachmentKind{networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS, networkv1.AttachmentKind_ATTACHMENT_KIND_TAP},
 	}}), nil
 }
@@ -375,6 +377,7 @@ func (n *network) DeleteNetwork(_ context.Context, req *connect.Request[networkv
 	}
 	delete(n.networks, req.Msg.Id)
 	delete(n.connects, req.Msg.Id)
+	delete(n.services, req.Msg.Id)
 	if err := n.save(); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -591,6 +594,28 @@ func (n *network) SetConnect(_ context.Context, req *connect.Request[networkv1.S
 		out.Peers = append(out.Peers, &networkv1.ConnectPeerStatus{PublicKey: p.PublicKey})
 	}
 	return connect.NewResponse(out), nil
+}
+
+// SetServices keeps a network's node services; nothing is forwarded.
+func (n *network) SetServices(_ context.Context, req *connect.Request[networkv1.SetServicesRequest]) (*connect.Response[networkv1.SetServicesResponse], error) {
+	r := req.Msg
+	if err := services.Check(r); err != nil {
+		return nil, err
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	nw, ok := n.networks[r.NetworkId]
+	switch {
+	case !ok && len(r.Services) > 0:
+		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("no network %q: call EnsureNetwork first", r.NetworkId))
+	case !ok:
+		return connect.NewResponse(&networkv1.SetServicesResponse{}), nil
+	case len(r.Services) == 0:
+		delete(n.services, r.NetworkId)
+	default:
+		n.services[r.NetworkId] = clone(r)
+	}
+	return connect.NewResponse(&networkv1.SetServicesResponse{GatewayIpv4: nw.GatewayIpv4}), nil
 }
 
 func wgKey(s string) bool {

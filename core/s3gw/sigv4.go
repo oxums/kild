@@ -166,10 +166,10 @@ func (c credential) scope() string {
 	return c.date + "/" + c.region + "/" + c.service + "/aws4_request"
 }
 
-func parseCredential(s string) (credential, error) {
+func parseCredential(s, service string) (credential, error) {
 	parts := strings.Split(s, "/")
 	if len(parts) < 5 || parts[len(parts)-1] != "aws4_request" {
-		return credential{}, errors.New("the Credential must be <access key id>/<yyyymmdd>/<region>/s3/aws4_request")
+		return credential{}, errors.New("the Credential must be <access key id>/<yyyymmdd>/<region>/" + service + "/aws4_request")
 	}
 	n := len(parts)
 	c := credential{accessKey: strings.Join(parts[:n-4], "/"), date: parts[n-4], region: parts[n-3], service: parts[n-2]}
@@ -179,8 +179,8 @@ func parseCredential(s string) (credential, error) {
 	if _, err := time.Parse("20060102", c.date); err != nil {
 		return c, fmt.Errorf("the Credential's date %q is not yyyymmdd", c.date)
 	}
-	if c.service != "s3" {
-		return c, fmt.Errorf("the Credential names service %q; the S3 gateway only accepts requests signed for service s3", c.service)
+	if c.service != service {
+		return c, fmt.Errorf("the Credential names service %q; this address only accepts requests signed for service %s", c.service, service)
 	}
 	return c, nil
 }
@@ -192,7 +192,7 @@ type authHeader struct {
 	signature string
 }
 
-func parseAuthHeader(v string) (authHeader, error) {
+func parseAuthHeader(v, service string) (authHeader, error) {
 	var a authHeader
 	rest, ok := strings.CutPrefix(v, sigAlgorithm)
 	if !ok {
@@ -209,7 +209,7 @@ func parseAuthHeader(v string) (authHeader, error) {
 	if fields["Credential"] == "" || fields["SignedHeaders"] == "" || fields["Signature"] == "" {
 		return a, errors.New("the Authorization header must carry Credential=, SignedHeaders= and Signature=")
 	}
-	if a.cred, err = parseCredential(fields["Credential"]); err != nil {
+	if a.cred, err = parseCredential(fields["Credential"], service); err != nil {
 		return a, err
 	}
 	a.signed = strings.Split(fields["SignedHeaders"], ";")

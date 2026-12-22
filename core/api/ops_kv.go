@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -44,6 +45,7 @@ var kvSchema = mustJSON(map[string]any{
 			"description": "A key written without a ttl expires after this. 0: keys never expire unless a write says so.", "x-ui": x{"widget": "duration", "group": "Keys"}},
 		"tokenGeneration": x{"x-kild-impact": "none", "type": "integer", "title": "Token generation", "default": 0, "minimum": 0,
 			"description": "Bumped by Rotate tokens: tokens of an older generation are refused.", "x-ui": x{"hidden": true}},
+		"compat": compatSchema(domain.KindKV), // ops_compat.go
 	},
 })
 
@@ -84,11 +86,13 @@ func (s *Server) kvVars(p vars.Platform) map[string]string {
 	}
 	k := dataapi.EnvKey(s.qr.root, p.Env.ID)
 	gen := kvs.ConfigOf(p.Resource).TokenGeneration
-	return map[string]string{
+	out := map[string]string{
 		"KV_URL":        s.kvURL(p.Project.ID, p.ResourceID),
 		"KV_TOKEN":      dataapi.Mint(k, p.ResourceID, gen, []string{dataapi.VerbRead, dataapi.VerbWrite}),
 		"KV_READ_TOKEN": dataapi.Mint(k, p.ResourceID, gen, []string{dataapi.VerbRead}),
 	}
+	maps.Copy(out, s.compatVars(p)) // the connection string's, while it is on
+	return out
 }
 
 // ---- dashboard ----
@@ -253,7 +257,7 @@ func checkNsKey(ns, key string, k *kvs.KV) error {
 	if why := builtin.ValidNamespace(ns); why != "" {
 		return problem(http.StatusBadRequest, "invalid_namespace", "Invalid namespace", why+".")
 	}
-	if why := builtin.ValidKey(key, int(k.Settings.KeyMaxBytes)); why != "" {
+	if why := builtin.StoreKey(key, int(k.Settings.KeyMaxBytes)); why != "" {
 		return problem(http.StatusBadRequest, "invalid_key", "Invalid key", why+".")
 	}
 	return nil

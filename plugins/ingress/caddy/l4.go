@@ -1,12 +1,12 @@
 package caddy
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -178,12 +178,13 @@ type l4Set struct {
 	mu      sync.Mutex
 	bind    string
 	proxies map[uint32]*l4Proxy
-	byID    map[string]uint32 // route id → port
-	errs    map[string]string // route id → why it is not listening
+	tls     map[string]*l4Proxy // server name → proxy on the HTTPS port (l4tls.go)
+	byID    map[string]uint32   // route id → port
+	errs    map[string]string   // route id → why it is not listening
 }
 
 func newL4Set() *l4Set {
-	return &l4Set{proxies: map[uint32]*l4Proxy{}, byID: map[string]uint32{}, errs: map[string]string{}}
+	return &l4Set{proxies: map[uint32]*l4Proxy{}, tls: map[string]*l4Proxy{}, byID: map[string]uint32{}, errs: map[string]string{}}
 }
 
 // apply opens, updates and closes listeners to match routes. A new bind host
@@ -192,9 +193,15 @@ func (s *l4Set) apply(o l4Opts, routes []*ingressv1.L4Route) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	want := map[uint32]*ingressv1.L4Route{}
+	names := map[string]*ingressv1.L4Route{}
 	for _, rt := range routes {
+		if rt.TlsTerminate {
+			names[strings.ToLower(rt.ServerName)] = rt
+			continue
+		}
 		want[rt.Port] = rt
 	}
+	s.applyTLS(&o, names)
 	for port, p := range s.proxies {
 		if want[port] == nil || o.bind != s.bind {
 			p.close()
@@ -234,6 +241,11 @@ func (s *l4Set) status(id string) (string, *ingressv1.L4Status) {
 		return msg, &ingressv1.L4Status{}
 	}
 	p := s.proxies[s.byID[id]]
+	for _, t := range s.tls {
+		if t.route.Load().Id == id {
+			p = t
+		}
+	}
 	if p == nil {
 		return "", nil
 	}
@@ -247,12 +259,18 @@ func (s *l4Set) close() {
 		p.close()
 		delete(s.proxies, port)
 	}
+	for host, p := range s.tls {
+		p.close()
+		delete(s.tls, host)
+	}
 }
 
 // close stops accepting, closes every spliced connection and waits for them.
 func (p *l4Proxy) close() {
 	close(p.done)
-	_ = p.ln.Close()
+	if p.ln != nil { // nil: a server name on the HTTPS port
+		_ = p.ln.Close()
+	}
 	p.mu.Lock()
 	p.closed = true
 	for c := range p.conns {
@@ -341,14 +359,14 @@ func (p *l4Proxy) splice(c net.Conn) {
 	}
 	defer p.untrack(up)
 	if rt.ProxyProtocol && rt.Protocol != "udp" {
-		if _, err := up.Write(proxyHeader(c.RemoteAddr(), c.LocalAddr())); err != nil {
+		if _, err := up.Write(netx.ProxyHeader(c.RemoteAddr(), c.LocalAddr())); err != nil {
 			return
 		}
 	}
 	done := make(chan struct{}, 2)
 	cp := func(dst, src net.Conn) {
 		_, _ = io.Copy(dst, src)
-		if t, ok := dst.(*net.TCPConn); ok {
+		if t, ok := dst.(interface{ CloseWrite() error }); ok {
 			_ = t.CloseWrite() // pass the half-close on, so request/response protocols finish cleanly
 		}
 		done <- struct{}{}
@@ -387,27 +405,6 @@ func (p *l4Proxy) probe() {
 			p.st.dialed(rt, ep, nil, err, o)
 		}
 	}
-}
-
-// proxyHeader is a PROXY protocol v2 header (haproxy.org, doc/proxy-protocol.txt
-// §2.2): the signature, the PROXY command over TCP, then the client's and the
-// proxy's addresses and ports. Unknown addresses send LOCAL (no address).
-func proxyHeader(src, dst net.Addr) []byte {
-	b := []byte("\r\n\r\n\x00\r\nQUIT\n")
-	s, ok1 := src.(*net.TCPAddr)
-	d, ok2 := dst.(*net.TCPAddr)
-	if !ok1 || !ok2 {
-		return append(b, 0x20, 0x00, 0, 0)
-	}
-	if s4, d4 := s.IP.To4(), d.IP.To4(); s4 != nil && d4 != nil {
-		b = append(b, 0x21, 0x11, 0, 12)
-		b = append(append(b, s4...), d4...)
-	} else {
-		b = append(b, 0x21, 0x21, 0, 36)
-		b = append(append(b, s.IP.To16()...), d.IP.To16()...)
-	}
-	b = binary.BigEndian.AppendUint16(b, uint16(s.Port)) //nolint:gosec // a port fits
-	return binary.BigEndian.AppendUint16(b, uint16(d.Port))
 }
 
 // listenHint explains a failed listen with the fix.

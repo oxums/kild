@@ -126,6 +126,9 @@ export function seed(now = Date.now()): MockState {
         id: "res_redis", environmentId: "env_prod", kind: "database", name: "Redis", icon: { kind: "svgl", value: "redis" },
         source: { image: "redis:7.4-alpine" }, internalHost: "redis.internal", position: { x: -420, y: 40 },
         volumes: [{ id: "vol_redis", name: "redis-data", usedBytes: 228 * MB, sizeBytes: 3 * GB, mountPath: "/data" }],
+        // A public TCP port with two HTTP addresses (src/mock/tcphttp.ts).
+        config: { ...defaultsOf(databaseSchema), memoryLimit: 512 * MB, domains: [{ kind: "tcp", host: "tcp.kild.localhost", port: 6379, publicPort: 23817 }] },
+        routePorts: [{ kind: "tcp", port: 23817, state: "listening", message: "Open: the router listens on TCP port 23817 and the app answers.", endpoints: 1, connections: 57, active: 0, refused: 0, router: "caddy", checkedAt: new Date(now).toISOString() }],
         status: { state: "active", deploymentId: "dep_redis_2", since: iso(6 * day) },
       }),
       svc({

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -39,8 +40,10 @@ import (
 type queuesState struct {
 	svc  *queues.Service
 	data *dataapi.Server
-	root dataapi.Key // the instance root signing key, loaded at Start; zero until then
+	root dataapi.Key  // the instance root signing key, loaded at Start; zero until then
 	kv   *kvs.Service // key-value resources on the same data API (ops_kv.go, D271)
+	// compat is the connection strings: Redis and SQS clients (ops_compat.go, P3c).
+	compat *compatState
 }
 
 var queueSchema = mustJSON(map[string]any{
@@ -78,6 +81,7 @@ var queueSchema = mustJSON(map[string]any{
 			}}},
 		"tokenGeneration": x{"x-kild-impact": "none", "type": "integer", "title": "Token generation", "default": 0, "minimum": 0,
 			"description": "Bumped by Rotate tokens: tokens of an older generation are refused.", "x-ui": x{"hidden": true}},
+		"compat": compatSchema(domain.KindQueue), // ops_compat.go
 	},
 })
 
@@ -119,6 +123,7 @@ func (s *Server) registerQueueResources() {
 	}
 	s.registerQueueResourceAPI()
 	s.registerKVResources(q, conn)
+	s.registerCompat(q)
 }
 
 // startQueueResources loads the signing key and runs reconcile, metrics and push.
@@ -132,6 +137,7 @@ func (s *Server) startQueueResources(ctx context.Context) {
 	} else {
 		s.qr.root = root
 	}
+	s.startCompat(ctx)
 	s.wg.Add(1)
 	go func() { defer s.wg.Done(); s.qr.svc.Run(ctx) }()
 	s.startKVResources(ctx)
@@ -182,11 +188,13 @@ func (s *Server) queueVars(p vars.Platform) map[string]string {
 	}
 	k := dataapi.EnvKey(s.qr.root, p.Env.ID)
 	gen := queues.ConfigOf(p.Resource).TokenGeneration
-	return map[string]string{
+	out := map[string]string{
 		"QUEUE_URL":           s.queueURL(p.Project.ID, p.ResourceID),
 		"QUEUE_TOKEN":         dataapi.Mint(k, p.ResourceID, gen, []string{dataapi.VerbPublish, dataapi.VerbConsume}),
 		"QUEUE_PUBLISH_TOKEN": dataapi.Mint(k, p.ResourceID, gen, []string{dataapi.VerbPublish}),
 	}
+	maps.Copy(out, s.compatVars(p)) // the connection string's, while it is on
+	return out
 }
 
 // queueTarget opens a push target: a function is invoked, a service woken
@@ -304,20 +312,21 @@ type QueueResourceView struct {
 
 // QueueResourceMessageView is one message, for Peek.
 type QueueResourceMessageView struct {
-	ID          string          `json:"id"`
-	Seq         uint64          `json:"seq"`
-	State       string          `json:"state" enum:"ready,inflight,dead"`
-	ContentType string          `json:"contentType"`
-	Body        json.RawMessage `json:"body,omitempty" doc:"The body, when it is JSON."`
-	Data        string          `json:"data,omitempty" doc:"The body as base64, when it is not JSON."`
-	Size        int             `json:"size"`
-	Group       string          `json:"group,omitempty"`
-	DedupID     string          `json:"dedupId,omitempty"`
-	Attempts    uint32          `json:"attempts"`
-	MaxAttempts uint32          `json:"maxAttempts"`
-	LastError   string          `json:"lastError,omitempty"`
-	VisibleAt   time.Time       `json:"visibleAt"`
-	CreatedAt   time.Time       `json:"createdAt"`
+	ID          string                          `json:"id"`
+	Seq         uint64                          `json:"seq"`
+	State       string                          `json:"state" enum:"ready,inflight,dead"`
+	ContentType string                          `json:"contentType"`
+	Body        json.RawMessage                 `json:"body,omitempty" doc:"The body, when it is JSON."`
+	Data        string                          `json:"data,omitempty" doc:"The body as base64, when it is not JSON."`
+	Size        int                             `json:"size"`
+	Group       string                          `json:"group,omitempty"`
+	DedupID     string                          `json:"dedupId,omitempty"`
+	Attempts    uint32                          `json:"attempts"`
+	MaxAttempts uint32                          `json:"maxAttempts"`
+	LastError   string                          `json:"lastError,omitempty"`
+	VisibleAt   time.Time                       `json:"visibleAt"`
+	CreatedAt   time.Time                       `json:"createdAt"`
+	Attributes  map[string]queues.WireAttribute `json:"attributes,omitempty" doc:"Message attributes, from the SQS connection string."`
 }
 
 var queueStates = map[string]queuev1.State{"ready": queuev1.State_STATE_READY, "inflight": queuev1.State_STATE_INFLIGHT, "dead": queuev1.State_STATE_DEAD}
@@ -331,7 +340,7 @@ func queueMessageView(m *queuev1.Message) QueueResourceMessageView {
 		}
 	}
 	return QueueResourceMessageView{ID: m.Id, Seq: m.Seq, State: st, ContentType: m.ContentType, Body: w.Body, Data: w.Data, Size: len(m.Body), Group: m.Group, DedupID: m.DedupId,
-		Attempts: m.Attempts, MaxAttempts: m.MaxAttempts, LastError: m.LastError, VisibleAt: time.UnixMilli(m.VisibleAtMs).UTC(), CreatedAt: time.UnixMilli(m.CreatedAtMs).UTC()}
+		Attempts: m.Attempts, MaxAttempts: m.MaxAttempts, LastError: m.LastError, VisibleAt: time.UnixMilli(m.VisibleAtMs).UTC(), CreatedAt: time.UnixMilli(m.CreatedAtMs).UTC(), Attributes: w.Attributes}
 }
 
 // queueOn refuses when queues are off.
@@ -417,7 +426,7 @@ func (s *Server) registerQueueResourceAPI() {
 	}
 
 	huma.Register(s.api, huma.Operation{OperationID: "get-queue-resource", Method: http.MethodGet, Path: "/v1/queues/{id}", Tags: tags,
-		Summary: "A queue resource: depth, settings, consumers and push targets",
+		Summary:     "A queue resource: depth, settings, consumers and push targets",
 		Description: "Depth and the oldest message's age are read now; rates come from the last samples (queue.metrics.interval). Total is what deleting it would remove after the grace period."},
 		func(ctx context.Context, in *queueIDIn) (*struct{ Body QueueResourceView }, error) {
 			e, pr, head, q, err := s.queueRes(ctx, authz.Read, in.ID)
@@ -427,7 +436,7 @@ func (s *Server) registerQueueResourceAPI() {
 			st := q.Settings
 			v := QueueResourceView{ID: q.ID, Name: q.Name, EnvironmentID: e.ID, Store: q.Instance, URL: s.queueURL(pr.ID, q.ID),
 				Settings: QueueSettingsView{VisibilityMs: st.VisibilityMs, MaxAttempts: st.MaxAttempts, RetryBaseMs: st.RetryBaseMs, RetryMaxMs: st.RetryMaxMs, DelayMs: st.DelayMs, DedupWindowMs: st.DedupWindowMs, MaxBytes: st.MaxBodyBytes},
-				Problem: s.qr.svc.Problem(q.ID), Push: s.qr.svc.PushStates(q.ID), Consumers: s.qr.svc.Consumers(q.ID), Functions: []QueueConsumerView{},
+				Problem:  s.qr.svc.Problem(q.ID), Push: s.qr.svc.PushStates(q.ID), Consumers: s.qr.svc.Consumers(q.ID), Functions: []QueueConsumerView{},
 				TokenGeneration: q.Config.TokenGeneration, GraceMs: queues.SetGrace.Get(s.cfg, config.Instance).Milliseconds()}
 			if v.Store == "" {
 				v.Store = "builtin"

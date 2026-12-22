@@ -409,6 +409,32 @@ func init() {
 				t.Errorf("L4Status.endpoints %d, want the one active endpoint", st.L4.Endpoints)
 			}
 		}},
+		Scenario{Name: "l4-tls-terminate", Description: "a router that declares l4_tls_terminate (D317) applies a TCP route found by its server name, reports it, and points at one with a port", Run: func(t *T) {
+			c := ingressClient(t)
+			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&ingressv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			if !caps.Msg.Capabilities.GetL4TlsTerminate() {
+				t.Skipf("the router does not terminate TLS for TCP routes")
+			}
+			route := func(port uint32) *ingressv1.L4Route {
+				return &ingressv1.L4Route{Id: "conf-sni", Protocol: "tcp", Port: port, ServerName: "conf-sni.localhost", TlsTerminate: true, ProxyProtocol: true,
+					Endpoints: []*ingressv1.Endpoint{{Address: "127.0.0.1:1", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE}}}
+			}
+			v, err := c.Validate(t.Context(), connect.NewRequest(&ingressv1.ValidateRequest{Snapshot: &ingressv1.RouteSnapshot{L4Routes: []*ingressv1.L4Route{route(6379)}}}))
+			t.Must(err, "Validate")
+			if len(v.Msg.GetDiagnostics().GetErrors()) == 0 {
+				t.Errorf("a TLS-terminated route with its own port was accepted")
+			}
+			res, err := c.ApplyRoutes(t.Context(), connect.NewRequest(&ingressv1.ApplyRoutesRequest{Snapshot: &ingressv1.RouteSnapshot{Generation: ingressGen(), L4Routes: []*ingressv1.L4Route{route(0)}}}))
+			t.Must(err, "ApplyRoutes")
+			t.Cleanup(func() {
+				_, _ = c.ApplyRoutes(t.Context(), connect.NewRequest(&ingressv1.ApplyRoutesRequest{Snapshot: &ingressv1.RouteSnapshot{Generation: ingressGen()}}))
+			})
+			st := ingressStatus(res.Msg.Statuses, "conf-sni")
+			if st == nil || len(st.PublicUrls) != 1 || !strings.Contains(st.PublicUrls[0], "conf-sni.localhost") {
+				t.Errorf("status %v, want one naming conf-sni.localhost", st)
+			}
+		}},
 		Scenario{Name: "survive-restart", Description: "the applied route table survives a component restart", Run: func(t *T) {
 			rt := ingressRoute("restart")
 			res := ingressApply(t, rt)

@@ -1,0 +1,57 @@
+[package]
+name = "kild-tcp"
+# The release workflow stamps the real version through KILD_TCP_VERSION.
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+license = "Apache-2.0"
+description = "Opens a Kild TCP address (a TCP port carried over HTTPS) as a port on this machine."
+repository = "https://github.com/oxums/kild"
+publish = false
+
+[lib]
+name = "kild_tcp"
+
+[[bin]]
+name = "kild-tcp"
+path = "src/main.rs"
+
+# The window is its own program, so the command never links X11 (docs/31).
+[[bin]]
+name = "kild-tcp-window"
+path = "src/window/main.rs"
+required-features = ["window"]
+
+[features]
+window = ["dep:fltk"]
+# fltk's prebuilt static libraries (x64 Windows; x64 and arm64 Linux and macOS). Elsewhere
+# FLTK is built from source, which needs CMake and a C++ compiler.
+window-bundled = ["window", "fltk/fltk-bundled"]
+
+[dependencies]
+data-encoding = "2.11"
+fltk = { version = "1.5.24", optional = true }
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+httparse = "1.10"
+lexopt = "0.3"
+rustls-native-certs = "0.8"
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+socket2 = { version = "0.6", features = ["all"] }
+tokio = { version = "1.55", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+
+[dev-dependencies]
+tokio = { version = "1.55", features = ["process"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[lints.rust]
+unsafe_code = "forbid"

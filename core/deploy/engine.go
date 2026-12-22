@@ -396,6 +396,9 @@ func (e *Engine) freezeVariables(ctx context.Context, tx store.Tx, req Request, 
 	in := vars.Input{Doc: req.Doc, ResourceID: req.Resource, Platform: platform,
 		Open:           vars.NewOpener(e.st.Sealer(), tx, req.Env.ID),
 		RailwayAliases: setRailwayAliases.Get(e.cfg, e.chain(pr.ID, ""))}
+	if CompatBroken != nil {
+		in.Broken = func(id string) string { return CompatBroken(pr.ID, req.Env.ID, id, req.Doc.Resources[id]) }
+	}
 	res, err := vars.Resolve(ctx, in)
 	if err != nil {
 		return err

@@ -271,7 +271,11 @@ func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 	for i, rt := range s.GetL4Routes() {
 		p := fmt.Sprintf("/l4Routes/%d", i)
 		checkID(p+"/id", rt.Id)
-		if rt.Port == 0 || rt.Port > 65535 {
+		if rt.TlsTerminate {
+			if rt.Protocol != "tcp" || rt.Port != 0 || !validHost(rt.ServerName) || strings.Contains(rt.ServerName, "*") {
+				bad(p+"/serverName", "hostname", "a TLS-terminated TCP route needs protocol tcp, port 0 and one exact server name")
+			}
+		} else if rt.Port == 0 || rt.Port > 65535 {
 			bad(p+"/port", "range", "port must be 1–65535")
 		}
 		if rt.Protocol != "tcp" && rt.Protocol != "udp" {
@@ -328,6 +332,9 @@ func (r *router) statuses(now time.Time) []*ingressv1.RouteStatus {
 		st := &ingressv1.RouteStatus{RouteId: rt.Id, State: ingressv1.RouteState_ROUTE_STATE_READY, UpstreamHealthy: n > 0,
 			PublicUrls: []string{fmt.Sprintf("%s://localhost:%d", rt.Protocol, rt.Port)},
 			L4:         &ingressv1.L4Status{Listening: true, ListenAddresses: []string{fmt.Sprintf("0.0.0.0:%d", rt.Port), fmt.Sprintf("[::]:%d", rt.Port)}, Endpoints: n, LastDialOkMs: ok}}
+		if rt.TlsTerminate {
+			st.CertificateReady, st.PublicUrls, st.L4.ListenAddresses = true, []string{"tls://" + rt.ServerName + ":443"}, []string{"0.0.0.0:443", "[::]:443"}
+		}
 		if n == 0 {
 			st.Message = "no running replica to send connections to"
 		}
@@ -354,7 +361,8 @@ func (r *router) GetCapabilities(context.Context, *connect.Request[ingressv1.Get
 		WildcardHosts: true, Websockets: true, StickySessions: true, L4Tcp: true, L4Udp: true, AccessLogs: true, RateLimits: true,
 		RuleFields: rules.Fields, RuleActions: rules.Actions, CustomPages: true, MaintenanceTeamBypass: true, Gate: true, Access: true,
 		WeightedBackends: true, SplitSticky: true, // release splits (D196): simulated requests follow the shares
-		Waf: true, // accepts checks.waf (D217); requests are simulated, so nothing is inspected
+		L4TlsTerminate: true,
+		Waf:            true, // accepts checks.waf (D217); requests are simulated, so nothing is inspected
 	}}), nil
 }
 

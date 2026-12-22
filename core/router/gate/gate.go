@@ -47,6 +47,12 @@ const (
 	HeaderClientIP = "X-Kild-Client-Ip"  // the gate's client address
 	HeaderProto    = "X-Forwarded-Proto"
 	HeaderHost     = "X-Forwarded-Host"
+	// HeaderTCPAddress names the TCP address (core/tcphttp) a core_stream
+	// route forwards for. Such a route also sets HeaderClientIP to RouteIP:
+	// Forward always writes a real address there, so a client that sends
+	// HeaderTCPAddress to another service's reserved path gains nothing.
+	HeaderTCPAddress = "X-Kild-Tcp-Address"
+	RouteIP          = "route"
 )
 
 // Config is one route's gate config (HttpRoute.gate_json).

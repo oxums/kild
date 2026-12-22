@@ -30,6 +30,10 @@ export function setPanel(h: PanelHandle | null) {
 export function getPanel() {
   return panel;
 }
+/** getPanel for rendering: follows the panel opening and closing. */
+export function usePanel() {
+  return useSyncExternalStore(sub, getPanel);
+}
 
 export function openDeployment(resourceId: string, deploymentId: string, tab?: SheetTab) {
   sheet = { resourceId, deploymentId, tab };

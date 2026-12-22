@@ -12,6 +12,8 @@ import {
   isJsonType,
   jsonProblem,
   keyError,
+  keyText,
+  keyWarning,
   msLeft,
   namespaceError,
   nextCursor,
@@ -20,6 +22,7 @@ import {
   patchKey,
   previewOf,
   reference,
+  shownKey,
   snippet,
   toBase64,
   valueBytes,
@@ -43,8 +46,12 @@ describe("connect variables", () => {
 });
 
 describe("keyError (the contract's key rules)", () => {
-  it("accepts ordinary keys, unicode and a trailing slash", () => {
-    for (const ok of ["a", "user/42", "café/☕", "dir/", "a.b", "...x", "x/.hidden"]) expect(keyError(ok)).toBeNull();
+  it("accepts any UTF-8, as Redis clients write it", () => {
+    for (const ok of ["a", "user/42", "café/☕", "dir/", "a.b", "...x", "x/.hidden", "cache:http://host/", "/user", "a//b", "..", "a/../b", "a\tb", " "]) expect(keyError(ok)).toBeNull();
+  });
+  it("warns about keys a URL path can't carry, which Kild's SDKs use", () => {
+    for (const ok of ["", "a", "user/42", "dir/", "...x", "x/.hidden"]) expect(keyWarning(ok)).toBeNull();
+    for (const odd of ["/user", "a//b", ".", "..", "a/./b", "a/..", "a\tb", "a\u0085b"]) expect(keyWarning(odd)).toMatch(/SDKs can't/);
   });
   it("refuses an empty key", () => expect(keyError("")).toMatch(/Name the key/));
   it("counts bytes, not characters", () => {
@@ -52,14 +59,25 @@ describe("keyError (the contract's key rules)", () => {
     expect(keyError("é".repeat(257))).toMatch(/514 bytes/);
     expect(keyError("abcd", 3)).toMatch(/at most 3/);
   });
-  it("refuses control characters, a leading slash, // and dot segments", () => {
-    expect(keyError("a\tb")).toMatch(/control/);
-    expect(keyError("a\u0085b")).toMatch(/control/);
-    expect(keyError("/user")).toMatch(/start with \//);
-    expect(keyError("a//b")).toMatch(/\/\//);
-    for (const bad of [".", "..", "a/./b", "a/../b", "a/..", "./a"]) expect(keyError(bad)).toMatch(/segment/);
-  });
   it("refuses a lone surrogate (not valid UTF-8)", () => expect(keyError("a\uD800b")).toMatch(/UTF-8/));
+});
+
+describe("shownKey and keyText", () => {
+  it("shows bytes that were not UTF-8 as \\xNN, in the copy too", () => {
+    expect(shownKey("a\u{10FF80}\u{10FFFF}")).toBe("a\\x80\\xff");
+    expect(keyText("a\u{10FF80}\u{10FFFF}")).toBe("a\\x80\\xff");
+    expect(shownKey("\u{10FF7F}")).toBe("\u{10FF7F}"); // just below: an ordinary code point
+  });
+  it("leaves ordinary keys as they are, slashes, dots and emoji included", () => {
+    for (const k of ["user/42", "cache:http://h//a/../b", "..", "café/☕", "👨‍👩‍👧", "two words"]) expect(shownKey(k)).toBe(k);
+  });
+  it("makes invisible names visible; only the shown name, never the copy", () => {
+    expect(shownKey(" ")).toBe("␣");
+    expect(shownKey(" a b ")).toBe("␣a b␣");
+    expect(shownKey("\n")).toBe("\\n");
+    expect(shownKey("a\u0000\t\u200Bb\u202E")).toBe("a\\x00\\t\\u200bb\\u202e");
+    expect(keyText(" a\n")).toBe(" a\n");
+  });
 });
 
 describe("namespaceError", () => {

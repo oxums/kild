@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -96,6 +97,13 @@ func Copy(src *domain.Document, o CopyOptions) (*domain.Document, []Note) {
 	droppedVar := map[string]map[string]bool{} // resource id → keys
 	for _, id := range ids {
 		r := doc.Resources[id]
+		if closeOutside(r) {
+			for _, k := range outsideValues {
+				mark(droppedVar, id, k) // what reads them goes with them, below
+			}
+			notes = append(notes, Note{ResourceID: id, Resource: r.Name, Kind: NoteTCPProxy, Key: r.Name,
+				Detail: "The connection string of " + r.Name + " is not reachable from outside in the copy. Turn that on in its Settings, under Connection string, if you need it."})
+		}
 		for _, k := range sortedKeys(r.Variables) {
 			if kind, why := dropVar(k, r.Variables[k], o); kind != "" {
 				delete(r.Variables, k)
@@ -334,6 +342,28 @@ func nsIndex(doc *domain.Document) map[string]string {
 		out[strings.ToLower(r.Name)] = id
 	}
 	return out
+}
+
+// outsideValues are what a connection string offers while it is reachable from outside (vars.PlatformDefs).
+var outsideValues = []string{"REDIS_PUBLIC_URL", "SQS_PUBLIC_QUEUE_URL"}
+
+// closeOutside takes the outside address off a connection string, and reports
+// whether it had one: a copy never opens itself to the internet (D317).
+func closeOutside(r *domain.Resource) bool {
+	sp, _ := specMap(r)
+	cfg, _ := sp["config"].(map[string]any)
+	cs, _ := cfg["compat"].(map[string]any)
+	if cs["public"] != true {
+		return false
+	}
+	delete(cs, "public")
+	r.Spec, _ = json.Marshal(sp)
+	return true
+}
+
+// readsOutside reports whether a variable reads an outside address.
+func readsOutside(v domain.Variable) bool {
+	return !vars.IsSealed(v) && slices.ContainsFunc(vars.Parse(v.Value), func(r vars.Ref) bool { return slices.Contains(outsideValues, r.Key) })
 }
 
 func specMap(r *domain.Resource) (map[string]any, bool) {

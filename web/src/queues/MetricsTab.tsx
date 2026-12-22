@@ -8,6 +8,8 @@
 // grey, in progress purple, failed red.
 import { useMemo, type ReactNode } from "react";
 import type uPlot from "uplot";
+import { useCompat } from "@/compat/api";
+import { CompatTraffic } from "@/compat/Traffic";
 import { bytes } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { TimeChart, type ChartSeries } from "@/panel/TimeChart";
@@ -40,7 +42,8 @@ function Stat({ label, value, tone, hint }: { label: string; value: string; tone
   );
 }
 
-export function QueueMetricsTab({ queueId }: { queueId: string }) {
+export function QueueMetricsTab({ envId, queueId }: { envId: string; queueId: string }) {
+  const sqs = !!useCompat(envId, queueId).data?.enabled;
   const v = useQueue(queueId).data;
   const m = useQueueMetrics(queueId);
   const height = useSetting("ui.queues.chart_height");
@@ -84,6 +87,12 @@ export function QueueMetricsTab({ queueId }: { queueId: string }) {
             <SettingText text="One sample every queue.metrics.interval, the last queue.metrics.points of them; new ones arrive live." />
           </p>
         </>
+      )}
+      {sqs && (
+        <section className="flex flex-col gap-3 border-t border-line pt-4">
+          <h3 className="text-xs font-medium text-fg-muted">Connection string (SQS clients)</h3>
+          <CompatTraffic kind="queue" id={queueId} />
+        </section>
       )}
     </div>
   );

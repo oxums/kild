@@ -539,7 +539,7 @@ func (s *Service) dataBulkGet(w http.ResponseWriter, r *http.Request, res dataap
 		return
 	}
 	for i, key := range in.Keys {
-		if why := builtin.ValidKey(key, int(k.Settings.KeyMaxBytes)); why != "" {
+		if why := builtin.StoreKey(key, int(k.Settings.KeyMaxBytes)); why != "" {
 			dataapi.Problem(w, http.StatusBadRequest, "invalid_key", "Invalid key", fmt.Sprintf("Key %d: %s.", i, why))
 			return
 		}
@@ -580,7 +580,7 @@ type BulkOp struct {
 func (s *Service) ops(k *KV, ns string, in []BulkOp) ([]*kvv1.Op, int, error) {
 	out := make([]*kvv1.Op, len(in))
 	for i, o := range in {
-		if why := builtin.ValidKey(o.Key, int(k.Settings.KeyMaxBytes)); why != "" {
+		if why := builtin.StoreKey(o.Key, int(k.Settings.KeyMaxBytes)); why != "" {
 			return nil, http.StatusBadRequest, fmt.Errorf("op %d: %s", i, why)
 		}
 		switch o.Op {

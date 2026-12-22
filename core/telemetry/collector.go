@@ -507,6 +507,13 @@ func withLabel(lb map[string]string, k, v string) map[string]string {
 	return out
 }
 
+// AccessLine is accessLine for a line the core writes itself (TCP addresses).
+func AccessLine(e *ingressv1.AccessLogEntry, router string) Line { return accessLine(e, router) }
+
+// GateTCP is @gate of a connection through a TCP address (D325): the line
+// covers the whole connection, so request metrics and analytics skip it.
+const GateTCP = "tcp"
+
 // accessLine renders an access log entry: `GET example.com/path?q=1 200 12ms 1.2 kB`.
 // Routers report the path with its query string; it is split into @path and
 // @query, with credential values in the query redacted (ScrubQuery).

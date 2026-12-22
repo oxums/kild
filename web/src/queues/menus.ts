@@ -4,6 +4,7 @@
 // resource rows (rename, icon, colour, group, delete) around these.
 import { Copy } from "lucide-react";
 import { actionItem } from "@/actions/registry";
+import { compatItem } from "@/compat/menus";
 import type { MenuEntry } from "@/ui/menu-types";
 // oxlint-disable-next-line import/no-unassigned-import -- registers the queue actions
 import "./actions";
@@ -19,6 +20,7 @@ export function queueMenu(envId: string, id: string): MenuEntry[] {
     actionItem("queue.requeueAll", t),
     sep,
     connectServiceMenu(envId, id),
+    compatItem(envId, id),
     {
       kind: "submenu",
       label: "Copy",

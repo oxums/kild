@@ -121,6 +121,12 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild connect devices`](/reference/cli/kild-connect-devices/) | Devices connected to an environment |
 | [`kild connect env`](/reference/cli/kild-connect-env/) | Print the exports that point programs at kild connect's local proxy (http mode) |
 | [`kild connect revoke`](/reference/cli/kild-connect-revoke/) | Cut a device off at once (asks first; --yes for scripts) |
+| [`kild connection-string`](/reference/cli/kild-connection-string/) | Redis and SQS connection strings of key-value stores and queues |
+| [`kild connection-string new-key`](/reference/cli/kild-connection-string-new-key/) | Make another key and print its variables |
+| [`kild connection-string off`](/reference/cli/kild-connection-string-off/) | Turn it off: clients are disconnected, no data is touched (asks first) |
+| [`kild connection-string on`](/reference/cli/kild-connection-string-on/) | Turn it on, or change how it can be reached |
+| [`kild connection-string revoke`](/reference/cli/kild-connection-string-revoke/) | Revoke a key: its clients are disconnected at once (asks first) |
+| [`kild connection-string rotate`](/reference/cli/kild-connection-string-rotate/) | Make a new key for the variables; the old one works until you revoke it |
 | [`kild cron`](/reference/cli/kild-cron/) | Show a cron service's schedule, next runs and recent runs |
 | [`kild cron run`](/reference/cli/kild-cron-run/) | Run a cron service now, outside its schedule |
 | [`kild cron stop`](/reference/cli/kild-cron-stop/) | Stop a running cron run |
@@ -403,6 +409,12 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild store export`](/reference/cli/kild-store-export/) | Write the system database to engine-neutral files in &lt;dir> |
 | [`kild store import`](/reference/cli/kild-store-import/) | Load an export into a new, empty system database |
 | [`kild superuser`](/reference/cli/kild-superuser/) | Show how to get into a service's app the first time: its setup link or admin login |
+| [`kild tcp`](/reference/cli/kild-tcp/) | Reach a service's TCP port over HTTPS, where only HTTPS gets out (TCP addresses) |
+| [`kild tcp client`](/reference/cli/kild-tcp-client/) | Where to download kild-tcp, the program that opens these addresses |
+| [`kild tcp list`](/reference/cli/kild-tcp-list/) | TCP addresses in the environment (or of one service), newest first |
+| [`kild tcp off`](/reference/cli/kild-tcp-off/) | Refuse everyone and close open connections, until switched on again |
+| [`kild tcp on`](/reference/cli/kild-tcp-on/) | Let clients in again |
+| [`kild tcp revoke`](/reference/cli/kild-tcp-revoke/) | Delete an address and close its connections (asks first; --yes for scripts) |
 | [`kild templates`](/reference/cli/kild-templates/) | List the template gallery |
 | [`kild templates deploy`](/reference/cli/kild-templates-deploy/) | Add a template (bundled, or a template/Compose file) to the linked environment |
 | [`kild templates export`](/reference/cli/kild-templates-export/) | Write an environment as a template file (Save as template) |

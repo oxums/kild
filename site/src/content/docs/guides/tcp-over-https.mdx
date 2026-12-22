@@ -1,0 +1,209 @@
+---
+title: TCP over HTTPS
+description: Open a database's or any other TCP port on your own computer through an ordinary HTTPS address, with the small program kild-tcp. It works where only HTTPS gets out, needs no VPN, and asks people to sign in when the service's access policy says so.
+sidebar:
+  order: 18
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+An **HTTP address** carries one TCP port of a service over HTTPS. Whoever may use it runs **kild-tcp** with the address, and the port appears on their computer: a production Postgres becomes `localhost:5432` for any SQL client.
+
+Use it when:
+
+- a network only lets HTTPS out (an office, a hotel, a company proxy);
+- someone without a VPN, SSH or a role in your project needs one port for a while: a contractor, a teammate, a CI job;
+- you want to see who used it, and take it back alone.
+
+To reach a whole environment as a developer, [`kild connect`](/guides/connect/) is quicker: it opens every service at once and needs no address.
+
+## Make an address
+
+The service needs a public TCP port first: add one in its **Settings › Networking** and deploy. Making addresses needs deploy rights, and they work at once, without another deploy.
+
+**In the dashboard**, open the service's **Settings › Networking** and press **Make an HTTP address** next to the TCP port (also in the port's right-click menu). Say who it is for and copy the address. The same popover lists the addresses made before, with their last use, and downloads kild-tcp for your system.
+
+**From a terminal**:
+
+```sh
+kild tcp postgres --note "Ana's laptop"   # add --port if it has several public TCP ports
+kild tcp list
+kild tcp off postgres-7k2xq9ab            # pause it; `on` brings it back
+kild tcp revoke postgres-7k2xq9ab         # delete it for good
+```
+
+**Through the API**: `POST /v1/resources/{id}/tcp-addresses` with `{"publicPort": 23456, "note": "Ana's laptop"}`. `GET /v1/environments/{id}/tcp-addresses` lists them; `PATCH` and `DELETE /v1/tcp-addresses/{id}` switch and revoke one.
+
+Make one address per person, so you can revoke each alone.
+
+## Who gets in
+
+The service's [access policy](/guides/access-and-share-links/) decides, not the address:
+
+| The service is | What happens |
+|---|---|
+| Public | Anyone with the address gets in |
+| Protected | kild-tcp opens the sign-in page in the browser. Press **Allow** if the page shows the same code as kild-tcp |
+| Protected, with machine tokens on | Programs set `KILD_TCP_TOKEN=kat_…` and need no browser |
+| Protected, with allowed addresses | Computers on those networks get in without signing in |
+
+Databases have a policy too, in their **Settings › Access**. It guards their HTTPS addresses. Without one of their own they follow the default of the project, workspace or instance (**Settings › Service access**).
+
+A sign-in is kept on that computer and lasts as long as one in the browser (`access.session.max_age`, 24 hours). It opens this service's addresses only.
+
+<Aside type="caution">
+The policy guards the HTTPS address. The public TCP port it carries can still be reached directly at the server, unless a firewall closes it.
+</Aside>
+
+## Install kild-tcp
+
+Download it from the address's popover, or let `kild tcp client` print the links. Each archive holds two programs: `kild-tcp`, the command, and `kild-tcp-window`, the same with a window.
+
+### Linux
+
+```sh
+tar -xzf kild-tcp_*_linux_*.tar.gz
+sudo install kild-tcp /usr/local/bin/
+```
+
+The command runs on any distribution. The window needs a desktop with X11 (or XWayland), pango and cairo, which most have, on Debian 10, Ubuntu 20.04, RHEL 8 or newer.
+
+### macOS
+
+```sh
+tar -xzf kild-tcp_*_darwin_*.tar.gz
+sudo mkdir -p /usr/local/bin && sudo install kild-tcp /usr/local/bin/
+```
+
+Take `arm64` for Apple silicon and `amd64` for Intel, macOS 11 or newer. Drag **Kild TCP** to Applications for the window.
+
+The programs are not notarized by Apple yet, so macOS blocks them the first time. For the window: open it once, then **System Settings › Privacy & Security › Open Anyway**. For the command, if a browser downloaded it: `xattr -d com.apple.quarantine /usr/local/bin/kild-tcp`.
+
+### Windows
+
+Unpack the `.zip` and keep both programs in a folder of your own. To run `kild-tcp` from any terminal, add that folder to your `Path`.
+
+The programs are not signed yet, so SmartScreen may say "Windows protected your PC": press **More info**, then **Run anyway**.
+
+<Aside>
+Every archive's checksum is in the release's signed `SHA256SUMS`, next to it in the same directory. Check it before you go around one of these warnings.
+</Aside>
+
+## Open the port
+
+```sh
+kild-tcp https://postgres-7k2xq9ab.apps.example.com
+```
+
+It signs you in if the service asks for it, then prints where the port is:
+
+```
+postgres is on localhost:5432
+```
+
+Point your program there and leave kild-tcp running. Ctrl-C closes the port. If 5432 is taken on your computer, pick another: `--port 5433`.
+
+Save the addresses you use often:
+
+```sh
+kild-tcp add https://postgres-7k2xq9ab.apps.example.com --name main-db
+kild-tcp up               # open every saved address
+kild-tcp up main-db       # or only some
+kild-tcp ls               # what is saved, its local port and who is signed in
+kild-tcp rm main-db
+kild-tcp login main-db    # sign in ahead of time
+kild-tcp logout main-db   # forget the sign-in on this computer
+```
+
+`kild-tcp help <command>` explains each one. Only your own computer can use the port, unless you pass `--bind`: `--bind 0.0.0.0` lets your whole network use it, with your sign-in.
+
+**The window** (`kild-tcp-window`, or **Kild TCP** on macOS) does the same without a terminal. It shares its saved addresses and sign-ins with the command.
+
+**In a script or CI**, use a machine token (the service's **Access › Machine tokens**, or `kild access tokens create`). A token is for one service, so `kild-tcp up` with several addresses leaves it out.
+
+```sh
+KILD_TCP_TOKEN=kat_… kild-tcp https://api-9mq4tz2c.apps.example.com --no-browser &
+```
+
+## Company proxies and private certificates
+
+kild-tcp uses `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`, and otherwise the proxy set in Windows or macOS. A proxy with a password goes in the variable: `HTTPS_PROXY=http://user:password@proxy:3128`. It must be an HTTP proxy and must let WebSockets through. SOCKS proxies and PAC scripts are not supported.
+
+If your Kild has a private certificate, or the proxy opens HTTPS traffic, pass the authority's certificate: `--ca company-ca.pem`. `kild-tcp add` remembers it.
+
+## Two forms of address
+
+| | Looks like | When |
+|---|---|---|
+| Host | `https://postgres-7k2xq9ab.apps.example.com` | A wildcard DNS record covers `ui.forms.domains.base` (`*.apps.example.com`) |
+| Path | `https://kild.example.com/tcp/postgres-7k2xq9ab` | Otherwise: on the dashboard's own address |
+
+Kild picks one and says why. Both work the same. To get the host form, point a wildcard record at your router and set the base (see [DNS](/guides/dns/)), then make a new address. `tcp_http.form`, or `--form host` and `--form path`, decides it yourself.
+
+## What ends a connection
+
+| When | Open connections | What to do |
+|---|---|---|
+| You deploy something else, or a route changes | Stay open behind `n/caddy`, across its reloads | Nothing |
+| Kild restarts or updates | End | Connect again; most database clients do it by themselves |
+| Nothing moves for `tcp_http.idle_timeout` (4 hours) | End | Connect again |
+| The address is switched off or revoked | End at once | Ask for a new one |
+| The access policy no longer lets you in, or your account is disabled | End at once | Sign in again |
+| The service is deleted | End | The address is deleted with it, within a day |
+
+The local port stays open meanwhile, and kild-tcp says when the address works again. A sleeping service is woken by the first connection.
+
+## Limits
+
+- **TCP only.** UDP ports have no HTTP address.
+- **Not for browsers.** Web pages belong on a [domain](/guides/dns/) or a [share link](/guides/access-and-share-links/#share-links).
+- One address carries 100 connections at once (`tcp_http.max_connections`), and a service has at most 20 addresses.
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| `tcp_http.enabled` | on | Off: no new addresses, and the existing ones refuse and close connections |
+| `tcp_http.form` | auto | `host`, `path`, or `auto` |
+| `tcp_http.host_pattern` | `{slug}` | The host before `.<ui.forms.domains.base>` |
+| `tcp_http.random_length` | 8 | Random letters in an address |
+| `tcp_http.max_per_service` | 20 | Addresses one service may have |
+| `tcp_http.max_connections` | 100 | Connections one address carries at once |
+| `tcp_http.idle_timeout` | 4h | When a connection nothing moves on is closed (0: never) |
+| `tcp_http.ping_interval` | 25s | How often open connections are pinged, so proxies keep them |
+| `tcp_http.max_frame` | 64 KiB | The largest message Kild sends |
+| `tcp_http.dial_timeout` | 10s | How long Kild tries each replica |
+| `tcp_http.usage_flush` | 30s | How often an address's traffic and last use are saved |
+| `tcp_http.live_interval` | 1s | How often open dashboards hear of new connections, at most |
+| `tcp_http.dns_timeout` | 3s | How long the wildcard check may take |
+| `tcp_http.cleanup_interval` | 24h | How often addresses of deleted services are removed |
+| `access.device.lifetime` | 10m | How long a sign-in waits for someone to press **Allow** |
+| `access.device.poll_interval` | 2s | How often a waiting kild-tcp asks |
+| `access.device.max_pending` | 1000 | Sign-ins that may wait at once |
+| `access.device.max_per_address` | 10 | The same, per network address (an IPv6 /64 counts as one) |
+
+kild-tcp has a few settings of its own (timeouts, `max_connections`, `update_check`): `kild-tcp help settings` lists them with the file they go in.
+
+## When something goes wrong
+
+| kild-tcp says | Why | Fix |
+|---|---|---|
+| WebSockets do not get through | A proxy on the way removes the `Upgrade` header | Ask for WebSockets to this host, or try another network. In front of Kild, nginx needs `proxy_http_version 1.1` and the `Upgrade`/`Connection` headers |
+| Port 5432 is in use on this machine | Another program listens there, often a local Postgres | The message names a free one: `--port 5433` |
+| Port 5432 is reserved | Windows keeps it, usually for Hyper-V or WSL | Another `--port` |
+| The certificate of … is not trusted | A private authority, or a proxy that opens HTTPS | `--ca <file>` with the authority's certificate |
+| The certificate of … has expired | The certificate, or this computer's clock | Check the clock, then ask the owner to renew it |
+| Sign in first | There is no sign-in, or it ended | `kild-tcp login <address>` |
+| The machine token was not accepted | It was deleted, is for another service, or the policy takes no tokens | Make one in the service's **Access › Machine tokens** |
+| … has no sign-in for kild-tcp | The policy lets in machine tokens or addresses only | Set `KILD_TCP_TOKEN` |
+| Nobody allowed the sign-in in time | The code expired | Start again and press **Allow** sooner |
+| The service is not running | It is not deployed, is paused, or lost the port | Check the service in Kild |
+| The service does not answer | It runs, but nothing answers on its port, or it did not wake up | Check its logs |
+| This address is switched off | Its owner switched it off | Ask them to switch it on: `kild tcp on <address id>` |
+| No such TCP address | It was revoked, or has a typo | Ask for a new one |
+| Too many connections | `tcp_http.max_connections` is reached | Use a smaller pool, or raise the setting |
+| A browser check stands in the way | A router rule asks visitors for a challenge | Let the rule leave out the header `Sec-WebSocket-Protocol: kild-tcp.v1` |
+| The proxy … wants a sign-in | It answered 407 | `HTTPS_PROXY=http://user:password@proxy:port` |
+| … does not answer | A firewall drops the traffic, or only a proxy leads out | Set `HTTPS_PROXY` |
+
+The window is based in part on the work of the [FLTK project](https://www.fltk.org).

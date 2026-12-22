@@ -285,6 +285,7 @@ The policy that applies (its own config.access, else the nearest default: projec
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `canDeploy` | `boolean` | yes | You may deploy here, which is what making and changing TCP addresses needs. |
 | `canEdit` | `boolean` | yes |  |
 | `default` | `ProjectDflt` | yes | The default that applies to this service when it sets no policy: the nearest of its project's, workspace's and the instance's. null: none. |
 | `defaultFrom` | `AccessDefaultFrom` |  | The scope that sets default. |
@@ -321,6 +322,7 @@ Visitors can no longer sign in with a password; those signed in with it are sign
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `canDeploy` | `boolean` | yes | You may deploy here, which is what making and changing TCP addresses needs. |
 | `canEdit` | `boolean` | yes |  |
 | `default` | `ProjectDflt` | yes | The default that applies to this service when it sets no policy: the nearest of its project's, workspace's and the instance's. null: none. |
 | `defaultFrom` | `AccessDefaultFrom` |  | The scope that sets default. |
@@ -366,6 +368,7 @@ Used when its policy has methods.password. Changing it signs out everyone who si
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `canDeploy` | `boolean` | yes | You may deploy here, which is what making and changing TCP addresses needs. |
 | `canEdit` | `boolean` | yes |  |
 | `default` | `ProjectDflt` | yes | The default that applies to this service when it sets no policy: the nearest of its project's, workspace's and the instance's. null: none. |
 | `defaultFrom` | `AccessDefaultFrom` |  | The scope that sets default. |
@@ -440,6 +443,7 @@ Programs using it are refused from the next route sync. Needs confirm=true; audi
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `canDeploy` | `boolean` | yes | You may deploy here, which is what making and changing TCP addresses needs. |
 | `canEdit` | `boolean` | yes |  |
 | `default` | `ProjectDflt` | yes | The default that applies to this service when it sets no policy: the nearest of its project's, workspace's and the instance's. null: none. |
 | `defaultFrom` | `AccessDefaultFrom` |  | The scope that sets default. |
@@ -476,6 +480,7 @@ Every session ends at its next request (routers refuse sessions issued before no
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `canDeploy` | `boolean` | yes | You may deploy here, which is what making and changing TCP addresses needs. |
 | `canEdit` | `boolean` | yes |  |
 | `default` | `ProjectDflt` | yes | The default that applies to this service when it sets no policy: the nearest of its project's, workspace's and the instance's. null: none. |
 | `defaultFrom` | `AccessDefaultFrom` |  | The scope that sets default. |

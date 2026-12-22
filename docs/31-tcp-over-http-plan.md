@@ -1,6 +1,6 @@
-# kild-tcp-over-http: plan (to be built later)
+# kild-tcp-over-http
 
-**Status: planned, not started.** Milestone **P4x**, built in parallel with P3c and P4 ([15-roadmap.md](15-roadmap.md)). Nothing here is built yet; the decision numbers are given when it is built.
+**Status: built 2026-12-22** as milestone **P4x** ([15-roadmap.md](15-roadmap.md)), decisions D324 to D330 in [01-decisions.md](01-decisions.md). Not yet tried on a real instance. The sections up to Web are the plan; "As built" says what differs, and "Protocol" is the reference both sides implement.
 
 ## What it is
 
@@ -17,7 +17,7 @@ Typical use: a teammate opens the production database in their SQL client, a con
 | Protocol | Its own minimal protocol, separate from `kild connect`'s HTTP mode: one WebSocket per TCP connection, nothing else |
 | Where in the roadmap | P4x. First planned right after P4; since 2026-12-21 built in parallel with P3c and P4 |
 
-## Prior art (research to repeat and deepen at build time)
+## Prior art
 
 - Cloudflare Access, `cloudflared access tcp --hostname <h> --url localhost:<port>`: the closest model. A client given a hostname listens on localhost and carries each connection over a WebSocket to the edge; Access policies decide who gets in, with a browser sign-in whose token the client caches. https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/use-cases/ssh/ and https://developers.cloudflare.com/cloudflare-one/applications/non-http/
 - wstunnel (Rust, erebe/wstunnel): TCP and UDP over WebSocket and HTTP/2, a reference for the Rust client side (tokio, tungstenite, proxy support). https://github.com/erebe/wstunnel
@@ -52,13 +52,93 @@ One binary, two faces:
 - On the service's ports list (Settings › Networking, where TCP ports live), a **Make an HTTP address** button next to each TCP port, also in the port's context menu. It opens a popover with the address (copy), the one-line command (`kild-tcp <address>`), the download for the visitor's platform, who can use it (the access policy, with a link to the Access section), and the addresses already made with their last use, revoke and disable.
 - Confirmation before revoking. Spring animations, no layout shift, as everywhere.
 
-## Edge cases to cover when built
+## As built: what differs from the plan
 
-Proxies that strip `Upgrade` (detect and say so), HTTP/1.1-only paths, idle timeouts at Cloudflare and other proxies (ping), the service not running or scaled to zero (wake it like the activator does, or a clear close reason), the access policy changing while connected (close at once), a revoked address, the token expiring mid-connection, many short connections (a database pool opening 20), large transfers, half-close, the router restarting, PROXY protocol on the port, a port that is UDP (not offered: UDP over this is later, via RFC 9298 or a datagram framing), IPv6 localhost, Windows firewall prompts for the local listener, and the instance with no wildcard DNS (path fallback).
+- **The core carries the bytes for both forms**, not the router (D325): one implementation for every router, at the cost that a Kild restart ends open connections.
+- **Any address answers under `/tcp/<id>`** on Kild's own address, also one with a host of its own.
+- **Kild does not create the wildcard DNS record.** `auto` checks that one resolves; `{slug}` is one label so the usual wildcard covers it.
+- **Two programs, not one with two faces** (D329), and no tray icon.
+- **`kild tcp`** in the Go CLI makes and manages addresses; it does not open them.
+- **The switch in the record is `disabled`**, so an address works unless someone switched it off.
 
-## Questions left for build time
+Where things are: `core/tcphttp` (records, serving, wire, settings), `core/access/tcp.go` (sign-in), `core/api/ops_tcphttp.go`, `cmd/kild/cli_tcp.go`, `web/src/tcphttp`, `tools/kild-tcp`, `scripts/package-kild-tcp.sh`; the user guide is `site/src/content/docs/guides/tcp-over-https.mdx`.
 
-- The tray icon: worth a second dependency, or is a window enough?
-- Auto-update for kild-tcp (a check against the release bucket like the CLI's self-update), or package managers (Homebrew, winget, Scoop)?
-- Should the Go `kild` CLI also open these addresses (`kild tcp <address>`), for people who already have it?
-- UDP ports: later through a datagram framing, or not at all?
+## Protocol: kild-tcp.v1 (as built)
+
+The one place it is written down. `core/tcphttp/wire.go` and `tools/kild-tcp/src/wire.rs` implement it, and both test the same byte fixtures, `tools/kild-tcp/testdata/protocol.json`.
+
+**An address** is an origin with an optional path: `https://<slug>.<base>` or `https://<kild>/tcp/<slug>`. Call that path the base (`""` or `/tcp/<slug>`). `http://` works too, unencrypted.
+
+**The info document.** `GET <base or />` with `Accept: application/json` answers `{"protocol":"kild-tcp.v1","id","name","port","signIn","device"?,"token"?}`. `port` is the service's own port, the one to open locally. `device` and `token` are paths on the origin, there only when `signIn` is true.
+
+**A connection.** One WebSocket per TCP connection: an HTTP/1.1 upgrade of `<base or />` with `Sec-WebSocket-Protocol: kild-tcp.v1`, `Authorization: Bearer <session or machine token>` when the service asks for a sign-in, and no `Origin` header (a page in a browser always sends one, and is refused). No compression.
+
+**Messages** are binary: a type byte, then the payload.
+
+| Byte | Meaning | Payload |
+|---|---|---|
+| `0x00` | data: the stream's next bytes | any length, also zero |
+| `0x01` | end: no more bytes this way (TCP half-close) | none; with one it is a protocol error |
+
+Anything else (a text message, an empty one, another type) closes with 1002. Both sides accept messages up to 1,048,577 bytes (1 MiB and the type byte) and send far smaller ones (`tcp_http.max_frame`, 64 KiB). Once both sides sent an end, the server closes with 1000. Kild pings; the client answers and may ping too.
+
+**The server upgrades first and dials the service after**, so waking a sleeping service is not cut short by a proxy's timeout. A client may send data at once; it is held until the service answers.
+
+**Close codes**
+
+| Code | Name | Meaning, and what a client does |
+|---|---|---|
+| 1000 | done | Both directions ended, or the service reset the connection |
+| 1002 | protocol | One side did not follow this page |
+| 1012 | restarting | Kild is stopping: connect again |
+| 4001 | access_denied | The access policy no longer lets this client in: sign in again |
+| 4002 | target_down | The service does not answer, or did not wake up |
+| 4003 | address_disabled | Switched off or revoked while connected |
+| 4004 | idle_timeout | Nothing moved for `tcp_http.idle_timeout` |
+
+The reason is a sentence for people, at most 123 bytes.
+
+**Refusals before the upgrade** are `application/problem+json` with `title`, `status`, `detail` and `code`: 401 `sign_in_required`, 403 `access_denied` or `browser`, 404 `not_found`, 410 `address_disabled`, 426 `upgrade_required`, 429 `too_many_connections` (Retry-After), 503 `target_down` or `unavailable` (the policy or the record could not be read; Retry-After). A router's own rule or a proxy may answer with any other body: go by the status. Any other answer to an upgrade (a 200, a 400) means something on the way removed the `Upgrade` header.
+
+**Signing in** is the device grant (RFC 8628), form-encoded, at the info document's paths:
+
+1. `POST <device>` with `client_id=kild-tcp`, `name` (this machine's name) and `os`. Answers `device_code`, `user_code` (`XXXX-XXXX`), `verification_uri`, `verification_uri_complete`, `expires_in` and `interval` (seconds). Errors (`{"error","error_description"}`): `not_needed` (the service is public), `unauthorized_client` (the policy only takes machine tokens or addresses), `temporarily_unavailable`.
+2. The person opens the page. A client takes only the path and query of `verification_uri_complete` and opens them on the address's own origin, so an answer can't send people elsewhere.
+3. `POST <token>` with `grant_type=urn:ietf:params:oauth:grant-type:device_code` and `device_code`, every `interval` seconds. Answers `{"access_token","token_type":"Bearer","expires_in","account"}`, or 400 with `authorization_pending`, `slow_down` (add five seconds to the interval), `access_denied` or `expired_token`.
+
+The token works for this service's addresses only, and as long as the browser's own sign-in (`access.session.max_age`). There is no refresh token: sign in again. A machine token (`kat_…`) goes in the same `Authorization` header.
+
+## Edge cases and the tests that pin them
+
+Go tests are in `core/tcphttp` unless named otherwise, Rust ones in `tools/kild-tcp/tests/tunnel.rs`.
+
+| Case | Test |
+|---|---|
+| Half-close either way, large transfers, fragmented messages, many short connections | `TestCarriesBothWaysAndHalfCloses`; `bytes_both_ways`, `half_close_by_the_program`, `half_close_by_the_service`, `fragments_and_pings`, `twenty_at_once` |
+| Bad, empty, text or oversized messages | `TestProtocolFixtures`, `TestBadMessagesEndTheConnection`; `a_message_that_breaks_the_protocol` |
+| A proxy strips `Upgrade` or answers itself | `TestRefusals`; `refusals` |
+| Idle connections; proxies that drop quiet ones; a dead path | `TestIdleConnectionsClose`; `fragments_and_pings`, `a_dead_path_is_noticed` |
+| The service is down, asleep, not deployed, or Kild is only starting; PROXY protocol | `TestServiceSide`, `TestStartingIsNotTheServicesFault`; `closes`, `a_connection_waits_out_a_short_outage` |
+| The policy changes, the token is deleted, everyone is signed out, or the person leaves while connected | `TestAccessPolicy`, `TestLeavingTheProjectEndsConnections`; `an_ended_session_asks_again` |
+| Switched off or revoked, also while the service is dialed | `TestSwitchingOffAndRevokingCloseAtOnce` |
+| The policy changes between the check and the connection being listed; many connections checked again at once | `TestPolicyChangeWhileOpening`, `TestRecheckAsksOnce` |
+| Someone gives a service the host of an address, to be sent its clients' sign-ins | `TestTCPAddressHostsAreTaken`, `TestRoutes` |
+| Pages on Kild's own origin: only the sign-in, never the challenge widget | `TestOnlySignInPagesOnKildsOrigin` |
+| Databases with a policy and machine tokens of their own | `TestDatabaseAccessGuardsItsTCPAddress` |
+| A stranger starts sign-ins from many addresses of one IPv6 network | `TestWaitingSignInsPerNetwork` |
+| A route table built only to look at; addresses that can't be read | `TestLookingAtRoutesChangesNothing`, `TestRoutes` |
+| Sign-in: denied, expired, asked too often, another service's token, answers that lead elsewhere | `TestDeviceSignIn`; `the_whole_sign_in`, `a_denied_and_a_cancelled_sign_in`, `the_page_stays_on_the_address` |
+| Kild restarts; a router reloads | `TestRestartClosesWithCode`, `TestCoreStreamSurvivesReload` (n/caddy); `a_restart_passes_by_itself` |
+| UDP ports, ports not deployed, no wildcard record, limits under concurrent creates, deleted environments and services | `TestCreate`, `TestLimitHoldsUnderConcurrentCreates`, `TestDeletedEnvironmentsLeaveNoAddresses`, `TestDeletedServices` |
+| Usage of a connection open for days; a pool opening 20 | `TestUsageOfAnOpenConnectionIsCountedOnce`, `TestManyConnectionsAreOneLiveUpdate` |
+| Local port in use or in a reserved range, IPv6 localhost, port freed on stop | `a_port_in_use`, `stopping_frees_the_port`, `a_port_opens_again_after_plain_closes` |
+| Proxies with a password, 407, NTLM; private, wrong or expired certificates | `through_a_proxy`, `proxies_that_refuse`, `certificates` |
+
+Not pinned: Windows' firewall prompt (127.0.0.1 raises none), and sleep and wake, which the client meets as an outage.
+
+## The build-time questions
+
+- **Tray icon:** no; a window that can minimise (D329).
+- **Updates:** a notice only. Homebrew, winget and Scoop are open.
+- **Opening addresses with the Go `kild` CLI:** not now.
+- **UDP:** not now; later through a datagram framing (RFC 9298) if asked for.

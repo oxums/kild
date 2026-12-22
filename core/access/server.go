@@ -44,6 +44,7 @@ import (
 //	POST logout    ends this browser's session
 //	GET  jwks.json the project's keys for X-Kild-Identity
 //	GET/POST share a share link's pass (and its password)
+//	tcp/*          signing kild-tcp in (tcp.go)
 
 // FormCookie is set with the sign-in page and sent back with each form: it
 // ties the form to this browser (login CSRF) and shows cookies work.
@@ -97,14 +98,23 @@ func (s *Service) ServeVisit(envOf EnvOf) func(w http.ResponseWriter, r *http.Re
 			s.render(w, http.StatusServiceUnavailable, &target{v: v}, "Sign-in is unavailable", "Kild could not read this service's access settings ("+err.Error()+"). Try again in a moment.", page{Retry: v.Reserved + "/access/login"})
 			return
 		}
-		rd := challenge.SafeRedirect(r.URL.Query().Get("rd"), v.Reserved)
+		if s.serveTCP(w, r, t, v) {
+			return
+		}
+		back := func(rd string) string {
+			if rd = challenge.SafeRedirect(rd, v.Reserved); rd == "/" {
+				return v.CookiePath + "/" // a TCP address's own page, not Kild's dashboard above it
+			}
+			return rd
+		}
+		rd := back(r.URL.Query().Get("rd"))
 		if r.Method == http.MethodPost {
 			r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 			if err := r.ParseForm(); err != nil {
 				s.render(w, http.StatusBadRequest, t, "That did not work", "The form could not be read ("+err.Error()+"). Go back and try once more.", page{Retry: t.login(rd)})
 				return
 			}
-			rd = challenge.SafeRedirect(r.PostForm.Get("rd"), v.Reserved)
+			rd = back(r.PostForm.Get("rd"))
 			if !s.formOK(r) {
 				s.render(w, http.StatusBadRequest, t, "Cookies are needed", "This site remembers that you signed in with a cookie, and your browser did not send back the one it was given. Allow cookies for this site (or leave a private mode that blocks them), then try again.", page{Retry: t.login(rd)})
 				return
@@ -113,6 +123,8 @@ func (s *Service) ServeVisit(envOf EnvOf) func(w http.ResponseWriter, r *http.Re
 		switch {
 		case v.Path == "/share" || v.Path == "/share/":
 			s.serveShare(w, r, t, rd)
+		case v.Path == "/tcp/authorize" && (r.Method == http.MethodGet || r.Method == http.MethodPost):
+			s.tcpAuthorize(w, r, t)
 		case !t.on:
 			// The policy was removed (or never applied here): nothing to sign in to.
 			http.Redirect(w, r, rd, http.StatusSeeOther)
@@ -132,7 +144,7 @@ func (s *Service) ServeVisit(envOf EnvOf) func(w http.ResponseWriter, r *http.Re
 			http.SetCookie(w, t.cookie(gate.AccessCookie, "", -1))
 			s.render(w, http.StatusOK, t, "You are signed out", "You signed out of "+t.name+" in this browser.", page{Link: t.login("/"), LinkText: "Sign in again"})
 		default:
-			s.render(w, http.StatusNotFound, t, "Nothing here", "This is not one of Kild's sign-in pages.", page{Link: "/", LinkText: "Go to the front page"})
+			s.render(w, http.StatusNotFound, t, "Nothing here", "This is not one of Kild's sign-in pages.", page{Link: v.CookiePath + "/", LinkText: "Go to the front page"})
 		}
 	}
 }
@@ -142,7 +154,7 @@ func (t *target) login(rd string) string {
 }
 
 func (t *target) cookie(name, value string, maxAge int) *http.Cookie {
-	c := &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, Secure: t.v.HTTPS, SameSite: http.SameSiteLaxMode, MaxAge: maxAge}
+	c := &http.Cookie{Name: name, Value: value, Path: t.v.CookiePath + "/", HttpOnly: true, Secure: t.v.HTTPS, SameSite: http.SameSiteLaxMode, MaxAge: maxAge}
 	if maxAge < 0 {
 		c.MaxAge = -1
 	}
@@ -527,6 +539,9 @@ func (s *Service) toHandoff(w http.ResponseWriter, r *http.Request, t *target, r
 		proto = "https"
 	}
 	q := url.Values{"resource": {t.v.Resource}, "host": {t.v.Host}, "proto": {proto}, "rd": {rd}, "method": {method}}
+	if t.v.CookiePath != "" {
+		q.Set("base", t.v.CookiePath)
+	}
 	http.Redirect(w, r, base+HandoffPath+"?"+q.Encode(), http.StatusFound)
 }
 
@@ -557,7 +572,8 @@ func (e *HandoffError) Error() string { return e.Title + ": " + e.Detail }
 
 // Handoff checks that a person may open the service with method, and
 // returns a one-time code for host (single use, access.handoff.lifetime).
-func (s *Service) Handoff(ctx context.Context, envID, rid, host, method string, who Person) (string, error) {
+// base is a TCP address's path on Kild's own host ("" elsewhere).
+func (s *Service) Handoff(ctx context.Context, envID, rid, host, base, method string, who Person) (string, error) {
 	env, err := s.st.GetEnvironment(ctx, envID)
 	if err != nil {
 		return "", err
@@ -578,7 +594,8 @@ func (s *Service) Handoff(ctx context.Context, envID, rid, host, method string, 
 	if !on {
 		return "", &HandoffError{"Nothing to sign in to", res.Name + " is public now."}
 	}
-	if !slices.Contains(hostsOf(res), strings.ToLower(host)) {
+	host = strings.ToLower(host)
+	if (base != "" || !slices.Contains(hostsOf(res), host)) && (s.TCPHost == nil || !s.TCPHost(ctx, envID, rid, host, base)) {
 		return "", &HandoffError{"Unknown address", host + " is not one of " + res.Name + "'s domains, so Kild will not send a sign-in there."}
 	}
 	switch {
@@ -600,7 +617,7 @@ func (s *Service) Handoff(ctx context.Context, envID, rid, host, method string, 
 		return "", &HandoffError{"Not a way in", "This service does not take that way of signing in."}
 	}
 	code := randomHex(24)
-	rec := handoffRecord{Resource: rid, Host: strings.ToLower(host), Subject: who.UserID, Email: who.Email, Method: method,
+	rec := handoffRecord{Resource: rid, Host: host + base, Subject: who.UserID, Email: who.Email, Method: method,
 		Expires: s.now().Add(SetHandoffLifetime.Get(s.cfg, config.Instance)).Unix()}
 	if err := putJSON(ctx, s.st, KindHandoff, digest(code), env.ProjectID, rec); err != nil {
 		return "", err
@@ -642,7 +659,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request, t *target, rd
 		h = rec
 		return tx.DeleteRecord(r.Context(), KindHandoff, id) // single use, whatever happens next
 	})
-	host := strings.ToLower(t.v.Host)
+	host := strings.ToLower(t.v.Host) + t.v.CookiePath
 	switch {
 	case err != nil:
 		s.render(w, http.StatusServiceUnavailable, t, "Sign-in is unavailable", "Kild could not finish signing you in ("+err.Error()+"). Try again.", page{Retry: t.login(rd)})

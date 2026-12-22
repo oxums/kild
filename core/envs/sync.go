@@ -41,7 +41,7 @@ func Plan(from, to *domain.Document, suffix string) *SyncPlan {
 			continue
 		}
 		for k, v := range tr.Variables {
-			if vars.IsSealed(v) {
+			if _, has := dr.Variables[k]; vars.IsSealed(v) || !has && readsOutside(v) { // Copy closed the outside address; the target may have its own
 				if dr.Variables == nil {
 					dr.Variables = map[string]domain.Variable{}
 				}
@@ -79,7 +79,8 @@ func Plan(from, to *domain.Document, suffix string) *SyncPlan {
 }
 
 // keepLocal copies the target's environment-local spec values into the
-// desired resource: domains and the followed branch.
+// desired resource: domains, who reaches its connection string from outside,
+// and the followed branch.
 func keepLocal(dr, tr *domain.Resource) {
 	ds, okD := specMap(dr)
 	ts, okT := specMap(tr)
@@ -97,6 +98,17 @@ func keepLocal(dr, tr *domain.Resource) {
 		cfgOf(ds)["domains"] = d
 	} else if dcfg, _ := ds["config"].(map[string]any); dcfg != nil {
 		delete(dcfg, "domains")
+	}
+	tcs, _ := tcfg["compat"].(map[string]any)
+	dcfg, _ := ds["config"].(map[string]any)
+	if dcs, _ := dcfg["compat"].(map[string]any); dcs != nil {
+		for _, k := range []string{"public", "addresses"} {
+			if v, ok := tcs[k]; ok && (k != "public" || tcs["enabled"] == true) { // one that is off must not open with the sync that turns it on
+				dcs[k] = v
+			} else {
+				delete(dcs, k)
+			}
+		}
 	}
 	tsrc, _ := ts["source"].(map[string]any)
 	dsrc, _ := ds["source"].(map[string]any)

@@ -532,7 +532,7 @@ func (q *req) lookupKey(id string) (*Key, error) {
 
 func (q *req) authHeader(az string) error {
 	r := q.r
-	ah, err := parseAuthHeader(az)
+	ah, err := parseAuthHeader(az, "s3")
 	if err != nil {
 		return authMalformed("%v", err)
 	}
@@ -576,9 +576,7 @@ func (q *req) authHeader(az string) error {
 	if err != nil {
 		return err
 	}
-	key := signingKey(k.Secret, ah.cred.date, ah.cred.region, "s3")
-	creq := canonicalRequest(r.Method, r.URL.Path, canonicalQuery(r.URL.Query(), ""), ah.signed, requestHeader(r), payload)
-	sig := signature(key, stringToSign(amzDate, ah.cred.scope(), creq))
+	key, creq, sig := headerSignature(r, ah, k.Secret, amzDate, payload)
 	if subtle.ConstantTimeCompare([]byte(sig), []byte(ah.signature)) != 1 {
 		q.g.log.Debug("s3 signature mismatch", "id", q.id, "canonical", creq)
 		return errSignatureMismatch
@@ -619,7 +617,7 @@ func (q *req) authQuery(qs url.Values) error {
 			return queryParamsError("Query-string authentication version 4 requires the X-Amz-Algorithm, X-Amz-Credential, X-Amz-Signature, X-Amz-Date, X-Amz-SignedHeaders, and X-Amz-Expires parameters; %s is missing. Fix: copy the whole presigned URL.", p)
 		}
 	}
-	cred, err := parseCredential(qs.Get("X-Amz-Credential"))
+	cred, err := parseCredential(qs.Get("X-Amz-Credential"), "s3")
 	if err != nil {
 		return queryParamsError("Error parsing the X-Amz-Credential parameter: %v.", err)
 	}

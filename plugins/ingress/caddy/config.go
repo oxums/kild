@@ -6,10 +6,12 @@ import (
 	"encoding/pem"
 	"fmt"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/lu2000luk/kild/core/netx"
@@ -250,6 +252,9 @@ func upstreamHeaders(rt *ingressv1.HttpRoute, extra map[string]string, timing bo
 		ip := []string{"{http.vars." + visitorIPVar + "}"}
 		set["X-Forwarded-For"], set["X-Real-Ip"], set["X-Forwarded-Proto"] = ip, ip, []string{"{http.vars." + visitorProtoVar + "}"}
 		req["delete"] = []string{rules.ClientIPHeader, rules.ExposureHeader}
+	} else if rt.CoreStream { // the address behind trusted proxies, not the last proxy's
+		ip := []string{"{http.vars." + caddyhttp.ClientIPVarKey + "}"}
+		set["X-Forwarded-For"], set["X-Real-Ip"] = ip, ip
 	}
 	for _, m := range []map[string]string{rt.RequestHeaders, extra} {
 		for k, v := range m {
@@ -266,6 +271,12 @@ func upstreamHeaders(rt *ingressv1.HttpRoute, extra map[string]string, timing bo
 	out["request"] = req
 	return out
 }
+
+// coreStreamDelay keeps a core_stream route's upgraded connections open after
+// a reload replaced their proxy handler. The core closes them (its idle
+// timeout, a revoked address, its own stop), so this only has to be longer
+// than any of them lasts.
+const coreStreamDelay = "8760h"
 
 // upstream is where a request ends: the endpoints, or a page when there are
 // none. extra: request headers that replace the route's.
@@ -290,6 +301,9 @@ func (c *Config) upstream(rt *ingressv1.HttpRoute, eps []*ingressv1.Endpoint, ex
 		transport["response_header_timeout"] = dur(int(rt.TimeoutMs))
 	}
 	rp := obj{"handler": "reverse_proxy", "upstreams": ups, "transport": transport}
+	if rt.CoreStream { // without it a reload (any route change) closes every upgraded connection
+		rp["stream_close_delay"] = coreStreamDelay
+	}
 	switch {
 	case rt.Sticky:
 		rp["load_balancing"] = obj{"selection_policy": obj{"policy": "cookie", "name": "kild_sticky"}}
@@ -507,6 +521,8 @@ func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byt
 			}
 		}
 	}
+	sniInternal, sniPublic, sni := c.sniHosts(snap, seen, dnsp.wildcards)
+	internal, public = append(internal, sniInternal...), append(public, sniPublic...)
 	listen := func(port int) []string {
 		if c.BindHost == "" { // two sockets, not one dual-stack [::]: WSL's relay mirrors that on ::1 only (core/netx)
 			out := []string{"tcp4/0.0.0.0:" + strconv.Itoa(port)}
@@ -518,8 +534,12 @@ func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byt
 		return []string{net.JoinHostPort(c.BindHost, strconv.Itoa(port))}
 	}
 	servers := obj{}
-	if len(secure) > 0 {
+	if len(secure) > 0 || sni {
 		srv := obj{"listen": listen(c.HTTPSPort), "routes": append(secure, notFound), "logs": obj{"default_logger_name": accessLogger}}
+		if sni { // TCP by server name (l4tls.go), after Caddy's TLS listener as every wrapper is by default; the policy keeps TLS on when no HTTP host has a certificate
+			srv["listener_wrappers"] = []any{obj{"wrapper": "kild_sni", "handshake_ms": c.TLSHandshakeMillis}}
+			srv["tls_connection_policies"] = []any{obj{}}
+		}
 		if len(secureErr) > 0 {
 			srv["errors"] = obj{"routes": secureErr}
 		}
@@ -569,8 +589,8 @@ func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byt
 		if len(loaded) > 0 {
 			certs["load_pem"] = loaded
 		}
-		if len(dnsp.wildcards) > 0 {
-			certs["automate"] = dnsp.wildcards
+		if names := slices.Concat(dnsp.wildcards, sniInternal, sniPublic); len(names) > 0 {
+			certs["automate"] = names
 		}
 		if len(certs) > 0 {
 			t["certificates"] = certs

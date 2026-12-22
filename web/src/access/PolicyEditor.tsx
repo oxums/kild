@@ -57,6 +57,7 @@ export function PolicyEditor({
   readOnly,
   extras,
   defaultSession,
+  tcp,
 }: {
   value: AccessPolicy;
   onChange(p: AccessPolicy): void;
@@ -70,6 +71,8 @@ export function PolicyEditor({
   extras?: Partial<Record<MethodKey, ReactNode>>;
   /** access.session.max_age, in seconds. */
   defaultSession: number;
+  /** A database's policy guards TCP addresses, which have no domains or paths to choose from. */
+  tcp?: boolean;
 }) {
   const errors = policyErrors(value);
   const ro = !!readOnly;
@@ -93,7 +96,7 @@ export function PolicyEditor({
           {CARDS.map((c) => (
             <MethodCard
               key={c.key}
-              card={c}
+              card={tcp && c.key === "tokens" ? { ...c, body: "Programs start kild-tcp with KILD_TCP_TOKEN=<token>." } : c}
               policy={value}
               onChange={onChange}
               blocked={methodBlocked(c.key, ready)}
@@ -106,26 +109,28 @@ export function PolicyEditor({
         </div>
       </section>
 
-      <section aria-labelledby="scope-h" className="flex flex-col gap-3">
-        <header>
-          <h3 id="scope-h" className="text-sm font-semibold">
-            Where it asks
-          </h3>
-          <p className="text-xs text-fg-muted">Leave both empty to protect every domain and path.</p>
-        </header>
-        <ListField label="Only these domains" hint="Empty: all of the service's domains." error={errors.hosts} placeholder="Add a domain…" value={value.hosts} chips={hostChips} readOnly={ro} onChange={(l) => onChange(setList(value, "hosts", l))} />
-        <ListField label="Only these paths" hint="/exact, /prefix/ or /prefix/*. Empty: every path." error={errors.paths} placeholder="/admin/*" value={value.paths} readOnly={ro} onChange={(l) => onChange(setList(value, "paths", l))} />
-        <ListField
-          label="Never ask on"
-          hint="Health checks and webhooks that can't sign in. Matched on the path as the router normalises it."
-          error={errors.bypass}
-          placeholder="/healthz"
-          value={value.bypass}
-          chips={bypassChips}
-          readOnly={ro}
-          onChange={(l) => onChange(setList(value, "bypass", l))}
-        />
-      </section>
+      {!tcp && (
+        <section aria-labelledby="scope-h" className="flex flex-col gap-3">
+          <header>
+            <h3 id="scope-h" className="text-sm font-semibold">
+              Where it asks
+            </h3>
+            <p className="text-xs text-fg-muted">Leave both empty to protect every domain and path.</p>
+          </header>
+          <ListField label="Only these domains" hint="Empty: all of the service's domains." error={errors.hosts} placeholder="Add a domain…" value={value.hosts} chips={hostChips} readOnly={ro} onChange={(l) => onChange(setList(value, "hosts", l))} />
+          <ListField label="Only these paths" hint="/exact, /prefix/ or /prefix/*. Empty: every path." error={errors.paths} placeholder="/admin/*" value={value.paths} readOnly={ro} onChange={(l) => onChange(setList(value, "paths", l))} />
+          <ListField
+            label="Never ask on"
+            hint="Health checks and webhooks that can't sign in. Matched on the path as the router normalises it."
+            error={errors.bypass}
+            placeholder="/healthz"
+            value={value.bypass}
+            chips={bypassChips}
+            readOnly={ro}
+            onChange={(l) => onChange(setList(value, "bypass", l))}
+          />
+        </section>
+      )}
 
       <section aria-labelledby="session-h" className="flex flex-col gap-2">
         <header>

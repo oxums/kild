@@ -17,6 +17,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/access"
 	"github.com/lu2000luk/kild/core/audit"
+	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/challenge"
 	"github.com/lu2000luk/kild/core/config"
@@ -27,6 +28,7 @@ import (
 	"github.com/lu2000luk/kild/core/share"
 	"github.com/lu2000luk/kild/core/sso"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/tcphttp"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
@@ -44,6 +46,7 @@ import (
 type accessState struct {
 	svc    *access.Service
 	shares *share.Service
+	tcp    *tcphttp.Service // TCP addresses (ops_tcphttp.go, D324)
 }
 
 func (s *Server) initSvcAccess() {
@@ -80,14 +83,14 @@ func (s *Server) checkAccessConfig(k domain.ResourceKind, cfg map[string]any) er
 	if !ok || raw == nil {
 		return nil
 	}
-	if k != domain.KindService {
-		return fmt.Errorf("%w: config.access: only services take an access policy", store.ErrInvalid)
+	if k != domain.KindService && k != domain.KindDatabase {
+		return fmt.Errorf("%w: config.access: only services and databases take an access policy", store.ErrInvalid)
 	}
 	var p access.Policy
 	if err := remarshal(raw, &p); err != nil {
 		return fmt.Errorf("%w: config.access: %v. Write it as in the docs (Access policies)", store.ErrInvalid, err)
 	}
-	errs := s.accessProblems(p)
+	errs := s.accessProblems(p, k != domain.KindDatabase)
 	if len(errs) == 0 {
 		return nil
 	}
@@ -95,7 +98,9 @@ func (s *Server) checkAccessConfig(k domain.ResourceKind, cfg map[string]any) er
 }
 
 // accessProblems is why this instance can't run a policy (empty: it can).
-func (s *Server) accessProblems(p access.Policy) []string {
+// routed: routers have to run it; a database's guards its TCP addresses (D327),
+// which the core checks.
+func (s *Server) accessProblems(p access.Policy, routed bool) []string {
 	errs, need := p.Validate()
 	if p.Protected {
 		if !access.Flag.On(s.cfg, config.Instance) {
@@ -110,7 +115,7 @@ func (s *Server) accessProblems(p access.Policy) []string {
 		if p.Methods.Tailscale != nil && !deploy.SetExposureOnly.Get(s.cfg, config.Instance) {
 			errs = append(errs, "config.access.methods.tailscale: tailnet identities are trusted only while net.publish.exposure_only is on (otherwise a request could skip the Tailscale front); turn it on")
 		}
-		if missing := s.routersWithout(context.Background()); len(missing) > 0 {
+		if missing := s.routersWithout(context.Background()); routed && len(missing) > 0 {
 			errs = append(errs, "config.access: the router "+strings.Join(missing, ", ")+" cannot run access checks; update it (Settings › Components), or serve this service through one that can")
 		}
 	}
@@ -154,6 +159,7 @@ type AccessView struct {
 	Ready       AccessReady         `json:"ready" doc:"What each way in needs, and whether this instance has it."`
 	SignIn      string              `json:"signIn,omitempty" doc:"The sign-in page on the service's first domain."`
 	CanEdit     bool                `json:"canEdit"`
+	CanDeploy   bool                `json:"canDeploy" doc:"You may deploy here, which is what making and changing TCP addresses needs."`
 	Suggest     []string            `json:"suggest" doc:"Bypass paths worth considering (health checks, webhooks)."`
 }
 
@@ -177,7 +183,7 @@ type AccessReady struct {
 	ReservedPath string               `json:"reservedPath" doc:"router.reserved_path: sign-in pages live under it."`
 }
 
-func (s *Server) accessView(ctx context.Context, e *domain.Environment, pr *domain.Project, rid string, r *domain.Resource, canEdit bool) (*AccessView, error) {
+func (s *Server) accessView(ctx context.Context, e *domain.Environment, pr *domain.Project, rid string, r *domain.Resource, p *auth.Principal) (*AccessView, error) {
 	st, err := s.svcAcc.svc.StatusOf(ctx, rid)
 	if err != nil {
 		return nil, err
@@ -186,7 +192,10 @@ func (s *Server) accessView(ctx context.Context, e *domain.Environment, pr *doma
 	if err != nil {
 		return nil, err
 	}
-	v := &AccessView{Status: st, Default: dflt, CanEdit: canEdit, Suggest: accessSuggest}
+	v := &AccessView{Status: st, Default: dflt, Suggest: accessSuggest}
+	env := authz.EnvResource(e, pr)
+	v.CanEdit, _ = s.Authz.Can(ctx, p, authz.Edit, env)
+	v.CanDeploy, _ = s.Authz.Can(ctx, p, authz.Deploy, env)
 	if dflt != nil {
 		v.DefaultFrom = &AccessDefaultFrom{Kind: at.Kind, ID: at.ID, Name: instanceName}
 		switch at.Kind {
@@ -244,8 +253,7 @@ func (s *Server) registerSvcAccess() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			can, _ := s.Authz.Can(ctx, p, authz.Edit, authz.Resource{Kind: authz.KindEnvironment, ID: e.ID, WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID, Env: e})
-			v, err := s.accessView(ctx, e, pr, in.ID, r, can)
+			v, err := s.accessView(ctx, e, pr, in.ID, r, p)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -370,8 +378,8 @@ func (s *Server) accessWrite(ctx context.Context, id, action string, f func(tx s
 	if err != nil {
 		return nil, s.fail(err)
 	}
-	if r.Kind != domain.KindService {
-		return nil, s.fail(fmt.Errorf("%w: only services have access settings", store.ErrInvalid))
+	if r.Kind != domain.KindService && r.Kind != domain.KindDatabase {
+		return nil, s.fail(fmt.Errorf("%w: only services and databases have access settings", store.ErrInvalid))
 	}
 	err = s.st.Tx(ctx, func(tx store.Tx) error {
 		if err := f(tx, e, id); err != nil {
@@ -384,7 +392,7 @@ func (s *Server) accessWrite(ctx context.Context, id, action string, f func(tx s
 	}
 	s.svcAcc.svc.Changed() // again now that it is committed: a route table built meanwhile read the old state
 	s.accessChanged(ctx, e.ID, id)
-	v, err := s.accessView(ctx, e, pr, id, r, true)
+	v, err := s.accessView(ctx, e, pr, id, r, p)
 	if err != nil {
 		return nil, s.fail(err)
 	}
@@ -394,7 +402,7 @@ func (s *Server) accessWrite(ctx context.Context, id, action string, f func(tx s
 // serveAccessHandoff is the Kild-host half of a Kild or SSO sign-in.
 func (s *Server) serveAccessHandoff(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	rid, host, method := q.Get("resource"), strings.ToLower(q.Get("host")), q.Get("method")
+	rid, host, base, method := q.Get("resource"), strings.ToLower(q.Get("host")), q.Get("base"), q.Get("method")
 	rd := challenge.SafeRedirect(q.Get("rd"), "")
 	proto := "https"
 	if q.Get("proto") == "http" {
@@ -439,7 +447,7 @@ func (s *Server) serveAccessHandoff(w http.ResponseWriter, r *http.Request) {
 			who.SSOProvider = prov
 		}
 	}
-	code, err := s.svcAcc.svc.Handoff(r.Context(), envID, rid, host, method, who)
+	code, err := s.svcAcc.svc.Handoff(r.Context(), envID, rid, host, base, method, who)
 	if err != nil {
 		var he *access.HandoffError
 		if errors.As(err, &he) {
@@ -451,7 +459,7 @@ func (s *Server) serveAccessHandoff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reserved := "/" + strings.Trim(edge.SetReservedPath.Get(s.cfg, config.Instance), "/")
-	http.Redirect(w, r, proto+"://"+host+reserved+"/access/callback?"+url.Values{"code": {code}, "rd": {rd}}.Encode(), http.StatusFound)
+	http.Redirect(w, r, proto+"://"+host+base+reserved+"/access/callback?"+url.Values{"code": {code}, "rd": {rd}}.Encode(), http.StatusFound)
 }
 
 func accessPage(w http.ResponseWriter, status int, title, detail string) {

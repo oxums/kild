@@ -15,6 +15,10 @@
 // keep a store-wide counter say so (Capabilities.cas = false) and refuse
 // if_version.
 //
+// Keys: any non-empty UTF-8 up to key_max_bytes, control characters and "//"
+// included (Redis clients use both, D314). The data API refuses the few keys
+// a URL path cannot carry; a store does not.
+//
 // Expiry: an expired key is gone for every read at once, whether or not the
 // store has removed it yet (expires_at_ms <= the store's clock).
 //
@@ -241,12 +245,21 @@ message WatchRequest {
   uint32 heartbeat_ms = 6; // a PING after this long without events; 0: none
   bool from_since = 7; // since is meant as given, so 0 is every change still kept (a client resuming on an empty store)
 }
+// What kind of write a PUT event was (D314), for readers that name it, as
+// Redis keyspace notifications do.
+enum ChangeCause {
+  CHANGE_CAUSE_UNSPECIFIED = 0; // the value was written
+  CHANGE_CAUSE_TTL = 1; // only the expiry changed (Expire)
+  CHANGE_CAUSE_INCR = 2; // Incr
+}
+
 message WatchResponse {
   EventType type = 1;
   string ns = 2;
   string key = 3;
   uint64 version = 4;
   int64 expires_at_ms = 5;
+  ChangeCause cause = 6; // PUT only
 }
 
 message ClearRequest {

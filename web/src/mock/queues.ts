@@ -26,6 +26,7 @@ interface Msg {
   raw: Uint8Array;
   group?: string;
   dedupId?: string;
+  attributes?: QueueMessage["attributes"];
   attempts: number;
   lastError?: string;
   visibleAt: number;
@@ -117,7 +118,7 @@ export function createMockQueues(server: MockServer, now: () => number = Date.no
     if (q) return q;
     const t = now();
     q = { seq: 0, msgs: [], samples: [], generation: 0, totals: { published: 0, acked: 0, failed: 0 } };
-    for (let i = 0; i < 36; i++) q.msgs.push(make(q, seedBody(i), t - (36 - i) * 47_000));
+    for (let i = 0; i < 36; i++) q.msgs.push(make(q, seedBody(i), t - (36 - i) * 47_000, i % 6 ? {} : { attributes: { source: { type: "String", value: "checkout" }, retries: { type: "Number", value: String(i) }, digest: { type: "Binary", data: "3q2+7w==" } } }));
     for (const m of q.msgs.slice(0, 2)) Object.assign(m, { state: "inflight", attempts: 1, visibleAt: t + VISIBILITY });
     for (const m of q.msgs.slice(2, 5)) Object.assign(m, { state: "dead", attempts: MAX_ATTEMPTS, lastError: "POST /jobs answered 500: TypeError: Cannot read properties of undefined (reading 'to')" });
     q.msgs[6]!.visibleAt = t + 90_000; // one delayed message
@@ -211,6 +212,7 @@ export function createMockQueues(server: MockServer, now: () => number = Date.no
       size: m.raw.length,
       group: m.group,
       dedupId: m.dedupId,
+      attributes: m.attributes,
       attempts: m.attempts,
       maxAttempts: MAX_ATTEMPTS,
       lastError: m.lastError,

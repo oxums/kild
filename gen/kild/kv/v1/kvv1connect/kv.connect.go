@@ -15,6 +15,10 @@
 // keep a store-wide counter say so (Capabilities.cas = false) and refuse
 // if_version.
 //
+// Keys: any non-empty UTF-8 up to key_max_bytes, control characters and "//"
+// included (Redis clients use both, D314). The data API refuses the few keys
+// a URL path cannot carry; a store does not.
+//
 // Expiry: an expired key is gone for every read at once, whether or not the
 // store has removed it yet (expires_at_ms <= the store's clock).
 //

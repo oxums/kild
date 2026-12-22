@@ -136,7 +136,7 @@ func TestDefaultsReachRoutes(t *testing.T) {
 		if w := f.visit("GET", "/login?rd=%2F", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Kild") {
 			t.Fatalf("%s: the sign-in page offers the default's way in: %d", kind, w.Code)
 		}
-		if _, err := f.svc.Handoff(f.ctx, f.env, f.rid, host, MethodKild, Person{UserID: "u1", Email: "a@example.com", Member: true}); err != nil {
+		if _, err := f.svc.Handoff(f.ctx, f.env, f.rid, host, "", MethodKild, Person{UserID: "u1", Email: "a@example.com", Member: true}); err != nil {
 			t.Fatalf("%s: handoff: %v", kind, err)
 		}
 		f.setPolicy(&Policy{Protected: false})

@@ -125,7 +125,12 @@ type Service struct {
 	Resync     func()
 	Challenged func(ctx context.Context, workspaceID, projectID string) bool // a Cap provider applies
 
+	// TCPHost reports whether host (and base, /tcp/<id> on Kild's own) is
+	// where one of a service's TCP addresses answers (core/tcphttp).
+	TCPHost func(ctx context.Context, envID, resourceID, host, base string) bool
+
 	attempts *gate.Limiter // wrong passwords per service and address
+	dev      devices       // kild-tcp sign-ins waiting to be allowed (tcp.go)
 
 	mu       sync.Mutex
 	cache    *memo

@@ -30,6 +30,10 @@ type RouteMeta struct {
 // public or not, for rules that route to another service.
 var DecorateRoutes func(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot, meta map[string]RouteMeta, ups map[string][]*ingressv1.Endpoint)
 
+// RoutesSyncing, when set, hears of every route table the routers are about to
+// get (core/tcphttp). DecorateRoutes also runs for tables only looked at.
+var RoutesSyncing func(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot, meta map[string]RouteMeta)
+
 // DNSRoutes, when set, gives routes whose hosts need it the DNS-01
 // challenge through a connected DNS provider (core/dns, D201): wildcard
 // custom domains, automatic domains, proxied records.
@@ -39,6 +43,14 @@ var DNSRoutes func(ctx context.Context, tables map[string]*ingressv1.RouteSnapsh
 // ports.go, D119) to the computed route tables, after the services' routes:
 // a host a service routes stays the service's.
 var SandboxRoutes func(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot)
+
+// CompatRoutes, when set, adds the public addresses of key-value stores'
+// connection strings (core/compat, D317) after the sandboxes' routes.
+var CompatRoutes func(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot, meta map[string]RouteMeta)
+
+// CompatBroken, when set, says why a connection string that is on has no
+// values now ("" when it has, or is off): the deployment fails with it.
+var CompatBroken func(projectID, envID, resID string, r *domain.Resource) string
 
 // ResyncRoutes sends every router its table again soon (rules, maintenance or
 // a certificate changed).

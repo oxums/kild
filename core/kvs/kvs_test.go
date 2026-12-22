@@ -401,7 +401,7 @@ func TestImportIdempotent(t *testing.T) {
 		`{"key":"c","data":"AAEC/w==","contentType":"application/octet-stream"}`,
 		`{"ns":"t1","key":"d","text":"in t1"}`,
 		`not json`,
-		`{"key":"/bad","text":"x"}`,
+		`{"key":"","text":"x"}`,
 		`{"key":"old","text":"x","expiresAt":` + jsonInt(past) + `}`,
 		``,
 		`{"key":"e","text":"x","data":"eA=="}`,

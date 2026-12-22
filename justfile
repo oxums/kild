@@ -159,6 +159,11 @@ test-go *args="./...":
 test-race *args="./...":
     CGO_ENABLED=1 go test -race {{ args }}
 
+# Run kild-tcp's tests (tools/kild-tcp; Rust, from its rust-toolchain.toml)
+[group('test')]
+test-kild-tcp:
+    cd tools/kild-tcp && cargo test --locked
+
 # Run web unit tests (web/ `test` script)
 [group('test')]
 test-web: _web-deps (_web "run" "--if-present" "test")
@@ -185,6 +190,15 @@ lint-go:
     go vet ./...
     golangci-lint run ./...
     sh scripts/check-usercli.sh # the slim CLI build links no server code (D175)
+
+# `just lint-kild-tcp --features window` also lints the window, which compiles FLTK (CMake, a C++
+# compiler; on Linux the X11, pango and cairo headers)
+# Lint kild-tcp: format, clippy, and that the command links no window library
+[group('lint')]
+lint-kild-tcp *flags:
+    cd tools/kild-tcp && cargo fmt --check
+    cd tools/kild-tcp && cargo clippy --all-targets --locked {{ flags }} -- -D warnings
+    cd tools/kild-tcp && tree=$(cargo tree --locked -e normal) && if echo "$tree" | grep -i fltk; then echo "the command kild-tcp must not link FLTK: keep it behind the feature window (docs/31)" >&2; exit 1; fi
 
 # buf lint and buf format check
 [group('lint')]

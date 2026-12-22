@@ -1,11 +1,13 @@
 // Settings: Connection first (the address services use, its tokens copied
-// without ever being shown, Rotate tokens), then the generic schema form for
+// without ever being shown, Rotate tokens), the connection string for SQS
+// clients, then the generic schema form for
 // the queue kind (delivery, messages, push; staged like every edit), then the
 // danger zone.
 import { Eraser, KeyRound, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { runAction } from "@/actions/registry";
 import { useResource } from "@/api/queries";
+import { CompatSection } from "@/compat/Section";
 import { CopyButton } from "@/panel/CopyButton";
 import { SettingsTab } from "@/panel/SettingsTab";
 import { Button } from "@/ui/button";
@@ -73,6 +75,7 @@ export function QueueSettingsTab({ envId, queueId }: { envId: string; queueId: s
         <h3 className="text-xs font-medium text-fg-muted">Connection</h3>
         <Connection queueId={queueId} />
       </section>
+      <CompatSection envId={envId} id={queueId} kind="queue" />
       <SettingsTab envId={envId} resource={r} />
       <section className="flex flex-col gap-2 rounded-lg p-3 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-danger)_30%,transparent)]">
         <h3 className="text-xs font-medium text-danger">Danger zone</h3>

@@ -65,7 +65,7 @@ const tabs = [
   { value: "files" as const, label: "Files", icon: FolderOpen },
   // Services only: router rules, maintenance mode, error pages (web/src/router).
   { value: "router" as const, label: "Router", icon: RouteIcon },
-  // Services only: who can open it, and its share links (web/src/access, D199).
+  // Services: who can open it, and its share links (web/src/access, D199). Databases: who may use its TCP addresses (D327).
   { value: "access" as const, label: "Access", icon: ShieldCheck },
   { value: "metrics" as const, label: "Metrics", icon: ChartSpline },
   // Services only: visitors and requests the router counted, and the counting filters (web/src/analytics, D202).
@@ -87,18 +87,20 @@ const loaded = () => true;
 /** Static sites (web/src/static): no shell, code, cron or variables; Router, Access and Analytics work as for services. */
 const staticHides = new Set(["shell", "code", "cron", "variables"]);
 const web = (r: Resource | undefined) => r?.kind === "service" || r?.kind === "static";
-const tabsOf = (r: Resource | undefined) => tabs.filter((t) => !(r?.kind === "static" && staticHides.has(t.value)) && (t.value !== "cron" || isCron(r)) && (t.value !== "router" || web(r)) && (t.value !== "access" || web(r)) && (t.value !== "analytics" || web(r)) && ((t.value !== "waf" && t.value !== "webhooks") || r?.kind === "service") && (t.value !== "code" || r?.kind === "function") && (t.value !== "shell" || r?.kind !== "function")).flatMap(dataTab(r));
+const tabsOf = (r: Resource | undefined) => tabs.filter((t) => !(r?.kind === "static" && staticHides.has(t.value)) && (t.value !== "cron" || isCron(r)) && (t.value !== "router" || web(r)) && (t.value !== "access" || web(r) || r?.kind === "database") && (t.value !== "analytics" || web(r)) && ((t.value !== "waf" && t.value !== "webhooks") || r?.kind === "service") && (t.value !== "code" || r?.kind === "function") && (t.value !== "shell" || r?.kind !== "function")).flatMap(dataTab(r));
 /** Data: databases only, disabled with the reason until the first deploy. */
 const dataTab = (r: Resource | undefined) => (t: (typeof tabs)[number]): (Omit<(typeof tabs)[number], "disabled"> & { disabled?: string })[] =>
   t.value !== "data" ? [t] : r?.kind === "database" ? [{ ...t, disabled: r.status ? undefined : "Deploy it first" }] : [];
 
 /** Sections shown inside another tab, so the icon row stays short: the parent's icon stays lit and a switch
  *  at the top of the tab picks the section. Their ids stay tab ids, so links and actions still open them. */
-const parentOf: Partial<Record<Tab, Tab>> = { access: "router", analytics: "metrics", waf: "settings", webhooks: "settings" };
+const parents: Partial<Record<Tab, Tab>> = { access: "router", analytics: "metrics", waf: "settings", webhooks: "settings" };
+/** Databases have no Router tab, so their Access sits in Settings. */
+const parentOf = (r: Resource | undefined, t: Tab) => (t === "access" && r?.kind === "database" ? "settings" : parents[t]);
 const sectionLabel: Partial<Record<Tab, string>> = { router: "Rules", metrics: "Usage", settings: "General" };
 /** The sections of the tab `top` this resource has: the tab itself, then the others in tab order (one: no switch). */
 const sectionsOf = (r: Resource | undefined, top: Tab) =>
-  [...tabsOf(r).filter((t) => t.value === top), ...tabsOf(r).filter((t) => parentOf[t.value] === top)]
+  [...tabsOf(r).filter((t) => t.value === top), ...tabsOf(r).filter((t) => parentOf(r, t.value) === top)]
     .map((t) => ({ value: t.value, label: sectionLabel[t.value] ?? t.label, icon: t.icon }));
 
 /** Starts the tab queries before the tab is shown, so switching is instant. */
@@ -123,7 +125,7 @@ export function ServicePanel({
   const r = useResource(envId, resourceId);
   const isPending = useQuery({ ...envQuery(envId), select: loaded }).isPending;
   const current: Tab = tabsOf(r).some((t) => t.value === tab && !t.disabled) ? (tab as Tab) : "deployments";
-  const top = parentOf[current] ?? current;
+  const top = parentOf(r, current) ?? current;
   const sections = sectionsOf(r, top);
   const reduce = useReduce();
   const fade = useSpring("snappy");
@@ -286,7 +288,7 @@ function Header({ envId, r, tab, onTabChange }: { envId: string; r: Resource; ta
           value={tab}
           onChange={(t) => onTabChange(t)}
           items={tabsOf(r)
-            .filter((t) => !parentOf[t.value])
+            .filter((t) => !parentOf(r, t.value))
             .map((t) => ({ ...t, shortcut: panelTabShortcut(t.value, get) }))}
         />
       </div>

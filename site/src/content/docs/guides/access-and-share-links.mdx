@@ -106,7 +106,7 @@ The link is `https://share-<random>.<ui.forms.domains.base>`, so that base needs
 A link to a sleeping service wakes it like its own domains do. The router refuses an expired link from its own config, so it stops at its expiry even while Kild's server is down. You can **Extend** or **Revoke** a link from the service's **Share links** list (or `kild share extend` and `kild share revoke`); revoking asks first and cuts off everyone at once. An environment holds at most `share.max_per_environment` (50) live links, and a pull request preview never inherits the base environment's links.
 
 <Aside>
-Share links open web ports. Links to TCP ports are not available yet.
+Share links open web ports. For a TCP port, such as a database's, make an [HTTP address](/guides/tcp-over-https/): it follows the service's access policy, and people open it with kild-tcp.
 </Aside>
 
 ## API

@@ -363,3 +363,11 @@ func (t Token) Verify(keys []Key) bool {
 func (t Token) bucketKey() string {
 	return t.Resource + "/" + base64.RawURLEncoding.EncodeToString(t.mac[:12])
 }
+
+// Allow spends one request of a key's dataapi.rate bucket, for the fronts
+// that carry the data API's traffic over another protocol (core/compat): how
+// long until there is one when it is empty (0: allowed), and the rate.
+func (s *Server) Allow(key, project string) (wait time.Duration, rate int) {
+	rate = SetRate.Get(s.o.Config, config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: project}})
+	return s.take(key, float64(rate)), rate
+}

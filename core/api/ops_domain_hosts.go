@@ -14,6 +14,7 @@ import (
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/tcphttp"
 )
 
 // Web domain hosts are the instance's (D153): a host goes to one service.
@@ -75,8 +76,19 @@ func ownerWords(o hostOwner, e *domain.Environment, envs map[string]*domain.Envi
 	return "a service in another project on this server"
 }
 
+// tcpHosts adds the hosts of TCP addresses (D324), so no domain takes one:
+// its service would be sent the sign-ins of the address's clients.
+func tcpHosts(ctx context.Context, ops store.Ops, used map[string]hostOwner) error {
+	list, err := tcphttp.HostOwners(ctx, ops)
+	for h, a := range list {
+		used[deploy.CanonHost(h)] = hostOwner{a.EnvironmentID, tcphttp.RoutePrefix + a.ID, "TCP address " + a.ID}
+	}
+	return err
+}
+
 // usedHosts is every web host of the other environments' heads and of doc
-// (this environment's draft or head), but not resource id's own.
+// (this environment's draft or head), and of TCP addresses, but not resource
+// id's own.
 func usedHosts(ctx context.Context, ops store.Ops, e *domain.Environment, doc *domain.Document, id string) (map[string]hostOwner, map[string]*domain.Environment, error) {
 	heads, envs, err := otherHeads(ctx, ops, e.ID)
 	if err != nil {
@@ -91,7 +103,7 @@ func usedHosts(ctx context.Context, ops store.Ops, e *domain.Environment, doc *d
 			used[h] = o
 		}
 	})
-	return used, envs, nil
+	return used, envs, tcpHosts(ctx, ops, used)
 }
 
 // prepareHosts refuses a domains edit whose new web hosts are malformed or
@@ -171,6 +183,9 @@ func (s *Server) checkHostsAtDeploy(ctx context.Context, tx store.Tx, e *domain.
 	for env, h := range heads {
 		hostsOf(h.Document, env, func(h string, o hostOwner) { used[h] = o })
 	}
+	if err := tcpHosts(ctx, tx, used); err != nil {
+		return err
+	}
 	hosts := make([]string, 0, len(mine))
 	for h := range mine {
 		hosts = append(hosts, h)
@@ -206,7 +221,7 @@ func (s *Server) registerDomainAvailability() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "check-domain-available", Method: http.MethodGet, Path: "/v1/domains/available", Tags: []string{"Networking"},
 		Summary: "Check whether a domain is free",
-		Description: "Whether host can be given to a service: a valid name that no other service (in any environment, or your draft), sandbox port or Kild's own name has. " +
+		Description: "Whether host can be given to a service: a valid name that no other service (in any environment, or your draft), sandbox port, TCP address or Kild's own name has. " +
 			"Staging and applying enforce the same rule (409 domain_taken). wildcard names the publisher whose wildcard already covers host: such a custom domain needs no DNS record."},
 		func(ctx context.Context, q *in) (*struct{ Body DomainAvailability }, error) {
 			p, err := me(ctx)

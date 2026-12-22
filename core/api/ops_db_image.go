@@ -212,7 +212,7 @@ func typeChoices(c *templates.Catalog, own *templates.Database, engine string, r
 }
 
 func isPlatformKey(k string) bool {
-	return slices.ContainsFunc(vars.PlatformDefs, func(p vars.PlatformVar) bool { return p.Name == k })
+	return slices.ContainsFunc(vars.PlatformDefs, func(p vars.PlatformVar) bool { return p.Kind == "" && p.Name == k })
 }
 
 // dbReferences is every variable of another resource (but skip, its pooler)

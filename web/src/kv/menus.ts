@@ -4,6 +4,7 @@
 // its standard resource rows (rename, icon, colour, group, delete) around these.
 import { Copy } from "lucide-react";
 import { actionItem } from "@/actions/registry";
+import { compatItem } from "@/compat/menus";
 import type { MenuEntry } from "@/ui/menu-types";
 // oxlint-disable-next-line import/no-unassigned-import -- registers the key-value actions
 import "./actions";
@@ -18,6 +19,7 @@ export function kvMenu(envId: string, id: string): MenuEntry[] {
     actionItem("kv.addKey", t, "Add a key…"),
     sep,
     connectServiceMenu(envId, id),
+    compatItem(envId, id),
     {
       kind: "submenu",
       label: "Copy",

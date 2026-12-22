@@ -101,7 +101,7 @@ export function PasswordControl({ resourceId, view, readOnly }: { resourceId: st
   );
 }
 
-export function TokensControl({ resourceId, view, readOnly }: { resourceId: string; view: AccessView; readOnly?: string | false }) {
+export function TokensControl({ resourceId, view, readOnly, tcp }: { resourceId: string; view: AccessView; readOnly?: string | false; /** For kild-tcp, not HTTP requests. */ tcp?: boolean }) {
   const set = useSetView(resourceId);
   const qc = useQueryClient();
   const [name, setName] = useState("");
@@ -126,7 +126,7 @@ export function TokensControl({ resourceId, view, readOnly }: { resourceId: stri
     }
   };
   const remove = async (id: string, label: string) => {
-    if (!(await confirm({ title: `Delete the token “${label}”?`, body: "Programs that send it get 401 from the next request.", confirmLabel: "Delete", danger: true }))) return;
+    if (!(await confirm({ title: `Delete the token “${label}”?`, body: tcp ? "kild-tcp connections opened with it end, and it opens no new ones." : "Programs that send it get 401 from the next request.", confirmLabel: "Delete", danger: true }))) return;
     try {
       set(await accessApi.deleteToken(resourceId, id));
       toast({ tone: "success", title: `Token “${label}” deleted` });
@@ -148,7 +148,7 @@ export function TokensControl({ resourceId, view, readOnly }: { resourceId: stri
             className="overflow-hidden"
           >
             <div className="flex flex-col gap-1.5 rounded-sm bg-live/8 p-2 shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-live)_35%,transparent)]">
-              <p className="text-2xs text-fg-muted">Copy “{made.token.name}” now. It is not shown again; send it as Authorization: Bearer &lt;token&gt;.</p>
+              <p className="text-2xs text-fg-muted">Copy “{made.token.name}” now. It is not shown again; {tcp ? "give it to kild-tcp as KILD_TCP_TOKEN" : "send it as Authorization: Bearer <token>"}.</p>
               <div className="flex h-8 items-center gap-1 rounded-xs bg-surface-2 pr-1 pl-2 shadow-[0_0_0_1px_var(--color-line)]">
                 <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg select-all">{made.value}</span>
                 <CopyButton text={made.value} what="token" />

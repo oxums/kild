@@ -11,6 +11,7 @@ import { enc, get, send } from "@/envs/api";
 import type { AccessDefaults, AccessDefaultScope, AccessPolicy, AccessReady, AccessView, ProjectDflt, ShareCreate, ShareView, TokenCreated, TokenEntry } from "@/gen/api/types.gen";
 import { useTopic } from "@/live/LiveProvider";
 import { useResolvedSetting, useSettingDef } from "@/settings/store";
+import { tcpKey } from "@/tcphttp/api";
 import { parseDurations, presetsOf, type Preset, type ScopeAt } from "./logic";
 
 export type { AccessDefaults, AccessDefaultScope, AccessPolicy, AccessReady, AccessView, ProjectDflt, ShareCreate, ShareView, TokenCreated, TokenEntry };
@@ -68,7 +69,9 @@ export function usePresetSetting(key: "ui.share.lifetime_presets" | "ui.access.s
 export function useDefaultsLive(projectId?: string, workspaceId?: string) {
   const qc = useQueryClient();
   const on = (ev: { kind: string }) => {
-    if (ev.kind === "access.default.updated") void qc.invalidateQueries({ queryKey: accessKey.all }, { cancelRefetch: false });
+    if (ev.kind !== "access.default.updated") return;
+    void qc.invalidateQueries({ queryKey: accessKey.all }, { cancelRefetch: false });
+    void qc.invalidateQueries({ queryKey: tcpKey.lists }, { cancelRefetch: false }); // their signIn follows it
   };
   useTopic("instance", on);
   useTopic(workspaceId ? `workspace.${workspaceId}` : null, on);

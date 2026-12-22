@@ -87,8 +87,8 @@ func TestServeSurvivesCoreRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	select {
-	case <-oldStopped:
-	default:
+	case <-oldStopped: // closed a moment after its listener, which is what Ensure waits for
+	case <-time.After(5 * time.Second):
 		t.Fatal("the old process was not stopped")
 	}
 	if len(starts) != 1 {

@@ -132,6 +132,9 @@ func (s *Service) gateRoute(ctx context.Context, rt *ingressv1.HttpRoute, m depl
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	if rt.CoreStream { // TCP addresses: the core checks access itself, and there is no HTTP for the WAF to read
+		names = nil
+	}
 	for _, n := range names {
 		if raw := gateChecks[n](ctx, rt, m, res); raw != nil {
 			if g.checks == nil {

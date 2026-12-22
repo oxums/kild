@@ -1688,6 +1688,16 @@
       "go": "TestKVServiceWritesFunctionReads"
     },
     {
+      "id": "kv.connection-strings",
+      "title": "Connection strings: a key-value store speaks Redis and a queue SQS once turned on in the draft and applied, a service reads REDIS_URL and the key pair by reference (sealed), only the key's own queue answers and unsigned requests are refused, rotating keeps the old key until it is revoked, and turning it off takes the variables away in the same change",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P3",
+      "area": "kv",
+      "status": "active",
+      "issue": "P3c",
+      "go": "TestConnectionStrings"
+    },
+    {
       "id": "queries.log-metric",
       "title": "Saved queries and log-based metrics: a query saved for the project becomes the metric kild_log_<name>, log lines sent over OTLP afterwards are counted as they arrive (the line the filter leaves out is not), the metric reads back through the query language split by environment, and deleting the saved query asks for its name first",
       "row": "Deploy, build and HTTP logs, metrics",
@@ -1786,6 +1796,16 @@
       "status": "active",
       "issue": "P3b wave 7",
       "go": "TestForgebuildGitLabSkips"
+    },
+    {
+      "id": "tcphttp.address",
+      "title": "TCP over HTTPS: a public TCP port gets an HTTPS address at once, which describes itself to kild-tcp, answers 426 without a WebSocket, shows that the service's access policy asks for a sign-in, refuses everyone when switched off and is revoked only when confirmed",
+      "row": "Private networks, automatic domains",
+      "phase": "P3",
+      "area": "router",
+      "status": "active",
+      "issue": "P4x",
+      "go": "TestTcphttpAddress"
     }
   ]
 }

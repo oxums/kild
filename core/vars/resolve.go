@@ -186,6 +186,9 @@ type Input struct {
 	// deploy engine fills deployment-time values for ResourceID itself.
 	Platform func(resID string) map[string]string
 	Open     Opener
+	// Broken says why a resource's connection string has no values although it
+	// is on ("" when that is right); Resolve then fails. nil: an empty value is only a warning.
+	Broken func(resID string) string
 	// RailwayAliases adds the RAILWAY_* names next to KILD_* (vars.railway_aliases).
 	RailwayAliases bool
 }
@@ -324,6 +327,14 @@ func (e *evaluator) eval(node string) (value, error) {
 		} else {
 			isTemplate, platSecret = false, platformSecret(key) // platform value: literal
 			raw = domain.Variable{Value: e.platformOf(owner)[key]}
+			if raw.Value == "" && kindOnly(key) {
+				if e.in.Broken != nil {
+					if why := e.in.Broken(owner); why != "" {
+						return value{}, fmt.Errorf("%s has no value: %s", e.res.Label(node), why)
+					}
+				}
+				e.warnings = append(e.warnings, fmt.Sprintf("%s is empty: the connection string of %s is off, is not reachable from outside (for a public one), or its key cannot be read. Its Settings say which, under Connection string; then deploy", e.res.Label(node), r.Name))
+			}
 		}
 	}
 	text, secret := raw.Value, platSecret

@@ -84,6 +84,13 @@ export interface QueueView {
 
 export type MessageState = "ready" | "inflight" | "dead";
 
+/** One attribute: String, Number or Binary (with an optional .label), its text as value or its bytes as base64 data. */
+export interface MessageAttribute {
+  type: string;
+  value?: string;
+  data?: string;
+}
+
 /** One message, for Peek (QueueResourceMessageView). */
 export interface QueueMessage {
   id: string;
@@ -102,6 +109,8 @@ export interface QueueMessage {
   lastError?: string;
   visibleAt: string;
   createdAt: string;
+  /** Message attributes, from SQS clients. */
+  attributes?: Record<string, MessageAttribute>;
 }
 
 export interface MessagePage {

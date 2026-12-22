@@ -20,7 +20,7 @@ import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
-import { byteLength, compact, countdown, durationLabel, jsonProblem, keyError, namespaceError, nsLabel, parseDuration, parsePresets, typedName } from "./logic";
+import { byteLength, compact, countdown, durationLabel, jsonProblem, keyError, keyWarning, namespaceError, nsLabel, parseDuration, parsePresets, shownKey, typedName } from "./logic";
 import { clearNamespace, expireKey, importKeys, isConflict, putValue, rotate } from "./ops";
 import { Expiry } from "./parts";
 import { useKV } from "./queries";
@@ -91,11 +91,11 @@ function NewKeyDialog({ kvId, open, ns: startNs, start }: { kvId: string; open: 
     try {
       await putValue(kvId, { ns, key, text: json ? JSON.stringify(JSON.parse(value)) : value, contentType: json ? "application/json" : "text/plain; charset=utf-8", ifAbsent: true, ...(ttlMs !== undefined ? { ttlMs } : {}) });
       close();
-      toast({ title: `Added “${key}”`, description: ns ? `In namespace ${ns}.` : undefined, tone: "success", action: { label: "Open", onClick: () => openKVEditor({ kvId, ns, key }) } });
+      toast({ title: `Added “${shownKey(key)}”`, description: ns ? `In namespace ${ns}.` : undefined, tone: "success", action: { label: "Open", onClick: () => openKVEditor({ kvId, ns, key }) } });
       setKey("");
     } catch (e) {
       if (isConflict(e)) setTaken(true);
-      else toast({ title: `Couldn't add “${key}”`, description: errorText(e), tone: "danger" });
+      else toast({ title: `Couldn't add “${shownKey(key)}”`, description: errorText(e), tone: "danger" });
     }
   };
   const defaultTtl = v?.settings.defaultTtlMs ?? 0;
@@ -126,7 +126,7 @@ function NewKeyDialog({ kvId, open, ns: startNs, start }: { kvId: string; open: 
           <Field label="Namespace" htmlFor={`${ids}-ns`} hint="Empty: the default one" error={namespaceError(ns)}>
             <Input id={`${ids}-ns`} mono spellCheck={false} placeholder="default" value={ns} onChange={(e) => setNs(e.target.value)} />
           </Field>
-          <Field label="Key" htmlFor={`${ids}-key`} error={keyProblem}>
+          <Field label="Key" htmlFor={`${ids}-key`} error={keyProblem} hint={keyWarning(key)}>
             <Input
               id={`${ids}-key`}
               mono
@@ -146,7 +146,7 @@ function NewKeyDialog({ kvId, open, ns: startNs, start }: { kvId: string; open: 
         <AnimatePresence initial={false}>
           {taken && (
             <motion.p key="taken" role="alert" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden text-xs text-pretty text-warning">
-              “{key}” already exists in {nsLabel(ns)}.{" "}
+              “{shownKey(key)}” already exists in {nsLabel(ns)}.{" "}
               <button
                 type="button"
                 className="font-medium underline underline-offset-2"
@@ -221,8 +221,8 @@ function ExpireDialog({ envId, kvId, d }: { envId: string; kvId: string; d: { ns
       description={
         x ? (
           <span className="flex min-w-0 items-baseline gap-1.5">
-            <span className="truncate font-mono" title={x.key}>
-              {x.key}
+            <span className="truncate font-mono" title={shownKey(x.key)}>
+              {shownKey(x.key)}
             </span>
             <span className="shrink-0">· now</span>
             <span className="shrink-0 font-mono tabular">

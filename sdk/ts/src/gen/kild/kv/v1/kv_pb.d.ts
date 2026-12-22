@@ -15,6 +15,10 @@
 // keep a store-wide counter say so (Capabilities.cas = false) and refuse
 // if_version.
 //
+// Keys: any non-empty UTF-8 up to key_max_bytes, control characters and "//"
+// included (Redis clients use both, D314). The data API refuses the few keys
+// a URL path cannot carry; a store does not.
+//
 // Expiry: an expired key is gone for every read at once, whether or not the
 // store has removed it yet (expires_at_ms <= the store's clock).
 //
@@ -949,6 +953,13 @@ export declare type WatchResponse = Message<"kild.kv.v1.WatchResponse"> & {
    * @generated from field: int64 expires_at_ms = 5;
    */
   expiresAtMs: bigint;
+
+  /**
+   * PUT only
+   *
+   * @generated from field: kild.kv.v1.ChangeCause cause = 6;
+   */
+  cause: ChangeCause;
 };
 
 /**
@@ -1088,6 +1099,40 @@ export enum EventType {
  * Describes the enum kild.kv.v1.EventType.
  */
 export declare const EventTypeSchema: GenEnum<EventType>;
+
+/**
+ * What kind of write a PUT event was (D314), for readers that name it, as
+ * Redis keyspace notifications do.
+ *
+ * @generated from enum kild.kv.v1.ChangeCause
+ */
+export enum ChangeCause {
+  /**
+   * the value was written
+   *
+   * @generated from enum value: CHANGE_CAUSE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * only the expiry changed (Expire)
+   *
+   * @generated from enum value: CHANGE_CAUSE_TTL = 1;
+   */
+  TTL = 1,
+
+  /**
+   * Incr
+   *
+   * @generated from enum value: CHANGE_CAUSE_INCR = 2;
+   */
+  INCR = 2,
+}
+
+/**
+ * Describes the enum kild.kv.v1.ChangeCause.
+ */
+export declare const ChangeCauseSchema: GenEnum<ChangeCause>;
 
 /**
  * @generated from service kild.kv.v1.KVService

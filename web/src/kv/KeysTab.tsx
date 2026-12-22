@@ -30,8 +30,8 @@ import { Skeleton } from "@/ui/skeleton";
 import { SpinnerScan } from "@/ui/spinners";
 import { Tip } from "@/ui/tooltip";
 import { keyMenu, shortcutOf } from "./keymenu";
-import { compact, flatten, nsLabel, previewOf, snippet, visibleSelection } from "./logic";
-import { copyKey, copyValue, deleteKeys, exportKeys } from "./ops";
+import { compact, flatten, nsLabel, previewOf, shownKey, snippet, visibleSelection } from "./logic";
+import { copyKey, copyKeys, copyValue, deleteKeys, exportKeys } from "./ops";
 import { Expiry, Tick } from "./parts";
 import { useKeys, useKV } from "./queries";
 import { openKVDialog, openKVEditor, useKVEditor } from "./store";
@@ -155,7 +155,7 @@ export function KeysTab({ envId, kvId, ns, onNsChange }: { envId: string; kvId: 
         <label className="flex items-center" title={all ? "Select none" : "Select every loaded key"}>
           <Checkbox checked={all} disabled={!list.length} label="Select all loaded keys" onChange={(on) => setSelected(on ? new Set(list.map((k) => k.key)) : new Set())} />
         </label>
-        <BulkBar count={chosen.length} ordered={v.capabilities.orderedList} store={v.store} onDelete={() => deleteKeys(envId, kvId, ns, chosen).then((ok) => ok && clear())} onCopy={() => navigator.clipboard.writeText(chosen.join("\n"))} onClear={clear} />
+        <BulkBar count={chosen.length} ordered={v.capabilities.orderedList} store={v.store} onDelete={() => deleteKeys(envId, kvId, ns, chosen).then((ok) => ok && clear())} onCopy={() => copyKeys(chosen)} onClear={clear} />
       </div>
 
       <div className={cn(COLS, "h-6 shrink-0 font-mono text-[10px] tracking-wide text-fg-subtle uppercase")} style={{ scrollbarGutter: "stable" }} aria-hidden>
@@ -334,6 +334,7 @@ function Row({
   const chars = useSetting("ui.kv.preview_chars");
   const menu = () => keyMenu(envId, kvId, k, bulk, onDeleted);
   const edit = () => openKVEditor({ kvId, ns: k.ns, key: k.key });
+  const name = shownKey(k.key);
   return (
     <div
       role="row"
@@ -354,11 +355,11 @@ function Row({
       <span role="gridcell" className="flex items-center">
         {/* oxlint-disable-next-line jsx-a11y/label-has-associated-control, jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- Checkbox renders the input inside; its click must not open the editor */}
         <label className="flex items-center" onClick={(e) => e.stopPropagation()}>
-          <Checkbox checked={checked} label={`Select ${k.key}`} onChange={onCheck} />
+          <Checkbox checked={checked} label={`Select ${name}`} onChange={onCheck} />
         </label>
       </span>
-      <span role="gridcell" className="truncate font-mono text-[11px] text-fg" title={k.key}>
-        {k.key}
+      <span role="gridcell" className="truncate font-mono text-[11px] text-fg" title={name}>
+        {name}
       </span>
       <span role="gridcell" className={cn("truncate text-xs", k.preview === undefined || !k.size ? "text-fg-subtle italic" : "text-fg-muted")} title={k.contentType || "no content type"}>
         {previewOf(k, chars)}
@@ -374,7 +375,7 @@ function Row({
       </span>
       <span role="gridcell" className="flex justify-end">
         <IconButton
-          label={`Actions for ${k.key}`}
+          label={`Actions for ${name}`}
           icon={Ellipsis}
           size="icon-sm"
           variant="ghost"

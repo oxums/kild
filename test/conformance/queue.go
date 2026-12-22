@@ -253,6 +253,41 @@ func init() {
 				t.Errorf("binary body: %v", got)
 			}
 		}},
+		Scenario{Name: "attributes", Description: "attributes round-trip with their types, count towards the size limit, and the first delivery's time stays (D315)", Run: func(t *T) {
+			if !qCaps(t).Attributes {
+				t.Skipf("the store keeps no attributes")
+			}
+			q := qNew(t, &queuev1.Settings{VisibilityMs: 30_000, MaxAttempts: 3, MaxBodyBytes: 100})
+			attrs := map[string]*queuev1.Attribute{"trace": {Type: "String", Value: []byte("a\u00e9")}, "n": {Type: "Number.int", Value: []byte("7")}, "raw": {Type: "Binary", Value: []byte{0, 0xff}}}
+			qPub(t, q, &queuev1.OutMessage{Body: []byte("x"), Attributes: attrs}, &queuev1.OutMessage{Body: []byte("plain")})
+			got := qPull(t, q, 2)
+			if len(got) != 2 {
+				t.Fatalf("pulled %d messages, want 2", len(got))
+			}
+			for name, a := range attrs {
+				if g := got[0].Attributes[name]; g.GetType() != a.Type || !bytes.Equal(g.GetValue(), a.Value) {
+					t.Errorf("attribute %s: %v, want %v", name, g, a)
+				}
+			}
+			if len(got[0].Attributes) != 3 || len(got[1].Attributes) != 0 {
+				t.Errorf("attributes: %v and %v", got[0].Attributes, got[1].Attributes)
+			}
+			first := got[0].FirstReceivedAtMs
+			if first < got[0].CreatedAtMs || first == 0 {
+				t.Errorf("first received at %d, created at %d", first, got[0].CreatedAtMs)
+			}
+			_, err := qClient(t).Nack(t.Context(), connect.NewRequest(&queuev1.NackRequest{Queue: q, Receipt: got[0].Receipt}))
+			t.Must(err, "Nack")
+			time.Sleep(20 * time.Millisecond)
+			if again := qPull(t, q, 1); len(again) != 1 || again[0].FirstReceivedAtMs != first || again[0].Attempts != 2 {
+				t.Errorf("redelivered: %v, want the first delivery's time %d", again, first)
+			}
+			_, err = qClient(t).Publish(t.Context(), connect.NewRequest(&queuev1.PublishRequest{Queue: q, Messages: []*queuev1.OutMessage{
+				{Body: []byte("x"), Attributes: map[string]*queuev1.Attribute{"big": {Type: "String", Value: make([]byte, 101)}}}}}))
+			if connect.CodeOf(err) != connect.CodeInvalidArgument {
+				t.Errorf("attributes over the size limit: %v, want InvalidArgument", err)
+			}
+		}},
 		Scenario{Name: "delay", Description: "a delayed message is not delivered before its delay", Run: func(t *T) {
 			q := qNew(t, nil)
 			qPub(t, q, &queuev1.OutMessage{Body: []byte("later"), DelayMs: 400})

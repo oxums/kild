@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/previews"
+	"github.com/lu2000luk/kild/core/router"
 	"github.com/lu2000luk/kild/core/router/gate"
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/share"
@@ -308,7 +310,7 @@ func TestMembershipChangeRevokes(t *testing.T) {
 	}
 	// The removed member's renewal fails at the handoff.
 	f.setPolicy(&Policy{Protected: true, Methods: Methods{Kild: &AllowMethod{}}})
-	_, err := f.svc.Handoff(f.ctx, f.env, f.rid, host, MethodKild, Person{UserID: "usr_1", Email: "ana@example.com", Member: false})
+	_, err := f.svc.Handoff(f.ctx, f.env, f.rid, host, "", MethodKild, Person{UserID: "usr_1", Email: "ana@example.com", Member: false})
 	var he *HandoffError
 	if !asHandoff(err, &he) || he.Title != "Not a member" {
 		t.Fatalf("a former member is refused: %v", err)
@@ -424,10 +426,10 @@ func TestEmailCodeNoEnumeration(t *testing.T) {
 func TestHandoffSingleUse(t *testing.T) {
 	f := newFixture(t, &Policy{Protected: true, Methods: Methods{Kild: &AllowMethod{}}})
 	ana := Person{UserID: "usr_1", Email: "ana@example.com", Member: true}
-	if _, err := f.svc.Handoff(f.ctx, f.env, f.rid, "evil.example", MethodKild, ana); err == nil {
+	if _, err := f.svc.Handoff(f.ctx, f.env, f.rid, "evil.example", "", MethodKild, ana); err == nil {
 		t.Fatal("a handoff to another host is refused")
 	}
-	code, err := f.svc.Handoff(f.ctx, f.env, f.rid, host, MethodKild, ana)
+	code, err := f.svc.Handoff(f.ctx, f.env, f.rid, host, "", MethodKild, ana)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,7 +440,7 @@ func TestHandoffSingleUse(t *testing.T) {
 	if w := f.visit("GET", "/callback?code="+code+"&rd=%2F", nil); w.Code != http.StatusForbidden {
 		t.Fatalf("a code tried once elsewhere is spent: %d", w.Code)
 	}
-	code, _ = f.svc.Handoff(f.ctx, f.env, f.rid, host, MethodKild, ana)
+	code, _ = f.svc.Handoff(f.ctx, f.env, f.rid, host, "", MethodKild, ana)
 	w := f.visit("GET", "/callback?code="+code+"&rd=%2Fhome", nil)
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/home" || cookie(w, gate.AccessCookie) == nil {
 		t.Fatalf("first use signs in: %d %q", w.Code, w.Header().Get("Location"))
@@ -447,7 +449,7 @@ func TestHandoffSingleUse(t *testing.T) {
 		t.Fatalf("second use: %d", w.Code)
 	}
 	// An expired code is refused.
-	code, _ = f.svc.Handoff(f.ctx, f.env, f.rid, host, MethodKild, ana)
+	code, _ = f.svc.Handoff(f.ctx, f.env, f.rid, host, "", MethodKild, ana)
 	f.now = f.now.Add(31 * time.Second)
 	if w := f.visit("GET", "/callback?code="+code+"&rd=%2F", nil); w.Code != http.StatusForbidden {
 		t.Fatalf("expired: %d", w.Code)
@@ -592,5 +594,28 @@ func TestPolicyValidate(t *testing.T) {
 	}
 	if errs, _ := (Policy{Protected: true, Methods: Methods{Password: true}, Bypass: []string{"/healthz", "/webhooks/*", "/static/"}}).Validate(); len(errs) != 0 {
 		t.Fatal(errs)
+	}
+}
+
+// One machine has a whole IPv6 /64 to itself: it still gets one share of the
+// waiting sign-ins, and pushes out its own, not others'.
+func TestWaitingSignInsPerNetwork(t *testing.T) {
+	var d devices
+	now := time.Now()
+	add := func(ip string, i int) bool {
+		n := &device{expires: now.Add(time.Hour), made: now.Add(time.Duration(i) * time.Second)}
+		_, n.net = router.Bucket(router.Action{}, ip, nil, 64)
+		return d.add(ip, n, now, 10, 3)
+	}
+	if !add("198.51.100.7", 0) || !add("2001:db8:1::1", 0) {
+		t.Fatal("refused")
+	}
+	for i := range 40 {
+		if !add(fmt.Sprintf("2001:db8::%x", i+1), i) {
+			t.Fatalf("%d: a stranger filled the list", i)
+		}
+	}
+	if len(d.wait) != 5 || d.wait[digest("198.51.100.7")] == nil || d.wait[digest("2001:db8:1::1")] == nil {
+		t.Errorf("%d waiting", len(d.wait))
 	}
 }

@@ -12,6 +12,7 @@
 #                                        stable channel wait update.stable_delay (48 h) before taking one
 #   <url>/v<version>/kild_<version>_linux_<arch>.tar.gz, .deb, .rpm, SHA256SUMS,
 #                    kild-cli_<version>_<os>_<arch>.tar.gz (.zip on Windows),
+#                    kild-tcp_<version>_<os>_<arch>.tar.gz (.zip on Windows; scripts/package-kild-tcp.sh),
 #                    SHA256SUMS.sigstore.json, *.sbom.json, NOTES.md
 #
 # Run by .github/workflows/release.yml after `goreleaser release --skip=publish`.
@@ -47,6 +48,12 @@ PFX=${PFX:+$PFX/}
 [ -f dist/SHA256SUMS ] || die "dist/SHA256SUMS is missing: run goreleaser first (goreleaser release --clean --skip=publish)."
 ls dist/kild_"$VERSION"_linux_*.tar.gz >/dev/null 2>&1 || die "dist/ has no kild_${VERSION}_linux_*.tar.gz: does the tag match VERSION=$VERSION?"
 ls dist/kild-cli_"$VERSION"_windows_*.zip >/dev/null 2>&1 || die "dist/ has no kild-cli_${VERSION}_windows_*.zip: the kild-cli build in .goreleaser.yaml did not run (install.ps1 and the CLI's self-update need it)."
+# kild-tcp is built before GoReleaser, which only adds its archives to SHA256SUMS (checksum.extra_files).
+TCP=$(sh scripts/package-kild-tcp.sh check "$VERSION") || exit 1
+for f in $TCP; do
+	grep -qxF "$(sha256sum <"$f" | cut -d' ' -f1)  ${f##*/}" dist/SHA256SUMS ||
+		die "dist/SHA256SUMS does not cover ${f##*/} as it is in ${f%/*}: goreleaser ran without it or with another build of it. Run goreleaser again with the six kild-tcp archives in place."
+done
 
 # The channel rule matches core/update (Version.Channel): -nightly… is nightly, any other prerelease is beta.
 case $VERSION in
@@ -87,9 +94,9 @@ PREV=$(git describe --tags --abbrev=0 "v$VERSION^" 2>/dev/null || true)
 } >"$NOTES"
 
 # 1. The version directory: everything a host needs before any pointer names it.
-for f in dist/*.tar.gz dist/*.zip dist/*.deb dist/*.rpm dist/*.sbom.json dist/SHA256SUMS*; do # goreleaser --clean: only this version
+for f in dist/*.tar.gz dist/*.zip dist/*.deb dist/*.rpm dist/*.sbom.json dist/SHA256SUMS* $TCP; do # goreleaser --clean: only this version
 	[ -f "$f" ] || continue
-	put "$f" "v$VERSION/${f#dist/}" "$IMMUTABLE"
+	put "$f" "v$VERSION/${f##*/}" "$IMMUTABLE"
 done
 put "$NOTES" "v$VERSION/NOTES.md" "$IMMUTABLE" "text/markdown; charset=utf-8"
 

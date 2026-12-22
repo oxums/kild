@@ -100,6 +100,9 @@ export function createMockKV(server: MockServer, now: () => number = Date.now): 
     put(s, "", "blob/avatar-7.png", Uint8Array.from({ length: 2400 }, (_, k) => (k < 8 ? [137, 80, 78, 71, 13, 10, 26, 10][k]! : (k * 31 + 7) % 256)), "image/png", 0);
     put(s, "", "empty/marker", new Uint8Array(), "application/octet-stream", 0);
     put(s, "", `long/${"segment-".repeat(48)}end`, enc.encode("a key near the 512-byte limit"), "text/plain", 0);
+    // Keys only Redis clients write: a URL, and bytes that are not UTF-8 (stored as U+10FF80 to U+10FFFF).
+    put(s, "cache", "cache:https://example.com//a/../b", enc.encode("<html></html>"), "text/plain", t + 40 * 60_000);
+    put(s, "cache", "bin:\u{10FFFF}\u{10FF80}\n", enc.encode("a binary key"), "text/plain", 0);
     put(s, "", "report/2026-12", json({ rows: Array.from({ length: 4000 }, (_, i) => ({ day: i % 31, total: (i * 7919) % 1000 })) }), "application/json", 0);
     for (let i = 1; i <= 40; i++) put(s, "sessions", `sess_${rnd(16)}`, json({ userId: i, createdAt: new Date(t - i * 60_000).toISOString() }), "application/json", t + i * 45_000);
     for (let i = 1; i <= 18; i++) put(s, "cache", `page:/blog/post-${i}`, enc.encode(`<html><body><h1>Post ${i}</h1></body></html>`), "text/html; charset=utf-8", t + 15 * 60_000);

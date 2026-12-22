@@ -45,6 +45,7 @@ import (
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
@@ -113,6 +114,9 @@ func init() {
 			CREATE TABLE counters (k TEXT PRIMARY KEY, v INTEGER NOT NULL) WITHOUT ROWID;
 			INSERT INTO counters (k, v) VALUES ('ready', 0), ('inflight', 0), ('dead', 0), ('published', 0), ('acked', 0), ('nacked', 0), ('dead_lettered', 0);
 			CREATE TABLE meta (k TEXT PRIMARY KEY, v BLOB NOT NULL) WITHOUT ROWID;`,
+			// 2: message attributes (EncodeAttrs) and the first delivery (D315).
+			`ALTER TABLE messages ADD COLUMN attrs BLOB;
+			ALTER TABLE messages ADD COLUMN first_received_at INTEGER NOT NULL DEFAULT 0;`,
 		}})
 }
 
@@ -380,7 +384,7 @@ func receiptSeq(r string) (int64, bool) {
 	return n, err == nil && n > 0
 }
 
-const msgCols = `seq, id, state, body, content_type, grp, dedup, attempts, max_attempts, receipt, visible_at, created_at, last_error`
+const msgCols = `seq, id, state, body, content_type, grp, dedup, attempts, max_attempts, receipt, visible_at, created_at, last_error, attrs, first_received_at`
 
 type scanner interface{ Scan(...any) error }
 
@@ -388,7 +392,12 @@ func scanMsg(r scanner) (*queuev1.Message, error) {
 	var m queuev1.Message
 	var state int32
 	var seq int64
-	err := r.Scan(&seq, &m.Id, &state, &m.Body, &m.ContentType, &m.Group, &m.DedupId, &m.Attempts, &m.MaxAttempts, &m.Receipt, &m.VisibleAtMs, &m.CreatedAtMs, &m.LastError)
+	var attrs []byte
+	err := r.Scan(&seq, &m.Id, &state, &m.Body, &m.ContentType, &m.Group, &m.DedupId, &m.Attempts, &m.MaxAttempts, &m.Receipt, &m.VisibleAtMs, &m.CreatedAtMs, &m.LastError,
+		&attrs, &m.FirstReceivedAtMs)
+	if err == nil {
+		m.Attributes, err = DecodeAttrs(attrs)
+	}
 	m.State, m.Seq = queuev1.State(state), uint64(seq) //nolint:gosec // seq is positive
 	if m.Body == nil {
 		m.Body = []byte{}
@@ -396,10 +405,41 @@ func scanMsg(r scanner) (*queuev1.Message, error) {
 	return &m, err
 }
 
+// Size is what a message counts towards max_body_bytes: its body and its
+// attributes' names, types and values, as SQS counts them.
+func Size(m *queuev1.OutMessage) int {
+	n := len(m.Body)
+	for name, a := range m.Attributes {
+		n += len(name) + len(a.GetType()) + len(a.GetValue())
+	}
+	return n
+}
+
+// EncodeAttrs is how stores keep a message's attributes (nil for none).
+func EncodeAttrs(attrs map[string]*queuev1.Attribute) []byte {
+	if len(attrs) == 0 {
+		return nil
+	}
+	b, _ := proto.Marshal(&queuev1.OutMessage{Attributes: attrs}) // cannot fail: names are UTF-8 already
+	return b
+}
+
+// DecodeAttrs reads what EncodeAttrs wrote.
+func DecodeAttrs(b []byte) (map[string]*queuev1.Attribute, error) {
+	if len(b) == 0 {
+		return nil, nil
+	}
+	var m queuev1.OutMessage
+	if err := proto.Unmarshal(b, &m); err != nil {
+		return nil, fmt.Errorf("damaged message attributes: %w", err)
+	}
+	return m.Attributes, nil
+}
+
 // ---- RPCs ----
 
 func (e *Engine) GetCapabilities(context.Context, *connect.Request[queuev1.GetCapabilitiesRequest]) (*connect.Response[queuev1.GetCapabilitiesResponse], error) {
-	return connect.NewResponse(&queuev1.GetCapabilitiesResponse{Capabilities: &queuev1.Capabilities{Store: e.store, OrderingKey: true, Dedup: true, LongPoll: true,
+	return connect.NewResponse(&queuev1.GetCapabilitiesResponse{Capabilities: &queuev1.Capabilities{Store: e.store, Attributes: true, OrderingKey: true, Dedup: true, LongPoll: true,
 		Peek: true, PerMessageVisibility: true}}), nil
 }
 
@@ -531,8 +571,8 @@ func (e *Engine) Publish(ctx context.Context, req *connect.Request[queuev1.Publi
 	fieldMax := SetFieldMax.Get(e.cfg, config.Instance)
 	// The whole batch is checked first: one bad message refuses all of them.
 	for i, m := range req.Msg.Messages {
-		if uint64(len(m.Body)) > s.MaxBodyBytes {
-			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("message %d is %d bytes, over the queue's limit of %d (maxBytes): nothing in this batch was published. Put large payloads in a bucket and send their key, or raise the queue's maxBytes", i, len(m.Body), s.MaxBodyBytes))
+		if uint64(Size(m)) > s.MaxBodyBytes {
+			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("message %d is %d bytes, over the queue's limit of %d (maxBytes): nothing in this batch was published. Put large payloads in a bucket and send their key, or raise the queue's maxBytes", i, Size(m), s.MaxBodyBytes))
 		}
 		if len(m.Group) > fieldMax || len(m.DedupId) > fieldMax {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("message %d: the ordering key or deduplication id is longer than %d bytes (queue.message.key_max_bytes): nothing in this batch was published", i, fieldMax))
@@ -628,7 +668,7 @@ func (e *Engine) room(ctx context.Context, tx *sql.Tx, reqs []*pubReq) error {
 	var incoming int64
 	for _, p := range reqs {
 		for _, m := range p.msgs {
-			incoming += int64(len(m.Body))
+			incoming += int64(Size(m))
 		}
 	}
 	limit := int64(SetFileMax.Get(e.cfg, config.Instance))
@@ -689,8 +729,8 @@ func (e *Engine) insert(ctx context.Context, tx *sql.Tx, reqs []*pubReq) error {
 			if body == nil {
 				body = []byte{}
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO messages (id, state, head, body, content_type, grp, dedup, attempts, max_attempts, visible_at, created_at)
-				VALUES (?, 1, ?, ?, ?, ?, ?, 0, ?, ?, ?)`, id, head, body, m.ContentType, m.Group, m.DedupId, attempts, now+delayOf(m, p.s), now); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO messages (id, state, head, body, content_type, grp, dedup, attempts, max_attempts, visible_at, created_at, attrs)
+				VALUES (?, 1, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`, id, head, body, m.ContentType, m.Group, m.DedupId, attempts, now+delayOf(m, p.s), now, EncodeAttrs(m.Attributes)); err != nil {
 				return err
 			}
 			if m.DedupId != "" {
@@ -821,8 +861,9 @@ func (e *Engine) claim(ctx context.Context, tx *sql.Tx, n int, vis int64) ([]*qu
 	out := make([]*queuev1.Message, 0, len(cands))
 	var fromReady int64
 	for _, c := range cands {
-		m, err := scanMsg(tx.QueryRowContext(ctx, `UPDATE messages SET state = 2, receipt = ?, visible_at = ?, attempts = attempts + 1 WHERE seq = ? RETURNING `+msgCols,
-			newReceipt(c.seq), now+vis, c.seq))
+		m, err := scanMsg(tx.QueryRowContext(ctx, `UPDATE messages SET state = 2, receipt = ?, visible_at = ?, attempts = attempts + 1,
+			first_received_at = CASE WHEN first_received_at = 0 THEN ? ELSE first_received_at END WHERE seq = ? RETURNING `+msgCols,
+			newReceipt(c.seq), now+vis, now, c.seq))
 		if err != nil {
 			return nil, err
 		}

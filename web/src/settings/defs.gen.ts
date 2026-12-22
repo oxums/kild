@@ -210,6 +210,7 @@ export interface SettingValues {
   "ui.color.staged": string;
   "ui.color.storage": string;
   "ui.color.visitors": string;
+  "ui.compat.reveal_duration": number;
   "ui.components.agent_poll": number;
   "ui.components.usage_preview": number;
   "ui.danger.skip_confirm": boolean;
@@ -3659,6 +3660,22 @@ export const settingDefs: readonly SettingDef[] = [
     "scopes": [
       "user"
     ],
+    "client": true
+  },
+  {
+    "key": "ui.compat.reveal_duration",
+    "kind": "duration",
+    "default": 30000,
+    "title": "Revealed key hides after",
+    "description": "How long a revealed connection string stays on screen before it is masked again. 0 keeps it until you hide it.",
+    "group": "ui.compat",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 600000,
+    "step": 1000,
+    "unit": "ms",
     "client": true
   },
   {

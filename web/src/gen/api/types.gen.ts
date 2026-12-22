@@ -386,6 +386,10 @@ export type AccessStatus = {
 };
 
 export type AccessView = {
+    /**
+     * You may deploy here, which is what making and changing TCP addresses needs.
+     */
+    canDeploy: boolean;
     canEdit: boolean;
     /**
      * The default that applies to this service when it sets no policy: the nearest of its project's, workspace's and the instance's. null: none.
@@ -3070,6 +3074,136 @@ export type CodingTaskView = {
     task: CodingTask;
 };
 
+export type CompatKeyInBody = {
+    /**
+     * Who or what uses it.
+     */
+    name?: string;
+    /**
+     * A queue's keys always have readwrite.
+     */
+    permission?: 'read' | 'readwrite';
+};
+
+export type CompatKeyView = {
+    createdAt: string;
+    /**
+     * For a queue, the access key id.
+     */
+    id: string;
+    lastUsedAt?: string;
+    name: string;
+    permission: 'read' | 'readwrite';
+    /**
+     * The one in the variables.
+     */
+    primary: boolean;
+};
+
+export type CompatRevealInBody = {
+    /**
+     * A key's id; empty: the primary one.
+     */
+    key?: string;
+};
+
+export type CompatRotateInBody = {
+    /**
+     * Redeploy the services that read the connection string, so they use the new key.
+     */
+    redeploy?: boolean;
+};
+
+export type CompatRotation = {
+    /**
+     * Services that read the connection string.
+     */
+    connected: Array<string>;
+    /**
+     * The primary key now.
+     */
+    key: CompatKeyView;
+    /**
+     * The key before: it works until it is revoked.
+     */
+    old?: string;
+    redeployed: Array<string>;
+};
+
+export type CompatSecret = {
+    key: CompatKeyView;
+    /**
+     * The variables with this key's secret: REDIS_URL, or AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.
+     */
+    values: {
+        [key: string]: string;
+    };
+};
+
+export type CompatTraffic = {
+    /**
+     * Open Redis connections.
+     */
+    clients: number;
+    /**
+     * Oldest first, one every kv.metrics.interval.
+     */
+    points: Array<Point>;
+    /**
+     * Unsupported commands or actions clients tried, most tried first.
+     */
+    refused: Array<Refused>;
+};
+
+export type CompatVariable = {
+    about: string;
+    name: string;
+    secret: boolean;
+    /**
+     * With the key masked; reveal answers the real one.
+     */
+    value: string;
+};
+
+export type CompatView = {
+    addresses: Array<string>;
+    /**
+     * Why an admin's setting keeps it off, and how to turn it on.
+     */
+    blocked?: string;
+    /**
+     * As deployed. Change it in the resource's config, compat.enabled.
+     */
+    enabled: boolean;
+    environmentId: string;
+    fifo: boolean;
+    id: string;
+    /**
+     * Oldest first.
+     */
+    keys: Array<CompatKeyView>;
+    kind: 'kv' | 'queue';
+    maxKeys: number;
+    name: string;
+    /**
+     * Why it does not work now, and what to do.
+     */
+    problem?: string;
+    public: boolean;
+    /**
+     * The setting that allows connection strings: kv.compat.enabled or queue.compat.enabled.
+     */
+    setting: string;
+    /**
+     * The Redis commands or SQS actions it answers.
+     */
+    supported: Array<Supported>;
+    /**
+     * What services get. Shown also while it is off.
+     */
+    variables: Array<CompatVariable>;
+};
+
 export type ComponentApplyResult = {
     component: string;
     /**
@@ -3396,6 +3530,17 @@ export type Conflict = {
     mine: unknown;
     path: string;
     resourceId?: string;
+};
+
+export type Conn = {
+    bytesIn: number;
+    bytesOut: number;
+    ip: string;
+    since: string;
+    /**
+     * An email, a machine token's name, or the client's address when no sign-in was needed.
+     */
+    who: string;
 };
 
 export type ConnectForward = {
@@ -10461,6 +10606,28 @@ export type PlanStep = {
     what: string;
 };
 
+export type Point = {
+    at: string;
+    bytesIn: number;
+    bytesOut: number;
+    /**
+     * Open Redis connections.
+     */
+    clients: number;
+    /**
+     * Of those, failed a second.
+     */
+    errors: number;
+    /**
+     * Of those, refused a second: unsupported, not allowed or over a limit.
+     */
+    refused: number;
+    /**
+     * Redis commands or SQS requests a second.
+     */
+    requests: number;
+};
+
 export type PoliciesOutBody = {
     items: Array<BackupPolicyRow> | null;
 };
@@ -12063,6 +12230,12 @@ export type QueuePushState = {
 export type QueueResourceMessageView = {
     attempts: number;
     /**
+     * Message attributes, from the SQS connection string.
+     */
+    attributes?: {
+        [key: string]: QueueWireAttribute;
+    };
+    /**
      * The body, when it is JSON.
      */
     body?: unknown;
@@ -12224,6 +12397,12 @@ export type QueueView = {
      * Visible now.
      */
     ready: number;
+};
+
+export type QueueWireAttribute = {
+    data?: string;
+    type: string;
+    value?: string;
 };
 
 export type QuietHours = {
@@ -12403,6 +12582,12 @@ export type RedriveInBody = {
 export type Ref = {
     id?: string;
     scope: string;
+};
+
+export type Refused = {
+    count: number;
+    last: string;
+    name: string;
 };
 
 export type RejectInBody = {
@@ -16017,6 +16202,16 @@ export type SuperuserView = {
     user?: string;
 };
 
+export type Supported = {
+    group: string;
+    name: string;
+    summary: string;
+    /**
+     * Changes data: a read-only key may not run it.
+     */
+    write: boolean;
+};
+
 export type SwapResult = {
     /**
      * The staged changeset; review and deploy it to put the restored data live.
@@ -16083,6 +16278,207 @@ export type SyncPreview = {
     to: Environment;
 };
 
+export type TcpAddressCreate = {
+    /**
+     * Default: tcp_http.form.
+     */
+    form?: 'auto' | 'host' | 'path';
+    /**
+     * Who or what it is for.
+     */
+    note?: string;
+    /**
+     * One of the service's public TCP ports.
+     */
+    publicPort: number;
+};
+
+export type TcpAddressDetail = {
+    /**
+     * Bytes from clients to the service.
+     */
+    bytesIn: number;
+    /**
+     * Bytes from the service to clients.
+     */
+    bytesOut: number;
+    /**
+     * Open connections, oldest first.
+     */
+    clients: Array<Conn>;
+    /**
+     * kild-tcp <url>.
+     */
+    command: string;
+    /**
+     * Connections carried so far.
+     */
+    connections: number;
+    createdAt: string;
+    createdBy?: string;
+    /**
+     * Switched off: refuses everyone until switched on again.
+     */
+    disabled: boolean;
+    environmentId: string;
+    /**
+     * host: a name of its own on the router. path: /tcp/<id> on Kild's own address.
+     */
+    form: 'host' | 'path';
+    /**
+     * Form host: its name.
+     */
+    host?: string;
+    /**
+     * Its slug, in the address itself.
+     */
+    id: string;
+    lastUsedAt?: string;
+    /**
+     * Who last connected: an email, a machine token's name, or an address when no sign-in was needed.
+     */
+    lastUsedBy?: string;
+    /**
+     * Who or what it is for.
+     */
+    note?: string;
+    /**
+     * Connections open now.
+     */
+    open: number;
+    /**
+     * The port inside the service when the address was made; kild-tcp opens the same one locally unless told otherwise.
+     */
+    port: number;
+    projectId: string;
+    /**
+     * The service's public TCP port it carries.
+     */
+    publicPort: number;
+    resourceId: string;
+    router?: string;
+    /**
+     * The service's name.
+     */
+    service?: string;
+    /**
+     * The service still has this public TCP port. false: connections are refused until it does.
+     */
+    serving: boolean;
+    /**
+     * The service's access policy asks clients to sign in. false: anyone with the address gets in.
+     */
+    signIn: boolean;
+    /**
+     * The address itself, what kild-tcp takes.
+     */
+    url: string;
+    /**
+     * Why it has this form.
+     */
+    why?: string;
+};
+
+export type TcpAddressView = {
+    /**
+     * Bytes from clients to the service.
+     */
+    bytesIn: number;
+    /**
+     * Bytes from the service to clients.
+     */
+    bytesOut: number;
+    /**
+     * kild-tcp <url>.
+     */
+    command: string;
+    /**
+     * Connections carried so far.
+     */
+    connections: number;
+    createdAt: string;
+    createdBy?: string;
+    /**
+     * Switched off: refuses everyone until switched on again.
+     */
+    disabled: boolean;
+    environmentId: string;
+    /**
+     * host: a name of its own on the router. path: /tcp/<id> on Kild's own address.
+     */
+    form: 'host' | 'path';
+    /**
+     * Form host: its name.
+     */
+    host?: string;
+    /**
+     * Its slug, in the address itself.
+     */
+    id: string;
+    lastUsedAt?: string;
+    /**
+     * Who last connected: an email, a machine token's name, or an address when no sign-in was needed.
+     */
+    lastUsedBy?: string;
+    /**
+     * Who or what it is for.
+     */
+    note?: string;
+    /**
+     * Connections open now.
+     */
+    open: number;
+    /**
+     * The port inside the service when the address was made; kild-tcp opens the same one locally unless told otherwise.
+     */
+    port: number;
+    projectId: string;
+    /**
+     * The service's public TCP port it carries.
+     */
+    publicPort: number;
+    resourceId: string;
+    router?: string;
+    /**
+     * The service's name.
+     */
+    service?: string;
+    /**
+     * The service still has this public TCP port. false: connections are refused until it does.
+     */
+    serving: boolean;
+    /**
+     * The service's access policy asks clients to sign in. false: anyone with the address gets in.
+     */
+    signIn: boolean;
+    /**
+     * The address itself, what kild-tcp takes.
+     */
+    url: string;
+    /**
+     * Why it has this form.
+     */
+    why?: string;
+};
+
+export type TcpClient = {
+    items: Array<TcpClientDownload>;
+    /**
+     * The releases page, when releases are on GitHub.
+     */
+    page?: string;
+    /**
+     * Empty for a development build of Kild, which has no release of its own.
+     */
+    version?: string;
+};
+
+export type TcpClientDownload = {
+    arch: 'amd64' | 'arm64';
+    os: 'windows' | 'darwin' | 'linux';
+    url: string;
+};
+
 export type TakeInBody = {
     name?: string;
     /**
@@ -16107,6 +16503,14 @@ export type TargetStats = {
      * otlp, prometheus or loki.
      */
     target: string;
+};
+
+export type TcpChangeInBody = {
+    /**
+     * true: refuse everyone and close open connections; false: let them in again.
+     */
+    disabled?: boolean;
+    note?: string;
 };
 
 export type TeamLeftovers = {
@@ -19414,6 +19818,53 @@ export type McpResponses = {
 
 export type McpResponse = McpResponses[keyof McpResponses];
 
+export type OpenTcpAddressData = {
+    body?: never;
+    path: {
+        /**
+         * The address's id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/tcp/{id}';
+};
+
+export type OpenTcpAddressResponses = {
+    /**
+     * The info document.
+     */
+    200: {
+        /**
+         * Where to start a sign-in, relative to the origin (RFC 8628 device authorization); absent when there is none to start.
+         */
+        device?: string;
+        id: string;
+        /**
+         * The service's name.
+         */
+        name: string;
+        /**
+         * The service's own port, the one to open locally.
+         */
+        port: number;
+        /**
+         * The WebSocket subprotocol: kild-tcp.v1.
+         */
+        protocol: string;
+        /**
+         * The service's access policy asks clients to sign in.
+         */
+        signIn: boolean;
+        /**
+         * Where to ask for its result, relative to the origin.
+         */
+        token?: string;
+    };
+};
+
+export type OpenTcpAddressResponse = OpenTcpAddressResponses[keyof OpenTcpAddressResponses];
+
 export type ListAccessDefaultsData = {
     body?: never;
     path?: never;
@@ -22442,6 +22893,184 @@ export type ProposeCodingTaskResponses = {
 };
 
 export type ProposeCodingTaskResponse = ProposeCodingTaskResponses[keyof ProposeCodingTaskResponses];
+
+export type GetCompatData = {
+    body?: never;
+    path: {
+        /**
+         * The key-value store's or queue's resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/compat/{id}';
+};
+
+export type GetCompatErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetCompatError = GetCompatErrors[keyof GetCompatErrors];
+
+export type GetCompatResponses = {
+    /**
+     * OK
+     */
+    200: CompatView;
+};
+
+export type GetCompatResponse = GetCompatResponses[keyof GetCompatResponses];
+
+export type CreateCompatKeyData = {
+    body: CompatKeyInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/compat/{id}/keys';
+};
+
+export type CreateCompatKeyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateCompatKeyError = CreateCompatKeyErrors[keyof CreateCompatKeyErrors];
+
+export type CreateCompatKeyResponses = {
+    /**
+     * Created
+     */
+    201: CompatSecret;
+};
+
+export type CreateCompatKeyResponse = CreateCompatKeyResponses[keyof CreateCompatKeyResponses];
+
+export type RevokeCompatKeyData = {
+    body?: never;
+    path: {
+        id: string;
+        key: string;
+    };
+    query?: {
+        /**
+         * Needed always: clients signed in with the key are disconnected at once.
+         */
+        confirm?: boolean;
+        /**
+         * When it is the primary key: redeploy the services that read the connection string, so they use the new primary.
+         */
+        redeploy?: boolean;
+    };
+    url: '/v1/compat/{id}/keys/{key}';
+};
+
+export type RevokeCompatKeyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RevokeCompatKeyError = RevokeCompatKeyErrors[keyof RevokeCompatKeyErrors];
+
+export type RevokeCompatKeyResponses = {
+    /**
+     * OK
+     */
+    200: CompatRotation;
+};
+
+export type RevokeCompatKeyResponse = RevokeCompatKeyResponses[keyof RevokeCompatKeyResponses];
+
+export type RevealCompatData = {
+    body: CompatRevealInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/compat/{id}/reveal';
+};
+
+export type RevealCompatErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RevealCompatError = RevealCompatErrors[keyof RevealCompatErrors];
+
+export type RevealCompatResponses = {
+    /**
+     * OK
+     */
+    200: CompatSecret;
+};
+
+export type RevealCompatResponse = RevealCompatResponses[keyof RevealCompatResponses];
+
+export type RotateCompatKeyData = {
+    body: CompatRotateInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/compat/{id}/rotate';
+};
+
+export type RotateCompatKeyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RotateCompatKeyError = RotateCompatKeyErrors[keyof RotateCompatKeyErrors];
+
+export type RotateCompatKeyResponses = {
+    /**
+     * OK
+     */
+    200: CompatRotation;
+};
+
+export type RotateCompatKeyResponse = RotateCompatKeyResponses[keyof RotateCompatKeyResponses];
+
+export type GetCompatTrafficData = {
+    body?: never;
+    path: {
+        /**
+         * The key-value store's or queue's resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/compat/{id}/traffic';
+};
+
+export type GetCompatTrafficErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetCompatTrafficError = GetCompatTrafficErrors[keyof GetCompatTrafficErrors];
+
+export type GetCompatTrafficResponses = {
+    /**
+     * OK
+     */
+    200: CompatTraffic;
+};
+
+export type GetCompatTrafficResponse = GetCompatTrafficResponses[keyof GetCompatTrafficResponses];
 
 export type ListComponentPackagesData = {
     body?: never;
@@ -27477,6 +28106,41 @@ export type SyncEnvironmentResponses = {
 };
 
 export type SyncEnvironmentResponse = SyncEnvironmentResponses[keyof SyncEnvironmentResponses];
+
+export type ListTcpAddressesData = {
+    body?: never;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Only this service's addresses.
+         */
+        resource?: string;
+    };
+    url: '/v1/environments/{id}/tcp-addresses';
+};
+
+export type ListTcpAddressesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListTcpAddressesError = ListTcpAddressesErrors[keyof ListTcpAddressesErrors];
+
+export type ListTcpAddressesResponses = {
+    /**
+     * OK
+     */
+    200: Array<TcpAddressView>;
+};
+
+export type ListTcpAddressesResponse = ListTcpAddressesResponses[keyof ListTcpAddressesResponses];
 
 export type ExportTemplateData = {
     body: TplExportInBody;
@@ -36859,6 +37523,36 @@ export type RunSuperuserCommandResponses = {
 
 export type RunSuperuserCommandResponse = RunSuperuserCommandResponses[keyof RunSuperuserCommandResponses];
 
+export type CreateTcpAddressData = {
+    body: TcpAddressCreate;
+    path: {
+        /**
+         * Service or database id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/tcp-addresses';
+};
+
+export type CreateTcpAddressErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateTcpAddressError = CreateTcpAddressErrors[keyof CreateTcpAddressErrors];
+
+export type CreateTcpAddressResponses = {
+    /**
+     * OK
+     */
+    200: TcpAddressView;
+};
+
+export type CreateTcpAddressResponse = CreateTcpAddressResponses[keyof CreateTcpAddressResponses];
+
 export type UploadSourceData = {
     body?: never;
     headers?: {
@@ -39736,6 +40430,117 @@ export type StageSuggestionResponses = {
 };
 
 export type StageSuggestionResponse = StageSuggestionResponses[keyof StageSuggestionResponses];
+
+export type RevokeTcpAddressData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Required: the address stops working for everyone and open connections close.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/tcp-addresses/{id}';
+};
+
+export type RevokeTcpAddressErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RevokeTcpAddressError = RevokeTcpAddressErrors[keyof RevokeTcpAddressErrors];
+
+export type RevokeTcpAddressResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RevokeTcpAddressResponse = RevokeTcpAddressResponses[keyof RevokeTcpAddressResponses];
+
+export type GetTcpAddressData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/tcp-addresses/{id}';
+};
+
+export type GetTcpAddressErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetTcpAddressError = GetTcpAddressErrors[keyof GetTcpAddressErrors];
+
+export type GetTcpAddressResponses = {
+    /**
+     * OK
+     */
+    200: TcpAddressDetail;
+};
+
+export type GetTcpAddressResponse = GetTcpAddressResponses[keyof GetTcpAddressResponses];
+
+export type UpdateTcpAddressData = {
+    body: TcpChangeInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/tcp-addresses/{id}';
+};
+
+export type UpdateTcpAddressErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdateTcpAddressError = UpdateTcpAddressErrors[keyof UpdateTcpAddressErrors];
+
+export type UpdateTcpAddressResponses = {
+    /**
+     * OK
+     */
+    200: TcpAddressView;
+};
+
+export type UpdateTcpAddressResponse = UpdateTcpAddressResponses[keyof UpdateTcpAddressResponses];
+
+export type GetTcpClientData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/tcp-client';
+};
+
+export type GetTcpClientErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetTcpClientError = GetTcpClientErrors[keyof GetTcpClientErrors];
+
+export type GetTcpClientResponses = {
+    /**
+     * OK
+     */
+    200: TcpClient;
+};
+
+export type GetTcpClientResponse = GetTcpClientResponses[keyof GetTcpClientResponses];
 
 export type ListTeamLeftoversData = {
     body?: never;

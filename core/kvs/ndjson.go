@@ -125,7 +125,7 @@ func (s *Service) importLine(k *KV, ns string, b []byte, now int64, ops *[]*kvv1
 	if why := builtin.ValidNamespace(ns); why != "" {
 		return why
 	}
-	if why := builtin.ValidKey(l.Key, int(k.Settings.KeyMaxBytes)); why != "" {
+	if why := builtin.StoreKey(l.Key, int(k.Settings.KeyMaxBytes)); why != "" {
 		return why
 	}
 	if l.ExpiresAt != 0 && l.ExpiresAt <= now {

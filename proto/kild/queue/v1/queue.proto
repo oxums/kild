@@ -64,6 +64,14 @@ message Capabilities {
   bool peek = 5;
   bool per_message_visibility = 6; // PullRequest.visibility_ms and Extend apply per message
   uint64 max_body_bytes = 7; // 0: no limit of its own
+  bool attributes = 8; // keeps Message.attributes and first_received_at_ms (D315)
+}
+
+// Attribute is one named value sent beside a message's body (SQS message
+// attributes, D315). Names, types and values count towards max_body_bytes.
+message Attribute {
+  string type = 1; // "String", "Number" or "Binary", with an optional ".label"
+  bytes value = 2; // text as UTF-8
 }
 
 // Settings are a queue's delivery rules (the resource's config).
@@ -100,6 +108,8 @@ message Message {
   string last_error = 11;
   string receipt = 12; // Pull only
   uint64 seq = 13; // store order; Peek pages by it
+  map<string, Attribute> attributes = 14;
+  int64 first_received_at_ms = 15; // its first delivery; 0: never delivered
 }
 
 message GetCapabilitiesRequest {}
@@ -154,6 +164,7 @@ message OutMessage {
   string dedup_id = 4;
   int64 delay_ms = 5; // -1: none; 0: the queue's default delay
   uint32 max_attempts = 6; // 0: the queue's
+  map<string, Attribute> attributes = 7;
 }
 
 message PublishResponse {

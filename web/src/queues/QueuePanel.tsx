@@ -133,7 +133,7 @@ export function QueuePanel({ envId, queueId, tab, onTabChange, onClose }: { envI
             ) : (
               <>
                 {current === "messages" && <MessagesTab envId={envId} queueId={queueId} />}
-                {current === "metrics" && <QueueMetricsTab queueId={queueId} />}
+                {current === "metrics" && <QueueMetricsTab envId={envId} queueId={queueId} />}
                 {current === "consumers" && <ConsumersTab envId={envId} queueId={queueId} />}
                 {current === "settings" && <QueueSettingsTab envId={envId} queueId={queueId} />}
               </>

@@ -96,7 +96,7 @@ func defaultEffect(before, after access.Defaults) (opens, protects bool) {
 // the routers and open pages.
 func (s *Server) setAccessDefault(ctx context.Context, at accessAt, d *access.ProjectDflt, confirm bool) error {
 	if d != nil {
-		if errs := s.accessProblems(d.Policy); len(errs) > 0 {
+		if errs := s.accessProblems(d.Policy, true); len(errs) > 0 {
 			return fmt.Errorf("%w: %s. Fix the default policy and save it again", store.ErrInvalid, strings.ReplaceAll(strings.Join(errs, "; "), "config.access", "policy"))
 		}
 	}

@@ -4,6 +4,9 @@
 // share links. The defaults of the project, workspace and instance are edited
 // in Settings (DefaultsCard); this tab only names the one that applies (D313).
 //
+// A database has the same tab for its TCP addresses (D327): no share links,
+// domains, paths or sign-in page, which only web pages have.
+//
 // The policy is service config (config.access): edits build a local draft and
 // "Stage" puts it in the environment's draft changeset like every setting.
 // It needs no restart (D74), so where such changes apply at once the button
@@ -43,6 +46,9 @@ const ownOf = (r: Resource): AccessPolicy | null => {
   return a && typeof a === "object" ? (a as AccessPolicy) : null;
 };
 
+/** The part of a policy a TCP address follows, so a copied web default leaves no domains or paths behind. */
+const tcpPart = ({ protected: on, methods, sessionSeconds }: AccessPolicy): AccessPolicy => ({ protected: on, methods, sessionSeconds });
+
 export function AccessTab({ envId, resource }: { envId: string; resource: Resource }) {
   useAccessLive(envId);
   const q = useQuery({ queryKey: accessKey.view(resource.id), queryFn: () => accessApi.view(resource.id) });
@@ -72,7 +78,9 @@ export function AccessTab({ envId, resource }: { envId: string; resource: Resour
 function Editor({ envId, resource, view, instant, projectId, defaultSession }: { envId: string; resource: Resource; view: AccessView; instant: boolean; projectId?: string; defaultSession: number }) {
   const own = ownOf(resource);
   // Staged edits (resource.config) win over the applied view; no policy of its own: the default, else public.
-  const saved: AccessPolicy = own ?? (view.fromDefault ? view.policy : PUBLIC);
+  const tcp = resource.kind === "database";
+  const policy: AccessPolicy = own ?? (view.fromDefault ? view.policy : PUBLIC);
+  const saved = tcp ? tcpPart(policy) : policy;
   const savedKey = canonical(saved);
   const [draft, setDraft] = useState<AccessPolicy>(saved);
   const [seenKey, setSeenKey] = useState(savedKey);
@@ -101,7 +109,7 @@ function Editor({ envId, resource, view, instant, projectId, defaultSession }: {
     if (
       !(await confirm({
         title: `Sign everyone out of ${resource.name}?`,
-        body: "Every visitor signs in again at their next request. Machine tokens and allowed addresses keep working.",
+        body: `${tcp ? "Everyone signs in again at their next connection" : "Every visitor signs in again at their next request"}. Machine tokens and allowed addresses keep working.`,
         confirmLabel: "Sign everyone out",
         danger: true,
       }))
@@ -109,7 +117,7 @@ function Editor({ envId, resource, view, instant, projectId, defaultSession }: {
       return;
     try {
       qc.setQueryData(accessKey.view(resource.id), await accessApi.signOutAll(resource.id));
-      toast({ tone: "success", title: "Everyone is signed out", description: `${resource.name} asks again at the next request.` });
+      toast({ tone: "success", title: "Everyone is signed out", description: `${resource.name} asks again at the next ${tcp ? "connection" : "request"}.` });
     } catch (e) {
       toast({ tone: "danger", title: "Couldn't sign everyone out", description: errorText(e) });
     }
@@ -147,7 +155,7 @@ function Editor({ envId, resource, view, instant, projectId, defaultSession }: {
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               <h3 id="who-h" className="text-sm font-semibold">
-                Who can open this service?
+                {tcp ? "Who can connect over HTTP?" : "Who can open this service?"}
               </h3>
               <AnimatePresence>
                 {inherited && (
@@ -169,8 +177,8 @@ function Editor({ envId, resource, view, instant, projectId, defaultSession }: {
             <p className="grid text-xs text-fg-muted">
               <span className={cn("col-start-1 row-start-1 truncate transition-opacity duration-150", draft.protected && "opacity-0")}>Anyone with the address.</span>
               <span className={cn("col-start-1 row-start-1 truncate transition-opacity duration-150", !draft.protected && "opacity-0")}>
-                Visitors sign in first
-                {view.signIn ? (
+                {tcp ? "People sign in first" : "Visitors sign in first"}
+                {view.signIn && !tcp ? (
                   <>
                     {" "}
                     at{" "}
@@ -186,7 +194,7 @@ function Editor({ envId, resource, view, instant, projectId, defaultSession }: {
           </div>
           <Segmented
             size="sm"
-            aria-label="Who can open this service"
+            aria-label={tcp ? "Who can connect over HTTP" : "Who can open this service"}
             value={draft.protected ? "protected" : "public"}
             onChange={(val) => !readOnly && setDraft({ ...draft, protected: val === "protected" })}
             items={[
@@ -195,6 +203,7 @@ function Editor({ envId, resource, view, instant, projectId, defaultSession }: {
             ]}
           />
         </div>
+        {tcp && <p className="text-xs text-pretty text-fg-muted">This policy guards the HTTP addresses of its TCP ports, not the public port itself, which stays reachable directly.</p>}
         <p className="flex min-h-5 items-center gap-1.5 border-t border-line pt-2 text-2xs text-fg-subtle">
           <Layers size={11} className="shrink-0" aria-hidden />
           <span className="min-w-0 flex-1 truncate">{defaultNote(view, !!own)}</span>
@@ -202,7 +211,7 @@ function Editor({ envId, resource, view, instant, projectId, defaultSession }: {
             Open in Settings
           </button>
         </p>
-        {!view.ready.routers && draft.protected && (
+        {!view.ready.routers && draft.protected && !tcp && (
           <p className="flex items-start gap-1.5 text-2xs leading-4 text-warning">
             <ShieldAlert size={12} className="mt-0.5 shrink-0" aria-hidden />
             <span>A router of this instance can't run access checks yet, so a protected policy can't be staged. Update it in Settings › Components, or serve this service through one that can.</span>
@@ -229,9 +238,10 @@ function Editor({ envId, resource, view, instant, projectId, defaultSession }: {
                 hosts={hosts}
                 readOnly={readOnly}
                 defaultSession={defaultSession}
+                tcp={tcp}
                 extras={{
                   password: <PasswordControl resourceId={resource.id} view={view} readOnly={readOnly} />,
-                  tokens: <TokensControl resourceId={resource.id} view={view} readOnly={readOnly} />,
+                  tokens: <TokensControl resourceId={resource.id} view={view} readOnly={readOnly} tcp={tcp} />,
                 }}
               />
               <div className="flex items-center gap-3">
@@ -247,7 +257,7 @@ function Editor({ envId, resource, view, instant, projectId, defaultSession }: {
         )}
       </AnimatePresence>
 
-      <SharesList envId={envId} resourceId={resource.id} canShare={view.canEdit} />
+      {!tcp && <SharesList envId={envId} resourceId={resource.id} canShare={view.canEdit} />}
 
       {/* The stage bar is always rendered and slides, so the tab never shifts when the draft becomes dirty. */}
       <motion.div

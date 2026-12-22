@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ageShort,
   appendSample,
+  attributeText,
   bodyText,
   compact,
   connectVariables,
@@ -128,6 +129,16 @@ describe("message bodies", () => {
     expect(preview(msg("a", { body: undefined, data: b64("x\n  y") }))).toBe("x y");
     expect(preview(msg("a", { body: undefined, data: b64("abcdef") }), 4)).toBe("abc…");
     expect(preview(msg("a", { body: undefined }))).toBe("(empty)");
+  });
+});
+
+describe("attributeText", () => {
+  it("reads text, numbers and binary: as text when the bytes are, else as base64", () => {
+    expect(attributeText({ type: "String", value: "checkout" })).toBe("checkout");
+    expect(attributeText({ type: "Number.int", value: "7" })).toBe("7");
+    expect(attributeText({ type: "Binary", data: btoa("hello") })).toBe("hello");
+    expect(attributeText({ type: "Binary", data: "3q2+7w==" })).toBe("3q2+7w==");
+    expect(attributeText({ type: "String" })).toBe("");
   });
 });
 

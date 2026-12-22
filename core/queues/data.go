@@ -258,22 +258,46 @@ func (s *Service) dataBatch(w http.ResponseWriter, r *http.Request, res dataapi.
 
 // WireMessage is a pulled message on the wire.
 type WireMessage struct {
-	ID           string          `json:"id"`
-	Receipt      string          `json:"receipt,omitempty"`
-	Body         json.RawMessage `json:"body,omitempty"`
-	Data         string          `json:"data,omitempty"`
-	ContentType  string          `json:"contentType"`
-	Group        string          `json:"group,omitempty"`
-	Attempts     uint32          `json:"attempts"`
-	MaxAttempts  uint32          `json:"maxAttempts"`
-	CreatedAt    int64           `json:"createdAt"`
-	VisibleUntil int64           `json:"visibleUntil"`
+	ID           string                   `json:"id"`
+	Receipt      string                   `json:"receipt,omitempty"`
+	Body         json.RawMessage          `json:"body,omitempty"`
+	Data         string                   `json:"data,omitempty"`
+	ContentType  string                   `json:"contentType"`
+	Group        string                   `json:"group,omitempty"`
+	Attempts     uint32                   `json:"attempts"`
+	MaxAttempts  uint32                   `json:"maxAttempts"`
+	CreatedAt    int64                    `json:"createdAt"`
+	VisibleUntil int64                    `json:"visibleUntil"`
+	Attributes   map[string]WireAttribute `json:"attributes,omitempty"`
+}
+
+// WireAttribute is one message attribute (sent through the SQS front): text
+// as value, a Binary one as base64 data.
+type WireAttribute struct {
+	Type  string `json:"type"`
+	Value string `json:"value,omitempty"`
+	Data  string `json:"data,omitempty"`
+}
+
+func wireAttributes(in map[string]*queuev1.Attribute) map[string]WireAttribute {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]WireAttribute, len(in))
+	for name, a := range in {
+		if strings.HasPrefix(a.GetType(), "Binary") {
+			out[name] = WireAttribute{Type: a.GetType(), Data: base64.StdEncoding.EncodeToString(a.GetValue())}
+		} else {
+			out[name] = WireAttribute{Type: a.GetType(), Value: string(a.GetValue())}
+		}
+	}
+	return out
 }
 
 // Wire encodes a message: a JSON body as JSON, any other body as base64 data.
 func Wire(m *queuev1.Message) WireMessage {
 	out := WireMessage{ID: m.Id, Receipt: m.Receipt, ContentType: m.ContentType, Group: m.Group, Attempts: m.Attempts, MaxAttempts: m.MaxAttempts,
-		CreatedAt: m.CreatedAtMs, VisibleUntil: m.VisibleAtMs}
+		CreatedAt: m.CreatedAtMs, VisibleUntil: m.VisibleAtMs, Attributes: wireAttributes(m.Attributes)}
 	if mt, _, _ := mime.ParseMediaType(m.ContentType); (mt == "application/json" || strings.HasSuffix(mt, "+json")) && json.Valid(m.Body) {
 		out.Body = m.Body
 	} else {

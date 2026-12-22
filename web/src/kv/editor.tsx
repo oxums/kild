@@ -21,7 +21,7 @@ import { Textarea } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
-import { byteLength, decodeValue, formatJson, type DecodedValue, hexDump, isJsonType, jsonProblem, nsLabel, toBase64, valueText } from "./logic";
+import { byteLength, decodeValue, formatJson, type DecodedValue, hexDump, isJsonType, jsonProblem, nsLabel, shownKey, toBase64, valueText } from "./logic";
 import { conflictVersion, copyKey, copyValue, deleteKeys, downloadValue, isConflict, putValue } from "./ops";
 import { Expiry } from "./parts";
 import { notFound, useKV, useValue } from "./queries";
@@ -83,7 +83,7 @@ function Editor({ envId, kvId, ns, k, open }: { envId: string; kvId: string; ns:
   const cas = v?.capabilities.cas ?? true;
 
   const close = async () => {
-    if (dirty && !(await confirm({ title: "Discard your changes?", body: `Your edits to “${k}” are not saved.`, confirmLabel: "Discard", danger: true }))) return;
+    if (dirty && !(await confirm({ title: "Discard your changes?", body: `Your edits to “${shownKey(k)}” are not saved.`, confirmLabel: "Discard", danger: true }))) return;
     openKVEditor(null);
   };
 
@@ -106,7 +106,7 @@ function Editor({ envId, kvId, ns, k, open }: { envId: string; kvId: string; ns:
       if (isConflict(e)) {
         const now = conflictVersion(e);
         setConflict(now === 0 ? { kind: "deleted" } : { kind: "changed", version: now });
-      } else toast({ title: `Couldn't save “${k}”`, description: errorText(e), tone: "danger" });
+      } else toast({ title: `Couldn't save “${shownKey(k)}”`, description: errorText(e), tone: "danger" });
     }
   };
   const reload = () => {
@@ -128,8 +128,8 @@ function Editor({ envId, kvId, ns, k, open }: { envId: string; kvId: string; ns:
       open={open}
       onOpenChange={(o) => !o && void close()}
       title={
-        <span className="block truncate font-mono text-sm" title={k}>
-          {k}
+        <span className="block truncate font-mono text-sm" title={shownKey(k)}>
+          {shownKey(k)}
         </span>
       }
       description={base ? `${nsLabel(ns)} · ${base.contentType || "no content type"} · ${bytes(base.size)}` : nsLabel(ns)}

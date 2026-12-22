@@ -283,9 +283,13 @@ type Capabilities struct {
 	// the request line, headers and body. Needs the body, so only n/caddy
 	// declares it; a service with a firewall is refused when staged while an
 	// enabled router lacks it. HttpRoute field 29 (waf_json) stays unused.
-	Waf           bool `protobuf:"varint,20,opt,name=waf,proto3" json:"waf,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Waf bool `protobuf:"varint,20,opt,name=waf,proto3" json:"waf,omitempty"`
+	// Honours L4Route.tls_terminate (D317): TCP by server name on the shared
+	// HTTPS port. A public KV connection string is refused when staged while
+	// no enabled router has it.
+	L4TlsTerminate bool `protobuf:"varint,21,opt,name=l4_tls_terminate,json=l4TlsTerminate,proto3" json:"l4_tls_terminate,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Capabilities) Reset() {
@@ -454,6 +458,13 @@ func (x *Capabilities) GetAccess() bool {
 func (x *Capabilities) GetWaf() bool {
 	if x != nil {
 		return x.Waf
+	}
+	return false
+}
+
+func (x *Capabilities) GetL4TlsTerminate() bool {
+	if x != nil {
+		return x.L4TlsTerminate
 	}
 	return false
 }
@@ -1071,7 +1082,13 @@ type HttpRoute struct {
 	GateJson string `protobuf:"bytes,26,opt,name=gate_json,json=gateJson,proto3" json:"gate_json,omitempty"`
 	// The largest request body the route accepts (Content-Length or what was
 	// read); larger requests get 413. 0: no limit of Kild's own.
-	MaxBodyBytes  uint64 `protobuf:"varint,27,opt,name=max_body_bytes,json=maxBodyBytes,proto3" json:"max_body_bytes,omitempty"`
+	MaxBodyBytes uint64 `protobuf:"varint,27,opt,name=max_body_bytes,json=maxBodyBytes,proto3" json:"max_body_bytes,omitempty"`
+	// The upstream is Kild itself, carrying long-lived streams (a TCP address,
+	// D324; the dashboard's own WebSockets). The router keeps the route's
+	// upgraded connections open when the route table changes, for as long as
+	// either side does, and the last X-Forwarded-For entry it sends is the
+	// client's address as the router's own rules see it.
+	CoreStream    bool `protobuf:"varint,31,opt,name=core_stream,json=coreStream,proto3" json:"core_stream,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1272,6 +1289,13 @@ func (x *HttpRoute) GetMaxBodyBytes() uint64 {
 		return x.MaxBodyBytes
 	}
 	return 0
+}
+
+func (x *HttpRoute) GetCoreStream() bool {
+	if x != nil {
+		return x.CoreStream
+	}
+	return false
 }
 
 // Split is a traffic split between deployments (blue-green and canary
@@ -1519,6 +1543,10 @@ type L4Route struct {
 	// TCP: open each upstream connection with a PROXY protocol v2 header that
 	// carries the client's address (HAProxy's spec). The app must expect it.
 	ProxyProtocol bool `protobuf:"varint,7,opt,name=proxy_protocol,json=proxyProtocol,proto3" json:"proxy_protocol,omitempty"`
+	// TCP: the router terminates TLS for server_name on its HTTPS port (port is
+	// 0), with a certificate it manages like an HTTP host's, and splices the
+	// plaintext to an endpoint (D317).
+	TlsTerminate  bool `protobuf:"varint,8,opt,name=tls_terminate,json=tlsTerminate,proto3" json:"tls_terminate,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1598,6 +1626,13 @@ func (x *L4Route) GetResourceId() string {
 func (x *L4Route) GetProxyProtocol() bool {
 	if x != nil {
 		return x.ProxyProtocol
+	}
+	return false
+}
+
+func (x *L4Route) GetTlsTerminate() bool {
+	if x != nil {
+		return x.TlsTerminate
 	}
 	return false
 }
@@ -3008,7 +3043,7 @@ var File_kild_ingress_v1_ingress_proto protoreflect.FileDescriptor
 
 const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\n" +
-	"\x1dkild/ingress/v1/ingress.proto\x12\x0fkild.ingress.v1\x1a!kild/component/v1/component.proto\"\xcb\x05\n" +
+	"\x1dkild/ingress/v1/ingress.proto\x12\x0fkild.ingress.v1\x1a!kild/component/v1/component.proto\"\xf5\x05\n" +
 	"\fCapabilities\x12)\n" +
 	"\x04role\x18\x01 \x01(\x0e2\x15.kild.ingress.v1.RoleR\x04role\x125\n" +
 	"\ttls_modes\x18\x02 \x03(\x0e2\x18.kild.ingress.v1.TlsModeR\btlsModes\x12%\n" +
@@ -3035,7 +3070,8 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\fsplit_sticky\x18\x11 \x01(\bR\vsplitSticky\x12\x12\n" +
 	"\x04gate\x18\x12 \x01(\bR\x04gate\x12\x16\n" +
 	"\x06access\x18\x13 \x01(\bR\x06access\x12\x10\n" +
-	"\x03waf\x18\x14 \x01(\bR\x03waf\"\x18\n" +
+	"\x03waf\x18\x14 \x01(\bR\x03waf\x12(\n" +
+	"\x10l4_tls_terminate\x18\x15 \x01(\bR\x0el4TlsTerminate\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"\\\n" +
 	"\x17GetCapabilitiesResponse\x12A\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1d.kild.ingress.v1.CapabilitiesR\fcapabilities\"\xdd\x01\n" +
@@ -3084,7 +3120,8 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\x0frequest_headers\x18\x02 \x03(\v2/.kild.ingress.v1.RuleTarget.RequestHeadersEntryR\x0erequestHeaders\x1aA\n" +
 	"\x13RequestHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf0\t\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x91\n" +
+	"\n" +
 	"\tHttpRoute\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05hosts\x18\x02 \x03(\tR\x05hosts\x12\x1f\n" +
@@ -3118,7 +3155,9 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\x10no_server_timing\x18\x18 \x01(\bR\x0enoServerTiming\x12,\n" +
 	"\x05split\x18\x19 \x01(\v2\x16.kild.ingress.v1.SplitR\x05split\x12\x1b\n" +
 	"\tgate_json\x18\x1a \x01(\tR\bgateJson\x12$\n" +
-	"\x0emax_body_bytes\x18\x1b \x01(\x04R\fmaxBodyBytes\x1aA\n" +
+	"\x0emax_body_bytes\x18\x1b \x01(\x04R\fmaxBodyBytes\x12\x1f\n" +
+	"\vcore_stream\x18\x1f \x01(\bR\n" +
+	"coreStream\x1aA\n" +
 	"\x13RequestHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aB\n" +
@@ -3142,7 +3181,7 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\vSplitHeader\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\x12#\n" +
-	"\rdeployment_id\x18\x03 \x01(\tR\fdeploymentId\"\xeb\x01\n" +
+	"\rdeployment_id\x18\x03 \x01(\tR\fdeploymentId\"\x90\x02\n" +
 	"\aL4Route\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bprotocol\x18\x02 \x01(\tR\bprotocol\x12\x12\n" +
@@ -3152,7 +3191,8 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\tendpoints\x18\x05 \x03(\v2\x19.kild.ingress.v1.EndpointR\tendpoints\x12\x1f\n" +
 	"\vresource_id\x18\x06 \x01(\tR\n" +
 	"resourceId\x12%\n" +
-	"\x0eproxy_protocol\x18\a \x01(\bR\rproxyProtocol\"\xca\x01\n" +
+	"\x0eproxy_protocol\x18\a \x01(\bR\rproxyProtocol\x12#\n" +
+	"\rtls_terminate\x18\b \x01(\bR\ftlsTerminate\"\xca\x01\n" +
 	"\rRouteSnapshot\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\x04R\n" +

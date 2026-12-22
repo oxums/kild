@@ -141,13 +141,13 @@ One stack that works end to end with zero configuration.
 
 ### KV and queue connection strings (P3c)
 
-Planned; built in parallel with P4 and P4x (owner, 2026-12-21). Plan: [32-kv-queue-compat-plan.md](32-kv-queue-compat-plan.md).
+Built 2026-12-22 (D314 to D323), except the exit checks with real clients, which were not run (tests use recorded requests, and go-redis). Plan: [32-kv-queue-compat-plan.md](32-kv-queue-compat-plan.md).
 
 | Area | Deliverables |
 |---|---|
 | KV | An optional Redis connection string per KV resource: a RESP2/RESP3 front for strings, TTL, counters, `SCAN` and keyspace notifications, on the environment network, with per-resource keys |
 | Queues | An optional SQS-compatible endpoint per queue resource (JSON and query protocols, SigV4), mapped onto publish, pull, ack, extend and stats |
-| Reach | Always on the environment network; reachable from outside only with an opt-in toggle, over TLS, behind the access policy |
+| Reach | Always on the environment network; reachable from outside only with an opt-in toggle, over TLS, with a key and allowed addresses (D317) |
 | Web | The Connection string section (toggles, keys, supported commands, client snippets) and **Copy connection string** in the card context menus |
 
 **Exit criteria**
@@ -206,7 +206,7 @@ Part of P4. The phases run in order; W1 to W3 can overlap once W0 is in. The des
 
 ### kild-tcp-over-http (P4x)
 
-Planned; built in parallel with P3c and P4 (owner, 2026-12-21). Plan: [31-tcp-over-http-plan.md](31-tcp-over-http-plan.md).
+Built 2026-12-22 (D324 to D330), in parallel with P3c and P4; not yet tried on a real instance. Design, protocol and edge cases: [31-tcp-over-http-plan.md](31-tcp-over-http-plan.md).
 
 | Area | Deliverables |
 |---|---|

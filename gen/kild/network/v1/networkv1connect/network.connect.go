@@ -69,6 +69,9 @@ const (
 	// NetworkServiceSetConnectProcedure is the fully-qualified name of the NetworkService's SetConnect
 	// RPC.
 	NetworkServiceSetConnectProcedure = "/kild.network.v1.NetworkService/SetConnect"
+	// NetworkServiceSetServicesProcedure is the fully-qualified name of the NetworkService's
+	// SetServices RPC.
+	NetworkServiceSetServicesProcedure = "/kild.network.v1.NetworkService/SetServices"
 )
 
 // NetworkServiceClient is a client for the kild.network.v1.NetworkService service.
@@ -94,6 +97,13 @@ type NetworkServiceClient interface {
 	// state, peers not listed are removed; no private key removes the
 	// interface and its rules.
 	SetConnect(context.Context, *connect.Request[v1.SetConnectRequest]) (*connect.Response[v1.SetConnectResponse], error)
+	// Makes the network's node services exactly those listed (D316): names its
+	// resolver answers with the gateway's address, and gateway TCP ports it
+	// forwards to a port of the node, for workloads (and kild connect peers) of
+	// this network only. Idempotent, and kept with the network. An empty list
+	// removes them; for an unknown network that is no error, any other list is
+	// CodeNotFound. An attachment's alias wins over a service's.
+	SetServices(context.Context, *connect.Request[v1.SetServicesRequest]) (*connect.Response[v1.SetServicesResponse], error)
 }
 
 // NewNetworkServiceClient constructs a client for the kild.network.v1.NetworkService service. By
@@ -173,6 +183,12 @@ func NewNetworkServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(networkServiceMethods.ByName("SetConnect")),
 			connect.WithClientOptions(opts...),
 		),
+		setServices: connect.NewClient[v1.SetServicesRequest, v1.SetServicesResponse](
+			httpClient,
+			baseURL+NetworkServiceSetServicesProcedure,
+			connect.WithSchema(networkServiceMethods.ByName("SetServices")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -189,6 +205,7 @@ type networkServiceClient struct {
 	watchTraffic    *connect.Client[v1.WatchTrafficRequest, v1.WatchTrafficResponse]
 	probe           *connect.Client[v1.ProbeRequest, v1.ProbeResponse]
 	setConnect      *connect.Client[v1.SetConnectRequest, v1.SetConnectResponse]
+	setServices     *connect.Client[v1.SetServicesRequest, v1.SetServicesResponse]
 }
 
 // GetCapabilities calls kild.network.v1.NetworkService.GetCapabilities.
@@ -246,6 +263,11 @@ func (c *networkServiceClient) SetConnect(ctx context.Context, req *connect.Requ
 	return c.setConnect.CallUnary(ctx, req)
 }
 
+// SetServices calls kild.network.v1.NetworkService.SetServices.
+func (c *networkServiceClient) SetServices(ctx context.Context, req *connect.Request[v1.SetServicesRequest]) (*connect.Response[v1.SetServicesResponse], error) {
+	return c.setServices.CallUnary(ctx, req)
+}
+
 // NetworkServiceHandler is an implementation of the kild.network.v1.NetworkService service.
 type NetworkServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -269,6 +291,13 @@ type NetworkServiceHandler interface {
 	// state, peers not listed are removed; no private key removes the
 	// interface and its rules.
 	SetConnect(context.Context, *connect.Request[v1.SetConnectRequest]) (*connect.Response[v1.SetConnectResponse], error)
+	// Makes the network's node services exactly those listed (D316): names its
+	// resolver answers with the gateway's address, and gateway TCP ports it
+	// forwards to a port of the node, for workloads (and kild connect peers) of
+	// this network only. Idempotent, and kept with the network. An empty list
+	// removes them; for an unknown network that is no error, any other list is
+	// CodeNotFound. An attachment's alias wins over a service's.
+	SetServices(context.Context, *connect.Request[v1.SetServicesRequest]) (*connect.Response[v1.SetServicesResponse], error)
 }
 
 // NewNetworkServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -344,6 +373,12 @@ func NewNetworkServiceHandler(svc NetworkServiceHandler, opts ...connect.Handler
 		connect.WithSchema(networkServiceMethods.ByName("SetConnect")),
 		connect.WithHandlerOptions(opts...),
 	)
+	networkServiceSetServicesHandler := connect.NewUnaryHandler(
+		NetworkServiceSetServicesProcedure,
+		svc.SetServices,
+		connect.WithSchema(networkServiceMethods.ByName("SetServices")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.network.v1.NetworkService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NetworkServiceGetCapabilitiesProcedure:
@@ -368,6 +403,8 @@ func NewNetworkServiceHandler(svc NetworkServiceHandler, opts ...connect.Handler
 			networkServiceProbeHandler.ServeHTTP(w, r)
 		case NetworkServiceSetConnectProcedure:
 			networkServiceSetConnectHandler.ServeHTTP(w, r)
+		case NetworkServiceSetServicesProcedure:
+			networkServiceSetServicesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -419,4 +456,8 @@ func (UnimplementedNetworkServiceHandler) Probe(context.Context, *connect.Reques
 
 func (UnimplementedNetworkServiceHandler) SetConnect(context.Context, *connect.Request[v1.SetConnectRequest]) (*connect.Response[v1.SetConnectResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.network.v1.NetworkService.SetConnect is not implemented"))
+}
+
+func (UnimplementedNetworkServiceHandler) SetServices(context.Context, *connect.Request[v1.SetServicesRequest]) (*connect.Response[v1.SetServicesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.network.v1.NetworkService.SetServices is not implemented"))
 }

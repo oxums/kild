@@ -152,6 +152,15 @@ export declare type Capabilities = Message<"kild.ingress.v1.Capabilities"> & {
    * @generated from field: bool waf = 20;
    */
   waf: boolean;
+
+  /**
+   * Honours L4Route.tls_terminate (D317): TCP by server name on the shared
+   * HTTPS port. A public KV connection string is refused when staged while
+   * no enabled router has it.
+   *
+   * @generated from field: bool l4_tls_terminate = 21;
+   */
+  l4TlsTerminate: boolean;
 };
 
 /**
@@ -641,6 +650,17 @@ export declare type HttpRoute = Message<"kild.ingress.v1.HttpRoute"> & {
    * @generated from field: uint64 max_body_bytes = 27;
    */
   maxBodyBytes: bigint;
+
+  /**
+   * The upstream is Kild itself, carrying long-lived streams (a TCP address,
+   * D324; the dashboard's own WebSockets). The router keeps the route's
+   * upgraded connections open when the route table changes, for as long as
+   * either side does, and the last X-Forwarded-For entry it sends is the
+   * client's address as the router's own rules see it.
+   *
+   * @generated from field: bool core_stream = 31;
+   */
+  coreStream: boolean;
 };
 
 /**
@@ -817,6 +837,15 @@ export declare type L4Route = Message<"kild.ingress.v1.L4Route"> & {
    * @generated from field: bool proxy_protocol = 7;
    */
   proxyProtocol: boolean;
+
+  /**
+   * TCP: the router terminates TLS for server_name on its HTTPS port (port is
+   * 0), with a certificate it manages like an HTTP host's, and splices the
+   * plaintext to an endpoint (D317).
+   *
+   * @generated from field: bool tls_terminate = 8;
+   */
+  tlsTerminate: boolean;
 };
 
 /**

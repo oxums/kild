@@ -699,6 +699,40 @@
   },
   "kv": {
     "properties": {
+      "compat": {
+        "additionalProperties": false,
+        "description": "Lets Redis clients use this store.",
+        "properties": {
+          "addresses": {
+            "description": "The only addresses let in from outside: 203.0.113.7 or 203.0.113.0/24. Empty: any address with a key.",
+            "items": {
+              "maxLength": 64,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Allowed addresses",
+            "type": "array"
+          },
+          "enabled": {
+            "default": false,
+            "description": "Clients of the environment may connect with the connection string. Off: open connections close.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "public": {
+            "default": false,
+            "description": "Also over TLS from the internet, with a key.",
+            "title": "Reachable from outside",
+            "type": "boolean"
+          }
+        },
+        "title": "Connection string",
+        "type": "object",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "hidden": true
+        }
+      },
       "defaultTtl": {
         "default": 0,
         "description": "A key written without a ttl expires after this. 0: keys never expire unless a write says so.",

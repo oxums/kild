@@ -535,17 +535,25 @@ func TestNamespaceDelete(t *testing.T) {
 	}
 }
 
-// Edge case 14: keys that are empty, not UTF-8, too long, or not path-safe: InvalidArgument.
+// Edge case 14: keys that are empty, not UTF-8 or too long: InvalidArgument.
+// Keys a URL path cannot carry are fine in the store (D314); the data API
+// refuses them with ValidKey.
 func TestKeyValidation(t *testing.T) {
 	r := newRig(t, nil, nil)
-	bad := []string{"", "\xff\xfe", strings.Repeat("k", 513), "/lead", "a//b", ".", "..", "a/./b", "a/..", "../x", "tab\tkey", "nul\x00"}
+	bad := []string{"", "\xff\xfe", strings.Repeat("k", 513)}
+	noPath := []string{"/lead", "a//b", ".", "..", "a/./b", "a/..", "../x", "tab\tkey", "nul\x00"}
+	for _, k := range noPath {
+		if ValidKey(k, 512) == "" {
+			t.Errorf("ValidKey allowed %q in a URL path", k)
+		}
+	}
 	for _, k := range bad {
 		_, err := r.e.Put(context.Background(), req(&kvv1.PutRequest{Store: r.s, Key: k, Value: []byte("x")}))
 		if connect.CodeOf(err) != connect.CodeInvalidArgument {
 			t.Errorf("key %q: %v", k, err)
 		}
 	}
-	for _, k := range []string{"a", "a/b/c", "trailing/", "with space", "ünï/cødé", "a.b", "...", "%_*?[", strings.Repeat("k", 512)} {
+	for _, k := range append(noPath, "a", "a/b/c", "trailing/", "with space", "ünï/cødé", "a.b", "...", "%_*?[", strings.Repeat("k", 512)) {
 		if p := r.putReq(&kvv1.PutRequest{Key: k, Value: []byte("x")}); !p.Applied {
 			t.Errorf("key %q refused", k)
 		}

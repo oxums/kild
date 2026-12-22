@@ -553,6 +553,46 @@ var ShareRoutes func(ctx context.Context, tables map[string]*ingressv1.RouteSnap
 // API from core/static, D308), filled like any route of the site.
 var PreviewRoutes func(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot, meta map[string]deploy.RouteMeta, ups map[string][]*ingressv1.Endpoint)
 
+// TCPRoutes adds a route per TCP address on a host of its own (set by the
+// API from core/tcphttp, D324). Such a route carries raw TCP to the core
+// (HttpRoute.core_stream), so of the service's rules only the ones about who
+// may connect apply (tcpRules), and pages, maintenance, captures and the
+// router's own access and WAF checks do not: the core checks access.
+var TCPRoutes func(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot, meta map[string]deploy.RouteMeta)
+
+// tcpRules keeps the rules that decide who may connect: blocks, rate limits
+// and challenges. The rest change HTTP requests and answers.
+func tcpRules(rs []router.Rule) []router.Rule {
+	return slices.DeleteFunc(slices.Clone(rs), func(r router.Rule) bool {
+		return r.Then.Type != "block" && !slices.Contains(router.GateActions, r.Then.Type)
+	})
+}
+
+// UpgradeGate is the rules and gate config an upgrade to a TCP address is
+// checked with when no router did (the path form, on Kild's own address).
+func (s *Service) UpgradeGate(ctx context.Context, routeID string, m deploy.RouteMeta, res *domain.Resource) ([]router.Rule, string) {
+	c := s.Chain(ctx, m.ProjectID, m.EnvironmentID)
+	sc := ConfigOf(res)
+	sc.Rules = tcpRules(sc.Rules)
+	if len(sc.Rules) == 0 {
+		return nil, ""
+	}
+	if err := router.Validate(sc.Rules, s.Limits(c), router.Caps{}, nil); err != nil {
+		s.log.Warn("router rules left out", "resource", m.ResourceID, "err", err)
+		return nil, ""
+	}
+	raw, _ := json.Marshal(sc.Rules)
+	rt := &ingressv1.HttpRoute{Id: routeID, ResourceId: m.ResourceID, RulesJson: string(raw), CoreStream: true}
+	if g := s.gateRoute(ctx, rt, m, res, sc, c); g != nil {
+		s.fillGates(ctx, []*gated{g})
+	}
+	rules, err := router.Parse([]byte(rt.RulesJson)) // gateRoute drops gate actions when the gate flag is off
+	if err != nil {
+		return nil, ""
+	}
+	return rules, rt.GateJson
+}
+
 // ManagedRules are rules Kild adds before a resource's own (a static site's
 // proxies, core/static, D208); set at start, nil: none.
 var ManagedRules func(r *domain.Resource) []router.Rule
@@ -575,6 +615,9 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 	}
 	if PreviewRoutes != nil { // static sites' deployment previews: the site's rules, pages and gates (D308)
 		PreviewRoutes(ctx, tables, meta, ups)
+	}
+	if TCPRoutes != nil {
+		TCPRoutes(ctx, tables, meta)
 	}
 	envs, projects := map[string]*domain.Document{}, map[string]bool{}
 	for _, m := range meta {
@@ -645,11 +688,13 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 				res = doc.Resources[rt.ResourceId]
 			}
 			sc := ConfigOf(res)
-			if ManagedRules != nil {
+			if rt.CoreStream {
+				sc.Rules = tcpRules(sc.Rules)
+			} else if ManagedRules != nil {
 				sc.Rules = append(ManagedRules(res), sc.Rules...)
 			}
 			var capture *ingressv1.RuleTarget
-			if Captures != nil {
+			if Captures != nil && !rt.CoreStream {
 				var rs []router.Rule
 				if rs, capture = Captures(ctx, rt, m, res); capture != nil {
 					sc.Rules = append(rs, sc.Rules...)
@@ -741,7 +786,7 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 				rt.Pages.BuildingHtml = fill(p.Building, startRetry)
 				rt.Pages.BuildingState = string(m.Pending)
 			}
-			if mt.Active(now) {
+			if mt.Active(now) && !rt.CoreStream { // maintenance answers HTTP visitors; TCP ports stay as they are
 				rt.Maintenance = &ingressv1.Maintenance{Active: true, BypassCidrs: mt.Bypass, RetryAfterSeconds: uint32(retry)}
 				if mt.Secret != "" && s.TeamBypass(mt.Maintenance, c) {
 					if sec, err := s.st.Sealer().Open(ctx, s.st, secretAD(rt.ResourceId), mt.Secret); err != nil {

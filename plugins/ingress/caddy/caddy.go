@@ -59,31 +59,32 @@ func init() { sdk.Register(ID, New) }
 
 // Config is the instance config.
 type Config struct {
-	HTTPPort          int      `json:"httpPort"`
-	HTTPSPort         int      `json:"httpsPort"`
-	BindHost          string   `json:"bindHost"`
-	PublicIssuer      string   `json:"publicIssuer"`
-	ACMECA            string   `json:"acmeCA"`
-	ACMEEmail         string   `json:"acmeEmail"`
-	ACMETrustedRoots  string   `json:"acmeTrustedRoots"`
-	InternalSuffixes  []string `json:"internalSuffixes"`
-	PlainHTTPSuffixes []string `json:"plainHttpSuffixes"`
-	InstallTrust      bool     `json:"installTrust"`
-	StorageDir        string   `json:"storageDir"`
-	DialTimeoutMillis int      `json:"dialTimeoutMillis"`
-	FallbackMillis    int      `json:"fallbackFailMillis"` // D275: how long an unreachable first endpoint of a fallback target is skipped
-	UDPIdleMillis     int      `json:"udpIdleTimeoutMillis"`
-	UDPMaxSessions    int      `json:"udpMaxSessions"`
-	UDPBufferBytes    int      `json:"udpMaxDatagramBytes"`
-	L4ProbeMillis     int      `json:"l4ProbeMillis"`
-	L4LogMillis       int      `json:"l4LogMillis"`
-	GraceMillis       int      `json:"gracePeriodMillis"`
-	DNSCheckSeconds   int      `json:"dnsCheckSeconds"`
-	StatusMillis      int      `json:"statusIntervalMillis"`
-	Backlog           int      `json:"accessLogBacklog"`
-	BatchMillis       int      `json:"accessLogBatchMillis"`
-	LogLevel          string   `json:"logLevel"`
-	ServerTiming      *bool    `json:"serverTiming"` // D168; nil: on
+	HTTPPort           int      `json:"httpPort"`
+	HTTPSPort          int      `json:"httpsPort"`
+	BindHost           string   `json:"bindHost"`
+	PublicIssuer       string   `json:"publicIssuer"`
+	ACMECA             string   `json:"acmeCA"`
+	ACMEEmail          string   `json:"acmeEmail"`
+	ACMETrustedRoots   string   `json:"acmeTrustedRoots"`
+	InternalSuffixes   []string `json:"internalSuffixes"`
+	PlainHTTPSuffixes  []string `json:"plainHttpSuffixes"`
+	InstallTrust       bool     `json:"installTrust"`
+	StorageDir         string   `json:"storageDir"`
+	DialTimeoutMillis  int      `json:"dialTimeoutMillis"`
+	TLSHandshakeMillis int      `json:"tlsHandshakeMillis"` // D317: connections on the HTTPS port while a TCP route shares it
+	FallbackMillis     int      `json:"fallbackFailMillis"` // D275: how long an unreachable first endpoint of a fallback target is skipped
+	UDPIdleMillis      int      `json:"udpIdleTimeoutMillis"`
+	UDPMaxSessions     int      `json:"udpMaxSessions"`
+	UDPBufferBytes     int      `json:"udpMaxDatagramBytes"`
+	L4ProbeMillis      int      `json:"l4ProbeMillis"`
+	L4LogMillis        int      `json:"l4LogMillis"`
+	GraceMillis        int      `json:"gracePeriodMillis"`
+	DNSCheckSeconds    int      `json:"dnsCheckSeconds"`
+	StatusMillis       int      `json:"statusIntervalMillis"`
+	Backlog            int      `json:"accessLogBacklog"`
+	BatchMillis        int      `json:"accessLogBatchMillis"`
+	LogLevel           string   `json:"logLevel"`
+	ServerTiming       *bool    `json:"serverTiming"` // D168; nil: on
 }
 
 var instanceSchema = []byte(`{
@@ -110,6 +111,8 @@ var instanceSchema = []byte(`{
     "storageDir": {"type": "string", "default": "", "title": "Certificate storage",
       "description": "Certificates and ACME accounts persist here, so restarts never hit rate limits. Empty: the component's state directory.", "x-ui": {"group": "Certificates", "order": 16, "advanced": true}},
     "dialTimeoutMillis": {"type": "integer", "default": 5000, "minimum": 100, "maximum": 120000, "title": "Upstream connect timeout", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
+    "tlsHandshakeMillis": {"type": "integer", "default": 10000, "minimum": 100, "maximum": 120000, "title": "TLS handshake timeout",
+      "description": "While a public KV connection string shares the HTTPS port, a client gets this long to finish its TLS handshake.", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
     "fallbackFailMillis": {"type": "integer", "default": 10000, "minimum": 100, "maximum": 600000, "title": "Fallback skip time",
       "description": "When the webhook inspector's recorder in front of a service cannot be reached, requests go straight to the service and the recorder is skipped this long before it is tried again.", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
     "serverTiming": {"type": "boolean", "default": true, "title": "Server-Timing header",
@@ -422,7 +425,21 @@ func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 		p := fmt.Sprintf("/l4Routes/%d", i)
 		checkID(p+"/id", rt.Id)
 		key := rt.Protocol + "/" + strconv.Itoa(int(rt.Port))
+		if rt.TlsTerminate {
+			key = "sni/" + strings.ToLower(rt.ServerName)
+		}
 		switch {
+		case rt.TlsTerminate:
+			switch {
+			case rt.Protocol != "tcp" || rt.Port != 0:
+				bad(p+"/tlsTerminate", "unsupported", "TLS is terminated for TCP routes on the HTTPS port only: use protocol tcp and port 0")
+			case !validHost(rt.ServerName) || strings.Contains(rt.ServerName, "*"):
+				bad(p+"/serverName", "hostname", fmt.Sprintf("%q is not a hostname: a TLS-terminated TCP route is found by one exact server name", rt.ServerName))
+			case ports[key] || slices.ContainsFunc(s.GetHttpRoutes(), func(h *ingressv1.HttpRoute) bool {
+				return slices.ContainsFunc(h.Hosts, func(x string) bool { return strings.EqualFold(x, rt.ServerName) })
+			}):
+				bad(p+"/serverName", "conflict", rt.ServerName+" is already used by another route: pick another name")
+			}
 		case rt.Port == 0 || rt.Port > 65535:
 			bad(p+"/port", "range", "port must be 1–65535")
 		case ports[key]:
@@ -493,10 +510,13 @@ func (r *router) prune(s *ingressv1.RouteSnapshot) (*ingressv1.RouteSnapshot, ma
 // one gets the conflict error instead).
 func holdersFirst(s, cur *ingressv1.RouteSnapshot) *ingressv1.RouteSnapshot {
 	held := map[string]string{}
-	for _, rt := range cur.GetL4Routes() {
-		held[rt.Protocol+"/"+strconv.Itoa(int(rt.Port))] = rt.Id
+	key := func(rt *ingressv1.L4Route) string {
+		return rt.Protocol + "/" + strconv.Itoa(int(rt.Port)) + "/" + strings.ToLower(rt.ServerName) // the name: routes that share the HTTPS port
 	}
-	holds := func(rt *ingressv1.L4Route) bool { return held[rt.Protocol+"/"+strconv.Itoa(int(rt.Port))] == rt.Id }
+	for _, rt := range cur.GetL4Routes() {
+		held[key(rt)] = rt.Id
+	}
+	holds := func(rt *ingressv1.L4Route) bool { return held[key(rt)] == rt.Id }
 	if !slices.ContainsFunc(s.GetL4Routes(), holds) {
 		return s
 	}
@@ -590,7 +610,7 @@ func (r *router) statuses() []*ingressv1.RouteStatus {
 	}
 	c := r.cfg.Get()
 	for _, rt := range r.snapshot.L4Routes {
-		out = append(out, l4Status(rt, c.BindHost, r.l4, r.udp))
+		out = append(out, l4Status(rt, c, r.loadErr, r.l4, r.udp))
 	}
 	for _, id := range slices.Sorted(maps.Keys(r.rejected)) {
 		out = append(out, &ingressv1.RouteStatus{RouteId: id, State: ingressv1.RouteState_ROUTE_STATE_ERROR, Message: r.rejected[id]})
@@ -601,14 +621,18 @@ func (r *router) statuses() []*ingressv1.RouteStatus {
 // l4Status is an L4 route's status: ERROR when its port can't be opened,
 // else READY with what the port saw (L4Status) and, when the app refused
 // the last connect, why.
-func l4Status(rt *ingressv1.L4Route, bind string, tcp *l4Set, udp *udpSet) *ingressv1.RouteStatus {
+func l4Status(rt *ingressv1.L4Route, c *Config, loadErr error, tcp *l4Set, udp *udpSet) *ingressv1.RouteStatus {
 	proto := firstNonEmpty(rt.Protocol, "tcp")
-	host := bind
+	host := c.BindHost
 	if host == "" || host == "0.0.0.0" || host == "::" {
 		host = "localhost" // every address of this host; the core shows the address people use
 	}
 	st := &ingressv1.RouteStatus{RouteId: rt.Id, State: ingressv1.RouteState_ROUTE_STATE_READY, UpstreamHealthy: len(liveEndpoints(rt.Endpoints)) > 0,
 		PublicUrls: []string{proto + "://" + net.JoinHostPort(host, strconv.Itoa(int(rt.Port)))}}
+	if rt.TlsTerminate {
+		st.PublicUrls = []string{"tls://" + net.JoinHostPort(rt.ServerName, strconv.Itoa(c.HTTPSPort))}
+		st.CertificateReady = certReady(rt.ServerName)
+	}
 	msg, l4 := tcp.status(rt.Id)
 	if proto == "udp" {
 		msg, l4 = udp.status(rt.Id)
@@ -617,6 +641,10 @@ func l4Status(rt *ingressv1.L4Route, bind string, tcp *l4Set, udp *udpSet) *ingr
 	switch {
 	case msg != "":
 		st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_ERROR, msg
+	case rt.TlsTerminate && loadErr != nil:
+		st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_ERROR, loadErr.Error()
+	case rt.TlsTerminate && !st.CertificateReady:
+		st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_PENDING, rt.ServerName+": issuing the certificate"
 	case !st.UpstreamHealthy:
 		st.Message = "no running replica to send connections to"
 	case l4 != nil && l4.LastDialErrorMs > l4.LastDialOkMs:
@@ -684,7 +712,8 @@ func (r *router) GetCapabilities(context.Context, *connect.Request[ingressv1.Get
 		WildcardHosts: true, Websockets: true, StickySessions: true, L4Tcp: true, L4Udp: true, AccessLogs: true,
 		RuleFields: ruleFields, RuleActions: ruleActions, CustomPages: true, MaintenanceTeamBypass: true, Gate: true, Access: true,
 		WeightedBackends: true, SplitSticky: true, // release splits (split.go, D196)
-		Waf: true, // Coraza with the Core Rule Set in the gate (waf.go, D217)
+		L4TlsTerminate: true, // l4tls.go (D317)
+		Waf:            true, // Coraza with the Core Rule Set in the gate (waf.go, D217)
 	}}), nil
 }
 

@@ -109,6 +109,13 @@ export declare type Capabilities = Message<"kild.network.v1.Capabilities"> & {
    * @generated from field: bool connect = 14;
    */
   connect: boolean;
+
+  /**
+   * implements SetServices (KV and queue connection strings, D316)
+   *
+   * @generated from field: bool services = 15;
+   */
+  services: boolean;
 };
 
 /**
@@ -1115,6 +1122,81 @@ export declare type SetConnectResponse = Message<"kild.network.v1.SetConnectResp
 export declare const SetConnectResponseSchema: GenMessage<SetConnectResponse>;
 
 /**
+ * NodeService is a listener of the node that a network reaches under names.
+ *
+ * @generated from message kild.network.v1.NodeService
+ */
+export declare type NodeService = Message<"kild.network.v1.NodeService"> & {
+  /**
+   * "kv-sessions": answered as kv-sessions.internal
+   *
+   * @generated from field: repeated string aliases = 1;
+   */
+  aliases: string[];
+
+  /**
+   * TCP port on the gateway, 6379
+   *
+   * @generated from field: uint32 port = 2;
+   */
+  port: number;
+
+  /**
+   * the node's port that serves it
+   *
+   * @generated from field: uint32 target_port = 3;
+   */
+  targetPort: number;
+};
+
+/**
+ * Describes the message kild.network.v1.NodeService.
+ * Use `create(NodeServiceSchema)` to create a new message.
+ */
+export declare const NodeServiceSchema: GenMessage<NodeService>;
+
+/**
+ * @generated from message kild.network.v1.SetServicesRequest
+ */
+export declare type SetServicesRequest = Message<"kild.network.v1.SetServicesRequest"> & {
+  /**
+   * @generated from field: string network_id = 1;
+   */
+  networkId: string;
+
+  /**
+   * the whole set; one entry per port
+   *
+   * @generated from field: repeated kild.network.v1.NodeService services = 2;
+   */
+  services: NodeService[];
+};
+
+/**
+ * Describes the message kild.network.v1.SetServicesRequest.
+ * Use `create(SetServicesRequestSchema)` to create a new message.
+ */
+export declare const SetServicesRequestSchema: GenMessage<SetServicesRequest>;
+
+/**
+ * @generated from message kild.network.v1.SetServicesResponse
+ */
+export declare type SetServicesResponse = Message<"kild.network.v1.SetServicesResponse"> & {
+  /**
+   * what the names resolve to; the listener sees it as its local address
+   *
+   * @generated from field: string gateway_ipv4 = 1;
+   */
+  gatewayIpv4: string;
+};
+
+/**
+ * Describes the message kild.network.v1.SetServicesResponse.
+ * Use `create(SetServicesResponseSchema)` to create a new message.
+ */
+export declare const SetServicesResponseSchema: GenMessage<SetServicesResponse>;
+
+/**
  * @generated from enum kild.network.v1.AttachmentKind
  */
 export enum AttachmentKind {
@@ -1250,6 +1332,21 @@ export declare const NetworkService: GenService<{
     methodKind: "unary";
     input: typeof SetConnectRequestSchema;
     output: typeof SetConnectResponseSchema;
+  },
+  /**
+   * Makes the network's node services exactly those listed (D316): names its
+   * resolver answers with the gateway's address, and gateway TCP ports it
+   * forwards to a port of the node, for workloads (and kild connect peers) of
+   * this network only. Idempotent, and kept with the network. An empty list
+   * removes them; for an unknown network that is no error, any other list is
+   * CodeNotFound. An attachment's alias wins over a service's.
+   *
+   * @generated from rpc kild.network.v1.NetworkService.SetServices
+   */
+  setServices: {
+    methodKind: "unary";
+    input: typeof SetServicesRequestSchema;
+    output: typeof SetServicesResponseSchema;
   },
 }>;
 

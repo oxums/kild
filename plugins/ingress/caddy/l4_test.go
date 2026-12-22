@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lu2000luk/kild/core/netx"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
@@ -92,7 +93,7 @@ func TestTCPFailoverStatusAndLogs(t *testing.T) {
 	if n != 1 || lines[0].DeploymentId != "d" || lines[0].Status != 502 {
 		t.Fatalf("want one failure line for the deployment within logMs, got %d: %v", n, lines)
 	}
-	st := l4Status(tcpRoute(port, false, deadAddr, good.Addr().String())[0], "", s, newUDPSet())
+	st := l4Status(tcpRoute(port, false, deadAddr, good.Addr().String())[0], &Config{}, nil, s, newUDPSet())
 	if st.State != ingressv1.RouteState_ROUTE_STATE_READY || st.L4 == nil || st.PublicUrls[0] != "tcp://localhost:"+strconv.Itoa(int(port)) {
 		t.Fatalf("route status %v", st)
 	}
@@ -146,11 +147,11 @@ func TestTCPProxyProtocolAndClose(t *testing.T) {
 func TestProxyHeaderIPv6AndLocal(t *testing.T) {
 	src := &net.TCPAddr{IP: net.ParseIP("2001:db8::1"), Port: 50000}
 	dst := &net.TCPAddr{IP: net.ParseIP("::"), Port: 25565}
-	h := proxyHeader(src, dst)
+	h := netx.ProxyHeader(src, dst)
 	if h[13] != 0x21 || binary.BigEndian.Uint16(h[14:16]) != 36 || len(h) != 16+36 || !net.IP(h[16:32]).Equal(src.IP) {
 		t.Fatalf("IPv6 header % x", h)
 	}
-	if h := proxyHeader(nil, dst); h[12] != 0x20 || len(h) != 16 {
+	if h := netx.ProxyHeader(nil, dst); h[12] != 0x20 || len(h) != 16 {
 		t.Fatalf("LOCAL header % x", h)
 	}
 }
@@ -164,5 +165,16 @@ func TestHoldersFirst(t *testing.T) {
 	kept, why := r.prune(holdersFirst(next, cur))
 	if len(kept.L4Routes) != 1 || kept.L4Routes[0].Id != "z:tcp:23456" || why["a:tcp:23456"] == "" {
 		t.Fatalf("kept %v, left out %v", kept.L4Routes, why)
+	}
+	// Names on the HTTPS port are apart from each other, whatever their case.
+	sni := func(id, host string) *ingressv1.L4Route {
+		return &ingressv1.L4Route{Id: id, Protocol: "tcp", ServerName: host, TlsTerminate: true}
+	}
+	cur = &ingressv1.RouteSnapshot{L4Routes: []*ingressv1.L4Route{sni("z", "a.example.com"), sni("y", "b.example.com")}}
+	next = &ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{{Id: "web", Hosts: []string{"shop.example.com"}}},
+		L4Routes: []*ingressv1.L4Route{sni("a", "A.example.com"), sni("s", "SHOP.example.com"), sni("y", "b.example.com"), sni("z", "a.example.com")}}
+	kept, why = r.prune(holdersFirst(next, cur))
+	if len(kept.L4Routes) != 2 || len(kept.HttpRoutes) != 1 || why["a"] == "" || why["s"] == "" {
+		t.Fatalf("names: kept %v, left out %v", kept.L4Routes, why)
 	}
 }

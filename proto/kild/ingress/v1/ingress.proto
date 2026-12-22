@@ -82,6 +82,10 @@ message Capabilities {
   // declares it; a service with a firewall is refused when staged while an
   // enabled router lacks it. HttpRoute field 29 (waf_json) stays unused.
   bool waf = 20;
+  // Honours L4Route.tls_terminate (D317): TCP by server name on the shared
+  // HTTPS port. A public KV connection string is refused when staged while
+  // no enabled router has it.
+  bool l4_tls_terminate = 21;
 }
 
 message GetCapabilitiesRequest {}
@@ -241,6 +245,12 @@ message HttpRoute {
   // The largest request body the route accepts (Content-Length or what was
   // read); larger requests get 413. 0: no limit of Kild's own.
   uint64 max_body_bytes = 27;
+  // The upstream is Kild itself, carrying long-lived streams (a TCP address,
+  // D324; the dashboard's own WebSockets). The router keeps the route's
+  // upgraded connections open when the route table changes, for as long as
+  // either side does, and the last X-Forwarded-For entry it sends is the
+  // client's address as the router's own rules see it.
+  bool core_stream = 31;
 }
 
 // Split is a traffic split between deployments (blue-green and canary
@@ -285,6 +295,10 @@ message L4Route {
   // TCP: open each upstream connection with a PROXY protocol v2 header that
   // carries the client's address (HAProxy's spec). The app must expect it.
   bool proxy_protocol = 7;
+  // TCP: the router terminates TLS for server_name on its HTTPS port (port is
+  // 0), with a certificate it manages like an HTTP host's, and splices the
+  // plaintext to an endpoint (D317).
+  bool tls_terminate = 8;
 }
 
 message RouteSnapshot {

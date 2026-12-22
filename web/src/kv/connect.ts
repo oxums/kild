@@ -2,17 +2,20 @@
 // the environment's key-value stores; picking one stages <NAME>_KV_URL and
 // <NAME>_KV_TOKEN as references (D42: the reference draws the wire). The
 // store's card has the same list the other way round ("Connect a service").
+// While the store's connection string is on, each row also offers REDIS_URL.
 import { Cable, KeyRound } from "lucide-react";
 import { runAction } from "@/actions/registry";
 import { qk } from "@/api/queries";
 import type { EnvironmentView, ID, Resource } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
+import { connectRow } from "@/compat/menus";
 import { isQueueClient } from "@/queues/connect";
 import type { MenuEntry } from "@/ui/menu-types";
 import { connectVariables } from "./logic";
 import { connectToKV } from "./ops";
 
 const resources = (envId: ID) => queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.resources ?? [];
+const dataApi = { key: "KV_URL", label: "KV_URL and KV_TOKEN · Kild's SDK" };
 const byName = (a: Resource, b: Resource) => a.name.localeCompare(b.name);
 /** What can read and write: anything that runs code (the same rule as queues). */
 export const isKVClient = isQueueClient;
@@ -30,13 +33,14 @@ export function connectKVItems(envId: ID, serviceId: ID): MenuEntry[] {
   return [
     { kind: "label", label: "Stages KV_URL and KV_TOKEN; draws the wire" },
     ...stores.map(
-      (s): MenuEntry => ({
-        kind: "item",
-        label: `${s.name} · ${Object.keys(connectVariables(s.name))[0]}`,
-        icon: KeyRound,
-        disabled: svc.references.includes(s.id) ? `${svc.name} already uses ${s.name}` : false,
-        onSelect: () => void connectToKV(envId, s.id, svc.id),
-      }),
+      (s): MenuEntry =>
+        connectRow(envId, s, svc, {
+          label: `${s.name} · ${Object.keys(connectVariables(s.name))[0]}`,
+          icon: KeyRound,
+          wired: `${svc.name} already uses ${s.name}`,
+          dataApi,
+          onSelect: () => void connectToKV(envId, s.id, svc.id),
+        }),
     ),
   ];
 }
@@ -60,12 +64,7 @@ export function connectServiceMenu(envId: ID, kvId: ID): MenuEntry {
       ? [
           { kind: "label", label: `Stages ${Object.keys(connectVariables(s.name)).join(" and ")}` },
           ...clients.map(
-            (r): MenuEntry => ({
-              kind: "item",
-              label: r.name,
-              disabled: r.references.includes(s.id) ? `Already uses ${s.name}` : false,
-              onSelect: () => void connectToKV(envId, s.id, r.id),
-            }),
+            (r): MenuEntry => connectRow(envId, s, r, { label: r.name, wired: `Already uses ${s.name}`, dataApi, onSelect: () => void connectToKV(envId, s.id, r.id) }),
           ),
         ]
       : [],

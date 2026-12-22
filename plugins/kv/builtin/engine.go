@@ -110,6 +110,8 @@ func init() {
 			CREATE TABLE namespaces (ns TEXT PRIMARY KEY, keys INTEGER NOT NULL) WITHOUT ROWID;
 			CREATE TABLE meta (k TEXT PRIMARY KEY, v BLOB NOT NULL) WITHOUT ROWID;
 			INSERT INTO meta (k, v) VALUES ('version', 0);`,
+			// 2: what kind of write a change was (kv.v1 ChangeCause, D314).
+			`ALTER TABLE changes ADD COLUMN cause INTEGER NOT NULL DEFAULT 0;`,
 		}})
 }
 
@@ -293,11 +295,10 @@ func withDefaults(s *kvv1.Settings) *kvv1.Settings {
 
 // ---- validation (shared with core/kvs, which checks before calling a store) ----
 
-// ValidKey says why a key cannot be used ("" when it can). Keys travel in URL
-// paths (/v1/data/kv/{id}/keys/{key}), where "." and ".." segments and empty
-// segments are rewritten, so those are refused; Cloudflare KV refuses "." and
-// ".." for the same reason [cf-kv].
-func ValidKey(key string, maxBytes int) string {
+// StoreKey says why a store cannot keep a key ("" when it can): any
+// non-empty UTF-8 up to the limit, which is what Redis clients write
+// (cache:http://host/, D314).
+func StoreKey(key string, maxBytes int) string {
 	switch {
 	case key == "":
 		return "the key is empty: use 1 or more characters"
@@ -305,6 +306,20 @@ func ValidKey(key string, maxBytes int) string {
 		return fmt.Sprintf("the key is %d bytes, over the limit of %d (kv.key.max_bytes): use a shorter key, or a hash of the long one", len(key), maxBytes)
 	case !utf8.ValidString(key):
 		return "the key is not valid UTF-8: encode binary keys as hex or base64 first"
+	}
+	return ""
+}
+
+// ValidKey says why a key cannot be used in a URL path ("" when it can).
+// StoreKey is the rule everywhere else. Keys of the data API travel in URL
+// paths (/v1/data/kv/{id}/keys/{key}), where "." and ".." segments and empty
+// segments are rewritten, so those are refused; Cloudflare KV refuses "." and
+// ".." for the same reason [cf-kv].
+func ValidKey(key string, maxBytes int) string {
+	if why := StoreKey(key, maxBytes); why != "" {
+		return why
+	}
+	switch {
 	case strings.HasPrefix(key, "/"):
 		return "the key starts with \"/\": keys travel in URL paths, where a leading slash is lost. Drop it"
 	case strings.Contains(key, "//"):
@@ -343,7 +358,7 @@ func (e *Engine) checkKey(ns, key string, st *kvv1.Settings) error {
 	if why := ValidNamespace(ns); why != "" {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New(why))
 	}
-	if why := ValidKey(key, int(min(st.KeyMaxBytes, uint32(SetKeyMax.Get(e.cfg, config.Instance))))); why != "" { //nolint:gosec // settings are small
+	if why := StoreKey(key, int(min(st.KeyMaxBytes, uint32(SetKeyMax.Get(e.cfg, config.Instance))))); why != "" { //nolint:gosec // settings are small
 		return connect.NewError(connect.CodeInvalidArgument, errors.New(why))
 	}
 	return nil
@@ -414,8 +429,8 @@ func bump(ctx context.Context, tx *sql.Tx) (uint64, error) {
 	return v, err
 }
 
-func (e *Engine) logChange(ctx context.Context, tx *sql.Tx, v uint64, t kvv1.EventType, ns, key string, exp int64) error {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO changes (version, type, ns, key, expires_at) VALUES (?, ?, ?, ?, ?)`, v, int32(t), ns, key, exp); err != nil {
+func (e *Engine) logChange(ctx context.Context, tx *sql.Tx, v uint64, t kvv1.EventType, ns, key string, exp int64, cause kvv1.ChangeCause) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO changes (version, type, ns, key, expires_at, cause) VALUES (?, ?, ?, ?, ?, ?)`, v, int32(t), ns, key, exp, int32(cause)); err != nil {
 		return err
 	}
 	keep := uint64(max(SetWatchBuffer.Get(e.cfg, config.Instance), 1)) //nolint:gosec // positive
@@ -469,7 +484,7 @@ type putResult struct {
 }
 
 // put writes one key inside tx (the caller bumps nothing: put does).
-func (e *Engine) put(ctx context.Context, tx *sql.Tx, p *kvv1.PutRequest, now int64) (putResult, error) {
+func (e *Engine) put(ctx context.Context, tx *sql.Tx, p *kvv1.PutRequest, now int64, cause kvv1.ChangeCause) (putResult, error) {
 	c, err := lookup(ctx, tx, p.Ns, p.Key, now, false)
 	if err != nil {
 		return putResult{}, err
@@ -503,7 +518,7 @@ func (e *Engine) put(ctx context.Context, tx *sql.Tx, p *kvv1.PutRequest, now in
 	if err != nil {
 		return putResult{}, err
 	}
-	return putResult{applied: true, version: v, expires: exp}, e.logChange(ctx, tx, v, kvv1.EventType_EVENT_TYPE_PUT, p.Ns, p.Key, exp)
+	return putResult{applied: true, version: v, expires: exp}, e.logChange(ctx, tx, v, kvv1.EventType_EVENT_TYPE_PUT, p.Ns, p.Key, exp, cause)
 }
 
 type delResult struct {
@@ -538,7 +553,7 @@ func (e *Engine) del(ctx context.Context, tx *sql.Tx, d *kvv1.DeleteRequest, now
 	if !c.live { // it had expired: say so, as the sweeper would have
 		t = kvv1.EventType_EVENT_TYPE_EXPIRE
 	}
-	return delResult{applied: true, deleted: c.live, version: v}, e.logChange(ctx, tx, v, t, d.Ns, d.Key, 0)
+	return delResult{applied: true, deleted: c.live, version: v}, e.logChange(ctx, tx, v, t, d.Ns, d.Key, 0, 0)
 }
 
 func scanEntry(r interface{ Scan(...any) error }, withValue bool) (*kvv1.Entry, error) {
@@ -789,7 +804,7 @@ func (e *Engine) Bulk(ctx context.Context, req *connect.Request[kvv1.BulkRequest
 		for i, op := range req.Msg.Ops {
 			switch o := op.GetOp().(type) {
 			case *kvv1.Op_Put:
-				r, err := e.put(ctx, tx, o.Put, now)
+				r, err := e.put(ctx, tx, o.Put, now, 0)
 				if err != nil {
 					return err
 				}
@@ -864,7 +879,7 @@ func (e *Engine) Incr(ctx context.Context, req *connect.Request[kvv1.IncrRequest
 			return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("key %q holds %d; adding %d would pass the 64-bit integer range, so nothing changed: reset it or use a second counter", m.Key, n, m.Delta))
 		}
 		n += m.Delta
-		r, err := e.put(ctx, tx, &kvv1.PutRequest{Ns: m.Ns, Key: m.Key, Value: []byte(strconv.FormatInt(n, 10)), ContentType: ctype, ExpiresAtMs: exp}, now)
+		r, err := e.put(ctx, tx, &kvv1.PutRequest{Ns: m.Ns, Key: m.Key, Value: []byte(strconv.FormatInt(n, 10)), ContentType: ctype, ExpiresAtMs: exp}, now, kvv1.ChangeCause_CHANGE_CAUSE_INCR)
 		if err != nil {
 			return err
 		}
@@ -931,7 +946,7 @@ func (e *Engine) Expire(ctx context.Context, req *connect.Request[kvv1.ExpireReq
 			return err
 		}
 		out.Applied, out.Version, out.ExpiresAtMs = true, v, m.ExpiresAtMs
-		return e.logChange(ctx, tx, v, kvv1.EventType_EVENT_TYPE_PUT, m.Ns, m.Key, m.ExpiresAtMs)
+		return e.logChange(ctx, tx, v, kvv1.EventType_EVENT_TYPE_PUT, m.Ns, m.Key, m.ExpiresAtMs, kvv1.ChangeCause_CHANGE_CAUSE_TTL)
 	})
 	if err != nil {
 		return nil, err
@@ -1041,6 +1056,7 @@ func (e *Engine) WatchTo(ctx context.Context, m *kvv1.WatchRequest, send func(*k
 			ns  string
 			key string
 			exp int64
+			c   int32
 		}
 		var evs []ev
 		var lost bool
@@ -1053,14 +1069,14 @@ func (e *Engine) WatchTo(ctx context.Context, m *kvv1.WatchRequest, send func(*k
 				lost = true
 				return nil
 			}
-			rows, err := r.QueryContext(ctx, `SELECT version, type, ns, key, expires_at FROM changes WHERE version > ? ORDER BY version LIMIT 512`, pos)
+			rows, err := r.QueryContext(ctx, `SELECT version, type, ns, key, expires_at, cause FROM changes WHERE version > ? ORDER BY version LIMIT 512`, pos)
 			if err != nil {
 				return err
 			}
 			defer func() { _ = rows.Close() }()
 			for rows.Next() {
 				var x ev
-				if err := rows.Scan(&x.v, &x.t, &x.ns, &x.key, &x.exp); err != nil {
+				if err := rows.Scan(&x.v, &x.t, &x.ns, &x.key, &x.exp, &x.c); err != nil {
 					return err
 				}
 				evs = append(evs, x)
@@ -1081,7 +1097,7 @@ func (e *Engine) WatchTo(ctx context.Context, m *kvv1.WatchRequest, send func(*k
 			if x.t != int32(kvv1.EventType_EVENT_TYPE_CLEAR) && (x.key < m.Prefix || (end != "" && x.key >= end)) {
 				continue
 			}
-			if err := send(&kvv1.WatchResponse{Type: kvv1.EventType(x.t), Ns: x.ns, Key: x.key, Version: x.v, ExpiresAtMs: x.exp}); err != nil {
+			if err := send(&kvv1.WatchResponse{Type: kvv1.EventType(x.t), Ns: x.ns, Key: x.key, Version: x.v, ExpiresAtMs: x.exp, Cause: kvv1.ChangeCause(x.c)}); err != nil {
 				return err
 			}
 			last = time.Now()
@@ -1150,7 +1166,7 @@ func (e *Engine) Clear(ctx context.Context, req *connect.Request[kvv1.ClearReque
 		if at, err = bump(ctx, tx); err != nil {
 			return err
 		}
-		return e.logChange(ctx, tx, at, kvv1.EventType_EVENT_TYPE_CLEAR, ns, "", 0)
+		return e.logChange(ctx, tx, at, kvv1.EventType_EVENT_TYPE_CLEAR, ns, "", 0, 0)
 	}); err != nil {
 		return nil, err
 	}
@@ -1278,7 +1294,7 @@ func (e *Engine) Sweep(ctx context.Context, name string) (int, error) {
 				if err := nsCount(ctx, tx, x.ns, -1); err != nil {
 					return err
 				}
-				if err := e.logChange(ctx, tx, v, kvv1.EventType_EVENT_TYPE_EXPIRE, x.ns, x.key, 0); err != nil {
+				if err := e.logChange(ctx, tx, v, kvv1.EventType_EVENT_TYPE_EXPIRE, x.ns, x.key, 0, 0); err != nil {
 					return err
 				}
 			}

@@ -24,20 +24,43 @@ export const reference = (kvName: string, key: string) => `\${{ ${kvName}.${key}
 const utf8 = new TextEncoder();
 export const byteLength = (s: string) => utf8.encode(s).length;
 
+/**
+ * A key as text to copy: bytes that were not UTF-8 are stored as U+10FF80 to U+10FFFF (byte = code point minus
+ * 0x10FF00) and read as \xNN, the way redis-cli prints them. Requests always carry the key itself.
+ */
+export const keyText = (key: string) => key.replace(/[\u{10FF80}-\u{10FFFF}]/gu, (c) => `\\x${(c.codePointAt(0)! - 0x10ff00).toString(16)}`);
+
+const NAMED: Record<string, string> = { "\n": "\\n", "\r": "\\r", "\t": "\\t" };
+/**
+ * A key as shown: keyText, and what would be invisible or reorder the line made visible too: control characters,
+ * zero-width and direction marks, and spaces at either end ("" and " " must not look alike). Emoji joiners stay.
+ */
+export function shownKey(key: string): string {
+  const text = keyText(key).replace(/^\s+|\s+$/g, (s) => s.replaceAll(" ", "␣"));
+  // oxlint-disable-next-line no-control-regex -- matching control characters is the point
+  return text.replace(/[\u0000-\u001F\u007F-\u00A0\u061C\u200B\u200E\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, (c) => {
+    const n = c.charCodeAt(0);
+    return NAMED[c] ?? (n < 0x80 ? `\\x${n.toString(16).padStart(2, "0")}` : `\\u${n.toString(16).padStart(4, "0")}`);
+  });
+}
+
 // oxlint-disable-next-line no-control-regex -- matching control characters is the point
 const controlChars = /[\u0000-\u001F\u007F-\u009F]/;
 const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
-/** Why a key would be refused, or null. Keys travel in URL paths: no "." or ".." segment, no "//", no leading "/". */
+/** Why a store would refuse a key, or null: any UTF-8 goes, as Redis clients write it. */
 export function keyError(key: string, maxBytes = 512): string | null {
   if (!key) return "Name the key.";
   if (loneSurrogate.test(key)) return "The key is not valid UTF-8 (a broken emoji or a pasted half character). Retype it.";
   const n = byteLength(key);
   if (n > maxBytes) return `The key is ${n} bytes; keys take at most ${maxBytes} (kv.key.max_bytes). Shorten it, or keep long data in the value.`;
-  if (controlChars.test(key)) return "Keys can't hold control characters (tabs, newlines and the like). Remove them.";
-  if (key.startsWith("/")) return "Keys can't start with /. Drop the leading slash: user/42, not /user/42.";
-  if (key.includes("//")) return "Keys can't hold an empty segment (//). Use a single slash.";
-  if (key.split("/").some((s) => s === "." || s === "..")) return 'Keys can\'t have a "." or ".." segment: they would change the URL path. Rename that part.';
+  return null;
+}
+
+/** What a key that a URL path can't carry means for Kild's SDKs, or null (ValidKey in plugins/kv/builtin). */
+export function keyWarning(key: string): string | null {
+  if (controlChars.test(key) || key.startsWith("/") || key.includes("//") || key.split("/").some((s) => s === "." || s === ".."))
+    return "Redis clients can use it. Kild's SDKs can't: a URL path would lose part of it.";
   return null;
 }
 

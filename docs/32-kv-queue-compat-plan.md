@@ -1,6 +1,12 @@
-# KV and queue connection strings: plan (to be built next)
+# KV and queue connection strings: plan
 
-**Status: planned, not started.** Milestone **P3c**, built after P3b and before P4 ([15-roadmap.md](15-roadmap.md)). Nothing here is built yet; the decision numbers are given when it is built.
+**Status: built 2026-12-22.** Milestone **P3c** ([15-roadmap.md](15-roadmap.md)), decisions D314 to D323 in [01-decisions.md](01-decisions.md). User guide: `site/src/content/docs/guides/connection-strings.mdx`. Where the build departs from this plan, the decisions say why:
+
+- A public store has its own allowed addresses instead of the service's access policy (D317), and the queue has no `sqs.<base>` name (D319).
+- The `kv-` prefix is not reserved: only a real clash is refused, at staging (D320). Private queue name: `kild-queue.internal`, and `queue.internal` while no service has it.
+- The number in a queue URL belongs to the queue, not the project (D319).
+- FIFO is a switch of its own (D322). `MGET` is one moment only up to a size (D318).
+- Edge case 18's clients are covered by recorded requests, not by a client matrix in CI. Edge case 16: a KV store or queue has no backup of its own, so only a restore of the whole instance applies, and it brings the keys back with the resources.
 
 ## What it is
 

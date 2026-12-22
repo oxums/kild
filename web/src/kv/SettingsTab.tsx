@@ -1,9 +1,10 @@
-// Settings: the generic schema form for the kv kind (largest value, default
-// expiry; staged like every edit), the limits the server enforces, then the
+// Settings: the connection string for Redis clients, the generic schema form
+// for the kv kind (largest value, default expiry; staged like every edit), the limits the server enforces, then the
 // danger zone (Clear a namespace, Rotate tokens, Delete the store).
 import { Eraser, KeyRound, Trash2 } from "lucide-react";
 import { runAction } from "@/actions/registry";
 import { useResource } from "@/api/queries";
+import { CompatSection } from "@/compat/Section";
 import { bytes } from "@/lib/format";
 import { SettingsTab } from "@/panel/SettingsTab";
 import { Button } from "@/ui/button";
@@ -18,6 +19,7 @@ export function KVSettingsTab({ envId, kvId }: { envId: string; kvId: string }) 
   const s = v?.settings;
   return (
     <div className="flex flex-col gap-5">
+      <CompatSection envId={envId} id={kvId} kind="kv" />
       <SettingsTab envId={envId} resource={r} />
       {s && (
         <section className="flex flex-col gap-1.5">

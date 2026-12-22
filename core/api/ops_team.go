@@ -159,6 +159,9 @@ func (s *Server) registerTeam() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			if u.DisabledAt != nil {
+				s.deploy.ResyncRoutes() // checks the TCP connections they have open (D327)
+			}
 			return &struct{ Body TeamUser }{teamUser(u)}, nil
 		})
 
@@ -201,9 +204,13 @@ func (s *Server) registerTeam() {
 			if !strings.EqualFold(in.Confirm, u.Email) {
 				return nil, confirmRequired("Deleting "+u.Email, "?confirm="+u.Email)
 			}
-			return nil, s.fail(s.team.teams.DeleteUser(ctx, p, in.ID,
+			if err := s.team.teams.DeleteUser(ctx, p, in.ID,
 				teams.OwnedRecords{Kind: coding.KindGitCredential, Delete: !in.KeepGitCredentials},
-				teams.OwnedRecords{Kind: ai.RecordUserKey, Delete: !in.KeepAIKeys}))
+				teams.OwnedRecords{Kind: ai.RecordUserKey, Delete: !in.KeepAIKeys}); err != nil {
+				return nil, s.fail(err)
+			}
+			s.deploy.ResyncRoutes() // as when disabled
+			return nil, nil
 		})
 	s.registerTeamLeftovers(tags)
 

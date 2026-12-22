@@ -15,7 +15,7 @@ import { connectTo } from "@/templates/ops";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { kvApi } from "./api";
-import { compact, connectVariables, countdown, downloadName, exportName, nsLabel, valueBytes, valueText } from "./logic";
+import { compact, connectVariables, countdown, downloadName, exportName, keyText, nsLabel, shownKey, valueBytes, valueText } from "./logic";
 import { dropKeys, kvOf, notFound, patchRow, refreshKV } from "./queries";
 import type { ImportResult, KVRotation, KVValue, PutInput, PutResult } from "./types";
 
@@ -24,7 +24,7 @@ export const KV_ICON = { kind: "lucide", value: "key-round" } as const;
 const fail = (title: string, e: unknown) => toast({ title, description: errorText(e), tone: "danger" });
 const nameOf = (envId: ID, id: ID) => resourceOf(envId, id)?.name ?? kvOf(id)?.name ?? "the store";
 const plural = (n: number, one: string, many = `${one}s`) => `${compact(n)} ${n === 1 ? one : many}`;
-const quoted = (keys: readonly string[], max = 3) => keys.slice(0, max).map((k) => `“${k.length > 60 ? `${k.slice(0, 59)}…` : k}”`).join(", ") + (keys.length > max ? ` and ${keys.length - max} more` : "");
+const quoted = (keys: readonly string[], max = 3) => keys.slice(0, max).map(shownKey).map((k) => `“${k.length > 60 ? `${k.slice(0, 59)}…` : k}”`).join(", ") + (keys.length > max ? ` and ${keys.length - max} more` : "");
 
 /** A version check failed: the key changed (or appeared, or went) since it was read. */
 export const isConflict = (e: unknown) => e instanceof ApiError && e.status === 412;
@@ -119,15 +119,15 @@ export async function expireKey(envId: ID, id: ID, ns: string, key: string, ttlM
     const out = await kvApi.expire(id, ns, key, ttlMs);
     patchRow(id, key, { version: out.version, expiresAt: out.expiresAt });
     void refreshKV(id);
-    toast({ title: ttlMs ? `“${key}” expires in ${countdown(ttlMs)}` : `“${key}” never expires now`, tone: "success", duration: 2500 });
+    toast({ title: ttlMs ? `“${shownKey(key)}” expires in ${countdown(ttlMs)}` : `“${shownKey(key)}” never expires now`, tone: "success", duration: 2500 });
     return true;
   } catch (e) {
     if (notFound(e)) {
       dropKeys(id, [key]);
-      toast({ title: `“${key}” is gone`, description: "It expired or was deleted before the new expiry reached it. Nothing to change.", tone: "info" });
+      toast({ title: `“${shownKey(key)}” is gone`, description: "It expired or was deleted before the new expiry reached it. Nothing to change.", tone: "info" });
       return false;
     }
-    fail(`Couldn't set the expiry of “${key}” in ${nameOf(envId, id)}`, e);
+    fail(`Couldn't set the expiry of “${shownKey(key)}” in ${nameOf(envId, id)}`, e);
     return false;
   }
 }
@@ -194,10 +194,14 @@ export async function importKeys(envId: ID, id: ID, ns: string, file: Blob, prog
 
 /** Copies a key's value, read inside the click (ClipboardItem keeps Safari's permission). Binary values copy as base64. */
 export async function copyValue(id: ID, ns: string, key: string, known?: KVValue) {
-  if (await copyLater(known ? valueText(known) : () => kvApi.value(id, ns, key).then(valueText), "value")) toast({ title: `Copied the value of “${key}”`, tone: "success", duration: 2000 });
+  if (await copyLater(known ? valueText(known) : () => kvApi.value(id, ns, key).then(valueText), "value")) toast({ title: `Copied the value of “${shownKey(key)}”`, tone: "success", duration: 2000 });
 }
 
-export const copyKey = (key: string) => copyText(key, "key");
+/** Copies a key as shown: a byte that is not UTF-8 as \xNN. */
+export const copyKey = (key: string) => copyText(keyText(key), "key");
+
+/** Copies several keys, one a line. */
+export const copyKeys = (keys: readonly string[]) => copyLater(keys.map(keyText).join("\n"), "keys").then((ok) => ok && toast({ title: `Copied ${plural(keys.length, "key")}`, tone: "success", duration: 2000 }));
 
 export function downloadValue(v: KVValue) {
   saveBlob(new Blob([valueBytes(v) as BlobPart], { type: v.contentType || "application/octet-stream" }), downloadName(v.key, v.contentType));

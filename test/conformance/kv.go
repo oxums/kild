@@ -3,6 +3,7 @@ package conformance
 import (
 	"bytes"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
@@ -308,9 +309,33 @@ func init() {
 				t.Errorf("namespace a after Clear: %v", err)
 			}
 		}},
-		Scenario{Name: "bad-keys", Description: "an empty key, a key over the limit and a key with a .. segment are InvalidArgument", Run: func(t *T) {
+		Scenario{Name: "any-keys", Description: "every non-empty UTF-8 key round-trips through put, get, list and delete, control characters and // included (D314)", Run: func(t *T) {
 			s := kvNew(t)
-			for _, k := range []string{"", string(make([]byte, 600)), "a/../b", "bad\x00key"} { // invalid UTF-8 cannot cross the wire (protobuf strings); the core refuses it first (core/kvs, TestKeyValidation)
+			c := kvClient(t)
+			keys := []string{"nul\x00key", "/lead", "a//b", "a/../b", "..", "line\nbreak", "cache:http://host/x?y=1", "emoji 🔑", "\U0010ff80"}
+			for i, k := range keys {
+				kvPut(t, s, k, strconv.Itoa(i))
+			}
+			for i, k := range keys {
+				if e, err := kvGet(t, s, k); err != nil || e.Key != k || string(e.Value) != strconv.Itoa(i) {
+					t.Errorf("Get %q: %v %v", k, e, err)
+				}
+				l, err := c.List(t.Context(), connect.NewRequest(&kvv1.ListRequest{Store: s, Prefix: k, Limit: 1000}))
+				t.Must(err, "List")
+				if len(l.Msg.Entries) != 1 || l.Msg.Entries[0].Key != k {
+					t.Errorf("List by prefix %q: %v", k, l.Msg.Entries)
+				}
+			}
+			for _, k := range keys {
+				d, err := c.Delete(t.Context(), connect.NewRequest(&kvv1.DeleteRequest{Store: s, Key: k}))
+				if err != nil || !d.Msg.Deleted {
+					t.Errorf("Delete %q: %v %v", k, d, err)
+				}
+			}
+		}},
+		Scenario{Name: "bad-keys", Description: "an empty key and a key over the limit are InvalidArgument", Run: func(t *T) {
+			s := kvNew(t)
+			for _, k := range []string{"", string(make([]byte, 600))} { // invalid UTF-8 cannot cross the wire (protobuf strings); the data API refuses it, the Redis front escapes it (core/compat/resp)
 				_, err := kvClient(t).Put(t.Context(), connect.NewRequest(&kvv1.PutRequest{Store: s, Key: k, Value: []byte("x")}))
 				if connect.CodeOf(err) != connect.CodeInvalidArgument {
 					t.Errorf("Put key %q: %v, want InvalidArgument", k, err)
@@ -355,6 +380,15 @@ func init() {
 			for len(got) < 2 && st.Receive() {
 				e := st.Msg()
 				got = append(got, e.Type.String()+" "+e.Key)
+			}
+			_, err = kvClient(t).Incr(t.Context(), connect.NewRequest(&kvv1.IncrRequest{Store: s, Key: "w/n", Delta: 1}))
+			t.Must(err, "Incr")
+			_, err = kvClient(t).Expire(t.Context(), connect.NewRequest(&kvv1.ExpireRequest{Store: s, Key: "w/n", ExpiresAtMs: time.Now().Add(time.Hour).UnixMilli()}))
+			t.Must(err, "Expire")
+			for _, want := range []kvv1.ChangeCause{kvv1.ChangeCause_CHANGE_CAUSE_INCR, kvv1.ChangeCause_CHANGE_CAUSE_TTL} {
+				if !st.Receive() || st.Msg().Cause != want {
+					t.Errorf("event %v, want cause %v (%v)", st.Msg(), want, st.Err())
+				}
 			}
 			if len(got) != 2 || got[0] != "EVENT_TYPE_PUT w/b" || got[1] != "EVENT_TYPE_DELETE w/a" {
 				t.Errorf("watch events %v", got)

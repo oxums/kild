@@ -37,7 +37,7 @@ import type { Message as Message$1 } from "@bufbuild/protobuf";
  * Describes the file kild/queue/v1/queue.proto.
  */
 export const file_kild_queue_v1_queue: GenFile = /*@__PURE__*/
-  fileDesc("ChlraWxkL3F1ZXVlL3YxL3F1ZXVlLnByb3RvEg1raWxkLnF1ZXVlLnYxIpsBCgxDYXBhYmlsaXRpZXMSDQoFc3RvcmUYASABKAkSFAoMb3JkZXJpbmdfa2V5GAIgASgIEg0KBWRlZHVwGAMgASgIEhEKCWxvbmdfcG9sbBgEIAEoCBIMCgRwZWVrGAUgASgIEh4KFnBlcl9tZXNzYWdlX3Zpc2liaWxpdHkYBiABKAgSFgoObWF4X2JvZHlfYnl0ZXMYByABKAQiwAEKCFNldHRpbmdzEhUKDXZpc2liaWxpdHlfbXMYASABKA0SFAoMbWF4X2F0dGVtcHRzGAIgASgNEhUKDXJldHJ5X2Jhc2VfbXMYAyABKA0SFAoMcmV0cnlfbWF4X21zGAQgASgNEhAKCGRlbGF5X21zGAUgASgNEhcKD2RlZHVwX3dpbmRvd19tcxgGIAEoDRIWCg5tYXhfYm9keV9ieXRlcxgHIAEoBBIXCg9tYXhfcXVldWVfYnl0ZXMYCCABKAQihwIKB01lc3NhZ2USCgoCaWQYASABKAkSDAoEYm9keRgCIAEoDBIUCgxjb250ZW50X3R5cGUYAyABKAkSDQoFZ3JvdXAYBCABKAkSEAoIZGVkdXBfaWQYBSABKAkSEAoIYXR0ZW1wdHMYBiABKA0SFAoMbWF4X2F0dGVtcHRzGAcgASgNEiMKBXN0YXRlGAggASgOMhQua2lsZC5xdWV1ZS52MS5TdGF0ZRIVCg12aXNpYmxlX2F0X21zGAkgASgDEhUKDWNyZWF0ZWRfYXRfbXMYCiABKAMSEgoKbGFzdF9lcnJvchgLIAEoCRIPCgdyZWNlaXB0GAwgASgJEgsKA3NlcRgNIAEoBCIYChZHZXRDYXBhYmlsaXRpZXNSZXF1ZXN0IkwKF0dldENhcGFiaWxpdGllc1Jlc3BvbnNlEjEKDGNhcGFiaWxpdGllcxgBIAEoCzIbLmtpbGQucXVldWUudjEuQ2FwYWJpbGl0aWVzIkkKDUVuc3VyZVJlcXVlc3QSDQoFcXVldWUYASABKAkSKQoIc2V0dGluZ3MYAiABKAsyFy5raWxkLnF1ZXVlLnYxLlNldHRpbmdzIhAKDkVuc3VyZVJlc3BvbnNlIh4KDURlbGV0ZVJlcXVlc3QSDQoFcXVldWUYASABKAkiEAoORGVsZXRlUmVzcG9uc2UiHQoMU3RhdHNSZXF1ZXN0Eg0KBXF1ZXVlGAEgASgJItIBCg1TdGF0c1Jlc3BvbnNlEg0KBXJlYWR5GAEgASgEEhAKCGluZmxpZ2h0GAIgASgEEgwKBGRlYWQYAyABKAQSDwoHZGVsYXllZBgEIAEoBBIXCg9vbGRlc3RfcmVhZHlfbXMYBSABKAMSEQoJcHVibGlzaGVkGAYgASgEEg0KBWFja2VkGAcgASgEEg4KBm5hY2tlZBgIIAEoBBIVCg1kZWFkX2xldHRlcmVkGAkgASgEEhIKCnNpemVfYnl0ZXMYCiABKAQSCwoDZHVlGAsgASgEImUKDlB1Ymxpc2hSZXF1ZXN0Eg0KBXF1ZXVlGAEgASgJEisKCG1lc3NhZ2VzGAIgAygLMhkua2lsZC5xdWV1ZS52MS5PdXRNZXNzYWdlEhcKD2RlZHVwX3dpbmRvd19tcxgDIAEoDSJ5CgpPdXRNZXNzYWdlEgwKBGJvZHkYASABKAwSFAoMY29udGVudF90eXBlGAIgASgJEg0KBWdyb3VwGAMgASgJEhAKCGRlZHVwX2lkGAQgASgJEhAKCGRlbGF5X21zGAUgASgDEhQKDG1heF9hdHRlbXB0cxgGIAEoDSIxCg9QdWJsaXNoUmVzcG9uc2USCwoDaWRzGAEgAygJEhEKCWR1cGxpY2F0ZRgCIAMoCCJRCgtQdWxsUmVxdWVzdBINCgVxdWV1ZRgBIAEoCRILCgNtYXgYAiABKA0SFQoNdmlzaWJpbGl0eV9tcxgDIAEoDRIPCgd3YWl0X21zGAQgASgNIjgKDFB1bGxSZXNwb25zZRIoCghtZXNzYWdlcxgBIAMoCzIWLmtpbGQucXVldWUudjEuTWVzc2FnZSItCgpBY2tSZXF1ZXN0Eg0KBXF1ZXVlGAEgASgJEhAKCHJlY2VpcHRzGAIgAygJIjkKC0Fja1Jlc3BvbnNlEioKCHN0YXR1c2VzGAEgAygOMhgua2lsZC5xdWV1ZS52MS5BY2tTdGF0dXMiTgoLTmFja1JlcXVlc3QSDQoFcXVldWUYASABKAkSDwoHcmVjZWlwdBgCIAEoCRIQCghkZWxheV9tcxgDIAEoAxINCgVlcnJvchgEIAEoCSIqCgxOYWNrUmVzcG9uc2USDAoEZ29uZRgBIAEoCBIMCgRkZWFkGAIgASgIIkYKDUV4dGVuZFJlcXVlc3QSDQoFcXVldWUYASABKAkSDwoHcmVjZWlwdBgCIAEoCRIVCg12aXNpYmlsaXR5X21zGAMgASgNIicKDkV4dGVuZFJlc3BvbnNlEhUKDXZpc2libGVfYXRfbXMYASABKAMibwoLUGVla1JlcXVlc3QSDQoFcXVldWUYASABKAkSIwoFc3RhdGUYAiABKA4yFC5raWxkLnF1ZXVlLnYxLlN0YXRlEhEKCWFmdGVyX3NlcRgDIAEoBBINCgVsaW1pdBgEIAEoDRIKCgJpZBgFIAEoCSJKCgxQZWVrUmVzcG9uc2USKAoIbWVzc2FnZXMYASADKAsyFi5raWxkLnF1ZXVlLnYxLk1lc3NhZ2USEAoIbmV4dF9zZXEYAiABKAQiQgoMUHVyZ2VSZXF1ZXN0Eg0KBXF1ZXVlGAEgASgJEiMKBXN0YXRlGAIgASgOMhQua2lsZC5xdWV1ZS52MS5TdGF0ZSIgCg1QdXJnZVJlc3BvbnNlEg8KB2RlbGV0ZWQYASABKAQiLAoOUmVxdWV1ZVJlcXVlc3QSDQoFcXVldWUYASABKAkSCwoDaWRzGAIgAygJIiMKD1JlcXVldWVSZXNwb25zZRIQCghyZXF1ZXVlZBgBIAEoBCI5CgtLaWxsUmVxdWVzdBINCgVxdWV1ZRgBIAEoCRILCgNpZHMYAiADKAkSDgoGcmVhc29uGAMgASgJIh4KDEtpbGxSZXNwb25zZRIOCgZraWxsZWQYASABKAQqUwoFU3RhdGUSFQoRU1RBVEVfVU5TUEVDSUZJRUQQABIPCgtTVEFURV9SRUFEWRABEhIKDlNUQVRFX0lORkxJR0hUEAISDgoKU1RBVEVfREVBRBADKmgKCUFja1N0YXR1cxIaChZBQ0tfU1RBVFVTX1VOU1BFQ0lGSUVEEAASFAoQQUNLX1NUQVRVU19BQ0tFRBABEhMKD0FDS19TVEFUVVNfR09ORRACEhQKEEFDS19TVEFUVVNfU1RBTEUQAzKjBwoMUXVldWVTZXJ2aWNlEmAKD0dldENhcGFiaWxpdGllcxIlLmtpbGQucXVldWUudjEuR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdBomLmtpbGQucXVldWUudjEuR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USRQoGRW5zdXJlEhwua2lsZC5xdWV1ZS52MS5FbnN1cmVSZXF1ZXN0Gh0ua2lsZC5xdWV1ZS52MS5FbnN1cmVSZXNwb25zZRJFCgZEZWxldGUSHC5raWxkLnF1ZXVlLnYxLkRlbGV0ZVJlcXVlc3QaHS5raWxkLnF1ZXVlLnYxLkRlbGV0ZVJlc3BvbnNlEkIKBVN0YXRzEhsua2lsZC5xdWV1ZS52MS5TdGF0c1JlcXVlc3QaHC5raWxkLnF1ZXVlLnYxLlN0YXRzUmVzcG9uc2USSAoHUHVibGlzaBIdLmtpbGQucXVldWUudjEuUHVibGlzaFJlcXVlc3QaHi5raWxkLnF1ZXVlLnYxLlB1Ymxpc2hSZXNwb25zZRI/CgRQdWxsEhoua2lsZC5xdWV1ZS52MS5QdWxsUmVxdWVzdBobLmtpbGQucXVldWUudjEuUHVsbFJlc3BvbnNlEjwKA0FjaxIZLmtpbGQucXVldWUudjEuQWNrUmVxdWVzdBoaLmtpbGQucXVldWUudjEuQWNrUmVzcG9uc2USPwoETmFjaxIaLmtpbGQucXVldWUudjEuTmFja1JlcXVlc3QaGy5raWxkLnF1ZXVlLnYxLk5hY2tSZXNwb25zZRJFCgZFeHRlbmQSHC5raWxkLnF1ZXVlLnYxLkV4dGVuZFJlcXVlc3QaHS5raWxkLnF1ZXVlLnYxLkV4dGVuZFJlc3BvbnNlEj8KBFBlZWsSGi5raWxkLnF1ZXVlLnYxLlBlZWtSZXF1ZXN0Ghsua2lsZC5xdWV1ZS52MS5QZWVrUmVzcG9uc2USQgoFUHVyZ2USGy5raWxkLnF1ZXVlLnYxLlB1cmdlUmVxdWVzdBocLmtpbGQucXVldWUudjEuUHVyZ2VSZXNwb25zZRJICgdSZXF1ZXVlEh0ua2lsZC5xdWV1ZS52MS5SZXF1ZXVlUmVxdWVzdBoeLmtpbGQucXVldWUudjEuUmVxdWV1ZVJlc3BvbnNlEj8KBEtpbGwSGi5raWxkLnF1ZXVlLnYxLktpbGxSZXF1ZXN0Ghsua2lsZC5xdWV1ZS52MS5LaWxsUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC9xdWV1ZS92MTtxdWV1ZXYxYgZwcm90bzM");
+  fileDesc("ChlraWxkL3F1ZXVlL3YxL3F1ZXVlLnByb3RvEg1raWxkLnF1ZXVlLnYxIq8BCgxDYXBhYmlsaXRpZXMSDQoFc3RvcmUYASABKAkSFAoMb3JkZXJpbmdfa2V5GAIgASgIEg0KBWRlZHVwGAMgASgIEhEKCWxvbmdfcG9sbBgEIAEoCBIMCgRwZWVrGAUgASgIEh4KFnBlcl9tZXNzYWdlX3Zpc2liaWxpdHkYBiABKAgSFgoObWF4X2JvZHlfYnl0ZXMYByABKAQSEgoKYXR0cmlidXRlcxgIIAEoCCIoCglBdHRyaWJ1dGUSDAoEdHlwZRgBIAEoCRINCgV2YWx1ZRgCIAEoDCLAAQoIU2V0dGluZ3MSFQoNdmlzaWJpbGl0eV9tcxgBIAEoDRIUCgxtYXhfYXR0ZW1wdHMYAiABKA0SFQoNcmV0cnlfYmFzZV9tcxgDIAEoDRIUCgxyZXRyeV9tYXhfbXMYBCABKA0SEAoIZGVsYXlfbXMYBSABKA0SFwoPZGVkdXBfd2luZG93X21zGAYgASgNEhYKDm1heF9ib2R5X2J5dGVzGAcgASgEEhcKD21heF9xdWV1ZV9ieXRlcxgIIAEoBCKuAwoHTWVzc2FnZRIKCgJpZBgBIAEoCRIMCgRib2R5GAIgASgMEhQKDGNvbnRlbnRfdHlwZRgDIAEoCRINCgVncm91cBgEIAEoCRIQCghkZWR1cF9pZBgFIAEoCRIQCghhdHRlbXB0cxgGIAEoDRIUCgxtYXhfYXR0ZW1wdHMYByABKA0SIwoFc3RhdGUYCCABKA4yFC5raWxkLnF1ZXVlLnYxLlN0YXRlEhUKDXZpc2libGVfYXRfbXMYCSABKAMSFQoNY3JlYXRlZF9hdF9tcxgKIAEoAxISCgpsYXN0X2Vycm9yGAsgASgJEg8KB3JlY2VpcHQYDCABKAkSCwoDc2VxGA0gASgEEjoKCmF0dHJpYnV0ZXMYDiADKAsyJi5raWxkLnF1ZXVlLnYxLk1lc3NhZ2UuQXR0cmlidXRlc0VudHJ5EhwKFGZpcnN0X3JlY2VpdmVkX2F0X21zGA8gASgDGksKD0F0dHJpYnV0ZXNFbnRyeRILCgNrZXkYASABKAkSJwoFdmFsdWUYAiABKAsyGC5raWxkLnF1ZXVlLnYxLkF0dHJpYnV0ZToCOAEiGAoWR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdCJMChdHZXRDYXBhYmlsaXRpZXNSZXNwb25zZRIxCgxjYXBhYmlsaXRpZXMYASABKAsyGy5raWxkLnF1ZXVlLnYxLkNhcGFiaWxpdGllcyJJCg1FbnN1cmVSZXF1ZXN0Eg0KBXF1ZXVlGAEgASgJEikKCHNldHRpbmdzGAIgASgLMhcua2lsZC5xdWV1ZS52MS5TZXR0aW5ncyIQCg5FbnN1cmVSZXNwb25zZSIeCg1EZWxldGVSZXF1ZXN0Eg0KBXF1ZXVlGAEgASgJIhAKDkRlbGV0ZVJlc3BvbnNlIh0KDFN0YXRzUmVxdWVzdBINCgVxdWV1ZRgBIAEoCSLSAQoNU3RhdHNSZXNwb25zZRINCgVyZWFkeRgBIAEoBBIQCghpbmZsaWdodBgCIAEoBBIMCgRkZWFkGAMgASgEEg8KB2RlbGF5ZWQYBCABKAQSFwoPb2xkZXN0X3JlYWR5X21zGAUgASgDEhEKCXB1Ymxpc2hlZBgGIAEoBBINCgVhY2tlZBgHIAEoBBIOCgZuYWNrZWQYCCABKAQSFQoNZGVhZF9sZXR0ZXJlZBgJIAEoBBISCgpzaXplX2J5dGVzGAogASgEEgsKA2R1ZRgLIAEoBCJlCg5QdWJsaXNoUmVxdWVzdBINCgVxdWV1ZRgBIAEoCRIrCghtZXNzYWdlcxgCIAMoCzIZLmtpbGQucXVldWUudjEuT3V0TWVzc2FnZRIXCg9kZWR1cF93aW5kb3dfbXMYAyABKA0ihQIKCk91dE1lc3NhZ2USDAoEYm9keRgBIAEoDBIUCgxjb250ZW50X3R5cGUYAiABKAkSDQoFZ3JvdXAYAyABKAkSEAoIZGVkdXBfaWQYBCABKAkSEAoIZGVsYXlfbXMYBSABKAMSFAoMbWF4X2F0dGVtcHRzGAYgASgNEj0KCmF0dHJpYnV0ZXMYByADKAsyKS5raWxkLnF1ZXVlLnYxLk91dE1lc3NhZ2UuQXR0cmlidXRlc0VudHJ5GksKD0F0dHJpYnV0ZXNFbnRyeRILCgNrZXkYASABKAkSJwoFdmFsdWUYAiABKAsyGC5raWxkLnF1ZXVlLnYxLkF0dHJpYnV0ZToCOAEiMQoPUHVibGlzaFJlc3BvbnNlEgsKA2lkcxgBIAMoCRIRCglkdXBsaWNhdGUYAiADKAgiUQoLUHVsbFJlcXVlc3QSDQoFcXVldWUYASABKAkSCwoDbWF4GAIgASgNEhUKDXZpc2liaWxpdHlfbXMYAyABKA0SDwoHd2FpdF9tcxgEIAEoDSI4CgxQdWxsUmVzcG9uc2USKAoIbWVzc2FnZXMYASADKAsyFi5raWxkLnF1ZXVlLnYxLk1lc3NhZ2UiLQoKQWNrUmVxdWVzdBINCgVxdWV1ZRgBIAEoCRIQCghyZWNlaXB0cxgCIAMoCSI5CgtBY2tSZXNwb25zZRIqCghzdGF0dXNlcxgBIAMoDjIYLmtpbGQucXVldWUudjEuQWNrU3RhdHVzIk4KC05hY2tSZXF1ZXN0Eg0KBXF1ZXVlGAEgASgJEg8KB3JlY2VpcHQYAiABKAkSEAoIZGVsYXlfbXMYAyABKAMSDQoFZXJyb3IYBCABKAkiKgoMTmFja1Jlc3BvbnNlEgwKBGdvbmUYASABKAgSDAoEZGVhZBgCIAEoCCJGCg1FeHRlbmRSZXF1ZXN0Eg0KBXF1ZXVlGAEgASgJEg8KB3JlY2VpcHQYAiABKAkSFQoNdmlzaWJpbGl0eV9tcxgDIAEoDSInCg5FeHRlbmRSZXNwb25zZRIVCg12aXNpYmxlX2F0X21zGAEgASgDIm8KC1BlZWtSZXF1ZXN0Eg0KBXF1ZXVlGAEgASgJEiMKBXN0YXRlGAIgASgOMhQua2lsZC5xdWV1ZS52MS5TdGF0ZRIRCglhZnRlcl9zZXEYAyABKAQSDQoFbGltaXQYBCABKA0SCgoCaWQYBSABKAkiSgoMUGVla1Jlc3BvbnNlEigKCG1lc3NhZ2VzGAEgAygLMhYua2lsZC5xdWV1ZS52MS5NZXNzYWdlEhAKCG5leHRfc2VxGAIgASgEIkIKDFB1cmdlUmVxdWVzdBINCgVxdWV1ZRgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmtpbGQucXVldWUudjEuU3RhdGUiIAoNUHVyZ2VSZXNwb25zZRIPCgdkZWxldGVkGAEgASgEIiwKDlJlcXVldWVSZXF1ZXN0Eg0KBXF1ZXVlGAEgASgJEgsKA2lkcxgCIAMoCSIjCg9SZXF1ZXVlUmVzcG9uc2USEAoIcmVxdWV1ZWQYASABKAQiOQoLS2lsbFJlcXVlc3QSDQoFcXVldWUYASABKAkSCwoDaWRzGAIgAygJEg4KBnJlYXNvbhgDIAEoCSIeCgxLaWxsUmVzcG9uc2USDgoGa2lsbGVkGAEgASgEKlMKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASDwoLU1RBVEVfUkVBRFkQARISCg5TVEFURV9JTkZMSUdIVBACEg4KClNUQVRFX0RFQUQQAypoCglBY2tTdGF0dXMSGgoWQUNLX1NUQVRVU19VTlNQRUNJRklFRBAAEhQKEEFDS19TVEFUVVNfQUNLRUQQARITCg9BQ0tfU1RBVFVTX0dPTkUQAhIUChBBQ0tfU1RBVFVTX1NUQUxFEAMyowcKDFF1ZXVlU2VydmljZRJgCg9HZXRDYXBhYmlsaXRpZXMSJS5raWxkLnF1ZXVlLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaJi5raWxkLnF1ZXVlLnYxLkdldENhcGFiaWxpdGllc1Jlc3BvbnNlEkUKBkVuc3VyZRIcLmtpbGQucXVldWUudjEuRW5zdXJlUmVxdWVzdBodLmtpbGQucXVldWUudjEuRW5zdXJlUmVzcG9uc2USRQoGRGVsZXRlEhwua2lsZC5xdWV1ZS52MS5EZWxldGVSZXF1ZXN0Gh0ua2lsZC5xdWV1ZS52MS5EZWxldGVSZXNwb25zZRJCCgVTdGF0cxIbLmtpbGQucXVldWUudjEuU3RhdHNSZXF1ZXN0Ghwua2lsZC5xdWV1ZS52MS5TdGF0c1Jlc3BvbnNlEkgKB1B1Ymxpc2gSHS5raWxkLnF1ZXVlLnYxLlB1Ymxpc2hSZXF1ZXN0Gh4ua2lsZC5xdWV1ZS52MS5QdWJsaXNoUmVzcG9uc2USPwoEUHVsbBIaLmtpbGQucXVldWUudjEuUHVsbFJlcXVlc3QaGy5raWxkLnF1ZXVlLnYxLlB1bGxSZXNwb25zZRI8CgNBY2sSGS5raWxkLnF1ZXVlLnYxLkFja1JlcXVlc3QaGi5raWxkLnF1ZXVlLnYxLkFja1Jlc3BvbnNlEj8KBE5hY2sSGi5raWxkLnF1ZXVlLnYxLk5hY2tSZXF1ZXN0Ghsua2lsZC5xdWV1ZS52MS5OYWNrUmVzcG9uc2USRQoGRXh0ZW5kEhwua2lsZC5xdWV1ZS52MS5FeHRlbmRSZXF1ZXN0Gh0ua2lsZC5xdWV1ZS52MS5FeHRlbmRSZXNwb25zZRI/CgRQZWVrEhoua2lsZC5xdWV1ZS52MS5QZWVrUmVxdWVzdBobLmtpbGQucXVldWUudjEuUGVla1Jlc3BvbnNlEkIKBVB1cmdlEhsua2lsZC5xdWV1ZS52MS5QdXJnZVJlcXVlc3QaHC5raWxkLnF1ZXVlLnYxLlB1cmdlUmVzcG9uc2USSAoHUmVxdWV1ZRIdLmtpbGQucXVldWUudjEuUmVxdWV1ZVJlcXVlc3QaHi5raWxkLnF1ZXVlLnYxLlJlcXVldWVSZXNwb25zZRI/CgRLaWxsEhoua2lsZC5xdWV1ZS52MS5LaWxsUmVxdWVzdBobLmtpbGQucXVldWUudjEuS2lsbFJlc3BvbnNlQjVaM2dpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvcXVldWUvdjE7cXVldWV2MWIGcHJvdG8z");
 
 /**
  * @generated from message kild.queue.v1.Capabilities
@@ -89,6 +89,13 @@ export type Capabilities = Message$1<"kild.queue.v1.Capabilities"> & {
    * @generated from field: uint64 max_body_bytes = 7;
    */
   maxBodyBytes: bigint;
+
+  /**
+   * keeps Message.attributes and first_received_at_ms (D315)
+   *
+   * @generated from field: bool attributes = 8;
+   */
+  attributes: boolean;
 };
 
 /**
@@ -97,6 +104,35 @@ export type Capabilities = Message$1<"kild.queue.v1.Capabilities"> & {
  */
 export const CapabilitiesSchema: GenMessage<Capabilities> = /*@__PURE__*/
   messageDesc(file_kild_queue_v1_queue, 0);
+
+/**
+ * Attribute is one named value sent beside a message's body (SQS message
+ * attributes, D315). Names, types and values count towards max_body_bytes.
+ *
+ * @generated from message kild.queue.v1.Attribute
+ */
+export type Attribute = Message$1<"kild.queue.v1.Attribute"> & {
+  /**
+   * "String", "Number" or "Binary", with an optional ".label"
+   *
+   * @generated from field: string type = 1;
+   */
+  type: string;
+
+  /**
+   * text as UTF-8
+   *
+   * @generated from field: bytes value = 2;
+   */
+  value: Uint8Array;
+};
+
+/**
+ * Describes the message kild.queue.v1.Attribute.
+ * Use `create(AttributeSchema)` to create a new message.
+ */
+export const AttributeSchema: GenMessage<Attribute> = /*@__PURE__*/
+  messageDesc(file_kild_queue_v1_queue, 1);
 
 /**
  * Settings are a queue's delivery rules (the resource's config).
@@ -160,7 +196,7 @@ export type Settings = Message$1<"kild.queue.v1.Settings"> & {
  * Use `create(SettingsSchema)` to create a new message.
  */
 export const SettingsSchema: GenMessage<Settings> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 1);
+  messageDesc(file_kild_queue_v1_queue, 2);
 
 /**
  * @generated from message kild.queue.v1.Message
@@ -238,6 +274,18 @@ export type Message = Message$1<"kild.queue.v1.Message"> & {
    * @generated from field: uint64 seq = 13;
    */
   seq: bigint;
+
+  /**
+   * @generated from field: map<string, kild.queue.v1.Attribute> attributes = 14;
+   */
+  attributes: { [key: string]: Attribute };
+
+  /**
+   * its first delivery; 0: never delivered
+   *
+   * @generated from field: int64 first_received_at_ms = 15;
+   */
+  firstReceivedAtMs: bigint;
 };
 
 /**
@@ -245,7 +293,7 @@ export type Message = Message$1<"kild.queue.v1.Message"> & {
  * Use `create(MessageSchema)` to create a new message.
  */
 export const MessageSchema: GenMessage<Message> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 2);
+  messageDesc(file_kild_queue_v1_queue, 3);
 
 /**
  * @generated from message kild.queue.v1.GetCapabilitiesRequest
@@ -258,7 +306,7 @@ export type GetCapabilitiesRequest = Message$1<"kild.queue.v1.GetCapabilitiesReq
  * Use `create(GetCapabilitiesRequestSchema)` to create a new message.
  */
 export const GetCapabilitiesRequestSchema: GenMessage<GetCapabilitiesRequest> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 3);
+  messageDesc(file_kild_queue_v1_queue, 4);
 
 /**
  * @generated from message kild.queue.v1.GetCapabilitiesResponse
@@ -275,7 +323,7 @@ export type GetCapabilitiesResponse = Message$1<"kild.queue.v1.GetCapabilitiesRe
  * Use `create(GetCapabilitiesResponseSchema)` to create a new message.
  */
 export const GetCapabilitiesResponseSchema: GenMessage<GetCapabilitiesResponse> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 4);
+  messageDesc(file_kild_queue_v1_queue, 5);
 
 /**
  * @generated from message kild.queue.v1.EnsureRequest
@@ -297,7 +345,7 @@ export type EnsureRequest = Message$1<"kild.queue.v1.EnsureRequest"> & {
  * Use `create(EnsureRequestSchema)` to create a new message.
  */
 export const EnsureRequestSchema: GenMessage<EnsureRequest> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 5);
+  messageDesc(file_kild_queue_v1_queue, 6);
 
 /**
  * @generated from message kild.queue.v1.EnsureResponse
@@ -310,7 +358,7 @@ export type EnsureResponse = Message$1<"kild.queue.v1.EnsureResponse"> & {
  * Use `create(EnsureResponseSchema)` to create a new message.
  */
 export const EnsureResponseSchema: GenMessage<EnsureResponse> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 6);
+  messageDesc(file_kild_queue_v1_queue, 7);
 
 /**
  * @generated from message kild.queue.v1.DeleteRequest
@@ -327,7 +375,7 @@ export type DeleteRequest = Message$1<"kild.queue.v1.DeleteRequest"> & {
  * Use `create(DeleteRequestSchema)` to create a new message.
  */
 export const DeleteRequestSchema: GenMessage<DeleteRequest> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 7);
+  messageDesc(file_kild_queue_v1_queue, 8);
 
 /**
  * @generated from message kild.queue.v1.DeleteResponse
@@ -340,7 +388,7 @@ export type DeleteResponse = Message$1<"kild.queue.v1.DeleteResponse"> & {
  * Use `create(DeleteResponseSchema)` to create a new message.
  */
 export const DeleteResponseSchema: GenMessage<DeleteResponse> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 8);
+  messageDesc(file_kild_queue_v1_queue, 9);
 
 /**
  * @generated from message kild.queue.v1.StatsRequest
@@ -357,7 +405,7 @@ export type StatsRequest = Message$1<"kild.queue.v1.StatsRequest"> & {
  * Use `create(StatsRequestSchema)` to create a new message.
  */
 export const StatsRequestSchema: GenMessage<StatsRequest> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 9);
+  messageDesc(file_kild_queue_v1_queue, 10);
 
 /**
  * @generated from message kild.queue.v1.StatsResponse
@@ -440,7 +488,7 @@ export type StatsResponse = Message$1<"kild.queue.v1.StatsResponse"> & {
  * Use `create(StatsResponseSchema)` to create a new message.
  */
 export const StatsResponseSchema: GenMessage<StatsResponse> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 10);
+  messageDesc(file_kild_queue_v1_queue, 11);
 
 /**
  * @generated from message kild.queue.v1.PublishRequest
@@ -470,7 +518,7 @@ export type PublishRequest = Message$1<"kild.queue.v1.PublishRequest"> & {
  * Use `create(PublishRequestSchema)` to create a new message.
  */
 export const PublishRequestSchema: GenMessage<PublishRequest> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 11);
+  messageDesc(file_kild_queue_v1_queue, 12);
 
 /**
  * @generated from message kild.queue.v1.OutMessage
@@ -509,6 +557,11 @@ export type OutMessage = Message$1<"kild.queue.v1.OutMessage"> & {
    * @generated from field: uint32 max_attempts = 6;
    */
   maxAttempts: number;
+
+  /**
+   * @generated from field: map<string, kild.queue.v1.Attribute> attributes = 7;
+   */
+  attributes: { [key: string]: Attribute };
 };
 
 /**
@@ -516,7 +569,7 @@ export type OutMessage = Message$1<"kild.queue.v1.OutMessage"> & {
  * Use `create(OutMessageSchema)` to create a new message.
  */
 export const OutMessageSchema: GenMessage<OutMessage> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 12);
+  messageDesc(file_kild_queue_v1_queue, 13);
 
 /**
  * @generated from message kild.queue.v1.PublishResponse
@@ -540,7 +593,7 @@ export type PublishResponse = Message$1<"kild.queue.v1.PublishResponse"> & {
  * Use `create(PublishResponseSchema)` to create a new message.
  */
 export const PublishResponseSchema: GenMessage<PublishResponse> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 13);
+  messageDesc(file_kild_queue_v1_queue, 14);
 
 /**
  * @generated from message kild.queue.v1.PullRequest
@@ -576,7 +629,7 @@ export type PullRequest = Message$1<"kild.queue.v1.PullRequest"> & {
  * Use `create(PullRequestSchema)` to create a new message.
  */
 export const PullRequestSchema: GenMessage<PullRequest> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 14);
+  messageDesc(file_kild_queue_v1_queue, 15);
 
 /**
  * @generated from message kild.queue.v1.PullResponse
@@ -593,7 +646,7 @@ export type PullResponse = Message$1<"kild.queue.v1.PullResponse"> & {
  * Use `create(PullResponseSchema)` to create a new message.
  */
 export const PullResponseSchema: GenMessage<PullResponse> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 15);
+  messageDesc(file_kild_queue_v1_queue, 16);
 
 /**
  * @generated from message kild.queue.v1.AckRequest
@@ -615,7 +668,7 @@ export type AckRequest = Message$1<"kild.queue.v1.AckRequest"> & {
  * Use `create(AckRequestSchema)` to create a new message.
  */
 export const AckRequestSchema: GenMessage<AckRequest> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 16);
+  messageDesc(file_kild_queue_v1_queue, 17);
 
 /**
  * @generated from message kild.queue.v1.AckResponse
@@ -634,7 +687,7 @@ export type AckResponse = Message$1<"kild.queue.v1.AckResponse"> & {
  * Use `create(AckResponseSchema)` to create a new message.
  */
 export const AckResponseSchema: GenMessage<AckResponse> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 17);
+  messageDesc(file_kild_queue_v1_queue, 18);
 
 /**
  * @generated from message kild.queue.v1.NackRequest
@@ -670,7 +723,7 @@ export type NackRequest = Message$1<"kild.queue.v1.NackRequest"> & {
  * Use `create(NackRequestSchema)` to create a new message.
  */
 export const NackRequestSchema: GenMessage<NackRequest> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 18);
+  messageDesc(file_kild_queue_v1_queue, 19);
 
 /**
  * @generated from message kild.queue.v1.NackResponse
@@ -694,7 +747,7 @@ export type NackResponse = Message$1<"kild.queue.v1.NackResponse"> & {
  * Use `create(NackResponseSchema)` to create a new message.
  */
 export const NackResponseSchema: GenMessage<NackResponse> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 19);
+  messageDesc(file_kild_queue_v1_queue, 20);
 
 /**
  * @generated from message kild.queue.v1.ExtendRequest
@@ -723,7 +776,7 @@ export type ExtendRequest = Message$1<"kild.queue.v1.ExtendRequest"> & {
  * Use `create(ExtendRequestSchema)` to create a new message.
  */
 export const ExtendRequestSchema: GenMessage<ExtendRequest> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 20);
+  messageDesc(file_kild_queue_v1_queue, 21);
 
 /**
  * @generated from message kild.queue.v1.ExtendResponse
@@ -740,7 +793,7 @@ export type ExtendResponse = Message$1<"kild.queue.v1.ExtendResponse"> & {
  * Use `create(ExtendResponseSchema)` to create a new message.
  */
 export const ExtendResponseSchema: GenMessage<ExtendResponse> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 21);
+  messageDesc(file_kild_queue_v1_queue, 22);
 
 /**
  * @generated from message kild.queue.v1.PeekRequest
@@ -781,7 +834,7 @@ export type PeekRequest = Message$1<"kild.queue.v1.PeekRequest"> & {
  * Use `create(PeekRequestSchema)` to create a new message.
  */
 export const PeekRequestSchema: GenMessage<PeekRequest> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 22);
+  messageDesc(file_kild_queue_v1_queue, 23);
 
 /**
  * @generated from message kild.queue.v1.PeekResponse
@@ -805,7 +858,7 @@ export type PeekResponse = Message$1<"kild.queue.v1.PeekResponse"> & {
  * Use `create(PeekResponseSchema)` to create a new message.
  */
 export const PeekResponseSchema: GenMessage<PeekResponse> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 23);
+  messageDesc(file_kild_queue_v1_queue, 24);
 
 /**
  * @generated from message kild.queue.v1.PurgeRequest
@@ -829,7 +882,7 @@ export type PurgeRequest = Message$1<"kild.queue.v1.PurgeRequest"> & {
  * Use `create(PurgeRequestSchema)` to create a new message.
  */
 export const PurgeRequestSchema: GenMessage<PurgeRequest> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 24);
+  messageDesc(file_kild_queue_v1_queue, 25);
 
 /**
  * @generated from message kild.queue.v1.PurgeResponse
@@ -846,7 +899,7 @@ export type PurgeResponse = Message$1<"kild.queue.v1.PurgeResponse"> & {
  * Use `create(PurgeResponseSchema)` to create a new message.
  */
 export const PurgeResponseSchema: GenMessage<PurgeResponse> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 25);
+  messageDesc(file_kild_queue_v1_queue, 26);
 
 /**
  * @generated from message kild.queue.v1.RequeueRequest
@@ -870,7 +923,7 @@ export type RequeueRequest = Message$1<"kild.queue.v1.RequeueRequest"> & {
  * Use `create(RequeueRequestSchema)` to create a new message.
  */
 export const RequeueRequestSchema: GenMessage<RequeueRequest> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 26);
+  messageDesc(file_kild_queue_v1_queue, 27);
 
 /**
  * @generated from message kild.queue.v1.RequeueResponse
@@ -887,7 +940,7 @@ export type RequeueResponse = Message$1<"kild.queue.v1.RequeueResponse"> & {
  * Use `create(RequeueResponseSchema)` to create a new message.
  */
 export const RequeueResponseSchema: GenMessage<RequeueResponse> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 27);
+  messageDesc(file_kild_queue_v1_queue, 28);
 
 /**
  * @generated from message kild.queue.v1.KillRequest
@@ -914,7 +967,7 @@ export type KillRequest = Message$1<"kild.queue.v1.KillRequest"> & {
  * Use `create(KillRequestSchema)` to create a new message.
  */
 export const KillRequestSchema: GenMessage<KillRequest> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 28);
+  messageDesc(file_kild_queue_v1_queue, 29);
 
 /**
  * @generated from message kild.queue.v1.KillResponse
@@ -931,7 +984,7 @@ export type KillResponse = Message$1<"kild.queue.v1.KillResponse"> & {
  * Use `create(KillResponseSchema)` to create a new message.
  */
 export const KillResponseSchema: GenMessage<KillResponse> = /*@__PURE__*/
-  messageDesc(file_kild_queue_v1_queue, 29);
+  messageDesc(file_kild_queue_v1_queue, 30);
 
 /**
  * @generated from enum kild.queue.v1.State

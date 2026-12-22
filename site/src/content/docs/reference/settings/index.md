@@ -11,7 +11,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 
 | Area | Settings |
 |---|---|
-| [`access`](/reference/settings/access/) | 11 |
+| [`access`](/reference/settings/access/) | 15 |
 | [`agent`](/reference/settings/agent/) | 12 |
 | [`ai`](/reference/settings/ai/) | 27 |
 | [`analytics`](/reference/settings/analytics/) | 20 |
@@ -27,6 +27,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`challenge`](/reference/settings/challenge/) | 7 |
 | [`chat`](/reference/settings/chat/) | 13 |
 | [`coding`](/reference/settings/coding/) | 14 |
+| [`compat`](/reference/settings/compat/) | 7 |
 | [`component`](/reference/settings/component/) | 37 |
 | [`conformance`](/reference/settings/conformance/) | 9 |
 | [`connect`](/reference/settings/connect/) | 14 |
@@ -56,7 +57,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`insight`](/reference/settings/insight/) | 31 |
 | [`inspector`](/reference/settings/inspector/) | 16 |
 | [`jobs`](/reference/settings/jobs/) | 11 |
-| [`kv`](/reference/settings/kv/) | 21 |
+| [`kv`](/reference/settings/kv/) | 41 |
 | [`limits`](/reference/settings/limits/) | 6 |
 | [`live`](/reference/settings/live/) | 20 |
 | [`logs`](/reference/settings/logs/) | 25 |
@@ -70,7 +71,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`probe`](/reference/settings/probe/) | 4 |
 | [`projdb`](/reference/settings/projdb/) | 4 |
 | [`queries`](/reference/settings/queries/) | 9 |
-| [`queue`](/reference/settings/queue/) | 27 |
+| [`queue`](/reference/settings/queue/) | 36 |
 | [`quota`](/reference/settings/quota/) | 18 |
 | [`registry`](/reference/settings/registry/) | 24 |
 | [`release`](/reference/settings/release/) | 16 |
@@ -91,6 +92,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`storage`](/reference/settings/storage/) | 1 |
 | [`store`](/reference/settings/store/) | 26 |
 | [`superuser`](/reference/settings/superuser/) | 6 |
+| [`tcp_http`](/reference/settings/tcp_http/) | 14 |
 | [`teams`](/reference/settings/teams/) | 6 |
 | [`telemetry`](/reference/settings/telemetry/) | 53 |
 | [`templates`](/reference/settings/templates/) | 17 |
@@ -98,7 +100,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`toolcache`](/reference/settings/toolcache/) | 26 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 618 |
+| [`ui`](/reference/settings/ui/) | 619 |
 | [`update`](/reference/settings/update/) | 22 |
 | [`updates`](/reference/settings/updates/) | 2 |
 | [`vars`](/reference/settings/vars/) | 1 |

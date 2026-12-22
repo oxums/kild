@@ -12,11 +12,11 @@ import { openShare } from "./share-store";
 
 const envOf = (c: ActionCtx) => c.envId ?? canvasHandle.get()?.envId;
 
-function oneService(c: ActionCtx): string | false {
+function only(c: ActionCtx, kinds: string[], what: string): string | false {
   if (c.targets.length !== 1) return "Select one service";
   const env = envOf(c);
   const r = env ? resourceOf(env, c.targets[0]!) : undefined;
-  return r && r.kind !== "service" ? `Only services have access settings; ${r.name} is a ${r.kind}` : false;
+  return r && !kinds.includes(r.kind) ? `Only ${what}; ${r.name} is a ${r.kind}` : false;
 }
 
 registerActions([
@@ -27,7 +27,7 @@ registerActions([
     icon: Share2,
     keywords: ["share", "link", "temporary", "expiring", "preview", "send", "guest"],
     when: (c) => c.targets.length > 0,
-    disabled: oneService,
+    disabled: (c) => only(c, ["service"], "services have share links"),
     run: (c) => {
       const envId = envOf(c);
       if (envId) openShare({ envId, resourceId: c.targets[0]!, port: c.subject?.port ? Number(c.subject.port) : undefined });
@@ -40,7 +40,7 @@ registerActions([
     icon: ShieldCheck,
     keywords: ["access", "protect", "password", "login", "sign in", "sso", "private", "auth", "token", "allow"],
     when: (c) => c.targets.length > 0,
-    disabled: oneService,
+    disabled: (c) => only(c, ["service", "database"], "services and databases have access settings"),
     run: (c) => canvasHandle.get()?.openResource(c.targets[0]!, "access"),
   },
   {
@@ -53,9 +53,10 @@ registerActions([
   },
 ]);
 
-/** Share… and Access… for a canvas service; empty for anything else. */
+/** Share… and Access… for a canvas service, Access… for a database; empty for anything else. */
 export function accessMenu(envId: string, id: string): MenuEntry[] {
-  if (resourceOf(envId, id)?.kind !== "service") return [];
+  const kind = resourceOf(envId, id)?.kind;
+  if (kind !== "service" && kind !== "database") return [];
   const t = { targets: [id], envId };
-  return [actionItem("service.share", t), actionItem("service.access", t)];
+  return [...(kind === "service" ? [actionItem("service.share", t)] : []), actionItem("service.access", t)];
 }

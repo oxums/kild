@@ -1,0 +1,34 @@
+{
+  "about": "kild-tcp.v1 byte fixtures (docs/31-tcp-over-http-plan.md). core/tcphttp and tools/kild-tcp both test against this file.",
+  "subprotocol": "kild-tcp.v1",
+  "maxMessage": 1048577,
+  "messages": [
+    { "name": "data", "hex": "0053454c4543542031", "type": "data", "payload": "53454c4543542031" },
+    { "name": "empty data", "hex": "00", "type": "data", "payload": "" },
+    { "name": "data that looks like an end", "hex": "0001", "type": "data", "payload": "01" },
+    { "name": "end of stream", "hex": "01", "type": "end", "payload": "" }
+  ],
+  "invalid": [
+    { "name": "empty message", "hex": "" },
+    { "name": "unknown type", "hex": "02ff" },
+    { "name": "end with a payload", "hex": "0100" }
+  ],
+  "closeCodes": {
+    "done": 1000,
+    "restarting": 1012,
+    "access_denied": 4001,
+    "target_down": 4002,
+    "address_disabled": 4003,
+    "idle_timeout": 4004
+  },
+  "refusals": {
+    "sign_in_required": 401,
+    "access_denied": 403,
+    "browser": 403,
+    "not_found": 404,
+    "address_disabled": 410,
+    "upgrade_required": 426,
+    "too_many_connections": 429,
+    "target_down": 503
+  }
+}

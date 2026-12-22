@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,6 +38,7 @@ type request struct {
 	reserved  string
 	workspace string
 	chain     config.Chain
+	home      string // where the clearance cookie belongs
 }
 
 // ServeHTTP is the reserved-path server (router.reserved_bind). Only routers
@@ -46,16 +48,30 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	q := &request{r: r, project: r.Header.Get(gate.HeaderProject), resource: r.Header.Get(gate.HeaderResource),
-		clientIP: r.Header.Get(gate.HeaderClientIP), https: r.Header.Get(gate.HeaderProto) == "https",
-		reserved: "/" + strings.Trim(edge.SetReservedPath.Get(s.cfg, config.Instance), "/")}
-	q.chain = config.Chain{{Scope: config.ScopeInstance}}
-	if q.project != "" {
-		if p, err := s.st.GetProject(r.Context(), q.project); err == nil {
-			q.workspace = p.WorkspaceID
-			q.chain = edge.ChainEnv(p.WorkspaceID, p.ID, "")
+	if r.Header.Get(gate.HeaderClientIP) == gate.RouteIP && TCPAddress != nil { // a TCP address's own route (D325), not a reserved path
+		TCPAddress(w, r)
+		return
+	}
+	v := Visit{Project: r.Header.Get(gate.HeaderProject), Resource: r.Header.Get(gate.HeaderResource),
+		ClientIP: r.Header.Get(gate.HeaderClientIP), HTTPS: r.Header.Get(gate.HeaderProto) == "https", Host: r.Host,
+		Reserved: "/" + strings.Trim(edge.SetReservedPath.Get(s.cfg, config.Instance), "/"), Chain: config.Chain{{Scope: config.ScopeInstance}}}
+	if v.Project != "" {
+		if p, err := s.st.GetProject(r.Context(), v.Project); err == nil {
+			v.Workspace = p.WorkspaceID
+			v.Chain = edge.ChainEnv(p.WorkspaceID, p.ID, "")
 		}
 	}
+	s.ServeVisit(w, r, v)
+}
+
+// TCPAddress serves the requests of TCP addresses' own routes (core/tcphttp,
+// set by the API); nil: they are answered as reserved paths, that is, 404.
+var TCPAddress func(w http.ResponseWriter, r *http.Request)
+
+// ServeVisit serves a request under v.Reserved. The caller vouches for v.
+func (s *Service) ServeVisit(w http.ResponseWriter, r *http.Request, v Visit) {
+	q := &request{r: r, project: v.Project, resource: v.Resource, clientIP: v.ClientIP, https: v.HTTPS, reserved: v.Reserved, workspace: v.Workspace, chain: v.Chain,
+		home: v.CookiePath + "/"}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -67,8 +83,8 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(rest, "/challenge/cap/") && r.Method == http.MethodPost:
 		s.proxy(w, q, strings.TrimPrefix(rest, "/challenge/cap/"))
 	case strings.HasPrefix(rest, "/access/") && AccessPages != nil: // sign-in and share links (core/access, D199)
-		AccessPages(w, r, Visit{Project: q.project, Resource: q.resource, ClientIP: q.clientIP, HTTPS: q.https, Reserved: q.reserved,
-			Workspace: q.workspace, Chain: q.chain, Host: r.Host, Path: strings.TrimPrefix(rest, "/access")})
+		v.Path = strings.TrimPrefix(rest, "/access")
+		AccessPages(w, r, v)
 	default:
 		s.render(w, http.StatusNotFound, pageData{Title: "Nothing here", Message: "Kild reserves " + q.reserved + " on this site for its own pages, and this is not one of them.", Home: true})
 	}
@@ -78,16 +94,19 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type Visit struct {
 	Project, Resource, ClientIP, Reserved, Workspace, Host string
 	Path                                                   string // after <reserved>/access
-	HTTPS                                                  bool
-	Chain                                                  config.Chain
+	// CookiePath is where the cookies of a visit belong: "" is the whole host,
+	// /tcp/<id> a TCP address under Kild's own (D327).
+	CookiePath string
+	HTTPS      bool
+	Chain      config.Chain
 }
 
 // AccessPages serves <reserved>/access/* (core/access); nil: not found.
 var AccessPages func(w http.ResponseWriter, r *http.Request, v Visit)
 
 // SafeRedirect keeps rd only when it is a path on this host outside the
-// reserved path (the sign-in page, <reserved>/access/login, excepted, so a
-// challenge can lead back to it); anything else (another host, a scheme,
+// reserved path (the sign-in page, <reserved>/access/login, and the page that
+// lets kild-tcp in excepted, so a challenge or a sign-in can lead back to them); anything else (another host, a scheme,
 // //host, a backslash trick, control characters) becomes "/".
 func SafeRedirect(rd, reserved string) string {
 	if rd == "" || rd[0] != '/' || strings.HasPrefix(rd, "//") || strings.ContainsAny(rd, "\\\r\n\t\x00") {
@@ -97,7 +116,7 @@ func SafeRedirect(rd, reserved string) string {
 	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
 		return "/"
 	}
-	if reserved != "" && (u.Path == reserved || strings.HasPrefix(u.Path, reserved+"/")) && u.Path != reserved+"/access/login" && u.Path != reserved+"/access/share" {
+	if reserved != "" && (u.Path == reserved || strings.HasPrefix(u.Path, reserved+"/")) && !slices.Contains([]string{"/access/login", "/access/share", "/access/tcp/authorize"}, strings.TrimPrefix(u.Path, reserved)) {
 		return "/"
 	}
 	return rd
@@ -183,7 +202,7 @@ func (s *Service) clear(w http.ResponseWriter, q *request, rd string) {
 	}
 	now := s.now()
 	c := gate.Clearance{Resource: "*", Issued: now.Unix(), Address: gate.AddressTag(ks[0], q.clientIP)}
-	http.SetCookie(w, s.cookie(q, gate.ClearanceCookie, gate.Sign(ks[0], c.String(), now.Add(maxClearanceAge)), "/", maxClearanceAge))
+	http.SetCookie(w, s.cookie(q, gate.ClearanceCookie, gate.Sign(ks[0], c.String(), now.Add(maxClearanceAge)), q.home, maxClearanceAge))
 	http.Redirect(w, q.r, rd, http.StatusSeeOther)
 }
 

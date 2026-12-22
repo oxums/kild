@@ -1,7 +1,7 @@
 // Pure queue logic: names, numbers, message bodies, paging and guards. No
 // React and no requests, so every rule here is pinned by logic.test.ts.
 import { envNames, envPrefix } from "@/lib/envnames";
-import type { MessagePage, QueueMessage, QueueSample, QueueView } from "./types";
+import type { MessageAttribute, MessagePage, QueueMessage, QueueSample, QueueView } from "./types";
 
 // ---- Connect to queue ----
 
@@ -109,6 +109,13 @@ export function decodeBody(m: Pick<QueueMessage, "body" | "data">): DecodedBody 
 export function bodyText(m: Pick<QueueMessage, "body" | "data">): string {
   const d = decodeBody(m);
   return d.kind === "binary" ? toBase64(d.bytes) : d.kind === "empty" ? "" : d.text;
+}
+
+/** An attribute as text, for its row and its copy: a Binary one as the text it holds, else as base64. */
+export function attributeText(a: MessageAttribute): string {
+  if (a.data === undefined) return a.value ?? "";
+  const d = decodeBody({ data: a.data });
+  return d.kind === "text" ? d.text : a.data;
 }
 
 /** A classic hex dump: offset, 16 bytes in hex, then printable ASCII. At most `max` bytes; `more` says how many were left out. */

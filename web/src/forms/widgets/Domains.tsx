@@ -37,7 +37,7 @@
 // and applying refuse a taken one too (409 domain_taken).
 // shortcut: polls REST; switch to ingress.v1 RouteStatus.hosts once the router status is relayed live.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, ArrowRight, ChevronDown, ChevronsLeftRightEllipsis, CircleCheck, CircleDashed, CircleMinus, CircleX, Clock3, Copy, EthernetPort, ExternalLink, Globe, Info, Link, LockKeyhole, Pencil, Route, Share2, ShieldCheck, Trash2, TriangleAlert, Waypoints, X, Zap } from "lucide-react";
+import { Activity, ArrowRight, Cable, ChevronDown, ChevronsLeftRightEllipsis, CircleCheck, CircleDashed, CircleMinus, CircleX, Clock3, Copy, EthernetPort, ExternalLink, Globe, Info, Link, LockKeyhole, Pencil, Route, Share2, ShieldCheck, Trash2, TriangleAlert, Waypoints, X, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { api } from "@/api/api";
@@ -68,6 +68,9 @@ import { isInternalHost, isPlainHttpHost, showTrustHint, useLocalCa, useTrustPro
 import { TrustChip, TrustPanel } from "./TrustCert";
 import { openShare } from "@/access/share-store";
 import { getPanel } from "@/panel/panel-store";
+import { useAppliedTcpPorts, useTcpAddresses } from "@/tcphttp/api";
+import { plural, portBlocked } from "@/tcphttp/logic";
+import { TcpAddresses } from "@/tcphttp/TcpAddresses";
 
 const HOST_RE = /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
@@ -311,6 +314,15 @@ export function Domains({
   const [trusting, setTrusting] = useState<number | null>(null); // the row whose Trust certificate panel is open
   const fn = target === "function";
   const ca = useLocalCa(list.some((d) => !isPort(d) && d.kind !== "tunnel")).data;
+  // HTTP addresses of the TCP ports (docs/31): made and changed at once, not with the form.
+  const http = useTcpAddresses(envId, resourceId);
+  const appliedPorts = useAppliedTcpPorts(envId, resourceId);
+  const [httpOpen, setHttpOpen] = useState<number | "gone" | null>(null); // the public port whose addresses are open
+  const httpOf = (d: PublicDomain) => ({
+    query: { ...http, list: http.list.filter((a) => a.publicPort === d.publicPort) },
+    blocked: portBlocked(d.publicPort, appliedPorts, !!envId && !!resourceId),
+  });
+  const httpGone = http.list.filter((a) => !list.some((d) => d.kind === "tcp" && d.publicPort === a.publicPort));
 
   const menu = (i: number): MenuEntry[] => {
     const d = list[i]!;
@@ -321,9 +333,14 @@ export function Domains({
       ...(site && isPlainHttpHost(d.host, ca) ? [{ kind: "item" as const, label: "Open over HTTP", icon: Globe, onSelect: () => window.open(`http://${d.host}`, "_blank", "noreferrer") }] : []),
     ];
     const proxy: MenuEntry[] = d.kind === "tcp" ? [{ kind: "item", label: "PROXY protocol", icon: ShieldCheck, checked: !!d.proxyProtocol, disabled: ro, onSelect: () => put(i, withProxy(d, !d.proxyProtocol)) }] : [];
+    const { query, blocked } = httpOf(d);
+    const made = query.list.length;
+    const overHttp: MenuEntry[] =
+      d.kind === "tcp" ? [{ kind: "item", label: made ? `${plural(made, "HTTP address", "HTTP addresses")}…` : "Make an HTTP address…", icon: Cable, disabled: !made && blocked, onSelect: () => setHttpOpen(d.publicPort!) }] : [];
     const second: MenuEntry[] = isPort(d)
       ? [
           { kind: "item", label: "Test connection", icon: Activity, disabled: !resourceId ? "Save the service first" : !d.publicPort ? "The public port is assigned when you save" : false, onSelect: () => setTesting(i) },
+          ...overHttp,
           ...proxy,
         ]
       : [{ kind: "item", label: "Open", icon: ExternalLink, disabled: url ? false : `A ${portName(d)} has no web page`, onSelect: () => window.open(url, "_blank", "noreferrer") }, ...trust];
@@ -396,6 +413,7 @@ export function Domains({
                   ca={ca}
                   problem={routeErrorOf(d, routeErrors, servicePort, fn)}
                   port={portStateOf(d, routePorts)}
+                  http={d.kind === "tcp" && <TcpAddresses {...httpOf(d)} envId={envId} resourceId={resourceId} publicPort={d.publicPort} open={!!d.publicPort && httpOpen === d.publicPort} onOpenChange={(o) => setHttpOpen(o ? d.publicPort! : null)} />}
                   resourceId={resourceId}
                   testOpen={testing === i}
                   onTestOpen={(open) => setTesting(open ? i : null)}
@@ -414,6 +432,17 @@ export function Domains({
           </AnimatePresence>
         </ul>
       )}
+
+      {/* A port's row goes with the port, its addresses don't: without this nobody could revoke them. */}
+      <AnimatePresence initial={false}>
+        {httpGone.length > 0 && (
+          <motion.div key="gone" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="flex overflow-hidden px-1 text-2xs">
+            <TcpAddresses query={{ ...http, list: httpGone }} envId={envId} resourceId={resourceId} open={httpOpen === "gone"} onOpenChange={(o) => setHttpOpen(o ? "gone" : null)}>
+              {plural(httpGone.length, "HTTP address", "HTTP addresses")} of removed ports
+            </TcpAddresses>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence initial={false}>
         {adding && (
@@ -561,6 +590,7 @@ function DomainRow({
   ca,
   problem,
   port,
+  http,
   resourceId,
   testOpen,
   onTestOpen,
@@ -601,6 +631,8 @@ function DomainRow({
   problem?: string;
   /** TCP/UDP: the port's state from the server (D98); undefined: no running deployment has it. */
   port?: RoutePort;
+  /** TCP: its HTTP addresses' button, at the end of the second line. */
+  http?: React.ReactNode;
   resourceId?: string;
   /** TCP/UDP: the connection test panel is open (it runs the test). */
   testOpen?: boolean;
@@ -767,7 +799,7 @@ function DomainRow({
             <span className="text-accent">· PROXY v2</span>
           </Tip>
         )}
-        {isPort(d) && !d.publicPort && <span title="The server picks a free public port from its pool and keeps it">· public port assigned on save</span>}
+        {isPort(d) && !d.publicPort && <span className="min-w-0 truncate" title="The server picks a free public port from its pool and keeps it">· public port assigned on save</span>}
         {portTone && !problem && (
           <span className={cn("min-w-0 truncate", portTone === "problem" ? "text-danger" : portTone === "wait" ? "text-warning" : portTone === "ok" ? "text-live" : "")} title={status}>
             · {STATE_WORD[port?.state ?? "not_running"]}
@@ -796,6 +828,7 @@ function DomainRow({
         <TrustChip show={trustHint} open={!!trustOpen} onToggle={() => onTrustOpen?.(!trustOpen)} />
         {/* Only when it isn't the plain router (the default says nothing); last on the line, so it moves nothing. */}
         {d.kind === "generated" && publisher && publisher.kind !== "router" && <PublisherChip p={publisher} className="ml-auto" />}
+        {http && <span className="ml-auto flex shrink-0 pl-1">{http}</span>}
       </div>
       {/* Custom domains: the connected DNS provider's records and steps (D201), all in src/dns. */}
       {d.kind === "custom" && !pending && !cover && coverKnown && <DnsDomainStatus host={d.host} target={cname} environmentId={where?.environmentId} />}

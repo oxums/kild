@@ -144,6 +144,44 @@ func init() {
 				}
 			}
 		}},
+		Scenario{Name: "node-services", Description: "SetServices answers the gateway, is idempotent, refuses bad ports and names, and clears", Run: func(t *T) {
+			c := networkClient(t)
+			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&networkv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			if !caps.Msg.Capabilities.GetServices() {
+				t.Skipf("no node services")
+			}
+			s := netSpec("services")
+			nw := netEnsure(t, s)
+			set := func(id string, svcs ...*networkv1.NodeService) (*connect.Response[networkv1.SetServicesResponse], error) {
+				return c.SetServices(t.Context(), connect.NewRequest(&networkv1.SetServicesRequest{NetworkId: id, Services: svcs}))
+			}
+			kv := &networkv1.NodeService{Aliases: []string{"kv-sessions"}, Port: 6379, TargetPort: 7691}
+			for range 2 {
+				res, err := set(s.Id, kv, &networkv1.NodeService{Aliases: []string{"queue"}, Port: 80, TargetPort: 7692})
+				t.Must(err, "SetServices")
+				if res.Msg.GatewayIpv4 == "" || res.Msg.GatewayIpv4 != nw.GatewayIpv4 {
+					t.Errorf("SetServices answers gateway %q, the network's is %q", res.Msg.GatewayIpv4, nw.GatewayIpv4)
+				}
+			}
+			for name, bad := range map[string][]*networkv1.NodeService{
+				"the resolver's port": {{Aliases: []string{"a"}, Port: 53, TargetPort: 1}},
+				"no name":             {{Port: 80, TargetPort: 7692}},
+				"a bad name":          {{Aliases: []string{"Not A Label"}, Port: 80, TargetPort: 7692}},
+				"one port twice":      {kv, {Aliases: []string{"b"}, Port: 6379, TargetPort: 7692}},
+			} {
+				if _, err := set(s.Id, bad...); connect.CodeOf(err) != connect.CodeInvalidArgument {
+					t.Errorf("%s: want InvalidArgument, got %v", name, err)
+				}
+			}
+			if _, err := set("no-such-network", kv); connect.CodeOf(err) != connect.CodeNotFound {
+				t.Errorf("an unknown network: want NotFound, got %v", err)
+			}
+			_, err = set("no-such-network")
+			t.Must(err, "clearing an unknown network's services")
+			_, err = set(s.Id)
+			t.Must(err, "clearing the services")
+		}},
 		Scenario{Name: "watch-traffic", Description: "WatchTraffic samples every wire once, with a < b", Run: func(t *T) {
 			c := networkClient(t)
 			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&networkv1.GetCapabilitiesRequest{}))

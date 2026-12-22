@@ -15,6 +15,10 @@
 // keep a store-wide counter say so (Capabilities.cas = false) and refuse
 // if_version.
 //
+// Keys: any non-empty UTF-8 up to key_max_bytes, control characters and "//"
+// included (Redis clients use both, D314). The data API refuses the few keys
+// a URL path cannot carry; a store does not.
+//
 // Expiry: an expired key is gone for every read at once, whether or not the
 // store has removed it yet (expires_at_ms <= the store's clock).
 //
@@ -109,6 +113,57 @@ func (x EventType) Number() protoreflect.EnumNumber {
 // Deprecated: Use EventType.Descriptor instead.
 func (EventType) EnumDescriptor() ([]byte, []int) {
 	return file_kild_kv_v1_kv_proto_rawDescGZIP(), []int{0}
+}
+
+// What kind of write a PUT event was (D314), for readers that name it, as
+// Redis keyspace notifications do.
+type ChangeCause int32
+
+const (
+	ChangeCause_CHANGE_CAUSE_UNSPECIFIED ChangeCause = 0 // the value was written
+	ChangeCause_CHANGE_CAUSE_TTL         ChangeCause = 1 // only the expiry changed (Expire)
+	ChangeCause_CHANGE_CAUSE_INCR        ChangeCause = 2 // Incr
+)
+
+// Enum value maps for ChangeCause.
+var (
+	ChangeCause_name = map[int32]string{
+		0: "CHANGE_CAUSE_UNSPECIFIED",
+		1: "CHANGE_CAUSE_TTL",
+		2: "CHANGE_CAUSE_INCR",
+	}
+	ChangeCause_value = map[string]int32{
+		"CHANGE_CAUSE_UNSPECIFIED": 0,
+		"CHANGE_CAUSE_TTL":         1,
+		"CHANGE_CAUSE_INCR":        2,
+	}
+)
+
+func (x ChangeCause) Enum() *ChangeCause {
+	p := new(ChangeCause)
+	*p = x
+	return p
+}
+
+func (x ChangeCause) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ChangeCause) Descriptor() protoreflect.EnumDescriptor {
+	return file_kild_kv_v1_kv_proto_enumTypes[1].Descriptor()
+}
+
+func (ChangeCause) Type() protoreflect.EnumType {
+	return &file_kild_kv_v1_kv_proto_enumTypes[1]
+}
+
+func (x ChangeCause) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ChangeCause.Descriptor instead.
+func (ChangeCause) EnumDescriptor() ([]byte, []int) {
+	return file_kild_kv_v1_kv_proto_rawDescGZIP(), []int{1}
 }
 
 type Capabilities struct {
@@ -1982,6 +2037,7 @@ type WatchResponse struct {
 	Key           string                 `protobuf:"bytes,3,opt,name=key,proto3" json:"key,omitempty"`
 	Version       uint64                 `protobuf:"varint,4,opt,name=version,proto3" json:"version,omitempty"`
 	ExpiresAtMs   int64                  `protobuf:"varint,5,opt,name=expires_at_ms,json=expiresAtMs,proto3" json:"expires_at_ms,omitempty"`
+	Cause         ChangeCause            `protobuf:"varint,6,opt,name=cause,proto3,enum=kild.kv.v1.ChangeCause" json:"cause,omitempty"` // PUT only
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2049,6 +2105,13 @@ func (x *WatchResponse) GetExpiresAtMs() int64 {
 		return x.ExpiresAtMs
 	}
 	return 0
+}
+
+func (x *WatchResponse) GetCause() ChangeCause {
+	if x != nil {
+		return x.Cause
+	}
+	return ChangeCause_CHANGE_CAUSE_UNSPECIFIED
 }
 
 type ClearRequest struct {
@@ -2391,13 +2454,14 @@ const file_kild_kv_v1_kv_proto_rawDesc = "" +
 	"\x0eall_namespaces\x18\x05 \x01(\bR\rallNamespaces\x12!\n" +
 	"\fheartbeat_ms\x18\x06 \x01(\rR\vheartbeatMs\x12\x1d\n" +
 	"\n" +
-	"from_since\x18\a \x01(\bR\tfromSince\"\x9a\x01\n" +
+	"from_since\x18\a \x01(\bR\tfromSince\"\xc9\x01\n" +
 	"\rWatchResponse\x12)\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x15.kild.kv.v1.EventTypeR\x04type\x12\x0e\n" +
 	"\x02ns\x18\x02 \x01(\tR\x02ns\x12\x10\n" +
 	"\x03key\x18\x03 \x01(\tR\x03key\x12\x18\n" +
 	"\aversion\x18\x04 \x01(\x04R\aversion\x12\"\n" +
-	"\rexpires_at_ms\x18\x05 \x01(\x03R\vexpiresAtMs\"4\n" +
+	"\rexpires_at_ms\x18\x05 \x01(\x03R\vexpiresAtMs\x12-\n" +
+	"\x05cause\x18\x06 \x01(\x0e2\x17.kild.kv.v1.ChangeCauseR\x05cause\"4\n" +
 	"\fClearRequest\x12\x14\n" +
 	"\x05store\x18\x01 \x01(\tR\x05store\x12\x0e\n" +
 	"\x02ns\x18\x02 \x01(\tR\x02ns\")\n" +
@@ -2416,7 +2480,11 @@ const file_kild_kv_v1_kv_proto_rawDesc = "" +
 	"\x11EVENT_TYPE_EXPIRE\x10\x03\x12\x14\n" +
 	"\x10EVENT_TYPE_CLEAR\x10\x04\x12\x15\n" +
 	"\x11EVENT_TYPE_RESYNC\x10\x05\x12\x13\n" +
-	"\x0fEVENT_TYPE_PING\x10\x062\xcc\a\n" +
+	"\x0fEVENT_TYPE_PING\x10\x06*X\n" +
+	"\vChangeCause\x12\x1c\n" +
+	"\x18CHANGE_CAUSE_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10CHANGE_CAUSE_TTL\x10\x01\x12\x15\n" +
+	"\x11CHANGE_CAUSE_INCR\x10\x022\xcc\a\n" +
 	"\tKVService\x12Z\n" +
 	"\x0fGetCapabilities\x12\".kild.kv.v1.GetCapabilitiesRequest\x1a#.kild.kv.v1.GetCapabilitiesResponse\x12?\n" +
 	"\x06Ensure\x12\x19.kild.kv.v1.EnsureRequest\x1a\x1a.kild.kv.v1.EnsureResponse\x129\n" +
@@ -2446,93 +2514,95 @@ func file_kild_kv_v1_kv_proto_rawDescGZIP() []byte {
 	return file_kild_kv_v1_kv_proto_rawDescData
 }
 
-var file_kild_kv_v1_kv_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_kild_kv_v1_kv_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
 var file_kild_kv_v1_kv_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_kild_kv_v1_kv_proto_goTypes = []any{
 	(EventType)(0),                  // 0: kild.kv.v1.EventType
-	(*Capabilities)(nil),            // 1: kild.kv.v1.Capabilities
-	(*Settings)(nil),                // 2: kild.kv.v1.Settings
-	(*Entry)(nil),                   // 3: kild.kv.v1.Entry
-	(*GetCapabilitiesRequest)(nil),  // 4: kild.kv.v1.GetCapabilitiesRequest
-	(*GetCapabilitiesResponse)(nil), // 5: kild.kv.v1.GetCapabilitiesResponse
-	(*EnsureRequest)(nil),           // 6: kild.kv.v1.EnsureRequest
-	(*EnsureResponse)(nil),          // 7: kild.kv.v1.EnsureResponse
-	(*DropRequest)(nil),             // 8: kild.kv.v1.DropRequest
-	(*DropResponse)(nil),            // 9: kild.kv.v1.DropResponse
-	(*StatsRequest)(nil),            // 10: kild.kv.v1.StatsRequest
-	(*NamespaceCount)(nil),          // 11: kild.kv.v1.NamespaceCount
-	(*StatsResponse)(nil),           // 12: kild.kv.v1.StatsResponse
-	(*GetRequest)(nil),              // 13: kild.kv.v1.GetRequest
-	(*GetResponse)(nil),             // 14: kild.kv.v1.GetResponse
-	(*BatchGetRequest)(nil),         // 15: kild.kv.v1.BatchGetRequest
-	(*BatchGetResponse)(nil),        // 16: kild.kv.v1.BatchGetResponse
-	(*PutRequest)(nil),              // 17: kild.kv.v1.PutRequest
-	(*PutResponse)(nil),             // 18: kild.kv.v1.PutResponse
-	(*DeleteRequest)(nil),           // 19: kild.kv.v1.DeleteRequest
-	(*DeleteResponse)(nil),          // 20: kild.kv.v1.DeleteResponse
-	(*Op)(nil),                      // 21: kild.kv.v1.Op
-	(*BulkRequest)(nil),             // 22: kild.kv.v1.BulkRequest
-	(*BulkResponse)(nil),            // 23: kild.kv.v1.BulkResponse
-	(*IncrRequest)(nil),             // 24: kild.kv.v1.IncrRequest
-	(*IncrResponse)(nil),            // 25: kild.kv.v1.IncrResponse
-	(*ExpireRequest)(nil),           // 26: kild.kv.v1.ExpireRequest
-	(*ExpireResponse)(nil),          // 27: kild.kv.v1.ExpireResponse
-	(*ListRequest)(nil),             // 28: kild.kv.v1.ListRequest
-	(*ListResponse)(nil),            // 29: kild.kv.v1.ListResponse
-	(*WatchRequest)(nil),            // 30: kild.kv.v1.WatchRequest
-	(*WatchResponse)(nil),           // 31: kild.kv.v1.WatchResponse
-	(*ClearRequest)(nil),            // 32: kild.kv.v1.ClearRequest
-	(*ClearResponse)(nil),           // 33: kild.kv.v1.ClearResponse
-	(*ExportRequest)(nil),           // 34: kild.kv.v1.ExportRequest
-	(*ExportResponse)(nil),          // 35: kild.kv.v1.ExportResponse
+	(ChangeCause)(0),                // 1: kild.kv.v1.ChangeCause
+	(*Capabilities)(nil),            // 2: kild.kv.v1.Capabilities
+	(*Settings)(nil),                // 3: kild.kv.v1.Settings
+	(*Entry)(nil),                   // 4: kild.kv.v1.Entry
+	(*GetCapabilitiesRequest)(nil),  // 5: kild.kv.v1.GetCapabilitiesRequest
+	(*GetCapabilitiesResponse)(nil), // 6: kild.kv.v1.GetCapabilitiesResponse
+	(*EnsureRequest)(nil),           // 7: kild.kv.v1.EnsureRequest
+	(*EnsureResponse)(nil),          // 8: kild.kv.v1.EnsureResponse
+	(*DropRequest)(nil),             // 9: kild.kv.v1.DropRequest
+	(*DropResponse)(nil),            // 10: kild.kv.v1.DropResponse
+	(*StatsRequest)(nil),            // 11: kild.kv.v1.StatsRequest
+	(*NamespaceCount)(nil),          // 12: kild.kv.v1.NamespaceCount
+	(*StatsResponse)(nil),           // 13: kild.kv.v1.StatsResponse
+	(*GetRequest)(nil),              // 14: kild.kv.v1.GetRequest
+	(*GetResponse)(nil),             // 15: kild.kv.v1.GetResponse
+	(*BatchGetRequest)(nil),         // 16: kild.kv.v1.BatchGetRequest
+	(*BatchGetResponse)(nil),        // 17: kild.kv.v1.BatchGetResponse
+	(*PutRequest)(nil),              // 18: kild.kv.v1.PutRequest
+	(*PutResponse)(nil),             // 19: kild.kv.v1.PutResponse
+	(*DeleteRequest)(nil),           // 20: kild.kv.v1.DeleteRequest
+	(*DeleteResponse)(nil),          // 21: kild.kv.v1.DeleteResponse
+	(*Op)(nil),                      // 22: kild.kv.v1.Op
+	(*BulkRequest)(nil),             // 23: kild.kv.v1.BulkRequest
+	(*BulkResponse)(nil),            // 24: kild.kv.v1.BulkResponse
+	(*IncrRequest)(nil),             // 25: kild.kv.v1.IncrRequest
+	(*IncrResponse)(nil),            // 26: kild.kv.v1.IncrResponse
+	(*ExpireRequest)(nil),           // 27: kild.kv.v1.ExpireRequest
+	(*ExpireResponse)(nil),          // 28: kild.kv.v1.ExpireResponse
+	(*ListRequest)(nil),             // 29: kild.kv.v1.ListRequest
+	(*ListResponse)(nil),            // 30: kild.kv.v1.ListResponse
+	(*WatchRequest)(nil),            // 31: kild.kv.v1.WatchRequest
+	(*WatchResponse)(nil),           // 32: kild.kv.v1.WatchResponse
+	(*ClearRequest)(nil),            // 33: kild.kv.v1.ClearRequest
+	(*ClearResponse)(nil),           // 34: kild.kv.v1.ClearResponse
+	(*ExportRequest)(nil),           // 35: kild.kv.v1.ExportRequest
+	(*ExportResponse)(nil),          // 36: kild.kv.v1.ExportResponse
 }
 var file_kild_kv_v1_kv_proto_depIdxs = []int32{
-	1,  // 0: kild.kv.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.kv.v1.Capabilities
-	2,  // 1: kild.kv.v1.EnsureRequest.settings:type_name -> kild.kv.v1.Settings
-	11, // 2: kild.kv.v1.StatsResponse.namespaces:type_name -> kild.kv.v1.NamespaceCount
-	3,  // 3: kild.kv.v1.GetResponse.entry:type_name -> kild.kv.v1.Entry
-	3,  // 4: kild.kv.v1.BatchGetResponse.entries:type_name -> kild.kv.v1.Entry
-	17, // 5: kild.kv.v1.Op.put:type_name -> kild.kv.v1.PutRequest
-	19, // 6: kild.kv.v1.Op.delete:type_name -> kild.kv.v1.DeleteRequest
-	21, // 7: kild.kv.v1.BulkRequest.ops:type_name -> kild.kv.v1.Op
-	3,  // 8: kild.kv.v1.ListResponse.entries:type_name -> kild.kv.v1.Entry
+	2,  // 0: kild.kv.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.kv.v1.Capabilities
+	3,  // 1: kild.kv.v1.EnsureRequest.settings:type_name -> kild.kv.v1.Settings
+	12, // 2: kild.kv.v1.StatsResponse.namespaces:type_name -> kild.kv.v1.NamespaceCount
+	4,  // 3: kild.kv.v1.GetResponse.entry:type_name -> kild.kv.v1.Entry
+	4,  // 4: kild.kv.v1.BatchGetResponse.entries:type_name -> kild.kv.v1.Entry
+	18, // 5: kild.kv.v1.Op.put:type_name -> kild.kv.v1.PutRequest
+	20, // 6: kild.kv.v1.Op.delete:type_name -> kild.kv.v1.DeleteRequest
+	22, // 7: kild.kv.v1.BulkRequest.ops:type_name -> kild.kv.v1.Op
+	4,  // 8: kild.kv.v1.ListResponse.entries:type_name -> kild.kv.v1.Entry
 	0,  // 9: kild.kv.v1.WatchResponse.type:type_name -> kild.kv.v1.EventType
-	3,  // 10: kild.kv.v1.ExportResponse.entries:type_name -> kild.kv.v1.Entry
-	4,  // 11: kild.kv.v1.KVService.GetCapabilities:input_type -> kild.kv.v1.GetCapabilitiesRequest
-	6,  // 12: kild.kv.v1.KVService.Ensure:input_type -> kild.kv.v1.EnsureRequest
-	8,  // 13: kild.kv.v1.KVService.Drop:input_type -> kild.kv.v1.DropRequest
-	10, // 14: kild.kv.v1.KVService.Stats:input_type -> kild.kv.v1.StatsRequest
-	13, // 15: kild.kv.v1.KVService.Get:input_type -> kild.kv.v1.GetRequest
-	15, // 16: kild.kv.v1.KVService.BatchGet:input_type -> kild.kv.v1.BatchGetRequest
-	17, // 17: kild.kv.v1.KVService.Put:input_type -> kild.kv.v1.PutRequest
-	19, // 18: kild.kv.v1.KVService.Delete:input_type -> kild.kv.v1.DeleteRequest
-	22, // 19: kild.kv.v1.KVService.Bulk:input_type -> kild.kv.v1.BulkRequest
-	24, // 20: kild.kv.v1.KVService.Incr:input_type -> kild.kv.v1.IncrRequest
-	26, // 21: kild.kv.v1.KVService.Expire:input_type -> kild.kv.v1.ExpireRequest
-	28, // 22: kild.kv.v1.KVService.List:input_type -> kild.kv.v1.ListRequest
-	30, // 23: kild.kv.v1.KVService.Watch:input_type -> kild.kv.v1.WatchRequest
-	32, // 24: kild.kv.v1.KVService.Clear:input_type -> kild.kv.v1.ClearRequest
-	34, // 25: kild.kv.v1.KVService.Export:input_type -> kild.kv.v1.ExportRequest
-	5,  // 26: kild.kv.v1.KVService.GetCapabilities:output_type -> kild.kv.v1.GetCapabilitiesResponse
-	7,  // 27: kild.kv.v1.KVService.Ensure:output_type -> kild.kv.v1.EnsureResponse
-	9,  // 28: kild.kv.v1.KVService.Drop:output_type -> kild.kv.v1.DropResponse
-	12, // 29: kild.kv.v1.KVService.Stats:output_type -> kild.kv.v1.StatsResponse
-	14, // 30: kild.kv.v1.KVService.Get:output_type -> kild.kv.v1.GetResponse
-	16, // 31: kild.kv.v1.KVService.BatchGet:output_type -> kild.kv.v1.BatchGetResponse
-	18, // 32: kild.kv.v1.KVService.Put:output_type -> kild.kv.v1.PutResponse
-	20, // 33: kild.kv.v1.KVService.Delete:output_type -> kild.kv.v1.DeleteResponse
-	23, // 34: kild.kv.v1.KVService.Bulk:output_type -> kild.kv.v1.BulkResponse
-	25, // 35: kild.kv.v1.KVService.Incr:output_type -> kild.kv.v1.IncrResponse
-	27, // 36: kild.kv.v1.KVService.Expire:output_type -> kild.kv.v1.ExpireResponse
-	29, // 37: kild.kv.v1.KVService.List:output_type -> kild.kv.v1.ListResponse
-	31, // 38: kild.kv.v1.KVService.Watch:output_type -> kild.kv.v1.WatchResponse
-	33, // 39: kild.kv.v1.KVService.Clear:output_type -> kild.kv.v1.ClearResponse
-	35, // 40: kild.kv.v1.KVService.Export:output_type -> kild.kv.v1.ExportResponse
-	26, // [26:41] is the sub-list for method output_type
-	11, // [11:26] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	1,  // 10: kild.kv.v1.WatchResponse.cause:type_name -> kild.kv.v1.ChangeCause
+	4,  // 11: kild.kv.v1.ExportResponse.entries:type_name -> kild.kv.v1.Entry
+	5,  // 12: kild.kv.v1.KVService.GetCapabilities:input_type -> kild.kv.v1.GetCapabilitiesRequest
+	7,  // 13: kild.kv.v1.KVService.Ensure:input_type -> kild.kv.v1.EnsureRequest
+	9,  // 14: kild.kv.v1.KVService.Drop:input_type -> kild.kv.v1.DropRequest
+	11, // 15: kild.kv.v1.KVService.Stats:input_type -> kild.kv.v1.StatsRequest
+	14, // 16: kild.kv.v1.KVService.Get:input_type -> kild.kv.v1.GetRequest
+	16, // 17: kild.kv.v1.KVService.BatchGet:input_type -> kild.kv.v1.BatchGetRequest
+	18, // 18: kild.kv.v1.KVService.Put:input_type -> kild.kv.v1.PutRequest
+	20, // 19: kild.kv.v1.KVService.Delete:input_type -> kild.kv.v1.DeleteRequest
+	23, // 20: kild.kv.v1.KVService.Bulk:input_type -> kild.kv.v1.BulkRequest
+	25, // 21: kild.kv.v1.KVService.Incr:input_type -> kild.kv.v1.IncrRequest
+	27, // 22: kild.kv.v1.KVService.Expire:input_type -> kild.kv.v1.ExpireRequest
+	29, // 23: kild.kv.v1.KVService.List:input_type -> kild.kv.v1.ListRequest
+	31, // 24: kild.kv.v1.KVService.Watch:input_type -> kild.kv.v1.WatchRequest
+	33, // 25: kild.kv.v1.KVService.Clear:input_type -> kild.kv.v1.ClearRequest
+	35, // 26: kild.kv.v1.KVService.Export:input_type -> kild.kv.v1.ExportRequest
+	6,  // 27: kild.kv.v1.KVService.GetCapabilities:output_type -> kild.kv.v1.GetCapabilitiesResponse
+	8,  // 28: kild.kv.v1.KVService.Ensure:output_type -> kild.kv.v1.EnsureResponse
+	10, // 29: kild.kv.v1.KVService.Drop:output_type -> kild.kv.v1.DropResponse
+	13, // 30: kild.kv.v1.KVService.Stats:output_type -> kild.kv.v1.StatsResponse
+	15, // 31: kild.kv.v1.KVService.Get:output_type -> kild.kv.v1.GetResponse
+	17, // 32: kild.kv.v1.KVService.BatchGet:output_type -> kild.kv.v1.BatchGetResponse
+	19, // 33: kild.kv.v1.KVService.Put:output_type -> kild.kv.v1.PutResponse
+	21, // 34: kild.kv.v1.KVService.Delete:output_type -> kild.kv.v1.DeleteResponse
+	24, // 35: kild.kv.v1.KVService.Bulk:output_type -> kild.kv.v1.BulkResponse
+	26, // 36: kild.kv.v1.KVService.Incr:output_type -> kild.kv.v1.IncrResponse
+	28, // 37: kild.kv.v1.KVService.Expire:output_type -> kild.kv.v1.ExpireResponse
+	30, // 38: kild.kv.v1.KVService.List:output_type -> kild.kv.v1.ListResponse
+	32, // 39: kild.kv.v1.KVService.Watch:output_type -> kild.kv.v1.WatchResponse
+	34, // 40: kild.kv.v1.KVService.Clear:output_type -> kild.kv.v1.ClearResponse
+	36, // 41: kild.kv.v1.KVService.Export:output_type -> kild.kv.v1.ExportResponse
+	27, // [27:42] is the sub-list for method output_type
+	12, // [12:27] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_kild_kv_v1_kv_proto_init() }
@@ -2549,7 +2619,7 @@ func file_kild_kv_v1_kv_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_kv_v1_kv_proto_rawDesc), len(file_kild_kv_v1_kv_proto_rawDesc)),
-			NumEnums:      1,
+			NumEnums:      2,
 			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   1,

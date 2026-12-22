@@ -101,7 +101,7 @@ func fmtBound(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }
 
 // observe counts one access line. Callers hold p.mu.
 func (p *Pipeline) observe(r *telemetryv1.LogRecord) {
-	if r.Labels[KeyStream] != "http" || !setReqEnabled.Get(p.cfg, config.Instance) {
+	if r.Labels[KeyStream] != "http" || r.Attributes["gate"] == GateTCP || !setReqEnabled.Get(p.cfg, config.Instance) {
 		return
 	}
 	rq := &p.req

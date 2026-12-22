@@ -16,6 +16,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/share"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/tcphttp"
 )
 
 // Share links (D199): a private service or port opened to anyone with the
@@ -204,8 +205,16 @@ func (s *Server) registerShares() {
 		})
 }
 
-// hostTaken reports whether a host serves something already (D153).
+// hostTaken reports whether a host serves something already (D153), or is a
+// TCP address's, which no router may have a route for just now.
 func (s *Server) hostTaken(ctx context.Context, host string) (bool, error) {
+	tcp, err := tcphttp.HostOwners(ctx, s.st)
+	if err != nil {
+		return false, fmt.Errorf("check the host: %w", err)
+	}
+	if tcp[strings.ToLower(host)] != nil {
+		return true, nil
+	}
 	tables, err := s.deploy.RouteTables(ctx)
 	if err != nil {
 		return false, fmt.Errorf("check the share host: %w", err)

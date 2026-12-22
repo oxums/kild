@@ -145,7 +145,7 @@ Decisions are reserved one per package. A package that needs a second takes the 
 | | 00017 and up: free, take the next one | whoever needs a table |
 | New contracts | `proto/kild/node/v1` (server and agent, join and renew) | `nodes` |
 | | `proto/kild/guest/v1` (host and `kild-init`, over vsock) | `microvm` |
-| `network.v1` | rpc `SetMesh`, rpc `SetRemoteNames`; `Capabilities` 15 `core_ranges`; `NetworkSpec` 7 `ipv4_cidr`, 8 `ipv6_cidr`; `Capabilities` 6 `mesh` gets its meaning | `mesh` |
+| `network.v1` | rpc `SetMesh`, rpc `SetRemoteNames`; `Capabilities` 17 `core_ranges` (15 is `services`, 16 is `host_paths`); `NetworkSpec` 7 `ipv4_cidr`, 8 `ipv6_cidr`; `Capabilities` 6 `mesh` gets its meaning | `mesh` |
 | `container.v1 Capabilities` | 19 `block_root` | `microvm` |
 | | 20 `warm_pool` | `snapshots` |
 | | 21 `vm` | `incus` |

@@ -122,6 +122,44 @@ jobs:
         if: hashFiles('web/package.json') != ''
         run: just web-build
 
+  # The command on every system: ports, config directories and file modes differ. macOS and Windows
+  # runners cost nothing for a public repository. The window is only linted and built on Linux here;
+  # release.yml builds it for every system whenever tools/kild-tcp changes.
+  kild-tcp:
+    name: kild-tcp (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: just
+      - name: Set up Rust (rust-toolchain.toml)
+        working-directory: tools/kild-tcp
+        run: rustup toolchain install
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            tools/kild-tcp/target
+          key: kild-tcp-${{ matrix.os }}-${{ hashFiles('tools/kild-tcp/Cargo.lock', 'tools/kild-tcp/rust-toolchain.toml') }}
+          restore-keys: kild-tcp-${{ matrix.os }}-
+      - name: Lint
+        run: just lint-kild-tcp
+      - name: Test
+        run: just test-kild-tcp
+      - name: Lint and build the window
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxext-dev libxinerama-dev libxcursor-dev libxrender-dev libxfixes-dev libxft-dev libfontconfig-dev libpango1.0-dev libcairo2-dev
+          just lint-kild-tcp --features window
+          cd tools/kild-tcp && cargo build --locked --features window --bin kild-tcp-window
+
   # The end-to-end job (Playwright against `kild dev`) is added with test/e2e at the end of P0;
   # `just e2e` is the entry point it will call.
 
@@ -129,7 +167,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [go, proto, web]
+    needs: [go, proto, web, kild-tcp]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

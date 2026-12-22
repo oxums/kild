@@ -1,0 +1,351 @@
+---
+title: Redis and SQS connection strings
+description: Use a key-value store with a Redis client and a queue with an AWS SDK or Celery. How to turn a connection string on, which variables services get, keys, access from outside, what is supported, and limits.
+sidebar:
+  order: 19
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A [key-value store](/guides/kv/) can speak the Redis protocol and a [queue](/guides/queues/) the SQS API, so an app keeps the client library it already uses. It is an adapter over the same data, not a second store: the dashboard, the data API and the connection string all see the same keys and messages. It is off by default, and turning it off again deletes nothing.
+
+Use it for caches, sessions, counters and simple locks (Redis), and for workers that expect SQS. For lists, hashes, sets, streams or Lua scripts, run a Redis database instead.
+
+## Turn it on
+
+**In the dashboard**, open the store's or queue's **Settings**, switch **Connection string** on and deploy. **Turn on connection string** in the card's right-click menu does the same. The first key is made by that deploy.
+
+**From a terminal**, the change is staged and applied in one step (add `--stage` to only stage it):
+
+```sh
+kild connection-string on sessions
+kild connection-string sessions          # the variables with the key masked, and the keys
+kild connection-string sessions --show   # with the real key, as a .env file
+kild connection-string off sessions      # asks first
+```
+
+**Through the API**, stage `{"compat": {"enabled": true}}` in the resource's config. `GET /v1/compat/{id}` answers the state, the variables (masked), the keys and everything supported.
+
+Turning it off disconnects its clients, closes the outside address and removes the variables that read it from your services, all in the same change and only when you apply it. The keys are kept, so turning it on again brings the same string back.
+
+## Connect a service
+
+Right-click the service, pick **Connect to key-value** or **Connect to queue**, and choose the Redis or SQS entry of the store or queue. It stages references, which draw a wire, and never replaces a variable the service has. Deploy the service to use them. You can also write them yourself:
+
+```
+REDIS_URL=${{ sessions.REDIS_URL }}
+```
+
+A key-value store offers:
+
+| Value | What it is |
+|---|---|
+| `REDIS_URL` | `redis://default:<key>@kv-sessions.internal:6379/0`. Most clients need only this |
+| `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` | The same in parts. The user is `default` |
+| `REDIS_PUBLIC_URL` | The `rediss://` address, while the store is [reachable from outside](#reach-it-from-outside) |
+
+A queue offers:
+
+| Value | What it is |
+|---|---|
+| `SQS_QUEUE_URL` | `http://kild-queue.internal/<number>/jobs`. The number stands where AWS puts the account id. It is the queue's own, so the URL keeps working after a rename |
+| `AWS_ENDPOINT_URL_SQS` | `http://kild-queue.internal` |
+| `AWS_REGION` | `queue.compat.region` (`us-east-1`). SDKs insist on a region; Kild accepts any |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | The key pair requests are signed with |
+| `SQS_ACCESS_KEY_ID`, `SQS_SECRET_ACCESS_KEY` | The same pair under other names |
+| `SQS_PUBLIC_QUEUE_URL` | The address from outside, while that is on |
+
+If the service already has `REDIS_URL` or `SQS_QUEUE_URL` from something else, **Connect** puts the name in front: `SESSIONS_REDIS_URL`.
+
+### A service that also uses a bucket
+
+A bucket takes the names `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` too. **Connect** then leaves those alone and adds the queue's pair as `SQS_ACCESS_KEY_ID` and `SQS_SECRET_ACCESS_KEY`. SDKs do not find these by themselves: pass them in code, as in the [boto3 example](#sqs-clients).
+
+## Redis clients
+
+**Snippets** in the store's or queue's Settings has examples like these ready to copy. Kild's own tests run go-redis against a store; the other examples follow each library's documentation.
+
+```python
+# redis-py
+import os
+import redis
+
+r = redis.from_url(os.environ["REDIS_URL"])
+r.set("user:42", "Ada", ex=3600)
+print(r.get("user:42"))
+
+with r.pipeline(transaction=False) as p:   # the default uses MULTI, which is not supported
+    p.incr("hits").expire("hits", 60)
+    p.execute()
+```
+
+```js
+// ioredis
+import Redis from "ioredis";
+
+const redis = new Redis(process.env.REDIS_URL);
+await redis.set("user:42", "Ada", "EX", 3600);
+console.log(await redis.get("user:42"));
+```
+
+```go
+// github.com/redis/go-redis/v9
+opt, err := redis.ParseURL(os.Getenv("REDIS_URL"))
+if err != nil {
+	log.Fatal(err)
+}
+rdb := redis.NewClient(opt)
+err = rdb.Set(ctx, "user:42", "Ada", time.Hour).Err()
+name, err := rdb.Get(ctx, "user:42").Result()
+```
+
+```sh
+redis-cli -u "$REDIS_URL" SET user:42 Ada EX 3600
+redis-cli -u "$REDIS_URL" GET user:42
+```
+
+<Aside type="note">
+Pipelines work, transactions do not. Use `pipeline(transaction=False)` in redis-py, `pipeline()` and not `multi()` in ioredis, `Pipeline()` and not `TxPipeline()` in go-redis. Lock helpers that run Lua, such as redis-py's `lock()`, do not work either: `SET key value NX EX 30` takes a simple lock.
+</Aside>
+
+## SQS clients
+
+Current AWS SDKs read the endpoint and the key pair from the variables. boto3 does not read `AWS_REGION`, so pass it.
+
+```python
+# boto3
+import os
+import boto3
+
+sqs = boto3.client(
+    "sqs",
+    region_name=os.environ["AWS_REGION"],
+    # Only when the service also uses a bucket:
+    # aws_access_key_id=os.environ["SQS_ACCESS_KEY_ID"],
+    # aws_secret_access_key=os.environ["SQS_SECRET_ACCESS_KEY"],
+)
+url = os.environ["SQS_QUEUE_URL"]
+sqs.send_message(QueueUrl=url, MessageBody="hello")
+for m in sqs.receive_message(QueueUrl=url, WaitTimeSeconds=20).get("Messages", []):
+    print(m["Body"])
+    sqs.delete_message(QueueUrl=url, ReceiptHandle=m["ReceiptHandle"])
+```
+
+```js
+// AWS SDK for JavaScript v3
+import { DeleteMessageCommand, ReceiveMessageCommand, SendMessageCommand, SQSClient } from "@aws-sdk/client-sqs";
+
+const sqs = new SQSClient({});
+const QueueUrl = process.env.SQS_QUEUE_URL;
+await sqs.send(new SendMessageCommand({ QueueUrl, MessageBody: "hello" }));
+const { Messages = [] } = await sqs.send(new ReceiveMessageCommand({ QueueUrl, WaitTimeSeconds: 20 }));
+for (const m of Messages) {
+  console.log(m.Body);
+  await sqs.send(new DeleteMessageCommand({ QueueUrl, ReceiptHandle: m.ReceiptHandle }));
+}
+```
+
+```sh
+aws sqs send-message --endpoint-url "$AWS_ENDPOINT_URL_SQS" --region "$AWS_REGION" \
+  --queue-url "$SQS_QUEUE_URL" --message-body hello
+aws sqs receive-message --endpoint-url "$AWS_ENDPOINT_URL_SQS" --region "$AWS_REGION" \
+  --queue-url "$SQS_QUEUE_URL" --wait-time-seconds 20
+```
+
+### Celery
+
+List the queue in `predefined_queues`, so Celery uses it and never tries to list or create queues. The name must match the end of `SQS_QUEUE_URL`, `.fifo` included.
+
+```python
+import os
+from celery import Celery
+
+app = Celery("tasks", broker="sqs://")
+app.conf.task_default_queue = "jobs"
+app.conf.broker_transport_options = {
+    "region": os.environ["AWS_REGION"],
+    "predefined_queues": {
+        "jobs": {
+            "url": os.environ["SQS_QUEUE_URL"],
+            "access_key_id": os.environ["AWS_ACCESS_KEY_ID"],
+            "secret_access_key": os.environ["AWS_SECRET_ACCESS_KEY"],
+        },
+    },
+}
+```
+
+Celery ignores its own `visibility_timeout` for predefined queues. Set the queue's **Visibility timeout** in Kild above your longest task, or a task that is still running is delivered again.
+
+## Keys
+
+The keys are listed in Settings under **Connection string**, with their last use. One of them is the **primary** key: the one in the variables.
+
+| Action | What happens |
+|---|---|
+| **New key…** or `kild connection-string new-key sessions --name reports` | One more key, working at once without a deploy. Give each app outside Kild its own |
+| **Read** permission or `--read-only` | Stores only: commands that write are refused. A queue's keys always read and write, because receiving changes the queue |
+| **Rotate…** or `kild connection-string rotate sessions --redeploy` | A new primary key. The old one works until you revoke it, so nothing breaks on the way |
+| **Revoke…** or `kild connection-string revoke sessions <key id>` | Asks first. The key's clients are disconnected at once. Revoking the primary key makes another one primary; redeploy the connected services (offered in the dialog, `--redeploy` in the CLI) |
+
+A key opens one store or queue in one environment. A preview environment has its own keys and its own data. Making, revealing, rotating and revoking keys needs manage rights and is written to the audit log. A resource may have `compat.keys.max` (20) keys.
+
+These keys are separate from `KV_TOKEN` and `QUEUE_TOKEN`: **Rotate tokens** does not touch them.
+
+## Reach it from outside
+
+Switch on **Reachable from outside** and deploy, or run:
+
+```sh
+kild connection-string on sessions --public --allow 203.0.113.0/24   # asks first
+```
+
+Copies of an environment and PR previews start closed to the outside, even when the original is open, and variables that read the outside address are left out with a note.
+
+Traffic is always over TLS and always needs a key. **Allowed addresses** narrows it to some addresses or ranges; an empty list lets in any address with a key. These clients cannot sign in with a browser, so a service's access policy does not apply here.
+
+In Settings, **Outside** switches the shown values and **Copy as .env** to the public address, under the names clients read. The CLI's `--show` prints the public address as `REDIS_PUBLIC_URL` or `SQS_PUBLIC_QUEUE_URL` beside the private ones.
+
+**A store** gets the name `kv-<store>-<code>.<ui.forms.domains.base>` on the router's HTTPS port, with a certificate from the router. It needs:
+
+- the Caddy router (`n/caddy`);
+- `ui.forms.domains.base` set to a domain with a wildcard DNS record for this server: `kild config set ui.forms.domains.base apps.example.com`. The default, `kild.localhost`, only works on the server itself;
+- a DNS record that leads straight to the server. An HTTP proxy in front (Cloudflare's orange cloud) does not carry Redis.
+
+`kv.compat.public_host` changes the name's pattern (the code is always part of it, so no store can take another site's name), and `kv.compat.public_port` the port written into the URL.
+
+Many stores share one port, so the client must name the host in the TLS handshake (SNI). redis-py and go-redis do so from the URL. redis-cli and ioredis have to be told:
+
+```sh
+redis-cli -u "$REDIS_PUBLIC_URL" --sni "$HOST" PING   # HOST is the name in the URL
+```
+
+```js
+const url = process.env.REDIS_PUBLIC_URL;
+const redis = new Redis(url, { tls: { servername: new URL(url).hostname } });
+```
+
+**A queue** is reached on Kild's own address, `<server.public_url>/sqs/<number>/<queue>`, so `server.public_url` must be set. Point the client's endpoint at `<server.public_url>/sqs`.
+
+## What is supported
+
+### Redis
+
+RESP2 and RESP3, with the behaviour of Redis 7.2. Settings has the full list under **Supported commands**.
+
+| Group | Commands |
+|---|---|
+| Strings | `GET`, `SET` (`EX`, `PX`, `EXAT`, `PXAT`, `NX`, `XX`, `KEEPTTL`, `GET`), `SETNX`, `SETEX`, `PSETEX`, `GETSET`, `GETDEL`, `GETEX`, `MGET`, `MSET`, `MSETNX`, `STRLEN`, `APPEND` |
+| Counters | `INCR`, `DECR`, `INCRBY`, `DECRBY`, `INCRBYFLOAT` |
+| Keys | `DEL`, `UNLINK`, `EXISTS`, `EXPIRE`, `PEXPIRE`, `EXPIREAT`, `PEXPIREAT`, `TTL`, `PTTL`, `EXPIRETIME`, `PEXPIRETIME`, `PERSIST`, `TYPE`, `SCAN`, `KEYS`, `DBSIZE`, `RANDOMKEY` (small stores), `RENAME`, `RENAMENX`, `FLUSHDB` and `FLUSHALL` (only with `kv.compat.allow_flush`) |
+| Events | `SUBSCRIBE`, `PSUBSCRIBE`, `UNSUBSCRIBE`, `PUNSUBSCRIBE`, for key changes only |
+| Connection | `PING`, `ECHO`, `QUIT`, `RESET`, `AUTH`, `HELLO`, `SELECT 0`, `CLIENT`, `COMMAND`, `CONFIG`, `INFO` |
+
+Not supported:
+
+- **Transactions**: `MULTI`, `EXEC`, `WATCH`, `DISCARD`.
+- **Pub/sub as a message bus**: `PUBLISH` and channels of your own. Send messages through a queue. You can subscribe to key changes, `__keyspace@0__:<key>` and `__keyevent@0__:<event>` (`set`, `del`, `expire`, `expired`, `persist`, `incrby`), without `notify-keyspace-events`. A store kept in Redis has no change feed and refuses it.
+- **Everything else**: lists, hashes, sets, sorted sets, streams, Lua scripts, modules, cluster commands, databases other than 0.
+
+Redis clients see the store's default namespace; keys in other namespaces stay out of sight. A key written without an expiry gets the store's **Default expiry**, if it has one.
+
+### SQS
+
+The JSON protocol of current SDKs and the older query protocol with XML answers.
+
+| Group | Actions |
+|---|---|
+| Messages | `SendMessage`, `ReceiveMessage`, `DeleteMessage`, `ChangeMessageVisibility`, and `SendMessageBatch`, `DeleteMessageBatch`, `ChangeMessageVisibilityBatch` |
+| Queue | `GetQueueUrl`, `GetQueueAttributes`, `ListQueues` (the key's own queue), `CreateQueue` (answers the URL of the key's own queue, makes none), `PurgeQueue` (only with `queue.compat.allow_purge`) |
+
+Not supported: making, changing, tagging and deleting queues, which happens on the canvas; permissions, which are the keys; and moving dead letters. After its delivery attempts a message goes to the queue's own dead letters, so there is no second queue to set up: retry them on the queue's **Messages** tab.
+
+### FIFO queues
+
+Switch on **FIFO queue** (or `kild connection-string on jobs --fifo`) and deploy. The SQS name and URL then end in `.fifo`, so redeploy the services that read them.
+
+- Every message needs a `MessageGroupId`. Messages of one group are delivered in order, one at a time.
+- Without a `MessageDeduplicationId`, the SHA-256 of the body is used: the same body sent twice within the queue's **Deduplication window** is delivered once. Send your own id when equal bodies are different messages.
+- The queue needs the built-in store (`q/builtin`). Queues kept in Redis have no ordering.
+
+On a queue that is not FIFO, a `MessageDeduplicationId` is refused. A `MessageGroupId` is accepted there, as on AWS, and orders nothing.
+
+## Limits
+
+| Setting | Default | What it limits |
+|---|---|---|
+| `dataapi.rate` | 500 | Commands or requests a second per key. Redis commands are slowed down by up to `kv.compat.max_delay` (1 s) before they fail |
+| `kv.compat.max_clients` | 1000 | Open Redis connections per store |
+| `kv.compat.max_pending`, `kv.compat.max_pending_per_address` | 1000, 50 | Connections that have not signed in: per environment (and for all of the outside together), and from one outside address |
+| `kv.compat.max_value_bytes` | 0 | Largest value over Redis. 0: the store's own **Largest value** |
+| `kv.compat.max_command_bytes` | 64 MiB | One command with all its arguments. An `MGET` whose values could be larger together (over 64 keys, at the default 1 MiB **Largest value**) or that names more than `kv.bulk.max` keys is read in parts, so another client may write between them |
+| `kv.compat.max_pipeline` | 1000 | Answers collected before they are written. Pipelines may be longer |
+| `kv.compat.idle_timeout` | 0 | Closes idle connections. 0: never |
+| `kv.compat.keys_max` | 10,000 | Keys `KEYS` reads before it fails |
+| `kv.compat.event_buffer` | 1000 | Events waiting for a slow subscriber before it is disconnected |
+| `kv.compat.allow_flush` | off | Allows `FLUSHDB` and `FLUSHALL` |
+| `queue.compat.max_message_bytes` | 256 KiB | One message with its attributes, and a whole batch. The queue's own **Largest message** applies too |
+| `queue.compat.max_wait` | 20 s | Longest wait of one `ReceiveMessage` |
+| `queue.compat.max_skew` | 15 min | Difference between the client's clock and the server's |
+| `queue.compat.allow_purge` | off | Allows `PurgeQueue` |
+
+SQS's own limits hold as well: 10 messages a batch or receive, 10 attributes a message, a delay of up to 900 seconds and a visibility timeout of up to 12 hours.
+
+An admin can forbid connection strings for the server or a project with `kv.compat.enabled` and `queue.compat.enabled`. All of them are in the [settings reference](/reference/settings/).
+
+## Binary keys and values
+
+Redis values may hold any bytes and come back unchanged. The dashboard shows a value that is not text as a hex dump, and the data API answers it as base64 in `data` where it puts values into JSON (`GET /keys?values=1`, `POST /bulk/get`).
+
+Keys may hold any bytes too. A store keeps keys as UTF-8, so each byte that is not valid UTF-8 is stored as one reserved character, U+10FF80 to U+10FFFF: byte `0x80` is U+10FF80. Redis clients never notice. The dashboard shows such a byte as `\x80`, the data API answers the stored character, and each one counts as 4 bytes towards `kv.key.max_bytes` (512).
+
+Redis clients may also write keys that a URL path cannot carry, such as `/user`, `a//b` or `..`. Reach those with `POST /bulk/get` and `POST /bulk`, not with `/keys/{key}`.
+
+An SQS message body is text, as on AWS: send binary data as base64 or as a `Binary` attribute. A message published through the data API with a body that is not text reaches SQS clients as base64.
+
+## Traffic and logs
+
+Commands and requests a second, open connections and the unsupported commands clients tried (**Tried but not supported**) are under **Traffic** in the store's Settings, and on the queue's **Metrics** tab. The logs of the store or queue get one line per key, command and result every `compat.log_interval` (10 seconds), with a count.
+
+## Troubleshooting
+
+Redis clients show the error text; SQS clients show the code and the message.
+
+| Answer | Why | Fix |
+|---|---|---|
+| `NOAUTH Authentication required.` | The client sent no key | Use the whole `REDIS_URL`, with `default` and the key |
+| `WRONGPASS invalid username-password pair` | The key is wrong, or was revoked | Redeploy the service, or copy the current string |
+| `WRONGPASS this key belongs to another environment` | A preview uses its parent's string, or the other way round | Reference the variable instead of pasting the value |
+| `WRONGPASS … is only reachable inside its environment` | **Reachable from outside** is off | Turn it on and deploy |
+| `WRONGPASS the address … is not allowed` | The client is not in **Allowed addresses** | Add its address |
+| `NOPERM this key may only read` | A read-only key tried to write | Use a key with **Read & write** |
+| `ERR unknown command '…'` | The command is not supported | See [the list](#redis), or run a Redis database |
+| `ERR transactions (MULTI, EXEC, WATCH, DISCARD) are not supported` | Often a client's default pipeline | Turn transactions off in the pipeline, or use one atomic command |
+| `ERR DB index is out of range` | The URL ends in a database other than 0 | End it with `/0`, and use another store for separate keys |
+| `ERR max number of clients reached` | Too many connections | Use one pool per process, or raise `kv.compat.max_clients` |
+| `ERR rate limited, retry after … ms` | The key is over `dataapi.rate` | Use `MGET` and `MSET`, or raise it |
+| `OOM command not allowed` | The store's file is full | Delete keys or set expiries, or raise `kv.file.max_bytes` |
+| A TLS error with `REDIS_PUBLIC_URL` | The client did not send the host name | Set it as [shown above](#reach-it-from-outside) |
+| `kv-….internal` or `kild-queue.internal` not found | The string is not deployed, or its private address could not be set up | Settings shows the reason under **Connection string** |
+| `InvalidClientTokenId` | The access key is unknown or was revoked, or a bucket's pair was used | Redeploy the service, or pass the `SQS_` pair in code |
+| `SignatureDoesNotMatch` | The secret is not the one of the access key, or a proxy changed the request | Copy both values again. A proxy must keep the `Host` header and the path |
+| `RequestTimeTooSkewed` | The client's clock is off | `sudo timedatectl set-ntp true` |
+| `QueueDoesNotExist` | The key belongs to another queue, or `.fifo` was used while **FIFO queue** is off | Use that queue's own keys, or the name in the message |
+| `UnsupportedOperation` | The app tried to make or change a queue | Do it on the canvas. In Celery set `predefined_queues` |
+| `MissingParameter` with `MessageGroupId` | A FIFO queue needs one | Send a `MessageGroupId` |
+| `ReceiptHandleIsInvalid` | The visibility timeout ran out before the message was extended | Raise the queue's **Visibility timeout**, or extend earlier |
+| `RequestThrottled` | The key is over `dataapi.rate` | Send and receive in batches, or raise it |
+| `OverLimit` | The queue is full, or too many receives wait (`queue.pull.max_waiters`) | The message says which: purge or consume, or raise the setting |
+| `AccessDenied` | Turned off, not reachable from outside, an address that is not allowed, or `PurgeQueue` | The message names the switch or setting |
+
+Turning it on can be refused when staging:
+
+| Answer | Why | Fix |
+|---|---|---|
+| 409 `compat_off` | An admin turned connection strings off | `kild config set kv.compat.enabled true` (or `queue.compat.enabled`) |
+| 409 `hostname_taken` | A service has the private name, for instance `kv-sessions` or `kild-queue` | Give the service another hostname in its **Settings › Networking** |
+| 422 `network_no_services` | The environment's network component cannot carry it | Use `net/bridge` |
+| 422 `no_base_domain` | `ui.forms.domains.base` is empty | Set it to your wildcard domain |
+| 422 `no_router` or `router_no_tls_tcp` | No router, or one that cannot serve Redis over TLS | Use `n/caddy` |
+| 422 `no_public_url` | A public queue needs `server.public_url` | `kild config set server.public_url https://kild.example.com` |
+| 422 `store_no_ordering` | FIFO on a queue kept in Redis | Use the built-in store, or leave FIFO off |
+| 422 `bad_address` | An allowed address is not an address or range | Write it like `203.0.113.7` or `203.0.113.0/24` |

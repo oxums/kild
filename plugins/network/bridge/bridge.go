@@ -172,8 +172,9 @@ type netState struct {
 	nw        *networkv1.Network
 	index     int
 	resolvers []*resolver
-	connect   *networkv1.SetConnectRequest // kild connect's tunnel (connect.go); nil: none
-	connectUp bool                         // connect was applied to the host in this run
+	connect   *networkv1.SetConnectRequest  // kild connect's tunnel (connect.go); nil: none
+	connectUp bool                          // connect was applied to the host in this run
+	services  *networkv1.SetServicesRequest // node services (services.go); nil: none
 }
 
 type attState struct {
@@ -300,9 +301,10 @@ func checkIfname(name string) error {
 // ---- persistence ----
 
 type savedNet struct {
-	Network json.RawMessage `json:"network"`
-	Index   int             `json:"index"`
-	Connect json.RawMessage `json:"connect,omitempty"` // SetConnectRequest (connect.go)
+	Network  json.RawMessage `json:"network"`
+	Index    int             `json:"index"`
+	Connect  json.RawMessage `json:"connect,omitempty"`  // SetConnectRequest (connect.go)
+	Services json.RawMessage `json:"services,omitempty"` // SetServicesRequest (services.go)
 }
 
 type savedAtt struct {
@@ -357,6 +359,12 @@ func (n *network) load() error {
 				return fmt.Errorf("read %s: %w", path, err)
 			}
 		}
+		if len(s.Services) > 0 {
+			ns.services = &networkv1.SetServicesRequest{}
+			if err := protojson.Unmarshal(s.Services, ns.services); err != nil {
+				return fmt.Errorf("read %s: %w", path, err)
+			}
+		}
 		n.nets[nw.Spec.GetId()] = ns
 	}
 	for _, s := range p.Attachments {
@@ -382,6 +390,9 @@ func (n *network) save() error {
 		sn := savedNet{Network: raw, Index: ns.index}
 		if ns.connect != nil {
 			sn.Connect, _ = protojson.Marshal(ns.connect)
+		}
+		if ns.services != nil {
+			sn.Services, _ = protojson.Marshal(ns.services)
 		}
 		p.Networks = append(p.Networks, sn)
 	}
@@ -649,6 +660,11 @@ func (n *network) lookup(networkID, alias string) (v4, v6 []netip.Addr, found bo
 			}
 		}
 	}
+	if !found { // a workload's own name wins over a node service's
+		if gw, ok := n.serviceAddr(networkID, alias); ok {
+			return []netip.Addr{gw}, nil, true
+		}
+	}
 	return v4, v6, found
 }
 
@@ -687,6 +703,9 @@ func (n *network) applyRules(ctx context.Context) error {
 				rn.ReachFrom = append(rn.ReachFrom, n.bridgeName(o.index))
 			}
 		}
+		for _, s := range ns.services.GetServices() {
+			rn.Services = append(rn.Services, [2]uint32{s.Port, s.TargetPort})
+		}
 		in.Nets = append(in.Nets, rn)
 		if ns.nw.Ipv4Cidr != "" {
 			in.CIDRs4 = append(in.CIDRs4, ns.nw.Ipv4Cidr)
@@ -724,7 +743,7 @@ func (n *network) applyRules(ctx context.Context) error {
 func (n *network) GetCapabilities(context.Context, *connect.Request[networkv1.GetCapabilitiesRequest]) (*connect.Response[networkv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&networkv1.GetCapabilitiesResponse{Capabilities: &networkv1.Capabilities{
 		Ipv4: true, Ipv6: true, Dns: true, TrafficCounters: n.dp.countsBridgedTraffic(), CrossEnvironment: true, Limits: true,
-		EgressAllowlist: true, EgressPaths: true, EgressCounters: n.dp.countsBridgedTraffic(), Probe: true, Connect: true,
+		EgressAllowlist: true, EgressPaths: true, EgressCounters: n.dp.countsBridgedTraffic(), Probe: true, Connect: true, Services: true,
 		AttachmentKinds: []networkv1.AttachmentKind{networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS},
 	}}), nil
 }

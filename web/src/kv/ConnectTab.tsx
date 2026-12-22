@@ -6,6 +6,8 @@
 import { Cable, KeyRound } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useResource } from "@/api/queries";
+import { canvasHandle } from "@/canvas/handle";
+import { compatOn } from "@/compat/ops";
 import { envNames } from "@/lib/envnames";
 import { cn } from "@/lib/cn";
 import { CopyButton } from "@/panel/CopyButton";
@@ -99,6 +101,7 @@ export function ConnectTab({ envId, kvId }: { envId: string; kvId: string }) {
             { name: names.url, key: "KV_URL", what: "The data API address" },
             { name: names.token, key: "KV_TOKEN", what: "Read and write, secret" },
             { name: `${names.token.slice(0, -"TOKEN".length)}READ_TOKEN`, key: "KV_READ_TOKEN", what: "Read only, secret; add it by hand" },
+            ...(compatOn(r) ? [{ name: "REDIS_URL", key: "REDIS_URL", what: "The connection string for Redis clients, secret" }] : []),
           ].map((x) => (
             <li key={x.key} className="flex h-8 items-center gap-2 border-b border-line/60 last:border-0" title={x.what}>
               <span className="w-44 shrink-0 truncate font-mono text-[11px] text-fg-muted">{x.name}</span>
@@ -107,6 +110,13 @@ export function ConnectTab({ envId, kvId }: { envId: string; kvId: string }) {
             </li>
           ))}
         </ul>
+        <p className="text-2xs text-pretty text-fg-subtle">
+          {compatOn(r) ? "Redis clients use REDIS_URL. Its keys and snippets are in " : "Using a Redis client? Turn on the connection string in "}
+          <button type="button" className="text-accent hover:underline" onClick={() => canvasHandle.get()?.openResource(kvId, "settings")}>
+            Settings
+          </button>
+          .
+        </p>
       </section>
 
       {caps && (

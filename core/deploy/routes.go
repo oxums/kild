@@ -218,6 +218,9 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 	if SandboxRoutes != nil { // seam: sandboxes' exposed ports (core/sandbox)
 		SandboxRoutes(ctx, tables)
 	}
+	if CompatRoutes != nil { // seam: public Redis addresses of key-value stores (core/compat)
+		CompatRoutes(ctx, tables, meta)
+	}
 	claimRoutes(tables, exposures, e.claims(ctx, routers)) // hosts under an exposure's base go through it (D126, publish.go)
 	e.addSelfRoutes(ctx, tables, exposures, meta)          // Kild's own dashboard through an exposure (self.go, D138)
 	e.guardExposureRoutes(tables, exposures)               // exposure routes answer only the exposure (net.publish.exposure_only)
@@ -375,6 +378,9 @@ func (e *Engine) syncRoutes(ctx context.Context, need string) error {
 	tables, meta, err := e.routeTables(ctx)
 	if err != nil {
 		return err
+	}
+	if RoutesSyncing != nil {
+		RoutesSyncing(ctx, tables, meta)
 	}
 	infos := routeInfos(tables, meta)
 	var statuses []*ingressv1.RouteStatus

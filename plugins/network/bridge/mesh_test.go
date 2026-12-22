@@ -412,6 +412,28 @@ func TestRoamingEndpoint(t *testing.T) {
 	}
 }
 
+// Bytes without a handshake are attempts: nothing can be sent to that peer yet.
+func TestAttemptsAreNotHeard(t *testing.T) {
+	mem := newMem()
+	n := testNet(t, mem, nil)
+	req := meshReq(1, []*networkv1.MeshPeer{meshPeerOf("one", 1, "10.89.255.1")})
+	setMesh(t, n, req)
+	mem.mu.Lock()
+	p := mem.peers[wgTestKey(1)]
+	p.Rx += 148
+	mem.peers[wgTestKey(1)] = p
+	mem.mu.Unlock()
+	n.lookAtPeers(context.Background(), nil)
+	if st := setMesh(t, n, req); st.Peers[0].SilentMs >= 0 {
+		t.Errorf("heard after an attempt: %v", st.Peers[0])
+	}
+	mem.hear(1)
+	n.lookAtPeers(context.Background(), nil)
+	if st := setMesh(t, n, req); st.Peers[0].SilentMs < 0 {
+		t.Errorf("not heard after the handshake: %v", st.Peers[0])
+	}
+}
+
 // Edge case 16: a machine without IPv6 leaves the range out and fails nothing.
 func TestIpv6Disabled(t *testing.T) {
 	spec := func() *networkv1.NetworkSpec {

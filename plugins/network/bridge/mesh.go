@@ -34,7 +34,10 @@ import (
 // WireGuard says nothing about whether a peer is there: it has no session, only
 // the time of the last handshake, and that is renewed only while something is
 // sent. So every peer keeps the path warm (keepalive), and a peer counts as
-// heard whenever a handshake or a byte from it arrives. Going by the handshake
+// heard whenever a handshake or, after the first one, a byte from it arrives.
+// Before that the bytes are only its attempts: they get here also when our
+// answers do not get there, or when both sides start at the same moment and each
+// drops the other's answer. Going by the handshake
 // alone would call a healthy path dead: it is renewed after 120 seconds by the
 // side that started it, and later still when the other side does all the sending.
 // Sources: wireguard.com/protocol, wg(8), drivers/net/wireguard/{timers,send}.c.
@@ -492,7 +495,7 @@ func (m *meshState) look(got map[string]wgPeer, now time.Time, first bool) {
 			if age := now.Sub(time.Unix(w.Handshake, 0)); age >= 0 {
 				l.seen = now.Add(-age)
 			}
-		case !first && (w.Handshake != l.handshake && w.Handshake > 0 || w.Rx > l.rx):
+		case !first && (w.Handshake > 0 && (w.Handshake != l.handshake || w.Rx > l.rx)):
 			l.seen, l.tries = now, 0
 		}
 		l.endpoint, l.handshake, l.rx, l.tx = w.Endpoint, w.Handshake, w.Rx, w.Tx

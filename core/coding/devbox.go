@@ -264,6 +264,7 @@ var _ Boxes = (*sandbox.Manager)(nil)
 // DevBuild is a Dockerfile to build for a dev box.
 type DevBuild struct {
 	Env                      sandbox.Env
+	Node                     string // the machine that will run the image; "": the server's own
 	Repository, Branch       string
 	Commit                   string
 	Dockerfile, Context, Tag string
@@ -286,6 +287,8 @@ type Devboxes struct {
 	// NodeUse says why nothing can start on one now. nil: there are no other machines.
 	NodeFor func(env sandbox.Env, want string) (id, name string, err error)
 	NodeUse func(id string, fresh bool) error
+	// NodeImage is an image as a node asks for it, or says why the node cannot get it now.
+	NodeImage func(id, image string) (string, error)
 	// Build builds a Dockerfile and answers the image; nil: Dockerfiles are refused with the fix.
 	Build func(ctx context.Context, b DevBuild) (string, error)
 	// Vars opens a service's variables (its running deployment's).
@@ -560,7 +563,7 @@ type DevboxCreate struct {
 	CPU           float64 `json:"cpu,omitempty" minimum:"0" doc:"Default: hostRequirements.cpus, else devbox.cpu."`
 	MemoryBytes   int64   `json:"memoryBytes,omitempty" minimum:"0" doc:"Default: hostRequirements.memory, else devbox.memory."`
 	DiskBytes     int64   `json:"diskBytes,omitempty" minimum:"0" doc:"Default: hostRequirements.storage, else devbox.disk.default; at most devbox.disk.max."`
-	Node          string  `json:"node,omitempty" maxLength:"64" doc:"The node it runs on, by name or id. Default: the node sandbox.node names, else the server's own machine. On another node the browser editor and forwarded ports are not available yet; shells, SSH, files and git are."`
+	Node          string  `json:"node,omitempty" maxLength:"64" doc:"The node it runs on, by name or id. Default: the node sandbox.node names, else the server's own machine. A dev box stays on its node, and is set up there from scratch: prebuilds are saved on the server's machine."`
 }
 
 var reBranch = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,250}$`)
@@ -875,7 +878,10 @@ func (d *Devboxes) dropVolumes(ctx context.Context, r *devRecord) error {
 // image (the default image when ""). The old sandbox, if any, is deleted first.
 func (d *Devboxes) boot(ctx context.Context, env DevEnv, r *devRecord, pb *Prebuild, image string) error {
 	chain := env.chain()
-	if err := d.nodeUse(r.Node, true); err != nil { // before its old sandbox goes
+	if image == "" {
+		image = SetDevImage.Get(d.Config, chain)
+	}
+	if err := d.nodeTakes(r.Node, image); err != nil { // before its old sandbox goes
 		return err
 	}
 	if r.SandboxID != "" {
@@ -904,9 +910,6 @@ func (d *Devboxes) boot(ctx context.Context, env DevEnv, r *devRecord, pb *Prebu
 	mounts, err := d.volumes(ctx, r, sbID, extra)
 	if err != nil {
 		return err
-	}
-	if image == "" {
-		image = SetDevImage.Get(d.Config, chain)
 	}
 	envVars, err := d.sandboxEnv(ctx, r)
 	if err != nil {
@@ -1231,7 +1234,7 @@ func (d *Devboxes) Rebuild(ctx context.Context, env DevEnv, id string) (*Devbox,
 		return nil, err
 	}
 	defer unlock()
-	if err := d.nodeUse(r.Node, true); err != nil {
+	if err := d.nodeTakes(r.Node, firstNonEmpty(r.Image, SetDevImage.Get(d.Config, env.chain()))); err != nil {
 		return nil, err
 	}
 	if !r.running() || r.State == DevStopping {

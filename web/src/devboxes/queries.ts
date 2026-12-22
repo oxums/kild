@@ -36,7 +36,11 @@ export const useDevboxes = (projectId: string) =>
     },
   });
 
-/** One dev box with its log. While it is busy the log is refetched every ui.devboxes.log_refresh (0: on events only). */
+/**
+ * One dev box with its log. While it is busy the log is refetched every
+ * ui.devboxes.log_refresh (0: on events only). A port that is out of reach comes
+ * back without an event, so then it is asked again as often as the list.
+ */
 export function useDevbox(id: string | undefined) {
   return useQuery({
     queryKey: qks.box(id ?? ""),
@@ -45,8 +49,9 @@ export function useDevbox(id: string | undefined) {
     staleTime: Infinity,
     refetchInterval: (q) => {
       const every = getSetting("ui.devboxes.log_refresh");
-      const s = q.state.data?.devbox.state;
-      return every > 0 && s && busy(s) ? every : false;
+      const b = q.state.data?.devbox;
+      if (b?.state === "running" && b.ports?.some((p) => p.state === "error")) return getSetting("ui.devboxes.list_refresh") || false;
+      return every > 0 && b && busy(b.state) ? every : false;
     },
   });
 }

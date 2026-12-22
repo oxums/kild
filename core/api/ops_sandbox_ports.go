@@ -81,8 +81,8 @@ func (s *Server) registerSandboxPorts(m *sandbox.Manager) {
 			}
 			return p.Via, p.Base, err
 		},
-		Offline: func(ctx context.Context, env sandbox.Env, name string) *ingressv1.RoutePages {
-			return s.edge.OfflinePages(ctx, env.ProjectID, env.ID, name)
+		Offline: func(ctx context.Context, env sandbox.Env, name string, cut bool) *ingressv1.RoutePages {
+			return s.edge.OfflinePages(ctx, env.ProjectID, env.ID, name, cut)
 		},
 	})
 	deploy.SandboxRoutes = m.AddRoutes

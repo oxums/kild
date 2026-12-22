@@ -78,7 +78,7 @@ func (s *Server) registerSandboxes() {
 			return deploy.EgressPolicy(ctx, projectID, envID, nil)
 		},
 		Pull: s.publishSandboxPull, Nodes: s.nodes, Owners: s.sandboxOwners,
-		Path: s.mesh.Reaches, Where: s.mesh.Where, Image: s.nodeImage, // over the network between nodes (D353)
+		Path: s.mesh.Reaches, Dead: s.mesh.Dead, Where: s.mesh.Where, Image: s.nodeImage, // over the network between nodes (D353)
 		FreeMemory: func() (uint64, bool) {
 			h, err := deploy.ReadHostMemory()
 			return h.AvailableBytes, err == nil

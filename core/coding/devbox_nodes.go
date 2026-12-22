@@ -3,6 +3,7 @@ package coding
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/sandbox"
@@ -10,9 +11,11 @@ import (
 )
 
 // Dev boxes on other machines (D350): the sandbox and its volume are on the
-// same node for life. Shells, SSH, files and git work there; the browser editor
-// and forwarded ports need the server's own network, so a dev box goes to a
-// node only when somebody names one.
+// same node for life. The router reaches its editor and forwarded ports, and it
+// pulls the image the server built, over the network between nodes (D353, D371).
+// While that is down the ports say why, and get their addresses once it is back.
+// Prebuilds are saved on the server's machine, so a dev box goes to a node only
+// when somebody names one.
 
 // nodeUse says why nothing can start on the dev box's node now. fresh: a new
 // sandbox, which a node closed for new work does not take.
@@ -21,6 +24,15 @@ func (d *Devboxes) nodeUse(node string, fresh bool) error {
 		return nil
 	}
 	return d.NodeUse(node, fresh)
+}
+
+// nodeTakes says why a new sandbox from this image cannot start on the node now.
+func (d *Devboxes) nodeTakes(node, image string) error {
+	if err := d.nodeUse(node, true); err != nil || node == "" || d.NodeImage == nil {
+		return err
+	}
+	_, err := d.NodeImage(node, image)
+	return err
 }
 
 // volumeDriver is the volume component a new dev box's files go to.
@@ -61,6 +73,27 @@ func (b *Devbox) SettingUp() bool {
 		return true
 	}
 	return false
+}
+
+// forwardAgain gives a running dev box's ports that could not be forwarded
+// their addresses, once what was in the way is gone.
+func (d *Devboxes) forwardAgain(ctx context.Context, id string) {
+	l := d.mutex(id)
+	if !l.TryLock() {
+		return // an operation is at work on it
+	}
+	defer l.Unlock()
+	r, err := d.load(ctx, d.Store, id)
+	if err != nil || !r.unforwarded() || !d.forward(ctx, r) {
+		return
+	}
+	if err := d.save(context.WithoutCancel(ctx), r); err != nil {
+		d.Log.Warn("devbox: saving its ports", "devbox", id, "err", err)
+	}
+}
+
+func (r *devRecord) unforwarded() bool {
+	return r.State == DevRunning && r.SandboxID != "" && slices.ContainsFunc(r.Ports, func(p DevboxPort) bool { return p.URL == "" })
 }
 
 // nodeGone reports whether the dev box's node was removed from Kild.

@@ -37,7 +37,10 @@ func (w *world) routing(r *routes) {
 			}
 			return "", "", &sandbox.Problem{Status: 409, Code: "publish_unavailable", Title: "Can't publish the port there", Detail: via + " has no wildcard"}
 		},
-		Offline: func(_ context.Context, _ sandbox.Env, name string) *ingressv1.RoutePages {
+		Offline: func(_ context.Context, _ sandbox.Env, name string, cut bool) *ingressv1.RoutePages {
+			if cut {
+				name += " (out of reach)"
+			}
 			return &ingressv1.RoutePages{DeployingHtml: "Offline " + name, RetryAfterSeconds: 5}
 		},
 	})

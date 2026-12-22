@@ -663,6 +663,17 @@ func TestRelayLoss(t *testing.T) {
 	if err := l.s.Reaches("nd_1"); err == nil {
 		t.Error("the server still reaches a node")
 	}
+	if err := l.s.Dead("nd_1"); err == nil || !strings.Contains(err.Error(), "kild nodes mesh test server") {
+		t.Errorf("nobody hears the server, and the way to a node is not dead: %v", err)
+	}
+	// Its agent goes away as well, as when the machine is switched off: the server's own end still knows.
+	l.boxes["nd_1"].off = true
+	l.ticks(2)
+	if err := l.s.Dead("nd_1"); err == nil || !strings.Contains(err.Error(), "switched off") || !strings.Contains(err.Error(), "kild nodes mesh test server") {
+		t.Errorf("a machine that is off, and the way to it is not dead: %v", err)
+	}
+	l.boxes["nd_1"].off = false
+	l.ticks(2)
 	if o := l.s.Overview(""); o.Down != 4 || o.Direct != 2 || o.Total != 6 {
 		t.Errorf("counted %d down, %d direct of %d", o.Down, o.Direct, o.Total)
 	}
@@ -940,7 +951,16 @@ func TestRestartChangesNoPath(t *testing.T) {
 	}
 	n2.off = true
 	l.open()
-	l.ticks(3)
+	// Nobody can tell yet, and then nd_2's agent is away: that closes no port that works.
+	for _, when := range []string{"right after the restart", "while its agent is away"} {
+		if err := l.s.Dead("nd_2"); err != nil || l.s.Reaches("nd_2") == nil || l.s.Where("nd_2", "w2") != b.Ipv4 {
+			t.Fatalf("%s: dead %v, at %q", when, err, l.s.Where("nd_2", "w2"))
+		}
+		if l.s.Where("nd_1", "w2") != "" {
+			t.Fatal("a node answers for what another one runs")
+		}
+		l.ticks(3)
+	}
 	if !l.arrives("nd_1", a.Ipv4, "nd_2", b.Ipv4) || !l.arrives("nd_2", b.Ipv4, "nd_1", a.Ipv4) {
 		t.Fatal("the restart broke a path that worked")
 	}

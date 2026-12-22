@@ -542,7 +542,7 @@ service's variables.`,
 	f.StringVar(&name, "name", "", "dev box name (default: the repository's name and branch)")
 	f.BoolVar(&attach, "attach", false, "join the environment's private network (needs deploy rights on it)")
 	f.StringVar(&svcRef, "service", "", "with --attach: a service in the environment whose variables the dev box gets")
-	f.StringVar(&node, "node", "", "machine it runs on, by name (default: the server's own; browser editor and ports need that one)")
+	f.StringVar(&node, "node", "", "machine it runs on and stays on, by name (default: the server's own, where prebuilds are saved)")
 	f.Float64Var(&cpu, "cpu", 0, "vCPUs (default: hostRequirements.cpus, else devbox.cpu)")
 	f.StringVar(&mem, "memory", "", "memory, e.g. 8GiB (default: hostRequirements.memory, else devbox.memory)")
 	f.StringVar(&disk, "disk", "", "size of the /workspaces volume, e.g. 30GiB (default: hostRequirements.storage, else devbox.disk.default)")
@@ -648,6 +648,9 @@ service's variables.`,
 					why := "Its port is " + strings.ReplaceAll(p.State, "_", " ") + "."
 					if p.Message != "" {
 						why += " " + p.Message
+					}
+					if p.State == "error" { // the message has the reason and its fix
+						return &cliError{What: "The editor cannot be reached", Why: why, Fix: "Its shell and SSH may still work:", Cmd: "kild devbox shell " + v.Devbox.ID, Code: "editor_unreachable"}
 					}
 					return &cliError{What: "The editor is not ready", Why: why, Fix: "Wait a moment, or read the editor's log in a terminal:", Cmd: "kild devbox shell " + v.Devbox.ID + "\ncat /tmp/kild-editor.log", Code: "editor_not_ready"}
 				}

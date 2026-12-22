@@ -903,12 +903,13 @@ func TestEgressPathOnNode(t *testing.T) {
 // its ports at the address the server knows. While the path is down it says why.
 func TestNodeSharesNetwork(t *testing.T) {
 	w, f := newFarm(t)
-	var down error
-	where := "10.89.9.10"
+	var down, dead error
+	where, asked := "10.89.9.10", ""
 	w.m = sandbox.New(sandbox.Options{Store: w.st, Config: w.cfg, Components: w.c, Logger: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }, Nodes: f,
 		FreeMemory: func() (uint64, bool) { return 0, true },
 		Path:       func(string) error { return down },
-		Where:      func(string, string) string { return where },
+		Dead:       func(string) error { return dead },
+		Where:      func(node, id string) string { asked = node + "/" + id; return where },
 		Image:      func(node, ref string) (string, error) { return "10.89.255.1:5100/" + ref, nil }})
 	w.routing(&routes{})
 	private := sandbox.SandboxCreate{Network: sandbox.NetPrivate}
@@ -932,15 +933,53 @@ func TestNodeSharesNetwork(t *testing.T) {
 	if rt := table(w.m, w.ctx); len(rt) != 1 || len(rt[0].Endpoints) != 1 || rt[0].Endpoints[0].Address != where+":3000" {
 		t.Fatalf("route: %+v", rt)
 	}
+	if asked != nd+"/"+sb.ID { // no other node may say where it is
+		t.Fatalf("its address was asked of %s", asked)
+	}
+	// port says what the owner is told about it, wherever they look.
+	port := func(state, text string) {
+		t.Helper()
+		got, err := w.m.Get(w.ctx, sb.ID)
+		must(t, err)
+		l, err := w.m.Ports(w.ctx, sb.ID)
+		must(t, err)
+		all, err := w.m.List(w.ctx, w.env.ID)
+		must(t, err)
+		i := slices.IndexFunc(all, func(x *sandbox.Sandbox) bool { return x.ID == sb.ID })
+		for _, p := range []sandbox.SandboxPort{got.Ports[0], l.Items[0], all[i].Ports[0]} {
+			if p.State != state || !strings.Contains(p.Message, text) || state == sandbox.PortReady && p.Message != "" {
+				t.Fatalf("%s %q, want %s %q", p.State, p.Message, state, text)
+			}
+		}
+	}
+	closed := func() { // the page, and still only for who may open the port
+		t.Helper()
+		if rt := table(w.m, w.ctx); len(rt) != 1 || len(rt[0].Endpoints) != 0 || !strings.Contains(rt[0].GetPages().GetDeployingHtml(), "out of reach") || rt[0].RulesJson == "" {
+			t.Fatalf("no way there: %+v", rt)
+		}
+	}
+	port(sandbox.PortReady, "")
+	down = &nodes.Problem{Status: 503, Code: "node_no_path", Title: "The server cannot reach berlin-1", Detail: "The path is still being set up"}
+	if rt := table(w.m, w.ctx); len(rt) != 1 || len(rt[0].Endpoints) != 1 { // a restarted server knows nothing yet, and what is open goes on
+		t.Fatalf("nobody can tell, and its route is gone: %+v", rt)
+	}
+	port(sandbox.PortReady, "")
+	dead = &nodes.Problem{Status: 503, Code: "node_no_path", Title: "The server cannot reach berlin-1", Detail: "Open UDP port 51871"}
+	closed()
+	port(sandbox.PortError, "Open UDP port 51871")
+	down, dead = nil, nil
+	if rt := table(w.m, w.ctx); len(rt) != 1 || len(rt[0].Endpoints) != 1 || rt[0].Pages != nil {
+		t.Fatalf("the path is back: %+v", rt)
+	}
+	port(sandbox.PortReady, "")
 	f.away = true // its agent is away for a moment: what the router reaches does not go through it
 	if rt := table(w.m, w.ctx); len(rt) != 1 {
 		t.Fatalf("the node is away for a moment, and its routes are gone: %+v", rt)
 	}
 	f.away, where = false, "" // started before there was a network between them
-	if rt := table(w.m, w.ctx); len(rt) != 0 {
-		t.Fatalf("a route to nowhere: %+v", rt)
-	}
-	if _, _, err := w.m.Expose(w.ctx, sb.ID, "usr_test", sandbox.PortExpose{Port: 3001}); code(err) != "no_path" || !strings.Contains(err.Error(), "Pause and resume") {
+	closed()
+	port(sandbox.PortError, "kild devbox <name> rebuild")
+	if _, _, err := w.m.Expose(w.ctx, sb.ID, "usr_test", sandbox.PortExpose{Port: 3001}); code(err) != "no_path" || !strings.Contains(err.Error(), "create a new sandbox") {
 		t.Fatalf("no address to send to: %v", err)
 	}
 	down = &nodes.Problem{Status: 503, Code: "node_no_path", Title: "The server cannot reach berlin-1"}

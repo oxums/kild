@@ -10,7 +10,7 @@ import { useState } from "react";
 import { envQuery, projectsQuery } from "@/api/queries";
 import { useAppContext } from "@/app/context";
 import { repoOf } from "@/coding/logic";
-import { pickNode, serverOnly } from "@/nodes/logic";
+import { pickNode } from "@/nodes/logic";
 import { NodePicker } from "@/nodes/NodePicker";
 import { useSandboxDefaults } from "@/sandboxes/queries";
 import { useRepoPicker } from "@/sources/RepoPicker";
@@ -67,7 +67,7 @@ export function CreateDevboxDialog({
 
   // Only while there is more than one machine (D350); unlike a sandbox it defaults to the server.
   const defaults = useSandboxDefaults(envId, open && !!envId).data;
-  const nodes = attach ? serverOnly(defaults?.nodes, "Attached dev boxes run on the server for now") : defaults?.nodes;
+  const nodes = defaults?.nodes;
   const node = pickNode(nodes, defaults?.node, "server", pickedNode);
 
   const repository = repoOf(repo);
@@ -205,7 +205,7 @@ export function CreateDevboxDialog({
             </Field>
           </div>
         </div>
-        <NodePicker nodes={nodes} value={node.value} onChange={setNode} hint="Shells, SSH, files, git and forwarded ports work on every node. The browser editor, Dockerfile builds and prebuilds need the server for now." />
+        <NodePicker nodes={nodes} value={node.value} onChange={setNode} hint="The machine it stays on. Prebuilds are saved on the server, so on another node its setup runs from the start." />
         <div className="grid grid-cols-3 gap-3">
           <Field label="CPU" htmlFor="k-devbox-cpu" error={fieldErr.cpu} hint="Cores.">
             <Input id="k-devbox-cpu" inputMode="decimal" className="tabular-nums" value={cpu} placeholder={limits ? String(limits.cpu) : "2"} onChange={(e) => setCpu(e.target.value)} />

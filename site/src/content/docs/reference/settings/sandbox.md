@@ -280,7 +280,7 @@ isolated: internet access under the project's egress policy, no route to the env
 
 **Node**
 
-Which machine new sandboxes run on, once more than one is added: auto (the ready one with the most free memory), server (the server's own), or a node's name. sandbox.backend, when set, wins. Dev boxes stay on the server unless a node is named, as their browser editor is reached over its network.
+Which machine new sandboxes run on, once more than one is added: auto (the ready one with the most free memory), server (the server's own), or a node's name. sandbox.backend, when set, wins. Dev boxes stay on the server unless a node is named, as their prebuilds are saved there.
 
 | | |
 |---|---|

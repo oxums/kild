@@ -44,7 +44,7 @@ Aliases: `new`
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
 | `--memory` | `string` | none | memory, e.g. 8GiB (default: hostRequirements.memory, else devbox.memory) |
 | `--name` | `string` | none | dev box name (default: the repository's name and branch) |
-| `--node` | `string` | none | machine it runs on, by name (default: the server's own; browser editor and ports need that one) |
+| `--node` | `string` | none | machine it runs on and stays on, by name (default: the server's own, where prebuilds are saved) |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
 | `--service` | `string` | none | with --attach: a service in the environment whose variables the dev box gets |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |

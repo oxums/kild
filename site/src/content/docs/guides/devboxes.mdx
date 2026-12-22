@@ -223,6 +223,23 @@ Every port in `forwardPorts`, and the editor's, is forwarded as a **private** po
 
 A port shows **not listening** until something in the dev box listens on it on `0.0.0.0`. A server bound to `127.0.0.1` cannot be reached: start it with `--host 0.0.0.0`.
 
+## On another node
+
+With [more than one machine](/guides/nodes/), pick where a dev box runs: the **Node** field in New dev box, or
+
+```sh
+kild devbox create acme/api --node berlin-1
+```
+
+It stays on that machine for life, with its files. The browser editor, forwarded ports, Dockerfile builds, shells, SSH and git work as they do on the server. Two things differ:
+
+- **No prebuilds.** They are saved on the server, so the setup runs from the start.
+- **It needs the network between the machines** for its editor, its ports and an image you build from a Dockerfile. Shells and SSH do not.
+
+When that network has no way to the node, the dev box keeps running. Each port shows what is wrong and the command that fixes it, on its page and in `kild devbox <name> show`, and the address answers a page that says the machine is out of reach. Both come back by themselves. `kild nodes mesh test server berlin-1` looks at the path at once.
+
+A Dockerfile is built on the server for the node's processor. If that is another one than the server's, the builder has to list it: add `linux/arm64` (or `linux/amd64`) to **Platforms** of the Dockerfile builder in **Settings › Components**. The machine that builds then needs QEMU. An `image` that exists for both needs none of this.
+
 ## Attach to an environment
 
 By default a dev box is isolated. **Attach** puts it on the environment's private network, so it reaches the services there by name, and **service** gives it a running service's variables (its deployment's):
@@ -264,7 +281,7 @@ When the owner leaves the project (or is removed), their dev boxes there stop at
 
 ## Architecture
 
-Dev boxes run on the server's own CPU architecture and are never emulated (gVisor runs native code only). An image without a build for it fails to start with that reason. Use a multi-architecture image (the `mcr.microsoft.com/devcontainers` images are), or build one for the server's architecture.
+Dev boxes run on the CPU architecture of their machine (the server's, or their [node's](#on-another-node)) and are never emulated (gVisor runs native code only). An image without a build for it fails to start with that reason. Use a multi-architecture image (the `mcr.microsoft.com/devcontainers` images are), or build one for that architecture.
 
 ## Troubleshooting
 
@@ -284,6 +301,9 @@ Dev boxes run on the server's own CPU architecture and are never emulated (gViso
 | **The image has no build for this server's architecture** | Use a multi-architecture image ([Architecture](#architecture)) |
 | **Attaching needs deploy rights** | Ask a project admin for deploy rights on the environment, or create the dev box without `--attach` |
 | **The editor is not ready** | Wait a moment; if it stays so, read `/tmp/kild-editor.log` in a terminal (`kild devbox <name> shell`) |
+| **The server cannot reach** a node **over the network between nodes** | Do what the message says; `kild nodes mesh` shows every path. The dev box keeps running, and its editor and ports come back by themselves |
+| **It started before its machine and the server shared a network** | `kild devbox <name> rebuild`; a stop and a start keep the old address |
+| **A dev box on a node has no editor** | It was set up before nodes had one: `kild devbox <name> rebuild` |
 | **Port not listening** | Bind the server to `0.0.0.0`, not `127.0.0.1` |
 | **The SSH gateway is not running** | `kild config set sshgw.enabled true` and `kild config set sshgw.listen :2222` |
 | **Dev box token not valid** (from git) | The dev box was rebuilt, deleted, or its owner left: `kild devbox <name> rebuild` |

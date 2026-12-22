@@ -265,6 +265,11 @@ func KildPage(kind, title, text, bodyHTML, foot, service, accent string) string 
 	return Fill(builtin(kind, e(title), e(text)+"</p>"+bodyHTML+"<p hidden>", e(foot), false), service, 0, "", accent)
 }
 
+// UnreachablePage is the page of a sandbox's exposed port while the router has no way to the machine it runs on (D371).
+func UnreachablePage(retry bool) string {
+	return builtin("offline", "Out of reach", "{{service}} runs on another machine, which Kild cannot reach right now. This page checks again by itself; its owner sees the reason and the fix in Kild, beside the port.", foot, retry)
+}
+
 // NotFoundPage is the page for a host no route claims. {{host}} is left for
 // the router (the request's host), like {{request_id}}.
 func NotFoundPage() string {

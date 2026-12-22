@@ -218,14 +218,18 @@ func (s *Service) ProjectPages(ctx context.Context, ops store.Ops, projectID str
 // OfflinePages are the pages of a paused sandbox's exposed port (D126): the
 // route keeps its host with no endpoints, and the router answers the
 // project's offline page, else Kild's, with Retry-After so the browser
-// checks again by itself. name fills {{service}}.
-func (s *Service) OfflinePages(ctx context.Context, projectID, envID, name string) *ingressv1.RoutePages {
+// checks again by itself. name fills {{service}}. cut: it runs, on a machine the
+// router cannot reach, so the project's page about a paused one does not fit.
+func (s *Service) OfflinePages(ctx context.Context, projectID, envID, name string, cut bool) *ingressv1.RoutePages {
 	c := s.Chain(ctx, projectID, envID)
 	p, err := s.ProjectPages(ctx, s.st, projectID)
 	if err != nil {
 		s.log.Warn("router: read project pages for an offline port", "project", projectID, "err", err)
 	}
 	p = p.Merge(router.BuiltinPages(SetAutoRetry.Get(s.cfg, c)))
+	if cut {
+		p.Offline = router.UnreachablePage(SetAutoRetry.Get(s.cfg, c))
+	}
 	retry := max(1, SetDeployingRetry.Get(s.cfg, c))
 	return &ingressv1.RoutePages{DeployingHtml: router.Fill(p.Offline, name, retry, "offline", SetPagesAccent.Get(s.cfg, c)),
 		RetryAfterSeconds: uint32(retry), AllClients: !SetBrowsersOnly.Get(s.cfg, c)}

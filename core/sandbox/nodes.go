@@ -34,7 +34,7 @@ const nodeBackend = "gvisor"
 
 var setNode = config.NewString("sandbox.node", NodeAuto,
 	config.Desc("Node", "Which machine new sandboxes run on, once more than one is added: auto (the ready one with the most free memory), server (the server's own), or a node's name. "+
-		"sandbox.backend, when set, wins. Dev boxes stay on the server unless a node is named, as their browser editor is reached over its network."), scopes)
+		"sandbox.backend, when set, wins. Dev boxes stay on the server unless a node is named, as their prebuilds are saved there."), scopes)
 
 // Nodes are the machines that joined this Kild (*nodes.Service).
 type Nodes interface {

@@ -17,7 +17,7 @@ Without a second machine nothing changes: no port is open, and no node picker ap
 |---|---|
 | Sandboxes, with commands, files, terminals, exposed ports, pause, resume and snapshots, also on an environment's private network | Services, databases, crons, functions |
 | Coding tasks | Sandboxes of a project whose traffic leaves through Tailscale (`e/ts`) |
-| Dev boxes, with shells, SSH, files and git | A dev box's browser editor, Dockerfile builds and prebuilds |
+| Dev boxes, with the browser editor, forwarded ports, shells, SSH, files, git and Dockerfile builds | Dev box prebuilds |
 
 If you ask for something from the right column on a node, Kild refuses and says what to use instead.
 
@@ -92,7 +92,7 @@ By default Kild picks the ready machine with the most free memory. You can choos
 - **For one sandbox:** the **Node** field in New sandbox, or `kild sandbox create --node berlin-1`. `server` is the server's own machine, `auto` lets Kild pick.
 - **For a workspace, a project or an environment:** the setting `sandbox.node`.
 
-Dev boxes stay on the server unless you name a node (`kild devbox create acme/api --node berlin-1`), because the browser editor works only there for now.
+Dev boxes stay on the server unless you name a node (`kild devbox create acme/api --node berlin-1`), because prebuilds are saved there: on another node a dev box is set up from the start.
 
 ## Stop new work, move work away
 

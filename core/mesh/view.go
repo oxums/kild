@@ -407,6 +407,33 @@ func (s *Service) Reaches(node string) error {
 	return nil
 }
 
+// Dead is what Reaches says, but only when the way to a node is known to be
+// broken: nil while nobody can tell, such as right after a restart of the
+// server. When the node's agent is away the server's own end decides: a node
+// whose kernel still answers goes on, one that is off or cut off does not.
+func (s *Service) Dead(node string) error {
+	err := s.Reaches(node)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m := s.live[node]
+	if err == nil || !s.ready || m == nil {
+		return nil
+	}
+	p, now, dead := pairOf(nodes.ServerID, node), s.o.Now(), s.dur(setDeadAfter)
+	x := s.pathOf(p)
+	if m.Connected {
+		if s.view(p, x, now).State != Down {
+			return nil
+		}
+		return err
+	}
+	if see := s.sight(nodes.ServerID, node); !see.known || see.alive(dead) || !see.heard && now.Sub(x.first) < dead {
+		return nil
+	}
+	return problem(503, "node_no_path", "The server cannot reach "+m.Name+" over the network between nodes",
+		fmt.Sprintf("%s has not answered for %s and its agent is not connected, so it is switched off or has no network. Start it, or check its network, then look again: kild nodes mesh test server %s", m.Name, dead, m.Name))
+}
+
 // Where is a workload's address on a node, "" when it has none the server can
 // send to: it is off, or was attached before the machines shared a network.
 // Right after a restart of the server that is known already, and the kernel still has the way there.

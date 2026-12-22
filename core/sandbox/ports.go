@@ -17,6 +17,7 @@ package sandbox
 // (core/router), so every router runs it.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -114,8 +115,9 @@ type Routing struct {
 	// and the base its names go under, or a *Problem saying why it can't
 	// make names (D126). nil: the router, under ui.forms.domains.base.
 	Publish func(ctx context.Context, env Env, via string) (string, string, error)
-	// Offline is the pages a paused sandbox's port shows (D126); nil: none.
-	Offline func(ctx context.Context, env Env, name string) *ingressv1.RoutePages
+	// Offline is the pages a paused sandbox's port shows (D126), or with cut one
+	// that runs on a machine the router cannot reach (D371); nil: none.
+	Offline func(ctx context.Context, env Env, name string, cut bool) *ingressv1.RoutePages
 }
 
 // UseRouting wires the routers in (before Start).
@@ -141,12 +143,47 @@ func (r *record) refreshPorts() {
 	}
 }
 
+// refreshPorts sets each port's state from the sandbox's, and from whether the router can get to its machine.
+func (m *Manager) refreshPorts(rec *record) {
+	rec.refreshPorts()
+	if len(rec.Ports) == 0 {
+		return
+	}
+	if err := m.cut(rec); err != nil {
+		for i := range rec.Ports {
+			rec.Ports[i].State, rec.Ports[i].Message = PortError, err.Error()
+		}
+	}
+}
+
+// cut is why the router cannot reach a running sandbox on a node, nil when it can or nobody can tell.
+func (m *Manager) cut(rec *record) error {
+	node := nodeOf(rec.Backend)
+	if node == "" || rec.State != StateRunning || rec.Network == NetNone {
+		return nil
+	}
+	if m.o.Dead != nil {
+		if err := m.o.Dead(node); err != nil {
+			return err
+		}
+	}
+	if m.o.Where != nil && m.o.Where(node, rec.ID) != "" {
+		return nil
+	}
+	if err := m.path(node); err != nil {
+		return err
+	}
+	return problem(409, "no_path", "The router cannot reach this sandbox",
+		"It started before its machine and the server shared a network, so it has an address only that machine knows. It keeps that address when it is paused and resumed. Rebuild it when it is a dev box (kild devbox <name> rebuild), or create a new sandbox.")
+}
+
 // Ports lists a sandbox's exposed ports with its access token.
 func (m *Manager) Ports(ctx context.Context, id string) (*SandboxPortList, error) {
 	rec, err := m.load(ctx, m.st, id)
 	if err != nil {
 		return nil, err
 	}
+	m.refreshPorts(rec)
 	return m.portList(rec), nil
 }
 
@@ -175,12 +212,12 @@ func (m *Manager) Expose(ctx context.Context, id, actor string, req PortExpose) 
 	if mx := setPortsMax.Get(m.cfg, chain); i < 0 && len(rec.Ports) >= mx {
 		return nil, nil, problem(409, "limit", "Too many exposed ports", fmt.Sprintf("This sandbox exposes %d ports, the most sandbox.ports.max_per_sandbox allows. Remove one, or raise the setting.", len(rec.Ports)))
 	}
-	switch node := nodeOf(rec.Backend); {
-	case node != "" && m.path(node) != nil:
-		return nil, nil, m.path(node)
-	case node != "" && rec.State == StateRunning && rec.Network != NetNone && m.o.Where(node, rec.ID) == "":
-		return nil, nil, problem(409, "no_path", "The router cannot reach this sandbox",
-			"It started before its machine and the server shared a network, so it has an address only that machine knows. Pause and resume it, or create a new one, then expose the port.")
+	if node := nodeOf(rec.Backend); node != "" {
+		if err := cmp.Or(m.path(node), m.cut(rec)); err != nil {
+			return nil, nil, err
+		}
+	}
+	switch {
 	case rec.Network == NetNone:
 		return nil, nil, problem(409, "no_network", "This sandbox has no network",
 			"It was created with network none (loopback only), so nothing outside can reach its ports. Create a sandbox with network isolated or private.")
@@ -381,8 +418,9 @@ func validHost(h string) bool {
 // service's. One query, and one ListAttachments per network instance.
 // A paused sandbox's ports keep their routes with no endpoints (D126): the
 // router answers the Offline page, and Cloudflare and Tailscale keep
-// publishing the name, so the URL never stops resolving. Hosts under an
-// exposure's base are handed to it afterwards (deploy claimRoutes).
+// publishing the name, so the URL never stops resolving. So do those of one on
+// a node the router has no way to (D371). Hosts under an exposure's base are
+// handed to it afterwards (deploy claimRoutes).
 func (m *Manager) AddRoutes(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot) {
 	recs, err := all[record](ctx, m.st, KindSandbox, nil)
 	if err != nil {
@@ -403,13 +441,10 @@ func (m *Manager) AddRoutes(ctx context.Context, tables map[string]*ingressv1.Ro
 		if rec.State != StateRunning && !paused || len(rec.Ports) == 0 || rec.NetInstance == "" && !paused {
 			continue
 		}
-		ip := ""
+		ip, cut := "", false
 		if node := nodeOf(rec.NetInstance); node != "" && !paused { // known here, so a node that is away for a moment keeps its routes
-			if m.o.Where != nil {
+			if cut = m.cut(rec) != nil; !cut {
 				ip = m.o.Where(node, rec.ID)
-			}
-			if ip == "" {
-				continue
 			}
 		} else if !paused {
 			if _, ok := addrs[rec.NetInstance]; !ok {
@@ -420,12 +455,12 @@ func (m *Manager) AddRoutes(ctx context.Context, tables map[string]*ingressv1.Ro
 			}
 		}
 		var pages *ingressv1.RoutePages
-		if paused && m.o.Routing.Offline != nil {
+		if (paused || cut) && m.o.Routing.Offline != nil {
 			name := rec.Name
 			if name == "" {
 				name = rec.ID
 			}
-			pages = m.o.Routing.Offline(ctx, rec.env(), name)
+			pages = m.o.Routing.Offline(ctx, rec.env(), name, cut)
 		}
 		cookieAge := setPortsCookieAge.Get(m.cfg, rec.env().chain())
 		for _, p := range rec.Ports {
@@ -443,7 +478,7 @@ func (m *Manager) AddRoutes(ctx context.Context, tables map[string]*ingressv1.Ro
 				continue
 			}
 			route := &ingressv1.HttpRoute{Id: rec.ID + ":" + strconv.Itoa(p.Port), Hosts: hosts, ResourceId: rec.ID, Websockets: true, DnsTarget: p.Host, Pages: pages}
-			if !paused {
+			if ip != "" {
 				route.Endpoints = []*ingressv1.Endpoint{{Address: net.JoinHostPort(ip, strconv.Itoa(p.Port)), State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, Weight: 1, Replica: "0"}}
 			}
 			if !p.Public {

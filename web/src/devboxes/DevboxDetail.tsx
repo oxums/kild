@@ -12,6 +12,7 @@ import { bytes, cores } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { copy } from "@/sandboxes/actions";
+import { BackendMessage } from "@/sandboxes/BackendMessage";
 import { SandboxTerminal } from "@/sandboxes/SandboxTerminal";
 import { useSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
@@ -28,7 +29,7 @@ import { fixedByToken, pushBanner } from "./gitcreds";
 import { devboxMenu, openEditor, rebuildDevbox, startDevbox, stopDevbox, type Me } from "./actions";
 import type { Pane } from "./DevboxesPage";
 import { IdleLine, StateMark } from "./parts";
-import { busy, can, portHint, portStateText, stateLabel, stateTone, stepLabel, type PortState } from "./logic";
+import { busy, can, cutOff, portHint, portStateText, stateLabel, stateTone, stepLabel, type PortState } from "./logic";
 import { useDevbox } from "./queries";
 
 const swallow = () => {};
@@ -113,7 +114,7 @@ export function DevboxDetail({ b: listed, me, pane, onPane, onGone, onGit }: { b
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
           <Log lines={q.data?.log} fetching={q.isFetching} error={q.error} onRetry={() => void q.refetch()} />
-          <Ports ports={b.ports ?? []} owner={b.ownerId === me.id} running={b.state === "running"} node={b.nodeName} />
+          <Ports ports={b.ports ?? []} owner={b.ownerId === me.id} running={b.state === "running"} />
           <Container config={b.config} folder={b.folder} image={b.image} />
         </div>
       )}
@@ -143,6 +144,7 @@ function Banner({ tone, icon: Icon, children, action }: { tone: "warning" | "dan
 
 function Banners({ b, me, failed, retry, git, onGit }: { b: Devbox; me: Me; failed: boolean; retry: string | false; git?: DevboxGitPush; onGit(host?: string): void }) {
   const push = pushBanner(git?.state);
+  const cut = cutOff(b);
   return (
     <AnimatePresence initial={false}>
       {push && git && (
@@ -169,6 +171,11 @@ function Banners({ b, me, failed, retry, git, onGit }: { b: Devbox; me: Me; fail
       {b.notice && (
         <Banner key="notice" tone="info" icon={Info}>
           {b.notice}
+        </Banner>
+      )}
+      {cut && (
+        <Banner key="cut" tone="warning" icon={Plug}>
+          <BackendMessage lead={`Its ports cannot all be reached. It keeps running on ${b.nodeName}, and shells and SSH work.`} text={cut} />
         </Banner>
       )}
       {failed && (
@@ -251,12 +258,12 @@ function Log({ lines, fetching, error, onRetry }: { lines?: string[]; fetching: 
 
 const portTone: Record<PortState, string> = { ready: "text-live", provisioning: "text-building", paused: "text-paused", error: "text-crashed", not_listening: "text-warning" };
 
-function Ports({ ports, owner, running, node }: { ports: DevboxPort[]; owner: boolean; running: boolean; node?: string }) {
+function Ports({ ports, owner, running }: { ports: DevboxPort[]; owner: boolean; running: boolean }) {
   const spring = useSpring("snappy");
   return (
     <Section icon={Plug} title="Ports">
       {!ports.length ? (
-        <p className="text-[13px] text-fg-subtle">{running ? `None forwarded${node ? ` from node ${node}` : ""}. Add forwardPorts to its devcontainer.json and Rebuild.` : "Its ports appear once it runs."}</p>
+        <p className="text-[13px] text-fg-subtle">{running ? "None forwarded. Add forwardPorts to its devcontainer.json and Rebuild." : "Its ports appear once it runs."}</p>
       ) : (
         <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-md bg-surface-2 shadow-[inset_0_0_0_1px_var(--color-line)]">
           <AnimatePresence initial={false}>
@@ -274,11 +281,11 @@ function Ports({ ports, owner, running, node }: { ports: DevboxPort[]; owner: bo
                 </Tip>
                 <IconButton label={p.url ? "Copy URL" : "No URL yet"} size="icon-sm" variant="ghost" icon={Copy} disabled={!p.url} onClick={() => { if (p.url) copy(p.url, "URL"); }} />
                 <IconButton
-                  label={!owner ? "Only its owner opens it" : !p.openUrl ? "Not ready yet" : `Open port ${p.port} in a new tab`}
+                  label={!owner ? "Only its owner opens it" : p.state === "error" ? "It cannot be reached now" : !p.openUrl ? "Not ready yet" : `Open port ${p.port} in a new tab`}
                   size="icon-sm"
                   variant="ghost"
                   icon={ExternalLink}
-                  disabled={!owner || !p.openUrl}
+                  disabled={!owner || !p.openUrl || p.state === "error"}
                   onClick={() => void window.open(p.openUrl, "_blank", "noopener")}
                 />
               </motion.li>

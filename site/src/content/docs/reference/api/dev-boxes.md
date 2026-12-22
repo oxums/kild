@@ -425,7 +425,7 @@ Makes its volume (the environment's volume driver, mounted at /workspaces), star
 | `environmentId` | `string` |  | Environment its sandbox runs in. Default: the project's first environment. |
 | `memoryBytes` | `integer (int64)` |  | Default: hostRequirements.memory, else devbox.memory. |
 | `name` | `string` |  | Default: the repository's name and branch. |
-| `node` | `string` |  | The node it runs on, by name or id. Default: the node sandbox.node names, else the server's own machine. On another node the browser editor and forwarded ports are not available yet; shells, SSH, files and git are. |
+| `node` | `string` |  | The node it runs on, by name or id. Default: the node sandbox.node names, else the server's own machine. A dev box stays on its node, and is set up there from scratch: prebuilds are saved on the server's machine. |
 | `repository` | `string` | yes | owner/name of the repository. |
 | `service` | `string` |  | With attach: a service whose variables the dev box gets (its running deployment's). |
 | `source` | `string` |  | Source provider instance (g/*). Default: the default one. |

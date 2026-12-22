@@ -5337,7 +5337,7 @@ export type DevboxCreate = {
      */
     name?: string;
     /**
-     * The node it runs on, by name or id. Default: the node sandbox.node names, else the server's own machine. On another node the browser editor and forwarded ports are not available yet; shells, SSH, files and git are.
+     * The node it runs on, by name or id. Default: the node sandbox.node names, else the server's own machine. A dev box stays on its node, and is set up there from scratch: prebuilds are saved on the server's machine.
      */
     node?: string;
     /**

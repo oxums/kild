@@ -16,7 +16,7 @@ export interface BoxLike {
   idleReason?: string;
   /** The other machine it is on (D350); absent: the server's. */
   nodeName?: string;
-  ports?: { editor?: boolean; openUrl?: string; url?: string; state: PortState }[];
+  ports?: { editor?: boolean; openUrl?: string; url?: string; state: PortState; message?: string }[];
 }
 
 export const stateLabel: Record<DevboxState, string> = {
@@ -102,7 +102,7 @@ export function can(b: BoxLike, me: { id: string; manager: boolean }): Record<Ac
   const editor = b.ports?.find((p) => p.editor);
   const notRunning = busy(b.state) ? "Wait until it is running" : "Start it first";
   return {
-    open: !owner ? notOwner : !running ? notRunning : !editor ? (b.nodeName ? `No browser editor on node ${b.nodeName} for now: use SSH or the shell` : "Its editor has no port yet") : !editor.url ? "Its editor's address is not ready yet" : false,
+    open: !owner ? notOwner : !running ? notRunning : !editor ? "Its editor has no port yet. If it stays so, Rebuild it" : editor.state === "error" ? editor.message || "The router cannot serve its editor" : !editor.url ? "Its editor's address is not ready yet" : false,
     shell: !owner ? notOwner : !running ? notRunning : !b.sandboxId ? "It has no sandbox yet" : false,
     ssh: !owner ? notOwner : !b.sandboxId ? "It has no sandbox yet" : false,
     start: !owner ? "Only its owner starts it" : b.state === "stopped" ? false : b.state === "failed" || b.state === "setup_failed" ? "Rebuild it instead" : "It is not stopped",
@@ -199,6 +199,9 @@ export function portHint(state: PortState, port: number): string {
   }
   return "Private: only you reach it, with your session's token.";
 }
+
+/** Why the ports of a running dev box on another machine are out of reach, once for all of them; undefined: they are not. */
+export const cutOff = (b: BoxLike) => (b.state === "running" && b.nodeName ? b.ports?.find((p) => p.state === "error" && p.message)?.message : undefined);
 
 const GiB = 1024 ** 3;
 export const toGiB = (bytes: number) => Math.round((bytes / GiB) * 10) / 10;

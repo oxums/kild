@@ -389,13 +389,10 @@ func (x *devRun) image() error {
 		if x.d.Build == nil {
 			return errors.New("build.dockerfile needs a builder, and this server has none: add one in Settings → Components (kind b), or use image instead")
 		}
-		if r.Node != "" {
-			return errors.New("build.dockerfile makes an image in the server's own registry, which node " + r.NodeName + " cannot reach until nodes share a network: use image in devcontainer.json, or create the dev box on the server")
-		}
 		if err := x.step(DevSettingUp, "build", "Building "+dc.Dockerfile+"."); err != nil {
 			return err
 		}
-		img, err := x.d.Build(x.ctx, DevBuild{Env: x.env.sandbox(), Repository: r.Repository, Branch: r.Branch, Dockerfile: dc.Dockerfile, Context: dc.Context,
+		img, err := x.d.Build(x.ctx, DevBuild{Env: x.env.sandbox(), Node: r.Node, Repository: r.Repository, Branch: r.Branch, Dockerfile: dc.Dockerfile, Context: dc.Context,
 			Args: dc.BuildArgs, Tag: r.ID, Log: func(l string) { x.output("", []byte(l)) }})
 		if err != nil {
 			return fmt.Errorf("building %s failed: %w", dc.Dockerfile, err)
@@ -545,10 +542,6 @@ func (x *devRun) editor() {
 	if !SetDevIDE.Get(x.d.Config, chain) {
 		return
 	}
-	if r.Node != "" {
-		x.logf("Note: no browser editor: the router cannot reach node %s until nodes share a network. Shells and SSH work, so a desktop editor over SSH does too.", r.NodeName)
-		return
-	}
 	var ext []string
 	if r.Config != nil {
 		ext = r.Config.Extensions
@@ -566,7 +559,7 @@ func (x *devRun) ports() {
 	r := x.r
 	chain := x.env.chain()
 	var want []DevboxPort
-	if SetDevIDE.Get(x.d.Config, chain) && r.Node == "" {
+	if SetDevIDE.Get(x.d.Config, chain) {
 		want = append(want, DevboxPort{Port: SetDevIDEPort.Get(x.d.Config, chain), Label: "Editor", Editor: true})
 	}
 	if r.Config != nil {
@@ -576,17 +569,33 @@ func (x *devRun) ports() {
 			}
 		}
 	}
+	r.Ports = want
+	x.d.forward(x.ctx, r)
+	for _, p := range r.Ports {
+		if p.URL == "" {
+			x.logf("Note: port %d is not forwarded yet, and Kild tries again every devbox.idle.probe_interval. %s", p.Port, p.Message)
+		}
+	}
+}
+
+// forward gives the ports that have no address yet one, all private. It
+// reports whether anything about them changed.
+func (d *Devboxes) forward(ctx context.Context, r *devRecord) (changed bool) {
 	private := false
-	for i := range want {
-		p, _, err := x.d.Boxes.Expose(x.ctx, r.SandboxID, r.OwnerID, sandbox.PortExpose{Port: want[i].Port, Public: &private})
-		if err != nil {
-			want[i].State, want[i].Message = sandbox.PortError, err.Error()
-			x.logf("Note: port %d is not forwarded: %v", want[i].Port, err)
+	for i := range r.Ports {
+		w := &r.Ports[i]
+		if w.URL != "" {
 			continue
 		}
-		want[i].URL, want[i].State, want[i].Message = p.URL, p.State, p.Message
+		was := *w
+		if p, _, err := d.Boxes.Expose(ctx, r.SandboxID, r.OwnerID, sandbox.PortExpose{Port: w.Port, Public: &private}); err != nil {
+			w.State, w.Message = sandbox.PortError, err.Error()
+		} else {
+			w.URL, w.State, w.Message = p.URL, p.State, p.Message
+		}
+		changed = changed || *w != was
 	}
-	r.Ports = want
+	return changed
 }
 
 func slicesContainsPort(ps []DevboxPort, port int) bool {
@@ -626,6 +635,7 @@ func (d *Devboxes) resume(ctx context.Context, env DevEnv, id string, gen int64)
 		return
 	}
 	if why == "" {
+		d.forward(ctx, r)
 		now := d.Now().UTC()
 		r.State, r.Step, r.Message, r.StartedAt, r.StoppedAt = DevRunning, "", "", &now, nil
 		if err := x.save(); err != nil && !errors.Is(err, errStale) {

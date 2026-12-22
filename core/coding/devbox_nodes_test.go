@@ -85,14 +85,9 @@ func TestDevboxOnNode(t *testing.T) {
 	if len(volumes()) == v {
 		t.Fatal("it has no volume")
 	}
-	// The router cannot reach the node: no editor, and the log says so.
-	for _, p := range b.Ports {
-		if p.Editor {
-			t.Fatalf("an editor port on a node: %+v", b.Ports)
-		}
-	}
-	if _, log, _ := w.d.Get(w.ctx, b.ID); !strings.Contains(strings.Join(log, "\n"), "no browser editor") {
-		t.Fatalf("log: %s", log)
+	// Its editor runs and has an address, as on the server (D371).
+	if len(b.Ports) != 1 || !b.Ports[0].Editor || b.Ports[0].URL == "" || len(here.Ports) != 1 || b.Ports[0].Port != here.Ports[0].Port {
+		t.Fatalf("ports on a node: %+v, on the server: %+v", b.Ports, here.Ports)
 	}
 	if on, err := w.d.OnNodes(w.ctx); err != nil || len(on) != 1 || on[0].ID != b.ID {
 		t.Fatalf("OnNodes: %+v %v", on, err)
@@ -136,19 +131,142 @@ func TestDevboxOnNode(t *testing.T) {
 	}
 }
 
-// A node cannot pull from the server's own registry yet, so a Dockerfile is refused with the way out.
+// A Dockerfile is built for the node that runs it, and what is built starts
+// there. When the node could not get the image the setup fails with that reason
+// and keeps the sandbox it has.
 func TestDevboxDockerfileOnNode(t *testing.T) {
 	w := newDevWorld(t)
 	var down error
 	w.nodes(&down)
 	w.config("web", `{"build": {"dockerfile": "Dockerfile"}}`)
-	built := false
-	w.d.Build = func(context.Context, DevBuild) (string, error) { built = true; return "registry/x", nil }
-	b := w.create("usr_a", DevboxCreate{Node: "berlin"})
-	b = w.wait(b.ID, DevSetupFailed, DevRunning)
-	if built || b.State != DevSetupFailed || !strings.Contains(b.Message, "berlin") || !strings.Contains(b.Message, "use image") {
-		t.Fatalf("built %v: %+v", built, b)
+	var asked []string
+	var refuse error
+	w.d.Build = func(_ context.Context, b DevBuild) (string, error) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		asked = append(asked, b.Node)
+		return "registry/x@sha256:1", refuse
 	}
+	b := w.wait(w.create("usr_a", DevboxCreate{Node: "berlin"}).ID, DevSetupFailed, DevRunning)
+	last := w.boxes.creates[len(w.boxes.creates)-1]
+	if b.State != DevRunning || fmt.Sprint(asked) != "[nd_1]" || last.Image != "registry/x@sha256:1" || last.Node != "nd_1" {
+		t.Fatalf("asked for %v, started %q on %q: %+v", asked, last.Image, last.Node, b)
+	}
+	if here := w.wait(w.create("usr_a", DevboxCreate{}).ID, DevRunning); here.Node != "" || asked[1] != "" {
+		t.Fatalf("on the server it asked for %q", asked[1])
+	}
+
+	w.mu.Lock()
+	refuse = errors.New("the server cannot reach berlin. Test it with: kild nodes mesh test server berlin")
+	w.mu.Unlock()
+	n := len(w.boxes.creates)
+	_, err := w.d.Rebuild(w.ctx, w.env, b.ID)
+	must(t, err)
+	b = w.wait(b.ID, DevSetupFailed, DevRunning)
+	if b.State != DevSetupFailed || !strings.Contains(b.Message, "kild nodes mesh test server berlin") || len(w.boxes.creates) > n+1 {
+		t.Fatalf("without a way to the node: %+v", b)
+	}
+
+	// It runs an image of the server's registry. While the node cannot pull that,
+	// a rebuild is refused with nothing changed; when the way goes between the two
+	// looks, the setup fails and the sandbox stays.
+	w.mu.Lock()
+	refuse = nil
+	w.mu.Unlock()
+	_, err = w.d.Rebuild(w.ctx, w.env, b.ID)
+	must(t, err)
+	b = w.wait(b.ID, DevSetupFailed, DevRunning)
+	if b.State != DevRunning {
+		t.Fatalf("the way is back: %+v", b)
+	}
+	var looks, passes int
+	w.d.NodeImage = func(node, image string) (string, error) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if node != "nd_1" || image != "registry/x@sha256:1" {
+			t.Errorf("asked for %q on %q", image, node)
+		}
+		if looks++; looks <= passes {
+			return image, nil
+		}
+		return "", errors.New("the node cannot pull it. Test it with: kild nodes mesh test server berlin")
+	}
+	creates, deleted := len(w.boxes.creates), len(w.boxes.deleted)
+	for passes = range 2 {
+		looks = 0
+		_, err = w.d.Rebuild(w.ctx, w.env, b.ID)
+		got := w.wait(b.ID, DevSetupFailed, DevRunning)
+		if (err != nil) != (passes == 0) || (got.State == DevRunning) != (passes == 0) || passes == 1 && !strings.Contains(got.Message, "kild nodes mesh test server berlin") {
+			t.Fatalf("the node cannot pull its image, after %d looks: %v, %+v", passes, err, got)
+		}
+		if got.SandboxID != b.SandboxID || len(w.boxes.creates) != creates || len(w.boxes.deleted) != deleted {
+			t.Fatalf("its sandbox went, and no other could start: %+v", got)
+		}
+	}
+}
+
+// Ports that cannot be forwarded cost nothing but the ports: the dev box runs,
+// says why, and they get their addresses at the next look once the way is back,
+// or with the next Start.
+func TestPortsComeBackByThemselves(t *testing.T) {
+	w := newDevWorld(t)
+	var down error
+	w.nodes(&down)
+	l := w.lossy()
+	w.config("web", `{"image": "img", "forwardPorts": [3000]}`)
+	cut := problem(503, "node_no_path", "The server cannot reach berlin over the network between nodes", "Test it with: kild nodes mesh test server berlin")
+	l.now(func() { l.expose = cut })
+	b := w.wait(w.create("usr_a", DevboxCreate{Node: "berlin"}).ID, DevRunning)
+	closed := func(b *Devbox) {
+		t.Helper()
+		if len(b.Ports) != 2 {
+			t.Fatalf("ports: %+v", b.Ports)
+		}
+		for _, p := range b.Ports {
+			if p.URL != "" || p.State != sandbox.PortError || !strings.Contains(p.Message, "kild nodes mesh test server berlin") {
+				t.Fatalf("a port without a way there: %+v", p)
+			}
+		}
+	}
+	open := func() {
+		t.Helper()
+		got, _, err := w.d.Get(w.ctx, b.ID)
+		must(t, err)
+		for _, p := range got.Ports {
+			if p.URL == "" || p.State == sandbox.PortError || p.Message != "" && p.State != PortNotListening {
+				t.Fatalf("the way is back, and port %d is %+v", p.Port, p)
+			}
+		}
+	}
+	closed(b)
+	if _, log, _ := w.d.Get(w.ctx, b.ID); !strings.Contains(strings.Join(log, "\n"), "port 3000 is not forwarded yet") {
+		t.Fatalf("log: %s", log)
+	}
+	r, err := w.d.load(w.ctx, w.st, b.ID)
+	must(t, err)
+	w.d.Probe(w.ctx) // still cut: nothing to say that was not said
+	w.d.wg.Wait()
+	again, err := w.d.load(w.ctx, w.st, b.ID)
+	must(t, err)
+	if closed(&again.Devbox); !again.UpdatedAt.Equal(r.UpdatedAt) {
+		t.Fatal("the same failure was saved again")
+	}
+	l.now(func() { l.expose = nil })
+	w.d.Probe(w.ctx)
+	w.d.wg.Wait()
+	open()
+
+	// The same with a stop and a start.
+	l.now(func() { l.expose = cut })
+	b = w.wait(w.create("usr_a", DevboxCreate{Node: "berlin", Name: "two"}).ID, DevRunning)
+	closed(b)
+	_, err = w.d.Stop(w.ctx, w.env, b.ID)
+	must(t, err)
+	l.now(func() { l.expose = nil })
+	_, err = w.d.Start(w.ctx, w.env, b.ID)
+	must(t, err)
+	b = w.wait(b.ID, DevRunning)
+	open()
 }
 
 func (f *fakeBoxes) Forget(ctx context.Context, id string) (string, error) {
@@ -163,6 +281,7 @@ type lossy struct {
 	*fakeBoxes
 	pause, resume func(sb *sandbox.Sandbox) error
 	get, del, vol error
+	expose        error
 	gone          string // a removed node
 }
 
@@ -188,6 +307,16 @@ func (l *lossy) Get(ctx context.Context, id string) (*sandbox.Sandbox, error) {
 		return nil, err
 	}
 	return l.fakeBoxes.Get(ctx, id)
+}
+
+func (l *lossy) Expose(ctx context.Context, id, actor string, req sandbox.PortExpose) (*sandbox.SandboxPort, *sandbox.SandboxPortList, error) {
+	l.mu.Lock()
+	err := l.expose
+	l.mu.Unlock()
+	if err != nil {
+		return nil, nil, err
+	}
+	return l.fakeBoxes.Expose(ctx, id, actor, req)
 }
 
 func (l *lossy) Pause(ctx context.Context, id string) (*sandbox.Sandbox, error) {

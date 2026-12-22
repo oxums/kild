@@ -7,7 +7,7 @@ package coding
 // port, busy CPU), their stored state follows a sandbox the idle timer
 // paused, and owners who left the project lose their dev boxes (stopped at
 // once, deleted after devbox.member_grace). The same pass finishes stops that
-// got no clear answer. Shells and SSH sessions already freeze the sandbox timer
+// got no clear answer, and forwards ports that could not be before. Shells and SSH sessions already freeze the sandbox timer
 // (D151), so they need no probe.
 
 import (
@@ -122,6 +122,9 @@ func (d *Devboxes) Probe(ctx context.Context) {
 		}
 		if d.member(ctx, r, env, allowed) {
 			d.activity(ctx, r, env)
+		}
+		if r.unforwarded() {
+			d.wg.Go(func() { d.forwardAgain(ctx, r.ID) })
 		}
 		if r.State == DevStopping {
 			d.wg.Go(func() { d.stopAgain(ctx, r.ID, env) }) // saving one can take long, and must not hold up the others

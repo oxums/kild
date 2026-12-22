@@ -16,6 +16,8 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,6 +34,7 @@ import (
 	"github.com/lu2000luk/kild/core/sandbox"
 	"github.com/lu2000luk/kild/core/store"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
 	"github.com/lu2000luk/kild/gen/kild/volume/v1/volumev1connect"
 )
 
@@ -129,6 +132,8 @@ func (s *Server) initDevboxes() {
 		Build:   s.devboxBuild,
 		NodeFor: s.sbx().NodeFor,
 		NodeUse: s.sbx().NodeUse,
+
+		NodeImage: s.nodeImage,
 	})
 	if s.builds != nil && s.builds.trigger != nil {
 		s.builds.trigger.OnPush(s.devbx.OnPush) // prebuilds on push (D212)
@@ -184,6 +189,11 @@ func (s *Server) devboxBuild(ctx context.Context, b coding.DevBuild) (string, er
 	}
 	req := &builderv1.BuildRequest{BuildId: "devbox-" + b.Tag + "-" + domain.NewID("b"), Source: src, BuildArgs: b.Args,
 		ImageRef: strings.ToLower(fmt.Sprintf("%s/%s/devbox:%s", repo, b.Env.ProjectID, b.Tag))}
+	if b.Node != "" {
+		if req.Platforms, err = s.devboxPlatform(ctx, bc, id, b.Node, req.ImageRef); err != nil {
+			return "", err
+		}
+	}
 	stream, err := bc.Build(ctx, connect.NewRequest(req))
 	if err != nil {
 		return "", err
@@ -217,6 +227,33 @@ func (s *Server) devboxBuild(ctx context.Context, b coding.DevBuild) (string, er
 		img += "@" + result.Digest
 	}
 	return img, nil
+}
+
+// devboxPlatform is what to build an image for that a node runs, nil when that
+// is what the builder makes anyway. It fails before minutes go into a build the
+// node could not get or run.
+func (s *Server) devboxPlatform(ctx context.Context, bc builderv1connect.BuilderServiceClient, builder, node, ref string) ([]string, error) {
+	n, err := s.nodes.Usable(node)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.nodeImage(node, ref); err != nil {
+		return nil, fmt.Errorf("it was not started, as node %s could not get the image: %w", n.Name, err)
+	}
+	if n.Arch == "" || n.Arch == runtime.GOARCH {
+		return nil, nil
+	}
+	want := "linux/" + n.Arch
+	res, err := bc.GetCapabilities(ctx, connect.NewRequest(&builderv1.GetCapabilitiesRequest{}))
+	if err != nil {
+		return nil, fmt.Errorf("asking the builder %s whether it builds for %s: %w", builder, want, err)
+	}
+	if ok := res.Msg.GetCapabilities().GetPlatforms(); !slices.Contains(ok, want) {
+		return nil, fmt.Errorf("node %s has an %s processor, and the builder %s builds for %s only. Use image in devcontainer.json with an image that has %s, "+
+			"create the dev box on a machine with another processor, or add %s to the builder's platforms in Settings, Components (it then needs QEMU on the machine it builds on)",
+			n.Name, n.Arch, builder, strings.Join(ok, ", "), want, want)
+	}
+	return []string{want}, nil
 }
 
 func devEnv(e *domain.Environment, pr *domain.Project) coding.DevEnv {

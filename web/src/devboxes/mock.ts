@@ -57,8 +57,7 @@ export function mockDevboxes(): DevboxesApi {
   };
   const stuck = (b: Devbox) => b.repository.endsWith("/stuck");
   const running = (projectId: string) => [...boxes.values()].filter((r) => r.box.projectId === projectId && r.box.ownerId === me() && ["creating", "setting_up", "running", "starting"].includes(r.box.state)).length;
-  // The router cannot reach another node's dev boxes yet: no editor and no ports there.
-  const ports = (b: Devbox) => b.node ? [] : [
+  const ports = (b: Devbox) => [
     { port: 13337, label: "Editor", editor: true, url: `https://13337-${b.id}.mock.kild.dev`, state: "ready" as const },
     { port: 3000, label: "web", url: `https://3000-${b.id}.mock.kild.dev`, state: "not_listening" as const },
   ];

@@ -249,7 +249,9 @@ type Options struct {
 	// Path is nil while the server and a node share a network, else why they do
 	// not. Where is a workload's address on a node, "" when it has none that can
 	// be reached. Image is a reference as the node has to ask for it. nil: nodes share no network.
+	// Dead is Path's reason only when the way there is known to be broken, not while nobody can tell.
 	Path  func(node string) error
+	Dead  func(node string) error
 	Where func(node, workload string) string
 	Image func(node, ref string) (string, error)
 	// Pull publishes a starting sandbox's image pull (pull.go). nil: not published.
@@ -467,6 +469,7 @@ func (m *Manager) Get(ctx context.Context, id string) (*Sandbox, error) {
 		return nil, err
 	}
 	m.live(ctx, rec.Backend, []*record{rec})
+	m.refreshPorts(rec)
 	m.withPull(rec)
 	m.show(rec, m.o.Now())
 	return &rec.Sandbox, nil
@@ -480,7 +483,7 @@ func (m *Manager) save(ctx context.Context, rec *record) error {
 	if caps, ok := m.capabilities(ctx, rec.Backend); ok { // unknown: what was saved before still holds
 		rec.CanCheckpoint = canCheckpoint(caps)
 	}
-	rec.refreshPorts()
+	m.refreshPorts(rec)
 	err := m.st.Tx(ctx, func(tx store.Tx) error {
 		if err := tx.PutRecord(ctx, &store.Record{Kind: KindSandbox, ID: rec.ID, Scope: "environment", ScopeID: rec.EnvironmentID, Data: mustJSON(rec)}); err != nil {
 			return err
@@ -605,6 +608,7 @@ func (m *Manager) List(ctx context.Context, envID string) ([]*Sandbox, error) {
 	out := make([]*Sandbox, 0, len(recs))
 	now := m.o.Now()
 	for i := len(recs) - 1; i >= 0; i-- {
+		m.refreshPorts(recs[i])
 		m.withPull(recs[i])
 		m.show(recs[i], now)
 		out = append(out, &recs[i].Sandbox)
@@ -648,7 +652,6 @@ func (m *Manager) live(ctx context.Context, backend string, recs []*record) {
 			continue
 		}
 		r.overlay(byID[r.ID])
-		r.refreshPorts()
 	}
 }
 

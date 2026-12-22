@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchOk, can, defaultName, fromGiB, idleOf, leftText, nameOk, parsePositive, portHint, quotaBlock, quotaFill, quotaOf, quotaText, spinnerOf, stateLabel, stateTone, stepLabel, toGiB, type BoxLike } from "./logic";
+import { branchOk, can, cutOff, defaultName, fromGiB, idleOf, leftText, nameOk, parsePositive, portHint, quotaBlock, quotaFill, quotaOf, quotaText, spinnerOf, stateLabel, stateTone, stepLabel, toGiB, type BoxLike } from "./logic";
 
 const box = (p: Partial<BoxLike> = {}): BoxLike => ({
   state: "running",
@@ -71,6 +71,13 @@ describe("dev box actions", () => {
     expect(can(box({ state: "stopping" }), owner).rebuild).toMatch(/Wait/);
     expect(can(box({ ports: [] }), owner).open).toMatch(/no port/);
     expect(can(box({ ports: [{ editor: true, state: "ready" }] }), owner).open).toMatch(/not ready/);
+    const cut = box({ nodeName: "berlin", ports: [{ editor: true, url: "https://e", state: "error", message: "The server cannot reach berlin" }] });
+    expect(can(cut, owner).open).toBe("The server cannot reach berlin");
+    expect(can(cut, owner).shell).toBe(false);
+    expect(cutOff(cut)).toBe("The server cannot reach berlin");
+    expect(cutOff({ ...cut, state: "stopped" })).toBeUndefined();
+    expect(can(box({ nodeName: "berlin" }), owner).open).toBe(false);
+    expect(cutOff(box({ nodeName: "berlin" }))).toBeUndefined();
     // the list carries no openUrl (only GET /v1/devboxes/{id} does): the action fetches it
     expect(can(box({ ports: [{ editor: true, url: "https://e", state: "ready" }] }), owner).open).toBe(false);
   });

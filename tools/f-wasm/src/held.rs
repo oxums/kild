@@ -12,7 +12,10 @@ use std::sync::atomic::Ordering::Relaxed;
 use wasmtime::component::ResourceTable;
 use wasmtime_wasi_http::p2::bindings::http::types::{Method, Scheme};
 use wasmtime_wasi_http::p2::body::{HostFutureTrailers, HostIncomingBody, HostOutgoingBody};
-use wasmtime_wasi_http::p2::types::{HostIncomingResponse, HostOutgoingRequest, HostOutgoingResponse};
+use wasmtime_wasi_http::p2::types::{
+    HostFutureIncomingResponse, HostIncomingRequest, HostIncomingResponse, HostOutgoingRequest, HostOutgoingResponse,
+    HostResponseOutparam,
+};
 use wasmtime_wasi_http::{FieldMap, p3};
 
 /// The most one set of headers may take: one a guest writes, and one a server
@@ -79,6 +82,16 @@ impl Held {
         Held { base: text as u64 + headers.len() as u64 * HEADER + body, stats, maps: HashMap::new() }
     }
 
+    /// Something more that is kept for the whole call.
+    pub fn add(&mut self, bytes: u64) {
+        self.base += bytes;
+    }
+
+    /// The call is over: what was kept for it is gone.
+    pub fn over(&mut self) {
+        self.base = 0;
+    }
+
     pub fn count(&mut self, table: &mut ResourceTable) -> u64 {
         let before = std::mem::take(&mut self.maps);
         let mut maps = |map: &FieldMap| {
@@ -91,6 +104,23 @@ impl Held {
         let handles: u64 = table.iter_mut().map(|entry| HANDLE + of(entry, &mut maps)).sum();
         self.base + u64::from(self.stats.open.load(Relaxed)) * REQUEST + handles
     }
+}
+
+/// Whether the guest still has a part of a request or an answer. Its client
+/// would wait for the rest until the instance goes, so such a one goes at once.
+/// (A stream of a body keeps the body's handle alive, so it needs no check.)
+pub fn unfinished(table: &mut ResourceTable) -> bool {
+    table.iter_mut().any(|e| {
+        e.is::<HostIncomingRequest>()
+            || e.is::<HostResponseOutparam>()
+            || e.is::<HostOutgoingResponse>()
+            || e.is::<HostOutgoingBody>()
+            || e.is::<HostIncomingBody>()
+            || e.is::<HostOutgoingRequest>()
+            || e.is::<HostFutureIncomingResponse>()
+            || e.is::<HostIncomingResponse>()
+            || e.is::<HostFutureTrailers>()
+    })
 }
 
 fn of(entry: &dyn Any, maps: &mut impl FnMut(&FieldMap) -> u64) -> u64 {

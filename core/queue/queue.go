@@ -70,6 +70,9 @@ type Queue interface {
 	Ack(ctx context.Context, queue string, m Message) error
 	// Nack returns it for another delivery after retryAfter, or dead-letters it when out of attempts.
 	Nack(ctx context.Context, queue string, m Message, retryAfter time.Duration, reason string) error
+	// Extend hides received messages for visibility from now on, while they are still being worked on.
+	// It returns how many of them are still ours; the others were delivered again.
+	Extend(ctx context.Context, queue string, ms []Message, visibility time.Duration) (held int, err error)
 	// Wait returns a channel closed when queue gets a message on this server (or after the poll interval).
 	Wait(queue string) <-chan struct{}
 }
@@ -195,6 +198,22 @@ func (t *Table) Nack(ctx context.Context, _ string, m Message, retryAfter time.D
 	return t.Store.NackQueueMessage(ctx, m.ID, m.Receipt, t.now().Add(max(retryAfter, 0)), reason)
 }
 
+func (t *Table) Extend(ctx context.Context, _ string, ms []Message, visibility time.Duration) (int, error) {
+	ids := map[string][]string{} // by receipt: a batch has one
+	for _, m := range ms {
+		ids[m.Receipt] = append(ids[m.Receipt], m.ID)
+	}
+	held := 0
+	for receipt, of := range ids {
+		n, err := t.Store.ExtendQueueMessages(ctx, of, receipt, t.now().Add(visibility))
+		if err != nil {
+			return held, err
+		}
+		held += n
+	}
+	return held, nil
+}
+
 // Wait implements Queue.
 func (t *Table) Wait(queue string) <-chan struct{} {
 	t.mu.Lock()
@@ -219,11 +238,16 @@ func (t *Table) wake(queue string) {
 	}
 }
 
+const tableReceipt = "rcpt_"
+
+// FromTable reports whether a Table delivered m, whatever its queue's name stands for by now.
+func FromTable(m Message) bool { return strings.HasPrefix(m.Receipt, tableReceipt) }
+
 // IsLost reports an ack or nack whose lease had already ended.
 func IsLost(err error) bool { return errors.Is(err, store.ErrConflict) }
 
 func newReceipt() string {
 	var b [12]byte
 	_, _ = rand.Read(b[:])
-	return "rcpt_" + hex.EncodeToString(b[:])
+	return tableReceipt + hex.EncodeToString(b[:])
 }

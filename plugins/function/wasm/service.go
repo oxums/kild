@@ -47,10 +47,11 @@ func (s *service) GetCapabilities(context.Context, *connect.Request[functionv1.G
 		MaxTimeoutMs:   cfg.MaxTimeoutMs,
 		MaxMemoryBytes: cfg.MemoryBytes,
 		MaxBundleBytes: cfg.MaxArtifactBytes,
-		Concurrency:    "instance: a fresh one for every call",
+		Concurrency:    "instance: a fresh one for every call, or a warm one where a function asks for it",
 		Isolation:      "WebAssembly sandbox per call; all functions of a server share one process, so Wasmtime is the only wall between projects",
-		Permissions:    true, Languages: []string{"wasm"}, Interfaces: []string{"wasi-http@0.2"},
+		Permissions:    true, Languages: []string{"wasm"}, Interfaces: []string{"wasi-http@0.2", "kild-function@0.1"},
 		Artifacts: true, HttpStream: true, EgressPolicy: true, Available: true,
+		Fuel: true, WarmReuse: true, MaxWaitMs: cfg.PoolWaitMs,
 	}
 	if cfg.Wasi03 {
 		c.Interfaces = append(c.Interfaces, "wasi-http@0.3")
@@ -61,6 +62,8 @@ func (s *service) GetCapabilities(context.Context, *connect.Request[functionv1.G
 		s.r.mu.Lock()
 		if s.r.cur == nil {
 			err = s.r.startErr
+		} else if s.r.cur.gvisor {
+			c.Isolation = "WebAssembly sandbox per call; all functions of a server share one process, which runs inside gVisor"
 		}
 		s.r.mu.Unlock()
 	}
@@ -332,8 +335,14 @@ func (r *Runner) quarantine(m *functionv1.Manifest, code string) {
 func (r *Runner) view(f *fn) *functionv1.Deployment {
 	id := f.m.FunctionId
 	d := &functionv1.Deployment{FunctionId: id, Version: f.m.Version, DeployedAtMs: f.at.UnixMilli(), State: "starting", EgressDevice: f.m.GetEgress().GetDevice()}
+	if f.m.Artifact.GetNative() {
+		d.NativeDigest = f.m.Artifact.Digest
+	}
 	if r.cur != nil {
 		d.Runtime = r.cur.version
+		r.cur.mu.Lock()
+		d.Exports = r.cur.exports[id]
+		r.cur.mu.Unlock()
 	}
 	switch {
 	case r.cur != nil && r.cur.loaded[id] != "":
@@ -409,6 +418,9 @@ func (r *Runner) remove(ctx context.Context, id string) error {
 	r.changed()
 	r.mu.Unlock()
 	for _, p := range on {
+		p.mu.Lock()
+		delete(p.exports, id)
+		p.mu.Unlock()
 		if err := p.call(ctx, command{Op: "remove", Function: id}, ""); err != nil && !errors.Is(err, errGone) {
 			return err
 		}

@@ -187,7 +187,7 @@ fn a_whole_function_still_runs() {
         plain.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
         plain.read_exact(&mut [0; 4]).unwrap();
 
-        let (engine, warnings) = f_wasm::engine::engine(&cfg).unwrap();
+        let (engine, warnings) = f_wasm::engine::engine(&cfg, false).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         let state = cfg.state_dir.clone();
         run(async {

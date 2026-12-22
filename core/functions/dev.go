@@ -142,8 +142,9 @@ func (s *Service) DevInvoke(ctx context.Context, projectID, envID, resID, runner
 	trace := s.traceInvocation(projectID, envID, sp, req.Header)
 	in := &functionv1.InvokeRequest{FunctionId: devID, InvocationId: domain.NewID("inv"), Trigger: trig, Request: hr,
 		TimeoutMs: uint32(timeout.Milliseconds()), Traceparent: req.Header.Get("traceparent")} //nolint:gosec // bounded by max_timeout
+	limit := timeout + s.maxWait(ctx, runner) + 5*time.Second
 	call := func() (*connect.Response[functionv1.InvokeResponse], error) {
-		cctx, cancel := context.WithTimeout(ctx, timeout+5*time.Second) // the runner enforces timeout; this is the backstop
+		cctx, cancel := context.WithTimeout(ctx, limit) // the runner enforces timeout; this is the backstop
 		defer cancel()
 		return c.Invoke(cctx, connect.NewRequest(in))
 	}

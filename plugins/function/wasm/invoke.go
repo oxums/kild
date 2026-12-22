@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -178,7 +179,7 @@ func request(req *functionv1.InvokeRequest) (*http.Request, error) {
 // nothing was sent.
 func (r *Runner) callOn(ctx context.Context, p *proc, req *http.Request, call fnstream.Call) (*functionv1.InvokeResponse, error) {
 	cfg := r.settings()
-	cctx, cancel := context.WithTimeout(ctx, call.Timeout+answerGrace)
+	cctx, cancel := context.WithTimeout(ctx, call.Timeout+ms(cfg.PoolWaitMs)+answerGrace)
 	defer cancel() // stops the function when its answer is not wanted any more
 	start := time.Now()
 	res, body, err := send(cctx, p, req, call, cfg.MaxResponseBytes)
@@ -222,6 +223,10 @@ func (r *Runner) callOn(ctx context.Context, p *proc, req *http.Request, call fn
 			out = how
 			out.Status = uint32(res.StatusCode) //nolint:gosec // HTTP status codes fit
 			if out.Error != "" {
+				if word == fnstream.Busy { // it did not run, so the same call may come again
+					after, _ := strconv.ParseUint(res.Header.Get("Retry-After"), 10, 16)
+					out.RetryAfterMs = uint32(max(after, 1)) * 1000 //nolint:gosec // 16 bits
+				}
 				if word == "" { // it had begun to answer: what came is not the answer
 					out.Status = http.StatusBadGateway
 				}

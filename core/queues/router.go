@@ -132,7 +132,7 @@ func (r *Router) Receive(ctx context.Context, name string, n int, visibility tim
 // Ack deletes a delivered message; a stale receipt is store.ErrConflict (queue.IsLost).
 func (r *Router) Ack(ctx context.Context, name string, m queue.Message) error {
 	q, ok, err := r.resolve(ctx, name)
-	if !ok {
+	if !ok || queue.FromTable(m) {
 		return r.Legacy.Ack(ctx, name, m)
 	}
 	if err != nil {
@@ -152,7 +152,7 @@ func (r *Router) Ack(ctx context.Context, name string, m queue.Message) error {
 // (a queue resource's retry config wins over the trigger's retryAfter).
 func (r *Router) Nack(ctx context.Context, name string, m queue.Message, retryAfter time.Duration, reason string) error {
 	q, ok, err := r.resolve(ctx, name)
-	if !ok {
+	if !ok || queue.FromTable(m) {
 		return r.Legacy.Nack(ctx, name, m, retryAfter, reason)
 	}
 	if err != nil {
@@ -165,6 +165,29 @@ func (r *Router) Nack(ctx context.Context, name string, m queue.Message, retryAf
 		return storeErr(err)
 	}
 	return nil
+}
+
+// Extend hides delivered messages for longer.
+func (r *Router) Extend(ctx context.Context, name string, ms []queue.Message, visibility time.Duration) (int, error) {
+	q, ok, err := r.resolve(ctx, name)
+	if !ok || len(ms) > 0 && queue.FromTable(ms[0]) { // a batch comes from one place
+		return r.Legacy.Extend(ctx, name, ms, visibility)
+	}
+	if err != nil {
+		return 0, err
+	}
+	held := 0
+	for _, m := range ms { // the contract extends one receipt at a time
+		_, err := q.Backend.Extend(ctx, connect.NewRequest(&queuev1.ExtendRequest{Queue: q.StoreName(), Receipt: m.Receipt, VisibilityMs: u32(visibility.Milliseconds())}))
+		switch {
+		case connect.CodeOf(err) == connect.CodeFailedPrecondition: // stale
+		case err != nil:
+			return held, storeErr(err)
+		default:
+			held++
+		}
+	}
+	return held, nil
 }
 
 // Wait wakes a consumer when the queue may have a message.

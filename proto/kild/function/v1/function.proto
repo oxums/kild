@@ -103,6 +103,11 @@ message Capabilities {
   // The runner makes outbound requests itself and enforces Manifest.egress in
   // full: names, ranges and the way out. Others get Manifest.egress_allow.
   bool egress_policy = 18;
+  // How long a call may wait for a free place before the runner answers "busy".
+  // It comes on top of the call's timeout: wait that much longer for an answer.
+  uint32 max_wait_ms = 19;
+  bool fuel = 20; // honours Limits.fuel
+  bool warm_reuse = 21; // honours Limits.reuse
 }
 
 message GetCapabilitiesRequest {}
@@ -131,6 +136,9 @@ message Artifact {
   uint64 size = 2;
   string media_type = 3; // "application/wasm"
   string ref = 4; // the OCI manifest that holds it, for messages: "functions/res_1@sha256:..."
+  // An admin trusts exactly these bytes to be native code the runner may load
+  // (functions.wasm.allow_precompiled). Without it a .cwasm is refused.
+  bool native = 5;
 }
 
 // Egress is the policy a runner with capabilities.egress_policy enforces on
@@ -150,6 +158,13 @@ message Limits {
   uint32 timeout_ms = 1; // per invocation
   uint64 memory_bytes = 2;
   uint32 concurrency = 3; // invocations at once; 0: the runner's default
+  // Instructions one invocation may run; 0: the runner's default (none).
+  // Runners with capabilities.fuel.
+  uint64 fuel = 4;
+  // Keep an instance for the next invocation of this version instead of a fresh
+  // one each time: faster, but memory from one request is visible to the next.
+  // Runners with capabilities.warm_reuse.
+  bool reuse = 5;
 }
 
 message Manifest {
@@ -202,6 +217,12 @@ message Deployment {
   // Runners with capabilities.egress_policy fill it: Kild finds out here, also
   // after a restart, which functions a new egress gateway does not hold yet.
   string egress_device = 7;
+  // What the component answers: "http", "schedule", "queue" (kild:function).
+  // Without the last two, schedules and queue batches come as HTTP requests.
+  repeated string exports = 8;
+  // The digest of its component when that is native code (Artifact.native).
+  // Kild removes the function when an admin no longer trusts the digest.
+  string native_digest = 9;
 }
 
 message ValidateRequest {
@@ -270,6 +291,9 @@ message InvokeResponse {
   // Set when the call could not complete (timeout, crash); status is then 5xx.
   string error = 6;
   Usage usage = 7; // unset: the runner does not measure it
+  // Set only when the runner had no place for the call and never started it:
+  // the same call may be made again, best after this long.
+  uint32 retry_after_ms = 8;
 }
 
 // Usage is what one invocation took.
@@ -279,6 +303,7 @@ message Usage {
   uint64 outbound_tx_bytes = 3; // request bodies sent
   uint64 outbound_rx_bytes = 4; // response bodies received
   uint32 log_lines = 5; // lines the call printed (LogsRequest.invocation_id)
+  uint64 fuel = 6; // instructions it ran; 0: not metered (Limits.fuel). A lower bound for a call that ran out of time
 }
 
 message PutArtifactRequest {

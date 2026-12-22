@@ -1,7 +1,8 @@
 //! What one call may take, what one project's calls together, and what all.
 
+use crate::reuse::Idle;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use tokio::sync::Semaphore;
 use wasmtime::{ResourceLimiter, Result};
 
@@ -12,6 +13,7 @@ pub struct Stats {
     pub requests: AtomicU32,
     pub tx: AtomicU64,
     pub rx: AtomicU64,
+    pub fuel: AtomicU64,
     /// Requests under way (held::Open).
     pub open: AtomicU32,
     /// Why memory was refused, for the error when the guest then dies of it.
@@ -50,6 +52,8 @@ pub const LOOKUPS: u32 = 512;
 pub struct Project {
     pub max_slots: u32,
     pub slots: Arc<Semaphore>,
+    /// Calls that wait for one of these slots.
+    pub waiting: AtomicU32,
     pub memory: Total,
     pub lookups: Arc<Semaphore>,
     /// Log lines that wait for the writer.
@@ -65,6 +69,7 @@ impl Project {
         Project {
             max_slots,
             slots: Arc::new(Semaphore::new(max_slots as usize)),
+            waiting: AtomicU32::new(0),
             memory: Total::new(part(memory).max(least)),
             lookups: Arc::new(Semaphore::new(part(LOOKUPS.into()).max(1) as usize)),
             lines: AtomicU64::new(0),
@@ -82,23 +87,54 @@ pub struct Limits {
     held: u64,
     project: Arc<Project>,
     total: Arc<Total>,
+    /// Instances nobody uses: they go before a call is refused memory.
+    idle: Weak<Idle>,
     stats: Arc<Stats>,
 }
 
 impl Limits {
-    pub fn new(max: u64, table_elements: usize, project: Arc<Project>, total: Arc<Total>, stats: Arc<Stats>) -> Limits {
-        Limits { max, table_elements, used: 0, held: 0, project, total, stats }
+    pub fn new(
+        max: u64,
+        table_elements: usize,
+        project: Arc<Project>,
+        total: Arc<Total>,
+        idle: Weak<Idle>,
+        stats: Arc<Stats>,
+    ) -> Limits {
+        Limits { max, table_elements, used: 0, held: 0, project, total, idle, stats }
+    }
+
+    /// The next call in the same instance: what its memory has stays counted.
+    pub fn next(&mut self, stats: Arc<Stats>) {
+        stats.peak.fetch_max(self.used, Ordering::Relaxed);
+        self.stats = stats;
+    }
+
+    /// Percent of its limit that the instance has now.
+    pub fn percent(&self) -> u64 {
+        (u128::from(self.used + self.held) * 100 / u128::from(self.max.max(1))) as u64
+    }
+
+    /// Throws away one idle instance, of this project or of any.
+    fn evict(&self, own: bool) -> bool {
+        self.idle.upgrade().is_some_and(|idle| idle.evict(own.then_some(&self.project)))
     }
 
     /// Takes memory from what others may also want, or says why there is none.
     fn take(&self, more: u64) -> std::result::Result<(), String> {
-        if !self.project.memory.take(more) {
+        while !self.project.memory.take(more) {
+            if self.evict(true) {
+                continue;
+            }
             return Err(format!(
                 "this project's functions have no memory left: together they may use {} on this server. Try again when fewer of their calls run, or raise projectShare or maxMemoryTotal in the runner's settings",
                 size(self.project.memory.max)
             ));
         }
-        if !self.total.take(more) {
+        while !self.total.take(more) {
+            if self.evict(false) {
+                continue;
+            }
             self.project.memory.give(more);
             return Err(format!(
                 "the runner has no memory left: every function on this server together may use {}. Try again when fewer calls run, or raise maxMemoryTotal in the runner's settings",
@@ -185,7 +221,7 @@ mod tests {
         let total = Arc::new(Total::new(10 * MIB as u64));
         let project = Arc::new(Project::new(100, 1, 10 * MIB as u64, 0));
         let stats = Arc::new(Stats::default());
-        let mut a = Limits::new(8 * MIB as u64, 10, project.clone(), total.clone(), stats.clone());
+        let mut a = Limits::new(8 * MIB as u64, 10, project.clone(), total.clone(), Weak::new(), stats.clone());
         assert!(a.memory_growing(0, 6 * MIB, None).unwrap());
         assert!(!a.memory_growing(6 * MIB, 9 * MIB, None).unwrap());
         assert!(stats.refused.lock().unwrap().as_ref().unwrap().contains("limits.memoryMb"));
@@ -194,7 +230,7 @@ mod tests {
 
         let other = Arc::new(Stats::default());
         let theirs = Arc::new(Project::new(100, 1, 10 * MIB as u64, 0));
-        let mut b = Limits::new(8 * MIB as u64, 10, theirs.clone(), total.clone(), other.clone());
+        let mut b = Limits::new(8 * MIB as u64, 10, theirs.clone(), total.clone(), Weak::new(), other.clone());
         assert!(!b.memory_growing(0, 5 * MIB, None).unwrap());
         assert!(other.refused.lock().unwrap().as_ref().unwrap().contains("maxMemoryTotal"));
         assert_eq!(theirs.memory.used.load(Ordering::Relaxed), 0, "what was refused is given back");
@@ -212,7 +248,7 @@ mod tests {
         assert_eq!((project.max_slots, project.memory.max, project.max_lines), (7, 75 * MIB as u64, 3072));
         let call = |project: &Arc<Project>| {
             let stats = Arc::new(Stats::default());
-            (Limits::new(64 * MIB as u64, 10, project.clone(), total.clone(), stats.clone()), stats)
+            (Limits::new(64 * MIB as u64, 10, project.clone(), total.clone(), Weak::new(), stats.clone()), stats)
         };
         let ((mut a, _), (mut b, why)) = (call(&project), call(&project));
         assert!(a.memory_growing(0, 60 * MIB, None).unwrap());

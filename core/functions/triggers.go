@@ -28,6 +28,7 @@ type schedArgs struct {
 	Cron     string    `json:"cron"`
 	Timezone string    `json:"timezone,omitempty"`
 	At       time.Time `json:"at"`
+	Busy     int       `json:"busy,omitempty"` // how often its runner had no place for it
 }
 
 func location(tz, def string) (*time.Location, error) {
@@ -135,7 +136,17 @@ func (s *Service) scheduleJob(ctx context.Context, j *domain.Job) error {
 	h := http.Header{}
 	cloudEvent(h, "dev.kild.function.schedule", "/environments/"+a.Env+"/functions/"+a.Res, j.ID, a.At)
 	body, _ := json.Marshal(map[string]any{"cron": sc.Cron, "scheduledTime": a.At.UnixMilli()})
-	_, err = s.Invoke(ctx, a.Env, a.Res, Request{Trigger: TriggerSchedule, Method: http.MethodPost, Path: "/", Header: h, Body: body, Detail: sc.Cron})
+	res, err := s.Invoke(ctx, a.Env, a.Res, Request{Trigger: TriggerSchedule, Method: http.MethodPost, Path: "/", Header: h, Body: body, Detail: sc.Cron})
+	if err != nil || res.RetryAfter == 0 {
+		return err
+	}
+	// The runner was full and the function did not run: this firing comes again
+	// until it finds a place or counts as missed (above). It is a job of its
+	// own, so that it does not use up the attempts for real failures.
+	a.Busy++
+	wait := max(res.RetryAfter, jobs.Backoff(s.Config, a.Busy))
+	_, err = jobs.Enqueue(ctx, s.Store, s.Config, JobSchedule, a, jobs.After(wait), jobs.MaxAttempts(3),
+		jobs.UniqueKey(fmt.Sprintf("fn-sched-busy:%s:%d:%d", guard, a.At.Unix(), a.Busy)))
 	return err
 }
 
@@ -254,8 +265,33 @@ func (s *Service) deliver(ctx context.Context, c consumerSpec, q string, msgs []
 	payload, _ := json.Marshal(map[string]any{"queue": c.Queue, "messages": wire})
 	h := http.Header{}
 	cloudEvent(h, "dev.kild.queue.batch", "/environments/"+c.Env+"/queues/"+c.Queue, msgs[0].ID, time.Now())
-	res, err := s.Invoke(ctx, c.Env, c.Res, Request{Trigger: TriggerQueue, Method: http.MethodPost, Path: "/", Header: h, Body: payload, Timeout: vis,
-		Detail: fmt.Sprintf("%s: %d message(s)", c.Queue, len(msgs))})
+	timeout := vis
+	if _, snap, err := s.Serving(ctx, c.Env, c.Res); err == nil { // else Invoke says why
+		timeout = max(vis, s.callTimeout(Request{}, Of(snap.Resource), chain))
+	}
+	run, stop := context.WithCancel(ctx)
+	hidden := make(chan struct{})
+	go func() { defer close(hidden); s.keepHidden(run, stop, q, msgs, vis) }()
+	var res *Response
+	var err error
+	for try := 1; ; try++ {
+		res, err = s.Invoke(run, c.Env, c.Res, Request{Trigger: TriggerQueue, Method: http.MethodPost, Path: "/", Header: h, Body: payload, Timeout: timeout,
+			Detail: fmt.Sprintf("%s: %d message(s)", c.Queue, len(msgs))})
+		if err != nil || res.RetryAfter == 0 {
+			break
+		}
+		// The runner is full and the function did not run: the batch waits here,
+		// still hidden and with its attempts unspent, and no other one is fetched.
+		select {
+		case <-run.Done():
+		case <-time.After(queue.Backoff(res.RetryAfter, max(vis, res.RetryAfter), try)):
+		}
+		if run.Err() != nil {
+			break // shortcut: stopping now costs the messages this one attempt; give the queue a release of its own if that matters
+		}
+	}
+	stop()
+	<-hidden // or it could hide a message again that is given back below
 	retry, reason := map[string]bool{}, ""
 	switch {
 	case err != nil:
@@ -288,6 +324,33 @@ func (s *Service) deliver(ctx context.Context, c consumerSpec, q string, msgs []
 		}
 		if err != nil && !queue.IsLost(err) {
 			s.Log.Warn("queue settle", "queue", q, "message", m.ID, "err", err)
+		}
+	}
+}
+
+// keepHidden renews the batch's visibility every third of it while the
+// function works, until ctx ends. When every message was delivered to somebody
+// else (this server slept, or the database was away for too long), it stops
+// the call: its work is being done again.
+func (s *Service) keepHidden(ctx context.Context, stop context.CancelFunc, q string, msgs []queue.Message, vis time.Duration) {
+	t := time.NewTicker(max(vis/3, time.Millisecond))
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		held, err := s.Queue.Extend(ctx, q, msgs, vis)
+		switch {
+		case ctx.Err() != nil:
+			return
+		case err != nil:
+			s.Log.Warn("keep a running queue batch hidden; trying again before it shows up", "queue", q, "err", err)
+		case held == 0:
+			s.Log.Warn("a queue batch was delivered again while the function still worked on it: stopping this run", "queue", q)
+			stop()
+			return
 		}
 	}
 }

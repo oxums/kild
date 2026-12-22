@@ -15,12 +15,20 @@ pub mod held;
 pub mod limits;
 pub mod logs;
 pub mod result;
+pub mod reuse;
 pub mod sandbox;
 pub mod server;
 pub mod sign;
+pub mod world;
 
+macro_rules! wasmtime_version {
+    () => {
+        "48.0.12"
+    };
+}
+pub const WASMTIME: &str = wasmtime_version!();
 /// This runner and the Wasmtime it is built with.
-pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (Wasmtime 48.0.12)");
+pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (Wasmtime ", wasmtime_version!(), ")");
 
 /// The first `max` bytes of a text, or fewer: no character is split.
 pub fn cut(text: &str, max: usize) -> &str {

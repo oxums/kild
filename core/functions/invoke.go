@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -62,6 +63,7 @@ type Invocation struct {
 	Detail       string    `json:"detail,omitempty" doc:"Schedule: the cron expression; queue: the queue and message count; WebSocket: its messages and close."`
 	TraceID      string    `json:"traceId,omitempty" doc:"Its trace (W3C trace id, 32 hex) when it was traced (functions.telemetry.*): open it in Traces."`
 	SpanID       string    `json:"spanId,omitempty" doc:"Kild's span of the invocation in that trace."`
+	Fuel         uint64    `json:"fuel,omitempty" doc:"WebAssembly instructions it ran, when the function counts them (limits.fuel)."`
 	At           time.Time `json:"at"`
 	// WebSocket is set for a WebSocket session (status 101): one invocation from handshake to close.
 	WebSocket *SocketStats `json:"websocket,omitempty"`
@@ -81,6 +83,9 @@ type Response struct {
 	Invocation
 	Header http.Header
 	Body   []byte
+
+	// RetryAfter is set only when the runner had no place for the call and never ran it: it may be made again.
+	RetryAfter time.Duration
 
 	serverTiming bool // the answer carries Server-Timing kild-fn and kild-gw (net.server_timing)
 }
@@ -198,8 +203,9 @@ func (s *Service) invokeIsolate(ctx context.Context, d *domain.Deployment, snap 
 	}
 	in := &functionv1.InvokeRequest{FunctionId: d.ResourceID, InvocationId: domain.NewID("inv"), Trigger: trig, Request: hr,
 		TimeoutMs: uint32(timeout.Milliseconds()), Traceparent: req.Header.Get("traceparent")} //nolint:gosec // bounded by max_timeout
+	limit := timeout + s.maxWait(ctx, runner) + 5*time.Second
 	call := func() (*connect.Response[functionv1.InvokeResponse], error) {
-		cctx, cancel := context.WithTimeout(ctx, timeout+5*time.Second) // the runner enforces timeout; this is the backstop
+		cctx, cancel := context.WithTimeout(ctx, limit) // the runner enforces timeout; this is the backstop
 		defer cancel()
 		return c.Invoke(cctx, connect.NewRequest(in))
 	}
@@ -221,7 +227,11 @@ func (s *Service) invokeIsolate(ctx context.Context, d *domain.Deployment, snap 
 		return nil, fmt.Errorf("the runner %s could not run it: %v", runner, err)
 	}
 	m := out.Msg
-	res := &Response{Invocation: Invocation{Status: int(m.Status), DurationMs: int64(m.DurationMs), Error: m.Error}, Header: http.Header{}, Body: m.Body}
+	res := &Response{Invocation: Invocation{Status: int(m.Status), DurationMs: int64(m.DurationMs), Error: m.Error, Fuel: m.GetUsage().GetFuel()}, Header: http.Header{}, Body: m.Body,
+		RetryAfter: time.Duration(m.RetryAfterMs) * time.Millisecond}
+	if res.RetryAfter > 0 {
+		res.Header.Set("Retry-After", strconv.Itoa(int(math.Ceil(res.RetryAfter.Seconds()))))
+	}
 	for _, h := range m.Headers {
 		res.Header.Add(h.Name, h.Value)
 	}

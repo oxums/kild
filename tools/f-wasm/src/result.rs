@@ -22,6 +22,7 @@ pub struct Outcome {
     pub requests: u32,
     pub tx: u64,
     pub rx: u64,
+    pub fuel: u64,
     pub log_lines: u32,
 }
 
@@ -38,6 +39,7 @@ impl Outcome {
         self.requests = stats.requests.load(Relaxed);
         self.tx = stats.tx.load(Relaxed);
         self.rx = stats.rx.load(Relaxed);
+        self.fuel = stats.fuel.load(Relaxed);
         self
     }
 
@@ -48,6 +50,7 @@ impl Outcome {
         number(&mut usage, 3, self.tx);
         number(&mut usage, 4, self.rx);
         number(&mut usage, 5, self.log_lines.into());
+        number(&mut usage, 6, self.fuel);
         let mut out = Vec::new();
         number(&mut out, 1, status.into());
         number(&mut out, 4, self.duration_ms.min(u32::MAX.into()));
@@ -94,6 +97,7 @@ mod tests {
             requests: 2,
             tx: 5,
             rx: 0,
+            fuel: 0,
             log_lines: 3,
             word: FAILED,
         };

@@ -7,7 +7,7 @@ sidebar:
 
 import { Aside } from '@astrojs/starlight/components';
 
-A function on **f/wasm** is one `.wasm` file: a WebAssembly **component** that answers HTTP through [`wasi:http`](https://github.com/WebAssembly/wasi-http). Any language that builds such components works. Every call gets a fresh instance, which sees nothing of the call before it and is gone afterwards. Making one takes microseconds; a language that brings an interpreter, such as Python, then needs its own start at every call.
+A function on **f/wasm** is one `.wasm` file: a WebAssembly **component** that answers HTTP through [`wasi:http`](https://github.com/WebAssembly/wasi-http). Any language that builds such components works. Unless you [ask for something else](#reuse-a-warm-instance), every call gets a fresh instance, which sees nothing of the call before it and is gone afterwards. Making one takes microseconds; a language that brings an interpreter, such as Python, then needs its own start at every call.
 
 Triggers, domains, variables, logs, invocations and rollbacks are the same as for every other function. What differs is that the code is compiled: you build it, and Kild runs the file.
 
@@ -249,7 +249,52 @@ fn stream(out: ResponseOutparam) {
 
 ## Schedules and queues
 
-Both arrive as a `POST /` with the header `x-kild-trigger`. Kild removes that header from everyone else's requests, so you can trust it:
+They reach the component in one of two ways. The chips beside the runner in the **Code** tab (HTTP, Schedule, Queue) show which of them yours exports.
+
+### As typed calls
+
+Kild has a small WIT package of its own, [`kild:function`](https://github.com/lu2000luk/kild/blob/master/wit/kild-function/kild-function.wit). A component that exports its `schedule` or `queue` interface next to HTTP gets those as plain function calls. Put the file into your project and add the generator:
+
+```sh
+mkdir -p wit && curl -fsSLo wit/kild-function.wit \
+  https://raw.githubusercontent.com/lu2000luk/kild/master/wit/kild-function/kild-function.wit
+cargo add wit-bindgen@0.57
+```
+
+Then add this to the `src/lib.rs` from above:
+
+```rust
+wit_bindgen::generate!({ path: "wit", world: "function" });
+export!(Function);
+
+use exports::kild::function::{queue, schedule};
+
+impl schedule::Guest for Function {
+    fn scheduled(event: schedule::Event) -> Result<(), String> {
+        println!("{} was due at {}", event.cron, event.scheduled_at);
+        Ok(())
+    }
+}
+
+impl queue::Guest for Function {
+    fn queue(batch: queue::Batch) -> Result<Vec<String>, String> {
+        let mut again = Vec::new();
+        for m in batch.messages {
+            // The body is JSON, also when the message was plain text.
+            if !m.body.contains("order") {
+                again.push(m.id); // deliver this one again later
+            }
+        }
+        Ok(again) // all others are done
+    }
+}
+```
+
+An `Err` from either is in the invocation and in the log; for a queue it brings the whole batch back, as a crash or a timeout does. To export only one of the two, write a world of your own with that one `export` line. A component built for a newer version of the package than your Kild has is refused when you deploy it, with both versions.
+
+### As HTTP requests
+
+Without those exports both arrive as a `POST /` with the header `x-kild-trigger`. Kild removes that header from everyone else's requests, so you can trust it:
 
 ```rust
 fn trigger(req: &IncomingRequest) -> Option<String> {
@@ -263,14 +308,15 @@ fn trigger(req: &IncomingRequest) -> Option<String> {
 | `schedule` | `{"cron":"0 * * * *","scheduledTime":1766361600000}` | Any status below 500 is a success |
 | `queue` | `{"queue":"jobs","messages":[{"id":"…","body":…,"attempts":1,"timestamp":…}]}` | **200** and nothing else means that all were handled. To get some again, answer 200 with `{"retry":["<id>"]}`. Any other status, 204 too, brings the whole batch back |
 
-A batch that takes longer than the queue's visibility timeout is delivered a second time while the first still runs. Give the trigger a longer one if your handler is slow.
+A batch may take as long as the function's timeout: Kild keeps its messages hidden from other consumers while it runs. If the server or the runner stops in the middle, the batch comes back after the queue's visibility timeout. So a message can arrive twice, and handling it twice must do no harm. Such a batch has used one of its attempts, also when it still waited for a free place: with a maximum of one attempt its messages then go to the dead ones, where you can redrive them.
 
 ## Limits
 
 | Limit | Default | Where to change it |
 |---|---|---|
-| Time per call | 30 s, at most 5 minutes | **Triggers & limits → Timeout**. The most a function may set is `maxTimeoutMs` on the component |
+| Time per call | 30 s, at most 30 minutes | **Triggers & limits → Timeout**. The most a function may set is `maxTimeoutMs` on the component |
 | Memory per call | 128 MiB | **Triggers & limits → Memory**, only downwards. The upper end is `memoryBytes` on the component |
+| Instructions per call (fuel) | not counted | **Triggers & limits → Fuel**, or `fuelDefault` on the component |
 | Memory of all calls together | half of the server's | `maxMemoryTotal` on the component |
 | Calls at once, per function | 64 | **Triggers & limits → Concurrency**, or `defaultConcurrency` for all that set none |
 | Calls at once, whole server | 1000 | `poolSlots` on the component |
@@ -279,11 +325,26 @@ A batch that takes longer than the queue's visibility timeout is delivered a sec
 | Outbound requests at once, per function | 128, more wait | `outboundConcurrency` on the component |
 | Log lines | 1000 kept per function, 1000 per call, 16 KiB each | `logLines`, `logLinesPerCall`, `logLineBytes` on the component |
 
-Over a limit a call is refused at once, it does not wait in line. Clients get 429 when the function is busy and 503 when its project or the server is.
+A call over the function's own concurrency is refused at once with 429. When the project or the server has no free place, a call waits for one up to a second (`poolWaitMs` on the component) and then gets 503. Both answers say in `Retry-After` when to try again. Schedules and queue batches try again by themselves.
 
-Files, sockets, threads and shared memory do not exist for a component. Keep state in a database or a store, and remember that a global variable is gone after the call.
+**Fuel** stops a call after a number of WebAssembly instructions, about one unit each. Unlike time it is the same for the same input on every server, busy or not. Counting makes a function slower, so leave it off unless you need that. The **Test** view's answer in the API (`invocation.fuel`) says how much a call used.
+
+Files, sockets, threads and shared memory do not exist for a component. Keep state in a database or a store, and remember that a global variable is gone after the call, or may be with a warm instance.
 
 Every setting of the runner, with its default and range, is in **Settings → Components → f/wasm** and in the [component reference](/reference/components/f-wasm/). The `functions.*` settings are in the [settings reference](/reference/settings/).
+
+## Reuse a warm instance
+
+**Triggers & limits → Reuse a warm instance** lets the next call run in the instance of an earlier one. That saves the start of a language that brings an interpreter, and what you keep in a global variable, such as a parsed template, is still there.
+
+<Aside type="caution" title="Memory from one request is visible to the next">
+Whatever a call leaves in a global variable, the next one can read, also when it comes from another person. Keep nothing about a user there. An instance is never shared with another function or another version of the function.
+</Aside>
+
+- An instance answers one call at a time. Calls at the same moment get instances of their own.
+- It is thrown away after 30 s without a call, after 1000 calls, when it holds more than 75 % of its memory limit, and after any call that crashed, ran out of time, was cancelled, or left a request or an answer open. An admin changes these on the component.
+- Do not count on it: a call may get a fresh instance at any time.
+- Components for WASI 0.3 always start fresh.
 
 ## Roll back
 
@@ -296,7 +357,8 @@ Kild keeps the newest 10 components of each function (`registry.retention.keep`)
 - **Each call is alone.** WebAssembly code can only touch its own memory and call what Kild gives it: HTTP requests through the lists above, a clock, random numbers, its variables and its output. There are no files and no processes.
 - **All functions share one process.** Between the functions of two projects on a server stands the WebAssembly engine, [Wasmtime](https://wasmtime.dev), and nothing else. That is a strong wall, and a bug in it would be serious: code that broke out could read the variables and calls of other functions on that server. If you run code of people who must not trust each other, give them separate servers.
 - **The process has a sandbox of its own.** It has no privileges, can write only to its own folder, and can start no program. So code that broke out would still not own the server. It could connect to other machines. `sandbox: strict`, the default, does not run functions without it; `best-effort` does, and warns. Use that only where you alone deploy.
-- **Precompiled files (`.cwasm`) are never run.** They are native code that nobody can check.
+- **Precompiled files (`.cwasm`) are refused.** They are native code that nobody can check, and it runs outside the WebAssembly sandbox. An admin can trust single files by their digest in `functions.wasm.allow_precompiled`, for example a component that takes too long to compile on a small server. Make such a file yourself, with the same `f-wasm` program and on the same kind of processor: `f-wasm compile app.wasm app.cwasm`. A new version of f-wasm refuses it, so compile it again after an update. Taking a digest off the list stops the function that runs it.
+- **gVisor can hold the runner too.** With the component's setting `gvisor` the whole process runs inside [gVisor](https://gvisor.dev), so code that broke out would meet gVisor's kernel and not the server's. On arm64 servers that have `runsc` this is on by itself, because Wasmtime calls its compiler for arm64 less proven. It costs some speed on every request. It does not separate your projects from each other.
 - **Keep it current.** Fixes for Wasmtime come with a new `f-wasm`. After an update for a sandbox escape, also delete the `cache` folder in the runner's state directory.
 
 ## When something goes wrong
@@ -314,5 +376,8 @@ Kild keeps the newest 10 components of each function (`registry.retention.keep`)
 | "Kild refused this function's request to …" in the log | One of the [three lists](#call-other-servers) | The line names the list and where to change it |
 | 504, "did not finish within 30 s" | The timeout | Raise **Timeout**. Raising only `functions.invoke.timeout` does nothing above 30 s: the runner's `defaultTimeoutMs` applies too |
 | 502, "ran out of memory" | The call wanted more than its limit | Raise **Memory**, or `memoryBytes` on the component |
+| 502, "ran out of fuel" | The call ran more instructions than its fuel limit | Raise **Fuel**, or empty it. `fuelDefault` on the component is for functions that set none |
 | 502, "the function crashed" | A panic or an abort | The function's log has what it printed before |
+| "the component is built for kild:function …" on deploy | It is for a newer version of the package than your Kild | Update Kild, or build with the WIT file of the version named |
+| "it is a precompiled .cwasm that no admin trusts" | See [How safe is it](#how-safe-is-it) | Upload the `.wasm` it was made from |
 | 429 or 503 at busy times | All calls the function, or the server, may run at once are running | Make calls shorter, or raise **Concurrency**, `poolSlots` or `projectShare`: the message names the one that was reached |

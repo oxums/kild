@@ -1,0 +1,55 @@
+/// What Kild calls in a function besides wasi:http.
+///
+/// A function always answers HTTP (wasi:http/incoming-handler). When it also
+/// exports `schedule` or `queue`, its schedules or queue batches come here as
+/// typed calls; without them they come as HTTP POST requests.
+///
+/// The version is part of every name. A function may be built for this version
+/// or an older one that is compatible with it, never for a newer one: Kild
+/// refuses that when it is deployed and says which version it has.
+package kild:function@0.1.0;
+
+interface schedule {
+    record event {
+        /// The schedule's cron expression, as it is in the function's settings.
+        cron: string,
+        /// When it was due, in milliseconds since 1970. A late or repeated call
+        /// has the same time.
+        scheduled-at: u64,
+    }
+
+    /// Called once each time a schedule is due. The text of an error goes to the
+    /// function's log and marks the invocation as failed.
+    scheduled: func(event: event) -> result<_, string>;
+}
+
+interface queue {
+    record message {
+        id: string,
+        /// The message as JSON. A message that was sent as plain text is a JSON
+        /// string.
+        body: string,
+        /// Deliveries so far, this one included.
+        attempts: u32,
+        /// When it was sent, in milliseconds since 1970.
+        sent-at: u64,
+    }
+
+    record batch {
+        queue: string,
+        messages: list<message>,
+    }
+
+    /// Called with one or more messages. Returns the ids of the messages to
+    /// deliver again later; all the others are done and deleted. An error, a
+    /// crash or a timeout delivers the whole batch again. A message can arrive
+    /// more than once, so handling it twice must do no harm.
+    queue: func(batch: batch) -> result<list<string>, string>;
+}
+
+/// Everything. Include it in your own world next to your toolchain's
+/// wasi:http/proxy, or export only the interface you need.
+world function {
+    export schedule;
+    export queue;
+}

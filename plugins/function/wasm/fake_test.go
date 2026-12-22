@@ -178,7 +178,13 @@ func fakeRunner() {
 // deploy does what the component's bytes say: "refuse <why>", "crash" or
 // "slow <ms>", then anything.
 func (f *fakeProcess) deploy(id uint64, s *spec) {
-	reply := func(why string) { f.say(map[string]any{"event": "reply", "id": id, "error": why}) }
+	reply := func(why string) {
+		e := map[string]any{"event": "reply", "id": id, "error": why}
+		if why == "" {
+			e["exports"] = []string{"http", "queue"}
+		}
+		f.say(e)
+	}
 	b, err := os.ReadFile(s.Path)
 	if err != nil {
 		reply("reading the function's artifact: " + err.Error())
@@ -241,6 +247,7 @@ func (f *fakeProcess) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	defer func() { f.mu.Lock(); f.busy[id]--; f.mu.Unlock() }()
 	if over {
+		w.Header().Set("Retry-After", "3")
 		refuse(429, fnstream.Busy, "all calls this function may answer at once are running (limits.concurrency)")
 		return
 	}

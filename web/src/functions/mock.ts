@@ -85,7 +85,7 @@ def handler(request):
 function seedRunners(): FunctionRunnerView[] {
   return [
     { id: "cmp_deno", component: "f/deno", name: "Deno", tier: "isolate", isolation: "V8 isolate", isDefault: true, available: true, enabled: true, permissions: true, artifacts: false, streams: false, languages: ["typescript", "javascript"], runtimes: ["deno 2.1"], maxTimeoutMs: 30_000 },
-    { id: "cmp_wasm", component: "f/wasm", name: "WebAssembly", tier: "isolate", isolation: "Wasm sandbox", isDefault: false, available: true, enabled: true, permissions: true, artifacts: true, streams: true, interfaces: ["wasi-http@0.2"], maxArtifactBytes: 64 << 20, languages: ["wasm"], runtimes: ["f-wasm 0.1"], maxTimeoutMs: 300_000 },
+    { id: "cmp_wasm", component: "f/wasm", name: "WebAssembly", tier: "isolate", isolation: "Wasm sandbox", isDefault: false, available: true, enabled: true, permissions: true, artifacts: true, streams: true, fuel: true, reuse: true, interfaces: ["wasi-http@0.2", "kild-function@0.1"], maxArtifactBytes: 64 << 20, languages: ["wasm"], runtimes: ["f-wasm 0.1"], maxTimeoutMs: 1_800_000 },
     { id: "cmp_fsource", component: "f/source", name: "Node builds", tier: "process", isolation: "container", isDefault: false, available: true, enabled: true, permissions: false, artifacts: false, streams: false, presets: ["node", "bun", "python"], languages: ["javascript", "typescript", "python"], maxTimeoutMs: 300_000 },
   ];
 }
@@ -259,6 +259,8 @@ export function mockFunctions(): FunctionsApi {
       if (f.serving && f.serving.id !== d.id) Object.assign(f.serving, { state: "removed", updatedAt: now() });
       f.serving = d;
       f.deployedFromRevision = d.revision;
+      // The starter answers HTTP only; any other component here has the typed exports too.
+      f.exports = !runnerOf(f.runner).artifacts ? undefined : f.spec.artifact?.name === "starter.wasm" ? ["http"] : ["http", "schedule", "queue"];
       if (p.code) {
         f.code = p.code;
         f.spec = { ...f.spec, origin: p.code.origin };

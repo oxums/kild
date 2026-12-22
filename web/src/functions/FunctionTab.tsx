@@ -36,6 +36,7 @@ import { functionsApi, type FunctionCheck, type FnArtifact, type FunctionRunnerV
 import { ArtifactCard, ComponentMisfit, FilesMisfit, type Back } from "./ArtifactCard";
 import { dropUpload, startUpload } from "./artifact";
 import { ConfigPanel } from "./ConfigPanel";
+import { Exports } from "./Exports";
 import { InvocationsPanel } from "./InvocationsPanel";
 import { downloadFnFile } from "./BinaryFile";
 import { addFiles, afterUpload, BUSY_STATES, cleanSource, fileOf, fileSize, forRunner, freshName, isBinary, isDirty, pathError, removeFile, renameFile, sourceKind, takesComponent, withCode, withComponent } from "./logic";
@@ -250,6 +251,8 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
     >
       <div className="flex min-h-8 items-center gap-2">
         <RunnerSelect runners={runners} value={runnerId} onChange={pickRunner} />
+        {/* Of the deployed component, so not while another runner is picked. */}
+        <Exports exports={runner ? undefined : fn.exports} />
         <span className="flex-1" />
         <IconButton label="Discard edits" icon={Undo2} size="icon-sm" disabled={!dirty} onClick={discard} />
         <Tip content={!dirty ? `Nothing to deploy: ${component ? "upload a component, or edit a trigger first" : "edit the code or a trigger first"}` : (blocked ?? "Save as a revision and deploy")} shortcut={dirty && !blocked ? ["mod", "s"] : undefined}>

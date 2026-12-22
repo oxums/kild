@@ -2,18 +2,21 @@
 //! Windows). It checks who asks, admits the call and streams the answer; the
 //! x-kild-fn-result trailer says how it ended.
 
-use crate::call::{self, Answered};
+use crate::call::{self, Answered, Room, Warm};
 use crate::config::{Config, FunctionSpec};
 use crate::control::Events;
 use crate::egress::{Client, Outbound};
-use crate::engine::{self, Function, Ticker};
+use crate::engine::{self, Function, Machine};
 use crate::held::{FIELDS, WINDOW, sent};
 use crate::limits::{LOOKUPS, Project, Stats, Total, size};
 use crate::logs::CallLog;
 use crate::result::{BUSY, FAILED, NOT_FOUND, Outcome, UNAUTHORIZED};
-use crate::sign::{self, Verifier};
+use crate::reuse::Idle;
+use crate::sign::{self, Call, Verifier};
 use crate::unix_ms;
+use crate::world::Typed;
 use bytes::Bytes;
+use http::request::Parts;
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode, header};
 use http_body::{Body, Frame};
 use http_body_util::BodyExt;
@@ -22,12 +25,13 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{Semaphore, oneshot, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot, watch};
+use tokio::time::Instant;
 use wasmtime::Engine;
 use wasmtime_wasi_http::WasiBody;
 use wasmtime_wasi_http::io::TokioIo;
@@ -50,8 +54,10 @@ pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
 
 pub struct Runner {
     pub cfg: Config,
-    pub engine: Engine,
-    pub ticker: Arc<Ticker>,
+    machine: Arc<Machine>,
+    /// The one that counts fuel, once a function asks for it.
+    counting: Mutex<Option<Arc<Machine>>>,
+    pub idle: Arc<Idle>,
     pub memory: Arc<Total>,
     /// Turns for guests that compute without a pause: one thread fewer than
     /// there are, so that loops never keep connections and short calls waiting.
@@ -70,23 +76,28 @@ pub struct Runner {
     draining: watch::Sender<bool>,
 }
 
+/// What a call got: its function, one of that function's own places, its log,
+/// and where it runs.
+type Admitted = (Arc<Function>, OwnedSemaphorePermit, Arc<CallLog>, Room);
+
 impl Runner {
     pub fn new(cfg: Config, engine: Engine, client: Client, events: Events) -> Result<Arc<Runner>, String> {
         Ok(Arc::new(Runner {
-            ticker: Ticker::start(engine.clone(), Duration::from_millis(cfg.epoch_tick_ms)),
+            machine: Machine::start(engine, Duration::from_millis(cfg.epoch_tick_ms)),
+            counting: Mutex::default(),
+            idle: Arc::default(),
             memory: Arc::new(Total::new(cfg.max_memory_total)),
             busy: Arc::new(Semaphore::new(threads() - 1)),
             client: Arc::new(client),
             events,
             functions: RwLock::default(),
-            verifier: Verifier::new(&cfg.key, cfg.max_age_ms)?,
+            verifier: Verifier::new(&cfg.key, cfg.max_age_ms, cfg.pool_wait_ms)?,
             pool: Arc::new(Semaphore::new(cfg.pool_slots as usize)),
             projects: Mutex::default(),
             compiling: Semaphore::new(cfg.compile_jobs),
             deploying: Mutex::default(),
             deploys: AtomicU64::new(0),
             draining: watch::Sender::new(false),
-            engine,
             cfg,
         }))
     }
@@ -99,21 +110,33 @@ impl Runner {
     ///
     /// Compiling takes from microseconds to minutes, so deploys overtake each
     /// other: the order is that of the calls of this function, and a deploy
-    /// that a newer one or a removal overtook changes nothing.
-    pub fn deploy(self: &Arc<Runner>, spec: FunctionSpec) -> impl Future<Output = Result<(), String>> + Send + use<> {
+    /// that a newer one or a removal overtook changes nothing. Returns what the
+    /// function answers.
+    pub fn deploy(
+        self: &Arc<Runner>,
+        spec: FunctionSpec,
+    ) -> impl Future<Output = Result<Vec<&'static str>, String>> + Send + use<> {
         let (runner, id) = (self.clone(), spec.id.clone());
         let turn = self.deploys.fetch_add(1, Relaxed);
         self.deploying.lock().unwrap().insert(id.clone(), turn);
         async move {
             let loaded = runner.load(spec).await;
-            let mut functions = runner.functions.write().unwrap();
-            let mut deploying = runner.deploying.lock().unwrap();
-            if deploying.get(&id) != Some(&turn) {
-                return Err("the function was deployed again or removed before this version was ready: nothing to do, the newer change counts".into());
+            let (exports, old) = {
+                let mut functions = runner.functions.write().unwrap();
+                let mut deploying = runner.deploying.lock().unwrap();
+                if deploying.get(&id) != Some(&turn) {
+                    return Err("the function was deployed again or removed before this version was ready: nothing to do, the newer change counts".into());
+                }
+                deploying.remove(&id);
+                let new = Arc::new(loaded?);
+                (new.exports(), functions.insert(id, new))
+            };
+            // After the change: a call that ends from now on keeps no instance
+            // of the old version (`keep`).
+            if let Some(old) = old {
+                runner.idle.forget(&old);
             }
-            deploying.remove(&id);
-            functions.insert(id, Arc::new(loaded?));
-            Ok(())
+            Ok(exports)
         }
     }
 
@@ -122,11 +145,24 @@ impl Runner {
         let old = self.functions.read().unwrap().get(&spec.id).cloned();
         let (runner, project) = (self.clone(), self.project(&spec.project));
         let loaded = tokio::task::spawn_blocking(move || {
-            engine::load(&runner.engine, &runner.cfg, spec, project, old.as_deref())
+            let machine = if spec.fuel > 0 { runner.counting()? } else { runner.machine.clone() };
+            engine::load(machine, &runner.cfg, spec, project, old.as_deref())
         });
         loaded
             .await
             .map_err(|e| format!("Wasmtime failed while compiling the component ({e}): report it with the file"))?
+    }
+
+    fn counting(&self) -> Result<Arc<Machine>, String> {
+        let mut counting = self.counting.lock().unwrap();
+        if let Some(machine) = &*counting {
+            return Ok(machine.clone());
+        }
+        let (engine, warnings) =
+            engine::engine(&self.cfg, true).map_err(|e| format!("the engine that counts fuel did not start: {e}"))?;
+        // Its component writes stderr to the server's log.
+        warnings.iter().for_each(|w| eprintln!("the engine for functions with a fuel limit: {w}"));
+        Ok(counting.insert(Machine::start(engine, Duration::from_millis(self.cfg.epoch_tick_ms))).clone())
     }
 
     /// A project's share; it lasts as long as one of its functions or calls.
@@ -143,9 +179,80 @@ impl Runner {
     }
 
     pub fn remove(&self, id: &str) {
-        let mut functions = self.functions.write().unwrap();
-        self.deploying.lock().unwrap().remove(id);
-        functions.remove(id);
+        let old = {
+            let mut functions = self.functions.write().unwrap();
+            self.deploying.lock().unwrap().remove(id);
+            functions.remove(id)
+        };
+        if let Some(old) = old {
+            self.idle.forget(&old);
+        }
+    }
+
+    /// Puts an instance aside for the next call, if its version still serves.
+    pub fn keep(&self, f: &Arc<Function>, warm: Warm) {
+        let functions = self.functions.read().unwrap();
+        let _unused = match functions.get(&*f.id) {
+            Some(now) if Arc::ptr_eq(now, f) => self.idle.put(f, warm, Duration::from_millis(self.cfg.reuse_idle_ms)),
+            _ => Some(warm),
+        };
+        drop(functions);
+    }
+
+    /// A warm instance or places for a new one; waits for places up to
+    /// poolWaitMs. The error says what was full.
+    async fn room(&self, f: &Arc<Function>) -> Result<Room, String> {
+        if f.reuse
+            && let Some(warm) = self.idle.take(f)
+        {
+            return Ok(Room::Warm(warm));
+        }
+        let project = &f.project;
+        let until = Instant::now() + Duration::from_millis(self.cfg.pool_wait_ms);
+        let waited = format!(
+            "and none came free within {} ms (poolWaitMs): try again shortly, make calls faster",
+            self.cfg.pool_wait_ms
+        );
+        let own = self.places(&project.slots, &project.waiting, project.max_slots, Some(project), f.weight, until);
+        let own = own.await.ok_or_else(|| {
+            format!(
+                "all {} calls this project's functions may answer at once on this server are running, {waited}, or raise projectShare or poolSlots in the runner's settings",
+                project.max_slots
+            )
+        })?;
+        let slots = self.cfg.pool_slots;
+        let shared = self.places(&self.pool, &self.idle.waiting, slots, None, f.weight, until);
+        let shared = shared.await.ok_or_else(|| {
+            format!("all {slots} slots of the runner are taken by running calls, {waited}, or raise poolSlots in the runner's settings")
+        })?;
+        Ok(Room::New((own, shared)))
+    }
+
+    /// Takes `n` of `slots`, from idle instances (of the project `of`, or any)
+    /// if they have the last ones. At most `max` wait, so that who waits holds
+    /// no more than who runs.
+    async fn places(
+        &self,
+        slots: &Arc<Semaphore>,
+        queue: &AtomicU32,
+        max: u32,
+        of: Option<&Arc<Project>>,
+        n: u32,
+        until: Instant,
+    ) -> Option<OwnedSemaphorePermit> {
+        if let Ok(p) = slots.clone().try_acquire_many_owned(n) {
+            return Some(p);
+        }
+        let _waiting = self.idle.wait(queue, max)?;
+        loop {
+            if let Ok(p) = slots.clone().try_acquire_many_owned(n) {
+                return Some(p);
+            }
+            if !self.idle.evict(of) {
+                break;
+            }
+        }
+        tokio::time::timeout_at(until, slots.clone().acquire_many_owned(n)).await.ok()?.ok()
     }
 
     /// Lets running calls finish and their answers leave, up to the drain time.
@@ -186,11 +293,11 @@ impl Runner {
                 Ok::<_, Infallible>(res)
             }
         });
-        let streams = self.cfg.pool_slots.saturating_mul(2).max(256);
+        let streams = self.cfg.pool_slots.saturating_mul(2).saturating_add(256);
         let conn = hyper::server::conn::http2::Builder::new(Spawn)
             .initial_stream_window_size(WINDOW)
             .initial_connection_window_size((1 << 31) - 1)
-            // Over the pool's size, so that a full pool answers "busy".
+            // Over what may run and wait, so that a full pool answers "busy".
             .max_concurrent_streams(streams)
             // Only Kild connects. Its clients may all go away at once, and that
             // must not end the connection every other call is on.
@@ -205,25 +312,20 @@ impl Runner {
         _ = conn.await;
     }
 
-    async fn handle(self: Arc<Runner>, req: Request<Incoming>) -> Response<Reply> {
-        let (mut parts, body) = req.into_parts();
-        let now = unix_ms();
-        let unauthorized = |why: String| {
-            refuse(401, Outcome::failed(UNAUTHORIZED, format!("the request is not a new one signed by Kild: {why}")))
-        };
-        let call = match self.verifier.verify(&parts, now) {
-            Ok(call) => call,
-            Err(why) => return unauthorized(why),
-        };
+    /// Finds a call's function and a place to run it, or says why there is none.
+    #[allow(clippy::result_large_err)] // the refusal is the response itself
+    async fn admit(&self, call: &Call, parts: &Parts) -> Result<Admitted, Response<Reply>> {
         let Some(f) = self.functions.read().unwrap().get(&call.id).cloned() else {
-            return refuse(
+            return Err(refuse(
                 404,
                 Outcome::failed(NOT_FOUND, format!("the runner has no function {}: deploy it again", call.id)),
-            );
+            ));
         };
+        let later = self.later();
         let Ok(own) = f.slots.clone().try_acquire_owned() else {
-            return refuse(
+            return Err(busy(
                 429,
+                later,
                 Outcome::failed(
                     BUSY,
                     format!(
@@ -231,37 +333,8 @@ impl Runner {
                         f.concurrency
                     ),
                 ),
-            );
+            ));
         };
-        let Ok(share) = f.project.slots.clone().try_acquire_many_owned(f.weight) else {
-            return refuse(
-                503,
-                Outcome::failed(
-                    BUSY,
-                    format!(
-                        "all {} calls this project's functions may answer at once on this server are running: try again shortly, or raise projectShare or poolSlots in the runner's settings",
-                        f.project.max_slots
-                    ),
-                ),
-            );
-        };
-        // shortcut: a full pool answers at once; W2 lets callers wait (queueWait).
-        let Ok(shared) = self.pool.clone().try_acquire_many_owned(f.weight) else {
-            return refuse(
-                503,
-                Outcome::failed(
-                    BUSY,
-                    format!(
-                        "all {} slots of the runner are taken by running calls: try again shortly, or raise poolSlots in the runner's settings",
-                        self.cfg.pool_slots
-                    ),
-                ),
-            );
-        };
-        if let Err(why) = self.verifier.first(&call, now) {
-            return unauthorized(why);
-        }
-
         let (trace, span) = trace(&parts.headers);
         let log = Arc::new(CallLog {
             events: self.events.clone(),
@@ -275,6 +348,51 @@ impl Runner {
             project: f.project.clone(),
             lost: f.lost.clone(),
         });
+        let room = match self.room(&f).await {
+            Ok(room) => room,
+            Err(why) => {
+                // Once a second: a full pool refuses many calls.
+                let now = unix_ms();
+                if now.saturating_sub(f.told_full.load(Relaxed)) >= 1000 {
+                    f.told_full.store(now, Relaxed);
+                    log.line("warn", format!("Kild refused a call with 503: {why}."));
+                }
+                return Err(busy(503, later, Outcome { log_lines: log.count(), ..Outcome::failed(BUSY, why) }));
+            }
+        };
+        Ok((f, own, log, room))
+    }
+
+    /// Seconds after which a refused call may find a place.
+    fn later(&self) -> u64 {
+        self.cfg.pool_wait_ms.div_ceil(1000).max(1)
+    }
+
+    async fn handle(self: Arc<Runner>, req: Request<Incoming>) -> Response<Reply> {
+        let (mut parts, body) = req.into_parts();
+        let now = unix_ms();
+        let unauthorized = |why: String| {
+            refuse(401, Outcome::failed(UNAUTHORIZED, format!("the request is not a new one signed by Kild: {why}")))
+        };
+        let call = match self.verifier.verify(&parts, now) {
+            Ok(call) => call,
+            Err(why) => return unauthorized(why),
+        };
+        let (f, own, log, room) = loop {
+            let let_in = match self.admit(&call, &parts).await {
+                Ok(let_in) => let_in,
+                Err(refusal) => return refusal,
+            };
+            // It may have waited: a function that was removed meanwhile, or has
+            // a stricter policy now, must not run as it was.
+            if self.functions.read().unwrap().get(&call.id).is_some_and(|now| Arc::ptr_eq(now, &let_in.0)) {
+                break let_in;
+            }
+        };
+        if let Err(why) = self.verifier.first(&call, now) {
+            return unauthorized(why);
+        }
+
         let out = Outbound {
             client: self.client.clone(),
             policy: f.policy.clone(),
@@ -286,17 +404,24 @@ impl Runner {
         clean_request(&mut parts.headers, &f.trigger_token);
         parts.uri = call::public_uri(&parts);
         let head = parts.method == Method::HEAD;
+        // The signature covers the trigger, so nobody else gets a typed call.
+        let typed = match call.trigger.as_str() {
+            "schedule" => f.world.schedule.map(Typed::Schedule),
+            "queue" => f.world.queue.map(Typed::Queue),
+            _ => None,
+        };
         let timeout = if call.timeout.is_zero() { f.timeout } else { call.timeout.min(f.timeout) };
         let guest = Request::from_parts(parts, call::unsync(body));
 
         let (answer, answered) = oneshot::channel::<Answered>();
         let (finish, finished) = oneshot::channel::<Outcome>();
+        let later = self.later();
         let runner = self.clone();
         // Its own task: a panic in it ends this call and nothing else. When the
         // client goes away the reply is dropped, and the call stops with it.
         let task = Task(tokio::spawn(async move {
-            let outcome = call::run(&runner, &f, out, guest, timeout, answer).await;
-            drop((own, share, shared));
+            let outcome = call::run(&runner, &f, room, out, typed, guest, timeout, answer).await;
+            drop(own);
             _ = finish.send(outcome);
         }));
 
@@ -324,7 +449,7 @@ impl Runner {
                         },
                     ),
                     crate::result::TIMEOUT => refuse(504, o),
-                    BUSY => refuse(503, o),
+                    BUSY => busy(503, later, o),
                     _ => refuse(502, o),
                 };
             }
@@ -446,6 +571,13 @@ fn refuse(status: u16, o: Outcome) -> Response<Reply> {
         .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
         .body(Reply::Text(Some(format!("{}\n", o.error).into())))
         .expect("a valid response")
+}
+
+/// The function did not run: the same call may come again in `later` seconds.
+fn busy(status: u16, later: u64, o: Outcome) -> Response<Reply> {
+    let mut res = refuse(status, o);
+    res.headers_mut().insert(header::RETRY_AFTER, later.into());
+    res
 }
 
 /// Runs hyper's work on tokio.

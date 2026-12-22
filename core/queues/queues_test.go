@@ -542,11 +542,32 @@ func TestOldFunctionQueues(t *testing.T) {
 	if err != nil || len(ms) != 2 || ms[0].Receipt == "" {
 		t.Fatalf("resource receive: %+v %v", ms, err)
 	}
+	if n, err := router.Extend(r.ctx, queue.Scoped(e.ID, "orders"), ms, time.Minute); n != 2 || err != nil {
+		t.Errorf("resource extend: %d %v", n, err)
+	}
 	if err := router.Nack(r.ctx, queue.Scoped(e.ID, "orders"), ms[1], 0, "retry"); err != nil {
 		t.Errorf("resource nack: %v", err)
 	}
+	if n, err := router.Extend(r.ctx, queue.Scoped(e.ID, "orders"), ms, time.Minute); n != 1 || err != nil {
+		t.Errorf("extending one that was given back: %d %v, want the other one only", n, err)
+	}
 	if err := router.Ack(r.ctx, queue.Scoped(e.ID, "orders"), ms[1]); !queue.IsLost(err) {
 		t.Errorf("acking a given-back message: %v, want lost (store.ErrConflict)", err)
+	}
+
+	// a batch the table delivered before the resource had its name
+	if _, err := table.Send(r.ctx, queue.Scoped(e.ID, "orders"), []string{"early"}, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	early, err := table.Receive(r.ctx, queue.Scoped(e.ID, "orders"), 10, time.Minute)
+	if err != nil || len(early) != 1 {
+		t.Fatal(early, err)
+	}
+	if n, err := router.Extend(r.ctx, queue.Scoped(e.ID, "orders"), early, time.Minute); n != 1 || err != nil {
+		t.Errorf("extending the table's: %d %v", n, err)
+	}
+	if err := router.Ack(r.ctx, queue.Scoped(e.ID, "orders"), early[0]); err != nil {
+		t.Errorf("acking the table's: %v", err)
 	}
 
 	// table messages waiting under the resource's name: moved once

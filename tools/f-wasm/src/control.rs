@@ -50,6 +50,9 @@ pub enum Event {
         id: u64,
         #[serde(skip_serializing_if = "String::is_empty")]
         error: String,
+        /// What a deployed function answers: "http", "schedule", "queue".
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        exports: Vec<&'static str>,
     },
     Log(LogLine),
     /// Lines this function printed that were lost, because more was printed
@@ -86,8 +89,12 @@ pub struct LogLine {
 const MAX_ERROR: usize = 4096;
 
 impl Event {
-    pub fn reply(id: u64, done: Result<(), String>) -> Event {
-        Event::Reply { id, error: done.map_or_else(|e| crate::cut(&e, MAX_ERROR).into(), |()| String::new()) }
+    pub fn reply(id: u64, done: Result<Vec<&'static str>, String>) -> Event {
+        let (exports, error) = match done {
+            Ok(exports) => (exports, String::new()),
+            Err(e) => (Vec::new(), crate::cut(&e, MAX_ERROR).into()),
+        };
+        Event::Reply { id, error, exports }
     }
 
     pub fn fatal(error: &str) -> Event {

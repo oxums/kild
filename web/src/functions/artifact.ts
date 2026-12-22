@@ -27,16 +27,17 @@ import { putFunction, qkf } from "./queries";
 export function componentError(name: string, head: Uint8Array, size: number, max?: number): string | undefined {
   const starts = (...b: number[]) => b.every((x, i) => head[i] === x);
   if (!size) return `${name} is empty. Build the component again and pick the .wasm file it wrote.`;
-  if (starts(0x7f, 0x45, 0x4c, 0x46)) return `${name} is native code (a precompiled .cwasm file), which Kild can't check, so it doesn't run it. Pick the .wasm file it was compiled from: Kild compiles it itself.`;
+  // A precompiled .cwasm: the server knows which ones an admin trusts, and its refusal names the digest and the setting.
+  const native = starts(0x7f, 0x45, 0x4c, 0x46);
   if (starts(0x1f, 0x8b)) return `${name} is gzip-compressed. Unpack it (gunzip), then pick the .wasm file.`;
   if (starts(0x50, 0x4b)) return `${name} is a zip archive. Unpack it, then pick the .wasm file inside.`;
   if (head.every((b) => b < 127 && (b >= 32 || (b >= 9 && b <= 13))))
     return `${name} is text, not a compiled component. Pick the .wasm file your build wrote; a .wat source becomes one with: wasm-tools parse app.wat -o app.wasm`;
   if (size < 8) return `${name} has only ${size} bytes, so it was cut short. Build or copy it again.`;
-  if (!starts(0x00, 0x61, 0x73, 0x6d)) return `${name} doesn't start like a WebAssembly file. Pick the .wasm file your build wrote.`;
+  if (!native && !starts(0x00, 0x61, 0x73, 0x6d)) return `${name} doesn't start like a WebAssembly file. Pick the .wasm file your build wrote.`;
   if (starts(0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00))
     return `${name} is a core WebAssembly module, and Kild runs components. In Rust build it with: cargo build --release --target wasm32-wasip2. Any other module becomes one with: wasm-tools component new app.wasm -o component.wasm`;
-  if (!starts(0x00, 0x61, 0x73, 0x6d, 0x0d, 0x00, 0x01, 0x00)) return `${name} was built with a WebAssembly toolchain this Kild doesn't know. Update the toolchain and Kild, then build it again.`;
+  if (!native && !starts(0x00, 0x61, 0x73, 0x6d, 0x0d, 0x00, 0x01, 0x00)) return `${name} was built with a WebAssembly toolchain this Kild doesn't know. Update the toolchain and Kild, then build it again.`;
   if (max && size > max)
     return `${name} is ${bytes(size, 1)}, and this runner takes at most ${bytes(max, 1)}. Build it optimized and without debug information (wasm-tools strip app.wasm -o small.wasm), or raise functions.artifact.max_bytes and the runner's maxArtifactBytes (Settings → Components).`;
   return undefined;

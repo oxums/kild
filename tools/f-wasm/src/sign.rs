@@ -24,6 +24,8 @@ pub struct Call {
 pub struct Verifier {
     key: hmac::Key,
     max_age: u64,
+    /// How long a call may wait between `verify` and `first`.
+    wait: u64,
     seen: Mutex<Seen>,
 }
 
@@ -37,10 +39,15 @@ struct Seen {
 }
 
 impl Verifier {
-    pub fn new(key_hex: &str, max_age_ms: u64) -> Result<Verifier, String> {
+    pub fn new(key_hex: &str, max_age_ms: u64, wait_ms: u64) -> Result<Verifier, String> {
         let key =
             unhex(key_hex).filter(|k| k.len() >= 32).ok_or("the signing key must be at least 64 hex characters")?;
-        Ok(Verifier { key: hmac::Key::new(hmac::HMAC_SHA256, &key), max_age: max_age_ms, seen: Mutex::default() })
+        Ok(Verifier {
+            key: hmac::Key::new(hmac::HMAC_SHA256, &key),
+            max_age: max_age_ms,
+            wait: wait_ms,
+            seen: Mutex::default(),
+        })
     }
 
     /// Checks a request. Its invocation id is used up by `first`, only once the
@@ -83,7 +90,7 @@ impl Verifier {
 
     /// Whether `call`, verified at `now`, did not run before; it has from now on.
     pub fn first(&self, call: &Call, now: u64) -> Result<(), String> {
-        if !self.seen.lock().unwrap().first(&call.invocation, now, self.max_age) {
+        if !self.seen.lock().unwrap().first(&call.invocation, now, 2 * (self.max_age + self.wait)) {
             return Err(format!("invocation {} already ran", call.invocation));
         }
         Ok(())
@@ -91,9 +98,10 @@ impl Verifier {
 }
 
 impl Seen {
-    fn first(&mut self, id: &str, now: u64, max_age: u64) -> bool {
-        // A signature is good from max_age before its time to max_age after.
-        if now.abs_diff(self.turned) > 2 * max_age {
+    fn first(&mut self, id: &str, now: u64, keep: u64) -> bool {
+        // A signature is good from max_age before its time to max_age after, and
+        // its call may wait for a place after that; `now` is from before it did.
+        if now.abs_diff(self.turned) > keep {
             self.before = std::mem::take(&mut self.now);
             self.turned = now;
         }
@@ -149,7 +157,7 @@ mod tests {
 
     #[test]
     fn accepts_once_within_the_age() {
-        let v = Verifier::new(KEY, 1000).unwrap();
+        let v = Verifier::new(KEY, 1000, 0).unwrap();
         assert!(v.verify(&signed("/a?b=1", "i1", 10_000), 10_900).is_ok(), "looking at it does not use it up");
         assert_eq!(once(&v, &signed("/a?b=1", "i1", 10_000), 10_900).ok().unwrap().timeout.as_millis(), 5000);
         assert!(once(&v, &signed("/a?b=1", "i1", 10_000), 10_900).err().unwrap().contains("already ran"));
@@ -173,12 +181,12 @@ mod tests {
             .header(SIGNATURE, "17fa00c6bef7143ab66009f5544d7f97672d80b58d31b55f96f63193b59d7798")
             .body(())
             .unwrap();
-        assert!(Verifier::new(KEY, 1000).unwrap().verify(&req.into_parts().0, 1_766_000_000_000).is_ok());
+        assert!(Verifier::new(KEY, 1000, 0).unwrap().verify(&req.into_parts().0, 1_766_000_000_000).is_ok());
     }
 
     #[test]
     fn a_replay_is_refused_for_as_long_as_its_signature_is_good() {
-        let v = Verifier::new(KEY, 1000).unwrap();
+        let v = Verifier::new(KEY, 1000, 0).unwrap();
         // Used as early as possible, replayed as late as possible, with
         // other calls turning the generations in between.
         assert!(once(&v, &signed("/", "i", 10_000), 9_000).is_ok());
@@ -190,7 +198,7 @@ mod tests {
 
     #[test]
     fn any_changed_part_breaks_the_signature() {
-        let v = Verifier::new(KEY, 1000).unwrap();
+        let v = Verifier::new(KEY, 1000, 0).unwrap();
         let change = |f: &dyn Fn(&mut Parts)| {
             let mut p = signed("/a", "i", 10_000);
             f(&mut p);
@@ -205,6 +213,6 @@ mod tests {
         assert!(change(&|p| _ = p.headers.insert("traceparent", "00-x".parse().unwrap())).contains("match"));
         assert!(change(&|p| _ = p.headers.append(ID, "fn_2".parse().unwrap())).contains("twice"));
         assert!(change(&|p| _ = p.headers.insert(SIGNATURE, "zz".parse().unwrap())).contains("hex"));
-        assert!(Verifier::new("abcd", 1).is_err(), "short key");
+        assert!(Verifier::new("abcd", 1, 0).is_err(), "short key");
     }
 }

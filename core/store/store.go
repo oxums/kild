@@ -341,6 +341,8 @@ type Ops interface {
 	// NackQueueMessage makes a leased message ready again at retryAt, or dead
 	// when it is out of attempts. ErrConflict when the lease was lost.
 	NackQueueMessage(ctx context.Context, id, receipt string, retryAt time.Time, errMsg string) error
+	// ExtendQueueMessages moves the end of a lease; returns how many of ids receipt still holds.
+	ExtendQueueMessages(ctx context.Context, ids []string, receipt string, until time.Time) (int, error)
 	ListQueueMessages(ctx context.Context, queue, state string, p Page) (List[*QueueMessage], error) // state "" = all; oldest first
 	// QueueStats counts by state the queues whose name starts with prefix, one query.
 	QueueStats(ctx context.Context, prefix string, at time.Time) ([]QueueStats, error)

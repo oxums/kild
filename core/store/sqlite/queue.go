@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/lu2000luk/kild/core/domain"
@@ -119,6 +120,28 @@ func (c *conn) NackQueueMessage(ctx context.Context, id, receipt string, retryAt
 		}
 		return nil
 	})
+}
+
+func (c *conn) ExtendQueueMessages(ctx context.Context, ids []string, receipt string, until time.Time) (int, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	n := 0
+	err := c.write(ctx, func(c *conn) error {
+		args := []any{ms(until), ms(now()), receipt}
+		for _, id := range ids {
+			args = append(args, id)
+		}
+		res, err := c.db.ExecContext(ctx, `UPDATE queue_messages SET visible_at = ?, updated_at = ?
+			WHERE receipt = ? AND state = 'inflight' AND id IN (?`+strings.Repeat(",?", len(ids)-1)+`)`, args...)
+		if err != nil {
+			return mapErr(err)
+		}
+		m, err := res.RowsAffected()
+		n = int(m)
+		return err
+	})
+	return n, err
 }
 
 func (c *conn) ListQueueMessages(ctx context.Context, queue, state string, p store.Page) (store.List[*store.QueueMessage], error) {

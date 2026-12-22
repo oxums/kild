@@ -74,6 +74,7 @@ type compRunner struct {
 	asked   int // GetStreamEndpoint
 	logs    map[string][]*functionv1.LogLine
 	invokes int
+	invoke  func(context.Context, *functionv1.InvokeRequest) (*functionv1.InvokeResponse, error) // nil: "whole"
 }
 
 func (r *compRunner) GetCapabilities(context.Context, *connect.Request[functionv1.GetCapabilitiesRequest]) (*connect.Response[functionv1.GetCapabilitiesResponse], error) {
@@ -121,7 +122,11 @@ func (r *compRunner) List(context.Context, *connect.Request[functionv1.ListReque
 	defer r.mu.Unlock()
 	res := &functionv1.ListResponse{}
 	for id, m := range r.fns {
-		res.Deployments = append(res.Deployments, &functionv1.Deployment{FunctionId: id, Version: m.Version, EgressDevice: m.GetEgress().GetDevice()})
+		d := &functionv1.Deployment{FunctionId: id, Version: m.Version, EgressDevice: m.GetEgress().GetDevice()}
+		if m.Artifact.GetNative() {
+			d.NativeDigest = m.Artifact.Digest
+		}
+		res.Deployments = append(res.Deployments, d)
 	}
 	return connect.NewResponse(res), nil
 }
@@ -530,7 +535,7 @@ type tagStore struct {
 	now string
 }
 
-func (s *tagStore) PullWasm(ctx context.Context, ref, repo string, limit int64) (registry.Wasm, error) {
+func (s *tagStore) PullWasm(ctx context.Context, ref, repo string, limit int64, _ ...string) (registry.Wasm, error) {
 	if s.now == "" {
 		return registry.Wasm{}, context.DeadlineExceeded
 	}

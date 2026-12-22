@@ -14,14 +14,14 @@ import (
 	"time"
 )
 
-// P4 WASM functions, phases W0 and W1 (docs/15): the starter, an uploaded
+// P4 WASM functions (docs/15), phases W0 and W1: the starter, an uploaded
 // component, a streamed answer, limits that end one call only, a refused host
 // and a rollback by digest, through the public API and the real runner.
 
-// probe is the runner's own test component (tools/f-wasm/guests/src/probe.rs).
-func probe(t *testing.T) []byte {
+// guest is one of the runner's own test components (tools/f-wasm/guests/src).
+func guest(t *testing.T, name string) []byte {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "tools", "f-wasm", "tests", "guests", "probe.wasm"))
+	b, err := os.ReadFile(filepath.Join("..", "..", "tools", "f-wasm", "tests", "guests", name+".wasm"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,9 +66,9 @@ func digestOf(t *testing.T, v fnView) string {
 	return sp.Artifact.Digest
 }
 
-func TestFunctionsWasm(t *testing.T) {
-	c := item(t, "functions.wasm")
-	p := newProject(t, c)
+// wasmRunner is the f/wasm instance, made if there is none; without its program the test is skipped.
+func wasmRunner(t *testing.T, c *client) string {
+	t.Helper()
 	id, avail, reason := runnerOf(t, c, "f/wasm")
 	if id == "" {
 		var cv struct{ ID string }
@@ -83,6 +83,13 @@ func TestFunctionsWasm(t *testing.T) {
 	if !avail {
 		t.Skip("the f-wasm binary is not installed here (not verified): " + reason)
 	}
+	return id
+}
+
+func TestFunctionsWasm(t *testing.T) {
+	c := item(t, "functions.wasm")
+	p := newProject(t, c)
+	id := wasmRunner(t, c)
 	pub := newClient(c.base)
 
 	// The starter answers at once, with no build and nothing uploaded.
@@ -98,7 +105,7 @@ func TestFunctionsWasm(t *testing.T) {
 	if status, body := sendWasm(t, c, v.ID, []byte("\x00asm\x01\x00\x00\x00")); status < 400 || status >= 500 || !strings.Contains(body, "component") {
 		t.Errorf("a core module: %d %s, want it refused with what to build instead", status, body)
 	}
-	v = putWasm(t, c, v, probe(t))
+	v = putWasm(t, c, v, guest(t, "probe"))
 	if digestOf(t, v) == firstDigest {
 		t.Fatal("the upload did not change the component")
 	}
@@ -168,4 +175,64 @@ func TestFunctionsWasm(t *testing.T) {
 	if status, h, _, err := c.raw("GET", "/v1/functions/"+v.ID+"/artifact?deployment="+d.ID, nil); err != nil || status != 200 || h.Get("Docker-Content-Digest") != firstDigest {
 		t.Errorf("the rollback runs %s (%d, %v), want %s", h.Get("Docker-Content-Digest"), status, err, firstDigest)
 	}
+}
+
+// Phase W2: the typed exports, fuel, warm instances and precompiled components.
+func TestFunctionsWasmWorld(t *testing.T) {
+	c := item(t, "functions.wasm_world")
+	opsSet(t, c, "queue.retry.base", 50)
+	opsSet(t, c, "queue.retry.max", 200)
+	p := newProject(t, c)
+	v := putWasm(t, c, newFunction(t, p, "events", wasmRunner(t, c), true), guest(t, "events"))
+	var shown struct{ Exports []string }
+	c.ok(t, "GET", "/v1/functions/"+v.ID, nil, &shown)
+	if strings.Join(shown.Exports, " ") != "http schedule queue" {
+		t.Errorf("exports %v", shown.Exports)
+	}
+	pub := newClient(c.base)
+	count := func() string {
+		t.Helper()
+		status, _, body, err := pub.raw("GET", "/fn/"+v.ID+"/count", nil)
+		if err != nil || status != 200 {
+			t.Fatalf("/count: %d %s %v", status, body, err)
+		}
+		return string(body)
+	}
+	if a, b := count(), count(); a != "1" || b != "1" {
+		t.Errorf("an instance answered twice without limits.reuse: %s, %s", a, b)
+	}
+
+	if status, body := sendWasm(t, c, v.ID, []byte("\x7fELF\x02\x01\x01\x00 machine code")); status < 400 || status >= 500 || !strings.Contains(body, "functions.wasm.allow_precompiled") {
+		t.Errorf("a .cwasm nobody trusts: %d %s", status, body)
+	}
+
+	v = saveSpec(t, c, v, func(sp map[string]any) {
+		sp["limits"] = map[string]any{"reuse": true, "fuel": 50_000_000}
+		sp["schedules"] = []any{map[string]any{"cron": "@every 2s"}}
+		sp["queues"] = []any{map[string]any{"queue": "mail", "batchSize": 5}}
+	})
+	eventually(t, func() string { return "no instance was used again" }, func() bool { return count() != "1" })
+	if status, _, body, err := pub.raw("GET", "/fn/"+v.ID+"/loop", nil); err != nil || status < 500 {
+		t.Errorf("/loop: %d %s %v, want it ended", status, body, err)
+	}
+
+	var sent struct{ IDs []string }
+	c.ok(t, "POST", p.envPath()+"/queues/mail/messages", map[string]any{"messages": []any{"one", "again"}, "maxAttempts": 2}, &sent)
+	var dead struct {
+		Items []struct{ ID, LastError string }
+	}
+	eventually(t, func() string { return fmt.Sprintf("only the message that queue() handed back dies: %+v", dead.Items) }, func() bool {
+		c.ok(t, "GET", p.envPath()+"/queues/mail/messages?state=dead", nil, &dead)
+		return len(dead.Items) == 1 && dead.Items[0].ID == sent.IDs[1]
+	})
+	var seen []fnInvocation
+	eventually(t, func() string { return fmt.Sprintf("a scheduled() call and a loop that names limits.fuel: %+v", seen) }, func() bool {
+		var scheduled, fuel bool
+		seen = invocations(t, c, v.ID)
+		for _, inv := range seen {
+			scheduled = scheduled || inv.Trigger == "schedule" && inv.Status == 204
+			fuel = fuel || strings.Contains(inv.Error, "limits.fuel")
+		}
+		return scheduled && fuel
+	})
 }

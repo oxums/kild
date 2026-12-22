@@ -114,8 +114,8 @@ func (s *Service) serveStream(w http.ResponseWriter, r *http.Request, runner str
 	trace := s.traceInvocation(snap.ProjectID, d.EnvironmentID, sp, h)
 	inv := Invocation{ID: domain.NewID("inv"), FunctionID: d.ResourceID, DeploymentID: d.ID, Trigger: TriggerHTTP, Method: r.Method, Path: c.path(), At: start.UTC()}
 
-	ctx, cancel := context.WithTimeout(r.Context(), timeout+5*time.Second) // the runner enforces timeout; this is the backstop
-	defer cancel()                                                         // stops the function when its answer is not wanted any more
+	ctx, cancel := context.WithTimeout(r.Context(), timeout+s.maxWait(r.Context(), runner)+5*time.Second) // the runner enforces timeout; this is the backstop
+	defer cancel()                                                                                        // stops the function when its answer is not wanted any more
 	var body *replayBody
 	if r.Body != nil && r.Body != http.NoBody && r.ContentLength != 0 {
 		body = &replayBody{src: http.MaxBytesReader(w, r.Body, limit), keep: int64(setStreamReplay.Get(s.Config, config.Instance))}
@@ -145,6 +145,9 @@ func (s *Service) serveStream(w http.ResponseWriter, r *http.Request, runner str
 		}
 		inv.Status, inv.Error, inv.Detail = failed.status, failed.err, failed.detail
 		s.recordStream(r.Context(), runner, snap.ProjectID, d.EnvironmentID, &inv, trace, r.URL.RawQuery, start, failed.how)
+		if failed.retry != "" {
+			w.Header().Set("Retry-After", failed.retry)
+		}
 		if failed.err != "" {
 			WriteProblem(w, failed.status, failed.code, failed.title, failed.err)
 		}
@@ -193,6 +196,7 @@ type streamFailure struct {
 	status      int
 	code, title string
 	err, detail string
+	retry       string                     // Retry-After, when the runner had no place for it
 	how         *functionv1.InvokeResponse // what the runner says about the call, when it ran
 }
 
@@ -263,7 +267,7 @@ func (s *Service) streamCall(ctx context.Context, runner string, d *domain.Deplo
 		f := &streamFailure{status: res.StatusCode, code: "function_failed", title: "The function did not answer", err: sentence(why), how: how}
 		switch word {
 		case fnstream.Busy:
-			f.code, f.title = "too_many", "Too many invocations at once"
+			f.code, f.title, f.retry = "too_many", "Too many invocations at once", res.Header.Get("Retry-After")
 		case fnstream.Timeout:
 			f.code, f.title = "timeout", "The function took too long"
 		case fnstream.Unauthorized, fnstream.NotFound:
@@ -276,7 +280,7 @@ func (s *Service) streamCall(ctx context.Context, runner string, d *domain.Deplo
 // recordStream records a streamed call. Its log lines are fetched after the
 // client has its answer.
 func (s *Service) recordStream(ctx context.Context, runner, projectID, envID string, inv *Invocation, trace *invSpan, query string, start time.Time, how *functionv1.InvokeResponse) {
-	inv.DurationMs = time.Since(start).Milliseconds()
+	inv.DurationMs, inv.Fuel = time.Since(start).Milliseconds(), how.GetUsage().GetFuel()
 	if inv.Error == "" && inv.Status >= 500 {
 		inv.Error = fmt.Sprintf("The function answered %d %s; its logs say why", inv.Status, http.StatusText(inv.Status))
 	}

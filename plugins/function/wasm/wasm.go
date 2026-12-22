@@ -8,6 +8,7 @@
 //   - proc.go: one process and its control protocol (tools/f-wasm/README.md).
 //   - invoke.go, service.go: the contract.
 //   - artifacts.go: the components on disk, by digest.
+//   - gvisor.go: the process inside gVisor, where that is wanted.
 //   - host.go: what is read from this server (addresses, memory, the binary).
 package wasm
 
@@ -51,6 +52,8 @@ var instanceSchema = []byte(`{
       "description": "Path to f-wasm, or a name looked up on PATH. The default is also found next to the kild program and in Kild's helpers directory.", "x-ui": {"group": "Runtime", "order": 1, "placeholder": "/usr/local/bin/f-wasm"}},
     "sandbox": {"type": "string", "enum": ["strict", "best-effort"], "default": "strict", "title": "Sandbox",
       "description": "The second wall around every function (Linux: no capabilities, Landlock, seccomp). strict refuses to run when the kernel lacks one of the three (Landlock: Linux 5.13 or newer; from 6.12 on it covers the most). best-effort takes what the kernel has: only for a server where you deploy every function yourself. Windows and macOS have none.", "x-ui": {"group": "Runtime", "order": 2, "widget": "radio"}},
+    "gvisor": {"type": "string", "enum": ["auto", "on", "off"], "default": "auto", "title": "gVisor around the runner",
+      "description": "Runs the whole runner process inside gVisor, so that a hole in Wasmtime does not reach this server's kernel. auto: on arm64 Linux, where Wasmtime calls its compiler less proven, if gVisor (runsc) is installed. on: always, and functions do not run without it. Costs some speed on every network request.", "x-ui": {"group": "Runtime", "order": 2.5, "widget": "radio", "advanced": true}},
     "wasi03": {"type": "boolean", "default": false, "title": "WASI 0.3 (experimental)",
       "description": "Also run components built for WASI 0.3 (wasi:http/handler@0.3). Wasmtime still calls its support experimental.", "x-ui": {"group": "Runtime", "order": 3, "advanced": true}},
     "startTimeoutMs": {"type": "integer", "default": 15000, "minimum": 500, "maximum": 600000, "title": "Start timeout",
@@ -68,8 +71,10 @@ var instanceSchema = []byte(`{
 
     "defaultTimeoutMs": {"type": "integer", "default": 30000, "minimum": 100, "maximum": 1800000, "title": "Default call timeout",
       "description": "Per call, for functions that set none.", "x-ui": {"group": "Limits", "order": 20, "unit": "ms"}},
-    "maxTimeoutMs": {"type": "integer", "default": 300000, "minimum": 100, "maximum": 1800000, "title": "Longest call timeout",
-      "description": "The longest timeout a function may set.", "x-ui": {"group": "Limits", "order": 21, "unit": "ms"}},
+    "maxTimeoutMs": {"type": "integer", "default": 1800000, "minimum": 100, "maximum": 1800000, "title": "Longest call timeout",
+      "description": "The longest timeout a function may set. The server's functions.invoke.max_timeout counts too.", "x-ui": {"group": "Limits", "order": 21, "unit": "ms"}},
+    "fuelDefault": {"type": "integer", "default": 0, "minimum": 0, "maximum": 9007199254740991, "title": "Default fuel per call",
+      "description": "How much one call may compute, for functions that set no fuel limit: about one unit for each WebAssembly instruction. 0: no limit but time. Counting makes functions slower.", "x-ui": {"group": "Limits", "order": 21.5, "advanced": true}},
     "memoryBytes": {"type": "integer", "default": 134217728, "minimum": 1048576, "maximum": 4294967296, "title": "Memory per call",
       "description": "The most memory one call may use, and what a function gets that sets no limit. A function may only set less.", "x-ui": {"group": "Limits", "order": 22, "unit": "bytes"}},
     "maxMemoryTotal": {"type": "integer", "default": 0, "minimum": 0, "maximum": 1099511627776, "title": "Memory for all calls",
@@ -80,12 +85,21 @@ var instanceSchema = []byte(`{
       "description": "The most of the call slots, the memory for all calls and the name lookups that one project's functions may take together, in percent, so that a busy project leaves some to the others. 100: no such limit.", "x-ui": {"group": "Limits", "order": 24.5, "unit": "%"}},
     "poolSlots": {"type": "integer", "default": 1000, "minimum": 1, "maximum": 30000, "title": "Call slots",
       "description": "Calls the runner answers at once, all functions together. A slot reserves address space, not memory.", "x-ui": {"group": "Limits", "order": 25, "advanced": true}},
+    "poolWaitMs": {"type": "integer", "default": 1000, "minimum": 0, "maximum": 60000, "title": "Wait for a slot",
+      "description": "How long a call waits when all call slots, or its project's share of them, are taken. After that it is answered with 503 and Retry-After; schedules and queue batches come again by themselves.", "x-ui": {"group": "Limits", "order": 25.5, "unit": "ms", "advanced": true}},
     "maxArtifactBytes": {"type": "integer", "default": 52428800, "minimum": 1024, "maximum": 1073741824, "title": "Largest component",
       "description": "The size of one function's .wasm file. A Python component is about 17 MB.", "x-ui": {"group": "Limits", "order": 26, "unit": "bytes"}},
     "maxResponseBytes": {"type": "integer", "default": 10485760, "minimum": 1024, "maximum": 1073741824, "title": "Largest buffered response",
       "description": "Only for calls whose answer is kept whole (Test, schedules and queues). Streamed answers have no limit.", "x-ui": {"group": "Limits", "order": 27, "unit": "bytes", "advanced": true}},
     "tableElements": {"type": "integer", "default": 100000, "minimum": 1000, "maximum": 10000000, "title": "Table size",
       "description": "The most function references a component's table may hold. Languages that bring an interpreter (Python, JavaScript, .NET) need many. Costs address space, not memory.", "x-ui": {"group": "Limits", "order": 28, "advanced": true}},
+
+    "reuseIdleMs": {"type": "integer", "default": 30000, "minimum": 100, "maximum": 86400000, "title": "Keep a warm instance for",
+      "description": "Only for functions that reuse a warm instance: how long one waits for the next call before it is thrown away.", "x-ui": {"group": "Warm instances", "order": 30, "unit": "ms", "advanced": true}},
+    "reuseMaxRequests": {"type": "integer", "default": 1000, "minimum": 1, "maximum": 1000000000, "title": "Calls per warm instance",
+      "description": "After so many calls a warm instance is replaced by a new one, whatever it remembers.", "x-ui": {"group": "Warm instances", "order": 31, "advanced": true}},
+    "reuseMemoryPercent": {"type": "integer", "default": 75, "minimum": 1, "maximum": 100, "title": "Memory of a warm instance",
+      "description": "A warm instance that has more than this part of the function's memory limit is replaced after its call, so that a function that forgets to free memory does not run out of it.", "x-ui": {"group": "Warm instances", "order": 32, "unit": "%", "advanced": true}},
 
     "logLines": {"type": "integer", "default": 1000, "minimum": 10, "maximum": 1000000, "title": "Log lines kept",
       "description": "Recent output kept per function.", "x-ui": {"group": "Logs", "order": 40}},
@@ -119,6 +133,7 @@ var instanceSchema = []byte(`{
 type Config struct {
 	Binary              string   `json:"binary"`
 	Sandbox             string   `json:"sandbox"`
+	Gvisor              string   `json:"gvisor"`
 	Wasi03              bool     `json:"wasi03"`
 	StartTimeoutMs      int64    `json:"startTimeoutMs"`
 	DrainMs             int64    `json:"drainMs"`
@@ -128,11 +143,16 @@ type Config struct {
 	EpochTickMs         uint64   `json:"epochTickMs"`
 	DefaultTimeoutMs    uint32   `json:"defaultTimeoutMs"`
 	MaxTimeoutMs        uint32   `json:"maxTimeoutMs"`
+	FuelDefault         uint64   `json:"fuelDefault"`
 	MemoryBytes         uint64   `json:"memoryBytes"`
 	MaxMemoryTotal      uint64   `json:"maxMemoryTotal"`
 	DefaultConcurrency  uint32   `json:"defaultConcurrency"`
 	ProjectShare        uint32   `json:"projectShare"`
 	PoolSlots           uint32   `json:"poolSlots"`
+	PoolWaitMs          uint32   `json:"poolWaitMs"`
+	ReuseIdleMs         uint64   `json:"reuseIdleMs"`
+	ReuseMaxRequests    uint32   `json:"reuseMaxRequests"`
+	ReuseMemoryPercent  uint32   `json:"reuseMemoryPercent"`
 	MaxArtifactBytes    uint64   `json:"maxArtifactBytes"`
 	MaxResponseBytes    int64    `json:"maxResponseBytes"`
 	TableElements       uint64   `json:"tableElements"`
@@ -219,14 +239,16 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 	if p, err := findBinary(need.Name); err == nil {
 		need.Paths = append(slices.Clone(need.Paths), p) // the requirement card looks where the runner looks
 	}
+	gvisor := hostreq.Runsc
+	gvisor.Optional, gvisor.Why = true, "A second wall around the whole runner process: needed when this component's gvisor setting is on, and used by auto on arm64."
 	return &sdk.Plugin{
 		Info: sdk.Info{
 			ID: ID, Kind: "function", Version: "0.1.0", DisplayName: "WebAssembly functions", Icon: "box",
-			Description:    "Runs WebAssembly components that answer HTTP (WASI 0.2): Rust, Go, JavaScript, Python and more. A fresh sandboxed instance per call, one runner process per server.",
+			Description:    "Runs WebAssembly components that answer HTTP (WASI 0.2): Rust, Go, JavaScript, Python and more. A fresh sandboxed instance per call (or a warm one, where a function asks for it), one runner process per server.",
 			DocsURL:        "https://github.com/WebAssembly/wasi-http",
 			Contracts:      map[string][]string{"function": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,
-			Requirements: []require.Requirement{need},
+			Requirements: []require.Requirement{need, gvisor},
 		},
 		Validate: func(_ context.Context, raw json.RawMessage, _ bool) *componentv1.Diagnostics { return check(raw) },
 		Configure: func(ctx context.Context, raw json.RawMessage) error {
@@ -247,6 +269,13 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 			version, err := r.version(cfg.Binary)
 			if err != nil {
 				return &componentv1.TestConfigResponse{Message: err.Error()}
+			}
+			runsc, err := gvisorFor(cfg.Gvisor)
+			if err != nil {
+				return &componentv1.TestConfigResponse{Message: err.Error()}
+			}
+			if runsc != "" {
+				version += ", run inside gVisor (" + runsc + ")"
 			}
 			return &componentv1.TestConfigResponse{Ok: true, Message: "Found " + version}
 		},

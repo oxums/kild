@@ -2,6 +2,7 @@ package functions
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -133,7 +134,16 @@ func (s *Service) Reconcile(ctx context.Context) error {
 		}
 		has := map[string]*functionv1.Deployment{}
 		for _, dep := range list.Msg.Deployments {
+			if d := dep.NativeDigest; d != "" && !slices.Contains(s.trusted(), d) {
+				if _, err := c.Remove(ctx, connect.NewRequest(&functionv1.RemoveRequest{FunctionId: dep.FunctionId})); err != nil {
+					s.Log.Error("a function runs a precompiled component that no admin trusts any more and could not be stopped; trying again at the next reconcile", "runner", ri.ID, "function", dep.FunctionId, "err", err)
+				} else {
+					s.Logs(dep.FunctionId, dep.Version, "system", "Stopped: its precompiled component "+d+" is no longer in "+SetPrecompiled.Key+". Upload the .wasm file it was compiled from, or have an admin add the digest again")
+				}
+				continue // if it is to run, it is put back below, and the runner says why not
+			}
 			has[dep.FunctionId] = dep
+			s.setExports(dep.FunctionId, dep.Exports)
 			if _, want := onRunner[ri.ID][dep.FunctionId]; !want && !pending[dep.FunctionId] && !s.keepDev(dep.FunctionId) { // keepDev: dev.go
 				if caps.EgressPolicy {
 					if ok, err := s.leave(ctx, ri.ID, dep.FunctionId, listed); err != nil {

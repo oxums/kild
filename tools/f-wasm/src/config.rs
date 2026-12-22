@@ -30,6 +30,13 @@ pub struct Config {
     pub outbound_concurrency: usize,
     pub connect_timeout_ms: u64,
     pub drain_ms: u64,
+    /// How long a call waits for a place before the answer is "busy".
+    pub pool_wait_ms: u64,
+    /// When a warm instance that nobody calls is thrown away, after how many
+    /// calls in any case, and from how many percent of its memory limit on.
+    pub reuse_idle_ms: u64,
+    pub reuse_max_requests: u32,
+    pub reuse_memory_percent: u32,
     pub wasi03: bool,
     pub sandbox: Sandbox,
     pub node: Node,
@@ -79,6 +86,15 @@ pub struct FunctionSpec {
     pub memory_bytes: u64,
     pub timeout_ms: u64,
     pub concurrency: usize,
+    /// What one call may compute, in Wasmtime's units; 0: only time counts.
+    #[serde(default)]
+    pub fuel: u64,
+    /// Later calls may find the memory of earlier ones.
+    #[serde(default)]
+    pub reuse: bool,
+    /// The file is native code, and an admin trusts exactly this digest.
+    #[serde(default)]
+    pub precompiled: bool,
     #[serde(default)]
     pub trigger_token: String,
     #[serde(default)]

@@ -73,7 +73,7 @@ fn it_deploys_serves_and_drains() {
     println!("{ready}");
 
     p.say(&json!({"id": 1, "op": "deploy", "function": function("res_1", "probe")}).to_string());
-    assert_eq!(p.next(), json!({"event": "reply", "id": 1}));
+    assert_eq!(p.next(), json!({"event": "reply", "id": 1, "exports": ["http"]}));
     p.say(
         &json!({"id": 2, "op": "deploy", "function": with(function("res_2", "probe"), json!({"digest": "sha256:00"}))})
             .to_string(),

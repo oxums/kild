@@ -1836,6 +1836,16 @@
       "status": "active",
       "issue": "P4 pitr",
       "go": "TestBackupPitr"
+    },
+    {
+      "id": "functions.wasm_world",
+      "title": "Kild's own WebAssembly world: a component that exports kild:function shows HTTP, Schedule and Queue, its schedule calls scheduled(), its batch calls queue() and hands back one message of several, a loop ends at limits.fuel with the setting named, warm reuse answers from the same instance only when the function asks, and a precompiled .cwasm is refused naming the setting",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P4",
+      "area": "functions",
+      "status": "active",
+      "issue": "P4 f/wasm",
+      "go": "TestFunctionsWasmWorld"
     }
   ]
 }

@@ -71,6 +71,30 @@ func testQueue(t *testing.T, s store.Store) {
 	if err := s.AckQueueMessage(ctx, got[0].ID, "r6"); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("a second ack: %v", err)
 	}
+	// A longer lease keeps a message hidden; only the one who holds it can ask.
+	held := []*store.QueueMessage{{Queue: q, Body: "long", MaxAttempts: 3}, {Queue: q, Body: "long too", MaxAttempts: 3}}
+	must(t, s.SendQueueMessages(ctx, held))
+	late := time.Now().Add(time.Second)
+	got, err = s.ReceiveQueueMessages(ctx, q, "r9", 10, late, time.Minute)
+	must(t, err)
+	if len(got) != 2 {
+		t.Fatalf("two to hold: %+v", got)
+	}
+	ids := []string{got[0].ID, got[1].ID}
+	if n, err := s.ExtendQueueMessages(ctx, ids, "r9", late.Add(20*time.Minute)); err != nil || n != 2 {
+		t.Fatalf("extend: %d %v", n, err)
+	}
+	if n, err := s.ExtendQueueMessages(ctx, ids, "r1", late.Add(time.Hour)); err != nil || n != 0 {
+		t.Fatalf("extend with another receipt: %d %v", n, err)
+	}
+	if again, _ := s.ReceiveQueueMessages(ctx, q, "r10", 10, late.Add(19*time.Minute), time.Minute); len(again) != 0 {
+		t.Fatalf("delivered twice: %+v", again)
+	}
+	must(t, s.AckQueueMessage(ctx, ids[0], "r9"))
+	if n, err := s.ExtendQueueMessages(ctx, ids, "r9", late.Add(20*time.Minute)); err != nil || n != 1 {
+		t.Fatalf("extend after an ack: %d %v", n, err)
+	}
+	must(t, s.AckQueueMessage(ctx, ids[1], "r9"))
 	// An expired lease with attempts left is delivered again (at least once).
 	got, err = s.ReceiveQueueMessages(ctx, other, "r7", 1, at.Add(time.Second), time.Second)
 	must(t, err)

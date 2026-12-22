@@ -58,53 +58,68 @@ impl CallLog {
 }
 
 /// One of the two output streams. Lines are cut at `max_line` bytes; the last
-/// one is written when the call's store goes away.
+/// one is written when the call ends.
 #[derive(Clone)]
 pub struct Output(Arc<Lines>);
 
 struct Lines {
     level: &'static str,
-    log: Arc<CallLog>,
-    buf: Mutex<Vec<u8>>,
+    /// The running call's; the guest may keep its handle from call to call.
+    to: Mutex<(Arc<CallLog>, Vec<u8>)>,
 }
 
 impl Output {
     pub fn new(level: &'static str, log: Arc<CallLog>) -> Output {
-        Output(Arc::new(Lines { level, log, buf: Mutex::default() }))
+        Output(Arc::new(Lines { level, to: Mutex::new((log, Vec::new())) }))
+    }
+
+    /// Ends a call's output: a last line without its end goes out.
+    pub fn finish(&self) {
+        self.0.finish();
+    }
+
+    /// What is printed from now on belongs to another call.
+    pub fn next(&self, log: Arc<CallLog>) {
+        self.finish();
+        self.0.to.lock().unwrap().0 = log;
     }
 }
 
 impl Lines {
     fn push(&self, mut bytes: &[u8]) {
-        let mut buf = self.buf.lock().unwrap();
+        let (log, buf) = &mut *self.to.lock().unwrap();
         while !bytes.is_empty() {
-            let room = self.log.max_line.saturating_sub(buf.len()).max(1).min(bytes.len());
+            let room = log.max_line.saturating_sub(buf.len()).max(1).min(bytes.len());
             let (part, ends) = match bytes[..room].iter().position(|b| *b == b'\n') {
                 Some(i) => (&bytes[..i], true),
-                None => (&bytes[..room], buf.len() + room >= self.log.max_line),
+                None => (&bytes[..room], buf.len() + room >= log.max_line),
             };
             buf.extend_from_slice(part);
             let newline = part.len() < bytes.len() && bytes[part.len()] == b'\n';
             bytes = &bytes[part.len() + usize::from(newline)..];
             if ends || newline {
-                self.emit(&mut buf);
+                self.emit(log, buf);
             }
         }
     }
 
-    fn emit(&self, buf: &mut Vec<u8>) {
+    fn finish(&self) {
+        let (log, buf) = &mut *self.to.lock().unwrap();
+        if !buf.is_empty() {
+            self.emit(log, buf);
+        }
+    }
+
+    fn emit(&self, log: &CallLog, buf: &mut Vec<u8>) {
         let line = buf.strip_suffix(b"\r").unwrap_or(buf);
-        self.log.line(self.level, String::from_utf8_lossy(line).into_owned());
+        log.line(self.level, String::from_utf8_lossy(line).into_owned());
         buf.clear();
     }
 }
 
 impl Drop for Lines {
     fn drop(&mut self) {
-        let mut buf = std::mem::take(self.buf.get_mut().unwrap());
-        if !buf.is_empty() {
-            self.emit(&mut buf);
-        }
+        self.finish();
     }
 }
 

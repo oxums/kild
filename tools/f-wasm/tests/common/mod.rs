@@ -60,6 +60,10 @@ pub fn settings() -> Value {
         "outboundConcurrency": 32,
         "connectTimeoutMs": 2000,
         "drainMs": 5000,
+        "poolWaitMs": 0,
+        "reuseIdleMs": 30_000,
+        "reuseMaxRequests": 1000,
+        "reuseMemoryPercent": 75,
         "wasi03": false,
         "sandbox": "best-effort",
         "node": node(&[]),
@@ -90,6 +94,13 @@ pub fn guest(name: &str) -> PathBuf {
         std::fs::rename(tmp, &to).unwrap();
     }
     to
+}
+
+/// Bytes a test made, where the sandbox lets the program read them.
+pub fn written(name: &str, bytes: &[u8]) -> PathBuf {
+    let path = dir().join(format!("{}-{name}", std::process::id()));
+    std::fs::write(&path, bytes).unwrap();
+    path
 }
 
 pub fn digest(bytes: &[u8]) -> String {
@@ -135,7 +146,7 @@ static ENGINE: LazyLock<wasmtime::Engine> = LazyLock::new(|| engine(&with(settin
 
 fn engine(settings: &Value) -> wasmtime::Engine {
     let cfg: Config = serde_json::from_value(settings.clone()).unwrap();
-    let (engine, warnings) = engine::engine(&cfg).unwrap();
+    let (engine, warnings) = engine::engine(&cfg, false).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     engine
 }
@@ -188,7 +199,7 @@ impl Server {
         Server { runner, address, logs }
     }
 
-    pub async fn deploy(&self, function: Value) -> Result<(), String> {
+    pub async fn deploy(&self, function: Value) -> Result<Vec<&'static str>, String> {
         self.runner.deploy(serde_json::from_value::<FunctionSpec>(function).unwrap()).await
     }
 
@@ -260,16 +271,28 @@ pub fn signed(
     time: u64,
     timeout: u64,
 ) -> Request<Full<Bytes>> {
+    signed_for("http", req, key, id, invocation, time, timeout)
+}
+
+pub fn signed_for(
+    trigger: &str,
+    req: Request<Full<Bytes>>,
+    key: &str,
+    id: &str,
+    invocation: &str,
+    time: u64,
+    timeout: u64,
+) -> Request<Full<Bytes>> {
     let (mut parts, body) = req.into_parts();
     let trace = parts.headers.get("traceparent").map_or("", |v| v.to_str().unwrap()).to_string();
     let path = parts.uri.path_and_query().unwrap().as_str();
-    let message = format!("v1\n{id}\n{invocation}\nhttp\n{timeout}\n{time}\n{}\n{path}\n{trace}", parts.method);
+    let message = format!("v1\n{id}\n{invocation}\n{trigger}\n{timeout}\n{time}\n{}\n{path}\n{trace}", parts.method);
     let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &sign::unhex(key).unwrap());
     let signature = sign::hex(ring::hmac::sign(&key, message.as_bytes()).as_ref());
     for (name, value) in [
         (sign::ID, id),
         (sign::INVOCATION, invocation),
-        (sign::TRIGGER, "http"),
+        (sign::TRIGGER, trigger),
         (sign::TIMEOUT, &timeout.to_string()),
         (sign::TIME, &time.to_string()),
         (sign::SIGNATURE, &signature),
@@ -286,6 +309,14 @@ impl Caller {
 
     pub async fn post(&self, path: &str, body: impl Into<Bytes>) -> Reply {
         self.send(request("POST", path), body).await
+    }
+
+    /// What core/functions/triggers.go sends for a schedule or a queue batch.
+    pub async fn trigger(&self, trigger: &str, body: &serde_json::Value) -> Reply {
+        let (invocation, started) = (invocation(), Instant::now());
+        let req = request("POST", "/").body(Full::new(body.to_string().into())).unwrap();
+        let res = self.raw(signed_for(trigger, req, KEY, &self.id, &invocation, unix_ms(), 0)).await;
+        Reply { invocation, ..Reply::read(res, started).await }
     }
 
     pub async fn send(&self, req: http::request::Builder, body: impl Into<Bytes>) -> Reply {
@@ -375,6 +406,7 @@ pub struct Outcome {
     pub tx: u64,
     pub rx: u64,
     pub lines: u64,
+    pub fuel: u64,
 }
 
 impl Outcome {
@@ -393,6 +425,7 @@ impl Outcome {
                             3 => o.tx = number,
                             4 => o.rx = number,
                             5 => o.lines = number,
+                            6 => o.fuel = number,
                             _ => panic!("usage field {field}"),
                         }
                     }

@@ -63,7 +63,7 @@ Read from the code on 2026-12-21 (`58efd5d1`). Done means usable end to end; par
 | More components | `e/ts` | **Dropped: done** (D109) | `plugins/egress/ts/` | Nothing |
 | More components | `e/cf` | Missing | `n/cf` is a different thing: a Cloudflare Tunnel for incoming traffic (`plugins/ingress/cf/`) | Everything |
 | More components | `f/source` presets | Partial | `node`, `bun`, `python` (`plugins/function/source/source.go`) | Go, Rust, PHP, Ruby, Java, .NET |
-| More components | `f/wasm` W0, W1 | Being built elsewhere | Not in this plan | W2 to W5 are below |
+| More components | `f/wasm` W0 to W2 | Built (D334 to D342, D355) | `tools/f-wasm/`, `plugins/function/wasm/` | W3 to W5 are below |
 | Ecosystem | Package signing and trust tiers | **Dropped: done** (D99) | `core/component/packages.go`, `minisign.go`, `tier.go`, `negotiate.go`; unsigned packages refused unless `component.packages.allow_unsigned`; `kild components pack` | Nothing in the code. The release key does not exist (Q9) |
 | Ecosystem | Component index | Missing | Upload and rescan of `.kpkg` files (`core/api/ops_packages.go`) | Browse, install, update, revoke |
 | Ecosystem | TypeScript component SDK | **Dropped: done** in P3 | `sdk/ts` | Nothing |
@@ -466,6 +466,8 @@ export default defineProject({ project: "shop", environments: ["production", "st
 **Cite in commits.** [cursor-automations] [gh-aw-arch] [gh-aw-safe].
 
 **Exit checks.** A failed deployment in the fake backend produces one pull request through the fake forge, and the automation never fires on it.
+
+**Built 2026-12-22.** Where the code differs from this brief: the runner's settings are the component's own, as in W1 (`fuelDefault`, `reuseIdleMs`, `reuseMaxRequests`, `poolSlots`, `poolWaitMs`, `gvisor`), with one more, `reuseMemoryPercent`; `functions.wasm.allow_precompiled` is a list of digests and not a switch, because one switch would let everyone who may deploy a function run native code; the typed calls live in the runner alone, the core sends the same signed request as before; WASI 0.3 components do not reuse instances; a batch is fetched before the runner says that it is full, and is then kept hidden without a spent attempt, instead of asking first.
 
 #### `wasm2`: Kild's own world and limits (D355)
 

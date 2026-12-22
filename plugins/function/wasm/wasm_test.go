@@ -37,6 +37,8 @@ package wasm
 //	logs: of a call, late, lost, paging ............ TestLogs
 //	remove twice, while the process is down ........ TestRemove
 //	everything at once ............................. TestTogether
+//	gVisor wanted and not there, there, or broken .. TestGvisorWrapMissing, TestGvisorWrap
+//	fuel, warm instances, a trusted .cwasm ......... TestLimitsReachTheRunner
 //	a state directory too long for a socket ........ TestSocketPath
 
 import (
@@ -70,7 +72,7 @@ func TestSettings(t *testing.T) {
 	for _, i := range schema.Lint(instanceSchema, schema.Limits{}) {
 		t.Error(i)
 	}
-	for _, p := range require.Lint([]require.Requirement{hostreq.FWasm}) {
+	for _, p := range require.Lint([]require.Requirement{hostreq.FWasm, hostreq.Runsc}) {
 		t.Error(p)
 	}
 	cfg, err := parse(nil)
@@ -279,7 +281,7 @@ func TestValidate(t *testing.T) {
 		"/artifact/digest":       func(m *functionv1.Manifest) { m.Artifact.Digest = "sha256:../../x" },
 		"/artifact/size":         func(m *functionv1.Manifest) { m.Artifact.Size = 2001 },
 		"/artifact/mediaType":    func(m *functionv1.Manifest) { m.Artifact.MediaType = "text/plain" },
-		"/limits/timeoutMs":      func(m *functionv1.Manifest) { m.Limits = &functionv1.Limits{TimeoutMs: 300_001} },
+		"/limits/timeoutMs":      func(m *functionv1.Manifest) { m.Limits = &functionv1.Limits{TimeoutMs: 30*60_000 + 1} },
 		"/limits/memoryBytes":    func(m *functionv1.Manifest) { m.Limits = &functionv1.Limits{MemoryBytes: 128 << 20} },
 		"/egress/allowCidrs/0":   func(m *functionv1.Manifest) { m.Egress = &functionv1.Egress{AllowCidrs: []string{"x"}} },
 		"/egress/allowDomains/0": func(m *functionv1.Manifest) { m.Egress = &functionv1.Egress{AllowDomains: []string{" "}} },

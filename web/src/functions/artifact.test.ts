@@ -7,6 +7,7 @@ import type { Resource } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
 import { functionsApi, setFunctionsApi, type FunctionsApi, type FunctionView, type Spec } from "./api";
 import { componentError, dropUpload, startUpload, uploadLine, useUpload, type Upload } from "./artifact";
+import { ConfigPanel } from "./ConfigPanel";
 import { FunctionTab } from "./FunctionTab";
 import { mockFunctions } from "./mock";
 import { qkf } from "./queries";
@@ -41,7 +42,7 @@ describe("componentError", () => {
     expect(err([], 0)).toMatch(/is empty/);
     expect(err([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0])).toMatch(/core WebAssembly module.*wasm32-wasip2.*wasm-tools component new/);
     expect(err([0, 0x61, 0x73, 0x6d, 0x0e, 0, 1, 0])).toMatch(/toolchain/);
-    expect(err([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0])).toMatch(/\.cwasm/);
+    expect(err([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0])).toBeUndefined(); // a .cwasm: the server knows if an admin trusts it
     expect(err([0x1f, 0x8b, 8, 0, 0, 0, 0, 0])).toMatch(/gzip/);
     expect(err([0x50, 0x4b, 3, 4, 0, 0, 0, 0])).toMatch(/zip/);
     expect(err(bytesOf("(module\n"))).toMatch(/is text.*wasm-tools parse/);
@@ -188,6 +189,29 @@ describe("a component's screens", () => {
       await vi.waitFor(() => expect(el.querySelector("[role=alert]")?.textContent).toMatch(/app\.wat is text/));
     });
     expect(button("Try again")).toBeUndefined(); // the same file can't work
+  });
+
+  it("shows what the deployed component exports", async () => {
+    const resource = await deployed();
+    await tab(resource);
+    expect([...el.querySelectorAll("[aria-label=Exports] li")].map((x) => x.textContent)).toEqual(["HTTP"]);
+  });
+
+  it("explains fuel and warm reuse by their effect, and leaves an unset limit out of the spec", async () => {
+    const resource = await deployed();
+    const fn = await functionsApi.get(resource.id);
+    const runner = (await functionsApi.runners()).find((r) => r.component === "f/wasm")!;
+    const setSpec = vi.fn();
+    await show(createElement(ConfigPanel, { envId: "env_prod", fn, spec: { ...fn.spec, limits: { reuse: true } }, setSpec, runner }));
+    expect(el.textContent).toContain("memory from one request is visible to the next");
+    expect(el.textContent).toContain("counting makes the function slower");
+    expect(el.textContent).toContain("gets an HTTP POST on it"); // the starter has no scheduled()
+    await act(async () => el.querySelector<HTMLElement>("[aria-label='Reuse a warm instance']")!.click());
+    expect(setSpec).toHaveBeenLastCalledWith(expect.objectContaining({ limits: { reuse: undefined } }));
+    // A runner that can do neither (or an older one) shows neither.
+    await show(createElement(ConfigPanel, { envId: "env_prod", fn: { ...fn, exports: ["http", "schedule", "queue"] }, spec: fn.spec, setSpec, runner: { ...runner, fuel: undefined, reuse: undefined } }));
+    expect(el.textContent).not.toContain("Reuse a warm instance");
+    expect(el.textContent).toContain("scheduled() handler runs on it");
   });
 
   it("moves a function of files to a picked runner: the upload joins the draft, also when the tab closes meanwhile, and Deploy sends both", async () => {

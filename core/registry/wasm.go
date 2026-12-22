@@ -46,6 +46,7 @@ const (
 	titleKey     = "org.opencontainers.image.title"                     // the file name, where wkg and oras put it
 	loopHeader   = "Kild-Registry-Loop"                                 // carries Registry.self on PullWasm's requests
 	wasmMagic    = "\x00asm"
+	elfMagic     = "\x7fELF"
 )
 
 // Wasm is a WebAssembly component stored as an OCI artifact: one manifest with one layer.
@@ -61,8 +62,10 @@ type Wasm struct {
 var ErrNotWasm = errors.New("not a WebAssembly component")
 
 // PushWasm stores the component body in repo. max bounds its size (ErrTooLarge).
-func (r *Registry) PushWasm(ctx context.Context, repo string, body io.Reader, max int64, title string) (Wasm, error) {
-	return r.storeWasm(ctx, repo, body, max, title, "")
+// native are the digests of precompiled components (.cwasm) an admin trusts;
+// any other one is refused, since it is native code.
+func (r *Registry) PushWasm(ctx context.Context, repo string, body io.Reader, max int64, title string, native ...string) (Wasm, error) {
+	return r.storeWasm(ctx, repo, body, max, title, "", native)
 }
 
 // OpenWasm opens the component of artifact manifest in repo; the caller closes it.
@@ -119,7 +122,7 @@ func checkRepo(repo string) error {
 // storeWasm streams body into the blob store, checking its first bytes before
 // anything is written, and links it in repo as an artifact. want is the digest
 // the bytes must have; empty: any.
-func (r *Registry) storeWasm(ctx context.Context, repo string, body io.Reader, limit int64, title, want string) (Wasm, error) {
+func (r *Registry) storeWasm(ctx context.Context, repo string, body io.Reader, limit int64, title, want string, native []string) (Wasm, error) {
 	if err := checkRepo(repo); err != nil {
 		return Wasm{}, err
 	}
@@ -129,7 +132,8 @@ func (r *Registry) storeWasm(ctx context.Context, repo string, body io.Reader, l
 	if src.err != nil {
 		return Wasm{}, src.failure()
 	}
-	if err := componentKind(head[:n]); err != nil {
+	precompiled := bytes.HasPrefix(head, []byte(elfMagic)) && len(native) > 0 // its digest decides, below
+	if err := componentKind(head[:n]); err != nil && !precompiled {
 		return Wasm{}, err
 	}
 	u, err := r.newUpload(repo)
@@ -152,6 +156,10 @@ func (r *Registry) storeWasm(ctx context.Context, repo string, body io.Reader, l
 	if want != "" && want != w.Digest {
 		r.dropUpload(u)
 		return Wasm{}, fmt.Errorf("the registry sent bytes with digest %s for the layer %s, so nothing was stored: they were damaged or replaced on the way; try again, and push the artifact again if it keeps failing", w.Digest, want)
+	}
+	if precompiled && !slices.Contains(native, w.Digest) {
+		r.dropUpload(u)
+		return Wasm{}, fmt.Errorf("%w: it is a precompiled .cwasm that no admin trusts (%s): native code runs outside the sandbox and could take over this server's functions; upload the .wasm file it was compiled from, or have an admin add that digest to functions.wasm.allow_precompiled", ErrNotWasm, w.Digest)
 	}
 	if err := r.commit(u, hx); err != nil {
 		r.dropUpload(u)
@@ -261,8 +269,8 @@ func componentKind(head []byte) error {
 	switch {
 	case len(head) == 0:
 		return no("the file is empty; build the component again and upload its .wasm file")
-	case is("\x7fELF"):
-		return no("it is an ELF file, which is what a precompiled .cwasm is: native code Kild cannot check, so it does not run it; upload the .wasm file it was compiled from, Kild compiles it itself")
+	case is(elfMagic):
+		return no("it is an ELF file, which is what a precompiled .cwasm is: native code Kild cannot check, and it would run outside the sandbox; upload the .wasm file it was compiled from, Kild compiles it itself (an admin can trust single files by digest: functions.wasm.allow_precompiled)")
 	case is("\x1f\x8b"):
 		return no("it is gzip-compressed; unpack it first (`gunzip app.wasm.gz`) and upload the .wasm file")
 	case is("PK\x03\x04"), is("PK\x05\x06"):
@@ -331,7 +339,7 @@ var refHostRe = regexp.MustCompile(`^([a-zA-Z0-9.-]+|\[[0-9a-fA-F:]+\])(:[0-9]+)
 // they cannot: its own registry (which holds other projects' code) or an
 // address only this host reaches. Registries on the private network are fine,
 // as for the package's other remote reads (images, tags).
-func (r *Registry) PullWasm(ctx context.Context, ref, repo string, max int64) (Wasm, error) {
+func (r *Registry) PullWasm(ctx context.Context, ref, repo string, max int64, native ...string) (Wasm, error) {
 	if err := checkRepo(repo); err != nil {
 		return Wasm{}, err
 	}
@@ -348,7 +356,7 @@ func (r *Registry) PullWasm(ctx context.Context, ref, repo string, max int64) (W
 	client, done := r.guardedClient()
 	defer done()
 	up.client = client
-	w, err := r.pullWasm(ctx, up, urepo, tag, at, repo, max)
+	w, err := r.pullWasm(ctx, up, urepo, tag, at, repo, max, native)
 	var no refusal
 	if errors.As(err, &no) {
 		err = no // the transport's "cannot reach" around it would send the user looking at the network
@@ -359,7 +367,7 @@ func (r *Registry) PullWasm(ctx context.Context, ref, repo string, max int64) (W
 	return w, nil
 }
 
-func (r *Registry) pullWasm(ctx context.Context, up Upstream, urepo, tag, at, repo string, limit int64) (Wasm, error) {
+func (r *Registry) pullWasm(ctx context.Context, up Upstream, urepo, tag, at, repo string, limit int64, native []string) (Wasm, error) {
 	if h := hostPort(up.URL); h == RefHost(r.cfg) || h == r.Addr() {
 		return Wasm{}, refusal(up.Name + " is Kild's own registry, which holds other projects' code; " + refusalFix)
 	}
@@ -419,7 +427,7 @@ func (r *Registry) pullWasm(ctx context.Context, up Upstream, urepo, tag, at, re
 	if title == "" {
 		title = m.Annotations[titleKey]
 	}
-	w, err := r.storeWasm(ctx, repo, res.Body, limit, title, layer.Digest)
+	w, err := r.storeWasm(ctx, repo, res.Body, limit, title, layer.Digest, native)
 	w.Source = name + "@" + top
 	return w, err
 }

@@ -2,29 +2,37 @@
 
 use crate::config::{Config, FunctionSpec};
 use crate::egress::{Outbound, Policy};
+use crate::held::Held;
 use crate::limits::{Limits, Project};
-use crate::sign;
+use crate::logs::Output;
+use crate::world::World;
+use crate::{WASMTIME, sign};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio::sync::Semaphore;
 use wasmtime::component::types::ComponentItem;
-use wasmtime::component::{Component, Linker, ResourceTable};
-use wasmtime::{Cache, CacheConfig, Engine, InstanceAllocationStrategy, PoolingAllocationConfig, WasmBacktraceDetails};
+use wasmtime::component::{Component, InstancePre, Linker, ResourceTable};
+use wasmtime::{
+    Cache, CacheConfig, Engine, InstanceAllocationStrategy, ModuleVersionStrategy, PoolingAllocationConfig,
+    Precompiled, WasmBacktraceDetails,
+};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use wasmtime_wasi_config::{WasiConfig, WasiConfigVariables};
-use wasmtime_wasi_http::p2::bindings::ProxyPre;
-use wasmtime_wasi_http::p3::bindings::ServicePre;
+use wasmtime_wasi_http::p2::bindings::ProxyIndices;
+use wasmtime_wasi_http::p3::bindings::ServiceIndices;
 use wasmtime_wasi_http::{WasiHttpCtx, WasiHttpCtxView, WasiHttpView};
 
-/// What one call's store holds.
+/// What a store holds: the instance's own things, then the running call's.
 pub struct Host {
     pub wasi: WasiCtx,
     pub table: ResourceTable,
     pub http: WasiHttpCtx,
-    pub out: Outbound,
     pub vars: Arc<WasiConfigVariables>,
     pub limits: Limits,
+    pub prints: [Output; 2],
+    pub held: Held,
+    pub out: Outbound,
 }
 
 impl WasiView for Host {
@@ -45,8 +53,12 @@ pub struct Function {
     pub id: Arc<str>,
     pub version: String,
     pub digest: String,
+    precompiled: bool,
     component: Component,
-    pub pre: Pre,
+    pub machine: Arc<Machine>,
+    pub pre: InstancePre<Host>,
+    pub http: Http,
+    pub world: World,
     /// Pool slots one call takes, for its memories and tables.
     pub weight: u32,
     pub env: Vec<(String, String)>,
@@ -54,6 +66,8 @@ pub struct Function {
     pub memory: u64,
     pub timeout: Duration,
     pub concurrency: usize,
+    pub fuel: u64,
+    pub reuse: bool,
     pub slots: Arc<Semaphore>,
     pub trigger_token: String,
     pub policy: Arc<Policy>,
@@ -61,11 +75,37 @@ pub struct Function {
     pub project: Arc<Project>,
     /// Log lines lost since that was last told.
     pub lost: Arc<AtomicU64>,
+    /// When a full pool was last told in its log.
+    pub told_full: AtomicU64,
+    /// Its log says why it gets no warm instance.
+    pub told_cold: AtomicBool,
 }
 
-pub enum Pre {
-    P2(ProxyPre<Host>),
-    P3(ServicePre<Host>),
+impl Function {
+    /// What it answers, for its page.
+    pub fn exports(&self) -> Vec<&'static str> {
+        let typed = [("schedule", self.world.schedule.is_some()), ("queue", self.world.queue.is_some())];
+        std::iter::once("http").chain(typed.into_iter().filter(|(_, has)| *has).map(|(name, _)| name)).collect()
+    }
+}
+
+/// How it answers HTTP.
+pub enum Http {
+    P2(ProxyIndices),
+    P3(ServiceIndices),
+}
+
+/// An engine with its clock. Counting fuel is compiled into the code, so the
+/// functions that ask for it have a second one.
+pub struct Machine {
+    pub engine: Engine,
+    pub ticker: Arc<Ticker>,
+}
+
+impl Machine {
+    pub fn start(engine: Engine, tick: Duration) -> Arc<Machine> {
+        Arc::new(Machine { ticker: Ticker::start(engine.clone(), tick), engine })
+    }
 }
 
 /// Core instances of one component (Python's dynamic linking makes dozens);
@@ -74,7 +114,43 @@ const CORE_INSTANCES: u32 = 256;
 /// Tables that come with one pool slot; a component with more takes more slots.
 const TABLES: u32 = 4;
 
-pub fn engine(cfg: &Config) -> Result<(Engine, Vec<String>), String> {
+/// What a component is compiled with. `compile` below uses the same, or its
+/// files would not load.
+fn base(wasi03: bool, fuel: bool) -> wasmtime::Config {
+    let mut c = wasmtime::Config::new();
+    c.epoch_interruption(true)
+        .consume_fuel(fuel)
+        // Another tenant's stack is never handed over as it was.
+        .async_stack_zeroing(true)
+        .wasm_backtrace_details(WasmBacktraceDetails::Disable)
+        // Proposals with most of the engine's 2026 advisories, and which no
+        // launch language needs.
+        .gc_support(false)
+        .wasm_threads(false)
+        .shared_memory(false)
+        .concurrency_support(wasi03)
+        // Its own check compares 48 only, and a fix in the compiler must also
+        // reach what was compiled before it.
+        .module_version(ModuleVersionStrategy::Custom(WASMTIME.into()))
+        .expect("a short version");
+    if wasi03 {
+        c.wasm_component_model_async(true);
+    }
+    c
+}
+
+/// Compiles a component ahead of time, for `f-wasm compile`.
+pub fn compile_ahead(bytes: &[u8], wasi03: bool, fuel: bool) -> Result<Vec<u8>, String> {
+    if native(bytes) {
+        return Err("this file is compiled already".into());
+    }
+    recognise(bytes)?;
+    let engine = Engine::new(&base(wasi03, fuel)).map_err(|e| format!("Wasmtime did not start: {}", one_line(&e)))?;
+    engine.precompile_component(bytes).map_err(|e| format!("the component does not compile: {}", one_line(&e)))
+}
+
+/// `fuel`: code that counts what it computes, which is slower.
+pub fn engine(cfg: &Config, fuel: bool) -> Result<(Engine, Vec<String>), String> {
     let mut warnings = Vec::new();
     let build = |reserve_all: bool| -> wasmtime::Result<Engine> {
         let mut pool = PoolingAllocationConfig::new();
@@ -90,21 +166,8 @@ pub fn engine(cfg: &Config) -> Result<(Engine, Vec<String>), String> {
             .total_tables(slots.saturating_mul(TABLES))
             .table_elements(cfg.table_elements)
             .max_memory_size(cfg.memory_bytes as usize);
-        let mut c = wasmtime::Config::new();
-        c.allocation_strategy(InstanceAllocationStrategy::Pooling(pool))
-            .epoch_interruption(true)
-            // Another tenant's stack is never handed over as it was.
-            .async_stack_zeroing(true)
-            .wasm_backtrace_details(WasmBacktraceDetails::Disable)
-            // Proposals with most of the engine's 2026 advisories, and which no
-            // launch language needs.
-            .gc_support(false)
-            .wasm_threads(false)
-            .shared_memory(false)
-            .concurrency_support(cfg.wasi03);
-        if cfg.wasi03 {
-            c.wasm_component_model_async(true);
-        }
+        let mut c = base(cfg.wasi03, fuel);
+        c.allocation_strategy(InstanceAllocationStrategy::Pooling(pool));
         if !reserve_all {
             c.memory_reservation(cfg.memory_bytes).memory_guard_size(64 << 10);
         }
@@ -183,17 +246,23 @@ const NO_WASI03: &str = "the component is built for WASI 0.3, which is off becau
 /// Compiles (or takes from the cache) and links a function. Everything that
 /// can be wrong with the file is found here, before it serves.
 pub fn load(
-    engine: &Engine,
+    machine: Arc<Machine>,
     cfg: &Config,
     spec: FunctionSpec,
     project: Arc<Project>,
     old: Option<&Function>,
 ) -> Result<Function, String> {
+    let engine = &machine.engine;
     let component = match old {
-        Some(f) if f.digest == spec.digest => f.component.clone(),
+        Some(f)
+            if f.digest == spec.digest && f.precompiled == spec.precompiled && Arc::ptr_eq(&f.machine, &machine) =>
+        {
+            f.component.clone()
+        }
         _ => compile(engine, cfg, &spec)?,
     };
-    let pre = link(engine, cfg, &component)?;
+    let (pre, http) = link(engine, cfg, &component)?;
+    let world = World::of(engine, &component)?;
     let need = component.resources_required();
     if let Some(r) = &need {
         // Wasm pages are 64 KiB.
@@ -230,20 +299,28 @@ pub fn load(
         id: spec.id.into(),
         version: spec.version,
         digest: spec.digest,
+        precompiled: spec.precompiled,
         component,
+        machine,
         pre,
+        http,
+        world,
         weight,
         env: spec.env.into_iter().collect(),
         vars: Arc::new(vars),
         memory: spec.memory_bytes,
         timeout: Duration::from_millis(spec.timeout_ms),
         concurrency: spec.concurrency,
+        fuel: spec.fuel,
+        reuse: spec.reuse,
         slots: same.map_or_else(|| Arc::new(Semaphore::new(spec.concurrency)), |f| f.slots.clone()),
         trigger_token: spec.trigger_token,
         policy: Arc::new(Policy::new(spec.egress)),
         outbound: old.map_or_else(|| Arc::new(Semaphore::new(cfg.outbound_concurrency)), |f| f.outbound.clone()),
         project,
         lost: old.map_or_else(Arc::default, |f| f.lost.clone()),
+        told_full: AtomicU64::new(0),
+        told_cold: AtomicBool::new(false),
     })
 }
 
@@ -257,6 +334,9 @@ fn compile(engine: &Engine, cfg: &Config, spec: &FunctionSpec) -> Result<Compone
             spec.digest
         ));
     }
+    if native(&bytes) && spec.precompiled {
+        return deserialize(engine, spec.fuel > 0, &bytes);
+    }
     recognise(&bytes)?;
     Component::from_binary(engine, &bytes).map_err(|e| {
         let why = one_line(&e);
@@ -268,11 +348,39 @@ fn compile(engine: &Engine, cfg: &Config, spec: &FunctionSpec) -> Result<Compone
     })
 }
 
-/// Only components are ever compiled, and nothing is ever loaded precompiled:
-/// a .cwasm is native code that would run outside the sandbox.
+/// Loads a .cwasm whose digest an admin trusts.
+fn deserialize(engine: &Engine, fuel: bool, bytes: &[u8]) -> Result<Component, String> {
+    let how = format!(
+        "make it again with `f-wasm compile{} app.wasm app.cwasm` on a machine like this one, or upload the .wasm, which runs everywhere",
+        if fuel { " --fuel" } else { "" }
+    );
+    if Engine::detect_precompiled(bytes) != Some(Precompiled::Component) {
+        return Err(format!(
+            "this file is native code, but not a component that Wasmtime precompiled: Kild never runs it. {how}"
+        ));
+    }
+    // SAFETY: none against a bad file. It is machine code that runs with this
+    // process's rights, so it gets here only when its digest, just checked
+    // above, is one that somebody who may change this server's settings put on
+    // the list of trusted ones. Wasmtime itself refuses another version, another
+    // processor and other settings.
+    unsafe { Component::deserialize(engine, bytes) }.map_err(|e| {
+        format!(
+            "the precompiled component does not fit this runner (Wasmtime {WASMTIME}, {}): {}. {how}",
+            std::env::consts::ARCH,
+            one_line(&e)
+        )
+    })
+}
+
+fn native(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\x7fELF") || bytes.starts_with(b"\xcf\xfa\xed\xfe") || bytes.starts_with(b"MZ")
+}
+
+/// Only components are ever compiled.
 fn recognise(bytes: &[u8]) -> Result<(), String> {
-    if bytes.starts_with(b"\x7fELF") || bytes.starts_with(b"\xcf\xfa\xed\xfe") || bytes.starts_with(b"MZ") {
-        return Err("this file is native code (a precompiled .cwasm or a program), which Kild never runs as a function: it would not be sandboxed. Upload the .wasm it was compiled from".into());
+    if native(bytes) {
+        return Err("this file is native code (a precompiled .cwasm or a program). It would run outside the sandbox, with access to every function on this server, so Kild refuses it. Upload the .wasm it was compiled from. If you made this .cwasm yourself, an admin can trust exactly this file: Settings → functions.wasm.allow_precompiled".into());
     }
     match bytes.get(..8) {
         Some([0, b'a', b's', b'm', _, _, 1, 0]) => Ok(()),
@@ -283,7 +391,7 @@ fn recognise(bytes: &[u8]) -> Result<(), String> {
     }
 }
 
-fn link(engine: &Engine, cfg: &Config, component: &Component) -> Result<Pre, String> {
+fn link(engine: &Engine, cfg: &Config, component: &Component) -> Result<(InstancePre<Host>, Http), String> {
     let ty = component.component_type();
     let exports: Vec<String> = ty.exports(engine).map(|(name, _)| name.to_string()).collect();
     let has = |prefix: &str| exports.iter().any(|e| e.starts_with(prefix));
@@ -326,7 +434,8 @@ fn link(engine: &Engine, cfg: &Config, component: &Component) -> Result<Pre, Str
         wasmtime_wasi_http::p3::add_to_linker(&mut linker).map_err(fail)?;
     }
     let pre = linker.instantiate_pre(component).map_err(fail)?;
-    if p2 { ProxyPre::new(pre).map(Pre::P2) } else { ServicePre::new(pre).map(Pre::P3) }.map_err(fail)
+    let http = if p2 { ProxyIndices::new(&pre).map(Http::P2) } else { ServiceIndices::new(&pre).map(Http::P3) };
+    Ok((pre, http.map_err(fail)?))
 }
 
 /// An error with its causes, on one line.

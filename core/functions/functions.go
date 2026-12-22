@@ -34,6 +34,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -66,7 +67,7 @@ var (
 		config.Desc("Function code size", "The largest a function's files may add up to. Larger assets belong in a bucket."))
 	SetTimeout = config.NewDuration("functions.invoke.timeout", 30*time.Second, config.UnitOf("ms"), config.Range(100, 3_600_000), scoped, config.GroupOf("Functions"),
 		config.Desc("Invocation timeout", "How long one invocation may run when the function sets no timeout of its own."))
-	SetMaxTimeout = config.NewDuration("functions.invoke.max_timeout", 15*time.Minute, config.UnitOf("ms"), config.Range(100, 24*3_600_000), config.GroupOf("Functions"),
+	SetMaxTimeout = config.NewDuration("functions.invoke.max_timeout", 30*time.Minute, config.UnitOf("ms"), config.Range(100, 24*3_600_000), config.GroupOf("Functions"),
 		config.Desc("Longest invocation", "No invocation runs longer than this, whatever the function asks for."))
 	SetMaxBody = config.NewInt("functions.http.max_body", 6<<20, config.UnitOf("B"), config.Range(1024, 1<<30), config.GroupOf("Functions"),
 		config.Desc("Request body limit", "The largest request body an HTTP trigger passes to a function (and the largest response it returns)."))
@@ -123,6 +124,7 @@ type Service struct {
 	mu     sync.Mutex
 	conns  map[string]functionv1connect.FunctionServiceClient
 	caps   map[string]*functionv1.Capabilities // each runner's, as last asked
+	exps   map[string][]string                 // what each function's component exports, as its runner last said
 	egress map[string]sentEgress               // what runners that enforce egress were given (egress.go)
 	cons   map[string]*consumer                // queue consumers by key
 	fires  map[string]bool                     // schedule firings running here
@@ -346,6 +348,32 @@ func (s *Service) lastCaps(ctx context.Context, runner string) (*functionv1.Capa
 	return s.Capabilities(ctx, runner)
 }
 
+// Exports is what function resID's component answers (http, schedule, queue); nil when its runner does not say.
+func (s *Service) Exports(resID string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.exps[resID]
+}
+
+func (s *Service) setExports(resID string, exports []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.exps == nil {
+		s.exps = map[string][]string{}
+	}
+	if len(exports) == 0 {
+		delete(s.exps, resID)
+		return
+	}
+	s.exps[resID] = exports
+}
+
+// maxWait is how long a call to runner may wait for a free place on top of its timeout.
+func (s *Service) maxWait(ctx context.Context, runner string) time.Duration {
+	caps, _ := s.lastCaps(ctx, runner) // unknown: the call itself says what is wrong
+	return time.Duration(caps.GetMaxWaitMs()) * time.Millisecond
+}
+
 // Manifest is what a runner with caps gets for function resID of envID.
 func (s *Service) Manifest(ctx context.Context, caps *functionv1.Capabilities, projectID, envID, resID, version string, r *domain.Resource, env map[string]string) (*functionv1.Manifest, error) {
 	m, _, err := s.manifest(ctx, caps, projectID, envID, resID, version, r, env)
@@ -371,8 +399,9 @@ func (s *Service) bareManifest(projectID, envID, resID, version string, r *domai
 	m := &functionv1.Manifest{FunctionId: resID, ProjectId: projectID, EnvironmentId: envID, Name: r.Name, Entry: sp.Entry, Preset: sp.Preset,
 		Env: env, Image: sp.Image, Port: uint32(max(sp.Port, 0)), CompatibilityDate: sp.CompatibilityDate, Version: version, //nolint:gosec // checked range
 		TriggerToken: s.Token(envID, resID),
-		Limits:       &functionv1.Limits{TimeoutMs: uint32(max(sp.Limits.TimeoutMs, 0)), MemoryBytes: uint64(max(sp.Limits.MemoryMb, 0)) << 20, Concurrency: uint32(max(sp.Limits.Concurrency, 0))}, //nolint:gosec // checked range
-		Permissions:  &functionv1.Permissions{Net: sp.Permissions.Net, Env: sp.Permissions.Env, Read: sp.Permissions.Read, Write: sp.Permissions.Write}}
+		Limits: &functionv1.Limits{TimeoutMs: uint32(max(sp.Limits.TimeoutMs, 0)), MemoryBytes: uint64(max(sp.Limits.MemoryMb, 0)) << 20, Concurrency: uint32(max(sp.Limits.Concurrency, 0)),
+			Fuel: uint64(max(sp.Limits.Fuel, 0)), Reuse: sp.Limits.Reuse}, //nolint:gosec // checked range
+		Permissions: &functionv1.Permissions{Net: sp.Permissions.Net, Env: sp.Permissions.Env, Read: sp.Permissions.Read, Write: sp.Permissions.Write}}
 	for _, f := range sp.Files {
 		b, err := f.Bytes()
 		if err != nil {
@@ -381,7 +410,8 @@ func (s *Service) bareManifest(projectID, envID, resID, version string, r *domai
 		m.Files = append(m.Files, &functionv1.File{Path: f.Path, Content: b})
 	}
 	if a := sp.Artifact; a != nil {
-		m.Artifact = &functionv1.Artifact{Digest: a.Digest, Size: uint64(max(a.Size, 0)), MediaType: mediaWasm, Ref: artifactRepo(strings.TrimSuffix(resID, devSuffix)) + "@" + a.Manifest} //nolint:gosec // not negative
+		m.Artifact = &functionv1.Artifact{Digest: a.Digest, Size: uint64(max(a.Size, 0)), MediaType: mediaWasm, Ref: artifactRepo(strings.TrimSuffix(resID, devSuffix)) + "@" + a.Manifest,
+			Native: slices.Contains(s.trusted(), a.Digest)} //nolint:gosec // not negative
 	}
 	return m, nil
 }

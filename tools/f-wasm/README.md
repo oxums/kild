@@ -6,11 +6,12 @@ Runs Kild's WebAssembly functions (`f/wasm`, [docs/10](../../docs/10-functions-s
 cargo test                       # on Linux also the sandbox (tests/sandbox.rs)
 cargo build --release            # target/release/f-wasm
 sh guests/build.sh               # rebuild tests/guests/*.wasm (checked in)
+target/release/f-wasm compile [--fuel] [--wasi03] app.wasm app.cwasm   # a precompiled component, for functions.wasm.allow_precompiled
 KILD_F_WASM=$PWD/target/release/f-wasm go test ../../plugins/function/wasm/   # from this directory
 cargo zigbuild --release --target x86_64-unknown-linux-musl   # the released form, from any system
 ```
 
-`rust-toolchain.toml` pins the Rust that builds the program and the checked-in guests: Rust 1.99.1 with its `wasm32-wasip2` target, wasip2 2.0.2 and wasip3 0.12.0, without std (`guests/src/small.rs`). `guests/build.sh` also copies the starter to `core/functions/starter/wasm/`, which the server embeds.
+`rust-toolchain.toml` pins the Rust that builds the program and the checked-in guests: Rust 1.99.1 with its `wasm32-wasip2` target, wasip2 2.0.2, wasip3 0.12.0 and wit-bindgen 0.57.1 (for `wit/kild-function`), without std (`guests/src/small.rs`). `guests/build.sh` also copies the starter to `core/functions/starter/wasm/`, which the server embeds.
 
 CI is [f-wasm.yml](../../.github/workflows/f-wasm.yml): both architectures, the sandbox with glibc and with musl, Windows, the Go component against the real program, RustSec. A tag `f-wasm-v<version>` publishes the static Linux programs.
 
@@ -22,7 +23,7 @@ CI is [f-wasm.yml](../../.github/workflows/f-wasm.yml): both architectures, the 
 
 | Command | Answer |
 |---|---|
-| `{"id":1,"op":"deploy","function":{…}}` (`FunctionSpec`) | `{"event":"reply","id":1}` when the function serves, or `{"event":"reply","id":1,"error":"…"}`: the version before it keeps serving |
+| `{"id":1,"op":"deploy","function":{…}}` (`FunctionSpec`) | `{"event":"reply","id":1,"exports":["http","schedule"]}` when the function serves (what the component answers), or `{"event":"reply","id":1,"error":"…"}`: the version before it keeps serving |
 | `{"id":2,"op":"remove","function":"res_1"}` | `reply` |
 | `{"id":3,"op":"node","node":{"deny":[],"allow":[],"host":[],"hostPorts":[]}}` | `reply`. The server's network rules, replaced as a whole |
 | `{"id":4,"op":"drain"}` | none: stops listening, waits for running calls and their answers (up to `drainMs`), exits with 0 |
@@ -42,13 +43,21 @@ On the socket named in `ready`. The request format, the signature and the result
 | `unauthorized` | 401 | Not signed, too old, or an invocation id that already ran |
 | `not_found` | 404 | No such function: deploy it again |
 | `busy` | 429 | The function's own concurrency is used up |
-| `busy` | 503 | No free slot in the pool, or in the project's share of it (`projectShare`) |
+| `busy` | 503 | No free slot in the pool, or in the project's share of it (`projectShare`), for `poolWaitMs` |
 | `timeout` | 504 | It ran out of time before it answered |
-| `failed` | 502 | It crashed, ran out of memory, or answered nonsense |
+| `failed` | 502 | It crashed, ran out of memory or fuel, answered nonsense, or its `scheduled()` or `queue()` returned an error |
 
 `x-kild-fn-result` (base64 of an `InvokeResponse`) comes with every answer: as a trailer after a body, as a header when there is no body to follow (HEAD, 204, 304) and on the answers above. An error in the trailer means the function failed after it had started to answer.
 
+Both `busy` answers have `Retry-After`; the function did not run, so the call may be sent again with the same invocation id.
+
 A call stops when its client goes away.
+
+**Typed calls** (`src/world.rs`). When the component exports `kild:function/schedule` or `/queue` ([WIT](../../wit/kild-function/kild-function.wit)) and the signed trigger is `schedule` or `queue`, the runner reads the POST and calls the export: success is 204, or 200 with `{"retry":[…]}`. The caller sees no difference to a component that answers HTTP.
+
+**Warm instances** (`src/reuse.rs`). With `reuse` in its `FunctionSpec` a function's instance goes back into a list after a call that ended well, left nothing open and used less than `reuseMemoryPercent` of its memory. The list is keyed by the deployed version. An idle instance holds its slots and memory, so it is dropped as soon as a call would have to wait for them.
+
+**Fuel**. A function with `fuel` is compiled for a second engine, which starts with the first such function. The compile cache tells the two apart.
 
 Guests share the threads. One that computes for longer than a tick (`epochTickMs`) takes turns with the others like it, on all threads but one, so loops never keep short calls or connections waiting (`Fair` in `src/call.rs`). What the runner holds in its own memory for a call (handles, headers, pieces of bodies) counts against `projectShare` and `maxMemoryTotal` too, by what each handle really holds, looked at after every call the guest makes to the host (`src/held.rs`). A request under way counts 512 KiB until its connection is gone, and a call that came with a body 128 KiB for what waits of it. One set of headers, written by a guest or answered by a server, has at most 64 KiB, and one call to the host carries at most 128 KiB.
 

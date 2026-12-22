@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -130,6 +131,9 @@ func (r *Runner) configure(ctx context.Context, cfg *Config) error {
 
 func (r *Runner) processDir() string { return filepath.Join(r.dir, "runner") }
 
+// gvisorDir has the bundles of the processes inside gVisor.
+func (r *Runner) gvisorDir() string { return filepath.Join(r.dir, "gvisor") }
+
 func (r *Runner) open(cfg *Config) error {
 	if r.dir == "" {
 		return errors.New("f/wasm needs a state directory for its functions and got none: run it through kild, which gives each component one")
@@ -157,6 +161,7 @@ func (r *Runner) open(cfg *Config) error {
 	for _, s := range stale {
 		_ = os.Remove(s)
 	}
+	_ = os.RemoveAll(r.gvisorDir()) // of a server that was killed
 	arts, err := openArtifacts(r.processDir())
 	if err != nil {
 		return bad(err)
@@ -230,7 +235,8 @@ func (r *Runner) engineOf(cfg *Config) engine {
 	return engine{StateDir: r.processDir(), MaxAgeMs: cfg.SignatureMaxAgeMs, PoolSlots: cfg.PoolSlots, MemoryBytes: cfg.MemoryBytes,
 		MaxMemoryTotal: total, ProjectShare: cfg.ProjectShare, TableElements: cfg.TableElements, EpochTickMs: cfg.EpochTickMs, CompileJobs: cfg.CompileJobs, CacheBytes: cfg.CacheBytes,
 		LogLinesPerCall: cfg.LogLinesPerCall, LogLineBytes: cfg.LogLineBytes, OutboundConcurrency: cfg.OutboundConcurrency,
-		ConnectTimeoutMs: cfg.ConnectTimeoutMs, DrainMs: cfg.DrainMs, Wasi03: cfg.Wasi03, Sandbox: cfg.Sandbox}
+		ConnectTimeoutMs: cfg.ConnectTimeoutMs, DrainMs: cfg.DrainMs, PoolWaitMs: cfg.PoolWaitMs, ReuseIdleMs: cfg.ReuseIdleMs,
+		ReuseMaxRequests: cfg.ReuseMaxRequests, ReuseMemoryPercent: cfg.ReuseMemoryPercent, Wasi03: cfg.Wasi03, Sandbox: cfg.Sandbox, Gvisor: cfg.Gvisor}
 }
 
 // stale is why p must be replaced to run with cfg ("" when it need not).
@@ -357,9 +363,27 @@ func (r *Runner) current() *proc {
 	return r.cur
 }
 
-// launch starts a process with cfg. Without one that serves it takes the calls
-// at once, each as soon as its function is loaded.
+// launch starts a process with cfg, inside gVisor where that is wanted. "auto"
+// goes on without gVisor when it does not start in it.
 func (r *Runner) launch(ctx context.Context, cfg *Config) (*proc, error) {
+	runsc, err := gvisorFor(cfg.Gvisor)
+	if err != nil {
+		return nil, err
+	}
+	p, err := r.start(ctx, cfg, runsc)
+	if err != nil && runsc != "" && ctx.Err() == nil && r.ctx.Err() == nil {
+		if cfg.Gvisor == "auto" {
+			r.log.Warn("the function runner did not start inside gVisor, so it runs without: set gvisor to off in the runner's settings to stop trying, or to on to insist", "err", err)
+			return r.start(ctx, cfg, "")
+		}
+		return nil, fmt.Errorf("the function runner did not start inside gVisor (%s): %w. Try `%s do true` as Kild's user on this server; or set gvisor to auto or off in the runner's settings", runsc, err, runsc)
+	}
+	return p, err
+}
+
+// start starts a process. Without one that serves it takes the calls at once,
+// each as soon as its function is loaded.
+func (r *Runner) start(ctx context.Context, cfg *Config, runsc string) (*proc, error) {
 	ctx, cancel := context.WithTimeout(ctx, ms(cfg.StartTimeoutMs))
 	defer cancel()
 	stop := context.AfterFunc(r.ctx, cancel)
@@ -372,14 +396,25 @@ func (r *Runner) launch(ctx context.Context, cfg *Config) (*proc, error) {
 	if err != nil {
 		return nil, err
 	}
-	at, cleanup, err := socketIn(r.processDir(), rand.Text()[:10]+".sock")
+	name := rand.Text()[:10]
+	at, cleanup, err := socketIn(r.processDir(), name+".sock")
 	if err != nil {
 		return nil, err
 	}
 	p := &proc{engine: r.engineOf(cfg), bin: bin, dns: statAll(dnsFiles), log: r.log, loaded: map[string]string{}, failed: map[string]failure{}}
 	key := make([]byte, 32)
 	_, _ = rand.Read(key) // never fails (crypto/rand)
-	err = spawn(ctx, p, hello{p.engine, hex.EncodeToString(key), at, rules}, cleanup, r.on, func() {
+	h := hello{p.engine, hex.EncodeToString(key), at, rules}
+	cmd := exec.Command(bin.path) //nolint:gosec // the configured runner binary
+	if runsc != "" {
+		cleanup() // no socket: it listens on loopback
+		if cmd, cleanup, err = wrap(runsc, bin.path, filepath.Join(r.gvisorDir(), strings.ToLower(name)), &h); err != nil {
+			cleanup()
+			return nil, err
+		}
+		p.gvisor = true
+	}
+	err = spawn(ctx, p, cmd, h, cleanup, r.on, func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		p.gone = true
@@ -614,6 +649,9 @@ func (r *Runner) spec(m *functionv1.Manifest) (*spec, string) {
 		MemoryBytes:  min(cmp.Or(l.GetMemoryBytes(), r.cfg.MemoryBytes), r.cfg.MemoryBytes),
 		TimeoutMs:    min(cmp.Or(l.GetTimeoutMs(), r.cfg.DefaultTimeoutMs), r.cfg.MaxTimeoutMs),
 		Concurrency:  cmp.Or(l.GetConcurrency(), r.cfg.DefaultConcurrency),
+		Fuel:         cmp.Or(l.GetFuel(), r.cfg.FuelDefault),
+		Reuse:        l.GetReuse(),
+		Precompiled:  m.Artifact.GetNative(),
 		TriggerToken: m.TriggerToken,
 		Egress:       egress{Allowlist: e.GetAllowlist(), Cidrs: []string{}, Domains: []string{}, Device: e.GetDevice()}}
 	for _, c := range e.GetAllowCidrs() {

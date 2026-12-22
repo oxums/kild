@@ -22,12 +22,14 @@ on:
     paths: # path filters are not applied to tag pushes
       - .github/workflows/f-wasm.yml
       - tools/f-wasm/**
+      - wit/kild-function/**
       - plugins/function/wasm/**
       - sdk/go/fnstream/**
   pull_request:
     paths:
       - .github/workflows/f-wasm.yml
       - tools/f-wasm/**
+      - wit/kild-function/**
       - plugins/function/wasm/**
       - sdk/go/fnstream/**
   schedule:
@@ -115,6 +117,22 @@ jobs:
           if ldd "$bin" 2>&1 | grep -q '=>'; then echo "::error::f-wasm is not static"; exit 1; fi
       - name: The Go component against this program
         run: KILD_F_WASM="$PWD/tools/f-wasm/target/$TARGET/release/f-wasm" go test ./plugins/function/wasm/... ./sdk/go/fnstream/
+      # The setting gvisor=on: the same suite with the process inside runsc,
+      # rootless like a Kild that does not run as root, then as root.
+      - name: The same inside gVisor
+        run: |
+          base="https://storage.googleapis.com/gvisor/releases/release/latest/$(uname -m)"
+          curl -fsSLO "$base/gvisor.tar.zstd" -O "$base/gvisor.tar.zstd.sha512"
+          sha512sum -c gvisor.tar.zstd.sha512
+          sudo tar --zstd -xf gvisor.tar.zstd -C /usr/local/bin
+          rm gvisor.tar.zstd gvisor.tar.zstd.sha512
+          # Ubuntu 24.04 allows user namespaces only to programs with a profile.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          export KILD_F_WASM="$PWD/tools/f-wasm/target/$TARGET/release/f-wasm" KILD_F_WASM_GVISOR=on
+          go test -c -o /tmp/wasm.test ./plugins/function/wasm
+          cd plugins/function/wasm
+          /tmp/wasm.test -test.v -test.run '^TestConformance$'
+          sudo -E env "PATH=$PATH" /tmp/wasm.test -test.v -test.run '^TestConformance$'
       - name: Pack
         if: startsWith(github.ref, 'refs/tags/f-wasm-v')
         env:

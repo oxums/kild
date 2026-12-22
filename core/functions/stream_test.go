@@ -51,10 +51,18 @@ func (r *compRunner) Logs(_ context.Context, req *connect.Request[functionv1.Log
 	return connect.NewResponse(&functionv1.LogsResponse{Lines: r.logs[req.Msg.InvocationId]}), nil
 }
 
-func (r *compRunner) Invoke(context.Context, *connect.Request[functionv1.InvokeRequest]) (*connect.Response[functionv1.InvokeResponse], error) {
+func (r *compRunner) Invoke(ctx context.Context, req *connect.Request[functionv1.InvokeRequest]) (*connect.Response[functionv1.InvokeResponse], error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.invokes++
+	how := r.invoke
+	r.mu.Unlock()
+	if how != nil {
+		res, err := how(ctx, req.Msg)
+		if err != nil {
+			return nil, err
+		}
+		return connect.NewResponse(res), nil
+	}
 	return connect.NewResponse(&functionv1.InvokeResponse{Status: 200, Body: []byte("whole")}), nil
 }
 

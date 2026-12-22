@@ -98,7 +98,7 @@ export function ComponentDrop({ title, hint, picked, over, onFile, input }: { ti
       <input
         ref={file}
         type="file"
-        accept=".wasm,application/wasm"
+        accept=".wasm,.cwasm,application/wasm"
         hidden
         onChange={(e) => {
           const f = e.target.files?.[0];

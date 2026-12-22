@@ -37,6 +37,8 @@ export function ConfigPanel({ envId, fn, spec, setSpec, runner }: Props) {
   const setSchedule = (i: number, p: Partial<FnSchedule>) => setSpec({ ...spec, schedules: schedules.map((s, k) => (k === i ? { ...s, ...p } : s)) });
   const setQueue = (i: number, p: Partial<FnConsumer>) => setSpec({ ...spec, queues: queues.map((q, k) => (k === i ? { ...q, ...p } : q)) });
   const component = takesComponent(runner, spec, fn.code);
+  // One with the typed exports of kild:function gets a call instead of an HTTP POST.
+  const typed = (kind: string) => !!fn.exports?.includes(kind);
   const origin = location.origin;
   const num = (v: string) => (v.trim() === "" ? undefined : Math.max(0, Math.floor(Number(v)) || 0));
   const list = (v: string) => v.split(",").map((x) => x.trim()).filter(Boolean);
@@ -66,7 +68,7 @@ export function ConfigPanel({ envId, fn, spec, setSpec, runner }: Props) {
       >
         {!schedules.length && (
           <p className="text-xs text-fg-subtle">
-            {component ? "No schedules. Add one and the component gets an HTTP POST on it, with x-kild-trigger: schedule and the event in its ce- headers." : "No schedules. Add one and the function's scheduled() handler runs on it."}
+            {component && !typed("schedule") ? "No schedules. Add one and the component gets an HTTP POST on it, with x-kild-trigger: schedule and the event in its ce- headers." : "No schedules. Add one and the function's scheduled() handler runs on it."}
           </p>
         )}
         <AnimatedList>
@@ -112,7 +114,7 @@ export function ConfigPanel({ envId, fn, spec, setSpec, runner }: Props) {
       >
         {!queues.length && (
           <p className="text-xs text-fg-subtle">
-            No queues. Add one and {component ? "the component gets its messages in batches as an HTTP POST with x-kild-trigger: queue" : "the function's queue() handler gets its messages in batches"}, retried until it succeeds or they go dead.
+            No queues. Add one and {component && !typed("queue") ? "the component gets its messages in batches as an HTTP POST with x-kild-trigger: queue" : "the function's queue() handler gets its messages in batches"}, retried until it succeeds or they go dead.
           </p>
         )}
         <AnimatedList>
@@ -126,7 +128,7 @@ export function ConfigPanel({ envId, fn, spec, setSpec, runner }: Props) {
 
       <Section icon={Shield} title="Limits and permissions">
         <div className="grid grid-cols-3 gap-2">
-          <Field label="Timeout" hint={component ? "ms; empty: the runner's" : "ms; empty: the server's"}>
+          <Field label="Timeout" hint={`ms; empty: the ${component ? "runner" : "server"}'s`}>
             <Input type="number" min={0} value={spec.limits?.timeoutMs ?? ""} onChange={(e) => setSpec({ ...spec, limits: { ...spec.limits, timeoutMs: num(e.target.value) } })} />
           </Field>
           <Field label="Memory" hint="MB; empty: the runner's">
@@ -136,6 +138,20 @@ export function ConfigPanel({ envId, fn, spec, setSpec, runner }: Props) {
             <Input type="number" min={0} value={spec.limits?.concurrency ?? ""} onChange={(e) => setSpec({ ...spec, limits: { ...spec.limits, concurrency: num(e.target.value) } })} />
           </Field>
         </div>
+        {component && runner?.fuel && (
+          <Field label="Fuel" hint="WebAssembly instructions per call; empty: the runner's. Stops runaway work at the same point on every server, but counting makes the function slower.">
+            <Input type="number" min={0} value={spec.limits?.fuel ?? ""} placeholder="Not counted" onChange={(e) => setSpec({ ...spec, limits: { ...spec.limits, fuel: num(e.target.value) } })} />
+          </Field>
+        )}
+        {component && runner?.reuse && (
+          <label htmlFor="k-fn-reuse" className="flex items-center gap-3 text-xs text-fg">
+            <Switch id="k-fn-reuse" checked={!!spec.limits?.reuse} onCheckedChange={(v) => setSpec({ ...spec, limits: { ...spec.limits, reuse: v || undefined } })} aria-label="Reuse a warm instance" />
+            <span className="flex-1">
+              Reuse a warm instance
+              <span className="block text-2xs text-fg-subtle">Faster, but memory from one request is visible to the next. Off: every call starts fresh.</span>
+            </span>
+          </label>
+        )}
         {runner && !runner.permissions ? (
           <p className="text-xs text-fg-subtle">{runner.name} runs each function in its own container: the project's egress policy decides where it may connect.</p>
         ) : (

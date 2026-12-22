@@ -162,6 +162,8 @@ type FunctionRunnerView struct {
 	Interfaces        []string `json:"interfaces,omitempty" doc:"artifacts: what a component may export, e.g. wasi-http@0.2."`
 	MaxArtifactBytes  int64    `json:"maxArtifactBytes,omitempty" doc:"artifacts: the largest component it takes here."`
 	Streams           bool     `json:"streams" doc:"Answers reach the client while the function still runs."`
+	Fuel              bool     `json:"fuel,omitempty" doc:"It can count instructions and stop a function at limits.fuel."`
+	Reuse             bool     `json:"reuse,omitempty" doc:"It honours limits.reuse."`
 	Error             string   `json:"error,omitempty" doc:"Why it could not be asked (stopped, crashed)."`
 }
 
@@ -184,6 +186,7 @@ type FunctionView struct {
 	Serving         *DeploymentView   `json:"serving,omitempty" doc:"The deployment that answers now."`
 	Latest          *DeploymentView   `json:"latest,omitempty" doc:"The newest deployment (it may still be deploying, or have failed)."`
 	Schedules       []ScheduleView    `json:"schedules"`
+	Exports         []string          `json:"exports,omitempty" doc:"f/wasm: what the serving component answers: http, schedule, queue. Without the last two, schedules and queue batches reach it as HTTP POST requests."`
 	PublicPath      string            `json:"publicPath" doc:"Where anyone reaches it when http.public is on: /fn/{id}/."`
 	InvokePath      string            `json:"invokePath" doc:"Where members and API tokens reach it: /v1/functions/{id}/invoke/."`
 	DeployedFromRev int64             `json:"deployedFromRevision,omitempty"`
@@ -215,7 +218,7 @@ func (s *Server) functionView(ctx context.Context, e *domain.Environment, head *
 	ran := []*domain.Deployment{serving[id]}
 	if d := serving[id]; d != nil {
 		dv := deploymentView(d)
-		v.Serving, v.DeployedFromRev = &dv, d.Revision
+		v.Serving, v.DeployedFromRev, v.Exports = &dv, d.Revision, s.fn.Exports(id)
 	}
 	if l, err := s.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: e.ID, ResourceID: id}, store.Page{Limit: 1}); err == nil && len(l.Items) > 0 {
 		dv := deploymentView(l.Items[0])
@@ -460,6 +463,7 @@ func (s *Server) registerFunctions() {
 					}
 					v.Runtimes, v.Presets, v.Languages, v.Permissions, v.MaxTimeoutMs, v.Isolation = caps.Runtimes, caps.Presets, caps.Languages, caps.Permissions, caps.MaxTimeoutMs, caps.Isolation
 					v.Artifacts, v.Interfaces, v.Streams = caps.Artifacts, caps.Interfaces, caps.HttpStream
+					v.Fuel, v.Reuse = caps.Fuel, caps.WarmReuse
 					if caps.Artifacts {
 						v.MaxArtifactBytes = s.fn.ArtifactLimit(caps)
 					}

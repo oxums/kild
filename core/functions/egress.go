@@ -325,6 +325,7 @@ func (s *Service) deployLocked(ctx context.Context, runner string, m *functionv1
 		sent.at = time.Now()
 		s.setEgressOf(h, &sent)
 	}
+	s.setExports(m.FunctionId, res.Msg.Deployment.GetExports())
 	return res.Msg.Deployment, nil
 }
 

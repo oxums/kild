@@ -52,7 +52,11 @@ func TestConformance(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(starter)
-	cfg, _ := json.Marshal(map[string]any{"binary": abs})
+	config := map[string]any{"binary": abs}
+	if mode := os.Getenv("KILD_F_WASM_GVISOR"); mode != "" { // CI runs the suite a second time with on
+		config["gvisor"] = mode
+	}
+	cfg, _ := json.Marshal(config)
 	results, err := conformance.Run(context.Background(), conformance.Options{
 		Kind: "function", Config: cfg, Definition: component.Definition{ID: wasm.ID, Mode: component.ModeInProc, Factory: wasm.New},
 		FunctionArtifact: starter,

@@ -4,14 +4,7 @@ mod common;
 
 use common::*;
 use serde_json::json;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
-
-fn written(name: &str, bytes: &[u8]) -> PathBuf {
-    let path = dir().join(format!("{}-{name}", std::process::id()));
-    std::fs::write(&path, bytes).unwrap();
-    path
-}
 
 const HANDLER: &str = "wasi:http/incoming-handler@0.2.0";
 

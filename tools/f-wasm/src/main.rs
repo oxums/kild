@@ -2,7 +2,7 @@ use f_wasm::config::Config;
 use f_wasm::control::{Command, Event, Events, Op};
 use f_wasm::egress::{self, Client};
 use f_wasm::server::{self, Runner};
-use f_wasm::{VERSION, engine, sandbox};
+use f_wasm::{VERSION, engine, sandbox, sign};
 use std::io::BufRead;
 use std::process::exit;
 use std::sync::Arc;
@@ -14,10 +14,34 @@ fn main() {
         println!("f-wasm {VERSION}");
         return;
     }
+    if std::env::args().nth(1).as_deref() == Some("compile") {
+        if let Err(error) = compile() {
+            eprintln!("f-wasm compile: {error}");
+            exit(1);
+        }
+        return;
+    }
     if let Err(error) = start() {
         println!("{}", serde_json::to_string(&Event::fatal(&error)).expect("events serialize"));
         exit(1);
     }
+}
+
+/// Makes the .cwasm this very program loads: for this processor, with its
+/// Wasmtime and its settings.
+fn compile() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().skip(2).collect();
+    let (flags, files): (Vec<&str>, Vec<&str>) = args.iter().map(String::as_str).partition(|a| a.starts_with("--"));
+    let ([from, to], true) = (&files[..], flags.iter().all(|f| ["--fuel", "--wasi03"].contains(f))) else {
+        return Err("usage: f-wasm compile [--fuel] [--wasi03] app.wasm app.cwasm (--fuel for a function with a fuel limit, --wasi03 when the runner has it on)".into());
+    };
+    let bytes = std::fs::read(from).map_err(|e| format!("reading {from}: {e}"))?;
+    let has = |flag| flags.contains(&flag);
+    let compiled = engine::compile_ahead(&bytes, has("--wasi03"), has("--fuel"))?;
+    std::fs::write(to, &compiled).map_err(|e| format!("writing {to}: {e}"))?;
+    let digest = sign::hex(ring::digest::digest(&ring::digest::SHA256, &compiled).as_ref());
+    println!("{to}: sha256:{digest}");
+    Ok(())
 }
 
 fn start() -> Result<(), String> {
@@ -41,7 +65,7 @@ fn start() -> Result<(), String> {
         .map_err(|e| format!("listening on {}: {e}", cfg.listen.address))?;
     let mut warnings = sandbox::enter(&cfg)?;
 
-    let (engine, more) = engine::engine(&cfg)?;
+    let (engine, more) = engine::engine(&cfg, false)?;
     warnings.extend(more);
     let events = Events::start(std::io::stdout());
     let client = Client::new(
@@ -92,7 +116,7 @@ async fn serve(runner: Arc<Runner>, listener: Listener, warnings: Vec<String>) -
                 continue;
             }
         }
-        events.send(Event::reply(id, Ok(()))).await;
+        events.send(Event::reply(id, Ok(Vec::new()))).await;
     }
     Ok(())
 }

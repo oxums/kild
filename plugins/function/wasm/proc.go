@@ -44,8 +44,13 @@ type engine struct {
 	OutboundConcurrency uint64 `json:"outboundConcurrency"`
 	ConnectTimeoutMs    uint64 `json:"connectTimeoutMs"`
 	DrainMs             int64  `json:"drainMs"`
+	PoolWaitMs          uint32 `json:"poolWaitMs"`
+	ReuseIdleMs         uint64 `json:"reuseIdleMs"`
+	ReuseMaxRequests    uint32 `json:"reuseMaxRequests"`
+	ReuseMemoryPercent  uint32 `json:"reuseMemoryPercent"`
 	Wasi03              bool   `json:"wasi03"`
 	Sandbox             string `json:"sandbox"`
+	Gvisor              string `json:"-"` // ours: how the process is started
 }
 
 type hello struct {
@@ -71,6 +76,9 @@ type spec struct {
 	MemoryBytes  uint64            `json:"memoryBytes"`
 	TimeoutMs    uint32            `json:"timeoutMs"`
 	Concurrency  uint32            `json:"concurrency"`
+	Fuel         uint64            `json:"fuel"`
+	Reuse        bool              `json:"reuse"`
+	Precompiled  bool              `json:"precompiled"` // an admin trusts this digest
 	TriggerToken string            `json:"triggerToken"`
 	Egress       egress            `json:"egress"`
 }
@@ -98,8 +106,9 @@ type event struct {
 	Version  string   `json:"version"`
 	Warnings []string `json:"warnings"`
 	// reply, fatal
-	ID    uint64 `json:"id"`
-	Error string `json:"error"`
+	ID      uint64   `json:"id"`
+	Error   string   `json:"error"`
+	Exports []string `json:"exports"`
 	// log, dropped
 	Function   string `json:"function"`
 	Level      string `json:"level"`
@@ -129,6 +138,7 @@ type proc struct {
 	endpoint *functionv1.StreamEndpoint
 	client   *fnstream.Client
 	version  string
+	gvisor   bool // it runs inside gVisor
 
 	cmd  *exec.Cmd
 	out  chan []byte // lines for its stdin
@@ -143,6 +153,7 @@ type proc struct {
 	mu      sync.Mutex
 	last    uint64
 	waiting map[uint64]waiter
+	exports map[string][]string // what each function answers
 
 	nodeMu sync.Mutex // one change of the server's network rules at a time
 
@@ -208,14 +219,14 @@ func socketIn(dir, name string) (l listen, cleanup func(), err error) {
 }
 
 // spawn starts a process and waits until it serves or ctx ends. on gets its
-// log events; ended is called once, before done closes.
-func spawn(ctx context.Context, p *proc, h hello, cleanup func(), on func(event), ended func()) error {
+// log events; ended is called once, before done closes. cmd is the program, or
+// what runs it (gvisor.go).
+func spawn(ctx context.Context, p *proc, cmd *exec.Cmd, h hello, cleanup func(), on func(event), ended func()) error {
 	first, err := json.Marshal(h)
 	if err != nil {
 		cleanup()
 		return err
 	}
-	cmd := exec.Command(p.bin.path) //nolint:gosec // the configured runner binary
 	cmd.Dir, cmd.Env = h.StateDir, processEnv()
 	isolate.SetProcAttrs(cmd)
 	stdin, err1 := cmd.StdinPipe()
@@ -225,7 +236,7 @@ func spawn(ctx context.Context, p *proc, h hello, cleanup func(), on func(event)
 		cleanup()
 		return err
 	}
-	p.cmd, p.out, p.up, p.done, p.waiting = cmd, make(chan []byte), make(chan event, 1), make(chan struct{}), map[uint64]waiter{}
+	p.cmd, p.out, p.up, p.done, p.waiting, p.exports = cmd, make(chan []byte), make(chan event, 1), make(chan struct{}), map[uint64]waiter{}, map[string][]string{}
 
 	started := make(chan error, 1)
 	go func() {
@@ -233,8 +244,8 @@ func spawn(ctx context.Context, p *proc, h hello, cleanup func(), on func(event)
 		// (golang.org/issue/27505), so that thread stays for as long.
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
-		defer cleanup()
 		if err := cmd.Start(); err != nil {
+			cleanup()
 			started <- err
 			return
 		}
@@ -260,11 +271,12 @@ func spawn(ctx context.Context, p *proc, h hello, cleanup func(), on func(event)
 			}
 		}
 		p.mu.Unlock()
+		cleanup() // before done: whoever waits for the end finds nothing left
 		ended()
 		close(p.done)
 	}()
 	if err := <-started; err != nil {
-		return fmt.Errorf("%s did not start: %w. Check that it is the build for this system and that Kild's user may run it", p.bin.path, err)
+		return fmt.Errorf("%s did not start: %w. Check that it is the build for this system and that Kild's user may run it", cmd.Path, err)
 	}
 	go func() {
 		line := first
@@ -332,6 +344,9 @@ func (p *proc) read(r io.Reader, lineBytes int, on func(event)) {
 			p.mu.Lock()
 			w, ok := p.waiting[e.ID]
 			delete(p.waiting, e.ID)
+			if ok && w.function != "" && e.Error == "" {
+				p.exports[w.function] = e.Exports
+			}
 			p.mu.Unlock()
 			if ok {
 				w.reply <- e.Error

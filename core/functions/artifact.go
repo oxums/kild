@@ -10,11 +10,14 @@ package functions
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
 	"time"
+	"unicode"
 
 	"connectrpc.com/connect"
 
@@ -31,6 +34,28 @@ import (
 var SetArtifactMax = config.NewInt("functions.artifact.max_bytes", 64<<20, config.UnitOf("B"), config.Range(1024, 1<<30), config.GroupOf("Functions"),
 	config.Desc("WebAssembly component size", "The largest .wasm component a function may have, uploaded, pulled from a registry or taken from a repository. The runner has a limit of its own (maxArtifactBytes); the lower one counts."))
 
+// SetPrecompiled is a list of digests and not a switch: a .cwasm is native code
+// that runs in the process of every project's functions, so an admin has to
+// trust each file, and nobody else's upload ever counts.
+var SetPrecompiled = config.NewString("functions.wasm.allow_precompiled", "", config.GroupOf("Functions"), config.IsAdvanced(), config.IsDangerous(), config.CheckedBy(checkDigests),
+	config.Desc("Trusted precompiled components", "Digests (sha256:…, separated by spaces or commas) of precompiled .cwasm files that f/wasm may run. They are native code outside the sandbox: a bad one can read every function's variables and calls on the server. Add only files you compiled yourself, with f-wasm compile. Empty: none."))
+
+func digests(list string) []string {
+	return strings.FieldsFunc(list, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
+}
+
+func checkDigests(list string) error {
+	for _, d := range digests(list) {
+		if b, err := hex.DecodeString(strings.TrimPrefix(d, "sha256:")); err != nil || len(b) != sha256.Size || !strings.HasPrefix(d, "sha256:") || strings.ToLower(d) != d {
+			return fmt.Errorf("%q is not a digest: write sha256: and the 64 lowercase hex digits that sha256sum prints for the .cwasm file", d)
+		}
+	}
+	return nil
+}
+
+// trusted are the .cwasm files an admin allows.
+func (s *Service) trusted() []string { return digests(SetPrecompiled.Get(s.Config, config.Instance)) }
+
 // mediaWasm is what a WebAssembly component is stored and sent as.
 const mediaWasm = "application/wasm"
 
@@ -39,8 +64,8 @@ const chunkBytes = 256 << 10
 
 // ArtifactStore keeps the components (*registry.Registry).
 type ArtifactStore interface {
-	PushWasm(ctx context.Context, repo string, body io.Reader, limit int64, title string) (registry.Wasm, error)
-	PullWasm(ctx context.Context, ref, repo string, limit int64) (registry.Wasm, error)
+	PushWasm(ctx context.Context, repo string, body io.Reader, limit int64, title string, native ...string) (registry.Wasm, error)
+	PullWasm(ctx context.Context, ref, repo string, limit int64, native ...string) (registry.Wasm, error)
 	OpenWasm(ctx context.Context, repo, manifest string) (registry.Wasm, io.ReadCloser, error)
 }
 
@@ -76,7 +101,7 @@ func (s *Service) Upload(ctx context.Context, caps *functionv1.Capabilities, res
 		return nil, errRegistryOff
 	}
 	limit := s.ArtifactLimit(caps)
-	w, err := s.Artifacts.PushWasm(ctx, artifactRepo(resID), body, limit, name)
+	w, err := s.Artifacts.PushWasm(ctx, artifactRepo(resID), body, limit, name, s.trusted()...)
 	if err != nil {
 		return nil, s.artifactErr(err, limit)
 	}
@@ -145,7 +170,7 @@ func (s *Service) adoptArtifact(ctx context.Context, projectID, resID string, a 
 			} else if err != nil {
 				return err
 			}
-			_, err = s.Artifacts.PushWasm(ctx, artifactRepo(resID), f, w.Size, w.Title)
+			_, err = s.Artifacts.PushWasm(ctx, artifactRepo(resID), f, w.Size, w.Title, s.trusted()...)
 			_ = f.Close() // read-only
 			return err
 		}
@@ -173,6 +198,8 @@ func (s *Service) CheckCode(ctx context.Context, caps *functionv1.Capabilities, 
 func checkRunner(caps *functionv1.Capabilities, sp *Spec) error {
 	fetched := sp.Fetched() && sp.Origin == nil // its code comes with the deployment
 	switch {
+	case sp.Limits.Fuel > 0 && !caps.GetFuel():
+		return fmt.Errorf("%w: this runner does not count fuel, so limits.fuel would not stop anything: set it to 0, or pick f/wasm for this function", store.ErrInvalid)
 	case caps.GetArtifacts() && len(sp.Files) > 0:
 		return fmt.Errorf("%w: this runner runs a compiled WebAssembly component, not source files: upload the .wasm file (PUT /v1/functions/{id}/artifact), or pick f/deno, f/workerd or f/source for these files", store.ErrInvalid)
 	case caps.GetArtifacts() && sp.Artifact == nil && !fetched:
@@ -226,14 +253,14 @@ func (s *Service) fetchedArtifact(ctx context.Context, caps *functionv1.Capabili
 	var w registry.Wasm
 	var err error
 	if src.Kind == SourceOCI {
-		w, err = s.Artifacts.PullWasm(ctx, src.Ref, repo, limit)
+		w, err = s.Artifacts.PullWasm(ctx, src.Ref, repo, limit, s.trusted()...)
 		out.Origin.Image = w.Source
 	} else {
 		var f registry.ImageFile
 		if f, err = pickWasm(files, src.Entry); err != nil {
 			return nil, notes, "The fetched code has no component: " + err.Error() + ", then redeploy."
 		}
-		w, err = s.Artifacts.PushWasm(ctx, repo, bytes.NewReader(f.Content), limit, f.Path)
+		w, err = s.Artifacts.PushWasm(ctx, repo, bytes.NewReader(f.Content), limit, f.Path, s.trusted()...)
 	}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):

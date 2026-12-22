@@ -107,9 +107,11 @@ type Consumer struct {
 
 // Limits bound one invocation.
 type Limits struct {
-	TimeoutMs   int `json:"timeoutMs,omitempty"`
-	MemoryMb    int `json:"memoryMb,omitempty"`
-	Concurrency int `json:"concurrency,omitempty"`
+	TimeoutMs   int   `json:"timeoutMs,omitempty" doc:"How long one invocation may run, up to functions.invoke.max_timeout and the runner's own limit (0: functions.invoke.timeout)."`
+	MemoryMb    int   `json:"memoryMb,omitempty"`
+	Concurrency int   `json:"concurrency,omitempty"`
+	Fuel        int64 `json:"fuel,omitempty" doc:"f/wasm: how many WebAssembly instructions one invocation may run (0: the runner's fuelDefault, off unless an admin set it). The same input always uses the same fuel, so it stops runaway work the same way on every server; counting makes the function slower."`
+	Reuse       bool  `json:"reuse,omitempty" doc:"f/wasm: answer the next invocation with the instance of the last one instead of a fresh one. Faster, but memory from one request is visible to the next. Never shared with another function or version."`
 }
 
 // Permissions are what an isolate may touch (f/deno enforces all four).
@@ -234,7 +236,7 @@ func (sp *Spec) Check(maxBytes int) error {
 	if t := sp.Telemetry; t != nil && t.SampleRatio != nil && (*t.SampleRatio < 0 || *t.SampleRatio > 1) {
 		return bad("telemetry.sampleRatio: %g is not between 0 and 1 (1 keeps every trace, 0.1 one in ten)", *t.SampleRatio)
 	}
-	if sp.Limits.TimeoutMs < 0 || sp.Limits.MemoryMb < 0 || sp.Limits.Concurrency < 0 || sp.Port < 0 || sp.Port > 65535 {
+	if sp.Limits.TimeoutMs < 0 || sp.Limits.MemoryMb < 0 || sp.Limits.Concurrency < 0 || sp.Limits.Fuel < 0 || sp.Port < 0 || sp.Port > 65535 {
 		return bad("limits and port must be positive (0: the runner's default)")
 	}
 	return nil

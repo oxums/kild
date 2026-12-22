@@ -170,9 +170,6 @@ jobs:
         os: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    # These tests never ran in CI before (docs/33). Until this job has been green once on both systems;
-    # then remove this line and add linux-root to the `needs` of `ok`.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
@@ -228,7 +225,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [go, proto, web, kild-tcp, two-nodes]
+    needs: [go, proto, web, kild-tcp, linux-root, two-nodes]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

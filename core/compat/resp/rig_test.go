@@ -106,6 +106,7 @@ func (c *raw) send(s string) {
 // "bulk", nil, *[a b], %[k v] and >[push].
 func (c *raw) do(args ...string) string {
 	c.t.Helper()
+	_ = c.SetDeadline(time.Now().Add(20 * time.Second)) // per command: a test may take longer in all
 	c.send(encode(args...))
 	return c.reply()
 }

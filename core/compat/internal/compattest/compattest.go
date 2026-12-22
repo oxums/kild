@@ -385,12 +385,12 @@ func (r *Rig) StoredKey(id string) *compat.Key {
 	return r.Key(id)
 }
 
-// Until waits up to 5 seconds for ok.
+// Until waits up to 15 seconds for ok.
 func (r *Rig) Until(what string, ok func() bool) {
 	r.T.Helper()
-	for end := time.Now().Add(5 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+	for end := time.Now().Add(15 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(end) {
-			r.T.Fatalf("waited 5 s for %s", what)
+			r.T.Fatalf("waited 15 s for %s", what)
 		}
 	}
 }

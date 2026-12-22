@@ -312,12 +312,30 @@ func (m *machine) renew() error {
 	return nil
 }
 
+// listed is the connection the server has for this machine under that number.
+func (m *machine) listed(index uint32) *tunnel {
+	if m.id == nil {
+		return nil
+	}
+	m.r.s.mu.Lock()
+	defer m.r.s.mu.Unlock()
+	if mem := m.r.s.members[m.id.NodeID]; mem != nil {
+		for _, t := range mem.conns {
+			if t.index == int(index) {
+				return t
+			}
+		}
+	}
+	return nil
+}
+
 // connect opens one tunnel and serves it; the returned function cuts it.
 func (m *machine) connect(index uint32) (cut func(), err error) {
 	c, _, err := m.dial()
 	if err != nil {
 		return nil, err
 	}
+	before := m.listed(index)
 	tun, _, err := link.OpenTunnel(m.r.ctx, c, &nodev1.TunnelHello{BootId: m.boot, Index: index, Facts: m.facts, TimeMs: m.r.now().Add(m.clock).UnixMilli()}, 5*time.Second)
 	if err != nil {
 		_ = c.Close()
@@ -328,6 +346,10 @@ func (m *machine) connect(index uint32) (cut func(), err error) {
 	mux.Handle("/components/gvisor/", http.StripPrefix("/components/gvisor", second(containerv1connect.NewContainerServiceHandler(m))))
 	ctx, stop := context.WithCancel(m.r.ctx)
 	go func() { _ = link.Serve(ctx, tun, mux, dur(m.r.cfg, link.SetHeartbeatTimeout), 100) }()
+	// The server lists it a moment after its welcome; a call in between takes another one. It may also turn it down there.
+	for end := time.Now().Add(5 * time.Second); m.listed(index) == before && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
 	return func() { stop(); _ = c.Close() }, nil
 }
 

@@ -72,7 +72,7 @@ type client struct {
 
 func (r *rig) client(res string) *client {
 	r.T.Helper()
-	k := r.Key(res)
+	k := r.StoredKey(res)
 	return &client{r: r, id: k.ID, secret: k.Plain(), url: r.url, region: "us-east-1"}
 }
 

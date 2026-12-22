@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -71,7 +72,14 @@ type compatState struct {
 	svc    *compat.Service
 	resp   *resp.Server
 	sqs    *sqs.Server
-	public string // where the router sends public Redis connections; "" until Start
+	public atomic.Pointer[string] // where the router sends public Redis connections; nil until Start
+}
+
+func (c *compatState) publicAddr() string {
+	if a := c.public.Load(); a != nil {
+		return *a
+	}
+	return ""
 }
 
 // registerCompat wires connection strings onto the queues' data API and key (called by registerQueueResources).
@@ -145,7 +153,10 @@ func (s *Server) startCompat(ctx context.Context) {
 	if err != nil {
 		s.log.Error("connection strings from outside: cannot listen on the loopback address, so public Redis addresses do not work", "err", err)
 	} else {
-		c.public = addr
+		c.public.Store(&addr)
+		if s.deploy != nil {
+			s.deploy.ResyncRoutes() // the first tables may have been made without it
+		}
 	}
 	s.wg.Add(1)
 	go func() {
@@ -289,7 +300,7 @@ func (s *Server) compatBroken(projectID, envID, id string, r *domain.Resource) s
 
 // compatRoutes adds the public addresses of key-value stores to the routers' tables (deploy.CompatRoutes).
 func (s *Server) compatRoutes(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot, meta map[string]deploy.RouteMeta) {
-	if s.qr == nil || s.qr.compat == nil || s.qr.compat.public == "" {
+	if s.qr == nil || s.qr.compat == nil || s.qr.compat.publicAddr() == "" {
 		return
 	}
 	for _, envID := range s.index.envIDs(ctx) {
@@ -328,7 +339,7 @@ func (s *Server) compatRoutes(ctx context.Context, tables map[string]*ingressv1.
 			}
 			meta[id] = deploy.RouteMeta{ProjectID: pid, EnvironmentID: envID, ResourceID: id, Name: r.Name} // for routes.status
 			t.L4Routes = append(t.L4Routes, &ingressv1.L4Route{Id: "compat:" + id, Protocol: "tcp", ServerName: host, TlsTerminate: true, ProxyProtocol: true, ResourceId: id,
-				Endpoints: []*ingressv1.Endpoint{{Address: s.qr.compat.public, State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, Weight: 1}}})
+				Endpoints: []*ingressv1.Endpoint{{Address: s.qr.compat.publicAddr(), State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, Weight: 1}}})
 		}
 	}
 }
@@ -583,7 +594,7 @@ func (s *Server) compatOutside(r *compat.Resource, host string) string {
 	}
 	pub := s.kvPublicHost(r, host)
 	switch {
-	case s.qr.compat.public == "":
+	case s.qr.compat.publicAddr() == "":
 		return "Kild could not open its own listener for connections from outside, so the outside address does not work. Restart Kild; its log says why"
 	case pub == "":
 		return "there is no domain for the outside address. Set one with a wildcard DNS record for this server: kild config set ui.forms.domains.base apps.example.com"

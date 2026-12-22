@@ -171,9 +171,41 @@ func (c *conn) expire(key string, at int64, ifVersion uint64) (applied, found bo
 	return m.GetApplied(), err == nil, err
 }
 
-// update runs a read-and-write until nobody changed the key in between:
+// turn waits until no other update of this key runs in this process and
+// returns what ends the turn. It only keeps many writers of one key from
+// outrunning each other for ever: the versions keep the result right.
+func (s *Server) turn(ctx context.Context, id string) func() {
+	s.mu.Lock()
+	t := s.turns[id]
+	if t == nil {
+		t = &turn{hold: make(chan struct{}, 1)}
+		s.turns[id] = t
+	}
+	t.n++
+	s.mu.Unlock()
+	held := false
+	select {
+	case t.hold <- struct{}{}:
+		held = true
+	case <-ctx.Done(): // the connection ends
+	}
+	return func() {
+		if held {
+			<-t.hold
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if t.n--; t.n == 0 {
+			delete(s.turns, id)
+		}
+	}
+}
+
+// update runs a read-and-write of a key until nobody changed it in between:
 // f reads, writes on the version it read, and reports whether that applied.
-func (c *conn) update(f func() (done bool, err error)) bool {
+// A command on several keys names one; the versions cover the others.
+func (c *conn) update(key string, f func() (done bool, err error)) bool {
+	defer c.s.turn(c.ctx, c.res.ID+"/"+key)()
 	tries := SetRetries.Get(c.s.cfg, config.Instance)
 	for i := range tries {
 		done, err := f()
@@ -364,7 +396,7 @@ func (c *conn) set(key, v []byte, o setOpts, answer func(applied bool, old *kvv1
 	}
 	var old *kvv1.Entry
 	applied := false
-	if c.update(func() (bool, error) {
+	if c.update(k, func() (bool, error) {
 		var err error
 		if old, err = c.get(k); err != nil {
 			return false, err
@@ -389,7 +421,7 @@ func (c *conn) set(key, v []byte, o setOpts, answer func(applied bool, old *kvv1
 func (c *conn) setPast(k string, o setOpts, answer func(bool, *kvv1.Entry)) {
 	var old *kvv1.Entry
 	applied := false
-	if c.update(func() (bool, error) {
+	if c.update(k, func() (bool, error) {
 		var err error
 		if old, err = c.get(k); err != nil {
 			return false, err
@@ -431,7 +463,7 @@ func cmdGetDel(c *conn, a [][]byte) {
 		return
 	}
 	var old *kvv1.Entry
-	if c.update(func() (done bool, err error) {
+	if c.update(k, func() (done bool, err error) {
 		if old, err = c.get(k); err != nil || old == nil {
 			return true, err
 		}
@@ -466,7 +498,7 @@ func cmdGetEX(c *conn, a [][]byte) {
 		return
 	}
 	var e *kvv1.Entry
-	if c.update(func() (done bool, err error) {
+	if c.update(k, func() (done bool, err error) {
 		if e, err = c.get(k); err != nil || e == nil || at < 0 || at == 0 && e.ExpiresAtMs == 0 {
 			return true, err
 		}
@@ -563,7 +595,7 @@ func (c *conn) rewrite(key []byte, f func(old *kvv1.Entry) (v []byte, ok bool)) 
 	}
 	var v []byte
 	refused := false
-	done := c.update(func() (bool, error) {
+	done := c.update(k, func() (bool, error) {
 		old, err := c.get(k)
 		if err != nil {
 			return false, err

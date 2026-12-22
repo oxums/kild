@@ -378,6 +378,13 @@ func (r *Rig) Key(id string) *compat.Key {
 	return k
 }
 
+// StoredKey is Key once it is stored: clients cannot sign in before.
+func (r *Rig) StoredKey(id string) *compat.Key {
+	r.T.Helper()
+	r.Until("the first key of "+id, func() bool { return len(r.Compat.Keys(id)) > 0 })
+	return r.Key(id)
+}
+
 // Until waits up to 5 seconds for ok.
 func (r *Rig) Until(what string, ok func() bool) {
 	r.T.Helper()

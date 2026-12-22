@@ -88,7 +88,7 @@ func TestSubscriber(t *testing.T) {
 
 	// Signing in to another store leaves the first one's events behind.
 	r.Apply(r.env, map[string]*domain.Resource{"res_2": compattest.Res(domain.KindKV, "second", compattest.On(nil))})
-	v3.want("+OK", "AUTH", r.Key("res_2").Plain())
+	v3.want("+OK", "AUTH", r.StoredKey("res_2").Plain())
 	c.want("+OK", "SET", "a", "2")
 	time.Sleep(50 * time.Millisecond)
 	v3.want("nil", "GET", "a")

@@ -36,7 +36,7 @@ func cmdDel(c *conn, a [][]byte) {
 		return
 	}
 	n := 0
-	if c.update(func() (bool, error) { // which exist, then all of those at once on the versions read
+	if c.update(keys[0], func() (bool, error) { // which exist, then all of those at once on the versions read
 		vs, err := c.versions(keys)
 		if err != nil {
 			return false, err
@@ -122,7 +122,7 @@ func cmdExpire(c *conn, a [][]byte) {
 		return
 	}
 	set := false
-	if c.update(func() (bool, error) {
+	if c.update(k, func() (bool, error) {
 		version := uint64(0)
 		if nx || xx || gt || lt {
 			e, err := c.get(k)
@@ -155,7 +155,7 @@ func cmdPersist(c *conn, a [][]byte) {
 		return
 	}
 	had := false
-	if c.update(func() (bool, error) {
+	if c.update(k, func() (bool, error) {
 		e, err := c.get(k)
 		if err != nil {
 			return false, err
@@ -227,7 +227,7 @@ func cmdRename(c *conn, a [][]byte) {
 		return
 	}
 	missing, taken := false, false
-	if !c.update(func() (bool, error) {
+	if !c.update(from, func() (bool, error) {
 		es, err := c.mget([]string{from, to})
 		if err != nil {
 			return false, err

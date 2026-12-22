@@ -49,13 +49,13 @@ func newRig(t testing.TB, cfg map[string]any) *rig {
 		cfg = compattest.On(nil)
 	}
 	r.env = r.Env("production", map[string]*domain.Resource{id: compattest.Res(domain.KindKV, "cache", cfg)})
-	r.addr, r.pass = r.Addr(r.env, domain.KindKV), r.Key(id).Plain()
+	r.addr, r.pass = r.Addr(r.env, domain.KindKV), r.StoredKey(id).Plain()
 	return r
 }
 
-// client is go-redis with its own defaults and no retries, so an error shows.
+// client is go-redis with no retries, so an error shows, and time enough for a slow disk.
 func (r *rig) client(proto int) *redis.Client {
-	c := redis.NewClient(&redis.Options{Addr: r.addr, Password: r.pass, Protocol: proto, MaxRetries: -1})
+	c := redis.NewClient(&redis.Options{Addr: r.addr, Password: r.pass, Protocol: proto, MaxRetries: -1, ReadTimeout: 30 * time.Second})
 	r.T.Cleanup(func() { _ = c.Close() })
 	return c
 }

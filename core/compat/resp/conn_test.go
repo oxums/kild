@@ -125,7 +125,7 @@ func TestStrangersLimits(t *testing.T) {
 	last, _ := dial(t, r.addr).closed()
 	compattest.Has(t, "the 4th stranger", last, "-ERR max number of clients reached", "kv.compat.max_pending")
 	other := r.Env("preview", map[string]*domain.Resource{"res_kv2": compattest.Res(domain.KindKV, "cache", compattest.On(nil))})
-	dial(t, r.Addr(other, domain.KindKV)).want("+OK", "AUTH", r.Key("res_kv2").Plain()) // another environment has its own places
+	dial(t, r.Addr(other, domain.KindKV)).want("+OK", "AUTH", r.StoredKey("res_kv2").Plain()) // another environment has its own places
 	for _, c := range held {
 		c.want("+OK", "AUTH", r.pass)
 	}
@@ -369,7 +369,7 @@ func TestRevokeWhileBusy(t *testing.T) {
 		}
 	}()
 	time.Sleep(50 * time.Millisecond)
-	if _, _, err := r.Compat.Revoke(r.Ctx, r.Resource(id), r.Key(id).ID, ""); err != nil {
+	if _, _, err := r.Compat.Revoke(r.Ctx, r.Resource(id), r.StoredKey(id).ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, took := c.closed(); took > 2*time.Second {
@@ -410,7 +410,7 @@ func TestStoreDown(t *testing.T) {
 	r := newRig(t, nil)
 	r.SetProject(kvs.SetInstance.Key, compattest.Remote)
 	env := r.Env("other", map[string]*domain.Resource{"res_r": compattest.Res(domain.KindKV, "far", compattest.On(nil))})
-	r.addr, r.pass = r.Addr(env, domain.KindKV), r.Key("res_r").Plain()
+	r.addr, r.pass = r.Addr(env, domain.KindKV), r.StoredKey("res_r").Plain()
 	c, sub := r.in(), r.in()
 	c.want("+OK", "SET", "a", "1")
 	sub.want(`*["subscribe" "__keyevent@0__:set" :1]`, "SUBSCRIBE", "__keyevent@0__:set")
@@ -445,7 +445,7 @@ func TestAnotherEnvironmentsKey(t *testing.T) {
 	r := newRig(t, nil)
 	r.Env("preview", map[string]*domain.Resource{"res_p": compattest.Res(domain.KindKV, "cache", compattest.On(nil))})
 	c := dial(t, r.addr)
-	compattest.Has(t, "a preview's key", c.do("AUTH", r.Key("res_p").Plain()), "-WRONGPASS this key belongs to another environment")
+	compattest.Has(t, "a preview's key", c.do("AUTH", r.StoredKey("res_p").Plain()), "-WRONGPASS this key belongs to another environment")
 	c.want("-"+noAuth, "GET", "a")
 	c.want("+OK", "AUTH", r.pass)
 }

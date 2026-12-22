@@ -227,6 +227,7 @@ func TestCounters(t *testing.T) {
 	c.want(":100", "TTL", "n")
 
 	db := r.client(2)
+	r.Set(SetRetries.Key, 1) // writers take turns, so none has to try again
 	const writers, each = 8, 40
 	var wg sync.WaitGroup
 	for w := range writers {

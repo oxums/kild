@@ -95,11 +95,17 @@ type Server struct {
 	open    map[string]int      // store → signed-in connections
 	pending map[string]int      // connections not signed in, by places
 	cursors map[string]*cursors // store → open SCAN cursors
+	turns   map[string]*turn    // store/key → the updates of it running or waiting
+}
+
+type turn struct {
+	hold chan struct{} // full while an update runs
+	n    int           // updates running or waiting
 }
 
 // New makes a Server; compat.Service calls ServePrivate for each environment's listener.
 func New(c *compat.Service, kv *kvs.Service, cfg *config.Resolver, log *slog.Logger, version string, allow func(key, project string) (time.Duration, int)) *Server {
-	s := &Server{c: c, kv: kv, cfg: cfg, log: log, version: version, allow: allow, conns: map[*conn]bool{}, open: map[string]int{}, pending: map[string]int{}, cursors: map[string]*cursors{}}
+	s := &Server{c: c, kv: kv, cfg: cfg, log: log, version: version, allow: allow, conns: map[*conn]bool{}, open: map[string]int{}, pending: map[string]int{}, cursors: map[string]*cursors{}, turns: map[string]*turn{}}
 	c.OnSweep(s.sweep)
 	return s
 }

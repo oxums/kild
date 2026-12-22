@@ -282,8 +282,8 @@ func TestSignatures(t *testing.T) {
 	}{
 		{"wrong secret", func(c *client) { c.secret = "x" }, 403, mismatch, "secret access key"},
 		{"unknown key", func(c *client) { c.id = "KILDNOSUCHKEY" }, 403, "InvalidClientTokenId", "KILDNOSUCHKEY"},
-		{"a Redis key", func(c *client) { c.id, c.secret = r.Key("res_kv").ID, r.Key("res_kv").Plain() }, 403, "InvalidClientTokenId", "unknown"},
-		{"another environment's key", func(c *client) { c.id, c.secret = r.Key("res_p").ID, r.Key("res_p").Plain() }, 403, "InvalidClientTokenId", "another environment"},
+		{"a Redis key", func(c *client) { c.id, c.secret = r.StoredKey("res_kv").ID, r.Key("res_kv").Plain() }, 403, "InvalidClientTokenId", "unknown"},
+		{"another environment's key", func(c *client) { c.id, c.secret = r.StoredKey("res_p").ID, r.Key("res_p").Plain() }, 403, "InvalidClientTokenId", "another environment"},
 		{"no signature", after(func(q *http.Request) { q.Header.Del("Authorization") }), 403, "MissingAuthenticationToken", "AWS_ACCESS_KEY_ID"},
 		{"a broken header", after(func(q *http.Request) { q.Header.Set("Authorization", "AWS4-HMAC-SHA256 x") }), 403, "IncompleteSignature", "aws CLI"},
 		{"tampered body", after(func(q *http.Request) {

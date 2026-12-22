@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { runAction } from "@/actions/registry";
 import { useStagedIds } from "@/api/queries";
 import type { Resource } from "@/api/types";
+import { DatabasePitrChip } from "@/backups/pitr/PitrChip";
 import { bytes } from "@/lib/format";
 import { useReduce, useSpring } from "@/lib/motion";
 import { Button } from "@/ui/button";
@@ -59,6 +60,7 @@ export function DataTab({ envId, resource: r }: { envId: string; resource: Resou
     <div className="flex h-full min-h-[420px] flex-col gap-3">
       <div className="flex h-8 shrink-0 items-center gap-3">
         <Tabs<Section> aria-label="Data sections" value={section} onChange={(s) => setSection(r.id, s)} items={items} className="min-w-0 flex-1" />
+        {pg && <DatabasePitrChip subject={{ envId, resourceId: r.id, name: r.name, kind: r.kind, engine: "postgres" }} />}
         <span className="shrink-0 truncate font-mono text-2xs text-fg-subtle tabular-nums" title={v?.sizeMeasuredAt ? `${v.image ?? ""} · size measured ${new Date(v.sizeMeasuredAt).toLocaleString()}` : v?.image}>
           {v ? `${displayName(v.engine, v.image)}${v.version ? ` ${v.version}` : ""}${v.sizeBytes ? ` · ${bytes(v.sizeBytes, 1)}` : ""}` : <Skeleton className="h-3 w-20" />}
         </span>

@@ -14,6 +14,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/audit"
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
@@ -55,17 +56,26 @@ type RestoreRequest struct {
 	TargetEnvironmentID string // "" = the backup's environment
 	TargetResourceID    string // "" = the backup's resource (by id, else by name) in the target environment
 	Purpose             string // restore (default) | test
+	// TargetTime restores to a moment (core/pitr): BackupID may then be empty
+	// with SourceEnvironmentID and SourceResourceID set instead.
+	TargetTime                            *time.Time
+	ChainID                               string // "" = the newest archive that holds TargetTime
+	SourceEnvironmentID, SourceResourceID string
 }
 
 // restoreWork is a restore's private progress (store.Restore.Work).
 type restoreWork struct {
-	VolResID   string `json:"volResId"`   // the new volume resource's id (in the document after Swap)
-	VolKey     string `json:"volKey"`     // its driver volume id
-	MountPath  string `json:"mountPath"`  // where the throwaway workload mounts it
-	Image      string `json:"image"`      // what the throwaway workload runs
-	WorkloadID string `json:"workloadId"` // the throwaway workload
+	Run        string `json:"run,omitempty"` // whose the restore is, see takeOver
+	VolResID   string `json:"volResId"`      // the new volume resource's id (in the document after Swap)
+	VolKey     string `json:"volKey"`        // its driver volume id
+	MountPath  string `json:"mountPath"`     // where the throwaway workload mounts it
+	Image      string `json:"image"`         // what the throwaway workload runs
+	WorkloadID string `json:"workloadId"`    // the throwaway workload
 	Handle     string `json:"handle"`
-	Entries    int    `json:"entries,omitempty"` // archive: entries extracted
+	Entries    int    `json:"entries,omitempty"`   // archive: entries extracted
+	SwapImage  string `json:"swapImage,omitempty"` // base: the image Swap must put back with the data
+	// Bindings are the target's components, to clean up after it is deleted.
+	Bindings map[string]string `json:"bindings,omitempty"`
 }
 
 type restoreArgs struct {
@@ -78,7 +88,7 @@ var openRestoreStates = []string{store.RestorePreparing, store.RestoreRestoring,
 // StartRestore validates a restore (backup succeeded, target compatible, no
 // other open restore of the target) and queues it.
 func (s *Service) StartRestore(ctx context.Context, req RestoreRequest) (*store.Restore, error) {
-	b, err := s.st.GetBackup(ctx, req.BackupID)
+	b, err := s.restoreSource(ctx, &req)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +111,8 @@ func (s *Service) StartRestore(ctx context.Context, req RestoreRequest) (*store.
 		return nil, p
 	}
 	r := &store.Restore{ID: domain.NewID("rst"), Purpose: purpose, BackupID: b.ID, SourceEnvironmentID: b.EnvironmentID, SourceResourceID: b.ResourceID,
-		TargetEnvironmentID: t.env.ID, TargetResourceID: t.resID, TargetResourceName: t.res.Name, State: store.RestorePreparing, Resumable: true}
+		TargetEnvironmentID: t.env.ID, TargetResourceID: t.resID, TargetResourceName: t.res.Name, State: store.RestorePreparing, Resumable: true,
+		TargetTime: req.TargetTime, ChainID: req.ChainID}
 	for _, n := range restoreSteps {
 		st := store.RestoreStep{Name: n, State: store.StepPending}
 		if n == stepPreBackup && purpose == PurposeTest {
@@ -110,14 +121,27 @@ func (s *Service) StartRestore(ctx context.Context, req RestoreRequest) (*store.
 		r.Steps = append(r.Steps, st)
 	}
 	err = s.st.Tx(ctx, func(tx store.Tx) error {
-		open, err := tx.ListRestores(ctx, store.RestoreFilter{EnvironmentID: t.env.ID, Purpose: purpose, States: openRestoreStates}, store.Page{Limit: 1000})
-		if err != nil {
+		// Retention may have run since the backup was picked.
+		if req.TargetTime != nil {
+			if b, err = s.pitr.Still(ctx, tx, req.SourceEnvironmentID, req.SourceResourceID, req.ChainID, *req.TargetTime); err != nil {
+				return err
+			}
+			r.BackupID = b.ID
+		} else if cur, err := tx.GetBackup(ctx, b.ID); errors.Is(err, store.ErrNotFound) || err == nil && cur.State != store.BackupSucceeded {
+			return errRemoving(b)
+		} else if err != nil {
 			return err
 		}
-		for _, o := range open.Items {
+		var open *store.Restore
+		if err := eachRestore(ctx, tx, store.RestoreFilter{EnvironmentID: t.env.ID, Purpose: purpose, States: openRestoreStates}, func(o *store.Restore) {
 			if o.TargetResourceID == t.resID && (purpose == PurposeRestore || o.BackupID == b.ID) {
-				return fmt.Errorf("%w: restore %s of %s is still open (%s): swap, resume or abort it first (kild backup restore abort %s)", store.ErrConflict, o.ID, t.res.Name, o.State, o.ID)
+				open = o
 			}
+		}); err != nil {
+			return err
+		}
+		if open != nil {
+			return fmt.Errorf("%w: restore %s of %s is still open (%s): swap, resume or abort it first (kild backup restores abort %s)", store.ErrConflict, open.ID, t.res.Name, open.State, open.ID)
 		}
 		if err := tx.CreateRestore(ctx, r); err != nil {
 			return err
@@ -134,11 +158,39 @@ func (s *Service) StartRestore(ctx context.Context, req RestoreRequest) (*store.
 		return nil, err
 	}
 	if purpose == PurposeTest {
-		now := time.Now().UTC()
-		b.RestoreTest = &store.BackupTestResult{State: "queued", At: now}
-		_ = s.st.UpdateBackup(ctx, b)
+		_, _ = s.change(ctx, b.ID, func(_ store.Tx, b *store.Backup) error {
+			b.RestoreTest = &store.BackupTestResult{State: "queued", At: time.Now().UTC()}
+			return nil
+		})
 	}
 	return r, nil
+}
+
+// restoreSource is the backup a restore reads: the one named, or for a moment
+// the base backup before it. A base backup named without a moment restores to
+// the moment it ended.
+func (s *Service) restoreSource(ctx context.Context, req *RestoreRequest) (*store.Backup, error) {
+	if req.TargetTime == nil {
+		b, err := s.st.GetBackup(ctx, req.BackupID)
+		if err != nil || b.Method != MethodBase || b.State != store.BackupSucceeded {
+			return b, err
+		}
+		at, err := time.Parse(time.RFC3339Nano, b.Meta["end_time"])
+		if err != nil {
+			return nil, fmt.Errorf("base backup %s has no end time: %w", b.ID, err)
+		}
+		req.TargetTime, req.ChainID = &at, b.Meta["chain"]
+		req.SourceEnvironmentID, req.SourceResourceID = b.EnvironmentID, b.ResourceID
+	}
+	if s.pitr == nil {
+		return nil, errNoPITR
+	}
+	b, err := s.pitr.Plan(ctx, req.SourceEnvironmentID, req.SourceResourceID, req.ChainID, *req.TargetTime)
+	if err != nil {
+		return nil, err
+	}
+	req.BackupID, req.ChainID = b.ID, b.Meta["chain"]
+	return b, nil
 }
 
 func (s *Service) enqueueRestore(ctx context.Context, ops store.Ops, id string) error {
@@ -171,7 +223,7 @@ func compatible(b *store.Backup, t *target) *Problem {
 		return problemf("no_volume", t.res.Name+" has no data volume", "A restore writes into a new volume that replaces the resource's data volume, and it has none.",
 			"Attach a volume at the data path (database templates do), deploy, and retry.", nil)
 	}
-	if b.Method != "dump" {
+	if b.Method != "dump" && b.Method != MethodBase {
 		return nil
 	}
 	eng, _ := Detect(t.res, t.image)
@@ -180,7 +232,7 @@ func compatible(b *store.Backup, t *target) *Problem {
 		if eng != nil {
 			got = eng.Name
 		}
-		return problemf("engine_mismatch", "The target runs a different database", fmt.Sprintf("The backup is a %s dump; %s runs %s (%s).", b.Engine, t.res.Name, got, firstOf(t.image, "no image")),
+		return problemf("engine_mismatch", "The target runs a different database", fmt.Sprintf("The backup holds %s data; %s runs %s (%s).", b.Engine, t.res.Name, got, firstOf(t.image, "no image")),
 			"Restore into a "+b.Engine+" service: pick another target with --resource, or create one from the "+b.Engine+" template in that environment first.", nil)
 	}
 	if t.dep == nil {
@@ -208,11 +260,67 @@ func (s *Service) restoreJob(ctx context.Context, job *domain.Job) error {
 	return s.RunRestore(store.WithActor(ctx, "system"), r)
 }
 
+// targetSettings is the settings chain of a restore's target.
+func (s *Service) targetSettings(ctx context.Context, r *store.Restore) config.Chain {
+	project := ""
+	if e, err := s.st.GetEnvironment(ctx, r.TargetEnvironmentID); err == nil {
+		project = e.ProjectID
+	}
+	return s.settings(ctx, project, r.TargetEnvironmentID)
+}
+
 // RunRestore drives a restore from its first unfinished step to ready (or
 // done, for a test). Failures are recorded on it; an error is returned only
 // for interruptions (shutdown) so the job resumes it later.
 func (s *Service) RunRestore(ctx context.Context, r *store.Restore) error {
-	ctx, cancel := context.WithTimeout(ctx, setRestoreTimeout.Get(s.cfg, chain("", r.TargetEnvironmentID)))
+	done, err := s.alone(ctx, r.ID)
+	if err != nil {
+		return err
+	}
+	defer done()
+	if err = s.takeOver(ctx, r, nil); err == nil {
+		err = s.runRestore(ctx, r)
+	}
+	if errors.Is(err, errGivenUp) { // over, or another run does it
+		return nil
+	}
+	return err
+}
+
+// takeOver reads a restore that still has to run again and makes it this
+// run's: from then on another run of it, on a server that lost the job, writes
+// nothing more. may can refuse, in the same write.
+func (s *Service) takeOver(ctx context.Context, r *store.Restore, may func(store.Tx) error) error {
+	return s.st.Tx(ctx, func(tx store.Tx) error {
+		cur, err := tx.GetRestore(ctx, r.ID)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(runningStates, cur.State) {
+			return errGivenUp
+		}
+		if may != nil {
+			if err := may(tx); err != nil {
+				return err
+			}
+		}
+		var w restoreWork
+		if len(cur.Work) > 0 {
+			if err := json.Unmarshal(cur.Work, &w); err != nil {
+				return fmt.Errorf("the progress of restore %s can't be read: %w", r.ID, err)
+			}
+		}
+		w.Run = domain.NewID("run")
+		if cur.Work, err = json.Marshal(w); err != nil {
+			return err
+		}
+		*r = *cur
+		return tx.UpdateRestore(ctx, r)
+	})
+}
+
+func (s *Service) runRestore(ctx context.Context, r *store.Restore) error {
+	ctx, cancel := context.WithTimeout(ctx, setRestoreTimeout.Get(s.cfg, s.targetSettings(ctx, r)))
 	defer cancel()
 	logf := func(f string, a ...any) { s.logs.Printf(r.ID, f, a...) }
 	var w restoreWork
@@ -240,7 +348,12 @@ func (s *Service) RunRestore(ctx context.Context, r *store.Restore) error {
 	idx := func(name string) int {
 		return slices.IndexFunc(r.Steps, func(x store.RestoreStep) bool { return x.Name == name })
 	}
-	if st := r.Steps[idx(stepRestore)].State; st == store.StepRunning || st == store.StepFailed {
+	if st := r.Steps[idx(stepRestore)].State; b.Method == MethodBase && (st == store.StepRunning || st == store.StepFailed) {
+		logf("Resuming on the same staged volume: recovery continues where it stopped")
+		for _, n := range []string{stepWorkload, stepRestore, stepVerify} {
+			r.Steps[idx(n)] = store.RestoreStep{Name: n, State: store.StepPending}
+		}
+	} else if st == store.StepRunning || st == store.StepFailed {
 		logf("Resuming: the previous attempt stopped while writing data; wiping the staged volume and starting the restore over")
 		s.dropArtifacts(ctx, r, t, &w, true)
 		for _, n := range []string{stepVolume, stepWorkload, stepRestore, stepVerify} {
@@ -301,7 +414,7 @@ func (s *Service) RunRestore(ctx context.Context, r *store.Restore) error {
 		s.testResult(ctx, r, b, nil)
 	} else {
 		r.State, r.Resumable = store.RestoreReady, false
-		logf("Ready: the data is in the staged volume. Review it, then swap (kild backup restore swap %s).", r.ID)
+		logf("Ready: the data is in the staged volume. Review it, then swap (kild backup restores swap %s).", r.ID)
 	}
 	return s.saveRestore(context.WithoutCancel(ctx), r, &w)
 }
@@ -316,17 +429,35 @@ func restoreStateFor(step string) string {
 	return store.RestorePreparing
 }
 
+// saveRestore writes a run's progress. One that was aborted meanwhile stays
+// aborted: RunRestore cleans up at its next step. One that another run took
+// over is not this run's to write any more.
 func (s *Service) saveRestore(ctx context.Context, r *store.Restore, w *restoreWork) error {
 	raw, _ := json.Marshal(w)
 	r.Work = raw
-	return s.st.UpdateRestore(ctx, r)
+	return s.st.Tx(ctx, func(tx store.Tx) error {
+		cur, err := tx.GetRestore(ctx, r.ID)
+		if err != nil || cur.State == store.RestoreAborted {
+			return err
+		}
+		var has restoreWork
+		if _ = json.Unmarshal(cur.Work, &has); has.Run != w.Run {
+			return errGivenUp
+		}
+		return tx.UpdateRestore(ctx, r)
+	})
 }
 
 // permanentCodes cannot be fixed by resuming: start a new restore.
-var permanentCodes = []string{"engine_mismatch", "version_mismatch", "backup_gone", "target_gone", "backup_corrupt", "no_volume"}
+var permanentCodes = []string{"engine_mismatch", "version_mismatch", "backup_gone", "target_gone", "backup_corrupt", "no_volume", "clock_jumped"}
 
 func (s *Service) failRestore(ctx context.Context, r *store.Restore, w *restoreWork, b *store.Backup, t *target, step int, err error) error {
 	ctx = context.WithoutCancel(ctx)
+	if r.Purpose == PurposeTest { // before its scratch volume goes, and as one that still runs: a crash in between tries again
+		if err := s.saveRestore(ctx, r, w); err != nil {
+			return err // another run took over: the volume is its own now
+		}
+	}
 	now := time.Now().UTC()
 	if step < len(r.Steps) && r.Steps[step].State == store.StepRunning {
 		r.Steps[step].State, r.Steps[step].FinishedAt = store.StepFailed, &now
@@ -360,18 +491,15 @@ func (s *Service) testResult(ctx context.Context, r *store.Restore, b *store.Bac
 		res.State, res.Message = "failed", fail.What+". "+fail.Why+" "+fail.Fix
 		n.Kind, n.Severity, n.Title, n.Body = "restore_test.failed", "error", "Restore test of "+b.ResourceName+" failed", res.Message
 	}
-	if cur, err := s.st.GetBackup(ctx, b.ID); err == nil {
-		cur.RestoreTest = res
-		if err := s.st.UpdateBackup(ctx, cur); err != nil {
-			s.log.Error("recording the restore test result failed", "backup", b.ID, "err", err)
-		}
+	if _, err := s.change(ctx, b.ID, func(_ store.Tx, b *store.Backup) error { b.RestoreTest = res; return nil }); err != nil && !errors.Is(err, store.ErrNotFound) {
+		s.log.Error("recording the restore test result failed", "backup", b.ID, "err", err)
 	}
 	s.notify(ctx, n)
 }
 
 // restoreStep runs one step and returns a message for the step list.
 func (s *Service) restoreStep(ctx context.Context, name string, r *store.Restore, b *store.Backup, t *target, w *restoreWork, logf func(string, ...any)) (string, error) {
-	c := chain(t.env.ProjectID, t.env.ID)
+	c := s.settings(ctx, t.env.ProjectID, t.env.ID)
 	switch name {
 	case stepCheck:
 		if p := compatible(b, t); p != nil {
@@ -382,9 +510,17 @@ func (s *Service) restoreStep(ctx context.Context, name string, r *store.Restore
 			w.VolResID = domain.NewID(domain.PrefixResource)
 		}
 		w.VolKey = deploy.VolumeKey(t.env.ID, w.VolResID)
-		w.WorkloadID = "kbr-" + safeKey(r.ID)
+		w.WorkloadID, w.Bindings = "kbr-"+safeKey(r.ID), t.bindings
 		r.StagedVolumeID = w.VolResID
-		if b.Method == "dump" {
+		if b.Method == MethodBase {
+			if s.pitr == nil {
+				return "", errNoPITR
+			}
+			if err := s.baseFits(ctx, r, b, t); err != nil {
+				return "", err
+			}
+		}
+		if b.Method == "dump" || b.Method == MethodBase {
 			w.Image, w.MountPath = firstOf(t.image, b.Image), vol.MountPath
 		} else {
 			w.Image, w.MountPath = setHelperImage.Get(s.cfg, c), "/data"
@@ -396,6 +532,12 @@ func (s *Service) restoreStep(ctx context.Context, name string, r *store.Restore
 		return fmt.Sprintf("%s backup of %s (%s) → %s in %s", firstOf(b.Engine, b.Method), b.ResourceName, humanBytes(b.SizeBytes), t.res.Name, t.env.Name), nil
 
 	case stepPreBackup:
+		if r.PreRestoreBackupID == "" && b.Method == MethodBase && t.env.ID == r.SourceEnvironmentID && t.resID == r.SourceResourceID {
+			// Its own archive holds the current data, and the old volume stays after a swap.
+			if until, ok := s.pitr.Covers(ctx, t.env.ID, t.resID); ok {
+				return "Not needed: the continuous archive holds the current data until " + until.UTC().Format(time.RFC3339), nil
+			}
+		}
 		if r.PreRestoreBackupID == "" {
 			pb, _, err := s.BackupNow(ctx, Request{EnvironmentID: t.env.ID, ResourceID: t.resID, Trigger: TriggerPreRestore, Note: "Before restore " + r.ID})
 			if err != nil {
@@ -458,12 +600,12 @@ func (s *Service) restoreStep(ctx context.Context, name string, r *store.Restore
 		}
 		env, cmd := map[string]string{"KILD_DATA": w.MountPath}, sleeper
 		var eng *Engine
-		if b.Method == "dump" {
+		if b.Method == "dump" || b.Method == MethodBase {
 			eng = EngineByName(b.Engine)
 			if env, err = s.openEnvOf(ctx, t); err != nil {
 				return "", err
 			}
-			if eng.Mode == "exec" {
+			if eng.Mode == "exec" && b.Method == "dump" {
 				cmd = nil // the image's own server, initialised with the target's credentials
 			}
 		}
@@ -480,6 +622,24 @@ func (s *Service) restoreStep(ctx context.Context, name string, r *store.Restore
 		if b.EngineVersion != "" {
 			if got, _, err := execText(ctx, cc, w.Handle, eng.Version, nil, nil); err == nil && got != "" {
 				got = strings.Fields(got)[0]
+				if b.Method == MethodBase && major(got) > 0 && major(got) != major(b.EngineVersion) {
+					if w.SwapImage != "" {
+						return "", problemf("version_mismatch", fmt.Sprintf("The base backup's image runs %s %s, not %s", eng.Name, got, b.EngineVersion),
+							"A base backup only starts on its own major version, and the tag it was taken with now points at another one.", "Restore a dump instead (kild backup list).", nil)
+					}
+					s.dropArtifacts(ctx, r, t, w, false)
+					s.baseImage(b, w)
+					logf("%s runs %s %s now and the base backup needs %d: using %s", t.res.Name, eng.Name, got, major(b.EngineVersion), w.Image)
+					return s.restoreStep(ctx, name, r, b, t, w, logf)
+				}
+				if want := b.Meta["libc"]; b.Method == MethodBase && want != "" && w.SwapImage == "" {
+					if libc, _, err := execText(ctx, cc, w.Handle, ScriptLibc, nil, nil); err == nil && libc != want {
+						s.dropArtifacts(ctx, r, t, w, false)
+						s.baseImage(b, w)
+						logf("%s's image sorts text with %s now and the base backup's indexes need %s: using %s", t.res.Name, libc, want, w.Image)
+						return s.restoreStep(ctx, name, r, b, t, w, logf)
+					}
+				}
 				if major(got) > 0 && major(got) < major(b.EngineVersion) {
 					return "", problemf("version_mismatch", fmt.Sprintf("The target runs %s %s, older than the backup's %s", eng.Name, got, b.EngineVersion),
 						"A dump from a newer server often uses features an older one does not have.",
@@ -487,7 +647,7 @@ func (s *Service) restoreStep(ctx context.Context, name string, r *store.Restore
 				}
 			}
 		}
-		if eng.Mode == "exec" {
+		if eng.Mode == "exec" && b.Method == "dump" {
 			if err := s.waitReady(ctx, cc, w.Handle, eng, env, setReadyTimeout.Get(s.cfg, c)); err != nil {
 				return "", err
 			}
@@ -495,12 +655,20 @@ func (s *Service) restoreStep(ctx context.Context, name string, r *store.Restore
 		return fmt.Sprintf("%s running in %s", eng.Name, w.Image), nil
 
 	case stepRestore:
+		if b.Method == MethodBase {
+			return s.replay(ctx, r, b, t, w, logf)
+		}
 		return s.restoreData(ctx, r, b, t, w)
 
 	case stepVerify:
 		return s.verify(ctx, r, b, t, w, logf)
 
 	case stepCleanup:
+		if b.Method == MethodBase && r.Purpose == PurposeRestore {
+			until := time.Now().UTC().Add(s.pitr.PreviewFor(ctx, t.env.ProjectID, t.env.ID))
+			r.PreviewUntil = &until
+			return "The restored copy runs until " + until.Format(time.RFC3339) + " so you can look at it; swapping or aborting stops it", nil
+		}
 		s.dropArtifacts(ctx, r, t, w, r.Purpose == PurposeTest)
 		if r.Purpose == PurposeTest {
 			return "Scratch workload and volume removed", nil
@@ -533,7 +701,7 @@ func (s *Service) waitReady(ctx context.Context, cc containerv1connect.Container
 			return problemf("not_ready", eng.Name+" did not become ready in the restore workload", "After "+timeout.String()+": "+firstOf(last, "no output")+".",
 				"Check the target's variables (credentials the image needs), or raise backup.restore.ready_timeout, then resume.", nil)
 		}
-		if !sleepCtx(ctx, setPoll.Get(s.cfg, chain("", ""))) {
+		if !sleepCtx(ctx, PollInterval(s.cfg)) {
 			return ctx.Err()
 		}
 	}
@@ -583,6 +751,30 @@ func (s *Service) restoreData(ctx context.Context, r *store.Restore, b *store.Ba
 	return fmt.Sprintf("%s restored and checksum verified", humanBytes(b.SizeBytes)), nil
 }
 
+// replay hands the staged volume to core/pitr, which unpacks the base backup
+// and replays the log to the moment.
+func (s *Service) replay(ctx context.Context, r *store.Restore, b *store.Backup, t *target, w *restoreWork, logf func(string, ...any)) (string, error) {
+	cc, _, err := s.container(t)
+	if err != nil {
+		return "", err
+	}
+	env, err := s.openEnvOf(ctx, t)
+	if err != nil {
+		return "", err
+	}
+	step := slices.IndexFunc(r.Steps, func(x store.RestoreStep) bool { return x.Name == stepRestore })
+	return s.pitr.Restore(ctx, RestoreRun{Restore: r, Base: b, Workload: &Workload{Client: cc, Handle: w.Handle}, MountPath: w.MountPath, Env: env,
+		Logf: logf, Line: s.logs.Line(r.ID, "| "), Progress: func(msg string) {
+			if r.Steps[step].Message == msg {
+				return
+			}
+			r.Steps[step].Message = msg
+			if err := s.saveRestore(ctx, r, w); err != nil {
+				s.log.Warn("saving a restore's progress failed", "restore", r.ID, "err", err)
+			}
+		}})
+}
+
 func restoreFailed(what, tools string, r execResult) error {
 	tail := lastLines(r.Stderr, 3)
 	switch {
@@ -592,12 +784,12 @@ func restoreFailed(what, tools string, r execResult) error {
 		return problemf("disk_full", "The disk filled up during the restore", tail, "Free space on the host or give the volume more room, then resume (the staged volume is rewritten from scratch).", nil)
 	}
 	return problemf("restore_failed", fmt.Sprintf("%s exited with code %d", what, r.Code), firstOf(tail, "It printed nothing on stderr."),
-		"Read the full output with `kild backup restore logs <id>`, fix the cause, then resume.", nil)
+		"Read the full output with `kild backup restores logs <id>`, fix the cause, then resume.", nil)
 }
 
 // verify checks the restored data against the facts recorded at backup time.
 func (s *Service) verify(ctx context.Context, r *store.Restore, b *store.Backup, t *target, w *restoreWork, logf func(string, ...any)) (string, error) {
-	if b.Method != "dump" {
+	if b.Method != "dump" && b.Method != MethodBase {
 		if want := b.Meta["entries"]; want != "" && want != strconv.Itoa(w.Entries) {
 			return "", problemf("verify_failed", "The restored files do not match the backup", fmt.Sprintf("The backup lists %s entries; %d were extracted.", want, w.Entries),
 				"Resume to restore again; if it repeats, test an older backup.", nil)
@@ -611,7 +803,7 @@ func (s *Service) verify(ctx context.Context, r *store.Restore, b *store.Backup,
 	eng := EngineByName(b.Engine)
 	env := map[string]string{"KILD_DATA": w.MountPath}
 	if eng.Mode == "file" {
-		if err := s.waitReady(ctx, cc, w.Handle, eng, env, setReadyTimeout.Get(s.cfg, chain(t.env.ProjectID, t.env.ID))); err != nil {
+		if err := s.waitReady(ctx, cc, w.Handle, eng, env, setReadyTimeout.Get(s.cfg, s.settings(ctx, t.env.ProjectID, t.env.ID))); err != nil {
 			return "", err
 		}
 	}
@@ -622,13 +814,19 @@ func (s *Service) verify(ctx context.Context, r *store.Restore, b *store.Backup,
 			return "", err
 		}
 		if res.Code != 0 {
-			return "", problemf("verify_failed", "Could not read the restored data", lastLines(res.Stderr, 3), "Resume to try again; read `kild backup restore logs <id>`.", nil)
+			return "", problemf("verify_failed", "Could not read the restored data", lastLines(res.Stderr, 3), "Resume to try again; read `kild backup restores logs <id>`.", nil)
 		}
 		if missing := missingFacts(want, got); len(missing) > 0 {
 			return "", problemf("verify_failed", "The restored data does not match the backup", fmt.Sprintf("Expected %s, found %s (missing: %s).", want, firstOf(got, "nothing"), strings.Join(missing, ", ")),
-				"Read `kild backup restore logs <id>` for errors during the restore, then resume.", nil)
+				"Read `kild backup restores logs <id>` for errors during the restore, then resume.", nil)
 		}
 		msg = "Verified: " + got
+	} else if b.Method == MethodBase && r.TargetTime != nil {
+		got, _, err := execText(ctx, cc, w.Handle, eng.Facts, env, nil)
+		if err != nil {
+			return "", err
+		}
+		msg = "Restored to " + r.TargetTime.UTC().Format(time.RFC3339Nano) + ": " + firstOf(got, "no databases")
 	}
 	if eng.Post != "" && r.Purpose == PurposeRestore {
 		res, err := execIn(ctx, cc, w.Handle, eng.Post, env, nil, nil, s.logs.Line(r.ID, "| "))
@@ -684,39 +882,43 @@ func (s *Service) dropArtifacts(ctx context.Context, r *store.Restore, t *target
 
 // Resume restarts a failed restore from its failed step.
 func (s *Service) Resume(ctx context.Context, id string) (*store.Restore, error) {
-	r, err := s.st.GetRestore(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if r.State != store.RestoreFailed || !r.Resumable {
-		return nil, fmt.Errorf("%w: restore %s is %s and cannot be resumed (only failed, resumable restores can); start a new restore instead", store.ErrConflict, id, r.State)
-	}
-	r.State, r.Error = store.RestorePreparing, nil
-	err = s.st.Tx(ctx, func(tx store.Tx) error {
+	var r *store.Restore
+	if err := s.st.Tx(ctx, func(tx store.Tx) (err error) { // one read and write: an abort in between would be undone
+		if r, err = tx.GetRestore(ctx, id); err != nil {
+			return err
+		}
+		if r.State != store.RestoreFailed || !r.Resumable {
+			return fmt.Errorf("%w: restore %s is %s and cannot be resumed (only failed, resumable restores can); start a new restore instead", store.ErrConflict, id, r.State)
+		}
+		r.State, r.Error = store.RestorePreparing, nil
 		if err := tx.UpdateRestore(ctx, r); err != nil {
 			return err
 		}
 		return s.enqueueRestore(ctx, tx, r.ID)
-	})
-	return r, err
+	}); err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
 // Abort stops a restore and removes its throwaway workload and staged volume.
 func (s *Service) Abort(ctx context.Context, id string) (*store.Restore, error) {
-	r, err := s.st.GetRestore(ctx, id)
-	if err != nil {
+	var r *store.Restore
+	if err := s.st.Tx(ctx, func(tx store.Tx) (err error) { // one read and write: a swap in between would keep a volume this deletes
+		if r, err = tx.GetRestore(ctx, id); err != nil {
+			return err
+		}
+		if r.Terminal() {
+			return fmt.Errorf("%w: restore %s is already %s", store.ErrConflict, id, r.State)
+		}
+		r.State, r.Resumable, r.PreviewUntil = store.RestoreAborted, false, nil
+		return tx.UpdateRestore(ctx, r)
+	}); err != nil {
 		return nil, err
-	}
-	if r.Terminal() {
-		return nil, fmt.Errorf("%w: restore %s is already %s", store.ErrConflict, id, r.State)
 	}
 	var w restoreWork
 	_ = json.Unmarshal(r.Work, &w)
-	r.State, r.Resumable = store.RestoreAborted, false
-	if err := s.st.UpdateRestore(ctx, r); err != nil {
-		return nil, err
-	}
-	if t, err := s.resolve(ctx, r.TargetEnvironmentID, r.TargetResourceID); err == nil {
+	if t, err := s.cleanupTarget(ctx, r, &w); err == nil {
 		s.dropArtifacts(ctx, r, t, &w, true)
 	}
 	s.logs.Printf(r.ID, "Aborted; throwaway workload and staged volume removed")
@@ -739,6 +941,9 @@ func (s *Service) Swap(ctx context.Context, id, confirm, author string) (*store.
 	if strings.TrimSpace(confirm) != r.TargetResourceName {
 		return nil, problemf("confirm_mismatch", "Type the resource name to confirm", fmt.Sprintf("Swapping replaces the data %s serves; the confirmation must be %q.", r.TargetResourceName, r.TargetResourceName),
 			fmt.Sprintf("Send confirm: %q (CLI: --yes after reading the prompt).", r.TargetResourceName), nil)
+	}
+	if err := s.StopPreview(ctx, r); err != nil { // the volume must be free for the next deployment
+		return nil, err
 	}
 	var w restoreWork
 	_ = json.Unmarshal(r.Work, &w)
@@ -767,6 +972,12 @@ func (s *Service) Swap(ctx context.Context, id, confirm, author string) (*store.
 	nv.Hostname = ""
 	nv.Name = uniqueName(doc, fmt.Sprintf("%s (restored %s)", old.Name, ShortID(r.BackupID)))
 	if err := s.st.Tx(ctx, func(tx store.Tx) error {
+		// Stopping the copy took a while: an abort meanwhile deleted the volume.
+		if cur, err := readyRestore(ctx, tx, id); err != nil {
+			return err
+		} else if cur.PreviewUntil != nil {
+			return fmt.Errorf("%w: someone started the restored copy of %s again; swap it once more", store.ErrConflict, id)
+		}
 		cs, err := tx.OpenChangeset(ctx, r.TargetEnvironmentID, author)
 		if err != nil {
 			return err
@@ -783,7 +994,12 @@ func (s *Service) Swap(ctx context.Context, id, confirm, author string) (*store.
 					vols[i].Volume = w.VolResID
 				}
 			}
-			patch, _ := json.Marshal(map[string]any{"volumes": vols})
+			mp := map[string]any{"volumes": vols}
+			if h == r.TargetResourceID && w.SwapImage != "" {
+				mp = swapImage(w.SwapImage)
+				mp["volumes"] = vols
+			}
+			patch, _ := json.Marshal(mp)
 			if _, err := tx.AddPatch(ctx, cs.ID, domain.Patch{ResourceID: h, Op: domain.PatchUpdate, Value: patch}); err != nil {
 				return err
 			}

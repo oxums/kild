@@ -39,6 +39,7 @@ type fakeS3 struct {
 	aborted []string
 	nextID  int
 	maxKeys int
+	noToken bool // says there is more, and not how to go on
 	// inject, when set, may answer a request with an error instead.
 	inject func(r *http.Request) (status int, code, extra string, ok bool)
 }
@@ -204,7 +205,7 @@ func (f *fakeS3) list(w http.ResponseWriter, q map[string][]string) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "<ListBucketResult><IsTruncated>%t</IsTruncated>", truncated)
-	if truncated {
+	if truncated && !f.noToken {
 		fmt.Fprintf(&b, "<NextContinuationToken>tok:%s</NextContinuationToken>", keys[len(keys)-1])
 	}
 	for _, k := range keys {

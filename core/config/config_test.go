@@ -1,6 +1,8 @@
 package config
 
 import (
+	"errors"
+	"slices"
 	"testing"
 	"time"
 )
@@ -10,6 +12,7 @@ var (
 	tPoll  = NewDuration("test.poll.interval", 2*time.Second, Range(100, 60000))
 	tMode  = NewEnum("test.mode", "auto", []string{"auto", "off"})
 	tTok   = NewString("test.token", "", IsSecret())
+	tKeep  = NewInt("test.keep", 7, In(ScopeWorkspace, ScopeProject, ScopeEnvironment))
 )
 
 func TestLayers(t *testing.T) {
@@ -97,5 +100,48 @@ func TestSetDuringLoadIsNotLost(t *testing.T) {
 	_ = tMode.Get(r, Instance) // the background read that raced the Set
 	if got := tMode.Get(r, Instance); got != "off" {
 		t.Fatalf("stale cache after Set: %v", got)
+	}
+}
+
+// Most services name the project and the environment only. What the workspace
+// has set counts for them too, below what the project has set.
+func TestWorkspaceOfAProjectIsFound(t *testing.T) {
+	r := NewResolver(NewMemStore(), nil)
+	r.getenv = func(string) string { return "" }
+	ws, pr := Ref{Scope: ScopeWorkspace, ID: "ws1"}, Ref{Scope: ScopeProject, ID: "pr1"}
+	chain := Chain{{Scope: ScopeInstance}, pr, {Scope: ScopeEnvironment, ID: "env1"}}
+	must(t, r.Set(ws, tKeep.Key, 30, "x"))
+	if got := tKeep.Get(r, chain); got != 7 {
+		t.Fatalf("nobody said whose project it is: %d", got)
+	}
+	asked, down := 0, true
+	r.WorkspacesFrom(func(id string) (string, error) {
+		asked++
+		if down {
+			return "", errors.New("the database is away")
+		}
+		return map[string]string{"pr1": "ws1"}[id], nil
+	})
+	if got := tKeep.Get(r, chain); got != 7 {
+		t.Fatalf("without an answer: %d", got)
+	}
+	down, asked = false, 0
+	for range 3 {
+		if got := r.Resolve(tKeep.Key, chain); got.Value != 30.0 || got.Ref == nil || *got.Ref != ws {
+			t.Fatalf("the workspace's value: %+v", got)
+		}
+	}
+	if asked != 1 {
+		t.Fatalf("asked %d times for a workspace that never changes", asked)
+	}
+	if len(chain) != 3 {
+		t.Fatal("the caller's chain changed")
+	}
+	if got := tKeep.Get(r, append(slices.Clone(chain), Ref{Scope: ScopeWorkspace, ID: "ws2"})); got != 7 {
+		t.Fatalf("a chain that names its workspace is left alone: %d", got)
+	}
+	must(t, r.Set(pr, tKeep.Key, 90, "x"))
+	if got := tKeep.Get(r, chain); got != 90 {
+		t.Fatalf("the project's own value wins: %d", got)
 	}
 }

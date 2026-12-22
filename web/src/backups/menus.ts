@@ -9,7 +9,7 @@ import type { EnvironmentView } from "@/api/types";
 import type { MenuEntry } from "@/ui/menu-types";
 import { subjectOf, testRunning } from "./logic";
 import * as ops from "./ops";
-import { openRestore, openRunLogs } from "./store";
+import { openRestoreOf, openRunLogs } from "./store";
 import type { Backup, BackupDestination, InstanceExport } from "./types";
 
 const sep: MenuEntry = { kind: "separator" };
@@ -33,7 +33,7 @@ export function backupRowMenu(b: Backup): MenuEntry[] {
       disabled: done ? false : why,
       onSelect: () => {
         const s = subjectOf(queryClient.getQueryData<EnvironmentView>(qk.env(b.environmentId)), b.resourceId);
-        openRestore(b.environmentId, s, b.id);
+        openRestoreOf(b, s);
       },
     },
     { kind: "item", label: "Download", icon: Download, disabled: done ? false : why, onSelect: () => void ops.downloadBackup(b) },

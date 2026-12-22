@@ -28,7 +28,7 @@ Core, behind an internal interface.
 | What | How | Phase |
 |---|---|---|
 | Volumes | Snapshot first if the driver supports it, then send to a bucket with restic. Without snapshots, a consistent copy needs the service stopped or a database-aware hook | P2 |
-| Databases | Logical dumps for every engine. Point-in-time recovery for Postgres through continuous WAL archiving to a bucket | Dumps P2, PITR P4 |
+| Databases | Logical dumps for every engine. Point-in-time recovery for Postgres through continuous WAL archiving to a bucket or a folder, with a base backup a day (`core/pitr`, D351) | Dumps P2, PITR P4 |
 | The Kild instance | The system database export plus encrypted secrets. Restorable onto a fresh host with one command | P2 |
 
 - **Schedules** with retention per tier (daily, weekly, monthly) and manual backups.

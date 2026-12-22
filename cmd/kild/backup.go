@@ -141,6 +141,35 @@ func hbytes(n int64) string {
 
 func backupPath(id string) string { return "/v1/backups/" + url.PathEscape(id) }
 
+// printLogs prints the output of the backup or restore at path.
+func printLogs(cmd *cobra.Command, path string, follow bool) error {
+	c, err := newClient(cmd, true)
+	if err != nil {
+		return err
+	}
+	ctx := cmd.Context()
+	res, err := c.stream(ctx, path+"/logs", url.Values{"follow": {strconv.FormatBool(follow)}}, "text/plain")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Body.Close() }()
+	enc := json.NewEncoder(os.Stdout)
+	sc := bufio.NewScanner(res.Body)
+	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	for sc.Scan() {
+		line := sanitize(sc.Text())
+		if flagJSON {
+			_ = enc.Encode(map[string]string{"text": line})
+		} else {
+			stdout.printf("%s\n", line)
+		}
+	}
+	if ctx.Err() != nil {
+		return nil // Ctrl+C
+	}
+	return sc.Err()
+}
+
 // bdo calls the API and keeps the raw answer, so --json prints it unchanged.
 func bdo(ctx context.Context, c *apiClient, method, path string, q url.Values, in, out any) (json.RawMessage, error) {
 	var raw json.RawMessage
@@ -695,33 +724,7 @@ until it ends and explains a failure.`,
 		Example:           "  kild backup logs bak_01j…\n  kild backup logs -f bak_01j…",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeBackups,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := newClient(cmd, true)
-			if err != nil {
-				return err
-			}
-			ctx := cmd.Context()
-			res, err := c.stream(ctx, backupPath(args[0])+"/logs", url.Values{"follow": {strconv.FormatBool(follow)}}, "text/plain")
-			if err != nil {
-				return err
-			}
-			defer func() { _ = res.Body.Close() }()
-			enc := json.NewEncoder(os.Stdout)
-			sc := bufio.NewScanner(res.Body)
-			sc.Buffer(make([]byte, 64<<10), 4<<20)
-			for sc.Scan() {
-				line := sanitize(sc.Text())
-				if flagJSON {
-					_ = enc.Encode(map[string]string{"text": line})
-				} else {
-					stdout.printf("%s\n", line)
-				}
-			}
-			if ctx.Err() != nil {
-				return nil // Ctrl+C
-			}
-			return sc.Err()
-		},
+		RunE:              func(cmd *cobra.Command, args []string) error { return printLogs(cmd, backupPath(args[0]), follow) },
 	}
 	logs.Flags().BoolVarP(&follow, "follow", "f", false, "keep streaming until the backup ends")
 
@@ -888,7 +891,7 @@ it opens and holds data, then removes the copy. Live data is never touched.`,
 	for _, c := range []*cobra.Command{list, now, show, logs, download, del, pin, unpin, verify} {
 		cmd.AddCommand(cli(clientFlags(c)))
 	}
-	cmd.AddCommand(restoreCmd(), restoresCmd(), destinationsCmd(), policyCmd())
+	cmd.AddCommand(restoreCmd(), restoresCmd(), destinationsCmd(), policyCmd(), pitrCmd())
 	return cmd
 }
 

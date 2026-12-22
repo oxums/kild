@@ -73,6 +73,9 @@ func execIn(ctx context.Context, c containerv1connect.ContainerServiceClient, ha
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	st := c.Exec(ctx)
+	// net/http looks at the context of a running HTTP/2 request only once its
+	// body ended. This resets the stream, and never looks like the end of stdin.
+	context.AfterFunc(ctx, func() { _ = st.CloseResponse() })
 	if err := st.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Start{Start: &containerv1.ExecStart{
 		Handle: handle, Command: []string{"/bin/sh", "-c", script}, Env: env}}}); err != nil {
 		return execResult{}, execErr(err)

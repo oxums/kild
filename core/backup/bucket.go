@@ -399,10 +399,12 @@ func (d *bucketDest) List(ctx context.Context, prefix string) ([]ObjectInfo, err
 		for _, o := range res.Msg.GetObjects() {
 			out = append(out, ObjectInfo{Key: strings.TrimPrefix(o.GetKey(), d.prefix), Size: int64(o.GetSize()), ModTime: time.UnixMilli(o.GetLastModifiedMs()).UTC()})
 		}
-		if !res.Msg.GetTruncated() || res.Msg.GetNextContinuationToken() == "" {
+		if !res.Msg.GetTruncated() {
 			break
 		}
-		token = res.Msg.GetNextContinuationToken()
+		if token = res.Msg.GetNextContinuationToken(); token == "" {
+			return nil, halfList("The bucket's storage component")
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out, nil

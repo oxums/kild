@@ -32,6 +32,7 @@ type fakeStorage struct {
 	aborts    int
 	puts      int
 	failPart  uint32
+	noToken   bool // says there is more, and not how to go on
 }
 
 func nf(format string, a ...any) error {
@@ -159,6 +160,9 @@ func (f *fakeStorage) ListObjects(_ context.Context, r *connect.Request[storagev
 	res := &storagev1.ListObjectsResponse{}
 	if len(keys) > 2 { // force paging
 		keys, res.Truncated, res.NextContinuationToken = keys[:2], true, keys[1]
+	}
+	if f.noToken {
+		res.NextContinuationToken = ""
 	}
 	for _, k := range keys {
 		res.Objects = append(res.Objects, &storagev1.ObjectInfo{Key: k, Size: uint64(len(b[k])), LastModifiedMs: 1700000000000})

@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 	_ "time/tzdata" // IANA timezones on hosts without zoneinfo (Windows, distroless)
 
@@ -85,6 +86,12 @@ type Service struct {
 	log   *slog.Logger
 	sem   chan struct{}
 	logs  *runLogs
+	pitr  PITR // point-in-time recovery (pitr_seam.go); nil: none
+
+	workspaces sync.Map // project id -> workspace id
+	running    sync.Map // backups and restores that run in this process: id -> chan struct{}, closed at the end
+	orphanMu   sync.Mutex
+	orphans    map[string]time.Time // open backups and restores without a job, since when (settleInterrupted)
 }
 
 // New builds the service and registers its job handlers.
@@ -115,11 +122,21 @@ func New(o Options) *Service {
 }
 
 // Start books the first schedule tick (later ticks book each other). Safe to
-// call on every server start: an unfinished tick is reused.
+// call on every server start: an unfinished tick is reused. Until ctx ends it
+// also books them from a timer: a tick booked while the host's clock was ahead
+// would otherwise be the next one, however far away, and one that could not be
+// booked would be the last.
 func (s *Service) Start(ctx context.Context) error {
 	if s.jobs == nil {
 		return nil
 	}
+	go func() {
+		for sleepCtx(ctx, s.tickEvery()) {
+			if err := s.bookTick(ctx, time.Now()); err != nil && ctx.Err() == nil {
+				s.log.Warn("booking the next backup tick failed", "err", err)
+			}
+		}
+	}()
 	return s.bookTick(ctx, time.Now())
 }
 

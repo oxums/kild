@@ -2,15 +2,17 @@
 // run's log, the Review sheet after a swap. Outside React so actions, menus
 // and palette entries open them from anywhere.
 import { useSyncExternalStore } from "react";
-import type { Subject } from "./logic";
+import type { Moment, Subject } from "./logic";
+import { baseMoment } from "./pitr/logic";
+import type { Backup } from "./types";
 
 export type SheetTab = "timeline" | "policy" | "restores";
 
 export interface BackupsUi {
   /** The backups sheet, for a subject (or a picker when envId only). */
   sheet: { envId: string; subject?: Subject; tab: SheetTab; focus?: string } | null;
-  /** The restore wizard: from a backup, or for a subject. */
-  restore: { envId: string; subject?: Subject; backupId?: string; restoreId?: string; seq: number } | null;
+  /** The restore wizard: from a backup, to a moment, or for a subject. */
+  restore: { envId: string; subject?: Subject; backupId?: string; moment?: Moment; restoreId?: string; seq: number } | null;
   logs: { backupId: string; name: string } | null;
   review: string | null;
 }
@@ -38,4 +40,11 @@ export function useBackupsUi(): BackupsUi {
 
 export const openBackups = (envId: string, subject?: Subject, tab: SheetTab = "timeline", focus?: string) => setBackupsUi({ sheet: { envId, subject, tab, focus } });
 export const openRestore = (envId: string, subject?: Subject, backupId?: string, restoreId?: string) => setBackupsUi({ restore: { envId, subject, backupId, restoreId, seq: ++opened } });
+/** Point-in-time recovery: the wizard with the moment filled in. */
+export const openRestoreAt = (envId: string, subject: Subject, moment: Moment) => setBackupsUi({ restore: { envId, subject, moment, seq: ++opened } });
+/** Restore from a row: a base backup is no dump, it goes to the moment it ended. */
+export function openRestoreOf(b: Backup, subject?: Subject) {
+  const m = baseMoment(b);
+  return m && subject ? openRestoreAt(b.environmentId, subject, m) : openRestore(b.environmentId, subject, b.id);
+}
 export const openRunLogs = (backupId: string, name: string) => setBackupsUi({ logs: { backupId, name } });

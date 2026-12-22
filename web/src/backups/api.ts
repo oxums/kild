@@ -18,6 +18,7 @@ import type {
   PolicyInput,
   PolicyRow,
   Restore,
+  RestoreInput,
   SystemStore,
 } from "./types";
 
@@ -55,7 +56,7 @@ export interface BackupsApi {
   /** Staged restores into an environment (restore tests land on their backup's restoreTest instead). */
   restores(envId: string): Promise<Restore[]>;
   restore(id: string): Promise<Restore>;
-  createRestore(input: { backupId: string; targetEnvironmentId: string; targetResourceId: string }): Promise<Restore>;
+  createRestore(input: RestoreInput): Promise<Restore>;
   swapRestore(id: string, confirm: string): Promise<{ restore: Restore; changesetId: string }>;
   resumeRestore(id: string): Promise<Restore>;
   abortRestore(id: string): Promise<Restore>;

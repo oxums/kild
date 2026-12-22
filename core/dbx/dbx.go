@@ -31,6 +31,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"net"
 	"net/url"
 	"sort"
 	"strconv"
@@ -58,6 +59,9 @@ type Options struct {
 	StatementTimeout time.Duration // per statement/command, server-side where supported and by context
 	MaxRows          int           // rows/documents/keys returned per result; more sets Result.Truncated
 	MaxCellBytes     int           // longer cell values are cut and end with "…"; sets Result.Truncated
+	// Dial replaces the TCP connection (Postgres only): a restored copy is only
+	// reachable from inside its container.
+	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 // Defaults used for zero Options fields.

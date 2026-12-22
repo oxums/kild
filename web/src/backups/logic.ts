@@ -4,7 +4,7 @@
 import type { EnvironmentView, Resource } from "@/api/types";
 import { ApiError } from "@/api/api";
 import { describeCron, nextRuns, parseCron, type Cron } from "@/forms/cron";
-import type { Backup, BackupState, Problem, Restore, RestoreState, Retention, StepState } from "./types";
+import type { Backup, BackupState, Problem, Restore, RestoreInput, RestoreState, Retention, StepState } from "./types";
 
 // ---------------------------------------------------------------- subject
 
@@ -96,7 +96,7 @@ export const restoreActive = (r: Pick<Restore, "state">) => r.state === "prepari
 export const restoreOpen = (r: Pick<Restore, "state">) => restoreActive(r) || r.state === "ready";
 
 export const TRIGGER_LABEL: Record<Backup["trigger"], string> = { schedule: "Scheduled", manual: "Manual", pre_restore: "Before restore", export: "Export" };
-export const METHOD_LABEL: Record<string, string> = { auto: "Automatic", dump: "Logical dump", archive: "File archive", snapshot: "Snapshot", none: "Nothing to back up" };
+export const METHOD_LABEL: Record<string, string> = { auto: "Automatic", dump: "Logical dump", archive: "File archive", snapshot: "Snapshot", base: "Base backup", none: "Nothing to back up" };
 
 // ---------------------------------------------------------------- timeline
 
@@ -256,15 +256,20 @@ export const STEP_LABEL: Record<string, string> = {
   restore: "Restore data",
   verify: "Verify",
   cleanup: "Clean up",
+  replay: "Go back to the moment",
+  keep: "Keep the copy running",
   preparing: "Prepare",
   restoring: "Restore data",
   verifying: "Verify",
   ready: "Ready to swap",
 };
 
+/** What two steps do when a restore goes to a moment: the log is replayed, and the copy stays up to look at. */
+const MOMENT_STEP: Record<string, string> = { restore: "replay", cleanup: "keep" };
+
 /** The steps to draw: the server's, or the standard four from the state. */
-export function stepsOf(r: Pick<Restore, "steps" | "state">): { name: string; state: StepState; message?: string; startedAt?: string | null; finishedAt?: string | null }[] {
-  if (r.steps?.length) return r.steps;
+export function stepsOf(r: Pick<Restore, "steps" | "state" | "targetTime">): { name: string; state: StepState; message?: string; startedAt?: string | null; finishedAt?: string | null }[] {
+  if (r.steps?.length) return r.targetTime ? r.steps.map((s) => ({ ...s, name: MOMENT_STEP[s.name] ?? s.name })) : r.steps;
   const at = RESTORE_STEPS.indexOf(r.state as (typeof RESTORE_STEPS)[number]);
   return RESTORE_STEPS.map((name, i) => ({
     name,
@@ -283,6 +288,11 @@ export function restoreProgress(r: Pick<Restore, "steps" | "state">): number {
 /** Whether a backup can go into a target resource, and if not, why and what to do. */
 export function targetMismatch(b: Pick<Backup, "method" | "engine" | "resourceName">, target: Pick<Resource, "kind" | "name" | "source" | "icon"> | undefined): string | null {
   if (!target) return "Pick a resource to restore into.";
+  if (b.method === "base") {
+    const e = engineOf(target);
+    if (target.kind !== "database" || (e && e !== "postgres")) return `The archive holds ${b.resourceName}'s Postgres data, and ${target.name} ${target.kind === "database" ? `runs ${e}` : `is a ${target.kind}`}. Restore into a Postgres database, or add one from the template gallery first.`;
+    return null;
+  }
   if (b.method === "dump") {
     if (target.kind !== "database") return `${b.resourceName}'s backup is a ${b.engine || "database"} dump; it restores into a database, and ${target.name} is a ${target.kind}.`;
     const e = engineOf(target);
@@ -297,9 +307,25 @@ export function targetMismatch(b: Pick<Backup, "method" | "engine" | "resourceNa
 
 export type WizardStep = "backup" | "target" | "progress";
 
+/** A moment to restore to (point-in-time recovery). */
+export interface Moment {
+  /** RFC 3339 with an offset. */
+  targetTime: string;
+  /** The archive, when it must be a certain one; else the newest that holds the moment. */
+  chainId?: string;
+}
+
+/** POST /v1/restores: from a backup, or to a moment, for which the server picks the base backup. */
+export function restoreInput(from: { backupId?: string; moment?: Moment }, source: Pick<Subject, "envId" | "resourceId">, targetEnvironmentId: string, targetResourceId: string): RestoreInput {
+  const target = { targetEnvironmentId, targetResourceId };
+  return from.moment ? { ...from.moment, sourceEnvironmentId: source.envId, sourceResourceId: source.resourceId, ...target } : { backupId: from.backupId, ...target };
+}
+
 export interface WizardState {
   step: WizardStep;
+  /** Restore from this backup, or to this moment. */
   backupId?: string;
+  moment?: Moment;
   targetEnvId?: string;
   targetResourceId?: string;
   restoreId?: string;
@@ -307,6 +333,7 @@ export interface WizardState {
 
 export type WizardAction =
   | { type: "pickBackup"; id: string }
+  | { type: "pickMoment"; moment: Moment }
   | { type: "pickTarget"; envId: string; resourceId?: string }
   | { type: "pickResource"; id: string }
   | { type: "back" }
@@ -317,7 +344,9 @@ export type WizardAction =
 export function wizard(s: WizardState, a: WizardAction): WizardState {
   switch (a.type) {
     case "pickBackup":
-      return s.restoreId ? s : { ...s, backupId: a.id, step: "target" };
+      return s.restoreId ? s : { ...s, backupId: a.id, moment: undefined, step: "target" };
+    case "pickMoment":
+      return s.restoreId ? s : { ...s, moment: a.moment, backupId: undefined, step: "target" };
     case "pickTarget":
       return s.restoreId ? s : { ...s, targetEnvId: a.envId, targetResourceId: a.resourceId };
     case "pickResource":

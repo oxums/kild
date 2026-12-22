@@ -38,6 +38,7 @@ type Request struct {
 	Note          string
 	Trigger       string // default manual
 	DestinationID string // "" = the policy's, else the default destination
+	ChainID       string // a base backup of this archive instead (core/pitr)
 }
 
 type runArgs struct {
@@ -79,19 +80,25 @@ func (s *Service) BackupNow(ctx context.Context, req Request) (b *store.Backup, 
 			engine = plan.Engine.Name
 		}
 	}
+	var meta map[string]string
+	if req.ChainID != "" { // base backups run beside dumps, one at a time among themselves
+		method, engine, meta = MethodBase, "postgres", map[string]string{"chain": req.ChainID}
+	}
 	err = s.st.Tx(ctx, func(tx store.Tx) error {
 		cur, err := tx.ListBackups(ctx, store.BackupFilter{EnvironmentID: req.EnvironmentID, ResourceID: req.ResourceID,
-			States: []store.BackupState{store.BackupQueued, store.BackupRunning}}, store.Page{Limit: 1})
+			States: []store.BackupState{store.BackupQueued, store.BackupRunning}}, store.Page{Limit: 100})
 		if err != nil {
 			return err
 		}
-		if len(cur.Items) > 0 {
-			b = cur.Items[0]
-			return nil
+		for _, x := range cur.Items {
+			if (x.Method == MethodBase) == (req.ChainID != "") {
+				b = x
+				return nil
+			}
 		}
 		b = &store.Backup{ID: domain.NewID("bkp"), ProjectID: t.env.ProjectID, EnvironmentID: req.EnvironmentID, ResourceID: req.ResourceID,
 			ResourceName: t.res.Name, Method: method, Engine: engine, Image: t.image, Trigger: req.Trigger, Note: strings.TrimSpace(req.Note),
-			DestinationID: destID, State: store.BackupQueued}
+			DestinationID: destID, State: store.BackupQueued, Meta: meta}
 		if err := tx.CreateBackup(ctx, b); err != nil {
 			return err
 		}
@@ -99,7 +106,9 @@ func (s *Service) BackupNow(ctx context.Context, req Request) (b *store.Backup, 
 		if s.jobs == nil {
 			return nil
 		}
-		_, err = jobs.Enqueue(ctx, tx, s.cfg, JobRun, runArgs{BackupID: b.ID}, jobs.UniqueKey("backup:"+req.EnvironmentID+":"+req.ResourceID), jobs.MaxAttempts(3))
+		// Its own key: the job before it may still be busy with retention, and its key would
+		// give that job back instead of a new one. Two at once are ruled out by the rows above.
+		_, err = jobs.Enqueue(ctx, tx, s.cfg, JobRun, runArgs{BackupID: b.ID}, jobs.UniqueKey("backup:"+b.ID), jobs.MaxAttempts(3))
 		return err
 	})
 	return b, created, err
@@ -139,19 +148,46 @@ func (s *Service) runJob(ctx context.Context, job *domain.Job) error {
 // outcome on it. It returns an error only when the outcome could not be
 // recorded (the job runner retries then); a failed backup is a recorded state.
 func (s *Service) Run(ctx context.Context, b *store.Backup) error {
-	ctx, cancel := context.WithTimeout(ctx, setTimeout.Get(s.cfg, chain(b.ProjectID, b.EnvironmentID)))
-	defer cancel()
-	logf := func(f string, a ...any) { s.logs.Printf(b.ID, f, a...) }
-	if b.State == store.BackupRunning {
-		logf("Resuming after an interruption: starting the backup over")
-	}
-	now := time.Now().UTC()
-	b.State, b.StartedAt, b.FinishedAt, b.Error = store.BackupRunning, &now, nil, nil
-	if err := s.st.UpdateBackup(ctx, b); err != nil {
+	done, err := s.alone(ctx, b.ID)
+	if err != nil {
 		return err
 	}
+	defer done()
+	limit := setTimeout.Get(s.cfg, s.settings(ctx, b.ProjectID, b.EnvironmentID))
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	logf := func(f string, a ...any) { s.logs.Printf(b.ID, f, a...) }
+	now := time.Now().UTC()
+	started, err := s.change(ctx, b.ID, func(_ store.Tx, cur *store.Backup) error {
+		if cur.State != store.BackupQueued && cur.State != store.BackupRunning {
+			return errGivenUp
+		}
+		again := cur.State == store.BackupRunning
+		*b = *cur
+		cur.State, cur.StartedAt, cur.FinishedAt, cur.Error = store.BackupRunning, &now, nil, nil
+		if cur.ObjectKey = objectKey(cur); again { // the run before may live on in another process: never the same object
+			cur.ObjectKey = strings.TrimSuffix(cur.ObjectKey, ".kbk") + "-" + strconv.FormatInt(now.UnixMilli(), 10) + ".kbk"
+		}
+		return nil
+	})
+	if errors.Is(err, errGivenUp) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if b.State == store.BackupRunning {
+		logf("Resuming after an interruption: starting the backup over")
+		if err := s.deleteObject(ctx, b); err != nil {
+			logf("What the interrupted run wrote was not removed, delete %s at the destination by hand: %v", b.ObjectKey, err)
+		}
+	}
+	*b = *started
 	logf("Backup %s of %s (%s) started", b.ID, firstOf(b.ResourceName, b.ResourceID), b.Trigger)
 	res, err := s.execute(ctx, b, logf)
+	if errors.Is(err, errGivenUp) {
+		return s.disown(ctx, b, logf)
+	}
 	end := time.Now().UTC()
 	b.FinishedAt = &end
 	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
@@ -159,33 +195,57 @@ func (s *Service) Run(ctx context.Context, b *store.Backup) error {
 	}
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			err = problemf("backup_timeout", "The backup took too long", "It was still running after backup.timeout ("+setTimeout.Get(s.cfg, chain(b.ProjectID, b.EnvironmentID)).String()+").",
+			err = problemf("backup_timeout", "The backup took too long", "It was still running after backup.timeout ("+limit.String()+").",
 				"Raise backup.timeout for this environment, or make the data smaller (retention in the database itself).", err)
 		}
 		b.State, b.Error = store.BackupFailed, errOf(err, "backup_failed", "The backup failed")
 		logf("FAILED: %s — %s Fix: %s", b.Error.What, b.Error.Why, b.Error.Fix)
-		if b.ObjectKey != "" {
-			if dst, _, oerr := s.OpenDestination(ctx, b.DestinationID); oerr == nil {
-				_ = dst.Delete(context.WithoutCancel(ctx), b.ObjectKey) // nothing half-written stays behind
-			}
+		if derr := s.deleteObject(context.WithoutCancel(ctx), b); derr == nil { // nothing half-written stays behind
 			b.ObjectKey = ""
 		}
-		if uerr := s.st.UpdateBackup(context.WithoutCancel(ctx), b); uerr != nil {
+		if uerr := s.saveRun(context.WithoutCancel(ctx), b); errors.Is(uerr, errGivenUp) {
+			return s.disown(ctx, b, logf)
+		} else if uerr != nil {
 			return uerr
 		}
-		if b.Trigger == TriggerSchedule {
-			s.notify(ctx, Notice{ProjectID: b.ProjectID, EnvironmentID: b.EnvironmentID, ResourceID: b.ResourceID, Kind: "backup.failed", Severity: "error",
-				Title: "Backup of " + b.ResourceName + " failed", Body: b.Error.What + ". " + b.Error.Why + " " + b.Error.Fix})
-		}
+		s.runFailed(context.WithoutCancel(ctx), b)
 		return nil
 	}
 	b.State, b.SizeBytes, b.StoredBytes, b.SHA256, b.KeyID = store.BackupSucceeded, res.PlainBytes, res.StoredBytes, res.SHA256, res.KeyID
 	logf("Done in %s: %d bytes of data, %d stored (encrypted with master key %s)", end.Sub(*b.StartedAt).Round(time.Millisecond), res.PlainBytes, res.StoredBytes, res.KeyID)
-	if err := s.st.UpdateBackup(context.WithoutCancel(ctx), b); err != nil {
+	if err := s.saveRun(context.WithoutCancel(ctx), b); errors.Is(err, errGivenUp) {
+		return s.disown(ctx, b, logf)
+	} else if err != nil {
 		return err
+	}
+	if b.Method == MethodBase && s.pitr != nil {
+		s.pitr.BaseDone(context.WithoutCancel(ctx), b)
 	}
 	if err := s.Prune(ctx, b.EnvironmentID, b.ResourceID); err != nil {
 		logf("Retention pass failed (will retry with the next pass): %v", err)
+	}
+	return nil
+}
+
+// runFailed tells whoever cares about a failed run.
+func (s *Service) runFailed(ctx context.Context, b *store.Backup) {
+	if b.Method == MethodBase { // core/pitr tries again and tells people once per streak
+		if s.pitr != nil {
+			s.pitr.BaseDone(ctx, b)
+		}
+		return
+	}
+	if b.Trigger == TriggerSchedule {
+		s.notify(ctx, Notice{ProjectID: b.ProjectID, EnvironmentID: b.EnvironmentID, ResourceID: b.ResourceID, Kind: "backup.failed", Severity: "error",
+			Title: "Backup of " + b.ResourceName + " failed", Body: b.Error.What + ". " + b.Error.Why + " " + b.Error.Fix})
+	}
+}
+
+// disown ends a run whose row went on without it: what it wrote is nobody's.
+func (s *Service) disown(ctx context.Context, b *store.Backup, logf func(string, ...any)) error {
+	logf("This run was given up while it went on: another one took over, or the backup counts as failed. What it wrote is removed")
+	if err := s.deleteObject(context.WithoutCancel(ctx), b); err != nil {
+		s.log.Warn("the object of a backup that was given up was not removed", "backup", b.ID, "object", b.ObjectKey, "err", err)
 	}
 	return nil
 }
@@ -205,6 +265,9 @@ func (s *Service) execute(ctx context.Context, b *store.Backup, logf func(string
 		return WriteResult{}, err
 	}
 	b.ProjectID, b.ResourceName = t.env.ProjectID, t.res.Name
+	if b.Method == MethodBase {
+		return s.base(ctx, b, logf)
+	}
 	pol, err := s.st.GetBackupPolicy(ctx, b.EnvironmentID, b.ResourceID)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return WriteResult{}, err
@@ -232,11 +295,13 @@ func (s *Service) execute(ctx context.Context, b *store.Backup, logf func(string
 	if err != nil {
 		return WriteResult{}, err
 	}
+	if err := s.ready(ctx, dst, d); err != nil {
+		return WriteResult{}, err
+	}
 	b.DestinationID = d.ID
 	h := &Header{BackupID: b.ID, Method: plan.Method, Engine: b.Engine, Image: t.image, ProjectID: b.ProjectID, EnvID: b.EnvironmentID,
 		ResourceID: b.ResourceID, Resource: b.ResourceName, Meta: map[string]string{}}
-	b.ObjectKey = objectKey(b)
-	if err := s.st.UpdateBackup(ctx, b); err != nil { // the method and destination show while it runs
+	if err := s.saveRun(ctx, b); err != nil { // the method and destination show while it runs
 		return WriteResult{}, err
 	}
 	logf("Writing to destination %q (%s) as %s", d.Name, d.Kind, b.ObjectKey)
@@ -253,6 +318,38 @@ func (s *Service) execute(ctx context.Context, b *store.Backup, logf func(string
 		return res, err
 	}
 	b.Meta, b.EngineVersion, b.Image = h.Meta, h.EngineVer, t.image
+	s.writeManifest(ctx, dst, b, h, res)
+	return res, nil
+}
+
+// base runs a base backup through core/pitr, into an object like any other.
+func (s *Service) base(ctx context.Context, b *store.Backup, logf func(string, ...any)) (WriteResult, error) {
+	if s.pitr == nil {
+		return WriteResult{}, errNoPITR
+	}
+	l, err := s.Live(ctx, b.EnvironmentID, b.ResourceID)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	dst, d, err := s.OpenDestination(ctx, b.DestinationID)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	if err := s.ready(ctx, dst, d); err != nil {
+		return WriteResult{}, err
+	}
+	b.DestinationID = d.ID
+	if err := s.saveRun(ctx, b); err != nil {
+		return WriteResult{}, err
+	}
+	logf("Writing to destination %q (%s) as %s", d.Name, d.Kind, b.ObjectKey)
+	h := &Header{BackupID: b.ID, Method: MethodBase, Engine: b.Engine, Image: l.Image, ProjectID: b.ProjectID, EnvID: b.EnvironmentID,
+		ResourceID: b.ResourceID, Resource: b.ResourceName, Meta: map[string]string{"chain": b.Meta["chain"], "tag": l.Tag}}
+	res, err := s.pitr.Base(ctx, l, b, h, func() (*Sink, error) { return s.NewSink(ctx, dst, b.ObjectKey, h, true) }, logf)
+	if err != nil {
+		return res, err
+	}
+	b.Meta, b.EngineVersion, b.Image = h.Meta, h.EngineVer, l.Image
 	s.writeManifest(ctx, dst, b, h, res)
 	return res, nil
 }
@@ -432,9 +529,9 @@ func (s *Service) archiveSource(ctx context.Context, c containerv1connect.Contai
 	}
 	key := firstOf(volKeyOverride, deploy.VolumeKey(t.env.ID, vol.Volume))
 	wid := "kbk-" + safeKey(owner)
-	logf("No running workload mounts the volume: starting a helper (%s)", setHelperImage.Get(s.cfg, chain(t.env.ProjectID, t.env.ID)))
-	w, err := s.startWorkload(ctx, c, v, wid, setHelperImage.Get(s.cfg, chain(t.env.ProjectID, t.env.ID)), nil, sleeper, key, "/data", owner, t.resID,
-		setStartTimeout.Get(s.cfg, chain(t.env.ProjectID, t.env.ID)))
+	set := s.settings(ctx, t.env.ProjectID, t.env.ID)
+	logf("No running workload mounts the volume: starting a helper (%s)", setHelperImage.Get(s.cfg, set))
+	w, err := s.startWorkload(ctx, c, v, wid, setHelperImage.Get(s.cfg, set), nil, sleeper, key, "/data", owner, t.resID, setStartTimeout.Get(s.cfg, set))
 	if err != nil {
 		w.stop(ctx)
 		return "", "", noop, err

@@ -71,7 +71,7 @@ type Header struct {
 	Cipher      string    `json:"cipher"`
 	ChunkSize   int       `json:"chunkSize"`
 	Compression string    `json:"compression"` // "gzip" or "none"
-	Method      string    `json:"method"`      // dump | archive | snapshot
+	Method      string    `json:"method"`      // dump | archive | snapshot | base | wal (the last two: core/pitr)
 	Engine      string    `json:"engine,omitempty"`
 	EngineVer   string    `json:"engineVersion,omitempty"`
 	Image       string    `json:"image,omitempty"`

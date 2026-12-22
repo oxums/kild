@@ -77,7 +77,8 @@ export function useFailures() {
     queryFn: async () => {
       const page = await backups.backups({ state: "failed", limit: 50 });
       const since = Date.now() - win;
-      return page.items.filter((b) => Date.parse(b.createdAt) >= since);
+      // One that retention is deleting right now did not fail.
+      return page.items.filter((b) => b.error?.code !== "removing" && Date.parse(b.createdAt) >= since);
     },
   });
 }

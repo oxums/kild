@@ -28,6 +28,9 @@ func openPostgres(ctx context.Context, t *target, rawURL string, o Options) (Cli
 			"Fix the database's URL variable so it reads postgresql://user:password@host:5432/name.")
 	}
 	cfg.ConnectTimeout = o.ConnectTimeout
+	if o.Dial != nil {
+		cfg.DialFunc = o.Dial
+	}
 	// Extended protocol with an unnamed statement: one round trip, and the
 	// server itself refuses a second statement in the text.
 	cfg.DefaultQueryExecMode = pgx.QueryExecModeExec

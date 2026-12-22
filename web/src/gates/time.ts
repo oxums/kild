@@ -40,7 +40,7 @@ function parts(t: number, tz: string): Parts {
 }
 
 /** How far tz is ahead of UTC at instant t, in ms. */
-function offset(t: number, tz: string): number {
+export function offset(t: number, tz: string): number {
   const p = parts(t, tz);
   return (
     Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) -

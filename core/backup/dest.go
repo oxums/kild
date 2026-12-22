@@ -49,6 +49,12 @@ type ObjectInfo struct {
 // ErrObjectNotFound: the object does not exist at the destination.
 var ErrObjectNotFound = errors.New("backup object not found")
 
+// halfList refuses a list that ends early: what is not on it would look deleted.
+func halfList(who string) error {
+	return problemf("list_incomplete", who+" sent only a part of the list of objects", "It says that more follow and not how to ask for them, so Kild can't tell which objects exist. It deletes nothing on such an answer.",
+		"Update the storage server, or look for a proxy in front of it that changes its answers. Then test the destination: kild backup destinations test <name>.", nil)
+}
+
 // Destination kinds.
 const (
 	KindLocal  = "local"
@@ -76,7 +82,7 @@ func (p *Problem) Unwrap() error { return p.Err }
 func (p *Problem) Problem() (int, string, string, string) {
 	status := 422
 	switch p.Code {
-	case "volume_in_use", "backup_not_restorable":
+	case "volume_in_use", "backup_not_restorable", "backup_gone":
 		status = 409
 	case "confirm_mismatch":
 		status = 428

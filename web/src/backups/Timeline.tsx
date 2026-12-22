@@ -20,7 +20,7 @@ import { backupRowMenu } from "./menus";
 import * as ops from "./ops";
 import { ProblemCard, RestoreTestBadge, StateDot, TierChips } from "./parts";
 import { useDestinations, useTimeline } from "./queries";
-import { openRestore, openRunLogs } from "./store";
+import { openRestoreOf, openRunLogs } from "./store";
 import type { Backup } from "./types";
 import { History } from "lucide-react";
 
@@ -107,7 +107,7 @@ function Row({ b, open, onToggle, subject }: { b: Backup; open: boolean; onToggl
   const running = inFlight(b);
   const dests = useDestinations().data;
   const dest = dests?.find((d) => d.id === b.destinationId);
-  const label = b.note || TRIGGER_LABEL[b.trigger];
+  const label = b.note || (b.method === "base" ? METHOD_LABEL.base! : TRIGGER_LABEL[b.trigger]);
   return (
     <motion.li
       layout="position"
@@ -164,7 +164,7 @@ function Row({ b, open, onToggle, subject }: { b: Backup; open: boolean; onToggl
                 <Meta k="Id" v={b.id} mono copy={b.id} />
               </dl>
               <div className="flex flex-wrap gap-1.5">
-                <Button size="sm" variant="primary" icon={ArchiveRestore} disabled={b.state !== "succeeded"} onClick={() => openRestore(subject.envId, subject, b.id)}>
+                <Button size="sm" variant="primary" icon={ArchiveRestore} disabled={b.state !== "succeeded"} onClick={() => openRestoreOf(b, subject)}>
                   Restore…
                 </Button>
                 <Button size="sm" icon={Download} disabled={b.state !== "succeeded"} onClick={() => ops.downloadBackup(b)}>

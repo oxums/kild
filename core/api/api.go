@@ -55,6 +55,7 @@ import (
 	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/live"
 	"github.com/lu2000luk/kild/core/nodes"
+	"github.com/lu2000luk/kild/core/pitr"
 	"github.com/lu2000luk/kild/core/previews"
 	"github.com/lu2000luk/kild/core/queue"
 	"github.com/lu2000luk/kild/core/rotation"
@@ -142,6 +143,7 @@ type Server struct {
 	su      suState         // superuser setups: raw log captures (ops_superuser.go)
 	door    selfDoor        // the tunnel door: Kild's own names through an exposure (ops_publish_kild.go, D138)
 	backups *backup.Service // volume and database backups (ops_backup.go)
+	pitr    *pitr.Manager   // point-in-time recovery (ops_pitr.go, D351)
 	cache   cacheState      // build cache usage, registry pull-through cache, image auto-update (ops_cache.go)
 	obs2    *obsP2          // OTLP receiver and exporters, traces, monitors, dashboards (ops_traces.go)
 	storage storageP2       // S3 gateway, buckets, keys (ops_buckets.go)
@@ -203,6 +205,13 @@ func New(o Options) (*Server, error) {
 	if o.Config == nil {
 		o.Config = config.NewResolver(nil, nil)
 	}
+	o.Config.WorkspacesFrom(func(projectID string) (string, error) {
+		p, err := o.Store.GetProject(context.Background(), projectID)
+		if err != nil {
+			return "", err
+		}
+		return p.WorkspaceID, nil
+	})
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
@@ -300,6 +309,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startObsP2(ctx)
 	s.startStorage(ctx)      // bucket reconcile and grace-period erase (ops_buckets.go)
 	s.startData(ctx)         // database sizes and quota (ops_dbsize.go)
+	s.startPITR(ctx)         // continuous archives of Postgres databases (ops_pitr.go, D351)
 	s.startRunops(ctx)       // cron ping cleanup, host memory pressure (ops_cronmon.go)
 	s.startRouter(ctx)       // uploaded certificate expiry warnings (ops_router.go)
 	s.startDNS(ctx)          // DNS records of custom domains (ops_dns.go, D201)

@@ -141,6 +141,9 @@ func (s *Server) measureDatabases(ctx context.Context) {
 				continue
 			}
 			n, err := c.(dbx.Sizer).Size(ctx)
+			if s.engineOf(r) == "postgres" {
+				s.dropCloneSlots(ctx, envID, id, c)
+			}
 			_ = c.Close()
 			if err != nil {
 				s.log.Debug("database size", "resource", id, "err", err)

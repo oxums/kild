@@ -47,6 +47,9 @@ export type StepState = G.RestoreStep["state"];
 export type RestoreStep = G.RestoreStep;
 export type Restore = Omit<G.Restore, "error" | "steps"> & { error: Problem | null; steps: RestoreStep[] | null };
 
+/** Either a backup (backupId) or a moment (targetTime with its source). */
+export type RestoreInput = G.RestoreInBody;
+
 export type ExportState = G.ExportView["state"];
 export type InstanceExport = G.ExportView;
 export type SystemStore = G.StoreInfo;

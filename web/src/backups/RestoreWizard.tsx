@@ -11,6 +11,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useReducer, useState } from "react";
 import { envQuery, projectsQuery } from "@/api/queries";
 import type { EnvironmentView } from "@/api/types";
+import { localZone } from "@/gates/time";
 import { cn } from "@/lib/cn";
 import { ago, bytes } from "@/lib/format";
 import { useReduce, useSpring } from "@/lib/motion";
@@ -21,9 +22,12 @@ import { Field, Input } from "@/ui/input";
 import { Select } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
 import { backups } from "./api";
-import { backupable, counterpart, problemOf, restoreProgress, stepsOf, subjectOf, targetMismatch, tierChips, wizard, type Subject, type WizardStep } from "./logic";
+import { backupable, counterpart, problemOf, restoreInput, restoreProgress, stepsOf, subjectOf, targetMismatch, tierChips, wizard, type Moment, type Subject, type WizardStep } from "./logic";
 import * as ops from "./ops";
 import { ProblemCard, RestoreTestBadge, StateDot, Stepper, TierChips } from "./parts";
+import { WizardMoments } from "./pitr/PitrSection";
+import { Preview } from "./pitr/Preview";
+import { stamp } from "./pitr/time";
 import { putRestore, useRestores, useTimeline } from "./queries";
 import { queryClient } from "@/app/queryClient";
 import { setBackupsUi } from "./store";
@@ -36,8 +40,8 @@ const STEPS: { id: WizardStep; label: string }[] = [
   { id: "progress", label: "Restore" },
 ];
 
-export function RestoreWizard({ envId, subject, backupId, restoreId, open, onClose }: { envId: string; subject?: Subject; backupId?: string; restoreId?: string; open: boolean; onClose(): void }) {
-  const [s, dispatch] = useReducer(wizard, { step: restoreId ? "progress" : backupId ? "target" : "backup", backupId, restoreId, targetEnvId: envId, targetResourceId: subject?.resourceId });
+export function RestoreWizard({ envId, subject, backupId, moment, restoreId, open, onClose }: { envId: string; subject?: Subject; backupId?: string; moment?: Moment; restoreId?: string; open: boolean; onClose(): void }) {
+  const [s, dispatch] = useReducer(wizard, { step: restoreId ? "progress" : backupId || moment ? "target" : "backup", backupId, moment, restoreId, targetEnvId: envId, targetResourceId: subject?.resourceId });
   const view = useQuery(envQuery(envId)).data;
   const [picked, setPicked] = useState<Subject | undefined>(subject);
   const subj = picked;
@@ -53,7 +57,7 @@ export function RestoreWizard({ envId, subject, backupId, restoreId, open, onClo
       onOpenChange={(o) => !o && onClose()}
       size="lg"
       title={subj ? `Restore ${subj.name}` : "Restore from a backup"}
-      description={<WizardSteps step={s.step} />}
+      description={<WizardSteps step={s.step} moment={!!s.moment || !!restore?.targetTime} />}
     >
       <div className="relative min-h-[380px]">
         <AnimatePresence mode="wait" initial={false} custom={dir}>
@@ -66,14 +70,18 @@ export function RestoreWizard({ envId, subject, backupId, restoreId, open, onClo
           >
             {s.step === "backup" &&
               (subj ? (
-                <PickBackup subject={subj} value={s.backupId} onPick={(id) => dispatch({ type: "pickBackup", id })} />
+                <>
+                  <WizardMoments subject={subj} onRestore={(m) => dispatch({ type: "pickMoment", moment: m })} />
+                  <PickBackup subject={subj} value={s.backupId} onPick={(id) => dispatch({ type: "pickBackup", id })} />
+                </>
               ) : (
                 <PickSubject view={view} onPick={(x) => setPicked(x)} />
               ))}
-            {s.step === "target" && subj && s.backupId && (
+            {s.step === "target" && subj && (s.backupId || s.moment) && (
               <PickTarget
                 subject={subj}
                 backupId={s.backupId}
+                moment={s.moment}
                 envId={s.targetEnvId ?? envId}
                 resourceId={s.targetResourceId}
                 onEnv={(e, rid) => dispatch({ type: "pickTarget", envId: e, resourceId: rid })}
@@ -93,14 +101,14 @@ export function RestoreWizard({ envId, subject, backupId, restoreId, open, onClo
   );
 }
 
-function WizardSteps({ step }: { step: WizardStep }) {
+function WizardSteps({ step, moment }: { step: WizardStep; moment: boolean }) {
   const at = STEPS.findIndex((x) => x.id === step);
   return (
     <span className="mt-1 flex items-center gap-1.5 text-2xs" aria-label={`Step ${at + 1} of 3`}>
       {STEPS.map((x, i) => (
         <span key={x.id} className="flex items-center gap-1.5">
           {i > 0 && <span className={cn("h-px w-5 transition-colors duration-300", i <= at ? "bg-fg-muted" : "bg-line")} />}
-          <span className={cn("transition-colors duration-200", i === at ? "text-fg" : i < at ? "text-fg-muted" : "text-fg-faint")}>{x.label}</span>
+          <span className={cn("transition-colors duration-200", i === at ? "text-fg" : i < at ? "text-fg-muted" : "text-fg-faint")}>{i === 0 && moment ? "Moment" : x.label}</span>
         </span>
       ))}
     </span>
@@ -126,7 +134,7 @@ function PickSubject({ view, onPick }: { view: EnvironmentView | undefined; onPi
 
 function PickBackup({ subject, value, onPick }: { subject: Subject; value?: string; onPick(id: string): void }) {
   const q = useTimeline(subject.envId, subject.resourceId);
-  const items = (q.data?.pages.flatMap((p) => p.items) ?? []).filter((b) => b.state === "succeeded");
+  const items = (q.data?.pages.flatMap((p) => p.items) ?? []).filter((b) => b.state === "succeeded" && b.method !== "base");
   if (q.isPending)
     return (
       <div className="flex flex-col gap-1.5">
@@ -176,6 +184,7 @@ function BackupChoice({ b, selected, onPick }: { b: Backup; selected: boolean; o
 function PickTarget({
   subject,
   backupId,
+  moment,
   envId,
   resourceId,
   onEnv,
@@ -184,7 +193,8 @@ function PickTarget({
   onStarted,
 }: {
   subject: Subject;
-  backupId: string;
+  backupId?: string;
+  moment?: Moment;
   envId: string;
   resourceId?: string;
   onEnv(envId: string, rid?: string): void;
@@ -195,20 +205,22 @@ function PickTarget({
   const projects = useQuery(projectsQuery).data;
   const sourceView = useQuery(envQuery(subject.envId)).data;
   const view = useQuery(envQuery(envId)).data;
-  const backup = useQuery({ queryKey: ["backups", "one", backupId], queryFn: () => backups.backup(backupId) }).data;
+  const backup = useQuery({ queryKey: ["backups", "one", backupId], queryFn: () => backups.backup(backupId!), enabled: !!backupId }).data;
   const [problem, setProblem] = useState<Problem | null>(null);
   const projectId = projects?.environments.find((e) => e.id === subject.envId)?.projectId;
   const envs = projects?.environments.filter((e) => e.projectId === projectId) ?? [];
   const source = sourceView?.resources.find((r) => r.id === subject.resourceId);
-  const candidates = backupable(view).filter((r) => (backup?.method === "dump" ? r.kind === "database" : r.kind !== "database"));
+  // A moment is restored from the archive's base backup; the server picks which one.
+  const from = moment ? { method: "base" as const, engine: "postgres", resourceName: subject.name } : backup;
+  const candidates = backupable(view).filter((r) => (from?.method === "dump" || from?.method === "base" ? r.kind === "database" : r.kind !== "database"));
   const target = view?.resources.find((r) => r.id === resourceId);
-  const mismatch = backup ? targetMismatch(backup, target) : null;
+  const mismatch = from ? targetMismatch(from, target) : null;
   const sameEnv = envId === subject.envId;
 
   const start = async () => {
     setProblem(null);
     try {
-      onStarted(await backups.createRestore({ backupId, targetEnvironmentId: envId, targetResourceId: resourceId! }));
+      onStarted(await backups.createRestore(restoreInput({ backupId, moment }, subject, envId, resourceId!)));
     } catch (err) {
       setProblem(problemOf(err));
     }
@@ -216,12 +228,12 @@ function PickTarget({
 
   return (
     <div className="flex flex-col gap-4">
-      {backup ? (
+      {backup || moment ? (
         <div className="flex items-center gap-2.5 rounded-md bg-surface-2 px-3 py-2 text-xs shadow-[0_0_0_1px_var(--color-line)]">
           <ArchiveRestore size={14} className="text-fg-subtle" />
           <span className="text-fg-muted">From</span>
-          <span className="font-mono text-fg tabular">{when.format(new Date(backup.createdAt))}</span>
-          <span className="truncate text-fg-subtle">{backup.resourceName} · {backup.engine || backup.method} · {bytes(backup.storedBytes)}</span>
+          <span className="shrink-0 font-mono text-fg tabular">{moment ? stamp(Date.parse(moment.targetTime), localZone()) : when.format(new Date(backup!.createdAt))}</span>
+          <span className="truncate text-fg-subtle">{moment ? `${subject.name} · ${new Date(moment.targetTime).toISOString().slice(0, 19).replace("T", " ")} UTC` : `${backup!.resourceName} · ${backup!.engine || backup!.method} · ${bytes(backup!.storedBytes)}`}</span>
           <span className="flex-1" />
           <Button size="xs" variant="ghost" icon={ArrowLeft} onClick={onBack}>
             Change
@@ -262,16 +274,22 @@ function PickTarget({
         ) : (
           <motion.div key="how" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex gap-2.5 rounded-md bg-surface-2 px-3 py-2.5 text-xs text-pretty text-fg-muted shadow-[0_0_0_1px_var(--color-line)]">
             <Layers size={14} className="mt-0.5 shrink-0 text-fg-subtle" />
-            <span>
-              Kild first backs up {target?.name ?? "the target"}'s current data, then restores into a <b className="font-medium text-fg">staged copy</b> and checks it. {target?.name ?? "The target"} keeps running on its current data until you swap the copy in and deploy the change.
-            </span>
+            {moment ? (
+              <span>
+                Kild rebuilds {subject.name} as it was at that moment, in a <b className="font-medium text-fg">separate copy</b> you can look into. {target?.name ?? "The target"} keeps running on its current data until you swap the copy in and deploy the change.
+              </span>
+            ) : (
+              <span>
+                Kild first backs up {target?.name ?? "the target"}'s current data, then restores into a <b className="font-medium text-fg">staged copy</b> and checks it. {target?.name ?? "The target"} keeps running on its current data until you swap the copy in and deploy the change.
+              </span>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
       {problem && <ProblemCard problem={problem} />}
       <div className="flex justify-end gap-2 border-t border-line pt-3">
-        <Button variant="primary" icon={ArchiveRestore} disabled={!resourceId || !!mismatch || !backup} onClick={start}>
-          Start restore
+        <Button variant="primary" icon={ArchiveRestore} disabled={!resourceId || !!mismatch || !from} onClick={start}>
+          {moment ? "Restore a copy to look at" : "Start restore"}
         </Button>
       </div>
     </div>
@@ -297,14 +315,17 @@ export function Progress({ restore: r, onClose }: { restore: Restore; onClose():
   const pct = restoreProgress(r);
   const ready = r.state === "ready";
   const ok = typed === r.targetResourceName;
+  // Restored to a moment: the copy runs, so look before you swap.
+  const look = ready && !staged && !!r.targetTime;
 
   const swap = async () => {
     if (await ops.swapRestore(r, typed)) setStaged(true);
   };
 
   return (
-    <div className="grid grid-cols-[1fr_240px] gap-6">
-      <div className="flex flex-col gap-4">
+    <div className={cn("grid", look ? "gap-4" : "grid-cols-[1fr_240px] gap-6")}>
+      {look && <Preview restore={r} />}
+      <div className={look ? "hidden" : "flex flex-col gap-4"}>
         {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a spring-animated bar */}
         <div className="h-1.5 overflow-hidden rounded-full bg-surface-3" role="progressbar" aria-label="Restore progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct * 100)}>
           <motion.div className={cn("h-full w-full origin-left rounded-full", r.state === "failed" ? "bg-crashed" : r.state === "aborted" ? "bg-old" : "bg-live")} initial={false} animate={{ scaleX: pct }} transition={spring} />
@@ -328,7 +349,7 @@ export function Progress({ restore: r, onClose }: { restore: Restore; onClose():
           />
         )}
       </div>
-      <div className="flex flex-col gap-3 border-l border-line pl-5">
+      <div className={cn("flex flex-col gap-3 border-line", look ? "border-t pt-4" : "border-l pl-5")}>
         <AnimatePresence mode="wait" initial={false}>
           {staged || r.state === "swapped" ? (
             <motion.div key="staged" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} transition={bouncy} className="flex flex-col items-start gap-2">
@@ -349,7 +370,7 @@ export function Progress({ restore: r, onClose }: { restore: Restore; onClose():
           ) : ready ? (
             <motion.div key="swap" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="flex flex-col gap-2">
               <p className="text-[13px] text-fg">Ready to swap in</p>
-              <p className="text-xs text-pretty text-fg-muted">This stages a change that points {r.targetResourceName} at the restored copy. Its current data is kept as the backup taken before the restore.</p>
+              <p className="text-xs text-pretty text-fg-muted">This stages a change that points {r.targetResourceName} at the restored copy. {r.preRestoreBackupId ? "Its current data is kept as the backup taken before the restore." : "Its current data stays in the continuous archive, and its old volume is kept."}</p>
               <Field label={<>Type <span className="font-mono text-fg">{r.targetResourceName}</span> to confirm</>} htmlFor="bk-swap">
                 <Input id="bk-swap" mono autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ok && void swap()} aria-invalid={typed !== "" && !ok ? true : undefined} />
               </Field>
@@ -357,7 +378,7 @@ export function Progress({ restore: r, onClose }: { restore: Restore; onClose():
                 Swap in
               </Button>
               <Button variant="ghost" size="sm" onClick={async () => (await ops.abortRestore(r)) && onClose()}>
-                Abort…
+                {look ? "Discard…" : "Abort…"}
               </Button>
             </motion.div>
           ) : r.state === "aborted" ? (

@@ -68,7 +68,8 @@ async function call(path: string, init: RequestInit & { json?: unknown } = {}): 
 const get = async <T>(path: string, signal?: AbortSignal) => (await (await call(path, { signal })).json()) as T;
 const send = async <T>(method: string, path: string, json: unknown, signal?: AbortSignal) => (await (await call(path, { method, json, signal })).json()) as T;
 const enc = encodeURIComponent;
-const base = (id: string) => `/v1/resources/${enc(id)}/database`;
+/** rst_…: the copy a restore to a moment made (objects and browse only; core/api/ops_pitr.go). */
+const base = (id: string) => `/v1/${id.startsWith("rst_") ? "restores" : "resources"}/${enc(id)}/database`;
 
 export function browseQuery(r: BrowseRequest): string {
   const p = new URLSearchParams();

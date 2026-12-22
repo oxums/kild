@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -311,7 +312,8 @@ type Ref struct {
 	ID    string `json:"id,omitempty"`
 }
 
-// Chain lists the scopes that apply to a request, in any order.
+// Chain lists the scopes that apply to a request, in any order. One that names a
+// project may leave its workspace out: the resolver adds it (WorkspacesFrom).
 type Chain []Ref
 
 // Instance is the chain for instance-wide values (server internals).
@@ -364,11 +366,46 @@ type Resolver struct {
 	cache map[Ref]map[string]any
 	gen   uint64 // bumped by Invalidate, so a load that raced a change is not cached
 	subs  []func(Ref, string)
+
+	workspaceOf atomic.Pointer[func(projectID string) (string, error)]
+	workspaces  sync.Map // project id -> workspace id; a project never changes its workspace
 }
 
 // NewResolver builds a resolver. file holds dotted keys from instance.yaml; nil is fine.
 func NewResolver(store Store, file map[string]any) *Resolver {
 	return &Resolver{store: store, file: file, getenv: os.Getenv, cache: map[Ref]map[string]any{}}
+}
+
+// WorkspacesFrom tells the resolver how to find a project's workspace. Without
+// it, a chain that names only a project ignores what its workspace has set.
+func (r *Resolver) WorkspacesFrom(f func(projectID string) (string, error)) { r.workspaceOf.Store(&f) }
+
+// complete adds the workspace of a chain's project when the caller left it out.
+// A project that cannot be read right now is asked for again the next time.
+func (r *Resolver) complete(chain Chain) Chain {
+	project := ""
+	for _, ref := range chain {
+		switch ref.Scope {
+		case ScopeWorkspace:
+			return chain
+		case ScopeProject:
+			project = ref.ID
+		}
+	}
+	find := r.workspaceOf.Load()
+	if project == "" || find == nil {
+		return chain
+	}
+	ws, ok := r.workspaces.Load(project)
+	if !ok {
+		id, err := (*find)(project)
+		if err != nil || id == "" {
+			return chain
+		}
+		r.workspaces.Store(project, id)
+		ws = id
+	}
+	return append(slices.Clone(chain), Ref{Scope: ScopeWorkspace, ID: ws.(string)})
 }
 
 // Resolve returns the value for key under chain. Unknown keys panic: they are
@@ -399,7 +436,7 @@ func (r *Resolver) resolve(key string, chain Chain, reveal bool) Resolved {
 			out = Resolved{Key: key, Value: n, Source: FromEnv, Locked: d.EnvName()}
 		}
 	}
-	refs := slices.Clone(chain)
+	refs := slices.Clone(r.complete(chain))
 	sort.SliceStable(refs, func(i, j int) bool { return scopeRank[refs[i].Scope] < scopeRank[refs[j].Scope] })
 	byRef := r.overrides(refs)
 	for _, ref := range refs {
@@ -419,6 +456,7 @@ func (r *Resolver) resolve(key string, chain Chain, reveal bool) Resolved {
 
 // ResolveAll resolves every Def (or every client Def) under chain in one store round trip.
 func (r *Resolver) ResolveAll(chain Chain, clientOnly bool) []Resolved {
+	chain = r.complete(chain)
 	r.overrides(chain) // warm the cache in one query
 	defs := Defs(clientOnly)
 	out := make([]Resolved, len(defs))

@@ -464,7 +464,10 @@ export function createMockDatabase(server: MockServer): DatabaseApi {
     return fn();
   }
 
-  const find = (rid: string) => {
+  // A restored copy (rst_…, src/backups/pitr) shows its source's tables, without what was dropped there since.
+  const copies = server.state as { backups?: { restores: { id: string; sourceResourceId: string }[] } };
+  const find = (id: string) => {
+    const rid = (id.startsWith("rst_") && copies.backups?.restores.find((r) => r.id === id)?.sourceResourceId) || id;
     const { envId, resource } = server.findResource(rid);
     const r = server.draftResources(envId).find((x) => x.id === rid) ?? resource;
     return { envId, r };
@@ -475,7 +478,7 @@ export function createMockDatabase(server: MockServer): DatabaseApi {
     const { envId, r } = find(rid);
     const engine = engineOf(r);
     if (!engine) throw fail(422, "not_a_database", "Kild can't open this one", `${r.name} runs "${r.source?.image ?? ""}", which isn't an engine the explorer knows (Postgres, MySQL/MariaDB, Redis/Valkey, MongoDB). Deploy it from a database template, or use a client through \`kild connect\`.`);
-    if (server.headResource(rid)?.status?.state !== "active")
+    if (!rid.startsWith("rst_") && server.headResource(rid)?.status?.state !== "active")
       throw fail(409, "database_not_running", `${r.name} isn't running`, "The explorer connects to the running database, and there is none. Deploy it (Review › Deploy in the canvas bar) or wake it, then try again.");
     return { envId, r, engine };
   }

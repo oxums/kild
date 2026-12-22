@@ -218,6 +218,36 @@ jobs:
       - name: Two nodes
         run: just two-nodes
 
+  # Point-in-time recovery on real Postgres servers, the oldest and the newest supported major (D351): the server
+  # is killed twenty times during writes, the database stops, crashes and outlives a blocked destination.
+  pitr:
+    name: pitr (${{ matrix.image }}, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+        image: ["postgres:13", "postgres:19"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    # New (D351), and never run before CI. Until this job has been green once on all four; then remove this
+    # line and add pitr to the `needs` of `ok`.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-pitr-${{ matrix.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-pitr-${{ matrix.os }}-
+      - name: Archive, kill, restore
+        run: just test-pitr ${{ matrix.image }}
+
   # The end-to-end job (Playwright against `kild dev`) is added with test/e2e at the end of P0;
   # `just e2e` is the entry point it will call.
 

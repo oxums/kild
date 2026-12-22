@@ -1,9 +1,15 @@
 package backup
 
 import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
 )
 
 // Settings (backup.*). Defaults follow docs/08: databases are backed up daily
@@ -58,6 +64,10 @@ var (
 		config.Desc("Parallel backups", "Backups and restores running at once on this server."), config.Range(1, 64), config.NeedsRestart())
 	setTimeout = config.NewDuration("backup.timeout", 6*time.Hour,
 		config.Desc("Backup timeout", "A backup still running after this long is stopped and marked failed."), config.UnitOf("ms"), config.Range(60_000, 7*24*3_600_000), scoped)
+	setInterrupted = config.NewDuration("backup.interrupted_after", 15*time.Minute,
+		config.Desc("Interrupted backup", "A backup or restore that says it waits or runs, though no job is left to do it, counts as failed after this long. The next one can then start. One whose job is alive, on any Kild server, is never touched."), config.UnitOf("ms"), config.Range(60_000, 24*3_600_000), config.IsAdvanced())
+	setLeftovers = config.NewDuration("backup.local.leftover_age", 8*24*time.Hour,
+		config.Desc("Unfinished uploads kept", "A server that crashes leaves half-written files (.upload-…) in a local destination. They are removed once nothing was written to them for this long. No upload takes longer than the largest backup.timeout, 7 days."), config.UnitOf("ms"), config.Range(7*24*3_600_000, 366*24*3_600_000), config.IsAdvanced())
 	setRestoreTimeout = config.NewDuration("backup.restore.timeout", 6*time.Hour,
 		config.Desc("Restore timeout", "Streaming a backup into the restore workload stops after this long."), config.UnitOf("ms"), config.Range(60_000, 7*24*3_600_000), scoped)
 	setStartTimeout = config.NewDuration("backup.workload.start_timeout", 10*time.Minute,
@@ -78,14 +88,71 @@ var (
 		config.Desc("Backup log size limit", "Largest log kept per backup or restore run; later lines are dropped."), config.UnitOf("bytes"), config.Range(64<<10, 1<<30), config.IsAdvanced())
 )
 
-// chain is the settings chain of an environment.
-func chain(projectID, envID string) config.Chain {
+// Chain is the settings chain of an environment: the server's, its
+// workspace's, its project's and its own. The error says that the workspace is
+// not known. The chain is then good enough for a timeout, and never for
+// deleting something: use SureChain there.
+func (s *Service) Chain(ctx context.Context, projectID, envID string) (config.Chain, error) {
 	c := config.Chain{{Scope: config.ScopeInstance}}
+	var err error
 	if projectID != "" {
+		ws, known := s.workspaces.Load(projectID) // a project never changes its workspace
+		if !known {
+			var p *domain.Project
+			if p, err = s.st.GetProject(ctx, projectID); err == nil {
+				ws = p.WorkspaceID
+				s.workspaces.Store(projectID, ws)
+			} else if errors.Is(err, store.ErrNotFound) {
+				err = nil
+			}
+		}
+		if ws, _ := ws.(string); ws != "" {
+			c = append(c, config.Ref{Scope: config.ScopeWorkspace, ID: ws})
+		}
 		c = append(c, config.Ref{Scope: config.ScopeProject, ID: projectID})
 	}
 	if envID != "" {
 		c = append(c, config.Ref{Scope: config.ScopeEnvironment, ID: envID})
 	}
+	return c, err
+}
+
+// settings is Chain where a missing workspace does no harm.
+func (s *Service) settings(ctx context.Context, projectID, envID string) config.Chain {
+	c, _ := s.Chain(ctx, projectID, envID)
 	return c
+}
+
+// SureChain is Chain for retention. The resolver goes on with a lower layer
+// when a stored value can't be read, and the default may be shorter than what
+// someone chose. So this fails unless the stored values of these settings can
+// be read now and the resolver uses them.
+func (s *Service) SureChain(ctx context.Context, projectID, envID string, keys ...string) (config.Chain, error) {
+	c, err := s.Chain(ctx, projectID, envID)
+	if err != nil {
+		return nil, unsure(keys, err)
+	}
+	rows, err := s.st.ListOverrides(ctx, c)
+	if err != nil {
+		return nil, unsure(keys, err)
+	}
+	for _, key := range keys {
+		d, _ := config.Lookup(key)
+		for _, ref := range slices.Backward(c) { // the narrowest one counts
+			if !d.Allows(ref.Scope) || !slices.ContainsFunc(rows, func(o config.Override) bool { return o.Key == key && o.Ref == ref }) {
+				continue
+			}
+			got := s.cfg.Resolve(key, c)
+			if (got.Ref == nil || *got.Ref != ref) && (ref.Scope != config.ScopeInstance || got.Locked == "") {
+				return nil, unsure([]string{key}, errors.New("the value stored for this "+string(ref.Scope)+" is not the one in use"))
+			}
+			break
+		}
+	}
+	return c, nil
+}
+
+func unsure(keys []string, err error) error {
+	return problemf("retention_unknown", "How long to keep backups is not certain, so nothing was deleted or changed", "Kild could not read "+strings.Join(keys, ", ")+" ("+err.Error()+").",
+		"Try again; retention does so by itself. If this stays, set the value again (kild config set "+keys[0]+" <value>) and check the server's database (kild doctor).", err)
 }

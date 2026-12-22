@@ -34,6 +34,8 @@ type apiRestore struct {
 	StagedVolumeID      string           `json:"stagedVolumeId"`
 	PreRestoreBackupID  string           `json:"preRestoreBackupId"`
 	ChangesetID         string           `json:"changesetId"`
+	TargetTime          *time.Time       `json:"targetTime"`
+	PreviewUntil        *time.Time       `json:"previewUntil"`
 	Error               *apiErr          `json:"error"`
 	Resumable           bool             `json:"resumable"`
 	CreatedAt           time.Time        `json:"createdAt"`
@@ -168,14 +170,21 @@ func finishRestore(ctx context.Context, c *apiClient, r apiRestore, raw json.Raw
 		if flagJSON {
 			_ = printRaw(raw)
 		}
+		again := "kild backup restore " + r.BackupID + " --to-env " + env.Name
+		if r.TargetTime != nil {
+			again = "kild backup restore <database> --to " + r.TargetTime.Local().Format(time.RFC3339Nano)
+		}
 		return &cliError{What: "The restore was aborted", Why: "Someone aborted it, or the server gave up; the staged copy was discarded and live data is untouched.",
-			Fix: "Start it again:", Cmd: "kild backup restore " + r.BackupID + " --to-env " + env.Name, Code: "restore_aborted"}
+			Fix: "Start it again:", Cmd: again, Code: "restore_aborted"}
 	case "swapped":
 		if flagJSON {
 			return printRaw(raw)
 		}
 		stderr.step("restore", gOK, "Already swapped in"+stderr.paint(rDim, stderr.dot()+"changeset "+r.ChangesetID))
 		return nil
+	}
+	if r.PreviewUntil != nil && !flagJSON {
+		stderr.step("copy", gInfo, "The restored copy runs until "+localMoment(*r.PreviewUntil)+", so you can look at it before you swap: "+dashboardURL(c, env))
 	}
 	if swap {
 		return swapRestore(ctx, c, r, env)
@@ -235,6 +244,12 @@ func swapRestore(ctx context.Context, c *apiClient, r apiRestore, env apiEnv) er
 func printRestore(t *tw, r *apiRestore) {
 	t.step("restore", bglyph(r.State), t.paint(rBold, firstNonEmpty(r.TargetResourceName, r.TargetResourceID))+t.paint(rDim, t.dot()+r.State+t.dot()+r.ID))
 	t.step("from", gNone, r.BackupID+t.paint(rDim, t.dot()+"started "+ago(r.CreatedAt)))
+	if r.TargetTime != nil {
+		t.step("moment", gNone, localMoment(*r.TargetTime)+t.paint(rDim, t.dot()+r.TargetTime.UTC().Format(momentFormat)+" UTC"))
+	}
+	if r.PreviewUntil != nil {
+		t.step("copy", gNone, "runs until "+localMoment(*r.PreviewUntil))
+	}
 	for _, s := range r.Steps {
 		if stepFinal(s.State) || s.State == "running" {
 			stepLine(t, s)
@@ -281,20 +296,38 @@ func restoreCmd() *cobra.Command {
 	var toEnv, res string
 	var swap bool
 	var poll time.Duration
+	var pit restoreToOpts // --to (backup_pitr.go)
 	cmd := &cobra.Command{
-		Use:   "restore <backup id> [--to-env <env>] [--resource <r>] [--swap]",
-		Short: "Restore a backup into a staged copy, then optionally swap it in",
+		Use:   "restore <backup id | database --to <moment>> [--to-env <env>] [--resource <r>] [--swap]",
+		Short: "Restore a backup, or a database to a moment, into a staged copy, then optionally swap it in",
 		Long: `Restores the backup into a new staged copy next to the target resource (by default
 the backup's own resource, in --to-env or the backup's environment) and checks it.
 Live data is untouched until a swap: --swap (or kild backup restores swap later)
 turns the staged copy into a changeset you review and deploy. Swapping asks you to
-type the resource's name, unless --yes.`,
+type the resource's name, unless --yes.
+
+With --to, name the database instead of a backup: it goes back to that moment, when
+point-in-time recovery is on (kild backup pitr). Times are in your time zone unless
+they have an offset: "2026-12-21 14:02", 14:02, "5m ago", 2026-12-21T14:02:00+01:00.`,
 		Example: `  kild backup restore bak_01j… --to-env staging
+  kild backup restore db --to "2026-12-21 14:02"
   kild backup restore bak_01j… --to-env production --swap
   kild backup restore bak_01j… --to-env staging --resource db-copy --swap --yes`,
-		Args:              cobra.ExactArgs(1),
-		ValidArgsFunction: completeBackups,
+		Args: cobra.ExactArgs(1),
+		ValidArgsFunction: func(cmd *cobra.Command, args []string, typed string) ([]string, cobra.ShellCompDirective) {
+			if pit.at != "" {
+				return completeServices(cmd, args, typed)
+			}
+			return completeBackups(cmd, args, typed)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("to") {
+				pit.toEnv, pit.res, pit.swap, pit.poll = toEnv, res, swap, poll
+				return restoreTo(cmd, args[0], pit)
+			}
+			if pit.chain != "" {
+				return &cliError{What: "--archive needs --to", Why: "It says which archive holds the moment.", Fix: "Name the database and the moment:", Cmd: "kild backup restore <database> --to \"5m ago\" --archive " + pit.chain, Code: "usage"}
+			}
 			c, err := newClient(cmd, true)
 			if err != nil {
 				return err
@@ -348,6 +381,10 @@ type the resource's name, unless --yes.`,
 		},
 	}
 	f := cmd.Flags()
+	f.StringVar(&pit.at, "to", "", "restore a database to this moment, such as \"2026-12-21 14:02\" or \"5m ago\"")
+	f.StringVar(&pit.chain, "archive", "", "with --to: which archive (chainId), when the moment exists in two (default: the newest)")
+	f.StringVar(&pit.env, "env", "", "with --to: the database's environment, name or id (default: the linked one); env KILD_ENV")
+	_ = cmd.RegisterFlagCompletionFunc("env", completeEnvs)
 	f.StringVar(&toEnv, "to-env", "", "environment to restore into, name or id (default: the backup's)")
 	f.StringVar(&res, "resource", "", "resource to restore into, name or id (default: the backup's own)")
 	f.BoolVar(&swap, "swap", false, "when ready, swap the staged copy in (asks you to type the name unless --yes)")
@@ -440,6 +477,16 @@ func restoresCmd() *cobra.Command {
 		},
 	}
 
+	var follow bool
+	logs := &cobra.Command{
+		Use:               "logs <id>",
+		Short:             "Print a restore's output, or follow it live",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeRestores,
+		RunE:              func(cmd *cobra.Command, args []string) error { return printLogs(cmd, restorePath(args[0]), follow) },
+	}
+	logs.Flags().BoolVarP(&follow, "follow", "f", false, "keep streaming until the restore ends")
+
 	swap := &cobra.Command{
 		Use:               "swap <id>",
 		Short:             "Swap a ready restore in (asks you to type the resource name unless --yes)",
@@ -511,7 +558,7 @@ func restoresCmd() *cobra.Command {
 		},
 	}
 
-	for _, c := range []*cobra.Command{list, show, swap, resume, abort} {
+	for _, c := range []*cobra.Command{list, show, logs, swap, resume, abort} {
 		cmd.AddCommand(cli(clientFlags(c)))
 	}
 	return cmd

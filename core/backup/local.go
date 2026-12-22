@@ -9,9 +9,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // LocalDir is the default directory of the built-in local destination when
@@ -63,7 +65,7 @@ func (d *localDest) Put(ctx context.Context, key string, r io.Reader, _ int64) (
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return d.fsErr("create the directory "+filepath.Dir(p), err)
 	}
-	f, err := os.CreateTemp(filepath.Dir(p), ".upload-*")
+	f, err := os.CreateTemp(filepath.Dir(p), uploadPrefix+"*")
 	if err != nil {
 		return d.fsErr("create a file in "+filepath.Dir(p), err)
 	}
@@ -140,7 +142,7 @@ func (d *localDest) List(_ context.Context, prefix string) ([]ObjectInfo, error)
 			}
 			return err
 		}
-		if e.IsDir() || strings.HasPrefix(e.Name(), ".upload-") {
+		if e.IsDir() || strings.HasPrefix(e.Name(), uploadPrefix) {
 			return nil
 		}
 		rel, _ := filepath.Rel(d.root, p)
@@ -171,6 +173,42 @@ func (d *localDest) Delete(_ context.Context, key string) error {
 		return d.fsErr("delete "+p, err)
 	}
 	return nil
+}
+
+// sweep removes files that an upload left when the server crashed: nothing was
+// written to them for longer than any upload may take.
+func (d *localDest) sweep(ctx context.Context, age time.Duration) error {
+	err := filepath.WalkDir(d.root, func(p string, e fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil || ctx.Err() != nil {
+			return errors.Join(err, ctx.Err())
+		}
+		if e.IsDir() || !strings.HasPrefix(e.Name(), uploadPrefix) {
+			return nil
+		}
+		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > age {
+			if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return d.fsErr("remove unfinished uploads from "+d.root, err)
+	}
+	return nil
+}
+
+const uploadPrefix = ".upload-"
+
+// empty: the folder is not there or holds nothing, not even a folder. The one
+// that testing a destination leaves does not count.
+func (d *localDest) empty() bool {
+	es, err := os.ReadDir(d.root)
+	es = slices.DeleteFunc(es, func(e fs.DirEntry) bool { return e.Name() == probeDir })
+	return len(es) == 0 && (err == nil || errors.Is(err, fs.ErrNotExist))
 }
 
 func (d *localDest) Free(_ context.Context) (int64, error) {

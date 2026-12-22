@@ -66,6 +66,7 @@ func (s *Server) register() {
 	s.registerBulk()            // bulk actions (ops_shell_bulk.go)
 	s.registerInstanceExports() // instance export/import (ops_backup_instance.go)
 	s.registerBackups()         // volume and database backups, restores (ops_backup.go)
+	s.registerPITR()            // point-in-time recovery (ops_pitr.go, D351)
 	s.registerCache()           // build cache usage, pull-through cache, image updates (ops_cache.go)
 	s.registerImages()          // the node's pulled images: disk use, prune unused (ops_images.go)
 	s.registerTraces()          // traces, telemetry queries, OTLP variables (ops_traces.go)

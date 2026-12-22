@@ -171,6 +171,12 @@ test-root *groups:
 two-nodes *args:
     sh scripts/two-nodes.sh {{ args }}
 
+# The archive and the restore on real servers: twenty kills, a stop, a crash, a blocked destination. About 10 minutes each.
+# Prove point-in-time recovery against Postgres images (Linux with Docker): `just test-pitr` or `just test-pitr postgres:17`
+[group('test')]
+test-pitr *images="postgres:13 postgres:19":
+    KILD_TEST_PITR_IMAGES="{{ images }}" go test ./core/pitr -run '^TestLivePostgres$' -count=1 -v -timeout 60m
+
 # Run kild-tcp's tests (tools/kild-tcp; Rust, from its rust-toolchain.toml)
 [group('test')]
 test-kild-tcp:

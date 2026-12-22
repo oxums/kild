@@ -117,6 +117,21 @@ The updater refuses, and says how to proceed, when the release is older than wha
 `sudo kild update rollback` swaps the running binary and `kild.previous`, so running it twice rolls forward again. `--restore-db` also puts back the database copy from before the last update, after copying the current database aside; changes made since are lost, so it asks you to confirm.
 </Aside>
 
+## Check your workspace's settings
+
+Up to and including version 0.1.4, many settings did nothing when they were set on a **workspace**: Kild used the server's instead. That was so for `backup.*` and for most settings of deployments, functions, static sites, the request inspector, key-value stores and queues. They count now, as they do on a project or an environment. Look at them before you update if you ever changed one there (**Settings**, with the workspace selected):
+
+- **A shorter retention starts deleting at once.** When a workspace keeps fewer backups (`backup.retention.*`) than the server, the first retention pass after the update deletes the ones above that number. It runs within an hour. Raise the numbers first, or pin the backups you want to keep.
+- **Old deployments of static sites** (`static.deployments.keep`) and **recorded requests** (`inspector.keep.age`, `inspector.keep.count`) are deleted the same way when the workspace keeps fewer.
+- **A longer retention keeps more** from now on, and takes more storage. Backups deleted earlier don't come back.
+- **`backup.enabled`, the schedule and the time zone** of the workspace count too, so scheduled backups may stop, start or run at another hour.
+
+Settings on a project, on an environment and in a single database's own backup policy were always used, and still win over the workspace's.
+
+A backup that Kild could not finish because it stopped, and that says **running** or **queued** ever since, now counts as failed after `backup.interrupted_after` (15 minutes). The next one can then start, and you can delete it. A restore that stopped the same way counts as failed too: resume it or abort it.
+
+When a local destination's folder is completely empty though Kild stored backups there, its disk is probably not mounted. New backups to it now fail, with a notification, and retention waits. Before, they were written under the mount point, and retention forgot the backups on the disk. If you emptied or moved the folder yourself, put any file in it and Kild goes on: `touch <folder>/keep`.
+
 ## With the installer
 
 Rerunning the installer upgrades an existing install. It works today, and it is the way to upgrade a host where the server does not start:

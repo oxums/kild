@@ -16,6 +16,7 @@ import (
 	"github.com/lu2000luk/kild/core/backup"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/notify"
+	"github.com/lu2000luk/kild/core/pitr"
 	"github.com/lu2000luk/kild/core/store"
 )
 
@@ -319,11 +320,14 @@ func (s *Server) registerBackups() {
 			if err := env(ctx, authz.Edit, in.EnvID); err != nil {
 				return nil, s.fail(err)
 			}
-			cur, err := svc.PolicyFor(ctx, in.EnvID, in.ResourceID) // the resource exists, and the defaults
+			b, current := in.Body, svc.PolicyFor
+			if b.Retention == nil { // the one it has is saved
+				current = svc.SurePolicyFor
+			}
+			cur, err := current(ctx, in.EnvID, in.ResourceID) // the resource exists, and the defaults
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			b := in.Body
 			p := &store.BackupPolicy{EnvironmentID: in.EnvID, ResourceID: in.ResourceID, Enabled: b.Enabled, Schedule: strings.TrimSpace(b.Schedule), Timezone: b.Timezone,
 				DestinationID: b.DestinationID, Method: firstNonEmpty(b.Method, "auto"), RestoreTest: b.RestoreTest, Retention: cur.Retention}
 			if p.Schedule == "" {
@@ -400,7 +404,7 @@ func (s *Server) registerBackups() {
 					return nil, s.fail(err)
 				}
 				for _, b := range list.Items {
-					if i, ok := idx[b.ResourceID]; ok && out.Body.Items[i].LastBackup == nil {
+					if i, ok := idx[b.ResourceID]; ok && out.Body.Items[i].LastBackup == nil && b.Method != backup.MethodBase {
 						out.Body.Items[i].LastBackup = b
 						missing--
 					}
@@ -477,7 +481,7 @@ func (s *Server) registerBackups() {
 
 	huma.Register(s.api, huma.Operation{OperationID: "delete-backup", Method: http.MethodDelete, Path: "/v1/backups/{id}", Tags: tags,
 		Summary: "Delete a backup", DefaultStatus: http.StatusNoContent,
-		Description: "Removes the object from its destination and the backup from the catalog. confirm must be the backup id's last 6 characters (not needed for failed backups). Pinned backups must be unpinned first."},
+		Description: "Removes the object from its destination and the backup from the catalog. confirm must be the backup id's last 6 characters (not needed for failed backups). Pinned backups must be unpinned first, and a restore that still reads the backup must be ready or aborted (409)."},
 		func(ctx context.Context, in *confirmIn) (*struct{}, error) {
 			b, err := getBackup(ctx, authz.Edit, in.ID)
 			if err != nil {
@@ -487,13 +491,16 @@ func (s *Server) registerBackups() {
 				return nil, problem(http.StatusConflict, "backup_pinned", "This backup is pinned", "Pinned backups are protected. Unpin it first: kild backup pin "+b.ID+" --off.")
 			}
 			if b.State == store.BackupQueued || b.State == store.BackupRunning {
-				return nil, problem(http.StatusConflict, "backup_running", "This backup is still running", "Wait for it to finish (kild backup logs "+b.ID+" -f), then delete it.")
+				return nil, problem(http.StatusConflict, "backup_running", "This backup is still running", "Wait for it to finish (kild backup logs "+b.ID+" -f), then delete it. If Kild was interrupted and nothing runs it any more, it counts as failed after backup.interrupted_after and can be deleted then.")
 			}
 			if b.State != store.BackupFailed && in.Body.Confirm != backup.ShortID(b.ID) {
 				return nil, confirmRequired("Deleting backup "+b.ID, fmt.Sprintf(`{"confirm": %q}`, backup.ShortID(b.ID)))
 			}
-			if err := svc.Delete(ctx, b); err != nil {
+			if err := svc.DeleteByHand(ctx, b.ID); err != nil {
 				return nil, s.fail(err)
+			}
+			if b.Method == backup.MethodBase { // the log only it needed goes too; what fails goes with the next pass
+				_ = svc.Prune(ctx, b.EnvironmentID, b.ResourceID)
 			}
 			return nil, s.fail(audited(ctx, audit.Entry{Action: "backup.delete", ProjectID: b.ProjectID, TargetKind: "backup", TargetID: b.ID, TargetName: b.ResourceName}))
 		})
@@ -511,8 +518,7 @@ func (s *Server) registerBackups() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			b.Pinned = in.Body.Pinned
-			if err := s.st.UpdateBackup(ctx, b); err != nil {
+			if b, err = svc.Pin(ctx, b.ID, in.Body.Pinned); err != nil {
 				return nil, s.fail(err)
 			}
 			if !b.Pinned {
@@ -586,9 +592,13 @@ func (s *Server) registerBackups() {
 
 	type restoreIn struct {
 		Body struct {
-			BackupID            string `json:"backupId"`
+			BackupID            string `json:"backupId,omitempty" doc:"Required without targetTime."`
 			TargetEnvironmentID string `json:"targetEnvironmentId,omitempty" doc:"Empty = the backup's environment. Another environment of any project you can edit works too."`
 			TargetResourceID    string `json:"targetResourceId,omitempty" doc:"Empty = the backup's resource (by id, else by name) in the target environment."`
+			TargetTime          string `json:"targetTime,omitempty" doc:"Point-in-time recovery: restore every change committed before this moment. RFC 3339 with its offset, such as 2026-12-21T14:02:00+01:00. Needs sourceEnvironmentId and sourceResourceId instead of backupId."`
+			ChainID             string `json:"chainId,omitempty" doc:"With targetTime: which archive, when the moment exists in two (the database's clock was set back). Empty = the newest."`
+			SourceEnvironmentID string `json:"sourceEnvironmentId,omitempty" doc:"With targetTime: the database's environment."`
+			SourceResourceID    string `json:"sourceResourceId,omitempty" doc:"With targetTime: the database."`
 		}
 	}
 	type restoreOut struct{ Body *store.Restore }
@@ -597,14 +607,32 @@ func (s *Server) registerBackups() {
 		Description: "Backs up the target's current data, restores the backup into a NEW volume through a throwaway workload, verifies it and stops at ready. " +
 			"Nothing live changes until you swap. Refused when the target runs another database engine, is not deployed, or already has an open restore."},
 		func(ctx context.Context, in *restoreIn) (*restoreOut, error) {
-			b, err := getBackup(ctx, authz.Read, in.Body.BackupID)
-			if err != nil {
+			req := backup.RestoreRequest{BackupID: in.Body.BackupID, TargetEnvironmentID: in.Body.TargetEnvironmentID, TargetResourceID: in.Body.TargetResourceID}
+			from := in.Body.SourceEnvironmentID
+			if in.Body.TargetTime == "" {
+				b, err := getBackup(ctx, authz.Read, in.Body.BackupID)
+				if err != nil {
+					return nil, s.fail(err)
+				}
+				from = b.EnvironmentID
+			} else {
+				if in.Body.BackupID != "" || from == "" || in.Body.SourceResourceID == "" {
+					return nil, problem(http.StatusUnprocessableEntity, "bad_restore", "Say either which backup or which moment",
+						"With targetTime send sourceEnvironmentId and sourceResourceId and no backupId: Kild picks the base backup itself. Without targetTime send backupId.")
+				}
+				at, err := pitr.ParseTarget(in.Body.TargetTime)
+				if err != nil {
+					return nil, s.fail(err)
+				}
+				req.TargetTime, req.ChainID, req.SourceEnvironmentID, req.SourceResourceID = &at, in.Body.ChainID, from, in.Body.SourceResourceID
+				if err := env(ctx, authz.Read, from); err != nil {
+					return nil, s.fail(err)
+				}
+			}
+			if err := env(ctx, authz.Edit, firstNonEmpty(in.Body.TargetEnvironmentID, from)); err != nil {
 				return nil, s.fail(err)
 			}
-			if err := env(ctx, authz.Edit, firstNonEmpty(in.Body.TargetEnvironmentID, b.EnvironmentID)); err != nil {
-				return nil, s.fail(err)
-			}
-			r, err := svc.StartRestore(ctx, backup.RestoreRequest{BackupID: b.ID, TargetEnvironmentID: in.Body.TargetEnvironmentID, TargetResourceID: in.Body.TargetResourceID})
+			r, err := svc.StartRestore(ctx, req)
 			return &restoreOut{r}, s.fail(err)
 		})
 

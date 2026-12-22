@@ -49,7 +49,7 @@ func (s *Service) tickJob(ctx context.Context, _ *domain.Job) error {
 			s.log.Error("booking the next backup tick failed", "err", err)
 		}
 	}()
-	return s.Book(ctx, now)
+	return errors.Join(s.settleInterrupted(ctx), s.Book(ctx, now))
 }
 
 // Book enqueues every scheduled backup, restore test and retention pass due
@@ -69,6 +69,7 @@ func (s *Service) Book(ctx context.Context, now time.Time) error {
 		}
 		for _, p := range page.Items {
 			projects = append(projects, p.ID)
+			s.workspaces.Store(p.ID, p.WorkspaceID) // so that no chain below asks for it
 		}
 		if page.Next == "" {
 			break
@@ -106,7 +107,14 @@ func (s *Service) Book(ctx context.Context, now time.Time) error {
 	var due []booking
 	for _, env := range envs {
 		head := heads[env.ID]
-		if head == nil || head.Document == nil || !setEnabled.Get(s.cfg, chain(env.ProjectID, env.ID)) {
+		if head == nil || head.Document == nil {
+			continue
+		}
+		set, err := s.Chain(ctx, env.ProjectID, env.ID)
+		if err != nil {
+			return err
+		}
+		if !setEnabled.Get(s.cfg, set) {
 			continue
 		}
 		for _, id := range sortedIDs(head.Document) {
@@ -115,7 +123,7 @@ func (s *Service) Book(ctx context.Context, now time.Time) error {
 			if eng, _ := Detect(r, image); eng == nil && r.Kind != domain.KindVolume {
 				continue
 			}
-			p := s.Effective(env.ProjectID, env.ID, r, image, byRes[env.ID+"/"+id], false)
+			p := s.Effective(set, r, image, byRes[env.ID+"/"+id], false)
 			if p.NextRunAt != nil && !p.NextRunAt.After(horizon) {
 				slot := p.NextRunAt.Unix()
 				due = append(due, booking{JobScheduled, fmt.Sprintf("backup:sched:%s:%s:%d", env.ID, id, slot), slotArgs{env.ID, id, slot}, *p.NextRunAt})
@@ -197,7 +205,8 @@ func (s *Service) testScheduledJob(ctx context.Context, job *domain.Job) error {
 	if err != nil || !ok {
 		return err
 	}
-	last, err := s.st.ListBackups(ctx, store.BackupFilter{EnvironmentID: a.EnvironmentID, ResourceID: a.ResourceID, States: []store.BackupState{store.BackupSucceeded}}, store.Page{Limit: 1})
+	last, err := s.st.ListBackups(ctx, store.BackupFilter{EnvironmentID: a.EnvironmentID, ResourceID: a.ResourceID, States: []store.BackupState{store.BackupSucceeded}}, store.Page{Limit: 500})
+	last.Items = notBase(last.Items)
 	if err != nil || len(last.Items) == 0 {
 		return err // nothing to test yet
 	}
@@ -211,16 +220,17 @@ func (s *Service) testScheduledJob(ctx context.Context, job *domain.Job) error {
 }
 
 func (s *Service) pruneJob(ctx context.Context, _ *domain.Job) error {
-	// One pass over every resource with succeeded backups.
-	seen := map[string]bool{}
+	s.sweepLocal(ctx)
+	// One pass over every resource with backups that hold data, or that were being deleted.
+	seen := map[Archived]bool{}
 	for after := ""; ; {
-		page, err := s.st.ListBackups(ctx, store.BackupFilter{States: []store.BackupState{store.BackupSucceeded}}, store.Page{After: after, Limit: 500})
+		page, err := s.st.ListBackups(ctx, store.BackupFilter{States: prunedStates}, store.Page{After: after, Limit: 500})
 		if err != nil {
 			return err
 		}
 		for _, b := range page.Items {
-			k := b.EnvironmentID + "/" + b.ResourceID
-			if seen[k] {
+			k := Archived{b.EnvironmentID, b.ResourceID}
+			if seen[k] || b.State == store.BackupFailed && !removing(b) {
 				continue
 			}
 			seen[k] = true
@@ -229,19 +239,101 @@ func (s *Service) pruneJob(ctx context.Context, _ *domain.Job) error {
 			}
 		}
 		if page.Next == "" {
-			return nil
+			break
 		}
 		after = page.Next
+	}
+	if s.pitr == nil {
+		return nil
+	}
+	// An archive whose base backups all failed, or were deleted, has none of those and still takes room.
+	left, err := s.pitr.Archived(ctx)
+	if err != nil {
+		return err
+	}
+	for _, k := range left {
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		if err := s.pitr.Prune(ctx, k.EnvironmentID, k.ResourceID); err != nil {
+			s.log.Warn("retention pass failed", "environment", k.EnvironmentID, "resource", k.ResourceID, "err", err)
+		}
+	}
+	return nil
+}
+
+// retentionKeys are the settings that decide what retention deletes.
+var retentionKeys = []string{setKeepLast.Key, setKeepHourly.Key, setKeepDaily.Key, setKeepWeekly.Key, setKeepMonthly.Key, setTimezone.Key}
+
+// prunedStates are those retention looks at: a failed row may be half deleted.
+var prunedStates = []store.BackupState{store.BackupSucceeded, store.BackupFailed}
+
+// sweepLocal removes what a server that crashed left half-written in the local destinations.
+func (s *Service) sweepLocal(ctx context.Context) {
+	ds, err := s.st.ListBackupDestinations(ctx)
+	if err != nil {
+		s.log.Warn("unfinished uploads were not looked for", "err", err)
+		return
+	}
+	for _, d := range ds {
+		if d.Kind != KindLocal {
+			continue
+		}
+		dst, _, err := s.OpenDestination(ctx, d.ID)
+		if l, ok := dst.(*localDest); err == nil && ok {
+			err = l.sweep(ctx, setLeftovers.Get(s.cfg, config.Instance))
+		}
+		if err != nil {
+			s.log.Warn("unfinished uploads were not removed", "destination", d.Name, "err", err)
+		}
 	}
 }
 
 // Prune applies the resource's retention to its succeeded backups: records
 // which rules keep each one (tiers) and deletes the rest. Pinned backups and
-// backups an unfinished restore uses are never deleted.
+// backups an unfinished restore uses are never deleted. Base backups follow
+// the continuous archive's own window (core/pitr).
 func (s *Service) Prune(ctx context.Context, envID, resID string) error {
+	err := s.pruneDumps(ctx, envID, resID)
+	if s.pitr != nil {
+		err = errors.Join(err, s.pitr.Prune(ctx, envID, resID))
+	}
+	return err
+}
+
+func (s *Service) pruneDumps(ctx context.Context, envID, resID string) error {
+	var all []*store.Backup
+	var errs []error // one destination that fails does not hold up the others
+	for after := ""; ; {
+		page, err := s.st.ListBackups(ctx, store.BackupFilter{EnvironmentID: envID, ResourceID: resID, States: prunedStates}, store.Page{After: after, Limit: 500})
+		if err != nil {
+			return err
+		}
+		for _, b := range notBase(page.Items) {
+			switch {
+			case b.State == store.BackupSucceeded:
+				all = append(all, b)
+			case removing(b): // also of a resource that is deleted
+				errs = append(errs, s.Delete(ctx, b))
+			}
+		}
+		if page.Next == "" {
+			break
+		}
+		after = page.Next
+	}
+	if len(all) > 0 {
+		errs = append(errs, s.applyRetention(ctx, envID, resID, all))
+	}
+	return errors.Join(errs...)
+}
+
+// applyRetention writes down why each of a resource's succeeded dumps stays, and deletes the rest.
+func (s *Service) applyRetention(ctx context.Context, envID, resID string, all []*store.Backup) error {
 	env, err := s.st.GetEnvironment(ctx, envID)
 	if err != nil {
-		return err
+		return ignoreNotFound(err) // deleted: its backups stay until deleted by hand
 	}
 	stored, err := s.st.GetBackupPolicy(ctx, envID, resID)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -261,53 +353,43 @@ func (s *Service) Prune(ctx context.Context, envID, resID string) error {
 	if r == nil && stored == nil {
 		return nil // resource deleted: its backups stay until deleted by hand
 	}
-	p := s.Effective(env.ProjectID, envID, r, specOf(r).Source.Image, stored, false)
+	set, err := s.SureChain(ctx, env.ProjectID, envID, retentionKeys...)
+	if err != nil {
+		return err
+	}
+	p := s.Effective(set, r, specOf(r).Source.Image, stored, false)
 	ret := Retention(p.Retention)
 	loc, err := Location(p.Timezone)
 	if err != nil {
 		loc = time.Local
 	}
-	var all []*store.Backup
-	for after := ""; ; {
-		page, err := s.st.ListBackups(ctx, store.BackupFilter{EnvironmentID: envID, ResourceID: resID, States: []store.BackupState{store.BackupSucceeded}}, store.Page{After: after, Limit: 500})
-		if err != nil {
-			return err
-		}
-		all = append(all, page.Items...)
-		if page.Next == "" {
-			break
-		}
-		after = page.Next
-	}
-	if len(all) == 0 {
-		return nil
-	}
 	ids := make([]string, len(all))
 	for i, b := range all {
 		ids[i] = b.ID
 	}
-	inUse, err := s.st.ListRestores(ctx, store.RestoreFilter{BackupIDs: ids, States: []string{store.RestorePreparing, store.RestoreRestoring, store.RestoreVerifying, store.RestoreReady, store.RestoreFailed}}, store.Page{Limit: 1000})
+	used, err := OpenRestores(ctx, s.st, ids, openRestoreStates)
 	if err != nil {
 		return err
 	}
-	used := map[string]bool{}
-	for _, x := range inUse.Items {
-		used[x.BackupID] = true
-	}
-	items := make([]RetentionItem, len(all))
-	for i, b := range all {
+	now := time.Now()
+	var items []RetentionItem
+	for _, b := range all {
 		at := b.CreatedAt
 		if b.FinishedAt != nil {
 			at = *b.FinishedAt
 		}
-		items[i] = RetentionItem{ID: b.ID, Time: at, Protected: b.Pinned || used[b.ID]}
+		// One from the future was made while the clock was ahead. It stays, and
+		// counts for nothing: every new backup would look older, and go at once.
+		if !at.After(now) {
+			items = append(items, RetentionItem{ID: b.ID, Time: at, Protected: b.Pinned || used[b.ID]})
+		}
 	}
 	tiers, remove := ApplyRetention(ret, items, loc)
+	var errs []error
 	for _, b := range all {
 		if slices.Contains(remove, b.ID) {
-			if err := s.Delete(ctx, b); err != nil {
-				return err
-			}
+			_, err := s.Expire(ctx, b.ID, openRestoreStates)
+			errs = append(errs, err)
 			continue
 		}
 		t := tiers[b.ID]
@@ -315,34 +397,10 @@ func (s *Service) Prune(ctx context.Context, envID, resID string) error {
 			t = []string{}
 		}
 		if !slices.Equal(t, b.Tiers) { // nil and empty compare equal
-			b.Tiers = t
-			if err := s.st.UpdateBackup(ctx, b); err != nil {
+			if _, err := s.change(ctx, b.ID, func(_ store.Tx, b *store.Backup) error { b.Tiers = t; return nil }); err != nil && !errors.Is(err, store.ErrNotFound) {
 				return err
 			}
 		}
 	}
-	return nil
-}
-
-// Delete removes a backup's object (and manifest) from its destination and
-// then its catalog row. An object already gone is fine.
-func (s *Service) Delete(ctx context.Context, b *store.Backup) error {
-	if b.ObjectKey != "" {
-		dst, _, err := s.OpenDestination(ctx, b.DestinationID)
-		if err != nil && !isNotFound(err) {
-			return err
-		}
-		if dst != nil {
-			for _, k := range []string{b.ObjectKey, b.ObjectKey + ".json"} {
-				if err := dst.Delete(ctx, k); err != nil && !errors.Is(err, ErrObjectNotFound) {
-					return err
-				}
-			}
-		}
-	}
-	if err := s.st.DeleteBackup(ctx, b.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
-		return err
-	}
-	s.logs.Remove(b.ID)
-	return nil
+	return errors.Join(errs...)
 }

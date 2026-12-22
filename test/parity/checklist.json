@@ -1826,6 +1826,16 @@
       "status": "active",
       "issue": "P4 wave 1",
       "go": "TestNodesJoin"
+    },
+    {
+      "id": "backup.pitr",
+      "title": "Point-in-time recovery for Postgres: a switch checks the running database first, the archive covers the present within a minute, a restore to a moment brings back exactly what was committed before it, the copy can be asked before a swap, a moment before the archive is refused with the first one that works, and off removes the replication slot",
+      "row": "Buckets, volumes, backups",
+      "phase": "P4",
+      "area": "backup",
+      "status": "active",
+      "issue": "P4 pitr",
+      "go": "TestBackupPitr"
     }
   ]
 }

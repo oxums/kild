@@ -90,7 +90,7 @@ type Backup struct {
 	EnvironmentID string            `json:"environmentId"`
 	ResourceID    string            `json:"resourceId"`
 	ResourceName  string            `json:"resourceName"`
-	Method        string            `json:"method" enum:"dump,archive,snapshot"`
+	Method        string            `json:"method" enum:"dump,archive,snapshot,base" doc:"base: a Postgres base backup that point-in-time recovery starts from."`
 	Engine        string            `json:"engine" doc:"postgres, mysql, mariadb, redis, mongo; empty for volume archives."`
 	EngineVersion string            `json:"engineVersion,omitempty"`
 	Image         string            `json:"image,omitempty" doc:"The image the source ran; restores use it when the target has none."`
@@ -160,6 +160,9 @@ type Restore struct {
 	ChangesetID         string        `json:"changesetId"`
 	Error               *BackupError  `json:"error"`
 	Resumable           bool          `json:"resumable"`
+	TargetTime          *time.Time    `json:"targetTime,omitempty" doc:"Point-in-time restore: every change committed before this moment is in the copy."`
+	ChainID             string        `json:"chainId,omitempty" doc:"The continuous archive a point-in-time restore reads."`
+	PreviewUntil        *time.Time    `json:"previewUntil,omitempty" doc:"The restored copy runs until then, to look at before swapping. Empty: it is stopped."`
 	// Work is the pipeline's private state (component instances, driver
 	// volume id, workload handle) so a resumed run continues where it stopped.
 	Work      json.RawMessage `json:"-"`

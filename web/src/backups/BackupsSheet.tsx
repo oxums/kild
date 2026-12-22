@@ -23,6 +23,7 @@ import { useBackupsLive } from "./live";
 import { backupable, explainSchedule, isStale, METHOD_LABEL, restoreOpen, restoreTone, stepsOf, STEP_LABEL, subjectOf, testRunning, until, type Subject } from "./logic";
 import * as ops from "./ops";
 import { ProblemCard, StateDot, useNow } from "./parts";
+import { PitrSection } from "./pitr/PitrSection";
 import { PolicyEditor } from "./PolicyEditor";
 import { usePolicy, useRestores, useTimeline } from "./queries";
 import { openRestore, setBackupsUi, type SheetTab } from "./store";
@@ -137,7 +138,12 @@ function Body({ subject, tab, focus, onTab }: { subject: Subject; tab: SheetTab;
           { value: "restores", label: open ? `Restores (${open})` : "Restores" },
         ]}
       />
-      {tab === "timeline" && <Timeline subject={subject} focus={focus} />}
+      {tab === "timeline" && (
+        <>
+          <PitrSection key={subject.resourceId} subject={subject} />
+          <Timeline subject={subject} focus={focus} />
+        </>
+      )}
       {tab === "policy" && <PolicyEditor subject={subject} />}
       {tab === "restores" && <RestoreList subject={subject} />}
     </div>
@@ -150,7 +156,8 @@ function Health({ subject }: { subject: Subject }) {
   const t = useTimeline(subject.envId, subject.resourceId).data;
   const staleMs = useSetting("ui.backups.stale_after");
   const now = useNow();
-  const items = t?.pages.flatMap((x) => x.items) ?? [];
+  // Base backups belong to point-in-time recovery, which counts them itself: alone they are no backup to go back to.
+  const items = t?.pages.flatMap((x) => x.items).filter((b) => b.method !== "base") ?? [];
   const good = items.find((b) => b.state === "succeeded");
   const test = items.find((b) => b.restoreTest && !testRunning(b.restoreTest))?.restoreTest;
   const stored = items.reduce((n, b) => n + (b.state === "succeeded" ? b.storedBytes : 0), 0);

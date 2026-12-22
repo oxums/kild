@@ -9,6 +9,7 @@ import (
 
 	"github.com/robfig/cron/v3"
 
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 )
@@ -66,9 +67,9 @@ func NextRun(expr, tz string, t time.Time) (time.Time, error) {
 }
 
 // Effective computes a resource's policy from its stored one (may be nil)
-// or the defaults for its kind. snapshots: whether its volume driver takes them.
-func (s *Service) Effective(projectID, envID string, r *domain.Resource, image string, stored *store.BackupPolicy, snapshots bool) Policy {
-	c := chain(projectID, envID)
+// or the defaults for its kind. c is its environment's settings chain (Chain).
+// snapshots: whether its volume driver takes them.
+func (s *Service) Effective(c config.Chain, r *domain.Resource, image string, stored *store.BackupPolicy, snapshots bool) Policy {
 	eng, _ := Detect(r, image)
 	var p Policy
 	if stored != nil {
@@ -124,6 +125,18 @@ func (s *Service) Effective(projectID, envID string, r *domain.Resource, image s
 // PolicyFor returns one resource's effective policy (env, head, serving,
 // stored policy: four reads).
 func (s *Service) PolicyFor(ctx context.Context, envID, resID string) (Policy, error) {
+	return s.policyFor(ctx, envID, resID, s.Chain)
+}
+
+// SurePolicyFor is PolicyFor for saving what it says: it fails when the
+// retention defaults can't be read, which could be shorter than those in use.
+func (s *Service) SurePolicyFor(ctx context.Context, envID, resID string) (Policy, error) {
+	return s.policyFor(ctx, envID, resID, func(ctx context.Context, projectID, envID string) (config.Chain, error) {
+		return s.SureChain(ctx, projectID, envID, retentionKeys...)
+	})
+}
+
+func (s *Service) policyFor(ctx context.Context, envID, resID string, chain func(ctx context.Context, projectID, envID string) (config.Chain, error)) (Policy, error) {
 	t, err := s.resolve(ctx, envID, resID)
 	if err != nil {
 		return Policy{}, err
@@ -135,7 +148,11 @@ func (s *Service) PolicyFor(ctx context.Context, envID, resID string) (Policy, e
 	if errors.Is(err, store.ErrNotFound) {
 		stored = nil
 	}
-	return s.Effective(t.env.ProjectID, envID, t.res, t.image, stored, s.snapshotsFor(ctx, t)), nil
+	c, err := chain(ctx, t.env.ProjectID, envID)
+	if err != nil {
+		return Policy{}, err
+	}
+	return s.Effective(c, t.res, t.image, stored, s.snapshotsFor(ctx, t)), nil
 }
 
 // ResourcePolicy is one resource of an environment with its policy.
@@ -175,6 +192,10 @@ func (s *Service) PoliciesFor(ctx context.Context, envID string) ([]ResourcePoli
 	if head.Document == nil {
 		return out, nil
 	}
+	c, err := s.Chain(ctx, env.ProjectID, envID)
+	if err != nil {
+		return nil, err
+	}
 	for _, id := range sortedIDs(head.Document) {
 		r := head.Document.Resources[id]
 		image := specOf(r).Source.Image
@@ -191,7 +212,7 @@ func (s *Service) PoliciesFor(ctx context.Context, envID string) ([]ResourcePoli
 		// each); auto on a volume shows archive until a backup runs on a
 		// snapshot driver. Upgrade when drivers report capabilities cheaply.
 		out = append(out, ResourcePolicy{ResourceID: id, ResourceName: r.Name, Kind: string(r.Kind),
-			Policy: s.Effective(env.ProjectID, envID, r, image, byRes[id], false)})
+			Policy: s.Effective(c, r, image, byRes[id], false)})
 	}
 	return out, nil
 }

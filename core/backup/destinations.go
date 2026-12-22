@@ -186,7 +186,7 @@ func (s *Service) TestDestination(ctx context.Context, d *store.BackupDestinatio
 	}
 	probe := make([]byte, 64<<10)
 	_, _ = rand.Read(probe)
-	key := ".kild-probe/" + domain.NewID("probe") + ".bin"
+	key := probeDir + "/" + domain.NewID("probe") + ".bin"
 	if !step("Write", func(ctx context.Context) error { return dst.Put(ctx, key, bytes.NewReader(probe), int64(len(probe))) }) {
 		return res
 	}
@@ -213,7 +213,7 @@ func (s *Service) TestDestination(ctx context.Context, d *store.BackupDestinatio
 		return err
 	})
 	step("List", func(ctx context.Context) error {
-		objs, err := dst.List(ctx, ".kild-probe/")
+		objs, err := dst.List(ctx, probeDir+"/")
 		if err != nil {
 			return err
 		}
@@ -238,6 +238,9 @@ func (s *Service) TestDestination(ctx context.Context, d *store.BackupDestinatio
 	})
 	return res
 }
+
+// probeDir is where testing a destination writes.
+const probeDir = ".kild-probe"
 
 // validateName checks a destination name.
 func validateName(name string) error {

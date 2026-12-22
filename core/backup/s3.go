@@ -316,10 +316,12 @@ func (d *s3Dest) List(ctx context.Context, prefix string) ([]ObjectInfo, error) 
 		for _, c := range res.Contents {
 			out = append(out, ObjectInfo{Key: strings.TrimPrefix(c.Key, d.prefix), Size: c.Size, ModTime: c.LastModified})
 		}
-		if !res.IsTruncated || res.NextContinuationToken == "" {
+		if !res.IsTruncated {
 			break
 		}
-		token = res.NextContinuationToken
+		if token = res.NextContinuationToken; token == "" {
+			return nil, halfList("The S3 server")
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out, nil

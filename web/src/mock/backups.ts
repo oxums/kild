@@ -344,6 +344,7 @@ export function createMockBackups(server: MockServer): BackupsApi {
       const step = r.steps[i];
       if (!step) {
         r.state = "ready";
+        if (r.targetTime) r.previewUntil = iso(Date.now() + H); // the copy stays up (pitr.preview.ttl)
         return putR(r);
       }
       if (step.state === "skipped" || step.state === "done") return tick(i + 1);
@@ -561,17 +562,25 @@ export function createMockBackups(server: MockServer): BackupsApi {
     restore: (id) => call(() => st().restores.find((r) => r.id === id) ?? (() => { throw fail(404, "Restore not found", `No restore ${id}.`, "Start a new one."); })()),
     createRestore: (input) =>
       call(() => {
-        const b = backupOf(input.backupId);
+        // To a moment (src/backups/pitr/mock.ts): the server picks the base backup, and the archive holds the current data already.
+        const at = input.targetTime;
+        if (at && Date.parse(at) > Date.now()) throw fail(422, "That moment is in the future", `You asked for ${at} and it is ${iso(Date.now())} now.`, "Pick a moment in the past.", "target_in_future");
+        if (at && (input.backupId || !input.sourceEnvironmentId || !input.sourceResourceId)) throw new ApiError(422, "Say either which backup or which moment", "With targetTime send sourceEnvironmentId and sourceResourceId and no backupId: Kild picks the base backup itself.", "bad_restore");
+        const b = at
+          ? { id: "bkp_base1", environmentId: input.sourceEnvironmentId!, resourceId: input.sourceResourceId!, resourceName: resource(input.sourceResourceId!).r.name, method: "base" as const, engine: "postgres", state: "succeeded" as const, createdAt: at }
+          : backupOf(input.backupId ?? "");
         if (b.state !== "succeeded") throw fail(409, "That backup can't be restored", `It ${b.state === "failed" ? "failed" : "hasn't finished"}, so it holds no complete data.`, "Pick a backup with a green dot.", "backup_unusable");
-        const { envId, r: target } = resource(input.targetResourceId);
-        if (envId !== input.targetEnvironmentId) throw fail(422, "Wrong environment", `${target.name} isn't in that environment.`, "Pick the target again.");
+        const { envId, r: target } = resource(input.targetResourceId ?? b.resourceId);
+        if (envId !== (input.targetEnvironmentId ?? b.environmentId)) throw fail(422, "Wrong environment", `${target.name} isn't in that environment.`, "Pick the target again.");
         const mismatch = targetMismatch(b, target);
         if (mismatch) throw fail(422, "That target doesn't fit this backup", mismatch, "", "target_mismatch");
         if (st().restores.some((x) => x.targetResourceId === target.id && (x.state === "preparing" || x.state === "restoring" || x.state === "verifying" || x.state === "ready")))
           throw fail(409, `${target.name} already has a restore in progress`, "One restore at a time per target.", "Finish it (Swap in) or abort it from its badge first.", "restore_running");
         const steps: RestoreStep[] = ["check", "pre_restore_backup", "volume", "workload", "restore", "verify", "cleanup"].map((name) => ({ name, state: "pending", startedAt: null, finishedAt: null, message: "" }));
         const now = iso(Date.now());
-        const pre = newBackup(envId, target, "pre_restore", `Before restoring ${b.resourceName} from ${b.createdAt.slice(0, 10)}`);
+        const held = at && target.id === b.resourceId;
+        if (held) Object.assign(steps[1]!, { state: "skipped", message: "Not needed: the continuous archive holds the current data" });
+        const pre = held ? null : newBackup(envId, target, "pre_restore", `Before restoring ${b.resourceName} from ${b.createdAt.slice(0, 10)}`);
         const r: Restore = {
           id: server.newId("rst"),
           purpose: "restore",
@@ -584,7 +593,9 @@ export function createMockBackups(server: MockServer): BackupsApi {
           state: "preparing",
           steps,
           stagedVolumeId: server.newId("vol"),
-          preRestoreBackupId: pre.id,
+          preRestoreBackupId: pre?.id ?? "",
+          targetTime: at,
+          chainId: input.chainId,
           changesetId: "",
           error: null,
           resumable: true,
@@ -602,7 +613,7 @@ export function createMockBackups(server: MockServer): BackupsApi {
         if (!r) throw fail(404, "Restore not found", `No restore ${id}.`, "Start a new one.");
         if (confirm !== r.targetResourceName) throw confirmRequired(`Swapping the data of ${r.targetResourceName}`, `{"confirm": "${r.targetResourceName}"}`);
         if (r.state !== "ready") throw fail(409, "Not ready to swap", `The restore is ${r.state}.`, r.state === "failed" ? "Resume it or abort it." : "Wait for the Ready step.", "restore_not_ready");
-        const b = backupOf(r.backupId);
+        const from = r.targetTime ? iso(Date.parse(r.targetTime)) : backupOf(r.backupId).createdAt;
         server.mutateEnv(r.targetEnvironmentId, () =>
           server.stage(r.targetEnvironmentId, {
             resourceId: r.targetResourceId,
@@ -610,12 +621,13 @@ export function createMockBackups(server: MockServer): BackupsApi {
             op: "update",
             path: "data",
             before: { volume: "current" },
-            after: { volume: r.stagedVolumeId, backup: b.id },
-            summary: `Restore ${r.targetResourceName} from the backup of ${b.createdAt.slice(0, 16).replace("T", " ")}`,
+            after: { volume: r.stagedVolumeId, backup: r.backupId },
+            summary: r.targetTime ? `Restore ${r.targetResourceName} to ${from.slice(0, 19).replace("T", " ")} UTC` : `Restore ${r.targetResourceName} from the backup of ${from.slice(0, 16).replace("T", " ")}`,
           }),
         );
         r.state = "swapped";
         r.resumable = false;
+        delete r.previewUntil;
         r.changesetId = server.state.changesets[r.targetEnvironmentId]?.id ?? "";
         putR(r);
         return { restore: r, changesetId: r.changesetId };
@@ -639,6 +651,7 @@ export function createMockBackups(server: MockServer): BackupsApi {
         if (r.state === "swapped") throw fail(409, "Already swapped in", "The change is staged in the changeset bar.", "Discard it there instead (Review › Discard).");
         r.state = "aborted";
         r.resumable = false;
+        delete r.previewUntil;
         for (const s of r.steps ?? []) if (s.state === "running" || s.state === "pending") s.state = "skipped";
         putR(r);
         return r;

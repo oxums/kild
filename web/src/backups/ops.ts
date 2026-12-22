@@ -145,10 +145,11 @@ export async function resumeRestore(r: Restore) {
 }
 
 export async function abortRestore(r: Restore): Promise<boolean> {
+  const looking = !!r.targetTime && r.state === "ready"; // a copy to look at: nothing is running any more
   const ok = await confirm({
-    title: `Abort the restore into ${r.targetResourceName}?`,
+    title: looking ? "Discard the restored copy?" : `Abort the restore into ${r.targetResourceName}?`,
     body: `The staged copy is thrown away. ${r.targetResourceName} keeps its current data${r.preRestoreBackupId ? ", and the backup taken before the restore stays in its list" : ""}.`,
-    confirmLabel: "Abort restore",
+    confirmLabel: looking ? "Discard copy" : "Abort restore",
     danger: true,
   });
   if (!ok) return false;
@@ -156,7 +157,7 @@ export async function abortRestore(r: Restore): Promise<boolean> {
     putRestore(queryClient, await backups.abortRestore(r.id));
     return true;
   } catch (err) {
-    toastProblem(err, "Couldn't abort the restore");
+    toastProblem(err, looking ? "Couldn't discard the copy" : "Couldn't abort the restore");
     return false;
   }
 }

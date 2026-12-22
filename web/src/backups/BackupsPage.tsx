@@ -488,7 +488,7 @@ function Failures() {
             {i > 0 && <Divider />}
             <button
               type="button"
-              onClick={() => openBackups(b.environmentId, { envId: b.environmentId, resourceId: b.resourceId, name: b.resourceName, kind: b.method === "dump" ? "database" : "volume", engine: b.engine }, "timeline", b.id)}
+              onClick={() => openBackups(b.environmentId, { envId: b.environmentId, resourceId: b.resourceId, name: b.resourceName, kind: b.method === "dump" || b.method === "base" ? "database" : "volume", engine: b.engine }, "timeline", b.id)}
               className={cn(rowCls, "w-full items-start text-left hover:bg-tint/[0.02]")}
             >
               <StateDot tone="crashed" className="mt-1.5" />

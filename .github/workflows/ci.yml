@@ -35,7 +35,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 35 # with an empty build cache the race tests alone take 15
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5

@@ -187,7 +187,10 @@ func testLive(t *testing.T, image string) {
 	if code := cli(t, "inspect", "-f", "{{.State.ExitCode}}", name); code != "0" || stopped.Sub(began) > 30*time.Second {
 		t.Fatalf("stopping took %s and ended with exit code %s", stopped.Sub(began), code)
 	}
-	r.eventually("stopped", func() bool { return r.status().State == StateStopped })
+	r.eventually("stopped, and the last piece is in the archive", func() bool {
+		_, ok := r.m.Covers(r.ctx, r.env.ID, r.db)
+		return ok && r.status().State == StateStopped
+	})
 	covered = *r.status().CoveredAt
 	cli(t, "start", name)
 	r.protected()

@@ -312,6 +312,11 @@ func TestStreamSentAgain(t *testing.T) {
 	if _, body := s.do("POST", "/", strings.NewReader(big)); body != big {
 		t.Fatalf("%d bytes back", len(body))
 	}
+	// A call on a connection that breaks at that moment is not sent again, as
+	// the function may have run: here the connection is known to be gone.
+	s.invocations(1)
+	old, _ := s.s.streams.Load("f/test")
+	old.(*fnstream.Client).Close()
 	s.start() // the old one is closed: nothing listens there
 	if res, body := s.do("POST", "/", strings.NewReader(small)); body != small || s.ran.Load() != 2 {
 		t.Errorf("after a restart: %d, %d bytes back, ran %d times", res.StatusCode, len(body), s.ran.Load())

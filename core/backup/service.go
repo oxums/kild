@@ -112,8 +112,8 @@ func New(o Options) *Service {
 	s := &Service{st: o.Store, cfg: o.Config, jobs: o.Jobs, comps: o.Components, o: o, log: o.Logger.With("area", "backup"),
 		sem: make(chan struct{}, setConcurrency.Get(o.Config, config.Instance))}
 	s.logs = newRunLogs(o.DataDir, func() int { return setLogLines.Get(s.cfg, config.Instance) })
-	DefaultS3PartSize = int64(setS3PartSize.Get(o.Config, config.Instance))
-	DefaultS3MaxParallel = setS3Parallel.Get(o.Config, config.Instance)
+	defaultS3PartSize.Store(int64(setS3PartSize.Get(o.Config, config.Instance)))
+	defaultS3MaxParallel.Store(int64(setS3Parallel.Get(o.Config, config.Instance)))
 	if o.Jobs != nil {
 		o.Jobs.Handle(JobRun, s.runJob)
 		o.Jobs.Handle(JobTick, s.tickJob)

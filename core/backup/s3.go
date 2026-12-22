@@ -15,6 +15,7 @@ package backup
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -35,6 +36,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -42,12 +44,11 @@ import (
 // Defaults for S3 destinations. The server overrides them from its settings
 // at startup; a destination's JSON config overrides them per destination.
 var (
-	// DefaultS3PartSize is the multipart part size, and the largest object
+	// defaultS3PartSize is the multipart part size, and the largest object
 	// sent in a single PUT. S3 needs at least 5 MiB (except the last part).
-	DefaultS3PartSize int64 = 16 << 20
-	// DefaultS3MaxParallel bounds parts uploaded at once (and so the part
+	// defaultS3MaxParallel bounds parts uploaded at once (and so the part
 	// buffers held in memory: MaxParallel × PartSize).
-	DefaultS3MaxParallel = 4
+	defaultS3PartSize, defaultS3MaxParallel atomic.Int64
 	// DefaultS3RequestTimeout is how long to wait for the server's response
 	// headers on one request (bodies may stream for longer).
 	DefaultS3RequestTimeout = 60 * time.Second
@@ -149,7 +150,7 @@ func openS3(_ context.Context, _ OpenEnv, raw json.RawMessage) (Destination, err
 	d := &s3Dest{
 		endpoint: u, region: c.Region, bucket: c.Bucket, prefix: prefix,
 		accessKey: c.AccessKeyID, secret: c.SecretAccessKey, token: c.SessionToken,
-		partSize: DefaultS3PartSize, maxParallel: DefaultS3MaxParallel,
+		partSize: cmp.Or(defaultS3PartSize.Load(), 16<<20), maxParallel: int(cmp.Or(defaultS3MaxParallel.Load(), 4)),
 		retries: DefaultS3Retries, retryBase: DefaultS3RetryBase, now: time.Now,
 	}
 	if c.PartSizeBytes > 0 {

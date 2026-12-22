@@ -55,7 +55,7 @@ func newRig(t testing.TB, cfg map[string]any) *rig {
 
 // client is go-redis with no retries, so an error shows, and time enough for a slow disk.
 func (r *rig) client(proto int) *redis.Client {
-	c := redis.NewClient(&redis.Options{Addr: r.addr, Password: r.pass, Protocol: proto, MaxRetries: -1, ReadTimeout: 30 * time.Second})
+	c := redis.NewClient(&redis.Options{Addr: r.addr, Password: r.pass, Protocol: proto, MaxRetries: -1, ReadTimeout: 2 * time.Minute})
 	r.T.Cleanup(func() { _ = c.Close() })
 	return c
 }

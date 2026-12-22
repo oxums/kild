@@ -61,10 +61,13 @@ func (unsupported) meshPeers(context.Context, string) (map[string]wgPeer, error)
 	return nil, errNotLinux
 }
 func (unsupported) meshEndpoint(context.Context, string, string, string) error { return errNotLinux }
-func (unsupported) setMTU(context.Context, string, int) error                  { return errNotLinux }
-func (unsupported) linkMTU(context.Context, netip.Addr) int                    { return 0 }
-func (unsupported) meshArrivals(context.Context, string) map[netip.Addr]bool   { return nil }
-func (unsupported) meshRefused(context.Context, string) (uint64, bool)         { return 0, true }
+func (unsupported) meshRestart(context.Context, string, uint32, *networkv1.MeshPeer, string) error {
+	return errNotLinux
+}
+func (unsupported) setMTU(context.Context, string, int) error                { return errNotLinux }
+func (unsupported) linkMTU(context.Context, netip.Addr) int                  { return 0 }
+func (unsupported) meshArrivals(context.Context, string) map[netip.Addr]bool { return nil }
+func (unsupported) meshRefused(context.Context, string) (uint64, bool)       { return 0, true }
 func (unsupported) ping(context.Context, netip.Addr, []netip.Addr, time.Duration) map[netip.Addr]time.Duration {
 	return nil
 }

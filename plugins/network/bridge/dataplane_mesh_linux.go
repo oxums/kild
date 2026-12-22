@@ -121,10 +121,7 @@ func (l *linux) meshSetPeers(ctx context.Context, s meshSpec) error {
 		h, known := have[p.PublicKey]
 		allowed := slices.Clone(p.Allowed)
 		slices.Sort(allowed)
-		keep := strconv.Itoa(int(s.Keepalive))
-		if s.Keepalive == 0 {
-			keep = "off"
-		}
+		keep := keepaliveArg(s.Keepalive)
 		endpoint := h.Endpoint == "" && len(p.Endpoints) > 0
 		if known && !endpoint && h.Keepalive == keep && slices.Equal(h.Allowed, allowed) {
 			continue
@@ -234,6 +231,20 @@ func (l *linux) meshPeers(ctx context.Context, dev string) (map[string]wgPeer, e
 		return nil, err
 	}
 	return parseMeshDump(out), nil
+}
+
+func keepaliveArg(seconds uint32) string {
+	if seconds == 0 {
+		return "off"
+	}
+	return strconv.Itoa(int(seconds))
+}
+
+// meshRestart is one command, so the peer's ranges are never without it for longer than the kernel needs.
+func (l *linux) meshRestart(ctx context.Context, dev string, keepalive uint32, p *networkv1.MeshPeer, endpoint string) error {
+	_, err := l.run(ctx, "", "wg", "set", dev, "peer", p.PublicKey, "remove",
+		"peer", p.PublicKey, "endpoint", endpoint, "persistent-keepalive", keepaliveArg(keepalive), "allowed-ips", strings.Join(p.Allowed, ","))
+	return err
 }
 
 func (l *linux) meshEndpoint(ctx context.Context, dev, key, endpoint string) error {

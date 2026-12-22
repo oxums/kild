@@ -54,6 +54,8 @@ type dataplane interface {
 	// meshPeers reads the peers by public key.
 	meshPeers(ctx context.Context, dev string) (map[string]wgPeer, error)
 	meshEndpoint(ctx context.Context, dev, key, endpoint string) error
+	// meshRestart makes the kernel forget what it had with a peer and start a handshake now.
+	meshRestart(ctx context.Context, dev string, keepalive uint32, p *networkv1.MeshPeer, endpoint string) error
 	setMTU(ctx context.Context, dev string, mtu int) error
 	// linkMTU is the size of the interface packets for addr leave by; 0: not known.
 	linkMTU(ctx context.Context, addr netip.Addr) int

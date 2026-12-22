@@ -252,11 +252,12 @@ func (b *bench) start(o Origin) *CodingTask {
 func (b *bench) settled(id string) *CodingTask {
 	b.t.Helper()
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		busy := b.AtWork(id) // asked first: what is read after its end is the end
 		t, _, err := b.Get(b.ctx, id)
 		if err != nil {
 			b.t.Fatal(err)
 		}
-		if (Terminal(t.State) || t.State == StateHeld) && !b.AtWork(id) {
+		if (Terminal(t.State) || t.State == StateHeld) && !busy {
 			return t
 		}
 		if time.Now().After(deadline) {
@@ -500,6 +501,31 @@ func TestCancelWhileReleasing(t *testing.T) {
 				t.Errorf("%s, sandbox %q, hold %v", got.State, got.SandboxID, got.Hold)
 			}
 		})
+	}
+}
+
+// A cancel that was asked while the release still held the task's lock stops that release: no pull request opens afterwards.
+func TestCancelBehindRelease(t *testing.T) {
+	b := newBench(t, write(".github/workflows/ci.yml", "on: push\n"), aifake.Turn{Text: "Done."})
+	b.set("coding.sandbox.after", "delete")
+	task := b.start(Origin{})
+	for range cap(b.slots) { // the release gets no further than the queue
+		b.slots <- struct{}{}
+	}
+	unlock := b.flip(task.ID)
+	var wg sync.WaitGroup
+	wg.Go(func() { _, _ = b.Release(b.ctx, b.env, task.ID, task.Hold.Digest) })
+	for !b.AtWork(task.ID) {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond) // it waits for the lock, and the cancel behind it
+	wg.Go(func() { _, _ = b.Cancel(b.ctx, task.ID) })
+	time.Sleep(50 * time.Millisecond)
+	unlock()
+	wg.Wait()
+	got := b.settled(task.ID)
+	if got.State != StateCancelled || got.SandboxID != "" || len(b.forge.opened()) != 0 {
+		t.Errorf("%s, sandbox %q, %d pull requests", got.State, got.SandboxID, len(b.forge.opened()))
 	}
 }
 

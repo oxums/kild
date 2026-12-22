@@ -520,15 +520,22 @@ func (s *Service) flip(id string) (unlock func()) {
 	return mu.Unlock
 }
 
-// Cancel stops a task; its sandbox stays as coding.sandbox.after says.
-func (s *Service) Cancel(ctx context.Context, id string) (*CodingTask, error) {
+// halt tells whoever works on a task to stop, and reports whether anybody did.
+func (s *Service) halt(id string) bool {
 	s.mu.Lock()
 	cancel := s.running[id]
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
+	return cancel != nil
+}
+
+// Cancel stops a task; its sandbox stays as coding.sandbox.after says.
+func (s *Service) Cancel(ctx context.Context, id string) (*CodingTask, error) {
+	s.halt(id)
 	defer s.flip(id)()
+	atWork := s.halt(id) // again: a Release that held the lock until now has put it to work since
 	r, err := s.load(ctx, id)
 	if err != nil {
 		return nil, err
@@ -537,7 +544,7 @@ func (s *Service) Cancel(ctx context.Context, id string) (*CodingTask, error) {
 		now := time.Now().UTC()
 		waits := r.State == StateHeld // nobody works on it, also when a Release is about to ask for it
 		r.State, r.Message, r.FinishedAt, r.Hold = StateCancelled, "Cancelled.", &now, nil
-		if cancel == nil || waits { // while it works, its own end does this (finish)
+		if !atWork || waits { // while it works, its own end does this (finish)
 			s.after(ctx, r)
 		}
 		if err := s.save(ctx, r); err != nil {
@@ -685,7 +692,7 @@ func (s *Service) after(ctx context.Context, r *record) {
 	}
 	switch SetAfter.Get(s.Config, Env{ID: r.EnvironmentID, ProjectID: r.ProjectID, WorkspaceID: r.WorkspaceID}.chain()) {
 	case "delete":
-		if err := s.Sandboxes.Delete(ctx, r.SandboxID); err == nil {
+		if err := s.Sandboxes.Delete(ctx, r.SandboxID); err == nil || errors.Is(err, store.ErrNotFound) {
 			r.SandboxID = ""
 		}
 	case "pause":

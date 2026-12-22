@@ -76,6 +76,8 @@ type meshPeer struct {
 	next      int       // the endpoint to try next
 	tries     int       // since it was last heard
 	tried     time.Time // when the last one was set
+	triedRx   uint64    // what had arrived by then
+	restarted bool      // the last try was a new start (lookAtPeers)
 }
 
 // meshSpec is the interface as the host sees it.
@@ -525,6 +527,14 @@ func (n *network) watchMesh() {
 // lookAtPeers reads the peers' state, measures them, and gives a silent one its
 // next address. A peer that is heard is never touched: the kernel follows it
 // wherever it moves. now lists peers to try and measure at once.
+//
+// Two machines that start a handshake at the same moment each drop the other's
+// answer, and try again 5 seconds and up to a third of one later. The kernel's
+// timers are coarser than that third (steps of a quarter to half a second), so
+// both can meet again and again. When a silent peer's own attempts keep getting
+// here, the one with the smaller key therefore starts over at a moment of its
+// own. (Attempts also get here when only our answers are lost; that costs nothing.)
+// Sources: drivers/net/wireguard/{timers,noise}.c, kernel/time/timer.c.
 func (n *network) lookAtPeers(ctx context.Context, probe []string) {
 	m := &n.mesh
 	m.round.Lock()
@@ -565,6 +575,7 @@ func (n *network) lookAtPeers(ctx context.Context, probe []string) {
 	m.look(got, now, false)
 	type try struct{ key, endpoint string }
 	var tries []try
+	own := mesh.PublicKey(m.key)
 	targets := map[netip.Addr]string{}
 	moved := false
 	for _, p := range m.req.Peers {
@@ -582,9 +593,17 @@ func (n *network) lookAtPeers(ctx context.Context, probe []string) {
 			wait := time.Duration(max(1, m.req.EndpointTrySeconds)) * time.Second
 			wait *= time.Duration(1 + min(l.tries/len(p.Endpoints), 5)) // slower once every address was tried
 			if asked || now.Sub(l.tried) >= wait {
-				e := p.Endpoints[l.next%len(p.Endpoints)]
-				l.next, l.tries, l.tried = l.next+1, l.tries+1, now
-				tries = append(tries, try{p.PublicKey, e})
+				l.restarted = !l.restarted && l.tries > 0 && l.rx > l.triedRx && l.endpoint != "" && own < p.PublicKey
+				if l.tries, l.tried, l.triedRx = l.tries+1, now, l.rx; l.restarted {
+					l.triedRx = 0 // the kernel counts from the start too
+					// Under the lock: a peer that is taken off the list meanwhile must not come back.
+					if err := n.dp.meshRestart(ctx, n.meshDev(), m.req.KeepaliveSeconds, p, l.endpoint); err != nil {
+						n.env.Logger.Debug("starting over with a peer", "node", p.NodeId, "err", err)
+					}
+				} else {
+					tries = append(tries, try{p.PublicKey, p.Endpoints[l.next%len(p.Endpoints)]})
+					l.next++
+				}
 			}
 		}
 		if a, err := netip.ParseAddr(p.Address); err == nil && (len(probe) == 0 || asked) && m.carrier(p.NodeId) != nil {
@@ -598,7 +617,7 @@ func (n *network) lookAtPeers(ctx context.Context, probe []string) {
 			}
 		}
 	}
-	own := netip.MustParsePrefix(m.req.Address).Addr()
+	from := netip.MustParsePrefix(m.req.Address).Addr()
 	wait := time.Duration(max(1, m.req.CheckSeconds)) * time.Second
 	n.mu.Unlock()
 
@@ -607,7 +626,7 @@ func (n *network) lookAtPeers(ctx context.Context, probe []string) {
 			n.env.Logger.Debug("trying a peer's address", "endpoint", t.endpoint, "err", err)
 		}
 	}
-	rtts := n.dp.ping(ctx, own, slices.Collect(maps.Keys(targets)), min(wait, 2*time.Second))
+	rtts := n.dp.ping(ctx, from, slices.Collect(maps.Keys(targets)), min(wait, 2*time.Second))
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	now = time.Now()

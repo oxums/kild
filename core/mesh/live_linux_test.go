@@ -377,6 +377,7 @@ func TestLargeResponseOverMesh(t *testing.T) {
 		}
 		return "none"
 	}
+	k.until("nd_1 has a session with the server", 40*time.Second, func() bool { s := session(); return s != "none" && s != "0" })
 	before := session()
 
 	// Killed half way through, the component comes back and nobody notices.

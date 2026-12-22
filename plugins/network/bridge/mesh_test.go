@@ -14,6 +14,7 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	"github.com/lu2000luk/kild/plugins/network/internal/mesh"
 )
 
 // memMesh is the in-memory host's side of the network between nodes. The
@@ -26,6 +27,7 @@ type memMesh struct {
 	taken    map[uint32]bool   // UDP ports another program holds
 	peers    map[string]wgPeer // by key, what the kernel would say
 	tried    []string          // endpoints set while a peer was silent
+	again    []string          // node ids of peers that were started over
 	arrived  map[netip.Addr]bool
 	rtt      map[netip.Addr]time.Duration
 	narrow   int   // the MTU of the link below
@@ -81,6 +83,13 @@ func (m *memDP) meshEndpoint(_ context.Context, _, key, endpoint string) error {
 	p.Endpoint = endpoint
 	m.peers[key] = p
 	m.tried = append(m.tried, endpoint)
+	return nil
+}
+func (m *memDP) meshRestart(_ context.Context, _ string, _ uint32, p *networkv1.MeshPeer, endpoint string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.peers[p.PublicKey] = wgPeer{Endpoint: endpoint, Allowed: p.Allowed}
+	m.again = append(m.again, p.NodeId)
 	return nil
 }
 func (m *memDP) setMTU(_ context.Context, _ string, mtu int) error {
@@ -374,6 +383,54 @@ func TestPortTaken(t *testing.T) {
 	r.ListenPort = 40000
 	if st := setMesh(t, n, r); st.ListenPort != 40000 {
 		t.Errorf("a new setting is not taken: %v", st)
+	}
+}
+
+// Both ends start at the same moment, again and again: each other's attempts
+// arrive and no session comes of it. The end with the smaller key starts over,
+// at the address the attempts come from, and only that end.
+func TestHandshakesThatMeet(t *testing.T) {
+	mem := newMem()
+	n := testNet(t, mem, nil)
+	low, high := meshPeerOf("low", 0xfb, "10.89.255.1"), meshPeerOf("high", 0xcf, "10.89.255.3") // "+/v7…" and "z8/P…"
+	setMesh(t, n, meshReq(1, []*networkv1.MeshPeer{low, high}))
+	attempts := func() { // both peers' packets arrive
+		mem.mu.Lock()
+		defer mem.mu.Unlock()
+		for _, p := range []*networkv1.MeshPeer{low, high} {
+			w := mem.peers[p.PublicKey]
+			w.Rx, w.Endpoint = w.Rx+148, "198.51.100.9:40001"
+			mem.peers[p.PublicKey] = w
+		}
+	}
+	round := func() { n.lookAtPeers(context.Background(), []string{"low", "high"}) }
+	round()
+	if len(mem.again) != 0 {
+		t.Fatalf("started over before anything arrived: %v", mem.again)
+	}
+	attempts()
+	round()
+	n.mu.Lock()
+	own := mesh.PublicKey(n.mesh.key)
+	n.mu.Unlock()
+	var want []string
+	for _, p := range []*networkv1.MeshPeer{low, high} {
+		if own < p.PublicKey {
+			want = append(want, p.NodeId)
+		}
+	}
+	if !slices.Equal(mem.again, want) {
+		t.Fatalf("started over %v, want %v", mem.again, want)
+	}
+	for _, id := range want {
+		if w := mem.peers[map[string]*networkv1.MeshPeer{"low": low, "high": high}[id].PublicKey]; w.Endpoint != "198.51.100.9:40001" || w.Rx != 0 {
+			t.Errorf("%s started over as %+v", id, w)
+		}
+	}
+	attempts()
+	round() // the other addresses keep their turn
+	if !slices.Equal(mem.again, want) {
+		t.Errorf("started over twice in a row: %v", mem.again)
 	}
 }
 

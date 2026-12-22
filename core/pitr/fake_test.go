@@ -64,12 +64,13 @@ type fakePG struct {
 	stopping bool // a clean shutdown: says goodbye to its replicas
 	refuse   func(params map[string]string) *pgproto3.ErrorResponse
 	statuses []fakeStatus
-	kills    int    // connections ended by pg_terminate_backend
-	flushed  LSN    // the log on disk; 0 = all of it. Later commits were acknowledged with synchronous_commit = off
-	rude     bool   // Postgres 19 with wal_sender_shutdown_timeout: says goodbye before everything was sent
-	deaf     bool   // its postgresql.conf has an error: a reload changes nothing
-	silent   bool   // takes connections and never answers
-	based    func() // runs once, when a base backup has everything and did not end yet
+	kills    int           // connections ended by pg_terminate_backend
+	flushed  LSN           // the log on disk; 0 = all of it. Later commits were acknowledged with synchronous_commit = off
+	rude     bool          // Postgres 19 with wal_sender_shutdown_timeout: says goodbye before everything was sent
+	linger   time.Duration // a stop ends the SQL connections first, and the rest of the log follows after this
+	deaf     bool          // its postgresql.conf has an error: a reload changes nothing
+	silent   bool          // takes connections and never answers
+	based    func()        // runs once, when a base backup has everything and did not end yet
 }
 
 type fakeCommit struct {
@@ -163,7 +164,23 @@ func (p *fakePG) crash() {
 }
 
 func (p *fakePG) stop() {
-	p.with(func() { p.stopped, p.stopping = true, true })
+	p.with(func() {
+		p.stopped = true
+		p.stopping = p.linger == 0
+		if p.linger == 0 {
+			return
+		}
+		time.AfterFunc(p.linger, func() { p.with(func() { p.stopping = true }) })
+		for c := range p.conns {
+			mine := false
+			for _, s := range p.slots {
+				mine = mine || s.conn == c
+			}
+			if !mine {
+				_ = c.Close()
+			}
+		}
+	})
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		n := 0
 		p.with(func() {
@@ -178,7 +195,7 @@ func (p *fakePG) stop() {
 	p.crash()
 }
 
-func (p *fakePG) start() { p.with(func() { p.stopped, p.stopping = false, false }) }
+func (p *fakePG) start() { p.with(func() { p.stopped, p.stopping, p.linger = false, false, 0 }) }
 
 func (p *fakePG) serve(c net.Conn) {
 	p.mu.Lock()

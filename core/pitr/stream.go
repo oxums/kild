@@ -60,6 +60,7 @@ type flow struct {
 	uploads   chan error
 
 	probing bool
+	lost    error // the SQL connection ended, and the log still comes
 	probes  chan probeResult
 	want    *probe // waits until pos reaches it
 	last    probe
@@ -581,7 +582,12 @@ func (f *flow) loop(ctx context.Context) error {
 				if over {
 					continue
 				}
-				return fmt.Errorf("ask the database for its position: %w", r.err)
+				err := fmt.Errorf("ask the database for its position: %w", r.err)
+				if !f.side.IsClosed() {
+					return err
+				}
+				f.lost = err // a server that stops ends this connection first, and sends the rest of its log after that
+				continue
 			}
 			back, err := f.clock(ctx, r.p)
 			if err != nil {
@@ -601,9 +607,15 @@ func (f *flow) loop(ctx context.Context) error {
 			if err := f.tell(0); err != nil && !over {
 				return err
 			}
+			if f.lost != nil && !over {
+				if pc, err := m.connect(ctx, f.l, "kild-pitr", false); err == nil { // it does not stop: begin again
+					closeConn(ctx, pc)
+					return f.lost
+				}
+			}
 
 		case <-tick.C:
-			if !over && f.want != nil && time.Since(f.lastMsg) > 2*time.Minute {
+			if !over && (f.want != nil || f.lost != nil) && time.Since(f.lastMsg) > 2*time.Minute {
 				return errors.New("the database stopped sending its log")
 			}
 			f.probe(ctx)
@@ -782,7 +794,7 @@ func (f *flow) cutNow() error {
 }
 
 func (f *flow) probe(ctx context.Context) {
-	if f.probing || f.want != nil || f.conn == nil {
+	if f.probing || f.want != nil || f.conn == nil || f.lost != nil {
 		return
 	}
 	f.probing = true

@@ -316,6 +316,37 @@ func TestSleepingDatabase(t *testing.T) {
 	}
 }
 
+// A server that stops ends every SQL connection first, and sends the rest of
+// its log after that. The question that finds this out must not end the stream.
+func TestStopEndsQuestionsFirst(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, newFakePG(130023, segTest))
+	r.on()
+	r.protected()
+	last := r.pg.commit("last words", 0)
+	r.pg.with(func() { r.pg.linger = 500 * time.Millisecond })
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); r.pg.stop() }()
+	for done := false; !done; {
+		r.m.Flush(r.ctx, r.env.ID, r.db, time.Now()) // asks for the position
+		select {
+		case <-stopped:
+			done = true
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	r.eventually("stopped, and everything is in the archive", func() bool {
+		_, ok := r.m.Covers(r.ctx, r.env.ID, r.db)
+		return ok && r.status().State == StateStopped
+	})
+	if s := r.status(); s.CoveredAt.Before(last.Ack) {
+		t.Fatalf("the window ends at %s, before the last commit at %s", s.CoveredAt, last.Ack)
+	}
+	r.pg.start()
+	r.covered()
+	r.checkArchive(r.chains()[0])
+}
+
 // Edge 15: a leftover slot with our name is never read, and one held by a dead
 // connection of ours is taken back.
 func TestSlotNameCollision(t *testing.T) {

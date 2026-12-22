@@ -139,6 +139,9 @@ func (b *backend) describe(ctx context.Context, c containerd.Container) (*contai
 		switch st.Status {
 		case containerd.Running, containerd.Paused, containerd.Pausing:
 			w.State = containerv1.WorkloadState_WORKLOAD_STATE_RUNNING
+			if w.StartedAtMs == 0 { // launch did not write down yet that it runs, and since when; it publishes once it did
+				w.State = containerv1.WorkloadState_WORKLOAD_STATE_STARTING
+			}
 		case containerd.Created:
 			w.State = containerv1.WorkloadState_WORKLOAD_STATE_STARTING
 		case containerd.Stopped:

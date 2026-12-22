@@ -16,7 +16,7 @@ from connectrpc.errors import ConnectError
 from protobuf import DescService
 
 from . import function_pb
-from .function_pb import DeployRequest, DeployResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, GetStreamEndpointRequest, GetStreamEndpointResponse, InvokeRequest, InvokeResponse, ListRequest, ListResponse, LogsRequest, LogsResponse, PutArtifactRequest, PutArtifactResponse, RemoveRequest, RemoveResponse, SocketRequest, SocketResponse, ValidateRequest, ValidateResponse
+from .function_pb import DeployRequest, DeployResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, GetStreamEndpointRequest, GetStreamEndpointResponse, InvokeRequest, InvokeResponse, ListRequest, ListResponse, LogsRequest, LogsResponse, PutArtifactRequest, PutArtifactResponse, RemoveRequest, RemoveResponse, SetDataApiRequest, SetDataApiResponse, SocketRequest, SocketResponse, ValidateRequest, ValidateResponse
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Iterator, Mapping
@@ -96,6 +96,16 @@ class FunctionService(Protocol):
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
+    async def set_data_api(self, request: SetDataApiRequest, ctx: RequestContext[SetDataApiRequest, SetDataApiResponse], /) -> SetDataApiResponse:
+        """
+        Lets functions reach Kild's data API with a token of their own
+        (capabilities.data_api, D358). Replaces what the runner holds for the
+        functions it names and leaves the others; the core calls it before a
+        Deploy and again before each token ends. Runners keep it in memory only,
+        never on disk or in a log, and drop it with Remove.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
     @classmethod
     def desc(cls) -> DescService:
         """Returns the descriptor for this service."""
@@ -167,6 +177,16 @@ class FunctionServiceSync(Protocol):
         """
         Where the runner serves HTTP itself (capabilities.http_stream), so bodies
         stream both ways. See StreamEndpoint for the request's format.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def set_data_api(self, request: SetDataApiRequest, ctx: RequestContext[SetDataApiRequest, SetDataApiResponse], /) -> SetDataApiResponse:
+        """
+        Lets functions reach Kild's data API with a token of their own
+        (capabilities.data_api, D358). Replaces what the runner holds for the
+        functions it names and leaves the others; the core calls it before a
+        Deploy and again before each token ends. Runners keep it in memory only,
+        never on disk or in a log, and drop it with Remove.
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 

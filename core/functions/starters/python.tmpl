@@ -1,0 +1,50 @@
+# {{.About}}.
+# Set up once: pip install componentize-py
+# Build: componentize-py -w wasi:http/proxy@0.2.12 componentize app -o app.wasm
+import asyncio
+import os
+
+import poll_loop
+from componentize_py_types import Ok
+from poll_loop import PollLoop, Sink, Stream
+from wit.exports.wasi.http_v0_2 import IncomingHandler, incoming_handler
+from wit.imports.wasi.http_v0_2 import types as http
+
+
+@incoming_handler.guest
+class Handler(IncomingHandler):
+    def handle(self, request: http.IncomingRequest, response_out: http.ResponseOutparam) -> None:
+        loop = PollLoop()
+        asyncio.set_event_loop(loop)
+        loop.run_until_complete(answer(response_out))
+
+
+async def answer(response_out: http.ResponseOutparam) -> None:
+    call = http.OutgoingRequest(http.Fields.from_list([
+        ("authorization", f"Bearer {os.environ['KILD_TOKEN']}".encode()),
+{{- if .Body}}
+        ("content-type", b"{{.ContentType}}"),
+{{- end}}
+    ]))
+    call.set_method(http.Method_{{if eq .Method "GET"}}Get{{else if eq .Method "PUT"}}Put{{else}}Post{{end}}())
+    call.set_scheme(http.Scheme_Http())
+    call.set_authority(os.environ["KILD_API"].removeprefix("http://"))
+    call.set_path_with_query("{{.Path}}")
+{{- if .Body}}
+    body = Sink(call.body())
+    sending = asyncio.ensure_future(poll_loop.send(call))
+    await body.send(b'{{.Body}}')
+    body.close()
+    result = await sending
+{{- else}}
+    result = await poll_loop.send(call)
+{{- end}}
+
+    response = http.OutgoingResponse(http.Fields.from_list([("content-type", b"application/json")]))
+    response.set_status_code(result.status())
+    out = Sink(response.body())
+    http.ResponseOutparam.set(response_out, Ok(response))
+    chunks = Stream(result.consume())
+    while (chunk := await chunks.next()) is not None:
+        await out.send(chunk)
+    out.close()

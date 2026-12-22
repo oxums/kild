@@ -40,6 +40,7 @@ package wasm
 //	gVisor wanted and not there, there, or broken .. TestGvisorWrapMissing, TestGvisorWrap
 //	fuel, warm instances, a trusted .cwasm ......... TestLimitsReachTheRunner
 //	a state directory too long for a socket ........ TestSocketPath
+//	a function's token for Kild's data API ......... dataapi_test.go
 
 import (
 	"bytes"
@@ -100,7 +101,7 @@ func TestProtocolMatchesRust(t *testing.T) {
 	if err != nil {
 		t.Skip("the Rust source is not here")
 	}
-	for name, v := range map[string]any{"Config": hello{}, "Node": node{}, "FunctionSpec": spec{}, "Egress": egress{}, "Listen": listen{}} {
+	for name, v := range map[string]any{"Config": hello{}, "Node": node{}, "FunctionSpec": spec{}, "Egress": egress{}, "Listen": listen{}, "Access": access{}} {
 		body := regexp.MustCompile(`(?s)pub struct ` + name + ` \{(.*?)\n\}`).FindSubmatch(src)
 		if body == nil {
 			t.Errorf("config.rs has no %s", name)

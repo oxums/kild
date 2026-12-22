@@ -3,15 +3,16 @@
 //! resolves it once, checks every address it got (so a name cannot point
 //! inside: DNS rebinding) and connects to those addresses only. It follows no
 //! redirect: the answer goes back to the guest, whose next request is checked
-//! like the first.
+//! like the first. One place needs no rule: Kild's data API (data_api.rs).
 
 use crate::config::{Egress, Node};
+use crate::data_api::DataApi;
 use crate::held::{BODY_CHUNK, FIELDS, Open, sent};
 use crate::limits::{LOOKUPS, Project, Stats, size};
 use crate::logs::CallLog;
 use bytes::Bytes;
 use http::uri::Scheme;
-use http::{HeaderValue, Request, Response, header};
+use http::{HeaderValue, Request, Response, Uri, header};
 use http_body::{Body, Frame, SizeHint};
 use http_body_util::BodyExt;
 use ipnet::IpNet;
@@ -204,6 +205,7 @@ pub struct Client {
     connect_timeout: Duration,
     /// The node's rules; replaced when its addresses change.
     pub node: RwLock<Arc<Node>>,
+    pub data_api: DataApi,
     lookups: Arc<Semaphore>,
 }
 
@@ -223,6 +225,7 @@ impl Client {
             tls: Arc::new(tls),
             connect_timeout,
             node: RwLock::new(Arc::new(node)),
+            data_api: DataApi::default(),
             lookups: Arc::new(Semaphore::new(LOOKUPS as usize)),
         }
     }
@@ -248,6 +251,31 @@ pub struct Outbound {
     pub project: Arc<Project>,
     pub stats: Arc<Stats>,
     pub log: Arc<CallLog>,
+}
+
+/// Where a request goes: over TLS or not, to which name or address, which port.
+pub type Place = (bool, String, u16);
+
+/// None: not an address to send to.
+pub fn place(uri: &Uri) -> Option<Place> {
+    let tls = uri.scheme() == Some(&Scheme::HTTPS);
+    let authority = uri.authority()?;
+    // No name is longer (RFC 1035), and a refusal prints it.
+    if authority.as_str().contains('@') || authority.host().is_empty() || authority.host().len() > 255 {
+        return None;
+    }
+    let port = match (authority.port_u16(), authority.port()) {
+        (Some(p), _) => p,
+        (None, Some(_)) => return None,
+        (None, None) => {
+            if tls {
+                443
+            } else {
+                80
+            }
+        }
+    };
+    Some((tls, authority.host().trim_matches(['[', ']']).trim_end_matches('.').to_ascii_lowercase(), port))
 }
 
 pub type Sent = (Response<WasiBody>, Box<dyn Future<Output = Result<(), Error>> + Send>);
@@ -301,38 +329,29 @@ impl Outbound {
             return Err(Error::HttpRequestHeaderSectionSize(Some(FIELDS as u32)));
         }
         let slot = self.slots.clone().acquire_owned().await.map_err(|_| Error::ConnectionLimitReached)?;
-        let tls = req.uri().scheme() == Some(&Scheme::HTTPS);
+        let to = place(req.uri()).ok_or(Error::HttpRequestUriInvalid)?;
         let authority = req.uri().authority().ok_or(Error::HttpRequestUriInvalid)?.clone();
-        // No name is longer (RFC 1035), and a refusal prints it.
-        if authority.as_str().contains('@') || authority.host().is_empty() || authority.host().len() > 255 {
-            return Err(Error::HttpRequestUriInvalid);
-        }
-        let port = match (authority.port_u16(), authority.port()) {
-            (Some(p), _) => p,
-            (None, Some(_)) => return Err(Error::HttpRequestUriInvalid),
-            (None, None) => {
-                if tls {
-                    443
-                } else {
-                    80
-                }
-            }
-        };
-        let host = authority.host().trim_matches(['[', ']']).trim_end_matches('.').to_ascii_lowercase();
         self.stats.requests.fetch_add(1, Relaxed);
 
         let until = Instant::now()
             + options.connect_timeout.unwrap_or(self.client.connect_timeout).min(self.client.connect_timeout);
-        self.policy.check_name(&host, port).map_err(|why| self.refuse(&host, &why))?;
-        let places = [self.project.lookups.clone(), self.client.lookups.clone()];
-        let (ips, slot) = lookup(&host, until, places, slot).await?;
-        let node = self.client.node.read().unwrap().clone();
-        let addrs = self.policy.check(&node, &host, port, &ips).map_err(|why| self.refuse(&host, &why))?;
-        let tcp = connect(&addrs, &self.policy.spec.device, until).await.inspect_err(|e| {
-            if let (Error::Connect(e), false) = (e, self.policy.spec.device.is_empty()) {
+        let data_api = self.client.data_api.route(&self.log.function, &to, req.uri().path());
+        let data_api = data_api.map_err(|why| self.refuse(&to.1, &why))?;
+        let (tls, host, port) = to;
+        let (tls, addrs, device, slot, key) = if let Some((address, key)) = data_api {
+            (false, vec![address], "", slot, Some(key))
+        } else {
+            self.policy.check_name(&host, port).map_err(|why| self.refuse(&host, &why))?;
+            let places = [self.project.lookups.clone(), self.client.lookups.clone()];
+            let (ips, slot) = lookup(&host, until, places, slot).await?;
+            let node = self.client.node.read().unwrap().clone();
+            let addrs = self.policy.check(&node, &host, port, &ips).map_err(|why| self.refuse(&host, &why))?;
+            (tls, addrs, self.policy.spec.device.as_str(), slot, None)
+        };
+        let tcp = connect(&addrs, device, until).await.inspect_err(|e| {
+            if let (Error::Connect(e), false) = (e, device.is_empty()) {
                 self.log.line("warn", format!(
-                    "The request to {host} did not leave: the project's egress goes through {}, and connecting through it failed ({e}). Check that the egress gateway is up.",
-                    self.policy.spec.device
+                    "The request to {host} did not leave: the project's egress goes through {device}, and connecting through it failed ({e}). Check that the egress gateway is up."
                 ));
             }
         })?;
@@ -352,6 +371,12 @@ impl Outbound {
         // The Host a server sees is the one that was checked, always.
         let shown = HeaderValue::from_str(authority.as_str()).map_err(|_| Error::HttpRequestUriInvalid)?;
         req.headers_mut().insert(header::HOST, shown);
+        // The data API takes a function's token only from that function: these are never the guest's own.
+        if let Some(key) = key {
+            let id = HeaderValue::from_str(&self.log.function).map_err(|_| Error::HttpProtocolError)?;
+            req.headers_mut().insert("x-kild-door", key);
+            req.headers_mut().insert("x-kild-function", id);
+        }
         let path = req.uri().path_and_query().map_or("/", |p| p.as_str());
         *req.uri_mut() = path.parse().map_err(|_| Error::HttpRequestUriInvalid)?;
         let (stats, log, to) = (self.stats.clone(), self.log.clone(), host.clone());
@@ -624,6 +649,55 @@ mod tests {
         assert!(check(&own(&[]), "example.com", 80, &["1.1.1.1"]).is_err(), "an empty list allows nothing");
         assert_eq!(check(&own(&["*"]), "example.com", 80, &["1.1.1.1"]), Ok(1));
         assert!(check(&own(&["*"]), "example.com", 80, &["10.0.0.1"]).is_err());
+    }
+
+    #[tokio::test]
+    async fn the_data_api_is_never_looked_up() {
+        let client = Arc::new(Client::new(rustls::RootCertStore::empty(), Duration::from_secs(5), node()));
+        client.lookups.close(); // every lookup fails from here on
+        let (events, mut lines) = crate::control::Events::channel();
+        let project = Arc::new(Project::new(100, 1, 1, 1));
+        let out = Outbound {
+            client: client.clone(),
+            policy: Arc::new(Policy::new(Egress::default())),
+            slots: Arc::new(Semaphore::new(1)),
+            project: project.clone(),
+            stats: Arc::default(),
+            log: Arc::new(CallLog {
+                events,
+                function: "f".into(),
+                invocation: "i".into(),
+                trace: "".into(),
+                span: "".into(),
+                max_lines: 10,
+                max_line: 1000,
+                lines: Default::default(),
+                project,
+                lost: Arc::default(),
+            }),
+        };
+        let ask = |url: &str| {
+            let body = http_body_util::Empty::new().map_err(|e| match e {}).boxed_unsync();
+            let options =
+                RequestOptions { first_byte_timeout: Some(Duration::from_millis(50)), ..RequestOptions::default() };
+            out.clone().send(Request::get(url).body(body).unwrap(), options, Open::new(out.stats.clone()))
+        };
+        assert!(matches!(ask("http://other.internal/").await, Err(Error::DnsTimeout)));
+        assert!(matches!(ask("http://kild.internal/").await, Err(Error::HttpRequestDenied)));
+        let Ok(crate::control::Event::Log(line)) = lines.try_recv() else { panic!("it says nothing") };
+        assert!(line.text.contains("kild.internal") && line.text.contains("Settings → Components"), "{}", line.text);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let access = serde_json::json!({"f": {"token": "kdt_x", "ends": 1, "origin": ""}});
+        client
+            .data_api
+            .set(
+                listener.local_addr().unwrap(),
+                crate::config::Token("key".into()),
+                serde_json::from_value(access).unwrap(),
+            )
+            .unwrap();
+        // It got there, and nobody answers.
+        assert!(matches!(ask("http://kild.internal/").await, Err(Error::ConnectionReadTimeout)));
     }
 
     #[tokio::test]

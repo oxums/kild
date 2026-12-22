@@ -1,6 +1,6 @@
 ---
 title: WebAssembly functions
-description: Run a WebAssembly component as a function on f/wasm. Build one in Rust, deploy it from the dashboard, CI or a registry, stream answers, call other servers, and know the limits and the security model.
+description: Run a WebAssembly component as a function on f/wasm. Build one in Rust, deploy it from the dashboard, CI or a registry, stream answers, use Kild's stores, queues, buckets and databases, call other servers, and know the limits and the security model.
 sidebar:
   order: 7
 ---
@@ -101,7 +101,7 @@ The component is `target/wasm32-wasip2/release/hello.wasm`. Now give it to Kild:
 
 ## Deploy from CI
 
-One request uploads the file and deploys it. The token is one of yours (**Settings → API tokens**) and needs the right to edit and to deploy the function's environment:
+One request uploads the file and deploys it. The token is one of yours (**Settings → API tokens**) and needs the right to edit and to deploy the function's environment. It is not the `KILD_TOKEN` that a [running function](#use-kilds-stores-queues-buckets-and-databases) finds in its variables, which cannot deploy anything:
 
 ```sh
 curl --fail-with-body -H "Authorization: Bearer $KILD_TOKEN" \
@@ -176,6 +176,74 @@ curl --fail-with-body -X POST -H "Authorization: Bearer $KILD_TOKEN" \
 
 A private registry needs a login. An admin adds it to `registry.mirror.logins`, in the format of Docker's `config.json`. It then works for every project on the server. A registry at a private address also has to be in `registry.mirror.upstreams`: Kild fetches nothing else from the local network for a function.
 
+## Use Kild's stores, queues, buckets and databases
+
+Connect the function to a [key-value store](/guides/kv/), a [queue](/guides/queues/), a bucket or a database: draw a line to it on the canvas. That is what gives it access. The function finds two variables for it:
+
+- `KILD_API`, always `http://kild.internal`. Only functions know this name. Behind it is Kild's data API and nothing else.
+- `KILD_TOKEN`, a token of its own. It opens what the function is connected to, and only from inside the function.
+
+This function answers with the value of the key `greeting` in the store `sessions`. It uses the crate [`wstd`](https://docs.rs/wstd) (`cargo new hello && cd hello && cargo add wstd`, then this as `src/main.rs`):
+
+```rust
+use std::env::var;
+use wstd::http::{Body, Client, Error, Request, Response};
+
+#[wstd::http_server]
+async fn main(_request: Request<Body>) -> Result<Response<Body>, Error> {
+    let request = Request::builder()
+        .method("GET")
+        .uri(var("KILD_API")? + "/v1/data/kv/sessions/keys/greeting")
+        .header("authorization", format!("Bearer {}", var("KILD_TOKEN")?))
+        .body(Body::empty())?;
+    Client::new().send(request).await
+}
+```
+
+**The function's page has this for everything it is connected to**, under **Connections**, in Rust, Go, JavaScript and Python, ready to copy.
+
+| To | Request, after `http://kild.internal/v1/data/` |
+|---|---|
+| Read, set and delete a key | `GET`, `PUT` and `DELETE` `kv/sessions/keys/greeting`. More in the [guide](/guides/kv/) |
+| Send a message | `POST` `queues/orders/messages`. More in the [guide](/guides/queues/) |
+| Read, write and delete an object | `GET`, `PUT` and `DELETE` `buckets/media/objects/notes/hello.txt` |
+| List objects | `GET` `buckets/media/objects?prefix=notes/`, 1000 at a time, further with `after=` and the answer's `next` |
+| Run a statement in a database | `POST` `sql/main`, [see below](#sql) |
+
+The name in the path is the resource's name in Kild. It is the same in every environment and preview, so the same code works in all of them; its id works too.
+
+What to know about the token:
+
+- **It follows the canvas.** A new line works at the next request, and a line you remove is refused at the next request. Neither needs a deployment. The refusal names the missing connection. A variable that you put in by hand counts as a line when it refers to the resource (`${{ sessions.KV_URL }}`); a shared variable does not.
+- **It may do what the connection allows.** With only `KV_READ_TOKEN` or `QUEUE_PUBLISH_TOKEN` in its variables, the function only reads, or only publishes.
+- **It changes.** It is good for `functions.token.ttl` (15 minutes), and Kild replaces it at half of that. The variable is as it was when the call started, which is fine for calls shorter than that. A longer one reads `kild.token` from `wasi:config` right before each request.
+- **Previews of pull requests from forks get none**, because nobody in your project wrote their code.
+- **Keep it to yourself.** Kild hides it in logs and traces. Do not send it to other servers, even though it opens nothing for them, or for another function.
+- **Any reference is a line**, also one that holds only a name: with `${{ assets.BUCKET }}` in its variables the function reads and writes that bucket.
+
+### SQL
+
+Off until an admin turns on `dataapi.sql.enabled`: it lets functions change data in your databases, so read [what it opens](https://github.com/lu2000luk/kild/blob/master/docs/34-function-services-security.md) first. It works with Postgres, MySQL and MariaDB.
+
+```http
+POST /v1/data/sql/main
+Content-Type: application/json
+
+{"query": "select id, name from users where id = $1", "params": [42]}
+```
+
+```json
+{"columns": [{"name": "id", "type": "int4"}, {"name": "name", "type": "text"}], "rows": [[42, "Ada"]], "rowCount": 1, "command": "SELECT"}
+```
+
+- **One statement per request**, with its values in `params`: `$1`, `$2` in Postgres, `?` in MySQL and MariaDB. Never put a value into the text yourself.
+- **Several statements** go to `sql/main/batch` as `{"queries": [{"query": …, "params": …}, …]}`. All of them happen, or none.
+- **Every function is a user of its own in the database.** It may read and change the rows of all tables in `dataapi.sql.schemas` (`public`), and nothing else: no `CREATE`, no `DROP`, no other schema. Do such things with your own login, or in a migration. A view shows what its owner may see, so you grant that one yourself; the refusal has the statement.
+- **Large numbers are texts.** `bigint` and `numeric` arrive as `"9007199254740993"`, because a JSON number would lose digits. Bytes arrive as base64.
+- **Limits**: 10,000 rows, 10 MiB and 10 seconds per request (`dataapi.sql.max_rows`, `.max_bytes`, `.timeout`). Over a limit you get an error and nothing the statement changed is kept, never a short answer that looks whole. With `Accept: application/x-ndjson` one row a line arrives while the database sends them; the last line says `"done": true`.
+- **Five requests at a time** (`dataapi.sql.connections`) for each function and database. More wait, and get 429 when none of the five is done in time. One is done when your function has read its answer.
+- A database that sleeps wakes up for the request.
+
 ## Call other servers
 
 A component has no sockets. It asks for a web page through `wasi:http`, and Kild's runner makes the request. Most languages have an HTTP client that does this; in Rust, directly:
@@ -208,8 +276,8 @@ Where a function may connect is decided by three lists, and a request has to pas
 
 Kild looks a name up once, checks every address it gets, and connects only to those. A refused request is a line in the function's log that says which list refused it. A change of the policy reaches running functions within `functions.reconcile.interval` (15 s), without a deployment. While a deployment of the function is on its way, the change comes with that deployment.
 
-<Aside type="caution" title="Kild and your other services count as this server">
-A domain that points to this server, such as Kild's own address or that of a service beside the function, is refused by the third list. That includes the URL of a [key-value store](/guides/kv/) or a queue. Private names (`<name>.internal`) do not work either, because a function is not in the environment's network. If your functions need such an address, an admin adds the port, usually 443, to `hostPorts`. It is then open to the functions of every project.
+<Aside type="caution" title="Your other services count as this server">
+A domain that points to this server, such as Kild's own address or that of a service beside the function, is refused by the third list. Private names (`<name>.internal`) do not work either, because a function is not in the environment's network. If your functions need such an address, an admin adds the port, usually 443, to `hostPorts`. It is then open to the functions of every project. The exception is [Kild's data API](#use-kilds-stores-queues-buckets-and-databases): it is reachable whatever the lists say, at `http://kild.internal` and at the address in `KV_URL` and `QUEUE_URL`.
 </Aside>
 
 When the project leaves through an egress gateway (`e/gateway`), the function's requests do too, and they fail while its tunnel is down rather than leaving from the server's address. The same holds when you set up a gateway for functions that already run: until its tunnel works they reach nothing, and their log says so. An egress through Tailscale (`e/ts`) is refused for functions.
@@ -354,8 +422,8 @@ Kild keeps the newest 10 components of each function (`registry.retention.keep`)
 
 ## How safe is it
 
-- **Each call is alone.** WebAssembly code can only touch its own memory and call what Kild gives it: HTTP requests through the lists above, a clock, random numbers, its variables and its output. There are no files and no processes.
-- **All functions share one process.** Between the functions of two projects on a server stands the WebAssembly engine, [Wasmtime](https://wasmtime.dev), and nothing else. That is a strong wall, and a bug in it would be serious: code that broke out could read the variables and calls of other functions on that server. If you run code of people who must not trust each other, give them separate servers.
+- **Each call is alone.** WebAssembly code can only touch its own memory and call what Kild gives it: HTTP requests through the lists above, the resources it is connected to, a clock, random numbers, its variables and its output. There are no files and no processes.
+- **All functions share one process.** Between the functions of two projects on a server stands the WebAssembly engine, [Wasmtime](https://wasmtime.dev), and nothing else. That is a strong wall, and a bug in it would be serious: code that broke out could read the variables, tokens and calls of other functions on that server. If you run code of people who must not trust each other, give them separate servers.
 - **The process has a sandbox of its own.** It has no privileges, can write only to its own folder, and can start no program. So code that broke out would still not own the server. It could connect to other machines. `sandbox: strict`, the default, does not run functions without it; `best-effort` does, and warns. Use that only where you alone deploy.
 - **Precompiled files (`.cwasm`) are refused.** They are native code that nobody can check, and it runs outside the WebAssembly sandbox. An admin can trust single files by their digest in `functions.wasm.allow_precompiled`, for example a component that takes too long to compile on a small server. Make such a file yourself, with the same `f-wasm` program and on the same kind of processor: `f-wasm compile app.wasm app.cwasm`. A new version of f-wasm refuses it, so compile it again after an update. Taking a digest off the list stops the function that runs it.
 - **gVisor can hold the runner too.** With the component's setting `gvisor` the whole process runs inside [gVisor](https://gvisor.dev), so code that broke out would meet gVisor's kernel and not the server's. On arm64 servers that have `runsc` this is on by itself, because Wasmtime calls its compiler for arm64 less proven. It costs some speed on every request. It does not separate your projects from each other.
@@ -373,6 +441,9 @@ Kild keeps the newest 10 components of each function (`registry.retention.keep`)
 | "the component imports …, which this runner does not provide" | A library needs an interface that f/wasm does not have | Build without it, or join in the part that is missing with `wac plug` |
 | "This runner takes source files" on upload | The function runs on another runner | **Settings → Runner**: pick f/wasm |
 | "The component comes from elsewhere" on upload | Its source is Git file, Build output or Registry | Set **Settings → Source** to Manual, or change it at the source |
+| 403 `not_connected` from `kild.internal` | The function has no line to that resource, or its name is spelled differently | Draw the line on the canvas and apply the change. **Connections** on its page lists what it reaches |
+| 401 `token_expired` from `kild.internal` | The call has run for longer than its token is good | Read `kild.token` from `wasi:config` before the request, or raise `functions.token.ttl` |
+| 403 `sql_off` from `kild.internal` | SQL for functions is off on this server | An admin turns on `dataapi.sql.enabled` |
 | "Kild refused this function's request to …" in the log | One of the [three lists](#call-other-servers) | The line names the list and where to change it |
 | 504, "did not finish within 30 s" | The timeout | Raise **Timeout**. Raising only `functions.invoke.timeout` does nothing above 30 s: the runner's `defaultTimeoutMs` applies too |
 | 502, "ran out of memory" | The call wanted more than its limit | Raise **Memory**, or `memoryBytes` on the component |

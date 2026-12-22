@@ -40,6 +40,7 @@ This folder is the plan. Nothing here is built yet.
 | [32-kv-queue-compat-plan.md](32-kv-queue-compat-plan.md) | P3c, built: optional connection strings for KV (Redis protocol) and queues (SQS API) as compatibility adapters over the Kild resources; owner answers, design and edge cases |
 | [31-tcp-over-http-plan.md](31-tcp-over-http-plan.md) | P4x: kild-tcp-over-http, a generated HTTPS address per forwarded TCP port and the small Rust client (CLI and `fltk` GUI) that opens it as a localhost port; built: the wire protocol, owner answers and the edge cases with their tests |
 | [33-p4-build.md](33-p4-build.md) | The rest of Phase 4: audit of what exists, owner questions, what each check can prove (unit, CI, real machines), shared seams, seven waves and one builder brief per package with its research and edge cases |
+| [34-function-services-security.md](34-function-services-security.md) | Function tokens and SQL over HTTP: threat model, the attack list with its tests, the security review and its findings, what stays open. Read it before turning on `dataapi.sql.enabled` |
 
 ## Conventions
 

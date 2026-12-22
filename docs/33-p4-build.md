@@ -63,7 +63,7 @@ Read from the code on 2026-12-21 (`58efd5d1`). Done means usable end to end; par
 | More components | `e/ts` | **Dropped: done** (D109) | `plugins/egress/ts/` | Nothing |
 | More components | `e/cf` | Missing | `n/cf` is a different thing: a Cloudflare Tunnel for incoming traffic (`plugins/ingress/cf/`) | Everything |
 | More components | `f/source` presets | Built (D361) | Nine languages (`plugins/function/source/preset.go`, `presets/`) | The first green run of the CI job `presets` |
-| More components | `f/wasm` W0 to W2 | Built (D334 to D342, D355) | `tools/f-wasm/`, `plugins/function/wasm/` | W3 to W5 are below |
+| More components | `f/wasm` W0 to W3 | Built (D334 to D342, D355, D358) | `tools/f-wasm/`, `plugins/function/wasm/`, `core/dataapi/sql/` | W4 and W5 are below |
 | Ecosystem | Package signing and trust tiers | **Dropped: done** (D99) | `core/component/packages.go`, `minisign.go`, `tier.go`, `negotiate.go`; unsigned packages refused unless `component.packages.allow_unsigned`; `kild components pack` | Nothing in the code. The release key does not exist (Q9) |
 | Ecosystem | Component index | Missing | Upload and rescan of `.kpkg` files (`core/api/ops_packages.go`) | Browse, install, update, revoke |
 | Ecosystem | TypeScript component SDK | **Dropped: done** in P3 | `sdk/ts` | Nothing |
@@ -612,6 +612,7 @@ export default defineProject({ project: "shop", environments: ["production", "st
 **Exit checks.** The conformance suite is green in `linux-kvm`; a container and a microVM in one environment reach each other by name.
 
 #### `wasm3`: Kild services for functions (D358)
+**Status: built 2026-12-22.** SQL over HTTP is off until the owner has read [34-function-services-security.md](34-function-services-security.md). It differs from the plan below in these points: the token holds no scope, the canvas is asked at each request; Kild logs in as the function's own role, straight and not through the pooler; a bucket's objects joined the data API; `functions.api.bind` was dropped, because only loopback is safe; the attack list is longer. The SQL tests passed on real databases in CI on 2026-12-22 (`just test-sql`).
 
 **Scope.** Phase W3: a short-lived token per function, limited to what it is connected to on the canvas; the Kild API reachable from a function; SQL over HTTP for databases behind a switch that stays off until the review (Q11); starters in each language.
 

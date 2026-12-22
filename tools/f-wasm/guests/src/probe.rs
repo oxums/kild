@@ -13,6 +13,23 @@ use wasip2::http::types::{
 };
 use wasip2::sockets::network::{IpAddressFamily, IpSocketAddress, Ipv4SocketAddress};
 
+/// wasi:config, which the wasip2 crate leaves out.
+mod config {
+    wit_macros::generate!({
+        inline: "
+            package wasi:config@0.2.0-rc.1;
+            interface store {
+                variant error { upstream(string), io(string) }
+                get: func(key: string) -> result<option<string>, error>;
+                get-all: func() -> result<list<tuple<string, string>>, error>;
+            }
+            world imports { import store; }
+        ",
+        runtime_path: "wit_macros::rt",
+    });
+    pub use wasi::config::store::*;
+}
+
 struct Probe;
 wasip2::http::proxy::export!(Probe);
 
@@ -86,6 +103,15 @@ impl wasip2::exports::http::incoming_handler::Guest for Probe {
                 text(out, "printed");
             }
             "/env" => text(out, &var(query).unwrap_or("(none)".into())),
+            // One value, or without a name all of them.
+            "/config" => text(out, &if query.is_empty() { all() } else { value(query) }),
+            // The token now, and again when it slept; it prints a line in between.
+            "/token" => {
+                let first = value("kild.token");
+                print("read");
+                sleep(number);
+                text(out, &format!("{first} {} {}", value("kild.token"), all()));
+            }
             "/file" => text(out, &format!("{} directories", wasip2::filesystem::preopens::get_directories().len())),
             "/tcp" => text(out, connect(number as u16)),
             "/headers" => {
@@ -139,7 +165,7 @@ impl wasip2::exports::http::incoming_handler::Guest for Probe {
                     all
                 };
                 if query.contains("://") {
-                    return text(out, &fetch(query, b"", headers(true)));
+                    return text(out, &fetch(&Method::Get, query, b"", headers(true)));
                 }
                 let res = OutgoingResponse::new(headers(query != "tail"));
                 let Ok(sink) = res.body() else { return };
@@ -157,13 +183,32 @@ impl wasip2::exports::http::incoming_handler::Guest for Probe {
             }
             "/fetch" => {
                 let body = read(&req);
-                text(out, &fetch(query, &body, Fields::new()));
+                let method = if body.is_empty() { Method::Get } else { Method::Post };
+                text(out, &fetch(&method, query, &body, Fields::new()));
+            }
+            // Asks Kild's data API as the function: "/data?/v1/data/…", with the caller's method and body.
+            // It also says that it is another one, which must not get there.
+            "/data" => {
+                let headers = Fields::new();
+                let _ = headers.set("authorization", &[format!("Bearer {}", var("KILD_TOKEN").unwrap_or_default()).into_bytes()]);
+                let _ = headers.set("x-kild-function", &[b"forged".to_vec(), b"forged".to_vec()]);
+                let _ = headers.set("X-Kild-Door", &[b"forged".to_vec()]);
+                let url = var("KILD_API").unwrap_or_default() + query;
+                text(out, &fetch(&req.method(), &url, &read(&req), headers));
             }
             "/refuse" => ResponseOutparam::set(out, Err(ErrorCode::InternalError(None))),
             "/status" => answer(out, number as u16, "text/plain", b""),
             _ => answer(out, 404, "text/plain", b"no such probe"),
         }
     }
+}
+
+fn value(key: &str) -> String {
+    config::get(key).ok().flatten().unwrap_or("(none)".into())
+}
+
+fn all() -> String {
+    config::get_all().unwrap_or_default().iter().map(|(k, v)| format!("{k}={v};")).collect()
 }
 
 fn sleep(ms: u64) {
@@ -189,13 +234,13 @@ fn connect(port: u16) -> &'static str {
     socket.finish_connect().map_or_else(|code| code.name(), |_| "connected")
 }
 
-/// Asks a URL (POST when there is a body) and says what came of it, as JSON.
-fn fetch(url: &str, body: &[u8], headers: Fields) -> String {
+/// Asks a URL and says what came of it, as JSON.
+fn fetch(method: &Method, url: &str, body: &[u8], headers: Fields) -> String {
     let error = |code| format!("{{\"error\":\"{}\"}}", name(code));
     let (scheme, rest) = url.split_once("://").unwrap_or(("http", url));
     let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
     let req = OutgoingRequest::new(headers);
-    let _ = req.set_method(if body.is_empty() { &Method::Get } else { &Method::Post });
+    let _ = req.set_method(method);
     let _ = req.set_scheme(Some(&if scheme == "https" { Scheme::Https } else { Scheme::Http }));
     if req.set_authority(Some(host)).is_err() {
         return "{\"error\":\"bad authority\"}".into();

@@ -3,8 +3,10 @@ package deploy
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/lu2000luk/kild/core/activator"
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 )
@@ -12,6 +14,9 @@ import (
 // ErrNotServing is Address's answer for a service with no active or
 // sleeping deployment (never deployed, paused, crashed, or deleted).
 var ErrNotServing = errors.New("the service has no running deployment")
+
+// WakeTimeout is how long a request waits for a sleeping service (deploy.sleep.wake_timeout).
+func WakeTimeout(cfg *config.Resolver) time.Duration { return setWakeTimeout.Get(cfg, config.Instance) }
 
 // Address is where a service answers HTTP on port, for a queue's push
 // delivery (D207): the active deployment, or the sleeping one, woken first

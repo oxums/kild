@@ -20,6 +20,7 @@ import type { UploadOptions } from "@/buckets/api";
 import type { FnArtifact, FunctionsApi } from "./api";
 import { fileProblem } from "./artifact";
 import { originLabel, presets } from "./logic";
+import { mockConnections } from "./mock-connections";
 import type {
   DeploymentView,
   FunctionCheck,
@@ -505,6 +506,10 @@ export function mockFunctions(): FunctionsApi {
       const from = after ? all.findIndex((x) => x.id === after) + 1 : 0;
       const items = all.slice(from, from + limit);
       return { items: clone(items), next: from + limit < all.length ? items[items.length - 1]?.id : undefined };
+    },
+    connections: async (id: string) => {
+      const f = find(id).view;
+      return clone(mockConnections(server?.state, f, runnerOf(f.runner)));
     },
     runnerLogs: async (id: string, after = 0) => {
       const lines = st.logs.filter((l) => l.function_id === id && l.seq > after);

@@ -1,6 +1,8 @@
 //! One call: its store and instance (new, or warm: reuse.rs), its limits, and
 //! what became of it.
 
+use crate::config::Access;
+use crate::data_api;
 use crate::engine::{Function, Host, Http, one_line};
 use crate::held::{FIELDS, Held, unfinished};
 use crate::limits::{Limits, Stats, size};
@@ -44,6 +46,8 @@ pub struct Warm {
     instance: Option<Instance>,
     ticked: Arc<AtomicBool>,
     calls: u32,
+    /// When the KILD_TOKEN in its environment ends; None: it has none.
+    token_ends: Option<u64>,
     _places: Places,
 }
 
@@ -105,7 +109,13 @@ const RANDOM: u64 = 1 << 20;
 
 impl Warm {
     /// A new store, or the warm one with everything of its last call replaced.
-    fn ready(runner: &Runner, f: &Function, room: Room, out: crate::egress::Outbound, req: &Request<WasiBody>) -> Warm {
+    fn ready(
+        runner: &Runner,
+        f: &Arc<Function>,
+        room: Room,
+        out: crate::egress::Outbound,
+        req: &Request<WasiBody>,
+    ) -> Warm {
         let held = Held::new(req, out.stats.clone());
         let mut warm = match room {
             Room::New(places) => Warm::new(runner, f, places, out, held),
@@ -126,7 +136,7 @@ impl Warm {
         warm
     }
 
-    fn new(runner: &Runner, f: &Function, places: Places, out: crate::egress::Outbound, held: Held) -> Warm {
+    fn new(runner: &Runner, f: &Arc<Function>, places: Places, out: crate::egress::Outbound, held: Held) -> Warm {
         let prints = [Output::new("info", out.log.clone()), Output::new("error", out.log.clone())];
         let mut wasi = WasiCtx::builder();
         wasi.envs(&f.env)
@@ -136,6 +146,15 @@ impl Warm {
             .allow_udp(false)
             .allow_ip_name_lookup(false)
             .max_random_size(RANDOM);
+        let access = runner.client.data_api.of(&f.id);
+        if let Some(a) = &access {
+            for (name, value) in [("KILD_TOKEN", a.token.0.as_str()), ("KILD_API", data_api::URL)] {
+                // A variable the function was given under this name stays what it is.
+                if !f.env.iter().any(|(k, _)| k == name) {
+                    wasi.env(name, value);
+                }
+            }
+        }
         let mut table = ResourceTable::new();
         table.set_max_capacity(((f.memory / HANDLE_FOR) as usize).max(HANDLES));
         let mut http = WasiHttpCtx::new();
@@ -148,7 +167,8 @@ impl Warm {
             Arc::downgrade(&runner.idle),
             out.stats.clone(),
         );
-        let host = Host { wasi: wasi.build(), table, http, vars: f.vars.clone(), limits, prints, held, out };
+        let host =
+            Host { of: f.clone(), wasi: wasi.build(), table, http, vars: Arc::default(), limits, prints, held, out };
         let mut store = Store::new(&f.machine.engine, host);
         store.limiter(|h| &mut h.limits);
         let ticked = Arc::new(AtomicBool::new(false));
@@ -167,7 +187,19 @@ impl Warm {
             }
             Ok(())
         });
-        Warm { store, instance: None, ticked, calls: 0, _places: places }
+        let token_ends = access.map(|a| a.ends);
+        Warm { store, instance: None, ticked, calls: 0, token_ends, _places: places }
+    }
+
+    /// Whether the next call may have it. Its environment stays as it was when
+    /// it started: the token in there must outlast the call, and one that was
+    /// given or taken away since then takes a new instance.
+    pub fn fits(&self, f: &Function, access: Option<&Access>) -> bool {
+        match (self.token_ends, access) {
+            (None, None) => true,
+            (Some(ends), Some(_)) => f.over_before(ends),
+            _ => false,
+        }
     }
 
     /// Whether the next call may have this instance, after one that went well.
@@ -184,9 +216,7 @@ impl Warm {
             None
         };
         if let Some(why) = cold {
-            if !f.told_cold.swap(true, Relaxed) {
-                log.line("warn", format!("Kild cannot reuse this function's instance: {why}. It starts a new one for each call. This is said once per version."));
-            }
+            f.cold(log, why);
             return false;
         }
         host.held.over();

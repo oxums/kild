@@ -308,6 +308,7 @@ func (s *Service) deployLocked(ctx context.Context, runner string, m *functionv1
 		}
 		m.Egress.Device = dev
 	}
+	s.giveToken(ctx, runner, m)
 	res, err := c.Deploy(ctx, connect.NewRequest(&functionv1.DeployRequest{Manifest: m}))
 	if err == nil && res.Msg.MissingArtifact {
 		if err := s.putArtifact(ctx, c, m, a); err != nil {

@@ -51,7 +51,7 @@ func (s *service) GetCapabilities(context.Context, *connect.Request[functionv1.G
 		Isolation:      "WebAssembly sandbox per call; all functions of a server share one process, so Wasmtime is the only wall between projects",
 		Permissions:    true, Languages: []string{"wasm"}, Interfaces: []string{"wasi-http@0.2", "kild-function@0.1"},
 		Artifacts: true, HttpStream: true, EgressPolicy: true, Available: true,
-		Fuel: true, WarmReuse: true, MaxWaitMs: cfg.PoolWaitMs,
+		Fuel: true, WarmReuse: true, DataApi: true, MaxWaitMs: cfg.PoolWaitMs,
 	}
 	if cfg.Wasi03 {
 		c.Interfaces = append(c.Interfaces, "wasi-http@0.3")
@@ -312,7 +312,7 @@ func (r *Runner) undo(p *proc, id, code string, err error) {
 	case again:
 		r.wake()
 	case err == nil:
-		_ = p.call(r.ctx, command{Op: "remove", Function: id}, "")
+		_ = r.unload(p, id)
 	}
 }
 
@@ -340,6 +340,7 @@ func (r *Runner) view(f *fn) *functionv1.Deployment {
 	}
 	if r.cur != nil {
 		d.Runtime = r.cur.version
+		d.TokenEndsAtMs = r.cur.access[id].Ends
 		r.cur.mu.Lock()
 		d.Exports = r.cur.exports[id]
 		r.cur.mu.Unlock()
@@ -409,6 +410,7 @@ func (r *Runner) remove(ctx context.Context, id string) error {
 	}
 	r.mu.Lock()
 	delete(r.fns, id)
+	delete(r.access, id)
 	var on []*proc // one that is being loaded finds out itself, at the end
 	if p := r.cur; p != nil && (p.loaded[id] != "" || p.failed[id].why != "") {
 		on = append(on, p)
@@ -421,10 +423,11 @@ func (r *Runner) remove(ctx context.Context, id string) error {
 		p.mu.Lock()
 		delete(p.exports, id)
 		p.mu.Unlock()
-		if err := p.call(ctx, command{Op: "remove", Function: id}, ""); err != nil && !errors.Is(err, errGone) {
+		if err := r.unload(p, id); err != nil && !errors.Is(err, errGone) {
 			return err
 		}
 	}
+	_ = r.share() // the other processes drop its token; one that does not is ended
 	return nil
 }
 

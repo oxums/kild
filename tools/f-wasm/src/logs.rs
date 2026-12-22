@@ -98,7 +98,11 @@ impl Lines {
             let newline = part.len() < bytes.len() && bytes[part.len()] == b'\n';
             bytes = &bytes[part.len() + usize::from(newline)..];
             if ends || newline {
+                // The core takes tokens out of whole lines: one that would be cut goes to the next.
+                let end = if newline { buf.len() } else { token_at_the_end(buf) };
+                let rest = buf.split_off(end);
                 self.emit(log, buf);
+                *buf = rest;
             }
         }
     }
@@ -115,6 +119,19 @@ impl Lines {
         log.line(self.level, String::from_utf8_lossy(line).into_owned());
         buf.clear();
     }
+}
+
+/// Where the token that `line` ends in the middle of begins, or its end. A
+/// token is shorter than the shortest line there is (256 bytes), so what fills
+/// a whole line is none, or has all of it.
+fn token_at_the_end(line: &[u8]) -> usize {
+    const START: &[u8] = b"kdt_";
+    let word = line.iter().rposition(|b| !(b.is_ascii_alphanumeric() || b"_-.".contains(b))).map_or(0, |i| i + 1);
+    let found = line[word..].windows(START.len()).position(|w| w == START);
+    let cut = found.map(|i| word + i).or_else(|| {
+        (1..START.len()).rev().map(|n| line.len().saturating_sub(n)).find(|i| START.starts_with(&line[*i..]))
+    });
+    cut.filter(|i| *i > 0).unwrap_or(line.len())
 }
 
 impl Drop for Lines {
@@ -196,6 +213,24 @@ mod tests {
             got.push(l.text);
         }
         got
+    }
+
+    #[test]
+    fn a_token_is_never_cut_in_two() {
+        let token = "kdt_djJ8azF8Zm58MQ.c2ln-_";
+        for before in 0..=100 {
+            let text = format!("{}{token} {}", " ".repeat(before), "y".repeat(60));
+            let got = lines(10, 80, &[&text]);
+            assert_eq!(got.concat(), text);
+            assert!(got.iter().any(|l| l.contains(token)), "{before}: {got:?}");
+            assert!(
+                got.iter().all(|l| l.contains(token) || !l.contains("kdt") && !l.contains("c2ln")),
+                "{before}: {got:?}"
+            );
+        }
+        // No token is that long, and a line has to end.
+        let long = "kdt_".to_string() + &"a".repeat(200);
+        assert_eq!(lines(10, 80, &[&long]).concat(), long);
     }
 
     #[test]

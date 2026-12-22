@@ -4903,6 +4903,21 @@ The editor asks the runner to check the code (bundling, imports, the build plan)
 | Scopes | instance, user |
 | Environment | `KILD_UI_FUNCTIONS_CHECK_DELAY` |
 
+### `ui.functions.connections.code_height`
+
+**Connection code height** · _visible to the dashboard_
+
+Height of the code to copy in a function's Connections. One height for every language, so nothing moves when you switch.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `240` |
+| Unit | px |
+| Range | 120 – 1200 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FUNCTIONS_CONNECTIONS_CODE_HEIGHT` |
+
 ### `ui.functions.editor.font_size`
 
 **Editor font size** · _visible to the dashboard_
@@ -4978,7 +4993,7 @@ How many invocations the list loads at a time.
 
 **Show the tools under the editor** · _visible to the dashboard_
 
-Test, Invocations, Logs and Triggers open below the code editor; off starts them collapsed (the chevron beside their tabs toggles them).
+Test, Invocations, Logs, Connections and Triggers open below the code editor; off starts them collapsed (the chevron beside their tabs toggles them).
 
 | | |
 |---|---|

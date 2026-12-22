@@ -62,19 +62,23 @@ import (
 // compRunner is a runner that takes components, streams and enforces egress.
 type compRunner struct {
 	functionv1connect.UnimplementedFunctionServiceHandler
-	mu      sync.Mutex
-	caps    *functionv1.Capabilities
-	arts    map[string][]byte
-	fns     map[string]*functionv1.Manifest
-	deploys []*functionv1.Manifest
-	puts    int
-	refuse  error // Deploy's answer
-	order   *[]string
-	ep      *functionv1.StreamEndpoint
-	asked   int // GetStreamEndpoint
-	logs    map[string][]*functionv1.LogLine
-	invokes int
-	invoke  func(context.Context, *functionv1.InvokeRequest) (*functionv1.InvokeResponse, error) // nil: "whole"
+	mu        sync.Mutex
+	caps      *functionv1.Capabilities
+	arts      map[string][]byte
+	fns       map[string]*functionv1.Manifest
+	deploys   []*functionv1.Manifest
+	puts      int
+	refuse    error // Deploy's answer
+	order     *[]string
+	ep        *functionv1.StreamEndpoint
+	asked     int // GetStreamEndpoint
+	logs      map[string][]*functionv1.LogLine
+	invokes   int
+	access    map[string]*functionv1.DataAccess // SetDataApi (token_test.go)
+	address   string
+	doorKey   string
+	accessErr error
+	invoke    func(context.Context, *functionv1.InvokeRequest) (*functionv1.InvokeResponse, error) // nil: "whole"
 }
 
 func (r *compRunner) GetCapabilities(context.Context, *connect.Request[functionv1.GetCapabilitiesRequest]) (*connect.Response[functionv1.GetCapabilitiesResponse], error) {
@@ -126,6 +130,7 @@ func (r *compRunner) List(context.Context, *connect.Request[functionv1.ListReque
 		if m.Artifact.GetNative() {
 			d.NativeDigest = m.Artifact.Digest
 		}
+		d.TokenEndsAtMs = r.access[id].GetEndsAtMs()
 		res.Deployments = append(res.Deployments, d)
 	}
 	return connect.NewResponse(res), nil

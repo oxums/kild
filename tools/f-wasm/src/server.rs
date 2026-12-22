@@ -184,6 +184,7 @@ impl Runner {
             self.deploying.lock().unwrap().remove(id);
             functions.remove(id)
         };
+        self.client.data_api.remove(id);
         if let Some(old) = old {
             self.idle.forget(&old);
         }
@@ -201,11 +202,17 @@ impl Runner {
 
     /// A warm instance or places for a new one; waits for places up to
     /// poolWaitMs. The error says what was full.
-    async fn room(&self, f: &Arc<Function>) -> Result<Room, String> {
-        if f.reuse
+    async fn room(&self, f: &Arc<Function>, log: &CallLog) -> Result<Room, String> {
+        while f.reuse
             && let Some(warm) = self.idle.take(f)
         {
-            return Ok(Room::Warm(warm));
+            let access = self.client.data_api.of(&f.id);
+            if warm.fits(f, access.as_deref()) {
+                return Ok(Room::Warm(warm));
+            }
+            if access.is_some_and(|a| !f.over_before(a.ends)) {
+                f.cold(log, "its token for Kild's data API (KILD_TOKEN) ends before another call would surely be over: shorten the function's timeout (limits.timeoutMs), or raise functions.token.ttl");
+            }
         }
         let project = &f.project;
         let until = Instant::now() + Duration::from_millis(self.cfg.pool_wait_ms);
@@ -348,7 +355,7 @@ impl Runner {
             project: f.project.clone(),
             lost: f.lost.clone(),
         });
-        let room = match self.room(&f).await {
+        let room = match self.room(&f, &log).await {
             Ok(room) => room,
             Err(why) => {
                 // Once a second: a full pool refuses many calls.

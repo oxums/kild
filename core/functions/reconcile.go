@@ -19,6 +19,7 @@ import (
 func (s *Service) Run(ctx context.Context) {
 	defer s.FlushRecords(context.Background()) // last: answers still going out queue theirs
 	defer s.late.Wait()
+	defer s.closeDoor() // functions that still answer may use it
 	defer s.stopConsumers()
 	defer s.closeGateway()
 	t := time.NewTimer(0)
@@ -40,7 +41,7 @@ func (s *Service) Run(ctx context.Context) {
 				s.Log.Warn("prune function invocations", "err", err)
 			}
 		}
-		t.Reset(SetReconcile.Get(s.Config, config.Instance))
+		t.Reset(min(SetReconcile.Get(s.Config, config.Instance), s.tokenPause()))
 	}
 }
 
@@ -158,6 +159,11 @@ func (s *Service) Reconcile(ctx context.Context) error {
 				}
 			}
 		}
+		tokens := map[string]tokenFor{}
+		for fid, f := range onRunner[ri.ID] {
+			tokens[fid] = tokenFor{fid, f.d.EnvironmentID, f.snap.ProjectID}
+		}
+		s.renewTokens(ctx, ri.ID, caps, has, tokens)
 		// Only a missing function is put back: a different version is a deployment in flight.
 		for fid, f := range onRunner[ri.ID] {
 			if caps.EgressPolicy {

@@ -96,6 +96,9 @@ type command struct {
 	Op       string `json:"op"`
 	Function any    `json:"function,omitempty"` // a spec, or an id
 	Node     *node  `json:"node,omitempty"`
+	// api: where the data API is, and what the functions it names have now
+	door
+	Functions map[string]access `json:"functions,omitzero"`
 }
 
 type event struct {
@@ -155,7 +158,8 @@ type proc struct {
 	waiting map[uint64]waiter
 	exports map[string][]string // what each function answers
 
-	nodeMu sync.Mutex // one change of the server's network rules at a time
+	nodeMu   sync.Mutex // one change of the server's network rules at a time
+	accessMu sync.Mutex // the same for the functions' tokens
 
 	// Guarded by Runner.mu:
 	gone     bool
@@ -165,6 +169,9 @@ type proc struct {
 	loadedAt time.Time     // when it had every function for the first time
 	calls    int           // buffered calls on it
 	idle     chan struct{} // once retired: closed when calls is 0
+	// What it has of Runner.door and Runner.access.
+	door   door
+	access map[string]access
 }
 
 type waiter struct {

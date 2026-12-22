@@ -19,6 +19,7 @@ import (
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/dataapi"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/netx"
 	"github.com/lu2000luk/kild/core/s3gw"
@@ -306,19 +307,25 @@ func (s *Server) bucket(ctx context.Context, act authz.Action, envID, resID stri
 	if err != nil {
 		return nil, nil, err
 	}
+	rec, err := s.bucketRecord(ctx, e, resID)
+	return e, rec, err
+}
+
+// bucketRecord is a bucket of e. No authorization: callers check.
+func (s *Server) bucketRecord(ctx context.Context, e *domain.Environment, resID string) (*buckets.Record, error) {
 	s.initStorage()
 	rec, err := s.storage.svc.ByResource(ctx, e.ID, resID)
 	if errors.Is(err, store.ErrNotFound) { // just deployed: make its storage now instead of waiting for the next pass
 		if _, rerr := s.storage.svc.Reconcile(ctx, e); rerr != nil {
-			return nil, nil, problem(http.StatusServiceUnavailable, "bucket_storage", "Bucket storage unavailable", rerr.Error())
+			return nil, problem(http.StatusServiceUnavailable, "bucket_storage", "Bucket storage unavailable", rerr.Error())
 		}
 		rec, err = s.storage.svc.ByResource(ctx, e.ID, resID)
 	}
 	if errors.Is(err, store.ErrNotFound) {
-		return nil, nil, problem(http.StatusNotFound, "no_bucket", "No such bucket",
+		return nil, problem(http.StatusNotFound, "no_bucket", "No such bucket",
 			fmt.Sprintf("Environment %s has no deployed bucket %s. A bucket added in your draft gets its storage once the change is applied.", e.Name, resID))
 	}
-	return e, rec, err
+	return rec, err
 }
 
 func (s *Server) liveBucket(ctx context.Context, act authz.Action, envID, resID string) (*domain.Environment, *buckets.Record, *s3gw.Bucket, error) {
@@ -326,15 +333,20 @@ func (s *Server) liveBucket(ctx context.Context, act authz.Action, envID, resID 
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	gb, err := s.openBucket(rec)
+	return e, rec, gb, err
+}
+
+func (s *Server) openBucket(rec *buckets.Record) (*s3gw.Bucket, error) {
 	if rec.DeletedAt != nil {
-		return nil, nil, nil, problem(http.StatusGone, "bucket_deleted", "Bucket deleted",
+		return nil, problem(http.StatusGone, "bucket_deleted", "Bucket deleted",
 			fmt.Sprintf("“%s” was deleted; its data is kept until %s. Restore it to use it again (POST …/restore).", rec.Name, s.storage.svc.GraceEnd(rec).Format(time.RFC1123)))
 	}
 	gb, err := s.storage.svc.GatewayBucket(rec)
 	if err != nil {
-		return nil, nil, nil, problem(http.StatusServiceUnavailable, "bucket_storage", "Bucket storage unavailable", err.Error())
+		return nil, problem(http.StatusServiceUnavailable, "bucket_storage", "Bucket storage unavailable", err.Error())
 	}
-	return e, rec, gb, nil
+	return gb, nil
 }
 
 // storageErr turns a storage component error into a problem.
@@ -430,6 +442,37 @@ func objectView(o *storagev1.ObjectInfo) ObjectView {
 		LastModified: time.UnixMilli(o.LastModifiedMs).UTC(), Metadata: o.Metadata}
 }
 
+// objectPage is one page of a listing.
+type objectPage struct {
+	Prefix  string       `json:"prefix"`
+	Objects []ObjectView `json:"objects"`
+	Folders []string     `json:"folders" doc:"Common prefixes, each ending in the delimiter."`
+	Next    string       `json:"next,omitempty" doc:"Pass as after for the next page; absent on the last page."`
+}
+
+// listObjects is one page; limit 0: s3.api.list_max.
+func (s *Server) listObjects(ctx context.Context, b *s3gw.Bucket, prefix, delimiter, after string, limit int) (*objectPage, error) {
+	if limit <= 0 {
+		limit = setBucketListMax.Get(s.cfg, config.Instance)
+	}
+	res, err := b.Storage.ListObjects(ctx, connect.NewRequest(&storagev1.ListObjectsRequest{Bucket: b.Backend, Prefix: prefix, Delimiter: delimiter,
+		ContinuationToken: after, MaxKeys: uint32(min(limit, 1000))})) //nolint:gosec // bounded
+	if err != nil {
+		return nil, storageErr(err)
+	}
+	out := &objectPage{Prefix: prefix, Objects: make([]ObjectView, 0, len(res.Msg.Objects)), Folders: res.Msg.CommonPrefixes}
+	if out.Folders == nil {
+		out.Folders = []string{}
+	}
+	for _, o := range res.Msg.Objects {
+		out.Objects = append(out.Objects, objectView(o))
+	}
+	if res.Msg.Truncated {
+		out.Next = res.Msg.NextContinuationToken
+	}
+	return out, nil
+}
+
 func (s *Server) registerBuckets() {
 	s.initStorage()
 	tags := []string{"Buckets"}
@@ -497,12 +540,6 @@ func (s *Server) registerBuckets() {
 		After     string `query:"after" doc:"The next cursor of the previous page."`
 		Limit     int    `query:"limit" minimum:"0" maximum:"1000" doc:"0: s3.api.list_max."`
 	}
-	type objectPage struct {
-		Prefix  string       `json:"prefix"`
-		Objects []ObjectView `json:"objects"`
-		Folders []string     `json:"folders" doc:"Common prefixes, each ending in the delimiter."`
-		Next    string       `json:"next,omitempty" doc:"Pass as after for the next page; absent on the last page."`
-	}
 	huma.Register(s.api, huma.Operation{OperationID: "list-bucket-objects", Method: http.MethodGet, Path: "/v1/environments/{env}/buckets/{id}/objects", Tags: tags,
 		Summary: "List objects", Description: "Lexicographic by key, like S3's ListObjectsV2. Folders are common prefixes."},
 		func(ctx context.Context, in *listIn) (*struct{ Body objectPage }, error) {
@@ -510,26 +547,11 @@ func (s *Server) registerBuckets() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			limit := in.Limit
-			if limit <= 0 {
-				limit = setBucketListMax.Get(s.cfg, config.Instance)
-			}
-			res, err := b.Storage.ListObjects(ctx, connect.NewRequest(&storagev1.ListObjectsRequest{Bucket: b.Backend, Prefix: in.Prefix, Delimiter: in.Delimiter,
-				ContinuationToken: in.After, MaxKeys: uint32(min(limit, 1000))})) //nolint:gosec // bounded
+			out, err := s.listObjects(ctx, b, in.Prefix, in.Delimiter, in.After, in.Limit)
 			if err != nil {
-				return nil, s.fail(storageErr(err))
+				return nil, s.fail(err)
 			}
-			out := objectPage{Prefix: in.Prefix, Objects: make([]ObjectView, 0, len(res.Msg.Objects)), Folders: res.Msg.CommonPrefixes}
-			if out.Folders == nil {
-				out.Folders = []string{}
-			}
-			for _, o := range res.Msg.Objects {
-				out.Objects = append(out.Objects, objectView(o))
-			}
-			if res.Msg.Truncated {
-				out.Next = res.Msg.NextContinuationToken
-			}
-			return &struct{ Body objectPage }{out}, nil
+			return &struct{ Body objectPage }{*out}, nil
 		})
 
 	type delIn struct {
@@ -759,8 +781,7 @@ func parseRange(h string, size uint64) (start, end uint64, ok bool, err error) {
 }
 
 func (s *Server) getObjectContent(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	_, _, b, err := s.liveBucket(ctx, authz.Read, r.PathValue("env"), r.PathValue("id"))
+	_, _, b, err := s.liveBucket(r.Context(), authz.Read, r.PathValue("env"), r.PathValue("id"))
 	if err != nil {
 		writeErr(w, s.fail(err))
 		return
@@ -770,6 +791,12 @@ func (s *Server) getObjectContent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, s.fail(err))
 		return
 	}
+	s.serveObject(w, r, b, key)
+}
+
+// serveObject answers GET and HEAD with an object, or the range asked for.
+func (s *Server) serveObject(w http.ResponseWriter, r *http.Request, b *s3gw.Bucket, key string) {
+	ctx := r.Context()
 	head, err := b.Storage.HeadObject(ctx, connect.NewRequest(&storagev1.HeadObjectRequest{Bucket: b.Backend, Key: key}))
 	if err != nil {
 		writeErr(w, s.fail(storageErr(err)))
@@ -832,8 +859,7 @@ func cmpStr(a, b string) string {
 }
 
 func (s *Server) putObjectContent(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	_, rec, b, err := s.liveBucket(ctx, authz.Edit, r.PathValue("env"), r.PathValue("id"))
+	_, rec, b, err := s.liveBucket(r.Context(), authz.Edit, r.PathValue("env"), r.PathValue("id"))
 	if err != nil {
 		writeErr(w, s.fail(err))
 		return
@@ -843,22 +869,40 @@ func (s *Server) putObjectContent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, s.fail(err))
 		return
 	}
-	if lim := s3gw.SetMaxObjectBytes.Get(s.cfg, config.Instance); r.ContentLength > int64(lim) {
-		writeProblem(w, http.StatusRequestEntityTooLarge, "too_large", "Object too large", fmt.Sprintf("Objects can be at most %d bytes (s3.gateway.max_object_bytes).", lim))
+	s.storeObject(w, r, rec, b, key)
+}
+
+// storeObject writes the request's body to key and answers with the object.
+func (s *Server) storeObject(w http.ResponseWriter, r *http.Request, rec *buckets.Record, b *s3gw.Bucket, key string) {
+	ctx := r.Context()
+	room := int64(s3gw.SetMaxObjectBytes.Get(s.cfg, config.Instance))
+	tooLarge := func() {
+		writeProblem(w, http.StatusRequestEntityTooLarge, "too_large", "Object too large",
+			fmt.Sprintf("Objects can be at most %d bytes (s3.gateway.max_object_bytes). Raise the limit, or split the object.", room))
+	}
+	if r.ContentLength > room {
+		tooLarge()
 		return
 	}
-	if b.MaxBytes > 0 && r.ContentLength > 0 {
+	if b.MaxBytes > 0 && r.ContentLength != 0 {
 		used, err := s.storage.svc.Usage(ctx, b)
 		if err != nil {
 			s.log.Warn("bucket usage lookup failed; allowing the upload", "bucket", b.Name, "err", err)
 		}
-		if err == nil && used+r.ContentLength > b.MaxBytes {
-			writeProblem(w, http.StatusInsufficientStorage, "quota_exceeded", "Bucket is full",
-				fmt.Sprintf("Uploading %d bytes would take “%s” past its limit of %d bytes (%d used). Raise Max size in the bucket's Settings, ask an admin to raise the project's bucket storage quota, or delete objects first.",
-					r.ContentLength, rec.Name, b.MaxBytes, used))
-			return
+		if left := b.MaxBytes - used; err == nil && left < max(r.ContentLength, room) {
+			full := func() {
+				writeProblem(w, http.StatusInsufficientStorage, "quota_exceeded", "Bucket is full",
+					fmt.Sprintf("This upload does not fit in “%s”: its limit is %d bytes, and %d are used. Raise Max size in the bucket's Settings, ask an admin to raise the project's bucket storage quota, or delete objects first.",
+						rec.Name, b.MaxBytes, used))
+			}
+			if left <= 0 || r.ContentLength > left {
+				full()
+				return
+			}
+			room, tooLarge = left, full
 		}
 	}
+	body := http.MaxBytesReader(w, r.Body, room) // one that does not say its size in front is counted as it comes
 	stream := b.Storage.PutObject(ctx)
 	size := r.ContentLength
 	if size < 0 {
@@ -871,14 +915,18 @@ func (s *Server) putObjectContent(w http.ResponseWriter, r *http.Request) {
 	}
 	buf := make([]byte, s3gw.SetStreamChunkBytes.Get(s.cfg, config.Instance))
 	for {
-		n, rerr := io.ReadFull(r.Body, buf)
+		n, rerr := s3gw.Fill(body, buf)
 		if n > 0 {
 			if err := stream.Send(&storagev1.PutObjectRequest{Part: &storagev1.PutObjectRequest_Chunk{Chunk: append([]byte(nil), buf[:n]...)}}); err != nil {
 				break // the real error comes from CloseAndReceive
 			}
 		}
-		if rerr == io.EOF || rerr == io.ErrUnexpectedEOF {
+		if rerr == io.EOF {
 			break
+		}
+		if dataapi.MaxBodyError(rerr) {
+			tooLarge()
+			return
 		}
 		if rerr != nil {
 			writeProblem(w, http.StatusBadRequest, "upload_cut", "Upload interrupted", "The upload stopped before the end ("+rerr.Error()+"). Try again.")

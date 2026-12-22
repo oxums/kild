@@ -1,13 +1,13 @@
 // The Code tab of a function: the runner, the files (edited in VS Code, D122),
 // Deploy (⌘S), the runner's check as code syncs in, then Test, Invocations,
-// Logs and Config below. Edits are a draft kept per function while the page is open;
+// Logs, Connections and Config below. Edits are a draft kept per function while the page is open;
 // Deploy saves them as a revision and deploys it (PUT /v1/functions/{id}).
 // Where the runner takes one compiled component (f/wasm), a card with it is in
 // place of the files (ArtifactCard.tsx).
 // Patterns: a single save-and-deploy action with the check inline (Cloudflare
 // Workers quick editor, Val Town), test-invoke beside the code (AWS Lambda
 // console test events), an invocations list with replay (Vercel/Netlify logs).
-import { Braces, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Download, FileCode2, FileDigit, FilePlus2, FileUp, History, Play, ScrollText, Settings2, Star, Trash2, Undo2, Upload } from "lucide-react";
+import { Braces, Cable, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Download, FileCode2, FileDigit, FilePlus2, FileUp, History, Play, ScrollText, Settings2, Star, Trash2, Undo2, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/api";
 import { brandIcon } from "@/canvas/NodeIcon";
@@ -36,6 +36,7 @@ import { functionsApi, type FunctionCheck, type FnArtifact, type FunctionRunnerV
 import { ArtifactCard, ComponentMisfit, FilesMisfit, type Back } from "./ArtifactCard";
 import { dropUpload, startUpload } from "./artifact";
 import { ConfigPanel } from "./ConfigPanel";
+import { ConnectionsPanel } from "./ConnectionsPanel";
 import { Exports } from "./Exports";
 import { InvocationsPanel } from "./InvocationsPanel";
 import { downloadFnFile } from "./BinaryFile";
@@ -48,11 +49,12 @@ import { putFunction, useFunction, useFunctionLive, useRunners } from "./queries
 import { TestPanel, emptyTest, type TestState } from "./TestPanel";
 import { openFunctionEditor, useWorkcopySync } from "./workcopy";
 
-type Sub = "test" | "invocations" | "logs" | "config";
+type Sub = "test" | "invocations" | "logs" | "connections" | "config";
 const subs = [
   { value: "test" as const, label: "Test", icon: Play },
   { value: "invocations" as const, label: "Invocations", icon: History },
   { value: "logs" as const, label: "Logs", icon: ScrollText },
+  { value: "connections" as const, label: "Connections", icon: Cable },
   { value: "config" as const, label: "Triggers & limits", icon: Settings2 },
 ];
 
@@ -336,7 +338,7 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
         </section>
       )}
 
-      <div className="flex items-center gap-1">
+      <div className="@container flex items-center gap-1">
         <Tabs
           value={sub}
           onChange={(v) => {
@@ -345,7 +347,8 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
           }}
           items={subs}
           aria-label="Function tools"
-          className="min-w-0 flex-1"
+          // Five labels fit the panel's own width without their icons; in a narrower one they scroll sideways, never cut or wrapped.
+          className="min-w-0 flex-1 [&_svg]:hidden @[32rem]:[&_svg]:block @max-[25rem]:overflow-x-auto @max-[25rem]:overflow-y-hidden @max-[25rem]:[scrollbar-width:none] [&>button]:shrink-0"
         />
         <IconButton
           label={toolsOpen ? "Collapse the tools" : "Show the tools"}
@@ -371,6 +374,7 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
         />
       )}
       {sub === "logs" && <FunctionLogs fn={fn} />}
+      {sub === "connections" && <ConnectionsPanel envId={envId} fn={fn} />}
       {sub === "config" && <ConfigPanel envId={envId} fn={fn} spec={draft} setSpec={setDraft} runner={runnerView} />}
           </motion.div>
         )}

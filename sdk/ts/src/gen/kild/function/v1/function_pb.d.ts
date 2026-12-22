@@ -181,6 +181,13 @@ export declare type Capabilities = Message<"kild.function.v1.Capabilities"> & {
    * @generated from field: bool warm_reuse = 21;
    */
   warmReuse: boolean;
+
+  /**
+   * SetDataApi is implemented: functions get a token of their own
+   *
+   * @generated from field: bool data_api = 22;
+   */
+  dataApi: boolean;
 };
 
 /**
@@ -658,6 +665,14 @@ export declare type Deployment = Message<"kild.function.v1.Deployment"> & {
    * @generated from field: string native_digest = 9;
    */
   nativeDigest: string;
+
+  /**
+   * When the token the runner holds for it ends (SetDataApi), Unix
+   * milliseconds; 0: it holds none. A restarted runner has lost them all.
+   *
+   * @generated from field: int64 token_ends_at_ms = 10;
+   */
+  tokenEndsAtMs: bigint;
 };
 
 /**
@@ -1462,6 +1477,98 @@ export declare type SocketResponse = Message<"kild.function.v1.SocketResponse"> 
 export declare const SocketResponseSchema: GenMessage<SocketResponse>;
 
 /**
+ * @generated from message kild.function.v1.SetDataApiRequest
+ */
+export declare type SetDataApiRequest = Message<"kild.function.v1.SetDataApiRequest"> & {
+  /**
+   * Where the data API listens for functions, "127.0.0.1:40123". It serves
+   * /v1/data/ and nothing else, so requests to it pass no egress rule.
+   *
+   * @generated from field: string address = 1;
+   */
+  address: string;
+
+  /**
+   * @generated from field: repeated kild.function.v1.DataAccess functions = 2;
+   */
+  functions: DataAccess[];
+
+  /**
+   * The runner sends it as X-Kild-Door with every request it passes there, and
+   * the id of the function that asks as X-Kild-Function, in place of what the
+   * function put into either. The core takes a function's token only from that
+   * function. Visible ASCII, as secret as a token.
+   *
+   * @generated from field: string key = 3;
+   */
+  key: string;
+};
+
+/**
+ * Describes the message kild.function.v1.SetDataApiRequest.
+ * Use `create(SetDataApiRequestSchema)` to create a new message.
+ */
+export declare const SetDataApiRequestSchema: GenMessage<SetDataApiRequest>;
+
+/**
+ * DataAccess is one function's way to the data API. A request goes to
+ * SetDataApiRequest.address when it is for http://kild.internal, or for
+ * origin with a path under /v1/data/.
+ *
+ * @generated from message kild.function.v1.DataAccess
+ */
+export declare type DataAccess = Message<"kild.function.v1.DataAccess"> & {
+  /**
+   * may be one that Deploy names later
+   *
+   * @generated from field: string function_id = 1;
+   */
+  functionId: string;
+
+  /**
+   * Its token: KILD_TOKEN when an instance starts, and kild.token in
+   * wasi:config, which is always the newest. Empty: it gets none, and what it
+   * had is dropped.
+   *
+   * @generated from field: string token = 2;
+   */
+  token: string;
+
+  /**
+   * Unix milliseconds
+   *
+   * @generated from field: int64 ends_at_ms = 3;
+   */
+  endsAtMs: bigint;
+
+  /**
+   * The data API's address in the function's variables (KV_URL, QUEUE_URL),
+   * e.g. "https://kild.example.com". Empty: none.
+   *
+   * @generated from field: string origin = 4;
+   */
+  origin: string;
+};
+
+/**
+ * Describes the message kild.function.v1.DataAccess.
+ * Use `create(DataAccessSchema)` to create a new message.
+ */
+export declare const DataAccessSchema: GenMessage<DataAccess>;
+
+/**
+ * @generated from message kild.function.v1.SetDataApiResponse
+ */
+export declare type SetDataApiResponse = Message<"kild.function.v1.SetDataApiResponse"> & {
+};
+
+/**
+ * Describes the message kild.function.v1.SetDataApiResponse.
+ * Use `create(SetDataApiResponseSchema)` to create a new message.
+ */
+export declare const SetDataApiResponseSchema: GenMessage<SetDataApiResponse>;
+
+/**
  * @generated from enum kild.function.v1.Tier
  */
 export enum Tier {
@@ -1628,6 +1735,20 @@ export declare const FunctionService: GenService<{
     methodKind: "unary";
     input: typeof GetStreamEndpointRequestSchema;
     output: typeof GetStreamEndpointResponseSchema;
+  },
+  /**
+   * Lets functions reach Kild's data API with a token of their own
+   * (capabilities.data_api, D358). Replaces what the runner holds for the
+   * functions it names and leaves the others; the core calls it before a
+   * Deploy and again before each token ends. Runners keep it in memory only,
+   * never on disk or in a log, and drop it with Remove.
+   *
+   * @generated from rpc kild.function.v1.FunctionService.SetDataApi
+   */
+  setDataApi: {
+    methodKind: "unary";
+    input: typeof SetDataApiRequestSchema;
+    output: typeof SetDataApiResponseSchema;
   },
 }>;
 

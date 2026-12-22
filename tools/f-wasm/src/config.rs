@@ -4,6 +4,7 @@
 use ipnet::IpNet;
 use serde::Deserialize;
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -99,6 +100,28 @@ pub struct FunctionSpec {
     pub trigger_token: String,
     #[serde(default)]
     pub egress: Egress,
+}
+
+/// A function's way to Kild's data API (data_api.rs).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Access {
+    /// Empty: it has none.
+    pub token: Token,
+    /// When the token ends, Unix milliseconds.
+    pub ends: u64,
+    /// The address its variables name, "https://kild.example.com"; empty: none.
+    pub origin: String,
+}
+
+/// A secret: it does not print itself.
+#[derive(Deserialize)]
+pub struct Token(pub String);
+
+impl fmt::Debug for Token {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("***")
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

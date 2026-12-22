@@ -26,7 +26,8 @@ CI is [f-wasm.yml](../../.github/workflows/f-wasm.yml): both architectures, the 
 | `{"id":1,"op":"deploy","function":{…}}` (`FunctionSpec`) | `{"event":"reply","id":1,"exports":["http","schedule"]}` when the function serves (what the component answers), or `{"event":"reply","id":1,"error":"…"}`: the version before it keeps serving |
 | `{"id":2,"op":"remove","function":"res_1"}` | `reply` |
 | `{"id":3,"op":"node","node":{"deny":[],"allow":[],"host":[],"hostPorts":[]}}` | `reply`. The server's network rules, replaced as a whole |
-| `{"id":4,"op":"drain"}` | none: stops listening, waits for running calls and their answers (up to `drainMs`), exits with 0 |
+| `{"id":4,"op":"api","address":"127.0.0.1:40123","key":"…","functions":{"res_1":{"token":"kdt_…","ends":1766000000000,"origin":"https://kild.example.com"}}}` | `reply`. The way to Kild's data API, replaced for the functions it names and left for the others. `"token":""`: none |
+| `{"id":5,"op":"drain"}` | none: stops listening, waits for running calls and their answers (up to `drainMs`), exits with 0 |
 
 Deploys run side by side and may be answered out of order. Deploying again with the same digest does not compile again, so a new variable or egress policy takes effect at once. For one function the order of the commands counts: a deploy that a later deploy or `remove` of the same function overtook is answered with an error and changes nothing.
 
@@ -57,6 +58,14 @@ A call stops when its client goes away.
 
 **Warm instances** (`src/reuse.rs`). With `reuse` in its `FunctionSpec` a function's instance goes back into a list after a call that ended well, left nothing open and used less than `reuseMemoryPercent` of its memory. The list is keyed by the deployed version. An idle instance holds its slots and memory, so it is dropped as soon as a call would have to wait for them.
 
+**Kild's data API** (`src/data_api.rs`). A function with a token finds it in `KILD_TOKEN`, with `KILD_API` next to it, as they were when its instance started. In `wasi:config` they are `kild.token` and `kild.api`, read anew each time: a token that is replaced while a call runs is what the next read answers. A variable of the function's own that has one of the first two names stays what it is. A warm instance is not used again when the token in its environment ends within the function's timeout, or when the function got or lost its token since.
+
+- Who asks: the runner puts `x-kild-function` (the function's id) and `x-kild-door` (the `key` of `op: api`, which proves that the runner wrote the first) on what it passes on, in place of what the function sent under these names. Kild takes a token only from its own function.
+- Where tokens and the key are: in the memory of this process and of the Go component. Never in a file, a log line or an error. A line over `log_line_bytes` is cut before a token and never inside one, because Kild hides tokens line by line. The process gets them after each start, before its functions.
+- What passes the egress rules: requests to the host `kild.internal` (any scheme and port), and to the function's `origin` (the same scheme, host and port) with a path under `/v1/data/`. Both go to `address` over plain HTTP, whatever the policy, the function's own list and the egress device say. Only the data API listens there, and it judges the path as the function wrote it.
+- What does not: everything else at the origin (the rest of Kild's API), the same listener by its address or as `localhost`, and all of it for a function without a token. `kild.internal` is never looked up.
+- The runner never sends a token by itself. A function that is talked into fetching an address must not hand over its rights along with the answer.
+
 **Fuel**. A function with `fuel` is compiled for a second engine, which starts with the first such function. The compile cache tells the two apart.
 
 Guests share the threads. One that computes for longer than a tick (`epochTickMs`) takes turns with the others like it, on all threads but one, so loops never keep short calls or connections waiting (`Fair` in `src/call.rs`). What the runner holds in its own memory for a call (handles, headers, pieces of bodies) counts against `projectShare` and `maxMemoryTotal` too, by what each handle really holds, looked at after every call the guest makes to the host (`src/held.rs`). A request under way counts 512 KiB until its connection is gone, and a call that came with a body 128 KiB for what waits of it. One set of headers, written by a guest or answered by a server, has at most 64 KiB, and one call to the host carries at most 128 KiB.
@@ -67,7 +76,7 @@ One project's functions together take at most `projectShare` percent of the slot
 
 In this order, before the first component is read: certificates loaded, socket bound, then no capabilities, no new privileges, no core dumps, Landlock (the state directory, the files name resolution reads, no new ports), seccomp (TCP and UDP only, no listening, no processes, no signals to others; anything unknown is answered "not implemented"). `sandbox: strict` refuses to start when one of these is missing. It does accept an older Landlock: the rule against new ports needs Linux 6.7 and the one for signals and abstract sockets 6.12, and seccomp refuses listening, unix sockets and signals to others on every kernel.
 
-What it cannot stop, should a guest ever run native code in this process: reading the other functions' variables and calls, the signing key, and connecting to any address over TCP and UDP (the egress rules are checked in this process). It could also leave a changed compile in `cache/` for the next start: after an update for a Wasmtime escape, delete that directory.
+What it cannot stop, should a guest ever run native code in this process: reading the other functions' variables, calls and tokens, the signing key, and connecting to any address over TCP and UDP (the egress rules are checked in this process). It could also leave a changed compile in `cache/` for the next start: after an update for a Wasmtime escape, delete that directory.
 
 ## Updating Wasmtime
 

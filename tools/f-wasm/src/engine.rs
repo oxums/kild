@@ -1,14 +1,15 @@
 //! The Wasmtime engine and the functions loaded into it.
 
-use crate::config::{Config, FunctionSpec};
+use crate::config::{Access, Config, FunctionSpec};
+use crate::data_api;
 use crate::egress::{Outbound, Policy};
 use crate::held::Held;
 use crate::limits::{Limits, Project};
-use crate::logs::Output;
+use crate::logs::{CallLog, Output};
 use crate::world::World;
-use crate::{WASMTIME, sign};
-use std::sync::Arc;
+use crate::{WASMTIME, sign, unix_ms};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Semaphore;
 use wasmtime::component::types::ComponentItem;
@@ -25,14 +26,25 @@ use wasmtime_wasi_http::{WasiHttpCtx, WasiHttpCtxView, WasiHttpView};
 
 /// What a store holds: the instance's own things, then the running call's.
 pub struct Host {
+    pub of: Arc<Function>,
     pub wasi: WasiCtx,
     pub table: ResourceTable,
     pub http: WasiHttpCtx,
+    /// What wasi:config answered last.
     pub vars: Arc<WasiConfigVariables>,
     pub limits: Limits,
     pub prints: [Output; 2],
     pub held: Held,
     pub out: Outbound,
+}
+
+impl Host {
+    /// wasi:config, asked again for every read: a token is replaced while a
+    /// call runs, and in instances that started with the one before.
+    fn config(&mut self) -> WasiConfig<'_> {
+        self.vars = self.of.vars(self.out.client.data_api.of(&self.of.id));
+        WasiConfig::new(&self.vars)
+    }
 }
 
 impl WasiView for Host {
@@ -62,7 +74,8 @@ pub struct Function {
     /// Pool slots one call takes, for its memories and tables.
     pub weight: u32,
     pub env: Vec<(String, String)>,
-    pub vars: Arc<WasiConfigVariables>,
+    /// What wasi:config answers: `env`, and what is in it of this access.
+    vars: Mutex<(Option<Arc<Access>>, Arc<WasiConfigVariables>)>,
     pub memory: u64,
     pub timeout: Duration,
     pub concurrency: usize,
@@ -78,7 +91,7 @@ pub struct Function {
     /// When a full pool was last told in its log.
     pub told_full: AtomicU64,
     /// Its log says why it gets no warm instance.
-    pub told_cold: AtomicBool,
+    told_cold: AtomicBool,
 }
 
 impl Function {
@@ -86,6 +99,29 @@ impl Function {
     pub fn exports(&self) -> Vec<&'static str> {
         let typed = [("schedule", self.world.schedule.is_some()), ("queue", self.world.queue.is_some())];
         std::iter::once("http").chain(typed.into_iter().filter(|(_, has)| *has).map(|(name, _)| name)).collect()
+    }
+
+    pub fn vars(&self, access: Option<Arc<Access>>) -> Arc<WasiConfigVariables> {
+        let mut vars = self.vars.lock().unwrap();
+        if vars.0.as_ref().map(Arc::as_ptr) != access.as_ref().map(Arc::as_ptr) {
+            let ours = access.iter().flat_map(|a| [("kild.token", a.token.0.as_str()), ("kild.api", data_api::URL)]);
+            let env = self.env.iter().map(|(k, v)| (k.as_str(), v.as_str()));
+            vars.1 = Arc::new(env.chain(ours).collect());
+            vars.0 = access;
+        }
+        vars.1.clone()
+    }
+
+    /// Whether a call that starts now is over before a token ends.
+    pub fn over_before(&self, ends: u64) -> bool {
+        unix_ms().saturating_add(self.timeout.as_millis() as u64) < ends
+    }
+
+    /// Says why it gets no warm instance, once.
+    pub fn cold(&self, log: &CallLog, why: &str) {
+        if !self.told_cold.swap(true, Ordering::Relaxed) {
+            log.line("warn", format!("Kild cannot reuse this function's instance: {why}. It starts a new one for each call. This is said once per version."));
+        }
     }
 }
 
@@ -307,7 +343,7 @@ pub fn load(
         world,
         weight,
         env: spec.env.into_iter().collect(),
-        vars: Arc::new(vars),
+        vars: Mutex::new((None, Arc::new(vars))),
         memory: spec.memory_bytes,
         timeout: Duration::from_millis(spec.timeout_ms),
         concurrency: spec.concurrency,
@@ -428,7 +464,7 @@ fn link(engine: &Engine, cfg: &Config, component: &Component) -> Result<(Instanc
     // gives it no files and no sockets (call.rs).
     wasmtime_wasi::p2::add_to_linker_async(&mut linker).map_err(fail)?;
     wasmtime_wasi_http::p2::add_only_http_to_linker_async(&mut linker).map_err(fail)?;
-    wasmtime_wasi_config::add_to_linker(&mut linker, |h: &mut Host| WasiConfig::new(&h.vars)).map_err(fail)?;
+    wasmtime_wasi_config::add_to_linker(&mut linker, Host::config).map_err(fail)?;
     if cfg.wasi03 {
         wasmtime_wasi::p3::add_to_linker(&mut linker).map_err(fail)?;
         wasmtime_wasi_http::p3::add_to_linker(&mut linker).map_err(fail)?;

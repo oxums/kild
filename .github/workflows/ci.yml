@@ -314,6 +314,32 @@ jobs:
       - name: Build and call every preset
         run: just test-presets
 
+  # SQL over HTTP (D358) on real databases, the oldest and the newest of each: the attack list, a role per function,
+  # cancelling, limits and types. The switch stays off until its review is read (docs/10), and until this is green.
+  sql:
+    name: sql (${{ matrix.image }})
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["postgres:13", "postgres:19", "mysql:8.4", "mariadb:11.4"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-sql-${{ hashFiles('go.sum') }}
+          restore-keys: go-sql-
+      - name: Attack, cancel, limit, convert
+        run: just test-sql ${{ matrix.image }}
+
   # The end-to-end job (Playwright against `kild dev`) is added with test/e2e at the end of P0;
   # `just e2e` is the entry point it will call.
 
@@ -321,7 +347,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [go, proto, web, kild-tcp, linux-root, two-nodes, mesh, pitr, presets]
+    needs: [go, proto, web, kild-tcp, linux-root, two-nodes, mesh, pitr, presets, sql]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

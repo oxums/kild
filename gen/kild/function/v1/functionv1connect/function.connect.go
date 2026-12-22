@@ -79,6 +79,9 @@ const (
 	// FunctionServiceGetStreamEndpointProcedure is the fully-qualified name of the FunctionService's
 	// GetStreamEndpoint RPC.
 	FunctionServiceGetStreamEndpointProcedure = "/kild.function.v1.FunctionService/GetStreamEndpoint"
+	// FunctionServiceSetDataApiProcedure is the fully-qualified name of the FunctionService's
+	// SetDataApi RPC.
+	FunctionServiceSetDataApiProcedure = "/kild.function.v1.FunctionService/SetDataApi"
 )
 
 // FunctionServiceClient is a client for the kild.function.v1.FunctionService service.
@@ -113,6 +116,12 @@ type FunctionServiceClient interface {
 	// Where the runner serves HTTP itself (capabilities.http_stream), so bodies
 	// stream both ways. See StreamEndpoint for the request's format.
 	GetStreamEndpoint(context.Context, *connect.Request[v1.GetStreamEndpointRequest]) (*connect.Response[v1.GetStreamEndpointResponse], error)
+	// Lets functions reach Kild's data API with a token of their own
+	// (capabilities.data_api, D358). Replaces what the runner holds for the
+	// functions it names and leaves the others; the core calls it before a
+	// Deploy and again before each token ends. Runners keep it in memory only,
+	// never on disk or in a log, and drop it with Remove.
+	SetDataApi(context.Context, *connect.Request[v1.SetDataApiRequest]) (*connect.Response[v1.SetDataApiResponse], error)
 }
 
 // NewFunctionServiceClient constructs a client for the kild.function.v1.FunctionService service. By
@@ -186,6 +195,12 @@ func NewFunctionServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(functionServiceMethods.ByName("GetStreamEndpoint")),
 			connect.WithClientOptions(opts...),
 		),
+		setDataApi: connect.NewClient[v1.SetDataApiRequest, v1.SetDataApiResponse](
+			httpClient,
+			baseURL+FunctionServiceSetDataApiProcedure,
+			connect.WithSchema(functionServiceMethods.ByName("SetDataApi")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -201,6 +216,7 @@ type functionServiceClient struct {
 	socket            *connect.Client[v1.SocketRequest, v1.SocketResponse]
 	putArtifact       *connect.Client[v1.PutArtifactRequest, v1.PutArtifactResponse]
 	getStreamEndpoint *connect.Client[v1.GetStreamEndpointRequest, v1.GetStreamEndpointResponse]
+	setDataApi        *connect.Client[v1.SetDataApiRequest, v1.SetDataApiResponse]
 }
 
 // GetCapabilities calls kild.function.v1.FunctionService.GetCapabilities.
@@ -253,6 +269,11 @@ func (c *functionServiceClient) GetStreamEndpoint(ctx context.Context, req *conn
 	return c.getStreamEndpoint.CallUnary(ctx, req)
 }
 
+// SetDataApi calls kild.function.v1.FunctionService.SetDataApi.
+func (c *functionServiceClient) SetDataApi(ctx context.Context, req *connect.Request[v1.SetDataApiRequest]) (*connect.Response[v1.SetDataApiResponse], error) {
+	return c.setDataApi.CallUnary(ctx, req)
+}
+
 // FunctionServiceHandler is an implementation of the kild.function.v1.FunctionService service.
 type FunctionServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -285,6 +306,12 @@ type FunctionServiceHandler interface {
 	// Where the runner serves HTTP itself (capabilities.http_stream), so bodies
 	// stream both ways. See StreamEndpoint for the request's format.
 	GetStreamEndpoint(context.Context, *connect.Request[v1.GetStreamEndpointRequest]) (*connect.Response[v1.GetStreamEndpointResponse], error)
+	// Lets functions reach Kild's data API with a token of their own
+	// (capabilities.data_api, D358). Replaces what the runner holds for the
+	// functions it names and leaves the others; the core calls it before a
+	// Deploy and again before each token ends. Runners keep it in memory only,
+	// never on disk or in a log, and drop it with Remove.
+	SetDataApi(context.Context, *connect.Request[v1.SetDataApiRequest]) (*connect.Response[v1.SetDataApiResponse], error)
 }
 
 // NewFunctionServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -354,6 +381,12 @@ func NewFunctionServiceHandler(svc FunctionServiceHandler, opts ...connect.Handl
 		connect.WithSchema(functionServiceMethods.ByName("GetStreamEndpoint")),
 		connect.WithHandlerOptions(opts...),
 	)
+	functionServiceSetDataApiHandler := connect.NewUnaryHandler(
+		FunctionServiceSetDataApiProcedure,
+		svc.SetDataApi,
+		connect.WithSchema(functionServiceMethods.ByName("SetDataApi")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.function.v1.FunctionService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case FunctionServiceGetCapabilitiesProcedure:
@@ -376,6 +409,8 @@ func NewFunctionServiceHandler(svc FunctionServiceHandler, opts ...connect.Handl
 			functionServicePutArtifactHandler.ServeHTTP(w, r)
 		case FunctionServiceGetStreamEndpointProcedure:
 			functionServiceGetStreamEndpointHandler.ServeHTTP(w, r)
+		case FunctionServiceSetDataApiProcedure:
+			functionServiceSetDataApiHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -423,4 +458,8 @@ func (UnimplementedFunctionServiceHandler) PutArtifact(context.Context, *connect
 
 func (UnimplementedFunctionServiceHandler) GetStreamEndpoint(context.Context, *connect.Request[v1.GetStreamEndpointRequest]) (*connect.Response[v1.GetStreamEndpointResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.function.v1.FunctionService.GetStreamEndpoint is not implemented"))
+}
+
+func (UnimplementedFunctionServiceHandler) SetDataApi(context.Context, *connect.Request[v1.SetDataApiRequest]) (*connect.Response[v1.SetDataApiResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.function.v1.FunctionService.SetDataApi is not implemented"))
 }

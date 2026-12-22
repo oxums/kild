@@ -201,6 +201,7 @@ func (s *Service) devRecord(ctx context.Context, projectID, envID, resID string,
 	}
 	s.endInvocation(trace, projectID, envID, "", &res.Invocation, req.Query)
 	s.finish(ctx, envID, &res.Invocation)
+	res.maskAnswer()
 }
 
 // DevLogs is the runner's own log of resID's development copy (empty when it has none).

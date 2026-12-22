@@ -73,6 +73,9 @@ type Runner struct {
 	startErr error // why there is no process
 	attempts int   // failed starts
 	locks    map[string]*lock
+	// The way to Kild's data API (dataapi.go), never saved.
+	door   door
+	access map[string]access // by function id
 
 	verMu  sync.Mutex
 	verOf  binary
@@ -93,7 +96,7 @@ type lock struct {
 
 func newRunner(dir string, log *slog.Logger) *Runner {
 	r := &Runner{dir: dir, log: log, kick: make(chan struct{}, 1), changes: make(chan change), finished: make(chan struct{}),
-		news: make(chan struct{}), fns: map[string]*fn{}, procs: map[*proc]struct{}{}, locks: map[string]*lock{}}
+		news: make(chan struct{}), fns: map[string]*fn{}, procs: map[*proc]struct{}{}, locks: map[string]*lock{}, access: map[string]access{}}
 	r.ctx, r.cancel = context.WithCancel(context.Background())
 	r.cfg, _ = parse(nil) // the defaults, checked by TestSettings
 	return r
@@ -401,7 +404,7 @@ func (r *Runner) start(ctx context.Context, cfg *Config, runsc string) (*proc, e
 	if err != nil {
 		return nil, err
 	}
-	p := &proc{engine: r.engineOf(cfg), bin: bin, dns: statAll(dnsFiles), log: r.log, loaded: map[string]string{}, failed: map[string]failure{}}
+	p := &proc{engine: r.engineOf(cfg), bin: bin, dns: statAll(dnsFiles), log: r.log, loaded: map[string]string{}, failed: map[string]failure{}, access: map[string]access{}}
 	key := make([]byte, 32)
 	_, _ = rand.Read(key) // never fails (crypto/rand)
 	h := hello{p.engine, hex.EncodeToString(key), at, rules}
@@ -431,11 +434,18 @@ func (r *Runner) start(ctx context.Context, cfg *Config, runsc string) (*proc, e
 		return nil, err
 	}
 	r.mu.Lock()
+	if !p.gone {
+		r.procs[p] = struct{}{} // first, so that it misses no later token
+	}
+	r.mu.Unlock()
+	if r.giveAccess(p) != nil { // before anybody can give it a function
+		p.kill()
+	}
+	r.mu.Lock()
 	defer r.mu.Unlock()
 	if p.gone {
 		return nil, fmt.Errorf("f-wasm stopped right after it was ready (%s)", p.exit)
 	}
-	r.procs[p] = struct{}{}
 	if r.cur == nil {
 		r.cur = p
 	} else {
@@ -447,8 +457,8 @@ func (r *Runner) start(ctx context.Context, cfg *Config, runsc string) (*proc, e
 	return p, nil
 }
 
-// tell sends this server's network rules to p, changed or not: a process that
-// does not answer hangs, and is ended so that loop starts another.
+// tell sends this server's network rules to p, changed or not, which also
+// shows whether p still answers.
 func (r *Runner) tell(p *proc, cfg *Config) {
 	p.nodeMu.Lock()
 	defer p.nodeMu.Unlock()
@@ -457,13 +467,22 @@ func (r *Runner) tell(p *proc, cfg *Config) {
 		r.log.Warn("the runner keeps its old network rules", "err", err)
 		return
 	}
-	limit := ms(cfg.StartTimeoutMs)
+	_ = r.order(p, command{Op: "node", Node: &rules})
+}
+
+// order has p do what takes no time. A process that does not answer hangs, and
+// is ended so that loop starts another.
+func (r *Runner) order(p *proc, c command) error {
+	limit := ms(r.settings().StartTimeoutMs)
 	ctx, cancel := context.WithTimeout(r.ctx, limit)
 	defer cancel()
-	if err := p.call(ctx, command{Op: "node", Node: &rules}, ""); errors.Is(err, context.DeadlineExceeded) {
+	err := p.call(ctx, c, "")
+	if errors.Is(err, context.DeadlineExceeded) {
 		r.log.Error("the function runner hangs: ending it to start another", "waited", limit)
 		p.kill()
+		return errGone
 	}
+	return err
 }
 
 // load makes p run the functions r.fns says, then has it take the calls. An
@@ -501,7 +520,7 @@ func (r *Runner) load(p *proc, careful bool) error {
 		r.mu.Unlock()
 		if len(todo) == 0 {
 			for _, id := range extra {
-				_ = p.call(r.ctx, command{Op: "remove", Function: id}, "")
+				_ = r.unload(p, id)
 			}
 			return nil
 		}

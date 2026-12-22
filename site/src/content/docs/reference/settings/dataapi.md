@@ -66,3 +66,146 @@ Most tokens the rate limiter tracks at once; past it, buckets idle for a minute 
 | Scopes | instance |
 | Environment | `KILD_DATAAPI_RATE_TOKENS_MAX` |
 
+### `dataapi.sql.cancel_grace`
+
+**SQL over HTTP: wait for a stopped statement** · _advanced_
+
+How long Kild waits for the database to confirm that a statement was stopped before it ends the connection as the database's administrator.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2000` |
+| Unit | ms |
+| Range | 100 – 60000 |
+| Scopes | instance, project |
+| Environment | `KILD_DATAAPI_SQL_CANCEL_GRACE` |
+
+### `dataapi.sql.connections`
+
+**SQL over HTTP: connections**
+
+Most connections one function has to one database at once, which is also how many of its requests are read, run and answered at the same time, so it bounds the memory they take in Kild. More wait for their turn within the time limit, then get 429. All functions together have to stay below the database's own max_connections.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `5` |
+| Range | 1 – 1000 |
+| Scopes | instance, project |
+| Environment | `KILD_DATAAPI_SQL_CONNECTIONS` |
+
+### `dataapi.sql.enabled`
+
+**SQL over HTTP for functions** · _dangerous_
+
+Lets a function run SQL in every Postgres, MySQL and MariaDB database it has a line to on the canvas, over HTTP (POST /v1/data/sql/{database}). It does so as a database role of its own, which may read and change all tables of the schemas in dataapi.sql.schemas (in MySQL and MariaDB: of its database) and nothing else, whatever the variable that draws the line holds. Off: no function can. What it opens, what was attacked and what stays open: docs/34-function-services-security.md.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `false` |
+| Scopes | instance |
+| Environment | `KILD_DATAAPI_SQL_ENABLED` |
+
+### `dataapi.sql.grant_interval`
+
+**SQL over HTTP: look at the role again** · _advanced_
+
+How often Kild puts a function's role in a database right: a connection older than this is not used again, and before the next one the role gets its own rights back and loses what somebody added in Postgres. A table made meanwhile is granted when a statement is refused for missing rights, at most this often.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 8.64e+07 |
+| Scopes | instance, project |
+| Environment | `KILD_DATAAPI_SQL_GRANT_INTERVAL` |
+
+### `dataapi.sql.idle`
+
+**SQL over HTTP: idle connections**
+
+How long an unused Postgres connection is kept for the function's next request. MySQL and MariaDB connections are closed after every request.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 3.6e+06 |
+| Scopes | instance, project |
+| Environment | `KILD_DATAAPI_SQL_IDLE` |
+
+### `dataapi.sql.max_bytes`
+
+**SQL over HTTP: largest answer**
+
+Bytes of rows one request may get, which is also about the memory it takes in Kild. Past it the answer is 413 with the rows so far.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10485760` |
+| Unit | bytes |
+| Range | 1024 – 1.073741824e+09 |
+| Scopes | instance, project |
+| Environment | `KILD_DATAAPI_SQL_MAX_BYTES` |
+
+### `dataapi.sql.max_rows`
+
+**SQL over HTTP: most rows**
+
+Rows one request may get, all statements of a batch together. Past it the statement is stopped, nothing it changed is kept, and the answer is 413 with the rows so far.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10000` |
+| Range | 1 – 1e+07 |
+| Scopes | instance, project |
+| Environment | `KILD_DATAAPI_SQL_MAX_ROWS` |
+
+### `dataapi.sql.max_statements`
+
+**SQL over HTTP: statements in a batch**
+
+Statements one batch may have. A longer one gets 400 before anything runs.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `50` |
+| Range | 1 – 10000 |
+| Scopes | instance, project |
+| Environment | `KILD_DATAAPI_SQL_MAX_STATEMENTS` |
+
+### `dataapi.sql.schemas`
+
+**SQL over HTTP: Postgres schemas**
+
+The schemas whose tables functions may read and change, separated by commas, also where a table name without a schema is looked for, in this order. Keep a table from functions by putting it in another schema. MySQL and MariaDB have no schemas: there it is the whole database of the connection.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"public"` |
+| Scopes | instance, project |
+| Environment | `KILD_DATAAPI_SQL_SCHEMAS` |
+
+### `dataapi.sql.timeout`
+
+**SQL over HTTP: time limit**
+
+How long one request may take, all statements of a batch together and the wait for a free connection included. Then the statement is ended in the database and nothing it changed is kept, so it is also the longest a function can hold a lock. Waking a sleeping database does not count.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 100 – 3.6e+06 |
+| Scopes | instance, project |
+| Environment | `KILD_DATAAPI_SQL_TIMEOUT` |
+

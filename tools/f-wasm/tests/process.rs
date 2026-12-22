@@ -84,10 +84,17 @@ fn it_deploys_serves_and_drains() {
     p.say(&json!({"id": 3, "op": "node", "node": node(&["10.0.0.0/8"])}).to_string());
     assert_eq!(p.next(), json!({"event": "reply", "id": 3}));
 
+    let access = json!({"res_1": {"token": "kdt_one", "ends": 1766000000000u64, "origin": "https://kild.example.com"}});
+    p.say(&json!({"id": 5, "op": "api", "address": "127.0.0.1:40123", "key": "k", "functions": access}).to_string());
+    assert_eq!(p.next(), json!({"event": "reply", "id": 5}));
+    p.say(r#"{"id":6,"op":"api","address":"10.0.0.1:80","key":"k","functions":{}}"#);
+    assert!(text(&p.next()["error"]).contains("loopback"));
+
     let address = text(&ready["address"]);
     run(async {
         let conn = connect(tokio::net::TcpStream::connect(&address).await.unwrap()).await;
         let f = Caller { id: "res_1".into(), conn };
+        f.get("/env?KILD_TOKEN").await.works("kdt_one");
         f.post("/echo", "hello").await.works("hello");
         let r = f.get("/print?1").await;
         let lines: Vec<Value> = (0..3).map(|_| p.next()).collect();

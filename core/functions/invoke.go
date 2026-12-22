@@ -16,6 +16,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/dataapi"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
@@ -166,6 +167,9 @@ func (s *Service) Invoke(ctx context.Context, envID, resID string, req Request) 
 	}
 	s.endInvocation(trace, snap.ProjectID, envID, d.ID, &res.Invocation, req.Query)
 	s.finish(ctx, envID, &res.Invocation)
+	if req.Trigger == TriggerTest {
+		res.maskAnswer()
+	}
 	res.serverTiming = deploy.SetServerTiming.Get(s.Config, s.chain(snap.ProjectID, envID))
 	return res, nil
 }
@@ -241,6 +245,7 @@ func (s *Service) invokeIsolate(ctx context.Context, d *domain.Deployment, snap 
 
 // addLogs keeps a runner's output lines with their tags.
 func (inv *Invocation) addLogs(ls []*functionv1.LogLine) {
+	maskLines(ls)
 	for _, l := range ls {
 		inv.Logs = append(inv.Logs, l.Text)
 		inv.lines = append(inv.lines, LogLine{Text: l.Text, Level: l.Level, TraceID: l.TraceId, SpanID: l.SpanId, Attrs: l.Attrs})
@@ -293,6 +298,7 @@ func (s *Service) invokeProcess(ctx context.Context, d *domain.Deployment, snap 
 
 // finish keeps the invocation (rate-limited for plain HTTP), publishes it and logs it.
 func (s *Service) finish(ctx context.Context, envID string, inv *Invocation) {
+	inv.Error = dataapi.Mask(inv.Error)
 	if n := SetLogLines.Get(s.Config, config.Instance); len(inv.Logs) > n {
 		inv.Logs = inv.Logs[:n]
 		inv.lines = inv.lines[:min(n, len(inv.lines))]

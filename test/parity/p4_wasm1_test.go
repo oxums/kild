@@ -14,7 +14,8 @@ import (
 	"time"
 )
 
-// P4 WASM functions (docs/15), phases W0 and W1: the starter, an uploaded
+// P4 WASM functions (docs/15), phases W0 to W2 (not in a file called *_wasm_test.go:
+// to Go that is for GOARCH=wasm, and it leaves it out without a word): the starter, an uploaded
 // component, a streamed answer, limits that end one call only, a refused host
 // and a rollback by digest, through the public API and the real runner.
 

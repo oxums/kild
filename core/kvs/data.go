@@ -862,6 +862,12 @@ func (s *Service) dataWatch(w http.ResponseWriter, r *http.Request, res dataapi.
 	if !write(": watching\n\n") {
 		return
 	}
+	defer func() {
+		if no := dataapi.Refused(r.Context()); no != nil { // the function lost its connection, or its token ended
+			data, _ := json.Marshal(map[string]any{"status": no.Status, "code": no.Code, "title": no.Title, "detail": no.Detail})
+			write(fmt.Sprintf("event: error\ndata: %s\n\n", data))
+		}
+	}()
 	emit := func(ev *kvv1.WatchResponse) bool {
 		if ev.Type == kvv1.EventType_EVENT_TYPE_PING {
 			return write(fmt.Sprintf("id: %d\n: ping\n\n", ev.Version))

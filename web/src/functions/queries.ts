@@ -16,6 +16,7 @@ export const qkf = {
   runners: ["function-runners"] as const,
   invocations: (id: string) => ["function-invocations", id] as const,
   queues: (envId: string) => ["queues", envId] as const,
+  connections: (id: string) => ["function-connections", id] as const,
 };
 
 export const useFunction = (id: string, enabled = true) => useQuery({ queryKey: qkf.fn(id), queryFn: () => functionsApi.get(id), staleTime: 10_000, enabled });
@@ -33,6 +34,7 @@ export const useInvocations = (id: string) =>
     staleTime: Infinity,
   });
 export const useQueues = (envId: string) => useQuery({ queryKey: qkf.queues(envId), queryFn: () => functionsApi.queues(envId), staleTime: 5_000 });
+export const useConnections = (id: string) => useQuery({ queryKey: qkf.connections(id), queryFn: () => functionsApi.connections(id), refetchOnMount: "always" });
 
 export const putFunction = (fn: FunctionView) => queryClient.setQueryData(qkf.fn(fn.id), fn);
 
@@ -43,6 +45,7 @@ export function useFunctionLive(envId: string, id: string) {
     if (status === "open" && was.current !== "open" && was.current !== "connecting") {
       void queryClient.invalidateQueries({ queryKey: qkf.fn(id) });
       void queryClient.invalidateQueries({ queryKey: qkf.invocations(id) });
+      void queryClient.invalidateQueries({ queryKey: qkf.connections(id) });
     }
     was.current = status;
   }, [status, id]);
@@ -54,6 +57,9 @@ export function useFunctionLive(envId: string, id: string) {
       if (inv.trigger === "queue") void queryClient.invalidateQueries({ queryKey: qkf.queues(envId) });
       return;
     }
-    if (ev.kind.startsWith("deployment.")) void queryClient.invalidateQueries({ queryKey: qkf.fn(id) });
+    const deployed = ev.kind.startsWith("deployment.");
+    if (deployed) void queryClient.invalidateQueries({ queryKey: qkf.fn(id) });
+    // Every applied changeset moves the environment's head; a first deployment gives the function its token.
+    if (deployed || ev.kind === "environment.updated") void queryClient.invalidateQueries({ queryKey: qkf.connections(id) });
   });
 }

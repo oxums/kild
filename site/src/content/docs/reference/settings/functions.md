@@ -616,6 +616,36 @@ Spans of invocations, outgoing fetch and kild.trace go to Traces.
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_FUNCTIONS_TELEMETRY_TRACES` |
 
+### `functions.token.recheck`
+
+**Function token re-check**
+
+What a function may reach is read from the canvas at every request. One that stays open (a watch, a long statement) is checked again this often, and ended when its connection is gone.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 1000 – 3.6e+06 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_TOKEN_RECHECK` |
+
+### `functions.token.ttl`
+
+**Function token lifetime**
+
+How long the token a function gets for Kild's data API (KILD_TOKEN) is good. Kild replaces it at half this time. It bounds how long one that leaked is of any use, which is only in the function it was made for. Keep it at least three times as long as the longest call, or the calls start without a warm instance. A shorter time counts for new tokens, which every function gets at the next reconcile; one that was given before still ends when it said.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `900000` |
+| Unit | ms |
+| Range | 60000 – 8.64e+07 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_TOKEN_TTL` |
+
 ### `functions.trigger.token_key`
 
 **Trigger token key** · _secret, advanced_

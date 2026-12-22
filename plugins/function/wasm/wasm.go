@@ -7,6 +7,7 @@
 //     is replaced without losing a call.
 //   - proc.go: one process and its control protocol (tools/f-wasm/README.md).
 //   - invoke.go, service.go: the contract.
+//   - dataapi.go: the functions' tokens for Kild's data API.
 //   - artifacts.go: the components on disk, by digest.
 //   - gvisor.go: the process inside gVisor, where that is wanted.
 //   - host.go: what is read from this server (addresses, memory, the binary).

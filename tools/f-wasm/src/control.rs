@@ -1,10 +1,12 @@
 //! The channel to the Go component: one JSON object per line, commands on
 //! stdin and events on stdout. The end of stdin ends the process.
 
-use crate::config::{FunctionSpec, Node};
+use crate::config::{Access, FunctionSpec, Node, Token};
 use crate::limits::Project;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::io::Write;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::{mpsc, oneshot};
@@ -28,6 +30,12 @@ pub enum Op {
     /// Replaces the node's network rules.
     Node {
         node: Node,
+    },
+    /// Replaces the way to Kild's data API for the functions it names.
+    Api {
+        address: SocketAddr,
+        key: Token,
+        functions: HashMap<String, Access>,
     },
     /// Stop listening, let running calls finish, exit.
     Drain,
@@ -188,6 +196,19 @@ mod tests {
         assert_eq!(error, "é".repeat(MAX_ERROR / 2));
         let Event::Fatal { error } = Event::fatal(&("x".to_string() + &"é".repeat(5000))) else { panic!() };
         assert_eq!(error.len(), MAX_ERROR - 1);
+    }
+
+    #[test]
+    fn a_command_does_not_print_its_tokens() {
+        let line = r#"{"id":5,"op":"api","address":"127.0.0.1:40123","key":"door-secret","functions":{"res_1":{"token":"kdt_secret.mac","ends":1766000000000,"origin":"https://kild.example.com"}}}"#;
+        let command: Command = serde_json::from_str(line).unwrap();
+        let Op::Api { functions, .. } = &command.op else { panic!() };
+        assert_eq!(functions["res_1"].token.0, "kdt_secret.mac");
+        let printed = format!("{command:?} {command:#?}");
+        assert!(
+            printed.contains("***") && printed.contains("kild.example.com") && !printed.contains("secret"),
+            "{printed}"
+        );
     }
 
     /// Writes nothing until it is let go.

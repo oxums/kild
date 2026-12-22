@@ -25,6 +25,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/dataapi"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
@@ -181,8 +182,9 @@ func (s *Service) serveStream(w http.ResponseWriter, r *http.Request, runner str
 	case how.Error != "":
 		inv.Error = how.Error
 	}
+	broken := inv.Error != "" && sent != res.ContentLength // after a whole one, the client may already use the connection again; decided here, since recording takes inv over
 	s.recordStream(r.Context(), runner, snap.ProjectID, d.EnvironmentID, &inv, trace, r.URL.RawQuery, start, how)
-	if inv.Error != "" && sent != res.ContentLength { // after a whole one, the client may already use the connection again
+	if broken {
 		panic(http.ErrAbortHandler) // the status is out: cutting the connection is how the client learns that the answer is not whole
 	}
 }
@@ -248,7 +250,7 @@ func (s *Service) streamCall(ctx context.Context, runner string, d *domain.Deplo
 		how, oerr := fnstream.Outcome(res)
 		_ = res.Body.Close()
 		body.done()
-		why := how.GetError()
+		why := dataapi.Mask(how.GetError())
 		if oerr != nil {
 			why = oerr.Error()
 		}
@@ -277,7 +279,7 @@ func (s *Service) streamCall(ctx context.Context, runner string, d *domain.Deplo
 	}
 }
 
-// recordStream records a streamed call. Its log lines are fetched after the
+// recordStream records a streamed call, and inv is its own from then on. Its log lines are fetched after the
 // client has its answer.
 func (s *Service) recordStream(ctx context.Context, runner, projectID, envID string, inv *Invocation, trace *invSpan, query string, start time.Time, how *functionv1.InvokeResponse) {
 	inv.DurationMs, inv.Fuel = time.Since(start).Milliseconds(), how.GetUsage().GetFuel()

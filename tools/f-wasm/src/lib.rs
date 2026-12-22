@@ -9,6 +9,7 @@
 pub mod call;
 pub mod config;
 pub mod control;
+pub mod data_api;
 pub mod egress;
 pub mod engine;
 pub mod held;

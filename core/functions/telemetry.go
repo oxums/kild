@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/dataapi"
 	"github.com/lu2000luk/kild/core/otlp"
 	"github.com/lu2000luk/kild/core/telemetry"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
@@ -155,6 +156,7 @@ func (s *Service) traceInvocation(projectID, envID string, sp *Spec, h http.Head
 
 // end sends the invocation span and marks inv with its trace.
 func (s *Service) endInvocation(in *invSpan, projectID, envID, depID string, inv *Invocation, query string) {
+	inv.Error = dataapi.Mask(inv.Error)
 	if in == nil {
 		return
 	}

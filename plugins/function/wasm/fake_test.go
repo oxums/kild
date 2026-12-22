@@ -56,8 +56,9 @@ type fakeProcess struct {
 	mode fakeMode
 	cfg  hello
 	key  []byte
-	mu   sync.Mutex // stdout, fns, seen
+	mu   sync.Mutex // stdout, fns, api, seen
 	fns  map[string]*spec
+	api  map[string]access
 	busy map[string]int
 	seen map[string]bool
 }
@@ -79,7 +80,7 @@ func (f *fakeProcess) note(format string, a ...any) {
 
 func fakeRunner() {
 	exe, _ := os.Executable()
-	f := &fakeProcess{dir: filepath.Dir(exe), fns: map[string]*spec{}, busy: map[string]int{}, seen: map[string]bool{}}
+	f := &fakeProcess{dir: filepath.Dir(exe), fns: map[string]*spec{}, api: map[string]access{}, busy: map[string]int{}, seen: map[string]bool{}}
 	if b, err := os.ReadFile(filepath.Join(f.dir, "mode")); err == nil {
 		_ = json.Unmarshal(b, &f.mode)
 	}
@@ -128,10 +129,19 @@ func fakeRunner() {
 			Op       string          `json:"op"`
 			Function json.RawMessage `json:"function"`
 			Node     json.RawMessage `json:"node"`
+
+			door
+			Functions map[string]access `json:"functions"`
 		}
 		if err := json.Unmarshal(in.Bytes(), &c); err != nil {
 			f.say(map[string]any{"event": "fatal", "error": err.Error()})
 			os.Exit(1)
+		}
+		f.mu.Lock()
+		deaf := f.mode.Deaf && len(f.fns) > 0
+		f.mu.Unlock()
+		if deaf && (c.Op == "node" || c.Op == "api") {
+			select {}
 		}
 		switch c.Op {
 		case "deploy":
@@ -149,18 +159,21 @@ func fakeRunner() {
 			f.note("remove %s", id)
 			f.mu.Lock()
 			delete(f.fns, id)
+			delete(f.api, id)
 			f.mu.Unlock()
+			f.say(map[string]any{"event": "reply", "id": c.ID})
+		case "api":
+			f.mu.Lock()
+			merge(f.api, c.Functions)
+			f.mu.Unlock()
+			for id, a := range c.Functions {
+				f.note("api %d %s %s %s %d", os.Getpid(), c.Address, c.Key, id, a.Ends)
+			}
 			f.say(map[string]any{"event": "reply", "id": c.ID})
 		case "node":
 			if string(c.Node) != rules {
 				rules = string(c.Node)
 				f.note("node %s", rules)
-			}
-			f.mu.Lock()
-			deaf := f.mode.Deaf && len(f.fns) > 0
-			f.mu.Unlock()
-			if deaf {
-				select {}
 			}
 			f.say(map[string]any{"event": "reply", "id": c.ID})
 		case "drain":
@@ -228,6 +241,7 @@ func (f *fakeProcess) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	again := f.seen[inv]
 	s := f.fns[id]
+	api := f.api[id]
 	f.mu.Unlock()
 	switch {
 	case sig != h("X-Kild-Fn-Signature"):
@@ -295,7 +309,7 @@ func (f *fakeProcess) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 	if out == nil {
-		out, _ = json.Marshal(map[string]any{"pid": os.Getpid(), "spec": s, "method": r.Method, "uri": r.RequestURI, "host": r.Host, "header": r.Header, "body": string(body)})
+		out, _ = json.Marshal(map[string]any{"pid": os.Getpid(), "spec": s, "api": api, "method": r.Method, "uri": r.RequestURI, "host": r.Host, "header": r.Header, "body": string(body)})
 	}
 	w.Header().Set("Trailer", "X-Kild-Fn-Result")
 	w.Header().Set("X-Answer", "yes")
@@ -319,6 +333,7 @@ type bench struct {
 	c     functionv1connect.FunctionServiceClient
 	state string
 	bin   string // the fake's directory
+	log   testLog
 }
 
 // fakeBinary puts the fake into dir. A copy is a new file, as an update makes it.
@@ -377,7 +392,10 @@ func (b *bench) config(over string) *Config {
 
 func (b *bench) open(over string) {
 	b.Helper()
-	r := newRunner(b.state, slog.New(slog.NewTextHandler(testLog{b.T}, nil)))
+	if b.log.t == nil {
+		b.log.t = b.T
+	}
+	r := newRunner(b.state, slog.New(slog.NewTextHandler(&b.log, nil)))
 	mux := http.NewServeMux()
 	mux.Handle(functionv1connect.NewFunctionServiceHandler(&service{r: r}))
 	srv := httptest.NewServer(mux)
@@ -388,9 +406,16 @@ func (b *bench) open(over string) {
 	b.r, b.c = r, functionv1connect.NewFunctionServiceClient(srv.Client(), srv.URL)
 }
 
-type testLog struct{ t *testing.T }
+type testLog struct {
+	t   *testing.T
+	mu  sync.Mutex
+	all []byte
+}
 
-func (l testLog) Write(p []byte) (int, error) {
+func (l *testLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	l.all = append(l.all, p...)
+	l.mu.Unlock()
 	l.t.Log(strings.TrimSpace(string(p)))
 	return len(p), nil
 }
@@ -463,6 +488,7 @@ func (b *bench) invoke(id, path string) (*functionv1.InvokeResponse, error) {
 type echoed struct {
 	Pid                     int
 	Spec                    spec
+	API                     access
 	Method, URI, Host, Body string
 	Header                  http.Header
 }

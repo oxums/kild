@@ -178,6 +178,12 @@ two-nodes *args:
 test-pitr *images="postgres:13 postgres:19":
     KILD_TEST_PITR_IMAGES="{{ images }}" go test ./core/pitr -run '^TestLivePostgres$' -count=1 -v -timeout 60m
 
+# The attack list, cancelling, limits, types and roles of SQL over HTTP, each image in a container of its own.
+# Test functions' SQL against real databases (Docker): `just test-sql` or `just test-sql postgres:17`
+[group('test')]
+test-sql *images:
+    sh scripts/test-sql.sh {{ images }}
+
 # Nine images and about forty builds: 20 to 40 minutes the first time, some 8 GB of disk.
 # Build and call a function in every language of f/source (Linux with Docker): `just test-presets` or `just test-presets rust`
 [group('test')]

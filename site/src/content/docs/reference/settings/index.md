@@ -35,7 +35,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`connect`](/reference/settings/connect/) | 14 |
 | [`cronmon`](/reference/settings/cronmon/) | 9 |
 | [`dashboards`](/reference/settings/dashboards/) | 2 |
-| [`dataapi`](/reference/settings/dataapi/) | 4 |
+| [`dataapi`](/reference/settings/dataapi/) | 14 |
 | [`db`](/reference/settings/db/) | 12 |
 | [`deploy`](/reference/settings/deploy/) | 60 |
 | [`devbox`](/reference/settings/devbox/) | 30 |
@@ -48,7 +48,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`events`](/reference/settings/events/) | 6 |
 | [`files`](/reference/settings/files/) | 8 |
 | [`flags`](/reference/settings/flags/) | 18 |
-| [`functions`](/reference/settings/functions/) | 49 |
+| [`functions`](/reference/settings/functions/) | 51 |
 | [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |
 | [`geoip`](/reference/settings/geoip/) | 6 |
@@ -105,7 +105,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`toolcache`](/reference/settings/toolcache/) | 26 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 620 |
+| [`ui`](/reference/settings/ui/) | 621 |
 | [`update`](/reference/settings/update/) | 22 |
 | [`updates`](/reference/settings/updates/) | 2 |
 | [`vars`](/reference/settings/vars/) | 1 |

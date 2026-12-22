@@ -58,6 +58,12 @@ service FunctionService {
   // Where the runner serves HTTP itself (capabilities.http_stream), so bodies
   // stream both ways. See StreamEndpoint for the request's format.
   rpc GetStreamEndpoint(GetStreamEndpointRequest) returns (GetStreamEndpointResponse);
+  // Lets functions reach Kild's data API with a token of their own
+  // (capabilities.data_api, D358). Replaces what the runner holds for the
+  // functions it names and leaves the others; the core calls it before a
+  // Deploy and again before each token ends. Runners keep it in memory only,
+  // never on disk or in a log, and drop it with Remove.
+  rpc SetDataApi(SetDataApiRequest) returns (SetDataApiResponse);
 }
 
 enum Tier {
@@ -108,6 +114,7 @@ message Capabilities {
   uint32 max_wait_ms = 19;
   bool fuel = 20; // honours Limits.fuel
   bool warm_reuse = 21; // honours Limits.reuse
+  bool data_api = 22; // SetDataApi is implemented: functions get a token of their own
 }
 
 message GetCapabilitiesRequest {}
@@ -223,6 +230,9 @@ message Deployment {
   // The digest of its component when that is native code (Artifact.native).
   // Kild removes the function when an admin no longer trusts the digest.
   string native_digest = 9;
+  // When the token the runner holds for it ends (SetDataApi), Unix
+  // milliseconds; 0: it holds none. A restarted runner has lost them all.
+  int64 token_ends_at_ms = 10;
 }
 
 message ValidateRequest {
@@ -417,3 +427,32 @@ message SocketResponse {
     SocketClose close = 4;
   }
 }
+
+message SetDataApiRequest {
+  // Where the data API listens for functions, "127.0.0.1:40123". It serves
+  // /v1/data/ and nothing else, so requests to it pass no egress rule.
+  string address = 1;
+  repeated DataAccess functions = 2;
+  // The runner sends it as X-Kild-Door with every request it passes there, and
+  // the id of the function that asks as X-Kild-Function, in place of what the
+  // function put into either. The core takes a function's token only from that
+  // function. Visible ASCII, as secret as a token.
+  string key = 3;
+}
+
+// DataAccess is one function's way to the data API. A request goes to
+// SetDataApiRequest.address when it is for http://kild.internal, or for
+// origin with a path under /v1/data/.
+message DataAccess {
+  string function_id = 1; // may be one that Deploy names later
+  // Its token: KILD_TOKEN when an instance starts, and kild.token in
+  // wasi:config, which is always the newest. Empty: it gets none, and what it
+  // had is dropped.
+  string token = 2;
+  int64 ends_at_ms = 3; // Unix milliseconds
+  // The data API's address in the function's variables (KV_URL, QUEUE_URL),
+  // e.g. "https://kild.example.com". Empty: none.
+  string origin = 4;
+}
+
+message SetDataApiResponse {}

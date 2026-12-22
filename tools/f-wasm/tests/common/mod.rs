@@ -13,6 +13,7 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper::client::conn::http2::SendRequest;
 use serde_json::{Value, json};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -463,4 +464,74 @@ fn fields(mut b: &[u8]) -> Vec<(u64, u64, Vec<u8>)> {
         all.push((tag >> 3, v, bytes));
     }
     all
+}
+
+/// A web server for the function to ask. It answers with the request it got;
+/// "/to?<url>" redirects there and "/slow" takes its time.
+pub fn target() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            std::thread::spawn(move || {
+                let mut stream = stream.unwrap();
+                let (mut seen, mut part) = (Vec::new(), [0u8; 4096]);
+                let whole = |seen: &[u8]| {
+                    let text = String::from_utf8_lossy(seen).to_ascii_lowercase();
+                    let Some((head, body)) = text.split_once("\r\n\r\n") else { return false };
+                    if head.contains("transfer-encoding: chunked") { body.ends_with("0\r\n\r\n") } else { true }
+                };
+                while !whole(&seen) {
+                    let n = stream.read(&mut part).unwrap_or(0);
+                    if n == 0 {
+                        return;
+                    }
+                    seen.extend_from_slice(&part[..n]);
+                }
+                let text = String::from_utf8_lossy(&seen).into_owned();
+                let path = text.split(' ').nth(1).unwrap();
+                if path == "/slow" {
+                    std::thread::sleep(Duration::from_millis(600));
+                }
+                let (status, location) = match path.strip_prefix("/to?") {
+                    Some(to) => ("302 Found", format!("location: {to}\r\n")),
+                    None => ("200 OK", String::new()),
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\n{location}content-length: {}\r\nconnection: close\r\n\r\n{text}",
+                    text.len()
+                );
+            });
+        }
+    });
+    port
+}
+
+pub struct Asker<'a>(pub &'a Server, pub Caller);
+
+impl Asker<'_> {
+    /// What the function got for a URL, and what the call printed.
+    pub async fn ask(&self, url: &str) -> (Value, Vec<String>) {
+        self.send(url, "").await
+    }
+
+    pub async fn send(&self, url: &str, body: &str) -> (Value, Vec<String>) {
+        let r = self.1.post(&format!("/fetch?{url}"), body.to_string()).await;
+        assert_eq!(r.status, 200, "{r:?}");
+        (serde_json::from_str(&r.body).unwrap(), self.0.lines(&r.invocation).await)
+    }
+
+    pub async fn refused(&self, url: &str, code: &str, says: &str) {
+        let (got, lines) = self.ask(url).await;
+        assert_eq!(got, json!({"error": code}), "{url}");
+        assert!(
+            lines.len() == 1 && lines[0].starts_with("warn: Kild refused") && lines[0].contains(says),
+            "{url}: {lines:?}"
+        );
+    }
+}
+
+pub async fn asker<'a>(s: &'a Server, id: &str, egress: Value) -> Asker<'a> {
+    Asker(s, s.with(id, "probe", json!({"egress": egress})).await)
 }

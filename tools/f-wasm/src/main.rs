@@ -96,6 +96,7 @@ async fn serve(runner: Arc<Runner>, listener: Listener, warnings: Vec<String>) -
     while let Some(command) = commands.recv().await {
         let Command { id, op } = command?;
         let (runner, events) = (runner.clone(), events.clone());
+        let mut done = Ok(Vec::new());
         match op {
             Op::Deploy { function } => {
                 let deployed = runner.deploy(*function);
@@ -107,6 +108,9 @@ async fn serve(runner: Arc<Runner>, listener: Listener, warnings: Vec<String>) -
             }
             Op::Remove { function } => runner.remove(&function),
             Op::Node { node } => *runner.client.node.write().unwrap() = Arc::new(node),
+            Op::Api { address, key, functions } => {
+                done = runner.client.data_api.set(address, key, functions).map(|()| Vec::new())
+            }
             Op::Drain => {
                 accept.abort();
                 tokio::spawn(async move {
@@ -116,7 +120,7 @@ async fn serve(runner: Arc<Runner>, listener: Listener, warnings: Vec<String>) -
                 continue;
             }
         }
-        events.send(Event::reply(id, Ok(Vec::new()))).await;
+        events.send(Event::reply(id, done)).await;
     }
     Ok(())
 }

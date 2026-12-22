@@ -12,7 +12,7 @@ path = "src/lib.rs"
 
 [features]
 starter = ["dep:wasip2"]
-probe = ["dep:wasip2"]
+probe = ["dep:wasip2", "dep:wit-macros"]
 wasi03 = ["dep:wasip3", "dep:wit-bindgen", "wit-bindgen/async-spawn"]
 events = ["dep:wasip2", "dep:wit-macros"]
 

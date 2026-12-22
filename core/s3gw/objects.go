@@ -185,7 +185,7 @@ func parseRange(v string, size uint64) (start, end uint64, ok bool, err error) {
 func sendBody(body io.Reader, chunk int, send func([]byte) error) (bodyErr, sendErr error) {
 	buf := make([]byte, chunk)
 	for {
-		n, err := fill(body, buf)
+		n, err := Fill(body, buf)
 		if err != nil && err != io.EOF {
 			return err, nil // the bytes that came with a failed read are never sent
 		}
@@ -200,9 +200,10 @@ func sendBody(body io.Reader, chunk int, send func([]byte) error) (bodyErr, send
 	}
 }
 
-// fill reads until buf is full or the reader fails. Unlike io.ReadFull it
-// never turns a reader's error into io.ErrUnexpectedEOF-as-success.
-func fill(r io.Reader, buf []byte) (int, error) {
+// Fill reads until buf is full or the reader fails. Unlike io.ReadFull it
+// never turns a reader's error into io.ErrUnexpectedEOF-as-success: a body
+// without a length that breaks off ends with that error too.
+func Fill(r io.Reader, buf []byte) (int, error) {
 	n := 0
 	for n < len(buf) {
 		m, err := r.Read(buf[n:])

@@ -118,6 +118,7 @@ type Service struct {
 	// built (registry.Registry.ImageFiles); nil: the registry is off (source.go).
 	ImageFiles func(ctx context.Context, ref, dir, arch string, lim registry.FileLimits) ([]registry.ImageFile, string, []string, error)
 	Artifacts  ArtifactStore // components of WebAssembly functions (artifact.go); nil: the registry is off
+	Data       *DataAPI      // the functions' way to the data API (token.go); nil: they get no tokens
 
 	key    []byte
 	kick   chan struct{}
@@ -134,9 +135,12 @@ type Service struct {
 	gw     gateway                             // isolate functions' domains (gateway.go)
 	srv    servingCache                        // Serving's answers (fastpath.go)
 	recw   recordWriter                        // invocation records, after the answer (fastpath.go)
+	door   door                                // where runners pass on requests to the data API (token.go)
 
 	egressLocks sync.Map // runner/function → *sync.Mutex
 	streams     sync.Map // runner → *fnstream.Client (stream.go)
+	forks       sync.Map // environment → forkSeen (token.go)
+	copies      sync.Map // development copy → tokenFor (token.go)
 	asking      singleflight.Group
 	late        sync.WaitGroup // streamed invocations being recorded
 }
@@ -265,7 +269,7 @@ func (s *Service) Client(id string) (functionv1connect.FunctionServiceClient, er
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if c := s.conns[id]; c != nil {
-		return c, nil
+		return maskedClient{c}, nil
 	}
 	conn, err := s.Engine.Components().Conn(id)
 	if err != nil {
@@ -273,7 +277,7 @@ func (s *Service) Client(id string) (functionv1connect.FunctionServiceClient, er
 	}
 	c := functionv1connect.NewFunctionServiceClient(conn.HTTPClient, conn.BaseURL)
 	s.conns[id] = c
-	return c, nil
+	return maskedClient{c}, nil
 }
 
 // Runners lists the runner instances.

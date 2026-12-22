@@ -1,0 +1,20 @@
+// {{.About}}.
+// Set up once: cargo add wstd
+// Build: cargo build --release --target wasm32-wasip2
+use std::env::var;
+use wstd::http::{Body, Client, Error, Request, Response};
+
+#[wstd::http_server]
+async fn main(_request: Request<Body>) -> Result<Response<Body>, Error> {
+    let request = Request::builder()
+        .method("{{.Method}}")
+        .uri(var("KILD_API")? + "{{.Path}}")
+        .header("authorization", format!("Bearer {}", var("KILD_TOKEN")?))
+{{- if .Body}}
+        .header("content-type", "{{.ContentType}}")
+        .body(Body::from(r#"{{.Body}}"#))?;
+{{- else}}
+        .body(Body::empty())?;
+{{- end}}
+    Client::new().send(request).await
+}

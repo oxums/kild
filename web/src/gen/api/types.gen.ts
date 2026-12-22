@@ -6791,6 +6791,53 @@ export type FunctionCode = {
     revision: number;
 };
 
+export type FunctionConnectionView = {
+    /**
+     * What the function's token may do there.
+     */
+    access: Array<'read' | 'write' | 'publish' | 'consume'>;
+    /**
+     * A database's: postgres, mysql.
+     */
+    engine?: string;
+    id: string;
+    /**
+     * kv, queue, bucket or service (a database).
+     */
+    kind: string;
+    name: string;
+    reason?: string;
+    snippets: Array<FunctionSnippetView>;
+    /**
+     * sql_off: dataapi.sql.enabled is off. unreachable: the data API does not lead there.
+     */
+    state: 'ready' | 'sql_off' | 'unreachable';
+    /**
+     * Its address for the function's token.
+     */
+    url?: string;
+    /**
+     * The function's variables that make the connection.
+     */
+    variables: Array<string>;
+};
+
+export type FunctionConnectionsView = {
+    /**
+     * The data API's address inside the function (KILD_API).
+     */
+    api: string;
+    /**
+     * By name.
+     */
+    connections: Array<FunctionConnectionView>;
+    /**
+     * What the snippets come in.
+     */
+    languages: Array<FunctionLanguageView>;
+    token: FunctionTokenView;
+};
+
 export type FunctionDevCopy = {
     /**
      * It runs your current working copy (with the current variables): tests reach this code once state is ready. False: start it again (POST).
@@ -6904,6 +6951,11 @@ export type FunctionInput = {
     source?: FunctionsSource;
 };
 
+export type FunctionLanguageView = {
+    id: string;
+    label: string;
+};
+
 export type FunctionRunnerView = {
     /**
      * Its functions are one compiled WebAssembly component (spec.artifact) instead of files.
@@ -6994,6 +7046,16 @@ export type FunctionSaved = {
     warnings: Array<string> | null;
 };
 
+export type FunctionSnippetView = {
+    /**
+     * read, write, list, publish, query, batch.
+     */
+    action: string;
+    code: string;
+    label: string;
+    language: string;
+};
+
 export type FunctionTest = {
     body?: string;
     /**
@@ -7036,6 +7098,25 @@ export type FunctionTestResult = {
     };
     invocation: Invocation;
     status: number;
+};
+
+export type FunctionTokenView = {
+    /**
+     * Why not, and what to do.
+     */
+    reason?: string;
+    /**
+     * How soon a removed connection ends a request that is open (functions.token.recheck); new requests are refused at once.
+     */
+    recheckMs: number;
+    /**
+     * ready: the function has one while it runs.
+     */
+    state: 'ready' | 'not_deployed' | 'no_runner' | 'unsupported' | 'fork' | 'off' | 'unknown';
+    /**
+     * How long one is good (functions.token.ttl); Kild replaces it at half this time.
+     */
+    ttlMs: number;
 };
 
 export type FunctionView = {
@@ -30855,6 +30936,33 @@ export type CheckFunctionResponses = {
 };
 
 export type CheckFunctionResponse = CheckFunctionResponses[keyof CheckFunctionResponses];
+
+export type FunctionConnectionsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/functions/{id}/connections';
+};
+
+export type FunctionConnectionsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type FunctionConnectionsError = FunctionConnectionsErrors[keyof FunctionConnectionsErrors];
+
+export type FunctionConnectionsResponses = {
+    /**
+     * OK
+     */
+    200: FunctionConnectionsView;
+};
+
+export type FunctionConnectionsResponse = FunctionConnectionsResponses[keyof FunctionConnectionsResponses];
 
 export type ListFunctionInvocationsData = {
     body?: never;

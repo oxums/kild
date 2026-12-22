@@ -40,6 +40,7 @@ import (
 type queuesState struct {
 	svc  *queues.Service
 	data *dataapi.Server
+	sql  sqlAccess    // functions' statements (ops_function_access.go, D358)
 	root dataapi.Key  // the instance root signing key, loaded at Start; zero until then
 	kv   *kvs.Service // key-value resources on the same data API (ops_kv.go, D271)
 	// compat is the connection strings: Redis and SQS clients (ops_compat.go, P3c).
@@ -109,7 +110,7 @@ func (s *Server) registerQueueResources() {
 		Target: s.queueTarget,
 	})
 	q.data = dataapi.New(dataapi.Options{Config: s.cfg, Log: s.log.With("area", "dataapi"),
-		Lookup: s.dataResource,
+		Lookup: s.dataResource, Grant: s.grantFunction, Recheck: s.recheckFunction,
 		Keys: func(_ context.Context, env string) ([]dataapi.Key, error) {
 			if len(q.root.Secret) == 0 {
 				return nil, errors.New("the data API keys are not loaded yet")
@@ -123,6 +124,7 @@ func (s *Server) registerQueueResources() {
 	}
 	s.registerQueueResourceAPI()
 	s.registerKVResources(q, conn)
+	s.registerFunctionAccess(q)
 	s.registerCompat(q)
 }
 
@@ -141,6 +143,7 @@ func (s *Server) startQueueResources(ctx context.Context) {
 	s.wg.Add(1)
 	go func() { defer s.wg.Done(); s.qr.svc.Run(ctx) }()
 	s.startKVResources(ctx)
+	s.startFunctionAccess(ctx)
 }
 
 // dataHandler is the data API when path is under it.
@@ -174,11 +177,16 @@ func (s *Server) dataResource(ctx context.Context, id string) (dataapi.Resource,
 
 // queueURL is a queue's data API address.
 func (s *Server) queueURL(projectID, id string) string {
+	return s.dataURL(projectID) + dataapi.Prefix + "queues/" + id
+}
+
+// dataURL is what a project's services put before /v1/data/.
+func (s *Server) dataURL(projectID string) string {
 	base := strings.TrimRight(strings.TrimSpace(dataapi.SetPublicURL.Get(s.cfg, config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: projectID}})), "/")
 	if base == "" {
 		base = s.publicURL()
 	}
-	return base + dataapi.Prefix + "queues/" + id
+	return base
 }
 
 // queueVars are a queue resource's platform values: QUEUE_URL and its tokens.

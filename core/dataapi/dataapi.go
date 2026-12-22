@@ -24,6 +24,9 @@
 //
 // and h gets the request and the resource the token was checked against. The
 // kv package (wave 4) registers its routes the same way.
+//
+// A function has a token of its own (D358, function.go): it names the function
+// and when it ends, and what it opens is read from the canvas at each request.
 package dataapi
 
 import (
@@ -100,8 +103,16 @@ type Options struct {
 	Lookup func(ctx context.Context, id string) (Resource, error)
 	// Keys returns an environment's signing keys, the current one first.
 	Keys func(ctx context.Context, env string) ([]Key, error)
-	Log  *slog.Logger
-	Now  func() time.Time // tests; nil: time.Now
+	// Grant returns the resource that function fn is connected to and that a
+	// path calls ref (its id, or its name), with what fn may do there. ErrNoEdge
+	// when nothing on the canvas connects them, ErrNoTokens when fn may have no
+	// token at all. nil: functions have no tokens.
+	Grant func(ctx context.Context, fn Resource, ref string) (Resource, []string, error)
+	// Recheck is how often a function's request that stays open is checked
+	// again; nil: a second.
+	Recheck func() time.Duration
+	Log     *slog.Logger
+	Now     func() time.Time // tests; nil: time.Now
 }
 
 // ErrUnknown is Lookup's answer for a resource that does not exist.
@@ -114,6 +125,8 @@ type Handler func(w http.ResponseWriter, r *http.Request, res Resource)
 type Server struct {
 	o   Options
 	mux *http.ServeMux
+
+	bodyMax map[string]func(config.Chain) int64 // route kinds with their own limit
 
 	mu      sync.Mutex
 	buckets map[string]*bucket
@@ -132,9 +145,9 @@ func New(o Options) *Server {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	s := &Server{o: o, mux: http.NewServeMux(), buckets: map[string]*bucket{}}
+	s := &Server{o: o, mux: http.NewServeMux(), bodyMax: map[string]func(config.Chain) int64{}, buckets: map[string]*bucket{}}
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		Problem(w, http.StatusNotFound, "not_found", "No such data endpoint", fmt.Sprintf("%s %s is not part of the data API. Queues: POST /v1/data/queues/{id}/messages, /pull, /ack, /nack, /extend. Key-value: GET, PUT and DELETE /v1/data/kv/{id}/keys/{key}, GET /v1/data/kv/{id}/keys, POST /v1/data/kv/{id}/bulk.", r.Method, r.URL.Path))
+		Problem(w, http.StatusNotFound, "not_found", "No such data endpoint", fmt.Sprintf("%s %s is not part of the data API. Queues: POST /v1/data/queues/{id}/messages, /pull, /ack, /nack, /extend. Key-value: GET, PUT and DELETE /v1/data/kv/{id}/keys/{key}, GET /v1/data/kv/{id}/keys, POST /v1/data/kv/{id}/bulk. Buckets: GET, PUT and DELETE /v1/data/buckets/{id}/objects/{key}, GET /v1/data/buckets/{id}/objects. Databases: POST /v1/data/sql/{id}, POST /v1/data/sql/{id}/batch.", r.Method, r.URL.Path))
 	})
 	return s
 }
@@ -158,13 +171,17 @@ func (s *Server) Handle(kind, method, path, verb string, h Handler) {
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { s.serve(w, r, kind, verb, h) })
 }
 
+// BodyMax gives the routes of kind a body limit of their own in place of
+// dataapi.body.max_bytes. Call it before the server starts.
+func (s *Server) BodyMax(kind string, limit func(config.Chain) int64) { s.bodyMax[kind] = limit }
+
 // ServeHTTP serves every registered route. A path that is not clean is
 // refused, not redirected: the mux would answer 301 to the cleaned path,
 // and a client following it with a PUT writes an empty value to another key.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if p := r.URL.EscapedPath(); p != path.Clean(p) && p != path.Clean(p)+"/" {
 		Problem(w, http.StatusBadRequest, "invalid_path", "Not a clean path",
-			fmt.Sprintf("%s has an empty segment (//) or a . or .. segment, which servers and proxies rewrite to another address. Key-value keys may not contain them: rename the key (for example replace // with /).", p))
+			fmt.Sprintf("%s has an empty segment (//) or a . or .. segment, which servers and proxies rewrite to another address. A key or an object's name may not contain them here: rename it (for example replace // with /).", p))
 		return
 	}
 	s.mux.ServeHTTP(w, r)
@@ -178,14 +195,15 @@ func Problem(w http.ResponseWriter, status int, code, title, detail string) {
 }
 
 // Kinds maps a route kind to its resource kind.
-var Kinds = map[string]domain.ResourceKind{"queues": domain.KindQueue, "kv": domain.KindKV}
+// The databases of "sql" are services, which its handler tells apart.
+var Kinds = map[string]domain.ResourceKind{"queues": domain.KindQueue, "kv": domain.KindKV, "buckets": domain.KindBucket}
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request, kind, verb string, h Handler) {
 	tok, ok := bearer(r)
 	if !ok {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="kild-data"`)
 		Problem(w, http.StatusUnauthorized, "token_missing", "No resource token",
-			"Send the resource's token as Authorization: Bearer kdt_…. Connect the service to the resource on the canvas and Kild sets it in a variable (for a queue named orders: ORDERS_QUEUE_TOKEN; for a key-value store named sessions: SESSIONS_KV_TOKEN).")
+			"Send the resource's token as Authorization: Bearer kdt_…. In a function that is KILD_TOKEN (kild.token in wasi:config). Elsewhere, connect the service to the resource on the canvas and Kild sets it in a variable (for a queue named orders: ORDERS_QUEUE_TOKEN; for a key-value store named sessions: SESSIONS_KV_TOKEN).")
 		return
 	}
 	t, err := Parse(tok)
@@ -215,6 +233,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, kind, verb string
 			"This token was not made by this Kild for this environment (copied from another instance, or edited). Connect the service to the resource again and redeploy it.")
 		return
 	}
+	if t.Function {
+		s.serveFunction(w, r, t, res, kind, verb, h)
+		return
+	}
 	if t.Generation != res.Generation {
 		Problem(w, http.StatusUnauthorized, "token_revoked", "Token revoked",
 			fmt.Sprintf("The tokens of %s were rotated (generation %d, this token has %d). Redeploy the services connected to it so they get the new token.", res.Name, res.Generation, t.Generation))
@@ -225,8 +247,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, kind, verb string
 			fmt.Sprintf("This token belongs to %s (%s), not to %s. Use the token variable of the resource you call, or connect the service to it on the canvas.", res.Name, t.Resource, id))
 		return
 	}
+	if kind == "sql" { // these tokens are for one queue, store or bucket
+		Problem(w, http.StatusForbidden, "token_verb", "Only for functions", "SQL over HTTP takes a function's own token (KILD_TOKEN), not a resource token.")
+		return
+	}
 	if want := Kinds[kind]; want != "" && res.Kind != want {
-		Problem(w, http.StatusNotFound, "not_found", "No such endpoint for this resource", fmt.Sprintf("%s is a %s, not a %s.", res.Name, res.Kind, want))
+		wrongKind(res, want).write(w)
 		return
 	}
 	if !slices.Contains(t.Verbs, verb) {
@@ -234,18 +260,34 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, kind, verb string
 			fmt.Sprintf("This token may %s, not %s. Use the resource's full token (QUEUE_TOKEN of a queue, KV_TOKEN of a key-value store; QUEUE_PUBLISH_TOKEN may only publish, KV_READ_TOKEN only read).", strings.Join(t.Verbs, " and "), verb))
 		return
 	}
+	if s.admit(w, r, t.bucketKey(), kind, res) {
+		h(w, r, res)
+	}
+}
+
+func wrongKind(res Resource, want domain.ResourceKind) *Refusal {
+	return &Refusal{http.StatusNotFound, "not_found", "No such endpoint for this resource", fmt.Sprintf("%s is a %s, not a %s.", res.Name, res.Kind, want)}
+}
+
+// admit spends one request of the token's rate and limits the body; false:
+// it answered 429.
+func (s *Server) admit(w http.ResponseWriter, r *http.Request, bucket, kind string, res Resource) bool {
 	chain := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: res.Project}}
-	if wait := s.take(t.bucketKey(), float64(SetRate.Get(s.o.Config, chain))); wait > 0 {
+	if wait := s.take(bucket, float64(SetRate.Get(s.o.Config, chain))); wait > 0 {
 		secs := int(math.Ceil(wait.Seconds()))
 		w.Header().Set("Retry-After", strconv.Itoa(max(secs, 1)))
 		Problem(w, http.StatusTooManyRequests, "rate_limited", "Too many requests",
 			fmt.Sprintf("This token passed dataapi.rate (%d requests a second). Slow down and retry after %d s, batch messages, or raise dataapi.rate for the project.", SetRate.Get(s.o.Config, chain), max(secs, 1)))
-		return
+		return false
 	}
 	if r.Body != nil {
-		r.Body = http.MaxBytesReader(w, r.Body, int64(SetBodyMax.Get(s.o.Config, chain)))
+		limit := int64(SetBodyMax.Get(s.o.Config, chain))
+		if own := s.bodyMax[kind]; own != nil {
+			limit = own(chain)
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 	}
-	h(w, r, res)
+	return true
 }
 
 func bearer(r *http.Request) (string, bool) {
@@ -291,12 +333,14 @@ func MaxBodyError(err error) bool {
 
 // ---- tokens ----
 
-// Token is a parsed resource token.
+// Token is a parsed resource token, or a function's (Function).
 type Token struct {
 	KeyID      string
-	Resource   string
+	Resource   string // the function's id in a function's token
 	Generation int64
 	Verbs      []string
+	Function   bool
+	Expires    time.Time // a function's token only
 	payload    string
 	mac        []byte
 }
@@ -313,7 +357,10 @@ func sign(k Key, payload string) []byte {
 func Mint(k Key, resource string, generation int64, verbs []string) string {
 	vs := slices.Clone(verbs)
 	slices.Sort(vs)
-	payload := strings.Join([]string{"v1", k.ID, resource, strconv.FormatInt(generation, 10), strings.Join(vs, ",")}, "|")
+	return seal(k, strings.Join([]string{"v1", k.ID, resource, strconv.FormatInt(generation, 10), strings.Join(vs, ",")}, "|"))
+}
+
+func seal(k Key, payload string) string {
 	return tokenPrefix + base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." + base64.RawURLEncoding.EncodeToString(sign(k, payload))
 }
 
@@ -336,6 +383,13 @@ func Parse(s string) (Token, error) {
 		return Token{}, errors.New("the token's signature is damaged")
 	}
 	f := strings.Split(string(raw), "|")
+	if len(f) == 4 && f[0] == "v2" {
+		until, err := strconv.ParseInt(f[3], 10, 64)
+		if err != nil || f[2] == "" {
+			return Token{}, errors.New("the token is damaged")
+		}
+		return Token{KeyID: f[1], Resource: f[2], Function: true, Expires: time.Unix(until, 0), payload: string(raw), mac: mac}, nil
+	}
 	if len(f) != 5 || f[0] != "v1" {
 		return Token{}, errors.New("the token is from an unknown version")
 	}

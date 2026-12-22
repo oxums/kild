@@ -181,6 +181,7 @@ type Capabilities struct {
 	MaxWaitMs     uint32 `protobuf:"varint,19,opt,name=max_wait_ms,json=maxWaitMs,proto3" json:"max_wait_ms,omitempty"`
 	Fuel          bool   `protobuf:"varint,20,opt,name=fuel,proto3" json:"fuel,omitempty"`                            // honours Limits.fuel
 	WarmReuse     bool   `protobuf:"varint,21,opt,name=warm_reuse,json=warmReuse,proto3" json:"warm_reuse,omitempty"` // honours Limits.reuse
+	DataApi       bool   `protobuf:"varint,22,opt,name=data_api,json=dataApi,proto3" json:"data_api,omitempty"`       // SetDataApi is implemented: functions get a token of their own
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -358,6 +359,13 @@ func (x *Capabilities) GetFuel() bool {
 func (x *Capabilities) GetWarmReuse() bool {
 	if x != nil {
 		return x.WarmReuse
+	}
+	return false
+}
+
+func (x *Capabilities) GetDataApi() bool {
+	if x != nil {
+		return x.DataApi
 	}
 	return false
 }
@@ -1081,7 +1089,10 @@ type Deployment struct {
 	Exports []string `protobuf:"bytes,8,rep,name=exports,proto3" json:"exports,omitempty"`
 	// The digest of its component when that is native code (Artifact.native).
 	// Kild removes the function when an admin no longer trusts the digest.
-	NativeDigest  string `protobuf:"bytes,9,opt,name=native_digest,json=nativeDigest,proto3" json:"native_digest,omitempty"`
+	NativeDigest string `protobuf:"bytes,9,opt,name=native_digest,json=nativeDigest,proto3" json:"native_digest,omitempty"`
+	// When the token the runner holds for it ends (SetDataApi), Unix
+	// milliseconds; 0: it holds none. A restarted runner has lost them all.
+	TokenEndsAtMs int64 `protobuf:"varint,10,opt,name=token_ends_at_ms,json=tokenEndsAtMs,proto3" json:"token_ends_at_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1177,6 +1188,13 @@ func (x *Deployment) GetNativeDigest() string {
 		return x.NativeDigest
 	}
 	return ""
+}
+
+func (x *Deployment) GetTokenEndsAtMs() int64 {
+	if x != nil {
+		return x.TokenEndsAtMs
+	}
+	return 0
 }
 
 type ValidateRequest struct {
@@ -2886,11 +2904,189 @@ func (*SocketResponse_Frame) isSocketResponse_Msg() {}
 
 func (*SocketResponse_Close) isSocketResponse_Msg() {}
 
+type SetDataApiRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Where the data API listens for functions, "127.0.0.1:40123". It serves
+	// /v1/data/ and nothing else, so requests to it pass no egress rule.
+	Address   string        `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
+	Functions []*DataAccess `protobuf:"bytes,2,rep,name=functions,proto3" json:"functions,omitempty"`
+	// The runner sends it as X-Kild-Door with every request it passes there, and
+	// the id of the function that asks as X-Kild-Function, in place of what the
+	// function put into either. The core takes a function's token only from that
+	// function. Visible ASCII, as secret as a token.
+	Key           string `protobuf:"bytes,3,opt,name=key,proto3" json:"key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetDataApiRequest) Reset() {
+	*x = SetDataApiRequest{}
+	mi := &file_kild_function_v1_function_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetDataApiRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetDataApiRequest) ProtoMessage() {}
+
+func (x *SetDataApiRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_function_v1_function_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetDataApiRequest.ProtoReflect.Descriptor instead.
+func (*SetDataApiRequest) Descriptor() ([]byte, []int) {
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *SetDataApiRequest) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *SetDataApiRequest) GetFunctions() []*DataAccess {
+	if x != nil {
+		return x.Functions
+	}
+	return nil
+}
+
+func (x *SetDataApiRequest) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+// DataAccess is one function's way to the data API. A request goes to
+// SetDataApiRequest.address when it is for http://kild.internal, or for
+// origin with a path under /v1/data/.
+type DataAccess struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	FunctionId string                 `protobuf:"bytes,1,opt,name=function_id,json=functionId,proto3" json:"function_id,omitempty"` // may be one that Deploy names later
+	// Its token: KILD_TOKEN when an instance starts, and kild.token in
+	// wasi:config, which is always the newest. Empty: it gets none, and what it
+	// had is dropped.
+	Token    string `protobuf:"bytes,2,opt,name=token,proto3" json:"token,omitempty"`
+	EndsAtMs int64  `protobuf:"varint,3,opt,name=ends_at_ms,json=endsAtMs,proto3" json:"ends_at_ms,omitempty"` // Unix milliseconds
+	// The data API's address in the function's variables (KV_URL, QUEUE_URL),
+	// e.g. "https://kild.example.com". Empty: none.
+	Origin        string `protobuf:"bytes,4,opt,name=origin,proto3" json:"origin,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DataAccess) Reset() {
+	*x = DataAccess{}
+	mi := &file_kild_function_v1_function_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DataAccess) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DataAccess) ProtoMessage() {}
+
+func (x *DataAccess) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_function_v1_function_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DataAccess.ProtoReflect.Descriptor instead.
+func (*DataAccess) Descriptor() ([]byte, []int) {
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *DataAccess) GetFunctionId() string {
+	if x != nil {
+		return x.FunctionId
+	}
+	return ""
+}
+
+func (x *DataAccess) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *DataAccess) GetEndsAtMs() int64 {
+	if x != nil {
+		return x.EndsAtMs
+	}
+	return 0
+}
+
+func (x *DataAccess) GetOrigin() string {
+	if x != nil {
+		return x.Origin
+	}
+	return ""
+}
+
+type SetDataApiResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetDataApiResponse) Reset() {
+	*x = SetDataApiResponse{}
+	mi := &file_kild_function_v1_function_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetDataApiResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetDataApiResponse) ProtoMessage() {}
+
+func (x *SetDataApiResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_function_v1_function_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetDataApiResponse.ProtoReflect.Descriptor instead.
+func (*SetDataApiResponse) Descriptor() ([]byte, []int) {
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{40}
+}
+
 var File_kild_function_v1_function_proto protoreflect.FileDescriptor
 
 const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\n" +
-	"\x1fkild/function/v1/function.proto\x12\x10kild.function.v1\x1a!kild/component/v1/component.proto\"\xe3\x05\n" +
+	"\x1fkild/function/v1/function.proto\x12\x10kild.function.v1\x1a!kild/component/v1/component.proto\"\xfe\x05\n" +
 	"\fCapabilities\x12*\n" +
 	"\x04tier\x18\x01 \x01(\x0e2\x16.kild.function.v1.TierR\x04tier\x12\x1a\n" +
 	"\bruntimes\x18\x02 \x03(\tR\bruntimes\x125\n" +
@@ -2917,7 +3113,8 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\vmax_wait_ms\x18\x13 \x01(\rR\tmaxWaitMs\x12\x12\n" +
 	"\x04fuel\x18\x14 \x01(\bR\x04fuel\x12\x1d\n" +
 	"\n" +
-	"warm_reuse\x18\x15 \x01(\bR\twarmReuse\"\x18\n" +
+	"warm_reuse\x18\x15 \x01(\bR\twarmReuse\x12\x19\n" +
+	"\bdata_api\x18\x16 \x01(\bR\adataApi\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"]\n" +
 	"\x17GetCapabilitiesResponse\x12B\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1e.kild.function.v1.CapabilitiesR\fcapabilities\"4\n" +
@@ -2982,7 +3179,7 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\x03env\x18\x05 \x03(\v2&.kild.function.v1.ProcessPlan.EnvEntryR\x03env\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9b\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc4\x02\n" +
 	"\n" +
 	"Deployment\x12\x1f\n" +
 	"\vfunction_id\x18\x01 \x01(\tR\n" +
@@ -2994,7 +3191,9 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\aruntime\x18\x06 \x01(\tR\aruntime\x12#\n" +
 	"\regress_device\x18\a \x01(\tR\fegressDevice\x12\x18\n" +
 	"\aexports\x18\b \x03(\tR\aexports\x12#\n" +
-	"\rnative_digest\x18\t \x01(\tR\fnativeDigest\"I\n" +
+	"\rnative_digest\x18\t \x01(\tR\fnativeDigest\x12'\n" +
+	"\x10token_ends_at_ms\x18\n" +
+	" \x01(\x03R\rtokenEndsAtMs\"I\n" +
 	"\x0fValidateRequest\x126\n" +
 	"\bmanifest\x18\x01 \x01(\v2\x1a.kild.function.v1.ManifestR\bmanifest\"T\n" +
 	"\x10ValidateResponse\x12@\n" +
@@ -3111,7 +3310,20 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\arefused\x18\x02 \x01(\v2 .kild.function.v1.InvokeResponseH\x00R\arefused\x125\n" +
 	"\x05frame\x18\x03 \x01(\v2\x1d.kild.function.v1.SocketFrameH\x00R\x05frame\x125\n" +
 	"\x05close\x18\x04 \x01(\v2\x1d.kild.function.v1.SocketCloseH\x00R\x05closeB\x05\n" +
-	"\x03msg*@\n" +
+	"\x03msg\"{\n" +
+	"\x11SetDataApiRequest\x12\x18\n" +
+	"\aaddress\x18\x01 \x01(\tR\aaddress\x12:\n" +
+	"\tfunctions\x18\x02 \x03(\v2\x1c.kild.function.v1.DataAccessR\tfunctions\x12\x10\n" +
+	"\x03key\x18\x03 \x01(\tR\x03key\"y\n" +
+	"\n" +
+	"DataAccess\x12\x1f\n" +
+	"\vfunction_id\x18\x01 \x01(\tR\n" +
+	"functionId\x12\x14\n" +
+	"\x05token\x18\x02 \x01(\tR\x05token\x12\x1c\n" +
+	"\n" +
+	"ends_at_ms\x18\x03 \x01(\x03R\bendsAtMs\x12\x16\n" +
+	"\x06origin\x18\x04 \x01(\tR\x06origin\"\x14\n" +
+	"\x12SetDataApiResponse*@\n" +
 	"\x04Tier\x12\x14\n" +
 	"\x10TIER_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fTIER_ISOLATE\x10\x01\x12\x10\n" +
@@ -3120,7 +3332,7 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\x13TRIGGER_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fTRIGGER_HTTP\x10\x01\x12\x14\n" +
 	"\x10TRIGGER_SCHEDULE\x10\x02\x12\x11\n" +
-	"\rTRIGGER_QUEUE\x10\x032\xde\x06\n" +
+	"\rTRIGGER_QUEUE\x10\x032\xb7\a\n" +
 	"\x0fFunctionService\x12f\n" +
 	"\x0fGetCapabilities\x12(.kild.function.v1.GetCapabilitiesRequest\x1a).kild.function.v1.GetCapabilitiesResponse\x12Q\n" +
 	"\bValidate\x12!.kild.function.v1.ValidateRequest\x1a\".kild.function.v1.ValidateResponse\x12K\n" +
@@ -3131,7 +3343,9 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\x04Logs\x12\x1d.kild.function.v1.LogsRequest\x1a\x1e.kild.function.v1.LogsResponse\x12O\n" +
 	"\x06Socket\x12\x1f.kild.function.v1.SocketRequest\x1a .kild.function.v1.SocketResponse(\x010\x01\x12\\\n" +
 	"\vPutArtifact\x12$.kild.function.v1.PutArtifactRequest\x1a%.kild.function.v1.PutArtifactResponse(\x01\x12l\n" +
-	"\x11GetStreamEndpoint\x12*.kild.function.v1.GetStreamEndpointRequest\x1a+.kild.function.v1.GetStreamEndpointResponseB;Z9github.com/lu2000luk/kild/gen/kild/function/v1;functionv1b\x06proto3"
+	"\x11GetStreamEndpoint\x12*.kild.function.v1.GetStreamEndpointRequest\x1a+.kild.function.v1.GetStreamEndpointResponse\x12W\n" +
+	"\n" +
+	"SetDataApi\x12#.kild.function.v1.SetDataApiRequest\x1a$.kild.function.v1.SetDataApiResponseB;Z9github.com/lu2000luk/kild/gen/kild/function/v1;functionv1b\x06proto3"
 
 var (
 	file_kild_function_v1_function_proto_rawDescOnce sync.Once
@@ -3146,7 +3360,7 @@ func file_kild_function_v1_function_proto_rawDescGZIP() []byte {
 }
 
 var file_kild_function_v1_function_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_kild_function_v1_function_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
+var file_kild_function_v1_function_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
 var file_kild_function_v1_function_proto_goTypes = []any{
 	(Tier)(0),                         // 0: kild.function.v1.Tier
 	(Trigger)(0),                      // 1: kild.function.v1.Trigger
@@ -3188,31 +3402,34 @@ var file_kild_function_v1_function_proto_goTypes = []any{
 	(*SocketRequest)(nil),             // 37: kild.function.v1.SocketRequest
 	(*SocketAccepted)(nil),            // 38: kild.function.v1.SocketAccepted
 	(*SocketResponse)(nil),            // 39: kild.function.v1.SocketResponse
-	nil,                               // 40: kild.function.v1.Manifest.EnvEntry
-	nil,                               // 41: kild.function.v1.ProcessPlan.EnvEntry
-	nil,                               // 42: kild.function.v1.LogLine.AttrsEntry
-	(*v1.Diagnostics)(nil),            // 43: kild.component.v1.Diagnostics
+	(*SetDataApiRequest)(nil),         // 40: kild.function.v1.SetDataApiRequest
+	(*DataAccess)(nil),                // 41: kild.function.v1.DataAccess
+	(*SetDataApiResponse)(nil),        // 42: kild.function.v1.SetDataApiResponse
+	nil,                               // 43: kild.function.v1.Manifest.EnvEntry
+	nil,                               // 44: kild.function.v1.ProcessPlan.EnvEntry
+	nil,                               // 45: kild.function.v1.LogLine.AttrsEntry
+	(*v1.Diagnostics)(nil),            // 46: kild.component.v1.Diagnostics
 }
 var file_kild_function_v1_function_proto_depIdxs = []int32{
 	0,  // 0: kild.function.v1.Capabilities.tier:type_name -> kild.function.v1.Tier
 	1,  // 1: kild.function.v1.Capabilities.triggers:type_name -> kild.function.v1.Trigger
 	2,  // 2: kild.function.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.function.v1.Capabilities
 	5,  // 3: kild.function.v1.Manifest.files:type_name -> kild.function.v1.File
-	40, // 4: kild.function.v1.Manifest.env:type_name -> kild.function.v1.Manifest.EnvEntry
+	43, // 4: kild.function.v1.Manifest.env:type_name -> kild.function.v1.Manifest.EnvEntry
 	9,  // 5: kild.function.v1.Manifest.limits:type_name -> kild.function.v1.Limits
 	6,  // 6: kild.function.v1.Manifest.permissions:type_name -> kild.function.v1.Permissions
 	7,  // 7: kild.function.v1.Manifest.artifact:type_name -> kild.function.v1.Artifact
 	8,  // 8: kild.function.v1.Manifest.egress:type_name -> kild.function.v1.Egress
-	41, // 9: kild.function.v1.ProcessPlan.env:type_name -> kild.function.v1.ProcessPlan.EnvEntry
+	44, // 9: kild.function.v1.ProcessPlan.env:type_name -> kild.function.v1.ProcessPlan.EnvEntry
 	10, // 10: kild.function.v1.ValidateRequest.manifest:type_name -> kild.function.v1.Manifest
-	43, // 11: kild.function.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	46, // 11: kild.function.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
 	10, // 12: kild.function.v1.DeployRequest.manifest:type_name -> kild.function.v1.Manifest
 	12, // 13: kild.function.v1.DeployResponse.deployment:type_name -> kild.function.v1.Deployment
 	11, // 14: kild.function.v1.DeployResponse.plan:type_name -> kild.function.v1.ProcessPlan
 	17, // 15: kild.function.v1.HttpRequest.headers:type_name -> kild.function.v1.Header
 	1,  // 16: kild.function.v1.InvokeRequest.trigger:type_name -> kild.function.v1.Trigger
 	18, // 17: kild.function.v1.InvokeRequest.request:type_name -> kild.function.v1.HttpRequest
-	42, // 18: kild.function.v1.LogLine.attrs:type_name -> kild.function.v1.LogLine.AttrsEntry
+	45, // 18: kild.function.v1.LogLine.attrs:type_name -> kild.function.v1.LogLine.AttrsEntry
 	17, // 19: kild.function.v1.InvokeResponse.headers:type_name -> kild.function.v1.Header
 	20, // 20: kild.function.v1.InvokeResponse.logs:type_name -> kild.function.v1.LogLine
 	22, // 21: kild.function.v1.InvokeResponse.usage:type_name -> kild.function.v1.Usage
@@ -3229,31 +3446,34 @@ var file_kild_function_v1_function_proto_depIdxs = []int32{
 	21, // 32: kild.function.v1.SocketResponse.refused:type_name -> kild.function.v1.InvokeResponse
 	35, // 33: kild.function.v1.SocketResponse.frame:type_name -> kild.function.v1.SocketFrame
 	36, // 34: kild.function.v1.SocketResponse.close:type_name -> kild.function.v1.SocketClose
-	3,  // 35: kild.function.v1.FunctionService.GetCapabilities:input_type -> kild.function.v1.GetCapabilitiesRequest
-	13, // 36: kild.function.v1.FunctionService.Validate:input_type -> kild.function.v1.ValidateRequest
-	15, // 37: kild.function.v1.FunctionService.Deploy:input_type -> kild.function.v1.DeployRequest
-	19, // 38: kild.function.v1.FunctionService.Invoke:input_type -> kild.function.v1.InvokeRequest
-	28, // 39: kild.function.v1.FunctionService.Remove:input_type -> kild.function.v1.RemoveRequest
-	30, // 40: kild.function.v1.FunctionService.List:input_type -> kild.function.v1.ListRequest
-	32, // 41: kild.function.v1.FunctionService.Logs:input_type -> kild.function.v1.LogsRequest
-	37, // 42: kild.function.v1.FunctionService.Socket:input_type -> kild.function.v1.SocketRequest
-	23, // 43: kild.function.v1.FunctionService.PutArtifact:input_type -> kild.function.v1.PutArtifactRequest
-	25, // 44: kild.function.v1.FunctionService.GetStreamEndpoint:input_type -> kild.function.v1.GetStreamEndpointRequest
-	4,  // 45: kild.function.v1.FunctionService.GetCapabilities:output_type -> kild.function.v1.GetCapabilitiesResponse
-	14, // 46: kild.function.v1.FunctionService.Validate:output_type -> kild.function.v1.ValidateResponse
-	16, // 47: kild.function.v1.FunctionService.Deploy:output_type -> kild.function.v1.DeployResponse
-	21, // 48: kild.function.v1.FunctionService.Invoke:output_type -> kild.function.v1.InvokeResponse
-	29, // 49: kild.function.v1.FunctionService.Remove:output_type -> kild.function.v1.RemoveResponse
-	31, // 50: kild.function.v1.FunctionService.List:output_type -> kild.function.v1.ListResponse
-	33, // 51: kild.function.v1.FunctionService.Logs:output_type -> kild.function.v1.LogsResponse
-	39, // 52: kild.function.v1.FunctionService.Socket:output_type -> kild.function.v1.SocketResponse
-	24, // 53: kild.function.v1.FunctionService.PutArtifact:output_type -> kild.function.v1.PutArtifactResponse
-	26, // 54: kild.function.v1.FunctionService.GetStreamEndpoint:output_type -> kild.function.v1.GetStreamEndpointResponse
-	45, // [45:55] is the sub-list for method output_type
-	35, // [35:45] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	41, // 35: kild.function.v1.SetDataApiRequest.functions:type_name -> kild.function.v1.DataAccess
+	3,  // 36: kild.function.v1.FunctionService.GetCapabilities:input_type -> kild.function.v1.GetCapabilitiesRequest
+	13, // 37: kild.function.v1.FunctionService.Validate:input_type -> kild.function.v1.ValidateRequest
+	15, // 38: kild.function.v1.FunctionService.Deploy:input_type -> kild.function.v1.DeployRequest
+	19, // 39: kild.function.v1.FunctionService.Invoke:input_type -> kild.function.v1.InvokeRequest
+	28, // 40: kild.function.v1.FunctionService.Remove:input_type -> kild.function.v1.RemoveRequest
+	30, // 41: kild.function.v1.FunctionService.List:input_type -> kild.function.v1.ListRequest
+	32, // 42: kild.function.v1.FunctionService.Logs:input_type -> kild.function.v1.LogsRequest
+	37, // 43: kild.function.v1.FunctionService.Socket:input_type -> kild.function.v1.SocketRequest
+	23, // 44: kild.function.v1.FunctionService.PutArtifact:input_type -> kild.function.v1.PutArtifactRequest
+	25, // 45: kild.function.v1.FunctionService.GetStreamEndpoint:input_type -> kild.function.v1.GetStreamEndpointRequest
+	40, // 46: kild.function.v1.FunctionService.SetDataApi:input_type -> kild.function.v1.SetDataApiRequest
+	4,  // 47: kild.function.v1.FunctionService.GetCapabilities:output_type -> kild.function.v1.GetCapabilitiesResponse
+	14, // 48: kild.function.v1.FunctionService.Validate:output_type -> kild.function.v1.ValidateResponse
+	16, // 49: kild.function.v1.FunctionService.Deploy:output_type -> kild.function.v1.DeployResponse
+	21, // 50: kild.function.v1.FunctionService.Invoke:output_type -> kild.function.v1.InvokeResponse
+	29, // 51: kild.function.v1.FunctionService.Remove:output_type -> kild.function.v1.RemoveResponse
+	31, // 52: kild.function.v1.FunctionService.List:output_type -> kild.function.v1.ListResponse
+	33, // 53: kild.function.v1.FunctionService.Logs:output_type -> kild.function.v1.LogsResponse
+	39, // 54: kild.function.v1.FunctionService.Socket:output_type -> kild.function.v1.SocketResponse
+	24, // 55: kild.function.v1.FunctionService.PutArtifact:output_type -> kild.function.v1.PutArtifactResponse
+	26, // 56: kild.function.v1.FunctionService.GetStreamEndpoint:output_type -> kild.function.v1.GetStreamEndpointResponse
+	42, // 57: kild.function.v1.FunctionService.SetDataApi:output_type -> kild.function.v1.SetDataApiResponse
+	47, // [47:58] is the sub-list for method output_type
+	36, // [36:47] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_kild_function_v1_function_proto_init() }
@@ -3282,7 +3502,7 @@ func file_kild_function_v1_function_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_function_v1_function_proto_rawDesc), len(file_kild_function_v1_function_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   41,
+			NumMessages:   44,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -320,6 +320,7 @@ export interface SettingValues {
   "ui.forms.sections.remember": boolean;
   "ui.forms.sections.summary": boolean;
   "ui.functions.check_delay": number;
+  "ui.functions.connections.code_height": number;
   "ui.functions.editor.font_size": number;
   "ui.functions.editor.height": number;
   "ui.functions.editor.tab_size": number;
@@ -5294,6 +5295,21 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.functions.connections.code_height",
+    "kind": "int",
+    "default": 240,
+    "title": "Connection code height",
+    "description": "Height of the code to copy in a function's Connections. One height for every language, so nothing moves when you switch.",
+    "group": "ui.functions",
+    "scopes": [
+      "user"
+    ],
+    "min": 120,
+    "max": 1200,
+    "unit": "px",
+    "client": true
+  },
+  {
     "key": "ui.functions.editor.font_size",
     "kind": "int",
     "default": 13,
@@ -5369,7 +5385,7 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "bool",
     "default": true,
     "title": "Show the tools under the editor",
-    "description": "Test, Invocations, Logs and Triggers open below the code editor; off starts them collapsed (the chevron beside their tabs toggles them).",
+    "description": "Test, Invocations, Logs, Connections and Triggers open below the code editor; off starts them collapsed (the chevron beside their tabs toggles them).",
     "group": "ui.functions",
     "scopes": [
       "user"

@@ -420,6 +420,21 @@ func TestStreamFailures(t *testing.T) {
 		t.Errorf("recorded %+v", inv)
 	}
 
+	// A function that answers 500 has answered: without a length too, the client gets all of it.
+	s.fn = func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(500)
+		_, _ = io.WriteString(w, "sorry, ")
+		_ = http.NewResponseController(w).Flush()
+		_, _ = io.WriteString(w, "no")
+		result(w, &functionv1.InvokeResponse{Status: 500})
+	}
+	if res, body := s.do("GET", "/", nil); res.StatusCode != 500 || body != "sorry, no" {
+		t.Errorf("a whole 500: %d %q", res.StatusCode, body)
+	}
+	if inv := s.invocations(6)[0]; inv.Status != 500 || inv.Error == "" {
+		t.Errorf("recorded %+v", inv)
+	}
+
 	// The runner dies in the middle of an answer.
 	s.fn = func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "half")
@@ -431,7 +446,7 @@ func TestStreamFailures(t *testing.T) {
 	}
 	_, err = io.ReadAll(res.Body)
 	_ = res.Body.Close()
-	if inv := s.invocations(6)[0]; err == nil || inv.Error == "" {
+	if inv := s.invocations(7)[0]; err == nil || inv.Error == "" {
 		t.Errorf("%v, recorded %q", err, inv.Error)
 	}
 }

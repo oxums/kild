@@ -8,10 +8,14 @@
 import * as sdk from "@/gen/api/sdk.gen";
 import type {
   FunctionCheck,
+  FunctionConnectionsView,
+  FunctionConnectionView,
   FunctionInput,
+  FunctionLanguageView,
   FunctionRunnerView,
   FunctionSave,
   FunctionSaved,
+  FunctionSnippetView,
   FunctionTest,
   FunctionTestResult,
   FunctionView,
@@ -25,7 +29,7 @@ import type { SocketLike } from "@/shell-tab/protocol";
 import { arr, backendOf, o } from "@/traces/http";
 import { testSocketUrl } from "./socket";
 
-export type { FunctionCheck, FunctionInput, FunctionRunnerView, FunctionSave, FunctionSaved, FunctionTest, FunctionTestResult, FunctionView, Invocation, QueueMessageView, QueueView, Spec };
+export type { FunctionCheck, FunctionConnectionsView, FunctionConnectionView, FunctionInput, FunctionLanguageView, FunctionRunnerView, FunctionSave, FunctionSaved, FunctionSnippetView, FunctionTest, FunctionTestResult, FunctionView, Invocation, QueueMessageView, QueueView, Spec };
 export type FnFile = NonNullable<Spec["files"]>[number];
 export type FnSource = NonNullable<Spec["source"]>;
 /** A function's code as one WebAssembly component (f/wasm). */
@@ -58,6 +62,8 @@ const live = {
     const d = (await sdk.listFunctionInvocations({ ...o, path: { id }, query: { after, limit } })).data;
     return { items: arr(d.items), next: d.next };
   },
+  /** What the function's token opens, with code to copy (D358). From the applied variables, not the staged ones. */
+  connections: async (id: string) => (await sdk.functionConnections({ ...o, path: { id } })).data,
   runnerLogs: async (id: string, after?: number) => (await sdk.functionRunnerLogs({ ...o, path: { id }, query: { after } })).data,
   queues: async (envId: string) => arr((await sdk.listQueues({ ...o, path: { envId } })).data),
   send: async (envId: string, name: string, messages: unknown[]) => (await sdk.sendQueueMessages({ ...o, path: { envId, name }, body: { messages } })).data,

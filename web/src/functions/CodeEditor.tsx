@@ -39,7 +39,7 @@ const theme = EditorView.theme({
   ".cm-placeholder": { color: "var(--color-fg-faint)" },
 });
 
-const highlight = HighlightStyle.define([
+export const highlight = HighlightStyle.define([
   { tag: [t.keyword, t.controlKeyword, t.moduleKeyword, t.operatorKeyword], color: "var(--color-note-violet)" },
   { tag: [t.string, t.special(t.string), t.regexp], color: "var(--color-note-green)" },
   { tag: [t.number, t.bool, t.null, t.atom], color: "var(--color-note-orange)" },
@@ -71,7 +71,7 @@ const php = clike({
   },
 });
 
-function langExt(path: string): Extension {
+export function langExt(path: string): Extension {
   switch (langOf(path)) {
     case "ts":
       return javascript({ typescript: true });

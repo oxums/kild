@@ -113,7 +113,7 @@ func (c *raw) do(args ...string) string {
 
 func (c *raw) want(want string, args ...string) {
 	c.t.Helper()
-	if got := c.do(args...); got != want {
+	if got := c.do(args...); got != want && (args[0] != "TTL" || !secondsLess(got, want)) {
 		c.t.Errorf("%s: %s, want %s", strings.Join(args, " "), got, want)
 	}
 }

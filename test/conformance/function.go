@@ -2,6 +2,9 @@ package conformance
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,13 +38,40 @@ func functionClient(t *T) functionv1connect.FunctionServiceClient {
 	return functionv1connect.NewFunctionServiceClient(c.HTTPClient, c.BaseURL)
 }
 
-func fnManifest(id, version string) *functionv1.Manifest {
-	return &functionv1.Manifest{
+func fnManifest(t *T, id, version string) *functionv1.Manifest {
+	m := &functionv1.Manifest{
 		FunctionId: id, Name: "conformance", Entry: "index.ts", Preset: "node", Version: version, TriggerToken: fnToken,
 		Image: "ghcr.io/kild/conformance-hello:1", // process runners that run images; others warn and ignore it
 		Files: []*functionv1.File{{Path: "index.ts", Content: []byte(strings.ReplaceAll(fnSource, "%V%", version))}},
 		Env:   map[string]string{"GREETING": "hi"},
 	}
+	if adapt := t.tg.options.FunctionManifest; adapt != nil {
+		adapt(m)
+	}
+	return m
+}
+
+// deployFn deploys m, sending its artifact first when the runner asks for it.
+func deployFn(t *T, m *functionv1.Manifest) error {
+	c := functionClient(t)
+	res, err := c.Deploy(t.Context(), connect.NewRequest(&functionv1.DeployRequest{Manifest: m}))
+	if err != nil || !res.Msg.MissingArtifact {
+		return err
+	}
+	up := c.PutArtifact(t.Context())
+	// A failed Send only says that the stream ended; CloseAndReceive has the reason.
+	_ = up.Send(&functionv1.PutArtifactRequest{Msg: &functionv1.PutArtifactRequest_Artifact{Artifact: m.Artifact}})
+	for chunk := range slices.Chunk(t.tg.options.FunctionArtifact, 64<<10) {
+		_ = up.Send(&functionv1.PutArtifactRequest{Msg: &functionv1.PutArtifactRequest_Chunk{Chunk: chunk}})
+	}
+	if _, err := up.CloseAndReceive(); err != nil {
+		return fmt.Errorf("PutArtifact: %w", err)
+	}
+	res, err = c.Deploy(t.Context(), connect.NewRequest(&functionv1.DeployRequest{Manifest: m}))
+	if err == nil && res.Msg.MissingArtifact {
+		return errors.New("the runner still misses the artifact it was just sent")
+	}
+	return err
 }
 
 func fnCaps(t *T) *functionv1.Capabilities {
@@ -61,11 +91,11 @@ func isolateFn(t *T, name string) string {
 		t.Skipf("the runner's runtime is not installed here: %s", caps.UnavailableReason)
 	}
 	id := "conf-" + name + "-" + randID()
-	c := functionClient(t)
-	_, err := c.Deploy(t.Context(), connect.NewRequest(&functionv1.DeployRequest{Manifest: fnManifest(id, "1")}))
-	t.Must(err, "Deploy")
+	t.Must(deployFn(t, fnManifest(t, id, "1")), "Deploy")
 	// The current client, not c: a scenario may have restarted the runner meanwhile.
-	t.Cleanup(func() { _, _ = functionClient(t).Remove(t.Context(), connect.NewRequest(&functionv1.RemoveRequest{FunctionId: id})) })
+	t.Cleanup(func() {
+		_, _ = functionClient(t).Remove(t.Context(), connect.NewRequest(&functionv1.RemoveRequest{FunctionId: id}))
+	})
 	return id
 }
 
@@ -122,20 +152,20 @@ func init() {
 		}},
 		Scenario{Name: "validate", Description: "Validate rejects an escaping path and a missing id by JSON pointer; Deploy refuses them", Run: func(t *T) {
 			c := functionClient(t)
-			bad := fnManifest("conf-validate", "1")
+			bad := fnManifest(t, "conf-validate", "1")
 			bad.Files = append(bad.Files, &functionv1.File{Path: "../escape.ts", Content: []byte("x")})
 			res, err := c.Validate(t.Context(), connect.NewRequest(&functionv1.ValidateRequest{Manifest: bad}))
 			t.Must(err, "Validate")
-			if errs := res.Msg.Diagnostics.GetErrors(); len(errs) == 0 || !strings.HasPrefix(errs[0].Path, "/files/1/path") {
+			if errs := res.Msg.Diagnostics.GetErrors(); len(errs) == 0 || !strings.HasPrefix(errs[0].Path, fmt.Sprintf("/files/%d/path", len(bad.Files)-1)) {
 				t.Errorf("../escape.ts accepted (errors %v)", errs)
 			}
-			noID := fnManifest("", "1")
+			noID := fnManifest(t, "", "1")
 			res, err = c.Validate(t.Context(), connect.NewRequest(&functionv1.ValidateRequest{Manifest: noID}))
 			t.Must(err, "Validate")
 			if errs := res.Msg.Diagnostics.GetErrors(); len(errs) == 0 || errs[0].Path != "/functionId" {
 				t.Errorf("a manifest with no id accepted (errors %v)", errs)
 			}
-			good, err := c.Validate(t.Context(), connect.NewRequest(&functionv1.ValidateRequest{Manifest: fnManifest("conf-validate", "1")}))
+			good, err := c.Validate(t.Context(), connect.NewRequest(&functionv1.ValidateRequest{Manifest: fnManifest(t, "conf-validate", "1")}))
 			t.Must(err, "Validate")
 			if errs := good.Msg.Diagnostics.GetErrors(); len(errs) > 0 {
 				t.Errorf("the conformance function is refused: %v", errs)
@@ -148,7 +178,7 @@ func init() {
 				t.Skipf("an isolate runner: it runs the function itself")
 			}
 			c := functionClient(t)
-			res, err := c.Deploy(t.Context(), connect.NewRequest(&functionv1.DeployRequest{Manifest: fnManifest("conf-plan", "1")}))
+			res, err := c.Deploy(t.Context(), connect.NewRequest(&functionv1.DeployRequest{Manifest: fnManifest(t, "conf-plan", "1")}))
 			t.Must(err, "Deploy")
 			p := res.Msg.Plan
 			if p == nil || (p.Image == "") == (p.DockerfileInline == "") || p.Port == 0 {
@@ -192,8 +222,7 @@ func init() {
 			id := isolateFn(t, "redeploy")
 			c := functionClient(t)
 			for range 2 {
-				_, err := c.Deploy(t.Context(), connect.NewRequest(&functionv1.DeployRequest{Manifest: fnManifest(id, "2")}))
-				t.Must(err, "Deploy version 2")
+				t.Must(deployFn(t, fnManifest(t, id, "2")), "Deploy version 2")
 			}
 			wantEcho(t, invoke(t, id, functionv1.Trigger_TRIGGER_HTTP, nil, "v"), "2", "v")
 			l, err := c.List(t.Context(), connect.NewRequest(&functionv1.ListRequest{}))

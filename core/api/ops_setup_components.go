@@ -82,6 +82,7 @@ var extras = []proposalSpec{
 	{kind: "f", component: "f/source", name: "Source functions", why: "Builds Node, Bun or Python functions into containers that sleep when idle.", linux: true},
 	{kind: "f", component: "f/oci", name: "Image functions", why: "Runs a function from any image that serves HTTP, scaled to zero when idle.", linux: true},
 	{kind: "f", component: "f/workerd", name: "workerd functions", needs: "Needs the workerd binary (npm install -g workerd, or set its path in the component settings)."},
+	{kind: "f", component: "f/wasm", name: "WebAssembly functions", needs: "Needs the f-wasm binary (cargo build --release in tools/f-wasm, or set its path in the component settings)."},
 	{kind: "n", component: "n/ts", name: "Tailscale", tailscale: true,
 		why: "Publishes services on your tailnet through this host's Tailscale (Funnel for the internet), with no open port."},
 	{kind: "e", component: "e/ts", name: "Tailscale egress", tailscale: true,

@@ -989,6 +989,25 @@ export type ApproveInBody = {
     commit?: string;
 };
 
+export type Artifact = {
+    /**
+     * SHA-256 of the component's bytes: sha256:<64 hex>.
+     */
+    digest: string;
+    /**
+     * The OCI manifest that holds it in Kild's registry (repository functions/{id}). Deployments and rollbacks run exactly this one.
+     */
+    manifest: string;
+    /**
+     * The file it came from. Set by Kild.
+     */
+    name?: string;
+    /**
+     * Bytes. Set by Kild.
+     */
+    size?: number;
+};
+
 export type AssistantApproval = {
     conversationId: string;
     createdAt: string;
@@ -6328,6 +6347,10 @@ export type FunctionCheck = {
 };
 
 export type FunctionCode = {
+    /**
+     * f/wasm: the component; files is empty.
+     */
+    artifact?: Artifact;
     deploymentId: string;
     entry: string;
     files: Array<FunctionsFile> | null;
@@ -6443,18 +6466,22 @@ export type FunctionInput = {
      */
     runner?: string;
     /**
-     * Where its code comes from (empty: manual, the starter). git and build fetch it at every deploy; isolate runners only.
+     * Where its code comes from (empty: manual, the starter). git, build and oci (f/wasm) fetch it at every deploy; isolate runners only.
      */
     source?: FunctionsSource;
 };
 
 export type FunctionRunnerView = {
     /**
+     * Its functions are one compiled WebAssembly component (spec.artifact) instead of files.
+     */
+    artifacts: boolean;
+    /**
      * Its runtime is installed and it can run functions.
      */
     available: boolean;
     /**
-     * f/deno, f/workerd, f/source, f/oci…
+     * f/deno, f/workerd, f/wasm, f/source, f/oci…
      */
     component: string;
     enabled: boolean;
@@ -6463,9 +6490,17 @@ export type FunctionRunnerView = {
      */
     error?: string;
     id: string;
+    /**
+     * artifacts: what a component may export, e.g. wasi-http@0.2.
+     */
+    interfaces?: Array<string> | null;
     isDefault: boolean;
     isolation?: string;
     languages?: Array<string> | null;
+    /**
+     * artifacts: the largest component it takes here.
+     */
+    maxArtifactBytes?: number;
     maxTimeoutMs?: number;
     name: string;
     /**
@@ -6477,6 +6512,10 @@ export type FunctionRunnerView = {
      */
     presets?: Array<string> | null;
     runtimes?: Array<string> | null;
+    /**
+     * Answers reach the client while the function still runs.
+     */
+    streams: boolean;
     /**
      * isolate: runs the code in its own runtime; process: builds a container.
      */
@@ -6563,7 +6602,7 @@ export type FunctionView = {
         [key: string]: string;
     };
     /**
-     * When the source is git or build: the files the serving deployment (else the newest one that fetched) runs, read-only. Edit them in the repository, or switch the source to manual.
+     * When the source is git, build or oci: the code the serving deployment (else the newest one that fetched) runs, read-only. Change it at its source, or switch the source to manual.
      */
     code?: FunctionCode;
     deployedFromRevision?: number;
@@ -6710,17 +6749,21 @@ export type FunctionsSource = {
      */
     builder?: 'auto' | 'dockerfile' | 'buildpacks' | 'nixpacks' | '';
     /**
-     * The entry file among the fetched files (relative to the path). Empty: the only file, or the first of functions.source.entry_names.
+     * The entry file among the fetched files (relative to the path). Empty: the only file, or the first of functions.source.entry_names; f/wasm: the only .wasm file.
      */
     entry?: string;
     /**
-     * manual (default): the files, edited in the Code tab. git: a file or folder of a repository, fetched at every deploy. build: the repository is built by a builder (b*) and a file or folder of the result is the code. A push to the branch redeploys git and build functions.
+     * manual (default): the files, edited in the Code tab, or the uploaded component (f/wasm). git: a file or folder of a repository, fetched at every deploy. build: the repository is built by a builder (b*) and a file or folder of the result is the code. oci: a WebAssembly component pulled from a registry at every deploy (f/wasm). A push to the branch redeploys git and build functions.
      */
-    kind?: 'manual' | 'git' | 'build' | '';
+    kind?: 'manual' | 'git' | 'build' | 'oci' | '';
     /**
      * git: the file or folder in the repository (empty: its root), e.g. workers/hello.ts. build: the file or folder in the built image, relative to its working directory (dist/worker.js) or absolute (/app/dist).
      */
     path?: string;
+    /**
+     * oci: the component's reference, ghcr.io/owner/name:tag or …@sha256:<digest>. Each deployment keeps the digest the tag had.
+     */
+    ref?: string;
     /**
      * git, build: the repository, as source providers name it (github.com/owner/name) or a clone URL. Private repositories need a source provider that reaches them (Settings → Components → g/github).
      */
@@ -10292,15 +10335,19 @@ export type Origin = {
     commit?: string;
     fetchedAt: string;
     /**
-     * The image the fetch built.
+     * The image the fetch built; oci: the reference with the digest that was pulled.
      */
     image?: string;
-    kind: 'git' | 'build';
+    kind: 'git' | 'build' | 'oci';
     /**
      * As the source names it.
      */
     path?: string;
-    repo: string;
+    /**
+     * oci: as the source names it.
+     */
+    ref?: string;
+    repo?: string;
 };
 
 export type OtlpOutBody = {
@@ -15548,6 +15595,10 @@ export type SpanView = {
 
 export type Spec = {
     /**
+     * f/wasm: the WebAssembly component that is the code, as PUT /v1/functions/{id}/artifact returned it. Kild sets it on a deployment whose source is git, build or oci.
+     */
+    artifact?: Artifact;
+    /**
      * f/workerd: the Workers compatibility date (empty: the runner's).
      */
     compatibilityDate?: string;
@@ -15578,7 +15629,7 @@ export type Spec = {
     queues?: Array<Consumer> | null;
     schedules?: Array<Schedule> | null;
     /**
-     * Where the code comes from (empty: manual, the files above). git and build fetch it at every deploy (isolate runners: f/deno, f/workerd).
+     * Where the code comes from (empty: manual, the files or the component above). git, build and oci fetch it at every deploy (isolate runners: f/deno, f/workerd, f/wasm).
      */
     source?: FunctionsSource;
     /**
@@ -19066,7 +19117,7 @@ export type FunctionViewWritable = {
         [key: string]: string;
     };
     /**
-     * When the source is git or build: the files the serving deployment (else the newest one that fetched) runs, read-only. Edit them in the repository, or switch the source to manual.
+     * When the source is git, build or oci: the code the serving deployment (else the newest one that fetched) runs, read-only. Change it at its source, or switch the source to manual.
      */
     code?: FunctionCode;
     deployedFromRevision?: number;
@@ -19713,6 +19764,10 @@ export type SleepViewWritable = {
 
 export type SpecWritable = {
     /**
+     * f/wasm: the WebAssembly component that is the code, as PUT /v1/functions/{id}/artifact returned it. Kild sets it on a deployment whose source is git, build or oci.
+     */
+    artifact?: Artifact;
+    /**
      * f/workerd: the Workers compatibility date (empty: the runner's).
      */
     compatibilityDate?: string;
@@ -19739,7 +19794,7 @@ export type SpecWritable = {
     queues?: Array<Consumer> | null;
     schedules?: Array<Schedule> | null;
     /**
-     * Where the code comes from (empty: manual, the files above). git and build fetch it at every deploy (isolate runners: f/deno, f/workerd).
+     * Where the code comes from (empty: manual, the files or the component above). git, build and oci fetch it at every deploy (isolate runners: f/deno, f/workerd, f/wasm).
      */
     source?: FunctionsSource;
     /**
@@ -28860,6 +28915,96 @@ export type SaveFunctionResponses = {
 };
 
 export type SaveFunctionResponse = SaveFunctionResponses[keyof SaveFunctionResponses];
+
+export type GetFunctionArtifactData = {
+    body?: never;
+    path: {
+        /**
+         * The function's resource id.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * A deployment of the function.
+         */
+        deployment?: string;
+    };
+    url: '/v1/functions/{id}/artifact';
+};
+
+export type GetFunctionArtifactResponses = {
+    /**
+     * The component
+     */
+    200: Blob | File;
+};
+
+export type GetFunctionArtifactResponse = GetFunctionArtifactResponses[keyof GetFunctionArtifactResponses];
+
+export type PutFunctionArtifactData = {
+    body: Blob | File;
+    path: {
+        /**
+         * The function's resource id.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * The file's name, shown with the component.
+         */
+        name?: string;
+        /**
+         * false: save it without deploying.
+         */
+        deploy?: boolean;
+        /**
+         * The revision's message.
+         */
+        message?: string;
+    };
+    url: '/v1/functions/{id}/artifact';
+};
+
+export type PutFunctionArtifactResponses = {
+    /**
+     * The saved function
+     */
+    200: FunctionSaved;
+};
+
+export type PutFunctionArtifactResponse = PutFunctionArtifactResponses[keyof PutFunctionArtifactResponses];
+
+export type UploadFunctionArtifactData = {
+    body: Blob | File;
+    path: {
+        /**
+         * The function's resource id.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * The file's name, shown with the component.
+         */
+        name?: string;
+        /**
+         * The runner instance the save will move the function to. Empty: its runner now.
+         */
+        runner?: string;
+    };
+    url: '/v1/functions/{id}/artifacts';
+};
+
+export type UploadFunctionArtifactResponses = {
+    /**
+     * What to put in spec.artifact
+     */
+    201: Artifact;
+};
+
+export type UploadFunctionArtifactResponse = UploadFunctionArtifactResponses[keyof UploadFunctionArtifactResponses];
 
 export type CheckFunctionData = {
     body: FunctionSaveWritable;

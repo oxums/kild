@@ -1,0 +1,530 @@
+//! The data channel: HTTP/2 without TLS on a unix socket (loopback TCP on
+//! Windows). It checks who asks, admits the call and streams the answer; the
+//! x-kild-fn-result trailer says how it ended.
+
+use crate::call::{self, Answered};
+use crate::config::{Config, FunctionSpec};
+use crate::control::Events;
+use crate::egress::{Client, Outbound};
+use crate::engine::{self, Function, Ticker};
+use crate::held::{FIELDS, WINDOW, sent};
+use crate::limits::{LOOKUPS, Project, Stats, Total, size};
+use crate::logs::CallLog;
+use crate::result::{BUSY, FAILED, NOT_FOUND, Outcome, UNAUTHORIZED};
+use crate::sign::{self, Verifier};
+use crate::unix_ms;
+use bytes::Bytes;
+use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode, header};
+use http_body::{Body, Frame};
+use http_body_util::BodyExt;
+use hyper::body::Incoming;
+use std::collections::HashMap;
+use std::convert::Infallible;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::task::{Context, Poll, ready};
+use std::time::Duration;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::{Semaphore, oneshot, watch};
+use wasmtime::Engine;
+use wasmtime_wasi_http::WasiBody;
+use wasmtime_wasi_http::io::TokioIo;
+
+pub const RESULT: &str = "x-kild-fn-result";
+pub const ERROR: &str = "x-kild-fn-error";
+
+fn threads() -> usize {
+    std::thread::available_parallelism().map_or(2, |n| n.get()).max(2)
+}
+
+/// The threads that run guests and connections.
+pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(threads())
+        .max_blocking_threads(2 * LOOKUPS as usize)
+        .enable_all()
+        .build()
+}
+
+pub struct Runner {
+    pub cfg: Config,
+    pub engine: Engine,
+    pub ticker: Arc<Ticker>,
+    pub memory: Arc<Total>,
+    /// Turns for guests that compute without a pause: one thread fewer than
+    /// there are, so that loops never keep connections and short calls waiting.
+    pub busy: Arc<Semaphore>,
+    pub client: Arc<Client>,
+    pub events: Events,
+    functions: RwLock<HashMap<String, Arc<Function>>>,
+    verifier: Verifier,
+    pool: Arc<Semaphore>,
+    projects: Mutex<HashMap<String, Weak<Project>>>,
+    compiling: Semaphore,
+    /// The newest deploy of each function that is still under way.
+    deploying: Mutex<HashMap<String, u64>>,
+    deploys: AtomicU64,
+    /// Turns true once; every open connection holds a receiver.
+    draining: watch::Sender<bool>,
+}
+
+impl Runner {
+    pub fn new(cfg: Config, engine: Engine, client: Client, events: Events) -> Result<Arc<Runner>, String> {
+        Ok(Arc::new(Runner {
+            ticker: Ticker::start(engine.clone(), Duration::from_millis(cfg.epoch_tick_ms)),
+            memory: Arc::new(Total::new(cfg.max_memory_total)),
+            busy: Arc::new(Semaphore::new(threads() - 1)),
+            client: Arc::new(client),
+            events,
+            functions: RwLock::default(),
+            verifier: Verifier::new(&cfg.key, cfg.max_age_ms)?,
+            pool: Arc::new(Semaphore::new(cfg.pool_slots as usize)),
+            projects: Mutex::default(),
+            compiling: Semaphore::new(cfg.compile_jobs),
+            deploying: Mutex::default(),
+            deploys: AtomicU64::new(0),
+            draining: watch::Sender::new(false),
+            engine,
+            cfg,
+        }))
+    }
+
+    /// Loads a function and puts it in place of the version that serves.
+    ///
+    /// shortcut: compiling happens in this process, so a component made to
+    /// blow up the compiler costs every function its memory; move it to a child
+    /// process if maxArtifactBytes is ever raised for untrusted uploads.
+    ///
+    /// Compiling takes from microseconds to minutes, so deploys overtake each
+    /// other: the order is that of the calls of this function, and a deploy
+    /// that a newer one or a removal overtook changes nothing.
+    pub fn deploy(self: &Arc<Runner>, spec: FunctionSpec) -> impl Future<Output = Result<(), String>> + Send + use<> {
+        let (runner, id) = (self.clone(), spec.id.clone());
+        let turn = self.deploys.fetch_add(1, Relaxed);
+        self.deploying.lock().unwrap().insert(id.clone(), turn);
+        async move {
+            let loaded = runner.load(spec).await;
+            let mut functions = runner.functions.write().unwrap();
+            let mut deploying = runner.deploying.lock().unwrap();
+            if deploying.get(&id) != Some(&turn) {
+                return Err("the function was deployed again or removed before this version was ready: nothing to do, the newer change counts".into());
+            }
+            deploying.remove(&id);
+            functions.insert(id, Arc::new(loaded?));
+            Ok(())
+        }
+    }
+
+    async fn load(self: &Arc<Runner>, spec: FunctionSpec) -> Result<Function, String> {
+        let _turn = self.compiling.acquire().await.map_err(|e| e.to_string())?;
+        let old = self.functions.read().unwrap().get(&spec.id).cloned();
+        let (runner, project) = (self.clone(), self.project(&spec.project));
+        let loaded = tokio::task::spawn_blocking(move || {
+            engine::load(&runner.engine, &runner.cfg, spec, project, old.as_deref())
+        });
+        loaded
+            .await
+            .map_err(|e| format!("Wasmtime failed while compiling the component ({e}): report it with the file"))?
+    }
+
+    /// A project's share; it lasts as long as one of its functions or calls.
+    fn project(&self, id: &str) -> Arc<Project> {
+        let mut projects = self.projects.lock().unwrap();
+        if let Some(p) = projects.get(id).and_then(Weak::upgrade) {
+            return p;
+        }
+        projects.retain(|_, p| p.strong_count() > 0);
+        let c = &self.cfg;
+        let p = Arc::new(Project::new(c.project_share, c.pool_slots, c.max_memory_total, c.memory_bytes));
+        projects.insert(id.into(), Arc::downgrade(&p));
+        p
+    }
+
+    pub fn remove(&self, id: &str) {
+        let mut functions = self.functions.write().unwrap();
+        self.deploying.lock().unwrap().remove(id);
+        functions.remove(id);
+    }
+
+    /// Lets running calls finish and their answers leave, up to the drain time.
+    pub async fn drain(&self) {
+        self.draining.send_replace(true);
+        // A connection ends with its last answer.
+        _ = tokio::time::timeout(Duration::from_millis(self.cfg.drain_ms), self.draining.closed()).await;
+        self.events.flush().await;
+    }
+
+    /// Serves one connection. Flow control is per call: a guest that never
+    /// reads its request holds back its own upload and no other, because the
+    /// connection's window is far above what all streams may hold.
+    pub fn serve<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
+        self: Arc<Runner>,
+        stream: S,
+    ) -> impl Future<Output = ()> + Send {
+        // Taken before the first poll, so that a drain waits for this one too.
+        let draining = self.draining.subscribe();
+        self.connection(stream, draining)
+    }
+
+    async fn connection<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
+        self: Arc<Runner>,
+        stream: S,
+        mut draining: watch::Receiver<bool>,
+    ) {
+        let runner = self.clone();
+        let service = hyper::service::service_fn(move |req| {
+            let runner = runner.clone();
+            async move {
+                let head = req.method() == Method::HEAD;
+                let mut res = runner.handle(req).await;
+                if head {
+                    // A body would break the stream, also that of a refusal.
+                    *res.body_mut() = Reply::Empty;
+                }
+                Ok::<_, Infallible>(res)
+            }
+        });
+        let streams = self.cfg.pool_slots.saturating_mul(2).max(256);
+        let conn = hyper::server::conn::http2::Builder::new(Spawn)
+            .initial_stream_window_size(WINDOW)
+            .initial_connection_window_size((1 << 31) - 1)
+            // Over the pool's size, so that a full pool answers "busy".
+            .max_concurrent_streams(streams)
+            // Only Kild connects. Its clients may all go away at once, and that
+            // must not end the connection every other call is on.
+            .max_pending_accept_reset_streams(streams as usize)
+            .max_header_list_size(1 << 20)
+            .serve_connection(TokioIo::new(stream), service);
+        tokio::pin!(conn);
+        tokio::select! {
+            _ = conn.as_mut() => return,
+            _ = draining.wait_for(|d| *d) => conn.as_mut().graceful_shutdown(),
+        }
+        _ = conn.await;
+    }
+
+    async fn handle(self: Arc<Runner>, req: Request<Incoming>) -> Response<Reply> {
+        let (mut parts, body) = req.into_parts();
+        let now = unix_ms();
+        let unauthorized = |why: String| {
+            refuse(401, Outcome::failed(UNAUTHORIZED, format!("the request is not a new one signed by Kild: {why}")))
+        };
+        let call = match self.verifier.verify(&parts, now) {
+            Ok(call) => call,
+            Err(why) => return unauthorized(why),
+        };
+        let Some(f) = self.functions.read().unwrap().get(&call.id).cloned() else {
+            return refuse(
+                404,
+                Outcome::failed(NOT_FOUND, format!("the runner has no function {}: deploy it again", call.id)),
+            );
+        };
+        let Ok(own) = f.slots.clone().try_acquire_owned() else {
+            return refuse(
+                429,
+                Outcome::failed(
+                    BUSY,
+                    format!(
+                        "all {} calls this function may answer at once are running: try again shortly, make calls faster, or raise its concurrency (limits.concurrency)",
+                        f.concurrency
+                    ),
+                ),
+            );
+        };
+        let Ok(share) = f.project.slots.clone().try_acquire_many_owned(f.weight) else {
+            return refuse(
+                503,
+                Outcome::failed(
+                    BUSY,
+                    format!(
+                        "all {} calls this project's functions may answer at once on this server are running: try again shortly, or raise projectShare or poolSlots in the runner's settings",
+                        f.project.max_slots
+                    ),
+                ),
+            );
+        };
+        // shortcut: a full pool answers at once; W2 lets callers wait (queueWait).
+        let Ok(shared) = self.pool.clone().try_acquire_many_owned(f.weight) else {
+            return refuse(
+                503,
+                Outcome::failed(
+                    BUSY,
+                    format!(
+                        "all {} slots of the runner are taken by running calls: try again shortly, or raise poolSlots in the runner's settings",
+                        self.cfg.pool_slots
+                    ),
+                ),
+            );
+        };
+        if let Err(why) = self.verifier.first(&call, now) {
+            return unauthorized(why);
+        }
+
+        let (trace, span) = trace(&parts.headers);
+        let log = Arc::new(CallLog {
+            events: self.events.clone(),
+            function: f.id.clone(),
+            invocation: call.invocation.as_str().into(),
+            trace,
+            span,
+            max_lines: self.cfg.log_lines_per_call,
+            max_line: self.cfg.log_line_bytes,
+            lines: AtomicU64::new(0),
+            project: f.project.clone(),
+            lost: f.lost.clone(),
+        });
+        let out = Outbound {
+            client: self.client.clone(),
+            policy: f.policy.clone(),
+            slots: f.outbound.clone(),
+            project: f.project.clone(),
+            stats: Arc::new(Stats::default()),
+            log,
+        };
+        clean_request(&mut parts.headers, &f.trigger_token);
+        parts.uri = call::public_uri(&parts);
+        let head = parts.method == Method::HEAD;
+        let timeout = if call.timeout.is_zero() { f.timeout } else { call.timeout.min(f.timeout) };
+        let guest = Request::from_parts(parts, call::unsync(body));
+
+        let (answer, answered) = oneshot::channel::<Answered>();
+        let (finish, finished) = oneshot::channel::<Outcome>();
+        let runner = self.clone();
+        // Its own task: a panic in it ends this call and nothing else. When the
+        // client goes away the reply is dropped, and the call stops with it.
+        let task = Task(tokio::spawn(async move {
+            let outcome = call::run(&runner, &f, out, guest, timeout, answer).await;
+            drop((own, share, shared));
+            _ = finish.send(outcome);
+        }));
+
+        let res = match answered.await {
+            Ok(Ok(res)) => res,
+            Ok(Err(code)) => {
+                let o = outcome(finished).await;
+                let error = if o.error.is_empty() {
+                    format!("the function answered with an error instead of a response: {code}")
+                } else {
+                    o.error
+                };
+                return refuse(502, Outcome { word: FAILED, error, ..o });
+            }
+            Err(_) => {
+                let o = outcome(finished).await;
+                return match o.word {
+                    "" => refuse(
+                        502,
+                        Outcome {
+                            word: FAILED,
+                            error: "the function returned without answering: it must set a response for every request"
+                                .into(),
+                            ..o
+                        },
+                    ),
+                    crate::result::TIMEOUT => refuse(504, o),
+                    BUSY => refuse(503, o),
+                    _ => refuse(502, o),
+                };
+            }
+        };
+        let (mut parts, body) = res.into_parts();
+        if parts.status.is_informational() {
+            return refuse(
+                502,
+                Outcome::failed(
+                    FAILED,
+                    format!(
+                        "the function answered with status {}, which only a server may send: use 200 to 599",
+                        parts.status.as_u16()
+                    ),
+                ),
+            );
+        }
+        let ours: Vec<HeaderName> = parts.headers.keys().filter(|k| is_ours(k)).cloned().collect();
+        ours.iter().for_each(|k| _ = parts.headers.remove(k));
+        if let Err(why) = small(&mut parts.headers, "headers") {
+            return refuse(502, Outcome::failed(FAILED, why));
+        }
+        let status = parts.status.as_u16();
+        if head || parts.status == StatusCode::NO_CONTENT || parts.status == StatusCode::NOT_MODIFIED {
+            // No body, so no trailer can follow: the result is a header. What the
+            // function writes anyway is read and thrown away.
+            let mut body = body;
+            let ignore = async { while let Some(Ok(_)) = body.frame().await {} };
+            let ((), o) = tokio::join!(ignore, outcome(finished));
+            if !o.word.is_empty() {
+                return refuse(if o.word == crate::result::TIMEOUT { 504 } else { 502 }, o);
+            }
+            parts.headers.insert(RESULT, value(&o, status));
+            return Response::from_parts(parts, Reply::Empty);
+        }
+        Response::from_parts(
+            parts,
+            Reply::Stream(Box::new(Stream {
+                body: Some(body),
+                broken: None,
+                trailers: HeaderMap::new(),
+                finished,
+                status,
+                _task: task,
+            })),
+        )
+    }
+}
+
+async fn outcome(finished: oneshot::Receiver<Outcome>) -> Outcome {
+    finished.await.unwrap_or_else(|_| lost())
+}
+
+fn lost() -> Outcome {
+    Outcome::failed(
+        FAILED,
+        "the runner broke while running the function: a bug in Kild or Wasmtime, please report it with the runner's log",
+    )
+}
+
+fn is_ours(name: &HeaderName) -> bool {
+    name.as_str().starts_with("x-kild-fn-")
+}
+
+/// Too large an answer would end the connection and every call on it.
+fn small(headers: &mut HeaderMap, what: &str) -> Result<(), String> {
+    // Go counts each name in it, and nobody needs it: HTTP/2 has no use for it.
+    headers.remove(header::TRAILER);
+    if sent(headers) <= FIELDS {
+        return Ok(());
+    }
+    Err(format!(
+        "the {what} of the function's response take {} when sent and may take {}, where a name counts again for each of its values: send fewer or shorter ones",
+        size(sent(headers) as u64),
+        size(FIELDS as u64)
+    ))
+}
+
+/// Takes out what the function must not see or believe: the signed headers,
+/// and trigger headers without the deployment's token (D93).
+fn clean_request(headers: &mut HeaderMap, token: &str) {
+    let sent = headers.get("x-kild-trigger-token").map(|v| v.as_bytes().to_vec());
+    let trusted = !token.is_empty() && sent.is_some_and(|t| sign::same(&t, token.as_bytes()));
+    let gone: Vec<HeaderName> = headers
+        .keys()
+        .filter(|k| is_ours(k) || (!trusted && k.as_str().starts_with("x-kild-trigger")))
+        .cloned()
+        .collect();
+    gone.iter().for_each(|k| _ = headers.remove(k));
+    // HTTP/2 splits cookies; a function expects one header (RFC 9113, 8.2.3).
+    let cookies: Vec<&[u8]> = headers.get_all(header::COOKIE).iter().map(HeaderValue::as_bytes).collect();
+    if cookies.len() > 1
+        && let Ok(all) = HeaderValue::from_bytes(&cookies.join(&b"; "[..]))
+    {
+        headers.insert(header::COOKIE, all);
+    }
+}
+
+/// The trace and span ids of a W3C traceparent.
+fn trace(headers: &HeaderMap) -> (Arc<str>, Arc<str>) {
+    let hex = |s: &str, n| s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit());
+    let parts: Vec<&str> = headers.get("traceparent").and_then(|v| v.to_str().ok()).unwrap_or("").split('-').collect();
+    match parts[..] {
+        [_, t, s, ..] if hex(t, 32) && hex(s, 16) => (t.into(), s.into()),
+        _ => ("".into(), "".into()),
+    }
+}
+
+fn value(o: &Outcome, status: u16) -> HeaderValue {
+    HeaderValue::from_str(&o.encode(status)).expect("base64 is a header value")
+}
+
+/// An answer the runner gives in the function's place.
+fn refuse(status: u16, o: Outcome) -> Response<Reply> {
+    Response::builder()
+        .status(status)
+        .header(ERROR, o.word)
+        .header(RESULT, value(&o, status))
+        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+        .body(Reply::Text(Some(format!("{}\n", o.error).into())))
+        .expect("a valid response")
+}
+
+/// Runs hyper's work on tokio.
+#[derive(Clone)]
+struct Spawn;
+impl<F: Future<Output: Send> + Send + 'static> hyper::rt::Executor<F> for Spawn {
+    fn execute(&self, f: F) {
+        tokio::spawn(f);
+    }
+}
+
+struct Task(tokio::task::JoinHandle<()>);
+impl Drop for Task {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+pub enum Reply {
+    Empty,
+    Text(Option<Bytes>),
+    Stream(Box<Stream>),
+}
+
+/// The function's body, then the trailer with how the call ended: it comes
+/// when the function has returned.
+pub struct Stream {
+    body: Option<WasiBody>,
+    broken: Option<String>,
+    trailers: HeaderMap,
+    finished: oneshot::Receiver<Outcome>,
+    status: u16,
+    _task: Task,
+}
+
+impl Body for Reply {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+        let s = match &mut *self {
+            Reply::Empty => return Poll::Ready(None),
+            Reply::Text(t) => return Poll::Ready(t.take().map(|t| Ok(Frame::data(t)))),
+            Reply::Stream(s) => s,
+        };
+        while let Some(body) = &mut s.body {
+            match ready!(Pin::new(body).poll_frame(cx)) {
+                Some(Ok(frame)) => match frame.into_data() {
+                    Ok(data) => return Poll::Ready(Some(Ok(Frame::data(data)))),
+                    Err(frame) => s.trailers.extend(frame.into_trailers().unwrap_or_default()),
+                },
+                Some(Err(e)) => {
+                    s.broken = Some(e.to_string());
+                    s.body = None;
+                }
+                None => s.body = None,
+            }
+        }
+        let mut o = ready!(Pin::new(&mut s.finished).poll(cx)).unwrap_or_else(|_| lost());
+        if let (Some(e), true) = (s.broken.take(), o.word.is_empty()) {
+            o.word = FAILED;
+            o.error =
+                format!("the function stopped in the middle of its response ({e}): it must finish the body it started");
+        }
+        let mut trailers = std::mem::take(&mut s.trailers);
+        let ours: Vec<HeaderName> = trailers.keys().filter(|k| is_ours(k)).cloned().collect();
+        ours.iter().for_each(|k| _ = trailers.remove(k));
+        if let Err(why) = small(&mut trailers, "trailers") {
+            trailers.clear();
+            if o.word.is_empty() {
+                (o.word, o.error) = (FAILED, why);
+            }
+        }
+        trailers.insert(RESULT, value(&o, s.status));
+        *self = Reply::Empty;
+        Poll::Ready(Some(Ok(Frame::trailers(trailers))))
+    }
+
+    fn is_end_stream(&self) -> bool {
+        matches!(self, Reply::Empty)
+    }
+}

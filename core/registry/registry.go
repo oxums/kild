@@ -128,9 +128,10 @@ var ErrNotFound = errors.New("not found")
 
 // Registry is an open registry. Safe for concurrent use.
 type Registry struct {
-	dir string
-	log *slog.Logger
-	cfg *config.Resolver
+	dir  string
+	log  *slog.Logger
+	cfg  *config.Resolver
+	self string // random per process: how PullWasm notices it reached this server (wasm.go)
 
 	// content: shared by writers that link content (commits, manifest puts, deletes),
 	// exclusive for GC so it never deletes a blob being linked.
@@ -176,7 +177,7 @@ func Open(o Options) (*Registry, error) {
 			return nil, fmt.Errorf("registry: create %s: %w (check that the Kild user may write there, or set registry.dir / KILD_REGISTRY_DIR to another directory)", filepath.Join(dir, d), err)
 		}
 	}
-	return &Registry{dir: dir, log: log.With("component", "registry"), cfg: cfg, uploads: map[string]*upload{}}, nil
+	return &Registry{dir: dir, log: log.With("component", "registry"), cfg: cfg, self: newID(), uploads: map[string]*upload{}}, nil
 }
 
 // Dir is the storage directory in use.

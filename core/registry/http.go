@@ -24,9 +24,11 @@ type regErr struct {
 	status int
 	code   string
 	msg    string
+	cause  error // what msg describes, for errors.Is and errors.As; may be nil
 }
 
 func (e *regErr) Error() string { return e.code + ": " + e.msg }
+func (e *regErr) Unwrap() error { return e.cause }
 
 func errf(status int, code, format string, a ...any) *regErr {
 	return &regErr{status: status, code: code, msg: fmt.Sprintf(format, a...)}
@@ -49,6 +51,11 @@ var (
 func (r *Registry) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Docker-Distribution-API-Version", "registry/2.0")
+		if id := req.Header.Get(loopHeader); id != "" && id == r.self { // PullWasm reached this server (wasm.go)
+			w.Header().Set(loopHeader, id)
+			writeErr(w, errf(http.StatusLoopDetected, "DENIED", "an artifact reference may not read this server's own registry"))
+			return
+		}
 		if !r.authorized(req) {
 			w.Header().Set("WWW-Authenticate", `Basic realm="kild-registry"`)
 			writeErr(w, errf(401, "UNAUTHORIZED", "this registry needs a username and password (registry.auth.username / registry.auth.password); log in with `docker login <host>`"))

@@ -17,7 +17,7 @@
 // field is then empty with the derived value as its placeholder and an "Auto"
 // badge; typing overrides it, clearing it returns to auto (stages "").
 //
-// An isolate function (f/deno, f/workerd) has no network attachment, so no
+// An isolate function (f/deno, f/workerd, f/wasm) has no network attachment, so no
 // <name>.internal: the section says so and gives its invoke path instead.
 //
 // Services, databases and cron jobs pick their container backend at the top of
@@ -291,7 +291,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
             routePorts: resource.routePorts,
             resourceId: resource.id,
             envId,
-            ...(fn ? { target: "function" as const, runner: runner?.component, isolate } : {}),
+            ...(fn ? { target: "function" as const, runner: runner?.component, isolate, streams: runner?.streams } : {}),
           }}
           slots={{
             ...(noProcess ? {} : { Networking: { meta: NETWORKING, node: network, summary: netSummary } }),

@@ -13,6 +13,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/egress/allow"
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	"github.com/lu2000luk/kild/plugins/network/bridge/hostpath"
 	"github.com/lu2000luk/kild/sdk/go/sim"
 )
 
@@ -116,4 +117,45 @@ func allowed(p *networkv1.EgressPolicy, host string) bool {
 		return false
 	}
 	return allow.Match(p.AllowDomains, host)
+}
+
+// SetHostPaths keeps a holder's paths and names a pretend device per path,
+// the same one while a holder or a workload lists it.
+func (n *network) SetHostPaths(_ context.Context, req *connect.Request[networkv1.SetHostPathsRequest]) (*connect.Response[networkv1.SetHostPathsResponse], error) {
+	r := req.Msg
+	if err := hostpath.Check(r); err != nil {
+		return nil, err
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.hosts[r.Holder] = clone(r).Paths
+	listed := map[string]bool{}
+	for _, paths := range n.hosts {
+		for _, p := range paths {
+			listed[p.Id] = true
+		}
+	}
+	for _, a := range n.attachments {
+		listed[a.GetEgress().GetPath().GetId()] = true
+	}
+	used := map[int]bool{}
+	for id, i := range n.hostDevs {
+		if listed[id] {
+			used[i] = true
+		} else {
+			delete(n.hostDevs, id)
+		}
+	}
+	out := &networkv1.SetHostPathsResponse{}
+	for _, p := range r.Paths {
+		i, ok := n.hostDevs[p.Id]
+		if !ok {
+			for used[i] {
+				i++
+			}
+			n.hostDevs[p.Id], used[i] = i, true
+		}
+		out.Paths = append(out.Paths, &networkv1.HostPath{Id: p.Id, Device: fmt.Sprintf("kildg%d", i)})
+	}
+	return connect.NewResponse(out), nil
 }

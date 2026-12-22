@@ -1,7 +1,10 @@
 package conformance
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"fmt"
 	"net/netip"
 	"time"
 
@@ -181,6 +184,76 @@ func init() {
 			t.Must(err, "clearing an unknown network's services")
 			_, err = set(s.Id)
 			t.Must(err, "clearing the services")
+		}},
+		Scenario{Name: "host-paths", Description: "SetHostPaths answers one device per path in the request's order, shares it between holders while one lists it, and refuses what a process of the node cannot use", Run: func(t *T) {
+			c := networkClient(t)
+			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&networkv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			if !caps.Msg.Capabilities.GetHostPaths() {
+				t.Skipf("no host paths")
+			}
+			a, b := "conf-a-"+randID(), "conf-b-"+randID()
+			// Valid keys, and an address reserved for documentation: the device comes up, no handshake is needed.
+			path := func(id string, n byte) *networkv1.EgressPath {
+				key := func(k byte) string { return base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{k}, 32)) }
+				return &networkv1.EgressPath{Id: id, Wireguard: &networkv1.WireGuardPath{PrivateKey: key(n), PeerPublicKey: key(n + 1),
+					Endpoint: "192.0.2.1:51820", Address: fmt.Sprintf("10.73.%d.2/32", n)}}
+			}
+			set := func(holder string, paths ...*networkv1.EgressPath) ([]*networkv1.HostPath, error) {
+				res, err := c.SetHostPaths(t.Context(), connect.NewRequest(&networkv1.SetHostPathsRequest{Holder: holder, Paths: paths}))
+				if err != nil {
+					return nil, err
+				}
+				return res.Msg.Paths, nil
+			}
+			t.Cleanup(func() {
+				_, _ = set(a)
+				_, _ = set(b)
+			})
+			p1, p2 := path("conf-1-"+randID(), 11), path("conf-2-"+randID(), 21)
+			first, err := set(a, p2, p1)
+			t.Must(err, "SetHostPaths")
+			if len(first) != 2 || first[0].Id != p2.Id || first[1].Id != p1.Id {
+				t.Fatalf("want %s then %s, as asked, got %v", p2.Id, p1.Id, first)
+			}
+			dev2, dev1 := first[0].Device, first[1].Device
+			if dev1 == "" || dev2 == "" || dev1 == dev2 {
+				t.Fatalf("two paths need two devices, got %q and %q", dev1, dev2)
+			}
+			// same checks that a holder asking for both gets the devices of the first answer.
+			same := func(when, holder string) {
+				got, err := set(holder, p1, p2)
+				t.Must(err, "SetHostPaths "+when)
+				if len(got) != 2 || got[0].Id != p1.Id || got[0].Device != dev1 || got[1].Id != p2.Id || got[1].Device != dev2 {
+					t.Errorf("%s: want %s on %s and %s on %s, got %v", when, p1.Id, dev1, p2.Id, dev2, got)
+				}
+			}
+			same("again, in another order", a)
+			same("by a second holder", b)
+			if got, err := set(a); err != nil || len(got) != 0 {
+				t.Errorf("an empty set: got %v, %v, want nothing", got, err)
+			}
+			same("after the first holder let go", b)
+
+			l7, other, noID := &networkv1.EgressPath{Id: p1.Id, RedirectTcpPort: 7800}, path(p1.Id, 31), path("", 11)
+			badKey := path(p1.Id, 11)
+			badKey.Wireguard.PrivateKey = "not a key"
+			for _, bad := range []struct {
+				name, holder string
+				paths        []*networkv1.EgressPath
+			}{
+				{"no holder", "", []*networkv1.EgressPath{p1}},
+				{"an l7 path", b, []*networkv1.EgressPath{l7}},
+				{"a path without an id", b, []*networkv1.EgressPath{noID}},
+				{"a path without a tunnel", b, []*networkv1.EgressPath{{Id: p1.Id}}},
+				{"a bad key", b, []*networkv1.EgressPath{badKey}},
+				{"one id with two contents", b, []*networkv1.EgressPath{p1, other}},
+			} {
+				if _, err := set(bad.holder, bad.paths...); connect.CodeOf(err) != connect.CodeInvalidArgument {
+					t.Errorf("%s: want InvalidArgument, got %v", bad.name, err)
+				}
+			}
+			same("after refused requests", b)
 		}},
 		Scenario{Name: "watch-traffic", Description: "WatchTraffic samples every wire once, with a < b", Run: func(t *T) {
 			c := networkClient(t)

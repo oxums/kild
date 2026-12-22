@@ -1,6 +1,7 @@
 // Pure helpers of the function editor: file names and languages, what changed,
-// test-invoke inputs, invocation tones and the curl line. Tested in logic.test.ts.
-import type { FnFile, FnSource, FunctionView, Invocation, Origin, Spec, Trigger } from "./api";
+// test-invoke inputs, invocation tones, the curl line and sources. Tested in
+// logic.test.ts; what is only about .wasm uploads is in artifact.ts.
+import type { FnArtifact, FnFile, FnSource, FunctionCode, FunctionRunnerView, FunctionView, Invocation, Origin, Spec, Trigger } from "./api";
 
 export type Lang = "ts" | "js" | "py" | "json" | "text";
 
@@ -37,11 +38,12 @@ export function freshName(files: readonly FnFile[], entry: string | undefined): 
 /** What a save compares: the fields a person edits (tier is the server's). */
 export function specKey(s: Spec | undefined): string {
   if (!s) return "";
-  const { tier: _t, origin: _o, ...rest } = s;
+  const { tier: _t, origin: _o, artifact, ...rest } = s;
   const list = <T>(v: T[] | null | undefined) => (v?.length ? v : undefined);
   return JSON.stringify({
     ...rest,
     source: sourceKind(rest.source) === "manual" ? undefined : rest.source,
+    artifact: artifact?.digest,
     files: list(rest.files),
     schedules: list(rest.schedules),
     queues: list(rest.queues),
@@ -159,17 +161,22 @@ export function prepend(list: readonly Invocation[] | undefined, inv: Invocation
   return [inv, ...rest].slice(0, Math.max(1, max));
 }
 
+/** One shell word, whatever is in it. */
+export const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/** The header of a private function's call. Double quotes, so the shell fills in the token. */
+export const TOKEN_HEADER = `"Authorization: Bearer $KILD_TOKEN"`;
+
 /** A shell line that calls the function the way an app would. */
 export function curlOf(fn: Pick<FunctionView, "spec" | "publicPath" | "invokePath">, origin: string, method = "GET", path = "/", body = ""): string {
   const pub = fn.spec.http?.public;
   const base = (pub ? fn.publicPath : fn.invokePath).replace(/\/$/, "");
   const url = `${origin}${base}${path.startsWith("/") ? path : `/${path}`}`;
-  const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
   const parts = ["curl"];
   if (method !== "GET") parts.push("-X", method);
-  if (!pub) parts.push("-H", q("Authorization: Bearer $KILD_TOKEN"));
-  if (body) parts.push("--data-raw", q(body));
-  parts.push(q(url));
+  if (!pub) parts.push("-H", TOKEN_HEADER);
+  if (body) parts.push("--data-raw", shellQuote(body));
+  parts.push(shellQuote(url));
   return parts.join(" ");
 }
 
@@ -189,15 +196,22 @@ export function queueNameError(name: string): string | undefined {
 
 // ---- Sources (D121): where a function's code comes from ----
 
-export type SourceKind = "manual" | "git" | "build";
+export type SourceKind = "manual" | "git" | "build" | "oci";
 
-export const sourceKind = (s: FnSource | null | undefined): SourceKind => (s?.kind === "git" || s?.kind === "build" ? s.kind : "manual");
+export const sourceKind = (s: FnSource | null | undefined): SourceKind => (s?.kind === "git" || s?.kind === "build" || s?.kind === "oci" ? s.kind : "manual");
 
 /** The same rules as the server (core/functions Source check): what is wrong with each field, and how to write it. */
-export function sourceErrors(s: FnSource): { repo?: string; path?: string; entry?: string; rootDirectory?: string } {
+export function sourceErrors(s: FnSource): { repo?: string; ref?: string; path?: string; entry?: string; rootDirectory?: string } {
   const kind = sourceKind(s);
   if (kind === "manual") return {};
   const out: ReturnType<typeof sourceErrors> = {};
+  if (kind === "oci") {
+    const ref = s.ref?.trim() ?? "";
+    if (!ref) out.ref = "Write the component's reference, e.g. ghcr.io/acme/hello:1.0.";
+    else if (/\s/.test(ref)) out.ref = "A reference has no spaces: write it like ghcr.io/acme/hello:1.0.";
+    else if (ref.includes("://")) out.ref = `Leave out ${ref.slice(0, ref.indexOf("://") + 3)}: write it like ghcr.io/acme/hello:1.0.`;
+    return out;
+  }
   if (!s.repo?.trim()) out.repo = "Pick the repository the code comes from, e.g. github.com/acme/edge.";
   const odd = /[*?[\\"\n]/;
   const p = (s.path ?? "").replace(/^\/+|\/+$/g, "");
@@ -212,13 +226,53 @@ export function sourceErrors(s: FnSource): { repo?: string; path?: string; entry
   return out;
 }
 
-/** "github.com/acme/edge@1a2b3c4: workers/hello.ts": where a deployment's fetched code came from. */
+/** "github.com/acme/edge@1a2b3c4: workers/hello.ts" or "ghcr.io/acme/hello:1.0@sha256:1a2b3c4d5e6f": where a deployment's fetched code came from. */
 export function originLabel(o: Origin): string {
+  if (o.kind === "oci") {
+    const digest = /@sha256:([0-9a-f]{12})/.exec(o.image ?? o.ref ?? "");
+    return `${(o.ref ?? o.image ?? "").replace(/@.*$/, "")}${digest ? `@sha256:${digest[1]}` : ""}`;
+  }
   const at = o.commit ? o.commit.slice(0, 7) : o.branch || "default branch";
-  return `${o.repo.replace(/^https?:\/\//, "")}@${at}: ${o.path || "/"}`;
+  return `${(o.repo ?? "").replace(/^https?:\/\//, "")}@${at}: ${o.path || "/"}`;
 }
 
-/** The draft after switching the source's kind: the repository fields are kept, so switching back loses nothing. */
+/** The same, to copy: a registry reference with its whole digest, so it can be pulled. */
+export const originText = (o: Origin) => (o.kind === "oci" ? (o.image ?? o.ref ?? "") : originLabel(o));
+
+/** The draft after switching the source's kind: every kind's fields are kept, so switching back loses nothing. */
 export function switchSource(s: FnSource | null | undefined, kind: SourceKind): FnSource {
   return { ...s, kind };
+}
+
+/** The source as it is saved: a registry reference alone, or the repository fields without it (the server refuses a mix). */
+export function cleanSource(s: FnSource | null | undefined): FnSource {
+  const kind = sourceKind(s);
+  if (kind === "oci") return { kind, ref: s?.ref?.trim() };
+  const { ref: _r, ...rest } = s ?? {};
+  return { ...rest, kind };
+}
+
+// ---- Components (f/wasm): the code is one compiled WebAssembly file ----
+
+/** Whether the code is a component instead of files. The runner says so; one that can't be asked (error) leaves what the function already has. */
+export function takesComponent(runner: FunctionRunnerView | undefined, spec: Spec, code?: FunctionCode): boolean {
+  if (runner && !runner.error) return runner.artifacts;
+  return !!(spec.artifact || code?.artifact) || sourceKind(spec.source) === "oci";
+}
+
+/** What is saved: a runner of components refuses files, also old ones kept behind a fetched source. */
+export function forRunner(s: Spec, component: boolean): Spec {
+  return component && s.files?.length && sourceKind(s.source) !== "manual" ? { ...s, files: undefined, entry: undefined } : s;
+}
+
+/** s with the code of `from`: its source, and its files or component. */
+export const withCode = (s: Spec, from: Spec): Spec => ({ ...s, source: from.source, files: from.files, entry: from.entry, artifact: from.artifact });
+
+/** s with an uploaded component as its code, in place of its source and files. */
+export const withComponent = (s: Spec, artifact: FnArtifact): Spec => ({ ...s, source: cleanSource({ ...s.source, kind: "manual" }), files: undefined, entry: undefined, origin: undefined, artifact });
+
+/** The draft once at most the component changed on the server (an upload here or from CI): it takes the new one and keeps your other edits. undefined: more than that changed. */
+export function afterUpload(draft: Spec, seen: Spec, now: Spec): Spec | undefined {
+  if (specKey(seen) === specKey(now)) return draft; // the same file again: only the revision is new
+  return now.artifact && specKey(withCode(seen, now)) === specKey(now) ? withCode(draft, now) : undefined;
 }

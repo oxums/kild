@@ -335,7 +335,9 @@ func (r *Registry) appendChunk(u *upload, body io.Reader, want int64) error {
 	if errors.As(err, &re) {
 		return err
 	}
-	return errf(400, "BLOB_UPLOAD_INVALID", "the chunk did not arrive completely (%v); check the session with GET and resend from its Range end", err)
+	re = errf(400, "BLOB_UPLOAD_INVALID", "the chunk did not arrive completely (%v); check the session with GET and resend from its Range end", err)
+	re.cause = err
+	return re
 }
 
 // dropUpload deletes a session's files (caller holds u.mu).

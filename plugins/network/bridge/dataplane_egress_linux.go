@@ -25,9 +25,9 @@ import (
 // ensurePath brings up one WireGuard egress path (D89), the way wg-quick
 // does for a full tunnel, but scoped to a mark: a device, a routing table
 // whose default route is the device, and an ip rule sending marked packets
-// there. A family the tunnel has no address for gets an unreachable default
-// in that table, so marked traffic of that family fails instead of leaking
-// out of the main table.
+// there, and one for sockets of the node bound to the device. A family the
+// tunnel has no address for gets an unreachable default in that table, so
+// marked traffic of that family fails instead of leaking out of the main table.
 func (l *linux) ensurePath(ctx context.Context, p pathSpec) error {
 	if _, err := exec.LookPath("wg"); err != nil {
 		return fmt.Errorf("WireGuard egress paths need the `wg` command, which is not installed. %s", hostreq.WireGuard.Fix())
@@ -54,6 +54,10 @@ func (l *linux) ensurePath(ctx context.Context, p pathSpec) error {
 		peer = append(peer, "persistent-keepalive", strconv.Itoa(int(wg.KeepaliveSeconds)))
 	}
 	if _, err := l.run(ctx, "", "wg", peer...); err != nil {
+		if s := err.Error(); strings.Contains(s, "name resolution") || strings.Contains(s, "not known") || strings.Contains(s, "timed out") { // wg(8) retries a lookup for a while
+			host, _, _ := net.SplitHostPort(wg.Endpoint)
+			return fmt.Errorf("%w. This node may not be able to resolve the gateway's name: check `getent hosts %s`, or set \"Gateway address\" to an IP address (Settings → Components → the e/gateway instance)", err, host)
+		}
 		return err
 	}
 	if wg.PresharedKey != "" {
@@ -65,7 +69,7 @@ func (l *linux) ensurePath(ctx context.Context, p pathSpec) error {
 	if wg.Mtu > 0 {
 		mtu = strconv.Itoa(int(wg.Mtu))
 	}
-	table, mark, prio := strconv.Itoa(int(p.Table)), strconv.Itoa(int(p.Mark)), strconv.Itoa(p.Priority)
+	table := strconv.Itoa(int(p.Table))
 	steps := [][]string{
 		{"address", "replace", addr.String(), "dev", p.Dev},
 		{"link", "set", "dev", p.Dev, "mtu", mtu, "up"},
@@ -76,11 +80,12 @@ func (l *linux) ensurePath(ctx context.Context, p pathSpec) error {
 		} else {
 			steps = append(steps, []string{fam, "route", "replace", "unreachable", "default", "table", table})
 		}
-		_, _ = l.run(ctx, "", "ip", fam, "rule", "del", "fwmark", mark, "lookup", table, "priority", prio)
-		steps = append(steps, []string{fam, "rule", "add", "fwmark", mark, "lookup", table, "priority", prio})
+		steps = append(steps, pathRules(p, fam)...)
 	}
 	for _, s := range steps {
-		if _, err := l.run(ctx, "", "ip", s...); err != nil {
+		if s[2] == "del" {
+			l.drain(ctx, s)
+		} else if _, err := l.run(ctx, "", "ip", s...); err != nil {
 			return err
 		}
 	}
@@ -93,11 +98,23 @@ func (l *linux) ensurePath(ctx context.Context, p pathSpec) error {
 	return nil
 }
 
+// drain repeats a `rule del`, which removes the first match only, until it finds none.
+func (l *linux) drain(ctx context.Context, del []string) {
+	for {
+		if _, err := l.run(ctx, "", "ip", del...); err != nil {
+			return
+		}
+	}
+}
+
 func (l *linux) deletePath(ctx context.Context, p pathSpec) error {
-	table, mark := strconv.Itoa(int(p.Table)), strconv.Itoa(int(p.Mark))
 	for _, fam := range []string{"-4", "-6"} {
-		_, _ = l.run(ctx, "", "ip", fam, "rule", "del", "fwmark", mark, "lookup", table)
-		_, _ = l.run(ctx, "", "ip", fam, "route", "flush", "table", table)
+		for _, s := range pathRules(p, fam) {
+			if s[2] == "del" {
+				l.drain(ctx, s)
+			}
+		}
+		_, _ = l.run(ctx, "", "ip", fam, "route", "flush", "table", strconv.Itoa(int(p.Table)))
 	}
 	return l.deleteLink(ctx, p.Dev)
 }

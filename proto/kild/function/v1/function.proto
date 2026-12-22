@@ -50,6 +50,14 @@ service FunctionService {
   // close. A new version of the function closes the old one's sessions with
   // 1012 after open.drain_grace_ms.
   rpc Socket(stream SocketRequest) returns (stream SocketResponse);
+  // Hands the runner an artifact's bytes (capabilities.artifacts): the core
+  // calls it when Deploy answers missing_artifact, then deploys again. The
+  // first message names the artifact, the rest carry its bytes in order. The
+  // runner checks the size and the digest and keeps nothing that differs.
+  rpc PutArtifact(stream PutArtifactRequest) returns (PutArtifactResponse);
+  // Where the runner serves HTTP itself (capabilities.http_stream), so bodies
+  // stream both ways. See StreamEndpoint for the request's format.
+  rpc GetStreamEndpoint(GetStreamEndpointRequest) returns (GetStreamEndpointResponse);
 }
 
 enum Tier {
@@ -85,6 +93,16 @@ message Capabilities {
   repeated string presets = 13;
   // Socket is implemented: functions can accept WebSockets.
   bool websocket = 14;
+  // What a function's artifact may export, e.g. "wasi-http@0.2" (f/wasm).
+  repeated string interfaces = 15;
+  // Functions are one binary artifact (Manifest.artifact), not source files;
+  // max_bundle_bytes bounds it. PutArtifact is implemented.
+  bool artifacts = 16;
+  // GetStreamEndpoint is implemented: HTTP calls may stream.
+  bool http_stream = 17;
+  // The runner makes outbound requests itself and enforces Manifest.egress in
+  // full: names, ranges and the way out. Others get Manifest.egress_allow.
+  bool egress_policy = 18;
 }
 
 message GetCapabilitiesRequest {}
@@ -105,6 +123,27 @@ message Permissions {
   repeated string env = 2; // variable names
   repeated string read = 3; // paths
   repeated string write = 4; // paths
+}
+
+// Artifact is a function's code as one binary, named by its content (D123).
+message Artifact {
+  string digest = 1; // of the bytes: "sha256:<64 hex>"
+  uint64 size = 2;
+  string media_type = 3; // "application/wasm"
+  string ref = 4; // the OCI manifest that holds it, for messages: "functions/res_1@sha256:..."
+}
+
+// Egress is the policy a runner with capabilities.egress_policy enforces on
+// every connection a function opens (D89). The node's deny list (metadata,
+// private and special-purpose ranges) always applies as well.
+message Egress {
+  bool allowlist = 1; // only allow_cidrs and allow_domains may be reached
+  repeated string allow_cidrs = 2; // "203.0.113.0/24"
+  repeated string allow_domains = 3; // "api.stripe.com", "*.github.com" (any depth below)
+  // Every connection must leave through this network interface (an egress
+  // gateway's tunnel, NetworkService.SetHostPaths). A runner that cannot bind
+  // to it refuses the connection. Empty: the host's own route.
+  string device = 4;
 }
 
 message Limits {
@@ -134,6 +173,12 @@ message Manifest {
   string version = 15;
   // The token trigger requests carry (x-kild-trigger-token). Set by the core.
   string trigger_token = 16;
+  // The code, for runners with capabilities.artifacts; files is then empty.
+  Artifact artifact = 17;
+  // The egress policy, for runners with capabilities.egress_policy;
+  // egress_allow is then empty. Unset: open. Deploying the same version with
+  // another policy applies it at once.
+  Egress egress = 18;
 }
 
 // ProcessPlan is what a process-tier runner asks the core to run.
@@ -153,6 +198,10 @@ message Deployment {
   string message = 4; // what happened, why, and the fix when failed
   int64 deployed_at_ms = 5;
   string runtime = 6; // the runtime that runs it, e.g. "deno 2.6.8"
+  // The device its requests leave through (Egress.device); empty: straight out.
+  // Runners with capabilities.egress_policy fill it: Kild finds out here, also
+  // after a restart, which functions a new egress gateway does not hold yet.
+  string egress_device = 7;
 }
 
 message ValidateRequest {
@@ -170,6 +219,9 @@ message DeployRequest {
 message DeployResponse {
   Deployment deployment = 1;
   ProcessPlan plan = 2; // process tier only
+  // The runner does not hold manifest.artifact: send it with PutArtifact and
+  // deploy again. Nothing changed.
+  bool missing_artifact = 3;
 }
 
 message Header {
@@ -217,6 +269,58 @@ message InvokeResponse {
   repeated LogLine logs = 5;
   // Set when the call could not complete (timeout, crash); status is then 5xx.
   string error = 6;
+  Usage usage = 7; // unset: the runner does not measure it
+}
+
+// Usage is what one invocation took.
+message Usage {
+  uint64 peak_memory_bytes = 1;
+  uint32 outbound_requests = 2;
+  uint64 outbound_tx_bytes = 3; // request bodies sent
+  uint64 outbound_rx_bytes = 4; // response bodies received
+  uint32 log_lines = 5; // lines the call printed (LogsRequest.invocation_id)
+}
+
+message PutArtifactRequest {
+  oneof msg {
+    Artifact artifact = 1; // first message
+    bytes chunk = 2;
+  }
+}
+
+message PutArtifactResponse {}
+
+message GetStreamEndpointRequest {}
+
+message GetStreamEndpointResponse {
+  StreamEndpoint endpoint = 1;
+}
+
+// StreamEndpoint is an HTTP server (HTTP/2 without TLS) that runs functions.
+// A request is the function's own request plus these headers, which only a
+// holder of key can sign (all x-kild-fn-* headers are removed before the
+// function sees the request):
+//
+//   x-kild-fn-id          the function id
+//   x-kild-fn-invocation  the invocation id: refused once a call with it has run; one
+//                         answered "busy" or "not_found" may be sent again
+//   x-kild-fn-trigger     http, schedule or queue
+//   x-kild-fn-timeout     milliseconds the call may take
+//   x-kild-fn-time        when it was signed, Unix milliseconds
+//   x-kild-fn-signature   hex HMAC-SHA256 with key over the lines "v1", id,
+//                         invocation, trigger, timeout, time, method, path with
+//                         query, traceparent; joined by "\n"
+//
+// A request older or newer than max_age_ms is refused. The function's answer
+// comes back as it is produced; the trailer x-kild-fn-result ends it: base64
+// of an InvokeResponse without headers and body. An answer the runner gives in
+// the function's place carries x-kild-fn-error with one word: "unauthorized",
+// "not_found", "busy", "timeout" or "failed".
+message StreamEndpoint {
+  string network = 1; // "unix" or "tcp"
+  string address = 2; // a socket path, or host:port on loopback
+  bytes key = 3; // travels only over the component socket; a restarted runner has another
+  uint32 max_age_ms = 4;
 }
 
 message RemoveRequest {
@@ -235,6 +339,10 @@ message LogsRequest {
   string function_id = 1;
   uint64 after_seq = 2;
   uint32 limit = 3; // 0: the runner's default
+  // Only what this call printed (capabilities.http_stream: a streamed answer
+  // carries no logs, only Usage.log_lines). The runner waits a moment for
+  // lines still on their way. next_seq is then 0.
+  string invocation_id = 4;
 }
 
 message LogsResponse {

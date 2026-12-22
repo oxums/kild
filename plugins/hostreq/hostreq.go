@@ -308,6 +308,20 @@ var Deno = require.Requirement{
 	},
 }
 
+// FWasm is Kild's own runner. No release has it yet, so the recipe builds it;
+// add the download here when one does.
+var FWasm = require.Requirement{
+	Name: "f-wasm", DocsURL: "https://github.com/lu2000luk/kild/releases",
+	Why:      "Runs f/wasm's functions (Kild's own program around Wasmtime). Or set the binary to its path.",
+	Binaries: []string{"f-wasm"},
+	Paths:    []string{"~/.local/bin/f-wasm"},
+	Recipes: []require.Recipe{
+		{ID: "source-user", Label: "Build from Kild's source, for Kild's user (~/.local/bin; needs git, Rust and a C compiler such as gcc)", GOOS: unixes, Arch: []string{"amd64", "arm64"},
+			DocsURL: "https://rustup.rs",
+			Command: `cd "$(mktemp -d)" && git clone --depth 1 https://github.com/lu2000luk/kild . && cd tools/f-wasm && cargo build --release && mkdir -p ~/.local/bin && install -m 0755 target/release/f-wasm ~/.local/bin/f-wasm`},
+	},
+}
+
 var Workerd = require.Requirement{
 	Name: "workerd", DocsURL: "https://github.com/cloudflare/workerd",
 	Why:      "Runs f/workerd's functions (Cloudflare's Workers runtime). Or set the binary to its path.",

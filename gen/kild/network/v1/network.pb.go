@@ -99,6 +99,7 @@ type Capabilities struct {
 	Probe           bool `protobuf:"varint,13,opt,name=probe,proto3" json:"probe,omitempty"`                                            // implements Probe
 	Connect         bool `protobuf:"varint,14,opt,name=connect,proto3" json:"connect,omitempty"`                                        // implements SetConnect (kild connect's tunnel mode, D211)
 	Services        bool `protobuf:"varint,15,opt,name=services,proto3" json:"services,omitempty"`                                      // implements SetServices (KV and queue connection strings, D316)
+	HostPaths       bool `protobuf:"varint,16,opt,name=host_paths,json=hostPaths,proto3" json:"host_paths,omitempty"`                   // implements SetHostPaths (egress gateways for f/wasm, D341)
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -234,6 +235,13 @@ func (x *Capabilities) GetConnect() bool {
 func (x *Capabilities) GetServices() bool {
 	if x != nil {
 		return x.Services
+	}
+	return false
+}
+
+func (x *Capabilities) GetHostPaths() bool {
+	if x != nil {
+		return x.HostPaths
 	}
 	return false
 }
@@ -2445,11 +2453,159 @@ func (x *SetServicesResponse) GetGatewayIpv4() string {
 	return ""
 }
 
+type SetHostPathsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Holder        string                 `protobuf:"bytes,1,opt,name=holder,proto3" json:"holder,omitempty"` // who needs them, any name: f/wasm uses one per function, "f/wasm/res_1". Each holder has its own set
+	Paths         []*EgressPath          `protobuf:"bytes,2,rep,name=paths,proto3" json:"paths,omitempty"`   // the holder's whole set, wireguard only; empty removes them
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetHostPathsRequest) Reset() {
+	*x = SetHostPathsRequest{}
+	mi := &file_kild_network_v1_network_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetHostPathsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetHostPathsRequest) ProtoMessage() {}
+
+func (x *SetHostPathsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_network_v1_network_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetHostPathsRequest.ProtoReflect.Descriptor instead.
+func (*SetHostPathsRequest) Descriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *SetHostPathsRequest) GetHolder() string {
+	if x != nil {
+		return x.Holder
+	}
+	return ""
+}
+
+func (x *SetHostPathsRequest) GetPaths() []*EgressPath {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+type HostPath struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`         // EgressPath.id
+	Device        string                 `protobuf:"bytes,2,opt,name=device,proto3" json:"device,omitempty"` // the interface a socket binds to (SO_BINDTODEVICE)
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HostPath) Reset() {
+	*x = HostPath{}
+	mi := &file_kild_network_v1_network_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostPath) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostPath) ProtoMessage() {}
+
+func (x *HostPath) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_network_v1_network_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostPath.ProtoReflect.Descriptor instead.
+func (*HostPath) Descriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *HostPath) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *HostPath) GetDevice() string {
+	if x != nil {
+		return x.Device
+	}
+	return ""
+}
+
+type SetHostPathsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Paths         []*HostPath            `protobuf:"bytes,1,rep,name=paths,proto3" json:"paths,omitempty"` // in the request's order
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetHostPathsResponse) Reset() {
+	*x = SetHostPathsResponse{}
+	mi := &file_kild_network_v1_network_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetHostPathsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetHostPathsResponse) ProtoMessage() {}
+
+func (x *SetHostPathsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_network_v1_network_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetHostPathsResponse.ProtoReflect.Descriptor instead.
+func (*SetHostPathsResponse) Descriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *SetHostPathsResponse) GetPaths() []*HostPath {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
 var File_kild_network_v1_network_proto protoreflect.FileDescriptor
 
 const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\n" +
-	"\x1dkild/network/v1/network.proto\x12\x0fkild.network.v1\x1a!kild/component/v1/component.proto\"\xfa\x03\n" +
+	"\x1dkild/network/v1/network.proto\x12\x0fkild.network.v1\x1a!kild/component/v1/component.proto\"\x99\x04\n" +
 	"\fCapabilities\x12\x12\n" +
 	"\x04ipv4\x18\x01 \x01(\bR\x04ipv4\x12\x12\n" +
 	"\x04ipv6\x18\x02 \x01(\bR\x04ipv6\x12J\n" +
@@ -2467,7 +2623,9 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\x0fegress_counters\x18\f \x01(\bR\x0eegressCounters\x12\x14\n" +
 	"\x05probe\x18\r \x01(\bR\x05probe\x12\x18\n" +
 	"\aconnect\x18\x0e \x01(\bR\aconnect\x12\x1a\n" +
-	"\bservices\x18\x0f \x01(\bR\bservices\"\x18\n" +
+	"\bservices\x18\x0f \x01(\bR\bservices\x12\x1d\n" +
+	"\n" +
+	"host_paths\x18\x10 \x01(\bR\thostPaths\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"\\\n" +
 	"\x17GetCapabilitiesResponse\x12A\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1d.kild.network.v1.CapabilitiesR\fcapabilities\"\xb2\x01\n" +
@@ -2641,12 +2799,20 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"network_id\x18\x01 \x01(\tR\tnetworkId\x128\n" +
 	"\bservices\x18\x02 \x03(\v2\x1c.kild.network.v1.NodeServiceR\bservices\"8\n" +
 	"\x13SetServicesResponse\x12!\n" +
-	"\fgateway_ipv4\x18\x01 \x01(\tR\vgatewayIpv4*\x82\x01\n" +
+	"\fgateway_ipv4\x18\x01 \x01(\tR\vgatewayIpv4\"`\n" +
+	"\x13SetHostPathsRequest\x12\x16\n" +
+	"\x06holder\x18\x01 \x01(\tR\x06holder\x121\n" +
+	"\x05paths\x18\x02 \x03(\v2\x1b.kild.network.v1.EgressPathR\x05paths\"2\n" +
+	"\bHostPath\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06device\x18\x02 \x01(\tR\x06device\"G\n" +
+	"\x14SetHostPathsResponse\x12/\n" +
+	"\x05paths\x18\x01 \x03(\v2\x19.kild.network.v1.HostPathR\x05paths*\x82\x01\n" +
 	"\x0eAttachmentKind\x12\x1f\n" +
 	"\x1bATTACHMENT_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15ATTACHMENT_KIND_NETNS\x10\x01\x12\x17\n" +
 	"\x13ATTACHMENT_KIND_TAP\x10\x02\x12\x1b\n" +
-	"\x17ATTACHMENT_KIND_FOREIGN\x10\x032\xb8\b\n" +
+	"\x17ATTACHMENT_KIND_FOREIGN\x10\x032\x95\t\n" +
 	"\x0eNetworkService\x12d\n" +
 	"\x0fGetCapabilities\x12'.kild.network.v1.GetCapabilitiesRequest\x1a(.kild.network.v1.GetCapabilitiesResponse\x12O\n" +
 	"\bValidate\x12 .kild.network.v1.ValidateRequest\x1a!.kild.network.v1.ValidateResponse\x12^\n" +
@@ -2660,7 +2826,8 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\x05Probe\x12\x1d.kild.network.v1.ProbeRequest\x1a\x1e.kild.network.v1.ProbeResponse\x12U\n" +
 	"\n" +
 	"SetConnect\x12\".kild.network.v1.SetConnectRequest\x1a#.kild.network.v1.SetConnectResponse\x12X\n" +
-	"\vSetServices\x12#.kild.network.v1.SetServicesRequest\x1a$.kild.network.v1.SetServicesResponseB9Z7github.com/lu2000luk/kild/gen/kild/network/v1;networkv1b\x06proto3"
+	"\vSetServices\x12#.kild.network.v1.SetServicesRequest\x1a$.kild.network.v1.SetServicesResponse\x12[\n" +
+	"\fSetHostPaths\x12$.kild.network.v1.SetHostPathsRequest\x1a%.kild.network.v1.SetHostPathsResponseB9Z7github.com/lu2000luk/kild/gen/kild/network/v1;networkv1b\x06proto3"
 
 var (
 	file_kild_network_v1_network_proto_rawDescOnce sync.Once
@@ -2675,7 +2842,7 @@ func file_kild_network_v1_network_proto_rawDescGZIP() []byte {
 }
 
 var file_kild_network_v1_network_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_kild_network_v1_network_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
+var file_kild_network_v1_network_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_kild_network_v1_network_proto_goTypes = []any{
 	(AttachmentKind)(0),             // 0: kild.network.v1.AttachmentKind
 	(*Capabilities)(nil),            // 1: kild.network.v1.Capabilities
@@ -2716,14 +2883,17 @@ var file_kild_network_v1_network_proto_goTypes = []any{
 	(*NodeService)(nil),             // 36: kild.network.v1.NodeService
 	(*SetServicesRequest)(nil),      // 37: kild.network.v1.SetServicesRequest
 	(*SetServicesResponse)(nil),     // 38: kild.network.v1.SetServicesResponse
-	(*v1.Diagnostics)(nil),          // 39: kild.component.v1.Diagnostics
+	(*SetHostPathsRequest)(nil),     // 39: kild.network.v1.SetHostPathsRequest
+	(*HostPath)(nil),                // 40: kild.network.v1.HostPath
+	(*SetHostPathsResponse)(nil),    // 41: kild.network.v1.SetHostPathsResponse
+	(*v1.Diagnostics)(nil),          // 42: kild.component.v1.Diagnostics
 }
 var file_kild_network_v1_network_proto_depIdxs = []int32{
 	0,  // 0: kild.network.v1.Capabilities.attachment_kinds:type_name -> kild.network.v1.AttachmentKind
 	1,  // 1: kild.network.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.network.v1.Capabilities
 	4,  // 2: kild.network.v1.Network.spec:type_name -> kild.network.v1.NetworkSpec
 	4,  // 3: kild.network.v1.ValidateRequest.spec:type_name -> kild.network.v1.NetworkSpec
-	39, // 4: kild.network.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	42, // 4: kild.network.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
 	4,  // 5: kild.network.v1.EnsureNetworkRequest.spec:type_name -> kild.network.v1.NetworkSpec
 	5,  // 6: kild.network.v1.EnsureNetworkResponse.network:type_name -> kild.network.v1.Network
 	5,  // 7: kild.network.v1.ListNetworksResponse.networks:type_name -> kild.network.v1.Network
@@ -2744,35 +2914,39 @@ var file_kild_network_v1_network_proto_depIdxs = []int32{
 	32, // 22: kild.network.v1.SetConnectRequest.peers:type_name -> kild.network.v1.ConnectPeer
 	34, // 23: kild.network.v1.SetConnectResponse.peers:type_name -> kild.network.v1.ConnectPeerStatus
 	36, // 24: kild.network.v1.SetServicesRequest.services:type_name -> kild.network.v1.NodeService
-	2,  // 25: kild.network.v1.NetworkService.GetCapabilities:input_type -> kild.network.v1.GetCapabilitiesRequest
-	6,  // 26: kild.network.v1.NetworkService.Validate:input_type -> kild.network.v1.ValidateRequest
-	8,  // 27: kild.network.v1.NetworkService.EnsureNetwork:input_type -> kild.network.v1.EnsureNetworkRequest
-	10, // 28: kild.network.v1.NetworkService.DeleteNetwork:input_type -> kild.network.v1.DeleteNetworkRequest
-	12, // 29: kild.network.v1.NetworkService.ListNetworks:input_type -> kild.network.v1.ListNetworksRequest
-	15, // 30: kild.network.v1.NetworkService.Attach:input_type -> kild.network.v1.AttachRequest
-	22, // 31: kild.network.v1.NetworkService.Detach:input_type -> kild.network.v1.DetachRequest
-	24, // 32: kild.network.v1.NetworkService.ListAttachments:input_type -> kild.network.v1.ListAttachmentsRequest
-	27, // 33: kild.network.v1.NetworkService.WatchTraffic:input_type -> kild.network.v1.WatchTrafficRequest
-	30, // 34: kild.network.v1.NetworkService.Probe:input_type -> kild.network.v1.ProbeRequest
-	33, // 35: kild.network.v1.NetworkService.SetConnect:input_type -> kild.network.v1.SetConnectRequest
-	37, // 36: kild.network.v1.NetworkService.SetServices:input_type -> kild.network.v1.SetServicesRequest
-	3,  // 37: kild.network.v1.NetworkService.GetCapabilities:output_type -> kild.network.v1.GetCapabilitiesResponse
-	7,  // 38: kild.network.v1.NetworkService.Validate:output_type -> kild.network.v1.ValidateResponse
-	9,  // 39: kild.network.v1.NetworkService.EnsureNetwork:output_type -> kild.network.v1.EnsureNetworkResponse
-	11, // 40: kild.network.v1.NetworkService.DeleteNetwork:output_type -> kild.network.v1.DeleteNetworkResponse
-	13, // 41: kild.network.v1.NetworkService.ListNetworks:output_type -> kild.network.v1.ListNetworksResponse
-	21, // 42: kild.network.v1.NetworkService.Attach:output_type -> kild.network.v1.AttachResponse
-	23, // 43: kild.network.v1.NetworkService.Detach:output_type -> kild.network.v1.DetachResponse
-	25, // 44: kild.network.v1.NetworkService.ListAttachments:output_type -> kild.network.v1.ListAttachmentsResponse
-	29, // 45: kild.network.v1.NetworkService.WatchTraffic:output_type -> kild.network.v1.WatchTrafficResponse
-	31, // 46: kild.network.v1.NetworkService.Probe:output_type -> kild.network.v1.ProbeResponse
-	35, // 47: kild.network.v1.NetworkService.SetConnect:output_type -> kild.network.v1.SetConnectResponse
-	38, // 48: kild.network.v1.NetworkService.SetServices:output_type -> kild.network.v1.SetServicesResponse
-	37, // [37:49] is the sub-list for method output_type
-	25, // [25:37] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	17, // 25: kild.network.v1.SetHostPathsRequest.paths:type_name -> kild.network.v1.EgressPath
+	40, // 26: kild.network.v1.SetHostPathsResponse.paths:type_name -> kild.network.v1.HostPath
+	2,  // 27: kild.network.v1.NetworkService.GetCapabilities:input_type -> kild.network.v1.GetCapabilitiesRequest
+	6,  // 28: kild.network.v1.NetworkService.Validate:input_type -> kild.network.v1.ValidateRequest
+	8,  // 29: kild.network.v1.NetworkService.EnsureNetwork:input_type -> kild.network.v1.EnsureNetworkRequest
+	10, // 30: kild.network.v1.NetworkService.DeleteNetwork:input_type -> kild.network.v1.DeleteNetworkRequest
+	12, // 31: kild.network.v1.NetworkService.ListNetworks:input_type -> kild.network.v1.ListNetworksRequest
+	15, // 32: kild.network.v1.NetworkService.Attach:input_type -> kild.network.v1.AttachRequest
+	22, // 33: kild.network.v1.NetworkService.Detach:input_type -> kild.network.v1.DetachRequest
+	24, // 34: kild.network.v1.NetworkService.ListAttachments:input_type -> kild.network.v1.ListAttachmentsRequest
+	27, // 35: kild.network.v1.NetworkService.WatchTraffic:input_type -> kild.network.v1.WatchTrafficRequest
+	30, // 36: kild.network.v1.NetworkService.Probe:input_type -> kild.network.v1.ProbeRequest
+	33, // 37: kild.network.v1.NetworkService.SetConnect:input_type -> kild.network.v1.SetConnectRequest
+	37, // 38: kild.network.v1.NetworkService.SetServices:input_type -> kild.network.v1.SetServicesRequest
+	39, // 39: kild.network.v1.NetworkService.SetHostPaths:input_type -> kild.network.v1.SetHostPathsRequest
+	3,  // 40: kild.network.v1.NetworkService.GetCapabilities:output_type -> kild.network.v1.GetCapabilitiesResponse
+	7,  // 41: kild.network.v1.NetworkService.Validate:output_type -> kild.network.v1.ValidateResponse
+	9,  // 42: kild.network.v1.NetworkService.EnsureNetwork:output_type -> kild.network.v1.EnsureNetworkResponse
+	11, // 43: kild.network.v1.NetworkService.DeleteNetwork:output_type -> kild.network.v1.DeleteNetworkResponse
+	13, // 44: kild.network.v1.NetworkService.ListNetworks:output_type -> kild.network.v1.ListNetworksResponse
+	21, // 45: kild.network.v1.NetworkService.Attach:output_type -> kild.network.v1.AttachResponse
+	23, // 46: kild.network.v1.NetworkService.Detach:output_type -> kild.network.v1.DetachResponse
+	25, // 47: kild.network.v1.NetworkService.ListAttachments:output_type -> kild.network.v1.ListAttachmentsResponse
+	29, // 48: kild.network.v1.NetworkService.WatchTraffic:output_type -> kild.network.v1.WatchTrafficResponse
+	31, // 49: kild.network.v1.NetworkService.Probe:output_type -> kild.network.v1.ProbeResponse
+	35, // 50: kild.network.v1.NetworkService.SetConnect:output_type -> kild.network.v1.SetConnectResponse
+	38, // 51: kild.network.v1.NetworkService.SetServices:output_type -> kild.network.v1.SetServicesResponse
+	41, // 52: kild.network.v1.NetworkService.SetHostPaths:output_type -> kild.network.v1.SetHostPathsResponse
+	40, // [40:53] is the sub-list for method output_type
+	27, // [27:40] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_kild_network_v1_network_proto_init() }
@@ -2786,7 +2960,7 @@ func file_kild_network_v1_network_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_network_v1_network_proto_rawDesc), len(file_kild_network_v1_network_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   38,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

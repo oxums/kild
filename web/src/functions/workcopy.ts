@@ -17,7 +17,7 @@ import { currentTheme } from "@/theme/theme";
 import { toast } from "@/ui/toast";
 import { o } from "@/traces/http";
 import type { FunctionView, Spec } from "./api";
-import { specKey } from "./logic";
+import { specKey, takesComponent } from "./logic";
 import { pushBody, syncStep } from "./workcopy-logic";
 
 export type { FunctionWorkcopy };
@@ -28,9 +28,12 @@ export const workcopyApi = {
   discard: async (id: string) => (await sdk.discardFunctionWorkcopy({ ...o, path: { id } })).data,
 };
 
+/** A draft that moves a function of files to a component: it has none to share, so the working copy keeps the files as they were. */
+const compiled = (draft: Spec) => takesComponent(undefined, draft);
+
 /** Keeps the Code tab's draft and the server's working copy in step. Returns flush(): push now. */
 export function useWorkcopySync(envId: string, fn: FunctionView, draft: Spec, setDraft: (s: Spec) => void) {
-  const live = bootMode() !== "mock"; // mock mode has no functions backend
+  const live = bootMode() !== "mock" && !fn.spec.artifact; // mock mode has no functions backend; a compiled component has no files to share
   const delay = useSetting("ui.functions.workcopy.sync_delay");
   const synced = useRef<string | null>(null); // null until the first read
   const syncedSpec = useRef<Spec | null>(null); // the spec behind synced: pushes send only what changed since
@@ -50,7 +53,7 @@ export function useWorkcopySync(envId: string, fn: FunctionView, draft: Spec, se
   };
   const reconcile = async (remote?: FunctionWorkcopy) => {
     const { draft: d, fn: f, setDraft: set } = latest.current;
-    if (synced.current === null) return;
+    if (synced.current === null || compiled(d)) return;
     if (remote && specKey(remote.spec) === synced.current) version.current = remote.version; // same code, newer version
     const step = syncStep(d, synced.current, f.spec, remote);
     try {
@@ -83,14 +86,14 @@ export function useWorkcopySync(envId: string, fn: FunctionView, draft: Spec, se
         });
         take(theirs);
         set(theirs.spec);
-      } else if (!(e instanceof ApiError && e.code === "function_fetched")) {
+      } else if (!(e instanceof ApiError && (e.code === "function_fetched" || e.code === "function_compiled"))) {
         toast({ title: "Couldn't sync with the VS Code editor", description: `${errorText(e)} Your edits are still here; they sync on your next change.`, tone: "danger" });
       }
     }
   };
   const run = (remote?: FunctionWorkcopy) => (pending.current = (pending.current ?? Promise.resolve()).then(() => reconcile(remote)));
 
-  // First read: a working copy saved elsewhere wins over a clean Code tab.
+  // First read: a working copy saved elsewhere wins over the Code tab, but not over a component just uploaded here.
   useEffect(() => {
     if (!live) return;
     let gone = false;
@@ -99,7 +102,7 @@ export function useWorkcopySync(envId: string, fn: FunctionView, draft: Spec, se
         if (gone) return;
         take(wc);
         if (wc.version) {
-          if (specKey(wc.spec) !== specKey(latest.current.draft)) latest.current.setDraft(wc.spec); // the shared copy is the truth
+          if (!compiled(latest.current.draft) && specKey(wc.spec) !== specKey(latest.current.draft)) latest.current.setDraft(wc.spec); // the shared copy is the truth
         } else void run(); // no working copy yet: push this tab's unsaved edits, if any
       },
       () => undefined, // no rights to stage: the tab works as before, without sync

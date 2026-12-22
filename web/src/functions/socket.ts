@@ -7,6 +7,7 @@
 // fake socket (socket.test.ts), and the mock backend stands in an echo socket.
 import type { SocketLike } from "@/shell-tab/protocol";
 import type { FunctionView, Invocation } from "./api";
+import { TOKEN_HEADER } from "./logic";
 
 export type SocketPhase = "idle" | "connecting" | "open" | "closing" | "closed";
 export type MessageFormat = "text" | "json" | "base64" | "hex";
@@ -165,7 +166,7 @@ const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 /** A websocat line that connects the way an app would (https://github.com/vi/websocat). */
 export function websocatOf(fn: Pick<FunctionView, "spec" | "publicPath" | "invokePath">, origin: string, path: string, protocols: string[], headers: Record<string, string> = {}): string {
   const parts = ["websocat"];
-  if (!fn.spec.http?.public) parts.push("-H", sq("Authorization: Bearer $KILD_TOKEN"));
+  if (!fn.spec.http?.public) parts.push("-H", TOKEN_HEADER);
   for (const [k, v] of Object.entries(headers)) parts.push("-H", sq(`${k}: ${v}`));
   if (protocols.length) parts.push("--protocol", sq(protocols.join(", ")));
   parts.push(sq(publicUrl(fn, origin, path)));

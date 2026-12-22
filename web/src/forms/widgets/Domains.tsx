@@ -26,7 +26,7 @@
 //
 // Functions (target "function"): web domains go to the function's fetch
 // handler, not a port, so rows say "→ Function <runner>" and the forms have no
-// port field; isolate functions (f/deno, f/workerd) can't take TCP/UDP ports,
+// port field; isolate functions (f/deno, f/workerd, f/wasm) can't take TCP/UDP ports,
 // and their route errors come with port 0. Local-CA domains (.localhost…)
 // get the "isn't trusted yet" hint and Trust certificate… (./TrustCert.tsx).
 //
@@ -142,7 +142,7 @@ export function routeErrorOf(d: PublicDomain, errors: RouteError[] | undefined, 
   return errors?.find((e) => (isPort(d) ? e.kind === d.kind && e.port === d.publicPort : e.kind === "http" && (fn ? e.port === 0 || (!!to && e.port === to) : e.port === to)))?.message;
 }
 const FN_TIP = "Requests go to the function's fetch handler; functions have no port.";
-const FN_BUFFERED = " Requests are buffered: no streaming or WebSockets yet.";
+const FN_BUFFERED = " Its runner answers whole: the client gets the answer once the function has finished, not as a stream.";
 const urlOf = (d: PublicDomain) => (isPort(d) ? undefined : `https://${d.host.replace(/^\*\./, "")}`);
 const portName = (d: PublicDomain) => (d.kind === "udp" ? "UDP port" : "TCP proxy");
 /** A web domain sent to port, or following the service's PORT (no targetPort) when port is undefined. */
@@ -161,13 +161,13 @@ const portTitle = (d: PublicDomain, servicePort?: number) =>
       : `Follows the service's PORT${servicePort ? ` (${servicePort})` : ""}: set PORT in Variables to move it, or click to send this domain to another port.`;
 
 type Adding = null | "custom" | "tcp" | "udp" | "tunnel";
-/** A function's domains: its runner component (f/deno) and whether it is an isolate (buffered requests). */
-type FnTarget = { runner?: string; isolate?: boolean };
+/** A function's domains: its runner component (f/deno), whether it is an isolate, and whether its answers stream. */
+type FnTarget = { runner?: string; isolate?: boolean; streams?: boolean };
 
 /** "Function f/deno" where a service's row says "PORT 8080". */
 function FnTargetLabel({ fn }: { fn: FnTarget }) {
   return (
-    <Tip content={FN_TIP + (fn.isolate ? FN_BUFFERED : "")}>
+    <Tip content={FN_TIP + (fn.isolate && !fn.streams ? FN_BUFFERED : "")}>
       <span className="flex items-center gap-1">
         Function{fn.runner && <span className="font-mono text-fg-muted">{fn.runner}</span>}
       </span>
@@ -186,6 +186,7 @@ export function Domains({
   target,
   runner,
   isolate,
+  streams,
   envId,
   disabled,
 }: {
@@ -198,8 +199,10 @@ export function Domains({
   target?: "function";
   /** The function's runner component (f/deno), shown on its rows. */
   runner?: string;
-  /** An isolate function (f/deno, f/workerd): no TCP/UDP ports. */
+  /** An isolate function (f/deno, f/workerd, f/wasm): no TCP/UDP ports. */
   isolate?: boolean;
+  /** Its runner sends the answer while the function still runs (f/wasm). */
+  streams?: boolean;
   /** The service's PORT, where web domains without a target port go (undefined: older server). */
   servicePort?: number;
   /** What the router can't serve now (D78): shown on the matching rows. */
@@ -409,7 +412,7 @@ export function Domains({
                   coverKnown={pubs.settled}
                   where={{ environmentId: envId, resourceId }}
                   servicePort={servicePort}
-                  fn={fn ? { runner, isolate } : undefined}
+                  fn={fn ? { runner, isolate, streams } : undefined}
                   ca={ca}
                   problem={routeErrorOf(d, routeErrors, servicePort, fn)}
                   port={portStateOf(d, routePorts)}
@@ -468,7 +471,7 @@ export function Domains({
               kind={adding}
               defPort={defPort}
               servicePort={servicePort}
-              fn={fn ? { runner, isolate } : undefined}
+              fn={fn ? { runner, isolate, streams } : undefined}
               publishers={pubs.publishers}
               where={{ environmentId: envId, resourceId }}
               taken={list.map((d) => d.host)}

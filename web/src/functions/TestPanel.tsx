@@ -17,8 +17,8 @@ import { Field, Input, Textarea } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { toast } from "@/ui/toast";
-import { functionsApi, type FunctionTestResult, type FunctionView, type Spec, type Trigger } from "./api";
-import { curlOf, parseHeaders, parseMessages, toneOf, triggersOf } from "./logic";
+import { functionsApi, type FunctionRunnerView, type FunctionTestResult, type FunctionView, type Spec, type Trigger } from "./api";
+import { curlOf, parseHeaders, parseMessages, takesComponent, toneOf, triggersOf } from "./logic";
 import { SocketPanel } from "./SocketPanel";
 
 /** What the Test tab runs: a trigger, or a WebSocket session. */
@@ -41,13 +41,19 @@ export const emptyTest: TestState = { trigger: "http", method: "GET", path: "/",
 const methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].map((m) => ({ value: m, label: m }));
 const labels: Record<string, string> = { http: "HTTP", websocket: "WebSocket", schedule: "Schedule", queue: "Queue" };
 
-export function TestPanel({ fn, spec, dirty, state, setState }: { fn: FunctionView; spec: Spec; dirty: boolean; state: TestState; setState(s: TestState): void }) {
+/** runner: the one the deployed function is on, which is what a test calls. */
+export function TestPanel({ fn, spec, runner, dirty, state, setState }: { fn: FunctionView; spec: Spec; runner: FunctionRunnerView | undefined; dirty: boolean; state: TestState; setState(s: TestState): void }) {
   const [result, setResult] = useState<FunctionTestResult | null>(null);
   const spring = useSpring("bouncy");
   const set = (p: Partial<TestState>) => setState({ ...state, ...p });
   const kinds: TestKind[] = triggersOf(spec);
   kinds.splice(1, 0, "websocket");
-  const noSocket = spec.tier === "process";
+  const noSocket =
+    spec.tier === "process"
+      ? "A process function's container takes WebSockets at its own domain; the Test tab connects to isolate functions (f/deno, f/workerd)."
+      : takesComponent(runner, fn.spec, fn.code)
+        ? "A WebAssembly component answers HTTP and can't take WebSockets: use a function on f/deno or f/workerd for them."
+        : undefined;
   const trigger = kinds.includes(state.trigger) && !(noSocket && state.trigger === "websocket") ? state.trigger : "http";
   const msgs = parseMessages(state.messages);
   const seg = (
@@ -59,7 +65,7 @@ export function TestPanel({ fn, spec, dirty, state, setState }: { fn: FunctionVi
       items={kinds.map((k) => ({
         value: k,
         label: labels[k],
-        disabled: k === "websocket" && noSocket ? "A process function's container takes WebSockets at its own domain; the Test tab connects to isolate functions (f/deno, f/workerd)." : undefined,
+        disabled: k === "websocket" ? noSocket : undefined,
       }))}
     />
   );
@@ -119,6 +125,7 @@ export function TestPanel({ fn, spec, dirty, state, setState }: { fn: FunctionVi
         </Button>
       </div>
       {!fn.serving && <p className="text-xs text-fg-subtle">Deploy the function first; tests call the deployed code.</p>}
+      {runner?.streams && trigger === "http" && <p className="text-2xs text-fg-subtle">A test shows the answer once it is complete; at its URL the function streams it.</p>}
 
       {trigger === "http" && (
         <>

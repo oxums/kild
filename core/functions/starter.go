@@ -23,6 +23,10 @@ var (
 	// KildTypes is .kild/kild.d.ts: the global kild API and the handler types, for editors.
 	//go:embed starter/kild.d.ts
 	KildTypes string
+	// StarterWasm is a new f/wasm function's component: hello world over HTTP. Its
+	// source and how it is built are in tools/f-wasm/guests.
+	//go:embed starter/wasm/starter.wasm
+	StarterWasm []byte
 )
 
 // TypesPath is where a function keeps KildTypes.

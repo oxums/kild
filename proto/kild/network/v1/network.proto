@@ -41,6 +41,12 @@ service NetworkService {
   // removes them; for an unknown network that is no error, any other list is
   // CodeNotFound. An attachment's alias wins over a service's.
   rpc SetServices(SetServicesRequest) returns (SetServicesResponse);
+  // Makes the l3 egress paths a process of the node itself uses exactly those
+  // listed (D341): f/wasm makes its functions' requests from the host, bound
+  // to a path's interface. A path workloads use too shares one interface.
+  // Idempotent, and kept across restarts. An interface keeps its name while
+  // any holder or workload lists its path.
+  rpc SetHostPaths(SetHostPathsRequest) returns (SetHostPathsResponse);
 }
 
 enum AttachmentKind {
@@ -67,6 +73,7 @@ message Capabilities {
   bool probe = 13; // implements Probe
   bool connect = 14; // implements SetConnect (kild connect's tunnel mode, D211)
   bool services = 15; // implements SetServices (KV and queue connection strings, D316)
+  bool host_paths = 16; // implements SetHostPaths (egress gateways for f/wasm, D341)
 }
 
 message GetCapabilitiesRequest {}
@@ -314,4 +321,18 @@ message SetServicesRequest {
 
 message SetServicesResponse {
   string gateway_ipv4 = 1; // what the names resolve to; the listener sees it as its local address
+}
+
+message SetHostPathsRequest {
+  string holder = 1; // who needs them, any name: f/wasm uses one per function, "f/wasm/res_1". Each holder has its own set
+  repeated EgressPath paths = 2; // the holder's whole set, wireguard only; empty removes them
+}
+
+message HostPath {
+  string id = 1; // EgressPath.id
+  string device = 2; // the interface a socket binds to (SO_BINDTODEVICE)
+}
+
+message SetHostPathsResponse {
+  repeated HostPath paths = 1; // in the request's order
 }

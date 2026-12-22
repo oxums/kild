@@ -12,7 +12,7 @@ import (
 )
 
 // Isolate-tier functions (P3, functions agent; docs/10 "Function runners"):
-// a function resource whose runner is f/workerd, f/deno or f/fake runs inside
+// a function resource whose runner is f/workerd, f/deno, f/wasm or f/fake runs inside
 // the runner's runtime process, not in a container. Its deployment skips the
 // build and the container steps and asks core/functions to deploy it on the
 // runner instead, then goes Active like any other. Process-tier functions
@@ -76,6 +76,8 @@ func functionEndpoints(d *domain.Deployment, snap *Snapshot, state ingressv1.End
 // by a builder (an inline Dockerfile that copies one path, or the project's
 // own build), then Dir read out of the image.
 type FetchPlan struct {
+	ResourceID       string // whose code it is (set by the engine)
+	Pull             bool   // nothing to build: FetchedFunction pulls it from a registry itself
 	Repo, Branch     string
 	Builder          string // the builder setting, as a service's (empty: the default builder)
 	RootDirectory    string
@@ -89,7 +91,7 @@ type FetchPlan struct {
 // web domains on one route (<id>:fn, target ports ignored), its tunnel
 // domains on one per exposure (<id>:fn:x:<exposure>, TLS off), each naming
 // the function in FunctionHeader. Route rules may target it too (ups).
-// Invocations are buffered (Invoke): no WebSockets.
+// WebSockets and streamed answers pass when its runner can do them.
 func (e *Engine) addFunctionRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, snap *Snapshot, eps []*ingressv1.Endpoint, ups map[string][]*ingressv1.Endpoint) {
 	cfg := specOf(snap.Resource).Config
 	ups[d.ResourceID] = append(ups[d.ResourceID], eps...)
@@ -247,24 +249,29 @@ func (e *Engine) fetchIsolate(ctx context.Context, d *domain.Deployment, snap *S
 		_, err := e.transition(ctx, d, domain.DeployDeploying, "start", "Deploying")
 		return false, err
 	}
-	spec, err := json.Marshal(map[string]any{
-		"source": map[string]string{"repo": plan.Repo, "branch": plan.Branch},
-		"config": map[string]string{"builder": plan.Builder, "rootDirectory": plan.RootDirectory, "dockerfileInline": plan.DockerfileInline},
-	})
-	if err != nil {
-		return true, err
-	}
-	fs := *snap
-	fs.Resource = &domain.Resource{Kind: domain.KindService, Name: snap.Resource.Name, Bindings: snap.Resource.Bindings, Spec: spec}
-	fs.Repo, fs.RepoURL = strings.TrimPrefix(strings.TrimPrefix(plan.Repo, "https://"), "http://"), ""
-	fs.Git.Branch, fs.hint = plan.Branch, plan.Hint
-	img, err := e.build(ctx, d, &fs)
-	if err != nil || img == "" {
-		return true, err // failed and recorded, or retried
-	}
-	fetched, what := FetchedFunction, "Reading the function's code out of the image"
+	plan.ResourceID = d.ResourceID
+	fetched, what, img := FetchedFunction, "Reading the function's code out of the image", ""
 	if staticSite(snap) {
 		fetched, what = StaticFetched, "Storing the site's files from the build"
+	}
+	if plan.Pull {
+		what = "Pulling the function's code from its registry"
+	} else {
+		spec, err := json.Marshal(map[string]any{
+			"source": map[string]string{"repo": plan.Repo, "branch": plan.Branch},
+			"config": map[string]string{"builder": plan.Builder, "rootDirectory": plan.RootDirectory, "dockerfileInline": plan.DockerfileInline},
+		})
+		if err != nil {
+			return true, err
+		}
+		fs := *snap
+		fs.Resource = &domain.Resource{Kind: domain.KindService, Name: snap.Resource.Name, Bindings: snap.Resource.Bindings, Spec: spec}
+		fs.Repo, fs.RepoURL = strings.TrimPrefix(strings.TrimPrefix(plan.Repo, "https://"), "http://"), ""
+		fs.Git.Branch, fs.hint = plan.Branch, plan.Hint
+		img, err = e.build(ctx, d, &fs)
+		if err != nil || img == "" {
+			return true, err // failed and recorded, or retried
+		}
 	}
 	e.logs(d.ResourceID, d.ID, "build", logmark.Step(what))
 	r, notes, fail := fetched(ctx, snap, plan, img)

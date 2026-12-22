@@ -2,6 +2,8 @@
 // them): HTTP (public or members only, with both URLs), schedules (cron, time
 // zone, missed firings, the next firing), queue consumers (with each queue's
 // depth, redrive and purge), limits and permissions, and telemetry (D130).
+// A compiled component (f/wasm) has no handlers by name and no kild object:
+// its texts say what it gets instead, and options it would ignore are left out.
 import { CalendarClock, Globe, Inbox, Plus, RotateCw, Send, Shield, Trash2, Undo2, Waypoints } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
@@ -18,7 +20,7 @@ import { Select } from "@/ui/select";
 import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
 import { functionsApi, type FnConsumer, type FnSchedule, type FunctionRunnerView, type FunctionView, type QueueView, type Spec } from "./api";
-import { queueNameError } from "./logic";
+import { queueNameError, takesComponent } from "./logic";
 import { qkf, useQueues } from "./queries";
 
 interface Props {
@@ -34,6 +36,7 @@ export function ConfigPanel({ envId, fn, spec, setSpec, runner }: Props) {
   const queues = spec.queues ?? [];
   const setSchedule = (i: number, p: Partial<FnSchedule>) => setSpec({ ...spec, schedules: schedules.map((s, k) => (k === i ? { ...s, ...p } : s)) });
   const setQueue = (i: number, p: Partial<FnConsumer>) => setSpec({ ...spec, queues: queues.map((q, k) => (k === i ? { ...q, ...p } : q)) });
+  const component = takesComponent(runner, spec, fn.code);
   const origin = location.origin;
   const num = (v: string) => (v.trim() === "" ? undefined : Math.max(0, Math.floor(Number(v)) || 0));
   const list = (v: string) => v.split(",").map((x) => x.trim()).filter(Boolean);
@@ -61,7 +64,11 @@ export function ConfigPanel({ envId, fn, spec, setSpec, runner }: Props) {
           </Button>
         }
       >
-        {!schedules.length && <p className="text-xs text-fg-subtle">No schedules. Add one and the function's scheduled() handler runs on it.</p>}
+        {!schedules.length && (
+          <p className="text-xs text-fg-subtle">
+            {component ? "No schedules. Add one and the component gets an HTTP POST on it, with x-kild-trigger: schedule and the event in its ce- headers." : "No schedules. Add one and the function's scheduled() handler runs on it."}
+          </p>
+        )}
         <AnimatedList>
           {schedules.map((s, i) => {
             const e = explainCron(s.cron);
@@ -103,7 +110,11 @@ export function ConfigPanel({ envId, fn, spec, setSpec, runner }: Props) {
           </Button>
         }
       >
-        {!queues.length && <p className="text-xs text-fg-subtle">No queues. Add one and the function's queue() handler gets its messages in batches, retried until it succeeds or they go dead.</p>}
+        {!queues.length && (
+          <p className="text-xs text-fg-subtle">
+            No queues. Add one and {component ? "the component gets its messages in batches as an HTTP POST with x-kild-trigger: queue" : "the function's queue() handler gets its messages in batches"}, retried until it succeeds or they go dead.
+          </p>
+        )}
         <AnimatedList>
           {queues.map((q, i) => (
             <Item key={i}>
@@ -115,13 +126,13 @@ export function ConfigPanel({ envId, fn, spec, setSpec, runner }: Props) {
 
       <Section icon={Shield} title="Limits and permissions">
         <div className="grid grid-cols-3 gap-2">
-          <Field label="Timeout" hint="ms; empty: the server's">
+          <Field label="Timeout" hint={component ? "ms; empty: the runner's" : "ms; empty: the server's"}>
             <Input type="number" min={0} value={spec.limits?.timeoutMs ?? ""} onChange={(e) => setSpec({ ...spec, limits: { ...spec.limits, timeoutMs: num(e.target.value) } })} />
           </Field>
           <Field label="Memory" hint="MB; empty: the runner's">
             <Input type="number" min={0} value={spec.limits?.memoryMb ?? ""} onChange={(e) => setSpec({ ...spec, limits: { ...spec.limits, memoryMb: num(e.target.value) } })} />
           </Field>
-          <Field label="Concurrency" hint="At once; empty: no cap">
+          <Field label="Concurrency" hint={component ? "At once; empty: the runner's" : "At once; empty: no cap"}>
             <Input type="number" min={0} value={spec.limits?.concurrency ?? ""} onChange={(e) => setSpec({ ...spec, limits: { ...spec.limits, concurrency: num(e.target.value) } })} />
           </Field>
         </div>
@@ -132,15 +143,18 @@ export function ConfigPanel({ envId, fn, spec, setSpec, runner }: Props) {
             <Field label="Hosts it may reach" hint="Comma-separated host or host:port; * for any. Empty: the runner's default. Always within the project's egress policy.">
               <Input mono value={(spec.permissions?.net ?? []).join(", ")} placeholder="api.stripe.com, *.example.com" onChange={(e) => setSpec({ ...spec, permissions: { ...spec.permissions, net: list(e.target.value) } })} />
             </Field>
-            <Field label="Extra variables it may read" hint="Its own variables are always readable.">
-              <Input mono value={(spec.permissions?.env ?? []).join(", ")} onChange={(e) => setSpec({ ...spec, permissions: { ...spec.permissions, env: list(e.target.value) } })} />
-            </Field>
+            {/* A component only ever sees its own variables, so a list of extra ones would do nothing. */}
+            {!component && (
+              <Field label="Extra variables it may read" hint="Its own variables are always readable.">
+                <Input mono value={(spec.permissions?.env ?? []).join(", ")} onChange={(e) => setSpec({ ...spec, permissions: { ...spec.permissions, env: list(e.target.value) } })} />
+              </Field>
+            )}
           </>
         )}
       </Section>
 
       <Section icon={Waypoints} title="Telemetry">
-        <TelemetryRows spec={spec} setSpec={setSpec} />
+        <TelemetryRows spec={spec} setSpec={setSpec} component={component} />
       </Section>
     </div>
   );
@@ -148,7 +162,7 @@ export function ConfigPanel({ envId, fn, spec, setSpec, runner }: Props) {
 
 // Unset fields follow functions.telemetry.* (on, every trace kept), so the
 // switches show those defaults until changed.
-function TelemetryRows({ spec, setSpec }: { spec: Spec; setSpec(s: Spec): void }) {
+function TelemetryRows({ spec, setSpec, component }: { spec: Spec; setSpec(s: Spec): void; component: boolean }) {
   const t = spec.telemetry ?? {};
   const on = t.enabled ?? true;
   const set = (p: Partial<NonNullable<Spec["telemetry"]>>) => setSpec({ ...spec, telemetry: { ...t, ...p } });
@@ -159,7 +173,9 @@ function TelemetryRows({ spec, setSpec }: { spec: Spec; setSpec(s: Spec): void }
         <Switch id="k-fn-tel" checked={on} onCheckedChange={(v) => set({ enabled: v })} aria-label="Telemetry" />
         <span className="flex-1">
           Trace requests and tag logs
-          <span className="block text-2xs text-fg-subtle">Every call, fetch and kild.trace() becomes a span; kild.log lines link to it. No import needed.</span>
+          <span className="block text-2xs text-fg-subtle">
+            {component ? "Every call becomes a span, and the lines the component prints link to it." : "Every call, fetch and kild.trace() becomes a span; kild.log lines link to it. No import needed."}
+          </span>
         </span>
       </label>
       <div className={`grid grid-cols-4 items-end gap-2 transition-opacity ${on ? "" : "pointer-events-none opacity-50"}`} aria-disabled={!on}>

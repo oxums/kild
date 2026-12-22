@@ -165,7 +165,17 @@ type Capabilities struct {
 	// f/source presets ("node", "bun", "python"); empty for other runners.
 	Presets []string `protobuf:"bytes,13,rep,name=presets,proto3" json:"presets,omitempty"`
 	// Socket is implemented: functions can accept WebSockets.
-	Websocket     bool `protobuf:"varint,14,opt,name=websocket,proto3" json:"websocket,omitempty"`
+	Websocket bool `protobuf:"varint,14,opt,name=websocket,proto3" json:"websocket,omitempty"`
+	// What a function's artifact may export, e.g. "wasi-http@0.2" (f/wasm).
+	Interfaces []string `protobuf:"bytes,15,rep,name=interfaces,proto3" json:"interfaces,omitempty"`
+	// Functions are one binary artifact (Manifest.artifact), not source files;
+	// max_bundle_bytes bounds it. PutArtifact is implemented.
+	Artifacts bool `protobuf:"varint,16,opt,name=artifacts,proto3" json:"artifacts,omitempty"`
+	// GetStreamEndpoint is implemented: HTTP calls may stream.
+	HttpStream bool `protobuf:"varint,17,opt,name=http_stream,json=httpStream,proto3" json:"http_stream,omitempty"`
+	// The runner makes outbound requests itself and enforces Manifest.egress in
+	// full: names, ranges and the way out. Others get Manifest.egress_allow.
+	EgressPolicy  bool `protobuf:"varint,18,opt,name=egress_policy,json=egressPolicy,proto3" json:"egress_policy,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -294,6 +304,34 @@ func (x *Capabilities) GetPresets() []string {
 func (x *Capabilities) GetWebsocket() bool {
 	if x != nil {
 		return x.Websocket
+	}
+	return false
+}
+
+func (x *Capabilities) GetInterfaces() []string {
+	if x != nil {
+		return x.Interfaces
+	}
+	return nil
+}
+
+func (x *Capabilities) GetArtifacts() bool {
+	if x != nil {
+		return x.Artifacts
+	}
+	return false
+}
+
+func (x *Capabilities) GetHttpStream() bool {
+	if x != nil {
+		return x.HttpStream
+	}
+	return false
+}
+
+func (x *Capabilities) GetEgressPolicy() bool {
+	if x != nil {
+		return x.EgressPolicy
 	}
 	return false
 }
@@ -500,6 +538,149 @@ func (x *Permissions) GetWrite() []string {
 	return nil
 }
 
+// Artifact is a function's code as one binary, named by its content (D123).
+type Artifact struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Digest        string                 `protobuf:"bytes,1,opt,name=digest,proto3" json:"digest,omitempty"` // of the bytes: "sha256:<64 hex>"
+	Size          uint64                 `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
+	MediaType     string                 `protobuf:"bytes,3,opt,name=media_type,json=mediaType,proto3" json:"media_type,omitempty"` // "application/wasm"
+	Ref           string                 `protobuf:"bytes,4,opt,name=ref,proto3" json:"ref,omitempty"`                              // the OCI manifest that holds it, for messages: "functions/res_1@sha256:..."
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Artifact) Reset() {
+	*x = Artifact{}
+	mi := &file_kild_function_v1_function_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Artifact) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Artifact) ProtoMessage() {}
+
+func (x *Artifact) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_function_v1_function_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Artifact.ProtoReflect.Descriptor instead.
+func (*Artifact) Descriptor() ([]byte, []int) {
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *Artifact) GetDigest() string {
+	if x != nil {
+		return x.Digest
+	}
+	return ""
+}
+
+func (x *Artifact) GetSize() uint64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *Artifact) GetMediaType() string {
+	if x != nil {
+		return x.MediaType
+	}
+	return ""
+}
+
+func (x *Artifact) GetRef() string {
+	if x != nil {
+		return x.Ref
+	}
+	return ""
+}
+
+// Egress is the policy a runner with capabilities.egress_policy enforces on
+// every connection a function opens (D89). The node's deny list (metadata,
+// private and special-purpose ranges) always applies as well.
+type Egress struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Allowlist    bool                   `protobuf:"varint,1,opt,name=allowlist,proto3" json:"allowlist,omitempty"`                          // only allow_cidrs and allow_domains may be reached
+	AllowCidrs   []string               `protobuf:"bytes,2,rep,name=allow_cidrs,json=allowCidrs,proto3" json:"allow_cidrs,omitempty"`       // "203.0.113.0/24"
+	AllowDomains []string               `protobuf:"bytes,3,rep,name=allow_domains,json=allowDomains,proto3" json:"allow_domains,omitempty"` // "api.stripe.com", "*.github.com" (any depth below)
+	// Every connection must leave through this network interface (an egress
+	// gateway's tunnel, NetworkService.SetHostPaths). A runner that cannot bind
+	// to it refuses the connection. Empty: the host's own route.
+	Device        string `protobuf:"bytes,4,opt,name=device,proto3" json:"device,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Egress) Reset() {
+	*x = Egress{}
+	mi := &file_kild_function_v1_function_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Egress) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Egress) ProtoMessage() {}
+
+func (x *Egress) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_function_v1_function_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Egress.ProtoReflect.Descriptor instead.
+func (*Egress) Descriptor() ([]byte, []int) {
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *Egress) GetAllowlist() bool {
+	if x != nil {
+		return x.Allowlist
+	}
+	return false
+}
+
+func (x *Egress) GetAllowCidrs() []string {
+	if x != nil {
+		return x.AllowCidrs
+	}
+	return nil
+}
+
+func (x *Egress) GetAllowDomains() []string {
+	if x != nil {
+		return x.AllowDomains
+	}
+	return nil
+}
+
+func (x *Egress) GetDevice() string {
+	if x != nil {
+		return x.Device
+	}
+	return ""
+}
+
 type Limits struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TimeoutMs     uint32                 `protobuf:"varint,1,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"` // per invocation
@@ -511,7 +692,7 @@ type Limits struct {
 
 func (x *Limits) Reset() {
 	*x = Limits{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[5]
+	mi := &file_kild_function_v1_function_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -523,7 +704,7 @@ func (x *Limits) String() string {
 func (*Limits) ProtoMessage() {}
 
 func (x *Limits) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[5]
+	mi := &file_kild_function_v1_function_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -536,7 +717,7 @@ func (x *Limits) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Limits.ProtoReflect.Descriptor instead.
 func (*Limits) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{5}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Limits) GetTimeoutMs() uint32 {
@@ -581,14 +762,20 @@ type Manifest struct {
 	// Identifies this code and config (the deployment id); Deploy is idempotent on it.
 	Version string `protobuf:"bytes,15,opt,name=version,proto3" json:"version,omitempty"`
 	// The token trigger requests carry (x-kild-trigger-token). Set by the core.
-	TriggerToken  string `protobuf:"bytes,16,opt,name=trigger_token,json=triggerToken,proto3" json:"trigger_token,omitempty"`
+	TriggerToken string `protobuf:"bytes,16,opt,name=trigger_token,json=triggerToken,proto3" json:"trigger_token,omitempty"`
+	// The code, for runners with capabilities.artifacts; files is then empty.
+	Artifact *Artifact `protobuf:"bytes,17,opt,name=artifact,proto3" json:"artifact,omitempty"`
+	// The egress policy, for runners with capabilities.egress_policy;
+	// egress_allow is then empty. Unset: open. Deploying the same version with
+	// another policy applies it at once.
+	Egress        *Egress `protobuf:"bytes,18,opt,name=egress,proto3" json:"egress,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Manifest) Reset() {
 	*x = Manifest{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[6]
+	mi := &file_kild_function_v1_function_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -600,7 +787,7 @@ func (x *Manifest) String() string {
 func (*Manifest) ProtoMessage() {}
 
 func (x *Manifest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[6]
+	mi := &file_kild_function_v1_function_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -613,7 +800,7 @@ func (x *Manifest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Manifest.ProtoReflect.Descriptor instead.
 func (*Manifest) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{6}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Manifest) GetFunctionId() string {
@@ -728,6 +915,20 @@ func (x *Manifest) GetTriggerToken() string {
 	return ""
 }
 
+func (x *Manifest) GetArtifact() *Artifact {
+	if x != nil {
+		return x.Artifact
+	}
+	return nil
+}
+
+func (x *Manifest) GetEgress() *Egress {
+	if x != nil {
+		return x.Egress
+	}
+	return nil
+}
+
 // ProcessPlan is what a process-tier runner asks the core to run.
 type ProcessPlan struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -743,7 +944,7 @@ type ProcessPlan struct {
 
 func (x *ProcessPlan) Reset() {
 	*x = ProcessPlan{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[7]
+	mi := &file_kild_function_v1_function_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -755,7 +956,7 @@ func (x *ProcessPlan) String() string {
 func (*ProcessPlan) ProtoMessage() {}
 
 func (x *ProcessPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[7]
+	mi := &file_kild_function_v1_function_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -768,7 +969,7 @@ func (x *ProcessPlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProcessPlan.ProtoReflect.Descriptor instead.
 func (*ProcessPlan) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{7}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ProcessPlan) GetImage() string {
@@ -807,20 +1008,24 @@ func (x *ProcessPlan) GetEnv() map[string]string {
 }
 
 type Deployment struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	FunctionId    string                 `protobuf:"bytes,1,opt,name=function_id,json=functionId,proto3" json:"function_id,omitempty"`
-	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
-	State         string                 `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`     // "running", "starting", "failed", "stopped"
-	Message       string                 `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"` // what happened, why, and the fix when failed
-	DeployedAtMs  int64                  `protobuf:"varint,5,opt,name=deployed_at_ms,json=deployedAtMs,proto3" json:"deployed_at_ms,omitempty"`
-	Runtime       string                 `protobuf:"bytes,6,opt,name=runtime,proto3" json:"runtime,omitempty"` // the runtime that runs it, e.g. "deno 2.6.8"
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	FunctionId   string                 `protobuf:"bytes,1,opt,name=function_id,json=functionId,proto3" json:"function_id,omitempty"`
+	Version      string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	State        string                 `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`     // "running", "starting", "failed", "stopped"
+	Message      string                 `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"` // what happened, why, and the fix when failed
+	DeployedAtMs int64                  `protobuf:"varint,5,opt,name=deployed_at_ms,json=deployedAtMs,proto3" json:"deployed_at_ms,omitempty"`
+	Runtime      string                 `protobuf:"bytes,6,opt,name=runtime,proto3" json:"runtime,omitempty"` // the runtime that runs it, e.g. "deno 2.6.8"
+	// The device its requests leave through (Egress.device); empty: straight out.
+	// Runners with capabilities.egress_policy fill it: Kild finds out here, also
+	// after a restart, which functions a new egress gateway does not hold yet.
+	EgressDevice  string `protobuf:"bytes,7,opt,name=egress_device,json=egressDevice,proto3" json:"egress_device,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Deployment) Reset() {
 	*x = Deployment{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[8]
+	mi := &file_kild_function_v1_function_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -832,7 +1037,7 @@ func (x *Deployment) String() string {
 func (*Deployment) ProtoMessage() {}
 
 func (x *Deployment) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[8]
+	mi := &file_kild_function_v1_function_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -845,7 +1050,7 @@ func (x *Deployment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Deployment.ProtoReflect.Descriptor instead.
 func (*Deployment) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{8}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Deployment) GetFunctionId() string {
@@ -890,6 +1095,13 @@ func (x *Deployment) GetRuntime() string {
 	return ""
 }
 
+func (x *Deployment) GetEgressDevice() string {
+	if x != nil {
+		return x.EgressDevice
+	}
+	return ""
+}
+
 type ValidateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Manifest      *Manifest              `protobuf:"bytes,1,opt,name=manifest,proto3" json:"manifest,omitempty"`
@@ -899,7 +1111,7 @@ type ValidateRequest struct {
 
 func (x *ValidateRequest) Reset() {
 	*x = ValidateRequest{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[9]
+	mi := &file_kild_function_v1_function_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -911,7 +1123,7 @@ func (x *ValidateRequest) String() string {
 func (*ValidateRequest) ProtoMessage() {}
 
 func (x *ValidateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[9]
+	mi := &file_kild_function_v1_function_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -924,7 +1136,7 @@ func (x *ValidateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateRequest.ProtoReflect.Descriptor instead.
 func (*ValidateRequest) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{9}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ValidateRequest) GetManifest() *Manifest {
@@ -943,7 +1155,7 @@ type ValidateResponse struct {
 
 func (x *ValidateResponse) Reset() {
 	*x = ValidateResponse{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[10]
+	mi := &file_kild_function_v1_function_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -955,7 +1167,7 @@ func (x *ValidateResponse) String() string {
 func (*ValidateResponse) ProtoMessage() {}
 
 func (x *ValidateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[10]
+	mi := &file_kild_function_v1_function_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -968,7 +1180,7 @@ func (x *ValidateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateResponse.ProtoReflect.Descriptor instead.
 func (*ValidateResponse) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{10}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ValidateResponse) GetDiagnostics() *v1.Diagnostics {
@@ -987,7 +1199,7 @@ type DeployRequest struct {
 
 func (x *DeployRequest) Reset() {
 	*x = DeployRequest{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[11]
+	mi := &file_kild_function_v1_function_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -999,7 +1211,7 @@ func (x *DeployRequest) String() string {
 func (*DeployRequest) ProtoMessage() {}
 
 func (x *DeployRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[11]
+	mi := &file_kild_function_v1_function_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1012,7 +1224,7 @@ func (x *DeployRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeployRequest.ProtoReflect.Descriptor instead.
 func (*DeployRequest) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{11}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *DeployRequest) GetManifest() *Manifest {
@@ -1023,16 +1235,19 @@ func (x *DeployRequest) GetManifest() *Manifest {
 }
 
 type DeployResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Deployment    *Deployment            `protobuf:"bytes,1,opt,name=deployment,proto3" json:"deployment,omitempty"`
-	Plan          *ProcessPlan           `protobuf:"bytes,2,opt,name=plan,proto3" json:"plan,omitempty"` // process tier only
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Deployment *Deployment            `protobuf:"bytes,1,opt,name=deployment,proto3" json:"deployment,omitempty"`
+	Plan       *ProcessPlan           `protobuf:"bytes,2,opt,name=plan,proto3" json:"plan,omitempty"` // process tier only
+	// The runner does not hold manifest.artifact: send it with PutArtifact and
+	// deploy again. Nothing changed.
+	MissingArtifact bool `protobuf:"varint,3,opt,name=missing_artifact,json=missingArtifact,proto3" json:"missing_artifact,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *DeployResponse) Reset() {
 	*x = DeployResponse{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[12]
+	mi := &file_kild_function_v1_function_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1044,7 +1259,7 @@ func (x *DeployResponse) String() string {
 func (*DeployResponse) ProtoMessage() {}
 
 func (x *DeployResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[12]
+	mi := &file_kild_function_v1_function_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1057,7 +1272,7 @@ func (x *DeployResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeployResponse.ProtoReflect.Descriptor instead.
 func (*DeployResponse) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{12}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *DeployResponse) GetDeployment() *Deployment {
@@ -1074,6 +1289,13 @@ func (x *DeployResponse) GetPlan() *ProcessPlan {
 	return nil
 }
 
+func (x *DeployResponse) GetMissingArtifact() bool {
+	if x != nil {
+		return x.MissingArtifact
+	}
+	return false
+}
+
 type Header struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -1084,7 +1306,7 @@ type Header struct {
 
 func (x *Header) Reset() {
 	*x = Header{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[13]
+	mi := &file_kild_function_v1_function_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1096,7 +1318,7 @@ func (x *Header) String() string {
 func (*Header) ProtoMessage() {}
 
 func (x *Header) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[13]
+	mi := &file_kild_function_v1_function_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1109,7 +1331,7 @@ func (x *Header) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Header.ProtoReflect.Descriptor instead.
 func (*Header) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{13}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Header) GetName() string {
@@ -1139,7 +1361,7 @@ type HttpRequest struct {
 
 func (x *HttpRequest) Reset() {
 	*x = HttpRequest{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[14]
+	mi := &file_kild_function_v1_function_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1151,7 +1373,7 @@ func (x *HttpRequest) String() string {
 func (*HttpRequest) ProtoMessage() {}
 
 func (x *HttpRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[14]
+	mi := &file_kild_function_v1_function_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1164,7 +1386,7 @@ func (x *HttpRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HttpRequest.ProtoReflect.Descriptor instead.
 func (*HttpRequest) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{14}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *HttpRequest) GetMethod() string {
@@ -1216,7 +1438,7 @@ type InvokeRequest struct {
 
 func (x *InvokeRequest) Reset() {
 	*x = InvokeRequest{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[15]
+	mi := &file_kild_function_v1_function_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1228,7 +1450,7 @@ func (x *InvokeRequest) String() string {
 func (*InvokeRequest) ProtoMessage() {}
 
 func (x *InvokeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[15]
+	mi := &file_kild_function_v1_function_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1241,7 +1463,7 @@ func (x *InvokeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokeRequest.ProtoReflect.Descriptor instead.
 func (*InvokeRequest) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{15}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *InvokeRequest) GetFunctionId() string {
@@ -1305,7 +1527,7 @@ type LogLine struct {
 
 func (x *LogLine) Reset() {
 	*x = LogLine{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[16]
+	mi := &file_kild_function_v1_function_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1317,7 +1539,7 @@ func (x *LogLine) String() string {
 func (*LogLine) ProtoMessage() {}
 
 func (x *LogLine) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[16]
+	mi := &file_kild_function_v1_function_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1330,7 +1552,7 @@ func (x *LogLine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogLine.ProtoReflect.Descriptor instead.
 func (*LogLine) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{16}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *LogLine) GetSeq() uint64 {
@@ -1399,13 +1621,14 @@ type InvokeResponse struct {
 	Logs []*LogLine `protobuf:"bytes,5,rep,name=logs,proto3" json:"logs,omitempty"`
 	// Set when the call could not complete (timeout, crash); status is then 5xx.
 	Error         string `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	Usage         *Usage `protobuf:"bytes,7,opt,name=usage,proto3" json:"usage,omitempty"` // unset: the runner does not measure it
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *InvokeResponse) Reset() {
 	*x = InvokeResponse{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[17]
+	mi := &file_kild_function_v1_function_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1417,7 +1640,7 @@ func (x *InvokeResponse) String() string {
 func (*InvokeResponse) ProtoMessage() {}
 
 func (x *InvokeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[17]
+	mi := &file_kild_function_v1_function_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1430,7 +1653,7 @@ func (x *InvokeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokeResponse.ProtoReflect.Descriptor instead.
 func (*InvokeResponse) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{17}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *InvokeResponse) GetStatus() uint32 {
@@ -1475,6 +1698,376 @@ func (x *InvokeResponse) GetError() string {
 	return ""
 }
 
+func (x *InvokeResponse) GetUsage() *Usage {
+	if x != nil {
+		return x.Usage
+	}
+	return nil
+}
+
+// Usage is what one invocation took.
+type Usage struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	PeakMemoryBytes  uint64                 `protobuf:"varint,1,opt,name=peak_memory_bytes,json=peakMemoryBytes,proto3" json:"peak_memory_bytes,omitempty"`
+	OutboundRequests uint32                 `protobuf:"varint,2,opt,name=outbound_requests,json=outboundRequests,proto3" json:"outbound_requests,omitempty"`
+	OutboundTxBytes  uint64                 `protobuf:"varint,3,opt,name=outbound_tx_bytes,json=outboundTxBytes,proto3" json:"outbound_tx_bytes,omitempty"` // request bodies sent
+	OutboundRxBytes  uint64                 `protobuf:"varint,4,opt,name=outbound_rx_bytes,json=outboundRxBytes,proto3" json:"outbound_rx_bytes,omitempty"` // response bodies received
+	LogLines         uint32                 `protobuf:"varint,5,opt,name=log_lines,json=logLines,proto3" json:"log_lines,omitempty"`                        // lines the call printed (LogsRequest.invocation_id)
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *Usage) Reset() {
+	*x = Usage{}
+	mi := &file_kild_function_v1_function_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Usage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Usage) ProtoMessage() {}
+
+func (x *Usage) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_function_v1_function_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Usage.ProtoReflect.Descriptor instead.
+func (*Usage) Descriptor() ([]byte, []int) {
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *Usage) GetPeakMemoryBytes() uint64 {
+	if x != nil {
+		return x.PeakMemoryBytes
+	}
+	return 0
+}
+
+func (x *Usage) GetOutboundRequests() uint32 {
+	if x != nil {
+		return x.OutboundRequests
+	}
+	return 0
+}
+
+func (x *Usage) GetOutboundTxBytes() uint64 {
+	if x != nil {
+		return x.OutboundTxBytes
+	}
+	return 0
+}
+
+func (x *Usage) GetOutboundRxBytes() uint64 {
+	if x != nil {
+		return x.OutboundRxBytes
+	}
+	return 0
+}
+
+func (x *Usage) GetLogLines() uint32 {
+	if x != nil {
+		return x.LogLines
+	}
+	return 0
+}
+
+type PutArtifactRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Msg:
+	//
+	//	*PutArtifactRequest_Artifact
+	//	*PutArtifactRequest_Chunk
+	Msg           isPutArtifactRequest_Msg `protobuf_oneof:"msg"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PutArtifactRequest) Reset() {
+	*x = PutArtifactRequest{}
+	mi := &file_kild_function_v1_function_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PutArtifactRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PutArtifactRequest) ProtoMessage() {}
+
+func (x *PutArtifactRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_function_v1_function_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PutArtifactRequest.ProtoReflect.Descriptor instead.
+func (*PutArtifactRequest) Descriptor() ([]byte, []int) {
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *PutArtifactRequest) GetMsg() isPutArtifactRequest_Msg {
+	if x != nil {
+		return x.Msg
+	}
+	return nil
+}
+
+func (x *PutArtifactRequest) GetArtifact() *Artifact {
+	if x != nil {
+		if x, ok := x.Msg.(*PutArtifactRequest_Artifact); ok {
+			return x.Artifact
+		}
+	}
+	return nil
+}
+
+func (x *PutArtifactRequest) GetChunk() []byte {
+	if x != nil {
+		if x, ok := x.Msg.(*PutArtifactRequest_Chunk); ok {
+			return x.Chunk
+		}
+	}
+	return nil
+}
+
+type isPutArtifactRequest_Msg interface {
+	isPutArtifactRequest_Msg()
+}
+
+type PutArtifactRequest_Artifact struct {
+	Artifact *Artifact `protobuf:"bytes,1,opt,name=artifact,proto3,oneof"` // first message
+}
+
+type PutArtifactRequest_Chunk struct {
+	Chunk []byte `protobuf:"bytes,2,opt,name=chunk,proto3,oneof"`
+}
+
+func (*PutArtifactRequest_Artifact) isPutArtifactRequest_Msg() {}
+
+func (*PutArtifactRequest_Chunk) isPutArtifactRequest_Msg() {}
+
+type PutArtifactResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PutArtifactResponse) Reset() {
+	*x = PutArtifactResponse{}
+	mi := &file_kild_function_v1_function_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PutArtifactResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PutArtifactResponse) ProtoMessage() {}
+
+func (x *PutArtifactResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_function_v1_function_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PutArtifactResponse.ProtoReflect.Descriptor instead.
+func (*PutArtifactResponse) Descriptor() ([]byte, []int) {
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{22}
+}
+
+type GetStreamEndpointRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetStreamEndpointRequest) Reset() {
+	*x = GetStreamEndpointRequest{}
+	mi := &file_kild_function_v1_function_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetStreamEndpointRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetStreamEndpointRequest) ProtoMessage() {}
+
+func (x *GetStreamEndpointRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_function_v1_function_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetStreamEndpointRequest.ProtoReflect.Descriptor instead.
+func (*GetStreamEndpointRequest) Descriptor() ([]byte, []int) {
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{23}
+}
+
+type GetStreamEndpointResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Endpoint      *StreamEndpoint        `protobuf:"bytes,1,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetStreamEndpointResponse) Reset() {
+	*x = GetStreamEndpointResponse{}
+	mi := &file_kild_function_v1_function_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetStreamEndpointResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetStreamEndpointResponse) ProtoMessage() {}
+
+func (x *GetStreamEndpointResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_function_v1_function_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetStreamEndpointResponse.ProtoReflect.Descriptor instead.
+func (*GetStreamEndpointResponse) Descriptor() ([]byte, []int) {
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *GetStreamEndpointResponse) GetEndpoint() *StreamEndpoint {
+	if x != nil {
+		return x.Endpoint
+	}
+	return nil
+}
+
+// StreamEndpoint is an HTTP server (HTTP/2 without TLS) that runs functions.
+// A request is the function's own request plus these headers, which only a
+// holder of key can sign (all x-kild-fn-* headers are removed before the
+// function sees the request):
+//
+//	x-kild-fn-id          the function id
+//	x-kild-fn-invocation  the invocation id: refused once a call with it has run; one
+//	                      answered "busy" or "not_found" may be sent again
+//	x-kild-fn-trigger     http, schedule or queue
+//	x-kild-fn-timeout     milliseconds the call may take
+//	x-kild-fn-time        when it was signed, Unix milliseconds
+//	x-kild-fn-signature   hex HMAC-SHA256 with key over the lines "v1", id,
+//	                      invocation, trigger, timeout, time, method, path with
+//	                      query, traceparent; joined by "\n"
+//
+// A request older or newer than max_age_ms is refused. The function's answer
+// comes back as it is produced; the trailer x-kild-fn-result ends it: base64
+// of an InvokeResponse without headers and body. An answer the runner gives in
+// the function's place carries x-kild-fn-error with one word: "unauthorized",
+// "not_found", "busy", "timeout" or "failed".
+type StreamEndpoint struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Network       string                 `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"` // "unix" or "tcp"
+	Address       string                 `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"` // a socket path, or host:port on loopback
+	Key           []byte                 `protobuf:"bytes,3,opt,name=key,proto3" json:"key,omitempty"`         // travels only over the component socket; a restarted runner has another
+	MaxAgeMs      uint32                 `protobuf:"varint,4,opt,name=max_age_ms,json=maxAgeMs,proto3" json:"max_age_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StreamEndpoint) Reset() {
+	*x = StreamEndpoint{}
+	mi := &file_kild_function_v1_function_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StreamEndpoint) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StreamEndpoint) ProtoMessage() {}
+
+func (x *StreamEndpoint) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_function_v1_function_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StreamEndpoint.ProtoReflect.Descriptor instead.
+func (*StreamEndpoint) Descriptor() ([]byte, []int) {
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *StreamEndpoint) GetNetwork() string {
+	if x != nil {
+		return x.Network
+	}
+	return ""
+}
+
+func (x *StreamEndpoint) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *StreamEndpoint) GetKey() []byte {
+	if x != nil {
+		return x.Key
+	}
+	return nil
+}
+
+func (x *StreamEndpoint) GetMaxAgeMs() uint32 {
+	if x != nil {
+		return x.MaxAgeMs
+	}
+	return 0
+}
+
 type RemoveRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	FunctionId    string                 `protobuf:"bytes,1,opt,name=function_id,json=functionId,proto3" json:"function_id,omitempty"`
@@ -1484,7 +2077,7 @@ type RemoveRequest struct {
 
 func (x *RemoveRequest) Reset() {
 	*x = RemoveRequest{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[18]
+	mi := &file_kild_function_v1_function_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1496,7 +2089,7 @@ func (x *RemoveRequest) String() string {
 func (*RemoveRequest) ProtoMessage() {}
 
 func (x *RemoveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[18]
+	mi := &file_kild_function_v1_function_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1509,7 +2102,7 @@ func (x *RemoveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveRequest.ProtoReflect.Descriptor instead.
 func (*RemoveRequest) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{18}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *RemoveRequest) GetFunctionId() string {
@@ -1527,7 +2120,7 @@ type RemoveResponse struct {
 
 func (x *RemoveResponse) Reset() {
 	*x = RemoveResponse{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[19]
+	mi := &file_kild_function_v1_function_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1539,7 +2132,7 @@ func (x *RemoveResponse) String() string {
 func (*RemoveResponse) ProtoMessage() {}
 
 func (x *RemoveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[19]
+	mi := &file_kild_function_v1_function_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1552,7 +2145,7 @@ func (x *RemoveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveResponse.ProtoReflect.Descriptor instead.
 func (*RemoveResponse) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{19}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{27}
 }
 
 type ListRequest struct {
@@ -1563,7 +2156,7 @@ type ListRequest struct {
 
 func (x *ListRequest) Reset() {
 	*x = ListRequest{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[20]
+	mi := &file_kild_function_v1_function_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1575,7 +2168,7 @@ func (x *ListRequest) String() string {
 func (*ListRequest) ProtoMessage() {}
 
 func (x *ListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[20]
+	mi := &file_kild_function_v1_function_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1588,7 +2181,7 @@ func (x *ListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRequest.ProtoReflect.Descriptor instead.
 func (*ListRequest) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{20}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{28}
 }
 
 type ListResponse struct {
@@ -1600,7 +2193,7 @@ type ListResponse struct {
 
 func (x *ListResponse) Reset() {
 	*x = ListResponse{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[21]
+	mi := &file_kild_function_v1_function_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1612,7 +2205,7 @@ func (x *ListResponse) String() string {
 func (*ListResponse) ProtoMessage() {}
 
 func (x *ListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[21]
+	mi := &file_kild_function_v1_function_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1625,7 +2218,7 @@ func (x *ListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListResponse.ProtoReflect.Descriptor instead.
 func (*ListResponse) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{21}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ListResponse) GetDeployments() []*Deployment {
@@ -1636,17 +2229,21 @@ func (x *ListResponse) GetDeployments() []*Deployment {
 }
 
 type LogsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	FunctionId    string                 `protobuf:"bytes,1,opt,name=function_id,json=functionId,proto3" json:"function_id,omitempty"`
-	AfterSeq      uint64                 `protobuf:"varint,2,opt,name=after_seq,json=afterSeq,proto3" json:"after_seq,omitempty"`
-	Limit         uint32                 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"` // 0: the runner's default
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	FunctionId string                 `protobuf:"bytes,1,opt,name=function_id,json=functionId,proto3" json:"function_id,omitempty"`
+	AfterSeq   uint64                 `protobuf:"varint,2,opt,name=after_seq,json=afterSeq,proto3" json:"after_seq,omitempty"`
+	Limit      uint32                 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"` // 0: the runner's default
+	// Only what this call printed (capabilities.http_stream: a streamed answer
+	// carries no logs, only Usage.log_lines). The runner waits a moment for
+	// lines still on their way. next_seq is then 0.
+	InvocationId  string `protobuf:"bytes,4,opt,name=invocation_id,json=invocationId,proto3" json:"invocation_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *LogsRequest) Reset() {
 	*x = LogsRequest{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[22]
+	mi := &file_kild_function_v1_function_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1658,7 +2255,7 @@ func (x *LogsRequest) String() string {
 func (*LogsRequest) ProtoMessage() {}
 
 func (x *LogsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[22]
+	mi := &file_kild_function_v1_function_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1671,7 +2268,7 @@ func (x *LogsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogsRequest.ProtoReflect.Descriptor instead.
 func (*LogsRequest) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{22}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *LogsRequest) GetFunctionId() string {
@@ -1695,6 +2292,13 @@ func (x *LogsRequest) GetLimit() uint32 {
 	return 0
 }
 
+func (x *LogsRequest) GetInvocationId() string {
+	if x != nil {
+		return x.InvocationId
+	}
+	return ""
+}
+
 type LogsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Lines         []*LogLine             `protobuf:"bytes,1,rep,name=lines,proto3" json:"lines,omitempty"`
@@ -1705,7 +2309,7 @@ type LogsResponse struct {
 
 func (x *LogsResponse) Reset() {
 	*x = LogsResponse{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[23]
+	mi := &file_kild_function_v1_function_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1717,7 +2321,7 @@ func (x *LogsResponse) String() string {
 func (*LogsResponse) ProtoMessage() {}
 
 func (x *LogsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[23]
+	mi := &file_kild_function_v1_function_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1730,7 +2334,7 @@ func (x *LogsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogsResponse.ProtoReflect.Descriptor instead.
 func (*LogsResponse) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{23}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *LogsResponse) GetLines() []*LogLine {
@@ -1759,7 +2363,7 @@ type SocketOpen struct {
 
 func (x *SocketOpen) Reset() {
 	*x = SocketOpen{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[24]
+	mi := &file_kild_function_v1_function_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1771,7 +2375,7 @@ func (x *SocketOpen) String() string {
 func (*SocketOpen) ProtoMessage() {}
 
 func (x *SocketOpen) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[24]
+	mi := &file_kild_function_v1_function_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1784,7 +2388,7 @@ func (x *SocketOpen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SocketOpen.ProtoReflect.Descriptor instead.
 func (*SocketOpen) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{24}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *SocketOpen) GetInvoke() *InvokeRequest {
@@ -1825,7 +2429,7 @@ type SocketFrame struct {
 
 func (x *SocketFrame) Reset() {
 	*x = SocketFrame{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[25]
+	mi := &file_kild_function_v1_function_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1837,7 +2441,7 @@ func (x *SocketFrame) String() string {
 func (*SocketFrame) ProtoMessage() {}
 
 func (x *SocketFrame) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[25]
+	mi := &file_kild_function_v1_function_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1850,7 +2454,7 @@ func (x *SocketFrame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SocketFrame.ProtoReflect.Descriptor instead.
 func (*SocketFrame) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{25}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *SocketFrame) GetBinary() bool {
@@ -1879,7 +2483,7 @@ type SocketClose struct {
 
 func (x *SocketClose) Reset() {
 	*x = SocketClose{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[26]
+	mi := &file_kild_function_v1_function_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1891,7 +2495,7 @@ func (x *SocketClose) String() string {
 func (*SocketClose) ProtoMessage() {}
 
 func (x *SocketClose) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[26]
+	mi := &file_kild_function_v1_function_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1904,7 +2508,7 @@ func (x *SocketClose) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SocketClose.ProtoReflect.Descriptor instead.
 func (*SocketClose) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{26}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *SocketClose) GetCode() uint32 {
@@ -1935,7 +2539,7 @@ type SocketRequest struct {
 
 func (x *SocketRequest) Reset() {
 	*x = SocketRequest{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[27]
+	mi := &file_kild_function_v1_function_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1947,7 +2551,7 @@ func (x *SocketRequest) String() string {
 func (*SocketRequest) ProtoMessage() {}
 
 func (x *SocketRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[27]
+	mi := &file_kild_function_v1_function_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1960,7 +2564,7 @@ func (x *SocketRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SocketRequest.ProtoReflect.Descriptor instead.
 func (*SocketRequest) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{27}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *SocketRequest) GetMsg() isSocketRequest_Msg {
@@ -2029,7 +2633,7 @@ type SocketAccepted struct {
 
 func (x *SocketAccepted) Reset() {
 	*x = SocketAccepted{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[28]
+	mi := &file_kild_function_v1_function_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2041,7 +2645,7 @@ func (x *SocketAccepted) String() string {
 func (*SocketAccepted) ProtoMessage() {}
 
 func (x *SocketAccepted) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[28]
+	mi := &file_kild_function_v1_function_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2054,7 +2658,7 @@ func (x *SocketAccepted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SocketAccepted.ProtoReflect.Descriptor instead.
 func (*SocketAccepted) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{28}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *SocketAccepted) GetProtocol() string {
@@ -2086,7 +2690,7 @@ type SocketResponse struct {
 
 func (x *SocketResponse) Reset() {
 	*x = SocketResponse{}
-	mi := &file_kild_function_v1_function_proto_msgTypes[29]
+	mi := &file_kild_function_v1_function_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2098,7 +2702,7 @@ func (x *SocketResponse) String() string {
 func (*SocketResponse) ProtoMessage() {}
 
 func (x *SocketResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_function_v1_function_proto_msgTypes[29]
+	mi := &file_kild_function_v1_function_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2111,7 +2715,7 @@ func (x *SocketResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SocketResponse.ProtoReflect.Descriptor instead.
 func (*SocketResponse) Descriptor() ([]byte, []int) {
-	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{29}
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *SocketResponse) GetMsg() isSocketResponse_Msg {
@@ -2191,7 +2795,7 @@ var File_kild_function_v1_function_proto protoreflect.FileDescriptor
 
 const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\n" +
-	"\x1fkild/function/v1/function.proto\x12\x10kild.function.v1\x1a!kild/component/v1/component.proto\"\x8c\x04\n" +
+	"\x1fkild/function/v1/function.proto\x12\x10kild.function.v1\x1a!kild/component/v1/component.proto\"\x90\x05\n" +
 	"\fCapabilities\x12*\n" +
 	"\x04tier\x18\x01 \x01(\x0e2\x16.kild.function.v1.TierR\x04tier\x12\x1a\n" +
 	"\bruntimes\x18\x02 \x03(\tR\bruntimes\x125\n" +
@@ -2207,7 +2811,14 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\tavailable\x18\v \x01(\bR\tavailable\x12-\n" +
 	"\x12unavailable_reason\x18\f \x01(\tR\x11unavailableReason\x12\x18\n" +
 	"\apresets\x18\r \x03(\tR\apresets\x12\x1c\n" +
-	"\twebsocket\x18\x0e \x01(\bR\twebsocket\"\x18\n" +
+	"\twebsocket\x18\x0e \x01(\bR\twebsocket\x12\x1e\n" +
+	"\n" +
+	"interfaces\x18\x0f \x03(\tR\n" +
+	"interfaces\x12\x1c\n" +
+	"\tartifacts\x18\x10 \x01(\bR\tartifacts\x12\x1f\n" +
+	"\vhttp_stream\x18\x11 \x01(\bR\n" +
+	"httpStream\x12#\n" +
+	"\regress_policy\x18\x12 \x01(\bR\fegressPolicy\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"]\n" +
 	"\x17GetCapabilitiesResponse\x12B\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1e.kild.function.v1.CapabilitiesR\fcapabilities\"4\n" +
@@ -2218,12 +2829,24 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\x03net\x18\x01 \x03(\tR\x03net\x12\x10\n" +
 	"\x03env\x18\x02 \x03(\tR\x03env\x12\x12\n" +
 	"\x04read\x18\x03 \x03(\tR\x04read\x12\x14\n" +
-	"\x05write\x18\x04 \x03(\tR\x05write\"l\n" +
+	"\x05write\x18\x04 \x03(\tR\x05write\"g\n" +
+	"\bArtifact\x12\x16\n" +
+	"\x06digest\x18\x01 \x01(\tR\x06digest\x12\x12\n" +
+	"\x04size\x18\x02 \x01(\x04R\x04size\x12\x1d\n" +
+	"\n" +
+	"media_type\x18\x03 \x01(\tR\tmediaType\x12\x10\n" +
+	"\x03ref\x18\x04 \x01(\tR\x03ref\"\x84\x01\n" +
+	"\x06Egress\x12\x1c\n" +
+	"\tallowlist\x18\x01 \x01(\bR\tallowlist\x12\x1f\n" +
+	"\vallow_cidrs\x18\x02 \x03(\tR\n" +
+	"allowCidrs\x12#\n" +
+	"\rallow_domains\x18\x03 \x03(\tR\fallowDomains\x12\x16\n" +
+	"\x06device\x18\x04 \x01(\tR\x06device\"l\n" +
 	"\x06Limits\x12\x1d\n" +
 	"\n" +
 	"timeout_ms\x18\x01 \x01(\rR\ttimeoutMs\x12!\n" +
 	"\fmemory_bytes\x18\x02 \x01(\x04R\vmemoryBytes\x12 \n" +
-	"\vconcurrency\x18\x03 \x01(\rR\vconcurrency\"\xfe\x04\n" +
+	"\vconcurrency\x18\x03 \x01(\rR\vconcurrency\"\xe8\x05\n" +
 	"\bManifest\x12\x1f\n" +
 	"\vfunction_id\x18\x01 \x01(\tR\n" +
 	"functionId\x12\x1d\n" +
@@ -2243,7 +2866,9 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\fegress_allow\x18\r \x03(\tR\vegressAllow\x12-\n" +
 	"\x12compatibility_date\x18\x0e \x01(\tR\x11compatibilityDate\x12\x18\n" +
 	"\aversion\x18\x0f \x01(\tR\aversion\x12#\n" +
-	"\rtrigger_token\x18\x10 \x01(\tR\ftriggerToken\x1a6\n" +
+	"\rtrigger_token\x18\x10 \x01(\tR\ftriggerToken\x126\n" +
+	"\bartifact\x18\x11 \x01(\v2\x1a.kild.function.v1.ArtifactR\bartifact\x120\n" +
+	"\x06egress\x18\x12 \x01(\v2\x18.kild.function.v1.EgressR\x06egress\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf0\x01\n" +
@@ -2255,7 +2880,7 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\x03env\x18\x05 \x03(\v2&.kild.function.v1.ProcessPlan.EnvEntryR\x03env\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb7\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xdc\x01\n" +
 	"\n" +
 	"Deployment\x12\x1f\n" +
 	"\vfunction_id\x18\x01 \x01(\tR\n" +
@@ -2264,18 +2889,20 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\x05state\x18\x03 \x01(\tR\x05state\x12\x18\n" +
 	"\amessage\x18\x04 \x01(\tR\amessage\x12$\n" +
 	"\x0edeployed_at_ms\x18\x05 \x01(\x03R\fdeployedAtMs\x12\x18\n" +
-	"\aruntime\x18\x06 \x01(\tR\aruntime\"I\n" +
+	"\aruntime\x18\x06 \x01(\tR\aruntime\x12#\n" +
+	"\regress_device\x18\a \x01(\tR\fegressDevice\"I\n" +
 	"\x0fValidateRequest\x126\n" +
 	"\bmanifest\x18\x01 \x01(\v2\x1a.kild.function.v1.ManifestR\bmanifest\"T\n" +
 	"\x10ValidateResponse\x12@\n" +
 	"\vdiagnostics\x18\x01 \x01(\v2\x1e.kild.component.v1.DiagnosticsR\vdiagnostics\"G\n" +
 	"\rDeployRequest\x126\n" +
-	"\bmanifest\x18\x01 \x01(\v2\x1a.kild.function.v1.ManifestR\bmanifest\"\x81\x01\n" +
+	"\bmanifest\x18\x01 \x01(\v2\x1a.kild.function.v1.ManifestR\bmanifest\"\xac\x01\n" +
 	"\x0eDeployResponse\x12<\n" +
 	"\n" +
 	"deployment\x18\x01 \x01(\v2\x1c.kild.function.v1.DeploymentR\n" +
 	"deployment\x121\n" +
-	"\x04plan\x18\x02 \x01(\v2\x1d.kild.function.v1.ProcessPlanR\x04plan\"2\n" +
+	"\x04plan\x18\x02 \x01(\v2\x1d.kild.function.v1.ProcessPlanR\x04plan\x12)\n" +
+	"\x10missing_artifact\x18\x03 \x01(\bR\x0fmissingArtifact\"2\n" +
 	"\x06Header\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\"\x97\x01\n" +
@@ -2307,7 +2934,7 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\n" +
 	"AttrsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd6\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x85\x02\n" +
 	"\x0eInvokeResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\rR\x06status\x122\n" +
 	"\aheaders\x18\x02 \x03(\v2\x18.kild.function.v1.HeaderR\aheaders\x12\x12\n" +
@@ -2315,19 +2942,41 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\vduration_ms\x18\x04 \x01(\rR\n" +
 	"durationMs\x12-\n" +
 	"\x04logs\x18\x05 \x03(\v2\x19.kild.function.v1.LogLineR\x04logs\x12\x14\n" +
-	"\x05error\x18\x06 \x01(\tR\x05error\"0\n" +
+	"\x05error\x18\x06 \x01(\tR\x05error\x12-\n" +
+	"\x05usage\x18\a \x01(\v2\x17.kild.function.v1.UsageR\x05usage\"\xd5\x01\n" +
+	"\x05Usage\x12*\n" +
+	"\x11peak_memory_bytes\x18\x01 \x01(\x04R\x0fpeakMemoryBytes\x12+\n" +
+	"\x11outbound_requests\x18\x02 \x01(\rR\x10outboundRequests\x12*\n" +
+	"\x11outbound_tx_bytes\x18\x03 \x01(\x04R\x0foutboundTxBytes\x12*\n" +
+	"\x11outbound_rx_bytes\x18\x04 \x01(\x04R\x0foutboundRxBytes\x12\x1b\n" +
+	"\tlog_lines\x18\x05 \x01(\rR\blogLines\"m\n" +
+	"\x12PutArtifactRequest\x128\n" +
+	"\bartifact\x18\x01 \x01(\v2\x1a.kild.function.v1.ArtifactH\x00R\bartifact\x12\x16\n" +
+	"\x05chunk\x18\x02 \x01(\fH\x00R\x05chunkB\x05\n" +
+	"\x03msg\"\x15\n" +
+	"\x13PutArtifactResponse\"\x1a\n" +
+	"\x18GetStreamEndpointRequest\"Y\n" +
+	"\x19GetStreamEndpointResponse\x12<\n" +
+	"\bendpoint\x18\x01 \x01(\v2 .kild.function.v1.StreamEndpointR\bendpoint\"t\n" +
+	"\x0eStreamEndpoint\x12\x18\n" +
+	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x18\n" +
+	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x10\n" +
+	"\x03key\x18\x03 \x01(\fR\x03key\x12\x1c\n" +
+	"\n" +
+	"max_age_ms\x18\x04 \x01(\rR\bmaxAgeMs\"0\n" +
 	"\rRemoveRequest\x12\x1f\n" +
 	"\vfunction_id\x18\x01 \x01(\tR\n" +
 	"functionId\"\x10\n" +
 	"\x0eRemoveResponse\"\r\n" +
 	"\vListRequest\"N\n" +
 	"\fListResponse\x12>\n" +
-	"\vdeployments\x18\x01 \x03(\v2\x1c.kild.function.v1.DeploymentR\vdeployments\"a\n" +
+	"\vdeployments\x18\x01 \x03(\v2\x1c.kild.function.v1.DeploymentR\vdeployments\"\x86\x01\n" +
 	"\vLogsRequest\x12\x1f\n" +
 	"\vfunction_id\x18\x01 \x01(\tR\n" +
 	"functionId\x12\x1b\n" +
 	"\tafter_seq\x18\x02 \x01(\x04R\bafterSeq\x12\x14\n" +
-	"\x05limit\x18\x03 \x01(\rR\x05limit\"Z\n" +
+	"\x05limit\x18\x03 \x01(\rR\x05limit\x12#\n" +
+	"\rinvocation_id\x18\x04 \x01(\tR\finvocationId\"Z\n" +
 	"\fLogsResponse\x12/\n" +
 	"\x05lines\x18\x01 \x03(\v2\x19.kild.function.v1.LogLineR\x05lines\x12\x19\n" +
 	"\bnext_seq\x18\x02 \x01(\x04R\anextSeq\"\xb5\x01\n" +
@@ -2365,7 +3014,7 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\x13TRIGGER_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fTRIGGER_HTTP\x10\x01\x12\x14\n" +
 	"\x10TRIGGER_SCHEDULE\x10\x02\x12\x11\n" +
-	"\rTRIGGER_QUEUE\x10\x032\x92\x05\n" +
+	"\rTRIGGER_QUEUE\x10\x032\xde\x06\n" +
 	"\x0fFunctionService\x12f\n" +
 	"\x0fGetCapabilities\x12(.kild.function.v1.GetCapabilitiesRequest\x1a).kild.function.v1.GetCapabilitiesResponse\x12Q\n" +
 	"\bValidate\x12!.kild.function.v1.ValidateRequest\x1a\".kild.function.v1.ValidateResponse\x12K\n" +
@@ -2374,7 +3023,9 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\x06Remove\x12\x1f.kild.function.v1.RemoveRequest\x1a .kild.function.v1.RemoveResponse\x12E\n" +
 	"\x04List\x12\x1d.kild.function.v1.ListRequest\x1a\x1e.kild.function.v1.ListResponse\x12E\n" +
 	"\x04Logs\x12\x1d.kild.function.v1.LogsRequest\x1a\x1e.kild.function.v1.LogsResponse\x12O\n" +
-	"\x06Socket\x12\x1f.kild.function.v1.SocketRequest\x1a .kild.function.v1.SocketResponse(\x010\x01B;Z9github.com/lu2000luk/kild/gen/kild/function/v1;functionv1b\x06proto3"
+	"\x06Socket\x12\x1f.kild.function.v1.SocketRequest\x1a .kild.function.v1.SocketResponse(\x010\x01\x12\\\n" +
+	"\vPutArtifact\x12$.kild.function.v1.PutArtifactRequest\x1a%.kild.function.v1.PutArtifactResponse(\x01\x12l\n" +
+	"\x11GetStreamEndpoint\x12*.kild.function.v1.GetStreamEndpointRequest\x1a+.kild.function.v1.GetStreamEndpointResponseB;Z9github.com/lu2000luk/kild/gen/kild/function/v1;functionv1b\x06proto3"
 
 var (
 	file_kild_function_v1_function_proto_rawDescOnce sync.Once
@@ -2389,97 +3040,114 @@ func file_kild_function_v1_function_proto_rawDescGZIP() []byte {
 }
 
 var file_kild_function_v1_function_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_kild_function_v1_function_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
+var file_kild_function_v1_function_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_kild_function_v1_function_proto_goTypes = []any{
-	(Tier)(0),                       // 0: kild.function.v1.Tier
-	(Trigger)(0),                    // 1: kild.function.v1.Trigger
-	(*Capabilities)(nil),            // 2: kild.function.v1.Capabilities
-	(*GetCapabilitiesRequest)(nil),  // 3: kild.function.v1.GetCapabilitiesRequest
-	(*GetCapabilitiesResponse)(nil), // 4: kild.function.v1.GetCapabilitiesResponse
-	(*File)(nil),                    // 5: kild.function.v1.File
-	(*Permissions)(nil),             // 6: kild.function.v1.Permissions
-	(*Limits)(nil),                  // 7: kild.function.v1.Limits
-	(*Manifest)(nil),                // 8: kild.function.v1.Manifest
-	(*ProcessPlan)(nil),             // 9: kild.function.v1.ProcessPlan
-	(*Deployment)(nil),              // 10: kild.function.v1.Deployment
-	(*ValidateRequest)(nil),         // 11: kild.function.v1.ValidateRequest
-	(*ValidateResponse)(nil),        // 12: kild.function.v1.ValidateResponse
-	(*DeployRequest)(nil),           // 13: kild.function.v1.DeployRequest
-	(*DeployResponse)(nil),          // 14: kild.function.v1.DeployResponse
-	(*Header)(nil),                  // 15: kild.function.v1.Header
-	(*HttpRequest)(nil),             // 16: kild.function.v1.HttpRequest
-	(*InvokeRequest)(nil),           // 17: kild.function.v1.InvokeRequest
-	(*LogLine)(nil),                 // 18: kild.function.v1.LogLine
-	(*InvokeResponse)(nil),          // 19: kild.function.v1.InvokeResponse
-	(*RemoveRequest)(nil),           // 20: kild.function.v1.RemoveRequest
-	(*RemoveResponse)(nil),          // 21: kild.function.v1.RemoveResponse
-	(*ListRequest)(nil),             // 22: kild.function.v1.ListRequest
-	(*ListResponse)(nil),            // 23: kild.function.v1.ListResponse
-	(*LogsRequest)(nil),             // 24: kild.function.v1.LogsRequest
-	(*LogsResponse)(nil),            // 25: kild.function.v1.LogsResponse
-	(*SocketOpen)(nil),              // 26: kild.function.v1.SocketOpen
-	(*SocketFrame)(nil),             // 27: kild.function.v1.SocketFrame
-	(*SocketClose)(nil),             // 28: kild.function.v1.SocketClose
-	(*SocketRequest)(nil),           // 29: kild.function.v1.SocketRequest
-	(*SocketAccepted)(nil),          // 30: kild.function.v1.SocketAccepted
-	(*SocketResponse)(nil),          // 31: kild.function.v1.SocketResponse
-	nil,                             // 32: kild.function.v1.Manifest.EnvEntry
-	nil,                             // 33: kild.function.v1.ProcessPlan.EnvEntry
-	nil,                             // 34: kild.function.v1.LogLine.AttrsEntry
-	(*v1.Diagnostics)(nil),          // 35: kild.component.v1.Diagnostics
+	(Tier)(0),                         // 0: kild.function.v1.Tier
+	(Trigger)(0),                      // 1: kild.function.v1.Trigger
+	(*Capabilities)(nil),              // 2: kild.function.v1.Capabilities
+	(*GetCapabilitiesRequest)(nil),    // 3: kild.function.v1.GetCapabilitiesRequest
+	(*GetCapabilitiesResponse)(nil),   // 4: kild.function.v1.GetCapabilitiesResponse
+	(*File)(nil),                      // 5: kild.function.v1.File
+	(*Permissions)(nil),               // 6: kild.function.v1.Permissions
+	(*Artifact)(nil),                  // 7: kild.function.v1.Artifact
+	(*Egress)(nil),                    // 8: kild.function.v1.Egress
+	(*Limits)(nil),                    // 9: kild.function.v1.Limits
+	(*Manifest)(nil),                  // 10: kild.function.v1.Manifest
+	(*ProcessPlan)(nil),               // 11: kild.function.v1.ProcessPlan
+	(*Deployment)(nil),                // 12: kild.function.v1.Deployment
+	(*ValidateRequest)(nil),           // 13: kild.function.v1.ValidateRequest
+	(*ValidateResponse)(nil),          // 14: kild.function.v1.ValidateResponse
+	(*DeployRequest)(nil),             // 15: kild.function.v1.DeployRequest
+	(*DeployResponse)(nil),            // 16: kild.function.v1.DeployResponse
+	(*Header)(nil),                    // 17: kild.function.v1.Header
+	(*HttpRequest)(nil),               // 18: kild.function.v1.HttpRequest
+	(*InvokeRequest)(nil),             // 19: kild.function.v1.InvokeRequest
+	(*LogLine)(nil),                   // 20: kild.function.v1.LogLine
+	(*InvokeResponse)(nil),            // 21: kild.function.v1.InvokeResponse
+	(*Usage)(nil),                     // 22: kild.function.v1.Usage
+	(*PutArtifactRequest)(nil),        // 23: kild.function.v1.PutArtifactRequest
+	(*PutArtifactResponse)(nil),       // 24: kild.function.v1.PutArtifactResponse
+	(*GetStreamEndpointRequest)(nil),  // 25: kild.function.v1.GetStreamEndpointRequest
+	(*GetStreamEndpointResponse)(nil), // 26: kild.function.v1.GetStreamEndpointResponse
+	(*StreamEndpoint)(nil),            // 27: kild.function.v1.StreamEndpoint
+	(*RemoveRequest)(nil),             // 28: kild.function.v1.RemoveRequest
+	(*RemoveResponse)(nil),            // 29: kild.function.v1.RemoveResponse
+	(*ListRequest)(nil),               // 30: kild.function.v1.ListRequest
+	(*ListResponse)(nil),              // 31: kild.function.v1.ListResponse
+	(*LogsRequest)(nil),               // 32: kild.function.v1.LogsRequest
+	(*LogsResponse)(nil),              // 33: kild.function.v1.LogsResponse
+	(*SocketOpen)(nil),                // 34: kild.function.v1.SocketOpen
+	(*SocketFrame)(nil),               // 35: kild.function.v1.SocketFrame
+	(*SocketClose)(nil),               // 36: kild.function.v1.SocketClose
+	(*SocketRequest)(nil),             // 37: kild.function.v1.SocketRequest
+	(*SocketAccepted)(nil),            // 38: kild.function.v1.SocketAccepted
+	(*SocketResponse)(nil),            // 39: kild.function.v1.SocketResponse
+	nil,                               // 40: kild.function.v1.Manifest.EnvEntry
+	nil,                               // 41: kild.function.v1.ProcessPlan.EnvEntry
+	nil,                               // 42: kild.function.v1.LogLine.AttrsEntry
+	(*v1.Diagnostics)(nil),            // 43: kild.component.v1.Diagnostics
 }
 var file_kild_function_v1_function_proto_depIdxs = []int32{
 	0,  // 0: kild.function.v1.Capabilities.tier:type_name -> kild.function.v1.Tier
 	1,  // 1: kild.function.v1.Capabilities.triggers:type_name -> kild.function.v1.Trigger
 	2,  // 2: kild.function.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.function.v1.Capabilities
 	5,  // 3: kild.function.v1.Manifest.files:type_name -> kild.function.v1.File
-	32, // 4: kild.function.v1.Manifest.env:type_name -> kild.function.v1.Manifest.EnvEntry
-	7,  // 5: kild.function.v1.Manifest.limits:type_name -> kild.function.v1.Limits
+	40, // 4: kild.function.v1.Manifest.env:type_name -> kild.function.v1.Manifest.EnvEntry
+	9,  // 5: kild.function.v1.Manifest.limits:type_name -> kild.function.v1.Limits
 	6,  // 6: kild.function.v1.Manifest.permissions:type_name -> kild.function.v1.Permissions
-	33, // 7: kild.function.v1.ProcessPlan.env:type_name -> kild.function.v1.ProcessPlan.EnvEntry
-	8,  // 8: kild.function.v1.ValidateRequest.manifest:type_name -> kild.function.v1.Manifest
-	35, // 9: kild.function.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
-	8,  // 10: kild.function.v1.DeployRequest.manifest:type_name -> kild.function.v1.Manifest
-	10, // 11: kild.function.v1.DeployResponse.deployment:type_name -> kild.function.v1.Deployment
-	9,  // 12: kild.function.v1.DeployResponse.plan:type_name -> kild.function.v1.ProcessPlan
-	15, // 13: kild.function.v1.HttpRequest.headers:type_name -> kild.function.v1.Header
-	1,  // 14: kild.function.v1.InvokeRequest.trigger:type_name -> kild.function.v1.Trigger
-	16, // 15: kild.function.v1.InvokeRequest.request:type_name -> kild.function.v1.HttpRequest
-	34, // 16: kild.function.v1.LogLine.attrs:type_name -> kild.function.v1.LogLine.AttrsEntry
-	15, // 17: kild.function.v1.InvokeResponse.headers:type_name -> kild.function.v1.Header
-	18, // 18: kild.function.v1.InvokeResponse.logs:type_name -> kild.function.v1.LogLine
-	10, // 19: kild.function.v1.ListResponse.deployments:type_name -> kild.function.v1.Deployment
-	18, // 20: kild.function.v1.LogsResponse.lines:type_name -> kild.function.v1.LogLine
-	17, // 21: kild.function.v1.SocketOpen.invoke:type_name -> kild.function.v1.InvokeRequest
-	26, // 22: kild.function.v1.SocketRequest.open:type_name -> kild.function.v1.SocketOpen
-	27, // 23: kild.function.v1.SocketRequest.frame:type_name -> kild.function.v1.SocketFrame
-	28, // 24: kild.function.v1.SocketRequest.close:type_name -> kild.function.v1.SocketClose
-	15, // 25: kild.function.v1.SocketAccepted.headers:type_name -> kild.function.v1.Header
-	30, // 26: kild.function.v1.SocketResponse.accepted:type_name -> kild.function.v1.SocketAccepted
-	19, // 27: kild.function.v1.SocketResponse.refused:type_name -> kild.function.v1.InvokeResponse
-	27, // 28: kild.function.v1.SocketResponse.frame:type_name -> kild.function.v1.SocketFrame
-	28, // 29: kild.function.v1.SocketResponse.close:type_name -> kild.function.v1.SocketClose
-	3,  // 30: kild.function.v1.FunctionService.GetCapabilities:input_type -> kild.function.v1.GetCapabilitiesRequest
-	11, // 31: kild.function.v1.FunctionService.Validate:input_type -> kild.function.v1.ValidateRequest
-	13, // 32: kild.function.v1.FunctionService.Deploy:input_type -> kild.function.v1.DeployRequest
-	17, // 33: kild.function.v1.FunctionService.Invoke:input_type -> kild.function.v1.InvokeRequest
-	20, // 34: kild.function.v1.FunctionService.Remove:input_type -> kild.function.v1.RemoveRequest
-	22, // 35: kild.function.v1.FunctionService.List:input_type -> kild.function.v1.ListRequest
-	24, // 36: kild.function.v1.FunctionService.Logs:input_type -> kild.function.v1.LogsRequest
-	29, // 37: kild.function.v1.FunctionService.Socket:input_type -> kild.function.v1.SocketRequest
-	4,  // 38: kild.function.v1.FunctionService.GetCapabilities:output_type -> kild.function.v1.GetCapabilitiesResponse
-	12, // 39: kild.function.v1.FunctionService.Validate:output_type -> kild.function.v1.ValidateResponse
-	14, // 40: kild.function.v1.FunctionService.Deploy:output_type -> kild.function.v1.DeployResponse
-	19, // 41: kild.function.v1.FunctionService.Invoke:output_type -> kild.function.v1.InvokeResponse
-	21, // 42: kild.function.v1.FunctionService.Remove:output_type -> kild.function.v1.RemoveResponse
-	23, // 43: kild.function.v1.FunctionService.List:output_type -> kild.function.v1.ListResponse
-	25, // 44: kild.function.v1.FunctionService.Logs:output_type -> kild.function.v1.LogsResponse
-	31, // 45: kild.function.v1.FunctionService.Socket:output_type -> kild.function.v1.SocketResponse
-	38, // [38:46] is the sub-list for method output_type
-	30, // [30:38] is the sub-list for method input_type
-	30, // [30:30] is the sub-list for extension type_name
-	30, // [30:30] is the sub-list for extension extendee
-	0,  // [0:30] is the sub-list for field type_name
+	7,  // 7: kild.function.v1.Manifest.artifact:type_name -> kild.function.v1.Artifact
+	8,  // 8: kild.function.v1.Manifest.egress:type_name -> kild.function.v1.Egress
+	41, // 9: kild.function.v1.ProcessPlan.env:type_name -> kild.function.v1.ProcessPlan.EnvEntry
+	10, // 10: kild.function.v1.ValidateRequest.manifest:type_name -> kild.function.v1.Manifest
+	43, // 11: kild.function.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	10, // 12: kild.function.v1.DeployRequest.manifest:type_name -> kild.function.v1.Manifest
+	12, // 13: kild.function.v1.DeployResponse.deployment:type_name -> kild.function.v1.Deployment
+	11, // 14: kild.function.v1.DeployResponse.plan:type_name -> kild.function.v1.ProcessPlan
+	17, // 15: kild.function.v1.HttpRequest.headers:type_name -> kild.function.v1.Header
+	1,  // 16: kild.function.v1.InvokeRequest.trigger:type_name -> kild.function.v1.Trigger
+	18, // 17: kild.function.v1.InvokeRequest.request:type_name -> kild.function.v1.HttpRequest
+	42, // 18: kild.function.v1.LogLine.attrs:type_name -> kild.function.v1.LogLine.AttrsEntry
+	17, // 19: kild.function.v1.InvokeResponse.headers:type_name -> kild.function.v1.Header
+	20, // 20: kild.function.v1.InvokeResponse.logs:type_name -> kild.function.v1.LogLine
+	22, // 21: kild.function.v1.InvokeResponse.usage:type_name -> kild.function.v1.Usage
+	7,  // 22: kild.function.v1.PutArtifactRequest.artifact:type_name -> kild.function.v1.Artifact
+	27, // 23: kild.function.v1.GetStreamEndpointResponse.endpoint:type_name -> kild.function.v1.StreamEndpoint
+	12, // 24: kild.function.v1.ListResponse.deployments:type_name -> kild.function.v1.Deployment
+	20, // 25: kild.function.v1.LogsResponse.lines:type_name -> kild.function.v1.LogLine
+	19, // 26: kild.function.v1.SocketOpen.invoke:type_name -> kild.function.v1.InvokeRequest
+	34, // 27: kild.function.v1.SocketRequest.open:type_name -> kild.function.v1.SocketOpen
+	35, // 28: kild.function.v1.SocketRequest.frame:type_name -> kild.function.v1.SocketFrame
+	36, // 29: kild.function.v1.SocketRequest.close:type_name -> kild.function.v1.SocketClose
+	17, // 30: kild.function.v1.SocketAccepted.headers:type_name -> kild.function.v1.Header
+	38, // 31: kild.function.v1.SocketResponse.accepted:type_name -> kild.function.v1.SocketAccepted
+	21, // 32: kild.function.v1.SocketResponse.refused:type_name -> kild.function.v1.InvokeResponse
+	35, // 33: kild.function.v1.SocketResponse.frame:type_name -> kild.function.v1.SocketFrame
+	36, // 34: kild.function.v1.SocketResponse.close:type_name -> kild.function.v1.SocketClose
+	3,  // 35: kild.function.v1.FunctionService.GetCapabilities:input_type -> kild.function.v1.GetCapabilitiesRequest
+	13, // 36: kild.function.v1.FunctionService.Validate:input_type -> kild.function.v1.ValidateRequest
+	15, // 37: kild.function.v1.FunctionService.Deploy:input_type -> kild.function.v1.DeployRequest
+	19, // 38: kild.function.v1.FunctionService.Invoke:input_type -> kild.function.v1.InvokeRequest
+	28, // 39: kild.function.v1.FunctionService.Remove:input_type -> kild.function.v1.RemoveRequest
+	30, // 40: kild.function.v1.FunctionService.List:input_type -> kild.function.v1.ListRequest
+	32, // 41: kild.function.v1.FunctionService.Logs:input_type -> kild.function.v1.LogsRequest
+	37, // 42: kild.function.v1.FunctionService.Socket:input_type -> kild.function.v1.SocketRequest
+	23, // 43: kild.function.v1.FunctionService.PutArtifact:input_type -> kild.function.v1.PutArtifactRequest
+	25, // 44: kild.function.v1.FunctionService.GetStreamEndpoint:input_type -> kild.function.v1.GetStreamEndpointRequest
+	4,  // 45: kild.function.v1.FunctionService.GetCapabilities:output_type -> kild.function.v1.GetCapabilitiesResponse
+	14, // 46: kild.function.v1.FunctionService.Validate:output_type -> kild.function.v1.ValidateResponse
+	16, // 47: kild.function.v1.FunctionService.Deploy:output_type -> kild.function.v1.DeployResponse
+	21, // 48: kild.function.v1.FunctionService.Invoke:output_type -> kild.function.v1.InvokeResponse
+	29, // 49: kild.function.v1.FunctionService.Remove:output_type -> kild.function.v1.RemoveResponse
+	31, // 50: kild.function.v1.FunctionService.List:output_type -> kild.function.v1.ListResponse
+	33, // 51: kild.function.v1.FunctionService.Logs:output_type -> kild.function.v1.LogsResponse
+	39, // 52: kild.function.v1.FunctionService.Socket:output_type -> kild.function.v1.SocketResponse
+	24, // 53: kild.function.v1.FunctionService.PutArtifact:output_type -> kild.function.v1.PutArtifactResponse
+	26, // 54: kild.function.v1.FunctionService.GetStreamEndpoint:output_type -> kild.function.v1.GetStreamEndpointResponse
+	45, // [45:55] is the sub-list for method output_type
+	35, // [35:45] is the sub-list for method input_type
+	35, // [35:35] is the sub-list for extension type_name
+	35, // [35:35] is the sub-list for extension extendee
+	0,  // [0:35] is the sub-list for field type_name
 }
 
 func init() { file_kild_function_v1_function_proto_init() }
@@ -2487,12 +3155,16 @@ func file_kild_function_v1_function_proto_init() {
 	if File_kild_function_v1_function_proto != nil {
 		return
 	}
-	file_kild_function_v1_function_proto_msgTypes[27].OneofWrappers = []any{
+	file_kild_function_v1_function_proto_msgTypes[21].OneofWrappers = []any{
+		(*PutArtifactRequest_Artifact)(nil),
+		(*PutArtifactRequest_Chunk)(nil),
+	}
+	file_kild_function_v1_function_proto_msgTypes[35].OneofWrappers = []any{
 		(*SocketRequest_Open)(nil),
 		(*SocketRequest_Frame)(nil),
 		(*SocketRequest_Close)(nil),
 	}
-	file_kild_function_v1_function_proto_msgTypes[29].OneofWrappers = []any{
+	file_kild_function_v1_function_proto_msgTypes[37].OneofWrappers = []any{
 		(*SocketResponse_Accepted)(nil),
 		(*SocketResponse_Refused)(nil),
 		(*SocketResponse_Frame)(nil),
@@ -2504,7 +3176,7 @@ func file_kild_function_v1_function_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_function_v1_function_proto_rawDesc), len(file_kild_function_v1_function_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   33,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

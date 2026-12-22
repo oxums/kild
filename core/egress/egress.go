@@ -117,10 +117,14 @@ func PolicyFor(ctx context.Context, projectID, envID string, r *domain.Resource)
 	return s.Policy(ctx, projectID, envID, r)
 }
 
-func (s *Service) chain(projectID, envID string) config.Chain {
+func (s *Service) chain(projectID, envID string) (config.Chain, error) {
 	c := config.Chain{{Scope: config.ScopeInstance}}
 	if projectID != "" {
-		if p, err := s.st.GetProject(context.Background(), projectID); err == nil && p.WorkspaceID != "" {
+		p, err := s.st.GetProject(context.Background(), projectID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return nil, fmt.Errorf("%w: %w", deploy.ErrEgressUnread, err) // without the workspace's settings its gateway would look unset
+		}
+		if err == nil && p.WorkspaceID != "" {
 			c = append(c, config.Ref{Scope: config.ScopeWorkspace, ID: p.WorkspaceID})
 		}
 		c = append(c, config.Ref{Scope: config.ScopeProject, ID: projectID})
@@ -128,7 +132,7 @@ func (s *Service) chain(projectID, envID string) config.Chain {
 	if envID != "" {
 		c = append(c, config.Ref{Scope: config.ScopeEnvironment, ID: envID})
 	}
-	return c
+	return c, nil
 }
 
 // ServiceSettings are a resource's own egress settings (service config).
@@ -158,7 +162,10 @@ type Effective struct {
 
 // Resolve computes the effective settings without contacting any component.
 func (s *Service) Resolve(projectID, envID string, r *domain.Resource) (Effective, error) {
-	chain := s.chain(projectID, envID)
+	chain, err := s.chain(projectID, envID)
+	if err != nil {
+		return Effective{}, err
+	}
 	eff := Effective{Mode: SetMode.Get(s.cfg, chain), Instance: SetInstance.Get(s.cfg, chain)}
 	list, err := ProjectAllow(s.cfg, chain)
 	if err != nil {
@@ -361,7 +368,10 @@ type CheckResult struct {
 
 // Check runs the address check for an environment of a project.
 func (s *Service) Check(ctx context.Context, projectID, envID string) (CheckResult, error) {
-	chain := s.chain(projectID, envID)
+	chain, err := s.chain(projectID, envID)
+	if err != nil {
+		return CheckResult{}, err
+	}
 	out := CheckResult{URL: SetCheckURL.Get(s.cfg, chain)}
 	pol, err := s.Policy(ctx, projectID, envID, nil)
 	if err != nil {

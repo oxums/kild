@@ -1,13 +1,17 @@
-// The Code tab of a function whose code comes from a repository or a build
-// (D121): the files the serving deployment fetched, read-only, with where
-// they came from ("from <repo>@<sha>: <path>"). Edit a copy turns the
-// function back to Manual with these files in the editor; Source settings
-// and Fetch again are beside it, and every action is also in the context menu.
-import { Braces, Copy, Download, ExternalLink, FileCode2, GitBranch, PencilLine, RotateCw, Settings2, Star } from "lucide-react";
+// The Code tab of a function whose code comes from a repository, a build or a
+// registry (D121): the files or the component the serving deployment fetched,
+// read-only, with where they came from ("from <repo>@<sha>: <path>"). Edit a
+// copy turns the function back to Manual with these files in the editor (a
+// component: Upload instead, which keeps this one until you replace it); Source
+// settings and Fetch again are beside it, and every action is also in the
+// context menu. A registry shows its digest beside the tag, as each deployment
+// keeps the one it pulled (Spin's and wasmCloud's lock files pin the same way,
+// https://spinframework.dev/distributing-apps).
+import { Braces, Copy, Download, ExternalLink, FileCode2, FileUp, GitBranch, Package, PencilLine, RotateCw, Settings2, Star } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { api } from "@/api/api";
 import { cn } from "@/lib/cn";
-import { bytes } from "@/lib/format";
+import { ago, bytes } from "@/lib/format";
 import { copyText } from "@/panel/CopyButton";
 import { copy, errorText } from "@/panel/ops";
 import { getPanel, openDeployment } from "@/panel/panel-store";
@@ -18,14 +22,20 @@ import { Skeleton } from "@/ui/skeleton";
 import { SpinnerClassic } from "@/ui/spinners";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
-import type { FnFile, FunctionView } from "./api";
+import type { FnFile, FunctionCode, FunctionView, Spec } from "./api";
+import { ComponentRow, downloadComponent } from "./ArtifactCard";
 import { BinaryFile, downloadFnFile } from "./BinaryFile";
-import { BUSY_STATES, fileSize, isBinary, originLabel } from "./logic";
+import { BUSY_STATES, fileSize, isBinary, originLabel, originText, sourceKind } from "./logic";
 
 const CodeEditor = lazy(() => import("./CodeEditor"));
 
-export function FetchedCode({ fn, height, onEditCopy, onManual }: { fn: FunctionView; height: number; onEditCopy(files: FnFile[], entry: string): void; onManual(): void }) {
+export function FetchedCode({ fn, spec, component, height, onEditCopy, onManual }: { fn: FunctionView; spec: Spec; component: boolean; height: number; onEditCopy(code: FunctionCode | undefined): void; onManual(): void }) {
   const code = fn.code;
+  const artifact = code?.artifact;
+  const wasm = code ? !!artifact : component; // what is shown: the last deployment may have run the other kind
+  const SourceIcon = sourceKind(spec.source) === "oci" ? Package : GitBranch;
+  // The source was only just picked here: nothing can be fetched again before a deploy saves it.
+  const unsaved = sourceKind(fn.spec.source) === "manual";
   const files = code?.files ?? [];
   const [file, setFile] = useState(code?.entry ?? "");
   const current = files.find((f) => f.path === file) ?? files.find((f) => f.path === code?.entry) ?? files[0];
@@ -33,27 +43,48 @@ export function FetchedCode({ fn, height, onEditCopy, onManual }: { fn: Function
   const failed = fn.latest?.state === "failed" && fn.latest.id !== code?.deploymentId;
   const again = () => api.redeploy(fn.id).then(() => undefined, (e) => toast({ title: "Couldn't fetch again", description: errorText(e), tone: "danger" }));
   const settings = () => getPanel()?.setTab("settings");
+  const cantFetch = busy ? "A deployment is running" : unsaved ? "Deploy first: the source is not saved yet" : false;
+  const canCopy = component || !!files.length;
+  const copyLabel = component ? "Upload instead" : "Edit a copy";
+  const CopyIcon = component ? FileUp : PencilLine;
   const menu = (): MenuEntry[] => [
-    ...(code ? [{ kind: "item" as const, label: "Edit a copy", icon: PencilLine, onSelect: () => onEditCopy(files, code.entry) }] : []),
-    { kind: "item", label: "Fetch again and deploy", icon: RotateCw, disabled: busy ? "A deployment is running" : false, onSelect: () => void again() },
+    ...(canCopy ? [{ kind: "item" as const, label: copyLabel, icon: CopyIcon, onSelect: () => onEditCopy(code) }] : []),
+    { kind: "item", label: "Fetch again and deploy", icon: RotateCw, disabled: cantFetch, onSelect: () => void again() },
+    ...(artifact && code
+      ? [
+          { kind: "item" as const, label: "Download", icon: Download, onSelect: () => void downloadComponent(fn, artifact, code.deploymentId) },
+          { kind: "item" as const, label: "Copy digest", icon: Copy, onSelect: () => void copy(artifact.digest, "digest") },
+        ]
+      : []),
     { kind: "item", label: "Source settings", icon: Settings2, onSelect: settings },
     ...(code
       ? [
           { kind: "item" as const, label: "Open the deployment", icon: ExternalLink, onSelect: () => openDeployment(fn.id, code.deploymentId, "build") },
-          { kind: "item" as const, label: "Copy where it came from", icon: Copy, onSelect: () => void copy(originLabel(code.origin), "source") },
+          { kind: "item" as const, label: "Copy where it came from", icon: Copy, onSelect: () => void copy(originText(code.origin), "source") },
         ]
       : []),
-    { kind: "separator" },
-    { kind: "item", label: "Back to the previous manual code", icon: FileCode2, onSelect: onManual },
+    // A component's function keeps none behind its source.
+    ...(component ? [] : [{ kind: "separator" as const }, { kind: "item" as const, label: "Back to the previous manual code", icon: FileCode2, onSelect: onManual }]),
   ];
   const onContextMenu = useContextMenu(menu);
+  const waitIcon = busy ? <SpinnerClassic size={18} /> : <SourceIcon size={18} aria-hidden />;
+  const waitText = busy
+    ? "The deployment is fetching the code: it shows here when it runs."
+    : unsaved && spec.source?.ref
+      ? `Deploy to pull ${spec.source.ref} and move the function to it.`
+      : `No deployment has fetched the code yet. Deploy to fetch it from the ${SourceIcon === Package ? "registry" : "repository"}.`;
+  const fetchButton = !cantFetch && (
+    <Button size="sm" variant="primary" icon={RotateCw} onClick={again}>
+      Fetch and deploy
+    </Button>
+  );
 
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the context menu repeats the bar's buttons
     <section onContextMenu={onContextMenu} className="overflow-hidden rounded-[12px] bg-surface shadow-[0_0_0_1px_var(--color-line)]" aria-label="Fetched code (read-only)">
       <div className="flex h-9 items-center gap-2 border-b border-line pr-1.5 pl-3 text-xs">
-        <GitBranch size={13} aria-hidden className="shrink-0 text-fg-subtle" />
-        <span className="min-w-0 flex-1 truncate text-fg-muted">
+        <SourceIcon size={13} aria-hidden className="shrink-0 text-fg-subtle" />
+        <span className="min-w-0 flex-1 truncate text-fg-muted" title={code ? originText(code.origin) : undefined}>
           {code ? (
             <>
               from <span className="font-mono text-[11px] text-fg">{originLabel(code.origin)}</span>
@@ -66,43 +97,67 @@ export function FetchedCode({ fn, height, onEditCopy, onManual }: { fn: Function
           )}
         </span>
         <Tip content="Fetch again and deploy">
-          <IconButton label="Fetch again" icon={RotateCw} size="icon-sm" disabled={busy} onClick={again} />
+          <IconButton label="Fetch again" icon={RotateCw} size="icon-sm" disabled={!!cantFetch} onClick={again} />
         </Tip>
         <IconButton label="Source settings" icon={Settings2} size="icon-sm" onClick={settings} />
-        <Button size="sm" variant="secondary" icon={PencilLine} disabled={!code} onClick={() => code && onEditCopy(files, code.entry)}>
-          Edit a copy
+        <Button size="sm" variant="secondary" icon={CopyIcon} disabled={!canCopy} onClick={() => onEditCopy(code)}>
+          {copyLabel}
         </Button>
       </div>
-      <div className="flex h-9 items-center gap-0.5 overflow-x-auto border-b border-line px-1.5" role="tablist" aria-label="Files">
-        {files.map((f) => (
-          <Chip key={f.path} f={f} entry={code?.entry === f.path} active={current?.path === f.path} onPick={() => setFile(f.path)} />
-        ))}
-      </div>
-      <div style={{ height }} className="relative">
-        {current && isBinary(current) ? (
-          <BinaryFile file={current} />
-        ) : current ? (
-          <Suspense fallback={<Skeleton className="absolute inset-2 rounded-md" />}>
-            <CodeEditor className="h-full" path={current.path} value={current.content} readOnly onChange={() => {}} onSave={() => {}} />
-          </Suspense>
-        ) : (
-          <div className="absolute inset-0 grid place-items-center p-6 text-center text-xs text-fg-subtle">
-            <div className="flex max-w-sm flex-col items-center gap-2">
-              {busy ? <SpinnerClassic size={18} /> : <GitBranch size={18} aria-hidden />}
-              <p>{busy ? "The deployment is fetching the code: it shows here when it runs." : "No deployment has fetched the code yet. Deploy to fetch it from the repository."}</p>
-              {!busy && (
-                <Button size="sm" variant="primary" icon={RotateCw} onClick={again}>
-                  Fetch and deploy
-                </Button>
-              )}
+      {wasm ? (
+        // One row, as high before the first fetch as after it.
+        <div className="flex min-h-20 items-center">
+          {artifact && code ? (
+            <>
+              <div className="min-w-0 flex-1">
+                <ComponentRow artifact={artifact} from={`fetched ${ago(code.origin.fetchedAt)}`} />
+              </div>
+              <IconButton label="Download" icon={Download} className="mr-3" onClick={() => downloadComponent(fn, artifact, code.deploymentId)} />
+            </>
+          ) : (
+            <div className="flex flex-1 items-center gap-3 px-3 py-2 text-xs text-fg-subtle">
+              <span className="grid size-10 shrink-0 place-items-center">{waitIcon}</span>
+              <p className="min-w-0 flex-1 text-pretty break-words">{waitText}</p>
+              {fetchButton}
             </div>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="flex h-9 items-center gap-0.5 overflow-x-auto border-b border-line px-1.5" role="tablist" aria-label="Files">
+            {files.map((f) => (
+              <Chip key={f.path} f={f} entry={code?.entry === f.path} active={current?.path === f.path} onPick={() => setFile(f.path)} />
+            ))}
           </div>
-        )}
-      </div>
+          <div style={{ height }} className="relative">
+            {current && isBinary(current) ? (
+              <BinaryFile file={current} />
+            ) : current ? (
+              <Suspense fallback={<Skeleton className="absolute inset-2 rounded-md" />}>
+                <CodeEditor className="h-full" path={current.path} value={current.content} readOnly onChange={() => {}} onSave={() => {}} />
+              </Suspense>
+            ) : (
+              <div className="absolute inset-0 grid place-items-center p-6 text-center text-xs text-fg-subtle">
+                <div className="flex max-w-sm flex-col items-center gap-2">
+                  {waitIcon}
+                  <p>{waitText}</p>
+                  {fetchButton}
+                </div>
+              </div>
+            )}
+          </div>
+        </>
+      )}
       <div className={cn("flex h-7 items-center gap-2 border-t border-line px-3 text-2xs", failed ? "text-danger" : "text-fg-subtle")}>
         <Braces size={12} aria-hidden className="shrink-0 text-fg-faint" />
         <span className="min-w-0 flex-1 truncate" title={failed ? fn.latest?.message : undefined}>
-          {failed ? `The last fetch failed: ${fn.latest?.message ?? "see its build log"}` : "Edit it in the repository (pushes redeploy), or Edit a copy to change it here."}
+          {failed
+            ? `The last fetch failed: ${fn.latest?.message ?? "see its build log"}`
+            : component
+              ? SourceIcon === Package
+                ? "Push a new one and fetch again, or Upload instead to replace it here."
+                : "Push a new one to the repository (it redeploys), or Upload instead to replace it here."
+              : "Edit it in the repository (pushes redeploy), or Edit a copy to change it here."}
         </span>
       </div>
     </section>

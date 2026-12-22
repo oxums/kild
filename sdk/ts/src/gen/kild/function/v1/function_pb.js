@@ -31,7 +31,7 @@ import { file_kild_component_v1_component } from "../../component/v1/component_p
  * Describes the file kild/function/v1/function.proto.
  */
 export const file_kild_function_v1_function = /*@__PURE__*/
-  fileDesc("Ch9raWxkL2Z1bmN0aW9uL3YxL2Z1bmN0aW9uLnByb3RvEhBraWxkLmZ1bmN0aW9uLnYxIuICCgxDYXBhYmlsaXRpZXMSJAoEdGllchgBIAEoDjIWLmtpbGQuZnVuY3Rpb24udjEuVGllchIQCghydW50aW1lcxgCIAMoCRIrCgh0cmlnZ2VycxgDIAMoDjIZLmtpbGQuZnVuY3Rpb24udjEuVHJpZ2dlchIWCg5tYXhfdGltZW91dF9tcxgEIAEoDRIYChBtYXhfbWVtb3J5X2J5dGVzGAUgASgEEhgKEG1heF9idW5kbGVfYnl0ZXMYBiABKAQSEwoLY29uY3VycmVuY3kYByABKAkSEQoJaXNvbGF0aW9uGAggASgJEhMKC3Blcm1pc3Npb25zGAkgASgIEhEKCWxhbmd1YWdlcxgKIAMoCRIRCglhdmFpbGFibGUYCyABKAgSGgoSdW5hdmFpbGFibGVfcmVhc29uGAwgASgJEg8KB3ByZXNldHMYDSADKAkSEQoJd2Vic29ja2V0GA4gASgIIhgKFkdldENhcGFiaWxpdGllc1JlcXVlc3QiTwoXR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USNAoMY2FwYWJpbGl0aWVzGAEgASgLMh4ua2lsZC5mdW5jdGlvbi52MS5DYXBhYmlsaXRpZXMiJQoERmlsZRIMCgRwYXRoGAEgASgJEg8KB2NvbnRlbnQYAiABKAwiRAoLUGVybWlzc2lvbnMSCwoDbmV0GAEgAygJEgsKA2VudhgCIAMoCRIMCgRyZWFkGAMgAygJEg0KBXdyaXRlGAQgAygJIkcKBkxpbWl0cxISCgp0aW1lb3V0X21zGAEgASgNEhQKDG1lbW9yeV9ieXRlcxgCIAEoBBITCgtjb25jdXJyZW5jeRgDIAEoDSLSAwoITWFuaWZlc3QSEwoLZnVuY3Rpb25faWQYASABKAkSEgoKcHJvamVjdF9pZBgCIAEoCRIWCg5lbnZpcm9ubWVudF9pZBgDIAEoCRIMCgRuYW1lGAQgASgJEg0KBWVudHJ5GAUgASgJEg4KBnByZXNldBgGIAEoCRIlCgVmaWxlcxgHIAMoCzIWLmtpbGQuZnVuY3Rpb24udjEuRmlsZRIwCgNlbnYYCCADKAsyIy5raWxkLmZ1bmN0aW9uLnYxLk1hbmlmZXN0LkVudkVudHJ5EigKBmxpbWl0cxgJIAEoCzIYLmtpbGQuZnVuY3Rpb24udjEuTGltaXRzEjIKC3Blcm1pc3Npb25zGAogASgLMh0ua2lsZC5mdW5jdGlvbi52MS5QZXJtaXNzaW9ucxINCgVpbWFnZRgLIAEoCRIMCgRwb3J0GAwgASgNEhQKDGVncmVzc19hbGxvdxgNIAMoCRIaChJjb21wYXRpYmlsaXR5X2RhdGUYDiABKAkSDwoHdmVyc2lvbhgPIAEoCRIVCg10cmlnZ2VyX3Rva2VuGBAgASgJGioKCEVudkVudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEitwEKC1Byb2Nlc3NQbGFuEg0KBWltYWdlGAEgASgJEhkKEWRvY2tlcmZpbGVfaW5saW5lGAIgASgJEg8KB2NvbW1hbmQYAyADKAkSDAoEcG9ydBgEIAEoDRIzCgNlbnYYBSADKAsyJi5raWxkLmZ1bmN0aW9uLnYxLlByb2Nlc3NQbGFuLkVudkVudHJ5GioKCEVudkVudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiewoKRGVwbG95bWVudBITCgtmdW5jdGlvbl9pZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEg0KBXN0YXRlGAMgASgJEg8KB21lc3NhZ2UYBCABKAkSFgoOZGVwbG95ZWRfYXRfbXMYBSABKAMSDwoHcnVudGltZRgGIAEoCSI/Cg9WYWxpZGF0ZVJlcXVlc3QSLAoIbWFuaWZlc3QYASABKAsyGi5raWxkLmZ1bmN0aW9uLnYxLk1hbmlmZXN0IkcKEFZhbGlkYXRlUmVzcG9uc2USMwoLZGlhZ25vc3RpY3MYASABKAsyHi5raWxkLmNvbXBvbmVudC52MS5EaWFnbm9zdGljcyI9Cg1EZXBsb3lSZXF1ZXN0EiwKCG1hbmlmZXN0GAEgASgLMhoua2lsZC5mdW5jdGlvbi52MS5NYW5pZmVzdCJvCg5EZXBsb3lSZXNwb25zZRIwCgpkZXBsb3ltZW50GAEgASgLMhwua2lsZC5mdW5jdGlvbi52MS5EZXBsb3ltZW50EisKBHBsYW4YAiABKAsyHS5raWxkLmZ1bmN0aW9uLnYxLlByb2Nlc3NQbGFuIiUKBkhlYWRlchIMCgRuYW1lGAEgASgJEg0KBXZhbHVlGAIgASgJInMKC0h0dHBSZXF1ZXN0Eg4KBm1ldGhvZBgBIAEoCRIMCgRwYXRoGAIgASgJEg0KBXF1ZXJ5GAMgASgJEikKB2hlYWRlcnMYBCADKAsyGC5raWxkLmZ1bmN0aW9uLnYxLkhlYWRlchIMCgRib2R5GAUgASgMIsABCg1JbnZva2VSZXF1ZXN0EhMKC2Z1bmN0aW9uX2lkGAEgASgJEhUKDWludm9jYXRpb25faWQYAiABKAkSKgoHdHJpZ2dlchgDIAEoDjIZLmtpbGQuZnVuY3Rpb24udjEuVHJpZ2dlchIuCgdyZXF1ZXN0GAQgASgLMh0ua2lsZC5mdW5jdGlvbi52MS5IdHRwUmVxdWVzdBISCgp0aW1lb3V0X21zGAUgASgNEhMKC3RyYWNlcGFyZW50GAYgASgJIt8BCgdMb2dMaW5lEgsKA3NlcRgBIAEoBBIPCgd0aW1lX21zGAIgASgDEg0KBWxldmVsGAMgASgJEgwKBHRleHQYBCABKAkSEwoLZnVuY3Rpb25faWQYBSABKAkSEAoIdHJhY2VfaWQYBiABKAkSDwoHc3Bhbl9pZBgHIAEoCRIzCgVhdHRycxgIIAMoCzIkLmtpbGQuZnVuY3Rpb24udjEuTG9nTGluZS5BdHRyc0VudHJ5GiwKCkF0dHJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKmAQoOSW52b2tlUmVzcG9uc2USDgoGc3RhdHVzGAEgASgNEikKB2hlYWRlcnMYAiADKAsyGC5raWxkLmZ1bmN0aW9uLnYxLkhlYWRlchIMCgRib2R5GAMgASgMEhMKC2R1cmF0aW9uX21zGAQgASgNEicKBGxvZ3MYBSADKAsyGS5raWxkLmZ1bmN0aW9uLnYxLkxvZ0xpbmUSDQoFZXJyb3IYBiABKAkiJAoNUmVtb3ZlUmVxdWVzdBITCgtmdW5jdGlvbl9pZBgBIAEoCSIQCg5SZW1vdmVSZXNwb25zZSINCgtMaXN0UmVxdWVzdCJBCgxMaXN0UmVzcG9uc2USMQoLZGVwbG95bWVudHMYASADKAsyHC5raWxkLmZ1bmN0aW9uLnYxLkRlcGxveW1lbnQiRAoLTG9nc1JlcXVlc3QSEwoLZnVuY3Rpb25faWQYASABKAkSEQoJYWZ0ZXJfc2VxGAIgASgEEg0KBWxpbWl0GAMgASgNIkoKDExvZ3NSZXNwb25zZRIoCgVsaW5lcxgBIAMoCzIZLmtpbGQuZnVuY3Rpb24udjEuTG9nTGluZRIQCghuZXh0X3NlcRgCIAEoBCKDAQoKU29ja2V0T3BlbhIvCgZpbnZva2UYASABKAsyHy5raWxkLmZ1bmN0aW9uLnYxLkludm9rZVJlcXVlc3QSEQoJcHJvdG9jb2xzGAIgAygJEhkKEW1heF9tZXNzYWdlX2J5dGVzGAMgASgEEhYKDmRyYWluX2dyYWNlX21zGAQgASgNIisKC1NvY2tldEZyYW1lEg4KBmJpbmFyeRgBIAEoCBIMCgRkYXRhGAIgASgMIisKC1NvY2tldENsb3NlEgwKBGNvZGUYASABKA0SDgoGcmVhc29uGAIgASgJIqQBCg1Tb2NrZXRSZXF1ZXN0EiwKBG9wZW4YASABKAsyHC5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldE9wZW5IABIuCgVmcmFtZRgCIAEoCzIdLmtpbGQuZnVuY3Rpb24udjEuU29ja2V0RnJhbWVIABIuCgVjbG9zZRgDIAEoCzIdLmtpbGQuZnVuY3Rpb24udjEuU29ja2V0Q2xvc2VIAEIFCgNtc2ciTQoOU29ja2V0QWNjZXB0ZWQSEAoIcHJvdG9jb2wYASABKAkSKQoHaGVhZGVycxgCIAMoCzIYLmtpbGQuZnVuY3Rpb24udjEuSGVhZGVyIuIBCg5Tb2NrZXRSZXNwb25zZRI0CghhY2NlcHRlZBgBIAEoCzIgLmtpbGQuZnVuY3Rpb24udjEuU29ja2V0QWNjZXB0ZWRIABIzCgdyZWZ1c2VkGAIgASgLMiAua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXNwb25zZUgAEi4KBWZyYW1lGAMgASgLMh0ua2lsZC5mdW5jdGlvbi52MS5Tb2NrZXRGcmFtZUgAEi4KBWNsb3NlGAQgASgLMh0ua2lsZC5mdW5jdGlvbi52MS5Tb2NrZXRDbG9zZUgAQgUKA21zZypACgRUaWVyEhQKEFRJRVJfVU5TUEVDSUZJRUQQABIQCgxUSUVSX0lTT0xBVEUQARIQCgxUSUVSX1BST0NFU1MQAipdCgdUcmlnZ2VyEhcKE1RSSUdHRVJfVU5TUEVDSUZJRUQQABIQCgxUUklHR0VSX0hUVFAQARIUChBUUklHR0VSX1NDSEVEVUxFEAISEQoNVFJJR0dFUl9RVUVVRRADMpIFCg9GdW5jdGlvblNlcnZpY2USZgoPR2V0Q2FwYWJpbGl0aWVzEigua2lsZC5mdW5jdGlvbi52MS5HZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Gikua2lsZC5mdW5jdGlvbi52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZRJRCghWYWxpZGF0ZRIhLmtpbGQuZnVuY3Rpb24udjEuVmFsaWRhdGVSZXF1ZXN0GiIua2lsZC5mdW5jdGlvbi52MS5WYWxpZGF0ZVJlc3BvbnNlEksKBkRlcGxveRIfLmtpbGQuZnVuY3Rpb24udjEuRGVwbG95UmVxdWVzdBogLmtpbGQuZnVuY3Rpb24udjEuRGVwbG95UmVzcG9uc2USSwoGSW52b2tlEh8ua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXF1ZXN0GiAua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXNwb25zZRJLCgZSZW1vdmUSHy5raWxkLmZ1bmN0aW9uLnYxLlJlbW92ZVJlcXVlc3QaIC5raWxkLmZ1bmN0aW9uLnYxLlJlbW92ZVJlc3BvbnNlEkUKBExpc3QSHS5raWxkLmZ1bmN0aW9uLnYxLkxpc3RSZXF1ZXN0Gh4ua2lsZC5mdW5jdGlvbi52MS5MaXN0UmVzcG9uc2USRQoETG9ncxIdLmtpbGQuZnVuY3Rpb24udjEuTG9nc1JlcXVlc3QaHi5raWxkLmZ1bmN0aW9uLnYxLkxvZ3NSZXNwb25zZRJPCgZTb2NrZXQSHy5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldFJlcXVlc3QaIC5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldFJlc3BvbnNlKAEwAUI7WjlnaXRodWIuY29tL2x1MjAwMGx1ay9raWxkL2dlbi9raWxkL2Z1bmN0aW9uL3YxO2Z1bmN0aW9udjFiBnByb3RvMw", [file_kild_component_v1_component]);
+  fileDesc("Ch9raWxkL2Z1bmN0aW9uL3YxL2Z1bmN0aW9uLnByb3RvEhBraWxkLmZ1bmN0aW9uLnYxIrUDCgxDYXBhYmlsaXRpZXMSJAoEdGllchgBIAEoDjIWLmtpbGQuZnVuY3Rpb24udjEuVGllchIQCghydW50aW1lcxgCIAMoCRIrCgh0cmlnZ2VycxgDIAMoDjIZLmtpbGQuZnVuY3Rpb24udjEuVHJpZ2dlchIWCg5tYXhfdGltZW91dF9tcxgEIAEoDRIYChBtYXhfbWVtb3J5X2J5dGVzGAUgASgEEhgKEG1heF9idW5kbGVfYnl0ZXMYBiABKAQSEwoLY29uY3VycmVuY3kYByABKAkSEQoJaXNvbGF0aW9uGAggASgJEhMKC3Blcm1pc3Npb25zGAkgASgIEhEKCWxhbmd1YWdlcxgKIAMoCRIRCglhdmFpbGFibGUYCyABKAgSGgoSdW5hdmFpbGFibGVfcmVhc29uGAwgASgJEg8KB3ByZXNldHMYDSADKAkSEQoJd2Vic29ja2V0GA4gASgIEhIKCmludGVyZmFjZXMYDyADKAkSEQoJYXJ0aWZhY3RzGBAgASgIEhMKC2h0dHBfc3RyZWFtGBEgASgIEhUKDWVncmVzc19wb2xpY3kYEiABKAgiGAoWR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdCJPChdHZXRDYXBhYmlsaXRpZXNSZXNwb25zZRI0CgxjYXBhYmlsaXRpZXMYASABKAsyHi5raWxkLmZ1bmN0aW9uLnYxLkNhcGFiaWxpdGllcyIlCgRGaWxlEgwKBHBhdGgYASABKAkSDwoHY29udGVudBgCIAEoDCJECgtQZXJtaXNzaW9ucxILCgNuZXQYASADKAkSCwoDZW52GAIgAygJEgwKBHJlYWQYAyADKAkSDQoFd3JpdGUYBCADKAkiSQoIQXJ0aWZhY3QSDgoGZGlnZXN0GAEgASgJEgwKBHNpemUYAiABKAQSEgoKbWVkaWFfdHlwZRgDIAEoCRILCgNyZWYYBCABKAkiVwoGRWdyZXNzEhEKCWFsbG93bGlzdBgBIAEoCBITCgthbGxvd19jaWRycxgCIAMoCRIVCg1hbGxvd19kb21haW5zGAMgAygJEg4KBmRldmljZRgEIAEoCSJHCgZMaW1pdHMSEgoKdGltZW91dF9tcxgBIAEoDRIUCgxtZW1vcnlfYnl0ZXMYAiABKAQSEwoLY29uY3VycmVuY3kYAyABKA0iqgQKCE1hbmlmZXN0EhMKC2Z1bmN0aW9uX2lkGAEgASgJEhIKCnByb2plY3RfaWQYAiABKAkSFgoOZW52aXJvbm1lbnRfaWQYAyABKAkSDAoEbmFtZRgEIAEoCRINCgVlbnRyeRgFIAEoCRIOCgZwcmVzZXQYBiABKAkSJQoFZmlsZXMYByADKAsyFi5raWxkLmZ1bmN0aW9uLnYxLkZpbGUSMAoDZW52GAggAygLMiMua2lsZC5mdW5jdGlvbi52MS5NYW5pZmVzdC5FbnZFbnRyeRIoCgZsaW1pdHMYCSABKAsyGC5raWxkLmZ1bmN0aW9uLnYxLkxpbWl0cxIyCgtwZXJtaXNzaW9ucxgKIAEoCzIdLmtpbGQuZnVuY3Rpb24udjEuUGVybWlzc2lvbnMSDQoFaW1hZ2UYCyABKAkSDAoEcG9ydBgMIAEoDRIUCgxlZ3Jlc3NfYWxsb3cYDSADKAkSGgoSY29tcGF0aWJpbGl0eV9kYXRlGA4gASgJEg8KB3ZlcnNpb24YDyABKAkSFQoNdHJpZ2dlcl90b2tlbhgQIAEoCRIsCghhcnRpZmFjdBgRIAEoCzIaLmtpbGQuZnVuY3Rpb24udjEuQXJ0aWZhY3QSKAoGZWdyZXNzGBIgASgLMhgua2lsZC5mdW5jdGlvbi52MS5FZ3Jlc3MaKgoIRW52RW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASK3AQoLUHJvY2Vzc1BsYW4SDQoFaW1hZ2UYASABKAkSGQoRZG9ja2VyZmlsZV9pbmxpbmUYAiABKAkSDwoHY29tbWFuZBgDIAMoCRIMCgRwb3J0GAQgASgNEjMKA2VudhgFIAMoCzImLmtpbGQuZnVuY3Rpb24udjEuUHJvY2Vzc1BsYW4uRW52RW50cnkaKgoIRW52RW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKSAQoKRGVwbG95bWVudBITCgtmdW5jdGlvbl9pZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEg0KBXN0YXRlGAMgASgJEg8KB21lc3NhZ2UYBCABKAkSFgoOZGVwbG95ZWRfYXRfbXMYBSABKAMSDwoHcnVudGltZRgGIAEoCRIVCg1lZ3Jlc3NfZGV2aWNlGAcgASgJIj8KD1ZhbGlkYXRlUmVxdWVzdBIsCghtYW5pZmVzdBgBIAEoCzIaLmtpbGQuZnVuY3Rpb24udjEuTWFuaWZlc3QiRwoQVmFsaWRhdGVSZXNwb25zZRIzCgtkaWFnbm9zdGljcxgBIAEoCzIeLmtpbGQuY29tcG9uZW50LnYxLkRpYWdub3N0aWNzIj0KDURlcGxveVJlcXVlc3QSLAoIbWFuaWZlc3QYASABKAsyGi5raWxkLmZ1bmN0aW9uLnYxLk1hbmlmZXN0IokBCg5EZXBsb3lSZXNwb25zZRIwCgpkZXBsb3ltZW50GAEgASgLMhwua2lsZC5mdW5jdGlvbi52MS5EZXBsb3ltZW50EisKBHBsYW4YAiABKAsyHS5raWxkLmZ1bmN0aW9uLnYxLlByb2Nlc3NQbGFuEhgKEG1pc3NpbmdfYXJ0aWZhY3QYAyABKAgiJQoGSGVhZGVyEgwKBG5hbWUYASABKAkSDQoFdmFsdWUYAiABKAkicwoLSHR0cFJlcXVlc3QSDgoGbWV0aG9kGAEgASgJEgwKBHBhdGgYAiABKAkSDQoFcXVlcnkYAyABKAkSKQoHaGVhZGVycxgEIAMoCzIYLmtpbGQuZnVuY3Rpb24udjEuSGVhZGVyEgwKBGJvZHkYBSABKAwiwAEKDUludm9rZVJlcXVlc3QSEwoLZnVuY3Rpb25faWQYASABKAkSFQoNaW52b2NhdGlvbl9pZBgCIAEoCRIqCgd0cmlnZ2VyGAMgASgOMhkua2lsZC5mdW5jdGlvbi52MS5UcmlnZ2VyEi4KB3JlcXVlc3QYBCABKAsyHS5raWxkLmZ1bmN0aW9uLnYxLkh0dHBSZXF1ZXN0EhIKCnRpbWVvdXRfbXMYBSABKA0SEwoLdHJhY2VwYXJlbnQYBiABKAki3wEKB0xvZ0xpbmUSCwoDc2VxGAEgASgEEg8KB3RpbWVfbXMYAiABKAMSDQoFbGV2ZWwYAyABKAkSDAoEdGV4dBgEIAEoCRITCgtmdW5jdGlvbl9pZBgFIAEoCRIQCgh0cmFjZV9pZBgGIAEoCRIPCgdzcGFuX2lkGAcgASgJEjMKBWF0dHJzGAggAygLMiQua2lsZC5mdW5jdGlvbi52MS5Mb2dMaW5lLkF0dHJzRW50cnkaLAoKQXR0cnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIs4BCg5JbnZva2VSZXNwb25zZRIOCgZzdGF0dXMYASABKA0SKQoHaGVhZGVycxgCIAMoCzIYLmtpbGQuZnVuY3Rpb24udjEuSGVhZGVyEgwKBGJvZHkYAyABKAwSEwoLZHVyYXRpb25fbXMYBCABKA0SJwoEbG9ncxgFIAMoCzIZLmtpbGQuZnVuY3Rpb24udjEuTG9nTGluZRINCgVlcnJvchgGIAEoCRImCgV1c2FnZRgHIAEoCzIXLmtpbGQuZnVuY3Rpb24udjEuVXNhZ2UihgEKBVVzYWdlEhkKEXBlYWtfbWVtb3J5X2J5dGVzGAEgASgEEhkKEW91dGJvdW5kX3JlcXVlc3RzGAIgASgNEhkKEW91dGJvdW5kX3R4X2J5dGVzGAMgASgEEhkKEW91dGJvdW5kX3J4X2J5dGVzGAQgASgEEhEKCWxvZ19saW5lcxgFIAEoDSJcChJQdXRBcnRpZmFjdFJlcXVlc3QSLgoIYXJ0aWZhY3QYASABKAsyGi5raWxkLmZ1bmN0aW9uLnYxLkFydGlmYWN0SAASDwoFY2h1bmsYAiABKAxIAEIFCgNtc2ciFQoTUHV0QXJ0aWZhY3RSZXNwb25zZSIaChhHZXRTdHJlYW1FbmRwb2ludFJlcXVlc3QiTwoZR2V0U3RyZWFtRW5kcG9pbnRSZXNwb25zZRIyCghlbmRwb2ludBgBIAEoCzIgLmtpbGQuZnVuY3Rpb24udjEuU3RyZWFtRW5kcG9pbnQiUwoOU3RyZWFtRW5kcG9pbnQSDwoHbmV0d29yaxgBIAEoCRIPCgdhZGRyZXNzGAIgASgJEgsKA2tleRgDIAEoDBISCgptYXhfYWdlX21zGAQgASgNIiQKDVJlbW92ZVJlcXVlc3QSEwoLZnVuY3Rpb25faWQYASABKAkiEAoOUmVtb3ZlUmVzcG9uc2UiDQoLTGlzdFJlcXVlc3QiQQoMTGlzdFJlc3BvbnNlEjEKC2RlcGxveW1lbnRzGAEgAygLMhwua2lsZC5mdW5jdGlvbi52MS5EZXBsb3ltZW50IlsKC0xvZ3NSZXF1ZXN0EhMKC2Z1bmN0aW9uX2lkGAEgASgJEhEKCWFmdGVyX3NlcRgCIAEoBBINCgVsaW1pdBgDIAEoDRIVCg1pbnZvY2F0aW9uX2lkGAQgASgJIkoKDExvZ3NSZXNwb25zZRIoCgVsaW5lcxgBIAMoCzIZLmtpbGQuZnVuY3Rpb24udjEuTG9nTGluZRIQCghuZXh0X3NlcRgCIAEoBCKDAQoKU29ja2V0T3BlbhIvCgZpbnZva2UYASABKAsyHy5raWxkLmZ1bmN0aW9uLnYxLkludm9rZVJlcXVlc3QSEQoJcHJvdG9jb2xzGAIgAygJEhkKEW1heF9tZXNzYWdlX2J5dGVzGAMgASgEEhYKDmRyYWluX2dyYWNlX21zGAQgASgNIisKC1NvY2tldEZyYW1lEg4KBmJpbmFyeRgBIAEoCBIMCgRkYXRhGAIgASgMIisKC1NvY2tldENsb3NlEgwKBGNvZGUYASABKA0SDgoGcmVhc29uGAIgASgJIqQBCg1Tb2NrZXRSZXF1ZXN0EiwKBG9wZW4YASABKAsyHC5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldE9wZW5IABIuCgVmcmFtZRgCIAEoCzIdLmtpbGQuZnVuY3Rpb24udjEuU29ja2V0RnJhbWVIABIuCgVjbG9zZRgDIAEoCzIdLmtpbGQuZnVuY3Rpb24udjEuU29ja2V0Q2xvc2VIAEIFCgNtc2ciTQoOU29ja2V0QWNjZXB0ZWQSEAoIcHJvdG9jb2wYASABKAkSKQoHaGVhZGVycxgCIAMoCzIYLmtpbGQuZnVuY3Rpb24udjEuSGVhZGVyIuIBCg5Tb2NrZXRSZXNwb25zZRI0CghhY2NlcHRlZBgBIAEoCzIgLmtpbGQuZnVuY3Rpb24udjEuU29ja2V0QWNjZXB0ZWRIABIzCgdyZWZ1c2VkGAIgASgLMiAua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXNwb25zZUgAEi4KBWZyYW1lGAMgASgLMh0ua2lsZC5mdW5jdGlvbi52MS5Tb2NrZXRGcmFtZUgAEi4KBWNsb3NlGAQgASgLMh0ua2lsZC5mdW5jdGlvbi52MS5Tb2NrZXRDbG9zZUgAQgUKA21zZypACgRUaWVyEhQKEFRJRVJfVU5TUEVDSUZJRUQQABIQCgxUSUVSX0lTT0xBVEUQARIQCgxUSUVSX1BST0NFU1MQAipdCgdUcmlnZ2VyEhcKE1RSSUdHRVJfVU5TUEVDSUZJRUQQABIQCgxUUklHR0VSX0hUVFAQARIUChBUUklHR0VSX1NDSEVEVUxFEAISEQoNVFJJR0dFUl9RVUVVRRADMt4GCg9GdW5jdGlvblNlcnZpY2USZgoPR2V0Q2FwYWJpbGl0aWVzEigua2lsZC5mdW5jdGlvbi52MS5HZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Gikua2lsZC5mdW5jdGlvbi52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZRJRCghWYWxpZGF0ZRIhLmtpbGQuZnVuY3Rpb24udjEuVmFsaWRhdGVSZXF1ZXN0GiIua2lsZC5mdW5jdGlvbi52MS5WYWxpZGF0ZVJlc3BvbnNlEksKBkRlcGxveRIfLmtpbGQuZnVuY3Rpb24udjEuRGVwbG95UmVxdWVzdBogLmtpbGQuZnVuY3Rpb24udjEuRGVwbG95UmVzcG9uc2USSwoGSW52b2tlEh8ua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXF1ZXN0GiAua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXNwb25zZRJLCgZSZW1vdmUSHy5raWxkLmZ1bmN0aW9uLnYxLlJlbW92ZVJlcXVlc3QaIC5raWxkLmZ1bmN0aW9uLnYxLlJlbW92ZVJlc3BvbnNlEkUKBExpc3QSHS5raWxkLmZ1bmN0aW9uLnYxLkxpc3RSZXF1ZXN0Gh4ua2lsZC5mdW5jdGlvbi52MS5MaXN0UmVzcG9uc2USRQoETG9ncxIdLmtpbGQuZnVuY3Rpb24udjEuTG9nc1JlcXVlc3QaHi5raWxkLmZ1bmN0aW9uLnYxLkxvZ3NSZXNwb25zZRJPCgZTb2NrZXQSHy5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldFJlcXVlc3QaIC5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldFJlc3BvbnNlKAEwARJcCgtQdXRBcnRpZmFjdBIkLmtpbGQuZnVuY3Rpb24udjEuUHV0QXJ0aWZhY3RSZXF1ZXN0GiUua2lsZC5mdW5jdGlvbi52MS5QdXRBcnRpZmFjdFJlc3BvbnNlKAESbAoRR2V0U3RyZWFtRW5kcG9pbnQSKi5raWxkLmZ1bmN0aW9uLnYxLkdldFN0cmVhbUVuZHBvaW50UmVxdWVzdBorLmtpbGQuZnVuY3Rpb24udjEuR2V0U3RyZWFtRW5kcG9pbnRSZXNwb25zZUI7WjlnaXRodWIuY29tL2x1MjAwMGx1ay9raWxkL2dlbi9raWxkL2Z1bmN0aW9uL3YxO2Z1bmN0aW9udjFiBnByb3RvMw", [file_kild_component_v1_component]);
 
 /**
  * Describes the message kild.function.v1.Capabilities.
@@ -69,179 +69,235 @@ export const PermissionsSchema = /*@__PURE__*/
   messageDesc(file_kild_function_v1_function, 4);
 
 /**
+ * Describes the message kild.function.v1.Artifact.
+ * Use `create(ArtifactSchema)` to create a new message.
+ */
+export const ArtifactSchema = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 5);
+
+/**
+ * Describes the message kild.function.v1.Egress.
+ * Use `create(EgressSchema)` to create a new message.
+ */
+export const EgressSchema = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 6);
+
+/**
  * Describes the message kild.function.v1.Limits.
  * Use `create(LimitsSchema)` to create a new message.
  */
 export const LimitsSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 5);
+  messageDesc(file_kild_function_v1_function, 7);
 
 /**
  * Describes the message kild.function.v1.Manifest.
  * Use `create(ManifestSchema)` to create a new message.
  */
 export const ManifestSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 6);
+  messageDesc(file_kild_function_v1_function, 8);
 
 /**
  * Describes the message kild.function.v1.ProcessPlan.
  * Use `create(ProcessPlanSchema)` to create a new message.
  */
 export const ProcessPlanSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 7);
+  messageDesc(file_kild_function_v1_function, 9);
 
 /**
  * Describes the message kild.function.v1.Deployment.
  * Use `create(DeploymentSchema)` to create a new message.
  */
 export const DeploymentSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 8);
+  messageDesc(file_kild_function_v1_function, 10);
 
 /**
  * Describes the message kild.function.v1.ValidateRequest.
  * Use `create(ValidateRequestSchema)` to create a new message.
  */
 export const ValidateRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 9);
+  messageDesc(file_kild_function_v1_function, 11);
 
 /**
  * Describes the message kild.function.v1.ValidateResponse.
  * Use `create(ValidateResponseSchema)` to create a new message.
  */
 export const ValidateResponseSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 10);
+  messageDesc(file_kild_function_v1_function, 12);
 
 /**
  * Describes the message kild.function.v1.DeployRequest.
  * Use `create(DeployRequestSchema)` to create a new message.
  */
 export const DeployRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 11);
+  messageDesc(file_kild_function_v1_function, 13);
 
 /**
  * Describes the message kild.function.v1.DeployResponse.
  * Use `create(DeployResponseSchema)` to create a new message.
  */
 export const DeployResponseSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 12);
+  messageDesc(file_kild_function_v1_function, 14);
 
 /**
  * Describes the message kild.function.v1.Header.
  * Use `create(HeaderSchema)` to create a new message.
  */
 export const HeaderSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 13);
+  messageDesc(file_kild_function_v1_function, 15);
 
 /**
  * Describes the message kild.function.v1.HttpRequest.
  * Use `create(HttpRequestSchema)` to create a new message.
  */
 export const HttpRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 14);
+  messageDesc(file_kild_function_v1_function, 16);
 
 /**
  * Describes the message kild.function.v1.InvokeRequest.
  * Use `create(InvokeRequestSchema)` to create a new message.
  */
 export const InvokeRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 15);
+  messageDesc(file_kild_function_v1_function, 17);
 
 /**
  * Describes the message kild.function.v1.LogLine.
  * Use `create(LogLineSchema)` to create a new message.
  */
 export const LogLineSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 16);
+  messageDesc(file_kild_function_v1_function, 18);
 
 /**
  * Describes the message kild.function.v1.InvokeResponse.
  * Use `create(InvokeResponseSchema)` to create a new message.
  */
 export const InvokeResponseSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 17);
+  messageDesc(file_kild_function_v1_function, 19);
+
+/**
+ * Describes the message kild.function.v1.Usage.
+ * Use `create(UsageSchema)` to create a new message.
+ */
+export const UsageSchema = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 20);
+
+/**
+ * Describes the message kild.function.v1.PutArtifactRequest.
+ * Use `create(PutArtifactRequestSchema)` to create a new message.
+ */
+export const PutArtifactRequestSchema = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 21);
+
+/**
+ * Describes the message kild.function.v1.PutArtifactResponse.
+ * Use `create(PutArtifactResponseSchema)` to create a new message.
+ */
+export const PutArtifactResponseSchema = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 22);
+
+/**
+ * Describes the message kild.function.v1.GetStreamEndpointRequest.
+ * Use `create(GetStreamEndpointRequestSchema)` to create a new message.
+ */
+export const GetStreamEndpointRequestSchema = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 23);
+
+/**
+ * Describes the message kild.function.v1.GetStreamEndpointResponse.
+ * Use `create(GetStreamEndpointResponseSchema)` to create a new message.
+ */
+export const GetStreamEndpointResponseSchema = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 24);
+
+/**
+ * Describes the message kild.function.v1.StreamEndpoint.
+ * Use `create(StreamEndpointSchema)` to create a new message.
+ */
+export const StreamEndpointSchema = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 25);
 
 /**
  * Describes the message kild.function.v1.RemoveRequest.
  * Use `create(RemoveRequestSchema)` to create a new message.
  */
 export const RemoveRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 18);
+  messageDesc(file_kild_function_v1_function, 26);
 
 /**
  * Describes the message kild.function.v1.RemoveResponse.
  * Use `create(RemoveResponseSchema)` to create a new message.
  */
 export const RemoveResponseSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 19);
+  messageDesc(file_kild_function_v1_function, 27);
 
 /**
  * Describes the message kild.function.v1.ListRequest.
  * Use `create(ListRequestSchema)` to create a new message.
  */
 export const ListRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 20);
+  messageDesc(file_kild_function_v1_function, 28);
 
 /**
  * Describes the message kild.function.v1.ListResponse.
  * Use `create(ListResponseSchema)` to create a new message.
  */
 export const ListResponseSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 21);
+  messageDesc(file_kild_function_v1_function, 29);
 
 /**
  * Describes the message kild.function.v1.LogsRequest.
  * Use `create(LogsRequestSchema)` to create a new message.
  */
 export const LogsRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 22);
+  messageDesc(file_kild_function_v1_function, 30);
 
 /**
  * Describes the message kild.function.v1.LogsResponse.
  * Use `create(LogsResponseSchema)` to create a new message.
  */
 export const LogsResponseSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 23);
+  messageDesc(file_kild_function_v1_function, 31);
 
 /**
  * Describes the message kild.function.v1.SocketOpen.
  * Use `create(SocketOpenSchema)` to create a new message.
  */
 export const SocketOpenSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 24);
+  messageDesc(file_kild_function_v1_function, 32);
 
 /**
  * Describes the message kild.function.v1.SocketFrame.
  * Use `create(SocketFrameSchema)` to create a new message.
  */
 export const SocketFrameSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 25);
+  messageDesc(file_kild_function_v1_function, 33);
 
 /**
  * Describes the message kild.function.v1.SocketClose.
  * Use `create(SocketCloseSchema)` to create a new message.
  */
 export const SocketCloseSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 26);
+  messageDesc(file_kild_function_v1_function, 34);
 
 /**
  * Describes the message kild.function.v1.SocketRequest.
  * Use `create(SocketRequestSchema)` to create a new message.
  */
 export const SocketRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 27);
+  messageDesc(file_kild_function_v1_function, 35);
 
 /**
  * Describes the message kild.function.v1.SocketAccepted.
  * Use `create(SocketAcceptedSchema)` to create a new message.
  */
 export const SocketAcceptedSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 28);
+  messageDesc(file_kild_function_v1_function, 36);
 
 /**
  * Describes the message kild.function.v1.SocketResponse.
  * Use `create(SocketResponseSchema)` to create a new message.
  */
 export const SocketResponseSchema = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 29);
+  messageDesc(file_kild_function_v1_function, 37);
 
 /**
  * Describes the enum kild.function.v1.Tier.

@@ -25,7 +25,7 @@ describe("snippets and helpers", () => {
   it("builds the bridge URL and real-client snippets", () => {
     expect(testSocketUrl("https://kild.example.com/p/x", "fn_1")).toBe("wss://kild.example.com/v1/functions/fn_1/test-socket");
     expect(websocatOf(fn, "https://k.io", "/chat?x=1", ["chat"])).toBe(
-      "websocat -H 'Authorization: Bearer $KILD_TOKEN' --protocol 'chat' 'wss://k.io/v1/functions/fn_1/invoke/chat?x=1'",
+      `websocat -H "Authorization: Bearer $KILD_TOKEN" --protocol 'chat' 'wss://k.io/v1/functions/fn_1/invoke/chat?x=1'`,
     );
     expect(jsSnippetOf({ ...fn, spec: { http: { public: true } } }, "http://localhost:5173", "/", [])).toContain('new WebSocket("ws://localhost:5173/fn/fn_1/")');
     expect(parseProtocols(" chat, json  v2 ")).toEqual(["chat", "json", "v2"]);

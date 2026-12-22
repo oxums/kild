@@ -11,6 +11,7 @@ import { bootMode } from "@/app/boot";
 import type { Bucket, BucketKey, BucketObject, KeyPermission, NewBucketKey, ObjectPage, Presigned, Snapshot, SnapshotCapability, SnapshotReason, StagedResult, VolumeOwner, FixPermissionsResult } from "./types";
 
 export interface UploadOptions {
+  method?: "PUT" | "POST";
   contentType?: string;
   /** Bytes sent so far and the total. */
   onProgress?(sent: number, total: number): void;
@@ -95,11 +96,11 @@ async function req<T>(method: string, path: string, o: { query?: Query; body?: u
 
 const list = <T>(v: T[] | null | undefined) => v ?? [];
 
-/** PUT with upload progress: fetch has none, XMLHttpRequest does. */
-function putWithProgress(path: string, body: Blob, o: UploadOptions = {}): Promise<BucketObject> {
+/** PUT (or POST) with upload progress: fetch has none, XMLHttpRequest does. Also a function's component (functions/api.ts). */
+export function putWithProgress<T = BucketObject>(path: string, body: Blob, o: UploadOptions = {}): Promise<T> {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
-    x.open("PUT", path);
+    x.open(o.method ?? "PUT", path);
     x.withCredentials = true;
     x.setRequestHeader("Accept", "application/json, application/problem+json");
     x.setRequestHeader("Content-Type", o.contentType || body.type || "application/octet-stream");
@@ -113,11 +114,11 @@ function putWithProgress(path: string, body: Blob, o: UploadOptions = {}): Promi
       } catch {
         // keep the text
       }
-      if (x.status >= 200 && x.status < 300) return resolve(data as BucketObject);
+      if (x.status >= 200 && x.status < 300) return resolve(data as T);
       reject(toApiError(data, new Response(null, { status: x.status, statusText: x.statusText })));
     };
     o.signal?.addEventListener("abort", () => x.abort(), { once: true });
-    if (o.signal?.aborted) return x.abort();
+    if (o.signal?.aborted) return reject(new DOMException("Upload cancelled", "AbortError")); // abort() before send() fires no event
     x.send(body);
   });
 }

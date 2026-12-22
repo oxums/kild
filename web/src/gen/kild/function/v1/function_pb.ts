@@ -34,7 +34,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/function/v1/function.proto.
  */
 export const file_kild_function_v1_function: GenFile = /*@__PURE__*/
-  fileDesc("Ch9raWxkL2Z1bmN0aW9uL3YxL2Z1bmN0aW9uLnByb3RvEhBraWxkLmZ1bmN0aW9uLnYxIuICCgxDYXBhYmlsaXRpZXMSJAoEdGllchgBIAEoDjIWLmtpbGQuZnVuY3Rpb24udjEuVGllchIQCghydW50aW1lcxgCIAMoCRIrCgh0cmlnZ2VycxgDIAMoDjIZLmtpbGQuZnVuY3Rpb24udjEuVHJpZ2dlchIWCg5tYXhfdGltZW91dF9tcxgEIAEoDRIYChBtYXhfbWVtb3J5X2J5dGVzGAUgASgEEhgKEG1heF9idW5kbGVfYnl0ZXMYBiABKAQSEwoLY29uY3VycmVuY3kYByABKAkSEQoJaXNvbGF0aW9uGAggASgJEhMKC3Blcm1pc3Npb25zGAkgASgIEhEKCWxhbmd1YWdlcxgKIAMoCRIRCglhdmFpbGFibGUYCyABKAgSGgoSdW5hdmFpbGFibGVfcmVhc29uGAwgASgJEg8KB3ByZXNldHMYDSADKAkSEQoJd2Vic29ja2V0GA4gASgIIhgKFkdldENhcGFiaWxpdGllc1JlcXVlc3QiTwoXR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USNAoMY2FwYWJpbGl0aWVzGAEgASgLMh4ua2lsZC5mdW5jdGlvbi52MS5DYXBhYmlsaXRpZXMiJQoERmlsZRIMCgRwYXRoGAEgASgJEg8KB2NvbnRlbnQYAiABKAwiRAoLUGVybWlzc2lvbnMSCwoDbmV0GAEgAygJEgsKA2VudhgCIAMoCRIMCgRyZWFkGAMgAygJEg0KBXdyaXRlGAQgAygJIkcKBkxpbWl0cxISCgp0aW1lb3V0X21zGAEgASgNEhQKDG1lbW9yeV9ieXRlcxgCIAEoBBITCgtjb25jdXJyZW5jeRgDIAEoDSLSAwoITWFuaWZlc3QSEwoLZnVuY3Rpb25faWQYASABKAkSEgoKcHJvamVjdF9pZBgCIAEoCRIWCg5lbnZpcm9ubWVudF9pZBgDIAEoCRIMCgRuYW1lGAQgASgJEg0KBWVudHJ5GAUgASgJEg4KBnByZXNldBgGIAEoCRIlCgVmaWxlcxgHIAMoCzIWLmtpbGQuZnVuY3Rpb24udjEuRmlsZRIwCgNlbnYYCCADKAsyIy5raWxkLmZ1bmN0aW9uLnYxLk1hbmlmZXN0LkVudkVudHJ5EigKBmxpbWl0cxgJIAEoCzIYLmtpbGQuZnVuY3Rpb24udjEuTGltaXRzEjIKC3Blcm1pc3Npb25zGAogASgLMh0ua2lsZC5mdW5jdGlvbi52MS5QZXJtaXNzaW9ucxINCgVpbWFnZRgLIAEoCRIMCgRwb3J0GAwgASgNEhQKDGVncmVzc19hbGxvdxgNIAMoCRIaChJjb21wYXRpYmlsaXR5X2RhdGUYDiABKAkSDwoHdmVyc2lvbhgPIAEoCRIVCg10cmlnZ2VyX3Rva2VuGBAgASgJGioKCEVudkVudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEitwEKC1Byb2Nlc3NQbGFuEg0KBWltYWdlGAEgASgJEhkKEWRvY2tlcmZpbGVfaW5saW5lGAIgASgJEg8KB2NvbW1hbmQYAyADKAkSDAoEcG9ydBgEIAEoDRIzCgNlbnYYBSADKAsyJi5raWxkLmZ1bmN0aW9uLnYxLlByb2Nlc3NQbGFuLkVudkVudHJ5GioKCEVudkVudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiewoKRGVwbG95bWVudBITCgtmdW5jdGlvbl9pZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEg0KBXN0YXRlGAMgASgJEg8KB21lc3NhZ2UYBCABKAkSFgoOZGVwbG95ZWRfYXRfbXMYBSABKAMSDwoHcnVudGltZRgGIAEoCSI/Cg9WYWxpZGF0ZVJlcXVlc3QSLAoIbWFuaWZlc3QYASABKAsyGi5raWxkLmZ1bmN0aW9uLnYxLk1hbmlmZXN0IkcKEFZhbGlkYXRlUmVzcG9uc2USMwoLZGlhZ25vc3RpY3MYASABKAsyHi5raWxkLmNvbXBvbmVudC52MS5EaWFnbm9zdGljcyI9Cg1EZXBsb3lSZXF1ZXN0EiwKCG1hbmlmZXN0GAEgASgLMhoua2lsZC5mdW5jdGlvbi52MS5NYW5pZmVzdCJvCg5EZXBsb3lSZXNwb25zZRIwCgpkZXBsb3ltZW50GAEgASgLMhwua2lsZC5mdW5jdGlvbi52MS5EZXBsb3ltZW50EisKBHBsYW4YAiABKAsyHS5raWxkLmZ1bmN0aW9uLnYxLlByb2Nlc3NQbGFuIiUKBkhlYWRlchIMCgRuYW1lGAEgASgJEg0KBXZhbHVlGAIgASgJInMKC0h0dHBSZXF1ZXN0Eg4KBm1ldGhvZBgBIAEoCRIMCgRwYXRoGAIgASgJEg0KBXF1ZXJ5GAMgASgJEikKB2hlYWRlcnMYBCADKAsyGC5raWxkLmZ1bmN0aW9uLnYxLkhlYWRlchIMCgRib2R5GAUgASgMIsABCg1JbnZva2VSZXF1ZXN0EhMKC2Z1bmN0aW9uX2lkGAEgASgJEhUKDWludm9jYXRpb25faWQYAiABKAkSKgoHdHJpZ2dlchgDIAEoDjIZLmtpbGQuZnVuY3Rpb24udjEuVHJpZ2dlchIuCgdyZXF1ZXN0GAQgASgLMh0ua2lsZC5mdW5jdGlvbi52MS5IdHRwUmVxdWVzdBISCgp0aW1lb3V0X21zGAUgASgNEhMKC3RyYWNlcGFyZW50GAYgASgJIt8BCgdMb2dMaW5lEgsKA3NlcRgBIAEoBBIPCgd0aW1lX21zGAIgASgDEg0KBWxldmVsGAMgASgJEgwKBHRleHQYBCABKAkSEwoLZnVuY3Rpb25faWQYBSABKAkSEAoIdHJhY2VfaWQYBiABKAkSDwoHc3Bhbl9pZBgHIAEoCRIzCgVhdHRycxgIIAMoCzIkLmtpbGQuZnVuY3Rpb24udjEuTG9nTGluZS5BdHRyc0VudHJ5GiwKCkF0dHJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKmAQoOSW52b2tlUmVzcG9uc2USDgoGc3RhdHVzGAEgASgNEikKB2hlYWRlcnMYAiADKAsyGC5raWxkLmZ1bmN0aW9uLnYxLkhlYWRlchIMCgRib2R5GAMgASgMEhMKC2R1cmF0aW9uX21zGAQgASgNEicKBGxvZ3MYBSADKAsyGS5raWxkLmZ1bmN0aW9uLnYxLkxvZ0xpbmUSDQoFZXJyb3IYBiABKAkiJAoNUmVtb3ZlUmVxdWVzdBITCgtmdW5jdGlvbl9pZBgBIAEoCSIQCg5SZW1vdmVSZXNwb25zZSINCgtMaXN0UmVxdWVzdCJBCgxMaXN0UmVzcG9uc2USMQoLZGVwbG95bWVudHMYASADKAsyHC5raWxkLmZ1bmN0aW9uLnYxLkRlcGxveW1lbnQiRAoLTG9nc1JlcXVlc3QSEwoLZnVuY3Rpb25faWQYASABKAkSEQoJYWZ0ZXJfc2VxGAIgASgEEg0KBWxpbWl0GAMgASgNIkoKDExvZ3NSZXNwb25zZRIoCgVsaW5lcxgBIAMoCzIZLmtpbGQuZnVuY3Rpb24udjEuTG9nTGluZRIQCghuZXh0X3NlcRgCIAEoBCKDAQoKU29ja2V0T3BlbhIvCgZpbnZva2UYASABKAsyHy5raWxkLmZ1bmN0aW9uLnYxLkludm9rZVJlcXVlc3QSEQoJcHJvdG9jb2xzGAIgAygJEhkKEW1heF9tZXNzYWdlX2J5dGVzGAMgASgEEhYKDmRyYWluX2dyYWNlX21zGAQgASgNIisKC1NvY2tldEZyYW1lEg4KBmJpbmFyeRgBIAEoCBIMCgRkYXRhGAIgASgMIisKC1NvY2tldENsb3NlEgwKBGNvZGUYASABKA0SDgoGcmVhc29uGAIgASgJIqQBCg1Tb2NrZXRSZXF1ZXN0EiwKBG9wZW4YASABKAsyHC5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldE9wZW5IABIuCgVmcmFtZRgCIAEoCzIdLmtpbGQuZnVuY3Rpb24udjEuU29ja2V0RnJhbWVIABIuCgVjbG9zZRgDIAEoCzIdLmtpbGQuZnVuY3Rpb24udjEuU29ja2V0Q2xvc2VIAEIFCgNtc2ciTQoOU29ja2V0QWNjZXB0ZWQSEAoIcHJvdG9jb2wYASABKAkSKQoHaGVhZGVycxgCIAMoCzIYLmtpbGQuZnVuY3Rpb24udjEuSGVhZGVyIuIBCg5Tb2NrZXRSZXNwb25zZRI0CghhY2NlcHRlZBgBIAEoCzIgLmtpbGQuZnVuY3Rpb24udjEuU29ja2V0QWNjZXB0ZWRIABIzCgdyZWZ1c2VkGAIgASgLMiAua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXNwb25zZUgAEi4KBWZyYW1lGAMgASgLMh0ua2lsZC5mdW5jdGlvbi52MS5Tb2NrZXRGcmFtZUgAEi4KBWNsb3NlGAQgASgLMh0ua2lsZC5mdW5jdGlvbi52MS5Tb2NrZXRDbG9zZUgAQgUKA21zZypACgRUaWVyEhQKEFRJRVJfVU5TUEVDSUZJRUQQABIQCgxUSUVSX0lTT0xBVEUQARIQCgxUSUVSX1BST0NFU1MQAipdCgdUcmlnZ2VyEhcKE1RSSUdHRVJfVU5TUEVDSUZJRUQQABIQCgxUUklHR0VSX0hUVFAQARIUChBUUklHR0VSX1NDSEVEVUxFEAISEQoNVFJJR0dFUl9RVUVVRRADMpIFCg9GdW5jdGlvblNlcnZpY2USZgoPR2V0Q2FwYWJpbGl0aWVzEigua2lsZC5mdW5jdGlvbi52MS5HZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Gikua2lsZC5mdW5jdGlvbi52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZRJRCghWYWxpZGF0ZRIhLmtpbGQuZnVuY3Rpb24udjEuVmFsaWRhdGVSZXF1ZXN0GiIua2lsZC5mdW5jdGlvbi52MS5WYWxpZGF0ZVJlc3BvbnNlEksKBkRlcGxveRIfLmtpbGQuZnVuY3Rpb24udjEuRGVwbG95UmVxdWVzdBogLmtpbGQuZnVuY3Rpb24udjEuRGVwbG95UmVzcG9uc2USSwoGSW52b2tlEh8ua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXF1ZXN0GiAua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXNwb25zZRJLCgZSZW1vdmUSHy5raWxkLmZ1bmN0aW9uLnYxLlJlbW92ZVJlcXVlc3QaIC5raWxkLmZ1bmN0aW9uLnYxLlJlbW92ZVJlc3BvbnNlEkUKBExpc3QSHS5raWxkLmZ1bmN0aW9uLnYxLkxpc3RSZXF1ZXN0Gh4ua2lsZC5mdW5jdGlvbi52MS5MaXN0UmVzcG9uc2USRQoETG9ncxIdLmtpbGQuZnVuY3Rpb24udjEuTG9nc1JlcXVlc3QaHi5raWxkLmZ1bmN0aW9uLnYxLkxvZ3NSZXNwb25zZRJPCgZTb2NrZXQSHy5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldFJlcXVlc3QaIC5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldFJlc3BvbnNlKAEwAUI7WjlnaXRodWIuY29tL2x1MjAwMGx1ay9raWxkL2dlbi9raWxkL2Z1bmN0aW9uL3YxO2Z1bmN0aW9udjFiBnByb3RvMw", [file_kild_component_v1_component]);
+  fileDesc("Ch9raWxkL2Z1bmN0aW9uL3YxL2Z1bmN0aW9uLnByb3RvEhBraWxkLmZ1bmN0aW9uLnYxIrUDCgxDYXBhYmlsaXRpZXMSJAoEdGllchgBIAEoDjIWLmtpbGQuZnVuY3Rpb24udjEuVGllchIQCghydW50aW1lcxgCIAMoCRIrCgh0cmlnZ2VycxgDIAMoDjIZLmtpbGQuZnVuY3Rpb24udjEuVHJpZ2dlchIWCg5tYXhfdGltZW91dF9tcxgEIAEoDRIYChBtYXhfbWVtb3J5X2J5dGVzGAUgASgEEhgKEG1heF9idW5kbGVfYnl0ZXMYBiABKAQSEwoLY29uY3VycmVuY3kYByABKAkSEQoJaXNvbGF0aW9uGAggASgJEhMKC3Blcm1pc3Npb25zGAkgASgIEhEKCWxhbmd1YWdlcxgKIAMoCRIRCglhdmFpbGFibGUYCyABKAgSGgoSdW5hdmFpbGFibGVfcmVhc29uGAwgASgJEg8KB3ByZXNldHMYDSADKAkSEQoJd2Vic29ja2V0GA4gASgIEhIKCmludGVyZmFjZXMYDyADKAkSEQoJYXJ0aWZhY3RzGBAgASgIEhMKC2h0dHBfc3RyZWFtGBEgASgIEhUKDWVncmVzc19wb2xpY3kYEiABKAgiGAoWR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdCJPChdHZXRDYXBhYmlsaXRpZXNSZXNwb25zZRI0CgxjYXBhYmlsaXRpZXMYASABKAsyHi5raWxkLmZ1bmN0aW9uLnYxLkNhcGFiaWxpdGllcyIlCgRGaWxlEgwKBHBhdGgYASABKAkSDwoHY29udGVudBgCIAEoDCJECgtQZXJtaXNzaW9ucxILCgNuZXQYASADKAkSCwoDZW52GAIgAygJEgwKBHJlYWQYAyADKAkSDQoFd3JpdGUYBCADKAkiSQoIQXJ0aWZhY3QSDgoGZGlnZXN0GAEgASgJEgwKBHNpemUYAiABKAQSEgoKbWVkaWFfdHlwZRgDIAEoCRILCgNyZWYYBCABKAkiVwoGRWdyZXNzEhEKCWFsbG93bGlzdBgBIAEoCBITCgthbGxvd19jaWRycxgCIAMoCRIVCg1hbGxvd19kb21haW5zGAMgAygJEg4KBmRldmljZRgEIAEoCSJHCgZMaW1pdHMSEgoKdGltZW91dF9tcxgBIAEoDRIUCgxtZW1vcnlfYnl0ZXMYAiABKAQSEwoLY29uY3VycmVuY3kYAyABKA0iqgQKCE1hbmlmZXN0EhMKC2Z1bmN0aW9uX2lkGAEgASgJEhIKCnByb2plY3RfaWQYAiABKAkSFgoOZW52aXJvbm1lbnRfaWQYAyABKAkSDAoEbmFtZRgEIAEoCRINCgVlbnRyeRgFIAEoCRIOCgZwcmVzZXQYBiABKAkSJQoFZmlsZXMYByADKAsyFi5raWxkLmZ1bmN0aW9uLnYxLkZpbGUSMAoDZW52GAggAygLMiMua2lsZC5mdW5jdGlvbi52MS5NYW5pZmVzdC5FbnZFbnRyeRIoCgZsaW1pdHMYCSABKAsyGC5raWxkLmZ1bmN0aW9uLnYxLkxpbWl0cxIyCgtwZXJtaXNzaW9ucxgKIAEoCzIdLmtpbGQuZnVuY3Rpb24udjEuUGVybWlzc2lvbnMSDQoFaW1hZ2UYCyABKAkSDAoEcG9ydBgMIAEoDRIUCgxlZ3Jlc3NfYWxsb3cYDSADKAkSGgoSY29tcGF0aWJpbGl0eV9kYXRlGA4gASgJEg8KB3ZlcnNpb24YDyABKAkSFQoNdHJpZ2dlcl90b2tlbhgQIAEoCRIsCghhcnRpZmFjdBgRIAEoCzIaLmtpbGQuZnVuY3Rpb24udjEuQXJ0aWZhY3QSKAoGZWdyZXNzGBIgASgLMhgua2lsZC5mdW5jdGlvbi52MS5FZ3Jlc3MaKgoIRW52RW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASK3AQoLUHJvY2Vzc1BsYW4SDQoFaW1hZ2UYASABKAkSGQoRZG9ja2VyZmlsZV9pbmxpbmUYAiABKAkSDwoHY29tbWFuZBgDIAMoCRIMCgRwb3J0GAQgASgNEjMKA2VudhgFIAMoCzImLmtpbGQuZnVuY3Rpb24udjEuUHJvY2Vzc1BsYW4uRW52RW50cnkaKgoIRW52RW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKSAQoKRGVwbG95bWVudBITCgtmdW5jdGlvbl9pZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEg0KBXN0YXRlGAMgASgJEg8KB21lc3NhZ2UYBCABKAkSFgoOZGVwbG95ZWRfYXRfbXMYBSABKAMSDwoHcnVudGltZRgGIAEoCRIVCg1lZ3Jlc3NfZGV2aWNlGAcgASgJIj8KD1ZhbGlkYXRlUmVxdWVzdBIsCghtYW5pZmVzdBgBIAEoCzIaLmtpbGQuZnVuY3Rpb24udjEuTWFuaWZlc3QiRwoQVmFsaWRhdGVSZXNwb25zZRIzCgtkaWFnbm9zdGljcxgBIAEoCzIeLmtpbGQuY29tcG9uZW50LnYxLkRpYWdub3N0aWNzIj0KDURlcGxveVJlcXVlc3QSLAoIbWFuaWZlc3QYASABKAsyGi5raWxkLmZ1bmN0aW9uLnYxLk1hbmlmZXN0IokBCg5EZXBsb3lSZXNwb25zZRIwCgpkZXBsb3ltZW50GAEgASgLMhwua2lsZC5mdW5jdGlvbi52MS5EZXBsb3ltZW50EisKBHBsYW4YAiABKAsyHS5raWxkLmZ1bmN0aW9uLnYxLlByb2Nlc3NQbGFuEhgKEG1pc3NpbmdfYXJ0aWZhY3QYAyABKAgiJQoGSGVhZGVyEgwKBG5hbWUYASABKAkSDQoFdmFsdWUYAiABKAkicwoLSHR0cFJlcXVlc3QSDgoGbWV0aG9kGAEgASgJEgwKBHBhdGgYAiABKAkSDQoFcXVlcnkYAyABKAkSKQoHaGVhZGVycxgEIAMoCzIYLmtpbGQuZnVuY3Rpb24udjEuSGVhZGVyEgwKBGJvZHkYBSABKAwiwAEKDUludm9rZVJlcXVlc3QSEwoLZnVuY3Rpb25faWQYASABKAkSFQoNaW52b2NhdGlvbl9pZBgCIAEoCRIqCgd0cmlnZ2VyGAMgASgOMhkua2lsZC5mdW5jdGlvbi52MS5UcmlnZ2VyEi4KB3JlcXVlc3QYBCABKAsyHS5raWxkLmZ1bmN0aW9uLnYxLkh0dHBSZXF1ZXN0EhIKCnRpbWVvdXRfbXMYBSABKA0SEwoLdHJhY2VwYXJlbnQYBiABKAki3wEKB0xvZ0xpbmUSCwoDc2VxGAEgASgEEg8KB3RpbWVfbXMYAiABKAMSDQoFbGV2ZWwYAyABKAkSDAoEdGV4dBgEIAEoCRITCgtmdW5jdGlvbl9pZBgFIAEoCRIQCgh0cmFjZV9pZBgGIAEoCRIPCgdzcGFuX2lkGAcgASgJEjMKBWF0dHJzGAggAygLMiQua2lsZC5mdW5jdGlvbi52MS5Mb2dMaW5lLkF0dHJzRW50cnkaLAoKQXR0cnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIs4BCg5JbnZva2VSZXNwb25zZRIOCgZzdGF0dXMYASABKA0SKQoHaGVhZGVycxgCIAMoCzIYLmtpbGQuZnVuY3Rpb24udjEuSGVhZGVyEgwKBGJvZHkYAyABKAwSEwoLZHVyYXRpb25fbXMYBCABKA0SJwoEbG9ncxgFIAMoCzIZLmtpbGQuZnVuY3Rpb24udjEuTG9nTGluZRINCgVlcnJvchgGIAEoCRImCgV1c2FnZRgHIAEoCzIXLmtpbGQuZnVuY3Rpb24udjEuVXNhZ2UihgEKBVVzYWdlEhkKEXBlYWtfbWVtb3J5X2J5dGVzGAEgASgEEhkKEW91dGJvdW5kX3JlcXVlc3RzGAIgASgNEhkKEW91dGJvdW5kX3R4X2J5dGVzGAMgASgEEhkKEW91dGJvdW5kX3J4X2J5dGVzGAQgASgEEhEKCWxvZ19saW5lcxgFIAEoDSJcChJQdXRBcnRpZmFjdFJlcXVlc3QSLgoIYXJ0aWZhY3QYASABKAsyGi5raWxkLmZ1bmN0aW9uLnYxLkFydGlmYWN0SAASDwoFY2h1bmsYAiABKAxIAEIFCgNtc2ciFQoTUHV0QXJ0aWZhY3RSZXNwb25zZSIaChhHZXRTdHJlYW1FbmRwb2ludFJlcXVlc3QiTwoZR2V0U3RyZWFtRW5kcG9pbnRSZXNwb25zZRIyCghlbmRwb2ludBgBIAEoCzIgLmtpbGQuZnVuY3Rpb24udjEuU3RyZWFtRW5kcG9pbnQiUwoOU3RyZWFtRW5kcG9pbnQSDwoHbmV0d29yaxgBIAEoCRIPCgdhZGRyZXNzGAIgASgJEgsKA2tleRgDIAEoDBISCgptYXhfYWdlX21zGAQgASgNIiQKDVJlbW92ZVJlcXVlc3QSEwoLZnVuY3Rpb25faWQYASABKAkiEAoOUmVtb3ZlUmVzcG9uc2UiDQoLTGlzdFJlcXVlc3QiQQoMTGlzdFJlc3BvbnNlEjEKC2RlcGxveW1lbnRzGAEgAygLMhwua2lsZC5mdW5jdGlvbi52MS5EZXBsb3ltZW50IlsKC0xvZ3NSZXF1ZXN0EhMKC2Z1bmN0aW9uX2lkGAEgASgJEhEKCWFmdGVyX3NlcRgCIAEoBBINCgVsaW1pdBgDIAEoDRIVCg1pbnZvY2F0aW9uX2lkGAQgASgJIkoKDExvZ3NSZXNwb25zZRIoCgVsaW5lcxgBIAMoCzIZLmtpbGQuZnVuY3Rpb24udjEuTG9nTGluZRIQCghuZXh0X3NlcRgCIAEoBCKDAQoKU29ja2V0T3BlbhIvCgZpbnZva2UYASABKAsyHy5raWxkLmZ1bmN0aW9uLnYxLkludm9rZVJlcXVlc3QSEQoJcHJvdG9jb2xzGAIgAygJEhkKEW1heF9tZXNzYWdlX2J5dGVzGAMgASgEEhYKDmRyYWluX2dyYWNlX21zGAQgASgNIisKC1NvY2tldEZyYW1lEg4KBmJpbmFyeRgBIAEoCBIMCgRkYXRhGAIgASgMIisKC1NvY2tldENsb3NlEgwKBGNvZGUYASABKA0SDgoGcmVhc29uGAIgASgJIqQBCg1Tb2NrZXRSZXF1ZXN0EiwKBG9wZW4YASABKAsyHC5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldE9wZW5IABIuCgVmcmFtZRgCIAEoCzIdLmtpbGQuZnVuY3Rpb24udjEuU29ja2V0RnJhbWVIABIuCgVjbG9zZRgDIAEoCzIdLmtpbGQuZnVuY3Rpb24udjEuU29ja2V0Q2xvc2VIAEIFCgNtc2ciTQoOU29ja2V0QWNjZXB0ZWQSEAoIcHJvdG9jb2wYASABKAkSKQoHaGVhZGVycxgCIAMoCzIYLmtpbGQuZnVuY3Rpb24udjEuSGVhZGVyIuIBCg5Tb2NrZXRSZXNwb25zZRI0CghhY2NlcHRlZBgBIAEoCzIgLmtpbGQuZnVuY3Rpb24udjEuU29ja2V0QWNjZXB0ZWRIABIzCgdyZWZ1c2VkGAIgASgLMiAua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXNwb25zZUgAEi4KBWZyYW1lGAMgASgLMh0ua2lsZC5mdW5jdGlvbi52MS5Tb2NrZXRGcmFtZUgAEi4KBWNsb3NlGAQgASgLMh0ua2lsZC5mdW5jdGlvbi52MS5Tb2NrZXRDbG9zZUgAQgUKA21zZypACgRUaWVyEhQKEFRJRVJfVU5TUEVDSUZJRUQQABIQCgxUSUVSX0lTT0xBVEUQARIQCgxUSUVSX1BST0NFU1MQAipdCgdUcmlnZ2VyEhcKE1RSSUdHRVJfVU5TUEVDSUZJRUQQABIQCgxUUklHR0VSX0hUVFAQARIUChBUUklHR0VSX1NDSEVEVUxFEAISEQoNVFJJR0dFUl9RVUVVRRADMt4GCg9GdW5jdGlvblNlcnZpY2USZgoPR2V0Q2FwYWJpbGl0aWVzEigua2lsZC5mdW5jdGlvbi52MS5HZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Gikua2lsZC5mdW5jdGlvbi52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZRJRCghWYWxpZGF0ZRIhLmtpbGQuZnVuY3Rpb24udjEuVmFsaWRhdGVSZXF1ZXN0GiIua2lsZC5mdW5jdGlvbi52MS5WYWxpZGF0ZVJlc3BvbnNlEksKBkRlcGxveRIfLmtpbGQuZnVuY3Rpb24udjEuRGVwbG95UmVxdWVzdBogLmtpbGQuZnVuY3Rpb24udjEuRGVwbG95UmVzcG9uc2USSwoGSW52b2tlEh8ua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXF1ZXN0GiAua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXNwb25zZRJLCgZSZW1vdmUSHy5raWxkLmZ1bmN0aW9uLnYxLlJlbW92ZVJlcXVlc3QaIC5raWxkLmZ1bmN0aW9uLnYxLlJlbW92ZVJlc3BvbnNlEkUKBExpc3QSHS5raWxkLmZ1bmN0aW9uLnYxLkxpc3RSZXF1ZXN0Gh4ua2lsZC5mdW5jdGlvbi52MS5MaXN0UmVzcG9uc2USRQoETG9ncxIdLmtpbGQuZnVuY3Rpb24udjEuTG9nc1JlcXVlc3QaHi5raWxkLmZ1bmN0aW9uLnYxLkxvZ3NSZXNwb25zZRJPCgZTb2NrZXQSHy5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldFJlcXVlc3QaIC5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldFJlc3BvbnNlKAEwARJcCgtQdXRBcnRpZmFjdBIkLmtpbGQuZnVuY3Rpb24udjEuUHV0QXJ0aWZhY3RSZXF1ZXN0GiUua2lsZC5mdW5jdGlvbi52MS5QdXRBcnRpZmFjdFJlc3BvbnNlKAESbAoRR2V0U3RyZWFtRW5kcG9pbnQSKi5raWxkLmZ1bmN0aW9uLnYxLkdldFN0cmVhbUVuZHBvaW50UmVxdWVzdBorLmtpbGQuZnVuY3Rpb24udjEuR2V0U3RyZWFtRW5kcG9pbnRSZXNwb25zZUI7WjlnaXRodWIuY29tL2x1MjAwMGx1ay9raWxkL2dlbi9raWxkL2Z1bmN0aW9uL3YxO2Z1bmN0aW9udjFiBnByb3RvMw", [file_kild_component_v1_component]);
 
 /**
  * @generated from message kild.function.v1.Capabilities
@@ -132,6 +132,36 @@ export type Capabilities = Message<"kild.function.v1.Capabilities"> & {
    * @generated from field: bool websocket = 14;
    */
   websocket: boolean;
+
+  /**
+   * What a function's artifact may export, e.g. "wasi-http@0.2" (f/wasm).
+   *
+   * @generated from field: repeated string interfaces = 15;
+   */
+  interfaces: string[];
+
+  /**
+   * Functions are one binary artifact (Manifest.artifact), not source files;
+   * max_bundle_bytes bounds it. PutArtifact is implemented.
+   *
+   * @generated from field: bool artifacts = 16;
+   */
+  artifacts: boolean;
+
+  /**
+   * GetStreamEndpoint is implemented: HTTP calls may stream.
+   *
+   * @generated from field: bool http_stream = 17;
+   */
+  httpStream: boolean;
+
+  /**
+   * The runner makes outbound requests itself and enforces Manifest.egress in
+   * full: names, ranges and the way out. Others get Manifest.egress_allow.
+   *
+   * @generated from field: bool egress_policy = 18;
+   */
+  egressPolicy: boolean;
 };
 
 /**
@@ -239,6 +269,92 @@ export const PermissionsSchema: GenMessage<Permissions> = /*@__PURE__*/
   messageDesc(file_kild_function_v1_function, 4);
 
 /**
+ * Artifact is a function's code as one binary, named by its content (D123).
+ *
+ * @generated from message kild.function.v1.Artifact
+ */
+export type Artifact = Message<"kild.function.v1.Artifact"> & {
+  /**
+   * of the bytes: "sha256:<64 hex>"
+   *
+   * @generated from field: string digest = 1;
+   */
+  digest: string;
+
+  /**
+   * @generated from field: uint64 size = 2;
+   */
+  size: bigint;
+
+  /**
+   * "application/wasm"
+   *
+   * @generated from field: string media_type = 3;
+   */
+  mediaType: string;
+
+  /**
+   * the OCI manifest that holds it, for messages: "functions/res_1@sha256:..."
+   *
+   * @generated from field: string ref = 4;
+   */
+  ref: string;
+};
+
+/**
+ * Describes the message kild.function.v1.Artifact.
+ * Use `create(ArtifactSchema)` to create a new message.
+ */
+export const ArtifactSchema: GenMessage<Artifact> = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 5);
+
+/**
+ * Egress is the policy a runner with capabilities.egress_policy enforces on
+ * every connection a function opens (D89). The node's deny list (metadata,
+ * private and special-purpose ranges) always applies as well.
+ *
+ * @generated from message kild.function.v1.Egress
+ */
+export type Egress = Message<"kild.function.v1.Egress"> & {
+  /**
+   * only allow_cidrs and allow_domains may be reached
+   *
+   * @generated from field: bool allowlist = 1;
+   */
+  allowlist: boolean;
+
+  /**
+   * "203.0.113.0/24"
+   *
+   * @generated from field: repeated string allow_cidrs = 2;
+   */
+  allowCidrs: string[];
+
+  /**
+   * "api.stripe.com", "*.github.com" (any depth below)
+   *
+   * @generated from field: repeated string allow_domains = 3;
+   */
+  allowDomains: string[];
+
+  /**
+   * Every connection must leave through this network interface (an egress
+   * gateway's tunnel, NetworkService.SetHostPaths). A runner that cannot bind
+   * to it refuses the connection. Empty: the host's own route.
+   *
+   * @generated from field: string device = 4;
+   */
+  device: string;
+};
+
+/**
+ * Describes the message kild.function.v1.Egress.
+ * Use `create(EgressSchema)` to create a new message.
+ */
+export const EgressSchema: GenMessage<Egress> = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 6);
+
+/**
  * @generated from message kild.function.v1.Limits
  */
 export type Limits = Message<"kild.function.v1.Limits"> & {
@@ -267,7 +383,7 @@ export type Limits = Message<"kild.function.v1.Limits"> & {
  * Use `create(LimitsSchema)` to create a new message.
  */
 export const LimitsSchema: GenMessage<Limits> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 5);
+  messageDesc(file_kild_function_v1_function, 7);
 
 /**
  * @generated from message kild.function.v1.Manifest
@@ -374,6 +490,22 @@ export type Manifest = Message<"kild.function.v1.Manifest"> & {
    * @generated from field: string trigger_token = 16;
    */
   triggerToken: string;
+
+  /**
+   * The code, for runners with capabilities.artifacts; files is then empty.
+   *
+   * @generated from field: kild.function.v1.Artifact artifact = 17;
+   */
+  artifact?: Artifact | undefined;
+
+  /**
+   * The egress policy, for runners with capabilities.egress_policy;
+   * egress_allow is then empty. Unset: open. Deploying the same version with
+   * another policy applies it at once.
+   *
+   * @generated from field: kild.function.v1.Egress egress = 18;
+   */
+  egress?: Egress | undefined;
 };
 
 /**
@@ -381,7 +513,7 @@ export type Manifest = Message<"kild.function.v1.Manifest"> & {
  * Use `create(ManifestSchema)` to create a new message.
  */
 export const ManifestSchema: GenMessage<Manifest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 6);
+  messageDesc(file_kild_function_v1_function, 8);
 
 /**
  * ProcessPlan is what a process-tier runner asks the core to run.
@@ -426,7 +558,7 @@ export type ProcessPlan = Message<"kild.function.v1.ProcessPlan"> & {
  * Use `create(ProcessPlanSchema)` to create a new message.
  */
 export const ProcessPlanSchema: GenMessage<ProcessPlan> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 7);
+  messageDesc(file_kild_function_v1_function, 9);
 
 /**
  * @generated from message kild.function.v1.Deployment
@@ -467,6 +599,15 @@ export type Deployment = Message<"kild.function.v1.Deployment"> & {
    * @generated from field: string runtime = 6;
    */
   runtime: string;
+
+  /**
+   * The device its requests leave through (Egress.device); empty: straight out.
+   * Runners with capabilities.egress_policy fill it: Kild finds out here, also
+   * after a restart, which functions a new egress gateway does not hold yet.
+   *
+   * @generated from field: string egress_device = 7;
+   */
+  egressDevice: string;
 };
 
 /**
@@ -474,7 +615,7 @@ export type Deployment = Message<"kild.function.v1.Deployment"> & {
  * Use `create(DeploymentSchema)` to create a new message.
  */
 export const DeploymentSchema: GenMessage<Deployment> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 8);
+  messageDesc(file_kild_function_v1_function, 10);
 
 /**
  * @generated from message kild.function.v1.ValidateRequest
@@ -491,7 +632,7 @@ export type ValidateRequest = Message<"kild.function.v1.ValidateRequest"> & {
  * Use `create(ValidateRequestSchema)` to create a new message.
  */
 export const ValidateRequestSchema: GenMessage<ValidateRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 9);
+  messageDesc(file_kild_function_v1_function, 11);
 
 /**
  * @generated from message kild.function.v1.ValidateResponse
@@ -508,7 +649,7 @@ export type ValidateResponse = Message<"kild.function.v1.ValidateResponse"> & {
  * Use `create(ValidateResponseSchema)` to create a new message.
  */
 export const ValidateResponseSchema: GenMessage<ValidateResponse> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 10);
+  messageDesc(file_kild_function_v1_function, 12);
 
 /**
  * @generated from message kild.function.v1.DeployRequest
@@ -525,7 +666,7 @@ export type DeployRequest = Message<"kild.function.v1.DeployRequest"> & {
  * Use `create(DeployRequestSchema)` to create a new message.
  */
 export const DeployRequestSchema: GenMessage<DeployRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 11);
+  messageDesc(file_kild_function_v1_function, 13);
 
 /**
  * @generated from message kild.function.v1.DeployResponse
@@ -542,6 +683,14 @@ export type DeployResponse = Message<"kild.function.v1.DeployResponse"> & {
    * @generated from field: kild.function.v1.ProcessPlan plan = 2;
    */
   plan?: ProcessPlan | undefined;
+
+  /**
+   * The runner does not hold manifest.artifact: send it with PutArtifact and
+   * deploy again. Nothing changed.
+   *
+   * @generated from field: bool missing_artifact = 3;
+   */
+  missingArtifact: boolean;
 };
 
 /**
@@ -549,7 +698,7 @@ export type DeployResponse = Message<"kild.function.v1.DeployResponse"> & {
  * Use `create(DeployResponseSchema)` to create a new message.
  */
 export const DeployResponseSchema: GenMessage<DeployResponse> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 12);
+  messageDesc(file_kild_function_v1_function, 14);
 
 /**
  * @generated from message kild.function.v1.Header
@@ -571,7 +720,7 @@ export type Header = Message<"kild.function.v1.Header"> & {
  * Use `create(HeaderSchema)` to create a new message.
  */
 export const HeaderSchema: GenMessage<Header> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 13);
+  messageDesc(file_kild_function_v1_function, 15);
 
 /**
  * @generated from message kild.function.v1.HttpRequest
@@ -612,7 +761,7 @@ export type HttpRequest = Message<"kild.function.v1.HttpRequest"> & {
  * Use `create(HttpRequestSchema)` to create a new message.
  */
 export const HttpRequestSchema: GenMessage<HttpRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 14);
+  messageDesc(file_kild_function_v1_function, 16);
 
 /**
  * @generated from message kild.function.v1.InvokeRequest
@@ -658,7 +807,7 @@ export type InvokeRequest = Message<"kild.function.v1.InvokeRequest"> & {
  * Use `create(InvokeRequestSchema)` to create a new message.
  */
 export const InvokeRequestSchema: GenMessage<InvokeRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 15);
+  messageDesc(file_kild_function_v1_function, 17);
 
 /**
  * @generated from message kild.function.v1.LogLine
@@ -722,7 +871,7 @@ export type LogLine = Message<"kild.function.v1.LogLine"> & {
  * Use `create(LogLineSchema)` to create a new message.
  */
 export const LogLineSchema: GenMessage<LogLine> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 16);
+  messageDesc(file_kild_function_v1_function, 18);
 
 /**
  * @generated from message kild.function.v1.InvokeResponse
@@ -761,6 +910,13 @@ export type InvokeResponse = Message<"kild.function.v1.InvokeResponse"> & {
    * @generated from field: string error = 6;
    */
   error: string;
+
+  /**
+   * unset: the runner does not measure it
+   *
+   * @generated from field: kild.function.v1.Usage usage = 7;
+   */
+  usage?: Usage | undefined;
 };
 
 /**
@@ -768,7 +924,185 @@ export type InvokeResponse = Message<"kild.function.v1.InvokeResponse"> & {
  * Use `create(InvokeResponseSchema)` to create a new message.
  */
 export const InvokeResponseSchema: GenMessage<InvokeResponse> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 17);
+  messageDesc(file_kild_function_v1_function, 19);
+
+/**
+ * Usage is what one invocation took.
+ *
+ * @generated from message kild.function.v1.Usage
+ */
+export type Usage = Message<"kild.function.v1.Usage"> & {
+  /**
+   * @generated from field: uint64 peak_memory_bytes = 1;
+   */
+  peakMemoryBytes: bigint;
+
+  /**
+   * @generated from field: uint32 outbound_requests = 2;
+   */
+  outboundRequests: number;
+
+  /**
+   * request bodies sent
+   *
+   * @generated from field: uint64 outbound_tx_bytes = 3;
+   */
+  outboundTxBytes: bigint;
+
+  /**
+   * response bodies received
+   *
+   * @generated from field: uint64 outbound_rx_bytes = 4;
+   */
+  outboundRxBytes: bigint;
+
+  /**
+   * lines the call printed (LogsRequest.invocation_id)
+   *
+   * @generated from field: uint32 log_lines = 5;
+   */
+  logLines: number;
+};
+
+/**
+ * Describes the message kild.function.v1.Usage.
+ * Use `create(UsageSchema)` to create a new message.
+ */
+export const UsageSchema: GenMessage<Usage> = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 20);
+
+/**
+ * @generated from message kild.function.v1.PutArtifactRequest
+ */
+export type PutArtifactRequest = Message<"kild.function.v1.PutArtifactRequest"> & {
+  /**
+   * @generated from oneof kild.function.v1.PutArtifactRequest.msg
+   */
+  msg: {
+    /**
+     * first message
+     *
+     * @generated from field: kild.function.v1.Artifact artifact = 1;
+     */
+    value: Artifact;
+    case: "artifact";
+  } | {
+    /**
+     * @generated from field: bytes chunk = 2;
+     */
+    value: Uint8Array;
+    case: "chunk";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kild.function.v1.PutArtifactRequest.
+ * Use `create(PutArtifactRequestSchema)` to create a new message.
+ */
+export const PutArtifactRequestSchema: GenMessage<PutArtifactRequest> = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 21);
+
+/**
+ * @generated from message kild.function.v1.PutArtifactResponse
+ */
+export type PutArtifactResponse = Message<"kild.function.v1.PutArtifactResponse"> & {
+};
+
+/**
+ * Describes the message kild.function.v1.PutArtifactResponse.
+ * Use `create(PutArtifactResponseSchema)` to create a new message.
+ */
+export const PutArtifactResponseSchema: GenMessage<PutArtifactResponse> = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 22);
+
+/**
+ * @generated from message kild.function.v1.GetStreamEndpointRequest
+ */
+export type GetStreamEndpointRequest = Message<"kild.function.v1.GetStreamEndpointRequest"> & {
+};
+
+/**
+ * Describes the message kild.function.v1.GetStreamEndpointRequest.
+ * Use `create(GetStreamEndpointRequestSchema)` to create a new message.
+ */
+export const GetStreamEndpointRequestSchema: GenMessage<GetStreamEndpointRequest> = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 23);
+
+/**
+ * @generated from message kild.function.v1.GetStreamEndpointResponse
+ */
+export type GetStreamEndpointResponse = Message<"kild.function.v1.GetStreamEndpointResponse"> & {
+  /**
+   * @generated from field: kild.function.v1.StreamEndpoint endpoint = 1;
+   */
+  endpoint?: StreamEndpoint | undefined;
+};
+
+/**
+ * Describes the message kild.function.v1.GetStreamEndpointResponse.
+ * Use `create(GetStreamEndpointResponseSchema)` to create a new message.
+ */
+export const GetStreamEndpointResponseSchema: GenMessage<GetStreamEndpointResponse> = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 24);
+
+/**
+ * StreamEndpoint is an HTTP server (HTTP/2 without TLS) that runs functions.
+ * A request is the function's own request plus these headers, which only a
+ * holder of key can sign (all x-kild-fn-* headers are removed before the
+ * function sees the request):
+ *
+ *   x-kild-fn-id          the function id
+ *   x-kild-fn-invocation  the invocation id: refused once a call with it has run; one
+ *                         answered "busy" or "not_found" may be sent again
+ *   x-kild-fn-trigger     http, schedule or queue
+ *   x-kild-fn-timeout     milliseconds the call may take
+ *   x-kild-fn-time        when it was signed, Unix milliseconds
+ *   x-kild-fn-signature   hex HMAC-SHA256 with key over the lines "v1", id,
+ *                         invocation, trigger, timeout, time, method, path with
+ *                         query, traceparent; joined by "\n"
+ *
+ * A request older or newer than max_age_ms is refused. The function's answer
+ * comes back as it is produced; the trailer x-kild-fn-result ends it: base64
+ * of an InvokeResponse without headers and body. An answer the runner gives in
+ * the function's place carries x-kild-fn-error with one word: "unauthorized",
+ * "not_found", "busy", "timeout" or "failed".
+ *
+ * @generated from message kild.function.v1.StreamEndpoint
+ */
+export type StreamEndpoint = Message<"kild.function.v1.StreamEndpoint"> & {
+  /**
+   * "unix" or "tcp"
+   *
+   * @generated from field: string network = 1;
+   */
+  network: string;
+
+  /**
+   * a socket path, or host:port on loopback
+   *
+   * @generated from field: string address = 2;
+   */
+  address: string;
+
+  /**
+   * travels only over the component socket; a restarted runner has another
+   *
+   * @generated from field: bytes key = 3;
+   */
+  key: Uint8Array;
+
+  /**
+   * @generated from field: uint32 max_age_ms = 4;
+   */
+  maxAgeMs: number;
+};
+
+/**
+ * Describes the message kild.function.v1.StreamEndpoint.
+ * Use `create(StreamEndpointSchema)` to create a new message.
+ */
+export const StreamEndpointSchema: GenMessage<StreamEndpoint> = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 25);
 
 /**
  * @generated from message kild.function.v1.RemoveRequest
@@ -785,7 +1119,7 @@ export type RemoveRequest = Message<"kild.function.v1.RemoveRequest"> & {
  * Use `create(RemoveRequestSchema)` to create a new message.
  */
 export const RemoveRequestSchema: GenMessage<RemoveRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 18);
+  messageDesc(file_kild_function_v1_function, 26);
 
 /**
  * @generated from message kild.function.v1.RemoveResponse
@@ -798,7 +1132,7 @@ export type RemoveResponse = Message<"kild.function.v1.RemoveResponse"> & {
  * Use `create(RemoveResponseSchema)` to create a new message.
  */
 export const RemoveResponseSchema: GenMessage<RemoveResponse> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 19);
+  messageDesc(file_kild_function_v1_function, 27);
 
 /**
  * @generated from message kild.function.v1.ListRequest
@@ -811,7 +1145,7 @@ export type ListRequest = Message<"kild.function.v1.ListRequest"> & {
  * Use `create(ListRequestSchema)` to create a new message.
  */
 export const ListRequestSchema: GenMessage<ListRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 20);
+  messageDesc(file_kild_function_v1_function, 28);
 
 /**
  * @generated from message kild.function.v1.ListResponse
@@ -828,7 +1162,7 @@ export type ListResponse = Message<"kild.function.v1.ListResponse"> & {
  * Use `create(ListResponseSchema)` to create a new message.
  */
 export const ListResponseSchema: GenMessage<ListResponse> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 21);
+  messageDesc(file_kild_function_v1_function, 29);
 
 /**
  * @generated from message kild.function.v1.LogsRequest
@@ -850,6 +1184,15 @@ export type LogsRequest = Message<"kild.function.v1.LogsRequest"> & {
    * @generated from field: uint32 limit = 3;
    */
   limit: number;
+
+  /**
+   * Only what this call printed (capabilities.http_stream: a streamed answer
+   * carries no logs, only Usage.log_lines). The runner waits a moment for
+   * lines still on their way. next_seq is then 0.
+   *
+   * @generated from field: string invocation_id = 4;
+   */
+  invocationId: string;
 };
 
 /**
@@ -857,7 +1200,7 @@ export type LogsRequest = Message<"kild.function.v1.LogsRequest"> & {
  * Use `create(LogsRequestSchema)` to create a new message.
  */
 export const LogsRequestSchema: GenMessage<LogsRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 22);
+  messageDesc(file_kild_function_v1_function, 30);
 
 /**
  * @generated from message kild.function.v1.LogsResponse
@@ -881,7 +1224,7 @@ export type LogsResponse = Message<"kild.function.v1.LogsResponse"> & {
  * Use `create(LogsResponseSchema)` to create a new message.
  */
 export const LogsResponseSchema: GenMessage<LogsResponse> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 23);
+  messageDesc(file_kild_function_v1_function, 31);
 
 /**
  * @generated from message kild.function.v1.SocketOpen
@@ -921,7 +1264,7 @@ export type SocketOpen = Message<"kild.function.v1.SocketOpen"> & {
  * Use `create(SocketOpenSchema)` to create a new message.
  */
 export const SocketOpenSchema: GenMessage<SocketOpen> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 24);
+  messageDesc(file_kild_function_v1_function, 32);
 
 /**
  * @generated from message kild.function.v1.SocketFrame
@@ -945,7 +1288,7 @@ export type SocketFrame = Message<"kild.function.v1.SocketFrame"> & {
  * Use `create(SocketFrameSchema)` to create a new message.
  */
 export const SocketFrameSchema: GenMessage<SocketFrame> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 25);
+  messageDesc(file_kild_function_v1_function, 33);
 
 /**
  * SocketClose is a close in either direction. Codes 1005 (none given) and
@@ -970,7 +1313,7 @@ export type SocketClose = Message<"kild.function.v1.SocketClose"> & {
  * Use `create(SocketCloseSchema)` to create a new message.
  */
 export const SocketCloseSchema: GenMessage<SocketClose> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 26);
+  messageDesc(file_kild_function_v1_function, 34);
 
 /**
  * @generated from message kild.function.v1.SocketRequest
@@ -1007,7 +1350,7 @@ export type SocketRequest = Message<"kild.function.v1.SocketRequest"> & {
  * Use `create(SocketRequestSchema)` to create a new message.
  */
 export const SocketRequestSchema: GenMessage<SocketRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 27);
+  messageDesc(file_kild_function_v1_function, 35);
 
 /**
  * @generated from message kild.function.v1.SocketAccepted
@@ -1033,7 +1376,7 @@ export type SocketAccepted = Message<"kild.function.v1.SocketAccepted"> & {
  * Use `create(SocketAcceptedSchema)` to create a new message.
  */
 export const SocketAcceptedSchema: GenMessage<SocketAccepted> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 28);
+  messageDesc(file_kild_function_v1_function, 36);
 
 /**
  * @generated from message kild.function.v1.SocketResponse
@@ -1079,7 +1422,7 @@ export type SocketResponse = Message<"kild.function.v1.SocketResponse"> & {
  * Use `create(SocketResponseSchema)` to create a new message.
  */
 export const SocketResponseSchema: GenMessage<SocketResponse> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 29);
+  messageDesc(file_kild_function_v1_function, 37);
 
 /**
  * @generated from enum kild.function.v1.Tier
@@ -1226,6 +1569,30 @@ export const FunctionService: GenService<{
     methodKind: "bidi_streaming";
     input: typeof SocketRequestSchema;
     output: typeof SocketResponseSchema;
+  },
+  /**
+   * Hands the runner an artifact's bytes (capabilities.artifacts): the core
+   * calls it when Deploy answers missing_artifact, then deploys again. The
+   * first message names the artifact, the rest carry its bytes in order. The
+   * runner checks the size and the digest and keeps nothing that differs.
+   *
+   * @generated from rpc kild.function.v1.FunctionService.PutArtifact
+   */
+  putArtifact: {
+    methodKind: "client_streaming";
+    input: typeof PutArtifactRequestSchema;
+    output: typeof PutArtifactResponseSchema;
+  },
+  /**
+   * Where the runner serves HTTP itself (capabilities.http_stream), so bodies
+   * stream both ways. See StreamEndpoint for the request's format.
+   *
+   * @generated from rpc kild.function.v1.FunctionService.GetStreamEndpoint
+   */
+  getStreamEndpoint: {
+    methodKind: "unary";
+    input: typeof GetStreamEndpointRequestSchema;
+    output: typeof GetStreamEndpointResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_kild_function_v1_function, 0);

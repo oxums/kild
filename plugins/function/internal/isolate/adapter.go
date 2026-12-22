@@ -277,13 +277,13 @@ func (a *Adapter) start(ctx context.Context, f *fn, bin string, cfg *Config) err
 	cmd := exec.Command(bin, l.Args...) //nolint:gosec // the configured runtime binary
 	cmd.Dir = f.dir
 	cmd.Env = flatten(l.Env)
-	setProcAttrs(cmd)
+	SetProcAttrs(cmd)
 	stdout, _ := cmd.StdoutPipe()
 	stderr, _ := cmd.StderrPipe()
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start %s: %w", a.rt.Name, err)
 	}
-	tieToServer(cmd)
+	TieToServer(cmd)
 	done := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(2)

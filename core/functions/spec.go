@@ -16,7 +16,7 @@ import (
 	"github.com/lu2000luk/kild/core/store"
 )
 
-// Tiers (docs/10): isolate runners (f/deno, f/workerd, f/fake) run the code
+// Tiers (docs/10): isolate runners (f/deno, f/workerd, f/wasm, f/fake) run the code
 // themselves; process runners (f/source, f/oci) plan a container the deploy
 // engine builds and runs like a service.
 const (
@@ -38,6 +38,7 @@ type Spec struct {
 	Preset            string      `json:"preset,omitempty" doc:"Process runners that build from files (f/source): node, bun or python."`
 	Entry             string      `json:"entry,omitempty" doc:"The file that exports the handlers, e.g. index.ts."`
 	Files             []File      `json:"files,omitempty"`
+	Artifact          *Artifact   `json:"artifact,omitempty" doc:"f/wasm: the WebAssembly component that is the code, as PUT /v1/functions/{id}/artifact returned it. Kild sets it on a deployment whose source is git, build or oci."`
 	Image             string      `json:"image,omitempty" doc:"f/oci: the image to run."`
 	Port              int         `json:"port,omitempty" doc:"Process runners: the port the function listens on (0: the runner's default, 8080)."`
 	HTTP              HTTP        `json:"http,omitempty"`
@@ -47,7 +48,7 @@ type Spec struct {
 	Permissions       Permissions `json:"permissions,omitempty"`
 	Telemetry         *Telemetry  `json:"telemetry,omitempty" doc:"Tracing, log correlation and metrics for this function (D130); unset fields follow functions.telemetry.*."`
 	CompatibilityDate string      `json:"compatibilityDate,omitempty" doc:"f/workerd: the Workers compatibility date (empty: the runner's)."`
-	Source            *Source     `json:"source,omitempty" doc:"Where the code comes from (empty: manual, the files above). git and build fetch it at every deploy (isolate runners: f/deno, f/workerd)."`
+	Source            *Source     `json:"source,omitempty" doc:"Where the code comes from (empty: manual, the files or the component above). git, build and oci fetch it at every deploy (isolate runners: f/deno, f/workerd, f/wasm)."`
 	Origin            *Origin     `json:"origin,omitempty" readOnly:"true" doc:"Set by Kild on a deployment's copy of the spec: where its fetched files came from. Ignored when saving."`
 }
 
@@ -194,6 +195,9 @@ func (sp *Spec) Check(maxBytes int) error {
 	}
 	if err := sp.checkSource(); err != nil {
 		return err
+	}
+	if sp.Artifact != nil && len(sp.Files) > 0 {
+		return bad("the function has files and a WebAssembly component: keep one of them (files for f/deno, f/workerd and f/source, artifact for f/wasm)")
 	}
 	if len(sp.Files) > 0 && !seen[sp.Entry] {
 		return bad("the entry file %q is not among the files: pick one of them as the entry", sp.Entry)

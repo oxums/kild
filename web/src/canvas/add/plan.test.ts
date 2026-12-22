@@ -95,6 +95,19 @@ describe("plan", () => {
     expect(p.lines.join(" ")).toMatch(/-p 80:80/);
   });
 
+  it("Function on a runner of components: the starter, an upload or a reference", () => {
+    const fn = { runner: "cmp_wasm", label: "WebAssembly", public: false, needsImage: false };
+    const p = (x: Partial<NonNullable<Draft["fn"]>>) => plan("function", d({ name: "hello", fn: { ...fn, ...x } }), o);
+    expect(p({ component: "starter" }).lines[0]).toMatch(/ready-made component/);
+    expect(p({ component: "upload" }).error).toMatch(/Pick the \.wasm/);
+    const file = new File(["x".repeat(2048)], "app.wasm");
+    expect(p({ component: "upload", file }).lines[0]).toBe("Uploads app.wasm (2.0kb) and runs it");
+    expect(p({ component: "upload", file, fileError: "app.wasm is text" }).error).toMatch(/app\.wasm can't run here/);
+    expect(p({ component: "oci" }).error).toMatch(/reference/);
+    expect(p({ component: "oci", ref: "ghcr.io/acme/hello:1" })).toMatchObject({ items: [{ name: "hello", kind: "function" }], lines: ["Pulls ghcr.io/acme/hello:1 at every deploy and runs it", expect.any(String)] });
+    expect(p({}).lines[0]).toMatch(/starter that answers HTTP/);
+  });
+
   it("Empty services always stage something", () => {
     expect(plan("empty", d({}), o).items[0]).toMatchObject({ name: "service", kind: "service" });
     expect(plan("function", d({}), o).error).toBeTruthy();

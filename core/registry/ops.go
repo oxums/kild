@@ -508,12 +508,15 @@ func (r *Registry) Retain(ctx context.Context, repo string, keep int, protect fu
 		}
 	}
 	n := 0
-	for hx := range all {
+	for hx, v := range all {
 		if kept[hx] {
 			continue
 		}
 		if ctx.Err() != nil {
 			return n, ctx.Err()
+		}
+		if st, err := os.Stat(r.linkPath(repo, kManifests, hx)); err == nil && st.ModTime().After(v.t) {
+			continue // pushed or used again since this pass listed it: the next pass ranks it anew
 		}
 		if err := r.deleteRevision(repo, hx); err != nil {
 			return n, err

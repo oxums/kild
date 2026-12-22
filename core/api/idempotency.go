@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -26,6 +27,9 @@ import (
 // to store the answer), so they survive a restart. Anonymous POSTs are not
 // covered: the only anonymous POSTs (sign-in, setup) are skipped anyway, and
 // unauthenticated callers must not be able to fill the table.
+//
+// The body is compared by its first api.request.max_body bytes and its length:
+// uploads with a limit of their own are larger, and none is kept in memory whole.
 
 var (
 	setIdemTTL = config.NewDuration("api.idempotency.ttl", 24*time.Hour,
@@ -69,15 +73,24 @@ func (m *idempotency) middleware(next http.Handler) http.Handler {
 			writeProblem(w, http.StatusBadRequest, "bad_idempotency_key", "Idempotency-Key too long", "Use at most 255 characters, e.g. a UUID.")
 			return
 		}
-		body, err := io.ReadAll(r.Body)
+		keep := int64(setMaxBody.Get(m.cfg, config.Instance))
+		body, err := io.ReadAll(io.LimitReader(r.Body, keep+1)) // one more, so that limitBody refuses what is over its limit here
 		if err != nil {
 			writeProblem(w, http.StatusRequestEntityTooLarge, "too_large", "Request too large", err.Error())
 			return
 		}
-		r.Body = io.NopCloser(bytes.NewReader(body))
-		sum := sha256.Sum256(append([]byte(r.Method+" "+r.URL.RequestURI()+"\n"), body...))
+		h := sha256.New()
+		_, _ = io.WriteString(h, r.Method+" "+r.URL.RequestURI()+"\n")
+		_, _ = h.Write(body)
+		if int64(len(body)) > keep {
+			_, _ = fmt.Fprintf(h, "\n%d", r.ContentLength)
+		}
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(body), r.Body), r.Body}
 		now := time.Now()
-		claim := &store.IdempotencyKey{Owner: p.User.ID, Key: key, Fingerprint: hex.EncodeToString(sum[:]),
+		claim := &store.IdempotencyKey{Owner: p.User.ID, Key: key, Fingerprint: hex.EncodeToString(h.Sum(nil)),
 			CreatedAt: now, ExpiresAt: now.Add(setIdemLease.Get(m.cfg, config.Instance))}
 
 		e, claimed, err := m.st.ClaimIdempotencyKey(r.Context(), claim)

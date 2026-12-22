@@ -7,7 +7,7 @@
 // and queue deliveries carry x-kild-trigger and the deployment's trigger
 // token, so the function's own HTTP route cannot fake them.
 //
-//   - Isolate runners (f/deno, f/workerd, f/fake) run the code themselves:
+//   - Isolate runners (f/deno, f/workerd, f/wasm, f/fake) run the code themselves:
 //     the deploy engine hands the deployment to DeployIsolate (the
 //     deploy.DeployIsolate seam), and invocations go through the runner's
 //     Invoke.
@@ -38,8 +38,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
@@ -58,7 +61,7 @@ var scoped = config.In(config.ScopeWorkspace, config.ScopeProject, config.ScopeE
 
 var (
 	SetInstance = config.NewString("functions.instance", "", scoped, config.GroupOf("Functions"), config.WidgetOf("instance:f"),
-		config.Desc("Default function runner", "The runner instance (f/deno, f/workerd, f/source, f/oci) new functions use when they pick none. Empty: the runner marked default, or the only one."))
+		config.Desc("Default function runner", "The runner instance (f/deno, f/workerd, f/wasm, f/source, f/oci) new functions use when they pick none. Empty: the runner marked default, or the only one."))
 	SetFilesMax = config.NewInt("functions.files.max_bytes", 1<<20, config.UnitOf("B"), config.Range(1024, 64<<20), config.GroupOf("Functions"),
 		config.Desc("Function code size", "The largest a function's files may add up to. Larger assets belong in a bucket."))
 	SetTimeout = config.NewDuration("functions.invoke.timeout", 30*time.Second, config.UnitOf("ms"), config.Range(100, 3_600_000), scoped, config.GroupOf("Functions"),
@@ -113,19 +116,27 @@ type Service struct {
 	// ImageFiles reads a fetched function's code out of the image its fetch
 	// built (registry.Registry.ImageFiles); nil: the registry is off (source.go).
 	ImageFiles func(ctx context.Context, ref, dir, arch string, lim registry.FileLimits) ([]registry.ImageFile, string, []string, error)
+	Artifacts  ArtifactStore // components of WebAssembly functions (artifact.go); nil: the registry is off
 
 	key    []byte
 	kick   chan struct{}
 	mu     sync.Mutex
 	conns  map[string]functionv1connect.FunctionServiceClient
-	cons   map[string]*consumer // queue consumers by key
-	fires  map[string]bool      // schedule firings running here
-	rate   map[string]*window   // recorded HTTP invocations per function this second
-	counts map[string]*Count    // every invocation since this server started, per function
-	booked map[string]bool      // schedule firings this server has booked
-	gw     gateway              // isolate functions' domains (gateway.go)
-	srv    servingCache         // Serving's answers (fastpath.go)
-	recw   recordWriter         // invocation records, after the answer (fastpath.go)
+	caps   map[string]*functionv1.Capabilities // each runner's, as last asked
+	egress map[string]sentEgress               // what runners that enforce egress were given (egress.go)
+	cons   map[string]*consumer                // queue consumers by key
+	fires  map[string]bool                     // schedule firings running here
+	rate   map[string]*window                  // recorded HTTP invocations per function this second
+	counts map[string]*Count                   // every invocation since this server started, per function
+	booked map[string]bool                     // schedule firings this server has booked
+	gw     gateway                             // isolate functions' domains (gateway.go)
+	srv    servingCache                        // Serving's answers (fastpath.go)
+	recw   recordWriter                        // invocation records, after the answer (fastpath.go)
+
+	egressLocks sync.Map // runner/function → *sync.Mutex
+	streams     sync.Map // runner → *fnstream.Client (stream.go)
+	asking      singleflight.Group
+	late        sync.WaitGroup // streamed invocations being recorded
 }
 
 // Count is how many times a function ran since this server started (every
@@ -315,11 +326,47 @@ func (s *Service) Capabilities(ctx context.Context, runner string) (*functionv1.
 	if err != nil {
 		return nil, fmt.Errorf("function runner %s: %w", runner, err)
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.caps == nil {
+		s.caps = map[string]*functionv1.Capabilities{}
+	}
+	s.caps[runner] = res.Msg.Capabilities
 	return res.Msg.Capabilities, nil
 }
 
-// Manifest is what a runner gets for function resID of envID.
-func (s *Service) Manifest(ctx context.Context, projectID, envID, resID, version string, r *domain.Resource, env map[string]string) (*functionv1.Manifest, error) {
+// lastCaps is Capabilities as last asked: the reconciler asks every functions.reconcile.interval.
+func (s *Service) lastCaps(ctx context.Context, runner string) (*functionv1.Capabilities, error) {
+	s.mu.Lock()
+	c := s.caps[runner]
+	s.mu.Unlock()
+	if c != nil {
+		return c, nil
+	}
+	return s.Capabilities(ctx, runner)
+}
+
+// Manifest is what a runner with caps gets for function resID of envID.
+func (s *Service) Manifest(ctx context.Context, caps *functionv1.Capabilities, projectID, envID, resID, version string, r *domain.Resource, env map[string]string) (*functionv1.Manifest, error) {
+	m, _, err := s.manifest(ctx, caps, projectID, envID, resID, version, r, env)
+	return m, err
+}
+
+// manifest is Manifest, and the tunnel the function's traffic must take (egress.go).
+func (s *Service) manifest(ctx context.Context, caps *functionv1.Capabilities, projectID, envID, resID, version string, r *domain.Resource, env map[string]string) (*functionv1.Manifest, *networkv1.EgressPath, error) {
+	m, err := s.bareManifest(projectID, envID, resID, version, r, env)
+	if err != nil || Of(r).Tier != TierIsolate {
+		return m, nil, err
+	}
+	path, err := s.setEgress(ctx, caps, m, r)
+	if err != nil {
+		return nil, nil, fmt.Errorf("egress: %w", err)
+	}
+	return m, path, nil
+}
+
+// bareManifest is manifest without the egress policy.
+func (s *Service) bareManifest(projectID, envID, resID, version string, r *domain.Resource, env map[string]string) (*functionv1.Manifest, error) {
 	sp := Of(r)
 	m := &functionv1.Manifest{FunctionId: resID, ProjectId: projectID, EnvironmentId: envID, Name: r.Name, Entry: sp.Entry, Preset: sp.Preset,
 		Env: env, Image: sp.Image, Port: uint32(max(sp.Port, 0)), CompatibilityDate: sp.CompatibilityDate, Version: version, //nolint:gosec // checked range
@@ -333,16 +380,8 @@ func (s *Service) Manifest(ctx context.Context, projectID, envID, resID, version
 		}
 		m.Files = append(m.Files, &functionv1.File{Path: f.Path, Content: b})
 	}
-	if deploy.EgressPolicy != nil && sp.Tier == TierIsolate {
-		pol, err := deploy.EgressPolicy(ctx, projectID, envID, r)
-		if err != nil {
-			return nil, err
-		}
-		allow, err := isolateEgress(pol)
-		if err != nil {
-			return nil, err
-		}
-		m.EgressAllow = allow
+	if a := sp.Artifact; a != nil {
+		m.Artifact = &functionv1.Artifact{Digest: a.Digest, Size: uint64(max(a.Size, 0)), MediaType: mediaWasm, Ref: artifactRepo(strings.TrimSuffix(resID, devSuffix)) + "@" + a.Manifest} //nolint:gosec // not negative
 	}
 	return m, nil
 }
@@ -463,16 +502,22 @@ func (s *Service) deployIsolate(ctx context.Context, d *domain.Deployment, r *do
 	if err != nil {
 		return err.Error(), nil
 	}
-	env = s.telemetryEnv(snap.ProjectID, d.EnvironmentID, d.ResourceID, d.ID, r.Name, Of(r), env)
-	m, err := s.Manifest(ctx, snap.ProjectID, d.EnvironmentID, d.ResourceID, d.ID, r, env)
+	caps, err := s.Capabilities(ctx, runner)
 	if err != nil {
-		return "Egress: " + err.Error(), nil
+		return sentence(err.Error()) + ". Check it in Settings → Components, then redeploy", nil
 	}
-	c, err := s.Client(runner)
+	sp := Of(r)
+	if err := checkRunner(caps, sp); err != nil {
+		return sentence(invalid(err)), nil
+	}
+	if !caps.GetArtifacts() { // a component has no use for them: the receiver is on this host, where it may not connect
+		env = s.telemetryEnv(snap.ProjectID, d.EnvironmentID, d.ResourceID, d.ID, r.Name, sp, env)
+	}
+	m, path, err := s.manifest(ctx, caps, snap.ProjectID, d.EnvironmentID, d.ResourceID, d.ID, r, env)
 	if err != nil {
-		return err.Error(), nil
+		return sentence(err.Error()), nil
 	}
-	res, err := c.Deploy(ctx, connect.NewRequest(&functionv1.DeployRequest{Manifest: m}))
+	dep, err := s.deployOn(ctx, runner, m, sp.Artifact, path)
 	if err != nil {
 		switch connect.CodeOf(err) {
 		case connect.CodeInvalidArgument, connect.CodeFailedPrecondition, connect.CodeResourceExhausted:
@@ -480,12 +525,21 @@ func (s *Service) deployIsolate(ctx context.Context, d *domain.Deployment, r *do
 		case connect.CodeUnavailable:
 			return fmt.Sprintf("The runner %s is not reachable (%v). Check it in Settings → Components, then redeploy", runner, err), nil
 		}
+		if errors.Is(err, store.ErrInvalid) {
+			return sentence(invalid(err)), nil
+		}
 		return "", err
 	}
-	if dep := res.Msg.Deployment; dep != nil {
+	if dep != nil {
 		s.Logs(d.ResourceID, d.ID, "system", fmt.Sprintf("On %s (%s): %s %s", runner, dep.Runtime, dep.State, dep.Message))
 	}
 	return "", nil
+}
+
+// sentence is msg with a capital first letter.
+func sentence(msg string) string {
+	r, n := utf8.DecodeRuneInString(msg)
+	return string(unicode.ToUpper(r)) + msg[n:]
 }
 
 // isolateEgress turns the project's egress policy (D89) into the hosts an
@@ -502,7 +556,7 @@ func isolateEgress(pol *networkv1.EgressPolicy) ([]string, error) {
 	}
 	if pol.Path != nil {
 		return nil, errors.New("this project sends its traffic through an egress gateway, which isolate runners (f/deno, f/workerd) cannot follow: " +
-			"pick a process runner (f/source, f/oci) for this function, or remove the egress instance in Project → Egress")
+			"pick f/wasm or a process runner (f/source, f/oci) for this function, or remove the egress instance in Project → Egress")
 	}
 	if !pol.Allowlist {
 		return nil, nil

@@ -81,7 +81,7 @@ var instanceSchema = sim.WithChaos(`{
 // New is the Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {
 	n := &network{env: env, chaos: sim.NewChaotic(env), networks: map[string]*networkv1.Network{},
-		attachments: map[string]*networkv1.Attachment{}, connects: map[string]*networkv1.SetConnectRequest{}, services: map[string]*networkv1.SetServicesRequest{}, totals: map[string]*pairTotal{}, stop: make(chan struct{}), started: time.Now()}
+		attachments: map[string]*networkv1.Attachment{}, connects: map[string]*networkv1.SetConnectRequest{}, services: map[string]*networkv1.SetServicesRequest{}, hosts: map[string][]*networkv1.EgressPath{}, hostDevs: map[string]int{}, totals: map[string]*pairTotal{}, stop: make(chan struct{}), started: time.Now()}
 	if err := n.load(); err != nil {
 		return nil, err
 	}
@@ -114,6 +114,8 @@ type network struct {
 	attachments map[string]*networkv1.Attachment         // by id
 	connects    map[string]*networkv1.SetConnectRequest  // kild connect tunnels, by network id; memory only
 	services    map[string]*networkv1.SetServicesRequest // node services, by network id; memory only
+	hosts       map[string][]*networkv1.EgressPath       // host paths by holder; memory only (egress.go)
+	hostDevs    map[string]int                           // egress path id → its pretend device's index
 	totals      map[string]*pairTotal                    // "a|b" → bytes so far
 	started     time.Time                                // egress counters grow from here (egress.go)
 	stop        chan struct{}
@@ -319,7 +321,7 @@ func validateSpec(s *networkv1.NetworkSpec) *componentv1.Diagnostics {
 func (n *network) GetCapabilities(context.Context, *connect.Request[networkv1.GetCapabilitiesRequest]) (*connect.Response[networkv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&networkv1.GetCapabilitiesResponse{Capabilities: &networkv1.Capabilities{
 		Ipv4: true, Ipv6: true, HostPorts: true, Dns: true, TrafficCounters: true, CrossEnvironment: true, Limits: true,
-		EgressAllowlist: true, EgressPaths: true, EgressCounters: true, Probe: true, Connect: true, Services: true,
+		EgressAllowlist: true, EgressPaths: true, EgressCounters: true, Probe: true, Connect: true, Services: true, HostPaths: true,
 		AttachmentKinds: []networkv1.AttachmentKind{networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS, networkv1.AttachmentKind_ATTACHMENT_KIND_TAP},
 	}}), nil
 }

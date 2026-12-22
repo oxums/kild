@@ -276,6 +276,9 @@ func (s *Server) registerEgress() {
 				changed["reset."+r] = true
 			}
 			s.egress.Forget()
+			if s.fn != nil {
+				s.fn.Kick() // runners on this host apply it to what they serve
+			}
 			s.auditObs(ctx, "egress.updated", "project", in.ID, "", in.ID, changed)
 			v, err := s.egressView(ctx, in.ID)
 			if err != nil {

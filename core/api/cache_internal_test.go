@@ -156,7 +156,7 @@ func must(t *testing.T, err error) {
 
 func TestIdempotencyMiddleware(t *testing.T) {
 	s, _ := newInternal(t)
-	var runs atomic.Int64
+	var runs, seen atomic.Int64
 	release := make(chan struct{})
 	h := s.idem.middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		runs.Add(1)
@@ -167,6 +167,9 @@ func TestIdempotencyMiddleware(t *testing.T) {
 			panic("boom")
 		case "/v1/slow":
 			<-release
+		case "/v1/len":
+			n, _ := io.Copy(io.Discard, r.Body)
+			seen.Store(n)
 		}
 		w.Header().Set("X-Run", "yes")
 		w.WriteHeader(201)
@@ -195,6 +198,20 @@ func TestIdempotencyMiddleware(t *testing.T) {
 	if w := post("/v1/x", "k1", "b"); w.Code != 422 {
 		t.Fatalf("other body %d", w.Code)
 	}
+
+	// A body over what is kept passes through whole; its start and length tell it apart.
+	max := setMaxBody.Get(s.cfg, config.Instance)
+	big := func(tail string) string { return strings.Repeat("x", max+10) + tail }
+	if w := post("/v1/len", "k0", big("a")); w.Code != 201 || seen.Load() != int64(max+11) {
+		t.Fatalf("a large body: %d, the handler read %d bytes", w.Code, seen.Load())
+	}
+	if w := post("/v1/len", "k0", big("a")); w.Header().Get("Idempotent-Replayed") != "true" {
+		t.Fatalf("a large body again: %d %v", w.Code, w.Header())
+	}
+	if w := post("/v1/len", "k0", big("ab")); w.Code != 422 {
+		t.Fatalf("a longer one: %d", w.Code)
+	}
+	runs.Store(1)
 
 	// 5xx and panics are not stored: the retry runs again.
 	post("/v1/fail", "k2", "")

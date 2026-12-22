@@ -6,6 +6,8 @@ import type { Folder } from "@/panel/upload";
 import { cleanMountPath, mountPathError } from "../attach";
 import { detect, guessIcon, joinImage, parseCompose, parseDockerRun, registryLabel, splitImage, type Detected } from "../detect";
 import { engines, type AddTypeId } from "./catalog";
+import { sourceErrors } from "@/functions/logic";
+import { bytes } from "@/lib/format";
 import { staticPlan, type StaticDraft } from "@/static/plan";
 
 /** One resource the plan stages. */
@@ -84,7 +86,20 @@ export interface Draft {
   /** The folder picked or dropped for the Folder type (uploaded after the deploy that creates the service). */
   folder?: Folder;
   /** A function: its runner and starter (web/src/functions/AddFunctionForm); the image is `image`. */
-  fn?: { runner: string; label: string; preset?: string; public: boolean; needsImage: boolean };
+  fn?: {
+    runner: string;
+    label: string;
+    preset?: string;
+    public: boolean;
+    needsImage: boolean;
+    /** Set where the runner takes one compiled component (f/wasm): what the function starts with. */
+    component?: "starter" | "upload" | "oci";
+    /** upload: the picked .wasm file, and why it can't be used. */
+    file?: File;
+    fileError?: string;
+    /** oci: the component's reference. */
+    ref?: string;
+  };
   /** A static site: repository or folder, and its build (web/src/static/plan.ts). */
   static?: StaticDraft;
 }
@@ -347,12 +362,21 @@ export function plan(type: AddTypeId, d: Draft, o: PlanDefaults): Plan {
 /** A function is created and deployed at once (POST /v1/environments/{id}/functions), not staged. */
 function functionPlan(d: Draft): Plan {
   const f = d.fn;
-  if (!f?.runner) return { items: [], lines: [], error: "Pick a runner. None listed? Set one up in Settings › Components (f/deno is the default)." };
+  if (!f?.runner) return { items: [], lines: [], error: "Pick a runner. None listed? Set one up in Settings › Components (f/deno is the default; f/wasm runs WebAssembly)." };
   if (f.needsImage && !d.image.trim()) return { items: [], lines: [], error: "Write the image to run, e.g. ghcr.io/you/hello:1 (it serves HTTP on $PORT)." };
-  const lines = [
-    f.needsImage ? `Runs ${d.image.trim()} on ${f.label}` : `Starts from a ${f.preset ? `${f.preset} ` : ""}starter that answers HTTP, a schedule and a queue`,
-    `Created and deployed at once on ${f.label}; edit it in its Code tab`,
-  ];
+  const error = f.component === "upload" ? (f.fileError ? `${f.file?.name ?? "The file"} can't run here: pick another one.` : f.file ? undefined : "Pick the .wasm component to run, or begin with the starter.") : f.component === "oci" ? sourceErrors({ kind: "oci", ref: f.ref }).ref : undefined;
+  if (error) return { items: [], lines: [], error };
+  const start =
+    f.component === "upload"
+      ? `Uploads ${f.file!.name} (${bytes(f.file!.size, 1)}) and runs it`
+      : f.component === "oci"
+        ? `Pulls ${f.ref!.trim()} at every deploy and runs it`
+        : f.component
+          ? "Starts from a ready-made component that answers JSON"
+          : f.needsImage
+            ? `Runs ${d.image.trim()} on ${f.label}`
+            : `Starts from a ${f.preset ? `${f.preset} ` : ""}starter that answers HTTP, a schedule and a queue`;
+  const lines = [start, `Created and deployed at once on ${f.label}; ${f.component ? "replace the component" : "edit it"} in its Code tab`];
   if (f.public) lines.push("Anyone can call it at /fn/<id>/");
   return { items: [{ name: d.name.trim() || "function", kind: "function", icon: { kind: "lucide", value: "square-function" } }], lines };
 }

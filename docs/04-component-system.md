@@ -12,7 +12,7 @@ This is the heart of Kild. Everything else is built on it, so it is designed and
 | `e` | Egress | Project or resource | `direct`, `gateway`, `ts`, `cf` |
 | `b` | Builder | Resource | `dockerfile`, `railpack`, `gh`, `nixpacks` (legacy) |
 | `bc` | Build cache | Project or resource | `local`, `registry`, `s3`, `none` |
-| `f` | Function runner | Resource | `source`, `oci`, `workerd`, `deno`, `wasm` (P4, WASI HTTP components on Wasmtime, D123) and presets |
+| `f` | Function runner | Resource | `source`, `oci`, `workerd`, `deno`, `wasm` (WASI HTTP components on Wasmtime, D123, D334) and presets |
 | `s` | Bucket storage | Bucket | `local`, `s3`, `r2`, `hf` |
 | `v` | Volume driver | Volume | `dir`, `btrfs`, `zfs`, `image`, `nfs`, `csi` |
 | `g` | Source provider | Resource | `github`, `gitlab`, `gitea`, `git`, `upload` |

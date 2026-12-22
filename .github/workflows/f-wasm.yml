@@ -1,0 +1,202 @@
+# f-wasm, the Rust program that runs WebAssembly functions (tools/f-wasm, D123).
+#
+#   pull request, push to master → tests on Linux (amd64 and arm64, with the
+#                                  sandbox tests, which run nowhere else) and
+#                                  Windows, the Go component against the real
+#                                  program, and the RustSec advisories
+#   every Monday                 → the advisories again: an advisory for Wasmtime
+#                                  means a new f-wasm release
+#   tag f-wasm-v<version>        → all of it, then a GitHub release with
+#                                    f-wasm_<version>_linux_<arch>.tar.gz
+#                                    SHA256SUMS
+#                                  whose addresses and sums go into
+#                                  core/helpers/manifest.json
+#
+# To release: raise the version in tools/f-wasm/Cargo.toml, then push the tag.
+name: f-wasm
+
+on:
+  push:
+    tags: ["f-wasm-v*"]
+    branches: [master]
+    paths: # path filters are not applied to tag pushes
+      - .github/workflows/f-wasm.yml
+      - tools/f-wasm/**
+      - plugins/function/wasm/**
+      - sdk/go/fnstream/**
+  pull_request:
+    paths:
+      - .github/workflows/f-wasm.yml
+      - tools/f-wasm/**
+      - plugins/function/wasm/**
+      - sdk/go/fnstream/**
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: f-wasm-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  GOTOOLCHAIN: local
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux:
+    name: linux (${{ matrix.arch }})
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { arch: arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      TARGET: ${{ matrix.target }}
+      # The C parts (zstd, ring) for musl.
+      CC_x86_64_unknown_linux_musl: musl-gcc
+      CC_aarch64_unknown_linux_musl: musl-gcc
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go
+      - name: Set up Rust (rust-toolchain.toml) and musl
+        working-directory: tools/f-wasm
+        run: |
+          rustup toolchain install
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            tools/f-wasm/target
+          key: f-wasm-${{ matrix.arch }}-${{ hashFiles('tools/f-wasm/Cargo.lock', 'tools/f-wasm/rust-toolchain.toml', 'go.sum') }}
+          restore-keys: f-wasm-${{ matrix.arch }}-
+      - name: Format
+        working-directory: tools/f-wasm
+        run: cargo fmt --check
+      - name: Clippy
+        working-directory: tools/f-wasm
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test, with the sandbox
+        working-directory: tools/f-wasm
+        run: |
+          echo "Landlock: $(cat /sys/kernel/security/lsm 2>/dev/null || echo unknown), kernel $(uname -r)"
+          cargo test --locked
+      # Released programs use musl, whose system calls are not glibc's: the
+      # sandbox has to let both live.
+      - name: Test the sandbox and the program with musl
+        working-directory: tools/f-wasm
+        run: cargo test --locked --target "$TARGET" --test sandbox --test process
+      - name: Build
+        working-directory: tools/f-wasm
+        run: |
+          cargo build --locked --release --target "$TARGET"
+          bin="target/$TARGET/release/f-wasm"
+          "$bin" --version
+          ls -l "$bin"
+          if ldd "$bin" 2>&1 | grep -q '=>'; then echo "::error::f-wasm is not static"; exit 1; fi
+      - name: The Go component against this program
+        run: KILD_F_WASM="$PWD/tools/f-wasm/target/$TARGET/release/f-wasm" go test ./plugins/function/wasm/... ./sdk/go/fnstream/
+      - name: Pack
+        if: startsWith(github.ref, 'refs/tags/f-wasm-v')
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          version="${GITHUB_REF_NAME#f-wasm-v}"
+          grep -qx "version = \"$version\"" tools/f-wasm/Cargo.toml || { echo "::error::the tag says $version, tools/f-wasm/Cargo.toml does not: raise its version, or tag the version it has"; exit 1; }
+          mkdir -p dist
+          tar --owner=0 --group=0 --numeric-owner --mtime='2000-01-01 00:00Z' -C "tools/f-wasm/target/$TARGET/release" -cf - f-wasm | gzip -n -9 > "dist/f-wasm_${version}_linux_$ARCH.tar.gz"
+      - uses: actions/upload-artifact@v7
+        if: startsWith(github.ref, 'refs/tags/f-wasm-v')
+        with:
+          name: f-wasm-${{ matrix.arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  windows:
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: tools/f-wasm
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Rust (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            tools/f-wasm/target
+          key: f-wasm-windows-${{ hashFiles('tools/f-wasm/Cargo.lock', 'tools/f-wasm/rust-toolchain.toml') }}
+          restore-keys: f-wasm-windows-
+      - name: Test
+        run: cargo test --locked
+
+  advisories:
+    name: advisories (RustSec)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AUDIT: "0.23.0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-${{ runner.os }}-${{ env.AUDIT }}
+      - name: Install cargo-audit
+        run: command -v cargo-audit || cargo install cargo-audit --locked --version "$AUDIT"
+      - name: Check Cargo.lock
+        run: cargo audit --file tools/f-wasm/Cargo.lock
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/f-wasm-v')
+    needs: [linux, windows, advisories]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the f-wasm-v<version> release
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::release $GITHUB_REF_NAME exists already: servers that pinned its checksums would refuse a new build. Raise the version instead"; exit 1
+          fi
+          cd dist
+          sha256sum -- *.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" ./*.tar.gz SHA256SUMS --repo "$GITHUB_REPOSITORY" --title "f-wasm ${GITHUB_REF_NAME#f-wasm-v}" \
+            --notes "Kild's WebAssembly function runner, static programs for Linux. Built from $GITHUB_SHA by run $GITHUB_RUN_ID."

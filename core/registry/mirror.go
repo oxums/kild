@@ -25,6 +25,7 @@ package registry
 // repos/<name>/_mirror/<tag>; the last use of a manifest is its link's mtime.
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -102,6 +103,8 @@ type Upstream struct {
 	URL      string `json:"url" doc:"Base URL of its API (https://registry-1.docker.io)."`
 	Enabled  bool   `json:"enabled"`
 	TagTTLMs int64  `json:"tagTtlMs,omitempty" doc:"Overrides registry.mirror.tag_ttl for this upstream; 0: the setting."`
+
+	client *http.Client // what requests to it go through; nil: the mirror's own (PullWasm sets a guarded one)
 }
 
 // Upstreams is registry.mirror.upstreams, parsed. Invalid entries are skipped
@@ -530,6 +533,7 @@ func (r *Registry) mirrorPassthrough(w http.ResponseWriter, req *http.Request, u
 // Bearer (token) challenges with registry.mirror.logins or anonymously.
 func (r *Registry) upstream(ctx context.Context, up Upstream, method, urepo, path string, hdr http.Header) (*http.Response, error) {
 	m := r.mirror()
+	client := cmp.Or(up.client, m.client)
 	key := up.Name + "|" + urepo
 	u := up.URL + "/v2/" + urepo + path
 	send := func(auth string) (*http.Response, error) {
@@ -544,7 +548,7 @@ func (r *Registry) upstream(ctx context.Context, up Upstream, method, urepo, pat
 		if auth != "" {
 			req.Header.Set("Authorization", auth)
 		}
-		res, err := m.client.Do(req)
+		res, err := client.Do(req)
 		if err != nil {
 			return nil, unreachable(up, err)
 		}
@@ -564,6 +568,9 @@ func (r *Registry) upstream(ctx context.Context, up Upstream, method, urepo, pat
 	challenge := res.Header.Get("WWW-Authenticate")
 	_ = res.Body.Close() // replaced by the authenticated retry
 	user, pass := r.mirrorLogin(up.Name)
+	if asked, err := url.Parse(u); err != nil || res.Request.URL.Host != asked.Host {
+		user, pass = "", "" // the host of a redirect asks: the login is not for it, nor for the realm it names
+	}
 	scheme, params := parseChallenge(challenge)
 	switch scheme {
 	case "basic":
@@ -604,7 +611,7 @@ func (r *Registry) fetchToken(ctx context.Context, up Upstream, p map[string]str
 	if user != "" || pass != "" {
 		req.SetBasicAuth(user, pass)
 	}
-	res, err := r.mirror().client.Do(req)
+	res, err := cmp.Or(up.client, r.mirror().client).Do(req)
 	if err != nil {
 		return token{}, unreachable(up, err)
 	}
@@ -717,8 +724,12 @@ func unreachable(up Upstream, err error) error {
 	hint := "check this host's internet connection, proxy and firewall"
 	if errors.As(err, &dns) {
 		hint = "the name " + dns.Name + " does not resolve: check DNS, or the url in registry.mirror.upstreams"
+	} else if errors.Is(err, http.ErrSchemeMismatch) {
+		hint = "it speaks plain HTTP: add it to registry.mirror.upstreams with its http:// url and use that entry's name in the reference"
 	}
-	return errf(502, "UNAVAILABLE", "cannot reach the upstream %s at %s: %v; %s", up.Name, up.URL, err, hint)
+	e := errf(502, "UNAVAILABLE", "cannot reach the upstream %s at %s: %v; %s", up.Name, up.URL, err, hint)
+	e.cause = err
+	return e
 }
 
 // ---- status, eviction ----

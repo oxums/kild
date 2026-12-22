@@ -17,6 +17,7 @@ import (
 // (Kick) and every functions.reconcile.interval.
 func (s *Service) Run(ctx context.Context) {
 	defer s.FlushRecords(context.Background()) // last: answers still going out queue theirs
+	defer s.late.Wait()
 	defer s.stopConsumers()
 	defer s.closeGateway()
 	t := time.NewTimer(0)
@@ -53,8 +54,10 @@ func (s *Service) Reconcile(ctx context.Context) error {
 		d    *domain.Deployment
 		snap deploy.Snapshot
 	}
+	listed := time.Now()
 	serving := map[string]fn{} // env/res → newest active or sleeping
 	pending := map[string]bool{}
+	moving := map[string]bool{}   // functions whose newer version may be on its runner already
 	var devs []*domain.Deployment // process-tier development copies (devproc.go)
 	for after := ""; ; {
 		page, err := s.Store.ListDeployments(ctx, store.DeploymentFilter{States: live}, store.Page{After: after, Limit: 500})
@@ -72,7 +75,11 @@ func (s *Service) Reconcile(ctx context.Context) error {
 			}
 			pending[d.ResourceID] = true
 			k := d.EnvironmentID + "/" + d.ResourceID
-			if _, seen := serving[k]; !seen && (d.State == domain.DeployActive || d.State == domain.DeploySleeping) {
+			if d.State != domain.DeployActive && d.State != domain.DeploySleeping {
+				// Not the states before it: a deployment can wait for approval for days,
+				// and the version that serves must follow a stricter policy meanwhile.
+				moving[d.ResourceID] = moving[d.ResourceID] || d.State == domain.DeployDeploying
+			} else if _, seen := serving[k]; !seen {
 				serving[k] = fn{d, snap} // newest first
 			}
 		}
@@ -82,7 +89,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 	}
 	s.reapDev(ctx, devs)
 	consumers := map[string]consumerSpec{}
-	onRunner := map[string]map[string]*domain.Deployment{} // runner → function → serving deployment
+	onRunner := map[string]map[string]fn{} // runner → function → serving deployment
 	for _, f := range serving {
 		sp := Of(f.snap.Resource)
 		for _, sc := range sp.Schedules {
@@ -94,12 +101,12 @@ func (s *Service) Reconcile(ctx context.Context) error {
 			cs := consumerSpec{Env: f.d.EnvironmentID, Res: f.d.ResourceID, Project: f.snap.ProjectID, Consumer: c}
 			consumers[cs.key()] = cs
 		}
-		if sp.Tier == TierIsolate && f.d.State == domain.DeployActive {
+		if sp.Tier == TierIsolate { // also a sleeping one: calls reach it without waking it
 			if runner, err := s.Runner(ctx, nil, nil, f.snap.Resource); err == nil {
 				if onRunner[runner] == nil {
-					onRunner[runner] = map[string]*domain.Deployment{}
+					onRunner[runner] = map[string]fn{}
 				}
-				onRunner[runner][f.d.ResourceID] = f.d
+				onRunner[runner][f.d.ResourceID] = f
 			}
 		}
 	}
@@ -116,27 +123,42 @@ func (s *Service) Reconcile(ctx context.Context) error {
 		if err != nil {
 			continue // stopped: nothing to sync until it runs
 		}
-		caps, err := c.GetCapabilities(ctx, connect.NewRequest(&functionv1.GetCapabilitiesRequest{}))
-		if err != nil || caps.Msg.Capabilities.GetTier() != functionv1.Tier_TIER_ISOLATE {
+		caps, err := s.Capabilities(ctx, ri.ID)
+		if err != nil || caps.GetTier() != functionv1.Tier_TIER_ISOLATE {
 			continue
 		}
 		list, err := c.List(ctx, connect.NewRequest(&functionv1.ListRequest{}))
 		if err != nil {
 			continue
 		}
-		has := map[string]bool{}
+		has := map[string]*functionv1.Deployment{}
 		for _, dep := range list.Msg.Deployments {
-			has[dep.FunctionId] = true
+			has[dep.FunctionId] = dep
 			if _, want := onRunner[ri.ID][dep.FunctionId]; !want && !pending[dep.FunctionId] && !s.keepDev(dep.FunctionId) { // keepDev: dev.go
+				if caps.EgressPolicy {
+					if ok, err := s.leave(ctx, ri.ID, dep.FunctionId, listed); err != nil {
+						s.Log.Warn("give back a removed function's egress tunnel; trying again at the next reconcile", "runner", ri.ID, "function", dep.FunctionId, "err", err)
+						continue
+					} else if !ok {
+						continue
+					}
+				}
 				if _, err := c.Remove(ctx, connect.NewRequest(&functionv1.RemoveRequest{FunctionId: dep.FunctionId})); err != nil {
 					s.Log.Warn("remove a function nothing deploys", "runner", ri.ID, "function", dep.FunctionId, "err", err)
 				}
 			}
 		}
 		// Only a missing function is put back: a different version is a deployment in flight.
-		for fid, d := range onRunner[ri.ID] {
-			if !has[fid] {
-				if err := s.Redeploy(ctx, d); err != nil {
+		for fid, f := range onRunner[ri.ID] {
+			if caps.EgressPolicy {
+				if moving[fid] {
+					continue // its deploy decides
+				}
+				if err := s.followEgress(ctx, ri.ID, caps, f.d, &f.snap, has[fid], listed); err != nil {
+					s.Log.Warn("a function's egress policy or tunnel is not current; trying again at the next reconcile", "runner", ri.ID, "function", fid, "err", err)
+				}
+			} else if has[fid] == nil {
+				if err := s.Redeploy(ctx, f.d); err != nil {
 					s.Log.Warn("put a function back on its runner", "runner", ri.ID, "function", fid, "err", err)
 				}
 			}

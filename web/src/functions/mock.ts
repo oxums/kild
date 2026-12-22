@@ -1,19 +1,25 @@
 // The in-browser functions backend (?mock=1), shaped like core/api/ops_functions.go
-// and ops_queue.go: two runners (f/deno, an isolate; f/source, a process runner
-// with presets), save-and-deploy (building, then active ~1.5 s later, with
-// deployment.updated on env.<id>), check-as-you-type, test invokes and queues.
+// and ops_queue.go: three runners (f/deno, an isolate; f/wasm, an isolate that
+// takes one compiled component; f/source, a process runner with presets),
+// save-and-deploy (building, then active ~1.5 s later, with deployment.updated
+// on env.<id>), check-as-you-type, test invokes and queues.
 // Function sources (D121): a git or build source "fetches" the code when the
 // deploy finishes (FunctionView.code with its origin). Failures to try:
 // a path containing "missing" (not in the repository), a build path containing
-// "huge" (too large), a file containing "syntax error" (check fails), and a
-// git/build source on f/source (source_needs_isolate).
+// "huge" (too large), a file containing "syntax error" (check fails), a
+// git/build source on f/source (source_needs_isolate), and for f/wasm a
+// registry reference containing "missing" (not found), uploading anything that
+// is not a component, and a component whose name contains "cut" (cut off once).
 // Dev hook: window.__kildFunctions.state (runners, functions) — e.g.
 // state.runners[0].available = false.
 import { ApiError } from "@/api/api";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { SocketLike } from "@/shell-tab/protocol";
-import type { FunctionsApi } from "./api";
+import type { UploadOptions } from "@/buckets/api";
+import type { FnArtifact, FunctionsApi } from "./api";
+import { fileProblem } from "./artifact";
+import { originLabel } from "./logic";
 import type {
   DeploymentView,
   FunctionCheck,
@@ -36,6 +42,9 @@ declare global {
 
 /** How long a mock deploy takes (fetching or bundling, then active). */
 const DEPLOY_MS = 1500;
+/** How long a mock upload takes, and in how many steps its progress moves. */
+const UPLOAD_MS = 1200;
+const UPLOAD_STEPS = 12;
 
 type LogLine = { function_id: string; level: string; seq: number; text: string; time_ms: number };
 interface Fn {
@@ -49,6 +58,8 @@ interface State {
   fns: Map<string, Fn>;
   queues: Map<string, QueueMessageView[]>;
   logs: LogLine[];
+  /** The uploaded components, by manifest digest. */
+  components: Map<string, Blob>;
 }
 
 const clone = <T>(v: T): T => structuredClone(v);
@@ -73,8 +84,9 @@ def handler(request):
 
 function seedRunners(): FunctionRunnerView[] {
   return [
-    { id: "cmp_deno", component: "f/deno", name: "Deno", tier: "isolate", isolation: "V8 isolate", isDefault: true, available: true, enabled: true, permissions: true, languages: ["typescript", "javascript"], runtimes: ["deno 2.1"], maxTimeoutMs: 30_000 },
-    { id: "cmp_fsource", component: "f/source", name: "Node builds", tier: "process", isolation: "container", isDefault: false, available: true, enabled: true, permissions: false, presets: ["node", "bun", "python"], languages: ["javascript", "typescript", "python"], maxTimeoutMs: 300_000 },
+    { id: "cmp_deno", component: "f/deno", name: "Deno", tier: "isolate", isolation: "V8 isolate", isDefault: true, available: true, enabled: true, permissions: true, artifacts: false, streams: false, languages: ["typescript", "javascript"], runtimes: ["deno 2.1"], maxTimeoutMs: 30_000 },
+    { id: "cmp_wasm", component: "f/wasm", name: "WebAssembly", tier: "isolate", isolation: "Wasm sandbox", isDefault: false, available: true, enabled: true, permissions: true, artifacts: true, streams: true, interfaces: ["wasi-http@0.2"], maxArtifactBytes: 64 << 20, languages: ["wasm"], runtimes: ["f-wasm 0.1"], maxTimeoutMs: 300_000 },
+    { id: "cmp_fsource", component: "f/source", name: "Node builds", tier: "process", isolation: "container", isDefault: false, available: true, enabled: true, permissions: false, artifacts: false, streams: false, presets: ["node", "bun", "python"], languages: ["javascript", "typescript", "python"], maxTimeoutMs: 300_000 },
   ];
 }
 
@@ -86,6 +98,10 @@ function starter(preset?: string): Pick<Spec, "entry" | "files"> {
 // Short stand-ins for the server's core/functions/starter README.md and kild.d.ts.
 const readme = { path: "README.md", content: "# My function\n\nEdit the entry file, then Deploy. Logs are in the Logs tab, traces in Traces.\n" };
 const STARTER_TYPES = "declare const kild: { log: Record<\"info\" | \"warn\" | \"error\", (msg: string, attrs?: Record<string, unknown>) => void>; traceId: string | undefined };\n";
+
+/** The first bytes of a component: what a mock download holds. */
+const COMPONENT_HEAD = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x0d, 0x00, 0x01, 0x00]);
+const fakeArtifact = (name: string, size: number): FnArtifact => ({ digest: `sha256:${rnd(64)}`, manifest: `sha256:${rnd(64)}`, size, name });
 
 /** The fetched files of a git or build source (fake but plausible). */
 function fetchedFiles(s: NonNullable<Spec["source"]>): { entry: string; files: NonNullable<Spec["files"]> } {
@@ -113,12 +129,28 @@ function fetchedFiles(s: NonNullable<Spec["source"]>): { entry: string; files: N
   };
 }
 
-const fetchedSource = (spec: Spec) => (spec.source?.kind === "git" || spec.source?.kind === "build" ? spec.source : undefined);
+const fetchedSource = (spec: Spec) => (spec.source?.kind === "git" || spec.source?.kind === "build" || spec.source?.kind === "oci" ? spec.source : undefined);
 
-/** What the deploy of spec ends in: a failure message (what, why, fix) or the fetched code. */
-function outcome(fnId: string, deploymentId: string, revision: number, spec: Spec): { fail?: string; code?: FunctionCode } {
+/** What the deploy of spec ends in: a failure message (what, why, fix) or the fetched code. component: the runner takes one. */
+function outcome(fnId: string, deploymentId: string, revision: number, spec: Spec, component: boolean): { fail?: string; code?: FunctionCode } {
   const s = fetchedSource(spec);
   if (!s) return {};
+  if (s.kind === "oci") {
+    const ref = s.ref ?? "";
+    const name = ref.replace(/@.*$/, "").replace(/:[^/:]*$/, "");
+    if (/missing/i.test(ref))
+      return { fail: `pulling ${ref}: ${name.split("/")[0]} has no ${name.split("/").slice(1).join("/")} with that tag, or it is private: check the name and the tag, or add a login to registry.mirror.logins. Then redeploy.` };
+    return {
+      code: {
+        deploymentId,
+        revision,
+        entry: "",
+        files: [],
+        artifact: fakeArtifact(`${base(name)}.wasm`, 1_430_000),
+        origin: { kind: "oci", ref, image: ref.includes("@") ? ref : `${name}@sha256:${rnd(64)}`, fetchedAt: now() },
+      },
+    };
+  }
   const path = (s.path ?? "").replace(/^\/+|\/+$/g, "");
   const at = `${s.repo}@${s.branch || "main"}`;
   if (s.kind === "git" && /missing/i.test(path))
@@ -130,13 +162,14 @@ function outcome(fnId: string, deploymentId: string, revision: number, spec: Spe
       fail: `${path} of the build of ${at} is too large to be a function's code: 12,480 files (functions.source.max_files is 200). Point the source at the folder the function needs (its built output, not the whole project), or raise functions.files.max_bytes / functions.source.max_files.`,
     };
   const commit = rnd(40);
-  const { entry, files } = fetchedFiles(s);
+  const { entry, files } = component ? { entry: "", files: [] } : fetchedFiles(s);
   return {
     code: {
       deploymentId,
       revision,
       entry,
       files,
+      artifact: component ? fakeArtifact(isFile(path) ? base(path) : s.entry || "app.wasm", 2_250_000) : undefined,
       origin: { kind: s.kind as "git" | "build", repo: s.repo ?? "", branch: s.branch || "main", commit, path, image: s.kind === "build" ? `registry.kild.internal/fn-${fnId}:${commit.slice(0, 12)}` : undefined, fetchedAt: now() },
     },
   };
@@ -146,6 +179,7 @@ function outcome(fnId: string, deploymentId: string, revision: number, spec: Spe
 function problems(spec: Spec): string[] {
   const out: string[] = [];
   const s = fetchedSource(spec);
+  if (s?.kind === "oci") return s.ref?.trim() ? out : ["source: name the component to pull, like ghcr.io/owner/name:1.0 (without spaces)"];
   if (s && !s.repo?.trim()) out.push("source: pick the repository the code comes from (github.com/owner/name)");
   if (s?.kind === "build" && !s.path?.trim()) out.push("source: name the file or folder of the build's result that is the function, e.g. dist/worker.js or dist");
   if (!s && spec.entry && !(spec.files ?? []).some((f) => f.path === spec.entry)) out.push(`The entry ${spec.entry} is not one of the files: add it, or pick another entry in Settings.`);
@@ -160,7 +194,7 @@ function problems(spec: Spec): string[] {
 }
 
 export function mockFunctions(): FunctionsApi {
-  const st: State = { runners: seedRunners(), fns: new Map(), queues: new Map(), logs: [] };
+  const st: State = { runners: seedRunners(), fns: new Map(), queues: new Map(), logs: [], components: new Map() };
   const server = mockServer();
   if (typeof window !== "undefined")
     // oxlint-disable-next-line no-underscore-dangle -- the documented dev hook name, like window.__kildMock
@@ -229,7 +263,7 @@ export function mockFunctions(): FunctionsApi {
         f.code = p.code;
         f.spec = { ...f.spec, origin: p.code.origin };
       }
-      log(f.id, `Revision ${d.revision} is serving${p.code ? ` (${p.code.origin.repo}@${p.code.origin.commit!.slice(0, 7)})` : ""}.`);
+      log(f.id, `Revision ${d.revision} is serving${p.code ? ` (${originLabel(p.code.origin)})` : ""}.`);
     }
     emit(f.environmentId, "deployment.updated", d.id, d);
   };
@@ -237,9 +271,11 @@ export function mockFunctions(): FunctionsApi {
   const deploy = (fn: Fn) => {
     const f = fn.view;
     const src = fetchedSource(f.spec);
-    const d = deployment(f, "building", { step: src ? "fetching" : "bundling", buildStartedAt: now(), repoUrl: src?.repo, message: src ? `Fetching ${src.path || "the root"} of ${src.repo}@${src.branch || "main"}` : "Bundling the code" });
+    const component = runnerOf(f.runner).artifacts;
+    const message = src?.kind === "oci" ? `Pulling ${src.ref}` : src ? `Fetching ${src.path || "the root"} of ${src.repo}@${src.branch || "main"}` : component ? "Compiling the component" : "Bundling the code";
+    const d = deployment(f, "building", { step: src ? "fetching" : "bundling", buildStartedAt: now(), repoUrl: src?.repo, message });
     f.latest = d;
-    fn.pending = { at: Date.now() + DEPLOY_MS, ...outcome(f.id, d.id, f.revision, f.spec) };
+    fn.pending = { at: Date.now() + DEPLOY_MS, ...outcome(f.id, d.id, f.revision, f.spec, component) };
     if (fn.pending.code) d.commitSha = fn.pending.code.origin.commit;
     log(f.id, `Deploying revision ${f.revision}…`);
     emit(f.environmentId, "deployment.created", d.id, d);
@@ -272,11 +308,45 @@ export function mockFunctions(): FunctionsApi {
       throw new ApiError(
         422,
         "This runner cannot fetch code",
-        `${r.component} builds a container from the function's own files, so its code cannot come from a repository or a build. Pick an isolate runner (f/deno, f/workerd) for this function, set the source back to Manual, or deploy the repository as a service instead.`,
+        `${r.component} builds a container from the function's own files, so its code cannot come from a repository, a build or a registry. Pick an isolate runner (f/deno, f/workerd, f/wasm) for this function, set the source back to Manual, or deploy the repository as a service instead.`,
         "source_needs_isolate",
       );
+    // The same refusals as core/functions/artifact.go checkRunner.
+    const no = (detail: string) => new ApiError(422, "The runner can't take this code", detail, "invalid");
+    const { files, artifact, source } = body.spec;
+    if (r.artifacts && files?.length) throw no("this runner runs a compiled WebAssembly component, not source files: upload the .wasm file (PUT /v1/functions/{id}/artifact), or pick f/deno, f/workerd or f/source for these files");
+    if (r.artifacts && !artifact && !s) throw no("the function has no code yet: upload its .wasm component (PUT /v1/functions/{id}/artifact), or set its source to an OCI reference or a repository");
+    if (!r.artifacts && artifact && !s) throw no("this runner runs source files, not a WebAssembly component: pick f/wasm for this function, or replace the component with files");
+    if (!r.artifacts && source?.kind === "oci") throw no("an OCI reference is a source of WebAssembly components, which this runner does not run: pick f/wasm, or set the source to manual, git or build");
     const warnings = r.available ? [] : [`The runner cannot run functions now: ${r.unavailableReason ?? "it is not running"}`];
     return { errors: problems(body.spec), warnings, tier: r.tier || undefined };
+  };
+
+  const keep = (name: string, body: Blob) => {
+    const a = fakeArtifact(name, body.size);
+    st.components.set(a.manifest, body);
+    return a;
+  };
+
+  /** The functions whose "cut" upload already failed once. */
+  const cut = new Set<string>();
+  /** One upload with its progress; the checks are the server's. */
+  const receive = async (id: string, file: File, o: UploadOptions & { runner?: string } = {}): Promise<FnArtifact> => {
+    const { view: f } = find(id);
+    const r = runnerOf(o.runner ?? f.runner);
+    if (!r.artifacts) throw new ApiError(409, "This runner takes source files", `${f.name} cannot run on ${r.id} as a compiled component: that runner takes source files. Pick f/wasm for it in its Code tab (or name it with runner=), or save its files with PUT /v1/functions/{id}.`, "runner_takes_files");
+    for (let i = 1; i <= UPLOAD_STEPS; i++) {
+      await new Promise((ok) => setTimeout(ok, UPLOAD_MS / UPLOAD_STEPS));
+      if (o.signal?.aborted) throw new DOMException("Upload cancelled", "AbortError");
+      if (i === UPLOAD_STEPS / 2 && file.name.includes("cut") && !cut.has(id)) {
+        cut.add(id);
+        throw new ApiError(0, "Can't reach the server", "The upload was cut off. Check your connection, then retry.", "network");
+      }
+      o.onProgress?.(Math.round((file.size * i) / UPLOAD_STEPS), file.size);
+    }
+    const bad = await fileProblem(file, r.maxArtifactBytes);
+    if (bad) throw new ApiError(422, "Not a WebAssembly component", bad, "invalid");
+    return keep(file.name, file);
   };
 
   const queueKey = (envId: string, name: string) => `${envId}/${name}`;
@@ -285,6 +355,25 @@ export function mockFunctions(): FunctionsApi {
     let q = st.queues.get(k);
     if (!q) st.queues.set(k, (q = []));
     return q;
+  };
+
+  const save = (id: string, body: FunctionSave) => {
+    const fn = find(id);
+    const f = fn.view;
+    if (body.baseRevision && body.baseRevision !== f.revision)
+      throw new ApiError(409, "Someone else saved this function", `You edited revision ${body.baseRevision}, but it is at revision ${f.revision} now. Reload theirs, or save again with baseRevision 0 to overwrite it.`, "function_changed");
+    const chk = checkSpec(fn, body);
+    if (chk.errors?.length) throw new ApiError(422, "The function has errors", `${chk.errors[0]} Fix it, then deploy again.`, "invalid");
+    // origin is the server's (readonly): what the client sends is ignored, a deploy fetches again.
+    const { origin: _ignored, ...spec } = clone(body.spec);
+    if (fetchedSource(spec)) delete spec.artifact; // each deployment gets its own
+    if (body.runner) f.runner = body.runner;
+    f.spec = spec;
+    f.revision++;
+    f.schedules = (spec.schedules ?? []).map((s) => ({ ...s }));
+    if (!fetchedSource(spec)) f.code = undefined;
+    const d = body.deploy ? deploy(fn) : undefined;
+    return clone({ function: f, revision: f.revision, deployment: d, warnings: chk.warnings });
   };
 
   return {
@@ -296,7 +385,8 @@ export function mockFunctions(): FunctionsApi {
       if (!runner.available) throw new ApiError(409, `${runner.name} isn't running`, `${runner.unavailableReason ?? "The runner is unavailable."} Start it in Settings → Components, or pick another runner.`, "runner_unavailable");
       const id = server?.newId("res") ?? `res_${rnd(8)}`;
       const projectId = server?.state.environments.find((e) => e.id === envId)?.projectId ?? "prj_example";
-      const spec: Spec = { ...starter(body.preset || undefined), http: { public: !!body.public }, limits: {}, permissions: {}, ...(body.preset ? { preset: body.preset } : {}), ...(body.source ? { source: body.source } : {}) };
+      const code = runner.artifacts ? (body.source ? {} : { artifact: { ...keep("starter.wasm", new Blob([COMPONENT_HEAD])), size: 29_696 } }) : starter(body.preset || undefined);
+      const spec: Spec = { ...code, http: { public: !!body.public }, limits: {}, permissions: {}, ...(body.preset ? { preset: body.preset } : {}), ...(body.source ? { source: body.source } : {}) };
       if (runner.tier === "process") spec.tier = "process";
       if (server) {
         // A function is a resource of its own revision (not staged): on the canvas at once.
@@ -314,22 +404,20 @@ export function mockFunctions(): FunctionsApi {
       signal?.throwIfAborted();
       return checkSpec(find(id), body);
     },
-    save: async (id: string, body: FunctionSave) => {
-      const fn = find(id);
-      const f = fn.view;
-      if (body.baseRevision && body.baseRevision !== f.revision)
-        throw new ApiError(409, "Someone else saved this function", `You edited revision ${body.baseRevision}, but it is at revision ${f.revision} now. Reload theirs, or save again with baseRevision 0 to overwrite it.`, "function_changed");
-      const chk = checkSpec(fn, body);
-      if (chk.errors?.length) throw new ApiError(422, "The function has errors", `${chk.errors[0]} Fix it, then deploy again.`, "invalid");
-      // origin is the server's (readonly): what the client sends is ignored, a deploy fetches again.
-      const { origin: _ignored, ...spec } = clone(body.spec);
-      if (body.runner) f.runner = body.runner;
-      f.spec = spec;
-      f.revision++;
-      f.schedules = (spec.schedules ?? []).map((s) => ({ ...s }));
-      if (!fetchedSource(spec)) f.code = undefined;
-      const d = body.deploy ? deploy(fn) : undefined;
-      return clone({ function: f, revision: f.revision, deployment: d, warnings: chk.warnings });
+    save: async (id: string, body: FunctionSave) => save(id, body),
+    putArtifact: async (id: string, file: File, o?: UploadOptions) => {
+      const f = find(id).view;
+      if (fetchedSource(f.spec) && runnerOf(f.runner).artifacts)
+        throw new ApiError(409, "The component comes from elsewhere", `${f.name} takes its component from its source (${f.spec.source!.kind}) at every deploy, so an uploaded one would be replaced by the next. Set the source to Manual first (Settings → Source), then upload again.`, "source_not_manual");
+      const artifact = await receive(id, file, o);
+      return save(id, { spec: { ...find(id).view.spec, artifact }, deploy: true });
+    },
+    uploadArtifact: receive,
+    artifact: async (id: string, deploymentId?: string) => {
+      const f = find(id).view;
+      const a = deploymentId && f.code?.deploymentId === deploymentId ? f.code.artifact : (f.spec.artifact ?? f.code?.artifact);
+      if (!a) throw new ApiError(404, "No component yet", `${f.name} has no WebAssembly component: upload one, or deploy it so that its source is fetched.`, "no_artifact");
+      return st.components.get(a.manifest) ?? new Blob([COMPONENT_HEAD], { type: "application/wasm" }); // a fetched one: its first bytes stand in
     },
     test: async (id: string, body: FunctionTest) => {
       const fn = find(id);

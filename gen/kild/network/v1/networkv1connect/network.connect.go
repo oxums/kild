@@ -72,6 +72,9 @@ const (
 	// NetworkServiceSetServicesProcedure is the fully-qualified name of the NetworkService's
 	// SetServices RPC.
 	NetworkServiceSetServicesProcedure = "/kild.network.v1.NetworkService/SetServices"
+	// NetworkServiceSetHostPathsProcedure is the fully-qualified name of the NetworkService's
+	// SetHostPaths RPC.
+	NetworkServiceSetHostPathsProcedure = "/kild.network.v1.NetworkService/SetHostPaths"
 )
 
 // NetworkServiceClient is a client for the kild.network.v1.NetworkService service.
@@ -104,6 +107,12 @@ type NetworkServiceClient interface {
 	// removes them; for an unknown network that is no error, any other list is
 	// CodeNotFound. An attachment's alias wins over a service's.
 	SetServices(context.Context, *connect.Request[v1.SetServicesRequest]) (*connect.Response[v1.SetServicesResponse], error)
+	// Makes the l3 egress paths a process of the node itself uses exactly those
+	// listed (D341): f/wasm makes its functions' requests from the host, bound
+	// to a path's interface. A path workloads use too shares one interface.
+	// Idempotent, and kept across restarts. An interface keeps its name while
+	// any holder or workload lists its path.
+	SetHostPaths(context.Context, *connect.Request[v1.SetHostPathsRequest]) (*connect.Response[v1.SetHostPathsResponse], error)
 }
 
 // NewNetworkServiceClient constructs a client for the kild.network.v1.NetworkService service. By
@@ -189,6 +198,12 @@ func NewNetworkServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(networkServiceMethods.ByName("SetServices")),
 			connect.WithClientOptions(opts...),
 		),
+		setHostPaths: connect.NewClient[v1.SetHostPathsRequest, v1.SetHostPathsResponse](
+			httpClient,
+			baseURL+NetworkServiceSetHostPathsProcedure,
+			connect.WithSchema(networkServiceMethods.ByName("SetHostPaths")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -206,6 +221,7 @@ type networkServiceClient struct {
 	probe           *connect.Client[v1.ProbeRequest, v1.ProbeResponse]
 	setConnect      *connect.Client[v1.SetConnectRequest, v1.SetConnectResponse]
 	setServices     *connect.Client[v1.SetServicesRequest, v1.SetServicesResponse]
+	setHostPaths    *connect.Client[v1.SetHostPathsRequest, v1.SetHostPathsResponse]
 }
 
 // GetCapabilities calls kild.network.v1.NetworkService.GetCapabilities.
@@ -268,6 +284,11 @@ func (c *networkServiceClient) SetServices(ctx context.Context, req *connect.Req
 	return c.setServices.CallUnary(ctx, req)
 }
 
+// SetHostPaths calls kild.network.v1.NetworkService.SetHostPaths.
+func (c *networkServiceClient) SetHostPaths(ctx context.Context, req *connect.Request[v1.SetHostPathsRequest]) (*connect.Response[v1.SetHostPathsResponse], error) {
+	return c.setHostPaths.CallUnary(ctx, req)
+}
+
 // NetworkServiceHandler is an implementation of the kild.network.v1.NetworkService service.
 type NetworkServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -298,6 +319,12 @@ type NetworkServiceHandler interface {
 	// removes them; for an unknown network that is no error, any other list is
 	// CodeNotFound. An attachment's alias wins over a service's.
 	SetServices(context.Context, *connect.Request[v1.SetServicesRequest]) (*connect.Response[v1.SetServicesResponse], error)
+	// Makes the l3 egress paths a process of the node itself uses exactly those
+	// listed (D341): f/wasm makes its functions' requests from the host, bound
+	// to a path's interface. A path workloads use too shares one interface.
+	// Idempotent, and kept across restarts. An interface keeps its name while
+	// any holder or workload lists its path.
+	SetHostPaths(context.Context, *connect.Request[v1.SetHostPathsRequest]) (*connect.Response[v1.SetHostPathsResponse], error)
 }
 
 // NewNetworkServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -379,6 +406,12 @@ func NewNetworkServiceHandler(svc NetworkServiceHandler, opts ...connect.Handler
 		connect.WithSchema(networkServiceMethods.ByName("SetServices")),
 		connect.WithHandlerOptions(opts...),
 	)
+	networkServiceSetHostPathsHandler := connect.NewUnaryHandler(
+		NetworkServiceSetHostPathsProcedure,
+		svc.SetHostPaths,
+		connect.WithSchema(networkServiceMethods.ByName("SetHostPaths")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.network.v1.NetworkService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NetworkServiceGetCapabilitiesProcedure:
@@ -405,6 +438,8 @@ func NewNetworkServiceHandler(svc NetworkServiceHandler, opts ...connect.Handler
 			networkServiceSetConnectHandler.ServeHTTP(w, r)
 		case NetworkServiceSetServicesProcedure:
 			networkServiceSetServicesHandler.ServeHTTP(w, r)
+		case NetworkServiceSetHostPathsProcedure:
+			networkServiceSetHostPathsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -460,4 +495,8 @@ func (UnimplementedNetworkServiceHandler) SetConnect(context.Context, *connect.R
 
 func (UnimplementedNetworkServiceHandler) SetServices(context.Context, *connect.Request[v1.SetServicesRequest]) (*connect.Response[v1.SetServicesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.network.v1.NetworkService.SetServices is not implemented"))
+}
+
+func (UnimplementedNetworkServiceHandler) SetHostPaths(context.Context, *connect.Request[v1.SetHostPathsRequest]) (*connect.Response[v1.SetHostPathsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.network.v1.NetworkService.SetHostPaths is not implemented"))
 }

@@ -28,7 +28,7 @@ export const addTypes: AddType[] = [
   { id: "folder", label: "Folder", hint: "Upload a project from your computer", glyph: FolderUp, keywords: ["upload", "folder", "local", "files", "kild up", "directory", "drop"] },
   { id: "compose", label: "Compose or docker run", hint: "Paste a docker-compose.yml or a docker run command", glyph: FileCode2, keywords: ["compose", "docker-compose", "yaml", "docker run", "import", "stack"] },
   { id: "static", label: "Static site", hint: "HTML, Vite, Astro… built from a repo or dropped as a folder", glyph: Globe, keywords: ["static", "site", "html", "vite", "astro", "jamstack", "spa", "pages", "netlify", "website", "docs", "hugo", "dist"] },
-  { id: "function", label: "Function", hint: "Code that runs on a request, a schedule or a queue", glyph: SquareFunction, keywords: ["function", "serverless", "lambda", "worker", "cron", "queue", "deno", "workerd", "edge"] },
+  { id: "function", label: "Function", hint: "Code that runs on a request, a schedule or a queue", glyph: SquareFunction, keywords: ["function", "serverless", "lambda", "worker", "cron", "queue", "deno", "workerd", "edge", "wasm", "webassembly"] },
   { id: "volume", label: "Volume", hint: "Persistent disk attached to a service", glyph: HardDrive, keywords: ["volume", "disk", "storage", "persist", "mount"] },
   { id: "empty", label: "Empty service", hint: "Name it now, set its source later", glyph: Box, keywords: ["empty", "blank", "service", "placeholder"] },
 ];

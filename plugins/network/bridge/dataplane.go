@@ -32,7 +32,7 @@ type dataplane interface {
 
 	// Egress (D89, egress.go).
 	// ensurePath brings up an l3 egress path idempotently: a WireGuard device,
-	// its routing table and the ip rule sending its mark there.
+	// its routing table and its ip rules (pathRules).
 	ensurePath(ctx context.Context, p pathSpec) error
 	deletePath(ctx context.Context, p pathSpec) error
 	// allowLearned adds (workload, address) pairs to the DNS-learned allow set.

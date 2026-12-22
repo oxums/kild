@@ -390,7 +390,7 @@ func (s *Server) recover(next http.Handler) http.Handler {
 
 func (s *Server) limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Body != nil && r.Body != http.NoBody && !ownBodyLimit(r.URL.Path) && !toolcache.IsGatewayPath(r.URL.Path) && !isChatIngest(r.URL.Path) { // the gateway: toolcache.blob.max_bytes
+		if r.Body != nil && r.Body != http.NoBody && !ownBodyLimit(r.URL.Path) && !functionCall(r) && !artifactUpload(r) && !toolcache.IsGatewayPath(r.URL.Path) && !isChatIngest(r.URL.Path) { // the gateway: toolcache.blob.max_bytes
 			r.Body = http.MaxBytesReader(w, r.Body, int64(setMaxBody.Get(s.cfg, config.Instance)))
 		}
 		next.ServeHTTP(w, r)

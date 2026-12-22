@@ -26,8 +26,8 @@ import (
 // function's domains, so a local process that forges the header still can't
 // call a private function through it.
 //
-// Requests go through Invoke (buffered: no streaming); WebSocket upgrades
-// go through ServeSocket (socket.go). The
+// Requests go through Invoke as whole messages, or stream when the runner can
+// (stream.go); WebSocket upgrades go through ServeSocket (socket.go). The
 // domain is the function's own origin: unlike /fn/, its cookies and
 // Set-Cookie pass and no CSP sandbox is added.
 
@@ -188,12 +188,20 @@ var hopHeaders = []string{"Connection", "Keep-Alive", "Proxy-Authenticate", "Pro
 
 // ServeTrigger is an HTTP trigger once the caller is allowed: it reads the
 // body (up to functions.http.max_body), removes the headers only Kild may
-// send, invokes the function and writes its answer. Shared by /fn/,
-// /v1/functions/{id}/invoke/ (core/api) and the gateway.
+// send, invokes the function and writes its answer; or passes both on as they
+// come (stream.go). Shared by /fn/, /v1/functions/{id}/invoke/ (core/api) and
+// the gateway.
 func (s *Service) ServeTrigger(w http.ResponseWriter, r *http.Request, envID, id string, c HTTPCall) {
 	if IsWebSocket(r) {
 		s.ServeSocket(w, r, envID, id, c)
 		return
+	}
+	if d, snap, err := s.Serving(r.Context(), envID, id); err == nil { // else Invoke says why
+		sp := Of(snap.Resource)
+		if runner := s.streamRunner(r.Context(), sp, snap.Resource); runner != "" {
+			s.serveStream(w, r, runner, d, snap, sp, c)
+			return
+		}
 	}
 	serveTrigger(w, r, envID, id, c, SetMaxBody.Get(s.Config, config.Instance), s.Invoke)
 }
@@ -249,6 +257,15 @@ func writeResponse(w http.ResponseWriter, r *http.Request, res *Response, c HTTP
 		WriteProblem(w, http.StatusBadGateway, "function_failed", "The function did not answer", res.Error)
 		return
 	}
+	writeHead(w, res, c, gw)
+	w.WriteHeader(res.Status)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(res.Body)
+	}
+}
+
+// writeHead sets the answer's headers.
+func writeHead(w http.ResponseWriter, res *Response, c HTTPCall, gw time.Duration) {
 	copyHeader(w.Header(), res.Header, c)
 	if res.serverTiming { // after the function's own entries, which copyHeader keeps
 		w.Header().Add(router.ServerTimingHeader, router.ServerTiming("kild-fn", time.Duration(res.DurationMs)*time.Millisecond))
@@ -261,10 +278,6 @@ func writeResponse(w http.ResponseWriter, r *http.Request, res *Response, c HTTP
 		// keeps its scripts away from the dashboard's storage and API (CSP sandbox).
 		w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-downloads")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-	}
-	w.WriteHeader(res.Status)
-	if r.Method != http.MethodHead {
-		_, _ = w.Write(res.Body)
 	}
 }
 

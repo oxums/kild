@@ -129,6 +129,36 @@ export declare type Capabilities = Message<"kild.function.v1.Capabilities"> & {
    * @generated from field: bool websocket = 14;
    */
   websocket: boolean;
+
+  /**
+   * What a function's artifact may export, e.g. "wasi-http@0.2" (f/wasm).
+   *
+   * @generated from field: repeated string interfaces = 15;
+   */
+  interfaces: string[];
+
+  /**
+   * Functions are one binary artifact (Manifest.artifact), not source files;
+   * max_bundle_bytes bounds it. PutArtifact is implemented.
+   *
+   * @generated from field: bool artifacts = 16;
+   */
+  artifacts: boolean;
+
+  /**
+   * GetStreamEndpoint is implemented: HTTP calls may stream.
+   *
+   * @generated from field: bool http_stream = 17;
+   */
+  httpStream: boolean;
+
+  /**
+   * The runner makes outbound requests itself and enforces Manifest.egress in
+   * full: names, ranges and the way out. Others get Manifest.egress_allow.
+   *
+   * @generated from field: bool egress_policy = 18;
+   */
+  egressPolicy: boolean;
 };
 
 /**
@@ -229,6 +259,90 @@ export declare type Permissions = Message<"kild.function.v1.Permissions"> & {
  * Use `create(PermissionsSchema)` to create a new message.
  */
 export declare const PermissionsSchema: GenMessage<Permissions>;
+
+/**
+ * Artifact is a function's code as one binary, named by its content (D123).
+ *
+ * @generated from message kild.function.v1.Artifact
+ */
+export declare type Artifact = Message<"kild.function.v1.Artifact"> & {
+  /**
+   * of the bytes: "sha256:<64 hex>"
+   *
+   * @generated from field: string digest = 1;
+   */
+  digest: string;
+
+  /**
+   * @generated from field: uint64 size = 2;
+   */
+  size: bigint;
+
+  /**
+   * "application/wasm"
+   *
+   * @generated from field: string media_type = 3;
+   */
+  mediaType: string;
+
+  /**
+   * the OCI manifest that holds it, for messages: "functions/res_1@sha256:..."
+   *
+   * @generated from field: string ref = 4;
+   */
+  ref: string;
+};
+
+/**
+ * Describes the message kild.function.v1.Artifact.
+ * Use `create(ArtifactSchema)` to create a new message.
+ */
+export declare const ArtifactSchema: GenMessage<Artifact>;
+
+/**
+ * Egress is the policy a runner with capabilities.egress_policy enforces on
+ * every connection a function opens (D89). The node's deny list (metadata,
+ * private and special-purpose ranges) always applies as well.
+ *
+ * @generated from message kild.function.v1.Egress
+ */
+export declare type Egress = Message<"kild.function.v1.Egress"> & {
+  /**
+   * only allow_cidrs and allow_domains may be reached
+   *
+   * @generated from field: bool allowlist = 1;
+   */
+  allowlist: boolean;
+
+  /**
+   * "203.0.113.0/24"
+   *
+   * @generated from field: repeated string allow_cidrs = 2;
+   */
+  allowCidrs: string[];
+
+  /**
+   * "api.stripe.com", "*.github.com" (any depth below)
+   *
+   * @generated from field: repeated string allow_domains = 3;
+   */
+  allowDomains: string[];
+
+  /**
+   * Every connection must leave through this network interface (an egress
+   * gateway's tunnel, NetworkService.SetHostPaths). A runner that cannot bind
+   * to it refuses the connection. Empty: the host's own route.
+   *
+   * @generated from field: string device = 4;
+   */
+  device: string;
+};
+
+/**
+ * Describes the message kild.function.v1.Egress.
+ * Use `create(EgressSchema)` to create a new message.
+ */
+export declare const EgressSchema: GenMessage<Egress>;
 
 /**
  * @generated from message kild.function.v1.Limits
@@ -365,6 +479,22 @@ export declare type Manifest = Message<"kild.function.v1.Manifest"> & {
    * @generated from field: string trigger_token = 16;
    */
   triggerToken: string;
+
+  /**
+   * The code, for runners with capabilities.artifacts; files is then empty.
+   *
+   * @generated from field: kild.function.v1.Artifact artifact = 17;
+   */
+  artifact?: Artifact | undefined;
+
+  /**
+   * The egress policy, for runners with capabilities.egress_policy;
+   * egress_allow is then empty. Unset: open. Deploying the same version with
+   * another policy applies it at once.
+   *
+   * @generated from field: kild.function.v1.Egress egress = 18;
+   */
+  egress?: Egress | undefined;
 };
 
 /**
@@ -456,6 +586,15 @@ export declare type Deployment = Message<"kild.function.v1.Deployment"> & {
    * @generated from field: string runtime = 6;
    */
   runtime: string;
+
+  /**
+   * The device its requests leave through (Egress.device); empty: straight out.
+   * Runners with capabilities.egress_policy fill it: Kild finds out here, also
+   * after a restart, which functions a new egress gateway does not hold yet.
+   *
+   * @generated from field: string egress_device = 7;
+   */
+  egressDevice: string;
 };
 
 /**
@@ -527,6 +666,14 @@ export declare type DeployResponse = Message<"kild.function.v1.DeployResponse"> 
    * @generated from field: kild.function.v1.ProcessPlan plan = 2;
    */
   plan?: ProcessPlan | undefined;
+
+  /**
+   * The runner does not hold manifest.artifact: send it with PutArtifact and
+   * deploy again. Nothing changed.
+   *
+   * @generated from field: bool missing_artifact = 3;
+   */
+  missingArtifact: boolean;
 };
 
 /**
@@ -741,6 +888,13 @@ export declare type InvokeResponse = Message<"kild.function.v1.InvokeResponse"> 
    * @generated from field: string error = 6;
    */
   error: string;
+
+  /**
+   * unset: the runner does not measure it
+   *
+   * @generated from field: kild.function.v1.Usage usage = 7;
+   */
+  usage?: Usage | undefined;
 };
 
 /**
@@ -748,6 +902,178 @@ export declare type InvokeResponse = Message<"kild.function.v1.InvokeResponse"> 
  * Use `create(InvokeResponseSchema)` to create a new message.
  */
 export declare const InvokeResponseSchema: GenMessage<InvokeResponse>;
+
+/**
+ * Usage is what one invocation took.
+ *
+ * @generated from message kild.function.v1.Usage
+ */
+export declare type Usage = Message<"kild.function.v1.Usage"> & {
+  /**
+   * @generated from field: uint64 peak_memory_bytes = 1;
+   */
+  peakMemoryBytes: bigint;
+
+  /**
+   * @generated from field: uint32 outbound_requests = 2;
+   */
+  outboundRequests: number;
+
+  /**
+   * request bodies sent
+   *
+   * @generated from field: uint64 outbound_tx_bytes = 3;
+   */
+  outboundTxBytes: bigint;
+
+  /**
+   * response bodies received
+   *
+   * @generated from field: uint64 outbound_rx_bytes = 4;
+   */
+  outboundRxBytes: bigint;
+
+  /**
+   * lines the call printed (LogsRequest.invocation_id)
+   *
+   * @generated from field: uint32 log_lines = 5;
+   */
+  logLines: number;
+};
+
+/**
+ * Describes the message kild.function.v1.Usage.
+ * Use `create(UsageSchema)` to create a new message.
+ */
+export declare const UsageSchema: GenMessage<Usage>;
+
+/**
+ * @generated from message kild.function.v1.PutArtifactRequest
+ */
+export declare type PutArtifactRequest = Message<"kild.function.v1.PutArtifactRequest"> & {
+  /**
+   * @generated from oneof kild.function.v1.PutArtifactRequest.msg
+   */
+  msg: {
+    /**
+     * first message
+     *
+     * @generated from field: kild.function.v1.Artifact artifact = 1;
+     */
+    value: Artifact;
+    case: "artifact";
+  } | {
+    /**
+     * @generated from field: bytes chunk = 2;
+     */
+    value: Uint8Array;
+    case: "chunk";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kild.function.v1.PutArtifactRequest.
+ * Use `create(PutArtifactRequestSchema)` to create a new message.
+ */
+export declare const PutArtifactRequestSchema: GenMessage<PutArtifactRequest>;
+
+/**
+ * @generated from message kild.function.v1.PutArtifactResponse
+ */
+export declare type PutArtifactResponse = Message<"kild.function.v1.PutArtifactResponse"> & {
+};
+
+/**
+ * Describes the message kild.function.v1.PutArtifactResponse.
+ * Use `create(PutArtifactResponseSchema)` to create a new message.
+ */
+export declare const PutArtifactResponseSchema: GenMessage<PutArtifactResponse>;
+
+/**
+ * @generated from message kild.function.v1.GetStreamEndpointRequest
+ */
+export declare type GetStreamEndpointRequest = Message<"kild.function.v1.GetStreamEndpointRequest"> & {
+};
+
+/**
+ * Describes the message kild.function.v1.GetStreamEndpointRequest.
+ * Use `create(GetStreamEndpointRequestSchema)` to create a new message.
+ */
+export declare const GetStreamEndpointRequestSchema: GenMessage<GetStreamEndpointRequest>;
+
+/**
+ * @generated from message kild.function.v1.GetStreamEndpointResponse
+ */
+export declare type GetStreamEndpointResponse = Message<"kild.function.v1.GetStreamEndpointResponse"> & {
+  /**
+   * @generated from field: kild.function.v1.StreamEndpoint endpoint = 1;
+   */
+  endpoint?: StreamEndpoint | undefined;
+};
+
+/**
+ * Describes the message kild.function.v1.GetStreamEndpointResponse.
+ * Use `create(GetStreamEndpointResponseSchema)` to create a new message.
+ */
+export declare const GetStreamEndpointResponseSchema: GenMessage<GetStreamEndpointResponse>;
+
+/**
+ * StreamEndpoint is an HTTP server (HTTP/2 without TLS) that runs functions.
+ * A request is the function's own request plus these headers, which only a
+ * holder of key can sign (all x-kild-fn-* headers are removed before the
+ * function sees the request):
+ *
+ *   x-kild-fn-id          the function id
+ *   x-kild-fn-invocation  the invocation id: refused once a call with it has run; one
+ *                         answered "busy" or "not_found" may be sent again
+ *   x-kild-fn-trigger     http, schedule or queue
+ *   x-kild-fn-timeout     milliseconds the call may take
+ *   x-kild-fn-time        when it was signed, Unix milliseconds
+ *   x-kild-fn-signature   hex HMAC-SHA256 with key over the lines "v1", id,
+ *                         invocation, trigger, timeout, time, method, path with
+ *                         query, traceparent; joined by "\n"
+ *
+ * A request older or newer than max_age_ms is refused. The function's answer
+ * comes back as it is produced; the trailer x-kild-fn-result ends it: base64
+ * of an InvokeResponse without headers and body. An answer the runner gives in
+ * the function's place carries x-kild-fn-error with one word: "unauthorized",
+ * "not_found", "busy", "timeout" or "failed".
+ *
+ * @generated from message kild.function.v1.StreamEndpoint
+ */
+export declare type StreamEndpoint = Message<"kild.function.v1.StreamEndpoint"> & {
+  /**
+   * "unix" or "tcp"
+   *
+   * @generated from field: string network = 1;
+   */
+  network: string;
+
+  /**
+   * a socket path, or host:port on loopback
+   *
+   * @generated from field: string address = 2;
+   */
+  address: string;
+
+  /**
+   * travels only over the component socket; a restarted runner has another
+   *
+   * @generated from field: bytes key = 3;
+   */
+  key: Uint8Array;
+
+  /**
+   * @generated from field: uint32 max_age_ms = 4;
+   */
+  maxAgeMs: number;
+};
+
+/**
+ * Describes the message kild.function.v1.StreamEndpoint.
+ * Use `create(StreamEndpointSchema)` to create a new message.
+ */
+export declare const StreamEndpointSchema: GenMessage<StreamEndpoint>;
 
 /**
  * @generated from message kild.function.v1.RemoveRequest
@@ -825,6 +1151,15 @@ export declare type LogsRequest = Message<"kild.function.v1.LogsRequest"> & {
    * @generated from field: uint32 limit = 3;
    */
   limit: number;
+
+  /**
+   * Only what this call printed (capabilities.http_stream: a streamed answer
+   * carries no logs, only Usage.log_lines). The runner waits a moment for
+   * lines still on their way. next_seq is then 0.
+   *
+   * @generated from field: string invocation_id = 4;
+   */
+  invocationId: string;
 };
 
 /**
@@ -1191,6 +1526,30 @@ export declare const FunctionService: GenService<{
     methodKind: "bidi_streaming";
     input: typeof SocketRequestSchema;
     output: typeof SocketResponseSchema;
+  },
+  /**
+   * Hands the runner an artifact's bytes (capabilities.artifacts): the core
+   * calls it when Deploy answers missing_artifact, then deploys again. The
+   * first message names the artifact, the rest carry its bytes in order. The
+   * runner checks the size and the digest and keeps nothing that differs.
+   *
+   * @generated from rpc kild.function.v1.FunctionService.PutArtifact
+   */
+  putArtifact: {
+    methodKind: "client_streaming";
+    input: typeof PutArtifactRequestSchema;
+    output: typeof PutArtifactResponseSchema;
+  },
+  /**
+   * Where the runner serves HTTP itself (capabilities.http_stream), so bodies
+   * stream both ways. See StreamEndpoint for the request's format.
+   *
+   * @generated from rpc kild.function.v1.FunctionService.GetStreamEndpoint
+   */
+  getStreamEndpoint: {
+    methodKind: "unary";
+    input: typeof GetStreamEndpointRequestSchema;
+    output: typeof GetStreamEndpointResponseSchema;
   },
 }>;
 

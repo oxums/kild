@@ -1806,6 +1806,16 @@
       "status": "active",
       "issue": "P4x",
       "go": "TestTcphttpAddress"
+    },
+    {
+      "id": "functions.wasm",
+      "title": "WebAssembly functions: a function on f/wasm answers with the starter at once, an uploaded component replaces it and a file that is not one is refused, an answer streams while the function still runs, a loop and a call over its memory end alone with the setting named, a host outside the project's allow-list is refused naming the policy, and a rollback runs the earlier component by digest",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P4",
+      "area": "functions",
+      "status": "active",
+      "issue": "P4 f/wasm",
+      "go": "TestFunctionsWasm"
     }
   ]
 }

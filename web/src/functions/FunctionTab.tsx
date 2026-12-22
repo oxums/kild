@@ -2,6 +2,8 @@
 // Deploy (⌘S), the runner's check as code syncs in, then Test, Invocations,
 // Logs and Config below. Edits are a draft kept per function while the page is open;
 // Deploy saves them as a revision and deploys it (PUT /v1/functions/{id}).
+// Where the runner takes one compiled component (f/wasm), a card with it is in
+// place of the files (ArtifactCard.tsx).
 // Patterns: a single save-and-deploy action with the check inline (Cloudflare
 // Workers quick editor, Val Town), test-invoke beside the code (AWS Lambda
 // console test events), an invocations list with replay (Vercel/Netlify logs).
@@ -30,11 +32,13 @@ import type { MenuEntry } from "@/ui/menu-types";
 import { Tabs } from "@/ui/tabs";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
-import { functionsApi, type FunctionCheck, type FunctionRunnerView, type FunctionView, type Spec } from "./api";
+import { functionsApi, type FunctionCheck, type FnArtifact, type FunctionRunnerView, type FunctionView, type Spec } from "./api";
+import { ArtifactCard, ComponentMisfit, FilesMisfit, type Back } from "./ArtifactCard";
+import { dropUpload, startUpload } from "./artifact";
 import { ConfigPanel } from "./ConfigPanel";
 import { InvocationsPanel } from "./InvocationsPanel";
 import { downloadFnFile } from "./BinaryFile";
-import { addFiles, BUSY_STATES, fileOf, fileSize, freshName, isBinary, isDirty, pathError, removeFile, renameFile, sourceKind } from "./logic";
+import { addFiles, afterUpload, BUSY_STATES, cleanSource, fileOf, fileSize, forRunner, freshName, isBinary, isDirty, pathError, removeFile, renameFile, sourceKind, takesComponent, withCode, withComponent } from "./logic";
 import { FetchedCode } from "./FetchedCode";
 
 const VSCodeIcon = brandIcon("vscode");
@@ -51,8 +55,20 @@ const subs = [
   { value: "config" as const, label: "Triggers & limits", icon: Settings2 },
 ];
 
-/** Unsaved edits per function, kept while the page is open (switching tabs or panels keeps them). */
-const drafts = new Map<string, { spec: Spec; base: number; runner?: string }>();
+/** Unsaved edits per function, kept while the page is open (switching tabs or panels keeps them). seen: the function as last looked at, so an upload that finished meanwhile still joins them. */
+const drafts = new Map<string, { spec: Spec; base: number; runner?: string; seen: FunctionView }>();
+
+/** What a function that was a component starts over with: enough to answer, on any runner of JavaScript. */
+const FIRST_FILE = {
+  path: "index.js",
+  content: `// Answers every request with JSON. Edit and deploy (⌘S).
+export default {
+  async fetch(req) {
+    return Response.json({ hello: "world", path: new URL(req.url).pathname });
+  },
+};
+`,
+};
 
 export function FunctionTab({ envId, resource }: { envId: string; resource: Resource }) {
   const { data: fn, isPending, error, refetch } = useFunction(resource.id);
@@ -97,11 +113,13 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
   const runners = useRunners().data;
 
   // A newer function from the server (a deploy finished, someone else saved): take it unless we have edits.
-  const [seen, setSeen] = useState(fn);
+  const [seen, setSeen] = useState(kept?.seen ?? fn);
   if (seen !== fn) {
     setSeen(fn);
-    if (!isDirty(draft, seen.spec) && !runner) {
-      setDraft(fn.spec);
+    // A new component joins unsaved trigger edits; only while they are based on what we saw last, so nothing of someone else's is lost.
+    const next = runner ? undefined : !isDirty(draft, seen.spec) ? fn.spec : base === seen.revision ? afterUpload(draft, seen.spec, fn.spec) : undefined;
+    if (next) {
+      setDraft(next);
       setBase(fn.revision);
     }
   }
@@ -110,17 +128,27 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
   const workcopy = useWorkcopySync(envId, fn, draft, setDraft);
 
   useEffect(() => {
-    if (dirty) drafts.set(fn.id, { spec: draft, base, runner });
+    if (dirty) drafts.set(fn.id, { spec: draft, base, runner, seen });
     else drafts.delete(fn.id);
-  }, [dirty, draft, base, runner, fn.id]);
+  }, [dirty, draft, base, runner, seen, fn.id]);
+
+  const files = draft.files ?? [];
+  const runnerId = runner ?? fn.runner;
+  const runnerView = runners?.find((r) => r.id === runnerId);
+  const savedRunner = runners?.find((r) => r.id === fn.runner);
+  const component = takesComponent(runnerView, draft, fn.code);
+  const fetched = sourceKind(draft.source) !== "manual";
+  // The code and the picked runner don't go together: the notice says so, with the ways on and the way back.
+  const misfit = component ? !fetched && !draft.artifact && !takesComponent(savedRunner, fn.spec, fn.code) : !!draft.artifact || sourceKind(draft.source) === "oci";
+  const blocked = misfit ? "This runner can't run the function's code: pick a way below first" : component && !fetched && (!draft.artifact || files.length) ? "Upload a component first: this runner needs one" : undefined;
 
   // The runner checks the code once typing stops (bundling and imports, or the build plan).
   useEffect(() => {
-    if (!dirty || checkDelay <= 0) return;
+    if (!dirty || blocked || checkDelay <= 0) return;
     const ac = new AbortController();
     const t = setTimeout(() => {
       setCheck((c) => ({ ...c, state: "checking" }));
-      functionsApi.check(fn.id, { spec: draft, runner }, ac.signal).then(
+      functionsApi.check(fn.id, { spec: forRunner(draft, component), runner }, ac.signal).then(
         (result) => setCheck({ state: "done", result }),
         (e) => !ac.signal.aborted && setCheck({ state: "done", error: errorText(e) }),
       );
@@ -129,18 +157,15 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
       clearTimeout(t);
       ac.abort();
     };
-  }, [dirty, draft, runner, checkDelay, fn.id]);
+  }, [dirty, blocked, component, draft, runner, checkDelay, fn.id]);
 
-  const shownCheck: Check = dirty && checkDelay > 0 ? check : { state: "idle" };
-  const files = draft.files ?? [];
-  const runnerId = runner ?? fn.runner;
-  const runnerView = runners?.find((r) => r.id === runnerId);
+  const shownCheck: Check = dirty && !blocked && checkDelay > 0 ? check : { state: "idle" };
   const latest = fn.latest;
   const busy = !!latest && BUSY_STATES.has(latest.state);
 
   const deploy = async (overwrite = false) => {
     try {
-      const res = await functionsApi.save(fn.id, { spec: draft, runner, baseRevision: overwrite ? 0 : base, deploy: true });
+      const res = await functionsApi.save(fn.id, { spec: forRunner(draft, component), runner, baseRevision: overwrite ? 0 : base, deploy: true });
       putFunction(res.function);
       drafts.delete(fn.id);
       setDraft(res.function.spec);
@@ -160,15 +185,28 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
     }
   };
 
+  // While a runner is only picked, an upload is checked for that one and joins the draft: Deploy sends all of it at once.
+  const sendComponent = (f: File) => void startUpload(fn, f, runnerView?.maxArtifactBytes, runner);
+  const takeComponent = (a: FnArtifact) => setDraft((d) => withComponent(d, a));
+  const pickRunner = (id?: string) => {
+    dropUpload(fn.id); // it was for the runner picked until now
+    setRunner(id === fn.runner ? undefined : id);
+  };
+
   const discard = async () => {
     if (!(await confirm({ title: "Discard your edits?", body: "The editor goes back to the deployed code. This can't be undone.", confirmLabel: "Discard", danger: true }))) return;
+    dropUpload(fn.id);
     setDraft(fn.spec);
     setBase(fn.revision);
     setRunner(undefined);
     drafts.delete(fn.id);
   };
 
-  const openVSCode = (path?: string) => void openFunctionEditor(fn.id, workcopy.flush, path);
+  const openVSCode = (path?: string) => {
+    // Nothing of the new files is on the server while the saved function is still a component.
+    if (fn.spec.artifact) return void toast({ title: "Deploy these files first", description: "VS Code opens the function as it is saved, which is still the component. Deploy, then open it.", tone: "info" });
+    void openFunctionEditor(fn.id, workcopy.flush, path);
+  };
 
   // Upload files (button, drop on the code, or Replace on a binary file): anything not text is kept as bytes (D121).
   const picker = useRef<HTMLInputElement>(null);
@@ -192,6 +230,13 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
     }
   };
 
+  const codeEdited = isDirty(draft, withCode(draft, fn.spec));
+  const back: Back | undefined = runner
+    ? { name: savedRunner?.name ?? "the runner it is on", onBack: () => pickRunner() }
+    : codeEdited
+      ? { name: "the saved code", onBack: () => setDraft(withCode(draft, fn.spec)) }
+      : undefined;
+
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- tab-wide ⌘S deploys; the Deploy button is the pointer and keyboard path
     <div
@@ -199,16 +244,16 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
       onKeyDown={(e) => {
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
           e.preventDefault();
-          if (dirty) void deploy();
+          if (dirty && !blocked) void deploy();
         }
       }}
     >
       <div className="flex min-h-8 items-center gap-2">
-        <RunnerSelect runners={runners} value={runnerId} onChange={(id) => setRunner(id === fn.runner ? undefined : id)} />
+        <RunnerSelect runners={runners} value={runnerId} onChange={pickRunner} />
         <span className="flex-1" />
         <IconButton label="Discard edits" icon={Undo2} size="icon-sm" disabled={!dirty} onClick={discard} />
-        <Tip content={dirty ? "Save as a revision and deploy" : "Nothing to deploy: edit the code or a trigger first"} shortcut={dirty ? ["mod", "s"] : undefined}>
-          <Button variant="primary" size="sm" icon={Upload} disabled={!dirty} onClick={() => deploy()}>
+        <Tip content={!dirty ? `Nothing to deploy: ${component ? "upload a component, or edit a trigger first" : "edit the code or a trigger first"}` : (blocked ?? "Save as a revision and deploy")} shortcut={dirty && !blocked ? ["mod", "s"] : undefined}>
+          <Button variant="primary" size="sm" icon={Upload} disabled={!dirty || !!blocked} onClick={() => deploy()}>
             Deploy
           </Button>
         </Tip>
@@ -228,14 +273,40 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
           e.target.value = "";
         }}
       />
-      {sourceKind(draft.source) !== "manual" ? (
-        // Code from a repository or a build (D121): what the deployment fetched, read-only.
+      {misfit && component ? (
+        <FilesMisfit
+          id={fn.id}
+          runner={runnerView}
+          edited={codeEdited}
+          back={back}
+          onFile={sendComponent}
+          onKept={takeComponent}
+          onRef={(ref) => {
+            dropUpload(fn.id);
+            setDraft({ ...draft, source: { kind: "oci", ref }, files: undefined, entry: undefined });
+          }}
+        />
+      ) : misfit ? (
+        <ComponentMisfit
+          runner={runnerView?.name ?? "This runner"}
+          back={back}
+          // A runner of images (f/oci) has no files to start with.
+          onStart={runnerView?.tier === "isolate" || runnerView?.presets?.length ? () => setDraft({ ...draft, source: undefined, artifact: undefined, files: [FIRST_FILE], entry: FIRST_FILE.path }) : undefined}
+        />
+      ) : fetched ? (
+        // Code from a repository, a build or a registry (D121): what the deployment fetched, read-only.
         <FetchedCode
           fn={fn}
+          spec={draft}
+          component={component}
           height={height}
-          onEditCopy={(copied, entry) => setDraft({ ...draft, source: { ...draft.source, kind: "manual" }, files: copied, entry })}
-          onManual={() => setDraft({ ...draft, source: { ...draft.source, kind: "manual" } })}
+          onEditCopy={(code) => setDraft({ ...draft, source: cleanSource({ ...draft.source, kind: "manual" }), files: component ? undefined : code?.files, entry: component ? undefined : code?.entry, artifact: component ? code?.artifact : undefined })}
+          onManual={() => setDraft({ ...draft, source: cleanSource({ ...draft.source, kind: "manual" }) })}
         />
+      ) : component ? (
+        <ArtifactCard fn={fn} spec={draft} runner={runnerView} joins={!!runner} onFile={sendComponent} onKept={takeComponent} onKeep={() => setDraft(withCode(draft, fn.spec))}>
+          <CheckBar check={shownCheck} dirty={dirty} fn={fn} busy={busy} />
+        </ArtifactCard>
       ) : draft.image && !files.length ? (
         <Field label="Image" htmlFor="k-fn-image" hint="It serves HTTP on $PORT (8080 unless set). Kild calls it for every trigger.">
           <Input id="k-fn-image" mono value={draft.image} onChange={(e) => setDraft({ ...draft, image: e.target.value })} />
@@ -285,7 +356,7 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
       <AnimatePresence initial={false}>
         {toolsOpen && (
           <motion.div key="tools" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={toolsSpring} className="-mx-1 overflow-hidden px-1">
-      {sub === "test" && <TestPanel fn={fn} spec={draft} dirty={dirty} state={test} setState={setTest} />}
+      {sub === "test" && <TestPanel fn={fn} spec={draft} runner={savedRunner} dirty={dirty} state={test} setState={setTest} />}
       {sub === "invocations" && (
         <InvocationsPanel
           fn={fn}
@@ -309,7 +380,7 @@ function RunnerSelect({ runners, value, onChange }: { runners: FunctionRunnerVie
   const items = (runners ?? []).map((r) => ({
     value: r.id,
     label: r.name,
-    description: `${r.component} · ${r.tier === "isolate" ? "runs your code in its own runtime" : "builds a container"}${r.error ? ` · ${r.error}` : ""}`,
+    description: `${r.component} · ${r.artifacts ? "runs one compiled WebAssembly component" : r.tier === "isolate" ? "runs your code in its own runtime" : r.tier === "process" ? "builds a container" : "not answering"}${r.error ? ` · ${r.error}` : ""}`,
     badge: r.error ? "down" : !r.available ? "not installed" : r.isDefault ? "default" : undefined,
     badgeTone: r.error || !r.available ? ("warn" as const) : ("neutral" as const),
   }));

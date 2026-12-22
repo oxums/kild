@@ -175,6 +175,21 @@ Whose webviews may run on Kild's own address when no isolated webview origin can
 
 ## Functions
 
+### `functions.artifact.max_bytes`
+
+**WebAssembly component size**
+
+The largest .wasm component a function may have, uploaded, pulled from a registry or taken from a repository. The runner has a limit of its own (maxArtifactBytes); the lower one counts.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `67108864` |
+| Unit | B |
+| Range | 1024 – 1.073741824e+09 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_ARTIFACT_MAX_BYTES` |
+
 ### `functions.editor.dev_idle`
 
 **Development copy lifetime**
@@ -282,7 +297,7 @@ The largest request body an HTTP trigger passes to a function (and the largest r
 
 **Default function runner**
 
-The runner instance (f/deno, f/workerd, f/source, f/oci) new functions use when they pick none. Empty: the runner marked default, or the only one.
+The runner instance (f/deno, f/workerd, f/wasm, f/source, f/oci) new functions use when they pick none. Empty: the runner marked default, or the only one.
 
 | | |
 |---|---|
@@ -466,7 +481,7 @@ The most files a function may take from a repository or a build. Point the sourc
 
 **Reading built code** · _advanced_
 
-How long reading a function's code out of the image its fetch built may take (the build itself is bound by deploy.build.timeout).
+How long reading a function's code out of the image its fetch built, or pulling its component from a registry, may take (the build itself is bound by deploy.build.timeout).
 
 | | |
 |---|---|
@@ -476,6 +491,64 @@ How long reading a function's code out of the image its fetch built may take (th
 | Range | 1000 – 3.6e+06 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_SOURCE_READ_TIMEOUT` |
+
+### `functions.stream.enabled`
+
+**Streamed answers**
+
+Pass HTTP requests and answers of functions on as they come, on runners that can (f/wasm): server-sent events and large downloads reach the client before the function ends. Off: whole requests and answers, up to functions.http.max_body.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_STREAM_ENABLED` |
+
+### `functions.stream.max_body`
+
+**Streamed request body limit**
+
+The largest request body passed to a function that streams. It is not kept in memory. A streamed answer has no limit but the invocation's timeout.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `104857600` |
+| Unit | B |
+| Range | 1024 – 1.099511627776e+12 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_STREAM_MAX_BODY` |
+
+### `functions.stream.replay_bytes`
+
+**Replayed request body** · _advanced_
+
+How much of a streamed request body is kept so that a call the runner did not start (it had just restarted) can be sent again. A longer body gets 503 then.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `65536` |
+| Unit | B |
+| Range | 0 – 1.6777216e+07 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_STREAM_REPLAY_BYTES` |
+
+### `functions.stream.runner_timeout`
+
+**Runner answer timeout** · _advanced_
+
+How long Kild waits for a runner to say where it serves streams, and for a streamed call's log lines. Keep it over the runner's start timeout (f/wasm: 15 s), so that calls wait while the runner restarts instead of getting 503.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `20000` |
+| Unit | ms |
+| Range | 100 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_STREAM_RUNNER_TIMEOUT` |
 
 ### `functions.telemetry.enabled`
 

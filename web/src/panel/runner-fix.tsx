@@ -1,5 +1,6 @@
 // A function runner that refused a deployment because its runtime program is
-// missing ("deno was not found …"): one button installs it with the
+// missing ("deno was not found …", "f-wasm, the program that runs WebAssembly
+// functions, was not found …"): one button installs it with the
 // component's own runnable recipe (D114, as Kild's user) and restarts the
 // runner, showing each step. Only shown when a recipe can run without root;
 // when the program is there already it offers the reload alone.
@@ -14,9 +15,9 @@ import { Button } from "@/ui/button";
 import { SpinnerFill } from "@/ui/spinners";
 import { toast } from "@/ui/toast";
 
-/** The runner instance and its component kind, from a "… was not found … Settings → Components → f/deno" failure. */
+/** The runner instance and its component kind, from a "… was not found … Settings → Components → f/deno" failure. Not where a path someone set is wrong ("the runner binary …"): an install would not be used. */
 export function runnerFixOf(message: string | undefined): { instance: string; kind: string } | null {
-  const m = /The runner (\S+) refused the function: \S+ was not found[\s\S]*Settings → Components → ([a-z]+\/[\w-]+)/.exec(message ?? "");
+  const m = /The runner (\S+) refused the function: (?!.*the runner binary )[^(]*? was not found[\s\S]*Settings → Components → ([a-z]+\/[\w-]+)/.exec(message ?? "");
   return m ? { instance: m[1]!, kind: m[2]! } : null;
 }
 

@@ -34,7 +34,7 @@ import (
 
 // Functions (P3, core/functions; docs/10): kind: function resources whose
 // code is edited in the dashboard, saved as a revision of the environment and
-// deployed on a runner (f/deno, f/workerd, f/source, f/oci). HTTP reaches
+// deployed on a runner (f/deno, f/workerd, f/wasm, f/source, f/oci). HTTP reaches
 // them at /fn/{id}/… (public functions) or /v1/functions/{id}/invoke/… (any
 // member or token that may deploy); schedules and queues trigger them too.
 
@@ -146,7 +146,7 @@ func (s *Server) storeInvocationCounts(ctx context.Context) {
 type FunctionRunnerView struct {
 	ID                string   `json:"id"`
 	Name              string   `json:"name"`
-	Component         string   `json:"component" doc:"f/deno, f/workerd, f/source, f/oci…"`
+	Component         string   `json:"component" doc:"f/deno, f/workerd, f/wasm, f/source, f/oci…"`
 	IsDefault         bool     `json:"isDefault"`
 	Enabled           bool     `json:"enabled"`
 	Tier              string   `json:"tier,omitempty" enum:"isolate,process," doc:"isolate: runs the code in its own runtime; process: builds a container."`
@@ -158,6 +158,10 @@ type FunctionRunnerView struct {
 	Permissions       bool     `json:"permissions" doc:"It enforces per-function permissions (hosts, variables, files)."`
 	MaxTimeoutMs      uint32   `json:"maxTimeoutMs,omitempty"`
 	Isolation         string   `json:"isolation,omitempty"`
+	Artifacts         bool     `json:"artifacts" doc:"Its functions are one compiled WebAssembly component (spec.artifact) instead of files."`
+	Interfaces        []string `json:"interfaces,omitempty" doc:"artifacts: what a component may export, e.g. wasi-http@0.2."`
+	MaxArtifactBytes  int64    `json:"maxArtifactBytes,omitempty" doc:"artifacts: the largest component it takes here."`
+	Streams           bool     `json:"streams" doc:"Answers reach the client while the function still runs."`
 	Error             string   `json:"error,omitempty" doc:"Why it could not be asked (stopped, crashed)."`
 }
 
@@ -184,16 +188,17 @@ type FunctionView struct {
 	InvokePath      string            `json:"invokePath" doc:"Where members and API tokens reach it: /v1/functions/{id}/invoke/."`
 	DeployedFromRev int64             `json:"deployedFromRevision,omitempty"`
 	Bindings        map[string]string `json:"bindings,omitempty"`
-	Code            *FunctionCode     `json:"code,omitempty" doc:"When the source is git or build: the files the serving deployment (else the newest one that fetched) runs, read-only. Edit them in the repository, or switch the source to manual."`
+	Code            *FunctionCode     `json:"code,omitempty" doc:"When the source is git, build or oci: the code the serving deployment (else the newest one that fetched) runs, read-only. Change it at its source, or switch the source to manual."`
 }
 
-// FunctionCode is the code a deployment of a git or build function fetched (D121).
+// FunctionCode is the code a deployment of a git, build or oci function fetched (D121).
 type FunctionCode struct {
-	DeploymentID string           `json:"deploymentId"`
-	Revision     int64            `json:"revision"`
-	Entry        string           `json:"entry"`
-	Files        []functions.File `json:"files"`
-	Origin       functions.Origin `json:"origin"`
+	DeploymentID string              `json:"deploymentId"`
+	Revision     int64               `json:"revision"`
+	Entry        string              `json:"entry"`
+	Files        []functions.File    `json:"files"`
+	Artifact     *functions.Artifact `json:"artifact,omitempty" doc:"f/wasm: the component; files is empty."`
+	Origin       functions.Origin    `json:"origin"`
 }
 
 func (s *Server) functionView(ctx context.Context, e *domain.Environment, head *domain.Revision, id string, r *domain.Resource) (*FunctionView, error) {
@@ -222,7 +227,7 @@ func (s *Server) functionView(ctx context.Context, e *domain.Environment, head *
 			continue
 		}
 		if fs := functions.Of(deploy.ReadSnapshot(d).Resource); fs.Origin != nil {
-			v.Code = &FunctionCode{DeploymentID: d.ID, Revision: d.Revision, Entry: fs.Entry, Files: fs.Files, Origin: *fs.Origin}
+			v.Code = &FunctionCode{DeploymentID: d.ID, Revision: d.Revision, Entry: fs.Entry, Files: fs.Files, Artifact: fs.Artifact, Origin: *fs.Origin}
 			break
 		}
 	}
@@ -267,6 +272,9 @@ type FunctionCheck struct {
 func (s *Server) prepareFunction(ctx context.Context, e *domain.Environment, head *domain.Revision, id string, r *domain.Resource, sp functions.Spec, runner string) (*domain.Resource, FunctionCheck, error) {
 	chk := FunctionCheck{Errors: []string{}, Warnings: []string{}}
 	sp.Origin = nil // Kild's own, on deployments only
+	if sp.Fetched() {
+		sp.Artifact = nil // each deployment gets its own
+	}
 	if err := sp.Check(functions.SetFilesMax.Get(s.cfg, config.Instance)); err != nil {
 		return nil, chk, err
 	}
@@ -290,7 +298,10 @@ func (s *Server) prepareFunction(ctx context.Context, e *domain.Environment, hea
 	}
 	if sp.Fetched() && sp.Tier != functions.TierIsolate {
 		return nil, chk, problem(http.StatusUnprocessableEntity, "source_needs_isolate", "This runner cannot fetch code",
-			fmt.Sprintf("%s builds a container from the function's own files, so its code cannot come from a repository or a build. Pick an isolate runner (f/deno, f/workerd) for this function, set the source back to Manual, or deploy the repository as a service instead.", runner))
+			fmt.Sprintf("%s builds a container from the function's own files, so its code cannot come from a repository, a build or a registry. Pick an isolate runner (f/deno, f/workerd, f/wasm) for this function, set the source back to Manual, or deploy the repository as a service instead.", runner))
+	}
+	if err := s.fn.CheckCode(ctx, caps, e.ProjectID, id, &sp); err != nil {
+		return nil, chk, err
 	}
 	nr := cloneResource(r)
 	if nr.Bindings == nil {
@@ -300,9 +311,9 @@ func (s *Server) prepareFunction(ctx context.Context, e *domain.Environment, hea
 	if err := functions.Put(nr, &sp); err != nil {
 		return nil, chk, err
 	}
-	m, err := s.fn.Manifest(ctx, e.ProjectID, e.ID, id, "check", nr, nil)
+	m, err := s.fn.Manifest(ctx, caps, e.ProjectID, e.ID, id, "check", nr, nil)
 	if err != nil {
-		chk.Errors = append(chk.Errors, "egress: "+err.Error())
+		chk.Errors = append(chk.Errors, err.Error())
 		return nr, chk, nil
 	}
 	if sp.Fetched() { // the code is fetched at deploy: the runner checks it then, and a refusal fails that deployment with its reason
@@ -378,7 +389,7 @@ type FunctionInput struct {
 	Preset   string            `json:"preset,omitempty" enum:"node,bun,python," doc:"f/source: the language. Default node."`
 	Image    string            `json:"image,omitempty" doc:"f/oci: the image to run (it serves HTTP on $PORT)."`
 	Public   bool              `json:"public,omitempty" doc:"Anyone may call it at /fn/{id}/."`
-	Source   *functions.Source `json:"source,omitempty" doc:"Where its code comes from (empty: manual, the starter). git and build fetch it at every deploy; isolate runners only."`
+	Source   *functions.Source `json:"source,omitempty" doc:"Where its code comes from (empty: manual, the starter). git, build and oci (f/wasm) fetch it at every deploy; isolate runners only."`
 	Deploy   *bool             `json:"deploy,omitempty" doc:"Deploy it at once (default true)."`
 	Position *Position         `json:"position,omitempty" doc:"Where it goes on the canvas."`
 }
@@ -448,6 +459,10 @@ func (s *Server) registerFunctions() {
 						v.Tier = functions.TierIsolate
 					}
 					v.Runtimes, v.Presets, v.Languages, v.Permissions, v.MaxTimeoutMs, v.Isolation = caps.Runtimes, caps.Presets, caps.Languages, caps.Permissions, caps.MaxTimeoutMs, caps.Isolation
+					v.Artifacts, v.Interfaces, v.Streams = caps.Artifacts, caps.Interfaces, caps.HttpStream
+					if caps.Artifacts {
+						v.MaxArtifactBytes = s.fn.ArtifactLimit(caps)
+					}
 				}
 				out = append(out, v)
 			}
@@ -493,9 +508,17 @@ func (s *Server) registerFunctions() {
 				return nil, s.fail(problem(http.StatusConflict, "runner_unreachable", "Runner not reachable", err.Error()))
 			}
 			sp := functions.Starter(in.Body.Name, caps.Tier == functionv1.Tier_TIER_ISOLATE, in.Body.Preset, len(caps.Presets) > 0, in.Body.Image)
+			if caps.Artifacts {
+				sp.Files, sp.Entry = nil, ""
+			}
 			sp.HTTP.Public = in.Body.Public
 			if sp.Source = in.Body.Source; functions.SourceRepo(sp) != "" {
 				if err := s.repoGate(ctx, p, e.ProjectID, []string{sp.Source.Repo}); err != nil {
+					return nil, s.fail(err)
+				}
+			}
+			if caps.Artifacts && !sp.Fetched() {
+				if sp.Artifact, err = s.starterArtifact(ctx, caps, id); err != nil {
 					return nil, s.fail(err)
 				}
 			}
@@ -564,7 +587,7 @@ func (s *Server) registerFunctions() {
 	huma.Register(s.api, huma.Operation{OperationID: "save-function", Method: http.MethodPut, Path: "/v1/functions/{id}", Tags: tags,
 		Summary: "Save a function's code and triggers, and deploy",
 		Description: "Saves the spec as a new revision of the environment (its history is the function's version history; roll back like any deployment) and deploys it. Refused when the runner finds errors, or when someone saved a newer revision since baseRevision. " +
-			"spec.source picks where the code comes from: manual (spec.files), git (a file or folder of a repository) or build (a file or folder of the repository's build); git and build fetch the code at every deploy, a push to the branch redeploys, and each deployment keeps the files it fetched (code, in GET /v1/functions/{id}). " +
+			"spec.source picks where the code comes from: manual (spec.files; spec.artifact on f/wasm), git (a file or folder of a repository), build (a file or folder of the repository's build) or oci (f/wasm: a component in a registry); they fetch the code at every deploy, a push to the branch redeploys git and build, and each deployment keeps what it fetched (code, in GET /v1/functions/{id}). " +
 			"To fetch again without changing anything, POST /v1/resources/{id}/redeploy."},
 		func(ctx context.Context, in *saveIn) (*struct{ Body FunctionSaved }, error) {
 			p, err := me(ctx)
@@ -760,7 +783,8 @@ func (s *Server) registerFunctions() {
 	// HTTP triggers: any method, any path below the function.
 	s.mux.HandleFunc("/fn/{id}/{path...}", func(w http.ResponseWriter, r *http.Request) { s.serveFunction(w, r, true) })
 	s.mux.HandleFunc("/v1/functions/{id}/invoke/{path...}", func(w http.ResponseWriter, r *http.Request) { s.serveFunction(w, r, false) })
-	s.registerFunctionSocket() // the Test tab's WebSocket bridge (ops_functions_socket.go)
+	s.registerFunctionSocket()        // the Test tab's WebSocket bridge (ops_functions_socket.go)
+	s.registerFunctionArtifacts(tags) // WebAssembly components (ops_function_artifact.go)
 }
 
 func (s *Server) saved(ctx context.Context, e *domain.Environment, rev *domain.Revision, id string, r *domain.Resource, d *domain.Deployment, warns []string) (*struct{ Body FunctionSaved }, error) {

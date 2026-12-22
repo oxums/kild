@@ -116,6 +116,13 @@ export declare type Capabilities = Message<"kild.network.v1.Capabilities"> & {
    * @generated from field: bool services = 15;
    */
   services: boolean;
+
+  /**
+   * implements SetHostPaths (egress gateways for f/wasm, D341)
+   *
+   * @generated from field: bool host_paths = 16;
+   */
+  hostPaths: boolean;
 };
 
 /**
@@ -1197,6 +1204,74 @@ export declare type SetServicesResponse = Message<"kild.network.v1.SetServicesRe
 export declare const SetServicesResponseSchema: GenMessage<SetServicesResponse>;
 
 /**
+ * @generated from message kild.network.v1.SetHostPathsRequest
+ */
+export declare type SetHostPathsRequest = Message<"kild.network.v1.SetHostPathsRequest"> & {
+  /**
+   * who needs them, any name: f/wasm uses one per function, "f/wasm/res_1". Each holder has its own set
+   *
+   * @generated from field: string holder = 1;
+   */
+  holder: string;
+
+  /**
+   * the holder's whole set, wireguard only; empty removes them
+   *
+   * @generated from field: repeated kild.network.v1.EgressPath paths = 2;
+   */
+  paths: EgressPath[];
+};
+
+/**
+ * Describes the message kild.network.v1.SetHostPathsRequest.
+ * Use `create(SetHostPathsRequestSchema)` to create a new message.
+ */
+export declare const SetHostPathsRequestSchema: GenMessage<SetHostPathsRequest>;
+
+/**
+ * @generated from message kild.network.v1.HostPath
+ */
+export declare type HostPath = Message<"kild.network.v1.HostPath"> & {
+  /**
+   * EgressPath.id
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * the interface a socket binds to (SO_BINDTODEVICE)
+   *
+   * @generated from field: string device = 2;
+   */
+  device: string;
+};
+
+/**
+ * Describes the message kild.network.v1.HostPath.
+ * Use `create(HostPathSchema)` to create a new message.
+ */
+export declare const HostPathSchema: GenMessage<HostPath>;
+
+/**
+ * @generated from message kild.network.v1.SetHostPathsResponse
+ */
+export declare type SetHostPathsResponse = Message<"kild.network.v1.SetHostPathsResponse"> & {
+  /**
+   * in the request's order
+   *
+   * @generated from field: repeated kild.network.v1.HostPath paths = 1;
+   */
+  paths: HostPath[];
+};
+
+/**
+ * Describes the message kild.network.v1.SetHostPathsResponse.
+ * Use `create(SetHostPathsResponseSchema)` to create a new message.
+ */
+export declare const SetHostPathsResponseSchema: GenMessage<SetHostPathsResponse>;
+
+/**
  * @generated from enum kild.network.v1.AttachmentKind
  */
 export enum AttachmentKind {
@@ -1347,6 +1422,20 @@ export declare const NetworkService: GenService<{
     methodKind: "unary";
     input: typeof SetServicesRequestSchema;
     output: typeof SetServicesResponseSchema;
+  },
+  /**
+   * Makes the l3 egress paths a process of the node itself uses exactly those
+   * listed (D341): f/wasm makes its functions' requests from the host, bound
+   * to a path's interface. A path workloads use too shares one interface.
+   * Idempotent, and kept across restarts. An interface keeps its name while
+   * any holder or workload lists its path.
+   *
+   * @generated from rpc kild.network.v1.NetworkService.SetHostPaths
+   */
+  setHostPaths: {
+    methodKind: "unary";
+    input: typeof SetHostPathsRequestSchema;
+    output: typeof SetHostPathsResponseSchema;
   },
 }>;
 

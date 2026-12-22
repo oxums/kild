@@ -73,6 +73,12 @@ const (
 	FunctionServiceLogsProcedure = "/kild.function.v1.FunctionService/Logs"
 	// FunctionServiceSocketProcedure is the fully-qualified name of the FunctionService's Socket RPC.
 	FunctionServiceSocketProcedure = "/kild.function.v1.FunctionService/Socket"
+	// FunctionServicePutArtifactProcedure is the fully-qualified name of the FunctionService's
+	// PutArtifact RPC.
+	FunctionServicePutArtifactProcedure = "/kild.function.v1.FunctionService/PutArtifact"
+	// FunctionServiceGetStreamEndpointProcedure is the fully-qualified name of the FunctionService's
+	// GetStreamEndpoint RPC.
+	FunctionServiceGetStreamEndpointProcedure = "/kild.function.v1.FunctionService/GetStreamEndpoint"
 )
 
 // FunctionServiceClient is a client for the kild.function.v1.FunctionService service.
@@ -99,6 +105,14 @@ type FunctionServiceClient interface {
 	// close. A new version of the function closes the old one's sessions with
 	// 1012 after open.drain_grace_ms.
 	Socket(context.Context) *connect.BidiStreamForClient[v1.SocketRequest, v1.SocketResponse]
+	// Hands the runner an artifact's bytes (capabilities.artifacts): the core
+	// calls it when Deploy answers missing_artifact, then deploys again. The
+	// first message names the artifact, the rest carry its bytes in order. The
+	// runner checks the size and the digest and keeps nothing that differs.
+	PutArtifact(context.Context) *connect.ClientStreamForClient[v1.PutArtifactRequest, v1.PutArtifactResponse]
+	// Where the runner serves HTTP itself (capabilities.http_stream), so bodies
+	// stream both ways. See StreamEndpoint for the request's format.
+	GetStreamEndpoint(context.Context, *connect.Request[v1.GetStreamEndpointRequest]) (*connect.Response[v1.GetStreamEndpointResponse], error)
 }
 
 // NewFunctionServiceClient constructs a client for the kild.function.v1.FunctionService service. By
@@ -160,19 +174,33 @@ func NewFunctionServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(functionServiceMethods.ByName("Socket")),
 			connect.WithClientOptions(opts...),
 		),
+		putArtifact: connect.NewClient[v1.PutArtifactRequest, v1.PutArtifactResponse](
+			httpClient,
+			baseURL+FunctionServicePutArtifactProcedure,
+			connect.WithSchema(functionServiceMethods.ByName("PutArtifact")),
+			connect.WithClientOptions(opts...),
+		),
+		getStreamEndpoint: connect.NewClient[v1.GetStreamEndpointRequest, v1.GetStreamEndpointResponse](
+			httpClient,
+			baseURL+FunctionServiceGetStreamEndpointProcedure,
+			connect.WithSchema(functionServiceMethods.ByName("GetStreamEndpoint")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // functionServiceClient implements FunctionServiceClient.
 type functionServiceClient struct {
-	getCapabilities *connect.Client[v1.GetCapabilitiesRequest, v1.GetCapabilitiesResponse]
-	validate        *connect.Client[v1.ValidateRequest, v1.ValidateResponse]
-	deploy          *connect.Client[v1.DeployRequest, v1.DeployResponse]
-	invoke          *connect.Client[v1.InvokeRequest, v1.InvokeResponse]
-	remove          *connect.Client[v1.RemoveRequest, v1.RemoveResponse]
-	list            *connect.Client[v1.ListRequest, v1.ListResponse]
-	logs            *connect.Client[v1.LogsRequest, v1.LogsResponse]
-	socket          *connect.Client[v1.SocketRequest, v1.SocketResponse]
+	getCapabilities   *connect.Client[v1.GetCapabilitiesRequest, v1.GetCapabilitiesResponse]
+	validate          *connect.Client[v1.ValidateRequest, v1.ValidateResponse]
+	deploy            *connect.Client[v1.DeployRequest, v1.DeployResponse]
+	invoke            *connect.Client[v1.InvokeRequest, v1.InvokeResponse]
+	remove            *connect.Client[v1.RemoveRequest, v1.RemoveResponse]
+	list              *connect.Client[v1.ListRequest, v1.ListResponse]
+	logs              *connect.Client[v1.LogsRequest, v1.LogsResponse]
+	socket            *connect.Client[v1.SocketRequest, v1.SocketResponse]
+	putArtifact       *connect.Client[v1.PutArtifactRequest, v1.PutArtifactResponse]
+	getStreamEndpoint *connect.Client[v1.GetStreamEndpointRequest, v1.GetStreamEndpointResponse]
 }
 
 // GetCapabilities calls kild.function.v1.FunctionService.GetCapabilities.
@@ -215,6 +243,16 @@ func (c *functionServiceClient) Socket(ctx context.Context) *connect.BidiStreamF
 	return c.socket.CallBidiStream(ctx)
 }
 
+// PutArtifact calls kild.function.v1.FunctionService.PutArtifact.
+func (c *functionServiceClient) PutArtifact(ctx context.Context) *connect.ClientStreamForClient[v1.PutArtifactRequest, v1.PutArtifactResponse] {
+	return c.putArtifact.CallClientStream(ctx)
+}
+
+// GetStreamEndpoint calls kild.function.v1.FunctionService.GetStreamEndpoint.
+func (c *functionServiceClient) GetStreamEndpoint(ctx context.Context, req *connect.Request[v1.GetStreamEndpointRequest]) (*connect.Response[v1.GetStreamEndpointResponse], error) {
+	return c.getStreamEndpoint.CallUnary(ctx, req)
+}
+
 // FunctionServiceHandler is an implementation of the kild.function.v1.FunctionService service.
 type FunctionServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -239,6 +277,14 @@ type FunctionServiceHandler interface {
 	// close. A new version of the function closes the old one's sessions with
 	// 1012 after open.drain_grace_ms.
 	Socket(context.Context, *connect.BidiStream[v1.SocketRequest, v1.SocketResponse]) error
+	// Hands the runner an artifact's bytes (capabilities.artifacts): the core
+	// calls it when Deploy answers missing_artifact, then deploys again. The
+	// first message names the artifact, the rest carry its bytes in order. The
+	// runner checks the size and the digest and keeps nothing that differs.
+	PutArtifact(context.Context, *connect.ClientStream[v1.PutArtifactRequest]) (*connect.Response[v1.PutArtifactResponse], error)
+	// Where the runner serves HTTP itself (capabilities.http_stream), so bodies
+	// stream both ways. See StreamEndpoint for the request's format.
+	GetStreamEndpoint(context.Context, *connect.Request[v1.GetStreamEndpointRequest]) (*connect.Response[v1.GetStreamEndpointResponse], error)
 }
 
 // NewFunctionServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -296,6 +342,18 @@ func NewFunctionServiceHandler(svc FunctionServiceHandler, opts ...connect.Handl
 		connect.WithSchema(functionServiceMethods.ByName("Socket")),
 		connect.WithHandlerOptions(opts...),
 	)
+	functionServicePutArtifactHandler := connect.NewClientStreamHandler(
+		FunctionServicePutArtifactProcedure,
+		svc.PutArtifact,
+		connect.WithSchema(functionServiceMethods.ByName("PutArtifact")),
+		connect.WithHandlerOptions(opts...),
+	)
+	functionServiceGetStreamEndpointHandler := connect.NewUnaryHandler(
+		FunctionServiceGetStreamEndpointProcedure,
+		svc.GetStreamEndpoint,
+		connect.WithSchema(functionServiceMethods.ByName("GetStreamEndpoint")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.function.v1.FunctionService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case FunctionServiceGetCapabilitiesProcedure:
@@ -314,6 +372,10 @@ func NewFunctionServiceHandler(svc FunctionServiceHandler, opts ...connect.Handl
 			functionServiceLogsHandler.ServeHTTP(w, r)
 		case FunctionServiceSocketProcedure:
 			functionServiceSocketHandler.ServeHTTP(w, r)
+		case FunctionServicePutArtifactProcedure:
+			functionServicePutArtifactHandler.ServeHTTP(w, r)
+		case FunctionServiceGetStreamEndpointProcedure:
+			functionServiceGetStreamEndpointHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -353,4 +415,12 @@ func (UnimplementedFunctionServiceHandler) Logs(context.Context, *connect.Reques
 
 func (UnimplementedFunctionServiceHandler) Socket(context.Context, *connect.BidiStream[v1.SocketRequest, v1.SocketResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("kild.function.v1.FunctionService.Socket is not implemented"))
+}
+
+func (UnimplementedFunctionServiceHandler) PutArtifact(context.Context, *connect.ClientStream[v1.PutArtifactRequest]) (*connect.Response[v1.PutArtifactResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.function.v1.FunctionService.PutArtifact is not implemented"))
+}
+
+func (UnimplementedFunctionServiceHandler) GetStreamEndpoint(context.Context, *connect.Request[v1.GetStreamEndpointRequest]) (*connect.Response[v1.GetStreamEndpointResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.function.v1.FunctionService.GetStreamEndpoint is not implemented"))
 }

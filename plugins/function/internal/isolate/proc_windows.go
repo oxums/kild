@@ -8,16 +8,17 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func setProcAttrs(*exec.Cmd) {}
+// SetProcAttrs has nothing to set before the start: see TieToServer.
+func SetProcAttrs(*exec.Cmd) {}
 
 var (
 	jobOnce sync.Once
 	job     windows.Handle
 )
 
-// tieToServer puts the runtime in a job object that kills it when the server's
+// TieToServer puts the runtime in a job object that kills it when the server's
 // last handle to the job closes (the server exits or crashes): Windows' Pdeathsig.
-func tieToServer(cmd *exec.Cmd) {
+func TieToServer(cmd *exec.Cmd) {
 	jobOnce.Do(func() {
 		h, err := windows.CreateJobObject(nil, nil)
 		if err != nil {

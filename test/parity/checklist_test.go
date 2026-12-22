@@ -97,9 +97,9 @@ func TestChecklistDrift(t *testing.T) {
 		if it.Status != "out-of-scope" && it.Go == "" && it.UI == "" {
 			t.Errorf("%s: needs a Go test (go), a Playwright spec (ui) or both", id)
 		}
-		// P3 is being built (docs/28): its items may be active; P4 stays out of scope.
-		if it.Phase == "P4" && it.Status != "out-of-scope" || it.Phase != "P3" && it.Phase != "P4" && it.Status == "out-of-scope" {
-			t.Errorf("%s: P4 items are out-of-scope, and items before P3 are not", id)
+		// P3 and P4 are being built (docs/28, docs/33). A P4 item is out of scope until its package turns it on.
+		if it.Phase == "P4" && it.Status == "pending" || it.Phase != "P3" && it.Phase != "P4" && it.Status == "out-of-scope" {
+			t.Errorf("%s: P4 items are active or out-of-scope, and items before P3 are never out-of-scope", id)
 		}
 	}
 

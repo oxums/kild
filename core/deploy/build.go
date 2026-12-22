@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -277,7 +278,8 @@ func sleep(ctx context.Context, d time.Duration) bool {
 }
 
 // ProtectedImages is the registry retention hook (registry.SetProtect): it
-// keeps every image a deployment that is not finished uses (queued to
+// keeps every image and WebAssembly component (spec.function.artifact, by its
+// manifest) a deployment that is not finished uses (queued to
 // draining, active and sleeping included). Rollback targets are covered by
 // registry.retention.keep, the newest N images of each repository.
 func ProtectedImages(st store.Store) func(context.Context) (func(repo, digest string) bool, error) {
@@ -292,6 +294,18 @@ func ProtectedImages(st store.Store) func(context.Context) (func(repo, digest st
 			for _, d := range list.Items {
 				if _, digest, ok := strings.Cut(d.ImageDigest, "@"); ok {
 					live[digest] = true
+				}
+				if r := ReadSnapshot(d).Resource; r != nil && r.Kind == domain.KindFunction {
+					var sp struct {
+						Function struct {
+							Artifact struct {
+								Manifest string `json:"manifest"`
+							} `json:"artifact"`
+						} `json:"function"`
+					}
+					if json.Unmarshal(r.Spec, &sp) == nil && sp.Function.Artifact.Manifest != "" {
+						live[sp.Function.Artifact.Manifest] = true
+					}
 				}
 			}
 			if list.Next == "" {

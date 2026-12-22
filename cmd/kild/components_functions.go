@@ -9,5 +9,6 @@ import (
 	_ "github.com/lu2000luk/kild/plugins/function/deno"
 	_ "github.com/lu2000luk/kild/plugins/function/oci"
 	_ "github.com/lu2000luk/kild/plugins/function/source"
+	_ "github.com/lu2000luk/kild/plugins/function/wasm"
 	_ "github.com/lu2000luk/kild/plugins/function/workerd"
 )

@@ -2,10 +2,9 @@ package bridge
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -15,7 +14,7 @@ import (
 
 	"connectrpc.com/connect"
 	"golang.org/x/net/dns/dnsmessage"
-	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/lu2000luk/kild/core/egress/allow"
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
@@ -209,21 +208,72 @@ func renderEgressPaths(r func(string, string, ...any), in ruleInput) {
 	}
 }
 
-// syncPaths brings up the l3 paths attachments use and removes the rest.
-// Callers hold n.mu.
+// syncPaths brings up the l3 paths workloads use and removes those nobody
+// lists. Callers hold n.mu.
 func (n *network) syncPaths(ctx context.Context) error {
-	want := map[string]*networkv1.WireGuardPath{}
-	for _, as := range n.sortedAtts("") {
+	if err := n.raisePaths(ctx, n.workloadPaths()); err != nil {
+		return err
+	}
+	n.dropPaths(ctx)
+	return nil
+}
+
+// workloadPaths lists the ids of the l3 paths workloads use.
+func (n *network) workloadPaths() []string {
+	var ids []string
+	for _, as := range n.atts {
 		if path := as.a.GetEgress().GetPath(); path.GetWireguard() != nil {
-			want[path.Id] = path.GetWireguard()
+			ids = append(ids, path.Id)
 		}
 	}
-	ids := make([]string, 0, len(want))
-	for id := range want {
-		ids = append(ids, id)
+	return ids
+}
+
+// notePaths keeps the newest content of each l3 path, for every workload and
+// host path holder that lists it. Newest is the last content a sender had not
+// sent before (had is what it sent last time): a sender repeating an older one
+// changes nothing, so two of them never make the device flap. undo forgets what
+// did not come up. Callers hold n.mu.
+func (n *network) notePaths(had, now []*networkv1.EgressPath) (undo func()) {
+	before := maps.Clone(n.pathWG)
+	for _, p := range now {
+		known := slices.ContainsFunc(had, func(h *networkv1.EgressPath) bool { return proto.Equal(h, p) })
+		if p.GetWireguard() != nil && (!known || n.pathWG[p.Id] == nil) {
+			n.pathWG[p.Id] = clone(p.Wireguard)
+		}
+	}
+	return func() {
+		for id, spec := range n.applied {
+			if proto.Equal(spec.WG, n.pathWG[id]) {
+				before[id] = spec.WG
+			}
+		}
+		n.pathWG = before
+	}
+}
+
+// raisePaths brings up these l3 paths; those already up cost nothing. When one
+// fails with new keys or a new peer, what it ran with before comes back.
+// Callers hold n.mu.
+func (n *network) raisePaths(ctx context.Context, ids []string) error {
+	// Table, mark and priority bases are settings. All old numbers go before a
+	// new one is used: moved bases overlap, and an old rule would send one
+	// path's packets to another's gateway.
+	for id, old := range n.applied {
+		if old != n.pathSpec(n.paths[id], old.WG) {
+			if err := n.dp.deletePath(context.WithoutCancel(ctx), old); err != nil {
+				return fmt.Errorf("move egress path %s (%s) to the new settings: %w", id, old.Dev, err)
+			}
+			delete(n.applied, id)
+		}
 	}
 	slices.Sort(ids)
-	for _, id := range ids {
+	for _, id := range slices.Compact(ids) {
+		wg := n.pathWG[id]
+		old, had := n.applied[id]
+		if had && proto.Equal(old.WG, wg) {
+			continue
+		}
 		i, ok := n.paths[id]
 		if !ok {
 			used := map[int]bool{}
@@ -234,36 +284,86 @@ func (n *network) syncPaths(ctx context.Context) error {
 			}
 			n.paths[id] = i
 		}
-		wg := want[id]
-		raw, _ := protojson.Marshal(wg)
-		sum := sha256.Sum256(raw)
-		hash := hex.EncodeToString(sum[:])
-		if n.applied[id] == hash {
-			continue
-		}
 		spec := n.pathSpec(i, wg)
 		if checkIfname(spec.Dev) != nil {
 			return fmt.Errorf("egress path device name %q is too long: shorten namePrefix", spec.Dev)
 		}
-		if _, had := n.applied[id]; had { // keys or peer changed: start from a clean device
-			_ = n.dp.deletePath(ctx, spec)
+		if had {
+			// Start from a clean device. Its rules stay (pathRules): until the new
+			// one is up, marked packets fail instead of leaving through the host.
+			_ = n.dp.deleteLink(ctx, old.Dev)
 		}
-		if err := n.dp.ensurePath(ctx, spec); err != nil {
-			return fmt.Errorf("bring up egress path %s (%s): %w", id, spec.Dev, err)
-		}
-		n.applied[id] = hash
-	}
-	for id, i := range n.paths {
-		if _, ok := want[id]; ok {
+		err := n.dp.ensurePath(ctx, spec)
+		if err == nil {
+			n.applied[id] = spec
 			continue
 		}
-		if err := n.dp.deletePath(ctx, n.pathSpec(i, nil)); err != nil {
-			n.env.Logger.Warn("remove an unused egress path", "path", id, "err", err)
-		}
-		delete(n.paths, id)
 		delete(n.applied, id)
+		if had {
+			back := context.WithoutCancel(ctx) // also when the caller gave up
+			_ = n.dp.deleteLink(back, old.Dev)
+			if berr := n.dp.ensurePath(back, old); berr == nil {
+				n.applied[id] = old
+			} else {
+				n.env.Logger.Warn("an egress path did not come back after a failed change: its traffic is refused until it does", "path", id, "device", old.Dev, "err", berr)
+			}
+		}
+		return fmt.Errorf("bring up egress path %s (%s): %w", id, spec.Dev, err)
 	}
 	return nil
+}
+
+// listedPaths are the l3 paths a workload or a holder lists.
+func (n *network) listedPaths() map[string]bool {
+	listed := map[string]bool{}
+	for _, id := range n.workloadPaths() {
+		listed[id] = true
+	}
+	for _, paths := range n.hosts {
+		for _, p := range paths {
+			listed[p.Id] = true
+		}
+	}
+	return listed
+}
+
+// dropPaths removes the l3 paths no workload and no holder lists. Callers hold n.mu.
+func (n *network) dropPaths(ctx context.Context) {
+	listed := n.listedPaths()
+	for id, i := range n.paths {
+		if listed[id] {
+			continue
+		}
+		delete(n.applied, id)
+		if err := n.dp.deletePath(context.WithoutCancel(ctx), n.pathSpec(i, nil)); err != nil {
+			// Its index stays taken, so no other path gets a device with this one's keys.
+			n.env.Logger.Warn("remove an unused egress path: tried again at the next change", "path", id, "err", err)
+			continue
+		}
+		delete(n.paths, id)
+		delete(n.pathWG, id)
+	}
+}
+
+// pathRules are the `ip` commands for a path's rules in one family, in order,
+// run once its table has its routes. A "rule del" removes one match and is
+// repeated until none is left, whatever priority an earlier run used. Between
+// any two commands a marked packet meets the path's table or the unreachable
+// rule behind it, never the main table; at rest it meets both, so a path whose
+// device is gone, and its route with it, is closed too.
+//
+// The oif rule is for sockets of the node bound to the device (hostpaths.go).
+func pathRules(p pathSpec, fam string) [][]string {
+	table, mark := strconv.Itoa(int(p.Table)), strconv.Itoa(int(p.Mark))
+	prio := min(p.Priority, 32764) // the unreachable rule behind it has to come before main's 32766
+	return [][]string{
+		{fam, "rule", "del", "fwmark", mark, "unreachable"},
+		{fam, "rule", "add", "fwmark", mark, "unreachable", "priority", strconv.Itoa(prio + 1)},
+		{fam, "rule", "del", "fwmark", mark, "lookup", table},
+		{fam, "rule", "add", "fwmark", mark, "lookup", table, "priority", strconv.Itoa(prio)},
+		{fam, "rule", "del", "oif", p.Dev},
+		{fam, "rule", "add", "oif", p.Dev, "lookup", table, "priority", strconv.Itoa(prio)},
+	}
 }
 
 // learn opens the addresses an allowed name resolved to, for the workload

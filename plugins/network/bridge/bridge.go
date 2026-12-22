@@ -139,7 +139,7 @@ var instanceSchema = []byte(`{
 func New(env *sdk.Env) (*sdk.Plugin, error) { return newWith(env, newDataplane()) }
 
 func newNetwork(env *sdk.Env, dp dataplane) (*network, error) {
-	n := &network{env: env, dp: dp, nets: map[string]*netState{}, atts: map[string]*attState{}, paths: map[string]int{}, applied: map[string]string{}, stop: make(chan struct{})}
+	n := &network{env: env, dp: dp, nets: map[string]*netState{}, atts: map[string]*attState{}, paths: map[string]int{}, applied: map[string]pathSpec{}, pathWG: map[string]*networkv1.WireGuardPath{}, hosts: map[string][]*networkv1.EgressPath{}, stop: make(chan struct{})}
 	return n, n.load()
 }
 
@@ -192,10 +192,12 @@ type network struct {
 	nets     map[string]*netState // by spec id
 	atts     map[string]*attState // by attachment id
 	nextSeq  int
-	paths    map[string]int    // egress path id → index (device, table, mark); egress.go
-	applied  map[string]string // egress path id → config it was brought up with (this run)
-	prefix   string            // the prefix the saved state was built with
-	broken   error             // last reconcile failure, reported by Health
+	paths    map[string]int                      // egress path id → index (device, table, mark); egress.go
+	applied  map[string]pathSpec                 // egress path id → what it was brought up with (this run)
+	pathWG   map[string]*networkv1.WireGuardPath // egress path id → its newest content
+	hosts    map[string][]*networkv1.EgressPath  // holder → its host paths (hostpaths.go)
+	prefix   string                              // the prefix the saved state was built with
+	broken   error                               // last reconcile failure, reported by Health
 	counters countersCache
 	stop     chan struct{}
 	stopOnce sync.Once
@@ -318,6 +320,9 @@ type persisted struct {
 	Networks    []savedNet     `json:"networks"`
 	Attachments []savedAtt     `json:"attachments"`
 	Paths       map[string]int `json:"paths,omitempty"` // egress path id → index (D89)
+	// hostpaths.go
+	HostPaths   []json.RawMessage          `json:"hostPaths,omitempty"`   // SetHostPathsRequest per holder (D341)
+	PathConfigs map[string]json.RawMessage `json:"pathConfigs,omitempty"` // egress path id → its newest WireGuardPath
 }
 
 func (n *network) statePath() string {
@@ -374,6 +379,9 @@ func (n *network) load() error {
 		}
 		n.atts[a.Id] = &attState{a: a, seq: s.Seq}
 	}
+	if err := n.loadHostPaths(p); err != nil {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
 	n.env.Logger.Info("recovered", "networks", len(n.nets), "attachments", len(n.atts))
 	return nil
 }
@@ -400,6 +408,7 @@ func (n *network) save() error {
 		raw, _ := protojson.Marshal(as.a)
 		p.Attachments = append(p.Attachments, savedAtt{Attachment: raw, Seq: as.seq})
 	}
+	n.saveHostPaths(&p)
 	data, _ := json.Marshal(p)
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
@@ -564,6 +573,7 @@ func (n *network) reconcile(ctx context.Context) error {
 	if err := n.syncPaths(ctx); err != nil {
 		return err
 	}
+	n.raiseHostPaths(ctx)
 	for _, ns := range n.sortedNets() {
 		if ns.connect == nil {
 			continue
@@ -743,7 +753,7 @@ func (n *network) applyRules(ctx context.Context) error {
 func (n *network) GetCapabilities(context.Context, *connect.Request[networkv1.GetCapabilitiesRequest]) (*connect.Response[networkv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&networkv1.GetCapabilitiesResponse{Capabilities: &networkv1.Capabilities{
 		Ipv4: true, Ipv6: true, Dns: true, TrafficCounters: n.dp.countsBridgedTraffic(), CrossEnvironment: true, Limits: true,
-		EgressAllowlist: true, EgressPaths: true, EgressCounters: n.dp.countsBridgedTraffic(), Probe: true, Connect: true, Services: true,
+		EgressAllowlist: true, EgressPaths: true, EgressCounters: n.dp.countsBridgedTraffic(), Probe: true, Connect: true, Services: true, HostPaths: true,
 		AttachmentKinds: []networkv1.AttachmentKind{networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS},
 	}}), nil
 }
@@ -921,7 +931,9 @@ func (n *network) Attach(ctx context.Context, req *connect.Request[networkv1.Att
 	}
 	old := clone(as.a)
 	as.a.Aliases, as.a.Limits, as.a.Egress = append([]string(nil), r.Aliases...), clone(r.GetLimits()), clone(r.GetEgress())
+	undoPaths := n.notePaths([]*networkv1.EgressPath{old.GetEgress().GetPath()}, []*networkv1.EgressPath{as.a.GetEgress().GetPath()})
 	fail := func(err error) error {
+		undoPaths()
 		if created {
 			_ = n.dp.deleteWorkload(ctx, n.nsName(as.seq), n.vethName(as.seq))
 			delete(n.atts, as.a.Id)
@@ -937,12 +949,13 @@ func (n *network) Attach(ctx context.Context, req *connect.Request[networkv1.Att
 		n.atts[as.a.Id] = as
 		n.nextSeq++
 	}
-	if err := n.syncPaths(ctx); err != nil {
+	if err := n.raisePaths(ctx, n.workloadPaths()); err != nil {
 		return nil, fail(err)
 	}
 	if err := n.applyRules(ctx); err != nil {
 		return nil, fail(err)
 	}
+	n.dropPaths(ctx) // after the rules: no packet is marked for a path that is going
 	if err := n.save(); err != nil {
 		return nil, internal(err)
 	}

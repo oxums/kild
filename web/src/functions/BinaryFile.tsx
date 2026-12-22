@@ -11,11 +11,15 @@ import { Button } from "@/ui/button";
 import type { FnFile } from "./api";
 import { fileBytes, fileSize } from "./logic";
 
-/** Saves the file as the browser downloads it. */
-export function downloadFnFile(f: FnFile) {
-  const url = URL.createObjectURL(new Blob([fileBytes(f)], { type: "application/octet-stream" }));
-  Object.assign(document.createElement("a"), { href: url, download: f.path.split("/").pop() || f.path }).click();
+/** Saves bytes as the browser downloads a file. */
+export function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  Object.assign(document.createElement("a"), { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function downloadFnFile(f: FnFile) {
+  saveBlob(new Blob([fileBytes(f)], { type: "application/octet-stream" }), f.path.split("/").pop() || f.path);
 }
 
 export function BinaryFile({ file, onReplace }: { file: FnFile; onReplace?: () => void }) {

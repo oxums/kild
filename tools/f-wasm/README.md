@@ -1,0 +1,65 @@
+# f-wasm
+
+Runs Kild's WebAssembly functions (`f/wasm`, [docs/10](../../docs/10-functions-sandboxes-ai.md#wasm-functions-fwasm-p4-d123)): one process per server, Wasmtime 48 (LTS), WASI 0.2, and 0.3 when switched on. The Go component `plugins/function/wasm` starts it, feeds it and restarts it. Nobody runs it by hand.
+
+```sh
+cargo test                       # on Linux also the sandbox (tests/sandbox.rs)
+cargo build --release            # target/release/f-wasm
+sh guests/build.sh               # rebuild tests/guests/*.wasm (checked in)
+KILD_F_WASM=$PWD/target/release/f-wasm go test ../../plugins/function/wasm/   # from this directory
+cargo zigbuild --release --target x86_64-unknown-linux-musl   # the released form, from any system
+```
+
+`rust-toolchain.toml` pins the Rust that builds the program and the checked-in guests: Rust 1.99.1 with its `wasm32-wasip2` target, wasip2 2.0.2 and wasip3 0.12.0, without std (`guests/src/small.rs`). `guests/build.sh` also copies the starter to `core/functions/starter/wasm/`, which the server embeds.
+
+CI is [f-wasm.yml](../../.github/workflows/f-wasm.yml): both architectures, the sandbox with glibc and with musl, Windows, the Go component against the real program, RustSec. A tag `f-wasm-v<version>` publishes the static Linux programs.
+
+## Control: stdin and stdout, one JSON object per line
+
+1. The first line on stdin is the settings (`Config` in `src/config.rs`; unknown and missing fields are errors, so the two sides cannot drift apart silently).
+2. The runner answers `{"event":"ready","network":"unix","address":"/…/fn.sock","version":"0.1.0 (Wasmtime 48.0.12)","warnings":[]}` once it serves, or `{"event":"fatal","error":"…"}` and exits with 1.
+3. Then commands on stdin, each with an `id`, and events on stdout:
+
+| Command | Answer |
+|---|---|
+| `{"id":1,"op":"deploy","function":{…}}` (`FunctionSpec`) | `{"event":"reply","id":1}` when the function serves, or `{"event":"reply","id":1,"error":"…"}`: the version before it keeps serving |
+| `{"id":2,"op":"remove","function":"res_1"}` | `reply` |
+| `{"id":3,"op":"node","node":{"deny":[],"allow":[],"host":[],"hostPorts":[]}}` | `reply`. The server's network rules, replaced as a whole |
+| `{"id":4,"op":"drain"}` | none: stops listening, waits for running calls and their answers (up to `drainMs`), exits with 0 |
+
+Deploys run side by side and may be answered out of order. Deploying again with the same digest does not compile again, so a new variable or egress policy takes effect at once. For one function the order of the commands counts: a deploy that a later deploy or `remove` of the same function overtook is answered with an error and changes nothing.
+
+Other events: `{"event":"log","function":"res_1","level":"info","text":"…","time":1766000000000,"invocation":"inv_1","trace":"…","span":"…"}` (stdout is `info`, stderr `error`, Kild's own notes `warn`; `trace` and `span` only when the call had a traceparent) and `{"event":"dropped","function":"res_1","lines":12}` (lines of this function that were lost, because its project printed more than its share of the queue or the reader was too slow). An error longer than 4 KiB is cut.
+
+The end of stdin ends the process at once.
+
+## Calls: HTTP/2 without TLS
+
+On the socket named in `ready`. The request format, the signature and the result trailer are documented on `StreamEndpoint` in [function.proto](../../proto/kild/function/v1/function.proto). What the runner answers in a function's place:
+
+| `x-kild-fn-error` | Status | When |
+|---|---|---|
+| `unauthorized` | 401 | Not signed, too old, or an invocation id that already ran |
+| `not_found` | 404 | No such function: deploy it again |
+| `busy` | 429 | The function's own concurrency is used up |
+| `busy` | 503 | No free slot in the pool, or in the project's share of it (`projectShare`) |
+| `timeout` | 504 | It ran out of time before it answered |
+| `failed` | 502 | It crashed, ran out of memory, or answered nonsense |
+
+`x-kild-fn-result` (base64 of an `InvokeResponse`) comes with every answer: as a trailer after a body, as a header when there is no body to follow (HEAD, 204, 304) and on the answers above. An error in the trailer means the function failed after it had started to answer.
+
+A call stops when its client goes away.
+
+Guests share the threads. One that computes for longer than a tick (`epochTickMs`) takes turns with the others like it, on all threads but one, so loops never keep short calls or connections waiting (`Fair` in `src/call.rs`). What the runner holds in its own memory for a call (handles, headers, pieces of bodies) counts against `projectShare` and `maxMemoryTotal` too, by what each handle really holds, looked at after every call the guest makes to the host (`src/held.rs`). A request under way counts 512 KiB until its connection is gone, and a call that came with a body 128 KiB for what waits of it. One set of headers, written by a guest or answered by a server, has at most 64 KiB, and one call to the host carries at most 128 KiB.
+
+One project's functions together take at most `projectShare` percent of the slots, of `maxMemoryTotal`, of the threads that look names up and of the log lines that wait (`Project` in `src/limits.rs`). Components are compiled on `compileJobs` threads.
+
+## Sandbox (Linux)
+
+In this order, before the first component is read: certificates loaded, socket bound, then no capabilities, no new privileges, no core dumps, Landlock (the state directory, the files name resolution reads, no new ports), seccomp (TCP and UDP only, no listening, no processes, no signals to others; anything unknown is answered "not implemented"). `sandbox: strict` refuses to start when one of these is missing. It does accept an older Landlock: the rule against new ports needs Linux 6.7 and the one for signals and abstract sockets 6.12, and seccomp refuses listening, unix sockets and signals to others on every kernel.
+
+What it cannot stop, should a guest ever run native code in this process: reading the other functions' variables and calls, the signing key, and connecting to any address over TCP and UDP (the egress rules are checked in this process). It could also leave a changed compile in `cache/` for the next start: after an update for a Wasmtime escape, delete that directory.
+
+## Updating Wasmtime
+
+Pinned to one patch release in `Cargo.toml` (all four `wasmtime*` crates together) and in `VERSION` in `src/lib.rs`. Read the release notes and the advisories, update, run the tests, release. A new LTS comes every 12th release and is supported for 24 months.

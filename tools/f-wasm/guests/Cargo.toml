@@ -1,0 +1,31 @@
+# The components the tests run and the one a new WASM function starts with.
+# Built with ./build.sh; the results are checked in (see README.md).
+[package]
+name = "guests"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[features]
+starter = ["dep:wasip2"]
+probe = ["dep:wasip2"]
+wasi03 = ["dep:wasip3", "dep:wit-bindgen"]
+
+# Without their std features: that alone makes a component three times smaller.
+[dependencies]
+wasip2 = { version = "=2.0.2", default-features = false, optional = true }
+wasip3 = { version = "=0.12.0", default-features = false, optional = true }
+wit-bindgen = { version = "0.64", default-features = false, features = ["async-spawn"], optional = true }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[workspace]

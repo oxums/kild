@@ -1,7 +1,9 @@
-// A function's Source (Settings tab, D121): Manual (the Code tab's files),
-// Git file (a file or folder of a repository) or Build output (a file or
-// folder of the repository's build). The same segmented switch as a
-// service's Source (panel/source-kind.ts), each option's fields under it.
+// A function's Source (Settings tab, D121): Manual (the Code tab's files, or
+// the uploaded component), Git file (a file or folder of a repository), Build
+// output (a file or folder of the repository's build) or, where the runner
+// takes components (f/wasm), Registry (a component's reference). The same
+// segmented switch as a service's Source (panel/source-kind.ts), each option's
+// fields under it.
 // Saving is a revision of its own and deploys it (PUT /v1/functions/{id}),
 // like the Code tab's Deploy; the deployment fetches the code, and pushes to
 // the branch redeploy it.
@@ -10,15 +12,19 @@
 // for monorepos, build watch paths so unrelated pushes don't redeploy),
 // Netlify/Vercel ("the function is a file of the build's output"), and the
 // service Source switch for the look. Repository field = the GitHub repo
-// picker's combobox (sources/RepoPicker.tsx).
-import { ExternalLink, FileCode2, GitBranch, Hammer, Copy, RotateCw, Upload, Undo2 } from "lucide-react";
+// picker's combobox (sources/RepoPicker.tsx). Registry: one reference field that
+// says whether it can move (a tag) or not (a digest), as wasmCloud's tools warn
+// about tags that move (https://docs.rs/wash-lib/0.33.0/src/wash_lib/registry.rs.html)
+// and the CNCF layout names components by digest
+// (https://tag-runtime.cncf.io/wgs/wasm/deliverables/wasm-oci-artifact/).
+import { ExternalLink, FileCode2, GitBranch, Hammer, Copy, Package, RotateCw, Upload, Undo2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { api } from "@/api/api";
 import { ApiError } from "@/api/api";
 import type { Resource } from "@/api/types";
 import { Reveal } from "@/forms/widgets/common";
-import { ago } from "@/lib/format";
+import { ago, bytes } from "@/lib/format";
 import { useReduce, useSpring } from "@/lib/motion";
 import { copy, errorText } from "@/panel/ops";
 import { getPanel, openDeployment } from "@/panel/panel-store";
@@ -34,14 +40,23 @@ import { SpinnerClassic } from "@/ui/spinners";
 import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
 import { functionsApi, type FnSource, type FunctionView } from "./api";
-import { BUSY_STATES, originLabel, sourceErrors, sourceKind, switchSource, type SourceKind } from "./logic";
+import { BUSY_STATES, cleanSource, forRunner, originLabel, originText, sourceErrors, sourceKind, switchSource, takesComponent, type SourceKind } from "./logic";
 import { putFunction, useFunction, useRunners } from "./queries";
 
 const HINTS: Record<SourceKind, string> = {
   manual: "The code is what you edit in the Code tab.",
   git: "A file or folder of a repository, fetched at every deploy. Pushes that change it redeploy.",
   build: "Kild builds the repository and runs a file or folder of the result, e.g. dist/worker.js.",
+  oci: "A component in a registry, pulled at every deploy. A tag is read again each time, and each deployment keeps the digest it got; add @sha256:… to pin it.",
 };
+/** The same on a runner that takes one compiled component. */
+const COMPONENT_HINTS: Record<SourceKind, string> = {
+  manual: "The code is the .wasm component you upload in the Code tab.",
+  git: "A .wasm component in a repository, fetched at every deploy. Pushes that change it redeploy.",
+  build: "Kild builds the repository and runs the .wasm component of the result, e.g. /out/app.wasm of a Dockerfile.",
+  oci: HINTS.oci,
+};
+const PINNED = "Pinned by its digest: every deploy runs exactly this component. Write a tag instead to follow new ones.";
 
 const BUILDERS = [
   { value: "auto", label: "Auto-detect", description: "The Dockerfile if there is one, else buildpacks" },
@@ -65,9 +80,11 @@ function Editor({ fn }: { fn: FunctionView }) {
   const [tried, setTried] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const runners = useRunners().data;
-  const tier = runners?.find((r) => r.id === fn.runner)?.tier ?? fn.spec.tier;
+  const runner = runners?.find((r) => r.id === fn.runner);
+  const tier = runner?.tier || fn.spec.tier;
+  const component = takesComponent(runner, fn.spec, fn.code);
   const kind = sourceKind(draft);
-  const key = (s: FnSource) => JSON.stringify({ ...s, kind: sourceKind(s) });
+  const key = (s: FnSource) => JSON.stringify(cleanSource(s));
   const dirty = key(draft) !== key(saved);
 
   // A save elsewhere (the Code tab, another person): take it unless we have edits.
@@ -78,10 +95,11 @@ function Editor({ fn }: { fn: FunctionView }) {
   }
 
   const set = (p: Partial<FnSource>) => setDraft((d) => ({ ...d, ...p }));
+  const repoKind = kind === "git" || kind === "build";
   const errs = sourceErrors(draft);
   const shown = (k: keyof typeof errs) => (tried ? errs[k] : undefined);
   const picker = useRepoPicker({
-    enabled: kind !== "manual" && browsing,
+    enabled: repoKind && browsing,
     value: draft.repo ?? "",
     projectId: fn.projectId,
     onPick: (r) => {
@@ -90,19 +108,25 @@ function Editor({ fn }: { fn: FunctionView }) {
     },
   });
   const processOnly = tier === "process";
-  const fetchDisabled = processOnly ? "This runner builds a container from the function's own files: pick an isolate runner (f/deno, f/workerd) in the Code tab first." : undefined;
+  const fetchDisabled = processOnly ? "This runner builds a container from the function's own files: pick an isolate runner (f/deno or f/workerd, or f/wasm for a component) in the Code tab first." : undefined;
+  // Four options fit the narrowest panel only small, with short names and no icons.
+  const four = component || kind === "oci" || sourceKind(saved) === "oci";
+  // Back on Manual a component's function keeps what it fetched last.
+  const keeps = fn.spec.artifact ?? fn.code?.artifact;
+  const noCode = kind === "manual" && component && !keeps ? "No deployment has fetched a component to keep. Upload one instead: Code tab, Upload instead." : undefined;
 
   const save = async () => {
     setTried(true);
     if (Object.keys(errs).length) return;
     try {
-      const res = await functionsApi.save(fn.id, { spec: { ...fn.spec, source: draft, origin: undefined }, baseRevision: fn.revision, deploy: true });
+      const spec = { ...fn.spec, source: cleanSource(draft), origin: undefined, ...(component && kind === "manual" ? { files: undefined, entry: undefined, artifact: keeps } : {}) };
+      const res = await functionsApi.save(fn.id, { spec: forRunner(spec, component), baseRevision: fn.revision, deploy: true });
       putFunction(res.function);
       setTried(false);
       const d = res.deployment;
       toast({
-        title: kind === "manual" ? "Saved: deploying the Code tab's files" : "Saved: fetching the code",
-        description: kind === "manual" ? undefined : "The deployment builds the fetch, then runs what it got.",
+        title: kind !== "manual" ? "Saved: fetching the code" : component ? "Saved: deploying the component it has" : "Saved: deploying the Code tab's files",
+        description: repoKind ? "The deployment builds the fetch, then runs what it got." : kind === "oci" ? "The deployment pulls the component, then runs it." : undefined,
         tone: "success",
         ...(d ? { action: { label: "Open", onClick: () => openDeployment(fn.id, d.id, "build") } } : {}),
       });
@@ -117,23 +141,41 @@ function Editor({ fn }: { fn: FunctionView }) {
       <Segmented
         aria-label="Code comes from"
         className="w-full [&>*]:flex-1"
+        size={four ? "sm" : "md"}
         value={kind}
         onChange={(k) => setDraft((d) => switchSource(d, k))}
-        items={[
-          { value: "manual", label: "Manual", icon: FileCode2 },
-          { value: "git", label: "Git file", icon: GitBranch, disabled: kind === "git" ? undefined : fetchDisabled },
-          { value: "build", label: "Build output", icon: Hammer, disabled: kind === "build" ? undefined : fetchDisabled },
-        ]}
+        items={
+          four
+            ? [
+                { value: "manual", label: "Manual" },
+                { value: "git", label: "Git", title: "A .wasm file of a repository", disabled: kind === "git" ? undefined : fetchDisabled },
+                { value: "build", label: "Build", title: "The .wasm file a build of the repository writes", disabled: kind === "build" ? undefined : fetchDisabled },
+                { value: "oci", label: "Registry", title: "A component by its OCI reference", disabled: kind === "oci" || component ? undefined : "This runner runs source files: pick f/wasm in the Code tab first." },
+              ]
+            : [
+                { value: "manual", label: "Manual", icon: FileCode2 },
+                { value: "git", label: "Git file", icon: GitBranch, disabled: kind === "git" ? undefined : fetchDisabled },
+                { value: "build", label: "Build output", icon: Hammer, disabled: kind === "build" ? undefined : fetchDisabled },
+              ]
+        }
       />
-      <p className="min-h-8 text-xs text-fg-subtle">{HINTS[kind]}</p>
+      <p className={four ? "min-h-12 text-xs text-fg-subtle" : "min-h-8 text-xs text-fg-subtle"}>
+        {noCode ?? (kind === "oci" && draft.ref?.includes("@sha256:") ? PINNED : (component ? COMPONENT_HINTS : HINTS)[kind])}
+      </p>
 
       <Reveal show={kind === "manual"}>
-        <Button size="sm" variant="secondary" icon={FileCode2} className="mb-1" onClick={() => getPanel()?.setTab("code")}>
-          Open the Code tab
+        <Button size="sm" variant="secondary" icon={component ? Package : FileCode2} className="mb-1" onClick={() => getPanel()?.setTab("code")}>
+          {component ? "Upload in the Code tab" : "Open the Code tab"}
         </Button>
       </Reveal>
 
-      <Reveal show={kind !== "manual"}>
+      <Reveal show={kind === "oci"}>
+        <Field label="Reference" htmlFor="k-fn-ref" error={shown("ref")} hint="The registry, the name, and a tag or a digest: ghcr.io/owner/name:1.0. A private one needs a login in registry.mirror.logins.">
+          <Input id="k-fn-ref" mono spellCheck={false} autoComplete="off" placeholder="ghcr.io/acme/hello:1.0" value={draft.ref ?? ""} aria-invalid={!!shown("ref")} onChange={(e) => set({ ref: e.target.value })} />
+        </Field>
+      </Reveal>
+
+      <Reveal show={repoKind}>
         <div className="flex flex-col gap-1">
           <Field label="Repository" htmlFor="k-fn-repo" error={shown("repo")} hint="Type to search your GitHub repositories, or paste owner/name or a clone URL">
             <Input
@@ -161,14 +203,20 @@ function Editor({ fn }: { fn: FunctionView }) {
               label={kind === "git" ? "Path" : "Output path"}
               htmlFor="k-fn-path"
               error={shown("path")}
-              hint={kind === "git" ? "A file or a folder; empty: the whole repository" : "In the built image, relative to its working directory"}
+              hint={
+                kind === "build"
+                  ? `${component ? "The .wasm file, or its folder, in" : "In"} the built image, relative to its working directory`
+                  : component
+                    ? "The .wasm file, or its folder; empty: the only one in the repository"
+                    : "A file or a folder; empty: the whole repository"
+              }
             >
               <Input
                 id="k-fn-path"
                 mono
                 spellCheck={false}
                 autoComplete="off"
-                placeholder={kind === "git" ? "workers/hello.ts" : "dist/worker.js"}
+                placeholder={component ? (kind === "git" ? "dist/app.wasm" : "/out/app.wasm") : kind === "git" ? "workers/hello.ts" : "dist/worker.js"}
                 value={draft.path ?? ""}
                 aria-invalid={!!shown("path")}
                 onChange={(e) => set({ path: e.target.value })}
@@ -185,7 +233,7 @@ function Editor({ fn }: { fn: FunctionView }) {
               </Field>
             </div>
           </Reveal>
-          <Field label="Entry file" htmlFor="k-fn-entry" error={shown("entry")} hint="Among the fetched files. Empty: the only file, or index.ts, worker.js…">
+          <Field label="Entry file" htmlFor="k-fn-entry" error={shown("entry")} hint={component ? "Which .wasm file, when the folder has several. Empty: the only one" : "Among the fetched files. Empty: the only file, or index.ts, worker.js…"}>
             <Input id="k-fn-entry" mono spellCheck={false} autoComplete="off" placeholder="Automatic" value={draft.entry ?? ""} onChange={(e) => set({ entry: e.target.value })} />
           </Field>
           <label htmlFor="k-fn-autodeploy" className="flex h-8 cursor-pointer items-center justify-between gap-3 text-xs text-fg-muted">
@@ -197,12 +245,12 @@ function Editor({ fn }: { fn: FunctionView }) {
 
       {sourceKind(saved) !== "manual" && <Fetched fn={fn} />}
 
-      <AnimatePresence initial={false}>{dirty && <SaveRow onRevert={() => (setDraft(saved), setTried(false))} onSave={save} />}</AnimatePresence>
+      <AnimatePresence initial={false}>{dirty && <SaveRow disabled={!!noCode} onRevert={() => (setDraft(saved), setTried(false))} onSave={save} />}</AnimatePresence>
     </div>
   );
 }
 
-function SaveRow({ onRevert, onSave }: { onRevert(): void; onSave(): Promise<void> }) {
+function SaveRow({ disabled, onRevert, onSave }: { disabled: boolean; onRevert(): void; onSave(): Promise<void> }) {
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   return (
@@ -216,7 +264,7 @@ function SaveRow({ onRevert, onSave }: { onRevert(): void; onSave(): Promise<voi
       <Button size="sm" variant="ghost" icon={Undo2} onClick={onRevert}>
         Revert
       </Button>
-      <Button size="sm" variant="primary" icon={Upload} onClick={onSave}>
+      <Button size="sm" variant="primary" icon={Upload} disabled={disabled} onClick={onSave}>
         Save and deploy
       </Button>
     </motion.div>
@@ -226,6 +274,8 @@ function SaveRow({ onRevert, onSave }: { onRevert(): void; onSave(): Promise<voi
 /** What the serving deployment fetched, with Fetch again; right-click for the rest. */
 function Fetched({ fn }: { fn: FunctionView }) {
   const code = fn.code;
+  const running = code?.artifact ? `${code.artifact.name || "a component"}, ${bytes(code.artifact.size ?? 0, 1)}` : `${code?.files?.length ?? 0} ${code?.files?.length === 1 ? "file" : "files"}`;
+  const Icon = sourceKind(fn.spec.source) === "oci" ? Package : GitBranch;
   const busy = !!fn.latest && BUSY_STATES.has(fn.latest.state);
   const failed = fn.latest?.state === "failed";
   const again = () => api.redeploy(fn.id).then(() => undefined, (e) => toast({ title: "Couldn't fetch again", description: errorText(e), tone: "danger" }));
@@ -234,7 +284,7 @@ function Fetched({ fn }: { fn: FunctionView }) {
     ...(code
       ? [
           { kind: "item" as const, label: "Open the deployment", icon: ExternalLink, onSelect: () => openDeployment(fn.id, code.deploymentId, "build") },
-          { kind: "item" as const, label: "Copy where it came from", icon: Copy, onSelect: () => void copy(originLabel(code.origin), "source") },
+          { kind: "item" as const, label: "Copy where it came from", icon: Copy, onSelect: () => void copy(originText(code.origin), "source") },
         ]
       : []),
     { kind: "item", label: "View the code", icon: FileCode2, onSelect: () => getPanel()?.setTab("code") },
@@ -242,7 +292,7 @@ function Fetched({ fn }: { fn: FunctionView }) {
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the context menu repeats the buttons' actions
     <div onContextMenu={onContextMenu} className="flex min-h-11 items-center gap-2 rounded-md bg-surface-2 px-3 py-1.5 text-xs shadow-[0_0_0_1px_var(--color-line)]">
-      <span className="grid size-4 shrink-0 place-items-center text-fg-subtle">{busy ? <SpinnerClassic size={13} /> : <GitBranch size={13} aria-hidden />}</span>
+      <span className="grid size-4 shrink-0 place-items-center text-fg-subtle">{busy ? <SpinnerClassic size={13} /> : <Icon size={13} aria-hidden />}</span>
       <span className="min-w-0 flex-1">
         <span className="block truncate font-mono text-[11px] text-fg">{code ? originLabel(code.origin) : busy ? "Fetching the code…" : "Not fetched yet"}</span>
         <span className={failed ? "block truncate text-danger" : "block truncate text-fg-subtle"} title={failed ? fn.latest?.message : undefined}>
@@ -251,7 +301,7 @@ function Fetched({ fn }: { fn: FunctionView }) {
             : failed
               ? `The last fetch failed: ${fn.latest?.message ?? "see its build log"}`
               : code
-                ? `Running ${code.files?.length ?? 0} ${code.files?.length === 1 ? "file" : "files"} · fetched ${ago(code.origin.fetchedAt)}`
+                ? `Running ${running} · fetched ${ago(code.origin.fetchedAt)}`
                 : "Deploy to fetch it"}
         </span>
       </span>

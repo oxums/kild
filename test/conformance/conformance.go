@@ -26,6 +26,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
+	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
 )
 
 var (
@@ -93,6 +94,10 @@ type Options struct {
 	// Settings resolves timeouts; nil: defaults and KILD_* env.
 	Settings *config.Resolver
 	Logger   *slog.Logger // host logs; nil discards them (component logs are shown when it fails to start)
+	// FunctionManifest adapts the function suite's manifest for a runner that
+	// takes no source files; FunctionArtifact is then the component it names.
+	FunctionManifest func(*functionv1.Manifest)
+	FunctionArtifact []byte
 	// Report is called after each scenario, for live output.
 	Report func(Result)
 }
@@ -162,7 +167,7 @@ func Run(ctx context.Context, o Options) ([]Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create instance: %w", err)
 	}
-	tg := &target{h: h, id: snap.ID, info: info, config: cfg, settings: settings}
+	tg := &target{h: h, id: snap.ID, info: info, config: cfg, settings: settings, options: o}
 	if err := tg.waitServing(ctx, 0); err != nil {
 		logs, _ := h.Logs(snap.ID)
 		return nil, fmt.Errorf("component did not start: %w%s", err, formatLogs(logs))
@@ -252,6 +257,7 @@ type target struct {
 	info     *component.ComponentInfo
 	config   json.RawMessage
 	settings *config.Resolver
+	options  Options
 }
 
 // waitServing waits until the instance serves with more than minRestarts restarts.

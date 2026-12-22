@@ -237,6 +237,10 @@ func (s *Server) putWorkcopy(ctx context.Context, p *auth.Principal, id string, 
 		return FunctionWorkcopy{}, problem(http.StatusConflict, "function_fetched", "Its code comes from a repository or a build",
 			r.Name+" takes its code from its source at every deploy, so there is nothing to edit here. Edit it in the repository, or set its source back to Manual in Settings.")
 	}
+	if functions.Of(r).Artifact != nil {
+		return FunctionWorkcopy{}, problem(http.StatusConflict, "function_compiled", "Its code is a compiled component",
+			r.Name+" runs a WebAssembly component, so there are no files to edit here. Change its source, build it, and upload the new .wasm file (PUT /v1/functions/"+id+"/artifact).")
+	}
 	workcopyMu.Lock()
 	defer workcopyMu.Unlock()
 	cur, err := s.workcopy(ctx, p, e, head, id, r)
@@ -673,6 +677,11 @@ func (s *Server) serveEditorPage(w http.ResponseWriter, r *http.Request) {
 	if functions.Of(res).Fetched() {
 		fneditor.WriteNotice(w, fneditor.Notice{Title: "Nothing to edit here", Body: res.Name + " takes its code from a repository or a build at every deploy.",
 			Fix: "Edit the code in its repository, or set its source back to Manual in its Settings.", Back: back, Dark: dark, HTTPCode: http.StatusConflict})
+		return
+	}
+	if functions.Of(res).Artifact != nil {
+		fneditor.WriteNotice(w, fneditor.Notice{Title: "Nothing to edit here", Body: res.Name + " runs a compiled WebAssembly component, so it has no files to edit.",
+			Fix: "Change its source where you build it, then upload the new .wasm file in its Code tab.", Back: back, Dark: dark, HTTPCode: http.StatusConflict})
 		return
 	}
 	cache := s.editorCache()

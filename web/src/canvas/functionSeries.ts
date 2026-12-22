@@ -2,8 +2,8 @@
 // of network in and out (the server samples them from its in-memory counts,
 // livev1.ResourceMetrics requestsPerSec / invocationsPerSec). RAM and CPU are
 // drawn only for functions whose workload reports them (a process runner such
-// as f/source); isolate runners (f/deno, f/workerd) have no workload of their
-// own, so flat lines are left out.
+// as f/source); isolate runners (f/deno, f/workerd, f/wasm) have no
+// workload of their own, so flat lines are left out.
 import { useSyncExternalStore } from "react";
 import { metricsStore } from "@/live/stores";
 import type { Series } from "./Sparklines";

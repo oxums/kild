@@ -90,6 +90,8 @@ export interface FormContext {
   runner?: string;
   /** An isolate function (no TCP/UDP ports, no private hostname). */
   isolate?: boolean;
+  /** A function whose runner streams its answers. */
+  streams?: boolean;
   /** Its environment: the domains widget reads the publishers there (D126). */
   envId?: string;
 }
@@ -324,7 +326,7 @@ function SchemaField({
     return (
       <div className="flex flex-col gap-1.5 pb-3">
         <span className="text-xs font-medium text-fg-muted">{label}</span>
-        <Domains value={value} onChange={onChange} serviceName={context?.name ?? "app"} servicePort={context?.httpPort} routeErrors={context?.routeErrors} routePorts={context?.routePorts} resourceId={context?.resourceId} target={context?.target} runner={context?.runner} isolate={context?.isolate} envId={context?.envId} disabled={readOnly} />
+        <Domains value={value} onChange={onChange} serviceName={context?.name ?? "app"} servicePort={context?.httpPort} routeErrors={context?.routeErrors} routePorts={context?.routePorts} resourceId={context?.resourceId} target={context?.target} runner={context?.runner} isolate={context?.isolate} streams={context?.streams} envId={context?.envId} disabled={readOnly} />
       </div>
     );
 

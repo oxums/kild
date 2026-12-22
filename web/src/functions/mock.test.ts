@@ -54,6 +54,67 @@ describe("functions mock", () => {
     expect(manual.function.spec.origin).toBeUndefined();
   });
 
+  const head = (last: number[]) => new Uint8Array([0x00, 0x61, 0x73, 0x6d, ...last]);
+  const component = new File([head([0x0d, 0, 1, 0]), "more"], "app.wasm");
+  const wasmFn = async (api: ReturnType<typeof mockFunctions>, p: object = {}) => (await api.create("env_prod", { name: "hello", runner: "cmp_wasm", ...p })).function;
+  /** Runs an upload to its end: its progress moves on timers. */
+  const finish = async <T>(p: Promise<T>) => {
+    const done = p.then(
+      (v) => ({ v }),
+      (e: unknown) => ({ e }),
+    );
+    await vi.advanceTimersByTimeAsync(2000);
+    const r = await done;
+    if ("e" in r) throw r.e;
+    return r.v;
+  };
+
+  it("starts a component function with the starter, and replaces it with an upload", async () => {
+    const api = mockFunctions();
+    const fn = await wasmFn(api);
+    expect(fn.spec).toMatchObject({ artifact: { name: "starter.wasm" } });
+    expect(fn.spec.files).toBeUndefined();
+    const sent: number[] = [];
+    const res = await finish(api.putArtifact(fn.id, component, { onProgress: (n) => sent.push(n) }));
+    expect(sent.at(-1)).toBe(component.size);
+    expect(res.function.spec.artifact).toMatchObject({ name: "app.wasm", size: 12 });
+    expect(res.deployment?.state).toBe("building");
+    expect((await api.artifact(fn.id)).size).toBe(12);
+  });
+
+  it("refuses what is not a component, and files runners refuse components", async () => {
+    const api = mockFunctions();
+    const fn = await wasmFn(api);
+    await expect(finish(api.putArtifact(fn.id, new File([head([1, 0, 0, 0])], "mod.wasm")))).rejects.toMatchObject({ status: 422, detail: expect.stringMatching(/core WebAssembly module/) });
+    await expect(finish(api.uploadArtifact("res_fn", component))).rejects.toMatchObject({ code: "runner_takes_files" });
+    await expect(finish(api.uploadArtifact("res_fn", component, { runner: "cmp_wasm" }))).resolves.toMatchObject({ name: "app.wasm" });
+    await expect(api.save(fn.id, { spec: { ...fn.spec, artifact: undefined, files: [{ path: "index.ts", content: "" }] } })).rejects.toMatchObject({ detail: expect.stringMatching(/not source files/) });
+    await expect(api.save(fn.id, { spec: fn.spec, runner: "cmp_deno" })).rejects.toMatchObject({ detail: expect.stringMatching(/pick f\/wasm/) });
+  });
+
+  it("can stop an upload", async () => {
+    const api = mockFunctions();
+    const fn = await wasmFn(api);
+    const ac = new AbortController();
+    const p = api.putArtifact(fn.id, component, { signal: ac.signal });
+    ac.abort();
+    await expect(finish(p)).rejects.toMatchObject({ name: "AbortError" });
+    expect((await api.get(fn.id)).spec.artifact?.name).toBe("starter.wasm");
+  });
+
+  it("pulls a registry reference at every deploy", async () => {
+    const api = mockFunctions();
+    const fn = await wasmFn(api, { source: { kind: "oci", ref: "ghcr.io/acme/hello:1.0" } });
+    vi.advanceTimersByTime(2000);
+    const after = await api.get(fn.id);
+    expect(after.code).toMatchObject({ files: [], artifact: { name: "hello.wasm" }, origin: { kind: "oci", ref: "ghcr.io/acme/hello:1.0" } });
+    expect(after.code?.origin.image).toMatch(/^ghcr\.io\/acme\/hello@sha256:[0-9a-f]{64}$/);
+    await expect(api.putArtifact(fn.id, component)).rejects.toMatchObject({ code: "source_not_manual" });
+    await api.save(fn.id, { spec: { ...after.spec, source: { kind: "oci", ref: "ghcr.io/acme/missing:1" } }, deploy: true });
+    vi.advanceTimersByTime(2000);
+    expect((await api.get(fn.id)).latest).toMatchObject({ state: "failed", message: expect.stringMatching(/redeploy/) });
+  });
+
   it("reports a broken file in the check", async () => {
     const api = mockFunctions();
     const fn = await api.get("res_fn");

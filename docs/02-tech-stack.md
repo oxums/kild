@@ -16,7 +16,7 @@
 | Default runtime | containerd 2 with crun |
 | Default router | Caddy, embedded as a library |
 | Builds | BuildKit daemon; Railpack and Dockerfile frontends |
-| Image store | Embedded OCI registry (Zot) |
+| Image store | Embedded OCI registry, Kild's own (`core/registry`, not Zot). It also keeps the components of WebAssembly functions (D335) |
 | Default telemetry store | VictoriaMetrics, VictoriaLogs, VictoriaTraces as supervised child processes |
 
 ## Language per module
@@ -30,7 +30,7 @@
 | Web UI | TypeScript (React) | Best widget ecosystem for a canvas, terminal, charts and schema-driven forms |
 | First-party components for `c`, `net`, `n`, `e`, `b`, `bc`, `s`, `v`, `g`, `o`, `ai`, `dns`, `chat`, `q`, `kv` | Go | They share libraries with the core and live in the same repo and release |
 | Guest init and agent inside microVMs and sandboxes (`kild-init`) | Rust | It runs as PID 1 in every VM: a small static binary with low memory use and no garbage collector matters there |
-| `f/wasm` runner (`f-wasm`) | Rust | Embeds Wasmtime, pinned to an LTS release and compiled with Cranelift. Wasmtime's component and `wasi:http` APIs are Rust-only (its C API, and so wasmtime-go, has no components), and cgo is banned from the core anyway. One process per node hosts every project's functions (D123) |
+| `f/wasm` runner (`f-wasm`) | Rust | Embeds Wasmtime, pinned to an LTS release and compiled with Cranelift. Wasmtime's component and `wasi:http` APIs are Rust-only (its C API, and so wasmtime-go, has no components), and cgo is banned from the core anyway. One process per node hosts every project's functions (D123). A Go component (`plugins/function/wasm`) starts and watches it (D334) |
 | `f/workerd`, `f/deno` runners | Go adapter plus a TypeScript bootstrap | The runtimes are external binaries; the glue that loads user code is JavaScript |
 | `f/source` language shims | The target language (Python, JavaScript, Ruby, PHP, Go, Rust, Java, C#) | Each shim is about a hundred lines that turn an HTTP request into a handler call |
 | Native-library shim host | Go with purego | Loads C-ABI libraries without cgo, in its own process |

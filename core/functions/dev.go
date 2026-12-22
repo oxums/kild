@@ -24,6 +24,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -91,10 +92,19 @@ func (s *Service) DevInvoke(ctx context.Context, projectID, envID, resID, runner
 	}
 	devID := DevID(resID)
 	version := devVersion(r, env)
-	env = s.telemetryEnv(projectID, envID, resID, "", r.Name, sp, env) // under the function's own identity: its traces and logs
-	m, err := s.Manifest(ctx, projectID, envID, devID, version, r, env)
+	caps, err := s.Capabilities(ctx, runner)
 	if err != nil {
-		return nil, fmt.Errorf("%w: egress: %v", store.ErrInvalid, err)
+		return nil, err
+	}
+	if err := checkRunner(caps, sp); err != nil {
+		return nil, err
+	}
+	if !caps.GetArtifacts() {
+		env = s.telemetryEnv(projectID, envID, resID, "", r.Name, sp, env) // under the function's own identity: its traces and logs
+	}
+	m, path, err := s.manifest(ctx, caps, projectID, envID, devID, version, r, env)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", store.ErrInvalid, err)
 	}
 	m.Name += " (development)"
 	m.TriggerToken = s.Token(envID, resID) // the function checks the same token as when deployed
@@ -103,10 +113,11 @@ func (s *Service) DevInvoke(ctx context.Context, projectID, envID, resID, runner
 		return nil, err
 	}
 	deployIt := func() error {
-		if _, err := c.Deploy(ctx, connect.NewRequest(&functionv1.DeployRequest{Manifest: m})); err != nil {
-			return explain(runner, err)
+		_, err := s.deployOn(ctx, runner, m, sp.Artifact, path)
+		if err == nil || errors.Is(err, store.ErrInvalid) {
+			return err
 		}
-		return nil
+		return explain(runner, err)
 	}
 	devSeen.Store(devID, time.Now())
 	if err := deployIt(); err != nil {

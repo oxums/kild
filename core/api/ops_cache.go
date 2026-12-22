@@ -63,11 +63,11 @@ type cacheState struct {
 
 // SetRegistry hands the embedded registry (nil when it is off) to the cache
 // operations and to functions that read their fetched code out of built
-// images (D121); call it before Start.
+// images (D121) or keep WebAssembly components in it (D335); call it before Start.
 func (s *Server) SetRegistry(r *registry.Registry) {
 	s.cache.reg = r
 	if s.fn != nil && r != nil {
-		s.fn.ImageFiles = r.ImageFiles
+		s.fn.ImageFiles, s.fn.Artifacts = r.ImageFiles, r
 	}
 }
 

@@ -35,7 +35,7 @@ var digestRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 type artifacts struct {
 	dir  string
 	root *os.Root
-	mu   sync.Mutex // sweep against has
+	mu   sync.Mutex // sweep and put against has
 }
 
 func openArtifacts(dir string) (*artifacts, error) {
@@ -73,6 +73,11 @@ func (a *artifacts) list() []fs.DirEntry {
 func (a *artifacts) has(art *functionv1.Artifact) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return a.keep(art)
+}
+
+// keep is has for callers that hold a.mu.
+func (a *artifacts) keep(art *functionv1.Artifact) bool {
 	st, err := a.root.Lstat(fileOf(art.Digest))
 	if err != nil || !st.Mode().IsRegular() || uint64(st.Size()) != art.Size { //nolint:gosec // sizes are not negative
 		return false
@@ -142,7 +147,12 @@ func (a *artifacts) put(art *functionv1.Artifact, next func() ([]byte, error)) e
 	if err := errors.Join(f.Sync(), f.Close()); err != nil {
 		return a.failed(err)
 	}
-	if err := a.root.Rename(tmp, fileOf(art.Digest)); err != nil && !a.has(art) { // Windows: another upload of it won and is being read
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.keep(art) { // another upload of it was quicker; on Windows, replacing a file locks out who opens it
+		return nil
+	}
+	if err := a.root.Rename(tmp, fileOf(art.Digest)); err != nil {
 		return a.failed(err)
 	}
 	return nil

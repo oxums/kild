@@ -122,7 +122,7 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	h := component.New(component.Options{Store: store, Config: cfg, Logger: log, StateDir: filepath.Join(state, "components")})
-	for _, id := range HostSide {
+	for _, id := range slices.Concat(HostSide, NodeSide) {
 		h.Register(component.Definition{ID: id, Mode: component.ModeProcess, Binary: o.Exe, Args: append(append([]string{}, o.Args...), id)})
 	}
 	a := &Agent{o: o, cfg: cfg, log: log, host: h, token: token, images: newImageService(cfg, log)}
@@ -320,25 +320,31 @@ var putMu sync.Mutex
 func (a *Agent) put(ctx context.Context, name, componentID string, cfg json.RawMessage) (component.Snapshot, error) {
 	putMu.Lock()
 	defer putMu.Unlock()
-	known := false
-	for _, id := range HostSide {
-		known = known || id == componentID
-	}
-	if !known {
-		return component.Snapshot{}, fmt.Errorf("%s is not a host-side component this agent runs (known: %s)", componentID, strings.Join(HostSide, ", "))
+	if !Runs(componentID) {
+		return component.Snapshot{}, fmt.Errorf("%s is not a host-side component this agent runs (known: %s)", componentID, strings.Join(slices.Concat(HostSide, NodeSide), ", "))
 	}
 	info, err := a.host.Describe(ctx, componentID)
 	if err != nil {
 		return component.Snapshot{}, err
 	}
-	merged, err := mergeConfig(info.Defaults, cfg)
+	merge := mergeConfig
+	if isRouter(componentID) {
+		merge = routerConfig
+	}
+	merged, err := merge(info.Defaults, cfg)
 	if err != nil {
 		return component.Snapshot{}, err
 	}
-	if s, ok := a.instanceByName(name); ok {
-		if s.Component != componentID {
-			return component.Snapshot{}, fmt.Errorf("instance %q is a %s; delete it before reusing the name for %s", name, s.Component, componentID)
+	s, exists := a.instanceByName(name)
+	if exists && s.Component != componentID {
+		return component.Snapshot{}, fmt.Errorf("instance %q is a %s; delete it before reusing the name for %s", name, s.Component, componentID)
+	}
+	if isRouter(componentID) {
+		if err := checkRouterPorts(merged, a.routerInstance(ctx, componentID)); err != nil {
+			return component.Snapshot{}, err
 		}
+	}
+	if exists {
 		return a.host.Update(ctx, s.ID, component.UpdateRequest{Config: merged})
 	}
 	return a.host.Create(ctx, component.CreateRequest{ID: "agent-" + name, Component: componentID, Name: name, Config: merged})
@@ -358,7 +364,7 @@ func (a *Agent) del(ctx context.Context, name string) error {
 	if !ok {
 		return fmt.Errorf("the agent runs no instance called %q (kild agent status lists them)", name)
 	}
-	return a.host.Delete(ctx, s.ID)
+	return a.deleteInstance(ctx, s)
 }
 
 func mergeConfig(defaults, over json.RawMessage) (json.RawMessage, error) {

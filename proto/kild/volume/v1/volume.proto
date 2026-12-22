@@ -79,6 +79,16 @@ service VolumeService {
   // the volume. Streams progress, then a last message with done set.
   // Optional (capabilities.set_owner); Unimplemented otherwise.
   rpc SetOwner(SetOwnerRequest) returns (stream SetOwnerResponse);
+  // A volume's files as a tar stream, for a copy on another machine (D356).
+  // Runs while the volume is in use too: what changes meanwhile is picked up
+  // by a second export with changed_since_ms, once the writer has stopped.
+  // Optional (capabilities.transfer); Unimplemented otherwise.
+  rpc Export(ExportRequest) returns (stream ExportResponse);
+  // Makes a volume hold exactly what an Export sends. The volume is made when
+  // it is missing and stays closed (Volume.closed) until an import that says
+  // complete ended well, so nothing ever starts on half a copy. A volume that
+  // is there and open is refused: an import never writes over data in use.
+  rpc Import(stream ImportRequest) returns (ImportResponse);
 }
 
 message Capabilities {
@@ -89,6 +99,12 @@ message Capabilities {
   bool shared_quota = 5; // size groups (PutGroup, GetGroup, DeleteGroup, SetVolumeGroup)
   bool files = 6; // Files, ReadFile and WriteFile work
   bool set_owner = 7; // SetOwner works
+  // 8 is reserved for block_format (D357).
+  // Every machine with this driver reaches the same data (a network file
+  // system), so a workload may move without its data being copied. False, the
+  // safe answer: the data is on the machine it was made on, and only there.
+  bool shared = 9;
+  bool transfer = 10; // Export and Import work
 }
 
 message GetCapabilitiesRequest {}
@@ -119,6 +135,11 @@ message Volume {
   Lease lease = 6; // unset: not attached
   uint64 generation = 7; // last generation handed out
   string group_id = 8; // the size group it shares; size_bytes is then the group's max
+  uint64 fence = 9; // the highest AttachRequest.fence or DetachRequest.fence seen
+  // Nothing may mount it: its data was moved to another machine, or is still
+  // arriving. The files are there and Export works.
+  bool closed = 10;
+  bool arriving = 11; // closed because no import completed yet: half a copy. No fence opens it, only an import does
 }
 
 message ValidateRequest {
@@ -172,6 +193,13 @@ message AttachRequest {
   string volume_id = 1;
   string workload_id = 2;
   bool take_over = 3;
+  // Which machine may write the volume is decided by the core, and every
+  // decision has a higher number (D356). The driver keeps the highest it was
+  // ever given and refuses a lower one with FailedPrecondition, so a core or a
+  // workload that slept through a move cannot write the copy it remembers.
+  // 0: a core that runs on one machine; refused once a number was given.
+  uint64 fence = 4;
+  bool reopen = 5; // open a closed volume again: the core moved it back. Needs a higher fence
 }
 
 message AttachResponse {
@@ -183,6 +211,10 @@ message DetachRequest {
   string volume_id = 1;
   string workload_id = 2;
   uint64 generation = 3; // 0: whatever the workload holds
+  // Set: close the volume for good to everything below this number, whoever
+  // holds it: it moved to another machine. workload_id may then be empty. A
+  // lower number than the one held is refused.
+  uint64 fence = 4;
 }
 
 message DetachResponse {}
@@ -315,4 +347,50 @@ message SetOwnerResponse {
   uint64 changed = 3; // entries whose owner changed
   uint64 skipped = 4; // entries that vanished or could not be changed mid-walk
   bool done = 5; // the last message
+}
+
+message ExportRequest {
+  string volume_id = 1;
+  // Send the content only of files that changed at or after this time by the
+  // clock of this machine (ExportResponse.started_at_ms of an earlier export);
+  // all others are listed. 0: everything.
+  int64 changed_since_ms = 2;
+}
+
+// TreeSum describes a volume's files: two sides with the same sum hold the
+// same names, types, sizes, times, modes, owners and link targets.
+message TreeSum {
+  string digest = 1; // sha256, hex
+  uint64 files = 2;
+  uint64 bytes = 3;
+}
+
+message ExportResponse {
+  int64 started_at_ms = 1; // first message only
+  bytes data = 2;
+  TreeSum sum = 3; // last message only: of the volume when the export ended
+}
+
+message ImportStart {
+  VolumeSpec spec = 1;
+  uint64 fence = 2; // the number the core will attach it with; above the volume's
+}
+
+message ImportRequest {
+  oneof msg {
+    ImportStart start = 1; // first message
+    bytes data = 2;
+    // Last message. A stream that ends without it changes nothing about
+    // Volume.closed.
+    ImportEnd end = 3;
+  }
+}
+
+message ImportEnd {
+  bool complete = 1; // the volume may be used now, when the sums agree
+  TreeSum sum = 2; // the source's; compared when complete
+}
+
+message ImportResponse {
+  TreeSum sum = 1; // of the volume now
 }

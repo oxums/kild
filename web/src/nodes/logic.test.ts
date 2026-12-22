@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { JoinToken, Node, NodeOption, NodesCheck, NodesStep, Work } from "./api";
-import { cannotRemove, cannotUpdate, checklist, describe as describeNode, dims, dimText, drainPlan, expired, nameProblem, pickerItems, pickNode, progressText, removePlan, serverOnly, type Plan } from "./logic";
+import { byKind, cannotRemove, cannotUpdate, checklist, dataStays, describe as describeNode, dims, dimText, drainPlan, expired, nameProblem, pickerItems, pickNode, progressText, regionProblem, regionsOf, removePlan, serverOnly, type Plan } from "./logic";
 import { nodeMenu } from "./menus";
 
 vi.mock("@/app/router", () => ({ router: { navigate: vi.fn() } }));
@@ -12,11 +12,16 @@ const IDS: NodesStep["id"][] = ["command", "certificate", "connected", "containe
 const steps = (s: string): NodesStep[] => [...s].map((c, i) => ({ id: IDS[i]!, title: "", state: c === "d" ? "done" : c === "r" ? "running" : c === "f" ? "failed" : "waiting" }));
 const check = (step: NodesCheck["step"], p: Partial<NodesCheck> = {}): NodesCheck => ({ step, name: step, ok: true, ...p });
 const node = (p: Partial<Node> = {}): Node => ({
-  id: "node_1", name: "berlin", server: false, state: "ready", usable: true, stale: false, cordoned: false, needsUpdate: false, updating: false, checking: false,
+  id: "node_1", name: "berlin", server: false, state: "ready", usable: true, stale: false, cordoned: false, needsUpdate: false, updating: false, checking: false, public: false,
   version: "1.4.0", address: "203.0.113.21", lastSeen: at(14, 2), checks: [], steps: steps("dddddd"), warnings: [], work: [], ...p,
 });
 const server = node({ id: "server", name: "server", server: true });
 const word = (p: Partial<Node>) => describeNode(node(p), NOW);
+
+const a = { open: () => {}, rename: () => {}, replace: () => {} };
+const menu = (n: Node, all = [server, n]) => nodeMenu(n, all, "1.5.0", a).filter((e) => e.kind === "item");
+const labels = (n: Node) => menu(n).map((e) => e.label);
+const off = (n: Node, label: string) => menu(n).find((e) => e.label === label)?.disabled;
 
 describe("what a state is called", () => {
   it("has a word for every state", () => {
@@ -30,7 +35,7 @@ describe("what a state is called", () => {
     expect(describeNode(server, NOW)).toMatchObject({ word: "Ready", detail: "Services, databases and crons run here." });
   });
   it("says since when a node is silent, and what keeps running", () => {
-    expect(word({ state: "unreachable", stale: true, work: [w("a")] })).toMatchObject({ word: "Unreachable since 14:02", detail: "Its sandboxes keep running." });
+    expect(word({ state: "unreachable", stale: true, work: [w("a")] })).toMatchObject({ word: "Unreachable since 14:02", detail: "What runs there keeps running." });
     expect(word({ state: "unreachable", stale: true, work: [w("a", { running: false })] }).detail).toBe("Nothing was running there.");
     expect(word({ state: "unreachable", lastSeen: new Date(2026, 11, 3, 9, 5).toISOString() }).word).toBe("Unreachable since 3 Dec 09:05");
     expect(word({ stale: true }).word).toBe("Reconnecting");
@@ -83,12 +88,8 @@ describe("the join checklist", () => {
 });
 
 describe("the menu of a node", () => {
-  const a = { open: () => {}, rename: () => {}, replace: () => {} };
-  const menu = (n: Node, all = [server, n]) => nodeMenu(n, all, "1.5.0", a).filter((e) => e.kind === "item");
-  const labels = (n: Node) => menu(n).map((e) => e.label);
-  const off = (n: Node, label: string) => menu(n).find((e) => e.label === label)?.disabled;
   it("starts with Open and ends with Remove, on its own", () => {
-    expect(labels(node())).toEqual(["Open", "Run checks", "Copy address", "Rename…", "Stop new work", "Move work away…", "Update", "Replace this machine…", "Remove…"]);
+    expect(labels(node())).toEqual(["Open", "Run checks", "Copy address", "Rename…", "Serves public traffic", "Stop new work", "Move work away…", "Update", "Replace this machine…", "Remove…"]);
     expect(nodeMenu(node(), [], "1.5.0", a).at(-1)).toMatchObject({ danger: true });
   });
   it("offers the way back of what is on", () => {
@@ -164,6 +165,33 @@ describe("what a confirmation says", () => {
     expect(p.lead).toMatch(/^Nothing on berlin is stopped.*marked lost.*rebuilt elsewhere/);
     expect(p.lead).not.toMatch(/not reached|deleted/);
     expect(p.note).toContain("sudo kild agent leave");
+  });
+  it("services go elsewhere, and one with a volume waits for its data to be moved", () => {
+    const s = node({ work: [w("idle"), w("web", { kind: "service" }), w("db", { kind: "service with a volume", inUse: true })] });
+    expect(names(drainPlan(s, false))).toEqual([["Started on other nodes, without a gap", ["web"]], ["Their data is here, and waited for", ["db"]], ["Paused now", ["idle"]]]);
+    expect(drainPlan(s, true)).toMatchObject({ confirmLabel: "Move and pause now", groups: expect.arrayContaining([expect.objectContaining({ label: "Moved with their data now, and stopped for the end of the copy" })]) });
+    expect(byKind(s.work).map((g) => [g.kind, g.items.length])).toEqual([["sandbox", 1], ["service", 2]]);
+    // Its data is never deleted along with the node.
+    expect(dataStays(s)).toMatch(/^The data of db is on it\. Move it to another node first/);
+    expect(off(s, "Remove…")).toBe(dataStays(s));
+    expect(off(s, "Remove without stopping its work…")).toBeFalsy();
+    expect(dataStays(node({ work: s.work.slice(0, 2) }))).toBe(false);
+    const p = removePlan(node({ work: s.work.slice(0, 2) }), NOW);
+    expect(names(p)).toEqual([["Started on other nodes first", ["web"]], ["Deleted", ["idle"]]]);
+    expect(removePlan(node({ state: "unreachable", stale: true, work: s.work }), NOW).lead).toMatch(/its services start on other nodes \(not those with a volume/);
+  });
+  it("a region has a name a project file can hold, and is offered once", () => {
+    for (const ok of ["", "eu-west", "a1"]) expect(regionProblem(ok)).toBe("");
+    for (const bad of ["EU", "eu west", "-eu"]) expect(regionProblem(bad)).not.toBe("");
+    expect(regionsOf([{ region: "us" }, {}, { region: "eu" }, { region: "us" }])).toEqual(["eu", "us"]);
+  });
+  it("offers the regions there are, and the server has no other choice", () => {
+    const items = (of: Node, all: Node[]) => nodeMenu(of, all, "1.5.0", a).flatMap((e) => (e.kind === "submenu" ? e.items.flatMap((x) => (x.kind === "item" ? [x.label] : [])) : []));
+    expect(items(node({ region: "eu" }), [node({ region: "eu" }), node({ region: "us" })])).toEqual(["eu", "us", "No region", "New region…"]);
+    expect(labels(node())).toContain("Serves public traffic");
+    expect(labels(server)).not.toContain("Serves public traffic");
+    expect(items(server, [server])).toEqual([]); // one machine: nothing new
+    expect(items(server, [server, node()])).toEqual(["New region…"]);
   });
   it("checks a name like the server does", () => {
     for (const ok of ["a", "berlin-1", "a".repeat(40)]) expect(nameProblem(ok)).toBe("");

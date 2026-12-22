@@ -51,22 +51,43 @@ func (e *Engine) leaseMounts(ctx context.Context, d *domain.Deployment, snap *Sn
 				groups[vs.GroupId] = true
 			}
 		}
+		lease, err := e.mayWrite(ctx, d, snap, spec.WorkloadId, sv, m.VolumeId) // which machine may (place_volumes.go)
+		if err != nil {
+			return err
+		}
 		res, err := v.Create(ctx, connect.NewRequest(&volumev1.CreateRequest{Spec: vs}))
 		if err != nil {
-			return fmt.Errorf("the volume driver could not create volume %q: %s", sv.Name, connectMsg(err))
+			return volumeErr(err, "could not create volume %q: %s", sv.Name, connectMsg(err))
+		}
+		if lease, err = e.written(ctx, lease); err != nil {
+			return volumeErr(err, "made volume %q, and noting that failed: %v", sv.Name, err)
 		}
 		if res.Msg.GetVolume().GetGroupId() != vs.GroupId { // created before it joined or left a group
 			if _, err := v.SetVolumeGroup(ctx, connect.NewRequest(&volumev1.SetVolumeGroupRequest{VolumeId: m.VolumeId, GroupId: vs.GroupId, SizeBytes: vs.SizeBytes})); err != nil {
 				return fmt.Errorf("the volume driver could not move volume %q into its size group: %s", sv.Name, connectMsg(err))
 			}
 		}
-		att, err := v.Attach(ctx, connect.NewRequest(&volumev1.AttachRequest{VolumeId: m.VolumeId, WorkloadId: spec.WorkloadId, TakeOver: true}))
+		att, err := v.Attach(ctx, connect.NewRequest(&volumev1.AttachRequest{VolumeId: m.VolumeId, WorkloadId: spec.WorkloadId, TakeOver: true,
+			Fence: lease.Generation, Reopen: lease.Generation > 0}))
+		if err != nil && lease.Generation > 0 && connect.CodeOf(err) == connect.CodeFailedPrecondition {
+			return fmt.Errorf("volume %q was not attached on %s: %s. If this copy is the one to go on with, say so: kild volumes move <volume> --to %s --use-copy",
+				sv.Name, e.nodeTitle(lease.Node), connectMsg(err), e.nodeTitle(lease.Node))
+		}
 		if err != nil {
-			return fmt.Errorf("the volume driver could not attach volume %q: %s", sv.Name, connectMsg(err))
+			return volumeErr(err, "could not attach volume %q: %s", sv.Name, connectMsg(err))
 		}
 		m.LeaseGeneration = att.Msg.GetLease().GetGeneration()
 	}
 	return nil
+}
+
+// volumeErr keeps "try again" apart from "this cannot work": a machine that does not answer just now is no reason to fail a deployment.
+func volumeErr(err error, format string, args ...any) error {
+	out := fmt.Errorf("the volume driver "+format, args...)
+	if unavailable(err) {
+		return connect.NewError(connect.CodeUnavailable, out)
+	}
+	return out
 }
 
 // releaseMounts gives back the leases a deleted workload held. A lease

@@ -387,6 +387,32 @@ func TestLeaseSingleWriter(t *testing.T) {
 	}
 }
 
+// A volume that was given to another machine stays closed here until a newer decision reopens it.
+func TestFence(t *testing.T) {
+	x := start(t, newFake(), t.TempDir(), nil)
+	x.mustCreate("v", 64<<20)
+	attach := func(fence uint64, reopen bool) error {
+		_, err := x.c.Attach(t.Context(), connect.NewRequest(&volumev1.AttachRequest{VolumeId: "v", WorkloadId: "w", Fence: fence, Reopen: reopen}))
+		return err
+	}
+	if err := attach(1, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.c.Detach(t.Context(), connect.NewRequest(&volumev1.DetachRequest{VolumeId: "v", Fence: 2})); err != nil {
+		t.Fatal(err)
+	}
+	wantErr(t, attach(1, true), connect.CodeFailedPrecondition, "newer decision")
+	wantErr(t, attach(2, false), connect.CodeFailedPrecondition, "moved to another machine")
+	_, err := x.resize("v", 128<<20)
+	wantErr(t, err, connect.CodeFailedPrecondition, "moved to another machine")
+	if v := x.mustCreate("v", 128<<20); v.SizeBytes != 64<<20 || !v.Closed {
+		t.Errorf("a closed volume changed: %v", v)
+	}
+	if err := attach(3, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSymlinkRefused(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
 	x := start(t, newFake(), root, nil)

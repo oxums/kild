@@ -34,7 +34,8 @@ var (
 func (s *Server) newEngine() *deploy.Engine {
 	return deploy.New(deploy.Options{
 		Store: s.st, Config: s.cfg, Jobs: s.jobs, Version: s.version, Logger: s.log,
-		Components: &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes, Mesh: s.mesh},
+		Components: &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes, Mesh: s.mesh, Fleet: s.fleet},
+		Fleet:      s.fleet,
 		Logs:       s.watchOOM(s.logs.append), // right-sizing hears out-of-memory kills (ops_insight.go, D214)
 		Admit:      s.admitDeployment,         // quotas and component grants (ops_team_init.go)
 		Pull:       s.publishPull,

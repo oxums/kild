@@ -406,7 +406,7 @@ var PlatformDefs = []PlatformVar{
 	{Name: "KILD_DEPLOYMENT_ID", Alias: "RAILWAY_DEPLOYMENT_ID", Description: "The deployment", RunOnly: true},
 	{Name: "KILD_REPLICA_ID", Alias: "RAILWAY_REPLICA_ID", Description: "This replica's id", RunOnly: true},
 	{Name: "KILD_REPLICA_INDEX", Description: "This replica's number, starting at 1", RunOnly: true},
-	{Name: "KILD_REPLICA_REGION", Alias: "RAILWAY_REPLICA_REGION", Description: "The node's region, once regions exist", RunOnly: true},
+	{Name: "KILD_REPLICA_REGION", Alias: "RAILWAY_REPLICA_REGION", Description: "The region of the node it runs on, once the node has one", RunOnly: true},
 	{Name: "KILD_VOLUME_NAME", Alias: "RAILWAY_VOLUME_NAME", Description: "The first attached volume's name", RunOnly: true},
 	{Name: "KILD_VOLUME_MOUNT_PATH", Alias: "RAILWAY_VOLUME_MOUNT_PATH", Description: "Where the first attached volume is mounted", RunOnly: true},
 	{Name: "KILD_VOLUMES", Description: "Every attached volume, as JSON: [{\"name\",\"mountPath\"}]", RunOnly: true},

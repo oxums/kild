@@ -37,6 +37,22 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	if err != nil {
 		return err
 	}
+	n := e.releaseReplicas(ctx, d, snap, cfg.replicas()) // a canary starts with its share (release_machine.go)
+	if n > 1 && len(snap.Volumes) > 0 {                  // before what serves now is stopped for it
+		_, err := e.fail(ctx, d, domain.DeployFailed, fmt.Sprintf("This service has %d replicas and the volume %s, but only one replica may write a volume. "+
+			"Set replicas to 1 in the service's settings, or detach the volume, and deploy again.", n, snap.Volumes[0].Name))
+		return err
+	}
+	placed := func() (bool, error) { // which machine each replica runs on (place.go); false: it waits for one
+		held, err := e.place(ctx, d, snap, n)
+		if err == nil && held != "" {
+			err = e.holdForNode(ctx, d, held)
+		}
+		return held == "", err
+	}
+	if ok, err := placed(); err != nil || !ok { // before anything of what serves now is stopped
+		return err
+	}
 	d, ok, err := e.preDeploy(ctx, d, snap)
 	if err != nil || !ok {
 		return err
@@ -47,12 +63,6 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 		if err := e.stopPrevious(ctx, d, snap); err != nil {
 			return err
 		}
-	}
-	n := e.releaseReplicas(ctx, d, snap, cfg.replicas()) // a canary starts with its share (release_machine.go)
-	if n > 1 && len(snap.Volumes) > 0 {
-		_, err := e.fail(ctx, d, domain.DeployFailed, fmt.Sprintf("This service has %d replicas and a volume, but a volume has a single writer. "+
-			"Set replicas to 1 in the service's settings, or detach the volume, and deploy again.", n))
-		return err
 	}
 	if msg, err := e.startReplicas(ctx, c, d, snap, n); err != nil || msg != "" {
 		if msg != "" {
@@ -70,6 +80,19 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 		e.logs(d.ResourceID, d.ID, "system", logmark.Health(e.healthTimeout(snap), 0, fmt.Sprintf("Waiting for its health command to pass (up to %s)", e.healthTimeout(snap))))
 	}
 	to, msg, err := e.waitReady(ctx, c, d, snap, n)
+	for errors.Is(err, errNodeLost) { // a machine went away while its replica started
+		e.logs(d.ResourceID, d.ID, "system", logmark.Step(sentence(err.Error())+": placing its replicas again"))
+		if ok, err := placed(); err != nil || !ok {
+			return err
+		}
+		if msg, err := e.startReplicas(ctx, c, d, snap, n); err != nil {
+			return err
+		} else if msg != "" {
+			_, err := e.fail(ctx, d, domain.DeployFailed, msg)
+			return err
+		}
+		to, msg, err = e.waitReady(ctx, c, d, snap, n)
+	}
 	if err != nil {
 		return err
 	}
@@ -127,7 +150,12 @@ func (e *Engine) attachAs(ctx context.Context, d *domain.Deployment, snap *Snaps
 	if id == "" {
 		return nil, "", nil // no network component: the backend's default networking
 	}
-	n, err := e.comps.Network(id)
+	node, err := e.nodeFor(wid) // its machine's own network, and way out (place.go)
+	if err != nil {
+		return nil, "", err
+	}
+	ctx = OnNode(ctx, node)
+	n, err := e.comps.Network(e.instanceFor(wid, id))
 	if err != nil {
 		return nil, "", err
 	}
@@ -140,7 +168,7 @@ func (e *Engine) attachAs(ctx context.Context, d *domain.Deployment, snap *Snaps
 	}
 	var nw *networkv1.Network
 	var att *networkv1.Attachment
-	err = retryUnavailable(ctx, e.retry(snap), func() error {
+	attach := func() error {
 		ens, err := n.EnsureNetwork(ctx, connect.NewRequest(&networkv1.EnsureNetworkRequest{Spec: &networkv1.NetworkSpec{
 			Id: d.EnvironmentID, ProjectId: snap.ProjectID, EnvironmentId: d.EnvironmentID, Ipv4: true}}))
 		if err != nil {
@@ -156,12 +184,17 @@ func (e *Engine) attachAs(ctx context.Context, d *domain.Deployment, snap *Snaps
 			att = res.Msg.Attachment
 		}
 		return err
-	})
+	}
+	if moving(ctx) != "" { // a move has its own tries, and the service is down meanwhile: do not wait out the budget on a machine that died
+		err = attach()
+	} else {
+		err = retryUnavailable(ctx, e.retry(snap), attach)
+	}
 	if err != nil {
 		return nil, "", err
 	}
 	if att.GetNetnsPath() == "" {
-		return nil, att.GetId(), nil // a backend that takes a tap or a foreign attachment: nothing to join here
+		return nil, at(node, att.GetId()), nil // a backend that takes a tap or a foreign attachment: nothing to join here
 	}
 	// The seam between net/* and c/*: the attachment exists before the
 	// workload, which joins its namespace and resolves through the gateway.
@@ -178,7 +211,7 @@ func (e *Engine) attachAs(ctx context.Context, d *domain.Deployment, snap *Snaps
 	if snap.Hostname != "" {
 		join.Hostname = snap.Hostname
 	}
-	return join, att.GetId(), nil
+	return join, at(node, att.GetId()), nil
 }
 
 // waitReady polls the replicas until all run and pass their health check,
@@ -220,6 +253,11 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 			for _, w := range res.Msg.Workloads {
 				if w.Spec.GetLabels()[LabelCron] != "" {
 					continue
+				}
+				if Silent(w) {
+					if err := e.lostNode(w); err != nil {
+						return "", "", err
+					}
 				}
 				switch w.State {
 				case containerv1.WorkloadState_WORKLOAD_STATE_FAILED:
@@ -443,6 +481,7 @@ func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *
 		return err
 	}
 	grace := e.stopGrace(snap)
+	kept := map[string]bool{}
 	list := func() ([]*containerv1.Workload, error) {
 		res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: d.ID}}))
 		if err != nil {
@@ -450,7 +489,10 @@ func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *
 		}
 		var out []*containerv1.Workload
 		for _, w := range res.Msg.Workloads {
-			if keep == nil || !keep(w) {
+			switch {
+			case keep != nil && keep(w):
+				kept[w.WorkloadId] = true
+			case !Silent(w): // else its machine does it when it is back: nothing puts the workload there any more (place_lost.go)
 				out = append(out, w)
 			}
 		}
@@ -491,7 +533,10 @@ func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *
 			return err
 		}
 	}
-	return e.detach(ctx, d, snap, keep == nil)
+	if err := e.detach(ctx, d, snap, keep == nil); err != nil {
+		return err
+	}
+	return e.forgetPlaces(ctx, d.ID, func(wid string) bool { return kept[wid] })
 }
 
 func stopped(w *containerv1.Workload) bool {
@@ -583,6 +628,10 @@ func (e *Engine) restartReplicas(ctx context.Context, d *domain.Deployment, snap
 		if w.Spec.GetLabels()[LabelCron] != "" || only != nil && !only[w.WorkloadId] {
 			continue
 		}
+		if Silent(w) {
+			e.logs(d.ResourceID, d.ID, "stderr", fmt.Sprintf("%s was not restarted: its node does not answer (%s)", replicaName(w), w.Message))
+			continue
+		}
 		if !stopped(w) {
 			if _, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle, GracePeriodMs: uint32(e.stopGrace(snap).Milliseconds())})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
 				return err
@@ -640,7 +689,9 @@ func (e *Engine) startReplicas(ctx context.Context, c containerv1connect.Contain
 		}
 		spec := e.workloadSpec(d, snap, image, env, i, net)
 		spec.Files = files
-		if err := e.leaseMounts(ctx, d, snap, spec); err != nil {
+		if err := e.leaseMounts(ctx, d, snap, spec); unavailable(err) && e.fleet.On() {
+			return "", err // its machine does not answer just now, or the volume is being moved
+		} else if err != nil {
 			return err.Error() + ". Check the volume driver in Settings → Components and deploy again.", nil
 		}
 		if i == 0 {

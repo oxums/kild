@@ -36,6 +36,9 @@ import { fileMenu } from "./menus";
 import { cannotMount, deleteShared, fileDir, fileLimit, freeFilePath, mountFile, mountUpload, openFile, pathProblem, sharedFiles, stageShared } from "./ops";
 import { DropArea, FileIcon } from "./parts";
 import { requestFileFocus, takeCompose } from "./store";
+import { NodeTag } from "@/nodes/parts";
+import { nodeName } from "@/nodes/placement-logic";
+import { useVolumePlace } from "@/nodes/placement-queries";
 
 // The live file browser (src/files, D26), loaded when Browse is first picked.
 const FileBrowser = lazy(() => import("@/files/FileBrowser").then((m) => ({ default: m.FileBrowser })));
@@ -217,7 +220,7 @@ function VolumesSection({ envId, resource }: { envId: string; resource: Resource
           <AnimatePresence initial={false}>
             {vols.map((v) => (
               <motion.li key={v.id} layout="position" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.12 } }} transition={spring}>
-                <VolumeRow volume={v} usage={volumeUsage(v, groups)} groupName={groups?.find((g) => g.id === v.sizeGroup)?.name} />
+                <VolumeRow envId={envId} volume={v} usage={volumeUsage(v, groups)} groupName={groups?.find((g) => g.id === v.sizeGroup)?.name} />
               </motion.li>
             ))}
           </AnimatePresence>
@@ -232,12 +235,13 @@ function VolumesSection({ envId, resource }: { envId: string; resource: Resource
 }
 
 /** One attached volume: the click opens its panel; right-click: Open, Browse, Snapshot, Resize, Change mount path, Detach… (the canvas tab's menu). */
-function VolumeRow({ volume: v, usage, groupName }: { volume: Volume; usage: ReturnType<typeof volumeUsage>; groupName?: string }) {
+function VolumeRow({ envId, volume: v, usage, groupName }: { envId: string; volume: Volume; usage: ReturnType<typeof volumeUsage>; groupName?: string }) {
   const spring = useSpring("bouncy");
   // In a group the numbers are the group's (measured sum); alone, only a measured volume has numbers.
   const known = usage.grouped || usage.state === "measured";
   const pct = known ? Math.round(usage.pct * 100) : 0;
   const line = usageLine(v, usage.grouped ? (groupName ?? "group") : undefined);
+  const place = useVolumePlace(envId, v.id);
   return (
     <button
       type="button"
@@ -249,7 +253,10 @@ function VolumeRow({ volume: v, usage, groupName }: { volume: Volume; usage: Ret
     >
       <HardDrive size={14} strokeWidth={1.8} aria-hidden className="shrink-0 text-fg-subtle" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm text-fg">{v.name}</span>
+        <span className="flex min-w-0 items-center gap-1.5 text-sm text-fg">
+          <span className="truncate">{v.name}</span>
+          <NodeTag name={place && nodeName({ node: place.node, name: place.nodeName })} />
+        </span>
         <span className="block truncate font-mono text-2xs text-fg-subtle">{v.mountPath}</span>
       </span>
       {/* Fixed width and tabular digits: usage updates never move the row. */}

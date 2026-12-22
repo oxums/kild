@@ -274,6 +274,9 @@ func render(in ruleInput) string {
 	// kild connect peers: their own environment's bridge and its resolver; not the node, its LAN or the internet.
 	for _, c := range in.Connect {
 		r("cn_out", "iifname %s oifname %s ip saddr %s return", quote(c.Dev), quote(c.Bridge), c.Pool)
+		if to := in.Mesh.from(c.Bridge); to != "" { // its workloads on other nodes
+			r("cn_out", "iifname %s oifname %s ip saddr %s ip daddr %s return", quote(c.Dev), quote(in.Mesh.Dev), c.Pool, to)
+		}
 	}
 	r("cn_out", "ct state established,related return")
 	r("cn_out", "%s", reject)

@@ -57,7 +57,7 @@ Tests whose names start with `TestReal`, and those marked KVM, start real VMs (`
 |---|---|---|
 | A filesystem made to break the kernel that mounts it, or the program that repairs it | The machine never mounts, checks or grows a filesystem that a guest wrote to. All of that happens in the VM, and the message about a damaged volume says not to repair it on the machine. The machine only makes new ones and copies bytes | By construction: `mkfs.ext4` on a new file is the only program that touches a disk (`plugins/volume/image`, `makeDisk`) |
 | A symbolic link, a second name of another file, a device or a pipe where the volume's disk should be | Opened without following links; only a plain file with one name is given to a VM | `TestHostileBlockDevice`, `TestSymlinkRefused` in `plugins/volume/image` |
-| Two VMs on one disk | The lease of `volume.v1`, as for directories | `TestLeaseSingleWriter` |
+| Two VMs on one disk | The lease of `volume.v1`, as for directories | `TestLeaseSingleWriter`, `TestFence` |
 | Filling the machine's disk through a sparse file | A volume has its size and the writable disk `writableDiskGiB`; together they can still be more than the machine has | See "What stays open" |
 
 ### A guest that floods the serial console

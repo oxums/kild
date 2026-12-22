@@ -281,13 +281,16 @@ func (s *service) CheckRequirements(ctx context.Context, req *connect.Request[ag
 	res := &agentv1.CheckRequirementsResponse{Facts: FactsToProto(s.a.host.HostFacts(req.Msg.Fresh))}
 	for _, id := range ids {
 		cr := &agentv1.ComponentRequirements{Component: id}
-		if !slices.Contains(HostSide, id) {
+		if !Runs(id) {
 			cr.Error = id + " is not a component the kild agent runs; the server checks it on its own host"
 		} else if reqs, found, err := s.a.host.CheckRequirements(ctx, id, req.Msg.Fresh); err != nil {
 			cr.Error = err.Error()
 		} else {
 			for i, f := range found {
 				cr.Found = append(cr.Found, &agentv1.RequirementFound{Name: reqs[i].Name, Met: f.Met, Path: f.Path, Version: f.Version, Problem: f.Problem})
+			}
+			if isRouter(id) {
+				cr.Found = append(cr.Found, s.a.routerFound(ctx, id)...)
 			}
 		}
 		res.Components = append(res.Components, cr)

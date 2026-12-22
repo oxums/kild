@@ -18,12 +18,12 @@ from ...component.v1 import component_pb
 from ...files.v1 import files_pb
 
 if TYPE_CHECKING:
-    from protobuf import DescFile
+    from protobuf import DescFile, Oneof
 
     from ...component.v1.component_pb import Diagnostics
 
 
-_CapabilitiesFields: TypeAlias = Literal["kind", "snapshots", "quota", "resize", "shared_quota", "files", "set_owner"]
+_CapabilitiesFields: TypeAlias = Literal["kind", "snapshots", "quota", "resize", "shared_quota", "files", "set_owner", "shared", "transfer"]
 
 class Capabilities(Message[_CapabilitiesFields]):
     """
@@ -72,9 +72,24 @@ class Capabilities(Message[_CapabilitiesFields]):
             ```proto
             bool set_owner = 7;
             ```
+        shared:
+            8 is reserved for block_format (D357).
+            Every machine with this driver reaches the same data (a network file
+            system), so a workload may move without its data being copied. False, the
+            safe answer: the data is on the machine it was made on, and only there.
+
+            ```proto
+            bool shared = 9;
+            ```
+        transfer:
+            Export and Import work
+
+            ```proto
+            bool transfer = 10;
+            ```
     """
 
-    __slots__ = ("kind", "snapshots", "quota", "resize", "shared_quota", "files", "set_owner")
+    __slots__ = ("kind", "snapshots", "quota", "resize", "shared_quota", "files", "set_owner", "shared", "transfer")
 
     if TYPE_CHECKING:
 
@@ -88,6 +103,8 @@ class Capabilities(Message[_CapabilitiesFields]):
             shared_quota: bool = False,
             files: bool = False,
             set_owner: bool = False,
+            shared: bool = False,
+            transfer: bool = False,
         ) -> None:
             pass
 
@@ -98,6 +115,8 @@ class Capabilities(Message[_CapabilitiesFields]):
         shared_quota: bool
         files: bool
         set_owner: bool
+        shared: bool
+        transfer: bool
 
 _GetCapabilitiesRequestFields: TypeAlias = NoReturn
 
@@ -241,7 +260,7 @@ class Lease(Message[_LeaseFields]):
         generation: int
         acquired_at_ms: int
 
-_VolumeFields: TypeAlias = Literal["volume_id", "kind", "size_bytes", "created_at_ms", "labels", "lease", "generation", "group_id"]
+_VolumeFields: TypeAlias = Literal["volume_id", "kind", "size_bytes", "created_at_ms", "labels", "lease", "generation", "group_id", "fence", "closed", "arriving"]
 
 class Volume(Message[_VolumeFields]):
     """
@@ -288,9 +307,28 @@ class Volume(Message[_VolumeFields]):
             ```proto
             string group_id = 8;
             ```
+        fence:
+            the highest AttachRequest.fence or DetachRequest.fence seen
+
+            ```proto
+            uint64 fence = 9;
+            ```
+        closed:
+            Nothing may mount it: its data was moved to another machine, or is still
+            arriving. The files are there and Export works.
+
+            ```proto
+            bool closed = 10;
+            ```
+        arriving:
+            closed because no import completed yet: half a copy. No fence opens it, only an import does
+
+            ```proto
+            bool arriving = 11;
+            ```
     """
 
-    __slots__ = ("volume_id", "kind", "size_bytes", "created_at_ms", "labels", "lease", "generation", "group_id")
+    __slots__ = ("volume_id", "kind", "size_bytes", "created_at_ms", "labels", "lease", "generation", "group_id", "fence", "closed", "arriving")
 
     if TYPE_CHECKING:
 
@@ -305,6 +343,9 @@ class Volume(Message[_VolumeFields]):
             lease: Lease | None = None,
             generation: int = 0,
             group_id: str = "",
+            fence: int = 0,
+            closed: bool = False,
+            arriving: bool = False,
         ) -> None:
             pass
 
@@ -316,6 +357,9 @@ class Volume(Message[_VolumeFields]):
         lease: Lease | None
         generation: int
         group_id: str
+        fence: int
+        closed: bool
+        arriving: bool
 
 _ValidateRequestFields: TypeAlias = Literal["spec"]
 
@@ -651,7 +695,7 @@ class DeleteResponse(Message[_DeleteResponseFields]):
         ) -> None:
             pass
 
-_AttachRequestFields: TypeAlias = Literal["volume_id", "workload_id", "take_over"]
+_AttachRequestFields: TypeAlias = Literal["volume_id", "workload_id", "take_over", "fence", "reopen"]
 
 class AttachRequest(Message[_AttachRequestFields]):
     """
@@ -672,9 +716,25 @@ class AttachRequest(Message[_AttachRequestFields]):
             ```proto
             bool take_over = 3;
             ```
+        fence:
+            Which machine may write the volume is decided by the core, and every
+            decision has a higher number (D356). The driver keeps the highest it was
+            ever given and refuses a lower one with FailedPrecondition, so a core or a
+            workload that slept through a move cannot write the copy it remembers.
+            0: a core that runs on one machine; refused once a number was given.
+
+            ```proto
+            uint64 fence = 4;
+            ```
+        reopen:
+            open a closed volume again: the core moved it back. Needs a higher fence
+
+            ```proto
+            bool reopen = 5;
+            ```
     """
 
-    __slots__ = ("volume_id", "workload_id", "take_over")
+    __slots__ = ("volume_id", "workload_id", "take_over", "fence", "reopen")
 
     if TYPE_CHECKING:
 
@@ -684,12 +744,16 @@ class AttachRequest(Message[_AttachRequestFields]):
             volume_id: str = "",
             workload_id: str = "",
             take_over: bool = False,
+            fence: int = 0,
+            reopen: bool = False,
         ) -> None:
             pass
 
         volume_id: str
         workload_id: str
         take_over: bool
+        fence: int
+        reopen: bool
 
 _AttachResponseFields: TypeAlias = Literal["lease", "volume"]
 
@@ -725,7 +789,7 @@ class AttachResponse(Message[_AttachResponseFields]):
         lease: Lease | None
         volume: Volume | None
 
-_DetachRequestFields: TypeAlias = Literal["volume_id", "workload_id", "generation"]
+_DetachRequestFields: TypeAlias = Literal["volume_id", "workload_id", "generation", "fence"]
 
 class DetachRequest(Message[_DetachRequestFields]):
     """
@@ -748,9 +812,17 @@ class DetachRequest(Message[_DetachRequestFields]):
             ```proto
             uint64 generation = 3;
             ```
+        fence:
+            Set: close the volume for good to everything below this number, whoever
+            holds it: it moved to another machine. workload_id may then be empty. A
+            lower number than the one held is refused.
+
+            ```proto
+            uint64 fence = 4;
+            ```
     """
 
-    __slots__ = ("volume_id", "workload_id", "generation")
+    __slots__ = ("volume_id", "workload_id", "generation", "fence")
 
     if TYPE_CHECKING:
 
@@ -760,12 +832,14 @@ class DetachRequest(Message[_DetachRequestFields]):
             volume_id: str = "",
             workload_id: str = "",
             generation: int = 0,
+            fence: int = 0,
         ) -> None:
             pass
 
         volume_id: str
         workload_id: str
         generation: int
+        fence: int
 
 _DetachResponseFields: TypeAlias = NoReturn
 
@@ -1673,9 +1747,268 @@ class SetOwnerResponse(Message[_SetOwnerResponseFields]):
         skipped: int
         done: bool
 
+_ExportRequestFields: TypeAlias = Literal["volume_id", "changed_since_ms"]
+
+class ExportRequest(Message[_ExportRequestFields]):
+    """
+    ```proto
+    message kild.volume.v1.ExportRequest
+    ```
+
+    Attributes:
+        volume_id:
+            ```proto
+            string volume_id = 1;
+            ```
+        changed_since_ms:
+            Send the content only of files that changed at or after this time by the
+            clock of this machine (ExportResponse.started_at_ms of an earlier export);
+            all others are listed. 0: everything.
+
+            ```proto
+            int64 changed_since_ms = 2;
+            ```
+    """
+
+    __slots__ = ("volume_id", "changed_since_ms")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            volume_id: str = "",
+            changed_since_ms: int = 0,
+        ) -> None:
+            pass
+
+        volume_id: str
+        changed_since_ms: int
+
+_TreeSumFields: TypeAlias = Literal["digest", "files", "bytes"]
+
+class TreeSum(Message[_TreeSumFields]):
+    """
+    TreeSum describes a volume's files: two sides with the same sum hold the
+    same names, types, sizes, times, modes, owners and link targets.
+
+    ```proto
+    message kild.volume.v1.TreeSum
+    ```
+
+    Attributes:
+        digest:
+            sha256, hex
+
+            ```proto
+            string digest = 1;
+            ```
+        files:
+            ```proto
+            uint64 files = 2;
+            ```
+        bytes:
+            ```proto
+            uint64 bytes = 3;
+            ```
+    """
+
+    __slots__ = ("digest", "files", "bytes")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            digest: str = "",
+            files: int = 0,
+            bytes: int = 0,
+        ) -> None:
+            pass
+
+        digest: str
+        files: int
+        bytes: int
+
+_ExportResponseFields: TypeAlias = Literal["started_at_ms", "data", "sum"]
+
+class ExportResponse(Message[_ExportResponseFields]):
+    """
+    ```proto
+    message kild.volume.v1.ExportResponse
+    ```
+
+    Attributes:
+        started_at_ms:
+            first message only
+
+            ```proto
+            int64 started_at_ms = 1;
+            ```
+        data:
+            ```proto
+            bytes data = 2;
+            ```
+        sum:
+            last message only: of the volume when the export ended
+
+            ```proto
+            optional kild.volume.v1.TreeSum sum = 3;
+            ```
+    """
+
+    __slots__ = ("started_at_ms", "data", "sum")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            started_at_ms: int = 0,
+            data: bytes = b"",
+            sum: TreeSum | None = None,
+        ) -> None:
+            pass
+
+        started_at_ms: int
+        data: bytes
+        sum: TreeSum | None
+
+_ImportStartFields: TypeAlias = Literal["spec", "fence"]
+
+class ImportStart(Message[_ImportStartFields]):
+    """
+    ```proto
+    message kild.volume.v1.ImportStart
+    ```
+
+    Attributes:
+        spec:
+            ```proto
+            optional kild.volume.v1.VolumeSpec spec = 1;
+            ```
+        fence:
+            the number the core will attach it with; above the volume's
+
+            ```proto
+            uint64 fence = 2;
+            ```
+    """
+
+    __slots__ = ("spec", "fence")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            spec: VolumeSpec | None = None,
+            fence: int = 0,
+        ) -> None:
+            pass
+
+        spec: VolumeSpec | None
+        fence: int
+
+_ImportRequestFields: TypeAlias = Literal["start", "data", "end"]
+
+class ImportRequest(Message[_ImportRequestFields]):
+    """
+    ```proto
+    message kild.volume.v1.ImportRequest
+    ```
+
+    Attributes:
+        msg:
+            ```proto
+            oneof msg
+            ```
+    """
+
+    __slots__ = ("msg",)
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            msg: Oneof[Literal["start"], ImportStart] | Oneof[Literal["data"], bytes] | Oneof[Literal["end"], ImportEnd] | None = None,
+        ) -> None:
+            pass
+
+        msg: Oneof[Literal["start"], ImportStart] | Oneof[Literal["data"], bytes] | Oneof[Literal["end"], ImportEnd] | None
+
+_ImportEndFields: TypeAlias = Literal["complete", "sum"]
+
+class ImportEnd(Message[_ImportEndFields]):
+    """
+    ```proto
+    message kild.volume.v1.ImportEnd
+    ```
+
+    Attributes:
+        complete:
+            the volume may be used now, when the sums agree
+
+            ```proto
+            bool complete = 1;
+            ```
+        sum:
+            the source's; compared when complete
+
+            ```proto
+            optional kild.volume.v1.TreeSum sum = 2;
+            ```
+    """
+
+    __slots__ = ("complete", "sum")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            complete: bool = False,
+            sum: TreeSum | None = None,
+        ) -> None:
+            pass
+
+        complete: bool
+        sum: TreeSum | None
+
+_ImportResponseFields: TypeAlias = Literal["sum"]
+
+class ImportResponse(Message[_ImportResponseFields]):
+    """
+    ```proto
+    message kild.volume.v1.ImportResponse
+    ```
+
+    Attributes:
+        sum:
+            of the volume now
+
+            ```proto
+            optional kild.volume.v1.TreeSum sum = 1;
+            ```
+    """
+
+    __slots__ = ("sum",)
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            sum: TreeSum | None = None,
+        ) -> None:
+            pass
+
+        sum: TreeSum | None
+
 
 _DESC = file_desc(
-    b'\n\x1bkild/volume/v1/volume.proto\x12\x0ekild.volume.v1\x1a!kild/component/v1/component.proto\x1a\x19kild/files/v1/files.proto"\xc4\x01\n\x0cCapabilities\x12\x12\n\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1c\n\tsnapshots\x18\x02 \x01(\x08R\tsnapshots\x12\x14\n\x05quota\x18\x03 \x01(\x08R\x05quota\x12\x16\n\x06resize\x18\x04 \x01(\x08R\x06resize\x12!\n\x0cshared_quota\x18\x05 \x01(\x08R\x0bsharedQuota\x12\x14\n\x05files\x18\x06 \x01(\x08R\x05files\x12\x1b\n\tset_owner\x18\x07 \x01(\x08R\x08setOwner"\x18\n\x16GetCapabilitiesRequest"[\n\x17GetCapabilitiesResponse\x12@\n\x0ccapabilities\x18\x01 \x01(\x0b2\x1c.kild.volume.v1.CapabilitiesR\x0ccapabilities"\xde\x01\n\nVolumeSpec\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12\x1d\n\nsize_bytes\x18\x02 \x01(\x04R\tsizeBytes\x12>\n\x06labels\x18\x03 \x03(\x0b2&.kild.volume.v1.VolumeSpec.LabelsEntryR\x06labels\x12\x19\n\x08group_id\x18\x04 \x01(\tR\x07groupId\x1a9\n\x0bLabelsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"n\n\x05Lease\x12\x1f\n\x0bworkload_id\x18\x01 \x01(\tR\nworkloadId\x12\x1e\n\ngeneration\x18\x02 \x01(\x04R\ngeneration\x12$\n\x0eacquired_at_ms\x18\x03 \x01(\x03R\x0cacquiredAtMs"\xdb\x02\n\x06Volume\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12\x12\n\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1d\n\nsize_bytes\x18\x03 \x01(\x04R\tsizeBytes\x12"\n\rcreated_at_ms\x18\x04 \x01(\x03R\x0bcreatedAtMs\x12:\n\x06labels\x18\x05 \x03(\x0b2".kild.volume.v1.Volume.LabelsEntryR\x06labels\x12+\n\x05lease\x18\x06 \x01(\x0b2\x15.kild.volume.v1.LeaseR\x05lease\x12\x1e\n\ngeneration\x18\x07 \x01(\x04R\ngeneration\x12\x19\n\x08group_id\x18\x08 \x01(\tR\x07groupId\x1a9\n\x0bLabelsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"A\n\x0fValidateRequest\x12.\n\x04spec\x18\x01 \x01(\x0b2\x1a.kild.volume.v1.VolumeSpecR\x04spec"T\n\x10ValidateResponse\x12@\n\x0bdiagnostics\x18\x01 \x01(\x0b2\x1e.kild.component.v1.DiagnosticsR\x0bdiagnostics"?\n\rCreateRequest\x12.\n\x04spec\x18\x01 \x01(\x0b2\x1a.kild.volume.v1.VolumeSpecR\x04spec"@\n\x0eCreateResponse\x12.\n\x06volume\x18\x01 \x01(\x0b2\x16.kild.volume.v1.VolumeR\x06volume")\n\nGetRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId"=\n\x0bGetResponse\x12.\n\x06volume\x18\x01 \x01(\x0b2\x16.kild.volume.v1.VolumeR\x06volume"\x89\x01\n\x0bListRequest\x12?\n\x06labels\x18\x01 \x03(\x0b2\'.kild.volume.v1.ListRequest.LabelsEntryR\x06labels\x1a9\n\x0bLabelsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"@\n\x0cListResponse\x120\n\x07volumes\x18\x01 \x03(\x0b2\x16.kild.volume.v1.VolumeR\x07volumes"K\n\rResizeRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12\x1d\n\nsize_bytes\x18\x02 \x01(\x04R\tsizeBytes"@\n\x0eResizeResponse\x12.\n\x06volume\x18\x01 \x01(\x0b2\x16.kild.volume.v1.VolumeR\x06volume",\n\rDeleteRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId"\x10\n\x0eDeleteResponse"j\n\rAttachRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12\x1f\n\x0bworkload_id\x18\x02 \x01(\tR\nworkloadId\x12\x1b\n\ttake_over\x18\x03 \x01(\x08R\x08takeOver"m\n\x0eAttachResponse\x12+\n\x05lease\x18\x01 \x01(\x0b2\x15.kild.volume.v1.LeaseR\x05lease\x12.\n\x06volume\x18\x02 \x01(\x0b2\x16.kild.volume.v1.VolumeR\x06volume"m\n\rDetachRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12\x1f\n\x0bworkload_id\x18\x02 \x01(\tR\nworkloadId\x12\x1e\n\ngeneration\x18\x03 \x01(\x04R\ngeneration"\x10\n\x0eDetachResponse"+\n\x0cUsageRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId"\xa8\x01\n\rUsageResponse\x12\x1d\n\nused_bytes\x18\x01 \x01(\x04R\tusedBytes\x12\x1d\n\nsize_bytes\x18\x02 \x01(\x04R\tsizeBytes\x12\x1d\n\nfree_bytes\x18\x03 \x01(\x04R\tfreeBytes\x12\x14\n\x05files\x18\x04 \x01(\x04R\x05files\x12$\n\x0emeasured_at_ms\x18\x05 \x01(\x03R\x0cmeasuredAtMs"\xcf\x01\n\x0fSnapshotRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12\x1f\n\x0bsnapshot_id\x18\x02 \x01(\tR\nsnapshotId\x12C\n\x06labels\x18\x03 \x03(\x0b2+.kild.volume.v1.SnapshotRequest.LabelsEntryR\x06labels\x1a9\n\x0bLabelsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\x93\x01\n\x10SnapshotResponse\x12\x1f\n\x0bsnapshot_id\x18\x01 \x01(\tR\nsnapshotId\x12"\n\rcreated_at_ms\x18\x02 \x01(\x03R\x0bcreatedAtMs\x12:\n\x08snapshot\x18\x03 \x01(\x0b2\x1e.kild.volume.v1.VolumeSnapshotR\x08snapshot"\xbb\x02\n\x0eVolumeSnapshot\x12\x1f\n\x0bsnapshot_id\x18\x01 \x01(\tR\nsnapshotId\x12\x1b\n\tvolume_id\x18\x02 \x01(\tR\x08volumeId\x12"\n\rcreated_at_ms\x18\x03 \x01(\x03R\x0bcreatedAtMs\x12B\n\x06labels\x18\x04 \x03(\x0b2*.kild.volume.v1.VolumeSnapshot.LabelsEntryR\x06labels\x12\x1d\n\nused_bytes\x18\x05 \x01(\x04R\tusedBytes\x12)\n\x10referenced_bytes\x18\x06 \x01(\x04R\x0freferencedBytes\x1a9\n\x0bLabelsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\xb8\x01\n\x14ListSnapshotsRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12H\n\x06labels\x18\x02 \x03(\x0b20.kild.volume.v1.ListSnapshotsRequest.LabelsEntryR\x06labels\x1a9\n\x0bLabelsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"U\n\x15ListSnapshotsResponse\x12<\n\tsnapshots\x18\x01 \x03(\x0b2\x1e.kild.volume.v1.VolumeSnapshotR\tsnapshots"8\n\x15DeleteSnapshotRequest\x12\x1f\n\x0bsnapshot_id\x18\x01 \x01(\tR\nsnapshotId"\x18\n\x16DeleteSnapshotResponse"_\n\x0cCloneRequest\x12\x1f\n\x0bsnapshot_id\x18\x01 \x01(\tR\nsnapshotId\x12.\n\x04spec\x18\x02 \x01(\x0b2\x1a.kild.volume.v1.VolumeSpecR\x04spec"?\n\rCloneResponse\x12.\n\x06volume\x18\x01 \x01(\x0b2\x16.kild.volume.v1.VolumeR\x06volume"a\n\x0eRestoreRequest\x12\x1f\n\x0bsnapshot_id\x18\x01 \x01(\tR\nsnapshotId\x12.\n\x04spec\x18\x02 \x01(\x0b2\x1a.kild.volume.v1.VolumeSpecR\x04spec"A\n\x0fRestoreResponse\x12.\n\x06volume\x18\x01 \x01(\x0b2\x16.kild.volume.v1.VolumeR\x06volume"\xee\x01\n\x05Group\x12\x19\n\x08group_id\x18\x01 \x01(\tR\x07groupId\x12\x1b\n\tmax_bytes\x18\x02 \x01(\x04R\x08maxBytes\x12\x1d\n\nused_bytes\x18\x03 \x01(\x04R\tusedBytes\x12\x1d\n\nvolume_ids\x18\x04 \x03(\tR\tvolumeIds\x12\x1a\n\x08enforced\x18\x05 \x01(\x08R\x08enforced\x12-\n\x12enforcement_detail\x18\x06 \x01(\tR\x11enforcementDetail\x12$\n\x0emeasured_at_ms\x18\x07 \x01(\x03R\x0cmeasuredAtMs"I\n\x0fPutGroupRequest\x12\x19\n\x08group_id\x18\x01 \x01(\tR\x07groupId\x12\x1b\n\tmax_bytes\x18\x02 \x01(\x04R\x08maxBytes"?\n\x10PutGroupResponse\x12+\n\x05group\x18\x01 \x01(\x0b2\x15.kild.volume.v1.GroupR\x05group",\n\x0fGetGroupRequest\x12\x19\n\x08group_id\x18\x01 \x01(\tR\x07groupId"?\n\x10GetGroupResponse\x12+\n\x05group\x18\x01 \x01(\x0b2\x15.kild.volume.v1.GroupR\x05group"/\n\x12DeleteGroupRequest\x12\x19\n\x08group_id\x18\x01 \x01(\tR\x07groupId"\x15\n\x13DeleteGroupResponse"n\n\x15SetVolumeGroupRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12\x19\n\x08group_id\x18\x02 \x01(\tR\x07groupId\x12\x1d\n\nsize_bytes\x18\x03 \x01(\x04R\tsizeBytes"H\n\x16SetVolumeGroupResponse\x12.\n\x06volume\x18\x01 \x01(\x0b2\x16.kild.volume.v1.VolumeR\x06volume"R\n\x0fSetOwnerRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12\x10\n\x03uid\x18\x02 \x01(\rR\x03uid\x12\x10\n\x03gid\x18\x03 \x01(\rR\x03gid"\x9a\x01\n\x10SetOwnerResponse\x12\x1d\n\nfiles_done\x18\x01 \x01(\x04R\tfilesDone\x12\x1f\n\x0bfiles_total\x18\x02 \x01(\x04R\nfilesTotal\x12\x18\n\x07changed\x18\x03 \x01(\x04R\x07changed\x12\x18\n\x07skipped\x18\x04 \x01(\x04R\x07skipped\x12\x12\n\x04done\x18\x05 \x01(\x08R\x04done2\xa5\x0e\n\rVolumeService\x12b\n\x0fGetCapabilities\x12&.kild.volume.v1.GetCapabilitiesRequest\x1a\'.kild.volume.v1.GetCapabilitiesResponse\x12M\n\x08Validate\x12\x1f.kild.volume.v1.ValidateRequest\x1a .kild.volume.v1.ValidateResponse\x12G\n\x06Create\x12\x1d.kild.volume.v1.CreateRequest\x1a\x1e.kild.volume.v1.CreateResponse\x12>\n\x03Get\x12\x1a.kild.volume.v1.GetRequest\x1a\x1b.kild.volume.v1.GetResponse\x12A\n\x04List\x12\x1b.kild.volume.v1.ListRequest\x1a\x1c.kild.volume.v1.ListResponse\x12G\n\x06Resize\x12\x1d.kild.volume.v1.ResizeRequest\x1a\x1e.kild.volume.v1.ResizeResponse\x12G\n\x06Delete\x12\x1d.kild.volume.v1.DeleteRequest\x1a\x1e.kild.volume.v1.DeleteResponse\x12G\n\x06Attach\x12\x1d.kild.volume.v1.AttachRequest\x1a\x1e.kild.volume.v1.AttachResponse\x12G\n\x06Detach\x12\x1d.kild.volume.v1.DetachRequest\x1a\x1e.kild.volume.v1.DetachResponse\x12D\n\x05Usage\x12\x1c.kild.volume.v1.UsageRequest\x1a\x1d.kild.volume.v1.UsageResponse\x12M\n\x08Snapshot\x12\x1f.kild.volume.v1.SnapshotRequest\x1a .kild.volume.v1.SnapshotResponse\x12D\n\x05Clone\x12\x1c.kild.volume.v1.CloneRequest\x1a\x1d.kild.volume.v1.CloneResponse\x12J\n\x07Restore\x12\x1e.kild.volume.v1.RestoreRequest\x1a\x1f.kild.volume.v1.RestoreResponse\x12\\\n\rListSnapshots\x12$.kild.volume.v1.ListSnapshotsRequest\x1a%.kild.volume.v1.ListSnapshotsResponse\x12_\n\x0eDeleteSnapshot\x12%.kild.volume.v1.DeleteSnapshotRequest\x1a&.kild.volume.v1.DeleteSnapshotResponse\x12M\n\x08PutGroup\x12\x1f.kild.volume.v1.PutGroupRequest\x1a .kild.volume.v1.PutGroupResponse\x12M\n\x08GetGroup\x12\x1f.kild.volume.v1.GetGroupRequest\x1a .kild.volume.v1.GetGroupResponse\x12V\n\x0bDeleteGroup\x12".kild.volume.v1.DeleteGroupRequest\x1a#.kild.volume.v1.DeleteGroupResponse\x12_\n\x0eSetVolumeGroup\x12%.kild.volume.v1.SetVolumeGroupRequest\x1a&.kild.volume.v1.SetVolumeGroupResponse\x12B\n\x05Files\x12\x1b.kild.files.v1.FilesRequest\x1a\x1c.kild.files.v1.FilesResponse\x12M\n\x08ReadFile\x12\x1e.kild.files.v1.ReadFileRequest\x1a\x1f.kild.files.v1.ReadFileResponse0\x01\x12P\n\tWriteFile\x12\x1f.kild.files.v1.WriteFileRequest\x1a .kild.files.v1.WriteFileResponse(\x01\x12O\n\x08SetOwner\x12\x1f.kild.volume.v1.SetOwnerRequest\x1a .kild.volume.v1.SetOwnerResponse0\x01B7Z5github.com/lu2000luk/kild/gen/kild/volume/v1;volumev1b\x06proto3',
+    b'\n\x1bkild/volume/v1/volume.proto\x12\x0ekild.volume.v1\x1a!kild/component/v1/component.proto\x1a\x19kild/files/v1/files.proto"\xf8\x01\n\x0cCapabilities\x12\x12\n\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1c\n\tsnapshots\x18\x02 \x01(\x08R\tsnapshots\x12\x14\n\x05quota\x18\x03 \x01(\x08R\x05quota\x12\x16\n\x06resize\x18\x04 \x01(\x08R\x06resize\x12!\n\x0cshared_quota\x18\x05 \x01(\x08R\x0bsharedQuota\x12\x14\n\x05files\x18\x06 \x01(\x08R\x05files\x12\x1b\n\tset_owner\x18\x07 \x01(\x08R\x08setOwner\x12\x16\n\x06shared\x18\t \x01(\x08R\x06shared\x12\x1a\n\x08transfer\x18\n \x01(\x08R\x08transfer"\x18\n\x16GetCapabilitiesRequest"[\n\x17GetCapabilitiesResponse\x12@\n\x0ccapabilities\x18\x01 \x01(\x0b2\x1c.kild.volume.v1.CapabilitiesR\x0ccapabilities"\xde\x01\n\nVolumeSpec\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12\x1d\n\nsize_bytes\x18\x02 \x01(\x04R\tsizeBytes\x12>\n\x06labels\x18\x03 \x03(\x0b2&.kild.volume.v1.VolumeSpec.LabelsEntryR\x06labels\x12\x19\n\x08group_id\x18\x04 \x01(\tR\x07groupId\x1a9\n\x0bLabelsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"n\n\x05Lease\x12\x1f\n\x0bworkload_id\x18\x01 \x01(\tR\nworkloadId\x12\x1e\n\ngeneration\x18\x02 \x01(\x04R\ngeneration\x12$\n\x0eacquired_at_ms\x18\x03 \x01(\x03R\x0cacquiredAtMs"\xa5\x03\n\x06Volume\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12\x12\n\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1d\n\nsize_bytes\x18\x03 \x01(\x04R\tsizeBytes\x12"\n\rcreated_at_ms\x18\x04 \x01(\x03R\x0bcreatedAtMs\x12:\n\x06labels\x18\x05 \x03(\x0b2".kild.volume.v1.Volume.LabelsEntryR\x06labels\x12+\n\x05lease\x18\x06 \x01(\x0b2\x15.kild.volume.v1.LeaseR\x05lease\x12\x1e\n\ngeneration\x18\x07 \x01(\x04R\ngeneration\x12\x19\n\x08group_id\x18\x08 \x01(\tR\x07groupId\x12\x14\n\x05fence\x18\t \x01(\x04R\x05fence\x12\x16\n\x06closed\x18\n \x01(\x08R\x06closed\x12\x1a\n\x08arriving\x18\x0b \x01(\x08R\x08arriving\x1a9\n\x0bLabelsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"A\n\x0fValidateRequest\x12.\n\x04spec\x18\x01 \x01(\x0b2\x1a.kild.volume.v1.VolumeSpecR\x04spec"T\n\x10ValidateResponse\x12@\n\x0bdiagnostics\x18\x01 \x01(\x0b2\x1e.kild.component.v1.DiagnosticsR\x0bdiagnostics"?\n\rCreateRequest\x12.\n\x04spec\x18\x01 \x01(\x0b2\x1a.kild.volume.v1.VolumeSpecR\x04spec"@\n\x0eCreateResponse\x12.\n\x06volume\x18\x01 \x01(\x0b2\x16.kild.volume.v1.VolumeR\x06volume")\n\nGetRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId"=\n\x0bGetResponse\x12.\n\x06volume\x18\x01 \x01(\x0b2\x16.kild.volume.v1.VolumeR\x06volume"\x89\x01\n\x0bListRequest\x12?\n\x06labels\x18\x01 \x03(\x0b2\'.kild.volume.v1.ListRequest.LabelsEntryR\x06labels\x1a9\n\x0bLabelsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"@\n\x0cListResponse\x120\n\x07volumes\x18\x01 \x03(\x0b2\x16.kild.volume.v1.VolumeR\x07volumes"K\n\rResizeRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12\x1d\n\nsize_bytes\x18\x02 \x01(\x04R\tsizeBytes"@\n\x0eResizeResponse\x12.\n\x06volume\x18\x01 \x01(\x0b2\x16.kild.volume.v1.VolumeR\x06volume",\n\rDeleteRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId"\x10\n\x0eDeleteResponse"\x98\x01\n\rAttachRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12\x1f\n\x0bworkload_id\x18\x02 \x01(\tR\nworkloadId\x12\x1b\n\ttake_over\x18\x03 \x01(\x08R\x08takeOver\x12\x14\n\x05fence\x18\x04 \x01(\x04R\x05fence\x12\x16\n\x06reopen\x18\x05 \x01(\x08R\x06reopen"m\n\x0eAttachResponse\x12+\n\x05lease\x18\x01 \x01(\x0b2\x15.kild.volume.v1.LeaseR\x05lease\x12.\n\x06volume\x18\x02 \x01(\x0b2\x16.kild.volume.v1.VolumeR\x06volume"\x83\x01\n\rDetachRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12\x1f\n\x0bworkload_id\x18\x02 \x01(\tR\nworkloadId\x12\x1e\n\ngeneration\x18\x03 \x01(\x04R\ngeneration\x12\x14\n\x05fence\x18\x04 \x01(\x04R\x05fence"\x10\n\x0eDetachResponse"+\n\x0cUsageRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId"\xa8\x01\n\rUsageResponse\x12\x1d\n\nused_bytes\x18\x01 \x01(\x04R\tusedBytes\x12\x1d\n\nsize_bytes\x18\x02 \x01(\x04R\tsizeBytes\x12\x1d\n\nfree_bytes\x18\x03 \x01(\x04R\tfreeBytes\x12\x14\n\x05files\x18\x04 \x01(\x04R\x05files\x12$\n\x0emeasured_at_ms\x18\x05 \x01(\x03R\x0cmeasuredAtMs"\xcf\x01\n\x0fSnapshotRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12\x1f\n\x0bsnapshot_id\x18\x02 \x01(\tR\nsnapshotId\x12C\n\x06labels\x18\x03 \x03(\x0b2+.kild.volume.v1.SnapshotRequest.LabelsEntryR\x06labels\x1a9\n\x0bLabelsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\x93\x01\n\x10SnapshotResponse\x12\x1f\n\x0bsnapshot_id\x18\x01 \x01(\tR\nsnapshotId\x12"\n\rcreated_at_ms\x18\x02 \x01(\x03R\x0bcreatedAtMs\x12:\n\x08snapshot\x18\x03 \x01(\x0b2\x1e.kild.volume.v1.VolumeSnapshotR\x08snapshot"\xbb\x02\n\x0eVolumeSnapshot\x12\x1f\n\x0bsnapshot_id\x18\x01 \x01(\tR\nsnapshotId\x12\x1b\n\tvolume_id\x18\x02 \x01(\tR\x08volumeId\x12"\n\rcreated_at_ms\x18\x03 \x01(\x03R\x0bcreatedAtMs\x12B\n\x06labels\x18\x04 \x03(\x0b2*.kild.volume.v1.VolumeSnapshot.LabelsEntryR\x06labels\x12\x1d\n\nused_bytes\x18\x05 \x01(\x04R\tusedBytes\x12)\n\x10referenced_bytes\x18\x06 \x01(\x04R\x0freferencedBytes\x1a9\n\x0bLabelsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\xb8\x01\n\x14ListSnapshotsRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12H\n\x06labels\x18\x02 \x03(\x0b20.kild.volume.v1.ListSnapshotsRequest.LabelsEntryR\x06labels\x1a9\n\x0bLabelsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"U\n\x15ListSnapshotsResponse\x12<\n\tsnapshots\x18\x01 \x03(\x0b2\x1e.kild.volume.v1.VolumeSnapshotR\tsnapshots"8\n\x15DeleteSnapshotRequest\x12\x1f\n\x0bsnapshot_id\x18\x01 \x01(\tR\nsnapshotId"\x18\n\x16DeleteSnapshotResponse"_\n\x0cCloneRequest\x12\x1f\n\x0bsnapshot_id\x18\x01 \x01(\tR\nsnapshotId\x12.\n\x04spec\x18\x02 \x01(\x0b2\x1a.kild.volume.v1.VolumeSpecR\x04spec"?\n\rCloneResponse\x12.\n\x06volume\x18\x01 \x01(\x0b2\x16.kild.volume.v1.VolumeR\x06volume"a\n\x0eRestoreRequest\x12\x1f\n\x0bsnapshot_id\x18\x01 \x01(\tR\nsnapshotId\x12.\n\x04spec\x18\x02 \x01(\x0b2\x1a.kild.volume.v1.VolumeSpecR\x04spec"A\n\x0fRestoreResponse\x12.\n\x06volume\x18\x01 \x01(\x0b2\x16.kild.volume.v1.VolumeR\x06volume"\xee\x01\n\x05Group\x12\x19\n\x08group_id\x18\x01 \x01(\tR\x07groupId\x12\x1b\n\tmax_bytes\x18\x02 \x01(\x04R\x08maxBytes\x12\x1d\n\nused_bytes\x18\x03 \x01(\x04R\tusedBytes\x12\x1d\n\nvolume_ids\x18\x04 \x03(\tR\tvolumeIds\x12\x1a\n\x08enforced\x18\x05 \x01(\x08R\x08enforced\x12-\n\x12enforcement_detail\x18\x06 \x01(\tR\x11enforcementDetail\x12$\n\x0emeasured_at_ms\x18\x07 \x01(\x03R\x0cmeasuredAtMs"I\n\x0fPutGroupRequest\x12\x19\n\x08group_id\x18\x01 \x01(\tR\x07groupId\x12\x1b\n\tmax_bytes\x18\x02 \x01(\x04R\x08maxBytes"?\n\x10PutGroupResponse\x12+\n\x05group\x18\x01 \x01(\x0b2\x15.kild.volume.v1.GroupR\x05group",\n\x0fGetGroupRequest\x12\x19\n\x08group_id\x18\x01 \x01(\tR\x07groupId"?\n\x10GetGroupResponse\x12+\n\x05group\x18\x01 \x01(\x0b2\x15.kild.volume.v1.GroupR\x05group"/\n\x12DeleteGroupRequest\x12\x19\n\x08group_id\x18\x01 \x01(\tR\x07groupId"\x15\n\x13DeleteGroupResponse"n\n\x15SetVolumeGroupRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12\x19\n\x08group_id\x18\x02 \x01(\tR\x07groupId\x12\x1d\n\nsize_bytes\x18\x03 \x01(\x04R\tsizeBytes"H\n\x16SetVolumeGroupResponse\x12.\n\x06volume\x18\x01 \x01(\x0b2\x16.kild.volume.v1.VolumeR\x06volume"R\n\x0fSetOwnerRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12\x10\n\x03uid\x18\x02 \x01(\rR\x03uid\x12\x10\n\x03gid\x18\x03 \x01(\rR\x03gid"\x9a\x01\n\x10SetOwnerResponse\x12\x1d\n\nfiles_done\x18\x01 \x01(\x04R\tfilesDone\x12\x1f\n\x0bfiles_total\x18\x02 \x01(\x04R\nfilesTotal\x12\x18\n\x07changed\x18\x03 \x01(\x04R\x07changed\x12\x18\n\x07skipped\x18\x04 \x01(\x04R\x07skipped\x12\x12\n\x04done\x18\x05 \x01(\x08R\x04done"V\n\rExportRequest\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12(\n\x10changed_since_ms\x18\x02 \x01(\x03R\x0echangedSinceMs"M\n\x07TreeSum\x12\x16\n\x06digest\x18\x01 \x01(\tR\x06digest\x12\x14\n\x05files\x18\x02 \x01(\x04R\x05files\x12\x14\n\x05bytes\x18\x03 \x01(\x04R\x05bytes"s\n\x0eExportResponse\x12"\n\rstarted_at_ms\x18\x01 \x01(\x03R\x0bstartedAtMs\x12\x12\n\x04data\x18\x02 \x01(\x0cR\x04data\x12)\n\x03sum\x18\x03 \x01(\x0b2\x17.kild.volume.v1.TreeSumR\x03sum"S\n\x0bImportStart\x12.\n\x04spec\x18\x01 \x01(\x0b2\x1a.kild.volume.v1.VolumeSpecR\x04spec\x12\x14\n\x05fence\x18\x02 \x01(\x04R\x05fence"\x90\x01\n\rImportRequest\x123\n\x05start\x18\x01 \x01(\x0b2\x1b.kild.volume.v1.ImportStartH\x00R\x05start\x12\x14\n\x04data\x18\x02 \x01(\x0cH\x00R\x04data\x12-\n\x03end\x18\x03 \x01(\x0b2\x19.kild.volume.v1.ImportEndH\x00R\x03endB\x05\n\x03msg"R\n\tImportEnd\x12\x1a\n\x08complete\x18\x01 \x01(\x08R\x08complete\x12)\n\x03sum\x18\x02 \x01(\x0b2\x17.kild.volume.v1.TreeSumR\x03sum";\n\x0eImportResponse\x12)\n\x03sum\x18\x01 \x01(\x0b2\x17.kild.volume.v1.TreeSumR\x03sum2\xbb\x0f\n\rVolumeService\x12b\n\x0fGetCapabilities\x12&.kild.volume.v1.GetCapabilitiesRequest\x1a\'.kild.volume.v1.GetCapabilitiesResponse\x12M\n\x08Validate\x12\x1f.kild.volume.v1.ValidateRequest\x1a .kild.volume.v1.ValidateResponse\x12G\n\x06Create\x12\x1d.kild.volume.v1.CreateRequest\x1a\x1e.kild.volume.v1.CreateResponse\x12>\n\x03Get\x12\x1a.kild.volume.v1.GetRequest\x1a\x1b.kild.volume.v1.GetResponse\x12A\n\x04List\x12\x1b.kild.volume.v1.ListRequest\x1a\x1c.kild.volume.v1.ListResponse\x12G\n\x06Resize\x12\x1d.kild.volume.v1.ResizeRequest\x1a\x1e.kild.volume.v1.ResizeResponse\x12G\n\x06Delete\x12\x1d.kild.volume.v1.DeleteRequest\x1a\x1e.kild.volume.v1.DeleteResponse\x12G\n\x06Attach\x12\x1d.kild.volume.v1.AttachRequest\x1a\x1e.kild.volume.v1.AttachResponse\x12G\n\x06Detach\x12\x1d.kild.volume.v1.DetachRequest\x1a\x1e.kild.volume.v1.DetachResponse\x12D\n\x05Usage\x12\x1c.kild.volume.v1.UsageRequest\x1a\x1d.kild.volume.v1.UsageResponse\x12M\n\x08Snapshot\x12\x1f.kild.volume.v1.SnapshotRequest\x1a .kild.volume.v1.SnapshotResponse\x12D\n\x05Clone\x12\x1c.kild.volume.v1.CloneRequest\x1a\x1d.kild.volume.v1.CloneResponse\x12J\n\x07Restore\x12\x1e.kild.volume.v1.RestoreRequest\x1a\x1f.kild.volume.v1.RestoreResponse\x12\\\n\rListSnapshots\x12$.kild.volume.v1.ListSnapshotsRequest\x1a%.kild.volume.v1.ListSnapshotsResponse\x12_\n\x0eDeleteSnapshot\x12%.kild.volume.v1.DeleteSnapshotRequest\x1a&.kild.volume.v1.DeleteSnapshotResponse\x12M\n\x08PutGroup\x12\x1f.kild.volume.v1.PutGroupRequest\x1a .kild.volume.v1.PutGroupResponse\x12M\n\x08GetGroup\x12\x1f.kild.volume.v1.GetGroupRequest\x1a .kild.volume.v1.GetGroupResponse\x12V\n\x0bDeleteGroup\x12".kild.volume.v1.DeleteGroupRequest\x1a#.kild.volume.v1.DeleteGroupResponse\x12_\n\x0eSetVolumeGroup\x12%.kild.volume.v1.SetVolumeGroupRequest\x1a&.kild.volume.v1.SetVolumeGroupResponse\x12B\n\x05Files\x12\x1b.kild.files.v1.FilesRequest\x1a\x1c.kild.files.v1.FilesResponse\x12M\n\x08ReadFile\x12\x1e.kild.files.v1.ReadFileRequest\x1a\x1f.kild.files.v1.ReadFileResponse0\x01\x12P\n\tWriteFile\x12\x1f.kild.files.v1.WriteFileRequest\x1a .kild.files.v1.WriteFileResponse(\x01\x12O\n\x08SetOwner\x12\x1f.kild.volume.v1.SetOwnerRequest\x1a .kild.volume.v1.SetOwnerResponse0\x01\x12I\n\x06Export\x12\x1d.kild.volume.v1.ExportRequest\x1a\x1e.kild.volume.v1.ExportResponse0\x01\x12I\n\x06Import\x12\x1d.kild.volume.v1.ImportRequest\x1a\x1e.kild.volume.v1.ImportResponse(\x01B7Z5github.com/lu2000luk/kild/gen/kild/volume/v1;volumev1b\x06proto3',
     [
         component_pb.desc(),
         files_pb.desc(),
@@ -1727,6 +2060,13 @@ _DESC = file_desc(
         "SetVolumeGroupResponse": SetVolumeGroupResponse,
         "SetOwnerRequest": SetOwnerRequest,
         "SetOwnerResponse": SetOwnerResponse,
+        "ExportRequest": ExportRequest,
+        "TreeSum": TreeSum,
+        "ExportResponse": ExportResponse,
+        "ImportStart": ImportStart,
+        "ImportRequest": ImportRequest,
+        "ImportEnd": ImportEnd,
+        "ImportResponse": ImportResponse,
     },
 )
 

@@ -21,7 +21,7 @@ import (
 // v/dir's. Volumes made by Clone and Restore are ordinary v/dir volumes.
 // shortcut: the cow driver and v/dir lock separately, so a snapshot racing a
 // Delete of the same volume can copy a half-removed tree; fine for a fake.
-func withSnapshots(inner sdk.Factory) sdk.Factory {
+func withSnapshots(inner sdk.Factory, f *faults) sdk.Factory {
 	return func(env *sdk.Env) (*sdk.Plugin, error) {
 		p, err := inner(env)
 		if err != nil {
@@ -34,6 +34,9 @@ func withSnapshots(inner sdk.Factory) sdk.Factory {
 		p.Info.Description = "Volumes kept in the component's state directory, with snapshots as full copies. For dev mode, UI work and tests."
 		p.Configure = func(ctx context.Context, raw json.RawMessage) error {
 			if err := configure(ctx, raw); err != nil {
+				return err
+			}
+			if err := f.configure(raw); err != nil {
 				return err
 			}
 			return snaps.Configure(ctx, raw) // same root rules as v/dir: root, else StateDir/volumes

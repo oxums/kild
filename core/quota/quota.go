@@ -206,6 +206,9 @@ type resConfig struct {
 		CPULimit    float64 `json:"cpuLimit"`
 		MemoryLimit float64 `json:"memoryLimit"`
 		SizeBytes   float64 `json:"sizeBytes"`
+		Placement   struct {
+			Regions map[string]float64 `json:"regions"` // counts instead of replicas (D356)
+		} `json:"placement"`
 	} `json:"config"`
 }
 
@@ -226,7 +229,13 @@ func (c *Checker) ResourceUsage(s Scope, doc *domain.Document, r *domain.Resourc
 	u := Usage{}
 	switch {
 	case runs(r.Kind):
-		n := max(1, rc.Config.Replicas)
+		n := 0.0
+		for _, k := range rc.Config.Placement.Regions {
+			n += max(0, k)
+		}
+		if n == 0 {
+			n = max(1, rc.Config.Replicas)
+		}
 		cpu, mem := rc.Config.CPULimit, rc.Config.MemoryLimit
 		chain := prjChain(s)
 		if cpu <= 0 {

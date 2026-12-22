@@ -112,6 +112,9 @@ func (d *Driver) Snapshot(ctx context.Context, req *connect.Request[volumev1.Sna
 	if err != nil {
 		return nil, err
 	}
+	if m.Arriving { // half a copy would look like a backup
+		return nil, m.ClosedErr()
+	}
 	old, err := readRecord(root, sid)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)

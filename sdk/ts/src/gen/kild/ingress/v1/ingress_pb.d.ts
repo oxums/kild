@@ -161,6 +161,20 @@ export declare type Capabilities = Message<"kild.ingress.v1.Capabilities"> & {
    * @generated from field: bool l4_tls_terminate = 21;
    */
   l4TlsTerminate: boolean;
+
+  /**
+   * Honours HttpRoute.failover (D356).
+   *
+   * @generated from field: bool failover = 24;
+   */
+  failover: boolean;
+
+  /**
+   * ExportCertificates works
+   *
+   * @generated from field: bool export_certificates = 25;
+   */
+  exportCertificates: boolean;
 };
 
 /**
@@ -310,6 +324,16 @@ export declare type TlsPolicy = Message<"kild.ingress.v1.TlsPolicy"> & {
    * @generated from field: uint32 dns_propagation_timeout_ms = 9;
    */
   dnsPropagationTimeoutMs: number;
+
+  /**
+   * More than one machine answers for these hosts (D356), so a challenge may
+   * reach a router that did not ask for the certificate. Those pass HTTP
+   * challenges on (RouteSnapshot.challenge_upstream), which cannot be done for
+   * TLS-ALPN: do not use it.
+   *
+   * @generated from field: bool no_tls_alpn = 10;
+   */
+  noTlsAlpn: boolean;
 };
 
 /**
@@ -661,6 +685,14 @@ export declare type HttpRoute = Message<"kild.ingress.v1.HttpRoute"> & {
    * @generated from field: bool core_stream = 31;
    */
   coreStream: boolean;
+
+  /**
+   * Set when the endpoints are on more than one machine (D356): one of them may
+   * vanish without a word, long before the core knows.
+   *
+   * @generated from field: kild.ingress.v1.Failover failover = 34;
+   */
+  failover?: Failover | undefined;
 };
 
 /**
@@ -668,6 +700,49 @@ export declare type HttpRoute = Message<"kild.ingress.v1.HttpRoute"> & {
  * Use `create(HttpRouteSchema)` to create a new message.
  */
 export declare const HttpRouteSchema: GenMessage<HttpRoute>;
+
+/**
+ * Failover is what a router does about an endpoint whose machine is gone: a
+ * connection that is not answered in time counts as failed, the endpoint gets
+ * no requests for a while, and a request that never reached it, or that may be
+ * repeated (GET, HEAD, OPTIONS), goes to another.
+ *
+ * @generated from message kild.ingress.v1.Failover
+ */
+export declare type Failover = Message<"kild.ingress.v1.Failover"> & {
+  /**
+   * @generated from field: uint32 dial_timeout_ms = 1;
+   */
+  dialTimeoutMs: number;
+
+  /**
+   * Data the endpoint did not acknowledge for this long ends the connection
+   * (TCP_USER_TIMEOUT), so one that was open when the machine died fails too.
+   *
+   * @generated from field: uint32 unacked_timeout_ms = 2;
+   */
+  unackedTimeoutMs: number;
+
+  /**
+   * how long a failed endpoint is left out
+   *
+   * @generated from field: uint32 down_ms = 3;
+   */
+  downMs: number;
+
+  /**
+   * how long one request may look for an endpoint that answers
+   *
+   * @generated from field: uint32 try_ms = 4;
+   */
+  tryMs: number;
+};
+
+/**
+ * Describes the message kild.ingress.v1.Failover.
+ * Use `create(FailoverSchema)` to create a new message.
+ */
+export declare const FailoverSchema: GenMessage<Failover>;
 
 /**
  * Split is a traffic split between deployments (blue-green and canary
@@ -882,6 +957,32 @@ export declare type RouteSnapshot = Message<"kild.ingress.v1.RouteSnapshot"> & {
    * @generated from field: string exposure_token = 4;
    */
   exposureToken: string;
+
+  /**
+   * On a machine whose certificates come from the core (D356): the router that
+   * gets them, "203.0.113.7:80". Requests for /.well-known/acme-challenge/ of
+   * the routes' hosts go there. Empty: this router asks for its own.
+   *
+   * @generated from field: string challenge_upstream = 5;
+   */
+  challengeUpstream: string;
+
+  /**
+   * Certificates for hosts of these routes whose policy is TLS_MODE_PROVIDED
+   * without one of its own (D356). A host none of them covers yet has no HTTPS
+   * until the next snapshot brings it; plain HTTP is still redirected.
+   *
+   * @generated from field: repeated kild.ingress.v1.HostCertificate certificates = 6;
+   */
+  certificates: HostCertificate[];
+
+  /**
+   * The core could not read all certificates (its own router is down, or still
+   * starts): the router also keeps those it has for hosts of these routes.
+   *
+   * @generated from field: bool keep_certificates = 7;
+   */
+  keepCertificates: boolean;
 };
 
 /**
@@ -889,6 +990,77 @@ export declare type RouteSnapshot = Message<"kild.ingress.v1.RouteSnapshot"> & {
  * Use `create(RouteSnapshotSchema)` to create a new message.
  */
 export declare const RouteSnapshotSchema: GenMessage<RouteSnapshot>;
+
+/**
+ * @generated from message kild.ingress.v1.HostCertificate
+ */
+export declare type HostCertificate = Message<"kild.ingress.v1.HostCertificate"> & {
+  /**
+   * the names it is for, wildcards included
+   *
+   * @generated from field: repeated string hosts = 1;
+   */
+  hosts: string[];
+
+  /**
+   * full chain, leaf first
+   *
+   * @generated from field: string certificate_pem = 2;
+   */
+  certificatePem: string;
+
+  /**
+   * never logged; in memory or in 0600 files only
+   *
+   * @generated from field: string private_key_pem = 3;
+   */
+  privateKeyPem: string;
+
+  /**
+   * @generated from field: int64 not_after_ms = 4;
+   */
+  notAfterMs: bigint;
+};
+
+/**
+ * Describes the message kild.ingress.v1.HostCertificate.
+ * Use `create(HostCertificateSchema)` to create a new message.
+ */
+export declare const HostCertificateSchema: GenMessage<HostCertificate>;
+
+/**
+ * @generated from message kild.ingress.v1.ExportCertificatesRequest
+ */
+export declare type ExportCertificatesRequest = Message<"kild.ingress.v1.ExportCertificatesRequest"> & {
+  /**
+   * @generated from field: repeated string hosts = 1;
+   */
+  hosts: string[];
+};
+
+/**
+ * Describes the message kild.ingress.v1.ExportCertificatesRequest.
+ * Use `create(ExportCertificatesRequestSchema)` to create a new message.
+ */
+export declare const ExportCertificatesRequestSchema: GenMessage<ExportCertificatesRequest>;
+
+/**
+ * @generated from message kild.ingress.v1.ExportCertificatesResponse
+ */
+export declare type ExportCertificatesResponse = Message<"kild.ingress.v1.ExportCertificatesResponse"> & {
+  /**
+   * each once, however many hosts it covers
+   *
+   * @generated from field: repeated kild.ingress.v1.HostCertificate certificates = 1;
+   */
+  certificates: HostCertificate[];
+};
+
+/**
+ * Describes the message kild.ingress.v1.ExportCertificatesResponse.
+ * Use `create(ExportCertificatesResponseSchema)` to create a new message.
+ */
+export declare const ExportCertificatesResponseSchema: GenMessage<ExportCertificatesResponse>;
 
 /**
  * @generated from message kild.ingress.v1.RouteStatus
@@ -1793,6 +1965,20 @@ export declare const IngressService: GenService<{
     methodKind: "server_streaming";
     input: typeof AccessLogsRequestSchema;
     output: typeof AccessLogsResponseSchema;
+  },
+  /**
+   * The certificates this router has for these hosts, with their private keys,
+   * for the routers of the same Kild on other machines (D356). The core asks
+   * only the router on its own machine, over the component socket, and nothing
+   * of the answer is ever logged. Hosts it has none for are left out.
+   * Optional (capabilities.export_certificates); Unimplemented otherwise.
+   *
+   * @generated from rpc kild.ingress.v1.IngressService.ExportCertificates
+   */
+  exportCertificates: {
+    methodKind: "unary";
+    input: typeof ExportCertificatesRequestSchema;
+    output: typeof ExportCertificatesResponseSchema;
   },
 }>;
 

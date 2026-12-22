@@ -73,6 +73,13 @@ func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapsh
 		return nil, nil
 	}
 	started := time.Now()
+	defer func() {
+		if ctx.Err() == nil { // else the next server takes the run over where it is
+			if err := e.forgetPlaces(ctx, d.ID, func(wid string) bool { return wid != t.ID }); err != nil {
+				e.log.Warn("forgetting where a run was", "workload", t.ID, "err", err)
+			}
+		}
+	}()
 	w, err := find()
 	if err != nil && !unavailable(err) {
 		return taskResult{}, err
@@ -81,6 +88,9 @@ func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapsh
 		env, err := e.openEnv(ctx, d, snap.Env, snap.SecretEnv)
 		if err != nil {
 			return taskResult{}, fmt.Errorf("%w: %v", errTaskSetup, err)
+		}
+		if err := e.placeTask(ctx, d, snap, &t); err != nil { // any machine that fits, or its volumes' (place.go)
+			return taskResult{}, err
 		}
 		net, attID, err := e.attach(ctx, d, snap, t.ID, -1)
 		if err != nil {
@@ -93,6 +103,7 @@ func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapsh
 		spec.WorkloadId = t.ID
 		spec.Labels[LabelCron], spec.Labels[LabelTask] = "1", t.Kind
 		spec.Health, spec.Ports = nil, nil
+		e.regionEnv(t.ID, spec.Env)
 		if t.Command != "" {
 			p := shellProcess(t.Command)
 			p.User = spec.GetProcess().GetUser() // keep runAsUser
@@ -143,6 +154,9 @@ func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapsh
 				return taskResult{Failed: true, Message: "the backend lost the run", Took: time.Since(started)}, nil
 			}
 			w = got
+			if Silent(w) && e.lostFor(w) {
+				return taskResult{Failed: true, Message: "its node went away while it ran (" + w.Message + "). Its result is not known", Took: time.Since(started)}, nil
+			}
 		}
 	}
 	out := taskResult{ExitCode: w.ExitCode, Failed: w.State == containerv1.WorkloadState_WORKLOAD_STATE_FAILED, Message: w.Message,

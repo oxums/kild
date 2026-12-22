@@ -152,6 +152,19 @@ Add more machines to this Kild and run sandboxes, coding tasks and dev boxes on 
 | Scopes | instance, project |
 | Environment | `KILD_FLAGS_NODES` |
 
+### `flags.placement`
+
+**Services on several nodes** · _visible to the dashboard_
+
+Run services, databases and cron jobs on every node, not only on the server's own machine.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, project |
+| Environment | `KILD_FLAGS_PLACEMENT` |
+
 ### `flags.queries`
 
 **Saved queries and log-based metrics** · _visible to the dashboard_

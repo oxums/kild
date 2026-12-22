@@ -387,6 +387,12 @@ func (e *Engine) wake(ctx context.Context, depID string) error {
 		return err
 	}
 	n := specOf(snap.Resource).Config.replicas()
+	if held, err := e.place(ctx, d, &snap, n); err != nil || held != "" { // on any machine that has room now, not where it slept
+		if held != "" {
+			err = errors.New(held)
+		}
+		return err
+	}
 	if msg, err := e.startReplicas(ctx, c, d, &snap, n); err != nil || msg != "" {
 		if msg != "" {
 			_, _ = e.fail(ctx, d, domain.DeployCrashed, "Could not wake up: "+msg)

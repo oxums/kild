@@ -4150,7 +4150,7 @@ export type ConnectTunnel = {
      */
     address: string;
     /**
-     * What the tunnel routes: the environment's network and the node's tunnel address. Nothing else.
+     * What the tunnel routes: the environment's networks, on every node it runs on now, and the server's tunnel address. Nothing else.
      */
     allowedIps: Array<string> | null;
     /**
@@ -4946,6 +4946,73 @@ export type DeployKey = {
      * Add it as a read-only deploy key on the repository's host.
      */
     publicKey: string;
+};
+
+export type DeployMove = {
+    by?: string;
+    cancelled?: boolean;
+    /**
+     * The source takes no more writes.
+     */
+    closed?: boolean;
+    data: 'copy' | 'there' | 'empty';
+    /**
+     * What was stopped on the source and starts on the target.
+     */
+    deploymentId?: string;
+    environmentId: string;
+    /**
+     * Why it was undone, or what the last try said.
+     */
+    error?: string;
+    finishedAt?: string;
+    from: string;
+    fromName: string;
+    /**
+     * The sums differed once, so everything was compared again.
+     */
+    full?: boolean;
+    id: string;
+    /**
+     * What happens now, or how it ended.
+     */
+    message: string;
+    /**
+     * A person made sure that the source is switched off.
+     */
+    off?: boolean;
+    projectId: string;
+    /**
+     * Counts every change, so two servers never write over each other's.
+     */
+    rev?: number;
+    service?: string;
+    serviceId?: string;
+    /**
+     * When it ran on the target: the downtime ends here.
+     */
+    servingAt?: string;
+    /**
+     * Every machine reaches the volume's storage, or may, so nothing is copied and no old copy is left.
+     */
+    shared?: boolean;
+    startedAt: string;
+    state: 'copying' | 'stopping' | 'finishing' | 'switching' | 'starting' | 'opening' | 'undoing' | 'done' | 'failed';
+    /**
+     * When the service stopped: the downtime starts here.
+     */
+    stoppedAt?: string;
+    to: string;
+    toName: string;
+    tries: number;
+    /**
+     * The volume it was asked for.
+     */
+    volumeId: string;
+    /**
+     * All volumes of the service: they move together.
+     */
+    volumes: Array<MoveVolume>;
 };
 
 export type DeployTemplateInput = {
@@ -6051,6 +6118,18 @@ export type Environment = {
     protected: boolean;
     protection?: Protection;
     updatedAt: string;
+};
+
+export type EnvironmentPlacement = {
+    /**
+     * There is more than one machine. False: the lists are empty, and everything is on the server's own.
+     */
+    on: boolean;
+    services: Array<ServicePlacement>;
+    /**
+     * Every volume of the environment that was made.
+     */
+    volumes: Array<VolumePlace>;
 };
 
 export type EnvironmentView = {
@@ -9665,7 +9744,7 @@ export type Item = {
     deploymentId?: string;
     environmentId?: string;
     /**
-     * What happened: changes.applied, deploy.started, deploy.succeeded, deploy.failed, deploy.crashed, deploy.cancelled, deploy.restarted, deploy.removed, deploy.paused, deploy.resumed, cron.ran.
+     * What happened: changes.applied, deploy.started, deploy.succeeded, deploy.failed, deploy.crashed, deploy.cancelled, deploy.restarted, deploy.removed, deploy.paused, deploy.resumed, deploy.moved, cron.ran.
      */
     kind: string;
     /**
@@ -9864,6 +9943,14 @@ export type Keep = {
      * kild: Kild chose it. yours: it was set in the database and is kept.
      */
     source: 'kild' | 'yours';
+};
+
+export type Kept = {
+    at: string;
+    fence: number;
+    node: string;
+    open?: boolean;
+    until: string;
 };
 
 export type KeyInBody = {
@@ -10579,6 +10666,20 @@ export type LogsOutBody = {
     next?: string;
 };
 
+export type Look = {
+    name: string;
+    node: string;
+    /**
+     * It could have run it.
+     */
+    ok: boolean;
+    /**
+     * Why it was picked, or was not.
+     */
+    reason: string;
+    region?: string;
+};
+
 export type LoopEvent = {
     at: string;
     /**
@@ -11195,6 +11296,72 @@ export type Move = {
     to?: string;
 };
 
+export type MoveInBody = {
+    /**
+     * With data=backup. Empty: the newest.
+     */
+    backupId?: string;
+    /**
+     * copy (default): its files as they are; refused while that machine has a copy that only a person deletes. there: a copy that machine has from an earlier move, or because it came back. backup: the newest backup, or backupId. empty: nothing.
+     */
+    data?: 'copy' | 'there' | 'empty' | 'backup' | '';
+    /**
+     * You made sure that the machine that does not answer is switched off. Asked for only when its volumes are on shared storage, which it could still be writing to.
+     */
+    sourceIsOff?: boolean;
+    /**
+     * A node by name or id; server for the server's own machine. Empty: the best one.
+     */
+    to?: string;
+};
+
+export type MoveOutBody = {
+    move?: DeployMove;
+    /**
+     * With data=backup: the restore that makes the volume there. Swap it when it is ready.
+     */
+    restore?: Restore;
+};
+
+export type MoveTarget = {
+    fits: boolean;
+    /**
+     * A copy an earlier move left there.
+     */
+    kept?: Kept;
+    name: string;
+    node: string;
+    /**
+     * Why it cannot take it.
+     */
+    why?: string;
+};
+
+export type MoveVolume = {
+    /**
+     * Used on the source when the move was planned.
+     */
+    bytes: number;
+    /**
+     * 0 until it is copied.
+     */
+    files: number;
+    id: string;
+    name: string;
+    /**
+     * Bytes sent so far.
+     */
+    sent: number;
+    /**
+     * When the first copy started, by the source's clock (ms).
+     */
+    since?: number;
+    /**
+     * The target had no copy worth keeping, so what it has now is this move's.
+     */
+    wrote?: boolean;
+};
+
 export type MsgInBody = {
     text: string;
 };
@@ -11300,6 +11467,18 @@ export type Node = {
     name: string;
     needsUpdate: boolean;
     os?: string;
+    /**
+     * It accepts public traffic: a router runs on it, and the domains' DNS records can point to it.
+     */
+    public: boolean;
+    /**
+     * Where visitors reach it, when that is not where its connection comes from.
+     */
+    publicAddresses?: Array<string> | null;
+    /**
+     * Which region it counts for when a service picks regions.
+     */
+    region?: string;
     /**
      * The server's own machine: always there, never joined.
      */
@@ -11439,7 +11618,22 @@ export type NodeRemoveOutBody = {
 };
 
 export type NodeRenameInBody = {
-    name: string;
+    /**
+     * Empty: as it is.
+     */
+    name?: string;
+    /**
+     * It serves public traffic: a router runs there with the certificates of the names it serves, and its address is published. Only for machines you trust with those.
+     */
+    public?: boolean;
+    /**
+     * Where visitors reach it. Empty: the address its connection comes from.
+     */
+    publicAddresses?: Array<string>;
+    /**
+     * Which region it counts for, like eu-west: services can ask for replicas per region. Empty text: none.
+     */
+    region?: string;
 };
 
 export type NodeTokenInBody = {
@@ -11718,8 +11912,9 @@ export type Option = {
      * Why it takes none.
      */
     reason?: string;
+    region?: string;
     /**
-     * It takes new sandboxes now.
+     * It takes new work now.
      */
     usable: boolean;
 };
@@ -12159,6 +12354,31 @@ export type PitrTimeline = {
     marks: Array<PitrMark>;
     now: string;
     windows: Array<Window>;
+};
+
+export type PlacementOptions = {
+    /**
+     * The server's own machine first.
+     */
+    nodes: Array<Option>;
+    /**
+     * There is more than one machine. False: everything runs on the server's own, and there is nothing to choose.
+     */
+    on: boolean;
+    /**
+     * Regions a machine is in.
+     */
+    regions: Array<PlacementRegion>;
+    strategy: 'spread' | 'pack';
+};
+
+export type PlacementRegion = {
+    name: string;
+    nodes: number;
+    /**
+     * Machines there that take new work now.
+     */
+    usable: number;
 };
 
 export type Plan = {
@@ -14377,6 +14597,44 @@ export type Replica = {
      */
     index: number;
     startedMs?: number;
+};
+
+export type ReplicaPlace = {
+    at?: string;
+    /**
+     * Since when its machine does not answer.
+     */
+    goneSince?: string;
+    /**
+     * Every machine that was looked at, and why it was not taken.
+     */
+    looked: Array<Look>;
+    /**
+     * The name of the machine it was on before.
+     */
+    movedFrom?: string;
+    /**
+     * server: the server's own machine. Empty: it waits for one.
+     */
+    node?: string;
+    nodeName?: string;
+    /**
+     * Why it is there, or why it waits.
+     */
+    reason: string;
+    region?: string;
+    /**
+     * When it starts on another machine if its own stays away (placement.lost_after).
+     */
+    replacedAt?: string;
+    /**
+     * From 0.
+     */
+    replica: number;
+    /**
+     * unreachable: its machine does not answer, so nobody knows how it is.
+     */
+    state: 'placed' | 'waiting' | 'unreachable';
 };
 
 export type ReplicasView = {
@@ -16723,6 +16981,13 @@ export type ServeStatus = {
     running: boolean;
     since: string;
     version?: string;
+};
+
+export type ServicePlacement = {
+    deploymentId: string;
+    replicas: Array<ReplicaPlace>;
+    resourceId: string;
+    volumes: Array<VolumePlace>;
 };
 
 export type ServiceUsage = {
@@ -20318,6 +20583,19 @@ export type VolumeAttachment = {
     volume: string;
 };
 
+export type VolumeCopy = {
+    /**
+     * How old its data is.
+     */
+    at: string;
+    node: string;
+    nodeName: string;
+    /**
+     * Deleted then. Missing: only when someone deletes it.
+     */
+    until?: string;
+};
+
 export type VolumeGroup = {
     maxBytes: number;
     name: string;
@@ -20380,6 +20658,60 @@ export type VolumeMount = {
     volume: string;
 };
 
+export type VolumeMovePlan = {
+    /**
+     * The newest backup it could start from instead.
+     */
+    backup?: VolumeRestorable;
+    bytes: number;
+    /**
+     * Why its data cannot be copied to another machine at all; a backup can still be restored there.
+     */
+    cannotCopy?: string;
+    /**
+     * About how long the copy takes while the service runs.
+     */
+    copySeconds: number;
+    /**
+     * About how long the service is stopped.
+     */
+    downSeconds: number;
+    from: string;
+    fromName: string;
+    /**
+     * How long the old copy is kept.
+     */
+    keepSeconds: number;
+    /**
+     * The machine it is on does not answer: its data cannot be copied.
+     */
+    lost: boolean;
+    /**
+     * The move on its way.
+     */
+    move?: DeployMove;
+    /**
+     * The service runs, so it has a downtime.
+     */
+    running: boolean;
+    service?: string;
+    serviceId?: string;
+    /**
+     * Every machine reaches the volume's storage, so nothing is copied. A machine that does not answer may still write to it.
+     */
+    shared?: boolean;
+    /**
+     * Since when it does not answer.
+     */
+    since?: string;
+    targets: Array<MoveTarget>;
+    volumeId: string;
+    /**
+     * Everything that moves together: a service's volumes are always on one machine.
+     */
+    volumes: Array<MoveVolume>;
+};
+
 export type VolumeOwnerView = {
     /**
      * uid:gid, as the service sees them. Empty: Kild doesn't know; ask the user.
@@ -20402,6 +20734,38 @@ export type VolumeOwnerView = {
      * The volume driver can change owners (capability set_owner).
      */
     supported: boolean;
+};
+
+export type VolumePlace = {
+    /**
+     * The newest backup, when its machine does not answer.
+     */
+    backup?: VolumeRestorable;
+    id: string;
+    /**
+     * Copies earlier moves left behind.
+     */
+    kept: Array<VolumeCopy>;
+    /**
+     * The move on its way.
+     */
+    move?: DeployMove;
+    name: string;
+    node: string;
+    nodeName: string;
+    /**
+     * Since when its machine does not answer.
+     */
+    since?: string;
+    state: 'ready' | 'moving' | 'unreachable';
+};
+
+export type VolumeRestorable = {
+    /**
+     * How old the data is.
+     */
+    at: string;
+    id: string;
 };
 
 export type VolumeView = {
@@ -20848,6 +21212,10 @@ export type WithSecret = {
 };
 
 export type Work = {
+    /**
+     * Where a service or a volume is.
+     */
+    environmentId?: string;
     id: string;
     /**
      * Someone or something is using it now, so draining waits for it.
@@ -26725,6 +27093,36 @@ export type BreakGlassResponses = {
 
 export type BreakGlassResponse = BreakGlassResponses[keyof BreakGlassResponses];
 
+export type GetDeploymentPlacementData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/deployments/{id}/placement';
+};
+
+export type GetDeploymentPlacementErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetDeploymentPlacementError = GetDeploymentPlacementErrors[keyof GetDeploymentPlacementErrors];
+
+export type GetDeploymentPlacementResponses = {
+    /**
+     * OK
+     */
+    200: ServicePlacement;
+};
+
+export type GetDeploymentPlacementResponse = GetDeploymentPlacementResponses[keyof GetDeploymentPlacementResponses];
+
 export type RollbackDeploymentData = {
     body?: never;
     path: {
@@ -28319,6 +28717,73 @@ export type RestoreBucketResponses = {
 
 export type RestoreBucketResponse = RestoreBucketResponses[keyof RestoreBucketResponses];
 
+export type GetEnvironmentPlacementData = {
+    body?: never;
+    path: {
+        env: string;
+    };
+    query?: never;
+    url: '/v1/environments/{env}/placement';
+};
+
+export type GetEnvironmentPlacementErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetEnvironmentPlacementError = GetEnvironmentPlacementErrors[keyof GetEnvironmentPlacementErrors];
+
+export type GetEnvironmentPlacementResponses = {
+    /**
+     * OK
+     */
+    200: EnvironmentPlacement;
+};
+
+export type GetEnvironmentPlacementResponse = GetEnvironmentPlacementResponses[keyof GetEnvironmentPlacementResponses];
+
+export type DeleteVolumeCopyData = {
+    body?: never;
+    path: {
+        env: string;
+        /**
+         * The volume resource's id.
+         */
+        id: string;
+        /**
+         * The machine with the old copy, by name or id.
+         */
+        node: string;
+    };
+    query?: {
+        /**
+         * Required: the copy cannot be brought back. It may be newer than the volume: one left on a machine that was lost has no date it is deleted at.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/environments/{env}/volumes/{id}/copies/{node}';
+};
+
+export type DeleteVolumeCopyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteVolumeCopyError = DeleteVolumeCopyErrors[keyof DeleteVolumeCopyErrors];
+
+export type DeleteVolumeCopyResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteVolumeCopyResponse = DeleteVolumeCopyResponses[keyof DeleteVolumeCopyResponses];
+
 export type FixVolumePermissionsData = {
     body: FixInBody;
     path: {
@@ -28346,6 +28811,104 @@ export type FixVolumePermissionsResponses = {
 };
 
 export type FixVolumePermissionsResponse = FixVolumePermissionsResponses[keyof FixVolumePermissionsResponses];
+
+export type CancelVolumeMoveData = {
+    body?: never;
+    path: {
+        env: string;
+        /**
+         * The volume resource's id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{env}/volumes/{id}/move';
+};
+
+export type CancelVolumeMoveErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CancelVolumeMoveError = CancelVolumeMoveErrors[keyof CancelVolumeMoveErrors];
+
+export type CancelVolumeMoveResponses = {
+    /**
+     * OK
+     */
+    200: DeployMove;
+};
+
+export type CancelVolumeMoveResponse = CancelVolumeMoveResponses[keyof CancelVolumeMoveResponses];
+
+export type PlanVolumeMoveData = {
+    body?: never;
+    path: {
+        env: string;
+        /**
+         * The volume resource's id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{env}/volumes/{id}/move';
+};
+
+export type PlanVolumeMoveErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PlanVolumeMoveError = PlanVolumeMoveErrors[keyof PlanVolumeMoveErrors];
+
+export type PlanVolumeMoveResponses = {
+    /**
+     * OK
+     */
+    200: VolumeMovePlan;
+};
+
+export type PlanVolumeMoveResponse = PlanVolumeMoveResponses[keyof PlanVolumeMoveResponses];
+
+export type MoveVolumeData = {
+    body: MoveInBody;
+    path: {
+        env: string;
+        /**
+         * The volume resource's id.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * true: the service is stopped for the end of the move. With data=empty: the volume's name, because it starts without its data.
+         */
+        confirm?: string;
+    };
+    url: '/v1/environments/{env}/volumes/{id}/move';
+};
+
+export type MoveVolumeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type MoveVolumeError = MoveVolumeErrors[keyof MoveVolumeErrors];
+
+export type MoveVolumeResponses = {
+    /**
+     * Accepted
+     */
+    202: MoveOutBody;
+};
+
+export type MoveVolumeResponse = MoveVolumeResponses[keyof MoveVolumeResponses];
 
 export type VolumeOwnerData = {
     body?: never;
@@ -34523,7 +35086,7 @@ export type RemoveNodeData = {
          */
         confirm?: string;
         /**
-         * What happens to what is on it. delete: all of it is deleted first, which needs the node connected. leave: nothing there is stopped, and its sandboxes are marked lost; also for a connected node that is broken or no longer trusted. Empty: delete while it is connected, leave once it is unreachable.
+         * What happens to what is on it. delete: sandboxes and dev boxes are deleted and services start on other nodes first, which needs the node connected; refused while a volume of a service is there. leave: nothing there is stopped, its sandboxes are marked lost and its services start elsewhere at once, except those with a volume; also for a connected node that is broken or no longer trusted. Empty: delete while it is connected, leave once it is unreachable.
          */
         work?: 'delete' | 'leave';
     };
@@ -34578,7 +35141,7 @@ export type GetNodeResponses = {
 
 export type GetNodeResponse = GetNodeResponses[keyof GetNodeResponses];
 
-export type RenameNodeData = {
+export type UpdateNodeSettingsData = {
     body: NodeRenameInBody;
     path: {
         /**
@@ -34590,23 +35153,23 @@ export type RenameNodeData = {
     url: '/v1/nodes/{id}';
 };
 
-export type RenameNodeErrors = {
+export type UpdateNodeSettingsErrors = {
     /**
      * Error
      */
     default: Problem;
 };
 
-export type RenameNodeError = RenameNodeErrors[keyof RenameNodeErrors];
+export type UpdateNodeSettingsError = UpdateNodeSettingsErrors[keyof UpdateNodeSettingsErrors];
 
-export type RenameNodeResponses = {
+export type UpdateNodeSettingsResponses = {
     /**
      * OK
      */
     200: Node;
 };
 
-export type RenameNodeResponse = RenameNodeResponses[keyof RenameNodeResponses];
+export type UpdateNodeSettingsResponse = UpdateNodeSettingsResponses[keyof UpdateNodeSettingsResponses];
 
 export type CheckNodeData = {
     body?: never;
@@ -34678,7 +35241,7 @@ export type DrainNodeData = {
     };
     query?: {
         /**
-         * Do not wait for sandboxes in use: pause those too.
+         * Do not wait for sandboxes in use and services with a volume: pause those and move these with their data, which stops them for the end of the copy.
          */
         force?: boolean;
         /**
@@ -34947,6 +35510,31 @@ export type PingCronMonitorSignalResponses = {
 };
 
 export type PingCronMonitorSignalResponse = PingCronMonitorSignalResponses[keyof PingCronMonitorSignalResponses];
+
+export type GetPlacementOptionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/placement';
+};
+
+export type GetPlacementOptionsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetPlacementOptionsError = GetPlacementOptionsErrors[keyof GetPlacementOptionsErrors];
+
+export type GetPlacementOptionsResponses = {
+    /**
+     * OK
+     */
+    200: PlacementOptions;
+};
+
+export type GetPlacementOptionsResponse = GetPlacementOptionsResponses[keyof GetPlacementOptionsResponses];
 
 export type ProbeChecksData = {
     body?: never;

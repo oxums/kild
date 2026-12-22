@@ -47,6 +47,8 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"Backups", testBackups},
 		{"Queue", testQueue},
 		{"EgressUsage", testEgressUsage},
+		{"Placements", testPlacements},
+		{"VolumeLeases", testVolumeLeases},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

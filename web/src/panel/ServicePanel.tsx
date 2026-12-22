@@ -39,6 +39,8 @@ import { VariablesTab } from "./VariablesTab";
 import { FilesTab } from "./files/FilesTab";
 import { RouterTab } from "@/router/RouterTab";
 import { WafTab } from "@/router/WafTab";
+import { LostNode } from "@/nodes/LostNode";
+import { usePlaces } from "@/nodes/placement-queries";
 import { AccessTab } from "@/access/AccessTab";
 // The Shell tab (wterm + its WASM core) loads on first open.
 const ShellTab = lazy(() => import("@/shell-tab/ShellTab").then((m) => ({ default: m.ShellTab })));
@@ -128,6 +130,7 @@ export function ServicePanel({
   const top = parentOf(r, current) ?? current;
   const sections = sectionsOf(r, top);
   const reduce = useReduce();
+  const places = usePlaces(envId, resourceId, r?.volumes?.map((v) => v.id), r?.status?.deploymentId);
   const fade = useSpring("snappy");
 
   // Expose the panel to actions (palette, menus, shortcuts).
@@ -184,6 +187,7 @@ export function ServicePanel({
       <Header envId={envId} r={r} tab={top} onTabChange={onTabChange} />
       <SleepBanner envId={envId} resource={r} />
       <PauseBanner envId={envId} resource={r} />
+      <LostNode envId={envId} places={places} />
       {sections.length > 1 && <Segmented size="sm" aria-label="Sections" className="self-start" value={current} onChange={onTabChange} items={sections} />}
       <div className="relative min-h-0 flex-1">
         <AnimatePresence initial={false}>

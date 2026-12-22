@@ -36,14 +36,26 @@ var (
 
 // lbState remembers which replicas are out of rotation (workload id → out).
 type lbState struct {
-	mu  sync.Mutex
-	out map[string]bool
+	mu   sync.Mutex
+	out  map[string]bool
+	held map[string]bool // got another machine and was not seen ready there yet
 }
 
 func (l *lbState) isOut(wid string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.out[wid]
+	return l.out[wid] || l.held[wid]
+}
+
+// hold keeps a replica out of rotation until it is ready on its new machine:
+// it has an address there before anything listens on it.
+func (l *lbState) hold(wid string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.held == nil {
+		l.held = map[string]bool{}
+	}
+	l.held[wid] = true
 }
 
 // set records a replica's readiness and reports whether it changed.
@@ -53,13 +65,14 @@ func (l *lbState) set(wid string, out bool) bool {
 	if l.out == nil {
 		l.out = map[string]bool{}
 	}
-	if l.out[wid] == out {
+	if l.out[wid] == out && (out || !l.held[wid]) {
 		return false
 	}
 	if out {
 		l.out[wid] = true
 	} else {
 		delete(l.out, wid)
+		delete(l.held, wid)
 	}
 	return true
 }
@@ -92,10 +105,16 @@ func (e *Engine) trackReady(ctx context.Context, d *domain.Deployment, snap *Sna
 		}
 		changed = true
 		state := "back in rotation"
-		if out {
+		if Silent(w) {
+			state = "out of rotation (its node does not answer)"
+		} else if out {
 			state = "out of rotation (not ready)"
 		}
 		e.logs(d.ResourceID, d.ID, "system", "Replica "+strconv.Itoa(i+1)+" is "+state)
+		if node, _ := on(w.Handle); Silent(w) { // without asking the machine, which would only time out
+			e.fleet.Names(ctx, node, wid, aliasesFor(snap, i, false))
+			continue
+		}
 		if snap.Hostname != "" && snap.Bindings[KindNetwork] != "" {
 			if _, _, err := e.attachAs(ctx, d, snap, wid, aliasesFor(snap, i, !out)); err != nil {
 				e.log.Warn("update replica aliases", "workload", wid, "err", err)

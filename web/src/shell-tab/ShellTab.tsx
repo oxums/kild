@@ -28,6 +28,8 @@ import { ShellSession, type ShellSnapshot } from "./protocol";
 import { SshDialog } from "./SshDialog";
 import { cliShell } from "./ssh";
 import { copyText } from "@/panel/CopyButton";
+import { replicaPlace } from "@/nodes/placement-logic";
+import { usePlaces } from "@/nodes/placement-queries";
 import { openTerminal, type TerminalView } from "./terminal";
 
 /** Shortcuts: browser-terminal conventions (GNOME Terminal / Windows Terminal on Linux and Windows, Terminal.app on macOS). */
@@ -61,7 +63,7 @@ function remember(rid: string, id: string | undefined) {
 
 export const replicasKey = (rid: string, dep?: string, state?: string) => ["shell", "replicas", rid, dep ?? "", state ?? ""] as const;
 
-export function ShellTab({ resource: r }: { envId: string; resource: Resource }) {
+export function ShellTab({ envId, resource: r }: { envId: string; resource: Resource }) {
   const q = useQuery({ queryKey: replicasKey(r.id, r.status?.deploymentId, r.status?.state), queryFn: () => shellApi.replicas(r.id), enabled: !!r.status });
   const [replica, setReplica] = useState<number | undefined>(undefined);
   const [ssh, setSsh] = useState(false);
@@ -87,7 +89,7 @@ export function ShellTab({ resource: r }: { envId: string; resource: Resource })
       ) : !q.data ? (
         <Shell skeleton />
       ) : (
-        <Console key={r.id} r={r} replicas={q.data} replica={replica} onReplica={setReplica} onSsh={() => setSsh(true)} />
+        <Console key={r.id} envId={envId} r={r} replicas={q.data} replica={replica} onReplica={setReplica} onSsh={() => setSsh(true)} />
       )}
       <SshDialog open={ssh} onOpenChange={setSsh} resourceId={r.id} />
     </div>
@@ -125,7 +127,7 @@ function Unavailable({ reason, detail, onRetry, onSsh }: { reason: string; detai
 
 // ---------------------------------------------------------------- the live console
 
-function Console({ r, replicas, replica, onReplica, onSsh }: { r: Resource; replicas: Replicas; replica?: number; onReplica(n: number): void; onSsh(): void }) {
+function Console({ envId, r, replicas, replica, onReplica, onSsh }: { envId: string; r: Resource; replicas: Replicas; replica?: number; onReplica(n: number): void; onSsh(): void }) {
   const host = useRef<HTMLDivElement>(null);
   const [t, setView] = useState<TerminalView | null>(null);
   const [s, setSession] = useState<ShellSession | null>(null);
@@ -134,6 +136,7 @@ function Console({ r, replicas, replica, onReplica, onSsh }: { r: Resource; repl
   const [bootError, setBootError] = useState<string | null>(null);
   const [find, setFind] = useState(false);
   const qc = useQueryClient();
+  const places = usePlaces(envId, r.id).replicas;
 
   useEffect(() => {
     if (!host.current) return;
@@ -289,6 +292,10 @@ function Console({ r, replicas, replica, onReplica, onSsh }: { r: Resource; repl
   };
 
   const multi = replicas.replicas.length > 1;
+  const on = (index: number) => {
+    const p = places.find((x) => x.replica === index);
+    return p && replicaPlace(p);
+  };
   const toolbar = (
     <>
       <StatusPill snap={snap} onReconnect={() => s?.resume()} />
@@ -301,7 +308,7 @@ function Console({ r, replicas, replica, onReplica, onSsh }: { r: Resource; repl
             className="min-w-28 text-[12px]"
             value={String(snap.replica ?? replica ?? 0)}
             onChange={(v) => pickReplica(Number(v))}
-            items={replicas.replicas.map((x) => ({ value: String(x.index), label: `Replica ${x.index}`, hint: x.healthy ? undefined : "unhealthy" }))}
+            items={replicas.replicas.map((x) => ({ value: String(x.index), label: `Replica ${x.index}`, hint: [on(x.index), x.healthy ? undefined : "unhealthy"].filter(Boolean).join(", ") || undefined }))}
           />
         </div>
       )}

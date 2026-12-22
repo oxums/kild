@@ -101,6 +101,10 @@ const (
 	VolumeServiceWriteFileProcedure = "/kild.volume.v1.VolumeService/WriteFile"
 	// VolumeServiceSetOwnerProcedure is the fully-qualified name of the VolumeService's SetOwner RPC.
 	VolumeServiceSetOwnerProcedure = "/kild.volume.v1.VolumeService/SetOwner"
+	// VolumeServiceExportProcedure is the fully-qualified name of the VolumeService's Export RPC.
+	VolumeServiceExportProcedure = "/kild.volume.v1.VolumeService/Export"
+	// VolumeServiceImportProcedure is the fully-qualified name of the VolumeService's Import RPC.
+	VolumeServiceImportProcedure = "/kild.volume.v1.VolumeService/Import"
 )
 
 // VolumeServiceClient is a client for the kild.volume.v1.VolumeService service.
@@ -161,6 +165,16 @@ type VolumeServiceClient interface {
 	// the volume. Streams progress, then a last message with done set.
 	// Optional (capabilities.set_owner); Unimplemented otherwise.
 	SetOwner(context.Context, *connect.Request[v1.SetOwnerRequest]) (*connect.ServerStreamForClient[v1.SetOwnerResponse], error)
+	// A volume's files as a tar stream, for a copy on another machine (D356).
+	// Runs while the volume is in use too: what changes meanwhile is picked up
+	// by a second export with changed_since_ms, once the writer has stopped.
+	// Optional (capabilities.transfer); Unimplemented otherwise.
+	Export(context.Context, *connect.Request[v1.ExportRequest]) (*connect.ServerStreamForClient[v1.ExportResponse], error)
+	// Makes a volume hold exactly what an Export sends. The volume is made when
+	// it is missing and stays closed (Volume.closed) until an import that says
+	// complete ended well, so nothing ever starts on half a copy. A volume that
+	// is there and open is refused: an import never writes over data in use.
+	Import(context.Context) *connect.ClientStreamForClient[v1.ImportRequest, v1.ImportResponse]
 }
 
 // NewVolumeServiceClient constructs a client for the kild.volume.v1.VolumeService service. By
@@ -312,6 +326,18 @@ func NewVolumeServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(volumeServiceMethods.ByName("SetOwner")),
 			connect.WithClientOptions(opts...),
 		),
+		export: connect.NewClient[v1.ExportRequest, v1.ExportResponse](
+			httpClient,
+			baseURL+VolumeServiceExportProcedure,
+			connect.WithSchema(volumeServiceMethods.ByName("Export")),
+			connect.WithClientOptions(opts...),
+		),
+		_import: connect.NewClient[v1.ImportRequest, v1.ImportResponse](
+			httpClient,
+			baseURL+VolumeServiceImportProcedure,
+			connect.WithSchema(volumeServiceMethods.ByName("Import")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -340,6 +366,8 @@ type volumeServiceClient struct {
 	readFile        *connect.Client[v11.ReadFileRequest, v11.ReadFileResponse]
 	writeFile       *connect.Client[v11.WriteFileRequest, v11.WriteFileResponse]
 	setOwner        *connect.Client[v1.SetOwnerRequest, v1.SetOwnerResponse]
+	export          *connect.Client[v1.ExportRequest, v1.ExportResponse]
+	_import         *connect.Client[v1.ImportRequest, v1.ImportResponse]
 }
 
 // GetCapabilities calls kild.volume.v1.VolumeService.GetCapabilities.
@@ -457,6 +485,16 @@ func (c *volumeServiceClient) SetOwner(ctx context.Context, req *connect.Request
 	return c.setOwner.CallServerStream(ctx, req)
 }
 
+// Export calls kild.volume.v1.VolumeService.Export.
+func (c *volumeServiceClient) Export(ctx context.Context, req *connect.Request[v1.ExportRequest]) (*connect.ServerStreamForClient[v1.ExportResponse], error) {
+	return c.export.CallServerStream(ctx, req)
+}
+
+// Import calls kild.volume.v1.VolumeService.Import.
+func (c *volumeServiceClient) Import(ctx context.Context) *connect.ClientStreamForClient[v1.ImportRequest, v1.ImportResponse] {
+	return c._import.CallClientStream(ctx)
+}
+
 // VolumeServiceHandler is an implementation of the kild.volume.v1.VolumeService service.
 type VolumeServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -515,6 +553,16 @@ type VolumeServiceHandler interface {
 	// the volume. Streams progress, then a last message with done set.
 	// Optional (capabilities.set_owner); Unimplemented otherwise.
 	SetOwner(context.Context, *connect.Request[v1.SetOwnerRequest], *connect.ServerStream[v1.SetOwnerResponse]) error
+	// A volume's files as a tar stream, for a copy on another machine (D356).
+	// Runs while the volume is in use too: what changes meanwhile is picked up
+	// by a second export with changed_since_ms, once the writer has stopped.
+	// Optional (capabilities.transfer); Unimplemented otherwise.
+	Export(context.Context, *connect.Request[v1.ExportRequest], *connect.ServerStream[v1.ExportResponse]) error
+	// Makes a volume hold exactly what an Export sends. The volume is made when
+	// it is missing and stays closed (Volume.closed) until an import that says
+	// complete ended well, so nothing ever starts on half a copy. A volume that
+	// is there and open is refused: an import never writes over data in use.
+	Import(context.Context, *connect.ClientStream[v1.ImportRequest]) (*connect.Response[v1.ImportResponse], error)
 }
 
 // NewVolumeServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -662,6 +710,18 @@ func NewVolumeServiceHandler(svc VolumeServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(volumeServiceMethods.ByName("SetOwner")),
 		connect.WithHandlerOptions(opts...),
 	)
+	volumeServiceExportHandler := connect.NewServerStreamHandler(
+		VolumeServiceExportProcedure,
+		svc.Export,
+		connect.WithSchema(volumeServiceMethods.ByName("Export")),
+		connect.WithHandlerOptions(opts...),
+	)
+	volumeServiceImportHandler := connect.NewClientStreamHandler(
+		VolumeServiceImportProcedure,
+		svc.Import,
+		connect.WithSchema(volumeServiceMethods.ByName("Import")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.volume.v1.VolumeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case VolumeServiceGetCapabilitiesProcedure:
@@ -710,6 +770,10 @@ func NewVolumeServiceHandler(svc VolumeServiceHandler, opts ...connect.HandlerOp
 			volumeServiceWriteFileHandler.ServeHTTP(w, r)
 		case VolumeServiceSetOwnerProcedure:
 			volumeServiceSetOwnerHandler.ServeHTTP(w, r)
+		case VolumeServiceExportProcedure:
+			volumeServiceExportHandler.ServeHTTP(w, r)
+		case VolumeServiceImportProcedure:
+			volumeServiceImportHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -809,4 +873,12 @@ func (UnimplementedVolumeServiceHandler) WriteFile(context.Context, *connect.Cli
 
 func (UnimplementedVolumeServiceHandler) SetOwner(context.Context, *connect.Request[v1.SetOwnerRequest], *connect.ServerStream[v1.SetOwnerResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("kild.volume.v1.VolumeService.SetOwner is not implemented"))
+}
+
+func (UnimplementedVolumeServiceHandler) Export(context.Context, *connect.Request[v1.ExportRequest], *connect.ServerStream[v1.ExportResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("kild.volume.v1.VolumeService.Export is not implemented"))
+}
+
+func (UnimplementedVolumeServiceHandler) Import(context.Context, *connect.ClientStream[v1.ImportRequest]) (*connect.Response[v1.ImportResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.volume.v1.VolumeService.Import is not implemented"))
 }

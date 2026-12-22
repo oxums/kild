@@ -16,7 +16,7 @@ from connectrpc.errors import ConnectError
 from protobuf import DescService
 
 from . import ingress_pb
-from .ingress_pb import AccessLogsRequest, AccessLogsResponse, ApplyRoutesRequest, ApplyRoutesResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, GetStatusRequest, GetStatusResponse, ValidateRequest, ValidateResponse, WatchStatusRequest, WatchStatusResponse
+from .ingress_pb import AccessLogsRequest, AccessLogsResponse, ApplyRoutesRequest, ApplyRoutesResponse, ExportCertificatesRequest, ExportCertificatesResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, GetStatusRequest, GetStatusResponse, ValidateRequest, ValidateResponse, WatchStatusRequest, WatchStatusResponse
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Iterator, Mapping
@@ -53,6 +53,16 @@ class IngressService(Protocol):
     def access_logs(self, request: AccessLogsRequest, ctx: RequestContext[AccessLogsRequest, AccessLogsResponse], /) -> AsyncIterator[AccessLogsResponse]:
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
+    async def export_certificates(self, request: ExportCertificatesRequest, ctx: RequestContext[ExportCertificatesRequest, ExportCertificatesResponse], /) -> ExportCertificatesResponse:
+        """
+        The certificates this router has for these hosts, with their private keys,
+        for the routers of the same Kild on other machines (D356). The core asks
+        only the router on its own machine, over the component socket, and nothing
+        of the answer is ever logged. Hosts it has none for are left out.
+        Optional (capabilities.export_certificates); Unimplemented otherwise.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
     @classmethod
     def desc(cls) -> DescService:
         """Returns the descriptor for this service."""
@@ -82,6 +92,16 @@ class IngressServiceSync(Protocol):
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
     def access_logs(self, request: AccessLogsRequest, ctx: RequestContext[AccessLogsRequest, AccessLogsResponse], /) -> Iterator[AccessLogsResponse]:
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def export_certificates(self, request: ExportCertificatesRequest, ctx: RequestContext[ExportCertificatesRequest, ExportCertificatesResponse], /) -> ExportCertificatesResponse:
+        """
+        The certificates this router has for these hosts, with their private keys,
+        for the routers of the same Kild on other machines (D356). The core asks
+        only the router on its own machine, over the component socket, and nothing
+        of the answer is ever logged. Hosts it has none for are left out.
+        Optional (capabilities.export_certificates); Unimplemented otherwise.
+        """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
     @classmethod

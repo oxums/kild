@@ -65,6 +65,23 @@ func TestExplainMount(t *testing.T) {
 	}
 }
 
+// Another machine with the same settings has the same volumes only when the
+// driver mounts the export itself, with locks that reach the server.
+func TestSharedOnlyWhenEveryMachineSeesTheSame(t *testing.T) {
+	for cfg, want := range map[string]bool{
+		`{"server":"nas","export":"/srv"}`:                                         true,
+		`{"mode":"mount","server":"nas","options":"hard,local_lock=none"}`:         true,
+		`{"mode":"existing","mountPoint":"/mnt/nfs"}`:                              false,
+		`{"mode":"mount","server":"nas","options":"hard, nolock"}`:                 false,
+		`{"mode":"mount","server":"nas","version":"3","options":"local_lock=all"}`: false,
+		`not json`: false,
+	} {
+		if got := shared(json.RawMessage(cfg)); got != want {
+			t.Errorf("%s: shared %v, want %v", cfg, got, want)
+		}
+	}
+}
+
 func TestRootNeedsAServer(t *testing.T) {
 	if _, err := root(context.Background(), json.RawMessage(`{"mode":"mount","mountPoint":"/var/lib/x"}`), ""); err == nil || !strings.Contains(err.Error(), "no NFS server set") {
 		t.Errorf("err = %v", err)

@@ -57,6 +57,9 @@ const (
 	// IngressServiceAccessLogsProcedure is the fully-qualified name of the IngressService's AccessLogs
 	// RPC.
 	IngressServiceAccessLogsProcedure = "/kild.ingress.v1.IngressService/AccessLogs"
+	// IngressServiceExportCertificatesProcedure is the fully-qualified name of the IngressService's
+	// ExportCertificates RPC.
+	IngressServiceExportCertificatesProcedure = "/kild.ingress.v1.IngressService/ExportCertificates"
 )
 
 // IngressServiceClient is a client for the kild.ingress.v1.IngressService service.
@@ -70,6 +73,12 @@ type IngressServiceClient interface {
 	// record found, upstream lost), so callers need not poll.
 	WatchStatus(context.Context, *connect.Request[v1.WatchStatusRequest]) (*connect.ServerStreamForClient[v1.WatchStatusResponse], error)
 	AccessLogs(context.Context, *connect.Request[v1.AccessLogsRequest]) (*connect.ServerStreamForClient[v1.AccessLogsResponse], error)
+	// The certificates this router has for these hosts, with their private keys,
+	// for the routers of the same Kild on other machines (D356). The core asks
+	// only the router on its own machine, over the component socket, and nothing
+	// of the answer is ever logged. Hosts it has none for are left out.
+	// Optional (capabilities.export_certificates); Unimplemented otherwise.
+	ExportCertificates(context.Context, *connect.Request[v1.ExportCertificatesRequest]) (*connect.Response[v1.ExportCertificatesResponse], error)
 }
 
 // NewIngressServiceClient constructs a client for the kild.ingress.v1.IngressService service. By
@@ -119,17 +128,24 @@ func NewIngressServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(ingressServiceMethods.ByName("AccessLogs")),
 			connect.WithClientOptions(opts...),
 		),
+		exportCertificates: connect.NewClient[v1.ExportCertificatesRequest, v1.ExportCertificatesResponse](
+			httpClient,
+			baseURL+IngressServiceExportCertificatesProcedure,
+			connect.WithSchema(ingressServiceMethods.ByName("ExportCertificates")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // ingressServiceClient implements IngressServiceClient.
 type ingressServiceClient struct {
-	getCapabilities *connect.Client[v1.GetCapabilitiesRequest, v1.GetCapabilitiesResponse]
-	validate        *connect.Client[v1.ValidateRequest, v1.ValidateResponse]
-	applyRoutes     *connect.Client[v1.ApplyRoutesRequest, v1.ApplyRoutesResponse]
-	getStatus       *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
-	watchStatus     *connect.Client[v1.WatchStatusRequest, v1.WatchStatusResponse]
-	accessLogs      *connect.Client[v1.AccessLogsRequest, v1.AccessLogsResponse]
+	getCapabilities    *connect.Client[v1.GetCapabilitiesRequest, v1.GetCapabilitiesResponse]
+	validate           *connect.Client[v1.ValidateRequest, v1.ValidateResponse]
+	applyRoutes        *connect.Client[v1.ApplyRoutesRequest, v1.ApplyRoutesResponse]
+	getStatus          *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
+	watchStatus        *connect.Client[v1.WatchStatusRequest, v1.WatchStatusResponse]
+	accessLogs         *connect.Client[v1.AccessLogsRequest, v1.AccessLogsResponse]
+	exportCertificates *connect.Client[v1.ExportCertificatesRequest, v1.ExportCertificatesResponse]
 }
 
 // GetCapabilities calls kild.ingress.v1.IngressService.GetCapabilities.
@@ -162,6 +178,11 @@ func (c *ingressServiceClient) AccessLogs(ctx context.Context, req *connect.Requ
 	return c.accessLogs.CallServerStream(ctx, req)
 }
 
+// ExportCertificates calls kild.ingress.v1.IngressService.ExportCertificates.
+func (c *ingressServiceClient) ExportCertificates(ctx context.Context, req *connect.Request[v1.ExportCertificatesRequest]) (*connect.Response[v1.ExportCertificatesResponse], error) {
+	return c.exportCertificates.CallUnary(ctx, req)
+}
+
 // IngressServiceHandler is an implementation of the kild.ingress.v1.IngressService service.
 type IngressServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -173,6 +194,12 @@ type IngressServiceHandler interface {
 	// record found, upstream lost), so callers need not poll.
 	WatchStatus(context.Context, *connect.Request[v1.WatchStatusRequest], *connect.ServerStream[v1.WatchStatusResponse]) error
 	AccessLogs(context.Context, *connect.Request[v1.AccessLogsRequest], *connect.ServerStream[v1.AccessLogsResponse]) error
+	// The certificates this router has for these hosts, with their private keys,
+	// for the routers of the same Kild on other machines (D356). The core asks
+	// only the router on its own machine, over the component socket, and nothing
+	// of the answer is ever logged. Hosts it has none for are left out.
+	// Optional (capabilities.export_certificates); Unimplemented otherwise.
+	ExportCertificates(context.Context, *connect.Request[v1.ExportCertificatesRequest]) (*connect.Response[v1.ExportCertificatesResponse], error)
 }
 
 // NewIngressServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -218,6 +245,12 @@ func NewIngressServiceHandler(svc IngressServiceHandler, opts ...connect.Handler
 		connect.WithSchema(ingressServiceMethods.ByName("AccessLogs")),
 		connect.WithHandlerOptions(opts...),
 	)
+	ingressServiceExportCertificatesHandler := connect.NewUnaryHandler(
+		IngressServiceExportCertificatesProcedure,
+		svc.ExportCertificates,
+		connect.WithSchema(ingressServiceMethods.ByName("ExportCertificates")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.ingress.v1.IngressService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case IngressServiceGetCapabilitiesProcedure:
@@ -232,6 +265,8 @@ func NewIngressServiceHandler(svc IngressServiceHandler, opts ...connect.Handler
 			ingressServiceWatchStatusHandler.ServeHTTP(w, r)
 		case IngressServiceAccessLogsProcedure:
 			ingressServiceAccessLogsHandler.ServeHTTP(w, r)
+		case IngressServiceExportCertificatesProcedure:
+			ingressServiceExportCertificatesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -263,4 +298,8 @@ func (UnimplementedIngressServiceHandler) WatchStatus(context.Context, *connect.
 
 func (UnimplementedIngressServiceHandler) AccessLogs(context.Context, *connect.Request[v1.AccessLogsRequest], *connect.ServerStream[v1.AccessLogsResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("kild.ingress.v1.IngressService.AccessLogs is not implemented"))
+}
+
+func (UnimplementedIngressServiceHandler) ExportCertificates(context.Context, *connect.Request[v1.ExportCertificatesRequest]) (*connect.Response[v1.ExportCertificatesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.ingress.v1.IngressService.ExportCertificates is not implemented"))
 }

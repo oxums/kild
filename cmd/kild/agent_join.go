@@ -90,7 +90,9 @@ command runs. To avoid that, pass it in ` + joinTokenEnv + `, or as - on standar
 		Short: "Stop being a node: remove what the other Kild ran here, and its certificate (root)",
 		Long: `Lists the sandboxes the other Kild left on this machine, deletes them after you
 confirm, and deletes this machine's certificate, so it never connects again.
-Files of dev boxes and saved snapshots stay in the agent's directory.
+If this machine served public traffic, its router stops and the websites'
+certificates and keys are deleted here, with --keep too. Files of dev boxes and
+saved snapshots stay in the agent's directory.
 
 While the server still knows this node, remove it there instead (kild nodes
 remove <name>): that deletes everything here in an orderly way.`,
@@ -239,6 +241,7 @@ func leaveKild(ctx context.Context, cfgPath string, keep bool) error {
 		what += " and " + plural(len(work), "sandbox") + " with their files"
 		what = strings.Replace(what, "sandboxs", "sandboxes", 1)
 	}
+	stderr.step("leave", gInfo, "If this machine serves public traffic, that ends: its router and the websites' certificates are deleted here too")
 	if err := confirmDanger(what, name, "sudo kild agent leave"); err != nil {
 		return err
 	}

@@ -34,6 +34,7 @@ import { obsMenu } from "@/monitors/menus";
 import { maintenanceMenu } from "@/router/menus";
 import { accessMenu } from "@/access/actions";
 import { showSuperuser } from "@/superuser/logic";
+import { moveMenu } from "@/nodes/move-ops";
 
 const sep: MenuEntry = { kind: "separator" };
 
@@ -176,6 +177,7 @@ export function nodeMenu(envId: string, id: string): MenuEntry[] {
     ...runtimeMenu(envId, id),
     ...releaseMenu(envId, id),
     ...backendMenu(envId, id),
+    ...moveMenu(envId, [id, ...(ops.resourceOf(envId, id)?.volumes ?? []).map((v) => v.id)]),
     sep,
     ...[nodeConnectMenu(envId, id), connectQueueMenu(envId, id), connectKVMenu(envId, id)].filter((m): m is MenuEntry => !!m),
     ...obsMenu(id),
@@ -233,6 +235,7 @@ export function volumeMenu(id: string): MenuEntry[] {
     sizeGroupMenu(id),
     actionItem("volume.mountPath", t),
     actionItem("volume.fixPermissions", t),
+    ...moveMenu(canvasHandle.get()?.envId ?? "", [id]),
     {
       kind: "submenu",
       label: "Copy",

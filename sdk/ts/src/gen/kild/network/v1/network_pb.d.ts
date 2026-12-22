@@ -1469,6 +1469,14 @@ export declare type SetMeshRequest = Message<"kild.network.v1.SetMeshRequest"> &
    * @generated from field: repeated string probe = 14;
    */
   probe: string[];
+
+  /**
+   * Other nodes with a router of their own (D356). Each may open connections to
+   * the workloads of its networks here, and to no others.
+   *
+   * @generated from field: repeated kild.network.v1.MeshRouter routers = 15;
+   */
+  routers: MeshRouter[];
 };
 
 /**
@@ -1476,6 +1484,34 @@ export declare type SetMeshRequest = Message<"kild.network.v1.SetMeshRequest"> &
  * Use `create(SetMeshRequestSchema)` to create a new message.
  */
 export declare const SetMeshRequestSchema: GenMessage<SetMeshRequest>;
+
+/**
+ * MeshRouter is a node, other than the one of router_address, whose host sends
+ * public traffic to workloads on other nodes.
+ *
+ * @generated from message kild.network.v1.MeshRouter
+ */
+export declare type MeshRouter = Message<"kild.network.v1.MeshRouter"> & {
+  /**
+   * its own in the mesh
+   *
+   * @generated from field: string address = 1;
+   */
+  address: string;
+
+  /**
+   * ids; each is listed in SetMeshRequest.networks too
+   *
+   * @generated from field: repeated string networks = 2;
+   */
+  networks: string[];
+};
+
+/**
+ * Describes the message kild.network.v1.MeshRouter.
+ * Use `create(MeshRouterSchema)` to create a new message.
+ */
+export declare const MeshRouterSchema: GenMessage<MeshRouter>;
 
 /**
  * @generated from message kild.network.v1.MeshPeerStatus

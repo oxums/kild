@@ -401,6 +401,16 @@ message SetMeshRequest {
   string router_address = 12;
   uint32 service_port = 13; // the one TCP port on address that other nodes may open (the registry); 0: none
   repeated string probe = 14; // measure these nodes now, before answering
+  // Other nodes with a router of their own (D356). Each may open connections to
+  // the workloads of its networks here, and to no others.
+  repeated MeshRouter routers = 15;
+}
+
+// MeshRouter is a node, other than the one of router_address, whose host sends
+// public traffic to workloads on other nodes.
+message MeshRouter {
+  string address = 1; // its own in the mesh
+  repeated string networks = 2; // ids; each is listed in SetMeshRequest.networks too
 }
 
 enum MeshProblem {

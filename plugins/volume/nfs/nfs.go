@@ -7,6 +7,16 @@
 //
 // No snapshots and no size quota: sizes are advisory and usage is measured
 // by walking the data. Leases stay single writer (one workload per volume).
+//
+// A service can move to another machine without its volume being copied
+// (capabilities.shared, D356): every machine with the same settings mounts the
+// same export, so it sees the same files and the same meta.json, with the
+// lease and the fence in it. That holds only when this driver does the
+// mounting. In "existing" mode the setting is a local path, and nothing here
+// says what is mounted there on another machine. Changes of meta.json then
+// also take a lock at the NFS server; mounts whose options keep locks local
+// (nolock, local_lock) do not count as shared. Copies (Export, Import) are off:
+// to the same storage they would overwrite the source with itself.
 package nfs
 
 import (
@@ -67,6 +77,11 @@ var instanceSchema = func() []byte {
 	props := sc["properties"].(map[string]any)
 	delete(props, "root")
 	delete(props, "projectIdBase") // project quotas do not apply over NFS
+	for _, k := range []string{"transferChunkKiB", "importMaxFiles"} {
+		delete(props, k) // nothing is copied
+	}
+	wait := props["transferWaitSeconds"].(map[string]any)
+	wait["title"], wait["description"] = "Wait for another machine", "How long a change of a volume waits while another machine changes the same volume on the NFS server."
 	var extra map[string]any
 	if err := json.Unmarshal([]byte(nfsProps), &extra); err != nil {
 		panic(err)
@@ -82,7 +97,22 @@ var instanceSchema = func() []byte {
 var New = dir.NewWith(dir.Options{ID: ID, DisplayName: "NFS volumes", Icon: "server",
 	Description: "Volumes on an NFS export (a NAS or file server), one directory per volume. Data lives off this node; no snapshots or quotas.",
 	Schema:      instanceSchema, Root: root, Health: health, Requirements: []require.Requirement{hostreq.NFS},
-	Capabilities: func(c *volumev1.Capabilities) { c.SharedQuota = false }})
+	Capabilities: func(c *volumev1.Capabilities) { c.SharedQuota, c.Transfer = false, false }, Shared: shared})
+
+// shared says whether another machine with this config has the same volumes.
+func shared(raw json.RawMessage) bool {
+	c, err := decode(raw)
+	if err != nil || c.Mode != "mount" {
+		return false
+	}
+	for o := range strings.SplitSeq(c.Options, ",") {
+		o = strings.TrimSpace(o)
+		if o == "nolock" || strings.HasPrefix(o, "local_lock=") && o != "local_lock=none" {
+			return false
+		}
+	}
+	return true
+}
 
 func decode(raw json.RawMessage) (Config, error) {
 	c, err := sdk.Decode[Config](raw)

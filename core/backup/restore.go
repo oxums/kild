@@ -549,6 +549,11 @@ func (s *Service) restoreStep(ctx context.Context, name string, r *store.Restore
 				return "Not needed: the continuous archive holds the current data until " + until.UTC().Format(time.RFC3339), nil
 			}
 		}
+		if r.PreRestoreBackupID == "" && s.o.Lost != nil { // nothing can read it, and it stays where it is: the restore writes a new volume
+			if why := s.o.Lost(ctx, t.env.ID, t.resID); why != "" {
+				return "Not possible: " + why + ". The data there is not touched", nil
+			}
+		}
 		if r.PreRestoreBackupID == "" {
 			pb, _, err := s.BackupNow(ctx, Request{EnvironmentID: t.env.ID, ResourceID: t.resID, Trigger: TriggerPreRestore, Note: "Before restore " + r.ID})
 			if err != nil {

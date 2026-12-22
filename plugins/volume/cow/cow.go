@@ -2,7 +2,7 @@
 // (v/btrfs, v/zfs; docs/24-p2-storage.md "Volume snapshots"). A Backend does
 // the filesystem work; this package does everything else exactly like v/dir:
 //
-//	<root>/<volume id>/meta.json   spec, generation, lease (dir.Meta, written atomically)
+//	<root>/<volume id>/meta.json   spec, generation, lease, fence (dir.Meta, written atomically)
 //	<root>/<volume id>/data/       the backend's subvolume or dataset mount
 //	<root>/.snapshots/<id>.json    snapshot records (Record, written atomically)
 //
@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -80,6 +81,7 @@ type Common struct {
 	UsageCacheSeconds     float64 `json:"usageCacheSeconds"`
 	CommandTimeoutSeconds float64 `json:"commandTimeoutSeconds"`
 	SetOwnerProgressMs    int     `json:"setOwnerProgressMs"` // how often SetOwner reports progress
+	dir.TransferConfig
 }
 
 // CommandTimeout is commandTimeoutSeconds as a duration.
@@ -128,6 +130,8 @@ type Driver struct {
 	root  string
 	be    Backend
 	usage map[string]usageEntry
+
+	transfer *dir.Transfer
 }
 
 type usageEntry struct {
@@ -137,7 +141,9 @@ type usageEntry struct {
 
 // NewDriver returns an unconfigured driver.
 func NewDriver(o Options, env *sdk.Env) *Driver {
-	return &Driver{env: env, opts: o, usage: map[string]usageEntry{}}
+	d := &Driver{env: env, opts: o, usage: map[string]usageEntry{}}
+	d.transfer = d.newTransfer()
+	return d
 }
 
 // Configure applies an instance config.
@@ -207,13 +213,7 @@ func (d *Driver) state() (Common, string, Backend, error) {
 
 func gib(f float64) uint64 { return uint64(f * (1 << 30)) }
 
-func volumeProto(m *dir.Meta) *volumev1.Volume {
-	v := &volumev1.Volume{VolumeId: m.VolumeID, Kind: "dir", SizeBytes: m.SizeBytes, CreatedAtMs: m.CreatedMs, Labels: m.Labels, Generation: m.Generation}
-	if m.Lease != nil {
-		v.Lease = &volumev1.Lease{WorkloadId: m.Lease.WorkloadID, Generation: m.Lease.Generation, AcquiredAtMs: m.Lease.AcquiredMs}
-	}
-	return v
-}
+func volumeProto(m *dir.Meta) *volumev1.Volume { return m.Proto("dir") }
 
 func writeJSON(path string, v any) error {
 	data, _ := json.MarshalIndent(v, "", "  ")
@@ -225,7 +225,7 @@ func writeJSON(path string, v any) error {
 }
 
 func writeMeta(root string, m *dir.Meta) error {
-	return writeJSON(filepath.Join(root, m.VolumeID, "meta.json"), m)
+	return dir.WriteMeta(filepath.Join(root, m.VolumeID), m)
 }
 
 const idRules = "use 1–128 letters, digits, '.', '_' or '-', starting with a letter or digit"
@@ -293,7 +293,7 @@ func (d *Driver) GetCapabilities(context.Context, *connect.Request[volumev1.GetC
 	d.mu.Lock()
 	quota := d.be != nil && d.be.Quota()
 	d.mu.Unlock()
-	return connect.NewResponse(&volumev1.GetCapabilitiesResponse{Capabilities: &volumev1.Capabilities{Kind: "dir", Snapshots: true, Quota: quota, Resize: true, SetOwner: true}}), nil
+	return connect.NewResponse(&volumev1.GetCapabilitiesResponse{Capabilities: &volumev1.Capabilities{Kind: "dir", Snapshots: true, Quota: quota, Resize: true, SetOwner: true, Transfer: true}}), nil
 }
 
 func (d *Driver) Validate(_ context.Context, req *connect.Request[volumev1.ValidateRequest]) (*connect.Response[volumev1.ValidateResponse], error) {
@@ -340,6 +340,9 @@ func (d *Driver) newVolume(ctx context.Context, be Backend, root string, m *dir.
 		_ = os.RemoveAll(filepath.Join(root, m.VolumeID))
 		return backendErr(fmt.Errorf("create volume %s: %w", m.VolumeID, err))
 	}
+	if err := dir.SyncDir(root); err != nil { // the core never makes it again, so it has to be there after a power cut
+		return connect.NewError(connect.CodeInternal, fmt.Errorf("create volume %s: %w", m.VolumeID, err))
+	}
 	return nil
 }
 
@@ -367,8 +370,8 @@ func (d *Driver) Create(ctx context.Context, req *connect.Request[volumev1.Creat
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if m, err := dir.ReadMeta(root, spec.VolumeId); err == nil { // idempotent; grows only
-		if size > m.SizeBytes {
+	if m, err := dir.ReadMeta(root, spec.VolumeId); err == nil { // idempotent; grows only; a closed one stays as it is, and closed
+		if size > m.SizeBytes && !m.Closed {
 			if err := be.SetSize(ctx, m.VolumeID, dir.DataPath(root, m.VolumeID), size); err != nil {
 				return nil, backendErr(err)
 			}
@@ -379,15 +382,20 @@ func (d *Driver) Create(ctx context.Context, req *connect.Request[volumev1.Creat
 		}
 		return connect.NewResponse(&volumev1.CreateResponse{Volume: volumeProto(m)}), nil
 	}
-	if err := d.checkFree(ctx, be, root, c); err != nil {
-		return nil, err
-	}
 	m := &dir.Meta{VolumeID: spec.VolumeId, SizeBytes: size, CreatedMs: time.Now().UnixMilli(), Labels: spec.Labels}
-	if err := d.newVolume(ctx, be, root, m, func(path string) error { return be.CreateData(ctx, m.VolumeID, path, size) }); err != nil {
+	if err := d.emptyVolume(ctx, be, root, m, c); err != nil {
 		return nil, err
 	}
 	d.env.Logger.Info("created volume", "volume", m.VolumeID, "sizeBytes", size)
 	return connect.NewResponse(&volumev1.CreateResponse{Volume: volumeProto(m)}), nil
+}
+
+// emptyVolume makes a volume without data; callers hold d.mu.
+func (d *Driver) emptyVolume(ctx context.Context, be Backend, root string, m *dir.Meta, c Common) error {
+	if err := d.checkFree(ctx, be, root, c); err != nil {
+		return err
+	}
+	return d.newVolume(ctx, be, root, m, func(path string) error { return be.CreateData(ctx, m.VolumeID, path, m.SizeBytes) })
 }
 
 func (d *Driver) Get(_ context.Context, req *connect.Request[volumev1.GetRequest]) (*connect.Response[volumev1.GetResponse], error) {
@@ -477,6 +485,11 @@ func (d *Driver) Delete(ctx context.Context, req *connect.Request[volumev1.Delet
 	if err != nil {
 		return nil, err
 	}
+	unlock, err := d.transfer.Lock(ctx, req.Msg.VolumeId, true)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	m, err := load(root, req.Msg.VolumeId)
@@ -503,28 +516,23 @@ func (d *Driver) Attach(_ context.Context, req *connect.Request[volumev1.AttachR
 	if err != nil {
 		return nil, err
 	}
-	if req.Msg.WorkloadId == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("workload id is required"))
-	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	m, err := load(root, req.Msg.VolumeId)
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case m.Lease != nil && m.Lease.WorkloadID == req.Msg.WorkloadId: // idempotent
-	case m.Lease != nil && !req.Msg.TakeOver:
-		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf(
-			"volume %s is attached to workload %s (single writer). Stop that workload first, then attach with take_over",
-			m.VolumeID, m.Lease.WorkloadID))
-	default:
-		m.Generation++
-		m.Lease = &dir.LeaseMeta{WorkloadID: req.Msg.WorkloadId, Generation: m.Generation, AcquiredMs: time.Now().UnixMilli()}
+	changed, err := m.Attach(req.Msg)
+	if changed {
 		if err := writeMeta(root, m); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
-		d.env.Logger.Info("attached volume", "volume", m.VolumeID, "workload", req.Msg.WorkloadId, "generation", m.Generation)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if changed {
+		d.env.Logger.Info("attached volume", "volume", m.VolumeID, "workload", req.Msg.WorkloadId, "generation", m.Generation, "fence", m.Fence)
 	}
 	v := volumeProto(m)
 	return connect.NewResponse(&volumev1.AttachResponse{Lease: proto.Clone(v.Lease).(*volumev1.Lease), Volume: v}), nil
@@ -541,15 +549,17 @@ func (d *Driver) Detach(_ context.Context, req *connect.Request[volumev1.DetachR
 	if err != nil {
 		return nil, err
 	}
-	l := m.Lease
-	if l == nil || l.WorkloadID != req.Msg.WorkloadId || req.Msg.Generation != 0 && req.Msg.Generation != l.Generation {
-		return connect.NewResponse(&volumev1.DetachResponse{}), nil // stale: someone else holds it now
+	changed, err := m.Detach(req.Msg)
+	if err != nil {
+		return nil, err
 	}
-	m.Lease = nil
+	if !changed {
+		return connect.NewResponse(&volumev1.DetachResponse{}), nil // stale: someone else holds it now; or done before
+	}
 	if err := writeMeta(root, m); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	d.env.Logger.Info("detached volume", "volume", m.VolumeID, "workload", req.Msg.WorkloadId)
+	d.env.Logger.Info("detached volume", "volume", m.VolumeID, "workload", req.Msg.WorkloadId, "closed", m.Closed, "fence", m.Fence)
 	return connect.NewResponse(&volumev1.DetachResponse{}), nil
 }
 
@@ -632,11 +642,68 @@ func (d *Driver) SetOwner(ctx context.Context, req *connect.Request[volumev1.Set
 	if err != nil {
 		return err
 	}
-	d.mu.Lock()
-	m, err := load(root, req.Msg.VolumeId)
-	d.mu.Unlock()
-	if err != nil {
+	open := func() error {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		m, err := load(root, req.Msg.VolumeId)
+		if err != nil {
+			return err
+		}
+		return m.ClosedErr()
+	}
+	if err := open(); err != nil {
 		return err
 	}
-	return dir.ChownTree(ctx, dir.DataPath(root, m.VolumeID), req.Msg.Uid, req.Msg.Gid, time.Duration(c.SetOwnerProgressMs)*time.Millisecond, stream.Send)
+	if err := dir.ChownTree(ctx, dir.DataPath(root, req.Msg.VolumeId), req.Msg.Uid, req.Msg.Gid, time.Duration(c.SetOwnerProgressMs)*time.Millisecond, stream.Send); err != nil {
+		return err
+	}
+	return open() // closed meanwhile: the copy on the other machine may have the old owners
+}
+
+// ---- copies on other machines: the same as v/dir ----
+
+func (d *Driver) newTransfer() *dir.Transfer {
+	return &dir.Transfer{Log: d.env.Logger, Mu: &d.mu,
+		State: func() (dir.TransferConfig, string, error) {
+			c, root, _, err := d.state()
+			return c.TransferConfig, root, err
+		},
+		Validate: func(spec *volumev1.VolumeSpec) error {
+			c, _, be, err := d.state()
+			if err != nil {
+				return err
+			}
+			return diagErr(validate(spec, c, be.Quota()))
+		},
+		Create: func(ctx context.Context, m *dir.Meta) error {
+			if m.SizeBytes == 0 {
+				m.SizeBytes = gib(d.cfg.DefaultSizeGiB)
+			}
+			return d.emptyVolume(ctx, d.be, d.root, m, d.cfg)
+		},
+		Grow: func(ctx context.Context, m *dir.Meta, size uint64) error {
+			if err := d.be.SetSize(ctx, m.VolumeID, dir.DataPath(d.root, m.VolumeID), size); err != nil {
+				return backendErr(err)
+			}
+			m.SizeBytes = size
+			return nil
+		},
+		Free: func(ctx context.Context) (int64, bool) {
+			c, _, be, err := d.state()
+			if err != nil {
+				return 0, false
+			}
+			free, ok := be.Free(ctx)
+			return int64(min(free, math.MaxInt64)) - int64(gib(c.MinFreeGiB)), ok //nolint:gosec // bounded
+		},
+		Changed: func(id string) { delete(d.usage, id) },
+	}
+}
+
+func (d *Driver) Export(ctx context.Context, req *connect.Request[volumev1.ExportRequest], stream *connect.ServerStream[volumev1.ExportResponse]) error {
+	return d.transfer.Export(ctx, req, stream)
+}
+
+func (d *Driver) Import(ctx context.Context, stream *connect.ClientStream[volumev1.ImportRequest]) (*connect.Response[volumev1.ImportResponse], error) {
+	return d.transfer.Import(ctx, stream)
 }

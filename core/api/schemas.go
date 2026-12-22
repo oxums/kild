@@ -173,7 +173,7 @@ var serviceSchema = mustJSON(map[string]any{
 		}}},
 		"cronTimeout": x{"x-kild-impact": "restart", "type": "integer", "title": "Run timeout", "minimum": 1, "maximum": 604800, "x-ui": x{"unit": "s", "group": "Schedule", "order": 3, "showIf": x{"cronSchedule": true}, "placeholder": "3600", "help": "A run still going after this long is stopped. Empty: deploy.cron.max_runtime (1 hour)."}},
 		// Resources
-		"replicas":       x{"x-kild-impact": "restart", "type": "integer", "title": "Replicas", "minimum": 1, "maximum": 10, "default": 1, "x-ui": x{"widget": "slider", "group": "Resources", "order": 1}},
+		"replicas":       x{"x-kild-impact": "restart", "type": "integer", "title": "Replicas", "minimum": 1, "maximum": maxReplicas, "default": 1, "x-ui": x{"widget": "slider", "group": "Resources", "order": 1}},
 		"cpuLimit":       x{"x-kild-impact": "restart", "type": "number", "title": "CPU limit", "minimum": 0.25, "maximum": 32, "multipleOf": 0.25, "default": 2, "x-ui": x{"widget": "slider", "unit": "vCPU", "group": "Resources", "order": 2}},
 		"memoryLimit":    x{"x-kild-impact": "restart", "type": "integer", "title": "Memory limit", "default": 1 * gib, "minimum": 64 * mib, "maximum": 16 * gib, "x-ui": x{"widget": "bytes", "group": "Resources", "order": 3}},
 		"sleepWhenIdle":  x{"x-kild-impact": "restart", "type": "boolean", "title": "Sleep when idle", "description": "Stop after a while without traffic; wake on the next request.", "default": false, "x-ui": x{"group": "Resources", "order": 4}},
@@ -341,6 +341,9 @@ func (s *Server) checkConfig(k domain.ResourceKind, cfg map[string]any) error {
 		if err := su.Check("config.superuserSetup"); err != nil {
 			return fmt.Errorf("%w: %v", store.ErrInvalid, err)
 		}
+	}
+	if err := s.checkPlacementConfig(cfg); err != nil { // config.placement (ops_placement.go, D356)
+		return err
 	}
 	if err := s.checkReleaseConfig(cfg); err != nil { // config.release (ops_release.go, D196)
 		return err

@@ -96,7 +96,7 @@ type ConnectTunnel struct {
 	Address    string          `json:"address" doc:"The device's tunnel address, 10.249.3.7/32."`
 	PublicKey  string          `json:"publicKey" doc:"The node's WireGuard public key."`
 	Endpoint   string          `json:"endpoint" doc:"host:port the device sends WireGuard packets to."`
-	AllowedIPs []string        `json:"allowedIps" doc:"What the tunnel routes: the environment's network and the node's tunnel address. Nothing else."`
+	AllowedIPs []string        `json:"allowedIps" doc:"What the tunnel routes: the environment's networks, on every node it runs on now, and the server's tunnel address. Nothing else."`
 	DNS        string          `json:"dns,omitempty" doc:"The environment's resolver, for .internal names only (split DNS)."`
 	Domain     string          `json:"domain" doc:"The suffix the resolver answers: internal."`
 	ConnectClient
@@ -637,6 +637,9 @@ func (s *Server) registerConnect() {
 				AllowedIPs: []string{netip.PrefixFrom(pool.Gateway, 32).String()}, DNS: nw.GetDns(), Domain: "internal", ConnectClient: s.connectClient(chain)}
 			if c := nw.GetIpv4Cidr(); c != "" {
 				out.AllowedIPs = append([]string{c}, out.AllowedIPs...)
+			}
+			for _, r := range s.mesh.Ranges(e.ID) { // its replicas on other nodes (D356); a node it gets later needs a new session
+				out.AllowedIPs = append(out.AllowedIPs, r.String())
 			}
 			if h, _, err := net.SplitHostPort(out.DNS); err == nil {
 				out.DNS = h

@@ -73,7 +73,8 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
   const step = opts.step ?? 1100;
   const now = Date.now();
   const project = server.state.projects[0]?.id;
-  const work = (kind: string, id: string, name: string, w: Partial<Work> = {}): Work => ({ kind, id, name, projectId: project, state: "running", running: true, inUse: false, ...w });
+  const environmentId = server.state.environments.find((e) => e.projectId === project)?.id;
+  const work = (kind: string, id: string, name: string, w: Partial<Work> = {}): Work => ({ kind, id, name, projectId: project, ...(kind.startsWith("service") && { environmentId }), state: "running", running: true, inUse: false, ...w });
   const node = (id: string, name: string, at: number, n: Partial<Node>): Node => ({
     id,
     name,
@@ -98,6 +99,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     steps: stepsAt(6),
     warnings: [],
     work: [],
+    public: false,
     ...n,
   });
 
@@ -109,20 +111,25 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     nodes: [
       node(SERVER, "server", now - 90 * D, {
         server: true,
+        public: true,
+        region: "eu-west",
         joinedAt: undefined,
         certificateExpiresAt: undefined,
         addresses: ["203.0.113.10", "2001:db8::10"],
         usage: { cpuCores: 8, load: 2.1, memoryTotal: 32 * GB, memoryAvailable: 17 * GB, diskTotal: 480 * GB, diskFree: 291 * GB },
       }),
       node("node_ampere", "ampere-1", now - 24 * D, {
+        region: "us-east",
+        public: true,
         arch: "arm64",
         os: "Ubuntu 26.04",
         address: "203.0.113.21",
         addresses: ["203.0.113.21", "2001:db8::21"],
         usage: { cpuCores: 16, load: 3.4, memoryTotal: 64 * GB, memoryAvailable: 41 * GB, diskTotal: 960 * GB, diskFree: 702 * GB },
-        work: [work("sandbox", "sandbox_amp1", "crawler"), work("sandbox", "sandbox_amp2", "evals", { inUse: true }), work("sandbox", "sandbox_amp3", "scratch", { state: "paused", running: false }), work("dev box", "devbox_amp1", "web main")],
+        work: [work("sandbox", "sandbox_amp1", "crawler"), work("sandbox", "sandbox_amp2", "evals", { inUse: true }), work("sandbox", "sandbox_amp3", "scratch", { state: "paused", running: false }), work("dev box", "devbox_amp1", "web main"), work("service", "res_web", "Web app", { state: "active" }), work("service with a volume", "res_redis", "Redis", { state: "active", inUse: true })],
       }),
       node("node_attic", "attic", now - 71 * D, {
+        region: "eu-west",
         state: "unreachable",
         usable: false,
         stale: true,
@@ -131,9 +138,10 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         lastSeen: iso(now - 47 * MIN),
         usage: { cpuCores: 4, load: 0.6, memoryTotal: 16 * GB, memoryAvailable: 9 * GB, diskTotal: 240 * GB, diskFree: 52 * GB },
         detail: "Kild has not heard from it. Check that the machine is on and online, then its agent: sudo systemctl status kild-agent",
-        work: [work("sandbox", "sandbox_att1", "nightly"), work("snapshot", "sbsnap_att1", "nightly base", { state: "saved", running: false })],
+        work: [work("sandbox", "sandbox_att1", "nightly"), work("snapshot", "sbsnap_att1", "nightly base", { state: "saved", running: false }), work("service with a volume", "res_pg", "Postgres", { state: "active", inUse: true })],
       }),
       node("node_rack2", "rack-2", now - 40 * D, {
+        region: "eu-west",
         state: "draining",
         usable: false,
         cordoned: true,
@@ -181,6 +189,8 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
   const settled = (n: Node): Partial<Node> => ({ state: n.needsUpdate ? "needs_update" : n.cordoned ? "cordoned" : "ready", usable: !n.needsUpdate && !n.cordoned });
   /** Pauses what a drain may pause; done once nothing runs. */
   const pause = (n: Node, all: boolean) => {
+    // Services start on other nodes; one with a volume goes along with its data once that is asked for.
+    n.work = n.work.filter((w) => w.kind !== "service" && !(all && w.kind === "service with a volume"));
     for (const w of n.work) if (w.running && (all || !w.inUse)) Object.assign(w, { running: false, inUse: false, state: "paused" });
     if (!n.work.some((w) => w.running) && n.drain) return save(n, { state: "drained", drain: { ...n.drain, asks: false, done: true } });
     return save(n, {});
@@ -334,6 +344,14 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       changed(n.id);
       return work === "leave" ? `Nothing on ${n.name} was stopped, so this may still run there: ${n.work.map((w) => w.name).join(", ") || "nothing Kild knows of"}. On that machine, stop it and remove the agent: sudo kild agent leave` : "";
     },
+    async configure(id, to) {
+      await wait();
+      const n = to.region !== undefined && Object.keys(to).length === 1 ? find(id) : joined(id);
+      if (to.region && !/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(to.region)) throw new ApiError(422, "Region not valid", `"${to.region}" cannot name a region. Use 1 to 40 lowercase letters, digits and dashes, such as eu-west`, "invalid");
+      const bad = to.publicAddresses?.find((a) => !/^(\d+\.){3}\d+$|^[0-9a-f:]*:[0-9a-f:]*$/i.test(a));
+      if (bad) throw new ApiError(422, "Address not valid", `"${bad}" is no address visitors could reach. Give the machine's public IPv4 or IPv6 address, such as 203.0.113.7`, "invalid");
+      return save(n, { ...to, region: to.region === undefined ? n.region : to.region || undefined });
+    },
     async cordon(id, on) {
       await wait();
       const n = joined(id);
@@ -427,10 +445,12 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
   };
   return {
     ...api,
+    /** As they are now, for the placement mock. */
+    machines: () => st.nodes,
     /** What the create dialogs pick from (sandbox defaults' node and nodes): nothing while there is only the server. */
     options(): { node?: string; nodes?: NodeOption[] } {
       if (st.nodes.length === 1) return {};
-      return { node: "auto", nodes: st.nodes.map((n) => ({ id: n.id, name: n.server ? "Server" : n.name, arch: n.arch, usable: n.usable, reason: n.usable ? undefined : describe(n, Date.now()).word })) };
+      return { node: "auto", nodes: st.nodes.map((n) => ({ id: n.id, name: n.server ? "Server" : n.name, region: n.region, arch: n.arch, usable: n.usable, reason: n.usable ? undefined : describe(n, Date.now()).word })) };
     },
   };
 }

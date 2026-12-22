@@ -139,8 +139,12 @@ func blockVolume(c Config, spec *containerv1.WorkloadSpec, m *containerv1.Mount)
 		if !st.Mode().IsRegular() {
 			return "", fmt.Errorf("volume %s: %s is not a plain file; refusing to attach it", m.VolumeId, p)
 		}
+		meta, err := openVolume(root, m.VolumeId)
+		if err != nil {
+			return "", err
+		}
 		if c.RequireLease {
-			if err := leaseHeld(root, spec.WorkloadId, m); err != nil {
+			if err := leaseHeld(meta, spec.WorkloadId, m); err != nil {
 				return "", err
 			}
 		}

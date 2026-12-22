@@ -74,6 +74,9 @@ func (e *Engine) Supervise(ctx context.Context) error {
 		}
 		page.After = list.Next
 	}
+	if err := e.tend(ctx, active); err != nil { // other machines (place_lost.go)
+		return err
+	}
 	instances, err := e.comps.Instances(ctx, KindContainer)
 	if err != nil {
 		return err
@@ -109,7 +112,7 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 	snap := ReadSnapshot(d)
 	cfg := specOf(snap.Resource).Config
 	// An isolate function has no container: its runner keeps it (core/functions puts it back).
-	if cfg.CronSchedule != "" || e.Restarting(d.ResourceID) || isolate(&snap) {
+	if cfg.CronSchedule != "" || e.Restarting(d.ResourceID) || isolate(&snap) || e.heldVolume(d.EnvironmentID, snap.Volumes) {
 		return nil
 	}
 	e.mu.Lock()
@@ -131,6 +134,10 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 		w := byID[wid]
 		var reason string
 		switch {
+		case w != nil && Silent(w):
+			continue // nobody knows how it is; replacing it is for place_lost.go
+		case w == nil && e.waits(wid):
+			continue // no machine can run it now
 		case w == nil:
 			e.logs(d.ResourceID, d.ID, "system", logmark.Step(fmt.Sprintf("Replica %d is gone from the backend: starting it again", i+1)))
 			if err := e.applyReplica(ctx, c, d, &snap, i); err != nil {
@@ -289,7 +296,13 @@ func (e *Engine) sweepOrphans(ctx context.Context, c containerv1connect.Containe
 			}
 		}
 		for _, w := range ws {
-			if time.Since(time.UnixMilli(w.CreatedAtMs)) < grace {
+			born := time.UnixMilli(w.CreatedAtMs)
+			if e.fleet != nil {
+				if r, ok := e.fleet.Book.At(w.WorkloadId); ok {
+					born = r.UpdatedAt // by this server's clock: another machine's may be hours off
+				}
+			}
+			if time.Since(born) < grace || Silent(w) {
 				continue
 			}
 			e.log.Info("deleting orphaned workload", "handle", w.Handle, "deployment", depID)

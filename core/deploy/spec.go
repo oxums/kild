@@ -3,6 +3,7 @@ package deploy
 import (
 	"encoding/json"
 	"maps"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -140,6 +141,8 @@ type settings struct {
 	RunAsUser   string `json:"runAsUser"`   // the process's user instead of the image's USER: name or uid, optionally :group
 	VolumeOwner string `json:"volumeOwner"` // uid[:gid] that owns a new volume's files instead of the image's owner or the user
 
+	Placement PlacementSpec `json:"placement"` // machines and regions (place.go, D356)
+
 	Architecture string `json:"architecture"` // amd64 | arm64 | riscv64; empty or "default": runtime.architecture (D91)
 }
 
@@ -167,6 +170,9 @@ func specOf(r *domain.Resource) resourceSpec {
 }
 
 func (s settings) replicas() int {
+	if n := s.Placement.total(); n > 0 {
+		return n
+	}
 	if n := int(s.Replicas); n > 0 {
 		return n
 	}
@@ -204,6 +210,7 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 	if _, ok := env["RAILWAY_DEPLOYMENT_ID"]; ok {
 		env["RAILWAY_REPLICA_ID"] = env["KILD_REPLICA_ID"]
 	}
+	e.regionEnv(workloadID(d.ID, replica), env)
 	if WorkloadEnv != nil { // seam: OTEL_* variables (workload_env.go)
 		WorkloadEnv(snap.ProjectID, d.EnvironmentID, d.ResourceID, d.ID, replica, net, env)
 	}
@@ -219,7 +226,7 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 		RuntimeHints: map[string]string{},
 		Network:      net,
 	}
-	if snap.Emulated { // the backend refuses it unless it can emulate it (c/container emulation, D91)
+	if snap.Emulated || archOf(snap) != runtime.GOARCH { // the backend refuses it unless it can emulate it (c/container emulation, D91), or it is a node of that architecture
 		spec.Architecture = containerv1.Architecture(containerv1.Architecture_value["ARCHITECTURE_"+strings.ToUpper(snap.Architecture)])
 	}
 	if cmd := strings.TrimSpace(cfg.StartCommand); cmd != "" {

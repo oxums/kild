@@ -2,12 +2,15 @@
 //
 // Layout under the configured root:
 //
-//	<root>/<volume id>/meta.json   spec, generation, lease (written atomically)
+//	<root>/<volume id>/meta.json   spec, generation, lease, fence (written atomically)
 //	<root>/<volume id>/data/       what the workload sees at its mount path
+//	<root>/<volume id>/*           notes of c/container and of copies (transfer.go)
 //
 // Single writer: Attach leases a volume to one workload and bumps the
 // generation whenever the holder changes. c/container reads the lease with
-// ReadMeta and refuses a mount whose lease is not the workload's own.
+// ReadMeta and refuses a mount whose lease is not the workload's own, and any
+// mount of a volume that is closed because it moved to another machine
+// (lease.go, D356).
 //
 // Volume sizes are advisory (no per-volume quota): Usage reports what is
 // used, and Create refuses to start when the backing filesystem is below its
@@ -22,10 +25,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"sync"
 	"time"
@@ -54,6 +59,7 @@ type Config struct {
 	ProjectIDBase     float64 `json:"projectIdBase"`
 	// SetOwnerProgressMs is how often SetOwner ("Fix volume permissions") reports progress.
 	SetOwnerProgressMs int `json:"setOwnerProgressMs"`
+	TransferConfig
 }
 
 var instanceSchema = []byte(`{
@@ -75,7 +81,8 @@ var instanceSchema = []byte(`{
       "description": "Size groups take filesystem project ids from here up. Change it only if other software on this filesystem uses project ids in that range.",
       "x-ui": {"group": "Storage", "order": 6, "advanced": true}},
     "setOwnerProgressMs": {"type": "integer", "default": 1000, "minimum": 0, "maximum": 600000, "title": "Permission fix progress interval",
-      "description": "How often \"Fix volume permissions\" reports how far it is (0: only when done).", "x-ui": {"group": "Storage", "order": 7, "unit": "ms", "advanced": true}}
+      "description": "How often \"Fix volume permissions\" reports how far it is (0: only when done).", "x-ui": {"group": "Storage", "order": 7, "unit": "ms", "advanced": true}},
+    ` + TransferProps + `
   }
 }`)
 
@@ -93,6 +100,10 @@ type Options struct {
 	Health       func(ctx context.Context, root string) error
 	Capabilities func(*volumev1.Capabilities)
 	Requirements []require.Requirement // host programs it needs (D114)
+	// Shared: with this config every machine has the same root (D356). The
+	// driver then says so in its capabilities, if locks work there.
+	Shared func(raw json.RawMessage) bool
+	Fault  func(what string) bool // Transfer.Fault, for v/fake
 }
 
 // New is v/dir's Factory.
@@ -104,7 +115,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 // NewWith builds the Factory for opts.
 func NewWith(o Options) sdk.Factory {
 	return func(env *sdk.Env) (*sdk.Plugin, error) {
-		d := &driver{env: env, opts: o, usage: map[string]usageEntry{}}
+		d := newDriver(env, o)
 		schema, icon := instanceSchema, "hard-drive"
 		if o.Schema != nil {
 			schema = o.Schema
@@ -153,13 +164,21 @@ type driver struct {
 	opts Options
 	cfg  sdk.Config[Config]
 
-	mu    sync.Mutex // serialises every change; meta files are the truth
-	root  string
-	usage map[string]usageEntry
+	mu       sync.Mutex // serialises every change; meta files are the truth
+	root     string
+	shared   bool // other machines have the same root
+	usage    map[string]usageEntry
+	transfer *Transfer
 
 	quotaOnce sync.Once // project-quota detection for root; reset when root changes
 	pq        *projectQuota
 	pqDetail  string
+}
+
+func newDriver(env *sdk.Env, o Options) *driver {
+	d := &driver{env: env, opts: o, usage: map[string]usageEntry{}}
+	d.transfer = d.newTransfer()
+	return d
 }
 
 func (d *driver) configure(ctx context.Context, raw json.RawMessage) error {
@@ -187,11 +206,22 @@ func (d *driver) configure(ctx context.Context, raw json.RawMessage) error {
 			"its own state directory (systemd ProtectSystem=strict makes the rest read-only). Fix: leave root empty to use the state directory, "+
 			"or set root to a directory the process can write (for the server: sudo systemctl edit kild, add ReadWritePaths=%s)", root, err, root)
 	}
+	shared := d.opts.Shared != nil && d.opts.Shared(raw)
+	if shared {
+		unlock, err := lockFile(ctx, filepath.Join(root, ".lock-probe"), c.wait())
+		if err != nil {
+			shared = false
+			d.env.Logger.Warn("volumes here do not move between machines: file locks do not work on this storage, and without them two machines could write one volume. "+
+				"With NFS version 3 the lock service (rpc.statd) has to run on both sides; version 4 has locks built in", "root", root, "err", err)
+		} else {
+			unlock()
+		}
+	}
 	d.mu.Lock()
 	if d.root != root {
 		d.quotaOnce, d.pq, d.pqDetail = sync.Once{}, nil, ""
 	}
-	d.root = root
+	d.root, d.shared = root, shared
 	pq, detail := d.quota(root)
 	d.mu.Unlock()
 	if pq == nil {
@@ -238,6 +268,12 @@ type Meta struct {
 	Generation uint64            `json:"generation"`
 	Lease      *LeaseMeta        `json:"lease,omitempty"`
 	Group      string            `json:"group,omitempty"` // size group id; SizeBytes is then unused
+
+	// Which machine may write the volume (D356, lease.go). None of these is
+	// written before a fence was given.
+	Fence    uint64 `json:"fence,omitempty"`    // the highest number seen
+	Closed   bool   `json:"closed,omitempty"`   // nothing may mount it
+	Arriving bool   `json:"arriving,omitempty"` // no import is complete yet
 }
 
 // LeaseMeta is the holder of a volume.
@@ -264,12 +300,45 @@ func writeMeta(root string, m *Meta) error { return writeMetaIn(filepath.Join(ro
 
 func writeMetaIn(dir string, m *Meta) error {
 	data, _ := json.MarshalIndent(m, "", "  ")
-	path := filepath.Join(dir, "meta.json")
+	return replaceFile(filepath.Join(dir, "meta.json"), data)
+}
+
+// replaceFile writes a file so that after a power cut either the old or the new
+// one is there, and returns when it is the new one: the file is synced before
+// it takes the name, and the folder after (fsync(2)).
+func replaceFile(path string, data []byte) error {
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		return err
+	}
+	return SyncDir(filepath.Dir(path))
+}
+
+// SyncDir makes the names in a folder durable. Windows has no such call.
+func SyncDir(dir string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	return f.Sync()
 }
 
 // ---- helpers ----
@@ -284,15 +353,28 @@ func (d *driver) state() (Config, string, error) {
 	return *d.cfg.Get(), root, nil
 }
 
+// hold takes the driver's lock to change volume id. On storage other machines
+// have too it is also a lock against the same driver there: two of them that
+// read, decide and write meta.json at the same time could lose a fence.
+func (d *driver) hold(ctx context.Context, root, id string, c Config) (release func(), err error) {
+	d.mu.Lock()
+	if !d.shared || !ValidID(id) {
+		return d.mu.Unlock, nil
+	}
+	unlock, err := lockFile(ctx, filepath.Join(root, id, "lock"), c.wait())
+	if errors.Is(err, fs.ErrNotExist) {
+		return d.mu.Unlock, nil // no such volume (yet)
+	}
+	if err != nil {
+		d.mu.Unlock()
+		return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("lock volume %s on the shared storage: %w. Another machine is changing it, or the storage does not answer; try again", id, err))
+	}
+	return func() { unlock(); d.mu.Unlock() }, nil
+}
+
 func gib(f float64) uint64 { return uint64(f * (1 << 30)) }
 
-func (m *Meta) proto() *volumev1.Volume {
-	v := &volumev1.Volume{VolumeId: m.VolumeID, Kind: "dir", SizeBytes: m.SizeBytes, CreatedAtMs: m.CreatedMs, Labels: m.Labels, Generation: m.Generation}
-	if m.Lease != nil {
-		v.Lease = &volumev1.Lease{WorkloadId: m.Lease.WorkloadID, Generation: m.Lease.Generation, AcquiredAtMs: m.Lease.AcquiredMs}
-	}
-	return v
-}
+func (m *Meta) proto() *volumev1.Volume { return m.Proto("dir") }
 
 func badID(id string) error {
 	return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("volume id %q is not allowed: use 1–128 letters, digits, '.', '_' or '-', starting with a letter or digit", id))
@@ -344,7 +426,10 @@ func validate(spec *volumev1.VolumeSpec, c Config) *componentv1.Diagnostics {
 // ---- service ----
 
 func (d *driver) GetCapabilities(context.Context, *connect.Request[volumev1.GetCapabilitiesRequest]) (*connect.Response[volumev1.GetCapabilitiesResponse], error) {
-	caps := &volumev1.Capabilities{Kind: "dir", Resize: true, SharedQuota: true, Files: true, SetOwner: ownersSupported}
+	caps := &volumev1.Capabilities{Kind: "dir", Resize: true, SharedQuota: true, Files: true, SetOwner: ownersSupported, Transfer: true}
+	d.mu.Lock()
+	caps.Shared = d.shared
+	d.mu.Unlock()
 	if d.opts.Capabilities != nil {
 		d.opts.Capabilities(caps)
 	}
@@ -355,7 +440,7 @@ func (d *driver) Validate(_ context.Context, req *connect.Request[volumev1.Valid
 	return connect.NewResponse(&volumev1.ValidateResponse{Diagnostics: validate(req.Msg.Spec, *d.cfg.Get())}), nil
 }
 
-func (d *driver) Create(_ context.Context, req *connect.Request[volumev1.CreateRequest]) (*connect.Response[volumev1.CreateResponse], error) {
+func (d *driver) Create(ctx context.Context, req *connect.Request[volumev1.CreateRequest]) (*connect.Response[volumev1.CreateResponse], error) {
 	c, root, err := d.state()
 	if err != nil {
 		return nil, err
@@ -368,10 +453,13 @@ func (d *driver) Create(_ context.Context, req *connect.Request[volumev1.CreateR
 	if size == 0 {
 		size = gib(c.DefaultSizeGiB)
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if m, err := ReadMeta(root, spec.VolumeId); err == nil { // idempotent; grows only
-		if size > m.SizeBytes && m.Group == "" {
+	release, err := d.hold(ctx, root, spec.VolumeId, c)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	if m, err := ReadMeta(root, spec.VolumeId); err == nil { // idempotent; grows only; a closed one stays as it is, and closed
+		if size > m.SizeBytes && m.Group == "" && !m.Closed {
 			m.SizeBytes = size
 			if err := writeMeta(root, m); err != nil {
 				return nil, connect.NewError(connect.CodeInternal, err)
@@ -386,17 +474,26 @@ func (d *driver) Create(_ context.Context, req *connect.Request[volumev1.CreateR
 		}
 		size = 0
 	}
+	m := &Meta{VolumeID: spec.VolumeId, SizeBytes: size, CreatedMs: time.Now().UnixMilli(), Labels: spec.Labels, Group: spec.GroupId}
+	if err := d.makeVolume(root, m, group, c); err != nil {
+		return nil, err
+	}
+	d.env.Logger.Info("created volume", "volume", spec.VolumeId, "sizeBytes", size)
+	return connect.NewResponse(&volumev1.CreateResponse{Volume: volumeProto(root, m)}), nil
+}
+
+// makeVolume makes an empty volume; callers hold d.mu.
+func (d *driver) makeVolume(root string, m *Meta, group *GroupMeta, c Config) error {
 	if free, ok := freeBytes(root); ok && free < gib(c.MinFreeGiB) {
-		return nil, connect.NewError(connect.CodeResourceExhausted, fmt.Errorf(
+		return connect.NewError(connect.CodeResourceExhausted, fmt.Errorf(
 			"only %.1f GiB free on the disk holding %s, below the %g GiB floor (minFreeGiB). Free up space (kild agent images prune removes unused images) or lower minFreeGiB",
 			float64(free)/(1<<30), root, c.MinFreeGiB))
 	}
 	// Build in a temp directory and rename, so a crash never leaves a half-made volume.
-	tmp, err := os.MkdirTemp(root, ".creating-"+spec.VolumeId+"-")
+	tmp, err := os.MkdirTemp(root, ".creating-"+m.VolumeID+"-")
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("create volume directory in %s: %w", root, err))
+		return connect.NewError(connect.CodeInternal, fmt.Errorf("create volume directory in %s: %w", root, err))
 	}
-	m := &Meta{VolumeID: spec.VolumeId, SizeBytes: size, CreatedMs: time.Now().UnixMilli(), Labels: spec.Labels, Group: spec.GroupId}
 	err = os.Mkdir(filepath.Join(tmp, "data"), 0o755)
 	if pq, _ := d.quota(root); err == nil && group != nil && pq != nil {
 		err = setProjectTree(filepath.Join(tmp, "data"), group.ProjectID)
@@ -405,14 +502,16 @@ func (d *driver) Create(_ context.Context, req *connect.Request[volumev1.CreateR
 		err = writeMetaIn(tmp, m)
 	}
 	if err == nil {
-		err = os.Rename(tmp, filepath.Join(root, spec.VolumeId))
+		err = os.Rename(tmp, filepath.Join(root, m.VolumeID))
 	}
 	if err != nil {
 		_ = os.RemoveAll(tmp) // best effort: the half-made volume
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("create volume %s: %w", spec.VolumeId, err))
+		return connect.NewError(connect.CodeInternal, fmt.Errorf("create volume %s: %w", m.VolumeID, err))
 	}
-	d.env.Logger.Info("created volume", "volume", spec.VolumeId, "sizeBytes", size)
-	return connect.NewResponse(&volumev1.CreateResponse{Volume: volumeProto(root, m)}), nil
+	if err := SyncDir(root); err != nil { // the core never makes it again, so it has to be there after a power cut
+		return connect.NewError(connect.CodeInternal, fmt.Errorf("create volume %s: %w", m.VolumeID, err))
+	}
+	return nil
 }
 
 func (d *driver) Get(_ context.Context, req *connect.Request[volumev1.GetRequest]) (*connect.Response[volumev1.GetResponse], error) {
@@ -464,13 +563,16 @@ func (d *driver) List(_ context.Context, req *connect.Request[volumev1.ListReque
 	return connect.NewResponse(out), nil
 }
 
-func (d *driver) Resize(_ context.Context, req *connect.Request[volumev1.ResizeRequest]) (*connect.Response[volumev1.ResizeResponse], error) {
+func (d *driver) Resize(ctx context.Context, req *connect.Request[volumev1.ResizeRequest]) (*connect.Response[volumev1.ResizeResponse], error) {
 	c, root, err := d.state()
 	if err != nil {
 		return nil, err
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	release, err := d.hold(ctx, root, req.Msg.VolumeId, c)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	m, err := d.load(root, req.Msg.VolumeId)
 	if err != nil {
 		return nil, err
@@ -490,19 +592,32 @@ func (d *driver) Resize(_ context.Context, req *connect.Request[volumev1.ResizeR
 	return connect.NewResponse(&volumev1.ResizeResponse{Volume: volumeProto(root, m)}), nil
 }
 
-func (d *driver) Delete(_ context.Context, req *connect.Request[volumev1.DeleteRequest]) (*connect.Response[volumev1.DeleteResponse], error) {
-	_, root, err := d.state()
+func (d *driver) Delete(ctx context.Context, req *connect.Request[volumev1.DeleteRequest]) (*connect.Response[volumev1.DeleteResponse], error) {
+	c, root, err := d.state()
 	if err != nil {
 		return nil, err
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	unlock, err := d.transfer.Lock(ctx, req.Msg.VolumeId, true)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	release, err := d.hold(ctx, root, req.Msg.VolumeId, c)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	m, err := d.load(root, req.Msg.VolumeId)
 	if err != nil {
 		return nil, err
 	}
 	if m.Lease != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("volume %s is attached to workload %s: stop and detach it first", m.VolumeID, m.Lease.WorkloadID))
+	}
+	if d.shared && m.Closed { // elsewhere this is the old copy; here it is all there is
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf(
+			"volume %s is between two machines, and both have the same files on this storage: deleting it here would delete them for both. "+
+				"Start its service once on the machine it belongs to, then delete it; or remove %s by hand", m.VolumeID, filepath.Join(root, m.VolumeID)))
 	}
 	// Rename first, so the volume disappears atomically even if removal is slow or fails.
 	trash := filepath.Join(root, fmt.Sprintf(".deleting-%s-%d", m.VolumeID, time.Now().UnixNano()))
@@ -519,58 +634,61 @@ func (d *driver) Delete(_ context.Context, req *connect.Request[volumev1.DeleteR
 	return connect.NewResponse(&volumev1.DeleteResponse{}), nil
 }
 
-func (d *driver) Attach(_ context.Context, req *connect.Request[volumev1.AttachRequest]) (*connect.Response[volumev1.AttachResponse], error) {
-	_, root, err := d.state()
+func (d *driver) Attach(ctx context.Context, req *connect.Request[volumev1.AttachRequest]) (*connect.Response[volumev1.AttachResponse], error) {
+	c, root, err := d.state()
 	if err != nil {
 		return nil, err
 	}
-	if req.Msg.WorkloadId == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("workload id is required"))
+	release, err := d.hold(ctx, root, req.Msg.VolumeId, c)
+	if err != nil {
+		return nil, err
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer release()
 	m, err := d.load(root, req.Msg.VolumeId)
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case m.Lease != nil && m.Lease.WorkloadID == req.Msg.WorkloadId: // idempotent
-	case m.Lease != nil && !req.Msg.TakeOver:
-		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf(
-			"volume %s is attached to workload %s (single writer). Stop that workload first, then attach with take_over",
-			m.VolumeID, m.Lease.WorkloadID))
-	default:
-		m.Generation++
-		m.Lease = &LeaseMeta{WorkloadID: req.Msg.WorkloadId, Generation: m.Generation, AcquiredMs: time.Now().UnixMilli()}
+	changed, err := m.Attach(req.Msg)
+	if changed {
 		if err := writeMeta(root, m); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
-		d.env.Logger.Info("attached volume", "volume", m.VolumeID, "workload", req.Msg.WorkloadId, "generation", m.Generation)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if changed {
+		d.env.Logger.Info("attached volume", "volume", m.VolumeID, "workload", req.Msg.WorkloadId, "generation", m.Generation, "fence", m.Fence)
 	}
 	v := m.proto()
 	return connect.NewResponse(&volumev1.AttachResponse{Lease: proto.Clone(v.Lease).(*volumev1.Lease), Volume: v}), nil
 }
 
-func (d *driver) Detach(_ context.Context, req *connect.Request[volumev1.DetachRequest]) (*connect.Response[volumev1.DetachResponse], error) {
-	_, root, err := d.state()
+func (d *driver) Detach(ctx context.Context, req *connect.Request[volumev1.DetachRequest]) (*connect.Response[volumev1.DetachResponse], error) {
+	c, root, err := d.state()
 	if err != nil {
 		return nil, err
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	release, err := d.hold(ctx, root, req.Msg.VolumeId, c)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	m, err := d.load(root, req.Msg.VolumeId)
 	if err != nil {
 		return nil, err
 	}
-	l := m.Lease
-	if l == nil || l.WorkloadID != req.Msg.WorkloadId || req.Msg.Generation != 0 && req.Msg.Generation != l.Generation {
-		return connect.NewResponse(&volumev1.DetachResponse{}), nil // stale: someone else holds it now
+	changed, err := m.Detach(req.Msg)
+	if err != nil {
+		return nil, err
 	}
-	m.Lease = nil
+	if !changed {
+		return connect.NewResponse(&volumev1.DetachResponse{}), nil // stale: someone else holds it now; or done before
+	}
 	if err := writeMeta(root, m); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	d.env.Logger.Info("detached volume", "volume", m.VolumeID, "workload", req.Msg.WorkloadId)
+	d.env.Logger.Info("detached volume", "volume", m.VolumeID, "workload", req.Msg.WorkloadId, "closed", m.Closed, "fence", m.Fence)
 	return connect.NewResponse(&volumev1.DetachResponse{}), nil
 }
 
@@ -614,6 +732,64 @@ func (d *driver) measure(root, id string, c Config) usageEntry {
 	})
 	d.usage[id] = cached
 	return cached
+}
+
+// ---- copies on other machines ----
+
+func (d *driver) newTransfer() *Transfer {
+	return &Transfer{Log: d.env.Logger, Mu: &d.mu, Fault: d.opts.Fault,
+		State: func() (TransferConfig, string, error) {
+			c, root, err := d.state()
+			return c.TransferConfig, root, err
+		},
+		Validate: func(spec *volumev1.VolumeSpec) error {
+			if diag := validate(spec, *d.cfg.Get()); len(diag.Errors) > 0 {
+				return connect.NewError(connect.CodeInvalidArgument, errors.New(diag.Errors[0].Path+": "+diag.Errors[0].Message))
+			}
+			return nil
+		},
+		Create: func(_ context.Context, m *Meta) error {
+			c := *d.cfg.Get()
+			if m.SizeBytes == 0 {
+				m.SizeBytes = gib(c.DefaultSizeGiB)
+			}
+			return d.makeVolume(d.root, m, nil, c)
+		},
+		Grow: func(_ context.Context, m *Meta, size uint64) error { m.SizeBytes = size; return nil },
+		Free: func(context.Context) (int64, bool) {
+			c, root, err := d.state()
+			free, ok := freeBytes(root)
+			return int64(min(free, math.MaxInt64)) - int64(gib(c.MinFreeGiB)), ok && err == nil //nolint:gosec // bounded
+		},
+		Changed: func(id string) { delete(d.usage, id) },
+	}
+}
+
+// noTransfer refuses copies on a driver whose capabilities hook turns them off.
+func (d *driver) noTransfer() error {
+	if d.opts.Capabilities == nil {
+		return nil
+	}
+	caps := &volumev1.Capabilities{Transfer: true}
+	d.opts.Capabilities(caps)
+	if caps.Transfer {
+		return nil
+	}
+	return connect.NewError(connect.CodeUnimplemented, fmt.Errorf("%s does not copy volumes to other machines: its storage is reached from every machine that has the same settings, or take a backup and restore it there", d.opts.ID))
+}
+
+func (d *driver) Export(ctx context.Context, req *connect.Request[volumev1.ExportRequest], stream *connect.ServerStream[volumev1.ExportResponse]) error {
+	if err := d.noTransfer(); err != nil {
+		return err
+	}
+	return d.transfer.Export(ctx, req, stream)
+}
+
+func (d *driver) Import(ctx context.Context, stream *connect.ClientStream[volumev1.ImportRequest]) (*connect.Response[volumev1.ImportResponse], error) {
+	if err := d.noTransfer(); err != nil {
+		return nil, err
+	}
+	return d.transfer.Import(ctx, stream)
 }
 
 // InstanceSchema is v/dir's instance schema, for drivers that extend it (v/nfs).

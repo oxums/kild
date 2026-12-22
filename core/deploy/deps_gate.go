@@ -33,10 +33,11 @@ const (
 	TriggerSchedule  = "schedule"  // a scheduled changeset (core/gates)
 	TriggerRollback  = "rollback"  // a rollback to an earlier deployment
 	TriggerRotation  = "rotation"  // a secret rotation redeploying its dependents (core/rotation, D205)
+	TriggerPlacement = "placement" // the same version on other machines: a drained node, a rebalance (D356)
 )
 
 // Triggers lists every trigger, for settings and validation.
-var Triggers = []string{TriggerManual, TriggerPush, TriggerUpdate, TriggerIaC, TriggerAssistant, TriggerSchedule, TriggerRollback, TriggerRotation}
+var Triggers = []string{TriggerManual, TriggerPush, TriggerUpdate, TriggerIaC, TriggerAssistant, TriggerSchedule, TriggerRollback, TriggerRotation, TriggerPlacement}
 
 // GateVerdict answers "may this deployment start now?".
 type GateVerdict struct {

@@ -128,6 +128,9 @@ type Service struct {
 	Now        func() time.Time
 	// Resync asks the routers for new route tables (deploy.Engine.ResyncRoutes).
 	Resync func()
+	// Machines are the other machines that serve public traffic (D356), nil:
+	// none. false: not known yet, just after a start, so nothing is changed.
+	Machines func() ([]Machine, bool)
 	// Probe checks host's certificate (nil: a TLS dial to host:443).
 	Probe func(ctx context.Context, host string) error
 
@@ -226,6 +229,9 @@ func (s *Service) Run(ctx context.Context) {
 			}
 			return true
 		})
+		if d := s.nextSilent(); d > 0 && d < wait {
+			wait = d
+		}
 	}
 }
 

@@ -31,6 +31,7 @@ import (
 	"github.com/lu2000luk/kild/core/nodes"
 	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/notify"
+	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/sandbox"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/update"
@@ -79,6 +80,7 @@ func (s *Server) newNodes() *nodes.Service {
 
 func (s *Server) startNodes(ctx context.Context) {
 	s.nodes.SetWorkloads(nodeWork{s})
+	s.routers.ctx = ctx
 	if err := s.nodes.Start(ctx); err != nil {
 		s.log.Error("nodes could not be started, so other machines stay disconnected until kild restarts", "err", err)
 	}
@@ -190,7 +192,7 @@ func (s *Server) nodeInstances(ctx context.Context, c *agent.Client) ([]*agentv1
 	var out []*agentv1.ComponentInstance
 	names := map[string]bool{}
 	for _, ci := range list {
-		if !slices.Contains(agent.HostSide, ci.Component) || !agentNameRE.MatchString(ci.Name) || len(ci.Config) > 0 && !json.Valid(ci.Config) || names[ci.Name] {
+		if !agent.Runs(ci.Component) || !agentNameRE.MatchString(ci.Name) || len(ci.Config) > 0 && !json.Valid(ci.Config) || names[ci.Name] {
 			continue
 		}
 		names[ci.Name] = true
@@ -253,15 +255,23 @@ func (s *Server) nodeSnapshots() []component.Snapshot {
 	if !s.nodes.Exists() {
 		return nil
 	}
+	var out []component.Snapshot
+	for _, id := range s.placedOn() { // services (ops_placement.go)
+		if node, name, _ := deploy.ParseAgentID(id); s.nodes.Reach(node) == nil {
+			out = append(out, component.Snapshot{ID: id, Kind: "container", Component: "c/container", Name: name, State: component.StateServing})
+		}
+	}
+	for _, id := range s.routers.up() { // access logs (ops_routers.go)
+		out = append(out, component.Snapshot{ID: deploy.AgentID(id, deploy.RouterInstance), Kind: "ingress", Component: nodeRouter, Name: deploy.RouterInstance, State: component.StateServing})
+	}
 	placed, err := s.sbx().Placed(context.Background())
 	if err != nil {
 		s.log.Warn("reading which sandboxes are on nodes", "err", err)
-		return nil
+		return out
 	}
 	s.nodePlaced.Store(&placed)
-	var out []component.Snapshot
 	for id := range placed {
-		if node, name, _ := deploy.ParseAgentID(id); s.nodes.Reach(node) == nil {
+		if node, name, _ := deploy.ParseAgentID(id); s.nodes.Reach(node) == nil && !slices.ContainsFunc(out, func(x component.Snapshot) bool { return x.ID == id }) {
 			out = append(out, component.Snapshot{ID: id, Kind: "container", Component: "c/gvisor", Name: name, State: component.StateServing})
 		}
 	}
@@ -269,11 +279,15 @@ func (s *Server) nodeSnapshots() []component.Snapshot {
 }
 
 // workloadLabels says whose logs and stats a workload's are. A node's word is
-// not taken for it: only a sandbox this server put there counts, with the
+// not taken for it: only what this server put there counts, with the
 // environment this server knows, so no node can write into others' logs.
 func (s *Server) workloadLabels(instance string, lb map[string]string) map[string]string {
-	if node, _, _ := deploy.ParseAgentID(instance); node == "" {
+	node, _, _ := deploy.ParseAgentID(instance)
+	if node == "" {
 		return lb
+	}
+	if lb[deploy.LabelDeployment] != "" {
+		return s.placedLabels(node, lb)
 	}
 	placed := s.nodePlaced.Load()
 	if placed == nil {
@@ -289,7 +303,7 @@ func (s *Server) workloadLabels(instance string, lb map[string]string) map[strin
 
 // ---- what is on nodes ----
 
-// nodeWork tells core/nodes about the sandboxes and dev boxes on each machine.
+// nodeWork tells core/nodes about the services, sandboxes and dev boxes on each machine.
 type nodeWork struct{ s *Server }
 
 const workDevbox = "dev box"
@@ -311,14 +325,24 @@ func (w nodeWork) On(ctx context.Context) (map[string][]nodes.Work, error) {
 		}
 		out[b.Node] = append(on, nodes.Work{Kind: workDevbox, ID: b.ID, Name: b.Name, ProjectID: b.ProjectID, State: b.State})
 	}
-	return out, nil
+	return out, w.services(ctx, out)
 }
 
 func (w nodeWork) Clear(ctx context.Context, node string, force bool) ([]string, error) {
-	return w.s.sbx().ClearNode(ctx, node, force)
+	did, err := w.s.sbx().ClearNode(ctx, node, force)
+	moved, merr := w.s.deploy.ClearNode(ctx, node, force)
+	return append(did, moved...), errors.Join(err, merr)
 }
 
+// Delete deletes what only exists there. Services are not deleted with a
+// machine: they start on others first, and one with its data there stops this.
 func (w nodeWork) Delete(ctx context.Context, node string) error {
+	if err := w.dataStays(ctx, node); err != nil {
+		return err
+	}
+	if err := w.moveAway(ctx, node); err != nil {
+		return err
+	}
 	boxes, err := w.s.devboxes().OnNodes(ctx)
 	if err != nil {
 		return err
@@ -611,7 +635,7 @@ func (s *Server) nodesAdmin(ctx context.Context, act authz.Action) (context.Cont
 
 func (s *Server) serverNode() nodes.Node {
 	f, u := agent.ThisMachine(cmp.Or(s.dataDir, "."))
-	return nodes.Node{ID: nodes.ServerID, Name: nodes.ServerID, Server: true, State: nodes.StateReady, Usable: true, Facts: nodes.FactsOf(f), Usage: nodes.UsageOf(u),
+	return nodes.Node{ID: nodes.ServerID, Name: nodes.ServerID, Server: true, Region: placement.SetServerRegion.Get(s.cfg, config.Instance), Public: true, PublicAddresses: []string{}, State: nodes.StateReady, Usable: true, Facts: nodes.FactsOf(f), Usage: nodes.UsageOf(u),
 		Checks: []nodes.Check{}, Steps: []nodes.Step{}, Warnings: []string{}, Work: []nodes.Work{}}
 }
 
@@ -621,7 +645,7 @@ func notServer(ref, what string) error {
 		return nil
 	}
 	return problem(http.StatusConflict, "server_machine", "This is the server's own machine",
-		"Kild itself runs on it, so it cannot be "+what+". For new sandboxes, set sandbox.node to another node to keep them off it.")
+		"Kild itself runs on it, so it cannot be "+what+". To keep new work off it, set sandbox.node to another node for sandboxes, and turn placement.use_server off for services.")
 }
 
 func (s *Server) joinCommands(t *nodes.JoinToken) (install, rejoin string) {
@@ -669,7 +693,10 @@ func (s *Server) registerNodes() {
 		if err != nil {
 			return nil, s.fail(err)
 		}
-		n.Warnings = append(n.Warnings, s.mesh.Warnings(n.ID)...)
+		n.Warnings = append(append(n.Warnings, s.mesh.Warnings(n.ID)...), s.routers.Warnings(n.ID)...)
+		if c, ok := s.routers.Check(n.ID, n.Public, firstAddresses(n)); ok {
+			n.Checks = append(n.Checks, c)
+		}
 		return &nodeOut{*n}, nil
 	}
 
@@ -768,15 +795,29 @@ func (s *Server) registerNodes() {
 	type nodeRenameIn struct {
 		ID   string `path:"id" doc:"A node's id or name."`
 		Body struct {
-			Name string `json:"name" maxLength:"40"`
+			Name            string    `json:"name,omitempty" maxLength:"40" doc:"Empty: as it is."`
+			Region          *string   `json:"region,omitempty" maxLength:"40" doc:"Which region it counts for, like eu-west: services can ask for replicas per region. Empty text: none."`
+			Public          *bool     `json:"public,omitempty" doc:"It serves public traffic: a router runs there with the certificates of the names it serves, and its address is published. Only for machines you trust with those."`
+			PublicAddresses *[]string `json:"publicAddresses,omitempty" maxItems:"10" doc:"Where visitors reach it. Empty: the address its connection comes from."`
 		}
 	}
-	huma.Register(s.api, huma.Operation{OperationID: "rename-node", Method: http.MethodPatch, Path: "/v1/nodes/{id}", Tags: tags,
-		Summary: "Rename a node", Description: "Its id stays, and so does everything on it. Settings that name a node (sandbox.node) are not changed along."},
+	huma.Register(s.api, huma.Operation{OperationID: "update-node-settings", Method: http.MethodPatch, Path: "/v1/nodes/{id}", Tags: tags,
+		Summary: "Rename a node, or change its region and whether it serves public traffic",
+		Description: "Its id stays, and so does everything on it. Settings that name a node (sandbox.node) are not changed along. What runs there is not moved by a new region: that counts from the next deployment on. " +
+			"For the server's own machine only region can be set (the setting placement.server_region)."},
 		func(ctx context.Context, in *nodeRenameIn) (*nodeOut, error) {
 			ctx, err := s.nodesAdmin(ctx, authz.Manage)
+			if err == nil && in.ID == nodes.ServerID && in.Body.Region != nil && in.Body.Name == "" && in.Body.Public == nil && in.Body.PublicAddresses == nil {
+				if err = nodes.CheckRegion(*in.Body.Region); err == nil {
+					err = s.cfg.Set(config.Ref{Scope: config.ScopeInstance}, placement.SetServerRegion.Key, *in.Body.Region, store.Actor(ctx))
+				}
+				if err != nil {
+					return nil, s.fail(err)
+				}
+				return &nodeOut{s.serverNode()}, nil
+			}
 			if err == nil {
-				err = notServer(in.ID, "renamed")
+				err = notServer(in.ID, "renamed, and it always serves public traffic")
 			}
 			if err != nil {
 				return nil, s.fail(err)
@@ -785,8 +826,15 @@ func (s *Server) registerNodes() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			if err := s.nodes.Rename(ctx, n.ID, strings.TrimSpace(in.Body.Name)); err != nil {
-				return nil, s.fail(err)
+			if name := strings.TrimSpace(in.Body.Name); name != "" && name != n.Name {
+				if err := s.nodes.Rename(ctx, n.ID, name); err != nil {
+					return nil, s.fail(err)
+				}
+			}
+			if v := (nodes.Serving{Region: in.Body.Region, Public: in.Body.Public, Addresses: in.Body.PublicAddresses}); v != (nodes.Serving{}) {
+				if err := s.nodes.SetServing(ctx, n.ID, v); err != nil {
+					return nil, s.fail(err)
+				}
 			}
 			return show(ctx, n.ID)
 		})
@@ -794,7 +842,7 @@ func (s *Server) registerNodes() {
 	type nodeRemoveIn struct {
 		ID      string `path:"id" doc:"A node's id or name."`
 		Confirm string `query:"confirm" doc:"The node's name."`
-		Work    string `query:"work" enum:"delete,leave" doc:"What happens to what is on it. delete: all of it is deleted first, which needs the node connected. leave: nothing there is stopped, and its sandboxes are marked lost; also for a connected node that is broken or no longer trusted. Empty: delete while it is connected, leave once it is unreachable."`
+		Work    string `query:"work" enum:"delete,leave" doc:"What happens to what is on it. delete: sandboxes and dev boxes are deleted and services start on other nodes first, which needs the node connected; refused while a volume of a service is there. leave: nothing there is stopped, its sandboxes are marked lost and its services start elsewhere at once, except those with a volume; also for a connected node that is broken or no longer trusted. Empty: delete while it is connected, leave once it is unreachable."`
 	}
 	type nodeRemoveOut struct {
 		Body struct {
@@ -803,7 +851,7 @@ func (s *Server) registerNodes() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "remove-node", Method: http.MethodDelete, Path: "/v1/nodes/{id}", Tags: tags,
 		Summary: "Remove a node",
-		Description: "Deletes the sandboxes, snapshots and dev boxes on it (work=delete), then its certificate stops working. With work=leave nothing there is stopped: what was on it is marked lost, " +
+		Description: "Moves services off it and deletes the sandboxes, snapshots and dev boxes on it (work=delete), then its certificate stops working. With work=leave nothing there is stopped: what was on it is marked lost, " +
 			"and the answer says what may still run there. When something cannot be deleted the node stays, closed for new work (502 node_work_stays). Needs confirm=<name>."},
 		func(ctx context.Context, in *nodeRemoveIn) (*nodeRemoveOut, error) {
 			ctx, err := s.nodesAdmin(ctx, authz.Manage)
@@ -860,14 +908,14 @@ func (s *Server) registerNodes() {
 
 	type nodeDrainIn struct {
 		ID      string `path:"id" doc:"A node's id or name."`
-		Force   bool   `query:"force" doc:"Do not wait for sandboxes in use: pause those too."`
+		Force   bool   `query:"force" doc:"Do not wait for sandboxes in use and services with a volume: pause those and move these with their data, which stops them for the end of the copy."`
 		Cancel  bool   `query:"cancel" doc:"End the drain and allow new work as before."`
 		Confirm bool   `query:"confirm" doc:"Required, except with cancel: it pauses what runs there."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "drain-node", Method: http.MethodPost, Path: "/v1/nodes/{id}/drain", Tags: tags,
 		Summary: "Move work away from a node",
-		Description: "Closes it for new work and pauses what nobody uses, with its memory and files kept on the node. Sandboxes in use are waited for, up to cluster.drain.timeout; then the node asks: " +
-			"force pauses them too, cancel goes back. Drained, the machine can be switched off."},
+		Description: "Closes it for new work, starts its services on other nodes without a gap, and pauses sandboxes nobody uses, with their memory and files kept on the node. Sandboxes in use and services with a volume there are waited for, " +
+			"up to cluster.drain.timeout; then the node asks: force pauses those sandboxes and moves those services with their data, cancel goes back. Drained, the machine can be switched off."},
 		func(ctx context.Context, in *nodeDrainIn) (*nodeOut, error) {
 			ctx, err := s.nodesAdmin(ctx, authz.Manage)
 			if err == nil {
@@ -888,10 +936,20 @@ func (s *Server) registerNodes() {
 			}
 			if !in.Confirm {
 				detail := "Node " + n.Name + " gets no new work"
-				if names := workNames(n.Work, func(w nodes.Work) bool { return w.Running && !w.InUse }); names != "" {
+				if names := workNames(n.Work, func(w nodes.Work) bool { return w.Kind == workService }); names != "" {
+					detail += ". Started on other nodes without a gap: " + names
+				}
+				if names := workNames(n.Work, func(w nodes.Work) bool { return w.Kind == workBound }); names != "" {
+					if in.Force {
+						detail += ". Moved with their data, and stopped for the end of the copy: " + names
+					} else {
+						detail += ". Their data is there, so they stay until you move them: " + names
+					}
+				}
+				if names := workNames(n.Work, func(w nodes.Work) bool { return w.Running && !w.InUse && w.Kind != workService && w.Kind != workBound }); names != "" {
 					detail += ". Paused now: " + names
 				}
-				if names := workNames(n.Work, func(w nodes.Work) bool { return w.Running && w.InUse }); names != "" {
+				if names := workNames(n.Work, func(w nodes.Work) bool { return w.Running && w.InUse && w.Kind != workBound }); names != "" {
 					if in.Force {
 						detail += ". In use, and paused now too: " + names
 					} else {

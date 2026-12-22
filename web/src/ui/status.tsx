@@ -170,23 +170,28 @@ export function ServiceStatus({
   className,
   notDeployedLabel,
   problem,
+  waits,
 }: {
   status: Resource["status"] | undefined;
   className?: string;
   notDeployedLabel?: string;
   /** What its router can't serve (D78): shown as a "Not reachable" pill when no failed deploy is. */
   problem?: string;
+  /** It waits for a machine that does not answer, or its data moves (D356): said before the route problem, which it causes. */
+  waits?: { label: string; tip: string };
 }) {
   const s = serviceStatus(status, notDeployedLabel);
   // While its image is pulled: "Pulling 42%" instead of "Deploying…" (D83).
   const pulling = pullStatusLabel(usePull(status?.state === "deploying" ? status.deploymentId : undefined));
   const spring = useSpring("bouncy");
   const reduce = useReduce();
-  const pill = s.lastDeployFailed
+  const pill: { key: string; label: string; tip: string; calm?: boolean } | null = s.lastDeployFailed
     ? { key: "failed", label: "Last deploy failed", tip: status?.message || "The newest deployment failed; the previous one is still serving." }
-    : problem
-      ? { key: "route", label: "Not reachable", tip: problem }
-      : null;
+    : waits
+      ? { key: "waits", ...waits, calm: true }
+      : problem
+        ? { key: "route", label: "Not reachable", tip: problem }
+        : null;
   return (
     <span className="relative inline-flex max-w-full min-w-0">
       <AnimatePresence initial={false}>
@@ -200,8 +205,15 @@ export function ServiceStatus({
             className="absolute bottom-full left-0 mb-1 flex w-max"
           >
             <Tip content={pill.tip}>
-              <span className="inline-flex h-4 max-w-full items-center gap-1 truncate rounded-full bg-crashed/12 pr-1.5 pl-1 font-sans text-2xs leading-4 font-medium whitespace-nowrap text-crashed shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-crashed)_25%,transparent)]">
-                <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-crashed" />
+              <span
+                className={cn(
+                  "inline-flex h-4 max-w-full items-center gap-1 truncate rounded-full pr-1.5 pl-1 font-sans text-2xs leading-4 font-medium whitespace-nowrap",
+                  pill.calm
+                    ? "bg-warning/12 text-warning shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-warning)_25%,transparent)]"
+                    : "bg-crashed/12 text-crashed shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-crashed)_25%,transparent)]",
+                )}
+              >
+                <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />
                 {pill.label}
               </span>
             </Tip>

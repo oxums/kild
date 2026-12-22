@@ -45,7 +45,7 @@ Kild adds these to every service, function, cron job and sandbox, with no setup.
 |---|---|---|
 | `KILD_DEPLOYMENT_ID` | `RAILWAY_DEPLOYMENT_ID` | The deployment |
 | `KILD_REPLICA_ID`, `KILD_REPLICA_INDEX` | `RAILWAY_REPLICA_ID` | This replica's id, and its number starting at 1 |
-| `KILD_REPLICA_REGION` | `RAILWAY_REPLICA_REGION` | The node's region, once regions exist (P4) |
+| `KILD_REPLICA_REGION` | `RAILWAY_REPLICA_REGION` | The region of the node the replica runs on. Not set when that node has none |
 | `KILD_VOLUME_NAME`, `KILD_VOLUME_MOUNT_PATH` | `RAILWAY_VOLUME_NAME`, `RAILWAY_VOLUME_MOUNT_PATH` | The attached volume. With several volumes, the first one; all of them are listed in `KILD_VOLUMES` as JSON |
 
 **Source** (build and run time, when the deployment came from git)

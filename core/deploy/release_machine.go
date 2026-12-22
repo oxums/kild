@@ -288,7 +288,7 @@ func (e *Engine) tick(ctx context.Context, ops store.Ops, r *Rollout, at time.Ti
 // of a release next to the deployment it replaces (D196).
 func (e *Engine) goLive(ctx context.Context, d *domain.Deployment, snap *Snapshot) error {
 	rc := releaseOf(snap.Resource)
-	if rc.Strategy == StrategyRolling || d.RollbackOf != "" || !FlagRelease.OnFor(e.cfg, snap.ProjectID) {
+	if rc.Strategy == StrategyRolling || d.RollbackOf != "" || snap.Trigger == TriggerPlacement || !FlagRelease.OnFor(e.cfg, snap.ProjectID) {
 		return e.cutover(ctx, d, snap, "Running") // a rollback is instant, never a release
 	}
 	stable, err := e.stableFor(ctx, d)
@@ -376,7 +376,7 @@ func (e *Engine) newRollout(d *domain.Deployment, snap *Snapshot, stable *domain
 // canary's first share of them (release.canary.scale), else all.
 func (e *Engine) releaseReplicas(ctx context.Context, d *domain.Deployment, snap *Snapshot, n int) int {
 	rc := releaseOf(snap.Resource)
-	if rc.Strategy != StrategyCanary || len(rc.Steps) == 0 || d.RollbackOf != "" || !FlagRelease.OnFor(e.cfg, snap.ProjectID) {
+	if rc.Strategy != StrategyCanary || len(rc.Steps) == 0 || d.RollbackOf != "" || snap.Trigger == TriggerPlacement || !FlagRelease.OnFor(e.cfg, snap.ProjectID) {
 		return n
 	}
 	if s, err := e.stableFor(ctx, d); err != nil || s == nil {

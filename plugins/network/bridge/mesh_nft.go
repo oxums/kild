@@ -5,6 +5,8 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+
+	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 )
 
 // The rules of the network between nodes (D353). A node is not trusted by the
@@ -20,7 +22,12 @@ import (
 //     only between two ranges of one environment.
 //   - Nothing else of this machine is reachable from the tunnel: not its
 //     services, not its LAN, not its other bridges. Only the one port for nodes
-//     (the image registry on the server) and pings.
+//     (the image registry on the server), pings, and an environment's own node
+//     services (KV and queue endpoints, services.go) for that environment.
+//   - A kild connect peer goes on to its environment's workloads on other nodes
+//     with this node's address; nothing opens a connection back to it.
+//   - A node with a router of its own (D356) opens connections to workloads of
+//     the environments it serves, from its own address, and to no others.
 //
 // Both directions are checked by address, with no shortcut for established
 // connections, except answers to the router and to siblings that may not open
@@ -36,6 +43,7 @@ type ruleMesh struct {
 	ServicePort uint32
 	Nets        []ruleMeshNet
 	CIDRs       []string // every remote range
+	Routers     []*networkv1.MeshRouter
 }
 
 // ruleMeshNet is one environment network's sides.
@@ -65,6 +73,7 @@ func (n *network) ruleMesh() *ruleMesh {
 	}
 	addr := netip.MustParsePrefix(m.req.Address)
 	out := &ruleMesh{Dev: n.meshDev(), Addr: addr.Addr().String(), Nodes: addr.Masked().String(), Router: m.req.RouterAddress, Port: m.port, ServicePort: m.req.ServicePort}
+	out.Routers = m.req.Routers
 	seen := map[string]bool{}
 	for _, mn := range m.req.Networks {
 		x := ruleMeshNet{ID: mn.NetworkId, Remote: mn.Remote, Siblings: mn.ReachableFrom}
@@ -83,6 +92,19 @@ func (n *network) ruleMesh() *ruleMesh {
 		}
 	}
 	return out
+}
+
+// from is where the workloads of a bridge's environment on other nodes send from, "" for nowhere.
+func (m *ruleMesh) from(bridge string) string {
+	if m == nil || m.Nodes == "" {
+		return ""
+	}
+	for _, x := range m.Nets {
+		if x.Bridge == bridge {
+			return families[0].only(x.Remote)
+		}
+	}
+	return ""
 }
 
 // only keeps the ranges of one family, as an nft set, "" for none.
@@ -141,6 +163,12 @@ func hookMesh(r func(string, string, ...any), in ruleInput) {
 		}
 	}
 	r("forward", "iifname %s jump %s", dev, meshChainIn)
+	for _, c := range in.Connect {
+		if to := m.from(c.Bridge); to != "" { // before the drop below; cn_out checked it already
+			r("forward", "iifname %s oifname %s ip saddr %s ip daddr %s accept", quote(c.Dev), dev, c.Pool, to)
+			r("postrouting", "iifname %s oifname %s ip saddr %s snat ip to %s", quote(c.Dev), dev, c.Pool, m.Addr)
+		}
+	}
 	r("forward", "oifname %s iifname != %s iifname != %s counter name %s drop", dev, glob, dev, quote(meshRefusedCounter))
 	for _, way := range []string{"oifname", "iifname"} { // both: the two ends of a connection may have older, wider interfaces
 		r("forward", "%s %s tcp flags & (syn | rst) == syn tcp option maxseg size set rt mtu", way, dev)
@@ -192,10 +220,29 @@ func renderMesh(r func(string, string, ...any), in ruleInput, reject string) {
 				}
 			}
 		}
+		for _, rt := range m.Routers {
+			from := []string{rt.Address}
+			for _, id := range rt.Networks {
+				x := byID[id]
+				if x.Bridge != "" {
+					pass(meshChainIn, "oifname "+quote(x.Bridge), from, x.Local, "return")
+					pass(meshChainOut, "iifname "+quote(x.Bridge), x.Local, from, "ct state established,related return")
+				}
+				if m.Router == "" { // the relay
+					pass(meshChainIn, "oifname "+dev, from, x.Remote, "return")
+					pass(meshChainIn, "oifname "+dev, x.Remote, from, "ct state established,related return")
+				}
+			}
+		}
 	}
 	if locals := families[0].cidrs(in); m.Router != "" && locals != "" {
 		r(meshChainIn, "oifname %s ip saddr %s ip daddr %s return", glob, m.Router, locals)
 		r(meshChainOut, "ip saddr %s ip daddr %s ct state established,related return", locals, m.Router)
+	}
+	for _, c := range in.Connect {
+		if from := m.from(c.Bridge); from != "" {
+			r(meshChainIn, "oifname %s ip saddr %s ip daddr %s ct state established,related return", quote(c.Dev), from, c.Pool)
+		}
 	}
 	if m.Nodes == "" { // it is being removed
 		r(meshChainIn, "%s", refuse)
@@ -215,6 +262,13 @@ func renderMesh(r func(string, string, ...any), in ruleInput, reject string) {
 	r(meshChainHost, "ip saddr %s ip daddr %s icmp type echo-request accept", m.Nodes, m.Addr)
 	if m.ServicePort != 0 {
 		r(meshChainHost, "ip saddr %s ip daddr %s tcp dport %d accept", m.Nodes, m.Addr, m.ServicePort)
+	}
+	for _, n := range in.Nets {
+		if from := m.from(n.Bridge); from != "" {
+			for _, p := range n.Services {
+				r(meshChainHost, "ip saddr %s ip daddr %s tcp dport %d accept", from, n.GW4, p[1])
+			}
+		}
 	}
 	r(meshChainHost, "%s", refuse)
 }

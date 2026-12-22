@@ -134,7 +134,7 @@ func (e *Engine) pressureCandidates(ctx context.Context) ([]pressureCandidate, e
 		}
 		for _, d := range list.Items {
 			snap := ReadSnapshot(d)
-			if snap.Resource == nil || specOf(snap.Resource).Config.CronSchedule != "" {
+			if snap.Resource == nil || specOf(snap.Resource).Config.CronSchedule != "" || !e.hasServerReplica(d.ID) {
 				continue
 			}
 			c := pressureCandidate{d: d, snap: snap, plan: e.planMemory(ctx, &snap, d.EnvironmentID), preview: e.isPreview(ctx, d.EnvironmentID)}

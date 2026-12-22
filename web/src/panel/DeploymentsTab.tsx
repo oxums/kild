@@ -27,6 +27,8 @@ import { errorText } from "./ops";
 import { FolderDrop } from "./FolderDrop";
 import { openDeployment } from "./panel-store";
 import { deployFolderTo } from "./upload";
+import { dotsText, nodesText } from "@/nodes/placement-logic";
+import { useDeploymentPlaces } from "@/nodes/placement-queries";
 
 const ACTIVE = new Set(["active", "sleeping", "paused", "queued", "waiting", "building", "deploying", "draining"]);
 const IN_PROGRESS = new Set(["queued", "waiting", "building", "deploying"]);
@@ -191,6 +193,9 @@ function Card({ d, envId }: { d: Deployment; envId: string }) {
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   const subject = { resourceId: d.resourceId, deploymentId: d.id, envId };
+  // With several machines: the ones its replicas are on.
+  const places = useDeploymentPlaces(envId, d.id);
+  const node = nodesText(places) || (places.length ? "waits for a node" : d.node);
   const menu = useContextMenu(() => [
     actionItem("deployment.open", { subject }),
     actionItem("deployment.build_logs", { subject }),
@@ -247,10 +252,10 @@ function Card({ d, envId }: { d: Deployment; envId: string }) {
             emulated
           </span>
         )}
-        {d.node && tone !== "old" && (
-          <span className="inline-flex h-6 items-center gap-1 rounded-full bg-tint/[0.05] px-2 font-mono text-[10px] text-fg-muted">
-            <Server size={11} strokeWidth={1.8} aria-hidden />
-            {d.node}
+        {node && tone !== "old" && (
+          <span title={places.length ? dotsText(places) : undefined} className="inline-flex h-6 max-w-44 items-center gap-1 rounded-full bg-tint/[0.05] px-2 font-mono text-[10px] text-fg-muted">
+            <Server size={11} strokeWidth={1.8} aria-hidden className="shrink-0" />
+            <span className="truncate">{node}</span>
           </span>
         )}
         <IconButton

@@ -33,6 +33,9 @@ import { FileTab, useFileDrop } from "@/panel/files/FileTab";
 import { ScanShield } from "@/scan/ScanShield";
 import { StaticBadge } from "@/static/StaticBadge";
 import { SizingChip } from "@/insight/SizingChip";
+import { cardDots, cardNote } from "@/nodes/placement-logic";
+import { usePlaces } from "@/nodes/placement-queries";
+import { NodeDots } from "@/nodes/Replicas";
 
 function RenameInput({ envId, id, name }: { envId: string; id: string; name: string }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -196,6 +199,8 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
   const spring = useSpring("bouncy");
   const drop = useFileDrop(envId, id, !!r && r.kind !== "volume" && r.kind !== "bucket" && r.kind !== "static" && r.kind !== "queue" && r.kind !== "kv");
   const stats = useReportsStats(id);
+  // Where its replicas and its data are (D356). Empty with one machine.
+  const places = usePlaces(envId, id, r ? [id, ...r.volumes.map((v) => v.id)] : undefined, r?.status?.deploymentId);
 
   if (!r) return <div style={{ width, height }} />;
   if (r.kind === "bucket") return <BucketNode id={id} />;
@@ -203,6 +208,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
   if (r.kind === "kv") return <KVNode id={id} />;
   const tone = r.status ? serviceStatus(r.status).tone : "old";
   const isVolume = r.kind === "volume";
+  const note = cardNote(places.volumes);
 
   return (
     <div className="k-node group/node" data-staged={staged || undefined} data-tone={tone} style={{ width }} {...drop.props}>
@@ -239,15 +245,18 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
         {isVolume ? (
           // A volume on its own: its usage, and how to attach it.
           <div id={`k-status-${id}`} className="absolute right-3.5 bottom-3 left-3.5 flex items-center justify-between gap-2 text-xs">
-            <span className="truncate text-fg-subtle">Drop onto a service</span>
+            <span className={note ? "truncate text-warning" : "truncate text-fg-subtle"} title={note?.tip}>
+              {note?.label ?? "Drop onto a service"}
+            </span>
             <span className="font-mono text-2xs">
               <Usage volume={{ usedBytes: r.usedBytes ?? 0, sizeBytes: r.sizeBytes ?? 0, usage: r.usage, sizeGroup: r.sizeGroup }} />
             </span>
           </div>
         ) : (
           <>
-            <div id={`k-status-${id}`} className="absolute bottom-3 left-3.5 right-16">
-              <ServiceStatus status={r.status} notDeployedLabel="Not deployed" className="font-sans text-xs" problem={r.routeErrors?.[0]?.message} />
+            <div id={`k-status-${id}`} className="absolute bottom-3 left-3.5 right-16" style={{ paddingRight: cardDots(places.replicas).length * 9 || undefined }}>
+              <ServiceStatus status={r.status} notDeployedLabel="Not deployed" className="font-sans text-xs" problem={r.routeErrors?.[0]?.message} waits={note} />
+              <NodeDots replicas={places.replicas} className="absolute inset-y-0 right-0 items-center" />
             </div>
             <div className="absolute top-3.5 right-3.5 bottom-3.5 w-9">
               <Sparklines id={id} series={cardSeries(r.kind, stats)} className="block size-full" />

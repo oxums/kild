@@ -266,6 +266,28 @@ jobs:
         if: always()
         run: just two-nodes --mesh
 
+  # Services on two machines (D356): a replica on each, a volume that moves with its data, the node's own router
+  # while the server is stopped, and the node powered off under load, which may cost only the requests in flight.
+  placement:
+    name: placement
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-placement-${{ hashFiles('go.sum') }}
+          restore-keys: go-placement-
+      - name: A server and a node
+        run: just two-nodes --placement
+
   # Point-in-time recovery on real Postgres servers, the oldest and the newest supported major (D351): the server
   # is killed twenty times during writes, the database stops, crashes and outlives a blocked destination.
   pitr:
@@ -392,7 +414,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [go, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, pitr, presets, sql, pgupgrade]
+    needs: [go, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, presets, sql, pgupgrade]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

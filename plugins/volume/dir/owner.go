@@ -24,13 +24,9 @@ func (d *driver) SetOwner(ctx context.Context, req *connect.Request[volumev1.Set
 	if err != nil {
 		return err
 	}
-	d.mu.Lock()
-	m, err := d.load(root, req.Msg.VolumeId)
-	d.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	return ChownTree(ctx, DataPath(root, m.VolumeID), req.Msg.Uid, req.Msg.Gid, time.Duration(c.SetOwnerProgressMs)*time.Millisecond, stream.Send)
+	return d.changeFiles(req.Msg.VolumeId, func() error {
+		return ChownTree(ctx, DataPath(root, req.Msg.VolumeId), req.Msg.Uid, req.Msg.Gid, time.Duration(c.SetOwnerProgressMs)*time.Millisecond, stream.Send)
+	})
 }
 
 // ChownTree gives dir and everything under it to uid:gid, sending progress

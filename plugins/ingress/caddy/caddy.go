@@ -85,6 +85,9 @@ type Config struct {
 	BatchMillis        int      `json:"accessLogBatchMillis"`
 	LogLevel           string   `json:"logLevel"`
 	ServerTiming       *bool    `json:"serverTiming"` // D168; nil: on
+	// On a machine whose certificates come from the core (D356, pushed.go).
+	ChallengeTimeoutMillis int   `json:"challengeTimeoutMillis"`
+	ChallengeMaxBytes      int64 `json:"challengeMaxBytes"`
 }
 
 var instanceSchema = []byte(`{
@@ -110,6 +113,10 @@ var instanceSchema = []byte(`{
       "description": "Install the local CA's root into this machine's trust store. Off: browsers warn until you trust <storage>/pki/authorities/local/root.crt yourself.", "x-ui": {"group": "Certificates", "order": 15, "advanced": true}},
     "storageDir": {"type": "string", "default": "", "title": "Certificate storage",
       "description": "Certificates and ACME accounts persist here, so restarts never hit rate limits. Empty: the component's state directory.", "x-ui": {"group": "Certificates", "order": 16, "advanced": true}},
+    "challengeTimeoutMillis": {"type": "integer", "default": 10000, "minimum": 100, "maximum": 120000, "title": "Challenge pass-on timeout",
+      "description": "On a node: how long the server's router may take to answer a certificate challenge this router passes on to it. Let's Encrypt itself waits about 10 seconds.", "x-ui": {"group": "Certificates", "order": 17, "unit": "ms", "advanced": true}},
+    "challengeMaxBytes": {"type": "integer", "default": 16384, "minimum": 256, "maximum": 1048576, "title": "Challenge answer limit",
+      "description": "On a node: the longest answer to a certificate challenge that is passed back. A real one has about 90 bytes.", "x-ui": {"group": "Certificates", "order": 18, "unit": "bytes", "advanced": true}},
     "dialTimeoutMillis": {"type": "integer", "default": 5000, "minimum": 100, "maximum": 120000, "title": "Upstream connect timeout", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
     "tlsHandshakeMillis": {"type": "integer", "default": 10000, "minimum": 100, "maximum": 120000, "title": "TLS handshake timeout",
       "description": "While a public KV connection string shares the HTTPS port, a client gets this long to finish its TLS handshake.", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
@@ -123,7 +130,7 @@ var instanceSchema = []byte(`{
     "l4ProbeMillis": {"type": "integer", "default": 10000, "minimum": 0, "maximum": 3600000, "title": "TCP endpoint check interval", "description": "How often the router connects to a replica behind a TCP port that is failing or untried, to report whether the app listens. Replicas that answered are not checked again. 0: off.", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
     "l4LogMillis": {"type": "integer", "default": 10000, "minimum": 0, "maximum": 3600000, "title": "TCP/UDP failure log interval", "description": "At most one line per port in this time in the service's logs when the router can't reach the app.", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
     "gracePeriodMillis": {"type": "integer", "default": 30000, "minimum": 0, "maximum": 86400000, "title": "Reload grace period", "description": "After a route change, requests still running on the previous config get this long to finish before they are cut (Caddy's grace_period). 0: wait forever.", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
-    "dnsCheckSeconds": {"type": "integer", "default": 30, "minimum": 5, "maximum": 86400, "title": "Custom domain DNS check interval", "x-ui": {"group": "Proxy", "order": 21, "unit": "s"}},
+    "dnsCheckSeconds": {"type": "integer", "default": 30, "minimum": 0, "maximum": 86400, "title": "Custom domain DNS check interval", "description": "At least 5 seconds. 0: off, and every domain counts as pointing here (on a node, where the server checks them).", "x-ui": {"group": "Proxy", "order": 21, "unit": "s"}},
     "statusIntervalMillis": {"type": "integer", "default": 1000, "minimum": 100, "maximum": 60000, "title": "Status refresh", "description": "How often route status is recomputed for WatchStatus.", "x-ui": {"group": "Proxy", "order": 22, "unit": "ms", "advanced": true}},
     "accessLogBacklog": {"type": "integer", "default": 500, "minimum": 0, "maximum": 100000, "title": "Access-log entries kept", "description": "Replayed to a new AccessLogs stream.", "x-ui": {"group": "Logs", "order": 30, "advanced": true}},
     "accessLogBatchMillis": {"type": "integer", "default": 250, "minimum": 10, "maximum": 10000, "title": "Access-log batching", "x-ui": {"group": "Logs", "order": 31, "unit": "ms", "advanced": true}},
@@ -143,6 +150,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 func newRouter(env *sdk.Env) (*router, error) {
 	r := &router{env: env, snapshot: &ingressv1.RouteSnapshot{}, l4: newL4Set(), udp: newUDPSet(), dns: map[string]certs.DNSStatus{},
 		followers: map[chan *ingressv1.AccessLogEntry]map[string]bool{}, stop: make(chan struct{}), resolver: net.DefaultResolver}
+	r.pushed.Store(newCertStore(r.snapshot))
 	return r, r.load()
 }
 
@@ -173,6 +181,7 @@ type router struct {
 
 	mu       sync.Mutex
 	snapshot *ingressv1.RouteSnapshot
+	saved    bool // snapshot is on disk as it is
 	loadErr  error
 	loaded   bool
 	l4       *l4Set
@@ -187,6 +196,7 @@ type router struct {
 	// The log path never takes mu: Caddy logs from request goroutines, and a
 	// reload holding mu waits for those requests to finish.
 	endpoints atomic.Pointer[map[string]*ingressv1.Endpoint] // "route|address" → endpoint
+	pushed    atomic.Pointer[certStore]                      // the certificates the core sent (pushed.go), read by handshakes
 	logMu     sync.Mutex
 	backlog   []*ingressv1.AccessLogEntry
 	followers map[chan *ingressv1.AccessLogEntry]map[string]bool
@@ -245,6 +255,7 @@ func (r *router) reload() error {
 		}
 	}
 	r.endpoints.Store(&idx)
+	r.pushed.Store(newCertStore(r.snapshot))
 	// TCP/UDP first: they don't depend on Caddy (D78) and never wait for its reload.
 	var tcp, udp []*ingressv1.L4Route
 	for _, rt := range r.snapshot.L4Routes {
@@ -309,11 +320,15 @@ func (r *router) statePath() string {
 	return filepath.Join(r.env.StateDir, "routes.json")
 }
 
+// load reads the last table, so a router serves it before the core is there,
+// and while it is not. A newer version's fields are ignored; a damaged file is
+// too, as the core sends the table again.
 func (r *router) load() error {
 	path := r.statePath()
 	if path == "" {
 		return nil
 	}
+	_ = os.Remove(path + ".tmp") // left by a power cut; it may hold keys
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return nil
@@ -321,24 +336,39 @@ func (r *router) load() error {
 	if err != nil {
 		return err
 	}
-	if err := protojson.Unmarshal(data, r.snapshot); err != nil {
-		return fmt.Errorf("the saved route table %s is damaged (%w): delete it, and the core sends the routes again within a minute", path, err)
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(data, r.snapshot); err != nil {
+		// Not the parser's words: they may quote a private key.
+		r.env.Logger.Error("the saved route table is damaged, so it was deleted: this router serves nothing until the core sends the routes again, within a minute of being reachable", "file", path)
+		r.snapshot = &ingressv1.RouteSnapshot{}
+		return os.Remove(path)
 	}
+	r.saved = true
 	return nil
 }
 
-// save writes the route table atomically. Callers hold r.mu.
+// save writes the route table atomically, and to the disk before it takes the
+// old one's place: a power cut leaves one or the other. Callers hold r.mu.
 func (r *router) save() error {
 	path := r.statePath()
-	if path == "" {
+	if path == "" || r.saved {
 		return nil
 	}
 	data, _ := protojson.Marshal(r.snapshot)
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err == nil {
+		_, err = f.Write(data)
+		err = errors.Join(err, f.Sync(), f.Close())
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
 		return fmt.Errorf("save the route table: %w (is the disk full or read-only?)", err)
 	}
-	return os.Rename(tmp, path)
+	r.saved = true
+	return nil
 }
 
 // ---- validation ----
@@ -390,18 +420,27 @@ func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 				bad(hp, "wildcard", "a wildcard must be the whole leftmost label, like *.example.com")
 			case !validHost(h):
 				bad(hp, "hostname", fmt.Sprintf("%q is not a valid hostname", h))
-			case strings.HasPrefix(h, "*.") && !tlsOff(rt) && !c.internalHost(h):
-				bad(hp, "wildcard-tls", h+" needs a wildcard certificate, which takes ACME DNS-01 (not available yet): list the subdomains one by one, or serve it with TLS off")
+			case strings.HasPrefix(h, "*.") && !tlsOff(rt) && !c.internalHost(h) && !pushedHost(s, rt, h) && (!viaDNS01(rt) || !rules.Covers(rt.Tls.DnsWildcards, h)):
+				bad(hp, "wildcard-tls", h+" needs a wildcard certificate, which takes ACME DNS-01: connect the domain's DNS provider in Kild, list the subdomains one by one, or serve it with TLS off")
 			}
 		}
 		switch rt.GetTls().GetMode() {
 		case ingressv1.TlsMode_TLS_MODE_UNSPECIFIED, ingressv1.TlsMode_TLS_MODE_AUTO, ingressv1.TlsMode_TLS_MODE_OFF:
 		case ingressv1.TlsMode_TLS_MODE_PROVIDED:
-			if rt.GetTls().GetCertificatePem() == "" || rt.GetTls().GetPrivateKeyPem() == "" {
+			t := rt.GetTls()
+			switch {
+			case t.GetCertificatePem() == "" && (passesChallenges(s) || len(s.Certificates) > 0): // the core sends one, or will
+			case t.GetCertificatePem() == "" || t.GetPrivateKeyPem() == "":
 				bad(p+"/tls", "required", "TLS provided needs certificatePem and privateKeyPem: upload the certificate in Kild (project Settings → Certificates)")
+			default: // Caddy refuses the whole table over one pair that does not fit
+				if c, _ := readCert(&ingressv1.HostCertificate{CertificatePem: t.CertificatePem, PrivateKeyPem: t.PrivateKeyPem}); c == nil {
+					bad(p+"/tls", "certificate", "the uploaded certificate cannot be read, or its private key belongs to another one: upload both again (project Settings → Certificates)")
+				}
 			}
 		default:
-			bad(p+"/tls/mode", "unsupported", fmt.Sprintf("n/caddy supports TLS auto, provided and off; %s is not available yet", rt.GetTls().GetMode()))
+			if !viaDNS01(rt) && !passesChallenges(s) {
+				bad(p+"/tls/mode", "unsupported", fmt.Sprintf("n/caddy supports TLS auto, provided, off and DNS-01 with a provider; %s is not available yet", rt.GetTls().GetMode()))
+			}
 		}
 		if _, err := routeRules(rt); err != nil {
 			bad(p+"/rulesJson", "rules", "router rules: "+err.Error())
@@ -417,6 +456,11 @@ func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 		}
 		for _, sp := range split.Validate(rt.GetSplit()) { // release splits (D196)
 			bad(p+sp.Path, sp.Code, sp.Message)
+		}
+	}
+	if passesChallenges(s) {
+		if _, port, err := net.SplitHostPort(s.ChallengeUpstream); err != nil || port == "" {
+			bad("/challengeUpstream", "format", fmt.Sprintf("%q is not host:port of the router that asks for the certificates, like 203.0.113.7:80", s.ChallengeUpstream))
 		}
 	}
 	// TCP and UDP ports are separate spaces: tcp/5000 and udp/5000 can both be published.
@@ -536,14 +580,21 @@ func holdersFirst(s, cur *ingressv1.RouteSnapshot) *ingressv1.RouteSnapshot {
 // ---- status ----
 
 // certReady reports whether Caddy serves a certificate for host: in its
-// cache, not merely on disk, so a ready route really answers.
-func certReady(host string) bool {
+// cache, not merely on disk, so a ready route really answers. Else why not, and
+// whether waiting will not help (broken).
+func (r *router) certReady(host string) (ready, broken bool, msg string) {
+	if st := r.pushed.Load(); st.wants(host) {
+		return st.state(host, time.Now())
+	}
+	msg = "issuing the certificate"
 	app, err := caddyv2.ActiveContext().AppIfConfigured("tls")
 	if err != nil {
-		return false
+		return false, false, msg
 	}
-	t, ok := app.(*caddytls.TLS)
-	return ok && t.HasCertificateForSubject(host)
+	if t, ok := app.(*caddytls.TLS); ok && t.HasCertificateForSubject(host) {
+		return true, false, ""
+	}
+	return false, false, msg
 }
 
 // certFile is where Caddy's file storage keeps a host's certificate.
@@ -572,12 +623,14 @@ func (r *router) publicURL(rt *ingressv1.HttpRoute, h string) string {
 // statuses computes every route's status. Callers hold r.mu.
 func (r *router) statuses() []*ingressv1.RouteStatus {
 	var out []*ingressv1.RouteStatus
+	c := r.cfg.Get()
 	for _, rt := range r.snapshot.HttpRoutes {
 		st := &ingressv1.RouteStatus{RouteId: rt.Id, State: ingressv1.RouteState_ROUTE_STATE_READY, CertificateReady: !tlsOff(rt),
 			UpstreamHealthy: rt.RedirectTo != "" || len(liveEndpoints(rt.Endpoints)) > 0}
 		for _, h := range rt.Hosts {
 			hs := &ingressv1.HostStatus{Host: h, DnsReady: true}
-			if rt.DnsTarget != "" && !strings.EqualFold(h, rt.DnsTarget) {
+			broken := false
+			if rt.DnsTarget != "" && !strings.EqualFold(h, rt.DnsTarget) && c.DNSCheckSeconds > 0 {
 				d, checked := r.dns[strings.ToLower(h)]
 				hs.DnsReady = d.Ready
 				switch {
@@ -588,13 +641,17 @@ func (r *router) statuses() []*ingressv1.RouteStatus {
 				}
 			}
 			if !tlsOff(rt) {
-				hs.CertificateReady = certReady(h)
-				if !hs.CertificateReady && hs.Message == "" {
-					hs.Message = "issuing the certificate"
+				var msg string
+				hs.CertificateReady, broken, msg = r.certReady(h)
+				if hs.Message == "" || broken {
+					hs.Message = msg
 				}
 			}
 			st.CertificateReady = st.CertificateReady && hs.CertificateReady
-			if hs.Message != "" && st.Message == "" {
+			switch {
+			case broken && st.State != ingressv1.RouteState_ROUTE_STATE_ERROR:
+				st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_ERROR, h+": "+hs.Message
+			case hs.Message != "" && st.Message == "":
 				st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_PENDING, h+": "+hs.Message
 			}
 			st.Hosts = append(st.Hosts, hs)
@@ -608,9 +665,8 @@ func (r *router) statuses() []*ingressv1.RouteStatus {
 		}
 		out = append(out, st)
 	}
-	c := r.cfg.Get()
 	for _, rt := range r.snapshot.L4Routes {
-		out = append(out, l4Status(rt, c, r.loadErr, r.l4, r.udp))
+		out = append(out, r.l4Status(rt, c))
 	}
 	for _, id := range slices.Sorted(maps.Keys(r.rejected)) {
 		out = append(out, &ingressv1.RouteStatus{RouteId: id, State: ingressv1.RouteState_ROUTE_STATE_ERROR, Message: r.rejected[id]})
@@ -621,7 +677,7 @@ func (r *router) statuses() []*ingressv1.RouteStatus {
 // l4Status is an L4 route's status: ERROR when its port can't be opened,
 // else READY with what the port saw (L4Status) and, when the app refused
 // the last connect, why.
-func l4Status(rt *ingressv1.L4Route, c *Config, loadErr error, tcp *l4Set, udp *udpSet) *ingressv1.RouteStatus {
+func (r *router) l4Status(rt *ingressv1.L4Route, c *Config) *ingressv1.RouteStatus {
 	proto := firstNonEmpty(rt.Protocol, "tcp")
 	host := c.BindHost
 	if host == "" || host == "0.0.0.0" || host == "::" {
@@ -629,22 +685,25 @@ func l4Status(rt *ingressv1.L4Route, c *Config, loadErr error, tcp *l4Set, udp *
 	}
 	st := &ingressv1.RouteStatus{RouteId: rt.Id, State: ingressv1.RouteState_ROUTE_STATE_READY, UpstreamHealthy: len(liveEndpoints(rt.Endpoints)) > 0,
 		PublicUrls: []string{proto + "://" + net.JoinHostPort(host, strconv.Itoa(int(rt.Port)))}}
+	broken, certMsg := false, ""
 	if rt.TlsTerminate {
 		st.PublicUrls = []string{"tls://" + net.JoinHostPort(rt.ServerName, strconv.Itoa(c.HTTPSPort))}
-		st.CertificateReady = certReady(rt.ServerName)
+		st.CertificateReady, broken, certMsg = r.certReady(rt.ServerName)
 	}
-	msg, l4 := tcp.status(rt.Id)
+	msg, l4 := r.l4.status(rt.Id)
 	if proto == "udp" {
-		msg, l4 = udp.status(rt.Id)
+		msg, l4 = r.udp.status(rt.Id)
 	}
 	st.L4 = l4
 	switch {
 	case msg != "":
 		st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_ERROR, msg
-	case rt.TlsTerminate && loadErr != nil:
-		st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_ERROR, loadErr.Error()
+	case rt.TlsTerminate && r.loadErr != nil:
+		st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_ERROR, r.loadErr.Error()
+	case broken:
+		st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_ERROR, rt.ServerName+": "+certMsg
 	case rt.TlsTerminate && !st.CertificateReady:
-		st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_PENDING, rt.ServerName+": issuing the certificate"
+		st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_PENDING, rt.ServerName+": "+certMsg
 	case !st.UpstreamHealthy:
 		st.Message = "no running replica to send connections to"
 	case l4 != nil && l4.LastDialErrorMs > l4.LastDialOkMs:
@@ -678,6 +737,9 @@ func (r *router) customHosts() map[string]string {
 }
 
 func (r *router) checkDNS() {
+	if r.cfg.Get().DNSCheckSeconds <= 0 {
+		return
+	}
 	r.mu.Lock()
 	hosts := r.customHosts()
 	r.mu.Unlock()
@@ -712,8 +774,10 @@ func (r *router) GetCapabilities(context.Context, *connect.Request[ingressv1.Get
 		WildcardHosts: true, Websockets: true, StickySessions: true, L4Tcp: true, L4Udp: true, AccessLogs: true,
 		RuleFields: ruleFields, RuleActions: ruleActions, CustomPages: true, MaintenanceTeamBypass: true, Gate: true, Access: true,
 		WeightedBackends: true, SplitSticky: true, // release splits (split.go, D196)
-		L4TlsTerminate: true, // l4tls.go (D317)
-		Waf:            true, // Coraza with the Core Rule Set in the gate (waf.go, D217)
+		L4TlsTerminate:     true, // l4tls.go (D317)
+		Failover:           true, // failover.go (D356)
+		ExportCertificates: true, // pushed.go (D356)
+		Waf:                true, // Coraza with the Core Rule Set in the gate (waf.go, D217)
 	}}), nil
 }
 
@@ -731,6 +795,10 @@ func (r *router) ApplyRoutes(_ context.Context, req *connect.Request[ingressv1.A
 		defer r.mu.Unlock()
 		return connect.NewResponse(&ingressv1.ApplyRoutesResponse{AppliedGeneration: r.snapshot.Generation, Statuses: r.statuses()}), nil
 	}
+	if s.KeepCertificates {
+		s = proto.CloneOf(s)
+		rules.KeepCertificates(s, r.snapshot)
+	}
 	// Invalid routes are left out and reported, the rest is served (D78).
 	s, rejected := r.prune(holdersFirst(s, r.snapshot))
 	for id, why := range rejected {
@@ -738,6 +806,7 @@ func (r *router) ApplyRoutes(_ context.Context, req *connect.Request[ingressv1.A
 			r.env.Logger.Warn("route left out", "route", id, "why", why)
 		}
 	}
+	r.saved = r.saved && proto.Equal(s, r.snapshot) // the core sends the same table twice a minute
 	r.snapshot, r.rejected = proto.Clone(s).(*ingressv1.RouteSnapshot), rejected
 	newHosts := len(r.customHosts()) > 0
 	// A Caddy load failure keeps Caddy on its last good config (caddy.Load
@@ -767,7 +836,10 @@ func (r *router) GetStatus(context.Context, *connect.Request[ingressv1.GetStatus
 	c := r.cfg.Get()
 	res := &ingressv1.GetStatusResponse{AppliedGeneration: r.snapshot.Generation, Statuses: r.statuses(),
 		InternalSuffixes: c.InternalSuffixes, AllInternal: c.PublicIssuer == "internal", PlainHttpSuffixes: c.PlainHTTPSuffixes}
-	// Caddy creates the root when it first loads a config (the pki app); none yet: empty.
+	// Caddy creates the root when it first loads a config (the pki app); none yet: empty. A router that gets its certificates has no CA of its own.
+	if passesChallenges(r.snapshot) {
+		return connect.NewResponse(res), nil
+	}
 	if pem, err := os.ReadFile(filepath.Join(r.storage(), "pki", "authorities", "local", "root.crt")); err == nil {
 		res.LocalCaPem = string(pem)
 	}

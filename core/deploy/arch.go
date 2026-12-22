@@ -19,7 +19,7 @@ import (
 var (
 	setArchitecture = config.NewEnum("runtime.architecture", "host", []string{"host", "amd64", "arm64", "riscv64"},
 		config.Desc("Architecture", "The CPU architecture services build for and run on, unless a service picks its own. Host: the server's own. "+
-			"Another one runs under emulation (QEMU), which c/container allows only with its emulation setting on and the host's binfmt_misc handler installed; "+
+			"Another one runs on nodes of that architecture. Without one it runs under emulation (QEMU) on the server's machine, which c/container allows only with its emulation setting on and the host's binfmt_misc handler installed; "+
 			"emulated services are labelled \"emulated\" and run several times slower."),
 		config.In(config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment))
 	setEmulationFactor = config.NewFloat("deploy.emulation.health_factor", 3,
@@ -39,7 +39,7 @@ func (e *Engine) architecture(r *domain.Resource, projectID, envID string) strin
 }
 
 // archOf is the snapshot's architecture; deployments made before D91 ran on the host's.
-// shortcut: services run on the server's own machine, so its GOARCH is right; read the node's once they can run on nodes (placement, D356). Sandboxes name no architecture, so each node pulls its own.
+// A node of another architecture is no place for them (place.go): "host" is the server's own, on every machine.
 func archOf(snap *Snapshot) string {
 	if snap.Architecture != "" {
 		return snap.Architecture

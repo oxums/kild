@@ -204,6 +204,8 @@ type Server struct {
 	nodeImages answers[[]*agentv1.Image]
 	nodePlaced atomic.Pointer[map[string]map[string]string]
 	mesh       *mesh.Service // the network between nodes (ops_mesh.go, D353)
+	fleet      *deploy.Fleet // which machine runs what (ops_placement.go, D356)
+	routers    *nodeRouters  // of nodes that accept public traffic (ops_routers.go)
 	pulls      nodePulls
 
 	automations *automations.Service // triggers that start coding tasks (ops_automations.go, D354)
@@ -242,7 +244,10 @@ func New(o Options) (*Server, error) {
 	s.logs = newLogBuffer(s.cfg, s.bus)
 	s.nodes = s.newNodes()
 	s.mesh = s.newMesh()
+	s.fleet = s.newFleet()
 	s.deploy = s.newEngine()
+	s.routers = newNodeRouters(s)
+	s.deploy.SetNodeRouters(s.routers)
 	s.initTelemetry()
 	s.comps = newComponentHistory(s.cfg)
 	s.traffic = newTrafficRecorder(s.st)
@@ -304,6 +309,7 @@ func (s *Server) Start(ctx context.Context) {
 	go func() { defer s.wg.Done(); s.index.rebuildLoop(ctx, s.cfg) }()
 	go func() { defer s.wg.Done(); s.trafficLoop(ctx) }()
 	go func() { defer s.wg.Done(); s.idem.pruneLoop(ctx, s.jobs) }()
+	s.startNodes(ctx) // other machines, before anything on them is looked at (ops_nodes.go, D350)
 	s.deploy.Start(ctx)
 	s.startBuild(ctx)
 	s.startTelemetry(ctx)
@@ -335,7 +341,6 @@ func (s *Server) Start(ctx context.Context) {
 	s.startQueries(ctx)      // log-based metrics: reload, send intervals (ops_queries.go, D213)
 	s.startEgress(ctx)       // egress accounting (ops_egress.go, D89)
 	s.startStatusPage(ctx)   // status page uptime recorder (ops_status_uptime.go, D188)
-	s.startNodes(ctx)        // other machines, before anything on them is looked at (ops_nodes.go, D350)
 	s.startSandboxes()       // sandbox timeouts (ops_sandbox.go, D90)
 	s.startAI(ctx)           // coding tasks: recover interrupted ones (ops_ai.go)
 	s.startAutomations(ctx)  // after startAI: interrupted runs are tried again (ops_automations.go, D354)

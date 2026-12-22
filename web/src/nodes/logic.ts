@@ -40,12 +40,12 @@ const running = (n: Node) => n.work.filter((w) => w.running);
 
 /** A machine's state: always a word beside the dot (WCAG 1.4.1), then what it means for the work there. */
 export function describe(n: Node, now: number): { word: string; tone: StateTone; detail: string } {
-  if (n.updating) return { word: "Updating", tone: "building", detail: "Its sandboxes keep running while its agent restarts." };
+  if (n.updating) return { word: "Updating", tone: "building", detail: "What runs there keeps running while its agent restarts." };
   const tone = TONE[n.state];
   const word = WORD[n.state];
   switch (n.state) {
     case "unreachable":
-      return { word: `Unreachable since ${clock(n.lastSeen, now)}`, tone, detail: running(n).length ? "Its sandboxes keep running." : "Nothing was running there." };
+      return { word: `Unreachable since ${clock(n.lastSeen, now)}`, tone, detail: running(n).length ? "What runs there keeps running." : "Nothing was running there." };
     case "draining": {
       const left = running(n).length;
       const detail = n.drain?.asks ? "Still in use. Pause the rest now, or cancel the drain." : `Waits for what is in use, until ${clock(n.drain?.asksAt, now)}.`;
@@ -57,7 +57,7 @@ export function describe(n: Node, now: number): { word: string; tone: StateTone;
       return { word, tone, detail: "What runs there stays." };
     case "ready":
       if (n.stale) return { word: "Reconnecting", tone: "building", detail: "Its connection dropped a moment ago. What runs there keeps running." };
-      return { word, tone, detail: n.server ? "Services, databases and crons run here." : "Takes new sandboxes and dev boxes." };
+      return { word, tone, detail: n.server ? "Services, databases and crons run here." : "Takes services, sandboxes and dev boxes." };
     case "joining":
       return { word, tone, detail: "It has its certificate and connects next." };
     default:
@@ -65,16 +65,23 @@ export function describe(n: Node, now: number): { word: string; tone: StateTone;
   }
 }
 
-/** "arm64 · Debian 13 · Kild 1.9.0", without what is not known. */
-export const facts = (n: Node) => [n.arch, n.os, n.version && `Kild ${n.version}`].filter(Boolean).join(" · ");
+/** "eu-west · arm64 · Debian 13 · Kild 1.9.0", without what is not known. */
+export const facts = (n: Node) => [n.region, n.arch, n.os, n.version && `Kild ${n.version}`].filter(Boolean).join(" · ");
 
 const PLURAL: Record<string, string> = { sandbox: "sandboxes", "dev box": "dev boxes" };
+/** A service whose data is on the machine, or a volume nothing runs with: neither starts elsewhere without being moved (core/api nodeWork). */
+const BOUND = "service with a volume";
+const hasData = (w: Work) => w.kind === BOUND || w.kind === "volume";
+const isService = (w: Work) => w.kind === "service" || w.kind === BOUND;
 export const countOf = (kind: string, n: number) => `${n} ${n === 1 ? kind : (PLURAL[kind] ?? `${kind}s`)}`;
 
-/** What is on a machine by kind, in the order the server lists the kinds. */
+/** What is on a machine by kind, in the order the server lists the kinds. A service is one, with a volume or without. */
 export function byKind(work: readonly Work[]): { kind: string; items: Work[] }[] {
   const out = new Map<string, Work[]>();
-  for (const w of work) out.set(w.kind, [...(out.get(w.kind) ?? []), w]);
+  for (const w of work) {
+    const kind = w.kind === BOUND ? "service" : w.kind;
+    out.set(kind, [...(out.get(kind) ?? []), w]);
+  }
   return [...out].map(([kind, items]) => ({ kind, items }));
 }
 
@@ -172,18 +179,24 @@ export interface Plan {
 /** What a drain does. force: also to what is in use. */
 export function drainPlan(n: Node, force: boolean): Plan {
   const run = running(n);
+  const boxes = run.filter((w) => !isService(w));
+  const services = run.some(isService);
   const groups = [
-    { label: "Paused now", work: run.filter((w) => !w.inUse) },
-    { label: force ? "In use, and paused now too" : "In use, and waited for", work: run.filter((w) => w.inUse) },
+    { label: "Started on other nodes, without a gap", work: run.filter((w) => w.kind === "service") },
+    { label: force ? "Moved with their data now, and stopped for the end of the copy" : "Their data is here, and waited for", work: run.filter((w) => w.kind === BOUND) },
+    { label: "Paused now", work: boxes.filter((w) => !w.inUse) },
+    { label: force ? "In use, and paused now too" : "In use, and waited for", work: boxes.filter((w) => w.inUse) },
   ].filter((g) => g.work.length);
   return {
-    title: force ? `Pause the rest on ${n.name} now?` : `Move work away from ${n.name}?`,
-    lead: run.length ? `${n.name} gets no new work, and what runs there is paused.` : `${n.name} gets no new work. Nothing runs there now.`,
+    title: force ? `${services ? "Move and pause" : "Pause"} the rest on ${n.name} now?` : `Move work away from ${n.name}?`,
+    lead: !run.length ? `${n.name} gets no new work. Nothing runs there now.` : services ? `${n.name} gets no new work, and what runs there goes elsewhere or is paused.` : `${n.name} gets no new work, and what runs there is paused.`,
     groups,
     note:
-      "Nothing is deleted. What is paused stays on that machine with its memory and files." +
+      "Nothing is deleted." +
+      (boxes.length || !services ? " What is paused stays on that machine with its memory and files." : "") +
+      (!force && run.some((w) => w.kind === BOUND) ? " A service with a volume is moved with it when you say so: now from its volume's page, or later from here." : "") +
       (!force && run.some((w) => w.inUse) ? " What is in use gets until cluster.drain.timeout to finish; then this page asks you." : ""),
-    confirmLabel: force ? "Pause now" : "Move work away",
+    confirmLabel: force ? (services ? "Move and pause now" : "Pause now") : "Move work away",
     typed: false,
   };
 }
@@ -201,6 +214,13 @@ export interface RemovePlan extends Plan {
 export const cannotRemove = (n: Node): string | false =>
   n.stale && n.state !== "unreachable" && n.state !== "joining" ? "Its connection just ended. Wait a few seconds: it either comes back or counts as unreachable" : false;
 
+/** Why its work cannot be deleted along with it: data is never deleted that way (core/api dataStays). Removing it without stopping its work stays possible. */
+export function dataStays(n: Node): string | false {
+  const at = n.stale ? [] : n.work.filter(hasData).map((w) => w.name);
+  const named = at.slice(0, 3).join(", ") + (at.length > 3 ? ` and ${at.length - 3} more` : "");
+  return at.length > 0 && `The data of ${named} is on it. Move ${at.length === 1 ? "it" : "them"} to another node first, or use Move work away`;
+}
+
 /**
  * What a removal does. A machine Kild is not connected to cannot be asked: its
  * work is lost here, not deleted there. leave: the same for a connected one that
@@ -209,7 +229,8 @@ export const cannotRemove = (n: Node): string | false =>
 export function removePlan(n: Node, now: number, leave = false): RemovePlan {
   const base = { title: `Remove ${n.name}?`, confirmLabel: "Remove node" };
   if (n.stale || leave) {
-    const here = "Here its sandboxes are marked lost, its dev boxes can be rebuilt elsewhere, and its certificate stops working.";
+    const services = n.work.some(isService);
+    const here = `Here its sandboxes are marked lost, its dev boxes can be rebuilt elsewhere, ${services ? "its services start on other nodes (not those with a volume: they wait for you), " : ""}and its certificate stops working.`;
     const silent = n.state === "joining" ? `${n.name} never connected` : `Kild has not reached ${n.name} since ${clock(n.lastSeen, now)}`;
     return {
       ...(n.stale ? base : { title: `Remove ${n.name} without stopping its work?`, confirmLabel: "Remove without stopping" }),
@@ -227,8 +248,15 @@ export function removePlan(n: Node, now: number, leave = false): RemovePlan {
   }
   return {
     ...base,
-    lead: n.work.length ? `Everything on it is deleted for good, then ${n.name} leaves this Kild.` : `Nothing is on it. ${n.name} leaves this Kild, and its certificate stops working.`,
-    groups: n.work.length ? [{ label: "Deleted", work: n.work }] : [],
+    lead: !n.work.length
+      ? `Nothing is on it. ${n.name} leaves this Kild, and its certificate stops working.`
+      : n.work.some(isService)
+        ? `Its services start on other nodes, everything else on it is deleted for good, then ${n.name} leaves this Kild.`
+        : `Everything on it is deleted for good, then ${n.name} leaves this Kild.`,
+    groups: [
+      { label: "Started on other nodes first", work: n.work.filter(isService) },
+      { label: "Deleted", work: n.work.filter((w) => !isService(w)) },
+    ].filter((g) => g.work.length),
     note: "The machine itself is not wiped. To use it again, add it with a new command.",
     typed: n.work.length > 0,
     work: "delete",
@@ -255,6 +283,11 @@ export function cannotUpdate(n: Node, all: readonly Node[], server: string): str
   const other = all.find((o) => o !== n && o.updating);
   return other ? `${other.name} is updating: nodes update one at a time` : false;
 }
+
+/** Every region a machine is in, by name. */
+export const regionsOf = (nodes: readonly { region?: string }[]) => [...new Set(nodes.flatMap((n) => n.region || []))].sort();
+/** Why a region's name is not allowed, or "" (core/nodes CheckRegion). Empty: none. */
+export const regionProblem = (region: string) => (region && !NAME.test(region) ? "Lower case letters, digits and dashes, at most 40, such as eu-west." : "");
 
 export const away = (n: Node): string | false => (n.stale ? "Kild cannot reach it" : false);
 
@@ -288,7 +321,7 @@ export function pickerItems(nodes: readonly NodeOption[] | undefined, auto: bool
   const rest = nodes.map((n): PickerItem => ({
     value: n.id,
     label: n.name,
-    description: n.usable ? [n.arch, n.id === SERVER ? "Kild's own machine" : "Ready"].filter(Boolean).join(" · ") : (n.reason ?? "It takes no new work now"),
+    description: n.usable ? [n.region, n.arch, n.id === SERVER ? "Kild's own machine" : "Ready"].filter(Boolean).join(" · ") : (n.reason ?? "It takes no new work now"),
     disabled: !n.usable,
   }));
   if (shown !== "auto" && !nodes.some((n) => n.id === shown)) rest.push({ value: shown, label: shown, description: "sandbox.node names it, and no node is called that", disabled: true });

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -48,6 +50,10 @@ type Node struct {
 	State  string `json:"state" enum:"joining,unreachable,draining,drained,cordoned,needs_update,not_ready,ready"`
 	Detail string `json:"detail,omitempty" doc:"The state in words, with the fix when there is one."`
 	Usable bool   `json:"usable" doc:"New work may be placed here."`
+	Region string `json:"region,omitempty" doc:"Which region it counts for when a service picks regions."`
+	Public bool   `json:"public" doc:"It accepts public traffic: a router runs on it, and the domains' DNS records can point to it."`
+	// What an admin set, empty: found by itself.
+	PublicAddresses []string `json:"publicAddresses,omitempty" doc:"Where visitors reach it, when that is not where its connection comes from."`
 	Facts
 	Address      string     `json:"address,omitempty" doc:"Where its connection comes from."`
 	JoinedAt     *time.Time `json:"joinedAt,omitempty"`
@@ -107,7 +113,7 @@ func (s *Service) status(m *member) (state, detail string) {
 	case m.rec.ConnectedAt.IsZero():
 		return StateJoining, "It has its certificate and has not connected yet"
 	case s.away(m):
-		return StateUnreachable, fmt.Sprintf("Unreachable since %s. Its sandboxes keep running. Check that the machine is on and online, then on it: sudo journalctl -u kild-agent -n 50", since(m.lastSeen, s.now()))
+		return StateUnreachable, fmt.Sprintf("Unreachable since %s. What runs on it keeps running. Check that the machine is on and online, then on it: sudo journalctl -u kild-agent -n 50", since(m.lastSeen, s.now()))
 	case m.rec.Drain != nil && m.rec.Drain.Done:
 		return StateDrained, "Nothing runs here, and it gets no new work until you allow it again. What was paused is kept on it"
 	case m.rec.Drain != nil:
@@ -147,7 +153,7 @@ func Skew(server, node string) (ok bool, why string) {
 func (s *Service) view(m *member) Node {
 	r := &m.rec
 	state, detail := s.status(m)
-	n := Node{ID: m.id, Name: r.Name, State: state, Detail: detail, Usable: state == StateReady, Facts: r.Facts, Address: r.Address,
+	n := Node{ID: m.id, Name: r.Name, State: state, Detail: detail, Usable: state == StateReady, Region: r.Region, Public: r.Public, PublicAddresses: r.PublicAddrs, Facts: r.Facts, Address: r.Address,
 		JoinedAt: &r.JoinedAt, Certificate: &r.Expires, Cordoned: r.Cordoned, Usage: m.usage, Stale: !s.connected(m),
 		UpdateFailed: m.updateErr, Updating: !m.updating.IsZero() && s.now().Sub(m.updating) < dur(s.cfg, SetUpdateTimeout) && m.updateErr == "",
 		Checks: append([]Check{}, m.checks...), Checking: m.checking, Steps: s.steps(m), Warnings: []string{}, Work: []Work{}}
@@ -304,12 +310,120 @@ func (s *Service) Machines() ([]Machine, bool) {
 	return out, s.loaded
 }
 
+// Place is a machine as placement sees it (core/placement, D356).
+type Place struct {
+	ID, Name, Region, Arch string
+	Out                    string // why it takes nothing new, with the fix; "": it does
+	Away                   bool   // nobody can reach it
+	Connected, Draining    bool
+	Since                  time.Time // when it was last heard of, by this server's clock and never before this server started
+	Public                 bool
+	Addresses              []string // where visitors reach it
+	MemoryFree             int64    // negative: it never said
+	MemoryTotal            int64
+	DiskFree               uint64 // 0: it never said
+}
+
+// Places are the machines that joined, oldest first; false until they are known.
+func (s *Service) Places() ([]Place, bool) {
+	ids := s.ids()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Place, 0, len(ids))
+	for _, id := range ids {
+		m := s.members[id]
+		if m == nil || m.rec.ConnectedAt.IsZero() {
+			continue
+		}
+		r := &m.rec
+		p := Place{ID: id, Name: r.Name, Region: r.Region, Arch: r.Facts.Arch, Away: s.away(m), Connected: s.connected(m), Since: m.lastSeen, Public: r.Public,
+			Addresses: slices.Clone(r.PublicAddrs), MemoryFree: -1}
+		if s.started.After(p.Since) {
+			p.Since = s.started
+		}
+		if st, why := s.status(m); st != StateReady {
+			p.Out, p.Draining = "It is "+stateWord(st), r.Drain != nil
+			if why != "" {
+				p.Out += ": " + why
+			}
+		} else if !p.Connected {
+			p.Out = "Its connection just ended"
+		}
+		if len(p.Addresses) == 0 && r.Address != "" {
+			p.Addresses = []string{r.Address}
+		}
+		if m.usage != nil {
+			p.MemoryFree, p.MemoryTotal = int64(m.usage.MemoryAvailable), int64(m.usage.MemoryTotal) //nolint:gosec // UsageOf keeps them below
+			p.DiskFree = m.usage.DiskFree
+		}
+		out = append(out, p)
+	}
+	return out, s.loaded
+}
+
+// regionRE keeps regions usable in a project file, a URL and an environment variable.
+var regionRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
+
+// CheckRegion says why a region's name cannot be used.
+func CheckRegion(name string) error {
+	if name == "" || regionRE.MatchString(name) {
+		return nil
+	}
+	return problem(422, "invalid", "Region not valid", fmt.Sprintf("%q cannot name a region. Use 1 to 40 lowercase letters, digits and dashes, such as eu-west", name))
+}
+
+// Serving is what an admin says about a machine; nil: as it is.
+type Serving struct {
+	Region    *string
+	Public    *bool
+	Addresses *[]string
+}
+
+// SetServing changes which region a node counts for and whether it serves public traffic.
+func (s *Service) SetServing(ctx context.Context, ref string, v Serving) error {
+	m, err := s.find(ref)
+	if err != nil {
+		return err
+	}
+	if v.Region != nil {
+		if err := CheckRegion(*v.Region); err != nil {
+			return err
+		}
+	}
+	if v.Addresses != nil {
+		for _, a := range *v.Addresses {
+			if ip, err := netip.ParseAddr(a); err != nil || !ip.IsGlobalUnicast() {
+				return problem(422, "invalid", "Address not valid", fmt.Sprintf("%q is no address visitors could reach. Give the machine's public IPv4 or IPv6 address, such as 203.0.113.7", a))
+			}
+		}
+	}
+	err = s.update(ctx, m.id, func(r *record) error {
+		if v.Region != nil {
+			r.Region = *v.Region
+		}
+		if v.Public != nil {
+			r.Public = *v.Public
+		}
+		if v.Addresses != nil {
+			r.PublicAddrs = slices.Clone(*v.Addresses)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.audit(ctx, "node.serving", m.id, s.Name(m.id), v)
+	s.changed(m.id)
+	return nil
+}
+
 // Option is a machine as people who may create sandboxes see it: no addresses, no sizes.
 type Option struct {
 	ID     string `json:"id" doc:"server: the server's own machine."`
 	Name   string `json:"name"`
 	Arch   string `json:"arch,omitempty"`
-	Usable bool   `json:"usable" doc:"It takes new sandboxes now."`
+	Region string `json:"region,omitempty"`
+	Usable bool   `json:"usable" doc:"It takes new work now."`
 	Reason string `json:"reason,omitempty" doc:"Why it takes none."`
 }
 
@@ -321,7 +435,7 @@ func (s *Service) Names() []Option {
 	defer s.mu.Unlock()
 	for _, id := range ids {
 		if m := s.members[id]; m != nil {
-			o := Option{ID: m.id, Name: m.rec.Name, Arch: m.rec.Facts.Arch}
+			o := Option{ID: m.id, Name: m.rec.Name, Arch: m.rec.Facts.Arch, Region: m.rec.Region}
 			st, _ := s.status(m)
 			if o.Usable = st == StateReady; !o.Usable {
 				o.Reason = "It is " + stateWord(st)
@@ -556,7 +670,7 @@ func (s *Service) Remove(ctx context.Context, ref, how string) (left string, err
 			}
 		}
 		if running > 0 {
-			left = fmt.Sprintf("%d of its sandboxes may still run on that machine. ", running)
+			left = fmt.Sprintf("%d of its sandboxes and services may still run on that machine. ", running)
 		}
 		left += "Nothing there was stopped. To clean the machine up, run on it: sudo kild agent leave"
 	}

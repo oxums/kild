@@ -122,10 +122,10 @@ func ParseAgentID(id string) (node, name string, ok bool) {
 // OnAgent reports whether a kild agent runs the instance, here or on a node.
 func OnAgent(id string) bool { _, _, ok := ParseAgentID(id); return ok }
 
-// errNodeService: what is not placed on nodes yet (placement, D356).
+// errNodeService: a binding says what runs a service, not where (placement, D356).
 func errNodeService(id string) error {
-	return fmt.Errorf("%s is on another node, and services, databases and cron jobs run on the server's own machine for now. "+
-		"Clear the binding (or deploy.instance.c) to run it here; sandboxes, coding tasks and dev boxes already run on nodes", id)
+	return fmt.Errorf("%s names a component of one node, and a service picks its nodes with its placement. "+
+		"Bind the same component without the node (or clear the binding or deploy.instance.c), and choose nodes or regions in the service's Settings, Deploy", id)
 }
 
 // agentInstances are the agent's default host-side instances by kind
@@ -156,6 +156,7 @@ type HostComponents struct {
 	Agent AgentConn   // nil: no agent (dev mode, Windows, macOS); everything runs in the component host
 	Nodes NodeConns   // nil: no other machines
 	Mesh  NetworkHook // nil: every machine's network on its own
+	Fleet *Fleet      // where services run (D356); nil: bindings mean the server's own components only
 
 	mu      sync.Mutex
 	clients map[string]any
@@ -183,6 +184,10 @@ func hostClient[T any](h *HostComponents, id string, mk func(component.Conn) T) 
 }
 
 func (h *HostComponents) Container(id string) (containerv1connect.ContainerServiceClient, error) {
+	return h.Fleet.Containers(id, h.container, h.conn)
+}
+
+func (h *HostComponents) container(id string) (containerv1connect.ContainerServiceClient, error) {
 	return hostClient(h, id, func(c component.Conn) containerv1connect.ContainerServiceClient {
 		return containerv1connect.NewContainerServiceClient(c.HTTPClient, c.BaseURL)
 	})
@@ -201,6 +206,10 @@ func (h *HostComponents) Cache(id string) (buildcachev1connect.BuildCacheService
 }
 
 func (h *HostComponents) Network(id string) (networkv1connect.NetworkServiceClient, error) {
+	return h.Fleet.Networks(id, h.network)
+}
+
+func (h *HostComponents) network(id string) (networkv1connect.NetworkServiceClient, error) {
 	return hostClient(h, id, func(c component.Conn) networkv1connect.NetworkServiceClient {
 		n := networkv1connect.NewNetworkServiceClient(c.HTTPClient, c.BaseURL)
 		if h.Mesh == nil {
@@ -224,6 +233,10 @@ func (h *HostComponents) Source(id string) (sourcev1connect.SourceServiceClient,
 }
 
 func (h *HostComponents) Volume(id string) (volumev1connect.VolumeServiceClient, error) {
+	return h.Fleet.Volumes(id, h.volume, h.conn)
+}
+
+func (h *HostComponents) volume(id string) (volumev1connect.VolumeServiceClient, error) {
 	return hostClient(h, id, func(c component.Conn) volumev1connect.VolumeServiceClient {
 		return volumev1connect.NewVolumeServiceClient(c.HTTPClient, c.BaseURL)
 	})

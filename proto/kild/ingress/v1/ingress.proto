@@ -22,6 +22,12 @@ service IngressService {
   // record found, upstream lost), so callers need not poll.
   rpc WatchStatus(WatchStatusRequest) returns (stream WatchStatusResponse);
   rpc AccessLogs(AccessLogsRequest) returns (stream AccessLogsResponse);
+  // The certificates this router has for these hosts, with their private keys,
+  // for the routers of the same Kild on other machines (D356). The core asks
+  // only the router on its own machine, over the component socket, and nothing
+  // of the answer is ever logged. Hosts it has none for are left out.
+  // Optional (capabilities.export_certificates); Unimplemented otherwise.
+  rpc ExportCertificates(ExportCertificatesRequest) returns (ExportCertificatesResponse);
 }
 
 enum Role {
@@ -86,6 +92,9 @@ message Capabilities {
   // HTTPS port. A public KV connection string is refused when staged while
   // no enabled router has it.
   bool l4_tls_terminate = 21;
+  // Honours HttpRoute.failover (D356).
+  bool failover = 24;
+  bool export_certificates = 25; // ExportCertificates works
 }
 
 message GetCapabilitiesRequest {}
@@ -131,6 +140,11 @@ message TlsPolicy {
   // "*.apps.example.com" covers every route host one label under it.
   repeated string dns_wildcards = 8;
   uint32 dns_propagation_timeout_ms = 9; // dns.propagation.timeout; 0: the router's default
+  // More than one machine answers for these hosts (D356), so a challenge may
+  // reach a router that did not ask for the certificate. Those pass HTTP
+  // challenges on (RouteSnapshot.challenge_upstream), which cannot be done for
+  // TLS-ALPN: do not use it.
+  bool no_tls_alpn = 10;
 }
 
 // The pages a router serves for a route while the app cannot answer. HTML
@@ -251,6 +265,22 @@ message HttpRoute {
   // either side does, and the last X-Forwarded-For entry it sends is the
   // client's address as the router's own rules see it.
   bool core_stream = 31;
+  // Set when the endpoints are on more than one machine (D356): one of them may
+  // vanish without a word, long before the core knows.
+  Failover failover = 34;
+}
+
+// Failover is what a router does about an endpoint whose machine is gone: a
+// connection that is not answered in time counts as failed, the endpoint gets
+// no requests for a while, and a request that never reached it, or that may be
+// repeated (GET, HEAD, OPTIONS), goes to another.
+message Failover {
+  uint32 dial_timeout_ms = 1;
+  // Data the endpoint did not acknowledge for this long ends the connection
+  // (TCP_USER_TIMEOUT), so one that was open when the machine died fails too.
+  uint32 unacked_timeout_ms = 2;
+  uint32 down_ms = 3; // how long a failed endpoint is left out
+  uint32 try_ms = 4; // how long one request may look for an endpoint that answers
 }
 
 // Split is a traffic split between deployments (blue-green and canary
@@ -310,6 +340,32 @@ message RouteSnapshot {
   // kild-exposure-only rule refuses the exposure's routes without it, so a
   // request for its hosts that came through another connector is refused.
   string exposure_token = 4;
+  // On a machine whose certificates come from the core (D356): the router that
+  // gets them, "203.0.113.7:80". Requests for /.well-known/acme-challenge/ of
+  // the routes' hosts go there. Empty: this router asks for its own.
+  string challenge_upstream = 5;
+  // Certificates for hosts of these routes whose policy is TLS_MODE_PROVIDED
+  // without one of its own (D356). A host none of them covers yet has no HTTPS
+  // until the next snapshot brings it; plain HTTP is still redirected.
+  repeated HostCertificate certificates = 6;
+  // The core could not read all certificates (its own router is down, or still
+  // starts): the router also keeps those it has for hosts of these routes.
+  bool keep_certificates = 7;
+}
+
+message HostCertificate {
+  repeated string hosts = 1; // the names it is for, wildcards included
+  string certificate_pem = 2; // full chain, leaf first
+  string private_key_pem = 3; // never logged; in memory or in 0600 files only
+  int64 not_after_ms = 4;
+}
+
+message ExportCertificatesRequest {
+  repeated string hosts = 1;
+}
+
+message ExportCertificatesResponse {
+  repeated HostCertificate certificates = 1; // each once, however many hosts it covers
 }
 
 enum RouteState {

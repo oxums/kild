@@ -29,6 +29,8 @@ type NodeAccess struct {
 	Login func(user, password string) (node string, ok bool)
 	// Images are the references of what runs on a node, "kild/api@sha256:..." or "kild/api:tag", without the host.
 	Images func(ctx context.Context, node string) ([]string, error)
+	// Around, when set, sees every request on the nodes' port first and passes on those for the registry.
+	Around func(http.Handler) http.Handler
 }
 
 // NodeListener serves pulls to nodes on one address at a time.
@@ -45,7 +47,11 @@ type NodeListener struct {
 
 // ForNodes makes the listener; Listen opens it.
 func (r *Registry) ForNodes(a NodeAccess) *NodeListener {
-	return &NodeListener{r: r, h: r.nodeHandler(a)}
+	h := r.nodeHandler(a)
+	if a.Around != nil {
+		h = a.Around(h)
+	}
+	return &NodeListener{r: r, h: h}
 }
 
 // morePorts is how many ports after the wanted one are tried. A registry that

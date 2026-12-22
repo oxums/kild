@@ -89,6 +89,9 @@ type install struct {
 	Direct map[string]bool   `json:"direct,omitempty"` // paths in use without it, so a restarted server changes none
 	Last   int               `json:"last"`             // the range given last
 	On     map[string]bool   `json:"on,omitempty"`     // machines that were told to take part
+	// Routed: node → the environments its own router serves (Route). Kept, so a
+	// restarted server does not cut those routers off until it has a route table.
+	Routed map[string][]string `json:"routed,omitempty"`
 }
 
 // machine is a computer with its live side.
@@ -146,6 +149,7 @@ type Service struct {
 	shown   string // what was last announced
 	logged  string
 	serves  int               // the registry's port for nodes
+	own     map[string][]work // network → names of the server itself on its gateway there (client.go, SetServices)
 	saved   map[string]string // the keys as last written
 }
 
@@ -862,7 +866,7 @@ func (s *Service) clean(ctx context.Context) {
 func (s *Service) world() *world {
 	w := &world{nodes: s.in.Nodes, set: settings{port: setListenPort.Get(s.cfg, config.Instance), mtu: setMTU.Get(s.cfg, config.Instance),
 		keepalive: s.dur(setKeepalive), deadAfter: s.dur(setDeadAfter), try: s.dur(setEndpointTry), check: s.dur(setInterval)},
-		relay: func(p pair) bool { return s.pathOf(p).relay }, idle: s.idle, serves: uint32(s.serves)} //nolint:gosec // a port
+		relay: func(p pair) bool { return s.pathOf(p).relay }, idle: s.idle, serves: uint32(s.serves), routed: s.in.Routed, own: s.own} //nolint:gosec // a port
 	ids := slices.Sorted(maps.Keys(s.live))
 	slices.SortStableFunc(ids, func(a, b string) int { return cmp.Compare(btoi(a != nodes.ServerID), btoi(b != nodes.ServerID)) })
 	for _, id := range ids {

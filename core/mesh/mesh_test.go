@@ -210,6 +210,13 @@ func holds(list []string, a netip.Addr) bool {
 	return slices.ContainsFunc(list, func(s string) bool { p, err := netip.ParsePrefix(s); return err == nil && p.Contains(a) })
 }
 
+// routes: the machine was told that the node with this address sends public traffic into the network.
+func routes(r *networkv1.SetMeshRequest, network, addr string) bool {
+	return slices.ContainsFunc(r.GetRouters(), func(x *networkv1.MeshRouter) bool {
+		return x.Address == addr && slices.Contains(x.Networks, network)
+	})
+}
+
 // arrives follows a packet from an address on one machine to one on another.
 func (l *lab) arrives(from, src, to, dst string) bool {
 	l.mu.Lock()
@@ -222,14 +229,16 @@ func (l *lab) arrives(from, src, to, dst string) bool {
 				mine := slices.ContainsFunc(at.req.Networks, func(m *networkv1.MeshNetwork) bool {
 					return m.NetworkId == n.Spec.Id && holds(m.Remote, s)
 				})
-				if holds([]string{n.Ipv4Cidr}, d) && (mine || src == at.req.RouterAddress) {
+				if holds([]string{n.Ipv4Cidr}, d) && (mine || src == at.req.RouterAddress || routes(at.req, n.Spec.Id, src)) {
 					return true
 				}
 			}
 			return false
 		}
 		if at.id != from { // the relay's: only between two ranges of one network
-			if at.id != nodes.ServerID || !slices.ContainsFunc(at.req.Networks, func(m *networkv1.MeshNetwork) bool { return holds(m.Remote, s) && holds(m.Remote, d) }) {
+			if at.id != nodes.ServerID || !slices.ContainsFunc(at.req.Networks, func(m *networkv1.MeshNetwork) bool {
+				return holds(m.Remote, d) && (holds(m.Remote, s) || routes(at.req, m.NetworkId, src))
+			}) {
 				return false
 			}
 		}
@@ -329,6 +338,13 @@ func (b *box) EnsureNetwork(_ context.Context, req *connect.Request[networkv1.En
 	n.Ipv6Cidr = spec.Ipv6Cidr
 	n.Spec = proto.CloneOf(spec)
 	return connect.NewResponse(&networkv1.EnsureNetworkResponse{Network: proto.CloneOf(n)}), nil
+}
+
+func (b *box) SetServices(_ context.Context, req *connect.Request[networkv1.SetServicesRequest]) (*connect.Response[networkv1.SetServicesResponse], error) {
+	b.lab.mu.Lock()
+	defer b.lab.mu.Unlock()
+	gw := netip.MustParsePrefix(b.nets[req.Msg.NetworkId].Ipv4Cidr).Masked().Addr().Next()
+	return connect.NewResponse(&networkv1.SetServicesResponse{GatewayIpv4: gw.String()}), nil
 }
 
 func (b *box) Attach(_ context.Context, req *connect.Request[networkv1.AttachRequest]) (*connect.Response[networkv1.AttachResponse], error) {
@@ -732,6 +748,86 @@ func TestEnvironmentsStayApart(t *testing.T) {
 }
 
 // A node says what suits it, and gets nothing by it.
+// A node with a router of its own reaches what it serves wherever that runs,
+// relayed too, and nothing else (D356).
+func TestRouterOnNode(t *testing.T) {
+	l := newLab(t)
+	for _, n := range []string{"nd_1", "nd_2", "nd_3"} {
+		l.add(n)
+	}
+	l.cut[pairOf("nd_1", "nd_3")] = true
+	l.ticks(2)
+	at := map[string]string{} // node/env → address
+	for _, n := range []string{nodes.ServerID, "nd_2", "nd_3"} {
+		for _, env := range []string{"env_a", "env_b"} {
+			at[n+"/"+env] = l.run(n, env, "w-"+n+env, "api").Ipv4
+		}
+	}
+	must(t, l.s.Route(l.ctx, map[string][]string{"nd_1": {"env_a", "env_gone"}}))
+	l.ticks(8)
+	reaches := func(want bool) {
+		t.Helper()
+		me := l.s.Address("nd_1").String()
+		for _, n := range []string{nodes.ServerID, "nd_2", "nd_3"} {
+			if got := l.arrives("nd_1", me, n, at[n+"/env_a"]); got != want {
+				t.Errorf("the router on nd_1 to env_a on %s: %v, want %v", n, got, want)
+			}
+			if l.arrives("nd_1", me, n, at[n+"/env_b"]) {
+				t.Errorf("the router on nd_1 reaches env_b on %s, which it does not serve", n)
+			}
+		}
+	}
+	reaches(true)
+	if l.arrives("nd_2", l.s.Address("nd_2").String(), "nd_3", at["nd_3/env_a"]) {
+		t.Error("a node without a router reaches a workload from its own address")
+	}
+	l.open() // the server restarts, and has no route table for a while
+	l.ticks(2)
+	reaches(true)
+	must(t, l.s.Route(l.ctx, nil))
+	l.ticks(2)
+	reaches(false)
+}
+
+// A connection string's name leads to the server, from the environment's
+// workloads on other machines too (D356), and on no other environment's network.
+func TestOwnServicesFromNodes(t *testing.T) {
+	l := newLab(t)
+	l.run(nodes.ServerID, "env_a", "w1", "api") // before the first node: nobody tells the network of it again
+	server := l.s.Network(nodes.ServerID, "", l.boxes[nodes.ServerID])
+	set := func(s ...*networkv1.NodeService) {
+		t.Helper()
+		_, err := server.SetServices(l.ctx, connect.NewRequest(&networkv1.SetServicesRequest{NetworkId: "env_a", Services: s}))
+		must(t, err)
+	}
+	set(&networkv1.NodeService{Aliases: []string{"kv-cache"}, Port: 6379, TargetPort: 7691})
+	b := l.add("nd_1")
+	l.ticks(2)
+	l.run("nd_1", "env_a", "w2", "web")
+	l.run("nd_1", "env_b", "w3", "web")
+	l.ticks(2)
+	var at string
+	for _, w := range b.names.Workloads {
+		if slices.Contains(w.Aliases, "kv-cache") && w.NetworkId == "env_a" && w.NodeId == nodes.ServerID {
+			at = w.Ipv4
+		}
+	}
+	if want := netip.MustParsePrefix(l.boxes[nodes.ServerID].nets["env_a"].Ipv4Cidr).Addr().Next().String(); at != want {
+		t.Fatalf("kv-cache on the node is %q, want %s: %v", at, want, b.names)
+	}
+	if slices.Contains(aliasesOf(b.names, "env_b"), "kv-cache") {
+		t.Error("another environment has the name")
+	}
+	if r := l.s.Ranges("env_a"); len(r) != 1 || !r[0].Contains(netip.MustParseAddr(l.boxes["nd_1"].atts["att-w2"].Ipv4)) {
+		t.Errorf("the ranges on nodes: %v", r)
+	}
+	set()
+	l.ticks(2)
+	if slices.Contains(aliasesOf(b.names, "env_a"), "kv-cache") {
+		t.Error("the name stays after the connection string was turned off")
+	}
+}
+
 func TestHostileNode(t *testing.T) {
 	l := newLab(t)
 	good, bad := l.add("nd_1"), l.add("nd_2")

@@ -281,7 +281,7 @@ func TestRemoveDoesWhatWasAgreed(t *testing.T) {
 	}
 	left, err := r.s.Remove(r.ctx, "berlin-1", RemoveLeave) // connected, and no longer trusted
 	must(t, err)
-	if !strings.Contains(left, "1 of its sandboxes may still run") || !slices.Equal(r.work.lost, []string{m.id.NodeID}) || len(r.work.gone) != 0 {
+	if !strings.Contains(left, "1 of its sandboxes and services may still run") || !slices.Equal(r.work.lost, []string{m.id.NodeID}) || len(r.work.gone) != 0 {
 		t.Fatalf("left %q, lost %v, deleted %v", left, r.work.lost, r.work.gone)
 	}
 	_, err = m.connect(0)

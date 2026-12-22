@@ -39,6 +39,8 @@ import { RunnerFix, runnerFixOf } from "./runner-fix";
 import { SecurityTab, securityLabel, useDeploymentScan } from "@/scan/SecurityTab";
 import { pausedNote } from "./runtime/logic";
 import { PauseButton } from "./runtime/PauseButton";
+import { useDeploymentPlaces } from "@/nodes/placement-queries";
+import { DeploymentReplicas } from "@/nodes/Replicas";
 
 export function DeploymentSheet() {
   const open = useDeploymentSheet();
@@ -95,6 +97,8 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   const hint = permHintVolume(d.message);
   const runnerFix = runnerFixOf(why);
   const resource = useResource(d.environmentId, d.resourceId);
+  // With several machines the replicas say where they are.
+  const placed = useDeploymentPlaces(d.environmentId, d.id).length > 0;
   const hintVolume = hint && resource?.volumes.find((v) => v.mountPath === hint.path)?.id;
   return (
     <div className="flex flex-col gap-5">
@@ -167,10 +171,10 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
             )}
           </span>
         </Row>
-        {(d.node || d.containerBackend || d.architecture) && (
+        {((d.node && !placed) || d.containerBackend || d.architecture) && (
           <Row k="Runtime">
             <span className="flex flex-wrap items-baseline gap-x-2 font-mono text-xs">
-              {d.node && <span title="Server">{d.node}</span>}
+              {d.node && !placed && <span title="Server">{d.node}</span>}
               {d.containerBackend && (
                 <span className="text-fg-muted" title="Container backend">
                   {backendLabel(d.containerBackend, components)}
@@ -239,6 +243,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
         </Tip>
       </div>
 
+      <DeploymentReplicas envId={d.environmentId} deploymentId={d.id} />
       <RolloutBar envId={d.environmentId} deploymentId={d.id} />
       <CiCard d={d} />
 

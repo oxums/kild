@@ -1,0 +1,528 @@
+package deploy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/jobs"
+	"github.com/lu2000luk/kild/core/logmark"
+	"github.com/lu2000luk/kild/core/placement"
+	"github.com/lu2000luk/kild/core/store"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
+)
+
+// Which machine each replica runs on (D356). core/placement decides; this file
+// tells it what there is, writes the answer down before anything starts, and
+// makes a workload fit the machine it goes to.
+//
+// While the server is the only machine none of it runs and there are no rows: a
+// workload without a row is on the server's own machine, everywhere.
+
+// PlacementSpec is a service's config.placement.
+type PlacementSpec struct {
+	Regions map[string]int `json:"regions,omitempty"` // region → replicas; empty: anywhere, config.replicas of them
+	Nodes   []string       `json:"nodes,omitempty"`   // only on these, by name or id
+	Spread  string         `json:"spread,omitempty"`  // "spread" or "pack"; empty: placement.strategy
+}
+
+// total is how many replicas the regions add up to, 0 when none are named.
+func (p PlacementSpec) total() (n int) {
+	for _, k := range p.Regions {
+		n += max(0, k)
+	}
+	return n
+}
+
+// PlacementOf is a resource's config.placement.
+func PlacementOf(r *domain.Resource) PlacementSpec { return specOf(r).Config.Placement }
+
+// ReplicasOf is how many replicas a resource runs, over all its regions.
+func ReplicasOf(r *domain.Resource) int { return specOf(r).Config.replicas() }
+
+// placeState is what the engine remembers between placements; losing it costs nothing.
+type placeState struct {
+	mu       sync.Mutex
+	promised []promise            // memory of replicas that just started
+	again    map[string]time.Time // deployment → when to look for a machine again
+	uneven   bool                 // a machine appeared: replicas may be unevenly spread
+	swept    map[string]time.Time // machine → when it was last searched for old copies
+	copies   time.Time            // when copies moves left behind were last looked at
+	resumed  bool                 // moves of an earlier run of the server are queued again
+	up       map[string]bool      // machine → it was connected at the last pass
+	noted    map[string]string    // deployment → what was said about it last
+}
+
+type promise struct {
+	node         string
+	keeps, wants int64 // its reservation, and its limit
+	until        time.Time
+}
+
+// Fleet is where everything runs, nil on an engine made without one.
+func (e *Engine) Fleet() *Fleet { return e.fleet }
+
+// place gives each of n replicas of d a machine and writes it down. held: one
+// of them has none, so the deployment waits (it starts by itself once one can).
+// Replicas that have a machine keep it, so a resumed deployment changes nothing.
+func (e *Engine) place(ctx context.Context, d *domain.Deployment, snap *Snapshot, n int) (held string, err error) {
+	if !e.fleet.On() {
+		return "", nil
+	}
+	if !e.fleet.Book.Loaded() {
+		return "", errNotLoaded
+	}
+	req, nodes, held, err := e.placement(ctx, d, snap, snap.Volumes)
+	if held != "" || err != nil {
+		return held, err
+	}
+	req.Replicas = n
+	if total := req.total(); total > n { // a canary's share: the first n of them
+		req.Only = make([]int, n)
+		for i := range req.Only {
+			req.Only[i] = i
+		}
+	}
+	rows := map[int]store.Placement{}
+	health := e.fleet.Health(machinesOf(e.fleet.Book.Of(d.ID)))
+	for _, r := range e.fleet.Book.Of(d.ID) {
+		if r.Replica < 0 {
+			continue
+		}
+		rows[r.Replica] = r
+		if h := health[r.Node]; r.Node != "" && !h.Gone && !h.Removed && (req.Pin == "" || req.Pin == r.Node) {
+			req.Kept[r.Replica] = r.Node
+		}
+	}
+	if len(rows) == 0 && d.State == domain.DeployActive { // it runs since before there were other machines
+		return "", nil
+	}
+	for _, c := range placement.Decide(req.Request, nodes) {
+		if req.Kept[c.Replica] != "" {
+			continue
+		}
+		if err := e.assign(ctx, d, snap, snap.Volumes, workloadID(d.ID, c.Replica), c, rows[c.Replica].Node); err != nil {
+			return "", err
+		}
+		if c.Node == "" {
+			held = c.Why.Reason
+			break // the others would wait for this one
+		}
+	}
+	if held == "" && snap.Emulated && d.State != domain.DeployActive && e.native(d.ID, archOf(snap), nodes) {
+		snap.Emulated = false
+		raw, err := json.Marshal(snap)
+		if err != nil {
+			return "", err
+		}
+		return "", e.st.Tx(ctx, func(tx store.Tx) error { return tx.SetDeploymentSnapshot(ctx, d.ID, raw) })
+	}
+	return held, nil
+}
+
+// native reports whether every replica is on a machine of that architecture, so nothing is emulated after all.
+func (e *Engine) native(deployment, arch string, nodes []placement.Node) bool {
+	rows := e.fleet.Book.Of(deployment)
+	return len(rows) > 0 && !slices.ContainsFunc(rows, func(r store.Placement) bool {
+		return !slices.ContainsFunc(nodes, func(n placement.Node) bool { return n.ID == r.Node && n.Arch == arch })
+	})
+}
+
+func (r placeRequest) total() int { return PlacementSpec{Regions: r.Regions}.total() }
+
+type placeRequest struct{ placement.Request }
+
+// assign writes one decision down. vols are the volumes the workload mounts;
+// new ones belong to the machine from here on.
+func (e *Engine) assign(ctx context.Context, d *domain.Deployment, snap *Snapshot, vols []Mount, wid string, c placement.Choice, from string) error {
+	_, backend, _ := ParseAgentID(snap.Bindings[KindContainer])
+	if c.Node == "" { // the same answer as before is not written again
+		if r, ok := e.fleet.Book.At(wid); ok && r.Node == "" && placement.ReadDetail(r).Reason == c.Why.Reason {
+			return nil
+		}
+	}
+	why := placement.Detail{Why: c.Why, Region: c.Region, At: time.Now().UTC()}
+	if from != "" && from != c.Node {
+		why.From = from
+	}
+	if c.Node != "" {
+		if err := e.takeNew(ctx, d, snap, vols, c.Node); err != nil {
+			return err
+		}
+	}
+	_, err := e.fleet.Book.Place(ctx, store.Placement{Workload: wid, DeploymentID: d.ID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID,
+		Replica: c.Replica, Node: c.Node, Backend: backend, Bound: len(vols) > 0}, why)
+	if err != nil {
+		return fmt.Errorf("write down where %s runs: %w", wid, err)
+	}
+	if c.Node != "" {
+		e.promise(c.Node, e.keeps(d, snap), e.wants(snap))
+	}
+	return nil
+}
+
+// ---- what there is ----
+
+// placement is what core/placement is asked about a service, and every machine
+// with what stands against it. vols are the volumes the workload mounts: where
+// they are is where it runs. held: they stand in the way of running it at all.
+func (e *Engine) placement(ctx context.Context, d *domain.Deployment, snap *Snapshot, vols []Mount) (req placeRequest, nodes []placement.Node, held string, err error) {
+	pin, why, err := e.pinned(ctx, d, snap, vols)
+	if err != nil || pin == "" && why != "" {
+		return req, nil, why, err
+	}
+	req, nodes, err = e.compare(ctx, d, snap, vols, pin)
+	req.Pin, req.PinWhy = pin, why
+	return req, nodes, "", err
+}
+
+// compare is placement without asking where the volumes are. pin is a machine
+// that is looked at even if it takes nothing new.
+func (e *Engine) compare(ctx context.Context, d *domain.Deployment, snap *Snapshot, vols []Mount, pin string) (placeRequest, []placement.Node, error) {
+	chain := e.chain(snap.ProjectID, d.EnvironmentID)
+	spec := specOf(snap.Resource).Config.Placement
+	req := placeRequest{placement.Request{Regions: spec.Regions, Nodes: spec.Nodes, Strategy: firstOf(spec.Spread, placement.SetStrategy.Get(e.cfg, chain)),
+		Arch: archOf(snap), Emulate: true, Wants: e.wants(snap), Reserve: int64(placement.SetReserve.Get(e.cfg, config.Instance)),
+		Locality: placement.SetLocality.Get(e.cfg, config.Instance), Kept: map[int]string{}}}
+	req.Memory = e.keeps(d, snap)
+	nodes := e.fleet.List()
+	images := map[string]bool{}
+	if old := e.imageNodes(ctx, d, snap); old != nil {
+		images = old
+	}
+	var wg sync.WaitGroup
+	for i := range nodes {
+		n := &nodes[i]
+		n.Image = images[n.ID]
+		e.unpromised(n)
+		if n.ID == placement.Server && !placement.SetUseServer.Get(e.cfg, config.Instance) {
+			n.Out = firstOf(n.Out, "Services are kept off the server's own machine (placement.use_server)")
+		}
+		if n.ID == placement.Server || n.Out != "" && pin != n.ID || n.Gone {
+			continue
+		}
+		wg.Go(func() { n.Lacks = e.lacks(ctx, d, snap, n.ID, vols) })
+	}
+	wg.Wait()
+	return req, nodes, nil
+}
+
+// wants is the memory one replica may grow to.
+func (e *Engine) wants(snap *Snapshot) int64 {
+	return int64(max(0, specOf(snap.Resource).Config.MemoryLimit))
+}
+
+// keeps is the memory one replica is promised.
+func (e *Engine) keeps(d *domain.Deployment, snap *Snapshot) int64 {
+	return int64(min(uint64(e.wants(snap)), ReservedMemory(e.cfg, snap.ProjectID, d.EnvironmentID, snap.Resource, false))) //nolint:gosec // at most wants, which is not negative
+}
+
+// imageNodes are the machines that ran this image for the service before.
+// shortcut: only the service's own last deployment is looked at, not what every machine has pulled; ask the agents for their images when that costs real pull time.
+func (e *Engine) imageNodes(ctx context.Context, d *domain.Deployment, snap *Snapshot) map[string]bool {
+	old, err := e.serving(ctx, d.EnvironmentID, d.ResourceID, domain.DeployActive)
+	if err != nil || old.ID == d.ID {
+		return nil
+	}
+	was := ReadSnapshot(old)
+	if image := firstOf(d.ImageDigest, snap.Image); image == "" || image != firstOf(old.ImageDigest, was.Image) {
+		return nil
+	}
+	rows := e.fleet.Book.Of(old.ID)
+	out := map[string]bool{placement.Server: len(rows) == 0}
+	for _, r := range rows {
+		out[r.Node] = true
+	}
+	return out
+}
+
+func (e *Engine) promise(node string, keeps, wants int64) {
+	if wants <= 0 {
+		return
+	}
+	e.pl.mu.Lock()
+	defer e.pl.mu.Unlock()
+	e.pl.promised = append(e.pl.promised, promise{node, keeps, wants, time.Now().Add(placement.SetSettle.Get(e.cfg, config.Instance))})
+}
+
+// unpromised takes off what replicas that just started will use of a machine's free memory.
+func (e *Engine) unpromised(n *placement.Node) {
+	if n.MemoryFree < 0 {
+		return
+	}
+	e.pl.mu.Lock()
+	defer e.pl.mu.Unlock()
+	now := time.Now()
+	e.pl.promised = slices.DeleteFunc(e.pl.promised, func(p promise) bool { return now.After(p.until) })
+	for _, p := range e.pl.promised {
+		if p.node == n.ID {
+			n.MemoryFree = max(0, n.MemoryFree-p.keeps)
+			n.Growth += p.wants - p.keeps
+		}
+	}
+}
+
+// lacks is why another machine cannot run this service, "" when it can. It goes
+// by what the machine's components say they can do, never by what they are called.
+func (e *Engine) lacks(ctx context.Context, d *domain.Deployment, snap *Snapshot, node string, vols []Mount) string {
+	kinds := []string{KindContainer, KindNetwork}
+	if len(vols) > 0 {
+		kinds = append(kinds, KindVolume)
+	}
+	what := map[string]string{KindContainer: "container backend", KindNetwork: "network", KindVolume: "volume driver"}
+	ids := map[string]string{}
+	for _, k := range kinds {
+		if snap.Bindings[k] == "" {
+			return "The service has no " + what[k]
+		}
+		at, name, ok := ParseAgentID(snap.Bindings[k])
+		if !ok || at != "" {
+			return fmt.Sprintf("Its %s (%s) only runs on the server's own machine", what[k], snap.Bindings[k])
+		}
+		if err := e.fleet.Instance(ctx, node, k, name); err != nil {
+			return sentence(why(err))
+		}
+		ids[k] = AgentID(node, name)
+	}
+	if err := e.fleet.Path(node); err != nil { // the router and the environment's other services have to reach it
+		return sentence(why(err))
+	}
+	for _, m := range vols {
+		if m.GroupID != "" {
+			return "Volume " + m.Name + " shares a size group, and a group's volumes are all on the server's own machine"
+		}
+	}
+	if image := firstOf(d.ImageDigest, snap.Image); image != "" {
+		if _, err := e.fleet.Image(node, image); err != nil {
+			return sentence(why(err))
+		}
+	}
+	if EgressPolicy != nil {
+		p, err := EgressPolicy(OnNode(ctx, node), snap.ProjectID, d.EnvironmentID, snap.Resource)
+		if err != nil {
+			return "The project's way out cannot be set up there: " + sentence(why(err))
+		}
+		if p.GetPath() != nil && p.GetPath().GetWireguard() == nil {
+			return "The project's traffic leaves through a proxy that runs on the server's own machine"
+		}
+	}
+	return e.incapable(ctx, ids, len(vols) > 0)
+}
+
+// incapable compares what a machine's components can do with what the service needs.
+func (e *Engine) incapable(ctx context.Context, ids map[string]string, volume bool) string {
+	ctx, cancel := context.WithTimeout(ctx, SetAskTimeout.Get(e.cfg, config.Instance))
+	defer cancel()
+	c, err := e.comps.Container(ids[KindContainer])
+	if err != nil {
+		return sentence(why(err))
+	}
+	res, err := c.GetCapabilities(ctx, connect.NewRequest(&containerv1.GetCapabilitiesRequest{}))
+	if err != nil {
+		return "Its container backend did not answer: " + sentence(why(err))
+	}
+	caps := res.Msg.GetCapabilities()
+	if a := caps.GetNetwork(); a != containerv1.NetworkAttachment_NETWORK_ATTACHMENT_UNSPECIFIED && a != containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS && a != containerv1.NetworkAttachment_NETWORK_ATTACHMENT_TAP {
+		return "Its container backend cannot join the environment's network"
+	}
+	if !volume {
+		return ""
+	}
+	v, err := e.comps.Volume(ids[KindVolume])
+	if err != nil {
+		return sentence(why(err))
+	}
+	vres, err := v.GetCapabilities(ctx, connect.NewRequest(&volumev1.GetCapabilitiesRequest{}))
+	if err != nil {
+		return "Its volume driver did not answer: " + sentence(why(err))
+	}
+	if kind := vres.Msg.GetCapabilities().GetKind(); kind != "" && len(caps.GetVolumeKinds()) > 0 && !slices.Contains(caps.GetVolumeKinds(), kind) {
+		return fmt.Sprintf("Its container backend mounts %s volumes, and this driver makes %s ones", strings.Join(caps.GetVolumeKinds(), ", "), kind)
+	}
+	return ""
+}
+
+// why is an error's own words: the detail of a problem, else its message.
+func why(err error) string {
+	var p interface {
+		Problem() (int, string, string, string)
+	}
+	if errors.As(err, &p) {
+		_, _, _, detail := p.Problem()
+		return detail
+	}
+	return connectMsg(err)
+}
+
+func sentence(s string) string { return upperFirst(strings.TrimRight(strings.TrimSpace(s), ". ")) }
+
+// ---- waiting ----
+
+// holdFor leaves a deployment at Deploying with the reason as its message and
+// has its job look again. What serves now keeps serving.
+func (e *Engine) holdFor(ctx context.Context, d *domain.Deployment, key, reason string, at time.Time) error {
+	return e.st.Tx(ctx, func(tx store.Tx) error {
+		if d.Message != reason {
+			cur := *d
+			cur.Message = reason
+			if err := tx.UpdateDeploymentProgress(ctx, &cur); err != nil {
+				return err
+			}
+			evs, err := e.eventsFor(ctx, tx, "deployment.updated", &cur)
+			if err != nil {
+				return err
+			}
+			if err := tx.Emit(evs...); err != nil {
+				return err
+			}
+		}
+		// Its own key per time: the job running now holds JobRun's usual key.
+		_, err := jobs.Enqueue(ctx, tx, e.cfg, JobRun, jobArgs{DeploymentID: d.ID}, jobs.UniqueKey(key+":"+d.ID+":"+strconv.FormatInt(at.UnixMilli(), 10)), jobs.At(at))
+		return err
+	})
+}
+
+func (e *Engine) holdForNode(ctx context.Context, d *domain.Deployment, reason string) error {
+	if d.Message != reason {
+		e.logs(d.ResourceID, d.ID, "system", logmark.Step(reason))
+	}
+	return e.holdFor(ctx, d, "place", reason, time.Now().Add(placement.SetRecheck.Get(e.cfg, config.Instance)))
+}
+
+// ---- making a workload fit its machine ----
+
+// errWaiting: a workload without a machine must not start anywhere.
+var errWaiting = errors.New("it waits for a machine that can run it")
+
+// errNodeLost: a machine went away while a deployment started on it.
+var errNodeLost = errors.New("its node is gone")
+
+// lostNode is errNodeLost once the machine of a silent workload counts as unreachable.
+func (e *Engine) lostNode(w *containerv1.Workload) error {
+	node, _ := on(w.Handle)
+	if h := e.fleet.Health([]string{node})[node]; h.Gone || h.Removed {
+		return fmt.Errorf("%w: %s %s", errNodeLost, firstOf(h.Name, node), goneSince(h))
+	}
+	return nil
+}
+
+// nodeFor is the machine a workload is on, "" for the server's own.
+func (e *Engine) nodeFor(wid string) (string, error) {
+	if e.fleet == nil {
+		return "", nil
+	}
+	if !e.fleet.Book.Loaded() {
+		return "", errNotLoaded
+	}
+	r, ok := e.fleet.Book.At(wid)
+	if ok && r.Node == "" {
+		return "", errWaiting
+	}
+	return nodeID(r.Node), nil
+}
+
+// lostFor reports a silent workload whose machine is given up on (placement.lost_after).
+func (e *Engine) lostFor(w *containerv1.Workload) bool {
+	node, _ := on(w.Handle)
+	h := e.fleet.Health([]string{node})[node]
+	return h.Removed || h.Gone && time.Since(h.Since) >= placement.SetLostAfter.Get(e.cfg, config.Instance)
+}
+
+// hasServerReplica reports whether some of a deployment runs on the server's own machine.
+func (e *Engine) hasServerReplica(depID string) bool {
+	if e.fleet == nil {
+		return true
+	}
+	rows := e.fleet.Book.Of(depID)
+	return len(rows) == 0 || slices.ContainsFunc(rows, func(r store.Placement) bool { return r.Node == placement.Server })
+}
+
+// waits reports a replica no machine can take now.
+func (e *Engine) waits(wid string) bool {
+	_, err := e.nodeFor(wid)
+	return err != nil
+}
+
+// instanceFor is the instance of a binding on the machine a workload is on.
+func (e *Engine) instanceFor(wid, id string) string {
+	if node := e.fleet.Node(wid); node != "" {
+		if at, name, ok := ParseAgentID(id); ok && at == "" {
+			return AgentID(node, name)
+		}
+	}
+	return id
+}
+
+// regionEnv tells a replica which region it is in, once its machine has one.
+func (e *Engine) regionEnv(wid string, env map[string]string) {
+	if e.fleet == nil {
+		return
+	}
+	r, _ := e.fleet.Book.At(wid)
+	if region := placement.ReadDetail(r).Region; region != "" {
+		env["KILD_REPLICA_REGION"] = region
+		if _, ok := env["RAILWAY_DEPLOYMENT_ID"]; ok {
+			env["RAILWAY_REPLICA_REGION"] = region
+		}
+	}
+}
+
+// forgetPlaces drops the rows of a deployment's workloads that ended.
+func (e *Engine) forgetPlaces(ctx context.Context, depID string, keep func(wid string) bool) error {
+	if e.fleet == nil {
+		return nil
+	}
+	var gone []string
+	for _, r := range e.fleet.Book.Of(depID) {
+		if keep != nil && keep(r.Workload) {
+			continue
+		}
+		if node := nodeID(r.Node); node != "" {
+			e.fleet.Names(ctx, node, r.Workload, nil)
+		}
+		gone = append(gone, r.Workload)
+	}
+	return e.fleet.Book.Forget(ctx, gone...)
+}
+
+// placeTask gives a one-off run a machine: any that fits, or its volumes'.
+func (e *Engine) placeTask(ctx context.Context, d *domain.Deployment, snap *Snapshot, t *task) error {
+	if !e.fleet.On() {
+		return nil
+	}
+	if !e.fleet.Book.Loaded() {
+		return errNotLoaded
+	}
+	if r, ok := e.fleet.Book.At(t.ID); ok && r.Node != "" {
+		return nil
+	}
+	vols := snap.Volumes
+	if t.NoMounts {
+		vols = nil
+	}
+	req, nodes, held, err := e.placement(ctx, d, snap, vols)
+	if err != nil {
+		return err
+	}
+	req.Replicas, req.Regions = 1, nil
+	c := placement.Choice{Why: placement.Why{Reason: held}}
+	if held == "" {
+		c = placement.Decide(req.Request, nodes)[0]
+	}
+	if c.Node == "" {
+		return fmt.Errorf("%w: %s", errTaskSetup, c.Why.Reason)
+	}
+	c.Replica = -1
+	return e.assign(ctx, d, snap, vols, t.ID, c, "")
+}

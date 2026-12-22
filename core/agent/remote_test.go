@@ -125,6 +125,8 @@ type box struct {
 	log  *lockedBuffer
 	api  *fakeAPI
 	left atomic.Int32 // how often it took back what a server set up
+	// how often it dropped its router because the server removed this machine
+	removed atomic.Int32
 }
 
 type lockedBuffer struct {
@@ -175,6 +177,7 @@ func (b *box) run(t *testing.T) func() {
 	mux.Handle(agentv1connect.NewAgentServiceHandler(b.api))
 	b.r = newRemote(b.cfg, &Agent{log: slog.New(slog.NewTextHandler(b.log, nil))}, mux)
 	b.r.leave = func(context.Context) bool { b.left.Add(1); return true }
+	b.r.removed = func(context.Context) { b.removed.Add(1) }
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	r := b.r
@@ -351,6 +354,9 @@ func TestRemovedNodeAgentBehaviour(t *testing.T) {
 	}
 	if i, err := Identity(b.cfg); err != nil || i == nil {
 		t.Fatalf("the identity is for kild agent leave to delete: %v", err)
+	}
+	if b.removed.Load() == 0 {
+		t.Fatal("its router and the certificates stay")
 	}
 }
 

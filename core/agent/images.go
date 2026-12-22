@@ -67,13 +67,13 @@ func (s *imageService) close() {
 
 // imageNamespaces are the other containerd namespaces that hold Kild's
 // images: those of the agent's c/container-flavoured instances on the same
-// containerd (c/gvisor keeps sandboxes in kild-gvisor). Never Docker's or
+// containerd (c/gvisor keeps sandboxes in kild-gvisor, c/microvm in kild-microvm). Never Docker's or
 // Kubernetes': only namespaces an instance of this agent is configured with.
 func (a *Agent) imageNamespaces(ctx context.Context) []string {
 	own, addr := setNamespace.Get(a.cfg, config.Instance), setContainerd.Get(a.cfg, config.Instance)
 	var out []string
 	for _, snap := range a.host.List() {
-		if snap.Component != "c/container" && snap.Component != "c/gvisor" {
+		if snap.Component != "c/container" && snap.Component != "c/gvisor" && snap.Component != "c/microvm" {
 			continue
 		}
 		rc, err := a.host.Config(ctx, snap.ID)
@@ -99,7 +99,7 @@ func (a *Agent) inImageNamespace(ctx context.Context, ns string) (context.Contex
 		return ctx, nil
 	}
 	if !slices.Contains(a.imageNamespaces(ctx), ns) {
-		return ctx, fmt.Errorf("containerd namespace %q holds no Kild images: no c/container or c/gvisor instance of this agent uses it. "+
+		return ctx, fmt.Errorf("containerd namespace %q holds no Kild images: no c/container, c/gvisor or c/microvm instance of this agent uses it. "+
 			"List the images and their namespaces with `kild agent images ls`", ns)
 	}
 	return namespaces.WithNamespace(ctx, ns), nil

@@ -25,6 +25,7 @@ Set on the component instance (Settings › Components).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `transferWaitSeconds` | number | `30` | Wait for another machine: How long a change of a volume waits while another machine changes the same volume on the NFS server. (unit s; range 1 – 3600; advanced) |
 | `mode` | string | `"mount"` | Mount: mount: v/nfs mounts the export at the mount point itself. existing: the mount point is already an NFS mount you manage (/etc/fstab, autofs). (one of `mount`, `existing`) |
 | `server` | string | `""` | Server: Host name or address of the NFS server (mount mode). |
 | `export` | string | `"/"` | Export: The exported path on the server; volumes are subdirectories of it. |

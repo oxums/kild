@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from ...component.v1.component_pb import Diagnostics
 
 
-_CapabilitiesFields: TypeAlias = Literal["role", "tls_modes", "wildcard_hosts", "websockets", "sticky_sessions", "l4_tcp", "l4_udp", "tls_passthrough", "access_logs", "rate_limits", "rule_fields", "rule_actions", "custom_pages", "maintenance_team_bypass", "host_suffixes", "weighted_backends", "split_sticky", "gate", "access", "waf", "l4_tls_terminate"]
+_CapabilitiesFields: TypeAlias = Literal["role", "tls_modes", "wildcard_hosts", "websockets", "sticky_sessions", "l4_tcp", "l4_udp", "tls_passthrough", "access_logs", "rate_limits", "rule_fields", "rule_actions", "custom_pages", "maintenance_team_bypass", "host_suffixes", "weighted_backends", "split_sticky", "gate", "access", "waf", "l4_tls_terminate", "failover", "export_certificates"]
 
 class Capabilities(Message[_CapabilitiesFields]):
     """
@@ -150,9 +150,21 @@ class Capabilities(Message[_CapabilitiesFields]):
             ```proto
             bool l4_tls_terminate = 21;
             ```
+        failover:
+            Honours HttpRoute.failover (D356).
+
+            ```proto
+            bool failover = 24;
+            ```
+        export_certificates:
+            ExportCertificates works
+
+            ```proto
+            bool export_certificates = 25;
+            ```
     """
 
-    __slots__ = ("role", "tls_modes", "wildcard_hosts", "websockets", "sticky_sessions", "l4_tcp", "l4_udp", "tls_passthrough", "access_logs", "rate_limits", "rule_fields", "rule_actions", "custom_pages", "maintenance_team_bypass", "host_suffixes", "weighted_backends", "split_sticky", "gate", "access", "waf", "l4_tls_terminate")
+    __slots__ = ("role", "tls_modes", "wildcard_hosts", "websockets", "sticky_sessions", "l4_tcp", "l4_udp", "tls_passthrough", "access_logs", "rate_limits", "rule_fields", "rule_actions", "custom_pages", "maintenance_team_bypass", "host_suffixes", "weighted_backends", "split_sticky", "gate", "access", "waf", "l4_tls_terminate", "failover", "export_certificates")
 
     if TYPE_CHECKING:
 
@@ -180,6 +192,8 @@ class Capabilities(Message[_CapabilitiesFields]):
             access: bool = False,
             waf: bool = False,
             l4_tls_terminate: bool = False,
+            failover: bool = False,
+            export_certificates: bool = False,
         ) -> None:
             pass
 
@@ -204,6 +218,8 @@ class Capabilities(Message[_CapabilitiesFields]):
         access: bool
         waf: bool
         l4_tls_terminate: bool
+        failover: bool
+        export_certificates: bool
 
 _GetCapabilitiesRequestFields: TypeAlias = NoReturn
 
@@ -311,7 +327,7 @@ class Endpoint(Message[_EndpointFields]):
         deployment_id: str
         replica: str
 
-_TlsPolicyFields: TypeAlias = Literal["mode", "dns_provider", "certificate_ref", "certificate_pem", "private_key_pem", "dns_component", "dns_config_json", "dns_wildcards", "dns_propagation_timeout_ms"]
+_TlsPolicyFields: TypeAlias = Literal["mode", "dns_provider", "certificate_ref", "certificate_pem", "private_key_pem", "dns_component", "dns_config_json", "dns_wildcards", "dns_propagation_timeout_ms", "no_tls_alpn"]
 
 class TlsPolicy(Message[_TlsPolicyFields]):
     """
@@ -378,9 +394,18 @@ class TlsPolicy(Message[_TlsPolicyFields]):
             ```proto
             uint32 dns_propagation_timeout_ms = 9;
             ```
+        no_tls_alpn:
+            More than one machine answers for these hosts (D356), so a challenge may
+            reach a router that did not ask for the certificate. Those pass HTTP
+            challenges on (RouteSnapshot.challenge_upstream), which cannot be done for
+            TLS-ALPN: do not use it.
+
+            ```proto
+            bool no_tls_alpn = 10;
+            ```
     """
 
-    __slots__ = ("mode", "dns_provider", "certificate_ref", "certificate_pem", "private_key_pem", "dns_component", "dns_config_json", "dns_wildcards", "dns_propagation_timeout_ms")
+    __slots__ = ("mode", "dns_provider", "certificate_ref", "certificate_pem", "private_key_pem", "dns_component", "dns_config_json", "dns_wildcards", "dns_propagation_timeout_ms", "no_tls_alpn")
 
     if TYPE_CHECKING:
 
@@ -396,6 +421,7 @@ class TlsPolicy(Message[_TlsPolicyFields]):
             dns_config_json: str = "",
             dns_wildcards: list[str] | None = None,
             dns_propagation_timeout_ms: int = 0,
+            no_tls_alpn: bool = False,
         ) -> None:
             pass
 
@@ -408,6 +434,7 @@ class TlsPolicy(Message[_TlsPolicyFields]):
         dns_config_json: str
         dns_wildcards: list[str]
         dns_propagation_timeout_ms: int
+        no_tls_alpn: bool
 
 _RoutePagesFields: TypeAlias = Literal["upstream_error_html", "deploying_html", "waking_html", "maintenance_html", "building_html", "building_state", "retry_after_seconds", "failed_html", "all_clients", "failed_state"]
 
@@ -625,7 +652,7 @@ class RuleTarget(Message[_RuleTargetFields]):
         endpoints: list[Endpoint]
         request_headers: dict[str, str]
 
-_HttpRouteFields: TypeAlias = Literal["id", "hosts", "path_prefix", "endpoints", "tls", "websockets", "sticky", "request_headers", "response_headers", "timeout_ms", "redirect_to", "rate_limit_rps", "resource_id", "dns_target", "rules_json", "pages", "maintenance", "rule_targets", "exposure", "exposure_token", "no_server_timing", "split", "gate_json", "max_body_bytes", "core_stream"]
+_HttpRouteFields: TypeAlias = Literal["id", "hosts", "path_prefix", "endpoints", "tls", "websockets", "sticky", "request_headers", "response_headers", "timeout_ms", "redirect_to", "rate_limit_rps", "resource_id", "dns_target", "rules_json", "pages", "maintenance", "rule_targets", "exposure", "exposure_token", "no_server_timing", "split", "gate_json", "max_body_bytes", "core_stream", "failover"]
 
 class HttpRoute(Message[_HttpRouteFields]):
     """
@@ -783,9 +810,16 @@ class HttpRoute(Message[_HttpRouteFields]):
             ```proto
             bool core_stream = 31;
             ```
+        failover:
+            Set when the endpoints are on more than one machine (D356): one of them may
+            vanish without a word, long before the core knows.
+
+            ```proto
+            optional kild.ingress.v1.Failover failover = 34;
+            ```
     """
 
-    __slots__ = ("id", "hosts", "path_prefix", "endpoints", "tls", "websockets", "sticky", "request_headers", "response_headers", "timeout_ms", "redirect_to", "rate_limit_rps", "resource_id", "dns_target", "rules_json", "pages", "maintenance", "rule_targets", "exposure", "exposure_token", "no_server_timing", "split", "gate_json", "max_body_bytes", "core_stream")
+    __slots__ = ("id", "hosts", "path_prefix", "endpoints", "tls", "websockets", "sticky", "request_headers", "response_headers", "timeout_ms", "redirect_to", "rate_limit_rps", "resource_id", "dns_target", "rules_json", "pages", "maintenance", "rule_targets", "exposure", "exposure_token", "no_server_timing", "split", "gate_json", "max_body_bytes", "core_stream", "failover")
 
     if TYPE_CHECKING:
 
@@ -817,6 +851,7 @@ class HttpRoute(Message[_HttpRouteFields]):
             gate_json: str = "",
             max_body_bytes: int = 0,
             core_stream: bool = False,
+            failover: Failover | None = None,
         ) -> None:
             pass
 
@@ -845,6 +880,65 @@ class HttpRoute(Message[_HttpRouteFields]):
         gate_json: str
         max_body_bytes: int
         core_stream: bool
+        failover: Failover | None
+
+_FailoverFields: TypeAlias = Literal["dial_timeout_ms", "unacked_timeout_ms", "down_ms", "try_ms"]
+
+class Failover(Message[_FailoverFields]):
+    """
+    Failover is what a router does about an endpoint whose machine is gone: a
+    connection that is not answered in time counts as failed, the endpoint gets
+    no requests for a while, and a request that never reached it, or that may be
+    repeated (GET, HEAD, OPTIONS), goes to another.
+
+    ```proto
+    message kild.ingress.v1.Failover
+    ```
+
+    Attributes:
+        dial_timeout_ms:
+            ```proto
+            uint32 dial_timeout_ms = 1;
+            ```
+        unacked_timeout_ms:
+            Data the endpoint did not acknowledge for this long ends the connection
+            (TCP_USER_TIMEOUT), so one that was open when the machine died fails too.
+
+            ```proto
+            uint32 unacked_timeout_ms = 2;
+            ```
+        down_ms:
+            how long a failed endpoint is left out
+
+            ```proto
+            uint32 down_ms = 3;
+            ```
+        try_ms:
+            how long one request may look for an endpoint that answers
+
+            ```proto
+            uint32 try_ms = 4;
+            ```
+    """
+
+    __slots__ = ("dial_timeout_ms", "unacked_timeout_ms", "down_ms", "try_ms")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            dial_timeout_ms: int = 0,
+            unacked_timeout_ms: int = 0,
+            down_ms: int = 0,
+            try_ms: int = 0,
+        ) -> None:
+            pass
+
+        dial_timeout_ms: int
+        unacked_timeout_ms: int
+        down_ms: int
+        try_ms: int
 
 _SplitFields: TypeAlias = Literal["groups", "sticky", "header"]
 
@@ -1104,7 +1198,7 @@ class L4Route(Message[_L4RouteFields]):
         proxy_protocol: bool
         tls_terminate: bool
 
-_RouteSnapshotFields: TypeAlias = Literal["generation", "http_routes", "l4_routes", "exposure_token"]
+_RouteSnapshotFields: TypeAlias = Literal["generation", "http_routes", "l4_routes", "exposure_token", "challenge_upstream", "certificates", "keep_certificates"]
 
 class RouteSnapshot(Message[_RouteSnapshotFields]):
     """
@@ -1134,9 +1228,32 @@ class RouteSnapshot(Message[_RouteSnapshotFields]):
             ```proto
             string exposure_token = 4;
             ```
+        challenge_upstream:
+            On a machine whose certificates come from the core (D356): the router that
+            gets them, "203.0.113.7:80". Requests for /.well-known/acme-challenge/ of
+            the routes' hosts go there. Empty: this router asks for its own.
+
+            ```proto
+            string challenge_upstream = 5;
+            ```
+        certificates:
+            Certificates for hosts of these routes whose policy is TLS_MODE_PROVIDED
+            without one of its own (D356). A host none of them covers yet has no HTTPS
+            until the next snapshot brings it; plain HTTP is still redirected.
+
+            ```proto
+            repeated kild.ingress.v1.HostCertificate certificates = 6;
+            ```
+        keep_certificates:
+            The core could not read all certificates (its own router is down, or still
+            starts): the router also keeps those it has for hosts of these routes.
+
+            ```proto
+            bool keep_certificates = 7;
+            ```
     """
 
-    __slots__ = ("generation", "http_routes", "l4_routes", "exposure_token")
+    __slots__ = ("generation", "http_routes", "l4_routes", "exposure_token", "challenge_upstream", "certificates", "keep_certificates")
 
     if TYPE_CHECKING:
 
@@ -1147,6 +1264,9 @@ class RouteSnapshot(Message[_RouteSnapshotFields]):
             http_routes: list[HttpRoute] | None = None,
             l4_routes: list[L4Route] | None = None,
             exposure_token: str = "",
+            challenge_upstream: str = "",
+            certificates: list[HostCertificate] | None = None,
+            keep_certificates: bool = False,
         ) -> None:
             pass
 
@@ -1154,6 +1274,119 @@ class RouteSnapshot(Message[_RouteSnapshotFields]):
         http_routes: list[HttpRoute]
         l4_routes: list[L4Route]
         exposure_token: str
+        challenge_upstream: str
+        certificates: list[HostCertificate]
+        keep_certificates: bool
+
+_HostCertificateFields: TypeAlias = Literal["hosts", "certificate_pem", "private_key_pem", "not_after_ms"]
+
+class HostCertificate(Message[_HostCertificateFields]):
+    """
+    ```proto
+    message kild.ingress.v1.HostCertificate
+    ```
+
+    Attributes:
+        hosts:
+            the names it is for, wildcards included
+
+            ```proto
+            repeated string hosts = 1;
+            ```
+        certificate_pem:
+            full chain, leaf first
+
+            ```proto
+            string certificate_pem = 2;
+            ```
+        private_key_pem:
+            never logged; in memory or in 0600 files only
+
+            ```proto
+            string private_key_pem = 3;
+            ```
+        not_after_ms:
+            ```proto
+            int64 not_after_ms = 4;
+            ```
+    """
+
+    __slots__ = ("hosts", "certificate_pem", "private_key_pem", "not_after_ms")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            hosts: list[str] | None = None,
+            certificate_pem: str = "",
+            private_key_pem: str = "",
+            not_after_ms: int = 0,
+        ) -> None:
+            pass
+
+        hosts: list[str]
+        certificate_pem: str
+        private_key_pem: str
+        not_after_ms: int
+
+_ExportCertificatesRequestFields: TypeAlias = Literal["hosts"]
+
+class ExportCertificatesRequest(Message[_ExportCertificatesRequestFields]):
+    """
+    ```proto
+    message kild.ingress.v1.ExportCertificatesRequest
+    ```
+
+    Attributes:
+        hosts:
+            ```proto
+            repeated string hosts = 1;
+            ```
+    """
+
+    __slots__ = ("hosts",)
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            hosts: list[str] | None = None,
+        ) -> None:
+            pass
+
+        hosts: list[str]
+
+_ExportCertificatesResponseFields: TypeAlias = Literal["certificates"]
+
+class ExportCertificatesResponse(Message[_ExportCertificatesResponseFields]):
+    """
+    ```proto
+    message kild.ingress.v1.ExportCertificatesResponse
+    ```
+
+    Attributes:
+        certificates:
+            each once, however many hosts it covers
+
+            ```proto
+            repeated kild.ingress.v1.HostCertificate certificates = 1;
+            ```
+    """
+
+    __slots__ = ("certificates",)
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            certificates: list[HostCertificate] | None = None,
+        ) -> None:
+            pass
+
+        certificates: list[HostCertificate]
 
 _RouteStatusFields: TypeAlias = Literal["route_id", "state", "certificate_ready", "upstream_healthy", "public_urls", "message", "hosts", "l4"]
 
@@ -2265,7 +2498,7 @@ class RouteState(Enum):
 
 
 _DESC = file_desc(
-    b'\n\x1dkild/ingress/v1/ingress.proto\x12\x0fkild.ingress.v1\x1a!kild/component/v1/component.proto"\xf5\x05\n\x0cCapabilities\x12)\n\x04role\x18\x01 \x01(\x0e2\x15.kild.ingress.v1.RoleR\x04role\x125\n\ttls_modes\x18\x02 \x03(\x0e2\x18.kild.ingress.v1.TlsModeR\x08tlsModes\x12%\n\x0ewildcard_hosts\x18\x03 \x01(\x08R\rwildcardHosts\x12\x1e\n\nwebsockets\x18\x04 \x01(\x08R\nwebsockets\x12\'\n\x0fsticky_sessions\x18\x05 \x01(\x08R\x0estickySessions\x12\x15\n\x06l4_tcp\x18\x06 \x01(\x08R\x05l4Tcp\x12\x15\n\x06l4_udp\x18\x07 \x01(\x08R\x05l4Udp\x12\'\n\x0ftls_passthrough\x18\x08 \x01(\x08R\x0etlsPassthrough\x12\x1f\n\x0baccess_logs\x18\t \x01(\x08R\naccessLogs\x12\x1f\n\x0brate_limits\x18\n \x01(\x08R\nrateLimits\x12\x1f\n\x0brule_fields\x18\x0b \x03(\tR\nruleFields\x12!\n\x0crule_actions\x18\x0c \x03(\tR\x0bruleActions\x12!\n\x0ccustom_pages\x18\r \x01(\x08R\x0bcustomPages\x126\n\x17maintenance_team_bypass\x18\x0e \x01(\x08R\x15maintenanceTeamBypass\x12#\n\rhost_suffixes\x18\x0f \x03(\tR\x0chostSuffixes\x12+\n\x11weighted_backends\x18\x10 \x01(\x08R\x10weightedBackends\x12!\n\x0csplit_sticky\x18\x11 \x01(\x08R\x0bsplitSticky\x12\x12\n\x04gate\x18\x12 \x01(\x08R\x04gate\x12\x16\n\x06access\x18\x13 \x01(\x08R\x06access\x12\x10\n\x03waf\x18\x14 \x01(\x08R\x03waf\x12(\n\x10l4_tls_terminate\x18\x15 \x01(\x08R\x0el4TlsTerminate"\x18\n\x16GetCapabilitiesRequest"\\\n\x17GetCapabilitiesResponse\x12A\n\x0ccapabilities\x18\x01 \x01(\x0b2\x1d.kild.ingress.v1.CapabilitiesR\x0ccapabilities"\xdd\x01\n\x08Endpoint\x12\x18\n\x07address\x18\x01 \x01(\tR\x07address\x124\n\x05state\x18\x02 \x01(\x0e2\x1e.kild.ingress.v1.EndpointStateR\x05state\x12*\n\x11drain_deadline_ms\x18\x03 \x01(\x03R\x0fdrainDeadlineMs\x12\x16\n\x06weight\x18\x04 \x01(\rR\x06weight\x12#\n\rdeployment_id\x18\x05 \x01(\tR\x0cdeploymentId\x12\x18\n\x07replica\x18\x06 \x01(\tR\x07replica"\x85\x03\n\tTlsPolicy\x12,\n\x04mode\x18\x01 \x01(\x0e2\x18.kild.ingress.v1.TlsModeR\x04mode\x12!\n\x0cdns_provider\x18\x02 \x01(\tR\x0bdnsProvider\x12\'\n\x0fcertificate_ref\x18\x03 \x01(\tR\x0ecertificateRef\x12\'\n\x0fcertificate_pem\x18\x04 \x01(\tR\x0ecertificatePem\x12&\n\x0fprivate_key_pem\x18\x05 \x01(\tR\rprivateKeyPem\x12#\n\rdns_component\x18\x06 \x01(\tR\x0cdnsComponent\x12&\n\x0fdns_config_json\x18\x07 \x01(\tR\rdnsConfigJson\x12#\n\rdns_wildcards\x18\x08 \x03(\tR\x0cdnsWildcards\x12;\n\x1adns_propagation_timeout_ms\x18\t \x01(\rR\x17dnsPropagationTimeoutMs"\x90\x03\n\nRoutePages\x12.\n\x13upstream_error_html\x18\x01 \x01(\tR\x11upstreamErrorHtml\x12%\n\x0edeploying_html\x18\x02 \x01(\tR\rdeployingHtml\x12\x1f\n\x0bwaking_html\x18\x03 \x01(\tR\nwakingHtml\x12)\n\x10maintenance_html\x18\x04 \x01(\tR\x0fmaintenanceHtml\x12#\n\rbuilding_html\x18\x05 \x01(\tR\x0cbuildingHtml\x12%\n\x0ebuilding_state\x18\x06 \x01(\tR\rbuildingState\x12.\n\x13retry_after_seconds\x18\x07 \x01(\rR\x11retryAfterSeconds\x12\x1f\n\x0bfailed_html\x18\x08 \x01(\tR\nfailedHtml\x12\x1f\n\x0ball_clients\x18\t \x01(\x08R\nallClients\x12!\n\x0cfailed_state\x18\n \x01(\tR\x0bfailedState"\xdf\x01\n\x0bMaintenance\x12\x16\n\x06active\x18\x01 \x01(\x08R\x06active\x12!\n\x0cbypass_cidrs\x18\x02 \x03(\tR\x0bbypassCidrs\x12.\n\x13retry_after_seconds\x18\x03 \x01(\rR\x11retryAfterSeconds\x12#\n\rbypass_secret\x18\x04 \x01(\tR\x0cbypassSecret\x12@\n\x1dbypass_cookie_max_age_seconds\x18\x05 \x01(\rR\x19bypassCookieMaxAgeSeconds"\xe2\x01\n\nRuleTarget\x127\n\tendpoints\x18\x01 \x03(\x0b2\x19.kild.ingress.v1.EndpointR\tendpoints\x12X\n\x0frequest_headers\x18\x02 \x03(\x0b2/.kild.ingress.v1.RuleTarget.RequestHeadersEntryR\x0erequestHeaders\x1aA\n\x13RequestHeadersEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\x91\n\n\tHttpRoute\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n\x05hosts\x18\x02 \x03(\tR\x05hosts\x12\x1f\n\x0bpath_prefix\x18\x03 \x01(\tR\npathPrefix\x127\n\tendpoints\x18\x04 \x03(\x0b2\x19.kild.ingress.v1.EndpointR\tendpoints\x12,\n\x03tls\x18\x05 \x01(\x0b2\x1a.kild.ingress.v1.TlsPolicyR\x03tls\x12\x1e\n\nwebsockets\x18\x06 \x01(\x08R\nwebsockets\x12\x16\n\x06sticky\x18\x07 \x01(\x08R\x06sticky\x12W\n\x0frequest_headers\x18\x08 \x03(\x0b2..kild.ingress.v1.HttpRoute.RequestHeadersEntryR\x0erequestHeaders\x12Z\n\x10response_headers\x18\t \x03(\x0b2/.kild.ingress.v1.HttpRoute.ResponseHeadersEntryR\x0fresponseHeaders\x12\x1d\n\ntimeout_ms\x18\n \x01(\rR\ttimeoutMs\x12\x1f\n\x0bredirect_to\x18\x0b \x01(\tR\nredirectTo\x12$\n\x0erate_limit_rps\x18\x0c \x01(\rR\x0crateLimitRps\x12\x1f\n\x0bresource_id\x18\r \x01(\tR\nresourceId\x12\x1d\n\ndns_target\x18\x0e \x01(\tR\tdnsTarget\x12\x1d\n\nrules_json\x18\x0f \x01(\tR\trulesJson\x121\n\x05pages\x18\x10 \x01(\x0b2\x1b.kild.ingress.v1.RoutePagesR\x05pages\x12>\n\x0bmaintenance\x18\x11 \x01(\x0b2\x1c.kild.ingress.v1.MaintenanceR\x0bmaintenance\x12N\n\x0crule_targets\x18\x12 \x03(\x0b2+.kild.ingress.v1.HttpRoute.RuleTargetsEntryR\x0bruleTargets\x12\x1a\n\x08exposure\x18\x16 \x01(\tR\x08exposure\x12%\n\x0eexposure_token\x18\x17 \x01(\tR\rexposureToken\x12(\n\x10no_server_timing\x18\x18 \x01(\x08R\x0enoServerTiming\x12,\n\x05split\x18\x19 \x01(\x0b2\x16.kild.ingress.v1.SplitR\x05split\x12\x1b\n\tgate_json\x18\x1a \x01(\tR\x08gateJson\x12$\n\x0emax_body_bytes\x18\x1b \x01(\x04R\x0cmaxBodyBytes\x12\x1f\n\x0bcore_stream\x18\x1f \x01(\x08R\ncoreStream\x1aA\n\x13RequestHeadersEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aB\n\x14ResponseHeadersEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a[\n\x10RuleTargetsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x121\n\x05value\x18\x02 \x01(\x0b2\x1b.kild.ingress.v1.RuleTargetR\x05value:\x028\x01"\xa8\x01\n\x05Split\x123\n\x06groups\x18\x01 \x03(\x0b2\x1b.kild.ingress.v1.SplitGroupR\x06groups\x124\n\x06sticky\x18\x02 \x01(\x0b2\x1c.kild.ingress.v1.SplitStickyR\x06sticky\x124\n\x06header\x18\x03 \x01(\x0b2\x1c.kild.ingress.v1.SplitHeaderR\x06header"M\n\nSplitGroup\x12#\n\rdeployment_id\x18\x01 \x01(\tR\x0cdeploymentId\x12\x1a\n\x08permille\x18\x02 \x01(\rR\x08permille"A\n\x0bSplitSticky\x12\x16\n\x06cookie\x18\x01 \x01(\tR\x06cookie\x12\x1a\n\tmax_age_s\x18\x02 \x01(\rR\x07maxAgeS"\\\n\x0bSplitHeader\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value\x12#\n\rdeployment_id\x18\x03 \x01(\tR\x0cdeploymentId"\x90\x02\n\x07L4Route\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n\x08protocol\x18\x02 \x01(\tR\x08protocol\x12\x12\n\x04port\x18\x03 \x01(\rR\x04port\x12\x1f\n\x0bserver_name\x18\x04 \x01(\tR\nserverName\x127\n\tendpoints\x18\x05 \x03(\x0b2\x19.kild.ingress.v1.EndpointR\tendpoints\x12\x1f\n\x0bresource_id\x18\x06 \x01(\tR\nresourceId\x12%\n\x0eproxy_protocol\x18\x07 \x01(\x08R\rproxyProtocol\x12#\n\rtls_terminate\x18\x08 \x01(\x08R\x0ctlsTerminate"\xca\x01\n\rRouteSnapshot\x12\x1e\n\ngeneration\x18\x01 \x01(\x04R\ngeneration\x12;\n\x0bhttp_routes\x18\x02 \x03(\x0b2\x1a.kild.ingress.v1.HttpRouteR\nhttpRoutes\x125\n\tl4_routes\x18\x03 \x03(\x0b2\x18.kild.ingress.v1.L4RouteR\x08l4Routes\x12%\n\x0eexposure_token\x18\x04 \x01(\tR\rexposureToken"\xcc\x02\n\x0bRouteStatus\x12\x19\n\x08route_id\x18\x01 \x01(\tR\x07routeId\x121\n\x05state\x18\x02 \x01(\x0e2\x1b.kild.ingress.v1.RouteStateR\x05state\x12+\n\x11certificate_ready\x18\x03 \x01(\x08R\x10certificateReady\x12)\n\x10upstream_healthy\x18\x04 \x01(\x08R\x0fupstreamHealthy\x12\x1f\n\x0bpublic_urls\x18\x05 \x03(\tR\npublicUrls\x12\x18\n\x07message\x18\x06 \x01(\tR\x07message\x121\n\x05hosts\x18\x07 \x03(\x0b2\x1b.kild.ingress.v1.HostStatusR\x05hosts\x12)\n\x02l4\x18\x08 \x01(\x0b2\x19.kild.ingress.v1.L4StatusR\x02l4"\x9f\x03\n\x08L4Status\x12\x1c\n\tlistening\x18\x01 \x01(\x08R\tlistening\x12)\n\x10listen_addresses\x18\x02 \x03(\tR\x0flistenAddresses\x12\x1c\n\tendpoints\x18\x03 \x01(\rR\tendpoints\x12&\n\x0flast_dial_error\x18\x04 \x01(\tR\rlastDialError\x12+\n\x12last_dial_error_ms\x18\x05 \x01(\x03R\x0flastDialErrorMs\x127\n\x18last_dial_error_endpoint\x18\x06 \x01(\tR\x15lastDialErrorEndpoint\x12%\n\x0flast_dial_ok_ms\x18\x07 \x01(\x03R\x0clastDialOkMs\x12 \n\x0bconnections\x18\x08 \x01(\x04R\x0bconnections\x12#\n\rdial_failures\x18\t \x01(\x04R\x0cdialFailures\x12\x16\n\x06active\x18\n \x01(\rR\x06active\x12\x18\n\x07refused\x18\x0b \x01(\x04R\x07refused"\x84\x01\n\nHostStatus\x12\x12\n\x04host\x18\x01 \x01(\tR\x04host\x12\x1b\n\tdns_ready\x18\x02 \x01(\x08R\x08dnsReady\x12+\n\x11certificate_ready\x18\x03 \x01(\x08R\x10certificateReady\x12\x18\n\x07message\x18\x04 \x01(\tR\x07message"\x14\n\x12WatchStatusRequest"~\n\x13WatchStatusResponse\x12-\n\x12applied_generation\x18\x01 \x01(\x04R\x11appliedGeneration\x128\n\x08statuses\x18\x02 \x03(\x0b2\x1c.kild.ingress.v1.RouteStatusR\x08statuses"M\n\x0fValidateRequest\x12:\n\x08snapshot\x18\x01 \x01(\x0b2\x1e.kild.ingress.v1.RouteSnapshotR\x08snapshot"T\n\x10ValidateResponse\x12@\n\x0bdiagnostics\x18\x01 \x01(\x0b2\x1e.kild.component.v1.DiagnosticsR\x0bdiagnostics"P\n\x12ApplyRoutesRequest\x12:\n\x08snapshot\x18\x01 \x01(\x0b2\x1e.kild.ingress.v1.RouteSnapshotR\x08snapshot"~\n\x13ApplyRoutesResponse\x12-\n\x12applied_generation\x18\x01 \x01(\x04R\x11appliedGeneration\x128\n\x08statuses\x18\x02 \x03(\x0b2\x1c.kild.ingress.v1.RouteStatusR\x08statuses"\x12\n\x10GetStatusRequest"\xdb\x02\n\x11GetStatusResponse\x12-\n\x12applied_generation\x18\x01 \x01(\x04R\x11appliedGeneration\x128\n\x08statuses\x18\x02 \x03(\x0b2\x1c.kild.ingress.v1.RouteStatusR\x08statuses\x12 \n\x0clocal_ca_pem\x18\x03 \x01(\tR\nlocalCaPem\x12+\n\x11internal_suffixes\x18\x04 \x03(\tR\x10internalSuffixes\x12!\n\x0call_internal\x18\x05 \x01(\x08R\x0ballInternal\x12.\n\x13plain_http_suffixes\x18\x06 \x03(\tR\x11plainHttpSuffixes\x12;\n\x08exposure\x18\x07 \x01(\x0b2\x1f.kild.ingress.v1.ExposureStatusR\x08exposure"\x87\x04\n\x0eExposureStatus\x12\x1a\n\x08wildcard\x18\x01 \x01(\tR\x08wildcard\x12 \n\x0bcertificate\x18\x02 \x01(\tR\x0bcertificate\x12\x1f\n\x0bdns_records\x18\x03 \x01(\rR\ndnsRecords\x12(\n\x10dns_records_kild\x18\x04 \x01(\rR\x0ednsRecordsKild\x12+\n\x11certificates_week\x18\x05 \x01(\rR\x10certificatesWeek\x12+\n\x11certificate_limit\x18\x06 \x01(\rR\x10certificateLimit\x12.\n\x13next_certificate_ms\x18\x07 \x01(\x03R\x11nextCertificateMs\x124\n\x08problems\x18\x08 \x03(\x0b2\x18.kild.ingress.v1.ProblemR\x08problems\x12\'\n\x0fgenerated_bases\x18\t \x03(\tR\x0egeneratedBases\x12#\n\rrecord_target\x18\n \x01(\tR\x0crecordTarget\x12\'\n\x0fwildcard_record\x18\x0b \x01(\tR\x0ewildcardRecord\x125\n\x06tunnel\x18\x0c \x01(\x0b2\x1d.kild.ingress.v1.TunnelHealthR\x06tunnel"\xc5\x01\n\x0cTunnelHealth\x12 \n\x0bconnections\x18\x01 \x01(\rR\x0bconnections\x12\x1c\n\tlocations\x18\x02 \x03(\tR\tlocations\x12\x1a\n\x08protocol\x18\x03 \x01(\tR\x08protocol\x12\x15\n\x06rtt_ms\x18\x04 \x01(\x01R\x05rttMs\x12!\n\x0clost_packets\x18\x05 \x01(\x04R\x0blostPackets\x12\x1f\n\x0bmetrics_url\x18\x06 \x01(\tR\nmetricsUrl"\x9f\x01\n\x07Problem\x12\x12\n\x04code\x18\x01 \x01(\tR\x04code\x12\x1a\n\x08severity\x18\x02 \x01(\tR\x08severity\x12\x12\n\x04what\x18\x03 \x01(\tR\x04what\x12\x10\n\x03why\x18\x04 \x01(\tR\x03why\x12\x10\n\x03fix\x18\x05 \x01(\tR\x03fix\x12\x18\n\x07command\x18\x06 \x01(\tR\x07command\x12\x12\n\x04host\x18\x07 \x01(\tR\x04host"H\n\x11AccessLogsRequest\x12\x16\n\x06follow\x18\x01 \x01(\x08R\x06follow\x12\x1b\n\troute_ids\x18\x02 \x03(\tR\x08routeIds"\x91\x04\n\x0eAccessLogEntry\x12\x17\n\x07time_ms\x18\x01 \x01(\x03R\x06timeMs\x12\x19\n\x08route_id\x18\x02 \x01(\tR\x07routeId\x12#\n\rdeployment_id\x18\x03 \x01(\tR\x0cdeploymentId\x12\x18\n\x07replica\x18\x04 \x01(\tR\x07replica\x12\x16\n\x06method\x18\x05 \x01(\tR\x06method\x12\x12\n\x04host\x18\x06 \x01(\tR\x04host\x12\x12\n\x04path\x18\x07 \x01(\tR\x04path\x12\x16\n\x06status\x18\x08 \x01(\rR\x06status\x12\x19\n\x08bytes_in\x18\t \x01(\x04R\x07bytesIn\x12\x1b\n\tbytes_out\x18\n \x01(\x04R\x08bytesOut\x12\x1f\n\x0bduration_ms\x18\x0b \x01(\rR\ndurationMs\x12\x1f\n\x0bupstream_ms\x18\x0c \x01(\rR\nupstreamMs\x12\x19\n\x08trace_id\x18\r \x01(\tR\x07traceId\x12\x1f\n\x0bremote_addr\x18\x0e \x01(\tR\nremoteAddr\x12\x1d\n\nuser_agent\x18\x0f \x01(\tR\tuserAgent\x12\x17\n\x07rule_id\x18\x10 \x01(\tR\x06ruleId\x12\x18\n\x07referer\x18\x11 \x01(\tR\x07referer\x12\x18\n\x07country\x18\x12 \x01(\tR\x07country\x12\x12\n\x04gate\x18\x13 \x01(\tR\x04gate"O\n\x12AccessLogsResponse\x129\n\x07entries\x18\x01 \x03(\x0b2\x1f.kild.ingress.v1.AccessLogEntryR\x07entries*@\n\x04Role\x12\x14\n\x10ROLE_UNSPECIFIED\x10\x00\x12\x0f\n\x0bROLE_ROUTER\x10\x01\x12\x11\n\rROLE_EXPOSURE\x10\x02*\x8b\x01\n\x07TlsMode\x12\x18\n\x14TLS_MODE_UNSPECIFIED\x10\x00\x12\x11\n\rTLS_MODE_AUTO\x10\x01\x12\x12\n\x0eTLS_MODE_DNS01\x10\x02\x12\x16\n\x12TLS_MODE_ON_DEMAND\x10\x03\x12\x15\n\x11TLS_MODE_PROVIDED\x10\x04\x12\x10\n\x0cTLS_MODE_OFF\x10\x05*\x85\x01\n\rEndpointState\x12\x1e\n\x1aENDPOINT_STATE_UNSPECIFIED\x10\x00\x12\x19\n\x15ENDPOINT_STATE_ACTIVE\x10\x01\x12\x1b\n\x17ENDPOINT_STATE_DRAINING\x10\x02\x12\x1c\n\x18ENDPOINT_STATE_ACTIVATOR\x10\x03*p\n\nRouteState\x12\x1b\n\x17ROUTE_STATE_UNSPECIFIED\x10\x00\x12\x17\n\x13ROUTE_STATE_PENDING\x10\x01\x12\x15\n\x11ROUTE_STATE_READY\x10\x02\x12\x15\n\x11ROUTE_STATE_ERROR\x10\x032\xaa\x04\n\x0eIngressService\x12d\n\x0fGetCapabilities\x12\'.kild.ingress.v1.GetCapabilitiesRequest\x1a(.kild.ingress.v1.GetCapabilitiesResponse\x12O\n\x08Validate\x12 .kild.ingress.v1.ValidateRequest\x1a!.kild.ingress.v1.ValidateResponse\x12X\n\x0bApplyRoutes\x12#.kild.ingress.v1.ApplyRoutesRequest\x1a$.kild.ingress.v1.ApplyRoutesResponse\x12R\n\tGetStatus\x12!.kild.ingress.v1.GetStatusRequest\x1a".kild.ingress.v1.GetStatusResponse\x12Z\n\x0bWatchStatus\x12#.kild.ingress.v1.WatchStatusRequest\x1a$.kild.ingress.v1.WatchStatusResponse0\x01\x12W\n\nAccessLogs\x12".kild.ingress.v1.AccessLogsRequest\x1a#.kild.ingress.v1.AccessLogsResponse0\x01B9Z7github.com/lu2000luk/kild/gen/kild/ingress/v1;ingressv1b\x06proto3',
+    b'\n\x1dkild/ingress/v1/ingress.proto\x12\x0fkild.ingress.v1\x1a!kild/component/v1/component.proto"\xc2\x06\n\x0cCapabilities\x12)\n\x04role\x18\x01 \x01(\x0e2\x15.kild.ingress.v1.RoleR\x04role\x125\n\ttls_modes\x18\x02 \x03(\x0e2\x18.kild.ingress.v1.TlsModeR\x08tlsModes\x12%\n\x0ewildcard_hosts\x18\x03 \x01(\x08R\rwildcardHosts\x12\x1e\n\nwebsockets\x18\x04 \x01(\x08R\nwebsockets\x12\'\n\x0fsticky_sessions\x18\x05 \x01(\x08R\x0estickySessions\x12\x15\n\x06l4_tcp\x18\x06 \x01(\x08R\x05l4Tcp\x12\x15\n\x06l4_udp\x18\x07 \x01(\x08R\x05l4Udp\x12\'\n\x0ftls_passthrough\x18\x08 \x01(\x08R\x0etlsPassthrough\x12\x1f\n\x0baccess_logs\x18\t \x01(\x08R\naccessLogs\x12\x1f\n\x0brate_limits\x18\n \x01(\x08R\nrateLimits\x12\x1f\n\x0brule_fields\x18\x0b \x03(\tR\nruleFields\x12!\n\x0crule_actions\x18\x0c \x03(\tR\x0bruleActions\x12!\n\x0ccustom_pages\x18\r \x01(\x08R\x0bcustomPages\x126\n\x17maintenance_team_bypass\x18\x0e \x01(\x08R\x15maintenanceTeamBypass\x12#\n\rhost_suffixes\x18\x0f \x03(\tR\x0chostSuffixes\x12+\n\x11weighted_backends\x18\x10 \x01(\x08R\x10weightedBackends\x12!\n\x0csplit_sticky\x18\x11 \x01(\x08R\x0bsplitSticky\x12\x12\n\x04gate\x18\x12 \x01(\x08R\x04gate\x12\x16\n\x06access\x18\x13 \x01(\x08R\x06access\x12\x10\n\x03waf\x18\x14 \x01(\x08R\x03waf\x12(\n\x10l4_tls_terminate\x18\x15 \x01(\x08R\x0el4TlsTerminate\x12\x1a\n\x08failover\x18\x18 \x01(\x08R\x08failover\x12/\n\x13export_certificates\x18\x19 \x01(\x08R\x12exportCertificates"\x18\n\x16GetCapabilitiesRequest"\\\n\x17GetCapabilitiesResponse\x12A\n\x0ccapabilities\x18\x01 \x01(\x0b2\x1d.kild.ingress.v1.CapabilitiesR\x0ccapabilities"\xdd\x01\n\x08Endpoint\x12\x18\n\x07address\x18\x01 \x01(\tR\x07address\x124\n\x05state\x18\x02 \x01(\x0e2\x1e.kild.ingress.v1.EndpointStateR\x05state\x12*\n\x11drain_deadline_ms\x18\x03 \x01(\x03R\x0fdrainDeadlineMs\x12\x16\n\x06weight\x18\x04 \x01(\rR\x06weight\x12#\n\rdeployment_id\x18\x05 \x01(\tR\x0cdeploymentId\x12\x18\n\x07replica\x18\x06 \x01(\tR\x07replica"\xa5\x03\n\tTlsPolicy\x12,\n\x04mode\x18\x01 \x01(\x0e2\x18.kild.ingress.v1.TlsModeR\x04mode\x12!\n\x0cdns_provider\x18\x02 \x01(\tR\x0bdnsProvider\x12\'\n\x0fcertificate_ref\x18\x03 \x01(\tR\x0ecertificateRef\x12\'\n\x0fcertificate_pem\x18\x04 \x01(\tR\x0ecertificatePem\x12&\n\x0fprivate_key_pem\x18\x05 \x01(\tR\rprivateKeyPem\x12#\n\rdns_component\x18\x06 \x01(\tR\x0cdnsComponent\x12&\n\x0fdns_config_json\x18\x07 \x01(\tR\rdnsConfigJson\x12#\n\rdns_wildcards\x18\x08 \x03(\tR\x0cdnsWildcards\x12;\n\x1adns_propagation_timeout_ms\x18\t \x01(\rR\x17dnsPropagationTimeoutMs\x12\x1e\n\x0bno_tls_alpn\x18\n \x01(\x08R\tnoTlsAlpn"\x90\x03\n\nRoutePages\x12.\n\x13upstream_error_html\x18\x01 \x01(\tR\x11upstreamErrorHtml\x12%\n\x0edeploying_html\x18\x02 \x01(\tR\rdeployingHtml\x12\x1f\n\x0bwaking_html\x18\x03 \x01(\tR\nwakingHtml\x12)\n\x10maintenance_html\x18\x04 \x01(\tR\x0fmaintenanceHtml\x12#\n\rbuilding_html\x18\x05 \x01(\tR\x0cbuildingHtml\x12%\n\x0ebuilding_state\x18\x06 \x01(\tR\rbuildingState\x12.\n\x13retry_after_seconds\x18\x07 \x01(\rR\x11retryAfterSeconds\x12\x1f\n\x0bfailed_html\x18\x08 \x01(\tR\nfailedHtml\x12\x1f\n\x0ball_clients\x18\t \x01(\x08R\nallClients\x12!\n\x0cfailed_state\x18\n \x01(\tR\x0bfailedState"\xdf\x01\n\x0bMaintenance\x12\x16\n\x06active\x18\x01 \x01(\x08R\x06active\x12!\n\x0cbypass_cidrs\x18\x02 \x03(\tR\x0bbypassCidrs\x12.\n\x13retry_after_seconds\x18\x03 \x01(\rR\x11retryAfterSeconds\x12#\n\rbypass_secret\x18\x04 \x01(\tR\x0cbypassSecret\x12@\n\x1dbypass_cookie_max_age_seconds\x18\x05 \x01(\rR\x19bypassCookieMaxAgeSeconds"\xe2\x01\n\nRuleTarget\x127\n\tendpoints\x18\x01 \x03(\x0b2\x19.kild.ingress.v1.EndpointR\tendpoints\x12X\n\x0frequest_headers\x18\x02 \x03(\x0b2/.kild.ingress.v1.RuleTarget.RequestHeadersEntryR\x0erequestHeaders\x1aA\n\x13RequestHeadersEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\xc8\n\n\tHttpRoute\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n\x05hosts\x18\x02 \x03(\tR\x05hosts\x12\x1f\n\x0bpath_prefix\x18\x03 \x01(\tR\npathPrefix\x127\n\tendpoints\x18\x04 \x03(\x0b2\x19.kild.ingress.v1.EndpointR\tendpoints\x12,\n\x03tls\x18\x05 \x01(\x0b2\x1a.kild.ingress.v1.TlsPolicyR\x03tls\x12\x1e\n\nwebsockets\x18\x06 \x01(\x08R\nwebsockets\x12\x16\n\x06sticky\x18\x07 \x01(\x08R\x06sticky\x12W\n\x0frequest_headers\x18\x08 \x03(\x0b2..kild.ingress.v1.HttpRoute.RequestHeadersEntryR\x0erequestHeaders\x12Z\n\x10response_headers\x18\t \x03(\x0b2/.kild.ingress.v1.HttpRoute.ResponseHeadersEntryR\x0fresponseHeaders\x12\x1d\n\ntimeout_ms\x18\n \x01(\rR\ttimeoutMs\x12\x1f\n\x0bredirect_to\x18\x0b \x01(\tR\nredirectTo\x12$\n\x0erate_limit_rps\x18\x0c \x01(\rR\x0crateLimitRps\x12\x1f\n\x0bresource_id\x18\r \x01(\tR\nresourceId\x12\x1d\n\ndns_target\x18\x0e \x01(\tR\tdnsTarget\x12\x1d\n\nrules_json\x18\x0f \x01(\tR\trulesJson\x121\n\x05pages\x18\x10 \x01(\x0b2\x1b.kild.ingress.v1.RoutePagesR\x05pages\x12>\n\x0bmaintenance\x18\x11 \x01(\x0b2\x1c.kild.ingress.v1.MaintenanceR\x0bmaintenance\x12N\n\x0crule_targets\x18\x12 \x03(\x0b2+.kild.ingress.v1.HttpRoute.RuleTargetsEntryR\x0bruleTargets\x12\x1a\n\x08exposure\x18\x16 \x01(\tR\x08exposure\x12%\n\x0eexposure_token\x18\x17 \x01(\tR\rexposureToken\x12(\n\x10no_server_timing\x18\x18 \x01(\x08R\x0enoServerTiming\x12,\n\x05split\x18\x19 \x01(\x0b2\x16.kild.ingress.v1.SplitR\x05split\x12\x1b\n\tgate_json\x18\x1a \x01(\tR\x08gateJson\x12$\n\x0emax_body_bytes\x18\x1b \x01(\x04R\x0cmaxBodyBytes\x12\x1f\n\x0bcore_stream\x18\x1f \x01(\x08R\ncoreStream\x125\n\x08failover\x18" \x01(\x0b2\x19.kild.ingress.v1.FailoverR\x08failover\x1aA\n\x13RequestHeadersEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aB\n\x14ResponseHeadersEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a[\n\x10RuleTargetsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x121\n\x05value\x18\x02 \x01(\x0b2\x1b.kild.ingress.v1.RuleTargetR\x05value:\x028\x01"\x90\x01\n\x08Failover\x12&\n\x0fdial_timeout_ms\x18\x01 \x01(\rR\rdialTimeoutMs\x12,\n\x12unacked_timeout_ms\x18\x02 \x01(\rR\x10unackedTimeoutMs\x12\x17\n\x07down_ms\x18\x03 \x01(\rR\x06downMs\x12\x15\n\x06try_ms\x18\x04 \x01(\rR\x05tryMs"\xa8\x01\n\x05Split\x123\n\x06groups\x18\x01 \x03(\x0b2\x1b.kild.ingress.v1.SplitGroupR\x06groups\x124\n\x06sticky\x18\x02 \x01(\x0b2\x1c.kild.ingress.v1.SplitStickyR\x06sticky\x124\n\x06header\x18\x03 \x01(\x0b2\x1c.kild.ingress.v1.SplitHeaderR\x06header"M\n\nSplitGroup\x12#\n\rdeployment_id\x18\x01 \x01(\tR\x0cdeploymentId\x12\x1a\n\x08permille\x18\x02 \x01(\rR\x08permille"A\n\x0bSplitSticky\x12\x16\n\x06cookie\x18\x01 \x01(\tR\x06cookie\x12\x1a\n\tmax_age_s\x18\x02 \x01(\rR\x07maxAgeS"\\\n\x0bSplitHeader\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value\x12#\n\rdeployment_id\x18\x03 \x01(\tR\x0cdeploymentId"\x90\x02\n\x07L4Route\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n\x08protocol\x18\x02 \x01(\tR\x08protocol\x12\x12\n\x04port\x18\x03 \x01(\rR\x04port\x12\x1f\n\x0bserver_name\x18\x04 \x01(\tR\nserverName\x127\n\tendpoints\x18\x05 \x03(\x0b2\x19.kild.ingress.v1.EndpointR\tendpoints\x12\x1f\n\x0bresource_id\x18\x06 \x01(\tR\nresourceId\x12%\n\x0eproxy_protocol\x18\x07 \x01(\x08R\rproxyProtocol\x12#\n\rtls_terminate\x18\x08 \x01(\x08R\x0ctlsTerminate"\xec\x02\n\rRouteSnapshot\x12\x1e\n\ngeneration\x18\x01 \x01(\x04R\ngeneration\x12;\n\x0bhttp_routes\x18\x02 \x03(\x0b2\x1a.kild.ingress.v1.HttpRouteR\nhttpRoutes\x125\n\tl4_routes\x18\x03 \x03(\x0b2\x18.kild.ingress.v1.L4RouteR\x08l4Routes\x12%\n\x0eexposure_token\x18\x04 \x01(\tR\rexposureToken\x12-\n\x12challenge_upstream\x18\x05 \x01(\tR\x11challengeUpstream\x12D\n\x0ccertificates\x18\x06 \x03(\x0b2 .kild.ingress.v1.HostCertificateR\x0ccertificates\x12+\n\x11keep_certificates\x18\x07 \x01(\x08R\x10keepCertificates"\x9a\x01\n\x0fHostCertificate\x12\x14\n\x05hosts\x18\x01 \x03(\tR\x05hosts\x12\'\n\x0fcertificate_pem\x18\x02 \x01(\tR\x0ecertificatePem\x12&\n\x0fprivate_key_pem\x18\x03 \x01(\tR\rprivateKeyPem\x12 \n\x0cnot_after_ms\x18\x04 \x01(\x03R\nnotAfterMs"1\n\x19ExportCertificatesRequest\x12\x14\n\x05hosts\x18\x01 \x03(\tR\x05hosts"b\n\x1aExportCertificatesResponse\x12D\n\x0ccertificates\x18\x01 \x03(\x0b2 .kild.ingress.v1.HostCertificateR\x0ccertificates"\xcc\x02\n\x0bRouteStatus\x12\x19\n\x08route_id\x18\x01 \x01(\tR\x07routeId\x121\n\x05state\x18\x02 \x01(\x0e2\x1b.kild.ingress.v1.RouteStateR\x05state\x12+\n\x11certificate_ready\x18\x03 \x01(\x08R\x10certificateReady\x12)\n\x10upstream_healthy\x18\x04 \x01(\x08R\x0fupstreamHealthy\x12\x1f\n\x0bpublic_urls\x18\x05 \x03(\tR\npublicUrls\x12\x18\n\x07message\x18\x06 \x01(\tR\x07message\x121\n\x05hosts\x18\x07 \x03(\x0b2\x1b.kild.ingress.v1.HostStatusR\x05hosts\x12)\n\x02l4\x18\x08 \x01(\x0b2\x19.kild.ingress.v1.L4StatusR\x02l4"\x9f\x03\n\x08L4Status\x12\x1c\n\tlistening\x18\x01 \x01(\x08R\tlistening\x12)\n\x10listen_addresses\x18\x02 \x03(\tR\x0flistenAddresses\x12\x1c\n\tendpoints\x18\x03 \x01(\rR\tendpoints\x12&\n\x0flast_dial_error\x18\x04 \x01(\tR\rlastDialError\x12+\n\x12last_dial_error_ms\x18\x05 \x01(\x03R\x0flastDialErrorMs\x127\n\x18last_dial_error_endpoint\x18\x06 \x01(\tR\x15lastDialErrorEndpoint\x12%\n\x0flast_dial_ok_ms\x18\x07 \x01(\x03R\x0clastDialOkMs\x12 \n\x0bconnections\x18\x08 \x01(\x04R\x0bconnections\x12#\n\rdial_failures\x18\t \x01(\x04R\x0cdialFailures\x12\x16\n\x06active\x18\n \x01(\rR\x06active\x12\x18\n\x07refused\x18\x0b \x01(\x04R\x07refused"\x84\x01\n\nHostStatus\x12\x12\n\x04host\x18\x01 \x01(\tR\x04host\x12\x1b\n\tdns_ready\x18\x02 \x01(\x08R\x08dnsReady\x12+\n\x11certificate_ready\x18\x03 \x01(\x08R\x10certificateReady\x12\x18\n\x07message\x18\x04 \x01(\tR\x07message"\x14\n\x12WatchStatusRequest"~\n\x13WatchStatusResponse\x12-\n\x12applied_generation\x18\x01 \x01(\x04R\x11appliedGeneration\x128\n\x08statuses\x18\x02 \x03(\x0b2\x1c.kild.ingress.v1.RouteStatusR\x08statuses"M\n\x0fValidateRequest\x12:\n\x08snapshot\x18\x01 \x01(\x0b2\x1e.kild.ingress.v1.RouteSnapshotR\x08snapshot"T\n\x10ValidateResponse\x12@\n\x0bdiagnostics\x18\x01 \x01(\x0b2\x1e.kild.component.v1.DiagnosticsR\x0bdiagnostics"P\n\x12ApplyRoutesRequest\x12:\n\x08snapshot\x18\x01 \x01(\x0b2\x1e.kild.ingress.v1.RouteSnapshotR\x08snapshot"~\n\x13ApplyRoutesResponse\x12-\n\x12applied_generation\x18\x01 \x01(\x04R\x11appliedGeneration\x128\n\x08statuses\x18\x02 \x03(\x0b2\x1c.kild.ingress.v1.RouteStatusR\x08statuses"\x12\n\x10GetStatusRequest"\xdb\x02\n\x11GetStatusResponse\x12-\n\x12applied_generation\x18\x01 \x01(\x04R\x11appliedGeneration\x128\n\x08statuses\x18\x02 \x03(\x0b2\x1c.kild.ingress.v1.RouteStatusR\x08statuses\x12 \n\x0clocal_ca_pem\x18\x03 \x01(\tR\nlocalCaPem\x12+\n\x11internal_suffixes\x18\x04 \x03(\tR\x10internalSuffixes\x12!\n\x0call_internal\x18\x05 \x01(\x08R\x0ballInternal\x12.\n\x13plain_http_suffixes\x18\x06 \x03(\tR\x11plainHttpSuffixes\x12;\n\x08exposure\x18\x07 \x01(\x0b2\x1f.kild.ingress.v1.ExposureStatusR\x08exposure"\x87\x04\n\x0eExposureStatus\x12\x1a\n\x08wildcard\x18\x01 \x01(\tR\x08wildcard\x12 \n\x0bcertificate\x18\x02 \x01(\tR\x0bcertificate\x12\x1f\n\x0bdns_records\x18\x03 \x01(\rR\ndnsRecords\x12(\n\x10dns_records_kild\x18\x04 \x01(\rR\x0ednsRecordsKild\x12+\n\x11certificates_week\x18\x05 \x01(\rR\x10certificatesWeek\x12+\n\x11certificate_limit\x18\x06 \x01(\rR\x10certificateLimit\x12.\n\x13next_certificate_ms\x18\x07 \x01(\x03R\x11nextCertificateMs\x124\n\x08problems\x18\x08 \x03(\x0b2\x18.kild.ingress.v1.ProblemR\x08problems\x12\'\n\x0fgenerated_bases\x18\t \x03(\tR\x0egeneratedBases\x12#\n\rrecord_target\x18\n \x01(\tR\x0crecordTarget\x12\'\n\x0fwildcard_record\x18\x0b \x01(\tR\x0ewildcardRecord\x125\n\x06tunnel\x18\x0c \x01(\x0b2\x1d.kild.ingress.v1.TunnelHealthR\x06tunnel"\xc5\x01\n\x0cTunnelHealth\x12 \n\x0bconnections\x18\x01 \x01(\rR\x0bconnections\x12\x1c\n\tlocations\x18\x02 \x03(\tR\tlocations\x12\x1a\n\x08protocol\x18\x03 \x01(\tR\x08protocol\x12\x15\n\x06rtt_ms\x18\x04 \x01(\x01R\x05rttMs\x12!\n\x0clost_packets\x18\x05 \x01(\x04R\x0blostPackets\x12\x1f\n\x0bmetrics_url\x18\x06 \x01(\tR\nmetricsUrl"\x9f\x01\n\x07Problem\x12\x12\n\x04code\x18\x01 \x01(\tR\x04code\x12\x1a\n\x08severity\x18\x02 \x01(\tR\x08severity\x12\x12\n\x04what\x18\x03 \x01(\tR\x04what\x12\x10\n\x03why\x18\x04 \x01(\tR\x03why\x12\x10\n\x03fix\x18\x05 \x01(\tR\x03fix\x12\x18\n\x07command\x18\x06 \x01(\tR\x07command\x12\x12\n\x04host\x18\x07 \x01(\tR\x04host"H\n\x11AccessLogsRequest\x12\x16\n\x06follow\x18\x01 \x01(\x08R\x06follow\x12\x1b\n\troute_ids\x18\x02 \x03(\tR\x08routeIds"\x91\x04\n\x0eAccessLogEntry\x12\x17\n\x07time_ms\x18\x01 \x01(\x03R\x06timeMs\x12\x19\n\x08route_id\x18\x02 \x01(\tR\x07routeId\x12#\n\rdeployment_id\x18\x03 \x01(\tR\x0cdeploymentId\x12\x18\n\x07replica\x18\x04 \x01(\tR\x07replica\x12\x16\n\x06method\x18\x05 \x01(\tR\x06method\x12\x12\n\x04host\x18\x06 \x01(\tR\x04host\x12\x12\n\x04path\x18\x07 \x01(\tR\x04path\x12\x16\n\x06status\x18\x08 \x01(\rR\x06status\x12\x19\n\x08bytes_in\x18\t \x01(\x04R\x07bytesIn\x12\x1b\n\tbytes_out\x18\n \x01(\x04R\x08bytesOut\x12\x1f\n\x0bduration_ms\x18\x0b \x01(\rR\ndurationMs\x12\x1f\n\x0bupstream_ms\x18\x0c \x01(\rR\nupstreamMs\x12\x19\n\x08trace_id\x18\r \x01(\tR\x07traceId\x12\x1f\n\x0bremote_addr\x18\x0e \x01(\tR\nremoteAddr\x12\x1d\n\nuser_agent\x18\x0f \x01(\tR\tuserAgent\x12\x17\n\x07rule_id\x18\x10 \x01(\tR\x06ruleId\x12\x18\n\x07referer\x18\x11 \x01(\tR\x07referer\x12\x18\n\x07country\x18\x12 \x01(\tR\x07country\x12\x12\n\x04gate\x18\x13 \x01(\tR\x04gate"O\n\x12AccessLogsResponse\x129\n\x07entries\x18\x01 \x03(\x0b2\x1f.kild.ingress.v1.AccessLogEntryR\x07entries*@\n\x04Role\x12\x14\n\x10ROLE_UNSPECIFIED\x10\x00\x12\x0f\n\x0bROLE_ROUTER\x10\x01\x12\x11\n\rROLE_EXPOSURE\x10\x02*\x8b\x01\n\x07TlsMode\x12\x18\n\x14TLS_MODE_UNSPECIFIED\x10\x00\x12\x11\n\rTLS_MODE_AUTO\x10\x01\x12\x12\n\x0eTLS_MODE_DNS01\x10\x02\x12\x16\n\x12TLS_MODE_ON_DEMAND\x10\x03\x12\x15\n\x11TLS_MODE_PROVIDED\x10\x04\x12\x10\n\x0cTLS_MODE_OFF\x10\x05*\x85\x01\n\rEndpointState\x12\x1e\n\x1aENDPOINT_STATE_UNSPECIFIED\x10\x00\x12\x19\n\x15ENDPOINT_STATE_ACTIVE\x10\x01\x12\x1b\n\x17ENDPOINT_STATE_DRAINING\x10\x02\x12\x1c\n\x18ENDPOINT_STATE_ACTIVATOR\x10\x03*p\n\nRouteState\x12\x1b\n\x17ROUTE_STATE_UNSPECIFIED\x10\x00\x12\x17\n\x13ROUTE_STATE_PENDING\x10\x01\x12\x15\n\x11ROUTE_STATE_READY\x10\x02\x12\x15\n\x11ROUTE_STATE_ERROR\x10\x032\x99\x05\n\x0eIngressService\x12d\n\x0fGetCapabilities\x12\'.kild.ingress.v1.GetCapabilitiesRequest\x1a(.kild.ingress.v1.GetCapabilitiesResponse\x12O\n\x08Validate\x12 .kild.ingress.v1.ValidateRequest\x1a!.kild.ingress.v1.ValidateResponse\x12X\n\x0bApplyRoutes\x12#.kild.ingress.v1.ApplyRoutesRequest\x1a$.kild.ingress.v1.ApplyRoutesResponse\x12R\n\tGetStatus\x12!.kild.ingress.v1.GetStatusRequest\x1a".kild.ingress.v1.GetStatusResponse\x12Z\n\x0bWatchStatus\x12#.kild.ingress.v1.WatchStatusRequest\x1a$.kild.ingress.v1.WatchStatusResponse0\x01\x12W\n\nAccessLogs\x12".kild.ingress.v1.AccessLogsRequest\x1a#.kild.ingress.v1.AccessLogsResponse0\x01\x12m\n\x12ExportCertificates\x12*.kild.ingress.v1.ExportCertificatesRequest\x1a+.kild.ingress.v1.ExportCertificatesResponseB9Z7github.com/lu2000luk/kild/gen/kild/ingress/v1;ingressv1b\x06proto3',
     [
         component_pb.desc(),
     ],
@@ -2279,12 +2512,16 @@ _DESC = file_desc(
         "Maintenance": Maintenance,
         "RuleTarget": RuleTarget,
         "HttpRoute": HttpRoute,
+        "Failover": Failover,
         "Split": Split,
         "SplitGroup": SplitGroup,
         "SplitSticky": SplitSticky,
         "SplitHeader": SplitHeader,
         "L4Route": L4Route,
         "RouteSnapshot": RouteSnapshot,
+        "HostCertificate": HostCertificate,
+        "ExportCertificatesRequest": ExportCertificatesRequest,
+        "ExportCertificatesResponse": ExportCertificatesResponse,
         "RouteStatus": RouteStatus,
         "L4Status": L4Status,
         "HostStatus": HostStatus,

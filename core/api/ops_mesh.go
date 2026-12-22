@@ -172,7 +172,7 @@ func (s *Server) serveNodePulls(at netip.Addr) int {
 		return 0
 	}
 	s.pulls.once.Do(func() {
-		s.pulls.lis = s.cache.reg.ForNodes(registry.NodeAccess{Login: s.nodes.RegistryNode, Images: s.nodeImageRefs})
+		s.pulls.lis = s.cache.reg.ForNodes(registry.NodeAccess{Login: s.nodes.RegistryNode, Images: s.nodeImageRefs, Around: s.routers.door})
 	})
 	return s.pulls.lis.Listen(at)
 }
@@ -180,6 +180,11 @@ func (s *Server) serveNodePulls(at netip.Addr) int {
 // nodeImageRefs are the images in this server's registry that something it placed on the node uses.
 func (s *Server) nodeImageRefs(ctx context.Context, node string) ([]string, error) {
 	refs, err := s.sbx().ImagesOn(ctx, node)
+	if err != nil {
+		return nil, err
+	}
+	mine, err := s.placedImages(ctx, node)
+	refs = append(refs, mine...)
 	var out []string
 	for _, r := range refs {
 		if own, ok := registry.Own(s.cfg, r); ok {
@@ -265,7 +270,7 @@ func (s *Server) nodeImage(node, ref string) (string, error) {
 func (s *Server) listNodes(ctx context.Context) ([]nodes.Node, error) {
 	list, err := s.nodes.List(ctx)
 	for i := range list {
-		list[i].Warnings = append(list[i].Warnings, s.mesh.Warnings(list[i].ID)...)
+		list[i].Warnings = append(append(list[i].Warnings, s.mesh.Warnings(list[i].ID)...), s.routers.Warnings(list[i].ID)...)
 	}
 	return list, err
 }

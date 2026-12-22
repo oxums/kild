@@ -13,6 +13,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/store"
 	dnsv1 "github.com/lu2000luk/kild/gen/kild/dns/v1"
 )
@@ -385,8 +386,8 @@ func (s *Service) addresses(ctx context.Context) (v4, v6 []string) {
 	return v4, v6
 }
 
-// plan fills w's zone, name and records.
-func (s *Service) plan(ctx context.Context, zones []ZoneInfo, w *Want, v4, v6 []string) {
+// plan fills w's zone, name and records; v4 and v6 already hold those of ms.
+func (s *Service) plan(ctx context.Context, zones []ZoneInfo, w *Want, v4, v6 []string, ms []Machine) {
 	z, ambiguous := s.matchZone(ctx, zones, w.Host)
 	if z == nil {
 		w.State = "none"
@@ -409,7 +410,12 @@ func (s *Service) plan(ctx context.Context, zones []ZoneInfo, w *Want, v4, v6 []
 	if target == "" && !w.Auto {
 		target = Canon(config.PublicHost(s.Config))
 	}
+	if len(ms) > 0 {
+		ttl = min(ttl, uint32(max(1, placement.SetDNSTTL.Get(s.Config, config.Instance).Seconds())))
+	}
 	switch {
+	case len(ms) > 0 && len(v4)+len(v6) > 0 && !s.followed(target): // a target outside Kild's zone names this server only
+		w.addresses(v4, v6, ttl, proxied)
 	case target != "" && w.Name != "@":
 		w.Records = []Rec{{w.Name, "CNAME", target, ttl, proxied}}
 	case target != "" && z.Caps.GetApexAliasType() != "":
@@ -424,14 +430,18 @@ func (s *Service) plan(ctx context.Context, zones []ZoneInfo, w *Want, v4, v6 []
 			w.Message = "Kild cannot work out this domain's records: " + what + ", and Kild does not know this server's public address (server.public_url is local or does not resolve). Set it: kild config set dns.address.ipv4 <your public IPv4>."
 			return
 		}
-		for _, a := range v4 {
-			w.Records = append(w.Records, Rec{w.Name, "A", a, ttl, proxied})
-		}
-		for _, a := range v6 {
-			w.Records = append(w.Records, Rec{w.Name, "AAAA", a, ttl, proxied})
-		}
+		w.addresses(v4, v6, ttl, proxied)
 	}
 	w.Records = append(w.Records, Rec{markerName(w.Name), "TXT", Marker{s.owner, w.ResourceID, w.Host}.String(), ttl, false})
+}
+
+func (w *Want) addresses(v4, v6 []string, ttl uint32, proxied bool) {
+	for _, a := range v4 {
+		w.Records = append(w.Records, Rec{w.Name, "A", a, ttl, proxied})
+	}
+	for _, a := range v6 {
+		w.Records = append(w.Records, Rec{w.Name, "AAAA", a, ttl, proxied})
+	}
 }
 
 // noZoneMessage is the record to add by hand.

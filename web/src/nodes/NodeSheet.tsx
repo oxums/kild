@@ -19,6 +19,7 @@ import type { Node, NodeList, NodesCheck, Work } from "./api";
 import { Checklist } from "./Checklist";
 import { AGENT_LOG, cannotUpdate, clock, describe, facts } from "./logic";
 import { addressOf, nodeMenu, type PageActions } from "./menus";
+import { NodeRole } from "./NodeRole";
 import * as ops from "./ops";
 import { asOf, CheckFix, MoreButton, sentence, StateWord, UsageBars } from "./parts";
 
@@ -68,10 +69,16 @@ export function NodeSheet({ id, list, now, page, onClose }: { id: string | undef
           <UsageBars n={n} />
         </Section>
         {n.server ? (
-          <p className="text-xs text-pretty text-fg-muted">
-            Kild itself runs here, with every service, database and cron, and the sandboxes that are on no node. Its sandboxes are listed in their projects. To keep new ones off it, name another machine in{" "}
-            <SettingLink k="sandbox.node" />.
-          </p>
+          <>
+            {list.nodes.length > 1 && (
+              <Section title="For services">
+                <NodeRole n={n} all={list.nodes} />
+              </Section>
+            )}
+            <p className="text-xs text-pretty text-fg-muted">
+              Kild itself runs here, with every service, database, cron and sandbox that is on no node. They are listed in their projects. To keep new sandboxes off it, name another machine in <SettingLink k="sandbox.node" />.
+            </p>
+          </>
         ) : (
           <>
             {n.state === "joining" || !n.checkedAt ? (
@@ -82,6 +89,9 @@ export function NodeSheet({ id, list, now, page, onClose }: { id: string | undef
               <Checks n={n} />
             )}
             <WorkList n={n} />
+            <Section title="For services">
+              <NodeRole n={n} all={list.nodes} />
+            </Section>
           </>
         )}
         <Facts n={n} list={list} now={now} />
@@ -220,7 +230,7 @@ function WorkList({ n }: { n: Node }) {
     <Section title={n.state === "drained" ? "Kept here" : "What runs here"} note={n.work.length ? String(n.work.length) : ""}>
       {n.work.length === 0 ? (
         <p className="text-xs text-pretty text-fg-subtle">
-          Nothing. While <SettingLink k="sandbox.node" /> is auto, a new sandbox runs on the machine with the most free memory.
+          Nothing. While <SettingLink k="sandbox.node" /> is auto, a new sandbox runs on the machine with the most free memory. Services go where <SettingLink k="placement.strategy" /> says with their next deployment.
         </p>
       ) : (
         <ul className="flex flex-col rounded-lg bg-surface-2 p-1">
@@ -249,7 +259,7 @@ function WorkRow({ w }: { w: Work }) {
       <span className={cn("size-1.5 shrink-0 rounded-full", w.running ? "bg-live" : "bg-old")} aria-hidden />
       <span className="min-w-0 flex-1 truncate text-[13px] text-fg">{w.name}</span>
       <span className="shrink-0 text-2xs text-fg-subtle">{w.kind}</span>
-      <span className="w-24 shrink-0 text-right text-2xs text-fg-muted">{w.inUse ? `${w.state}, in use` : w.state}</span>
+      <span className="w-24 shrink-0 text-right text-2xs text-fg-muted">{w.inUse && w.kind !== "service with a volume" ? `${w.state}, in use` : w.state}</span>
     </>
   );
   const cls = "flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left";
@@ -283,7 +293,7 @@ function Facts({ n, list, now }: { n: Node; list: NodeList; now: number }) {
             (n.updating ? (
               <SpinnerClassic size={12} />
             ) : (
-              <Tip content={why || `Runs its own updater for ${list.version}. Its sandboxes keep running.`}>
+              <Tip content={why || `Runs its own updater for ${list.version}. What runs there keeps running.`}>
                 <Button size="xs" className="h-5 font-sans" aria-disabled={!!why || undefined} disabled={!!why} onClick={() => ops.updateNode(n, list.version)}>
                   Update
                 </Button>

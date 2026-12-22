@@ -158,6 +158,9 @@ func (e *Engine) scaleUp(ctx context.Context, r *Rollout, n int) (string, error)
 		return "", err
 	}
 	e.logs(d.ResourceID, d.ID, "system", logmark.Step(fmt.Sprintf("Scaling the new version to %d of %d replicas for %s of requests", n, r.Replicas, pct(r.Target))))
+	if held, err := e.place(ctx, d, &snap, n); err != nil || held != "" {
+		return held, err
+	}
 	if msg, err := e.startReplicas(ctx, c, d, &snap, n); err != nil || msg != "" {
 		return msg, err
 	}
@@ -538,6 +541,10 @@ func (e *Engine) releaseOnNewDeploy(ctx context.Context, d *domain.Deployment, s
 	for _, r := range live {
 		if r.ResourceID != d.ResourceID || r.ID == d.ID || r.Terminal() || r.State == RolloutAborting {
 			continue
+		}
+		if snap.Trigger == TriggerPlacement { // the same version on other machines is no reason to end a release
+			return GateVerdict{Wait: true, Reason: "Waiting for the release of " + r.ID + " to end before this service moves to other machines: promote or abort it to go on",
+				Until: time.Now().Add(setAnalysisInterval.Get(e.cfg, ch))}, nil
 		}
 		if setOnNewDeploy.Get(e.cfg, ch) == "wait" {
 			return GateVerdict{Wait: true, Reason: "Waiting for the release of " + r.ID + " to end (release.on_new_deploy is wait): promote or abort it to go on",

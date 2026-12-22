@@ -78,7 +78,9 @@ func (n *network) serviceAddr(networkID, alias string) (netip.Addr, bool) {
 
 // renderServices translates and accepts the node services' ports, for a
 // network's workloads and its kild connect peers. Before the l7 egress
-// redirects, which skip the environment networks anyway.
+// redirects, which skip the environment networks anyway. Workloads of the same
+// environment on other nodes come through the tunnel, where WireGuard vouches
+// for their addresses (renderMesh lets them in).
 func renderServices(r func(string, string, ...any), in ruleInput) {
 	in4 := func(chain, dev string, n ruleNet) {
 		for _, p := range n.Services {
@@ -91,6 +93,11 @@ func renderServices(r func(string, string, ...any), in ruleInput) {
 		for _, c := range in.Connect {
 			if c.Bridge == n.Bridge {
 				in4("cn_in", c.Dev, n)
+			}
+		}
+		if from := in.Mesh.from(n.Bridge); from != "" {
+			for _, p := range n.Services {
+				r("eg_pre", "iifname %s ip saddr %s ip daddr %s tcp dport %d dnat ip to %s:%d", quote(in.Mesh.Dev), from, n.GW4, p[0], n.GW4, p[1])
 			}
 		}
 	}

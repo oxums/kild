@@ -17,7 +17,7 @@ from protobuf import DescService
 
 from . import volume_pb
 from ...files.v1.files_pb import FilesRequest, FilesResponse, ReadFileRequest, ReadFileResponse, WriteFileRequest, WriteFileResponse
-from .volume_pb import AttachRequest, AttachResponse, CloneRequest, CloneResponse, CreateRequest, CreateResponse, DeleteGroupRequest, DeleteGroupResponse, DeleteRequest, DeleteResponse, DeleteSnapshotRequest, DeleteSnapshotResponse, DetachRequest, DetachResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, GetGroupRequest, GetGroupResponse, GetRequest, GetResponse, ListRequest, ListResponse, ListSnapshotsRequest, ListSnapshotsResponse, PutGroupRequest, PutGroupResponse, ResizeRequest, ResizeResponse, RestoreRequest, RestoreResponse, SetOwnerRequest, SetOwnerResponse, SetVolumeGroupRequest, SetVolumeGroupResponse, SnapshotRequest, SnapshotResponse, UsageRequest, UsageResponse, ValidateRequest, ValidateResponse
+from .volume_pb import AttachRequest, AttachResponse, CloneRequest, CloneResponse, CreateRequest, CreateResponse, DeleteGroupRequest, DeleteGroupResponse, DeleteRequest, DeleteResponse, DeleteSnapshotRequest, DeleteSnapshotResponse, DetachRequest, DetachResponse, ExportRequest, ExportResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, GetGroupRequest, GetGroupResponse, GetRequest, GetResponse, ImportRequest, ImportResponse, ListRequest, ListResponse, ListSnapshotsRequest, ListSnapshotsResponse, PutGroupRequest, PutGroupResponse, ResizeRequest, ResizeResponse, RestoreRequest, RestoreResponse, SetOwnerRequest, SetOwnerResponse, SetVolumeGroupRequest, SetVolumeGroupResponse, SnapshotRequest, SnapshotResponse, UsageRequest, UsageResponse, ValidateRequest, ValidateResponse
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Iterator, Mapping
@@ -163,6 +163,24 @@ class VolumeService(Protocol):
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
+    def export(self, request: ExportRequest, ctx: RequestContext[ExportRequest, ExportResponse], /) -> AsyncIterator[ExportResponse]:
+        """
+        A volume's files as a tar stream, for a copy on another machine (D356).
+        Runs while the volume is in use too: what changes meanwhile is picked up
+        by a second export with changed_since_ms, once the writer has stopped.
+        Optional (capabilities.transfer); Unimplemented otherwise.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    async def import_(self, request: AsyncIterator[ImportRequest], ctx: RequestContext[ImportRequest, ImportResponse], /) -> ImportResponse:
+        """
+        Makes a volume hold exactly what an Export sends. The volume is made when
+        it is missing and stays closed (Volume.closed) until an import that says
+        complete ended well, so nothing ever starts on half a copy. A volume that
+        is there and open is refused: an import never writes over data in use.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
     @classmethod
     def desc(cls) -> DescService:
         """Returns the descriptor for this service."""
@@ -300,6 +318,24 @@ class VolumeServiceSync(Protocol):
         filled by another image). Never follows a symbolic link, in or out of
         the volume. Streams progress, then a last message with done set.
         Optional (capabilities.set_owner); Unimplemented otherwise.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def export(self, request: ExportRequest, ctx: RequestContext[ExportRequest, ExportResponse], /) -> Iterator[ExportResponse]:
+        """
+        A volume's files as a tar stream, for a copy on another machine (D356).
+        Runs while the volume is in use too: what changes meanwhile is picked up
+        by a second export with changed_since_ms, once the writer has stopped.
+        Optional (capabilities.transfer); Unimplemented otherwise.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def import_(self, request: Iterator[ImportRequest], ctx: RequestContext[ImportRequest, ImportResponse], /) -> ImportResponse:
+        """
+        Makes a volume hold exactly what an Export sends. The volume is made when
+        it is missing and stays closed (Volume.closed) until an import that says
+        complete ended well, so nothing ever starts on half a copy. A volume that
+        is there and open is refused: an import never writes over data in use.
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 

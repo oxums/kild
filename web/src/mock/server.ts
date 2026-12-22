@@ -244,6 +244,7 @@ export class MockServer implements MockHub {
       case "instance":
       case "audit":
       case "user":
+      case "nodes":
         return p.length === 1;
       case "config":
         return true;

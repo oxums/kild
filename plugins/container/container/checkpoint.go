@@ -442,6 +442,11 @@ func (b *backend) startTask(ctx context.Context, ctr containerd.Container, check
 	if err != nil {
 		return err
 	}
+	for _, m := range specOf(info).GetMounts() { // the volumes may have moved to another machine since the checkpoint
+		if _, err := openVolume(volumeRootFor(*b.cfg.Get(), m.VolumeId), m.VolumeId); err != nil {
+			return err
+		}
+	}
 	labels := info.Labels
 	exe, err := os.Executable()
 	if err == nil {

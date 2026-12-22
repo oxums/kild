@@ -72,6 +72,8 @@ type Options struct {
 	Logger   *slog.Logger
 	// Notify delivers notices (core/notify once it has a Send); nil: events only.
 	Notify func(ctx context.Context, n Notice)
+	// Lost says why a resource's current data cannot be read any more (its machine is gone, D356); nil or "": it can.
+	Lost func(ctx context.Context, envID, resID string) string
 	// RecoveryHint says where the recovery key is, for wrong-key errors.
 	RecoveryHint string
 }

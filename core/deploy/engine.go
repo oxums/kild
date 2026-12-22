@@ -56,6 +56,7 @@ const (
 	JobDrain   = "deploy.drain"   // stop and remove a replaced deployment
 	JobRestart = "deploy.restart" // restart a running deployment's processes
 	JobCron    = "deploy.cron"    // one scheduled run of a cron service
+	JobMove    = "volume.move"    // a volume and its service to another machine (place_move.go)
 )
 
 var scoped = config.In(config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment)
@@ -142,6 +143,8 @@ type Options struct {
 	// Redact, when set, masks secrets in a workload's output before it is
 	// quoted in a deployment's message (the log lines are masked by Logs).
 	Redact func(resourceID, text string) string
+	// Fleet is where services run once there are other machines (D356); nil: only here.
+	Fleet *Fleet
 }
 
 // Engine is the deploy engine. Build with New, call Start and Stop.
@@ -168,13 +171,18 @@ type Engine struct {
 	onPull     func(envID string, p PullState)
 	redact     func(resourceID, text string) string
 
-	routes routeSync
-	lb     lbState      // replicas out of rotation (lb.go)
-	sleep  sleepState   // scale to zero (sleep.go)
-	pub    publishState // publishers' bases and function rule hosts (publish.go)
-	rel    relState     // blue-green and canary releases (release_machine.go)
-	stop   context.CancelFunc
-	wg     sync.WaitGroup
+	routes      routeSync
+	lb          lbState      // replicas out of rotation (lb.go)
+	sleep       sleepState   // scale to zero (sleep.go)
+	pub         publishState // publishers' bases and function rule hosts (publish.go)
+	rel         relState     // blue-green and canary releases (release_machine.go)
+	fleet       *Fleet       // other machines (place_fleet.go); nil: none
+	pl          placeState   // what was placed lately (place.go)
+	placeNotify func(ctx context.Context, d *domain.Deployment, projectID, title, body string, bad bool)
+	routers     NodeRouters // routers on other machines (place_routes.go); nil: none
+	nodeRoutes  nodeRoutes
+	stop        context.CancelFunc
+	wg          sync.WaitGroup
 }
 
 // New builds the engine and registers its job handlers.
@@ -186,7 +194,7 @@ func New(o Options) *Engine {
 		o.Logs = func(string, string, string, ...string) {}
 	}
 	e := &Engine{st: o.Store, cfg: o.Config, jobs: o.Jobs, comps: o.Components, logs: o.Logs, events: o.Events, version: o.Version,
-		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact,
+		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, fleet: o.Fleet,
 		running: map[string]context.CancelCauseFunc{}, restarting: map[string]int{}, backoff: map[string]time.Time{}}
 	e.routes.kick = make(chan struct{}, 1)
 	// Every deployment created or moved resyncs the routes (coalesced): the
@@ -206,6 +214,7 @@ func New(o Options) *Engine {
 		e.jobs.Handle(JobCron, e.cronJob)
 		e.jobs.Handle(JobDependents, e.dependentsJob)
 		e.jobs.Handle(JobReleaseTick, e.releaseTickJob)
+		e.jobs.Handle(JobMove, e.moveJob)
 	}
 	return e
 }
@@ -213,6 +222,11 @@ func New(o Options) *Engine {
 // Start runs the supervisor and the route sync loop.
 func (e *Engine) Start(ctx context.Context) {
 	ctx, e.stop = context.WithCancel(ctx)
+	if e.fleet != nil {
+		if err := e.fleet.Book.Load(ctx); err != nil { // tried again by every supervisor pass; nothing starts until then
+			e.log.Error("reading which machine runs what", "err", err)
+		}
+	}
 	e.startActivator()
 	e.loadReleases(ctx)
 	e.wg.Add(3)
@@ -887,6 +901,9 @@ func (e *Engine) storeImageAndMove(ctx context.Context, d *domain.Deployment, im
 }
 
 // connectMsg is a component error as people read it.
+// ConnectMsg is an error's message without connect's code in front.
+func ConnectMsg(err error) string { return connectMsg(err) }
+
 func connectMsg(err error) string {
 	var ce *connect.Error
 	if errors.As(err, &ce) {

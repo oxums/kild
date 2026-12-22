@@ -708,25 +708,27 @@ func mergePatchOf(draft *domain.Document, id string, cur *domain.Resource, rp *R
 		}
 		rp.Config = cfg
 	}
-	if a, ok := rp.Config["access"]; ok && a != nil {
-		// Replace the whole policy, as checkAccessConfig checked it: a merge patch would keep a way in the new one leaves out.
+	// Replaced whole, as they were checked: a merge patch would keep a way in, or a region, the new one leaves out.
+	for _, key := range []string{"access", "placement"} {
+		a, ok := rp.Config[key]
+		if !ok || a == nil {
+			continue
+		}
 		var old struct {
-			Config struct {
-				Access any `json:"access"`
-			} `json:"config"`
+			Config map[string]any `json:"config"`
 		}
 		if cur != nil {
 			_ = json.Unmarshal(cur.Spec, &old)
 		}
 		var next any
 		if err := remarshal(a, &next); err != nil {
-			return nil, fmt.Errorf("%w: config.access: %v", store.ErrInvalid, err)
+			return nil, fmt.Errorf("%w: config.%s: %v", store.ErrInvalid, key, err)
 		}
 		cfg := make(map[string]any, len(rp.Config))
 		for k, v := range rp.Config {
 			cfg[k] = v
 		}
-		cfg["access"] = domain.CreateMergePatch(old.Config.Access, next)
+		cfg[key] = domain.CreateMergePatch(old.Config[key], next)
 		rp.Config = cfg
 	}
 	if len(rp.Config) > 0 {

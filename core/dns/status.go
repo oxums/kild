@@ -77,10 +77,12 @@ func (s *Service) Status(ctx context.Context, host, target string, probe bool) (
 		}
 	}
 	v4, v6 := s.addresses(ctx)
-	s.plan(ctx, zones, w, v4, v6)
+	ms, _ := s.machines()
+	v4, v6 = s.withMachines(v4, v6, ms)
+	s.plan(ctx, zones, w, v4, v6, ms)
 	st := &DomainStatus{Host: host, Zone: w.Zone, Mode: "auto", State: w.State, Message: w.Message, Records: w.Records}
 	switch {
-	case w.Target != "":
+	case w.Target != "" && (len(ms) == 0 || len(v4)+len(v6) == 0 || s.followed(w.Target)):
 		st.Fallback = []Rec{{Name: host, Type: "CNAME", Data: w.Target}}
 	default:
 		for _, a := range v4 {
@@ -113,13 +115,13 @@ func (s *Service) Status(ctx context.Context, host, target string, probe bool) (
 		st.CAA = s.caa(ctx, w)
 	}
 	if probe && (st.Created || st.Mode != "auto") {
-		s.probe(ctx, st, w)
+		s.probe(ctx, st, w, slices.Concat(v4, v6))
 	}
 	return st, nil
 }
 
 // probe fills the visible and certificate steps.
-func (s *Service) probe(ctx context.Context, st *DomainStatus, w *Want) {
+func (s *Service) probe(ctx context.Context, st *DomainStatus, w *Want, addresses []string) {
 	if s.Resolver == nil {
 		return
 	}
@@ -127,7 +129,7 @@ func (s *Service) probe(ctx context.Context, st *DomainStatus, w *Want) {
 	defer cancel()
 	name := strings.Replace(w.Host, "*", "kild-check", 1) // a wildcard answers for any name under it
 	if w.Target != "" {
-		r := certs.CheckDNS(cctx, s.Resolver, name, w.Target)
+		r := certs.CheckDNS(cctx, s.Resolver, name, w.Target, addresses...)
 		st.Visible, st.VisibleNote = r.Ready, r.Message
 	} else {
 		got, err := s.Resolver.LookupHost(cctx, name)

@@ -30,6 +30,7 @@ Set on the component instance (Settings › Components).
 | `chaos.crashAfterSeconds` | number | `0` | Crash after: Crash this many seconds after starting. 0 never crashes. (unit s; range 0 – 86400) |
 | `chaos.crashOnStart` | boolean | `false` | Crash on start: Crash right after every Configure. The supervisor backs off, then marks the instance Degraded. |
 | `chaos.unhealthy` | boolean | `false` | Fail health checks: Report NOT_SERVING so the host restarts the component. |
+| `certHours` | number | `2160` | Certificate lifetime: How long the certificates it hands to other machines are valid. (unit h; range 0.001 – 87600; advanced) |
 | `certSeconds` | number | `3` | Certificate issue time: Seconds after a route first appears until its certificate is ready. (unit s; range 0 – 3600) |
 | `accessLogsPerMinute` | number | `120` | Requests per minute: Synthetic access-log entries across all routes. (range 0 – 60000) |
 | `backlog` | integer | `500` | Access-log entries kept (range 0 – 100000; advanced) |

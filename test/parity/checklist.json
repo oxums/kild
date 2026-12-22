@@ -1260,21 +1260,23 @@
     },
     {
       "id": "p4.multi-region",
-      "title": "Multi-region",
+      "title": "Multi-region: a machine gets a region, a service asks for replicas per region, and a region there is none of is refused with those there are",
       "row": "Multi-region",
       "phase": "P4",
       "area": "cluster",
-      "status": "out-of-scope",
-      "issue": "-"
+      "status": "active",
+      "issue": "P4 placement",
+      "go": "TestPlacementRegions"
     },
     {
       "id": "p4.replicas-multi-node",
-      "title": "Replicas across nodes",
+      "title": "Replicas across nodes and regions: with one machine there is nothing to choose, two replicas start on two nodes and say where they are and why, a node that goes away has its replica started on the other one, and when it is back its old copy is stopped",
       "row": "Replicas",
       "phase": "P4",
       "area": "cluster",
-      "status": "out-of-scope",
-      "issue": "-"
+      "status": "active",
+      "issue": "P4 placement",
+      "go": "TestPlacement"
     },
     {
       "id": "router.rules",

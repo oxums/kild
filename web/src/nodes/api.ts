@@ -23,6 +23,8 @@ export interface NodesApi {
   joinToken(id: string): Promise<JoinToken>;
   revoke(id: string): Promise<void>;
   rename(id: string, name: string): Promise<Node>;
+  /** What placement and visitors need to know about it (D356). For the server's own machine only its region. */
+  configure(id: string, to: { region?: string; public?: boolean; publicAddresses?: string[] }): Promise<Node>;
   /**
    * delete: its work first, which needs the node connected; leave: nothing there
    * is stopped. Always what the person confirmed. Answers what may still run there.
@@ -50,7 +52,8 @@ const live: NodesApi = {
   join: async (body) => (await sdk.createNodeJoinToken({ ...o, body })).data,
   joinToken: async (id) => (await sdk.getNodeJoinToken({ ...o, path: { id } })).data,
   revoke: async (id) => void (await sdk.revokeNodeJoinToken({ ...o, path: { id } })),
-  rename: async (id, name) => (await sdk.renameNode({ ...o, path: { id }, body: { name } })).data,
+  rename: async (id, name) => (await sdk.updateNodeSettings({ ...o, path: { id }, body: { name } })).data,
+  configure: async (id, body) => (await sdk.updateNodeSettings({ ...o, path: { id }, body })).data,
   remove: async (id, name, work) => {
     const query = { confirm: name, work };
     return (await sdk.removeNode({ ...o, path: { id }, query })).data.left ?? "";

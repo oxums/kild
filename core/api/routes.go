@@ -98,6 +98,7 @@ func (s *Server) register() {
 	s.registerPorts()           // public TCP/UDP port states and the connection test (ops_ports.go, D98)
 	s.registerNodes()           // other machines (ops_nodes.go, D350)
 	s.registerMesh()            // the network between them (ops_mesh.go, D353)
+	s.registerPlacement()       // which machine a service runs on (ops_placement.go, D356)
 	s.registerSandboxes()       // sandboxes on c/gvisor (ops_sandbox.go, D90)
 	s.registerSandboxMetrics()  // a sandbox's metric history (ops_sandbox_metrics.go)
 	s.registerRunops()          // cron monitoring, memory policy (ops_cronmon.go, ops_memory.go)

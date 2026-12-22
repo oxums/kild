@@ -397,12 +397,23 @@ func explainCreate(err error) error {
 	return err
 }
 
-// leaseHeld checks that a volume is attached to this workload (single writer).
-func leaseHeld(root, workload string, m *containerv1.Mount) error {
-	meta, err := dir.ReadMeta(root, m.VolumeId)
-	if err != nil {
-		return fmt.Errorf("volume %s: %w", m.VolumeId, err)
+// openVolume is what the volume driver wrote about a volume, or an error when
+// it is closed (D356): its data moved to another machine or has not arrived
+// whole, so it must not be written here, whether leases are checked or not. A
+// folder made by hand has no meta.json, and an empty Meta.
+func openVolume(root, id string) (*dir.Meta, error) {
+	m, err := dir.ReadMeta(root, id)
+	if errors.Is(err, fs.ErrNotExist) {
+		return &dir.Meta{}, nil
 	}
+	if err != nil {
+		return nil, fmt.Errorf("volume %s: %w", id, err)
+	}
+	return m, m.ClosedErr()
+}
+
+// leaseHeld checks that a volume is attached to this workload (single writer).
+func leaseHeld(meta *dir.Meta, workload string, m *containerv1.Mount) error {
 	l := meta.Lease
 	if l != nil && l.WorkloadID == workload && l.Generation == m.LeaseGeneration {
 		return nil
@@ -469,12 +480,19 @@ func (b *backend) prepareMounts(o *op, c Config, idr *idRange) ([]bindMount, err
 				return nil, fmt.Errorf("volume %s: %s is not a plain directory; refusing to mount it", m.VolumeId, p)
 			}
 		}
+		meta, err := openVolume(root, m.VolumeId)
+		if err != nil {
+			return nil, err
+		}
 		if c.RequireLease {
-			if err := leaseHeld(root, o.spec.WorkloadId, m); err != nil {
+			if err := leaseHeld(meta, o.spec.WorkloadId, m); err != nil {
 				return nil, err
 			}
 		}
 		if idr != nil {
+			if err := dir.WriteIDs(filepath.Dir(data), idr.Base); err != nil { // before: a copy to another machine needs it
+				return nil, fmt.Errorf("volume %s: note the owner ids of its files: %w", m.VolumeId, err)
+			}
 			if err := shiftOwnership(data, idr.Base, c.IDBase); err != nil {
 				return nil, fmt.Errorf("volume %s: give the workload's user namespace ownership: %w", m.VolumeId, err)
 			}

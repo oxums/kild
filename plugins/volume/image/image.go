@@ -20,7 +20,7 @@
 //     the guest, which grows its filesystem while it is mounted. ext4 cannot
 //     shrink while mounted, so volumes only grow.
 //
-// Single writer: the lease of v/dir (dir.Meta). There is no setting for the
+// Single writer: the lease and the fence of v/dir (dir.Meta). There is no setting for the
 // filesystem, since ext4 is the only one.
 package image
 
@@ -500,7 +500,7 @@ func (d *driver) Create(ctx context.Context, req *connect.Request[volumev1.Creat
 	size := alignUp(spec.SizeBytes)
 	m, err := load(c.Dir, spec.VolumeId)
 	if err == nil { // idempotent; grows only
-		if size > m.SizeBytes {
+		if size > m.SizeBytes && m.ClosedErr() == nil {
 			if err := d.grow(c, m, size); err != nil {
 				return nil, err
 			}
@@ -579,6 +579,9 @@ func (d *driver) Resize(_ context.Context, req *connect.Request[volumev1.ResizeR
 	}
 	m, err := load(c.Dir, req.Msg.VolumeId)
 	if err != nil {
+		return nil, err
+	}
+	if err := m.ClosedErr(); err != nil {
 		return nil, err
 	}
 	size := alignUp(req.Msg.SizeBytes)
@@ -680,14 +683,16 @@ func (d *driver) Attach(_ context.Context, req *connect.Request[volumev1.AttachR
 	if err != nil {
 		return nil, err
 	}
-	changed, err := m.Acquire(req.Msg.WorkloadId, req.Msg.TakeOver)
-	if err != nil {
-		return nil, err
-	}
-	if changed {
+	changed, refused := m.Attach(req.Msg)
+	if changed { // also when refused: a newer fence counts
 		if err := dir.WriteMeta(filepath.Join(c.Dir, m.VolumeID), m); err != nil {
 			return nil, d.diskErr("attach volume "+m.VolumeID, c.Dir, m.SizeBytes, err)
 		}
+	}
+	if refused != nil {
+		return nil, refused
+	}
+	if changed {
 		d.env.Logger.Info("attached volume", "volume", m.VolumeID, "workload", req.Msg.WorkloadId, "generation", m.Generation)
 	}
 	v := m.Proto(Kind)
@@ -705,7 +710,11 @@ func (d *driver) Detach(_ context.Context, req *connect.Request[volumev1.DetachR
 	if err != nil {
 		return nil, err
 	}
-	if m.Release(req.Msg.WorkloadId, req.Msg.Generation) {
+	changed, err := m.Detach(req.Msg)
+	if err != nil {
+		return nil, err
+	}
+	if changed {
 		if err := dir.WriteMeta(filepath.Join(c.Dir, m.VolumeID), m); err != nil {
 			return nil, d.diskErr("detach volume "+m.VolumeID, c.Dir, m.SizeBytes, err)
 		}
@@ -746,6 +755,7 @@ const (
 	errGroups    = "disk image volumes cannot share a size: each is a disk of its own. Give the volume its own size, or use a v/dir volume with a container"
 	errSnapshots = "disk image volumes have no snapshots yet. Until then, back the data up from inside the service"
 	errFiles     = "the files of a disk image volume cannot be opened from the host: the disk was written by a guest that is not trusted. Start the service and use its own file browser, which goes through the guest"
+	errTransfer  = "disk image volumes cannot be copied to another machine yet. Until then, keep the service on this machine, or back the data up from inside it and restore it on the other"
 	errOwner     = "the owner of files on a disk image volume cannot be changed from the host. Run chown in the running service's shell"
 )
 
@@ -803,4 +813,12 @@ func (d *driver) WriteFile(context.Context, *connect.ClientStream[filesv1.WriteF
 
 func (d *driver) SetOwner(context.Context, *connect.Request[volumev1.SetOwnerRequest], *connect.ServerStream[volumev1.SetOwnerResponse]) error {
 	return unsupported(errOwner)
+}
+
+func (d *driver) Export(context.Context, *connect.Request[volumev1.ExportRequest], *connect.ServerStream[volumev1.ExportResponse]) error {
+	return unsupported(errTransfer)
+}
+
+func (d *driver) Import(context.Context, *connect.ClientStream[volumev1.ImportRequest]) (*connect.Response[volumev1.ImportResponse], error) {
+	return nil, unsupported(errTransfer)
 }

@@ -30,7 +30,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/volume/v1/volume.proto.
  */
 export const file_kild_volume_v1_volume: GenFile = /*@__PURE__*/
-  fileDesc("ChtraWxkL3ZvbHVtZS92MS92b2x1bWUucHJvdG8SDmtpbGQudm9sdW1lLnYxIoYBCgxDYXBhYmlsaXRpZXMSDAoEa2luZBgBIAEoCRIRCglzbmFwc2hvdHMYAiABKAgSDQoFcXVvdGEYAyABKAgSDgoGcmVzaXplGAQgASgIEhQKDHNoYXJlZF9xdW90YRgFIAEoCBINCgVmaWxlcxgGIAEoCBIRCglzZXRfb3duZXIYByABKAgiGAoWR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdCJNChdHZXRDYXBhYmlsaXRpZXNSZXNwb25zZRIyCgxjYXBhYmlsaXRpZXMYASABKAsyHC5raWxkLnZvbHVtZS52MS5DYXBhYmlsaXRpZXMirAEKClZvbHVtZVNwZWMSEQoJdm9sdW1lX2lkGAEgASgJEhIKCnNpemVfYnl0ZXMYAiABKAQSNgoGbGFiZWxzGAMgAygLMiYua2lsZC52b2x1bWUudjEuVm9sdW1lU3BlYy5MYWJlbHNFbnRyeRIQCghncm91cF9pZBgEIAEoCRotCgtMYWJlbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIkgKBUxlYXNlEhMKC3dvcmtsb2FkX2lkGAEgASgJEhIKCmdlbmVyYXRpb24YAiABKAQSFgoOYWNxdWlyZWRfYXRfbXMYAyABKAMigwIKBlZvbHVtZRIRCgl2b2x1bWVfaWQYASABKAkSDAoEa2luZBgCIAEoCRISCgpzaXplX2J5dGVzGAMgASgEEhUKDWNyZWF0ZWRfYXRfbXMYBCABKAMSMgoGbGFiZWxzGAUgAygLMiIua2lsZC52b2x1bWUudjEuVm9sdW1lLkxhYmVsc0VudHJ5EiQKBWxlYXNlGAYgASgLMhUua2lsZC52b2x1bWUudjEuTGVhc2USEgoKZ2VuZXJhdGlvbhgHIAEoBBIQCghncm91cF9pZBgIIAEoCRotCgtMYWJlbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIjsKD1ZhbGlkYXRlUmVxdWVzdBIoCgRzcGVjGAEgASgLMhoua2lsZC52b2x1bWUudjEuVm9sdW1lU3BlYyJHChBWYWxpZGF0ZVJlc3BvbnNlEjMKC2RpYWdub3N0aWNzGAEgASgLMh4ua2lsZC5jb21wb25lbnQudjEuRGlhZ25vc3RpY3MiOQoNQ3JlYXRlUmVxdWVzdBIoCgRzcGVjGAEgASgLMhoua2lsZC52b2x1bWUudjEuVm9sdW1lU3BlYyI4Cg5DcmVhdGVSZXNwb25zZRImCgZ2b2x1bWUYASABKAsyFi5raWxkLnZvbHVtZS52MS5Wb2x1bWUiHwoKR2V0UmVxdWVzdBIRCgl2b2x1bWVfaWQYASABKAkiNQoLR2V0UmVzcG9uc2USJgoGdm9sdW1lGAEgASgLMhYua2lsZC52b2x1bWUudjEuVm9sdW1lInUKC0xpc3RSZXF1ZXN0EjcKBmxhYmVscxgBIAMoCzInLmtpbGQudm9sdW1lLnYxLkxpc3RSZXF1ZXN0LkxhYmVsc0VudHJ5Gi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiNwoMTGlzdFJlc3BvbnNlEicKB3ZvbHVtZXMYASADKAsyFi5raWxkLnZvbHVtZS52MS5Wb2x1bWUiNgoNUmVzaXplUmVxdWVzdBIRCgl2b2x1bWVfaWQYASABKAkSEgoKc2l6ZV9ieXRlcxgCIAEoBCI4Cg5SZXNpemVSZXNwb25zZRImCgZ2b2x1bWUYASABKAsyFi5raWxkLnZvbHVtZS52MS5Wb2x1bWUiIgoNRGVsZXRlUmVxdWVzdBIRCgl2b2x1bWVfaWQYASABKAkiEAoORGVsZXRlUmVzcG9uc2UiSgoNQXR0YWNoUmVxdWVzdBIRCgl2b2x1bWVfaWQYASABKAkSEwoLd29ya2xvYWRfaWQYAiABKAkSEQoJdGFrZV9vdmVyGAMgASgIIl4KDkF0dGFjaFJlc3BvbnNlEiQKBWxlYXNlGAEgASgLMhUua2lsZC52b2x1bWUudjEuTGVhc2USJgoGdm9sdW1lGAIgASgLMhYua2lsZC52b2x1bWUudjEuVm9sdW1lIksKDURldGFjaFJlcXVlc3QSEQoJdm9sdW1lX2lkGAEgASgJEhMKC3dvcmtsb2FkX2lkGAIgASgJEhIKCmdlbmVyYXRpb24YAyABKAQiEAoORGV0YWNoUmVzcG9uc2UiIQoMVXNhZ2VSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCSJyCg1Vc2FnZVJlc3BvbnNlEhIKCnVzZWRfYnl0ZXMYASABKAQSEgoKc2l6ZV9ieXRlcxgCIAEoBBISCgpmcmVlX2J5dGVzGAMgASgEEg0KBWZpbGVzGAQgASgEEhYKDm1lYXN1cmVkX2F0X21zGAUgASgDIqUBCg9TbmFwc2hvdFJlcXVlc3QSEQoJdm9sdW1lX2lkGAEgASgJEhMKC3NuYXBzaG90X2lkGAIgASgJEjsKBmxhYmVscxgDIAMoCzIrLmtpbGQudm9sdW1lLnYxLlNuYXBzaG90UmVxdWVzdC5MYWJlbHNFbnRyeRotCgtMYWJlbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBInAKEFNuYXBzaG90UmVzcG9uc2USEwoLc25hcHNob3RfaWQYASABKAkSFQoNY3JlYXRlZF9hdF9tcxgCIAEoAxIwCghzbmFwc2hvdBgDIAEoCzIeLmtpbGQudm9sdW1lLnYxLlZvbHVtZVNuYXBzaG90IugBCg5Wb2x1bWVTbmFwc2hvdBITCgtzbmFwc2hvdF9pZBgBIAEoCRIRCgl2b2x1bWVfaWQYAiABKAkSFQoNY3JlYXRlZF9hdF9tcxgDIAEoAxI6CgZsYWJlbHMYBCADKAsyKi5raWxkLnZvbHVtZS52MS5Wb2x1bWVTbmFwc2hvdC5MYWJlbHNFbnRyeRISCgp1c2VkX2J5dGVzGAUgASgEEhgKEHJlZmVyZW5jZWRfYnl0ZXMYBiABKAQaLQoLTGFiZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKaAQoUTGlzdFNuYXBzaG90c1JlcXVlc3QSEQoJdm9sdW1lX2lkGAEgASgJEkAKBmxhYmVscxgCIAMoCzIwLmtpbGQudm9sdW1lLnYxLkxpc3RTbmFwc2hvdHNSZXF1ZXN0LkxhYmVsc0VudHJ5Gi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiSgoVTGlzdFNuYXBzaG90c1Jlc3BvbnNlEjEKCXNuYXBzaG90cxgBIAMoCzIeLmtpbGQudm9sdW1lLnYxLlZvbHVtZVNuYXBzaG90IiwKFURlbGV0ZVNuYXBzaG90UmVxdWVzdBITCgtzbmFwc2hvdF9pZBgBIAEoCSIYChZEZWxldGVTbmFwc2hvdFJlc3BvbnNlIk0KDENsb25lUmVxdWVzdBITCgtzbmFwc2hvdF9pZBgBIAEoCRIoCgRzcGVjGAIgASgLMhoua2lsZC52b2x1bWUudjEuVm9sdW1lU3BlYyI3Cg1DbG9uZVJlc3BvbnNlEiYKBnZvbHVtZRgBIAEoCzIWLmtpbGQudm9sdW1lLnYxLlZvbHVtZSJPCg5SZXN0b3JlUmVxdWVzdBITCgtzbmFwc2hvdF9pZBgBIAEoCRIoCgRzcGVjGAIgASgLMhoua2lsZC52b2x1bWUudjEuVm9sdW1lU3BlYyI5Cg9SZXN0b3JlUmVzcG9uc2USJgoGdm9sdW1lGAEgASgLMhYua2lsZC52b2x1bWUudjEuVm9sdW1lIpoBCgVHcm91cBIQCghncm91cF9pZBgBIAEoCRIRCgltYXhfYnl0ZXMYAiABKAQSEgoKdXNlZF9ieXRlcxgDIAEoBBISCgp2b2x1bWVfaWRzGAQgAygJEhAKCGVuZm9yY2VkGAUgASgIEhoKEmVuZm9yY2VtZW50X2RldGFpbBgGIAEoCRIWCg5tZWFzdXJlZF9hdF9tcxgHIAEoAyI2Cg9QdXRHcm91cFJlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkSEQoJbWF4X2J5dGVzGAIgASgEIjgKEFB1dEdyb3VwUmVzcG9uc2USJAoFZ3JvdXAYASABKAsyFS5raWxkLnZvbHVtZS52MS5Hcm91cCIjCg9HZXRHcm91cFJlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkiOAoQR2V0R3JvdXBSZXNwb25zZRIkCgVncm91cBgBIAEoCzIVLmtpbGQudm9sdW1lLnYxLkdyb3VwIiYKEkRlbGV0ZUdyb3VwUmVxdWVzdBIQCghncm91cF9pZBgBIAEoCSIVChNEZWxldGVHcm91cFJlc3BvbnNlIlAKFVNldFZvbHVtZUdyb3VwUmVxdWVzdBIRCgl2b2x1bWVfaWQYASABKAkSEAoIZ3JvdXBfaWQYAiABKAkSEgoKc2l6ZV9ieXRlcxgDIAEoBCJAChZTZXRWb2x1bWVHcm91cFJlc3BvbnNlEiYKBnZvbHVtZRgBIAEoCzIWLmtpbGQudm9sdW1lLnYxLlZvbHVtZSI+Cg9TZXRPd25lclJlcXVlc3QSEQoJdm9sdW1lX2lkGAEgASgJEgsKA3VpZBgCIAEoDRILCgNnaWQYAyABKA0iawoQU2V0T3duZXJSZXNwb25zZRISCgpmaWxlc19kb25lGAEgASgEEhMKC2ZpbGVzX3RvdGFsGAIgASgEEg8KB2NoYW5nZWQYAyABKAQSDwoHc2tpcHBlZBgEIAEoBBIMCgRkb25lGAUgASgIMqUOCg1Wb2x1bWVTZXJ2aWNlEmIKD0dldENhcGFiaWxpdGllcxImLmtpbGQudm9sdW1lLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaJy5raWxkLnZvbHVtZS52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZRJNCghWYWxpZGF0ZRIfLmtpbGQudm9sdW1lLnYxLlZhbGlkYXRlUmVxdWVzdBogLmtpbGQudm9sdW1lLnYxLlZhbGlkYXRlUmVzcG9uc2USRwoGQ3JlYXRlEh0ua2lsZC52b2x1bWUudjEuQ3JlYXRlUmVxdWVzdBoeLmtpbGQudm9sdW1lLnYxLkNyZWF0ZVJlc3BvbnNlEj4KA0dldBIaLmtpbGQudm9sdW1lLnYxLkdldFJlcXVlc3QaGy5raWxkLnZvbHVtZS52MS5HZXRSZXNwb25zZRJBCgRMaXN0Ehsua2lsZC52b2x1bWUudjEuTGlzdFJlcXVlc3QaHC5raWxkLnZvbHVtZS52MS5MaXN0UmVzcG9uc2USRwoGUmVzaXplEh0ua2lsZC52b2x1bWUudjEuUmVzaXplUmVxdWVzdBoeLmtpbGQudm9sdW1lLnYxLlJlc2l6ZVJlc3BvbnNlEkcKBkRlbGV0ZRIdLmtpbGQudm9sdW1lLnYxLkRlbGV0ZVJlcXVlc3QaHi5raWxkLnZvbHVtZS52MS5EZWxldGVSZXNwb25zZRJHCgZBdHRhY2gSHS5raWxkLnZvbHVtZS52MS5BdHRhY2hSZXF1ZXN0Gh4ua2lsZC52b2x1bWUudjEuQXR0YWNoUmVzcG9uc2USRwoGRGV0YWNoEh0ua2lsZC52b2x1bWUudjEuRGV0YWNoUmVxdWVzdBoeLmtpbGQudm9sdW1lLnYxLkRldGFjaFJlc3BvbnNlEkQKBVVzYWdlEhwua2lsZC52b2x1bWUudjEuVXNhZ2VSZXF1ZXN0Gh0ua2lsZC52b2x1bWUudjEuVXNhZ2VSZXNwb25zZRJNCghTbmFwc2hvdBIfLmtpbGQudm9sdW1lLnYxLlNuYXBzaG90UmVxdWVzdBogLmtpbGQudm9sdW1lLnYxLlNuYXBzaG90UmVzcG9uc2USRAoFQ2xvbmUSHC5raWxkLnZvbHVtZS52MS5DbG9uZVJlcXVlc3QaHS5raWxkLnZvbHVtZS52MS5DbG9uZVJlc3BvbnNlEkoKB1Jlc3RvcmUSHi5raWxkLnZvbHVtZS52MS5SZXN0b3JlUmVxdWVzdBofLmtpbGQudm9sdW1lLnYxLlJlc3RvcmVSZXNwb25zZRJcCg1MaXN0U25hcHNob3RzEiQua2lsZC52b2x1bWUudjEuTGlzdFNuYXBzaG90c1JlcXVlc3QaJS5raWxkLnZvbHVtZS52MS5MaXN0U25hcHNob3RzUmVzcG9uc2USXwoORGVsZXRlU25hcHNob3QSJS5raWxkLnZvbHVtZS52MS5EZWxldGVTbmFwc2hvdFJlcXVlc3QaJi5raWxkLnZvbHVtZS52MS5EZWxldGVTbmFwc2hvdFJlc3BvbnNlEk0KCFB1dEdyb3VwEh8ua2lsZC52b2x1bWUudjEuUHV0R3JvdXBSZXF1ZXN0GiAua2lsZC52b2x1bWUudjEuUHV0R3JvdXBSZXNwb25zZRJNCghHZXRHcm91cBIfLmtpbGQudm9sdW1lLnYxLkdldEdyb3VwUmVxdWVzdBogLmtpbGQudm9sdW1lLnYxLkdldEdyb3VwUmVzcG9uc2USVgoLRGVsZXRlR3JvdXASIi5raWxkLnZvbHVtZS52MS5EZWxldGVHcm91cFJlcXVlc3QaIy5raWxkLnZvbHVtZS52MS5EZWxldGVHcm91cFJlc3BvbnNlEl8KDlNldFZvbHVtZUdyb3VwEiUua2lsZC52b2x1bWUudjEuU2V0Vm9sdW1lR3JvdXBSZXF1ZXN0GiYua2lsZC52b2x1bWUudjEuU2V0Vm9sdW1lR3JvdXBSZXNwb25zZRJCCgVGaWxlcxIbLmtpbGQuZmlsZXMudjEuRmlsZXNSZXF1ZXN0Ghwua2lsZC5maWxlcy52MS5GaWxlc1Jlc3BvbnNlEk0KCFJlYWRGaWxlEh4ua2lsZC5maWxlcy52MS5SZWFkRmlsZVJlcXVlc3QaHy5raWxkLmZpbGVzLnYxLlJlYWRGaWxlUmVzcG9uc2UwARJQCglXcml0ZUZpbGUSHy5raWxkLmZpbGVzLnYxLldyaXRlRmlsZVJlcXVlc3QaIC5raWxkLmZpbGVzLnYxLldyaXRlRmlsZVJlc3BvbnNlKAESTwoIU2V0T3duZXISHy5raWxkLnZvbHVtZS52MS5TZXRPd25lclJlcXVlc3QaIC5raWxkLnZvbHVtZS52MS5TZXRPd25lclJlc3BvbnNlMAFCN1o1Z2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC92b2x1bWUvdjE7dm9sdW1ldjFiBnByb3RvMw", [file_kild_component_v1_component, file_kild_files_v1_files]);
+  fileDesc("ChtraWxkL3ZvbHVtZS92MS92b2x1bWUucHJvdG8SDmtpbGQudm9sdW1lLnYxIqgBCgxDYXBhYmlsaXRpZXMSDAoEa2luZBgBIAEoCRIRCglzbmFwc2hvdHMYAiABKAgSDQoFcXVvdGEYAyABKAgSDgoGcmVzaXplGAQgASgIEhQKDHNoYXJlZF9xdW90YRgFIAEoCBINCgVmaWxlcxgGIAEoCBIRCglzZXRfb3duZXIYByABKAgSDgoGc2hhcmVkGAkgASgIEhAKCHRyYW5zZmVyGAogASgIIhgKFkdldENhcGFiaWxpdGllc1JlcXVlc3QiTQoXR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USMgoMY2FwYWJpbGl0aWVzGAEgASgLMhwua2lsZC52b2x1bWUudjEuQ2FwYWJpbGl0aWVzIqwBCgpWb2x1bWVTcGVjEhEKCXZvbHVtZV9pZBgBIAEoCRISCgpzaXplX2J5dGVzGAIgASgEEjYKBmxhYmVscxgDIAMoCzImLmtpbGQudm9sdW1lLnYxLlZvbHVtZVNwZWMuTGFiZWxzRW50cnkSEAoIZ3JvdXBfaWQYBCABKAkaLQoLTGFiZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJICgVMZWFzZRITCgt3b3JrbG9hZF9pZBgBIAEoCRISCgpnZW5lcmF0aW9uGAIgASgEEhYKDmFjcXVpcmVkX2F0X21zGAMgASgDIrQCCgZWb2x1bWUSEQoJdm9sdW1lX2lkGAEgASgJEgwKBGtpbmQYAiABKAkSEgoKc2l6ZV9ieXRlcxgDIAEoBBIVCg1jcmVhdGVkX2F0X21zGAQgASgDEjIKBmxhYmVscxgFIAMoCzIiLmtpbGQudm9sdW1lLnYxLlZvbHVtZS5MYWJlbHNFbnRyeRIkCgVsZWFzZRgGIAEoCzIVLmtpbGQudm9sdW1lLnYxLkxlYXNlEhIKCmdlbmVyYXRpb24YByABKAQSEAoIZ3JvdXBfaWQYCCABKAkSDQoFZmVuY2UYCSABKAQSDgoGY2xvc2VkGAogASgIEhAKCGFycml2aW5nGAsgASgIGi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiOwoPVmFsaWRhdGVSZXF1ZXN0EigKBHNwZWMYASABKAsyGi5raWxkLnZvbHVtZS52MS5Wb2x1bWVTcGVjIkcKEFZhbGlkYXRlUmVzcG9uc2USMwoLZGlhZ25vc3RpY3MYASABKAsyHi5raWxkLmNvbXBvbmVudC52MS5EaWFnbm9zdGljcyI5Cg1DcmVhdGVSZXF1ZXN0EigKBHNwZWMYASABKAsyGi5raWxkLnZvbHVtZS52MS5Wb2x1bWVTcGVjIjgKDkNyZWF0ZVJlc3BvbnNlEiYKBnZvbHVtZRgBIAEoCzIWLmtpbGQudm9sdW1lLnYxLlZvbHVtZSIfCgpHZXRSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCSI1CgtHZXRSZXNwb25zZRImCgZ2b2x1bWUYASABKAsyFi5raWxkLnZvbHVtZS52MS5Wb2x1bWUidQoLTGlzdFJlcXVlc3QSNwoGbGFiZWxzGAEgAygLMicua2lsZC52b2x1bWUudjEuTGlzdFJlcXVlc3QuTGFiZWxzRW50cnkaLQoLTGFiZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASI3CgxMaXN0UmVzcG9uc2USJwoHdm9sdW1lcxgBIAMoCzIWLmtpbGQudm9sdW1lLnYxLlZvbHVtZSI2Cg1SZXNpemVSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCRISCgpzaXplX2J5dGVzGAIgASgEIjgKDlJlc2l6ZVJlc3BvbnNlEiYKBnZvbHVtZRgBIAEoCzIWLmtpbGQudm9sdW1lLnYxLlZvbHVtZSIiCg1EZWxldGVSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCSIQCg5EZWxldGVSZXNwb25zZSJpCg1BdHRhY2hSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCRITCgt3b3JrbG9hZF9pZBgCIAEoCRIRCgl0YWtlX292ZXIYAyABKAgSDQoFZmVuY2UYBCABKAQSDgoGcmVvcGVuGAUgASgIIl4KDkF0dGFjaFJlc3BvbnNlEiQKBWxlYXNlGAEgASgLMhUua2lsZC52b2x1bWUudjEuTGVhc2USJgoGdm9sdW1lGAIgASgLMhYua2lsZC52b2x1bWUudjEuVm9sdW1lIloKDURldGFjaFJlcXVlc3QSEQoJdm9sdW1lX2lkGAEgASgJEhMKC3dvcmtsb2FkX2lkGAIgASgJEhIKCmdlbmVyYXRpb24YAyABKAQSDQoFZmVuY2UYBCABKAQiEAoORGV0YWNoUmVzcG9uc2UiIQoMVXNhZ2VSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCSJyCg1Vc2FnZVJlc3BvbnNlEhIKCnVzZWRfYnl0ZXMYASABKAQSEgoKc2l6ZV9ieXRlcxgCIAEoBBISCgpmcmVlX2J5dGVzGAMgASgEEg0KBWZpbGVzGAQgASgEEhYKDm1lYXN1cmVkX2F0X21zGAUgASgDIqUBCg9TbmFwc2hvdFJlcXVlc3QSEQoJdm9sdW1lX2lkGAEgASgJEhMKC3NuYXBzaG90X2lkGAIgASgJEjsKBmxhYmVscxgDIAMoCzIrLmtpbGQudm9sdW1lLnYxLlNuYXBzaG90UmVxdWVzdC5MYWJlbHNFbnRyeRotCgtMYWJlbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBInAKEFNuYXBzaG90UmVzcG9uc2USEwoLc25hcHNob3RfaWQYASABKAkSFQoNY3JlYXRlZF9hdF9tcxgCIAEoAxIwCghzbmFwc2hvdBgDIAEoCzIeLmtpbGQudm9sdW1lLnYxLlZvbHVtZVNuYXBzaG90IugBCg5Wb2x1bWVTbmFwc2hvdBITCgtzbmFwc2hvdF9pZBgBIAEoCRIRCgl2b2x1bWVfaWQYAiABKAkSFQoNY3JlYXRlZF9hdF9tcxgDIAEoAxI6CgZsYWJlbHMYBCADKAsyKi5raWxkLnZvbHVtZS52MS5Wb2x1bWVTbmFwc2hvdC5MYWJlbHNFbnRyeRISCgp1c2VkX2J5dGVzGAUgASgEEhgKEHJlZmVyZW5jZWRfYnl0ZXMYBiABKAQaLQoLTGFiZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKaAQoUTGlzdFNuYXBzaG90c1JlcXVlc3QSEQoJdm9sdW1lX2lkGAEgASgJEkAKBmxhYmVscxgCIAMoCzIwLmtpbGQudm9sdW1lLnYxLkxpc3RTbmFwc2hvdHNSZXF1ZXN0LkxhYmVsc0VudHJ5Gi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiSgoVTGlzdFNuYXBzaG90c1Jlc3BvbnNlEjEKCXNuYXBzaG90cxgBIAMoCzIeLmtpbGQudm9sdW1lLnYxLlZvbHVtZVNuYXBzaG90IiwKFURlbGV0ZVNuYXBzaG90UmVxdWVzdBITCgtzbmFwc2hvdF9pZBgBIAEoCSIYChZEZWxldGVTbmFwc2hvdFJlc3BvbnNlIk0KDENsb25lUmVxdWVzdBITCgtzbmFwc2hvdF9pZBgBIAEoCRIoCgRzcGVjGAIgASgLMhoua2lsZC52b2x1bWUudjEuVm9sdW1lU3BlYyI3Cg1DbG9uZVJlc3BvbnNlEiYKBnZvbHVtZRgBIAEoCzIWLmtpbGQudm9sdW1lLnYxLlZvbHVtZSJPCg5SZXN0b3JlUmVxdWVzdBITCgtzbmFwc2hvdF9pZBgBIAEoCRIoCgRzcGVjGAIgASgLMhoua2lsZC52b2x1bWUudjEuVm9sdW1lU3BlYyI5Cg9SZXN0b3JlUmVzcG9uc2USJgoGdm9sdW1lGAEgASgLMhYua2lsZC52b2x1bWUudjEuVm9sdW1lIpoBCgVHcm91cBIQCghncm91cF9pZBgBIAEoCRIRCgltYXhfYnl0ZXMYAiABKAQSEgoKdXNlZF9ieXRlcxgDIAEoBBISCgp2b2x1bWVfaWRzGAQgAygJEhAKCGVuZm9yY2VkGAUgASgIEhoKEmVuZm9yY2VtZW50X2RldGFpbBgGIAEoCRIWCg5tZWFzdXJlZF9hdF9tcxgHIAEoAyI2Cg9QdXRHcm91cFJlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkSEQoJbWF4X2J5dGVzGAIgASgEIjgKEFB1dEdyb3VwUmVzcG9uc2USJAoFZ3JvdXAYASABKAsyFS5raWxkLnZvbHVtZS52MS5Hcm91cCIjCg9HZXRHcm91cFJlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkiOAoQR2V0R3JvdXBSZXNwb25zZRIkCgVncm91cBgBIAEoCzIVLmtpbGQudm9sdW1lLnYxLkdyb3VwIiYKEkRlbGV0ZUdyb3VwUmVxdWVzdBIQCghncm91cF9pZBgBIAEoCSIVChNEZWxldGVHcm91cFJlc3BvbnNlIlAKFVNldFZvbHVtZUdyb3VwUmVxdWVzdBIRCgl2b2x1bWVfaWQYASABKAkSEAoIZ3JvdXBfaWQYAiABKAkSEgoKc2l6ZV9ieXRlcxgDIAEoBCJAChZTZXRWb2x1bWVHcm91cFJlc3BvbnNlEiYKBnZvbHVtZRgBIAEoCzIWLmtpbGQudm9sdW1lLnYxLlZvbHVtZSI+Cg9TZXRPd25lclJlcXVlc3QSEQoJdm9sdW1lX2lkGAEgASgJEgsKA3VpZBgCIAEoDRILCgNnaWQYAyABKA0iawoQU2V0T3duZXJSZXNwb25zZRISCgpmaWxlc19kb25lGAEgASgEEhMKC2ZpbGVzX3RvdGFsGAIgASgEEg8KB2NoYW5nZWQYAyABKAQSDwoHc2tpcHBlZBgEIAEoBBIMCgRkb25lGAUgASgIIjwKDUV4cG9ydFJlcXVlc3QSEQoJdm9sdW1lX2lkGAEgASgJEhgKEGNoYW5nZWRfc2luY2VfbXMYAiABKAMiNwoHVHJlZVN1bRIOCgZkaWdlc3QYASABKAkSDQoFZmlsZXMYAiABKAQSDQoFYnl0ZXMYAyABKAQiWwoORXhwb3J0UmVzcG9uc2USFQoNc3RhcnRlZF9hdF9tcxgBIAEoAxIMCgRkYXRhGAIgASgMEiQKA3N1bRgDIAEoCzIXLmtpbGQudm9sdW1lLnYxLlRyZWVTdW0iRgoLSW1wb3J0U3RhcnQSKAoEc3BlYxgBIAEoCzIaLmtpbGQudm9sdW1lLnYxLlZvbHVtZVNwZWMSDQoFZmVuY2UYAiABKAQifgoNSW1wb3J0UmVxdWVzdBIsCgVzdGFydBgBIAEoCzIbLmtpbGQudm9sdW1lLnYxLkltcG9ydFN0YXJ0SAASDgoEZGF0YRgCIAEoDEgAEigKA2VuZBgDIAEoCzIZLmtpbGQudm9sdW1lLnYxLkltcG9ydEVuZEgAQgUKA21zZyJDCglJbXBvcnRFbmQSEAoIY29tcGxldGUYASABKAgSJAoDc3VtGAIgASgLMhcua2lsZC52b2x1bWUudjEuVHJlZVN1bSI2Cg5JbXBvcnRSZXNwb25zZRIkCgNzdW0YASABKAsyFy5raWxkLnZvbHVtZS52MS5UcmVlU3VtMrsPCg1Wb2x1bWVTZXJ2aWNlEmIKD0dldENhcGFiaWxpdGllcxImLmtpbGQudm9sdW1lLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaJy5raWxkLnZvbHVtZS52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZRJNCghWYWxpZGF0ZRIfLmtpbGQudm9sdW1lLnYxLlZhbGlkYXRlUmVxdWVzdBogLmtpbGQudm9sdW1lLnYxLlZhbGlkYXRlUmVzcG9uc2USRwoGQ3JlYXRlEh0ua2lsZC52b2x1bWUudjEuQ3JlYXRlUmVxdWVzdBoeLmtpbGQudm9sdW1lLnYxLkNyZWF0ZVJlc3BvbnNlEj4KA0dldBIaLmtpbGQudm9sdW1lLnYxLkdldFJlcXVlc3QaGy5raWxkLnZvbHVtZS52MS5HZXRSZXNwb25zZRJBCgRMaXN0Ehsua2lsZC52b2x1bWUudjEuTGlzdFJlcXVlc3QaHC5raWxkLnZvbHVtZS52MS5MaXN0UmVzcG9uc2USRwoGUmVzaXplEh0ua2lsZC52b2x1bWUudjEuUmVzaXplUmVxdWVzdBoeLmtpbGQudm9sdW1lLnYxLlJlc2l6ZVJlc3BvbnNlEkcKBkRlbGV0ZRIdLmtpbGQudm9sdW1lLnYxLkRlbGV0ZVJlcXVlc3QaHi5raWxkLnZvbHVtZS52MS5EZWxldGVSZXNwb25zZRJHCgZBdHRhY2gSHS5raWxkLnZvbHVtZS52MS5BdHRhY2hSZXF1ZXN0Gh4ua2lsZC52b2x1bWUudjEuQXR0YWNoUmVzcG9uc2USRwoGRGV0YWNoEh0ua2lsZC52b2x1bWUudjEuRGV0YWNoUmVxdWVzdBoeLmtpbGQudm9sdW1lLnYxLkRldGFjaFJlc3BvbnNlEkQKBVVzYWdlEhwua2lsZC52b2x1bWUudjEuVXNhZ2VSZXF1ZXN0Gh0ua2lsZC52b2x1bWUudjEuVXNhZ2VSZXNwb25zZRJNCghTbmFwc2hvdBIfLmtpbGQudm9sdW1lLnYxLlNuYXBzaG90UmVxdWVzdBogLmtpbGQudm9sdW1lLnYxLlNuYXBzaG90UmVzcG9uc2USRAoFQ2xvbmUSHC5raWxkLnZvbHVtZS52MS5DbG9uZVJlcXVlc3QaHS5raWxkLnZvbHVtZS52MS5DbG9uZVJlc3BvbnNlEkoKB1Jlc3RvcmUSHi5raWxkLnZvbHVtZS52MS5SZXN0b3JlUmVxdWVzdBofLmtpbGQudm9sdW1lLnYxLlJlc3RvcmVSZXNwb25zZRJcCg1MaXN0U25hcHNob3RzEiQua2lsZC52b2x1bWUudjEuTGlzdFNuYXBzaG90c1JlcXVlc3QaJS5raWxkLnZvbHVtZS52MS5MaXN0U25hcHNob3RzUmVzcG9uc2USXwoORGVsZXRlU25hcHNob3QSJS5raWxkLnZvbHVtZS52MS5EZWxldGVTbmFwc2hvdFJlcXVlc3QaJi5raWxkLnZvbHVtZS52MS5EZWxldGVTbmFwc2hvdFJlc3BvbnNlEk0KCFB1dEdyb3VwEh8ua2lsZC52b2x1bWUudjEuUHV0R3JvdXBSZXF1ZXN0GiAua2lsZC52b2x1bWUudjEuUHV0R3JvdXBSZXNwb25zZRJNCghHZXRHcm91cBIfLmtpbGQudm9sdW1lLnYxLkdldEdyb3VwUmVxdWVzdBogLmtpbGQudm9sdW1lLnYxLkdldEdyb3VwUmVzcG9uc2USVgoLRGVsZXRlR3JvdXASIi5raWxkLnZvbHVtZS52MS5EZWxldGVHcm91cFJlcXVlc3QaIy5raWxkLnZvbHVtZS52MS5EZWxldGVHcm91cFJlc3BvbnNlEl8KDlNldFZvbHVtZUdyb3VwEiUua2lsZC52b2x1bWUudjEuU2V0Vm9sdW1lR3JvdXBSZXF1ZXN0GiYua2lsZC52b2x1bWUudjEuU2V0Vm9sdW1lR3JvdXBSZXNwb25zZRJCCgVGaWxlcxIbLmtpbGQuZmlsZXMudjEuRmlsZXNSZXF1ZXN0Ghwua2lsZC5maWxlcy52MS5GaWxlc1Jlc3BvbnNlEk0KCFJlYWRGaWxlEh4ua2lsZC5maWxlcy52MS5SZWFkRmlsZVJlcXVlc3QaHy5raWxkLmZpbGVzLnYxLlJlYWRGaWxlUmVzcG9uc2UwARJQCglXcml0ZUZpbGUSHy5raWxkLmZpbGVzLnYxLldyaXRlRmlsZVJlcXVlc3QaIC5raWxkLmZpbGVzLnYxLldyaXRlRmlsZVJlc3BvbnNlKAESTwoIU2V0T3duZXISHy5raWxkLnZvbHVtZS52MS5TZXRPd25lclJlcXVlc3QaIC5raWxkLnZvbHVtZS52MS5TZXRPd25lclJlc3BvbnNlMAESSQoGRXhwb3J0Eh0ua2lsZC52b2x1bWUudjEuRXhwb3J0UmVxdWVzdBoeLmtpbGQudm9sdW1lLnYxLkV4cG9ydFJlc3BvbnNlMAESSQoGSW1wb3J0Eh0ua2lsZC52b2x1bWUudjEuSW1wb3J0UmVxdWVzdBoeLmtpbGQudm9sdW1lLnYxLkltcG9ydFJlc3BvbnNlKAFCN1o1Z2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC92b2x1bWUvdjE7dm9sdW1ldjFiBnByb3RvMw", [file_kild_component_v1_component, file_kild_files_v1_files]);
 
 /**
  * @generated from message kild.volume.v1.Capabilities
@@ -82,6 +82,23 @@ export type Capabilities = Message<"kild.volume.v1.Capabilities"> & {
    * @generated from field: bool set_owner = 7;
    */
   setOwner: boolean;
+
+  /**
+   * 8 is reserved for block_format (D357).
+   * Every machine with this driver reaches the same data (a network file
+   * system), so a workload may move without its data being copied. False, the
+   * safe answer: the data is on the machine it was made on, and only there.
+   *
+   * @generated from field: bool shared = 9;
+   */
+  shared: boolean;
+
+  /**
+   * Export and Import work
+   *
+   * @generated from field: bool transfer = 10;
+   */
+  transfer: boolean;
 };
 
 /**
@@ -239,6 +256,28 @@ export type Volume = Message<"kild.volume.v1.Volume"> & {
    * @generated from field: string group_id = 8;
    */
   groupId: string;
+
+  /**
+   * the highest AttachRequest.fence or DetachRequest.fence seen
+   *
+   * @generated from field: uint64 fence = 9;
+   */
+  fence: bigint;
+
+  /**
+   * Nothing may mount it: its data was moved to another machine, or is still
+   * arriving. The files are there and Export works.
+   *
+   * @generated from field: bool closed = 10;
+   */
+  closed: boolean;
+
+  /**
+   * closed because no import completed yet: half a copy. No fence opens it, only an import does
+   *
+   * @generated from field: bool arriving = 11;
+   */
+  arriving: boolean;
 };
 
 /**
@@ -473,6 +512,24 @@ export type AttachRequest = Message<"kild.volume.v1.AttachRequest"> & {
    * @generated from field: bool take_over = 3;
    */
   takeOver: boolean;
+
+  /**
+   * Which machine may write the volume is decided by the core, and every
+   * decision has a higher number (D356). The driver keeps the highest it was
+   * ever given and refuses a lower one with FailedPrecondition, so a core or a
+   * workload that slept through a move cannot write the copy it remembers.
+   * 0: a core that runs on one machine; refused once a number was given.
+   *
+   * @generated from field: uint64 fence = 4;
+   */
+  fence: bigint;
+
+  /**
+   * open a closed volume again: the core moved it back. Needs a higher fence
+   *
+   * @generated from field: bool reopen = 5;
+   */
+  reopen: boolean;
 };
 
 /**
@@ -524,6 +581,15 @@ export type DetachRequest = Message<"kild.volume.v1.DetachRequest"> & {
    * @generated from field: uint64 generation = 3;
    */
   generation: bigint;
+
+  /**
+   * Set: close the volume for good to everything below this number, whoever
+   * holds it: it moved to another machine. workload_id may then be empty. A
+   * lower number than the one held is refused.
+   *
+   * @generated from field: uint64 fence = 4;
+   */
+  fence: bigint;
 };
 
 /**
@@ -1152,6 +1218,204 @@ export const SetOwnerResponseSchema: GenMessage<SetOwnerResponse> = /*@__PURE__*
   messageDesc(file_kild_volume_v1_volume, 45);
 
 /**
+ * @generated from message kild.volume.v1.ExportRequest
+ */
+export type ExportRequest = Message<"kild.volume.v1.ExportRequest"> & {
+  /**
+   * @generated from field: string volume_id = 1;
+   */
+  volumeId: string;
+
+  /**
+   * Send the content only of files that changed at or after this time by the
+   * clock of this machine (ExportResponse.started_at_ms of an earlier export);
+   * all others are listed. 0: everything.
+   *
+   * @generated from field: int64 changed_since_ms = 2;
+   */
+  changedSinceMs: bigint;
+};
+
+/**
+ * Describes the message kild.volume.v1.ExportRequest.
+ * Use `create(ExportRequestSchema)` to create a new message.
+ */
+export const ExportRequestSchema: GenMessage<ExportRequest> = /*@__PURE__*/
+  messageDesc(file_kild_volume_v1_volume, 46);
+
+/**
+ * TreeSum describes a volume's files: two sides with the same sum hold the
+ * same names, types, sizes, times, modes, owners and link targets.
+ *
+ * @generated from message kild.volume.v1.TreeSum
+ */
+export type TreeSum = Message<"kild.volume.v1.TreeSum"> & {
+  /**
+   * sha256, hex
+   *
+   * @generated from field: string digest = 1;
+   */
+  digest: string;
+
+  /**
+   * @generated from field: uint64 files = 2;
+   */
+  files: bigint;
+
+  /**
+   * @generated from field: uint64 bytes = 3;
+   */
+  bytes: bigint;
+};
+
+/**
+ * Describes the message kild.volume.v1.TreeSum.
+ * Use `create(TreeSumSchema)` to create a new message.
+ */
+export const TreeSumSchema: GenMessage<TreeSum> = /*@__PURE__*/
+  messageDesc(file_kild_volume_v1_volume, 47);
+
+/**
+ * @generated from message kild.volume.v1.ExportResponse
+ */
+export type ExportResponse = Message<"kild.volume.v1.ExportResponse"> & {
+  /**
+   * first message only
+   *
+   * @generated from field: int64 started_at_ms = 1;
+   */
+  startedAtMs: bigint;
+
+  /**
+   * @generated from field: bytes data = 2;
+   */
+  data: Uint8Array;
+
+  /**
+   * last message only: of the volume when the export ended
+   *
+   * @generated from field: kild.volume.v1.TreeSum sum = 3;
+   */
+  sum?: TreeSum | undefined;
+};
+
+/**
+ * Describes the message kild.volume.v1.ExportResponse.
+ * Use `create(ExportResponseSchema)` to create a new message.
+ */
+export const ExportResponseSchema: GenMessage<ExportResponse> = /*@__PURE__*/
+  messageDesc(file_kild_volume_v1_volume, 48);
+
+/**
+ * @generated from message kild.volume.v1.ImportStart
+ */
+export type ImportStart = Message<"kild.volume.v1.ImportStart"> & {
+  /**
+   * @generated from field: kild.volume.v1.VolumeSpec spec = 1;
+   */
+  spec?: VolumeSpec | undefined;
+
+  /**
+   * the number the core will attach it with; above the volume's
+   *
+   * @generated from field: uint64 fence = 2;
+   */
+  fence: bigint;
+};
+
+/**
+ * Describes the message kild.volume.v1.ImportStart.
+ * Use `create(ImportStartSchema)` to create a new message.
+ */
+export const ImportStartSchema: GenMessage<ImportStart> = /*@__PURE__*/
+  messageDesc(file_kild_volume_v1_volume, 49);
+
+/**
+ * @generated from message kild.volume.v1.ImportRequest
+ */
+export type ImportRequest = Message<"kild.volume.v1.ImportRequest"> & {
+  /**
+   * @generated from oneof kild.volume.v1.ImportRequest.msg
+   */
+  msg: {
+    /**
+     * first message
+     *
+     * @generated from field: kild.volume.v1.ImportStart start = 1;
+     */
+    value: ImportStart;
+    case: "start";
+  } | {
+    /**
+     * @generated from field: bytes data = 2;
+     */
+    value: Uint8Array;
+    case: "data";
+  } | {
+    /**
+     * Last message. A stream that ends without it changes nothing about
+     * Volume.closed.
+     *
+     * @generated from field: kild.volume.v1.ImportEnd end = 3;
+     */
+    value: ImportEnd;
+    case: "end";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kild.volume.v1.ImportRequest.
+ * Use `create(ImportRequestSchema)` to create a new message.
+ */
+export const ImportRequestSchema: GenMessage<ImportRequest> = /*@__PURE__*/
+  messageDesc(file_kild_volume_v1_volume, 50);
+
+/**
+ * @generated from message kild.volume.v1.ImportEnd
+ */
+export type ImportEnd = Message<"kild.volume.v1.ImportEnd"> & {
+  /**
+   * the volume may be used now, when the sums agree
+   *
+   * @generated from field: bool complete = 1;
+   */
+  complete: boolean;
+
+  /**
+   * the source's; compared when complete
+   *
+   * @generated from field: kild.volume.v1.TreeSum sum = 2;
+   */
+  sum?: TreeSum | undefined;
+};
+
+/**
+ * Describes the message kild.volume.v1.ImportEnd.
+ * Use `create(ImportEndSchema)` to create a new message.
+ */
+export const ImportEndSchema: GenMessage<ImportEnd> = /*@__PURE__*/
+  messageDesc(file_kild_volume_v1_volume, 51);
+
+/**
+ * @generated from message kild.volume.v1.ImportResponse
+ */
+export type ImportResponse = Message<"kild.volume.v1.ImportResponse"> & {
+  /**
+   * of the volume now
+   *
+   * @generated from field: kild.volume.v1.TreeSum sum = 1;
+   */
+  sum?: TreeSum | undefined;
+};
+
+/**
+ * Describes the message kild.volume.v1.ImportResponse.
+ * Use `create(ImportResponseSchema)` to create a new message.
+ */
+export const ImportResponseSchema: GenMessage<ImportResponse> = /*@__PURE__*/
+  messageDesc(file_kild_volume_v1_volume, 52);
+
+/**
  * @generated from service kild.volume.v1.VolumeService
  */
 export const VolumeService: GenService<{
@@ -1387,6 +1651,32 @@ export const VolumeService: GenService<{
     methodKind: "server_streaming";
     input: typeof SetOwnerRequestSchema;
     output: typeof SetOwnerResponseSchema;
+  },
+  /**
+   * A volume's files as a tar stream, for a copy on another machine (D356).
+   * Runs while the volume is in use too: what changes meanwhile is picked up
+   * by a second export with changed_since_ms, once the writer has stopped.
+   * Optional (capabilities.transfer); Unimplemented otherwise.
+   *
+   * @generated from rpc kild.volume.v1.VolumeService.Export
+   */
+  export: {
+    methodKind: "server_streaming";
+    input: typeof ExportRequestSchema;
+    output: typeof ExportResponseSchema;
+  },
+  /**
+   * Makes a volume hold exactly what an Export sends. The volume is made when
+   * it is missing and stays closed (Volume.closed) until an import that says
+   * complete ended well, so nothing ever starts on half a copy. A volume that
+   * is there and open is refused: an import never writes over data in use.
+   *
+   * @generated from rpc kild.volume.v1.VolumeService.Import
+   */
+  import: {
+    methodKind: "client_streaming";
+    input: typeof ImportRequestSchema;
+    output: typeof ImportResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_kild_volume_v1_volume, 0);

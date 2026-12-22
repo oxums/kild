@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -41,6 +42,7 @@ func init() { sdk.Register(ID, New) }
 // Config is the instance config.
 type Config struct {
 	CertSeconds         float64   `json:"certSeconds"`
+	CertHours           float64   `json:"certHours"`
 	AccessLogsPerMinute float64   `json:"accessLogsPerMinute"`
 	Backlog             int       `json:"backlog"`
 	TickMillis          int       `json:"tickMillis"`
@@ -56,6 +58,8 @@ var instanceSchema = sim.WithChaos(`{
   "properties": {
     "certSeconds": {"type": "number", "default": 3, "minimum": 0, "maximum": 3600, "title": "Certificate issue time",
       "description": "Seconds after a route first appears until its certificate is ready.", "x-ui": {"group": "Simulation", "order": 1, "unit": "s"}},
+    "certHours": {"type": "number", "default": 2160, "minimum": 0.001, "maximum": 87600, "title": "Certificate lifetime",
+      "description": "How long the certificates it hands to other machines are valid.", "x-ui": {"group": "Simulation", "order": 1, "unit": "h", "advanced": true}},
     "accessLogsPerMinute": {"type": "number", "default": 120, "minimum": 0, "maximum": 60000, "title": "Requests per minute",
       "description": "Synthetic access-log entries across all routes.", "x-ui": {"group": "Simulation", "order": 2}},
     "backlog": {"type": "integer", "default": 500, "minimum": 0, "maximum": 100000, "title": "Access-log entries kept",
@@ -73,7 +77,7 @@ var instanceSchema = sim.WithChaos(`{
 
 // New is the Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {
-	r := &router{env: env, chaos: sim.NewChaotic(env), snapshot: &ingressv1.RouteSnapshot{}, firstSeen: map[string]int64{},
+	r := &router{env: env, chaos: sim.NewChaotic(env), snapshot: &ingressv1.RouteSnapshot{}, firstSeen: map[string]int64{}, issued: map[string]*ingressv1.HostCertificate{},
 		followers: map[chan *ingressv1.AccessLogEntry]map[string]bool{}, stop: make(chan struct{})}
 	if err := r.load(); err != nil {
 		return nil, err
@@ -103,7 +107,8 @@ type router struct {
 
 	mu        sync.Mutex
 	snapshot  *ingressv1.RouteSnapshot
-	firstSeen map[string]int64 // route id → ms it first appeared
+	firstSeen map[string]int64                      // route id → ms it first appeared
+	issued    map[string]*ingressv1.HostCertificate // host → what ExportCertificates made for it (certs.go)
 	backlog   []*ingressv1.AccessLogEntry
 	followers map[chan *ingressv1.AccessLogEntry]map[string]bool
 	ticking   bool
@@ -261,7 +266,7 @@ func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 		if sec := rt.GetMaintenance().GetBypassSecret(); sec != "" && !rules.ValidBypassSecret(sec) {
 			bad(p+"/maintenance/bypassSecret", "format", "the team-bypass secret must be 22-128 characters of A-Z a-z 0-9 - _")
 		}
-		if rt.GetTls().GetMode() == ingressv1.TlsMode_TLS_MODE_PROVIDED && rt.GetTls().GetCertificatePem() == "" && rt.GetTls().GetCertificateRef() == "" {
+		if rt.GetTls().GetMode() == ingressv1.TlsMode_TLS_MODE_PROVIDED && rt.GetTls().GetCertificatePem() == "" && rt.GetTls().GetCertificateRef() == "" && s.GetChallengeUpstream() == "" && len(s.GetCertificates()) == 0 {
 			bad(p+"/tls", "required", "TLS provided needs the certificate (certificatePem and privateKeyPem)")
 		}
 		for _, sp := range split.Validate(rt.GetSplit()) { // release splits (D196)
@@ -297,8 +302,14 @@ func (r *router) statuses(now time.Time) []*ingressv1.RouteStatus {
 	for _, rt := range r.snapshot.HttpRoutes {
 		st := &ingressv1.RouteStatus{RouteId: rt.Id, State: ingressv1.RouteState_ROUTE_STATE_READY, UpstreamHealthy: rt.RedirectTo != "" || hasActive(rt.Endpoints)}
 		scheme := "https://"
+		pushed := fromCore(r.snapshot, rt)
 		if rt.GetTls().GetMode() == ingressv1.TlsMode_TLS_MODE_OFF {
 			scheme = "http://"
+		} else if pushed {
+			st.CertificateReady = !slices.ContainsFunc(rt.Hosts, func(h string) bool { return !sent(r.snapshot, h) })
+			if !st.CertificateReady {
+				st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_PENDING, "waiting for its certificate from the server"
+			}
 		} else if now.UnixMilli() >= r.firstSeen[rt.Id]+certMs {
 			st.CertificateReady = true
 		} else {
@@ -308,6 +319,9 @@ func (r *router) statuses(now time.Time) []*ingressv1.RouteStatus {
 			st.PublicUrls = append(st.PublicUrls, scheme+h+rt.PathPrefix)
 			// Pretend DNS for a custom host appears along with its certificate.
 			hs := &ingressv1.HostStatus{Host: h, DnsReady: rt.DnsTarget == "" || h == rt.DnsTarget || st.CertificateReady, CertificateReady: st.CertificateReady}
+			if pushed {
+				hs.DnsReady, hs.CertificateReady = true, sent(r.snapshot, h)
+			}
 			if !hs.DnsReady {
 				hs.Message = "waiting for DNS: add a CNAME record " + h + " → " + rt.DnsTarget
 			}
@@ -361,8 +375,8 @@ func (r *router) GetCapabilities(context.Context, *connect.Request[ingressv1.Get
 		WildcardHosts: true, Websockets: true, StickySessions: true, L4Tcp: true, L4Udp: true, AccessLogs: true, RateLimits: true,
 		RuleFields: rules.Fields, RuleActions: rules.Actions, CustomPages: true, MaintenanceTeamBypass: true, Gate: true, Access: true,
 		WeightedBackends: true, SplitSticky: true, // release splits (D196): simulated requests follow the shares
-		L4TlsTerminate: true,
-		Waf:            true, // accepts checks.waf (D217); requests are simulated, so nothing is inspected
+		L4TlsTerminate: true, Failover: true, ExportCertificates: true, // D356
+		Waf: true, // accepts checks.waf (D217); requests are simulated, so nothing is inspected
 	}}), nil
 }
 
@@ -398,7 +412,11 @@ func (r *router) ApplyRoutes(_ context.Context, req *connect.Request[ingressv1.A
 	for _, rt := range s.L4Routes {
 		note(rt.Id)
 	}
+	last := r.snapshot
 	r.snapshot, r.firstSeen = proto.Clone(s).(*ingressv1.RouteSnapshot), seen
+	if s.KeepCertificates {
+		rules.KeepCertificates(r.snapshot, last)
+	}
 	if err := r.save(); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}

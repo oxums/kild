@@ -47,7 +47,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`envs`](/reference/settings/envs/) | 19 |
 | [`events`](/reference/settings/events/) | 6 |
 | [`files`](/reference/settings/files/) | 8 |
-| [`flags`](/reference/settings/flags/) | 19 |
+| [`flags`](/reference/settings/flags/) | 20 |
 | [`functions`](/reference/settings/functions/) | 51 |
 | [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |
@@ -73,6 +73,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`outbound`](/reference/settings/outbound/) | 4 |
 | [`pgupgrade`](/reference/settings/pgupgrade/) | 15 |
 | [`pitr`](/reference/settings/pitr/) | 26 |
+| [`placement`](/reference/settings/placement/) | 27 |
 | [`previews`](/reference/settings/previews/) | 11 |
 | [`probe`](/reference/settings/probe/) | 4 |
 | [`projdb`](/reference/settings/projdb/) | 4 |

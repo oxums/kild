@@ -158,6 +158,8 @@ func init() {
 				t.Errorf("lease after restart %v, want w-restart generation %d", got, l.Generation)
 			}
 		}},
+		Scenario{Name: "fence", Description: "the highest fence is kept across restarts; lower ones and none are refused; a detach with one closes the volume, and only reopen with a higher one opens it (transfer or shared drivers)", Run: volumeFence},
+		Scenario{Name: "transfer", Description: "Export and Import copy a volume in two passes; half a copy, a wrong sum or an open target never becomes a usable volume (Unimplemented without the capability)", Run: volumeTransfer},
 		Scenario{Name: "snapshots", Description: "Snapshot, Clone and Restore work when capabilities say so (all five snapshot calls are Unimplemented otherwise)", Run: snapshotsBasic},
 		Scenario{Name: "shared-quota", Description: "Size groups (D48): members share the group's max; a group with volumes can't be deleted", Run: func(t *T) {
 			c := volumeClient(t)

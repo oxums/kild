@@ -35,7 +35,7 @@ const defaultCertsDir = "/etc/containerd/certs.d"
 func (a *Agent) certsDirs(ctx context.Context) []string {
 	var out []string
 	for _, s := range a.host.List() {
-		if s.Component != "c/container" && s.Component != "c/gvisor" {
+		if s.Component != "c/container" && s.Component != "c/gvisor" && s.Component != "c/microvm" {
 			continue
 		}
 		rc, err := a.host.Config(ctx, s.ID)
@@ -56,12 +56,13 @@ func (a *Agent) certsDirs(ctx context.Context) []string {
 }
 
 // leaveServer takes back what the server of a node set up here, once this machine
-// is no node of it any more: the login of its registry and the network between
-// its nodes. An agent that never was a node does nothing here, as the network
+// is no node of it any more: the login of its registry, its router with the certificates, and
+// the network between its nodes. An agent that never was a node does nothing here, as the network
 // component of a server's own machine belongs to that server. It reports false
 // while that component is still starting: then it is to be called again.
 func (a *Agent) leaveServer(ctx context.Context) (done bool) {
 	done = true
+	a.dropRouters(ctx)
 	for _, dir := range a.certsDirs(ctx) {
 		if err := writeRegistry(dir, "", "", ""); err != nil {
 			a.log.Warn("the login of the old server's registry stays", "err", err)

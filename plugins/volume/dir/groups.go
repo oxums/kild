@@ -294,6 +294,9 @@ func (d *driver) SetVolumeGroup(_ context.Context, req *connect.Request[volumev1
 	if err != nil {
 		return nil, err
 	}
+	if err := m.ClosedErr(); err != nil {
+		return nil, err
+	}
 	gid := req.Msg.GroupId
 	if gid == m.Group {
 		return connect.NewResponse(&volumev1.SetVolumeGroupResponse{Volume: volumeProto(root, m)}), nil

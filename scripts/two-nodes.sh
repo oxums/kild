@@ -10,6 +10,9 @@
 #   just two-nodes            everything
 #   just two-nodes --mesh     and the network between the two (D353): WireGuard, the router's way to a sandbox on
 #                             the node, an image from the server's own registry, and that all of it goes again
+#   just two-nodes --placement  services on both (D356), instead of the sandbox: a service with a replica on each, a
+#                             volume that moves with its data, the node's own router while the server is stopped, and
+#                             the node powered off under load, which may cost only the requests it was answering
 #   just two-nodes --keep     leave the machines running afterwards, to look around
 #   just two-nodes --clean    only remove what an earlier run left
 #
@@ -19,6 +22,7 @@
 #   KILD_TWO_NODES_BINARY       a Linux kild binary to test instead of building one
 #   KILD_TWO_NODES_TIME_FACTOR  give every step this many times longer (default 1; for a slow machine)
 #   KILD_TWO_NODES_IMAGE        the sandbox's image (default docker.io/library/alpine:3.20)
+#   KILD_TWO_NODES_WEB_IMAGE    the service's image for --placement (default docker.io/library/nginx:1.27-alpine)
 #   KILD_TWO_NODES_LOG_LINES    how many lines of each log to show after a failure (default 200)
 #
 # Exit status: 0 all steps passed, 1 one failed, 2 it could not start.
@@ -30,6 +34,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BINARY=${KILD_TWO_NODES_BINARY:-}
 FACTOR=${KILD_TWO_NODES_TIME_FACTOR:-1}
 BOX_IMAGE=${KILD_TWO_NODES_IMAGE:-docker.io/library/alpine:3.20}
+WEB_IMAGE=${KILD_TWO_NODES_WEB_IMAGE:-docker.io/library/nginx:1.27-alpine}
 LOG_LINES=${KILD_TWO_NODES_LOG_LINES:-200}
 HEARTBEAT=30 # seconds; what cluster.heartbeat.timeout is set to, and its default
 NAME=kild-two-nodes
@@ -42,17 +47,18 @@ die() {
 	exit 2
 }
 
-keep=0 clean=0 mesh=0
+keep=0 clean=0 mesh=0 placement=0
 for arg in "$@"; do
 	case $arg in
 	--mesh) mesh=1 ;;
+	--placement) placement=1 ;;
 	--keep) keep=1 ;;
 	--clean) clean=1 ;;
 	-h | --help)
-		sed -n '5,27s/^# \{0,1\}//p' "$0"
+		sed -n '5,31s/^# \{0,1\}//p' "$0"
 		exit 0
 		;;
-	*) die "there is no option '$arg'. Options: --mesh, --keep, --clean, --help" ;;
+	*) die "there is no option '$arg'. Options: --mesh, --placement, --keep, --clean, --help" ;;
 	esac
 done
 case $FACTOR in
@@ -142,12 +148,14 @@ dump() {
 		echo "-- $m: failed units, sandboxes, agent"
 		docker exec "$m" sh -c 'systemctl --no-pager --failed; ctr -n kild-gvisor tasks ls; timeout 10 kild agent status' </dev/null ||
 			{ echo "-- $m: the end of its console" && docker logs --tail 50 "$m"; }
-		[ "$mesh" = 0 ] || docker exec "$m" sh -c 'echo "-- network between nodes"; wg show; ip -br addr; ip route; nft list ruleset; ls /etc/containerd/certs.d' </dev/null
+		[ "$mesh$placement" = 00 ] || docker exec "$m" sh -c 'echo "-- network between nodes"; wg show; ip -br addr; ip route; nft list ruleset; ls /etc/containerd/certs.d' </dev/null
 		for unit in kild kild-agent containerd; do
 			echo "-- $m: journal of $unit"
 			docker exec "$m" journalctl -u "$unit" -n "$LOG_LINES" --no-pager -o short-iso-precise </dev/null
 		done
 	done
+	[ "$placement" = 0 ] || a sh -c 'cat /run/two-nodes/load.* 2>/dev/null | sort | uniq -c | sort -rn | head -n 20'
+	[ -z "${ENVIRONMENT:-}" ] || api GET "/v1/environments/$ENVIRONMENT/placement"
 }
 # fail WHAT [DETAIL...]
 fail() {
@@ -308,6 +316,121 @@ SH
 
 step 180 "node-b is ready"
 wait_until "node-b is not ready" node_is ready
+
+# ---- services on both (D356) ----
+
+if [ "$placement" = 1 ]; then
+	LOST=15    # seconds; placement.lost_after, 5 minutes by default
+	WORKERS=10 # each sends its next request when the last one is answered, so no more than this many are ever in flight
+	path_is() {
+		seen=$(kild_a nodes mesh --json 2>/dev/null | pick '.paths[0].state' 2>/dev/null)
+		[ "$seen" = "$1" ]
+	}
+	wait_until "A and B have no direct path" path_is direct
+	# The setup wizard adds the router; this script has not been through it.
+	must_api "add the router" POST /v1/setup/components '{"components":["n/caddy"]}'
+	[ "$(printf '%s' "$answer" | pick '[.[] | select(.status == "failed")] | length')" = 0 ] || fail "the router did not start on A" "$answer"
+	must_api "set placement.lost_after" PUT /v1/config/instance/placement.lost_after "{\"value\":$((LOST * 1000))}"
+
+	# deploy NAME IMAGE CONFIG: stages a service, its id in $ID.
+	deploy() {
+		must_api "add the service $1" POST "/v1/environments/$ENVIRONMENT/changeset/changes" "{\"op\":\"create\",\"input\":{\"name\":\"$1\",\"kind\":\"service\",\"source\":{\"image\":\"$2\"},\"config\":$3}}"
+		ID=$(printf '%s' "$answer" | pick "[.changes[] | select(.op == \"create\")] | last | .resourceId") || fail "the new service $1 has no id" "$answer"
+	}
+	apply() { must_api "deploy the services" POST "/v1/environments/$ENVIRONMENT/changeset/apply" '{"deploy":true,"message":"two-nodes"}'; }
+	# runs_on SERVICE NODES...: the names of the nodes its running replicas are on, sorted.
+	runs_on() {
+		service=$1
+		shift
+		seen=$(api GET "/v1/environments/$ENVIRONMENT/placement" 2>/dev/null |
+			pick "[.services[] | select(.resourceId == \"$service\") | .replicas[] | select(.state == \"placed\") | .nodeName] | sort | join(\" \")" 2>/dev/null)
+		[ "$seen" = "$*" ] || return 1
+		seen=$(api GET "/v1/environments/$ENVIRONMENT/view" 2>/dev/null | pick ".resources[] | select(.id == \"$service\") | .status.state" 2>/dev/null)
+		[ "$seen" = active ]
+	}
+	proof_on() { # proof_on MACHINE: the file the service wrote into its volume, on that machine's disk
+		timeout "$(left)" docker exec "$1" sh -c 'find /var/lib/kild-agent/volumes -name two-nodes-proof -exec cat {} + 2>/dev/null' </dev/null
+	}
+
+	step 300 "Two replicas of a service, one on each machine"
+	must_api "make a project" POST /v1/projects '{"name":"two-nodes"}'
+	ENVIRONMENT=$(printf '%s' "$answer" | pick .environment.id) || fail "the new project has no environment" "$answer"
+	deploy web "$WEB_IMAGE" '{"replicas":2,"healthcheckPath":"/","domains":[{"host":"web.localhost","port":80}]}'
+	WEB=$ID
+	apply
+	wait_until "the service does not run on both machines" runs_on "$WEB" node-b server
+	answers() { # answers URL: 200, twenty times in a row, so from both replicas. https goes to B.
+		seen=$(a curl -s -k -o /dev/null -w '%{http_code} ' --max-time 5 --resolve "web.localhost:443:$B_IP" "$1?[1-20]")
+		[ -n "$seen" ] && [ -z "$(printf '%s' "$seen" | sed 's/200 //g')" ]
+	}
+	wait_until "the service does not answer on A" answers http://web.localhost/
+
+	step 240 "A volume moves from node-b to the server with its data"
+	# Its proof is written once, by the first start on an empty volume, and says which start that was.
+	must_api "add a volume" POST "/v1/environments/$ENVIRONMENT/changeset/changes" '{"op":"create","input":{"name":"store","kind":"volume"}}'
+	VOLUME=$(printf '%s' "$answer" | pick '[.changes[] | select(.op == "create")] | last | .resourceId') || fail "the new volume has no id" "$answer"
+	deploy store-app "$BOX_IMAGE" '{"placement":{"nodes":["node-b"]},"startCommand":"[ -s /data/two-nodes-proof ] || cat /proc/sys/kernel/random/uuid >/data/two-nodes-proof; sleep infinity"}'
+	APP=$ID
+	must_api "attach the volume" POST "/v1/environments/$ENVIRONMENT/changeset/changes" "{\"op\":\"update\",\"resourceId\":\"$APP\",\"patch\":{\"volumes\":[{\"volume\":\"$VOLUME\",\"mountPath\":\"/data\"}]}}"
+	apply
+	wait_until "the service with the volume does not run on node-b" runs_on "$APP" node-b
+	PROOF=
+	wrote() { PROOF=$(proof_on "$B") && [ -n "$PROOF" ]; }
+	wait_until "the service wrote nothing into its volume on B" wrote
+	must_api "let the service run anywhere" POST "/v1/environments/$ENVIRONMENT/changeset/changes" "{\"op\":\"update\",\"resourceId\":\"$APP\",\"patch\":{\"config\":{\"placement\":null}}}"
+	apply
+	wait_until "the service with the volume left node-b by itself" runs_on "$APP" node-b
+	must_api "move the volume" POST "/v1/environments/$ENVIRONMENT/volumes/$VOLUME/move?confirm=true" '{"to":"server"}'
+	wait_until "the service with the volume does not run on the server" runs_on "$APP" server
+	now=$(proof_on "$A")
+	[ "$now" = "$PROOF" ] || fail "the volume on the server does not hold what it held on node-b" "On node-b: $PROOF. On the server: ${now:-nothing}."
+
+	step 180 "node-b's own router serves while the server is stopped"
+	quietly kild_a nodes set node-b --public --address "$B_IP" || fail "kild nodes set failed (see above)"
+	wait_until "node-b's router does not serve the service" answers https://web.localhost/
+	quietly a systemctl stop kild || fail "the server does not stop (see above)"
+	answers https://web.localhost/ || fail "node-b stopped serving when the server did" "It answered: $seen"
+	quietly a systemctl start kild || fail "the server does not start again (see above)"
+	wait_until "node-b did not come back after the server's stop" node_is ready
+	wait_until "the service does not run on both machines after the server's stop" runs_on "$WEB" node-b server
+	wait_until "the service does not answer on A after the server's stop" answers http://web.localhost/
+
+	step $((HEARTBEAT + LOST + 120)) "node-b is powered off under load: only what it was answering may fail"
+	a_sh "$WORKERS" 20 <<'SH' || fail "could not start the load"
+cd /run/two-nodes && rm -f load.*
+end=$(($(date +%s) + $2)) w=0
+while [ "$w" -lt "$1" ]; do
+	w=$((w + 1))
+	(while [ "$(date +%s)" -lt "$end" ]; do curl -s -o /dev/null -w '%{http_code}\n' --max-time 15 http://web.localhost/; done >"load.$w" 2>/dev/null) </dev/null >/dev/null 2>&1 &
+done
+SH
+	sleep 5
+	docker kill "$B" >/dev/null || fail "could not power B off (see above)"
+	load_done() { seen=$(a sh -c 'pgrep -c curl') || [ "$seen" = 0 ]; }
+	sleep 16
+	wait_until "the load does not end" load_done
+	total=$(a sh -c 'cat /run/two-nodes/load.* | wc -l')
+	failed=$(a sh -c 'cat /run/two-nodes/load.* | grep -cvx 200')
+	echo "$total requests, $failed failed, at most $WORKERS in flight"
+	[ "$total" -ge 200 ] || fail "the load was only $total requests, which proves nothing"
+	[ "$failed" -le "$WORKERS" ] || fail "$failed of $total requests failed when node-b was powered off, and at most $WORKERS were in flight"
+	wait_until "node-b's replica was not started on the server" runs_on "$WEB" server server
+	answers http://web.localhost/ || fail "the service does not answer with both replicas on the server" "It answered: $seen"
+
+	step 240 "node-b is powered on again: it is ready, and none of its old copies runs"
+	docker start "$B" >/dev/null || fail "could not power B on (see above)"
+	wait_until "node-b is not ready again" node_is ready
+	old_copies() {
+		seen=$(b sh -c 'for ns in $(ctr namespaces ls -q); do ctr -n "$ns" tasks ls | grep RUNNING; done' 2>&1)
+		[ -z "$seen" ]
+	}
+	wait_until "an old copy runs on node-b" old_copies
+	runs_on "$WEB" server server || fail "the service moved again when node-b came back" "$seen"
+
+	echo
+	echo "two-nodes: all $N steps passed in $(($(date +%s) - BEGAN)) s"
+	exit 0
+fi
 
 step 180 "A sandbox on node-b runs there and not on A"
 must_api "make a project" POST /v1/projects '{"name":"two-nodes"}'

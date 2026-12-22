@@ -40,6 +40,7 @@ import (
 	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
 	"github.com/lu2000luk/kild/plugins/egress/direct"
 	"github.com/lu2000luk/kild/plugins/hostreq"
+	"github.com/lu2000luk/kild/plugins/internal/state"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 	"github.com/lu2000luk/kild/sdk/go/require"
 )
@@ -420,7 +421,7 @@ func (n *network) save() error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return fmt.Errorf("save network state: %w (is the disk full or read-only?)", err)
 	}
-	return os.Rename(tmp, path)
+	return state.Rename(tmp, path)
 }
 
 func (n *network) sortedNets() []*netState {

@@ -45,6 +45,8 @@ import { BytesSlider, RateSlider, Unit, UnitText, type Common } from "./widgets/
 import { Truncated } from "@/ui/tooltip";
 import { ReleaseField } from "@/release/ReleaseField";
 import { AnalyticsField } from "@/analytics/AnalyticsField";
+import { PlacementField, ReplicasFromRegions } from "@/nodes/Placement";
+import { regionSum } from "@/nodes/placement-logic";
 
 type Value = Record<string, unknown>;
 export interface TestResult {
@@ -104,6 +106,9 @@ export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErro
   list.sort((a, b) => (a.name === "" ? -1 : b.name === "" ? 1 : (a.meta?.order ?? Number.MAX_SAFE_INTEGER) - (b.meta?.order ?? Number.MAX_SAFE_INTEGER)));
   const errors = validateAll(schema, v);
   const seen = shallowDefaults(schema, v);
+  // Regions count the replicas themselves (D356): the replicas field and the section's summary then show their sum.
+  const placed = regionSum(v.placement);
+  if (placed !== undefined) seen.replicas = placed;
   const [touched, setTouched] = useState<Set<string>>(() => new Set());
 
   const set = (key: string, next: unknown) => onChange({ ...v, [key]: next });
@@ -115,6 +120,18 @@ export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErro
     specs.map((f) => {
       const el = (
         <FieldAnchor key={f.key} focused={focus === f.key}>
+          {f.widget === "placement" ? (
+            <PlacementField
+              schema={f.schema}
+              value={v[f.key]}
+              replicas={Number(seen.replicas) || 1}
+              max={schema.properties?.replicas?.maximum ?? 10}
+              readOnly={readOnly}
+              onChange={(x, replicas) => onChange({ ...v, [f.key]: x, ...(replicas !== undefined && { replicas }) })}
+            />
+          ) : f.key === "replicas" && placed !== undefined ? (
+            <ReplicasFromRegions schema={f.schema} placement={v.placement} />
+          ) : (
           <SchemaField
             spec={f}
             value={v[f.key]}
@@ -125,6 +142,7 @@ export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErro
             showErrors={showErrors}
             context={context}
           />
+          )}
         </FieldAnchor>
       );
       return f.schema["x-ui"]?.showIf ? (
@@ -190,7 +208,7 @@ function FieldAnchor({ focused, children }: { focused: boolean; children: ReactN
     return () => cancelAnimationFrame(raf);
   }, [focused]);
   return (
-    <div ref={ref} className="rounded-md">
+    <div ref={ref} className="rounded-md empty:hidden">
       {children}
     </div>
   );

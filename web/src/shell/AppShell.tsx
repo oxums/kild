@@ -1,6 +1,7 @@
 import { Outlet } from "@tanstack/react-router";
 import { AssistantHost } from "@/assistant/AssistantHost";
 import { BackupsHost } from "@/backups/BackupsHost";
+import { PlacementHost } from "@/nodes/PlacementHost";
 import { UpgradeHost } from "@/data/UpgradeHost";
 import { EnvsHost } from "@/envs/EnvsHost";
 import { FilesHost } from "@/files/FilesHost";
@@ -26,6 +27,7 @@ export function AppShell() {
       {/* Create GitHub App and Update URLs: the addresses GitHub is given (src/sources/AppUrls.tsx, D141). */}
       <GitHubUrlsHost />
       <BackupsHost />
+      <PlacementHost />
       {/* The guided Postgres upgrade of a database (src/data/Upgrade*.tsx, D364). */}
       <UpgradeHost />
       {/* Duplicate, sync, protection, change requests and PR environments (src/envs, src/previews). */}

@@ -51,7 +51,7 @@ func (s *Server) initDNS() {
 		n = s.p2.notify
 	}
 	s.dns = dns.New(&dns.Service{Store: s.st, Config: s.cfg, Components: dnsComps{s}, Notify: n, Resolver: net.DefaultResolver, Log: s.log,
-		Resync: s.deploy.ResyncRoutes})
+		Resync: s.deploy.ResyncRoutes, Machines: s.routers.Machines})
 	deploy.DNSRoutes = s.dns.Decorate
 }
 

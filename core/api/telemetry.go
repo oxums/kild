@@ -93,7 +93,7 @@ func (s *Server) initTelemetry() {
 	s.logs.history = s.logHistory
 	if s.host != nil {
 		s.obs.coll = &telemetry.Collector{Host: &collectorHost{HostComponents: &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes}, cfg: s.cfg, nodes: s.nodeSnapshots}, Config: s.cfg, Log: s.log.With("area", "telemetry"),
-			Labels: s.workloadLabels, OnLog: s.collectedLine, OnStats: s.collectedStats, Since: s.collectedSince, Deployment: s.deploymentLabels,
+			Labels: s.workloadLabels, OnLog: s.collectedLine, OnStats: s.collectedStats, Since: s.collectedSince, Deployment: s.deploymentLabels, Serves: s.routerServes,
 			Networks: s.index.envIDs, OnTraffic: s.collectedTraffic}
 	}
 }

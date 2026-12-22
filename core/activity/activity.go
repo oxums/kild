@@ -30,12 +30,13 @@ const (
 	DeployRemoved   = "deploy.removed"   // the resource was deleted and its deployment stopped
 	DeployPaused    = "deploy.paused"    // someone paused it (D128), or a new deploy of a paused service stayed paused
 	DeployResumed   = "deploy.resumed"   // a paused deployment serves again
+	DeployMoved     = "deploy.moved"     // replicas or a volume went to another machine, or wait for one (D356)
 	CronRan         = "cron.ran"         // a scheduled run finished
 )
 
 // Entry is one line of the feed.
 type Entry struct {
-	Kind          string `json:"kind" doc:"What happened: changes.applied, deploy.started, deploy.succeeded, deploy.failed, deploy.crashed, deploy.cancelled, deploy.restarted, deploy.removed, deploy.paused, deploy.resumed, cron.ran."`
+	Kind          string `json:"kind" doc:"What happened: changes.applied, deploy.started, deploy.succeeded, deploy.failed, deploy.crashed, deploy.cancelled, deploy.restarted, deploy.removed, deploy.paused, deploy.resumed, deploy.moved, cron.ran."`
 	Text          string `json:"text" doc:"One readable sentence, e.g. \"Deployed web-app (revision 4)\"."`
 	ActorID       string `json:"actorId,omitempty" doc:"Who caused it: a user id, or \"system\"."`
 	EnvironmentID string `json:"environmentId,omitempty"`

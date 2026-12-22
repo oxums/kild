@@ -186,6 +186,33 @@ func (c *client) Detach(ctx context.Context, req *connect.Request[networkv1.Deta
 	return res, err
 }
 
+// SetServices also names the server's own endpoints on the other machines, whose
+// workloads come through the tunnel for them (net/bridge: services.go). They are
+// set again after a restart of the server, which is what answers there.
+func (c *client) SetServices(ctx context.Context, req *connect.Request[networkv1.SetServicesRequest]) (*connect.Response[networkv1.SetServicesResponse], error) {
+	res, err := c.NetworkServiceClient.SetServices(ctx, req)
+	if err != nil || c.node != "" {
+		return res, err
+	}
+	var own []work
+	for _, x := range req.Msg.Services {
+		own = append(own, work{Aliases: slices.Sorted(slices.Values(x.Aliases)), V4: addr(res.Msg.GatewayIpv4)})
+	}
+	c.s.mu.Lock()
+	changed := !slices.EqualFunc(c.s.own[req.Msg.NetworkId], own, work.equal)
+	if changed {
+		if c.s.own == nil {
+			c.s.own = map[string][]work{}
+		}
+		c.s.own[req.Msg.NetworkId] = own
+	}
+	c.s.mu.Unlock()
+	if changed {
+		c.s.Kick()
+	}
+	return res, nil
+}
+
 func (c *client) DeleteNetwork(ctx context.Context, req *connect.Request[networkv1.DeleteNetworkRequest]) (*connect.Response[networkv1.DeleteNetworkResponse], error) {
 	res, err := c.NetworkServiceClient.DeleteNetwork(ctx, req)
 	if err == nil {

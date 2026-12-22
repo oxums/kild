@@ -306,9 +306,11 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild nodes mesh test`](/reference/cli/kild-nodes-mesh-test/) | Try every address of two machines now, and measure |
 | [`kild nodes remove`](/reference/cli/kild-nodes-remove/) | Remove a node and delete what is on it |
 | [`kild nodes rename`](/reference/cli/kild-nodes-rename/) | Rename a node |
+| [`kild nodes set`](/reference/cli/kild-nodes-set/) | Change a node's region, or whether it serves public traffic |
 | [`kild nodes show`](/reference/cli/kild-nodes-show/) | A node's state, checks and what runs there |
 | [`kild nodes uncordon`](/reference/cli/kild-nodes-uncordon/) | Allow new work on a node again |
 | [`kild nodes update`](/reference/cli/kild-nodes-update/) | Update a node to the server's version |
+| [`kild nodes where`](/reference/cli/kild-nodes-where/) | Which node each replica and volume of the linked environment is on, and why |
 | [`kild notifications`](/reference/cli/kild-notifications/) | Your inbox, notification channels (email, Slack, Discord, webhooks) and custom notifications |
 | [`kild notifications channels`](/reference/cli/kild-notifications-channels/) | Your personal channels, or a project's with --project |
 | [`kild notifications channels add`](/reference/cli/kild-notifications-channels-add/) | Add a channel (webhook channels print their signing secret once) |
@@ -507,8 +509,10 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild url`](/reference/cli/kild-url/) | Print the instance's dashboard address (--open opens it) |
 | [`kild variables`](/reference/cli/kild-variables/) | List a service's variables |
 | [`kild version`](/reference/cli/kild-version/) | Print the version |
-| [`kild volumes`](/reference/cli/kild-volumes/) | Volume tools: fix permissions (snapshots: kild snapshots) |
+| [`kild volumes`](/reference/cli/kild-volumes/) | Volume tools: move to another node, fix permissions (snapshots: kild snapshots) |
+| [`kild volumes delete-copy`](/reference/cli/kild-volumes-delete-copy/) | Delete the copy of a volume that a move left on a node (asks first) |
 | [`kild volumes fix-permissions`](/reference/cli/kild-volumes-fix-permissions/) | Give every file of a volume to the user its service runs as (asks first) |
+| [`kild volumes move`](/reference/cli/kild-volumes-move/) | Move a volume and its service to another node (asks first) |
 | [`kild waf`](/reference/cli/kild-waf/) | A service's web application firewall (OWASP Core Rule Set at the router) |
 | [`kild waf exclude`](/reference/cli/kild-waf-exclude/) | Stage an exclusion for a false positive (applies with your other changes) |
 | [`kild waf rules`](/reference/cli/kild-waf-rules/) | The bundled rules an exclusion can name (search by id, words or category) |

@@ -142,7 +142,7 @@ func (s *Server) fillEgressInstance(ctx context.Context, iv *EgressInstanceView,
 		return
 	}
 	for _, p := range st.Msg.Paths {
-		if p.ProjectId == projectID {
+		if p.ProjectId == projectID && (iv.Ready == nil || *iv.Ready) { // one per node it runs on: what is wrong with one of them shows
 			ready := p.Ready
 			iv.Ready, iv.PublicAddr, iv.Message = &ready, p.PublicAddress, p.Message
 		}

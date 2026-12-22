@@ -11,7 +11,9 @@ Stop being a node: remove what the other Kild ran here, and its certificate (roo
 
 Lists the sandboxes the other Kild left on this machine, deletes them after you
 confirm, and deletes this machine's certificate, so it never connects again.
-Files of dev boxes and saved snapshots stay in the agent's directory.
+If this machine served public traffic, its router stops and the websites'
+certificates and keys are deleted here, with --keep too. Files of dev boxes and
+saved snapshots stay in the agent's directory.
 
 While the server still knows this node, remove it there instead (kild nodes
 remove &lt;name>): that deletes everything here in an orderly way.

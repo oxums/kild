@@ -34,13 +34,16 @@ func TestBlockVolume(t *testing.T) {
 	file := func(p string) error { return os.WriteFile(p, []byte("ext4"), 0o600) }
 	mine := dir.Meta{Generation: 3, Lease: &dir.LeaseMeta{WorkloadID: "w", Generation: 3}}
 	other := dir.Meta{Generation: 3, Lease: &dir.LeaseMeta{WorkloadID: "x", Generation: 3}}
+	closed := mine
+	closed.Closed = true
 	put(second, "mine", mine, file)
 	put(first, "others", other, file)
+	put(first, "closed", closed, file)
 	put(first, "directory", mine, func(p string) error { return os.Mkdir(p, 0o700) })
 	put(first, "files", mine, nil)
 
 	for id, want := range map[string]string{
-		"others": "is leased to workload x", "directory": "is not a plain file",
+		"others": "is leased to workload x", "closed": "", "directory": "is not a plain file",
 		"files": "bindings.volumeDriver", "missing": "Add v/image in Settings", "../mine": "is not a volume id",
 	} {
 		if root, err := blockVolume(c, spec, &containerv1.Mount{VolumeId: id, LeaseGeneration: 3}); err == nil || !strings.Contains(err.Error(), want) {

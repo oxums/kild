@@ -14,7 +14,7 @@ func init() {
 	v := &cobra.Command{
 		Use:     "volumes",
 		Aliases: []string{"volume", "vol"},
-		Short:   "Volume tools: fix permissions (snapshots: kild snapshots)",
+		Short:   "Volume tools: move to another node, fix permissions (snapshots: kild snapshots)",
 	}
 	var owner string
 	fix := &cobra.Command{
@@ -79,6 +79,6 @@ a numeric runAsUser, or the user its workload runs as. Restart the service after
 		},
 	}
 	fix.Flags().StringVar(&owner, "owner", "", "uid or uid:gid (default: the user the service runs as)")
-	v.AddCommand(fix)
+	v.AddCommand(fix, volumeMoveCommand(), volumeDeleteCopyCommand())
 	root.AddCommand(cli(clientFlags(v)))
 }

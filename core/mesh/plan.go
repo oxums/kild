@@ -2,6 +2,7 @@ package mesh
 
 import (
 	"cmp"
+	"maps"
 	"net/netip"
 	"slices"
 	"time"
@@ -17,7 +18,8 @@ import (
 //
 // A machine is told only what it needs: the server's reaches every range, since
 // its router does; a node gets the ranges of the environments it runs itself,
-// for as long as it runs them.
+// for as long as it runs them, and with a router of its own (D356) those of the
+// environments that router serves.
 // A range two machines hold goes to the first of them and nowhere else, so
 // whatever went wrong before, traffic never has two places to go to.
 
@@ -81,13 +83,15 @@ func (p pair) String() string { return p.a + "~" + p.b }
 
 // world is everything the planner looks at.
 type world struct {
+	own    map[string][]work // network → names of the server itself on its gateway there (KV and queue endpoints)
 	set    settings
 	nodes  netip.Prefix // the machines' own addresses
 	hosts  []*host      // the server's first
 	shares []*share     // in the order their ranges were given
 	relay  func(pair) bool
-	idle   func(*share) bool // nothing of the environment runs there, so that machine has no part in it
-	serves uint32            // the port of the image registry on the server's address; 0: none
+	idle   func(*share) bool   // nothing of the environment runs there, so that machine has no part in it
+	routed map[string][]string // node → the networks its own router serves; without the server
+	serves uint32              // the port of the image registry on the server's address; 0: none
 }
 
 // host is a machine as the others have to know it.
@@ -178,11 +182,15 @@ func (w *world) plan(id string) *networkv1.SetMeshRequest {
 		}
 	}
 	mine := w.here(id)
+	wanted := maps.Clone(mine)
+	for _, n := range w.routed[id] {
+		wanted[n] = true
+	}
 	has := claims(w.shares)
 	remote := map[string][]string{} // by network
 	for _, x := range w.shares {
 		h := at[x.Node]
-		if h == nil || h == me || peers[h.id] == nil || w.idle(x) || me != server && (!x.spans() || !mine[x.Network]) {
+		if h == nil || h == me || peers[h.id] == nil || w.idle(x) || me != server && (!x.spans() || !wanted[x.Network]) {
 			continue
 		}
 		for _, p := range x.ranges() {
@@ -201,6 +209,20 @@ func (w *world) plan(id string) *networkv1.SetMeshRequest {
 		if p := peers[h.id]; p != nil {
 			slices.Sort(p.Allowed)
 			r.Peers = append(r.Peers, p)
+		}
+		if h == me || h == server || !h.addr.IsValid() || h.key == "" {
+			continue
+		}
+		rt := &networkv1.MeshRouter{Address: h.addr.String()}
+		for _, n := range w.routed[h.id] {
+			if mine[n] || me == server && len(remote[n]) > 0 {
+				remote[n] = remote[n][:len(remote[n]):len(remote[n])] // listed, even with no range elsewhere
+				rt.Networks = append(rt.Networks, n)
+			}
+		}
+		if len(rt.Networks) > 0 {
+			slices.Sort(rt.Networks)
+			r.Routers = append(r.Routers, rt)
 		}
 	}
 	for n, list := range remote {
@@ -232,7 +254,11 @@ func (w *world) names(id string, ttl time.Duration) *networkv1.SetRemoteNamesReq
 			}
 			return ""
 		}
-		for _, k := range x.Work {
+		all := slices.Collect(maps.Values(x.Work))
+		if x.Node == nodes.ServerID {
+			all = append(all, w.own[x.Network]...)
+		}
+		for _, k := range all {
 			n := &networkv1.RemoteWorkload{NetworkId: x.Network, NodeId: x.Node, Aliases: k.Aliases, Ipv4: routed(k.V4), Ipv6: routed(k.V6)}
 			if len(n.Aliases) > 0 && (n.Ipv4 != "" || n.Ipv6 != "") {
 				r.Workloads = append(r.Workloads, n)
@@ -253,7 +279,7 @@ func sameWay(a, b *networkv1.SetMeshRequest) bool {
 		return false
 	}
 	bare := func(r *networkv1.SetMeshRequest) *networkv1.SetMeshRequest {
-		out := &networkv1.SetMeshRequest{Networks: r.Networks}
+		out := &networkv1.SetMeshRequest{Networks: r.Networks, Routers: r.Routers}
 		for _, p := range r.Peers {
 			out.Peers = append(out.Peers, &networkv1.MeshPeer{NodeId: p.NodeId, Allowed: p.Allowed})
 		}

@@ -435,6 +435,70 @@ func init() {
 				t.Errorf("status %v, want one naming conf-sni.localhost", st)
 			}
 		}},
+		Scenario{Name: "failover", Description: "a router that declares failover (D356) applies a route whose endpoints are on two machines with it, sticky and split ones too", Run: func(t *T) {
+			caps, err := ingressClient(t).GetCapabilities(t.Context(), connect.NewRequest(&ingressv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			if !caps.Msg.Capabilities.GetFailover() {
+				t.Skipf("the router does not fail over between machines")
+			}
+			var routes []*ingressv1.HttpRoute
+			for _, name := range []string{"failover", "failover-sticky", "failover-weighted"} {
+				rt := ingressRoute(name)
+				rt.Sticky = name == "failover-sticky"
+				rt.Failover = &ingressv1.Failover{DialTimeoutMs: 1000, UnackedTimeoutMs: 5000, DownMs: 10_000, TryMs: 10_000}
+				rt.Endpoints = append(rt.Endpoints, &ingressv1.Endpoint{Address: "10.0.4.7:8080", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, Weight: 1, DeploymentId: "conf-dep", Replica: "1"})
+				if name == "failover-weighted" {
+					rt.Endpoints[1].Weight = 3
+				}
+				routes = append(routes, rt)
+			}
+			res := ingressApply(t, routes...)
+			for _, rt := range routes {
+				if st := ingressStatus(res.Statuses, rt.Id); st == nil || st.State == ingressv1.RouteState_ROUTE_STATE_ERROR || !st.UpstreamHealthy {
+					t.Errorf("route %s with failover: %v", rt.Id, st)
+				}
+			}
+		}},
+		Scenario{Name: "export-certificates", Description: "a router that declares export_certificates (D356) hands out the certificate of a host it serves, once, with its key, and says nothing of a host that is not in its table; another router's table with that certificate makes the host ready", Run: func(t *T) {
+			c := ingressClient(t)
+			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&ingressv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			if !caps.Msg.Capabilities.GetExportCertificates() {
+				t.Skipf("the router does not export certificates")
+			}
+			rt := ingressRoute("export")
+			rt.Hosts[0] = "export-" + strings.ToLower(randID()) + ".localhost" // no CA outside is asked
+			ingressApply(t, rt)
+			ask := func(hosts ...string) []*ingressv1.HostCertificate {
+				res, err := c.ExportCertificates(t.Context(), connect.NewRequest(&ingressv1.ExportCertificatesRequest{Hosts: hosts}))
+				t.Must(err, "ExportCertificates")
+				return res.Msg.Certificates
+			}
+			var got []*ingressv1.HostCertificate
+			for end := time.Now().Add(30 * time.Second); len(got) == 0 && time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+				got = ask(rt.Hosts[0], rt.Hosts[0], "elsewhere.conformance.example.com")
+			}
+			if len(got) != 1 {
+				t.Fatalf("%d certificates for one host, want 1", len(got))
+			}
+			pair, err := tls.X509KeyPair([]byte(got[0].CertificatePem), []byte(got[0].PrivateKeyPem))
+			if err != nil || pair.Leaf.VerifyHostname(rt.Hosts[0]) != nil || got[0].NotAfterMs != pair.Leaf.NotAfter.UnixMilli() || !slices.Contains(got[0].Hosts, rt.Hosts[0]) {
+				t.Errorf("the exported chain and key are not a certificate for %s (hosts %v, key pair: %v)", rt.Hosts[0], got[0].Hosts, err)
+			}
+			if n := len(ask("elsewhere.conformance.example.com")); n != 0 {
+				t.Errorf("%d certificates for a host that is not in the table", n)
+			}
+			// The same table as another machine gets it: first without the certificate, then with it.
+			rt.Tls = &ingressv1.TlsPolicy{Mode: ingressv1.TlsMode_TLS_MODE_PROVIDED}
+			for _, certs := range [][]*ingressv1.HostCertificate{nil, got} {
+				res, err := c.ApplyRoutes(t.Context(), connect.NewRequest(&ingressv1.ApplyRoutesRequest{Snapshot: &ingressv1.RouteSnapshot{Generation: ingressGen(),
+					HttpRoutes: []*ingressv1.HttpRoute{rt}, ChallengeUpstream: "127.0.0.1:9", Certificates: certs}}))
+				t.Must(err, "ApplyRoutes")
+				if st := ingressStatus(res.Msg.Statuses, rt.Id); st == nil || st.CertificateReady != (certs != nil) || st.State == ingressv1.RouteState_ROUTE_STATE_ERROR {
+					t.Errorf("with %d certificates sent: %v", len(certs), st)
+				}
+			}
+		}},
 		Scenario{Name: "survive-restart", Description: "the applied route table survives a component restart", Run: func(t *T) {
 			rt := ingressRoute("restart")
 			res := ingressApply(t, rt)

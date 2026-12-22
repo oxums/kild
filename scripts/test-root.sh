@@ -225,7 +225,7 @@ group_container() {
 		return
 	fi
 	pull_images
-	run "$pkg" "TestConformanceContainerd TestHostileLive TestHostileCorpusLive" \
+	run "$pkg" "TestConformanceContainerd TestHostileLive TestHostileCorpusLive TestShiftOwnershipFinishesAnInterruptedWalk" \
 		env KILD_TEST_CONTAINERD="$SOCK" KILD_TEST_C_CONTAINER="$DIR/bin/c-container" "$DIR/bin/container.test" -test.v -test.timeout "$TIMEOUT" && return
 	echo "-- the end of this containerd's log"
 	tail -n 50 "$DIR/containerd.log"
@@ -280,6 +280,9 @@ group_zfs() {
 
 # The test makes its own loop filesystem and only needs to be told which kind.
 group_quota() {
+	# How a volume's files travel to another node (D356): only root keeps their owners and makes devices.
+	pkg=plugins/volume/tree
+	build "$DIR/bin/tree.test" "$pkg" && run "$pkg" "TestSocketsAndDevicesAreSkipped TestOwnersAreShiftedBack TestHostileArchives" "$DIR/bin/tree.test" -test.v -test.timeout "$TIMEOUT"
 	pkg=plugins/volume/dir
 	build "$DIR/bin/dir.test" "$pkg" || return
 	for fs in $QUOTA_FS; do

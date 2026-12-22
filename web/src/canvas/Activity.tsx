@@ -3,7 +3,7 @@
 // arrive live ("activity" events on project.<id>) and link to their deployment (logs, diff).
 import { Popover } from "@base-ui/react/popover";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, CircleCheck, CircleSlash, CircleX, Clock, Copy, GitCommitHorizontal, Hammer, History, CirclePause, CirclePlay, Rocket, RotateCw, ScrollText, Trash2, type LucideIcon } from "lucide-react";
+import { ArrowRightLeft, ArrowUpRight, CircleCheck, CircleSlash, CircleX, Clock, Copy, GitCommitHorizontal, Hammer, History, CirclePause, CirclePlay, Rocket, RotateCw, ScrollText, Trash2, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 import { api } from "@/api/api";
@@ -35,6 +35,8 @@ const KIND: Record<string, { icon: LucideIcon; tone: string }> = {
   "deploy.paused": { icon: CirclePause, tone: "text-paused" },
   "deploy.resumed": { icon: CirclePlay, tone: "text-live" },
   "deploy.removed": { icon: Trash2, tone: "text-fg-subtle" },
+  // A replica or a volume is on another node now (D356).
+  "deploy.moved": { icon: ArrowRightLeft, tone: "text-accent" },
   "cron.ran": { icon: Clock, tone: "text-fg-muted" },
 };
 

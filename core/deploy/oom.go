@@ -32,7 +32,7 @@ func (e *Engine) applyMemory(d *domain.Deployment, snap *Snapshot, spec *contain
 		e.logs(d.ResourceID, d.ID, "stderr", "OOM kill threshold not applied: "+p.KillAtErr.Error()+". The memory limit is a hard limit until then")
 	}
 	if p.KillAt > 0 {
-		if ok, why := e.softLimit(ctx, snap.Bindings[KindContainer]); ok {
+		if ok, why := e.softLimit(ctx, e.instanceFor(spec.WorkloadId, snap.Bindings[KindContainer])); ok {
 			res.MemoryHighBytes, res.MemoryBytes, res.MemoryOomGroup = p.Limit, p.KillAt, p.OOMGroup
 		} else {
 			e.logs(d.ResourceID, d.ID, "stderr", fmt.Sprintf("OOM kill threshold not applied: %s. The service is held to %s as a hard limit", why, humanBytes(p.Limit)))

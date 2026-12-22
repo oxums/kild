@@ -34,7 +34,7 @@ type DNSStatus struct {
 func canon(h string) string { return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(h)), ".") }
 
 // CheckDNS reports whether host points at target.
-func CheckDNS(ctx context.Context, r Resolver, host, target string) DNSStatus {
+func CheckDNS(ctx context.Context, r Resolver, host, target string, also ...string) DNSStatus {
 	host, target = canon(host), canon(target)
 	if host == "" || target == "" {
 		return DNSStatus{Message: "both the domain and its target are needed"}
@@ -68,6 +68,7 @@ func CheckDNS(ctx context.Context, r Resolver, host, target string) DNSStatus {
 	if err != nil {
 		return DNSStatus{Found: hostAddrs, Message: fmt.Sprintf("could not look up the target %s (%v): point a wildcard DNS record for the generated-domain base at this server", target, err)}
 	}
+	targetAddrs = slices.Concat(targetAddrs, also)
 	slices.Sort(hostAddrs)
 	if len(hostAddrs) > 0 && !slices.ContainsFunc(hostAddrs, func(a string) bool { return !slices.Contains(targetAddrs, a) }) {
 		return DNSStatus{Ready: true, Found: hostAddrs}

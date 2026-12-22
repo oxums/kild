@@ -42,8 +42,9 @@ func (s *Server) backupService() *backup.Service {
 		return s.backups
 	}
 	o := backup.Options{Store: s.st, Config: s.cfg, Jobs: s.jobs, DataDir: s.dataDir, Logger: s.log,
-		Components: &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes}}
+		Components: &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes, Fleet: s.fleet}}
 	if s.deploy != nil {
+		o.Lost = s.lostData
 		o.Bindings = s.deploy.ResourceBindings
 	}
 	if s.keys != nil {

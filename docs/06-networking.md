@@ -319,16 +319,16 @@ A node belongs to this installation and is still not trusted by the others: whoe
 | Keep everybody busy, or a path from changing, with a new key, port or address every time | These count at most once per `mesh.refresh.interval`; whether two others were told the same way looks at ranges alone | `TestHostileNode` |
 | Hold every change up by not answering | It is waited for once, then served on the side | `TestHangingNodeHoldsNobodyUp` |
 | Pull images it has no workload for, or push | Its login is checked at every request, with what this server placed on it right now. No writes, no lists | `TestRemovedNodeRegistry` |
+| Open a private sandbox port or a dev box's editor that nobody opened through it | A node with a public router gets those routes without the access token; the server asks for it itself on what the node passes on (D371) | `TestNodeGetsNoAccessToken`, `TestFrontGuardsPrivatePorts` |
 | Go on after it was removed | Its peer goes from every other machine at once, its login is refused at the next request | `TestRemovedNodeRegistry`, `TestMeshOffForOneNode` |
 | Reach the machines themselves | From the tunnel only pings and, on the server, the registry's port are open. Not the API, not SSH, not the LAN behind it. The other way round, a machine's address in the tunnel answers nobody on its LAN | `TestCrossEnvironmentDropped`, `TestMeshRules` |
 | Put words or commands on an admin's screen | Its texts are cleaned and cut (D350); every fix and command comes from the server's own list | `TestHostileNode`, D350's tests |
 
-Not stopped: a node can drop or delay what passes through it, say that a path is dead (then it is relayed) or alive (then the other end decides), and fill its own link.
+Not stopped: a node with a public router ends its visitors' TLS, so it sees what they send, access tokens included. A node can drop or delay what passes through it, say that a path is dead (then it is relayed) or alive (then the other end decides), and fill its own link.
 
 #### Known gaps
 
-- Services, databases and crons still run on the server's machine: `placement` (D356) decides what goes where, and gets a range at `EnsureNetwork` and names from `Attach` without more work here.
-- Containers on nodes do not reach Kild's own services on the server (the KV and queue endpoints on the gateway address), and people connected with `kild connect` reach only replicas on the server.
+- `kild connect` learns the ranges of an environment when a session starts. If a service gets its first replica on another node after that, connect again to reach it. What a node sees as the sender is the server's address, not the person's.
 - The traffic lines on the canvas count what passes a machine's own bridges, so a connection between two machines shows on each end as traffic with an address, not with a service.
 - An environment that may be reached from others (`reachable_from`) works across machines in the network component, and nothing in the core turns it on yet.
 - A sandbox started on a node before that node had a range of its own keeps its address, also when it is paused and resumed. Until it is created again (a dev box: rebuilt) its ports cannot be opened from outside, and say so.
@@ -337,3 +337,50 @@ Not stopped: a node can drop or delay what passes through it, say that a path is
 - A container started on a node in the seconds between joining and the first round gets an address nobody else knows, like one from before; a new sandbox (a dev box: a rebuild) gets another, a pause and resume does not.
 - An environment that got another range closes its `kild connect` sessions; open them again. With `network.ipv6` on, containers from before and after a `renumber` talk over IPv4 until all were deployed again.
 - Tailscale on a host with `--accept-routes`, and a route that covers `network.ipv4_pool`, wins over Kild's routes there. Cilium uses UDP 51871 too: then the next free port is taken.
+
+### Services on several nodes (D356)
+
+With one machine none of this exists: no router table is changed, no record and no query is added.
+
+| Piece | Where | Notes |
+|---|---|---|
+| Who runs what | `core/placement`, `core/deploy/place*.go` | `placement.Decide` chooses a machine per replica. A row in `placements` says which; no row means the server. The network component and the names follow by themselves: the engine attaches a replica on the machine it runs on, and D353 does the rest |
+| Endpoints on other machines | `router.Span` | Only when a replica or a router is on another machine, the routers get a failover: give up on a connection after `placement.failover.dial_timeout`, treat one whose bytes nobody acknowledges as dead after `placement.failover.unacked_timeout` (`TCP_USER_TIMEOUT`, which is about the machine and not about a slow answer), leave that replica out for `placement.failover.down`, and look for another for `placement.failover.try`. A request that was sent already is repeated only when that is safe: not a `POST` |
+| A silent machine | `core/deploy/lb.go` | Its replicas leave every table as soon as the server counts it as unreachable, long before anything is started elsewhere. When it is back, its copies without a row are stopped first, and only then its replicas become endpoints again |
+| Routers on nodes | `core/deploy/place_routes.go`, `core/router/nodes.go`, `core/api/ops_routers.go` | A node with **Accept public traffic** runs `n/caddy` under its agent. It gets the table of the server's default router, changed only where the machine makes a difference (below). A table is sent only when it differs from the last one; a node that was away gets the newest one first thing |
+| Certificates | same, `ExportCertificates` | The server alone asks a certificate authority. Its router hands out the certificates of the names in a node's table, again every `placement.routers.certificates_every` and at once for a new name. A challenge that arrives at a node is passed on to the server. TLS-ALPN-01 is off while several machines answer for a name, because the authority may reach any of them |
+| Addresses | `core/dns/machines.go` | A name Kild keeps with a `dns/*` provider has the server's address and that of every node whose router has the newest table, with `placement.dns.ttl`. A silent node's goes after `placement.dns.remove_after`, a draining one's at once. The server's own always stays, and if all others were silent for as long, those that answered last keep theirs. Right after a start of the server no record changes until the nodes had time to connect |
+
+**A node's table** differs from the server's in this:
+
+- Replicas on the same machine get `placement.routers.prefer_local` times more requests. The others stay in the pool and take over within the same request.
+- What only the server can reach (functions, sandbox ports, a sleeping service, whose first request has to wake it) goes to the server's address in the network between nodes, on the registry's port, with a header that names the route. The server answers that door only for the addresses of nodes with a router, and checks a private sandbox port itself (D371).
+- Credentials of DNS providers and of exposures (`n/cf`, `n/ts`) are taken out, and so are the routes only an exposure serves.
+- A public TCP or UDP port whose service is not reachable from the node stays on the server only.
+
+**Two routers are two routers.** Sticky sessions and canary weights come out the same on each, because both are worked out from the request and the table. Rate limits, cached responses and hit counts are kept per router: with two public nodes a limit of 100 a minute can let through 200.
+
+**The server is off.** Nodes keep their last table and certificates, also through a restart, and go on serving everything that does not run on the server. What stops: deployments, waking up, functions, replacing a lost replica, renewing certificates, and changes of DNS records, so the server's own address stays in them. Browsers try the next address by themselves; other clients may not.
+
+**The first public node changes records.** A custom domain that was a CNAME to the server's name becomes a pair of A and AAAA records, as a CNAME cannot name two machines that come and go. Both kinds cannot exist together, so for a moment there is neither.
+
+#### A hostile node with a public router
+
+Whoever is root on a node that accepts public traffic has its router, and with it:
+
+- **the private keys of the certificates of every name it serves**, usually those of all public services. They can read and change what visitors of those names send, sessions and passwords included, on that machine and, with the keys, anywhere they can redirect traffic to, until the certificate ends or is revoked;
+- as long as DNS names that machine, **new certificates of their own** for these names, because it answers the authority's challenge;
+- what is in the table: upstream addresses, basic-auth hashes, the signing keys of sign-in pages and the maintenance bypass secrets. With a signing key they can let themselves through a page that asks visitors to sign in.
+
+They do not get: keys of names the node does not serve, credentials of DNS providers or tunnels, tokens of private sandbox ports, Kild's API, or the network of an environment that is neither run nor served there. Access log lines a node sends count only for routes and deployments it was given.
+
+Keys travel over the authenticated tunnel only (D350) and are never logged. On the node they are in one file next to the table, `0600` in a directory of root's (`<agent.state.dir>/components/agent-<name>/routes.json`). They are deleted with the next table that does not have them, when the node stops accepting public traffic, when it is removed, and by `kild agent leave`. A node that was removed while it was away deletes them when it connects and is told so; one that never connects again keeps them. **After removing a node you no longer trust:** take its address out of DNS records you keep by hand, renew the certificates of those names, and change sign-in and bypass secrets.
+
+So a node is trusted with traffic by a person, with a switch that says this, and never by itself.
+
+#### Known gaps
+
+- The names of services on a node resolve on every machine, but a public UDP port has no failover: datagrams to a dead replica are lost until it leaves the table.
+- If every name of a router has an uploaded certificate and there is also a route without TLS, plain HTTP to those names answers 404 instead of redirecting to HTTPS.
+- An update or restart of a node's agent restarts its router: connections there end, and visitors use another address or try again.
+- The outbound address shown and checked for a project is that of the server. Traffic of a replica on a node leaves from the node's own address, unless the project uses an outbound gateway.

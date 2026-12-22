@@ -135,11 +135,16 @@ type dnsPlan struct {
 	wildcards []string
 }
 
+// viaDNS01 reports whether the route's certificates come through DNS-01.
+func viaDNS01(rt *ingressv1.HttpRoute) bool {
+	return rt.GetTls().GetMode() == ingressv1.TlsMode_TLS_MODE_DNS01 && rt.GetTls().GetDnsComponent() != ""
+}
+
 // add takes host when its route asks for DNS-01; skip says a wildcard
 // certificate covers it, so it gets none of its own.
 func (d *dnsPlan) add(rt *ingressv1.HttpRoute, host string) (taken, skip bool) {
 	t := rt.GetTls()
-	if t.GetMode() != ingressv1.TlsMode_TLS_MODE_DNS01 || t.GetDnsComponent() == "" {
+	if !viaDNS01(rt) {
 		return false, false
 	}
 	if d.subjects == nil {

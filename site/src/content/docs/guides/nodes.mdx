@@ -1,6 +1,6 @@
 ---
 title: Nodes
-description: Add a second machine for sandboxes, coding tasks and dev boxes with one command. How it connects, what runs there, the private network between machines, closing, draining, updating, replacing and removing it, settings and troubleshooting.
+description: Add a second machine with one command, and run services, databases and sandboxes on both. Which node a replica goes to, regions, moving a volume, what happens when a node is lost, public traffic on nodes, draining, updating, replacing and removing, settings and troubleshooting.
 sidebar:
   order: 25
 ---
@@ -9,19 +9,97 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 
 A node is another machine that works for your Kild. It runs an agent and no server: no dashboard, no database, no open port. You see and manage it on **Settings › Nodes**, or with `kild nodes`.
 
+With two nodes, a service with two replicas keeps answering while one of them is off.
+
 Without a second machine nothing changes: no port is open, and no node picker appears anywhere.
 
 ## What runs on a node
 
 | On a node | On the server only, for now |
 |---|---|
-| Sandboxes, with commands, files, terminals, exposed ports, pause, resume and snapshots, also on an environment's private network | Services, databases, crons, functions |
-| Coding tasks | Sandboxes of a project whose traffic leaves through Tailscale (`e/ts`) |
+| Services, databases and crons, with their volumes | Functions, and volumes that share a size group |
+| Sandboxes, with commands, files, terminals, exposed ports, pause, resume and snapshots, also on an environment's private network | Sandboxes of a project whose traffic leaves through Tailscale (`e/ts`) |
+| Coding tasks | Builds of services: the finished image is pulled by the node |
 | Dev boxes, with the browser editor, forwarded ports, shells, SSH, files, git and Dockerfile builds | Dev box prebuilds |
 
 If you ask for something from the right column on a node, Kild refuses and says what to use instead.
 
 A sandbox stays on its machine for life. Its snapshots are on that machine too, and a sandbox started from one runs there.
+
+## Services on nodes
+
+From the second node on, Kild chooses a node for each replica of each new deployment. What already runs stays where it is until you deploy it again.
+
+Kild leaves out nodes that cannot run it: unreachable or closed for new work, another processor than the image is for, not enough memory. Of the others it takes the one with the fewest replicas of this service, then the fullest, then one that has the image already. So two replicas end up on two nodes. If no node fits, the deployment waits, says why for each node, and starts when one does.
+
+**Why is it there?** The deployment's page lists each replica with its node. **Why here?** beside it shows which nodes Kild looked at and why it left the others out. `kild nodes where` prints the same for the whole environment. On the canvas, a service shows one dot per node once its replicas are on more than one.
+
+### Choose where a service runs
+
+Open the service's **Settings › Deploy › Where it runs**:
+
+- **Anywhere** is the default.
+- **By region** sets how many replicas run in each region. Give a node its region on its page, or with `kild nodes set berlin-1 --region eu-central`. The server has one too: `kild nodes set server --region eu-west`.
+- **Only on these nodes** keeps it on the nodes you tick.
+
+The same in a project file:
+
+```yaml
+config:
+  placement:
+    regions: { eu-west: 2, us-east: 1 }
+```
+
+or `placement: { nodes: [berlin-1] }`. A region or node that does not exist is refused, with the ones that do.
+
+Each replica on a node with a region gets it as `KILD_REPLICA_REGION` (`RAILWAY_REPLICA_REGION` works too).
+
+To keep services off the machine Kild runs on, turn off **Run services on the server** (`placement.use_server`).
+
+### Services with a volume
+
+A volume is on one node, and its service runs there, always with one replica. Two machines never write to the same volume.
+
+To bring it to another node, open the volume and choose **Move to another node…**, or run:
+
+```sh
+kild volumes move pgdata --to berlin-1
+```
+
+Kild says first how long the copy and the downtime will take. It copies the files while the service runs, stops it, copies what changed since, and starts it on the other node. For a database that is mostly the time to copy its newest writes and to start.
+
+**If anything fails on the way, or you cancel, the service runs again where it was, with its data.** The volume belongs to the new node only once the copy is complete.
+
+The old copy stays on the node it came from for 7 days (`placement.move.keep_old`), so you can move back. Delete it sooner on the volume's page, or with `kild volumes delete-copy pgdata berlin-1`. Before Kild deletes one by itself, it looks whether the volume is really on the other node. If it is not, for example because that disk was replaced, the copy stays until you delete it.
+
+A copy that stands still for 15 minutes (`placement.move.stall_timeout`) counts as failed.
+
+A first start after a move can take longer when the volume has very many files, because their owners are set for the new container.
+
+### Public traffic on a node
+
+By default, visitors reach all services through the server, also those on nodes. If the server is off, nobody reaches anything. To change that, turn on **Serves public traffic** on a node's page, or run:
+
+```sh
+kild nodes set berlin-1 --public --address 203.0.113.7
+```
+
+Ports 80 and 443 have to be open and free on that machine. Kild then runs a router there with the certificates of your domains, and answers from replicas on that node first.
+
+- **With a DNS provider linked** (**Settings › DNS**), your domains get the addresses of all nodes that serve public traffic. When one stops answering, its address is removed after a minute (`placement.dns.remove_after`), except the last one. Browsers try the next address by themselves until then.
+- **Without one,** add the node's address to your domains' A or AAAA records yourself. Kild shows what is missing, and cannot take the address out when the node is off.
+
+Turning it on for the first node changes custom domains that were a CNAME into A and AAAA records. For a moment there is neither, so do it at a quiet time.
+
+<Aside type="caution">
+Whoever is root on such a node can read and change the traffic of the domains it serves, because their certificates and keys are on it. Turn this on only for machines you trust as much as the server.
+</Aside>
+
+Good to know with several routers: rate limits, cached answers and hit counts are per router, so with two of them a visitor can get twice the limit. Sticky sessions and canary shares are the same on all.
+
+### When the server itself is off
+
+Other nodes keep running and serving what they have, with their last routes and certificates. Nothing can be changed until it is back: no deployments, no dashboard, no DNS changes, no waking of sleeping services, no replacement of lost replicas. The server is the one machine you cannot do without for long.
 
 ## Add a node
 
@@ -104,13 +182,28 @@ These are two switches:
 | **Move work away** | Also pauses what runs there, so you can switch the machine off. | `kild nodes drain berlin-1` |
 | **Allow new work** | Back to normal. | `kild nodes uncordon berlin-1` |
 
-Moving work away pauses idle sandboxes at once, with their memory and files, and waits for the ones somebody uses. After `cluster.drain.timeout` (one hour) it asks you: pause those too (`--force`), or cancel (`--cancel`). Nothing is copied to another machine: paused sandboxes are there again when the machine is back.
+**Sandboxes:** moving work away pauses idle ones at once, with their memory and files, and waits for the ones somebody uses. After `cluster.drain.timeout` (one hour) it asks you: pause those too (`--force`), or cancel (`--cancel`). They are not copied to another machine: paused sandboxes are there again when the machine is back.
+
+Services without a volume are deployed again on other nodes, one after the other and without a gap. A service with a volume stays until you move it; the page lists them. `--force` moves those too, with their short downtime.
 
 When the node says **Drained**, you can switch the machine off. Any node may go, but not the server: Kild itself runs there.
 
 ## When a node is unreachable
 
-After 30 seconds without a sign of life a node counts as unreachable, and admins get a notification. **What runs there keeps running.** Kild shows the last known state, and the node connects again by itself, also after days. If its certificate ran out in the meantime, it renews it (up to 30 days late, `cluster.cert.expired_grace`).
+After 30 seconds without a sign of life a node counts as unreachable, and admins get a notification. **What runs there keeps running,** but visitors are sent to replicas on other nodes at once. Kild shows the last known state, and the node connects again by itself, also after days. If its certificate ran out in the meantime, it renews it (up to 30 days late, `cluster.cert.expired_grace`).
+
+**Services without a volume** start on another node after 5 minutes (`placement.lost_after`). Most outages are shorter than that, so nothing is started twice for a restart. When the node comes back later, its old replicas are stopped before it gets visitors again.
+
+**Services with a volume wait for you**, because their data is on that machine and nothing may start empty. The service's page has the two ways on:
+
+- **Bring it back.** Start the machine. The service goes on with all its data.
+- **Restore from backup elsewhere.** The newest backup is unpacked on another node, and you see how old it is before it is used. What was written after it stays on the lost machine only. If an earlier move left a copy on another node, you can start from that instead, or with an empty volume after typing its name.
+
+```sh
+kild volumes move pgdata --to berlin-2 --from-backup
+```
+
+If the lost machine comes back after that, its volume stays closed there: it may hold newer data than the backup. Kild keeps it until you delete it.
 
 On the machine, look at the agent:
 
@@ -137,8 +230,9 @@ If you clone a machine's disk, both copies have the same certificate. The one th
 
 **Remove…** (or `kild nodes remove berlin-1`) asks first and lists what is on the node by name.
 
+- **Services on it** start on other nodes first. A node that holds a volume, or a copy that may be the only one, is not removed: move the volume, or delete it.
 - **Reachable:** its sandboxes, snapshots and dev boxes are deleted, then its certificate stops working. If something there cannot be deleted, the node stays and Kild says what it was.
-- **Reachable, but no longer yours:** `kild nodes remove berlin-1 --leave-work` removes it at once and asks nothing of that machine. What runs there is marked **lost**, as below.
+- **Reachable, but no longer yours:** `kild nodes remove berlin-1 --leave-work` removes it at once and asks nothing of that machine. If it served public traffic, renew the certificates of your domains and change their sign-in secrets. What runs there is marked **lost**, as below.
 - **Its connection just ended:** wait until it is back or counts as unreachable. Kild does not guess which of the two you meant.
 - **Unreachable:** nobody can ask that machine to stop, so its sandboxes are marked **lost**, not deleted. They may still run there. Dev boxes are kept and can be rebuilt from their repositories; changes that were not pushed are only on that machine.
 
@@ -155,13 +249,13 @@ To remove the agent as well: `curl -fsSL https://cdn.lu2000luk.com/kild/install.
 
 - The join token holds the fingerprint of your Kild's own certificate authority. The machine compares it before it sends the secret, so somebody in between learns nothing.
 - The machine makes its own key, and the key never leaves it. Its certificate lasts 7 days and is renewed by itself; a removed node is refused at once.
-- A node can do three things on your server: join, renew and hold its connection. It cannot call Kild's API or read other machines' data, and it gets only the variables and files of the sandboxes that run on it.
+- A node can do three things on your server: join, renew and hold its connection. It cannot call Kild's API or read other machines' data, and it gets only the variables and files of what runs on it. A node that serves public traffic also gets the certificates and keys of the domains it serves, in a file only root can read, removed when it stops serving or is removed.
 - A node gets the names and addresses of the environments it runs, and of no others. Each machine checks what arrives from the others, so a taken-over node cannot send into an environment it does not run, pass for another node, or answer to a name in its place.
 - A node pulls only the images of what runs on it, with a login of its own that ends when it is removed.
 - Refused joins are slowed down, limited to 10 per address and hour, and written to the audit log, as is every change to a node.
-- Only instance admins see nodes and their addresses. Others see the names when they pick where a sandbox runs.
+- Only instance admins see nodes and their addresses. Others see the names where they pick or read where something runs.
 
-Treat a node like the server: whoever is root on it can read what runs there. A node also reports its own free memory, and `auto` believes it, so a machine you do not trust could draw sandboxes to itself. Add only machines you would run your work on.
+Treat a node like the server: whoever is root on it can read what runs there. A node also reports its own free memory, and Kild believes it, so a machine you do not trust could draw work to itself. Add only machines you would run your work on.
 
 The certificate authority lasts ten years. `kild doctor` warns half a year before it ends (`cluster.root.warn_before`). After that date the next join command makes a new one, and each node has to join again with **Replace this machine…**.
 
@@ -180,11 +274,15 @@ The certificate authority lasts ten years. `kild doctor` warns half a year befor
 | A path has **No connection** | One machine reaches neither the other nor the server over UDP | Run the command shown on the machine it names, then **Test path** |
 | **WireGuard is missing** on a machine | Its kernel or packages lack it | Run the command shown there. The machine goes on working alone until then |
 | **No address range is free** | Every range of `network.ipv4_pool` is given out or in use in your networks | Add another range: `kild config set network.ipv4_pool "10.89.0.0/16, 10.90.0.0/16"` |
+| A deployment **waits for a node** | No node can take it. The page has the reason for each | Free memory, lower the service's memory reservation, open a closed node, or change **Where it runs** |
+| The **volume cannot be moved** | The other node has no room or no volume driver, or a move, a deployment or a restore is running | The wizard says which. Wait for what is running, or pick another node |
+| A node's **router does not have the newest routes** | It did not answer or could not use them; it goes on with the last ones | Look at the reason on the node's page. Ports 80 and 443 taken: `sudo ss -ltnp 'sport = :443'` on it shows by what |
+| Visitors **still go to a node that is off** | Their resolver remembers its address, or the records are yours | It ends after the record's lifetime (one minute). Records you keep by hand you have to change |
 | **Not ready** | containerd, gVisor or the network is missing, or a test sandbox did not start | Open the node: each failed check has its command. Then **Check again** |
 
 ## Settings
 
-They are under **Nodes** and **Network between nodes** on the Settings page. The ones you are most likely to need:
+They are under **Nodes**, **Placement** and **Network between nodes** on the Settings page. The ones you are most likely to need:
 
 | Setting | Default | |
 |---|---|---|
@@ -194,6 +292,15 @@ They are under **Nodes** and **Network between nodes** on the Settings page. The
 | `cluster.heartbeat.timeout` | 30 seconds | Silence before a node counts as unreachable |
 | `cluster.drain.timeout` | 1 hour | How long moving work away waits before it asks |
 | `sandbox.node` | `auto` | Where new sandboxes run |
+| `placement.strategy` | `spread` | `spread`: replicas of a service on different nodes first. `pack`: fill one node before the next |
+| `placement.use_server` | on | Services may run on the server's own machine too |
+| `placement.lost_after` | 5 minutes | How long a node may be away before its replicas start elsewhere |
+| `placement.rebalance` | off | Deploy unevenly spread services again when a node is added or back |
+| `placement.reserve_memory` | 256 MiB | Memory left free on every node |
+| `placement.dns.remove_after` | 1 minute | When the address of a silent public node is removed |
+| `placement.dns.ttl` | 1 minute | How long resolvers may remember which nodes serve a name |
+| `placement.move.keep_old` | 7 days | How long the old copy of a moved volume stays |
+| `placement.move.stall_timeout` | 15 minutes | How long a copy may stand still before the move is undone |
 | `mesh.enabled` | on | The network between machines. Off: every machine is on its own |
 | `mesh.listen_port` | 51871 | The UDP port machines reach each other on |
 | `mesh.relay` | `auto` | Talk through the server when there is no direct path. `never` or `always` to decide yourself |
@@ -201,5 +308,5 @@ They are under **Nodes** and **Network between nodes** on the Settings page. The
 | `network.ipv6` | off | Also give containers an IPv6 address of your installation's own range |
 
 <Aside>
-Nodes are in beta. Joining, dropped connections, restarts, removal and the network between machines have automatic tests. These have not been tried on real hardware yet: machines behind home routers and provider firewalls, a real power cut, and an arm64 node on an amd64 server.
+Nodes are in beta. Joining, dropped connections, restarts, removal, the network between machines, replacing lost replicas and moving volumes have automatic tests. These have not been tried on real hardware yet: machines behind home routers and provider firewalls, a real power cut under load, moving a very large volume, and an arm64 node on an amd64 server. Have a backup before you move a volume that matters.
 </Aside>

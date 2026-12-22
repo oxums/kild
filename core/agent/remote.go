@@ -49,6 +49,7 @@ type remote struct {
 	exe     string
 	certs   func(context.Context) []string // where containerd reads its hosts.toml (registry.go)
 	leave   func(context.Context) bool     // takes back what a server set up here (registry.go); false: not yet
+	removed func(context.Context)          // the server removed this machine: its router and certificates go (router.go)
 
 	mu        sync.Mutex
 	id        *link.Identity
@@ -63,7 +64,7 @@ type remote struct {
 func newRemote(cfg *config.Resolver, a *Agent, handler http.Handler) *remote {
 	var b [16]byte
 	_, _ = crand.Read(b[:])
-	r := &remote{cfg: cfg, log: a.log, path: link.IdentityPath(StateDir(cfg)), boot: hex.EncodeToString(b[:]), exe: a.o.Exe, certs: a.certsDirs, leave: a.leaveServer, renewed: make(chan struct{}), asked: make(chan struct{}, 1)}
+	r := &remote{cfg: cfg, log: a.log, path: link.IdentityPath(StateDir(cfg)), boot: hex.EncodeToString(b[:]), exe: a.o.Exe, certs: a.certsDirs, leave: a.leaveServer, removed: a.dropRouters, renewed: make(chan struct{}), asked: make(chan struct{}, 1)}
 	mux := http.NewServeMux()
 	mux.Handle(nodev1connect.NewNodeAgentServiceHandler(&nodeService{r: r}, connect.WithReadMaxBytes(1<<20)))
 	mux.Handle("/", handler)
@@ -177,6 +178,7 @@ func (r *remote) serve(ctx context.Context) {
 				defer func() { mu.Lock(); delete(open, index); mu.Unlock() }()
 				if r.keep(ctx, index, func() bool { return index < want() }) {
 					stop() // removed: every connection ends, and nobody asks again
+					r.removed(context.WithoutCancel(ctx))
 				}
 			}()
 		}
@@ -255,7 +257,7 @@ func (r *remote) keep(ctx context.Context, index int, wanted func() bool) (remov
 			switch ref.Code {
 			case "removed":
 				r.set("refused", err.Error())
-				r.log.Warn("the server removed this machine, so the agent stops asking. Workloads here are left alone; clean up with: sudo kild agent leave")
+				r.log.Warn("the server removed this machine, so the agent stops asking. Its router and certificates here are deleted, other workloads are left alone; clean up with: sudo kild agent leave")
 				return true
 			case "certificate_expired":
 				if rerr := r.renew(ctx); rerr == nil {
@@ -708,12 +710,12 @@ func Identity(cfg *config.Resolver) (*link.Identity, error) {
 }
 
 // Forget deletes this machine's identity: its key is gone, so it can never
-// connect as that node again.
+// connect as that node again. The certificates of its router go as well.
 func Forget(cfg *config.Resolver) error {
 	path := link.IdentityPath(StateDir(cfg))
 	_ = os.WriteFile(path+leftMark, nil, 0o600)                                     // without it an agent that runs still notices
 	files, _ := filepath.Glob(filepath.Join(filepath.Dir(path), link.TempIdentity)) // what a power cut in the middle of a save left
-	var errs []error
+	errs := []error{forgetRouters(StateDir(cfg))}
 	for _, f := range append(files, path) {
 		if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			errs = append(errs, err)

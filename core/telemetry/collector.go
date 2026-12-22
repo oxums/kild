@@ -72,6 +72,9 @@ type Collector struct {
 	Since func(ctx context.Context, labels map[string]string, stream string) time.Time
 	// Deployment turns an access log's deployment id into workload labels.
 	Deployment func(ctx context.Context, id string) (map[string]string, bool)
+	// Serves reports whether a router serves that deployment for that route;
+	// what it says about others is dropped. nil: every router is trusted.
+	Serves func(router, route, deployment string) bool
 	// Networks lists the network ids to watch traffic on (one per environment).
 	Networks func(ctx context.Context) []string
 	// OnTraffic receives each traffic sample of a network: per pair of
@@ -501,7 +504,7 @@ func (c *Collector) access(ctx context.Context, inst, router string, cl ingressv
 					clear(atLast)
 				}
 				atLast[k] = true
-				if e.DeploymentId == "" || c.Deployment == nil {
+				if e.DeploymentId == "" || c.Deployment == nil || c.Serves != nil && !c.Serves(inst, e.RouteId, e.DeploymentId) {
 					continue
 				}
 				lb, ok := c.Deployment(ctx, e.DeploymentId)

@@ -349,6 +349,17 @@ type Ops interface {
 	// RedriveQueueMessages moves dead messages (ids; none = all of queue) back to ready with fresh attempts.
 	RedriveQueueMessages(ctx context.Context, queue string, ids []string) (int, error)
 	PurgeQueueMessages(ctx context.Context, queue, state string) (int, error) // state "" = every message
+
+	// ---- placement (P4, D356; types in placement.go) ----
+	// No events: core/placement publishes what people watch. Every change is a
+	// compare-and-swap: was is the generation it was decided on, 0 for a row
+	// that is not there yet; ErrConflict when it is another one by now.
+	Placements(ctx context.Context) ([]Placement, error) // all of them, one query
+	PutPlacement(ctx context.Context, p *Placement, was uint64) error
+	DeletePlacements(ctx context.Context, workloads ...string) error
+	VolumeLeases(ctx context.Context) ([]VolumeLease, error) // all of them, one query
+	PutVolumeLease(ctx context.Context, l *VolumeLease, was uint64) error
+	DeleteVolumeLease(ctx context.Context, volume string, was uint64) error // the volume was deleted
 }
 
 // IdempotencyKey is one Idempotency-Key: a request still running, or its stored answer.

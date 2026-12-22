@@ -71,7 +71,7 @@ func (c *Client) Components(ctx context.Context) ([]*agentv1.ComponentInstance, 
 func (c *Client) PutComponent(ctx context.Context, name, component string, cfg []byte) (*agentv1.ComponentInstance, error) {
 	res, err := c.Agent.PutComponent(ctx, connect.NewRequest(&agentv1.PutComponentRequest{Name: name, Component: component, Config: cfg}))
 	if err != nil {
-		return nil, err
+		return nil, tooOld(component, err)
 	}
 	return res.Msg.Component, nil
 }
@@ -87,6 +87,11 @@ func (c *Client) CheckRequirements(ctx context.Context, components []string, fre
 	res, err := c.Agent.CheckRequirements(ctx, connect.NewRequest(&agentv1.CheckRequirementsRequest{Components: components, Fresh: fresh}))
 	if err != nil {
 		return nil, err
+	}
+	for _, r := range res.Msg.Components {
+		if Runs(r.Component) && strings.Contains(r.Error, "is not a component the kild agent runs") {
+			r.Error = tooOldText(r.Component)
+		}
 	}
 	return res.Msg, nil
 }

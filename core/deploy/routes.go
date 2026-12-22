@@ -242,6 +242,10 @@ func (e *Engine) attachments(ctx context.Context, nid string) (map[string]string
 	if err != nil {
 		return nil, err
 	}
+	f, away := n.(*fleetNetworks)
+	if away {
+		n = f.NetworkServiceClient // only the server's own is asked
+	}
 	res, err := n.ListAttachments(ctx, connect.NewRequest(&networkv1.ListAttachmentsRequest{}))
 	if err != nil {
 		return nil, fmt.Errorf("network %s: %w", nid, err)
@@ -249,6 +253,15 @@ func (e *Engine) attachments(ctx context.Context, nid string) (map[string]string
 	out := map[string]string{}
 	for _, a := range res.Msg.Attachments {
 		out[a.WorkloadId] = a.Ipv4
+	}
+	if away { // where the others are is known (core/mesh): a machine that is slow must not hold up every route
+		for _, r := range e.fleet.Book.All() {
+			if r.Node == "" {
+				delete(out, r.Workload)
+			} else if node := nodeID(r.Node); node != "" {
+				out[r.Workload] = e.fleet.Where(node, r.Workload)
+			}
+		}
 	}
 	return out, nil
 }
@@ -266,8 +279,8 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 		deadline = d.UpdatedAt.Add(e.stopGrace(snap)).UnixMilli()
 	}
 	endpoints := func(port int, proto string) []*ingressv1.Endpoint {
-		if d.State == domain.DeployPaused {
-			return nil // nothing wakes it: the router answers the Paused page
+		if d.State == domain.DeployPaused || e.heldVolume(d.EnvironmentID, snap.Volumes) {
+			return nil // nothing wakes it: the router answers the Paused page. Or its volume is on its way to another machine
 		}
 		if d.State == domain.DeploySleeping {
 			// Asleep: the activator takes the traffic and wakes it (sleep.go). UDP has none.
@@ -382,6 +395,11 @@ func (e *Engine) syncRoutes(ctx context.Context, need string) error {
 	if RoutesSyncing != nil {
 		RoutesSyncing(ctx, tables, meta)
 	}
+	var others []RouterNode
+	if e.routers != nil {
+		others = e.routers.List(ctx) // none on an installation with one machine
+	}
+	e.spanRoutes(tables, len(others) > 0)
 	infos := routeInfos(tables, meta)
 	var statuses []*ingressv1.RouteStatus
 	var errs []error
@@ -419,6 +437,11 @@ func (e *Engine) syncRoutes(ctx context.Context, need string) error {
 				continue
 			}
 			errs = append(errs, err)
+		}
+	}
+	if e.routers != nil {
+		if err := e.syncNodeRouters(ctx, others, tables, meta); err != nil && ctx.Err() == nil {
+			e.log.Warn("sending the routers on nodes their routes (tried again soon)", "err", err)
 		}
 	}
 	e.noteRouteErrors(ctx, infos, statuses)

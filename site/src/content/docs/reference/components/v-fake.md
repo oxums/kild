@@ -25,6 +25,12 @@ Set on the component instance (Settings › Components).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `failImports` | integer | `0` | Copies that stop half way: This many of the next copies from another machine stop in the middle, as if the connection broke. -1: all. (range -1 – 1e+06) |
+| `wrongSums` | integer | `0` | Copies with a wrong sum: This many of the next complete copies from another machine are found to differ from their source. -1: all. (range -1 – 1e+06) |
+| `sharedRoot` | string | `""` | Shared directory: Keep the volumes in this directory and say that other machines have the same one, as with network storage. Give two machines the same. |
+| `transferChunkKiB` | integer | `256` | Copy message size: How much of a volume goes into one message when it is copied to another machine. Larger is a little faster on a fast network and uses more memory. (unit KiB; range 16 – 2048; advanced) |
+| `importMaxFiles` | integer | `100000000` | Most files in a moved volume: A copy from another machine with more files and folders than this is refused, so that a broken one cannot use up the disk's inodes. (range 1000 – 1e+10; advanced) |
+| `transferWaitSeconds` | number | `30` | Wait for a running copy: A copy, or a deletion, waits this long for another copy of the same volume to end before it gives up. (unit s; range 1 – 3600; advanced) |
 | `root` | string | `""` | Volume directory: Where volumes are stored. Empty: volumes in the component's state directory (under the agent, /var/lib/kild-agent/volumes). |
 | `defaultSizeGiB` | number | `10` | Default size: Size of a volume created without one. Advisory: directories have no quota. (unit GiB; range 0.01 – 1.048576e+06) |
 | `maxSizeGiB` | number | `1024` | Largest volume (unit GiB; range 0.01 – 1.048576e+06) |

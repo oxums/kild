@@ -811,7 +811,7 @@ func TestHalfOpenDetected(t *testing.T) {
 		t.Fatalf("noticed after %s", d)
 	}
 	n := r.node("berlin-1")
-	if !strings.HasPrefix(n.Detail, "Unreachable since ") || !strings.Contains(n.Detail, "keep running") {
+	if !strings.HasPrefix(n.Detail, "Unreachable since ") || !strings.Contains(n.Detail, "keeps running") {
 		t.Fatal(n.Detail)
 	}
 	_, err = r.containers(n.ID).List(r.ctx, connect.NewRequest(&containerv1.ListRequest{}))
@@ -968,7 +968,7 @@ func TestRemoveUnreachable(t *testing.T) {
 	}
 	left, err := r.s.Remove(r.ctx, "berlin-1", "")
 	must(t, err)
-	if !strings.Contains(left, "1 of its sandboxes may still run") || !strings.Contains(left, "sudo kild agent leave") || strings.Contains(left, "deleted") {
+	if !strings.Contains(left, "1 of its sandboxes and services may still run") || !strings.Contains(left, "sudo kild agent leave") || strings.Contains(left, "deleted") {
 		t.Fatal(left)
 	}
 	if !slices.Equal(r.work.lost, []string{m.id.NodeID}) || len(r.work.gone) != 0 {

@@ -1,6 +1,10 @@
 package cow
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/lu2000luk/kild/plugins/volume/dir"
+)
 
 // Schema is an instance schema with the Common properties first, then extra
 // (a JSON object's members, without braces; "" for none). rootHelp describes root.
@@ -25,7 +29,8 @@ func Schema(title, rootHelp, extra string) []byte {
     "commandTimeoutSeconds": {"type": "number", "default": 120, "minimum": 1, "maximum": 86400, "title": "Command timeout",
       "description": "Longest a filesystem command (create, snapshot, destroy) may run before it is reported as stuck.", "x-ui": {"group": "Advanced", "order": 1, "unit": "s", "advanced": true}},
     "setOwnerProgressMs": {"type": "integer", "default": 1000, "minimum": 0, "maximum": 600000, "title": "Permission fix progress interval",
-      "description": "How often \"Fix volume permissions\" reports how far it is (0: only when done).", "x-ui": {"group": "Advanced", "order": 2, "unit": "ms", "advanced": true}}%s
+      "description": "How often \"Fix volume permissions\" reports how far it is (0: only when done).", "x-ui": {"group": "Advanced", "order": 2, "unit": "ms", "advanced": true}},
+    %s%s
   }
-}`, title, rootHelp, extra)
+}`, title, rootHelp, dir.TransferProps, extra)
 }

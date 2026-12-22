@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"maps"
 	"net"
 	"slices"
 	"sort"
@@ -29,6 +30,8 @@ import (
 type obj = map[string]any
 
 const accessLogger = "kild" // access logs go to http.log.access.kild
+
+const stickyCookie = "kild_sticky" // names the endpoint a visitor stays on (HttpRoute.sticky)
 
 func dur(ms int) string { return strconv.Itoa(ms) + "ms" }
 
@@ -306,11 +309,17 @@ func (c *Config) upstream(rt *ingressv1.HttpRoute, eps []*ingressv1.Endpoint, ex
 	}
 	switch {
 	case rt.Sticky:
-		rp["load_balancing"] = obj{"selection_policy": obj{"policy": "cookie", "name": "kild_sticky"}}
+		rp["load_balancing"] = obj{"selection_policy": obj{"policy": "cookie", "name": stickyCookie}}
 	case weighted:
 		rp["load_balancing"] = obj{"selection_policy": obj{"policy": "weighted_round_robin", "weights": weights}}
 	default:
 		rp["load_balancing"] = obj{"selection_policy": obj{"policy": "round_robin"}}
+	}
+	if rt.Failover != nil {
+		if !weighted {
+			weights = nil
+		}
+		c.failover(rp, rt.Failover, len(eps), weights, rt.Sticky)
 	}
 	if h := upstreamHeaders(rt, extra, (c.ServerTiming == nil || *c.ServerTiming) && !rt.NoServerTiming); h != nil {
 		rp["headers"] = h
@@ -472,8 +481,13 @@ func sortRoutes(rs []*ingressv1.HttpRoute) []*ingressv1.HttpRoute {
 func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byte, error) {
 	var secure, plain, secureErr, plainErr []any
 	var internal, public, provided []string
-	var loaded []any // uploaded certificates (TLS provided)
-	var dnsp dnsPlan // certificates through DNS-01 (dns01.go)
+	var noALPN []string // public hosts whose challenge may reach another machine's router (TlsPolicy.no_tls_alpn)
+	var pushed []string // hosts whose certificate the core sends (pushed.go)
+	var hosts []string  // every host with TLS
+	several := slices.ContainsFunc(snap.GetHttpRoutes(), func(rt *ingressv1.HttpRoute) bool { return rt.GetTls().GetNoTlsAlpn() })
+	passes := passesChallenges(snap) // this router asks for no certificate itself
+	var loaded []any                 // uploaded certificates (TLS provided)
+	var dnsp dnsPlan                 // certificates through DNS-01 (dns01.go)
 	seen := map[string]bool{}
 	for _, rt := range sortRoutes(snap.GetHttpRoutes()) {
 		er := errorRoute(rt)
@@ -506,6 +520,11 @@ func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byt
 				continue
 			}
 			seen[h] = true
+			hosts = append(hosts, h)
+			if pushedHost(snap, rt, h) {
+				pushed = append(pushed, h)
+				continue
+			}
 			if taken, skip := dnsp.add(rt, h); taken {
 				if skip {
 					provided = append(provided, h) // a wildcard certificate serves it
@@ -516,13 +535,33 @@ func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byt
 				provided = append(provided, h) // the uploaded certificate serves it; never ACME (as on Fly.io, uploaded wins)
 			} else if c.internalHost(h) {
 				internal = append(internal, h)
+			} else if rt.GetTls().GetNoTlsAlpn() {
+				noALPN = append(noALPN, h)
 			} else {
 				public = append(public, h)
 			}
 		}
 	}
 	sniInternal, sniPublic, sni := c.sniHosts(snap, seen, dnsp.wildcards)
-	internal, public = append(internal, sniInternal...), append(public, sniPublic...)
+	switch {
+	case passes:
+		names := slices.Concat(sniInternal, sniPublic)
+		pushed, hosts = append(pushed, names...), append(hosts, names...)
+		sniInternal, sniPublic = nil, nil
+	case several: // an L4Route has no TlsPolicy; the machines that answer for its name are the same
+		noALPN = append(noALPN, sniPublic...)
+	default:
+		public = append(public, sniPublic...)
+	}
+	internal = append(internal, sniInternal...)
+	// Caddy leaves its redirects out where it manages no certificate, so a table with pushed ones brings its own.
+	redirects := len(hosts) > 0 && (passes || len(pushed) > 0)
+	if redirects {
+		plain = append(plain, httpsRedirect(hosts))
+	}
+	if passes && len(hosts) > 0 {
+		plain = slices.Insert(plain, 0, any(c.challengeRoute(hosts, snap.ChallengeUpstream)))
+	}
 	listen := func(port int) []string {
 		if c.BindHost == "" { // two sockets, not one dual-stack [::]: WSL's relay mirrors that on ::1 only (core/netx)
 			out := []string{"tcp4/0.0.0.0:" + strconv.Itoa(port)}
@@ -543,8 +582,17 @@ func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byt
 		if len(secureErr) > 0 {
 			srv["errors"] = obj{"routes": secureErr}
 		}
-		if len(provided) > 0 {
-			srv["automatic_https"] = obj{"skip_certificates": provided}
+		auto := obj{}
+		if skip := slices.Concat(provided, pushed); passes {
+			auto["disable_certificates"] = true
+		} else if len(skip) > 0 {
+			auto["skip_certificates"] = skip
+		}
+		if redirects {
+			auto["disable_redirects"] = true
+		}
+		if len(auto) > 0 {
+			srv["automatic_https"] = auto
 		}
 		servers["kild_https"] = srv
 	}
@@ -570,8 +618,19 @@ func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byt
 	if len(public) > 0 {
 		policies = append(policies, obj{"subjects": public, "issuers": []any{acme}})
 	}
-	apps := obj{
-		"pki": obj{"certificate_authorities": obj{"local": obj{"install_trust": c.InstallTrust, "name": "Kild Local CA"}}},
+	if len(noALPN) > 0 {
+		http01 := maps.Clone(acme)
+		http01["challenges"] = obj{"tls-alpn": obj{"disabled": true}}
+		policies = append(policies, obj{"subjects": noALPN, "issuers": []any{http01}})
+	}
+	if passes { // the only policy, for every name: nothing here can ask for a certificate
+		policies = []any{pushedPolicy(nil)}
+	} else if len(pushed) > 0 {
+		policies = append(policies, pushedPolicy(pushed))
+	}
+	apps := obj{}
+	if !passes { // a node has no CA of its own: certificates of internal hosts come from the core's
+		apps["pki"] = obj{"certificate_authorities": obj{"local": obj{"install_trust": c.InstallTrust, "name": "Kild Local CA"}}}
 	}
 	if len(servers) > 0 {
 		h := obj{"http_port": c.HTTPPort, "https_port": c.HTTPSPort, "servers": servers}
@@ -583,7 +642,11 @@ func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byt
 	if len(policies) > 0 || len(loaded) > 0 {
 		t := obj{}
 		if len(policies) > 0 {
-			t["automation"] = obj{"policies": policies}
+			auto := obj{"policies": policies}
+			if len(pushed) > 0 || passes {
+				auto["on_demand"] = obj{"permission": obj{"module": "kild_never"}}
+			}
+			t["automation"] = auto
 		}
 		certs := obj{}
 		if len(loaded) > 0 {

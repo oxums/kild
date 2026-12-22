@@ -35,6 +35,6 @@ func (s *Server) registerDomains() {
 			}
 			ctx, cancel := context.WithTimeout(ctx, setDomainCheckTimeout.Get(s.cfg, config.Instance))
 			defer cancel()
-			return &struct{ Body certs.DNSStatus }{certs.CheckDNS(ctx, net.DefaultResolver, in.Host, in.Target)}, nil
+			return &struct{ Body certs.DNSStatus }{certs.CheckDNS(ctx, net.DefaultResolver, in.Host, in.Target, s.routers.addresses()...)}, nil
 		})
 }

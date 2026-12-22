@@ -97,7 +97,8 @@ func withImageRoot(ctx context.Context, cl *containerd.Client, snapshotter strin
 
 // shiftOwnership moves a volume's files into the user namespace range at base
 // (see shiftID). It only walks when the top directory is not already owned by
-// that range, so a volume staying with its resource is never rewalked.
+// that range, so a volume staying with its resource is never rewalked. The top
+// directory goes last: a walk that was interrupted is done again.
 func shiftOwnership(dir string, base, idBase uint32) error {
 	st, err := os.Lstat(dir)
 	if err != nil {
@@ -106,10 +107,7 @@ func shiftOwnership(dir string, base, idBase uint32) error {
 	if sys, ok := st.Sys().(*syscall.Stat_t); ok && sys.Uid >= base && sys.Uid < base+idRangeSize {
 		return nil
 	}
-	return filepath.WalkDir(dir, func(p string, _ fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
+	shift := func(p string) error {
 		info, err := os.Lstat(p)
 		if err != nil {
 			return err
@@ -130,7 +128,17 @@ func shiftOwnership(dir string, base, idBase uint32) error {
 			return os.Chmod(p, info.Mode()) // chown clears setuid/setgid bits
 		}
 		return nil
+	}
+	err = filepath.WalkDir(dir, func(p string, _ fs.DirEntry, err error) error {
+		if err != nil || p == dir {
+			return err
+		}
+		return shift(p)
 	})
+	if err != nil {
+		return err
+	}
+	return shift(dir)
 }
 
 // dialInNetns connects to addr from inside the network namespace of pid, so

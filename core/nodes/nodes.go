@@ -88,6 +88,9 @@ type record struct {
 	LastSeen    time.Time `json:"lastSeen,omitzero"`
 	Cordoned    bool      `json:"cordoned,omitempty"`
 	Drain       *drain    `json:"drain,omitempty"`
+	Region      string    `json:"region,omitempty"`          // placement (D356)
+	Public      bool      `json:"public,omitempty"`          // it runs a router and serves public traffic
+	PublicAddrs []string  `json:"publicAddresses,omitempty"` // where visitors reach it; empty: where its connection comes from
 }
 
 type drain struct {
@@ -167,6 +170,7 @@ type Work struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	ProjectID string `json:"projectId,omitempty"`
+	EnvID     string `json:"environmentId,omitempty" doc:"Where a service or a volume is."`
 	State     string `json:"state"`
 	Running   bool   `json:"running" doc:"It uses the machine: false for something paused."`
 	InUse     bool   `json:"inUse" doc:"Someone or something is using it now, so draining waits for it."`

@@ -140,9 +140,14 @@ func (s *Service) survey(ctx context.Context) (*Pass, error) {
 	if err != nil {
 		return nil, err
 	}
+	ms, known := s.machines()
+	if !known {
+		return nil, errMachines
+	}
 	v4, v6 := s.addresses(ctx)
+	v4, v6 = s.withMachines(v4, v6, ms)
 	for _, w := range wants {
-		s.plan(ctx, zones, w, v4, v6)
+		s.plan(ctx, zones, w, v4, v6, ms)
 	}
 	p := &Pass{Wants: wants, Zones: zones, Errors: errs}
 	if p.Managed, err = s.listManaged(ctx, KindManaged); err != nil {
@@ -570,7 +575,7 @@ type writer struct {
 
 func (w *writer) set(ctx context.Context, rs []Rec) ([]string, error) {
 	var notes []string
-	for chunk := range slices.Chunk(rs, w.batch) {
+	for _, chunk := range sets(rs, w.batch) {
 		cctx, cancel := w.s.callCtx(ctx)
 		res, err := w.c.UpsertRecords(cctx, req(&dnsv1.UpsertRecordsRequest{Zone: w.zone, Records: toProto(chunk)}))
 		cancel()
@@ -586,6 +591,25 @@ func (w *writer) set(ctx context.Context, rs []Rec) ([]string, error) {
 		}
 	}
 	return notes, nil
+}
+
+// sets splits rs into calls of at most batch records, never within one name
+// and type: a call replaces all of those, so a second one would drop the first's.
+func sets(rs []Rec, batch int) [][]Rec {
+	var out [][]Rec
+	for i := 0; i < len(rs); {
+		n := i + 1
+		for n < len(rs) && rs[n].Name == rs[i].Name && rs[n].Type == rs[i].Type {
+			n++
+		}
+		if last := len(out) - 1; last >= 0 && len(out[last])+n-i <= batch {
+			out[last] = append(out[last], rs[i:n]...)
+		} else {
+			out = append(out, slices.Clone(rs[i:n]))
+		}
+		i = n
+	}
+	return out
 }
 
 // written is rs with the TTLs the provider kept.

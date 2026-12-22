@@ -127,6 +127,16 @@ func Check(r *networkv1.SetMeshRequest, own string) error {
 			}
 		}
 	}
+	for i, rt := range r.Routers {
+		if a, err := netip.ParseAddr(rt.Address); err != nil || !addr.Contains(a) || a == addr.Addr() {
+			return bad("/routers/%d/address: %q is not another node's address in %s", i, rt.Address, addr.Masked())
+		}
+		for _, id := range rt.Networks {
+			if !ids[id] {
+				return bad("/routers/%d/networks: %q is not in /networks", i, id)
+			}
+		}
+	}
 	return nil
 }
 

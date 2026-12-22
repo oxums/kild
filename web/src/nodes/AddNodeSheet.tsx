@@ -131,7 +131,7 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
       description={
         replace
           ? `The machine you run this on takes the place of ${replace.name}, with its name and id. For a new disk, or a restored backup.`
-          : "Another machine for sandboxes, coding tasks and dev boxes. It connects to this server, so it can sit behind a router or firewall."
+          : "Another machine for services, sandboxes, coding tasks and dev boxes. It connects to this server, so it can sit behind a router or firewall."
       }
       footer={
         <>

@@ -2018,6 +2018,46 @@
           }
         }
       },
+      "placement": {
+        "additionalProperties": false,
+        "description": "With more than one node: how many replicas in which region, or only on some nodes. Left out: anywhere, on different nodes first.",
+        "properties": {
+          "nodes": {
+            "description": "Only on these nodes, by name or id. server is the server's own machine.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "regions": {
+            "additionalProperties": {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "description": "Region to replicas, such as {\"eu-west\": 2, \"us-east\": 1}. Counts instead of replicas.",
+            "type": "object"
+          },
+          "spread": {
+            "description": "Empty: placement.strategy.",
+            "enum": [
+              "spread",
+              "pack",
+              ""
+            ],
+            "type": "string"
+          }
+        },
+        "title": "Where it runs",
+        "type": "object",
+        "x-kild-impact": "restart",
+        "x-ui": {
+          "docs": "../site/src/content/docs/guides/nodes.mdx#services-on-nodes",
+          "group": "Resources",
+          "order": 1.5,
+          "widget": "placement"
+        }
+      },
       "preDeployCommand": {
         "default": "",
         "title": "Pre-deploy command",

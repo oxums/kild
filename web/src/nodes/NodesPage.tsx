@@ -11,7 +11,7 @@
 // one command, the machine dials out and shows up by itself), Nomad (closing a
 // node for new work and draining it are two switches).
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Boxes, Laptop, Plus, Server, ShieldAlert, TerminalSquare, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Box, Boxes, HardDrive, Laptop, Plus, Server, ShieldAlert, TerminalSquare, TriangleAlert, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type MouseEvent } from "react";
 import { setAppContext } from "@/app/context";
@@ -73,7 +73,7 @@ export function NodesPage() {
         )}
       </div>
       <p className="mb-4 max-w-2xl text-xs text-pretty text-fg-subtle">
-        A node is another machine that runs sandboxes, coding tasks and dev boxes for this Kild. Services, databases and crons run on the server for now.
+        A node is another machine that runs sandboxes, coding tasks and dev boxes for this Kild, and its services, databases and crons too.
         {off && (
           <>
             {" "}
@@ -172,6 +172,7 @@ function Card({ n, list, now, page, ref }: { n: Node; list: NodeList; now: numbe
               {n.server ? "Server" : n.name}
             </button>
             {n.server && <span className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">This Kild</span>}
+            {!n.server && n.public && <span title="Visitors reach your services here too" className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">Public</span>}
             {n.warnings.length > 0 && <TriangleAlert size={12} aria-label="It has a warning" className="shrink-0 text-warning" />}
           </div>
           <Truncated as="p" className="h-4 text-2xs leading-4 text-fg-subtle">
@@ -193,7 +194,7 @@ function Card({ n, list, now, page, ref }: { n: Node; list: NodeList; now: numbe
       </div>
       <UsageBars n={n} />
       <div className="mt-auto flex h-6 items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1">
+        <div className="flex min-w-0 items-center gap-1 overflow-hidden">
           {n.server ? (
             <span className="truncate text-2xs text-fg-subtle">Everything that is on no node</span>
           ) : n.work.length ? (
@@ -224,7 +225,7 @@ function Quick({ n, list, page }: { n: Node; list: NodeList; page: PageActions }
   return null;
 }
 
-const KIND_ICON: Record<string, LucideIcon> = { sandbox: Boxes, "dev box": Laptop };
+const KIND_ICON: Record<string, LucideIcon> = { sandbox: Boxes, "dev box": Laptop, service: Box, volume: HardDrive };
 /** Names a chip's menu lists before it sends you to the whole list. */
 const CHIP_NAMES = 12;
 

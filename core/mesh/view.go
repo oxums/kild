@@ -451,6 +451,82 @@ func (s *Service) Where(node, workload string) string {
 	return ""
 }
 
+// Ranges are the addresses an environment has on the other machines, those of before included.
+func (s *Service) Ranges(network string) (out []netip.Prefix) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, x := range s.shares {
+		if x.Network == network && x.Node != nodes.ServerID && x.V4.IsValid() {
+			out = append(append(out, x.V4), slices.DeleteFunc(slices.Clone(x.Old), func(p netip.Prefix) bool { return !p.Addr().Is4() })...)
+		}
+	}
+	slices.SortFunc(out, func(a, b netip.Prefix) int { return a.Addr().Compare(b.Addr()) })
+	return out
+}
+
+// Names changes what a workload on a node is found under, without asking the
+// node; nil: nothing of it is known any more. For a machine that does not
+// answer: its copies must not be handed out while others work (D356).
+func (s *Service) Names(ctx context.Context, node, workload string, aliases []string) {
+	s.mu.Lock()
+	var keys []string
+	for key, x := range s.shares {
+		if _, ok := x.Work[workload]; ok && x.Node == node {
+			keys = append(keys, key)
+		}
+	}
+	s.mu.Unlock()
+	aliases = slices.Sorted(slices.Values(aliases))
+	for _, key := range keys {
+		if err := s.change(ctx, key, func(x *share) bool {
+			k, ok := x.Work[workload]
+			switch {
+			case !ok || len(aliases) > 0 && slices.Equal(k.Aliases, aliases):
+				return false
+			case len(aliases) == 0:
+				delete(x.Work, workload)
+			default:
+				k.Aliases = aliases
+				x.Work[workload] = k
+			}
+			return true
+		}); err != nil {
+			s.log.Warn("changing where a workload is found (the next look at the node repairs it)", "node", node, "workload", workload, "err", err)
+		}
+	}
+	if len(keys) > 0 {
+		s.Kick()
+	}
+}
+
+// Route says which environments the routers on other nodes serve (D356): those
+// nodes may open connections to every workload of these environments, wherever
+// it runs. The whole state; nil: none has a router.
+func (s *Service) Route(ctx context.Context, routed map[string][]string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	s.mu.Lock()
+	if !s.loaded || len(routed) == 0 && len(s.in.Routed) == 0 || maps.EqualFunc(routed, s.in.Routed, slices.Equal[[]string]) {
+		loaded := s.loaded
+		s.mu.Unlock()
+		if !loaded && len(routed) > 0 {
+			return problem(503, "mesh_starting", "The network between nodes is starting", "The server reads which machines are in it. This is tried again by itself.")
+		}
+		return nil
+	}
+	was := s.in.Routed
+	s.in.Routed = routed
+	s.mu.Unlock()
+	if err := s.saveInstall(ctx); err != nil {
+		s.mu.Lock()
+		s.in.Routed = was
+		s.mu.Unlock()
+		return err
+	}
+	s.Kick()
+	return nil
+}
+
 // Address is a machine's own address in the network, invalid while there is none.
 func (s *Service) Address(id string) netip.Addr {
 	s.mu.Lock()

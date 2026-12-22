@@ -315,6 +315,82 @@ func TestMeshRules(t *testing.T) {
 	}
 }
 
+// Another node's router opens connections to the environments it serves, here and, through the relay, elsewhere (D356).
+func TestMeshRouterRules(t *testing.T) {
+	mem := newMem()
+	n := testNet(t, mem, nil)
+	ensureEnv(t, n, "env-a") // kild-t-b0, 10.89.0.0/24
+	ensureEnv(t, n, "env-b") // kild-t-b1, 10.89.1.0/24
+	r := meshReq(1, []*networkv1.MeshPeer{meshPeerOf("two", 2, "10.89.255.3"), meshPeerOf("three", 3, "10.89.255.4", "10.89.41.0/24")},
+		&networkv1.MeshNetwork{NetworkId: "env-a", Remote: []string{"10.89.41.0/24"}}, &networkv1.MeshNetwork{NetworkId: "env-b"})
+	r.Routers = []*networkv1.MeshRouter{{Address: "10.89.255.3", Networks: []string{"env-a"}}}
+	in, back := `ms_fwd oifname "kild-t-b0" ip saddr { 10.89.255.3 } ip daddr { 10.89.0.0/24 } return`, `ms_out iifname "kild-t-b0" ip saddr { 10.89.0.0/24 } ip daddr { 10.89.255.3 } ct state established,related return`
+	over, home := `ms_fwd oifname "kild-t-m0" ip saddr { 10.89.255.3 } ip daddr { 10.89.41.0/24 } return`, `ms_fwd oifname "kild-t-m0" ip saddr { 10.89.41.0/24 } ip daddr { 10.89.255.3 } ct state established,related return`
+	setMesh(t, n, r)
+	for want, there := range map[string]bool{in: true, back: true, over: false, home: false} {
+		if strings.Contains(mem.script, want) != there {
+			t.Errorf("on a node, a rule %q: %v", want, !there)
+		}
+	}
+	r = clone(r)
+	r.Generation, r.RouterAddress = 2, ""
+	setMesh(t, n, r)
+	for _, want := range []string{in, back, over, home} {
+		if !strings.Contains(mem.script, want) {
+			t.Errorf("on the relay the rules lack %q", want)
+		}
+	}
+	for _, line := range strings.Split(mem.script, "\n") {
+		if strings.Contains(line, "10.89.255.3 }") && (strings.Contains(line, "b1") || strings.Contains(line, "10.89.1.0")) {
+			t.Errorf("the router reaches an environment it does not serve: %s", line)
+		}
+	}
+	r = clone(r)
+	r.Generation, r.Routers[0].Networks = 3, []string{"env-z"}
+	if _, err := n.SetMesh(context.Background(), connect.NewRequest(r)); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("a router for a network that is not listed: %v", err)
+	}
+}
+
+// Workloads on other nodes reach their environment's node services here, and a
+// kild connect peer reaches them, with this node's address (D356).
+func TestMeshServicesAndConnect(t *testing.T) {
+	in := ruleInput{Table: "t", BridgeGlob: "kild-t-b*", SetSize: 1024, CIDRs4: []string{"10.89.0.0/24", "10.89.1.0/24"},
+		Nets:    []ruleNet{{Bridge: "kild-t-b0", GW4: "10.89.0.1", Services: [][2]uint32{{6379, 7691}}}, {Bridge: "kild-t-b1", GW4: "10.89.1.1", Services: [][2]uint32{{80, 7692}}}},
+		Connect: []ruleConnect{{Dev: "kild-t-c0", Bridge: "kild-t-b0", Pool: "10.249.3.0/24", GW4: "10.89.0.1"}, {Dev: "kild-t-c1", Bridge: "kild-t-b1", Pool: "10.249.4.0/24", GW4: "10.89.1.1"}}}
+	alone := render(in)
+	in.Mesh = &ruleMesh{Dev: "kild-t-m0", Addr: "10.89.255.1", Nodes: "10.89.255.0/24", Port: 51871, ServicePort: 5100,
+		Nets: []ruleMeshNet{{ID: "env-a", Bridge: "kild-t-b0", Local: []string{"10.89.0.0/24"}, Remote: []string{"10.89.41.0/24"}}, {ID: "env-b", Bridge: "kild-t-b1", Local: []string{"10.89.1.0/24"}}}}
+	s := render(in)
+	for _, want := range []string{
+		`eg_pre iifname "kild-t-m0" ip saddr { 10.89.41.0/24 } ip daddr 10.89.0.1 tcp dport 6379 dnat ip to 10.89.0.1:7691`,
+		`ms_host ip saddr { 10.89.41.0/24 } ip daddr 10.89.0.1 tcp dport 7691 accept`,
+		`cn_out iifname "kild-t-c0" oifname "kild-t-m0" ip saddr 10.249.3.0/24 ip daddr { 10.89.41.0/24 } return`,
+		`forward iifname "kild-t-c0" oifname "kild-t-m0" ip saddr 10.249.3.0/24 ip daddr { 10.89.41.0/24 } accept`,
+		`postrouting iifname "kild-t-c0" oifname "kild-t-m0" ip saddr 10.249.3.0/24 snat ip to 10.89.255.1`,
+		`ms_fwd oifname "kild-t-c0" ip saddr { 10.89.41.0/24 } ip daddr 10.249.3.0/24 ct state established,related return`,
+	} {
+		i := strings.Index(s, want+"\n")
+		if i < 0 {
+			t.Errorf("rules lack %q", want)
+			continue
+		}
+		if strings.Contains(alone, want) {
+			t.Errorf("a machine alone has %q", want)
+		}
+		for _, end := range []string{`cn_out reject`, `ms_fwd counter name "ms_refused" drop`, `ms_host counter name "ms_refused" drop`, `forward oifname "kild-t-m0" iifname !=`} {
+			if strings.HasPrefix(want, end[:strings.Index(end, " ")]+" ") && i > strings.Index(s, end) {
+				t.Errorf("%q comes after %q", want, end)
+			}
+		}
+	}
+	for _, line := range strings.Split(s, "\n") { // env-b is on no other node
+		if strings.Contains(line, "kild-t-m0") && (strings.Contains(line, "c1") || strings.Contains(line, "7692")) || strings.Contains(line, "10.89.41.0") && strings.Contains(line, "10.249.4.0") {
+			t.Errorf("another environment gets a way: %s", line)
+		}
+	}
+}
+
 // The server's node passes packets on, only inside one environment.
 func TestMeshRelayRules(t *testing.T) {
 	mem := newMem()

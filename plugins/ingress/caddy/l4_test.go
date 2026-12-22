@@ -93,7 +93,7 @@ func TestTCPFailoverStatusAndLogs(t *testing.T) {
 	if n != 1 || lines[0].DeploymentId != "d" || lines[0].Status != 502 {
 		t.Fatalf("want one failure line for the deployment within logMs, got %d: %v", n, lines)
 	}
-	st := l4Status(tcpRoute(port, false, deadAddr, good.Addr().String())[0], &Config{}, nil, s, newUDPSet())
+	st := (&router{l4: s, udp: newUDPSet()}).l4Status(tcpRoute(port, false, deadAddr, good.Addr().String())[0], &Config{})
 	if st.State != ingressv1.RouteState_ROUTE_STATE_READY || st.L4 == nil || st.PublicUrls[0] != "tcp://localhost:"+strconv.Itoa(int(port)) {
 		t.Fatalf("route status %v", st)
 	}

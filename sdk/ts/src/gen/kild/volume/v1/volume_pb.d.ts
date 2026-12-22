@@ -78,6 +78,23 @@ export declare type Capabilities = Message<"kild.volume.v1.Capabilities"> & {
    * @generated from field: bool set_owner = 7;
    */
   setOwner: boolean;
+
+  /**
+   * 8 is reserved for block_format (D357).
+   * Every machine with this driver reaches the same data (a network file
+   * system), so a workload may move without its data being copied. False, the
+   * safe answer: the data is on the machine it was made on, and only there.
+   *
+   * @generated from field: bool shared = 9;
+   */
+  shared: boolean;
+
+  /**
+   * Export and Import work
+   *
+   * @generated from field: bool transfer = 10;
+   */
+  transfer: boolean;
 };
 
 /**
@@ -230,6 +247,28 @@ export declare type Volume = Message<"kild.volume.v1.Volume"> & {
    * @generated from field: string group_id = 8;
    */
   groupId: string;
+
+  /**
+   * the highest AttachRequest.fence or DetachRequest.fence seen
+   *
+   * @generated from field: uint64 fence = 9;
+   */
+  fence: bigint;
+
+  /**
+   * Nothing may mount it: its data was moved to another machine, or is still
+   * arriving. The files are there and Export works.
+   *
+   * @generated from field: bool closed = 10;
+   */
+  closed: boolean;
+
+  /**
+   * closed because no import completed yet: half a copy. No fence opens it, only an import does
+   *
+   * @generated from field: bool arriving = 11;
+   */
+  arriving: boolean;
 };
 
 /**
@@ -451,6 +490,24 @@ export declare type AttachRequest = Message<"kild.volume.v1.AttachRequest"> & {
    * @generated from field: bool take_over = 3;
    */
   takeOver: boolean;
+
+  /**
+   * Which machine may write the volume is decided by the core, and every
+   * decision has a higher number (D356). The driver keeps the highest it was
+   * ever given and refuses a lower one with FailedPrecondition, so a core or a
+   * workload that slept through a move cannot write the copy it remembers.
+   * 0: a core that runs on one machine; refused once a number was given.
+   *
+   * @generated from field: uint64 fence = 4;
+   */
+  fence: bigint;
+
+  /**
+   * open a closed volume again: the core moved it back. Needs a higher fence
+   *
+   * @generated from field: bool reopen = 5;
+   */
+  reopen: boolean;
 };
 
 /**
@@ -500,6 +557,15 @@ export declare type DetachRequest = Message<"kild.volume.v1.DetachRequest"> & {
    * @generated from field: uint64 generation = 3;
    */
   generation: bigint;
+
+  /**
+   * Set: close the volume for good to everything below this number, whoever
+   * holds it: it moved to another machine. workload_id may then be empty. A
+   * lower number than the one held is refused.
+   *
+   * @generated from field: uint64 fence = 4;
+   */
+  fence: bigint;
 };
 
 /**
@@ -1102,6 +1168,197 @@ export declare type SetOwnerResponse = Message<"kild.volume.v1.SetOwnerResponse"
 export declare const SetOwnerResponseSchema: GenMessage<SetOwnerResponse>;
 
 /**
+ * @generated from message kild.volume.v1.ExportRequest
+ */
+export declare type ExportRequest = Message<"kild.volume.v1.ExportRequest"> & {
+  /**
+   * @generated from field: string volume_id = 1;
+   */
+  volumeId: string;
+
+  /**
+   * Send the content only of files that changed at or after this time by the
+   * clock of this machine (ExportResponse.started_at_ms of an earlier export);
+   * all others are listed. 0: everything.
+   *
+   * @generated from field: int64 changed_since_ms = 2;
+   */
+  changedSinceMs: bigint;
+};
+
+/**
+ * Describes the message kild.volume.v1.ExportRequest.
+ * Use `create(ExportRequestSchema)` to create a new message.
+ */
+export declare const ExportRequestSchema: GenMessage<ExportRequest>;
+
+/**
+ * TreeSum describes a volume's files: two sides with the same sum hold the
+ * same names, types, sizes, times, modes, owners and link targets.
+ *
+ * @generated from message kild.volume.v1.TreeSum
+ */
+export declare type TreeSum = Message<"kild.volume.v1.TreeSum"> & {
+  /**
+   * sha256, hex
+   *
+   * @generated from field: string digest = 1;
+   */
+  digest: string;
+
+  /**
+   * @generated from field: uint64 files = 2;
+   */
+  files: bigint;
+
+  /**
+   * @generated from field: uint64 bytes = 3;
+   */
+  bytes: bigint;
+};
+
+/**
+ * Describes the message kild.volume.v1.TreeSum.
+ * Use `create(TreeSumSchema)` to create a new message.
+ */
+export declare const TreeSumSchema: GenMessage<TreeSum>;
+
+/**
+ * @generated from message kild.volume.v1.ExportResponse
+ */
+export declare type ExportResponse = Message<"kild.volume.v1.ExportResponse"> & {
+  /**
+   * first message only
+   *
+   * @generated from field: int64 started_at_ms = 1;
+   */
+  startedAtMs: bigint;
+
+  /**
+   * @generated from field: bytes data = 2;
+   */
+  data: Uint8Array;
+
+  /**
+   * last message only: of the volume when the export ended
+   *
+   * @generated from field: kild.volume.v1.TreeSum sum = 3;
+   */
+  sum?: TreeSum | undefined;
+};
+
+/**
+ * Describes the message kild.volume.v1.ExportResponse.
+ * Use `create(ExportResponseSchema)` to create a new message.
+ */
+export declare const ExportResponseSchema: GenMessage<ExportResponse>;
+
+/**
+ * @generated from message kild.volume.v1.ImportStart
+ */
+export declare type ImportStart = Message<"kild.volume.v1.ImportStart"> & {
+  /**
+   * @generated from field: kild.volume.v1.VolumeSpec spec = 1;
+   */
+  spec?: VolumeSpec | undefined;
+
+  /**
+   * the number the core will attach it with; above the volume's
+   *
+   * @generated from field: uint64 fence = 2;
+   */
+  fence: bigint;
+};
+
+/**
+ * Describes the message kild.volume.v1.ImportStart.
+ * Use `create(ImportStartSchema)` to create a new message.
+ */
+export declare const ImportStartSchema: GenMessage<ImportStart>;
+
+/**
+ * @generated from message kild.volume.v1.ImportRequest
+ */
+export declare type ImportRequest = Message<"kild.volume.v1.ImportRequest"> & {
+  /**
+   * @generated from oneof kild.volume.v1.ImportRequest.msg
+   */
+  msg: {
+    /**
+     * first message
+     *
+     * @generated from field: kild.volume.v1.ImportStart start = 1;
+     */
+    value: ImportStart;
+    case: "start";
+  } | {
+    /**
+     * @generated from field: bytes data = 2;
+     */
+    value: Uint8Array;
+    case: "data";
+  } | {
+    /**
+     * Last message. A stream that ends without it changes nothing about
+     * Volume.closed.
+     *
+     * @generated from field: kild.volume.v1.ImportEnd end = 3;
+     */
+    value: ImportEnd;
+    case: "end";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kild.volume.v1.ImportRequest.
+ * Use `create(ImportRequestSchema)` to create a new message.
+ */
+export declare const ImportRequestSchema: GenMessage<ImportRequest>;
+
+/**
+ * @generated from message kild.volume.v1.ImportEnd
+ */
+export declare type ImportEnd = Message<"kild.volume.v1.ImportEnd"> & {
+  /**
+   * the volume may be used now, when the sums agree
+   *
+   * @generated from field: bool complete = 1;
+   */
+  complete: boolean;
+
+  /**
+   * the source's; compared when complete
+   *
+   * @generated from field: kild.volume.v1.TreeSum sum = 2;
+   */
+  sum?: TreeSum | undefined;
+};
+
+/**
+ * Describes the message kild.volume.v1.ImportEnd.
+ * Use `create(ImportEndSchema)` to create a new message.
+ */
+export declare const ImportEndSchema: GenMessage<ImportEnd>;
+
+/**
+ * @generated from message kild.volume.v1.ImportResponse
+ */
+export declare type ImportResponse = Message<"kild.volume.v1.ImportResponse"> & {
+  /**
+   * of the volume now
+   *
+   * @generated from field: kild.volume.v1.TreeSum sum = 1;
+   */
+  sum?: TreeSum | undefined;
+};
+
+/**
+ * Describes the message kild.volume.v1.ImportResponse.
+ * Use `create(ImportResponseSchema)` to create a new message.
+ */
+export declare const ImportResponseSchema: GenMessage<ImportResponse>;
+
+/**
  * @generated from service kild.volume.v1.VolumeService
  */
 export declare const VolumeService: GenService<{
@@ -1337,6 +1594,32 @@ export declare const VolumeService: GenService<{
     methodKind: "server_streaming";
     input: typeof SetOwnerRequestSchema;
     output: typeof SetOwnerResponseSchema;
+  },
+  /**
+   * A volume's files as a tar stream, for a copy on another machine (D356).
+   * Runs while the volume is in use too: what changes meanwhile is picked up
+   * by a second export with changed_since_ms, once the writer has stopped.
+   * Optional (capabilities.transfer); Unimplemented otherwise.
+   *
+   * @generated from rpc kild.volume.v1.VolumeService.Export
+   */
+  export: {
+    methodKind: "server_streaming";
+    input: typeof ExportRequestSchema;
+    output: typeof ExportResponseSchema;
+  },
+  /**
+   * Makes a volume hold exactly what an Export sends. The volume is made when
+   * it is missing and stays closed (Volume.closed) until an import that says
+   * complete ended well, so nothing ever starts on half a copy. A volume that
+   * is there and open is refused: an import never writes over data in use.
+   *
+   * @generated from rpc kild.volume.v1.VolumeService.Import
+   */
+  import: {
+    methodKind: "client_streaming";
+    input: typeof ImportRequestSchema;
+    output: typeof ImportResponseSchema;
   },
 }>;
 

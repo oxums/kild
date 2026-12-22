@@ -197,7 +197,7 @@ Records the device's public key with an address from the environment's block (re
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `address` | `string` | yes | The device's tunnel address, 10.249.3.7/32. |
-| `allowedIps` | `string[]` | yes | What the tunnel routes: the environment's network and the node's tunnel address. Nothing else. |
+| `allowedIps` | `string[]` | yes | What the tunnel routes: the environment's networks, on every node it runs on now, and the server's tunnel address. Nothing else. |
 | `bind` | `string` | yes | connect.local.bind |
 | `dns` | `string` |  | The environment's resolver, for .internal names only (split DNS). |
 | `domain` | `string` | yes | The suffix the resolver answers: internal. |

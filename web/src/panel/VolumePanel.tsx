@@ -35,6 +35,9 @@ import { useOnSignal } from "./panel-store";
 import { openFileBrowser } from "@/files/store";
 import { Skeleton } from "@/ui/skeleton";
 import { fixPermissions, ownerTip, useVolumeOwner } from "./volume-perms";
+import { LostNode } from "@/nodes/LostNode";
+import { usePlaces } from "@/nodes/placement-queries";
+import { VolumeNode } from "@/nodes/VolumeNode";
 
 export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volumeId: string; onClose(): void }) {
   const found = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => volumeIn(v, volumeId) }).data;
@@ -65,6 +68,7 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
   const [attachTo, setAttachTo] = useState("");
   const menu = useContextMenu(() => volumeMenu(volumeId));
   const perms = useVolumeOwner(envId, volumeId, !staged).data;
+  const places = usePlaces(envId, found?.owner?.id ?? "", [volumeId]);
 
   useOnSignal("volume.resize", () => sizeRef.current?.querySelector<HTMLElement>("button, input")?.focus());
   useOnSignal("volume.group", () => {
@@ -173,6 +177,7 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
         </div>
         <IconButton label="Close panel" shortcut={["escape"]} icon={X} onClick={onClose} />
       </header>
+      <LostNode envId={envId} places={places} />
 
       {/* Usage: the bar fills with a spring; numbers keep fixed digits so they never jiggle. */}
       <div className="rounded-lg bg-surface p-3.5 shadow-[0_0_0_1px_var(--color-line)]">
@@ -214,6 +219,7 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
         )}
       </div>
 
+      <VolumeNode envId={envId} volumeId={volumeId} />
       <Button className="w-full" icon={FolderOpen} onClick={() => openFileBrowser(volumeId, volume.name)}>
         Browse files
       </Button>

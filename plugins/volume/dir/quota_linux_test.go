@@ -63,7 +63,7 @@ func TestProjectQuota(t *testing.T) {
 	loopDev = string(bytes.TrimSpace(out))
 	run("mount", "-o", "prjquota", loopDev, mnt)
 
-	d := &driver{env: &sdk.Env{Logger: slog.Default()}, opts: Options{ID: ID}, usage: map[string]usageEntry{}}
+	d := newDriver(&sdk.Env{Logger: slog.Default()}, Options{ID: ID})
 	cfg, _ := json.Marshal(map[string]any{"root": mnt + "/volumes", "minFreeGiB": 0, "usageCacheSeconds": 0})
 	ctx := context.Background()
 	if err := d.configure(ctx, cfg); err != nil {

@@ -217,6 +217,9 @@ func insightServices(doc *domain.Document) []insight.Service {
 		c := spec.Config
 		sv := insight.Service{ID: id, Name: r.Name, Kind: string(r.Kind), MemoryLimit: c.MemoryLimit, CPULimit: c.CPULimit,
 			Replicas: max(1, int(c.Replicas)), SleepWhenIdle: c.SleepWhenIdle, SelfSizing: selfSizing(r, c.MemoryKillThreshold, c.MemorySizeRuntimes)}
+		if len(deploy.PlacementOf(r).Regions) > 0 {
+			sv.Replicas = 1 // counted per region (D356): "one fewer" would not say where
+		}
 		if c.CronSchedule != "" {
 			sv.Kind = string(domain.KindCron)
 		}
@@ -700,8 +703,8 @@ func (s *Server) registerInsightOps() {
 			for _, n := range v.Nodes {
 				if in.Body.NodeID == "" || in.Body.NodeID == n.ID {
 					f := insight.FitOn(n, specs)
-					if n.Remote {
-						f.Fits, f.Blocking = false, append(f.Blocking, "Services and databases run on the server's own machine for now. Nodes take sandboxes, coding tasks and dev boxes.")
+					if n.Remote && !FlagPlacement.On(s.cfg, config.Instance) {
+						f.Fits, f.Blocking = false, append(f.Blocking, "Services on several nodes are switched off (features.placement), so nodes only take sandboxes, coding tasks and dev boxes.")
 					}
 					out.Nodes = append(out.Nodes, f)
 				}
@@ -785,7 +788,7 @@ func (s *Server) capacity(ctx context.Context) (*CapacityView, error) {
 			}
 		}
 	}
-	comps := &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes}
+	comps := &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes, Fleet: s.fleet}
 	timeout := setInsightTimeout.Get(s.cfg, config.Instance)
 	var cores, mem float64
 	for _, id := range bs { // they share the machine: the larger answer wins
@@ -953,7 +956,6 @@ func (s *Server) fitSpecs(ctx context.Context, resourceID, template string, spec
 		var spec struct {
 			Config struct {
 				CPULimit float64 `json:"cpuLimit"`
-				Replicas float64 `json:"replicas"`
 			} `json:"config"`
 		}
 		_ = json.Unmarshal(r.Spec, &spec)
@@ -965,7 +967,7 @@ func (s *Server) fitSpecs(ctx context.Context, resourceID, template string, spec
 		if cpu == 0 {
 			cpu = unsetCPU
 		}
-		return []insight.Spec{{Name: r.Name, Memory: mem, CPU: cpu, Replicas: max(1, int(spec.Config.Replicas))}}, nil
+		return []insight.Spec{{Name: r.Name, Memory: mem, CPU: cpu, Replicas: deploy.ReplicasOf(r)}}, nil
 	case template != "":
 		cat, err := bundledCatalog()
 		if err != nil {

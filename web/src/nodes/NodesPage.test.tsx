@@ -46,7 +46,7 @@ MotionGlobalConfig.skipAnimations = true;
 
 const LISTENER: Listener = { open: true, address: ":4443", servers: ["203.0.113.10:4443"] };
 const node = (p: Partial<Node> = {}): Node => ({
-  id: "node_1", name: "berlin", server: false, state: "ready", usable: true, stale: false, cordoned: false, needsUpdate: false, updating: false, checking: false,
+  id: "node_1", name: "berlin", server: false, state: "ready", usable: true, stale: false, cordoned: false, needsUpdate: false, updating: false, checking: false, public: false,
   version: "1.4.0", arch: "arm64", lastSeen: "2026-12-22T14:02:00Z", checks: [], steps: [], warnings: [], work: [], ...p,
 });
 const SERVER = node({ id: "server", name: "server", server: true, arch: "amd64" });

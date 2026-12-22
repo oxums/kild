@@ -11,9 +11,10 @@ import { copy, errorText } from "@/panel/ops";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { nodesApi, type JoinToken, type MeshOverview, type MeshPath, type Node, type NodeList, type Work } from "./api";
-import { cannotRemove, drainPlan, removePlan } from "./logic";
+import { cannotRemove, dataStays, drainPlan, removePlan } from "./logic";
 import { envCount, latencyText, movesText, pairStart, pairText } from "./mesh-logic";
 import { PlanBody } from "./PlanBody";
+import { readPlacement } from "./placement-queries";
 import { dropNode, nk, putNode, putPath, readMesh } from "./queries";
 
 export { copy };
@@ -31,6 +32,36 @@ export const setCordon = (n: Node, on: boolean) =>
     on ? `Couldn't close ${n.name} for new work` : `Couldn't open ${n.name} for new work`,
     on ? "What runs there stays. Allow new work again from the same menu." : undefined,
   ).catch(swallow);
+
+const called = (n: Node) => (n.server ? "The server" : n.name);
+
+/** Services ask for replicas per region. What runs already moves with the next deployment. Fails when the server refuses the name. */
+export const setRegion = (n: Node, region: string) =>
+  act(nodesApi.configure(n.id, { region }), "Changing its region…", region ? `${called(n)} is in ${region}` : `${called(n)} is in no region`, "Couldn't change its region", "Services that ask for regions use it from their next deployment on.").then(readPlacement);
+
+/** Where visitors reach it, when that is not where its connection comes from. */
+export const setAddresses = (n: Node, publicAddresses: string[]) =>
+  act(nodesApi.configure(n.id, { publicAddresses }), "Saving its public addresses…", `The public addresses of ${n.name} are saved`, "Couldn't save its public addresses");
+
+/** A router with the keys of what it serves is a matter of trust, so both ways ask. */
+export async function setPublic(n: Node, on: boolean) {
+  const ok = await confirm(
+    on
+      ? {
+          title: `Let ${n.name} serve public traffic?`,
+          body: `A router starts there and gets the certificates and private keys of the names it serves. Do this only with a machine you trust with them. The DNS records Kild keeps get its address too, so ports 80 and 443 have to be open on it.`,
+          confirmLabel: "Serve public traffic",
+        }
+      : {
+          title: `Stop serving public traffic from ${n.name}?`,
+          body: `Its address leaves the DNS records Kild keeps, and its router stops. Visitors whose DNS still has the old answer try the next address. What runs there keeps running.`,
+          confirmLabel: "Stop serving",
+          danger: true,
+        },
+  );
+  if (!ok) return;
+  await act(nodesApi.configure(n.id, { public: on }), on ? `Starting a router on ${n.name}…` : `Stopping the router on ${n.name}…`, on ? `${n.name} serves public traffic` : `${n.name} serves no public traffic any more`, `Couldn't change whether ${n.name} serves public traffic`).catch(swallow);
+}
 
 /** force: also pause what is in use. */
 export async function drainNode(n: Node, force = false) {
@@ -71,7 +102,7 @@ export const checkFromMenu = (n: Node) =>
     .catch(swallow);
 
 export const updateNode = (n: Node, version: string) =>
-  act(nodesApi.update(n.id), `Updating ${n.name}…`, `${n.name} is updating to ${version}`, `Couldn't update ${n.name}`, "Its sandboxes keep running while its agent restarts.").catch(swallow);
+  act(nodesApi.update(n.id), `Updating ${n.name}…`, `${n.name} is updating to ${version}`, `Couldn't update ${n.name}`, "What runs there keeps running while its agent restarts.").catch(swallow);
 
 /**
  * Asks, removes, and shows what may be left on the machine until dismissed.
@@ -80,7 +111,7 @@ export const updateNode = (n: Node, version: string) =>
 export async function removeNode(was: Node, leave = false): Promise<boolean> {
   // The menu or toast this comes from may be older than the list. From here on the plan is fixed: what is shown is what is sent.
   const n = queryClient.getQueryData<NodeList>(nk.list)?.nodes.find((x) => x.id === was.id) ?? was;
-  const blocked = cannotRemove(n);
+  const blocked = cannotRemove(n) || (!leave && dataStays(n));
   if (blocked) {
     toast({ title: `${n.name} cannot be removed right now`, description: `${blocked}.`, tone: "info" });
     return false;
@@ -219,8 +250,11 @@ export async function renumber(o: MeshOverview, show: () => void) {
 
 export const openNode = (id: string) => void router.navigate({ to: "/settings/nodes", search: { node: id } });
 
+const ON_CANVAS = new Set(["service", "service with a volume", "volume"]);
+
 /** Opens a piece of work where it lives. A sandbox's environment is asked for on click: the nodes list does not carry it. */
 export async function openWork(w: Work) {
+  if (ON_CANVAS.has(w.kind) && w.projectId && w.environmentId) return void router.navigate({ to: "/p/$projectId/e/$envId", params: { projectId: w.projectId, envId: w.environmentId }, search: { sel: w.id } });
   if (w.kind === "dev box" && w.projectId) return void router.navigate({ to: "/p/$projectId/devboxes", params: { projectId: w.projectId }, search: { box: w.id } });
   try {
     const at = await nodesApi.sandboxHome(w.id);

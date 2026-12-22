@@ -77,8 +77,19 @@ pub fn node(allow: &[&str]) -> Value {
     })
 }
 
+/// A guest, copied into the state directory: the sandbox lets the program read nothing else.
 pub fn guest(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests").join(format!("{name}.wasm"))
+    static COPIED: Mutex<()> = Mutex::new(());
+    let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests").join(format!("{name}.wasm")));
+    let bytes = bytes.unwrap();
+    let to = dir().join(format!("{name}-{}.wasm", &digest(&bytes)[7..23]));
+    let _one = COPIED.lock();
+    if !to.exists() {
+        let tmp = to.with_extension(std::process::id().to_string());
+        std::fs::write(&tmp, bytes).unwrap();
+        std::fs::rename(tmp, &to).unwrap();
+    }
+    to
 }
 
 pub fn digest(bytes: &[u8]) -> String {
@@ -119,7 +130,8 @@ pub struct Server {
     logs: Arc<Mutex<Vec<Value>>>,
 }
 
-static ENGINE: LazyLock<wasmtime::Engine> = LazyLock::new(|| engine(&settings()));
+/// Tests run at once on it, so it has more slots than any runner here gives out.
+static ENGINE: LazyLock<wasmtime::Engine> = LazyLock::new(|| engine(&with(settings(), json!({"poolSlots": 512}))));
 
 fn engine(settings: &Value) -> wasmtime::Engine {
     let cfg: Config = serde_json::from_value(settings.clone()).unwrap();

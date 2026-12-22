@@ -278,6 +278,33 @@ func echo(w http.ResponseWriter, r *http.Request) {
 	result(w, &functionv1.InvokeResponse{Status: 200})
 }
 
+// The client has the whole answer and uses its connection again before the
+// core knows how the call ended.
+func TestStreamEndsBadlyAfterAWholeAnswer(t *testing.T) {
+	stop := make(chan struct{})
+	s := newStream(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			echo(w, r)
+			return
+		}
+		w.Header().Set("Content-Length", "5")
+		_, _ = io.WriteString(w, "hello")
+		_ = http.NewResponseController(w).Flush()
+		<-stop
+		panic(http.ErrAbortHandler)
+	})
+	if res, body := s.do("GET", "/", nil); res.StatusCode != 200 || body != "hello" {
+		t.Fatalf("%d %q", res.StatusCode, body)
+	}
+	time.AfterFunc(200*time.Millisecond, func() { close(stop) })
+	if res, body := s.do("POST", "/", strings.NewReader("again")); res.StatusCode != 200 || body != "again" {
+		t.Errorf("the next request on the connection: %d %q", res.StatusCode, body)
+	}
+	if inv := s.invocations(2)[1]; !strings.Contains(inv.Error, "stopped while the function answered") {
+		t.Errorf("recorded %q", inv.Error)
+	}
+}
+
 func TestStreamSentAgain(t *testing.T) {
 	s := newStream(t, echo)
 	mustSet(t, s.cfg, setStreamReplay.Key, 1024)

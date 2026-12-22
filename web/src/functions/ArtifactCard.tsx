@@ -130,6 +130,7 @@ function UploadBox({ upload, children }: { upload: Upload | undefined; children:
               <span className="shrink-0 text-2xs text-fg-subtle tabular">{saving ? `${doing}…` : `${bytes(running.sent, 1)} of ${bytes(total, 1)}`}</span>
               <IconButton label={saving ? `It has arrived. ${doing}…` : "Cancel the upload"} icon={X} size="icon-sm" disabled={saving} onClick={running.cancel} />
             </div>
+            {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a bar that springs with a transform; <progress> can't */}
             <div role="progressbar" aria-label={`Uploading ${running.file.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={saving ? undefined : Math.round(part * 100)} className="relative mr-2 h-1 overflow-hidden rounded-full bg-tint/[0.08] text-accent">
               {saving ? <span className="k-indeterminate" /> : <motion.div className="h-full origin-left rounded-full bg-accent" initial={{ scaleX: 0 }} animate={{ scaleX: part }} transition={spring} />}
             </div>

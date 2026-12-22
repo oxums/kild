@@ -420,6 +420,9 @@ impl Shared {
                         }
                         Some(wire::Frame::End) if !ended => {
                             ended = true;
+                            // It has everything: a plain close from here on. Before the
+                            // shutdown, as macOS refuses options once both ways are shut.
+                            let _ = SockRef::from(AsRef::<TcpStream>::as_ref(&to)).set_linger(None);
                             let _ = to.shutdown().await;
                         }
                         _ => return End::Broken,
@@ -443,9 +446,6 @@ impl Shared {
             End::LocalGone => Some(CloseFrame { code: CloseCode::Normal, reason: "".into() }),
             End::Broken => Some(CloseFrame { code: CloseCode::Protocol, reason: "not a kild-tcp.v1 message".into() }),
         };
-        if ended {
-            let _ = SockRef::from(&local).set_linger(None); // it has everything: a plain close
-        }
         drop(local);
         // A moment for the close to go through; the local side no longer waits.
         let _ = timeout(Duration::from_secs(1), async {

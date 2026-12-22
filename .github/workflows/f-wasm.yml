@@ -99,12 +99,12 @@ jobs:
         working-directory: tools/f-wasm
         run: |
           echo "Landlock: $(cat /sys/kernel/security/lsm 2>/dev/null || echo unknown), kernel $(uname -r)"
-          cargo test --locked
+          cargo test --locked --no-fail-fast
       # Released programs use musl, whose system calls are not glibc's: the
       # sandbox has to let both live.
       - name: Test the sandbox and the program with musl
         working-directory: tools/f-wasm
-        run: cargo test --locked --target "$TARGET" --test sandbox --test process
+        run: cargo test --locked --no-fail-fast --target "$TARGET" --test sandbox --test process
       - name: Build
         working-directory: tools/f-wasm
         run: |
@@ -154,7 +154,7 @@ jobs:
           key: f-wasm-windows-${{ hashFiles('tools/f-wasm/Cargo.lock', 'tools/f-wasm/rust-toolchain.toml') }}
           restore-keys: f-wasm-windows-
       - name: Test
-        run: cargo test --locked
+        run: cargo test --locked --no-fail-fast
 
   advisories:
     name: advisories (RustSec)

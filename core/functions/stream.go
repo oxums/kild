@@ -179,7 +179,7 @@ func (s *Service) serveStream(w http.ResponseWriter, r *http.Request, runner str
 		inv.Error = how.Error
 	}
 	s.recordStream(r.Context(), runner, snap.ProjectID, d.EnvironmentID, &inv, trace, r.URL.RawQuery, start, how)
-	if inv.Error != "" {
+	if inv.Error != "" && sent != res.ContentLength { // after a whole one, the client may already use the connection again
 		panic(http.ErrAbortHandler) // the status is out: cutting the connection is how the client learns that the answer is not whole
 	}
 }

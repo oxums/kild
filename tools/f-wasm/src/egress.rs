@@ -628,17 +628,21 @@ mod tests {
 
     #[tokio::test]
     async fn a_lookup_given_up_keeps_its_slot_until_it_ends() {
-        let all = [1; 3].map(|n| Arc::new(Semaphore::new(n)));
-        let [slots, project, client] = all.clone();
-        let slot = slots.clone().acquire_owned().await.unwrap();
-        assert!(matches!(
-            lookup("name.invalid", Instant::now(), [project, client], slot).await,
-            Err(Error::DnsTimeout)
-        ));
-        assert_eq!(all.each_ref().map(|s| s.available_permits()), [0; 3], "the thread still runs");
-        for s in all {
-            let back = tokio::time::timeout(Duration::from_secs(60), s.acquire()).await;
-            assert!(back.is_ok(), "given back");
+        // A resolver that answers at once is not given up: then the next round tells.
+        for _ in 0..200 {
+            let all = [1; 3].map(|n| Arc::new(Semaphore::new(n)));
+            let [slots, project, client] = all.clone();
+            let slot = slots.clone().acquire_owned().await.unwrap();
+            let got = lookup("name.invalid", Instant::now(), [project, client], slot).await;
+            let held = all.each_ref().map(|s| s.available_permits()) == [0; 3];
+            for s in all {
+                let back = tokio::time::timeout(Duration::from_secs(60), s.acquire()).await;
+                assert!(back.is_ok(), "given back");
+            }
+            if matches!(got, Err(Error::DnsTimeout)) && held {
+                return;
+            }
         }
+        panic!("no lookup that was given up held its places while its thread still ran");
     }
 }

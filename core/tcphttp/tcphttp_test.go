@@ -444,6 +444,12 @@ func TestUsageOfAnOpenConnectionIsCountedOnce(t *testing.T) {
 	if readOne(t, c) != "again" {
 		t.Fatal("no echo")
 	}
+	// What came in is counted once it is passed on, and the echo can be quicker.
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if o := f.svc.Open(a.ID); len(o) == 1 && o[0].BytesIn == 10 {
+			break
+		}
+	}
 	if now, _ := f.svc.Get(f.ctx, a.ID); now.BytesIn != 10 || now.Connections != 1 {
 		t.Errorf("half written: %+v", now)
 	}

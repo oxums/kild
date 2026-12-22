@@ -250,7 +250,7 @@ A **coding workspace** is a sandbox created from a template image with coding-ag
 
 **Triggers**: manual; from the assistant's "Fix it"; on an alert; on a schedule. Issue-label triggers can follow.
 
-**Automations** (P4) combine a trigger, a prompt and a workspace template, for example "when a deployment fails, investigate and open a fix".
+**Automations** (P4) combine a trigger, a prompt and a workspace template, for example "when a deployment fails, investigate and open a fix". Built in D354 (`core/automations`): an event of the project, a schedule or a signed request starts a headless coding task that opens a pull request, as a person whose rights are checked at every run, with a monthly budget. Its sandbox reaches only `coding.egress.allow`, and changes to files in `coding.protected_paths` wait for a click.
 
 ### As built in P3 (D105 to D108)
 

@@ -291,8 +291,9 @@ func (s *Server) registerGitHubURLs() {
 		})
 
 	type hookIn struct {
-		Instance string `path:"instance" doc:"The g/github instance id."`
-		urlsIn
+		Instance    string `path:"instance" doc:"The g/github instance id."`
+		CallbackURL string `query:"callbackUrl" doc:"Use this callback address instead of build.callback_url."`
+		WebhookURL  string `query:"webhookUrl" doc:"Use this webhook address instead of build.webhook_url."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "get-github-app-urls", Method: http.MethodGet, Path: "/v1/sources/github/{instance}/urls", Tags: tags,
 		Summary: "An existing GitHub App's URLs against the configured ones (admins)",

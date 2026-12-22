@@ -35,6 +35,12 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild agent join`](/reference/cli/kild-agent-join/) | Make this machine a node of another Kild (root) |
 | [`kild agent leave`](/reference/cli/kild-agent-leave/) | Stop being a node: remove what the other Kild ran here, and its certificate (root) |
 | [`kild agent status`](/reference/cli/kild-agent-status/) | Show the agent's checks and host components |
+| [`kild agent task`](/reference/cli/kild-agent-task/) | Coding tasks: an agent changes a repository and opens a pull request |
+| [`kild agent task cancel`](/reference/cli/kild-agent-task-cancel/) | Stop a coding task |
+| [`kild agent task list`](/reference/cli/kild-agent-task-list/) | An environment's coding tasks |
+| [`kild agent task release`](/reference/cli/kild-agent-task-release/) | Read a change that waits for you, then open its pull request |
+| [`kild agent task run`](/reference/cli/kild-agent-task-run/) | Start a coding task and follow it to its pull request |
+| [`kild agent task show`](/reference/cli/kild-agent-task-show/) | A task's transcript and pull request |
 | [`kild analytics`](/reference/cli/kild-analytics/) | Router analytics: visitors, requests, top pages, and the counting filters |
 | [`kild analytics presets`](/reference/cli/kild-analytics-presets/) | The filter presets, with their version and what they match |
 | [`kild analytics recount`](/reference/cli/kild-analytics-recount/) | Rebuild the counts from the raw HTTP logs with the current filters |
@@ -47,6 +53,19 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild audit verify`](/reference/cli/kild-audit-verify/) | Check the audit log's hash chain: was any entry edited or deleted outside Kild? (admins) |
 | [`kild auth`](/reference/cli/kild-auth/) | Authenticate CI with OIDC instead of a stored token |
 | [`kild auth exchange`](/reference/cli/kild-auth-exchange/) | Exchange the CI job's OIDC token for a short-lived Kild token |
+| [`kild automations`](/reference/cli/kild-automations/) | Let events and schedules start an agent that opens a pull request |
+| [`kild automations cancel`](/reference/cli/kild-automations-cancel/) | Stop a run, or drop the change of one that waits for you |
+| [`kild automations create`](/reference/cli/kild-automations-create/) | Add an automation (off, unless --enable) |
+| [`kild automations delete`](/reference/cli/kild-automations-delete/) | Delete an automation and its runs; opened pull requests stay |
+| [`kild automations edit`](/reference/cli/kild-automations-edit/) | Change an automation; it then runs as you |
+| [`kild automations events`](/reference/cli/kild-automations-events/) | The events an automation can start on |
+| [`kild automations list`](/reference/cli/kild-automations-list/) | A project's automations |
+| [`kild automations pause`](/reference/cli/kild-automations-pause/) | Turn an automation off; a run that is going finishes |
+| [`kild automations resume`](/reference/cli/kild-automations-resume/) | Turn an automation on; it then runs as you |
+| [`kild automations run`](/reference/cli/kild-automations-run/) | Run it now on the latest matching event, and follow it |
+| [`kild automations runs`](/reference/cli/kild-automations-runs/) | Its runs, newest first |
+| [`kild automations secret`](/reference/cli/kild-automations-secret/) | Show the address and signing secret of its incoming trigger, or make a new secret |
+| [`kild automations show`](/reference/cli/kild-automations-show/) | What it does, what starts it, its budget and what it skipped |
 | [`kild backup`](/reference/cli/kild-backup/) | Back up, verify and restore databases and volumes |
 | [`kild backup delete`](/reference/cli/kild-backup-delete/) | Delete a backup (asks first) |
 | [`kild backup destinations`](/reference/cli/kild-backup-destinations/) | Where backups are stored: a local directory, S3, or a Kild bucket |
@@ -223,6 +242,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild import coolify`](/reference/cli/kild-import-coolify/) | Import a Coolify one-click service template |
 | [`kild import dokploy`](/reference/cli/kild-import-dokploy/) | Import a Dokploy template (docker-compose.yml plus template.toml) |
 | [`kild import env`](/reference/cli/kild-import-env/) | Import a .env file as a service's variables (or shared ones with --shared) |
+| [`kild init`](/reference/cli/kild-init/) | Write a first project file |
 | [`kild inspector`](/reference/cli/kild-inspector/) | Recorded webhooks: list, show, copy as curl, replay; capture rules and capture URLs |
 | [`kild inspector curl`](/reference/cli/kild-inspector-curl/) | A recorded request as a curl command |
 | [`kild inspector record`](/reference/cli/kild-inspector-record/) | Record requests on a path (a capture rule) |
@@ -455,6 +475,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild tokens trust test`](/reference/cli/kild-tokens-trust-test/) | Dry-run a rule against a JWT or claims and see which conditions pass |
 | [`kild traces`](/reference/cli/kild-traces/) | Search traces sent by your services over OpenTelemetry |
 | [`kild traces show`](/reference/cli/kild-traces-show/) | A trace as a waterfall |
+| [`kild types`](/reference/cli/kild-types/) | Refresh the types of a TypeScript project file |
 | [`kild up`](/reference/cli/kild-up/) | Deploy this directory to the linked service |
 | [`kild update`](/reference/cli/kild-update/) | Update kild to the newest release, with automatic rollback |
 | [`kild update apply`](/reference/cli/kild-update-apply/) | Same as kild update (used by the &lt;name>-update.service unit) |

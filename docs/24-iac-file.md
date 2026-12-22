@@ -44,6 +44,19 @@ environments:
 pr:                                    # PR environments (validated; see "Open" below)
   resources:
     web: { spec: { config: { sleepWhenIdle: true } } }
+
+# The project's automations (D354), by name. They belong to the project, so overrides do not reach them.
+automations:
+  Fix a failed deployment:
+    environment: staging               # where its coding tasks live, by name
+    enabled: true                      # left out: as it is, and a new one is off
+    triggers:
+      - { type: event, events: [deployment.failed], environments: [production] }
+      - { type: schedule, schedule: "0 9 * * 1", timezone: Europe/Rome }
+      - { type: incoming }             # its secret is never here: kild automations secret
+    prompt: Find out why it failed and open a fix.
+    workspace: { repository: acme/shop, baseBranch: main }
+    budgetUsd: 10                      # per month; left out: as it is
 ```
 
 YAML is a one-to-one form of JSON; `.kild/project.json` works too (with an optional `"$schema"` key). Field names are the environment document's ([03-architecture](03-architecture.md), `core/domain/document.go`), with three exceptions so the file never holds server ids:
@@ -78,7 +91,40 @@ Sealed files (`sealed: true` on a file mount or shared file) work the same way w
 
 The file manages whole environments: a resource missing from an environment's merged body is destroyed on apply (with the flag). Environments the file does not list are never touched.
 
+`automations:` works the same way for the whole project: with the section, an automation it does not list is deleted on apply (with the flag); without it, none is touched. Renaming one is a delete and an add. A plan of only some of the file's environments (`--env`) leaves automations alone. They are applied after the environments, each on its own: when one is refused (someone changed it, or the right to its environment is gone) the rest stays applied and `kild apply` says which one and exits 1. Whoever applies a change is who the automation runs as from then on.
+
 Semantics: keys are matched to the live resources by effective hostname; a new key is a new resource; a key whose `kind` changed is a replacement (destroy + add). Renaming a key is a destroy + add too: to rename a hostname without recreating, change it in the dashboard and pull.
+
+## TypeScript
+
+`.kild/project.ts` (D352) is a third way to write the file. It is a program: `kild` runs it with the Node.js (22.18 or newer; 23.6 in the 23 line), Bun (1.1) or Deno (2.0) of the machine it runs on and gets the same document a YAML file gives, so plan, apply, saved plans and every check above are the same. The server never runs it. Code: `core/iac/ts` (types, helpers, rendering), `cmd/kild/iac_ts.go` and `iac_eval.mjs` (running it). Examples: [`examples/typescript`](../examples/typescript).
+
+```ts
+import { database, defineProject, image, secret, service } from "./kild.gen.ts";
+
+export default defineProject({ project: "shop", environments: ["production", "staging"] }, (env) => {
+  const db = database("postgres", { template: "postgres" });
+  const web = service("web", {
+    source: image("ghcr.io/acme/web:1.4"),
+    config: { replicas: env.pick({ production: 3, default: 1 }) },
+    variables: { DATABASE_URL: db.ref("DATABASE_URL"), SESSION_KEY: secret("${{ secret(64) }}") },
+  });
+  return [db, web];
+});
+```
+
+- **The function runs once per environment** and returns that environment's resources, or `{ resources, sharedVariables, bindings, volumeGroups, sharedFiles }`. Automations are an option of `defineProject`, `automations: { "Fix a failed deployment": { … } }`, with the YAML fields. It may be `async`. A false value in the list leaves a resource out. With `pr: true` it runs once more with `env.isPR`. `env` has `name`, `isProduction`, `isPR`, `command`, `is(...names)` and `pick({ name: value, default: value })`.
+- **The evaluated document** is a file with an empty base and one complete body per environment, which the server reads like any other. Asking for `--env staging` still runs every environment: the file's list decides what is managed.
+- **One helper per kind**: `service`, `database`, `bucket`, `volume`, `sandbox`, `cron`, `queue`, `kv`, `fn` (a function) and `staticSite` (a static site). They take the YAML fields, with `source` and `config` beside them instead of under `spec`. `image`, `repo`, `secret` and `fromEnv` write the forms above. `database(key, { template })` fills in a database template's image, variables and volumes.
+- **`kild.gen.ts`** holds the helpers and the types of your server: every setting with its description, default and range, and as completions the component instances the project may use and the database templates. `kild types` writes it, and `tsconfig.json` and `package.json` beside it when they are missing. Commit it. When it is missing, `kild plan` writes it; when it was edited or the server's settings or templates changed, `kild plan` says so and goes on. In a folder that is not linked, `kild types --project shop` adds the project's components. Its first lines say what it was made from.
+- **The CLI writes that file itself** from data the server sends (`?format=json`), so text from a server can only become a string or a comment, never code that runs on a developer's machine.
+- **The same input must give the same result.** Plan and apply run the file twice, the second time with the clock moved by 400 days, and refuse a value that changed. Network answers and files that change later are not noticed.
+- **Secrets.** The value of an environment variable in the document is refused when the file read it and the variable's name, the field's name or the value itself looks like a secret (a URL with a password, a long run of mixed letters and digits), or when it is long, the file did not read it, and its name says secret or a `fromEnv` names it. This is a safety net, not a proof: a short secret under an ordinary name passes, so use `fromEnv`. (Bun does not let `Bun.env` be watched: what is read there counts as not read. Use `process.env`.) Errors name the variable, never the value; values the file read are replaced by `$NAME` in the runtime's own messages.
+- **What it can see.** It is the user's own program with the user's rights. It gets the user's environment without anything that starts with `KILD_`, runs in the project's folder and is stopped with everything it started at the time limit and on Ctrl+C. What it prints is shown under the plan, on standard error.
+- **`kild pull --ts`** writes the live project as this file: one constant per resource, `env.pick` where environments differ. It replaces only a file it wrote itself and nobody changed; for any other it needs `--force`, or `-o -` to compare. It runs the file that is there first, for its environments and `pr` block. **`kild init [--ts]`** writes a first file for a project that has nothing yet.
+- `project.ts` beside `project.yaml` is an error that names both; `-f` picks one.
+- An environment named `default`, or `pr` together with a `pr` block, cannot be written in TypeScript: `env.pick` uses those words.
+- A saved plan (`--out`) holds the evaluated document, so applying it runs nothing and needs no JavaScript runtime.
 
 ## API
 
@@ -87,6 +133,7 @@ All need a token (`Authorization: Bearer kild_pat_…`, project tokens included)
 | Endpoint | |
 |---|---|
 | `GET /v1/schemas/project-file.json` | The JSON Schema (2020-12), generated from the Go types. Public. |
+| `GET /v1/schemas/project-file.ts?project=…&format=ts\|json` | `kild.gen.ts` for this server, with `project` also that project's component instances. `json` is the data it is made from, which the CLI uses. |
 | `POST /v1/projects/{id}/iac/plan` | Body `{content, environments?, env?}` (`env`: the fromEnv values). Returns per-environment changes, `baseRevision` per environment, `destructive`, totals and `hash`. Needs read on each environment. An invalid file answers 422 `iac_invalid` with every problem's line in `errors[]`. |
 | `POST /v1/projects/{id}/iac/apply` | The plan body plus `hash` (required), `baseRevisions`, `confirmDestructive`, `createEnvironments`, `message`, `deploy`. Re-plans in one transaction; 409 `plan_stale` when the result's hash differs (an environment moved, or the file or a fromEnv value changed); 428 `confirmation_required` for deletions without `confirmDestructive`; 422 `environment_missing`. Writes one revision per changed environment with the compare-and-swap `AppendRevision` path (the same as `PUT /v1/environments/{id}/document`). Needs edit on each environment, create on the project for new ones, deploy with `deploy`. |
 | `GET /v1/projects/{id}/iac/pull?environment=…&format=yaml|json` | `{content, file, environments, base, schemaUrl}`. |
@@ -103,6 +150,17 @@ Apply writes revisions directly rather than through a changeset: the file is the
 |---|---|---|
 | `iac.file.max_bytes` | 1 MiB | Largest file plan and apply accept (413 above). |
 | `iac.pull.base_environment` | `production` | The environment `kild pull` writes as the base (workspace and project scope). |
+
+Settings of the CLI for a TypeScript file, in `cli.json` under `settings` or as `KILD_IAC_TS_…` variables:
+
+| Key | Default | |
+|---|---|---|
+| `iac.ts.runtime` | `auto` | `node`, `bun`, `deno`, or the path of one. `auto` takes the first that is new enough. |
+| `iac.ts.timeout` | `30s` | Longest time for one run of the file. |
+| `iac.ts.max_output` | `16MiB` | Largest evaluated document, and most of what it prints that is shown. |
+| `iac.ts.check_determinism` | `true` | Run it twice and refuse a value that changed. |
+| `iac.ts.check_secrets` | `true` | Refuse a result that holds a secret from the environment. |
+| `iac.ts.types_check` | `warn` | `kild.gen.ts` edited or from other settings or templates: `warn`, `error` (for CI) or `off`. |
 
 CLI flags take defaults from the usual places (`KILD_<FLAG>`, then `cli.json` settings), e.g. `KILD_FILE=infra/project.yaml`. `KILD_CONFIRM_DESTRUCTIVE=1` confirms deletions like the flag does: set it only in pipelines that are meant to delete.
 

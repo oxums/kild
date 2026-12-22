@@ -44,6 +44,24 @@ func PullFile(project string, bodies map[string]*Body, base string, pr any) (*Fi
 	return f, base
 }
 
+// CarryPR puts from's pr block, which the server does not store, on f. An
+// evaluated file's block is a whole body, so what only f's base has is removed.
+func CarryPR(f *File, from *Parsed) error {
+	if !from.HasPR() {
+		return nil
+	}
+	if from.at == nil {
+		f.PR = from.RawPR()
+		return nil
+	}
+	body, err := from.Body(PREnv)
+	if err != nil {
+		return err
+	}
+	f.PR = domain.CreateMergePatch(numValue(&f.Body), numValue(body))
+	return nil
+}
+
 // numValue is v as JSON values with exact numbers.
 func numValue(v any) any {
 	raw, _ := json.Marshal(v)

@@ -22,6 +22,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lu2000luk/kild/core/fixes"
+	"github.com/lu2000luk/kild/core/iac"
 
 	"github.com/lu2000luk/kild/core/initsys"
 )
@@ -353,8 +354,9 @@ type problemDoc struct {
 	RetryAfter int         `json:"retryAfterSeconds"`
 	Hint       *fixes.Hint `json:"hint"`
 	Errors     []struct {
-		Message  string `json:"message"`
-		Location string `json:"location"`
+		Message  string          `json:"message"`
+		Location string          `json:"location"`
+		Value    json.RawMessage `json:"value"`
 	} `json:"errors"`
 }
 
@@ -382,6 +384,17 @@ func (c *apiClient) problemErr(res *http.Response) error {
 		e.Why += "\n" + strings.TrimSpace(d.Location+" "+d.Message)
 	}
 	switch p.Code {
+	case "iac_invalid": // the problems as data, for a TypeScript file's own lines (iac.go)
+		ie := &iac.Error{}
+		for _, d := range p.Errors {
+			var x iac.Problem
+			if json.Unmarshal(d.Value, &x) == nil && x.Message != "" {
+				ie.Problems = append(ie.Problems, x)
+			}
+		}
+		if len(ie.Problems) > 0 {
+			e.err = ie
+		}
 	case "unauthenticated":
 		e.Why = "Your saved token for " + c.base.Host + " was refused: it was revoked or has expired."
 		if c.tokenEnv {

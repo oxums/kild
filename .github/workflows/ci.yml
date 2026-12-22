@@ -101,6 +101,11 @@ jobs:
         run: just breaking "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}"
       - name: Generated code is up to date
         run: just check-drift
+      # Here because it needs Go and web/'s TypeScript: the types kild writes for .kild/project.ts, with every example (D352).
+      - name: The types of a TypeScript project file compile
+        run: go test ./cmd/kild -run 'TestTypeCheck|TestGeneratedFileIsInert' -count=1
+        env:
+          KILD_TEST_TSC: "1"
 
   web:
     name: web (${{ matrix.os }})

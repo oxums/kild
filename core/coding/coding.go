@@ -27,7 +27,6 @@
 package coding
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -39,6 +38,7 @@ import (
 	"path"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -132,27 +132,30 @@ type OpenedPR struct {
 
 // CodingTask is a coding workspace or headless task.
 type CodingTask struct {
-	ID            string         `json:"id" doc:"code_… id."`
-	EnvironmentID string         `json:"environmentId"`
-	ProjectID     string         `json:"projectId"`
-	WorkspaceID   string         `json:"workspaceId,omitempty"`
-	Title         string         `json:"title"`
-	Prompt        string         `json:"prompt"`
-	Headless      bool           `json:"headless" doc:"Runs unattended and opens a pull request; false: a workspace that waits for messages."`
-	Repository    string         `json:"repository" doc:"owner/name"`
-	Source        string         `json:"source" doc:"The source provider instance (g/*) that clones and opens the pull request."`
-	BaseBranch    string         `json:"baseBranch"`
-	Branch        string         `json:"branch"`
-	State         string         `json:"state" enum:"queued,booting,cloning,working,idle,proposing,done,failed,cancelled"`
-	Message       string         `json:"message,omitempty" doc:"What it is doing, or what went wrong and how to fix it."`
-	SandboxID     string         `json:"sandboxId,omitempty"`
-	Changed       []string       `json:"changed,omitempty" doc:"Files the agent changed."`
-	PR            *OpenedPR      `json:"pullRequest,omitempty"`
-	Usage         *ai.TokenUsage `json:"usage,omitempty"`
-	CreatedBy     string         `json:"createdBy"`
-	CreatedAt     time.Time      `json:"createdAt"`
-	UpdatedAt     time.Time      `json:"updatedAt"`
-	FinishedAt    *time.Time     `json:"finishedAt,omitempty"`
+	ID            string          `json:"id" doc:"code_… id."`
+	EnvironmentID string          `json:"environmentId"`
+	ProjectID     string          `json:"projectId"`
+	WorkspaceID   string          `json:"workspaceId,omitempty"`
+	Title         string          `json:"title"`
+	Prompt        string          `json:"prompt"`
+	Headless      bool            `json:"headless" doc:"Runs unattended and opens a pull request; false: a workspace that waits for messages."`
+	Repository    string          `json:"repository" doc:"owner/name"`
+	Source        string          `json:"source" doc:"The source provider instance (g/*) that clones and opens the pull request."`
+	BaseBranch    string          `json:"baseBranch"`
+	Branch        string          `json:"branch"`
+	State         string          `json:"state" enum:"queued,booting,cloning,working,idle,proposing,held,done,failed,cancelled" doc:"held: the change waits for a person (hold), who opens its pull request (release) or cancels it."`
+	Message       string          `json:"message,omitempty" doc:"What it is doing, or what went wrong and how to fix it."`
+	Reason        string          `json:"reason,omitempty" enum:"interrupted,timeout,no_change,budget" doc:"Why it ended or waits, for programs."`
+	Automation    *TaskAutomation `json:"automation,omitempty" doc:"The automation run that started it; absent: a person did."`
+	Hold          *TaskHold       `json:"hold,omitempty" doc:"While state is held: the change to read first."`
+	SandboxID     string          `json:"sandboxId,omitempty"`
+	Changed       []string        `json:"changed,omitempty" doc:"Files the agent changed."`
+	PR            *OpenedPR       `json:"pullRequest,omitempty"`
+	Usage         *ai.TokenUsage  `json:"usage,omitempty"`
+	CreatedBy     string          `json:"createdBy"`
+	CreatedAt     time.Time       `json:"createdAt"`
+	UpdatedAt     time.Time       `json:"updatedAt"`
+	FinishedAt    *time.Time      `json:"finishedAt,omitempty"`
 }
 
 // record is what is stored: the task, its transcript and its conversation.
@@ -161,6 +164,9 @@ type record struct {
 	Events   []ai.LoopEvent    `json:"events,omitempty"`
 	Messages []json.RawMessage `json:"messages,omitempty"`
 	Touched  map[string]bool   `json:"touched,omitempty"` // path → deleted
+
+	origin *Origin  // while an automation's task runs
+	allow  []string // what its sandbox may reach; nil: no limit of its own
 }
 
 // Sources reaches source providers.
@@ -186,6 +192,8 @@ type Service struct {
 	base    context.Context
 	stop    context.CancelFunc
 	wg      sync.WaitGroup
+	flip    sync.Mutex // Cancel and Release each read a held task and save it: one after the other
+	live    sync.Map   // task id → func() []ai.LoopEvent: the transcript while its agent works
 }
 
 func New(s *Service) *Service {
@@ -209,13 +217,23 @@ func (s *Service) Start(ctx context.Context) {
 		return
 	}
 	for _, r := range recs {
-		if !Terminal(r.State) && r.State != StateIdle {
-			r.State, r.Message = StateFailed, "Kild restarted while this task ran, so it stopped. Start it again (its sandbox, if any, is kept)."
-			now := time.Now().UTC()
-			r.FinishedAt = &now
+		if !Terminal(r.State) && r.State != StateIdle && r.State != StateHeld {
+			s.interrupt(r)
 			_ = s.save(ctx, r)
 		}
 	}
+}
+
+// interrupt is what a restart leaves of a task: failed, or still waiting when
+// its change was being opened.
+func (s *Service) interrupt(r *record) {
+	if r.Hold != nil {
+		r.State, r.Message = StateHeld, "Kild restarted while the pull request was being opened. Look for branch "+r.Branch+" on the forge; if it is not there, open it again."
+		return
+	}
+	r.State, r.Reason, r.Message = StateFailed, ReasonInterrupted, interrupted
+	now := time.Now().UTC()
+	r.FinishedAt = &now
 }
 
 // Stop cancels running tasks and waits for them.
@@ -271,6 +289,9 @@ func (s *Service) Get(ctx context.Context, id string) (*CodingTask, []ai.LoopEve
 	if err != nil {
 		return nil, nil, err
 	}
+	if now, ok := s.live.Load(id); ok { // newer than what is stored
+		return &r.CodingTask, now.(func() []ai.LoopEvent)(), nil
+	}
 	return &r.CodingTask, r.Events, nil
 }
 
@@ -303,6 +324,11 @@ func (s *Service) List(ctx context.Context, envID string) ([]*CodingTask, error)
 	}
 	out := make([]*CodingTask, 0, len(recs))
 	for _, r := range recs {
+		if r.Hold != nil { // what the files hold comes with the task itself
+			for i := range r.Hold.Files {
+				r.Hold.Files[i].Content = ""
+			}
+		}
 		out = append(out, &r.CodingTask)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
@@ -328,6 +354,8 @@ type NewTask struct {
 	Source     string `json:"source,omitempty" doc:"Source provider instance (g/*). Default: the one that can open pull requests."`
 	Headless   bool   `json:"headless" doc:"true: run unattended and open a pull request. false: a workspace you talk to, which opens one when you ask."`
 	Title      string `json:"title,omitempty" maxLength:"200" doc:"Pull request title. Default: the prompt's first line."`
+	// Origin is set by automations (core/automations), never by the API.
+	Origin *Origin `json:"-"`
 }
 
 var repoName = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+$`)
@@ -345,10 +373,7 @@ func (s *Service) Submit(ctx context.Context, env Env, actor string, in NewTask)
 	if !repoName.MatchString(in.Repository) {
 		return nil, fmt.Errorf("%w: repository %q: give it as owner/name, e.g. acme/web", store.ErrInvalid, in.Repository)
 	}
-	if _, err := s.AI.ProviderFor(ctx, chain, true); err != nil {
-		return nil, err
-	}
-	src, err := s.source(ctx, in.Source)
+	src, err := s.Ready(ctx, env, in.Source)
 	if err != nil {
 		return nil, err
 	}
@@ -365,11 +390,28 @@ func (s *Service) Submit(ctx context.Context, env Env, actor string, in NewTask)
 		Headless: in.Headless, Repository: in.Repository, Source: src, BaseBranch: strings.TrimSpace(in.BaseBranch),
 		Branch: SetBranchPrefix.Get(s.Config, chain) + slug(title) + "-" + id[len(id)-6:], State: StateQueued,
 		Message: "Waiting for a free slot (coding.max_concurrent).", CreatedBy: actor, CreatedAt: now}, Touched: map[string]bool{}}
+	var limit time.Duration
+	if o := in.Origin; o != nil {
+		r.Automation, r.Branch, limit = &o.TaskAutomation, o.Branch, o.Timeout
+	}
 	if err := s.save(ctx, r); err != nil {
 		return nil, err
 	}
-	s.spawn(id, env, func(ctx context.Context) { s.run(ctx, env, id, in.Prompt) })
+	s.spawn(id, env, limit, func(ctx context.Context) { s.run(ctx, env, id, in) })
 	return &r.CodingTask, nil
+}
+
+// Ready checks what every task needs before it starts (coding on, a model
+// provider, a source provider that opens pull requests) and returns the
+// source provider: source, or the one it picks.
+func (s *Service) Ready(ctx context.Context, env Env, source string) (string, error) {
+	if !Enabled(s.Config, env.chain()) {
+		return "", fmt.Errorf("%w: coding tasks are turned off here: turn on coding.enabled in Settings → Coding", store.ErrInvalid)
+	}
+	if _, err := s.AI.ProviderFor(ctx, env.chain(), true); err != nil {
+		return "", err
+	}
+	return s.source(ctx, source)
 }
 
 var notSlug = regexp.MustCompile(`[^a-z0-9]+`)
@@ -418,7 +460,11 @@ func (s *Service) source(ctx context.Context, want string) (string, error) {
 	return able[0].ID, nil
 }
 
-func (s *Service) spawn(id string, env Env, fn func(ctx context.Context)) {
+// spawn runs fn in the background when a slot is free, for at most limit (0: coding.task.timeout).
+func (s *Service) spawn(id string, env Env, limit time.Duration, fn func(ctx context.Context)) {
+	if limit <= 0 {
+		limit = SetTimeout.Get(s.Config, env.chain())
+	}
 	ctx, cancel := context.WithCancel(s.base)
 	s.mu.Lock()
 	s.running[id] = cancel
@@ -438,7 +484,7 @@ func (s *Service) spawn(id string, env Env, fn func(ctx context.Context)) {
 		case <-ctx.Done():
 			return
 		}
-		ctx, tc := context.WithTimeout(ctx, SetTimeout.Get(s.Config, env.chain()))
+		ctx, tc := context.WithTimeout(ctx, limit)
 		defer tc()
 		defer func() { // a bug in one task fails that task, never the server
 			if p := recover(); p != nil {
@@ -468,13 +514,18 @@ func (s *Service) Cancel(ctx context.Context, id string) (*CodingTask, error) {
 	if cancel != nil {
 		cancel()
 	}
+	s.flip.Lock()
+	defer s.flip.Unlock()
 	r, err := s.load(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if !Terminal(r.State) {
 		now := time.Now().UTC()
-		r.State, r.Message, r.FinishedAt = StateCancelled, "Cancelled.", &now
+		r.State, r.Message, r.FinishedAt, r.Hold = StateCancelled, "Cancelled.", &now, nil
+		if cancel == nil { // while it works, its own end does this (finish)
+			s.after(ctx, r)
+		}
 		if err := s.save(ctx, r); err != nil {
 			return nil, err
 		}
@@ -524,7 +575,7 @@ func (s *Service) Send(ctx context.Context, env Env, id, text string) (*CodingTa
 	if err := s.save(ctx, r); err != nil {
 		return nil, err
 	}
-	s.spawn(id, env, func(ctx context.Context) { s.work(ctx, env, id, text) })
+	s.spawn(id, env, 0, func(ctx context.Context) { s.work(ctx, env, id, text) })
 	return &r.CodingTask, nil
 }
 
@@ -541,7 +592,7 @@ func (s *Service) Propose(ctx context.Context, env Env, id string) (*CodingTask,
 	if err := s.save(ctx, r); err != nil {
 		return nil, err
 	}
-	s.spawn(id, env, func(ctx context.Context) {
+	s.spawn(id, env, 0, func(ctx context.Context) {
 		r, err := s.load(ctx, id)
 		if err != nil {
 			return
@@ -563,48 +614,84 @@ func (s *Service) step(ctx context.Context, r *record, state, msg string) {
 func (s *Service) finish(ctx context.Context, env Env, r *record, err error) {
 	sctx := context.WithoutCancel(ctx)
 	now := time.Now().UTC()
-	if cur, lerr := s.load(sctx, r.ID); lerr == nil && cur.State == StateCancelled {
-		return // cancelled meanwhile: keep that
+	if cur, lerr := s.load(sctx, r.ID); lerr == nil && cur.State == StateCancelled { // cancelled meanwhile: keep that
+		id := cur.SandboxID
+		cur.SandboxID = firstNonEmpty(id, r.SandboxID)
+		if s.after(sctx, cur); cur.SandboxID != id {
+			if serr := s.save(sctx, cur); serr != nil {
+				s.Log.Warn("coding: save task", "task", r.ID, "err", serr)
+			}
+		}
+		return
 	}
 	switch {
+	case err != nil && s.base.Err() != nil: // the server is stopping
+		s.interrupt(r)
+	case err != nil && r.Hold != nil: // its pull request did not open: the change still waits
+		r.State, r.Message = StateHeld, err.Error()
 	case err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
-		r.State, r.Message = StateFailed, "Stopped at its time limit (coding.task.timeout). Split the task, or raise the limit in Settings → Coding."
+		limit := "coding.task.timeout). Split the task, or raise the limit in Settings → Coding."
+		if r.Automation != nil {
+			limit = "automations.run.timeout). Ask for less, or raise the limit in Settings → Automations."
+		}
+		r.State, r.Reason, r.Message = StateFailed, ReasonTimeout, "Stopped at its time limit ("+limit
+	case err != nil && errors.Is(ctx.Err(), context.Canceled):
+		r.State, r.Message = StateCancelled, "Cancelled."
 	case err != nil:
+		if errors.Is(err, errNoChange) {
+			r.Reason = ReasonNoChange
+		} else if errors.Is(err, ErrBudget) {
+			r.Reason = ReasonBudget
+		}
 		r.State, r.Message = StateFailed, err.Error()
+	case r.Hold != nil:
+		r.State = StateHeld
+		if _, perr := s.Sandboxes.Pause(sctx, r.SandboxID); perr != nil {
+			s.Log.Warn("coding: pausing the sandbox of a waiting change", "task", r.ID, "sandbox", r.SandboxID, "err", perr)
+		}
 	case r.PR != nil:
 		r.State, r.Message = StateDone, fmt.Sprintf("Opened pull request #%d. Its preview environment deploys when previews are on for this project.", r.PR.Number)
 	default:
 		r.State, r.Message = StateIdle, "Waiting for your next message, or Open pull request."
 	}
-	if r.State != StateIdle {
+	if Terminal(r.State) && r.FinishedAt == nil {
 		r.FinishedAt = &now
 	}
-	if r.Headless && r.SandboxID != "" && Terminal(r.State) {
-		switch SetAfter.Get(s.Config, env.chain()) {
-		case "delete":
-			if derr := s.Sandboxes.Delete(sctx, r.SandboxID); derr == nil {
-				r.SandboxID = ""
-			}
-		case "pause":
-			_, _ = s.Sandboxes.Pause(sctx, r.SandboxID)
-		}
-	}
+	s.after(sctx, r)
 	if serr := s.save(sctx, r); serr != nil {
 		s.Log.Warn("coding: save task", "task", r.ID, "err", serr)
 	}
 }
 
-func (s *Service) run(ctx context.Context, env Env, id, prompt string) {
+// after does with a finished headless task's sandbox what coding.sandbox.after says.
+func (s *Service) after(ctx context.Context, r *record) {
+	if !r.Headless || r.SandboxID == "" || !Terminal(r.State) {
+		return
+	}
+	switch SetAfter.Get(s.Config, Env{ID: r.EnvironmentID, ProjectID: r.ProjectID, WorkspaceID: r.WorkspaceID}.chain()) {
+	case "delete":
+		if err := s.Sandboxes.Delete(ctx, r.SandboxID); err == nil {
+			r.SandboxID = ""
+		}
+	case "pause":
+		_, _ = s.Sandboxes.Pause(ctx, r.SandboxID)
+	}
+}
+
+func (s *Service) run(ctx context.Context, env Env, id string, in NewTask) {
 	r, err := s.load(ctx, id)
 	if err != nil || Terminal(r.State) {
 		return
 	}
+	r.origin = in.Origin
 	err = s.prepare(ctx, env, r)
 	if err == nil {
-		err = s.loop(ctx, env, r, prompt)
-	}
-	if err == nil && r.Headless {
-		err = s.propose(ctx, env, r, lastText(r))
+		err = s.loop(ctx, env, r, in.Prompt)
+		if err != nil && r.Automation != nil && (errors.Is(err, ErrBudget) || errors.Is(err, ai.ErrSpend)) {
+			err = s.keepWork(ctx, env, r, err)
+		} else if err == nil && r.Headless {
+			err = s.propose(ctx, env, r, lastText(r))
+		}
 	}
 	s.finish(ctx, env, r, err)
 }
@@ -651,16 +738,6 @@ func shellQuote(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''
 func (s *Service) prepare(ctx context.Context, env Env, r *record) error {
 	chain := env.chain()
 	s.step(ctx, r, StateBooting, "Starting the sandbox.")
-	sb, err := s.Sandboxes.Create(ctx, sandbox.Env{ID: env.ID, ProjectID: env.ProjectID, WorkspaceID: env.WorkspaceID}, r.CreatedBy,
-		sandbox.SandboxCreate{Name: "code-" + r.ID[len(r.ID)-6:], Image: SetImage.Get(s.Config, chain), Metadata: map[string]string{MetaTask: r.ID}}, true)
-	if err != nil {
-		return fmt.Errorf("could not start the sandbox: %w", err)
-	}
-	r.SandboxID = sb.ID
-	if sb.State != sandbox.StateRunning {
-		return fmt.Errorf("the sandbox did not start: %s", sb.Message)
-	}
-	s.step(ctx, r, StateCloning, "Checking out "+r.Repository+".")
 	src, err := s.Sources.Source(r.Source)
 	if err != nil {
 		return fmt.Errorf("source provider %s is not running (%v): start it in Settings → Components", r.Source, err)
@@ -669,6 +746,26 @@ func (s *Service) prepare(ctx context.Context, env Env, r *record) error {
 	if err != nil {
 		return fmt.Errorf("%s could not issue clone credentials for %s: %w", r.Source, r.Repository, err)
 	}
+	image, setup := SetImage.Get(s.Config, chain), strings.TrimSpace(SetSetup.Get(s.Config, chain))
+	if o := r.origin; o != nil {
+		image, setup = firstNonEmpty(o.Image, image), firstNonEmpty(o.Setup, setup)
+	}
+	create := sandbox.SandboxCreate{Name: "code-" + r.ID[len(r.ID)-6:], Image: image, Metadata: map[string]string{MetaTask: r.ID}, PauseOnTimeout: r.Automation != nil}
+	if r.allow, err = s.egressAllow(chain, r.Automation != nil, cred.Msg.CloneUrl); err != nil {
+		return err
+	}
+	if r.allow != nil { // never the environment's own network, where its databases listen
+		create.EgressAllow, create.Network = r.allow, sandbox.NetIsolated
+	}
+	sb, err := s.Sandboxes.Create(ctx, sandbox.Env{ID: env.ID, ProjectID: env.ProjectID, WorkspaceID: env.WorkspaceID}, r.CreatedBy, create, true)
+	if err != nil {
+		return fmt.Errorf("could not start the sandbox: %w", err)
+	}
+	r.SandboxID = sb.ID
+	if sb.State != sandbox.StateRunning {
+		return fmt.Errorf("the sandbox did not start: %s", sb.Message)
+	}
+	s.step(ctx, r, StateCloning, "Checking out "+r.Repository+".")
 	clone := "git"
 	if cred.Msg.Password != "" { // one-shot header: not in the environment, not in .git/config
 		basic := base64.StdEncoding.EncodeToString([]byte(cred.Msg.Username + ":" + cred.Msg.Password))
@@ -686,16 +783,16 @@ func (s *Service) prepare(ctx context.Context, env Env, r *record) error {
 		return fmt.Errorf("could not clone %s: %w", r.Repository, err)
 	} else if res.ExitCode != 0 {
 		return fmt.Errorf("git clone of %s failed (exit %d): %s. Check that the repository and branch exist and that the coding image has git (coding.image)",
-			r.Repository, res.ExitCode, strings.TrimSpace(res.Stderr+res.Stdout))
+			r.Repository, res.ExitCode, strings.TrimSpace(res.Stderr+res.Stdout+"\n"+egressNote(r.allow, "", res.Stderr+res.Stdout)))
 	}
-	if setup := strings.TrimSpace(SetSetup.Get(s.Config, chain)); setup != "" {
+	if setup != "" {
 		s.step(ctx, r, StateCloning, "Running the setup command.")
 		res, err := s.exec(ctx, env, r.SandboxID, setup, s.workdir())
 		if err != nil {
 			return fmt.Errorf("the setup command could not run: %w", err)
 		}
 		if res.ExitCode != 0 {
-			return fmt.Errorf("the setup command (coding.setup) failed with exit %d: %s", res.ExitCode, tail(res.Stderr+res.Stdout, 2000))
+			return fmt.Errorf("the setup command (coding.setup) failed with exit %d: %s", res.ExitCode, tail(res.Stderr+res.Stdout+"\n"+egressNote(r.allow, setup, res.Stderr+res.Stdout), 2000))
 		}
 	}
 	return nil
@@ -794,6 +891,11 @@ func (s *Service) tool(ctx context.Context, env Env, r *record, call *aiv1.Block
 		}
 		if res.Stderr != "" {
 			out += "\nstderr:\n" + res.Stderr
+		}
+		if res.ExitCode != 0 {
+			if note := egressNote(r.allow, in.Command, res.Stderr+res.Stdout); note != "" {
+				out += "\n" + note
+			}
 		}
 		return out, res.ExitCode != 0
 	}
@@ -902,6 +1004,9 @@ func (s *Service) loop(ctx context.Context, env Env, r *record, text string) err
 	}
 	if len(msgs) == 0 {
 		text = fmt.Sprintf("Repository: %s\nBranch: %s\n\nTask:\n%s", r.Repository, firstNonEmpty(r.BaseBranch, "(default)"), text)
+		if r.origin != nil && r.origin.Attachment != "" {
+			text += "\n\n" + r.origin.Attachment
+		}
 	}
 	msgs = append(msgs, ai.UserText(text))
 	var mu sync.Mutex
@@ -929,10 +1034,19 @@ func (s *Service) loop(ctx context.Context, env Env, r *record, text string) err
 				_ = s.save(context.WithoutCancel(ctx), r)
 			}
 		}}
+	if o := r.origin; o != nil {
+		l.System, l.Check, l.Spent = System+systemAutomation, o.Check, o.Spent
+	}
 	if len(r.Messages) > 0 { // follow-ups show in the transcript; the first message is the task's prompt
 		l.Emit(ai.LoopEvent{Type: "user", Text: text, At: time.Now()})
 	}
+	s.live.Store(r.ID, func() []ai.LoopEvent {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(r.Events)
+	})
 	_, err := s.AI.Run(ctx, l)
+	s.live.Delete(r.ID)
 	r.Messages = r.Messages[:0]
 	for _, m := range l.Messages {
 		b, _ := protojson.Marshal(m)
@@ -965,88 +1079,35 @@ func (s *Service) changes(ctx context.Context, env Env, r *record) (map[string]b
 	for p, del := range r.Touched {
 		out[p] = del
 	}
-	res, err := s.exec(ctx, env, r.SandboxID, "git status --porcelain=v1 -z --untracked-files=all", s.workdir())
+	res, err := s.exec(ctx, env, r.SandboxID, "git status --porcelain=v1 -z --no-renames --untracked-files=all", s.workdir())
 	if err != nil || res.ExitCode != 0 {
 		return out, nil //nolint:nilerr // no git: the tools' own record is the change
 	}
-	for _, e := range strings.Split(res.Stdout, "\x00") {
-		if len(e) < 4 {
-			continue
-		}
-		st, p := e[:2], e[3:]
-		if strings.HasPrefix(p, ".git/") {
-			continue
-		}
-		out[p] = strings.Contains(st, "D")
+	for p, del := range statusPaths(res.Stdout) {
+		out[p] = del
 	}
 	return out, nil
 }
 
-// propose commits the changes on the task's branch and opens the pull request.
+// propose commits the changes on the task's branch and opens the pull
+// request, or holds them for a person when an automation touched files that
+// need a click (coding.protected_paths).
 func (s *Service) propose(ctx context.Context, env Env, r *record, summary string) error {
 	s.step(ctx, r, StateProposing, "Opening the pull request.")
-	changed, err := s.changes(ctx, env, r)
+	files, err := s.collect(ctx, env, r)
 	if err != nil {
 		return err
 	}
-	if len(changed) == 0 {
-		return errors.New("the agent changed no files, so there is nothing to open a pull request for. Read its transcript; a clearer prompt usually helps")
-	}
-	chain := env.chain()
-	if n := SetMaxFiles.Get(s.Config, chain); len(changed) > n {
-		return fmt.Errorf("the agent changed %d files, more than coding.pr.max_files (%d): split the task or raise the limit", len(changed), n)
-	}
-	t, err := s.files(ctx, r.SandboxID)
-	if err != nil {
-		return fmt.Errorf("the sandbox's files are not reachable, so the change cannot be read: %w", err)
-	}
-	limit := int64(SetMaxBytes.Get(s.Config, chain))
-	var total int64
-	req := &sourcev1.ProposeChangeRequest{Repository: r.Repository, BaseBranch: r.BaseBranch, Branch: r.Branch, Title: r.Title, Draft: SetDraft.Get(s.Config, chain),
-		CommitMessage: r.Title + "\n\n" + strings.TrimSpace(r.Prompt)}
-	req.Body = strings.TrimSpace(summary)
-	if req.Body == "" {
-		req.Body = r.Prompt
-	}
-	req.Body += "\n\n---\nOpened by a Kild coding task (" + r.ID + ") from this prompt:\n\n> " + strings.ReplaceAll(strings.TrimSpace(r.Prompt), "\n", "\n> ")
-	paths := touched(changed)
-	for _, p := range paths {
-		if changed[p] {
-			req.Files = append(req.Files, &sourcev1.ChangedFile{Path: p, Deleted: true})
-			continue
-		}
-		info, rc, err := t.Open(ctx, s.workdir()+"/"+p, 0, limit-total+1)
+	if r.Automation != nil {
+		is, need, err := s.protects(env.chain(), files)
 		if err != nil {
-			if errors.Is(filebrowser.Err(err), store.ErrNotFound) {
-				req.Files = append(req.Files, &sourcev1.ChangedFile{Path: p, Deleted: true})
-				continue
-			}
-			return fmt.Errorf("could not read %s from the sandbox: %w", p, filebrowser.Err(err))
+			return err
 		}
-		var buf bytes.Buffer
-		_, err = io.Copy(&buf, io.LimitReader(rc, limit-total+1))
-		_ = rc.Close()
-		if err != nil {
-			return fmt.Errorf("could not read %s from the sandbox: %w", p, err)
+		if need {
+			r.Hold, r.Changed = s.hold(env.chain(), "protected", summary, files, is), paths(files)
+			r.Message = "It changed files that run in CI or configure Kild (coding.protected_paths), so a person opens this pull request: read the change, then open it or drop it."
+			return nil
 		}
-		if total += int64(buf.Len()); total > limit {
-			return fmt.Errorf("the change is larger than coding.pr.max_bytes (%d bytes): split the task or raise the limit", limit)
-		}
-		req.Files = append(req.Files, &sourcev1.ChangedFile{Path: p, Content: buf.Bytes(), Executable: info.GetMode()&0o111 != 0})
 	}
-	src, err := s.Sources.Source(r.Source)
-	if err != nil {
-		return fmt.Errorf("source provider %s is not running (%v): start it in Settings → Components", r.Source, err)
-	}
-	res, err := src.ProposeChange(ctx, connect.NewRequest(req))
-	if err != nil {
-		var ce *connect.Error
-		if errors.As(err, &ce) && ce.Code() == connect.CodeUnimplemented {
-			return fmt.Errorf("%s cannot open pull requests: use a source provider that can (g/github)", r.Source)
-		}
-		return fmt.Errorf("%s could not open the pull request: %w", r.Source, err)
-	}
-	r.PR = &OpenedPR{Number: res.Msg.PrNumber, URL: res.Msg.PrUrl, Commit: res.Msg.Commit, BaseCommit: res.Msg.BaseCommit}
-	r.Changed = paths
-	return nil
+	return s.open(ctx, env, r, summary, files)
 }

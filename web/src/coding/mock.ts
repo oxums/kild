@@ -1,11 +1,12 @@
 // The in-browser coding backend (?mock=1), faithful to core/coding: the
 // same states (queued → booting → cloning → working → idle | proposing →
 // done), errors (what/why/fix) and live events on env.<id>. The agent is
-// scripted like ai/fake's "health endpoint" scenario.
+// scripted like ai/fake's "health endpoint" scenario. An unattended task whose
+// prompt mentions a workflow changes one, and waits for a person (held).
 import { ApiError } from "@/api/api";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
-import type { CodingApi, CodingTask, CodingTaskView, LoopEvent, NewTask } from "./api";
+import type { CodingApi, CodingTask, CodingTaskView, HeldFile, LoopEvent, NewTask } from "./api";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -56,8 +57,25 @@ export function mockCoding(): CodingApi {
     await say("I added **health.js**, which answers `ok`. Wire it to `/healthz` in server.js if you want it routed.");
     event(v, { type: "turn", stopReason: "end_turn", model: "fake-1", usage: { inputTokens: 1240, outputTokens: 96 } });
     if (!alive(v)) return;
-    if (v.task.headless) return propose(v);
+    if (v.task.headless) return /workflow/i.test(text) ? hold(v) : propose(v);
     save(v, { state: "idle", message: "Waiting for your next message, or open the pull request." });
+  }
+
+  // The server holds only an automation's change; here any prompt can ask for one.
+  function hold(v: CodingTaskView) {
+    const file = (path: string, content: string, more?: Partial<HeldFile>): HeldFile => ({ path, content, size: new TextEncoder().encode(content).length, ...more });
+    const files = [
+      file(".github/workflows/health.yml", "on: [push]\njobs:\n  health:\n    runs-on: ubuntu-latest\n    steps:\n      - run: curl --fail https://example.com/healthz\n", { protected: true }),
+      file("health.js", 'module.exports = (req, res) => res.end("ok");\n'),
+      { path: "docs/health.png", size: 48_213, binary: true },
+      { path: "old-health.js", size: 0, deleted: true },
+    ];
+    save(v, {
+      state: "held",
+      message: "It changed files that run in CI or configure Kild (coding.protected_paths), so a person opens this pull request: read the change, then open it or drop it.",
+      changed: files.map((f) => f.path),
+      hold: { reason: "protected", digest: crypto.randomUUID(), summary: "Added health.js, which answers `ok`, and a workflow that checks it on every push.", files },
+    });
   }
 
   async function propose(v: CodingTaskView) {
@@ -67,6 +85,7 @@ export function mockCoding(): CodingApi {
     const number = 1000 + Math.floor(Math.random() * 9000);
     save(v, {
       state: "done",
+      hold: undefined,
       message: "The pull request is open; its preview environment deploys when the forge's webhook arrives.",
       pullRequest: { number, url: `https://github.com/${v.task.repository}/pull/${number}`, commit: Math.random().toString(16).slice(2, 14).padEnd(40, "0") },
       finishedAt: new Date().toISOString(),
@@ -121,7 +140,7 @@ export function mockCoding(): CodingApi {
     cancel: async (id) => {
       const v = find(id);
       if (["done", "failed", "cancelled"].includes(v.task.state)) throw new ApiError(409, "It already ended", `The task is ${v.task.state}.`, "conflict");
-      save(v, { state: "cancelled", message: "Cancelled. Its sandbox is paused; delete the task to remove it.", finishedAt: new Date().toISOString() });
+      save(v, { state: "cancelled", hold: undefined, message: "Cancelled. Its sandbox is paused; delete the task to remove it.", finishedAt: new Date().toISOString() });
       return clone(v.task);
     },
     remove: async (id) => {
@@ -140,6 +159,13 @@ export function mockCoding(): CodingApi {
       const v = find(id);
       if (v.task.state !== "idle") throw new ApiError(409, "It is busy", `The workspace is ${v.task.state}; open the pull request when it is idle.`, "conflict");
       if (!v.task.changed?.length) throw new ApiError(400, "Nothing to propose", "The agent changed no files yet. Ask it for a change first.", "invalid");
+      void propose(v);
+      return clone({ ...v.task, state: "proposing" as const });
+    },
+    release: async (id, digest) => {
+      const v = find(id);
+      if (v.task.state !== "held" || !v.task.hold) throw new ApiError(409, "No change waits for you", `The task is ${v.task.state}.`, "conflict");
+      if (digest !== v.task.hold.digest) throw new ApiError(409, "The change is not the one you read", "Load the task again, read its files and send their digest.", "conflict");
       void propose(v);
       return clone({ ...v.task, state: "proposing" as const });
     },

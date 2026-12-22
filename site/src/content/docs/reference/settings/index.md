@@ -19,6 +19,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`assistant`](/reference/settings/assistant/) | 34 |
 | [`audit`](/reference/settings/audit/) | 4 |
 | [`auth`](/reference/settings/auth/) | 23 |
+| [`automations`](/reference/settings/automations/) | 17 |
 | [`autoupdate`](/reference/settings/autoupdate/) | 17 |
 | [`backup`](/reference/settings/backup/) | 38 |
 | [`build`](/reference/settings/build/) | 16 |
@@ -27,7 +28,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`challenge`](/reference/settings/challenge/) | 7 |
 | [`chat`](/reference/settings/chat/) | 13 |
 | [`cluster`](/reference/settings/cluster/) | 32 |
-| [`coding`](/reference/settings/coding/) | 14 |
+| [`coding`](/reference/settings/coding/) | 18 |
 | [`compat`](/reference/settings/compat/) | 7 |
 | [`component`](/reference/settings/component/) | 37 |
 | [`conformance`](/reference/settings/conformance/) | 9 |

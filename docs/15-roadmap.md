@@ -167,8 +167,8 @@ Build plan: [33-p4-build.md](33-p4-build.md). No machines are rented for the exi
 | Databases | Postgres high availability and conversion; point-in-time recovery (built 2026-12-22, D351; green in CI against real Postgres 13 and 19); guided major upgrades |
 | More components | `f/wasm` (WASM functions, phases W0 to W5 below, D123); the remaining `f/source` presets (Go, Rust, PHP, Ruby, Java, .NET: built 2026-12-22, D361; their CI job has not run yet) |
 | Ecosystem | The component index, signing and trust tiers; WASM components; component SDKs for Rust and Python (built 2026-12-22, D366; their CI workflow has not run yet and nothing is published) |
-| AI | Automations: trigger, prompt and workspace template |
-| IaC | The TypeScript SDK |
+| AI | Automations: trigger, prompt and workspace template (built 2026-12-22, D354; not run with a real model yet) |
+| IaC | The project file in TypeScript, `.kild/project.ts` (built 2026-12-22, D352) |
 
 **Exit criteria**
 

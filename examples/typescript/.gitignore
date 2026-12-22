@@ -1,0 +1,4 @@
+# kild writes these for your server. In your own repository commit them with project.ts.
+kild.gen.ts
+.kild/tsconfig.json
+.kild/package.json

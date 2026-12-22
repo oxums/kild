@@ -162,6 +162,33 @@ func (s *Server) registerCoding() {
 			return nil, nil
 		})
 
+	type releaseCodingIn struct {
+		ID   string `path:"id"`
+		Body struct {
+			Digest string `json:"digest" minLength:"1" doc:"hold.digest of the change you read."`
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "release-coding-task", Method: http.MethodPost, Path: "/v1/coding-tasks/{id}/release", Tags: tags,
+		Summary: "Open the pull request of a change that waits for a person",
+		Description: "For tasks in state held: an automation changed files that need a click (coding.protected_paths), or its budget ended before it was done. Read hold.files first and send hold.digest back, " +
+			"so what opens is what you read; if the files changed since, the task waits again with the new ones. Cancel the task to drop the change."},
+		func(ctx context.Context, in *releaseCodingIn) (*taskOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			_, _, env, err := s.codingAccess(ctx, p, authz.Edit, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			t, err := c.Release(ctx, env, in.ID, in.Body.Digest)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			s.auditAccess(ctx, "coding.task.release", t.ID, t.Title, env.ProjectID, map[string]any{"environmentId": env.ID, "kind": "coding", "digest": in.Body.Digest})
+			return &taskOut{t}, nil
+		})
+
 	type msgIn struct {
 		ID   string `path:"id"`
 		Body struct {

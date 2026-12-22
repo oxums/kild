@@ -251,9 +251,11 @@ func (s *Server) registerAISpend() {
 			return &struct{ Body AISpend }{out}, nil
 		})
 
-	type userIn struct {
-		scopeIn
-		UserID string `path:"userId"`
+	type userIn struct { // written out, also below: huma reads no parameters from an embedded unexported struct
+		WorkspaceID   string `query:"workspaceId"`
+		ProjectID     string `query:"projectId"`
+		EnvironmentID string `query:"environmentId"`
+		UserID        string `path:"userId"`
 	}
 	manageWS := func(ctx context.Context, in *userIn) (string, error) {
 		p, err := me(ctx)
@@ -272,10 +274,13 @@ func (s *Server) registerAISpend() {
 	huma.Register(s.api, huma.Operation{OperationID: "set-ai-user-limit", Method: http.MethodPut, Path: "/v1/ai/spend/users/{userId}", Tags: tags,
 		Summary: "Set a person's AI limit", Description: "Workspace admins: this person's monthly limit in the workspace, in tokens and/or US dollars (micro-dollars), instead of ai.spend.user_monthly_*. A zero field is no limit on it."},
 		func(ctx context.Context, in *struct {
-			userIn
-			Body ai.Limit
+			WorkspaceID   string `query:"workspaceId"`
+			ProjectID     string `query:"projectId"`
+			EnvironmentID string `query:"environmentId"`
+			UserID        string `path:"userId"`
+			Body          ai.Limit
 		}) (*struct{ Body ai.Limit }, error) {
-			ws, err := manageWS(ctx, &in.userIn)
+			ws, err := manageWS(ctx, &userIn{WorkspaceID: in.WorkspaceID, ProjectID: in.ProjectID, EnvironmentID: in.EnvironmentID, UserID: in.UserID})
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -369,7 +374,7 @@ func (s *Server) registerAISpend() {
 		Description: "Instance admins: the provider's monthly limit (tokens and/or micro-dollars; zero: none) and the whole map of price overrides per model id (any id, so custom and self-hosted models can be priced; {} removes them all). " +
 			"Requests on people's own keys never count towards it."},
 		func(ctx context.Context, in *struct {
-			provIn
+			ID   string `path:"id"`
 			Body ai.ProviderBudget
 		}) (*struct{ Body AIProviderBudget }, error) {
 			if _, err := budget(ctx, in.ID); err != nil { // checks access and the instance

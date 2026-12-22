@@ -36,6 +36,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/automations"
 	"github.com/lu2000luk/kild/core/backup"
 	"github.com/lu2000luk/kild/core/chatops"
 	"github.com/lu2000luk/kild/core/coding"
@@ -198,6 +199,8 @@ type Server struct {
 	nodePlaced atomic.Pointer[map[string]map[string]string]
 	mesh       *mesh.Service // the network between nodes (ops_mesh.go, D353)
 	pulls      nodePulls
+
+	automations *automations.Service // triggers that start coding tasks (ops_automations.go, D354)
 }
 
 // New builds the server and registers every operation.
@@ -328,6 +331,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startNodes(ctx)        // other machines, before anything on them is looked at (ops_nodes.go, D350)
 	s.startSandboxes()       // sandbox timeouts (ops_sandbox.go, D90)
 	s.startAI(ctx)           // coding tasks: recover interrupted ones (ops_ai.go)
+	s.startAutomations(ctx)  // after startAI: interrupted runs are tried again (ops_automations.go, D354)
 	s.startDevboxes(ctx)     // dev boxes: interrupted setups, the idle probe (ops_devboxes.go, D292)
 	// Queue reconcile, metrics and push delivery (ops_queues.go, D207).
 	s.startQueueResources(ctx)

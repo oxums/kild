@@ -47,6 +47,7 @@ type IaCApplyResult struct {
 	Revisions   map[string]int64 `json:"revisions" doc:"The new head revision of each environment that changed, by name."`
 	Created     []string         `json:"created,omitempty" doc:"Environments created."`
 	Deployments []DeploymentView `json:"deployments"`
+	Failed      []string         `json:"failed,omitempty" doc:"Automations that could not be changed, and why. They come after the environments, which are applied."`
 }
 
 // IaCPullResult is the live project as a file.
@@ -91,6 +92,12 @@ func (s *Server) registerIaC() {
 				plan, err = s.iacPlan(ctx, ops, run, &in.Body, true)
 				return err
 			})
+			if err == nil {
+				var autos *iacAutomations
+				if autos, err = s.iacAutomations(ctx, p, in.ID, &in.Body, false); err == nil {
+					plan.AddAutomations(autos.changes)
+				}
+			}
 			if err != nil {
 				return nil, s.iacFail(err)
 			}
@@ -323,7 +330,11 @@ func (s *Server) iacPlan(ctx context.Context, ops store.Ops, run *iacRun, in *Ia
 func (s *Server) iacApply(ctx context.Context, p *auth.Principal, projectID string, in *IaCApplyInput) (*IaCApplyResult, map[string]*domain.Document, error) {
 	res := &IaCApplyResult{Revisions: map[string]int64{}, Deployments: []DeploymentView{}}
 	docs := map[string]*domain.Document{}
-	err := s.st.Tx(ctx, func(tx store.Tx) error {
+	autos, err := s.iacAutomations(ctx, p, projectID, &in.IaCFileInput, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	err = s.st.Tx(ctx, func(tx store.Tx) error {
 		run, err := s.iacPrepare(ctx, tx, p, projectID, &in.IaCFileInput, authz.Edit)
 		if err != nil {
 			return err
@@ -339,6 +350,7 @@ func (s *Server) iacApply(ctx context.Context, p *auth.Principal, projectID stri
 		if err != nil {
 			return err
 		}
+		plan.AddAutomations(autos.changes)
 		res.Plan = plan
 		if plan.Hash != in.Hash {
 			return stalePlan(plan, in.BaseRevisions)
@@ -359,6 +371,11 @@ func (s *Server) iacApply(ctx context.Context, p *auth.Principal, projectID stri
 					if r.Change == domain.ResourceRemoved {
 						gone = append(gone, r.Key+" in "+e.Name)
 					}
+				}
+			}
+			for _, c := range plan.Automations {
+				if c.Change == domain.ResourceRemoved {
+					gone = append(gone, "automation "+c.Key)
 				}
 			}
 			return confirmRequired(fmt.Sprintf("Destroying %d resource(s) (%s)", len(gone), strings.Join(gone, ", ")), `"confirmDestructive": true (kild apply --confirm-destructive)`)
@@ -419,6 +436,9 @@ func (s *Server) iacApply(ctx context.Context, p *auth.Principal, projectID stri
 		}
 		return nil
 	})
+	if err == nil {
+		res.Failed = s.iacApplyAutomations(ctx, p, projectID, autos)
+	}
 	return res, docs, err
 }
 
@@ -484,6 +504,11 @@ func (s *Server) iacPull(ctx context.Context, ops store.Ops, p *auth.Principal, 
 	}
 	chain := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeWorkspace, ID: run.project.WorkspaceID}, {Scope: config.ScopeProject, ID: run.project.ID}}
 	f, base := iac.PullFile(run.project.Name, bodies, iac.SetBaseEnvironment.Get(s.cfg, chain), nil)
+	if run.can(authz.Read, nil) {
+		if f.Automations, err = s.iacLiveAutomations(ctx, ops, run.project.ID); err != nil {
+			return nil, err
+		}
+	}
 	url := s.publicBase(ctx) + iac.SchemaPath
 	return &IaCPullResult{Content: string(iac.Render(f, url, asJSON)), File: f, Environments: names, Base: base, SchemaURL: url}, nil
 }

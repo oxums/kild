@@ -128,7 +128,7 @@ var cmdGroupOf = map[string]string{
 	"mode": "start", "install": "start", "whoami": "start", "remove": "start", "url": "start", "completion": "start", "help": "start",
 
 	"project": "build", "environment": "build", "service": "build", "variables": "build", "logs": "build", "shell": "build", "ssh": "build",
-	"redeploy": "build", "release": "build", "run": "build", "preview": "build", "apply": "build", "plan": "build", "pull": "build", "import": "build",
+	"redeploy": "build", "release": "build", "run": "build", "preview": "build", "apply": "build", "plan": "build", "pull": "build", "init": "build", "types": "build", "import": "build",
 	"templates": "build", "sandbox": "build", "box": "build", "function": "build", "publish": "build",
 	"devbox": "build",
 

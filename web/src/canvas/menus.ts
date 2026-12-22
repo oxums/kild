@@ -63,6 +63,7 @@ export function paneMenu(): MenuEntry[] {
     actionItem("env.saveTemplate"),
     sep,
     actionItem("nav.webhooks", undefined, "Project webhooks"),
+    actionItem("nav.automations", undefined, "Project automations"),
     actionItem("nav.traces", undefined, "Project traces"),
     actionItem("nav.dashboards", undefined, "Project dashboards"),
     actionItem("nav.monitors", undefined, "Project monitors"),

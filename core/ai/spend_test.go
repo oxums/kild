@@ -170,3 +170,33 @@ func must(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
+
+// A caller's own limit (automations): asked before every turn, told what each cost.
+func TestLoopCheckAndSpent(t *testing.T) {
+	s, _, ctx := newService(t)
+	if _, model, priced, err := s.Priced(ctx, config.Instance); err != nil || priced || model != "fake-1" {
+		t.Fatalf("a model without a price: %q %v %v", model, priced, err)
+	}
+	must(t, s.SetBudget(ctx, "ai/fake", ai.ProviderBudget{Prices: map[string]ai.Price{"fake-1": {Input: 1_000_000, Output: 1_000_000}}}))
+	if _, _, priced, err := s.Priced(ctx, config.Instance); err != nil || !priced {
+		t.Fatalf("with a price: %v %v", priced, err)
+	}
+	stop := errors.New("enough")
+	var checks int
+	var cost, unpriced uint64
+	l := &ai.Loop{Chain: config.Instance, System: "test", Tools: []*aiv1.Tool{getTime}, Messages: []*aiv1.Message{ai.UserText("Call get_time.")},
+		Exec: func(context.Context, *aiv1.Block) (string, bool) { return "12:00", false },
+		Check: func(context.Context) error {
+			if checks++; checks > 1 {
+				return stop
+			}
+			return nil
+		},
+		Spent: func(_ context.Context, a ai.Amount) { cost += a.CostMicros; unpriced += a.Unpriced }}
+	if _, err := s.Run(ctx, l); !errors.Is(err, stop) || checks != 2 || cost == 0 || unpriced != 0 {
+		t.Fatalf("%v: %d checks, cost %d, unpriced %d", err, checks, cost, unpriced)
+	}
+	if len(l.Messages) != 3 { // the first turn and its result are kept
+		t.Fatalf("%d messages", len(l.Messages))
+	}
+}

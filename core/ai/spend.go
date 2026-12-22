@@ -368,6 +368,27 @@ func (s *Service) PriceFor(component string, cfg json.RawMessage, overrides map[
 	return Price{}, "none"
 }
 
+// Priced reports whether what coding tasks at chain ask has a price: without
+// one its cost cannot be held to a budget. model is the one asked.
+func (s *Service) Priced(ctx context.Context, chain config.Chain) (instance, model string, priced bool, err error) {
+	if instance, err = s.ProviderFor(ctx, chain, true); err != nil {
+		return "", "", false, err
+	}
+	if _, model, _ = Choice(s.Config, chain, true); model == "" {
+		caps, err := s.ProviderCaps(ctx, instance, false, "")
+		if err != nil {
+			return instance, "", false, err
+		}
+		model = caps.GetDefaultModel()
+	}
+	m, err := s.newMeter(ctx, &Loop{Chain: chain}, instance, false)
+	if err != nil {
+		return instance, model, false, err
+	}
+	_, src := s.PriceFor(m.component, m.cfg, m.budget.Prices, model)
+	return instance, model, src != "none", nil
+}
+
 // ---- the meter: one request's limits ----
 
 // ErrSpend is the limit's error; its message says which limit, the usage, how to raise it and when it resets.
@@ -502,20 +523,26 @@ func (m *meter) alerts(notified *[]string, key string, used Amount, l Limit, a S
 	return out
 }
 
-// add records one model turn and returns the alerts it set off. models:
-// the one that answered, then the one asked (a dated snapshot id may have no price).
-func (m *meter) add(ctx context.Context, us *aiv1.Usage, models ...string) []SpendAlert {
-	if us == nil {
-		return nil
-	}
-	month, _ := m.s.month()
-	amt := Amount{Tokens: us.InputTokens + us.OutputTokens, Unpriced: us.InputTokens + us.OutputTokens}
+// amount is what one model turn used and cost. models: the one that answered,
+// then the one asked (a dated snapshot id may have no price).
+func (m *meter) amount(us *aiv1.Usage, models ...string) Amount {
+	amt := Amount{Tokens: us.GetInputTokens() + us.GetOutputTokens(), Unpriced: us.GetInputTokens() + us.GetOutputTokens()}
 	for _, model := range models {
 		if p, src := m.s.PriceFor(m.component, m.cfg, m.budget.Prices, model); model != "" && src != "none" {
 			amt.CostMicros, amt.Unpriced = p.Cost(us, m.component != "ai/anthropic"), 0
 			break
 		}
 	}
+	return amt
+}
+
+// add records one model turn and returns the alerts it set off (models as for amount).
+func (m *meter) add(ctx context.Context, us *aiv1.Usage, models ...string) []SpendAlert {
+	if us == nil {
+		return nil
+	}
+	month, _ := m.s.month()
+	amt := m.amount(us, models...)
 	// shortcut: one process-wide lock around read-modify-write; several servers sharing a database can undercount slightly. Upgrade to an atomic counter row if exact multi-server accounting matters.
 	m.s.spend.Lock()
 	defer m.s.spend.Unlock()

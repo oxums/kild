@@ -54,6 +54,8 @@ type File struct {
 	Body
 	Environments map[string]any `json:"environments,omitempty" doc:"The environments this file manages, by name. Each value is an RFC 7386 merge patch over the base (resources, sharedVariables, …); {} inherits the base unchanged, null removes a key."`
 	PR           any            `json:"pr,omitempty" doc:"Overrides for PR environments: a merge patch over the base, like an environment's. Validated by plan and apply."`
+	// Automations is nil when the file leaves them alone, and empty when it says there are none.
+	Automations map[string]AutomationSpec `json:"automations,omitempty" doc:"The project's automations, by name. With this section the file manages all of them: one it does not list is deleted on apply. Without it, none is touched."`
 }
 
 // Body is the part of an environment document the file describes.

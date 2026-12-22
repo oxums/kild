@@ -263,8 +263,10 @@ func validTopic(t string, maxLen int) bool {
 	switch p[0] {
 	case domain.TopicInstance, domain.TopicAudit, domain.TopicNodes, "user":
 		return len(p) == 1
-	case "workspace", "project", "component":
+	case "workspace", "component":
 		return len(p) == 2 && validID(p[1])
+	case "project":
+		return len(p) == 2 && validID(p[1]) || len(p) == 3 && validID(p[1]) && p[2] == "automations"
 	case "env":
 		return len(p) == 2 && validID(p[1]) || len(p) == 3 && validID(p[1]) && (p[2] == "metrics" || p[2] == "wires")
 	case "resource":

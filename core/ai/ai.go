@@ -388,6 +388,10 @@ type Loop struct {
 	Coding bool
 	// Model overrides the scope's model (ai.model) when set.
 	Model string
+	// Check is asked before every model turn, like the spend limits: an error
+	// ends the loop. Spent hears what each turn cost (an automation's budget, core/automations).
+	Check func(ctx context.Context) error
+	Spent func(ctx context.Context, a Amount)
 }
 
 // Run turns until the model stops asking for tools, a limit, or an error
@@ -444,6 +448,11 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 		if err := meter.check(ctx); err != nil {
 			return fail(err)
 		}
+		if l.Check != nil {
+			if err := l.Check(ctx); err != nil {
+				return fail(err)
+			}
+		}
 		req := &aiv1.StreamRequest{Model: model, System: l.System, Messages: l.Messages, Tools: l.Tools,
 			MaxTokens: uint32(max(SetMaxTokens.Get(s.Config, l.Chain), 0)), Effort: effort, ApiKey: key, User: l.UserID, WebSearch: search} //nolint:gosec // ranged
 		done, err := s.turn(ctx, c, req, SetIdleTimeout.Get(s.Config, l.Chain), emit)
@@ -454,6 +463,13 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 			for _, a := range alerts {
 				s.OnAlert(context.WithoutCancel(ctx), a)
 			}
+		}
+		if l.Spent != nil {
+			a := meter.amount(done.Usage, done.Model, model)
+			if u := done.Usage; u.GetInputTokens()+u.GetCacheReadTokens()+u.GetCacheWriteTokens() == 0 { // no turn reads nothing: the provider did not say, so the cost is not known
+				a.Unpriced = max(a.Unpriced, 1)
+			}
+			l.Spent(context.WithoutCancel(ctx), a)
 		}
 		l.Messages = append(l.Messages, done.Message)
 		stop = done.StopReason

@@ -2,16 +2,15 @@
 // with their state, the chosen one on the right as a live transcript (text,
 // compact tool chips), its changed files, pull request and preview. A
 // workspace takes messages; a headless task opens its pull request alone.
+// The transcript is TaskTranscript, which the automations page shows too.
 // Booting a sandbox shows loading.dev's trace spinner, agent work the
 // classic one (CLAUDE.md). Every row has a context menu with the actions
 // that are also header buttons.
 import { ArrowUp, Ban, Code2, ExternalLink, FileCode2, GitPullRequest, MonitorPlay, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { router } from "@/app/router";
-import { Markdown } from "@/assistant/Markdown";
-import { ToolChip } from "@/assistant/ToolChip";
-import { ago, duration } from "@/lib/format";
+import { ago } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { useSetting } from "@/settings/store";
@@ -23,10 +22,11 @@ import { EmptyState } from "@/ui/empty-state";
 import { Skeleton } from "@/ui/skeleton";
 import { SpinnerClassic, SpinnerTrace } from "@/ui/spinners";
 import { codingApi, type CodingTask, type CodingTaskView } from "./api";
-import { cancelTask, deleteTask, openPR, proposeTask, taskMenu } from "./actions";
-import { blocksOf, booting, busy, can, stateLabel, stateTone, terminal, type Tone } from "./logic";
+import { automationHref, cancelTask, deleteTask, openPR, proposeTask, taskMenu } from "./actions";
+import { booting, busy, can, stateLabel, stateTone, terminal, type Tone } from "./logic";
 import { NewTaskDialog } from "./NewTaskDialog";
 import { putTask, useCodingLive, useCodingTask, useCodingTasks } from "./queries";
+import { TaskTranscript } from "./TaskTranscript";
 
 const toneClass: Record<Tone, string> = { live: "text-live", building: "text-building", queued: "text-queued", crashed: "text-crashed", old: "text-old", staged: "text-staged" };
 
@@ -138,6 +138,12 @@ function TaskView({ v, onGone }: { v: CodingTaskView; onGone(): void }) {
   const c = can(t);
   const menu = taskMenu(t, onGone);
   const openPreview = () => void router.navigate({ to: "/p/$projectId/e/$envId", params: { projectId: t.projectId, envId: v.previewEnvironmentId! } });
+  const automation = automationHref(t);
+  const openAutomation = (e: MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab or window, as for any link
+    e.preventDefault();
+    router.history.push(automation!);
+  };
   return (
     <>
       <header className="flex items-center gap-3 border-b border-line px-4 py-3">
@@ -146,6 +152,14 @@ function TaskView({ v, onGone }: { v: CodingTaskView; onGone(): void }) {
           <h2 className="truncate font-display text-[15px] font-semibold">{t.title}</h2>
           <p className="truncate text-2xs text-fg-subtle">
             <span className={toneClass[stateTone(t.state)]}>{stateLabel[t.state]}</span> · <span className="font-mono">{t.repository}</span> · <span className="font-mono">{t.branch}</span>
+            {t.automation && (
+              <>
+                {" · started by "}
+                <a href={automation} onClick={openAutomation} className="rounded-xs underline decoration-dotted underline-offset-2 hover:text-fg">
+                  {t.automation.name}
+                </a>
+              </>
+            )}
             {t.usage && ` · ${(t.usage.inputTokens + t.usage.outputTokens).toLocaleString()} tokens`}
           </p>
         </div>
@@ -166,14 +180,14 @@ function TaskView({ v, onGone }: { v: CodingTaskView; onGone(): void }) {
           </Button>
         )}
         {!terminal(t.state) ? (
-          <IconButton label="Stop" size="icon-sm" icon={Ban} onClick={() => cancelTask(t).catch(() => {})} />
+          <IconButton label={t.state === "held" ? "Drop the change" : "Stop"} size="icon-sm" icon={Ban} onClick={() => cancelTask(t).catch(() => {})} />
         ) : (
           <IconButton label="Delete" size="icon-sm" icon={Trash2} onClick={() => deleteTask(t).then((gone) => gone && onGone(), () => {})} />
         )}
         <DropdownMenu align="end" entries={menu} trigger={<IconButton label="More" size="icon-sm" icon={MoreHorizontal} />} />
       </header>
       <Changed files={t.changed ?? []} />
-      <Transcript v={v} />
+      <TaskTranscript taskId={t.id} environmentId={t.environmentId} />
       {!t.headless && !terminal(t.state) && <Composer t={t} />}
     </>
   );
@@ -192,80 +206,6 @@ function Changed({ files }: { files: string[] }) {
           </motion.span>
         ))}
       </AnimatePresence>
-    </div>
-  );
-}
-
-function Transcript({ v }: { v: CodingTaskView }) {
-  const t = v.task;
-  const blocks = blocksOf(v.events ?? []);
-  const slowAfter = useSetting("ui.coding.slow_after");
-  const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!busy(t.state)) return;
-    const i = setInterval(() => setNow(Date.now()), 5000);
-    return () => clearInterval(i);
-  }, [t.state]);
-  useEffect(() => {
-    const el = scroller.current;
-    if (el && stick.current) el.scrollTo({ top: el.scrollHeight });
-    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- follow the transcript as it grows
-  }, [v.events]);
-  const lastAt = Math.max(Date.parse(t.updatedAt) || 0, Date.parse(v.events?.[v.events.length - 1]?.at ?? "") || 0);
-  const quiet = t.state === "working" && now - lastAt > slowAfter;
-  return (
-    <div
-      ref={scroller}
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-      }}
-      className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 text-[13px]"
-    >
-      <Bubble text={t.prompt} />
-      {blocks.map((b, i) =>
-        b.kind === "tools" ? (
-          <div key={i} className="-mx-1.5 flex min-w-0 flex-col">
-            {b.tools.map((x) => (
-              <ToolChip key={x.id} t={x} />
-            ))}
-          </div>
-        ) : b.kind === "user" ? (
-          <Bubble key={i} text={b.text} />
-        ) : b.kind === "error" ? (
-          <p key={i} role="alert" className="rounded-md bg-danger/10 px-3 py-2 text-danger">
-            {b.text}
-          </p>
-        ) : (
-          <div key={i} className="k-rise text-fg">
-            <Markdown text={b.text} />
-          </div>
-        ),
-      )}
-      <Status t={t} quiet={quiet} lastAt={lastAt} now={now} />
-    </div>
-  );
-}
-
-function Bubble({ text }: { text: string }) {
-  return <p className="max-w-[85%] self-end rounded-[14px] bg-surface-2 px-3 py-2 whitespace-pre-wrap text-fg">{text}</p>;
-}
-
-/** The state line under the transcript: what it does now, what went wrong, or that it may be stuck. */
-function Status({ t, quiet, lastAt, now }: { t: CodingTask; quiet: boolean; lastAt: number; now: number }) {
-  if (t.state === "failed") return <p role="alert" className="rounded-md bg-danger/10 px-3 py-2 text-pretty text-danger">{t.message || "It failed."}</p>;
-  if (!busy(t.state)) return t.message ? <p className="text-2xs text-fg-subtle">{t.message}</p> : null;
-  return (
-    <div className="flex items-center gap-2 text-2xs text-fg-subtle" aria-live="polite">
-      {booting(t.state) ? <SpinnerTrace size={14} className="text-building" /> : <SpinnerClassic size={14} className="text-building" />}
-      <span>{t.message || stateLabel[t.state]}</span>
-      {quiet && (
-        <span className="text-warning">
-          · Quiet for {duration(now - lastAt)}. A long command may still be running; Stop it if it looks stuck (ui.coding.slow_after).
-        </span>
-      )}
     </div>
   );
 }

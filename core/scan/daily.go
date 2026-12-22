@@ -12,6 +12,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/notify"
+	"github.com/lu2000luk/kild/core/previews"
 	"github.com/lu2000luk/kild/core/store"
 )
 
@@ -67,6 +68,14 @@ func (s *Service) Daily(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	forks := map[string]bool{} // preview environments of forks: what strangers put in their images is no news about yours
+	pvs, err := previews.List(ctx, s.o.Store)
+	if err != nil {
+		return err
+	}
+	for _, pv := range pvs {
+		forks[pv.EnvironmentID] = pv.Fork
+	}
 	newBy := map[string]map[string]bool{} // project → new vulnerability ids
 	limit := SetTimeout.Get(s.o.Config, config.Instance)
 	for _, id := range inUse {
@@ -88,7 +97,7 @@ func (s *Service) Daily(ctx context.Context) error {
 			continue
 		}
 		for _, u := range uses {
-			if u.ReportID == id {
+			if u.ReportID == id && !forks[u.EnvironmentID] {
 				if newBy[u.ProjectID] == nil {
 					newBy[u.ProjectID] = map[string]bool{}
 				}

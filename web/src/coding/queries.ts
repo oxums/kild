@@ -8,28 +8,69 @@ import { useLiveStatus, useTopic } from "@/live/LiveProvider";
 import { parseJsonBytes } from "@/live/frames";
 import { getSetting } from "@/settings/store";
 import { codingApi, type CodingTask, type CodingTaskView, type LoopEvent } from "./api";
-import { appendEvent } from "./logic";
+import { appendEvent, busy } from "./logic";
 
 export const qks = {
   list: (envId: string) => ["coding-tasks", envId] as const,
   task: (id: string) => ["coding-task", id] as const,
 };
 
+/** When each task last changed, as far as an event or an answer said. */
+const latest = new Map<string, number>();
+const older = (a: CodingTask, than: number | undefined) => than !== undefined && Date.parse(a.updatedAt) < than;
+
+/** One task with its transcript. An answer that an event overtook on its way is asked for again. */
+async function loadTask(id: string): Promise<CodingTaskView> {
+  const v = await codingApi.get(id);
+  return older(v.task, latest.get(id)) ? codingApi.get(id) : v;
+}
+
 export const useCodingTasks = (envId: string) => useQuery({ queryKey: qks.list(envId), queryFn: () => codingApi.list(envId), staleTime: Infinity });
 export const useCodingTask = (id: string | undefined) =>
-  useQuery({ queryKey: qks.task(id ?? ""), queryFn: () => codingApi.get(id!), enabled: !!id, staleTime: Infinity });
+  useQuery({ queryKey: qks.task(id ?? ""), queryFn: () => loadTask(id!), enabled: !!id, staleTime: Infinity });
 
+/** Takes in what the server said, unless something newer is here: an answer and its event may cross. */
 export function putTask(t: CodingTask) {
-  queryClient.setQueryData<CodingTask[]>(qks.list(t.environmentId), (l) => (l ? (l.some((x) => x.id === t.id) ? l.map((x) => (x.id === t.id ? t : x)) : [t, ...l]) : l));
-  queryClient.setQueryData<CodingTaskView>(qks.task(t.id), (v) => (v ? { ...v, task: t } : v));
+  const at = Date.parse(t.updatedAt);
+  if (!older(t, latest.get(t.id)) && at) latest.set(t.id, at);
+  queryClient.setQueryData<CodingTask[]>(qks.list(t.environmentId), (l) => {
+    const was = l?.find((x) => x.id === t.id);
+    if (!l || (was && older(t, Date.parse(was.updatedAt)))) return l;
+    return was ? l.map((x) => (x === was ? t : x)) : [t, ...l];
+  });
+  queryClient.setQueryData<CodingTaskView>(qks.task(t.id), (v) => (v && !older(t, Date.parse(v.task.updatedAt)) ? { ...v, task: t } : v));
+}
+
+/** Reads a task again after the server said the one on screen is out of date. */
+export async function reloadTask(id: string): Promise<CodingTask> {
+  const v = await loadTask(id);
+  queryClient.setQueryData(qks.task(id), v);
+  putTask(v.task);
+  return v.task;
 }
 
 export function dropTask(envId: string, id: string) {
   queryClient.setQueryData<CodingTask[]>(qks.list(envId), (l) => l?.filter((x) => x.id !== id));
   queryClient.removeQueries({ queryKey: qks.task(id) });
+  latest.delete(id);
 }
 
+/** Who follows each environment now, and the events already applied: the page and a TaskTranscript in it both follow, and streamed text must join once. */
+const followers = new Map<string, number>();
+const applied = new WeakSet<object>();
+
 export function useCodingLive(envId: string) {
+  useEffect(() => {
+    followers.set(envId, (followers.get(envId) ?? 0) + 1);
+    return () => {
+      const left = followers.get(envId)! - 1;
+      followers.set(envId, left);
+      if (left) return;
+      // Nobody hears its events now: whoever opens these again reads them again.
+      void queryClient.invalidateQueries({ queryKey: qks.list(envId), refetchType: "none" });
+      void queryClient.invalidateQueries({ queryKey: ["coding-task"], refetchType: "none" });
+    };
+  }, [envId]);
   const status = useLiveStatus();
   const was = useRef(status);
   useEffect(() => {
@@ -40,11 +81,18 @@ export function useCodingLive(envId: string) {
     was.current = status;
   }, [status, envId]);
   useTopic(`env.${envId}`, (ev) => {
+    if (applied.has(ev)) return;
+    applied.add(ev);
     switch (ev.kind) {
       case "coding.task.deleted":
         return dropTask(envId, ev.id);
       case "coding.task.updated":
-        if (ev.payload.case === "json") putTask(parseJsonBytes<CodingTask>(ev.payload.value));
+        if (ev.payload.case === "json") {
+          const t = parseJsonBytes<CodingTask>(ev.payload.value);
+          putTask(t);
+          // The agent stopped writing: read the transcript once more, whole, in case a piece was missed live.
+          if (!busy(t.state)) void queryClient.invalidateQueries({ queryKey: qks.task(t.id) });
+        }
         return;
       case "coding.task.event":
         if (ev.payload.case === "json") {

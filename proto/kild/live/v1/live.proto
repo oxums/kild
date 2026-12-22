@@ -7,6 +7,7 @@
 //   instance                    instance-wide: components, config at instance scope
 //   workspace.<id>              projects, members
 //   project.<id>                environments, project config
+//   project.<id>.automations    its automations and their runs                          (logged, resumable)
 //   env.<id>                    resources, revisions, changesets, deployments, status   (logged, resumable)
 //                               and "deployment.pull" image pull progress               (ephemeral)
 //                               and "sandbox.pull" a starting sandbox's pull            (ephemeral)

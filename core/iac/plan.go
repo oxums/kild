@@ -43,16 +43,17 @@ func (e *EnvPlan) Changed() bool { return e.Create || len(e.Resources) > 0 || le
 
 // Plan is a whole plan.
 type Plan struct {
-	ProjectID    string    `json:"projectId"`
-	Hash         string    `json:"hash" doc:"Identifies this exact plan; send it to apply, which re-plans and refuses (409) when the result differs."`
-	Environments []EnvPlan `json:"environments"`
-	Add          int       `json:"add"`
-	Change       int       `json:"change"`
-	Destroy      int       `json:"destroy"`
-	Changes      bool      `json:"changes" doc:"Something would change (kild plan exits 2)."`
-	Destructive  bool      `json:"destructive"`
-	Create       []string  `json:"create,omitempty" doc:"Environments apply would create."`
-	Warnings     []string  `json:"warnings,omitempty"`
+	ProjectID    string           `json:"projectId"`
+	Hash         string           `json:"hash" doc:"Identifies this exact plan; send it to apply, which re-plans and refuses (409) when the result differs."`
+	Environments []EnvPlan        `json:"environments"`
+	Automations  []ResourceChange `json:"automations,omitempty" doc:"The project's automations that change (kind automation), when the file has them."`
+	Add          int              `json:"add"`
+	Change       int              `json:"change"`
+	Destroy      int              `json:"destroy"`
+	Changes      bool             `json:"changes" doc:"Something would change (kild plan exits 2)."`
+	Destructive  bool             `json:"destructive"`
+	Create       []string         `json:"create,omitempty" doc:"Environments apply would create."`
+	Warnings     []string         `json:"warnings,omitempty"`
 }
 
 // PlanEnv builds one environment's document and compares it with the live one.

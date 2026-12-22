@@ -22,6 +22,7 @@ type Problem struct {
 	Path        string `json:"path" doc:"JSON Pointer in the file, e.g. /resources/web/volumes/0/volume."`
 	Line        int    `json:"line,omitempty"`
 	Column      int    `json:"column,omitempty"`
+	File        string `json:"file,omitempty" doc:"The file the line is in, when it is not the project file itself (one a TypeScript project file imports)."`
 	Environment string `json:"environment,omitempty" doc:"The environment whose merged document has the problem."`
 	Message     string `json:"message"`
 	Fix         string `json:"fix,omitempty"`
@@ -109,10 +110,17 @@ type Parsed struct {
 	File File // header and base body; Environments and PR as written
 	raw  map[string]any
 	root *yaml.Node
+	at   map[string]Position // an evaluated file's lines (ParseEvaluated); root is nil
+}
+
+// Position is a place in a source file.
+type Position struct {
+	File         string
+	Line, Column int
 }
 
 // topKeys are the file's own keys; everything else is the base body.
-var topKeys = map[string]bool{"$schema": true, "version": true, "project": true, "workspace": true, "environments": true, "pr": true}
+var topKeys = map[string]bool{"$schema": true, "version": true, "project": true, "workspace": true, "environments": true, "pr": true, "automations": true}
 
 // Parse reads a YAML or JSON file (JSON is YAML) and checks it against the
 // schema. Problems carry line numbers.
@@ -144,7 +152,12 @@ func Parse(content []byte) (*Parsed, error) {
 		}
 		return nil, problemsErr(ps)
 	}
-	b, _ := json.Marshal(raw)
+	return p.finish()
+}
+
+// finish decodes the header of a file whose shape is checked.
+func (p *Parsed) finish() (*Parsed, error) {
+	b, _ := json.Marshal(p.raw)
 	if err := decodeStrict(b, &p.File); err != nil {
 		return nil, problemsErr([]Problem{{Message: err.Error()}})
 	}
@@ -154,6 +167,86 @@ func Parse(content []byte) (*Parsed, error) {
 			Fix: "Update kild, or write `version: 1`."}})
 	}
 	return p, nil
+}
+
+// ParseEvaluated checks the document a TypeScript project file evaluated to
+// (D352): an empty base and a complete body per environment. at maps JSON
+// Pointers in it to the lines that made them; a problem gets the line of its
+// nearest known parent. Each body is checked as a base is, so an unknown field
+// is named instead of failing in the merge.
+func ParseEvaluated(doc []byte, at map[string]Position) (*Parsed, error) {
+	dec := json.NewDecoder(bytes.NewReader(doc))
+	dec.UseNumber()
+	var raw map[string]any
+	if err := dec.Decode(&raw); err != nil {
+		return nil, problemsErr([]Problem{{Message: "The evaluated file is not valid JSON: " + err.Error()}})
+	}
+	p := &Parsed{raw: raw, at: at}
+	ps := validateSchema(raw)
+	check := func(ptr string, body any) {
+		m, ok := body.(map[string]any)
+		if !ok {
+			return // reported above
+		}
+		whole := map[string]any{"version": json.Number(strconv.Itoa(Version))}
+		for k, v := range m {
+			whole[k] = v
+		}
+		for _, x := range validateSchema(whole) {
+			x.Path = ptr + x.Path
+			ps = append(ps, x)
+		}
+	}
+	envs, _ := raw["environments"].(map[string]any)
+	for _, n := range p.Environments() {
+		check(pointer("environments", n), envs[n])
+	}
+	check("/pr", raw["pr"])
+	if len(ps) > 0 {
+		seen := map[Problem]bool{}
+		var out []Problem
+		for _, x := range ps { // the same line usually makes the same mistake in every environment
+			x.File, x.Line, x.Column = p.source("", x.Path)
+			key := Problem{File: x.File, Line: x.Line, Column: x.Column, Message: x.Message}
+			if x.Line == 0 || !seen[key] {
+				out = append(out, x)
+			}
+			seen[key] = true
+		}
+		return nil, problemsErr(out)
+	}
+	return p.finish()
+}
+
+// source is where ptr, or its nearest known parent, was made.
+func (p *Parsed) source(env, ptr string) (string, int, int) {
+	if p.at == nil {
+		line, col := p.locate(env, ptr)
+		return "", line, col
+	}
+	switch env {
+	case "":
+	case PREnv:
+		ptr = "/pr" + ptr
+	default:
+		ptr = pointer("environments", env) + ptr
+	}
+	pos := Nearest(p.at, ptr)
+	return pos.File, pos.Line, pos.Column
+}
+
+// Nearest is the position of ptr, or of its nearest parent that has one.
+func Nearest(at map[string]Position, ptr string) Position {
+	for {
+		if pos, ok := at[ptr]; ok {
+			return pos
+		}
+		i := strings.LastIndex(ptr, "/")
+		if i < 0 {
+			return Position{}
+		}
+		ptr = ptr[:i]
+	}
 }
 
 func yamlProblem(err error) Problem {
@@ -412,7 +505,7 @@ func decodeStrict(b []byte, out any) error {
 func (p *Parsed) Locate(env string, ps []Problem) error {
 	for i := range ps {
 		if ps[i].Line == 0 {
-			ps[i].Line, ps[i].Column = p.locate(env, ps[i].Path)
+			ps[i].File, ps[i].Line, ps[i].Column = p.source(env, ps[i].Path)
 		}
 		if env != "" {
 			ps[i].Environment = displayEnv(env)

@@ -1184,6 +1184,333 @@ export type AuthorView = {
     name: string;
 };
 
+export type Automation = {
+    activeRun?: string;
+    /**
+     * US dollars per calendar month (UTC).
+     */
+    budgetUsd: number;
+    createdAt: string;
+    createdBy: string;
+    enabled: boolean;
+    /**
+     * Where its coding tasks and their sandboxes live.
+     */
+    environmentId: string;
+    /**
+     * auto_… id.
+     */
+    id: string;
+    month: AutomationMonth;
+    name: string;
+    /**
+     * The next scheduled time.
+     */
+    nextRun?: string;
+    /**
+     * Why it is off, when it is.
+     */
+    paused?: AutomationPause;
+    projectId: string;
+    prompt: string;
+    /**
+     * Past runs, oldest first.
+     */
+    recent: Array<AutomationDot>;
+    /**
+     * The person whose permissions it has: whoever last decided what it does or turned it on.
+     */
+    runAs: string;
+    skipped: AutomationSkips;
+    triggers: Array<AutomationTrigger>;
+    updatedAt: string;
+    /**
+     * Goes up with every change a person makes; the ETag.
+     */
+    version: number;
+    waitingRun?: string;
+    workspace: AutomationWorkspace;
+};
+
+export type AutomationCause = {
+    at: string;
+    /**
+     * manual: who.
+     */
+    by?: string;
+    /**
+     * The event's type.
+     */
+    event?: string;
+    link?: string;
+    /**
+     * The event's place in the event log.
+     */
+    seq?: number;
+    /**
+     * The event in one line. Text from outside.
+     */
+    title?: string;
+    /**
+     * The trigger's id.
+     */
+    trigger?: string;
+    type: 'event' | 'schedule' | 'incoming' | 'manual';
+};
+
+export type AutomationDot = {
+    at: string;
+    id: string;
+    state: 'waiting' | 'running' | 'held' | 'done' | 'nothing' | 'failed' | 'cancelled' | 'skipped';
+};
+
+export type AutomationInput = {
+    /**
+     * US dollars per calendar month (UTC), above 0. Default: automations.budget.default_usd.
+     */
+    budgetUsd?: number;
+    /**
+     * true turns it on; it then runs as you.
+     */
+    enabled?: boolean;
+    /**
+     * Where its coding tasks and their sandboxes live. You need the editor role there.
+     */
+    environmentId?: string;
+    /**
+     * Also the title of its pull requests.
+     */
+    name?: string;
+    /**
+     * What to do, as you would tell a colleague. The event comes along on its own, as data.
+     */
+    prompt?: string;
+    /**
+     * What starts it: any of them does.
+     */
+    triggers?: Array<AutomationTrigger>;
+    workspace?: AutomationWorkspace;
+};
+
+export type AutomationList = {
+    items: Array<Automation>;
+};
+
+export type AutomationMonth = {
+    /**
+     * US dollars × 1,000,000.
+     */
+    costMicros: number;
+    /**
+     * 2026-12
+     */
+    month: string;
+    runs: number;
+};
+
+export type AutomationOptions = {
+    /**
+     * The budget a new one starts with.
+     */
+    budgetUsd: number;
+    /**
+     * automations.enabled in this project.
+     */
+    enabled: boolean;
+    /**
+     * The events an automation can start on.
+     */
+    events: Array<WebhookEventType>;
+    /**
+     * The sandbox image when workspace.image is empty.
+     */
+    image: string;
+    /**
+     * What keeps automations from running here. Empty: nothing does.
+     */
+    problems: Array<AutomationProblem>;
+    /**
+     * Files whose changes wait for a person's click (coding.protected_paths).
+     */
+    protected: Array<string>;
+    starts: Array<AutomationStart>;
+};
+
+export type AutomationPause = {
+    at: string;
+    by: 'user' | 'kild';
+    reason: string;
+};
+
+export type AutomationProblem = {
+    code: 'off' | 'coding' | 'price';
+    /**
+     * What is missing and how to fix it.
+     */
+    message: string;
+    /**
+     * Where: a setting's key.
+     */
+    setting?: string;
+};
+
+export type AutomationRun = {
+    /**
+     * 2: tried again after a restart cut it off.
+     */
+    attempt: number;
+    automationId: string;
+    cause: AutomationCause;
+    costMicros: number;
+    createdAt: string;
+    /**
+     * How many automations led to this one.
+     */
+    depth: number;
+    environmentId: string;
+    finishedAt?: string;
+    /**
+     * arun_… id; also in the branch and commit of its pull request.
+     */
+    id: string;
+    message?: string;
+    /**
+     * The automation's name when it ran.
+     */
+    name: string;
+    /**
+     * The run whose pull request set this one off.
+     */
+    parent?: string;
+    projectId: string;
+    pullRequest?: OpenedPr;
+    runAs: string;
+    startedAt?: string;
+    /**
+     * held: the change waits for a person. nothing: the agent found nothing to change.
+     */
+    state: 'waiting' | 'running' | 'held' | 'done' | 'nothing' | 'failed' | 'cancelled' | 'skipped';
+    /**
+     * Its coding task, with the transcript.
+     */
+    taskId?: string;
+};
+
+export type AutomationRunList = {
+    items: Array<AutomationRun>;
+    /**
+     * Pass as after for the next page; absent on the last.
+     */
+    next?: string;
+};
+
+export type AutomationSaved = {
+    automation: Automation;
+    /**
+     * Of the incoming addresses this made. Shown again with the secret operation.
+     */
+    secrets: Array<AutomationSecret>;
+};
+
+export type AutomationSecret = {
+    /**
+     * Where to POST, below this server's address.
+     */
+    path: string;
+    /**
+     * whsec_…: signs requests as Standard Webhooks describes.
+     */
+    secret: string;
+    trigger: string;
+};
+
+export type AutomationSkips = {
+    /**
+     * The month's budget was used up.
+     */
+    budget?: number;
+    /**
+     * One was running and one waiting.
+     */
+    busy?: number;
+    /**
+     * The chain reached automations.max_depth.
+     */
+    depth?: number;
+    /**
+     * automations.max_per_hour was reached.
+     */
+    hourly?: number;
+    last?: string;
+    /**
+     * Scheduled times that passed while Kild was off.
+     */
+    late?: number;
+    /**
+     * The event came from its own pull request.
+     */
+    own?: number;
+};
+
+export type AutomationStart = {
+    description: string;
+    id: string;
+    name: string;
+    prompt: string;
+    triggers: Array<AutomationTrigger>;
+};
+
+export type AutomationTrigger = {
+    /**
+     * event: only in these environments (ids). Empty: in every one.
+     */
+    environments?: Array<string> | null;
+    /**
+     * event: types (deployment.failed) or groups (deployment.*). See GET /v1/projects/{id}/automations/options.
+     */
+    events?: Array<string> | null;
+    /**
+     * atr_… id. Send it back when you change an automation, so an incoming address keeps its secret.
+     */
+    id?: string;
+    /**
+     * incoming: where to POST, below this server's address.
+     */
+    readonly path?: string;
+    /**
+     * schedule: five cron fields (0 9 * * 1) or @daily, @weekly…
+     */
+    schedule?: string;
+    /**
+     * schedule: an IANA name, e.g. Europe/Rome. Empty: UTC.
+     */
+    timezone?: string;
+    type: 'event' | 'schedule' | 'incoming';
+};
+
+export type AutomationWorkspace = {
+    /**
+     * Empty: the repository's default branch.
+     */
+    baseBranch?: string;
+    /**
+     * Instead of coding.image.
+     */
+    image?: string;
+    /**
+     * owner/name
+     */
+    repository: string;
+    /**
+     * Instead of coding.setup: a command run in the checkout before the agent starts.
+     */
+    setup?: string;
+    /**
+     * The source provider instance (g*). Empty: the one that can open pull requests.
+     */
+    source?: string;
+};
+
 export type BackendChoices = {
     /**
      * The resource's own binding (your draft); empty: it inherits the default.
@@ -3048,6 +3375,10 @@ export type CodeInfo = {
 };
 
 export type CodingTask = {
+    /**
+     * The automation run that started it; absent: a person did.
+     */
+    automation?: TaskAutomation;
     baseBranch: string;
     branch: string;
     /**
@@ -3063,6 +3394,10 @@ export type CodingTask = {
      */
     headless: boolean;
     /**
+     * While state is held: the change to read first.
+     */
+    hold?: TaskHold;
+    /**
      * code_… id.
      */
     id: string;
@@ -3074,6 +3409,10 @@ export type CodingTask = {
     prompt: string;
     pullRequest?: OpenedPr;
     /**
+     * Why it ended or waits, for programs.
+     */
+    reason?: 'interrupted' | 'timeout' | 'no_change' | 'budget';
+    /**
      * owner/name
      */
     repository: string;
@@ -3082,7 +3421,10 @@ export type CodingTask = {
      * The source provider instance (g*) that clones and opens the pull request.
      */
     source: string;
-    state: 'queued' | 'booting' | 'cloning' | 'working' | 'idle' | 'proposing' | 'done' | 'failed' | 'cancelled';
+    /**
+     * held: the change waits for a person (hold), who opens its pull request (release) or cancels it.
+     */
+    state: 'queued' | 'booting' | 'cloning' | 'working' | 'idle' | 'proposing' | 'held' | 'done' | 'failed' | 'cancelled';
     title: string;
     updatedAt: string;
     usage?: TokenUsage;
@@ -7535,6 +7877,32 @@ export type HeatOut = {
     times: Array<number> | null;
 };
 
+export type HeldFile = {
+    /**
+     * Not text, so content is absent.
+     */
+    binary?: boolean;
+    /**
+     * The file as it would be committed; absent for binary files.
+     */
+    content?: string;
+    deleted?: boolean;
+    /**
+     * It can be run as a program.
+     */
+    executable?: boolean;
+    path: string;
+    /**
+     * One of coding.protected_paths.
+     */
+    protected?: boolean;
+    size: number;
+    /**
+     * Not all of it is in content (coding.hold.preview_bytes).
+     */
+    truncated?: boolean;
+};
+
 export type HerokuInput = {
     /**
      * app.json.
@@ -7813,6 +8181,10 @@ export type IaCApplyResult = {
      */
     created?: Array<string> | null;
     deployments: Array<DeploymentView> | null;
+    /**
+     * Automations that could not be changed, and why. They come after the environments, which are applied.
+     */
+    failed?: Array<string> | null;
     plan: IaCPlan;
     /**
      * The new head revision of each environment that changed, by name.
@@ -7829,6 +8201,67 @@ export type IaCAttachment = {
      * The key of a volume resource in this file.
      */
     volume: string;
+};
+
+export type IaCAutomationCheckout = {
+    baseBranch?: string;
+    image?: string;
+    /**
+     * owner/name
+     */
+    repository: string;
+    setup?: string;
+    /**
+     * The source provider instance (g*).
+     */
+    source?: string;
+};
+
+export type IaCAutomationSpec = {
+    /**
+     * US dollars per calendar month (UTC). Left out: as it is; a new automation gets automations.budget.default_usd.
+     */
+    budgetUsd?: number;
+    /**
+     * Left out: plan and apply leave it as it is, and a new automation is off. Applying true makes it run as you.
+     */
+    enabled?: boolean;
+    /**
+     * Where its coding tasks and their sandboxes live, by name.
+     */
+    environment: string;
+    /**
+     * What to do. The event comes along on its own, as data.
+     */
+    prompt: string;
+    /**
+     * What starts it: any of them does.
+     */
+    triggers: Array<IaCAutomationStart> | null;
+    workspace: IaCAutomationCheckout;
+};
+
+export type IaCAutomationStart = {
+    /**
+     * event: only in these environments, by name.
+     */
+    environments?: Array<string> | null;
+    /**
+     * event: types (deployment.failed) or groups (deployment.*). kild automations events lists them.
+     */
+    events?: Array<string> | null;
+    /**
+     * schedule: five cron fields, or @daily, @weekly…
+     */
+    schedule?: string;
+    /**
+     * schedule: an IANA name. Default: UTC.
+     */
+    timezone?: string;
+    /**
+     * incoming: a signed address. Its secret is never in the file: kild automations secret shows it.
+     */
+    type: 'event' | 'schedule' | 'incoming';
 };
 
 export type IaCEnvPlan = {
@@ -7865,6 +8298,12 @@ export type IaCFile = {
      * Optional: this file's JSON Schema, for editors (JSON files; YAML files use a yaml-language-server comment).
      */
     $schema?: string;
+    /**
+     * The project's automations, by name. With this section the file manages all of them: one it does not list is deleted on apply. Without it, none is touched.
+     */
+    automations?: {
+        [key: string]: IaCAutomationSpec;
+    };
     /**
      * Environment-level component bindings: aspect → component instance id.
      */
@@ -7962,6 +8401,10 @@ export type IaCFileMount = {
 
 export type IaCPlan = {
     add: number;
+    /**
+     * The project's automations that change (kind automation), when the file has them.
+     */
+    automations?: Array<IaCResourceChange> | null;
     change: number;
     /**
      * Something would change (kild plan exits 2).
@@ -8271,6 +8714,18 @@ export type Incident = {
      * Newest first.
      */
     updates: Array<Update> | null;
+};
+
+export type IncomingAnswer = {
+    /**
+     * This webhook-id was received before; nothing new was started.
+     */
+    duplicate?: boolean;
+    message: string;
+    /**
+     * The run it started, or that waits.
+     */
+    runId?: string;
 };
 
 export type Info = {
@@ -13287,6 +13742,13 @@ export type Release = {
     version: string;
 };
 
+export type ReleaseCodingInBody = {
+    /**
+     * hold.digest of the change you read.
+     */
+    digest: string;
+};
+
 export type ReleaseHeader = {
     name: string;
     value: string;
@@ -17248,6 +17710,34 @@ export type TargetStats = {
     target: string;
 };
 
+export type TaskAutomation = {
+    /**
+     * auto_… id of the automation.
+     */
+    id: string;
+    name: string;
+    /**
+     * arun_… id of the run.
+     */
+    runId: string;
+};
+
+export type TaskHold = {
+    /**
+     * Of every changed file. Send it back to open the pull request, so what opens is what you read.
+     */
+    digest: string;
+    files: Array<HeldFile>;
+    /**
+     * protected: it changes files that need a click (coding.protected_paths). budget: the budget ended before the agent finished. changed: the files are not what was shown before.
+     */
+    reason: 'protected' | 'budget' | 'changed';
+    /**
+     * The agent's own words about the change.
+     */
+    summary?: string;
+};
+
 export type TcpChangeInBody = {
     /**
      * true: refuse everyone and close open connections; false: let them in again.
@@ -19705,6 +20195,154 @@ export type AlertsOutBodyWritable = {
     next?: string;
 };
 
+export type AutomationWritable = {
+    activeRun?: string;
+    /**
+     * US dollars per calendar month (UTC).
+     */
+    budgetUsd: number;
+    createdAt: string;
+    createdBy: string;
+    enabled: boolean;
+    /**
+     * Where its coding tasks and their sandboxes live.
+     */
+    environmentId: string;
+    /**
+     * auto_… id.
+     */
+    id: string;
+    month: AutomationMonth;
+    name: string;
+    /**
+     * The next scheduled time.
+     */
+    nextRun?: string;
+    /**
+     * Why it is off, when it is.
+     */
+    paused?: AutomationPause;
+    projectId: string;
+    prompt: string;
+    /**
+     * Past runs, oldest first.
+     */
+    recent: Array<AutomationDot>;
+    /**
+     * The person whose permissions it has: whoever last decided what it does or turned it on.
+     */
+    runAs: string;
+    skipped: AutomationSkips;
+    triggers: Array<AutomationTriggerWritable>;
+    updatedAt: string;
+    /**
+     * Goes up with every change a person makes; the ETag.
+     */
+    version: number;
+    waitingRun?: string;
+    workspace: AutomationWorkspace;
+};
+
+export type AutomationInputWritable = {
+    /**
+     * US dollars per calendar month (UTC), above 0. Default: automations.budget.default_usd.
+     */
+    budgetUsd?: number;
+    /**
+     * true turns it on; it then runs as you.
+     */
+    enabled?: boolean;
+    /**
+     * Where its coding tasks and their sandboxes live. You need the editor role there.
+     */
+    environmentId?: string;
+    /**
+     * Also the title of its pull requests.
+     */
+    name?: string;
+    /**
+     * What to do, as you would tell a colleague. The event comes along on its own, as data.
+     */
+    prompt?: string;
+    /**
+     * What starts it: any of them does.
+     */
+    triggers?: Array<AutomationTriggerWritable>;
+    workspace?: AutomationWorkspace;
+};
+
+export type AutomationListWritable = {
+    items: Array<AutomationWritable>;
+};
+
+export type AutomationOptionsWritable = {
+    /**
+     * The budget a new one starts with.
+     */
+    budgetUsd: number;
+    /**
+     * automations.enabled in this project.
+     */
+    enabled: boolean;
+    /**
+     * The events an automation can start on.
+     */
+    events: Array<WebhookEventType>;
+    /**
+     * The sandbox image when workspace.image is empty.
+     */
+    image: string;
+    /**
+     * What keeps automations from running here. Empty: nothing does.
+     */
+    problems: Array<AutomationProblem>;
+    /**
+     * Files whose changes wait for a person's click (coding.protected_paths).
+     */
+    protected: Array<string>;
+    starts: Array<AutomationStartWritable>;
+};
+
+export type AutomationSavedWritable = {
+    automation: AutomationWritable;
+    /**
+     * Of the incoming addresses this made. Shown again with the secret operation.
+     */
+    secrets: Array<AutomationSecret>;
+};
+
+export type AutomationStartWritable = {
+    description: string;
+    id: string;
+    name: string;
+    prompt: string;
+    triggers: Array<AutomationTriggerWritable>;
+};
+
+export type AutomationTriggerWritable = {
+    /**
+     * event: only in these environments (ids). Empty: in every one.
+     */
+    environments?: Array<string> | null;
+    /**
+     * event: types (deployment.failed) or groups (deployment.*). See GET /v1/projects/{id}/automations/options.
+     */
+    events?: Array<string> | null;
+    /**
+     * atr_… id. Send it back when you change an automation, so an incoming address keeps its secret.
+     */
+    id?: string;
+    /**
+     * schedule: five cron fields (0 9 * * 1) or @daily, @weekly…
+     */
+    schedule?: string;
+    /**
+     * schedule: an IANA name, e.g. Europe/Rome. Empty: UTC.
+     */
+    timezone?: string;
+    type: 'event' | 'schedule' | 'incoming';
+};
+
 export type CronMonitorViewWritable = {
     /**
      * Why the job could not be read (the monitor keeps its state).
@@ -21367,7 +22005,9 @@ export type GetAiProviderBudgetResponse = GetAiProviderBudgetResponses[keyof Get
 
 export type SetAiProviderBudgetData = {
     body: ProviderBudget;
-    path?: never;
+    path: {
+        id: string;
+    };
     query?: never;
     url: '/v1/ai/providers/{id}/budget';
 };
@@ -21511,7 +22151,11 @@ export type DeleteAiUserLimitData = {
     path: {
         userId: string;
     };
-    query?: never;
+    query?: {
+        workspaceId?: string;
+        projectId?: string;
+        environmentId?: string;
+    };
     url: '/v1/ai/spend/users/{userId}';
 };
 
@@ -21535,8 +22179,14 @@ export type DeleteAiUserLimitResponse = DeleteAiUserLimitResponses[keyof DeleteA
 
 export type SetAiUserLimitData = {
     body: Limit;
-    path?: never;
-    query?: never;
+    path: {
+        userId: string;
+    };
+    query?: {
+        workspaceId?: string;
+        projectId?: string;
+        environmentId?: string;
+    };
     url: '/v1/ai/spend/users/{userId}';
 };
 
@@ -22268,6 +22918,306 @@ export type DenyDeviceAuthorizationResponses = {
 };
 
 export type DenyDeviceAuthorizationResponse = DenyDeviceAuthorizationResponses[keyof DenyDeviceAuthorizationResponses];
+
+export type GetAutomationRunData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/automation-runs/{id}';
+};
+
+export type GetAutomationRunErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetAutomationRunError = GetAutomationRunErrors[keyof GetAutomationRunErrors];
+
+export type GetAutomationRunResponses = {
+    /**
+     * OK
+     */
+    200: AutomationRun;
+};
+
+export type GetAutomationRunResponse = GetAutomationRunResponses[keyof GetAutomationRunResponses];
+
+export type CancelAutomationRunData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/automation-runs/{id}/cancel';
+};
+
+export type CancelAutomationRunErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CancelAutomationRunError = CancelAutomationRunErrors[keyof CancelAutomationRunErrors];
+
+export type CancelAutomationRunResponses = {
+    /**
+     * OK
+     */
+    200: AutomationRun;
+};
+
+export type CancelAutomationRunResponse = CancelAutomationRunResponses[keyof CancelAutomationRunResponses];
+
+export type DeleteAutomationData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * The automation's name, to confirm.
+         */
+        confirm?: string;
+    };
+    url: '/v1/automations/{id}';
+};
+
+export type DeleteAutomationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteAutomationError = DeleteAutomationErrors[keyof DeleteAutomationErrors];
+
+export type DeleteAutomationResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteAutomationResponse = DeleteAutomationResponses[keyof DeleteAutomationResponses];
+
+export type GetAutomationData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/automations/{id}';
+};
+
+export type GetAutomationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetAutomationError = GetAutomationErrors[keyof GetAutomationErrors];
+
+export type GetAutomationResponses = {
+    /**
+     * OK
+     */
+    200: Automation;
+};
+
+export type GetAutomationResponse = GetAutomationResponses[keyof GetAutomationResponses];
+
+export type UpdateAutomationData = {
+    body: AutomationInputWritable;
+    headers?: {
+        /**
+         * The ETag you read; the change is refused if someone changed the automation since.
+         */
+        'If-Match'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/automations/{id}';
+};
+
+export type UpdateAutomationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdateAutomationError = UpdateAutomationErrors[keyof UpdateAutomationErrors];
+
+export type UpdateAutomationResponses = {
+    /**
+     * OK
+     */
+    200: AutomationSaved;
+};
+
+export type UpdateAutomationResponse = UpdateAutomationResponses[keyof UpdateAutomationResponses];
+
+export type AutomationIncomingData = {
+    body: Blob | File;
+    headers?: {
+        /**
+         * Unique per message, the same when you send it again. The same id starts nothing twice.
+         */
+        'webhook-id'?: string;
+        /**
+         * Unix seconds, within automations.incoming.tolerance of the server's clock.
+         */
+        'webhook-timestamp'?: string;
+        /**
+         * v1,<base64 HMAC-SHA256 of id.timestamp.body>
+         */
+        'webhook-signature'?: string;
+    };
+    path: {
+        id: string;
+        trigger: string;
+    };
+    query?: never;
+    url: '/v1/automations/{id}/incoming/{trigger}';
+};
+
+export type AutomationIncomingErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type AutomationIncomingError = AutomationIncomingErrors[keyof AutomationIncomingErrors];
+
+export type AutomationIncomingResponses = {
+    /**
+     * Accepted
+     */
+    202: IncomingAnswer;
+};
+
+export type AutomationIncomingResponse = AutomationIncomingResponses[keyof AutomationIncomingResponses];
+
+export type AutomationIncomingSecretData = {
+    body?: never;
+    path: {
+        id: string;
+        /**
+         * The incoming trigger's id.
+         */
+        trigger: string;
+    };
+    query?: {
+        /**
+         * true, to confirm.
+         */
+        confirm?: boolean;
+        /**
+         * true: make a new secret. The old one stops working at once.
+         */
+        rotate?: boolean;
+    };
+    url: '/v1/automations/{id}/incoming/{trigger}/secret';
+};
+
+export type AutomationIncomingSecretErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type AutomationIncomingSecretError = AutomationIncomingSecretErrors[keyof AutomationIncomingSecretErrors];
+
+export type AutomationIncomingSecretResponses = {
+    /**
+     * OK
+     */
+    200: AutomationSecret;
+};
+
+export type AutomationIncomingSecretResponse = AutomationIncomingSecretResponses[keyof AutomationIncomingSecretResponses];
+
+export type RunAutomationData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/automations/{id}/run';
+};
+
+export type RunAutomationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RunAutomationError = RunAutomationErrors[keyof RunAutomationErrors];
+
+export type RunAutomationResponses = {
+    /**
+     * Created
+     */
+    201: AutomationRun;
+};
+
+export type RunAutomationResponse = RunAutomationResponses[keyof RunAutomationResponses];
+
+export type ListAutomationRunsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * next of the page before.
+         */
+        after?: string;
+        limit?: number;
+    };
+    url: '/v1/automations/{id}/runs';
+};
+
+export type ListAutomationRunsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListAutomationRunsError = ListAutomationRunsErrors[keyof ListAutomationRunsErrors];
+
+export type ListAutomationRunsResponses = {
+    /**
+     * OK
+     */
+    200: AutomationRunList;
+};
+
+export type ListAutomationRunsResponse = ListAutomationRunsResponses[keyof ListAutomationRunsResponses];
 
 export type ListBackupDestinationsData = {
     body?: never;
@@ -23669,6 +24619,33 @@ export type ProposeCodingTaskResponses = {
 };
 
 export type ProposeCodingTaskResponse = ProposeCodingTaskResponses[keyof ProposeCodingTaskResponses];
+
+export type ReleaseCodingTaskData = {
+    body: ReleaseCodingInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/coding-tasks/{id}/release';
+};
+
+export type ReleaseCodingTaskErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ReleaseCodingTaskError = ReleaseCodingTaskErrors[keyof ReleaseCodingTaskErrors];
+
+export type ReleaseCodingTaskResponses = {
+    /**
+     * OK
+     */
+    200: CodingTask;
+};
+
+export type ReleaseCodingTaskResponse = ReleaseCodingTaskResponses[keyof ReleaseCodingTaskResponses];
 
 export type GetCompatData = {
     body?: never;
@@ -33385,6 +34362,95 @@ export type ProjectAlertsResponses = {
 
 export type ProjectAlertsResponse = ProjectAlertsResponses[keyof ProjectAlertsResponses];
 
+export type ListAutomationsData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/automations';
+};
+
+export type ListAutomationsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListAutomationsError = ListAutomationsErrors[keyof ListAutomationsErrors];
+
+export type ListAutomationsResponses = {
+    /**
+     * OK
+     */
+    200: AutomationList;
+};
+
+export type ListAutomationsResponse = ListAutomationsResponses[keyof ListAutomationsResponses];
+
+export type CreateAutomationData = {
+    body: AutomationInputWritable;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/automations';
+};
+
+export type CreateAutomationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateAutomationError = CreateAutomationErrors[keyof CreateAutomationErrors];
+
+export type CreateAutomationResponses = {
+    /**
+     * Created
+     */
+    201: AutomationSaved;
+};
+
+export type CreateAutomationResponse = CreateAutomationResponses[keyof CreateAutomationResponses];
+
+export type GetAutomationOptionsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Where the automation would work. Empty: the project's settings decide alone.
+         */
+        environment?: string;
+    };
+    url: '/v1/projects/{id}/automations/options';
+};
+
+export type GetAutomationOptionsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetAutomationOptionsError = GetAutomationOptionsErrors[keyof GetAutomationOptionsErrors];
+
+export type GetAutomationOptionsResponses = {
+    /**
+     * OK
+     */
+    200: AutomationOptions;
+};
+
+export type GetAutomationOptionsResponse = GetAutomationOptionsResponses[keyof GetAutomationOptionsResponses];
+
 export type GetBranchingData = {
     body?: never;
     path: {
@@ -40392,6 +41458,40 @@ export type GetProjectFileSchemaResponses = {
 
 export type GetProjectFileSchemaResponse = GetProjectFileSchemaResponses[keyof GetProjectFileSchemaResponses];
 
+export type GetProjectFileTypesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * A project id: also list the component instances it may use, and its database template defaults.
+         */
+        project?: string;
+        /**
+         * ts: the file itself. json: the settings schemas, components and templates it is made from; the CLI writes the file from these, so it never runs code a server wrote.
+         */
+        format?: 'ts' | 'json';
+    };
+    url: '/v1/schemas/project-file.ts';
+};
+
+export type GetProjectFileTypesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetProjectFileTypesError = GetProjectFileTypesErrors[keyof GetProjectFileTypesErrors];
+
+export type GetProjectFileTypesResponses = {
+    /**
+     * OK
+     */
+    200: string;
+};
+
+export type GetProjectFileTypesResponse = GetProjectFileTypesResponses[keyof GetProjectFileTypesResponses];
+
 export type SignOutAllData = {
     body?: never;
     path: {
@@ -41167,7 +42267,16 @@ export type GetGithubAppUrlsData = {
          */
         instance: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Use this callback address instead of build.callback_url.
+         */
+        callbackUrl?: string;
+        /**
+         * Use this webhook address instead of build.webhook_url.
+         */
+        webhookUrl?: string;
+    };
     url: '/v1/sources/github/{instance}/urls';
 };
 

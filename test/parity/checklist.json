@@ -1876,6 +1876,26 @@
       "status": "active",
       "issue": "P4 sdks",
       "go": "TestComponentSdks"
+    },
+    {
+      "id": "iac.typescript",
+      "title": "The project file in TypeScript: pulled with its types and planned clean, edited as a program, what it prints is shown, a hand-written file is not overwritten, a missing runtime is named with the version it needs, and a saved plan applies without one",
+      "row": "Infrastructure as code",
+      "phase": "P4",
+      "area": "api",
+      "status": "active",
+      "issue": "P4 iacts",
+      "go": "TestIacTypeScript"
+    },
+    {
+      "id": "automations.pull-request",
+      "title": "Automations: off until a project turns them on, a failed deployment starts an agent that opens one pull request, its cost counts towards the monthly budget, and the failing preview of its own pull request or of a fork starts nothing",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P4",
+      "area": "ai",
+      "status": "active",
+      "issue": "P4 automations",
+      "go": "TestAutomationsFailedDeployment"
     }
   ]
 }

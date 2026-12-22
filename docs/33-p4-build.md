@@ -2,7 +2,7 @@
 
 How the rest of Phase 4 ([15-roadmap.md](15-roadmap.md) "Phase 4: Isolation and scale") is split between parallel agents working in one tree. Read `CLAUDE.md` first; its rules apply to everything. Three plans run beside this one and are not repeated here: `f/wasm` W0 and W1 (being built), KV and queue connection strings ([32-kv-queue-compat-plan.md](32-kv-queue-compat-plan.md)) and kild-tcp-over-http ([31-tcp-over-http-plan.md](31-tcp-over-http-plan.md)). P4b is out of scope.
 
-This file is the plan, written on 2026-12-21 from a code audit and two research passes (design and backend engineering). Built so far: `nodes` (D350, its CI jobs are green), `pitr` (D351), `mesh` (D353), `wasm2` (D355) and `presets` (D361), all on 2026-12-22; the CI job of `presets` has not been green yet. Decisions are D350 to D370, all Proposed until the owner answers the questions below and the builder of each package confirms them against the code and writes them in [01-decisions.md](01-decisions.md).
+This file is the plan, written on 2026-12-21 from a code audit and two research passes (design and backend engineering). Built so far: `nodes` (D350, its CI jobs are green), `pitr` (D351), `iacts` (D352), `mesh` (D353), `automations` (D354, not run with a real model yet), `wasm2` (D355) and `presets` (D361), all on 2026-12-22; the CI job of `presets` has not been green yet. Decisions are D350 to D370, all Proposed until the owner answers the questions below and the builder of each package confirms them against the code and writes them in [01-decisions.md](01-decisions.md).
 
 **Wave 1 is `nodes`, `pitr` and `iacts`.** None of the three waits for an owner answer, they share almost no files, and most of their behaviour can be proven without a second machine. Their briefs are complete enough to hand over as they are.
 
@@ -310,6 +310,8 @@ Each brief is ready to paste to a builder together with `CLAUDE.md`, the rules f
 
 #### `iacts`: the project file in TypeScript (D352)
 
+**Built 2026-12-22.** Where the code differs from this brief: the CLI gets the types as data and writes `kild.gen.ts` itself, so no code from a server runs on a developer's machine (the slim CLI therefore links `core/iac/ts`, which is no server code); the snippet reaches the runtime on standard input; the document is written to a file in a private temporary folder; the second run has a clock moved by 400 days, so a date is always noticed; component instances and Kild's own helpers do not make the types "outdated", only settings and templates do; a secret is also recognised by the value's looks, with `iac.ts.check_secrets` to turn that off; `kild.gen.ts` that was edited is warned about, not replaced; an environment named `default` cannot be used in a TypeScript file. `Bun.env` cannot be watched, so a short secret read through it is not noticed.
+
 **Scope.** `.kild/project.ts` as a third way to write the project file, next to YAML and JSON. It is evaluated on the machine that runs `kild` and produces the same document, so plan, apply, pull, saved plans, `--confirm-destructive` and every check stay as they are. Types come from the instance: every setting of every resource kind, its component ids and templates. Out of scope: Python and Go versions, npm publishing (not needed), evaluating the file on the server (never), partial ownership and two-way sync.
 
 **Owns.** New `core/iac/ts/` (type generator, runtime helpers, renderer), new `cmd/kild/iac_ts.go`, new `core/api/ops_iac_ts.go`, `examples/typescript/`, docs page `guides/project-file-in-typescript.mdx` and a section in `docs/24-iac-file.md`. Seams: `cmd/kild/iac.go` (`projectFileNames`, loading, pull's `--ts`), `core/iac/parse.go` (parse from an evaluated document with a source map of keys).
@@ -428,6 +430,8 @@ export default defineProject({ project: "shop", environments: ["production", "st
 **Exit checks.** In CI a container on node one opens `http://api.internal` on node two and downloads 50 MB; the isolation cases above pass with real packets.
 
 #### `automations`: a trigger, a prompt, a pull request (D354)
+
+**Built 2026-12-22.** Where the code differs from this brief: the model provider is not in `coding.egress.allow` (Kild's server asks the model, never the sandbox); `coding.egress.enforce` is a choice (automations, always, never) instead of a switch; an automation runs as whoever last changed what it does or turned it on, not always its creator; a change to CI files or `.kild/**` waits for a person's click (`coding.protected_paths`), and so does the work of a run whose budget ended; a model without a price blocks turning an automation on; **Run now** works while the automation is off and ignores the hourly limit, not the budget; an event whose environment is gone counts as foreign and starts nothing.
 
 **Scope.** Automations per project: when an event matches or at a time, start a headless coding task with a prompt and a workspace template. Plus the two P3 leftovers they need to be safe and useful: `kild agent task run`, and an egress allow-list for coding sandboxes. Out of scope: applying changes, actions other than a coding task, third-party agents in the workspace.
 

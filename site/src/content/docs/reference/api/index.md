@@ -40,6 +40,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Audit](/reference/api/audit/) | 3 |
 | [Auth](/reference/api/auth/) | 10 |
 | [Automatic updates](/reference/api/automatic-updates/) | 7 |
+| [Automations](/reference/api/automations/) | 12 |
 | [Backups](/reference/api/backups/) | 39 |
 | [Buckets](/reference/api/buckets/) | 14 |
 | [Build cache](/reference/api/build-cache/) | 6 |
@@ -49,7 +50,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Certificates](/reference/api/certificates/) | 5 |
 | [Changes](/reference/api/changes/) | 5 |
 | [Chat](/reference/api/chat/) | 9 |
-| [Coding](/reference/api/coding/) | 7 |
+| [Coding](/reference/api/coding/) | 8 |
 | [Components](/reference/api/components/) | 21 |
 | [Connection strings](/reference/api/connection-strings/) | 6 |
 | [Cron](/reference/api/cron/) | 3 |
@@ -70,7 +71,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Functions](/reference/api/functions/) | 24 |
 | [Image scanning](/reference/api/image-scanning/) | 12 |
 | [Imports](/reference/api/imports/) | 2 |
-| [Infrastructure as code](/reference/api/infrastructure-as-code/) | 4 |
+| [Infrastructure as code](/reference/api/infrastructure-as-code/) | 5 |
 | [Key-value stores](/reference/api/key-value-stores/) | 11 |
 | [Live](/reference/api/live/) | 3 |
 | [MCP](/reference/api/mcp/) | 1 |
@@ -118,4 +119,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 7 |
 
-777 operations in all.
+791 operations in all.

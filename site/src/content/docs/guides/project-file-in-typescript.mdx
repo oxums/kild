@@ -1,0 +1,127 @@
+---
+title: Project file in TypeScript
+description: Describe a project in .kild/project.ts, with completion for every setting of your server, functions for what repeats, and the same plan and apply as the YAML file.
+sidebar:
+  order: 20
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A project file describes what runs in each environment. `kild plan` shows what it would change and `kild apply` does it. You can write it in YAML, JSON or **TypeScript**. TypeScript gives you completion and checks in your editor, and functions for what repeats.
+
+```ts
+// .kild/project.ts
+import { database, defineProject, image, secret, service } from "./kild.gen.ts";
+
+export default defineProject({ project: "shop", environments: ["production", "staging"] }, (env) => {
+  const db = database("postgres", { template: "postgres" });
+  const web = service("web", {
+    source: image("ghcr.io/acme/web:1.4"),
+    config: { replicas: env.pick({ production: 3, default: 1 }) },
+    variables: {
+      DATABASE_URL: db.ref("DATABASE_URL"),
+      SESSION_KEY: secret("${{ secret(64) }}"),
+    },
+  });
+  return [db, web];
+});
+```
+
+## Start
+
+You need **Node.js 22.18 or newer**, Bun 1.1 or Deno 2.0 on the machine that runs `kild`. There is nothing else to install.
+
+- A project that already runs something: `kild pull --ts` writes it as `.kild/project.ts`.
+- A new project: `kild init --ts` writes a small file to start from.
+
+Then:
+
+```sh
+kild plan      # what would change
+kild apply     # change it
+```
+
+Both commands also write `kild.gen.ts` beside the file: the helpers, and the types of **your** server. Commit it together with `project.ts`.
+
+<Aside type="caution" title="kild runs the file">
+The file is a program. `kild plan`, `kild apply` and `kild pull` run it on your machine with your rights, like a build script. Use only files you trust, and never plan pull requests from strangers in CI. Your server never runs it.
+</Aside>
+
+## Write it
+
+The function runs **once for each environment** in the list and returns the resources that environment has. Environments that are not in the list are never touched.
+
+| You want | You write |
+|---|---|
+| A different value per environment | `env.pick({ production: 3, default: 1 })` |
+| A resource in some environments only | `env.is("production") && analytics` in the list |
+| Another resource's variable | `db.ref("DATABASE_URL")` |
+| A database with its image, password and volume | `database("db", { template: "postgres" })` |
+| A secret from your environment | `fromEnv("STRIPE_KEY")` |
+| A secret generated once and kept | `secret("${{ secret(32) }}")` |
+| A secret that is already stored | `secret()` |
+| Settings for PR environments | `pr: true` in the options, then `env.isPR` |
+| Shared variables, bindings, files | Return `{ resources: [...], sharedVariables: {...} }` |
+
+There is one function per kind: `service`, `database`, `bucket`, `volume`, `sandbox`, `cron`, `queue`, `kv`, `fn` for a function and `staticSite` for a static site. The first argument is the key, which is also the private hostname. You can import your own files (`./services.ts`) and npm packages.
+
+Two rules keep a plan honest:
+
+- **The same file gives the same result.** `kild` runs it twice, the second time on another day, and refuses a value that changed, such as the time or a random number.
+- **Secrets stay out of it.** When the file puts something that looks like a secret from your environment into the result (by its name, or a URL with a password, or a long random text), `kild` stops, names the variable and shows the `fromEnv` line to write instead. It cannot recognise every secret, so always use `fromEnv` for them.
+
+Whatever the file prints appears under the plan.
+
+## Keep the types fresh
+
+`kild plan` tells you when your server's settings differ from the ones in `kild.gen.ts`, and goes on. Refresh it with:
+
+```sh
+kild types
+```
+
+In a folder that is not linked to a project, add `--project shop` to list that project's component instances too.
+
+Do not edit that file: the next refresh replaces it. Put your own helpers in another file.
+
+## Pull changes from the dashboard
+
+`kild pull` writes the live project back, as plain data. It replaces only a file it wrote itself. When you have written or changed the file, it stops, because your code would be lost. Compare first:
+
+```sh
+kild pull --ts -o -      # print the live project as TypeScript
+kild pull --force        # replace the file
+```
+
+## In CI
+
+Plan once on a trusted branch, save the plan and apply that. The saved plan holds the result, so the second step does not run the file again and needs no JavaScript runtime.
+
+```sh
+kild plan --out plan.json    # exit code 0: nothing to do, 2: changes, 1: an error
+kild apply plan.json --yes
+```
+
+[A complete GitHub Actions workflow](https://github.com/oxums/kild/blob/master/examples/ci/github-actions-typescript.yml) is in the examples.
+
+## Settings
+
+These belong to the `kild` command, not to the server. Set them under `settings` in `cli.json`, or as variables (`KILD_IAC_TS_TIMEOUT=2m`).
+
+| Setting | Default | What it does |
+|---|---|---|
+| `iac.ts.runtime` | `auto` | `node`, `bun`, `deno`, or the path of one of them. `auto` takes the first that is new enough. |
+| `iac.ts.timeout` | `30s` | How long one run may take. Then the file and everything it started is stopped. |
+| `iac.ts.max_output` | `16MiB` | The largest result. |
+| `iac.ts.check_determinism` | `true` | Run the file twice and compare. |
+| `iac.ts.check_secrets` | `true` | Refuse a result that holds a secret from your environment. |
+| `iac.ts.types_check` | `warn` | What to do when `kild.gen.ts` is out of date: `warn`, `error` or `off`. Use `error` in CI. |
+
+## When something goes wrong
+
+- **No JavaScript runtime can run the project file**: the message lists what was found and the command that installs Node.js.
+- **TypeScript enum is not supported**: Node.js only removes types. Write `const Size = { Small: "small" } as const;` instead, or use Bun.
+- **Two project files**: `project.ts` and `project.yaml` are both in `.kild`. Delete one, or name one with `-f`.
+- **web refers to db, but the function did not return db**: add it to the list you return.
+
+An environment named `default` cannot be used here, because `env.pick` uses that word. Keep the YAML file for such a project, or rename the environment.

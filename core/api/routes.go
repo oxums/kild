@@ -48,6 +48,7 @@ func (s *Server) register() {
 	s.registerWebhooks()
 	s.registerNotify()
 	s.registerIaC()
+	s.registerIaCTypes()
 	s.registerTemplates()
 	s.registerTemplateHub()    // the hub page and workspace templates (ops_templates_hub.go, D287, D288)
 	s.registerTemplateExport() // Save as template (ops_templates_export.go, D289)
@@ -104,6 +105,7 @@ func (s *Server) register() {
 	s.registerPackages()        // drop-in component packages (ops_packages.go, D99)
 	s.registerFlags()           // platform feature flags (ops_flags.go, D100)
 	s.registerAI()              // model providers, assistant, coding tasks, MCP (ops_ai.go); after registerSandboxes
+	s.registerAutomations()     // automations: triggers that start coding tasks (ops_automations.go, D354); after registerAI
 	s.registerDevboxes()        // dev boxes (ops_devboxes.go, D212); after registerSandboxes and registerBuild
 	s.registerFixes()           // known failures and their fixes (ops_fixes.go, D146)
 	s.registerDocs()            // documentation search for the assistant and MCP (ops_docs.go)

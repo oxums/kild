@@ -277,8 +277,8 @@ func TestSubscribeDeliversBatches(t *testing.T) {
 func TestDeniedAndMalformed(t *testing.T) {
 	e := setup(t, map[string]any{"live.connection.max_topics": 2}, nil)
 	w := e.dial("u1")
-	a := w.sub(1, 0, "env.secret", "bogus", "env.a", "env.a", "user.u2", "project.p", "workspace.w")
-	if !a.Ok || !slices.Equal(a.Denied, []string{"env.secret", "bogus", "user.u2", "workspace.w"}) {
+	a := w.sub(1, 0, "env.secret", "bogus", "env.a", "env.a", "user.u2", "project", "project.p.other", "project.p", "workspace.w")
+	if !a.Ok || !slices.Equal(a.Denied, []string{"env.secret", "bogus", "user.u2", "project", "project.p.other", "workspace.w"}) {
 		t.Fatalf("ack %+v", a) // workspace.w is past max_topics (env.a, project.p)
 	}
 	w.send(&livev1.ClientFrame{Ref: 2, Msg: &livev1.ClientFrame_Subscribe{Subscribe: &livev1.Subscribe{}}})

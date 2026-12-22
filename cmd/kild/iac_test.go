@@ -118,7 +118,7 @@ func iacServer(t *testing.T) string {
 // iacCmd resets the IaC flags and returns a command with a context.
 func iacCmd(file string) *cobra.Command {
 	iacf.file, iacf.project, iacf.out, iacf.output, iacf.message = file, "", "", "", ""
-	iacf.envs = nil
+	iacf.envs, iacf.ts, iacf.command = nil, false, ""
 	iacf.confirmDestructive, iacf.createEnvs, iacf.createProject, iacf.deploy, iacf.force = false, false, false, false, false
 	flagJSON, flagYes = false, true
 	c := &cobra.Command{}

@@ -49,4 +49,5 @@ kild agent [flags]
 | [`kild agent join`](/reference/cli/kild-agent-join/) | Make this machine a node of another Kild (root) |
 | [`kild agent leave`](/reference/cli/kild-agent-leave/) | Stop being a node: remove what the other Kild ran here, and its certificate (root) |
 | [`kild agent status`](/reference/cli/kild-agent-status/) | Show the agent's checks and host components |
+| [`kild agent task`](/reference/cli/kild-agent-task/) | Coding tasks: an agent changes a repository and opens a pull request |
 

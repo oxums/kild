@@ -26,6 +26,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/iac"
+	"github.com/lu2000luk/kild/core/iac/ts"
 )
 
 var iacf struct {
@@ -33,11 +34,13 @@ var iacf struct {
 	envs                                []string
 	confirmDestructive, createEnvs      bool
 	createProject, deploy, force        bool
+	ts                                  bool   // pull --ts
+	command                             string // plan, apply or pull: what a project.ts is told (env.command)
 }
 
 func init() {
 	fileFlag := func(c *cobra.Command) {
-		c.Flags().StringVarP(&iacf.file, "file", "f", "", "the project file; default: the nearest .kild/project.yaml (or .yml/.json) here or in a parent directory")
+		c.Flags().StringVarP(&iacf.file, "file", "f", "", "the project file; default: the nearest .kild/project.yaml (or .yml, .json, .ts) here or in a parent directory")
 		c.Flags().StringVar(&iacf.project, "project", "", "project name or id; default: the file's project:, else the linked project")
 		c.Flags().StringSliceVar(&iacf.envs, "env", nil, "only these of the file's environments (repeat or comma-separate)")
 		_ = c.RegisterFlagCompletionFunc("project", completeProjects)
@@ -46,7 +49,8 @@ func init() {
 		Use:   "plan",
 		Short: "Show what kild apply would change",
 		Long: "Compares the project file with the live environments and shows what applying it would add (+), change (~) and destroy (-), field by field. " +
-			"Read-only. Exit code: 0 no changes, 2 changes, 1 error (like terraform plan -detailed-exitcode). Secrets are shown as «secret».",
+			"Read-only. Exit code: 0 no changes, 2 changes, 1 error (like terraform plan -detailed-exitcode). Secrets are shown as «secret». " +
+			"A project.ts is a program: kild plan, apply and pull run it on this machine with Node.js, Bun or Deno, so use only files you trust.",
 		Example: "  kild plan\n  kild plan --env staging\n  kild plan --out plan.json   # then: kild apply plan.json\n  kild plan --json | jq .destroy",
 		Args:    cobra.NoArgs,
 		RunE:    func(cmd *cobra.Command, _ []string) error { return runPlan(cmd) },
@@ -76,7 +80,7 @@ func init() {
 		Short: "Write the live environments to the project file",
 		Long: "Exports the project's environments into .kild/project.yaml: the base environment in full, the others as overrides, secrets as placeholders. " +
 			"Refuses to overwrite a file whose changes are not applied yet (--force overwrites). Pulling twice gives the same bytes, and kild plan right after shows no changes.",
-		Example: "  kild pull\n  kild pull --env production --env staging\n  kild pull -o infra/project.yaml\n  kild pull -o -   # print it",
+		Example: "  kild pull\n  kild pull --ts   # .kild/project.ts, with types\n  kild pull --env production --env staging\n  kild pull -o infra/project.yaml\n  kild pull -o -   # print it",
 		Args:    cobra.NoArgs,
 		RunE:    func(cmd *cobra.Command, _ []string) error { return runPull(cmd) },
 	}
@@ -84,6 +88,7 @@ func init() {
 	pull.Flags().StringVar(&iacf.project, "project", "", "project name or id; default: the file's project:, else the linked project")
 	pull.Flags().StringSliceVar(&iacf.envs, "env", nil, "environments to export (repeat or comma-separate); default: those the file lists, else all")
 	pull.Flags().BoolVar(&iacf.force, "force", false, "overwrite the file even if it has changes that are not applied")
+	pull.Flags().BoolVar(&iacf.ts, "ts", false, "write TypeScript (.kild/project.ts) and its types; a project.ts that is already there stays TypeScript without it")
 	_ = pull.RegisterFlagCompletionFunc("project", completeProjects)
 	_ = pull.RegisterFlagCompletionFunc("env", completeEnvs)
 
@@ -91,21 +96,34 @@ func init() {
 }
 
 // projectFileNames are looked for in .kild/, in this order.
-var projectFileNames = []string{"project.yaml", "project.yml", "project.json"}
+var projectFileNames = []string{"project.yaml", "project.yml", "project.json", "project.ts"}
 
-// findProjectFile walks up from dir to the nearest .kild/project.yaml, like findLink.
-func findProjectFile(dir string) string {
+// projectFilesIn lists the project files in a .kild directory.
+func projectFilesIn(dir string) (out []string) {
+	for _, n := range projectFileNames {
+		p := filepath.Join(dir, n)
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// findProjectFile walks up from dir to the nearest .kild/project.yaml, like
+// findLink; "" when there is none. A TypeScript file beside another one is an error, never a guess.
+func findProjectFile(dir string) (string, error) {
 	dir, _ = filepath.Abs(dir)
 	for {
-		for _, n := range projectFileNames {
-			p := filepath.Join(dir, linkDir, n)
-			if st, err := os.Stat(p); err == nil && !st.IsDir() {
-				return p
-			}
+		have := projectFilesIn(filepath.Join(dir, linkDir))
+		if n := len(have); n > 1 && isTS(have[n-1]) {
+			return "", &cliError{What: "Two project files", Why: shortPath(have[0]) + " and " + shortPath(have[n-1]) + " are both here, and only one can describe the project.",
+				Fix: "Delete the one you don't use, or name the one you mean:", Cmd: "kild plan -f " + shortPath(have[n-1]), Code: "two_project_files"}
+		} else if n > 0 {
+			return have[0], nil
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return ""
+			return "", nil
 		}
 		dir = parent
 	}
@@ -120,20 +138,24 @@ type iacTarget struct {
 	project  apiProject // ID empty: not found (create with --create-project)
 	envVals  map[string]string
 	envNames []string
+	printed  string // what a project.ts printed
+	source   string // a project.ts' checksum
+	saved    bool   // content comes from a saved plan
 }
 
-var errNoProjectFile = &cliError{What: "No project file here", Why: "No .kild/project.yaml in this directory or any parent.",
-	Fix: "Export the live project into one, or pass the file:", Cmd: "kild pull\nkild plan -f path/to/project.yaml", Code: "no_project_file"}
+var errNoProjectFile = &cliError{What: "No project file here", Why: "No .kild/project.yaml or .kild/project.ts in this directory or any parent.",
+	Fix: "Export the live project into one, or pass the file:", Cmd: "kild pull\nkild pull --ts\nkild plan -f path/to/project.yaml", Code: "no_project_file"}
 
 // fileProblems renders parse or plan problems with the file's path and line.
 func fileProblems(path string, ps []iac.Problem) error {
 	lines := make([]string, len(ps))
 	for i, p := range ps {
-		loc := shortPath(path)
+		loc := shortPath(firstNonEmpty(p.File, path))
 		if p.Line > 0 {
 			loc = fmt.Sprintf("%s:%d", loc, p.Line)
+			p.Line = 0 // said already
 		}
-		lines[i] = strings.TrimSpace(loc + " " + strings.TrimSuffix(p.Where(), ":") + ": " + p.Message)
+		lines[i] = strings.TrimSpace(loc+" "+strings.TrimSuffix(p.Where(), ":")) + ": " + p.Message
 		if p.Fix != "" {
 			lines[i] += "\n  fix: " + p.Fix
 		}
@@ -145,32 +167,44 @@ func fileProblems(path string, ps []iac.Problem) error {
 // server), then resolves the project.
 func loadTarget(cmd *cobra.Command, content []byte, path string) (*iacTarget, error) {
 	t := &iacTarget{path: path, content: content}
+	var err error
 	if t.content == nil {
 		if t.path == "" {
 			t.path = iacf.file
 		}
 		if t.path == "" {
-			t.path = findProjectFile(".")
+			if t.path, err = findProjectFile("."); err != nil {
+				return nil, err
+			}
 		}
 		if t.path == "" {
 			return nil, errNoProjectFile
 		}
+	}
+	if t.content == nil && isTS(t.path) {
+		if err := t.loadTS(cmd); err != nil {
+			return nil, err
+		}
+	} else if t.content == nil {
 		raw, err := os.ReadFile(t.path)
 		if err != nil {
 			return nil, &cliError{What: "Can't read the project file", Why: err.Error(), Fix: "Check the path (or omit -f to use .kild/project.yaml).", Code: "file_unreadable"}
 		}
 		t.content = raw
 	}
-	parsed, err := iac.Parse(t.content)
-	var ie *iac.Error
-	if errors.As(err, &ie) {
-		return nil, fileProblems(t.path, ie.Problems)
-	} else if err != nil {
-		return nil, err
+	if t.parsed == nil {
+		var ie *iac.Error
+		if t.parsed, err = iac.Parse(t.content); errors.As(err, &ie) {
+			return nil, fileProblems(t.path, ie.Problems)
+		} else if err != nil {
+			return nil, err
+		}
 	}
-	t.parsed = parsed
-	if t.c, err = newClient(cmd, true); err != nil {
-		return nil, err
+	parsed := t.parsed
+	if t.c == nil {
+		if t.c, err = newClient(cmd, true); err != nil {
+			return nil, err
+		}
 	}
 	t.envVals = map[string]string{}
 	for _, n := range parsed.FromEnvNames() {
@@ -181,7 +215,7 @@ func loadTarget(cmd *cobra.Command, content []byte, path string) (*iacTarget, er
 	t.envNames = iacf.envs
 	want := firstNonEmpty(iacf.project, parsed.File.Project)
 	if want == "" {
-		l, err := findLink(filepath.Dir(filepath.Dir(absPath(t.path))))
+		l, err := findLink(projectRoot(t.path))
 		if err != nil {
 			return nil, err
 		}
@@ -275,7 +309,25 @@ func (t *iacTarget) plan(ctx context.Context) (*iac.Plan, error) {
 // problems turns a 422 iac_invalid into the file:line layout.
 func (t *iacTarget) problems(err error) error {
 	var ce *cliError
-	if errors.As(err, &ce) && ce.Code == "iac_invalid" {
+	var ie *iac.Error
+	if errors.As(err, &ce) && ce.Code == "iac_invalid" && isTS(t.path) && errors.As(err, &ie) {
+		// The server read the evaluated document: its lines are not the file's.
+		var ps []iac.Problem
+		for _, p := range ie.Problems {
+			p.Line, p.Column = 0, 0
+			env := p.Environment
+			if env == "pr" && t.parsed.HasPR() {
+				env = iac.PREnv
+			}
+			var here *iac.Error
+			if !t.saved && errors.As(t.parsed.Locate(env, []iac.Problem{p}), &here) {
+				p = here.Problems[0]
+			}
+			ps = append(ps, p)
+		}
+		return tsProblem(t.path, "iac_invalid", "The project file is not valid for this project", ps...)
+	}
+	if ce != nil && ce.Code == "iac_invalid" {
 		ce.What = "The project file is not valid for this project"
 		ce.Why = strings.ReplaceAll(ce.Why, "\nline ", "\n"+shortPath(t.path)+":")
 		ce.Fix, ce.Cmd = "Fix the lines above, then plan again:", "kild plan"
@@ -293,15 +345,18 @@ type savedPlan struct {
 	ProjectID    string    `json:"projectId"`
 	File         string    `json:"file"`
 	Content      string    `json:"content"`
+	Source       string    `json:"source,omitempty"` // a project.ts' checksum: content is what it evaluated to
 	Environments []string  `json:"environments,omitempty"`
 	Plan         *iac.Plan `json:"plan"`
 }
 
 func runPlan(cmd *cobra.Command) error {
+	iacf.command = "plan"
 	t, err := loadTarget(cmd, nil, "")
 	if err != nil {
 		return err
 	}
+	defer func() { showPrinted(t.path, t.printed) }() // under the plan
 	if t.project.ID == "" {
 		return t.notFound()
 	}
@@ -313,7 +368,7 @@ func runPlan(cmd *cobra.Command) error {
 	}
 	if iacf.out != "" {
 		raw, _ := json.MarshalIndent(savedPlan{Kind: "kild-plan", Version: 1, Server: t.c.base.String(), ProjectID: t.project.ID, File: t.path,
-			Content: string(t.content), Environments: t.envNames, Plan: p}, "", "  ")
+			Content: string(t.content), Source: t.source, Environments: t.envNames, Plan: p}, "", "  ")
 		if err := os.WriteFile(iacf.out, append(raw, '\n'), 0o600); err != nil {
 			return &cliError{What: "Can't save the plan", Why: err.Error(), Fix: "Pass a writable path to --out.", Code: "plan_unwritable"}
 		}
@@ -371,6 +426,16 @@ func renderPlan(w *tw, project string, p *iac.Plan) {
 		}
 		w.blank()
 	}
+	if len(p.Automations) > 0 {
+		w.printf("%s\n", w.paint(rBold, "automations"))
+		for _, a := range p.Automations {
+			w.printf("  %s %s\n", w.paint(col[a.Change], sym[a.Change]), w.paint(col[a.Change], a.Key))
+			for _, f := range a.Fields {
+				w.printf("      %s %s %s %s\n", w.paint(rDim, iac.Dotted(f.Path)+":"), fieldValue(w, f.Before, 30), w.paint(rDim, arrow(w)), fieldValue(w, f.After, 40))
+			}
+		}
+		w.blank()
+	}
 	for _, warn := range p.Warnings {
 		w.step("", gWarn, warn)
 	}
@@ -413,6 +478,7 @@ func fieldValue(w *tw, v any, n int) string {
 
 func runApply(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
+	iacf.command = "apply"
 	var t *iacTarget
 	var reviewed *iac.Plan
 	saved := len(args) == 1
@@ -433,7 +499,14 @@ func runApply(cmd *cobra.Command, args []string) error {
 			return &cliError{What: "The plan is for another server", Why: fmt.Sprintf("It was made against %s; you are signed in to %s.", sp.Server, t.c.base.String()),
 				Fix: "Plan again here:", Cmd: "kild plan --out plan.json", Code: "other_server"}
 		}
-		if disk, err := os.ReadFile(sp.File); err == nil && !bytes.Equal(disk, []byte(sp.Content)) && !flagJSON {
+		t.saved = true
+		changed := func(disk []byte) bool {
+			if sp.Source != "" {
+				return sourceHash(disk) != sp.Source
+			}
+			return !bytes.Equal(disk, []byte(sp.Content))
+		}
+		if disk, err := os.ReadFile(sp.File); err == nil && changed(disk) && !flagJSON {
 			stderr.step("", gWarn, shortPath(sp.File)+" changed since the plan was saved; applying the saved plan, not the file.")
 		}
 		t.envNames, reviewed = sp.Environments, sp.Plan
@@ -445,6 +518,7 @@ func runApply(cmd *cobra.Command, args []string) error {
 		if t, err = loadTarget(cmd, nil, ""); err != nil {
 			return err
 		}
+		defer func() { showPrinted(t.path, t.printed) }()
 		if t.project.ID == "" {
 			if !iacf.createProject {
 				return t.notFound()
@@ -493,6 +567,7 @@ func runApply(cmd *cobra.Command, args []string) error {
 			ID         string `json:"id"`
 			ResourceID string `json:"resourceId"`
 		} `json:"deployments"`
+		Failed []string `json:"failed"`
 	}
 	sp := stderr.spin("apply", "Applying…")
 	err := t.c.do(ctx, http.MethodPost, "/v1/projects/"+url.PathEscape(t.project.ID)+"/iac/apply", nil, in, &res)
@@ -504,9 +579,14 @@ func runApply(cmd *cobra.Command, args []string) error {
 		}
 		return err
 	}
+	var failed error
+	if len(res.Failed) > 0 {
+		failed = &cliError{What: plural(len(res.Failed), "automation") + " not applied", Why: strings.Join(res.Failed, "\n") + "\nEverything else in the plan is applied.",
+			Fix: "Fix the cause, then see what is left:", Cmd: "kild plan", Code: "automations_not_applied"}
+	}
 	if flagJSON {
-		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"plan": res.Plan, "revisions": res.Revisions, "created": res.Created, "deployments": res.Deployments, "applied": true})
-		return nil
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"plan": res.Plan, "revisions": res.Revisions, "created": res.Created, "deployments": res.Deployments, "failed": res.Failed, "applied": true})
+		return failed
 	}
 	names := make([]string, 0, len(res.Revisions))
 	for n := range res.Revisions {
@@ -516,6 +596,12 @@ func runApply(cmd *cobra.Command, args []string) error {
 	parts := make([]string, len(names))
 	for i, n := range names {
 		parts[i] = fmt.Sprintf("%s r%d", n, res.Revisions[n])
+	}
+	if n := len(reviewed.Automations) - len(res.Failed); n > 0 {
+		parts = append(parts, plural(n, "automation"))
+	}
+	if len(parts) == 0 {
+		return failed
 	}
 	msg := "Applied: " + strings.Join(parts, ", ")
 	if len(res.Created) > 0 {
@@ -527,7 +613,7 @@ func runApply(cmd *cobra.Command, args []string) error {
 	} else {
 		stdout.note("", "Nothing was deployed. Deploy the changes with kild apply --deploy next time, or from the dashboard.")
 	}
-	return nil
+	return failed
 }
 
 // confirmApply asks before applying; destroying and creating environments
@@ -614,18 +700,30 @@ func contains(s []string, v string) bool {
 
 func runPull(cmd *cobra.Command) error {
 	ctx := cmd.Context()
+	iacf.command = "pull"
 	path := iacf.output
 	if path == "" {
-		path = findProjectFile(".")
+		found, err := findProjectFile(".")
+		if err != nil {
+			return err
+		}
+		path = found
+		if path != "" && iacf.ts && !isTS(path) {
+			return &cliError{What: shortPath(path) + " is already here", Why: "A project has one project file, and kild does not delete yours.",
+				Fix: "Write the TypeScript version beside it, compare, then delete the old one:", Cmd: "kild pull --ts -o " + filepath.ToSlash(shortPath(filepath.Join(filepath.Dir(path), "project.ts"))), Code: "file_exists"}
+		}
 	}
 	if path == "" {
-		dir := "."
-		if l, _ := findLink("."); l != nil {
-			dir = l.dir
+		path = filepath.Join(startDir(), iac.DefaultPath)
+		if iacf.ts {
+			path = filepath.Join(startDir(), linkDir, "project.ts")
 		}
-		path = filepath.Join(dir, iac.DefaultPath)
 	}
 	toStdout := path == "-"
+	if iacf.ts && !toStdout && !isTS(path) {
+		return &cliError{What: "--ts writes a .ts file", Why: shortPath(path) + " has another ending.", Fix: "Leave --ts out, or name a .ts file:", Cmd: "kild pull --ts -o infra/project.ts", Code: "usage"}
+	}
+	asTS := iacf.ts || isTS(path)
 	var existing *iac.Parsed
 	var old []byte
 	if !toStdout {
@@ -640,7 +738,44 @@ func runPull(cmd *cobra.Command) error {
 	envs := iacf.envs
 	var c *apiClient
 	var project apiProject
-	if old != nil && !iacf.force {
+	switch {
+	case old != nil && isTS(path):
+		if !iacf.force && !ts.Untouched(old) {
+			return &cliError{What: shortPath(path) + " was written or changed by hand", Why: "kild pull writes plain data, so your own code in it would be lost.",
+				Fix: "Print the live project to compare, or overwrite the file:", Cmd: "kild pull --ts -o -\nkild pull --force", Code: "local_changes"}
+		}
+		t, err := loadTarget(cmd, nil, path) // for its environments and pr block
+		if err == nil {
+			existing, c, project = t.parsed, t.c, t.project
+			if len(envs) == 0 {
+				envs = existing.Environments()
+			}
+		} else if !iacf.force || errors.Is(err, context.Canceled) || hasCode(err, "runtime_missing", "runtime_too_old") {
+			return err
+		} else {
+			stderr.step("", gWarn, shortPath(path)+" does not run, so its list of environments, workspace and PR environments are not kept. Check the new file before you apply it.")
+		}
+	case old == nil && asTS: // from the project file here: keep its environments and pr block
+		if from, _ := findProjectFile("."); from != "" && isTS(from) {
+			t, err := loadTarget(cmd, nil, from)
+			if err == nil {
+				existing, c, project = t.parsed, t.c, t.project
+				if len(envs) == 0 {
+					envs = existing.Environments()
+				}
+			} else if errors.Is(err, context.Canceled) {
+				return err
+			} else {
+				stderr.step("", gWarn, shortPath(from)+" does not run, so this shows every environment, without its PR environments.")
+			}
+		} else if from != "" {
+			if raw, err := os.ReadFile(from); err == nil {
+				if existing, _ = iac.Parse(raw); existing != nil && len(envs) == 0 {
+					envs = existing.Environments()
+				}
+			}
+		}
+	case old != nil && !iacf.force:
 		t, err := loadTarget(cmd, old, path)
 		if err != nil {
 			return &cliError{What: shortPath(path) + " has edits kild can't check", Why: err.Error(),
@@ -663,7 +798,7 @@ func runPull(cmd *cobra.Command) error {
 					Fix: "Apply them first, or throw them away:", Cmd: "kild apply\nkild pull --force", Code: "local_changes"}
 			}
 		}
-	} else if old != nil {
+	case old != nil:
 		if p, err := iac.Parse(old); err == nil {
 			existing = p
 			if len(envs) == 0 {
@@ -717,13 +852,24 @@ func runPull(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	if existing != nil && existing.HasPR() {
-		res.File.PR = existing.RawPR() // the pr block is not stored on the server yet: keep yours
+	if existing != nil { // the pr block is not stored on the server yet: keep yours
+		if err := iac.CarryPR(res.File, existing); err != nil {
+			return err
+		}
 	}
 	if existing != nil && existing.File.Workspace != "" {
 		res.File.Workspace = existing.File.Workspace
 	}
 	content := iac.Render(res.File, res.SchemaURL, strings.EqualFold(filepath.Ext(path), ".json"))
+	if asTS {
+		p, err := iac.Parse(content)
+		if err != nil {
+			return err
+		}
+		if content, err = ts.Render(p); err != nil {
+			return &cliError{What: "This project can't be written as TypeScript", Why: upperFirst(err.Error()) + ".", Fix: "Export it as YAML:", Cmd: "kild pull -o -", Code: "ts_unsupported"}
+		}
+	}
 	if toStdout {
 		_, _ = os.Stdout.Write(content)
 		return nil
@@ -731,6 +877,11 @@ func runPull(cmd *cobra.Command) error {
 	changed := !bytes.Equal(content, old)
 	if changed {
 		if err := writeFileAtomic(path, content); err != nil {
+			return err
+		}
+	}
+	if asTS {
+		if _, err := writeTypes(ctx, c, filepath.Dir(path), project.ID); err != nil {
 			return err
 		}
 	}
@@ -743,9 +894,7 @@ func runPull(cmd *cobra.Command) error {
 	} else {
 		stdout.step("pull", gOK, shortPath(path)+" is already up to date")
 	}
-	if ignored(path) {
-		stdout.step("git", gWarn, shortPath(path)+" is ignored by git, so it won't be committed. Ignore only the link file instead: replace .kild/ in .gitignore with .kild/link.json")
-	}
+	warnIgnored(path)
 	return nil
 }
 

@@ -9,6 +9,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	pathpkg "path"
+	"slices"
 	"strings"
 	"time"
 
@@ -50,6 +52,9 @@ const jobIdemPrune = "idempotency.prune"
 
 // paths whose answers carry a fresh session cookie or a node's join secret are never kept or replayed.
 var idemSkip = []string{"/v1/session", "/v1/setup", "/v1/live", "/v1/nodes/join-tokens"}
+
+// idemSkipLike are the same with ids in them: answers that show an automation's signing secret.
+var idemSkipLike = []string{"/v1/projects/*/automations", "/v1/automations/*/incoming/*/secret"}
 
 type idempotency struct {
 	st  store.Store
@@ -147,7 +152,7 @@ func skipIdem(path string) bool {
 			return true
 		}
 	}
-	return false
+	return slices.ContainsFunc(idemSkipLike, func(pat string) bool { ok, _ := pathpkg.Match(pat, path); return ok })
 }
 
 // pruneLoop deletes expired keys every api.idempotency.prune_interval: as a

@@ -3,10 +3,10 @@
 // streamed text and tool calls as coding.task.event, on env.<id>. ?mock=1
 // uses ./mock.ts, loaded on first use.
 import * as sdk from "@/gen/api/sdk.gen";
-import type { CodingTask, CodingTaskView, LoopEvent, NewTask } from "@/gen/api/types.gen";
+import type { CodingTask, CodingTaskView, HeldFile, LoopEvent, NewTask, TaskHold } from "@/gen/api/types.gen";
 import { arr, backendOf, o } from "@/traces/http";
 
-export type { CodingTask, CodingTaskView, LoopEvent, NewTask };
+export type { CodingTask, CodingTaskView, HeldFile, LoopEvent, NewTask, TaskHold };
 export type TaskState = CodingTask["state"];
 
 export interface CodingApi {
@@ -17,6 +17,8 @@ export interface CodingApi {
   remove(id: string): Promise<void>;
   message(id: string, text: string): Promise<CodingTask>;
   propose(id: string): Promise<CodingTask>;
+  /** Opens the pull request of a held change; digest: hold.digest of the change the person read (409 when it is another one by now). */
+  release(id: string, digest: string): Promise<CodingTask>;
 }
 
 const live: CodingApi = {
@@ -27,6 +29,7 @@ const live: CodingApi = {
   remove: async (id) => void (await sdk.deleteCodingTask({ ...o, path: { id } })),
   message: async (id, text) => (await sdk.sendCodingMessage({ ...o, path: { id }, body: { text } })).data,
   propose: async (id) => (await sdk.proposeCodingTask({ ...o, path: { id } })).data,
+  release: async (id, digest) => (await sdk.releaseCodingTask({ ...o, path: { id }, body: { digest } })).data,
 };
 
 const b = backendOf<CodingApi>(live, () => import("./mock").then((m) => m.mockCoding()));

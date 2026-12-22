@@ -1,0 +1,1135 @@
+package main
+
+// kild automations (core/api/ops_automations.go, D354): an event, a schedule
+// or a signed request starts a coding task that opens a pull request. And
+// kild agent task: the coding tasks themselves, for scripts and by hand.
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/charmbracelet/x/ansi"
+	"github.com/spf13/cobra"
+)
+
+type apiTrigger struct {
+	ID           string   `json:"id,omitempty"`
+	Type         string   `json:"type"`
+	Events       []string `json:"events,omitempty"`
+	Environments []string `json:"environments,omitempty"`
+	Schedule     string   `json:"schedule,omitempty"`
+	Timezone     string   `json:"timezone,omitempty"`
+	Path         string   `json:"path,omitempty"`
+}
+
+type apiAutomationWorkspace struct {
+	Repository string `json:"repository"`
+	BaseBranch string `json:"baseBranch,omitempty"`
+	Source     string `json:"source,omitempty"`
+	Image      string `json:"image,omitempty"`
+	Setup      string `json:"setup,omitempty"`
+}
+
+type apiAutomation struct {
+	ID            string                 `json:"id"`
+	ProjectID     string                 `json:"projectId"`
+	EnvironmentID string                 `json:"environmentId"`
+	Name          string                 `json:"name"`
+	Enabled       bool                   `json:"enabled"`
+	Triggers      []apiTrigger           `json:"triggers"`
+	Prompt        string                 `json:"prompt"`
+	Workspace     apiAutomationWorkspace `json:"workspace"`
+	BudgetUSD     float64                `json:"budgetUsd"`
+	Paused        *struct {
+		By     string `json:"by"`
+		Reason string `json:"reason"`
+	} `json:"paused"`
+	Month struct {
+		CostMicros uint64 `json:"costMicros"`
+		Runs       int    `json:"runs"`
+	} `json:"month"`
+	Skipped struct {
+		Busy   int `json:"busy"`
+		Hourly int `json:"hourly"`
+		Budget int `json:"budget"`
+		Own    int `json:"own"`
+		Depth  int `json:"depth"`
+		Late   int `json:"late"`
+	} `json:"skipped"`
+	Recent []struct {
+		State string `json:"state"`
+	} `json:"recent"`
+	NextRun *time.Time `json:"nextRun"`
+}
+
+type apiAutomationSecret struct {
+	Trigger string `json:"trigger"`
+	Path    string `json:"path"`
+	Secret  string `json:"secret"`
+}
+
+type apiAutomationRun struct {
+	ID      string `json:"id"`
+	State   string `json:"state"`
+	Message string `json:"message"`
+	Cause   struct {
+		Type  string `json:"type"`
+		Event string `json:"event"`
+		Title string `json:"title"`
+	} `json:"cause"`
+	TaskID      string `json:"taskId"`
+	PullRequest *struct {
+		Number int    `json:"number"`
+		URL    string `json:"url"`
+	} `json:"pullRequest"`
+	CostMicros uint64    `json:"costMicros"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
+type apiCodingTask struct {
+	ID            string `json:"id"`
+	EnvironmentID string `json:"environmentId"`
+	Title         string `json:"title"`
+	Repository    string `json:"repository"`
+	Branch        string `json:"branch"`
+	State         string `json:"state"`
+	Message       string `json:"message"`
+	Reason        string `json:"reason"`
+	PR            *struct {
+		Number int    `json:"number"`
+		URL    string `json:"url"`
+	} `json:"pullRequest"`
+	Hold *struct {
+		Reason string `json:"reason"`
+		Digest string `json:"digest"`
+		Files  []struct {
+			Path       string `json:"path"`
+			Protected  bool   `json:"protected"`
+			Deleted    bool   `json:"deleted"`
+			Size       int64  `json:"size"`
+			Content    string `json:"content"`
+			Truncated  bool   `json:"truncated"`
+			Binary     bool   `json:"binary"`
+			Executable bool   `json:"executable"`
+		} `json:"files"`
+	} `json:"hold"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type apiTaskEvent struct {
+	Type    string          `json:"type"`
+	Text    string          `json:"text"`
+	Tool    string          `json:"tool"`
+	Input   json.RawMessage `json:"input"`
+	Result  string          `json:"result"`
+	IsError bool            `json:"isError"`
+}
+
+// plainText drops escape sequences and control characters: agents and events
+// carry text from strangers, which must not steer the terminal.
+func plainText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)) {
+			return -1
+		}
+		return r
+	}, ansi.Strip(s))
+}
+
+func oneLine(s string, n int) string {
+	return truncate(strings.Join(strings.Fields(plainText(s)), " "), n)
+}
+
+func dollars(micros uint64) string { return fmt.Sprintf("$%.2f", float64(micros)/1e6) }
+
+// automationGlyph is a run's or a task's state as a glyph.
+func automationGlyph(state string) glyph {
+	switch state {
+	case "done":
+		return gOK
+	case "failed":
+		return gFail
+	case "held":
+		return gWarn
+	case "cancelled", "skipped", "nothing":
+		return gDone
+	case "idle":
+		return gInfo
+	}
+	return gActive
+}
+
+// runWord is a run's state as people read it.
+func runWord(state string) string {
+	switch state {
+	case "held":
+		return "waits for you"
+	case "nothing":
+		return "nothing to change"
+	}
+	return state
+}
+
+// says is a trigger in words: "when deployment.failed in production".
+func (t apiTrigger) says(envName func(id string) string) string {
+	switch t.Type {
+	case "schedule":
+		return "at " + t.Schedule + " (" + firstNonEmpty(t.Timezone, "UTC") + ")"
+	case "incoming":
+		return "when a signed request comes in"
+	}
+	out := "when " + strings.Join(t.Events, " or ")
+	names := make([]string, 0, len(t.Environments))
+	for _, id := range t.Environments {
+		names = append(names, envName(id))
+	}
+	if len(names) > 0 {
+		out += " in " + strings.Join(names, " or ")
+	}
+	return out
+}
+
+func (s *scope) envName(id string) string { return firstNonEmpty(s.tree.envOf(id).Name, id) }
+
+func automationPath(id, rest string) string { return "/v1/automations/" + url.PathEscape(id) + rest }
+
+func (s *scope) automations() (apiProject, []apiAutomation, json.RawMessage, error) {
+	p, err := s.project("")
+	if err != nil {
+		return p, nil, nil, err
+	}
+	var raw json.RawMessage
+	if err := s.c.do(s.cmd.Context(), http.MethodGet, "/v1/projects/"+url.PathEscape(p.ID)+"/automations", nil, nil, &raw); err != nil {
+		return p, nil, nil, err
+	}
+	var l struct {
+		Items []apiAutomation `json:"items"`
+	}
+	return p, l.Items, raw, json.Unmarshal(raw, &l)
+}
+
+// automation resolves an auto_ id, or a name in the selected or attached project (asks when unclear).
+func (s *scope) automation(ref string) (*apiAutomation, json.RawMessage, error) {
+	if !strings.HasPrefix(ref, "auto_") {
+		_, items, _, err := s.automations()
+		if err != nil {
+			return nil, nil, err
+		}
+		a, err := pickFrom("automation", "automation", ref, items, func(a apiAutomation) string { return a.ID }, func(a apiAutomation) string { return a.Name },
+			func(a apiAutomation) string { return a.Name }, func(a apiAutomation) string { return a.Workspace.Repository })
+		if err != nil {
+			return nil, nil, err
+		}
+		ref = a.ID
+	}
+	var raw json.RawMessage
+	if err := s.c.do(s.cmd.Context(), http.MethodGet, automationPath(ref, ""), nil, nil, &raw); err != nil {
+		return nil, nil, err
+	}
+	var a apiAutomation
+	return &a, raw, json.Unmarshal(raw, &a)
+}
+
+func (s *scope) triggersSay(a *apiAutomation) string {
+	var ts []string
+	for _, t := range a.Triggers {
+		ts = append(ts, t.says(s.envName))
+	}
+	return strings.Join(ts, ", or ")
+}
+
+func (s *scope) showAutomation(a *apiAutomation) {
+	stdout.printf("%s  %s\n", stdout.paint(rBold, a.Name), stdout.paint(rDim, a.ID))
+	if a.Enabled {
+		stdout.step("state", gOK, "on")
+	} else if a.Paused != nil {
+		stdout.step("state", gWarn, "off"+stdout.dot()+a.Paused.Reason)
+	} else {
+		stdout.step("state", gInfo, "off")
+	}
+	for _, t := range a.Triggers {
+		line := upperFirst(t.says(s.envName)) + stdout.paint(rDim, stdout.dot()+t.ID)
+		if t.Path != "" {
+			line += stdout.dot() + s.c.url(t.Path, nil)
+		}
+		stdout.step("starts", gNone, line)
+	}
+	if a.NextRun != nil {
+		stdout.step("next", gNone, a.NextRun.Local().Format("Mon Jan 2 15:04"))
+	}
+	stdout.step("does", gNone, strings.ReplaceAll(plainText(a.Prompt), "\n", " "))
+	stdout.step("in", gNone, a.Workspace.Repository+branchSuffix(a.Workspace.BaseBranch)+stdout.dot()+"sandbox in "+s.envName(a.EnvironmentID))
+	stdout.step("may", gNone, "Read this repository and open pull requests in it. It cannot merge or deploy.")
+	stdout.step("budget", gNone, fmt.Sprintf("%s of $%.2f this month%s%s", dollars(a.Month.CostMicros), a.BudgetUSD, stdout.dot(), plural(a.Month.Runs, "run")))
+	k := a.Skipped
+	for _, x := range []struct {
+		n   int
+		why string
+	}{{k.Busy, "one was running and one waiting"}, {k.Hourly, "the hourly limit was reached (automations.max_per_hour)"}, {k.Budget, "the month's budget was used up"},
+		{k.Own, "it came from its own pull request"}, {k.Depth, "automations set each other off (automations.max_depth)"}, {k.Late, "the time passed while Kild was off"}} {
+		if x.n > 0 {
+			stdout.step("skipped", gWarn, fmt.Sprintf("%d: %s", x.n, x.why))
+		}
+	}
+}
+
+func (s *scope) showSecrets(secrets []apiAutomationSecret) {
+	for _, x := range secrets {
+		stderr.step("incoming", gInfo, "POST signed requests (Standard Webhooks) here. Whoever has the secret can start the automation.")
+		stdout.printf("%s\n%s\n", s.c.url(x.Path, nil), x.Secret)
+	}
+}
+
+func (s *scope) showRun(r *apiAutomationRun) {
+	stdout.step("run", automationGlyph(r.State), upperFirst(runWord(r.State))+stdout.dot()+oneLine(r.Message, 200)+stdout.paint(rDim, stdout.dot()+r.ID))
+	if r.PullRequest != nil {
+		stdout.step("pr", gOK, r.PullRequest.URL)
+	}
+	if r.State == "held" {
+		stdout.note("", "Read the change and open its pull request: kild agent task release "+r.TaskID)
+	}
+}
+
+// followTask prints a coding task's transcript as it grows until it stops
+// moving. Ctrl+C stops following, not the task.
+func followTask(ctx context.Context, c *apiClient, id string, poll time.Duration) (*apiCodingTask, error) {
+	seen, last := 0, ""
+	for {
+		var v struct {
+			Task   apiCodingTask  `json:"task"`
+			Events []apiTaskEvent `json:"events"`
+		}
+		if err := c.do(ctx, http.MethodGet, "/v1/coding-tasks/"+url.PathEscape(id), nil, nil, &v); err != nil {
+			if ctx.Err() != nil {
+				stderr.note("", "Stopped following; the task goes on. Look again: kild agent task show "+id)
+			}
+			return nil, err
+		}
+		if len(v.Events) < seen {
+			seen = 0 // the server dropped old ones (coding.events.max)
+		}
+		if !flagJSON {
+			for _, e := range v.Events[seen:] {
+				printTaskEvent(e)
+			}
+			if m := v.Task.Message; m != last && m != "" {
+				stderr.step(v.Task.State, automationGlyph(v.Task.State), oneLine(m, 400))
+			}
+		}
+		seen, last = len(v.Events), v.Task.Message
+		if slices.Contains([]string{"held", "idle", "done", "failed", "cancelled"}, v.Task.State) {
+			return &v.Task, nil
+		}
+		select {
+		case <-ctx.Done():
+			stderr.note("", "Stopped following; the task goes on. Look again: kild agent task show "+id)
+			return nil, ctx.Err()
+		case <-time.After(poll):
+		}
+	}
+}
+
+func printTaskEvent(e apiTaskEvent) {
+	switch e.Type {
+	case "text":
+		if t := strings.TrimSpace(plainText(e.Text)); t != "" {
+			stdout.printf("%s\n", t)
+		}
+	case "tool_call":
+		stdout.printf("%s %s\n", stdout.paint(rDim, stdout.glyph(gActive)+" "+e.Tool), stdout.paint(rDim, oneLine(string(e.Input), 160)))
+	case "tool_result":
+		if e.IsError {
+			stdout.printf("%s\n", stdout.paint(rDim, "  "+oneLine(e.Result, 240)))
+		}
+	case "error":
+		stderr.step("", gFail, oneLine(e.Text, 400))
+	}
+}
+
+// taskEnd turns how a task ended into the command's answer.
+func taskEnd(t *apiCodingTask) error {
+	switch t.State {
+	case "done":
+		if t.PR != nil {
+			stdout.printf("%s\n", t.PR.URL)
+		}
+		return nil
+	case "held":
+		stderr.note("", "Read the change, then open its pull request: kild agent task release "+t.ID)
+		return nil
+	case "failed":
+		if t.Reason == "no_change" {
+			return nil
+		}
+		return &cliError{What: "The coding task failed", Why: oneLine(t.Message, 600), Fix: "Its transcript says more:", Cmd: "kild agent task show " + t.ID, Code: "task_failed"}
+	case "cancelled":
+		return &cliError{What: "The coding task was cancelled", Why: "Someone stopped it.", Fix: "Start it again:", Cmd: "kild agent task run", Code: "cancelled"}
+	}
+	return nil
+}
+
+func readPrompt(p string, in io.Reader) (string, error) {
+	if p != "-" {
+		return p, nil
+	}
+	b, err := io.ReadAll(io.LimitReader(in, 64<<10))
+	if err != nil {
+		return "", fmt.Errorf("read the prompt from standard input: %w", err)
+	}
+	return string(b), nil
+}
+
+// automationFlags are what create and edit share.
+type automationFlags struct {
+	name, start, prompt, repo, source, image, setup, timezone string
+	on, in, every, removeTrigger                              []string
+	incoming, enable                                          bool
+	budget                                                    float64
+}
+
+func (f *automationFlags) register(c *cobra.Command) {
+	fl := c.Flags()
+	fl.StringSliceVar(&f.on, "on", nil, "events that start it, e.g. deployment.failed or deployment.* (repeatable; see kild automations events)")
+	fl.StringSliceVar(&f.in, "in", nil, "with --on: only in these environments (names or ids; repeatable)")
+	fl.StringArrayVar(&f.every, "every", nil, "a schedule that starts it: five cron fields (\"0 9 * * 1\") or @daily (repeatable)")
+	fl.StringVar(&f.timezone, "timezone", "", "with --every: a time zone, e.g. Europe/Rome (default: UTC)")
+	fl.BoolVar(&f.incoming, "incoming", false, "make an address that starts it with a signed request")
+	fl.StringVar(&f.prompt, "prompt", "", "what the agent does, as you would tell a colleague (- reads standard input)")
+	fl.StringVar(&f.repo, "repo", "", "repository, owner/name[@base branch]")
+	fl.StringVar(&f.source, "source", "", "source provider instance (default: the one that can open pull requests)")
+	fl.StringVar(&f.image, "image", "", "sandbox image (default: coding.image)")
+	fl.StringVar(&f.setup, "setup", "", "command run in the checkout before the agent starts (default: coding.setup)")
+	fl.Float64Var(&f.budget, "budget", 0, "US dollars per month (default: automations.budget.default_usd)")
+}
+
+// input is the request body: only what was given.
+func (f *automationFlags) input(cmd *cobra.Command, s *scope, old *apiAutomation) (map[string]any, error) {
+	body := map[string]any{}
+	given := func(n string) bool { return cmd.Flags().Changed(n) }
+	triggers := []apiTrigger{}
+	if old != nil {
+		for _, t := range old.Triggers {
+			if !slices.Contains(f.removeTrigger, t.ID) {
+				t.Path = ""
+				triggers = append(triggers, t)
+			}
+		}
+		if n := len(old.Triggers) - len(triggers); n != len(f.removeTrigger) {
+			return nil, &cliError{What: "No such trigger", Why: "This automation does not have every trigger you want removed.", Fix: "See their ids:", Cmd: "kild automations show " + old.ID, Code: "not_found"}
+		}
+	}
+	if len(f.in) > 0 && len(f.on) == 0 {
+		return nil, &cliError{What: "--in needs --on", Why: "It limits an event to environments.", Fix: "Name the event too:", Cmd: "--on deployment.failed --in " + f.in[0], Code: "usage"}
+	}
+	if len(f.on) > 0 {
+		t := apiTrigger{Type: "event", Events: f.on}
+		for _, ref := range f.in {
+			_, e, err := s.env(ref)
+			if err != nil {
+				return nil, err
+			}
+			t.Environments = append(t.Environments, e.ID)
+		}
+		triggers = append(triggers, t)
+	}
+	for _, c := range f.every {
+		triggers = append(triggers, apiTrigger{Type: "schedule", Schedule: c, Timezone: f.timezone})
+	}
+	if f.incoming {
+		triggers = append(triggers, apiTrigger{Type: "incoming"})
+	}
+	if len(f.on)+len(f.every)+len(f.removeTrigger) > 0 || f.incoming {
+		body["triggers"] = triggers
+	}
+	if given("prompt") {
+		p, err := readPrompt(f.prompt, cmd.InOrStdin())
+		if err != nil {
+			return nil, err
+		}
+		body["prompt"] = p
+	}
+	w := apiAutomationWorkspace{}
+	if old != nil {
+		w = old.Workspace
+	}
+	if given("repo") {
+		repo, branch, _ := strings.Cut(f.repo, "@")
+		w.Repository, w.BaseBranch = repo, branch
+	}
+	for n, v := range map[string]struct {
+		to   *string
+		from string
+	}{"source": {&w.Source, f.source}, "image": {&w.Image, f.image}, "setup": {&w.Setup, f.setup}} {
+		if given(n) {
+			*v.to = v.from
+		}
+	}
+	if old == nil || w != old.Workspace {
+		body["workspace"] = w
+	}
+	if given("budget") {
+		body["budgetUsd"] = f.budget
+	}
+	return body, nil
+}
+
+type automationStart struct {
+	ID          string       `json:"id"`
+	Name        string       `json:"name"`
+	Description string       `json:"description"`
+	Triggers    []apiTrigger `json:"triggers"`
+	Prompt      string       `json:"prompt"`
+}
+
+func (s *scope) automationOptions(projectID string) (starts []automationStart, events []struct{ Name, Group, Description string }, raw json.RawMessage, err error) {
+	if err := s.c.do(s.cmd.Context(), http.MethodGet, "/v1/projects/"+url.PathEscape(projectID)+"/automations/options", nil, nil, &raw); err != nil {
+		return nil, nil, nil, err
+	}
+	var o struct {
+		Starts []automationStart                           `json:"starts"`
+		Events []struct{ Name, Group, Description string } `json:"events"`
+	}
+	err = json.Unmarshal(raw, &o)
+	return o.Starts, o.Events, raw, err
+}
+
+func init() {
+	list := func(cmd *cobra.Command, _ string) error {
+		s, err := newScope(cmd)
+		if err != nil {
+			return err
+		}
+		p, items, raw, err := s.automations()
+		if err != nil {
+			return err
+		}
+		if printed, err := rawOut(raw, &struct{}{}); printed || err != nil {
+			return err
+		}
+		if len(items) == 0 {
+			stdout.step("", gInfo, "No automations in "+p.Name+". One that opens a fix when a deployment fails:")
+			stdout.note("", "kild automations create --start fix-deployment --repo owner/name")
+			return nil
+		}
+		rows := [][]string{}
+		for i := range items {
+			a := &items[i]
+			g, state := gOK, "on"
+			if !a.Enabled {
+				g, state = gInfo, "off"
+				if a.Paused != nil && a.Paused.By == "kild" {
+					g, state = gWarn, "paused by Kild"
+				}
+			}
+			last := "-"
+			if n := len(a.Recent); n > 0 {
+				last = runWord(a.Recent[n-1].State)
+			}
+			rows = append(rows, []string{stdout.glyph(g) + " " + a.Name, state, oneLine(s.triggersSay(a), 60), last,
+				fmt.Sprintf("%s of $%.2f", dollars(a.Month.CostMicros), a.BudgetUSD), stdout.paint(rDim, a.ID)})
+		}
+		table(stdout, []string{"  NAME", "STATE", "STARTS", "LAST RUN", "THIS MONTH", "ID"}, rows)
+		return nil
+	}
+	show := func(cmd *cobra.Command, ref string) error {
+		s, err := newScope(cmd)
+		if err != nil {
+			return err
+		}
+		a, raw, err := s.automation(ref)
+		if err != nil {
+			return err
+		}
+		if printed, err := rawOut(raw, &struct{}{}); printed || err != nil {
+			return err
+		}
+		s.showAutomation(a)
+		return nil
+	}
+
+	n := &cobra.Command{
+		Use: "automations", Aliases: []string{"automation"},
+		Short: "Let events and schedules start an agent that opens a pull request",
+		Long: `An automation waits for an event, a time or a signed request. Then an agent works in
+a sandbox on one repository and opens a pull request, which you review and merge.
+It cannot merge or deploy, sees no secrets of the project, runs with your
+permissions and stops at its monthly budget.
+
+A project's automations are off until an admin turns on automations.enabled.`,
+		Example: `  kild automations
+  kild automations create --start fix-deployment --repo acme/web --enable
+  kild automations create "Update dependencies" --every "0 9 * * 1" --timezone Europe/Rome \
+    --repo acme/web --prompt "Update the dependencies and run the tests."
+  kild automations run "Fix a failed deployment"
+  kild automations pause "Fix a failed deployment"`,
+	}
+	root.AddCommand(noun(n, []string{"project"}, list, show, nil))
+
+	one := func(use, short string, run func(cmd *cobra.Command, s *scope, a *apiAutomation) error) *cobra.Command {
+		return &cobra.Command{Use: use, Short: short, Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+			s, err := newScope(cmd)
+			if err != nil {
+				return err
+			}
+			a, _, err := s.automation(firstOr(args, ""))
+			if err != nil {
+				return err
+			}
+			return run(cmd, s, a)
+		}}
+	}
+	type savedAnswer struct {
+		Automation apiAutomation         `json:"automation"`
+		Secrets    []apiAutomationSecret `json:"secrets"`
+	}
+	save := func(cmd *cobra.Command, s *scope, method, path string, body map[string]any, done string) error {
+		var raw json.RawMessage
+		if err := s.c.do(cmd.Context(), method, path, nil, body, &raw); err != nil {
+			return err
+		}
+		var out savedAnswer
+		if printed, err := rawOut(raw, &out); printed || err != nil {
+			return err
+		}
+		stderr.step("", gOK, done)
+		s.showAutomation(&out.Automation)
+		s.showSecrets(out.Secrets)
+		if !out.Automation.Enabled {
+			stderr.note("", "It is off. Try it once: kild automations run "+out.Automation.ID+"   Turn it on: kild automations resume "+out.Automation.ID)
+		}
+		return nil
+	}
+
+	var cf automationFlags
+	var env string
+	create := &cobra.Command{
+		Use: "create [name]", Aliases: []string{"new"}, Short: "Add an automation (off, unless --enable)",
+		Long: `Adds an automation. --start begins from one Kild knows: fix-deployment, look-at-errors,
+update-dependencies or triage-vulnerability; every other flag changes it.
+--env is the environment whose sandboxes it works in (you need the editor role there).`,
+		Example: `  kild automations create --start fix-deployment --repo acme/web --enable
+  kild automations create "Triage alerts" --on alert.firing --in production --repo acme/web --prompt - < prompt.md
+  kild automations create "From CI" --incoming --repo acme/web --prompt "Fix the failing test in the report."`,
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, err := newScope(cmd)
+			if err != nil {
+				return err
+			}
+			p, e, err := s.env(env)
+			if err != nil {
+				return err
+			}
+			body, err := cf.input(cmd, s, nil)
+			if err != nil {
+				return err
+			}
+			body["environmentId"], body["enabled"] = e.ID, cf.enable
+			if len(args) == 1 {
+				body["name"] = args[0]
+			}
+			if cf.start != "" {
+				starts, _, _, err := s.automationOptions(p.ID)
+				if err != nil {
+					return err
+				}
+				st, err := pickFrom("starting point", "start", cf.start, starts, func(x automationStart) string { return x.ID }, func(x automationStart) string { return x.Name },
+					func(x automationStart) string { return x.ID }, func(x automationStart) string { return x.Description })
+				if err != nil {
+					return err
+				}
+				for k, v := range map[string]any{"name": st.Name, "triggers": st.Triggers, "prompt": st.Prompt} {
+					if _, set := body[k]; !set {
+						body[k] = v
+					}
+				}
+			}
+			for _, need := range []struct{ key, what, flag string }{{"name", "The automation's name", "kild automations create <name>"}, {"triggers", "What starts it", "--on deployment.failed, --every \"0 9 * * 1\" or --incoming"},
+				{"prompt", "The prompt", "--prompt \"…\""}} {
+				if _, ok := body[need.key]; !ok {
+					return needInput(need.what, need.flag)
+				}
+			}
+			if cf.repo == "" {
+				return needInput("The repository", "--repo owner/name")
+			}
+			return save(cmd, s, http.MethodPost, "/v1/projects/"+url.PathEscape(p.ID)+"/automations", body, "Added")
+		},
+	}
+	cf.register(create)
+	create.Flags().StringVar(&cf.start, "start", "", "starting point: fix-deployment, look-at-errors, update-dependencies or triage-vulnerability")
+	create.Flags().StringVarP(&env, "env", "e", "", "environment it works in: name, project/name or id (default: the attached one)")
+	create.Flags().BoolVar(&cf.enable, "enable", false, "turn it on at once")
+
+	var ef automationFlags
+	edit := one("edit [automation]", "Change an automation; it then runs as you", func(cmd *cobra.Command, s *scope, a *apiAutomation) error {
+		body, err := ef.input(cmd, s, a)
+		if err != nil {
+			return err
+		}
+		if ef.name != "" {
+			body["name"] = ef.name
+		}
+		if len(body) == 0 {
+			return needInput("Something to change", "--prompt \"…\", --budget 20, --on …, --remove-trigger atr_…, --name \"…\"")
+		}
+		return save(cmd, s, http.MethodPatch, automationPath(a.ID, ""), body, "Changed")
+	})
+	edit.Long = "Changes only what you pass. --on, --every and --incoming add a trigger; --remove-trigger takes one away."
+	edit.Example = `  kild automations edit "Fix a failed deployment" --budget 25
+  kild automations edit auto_01J… --on deployment.crashed --remove-trigger atr_01J…`
+	ef.register(edit)
+	edit.Flags().StringVar(&ef.name, "name", "", "new name")
+	edit.Flags().StringSliceVar(&ef.removeTrigger, "remove-trigger", nil, "trigger ids to remove (repeatable)")
+
+	turn := func(use, short, done string, on bool) *cobra.Command {
+		return one(use, short, func(cmd *cobra.Command, s *scope, a *apiAutomation) error {
+			var raw json.RawMessage
+			if err := s.c.do(cmd.Context(), http.MethodPatch, automationPath(a.ID, ""), nil, map[string]any{"enabled": on}, &raw); err != nil {
+				return err
+			}
+			if printed, err := rawOut(raw, &struct{}{}); printed || err != nil {
+				return err
+			}
+			stdout.step("", gOK, a.Name+done)
+			return nil
+		})
+	}
+
+	var noWait bool
+	var poll time.Duration
+	run := one("run [automation]", "Run it now on the latest matching event, and follow it", func(cmd *cobra.Command, s *scope, a *apiAutomation) error {
+		var raw json.RawMessage
+		if err := s.c.do(cmd.Context(), http.MethodPost, automationPath(a.ID, "/run"), nil, nil, &raw); err != nil {
+			return err
+		}
+		var r apiAutomationRun
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return err
+		}
+		if !noWait {
+			if !flagJSON {
+				stderr.step("run", gActive, upperFirst(firstNonEmpty(oneLine(r.Cause.Title, 120), "started"))+stderr.paint(rDim, stderr.dot()+r.ID))
+			}
+			runPath := "/v1/automation-runs/" + url.PathEscape(r.ID)
+			for r.TaskID == "" && slices.Contains([]string{"waiting", "running"}, r.State) {
+				select {
+				case <-cmd.Context().Done():
+					return cmd.Context().Err()
+				case <-time.After(poll):
+				}
+				if err := s.c.do(cmd.Context(), http.MethodGet, runPath, nil, nil, &r); err != nil {
+					return err
+				}
+			}
+			if r.TaskID != "" {
+				if _, err := followTask(cmd.Context(), s.c, r.TaskID, poll); err != nil {
+					return err
+				}
+				for i := 0; i < 10; i++ { // the run follows its task a moment later
+					raw = nil
+					if err := s.c.do(cmd.Context(), http.MethodGet, runPath, nil, nil, &raw); err != nil {
+						return err
+					}
+					if err := json.Unmarshal(raw, &r); err != nil {
+						return err
+					}
+					if r.State != "running" {
+						break
+					}
+					time.Sleep(poll)
+				}
+			}
+		}
+		if flagJSON {
+			_, err := os.Stdout.Write(append(raw, '\n'))
+			return err
+		}
+		s.showRun(&r)
+		if r.State == "failed" {
+			return &cliError{What: "The run failed", Why: oneLine(r.Message, 600), Fix: "Fix what it says, then run it again:", Cmd: "kild automations run " + a.ID, Code: "run_failed"}
+		}
+		return nil
+	})
+	run.Flags().BoolVar(&noWait, "no-wait", false, "return at once instead of following the run")
+	run.Flags().DurationVar(&poll, "poll", time.Second, "how often the run is checked while following it; env KILD_POLL")
+
+	var limit int
+	runs := one("runs [automation]", "Its runs, newest first", func(cmd *cobra.Command, s *scope, a *apiAutomation) error {
+		var raw json.RawMessage
+		if err := s.c.do(cmd.Context(), http.MethodGet, automationPath(a.ID, "/runs"), url.Values{"limit": {fmt.Sprint(limit)}}, nil, &raw); err != nil {
+			return err
+		}
+		var l struct {
+			Items []apiAutomationRun `json:"items"`
+		}
+		if printed, err := rawOut(raw, &l); printed || err != nil {
+			return err
+		}
+		if len(l.Items) == 0 {
+			stdout.step("", gInfo, "No runs yet. Try it: kild automations run "+a.ID)
+			return nil
+		}
+		rows := [][]string{}
+		for _, r := range l.Items {
+			what := r.Message
+			if r.PullRequest != nil {
+				what = r.PullRequest.URL
+			}
+			rows = append(rows, []string{stdout.glyph(automationGlyph(r.State)) + " " + runWord(r.State), ago(r.CreatedAt), firstNonEmpty(r.Cause.Event, r.Cause.Type), dollars(r.CostMicros), oneLine(what, 90), stdout.paint(rDim, r.ID)})
+		}
+		table(stdout, []string{"  STATE", "WHEN", "STARTED BY", "COST", "", "ID"}, rows)
+		return nil
+	})
+	runs.Flags().IntVar(&limit, "limit", 20, "how many")
+
+	cancel := &cobra.Command{Use: "cancel <run>", Short: "Stop a run, or drop the change of one that waits for you", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		s, err := newScope(cmd)
+		if err != nil {
+			return err
+		}
+		path := "/v1/automation-runs/" + url.PathEscape(args[0])
+		var r apiAutomationRun
+		if err := s.c.do(cmd.Context(), http.MethodGet, path, nil, nil, &r); err != nil {
+			return err
+		}
+		if r.State == "held" {
+			if err := confirmDanger("dropping the change of run "+r.ID, r.ID, "kild automations cancel "+r.ID); err != nil {
+				return err
+			}
+		}
+		var raw json.RawMessage
+		if err := s.c.do(cmd.Context(), http.MethodPost, path+"/cancel", nil, nil, &raw); err != nil {
+			return err
+		}
+		if printed, err := rawOut(raw, &r); printed || err != nil {
+			return err
+		}
+		s.showRun(&r)
+		return nil
+	}}
+	del := one("delete [automation]", "Delete an automation and its runs; opened pull requests stay", func(cmd *cobra.Command, s *scope, a *apiAutomation) error {
+		if err := confirmDanger("deleting the automation "+a.Name+" and its runs", a.Name, "kild automations delete "+a.ID); err != nil {
+			return err
+		}
+		if err := s.c.do(cmd.Context(), http.MethodDelete, automationPath(a.ID, ""), url.Values{"confirm": {a.Name}}, nil, nil); err != nil {
+			return err
+		}
+		stderr.step("", gOK, "Deleted "+a.Name)
+		return nil
+	})
+	del.Aliases = []string{"rm"}
+
+	events := &cobra.Command{Use: "events", Short: "The events an automation can start on", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		s, err := newScope(cmd)
+		if err != nil {
+			return err
+		}
+		p, err := s.project("")
+		if err != nil {
+			return err
+		}
+		_, evs, raw, err := s.automationOptions(p.ID)
+		if err != nil {
+			return err
+		}
+		if printed, err := rawOut(raw, &struct{}{}); printed || err != nil {
+			return err
+		}
+		rows := [][]string{}
+		for _, e := range evs {
+			rows = append(rows, []string{e.Name, e.Group, e.Description})
+		}
+		table(stdout, []string{"EVENT", "GROUP", ""}, rows)
+		return nil
+	}}
+
+	var rotate bool
+	var trigger string
+	secret := one("secret [automation]", "Show the address and signing secret of its incoming trigger, or make a new secret", func(cmd *cobra.Command, s *scope, a *apiAutomation) error {
+		var in []apiTrigger
+		for _, t := range a.Triggers {
+			if t.Type == "incoming" {
+				in = append(in, t)
+			}
+		}
+		if len(in) == 0 {
+			return &cliError{What: a.Name + " has no incoming address", Why: "Only events or schedules start it.", Fix: "Add one:", Cmd: "kild automations edit " + a.ID + " --incoming", Code: "not_found"}
+		}
+		t, err := pickFrom("incoming address", "trigger", trigger, in, func(t apiTrigger) string { return t.ID }, func(t apiTrigger) string { return t.ID }, func(t apiTrigger) string { return t.ID }, func(t apiTrigger) string { return t.Path })
+		if err != nil {
+			return err
+		}
+		q := url.Values{"confirm": {"true"}}
+		if rotate {
+			if err := confirmDanger("replacing the secret, so senders that use the old one are refused,", a.Name, "kild automations secret "+a.ID+" --rotate"); err != nil {
+				return err
+			}
+			q.Set("rotate", "true")
+		}
+		var raw json.RawMessage
+		if err := s.c.do(cmd.Context(), http.MethodPost, automationPath(a.ID, "/incoming/"+url.PathEscape(t.ID)+"/secret"), q, nil, &raw); err != nil {
+			return err
+		}
+		var out apiAutomationSecret
+		if printed, err := rawOut(raw, &out); printed || err != nil {
+			return err
+		}
+		s.showSecrets([]apiAutomationSecret{out})
+		return nil
+	})
+	secret.Flags().BoolVar(&rotate, "rotate", false, "make a new secret; the old one stops working at once")
+	secret.Flags().StringVar(&trigger, "trigger", "", "which incoming address (its atr_… id), when there are several")
+
+	for _, c := range []*cobra.Command{
+		{Use: "list", Aliases: []string{"ls"}, Short: "A project's automations", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return list(cmd, "") }},
+		{Use: "show [automation]", Short: "What it does, what starts it, its budget and what it skipped", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return show(cmd, firstOr(args, "")) }},
+		create, edit, run, runs, cancel, turn("pause [automation]", "Turn an automation off; a run that is going finishes", " is off", false),
+		turn("resume [automation]", "Turn an automation on; it then runs as you", " is on", true), del, events, secret,
+	} {
+		n.AddCommand(verb(c))
+	}
+	for _, c := range root.Commands() {
+		if c.Name() == "agent" {
+			c.AddCommand(taskCommand())
+		}
+	}
+}
+
+// taskCommand is kild agent task: coding tasks without the dashboard.
+func taskCommand() *cobra.Command {
+	path := func(id, rest string) string { return "/v1/coding-tasks/" + url.PathEscape(id) + rest }
+	show := func(cmd *cobra.Command, id string) error {
+		c, err := newClient(cmd, true)
+		if err != nil {
+			return err
+		}
+		var raw json.RawMessage
+		if err := c.do(cmd.Context(), http.MethodGet, path(id, ""), nil, nil, &raw); err != nil {
+			return err
+		}
+		var v struct {
+			Task   apiCodingTask  `json:"task"`
+			Events []apiTaskEvent `json:"events"`
+		}
+		if printed, err := rawOut(raw, &v); printed || err != nil {
+			return err
+		}
+		for _, e := range v.Events {
+			printTaskEvent(e)
+		}
+		t := v.Task
+		stdout.step(t.State, automationGlyph(t.State), oneLine(firstNonEmpty(t.Message, t.Title), 400)+stdout.paint(rDim, stdout.dot()+t.Repository+branchSuffix(t.Branch)))
+		if t.PR != nil {
+			stdout.step("pr", gOK, t.PR.URL)
+		}
+		if t.State == "held" {
+			stdout.note("", "Read the change and open its pull request: kild agent task release "+t.ID)
+		}
+		return nil
+	}
+	list := func(cmd *cobra.Command, _ string) error {
+		s, err := newScope(cmd)
+		if err != nil {
+			return err
+		}
+		_, e, err := s.env("")
+		if err != nil {
+			return err
+		}
+		var raw json.RawMessage
+		if err := s.c.do(cmd.Context(), http.MethodGet, envPath(e.ID, "/coding-tasks"), nil, nil, &raw); err != nil {
+			return err
+		}
+		var l struct {
+			Items []apiCodingTask `json:"items"`
+		}
+		if printed, err := rawOut(raw, &l); printed || err != nil {
+			return err
+		}
+		if len(l.Items) == 0 {
+			stdout.step("", gInfo, "No coding tasks in "+s.envLabel(e)+". Start one: kild agent task run --repo owner/name \"…\"")
+			return nil
+		}
+		rows := [][]string{}
+		for _, t := range l.Items {
+			rows = append(rows, []string{stdout.glyph(automationGlyph(t.State)) + " " + oneLine(t.Title, 60), runWord(t.State), t.Repository, ago(t.CreatedAt), stdout.paint(rDim, t.ID)})
+		}
+		table(stdout, []string{"  TASK", "STATE", "REPOSITORY", "STARTED", "ID"}, rows)
+		return nil
+	}
+	task := noun(&cobra.Command{
+		Use: "task", Aliases: []string{"tasks"}, Short: "Coding tasks: an agent changes a repository and opens a pull request",
+		Long: `An agent works on a repository in a sandbox of the environment, unattended, and opens
+a pull request. Nothing is pushed from the sandbox, and it holds no credentials.`,
+		Example: `  kild agent task run --repo acme/web "Fix the failing test in the payments package"
+  kild agent task
+  kild agent task show code_01J…`,
+	}, []string{"project", "env"}, list, show, nil)
+
+	var repo, base, source, title string
+	var noWait bool
+	var poll time.Duration
+	run := &cobra.Command{
+		Use: "run <prompt>", Short: "Start a coding task and follow it to its pull request",
+		Long: `Starts an agent on a repository and prints its transcript until the pull request is
+open; its address is the last line on standard output. Ctrl+C stops following, not
+the task. The prompt - reads standard input.`,
+		Example: `  kild agent task run --repo acme/web "Fix the failing test in the payments package"
+  kild agent task run --repo acme/web@develop - < task.md
+  kild agent task run --repo acme/web --no-wait --json "Update the README"`,
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if repo == "" {
+				return needInput("The repository", "--repo owner/name")
+			}
+			prompt, err := readPrompt(strings.Join(args, " "), cmd.InOrStdin())
+			if err != nil {
+				return err
+			}
+			s, err := newScope(cmd)
+			if err != nil {
+				return err
+			}
+			_, e, err := s.env("")
+			if err != nil {
+				return err
+			}
+			name, branch, _ := strings.Cut(repo, "@")
+			body := map[string]any{"prompt": prompt, "repository": name, "baseBranch": firstNonEmpty(base, branch), "source": source, "title": title, "headless": true}
+			var raw json.RawMessage
+			if err := s.c.do(cmd.Context(), http.MethodPost, envPath(e.ID, "/coding-tasks"), nil, body, &raw); err != nil {
+				return err
+			}
+			var t apiCodingTask
+			if err := json.Unmarshal(raw, &t); err != nil {
+				return err
+			}
+			if noWait {
+				if printed, err := rawOut(raw, &t); printed || err != nil {
+					return err
+				}
+				stdout.printf("%s\n", t.ID)
+				return nil
+			}
+			end, err := followTask(cmd.Context(), s.c, t.ID, poll)
+			if err != nil {
+				return err
+			}
+			if flagJSON {
+				if err := printJSON(end); err != nil {
+					return err
+				}
+				if end.State == "failed" && end.Reason != "no_change" || end.State == "cancelled" {
+					return taskEnd(end)
+				}
+				return nil
+			}
+			return taskEnd(end)
+		},
+	}
+	f := run.Flags()
+	f.StringVar(&repo, "repo", "", "repository, owner/name[@base branch]")
+	f.StringVar(&base, "base", "", "branch to start from and open the pull request against (default: the repository's default branch)")
+	f.StringVar(&source, "source", "", "source provider instance (default: the one that can open pull requests)")
+	f.StringVar(&title, "title", "", "pull request title (default: the prompt's first line)")
+	f.BoolVar(&noWait, "no-wait", false, "print the task's id and return at once")
+	f.DurationVar(&poll, "poll", time.Second, "how often the task is checked while following it; env KILD_POLL")
+
+	var digest string
+	release := &cobra.Command{
+		Use: "release <task>", Short: "Read a change that waits for you, then open its pull request",
+		Long: `An automation that changes files such as your CI's, or whose budget ended before it was
+done, waits for a person. This prints the change and asks. Without a terminal, read
+it with kild agent task show <task> --json and pass its hold.digest back.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := newClient(cmd, true)
+			if err != nil {
+				return err
+			}
+			var v struct {
+				Task apiCodingTask `json:"task"`
+			}
+			if err := c.do(cmd.Context(), http.MethodGet, path(args[0], ""), nil, nil, &v); err != nil {
+				return err
+			}
+			h := v.Task.Hold
+			if h == nil {
+				return &cliError{What: "No change waits for you", Why: "The task is " + v.Task.State + ".", Fix: "See what became of it:", Cmd: "kild agent task show " + args[0], Code: "conflict"}
+			}
+			if digest == "" {
+				for _, f := range h.Files {
+					mark := ""
+					if f.Protected {
+						mark = stdout.paint(rBold, "  needs your eyes")
+					}
+					if f.Executable {
+						mark += stdout.paint(rBold, "  executable")
+					}
+					if f.Deleted {
+						stdout.printf("\n%s\n", stdout.paint(rBold, "deleted: "+oneLine(f.Path, 500))+mark)
+						continue
+					}
+					stdout.printf("\n%s\n%s\n", stdout.paint(rBold, oneLine(f.Path, 500))+stdout.paint(rDim, stdout.dot()+humanBytes(f.Size))+mark, plainText(f.Content))
+					if f.Binary {
+						stdout.printf("%s\n", stdout.paint(rDim, "(a binary file: look at it in the pull request before you merge)"))
+					} else if f.Truncated {
+						stdout.printf("%s\n", stdout.paint(rDim, "(not shown in full: longer than coding.hold.preview_bytes)"))
+					}
+				}
+				if !interactive() {
+					return &cliError{What: "This needs someone who read the change", Why: "There is no terminal to ask in (or --yes or --json is on).", Fix: "Read it, then name the change you read:", Cmd: "kild agent task release " + args[0] + " --digest " + h.Digest, Code: "confirmation_required"}
+				}
+				yes, err := pick("", "Open a pull request with this change?", []choice{{key: "no", label: "Not now"}, {key: "yes", label: "Open the pull request"}})
+				if err != nil {
+					return err
+				}
+				if yes.key != "yes" {
+					return &cliError{What: "Nothing changed", Why: "The change still waits.", Code: "cancelled"}
+				}
+				digest = h.Digest
+			}
+			if err := c.do(cmd.Context(), http.MethodPost, path(args[0], "/release"), nil, map[string]string{"digest": digest}, nil); err != nil {
+				return err
+			}
+			t, err := followTask(cmd.Context(), c, args[0], time.Second)
+			if err != nil {
+				return err
+			}
+			if flagJSON {
+				return printJSON(t)
+			}
+			return taskEnd(t)
+		},
+	}
+	release.Flags().StringVar(&digest, "digest", "", "the change you read (hold.digest); skips the question")
+	cancel := &cobra.Command{Use: "cancel <task>", Short: "Stop a coding task", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		c, err := newClient(cmd, true)
+		if err != nil {
+			return err
+		}
+		if err := c.do(cmd.Context(), http.MethodPost, path(args[0], "/cancel"), nil, nil, nil); err != nil {
+			return err
+		}
+		stderr.step("", gOK, "Stopped "+args[0])
+		return nil
+	}}
+	for _, c := range []*cobra.Command{
+		{Use: "list", Aliases: []string{"ls"}, Short: "An environment's coding tasks", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return list(cmd, "") }},
+		{Use: "show <task>", Short: "A task's transcript and pull request", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return show(cmd, args[0]) }},
+		run, release, cancel,
+	} {
+		task.AddCommand(verb(c))
+	}
+	return task
+}

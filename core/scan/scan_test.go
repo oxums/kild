@@ -18,6 +18,8 @@ import (
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
+	"github.com/lu2000luk/kild/core/notify"
+	"github.com/lu2000luk/kild/core/previews"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/store/sqlite"
 )
@@ -355,6 +357,39 @@ func TestRollbackBypassesScanGate(t *testing.T) {
 	}
 	if !slices.ContainsFunc(h.lines, func(l string) bool { return strings.Contains(l, "Rollbacks are never blocked") }) {
 		t.Fatalf("the rollback warns: %q", h.lines)
+	}
+}
+
+type sent []notify.Notification
+
+func (s *sent) Send(_ context.Context, n notify.Notification) error { *s = append(*s, n); return nil }
+
+// A fork's preview brings its own images: what is found in them is not said to be yours (automations start on it).
+func TestDailyLeavesForksOut(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	out := &sent{}
+	h.s.o.Notify = out
+	d, snap := dep("d1")
+	h.scanned(t, d, snap)
+	d.State = domain.DeployActive
+	h.st.deps = append(h.st.deps, d)
+	pv, _ := json.Marshal(previews.Preview{EnvironmentID: "env1", ProjectID: "p1", Fork: true})
+	rec := &store.Record{Kind: previews.RecordKind, ID: "env1", Scope: "project", ScopeID: "p1", Data: pv}
+	if err := h.st.PutRecord(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+	for i, vuln := range []string{"CVE-2026-9", "CVE-2026-10"} {
+		h.f.findings = append(h.f.findings, Finding{ID: vuln, Severity: SevCritical, Package: "openssl"})
+		if err := h.s.Daily(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if len(*out) != i {
+			t.Fatalf("round %d: %+v", i, *out)
+		}
+		if err := h.st.DeleteRecord(ctx, previews.RecordKind, "env1"); err != nil && i == 0 { // no fork any more
+			t.Fatal(err)
+		}
 	}
 }
 

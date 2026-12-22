@@ -130,6 +130,12 @@ Operation id `set-ai-provider-budget` · token or session
 
 Instance admins: the provider's monthly limit (tokens and/or micro-dollars; zero: none) and the whole map of price overrides per model id (any id, so custom and self-hosted models can be priced; {} removes them all). Requests on people's own keys never count towards it.
 
+### Parameters
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `id` | path | `string` | yes |  |
+
 ### Request body
 
 `application/json`
@@ -291,6 +297,9 @@ Workspace admins: the workspace default (ai.spend.user_monthly_*) applies to the
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
+| `workspaceId` | query | `string` |  |  |
+| `projectId` | query | `string` |  |  |
+| `environmentId` | query | `string` |  |  |
 | `userId` | path | `string` | yes |  |
 
 ### Responses
@@ -306,6 +315,15 @@ PUT /v1/ai/spend/users/{userId}
 Operation id `set-ai-user-limit` · token or session
 
 Workspace admins: this person's monthly limit in the workspace, in tokens and/or US dollars (micro-dollars), instead of ai.spend.user_monthly_*. A zero field is no limit on it.
+
+### Parameters
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `workspaceId` | query | `string` |  |  |
+| `projectId` | query | `string` |  |  |
+| `environmentId` | query | `string` |  |  |
+| `userId` | path | `string` | yes |  |
 
 ### Request body
 

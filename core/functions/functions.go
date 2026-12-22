@@ -91,7 +91,7 @@ var (
 
 // Errors with what to do about them.
 var (
-	ErrNoRunner    = errors.New("no function runner is set up: add one in Settings → Components (f/deno runs TypeScript in isolates; f/source builds Node, Bun or Python)")
+	ErrNoRunner    = errors.New("no function runner is set up: add one in Settings → Components (f/deno runs TypeScript in isolates; f/source builds nine languages, among them Node, Python, Go and Java)")
 	ErrPaused      = errors.New("the function is paused: it runs nothing until it is resumed (Resume in its deployment's menu, or POST /v1/resources/{id}/resume); scheduled firings are skipped meanwhile and queue messages wait")
 	ErrNotDeployed = errors.New("the function has no running deployment: deploy it first (Deploy in its editor, or POST /v1/functions/{id}/deploy)")
 )

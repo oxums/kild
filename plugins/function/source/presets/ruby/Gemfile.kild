@@ -1,0 +1,8 @@
+# The gems of a Ruby function (f/source): the user's Gemfile, and the web server
+# of /kild/shim.rb when that has none. BUNDLE_GEMFILE points here.
+if File.exist?(File.join(__dir__, "Gemfile"))
+  eval_gemfile File.join(__dir__, "Gemfile")
+else
+  source "https://rubygems.org"
+end
+gem "puma", "~> 8.2" unless dependencies.any? { |gem| gem.name == "puma" }

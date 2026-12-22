@@ -35,7 +35,7 @@ const Kind = "f"
 // its history and every deployment snapshot carries the code it ran.
 type Spec struct {
 	Tier              string      `json:"tier,omitempty" doc:"isolate or process: set from the runner when the function is saved."`
-	Preset            string      `json:"preset,omitempty" doc:"Process runners that build from files (f/source): node, bun or python."`
+	Preset            string      `json:"preset,omitempty" doc:"Process runners that build from files (f/source): node, bun, python, go, rust, php, ruby, java or dotnet."`
 	Entry             string      `json:"entry,omitempty" doc:"The file that exports the handlers, e.g. index.ts."`
 	Files             []File      `json:"files,omitempty"`
 	Artifact          *Artifact   `json:"artifact,omitempty" doc:"f/wasm: the WebAssembly component that is the code, as PUT /v1/functions/{id}/artifact returned it. Kild sets it on a deployment whose source is git, build or oci."`

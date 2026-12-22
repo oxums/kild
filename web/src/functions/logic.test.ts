@@ -9,6 +9,8 @@ describe("functions logic", () => {
     expect(langOf("a/b.mts")).toBe("ts");
     expect(langOf("main.py")).toBe("py");
     expect(langOf("package.json")).toBe("json");
+    expect(langOf("src/lib.rs")).toBe("rs");
+    expect(langOf("Function.cs")).toBe("cs");
     expect(langOf("README")).toBe("text");
   });
 

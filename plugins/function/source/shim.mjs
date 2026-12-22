@@ -57,11 +57,9 @@ async function handle(req) {
     if (!handlers.fetch) {
       return problem(501, "No fetch handler", 'This function exports no fetch(request, env, ctx), so it cannot answer HTTP. Export one: export default { fetch(req) { return new Response("hi") } }.');
     }
-    if (kind) {
-      // A trigger header without the token is someone else's request: hide it from the handler.
-      req.headers.delete("x-kild-trigger");
-      req.headers.delete("x-kild-trigger-token");
-    }
+    // A trigger header without the token is someone else's request: hide it from the handler.
+    req.headers.delete("x-kild-trigger");
+    req.headers.delete("x-kild-trigger-token");
     return await handlers.fetch(req, env, ctx);
   } catch (e) {
     const err = e instanceof Error ? e : new Error(String(e));
@@ -70,7 +68,27 @@ async function handle(req) {
   }
 }
 
+/** Sends body as it comes; one that fails half way cuts the connection, so the client sees that the answer is not whole. */
+async function send(body, out) {
+  if (out.destroyed) return void body.cancel().catch(() => {}); // the client left before the answer
+  const reader = body.getReader();
+  let wake = () => {};
+  out.on("drain", () => wake());
+  out.on("close", () => {
+    reader.cancel().catch(() => {}); // the client left: the function's stream learns it
+    wake();
+  });
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done || out.destroyed) break;
+    if (!out.write(value) && !out.destroyed) await new Promise((resolve) => (wake = resolve));
+  }
+  out.end();
+}
+
 const server = http.createServer(async (inc, out) => {
+  const gone = new AbortController();
+  out.on("close", () => !out.writableFinished && gone.abort());
   try {
     const chunks = [];
     for await (const c of inc) chunks.push(c);
@@ -81,17 +99,24 @@ const server = http.createServer(async (inc, out) => {
       method,
       headers,
       body: method === "GET" || method === "HEAD" ? undefined : Buffer.concat(chunks),
+      signal: gone.signal,
     });
     const res = await handle(req);
     res.headers.forEach((v, k) => k !== "set-cookie" && out.setHeader(k, v));
     const cookies = res.headers.getSetCookie?.() ?? [];
     if (cookies.length) out.setHeader("set-cookie", cookies);
     out.writeHead(res.status);
-    // shortcut: the response is buffered, not streamed; stream it when functions need SSE.
-    out.end(method === "HEAD" ? undefined : Buffer.from(await res.arrayBuffer()));
+    if (method !== "HEAD" && res.body) {
+      out.flushHeaders();
+      return await send(res.body, out);
+    }
+    res.body?.cancel().catch(() => {});
+    out.end();
   } catch (e) {
+    if (gone.signal.aborted) return; // nobody waits for the answer
     console.error(e);
-    if (!out.headersSent) out.writeHead(500, { "content-type": "application/problem+json" });
+    if (out.headersSent) return out.destroy();
+    out.writeHead(500, { "content-type": "application/problem+json" });
     out.end(JSON.stringify({ title: "The shim failed", detail: String(e) }));
   }
 });
@@ -101,6 +126,7 @@ server.listen(port, "0.0.0.0", () => console.log(`kild: ${entry} listening on :$
 for (const sig of ["SIGTERM", "SIGINT"]) {
   process.on(sig, () => {
     server.close(() => process.exit(0));
+    setInterval(() => server.closeIdleConnections?.(), 100).unref(); // connections whose last call just ended
     setTimeout(() => process.exit(0), 10_000).unref();
   });
 }

@@ -18,7 +18,7 @@ Each runner implements `Deploy(bundle, manifest)`, `Invoke(request)` and `Capabi
 | Component | Tier | Notes | Phase |
 |---|---|---|---|
 | `f/oci` | Process | Runs a function from an image on the chosen container backend | P3 |
-| `f/source` | Process | A shim per language plus an automatic build, then run by `f/oci` | P3 |
+| `f/source` | Process | A shim per language plus an automatic build, then run like `f/oci`. Nine languages (D361) | P3, P4 |
 | `f/workerd` | Isolate | Workers-compatible runtime. Both isolate runners ship together (D13) and share the adapter and the TypeScript bootstrap | P3 |
 | `f/deno` | Isolate | Better Node and npm compatibility, permission flags per function | P3 |
 | `f/wasm` | Isolate | WASI HTTP components (0.2; 0.3 behind a setting) in a Rust runner embedding Wasmtime, one runner per node, a fresh instance per request. W0 and W1 are built. See [WASM functions](#wasm-functions-fwasm-p4-d123) (D123, D334 to D342) | P4 |
@@ -28,10 +28,12 @@ The brief's other names are **presets of `f/source`**, each a shim and a base im
 
 | Preset | Phase |
 |---|---|
-| `f/node`, `f/bun`, `f/python` | P3 |
-| `f/go`, `f/rust`, `f/php`, `f/ruby`, `f/jvm`, `f/dotnet` | P4 |
+| `node`, `bun`, `python` | P3 |
+| `go`, `rust`, `php`, `ruby`, `java`, `dotnet` | P4 (D361) |
 
 The brief said "start with Node.js, Python and OCI" but listed no Node runner; `f/node` is added as a preset. Adding a language is a shim and a base image, not a new component.
+
+**How a preset is made (D361).** One entry of the table in `plugins/function/source/preset.go` (images, dependency file, lock files, build), a shim, a starter in `presets/<name>/` and a fixture in `testdata/<name>/`. The nine shims speak one protocol, written down in [presets/README.md](../plugins/function/source/presets/README.md) and driven by one table test (`protocol_test.go`); `just test-presets` does it with the real images. The handlers have each language's usual shape. The generated Dockerfile holds only the shim; the function's files are an archive beside it, in `files/` of the build context, so neither their size nor their names meet a command line. What the user wrote reaches the Dockerfile in three checked places only: the entry's name, names read out of the code (identifiers) and whether well-known files exist. Build caches are per function, under a name that has a hash of the function's secret: whoever can name a cache can plant something in the next build.
 
 ### Details
 

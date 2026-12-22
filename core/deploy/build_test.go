@@ -59,6 +59,9 @@ func (b *spyBuilder) Build(ctx context.Context, req *connect.Request[builderv1.B
 	b.s.mu.Lock()
 	b.s.builds = append(b.s.builds, req.Msg)
 	b.s.mu.Unlock()
+	if b.s.onBuild != nil {
+		b.s.onBuild(req.Msg)
+	}
 	return b.BuilderServiceClient.Build(ctx, req)
 }
 

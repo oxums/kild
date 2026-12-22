@@ -1,0 +1,77 @@
+    Updating crates.io index
+     Locking 15 packages to highest Rust 1.99.1 compatible versions
+      Adding atomic-waker v1.1.2
+      Adding errno v0.3.15
+      Adding httparse v1.10.1
+      Adding httpdate v1.0.4
+      Adding hyper v1.13.1
+      Adding hyper-util v0.1.22
+      Adding libc v0.2.192
+      Adding mio v1.2.6
+      Adding signal-hook-registry v1.4.9
+      Adding smallvec v1.16.7
+      Adding socket2 v0.6.7
+      Adding wasi v0.11.1+wasi-snapshot-preview1
+   Compiling protocol-fixture v0.1.0 (/app)
+error[E0277]: the trait bound `HeaderValue: From<{float}>` is not satisfied
+  --> /app/src/lib.rs:37:23
+   |
+37 |           "/headers" => plain
+   |  _______________________^
+38 | |             .status(201)
+39 | |             .header("x-one", 1.5)
+   | |_________________________________^ the trait `From<{float}>` is not implemented for `HeaderValue`
+   |
+   = help: `HeaderValue` implements trait `From<T>`:
+             From<&HeaderValue>
+             From<HeaderName>
+             From<i16>
+             From<i32>
+             From<i64>
+             From<isize>
+             From<u16>
+             From<u32>
+           and 2 others
+   = note: required for `{float}` to implement `Into<HeaderValue>`
+   = note: required for `HeaderValue` to implement `TryFrom<{float}>`
+
+error[E0308]: mismatched types
+   --> /app/src/lib.rs:99:24
+    |
+ 99 |             retry.push(message.id);
+    |                   ---- ^^^^^^^^^^ expected `u32`, found `String`
+    |                   |
+    |                   arguments to this method are incorrect
+    |
+note: method defined here
+   --> /usr/local/rustup/toolchains/1.97.0-x86_64-unknown-linux-musl/lib/rustlib/src/rust/library/alloc/src/vec/mod.rs:995:12
+    |
+995 |     pub fn push(&mut self, value: T) {
+    |            ^^^^
+
+error[E0308]: mismatched types
+   --> /app/src/lib.rs:102:8
+    |
+102 |     Ok(retry)
+    |     -- ^^^^^ expected `Vec<String>`, found `Vec<u32>`
+    |     |
+    |     arguments to this enum variant are incorrect
+    |
+    = note: expected struct `Vec<std::string::String>`
+               found struct `Vec<u32>`
+help: the type constructed contains `Vec<u32>` due to the type of the argument passed
+   --> /app/src/lib.rs:102:5
+    |
+102 |     Ok(retry)
+    |     ^^^-----^
+    |        |
+    |        this argument influences the type of `Ok`
+note: tuple variant defined here
+   --> /usr/local/rustup/toolchains/1.97.0-x86_64-unknown-linux-musl/lib/rustlib/src/rust/library/core/src/result.rs:562:5
+    |
+562 |     Ok(#[stable(feature = "rust1", since = "1.0.0")] T),
+    |     ^^
+
+Some errors have detailed explanations: E0277, E0308.
+For more information about an error, try `rustc --explain E0277`.
+error: could not compile `protocol-fixture` (lib) due to 3 previous errors

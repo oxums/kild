@@ -373,8 +373,9 @@ type spy struct {
 	dead    map[string]bool          // workload id → stopped or deleted
 	handles map[string]string        // backend handle → workload id
 	broken  []string
-	builds  []*builderv1.BuildRequest // every Build call (build_test.go)
-	scopes  []*buildcachev1.Scope     // every cache Resolve call
+	builds  []*builderv1.BuildRequest     // every Build call (build_test.go)
+	scopes  []*buildcachev1.Scope         // every cache Resolve call
+	onBuild func(*builderv1.BuildRequest) // called before each Build reaches the builder
 }
 
 func (s *spy) Container(id string) (containerv1connect.ContainerServiceClient, error) {

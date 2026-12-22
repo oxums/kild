@@ -30,6 +30,7 @@ import (
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
+	"github.com/lu2000luk/kild/plugins/function/source"
 )
 
 // Functions (P3, core/functions; docs/10): kind: function resources whose
@@ -153,7 +154,7 @@ type FunctionRunnerView struct {
 	Available         bool     `json:"available" doc:"Its runtime is installed and it can run functions."`
 	UnavailableReason string   `json:"unavailableReason,omitempty" doc:"Why not, and the exact command that fixes it."`
 	Runtimes          []string `json:"runtimes,omitempty"`
-	Presets           []string `json:"presets,omitempty" doc:"Languages it builds from files (f/source: node, bun, python)."`
+	Presets           []string `json:"presets,omitempty" doc:"Languages it builds from files (f/source: node, bun, python, go, rust, php, ruby, java, dotnet)."`
 	Languages         []string `json:"languages,omitempty"`
 	Permissions       bool     `json:"permissions" doc:"It enforces per-function permissions (hosts, variables, files)."`
 	MaxTimeoutMs      uint32   `json:"maxTimeoutMs,omitempty"`
@@ -389,7 +390,7 @@ func (s *Server) commitFunction(ctx context.Context, p *auth.Principal, e *domai
 type FunctionInput struct {
 	Name     string            `json:"name" minLength:"1" maxLength:"100"`
 	Runner   string            `json:"runner,omitempty" doc:"Runner instance id; empty: functions.instance, the default runner, or the only one."`
-	Preset   string            `json:"preset,omitempty" enum:"node,bun,python," doc:"f/source: the language. Default node."`
+	Preset   string            `json:"preset,omitempty" enum:"node,bun,python,go,rust,php,ruby,java,dotnet," doc:"f/source: the language. Default node."`
 	Image    string            `json:"image,omitempty" doc:"f/oci: the image to run (it serves HTTP on $PORT)."`
 	Public   bool              `json:"public,omitempty" doc:"Anyone may call it at /fn/{id}/."`
 	Source   *functions.Source `json:"source,omitempty" doc:"Where its code comes from (empty: manual, the starter). git, build and oci (f/wasm) fetch it at every deploy; isolate runners only."`
@@ -512,6 +513,12 @@ func (s *Server) registerFunctions() {
 				return nil, s.fail(problem(http.StatusConflict, "runner_unreachable", "Runner not reachable", err.Error()))
 			}
 			sp := functions.Starter(in.Body.Name, caps.Tier == functionv1.Tier_TIER_ISOLATE, in.Body.Preset, len(caps.Presets) > 0, in.Body.Image)
+			if entry, files := source.Starter(in.Body.Name, in.Body.Preset); sp.Preset != "" && entry != "" {
+				sp.Preset, sp.Entry, sp.Files = in.Body.Preset, entry, nil
+				for _, f := range files {
+					sp.Files = append(sp.Files, functions.File{Path: f.Path, Content: string(f.Content)})
+				}
+			}
 			if caps.Artifacts {
 				sp.Files, sp.Entry = nil, ""
 			}

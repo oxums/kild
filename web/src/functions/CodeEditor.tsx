@@ -7,7 +7,11 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
 import { python } from "@codemirror/lang-python";
-import { bracketMatching, foldGutter, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from "@codemirror/language";
+import { bracketMatching, foldGutter, HighlightStyle, indentOnInput, indentUnit, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
+import { clike, csharp, java } from "@codemirror/legacy-modes/mode/clike";
+import { go } from "@codemirror/legacy-modes/mode/go";
+import { ruby } from "@codemirror/legacy-modes/mode/ruby";
+import { rust } from "@codemirror/legacy-modes/mode/rust";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { EditorState, type Extension } from "@codemirror/state";
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder as ph } from "@codemirror/view";
@@ -48,6 +52,25 @@ const highlight = HighlightStyle.define([
   { tag: t.invalid, color: "var(--color-danger)" },
 ]);
 
+const words = (s: string) => Object.fromEntries(s.split(" ").map((w) => [w, true]));
+// The full PHP mode brings HTML and CSS with it; a function is code only.
+const php = clike({
+  name: "php",
+  keywords: words(
+    "abstract and as break case catch class clone const continue declare default do echo else elseif enum extends final finally fn for foreach function global if implements include include_once instanceof insteadof interface isset match namespace new or print private protected public readonly require require_once return static switch throw trait try unset use while xor yield",
+  ),
+  blockKeywords: words("catch class do else elseif enum finally for foreach function if interface match switch trait try while"),
+  types: words("array bool callable float int iterable mixed never object self string void"),
+  atoms: words("true false null TRUE FALSE NULL"),
+  hooks: {
+    "#": (stream: { peek(): string | null; skipToEnd(): void }) => {
+      if (stream.peek() === "[") return "meta"; // an attribute
+      stream.skipToEnd();
+      return "comment";
+    },
+  },
+});
+
 function langExt(path: string): Extension {
   switch (langOf(path)) {
     case "ts":
@@ -58,6 +81,18 @@ function langExt(path: string): Extension {
       return python();
     case "json":
       return json();
+    case "go":
+      return StreamLanguage.define(go);
+    case "rs":
+      return StreamLanguage.define(rust);
+    case "php":
+      return StreamLanguage.define(php);
+    case "rb":
+      return StreamLanguage.define(ruby);
+    case "java":
+      return StreamLanguage.define(java);
+    case "cs":
+      return StreamLanguage.define(csharp);
     default:
       return [];
   }

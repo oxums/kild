@@ -1,0 +1,66 @@
+---
+title: Function languages
+description: Write a function in Node, Bun, Python, Go, Rust, PHP, Ruby, Java or .NET. Kild builds it into a container that answers HTTP, runs on schedules and reads queues, and sleeps when nobody calls it.
+sidebar:
+  order: 9
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+**f/source** builds a function from its files. Pick the language when you add the function; it starts with a file that has all three handlers, one for HTTP, one for schedules and one for queues. Delete what you do not need.
+
+| Language | Entry | HTTP | Schedule | Queue | Packages |
+|---|---|---|---|---|---|
+| Node, Bun | `index.js` | `fetch(request, env, ctx)` | `scheduled(event, env, ctx)` | `queue(batch, env, ctx)` | `package.json` |
+| Python | `main.py` | `fetch(request, env, ctx)` | `scheduled(event, env, ctx)` | `queue(batch, env, ctx)` | `requirements.txt` |
+| Go | `function.go`, any package but `main` | `func Handle(w http.ResponseWriter, r *http.Request)` | `func Scheduled(ctx context.Context, event Event) error` | `func Queue(ctx context.Context, batch Batch) (retry []string, err error)` | `go.mod` |
+| Rust | `src/lib.rs` | `pub async fn handle(req: Request<Bytes>) -> Response<String>` | `pub async fn scheduled(event: Event)` | `pub async fn queue(batch: Batch) -> Vec<String>` | `Cargo.toml` (needed) |
+| PHP | `index.php` | the page itself, or `function handle()` | `function scheduled($event)` | `function queue($batch)` | `composer.json` |
+| Ruby | `function.rb` | `HANDLE`, a [Rack](https://github.com/rack/rack/blob/main/SPEC.rdoc) app | `SCHEDULED = ->(event) { }` | `QUEUE = ->(batch) { }` | `Gemfile` |
+| Java | `Function.java` | `public void handle(HttpExchange exchange)` | `public void scheduled(Map<String, Object> event)` | `public List<String> queue(Map<String, Object> batch)` | `pom.xml` |
+| .NET | `Function.cs` | `public Task Handle(HttpContext context)` | `public void Scheduled(Event e)` | `public List<string> Queue(Batch batch)` | `function.csproj` |
+
+`Event` and `Batch` are types of your own: Kild reads its JSON into them. An event has `cron` and `scheduledTime` (milliseconds since 1970). A batch has `queue` and `messages`, each with `id`, `body`, `attempts` and `timestamp`.
+
+A queue handler returns the ids of the messages to deliver again later. When it fails, the whole batch comes again. In Java and .NET the class has the name of its file.
+
+## Packages and lock files
+
+Kild installs what the dependency file asks for. Without its lock file it installs too, with a warning: the next build may get other versions. When only your code changed, the packages are not installed again, unless they need your code (a local package, an install script).
+
+- **PHP** has the extensions of the official image. For more, build an image on it and set it as **PHP image**.
+- **Ruby** compiles gems with C code. A gem that needs a system library while it runs needs a **Ruby image** with that library.
+- **Java** is built with Maven when there is a `pom.xml`, otherwise with `javac`. Gradle is not supported.
+- **Go** and **Rust** become one program in an Alpine image. Go is built without cgo.
+
+## Streaming
+
+On the function's own domains (Settings › Networking), what a handler writes and flushes reaches the client while the function still runs, in every language. At `/fn/<id>/` and `/v1/functions/<id>/invoke/` the client gets the answer once it is whole. When it fails half way, the connection is cut, so the client can tell that the answer is not whole. A failure before the first byte is a 500 with the message; the stack is in the function's logs.
+
+## When a build fails
+
+The build log of a compiled language starts with your file and line, then the compiler's own output:
+
+```txt
+function.go:12:5: undefined: x
+```
+
+If the compiler ran out of memory, the log names the setting to change. A function without any of the handlers is refused when you save it, with what was found and what is expected.
+
+## Settings
+
+**Settings › Components › Source functions** has, for each language:
+
+- the **image** it builds with and, for compiled languages, the one it runs in. Every default exists for x64 and arm64.
+- **Build memory** for Go, Rust, Java and .NET.
+- **Start limit**: how long a new or waking function may take until it listens on its port. A function's own `healthcheckTimeout` wins.
+
+A changed setting reaches a function at its next save and deploy.
+
+## Large functions
+
+The files of a function go to the builder as an archive, so their size is limited by settings only: `functions.files.max_bytes` for all files together (1 MiB) and `api.request.max_body` for the request that saves them (4 MiB). Raise both for more, or put large files in a bucket.
+
+<Aside type="note">
+File names may have spaces, quotes and any letters. Line breaks and other control characters are refused.
+</Aside>

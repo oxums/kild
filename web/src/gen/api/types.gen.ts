@@ -6547,7 +6547,7 @@ export type FunctionInput = {
     /**
      * f/source: the language. Default node.
      */
-    preset?: 'node' | 'bun' | 'python' | '';
+    preset?: 'node' | 'bun' | 'python' | 'go' | 'rust' | 'php' | 'ruby' | 'java' | 'dotnet' | '';
     /**
      * Anyone may call it at /fn/{id}/.
      */
@@ -6603,7 +6603,7 @@ export type FunctionRunnerView = {
      */
     permissions: boolean;
     /**
-     * Languages it builds from files (f/source: node, bun, python).
+     * Languages it builds from files (f/source: node, bun, python, go, rust, php, ruby, java, dotnet).
      */
     presets?: Array<string> | null;
     /**
@@ -16315,7 +16315,7 @@ export type Spec = {
      */
     port?: number;
     /**
-     * Process runners that build from files (f/source): node, bun or python.
+     * Process runners that build from files (f/source): node, bun, python, go, rust, php, ruby, java or dotnet.
      */
     preset?: string;
     queues?: Array<Consumer> | null;
@@ -20495,7 +20495,7 @@ export type SpecWritable = {
      */
     port?: number;
     /**
-     * Process runners that build from files (f/source): node, bun or python.
+     * Process runners that build from files (f/source): node, bun, python, go, rust, php, ruby, java or dotnet.
      */
     preset?: string;
     queues?: Array<Consumer> | null;

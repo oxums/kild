@@ -177,6 +177,12 @@ two-nodes *args:
 test-pitr *images="postgres:13 postgres:19":
     KILD_TEST_PITR_IMAGES="{{ images }}" go test ./core/pitr -run '^TestLivePostgres$' -count=1 -v -timeout 60m
 
+# Nine images and about forty builds: 20 to 40 minutes the first time, some 8 GB of disk.
+# Build and call a function in every language of f/source (Linux with Docker): `just test-presets` or `just test-presets rust`
+[group('test')]
+test-presets preset="":
+    KILD_TEST_PRESETS=docker go test ./plugins/function/source -run '{{ if preset == "" { "." } else { "/^" + preset + "$" } }}' -count=1 -v -timeout 55m
+
 # Run kild-tcp's tests (tools/kild-tcp; Rust, from its rust-toolchain.toml)
 [group('test')]
 test-kild-tcp:

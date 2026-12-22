@@ -276,6 +276,35 @@ jobs:
       - name: Archive, kill, restore
         run: just test-pitr ${{ matrix.image }}
 
+  # Functions in nine languages (f/source, D361): each is built with its generated Dockerfile and called over HTTP,
+  # by a schedule and by a queue, with streamed and cut answers, odd file names, 5 MB of files and SIGTERM.
+  presets:
+    name: presets (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    # New (D361), and never run before CI. Until this job has been green once on both; then remove this
+    # line and add presets to the `needs` of `ok`.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-presets-${{ matrix.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-presets-${{ matrix.os }}-
+      - name: Build and call every preset
+        run: just test-presets
+
   # The end-to-end job (Playwright against `kild dev`) is added with test/e2e at the end of P0;
   # `just e2e` is the entry point it will call.
 

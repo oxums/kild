@@ -2,7 +2,7 @@
 
 How the rest of Phase 4 ([15-roadmap.md](15-roadmap.md) "Phase 4: Isolation and scale") is split between parallel agents working in one tree. Read `CLAUDE.md` first; its rules apply to everything. Three plans run beside this one and are not repeated here: `f/wasm` W0 and W1 (being built), KV and queue connection strings ([32-kv-queue-compat-plan.md](32-kv-queue-compat-plan.md)) and kild-tcp-over-http ([31-tcp-over-http-plan.md](31-tcp-over-http-plan.md)). P4b is out of scope.
 
-This file is the plan, written on 2026-12-21 from a code audit and two research passes (design and backend engineering). Built so far: `nodes` (D350, its CI jobs are green), `pitr` (D351), `mesh` (D353) and `wasm2` (D355), all on 2026-12-22; the CI jobs of the last three have not run yet. Decisions are D350 to D370, all Proposed until the owner answers the questions below and the builder of each package confirms them against the code and writes them in [01-decisions.md](01-decisions.md).
+This file is the plan, written on 2026-12-21 from a code audit and two research passes (design and backend engineering). Built so far: `nodes` (D350, its CI jobs are green), `pitr` (D351), `mesh` (D353), `wasm2` (D355) and `presets` (D361), all on 2026-12-22; the CI job of `presets` has not been green yet. Decisions are D350 to D370, all Proposed until the owner answers the questions below and the builder of each package confirms them against the code and writes them in [01-decisions.md](01-decisions.md).
 
 **Wave 1 is `nodes`, `pitr` and `iacts`.** None of the three waits for an owner answer, they share almost no files, and most of their behaviour can be proven without a second machine. Their briefs are complete enough to hand over as they are.
 
@@ -62,7 +62,7 @@ Read from the code on 2026-12-21 (`58efd5d1`). Done means usable end to end; par
 | More components | `e/gateway` | **Dropped: done** in P3 | `plugins/egress/gateway/` | Only per-node peers, a note in `gateway.go`; `mesh` takes it |
 | More components | `e/ts` | **Dropped: done** (D109) | `plugins/egress/ts/` | Nothing |
 | More components | `e/cf` | Missing | `n/cf` is a different thing: a Cloudflare Tunnel for incoming traffic (`plugins/ingress/cf/`) | Everything |
-| More components | `f/source` presets | Partial | `node`, `bun`, `python` (`plugins/function/source/source.go`) | Go, Rust, PHP, Ruby, Java, .NET |
+| More components | `f/source` presets | Built (D361) | Nine languages (`plugins/function/source/preset.go`, `presets/`) | The first green run of the CI job `presets` |
 | More components | `f/wasm` W0 to W2 | Built (D334 to D342, D355) | `tools/f-wasm/`, `plugins/function/wasm/` | W3 to W5 are below |
 | Ecosystem | Package signing and trust tiers | **Dropped: done** (D99) | `core/component/packages.go`, `minisign.go`, `tier.go`, `negotiate.go`; unsigned packages refused unless `component.packages.allow_unsigned`; `kild components pack` | Nothing in the code. The release key does not exist (Q9) |
 | Ecosystem | Component index | Missing | Upload and rescan of `.kpkg` files (`core/api/ops_packages.go`) | Browse, install, update, revoke |

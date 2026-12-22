@@ -1856,6 +1856,16 @@
       "status": "active",
       "issue": "P4 wave 1",
       "go": "TestNodesMesh"
+    },
+    {
+      "id": "functions.languages",
+      "title": "Function languages: Go, Rust, PHP, Ruby, Java and .NET functions start from their own starter, 400 KB of files with a quote and a space in a name deploy, and a function without a handler is refused with what was found and what is expected",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P4",
+      "area": "functions",
+      "status": "active",
+      "issue": "P4 presets",
+      "go": "TestFunctionsLanguages"
     }
   ]
 }

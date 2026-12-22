@@ -247,6 +247,9 @@ func (e *Engine) healthTimeout(snap *Snapshot) time.Duration {
 	if t := specOf(snap.Resource).Config.HealthcheckTimeout; t > 0 {
 		return e.stretch(snap, seconds(t))
 	}
+	if t := plannedStart(specOf(snap.Resource).Config.DockerfileInline); t > 0 {
+		return e.stretch(snap, t)
+	}
 	return e.stretch(snap, setHealthTimeout.Get(e.cfg, e.chain(snap.ProjectID, "")))
 }
 
@@ -828,7 +831,9 @@ func (e *Engine) stepQueued(ctx context.Context, d *domain.Deployment, snap *Sna
 			_, err := e.storeImageAndMove(ctx, d, img)
 			return false, err
 		}
-		if snap.repo() == "" {
+		if n := len(functionFiles(snap.Resource)); snap.repo() == "" && n > 0 {
+			e.logs(d.ResourceID, d.ID, "build", logmark.Step(fmt.Sprintf("Building the function from its files (%d)", n)))
+		} else if snap.repo() == "" {
 			e.logs(d.ResourceID, d.ID, "build", logmark.Step("Building the inline Dockerfile (no repository: an empty build context)"))
 		} else {
 			e.logs(d.ResourceID, d.ID, "build", logmark.Step("Building "+snap.repo()+"@"+firstOf(snap.Git.Branch, "default branch")))

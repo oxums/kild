@@ -37,7 +37,7 @@ Adds a function resource with a starter that answers HTTP, a schedule and a queu
 | `image` | `string` |  | f/oci: the image to run (it serves HTTP on $PORT). |
 | `name` | `string` | yes |  |
 | `position` | `Position` |  | Where it goes on the canvas. |
-| `preset` | `"node" \| "bun" \| "python" \| ""` |  | f/source: the language. Default node. |
+| `preset` | `"node" \| "bun" \| "python" \| "go" \| "rust" \| "php" \| "ruby" \| "java" \| "dotnet" \| ""` |  | f/source: the language. Default node. |
 | `public` | `boolean` |  | Anyone may call it at /fn/{id}/. |
 | `runner` | `string` |  | Runner instance id; empty: functions.instance, the default runner, or the only one. |
 | `source` | `FunctionsSource` |  | Where its code comes from (empty: manual, the starter). git, build and oci (f/wasm) fetch it at every deploy; isolate runners only. |

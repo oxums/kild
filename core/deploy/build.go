@@ -70,8 +70,15 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	case b != "":
 		ref = "refs/heads/" + b
 	}
-	src := &builderv1.Source{} // no repository: an empty build context for the inline Dockerfile
-	if snap.repo() != "" {
+	var src *builderv1.Source
+	if snap.repo() == "" { // an inline Dockerfile: with a function's files, or an empty context
+		var done func()
+		if src, done, err = inlineSource(snap.Resource); err != nil {
+			_, ferr := e.fail(ctx, d, domain.DeployFailed, "Nothing to build from: "+err.Error())
+			return "", ferr
+		}
+		defer done()
+	} else {
 		var notes []string
 		src, notes, err = build.ResolveSource(ctx, e.comps, snap.repo(), ref, snap.CommitSha)
 		for _, n := range notes {

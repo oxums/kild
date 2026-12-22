@@ -1,0 +1,14 @@
+//go:build go1.21
+
+package main
+
+import function "%IMPORT%"
+
+// The lines of handlers the function does not have are left out.
+func main() {
+	var a app
+	a.handle = function.Handle                 // kild:handle
+	a.scheduled = scheduled(function.Scheduled) // kild:scheduled
+	a.queue = queue(function.Queue)             // kild:queue
+	serve(a)
+}

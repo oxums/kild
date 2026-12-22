@@ -19,7 +19,7 @@ import type { SocketLike } from "@/shell-tab/protocol";
 import type { UploadOptions } from "@/buckets/api";
 import type { FnArtifact, FunctionsApi } from "./api";
 import { fileProblem } from "./artifact";
-import { originLabel } from "./logic";
+import { originLabel, presets } from "./logic";
 import type {
   DeploymentView,
   FunctionCheck,
@@ -86,15 +86,61 @@ function seedRunners(): FunctionRunnerView[] {
   return [
     { id: "cmp_deno", component: "f/deno", name: "Deno", tier: "isolate", isolation: "V8 isolate", isDefault: true, available: true, enabled: true, permissions: true, artifacts: false, streams: false, languages: ["typescript", "javascript"], runtimes: ["deno 2.1"], maxTimeoutMs: 30_000 },
     { id: "cmp_wasm", component: "f/wasm", name: "WebAssembly", tier: "isolate", isolation: "Wasm sandbox", isDefault: false, available: true, enabled: true, permissions: true, artifacts: true, streams: true, fuel: true, reuse: true, interfaces: ["wasi-http@0.2", "kild-function@0.1"], maxArtifactBytes: 64 << 20, languages: ["wasm"], runtimes: ["f-wasm 0.1"], maxTimeoutMs: 1_800_000 },
-    { id: "cmp_fsource", component: "f/source", name: "Node builds", tier: "process", isolation: "container", isDefault: false, available: true, enabled: true, permissions: false, artifacts: false, streams: false, presets: ["node", "bun", "python"], languages: ["javascript", "typescript", "python"], maxTimeoutMs: 300_000 },
+    { id: "cmp_fsource", component: "f/source", name: "Node builds", tier: "process", isolation: "container", isDefault: false, available: true, enabled: true, permissions: false, artifacts: false, streams: false, presets: Object.keys(presets), languages: ["javascript", "typescript", "python", "go", "rust", "php", "ruby", "java", "csharp"], maxTimeoutMs: 300_000 },
   ];
 }
 
 function starter(preset?: string): Pick<Spec, "entry" | "files"> {
   if (preset === "python") return { entry: "main.py", files: [{ path: "main.py", content: STARTER_PY }, readme] };
+  const other = preset ? STARTERS[preset] : undefined;
+  if (other) return { entry: other[0], files: [{ path: other[0], content: other[1] }, readme] };
   if (preset === "node") return { entry: "index.js", files: [{ path: "index.js", content: STARTER_JS }, readme] };
   return { entry: "index.ts", files: [{ path: "index.ts", content: STARTER_TS }, readme, { path: ".kild/kild.d.ts", content: STARTER_TYPES }] };
 }
+/** Entry and content of the starters in plugins/function/source/presets, HTTP only. */
+const STARTERS: Record<string, [string, string]> = {
+  go: ["function.go", `package function
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+func Handle(w http.ResponseWriter, r *http.Request) {
+	json.NewEncoder(w).Encode(map[string]string{"hello": "world", "path": r.URL.Path})
+}
+`],
+  rust: ["src/lib.rs", `use bytes::Bytes;
+use http::{Request, Response};
+
+pub async fn handle(req: Request<Bytes>) -> Response<String> {
+    Response::new(format!("Hello from {}", req.uri().path()))
+}
+`],
+  php: ["index.php", `<?php
+header("content-type: application/json");
+echo json_encode(["hello" => "world", "path" => $_SERVER["REQUEST_URI"]]);
+`],
+  ruby: ["function.rb", `HANDLE = ->(env) { [200, { "content-type" => "text/plain" }, ["Hello from #{env["PATH_INFO"]}"]] }
+`],
+  java: ["Function.java", `import com.sun.net.httpserver.HttpExchange;
+
+public class Function {
+  public void handle(HttpExchange exchange) throws java.io.IOException {
+    byte[] body = "Hello, world!".getBytes();
+    exchange.sendResponseHeaders(200, body.length);
+    exchange.getResponseBody().write(body);
+  }
+}
+`],
+  dotnet: ["Function.cs", `using Microsoft.AspNetCore.Http;
+
+public class Function
+{
+    public Task Handle(HttpContext context) => context.Response.WriteAsJsonAsync(new { hello = "world" });
+}
+`],
+};
 // Short stand-ins for the server's core/functions/starter README.md and kild.d.ts.
 const readme = { path: "README.md", content: "# My function\n\nEdit the entry file, then Deploy. Logs are in the Logs tab, traces in Traces.\n" };
 const STARTER_TYPES = "declare const kild: { log: Record<\"info\" | \"warn\" | \"error\", (msg: string, attrs?: Record<string, unknown>) => void>; traceId: string | undefined };\n";

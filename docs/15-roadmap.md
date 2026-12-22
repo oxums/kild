@@ -163,9 +163,9 @@ Build plan: [33-p4-build.md](33-p4-build.md). No machines are rented for the exi
 | Area | Deliverables |
 |---|---|
 | MicroVMs | `c/microvm` with the Rust guest init; `v/image`; sandbox snapshots and warm pools; builds inside a microVM as an option |
-| Multi-node | Agent join (built 2026-12-22, D350: sandboxes, coding tasks and dev boxes run on other nodes; green in CI), the WireGuard mesh and registry access for other nodes (built 2026-12-22, D353; its CI job has not run yet), placement, replicas across nodes, regions |
-| Databases | Postgres high availability and conversion; point-in-time recovery (built 2026-12-22, D351; its CI job against real Postgres has not run yet); guided major upgrades |
-| More components | `f/wasm` (WASM functions, phases W0 to W5 below, D123); the remaining `f/source` presets |
+| Multi-node | Agent join (built 2026-12-22, D350: sandboxes, coding tasks and dev boxes run on other nodes; green in CI), the WireGuard mesh and registry access for other nodes (built 2026-12-22, D353; green in CI with real packets), placement, replicas across nodes, regions |
+| Databases | Postgres high availability and conversion; point-in-time recovery (built 2026-12-22, D351; green in CI against real Postgres 13 and 19); guided major upgrades |
+| More components | `f/wasm` (WASM functions, phases W0 to W5 below, D123); the remaining `f/source` presets (Go, Rust, PHP, Ruby, Java, .NET: built 2026-12-22, D361; their CI job has not run yet) |
 | Ecosystem | The component index, signing and trust tiers; WASM components; Rust and Python SDKs |
 | AI | Automations: trigger, prompt and workspace template |
 | IaC | The TypeScript SDK |

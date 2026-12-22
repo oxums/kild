@@ -72,7 +72,7 @@ On **f/deno**, Kild turns on Deno's built-in OpenTelemetry (`OTEL_DENO=true`), s
 On **f/workerd**, Kild's prelude is the tracer. It keeps the current span in `AsyncLocalStorage` (Kild adds the `nodejs_als` compatibility flag unless the function already has `nodejs_compat`) and sends the spans of a call as OTLP/HTTP JSON when it ends, through a `KILD_OTLP` service binding that can reach the telemetry receiver and nothing else. The function's egress rules do not change.
 
 <Aside type="note">
-Process-tier functions (f/source: Node, Bun, Python, images) run in a container. They get the standard `OTEL_*` variables instead, so any OpenTelemetry SDK you add reports to Kild with no configuration, and Kild's invocation span is their parent through `traceparent`.
+Process-tier functions (f/source in any of its languages, and images) run in a container. They get the standard `OTEL_*` variables instead, so any OpenTelemetry SDK you add reports to Kild with no configuration, and Kild's invocation span is their parent through `traceparent`.
 </Aside>
 
 ## Settings

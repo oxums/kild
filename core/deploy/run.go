@@ -246,7 +246,7 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 					}
 				}
 			}
-			if ready >= n {
+			if ready >= n && e.listening(ctx, d, snap, n) {
 				return domain.DeployActive, "", nil
 			}
 			if running >= n && deadline.IsZero() {
@@ -271,6 +271,10 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 			if cfg.HealthcheckCommand != "" {
 				return domain.DeployFailed, fmt.Sprintf("Health check failed: its health command (%s) did not pass within %s. Check the deploy logs for why it isn't ready, "+
 					"or change healthcheckCommand or healthcheckTimeout in Settings.", cfg.HealthcheckCommand, timeout), nil
+			}
+			if ready >= n { // a function's container runs, its server does not answer yet (listening)
+				return domain.DeployFailed, fmt.Sprintf("The function did not listen on port %d within %s. Its logs say what it waits for; make its start faster, or raise the start limit of its language in Settings → Components → Source functions, "+
+					"or healthcheckTimeout in Settings → Deploy for this function alone.", snap.Port, timeout), nil
 			}
 			return domain.DeployFailed, fmt.Sprintf("The service did not start within %s. Raise healthcheckTimeout in Settings → Deploy if it needs longer.", timeout), nil
 		}

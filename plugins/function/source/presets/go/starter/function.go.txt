@@ -1,0 +1,50 @@
+// Package function is a Kild function. Handle answers HTTP (Triggers -> HTTP
+// shows its URL), Scheduled runs on its schedules, Queue gets batches from its
+// queues. Variables you set on the function arrive in the environment (os.Getenv).
+package function
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"net/http"
+	"time"
+)
+
+func Handle(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		name = "world"
+	}
+	log.Printf("Hello %s from %s", name, r.URL.Path)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"message": "Hello, " + name + "!", "at": time.Now().UTC().Format(time.RFC3339)})
+}
+
+type Event struct {
+	Cron          string `json:"cron"`
+	ScheduledTime int64  `json:"scheduledTime"` // milliseconds since 1970
+}
+
+// An error is a failed run: it is in Invocations.
+func Scheduled(ctx context.Context, event Event) error {
+	log.Printf("Scheduled run (%s) at %s", event.Cron, time.UnixMilli(event.ScheduledTime).UTC().Format(time.RFC3339))
+	return nil
+}
+
+type Batch struct {
+	Queue    string `json:"queue"`
+	Messages []struct {
+		ID       string          `json:"id"`
+		Body     json.RawMessage `json:"body"` // or a type of your own
+		Attempts int             `json:"attempts"`
+	} `json:"messages"`
+}
+
+// The ids in retry are delivered again later; an error delivers the whole batch again.
+func Queue(ctx context.Context, batch Batch) (retry []string, err error) {
+	for _, message := range batch.Messages {
+		log.Printf("%s: %s", batch.Queue, message.Body)
+	}
+	return retry, nil
+}

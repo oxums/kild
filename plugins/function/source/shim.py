@@ -4,7 +4,7 @@
 # queue(batch, env, ctx), plain or async. A request carrying x-kild-trigger
 # and the deployment's trigger token calls scheduled() or queue(); any other
 # request goes to fetch(). User code imports helpers with `from kild import
-# Response`.
+# Response`. A body that is a generator (or an async one) is streamed.
 import asyncio
 import importlib.util
 import inspect
@@ -34,10 +34,13 @@ class Request:
 
 
 class Response:
+    """body: str, bytes, or an iterable of them (async too), sent as it comes.
+    A header whose value is a list is sent once for each item (set-cookie)."""
+
     def __init__(self, body=b"", status=200, headers=None):
         if isinstance(body, str):
             body = body.encode()
-        self.body, self.status, self.headers = body or b"", status, dict(headers or {})
+        self.body, self.status, self.headers = b"" if body is None else body, status, dict(headers or {})
 
     @staticmethod
     def json(data, status=200, headers=None):
@@ -55,6 +58,8 @@ def to_response(v):
         return Response.json(v)
     if isinstance(v, bytes):
         return Response(v, headers={"content-type": "application/octet-stream"})
+    if inspect.isgenerator(v) or inspect.isasyncgen(v):
+        return Response(v, headers={"content-type": "text/plain; charset=utf-8"})
     return Response(str(v), headers={"content-type": "text/plain; charset=utf-8"})
 
 
@@ -133,6 +138,28 @@ async def _await(aw):
     return await aw
 
 
+def pieces(body):
+    """The parts of a streamed body as bytes; closing this closes the function's generator."""
+    if hasattr(body, "__aiter__"):
+        it = body.__aiter__()
+        try:
+            while True:
+                try:
+                    part = asyncio.run_coroutine_threadsafe(_await(it.__anext__()), LOOP).result()
+                except StopAsyncIteration:
+                    return
+                yield part.encode() if isinstance(part, str) else bytes(part)
+        finally:
+            if hasattr(it, "aclose"):
+                asyncio.run_coroutine_threadsafe(_await(it.aclose()), LOOP).result()
+    try:
+        for part in body:
+            yield part.encode() if isinstance(part, str) else bytes(part)
+    finally:
+        if hasattr(body, "close"):
+            body.close()
+
+
 def load(entry):
     sys.path.insert(0, os.path.dirname(entry))
     spec = importlib.util.spec_from_file_location(os.path.splitext(os.path.basename(entry))[0], entry)
@@ -177,32 +204,98 @@ def handle(req):
         fn = getattr(USER, "fetch", None)
         if fn is None:
             return problem(501, "No fetch handler", "This function defines no fetch(request, env, ctx), so it cannot answer HTTP. Add one: def fetch(request, env, ctx): return 'hi'.")
-        if kind:  # a trigger header without the token is someone else's request
-            req.headers.pop("x-kild-trigger", None)
-            req.headers.pop("x-kild-trigger-token", None)
+        # Without the right token this is someone else's request.
+        req.headers.pop("x-kild-trigger", None)
+        req.headers.pop("x-kild-trigger-token", None)
         return to_response(call(fn, req, ENV, Ctx()))
-    except Exception as e:
+    except (Exception, SystemExit) as e:
         traceback.print_exc()
         return problem(500, "The function threw", "%s: %s. The stack trace is in the function's logs." % (type(e).__name__, e))
 
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
+
+    def read_body(self):
+        if "chunked" not in (self.headers.get("transfer-encoding") or "").lower():
+            n = int(self.headers.get("content-length") or 0)
+            body = self.rfile.read(n) if n else b""
+            if len(body) < n:
+                raise ConnectionError("the client left before its request was whole")
+            return body
+        parts = []
+        while True:
+            size = int(self.rfile.readline(1024).split(b";")[0], 16)
+            if size == 0:
+                while self.rfile.readline(65537).strip():
+                    pass  # trailers
+                return b"".join(parts)
+            part = self.rfile.read(size)
+            if len(part) != size or self.rfile.readline(3) != b"\r\n":
+                raise ConnectionError("the client left before the request was whole")
+            parts.append(part)
 
     def any(self):
-        n = int(self.headers.get("content-length") or 0)
-        body = self.rfile.read(n) if n else b""
-        headers = {k.lower(): v for k, v in self.headers.items()}
+        with CALLS:
+            CALLS.running += 1
+        try:
+            self.answer()
+        except ConnectionError:
+            self.close_connection = True  # the client left
+        finally:
+            with CALLS:
+                CALLS.running -= 1
+                CALLS.notify_all()
+
+    def answer(self):
+        try:
+            body = self.read_body()
+        except ValueError:
+            self.close_connection = True
+            return self.send_error(400)
+        headers = {}
+        for k, v in self.headers.items():
+            k = k.lower()
+            headers[k] = headers[k] + ("; " if k == "cookie" else ", ") + v if k in headers else v
         url = "http://%s%s" % (headers.get("host", "localhost"), self.path)
         res = handle(Request(self.command, url, self.path, headers, body))
+        whole = isinstance(res.body, (bytes, bytearray, memoryview))
         self.send_response(res.status)
         for k, v in res.headers.items():
-            if k.lower() != "content-length":
-                self.send_header(k, v)
-        self.send_header("content-length", str(len(res.body)))
+            if k.lower() in ("content-length", "transfer-encoding"):
+                continue
+            for one in v if isinstance(v, (list, tuple)) else [v]:
+                self.send_header(k, one)
+        bare = res.status in (204, 304)
+        chunked = not whole and not bare and self.request_version != "HTTP/1.0"
+        if whole and not bare:
+            self.send_header("content-length", str(len(res.body)))
+        elif chunked:
+            self.send_header("transfer-encoding", "chunked")
+        elif not bare:
+            self.send_header("connection", "close")  # HTTP/1.0: the end of the connection is the end of the answer
         self.end_headers()
-        if self.command != "HEAD":
-            self.wfile.write(res.body)
+        if whole:
+            if self.command != "HEAD" and not bare:
+                self.wfile.write(res.body)
+            return
+        stream = pieces(res.body)
+        try:
+            if self.command == "HEAD" or bare:
+                return
+            for part in stream:
+                if part:
+                    self.wfile.write(b"%x\r\n%s\r\n" % (len(part), part) if chunked else part)
+            if chunked:
+                self.wfile.write(b"0\r\n\r\n")
+        except ConnectionError:
+            raise
+        except (Exception, SystemExit):
+            traceback.print_exc()
+            self.close_connection = True  # without the last chunk: the client sees that the answer is not whole
+        finally:
+            stream.close()
 
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = any
 
@@ -210,15 +303,28 @@ class Handler(BaseHTTPRequestHandler):
         pass  # the router logs requests; stdout stays the function's own output
 
 
+CALLS = threading.Condition()  # running: how many calls are in progress
+CALLS.running = 0
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 128
+
+
 def main():
     port = int(os.environ.get("PORT", "8080"))
-    server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
-    server.daemon_threads = True
+    server = Server(("0.0.0.0", port), Handler)
     stop = lambda *_: threading.Thread(target=server.shutdown, daemon=True).start()
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     print("kild: %s listening on :%d" % (ENTRY, port), flush=True)
     server.serve_forever()
+    server.socket.close()
+    with CALLS:
+        CALLS.wait_for(lambda: CALLS.running == 0, 10)
+    sys.stdout.flush()
+    os._exit(0)  # threads of the function's own do not hold it up
 
 
 if __name__ == "__main__":

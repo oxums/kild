@@ -1,0 +1,21 @@
+# The program around the user's crate: Kild builds this one, and the function is
+# its dependency. The versions are the oldest that work, so that the versions in
+# the user's own Cargo.lock are kept.
+[package]
+name = "kild-function"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+function = { package = "%PACKAGE%", path = "/app" }
+http-body-util = "0.1.2"
+hyper = { version = "1.6", features = ["http1", "server"] }
+hyper-util = { version = "0.1.12", features = ["http1", "server-graceful", "tokio"] }
+serde = "1.0"
+serde_json = "1.0"
+tokio = { version = "1.43", features = ["net", "rt-multi-thread", "signal", "time"] }
+
+[profile.release]
+panic = "unwind" # a panic in a handler is a 500, not the end of the process
+debug = "line-tables-only" # files and lines in the stack traces of the log

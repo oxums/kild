@@ -1,0 +1,4 @@
+  Determining projects to restore...
+  Restored /app/function.csproj (in 143 ms).
+  1 of 2 projects are up-to-date for restore.
+/app/Function.cs(21,39): error CS0029: Cannot implicitly convert type 'string' to 'int' [/app/function.csproj]

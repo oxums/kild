@@ -79,7 +79,7 @@ var extras = []proposalSpec{
 	{kind: "v", component: "v/zfs", name: "ZFS volumes", needs: "Needs a ZFS pool: set the dataset volumes go under, e.g. tank/kild."},
 	{kind: "s", component: "s/s3", name: "S3 buckets", needs: "Needs an S3-compatible endpoint, a bucket and access keys."},
 	{kind: "s", component: "s/r2", name: "Cloudflare R2", needs: "Needs a Cloudflare account id and an R2 API token."},
-	{kind: "f", component: "f/source", name: "Source functions", why: "Builds Node, Bun or Python functions into containers that sleep when idle.", linux: true},
+	{kind: "f", component: "f/source", name: "Source functions", why: "Builds functions in nine languages (Node, Python, Go, Rust, PHP…) into containers that sleep when idle.", linux: true},
 	{kind: "f", component: "f/oci", name: "Image functions", why: "Runs a function from any image that serves HTTP, scaled to zero when idle.", linux: true},
 	{kind: "f", component: "f/workerd", name: "workerd functions", needs: "Needs the workerd binary (npm install -g workerd, or set its path in the component settings)."},
 	{kind: "f", component: "f/wasm", name: "WebAssembly functions", needs: "Needs the f-wasm binary (cargo build --release in tools/f-wasm, or set its path in the component settings)."},

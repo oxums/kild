@@ -1,0 +1,231 @@
+// Kild's Go function shim (f/source): the server around the user's package.
+// What it does is in plugins/function/source/presets/README.md.
+// The line below gives this file its language version, whatever the user's go.mod says.
+
+//go:build go1.21
+
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"runtime/debug"
+	"strings"
+	"syscall"
+	"time"
+)
+
+type app struct {
+	handle    http.HandlerFunc
+	scheduled func(ctx context.Context, event []byte) error
+	queue     func(ctx context.Context, batch []byte) ([]string, error)
+}
+
+// scheduled and queue take a handler whose event or batch is a type of the
+// user's own: Kild's JSON is read into it.
+func scheduled[E any](f func(context.Context, E) error) func(context.Context, []byte) error {
+	return func(ctx context.Context, raw []byte) error {
+		var event E
+		if err := json.Unmarshal(raw, &event); err != nil {
+			return fmt.Errorf("the event does not fit the type Scheduled takes: %w", err)
+		}
+		return f(ctx, event)
+	}
+}
+
+func queue[B any](f func(context.Context, B) ([]string, error)) func(context.Context, []byte) ([]string, error) {
+	return func(ctx context.Context, raw []byte) ([]string, error) {
+		var batch B
+		if err := json.Unmarshal(raw, &batch); err != nil {
+			return nil, fmt.Errorf("the batch does not fit the type Queue takes: %w", err)
+		}
+		return f(ctx, batch)
+	}
+}
+
+func problem(w http.ResponseWriter, status int, title, detail string) {
+	w.Header().Set("content-type", "application/problem+json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"title": title, "detail": detail})
+}
+
+// event is a trigger's JSON body with a default for everything missing.
+func event(r *http.Request, defaults map[string]any) map[string]any {
+	body, _ := io.ReadAll(r.Body)
+	in := map[string]any{}
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.UseNumber()
+	if d.Decode(&in) != nil || in == nil {
+		in = map[string]any{}
+	}
+	fill(in, defaults)
+	return in
+}
+
+func fill(in, defaults map[string]any) {
+	for k, v := range defaults {
+		if in[k] == nil {
+			in[k] = v
+		}
+	}
+}
+
+func (a app) trigger(w http.ResponseWriter, r *http.Request, kind string) {
+	now := time.Now().UnixMilli()
+	switch kind {
+	case "schedule":
+		if a.scheduled == nil {
+			problem(w, 501, "No scheduled handler", "This function has a schedule but no func Scheduled(ctx context.Context, event Event) error. Add one, or remove the schedule.")
+			return
+		}
+		in := event(r, map[string]any{"cron": "", "scheduledTime": now})
+		in["type"] = "scheduled"
+		raw, _ := json.Marshal(in)
+		if err := a.scheduled(r.Context(), raw); err != nil {
+			threw(w, err)
+			return
+		}
+		w.Header().Set("x-kild-retry", "true")
+		w.WriteHeader(204)
+	case "queue":
+		if a.queue == nil {
+			problem(w, 501, "No queue handler", "This function consumes a queue but has no func Queue(ctx context.Context, batch Batch) (retry []string, err error). Add one, or remove the queue trigger.")
+			return
+		}
+		in := event(r, map[string]any{"queue": ""})
+		messages, _ := in["messages"].([]any)
+		for _, m := range messages {
+			if m, ok := m.(map[string]any); ok {
+				fill(m, map[string]any{"attempts": 1, "timestamp": now})
+			}
+		}
+		if messages == nil {
+			messages = []any{}
+		}
+		in["messages"] = messages
+		raw, _ := json.Marshal(in)
+		retry, err := a.queue(r.Context(), raw)
+		if err != nil {
+			threw(w, err)
+			return
+		}
+		if retry == nil {
+			retry = []string{}
+		}
+		w.Header().Set("content-type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string][]string{"retry": retry})
+	default:
+		problem(w, 400, "Unknown trigger", "x-kild-trigger "+kind+" is not one of schedule, queue.")
+	}
+}
+
+func threw(w http.ResponseWriter, err any) {
+	kind := "panic"
+	if e, ok := err.(error); ok {
+		kind = strings.TrimPrefix(fmt.Sprintf("%T", e), "*")
+	}
+	log.Printf("%s: %v", kind, err)
+	clear(w.Header())
+	problem(w, 500, "The function threw", fmt.Sprintf("%s: %v. The stack trace is in the function's logs.", kind, err))
+}
+
+// answer knows whether the handler's answer began: then a panic can only cut it.
+type answer struct {
+	http.ResponseWriter
+	began bool
+}
+
+func (a *answer) WriteHeader(status int) {
+	a.began = a.began || status >= 200
+	a.ResponseWriter.WriteHeader(status)
+}
+
+func (a *answer) Write(b []byte) (int, error) {
+	a.began = true
+	return a.ResponseWriter.Write(b)
+}
+
+func (a *answer) Flush() {
+	a.began = true
+	_ = http.NewResponseController(a.ResponseWriter).Flush()
+}
+
+func (a *answer) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	a.began = true
+	return http.NewResponseController(a.ResponseWriter).Hijack()
+}
+
+func (a *answer) Unwrap() http.ResponseWriter { return a.ResponseWriter }
+
+func (a app) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
+	w := &answer{ResponseWriter: rw}
+	defer func() {
+		p := recover()
+		if p == nil {
+			return
+		}
+		if err, ok := p.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+			panic(p)
+		}
+		log.Printf("%v\n%s", p, debug.Stack())
+		if w.began {
+			// What was written goes out first: a client may send a request again whose connection closed without a byte.
+			_ = http.NewResponseController(rw).Flush()
+			panic(http.ErrAbortHandler) // cuts the connection: the client sees that the answer is not whole
+		}
+		threw(rw, p)
+	}()
+	kind := r.Header.Get("x-kild-trigger")
+	if kind != "" && token != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("x-kild-trigger-token")), []byte(token)) == 1 {
+		a.trigger(w, r, kind)
+		return
+	}
+	// A trigger header without the token is someone else's request: hide it from the handler.
+	r.Header.Del("x-kild-trigger")
+	r.Header.Del("x-kild-trigger-token")
+	if a.handle == nil {
+		problem(w, 501, "No fetch handler", "This function has no func Handle(w http.ResponseWriter, r *http.Request), so it cannot answer HTTP. Add one.")
+		return
+	}
+	a.handle(w, r)
+}
+
+var token string
+
+func serve(a app) {
+	token = os.Getenv("KILD_TRIGGER_TOKEN")
+	_ = os.Unsetenv("KILD_TRIGGER_TOKEN") // the handlers never see it
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	ln, err := net.Listen("tcp", "0.0.0.0:"+port)
+	if err != nil {
+		log.Fatal(err)
+	}
+	srv := &http.Server{Handler: a, ReadHeaderTimeout: time.Minute}
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
+	go func() {
+		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}()
+	fmt.Printf("kild: %s listening on :%s\n", os.Getenv("KILD_ENTRY"), port)
+	<-stop
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(ctx)
+	os.Exit(0)
+}

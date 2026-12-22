@@ -3,14 +3,17 @@
 // logic.test.ts; what is only about .wasm uploads is in artifact.ts.
 import type { FnArtifact, FnFile, FnSource, FunctionCode, FunctionRunnerView, FunctionView, Invocation, Origin, Spec, Trigger } from "./api";
 
-export type Lang = "ts" | "js" | "py" | "json" | "text";
+/** The languages f/source builds from files (plugins/function/source), by preset. */
+export const presets: Record<string, string> = { node: "Node", bun: "Bun", python: "Python", go: "Go", rust: "Rust", php: "PHP", ruby: "Ruby", java: "Java", dotnet: ".NET" };
+
+export type Lang = "ts" | "js" | "py" | "json" | "go" | "rs" | "php" | "rb" | "java" | "cs" | "text";
 
 export function langOf(path: string): Lang {
   const ext = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
   if (ext === "ts" || ext === "mts" || ext === "tsx") return "ts";
   if (ext === "js" || ext === "mjs" || ext === "cjs" || ext === "jsx") return "js";
   if (ext === "py") return "py";
-  if (ext === "json") return "json";
+  if (ext === "json" || ext === "go" || ext === "rs" || ext === "php" || ext === "rb" || ext === "java" || ext === "cs") return ext;
   return "text";
 }
 

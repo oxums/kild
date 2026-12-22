@@ -20,13 +20,8 @@ import { toast } from "@/ui/toast";
 import { functionsApi } from "./api";
 import { fileProblem, startUpload } from "./artifact";
 import { ComponentDrop } from "./ArtifactCard";
+import { LanguagePicker } from "./LanguagePicker";
 import { putFunction, useRunners } from "./queries";
-
-const presets = [
-  { value: "node", label: "Node" },
-  { value: "bun", label: "Bun" },
-  { value: "python", label: "Python" },
-];
 
 const components = [
   { value: "starter" as const, label: "Starter" },
@@ -110,7 +105,7 @@ export function AddFunctionForm({ draft, set }: { draft: Draft; set(p: Partial<D
       </Field>
       {fn?.preset && (
         <Field label="Language">
-          <Segmented size="sm" aria-label="Language" value={fn.preset} onChange={(v) => fn && set({ fn: { ...fn, preset: v } })} items={presets.filter((p) => !picked?.presets?.length || picked.presets.includes(p.value))} />
+          <LanguagePicker value={fn.preset} onChange={(preset) => set({ fn: { ...fn, preset } })} offered={picked?.presets} />
         </Field>
       )}
       {fn?.component && (
@@ -159,7 +154,7 @@ export async function createFunction(envId: string, d: Draft, item: StageItem): 
     const res = await functionsApi.create(envId, {
       name: item.name,
       runner: f.runner,
-      preset: (f.preset as "node" | "bun" | "python" | undefined) ?? undefined,
+      preset: f.preset as Parameters<typeof functionsApi.create>[1]["preset"],
       image: f.needsImage ? d.image.trim() : undefined,
       public: f.public,
       source: f.component === "oci" ? { kind: "oci", ref: f.ref!.trim() } : undefined,

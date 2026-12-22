@@ -350,6 +350,7 @@ func TestParseCounters(t *testing.T) {
 	         {"elem": {"val": {"concat": ["10.211.0.2", "10.211.0.3"]}, "counter": {"packets": 3, "bytes": 300}}}]}},
 	{"set": {"name": "tx4", "elem": [{"elem": {"val": "10.211.0.2", "counter": {"packets": 3, "bytes": 300}}}]}},
 	{"set": {"name": "rx6", "elem": [{"elem": {"val": "fd6b::2", "counter": {"packets": 1, "bytes": 80}}}]}},
+	{"set": {"name": "msin4", "elem": ["192.0.2.7", {"elem": {"val": "192.0.2.8", "timeout": 60, "expires": 9}}]}},
 	{"chain": {"name": "forward"}}]}`
 	c, err := parseCounters([]byte(data))
 	if err != nil {

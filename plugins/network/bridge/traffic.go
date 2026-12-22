@@ -183,15 +183,8 @@ func parseCounters(data []byte) (counters, error) {
 	var doc struct {
 		Nftables []struct {
 			Set *struct {
-				Name string `json:"name"`
-				Elem []struct {
-					Elem struct {
-						Val     json.RawMessage `json:"val"`
-						Counter struct {
-							Bytes uint64 `json:"bytes"`
-						} `json:"counter"`
-					} `json:"elem"`
-				} `json:"elem"`
+				Name string            `json:"name"`
+				Elem []json.RawMessage `json:"elem"` // in other sets of the table also plain values
 			} `json:"set"`
 		} `json:"nftables"`
 	}
@@ -205,7 +198,18 @@ func parseCounters(data []byte) (counters, error) {
 			continue
 		}
 		name := x.Set.Name
-		for _, e := range x.Set.Elem {
+		for _, raw := range x.Set.Elem {
+			var e struct {
+				Elem struct {
+					Val     json.RawMessage `json:"val"`
+					Counter struct {
+						Bytes uint64 `json:"bytes"`
+					} `json:"counter"`
+				} `json:"elem"`
+			}
+			if json.Unmarshal(raw, &e) != nil {
+				continue // without a counter
+			}
 			b := e.Elem.Counter.Bytes
 			switch name {
 			case "flows4", "flows6":

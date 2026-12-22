@@ -129,10 +129,10 @@ func TestFollowUpAfterFinishedTurn(t *testing.T) {
 		t.Fatalf("first exchange: %d messages", len(c.Messages))
 	}
 	// Thinks silently for longer than the idle timeout, sending only signs of life, as Claude 5.x does by default.
-	if err := cfg.Set(config.Ref{Scope: config.ScopeInstance}, "ai.turn.idle_timeout", 100, ""); err != nil {
+	if err := cfg.Set(config.Ref{Scope: config.ScopeInstance}, "ai.turn.idle_timeout", 1000, ""); err != nil {
 		t.Fatal(err)
 	}
-	p.set(300*time.Millisecond, false)
+	p.set(1500*time.Millisecond, false)
 	ev = nil
 	c, err = s.Send(ctx, chat("generate one domain and use no smtp", c.ID, &ev))
 	if err != nil {

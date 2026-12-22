@@ -30,6 +30,7 @@ def put(data: bytes) -> BlobPutRequest:
 
 
 class Odd(BuildCacheServiceSync):
+    go = threading.Event()  # what the slow handlers wait for
     made = 0  # messages of the long answer
     ended = False
 
@@ -46,7 +47,9 @@ class Odd(BuildCacheServiceSync):
             case b"early":
                 raise ConnectError(Code.INVALID_ARGUMENT, "no more of this")
             case b"slow":
-                time.sleep(3)
+                assert self.go.wait(60)
+            case b"go":
+                self.go.set()
             case b"exit":
                 sys.exit("a library gave up")
             case b"made":
@@ -143,7 +146,8 @@ def test_a_handler_that_does_not_read_blocks_no_other(client: Client) -> None:
         assert max(client.healthy_in() for _ in range(10)) < 1
         assert client.put([b"", *[CHUNK] * 200]) == 200 * len(CHUNK)
         assert sent < 400 and not any(s.done() for s in slow)  # what it does not read waits at the caller, not in our memory
-        assert [s.result(20) for s in slow] == [200 * len(CHUNK)] * 4
+        client.put([b"go"])
+        assert [s.result(60) for s in slow] == [200 * len(CHUNK)] * 4
 
 
 def test_an_answer_that_nobody_reads_waits_in_the_handler(client: Client) -> None:

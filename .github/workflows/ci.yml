@@ -29,13 +29,18 @@ defaults:
 
 jobs:
   go:
-    name: go (${{ matrix.os }})
+    name: go (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
+      matrix: # the race tests in parts, side by side: together they took 20 minutes and starved each other
+        include:
+          - { os: ubuntu-latest, part: api, packages: '^[^/]+/[^/]+/[^/]+/core/api(/|$)' }
+          - { os: ubuntu-latest, part: core, packages: '^[^/]+/[^/]+/[^/]+/core/', but: '/core/api(/|$)' }
+          - { os: ubuntu-latest, part: rest, packages: ., but: '^[^/]+/[^/]+/[^/]+/core/' }
+          - { os: ubuntu-latest, part: lint }
+          - { os: windows-latest, part: all }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35 # with an empty build cache the race tests alone take 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
@@ -46,18 +51,26 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/AppData/Local/go-build
-          key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: go-${{ runner.os }}-
+          key: go-${{ runner.os }}-${{ matrix.part }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ matrix.part }}-
+            go-${{ runner.os }}-
       - name: Build
+        if: matrix.part == 'lint' || matrix.part == 'all'
         run: just build-go
       - name: Test (race detector)
-        if: runner.os == 'Linux'
-        run: just test-race
+        if: matrix.packages
+        env:
+          PACKAGES: ${{ matrix.packages }}
+          BUT: ${{ matrix.but || '^$' }}
+        run: |
+          packages=$(go list ./... | grep -E "$PACKAGES" | grep -vE "$BUT")
+          just test-race -timeout 20m $packages
       - name: Test
         if: runner.os != 'Linux' # the race detector needs cgo, which Windows runners lack a compiler for
         run: just test-go
       - name: Lint
-        if: runner.os == 'Linux' # lint results do not depend on the OS; vet still compiles Windows code above
+        if: matrix.part == 'lint' # lint results do not depend on the OS; vet still compiles Windows code above
         run: just lint-go
 
   proto:

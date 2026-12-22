@@ -281,9 +281,13 @@ func TestSleepingDatabase(t *testing.T) {
 		must(t, err)
 	}
 	asleep(true)
+	time.Sleep(300 * time.Millisecond) // the end is known to within the time a question to the database takes; a real one needs longer to stop
 	r.pg.stop()
 	down := time.Now()
-	r.eventually("asleep", func() bool { return r.status().State == StateAsleep })
+	r.eventually("asleep, and the last piece is in the archive", func() bool {
+		_, ok := r.m.Covers(r.ctx, r.env.ID, r.db)
+		return ok && r.status().State == StateAsleep
+	})
 	s := r.status()
 	if s.Problem != nil || s.CoveredAt == nil || s.CoveredAt.Before(last.Ack) || s.CoveredAt.After(down) {
 		t.Fatalf("status: %+v covered %v, stopped at %s", s, s.CoveredAt, down)

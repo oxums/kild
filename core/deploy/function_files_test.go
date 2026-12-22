@@ -84,7 +84,7 @@ func TestFunctionFilesReachTheBuilder(t *testing.T) {
 		}
 	}
 	w.boot(nil)
-	w.waitState(w.deploy("large").ID, domain.DeployActive, 20*time.Second)
+	w.waitState(w.deploy("large").ID, domain.DeployActive, 90*time.Second) // 5 MB through the race detector
 	if len(got) != len(want) {
 		t.Errorf("%d files in the archive, want %d", len(got), len(want))
 	}

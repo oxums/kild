@@ -347,8 +347,10 @@ func (m *machine) connect(index uint32) (cut func(), err error) {
 	ctx, stop := context.WithCancel(m.r.ctx)
 	go func() { _ = link.Serve(ctx, tun, mux, dur(m.r.cfg, link.SetHeartbeatTimeout), 100) }()
 	// The server lists it a moment after its welcome; a call in between takes another one. It may also turn it down there.
-	for end := time.Now().Add(5 * time.Second); m.listed(index) == before && time.Now().Before(end); {
-		time.Sleep(time.Millisecond)
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		if t := m.listed(index); t != nil && t != before { // nil: it only noticed that the one before is gone
+			break
+		}
 	}
 	return func() { stop(); _ = c.Close() }, nil
 }

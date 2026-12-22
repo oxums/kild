@@ -617,6 +617,10 @@ func TestMeshMTU(t *testing.T) {
 		if _, err := n.Attach(context.Background(), connect.NewRequest(&networkv1.AttachRequest{NetworkId: "env-a", WorkloadId: "w", Aliases: []string{"w"}})); err != nil || mem.last.MTU != 1420 {
 			t.Errorf("a new workload's interface has %d (%v)", mem.last.MTU, err)
 		}
+		mem.narrow = 1380 // the link changes while everything runs
+		if n.lookAtPeers(context.Background(), nil); mem.mesh.MTU != 1300 {
+			t.Errorf("a link of %d that became 1380: %d, want 1300", link, mem.mesh.MTU)
+		}
 	}
 }
 

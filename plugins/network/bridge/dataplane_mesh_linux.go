@@ -266,13 +266,25 @@ func (l *linux) linkMTU(_ context.Context, addr netip.Addr) int {
 	}
 	local := c.LocalAddr().(*net.UDPAddr).AddrPort().Addr().Unmap()
 	_ = c.Close()
+	has := func(i *net.Interface) bool {
+		addrs, _ := i.Addrs()
+		return i.Flags&net.FlagLoopback == 0 && slices.ContainsFunc(addrs, func(a net.Addr) bool {
+			p, err := netip.ParsePrefix(a.String())
+			return err == nil && p.Addr().Unmap() == local
+		})
+	}
+	// Asked for every peer at every look, and a server has an interface per container: the last answer first.
+	if index, ok := l.linkOf.Load(local); ok {
+		if i, err := net.InterfaceByIndex(index.(int)); err == nil && has(i) {
+			return i.MTU
+		}
+		l.linkOf.Delete(local)
+	}
 	ifs, _ := net.Interfaces()
 	for _, i := range ifs {
-		addrs, _ := i.Addrs()
-		for _, a := range addrs {
-			if p, err := netip.ParsePrefix(a.String()); err == nil && p.Addr().Unmap() == local && i.Flags&net.FlagLoopback == 0 {
-				return i.MTU
-			}
+		if has(&i) {
+			l.linkOf.Store(local, i.Index)
+			return i.MTU
 		}
 	}
 	return 0

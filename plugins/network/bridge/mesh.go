@@ -568,22 +568,16 @@ func (n *network) lookAtPeers(ctx context.Context, probe []string) {
 	}
 	now := time.Now()
 	m.refused = refused
-	before := map[string]string{}
-	for id, l := range m.live {
-		before[id] = l.endpoint
-	}
 	m.look(got, now, false)
 	type try struct{ key, endpoint string }
 	var tries []try
 	own := mesh.PublicKey(m.key)
 	targets := map[netip.Addr]string{}
-	moved := false
 	for _, p := range m.req.Peers {
 		l := m.live[p.NodeId]
 		if l == nil {
 			continue
 		}
-		moved = moved || l.endpoint != before[p.NodeId]
 		l.arriving = slices.ContainsFunc(append(slices.Clone(p.Endpoints), l.endpoint), func(e string) bool {
 			ap, err := netip.ParseAddrPort(e)
 			return err == nil && arrived[ap.Addr().Unmap()]
@@ -610,11 +604,11 @@ func (n *network) lookAtPeers(ctx context.Context, probe []string) {
 			targets[a] = p.NodeId
 		}
 	}
-	if moved {
-		if mtu := n.meshMTU(ctx); mtu != m.mtu {
-			if err := n.dp.setMTU(ctx, n.meshDev(), mtu); err == nil {
-				m.mtu = mtu
-			}
+	// A peer moved to another link, or a link changed its size: without this, what
+	// no longer fits is sent in fragments, which many firewalls drop.
+	if mtu := n.meshMTU(ctx); mtu != m.mtu {
+		if err := n.dp.setMTU(ctx, n.meshDev(), mtu); err == nil {
+			m.mtu = mtu
 		}
 	}
 	from := netip.MustParsePrefix(m.req.Address).Addr()

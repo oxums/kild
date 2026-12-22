@@ -404,6 +404,10 @@ func TestLargeResponseOverMesh(t *testing.T) {
 
 	k.sh(`ip -n kild-tm2 link set eth0 mtu 1380
 ip netns exec kild-tm2 nft 'add table inet t; add chain inet t o { type filter hook output priority 0; }; add rule inet t o icmp type destination-unreachable drop'`)
+	// A connection that is open while the tunnel narrows learns it from ICMP, which is just what is blocked here.
+	k.until("nd_2's tunnel fits its Ethernet", 20*time.Second, func() bool {
+		return strings.Contains(k.sh("ip -n kild-tm2 link show kild-tmc-m0"), "mtu 1300 ")
+	})
 	big("a narrower Ethernet that keeps quiet")
 	if _, err := k.lab.s.Prefer(context.Background(), "nd_1", "nd_2", true); err != nil {
 		t.Fatal(err)

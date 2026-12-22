@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -25,6 +26,7 @@ const netnsDir = "/run/netns" // where `ip netns` keeps named namespaces
 type linux struct {
 	timeout atomic.Int64 // per command, ns
 	bridged atomic.Bool  // br_netfilter passes bridged traffic to nftables
+	linkOf  sync.Map     // local address → index of the interface that had it (linkMTU)
 }
 
 func newDataplane() dataplane {

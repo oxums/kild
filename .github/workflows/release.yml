@@ -75,8 +75,8 @@ jobs:
         include:
           - { os: linux, arch: amd64, runner: blacksmith-4vcpu-ubuntu-2404, target: x86_64-unknown-linux-musl, manylinux: manylinux_2_28_x86_64 }
           - { os: linux, arch: arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, manylinux: manylinux_2_28_aarch64 }
-          - { os: darwin, arch: amd64, runner: macos-latest, target: x86_64-apple-darwin } # cross-built: Xcode does both
-          - { os: darwin, arch: arm64, runner: macos-latest, target: aarch64-apple-darwin }
+          - { os: darwin, arch: amd64, runner: macos-15-intel, target: x86_64-apple-darwin } # Xcode builds for both
+          - { os: darwin, arch: arm64, runner: macos-15-intel, target: aarch64-apple-darwin } # GitHub often has no free Apple silicon Mac and gives up after 15 minutes
           - { os: windows, arch: amd64, runner: windows-latest }
           - { os: windows, arch: arm64, runner: windows-11-arm }
     runs-on: ${{ matrix.runner }}

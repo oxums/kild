@@ -41,8 +41,17 @@ case $ARCH in amd64 | arm64) ;; *) die "unknown architecture \"$ARCH\": amd64 or
 for f in "$COMMAND" "$WINDOW"; do
 	[ -s "$f" ] || die "\"$f\" is missing or empty: did its cargo build run, with this target directory?"
 done
-# A Mac runs the other architecture only with Rosetta, so that build is not started here.
-if [ "$OS-$ARCH" != darwin-amd64 ]; then
+# Both Mac builds come from one Mac, which starts only its own kind: of the other one the architecture is checked.
+CPU=$ARCH
+if [ "$OS" = darwin ]; then
+	CPU=$(uname -m | sed 's/x86_64/amd64/')
+	want=$(printf '%s' "$ARCH" | sed 's/amd64/x86_64/')
+	for f in "$COMMAND" "$WINDOW"; do
+		got=$(lipo -archs "$f") || die "$f is not a Mac program"
+		[ "$got" = "$want" ] || die "$f is for $got, not for $want: build it with --target"
+	done
+fi
+if [ "$CPU" = "$ARCH" ]; then
 	got=$("$COMMAND" version) || die "$COMMAND does not start on this machine"
 	[ "$(printf '%s' "$got" | tr -d '\r')" = "kild-tcp $VERSION" ] || die "$COMMAND calls itself \"$got\", not \"kild-tcp $VERSION\": build it with KILD_TCP_VERSION=$VERSION"
 fi
@@ -82,6 +91,7 @@ darwin)
 	codesign --force --sign - "$TMP/kild-tcp"
 	codesign --force --sign - "$APP"
 	codesign --verify --strict "$APP"
+	codesign --verify --strict "$TMP/kild-tcp"
 	COPYFILE_DISABLE=1 tar --uid 0 --gid 0 -C "$TMP" -czf "$OUT/$NAME" README.txt kild-tcp "Kild TCP.app"
 	;;
 linux)

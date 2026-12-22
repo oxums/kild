@@ -105,7 +105,7 @@ Instances on the stable channel pick the release up at their first check (every 
 kild-tcp is written in Rust (`tools/kild-tcp`), so GoReleaser doesn't build it. Six jobs do, one per system and architecture, and `scripts/package-kild-tcp.sh` packs each result. The `goreleaser` job collects the six archives into `bin/kild-tcp/`, and GoReleaser adds them to the signed `SHA256SUMS`. If one is missing, nothing is published: re-run the failed jobs.
 
 - **Linux.** The command is static and runs on any distribution. The window is built in the `manylinux_2_28` image, for glibc 2.28 or newer. The image's version is pinned in `release.yml`; raise it now and then.
-- **macOS.** Both architectures are built on Apple silicon, for macOS 11 or newer.
+- **macOS.** Both architectures are built on an Intel Mac, for macOS 11 or newer, because GitHub often has no free Apple silicon machine. The build for Apple silicon is therefore never started in CI: try it once on a real Mac.
 - **Windows.** Nothing needs the Visual C++ runtime.
 
 ### Certificates for macOS and Windows

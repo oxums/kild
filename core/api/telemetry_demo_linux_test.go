@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -194,7 +195,15 @@ func TestObservabilityDemo(t *testing.T) {
 	}
 	cmd := exec.Command("sh", "-c", `i=0; while :; do echo "kild-obs-demo line $i"; i=$((i+1)); x=0; while [ $x -lt 3000 ]; do x=$((x+1)); done; done`)
 	out, _ := cmd.StdoutPipe()
-	if err := cmd.Start(); err != nil {
+	// Started inside the cgroup: memory stays charged to the cgroup it was first used in, so a shell moved there later shows none.
+	dir, err := os.Open(cg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{UseCgroupFD: true, CgroupFD: int(dir.Fd())}
+	err = cmd.Start()
+	_ = dir.Close()
+	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -204,9 +213,6 @@ func TestObservabilityDemo(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 		}
 	})
-	if err := os.WriteFile(filepath.Join(cg, "cgroup.procs"), []byte(strconv.Itoa(cmd.Process.Pid)), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	demoWL.mu.Lock()
 	demoWL.labels = map[string]string{telemetry.LabelResource: resID, telemetry.LabelDeployment: deps[0].ID,
 		telemetry.LabelEnvironment: p.Environment.ID, telemetry.LabelReplica: "0"}
@@ -258,9 +264,12 @@ func TestObservabilityDemo(t *testing.T) {
 	defer func() { _ = res.Body.Close() }()
 	sc := bufio.NewScanner(res.Body)
 	sc.Buffer(make([]byte, 1<<20), 1<<20)
-	found := false
+	found, last := false, ""
 	for sc.Scan() && !found {
 		data, ok := strings.CutPrefix(sc.Text(), "data:")
+		if ok {
+			last = data
+		}
 		if !ok || !strings.Contains(data, resID) {
 			continue
 		}
@@ -279,7 +288,7 @@ func TestObservabilityDemo(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("no live sample with the cgroup's numbers: %v", sc.Err())
+		t.Fatalf("no live sample with the cgroup's numbers: %v; the last one: %s", sc.Err(), last)
 	}
 
 	// 3. Metric history from VictoriaMetrics.

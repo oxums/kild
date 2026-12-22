@@ -11,10 +11,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"testing"
 
 	"connectrpc.com/connect"
+	"golang.org/x/sys/unix"
 
 	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
 	sdk "github.com/lu2000luk/kild/sdk/go"
@@ -105,6 +107,7 @@ func TestProjectQuota(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	back := dropSysResource(t)
 	var wrote int
 	chunk := bytes.Repeat([]byte{2}, 256<<10)
 	for wrote < 8<<20 {
@@ -124,6 +127,7 @@ func TestProjectQuota(t *testing.T) {
 		}
 	}
 	_ = f.Close()
+	back()
 	if wrote >= 8<<20 {
 		t.Fatalf("b wrote %d bytes into an 8 MiB group already holding 5 MiB: not enforced", wrote)
 	}
@@ -146,5 +150,29 @@ func TestProjectQuota(t *testing.T) {
 	g3, _ := d.GetGroup(ctx, connect.NewRequest(&volumev1.GetGroupRequest{GroupId: "media"}))
 	if len(g3.Msg.Group.VolumeIds) != 1 {
 		t.Errorf("after a left: members %v, want [b]", g3.Msg.Group.VolumeIds)
+	}
+}
+
+// dropSysResource makes this goroutine's thread write as a container does: ext4
+// lets a process with CAP_SYS_RESOURCE, such as root here, over any quota
+// (ignore_hardlimit in the kernel's fs/quota/dquot.c), and containers never have it.
+func dropSysResource(t *testing.T) (back func()) {
+	t.Helper()
+	runtime.LockOSThread()
+	hdr := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+	var had [2]unix.CapUserData
+	if err := unix.Capget(&hdr, &had[0]); err != nil {
+		t.Fatal(err)
+	}
+	less := had
+	less[0].Effective &^= 1 << unix.CAP_SYS_RESOURCE
+	if err := unix.Capset(&hdr, &less[0]); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := unix.Capset(&hdr, &had[0]); err != nil {
+			t.Error(err)
+		}
+		runtime.UnlockOSThread()
 	}
 }

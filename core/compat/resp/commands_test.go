@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -103,12 +104,19 @@ func TestSameAsRedis(t *testing.T) {
 					}
 					want = s.want
 				}
-				if got != want {
+				if got != want && (s.split()[0] != "TTL" || !secondsLess(got, want)) {
 					t.Errorf("%s: %s, want %s", s.args, got, want)
 				}
 			}
 		})
 	}
+}
+
+// secondsLess allows for miniredis' clock, which stands still while a slow machine takes seconds.
+func secondsLess(got, want string) bool {
+	g, err1 := strconv.Atoi(strings.TrimPrefix(got, ":"))
+	w, err2 := strconv.Atoi(strings.TrimPrefix(want, ":"))
+	return err1 == nil && err2 == nil && g > 0 && g < w && w-g <= 10
 }
 
 // TestEveryCommandIsTested keeps the script complete when a command is added.

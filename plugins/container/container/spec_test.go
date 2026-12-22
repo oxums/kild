@@ -337,6 +337,9 @@ func TestSpecMapping(t *testing.T) {
 	if got := strings.Join(sp.Process.Args, " "); got != "/docker-entrypoint.sh nginx -g daemon off;" {
 		t.Errorf("args %q", got)
 	}
+	if sp.Version != "1.0.2" {
+		t.Errorf("spec version %s: crun before 1.14.3 starts only 1.0", sp.Version)
+	}
 	if sp.Process.Cwd != "/srv" || sp.Process.User.UID != 101 || sp.Process.User.GID != 101 {
 		t.Errorf("cwd %s user %v", sp.Process.Cwd, sp.Process.User)
 	}

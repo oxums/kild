@@ -55,7 +55,7 @@ var instanceSchema = cow.Schema("ZFS volumes",
       "description": "Create the parent dataset (zfs create -p) if it does not exist. The pool must exist.", "x-ui": {"group": "Storage", "order": 6}},
     "deleteSnapshotsWithVolume": {"type": "boolean", "default": false, "title": "Delete snapshots with their volume",
       "description": "ZFS snapshots live inside their volume's dataset. Off: deleting a volume that has snapshots is refused until they are deleted. On: they are deleted with it (volumes cloned from them are kept).",
-      "x-ui": {"group": "Storage", "order": 7, "danger": true}}`)
+      "x-ui": {"group": "Storage", "order": 7}}`)
 
 // New is v/zfs's Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {

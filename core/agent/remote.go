@@ -219,7 +219,7 @@ func (r *remote) keep(ctx context.Context, index int, wanted func() bool) (remov
 	for ctx.Err() == nil && wanted() {
 		opened := time.Now()
 		err := r.once(ctx, index)
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || !wanted() {
 			return false
 		}
 		if err == nil {
@@ -303,6 +303,11 @@ func (r *remote) once(ctx context.Context, index int) error {
 		}
 		r.mu.Lock()
 		r.welcome = welcome
+		if index > 0 && index >= int(welcome.Connections) { // the server wants fewer now, and this one dialed before it said so
+			r.mu.Unlock()
+			_ = tun.Close()
+			return nil
+		}
 		r.up++
 		r.state.Server = conn.RemoteAddr().String()
 		r.mu.Unlock()

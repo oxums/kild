@@ -732,6 +732,7 @@ func TestRemoveStopsWhenWorkCannotBeDeleted(t *testing.T) {
 // asked once more on another connection.
 func TestTunnelDropMidCall(t *testing.T) {
 	r := newRig(t)
+	r.set("cluster.heartbeat.timeout", 10_000) // only the test cuts: a slow machine can be silent for a second
 	m, cut0 := r.joined("berlin-1")
 	cut1, err := m.connect(1)
 	must(t, err)

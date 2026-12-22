@@ -60,6 +60,7 @@ func specOpts(in buildInput) []oci.SpecOpts {
 		withShmSize(max(1, c.ShmSizeMiB)),
 		withResources(s.GetResources(), c.DefaultPids),
 		withBinds(in.Binds),
+		withOldVersion,
 	}
 	if p := s.GetNetwork().GetNetnsPath(); p != "" {
 		opts = append(opts, oci.WithLinuxNamespace(specs.LinuxNamespace{Type: specs.NetworkNamespace, Path: p}))
@@ -110,6 +111,15 @@ func withHostSysfs(_ context.Context, _ oci.Client, _ *containers.Container, s *
 			s.Mounts[i] = specs.Mount{Destination: m.Destination, Type: "bind", Source: "/sys", Options: []string{"rbind", "ro", "nosuid", "nodev", "noexec"}}
 		}
 	}
+	return nil
+}
+
+// withOldVersion writes the oldest version the spec needs. containerd writes its
+// library's own (1.3.0), and crun before 1.14.3 (Ubuntu 24.04 has 1.14.1, Debian
+// 12 has 1.8.1) refuses anything but 1.0 with "unknown version specified". No
+// runtime turns a feature on or off by this number.
+func withOldVersion(_ context.Context, _ oci.Client, _ *containers.Container, s *specs.Spec) error {
+	s.Version = "1.0.2"
 	return nil
 }
 

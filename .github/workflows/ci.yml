@@ -205,9 +205,6 @@ jobs:
     name: two nodes
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    # New (D350), and never run before CI. Until this job has been green once; then remove this line and add
-    # two-nodes to the `needs` of `ok`.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
@@ -231,7 +228,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [go, proto, web, kild-tcp]
+    needs: [go, proto, web, kild-tcp, two-nodes]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

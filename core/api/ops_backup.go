@@ -638,7 +638,7 @@ func (s *Server) registerBackups() {
 
 	type restoresIn struct {
 		EnvironmentID string `query:"environmentId" required:"true" doc:"Target environment."`
-		Purpose       string `query:"purpose" enum:"restore,test,"`
+		Purpose       string `query:"purpose" enum:"restore,test,upgrade,"`
 		After         string `query:"after"`
 		Limit         int    `query:"limit" minimum:"0" maximum:"1000"`
 	}

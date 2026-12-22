@@ -131,12 +131,12 @@ const STEP_RING: Record<StepState, string> = {
   skipped: "bg-surface-3 text-fg-subtle",
 };
 
-/** The restore's steps, top to bottom; each badge springs into its new state and the rail fills as steps finish. */
-export function Stepper({ steps }: { steps: { name: string; state: StepState; message?: string; startedAt?: string | null; finishedAt?: string | null }[] }) {
+/** The restore's steps, top to bottom; each badge springs into its new state and the rail fills as steps finish. labels: the list's name and its steps' for other runs. */
+export function Stepper({ steps, labels }: { labels?: { list: string; steps: Record<string, ReactNode> }; steps: { name: string; state: StepState; message?: string; startedAt?: string | null; finishedAt?: string | null }[] }) {
   const spring = useSpring("bouncy");
   const snappy = useSpring("snappy");
   return (
-    <ol className="flex flex-col" aria-label="Restore steps">
+    <ol className="flex flex-col" aria-label={labels?.list ?? "Restore steps"}>
       {steps.map((s, i) => {
         const last = i === steps.length - 1;
         const took = s.startedAt && s.finishedAt ? Date.parse(s.finishedAt) - Date.parse(s.startedAt) : null;
@@ -156,7 +156,7 @@ export function Stepper({ steps }: { steps: { name: string; state: StepState; me
             </span>
             <div className={cn("min-w-0 flex-1 pt-0.5", !last && "pb-4")}>
               <div className="flex items-baseline justify-between gap-2">
-                <span className={cn("text-[13px]", s.state === "pending" ? "text-fg-subtle" : "text-fg", s.state === "failed" && "text-crashed")}>{STEP_LABEL[s.name] ?? s.name}</span>
+                <span className={cn("text-[13px]", s.state === "pending" ? "text-fg-subtle" : "text-fg", s.state === "failed" && "text-crashed")}>{labels?.steps[s.name] ?? STEP_LABEL[s.name] ?? s.name}</span>
                 <span className="h-4 font-mono text-2xs text-fg-subtle tabular">{took !== null ? duration(took) : s.state === "running" ? "…" : ""}</span>
               </div>
               {/* The message line is reserved so steps never jump when one arrives. */}

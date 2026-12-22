@@ -12,6 +12,8 @@ export const dk = {
   browse: (id: string, req: BrowseRequest) => ["database", id, "browse", req.schema ?? "", req.name ?? "", req.key ?? "", req.pattern ?? ""] as const,
   extensions: (id: string) => ["database", id, "extensions"] as const,
   images: (id: string) => ["database", id, "images"] as const,
+  upgrade: (id: string) => ["database", id, "upgrade"] as const,
+  upgradePlan: (id: string, image: string, method: string) => ["database", id, "upgrade", "plan", image, method] as const,
 };
 
 // A database answer is an answer: retrying a refused login or a syntax error only delays the message.

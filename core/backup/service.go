@@ -88,6 +88,8 @@ type Service struct {
 	logs  *runLogs
 	pitr  PITR // point-in-time recovery (pitr_seam.go); nil: none
 
+	upgrader Upgrader // Postgres major upgrades (upgrade_seam.go); nil: none
+
 	workspaces sync.Map // project id -> workspace id
 	running    sync.Map // backups and restores that run in this process: id -> chan struct{}, closed at the end
 	orphanMu   sync.Mutex

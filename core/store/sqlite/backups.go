@@ -330,8 +330,8 @@ func scanRestore(r scanner) (*store.Restore, error) {
 }
 
 func (c *conn) CreateRestore(ctx context.Context, r *store.Restore) error {
-	if r.BackupID == "" || r.TargetEnvironmentID == "" || r.TargetResourceID == "" {
-		return invalid("a restore needs a backup and a target environment and resource")
+	if r.BackupID == "" && r.Purpose != "upgrade" || r.TargetEnvironmentID == "" || r.TargetResourceID == "" {
+		return invalid("a restore needs a backup (an upgrade does not) and a target environment and resource")
 	}
 	if r.ID == "" {
 		r.ID = domain.NewID("rst")

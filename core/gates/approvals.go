@@ -367,6 +367,8 @@ type Override struct {
 	UserID       string    `json:"userId"`
 	Reason       string    `json:"reason"`
 	At           time.Time `json:"at"`
+	// Dependencies: it does not wait for them either (Let).
+	Dependencies bool `json:"dependencies,omitempty"`
 }
 
 // BreakGlass lets a waiting deployment past approvals and windows: p must

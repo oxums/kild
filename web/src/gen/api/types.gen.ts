@@ -14342,7 +14342,10 @@ export type Restore = {
      * The restored copy runs until then, to look at before swapping. Empty: it is stopped.
      */
     previewUntil?: string;
-    purpose: 'restore' | 'test';
+    /**
+     * upgrade: a rehearsal or a run of POST /v1/databases/{id}/upgrade.
+     */
+    purpose: 'restore' | 'test' | 'upgrade';
     resumable: boolean;
     sourceEnvironmentId: string;
     sourceResourceId: string;
@@ -19431,6 +19434,208 @@ export type UpdateStatus = {
      * Run says running but has not moved for update.health.timeout + 10 minutes: the updater was killed.
      */
     stale?: boolean;
+};
+
+export type UpgradeActInBody = {
+    /**
+     * plan: look, change nothing. rehearse: do all of it on a copy of the running database, measure it, and delete the copy. run: stop writes, do it again on a fresh copy, compare, switch. revert: go back to the old version and its data. stop: end what runs; the old version goes on. keep: delete the old version's volume now.
+     */
+    action: 'plan' | 'rehearse' | 'run' | 'revert' | 'stop' | 'keep';
+    /**
+     * run, revert, keep: the database's name.
+     */
+    confirm?: string;
+    /**
+     * plan, rehearse: the new version's image, repository:tag. run: left out, the rehearsed one.
+     */
+    image?: string;
+    /**
+     * dump: dump and restore, works between any two images. pg_upgrade: faster for large databases, the images have to be built alike. Left out: Kild chooses (pgupgrade.dump_max_bytes).
+     */
+    method?: 'dump' | 'pg_upgrade' | '';
+    /**
+     * revert: back up the new version's data first.
+     */
+    saveFirst?: boolean;
+};
+
+export type UpgradeActOutBody = {
+    /**
+     * Only for plan.
+     */
+    plan: UpgradePlan;
+    state: UpgradeState;
+};
+
+export type UpgradeCompared = {
+    databases: number;
+    /**
+     * What is not the same, at most 50. Empty: everything is.
+     */
+    differences: Array<string>;
+    extensions: number;
+    /**
+     * Tables whose contents were compared, row by row. Of the others the rows were counted (pgupgrade.compare.max_bytes).
+     */
+    hashed: number;
+    rows: number;
+    sequences: number;
+    tables: number;
+};
+
+export type UpgradeFinding = {
+    code: string;
+    fix?: string;
+    /**
+     * What it is about: extensions, settings, databases.
+     */
+    items: Array<string>;
+    /**
+     * block: the upgrade does not start until it is fixed.
+     */
+    level: 'block' | 'warn' | 'info';
+    what: string;
+    why: string;
+};
+
+export type UpgradePlan = {
+    /**
+     * What the running database says. The new image is only looked at in the rehearsal.
+     */
+    findings: Array<UpgradeFinding>;
+    /**
+     * 0: unknown.
+     */
+    freeBytes: number;
+    fromMajor: number;
+    image: string;
+    method: 'dump' | 'pg_upgrade';
+    /**
+     * What it takes on the disk while it works, next to the database.
+     */
+    needBytes: number;
+    sizeBytes: number;
+    /**
+     * 0: the image's tag does not say; the rehearsal finds out.
+     */
+    toMajor: number;
+    /**
+     * Why this method.
+     */
+    why: string;
+};
+
+export type UpgradeRun = {
+    /**
+     * A way back: the backup of the newer data that was asked for.
+     */
+    backupId?: string;
+    canRevert: boolean;
+    compared: UpgradeCompared;
+    endedAt: string | null;
+    error: BackupError;
+    /**
+     * With the margin of pgupgrade.estimate.padding.
+     */
+    estimateMaxMs: number;
+    /**
+     * How long writes stop, measured in the rehearsal.
+     */
+    estimateMs: number;
+    findings: Array<UpgradeFinding>;
+    fromImage: string;
+    fromMajor: number;
+    /**
+     * Its log is GET /v1/restores/{id}/logs.
+     */
+    id: string;
+    /**
+     * Until then the other version's volume is kept.
+     */
+    keptUntil: string | null;
+    method?: 'dump' | 'pg_upgrade';
+    mode: 'rehearsal' | 'run' | 'revert';
+    /**
+     * It failed, and what ran before runs, with all its data.
+     */
+    noHarm: boolean;
+    sizeBytes: number;
+    startedAt: string;
+    state: 'running' | 'done' | 'failed' | 'stopped';
+    steps: Array<RestoreStep>;
+    toImage: string;
+    toMajor: number;
+    /**
+     * It failed, and the version that ran before is being started again.
+     */
+    undoing: boolean;
+    /**
+     * Why this method.
+     */
+    why?: string;
+    writesResumedAt: string | null;
+    writesStoppedAt: string | null;
+};
+
+export type UpgradeState = {
+    environmentId: string;
+    /**
+     * What the project names now.
+     */
+    image: string;
+    /**
+     * The running version by its image's tag; 0: the tag does not say.
+     */
+    major: number;
+    name: string;
+    /**
+     * rehearsed: run can start. stale: its rehearsal is too old, or of something else than what runs. switching: it can't be stopped any more. upgraded: it can go back. failed: the newest try did not work; its error says why, and noHarm that the old version goes on.
+     */
+    phase: 'idle' | 'rehearsing' | 'rehearsed' | 'stale' | 'running' | 'switching' | 'upgraded' | 'reverting' | 'failed';
+    /**
+     * Why not, and what to do about it.
+     */
+    reason?: string;
+    /**
+     * The newest one.
+     */
+    rehearsal: UpgradeRun;
+    resourceId: string;
+    /**
+     * The newest way back, when it is newer than the upgrade.
+     */
+    revert: UpgradeRun;
+    /**
+     * How long an upgrade could be taken back (pgupgrade.revert.window).
+     */
+    revertWindowMs: number;
+    /**
+     * The newest upgrade.
+     */
+    run: UpgradeRun;
+    /**
+     * After this much of stopped writes an upgrade gives up and starts the old version again.
+     */
+    stopLimitMs: number;
+    /**
+     * A guided upgrade can start.
+     */
+    supported: boolean;
+    /**
+     * Only with ?writes=true, while it can go back.
+     */
+    writes: UpgradeWritten;
+};
+
+export type UpgradeWritten = {
+    /**
+     * false: the database was restarted hard or its statistics were reset, so nobody can tell. Something may have been written.
+     */
+    known: boolean;
+    /**
+     * Rows inserted, changed or deleted since the upgrade.
+     */
+    rows: number;
 };
 
 export type UploadBody = {
@@ -25765,6 +25970,71 @@ export type ConnectStreamData = {
     query?: never;
     url: '/v1/connect/peers/{id}/stream';
 };
+
+export type GetDatabaseUpgradeData = {
+    body?: never;
+    path: {
+        /**
+         * The database.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Also ask the running database how much was written since its upgrade: what going back would lose.
+         */
+        writes?: boolean;
+    };
+    url: '/v1/databases/{id}/upgrade';
+};
+
+export type GetDatabaseUpgradeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetDatabaseUpgradeError = GetDatabaseUpgradeErrors[keyof GetDatabaseUpgradeErrors];
+
+export type GetDatabaseUpgradeResponses = {
+    /**
+     * OK
+     */
+    200: UpgradeState;
+};
+
+export type GetDatabaseUpgradeResponse = GetDatabaseUpgradeResponses[keyof GetDatabaseUpgradeResponses];
+
+export type UpgradeDatabaseData = {
+    body: UpgradeActInBody;
+    path: {
+        /**
+         * The database.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/databases/{id}/upgrade';
+};
+
+export type UpgradeDatabaseErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpgradeDatabaseError = UpgradeDatabaseErrors[keyof UpgradeDatabaseErrors];
+
+export type UpgradeDatabaseResponses = {
+    /**
+     * OK
+     */
+    200: UpgradeActOutBody;
+};
+
+export type UpgradeDatabaseResponse = UpgradeDatabaseResponses[keyof UpgradeDatabaseResponses];
 
 export type GetDeploymentData = {
     body?: never;
@@ -40412,7 +40682,7 @@ export type ListRestoresData = {
          * Target environment.
          */
         environmentId: string;
-        purpose?: 'restore' | 'test' | '';
+        purpose?: 'restore' | 'test' | 'upgrade' | '';
         after?: string;
         limit?: number;
     };

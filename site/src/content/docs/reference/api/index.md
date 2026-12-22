@@ -57,7 +57,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Cron monitoring](/reference/api/cron-monitoring/) | 3 |
 | [Cron monitoring: pings](/reference/api/cron-monitoring-pings/) | 4 |
 | [Dashboards](/reference/api/dashboards/) | 7 |
-| [Databases](/reference/api/databases/) | 11 |
+| [Databases](/reference/api/databases/) | 13 |
 | [Deploy gates](/reference/api/deploy-gates/) | 10 |
 | [Deployments](/reference/api/deployments/) | 12 |
 | [Dev boxes](/reference/api/dev-boxes/) | 14 |
@@ -119,4 +119,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 7 |
 
-792 operations in all.
+794 operations in all.

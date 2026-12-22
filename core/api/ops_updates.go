@@ -414,6 +414,9 @@ func (h updateHost) Rollback(ctx context.Context, sv autoupdate.Service, failedI
 	if target == nil {
 		return "", errors.New("no earlier deployment that was live to roll back to")
 	}
+	if err := s.beforeUpgrade(ctx, target); err != nil { // D364
+		return "", err
+	}
 	var d *domain.Deployment
 	err = s.st.Tx(ctx, func(tx store.Tx) error {
 		d, err = s.deploy.Rollback(ctx, tx, target, "Rollback: automatic update failed its health checks")

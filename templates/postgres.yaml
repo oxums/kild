@@ -46,7 +46,7 @@ services:
         DATABASE_UNPOOLED_URL: postgresql://${{ POSTGRES_USER }}:${{ POSTGRES_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:5432/${{ POSTGRES_DB }}
       extensions:
         - { name: vector, title: pgvector, image: "pgvector/pgvector:pg$${MAJOR}" }
-        - { name: postgis, title: PostGIS, image: "postgis/postgis:$${MAJOR}-3.5" }
+        - { name: postgis, title: PostGIS, image: "postgis/postgis:$${MAJOR}-3.7" }
         - { name: timescaledb, title: TimescaleDB, image: "timescale/timescaledb:latest-pg$${MAJOR}" }
       backup:
         dump: [sh, -c, 'pg_dump --format=custom --no-owner -U "$$POSTGRES_USER" "$$POSTGRES_DB"']

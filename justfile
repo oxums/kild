@@ -184,6 +184,12 @@ test-pitr *images="postgres:13 postgres:19":
 test-sql *images:
     sh scripts/test-sql.sh {{ images }}
 
+# Rehearse, upgrade with a crash in the middle, compare and go back, for each pair of images. About 3 minutes a pair.
+# Prove guided Postgres upgrades on real images (Linux with Docker): `just test-pgupgrade` or `just test-pgupgrade postgres:16=postgres:19`
+[group('test')]
+test-pgupgrade *pairs="postgres:13=postgres:19 postgres:17-alpine=postgres:18":
+    KILD_TEST_PGUPGRADE="{{ pairs }}" go test ./core/pgupgrade -run '^TestLiveUpgrade$' -count=1 -v -timeout 28m
+
 # Nine images and about forty builds: 20 to 40 minutes the first time, some 8 GB of disk.
 # Build and call a function in every language of f/source (Linux with Docker): `just test-presets` or `just test-presets rust`
 [group('test')]

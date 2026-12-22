@@ -40,4 +40,5 @@ kild db [flags]
 |---|---|
 | [`kild db query`](/reference/cli/kild-db-query/) | Run one statement (read-only unless --write) |
 | [`kild db tables`](/reference/cli/kild-db-tables/) | List tables, collections or keyspaces |
+| [`kild db upgrade`](/reference/cli/kild-db-upgrade/) | Upgrade a Postgres database to a newer major version, with its data |
 

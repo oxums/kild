@@ -1,7 +1,7 @@
 // Data actions (data.*): one behaviour for the palette, the database node's
 // context menu and buttons. Imported once by shell/actions.ts; keeps its
 // imports light (the tab loads with the panel).
-import { Blocks, Database, TerminalSquare, Waves } from "lucide-react";
+import { ArrowUpCircle, Blocks, Database, TerminalSquare, Undo2, Waves } from "lucide-react";
 import { registerActions, type ActionCtx } from "@/actions/registry";
 import { qk } from "@/api/queries";
 import type { EnvironmentView, Resource } from "@/api/types";
@@ -9,6 +9,8 @@ import { queryClient } from "@/app/queryClient";
 import { canvasHandle } from "@/canvas/handle";
 import { guessEngine } from "./logic";
 import { openQuery, setSection, type Section } from "./store";
+import { actionTitle, canGoBack, fromName, isBusy, stageOf } from "./upgrade-logic";
+import { cachedUpgrade, goBack, showUpgrade, upgradesOn } from "./upgrade-ops";
 
 const envOf = (c: ActionCtx) => c.envId ?? canvasHandle.get()?.envId ?? "";
 const dbOf = (c: ActionCtx): Resource | undefined => {
@@ -38,6 +40,9 @@ const named = (c: ActionCtx, withName: (n: string) => string, plain: string) => 
   const r = dbOf(c);
   return r ? withName(r.name) : plain;
 };
+
+const isPostgres = (c: ActionCtx) => guessEngine(dbOf(c)) === "postgres";
+const upgradeOf = (c: ActionCtx) => cachedUpgrade(c.targets[0] ?? "");
 
 registerActions([
   {
@@ -79,5 +84,34 @@ registerActions([
     when: (c) => guessEngine(dbOf(c)) === "postgres",
     disabled: needPostgres,
     run: (c) => open(c, "extensions"),
+  },
+  {
+    // One entry for the next step of the phase: upgrade, show what runs, go on after a rehearsal.
+    id: "data.upgrade",
+    title: (c) => actionTitle(upgradeOf(c), upgradesOn()),
+    group: "Data",
+    icon: ArrowUpCircle,
+    keywords: ["postgres", "major", "version", "pg_upgrade", "rehearse", "migrate"],
+    when: isPostgres,
+    disabled: (c) => {
+      const s = upgradeOf(c);
+      if (!isPostgres(c)) return "Postgres only";
+      if (!dbOf(c)?.status) return "Deploy it first";
+      return !upgradesOn() && (!s || stageOf(s, false, false) === "off") ? "Turned off by the setting pgupgrade.enabled" : false;
+    },
+    run: (c) => showUpgrade({ envId: envOf(c), id: c.targets[0]! }),
+  },
+  {
+    id: "data.upgrade_back",
+    title: (c) => {
+      const run = upgradeOf(c)?.run;
+      return run ? `Go back to Postgres ${fromName(run)}…` : "Go back to the old Postgres…";
+    },
+    group: "Data",
+    icon: Undo2,
+    keywords: ["postgres", "revert", "undo", "downgrade", "upgrade"],
+    when: (c) => isPostgres(c) && !!upgradeOf(c)?.run?.canRevert,
+    disabled: (c) => (canGoBack(upgradeOf(c)) ? false : isBusy(upgradeOf(c)) ? "Something runs already: wait for it, or stop it" : "There is no upgrade to go back from"),
+    run: (c) => goBack({ envId: envOf(c), id: c.targets[0]! }),
   },
 ]);

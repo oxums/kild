@@ -288,6 +288,46 @@ jobs:
       - name: Archive, kill, restore
         run: just test-pitr ${{ matrix.image }}
 
+  # Guided major upgrades between real Postgres images (D364): every pair of supported versions, Alpine and Debian,
+  # and images with extensions. Each pair is rehearsed with a dump and with pg_upgrade while a client writes, upgraded
+  # with a crash in the middle, compared, and taken back.
+  pgupgrade:
+    name: pgupgrade (${{ matrix.group }}, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+        group: ["13 to 14-16", "13 to 17-19", "14 to 15-17", "14 to 18-19", "15 to 16-18", "15-16 to 17-19", "16-17 to 18-19", "12 and 18", "Alpine and Debian", "extensions"]
+        include:
+          - { group: "13 to 14-16", pairs: "postgres:13=postgres:14 postgres:13=postgres:15 postgres:13=postgres:16" }
+          - { group: "13 to 17-19", pairs: "postgres:13=postgres:17 postgres:13=postgres:18 postgres:13=postgres:19" }
+          - { group: "14 to 15-17", pairs: "postgres:14=postgres:15 postgres:14=postgres:16 postgres:14=postgres:17" }
+          - { group: "14 to 18-19", pairs: "postgres:14=postgres:18 postgres:14=postgres:19" }
+          - { group: "15 to 16-18", pairs: "postgres:15=postgres:16 postgres:15=postgres:17 postgres:15=postgres:18" }
+          - { group: "15-16 to 17-19", pairs: "postgres:15=postgres:19 postgres:16=postgres:17 postgres:16=postgres:18" }
+          - { group: "16-17 to 18-19", pairs: "postgres:16=postgres:19 postgres:17=postgres:18 postgres:17=postgres:19" }
+          - { group: "12 and 18", pairs: "postgres:18=postgres:19 postgres:12=postgres:19" }
+          - { group: "Alpine and Debian", pairs: "postgres:13-alpine=postgres:19 postgres:16-alpine=postgres:18-alpine postgres:17=postgres:19-alpine postgres:16-bookworm=postgres:19-trixie" }
+          - { group: "extensions", pairs: "pgvector/pgvector:pg16=pgvector/pgvector:pg19 timescale/timescaledb:2.32.3-pg16=timescale/timescaledb:2.32.3-pg18" }
+          - { group: "PostGIS", os: ubuntu-latest, pairs: "postgis/postgis:16-3.5=postgis/postgis:18-3.7" } # built for amd64 only
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-pgupgrade-${{ matrix.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-pgupgrade-${{ matrix.os }}-
+      - name: Rehearse, upgrade, compare, go back
+        run: just test-pgupgrade ${{ matrix.pairs }}
+
   # Functions in nine languages (f/source, D361): each is built with its generated Dockerfile and called over HTTP,
   # by a schedule and by a queue, with streamed and cut answers, odd file names, 5 MB of files and SIGTERM.
   presets:
@@ -347,7 +387,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [go, proto, web, kild-tcp, linux-root, two-nodes, mesh, pitr, presets, sql]
+    needs: [go, proto, web, kild-tcp, linux-root, two-nodes, mesh, pitr, presets, sql, pgupgrade]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

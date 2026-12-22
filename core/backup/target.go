@@ -183,19 +183,37 @@ const LabelBackup = "kild.backup"
 // (never freed) and copying the whole image again on every restore.
 func (s *Service) startWorkload(ctx context.Context, c containerv1connect.ContainerServiceClient, v volumev1connect.VolumeServiceClient,
 	id, image string, env map[string]string, cmd []string, volKey, mountPath, owner, resID string, timeout time.Duration) (*workload, error) {
-	att, err := v.Attach(ctx, connect.NewRequest(&volumev1.AttachRequest{VolumeId: volKey, WorkloadId: id}))
-	if err != nil {
-		if connect.CodeOf(err) == connect.CodeFailedPrecondition {
-			return nil, problemf("volume_in_use", "The volume is attached to another workload", connectMsg(err),
-				"Stop the workload that mounts it (or let its deployment finish) and retry.", err)
+	w, err := s.startMounted(ctx, c, v, id, image, env, cmd, []HelperMount{{Volume: volKey, Path: mountPath}}, owner, resID, timeout)
+	if w != nil {
+		w.volKey = volKey
+	}
+	return w, err
+}
+
+// startMounted is startWorkload with any number of volumes.
+func (s *Service) startMounted(ctx context.Context, c containerv1connect.ContainerServiceClient, v volumev1connect.VolumeServiceClient,
+	id, image string, env map[string]string, cmd []string, vols []HelperMount, owner, resID string, timeout time.Duration) (*workload, error) {
+	var mounts []*containerv1.Mount
+	for i, m := range vols {
+		att, err := v.Attach(ctx, connect.NewRequest(&volumev1.AttachRequest{VolumeId: m.Volume, WorkloadId: id}))
+		if err != nil {
+			if connect.CodeOf(err) == connect.CodeFailedPrecondition {
+				return nil, problemf("volume_in_use", "The volume is attached to another workload", connectMsg(err),
+					"Stop the workload that mounts it (or let its deployment finish) and retry.", err)
+			}
+			return nil, fmt.Errorf("attach volume %s: %s", m.Volume, connectMsg(err))
 		}
-		return nil, fmt.Errorf("attach volume %s: %s", volKey, connectMsg(err))
+		name := "restore"
+		if i > 0 {
+			name = fmt.Sprintf("restore-%d", i)
+		}
+		mounts = append(mounts, &containerv1.Mount{VolumeId: m.Volume, Path: m.Path, Name: name, ReadOnly: m.ReadOnly, LeaseGeneration: att.Msg.GetLease().GetGeneration()})
 	}
 	spec := &containerv1.WorkloadSpec{
 		WorkloadId: id,
 		Image:      &containerv1.Image{Ref: image},
 		Env:        env,
-		Mounts:     []*containerv1.Mount{{VolumeId: volKey, Path: mountPath, Name: "restore", LeaseGeneration: att.Msg.GetLease().GetGeneration()}},
+		Mounts:     mounts,
 		Labels:     map[string]string{LabelBackup: owner, deploy.LabelResource: resID},
 		Stop:       &containerv1.StopPolicy{Signal: "SIGTERM", GracePeriodMs: 10_000},
 	}
@@ -210,7 +228,7 @@ func (s *Service) startWorkload(ctx context.Context, c containerv1connect.Contai
 		return nil, problemf("workload_start", "The restore workload could not be created", connectMsg(err),
 			"Check that the image "+image+" exists and the container backend is healthy (Settings → Components), then resume.", err)
 	}
-	w := &workload{c: c, v: v, id: id, handle: res.Msg.GetWorkload().GetHandle(), volKey: volKey}
+	w := &workload{c: c, v: v, id: id, handle: res.Msg.GetWorkload().GetHandle()}
 	deadline := time.Now().Add(timeout)
 	for {
 		lr, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelBackup: owner}}))

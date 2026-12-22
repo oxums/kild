@@ -71,6 +71,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`network`](/reference/settings/network/) | 2 |
 | [`notify`](/reference/settings/notify/) | 23 |
 | [`outbound`](/reference/settings/outbound/) | 4 |
+| [`pgupgrade`](/reference/settings/pgupgrade/) | 15 |
 | [`pitr`](/reference/settings/pitr/) | 26 |
 | [`previews`](/reference/settings/previews/) | 11 |
 | [`probe`](/reference/settings/probe/) | 4 |

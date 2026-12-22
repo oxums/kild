@@ -56,6 +56,9 @@ func (s *Server) registerPause() {
 				return nil, s.fail(err)
 			}
 			d, err := s.deploy.ResumeResource(ctx, e.ID, in.ID, func(tx store.Tx, d *domain.Deployment) error {
+				if err := s.upgrading(ctx, tx, e.ID, in.ID, r.Name); err != nil { // D364
+					return err
+				}
 				return audit.RecordWith(ctx, s.cfg, tx, audit.Entry{Action: "deployment.resumed", TargetKind: "resource", TargetID: in.ID, TargetName: r.Name,
 					WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID, Meta: map[string]string{"deployment": d.ID, "environment": e.ID}})
 			})

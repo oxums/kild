@@ -257,6 +257,17 @@ func (s *Service) restoreJob(ctx context.Context, job *domain.Job) error {
 	if r.Terminal() || r.State == store.RestoreReady || r.State == store.RestoreFailed {
 		return nil
 	}
+	if r.Purpose == PurposeUpgrade { // core/pgupgrade (upgrade_seam.go)
+		if s.upgrader == nil {
+			return errors.New("the part of Kild that upgrades Postgres is not running")
+		}
+		done, err := s.alone(ctx, r.ID)
+		if err != nil {
+			return err
+		}
+		defer done()
+		return s.upgrader.RunUpgrade(store.WithActor(ctx, "system"), r.ID)
+	}
 	return s.RunRestore(store.WithActor(ctx, "system"), r)
 }
 
@@ -887,6 +898,9 @@ func (s *Service) Resume(ctx context.Context, id string) (*store.Restore, error)
 		if r, err = tx.GetRestore(ctx, id); err != nil {
 			return err
 		}
+		if err := notUpgrade(r); err != nil {
+			return err
+		}
 		if r.State != store.RestoreFailed || !r.Resumable {
 			return fmt.Errorf("%w: restore %s is %s and cannot be resumed (only failed, resumable restores can); start a new restore instead", store.ErrConflict, id, r.State)
 		}
@@ -906,6 +920,9 @@ func (s *Service) Abort(ctx context.Context, id string) (*store.Restore, error) 
 	var r *store.Restore
 	if err := s.st.Tx(ctx, func(tx store.Tx) (err error) { // one read and write: a swap in between would keep a volume this deletes
 		if r, err = tx.GetRestore(ctx, id); err != nil {
+			return err
+		}
+		if err := notUpgrade(r); err != nil {
 			return err
 		}
 		if r.Terminal() {

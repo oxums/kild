@@ -856,6 +856,8 @@ export default defineProject({ project: "shop", environments: ["production", "st
 
 #### `pgupgrade`: major versions without fear (D364)
 
+**Status: built 2026-12-22.** It differs from the plan below in these points: a run is refused without a rehearsal of the same image, so nobody stops a database for an unknown time; `stop` and `keep` (delete the old volume now) joined the actions; `pg_upgrade` uses `--link` on the copy, not `--swap`, because it works from every version; no image with two versions is needed, the old programs are packed onto the copy; statistics are collected with one full `ANALYZE` before the switch, not in stages, because writes are stopped anyway; `pgupgrade.writes_stop_limit` gives up when the stop takes three times the rehearsal; TimescaleDB goes only through `pg_upgrade` with the same extension version on both sides; the oldest version it starts from is 12; the comparison also covers contents, roles, grants and settings. High availability is a refusal through one hook (`Options.Group`), and the test stands in for `pgha`. D364 in [01-decisions.md](01-decisions.md) has the rest, and what was never run is in its facts table.
+
 **Scope.** One guided flow from the Image section: check, copy, upgrade, compare, switch, undo. Postgres only; other engines keep D113's flow.
 
 **Owns.** New `core/pgupgrade/`, new `core/api/ops_pg_upgrade.go`, new `web/src/data/Upgrade.tsx`. Seams: the Image section, `core/backup/restore.go` (the staged volume steps), `core/pitr` (new chain).
@@ -1114,6 +1116,15 @@ export default defineProject({ project: "shop", environments: ["production", "st
 | [pg-upgrade18] | Search | pg_upgrade in PostgreSQL 18, https://www.postgresql.fastware.com/pzone/enhancements-to-pg-upgrade-in-postgresql-18 |
 | [pg-swap] | Search | pg_upgrade manual, `--swap` and `--link`, https://man.archlinux.org/man/pg_upgrade.1.en |
 | [pg-stats] | Search | Statistics across major versions, https://postgres.ai/blog/20260324-pg18-stats-upgrade-across-versions |
+| [pg-upgrade-manual] | Read | pg_upgrade in the manual of 18: modes, `--link`, checksums, statistics, https://www.postgresql.org/docs/18/pgupgrade.html |
+| [pg-relnotes19] | Read | What 19 drops, https://www.postgresql.org/docs/release/19.0/ |
+| [pg-locale-wiki] | Read | Which indexes a new C library breaks, https://wiki.postgresql.org/wiki/Locale_data_changes |
+| [pg-official-image] | Read | The data directory since 18, https://github.com/docker-library/postgres/blob/master/18/trixie/docker-entrypoint.sh |
+| [pg-restrict] | Read | `\restrict` in dumps, https://www.postgresql.org/support/security/CVE-2025-8714/ |
+| [railway-pgupgrade] | Read | Check, progress and a revert that drops newer writes, https://docs.railway.com/databases/postgresql-major-upgrade.md |
+| [render-pgupgrade] | Read | A test on a clone gives the time, https://render.com/docs/postgresql-upgrading |
+| [heroku-dryrun] | Read | A dry run before the upgrade, https://devcenter.heroku.com/articles/testing-postgresql-version-upgrades |
+| [rds-bluegreen] | Read | Stop writes, a time limit, back on failure, https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/blue-green-deployments-switching.html |
 | [patroni-multidc] | Opened | Patroni, high availability across failure domains, https://patroni.readthedocs.io/en/latest/ha_multi_dc.html |
 | [patroni-failsafe] | Opened | Patroni, failsafe mode, https://patroni.readthedocs.io/en/latest/dcs_failsafe_mode.html |
 | [patroni-faq] | Opened | Patroni FAQ, https://patroni.readthedocs.io/en/latest/faq.html |

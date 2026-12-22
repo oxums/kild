@@ -521,6 +521,7 @@ DELETE without WHERE…) also needs --confirm with the database's name.`,
 	query.Flags().BoolVar(&write, "write", false, "allow the statement to write")
 	query.Flags().StringVar(&confirm, "confirm", "", "the database's name, for a dangerous statement")
 	db.AddCommand(cli(query))
+	db.AddCommand(dbUpgradeCmd())
 	root.AddCommand(clientFlags(db))
 }
 

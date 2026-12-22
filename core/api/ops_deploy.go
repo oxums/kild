@@ -213,6 +213,9 @@ func (s *Server) registerDeploy() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			if err := s.beforeUpgrade(ctx, target); err != nil { // D364
+				return nil, s.fail(err)
+			}
 			var d *domain.Deployment
 			err = s.st.Tx(ctx, func(tx store.Tx) error {
 				d, err = s.deploy.Rollback(ctx, tx, target, "Rollback to "+deploymentView(target).Title)

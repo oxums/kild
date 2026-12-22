@@ -161,6 +161,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild db`](/reference/cli/kild-db/) | Browse and query a database through the server |
 | [`kild db query`](/reference/cli/kild-db-query/) | Run one statement (read-only unless --write) |
 | [`kild db tables`](/reference/cli/kild-db-tables/) | List tables, collections or keyspaces |
+| [`kild db upgrade`](/reference/cli/kild-db-upgrade/) | Upgrade a Postgres database to a newer major version, with its data |
 | [`kild default`](/reference/cli/kild-default/) | Show or set the default instance (used when a command names none) |
 | [`kild detach`](/reference/cli/kild-detach/) | Detach this directory from its service (removes .kild/link.json) |
 | [`kild dev`](/reference/cli/kild-dev/) | Run Kild for development: fake components, a demo project, Vite-friendly |

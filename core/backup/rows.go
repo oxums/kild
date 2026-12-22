@@ -295,7 +295,12 @@ func (s *Service) settleInterrupted(ctx context.Context) error {
 		}
 		after = page.Next
 	}
-	if err := eachRestore(ctx, s.st, store.RestoreFilter{States: runningStates}, func(r *store.Restore) { open[r.ID] = s.interruptedRestore }); err != nil {
+	if err := eachRestore(ctx, s.st, store.RestoreFilter{States: runningStates}, func(r *store.Restore) {
+		open[r.ID] = s.interruptedRestore
+		if r.Purpose == PurposeUpgrade {
+			open[r.ID] = s.againUpgrade
+		}
+	}); err != nil {
 		return err
 	}
 	s.orphanMu.Lock()

@@ -57,6 +57,7 @@ import (
 	"github.com/lu2000luk/kild/core/live"
 	"github.com/lu2000luk/kild/core/mesh"
 	"github.com/lu2000luk/kild/core/nodes"
+	"github.com/lu2000luk/kild/core/pgupgrade"
 	"github.com/lu2000luk/kild/core/pitr"
 	"github.com/lu2000luk/kild/core/previews"
 	"github.com/lu2000luk/kild/core/queue"
@@ -130,32 +131,34 @@ type Server struct {
 	Authz *authz.Authorizer
 	Hub   *live.Hub
 
-	api     huma.API
-	mux     *http.ServeMux
-	idem    *idempotency
-	index   *resourceIndex
-	logs    *logBuffer
-	comps   *componentHistory
-	traffic *trafficRecorder
-	obs     *obs
-	p2      apiP2           // tokens, webhooks, notifications (ops_notify_init.go)
-	team    teamP2          // teams, quotas, SSO, audit (ops_team_init.go)
-	iex     *dr.Service     // instance exports (ops_backup_instance.go); nil without a keyring
-	access  accessP2        // web terminal, file browser, SSH gateway (ops_shell.go)
-	su      suState         // superuser setups: raw log captures (ops_superuser.go)
-	door    selfDoor        // the tunnel door: Kild's own names through an exposure (ops_publish_kild.go, D138)
-	backups *backup.Service // volume and database backups (ops_backup.go)
-	pitr    *pitr.Manager   // point-in-time recovery (ops_pitr.go, D351)
-	cache   cacheState      // build cache usage, registry pull-through cache, image auto-update (ops_cache.go)
-	obs2    *obsP2          // OTLP receiver and exporters, traces, monitors, dashboards (ops_traces.go)
-	storage storageP2       // S3 gateway, buckets, keys (ops_buckets.go)
-	data    dataState       // database sizes for the database storage quota (ops_dbsize.go)
-	runops  *runopsState    // cron monitoring, memory policy (ops_cronmon.go, ops_memory.go)
-	edge    *edge.Service   // router rules, pages, maintenance, uploaded certificates (ops_router.go, ops_certs.go)
-	dns     *dns.Service    // DNS providers: custom domains' records, DNS-01 (ops_dns.go, D201)
-	gate    *gateState      // challenge providers, clearance keys, GeoIP (ops_gate.go)
-	svcAcc  *accessState    // access policies and share links (ops_access.go, ops_share.go, D199)
-	vols    volUsageCache   // measured volume usage (volume_usage.go)
+	api       huma.API
+	mux       *http.ServeMux
+	idem      *idempotency
+	index     *resourceIndex
+	logs      *logBuffer
+	comps     *componentHistory
+	traffic   *trafficRecorder
+	obs       *obs
+	p2        apiP2              // tokens, webhooks, notifications (ops_notify_init.go)
+	team      teamP2             // teams, quotas, SSO, audit (ops_team_init.go)
+	iex       *dr.Service        // instance exports (ops_backup_instance.go); nil without a keyring
+	access    accessP2           // web terminal, file browser, SSH gateway (ops_shell.go)
+	su        suState            // superuser setups: raw log captures (ops_superuser.go)
+	door      selfDoor           // the tunnel door: Kild's own names through an exposure (ops_publish_kild.go, D138)
+	backups   *backup.Service    // volume and database backups (ops_backup.go)
+	pitr      *pitr.Manager      // point-in-time recovery (ops_pitr.go, D351)
+	pgupgrade *pgupgrade.Manager // Postgres major version upgrades (ops_pg_upgrade.go, D364)
+
+	cache   cacheState    // build cache usage, registry pull-through cache, image auto-update (ops_cache.go)
+	obs2    *obsP2        // OTLP receiver and exporters, traces, monitors, dashboards (ops_traces.go)
+	storage storageP2     // S3 gateway, buckets, keys (ops_buckets.go)
+	data    dataState     // database sizes for the database storage quota (ops_dbsize.go)
+	runops  *runopsState  // cron monitoring, memory policy (ops_cronmon.go, ops_memory.go)
+	edge    *edge.Service // router rules, pages, maintenance, uploaded certificates (ops_router.go, ops_certs.go)
+	dns     *dns.Service  // DNS providers: custom domains' records, DNS-01 (ops_dns.go, D201)
+	gate    *gateState    // challenge providers, clearance keys, GeoIP (ops_gate.go)
+	svcAcc  *accessState  // access policies and share links (ops_access.go, ops_share.go, D199)
+	vols    volUsageCache // measured volume usage (volume_usage.go)
 
 	previews *previews.Manager // PR environments (ops_previews.go)
 	gates    *gates.Gates      // deploy gates: approvals, windows, schedules, dependencies (ops_gates.go)
@@ -317,6 +320,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startStorage(ctx)      // bucket reconcile and grace-period erase (ops_buckets.go)
 	s.startData(ctx)         // database sizes and quota (ops_dbsize.go)
 	s.startPITR(ctx)         // continuous archives of Postgres databases (ops_pitr.go, D351)
+	s.startPGUpgrade(ctx)    // old volumes of upgraded databases (ops_pg_upgrade.go, D364)
 	s.startRunops(ctx)       // cron ping cleanup, host memory pressure (ops_cronmon.go)
 	s.startRouter(ctx)       // uploaded certificate expiry warnings (ops_router.go)
 	s.startDNS(ctx)          // DNS records of custom domains (ops_dns.go, D201)
@@ -552,7 +556,7 @@ func schemaNamer(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
-	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "connect": "Connect", "insight": "Insight", "checks": "Check", "probe": "Probe"}[path.Base(t.PkgPath())]
+	prefix := map[string]string{"pgupgrade": "Upgrade", "livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "connect": "Connect", "insight": "Insight", "checks": "Check", "probe": "Probe"}[path.Base(t.PkgPath())]
 	if prefix != "" && !strings.HasPrefix(name, prefix) {
 		name = prefix + name
 	}

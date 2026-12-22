@@ -36,6 +36,24 @@ export function usePrefill(resourceId: string) {
   return useSyncExternalStore(sub, () => (prefill?.resourceId === resourceId ? prefill : null));
 }
 
+// ---- the upgrade sheet (Upgrade*.tsx, D364) ----
+
+export interface UpgradeUi {
+  /** The database whose sheet is open. image: the version someone picked already. */
+  open: { envId: string; id: string; image?: string; seq: number } | null;
+  /** What the last action was refused with, shown in the sheet wherever the action came from. */
+  problem: unknown;
+}
+let upgradeUi: UpgradeUi = { open: null, problem: null };
+
+export function setUpgradeUi(patch: Partial<UpgradeUi>) {
+  upgradeUi = { ...upgradeUi, ...patch };
+  emit();
+}
+export const getUpgradeUi = () => upgradeUi;
+export const useUpgradeUi = () => useSyncExternalStore(sub, getUpgradeUi);
+export const openUpgrade = (envId: string, id: string, image?: string) => setUpgradeUi({ open: { envId, id, image, seq: ++seq }, problem: null });
+
 // ---- history ----
 
 const key = (rid: string) => `kild.data.history.${rid}`;

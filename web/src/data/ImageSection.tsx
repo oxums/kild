@@ -9,6 +9,8 @@
 // migration plan"; Render and Neon move a major upgrade into a new database by
 // dump and restore. So a risky switch says why, offers a backup, and starts on
 // an empty volume by default, keeping the old one detached for rollback.
+// A newer Postgres offers the guided upgrade of the data first (Upgrade.tsx,
+// D364); the empty volume is the second choice there.
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRightLeft, Box, Check, Copy, DatabaseBackup, Replace } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -33,10 +35,14 @@ import { Skeleton } from "@/ui/skeleton";
 import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
 import { db } from "./api";
+import { guessEngine } from "./logic";
 import { freshByDefault, riskOf, riskText, tagOf, validImage } from "./image-switch";
 import { Problem, StagedNote } from "./parts";
 import { dk, useDatabaseImages } from "./queries";
 import type { DatabaseImages, ImageChoice, ImageRisk, TypeChoice } from "./types";
+import { UpgradeCard, UpgradeOffer } from "./Upgrade";
+import { pgMajor, upgradeComesFirst } from "./upgrade-logic";
+import { showUpgrade, useUpgrade, useUpgradesOn } from "./upgrade-ops";
 
 const riskChip: Record<ImageRisk, { label: string; tone: string }> = {
   none: { label: "Keeps data", tone: "bg-live/12 text-live" },
@@ -76,9 +82,13 @@ export function ImageSection({ envId, resource: r }: { envId: string; resource: 
   const [staged, setStaged] = useState<string | null>(null);
   const [typeOpen, setTypeOpen] = useState(false);
   const v = q.data;
+  const pg = guessEngine(r) === "postgres";
+  const target = { envId, id: r.id };
+  const up = useUpgrade(target, pg);
+  const upgradesOn = useUpgradesOn();
 
   if (q.isError && !v) return <Problem error={q.error} onRetry={() => q.refetch()} />;
-  if (!v)
+  if (!v || (pg && up.isPending))
     return (
       <div className="flex flex-col gap-2">
         <Skeleton className="h-11 w-full rounded-md" />
@@ -91,6 +101,7 @@ export function ImageSection({ envId, resource: r }: { envId: string; resource: 
   const valid = validImage(image);
   const risk: ImageRisk = changed ? riskOf(v, image) : "none";
   const fresh = freshPick ?? freshByDefault(risk, freshSetting, v.volumes.length);
+  const upgradeFirst = changed && valid && upgradesOn && !!up.data && upgradeComesFirst(pg, v.image, image);
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: dk.all(r.id) });
@@ -145,6 +156,7 @@ export function ImageSection({ envId, resource: r }: { envId: string; resource: 
 
   return (
     <div className="mb-3 flex flex-col gap-3">
+      {up.data && <UpgradeCard target={target} s={up.data} on={upgradesOn} />}
       <Current v={v} />
       <ul className="flex flex-col gap-0.5" aria-label="Images of the same engine">
         {v.images.map((c) => (
@@ -176,17 +188,21 @@ export function ImageSection({ envId, resource: r }: { envId: string; resource: 
           onKeyDown={(e) => {
             if (e.key === "Enter" && changed && valid) {
               e.preventDefault();
-              void stage(image.trim(), risk);
+              if (upgradeFirst) showUpgrade(target, image.trim());
+              else void stage(image.trim(), risk);
             }
           }}
         />
       </Field>
       {/* Always two lines tall, so the switch and buttons below never move while typing. */}
-      <p className="-mt-1 min-h-8 text-2xs text-pretty text-fg-subtle">{changed && valid ? riskText[risk] : "Pick one above, or type any image of the same engine. Keep the tag's major version to keep the data."}</p>
+      <p className="-mt-1 min-h-8 text-2xs text-pretty text-fg-subtle">{upgradeFirst ? "A newer major version can't read the current data files as they are: upgrade the data, or start empty." : changed && valid ? riskText[risk] : "Pick one above, or type any image of the same engine. Keep the tag's major version to keep the data."}</p>
+      <Reveal show={upgradeFirst}>
+        <UpgradeOffer s={up.data} to={pgMajor(image)} onStart={() => showUpgrade(target, image.trim())} />
+      </Reveal>
       <Reveal show={changed && valid && risk !== "none" && v.volumes.length > 0}>
         <label htmlFor="db-image-fresh" className="flex items-start gap-3 rounded-md bg-surface p-2.5 shadow-[0_0_0_1px_var(--color-line)]">
           <span className="min-w-0 flex-1">
-            <span className="block text-xs font-medium text-fg">Start on an empty volume</span>
+            <span className="block text-xs font-medium text-fg">{upgradeFirst ? "Or start on an empty volume" : "Start on an empty volume"}</span>
             <span className="block text-2xs text-pretty text-fg-subtle">
               {v.volumes.join(", ")} stays in the environment, detached, with the current data; restore a backup into the new one after the deploy.
             </span>
@@ -195,7 +211,7 @@ export function ImageSection({ envId, resource: r }: { envId: string; resource: 
         </label>
       </Reveal>
       <div className="flex items-center gap-2">
-        <Button size="sm" variant="primary" icon={ArrowRightLeft} disabled={!changed || !valid} onClick={() => stage(image.trim(), risk)}>
+        <Button size="sm" variant={upgradeFirst ? "secondary" : "primary"} icon={ArrowRightLeft} disabled={!changed || !valid} onClick={() => stage(image.trim(), risk)}>
           Stage switch
         </Button>
         <AnimatePresence initial={false}>

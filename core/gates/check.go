@@ -2,6 +2,7 @@ package gates
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -63,7 +64,8 @@ func (g *Gates) MayStart(ctx context.Context, envID, trigger string) error {
 // Check is the deploy gate (deploy.GateFunc): approvals, then windows, then
 // dependencies. Every reason that holds is shown, so people see the whole
 // picture at once ("waits for approval; the freeze … holds deploys until …").
-// A break-glass override skips approvals and windows, never dependencies.
+// A break-glass override skips approvals and windows, never dependencies; one
+// that Let wrote skips those too.
 func (g *Gates) Check(ctx context.Context, d *domain.Deployment, snap *deploy.Snapshot) (deploy.GateVerdict, error) {
 	e, err := g.o.Store.GetEnvironment(ctx, d.EnvironmentID)
 	if err != nil {
@@ -80,9 +82,13 @@ func (g *Gates) Check(ctx context.Context, d *domain.Deployment, snap *deploy.Sn
 	trigger := triggerOf(snap)
 	var reasons []string
 	var until time.Time
-	if pol.Approval.Needs(trigger) || len(pol.Windows) > 0 {
-		if _, err := g.o.Store.GetRecord(ctx, KindOverride, d.ID); err == nil {
+	depends := snap.Resource != nil && len(snap.Resource.DependsOn) > 0
+	if pol.Approval.Needs(trigger) || len(pol.Windows) > 0 || depends {
+		if rec, err := g.o.Store.GetRecord(ctx, KindOverride, d.ID); err == nil {
 			pol.Approval, pol.Windows = nil, nil // break glass: audited when it was given
+			var o Override
+			_ = json.Unmarshal(rec.Data, &o)
+			depends = depends && !o.Dependencies
 		} else if !errors.Is(err, store.ErrNotFound) {
 			return deploy.GateVerdict{}, err
 		}
@@ -117,7 +123,7 @@ func (g *Gates) Check(ctx context.Context, d *domain.Deployment, snap *deploy.Sn
 	if ws := Evaluate(pol.Windows, trigger, time.Now()); ws.Blocked {
 		reasons, until = append(reasons, ws.Reason), ws.Until
 	}
-	if snap.Resource != nil && len(snap.Resource.DependsOn) > 0 {
+	if depends {
 		wait, fail, err := g.dependencies(ctx, d, snap, e, proj)
 		if err != nil {
 			return deploy.GateVerdict{}, err

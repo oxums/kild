@@ -146,7 +146,7 @@ type RestoreStep struct {
 // Restore is a staged restore (Purpose "restore") or a restore test ("test").
 type Restore struct {
 	ID                  string        `json:"id"`
-	Purpose             string        `json:"purpose" enum:"restore,test"`
+	Purpose             string        `json:"purpose" enum:"restore,test,upgrade" doc:"upgrade: a rehearsal or a run of POST /v1/databases/{id}/upgrade."`
 	BackupID            string        `json:"backupId"`
 	SourceEnvironmentID string        `json:"sourceEnvironmentId"`
 	SourceResourceID    string        `json:"sourceResourceId"`

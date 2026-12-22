@@ -150,8 +150,9 @@ func shimFile(p string) string {
 }
 
 // copyMode makes the files readable for whoever the function runs as,
-// whatever the umask was where they were unpacked.
-const copyMode = "COPY --chmod=a=rX,u+w "
+// whatever the umask was where they were unpacked. A number, not a=rX: older
+// versions of BuildKit leave folders without x then, and nothing in them opens.
+const copyMode = "COPY --chmod=755 "
 
 func (b *build) files() { b.line("%sfiles/ /app/", copyMode) }
 

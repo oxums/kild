@@ -121,12 +121,21 @@ const server = http.createServer(async (inc, out) => {
   }
 });
 
+const sockets = new Set();
+server.on("connection", (s) => {
+  sockets.add(s);
+  s.once("close", () => sockets.delete(s));
+});
+
 const port = Number(process.env.PORT ?? 8080);
 server.listen(port, "0.0.0.0", () => console.log(`kild: ${entry} listening on :${port}`));
 for (const sig of ["SIGTERM", "SIGINT"]) {
   process.on(sig, () => {
     server.close(() => process.exit(0));
-    setInterval(() => server.closeIdleConnections?.(), 100).unref(); // connections whose last call just ended
+    setInterval(() => {
+      server.closeIdleConnections?.(); // connections whose last call just ended
+      for (const s of sockets) if (!s.bytesRead) s.destroy(); // Node calls one that never sent anything busy
+    }, 100).unref();
     setTimeout(() => process.exit(0), 10_000).unref();
   });
 }

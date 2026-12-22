@@ -677,6 +677,9 @@ func TestPresetStarter(t *testing.T) {
 			if preset == "rust" && !docker {
 				t.Skip("compiled in Docker only: it is the slowest")
 			}
+			if preset == "go" && !docker && runtime.Version() < "go1.27" {
+				t.Skip("the starter's go.mod asks for the version in the image, and " + runtime.Version() + " is older")
+			}
 			in := function(t, preset, "starter", func() []*functionv1.File { _, files := Starter("", preset); return files })
 			call{method: "GET", path: "/?name=Ada%20L"}.expect(200, "Hello, Ada L!").check(t, in)
 			trigger("schedule", `{"cron":"0 * * * *","scheduledTime":1}`).expect(204).logged("0 * * * *").check(t, in)

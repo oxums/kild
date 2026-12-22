@@ -466,6 +466,43 @@ func TestCodingHoldRace(t *testing.T) {
 	}
 }
 
+// The two orders of the race above in which nobody used to delete the sandbox.
+func TestCancelWhileReleasing(t *testing.T) {
+	for name, release := range map[string]func(b *bench, task *CodingTask){
+		"before the release has read the task": func(b *bench, task *CodingTask) {
+			b.mu.Lock()
+			b.running[task.ID] = func() {}
+			b.mu.Unlock()
+		},
+		"while the release waits for a free slot": func(b *bench, task *CodingTask) {
+			for range cap(b.slots) {
+				b.slots <- struct{}{}
+			}
+			if _, err := b.Release(b.ctx, b.env, task.ID, task.Hold.Digest); err != nil {
+				b.t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t, write(".github/workflows/ci.yml", "on: push\n"), aifake.Turn{Text: "Done."})
+			b.set("coding.sandbox.after", "delete")
+			task := b.start(Origin{})
+			release(b, task)
+			if _, err := b.Cancel(b.ctx, task.ID); err != nil {
+				t.Fatal(err)
+			}
+			if name[0] == 'b' {
+				b.mu.Lock()
+				delete(b.running, task.ID)
+				b.mu.Unlock()
+			}
+			if got := b.settled(task.ID); got.State != StateCancelled || got.SandboxID != "" || got.Hold != nil {
+				t.Errorf("%s, sandbox %q, hold %v", got.State, got.SandboxID, got.Hold)
+			}
+		})
+	}
+}
+
 func TestProtectedPaths(t *testing.T) {
 	for _, c := range []struct {
 		pattern, path string

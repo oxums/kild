@@ -384,8 +384,7 @@ func (s *Service) Release(ctx context.Context, env Env, id, seen string) (*Codin
 			s.mu.Unlock()
 		}
 	}()
-	s.flip.Lock()
-	defer s.flip.Unlock()
+	defer s.flip(id)()
 	r, err := s.load(ctx, id)
 	if err != nil {
 		return nil, err
@@ -402,11 +401,15 @@ func (s *Service) Release(ctx context.Context, env Env, id, seen string) (*Codin
 	}
 	spawned = true
 	s.spawn(id, env, 0, func(ctx context.Context) {
-		r, err := s.load(ctx, id)
-		if err != nil || r.Hold == nil {
+		r, err := s.load(context.WithoutCancel(ctx), id) // cancelled already: its sandbox still has to go
+		if err != nil {
 			return
 		}
-		s.finish(ctx, env, r, s.release(ctx, env, r))
+		err = context.Canceled
+		if r.Hold != nil {
+			err = s.release(ctx, env, r)
+		}
+		s.finish(ctx, env, r, err)
 	})
 	return &r.CodingTask, nil
 }

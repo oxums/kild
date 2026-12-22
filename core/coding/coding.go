@@ -192,8 +192,8 @@ type Service struct {
 	base    context.Context
 	stop    context.CancelFunc
 	wg      sync.WaitGroup
-	flip    sync.Mutex // Cancel and Release each read a held task and save it: one after the other
-	live    sync.Map   // task id → func() []ai.LoopEvent: the transcript while its agent works
+	flips   sync.Map // task id to *sync.Mutex, see flip
+	live    sync.Map // task id → func() []ai.LoopEvent: the transcript while its agent works
 }
 
 func New(s *Service) *Service {
@@ -482,6 +482,11 @@ func (s *Service) spawn(id string, env Env, limit time.Duration, fn func(ctx con
 		case s.slots <- struct{}{}:
 			defer func() { <-s.slots }()
 		case <-ctx.Done():
+			if s.base.Err() == nil { // cancelled while it waited; when the server stops, the next start says so
+				if r, err := s.load(context.WithoutCancel(ctx), id); err == nil {
+					s.finish(ctx, env, r, ctx.Err())
+				}
+			}
 			return
 		}
 		ctx, tc := context.WithTimeout(ctx, limit)
@@ -506,6 +511,15 @@ func (s *Service) AtWork(id string) bool {
 	return s.running[id] != nil
 }
 
+// flip is held by whoever ends a task or lets it go on (Cancel, Release, finish): each reads it and saves it, one after the other.
+// shortcut: a mutex stays per task until a restart, drop them in Delete if that ever shows.
+func (s *Service) flip(id string) (unlock func()) {
+	m, _ := s.flips.LoadOrStore(id, &sync.Mutex{})
+	mu := m.(*sync.Mutex) //nolint:errcheck // nothing else is stored
+	mu.Lock()
+	return mu.Unlock
+}
+
 // Cancel stops a task; its sandbox stays as coding.sandbox.after says.
 func (s *Service) Cancel(ctx context.Context, id string) (*CodingTask, error) {
 	s.mu.Lock()
@@ -514,16 +528,16 @@ func (s *Service) Cancel(ctx context.Context, id string) (*CodingTask, error) {
 	if cancel != nil {
 		cancel()
 	}
-	s.flip.Lock()
-	defer s.flip.Unlock()
+	defer s.flip(id)()
 	r, err := s.load(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if !Terminal(r.State) {
 		now := time.Now().UTC()
+		waits := r.State == StateHeld // nobody works on it, also when a Release is about to ask for it
 		r.State, r.Message, r.FinishedAt, r.Hold = StateCancelled, "Cancelled.", &now, nil
-		if cancel == nil { // while it works, its own end does this (finish)
+		if cancel == nil || waits { // while it works, its own end does this (finish)
 			s.after(ctx, r)
 		}
 		if err := s.save(ctx, r); err != nil {
@@ -612,6 +626,7 @@ func (s *Service) step(ctx context.Context, r *record, state, msg string) {
 }
 
 func (s *Service) finish(ctx context.Context, env Env, r *record, err error) {
+	defer s.flip(r.ID)()
 	sctx := context.WithoutCancel(ctx)
 	now := time.Now().UTC()
 	if cur, lerr := s.load(sctx, r.ID); lerr == nil && cur.State == StateCancelled { // cancelled meanwhile: keep that

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -102,8 +103,9 @@ func (s *splice) run(ctx context.Context) *stop {
 	defer drop()
 
 	ends := make(chan error, 3) // one per direction, and the client reader's last word
-	go func() { ends <- s.fromService(wctx) }()
-	go func() { ends <- s.fromClient(wctx, func() { ends <- nil }) }()
+	var copies sync.WaitGroup
+	copies.Go(func() { ends <- s.fromService(wctx) })
+	copies.Go(func() { ends <- s.fromClient(wctx, func() { ends <- nil }) })
 	go s.watch(ctx, cancel)
 
 	var out *stop
@@ -131,6 +133,8 @@ func (s *splice) run(ctx context.Context) *stop {
 	}
 	_ = s.up.Close()
 	_ = s.ws.Close(out.code, closeReason(out.reason))
+	drop()
+	copies.Wait() // what they carried last is counted
 	return out
 }
 

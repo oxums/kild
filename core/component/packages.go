@@ -69,6 +69,7 @@ type PackageRef struct {
 	KeyID     string `json:"keyId,omitempty" doc:"minisign key id of the signature."`
 	Publisher string `json:"publisher,omitempty"`
 	Version   string `json:"version"`
+	Index     string `json:"index,omitempty" doc:"The component index it was installed from (D362); empty: added by hand."`
 }
 
 // PackageStatus is one file of the drop-in folder.
@@ -84,6 +85,7 @@ type PackageStatus struct {
 	Platform    string            `json:"platform" doc:"This host's os/arch."`
 	Platforms   []string          `json:"platforms,omitempty" doc:"Builds the package carries."`
 	Contracts   map[string]string `json:"contracts,omitempty"`
+	Permissions []Permission      `json:"permissions,omitempty" nullable:"false" doc:"What it says it does outside its own folder. Declared by the publisher, not enforced."`
 	Tier        Tier              `json:"tier,omitempty"`
 	Size        int64             `json:"size"`
 	Instances   int               `json:"instances" doc:"Instances of this component."`
@@ -92,6 +94,7 @@ type PackageStatus struct {
 
 type packageSet struct {
 	scan    sync.Mutex // one scan at a time
+	uploads sync.Once  // clears what an earlier run left half-uploaded
 	mu      sync.Mutex
 	byFile  map[string]*PackageStatus
 	watched bool
@@ -289,7 +292,8 @@ func (h *Host) loadPackage(ctx context.Context, path, sum string, size int64) *P
 	}
 	defer func() { _ = f.Close() }()
 	root := filepath.Join(h.stateBase(), "packages")
-	v, err := unpackPackage(f, root, PackageLimits{MaxBytes: int64(setPkgMaxBytes.Get(h.cfg, config.Instance)), MaxFiles: setPkgMaxFiles.Get(h.cfg, config.Instance)})
+	read := sha256.New()
+	v, err := unpackPackage(io.TeeReader(f, read), root, h.packageLimits())
 	if err != nil {
 		return reject("%v", err)
 	}
@@ -299,7 +303,11 @@ func (h *Host) loadPackage(ctx context.Context, path, sum string, size int64) *P
 			_ = os.RemoveAll(v.dir)
 		}
 	}()
+	if hex.EncodeToString(read.Sum(nil)) != sum {
+		return reject("the file changed while it was being read. Rescan once it is copied completely")
+	}
 	m := v.manifest
+	st.Permissions = m.Permissions
 	st.ID, st.Kind, st.Version, st.Publisher, st.Stability, st.Description, st.Mode, st.Contracts =
 		m.ID, m.Kind, m.Version, m.Publisher, m.Stability, m.Description, m.Run.Mode, m.Contracts
 	for p := range m.Run.Binaries {
@@ -316,8 +324,12 @@ func (h *Host) loadPackage(ctx context.Context, path, sum string, size int64) *P
 			return reject("component.packages.trusted_keys: %v. Fix the setting in Settings", err)
 		}
 		k, _, err := VerifyMinisign(official, v.sums, v.sig)
+		pin, pk, ok := h.pinned(ctx, st, v)
 		if err == nil {
-			st.Signer, st.KeyID = "official", k.KeyID()
+			st.Signer, st.KeyID, st.Index = "official", k.KeyID(), pin.Index
+		} else if ok { // installed from an index: these bytes, by that publisher (D362)
+			st.Signer, st.KeyID, st.Index, err = "index", pk.KeyID(), pin.Index, nil
+			st.Publisher = orDefault(pin.Publisher, st.Publisher)
 		} else if errors.Is(err, errUnknownSigner) {
 			k, _, err = VerifyMinisign(trusted, v.sums, v.sig)
 			if err == nil {
@@ -330,6 +342,11 @@ func (h *Host) loadPackage(ctx context.Context, path, sum string, size int64) *P
 		case err == nil, errors.Is(err, errUnknownSigner):
 		default:
 			return reject("its signature is invalid (%v): the package was changed after it was signed, or the signature is damaged. Get a fresh copy from the publisher", err)
+		}
+	}
+	if v.sig == nil {
+		if pin, _, ok := h.pinned(ctx, st, v); ok {
+			st.Index = pin.Index
 		}
 	}
 	if st.Signer == "" && !setPkgUnsigned.Get(h.cfg, config.Instance) {
@@ -351,8 +368,10 @@ func (h *Host) loadPackage(ctx context.Context, path, sum string, size int64) *P
 	}
 
 	final := filepath.Join(root, safeName(m.ID), safeName(m.Version)+"-"+sum[:12])
-	if _, err := os.Stat(final); err == nil {
+	if intact(final, v.sums) {
 		_ = os.RemoveAll(v.dir) // the same bytes were unpacked before (a rescan, a restart)
+	} else if err := os.RemoveAll(final); err != nil {
+		return reject("%s was changed since it was unpacked and cannot be replaced (%v). Stop its instances, delete that folder and rescan", final, err)
 	} else if err := os.MkdirAll(filepath.Dir(final), 0o750); err != nil {
 		return reject("%v", err)
 	} else if err := os.Rename(v.dir, final); err != nil {
@@ -484,6 +503,12 @@ func (h *Host) kickDegraded(ctx context.Context, id string) {
 
 // cleanTmp removes unpack folders a crash or power loss left half-written.
 func (h *Host) cleanTmp() {
+	h.pkgs.uploads.Do(func() { // only before the first scan: later one may be arriving
+		left, _ := filepath.Glob(filepath.Join(h.PackagesDir(), ".upload-*"))
+		for _, f := range left {
+			_ = os.Remove(f)
+		}
+	})
 	root := filepath.Join(h.stateBase(), "packages")
 	ents, _ := os.ReadDir(root)
 	for _, e := range ents {

@@ -1,0 +1,40 @@
+# Checks every change to the index: the files, look-alike names, what was
+# published before, and the packages themselves (downloaded, never run).
+# It holds no key and signs nothing: the owner does that on their own machine.
+name: check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Kild itself does the checking. Put a release tag here once there is one you want to stay on,
+      # so the check never changes under you. ("go install" does not work: Kild's go.mod has a replace.)
+      - uses: actions/checkout@v4
+        with:
+          repository: lu2000luk/kild
+          ref: master
+          path: .kild
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: .kild/go.mod
+          cache-dependency-path: .kild/go.sum
+      - run: cd .kild && go build -o "$RUNNER_TEMP/kild" ./cmd/kild
+      # The published index comes from the main branch, never from the pull request: that one could have changed it.
+      - run: |
+          git fetch --depth=1 origin main
+          if git show FETCH_HEAD:dist/index.json > "$RUNNER_TEMP/previous.json" 2>/dev/null; then
+            "$RUNNER_TEMP/kild" components index check . --packages --previous "$RUNNER_TEMP/previous.json"
+          else
+            "$RUNNER_TEMP/kild" components index check . --packages
+          fi

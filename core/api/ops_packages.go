@@ -5,6 +5,7 @@ package api
 // upload (the API way of dropping a file in) and removal. Admins only.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -96,11 +97,27 @@ func (s *Server) registerPackages() {
 				return nil, confirmRequired("Removing the package "+in.File, "?confirm=true")
 			}
 			st, err := s.host.Package(in.File)
-			if err != nil {
+			if err != nil && !errors.Is(err, component.ErrNotFound) {
 				return nil, s.fail(err)
 			}
-			if err := s.host.RemovePackage(ctx, in.File); err != nil {
-				return nil, s.packageFail(err)
+			release, e := s.compIndex.HoldFile(ctx, in.File, st.ID) // no installation from the index meanwhile
+			if e != nil {
+				return nil, s.fail(e)
+			}
+			defer release()
+			if err != nil { // deleted by hand: what is left of it is the index's record (D362)
+				id, e := s.compIndex.Forget(ctx, in.File)
+				if e != nil || id == "" {
+					return nil, s.fail(cmp.Or(e, err))
+				}
+				st = component.PackageStatus{ID: id, PackageRef: component.PackageRef{File: in.File}}
+			} else {
+				if err := s.host.RemovePackage(ctx, in.File); err != nil {
+					return nil, s.packageFail(err)
+				}
+				if _, err := s.compIndex.Forget(ctx, st.File); err != nil {
+					return nil, s.fail(err)
+				}
 			}
 			_ = audit.RecordWith(ctx, s.cfg, s.st, audit.Entry{Action: "component.package.removed", TargetKind: "component_package", TargetID: st.File,
 				TargetName: st.ID, Before: map[string]any{"id": st.ID, "version": st.Version, "sha256": st.SHA256}})
@@ -136,6 +153,13 @@ func (s *Server) uploadPackage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	file := r.PathValue("file")
+	have, _ := s.host.Package(file)
+	release, err := s.compIndex.HoldFile(ctx, file, have.ID) // no installation from the index meanwhile
+	if err != nil {
+		writeProblem(w, http.StatusConflict, "already_running", "Being installed right now", err.Error())
+		return
+	}
+	defer release()
 	st, err := s.host.AddPackage(ctx, file, r.Body, r.URL.Query().Get("replace") == "true")
 	if err != nil {
 		var se huma.StatusError

@@ -245,6 +245,9 @@ func runPack(dir, out string, sumsOnly bool) error {
 	if err != nil {
 		return err
 	}
+	if err := component.CheckPermissions(m.Permissions); err != nil {
+		return &cliError{What: "The manifest's permissions cannot be used", Why: err.Error(), Fix: "Correct them in " + filepath.Join(dir, component.ManifestFile) + ". An index refuses the package otherwise.", Code: "bad_permissions"}
+	}
 	sums := component.Sums(files)
 	if sumsOnly {
 		if err := os.WriteFile(filepath.Join(dir, component.SumsFile), sums, 0o644); err != nil {

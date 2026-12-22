@@ -50,6 +50,8 @@ type Options struct {
 	// Desired returns the core's desired state for an instance, passed to
 	// Reconcile after every start. nil: Reconcile gets an empty document.
 	Desired func(ctx context.Context, instanceID string) (json.RawMessage, error)
+	// Pins returns the packages of a component that were installed from an index (D362). nil: none.
+	Pins func(ctx context.Context, componentID string) []PackagePin
 }
 
 // Host runs and supervises component instances. Safe for concurrent use.

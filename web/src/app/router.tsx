@@ -198,6 +198,14 @@ const componentsRoute = createRoute({
   component: lazyRouteComponent(() => import("@/screens/Components"), "ComponentsScreen"),
 });
 
+/** Install components others publish (web/src/components/index, D362). id, index: the open one; the rest: the list's search and filters. */
+export const componentIndexRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/components/browse",
+  validateSearch: (s: Record<string, unknown>): { q?: string; view?: "installed" | "updates"; kind?: string; trust?: string; id?: string; index?: string } => ({ q: str(s.q), view: s.view === "installed" || s.view === "updates" ? s.view : undefined, kind: str(s.kind), trust: str(s.trust), id: str(s.id), index: str(s.index) }),
+  component: lazyRouteComponent(() => import("@/components/index/BrowsePage"), "BrowsePage"),
+});
+
 export const componentRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/components/$id",
@@ -482,7 +490,7 @@ const routeTree = rootRoute.addChildren([
   sshAuthorizeRoute,
   chatLinkRoute,
   bareRoute.addChildren([sandboxTerminalRoute]),
-  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, devboxesRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute, capacityRoute, templatesRoute.addChildren([templateRoute]), flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, automationsRoute, cacheSettingsRoute, updatesSettingsRoute, nodesRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute, capturesRoute]),
+  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, devboxesRoute, settingsRoute, componentsRoute, componentIndexRoute, componentRoute, doctorRoute, capacityRoute, templatesRoute.addChildren([templateRoute]), flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, automationsRoute, cacheSettingsRoute, updatesSettingsRoute, nodesRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute, capturesRoute]),
 ]);
 
 export const router = createRouter({

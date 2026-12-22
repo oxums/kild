@@ -51,7 +51,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Changes](/reference/api/changes/) | 5 |
 | [Chat](/reference/api/chat/) | 9 |
 | [Coding](/reference/api/coding/) | 8 |
-| [Components](/reference/api/components/) | 21 |
+| [Components](/reference/api/components/) | 27 |
 | [Connection strings](/reference/api/connection-strings/) | 6 |
 | [Cron](/reference/api/cron/) | 3 |
 | [Cron monitoring](/reference/api/cron-monitoring/) | 3 |
@@ -119,4 +119,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 7 |
 
-794 operations in all.
+800 operations in all.

@@ -2,7 +2,7 @@
 
 How the rest of Phase 4 ([15-roadmap.md](15-roadmap.md) "Phase 4: Isolation and scale") is split between parallel agents working in one tree. Read `CLAUDE.md` first; its rules apply to everything. Three plans run beside this one and are not repeated here: `f/wasm` W0 and W1 (being built), KV and queue connection strings ([32-kv-queue-compat-plan.md](32-kv-queue-compat-plan.md)) and kild-tcp-over-http ([31-tcp-over-http-plan.md](31-tcp-over-http-plan.md)). P4b is out of scope.
 
-This file is the plan, written on 2026-12-21 from a code audit and two research passes (design and backend engineering). Built so far: `nodes` (D350, its CI jobs are green), `pitr` (D351), `iacts` (D352), `mesh` (D353), `automations` (D354, not run with a real model yet), `wasm2` (D355) and `presets` (D361), all on 2026-12-22; the CI job of `presets` has not been green yet. Decisions are D350 to D370, all Proposed until the owner answers the questions below and the builder of each package confirms them against the code and writes them in [01-decisions.md](01-decisions.md).
+This file is the plan, written on 2026-12-21 from a code audit and two research passes (design and backend engineering). Built so far: `nodes` (D350, its CI jobs are green), `pitr` (D351), `iacts` (D352), `mesh` (D353), `automations` (D354, not run with a real model yet), `wasm2` (D355), `index` (D362; Kild's own index does not exist yet) and `presets` (D361), all on 2026-12-22; the CI job of `presets` has not been green yet. Decisions are D350 to D370, all Proposed until the owner answers the questions below and the builder of each package confirms them against the code and writes them in [01-decisions.md](01-decisions.md).
 
 **Wave 1 is `nodes`, `pitr` and `iacts`.** None of the three waits for an owner answer, they share almost no files, and most of their behaviour can be proven without a second machine. Their briefs are complete enough to hand over as they are.
 
@@ -780,6 +780,8 @@ export default defineProject({ project: "shop", environments: ["production", "st
 ### Wave 5
 
 #### `index`: find and install components (D362)
+
+**Status: built 2026-12-22.** Kild's own index does not exist yet: its repository and its two keys are the owner's to make (Q9), and until then the page says so. It differs from the plan below in these points: pictures never come from an index, only icon names; a list is valid for 30 days by default, not 7, because the owner signs it by hand; the id in the paths is `{kind}/{name}`, since an id holds a slash. The threat model with the test that pins each row is in [04-component-system.md](04-component-system.md).
 
 **Scope.** The index and everything around it: browse, install with a permission sheet, update, pin, revoke, use offline. Signing, trust tiers and packages exist (D99) and are not touched.
 

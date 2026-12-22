@@ -14,8 +14,10 @@ export type PackageState = "loaded" | "rejected" | "missing";
 export interface PackageRef {
   file: string;
   sha256: string;
-  /** "official", "trusted", or empty for unsigned. */
+  /** "official", "trusted", "index" (the key its index lists), or empty for unsigned. */
   signer?: string;
+  /** The component index it was installed from (D362); absent: added by hand. */
+  index?: string;
   keyId?: string;
   publisher?: string;
   version: string;

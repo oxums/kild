@@ -42,7 +42,16 @@ kild components [flags]
 | Command | What it does |
 |---|---|
 | [`kild components add-missing`](/reference/cli/kild-components-add-missing/) | Create every component that works with its default settings and doesn't exist yet (safe to rerun) |
+| [`kild components browse`](/reference/cli/kild-components-browse/) | Find components others publish, in the component index |
+| [`kild components cancel`](/reference/cli/kild-components-cancel/) | Cancel a download from the index |
+| [`kild components index`](/reference/cli/kild-components-index/) | Keep a component index of your own |
+| [`kild components install`](/reference/cli/kild-components-install/) | Install a component from the index, after showing what it asks for |
 | [`kild components new`](/reference/cli/kild-components-new/) | Start a component of your own in Rust or Python |
 | [`kild components pack`](/reference/cli/kild-components-pack/) | Pack a folder (manifest.yaml and the binaries it names) into a .kpkg |
 | [`kild components packages`](/reference/cli/kild-components-packages/) | Drop-in component packages: list, rescan, add, remove |
+| [`kild components pin`](/reference/cli/kild-components-pin/) | Keep a component on its version: no automatic updates |
+| [`kild components refresh`](/reference/cli/kild-components-refresh/) | Read the component indexes again now |
+| [`kild components uninstall`](/reference/cli/kild-components-uninstall/) | Remove a component that was installed from the index |
+| [`kild components unpin`](/reference/cli/kild-components-unpin/) | Let automatic updates move a component again |
+| [`kild components update`](/reference/cli/kild-components-update/) | Update components from the index: the named ones, or all that ask for nothing new |
 

@@ -104,6 +104,255 @@ A health check slower than this counts as a failure.
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_HEALTH_TIMEOUT` |
 
+## component.index
+
+### `component.index.auto_update`
+
+**Update components automatically**
+
+Install new versions from the index on their own. Never one that asks for more permissions, that comes with a replaced signing key that was only reviewed, or that failed before; never a pinned component.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `false` |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_INDEX_AUTO_UPDATE` |
+
+### `component.index.auto_update_delay`
+
+**Wait before an automatic update** · _advanced_
+
+How old a version must be, so a bad one is noticed and withdrawn first. A fix for a revoked version does not wait.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `43200000` |
+| Unit | ms |
+| Range | 0 – 5.184e+09 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_INDEX_AUTO_UPDATE_DELAY` |
+
+### `component.index.clock_skew`
+
+**Clock difference allowed** · _advanced_
+
+An index made further in the future than this is refused.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `600000` |
+| Unit | ms |
+| Range | 0 – 8.64e+07 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_INDEX_CLOCK_SKEW` |
+
+### `component.index.download_timeout`
+
+**Download timeout** · _advanced_
+
+How long downloading a package from one address may take. After that the next address is tried.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1800000` |
+| Unit | ms |
+| Range | 10000 – 8.64e+07 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_INDEX_DOWNLOAD_TIMEOUT` |
+
+### `component.index.expiry_grace`
+
+**Grace after an index expires** · _advanced_
+
+How long an expired list is used without a warning. After that Kild says it may be frozen, stops automatic updates from it, and asks before it installs from it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `604800000` |
+| Unit | ms |
+| Range | 0 – 3.1536e+10 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_INDEX_EXPIRY_GRACE` |
+
+### `component.index.max_bytes`
+
+**Largest index** · _advanced_
+
+An index file larger than this is not read further.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `8388608` |
+| Unit | bytes |
+| Range | 1024 – 2.68435456e+08 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_INDEX_MAX_BYTES` |
+
+### `component.index.max_redirects`
+
+**Redirects followed** · _advanced_
+
+How many redirects a download may take. Each must be https and lead to a public address.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `5` |
+| Range | 0 – 20 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_INDEX_MAX_REDIRECTS` |
+
+### `component.index.mirror`
+
+**Package mirror**
+
+An https address or a folder that is asked first for packages, by checksum: &lt;mirror>/&lt;sha256>.kpkg. A mirror cannot change a package: its checksum and signature are checked anyway.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_INDEX_MIRROR` |
+
+### `component.index.progress_interval`
+
+**Download progress interval** · _advanced_
+
+How often the progress of a download is sent to open dashboards.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `250` |
+| Unit | ms |
+| Range | 50 – 10000 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_INDEX_PROGRESS_INTERVAL` |
+
+### `component.index.refresh`
+
+**Check for new components**
+
+How often the indexes are read again. Never: only when you press Check now.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `86400000` |
+| Unit | ms |
+| Range | 0 – 2.592e+09 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_INDEX_REFRESH` |
+
+### `component.index.retry`
+
+**Try a failed check again after** · _advanced_
+
+How long to wait after an index could not be read.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1800000` |
+| Unit | ms |
+| Range | 60000 – 8.64e+07 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_INDEX_RETRY` |
+
+### `component.index.revoked_action`
+
+**When an installed version is revoked**
+
+warn: a red banner and a notification; it keeps running, because stopping a router takes your sites down. stop: its instances are stopped as well.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"warn"` |
+| Options | `warn`, `stop` |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_INDEX_REVOKED_ACTION` |
+
+### `component.index.settle`
+
+**Time an updated component must stay up** · _advanced_
+
+An update counts as done once the instances have served for this long without a crash.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 0 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_INDEX_SETTLE` |
+
+### `component.index.stall_timeout`
+
+**Stalled download** · _advanced_
+
+A download that receives nothing for this long is given up.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `30000` |
+| Unit | ms |
+| Range | 1000 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_INDEX_STALL_TIMEOUT` |
+
+### `component.index.start_timeout`
+
+**Time an updated component gets to start** · _advanced_
+
+If its instances do not serve again within this time, Kild goes back to the version before.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 3.6e+06 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_INDEX_START_TIMEOUT` |
+
+### `component.index.timeout`
+
+**Index timeout** · _advanced_
+
+How long reading an index may take.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `30000` |
+| Unit | ms |
+| Range | 1000 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_INDEX_TIMEOUT` |
+
+### `component.index.urls`
+
+**Component indexes**
+
+Where components can be installed from, separated by commas or new lines. Each is official, or the https address of an index.json (or a folder on this server) followed by its public key: https://example.com/index.json RWQ… Only add an index whose owner you trust: what it lists runs on this server.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"official"` |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_INDEX_URLS` |
+
 ## component.logs
 
 ### `component.logs.buffer`

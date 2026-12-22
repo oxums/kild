@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -60,13 +61,15 @@ type PackageManifest struct {
 		// (D366): Kild finds an interpreter on the host and starts the file with it.
 		Python string `yaml:"python,omitempty" json:"python,omitempty"`
 	} `yaml:"run" json:"run"`
+	// Permissions is what it does outside its own folder, shown before an install (D362).
+	Permissions []Permission `yaml:"permissions,omitempty" json:"permissions,omitempty"`
 }
 
 // Platform is this host's "os/arch".
 func Platform() string { return runtime.GOOS + "/" + runtime.GOARCH }
 
 // validate checks the manifest against this host. Every error says what to change.
-func (m *PackageManifest) validate() error {
+func (m *PackageManifest) validate(forHost bool) error {
 	switch {
 	case m.Format != PackageFormat:
 		return fmt.Errorf("manifest format %d is not supported (this Kild reads format %d): repack it with a matching `kild components pack`", m.Format, PackageFormat)
@@ -106,7 +109,7 @@ func (m *PackageManifest) validate() error {
 			return fmt.Errorf("needs %s contract %s: %w", name, c, err)
 		}
 	}
-	if _, ok := m.Run.Binaries[Platform()]; !ok {
+	if _, ok := m.Run.Binaries[Platform()]; !ok && forHost {
 		have := make([]string, 0, len(m.Run.Binaries))
 		for p := range m.Run.Binaries {
 			have = append(have, p)
@@ -224,7 +227,12 @@ type verified struct {
 // unpackPackage streams the tar r into a new directory under parent, hashing
 // every file, then checks SHA256SUMS covers exactly the files present with
 // matching hashes and parses the manifest. On error nothing is left behind.
-func unpackPackage(r io.Reader, parent string, lim PackageLimits) (_ *verified, err error) {
+func unpackPackage(r io.Reader, parent string, lim PackageLimits) (*verified, error) {
+	return unpack(r, parent, lim, true)
+}
+
+// unpack is unpackPackage; forHost false also takes a package without a build for this machine (the index's own check).
+func unpack(r io.Reader, parent string, lim PackageLimits, forHost bool) (_ *verified, err error) {
 	br := bufio.NewReader(r)
 	if magic, _ := br.Peek(2); len(magic) == 2 && magic[0] == 0x1f && magic[1] == 0x8b {
 		gz, err := gzip.NewReader(br)
@@ -248,8 +256,9 @@ func unpackPackage(r io.Reader, parent string, lim PackageLimits) (_ *verified, 
 			_ = os.RemoveAll(dir)
 		}
 	}()
-	hashes := map[string]string{}
+	hashes, folded := map[string]string{}, map[string]string{}
 	var total int64
+	entries := 0
 	tr := tar.NewReader(r)
 	for {
 		hd, err := tr.Next()
@@ -259,9 +268,17 @@ func unpackPackage(r io.Reader, parent string, lim PackageLimits) (_ *verified, 
 		if err != nil {
 			return nil, fmt.Errorf("not a valid package (tar): %w", err)
 		}
+		if entries++; lim.MaxFiles > 0 && entries > lim.MaxFiles { // folders count too
+			return nil, fmt.Errorf("holds more than %d files (component.packages.max_files)", lim.MaxFiles)
+		}
 		name, err := safePath(hd.Name)
 		if err != nil {
 			return nil, err
+		}
+		for k := range hd.PAXRecords {
+			if strings.HasPrefix(k, "GNU.sparse.") {
+				return nil, fmt.Errorf("%s is a sparse file, which a package may not hold", name)
+			}
 		}
 		switch hd.Typeflag {
 		case tar.TypeDir:
@@ -273,12 +290,13 @@ func unpackPackage(r io.Reader, parent string, lim PackageLimits) (_ *verified, 
 		if _, dup := hashes[name]; dup {
 			return nil, fmt.Errorf("%s appears twice", name)
 		}
+		if other, dup := folded[strings.ToLower(name)]; dup { // one file on Windows and macOS
+			return nil, fmt.Errorf("%s and %s differ only in upper and lower case", other, name)
+		}
+		folded[strings.ToLower(name)] = name
 		total += hd.Size
 		if lim.MaxBytes > 0 && total > lim.MaxBytes {
 			return nil, fmt.Errorf("unpacks to more than %d bytes (component.packages.max_bytes)", lim.MaxBytes)
-		}
-		if lim.MaxFiles > 0 && len(hashes) >= lim.MaxFiles {
-			return nil, fmt.Errorf("holds more than %d files (component.packages.max_files)", lim.MaxFiles)
 		}
 		dst := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
@@ -294,6 +312,9 @@ func unpackPackage(r io.Reader, parent string, lim PackageLimits) (_ *verified, 
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 		hashes[name] = hex.EncodeToString(h.Sum(nil))
+	}
+	if err := onlyPadding(r); err != nil {
+		return nil, err
 	}
 	read := func(name string) ([]byte, error) {
 		if _, ok := hashes[name]; !ok {
@@ -339,7 +360,7 @@ func unpackPackage(r io.Reader, parent string, lim PackageLimits) (_ *verified, 
 	if v.manifest.Contracts == nil {
 		v.manifest.Contracts = map[string]string{}
 	}
-	if err := v.manifest.validate(); err != nil {
+	if err := v.manifest.validate(forHost); err != nil {
 		return nil, err
 	}
 	for plat, p := range v.manifest.Run.Binaries {
@@ -355,8 +376,25 @@ func unpackPackage(r io.Reader, parent string, lim PackageLimits) (_ *verified, 
 	return v, nil
 }
 
+// maxPadding is how much may follow the end of the archive: tar pads to a record of 10 KiB, or as told with -b.
+const maxPadding = 1 << 20
+
+// onlyPadding reads r to its end, which also checks gzip's own checksum, and
+// refuses anything but padding: a second archive in there would be seen by other tools and not by this one.
+func onlyPadding(r io.Reader) error {
+	rest, err := io.ReadAll(io.LimitReader(r, maxPadding+1))
+	if err != nil {
+		return fmt.Errorf("damaged after the end of the archive: %w", err)
+	}
+	if len(rest) > maxPadding || len(bytes.Trim(rest, "\x00")) > 0 {
+		return errors.New("has data after the end of the archive")
+	}
+	return nil
+}
+
 // safePath refuses absolute paths, "..", drive letters and backslashes, the
-// tar path tricks behind "zip slip" (CVE-2018-1002200 class).
+// tar path tricks behind "zip slip" (CVE-2018-1002200 class), and names that
+// are another file on Windows (devices, a trailing dot or space), on every system.
 func safePath(name string) (string, error) {
 	if name == "" || strings.Contains(name, "\\") || strings.Contains(name, ":") || strings.HasPrefix(name, "/") {
 		return "", fmt.Errorf("%q is not a safe path inside a package", name)
@@ -364,6 +402,11 @@ func safePath(name string) (string, error) {
 	clean := path.Clean(name)
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
 		return "", fmt.Errorf("%q leaves the package directory", name)
+	}
+	for _, elem := range strings.Split(clean, "/") {
+		if reservedName(elem) || strings.TrimRight(elem, ". ") != elem || strings.ContainsFunc(elem, unicode.IsControl) {
+			return "", fmt.Errorf("%q is not a name every system can store", name)
+		}
 	}
 	return clean, nil
 }
@@ -382,6 +425,9 @@ func parseSums(b []byte) (map[string]string, error) {
 		clean, err := safePath(name)
 		if err != nil {
 			return nil, fmt.Errorf("SHA256SUMS line %d: %w", i+1, err)
+		}
+		if _, dup := out[clean]; dup {
+			return nil, fmt.Errorf("SHA256SUMS lists %s twice", clean)
 		}
 		out[clean] = strings.ToLower(sum)
 	}

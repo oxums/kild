@@ -23,6 +23,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/api"
 	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/core/component/index"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/events"
 	"github.com/lu2000luk/kild/core/jobs"
@@ -88,7 +89,7 @@ func newHarness(t *testing.T, opts ...func(*api.Options)) *harness {
 	}
 	runner := jobs.New(st, cfg)
 	host := component.New(component.Options{Store: api.ComponentStore{St: st}, Config: cfg, StateDir: filepath.Join(dir, "components"),
-		Logger: slog.New(slog.DiscardHandler)})
+		Logger: slog.New(slog.DiscardHandler), Pins: index.Pins(api.IndexRecords{Store: st})})
 	host.RegisterBuiltins()
 	o := api.Options{Store: st, Config: cfg, Bus: bus, Jobs: runner, Host: host, Version: "test", Logger: slog.New(slog.DiscardHandler),
 		Keys: keys, DataDir: dir}

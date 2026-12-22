@@ -23,6 +23,7 @@ import (
 	"github.com/lu2000luk/kild/core/agent"
 	"github.com/lu2000luk/kild/core/api"
 	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/core/component/index"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/events"
@@ -152,7 +153,7 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 	go a.bus.Run(ctx)
 	a.runner = jobs.New(st, a.cfg)
 	a.host = component.New(component.Options{Store: api.ComponentStore{St: st}, Config: a.cfg, Logger: log,
-		StateDir: filepath.Join(sc.DataDir, "components")})
+		StateDir: filepath.Join(sc.DataDir, "components"), Pins: index.Pins(api.IndexRecords{Store: st})})
 	a.host.RegisterBuiltins()
 	a.host.LoadPackages(ctx) // drop-in .kpkg packages (D99): before Start, so their stored instances find them
 

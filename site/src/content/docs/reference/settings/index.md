@@ -30,7 +30,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`cluster`](/reference/settings/cluster/) | 32 |
 | [`coding`](/reference/settings/coding/) | 18 |
 | [`compat`](/reference/settings/compat/) | 7 |
-| [`component`](/reference/settings/component/) | 37 |
+| [`component`](/reference/settings/component/) | 54 |
 | [`conformance`](/reference/settings/conformance/) | 9 |
 | [`connect`](/reference/settings/connect/) | 14 |
 | [`cronmon`](/reference/settings/cronmon/) | 9 |
@@ -47,7 +47,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`envs`](/reference/settings/envs/) | 19 |
 | [`events`](/reference/settings/events/) | 6 |
 | [`files`](/reference/settings/files/) | 8 |
-| [`flags`](/reference/settings/flags/) | 18 |
+| [`flags`](/reference/settings/flags/) | 19 |
 | [`functions`](/reference/settings/functions/) | 51 |
 | [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |

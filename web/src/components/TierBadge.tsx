@@ -25,11 +25,12 @@ const look: Record<Tier, { icon: typeof BadgeCheck; cls: string }> = {
 
 function origin(pkg?: PackageRef | null): string {
   if (!pkg) return "Built into Kild.";
+  if (pkg.index) return `Installed from the index ${pkg.index}, ${pkg.signer ? `signed by ${pkg.publisher || "its publisher"} (key ${pkg.keyId})` : "unsigned"}.`;
   const who = pkg.signer === "official" ? "signed with Kild's release key" : pkg.signer === "trusted" ? `signed by ${pkg.publisher || "a trusted publisher"} (key ${pkg.keyId})` : "unsigned";
   return `From the drop-in package ${pkg.file}, ${who}.`;
 }
 
-export function TierBadge({ tier, pkg, compact, className }: { tier?: Tier | string; pkg?: PackageRef | null; compact?: boolean; className?: string }) {
+export function TierBadge({ tier, pkg, from, compact, className }: { tier?: Tier | string; pkg?: PackageRef | null; /** Where it comes from, when it is not installed. */ from?: string; compact?: boolean; className?: string }) {
   const info = tiers.find((t) => t.tier === tier);
   if (!info) return null;
   const { icon: Icon, cls } = look[info.tier];
@@ -39,7 +40,7 @@ export function TierBadge({ tier, pkg, compact, className }: { tier?: Tier | str
         <span className="flex max-w-72 flex-col gap-1">
           <span className="font-medium">{info.title} tier</span>
           <span>{info.promise}</span>
-          <span className="text-fg-subtle">{origin(pkg)}</span>
+          <span className="text-fg-subtle">{from ?? origin(pkg)}</span>
         </span>
       }
     >

@@ -13,6 +13,7 @@ import type { ResolvedSetting } from "@/settings/types";
 import { componentUsageOf, handOverDefault, mockRecoveryKey, newRecoveryCode } from "./security";
 import { buildCatalog } from "./catalog";
 import { mockReport, mockRequirementItems } from "@/components/requirements-mock";
+import { mockIndexCatalog } from "@/components/index/mock";
 import { applyShared, checkFiles, contentOf, mountsOf, setMounts, sharedOf, type MockMount } from "./files";
 import { platformVars, VOLUME_LIMIT, volumeSize, type MockServer } from "./server";
 import { checkMockBindings, mockBackends } from "./backends";
@@ -735,7 +736,8 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
       ]
         .filter((c) => !c.component.startsWith("ai/"))
         .concat(aiCatalogItems)
-        .concat(mockRequirementItems)),
+        .concat(mockRequirementItems)
+        .concat(mockIndexCatalog())),
     createComponent: (input) =>
       call(() => {
         const like = s().components.find((c) => c.component === input.component) ?? aiTemplate(input.component);

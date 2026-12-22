@@ -104,6 +104,7 @@ func (s *Server) register() {
 	s.registerNotes()           // canvas notes (ops_notes.go)
 	s.registerGroups()          // canvas groups (ops_groups.go, D152)
 	s.registerPackages()        // drop-in component packages (ops_packages.go, D99)
+	s.registerIndex()           // the component index (ops_index.go, D362)
 	s.registerFlags()           // platform feature flags (ops_flags.go, D100)
 	s.registerAI()              // model providers, assistant, coding tasks, MCP (ops_ai.go); after registerSandboxes
 	s.registerAutomations()     // automations: triggers that start coding tasks (ops_automations.go, D354); after registerAI

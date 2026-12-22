@@ -1,0 +1,174 @@
+---
+title: Install components from the index
+description: Browse what others publish for Kild, read what a component asks for, install it, update it and go back. Run an index of your own, publish a component, and work without internet.
+sidebar:
+  order: 41
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+The **component index** is a signed list of components other people publish: DNS providers, storage, ways out to the internet and more. Kild checks the list and every package, shows what a component asks for, and only then installs it.
+
+<Aside type="caution" title="Kild's own index is not published yet">
+Until it is, **Settings → Components → Browse** says so and lists only the indexes you add yourself. Built-in components and package files work as before.
+</Aside>
+
+## Install a component
+
+<Steps>
+
+1. Open **Settings → Components → Browse**, or run:
+
+   ```sh
+   kild components browse
+   kild components browse e/hello
+   ```
+
+   A card says at once when something does not fit your server: "Needs Kild 0.14", "Not built for arm64".
+
+2. Choose **Install** and read what the component asks for, the riskiest first:
+
+   ```sh
+   kild components install e/hello
+   ```
+
+3. Set it up. The form opens once the component is installed.
+
+</Steps>
+
+<Aside type="note">
+The publisher declares what a component does outside its own folder and signs that list. Kild shows it, and holds back an update that asks for more. It does **not** enforce it: a component runs with the rights of the Kild server. Only install from publishers you trust.
+</Aside>
+
+| Badge | Meaning |
+|---|---|
+| Official | Signed with Kild's own release key |
+| Verified | Signed by a publisher the index vouches for |
+| Community | Not signed. Refused unless an admin turns on `component.packages.allow_unsigned` |
+
+## Update, pin and go back
+
+Updates show as a badge, with what changed. New permissions are marked, and such an update always waits for you.
+
+```sh
+kild components update            # everything that asks for nothing new
+kild components update e/hello    # this one, after showing what is new
+kild components install e/hello@1.2.0   # an older version; it is then pinned
+kild components pin e/hello
+kild components unpin e/hello
+kild components uninstall e/hello
+```
+
+An update restarts the component's instances. If they do not serve again within `component.index.start_timeout`, or crash within `component.index.settle`, Kild puts the version before and its configuration back and tells you why. The version before stays on the server, so going back needs no internet.
+
+To update on its own, turn on `component.index.auto_update`. Kild then installs new versions 12 hours after they came out, but never one that asks for more, one that failed before, or one whose publisher changed the signing key without the old key's signature. Pinned components stay.
+
+## When a version is withdrawn
+
+An index can revoke a version, because it has a hole, because it was malicious, or because the publisher took it back. You get a red banner and a notification with the reason and the way out. The component **keeps running**, because stopping a router takes your sites down. Set `component.index.revoked_action` to `stop` if you would rather have it stopped.
+
+## Without internet
+
+Kild keeps the last list and says how old it is. To install without a connection, copy an index into a folder on the server:
+
+```
+/srv/kild-index/
+├── index.json
+├── index.json.minisig
+└── packages/<sha256>.kpkg
+```
+
+```sh
+kild config set component.index.urls "/srv/kild-index RW…"
+```
+
+Or keep the index online and only the packages in a folder or on your own web server: `component.index.mirror`. A mirror cannot change a package, because its checksum and signature are checked anyway.
+
+## Add another index
+
+```sh
+kild config set component.index.urls "official, https://example.com/index.json RWQ…"
+kild components refresh
+```
+
+The key after the address is the index's public key; its owner publishes it. Take it from a place you trust, not from the same address as the index. When two indexes offer the same id, both are shown with where they come from, and an installed component is only ever updated from the one you installed it from.
+
+An index on your own network needs its host in `outbound.allowed_hosts`, because Kild does not let such addresses lead into private networks.
+
+## Run an index of your own
+
+An index is a folder in git with one JSON file per component. You need [minisign](https://jedisct1.github.io/minisign/).
+
+<Steps>
+
+1. Start it, and give it a name in `settings.json`:
+
+   ```sh
+   kild components index init my-index
+   ```
+
+2. Make the index's key and keep the secret half off the repository and off CI:
+
+   ```sh
+   minisign -G -E
+   ```
+
+3. Add `publishers/<publisher>.json` and `components/<kind>/<name>.json`. The `README.md` in the folder shows both.
+
+4. Check it. The same check runs on every pull request; it also refuses names that look like an existing component, changed packages and taken-back warnings:
+
+   ```sh
+   kild components index check my-index --packages
+   ```
+
+5. Build, sign and publish both files at any https address:
+
+   ```sh
+   kild components index build my-index
+   minisign -Sm my-index/dist/index.json
+   ```
+
+</Steps>
+
+A list is valid for `validDays` (30 to start with). Build and sign again before that, even when nothing changed: a list that is not renewed could be one somebody is holding back, so servers warn about it.
+
+## Publish a component
+
+Say in `manifest.yaml` what your component does outside its own folder, then [pack and sign it](/guides/write-a-component/):
+
+```yaml
+permissions:
+  - name: internet
+    values: [api.example.com]
+    why: Creates the DNS records.
+  - name: files
+    values: [/etc/acme]
+    write: true
+```
+
+| Name | It means | `values` |
+|---|---|---|
+| `root` | Controls the whole server | |
+| `files` | Reads files outside its folder; with `write: true` it changes them | full paths, required |
+| `programs` | Runs other programs | their names, required |
+| `network` | Changes the network and the firewall | |
+| `secrets` | Sees the secrets of what uses it | |
+| `devices` | Uses hardware | full paths, required |
+| `listen` | Accepts connections | ports |
+| `internet` | Connects to the internet | hosts, like `*.example.com` |
+
+Sign with a key made by `minisign -G -E`. Then open a pull request at the index with your publisher and component files. If you ever lose your key or replace it, `kild components index key-change` writes the statement your old key signs, so servers know it is still you.
+
+## When something is refused
+
+| Message | What it means |
+|---|---|
+| "its signature is not from key …" | The list is not the one its owner signed. Check the key in `component.index.urls`. If you did not change it, somebody may be tampering with the list |
+| "it is number 11 and Kild has already seen 12" | An old list was served, by a stale mirror or by somebody hiding a warning. Kild keeps the newer one |
+| "may be frozen" | The list expired and nothing newer came. Check the server's clock (`timedatectl`), then ask the index's owner |
+| "this is not the package the index lists" | The downloaded file has another checksum. Nothing was installed |
+| "it is not signed by …" | The package was signed with another key than the publisher's |
+| "Key changed" | The version is signed with another key than the one you installed with, and the old key did not hand over to it. Your version keeps running. Ask the publisher before you do anything |
+| "Another index" | An index has the name of the one you installed from, and another key. Ask its owner; if it is right, uninstall the component and install it again |
+| "It changed since you looked" | The package or its permissions changed after you opened the page. Read them again |
+| "… resolves to …, a private or reserved address" | The index is on your own network: add its host to `outbound.allowed_hosts` |

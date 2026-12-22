@@ -35,6 +35,19 @@ Run Kild from Discord and Slack: /kild status, deploy, rollback, logs, approve a
 | Scopes | instance, project |
 | Environment | `KILD_FLAGS_CHAT` |
 
+### `flags.component-index`
+
+**Component index** · _visible to the dashboard_
+
+Browse and install components others publish, from a signed list. Off: only built-in components and package files you add yourself.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, project |
+| Environment | `KILD_FLAGS_COMPONENT_INDEX` |
+
 ### `flags.connect`
 
 **kild connect** · _visible to the dashboard_

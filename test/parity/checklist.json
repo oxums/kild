@@ -1898,6 +1898,16 @@
       "go": "TestComponentSdks"
     },
     {
+      "id": "components.index",
+      "title": "Component index: a third party's signed component installs from an index with a test key and serves, and an unsigned one is refused without the admin setting",
+      "row": "Extensible components: drop-in packages, native libraries, support tiers",
+      "phase": "P4",
+      "area": "components",
+      "status": "active",
+      "issue": "P4 index",
+      "go": "TestComponentIndex"
+    },
+    {
       "id": "iac.typescript",
       "title": "The project file in TypeScript: pulled with its types and planned clean, edited as a program, what it prints is shown, a hand-written file is not overwritten, a missing runtime is named with the version it needs, and a saved plan applies without one",
       "row": "Infrastructure as code",

@@ -47,7 +47,7 @@ func tierOf(def Definition, stability string) Tier {
 		return TierExperimental
 	case def.Package == nil, def.Package.Signer == "official":
 		return TierOfficial
-	case def.Package.Signer == "trusted":
+	case def.Package.Signer == "trusted", def.Package.Signer == "index":
 		return TierVerified
 	}
 	return TierCommunity

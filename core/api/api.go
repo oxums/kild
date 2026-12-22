@@ -41,6 +41,7 @@ import (
 	"github.com/lu2000luk/kild/core/chatops"
 	"github.com/lu2000luk/kild/core/coding"
 	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/core/component/index"
 	"github.com/lu2000luk/kild/core/config"
 	kconnect "github.com/lu2000luk/kild/core/connect"
 	"github.com/lu2000luk/kild/core/deploy"
@@ -126,6 +127,8 @@ type Server struct {
 
 	deploy *deploy.Engine // the deploy engine (core/deploy)
 	builds *buildState    // source events, webhooks, uploads (ops_build.go)
+
+	compIndex *index.Service // the component index (ops_index.go, D362); nil without a host
 
 	Auth  *auth.Service
 	Authz *authz.Authorizer
@@ -358,6 +361,7 @@ func (s *Server) Start(ctx context.Context) {
 			defer cancel()
 			s.bridgeComponents(ctx)
 		}()
+		s.compIndex.Start(ctx) // interrupted updates, then the scheduled checks (ops_index.go, D362)
 	}
 }
 
@@ -378,6 +382,9 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		s.iex.Stop()
 	}
 	s.wg.Wait()
+	if s.compIndex != nil {
+		s.compIndex.Stop()
+	}
 	return err
 }
 
@@ -556,7 +563,7 @@ func schemaNamer(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
-	prefix := map[string]string{"pgupgrade": "Upgrade", "livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "connect": "Connect", "insight": "Insight", "checks": "Check", "probe": "Probe"}[path.Base(t.PkgPath())]
+	prefix := map[string]string{"pgupgrade": "Upgrade", "livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "connect": "Connect", "insight": "Insight", "checks": "Check", "probe": "Probe", "index": "Index"}[path.Base(t.PkgPath())]
 	if prefix != "" && !strings.HasPrefix(name, prefix) {
 		name = prefix + name
 	}

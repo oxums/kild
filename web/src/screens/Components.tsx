@@ -6,7 +6,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { Boxes, Copy, PackagePlus, Plus, Power, PowerOff, RotateCcw, RotateCw, Settings2, Star, Trash2, Zap } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/api/api";
 import { qk } from "@/api/queries";
 import type { ComponentInstance } from "@/api/types";
@@ -22,6 +22,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { Switch } from "@/ui/switch";
 import { Tip } from "@/ui/tooltip";
 import { AddComponentDialog } from "./AddComponentDialog";
+import { BrowseButton, RevokedComponents, UpdateChip } from "@/components/index/Entry";
 import { PackagesSection } from "@/components/PackagesSection";
 import { TierBadge } from "@/components/TierBadge";
 import type { MenuEntry } from "@/ui/menu-types";
@@ -39,6 +40,11 @@ export function ComponentsScreen() {
   // Opening and picking push history (Back returns to the list); closing and "Change" replace it.
   const setAdding = (component?: string, replace = component === undefined) =>
     void navigate({ to: "/components", hash: component === undefined ? undefined : component ? `add=${component}` : "add", replace });
+  // #packages: "Install from file…" in the component index leads here, once the list above it has its height.
+  const packages = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (hash === "packages" && !isPending) packages.current?.scrollIntoView({ block: "start" });
+  }, [hash, isPending]);
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
   const list = (data ?? []).filter((c) => !needle || `${c.name} ${c.component} ${c.kind} ${c.nodeName ?? ""}`.toLowerCase().includes(needle));
@@ -51,6 +57,7 @@ export function ComponentsScreen() {
         <h1 className="font-display text-2xl font-semibold">Components</h1>
         <div className="flex shrink-0 items-center gap-2">
           <SearchInput value={q} onChange={setQ} placeholder="Filter components" className="w-56" />
+          <BrowseButton />
           <Tip content="Create every component this build ships that works with its defaults and isn't set up yet. Safe to repeat.">
             <Button size="md" icon={PackagePlus} onClick={() => addMissingComponents(qc)}>
               Add missing
@@ -61,6 +68,7 @@ export function ComponentsScreen() {
           </Button>
         </div>
       </header>
+      <RevokedComponents />
       <AddComponentDialog component={adding} onClose={() => setAdding(undefined)} onPick={(c) => setAdding(c, c === "")} />
       {isPending ? (
         <div className="grid grid-cols-2 gap-3">
@@ -86,7 +94,9 @@ export function ComponentsScreen() {
           ))}
         </div>
       )}
-      <PackagesSection />
+      <div ref={packages}>
+        <PackagesSection />
+      </div>
     </div>
   );
 }
@@ -151,6 +161,7 @@ function ComponentCard({ c }: { c: ComponentInstance }) {
         <span className="truncate">{c.component}</span>
         {c.version && <span className="rounded-full bg-tint/[0.05] px-1.5">v{c.version}</span>}
         {c.package && <TierBadge tier={c.tier} pkg={c.package} className="font-sans" />}
+        {c.package?.index && <UpdateChip component={c.component} />}
         <span className="flex-1" />
         {c.restarts > 0 && <span className="text-warning">{c.restarts === 1 ? "1 restart" : `${c.restarts} restarts`}</span>}
       </div>

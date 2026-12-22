@@ -159,11 +159,11 @@ A component may declare containers it needs, for example `cloudflared` or a data
 | Aspect | Design |
 |---|---|
 | Packaging | OCI artifacts, one per platform; `.kpkg` for drop-in |
-| Index | A git-hosted JSON index (P4) |
+| Index | A signed JSON list made from a git repository (built, D362, below) |
 | Signing | cosign bundles; minisign for air-gapped installs |
 | Pinning | A lockfile records each digest; the host re-checks it at every start |
 | Trust tiers | Official, verified publisher, unsigned. Unsigned needs an explicit admin setting |
-| Privileges | Declared in the manifest and shown at install |
+| Privileges | Declared in the manifest (`permissions`) and shown at install. Not enforced |
 | Isolation | Each process component runs as its own user with systemd sandboxing, and gets a per-component token for its socket |
 
 ### Drop-in packages (built, D99)
@@ -184,12 +184,53 @@ hello-1.0.0.kpkg            tar, optionally gzipped
 
 The library exports `kild_abi_version` (returns 1), `kild_v1_call(method, req, req_len, &resp, &resp_len)` (0 or a Connect code; the response is an encoded message, or an error message for a non-zero code) and `kild_v1_free`, plus optional `kild_v1_init` (instance id, state dir and log level as JSON), `kild_v1_flags` (bit 0: thread-safe, else calls are serialised) and `kild_v1_shutdown`. `method` is the full RPC path (`/kild.component.v1.ComponentService/GetInfo`, `/kild.egress.v1.EgressService/Ensure`), so the shim forwards every kind without knowing it. Unary calls only in ABI 1. The library must not unwind across the boundary, install signal handlers or write to stdout (the handshake line). A crash ends the shim, which the host restarts with backoff like any process component.
 
+### The component index (built, D362)
+
+`core/component/index` reads one or more indexes (`component.index.urls`), each an https address or a folder with its minisign key. An index is one `index.json` and its signature: a number that never goes down, an expiry, the publishers with their keys, the components with the SHA-256 of every package, and the revocations. It is made from a git repository with one file per component; the layout, its README and its CI check are the folder `index/` here, and `kild components index init|check|build` work on any copy of it. The owner signs by hand; no CI has the key.
+
+**Two signatures, two jobs.** The index's key vouches for the list. The publisher's key signs the package. A package an index lists is refused when its own signature is missing or somebody else's.
+
+**An installation**: the bytes are downloaded to a quarantine (kept copy, the index's folder, the mirror, then the publisher's addresses), cut off at the signed size and hashed. The archive is unpacked and compared with the index: id, kind, version, signature, permissions. Nothing of it has run until then. What is put into the drop-in folder is hashed again while it is copied. A record per component (`component.index.installed`) then tells the host which bytes and which key it may load under which id; that pin is all an index can make the host trust. An update restarts the instances that ran and waits for them; if one does not serve, the version before and its configuration come back. While something runs, an update does not start without a verified copy of the version before. An update a crash interrupted, on the way there or back, is finished or undone at the next start; until then nobody can start another one for that component.
+
+**Which key.** Every version has exactly one key: the publisher's of today, or its own `key` when it is older than the last key change (`kild components index build` writes it). That key is what the card shows, what the tier is computed from, what an admin agrees to and what the package is checked with. An update may be signed by another key than the installed version only when the installed key handed over to it, forwards; a hand-over that ends at a known key proves nothing, since anybody can sign one about their own key. An installed component belongs to the index's key, not to its name.
+
+**Permissions** (`permissions` in the manifest: root, files, programs, network, secrets, devices, listen, internet) are declared and signed by the publisher, shown before anything is installed, and compared at an update: more than before always waits for an admin. They are **not enforced**, and every surface says so: a component runs with the rights of the kild server.
+
+| Threat | What holds | Pinned by |
+|---|---|---|
+| Somebody changes the list on the way or on disk | Signature over the bytes, checked before they are parsed and again when the kept copy is read | `TestIndexRefusals` |
+| An old list is replayed to hide a fix or a warning | The highest number seen is kept in the database and in the kept file; either one is enough after a restart or a restore (go-tuf compared with zero there, CVE-2022-29173) | `TestIndexRollback` |
+| A list is held back for ever | Expiry, then a grace; after it a warning, no automatic updates, and an installation asks a second time | `TestIndexFreeze` |
+| Parts of two lists are combined | One signed file; list and signature must fit together | `TestIndexMixAndMatch` |
+| The clock is wrong, or a list is from the future | Refused, and the message blames the clock | `TestIndexRefusals` |
+| A mirror or a publisher's server lies | SHA-256 and size are the signed ones; the next address is tried | `TestIndexChecksum`, `TestIndexDownloads` |
+| The package was signed by somebody else, or not at all | The package's own signature against the publisher's key, also when unsigned packages are allowed | `TestIndexPublisherKey`, `TestIndexUnsignedRefused` |
+| The list shows fewer permissions than the package asks for | The signed manifest must not ask for more, `..` in a path included | `TestIndexPublisherKey`, `TestIndexCheckPackages` |
+| The entry changes between reading and confirming | The answer carries a hash of package, key and permissions as shown | `TestIndexInstallUpdateRevoke` |
+| The file is swapped between check and install, or later in the drop-in folder | Hashed again while it is put in place and at every load; the pin is for these bytes | `TestIndexSwappedPackage` |
+| The unpacked folder is changed while Kild is down | Compared with the signed sums before it is used again, else replaced | `TestUnpackedFolderIntact` |
+| Archive tricks: `..`, links, devices, duplicates, names equal on Windows, sparse files, data behind the end, a bomb | Refused while reading; sizes and counts are capped | `TestPackageArchiveTricks` |
+| An index or a server of 1 GB, or one that never ends or stalls | Caps on both, a stall limit | `TestIndexRefusals`, `TestIndexDownloads` |
+| An address or a redirect leads into the server's own network | The guarded client checks the address of every connection after DNS; https only | `TestIndexInternalAddress`, `TestIndexDownloads` |
+| A publisher's key is replaced by a thief | Accepted only when the installed key signed the change or the index reviewed it; reviewed ones are shown and never automatic | `TestPublisherKeyChange`, `TestKeyChanges` |
+| A thief claims that their key was followed by a known one, or signs new versions with a key that was replaced | Changes count forwards from the installed key only; the repository's check wants today's key for everything new | `TestPublisherKeyChange`, `TestIndexCheck` |
+| A good component turns greedy | An update with more permissions is never automatic and marks what is new | `TestUpdateMorePermissions`, `TestMorePermissions` |
+| A second index offers the same id, or calls itself like the first | Both are shown with their source; updates come only from the index it was installed from, known by its key; a taken name is refused, and one that became free does not inherit | `TestIndexNameClash` |
+| A name that looks like another one | Refused by the repository's check, marked on the card | `TestIndexLookalikes` |
+| Published packages are replaced, a warning is taken back, a component changes hands | The repository's check compares with the published list | `TestIndexCheck` |
+| Text or pictures in an entry attack the browser, or tell who looks | Plain text without control and reordering characters; https links; icons by name only | `TestIndexContentSafe` |
+| Two installations of one component at once, one during a removal, or several components side by side | One at a time per component; what they share is locked | `TestIndexConcurrentInstalls` |
+| A lost copy of the list or a clock that was ahead puts off the next check | Read again at once | `TestIndexDue` |
+| An update does not start, or Kild stops in the middle, also on the way back | Back to the version before with its configuration | `TestIndexUpdateRollback`, `TestIndexInterruptedUpdate` |
+
+**What does not hold**: a malicious publisher with an honest-looking entry. The index's owner reads every pull request for that, automatic updates wait 12 hours, and a revocation reaches a server at its next check (24 hours by default). The index installs on the server itself, not on other nodes: put the package into a node's drop-in folder.
+
 ### Support tiers (built, D99)
 
 | Tier | Meaning |
 |---|---|
 | Official | Built into Kild or signed with Kild's release key; tested in CI against the conformance suite |
-| Verified | Signed by a publisher key this instance trusts |
+| Verified | Signed by a publisher key this instance trusts, or by the publisher an index vouches for |
 | Community | Unsigned, loaded because `component.packages.allow_unsigned` is on |
 | Experimental | Declared `stability: experimental` by its author, whatever the signature |
 

@@ -52,6 +52,9 @@ func ParseMinisignKey(s string) (MinisignKey, error) {
 			line = l
 		}
 	}
+	if strings.HasPrefix(line, "U0") { // minisign 0.12.1 and newer make these unless told otherwise
+		return k, fmt.Errorf("%q is a post-quantum (SLH-DSA) minisign key, which Kild cannot check yet. Make an Ed25519 key with minisign -G -E", truncateStr(line, 60))
+	}
 	b, err := base64.StdEncoding.DecodeString(line)
 	if err != nil || len(b) != 42 || string(b[:2]) != "Ed" {
 		return k, fmt.Errorf("%q is not a minisign Ed25519 public key (one line starting with RW, from minisign.pub)", truncateStr(line, 60))

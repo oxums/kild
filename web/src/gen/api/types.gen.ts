@@ -3657,6 +3657,10 @@ export type ComponentPackageRef = {
      */
     file: string;
     /**
+     * The component index it was installed from (D362); empty: added by hand.
+     */
+    index?: string;
+    /**
      * minisign key id of the signature.
      */
     keyId?: string;
@@ -3685,6 +3689,10 @@ export type ComponentPackageStatus = {
     file: string;
     id?: string;
     /**
+     * The component index it was installed from (D362); empty: added by hand.
+     */
+    index?: string;
+    /**
      * Instances of this component.
      */
     instances: number;
@@ -3694,6 +3702,10 @@ export type ComponentPackageStatus = {
     keyId?: string;
     kind?: string;
     mode?: string;
+    /**
+     * What it says it does outside its own folder. Declared by the publisher, not enforced.
+     */
+    permissions?: Array<ComponentPermission>;
     /**
      * This host's os/arch.
      */
@@ -3713,6 +3725,25 @@ export type ComponentPackageStatus = {
     state: string;
     tier?: string;
     version: string;
+};
+
+export type ComponentPermission = {
+    /**
+     * root, files, programs, network, secrets, devices, listen or internet.
+     */
+    name: string;
+    /**
+     * What exactly: paths, programs, devices, ports or hosts. Empty: any.
+     */
+    values?: Array<string>;
+    /**
+     * The publisher's reason, in its own words.
+     */
+    why?: string;
+    /**
+     * files only: it also changes them.
+     */
+    write?: boolean;
 };
 
 export type ComponentProposal = {
@@ -8807,6 +8838,404 @@ export type IncomingAnswer = {
      * The run it started, or that waits.
      */
     runId?: string;
+};
+
+export type IndexDetail = {
+    /**
+     * Other indexes that offer the same id. They are never merged.
+     */
+    alsoIn: Array<string>;
+    /**
+     * This Kild already has it built in; it cannot be installed.
+     */
+    builtin?: boolean;
+    /**
+     * Installed, and no longer in its index (or the index was removed).
+     */
+    gone?: boolean;
+    homepage?: string;
+    /**
+     * A lucide icon name or svgl:<slug>. Never an address.
+     */
+    icon?: string;
+    /**
+     * The component id, e.g. e/hello.
+     */
+    id: string;
+    /**
+     * The index it is from.
+     */
+    index: string;
+    installed?: IndexInstalledView;
+    /**
+     * keyChanged of latest.
+     */
+    keyChanged?: string;
+    /**
+     * The key latest must be signed with. Empty: it is unsigned.
+     */
+    keyId?: string;
+    /**
+     * The contract it implements, e.g. egress.
+     */
+    kind: string;
+    /**
+     * The version to install: the newest that runs here, else the newest with why it does not.
+     */
+    latest?: IndexVersionView;
+    license?: string;
+    /**
+     * A built-in or official component whose name this one could be mistaken for.
+     */
+    lookalike?: string;
+    name: string;
+    /**
+     * The newest version in the index, when it is not latest.
+     */
+    newestVersion?: string;
+    /**
+     * From Kild's own index.
+     */
+    official: boolean;
+    /**
+     * The installation that runs now, or how the last one ended.
+     */
+    operation?: IndexOperation;
+    publisher: string;
+    publisherUrl?: string;
+    /**
+     * Plain text.
+     */
+    readme?: string;
+    /**
+     * What it replaces, in the publisher's words.
+     */
+    replaces?: string;
+    source?: string;
+    summary: string;
+    tags: Array<string>;
+    /**
+     * official: Kild's release key. verified: a publisher the index vouches for. community: unsigned, nobody does.
+     */
+    tier: string;
+    /**
+     * latest is newer than what is installed and can be installed.
+     */
+    update: boolean;
+    versions: Array<IndexVersionView>;
+};
+
+export type IndexFailure = {
+    at: string;
+    error: string;
+    version: string;
+};
+
+export type IndexInstallBody = {
+    /**
+     * Install although the index may be frozen (409 index_frozen).
+     */
+    acceptStale?: boolean;
+    /**
+     * The version's consent value: it stands for the package, the key and the permissions you were shown. When any of them changed since, the answer is 409 review_again.
+     */
+    consent?: string;
+    /**
+     * The index to install from. Needed when several offer the id.
+     */
+    index?: string;
+    /**
+     * Empty: the latest that runs here.
+     */
+    version?: string;
+};
+
+export type IndexInstalledView = {
+    at: string;
+    /**
+     * Why the installed package is not loaded now.
+     */
+    error?: string;
+    /**
+     * The last update that did not work; Kild went back.
+     */
+    failed?: IndexFailure;
+    /**
+     * Its file in the drop-in folder; DELETE /v1/component-packages/{file} uninstalls it.
+     */
+    file: string;
+    /**
+     * The index it was installed from. Updates come only from there.
+     */
+    index: string;
+    instances: number;
+    /**
+     * Stays on this version: no automatic updates.
+     */
+    pinned: boolean;
+    /**
+     * The version before, kept on this server to go back to.
+     */
+    previous?: string;
+    /**
+     * previous was withdrawn too: do not go back to it.
+     */
+    previousRevoked?: boolean;
+    /**
+     * The installed version was withdrawn.
+     */
+    revoked?: IndexRevocation;
+    version: string;
+};
+
+export type IndexItem = {
+    /**
+     * Other indexes that offer the same id. They are never merged.
+     */
+    alsoIn: Array<string>;
+    /**
+     * This Kild already has it built in; it cannot be installed.
+     */
+    builtin?: boolean;
+    /**
+     * Installed, and no longer in its index (or the index was removed).
+     */
+    gone?: boolean;
+    homepage?: string;
+    /**
+     * A lucide icon name or svgl:<slug>. Never an address.
+     */
+    icon?: string;
+    /**
+     * The component id, e.g. e/hello.
+     */
+    id: string;
+    /**
+     * The index it is from.
+     */
+    index: string;
+    installed?: IndexInstalledView;
+    /**
+     * keyChanged of latest.
+     */
+    keyChanged?: string;
+    /**
+     * The key latest must be signed with. Empty: it is unsigned.
+     */
+    keyId?: string;
+    /**
+     * The contract it implements, e.g. egress.
+     */
+    kind: string;
+    /**
+     * The version to install: the newest that runs here, else the newest with why it does not.
+     */
+    latest?: IndexVersionView;
+    license?: string;
+    /**
+     * A built-in or official component whose name this one could be mistaken for.
+     */
+    lookalike?: string;
+    name: string;
+    /**
+     * The newest version in the index, when it is not latest.
+     */
+    newestVersion?: string;
+    /**
+     * From Kild's own index.
+     */
+    official: boolean;
+    /**
+     * The installation that runs now, or how the last one ended.
+     */
+    operation?: IndexOperation;
+    publisher: string;
+    publisherUrl?: string;
+    /**
+     * What it replaces, in the publisher's words.
+     */
+    replaces?: string;
+    source?: string;
+    summary: string;
+    tags: Array<string>;
+    /**
+     * official: Kild's release key. verified: a publisher the index vouches for. community: unsigned, nobody does.
+     */
+    tier: string;
+    /**
+     * latest is newer than what is installed and can be installed.
+     */
+    update: boolean;
+};
+
+export type IndexList = {
+    /**
+     * component.packages.allow_unsigned.
+     */
+    allowUnsigned: boolean;
+    /**
+     * component.index.auto_update.
+     */
+    autoUpdate: boolean;
+    /**
+     * component.index.urls cannot be used, and why.
+     */
+    error?: string;
+    items: Array<IndexItem>;
+    /**
+     * This server's os/arch.
+     */
+    platform: string;
+    /**
+     * The kild server runs as root, so every component does too, whatever it declares.
+     */
+    runsAsRoot: boolean;
+    sources: Array<IndexSource>;
+};
+
+export type IndexOperation = {
+    automatic?: boolean;
+    component: string;
+    /**
+     * Bytes downloaded.
+     */
+    done: number;
+    /**
+     * What went wrong, why, what runs now and what to do.
+     */
+    error?: string;
+    finishedAt?: string;
+    /**
+     * The version it replaces; empty: a first installation.
+     */
+    from?: string;
+    index: string;
+    phase: 'download' | 'check' | 'install' | 'restart' | 'rollback' | 'done' | 'failed' | 'canceled';
+    startedAt: string;
+    /**
+     * Bytes of the package.
+     */
+    total: number;
+    version: string;
+};
+
+export type IndexPinBody = {
+    pinned: boolean;
+};
+
+export type IndexRevocation = {
+    component?: string;
+    date: string;
+    /**
+     * The version that fixes it.
+     */
+    fixed?: string;
+    publisher?: string;
+    reason: string;
+    /**
+     * malware: it was harmful on purpose. vulnerability: it has a known hole. withdrawn: the publisher took it back.
+     */
+    type: 'malware' | 'vulnerability' | 'withdrawn';
+    url?: string;
+    versions?: Array<string> | null;
+};
+
+export type IndexSource = {
+    /**
+     * When it was last read successfully: the age of what is shown.
+     */
+    checkedAt?: string;
+    components: number;
+    /**
+     * When the list was made.
+     */
+    created?: string;
+    /**
+     * Why the last check failed and what to do. The list from checkedAt is still used.
+     */
+    error?: string;
+    expires?: string;
+    /**
+     * A short hash of its key.
+     */
+    id: string;
+    /**
+     * The minisign key it must be signed with.
+     */
+    keyId?: string;
+    /**
+     * The address or folder it is read from.
+     */
+    location: string;
+    /**
+     * The name the index gives itself; empty until it was read once.
+     */
+    name: string;
+    /**
+     * Kild's own index.
+     */
+    official: boolean;
+    /**
+     * The last check delivered an index that was refused (signature, an older number, a clock), not just nothing.
+     */
+    refused?: boolean;
+    state: 'ready' | 'expired' | 'frozen' | 'empty' | 'notReady';
+    /**
+     * The index's own number. A lower one than this is never accepted.
+     */
+    version?: number;
+};
+
+export type IndexVersionView = {
+    /**
+     * Why it cannot be installed here, and what to do. Empty: it can.
+     */
+    blocked?: string;
+    /**
+     * The same in two or three words, for a card.
+     */
+    blockedTag?: string;
+    changes?: string;
+    /**
+     * Send it back when installing: it stands for exactly this package, key and list of permissions.
+     */
+    consent?: string;
+    installed?: boolean;
+    /**
+     * It is signed with another key than the installed version, and the old key did not sign that change: how the index made sure it is the same publisher.
+     */
+    keyChanged?: string;
+    /**
+     * The key its package must be signed with. Empty: it is unsigned.
+     */
+    keyId?: string;
+    minKild?: string;
+    /**
+     * Programs to install on the server first.
+     */
+    needs: Array<string>;
+    /**
+     * What it asks for beyond the installed version.
+     */
+    newPermissions: Array<ComponentPermission>;
+    /**
+     * What it says it does outside its own folder, the riskiest first. Declared and signed by the publisher, not enforced.
+     */
+    permissions: Array<ComponentPermission>;
+    platforms: Array<string>;
+    published: string;
+    revoked?: IndexRevocation;
+    sha256?: string;
+    /**
+     * Bytes to download for this server.
+     */
+    size?: number;
+    stability?: string;
+    /**
+     * official, verified or community, by that key.
+     */
+    tier: string;
+    version: string;
 };
 
 export type Info = {
@@ -25110,6 +25539,179 @@ export type GetCompatTrafficResponses = {
 };
 
 export type GetCompatTrafficResponse = GetCompatTrafficResponses[keyof GetCompatTrafficResponses];
+
+export type ListComponentIndexData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/component-index';
+};
+
+export type ListComponentIndexErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListComponentIndexError = ListComponentIndexErrors[keyof ListComponentIndexErrors];
+
+export type ListComponentIndexResponses = {
+    /**
+     * OK
+     */
+    200: IndexList;
+};
+
+export type ListComponentIndexResponse = ListComponentIndexResponses[keyof ListComponentIndexResponses];
+
+export type RefreshComponentIndexData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/component-index/refresh';
+};
+
+export type RefreshComponentIndexErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RefreshComponentIndexError = RefreshComponentIndexErrors[keyof RefreshComponentIndexErrors];
+
+export type RefreshComponentIndexResponses = {
+    /**
+     * OK
+     */
+    200: IndexList;
+};
+
+export type RefreshComponentIndexResponse = RefreshComponentIndexResponses[keyof RefreshComponentIndexResponses];
+
+export type GetComponentIndexEntryData = {
+    body?: never;
+    path: {
+        /**
+         * The part of the id before the slash, e.g. e.
+         */
+        kind: string;
+        /**
+         * The part after it, e.g. hello.
+         */
+        name: string;
+    };
+    query?: {
+        /**
+         * Which index, when several offer the id.
+         */
+        index?: string;
+    };
+    url: '/v1/component-index/{kind}/{name}';
+};
+
+export type GetComponentIndexEntryErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetComponentIndexEntryError = GetComponentIndexEntryErrors[keyof GetComponentIndexEntryErrors];
+
+export type GetComponentIndexEntryResponses = {
+    /**
+     * OK
+     */
+    200: IndexDetail;
+};
+
+export type GetComponentIndexEntryResponse = GetComponentIndexEntryResponses[keyof GetComponentIndexEntryResponses];
+
+export type CancelComponentIndexInstallData = {
+    body?: never;
+    path: {
+        kind: string;
+        name: string;
+    };
+    query?: never;
+    url: '/v1/component-index/{kind}/{name}/install';
+};
+
+export type CancelComponentIndexInstallErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CancelComponentIndexInstallError = CancelComponentIndexInstallErrors[keyof CancelComponentIndexInstallErrors];
+
+export type CancelComponentIndexInstallResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type CancelComponentIndexInstallResponse = CancelComponentIndexInstallResponses[keyof CancelComponentIndexInstallResponses];
+
+export type InstallComponentIndexEntryData = {
+    body: IndexInstallBody;
+    path: {
+        kind: string;
+        name: string;
+    };
+    query?: never;
+    url: '/v1/component-index/{kind}/{name}/install';
+};
+
+export type InstallComponentIndexEntryErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type InstallComponentIndexEntryError = InstallComponentIndexEntryErrors[keyof InstallComponentIndexEntryErrors];
+
+export type InstallComponentIndexEntryResponses = {
+    /**
+     * Accepted
+     */
+    202: IndexOperation;
+};
+
+export type InstallComponentIndexEntryResponse = InstallComponentIndexEntryResponses[keyof InstallComponentIndexEntryResponses];
+
+export type PinComponentIndexEntryData = {
+    body: IndexPinBody;
+    path: {
+        kind: string;
+        name: string;
+    };
+    query?: never;
+    url: '/v1/component-index/{kind}/{name}/pin';
+};
+
+export type PinComponentIndexEntryErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PinComponentIndexEntryError = PinComponentIndexEntryErrors[keyof PinComponentIndexEntryErrors];
+
+export type PinComponentIndexEntryResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type PinComponentIndexEntryResponse = PinComponentIndexEntryResponses[keyof PinComponentIndexEntryResponses];
 
 export type ListComponentPackagesData = {
     body?: never;

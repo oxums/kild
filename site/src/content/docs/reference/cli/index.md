@@ -133,12 +133,25 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild completion zsh`](/reference/cli/kild-completion-zsh/) | Generate the autocompletion script for zsh |
 | [`kild components`](/reference/cli/kild-components/) | Component instances: add the ones this build ships that are missing |
 | [`kild components add-missing`](/reference/cli/kild-components-add-missing/) | Create every component that works with its default settings and doesn't exist yet (safe to rerun) |
+| [`kild components browse`](/reference/cli/kild-components-browse/) | Find components others publish, in the component index |
+| [`kild components cancel`](/reference/cli/kild-components-cancel/) | Cancel a download from the index |
+| [`kild components index`](/reference/cli/kild-components-index/) | Keep a component index of your own |
+| [`kild components index build`](/reference/cli/kild-components-index-build/) | Write the next index.json, for you to sign |
+| [`kild components index check`](/reference/cli/kild-components-index-check/) | Check an index repository as its CI does |
+| [`kild components index init`](/reference/cli/kild-components-index-init/) | Write a new, empty index repository with its CI check |
+| [`kild components index key-change`](/reference/cli/kild-components-index-key-change/) | Write the statement a publisher signs with the old key to change to a new one |
+| [`kild components install`](/reference/cli/kild-components-install/) | Install a component from the index, after showing what it asks for |
 | [`kild components new`](/reference/cli/kild-components-new/) | Start a component of your own in Rust or Python |
 | [`kild components pack`](/reference/cli/kild-components-pack/) | Pack a folder (manifest.yaml and the binaries it names) into a .kpkg |
 | [`kild components packages`](/reference/cli/kild-components-packages/) | Drop-in component packages: list, rescan, add, remove |
 | [`kild components packages add`](/reference/cli/kild-components-packages-add/) | Upload a package into the drop-in folder and load it |
 | [`kild components packages remove`](/reference/cli/kild-components-packages-remove/) | Delete a package file and unregister its component (refused while instances use it) |
 | [`kild components packages rescan`](/reference/cli/kild-components-packages-rescan/) | Read the drop-in folder again (new, changed and removed files) |
+| [`kild components pin`](/reference/cli/kild-components-pin/) | Keep a component on its version: no automatic updates |
+| [`kild components refresh`](/reference/cli/kild-components-refresh/) | Read the component indexes again now |
+| [`kild components uninstall`](/reference/cli/kild-components-uninstall/) | Remove a component that was installed from the index |
+| [`kild components unpin`](/reference/cli/kild-components-unpin/) | Let automatic updates move a component again |
+| [`kild components update`](/reference/cli/kild-components-update/) | Update components from the index: the named ones, or all that ask for nothing new |
 | [`kild config`](/reference/cli/kild-config/) | Read and change the server's settings (the same as Settings in the dashboard) |
 | [`kild config get`](/reference/cli/kild-config-get/) | A setting's value, where it comes from, and what it does |
 | [`kild config list`](/reference/cli/kild-config-list/) | Settings and their values, with where each value comes from |

@@ -270,17 +270,7 @@ func TestSleepingDatabase(t *testing.T) {
 	r.on()
 	r.protected()
 	last := r.pg.commit("good night", 0)
-	asleep := func(on bool) {
-		ds, err := r.st.ServingDeployments(r.ctx, r.env.ID)
-		must(t, err)
-		from, to := domain.DeployActive, domain.DeploySleeping
-		if !on {
-			from, to = to, from
-		}
-		_, err = r.st.TransitionDeployment(r.ctx, ds[r.db].ID, from, to, "", "")
-		must(t, err)
-	}
-	asleep(true)
+	r.asleep(true)
 	time.Sleep(300 * time.Millisecond) // the end is known to within the time a question to the database takes; a real one needs longer to stop
 	r.pg.stop()
 	down := time.Now()
@@ -307,7 +297,7 @@ func TestSleepingDatabase(t *testing.T) {
 	if _, c := r.restore(*s.CoveredAt); !slices.Contains(c.rows, "good night") {
 		t.Fatalf("the last commit before it slept is missing: %q", c.rows)
 	}
-	asleep(false)
+	r.asleep(false)
 	r.pg.start()
 	r.pg.commit("good morning", 0)
 	r.covered()
@@ -324,6 +314,7 @@ func TestStopEndsQuestionsFirst(t *testing.T) {
 	r.on()
 	r.protected()
 	last := r.pg.commit("last words", 0)
+	r.asleep(true) // Covers asks whether it runs
 	r.pg.with(func() { r.pg.linger = 500 * time.Millisecond })
 	stopped := make(chan struct{})
 	go func() { defer close(stopped); r.pg.stop() }()
@@ -337,14 +328,28 @@ func TestStopEndsQuestionsFirst(t *testing.T) {
 	}
 	r.eventually("stopped, and everything is in the archive", func() bool {
 		_, ok := r.m.Covers(r.ctx, r.env.ID, r.db)
-		return ok && r.status().State == StateStopped
+		return ok && r.status().State == StateAsleep
 	})
 	if s := r.status(); s.CoveredAt.Before(last.Ack) {
 		t.Fatalf("the window ends at %s, before the last commit at %s", s.CoveredAt, last.Ack)
 	}
+	r.asleep(false)
 	r.pg.start()
 	r.covered()
 	r.checkArchive(r.chains()[0])
+}
+
+// asleep puts the database to sleep in Kild's records, or wakes it.
+func (r *rig) asleep(on bool) {
+	r.t.Helper()
+	ds, err := r.st.ServingDeployments(r.ctx, r.env.ID)
+	must(r.t, err)
+	from, to := domain.DeployActive, domain.DeploySleeping
+	if !on {
+		from, to = to, from
+	}
+	_, err = r.st.TransitionDeployment(r.ctx, ds[r.db].ID, from, to, "", "")
+	must(r.t, err)
 }
 
 // Edge 15: a leftover slot with our name is never read, and one held by a dead

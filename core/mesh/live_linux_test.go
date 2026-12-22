@@ -491,9 +491,11 @@ func TestSpoofedSourceRefused(t *testing.T) {
 	}
 	k.lawless(1)
 	mine := k.lab.s.Address("nd_1").String()
-	k.sh(`N="ip netns exec kild-tm1"; for a in %s %s %s; do $N ip addr add $a/32 dev lo; done
-$N ip route replace %s/32 dev kild-tmb-m0
-$N wg set kild-tmb-m0 peer "$(ip netns exec kild-tm2 wg show kild-tmc-m0 public-key)" allowed-ips 0.0.0.0/0`, router, a0.ip, b1.ip, a2.ip)
+	k.sh(`for a in %s %s %s; do ip -n kild-tm1 addr add $a/32 dev lo; done`, router, a0.ip, b1.ip)
+	attack := func() {
+		k.sh(`N="ip netns exec kild-tm1"; $N ip route replace %s/32 dev kild-tmb-m0
+$N wg set kild-tmb-m0 peer "$(ip netns exec kild-tm2 wg show kild-tmc-m0 public-key)" allowed-ips 0.0.0.0/0`, a2.ip)
+	}
 	// WireGuard on nd_2 throws away what is not nd_1's, and also env_b's range there: nd_2 has nothing of env_b, so
 	// it was never told that range. The firewall stops nd_1's own address, which has no business in env_a.
 	stopped := func() (wireguard, firewall uint64) {
@@ -512,10 +514,14 @@ $N wg set kild-tmb-m0 peer "$(ip netns exec kild-tm2 wg show kild-tmc-m0 public-
 		wireguard bool
 	}{{"the router", router, true}, {"a container of env_a on the server", a0.ip, true}, {"itself", mine, false}, {"its own container", b1.ip, true}} {
 		wg, fw := stopped()
-		if got, err := k.get("kild-tm1", "http://"+a2.ip+"/", c.src); err == nil {
-			t.Errorf("nd_1 as %s (%s) reached env_a on nd_2: %s", c.who, c.src, got)
+		wg2, fw2 := wg, fw
+		for try := 0; try < 5 && (c.wireguard && wg2 <= wg || !c.wireguard && fw2 <= fw); try++ { // nd_1's own Kild may put its paths back in between
+			attack()
+			if got, err := k.get("kild-tm1", "http://"+a2.ip+"/", c.src); err == nil {
+				t.Errorf("nd_1 as %s (%s) reached env_a on nd_2: %s", c.who, c.src, got)
+			}
+			wg2, fw2 = stopped()
 		}
-		wg2, fw2 := stopped()
 		if c.wireguard && wg2 <= wg || !c.wireguard && fw2 <= fw {
 			t.Errorf("nd_1 as %s (%s): nothing arrived at nd_2 and was refused there, so this proves nothing (WireGuard %d to %d, firewall %d to %d)", c.who, c.src, wg, wg2, fw, fw2)
 		}

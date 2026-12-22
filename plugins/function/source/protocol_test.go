@@ -557,7 +557,17 @@ func TestHandlerPanic(t *testing.T) {
 // TestPresetStreaming: an answer arrives as it is made, a cut one is seen as cut, and no call is made twice (edge case 9).
 func TestPresetStreaming(t *testing.T) {
 	each(t, func(t *testing.T, in *instance) {
-		calls := func(p string) int { return strings.Count(in.log()+"\n", "called "+p+"\n") }
+		marks := 0
+		calls := func(p string) int {
+			t.Helper()
+			marks++ // the log arrives later than the answer: once this call is in it, the ones before are too
+			mark := fmt.Sprintf("/mark%d", marks)
+			if res, err := client.Get(in.url + mark); err == nil {
+				_ = res.Body.Close()
+			}
+			eventually(t, "the log has "+mark, func() bool { return strings.Contains(in.log()+"\n", "called "+mark+"\n") })
+			return strings.Count(in.log()+"\n", "called "+p+"\n")
+		}
 		before := calls("/stream")
 		res, err := client.Get(in.url + "/stream")
 		if err != nil {

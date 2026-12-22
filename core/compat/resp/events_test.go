@@ -31,10 +31,10 @@ func TestEvents(t *testing.T) {
 		}
 		for _, x := range []struct{ args, events string }{
 			{"SET k v", "set"}, {"SET k v EX 100", "set expire"}, {"EXPIRE k 50", "expire"}, {"PERSIST k", "persist"}, {"DEL k", "del"},
-			{"INCR n", "incrby"}, {"DECRBY n 5", "incrby"}, {"DEL n none", "del"}, {"PSETEX e 1 v", "set expire"}, {"FLUSH", "expired"},
+			{"INCR n", "incrby"}, {"DECRBY n 5", "incrby"}, {"DEL n none", "del"}, {"PSETEX e 200 v", "set expire"}, {"FLUSH", "expired"},
 		} {
 			if x.args == "FLUSH" { // the sweep finds the key
-				time.Sleep(10 * time.Millisecond)
+				time.Sleep(210 * time.Millisecond)
 				r.KV.SweepExpired(r.Ctx)
 			} else if got := c.do(strings.Fields(x.args)...); strings.HasPrefix(got, "-") {
 				t.Fatal(got)

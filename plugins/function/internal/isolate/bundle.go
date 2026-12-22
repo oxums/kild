@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/evanw/esbuild/pkg/api"
 
@@ -122,6 +123,7 @@ func BuildWith(files []*functionv1.File, entry string, envKeys []string, assets 
 	keys = append(keys, "KILD_TRIGGER_TOKEN")
 	sort.Strings(keys)
 	keyJSON, _ := json.Marshal(keys)
+	var mu sync.Mutex // esbuild resolves the imports of several files at once
 	ext := map[string]bool{}
 	plugin := api.Plugin{Name: "kild-memfs", Setup: func(b api.PluginBuild) {
 		b.OnResolve(api.OnResolveOptions{Filter: `.*`}, func(a api.OnResolveArgs) (api.OnResolveResult, error) {
@@ -133,6 +135,8 @@ func BuildWith(files []*functionv1.File, entry string, envKeys []string, assets 
 			case a.Path == "kild:telemetry":
 				return api.OnResolveResult{Path: "telemetry.ts", Namespace: "kild"}, nil
 			case external(a.Path):
+				mu.Lock()
+				defer mu.Unlock()
 				ext[a.Path] = ext[a.Path] || a.Namespace != "kild" // Kild's own (telemetry.ts's node:async_hooks) are not the function's imports
 				return api.OnResolveResult{Path: a.Path, External: true}, nil
 			}

@@ -91,7 +91,7 @@ func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request) {
 	stop := context.AfterFunc(r.Context(), func() { s.end(nil, "client closed") })
 	defer stop()
 	s.start()
-	s.subscribe(0, allowed, denied, fromSeq, true)
+	s.subscribe(0, allowed, denied, fromSeq, true, s.hello()) // whoever read the hello gets every event from then on
 	s.finish()
 }
 

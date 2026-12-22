@@ -279,7 +279,7 @@ func TestSleepingDatabase(t *testing.T) {
 		return ok && r.status().State == StateAsleep
 	})
 	s := r.status()
-	if s.Problem != nil || s.CoveredAt == nil || s.CoveredAt.Before(last.Ack) || s.CoveredAt.After(down) {
+	if s.Problem != nil || s.CoveredAt == nil || s.CoveredAt.Before(last.Ack) || s.CoveredAt.After(down.Add(500*time.Millisecond)) { // its last word is read a little after it was said
 		t.Fatalf("status: %+v covered %v, stopped at %s", s, s.CoveredAt, down)
 	}
 	if r.hasNotice("pitr.lagging") != nil || r.hasNotice("pitr.gap") != nil {

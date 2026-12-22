@@ -408,10 +408,10 @@ ip netns exec kild-tm2 nft 'add table inet t; add chain inet t o { type filter h
 		t.Fatal(err)
 	}
 	k.state("nd_1", "nd_2", Relayed)
+	big("relayed")
 	if after := session(); after != before {
 		t.Errorf("a change of one path ended nd_1's session with the server, and for up to 5 seconds nothing passes then: made at %s, now %s", before, after)
 	}
-	big("relayed")
 	k.opens(api.ns, "http://web.internal/", "saw "+api.ip)
 }
 

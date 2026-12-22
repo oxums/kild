@@ -362,10 +362,11 @@ SH
 	}
 	wait_until "A does not reach $BOX_IP:8080 on B" port_answers
 	# From anywhere else on B's side of the tunnel nothing of A is open but the registry, and that asks for a login.
+	# What is refused gets no answer, and waiting for one takes minutes.
 	A_MESH=$(kild_a nodes mesh --json | pick '.members[] | select(.id == "server") | .address')
 	[ -n "$A_MESH" ] || fail "the server has no address in the network between nodes"
 	a bash -c 'exec 3<>/dev/tcp/$1/7680' port "$A_MESH" >/dev/null 2>&1 || fail "A itself does not answer on $A_MESH:7680, so trying it from B would prove nothing"
-	b bash -c 'exec 3<>/dev/tcp/$1/7680' port "$A_MESH" >/dev/null 2>&1 && fail "B reaches the server's own port 7680 through the tunnel"
+	b timeout 5 bash -c 'exec 3<>/dev/tcp/$1/7680' port "$A_MESH" >/dev/null 2>&1 && fail "B reaches the server's own port 7680 through the tunnel"
 	b bash -c 'exec 3<>/dev/tcp/$1/5100' port "$A_MESH" >/dev/null 2>&1 || fail "B does not reach the registry on $A_MESH:5100, so the refusal before it proves nothing"
 	must_api "delete the second sandbox" DELETE "/v1/sandboxes/$BOX"
 	BOX=$FIRST

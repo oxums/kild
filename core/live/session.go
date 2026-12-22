@@ -117,9 +117,8 @@ func (s *session) end(gb *livev1.Goodbye, reason string) {
 	})
 }
 
-// start launches the batcher and writer; hello is the first frame.
+// start launches the batcher and writer.
 func (s *session) start() {
-	s.out <- s.hello() // out is empty and has room for at least one frame
 	s.loops.Add(2)
 	go s.batcher()
 	go s.writer()
@@ -227,8 +226,8 @@ func (s *session) can(topic string) bool {
 
 // subscribe opens one bus Subscription for allowed and wires it in. The Ack
 // (if ref != 0, or if reportDenied and something was denied) goes out first,
-// then backfill, then live events.
-func (s *session) subscribe(ref uint32, allowed, denied []string, fromSeq uint64, reportDenied bool) {
+// then backfill, then live events. first goes out before all of them, once nothing new can be missed.
+func (s *session) subscribe(ref uint32, allowed, denied []string, fromSeq uint64, reportDenied bool, first ...*livev1.ServerFrame) {
 	ack := &livev1.Ack{Ref: ref, Ok: true, Denied: denied}
 	var sub *events.Subscription
 	if len(allowed) > 0 {
@@ -251,6 +250,9 @@ func (s *session) subscribe(ref uint32, allowed, denied []string, fromSeq uint64
 			s.mu.Unlock()
 			s.h.ref(allowed)
 		}
+	}
+	for _, f := range first {
+		s.postFrame(f)
 	}
 	if ref != 0 || reportDenied && len(denied) > 0 || !ack.Ok {
 		s.postFrame(ackFrame(ack))

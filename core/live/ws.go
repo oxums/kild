@@ -45,6 +45,7 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		_ = conn.Close(websocket.StatusNormalClosure, ReasonShutdown) // refused connection, best effort
 		return
 	}
+	s.out <- s.hello() // the first frame; out is empty and has room for it
 	s.start()
 	s.read(conn)
 	s.finish()

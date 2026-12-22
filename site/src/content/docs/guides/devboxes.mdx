@@ -209,7 +209,7 @@ Or `PUT /v1/projects/{id}/devboxes/prebuilds` with `{"targets": [{"repository": 
 
 **In the browser.** Each dev box runs [openvscode-server](https://github.com/gitpod-io/openvscode-server) on a private port (`devbox.ide.port`, 13337). **Open in browser IDE** or `kild devbox <name> open` opens it with the token only you get. Extensions from `customizations.vscode.extensions` are installed. Turn it off with `devbox.ide.enabled`; pick a release with `devbox.ide.version`.
 
-**VS Code and JetBrains over SSH.** Dev boxes are reached through Kild's SSH gateway (`sshgw.enabled`). Add your public key once with `kild ssh-key add`, then print an SSH config entry for your editor:
+**VS Code and JetBrains over SSH.** Dev boxes are reached through Kild's SSH gateway (`sshgw.enabled`). Run `kild save-ssh-key` once on your computer to register its public key (it says how to make one if there is none), then print an SSH config entry for your editor:
 
 ```sh
 kild devbox api-x ssh --config >> ~/.ssh/config

@@ -379,6 +379,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild sandbox pause`](/reference/cli/kild-sandbox-pause/) | Pause a sandbox (memory and files kept, nothing runs) |
 | [`kild sandbox resume`](/reference/cli/kild-sandbox-resume/) | Resume a paused sandbox |
 | [`kild sandbox shell`](/reference/cli/kild-sandbox-shell/) | Open a terminal in a sandbox (kild shell &lt;sandbox id>) |
+| [`kild save-ssh-key`](/reference/cli/kild-save-ssh-key/) | Let this computer in over SSH: registers its public key with your account |
 | [`kild scan`](/reference/cli/kild-scan/) | Image vulnerability scans, ignores, bills of materials and the scanner tools |
 | [`kild scan ignores`](/reference/cli/kild-scan-ignores/) | The linked project's ignored vulnerabilities |
 | [`kild scan ignores add`](/reference/cli/kild-scan-ignores-add/) | Ignore a vulnerability in the project until a date |
@@ -439,7 +440,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild sources urls`](/reference/cli/kild-sources-urls/) | Compare a GitHub App's URLs with the configured addresses, and point its webhook here |
 | [`kild ssh`](/reference/cli/kild-ssh/) | SSH into a service through Kild's SSH gateway |
 | [`kild ssh-key`](/reference/cli/kild-ssh-key/) | Manage the public keys the SSH gateway accepts for you |
-| [`kild ssh-key add`](/reference/cli/kild-ssh-key-add/) | Add a public key (default: ~/.ssh/id_ed25519.pub, id_ecdsa.pub or id_rsa.pub) |
+| [`kild ssh-key add`](/reference/cli/kild-ssh-key-add/) | Add a public key (default: this computer's own, as kild save-ssh-key does) |
 | [`kild ssh-key ls`](/reference/cli/kild-ssh-key-ls/) | List your SSH keys |
 | [`kild ssh-key rm`](/reference/cli/kild-ssh-key-rm/) | Remove a key by its SHA256 fingerprint (see kild ssh-key ls) |
 | [`kild sso`](/reference/cli/kild-sso/) | Single sign-on emergency tools (run on the server host) |

@@ -742,7 +742,7 @@ service's variables.`,
 			}
 			fmt.Print(sshHostBlock("kild-"+boxSlug(v.Devbox.Name), host, info.Port, info.User, kh))
 			if len(info.Keys) == 0 {
-				stderr.note("", "You have no SSH key on Kild, so editors would ask for your token. Add your key: kild ssh-key add")
+				stderr.note("", "You have no SSH key on Kild, so editors would ask for your token. Add this computer's key: kild save-ssh-key")
 			}
 			return nil
 		},

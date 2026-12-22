@@ -124,7 +124,8 @@ function Keys({ info }: { info: SshInfo }) {
             </ul>
           ) : (
             <p className="text-fg-muted">
-              None yet. Paste the content of <code className="font-mono">~/.ssh/id_ed25519.pub</code> (make one with <code className="font-mono">ssh-keygen -t ed25519</code>).
+              None yet. Run <code className="font-mono">kild save-ssh-key</code> on your computer, or paste its <code className="font-mono">~/.ssh/id_ed25519.pub</code> here (make one with{" "}
+              <code className="font-mono">ssh-keygen -t ed25519</code>).
             </p>
           )}
           <div>

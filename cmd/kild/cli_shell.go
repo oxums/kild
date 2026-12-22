@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/coder/websocket"
 	"github.com/spf13/cobra"
+	"golang.org/x/crypto/ssh"
 )
 
 // kild shell, kild ssh and kild ssh-key: a terminal in a running service over
@@ -147,7 +149,7 @@ func init() {
 				return printJSONValue(info.Keys)
 			}
 			if len(info.Keys) == 0 {
-				stdout.step("ssh", gInfo, "No keys yet; ssh asks for your Kild token instead. Add one with: kild ssh-key add")
+				stdout.step("ssh", gInfo, "No keys yet; ssh asks for your Kild token instead. Add this computer's with: kild save-ssh-key")
 			}
 			for _, k := range info.Keys {
 				stdout.step("ssh", gOK, k.Fingerprint+"  "+k.Type+"  "+k.Comment)
@@ -156,31 +158,8 @@ func init() {
 		},
 	}
 	add := &cobra.Command{
-		Use: "add [public-key-file]", Short: "Add a public key (default: ~/.ssh/id_ed25519.pub, id_ecdsa.pub or id_rsa.pub)", Args: cobra.MaximumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			line, file, err := readPublicKey(first(args))
-			if err != nil {
-				return err
-			}
-			c, info, err := sshInfo(cmd, "")
-			if err != nil {
-				return err
-			}
-			lines := []string{}
-			for _, k := range info.Keys {
-				if k.Line == line {
-					stdout.step("ssh", gInfo, file+" is already registered ("+k.Fingerprint+").")
-					return nil
-				}
-				lines = append(lines, k.Line)
-			}
-			var out []apiSSHKey
-			if err := c.do(cmd.Context(), http.MethodPut, "/v1/me/ssh-keys", nil, map[string]string{"keys": strings.Join(append(lines, line), "\n")}, &out); err != nil {
-				return err
-			}
-			stdout.step("ssh", gOK, "Added "+file+". Try it: kild ssh <service>")
-			return nil
-		},
+		Use: "add [public-key-file]", Short: "Add a public key (default: this computer's own, as kild save-ssh-key does)", Args: cobra.MaximumNArgs(1),
+		RunE: saveSSHKeyRun,
 	}
 	rm := &cobra.Command{
 		Use: "rm <fingerprint>", Short: "Remove a key by its SHA256 fingerprint (see kild ssh-key ls)", Args: cobra.ExactArgs(1),
@@ -208,6 +187,70 @@ func init() {
 	}
 	keys.AddCommand(cli(clientFlags(ls)), cli(clientFlags(add)), cli(clientFlags(rm)))
 	root.AddCommand(keys)
+	root.AddCommand(cli(clientFlags(&cobra.Command{
+		Use:   "save-ssh-key [public-key-file]",
+		Short: "Let this computer in over SSH: registers its public key with your account",
+		Long: "Finds this computer's public key (~/.ssh/id_ed25519.pub, then the other names OpenSSH uses) and adds it to the keys Kild's SSH gateway accepts for you. " +
+			"Only the public half is read and sent. Without a key, it says how to make one. The same as kild ssh-key add; kild ssh-key ls and rm manage the keys.",
+		Example: `  kild save-ssh-key
+  kild save-ssh-key ~/.ssh/work.pub`,
+		Args: cobra.MaximumNArgs(1), RunE: saveSSHKeyRun,
+	})))
+}
+
+func saveSSHKeyRun(cmd *cobra.Command, args []string) error {
+	line, file, err := readPublicKey(first(args))
+	if err != nil {
+		return err
+	}
+	c, info, err := sshInfo(cmd, "")
+	if err != nil {
+		return err
+	}
+	key, added, err := saveSSHKey(cmd.Context(), c, info, line)
+	if err != nil {
+		return err
+	}
+	if flagJSON {
+		return printJSONValue(struct {
+			apiSSHKey
+			File  string `json:"file"`
+			Added bool   `json:"added"`
+		}{key, file, added})
+	}
+	if added {
+		stdout.step("ssh", gOK, "Saved "+file+" ("+key.Fingerprint+"). This computer can now sign in over SSH as you.")
+	} else {
+		stdout.step("ssh", gInfo, file+" is already saved ("+key.Fingerprint+").")
+	}
+	if info.Listening {
+		stdout.note("", "Try it: kild ssh <service>")
+	} else {
+		why := info.Error
+		if why == "" {
+			why = "sshgw.enabled is off."
+		}
+		stdout.note("", "The SSH gateway is not running yet, so nobody can connect: "+why+" An admin can turn it on with: kild config set sshgw.enabled true")
+	}
+	return nil
+}
+
+// saveSSHKey adds line to the account's keys, unless the same key is there: the comment does not count.
+func saveSSHKey(ctx context.Context, c *apiClient, info *apiSSH, line string) (key apiSSHKey, added bool, err error) {
+	pub, comment, _, _, err := ssh.ParseAuthorizedKey([]byte(line))
+	if err != nil {
+		return key, false, err
+	}
+	key = apiSSHKey{Type: pub.Type(), Fingerprint: ssh.FingerprintSHA256(pub), Comment: comment, Line: line}
+	var lines []string
+	for _, k := range info.Keys {
+		if k.Fingerprint == key.Fingerprint {
+			return k, false, nil
+		}
+		lines = append(lines, k.Line)
+	}
+	var out []apiSSHKey
+	return key, true, c.do(ctx, http.MethodPut, "/v1/me/ssh-keys", nil, map[string]string{"keys": strings.Join(append(lines, line), "\n")}, &out)
 }
 
 // ---- kild shell ----
@@ -501,26 +544,65 @@ func runSSH(ctx context.Context, s *service, extra []string, printOnly bool) err
 	return nil
 }
 
-func readPublicKey(file string) (string, string, error) {
+// sshKeyNames are the keys OpenSSH tries by itself, the best first.
+var sshKeyNames = []string{"id_ed25519", "id_ed25519_sk", "id_ecdsa", "id_ecdsa_sk", "id_rsa"}
+
+// readPublicKey returns the key in file, or this computer's own, as one authorized_keys line.
+func readPublicKey(file string) (line, path string, err error) {
+	home, _ := os.UserHomeDir()
+	dir := filepath.Join(home, ".ssh")
 	cands := []string{file}
 	if file == "" {
-		home, _ := os.UserHomeDir()
-		cands = []string{filepath.Join(home, ".ssh", "id_ed25519.pub"), filepath.Join(home, ".ssh", "id_ecdsa.pub"), filepath.Join(home, ".ssh", "id_rsa.pub")}
+		cands = nil
+		for _, n := range sshKeyNames {
+			cands = append(cands, filepath.Join(dir, n+".pub"))
+		}
 	}
 	for _, f := range cands {
 		b, err := os.ReadFile(f) //nolint:gosec // the user's own key file
-		if err != nil {
+		if errors.Is(err, os.ErrNotExist) && file == "" {
 			continue
 		}
-		line := strings.TrimSpace(string(b))
-		if strings.Contains(line, "PRIVATE KEY") {
-			return "", "", &cliError{What: f + " is a private key", Why: "Only the public half goes to the server.", Fix: "Pass the .pub file next to it.", Code: "private_key"}
+		if err != nil {
+			return "", "", &cliError{What: "Can't read " + f, Why: err.Error(), Fix: "Check the path and that you may read it.", Code: "not_found", err: err}
 		}
-		return line, f, nil
+		if strings.Contains(string(b), "PRIVATE KEY") {
+			return "", "", &cliError{What: f + " is a private key", Why: "Only the public half goes to the server.", Fix: "Pass the .pub file next to it:", Cmd: "kild save-ssh-key \"" + f + ".pub\"", Code: "private_key"}
+		}
+		pub, comment, _, _, err := ssh.ParseAuthorizedKey(b)
+		if err != nil {
+			return "", "", &cliError{What: f + " holds no public key", Why: "It should be one line that begins with ssh-ed25519, ecdsa-sha2 or ssh-rsa.",
+				Fix: "Pass the .pub file that ssh-keygen wrote. If that is this one, write it again from the private key:", Cmd: writePublicHalf(strings.TrimSuffix(f, ".pub")), Code: "invalid_key", err: err}
+		}
+		return strings.TrimSpace(strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub))) + " " + comment), f, nil
 	}
-	if file != "" {
-		return "", "", &cliError{What: "Can't read " + file, Why: "The file does not exist or is not readable.", Code: "not_found"}
+	const again = "\nkild save-ssh-key"
+	for _, n := range sshKeyNames { // making a new one would offer to overwrite it
+		f := filepath.Join(dir, n)
+		if _, err := os.Stat(f); err == nil {
+			return "", "", &cliError{What: "The public half of your SSH key is missing", Why: f + " is there, and " + n + ".pub is not.", Fix: "Write it again from the private key (it changes nothing else), then save it:",
+				Cmd: writePublicHalf(f) + again, Code: "no_public_key"}
+		}
 	}
-	return "", "", &cliError{What: "No SSH key found", Why: "None of ~/.ssh/id_ed25519.pub, id_ecdsa.pub, id_rsa.pub exists.", Fix: "Make one, then add it:",
-		Cmd: "ssh-keygen -t ed25519\nkild ssh-key add", Code: "no_key"}
+	e := &cliError{What: "This computer has no SSH key yet", Why: "There is none of " + strings.Join(sshKeyNames, ", ") + " in " + dir + ".",
+		Fix: "Make one (press Enter to accept the file name; a passphrase is optional), then save it:", Cmd: "ssh-keygen -t ed25519" + again, Code: "no_key"}
+	if _, err := exec.LookPath("ssh-keygen"); err != nil {
+		e.Why += " ssh-keygen, which makes one, is not installed either."
+		e.Fix = "Install OpenSSH first (" + installOpenSSH[runtime.GOOS] + "), then make a key and save it:"
+	}
+	return "", "", e
+}
+
+// writePublicHalf is the command that writes key's .pub file. In Windows PowerShell > writes UTF-16, which OpenSSH cannot read.
+func writePublicHalf(key string) string {
+	if runtime.GOOS == "windows" {
+		return "ssh-keygen -y -f \"" + key + "\" | Set-Content -Encoding ascii \"" + key + ".pub\""
+	}
+	return "ssh-keygen -y -f \"" + key + "\" > \"" + key + ".pub\""
+}
+
+var installOpenSSH = map[string]string{
+	"windows": "Settings → System → Optional features → OpenSSH Client",
+	"darwin":  "it comes with macOS: xcode-select --install",
+	"linux":   "Debian and Ubuntu: sudo apt install openssh-client; Fedora: sudo dnf install openssh-clients; Alpine: apk add openssh-keygen; Arch: sudo pacman -S openssh",
 }

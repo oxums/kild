@@ -6,21 +6,22 @@
 import { toApiError } from "@/api/http";
 import * as sdk from "@/gen/api/sdk.gen";
 import type { ListeningPort, PortExpose, Sandbox, SandboxCreate, SandboxExec, SandboxExecResult, SandboxPort, SandboxPortExposed, SandboxPortList, SandboxSnapshot, TimeAdded, Timer } from "@/gen/api/types.gen";
-import type { SandboxMetrics } from "@/gen/api/types.gen";
+import type { Option, SandboxMetrics } from "@/gen/api/types.gen";
 import { arr, backendOf, o } from "@/traces/http";
 
 export type { ListeningPort, PortExpose, Sandbox, SandboxCreate, SandboxExec, SandboxExecResult, SandboxPort, SandboxPortExposed, SandboxPortList, SandboxSnapshot, TimeAdded, Timer };
 export type SandboxState = Sandbox["state"];
 export type { SandboxMetrics };
 export type SandboxMetricsRange = "1m" | "5m" | "10m" | "30m" | "1h";
-/** What a create that names nothing gets in an environment (its sandbox.* settings). */
-export type SandboxDefaults = { presets: { name: string; image: string }[]; morePresets?: { name: string; image: string }[]; image: string; cpu: number; memoryBytes: number; network: string; timeoutSeconds: number };
+/** What a create that names nothing gets in an environment (its sandbox.* settings). node and nodes only while there is more than one machine. */
+export type SandboxDefaults = { presets: { name: string; image: string }[]; morePresets?: { name: string; image: string }[]; image: string; cpu: number; memoryBytes: number; network: string; timeoutSeconds: number; node?: string; nodes?: Option[] };
 
 /** One piece of a streamed command: output as it comes, then the exit. */
 export type ExecChunk = { stdout: string } | { stderr: string } | { exitCode: number; timedOut?: boolean };
 
 export interface SandboxesApi {
-  list(envId: string): Promise<Sandbox[]>;
+  /** The answer also has the defaults: onDefaults gets them, so New sandbox needs no request of its own. */
+  list(envId: string, onDefaults?: (d: SandboxDefaults) => void): Promise<Sandbox[]>;
   defaults(envId: string): Promise<SandboxDefaults>;
   /** wait=false answers at once with state "creating"; the rest arrives as sandbox.updated. */
   create(envId: string, body: SandboxCreate, wait?: boolean): Promise<Sandbox>;
@@ -67,7 +68,11 @@ export function ndjson(buf: string): { lines: ExecChunk[]; rest: string; error?:
 const enc = encodeURIComponent;
 
 const live: SandboxesApi = {
-  list: async (env) => arr((await sdk.listSandboxes({ ...o, path: { id: env } })).data.items),
+  list: async (env, onDefaults) => {
+    const { items, defaults } = (await sdk.listSandboxes({ ...o, path: { id: env } })).data;
+    onDefaults?.(defaults as SandboxDefaults);
+    return arr(items);
+  },
   defaults: async (env) => (await sdk.listSandboxes({ ...o, path: { id: env } })).data.defaults as SandboxDefaults,
   create: async (env, body, wait = true) => (await sdk.createSandbox({ ...o, path: { id: env }, query: { wait: wait ? "true" : "false" }, body })).data,
   remove: async (id, force) => void (await sdk.deleteSandbox({ ...o, path: { id }, query: force ? { force: true } : undefined })),

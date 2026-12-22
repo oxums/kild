@@ -217,11 +217,14 @@ Validates the config, stores the instance and starts it. Invalid config answers 
 | `mode` | `string` | yes |  |
 | `name` | `string` | yes |  |
 | `nextRetryAt` | `string (date-time)` |  |  |
+| `node` | `string` |  | The node it runs on, id agent@&lt;node>:&lt;name>; empty: the server's own machine. |
+| `nodeName` | `string` |  |  |
 | `package` | `ComponentPackageRef` |  | The drop-in package it runs from. |
 | `requirements` | `RequirementReport` |  | The programs its component needs on the host it runs on, checked there, with the install commands. GET /v1/components/{id} only. |
 | `restarts` | `integer (int64)` | yes |  |
 | `secretsSet` | `string[]` |  |  |
 | `since` | `string (date-time)` | yes |  |
+| `stale` | `boolean` |  | Its node did not answer in time, so this is its last known state. |
 | `state` | `string` | yes |  |
 | `stateMessage` | `string` |  |  |
 | `tier` | `string` |  | Published support tier: official, verified, community or experimental. |
@@ -393,11 +396,14 @@ Validates, then reconfigures live or restarts, as the component supports. A reje
 | `mode` | `string` | yes |  |
 | `name` | `string` | yes |  |
 | `nextRetryAt` | `string (date-time)` |  |  |
+| `node` | `string` |  | The node it runs on, id agent@&lt;node>:&lt;name>; empty: the server's own machine. |
+| `nodeName` | `string` |  |  |
 | `package` | `ComponentPackageRef` |  | The drop-in package it runs from. |
 | `requirements` | `RequirementReport` |  | The programs its component needs on the host it runs on, checked there, with the install commands. GET /v1/components/{id} only. |
 | `restarts` | `integer (int64)` | yes |  |
 | `secretsSet` | `string[]` |  |  |
 | `since` | `string (date-time)` | yes |  |
+| `stale` | `boolean` |  | Its node did not answer in time, so this is its last known state. |
 | `state` | `string` | yes |  |
 | `stateMessage` | `string` |  |  |
 | `tier` | `string` |  | Published support tier: official, verified, community or experimental. |

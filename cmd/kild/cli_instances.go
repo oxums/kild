@@ -586,7 +586,12 @@ func planLink(args []string, server string, o linkOpts, cfg *cliConfig, instance
 // errInstanceModeLink is plan 2.3's answer to kild link on a server.
 func errInstanceModeLink() error {
 	r, _ := detectMode()
-	m, _ := r.Instance()
+	m, ok := r.Instance()
+	if !ok && r.Node != nil {
+		return &cliError{What: "kild link connects this CLI to a remote instance",
+			Why: "This machine is a node of another Kild and runs only its agent, so the CLI is in instance mode for commands about this host.",
+			Fix: "Manage instances from here too:", Cmd: "kild mode user", Code: "instance_mode"}
+	}
 	port := m.Port
 	if port <= 0 {
 		port = defaultInstancePort

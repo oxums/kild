@@ -92,8 +92,8 @@ func (s *Server) initTelemetry() {
 	s.logs.ship = s.shipLine
 	s.logs.history = s.logHistory
 	if s.host != nil {
-		s.obs.coll = &telemetry.Collector{Host: &collectorHost{HostComponents: &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent}, cfg: s.cfg}, Config: s.cfg, Log: s.log.With("area", "telemetry"),
-			OnLog: s.collectedLine, OnStats: s.collectedStats, Since: s.collectedSince, Deployment: s.deploymentLabels,
+		s.obs.coll = &telemetry.Collector{Host: &collectorHost{HostComponents: &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes}, cfg: s.cfg, nodes: s.nodeSnapshots}, Config: s.cfg, Log: s.log.With("area", "telemetry"),
+			Labels: s.workloadLabels, OnLog: s.collectedLine, OnStats: s.collectedStats, Since: s.collectedSince, Deployment: s.deploymentLabels,
 			Networks: s.index.envIDs, OnTraffic: s.collectedTraffic}
 	}
 }
@@ -103,7 +103,8 @@ func (s *Server) initTelemetry() {
 // workloads the agent runs have logs and stats too (D148).
 type collectorHost struct {
 	*deploy.HostComponents
-	cfg *config.Resolver
+	cfg   *config.Resolver
+	nodes func() []component.Snapshot // what connected nodes run (ops_nodes.go)
 
 	mu    sync.Mutex
 	agent []component.Snapshot // the agent's last answer; nil: it never answered
@@ -113,8 +114,11 @@ type collectorHost struct {
 // agent's own Kind field varies between versions, so it isn't trusted).
 var agentKinds = map[string]string{deploy.KindContainer: "container", deploy.KindNetwork: "network"}
 
-func (h *collectorHost) List() []component.Snapshot {
+func (h *collectorHost) List() (all []component.Snapshot) {
 	out := h.HostComponents.List()
+	if h.nodes != nil { // last: one that hangs delays nothing on this machine
+		defer func() { all = append(all, h.nodes()...) }()
+	}
 	if h.Agent == nil {
 		return out
 	}
@@ -134,7 +138,7 @@ func (h *collectorHost) agentList() []component.Snapshot {
 			for _, ci := range list {
 				prefix, _, _ := strings.Cut(ci.Component, "/")
 				if kind, ok := agentKinds[prefix]; ok {
-					snaps = append(snaps, component.Snapshot{ID: deploy.AgentPrefix + ci.Name, Kind: kind, Component: ci.Component, Name: ci.Name, State: component.State(ci.State)})
+					snaps = append(snaps, component.Snapshot{ID: deploy.AgentID("", ci.Name), Kind: kind, Component: ci.Component, Name: ci.Name, State: component.State(ci.State)})
 				}
 			}
 			h.mu.Lock()
@@ -151,7 +155,8 @@ func (h *collectorHost) agentList() []component.Snapshot {
 	var out []component.Snapshot
 	for _, k := range []string{deploy.KindContainer, deploy.KindNetwork} {
 		if id, ok := deploy.AgentInstance(k); ok {
-			out = append(out, component.Snapshot{ID: id, Kind: agentKinds[k], Component: deploy.AgentComponent(k), Name: strings.TrimPrefix(id, deploy.AgentPrefix), State: component.StateServing})
+			_, name, _ := deploy.ParseAgentID(id)
+			out = append(out, component.Snapshot{ID: id, Kind: agentKinds[k], Component: deploy.AgentComponent(k), Name: name, State: component.StateServing})
 		}
 	}
 	return out

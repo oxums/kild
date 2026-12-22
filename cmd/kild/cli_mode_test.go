@@ -18,6 +18,8 @@ func TestDecideMode(t *testing.T) {
 		{"linux with a marker", modeFacts{GOOS: "linux", Markers: []instanceMarker{marker}}, modeInstance, "marker", false},
 		{"linux with only the unit", modeFacts{GOOS: "linux", Unit: "/etc/systemd/system/kild.service", UnitName: "kild"}, modeInstance, "unit", false},
 		{"linux, nothing installed", modeFacts{GOOS: "linux"}, modeUser, "none", false},
+		{"a node of another Kild", modeFacts{GOOS: "linux", Markers: []instanceMarker{{Name: "kild", Node: true}}}, modeInstance, "marker", false},
+		{"forced instance on a node", modeFacts{GOOS: "linux", Env: "instance", Markers: []instanceMarker{{Name: "kild", Node: true}}}, modeInstance, "env", false},
 		{"windows", modeFacts{GOOS: "windows"}, modeUser, "os", false},
 		{"slim build on a host with an instance", modeFacts{GOOS: "linux", Slim: true, Markers: []instanceMarker{marker}}, modeUser, "slim", false},
 		{"forced user beats the marker", modeFacts{GOOS: "linux", Config: "user", Markers: []instanceMarker{marker}}, modeUser, "config", false},
@@ -49,6 +51,14 @@ func TestDecideModeLocal(t *testing.T) {
 	r, _ = decideMode(modeFacts{GOOS: "linux", Unit: "/u/kild.service", UnitName: "kild", UnitPort: 9000})
 	if m, ok := r.Instance(); !ok || m.URL() != "http://127.0.0.1:9000" {
 		t.Fatalf("unit-only install: %+v %v", m, ok)
+	}
+	r, _ = decideMode(modeFacts{GOOS: "linux", Markers: []instanceMarker{{Name: "kild", Node: true, Path: "/m/kild.json"}}})
+	if _, ok := r.Instance(); ok || r.Node == nil || !strings.Contains(r.Why, "/m/kild.json") {
+		t.Fatalf("a node has an agent and no instance to talk to: %+v", r)
+	}
+	r, _ = decideMode(modeFacts{GOOS: "linux", Markers: []instanceMarker{{Name: "a-node", Node: true}, {Name: "kild", Path: "/m/kild.json"}}})
+	if m, ok := r.Instance(); !ok || m.Name != "kild" || r.Why != "/m/kild.json" {
+		t.Fatalf("a server beside a node's agent stays the instance: %+v", r)
 	}
 	all := []instanceMarker{{Name: "kild"}, {Name: "staging-eu"}}
 	if got := localInstanceID(all[0], all); got != "local" {

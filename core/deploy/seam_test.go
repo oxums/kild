@@ -89,15 +89,15 @@ func TestAgentComponents(t *testing.T) {
 	hc := &deploy.HostComponents{Host: w.spy.Host, Store: w.st, Agent: agentConns{w.spy.Host}}
 	list, err := hc.Instances(w.ctx, deploy.KindContainer)
 	must(t, err)
-	if len(list) == 0 || list[0].ID != deploy.AgentPrefix+"container" || !list[0].IsDefault {
+	if len(list) == 0 || list[0].ID != deploy.AgentID("", "container") || !list[0].IsDefault {
 		t.Fatalf("instances %v", list)
 	}
-	c, err := hc.Container(deploy.AgentPrefix + w.inst["c"])
+	c, err := hc.Container(deploy.AgentID("", w.inst["c"]))
 	must(t, err)
 	_, err = c.List(w.ctx, connect.NewRequest(&containerv1.ListRequest{}))
 	must(t, err)
 
-	_, err = (&deploy.HostComponents{Host: w.spy.Host, Store: w.st}).Container(deploy.AgentPrefix + "container")
+	_, err = (&deploy.HostComponents{Host: w.spy.Host, Store: w.st}).Container(deploy.AgentID("", "container"))
 	if err == nil || !strings.Contains(err.Error(), "kild agent") {
 		t.Fatal(err)
 	}

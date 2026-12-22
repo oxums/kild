@@ -289,44 +289,70 @@ func (f *fakeBoxes) ran(sub string) bool {
 type fakeVol struct {
 	volumev1connect.VolumeServiceClient
 	mu     sync.Mutex
-	vols   map[string]bool
+	vols   map[string]*volumev1.Lease // nil: not attached
 	snaps  map[string]string
 	gen    uint64
 	noSnap bool
 }
 
-func newFakeVol() *fakeVol { return &fakeVol{vols: map[string]bool{}, snaps: map[string]string{}} }
+func newFakeVol() *fakeVol {
+	return &fakeVol{vols: map[string]*volumev1.Lease{}, snaps: map[string]string{}}
+}
 
 func (v *fakeVol) has(id string) bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.vols[id]
+	_, ok := v.vols[id]
+	return ok
 }
 
 func (v *fakeVol) Create(_ context.Context, r *connect.Request[volumev1.CreateRequest]) (*connect.Response[volumev1.CreateResponse], error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.vols[r.Msg.Spec.VolumeId] = true
+	if _, ok := v.vols[r.Msg.Spec.VolumeId]; !ok {
+		v.vols[r.Msg.Spec.VolumeId] = nil
+	}
 	return connect.NewResponse(&volumev1.CreateResponse{}), nil
 }
 
 func (v *fakeVol) Attach(_ context.Context, r *connect.Request[volumev1.AttachRequest]) (*connect.Response[volumev1.AttachResponse], error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if !v.vols[r.Msg.VolumeId] {
+	if _, ok := v.vols[r.Msg.VolumeId]; !ok {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("no volume "+r.Msg.VolumeId))
 	}
 	v.gen++
-	return connect.NewResponse(&volumev1.AttachResponse{Lease: &volumev1.Lease{WorkloadId: r.Msg.WorkloadId, Generation: v.gen}}), nil
+	v.vols[r.Msg.VolumeId] = &volumev1.Lease{WorkloadId: r.Msg.WorkloadId, Generation: v.gen}
+	return connect.NewResponse(&volumev1.AttachResponse{Lease: v.vols[r.Msg.VolumeId]}), nil
 }
 
-func (v *fakeVol) Detach(context.Context, *connect.Request[volumev1.DetachRequest]) (*connect.Response[volumev1.DetachResponse], error) {
+func (v *fakeVol) Get(_ context.Context, r *connect.Request[volumev1.GetRequest]) (*connect.Response[volumev1.GetResponse], error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	l, ok := v.vols[r.Msg.VolumeId]
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("no volume "+r.Msg.VolumeId))
+	}
+	return connect.NewResponse(&volumev1.GetResponse{Volume: &volumev1.Volume{VolumeId: r.Msg.VolumeId, Lease: l}}), nil
+}
+
+// Detach and Delete behave like the real drivers: only the workload that holds
+// a volume detaches it, and an attached volume is not deleted.
+func (v *fakeVol) Detach(_ context.Context, r *connect.Request[volumev1.DetachRequest]) (*connect.Response[volumev1.DetachResponse], error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if l := v.vols[r.Msg.VolumeId]; l != nil && l.WorkloadId == r.Msg.WorkloadId {
+		v.vols[r.Msg.VolumeId] = nil
+	}
 	return connect.NewResponse(&volumev1.DetachResponse{}), nil
 }
 
 func (v *fakeVol) Delete(_ context.Context, r *connect.Request[volumev1.DeleteRequest]) (*connect.Response[volumev1.DeleteResponse], error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if l := v.vols[r.Msg.VolumeId]; l != nil {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("volume %s is attached to workload %s: stop and detach it first", r.Msg.VolumeId, l.WorkloadId))
+	}
 	delete(v.vols, r.Msg.VolumeId)
 	return connect.NewResponse(&volumev1.DeleteResponse{}), nil
 }
@@ -348,7 +374,9 @@ func (v *fakeVol) Clone(_ context.Context, r *connect.Request[volumev1.CloneRequ
 	if _, ok := v.snaps[r.Msg.SnapshotId]; !ok {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("no snapshot "+r.Msg.SnapshotId))
 	}
-	v.vols[r.Msg.Spec.VolumeId] = true
+	if _, ok := v.vols[r.Msg.Spec.VolumeId]; !ok {
+		v.vols[r.Msg.Spec.VolumeId] = nil
+	}
 	return connect.NewResponse(&volumev1.CloneResponse{}), nil
 }
 

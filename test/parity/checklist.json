@@ -1816,6 +1816,16 @@
       "status": "active",
       "issue": "P4 f/wasm",
       "go": "TestFunctionsWasm"
+    },
+    {
+      "id": "nodes.join",
+      "title": "A second machine: it joins with one command that works once, turns ready, runs a sandbox that says where it is, is emptied after a confirmation with the sandbox paused and nothing new allowed, shows as unreachable when its cable is pulled while its work stays listed, comes back on its own, and removing it deletes its sandboxes",
+      "row": "Multi-region",
+      "phase": "P4",
+      "area": "nodes",
+      "status": "active",
+      "issue": "P4 wave 1",
+      "go": "TestNodesJoin"
     }
   ]
 }

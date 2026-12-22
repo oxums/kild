@@ -118,8 +118,8 @@ function componentActions(c: ComponentInstance, qc: QueryClient, onConfigure: ()
   if (c.agent)
     return [
       { kind: "item", label: c.configNote ? "View configuration" : "Configure…", icon: Settings2, onSelect: onConfigure },
-      { kind: "item", label: "Copy restart command", icon: RotateCcw, onSelect: () => void copy("sudo systemctl restart kild-agent", "command") },
-      { kind: "item", label: "Copy logs command", icon: Boxes, onSelect: () => void copy("journalctl -u kild-agent -f", "command") },
+      { kind: "item", label: "Copy restart command", icon: RotateCcw, onSelect: () => void copy("sudo systemctl restart kild-agent", c.nodeName ? `command for ${c.nodeName}` : "command") },
+      { kind: "item", label: "Copy logs command", icon: Boxes, onSelect: () => void copy("journalctl -u kild-agent -f", c.nodeName ? `command for ${c.nodeName}` : "command") },
       ...del,
     ];
   return [
@@ -171,7 +171,7 @@ function Header({ c, onConfigure }: { c: ComponentInstance; onConfigure(): void 
             </Tip>
           )}
           <HealthBadge state={c.state} enabled={c.enabled} />
-          {c.agent && <AgentPill />}
+          {c.agent && <AgentPill c={c} />}
           <TierBadge tier={c.tier} pkg={c.package} />
         </div>
         <div className="mt-1 flex items-center gap-2 font-mono text-xs text-fg-subtle">
@@ -182,7 +182,7 @@ function Header({ c, onConfigure }: { c: ComponentInstance; onConfigure(): void 
           {c.agent ? (
             <>
               <span>·</span>
-              <span className="font-sans">runs under the kild agent</span>
+              <span className="font-sans">runs under the kild agent{c.nodeName && ` on ${c.nodeName}`}</span>
             </>
           ) : (
             <>

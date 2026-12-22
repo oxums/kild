@@ -1,0 +1,889 @@
+package api
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/lu2000luk/kild/core/agent"
+	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/coding"
+	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/doctor"
+	"github.com/lu2000luk/kild/core/nodes"
+	"github.com/lu2000luk/kild/core/nodes/link"
+	"github.com/lu2000luk/kild/core/notify"
+	"github.com/lu2000luk/kild/core/sandbox"
+	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/update"
+	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/sdk/go/require"
+)
+
+// Nodes: other machines of this Kild (core/nodes, D350). This file is the API,
+// what the rest of the server asks about nodes, and the checks that make a new
+// machine ready. Everything a node answers is untrusted: its words are cleaned
+// and shown as its own, and a fix or a command always comes from this server.
+
+func init() {
+	notify.RegisterEvent(notify.EventType{Name: "node.unreachable", Group: "Nodes", Title: "Node unreachable", Description: "A machine of this Kild has not been heard of for cluster.heartbeat.timeout. What runs on it keeps running.", Severity: notify.Critical})
+	notify.RegisterEvent(notify.EventType{Name: "node.back", Group: "Nodes", Title: "Node is back", Description: "A machine that was unreachable is connected again.", Severity: notify.Info})
+}
+
+const installURL = "https://cdn.lu2000luk.com/kild/install.sh"
+
+func (s *Server) newNodes() *nodes.Service {
+	return nodes.New(nodes.Options{Store: s.st, Config: s.cfg, Logger: s.log.With("area", "nodes"), Version: s.version,
+		Publish: s.bus.PublishEphemeral, Host: s.nodeHost, Proxied: s.nodeProxied, Inspect: s.inspectNode, Machine: agent.MachineHash,
+		PortOwner: func(port string) string {
+			n, err := strconv.Atoi(port)
+			if err != nil {
+				return ""
+			}
+			return doctorProbe().PortOwner(n)
+		},
+		Notify: func(ctx context.Context, title, body string, bad bool) {
+			n := notify.Notification{Event: "node.back", Severity: notify.Info, Title: title, Body: body}
+			if bad {
+				n.Event, n.Severity = "node.unreachable", notify.Critical
+			}
+			if err := (lazyNotify{s}).Send(ctx, n); err != nil {
+				s.log.Warn("telling admins about a node", "err", err)
+			}
+		}})
+}
+
+func (s *Server) startNodes(ctx context.Context) {
+	s.nodes.SetWorkloads(nodeWork{s})
+	if err := s.nodes.Start(ctx); err != nil {
+		s.log.Error("nodes could not be started, so other machines stay disconnected until kild restarts", "err", err)
+	}
+}
+
+// nodeHost is where machines most likely reach this server: the dashboard's
+// public address, else the one this request came to.
+func (s *Server) nodeHost(ctx context.Context) string {
+	if u, err := url.Parse(s.publicURL()); err == nil && u.Hostname() != "" {
+		return u.Hostname()
+	}
+	host := requestFrom(ctx).Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		return h
+	}
+	return strings.Trim(host, "[]")
+}
+
+// nodeProxied: that address belongs to a tunnel or proxy, which carries web requests only.
+func (s *Server) nodeProxied(ctx context.Context) bool {
+	host := s.nodeHost(ctx)
+	return requestFrom(ctx).Header.Get("Cf-Ray") != "" ||
+		slices.ContainsFunc(s.deploy.SelfHosts(), func(h deploy.SelfHost) bool { return deploy.CanonHost(h.Host) == deploy.CanonHost(host) })
+}
+
+// agentOf is the agent of the server's own machine ("") or of a node.
+func (s *Server) agentOf(node string) any {
+	if node == "" {
+		return s.agent
+	}
+	return agent.Over(s.nodes.Client(node))
+}
+
+// ---- what nodes answer ----
+
+// answers keeps the last answer of every node to one question.
+type answers[T any] struct {
+	mu   sync.Mutex
+	last map[string]T
+}
+
+type answer[T any] struct {
+	Value T
+	OK    bool  // Value is an answer, of now or an earlier one
+	Stale bool  // of an earlier one
+	Err   error // why there is none of now
+}
+
+// askNodes asks nodes at the same time. A page waits for one no longer than
+// cluster.call.timeout and then gets its last answer, marked as old.
+func askNodes[T any](ctx context.Context, s *Server, kept *answers[T], ids []string, ask func(ctx context.Context, node string) (T, error)) map[string]answer[T] {
+	out := make(map[string]answer[T], len(ids))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, id := range ids {
+		wg.Go(func() {
+			cctx, cancel := context.WithTimeout(ctx, link.SetCallTimeout.Get(s.cfg, config.Instance))
+			defer cancel()
+			var a answer[T]
+			if a.Err = s.nodes.Reach(id); a.Err == nil {
+				a.Value, a.Err = ask(cctx, id)
+			}
+			kept.mu.Lock()
+			if a.Err == nil {
+				if kept.last == nil {
+					kept.last = map[string]T{}
+				}
+				kept.last[id], a.OK = a.Value, true
+			} else {
+				a.Value, a.OK = kept.last[id]
+				a.Stale = true
+			}
+			kept.mu.Unlock()
+			mu.Lock()
+			out[id] = a
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+	kept.mu.Lock()
+	maps.DeleteFunc(kept.last, func(id string, _ T) bool { return !s.nodes.Has(id) })
+	kept.mu.Unlock()
+	return out
+}
+
+func (s *Server) nodeIDs() []string {
+	var ids []string
+	for _, n := range s.nodes.Names() {
+		ids = append(ids, n.ID)
+	}
+	return ids
+}
+
+var agentNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+
+// nodeInstances is what a node's agent runs. Anything but a known component
+// with a readable configuration is left out.
+func (s *Server) nodeInstances(ctx context.Context, c *agent.Client) ([]*agentv1.ComponentInstance, error) {
+	list, err := c.Components(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if most := link.SetMaxComponents.Get(s.cfg, config.Instance); len(list) > most {
+		return nil, fmt.Errorf("the node says it runs %d components, more than cluster.components.max allows (%d)", len(list), most)
+	}
+	var out []*agentv1.ComponentInstance
+	names := map[string]bool{}
+	for _, ci := range list {
+		if !slices.Contains(agent.HostSide, ci.Component) || !agentNameRE.MatchString(ci.Name) || len(ci.Config) > 0 && !json.Valid(ci.Config) || names[ci.Name] {
+			continue
+		}
+		names[ci.Name] = true
+		ci.State, ci.Reason = nodes.Clean(ci.State, 32), nodes.Clean(ci.Reason, 600)
+		out = append(out, ci)
+	}
+	return out, nil
+}
+
+// nodeViews are the components of every node, for the components page.
+func (s *Server) nodeViews(ctx context.Context) []ComponentView {
+	return s.nodeViewsOf(ctx, s.nodeIDs())
+}
+
+func (s *Server) nodeViewsOf(ctx context.Context, ids []string) []ComponentView {
+	got := askNodes(ctx, s, &s.nodeComps, ids, func(ctx context.Context, id string) ([]*agentv1.ComponentInstance, error) {
+		return s.nodeInstances(ctx, agent.Over(s.nodes.Client(id)))
+	})
+	var out []ComponentView
+	for _, id := range ids {
+		a := got[id]
+		for _, ci := range a.Value {
+			v := s.agentInstanceView(ctx, id, ci)
+			v.NodeName, v.Stale = s.nodes.Name(id), a.Stale
+			def, ok := deploy.AgentInstance(v.Kind)
+			v.IsDefault = ok && deploy.AgentID("", v.Name) == def
+			switch {
+			case a.Stale:
+				v.ConfigNote = "Its node did not answer in time, so this is its last known state. Check the node on Settings, Nodes"
+			case len(ci.Config) > 0:
+				v.Config, v.SecretsSet = ci.Config, ci.SecretsSet
+			default:
+				v.ConfigNote = "The agent of node " + v.NodeName + " does not report its configuration. Update the node: kild nodes update " + v.NodeName
+			}
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func (s *Server) nodeView(ctx context.Context, node, id string) (ComponentView, error) {
+	if !s.nodes.Has(node) {
+		return ComponentView{}, problem(http.StatusNotFound, "not_found", "No such component", "The node it ran on was removed from Kild.")
+	}
+	for _, v := range s.nodeViewsOf(ctx, []string{node}) {
+		if v.ID == id {
+			return v, nil
+		}
+	}
+	if err := s.nodes.Reach(node); err != nil {
+		return ComponentView{}, err
+	}
+	return ComponentView{}, problem(http.StatusNotFound, "not_found", "No such component", fmt.Sprintf("The agent of node %s runs no component with the id %s. GET /v1/components lists them.", s.nodes.Name(node), id))
+}
+
+// ---- logs and stats of what runs on nodes ----
+
+// nodeSnapshots are the sandbox backends on nodes that have sandboxes, for the collector.
+func (s *Server) nodeSnapshots() []component.Snapshot {
+	if !s.nodes.Exists() {
+		return nil
+	}
+	placed, err := s.sbx().Placed(context.Background())
+	if err != nil {
+		s.log.Warn("reading which sandboxes are on nodes", "err", err)
+		return nil
+	}
+	s.nodePlaced.Store(&placed)
+	var out []component.Snapshot
+	for id := range placed {
+		if node, name, _ := deploy.ParseAgentID(id); s.nodes.Reach(node) == nil {
+			out = append(out, component.Snapshot{ID: id, Kind: "container", Component: "c/gvisor", Name: name, State: component.StateServing})
+		}
+	}
+	return out
+}
+
+// workloadLabels says whose logs and stats a workload's are. A node's word is
+// not taken for it: only a sandbox this server put there counts, with the
+// environment this server knows, so no node can write into others' logs.
+func (s *Server) workloadLabels(instance string, lb map[string]string) map[string]string {
+	if node, _, _ := deploy.ParseAgentID(instance); node == "" {
+		return lb
+	}
+	placed := s.nodePlaced.Load()
+	if placed == nil {
+		return nil
+	}
+	id := lb[sandbox.LabelSandbox]
+	env, ok := (*placed)[instance][id]
+	if !ok {
+		return nil
+	}
+	return map[string]string{sandbox.LabelSandbox: id, sandbox.LabelEnv: env}
+}
+
+// ---- what is on nodes ----
+
+// nodeWork tells core/nodes about the sandboxes and dev boxes on each machine.
+type nodeWork struct{ s *Server }
+
+const workDevbox = "dev box"
+
+func (w nodeWork) On(ctx context.Context) (map[string][]nodes.Work, error) {
+	out, err := w.s.sbx().Work(ctx)
+	if err != nil {
+		return nil, err
+	}
+	boxes, err := w.s.devboxes().OnNodes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range boxes { // people know a dev box by its own name, not its sandbox's
+		on := out[b.Node]
+		if i := slices.IndexFunc(on, func(x nodes.Work) bool { return b.SandboxID != "" && x.ID == b.SandboxID }); i >= 0 {
+			on[i].Kind, on[i].ID, on[i].Name = workDevbox, b.ID, b.Name
+			continue
+		}
+		out[b.Node] = append(on, nodes.Work{Kind: workDevbox, ID: b.ID, Name: b.Name, ProjectID: b.ProjectID, State: b.State})
+	}
+	return out, nil
+}
+
+func (w nodeWork) Clear(ctx context.Context, node string, force bool) ([]string, error) {
+	return w.s.sbx().ClearNode(ctx, node, force)
+}
+
+func (w nodeWork) Delete(ctx context.Context, node string) error {
+	boxes, err := w.s.devboxes().OnNodes(ctx)
+	if err != nil {
+		return err
+	}
+	for _, b := range boxes { // first: a dev box deletes its own sandbox and files
+		if b.Node == node {
+			err = errors.Join(err, w.s.devboxes().Delete(ctx, b.ID))
+		}
+	}
+	return errors.Join(err, w.s.sbx().DeleteNode(ctx, node))
+}
+
+func (w nodeWork) Lost(ctx context.Context, node string) error {
+	return errors.Join(w.s.devboxes().LoseNode(ctx, node), w.s.sbx().LoseNode(ctx, node))
+}
+
+// sandboxOwners says what sandboxes belong to: a dev box, a coding task, or nothing.
+func (s *Server) sandboxOwners(ctx context.Context) (func(map[string]string) (string, bool), error) {
+	boxes, err := s.devboxes().OnNodes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	busy := map[string]bool{}
+	for _, b := range boxes {
+		busy[b.ID] = b.SettingUp()
+	}
+	return func(md map[string]string) (string, bool) {
+		if id := md[coding.MetaDevbox]; id != "" {
+			return workDevbox, busy[id]
+		}
+		if id := md[coding.MetaTask]; id != "" {
+			return "coding task", s.aiP3.coding.AtWork(id)
+		}
+		return "", false
+	}, nil
+}
+
+// ---- making a machine ready ----
+
+// nodeSteps are the components a node needs, by the step of the checklist they belong to.
+var nodeSteps = []struct{ step, component string }{{"containerd", "c/container"}, {"network", "net/bridge"}, {"sandboxes", "c/gvisor"}}
+
+// nodeSandboxes is the gVisor instance sandboxes on a node run in (core/sandbox).
+const nodeSandboxes = "gvisor"
+
+// inspectNode looks at what a node has installed and, once gVisor is there,
+// sets up what its sandboxes run in.
+func (s *Server) inspectNode(ctx context.Context, node string, fresh bool) ([]nodes.Check, error) {
+	c := agent.Over(s.nodes.Client(node))
+	info, err := c.Agent.GetInfo(ctx, connect.NewRequest(&agentv1.GetInfoRequest{}))
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, n := range nodeSteps {
+		ids = append(ids, n.component)
+	}
+	found, err := c.CheckRequirements(ctx, ids, fresh)
+	if err != nil {
+		return nil, err
+	}
+	facts := agent.FactsFromProto(found.GetFacts())
+	var out []nodes.Check
+	missing := map[string]bool{} // by step
+	seen := map[string]bool{}
+	for _, n := range nodeSteps {
+		desc, err := s.host.Describe(ctx, n.component)
+		if err != nil {
+			return nil, err
+		}
+		i := slices.IndexFunc(found.GetComponents(), func(x *agentv1.ComponentRequirements) bool { return x.GetComponent() == n.component })
+		for _, r := range desc.Requirements {
+			f := require.Found{Problem: "its agent did not say"}
+			if i >= 0 {
+				for _, x := range found.Components[i].GetFound() {
+					if x.GetName() == r.Name {
+						f = require.Found{Met: x.GetMet(), Path: x.GetPath(), Version: x.GetVersion(), Problem: x.GetProblem()}
+					}
+				}
+			}
+			if !f.Met && !r.Optional {
+				missing[n.step] = true
+			}
+			if seen[r.Name] || r.Optional && !f.Met {
+				continue
+			}
+			seen[r.Name] = true
+			ck := nodes.Check{Step: n.step, Name: r.Name, OK: f.Met, Detail: strings.TrimSpace(f.Path + " " + f.Version)}
+			if !f.Met {
+				ck.Detail = f.Problem
+				ck.Fix, ck.Command = nodeInstall(require.Explain(r, facts, f))
+			}
+			out = append(out, ck)
+		}
+	}
+	for _, ck := range info.Msg.GetChecks() {
+		switch {
+		case ck.GetName() == "containerd" && !ck.GetOk() && !missing["containerd"]:
+			missing["containerd"] = true
+			out = append([]nodes.Check{{Step: "containerd", Name: "containerd runs", Detail: ck.GetFix(), Fix: "containerd is installed there and does not answer. Start it",
+				Command: "sudo systemctl enable --now containerd && sudo systemctl status containerd --no-pager"}}, out...)
+		case ck.GetName() == "cgroup v2":
+			c := nodes.Check{Step: "system", Name: "cgroup v2", OK: ck.GetOk()}
+			if !c.OK {
+				missing["system"] = true
+				c.Fix = "Sandboxes need cgroup v2, and that machine started without it. Add systemd.unified_cgroup_hierarchy=1 to its kernel command line and restart it"
+			}
+			out = append(out, c)
+		}
+	}
+	if missing["containerd"] || missing["system"] {
+		return out, nil // nothing below can start without them
+	}
+	if !missing["sandboxes"] {
+		if err := s.setUpSandboxes(ctx, c); err != nil {
+			return nil, err
+		}
+	}
+	list, err := s.settledInstances(ctx, c, s.nodes.Name(node))
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range nodeSteps {
+		if missing[n.step] || n.step == "containerd" {
+			continue
+		}
+		name := nodeSandboxes
+		if kind, _, _ := strings.Cut(n.component, "/"); n.step != "sandboxes" {
+			_, name, _ = deploy.ParseAgentID(deploy.NodeInstance(node, kind))
+		}
+		ck := nodes.Check{Step: n.step, Name: map[string]string{"network": "Network component", "sandboxes": "Sandbox component"}[n.step]}
+		if i := slices.IndexFunc(list, func(ci *agentv1.ComponentInstance) bool { return ci.Name == name }); i >= 0 {
+			ck.OK = component.State(list[i].State).Running()
+			ck.Detail = cmp.Or(list[i].Reason, n.component+" is "+list[i].State)
+		} else {
+			ck.Detail = n.component + " does not run there"
+		}
+		if !ck.OK {
+			ck.Fix = "Its agent could not start " + n.component + ". Look at its log on that machine, then run the checks again"
+			ck.Command = nodeLog
+		} else if n.step == "sandboxes" {
+			out = append(out, ck)
+			ck = s.nodeBootCheck(ctx, node)
+		}
+		out = append(out, ck)
+	}
+	return out, nil
+}
+
+const nodeLog = "sudo journalctl -u kild-agent -n 100 --no-pager"
+
+// nodeInstall is how to install what a node misses, from this server's own list.
+func nodeInstall(st require.RequirementStatus) (fix, command string) {
+	if st.Recipe == "" || len(st.Recipes) == 0 {
+		return strings.TrimSpace(st.Name + " is missing on that machine, and Kild knows no command for its system. How to install it: " + st.DocsURL), ""
+	}
+	return st.Name + " is missing on that machine. Install it, then run the checks again", st.Recipes[0].Command
+}
+
+func (s *Server) setUpSandboxes(ctx context.Context, c *agent.Client) error {
+	list, err := s.nodeInstances(ctx, c)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(list, func(ci *agentv1.ComponentInstance) bool { return ci.Name == nodeSandboxes }) {
+		return nil
+	}
+	_, err = c.PutComponent(ctx, nodeSandboxes, "c/gvisor", []byte("{}"))
+	return err
+}
+
+// settledInstances waits until none of a node's components is still starting.
+func (s *Server) settledInstances(ctx context.Context, c *agent.Client, name string) ([]*agentv1.ComponentInstance, error) {
+	for {
+		list, err := s.nodeInstances(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(list, func(ci *agentv1.ComponentInstance) bool {
+			switch component.State(ci.State) {
+			case component.StateStarting, component.StateHandshake, component.StateNegotiating, component.StateConfiguring:
+				return true
+			}
+			return false
+		}) {
+			return list, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("the components of %s are still starting; look at them there: sudo kild agent status", name)
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+}
+
+// nodeBootCheck asks gVisor on a node whether sandboxes really boot there (D143).
+func (s *Server) nodeBootCheck(ctx context.Context, node string) nodes.Check {
+	ck := nodes.Check{Step: "sandboxes", Name: "A sandbox starts"}
+	cl, err := s.deploy.Components().Container(deploy.AgentID(node, nodeSandboxes))
+	if err == nil {
+		var res *connect.Response[containerv1.FingerprintResponse]
+		if res, err = cl.Fingerprint(ctx, connect.NewRequest(&containerv1.FingerprintRequest{})); err == nil {
+			got, ok := doctor.SelfTest(nodeSandboxes, nodeSandboxes, res.Msg.GetAttributes()[doctor.SelfTestAttr])
+			ck.OK, ck.Detail = !ok || got.Status == doctor.OK || got.Status == doctor.Skip, got.Value
+			if !ck.OK {
+				ck.Detail = strings.TrimSpace(got.Value + ". " + got.Detail)
+				ck.Fix, ck.Command = "gVisor runs on that machine, and its trial sandbox did not start. Its agent's log there has the whole reason", nodeLog
+			}
+			return ck
+		}
+	}
+	ck.Detail, ck.Fix = err.Error(), "The sandbox component did not answer. Look at the agent's log on that machine, then run the checks again"
+	ck.Command = nodeLog
+	return ck
+}
+
+// nodeDoctor is one row per node for the doctor.
+func (s *Server) nodeDoctor(ctx context.Context) []doctor.Check {
+	list, err := s.nodes.List(ctx)
+	if err != nil {
+		return nil
+	}
+	var out []doctor.Check
+	for _, n := range list {
+		c := doctor.Check{ID: "node." + n.ID, Group: doctor.GroupComponents, Title: "Node " + n.Name, Status: doctor.OK, Value: strings.ReplaceAll(n.State, "_", " ")}
+		if !n.Usable {
+			c.Status, c.Detail = doctor.Warn, n.Detail
+			c.Fix = "Open Settings, Nodes, or run: kild nodes show " + n.Name
+			for _, ck := range n.Checks {
+				if !ck.OK && ck.Command != "" {
+					c.Command = ck.Command
+					break
+				}
+			}
+		}
+		if len(n.Warnings) > 0 {
+			c.Status, c.Detail = doctor.Warn, strings.TrimSpace(c.Detail+" "+strings.Join(n.Warnings, " "))
+		}
+		out = append(out, c)
+	}
+	if at, soon := s.nodes.Expiring(); soon {
+		out = append(out, doctor.Check{ID: "node.authority", Group: doctor.GroupComponents, Title: "Node certificates", Status: doctor.Warn, Value: "end on " + at.UTC().Format("2 Jan 2006"),
+			Detail: "This installation's own certificate authority ends then, and no node can connect any more. What runs on them goes on.",
+			Fix:    "After that day, make a new command for each node and run it there: it gets its place back with what it runs", Command: "kild nodes add --replace " + list[0].Name})
+	}
+	return out
+}
+
+// ---- API ----
+
+// NodeList is every machine, and whether more can join.
+type NodeList struct {
+	Nodes    []nodes.Node      `json:"nodes" nullable:"false" doc:"The server's own machine first, then the others, oldest first."`
+	Listener nodes.Listener    `json:"listener" doc:"The address machines connect to."`
+	Joining  []nodes.JoinToken `json:"joining" nullable:"false" doc:"Commands from Add a node that nobody ran yet."`
+	Adding   bool              `json:"adding" doc:"Machines can be added: the nodes flag is on."`
+	Version  string            `json:"version" doc:"The server's version, which nodes update to."`
+}
+
+// NodeJoin is a new join command.
+type NodeJoin struct {
+	nodes.JoinToken
+	Command  string         `json:"command" doc:"Run on the new machine: installs the agent and joins. It works once."`
+	Rejoin   string         `json:"rejoin" doc:"For a machine that has Kild installed already."`
+	Listener nodes.Listener `json:"listener"`
+}
+
+// nodesAdmin: machines are for instance admins. A token whose scopes leave out
+// managing the instance cannot change them, whoever owns it.
+func (s *Server) nodesAdmin(ctx context.Context, act authz.Action) (context.Context, error) {
+	p, err := me(ctx)
+	if err != nil {
+		return ctx, err
+	}
+	if !p.IsAdmin() {
+		return ctx, problem(http.StatusForbidden, "admin_only", "Only instance admins can see nodes",
+			"Nodes are the machines this Kild runs on. Ask an owner or admin, or to be made an admin in Settings, Users.")
+	}
+	return store.WithActor(ctx, p.UserID()), s.Authz.Check(ctx, p, act, authz.Resource{Kind: authz.KindInstance})
+}
+
+func (s *Server) serverNode() nodes.Node {
+	f, u := agent.ThisMachine(cmp.Or(s.dataDir, "."))
+	return nodes.Node{ID: nodes.ServerID, Name: nodes.ServerID, Server: true, State: nodes.StateReady, Usable: true, Facts: nodes.FactsOf(f), Usage: nodes.UsageOf(u),
+		Checks: []nodes.Check{}, Steps: []nodes.Step{}, Warnings: []string{}, Work: []nodes.Work{}}
+}
+
+// notServer refuses to change the server's own machine: it is where Kild itself runs.
+func notServer(ref, what string) error {
+	if ref != nodes.ServerID {
+		return nil
+	}
+	return problem(http.StatusConflict, "server_machine", "This is the server's own machine",
+		"Kild itself runs on it, so it cannot be "+what+". For new sandboxes, set sandbox.node to another node to keep them off it.")
+}
+
+func (s *Server) joinCommands(t *nodes.JoinToken) (install, rejoin string) {
+	args := ""
+	for _, a := range t.Servers { // quoted: a shell reads the brackets of an IPv6 address as a pattern
+		args += " --server '" + a + "'"
+	}
+	if t.Replace != "" {
+		rejoin = " --replace"
+	}
+	version := "" // the server's own: a node newer than the server takes no work
+	if v, ok := update.ParseVersion(s.version); ok {
+		version = " --version " + v.String()
+		if src := update.NewSource(); src.Base != "" && src.Base != update.DefaultBaseURL {
+			version += " --base-url '" + src.Base + "'"
+		}
+	}
+	// The token stays out of the process list, which everyone on that machine can read.
+	return "curl -fsSL " + installURL + " | KILD_JOIN_TOKEN=" + t.Token + " sh -s -- --node" + version + args + rejoin,
+		"echo " + t.Token + " | sudo kild agent join -" + args + rejoin
+}
+
+func workNames(work []nodes.Work, f func(nodes.Work) bool) string {
+	var names []string
+	for _, w := range work {
+		if f(w) {
+			names = append(names, w.Name+" ("+w.Kind+")")
+		}
+	}
+	const most = 10
+	if len(names) > most {
+		names = append(names[:most], fmt.Sprintf("and %d more", len(names)-most))
+	}
+	return strings.Join(names, ", ")
+}
+
+func (s *Server) registerNodes() {
+	tags := []string{"Nodes"}
+	type nodeOut struct{ Body nodes.Node }
+	type nodePath struct {
+		ID string `path:"id" doc:"A node's id or name."`
+	}
+	show := func(ctx context.Context, ref string) (*nodeOut, error) {
+		n, err := s.nodes.Get(ctx, ref)
+		if err != nil {
+			return nil, s.fail(err)
+		}
+		return &nodeOut{*n}, nil
+	}
+
+	huma.Register(s.api, huma.Operation{OperationID: "list-nodes", Method: http.MethodGet, Path: "/v1/nodes", Tags: tags,
+		Summary: "List nodes (instance admins)",
+		Description: "The machines of this Kild with their state, load and what runs on them, from what the server knows already: a node that hangs does not slow the page down. " +
+			"Live: node.changed on the nodes topic says when to read it again."},
+		func(ctx context.Context, _ *struct{}) (*struct{ Body NodeList }, error) {
+			ctx, err := s.nodesAdmin(ctx, authz.Read)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			list, err := s.nodes.List(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			open, err := s.nodes.Tokens(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body NodeList }{NodeList{Nodes: append([]nodes.Node{s.serverNode()}, list...), Listener: s.nodes.Listener(ctx), Joining: open,
+				Adding: nodes.Flag.On(s.cfg, config.Instance), Version: s.version}}, nil
+		})
+
+	type nodeTokenIn struct {
+		Body struct {
+			Name    string `json:"name,omitempty" maxLength:"40" doc:"What to call the machine. Empty: its host name."`
+			Replace string `json:"replace,omitempty" doc:"A node whose place the machine takes, with its name and id: after a new disk, or a restored backup."`
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "create-node-join-token", Method: http.MethodPost, Path: "/v1/nodes/join-tokens", Tags: tags, DefaultStatus: http.StatusCreated,
+		Summary: "Make a command that adds a machine",
+		Description: "The answer holds the whole command. It works once and for cluster.join.ttl, and its token is shown only here. " +
+			"The token carries the hash of this installation's certificate, so the machine knows it talks to the right server before it sends the secret. Opens the node address if it was closed."},
+		func(ctx context.Context, in *nodeTokenIn) (*struct {
+			CacheControl string `header:"Cache-Control"`
+			Body         NodeJoin
+		}, error) {
+			ctx, err := s.nodesAdmin(ctx, authz.Manage)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if in.Body.Replace != "" {
+				if err := notServer(in.Body.Replace, "replaced"); err != nil {
+					return nil, s.fail(err)
+				}
+			}
+			t, err := s.nodes.CreateToken(ctx, strings.TrimSpace(in.Body.Name), strings.TrimSpace(in.Body.Replace))
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			out := NodeJoin{JoinToken: *t, Listener: s.nodes.Listener(ctx)}
+			out.Command, out.Rejoin = s.joinCommands(t)
+			return &struct {
+				CacheControl string `header:"Cache-Control"`
+				Body         NodeJoin
+			}{"no-store", out}, nil
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "get-node-join-token", Method: http.MethodGet, Path: "/v1/nodes/join-tokens/{id}", Tags: tags,
+		Summary: "A join command's progress", Description: "nodeId is set once a machine used it. The token itself is never shown again."},
+		func(ctx context.Context, in *idPath) (*struct{ Body nodes.JoinToken }, error) {
+			ctx, err := s.nodesAdmin(ctx, authz.Read)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			t, err := s.nodes.Token(ctx, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body nodes.JoinToken }{*t}, nil
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "revoke-node-join-token", Method: http.MethodDelete, Path: "/v1/nodes/join-tokens/{id}", Tags: tags, DefaultStatus: http.StatusNoContent,
+		Summary: "Make a join command useless", Description: "For a command that went to the wrong place. One that was used already is refused: remove the node instead."},
+		func(ctx context.Context, in *idPath) (*empty, error) {
+			ctx, err := s.nodesAdmin(ctx, authz.Manage)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return nil, s.fail(s.nodes.RevokeToken(ctx, in.ID))
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "get-node", Method: http.MethodGet, Path: "/v1/nodes/{id}", Tags: tags, Summary: "Get a node"},
+		func(ctx context.Context, in *nodePath) (*nodeOut, error) {
+			ctx, err := s.nodesAdmin(ctx, authz.Read)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if in.ID == nodes.ServerID {
+				return &nodeOut{s.serverNode()}, nil
+			}
+			return show(ctx, in.ID)
+		})
+
+	type nodeRenameIn struct {
+		ID   string `path:"id" doc:"A node's id or name."`
+		Body struct {
+			Name string `json:"name" maxLength:"40"`
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "rename-node", Method: http.MethodPatch, Path: "/v1/nodes/{id}", Tags: tags,
+		Summary: "Rename a node", Description: "Its id stays, and so does everything on it. Settings that name a node (sandbox.node) are not changed along."},
+		func(ctx context.Context, in *nodeRenameIn) (*nodeOut, error) {
+			ctx, err := s.nodesAdmin(ctx, authz.Manage)
+			if err == nil {
+				err = notServer(in.ID, "renamed")
+			}
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			n, err := s.nodes.Get(ctx, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if err := s.nodes.Rename(ctx, n.ID, strings.TrimSpace(in.Body.Name)); err != nil {
+				return nil, s.fail(err)
+			}
+			return show(ctx, n.ID)
+		})
+
+	type nodeRemoveIn struct {
+		ID      string `path:"id" doc:"A node's id or name."`
+		Confirm string `query:"confirm" doc:"The node's name."`
+		Work    string `query:"work" enum:"delete,leave" doc:"What happens to what is on it. delete: all of it is deleted first, which needs the node connected. leave: nothing there is stopped, and its sandboxes are marked lost; also for a connected node that is broken or no longer trusted. Empty: delete while it is connected, leave once it is unreachable."`
+	}
+	type nodeRemoveOut struct {
+		Body struct {
+			Left string `json:"left,omitempty" doc:"What may still run on the machine because nothing there was stopped, and how to clean it up."`
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "remove-node", Method: http.MethodDelete, Path: "/v1/nodes/{id}", Tags: tags,
+		Summary: "Remove a node",
+		Description: "Deletes the sandboxes, snapshots and dev boxes on it (work=delete), then its certificate stops working. With work=leave nothing there is stopped: what was on it is marked lost, " +
+			"and the answer says what may still run there. When something cannot be deleted the node stays, closed for new work (502 node_work_stays). Needs confirm=<name>."},
+		func(ctx context.Context, in *nodeRemoveIn) (*nodeRemoveOut, error) {
+			ctx, err := s.nodesAdmin(ctx, authz.Manage)
+			if err == nil {
+				err = notServer(in.ID, "removed")
+			}
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			n, err := s.nodes.Get(ctx, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if in.Confirm != n.Name {
+				what := "Removing node “" + n.Name + "”"
+				if names := workNames(n.Work, func(nodes.Work) bool { return true }); names != "" {
+					what += " with " + names
+				}
+				return nil, confirmRequired(what, fmt.Sprintf("?confirm=%s (the node's name)", n.Name))
+			}
+			// Half a removal is worse than a slow one, so a closed page does not stop it.
+			left, err := s.nodes.Remove(context.WithoutCancel(ctx), n.ID, in.Work)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			out := &nodeRemoveOut{}
+			out.Body.Left = left
+			return out, nil
+		})
+
+	simple := func(id, action, what, summary, desc string, do func(ctx context.Context, ref string) error) {
+		huma.Register(s.api, huma.Operation{OperationID: id, Method: http.MethodPost, Path: "/v1/nodes/{id}/" + action, Tags: tags, Summary: summary, Description: desc},
+			func(ctx context.Context, in *nodePath) (*nodeOut, error) {
+				ctx, err := s.nodesAdmin(ctx, authz.Manage)
+				if err == nil {
+					err = notServer(in.ID, what)
+				}
+				if err == nil {
+					err = do(ctx, in.ID)
+				}
+				if err != nil {
+					return nil, s.fail(err)
+				}
+				return show(ctx, in.ID)
+			})
+	}
+	simple("cordon-node", "cordon", "closed for new work", "Stop new work on a node", "What runs there stays, and what is paused there may still wake up.",
+		func(ctx context.Context, ref string) error { return s.nodes.Cordon(ctx, ref, true) })
+	simple("uncordon-node", "uncordon", "opened for new work", "Allow new work on a node again", "Also ends a drain.",
+		func(ctx context.Context, ref string) error { return s.nodes.Cordon(ctx, ref, false) })
+	simple("check-node", "check", "checked here: use kild doctor", "Check what a node has installed", "Looks again at containerd, the network and gVisor, and starts a throwaway sandbox. Every failed check carries the command that fixes it.",
+		func(ctx context.Context, ref string) error { _, err := s.nodes.Check(ctx, ref); return err })
+	simple("update-node", "update", "updated here: use kild update", "Update a node to the server's version", "One node at a time. Its sandboxes keep running while its agent restarts.", s.nodes.Update)
+
+	type nodeDrainIn struct {
+		ID      string `path:"id" doc:"A node's id or name."`
+		Force   bool   `query:"force" doc:"Do not wait for sandboxes in use: pause those too."`
+		Cancel  bool   `query:"cancel" doc:"End the drain and allow new work as before."`
+		Confirm bool   `query:"confirm" doc:"Required, except with cancel: it pauses what runs there."`
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "drain-node", Method: http.MethodPost, Path: "/v1/nodes/{id}/drain", Tags: tags,
+		Summary: "Move work away from a node",
+		Description: "Closes it for new work and pauses what nobody uses, with its memory and files kept on the node. Sandboxes in use are waited for, up to cluster.drain.timeout; then the node asks: " +
+			"force pauses them too, cancel goes back. Drained, the machine can be switched off."},
+		func(ctx context.Context, in *nodeDrainIn) (*nodeOut, error) {
+			ctx, err := s.nodesAdmin(ctx, authz.Manage)
+			if err == nil {
+				err = notServer(in.ID, "drained")
+			}
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if in.Cancel {
+				if err := s.nodes.CancelDrain(ctx, in.ID); err != nil {
+					return nil, s.fail(err)
+				}
+				return show(ctx, in.ID)
+			}
+			n, err := s.nodes.Get(ctx, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if !in.Confirm {
+				detail := "Node " + n.Name + " gets no new work"
+				if names := workNames(n.Work, func(w nodes.Work) bool { return w.Running && !w.InUse }); names != "" {
+					detail += ". Paused now: " + names
+				}
+				if names := workNames(n.Work, func(w nodes.Work) bool { return w.Running && w.InUse }); names != "" {
+					if in.Force {
+						detail += ". In use, and paused now too: " + names
+					} else {
+						detail += ". In use, and waited for: " + names
+					}
+				}
+				return nil, problem(http.StatusPreconditionRequired, "confirmation_required", "Confirmation required", detail+". Repeat the request with ?confirm=true.")
+			}
+			if err := s.nodes.StartDrain(context.WithoutCancel(ctx), n.ID, in.Force); err != nil {
+				return nil, s.fail(err)
+			}
+			return show(ctx, n.ID)
+		})
+}

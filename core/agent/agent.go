@@ -98,6 +98,7 @@ type Agent struct {
 	host   *component.Host
 	token  string
 	images *imageService
+	remote *remote // the connection to the server this machine joined, if it did
 }
 
 // Run starts the agent and blocks until ctx ends. Workloads keep running after it returns.
@@ -148,6 +149,8 @@ func Run(ctx context.Context, o Options) error {
 	var protocols http.Protocols
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true) // h2c: bidirectional streams (Exec) over the socket
+	a.remote = newRemote(cfg, a, mux)
+	go a.remote.run(ctx)
 	srv := &http.Server{Handler: a.auth(mux), Protocols: &protocols, ReadHeaderTimeout: 10 * time.Second}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()

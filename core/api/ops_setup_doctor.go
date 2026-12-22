@@ -69,6 +69,7 @@ func (s *Server) doctorReport(ctx context.Context, groups []string, domain strin
 		}
 		r.Checks = append(r.Checks, accessChecks(s.gates.AllAccess(ctx, false), names, used)...)
 		r.Checks = append(r.Checks, s.selfTestChecks(ctx)...)
+		r.Checks = append(r.Checks, s.nodeDoctor(ctx)...)
 	}
 	return r
 }
@@ -94,11 +95,11 @@ func (s *Server) selfTestChecks(ctx context.Context) []doctor.Check {
 		list, _ := ac.Components(ctx) // unreachable: the agent's own checks say so
 		for _, ci := range list {
 			if strings.HasPrefix(ci.Component, deploy.KindContainer+"/") {
-				ids = append(ids, [2]string{deploy.AgentPrefix + ci.Name, ci.Name})
+				ids = append(ids, [2]string{deploy.AgentID("", ci.Name), ci.Name})
 			}
 		}
 	}
-	comps := &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent}
+	comps := &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes}
 	out := []doctor.Check{}
 	for _, in := range ids {
 		c, err := comps.Container(in[0])

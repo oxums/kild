@@ -65,6 +65,8 @@ func (m *Manager) Exec(ctx context.Context, id string, req SandboxExec, out func
 		if err := m.reset(ctx, id); err != nil {
 			return 0, false, err
 		}
+		m.command(id, 1)
+		defer m.command(id, -1)
 		defer func() {
 			if err := m.reset(context.WithoutCancel(ctx), id); err != nil {
 				m.log.Debug("sandbox: refilling its time after a command", "sandbox", id, "err", err)
@@ -97,7 +99,7 @@ func (m *Manager) Exec(ctx context.Context, id string, req SandboxExec, out func
 		defer tc()
 	}
 	st := c.Exec(ctx)
-	if err := st.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Start{Start: &containerv1.ExecStart{Handle: rec.Handle, Command: argv, Env: req.Env}}}); err != nil {
+	if err := st.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Start{Start: &containerv1.ExecStart{Handle: rec.Handle, Command: argv, Env: req.Env}}}); err != nil && !errors.Is(err, io.EOF) { // EOF: it failed already, and Receive says why
 		return 0, false, backendErr("run the command", rec.Backend, err)
 	}
 	go func() {
@@ -134,6 +136,15 @@ func (m *Manager) Exec(ctx context.Context, id string, req SandboxExec, out func
 			_ = st.CloseResponse()
 			return x.ExitCode, false, nil
 		}
+	}
+}
+
+// command counts the commands running in a sandbox: a drain waits for them.
+func (m *Manager) command(id string, d int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.commands[id] += d; m.commands[id] <= 0 {
+		delete(m.commands, id)
 	}
 }
 
@@ -197,7 +208,8 @@ func (m *Manager) Workload(ctx context.Context, id string) (*terminal.Workload, 
 	if err != nil {
 		return nil, nil, backendErr("reach the sandbox", rec.Backend, err)
 	}
+	caps, _ := m.capabilities(ctx, rec.Backend)
 	r := terminal.Replica{Handle: rec.Handle, Healthy: true, StartedMs: rec.CreatedAt.UnixMilli()}
-	return &terminal.Workload{Backend: c, BackendID: rec.Backend, Caps: m.capabilities(ctx, rec.Backend), Replica: r, Replicas: []terminal.Replica{r},
+	return &terminal.Workload{Backend: c, BackendID: rec.Backend, Caps: caps, Replica: r, Replicas: []terminal.Replica{r},
 		Find: map[string]string{LabelSandbox: rec.ID}}, &rec.Sandbox, nil
 }

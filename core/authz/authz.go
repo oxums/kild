@@ -336,7 +336,7 @@ func (a *Authorizer) Topic(ctx context.Context, p *auth.Principal, topic string)
 		return err == nil && allowed
 	}
 	switch {
-	case topic == domain.TopicAudit: // the audit log (core/audit): instance admins
+	case topic == domain.TopicAudit, topic == domain.TopicNodes: // the audit log (core/audit) and the machines (core/nodes): instance admins
 		return ok(Manage, Resource{Kind: KindInstance}, nil)
 	case topic == domain.TopicInstance:
 		return ok(Read, Resource{Kind: KindInstance}, nil)

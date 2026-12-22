@@ -175,7 +175,10 @@ func (m *Manager) Expose(ctx context.Context, id, actor string, req PortExpose) 
 	if mx := setPortsMax.Get(m.cfg, chain); i < 0 && len(rec.Ports) >= mx {
 		return nil, nil, problem(409, "limit", "Too many exposed ports", fmt.Sprintf("This sandbox exposes %d ports, the most sandbox.ports.max_per_sandbox allows. Remove one, or raise the setting.", len(rec.Ports)))
 	}
-	switch {
+	switch node := nodeOf(rec.Backend); {
+	case node != "":
+		return nil, nil, problem(409, "needs_server", "Ports of a sandbox on another node cannot be exposed yet",
+			"The router runs on the server's own machine and cannot reach sandboxes on nodes until nodes share a network. Create the sandbox with node \"server\" to expose its ports; commands, files and terminals work on every node.")
 	case rec.Network == NetNone:
 		return nil, nil, problem(409, "no_network", "This sandbox has no network",
 			"It was created with network none (loopback only), so nothing outside can reach its ports. Create a sandbox with network isolated or private.")

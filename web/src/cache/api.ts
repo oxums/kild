@@ -39,10 +39,11 @@ export interface CacheApi {
   checkMirror(upstream: string): Promise<MirrorCheck>;
   mirrorHosts(): Promise<MirrorHost[]>;
 
-  images(): Promise<NodeImages>;
-  pruneImages(): Promise<ImagesPruned>;
+  /** `node`: a node's id (D350); empty: the server's own machine. */
+  images(node?: string): Promise<NodeImages>;
+  pruneImages(node?: string): Promise<ImagesPruned>;
   /** `namespace`: as listed (a sandbox image's); omitted for the agent's own. */
-  removeImage(ref: string, namespace?: string): Promise<void>;
+  removeImage(ref: string, namespace?: string, node?: string): Promise<void>;
 
   /** Tool caches (Turborepo, Nx, Bazel…) of a project. */
   toolCaches(projectId: string): Promise<ToolCachesView>;
@@ -99,9 +100,9 @@ const live: CacheApi = {
   checkMirror: (upstream) => post(`/v1/cache/mirrors/${enc(upstream)}/check`),
   mirrorHosts: async () => (await get<MirrorHost[] | null>("/v1/cache/mirrors/hosts")) ?? [],
 
-  images: () => get("/v1/cache/images"),
-  pruneImages: () => post("/v1/cache/images/prune"),
-  removeImage: async (ref, namespace) => void (await call(`/v1/cache/images?ref=${enc(ref)}${namespace ? `&namespace=${enc(namespace)}` : ""}`, { method: "DELETE" })),
+  images: (node) => get(`/v1/cache/images${node ? `?node=${enc(node)}` : ""}`),
+  pruneImages: (node) => post(`/v1/cache/images/prune${node ? `?node=${enc(node)}` : ""}`),
+  removeImage: async (ref, namespace, node) => void (await call(`/v1/cache/images?ref=${enc(ref)}${namespace ? `&namespace=${enc(namespace)}` : ""}${node ? `&node=${enc(node)}` : ""}`, { method: "DELETE" })),
 
   toolCaches: (projectId) => get(`/v1/projects/${enc(projectId)}/tool-caches`),
   setToolCache: async (projectId, tool, enabled) => (await (await call(`/v1/projects/${enc(projectId)}/tool-caches/${enc(tool)}`, { method: "PUT", json: { enabled } })).json()) as ToolCachesView,

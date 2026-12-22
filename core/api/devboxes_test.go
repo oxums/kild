@@ -140,6 +140,9 @@ func TestDevboxRoutes(t *testing.T) {
 	owner.fails(http.StatusPreconditionRequired, "confirmation_required", "DELETE", "/v1/devboxes/"+b.ID, nil)
 	owner.ok("DELETE", "/v1/devboxes/"+b.ID+"?confirm=true", nil, nil)
 	owner.fails(http.StatusNotFound, "not_found", "GET", "/v1/devboxes/"+b.ID, nil)
+	owner.fails(http.StatusPreconditionRequired, "confirmation_required", "DELETE", "/v1/devboxes/"+attached.ID+"?force=true", nil)
+	owner.ok("DELETE", "/v1/devboxes/"+attached.ID+"?confirm=true&force=true", nil, nil)
+	owner.fails(http.StatusNotFound, "not_found", "GET", "/v1/devboxes/"+attached.ID, nil)
 
 	// Prebuilds.
 	var pbs struct {

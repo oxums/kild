@@ -13,6 +13,7 @@ import { useReduce, useSpring } from "@/lib/motion";
 import { CommandLine } from "@/screens/doctor-parts";
 import { SettingText } from "@/settings/SettingLink";
 import { useSetting } from "@/settings/store";
+import { NodeTag } from "@/nodes/parts";
 import { errText } from "@/traces/http";
 import { Button, IconButton } from "@/ui/button";
 import { openContextMenu, useContextMenu } from "@/ui/context-menu";
@@ -30,7 +31,7 @@ import { CreateDialog } from "./CreateDialog";
 import { EmptySnapshots } from "./EmptySnapshots";
 import { FixCard } from "@/fixes/FixHint";
 import { useFixHint } from "@/fixes/api";
-import { busy, can, messageParts, minutesLabel, parseMinutes, sandboxLeft, sandboxTone, spanText, stateLabel, timeSplit } from "./logic";
+import { busy, can, LOST, messageParts, minutesLabel, parseMinutes, sandboxLeft, sandboxTone, spanText, stateLabel, timeSplit } from "./logic";
 import { useSandboxes, useSandboxesLive, useSandboxSnapshots } from "./queries";
 import { PortsView } from "./PortsView";
 import { RunView } from "./RunView";
@@ -63,7 +64,7 @@ export function StateMark({ s }: { s: Sandbox }) {
 
 function Countdown({ s, now }: { s: Sandbox; now: number }) {
   const warn = useSetting("ui.sandboxes.timeout_warning");
-  if (s.state === "failed" || s.state === "stopped") return <span className="text-fg-subtle">—</span>;
+  if (s.state === "failed" || s.state === "stopped" || s.state === "lost") return <span className="text-fg-subtle">-</span>;
   const left = sandboxLeft(s, now);
   return (
     <span
@@ -80,12 +81,17 @@ export function SandboxesPage({
   envId,
   selected,
   tab,
+  start,
+  onStarted,
   onSelect,
 }: {
   projectId: string;
   envId: string;
   selected?: string;
   tab?: SandboxTab;
+  /** A link asked for New sandbox, with this node picked. */
+  start?: { node?: string };
+  onStarted?(): void;
   onSelect(id: string | undefined, tab?: SandboxTab): void;
 }) {
   useSandboxesLive(envId);
@@ -155,10 +161,15 @@ export function SandboxesPage({
       <SandboxSshHost />
       <CreateDialog
         envId={envId}
-        open={!!creating}
-        onOpenChange={(o) => !o && setCreating(null)}
+        open={!!creating || !!start}
+        onOpenChange={(o) => {
+          if (o) return;
+          setCreating(null);
+          onStarted?.();
+        }}
         snapshots={snaps.data ?? []}
         from={creating?.from}
+        node={start?.node}
         onCreated={(s) => open(s, "terminal")}
       />
     </div>
@@ -182,7 +193,10 @@ function Row({ s, now, active, onOpen }: { s: Sandbox; now: number; active: bool
       >
         <StateMark s={s} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-medium text-fg">{s.name}</span>
+          <span className="flex items-center gap-1.5">
+            <span className="truncate text-[13px] font-medium text-fg">{s.name}</span>
+            <NodeTag name={s.nodeName} />
+          </span>
           <span className="block truncate font-mono text-2xs text-fg-subtle">{s.image}</span>
         </span>
         <span className="flex w-20 shrink-0 flex-col items-end text-2xs leading-4">
@@ -225,12 +239,15 @@ function SnapshotRow({ x, onStart }: { x: SandboxSnapshot; onStart(): void }) {
       <div onContextMenu={menu} className="group flex items-center gap-2 rounded-md px-2.5 py-1.5 hover:bg-tint/[0.04]">
         <Camera size={14} className="shrink-0 text-fg-subtle" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] text-fg">{x.name}</span>
+          <span className="flex items-center gap-1.5">
+            <span className="truncate text-[13px] text-fg">{x.name}</span>
+            <NodeTag name={x.nodeName} />
+          </span>
           <span className="block truncate text-2xs text-fg-subtle">
-            {ago(x.createdAt)} · {bytes(x.sizeBytes)}
+            {x.lost ? <span className="text-crashed">Lost with its node</span> : ago(x.createdAt)} · {bytes(x.sizeBytes)}
           </span>
         </span>
-        <IconButton label="New sandbox from it" size="icon-sm" icon={Play} onClick={onStart} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
+        <IconButton label={x.lost ? "Its node was removed, and the snapshot with it" : "New sandbox from it"} disabled={x.lost} size="icon-sm" icon={Play} onClick={onStart} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
         <IconButton label="More" size="icon-sm" icon={MoreHorizontal} onClick={(e) => openContextMenu({ clientX: e.clientX, clientY: e.clientY, currentTarget: e.currentTarget }, entries())} />
       </div>
     </motion.li>
@@ -252,12 +269,29 @@ function Detail({ s, now, tab, onTab, onGone }: { s: Sandbox; now: number; tab: 
     { kind: "separator" },
     { kind: "item", label: s.timer?.holdEndsAt ? "Release hold" : "Hold time", icon: Hand, onSelect: () => void toggleHold(s).catch(() => {}) },
   ];
+  // On a node that was removed without stopping it (D350): nothing here can act on it any more.
+  if (s.state === "lost")
+    return (
+      <EmptyState
+        icon={Boxes}
+        title={`${s.name} is lost`}
+        body={s.message || LOST}
+        action={
+          <Button size="sm" variant="danger" icon={Trash2} onClick={() => deleteSandbox(s).then((gone) => gone && onGone(), () => {})}>
+            Forget…
+          </Button>
+        }
+      />
+    );
   return (
     <>
       <header className="flex items-center gap-3 px-4 pt-3">
         <StateMark s={s} />
         <div className="min-w-0 flex-1">
-          <h2 className="truncate font-display text-[15px] font-semibold">{s.name}</h2>
+          <h2 className="flex items-center gap-2 font-display text-[15px] font-semibold">
+            <span className="truncate">{s.name}</span>
+            <NodeTag name={s.nodeName} />
+          </h2>
           <Truncated as="p" className="text-2xs text-fg-subtle">
             <span className={toneText[sandboxTone(s.state)]}>{stateLabel[s.state]}</span> · {s.message || `${s.cpu} vCPU · ${bytes(s.memoryBytes)} · ${s.network} network`} · <Countdown s={s} now={now} />
           </Truncated>
@@ -445,6 +479,7 @@ function InfoView({ s, now }: { s: Sandbox; now: number }) {
   const rows: [string, string, string?][] = [
     ["ID", s.id],
     ["Image", s.image],
+    ...(s.nodeName ? ([["Node", s.nodeName]] as [string, string][]) : []),
     ["Backend", s.backend],
     ["Resources", `${s.cpu} vCPU · ${bytes(s.memoryBytes)}`],
     ["Network", s.network],

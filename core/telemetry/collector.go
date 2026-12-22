@@ -60,6 +60,9 @@ type Collector struct {
 	Host   Host
 	Config *config.Resolver
 	Log    *slog.Logger
+	// Labels says whose workload an instance's list entry is, from its labels;
+	// nil: nobody's, so it is not collected. A nil func keeps the labels.
+	Labels func(instance string, labels map[string]string) map[string]string
 	// OnLog receives every line with its workload's kild.* labels.
 	OnLog func(labels map[string]string, l Line)
 	// OnStats receives every workload reading with its kild.* labels.
@@ -189,8 +192,22 @@ func (c *Collector) discover(ctx context.Context) {
 			if wasFailing {
 				c.Log.Info("listing workloads works again", "instance", s.ID)
 			}
+			// A sandbox has one workload. A node can list any number under one id, and each one followed costs a stream.
+			boxes := map[string]*containerv1.Workload{}
 			for _, w := range res.Msg.Workloads {
-				lb := sandboxLabels(w.GetSpec().GetLabels())
+				if id := w.GetSpec().GetLabels()[labelSandbox]; id != "" && (boxes[id] == nil || !runs(boxes[id]) && runs(w)) {
+					boxes[id] = w
+				}
+			}
+			for _, w := range res.Msg.Workloads {
+				lb := w.GetSpec().GetLabels()
+				if id := lb[labelSandbox]; id != "" && boxes[id] != w || len(w.Handle) > maxHandle {
+					continue
+				}
+				if c.Labels != nil {
+					lb = c.Labels(s.ID, lb)
+				}
+				lb = sandboxLabels(lb)
 				if lb[LabelResource] == "" {
 					continue // not a Kild workload
 				}
@@ -240,6 +257,13 @@ func (c *Collector) discover(ctx context.Context) {
 			delete(c.marks, hk)
 		}
 	}
+}
+
+// maxHandle bounds what a node can make the server keep per workload; real handles are container ids.
+const maxHandle = 1024
+
+func runs(w *containerv1.Workload) bool {
+	return w.State == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING
 }
 
 // Sandbox workloads (core/sandbox, D90) carry their own labels.

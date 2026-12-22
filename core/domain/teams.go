@@ -22,6 +22,9 @@ const TokenInvite TokenType = "inv"
 // TopicAudit carries audit.recorded events; instance admins only.
 const TopicAudit = "audit"
 
+// TopicNodes carries node.changed events (core/nodes); instance admins only.
+const TopicNodes = "nodes"
+
 // Invite is a single-use, expiring link that makes its redeemer a member
 // with a role. Only the secret's hash is stored.
 type Invite struct {

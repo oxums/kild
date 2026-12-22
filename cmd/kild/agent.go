@@ -132,6 +132,16 @@ func agentStatusCmd(cfgPath *string) *cobra.Command {
 				}
 				_, _ = fmt.Fprintf(out, "  %s %-16s %s\n", mark, c.Name, text)
 			}
+			if n := i.GetNode(); n != nil {
+				mark := "✓"
+				if n.State != "connected" {
+					mark = "✗"
+				}
+				_, _ = fmt.Fprintf(out, "\nnode of another Kild:\n  %s %s (%s) %s to %s\n", mark, n.Name, n.NodeId, n.State, n.Server)
+				if n.Detail != "" {
+					_, _ = fmt.Fprintf(out, "    %s\n", n.Detail)
+				}
+			}
 			comps, err := cl.Agent.ListComponents(ctx, connect.NewRequest(&agentv1.ListComponentsRequest{}))
 			if err != nil {
 				return err

@@ -105,10 +105,19 @@ export function HealthBadge({ state, enabled, className }: { state: ComponentSta
 }
 
 /** Marks a component the kild agent runs as root (agent:<name>): its lifecycle follows the agent. */
-export function AgentPill({ className }: { className?: string }) {
+export function AgentPill({ c, className }: { c?: Pick<ComponentInstance, "nodeName" | "stale">; className?: string }) {
+  const on = c?.nodeName;
   return (
-    <Tip content="Run by the kild agent (root) on this host. It starts and stops with the agent: sudo systemctl restart kild-agent">
-      <span className={cn("inline-flex h-5 shrink-0 items-center rounded-full bg-tint/[0.06] px-1.5 text-[10.5px] font-medium text-fg-muted", className)}>agent</span>
+    <Tip
+      content={
+        on
+          ? `Run by the kild agent (root) on node ${on}. ${c.stale ? "The node did not answer, so this is its last known state." : "It starts and stops with that agent. On that machine: sudo systemctl restart kild-agent"}`
+          : "Run by the kild agent (root) on this host. It starts and stops with the agent: sudo systemctl restart kild-agent"
+      }
+    >
+      <span className={cn("inline-flex h-5 max-w-40 shrink-0 items-center rounded-full bg-tint/[0.06] px-1.5 text-[10.5px] font-medium text-fg-muted", c?.stale && "text-warning", className)}>
+        <span className="truncate">{on ? `${on}${c.stale ? ", last known" : ""}` : "agent"}</span>
+      </span>
     </Tip>
   );
 }

@@ -60,7 +60,7 @@ The one opening is the per-project flag "Reachable from other environments" (D14
 | `kild server` | An unprivileged user | systemd sandboxing: no new privileges, read-only system, private temp, empty capability set, restricted address families, a system call filter |
 | `kild agent` | root | A narrow typed API on a unix socket with mode 0600 and peer credentials checked. It has no "run this command" call |
 | Components | Their own user each | systemd sandboxing and a per-component token. Extra privileges are declared in the manifest and approved by an admin at install |
-| Remote agents | root on their node | Mutual TLS with certificates issued by the server at join time |
+| Remote agents | root on their node | Mutual TLS with short-lived certificates issued by the server at join time (D350). The node opens the connection and can only join, renew and answer on it; what it says is treated as untrusted |
 
 ## Component trust
 

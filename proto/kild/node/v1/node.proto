@@ -1,0 +1,146 @@
+// UNSTABLE: may change without notice until Phase 4 freezes it.
+//
+// kild.node.v1 is how another machine joins this Kild and stays connected
+// (docs/33-p4-build.md "nodes", D350). It has two halves:
+//
+//   - NodeService is what the server accepts from a machine on cluster.listen,
+//     over TLS 1.3 with a certificate of Kild's own cluster authority. Together
+//     with the tunnel below it is everything a node may ask of the server.
+//   - NodeAgentService is what the server may ask of a node, over the tunnel,
+//     beside the whole of kild.agent.v1 and /components/<name>/.
+//
+// The tunnel: the node sends "GET /tunnel" with "Upgrade: kild-tunnel" on the
+// same listener, with its certificate and a TunnelHello (base64 in the header
+// Kild-Tunnel-Hello). The server answers 101 with a TunnelWelcome (header
+// Kild-Tunnel-Welcome), and from there the roles turn round: the server is the
+// HTTP/2 client and the node the HTTP/2 server on that one connection. A
+// refusal is an ordinary HTTP answer with a Refusal as protobuf JSON.
+//
+// A node older or newer than the server must still be able to say who it is,
+// renew and be updated, so TunnelHello, TunnelWelcome, Refusal, Renew and
+// Update only ever gain optional fields.
+syntax = "proto3";
+
+package kild.node.v1;
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/node/v1;nodev1";
+
+service NodeService {
+  // Trade a join token and a signing request for a node certificate. The node
+  // calls it only after the server proved it holds the key behind the root
+  // certificate whose hash is in the token.
+  rpc Join(JoinRequest) returns (JoinResponse);
+  // Trade a signing request for a new certificate. The caller is the node its
+  // client certificate names; one that expired is accepted for
+  // cluster.cert.expired_grace.
+  rpc Renew(RenewRequest) returns (RenewResponse);
+}
+
+service NodeAgentService {
+  // The server's pulse on every connection, answered with the machine's use.
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+  // Start this machine's own updater for the server's version; it answers once
+  // the updater runs, and the node reconnects on the new version.
+  rpc Update(UpdateRequest) returns (UpdateResponse);
+}
+
+// NodeFacts is what a machine says about itself. All of it is a claim: shown to
+// admins, never used to decide who a node is.
+message NodeFacts {
+  string hostname = 1;
+  string version = 2; // the kild version it runs
+  string os = 3; // "Debian GNU/Linux 13 (trixie)"
+  string arch = 4; // GOARCH: "amd64", "arm64"
+  string kernel = 5;
+  // A hash of /etc/machine-id salted with the root certificate. A hint only:
+  // machines cloned from one image share it.
+  string machine = 6;
+  repeated string addresses = 7; // the machine's own global addresses
+}
+
+message JoinRequest {
+  string token_id = 1;
+  string secret = 2;
+  // A PKCS #10 signing request in DER. Only its public key is used.
+  bytes csr = 3;
+  NodeFacts facts = 4;
+  // Take the place of the node this machine was: the one its client certificate
+  // names, or the one the token was made for.
+  bool replace = 5;
+  // Join as another node although an unreachable one has the same machine hash.
+  bool separate = 6;
+}
+
+message JoinResponse {
+  string node_id = 1; // "nd_…"
+  string name = 2;
+  bytes certificate = 3; // DER, signed by the root the node already holds
+  repeated string server_addresses = 4; // where to dial from now on; empty: where it joined
+}
+
+message RenewRequest {
+  bytes csr = 1; // DER; only its public key is used
+  string boot_id = 2; // the hello's: a copy of the disk does not know the connected agent's
+}
+
+message RenewResponse {
+  bytes certificate = 1; // DER. The old one works until the first tunnel opened with this one
+}
+
+message TunnelHello {
+  // Random per agent process: the node's connections share it, a cloned machine
+  // or a restarted agent has another.
+  string boot_id = 1;
+  uint32 index = 2; // which of its connections this is, from 0
+  NodeFacts facts = 3;
+  int64 time_ms = 4; // the node's clock
+}
+
+message TunnelWelcome {
+  string node_name = 1;
+  string server_version = 2;
+  uint32 connections = 3; // how many tunnels to keep (cluster.tunnel.connections)
+  int64 heartbeat_timeout_ms = 4; // silence after which the connection is dead
+  int64 max_backoff_ms = 5; // cluster.reconnect.max_backoff
+  double renew_at = 6; // part of a certificate's life after which it is renewed
+  repeated string server_addresses = 7; // where to dial from now on
+  uint32 max_streams = 8; // calls at once on one connection
+}
+
+// Refusal says why the server turned a machine away. It is the body of a
+// refused tunnel and a detail of a refused Join or Renew.
+message Refusal {
+  // token_unknown, token_used, token_expired, token_revoked, name_taken,
+  // already_node, replace_refused, too_many_nodes, too_many_attempts, removed,
+  // unknown_node, duplicate, certificate_expired, certificate_replaced,
+  // certificate_invalid, joining_off, invalid
+  string code = 1;
+  string message = 2; // what happened and why
+  string fix = 3; // the exact command or setting
+  int64 retry_after_ms = 4; // too_many_attempts: when to try again
+  int64 server_time_ms = 5; // the server's clock
+}
+
+message HeartbeatRequest {
+  string server_version = 1;
+  repeated string server_addresses = 2; // cluster.advertise may change while connected
+  string node_name = 3; // follows a rename
+  bool renew = 4; // ask for a new certificate now: a copy of this machine's disk holds the current one
+}
+
+message HeartbeatResponse {
+  double cpu_cores = 1;
+  double load = 2; // one minute load average
+  uint64 memory_total = 3; // bytes
+  uint64 memory_available = 4;
+  uint64 disk_total = 5; // the filesystem with volumes and state
+  uint64 disk_free = 6;
+  int64 certificate_expires_ms = 7;
+  string update_error = 8; // why the last Update did not finish
+}
+
+message UpdateRequest {
+  string version = 1; // the server's: the only one a node may be asked for
+}
+
+message UpdateResponse {}

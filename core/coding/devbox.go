@@ -6,7 +6,7 @@ package coding
 // the team). A dev box is a sandbox (core/sandbox, c/gvisor) with:
 //   - a persistent volume (the environment's v/* driver) mounted at
 //     /workspaces, holding the checkout; stop pauses the sandbox (memory and
-//     files checkpointed), and when a resume fails or the sandbox is gone it
+//     files checkpointed), and when it cannot resume or the sandbox is gone it
 //     starts again from the image with the same volume (a cold start);
 //   - a subset of devcontainer.json (devbox_devcontainer.go) and features
 //     (devbox_features.go) set up inside it;
@@ -41,6 +41,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/flags"
@@ -174,6 +175,8 @@ type Devbox struct {
 	Message       string        `json:"message,omitempty" doc:"What it is doing, or what went wrong, why and how to fix it."`
 	Notice        string        `json:"notice,omitempty" doc:"Something to know about its last start (a cold start after a failed resume)."`
 	Step          string        `json:"step,omitempty" doc:"The setup step running."`
+	Node          string        `json:"node,omitempty" doc:"The node it is on, with its files. Absent: the server's own machine."`
+	NodeName      string        `json:"nodeName,omitempty"`
 	SandboxID     string        `json:"sandboxId,omitempty"`
 	Image         string        `json:"image,omitempty"`
 	CPU           float64       `json:"cpu"`
@@ -243,6 +246,10 @@ type Boxes interface {
 	Pause(ctx context.Context, id string) (*sandbox.Sandbox, error)
 	Resume(ctx context.Context, id string, timeoutSeconds int) (*sandbox.Sandbox, error)
 	Delete(ctx context.Context, id string) error
+	// Forget is Delete that removes the record even when the backend cannot delete it; left: what stays on the host.
+	Forget(ctx context.Context, id string) (left string, err error)
+	// NodeGone reports whether a node was removed from Kild (false while that is not known).
+	NodeGone(id string) bool
 	Run(ctx context.Context, id string, req sandbox.SandboxExec) (*sandbox.SandboxExecResult, error)
 	KeepAlive(ctx context.Context, id string) (*sandbox.Sandbox, error)
 	Expose(ctx context.Context, id, actor string, req sandbox.PortExpose) (*sandbox.SandboxPort, *sandbox.SandboxPortList, error)
@@ -275,6 +282,10 @@ type Devboxes struct {
 	// Volumes reaches a v/* instance; VolumeDriver is an environment's ("" when none).
 	Volumes      func(id string) (volumev1connect.VolumeServiceClient, error)
 	VolumeDriver func(ctx context.Context, envID string) (string, error)
+	// NodeFor resolves the node of a new dev box ("": the server's own machine),
+	// NodeUse says why nothing can start on one now. nil: there are no other machines.
+	NodeFor func(env sandbox.Env, want string) (id, name string, err error)
+	NodeUse func(id string, fresh bool) error
 	// Build builds a Dockerfile and answers the image; nil: Dockerfiles are refused with the fix.
 	Build func(ctx context.Context, b DevBuild) (string, error)
 	// Vars opens a service's variables (its running deployment's).
@@ -326,14 +337,19 @@ func problem(status int, code, title, detail string) *Problem {
 	return &Problem{Status: status, Code: code, Title: title, Detail: detail}
 }
 
-func (d *Devboxes) lock(id string) func() {
+func (d *Devboxes) mutex(id string) *sync.Mutex {
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	l := d.locks[id]
 	if l == nil {
 		l = &sync.Mutex{}
 		d.locks[id] = l
 	}
-	d.mu.Unlock()
+	return l
+}
+
+func (d *Devboxes) lock(id string) func() {
+	l := d.mutex(id)
 	l.Lock()
 	return l.Unlock
 }
@@ -483,19 +499,31 @@ func (d *Devboxes) List(ctx context.Context, projectID, owner string) ([]*Devbox
 // idle timer paused shows as stopped; the idle countdown comes from the timer.
 func (d *Devboxes) live(ctx context.Context, r *devRecord, sb *sandbox.Sandbox) {
 	r.IdleAt, r.IdleReason = nil, ""
+	if d.nodeGone(r) {
+		r.lose()
+		return
+	}
 	if r.SandboxID == "" || r.State != DevRunning {
 		return
 	}
 	if sb == nil {
 		var err error
 		if sb, err = d.Boxes.Get(ctx, r.SandboxID); err != nil {
-			r.State, r.Message = DevStopped, "Its sandbox is gone; Start sets it up again from its volume."
+			if isNotFound(err) { // any other error says nothing about it
+				r.State, r.Message = DevStopped, "Its sandbox is gone; Start sets it up again from its volume."
+			}
 			return
 		}
 	}
 	switch sb.State {
-	case sandbox.StatePaused, sandbox.StatePausing:
+	case sandbox.StatePaused:
 		r.State, r.Message = DevStopped, "Stopped after it was idle for devbox.idle_timeout. Start picks up where it left off."
+	case sandbox.StatePausing:
+		r.State, r.Message = DevStopping, sb.Message
+	case sandbox.StateResuming:
+		r.State, r.Message = DevStarting, sb.Message
+	case sandbox.StateLost:
+		r.State, r.Message = DevStopped, sb.Message
 	case sandbox.StateRunning:
 		if t := sb.Timer; t != nil {
 			switch t.State {
@@ -532,6 +560,7 @@ type DevboxCreate struct {
 	CPU           float64 `json:"cpu,omitempty" minimum:"0" doc:"Default: hostRequirements.cpus, else devbox.cpu."`
 	MemoryBytes   int64   `json:"memoryBytes,omitempty" minimum:"0" doc:"Default: hostRequirements.memory, else devbox.memory."`
 	DiskBytes     int64   `json:"diskBytes,omitempty" minimum:"0" doc:"Default: hostRequirements.storage, else devbox.disk.default; at most devbox.disk.max."`
+	Node          string  `json:"node,omitempty" maxLength:"64" doc:"The node it runs on, by name or id. Default: the node sandbox.node names, else the server's own machine. On another node the browser editor and forwarded ports are not available yet; shells, SSH, files and git are."`
 }
 
 var reBranch = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,250}$`)
@@ -599,6 +628,11 @@ func (d *Devboxes) Create(ctx context.Context, env DevEnv, owner string, in Devb
 	if mx := int64(SetDevDiskMax.Get(d.Config, chain)); r.DiskBytes > mx {
 		return nil, problem(422, "too_large", "Disk too large", fmt.Sprintf("Asked for %s; devbox.disk.max allows %s here. Ask for less, or raise the setting.", gibs(r.DiskBytes), gibs(mx)))
 	}
+	if d.NodeFor != nil {
+		if r.Node, r.NodeName, err = d.NodeFor(env.sandbox(), in.Node); err != nil {
+			return nil, err
+		}
+	}
 	pb := d.newestPrebuild(ctx, env, r)
 	unlock := d.lock(id)
 	defer unlock()
@@ -612,7 +646,9 @@ func (d *Devboxes) Create(ctx context.Context, env DevEnv, owner string, in Devb
 		return nil, err
 	}
 	if err := d.boot(ctx, env, r, pb, ""); err != nil {
-		d.discard(context.WithoutCancel(ctx), r)
+		if left, derr := d.discard(context.WithoutCancel(ctx), r, true); left != "" || derr != nil {
+			d.Log.Warn("devbox: one that could not start left something behind", "devbox", r.ID, "left", left, "err", derr)
+		}
 		return nil, err
 	}
 	if err := d.save(ctx, r); err != nil {
@@ -736,7 +772,7 @@ var notVolChar = regexp.MustCompile(`[^a-z0-9-]+`)
 // sandbox about to start; none when the environment has no volume driver.
 func (d *Devboxes) volumes(ctx context.Context, r *devRecord, sbID string, extra []DevMount) ([]sandbox.Mount, error) {
 	if r.VolumeDriver == "" && len(r.Volumes) == 0 {
-		drv, err := d.VolumeDriver(ctx, r.EnvironmentID)
+		drv, err := d.volumeDriver(ctx, r)
 		if err != nil {
 			return nil, err
 		}
@@ -790,22 +826,47 @@ func connectMsg(err error) string {
 	return err.Error()
 }
 
-// dropVolumes deletes the dev box's volumes (Delete).
-func (d *Devboxes) dropVolumes(ctx context.Context, r *devRecord) {
-	if r.VolumeDriver == "" {
-		return
-	}
-	v, err := d.Volumes(r.VolumeDriver)
-	if err != nil {
-		d.Log.Warn("devbox: volume driver gone; its volumes stay", "devbox", r.ID, "driver", r.VolumeDriver, "err", err)
-		return
-	}
-	for _, vol := range r.Volumes {
-		_, _ = v.Detach(ctx, connect.NewRequest(&volumev1.DetachRequest{VolumeId: vol.ID}))
-		if _, err := v.Delete(ctx, connect.NewRequest(&volumev1.DeleteRequest{VolumeId: vol.ID})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
-			d.Log.Warn("devbox: deleting its volume", "devbox", r.ID, "volume", vol.ID, "err", err)
+// deleteVolume deletes a volume whose sandbox is gone. A driver only detaches
+// for the workload it names, and that can be a sandbox no record names any more.
+func deleteVolume(ctx context.Context, v volumev1connect.VolumeServiceClient, id string) error {
+	got, err := v.Get(ctx, connect.NewRequest(&volumev1.GetRequest{VolumeId: id}))
+	if err == nil {
+		if l := got.Msg.GetVolume().GetLease(); l != nil {
+			_, err = v.Detach(ctx, connect.NewRequest(&volumev1.DetachRequest{VolumeId: id, WorkloadId: l.WorkloadId}))
 		}
 	}
+	if err == nil {
+		_, err = v.Delete(ctx, connect.NewRequest(&volumev1.DeleteRequest{VolumeId: id}))
+	}
+	if err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+		return err
+	}
+	return nil
+}
+
+// dropVolumes deletes the dev box's volumes, or says which are still there.
+func (d *Devboxes) dropVolumes(ctx context.Context, r *devRecord) error {
+	if r.VolumeDriver == "" || len(r.Volumes) == 0 {
+		return nil
+	}
+	v, err := d.Volumes(r.VolumeDriver)
+	if r.Node != "" && errors.Is(err, component.ErrNotFound) { // its node was removed: nobody is left to ask
+		return nil
+	}
+	var bad []string
+	for _, vol := range r.Volumes {
+		verr := err
+		if verr == nil {
+			verr = deleteVolume(ctx, v, vol.ID)
+		}
+		if verr != nil {
+			bad = append(bad, fmt.Sprintf("%s could not delete volume %s: %s", r.VolumeDriver, vol.ID, connectMsg(verr)))
+		}
+	}
+	if len(bad) > 0 {
+		return errors.New(strings.Join(bad, "; "))
+	}
+	return nil
 }
 
 // ---- the sandbox ----
@@ -814,6 +875,9 @@ func (d *Devboxes) dropVolumes(ctx context.Context, r *devRecord) {
 // image (the default image when ""). The old sandbox, if any, is deleted first.
 func (d *Devboxes) boot(ctx context.Context, env DevEnv, r *devRecord, pb *Prebuild, image string) error {
 	chain := env.chain()
+	if err := d.nodeUse(r.Node, true); err != nil { // before its old sandbox goes
+		return err
+	}
 	if r.SandboxID != "" {
 		if err := d.Boxes.Delete(ctx, r.SandboxID); err != nil && !isNotFound(err) {
 			return err
@@ -850,7 +914,7 @@ func (d *Devboxes) boot(ctx context.Context, env DevEnv, r *devRecord, pb *Prebu
 	}
 	idle := int(SetDevIdle.Get(d.Config, chain) / time.Second)
 	req := sandbox.SandboxCreate{ID: sbID, Name: "devbox-" + r.ID[len(r.ID)-6:], Image: image, CPU: r.CPU, MemoryBytes: r.MemoryBytes, Network: r.Network,
-		TimeoutSeconds: idle, Env: envVars, Mounts: mounts, PauseOnTimeout: true,
+		TimeoutSeconds: idle, Env: envVars, Mounts: mounts, PauseOnTimeout: true, Node: r.sandboxNode(),
 		Metadata: map[string]string{MetaDevbox: r.ID, MetaDevboxOwner: r.OwnerID}}
 	if pb != nil {
 		req.Snapshot, req.Image = pb.SnapshotID, ""
@@ -885,7 +949,7 @@ const (
 
 func isNotFound(err error) bool {
 	var p *Problem
-	return errors.Is(err, store.ErrNotFound) || errors.As(err, &p) && p.Status == 404
+	return errors.Is(err, store.ErrNotFound) || errors.As(err, &p) && p.Status == 404 && p.Code != codeDeleteFailed // that one is still there
 }
 
 // sandboxEnv is the environment of the dev box's sandbox: containerEnv, and
@@ -937,7 +1001,7 @@ func (d *Devboxes) waitRunning(ctx context.Context, sbID string) error {
 func archHint(msg string) string {
 	low := strings.ToLower(msg)
 	if strings.Contains(low, "no match for platform") || strings.Contains(low, "exec format error") || strings.Contains(low, "does not provide the specified platform") {
-		return msg + ". The image has no build for this server's architecture, and dev boxes never run emulated (gVisor runs native code only). " +
+		return msg + ". The image has no build for this machine's architecture, and dev boxes never run emulated (gVisor runs native code only). " +
 			"Use a multi-architecture image (the mcr.microsoft.com/devcontainers images are), or build one for this architecture."
 	}
 	return msg
@@ -1001,11 +1065,16 @@ func (d *Devboxes) begin(ctx context.Context, id string) (*devRecord, func(), er
 		return nil, nil, err
 	}
 	r.Gen++
+	if d.nodeGone(r) { // and the server stopped before the dev box said so
+		r.lose()
+	}
 	return r, unlock, nil
 }
 
 // Stop pauses a dev box (memory and files kept); on a backend that cannot
-// checkpoint its sandbox is deleted and its volume kept (the next start is cold).
+// checkpoint its sandbox is deleted and its volume kept (the next start is
+// cold). An error leaves the sandbox as it was: still running, or, when no clear
+// answer came, stopping until Probe gets one.
 func (d *Devboxes) Stop(ctx context.Context, env DevEnv, id string) (*Devbox, error) {
 	r, unlock, err := d.begin(ctx, id)
 	if err != nil {
@@ -1015,37 +1084,108 @@ func (d *Devboxes) Stop(ctx context.Context, env DevEnv, id string) (*Devbox, er
 	if r.State == DevStopped {
 		return &r.Devbox, nil
 	}
+	was := r.State
 	r.State, r.Step, r.Message = DevStopping, "", "Saving its memory and files."
 	if err := d.save(ctx, r); err != nil {
 		return nil, err
 	}
-	d.stopSandbox(ctx, r)
-	now := d.Now().UTC()
-	r.State, r.StoppedAt, r.Message = DevStopped, &now, "Stopped. Start picks up where it left off."
-	return &r.Devbox, d.save(context.WithoutCancel(ctx), r)
+	err = d.stopNow(ctx, env, r, was)
+	if serr := d.save(context.WithoutCancel(ctx), r); err == nil {
+		err = serr
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &r.Devbox, nil
 }
 
-func (d *Devboxes) stopSandbox(ctx context.Context, r *devRecord) {
-	if r.SandboxID == "" {
-		return
+const stoppedMsg = "Stopped. Start picks up where it left off."
+
+// stopNow stops the dev box's sandbox and puts in r what is true after that
+// (the caller saves it). was: its state before the stop. Without a clear answer
+// it stays stopping, which Probe finishes; so does a removed member's, whatever
+// the answer.
+func (d *Devboxes) stopNow(ctx context.Context, env DevEnv, r *devRecord, was string) error {
+	err := d.stopSandbox(ctx, r)
+	var p *Problem
+	switch {
+	case err == nil:
+		now := d.Now().UTC()
+		r.State, r.Step, r.StoppedAt, r.Message = DevStopped, "", &now, stoppedMsg
+		if r.SandboxID == "" {
+			r.Message = "Stopped. Its memory was not kept, so Start sets it up again."
+		}
+		if r.RemovedAt != nil {
+			r.Message = fmt.Sprintf("Stopped because its owner no longer has access to the project. It is deleted on %s unless they are added back; a project admin can delete it now.",
+				r.RemovedAt.Add(SetDevMemberGrace.Get(d.Config, env.chain())).Format("2 Jan 2006 15:04 MST"))
+		}
+	case r.RemovedAt != nil || !errors.As(err, &p) || sandbox.Unclear(err):
+		r.State, r.Step, r.Message = DevStopping, "", "It is not stopped yet, and Kild tries again on its own. "+err.Error()
+	case was == DevRunning || r.StartedAt != nil && (was == DevStarting || was == DevStopping):
+		r.State, r.Message = DevRunning, "It could not be stopped, so it still runs. "+err.Error()
+	default: // stopping it ended its setup
+		r.State, r.Message = DevSetupFailed, "Its setup is not finished, and its sandbox could not be stopped, so it still runs. Stop it again, or Rebuild it. "+err.Error()
 	}
-	sb, err := d.Boxes.Get(ctx, r.SandboxID)
+	return err
+}
+
+// stopSandbox saves the dev box's sandbox. It deletes one with nothing to save
+// (it ended, or its backend cannot checkpoint), and a removed member's that its
+// backend refuses to save: the volume keeps the files. On an error everything is
+// left as it is.
+func (d *Devboxes) stopSandbox(ctx context.Context, r *devRecord) error {
+	sb, err := d.settled(ctx, r)
 	if err != nil {
+		return err
+	}
+	if sb == nil {
 		r.SandboxID = ""
-		return
+		return nil
 	}
-	if sb.State == sandbox.StatePaused {
-		return
-	}
-	if sb.State == sandbox.StateRunning && sb.CanCheckpoint {
-		if _, err := d.Boxes.Pause(ctx, r.SandboxID); err == nil {
-			return
+	switch sb.State {
+	case sandbox.StatePaused:
+		return nil
+	case sandbox.StateCreating, sandbox.StateStopped, sandbox.StateFailed:
+	default:
+		_, err := d.Boxes.Pause(ctx, r.SandboxID)
+		var p *Problem
+		no := errors.As(err, &p) && !sandbox.Unclear(err)
+		cannot := no && !sb.CanCheckpoint && p.Code == "unsupported"
+		must := no && r.RemovedAt != nil && len(r.Volumes) > 0 // its owner may not go on using it, and the volume keeps the files
+		if err == nil || !cannot && !must && !sandbox.Ended(err) {
+			return err
 		}
 	}
-	// Nothing to pause (it stopped, or the backend cannot checkpoint): the volume keeps the files.
-	if err := d.Boxes.Delete(ctx, r.SandboxID); err == nil || isNotFound(err) {
-		r.SandboxID = ""
+	if err := d.Boxes.Delete(ctx, r.SandboxID); err != nil && !isNotFound(err) {
+		return err
 	}
+	r.SandboxID = ""
+	return nil
+}
+
+// settled reads the dev box's sandbox. When the answer to a pause or a resume of
+// it was lost, it asks for the same again first. nil: there is no sandbox. An
+// error: what became of it is not known, so nothing may be deleted for it.
+func (d *Devboxes) settled(ctx context.Context, r *devRecord) (*sandbox.Sandbox, error) {
+	if r.SandboxID == "" {
+		return nil, nil
+	}
+	sb, err := d.Boxes.Get(ctx, r.SandboxID)
+	if err == nil && (sb.State == sandbox.StatePausing || sb.State == sandbox.StateResuming) {
+		if sb.State == sandbox.StatePausing {
+			_, err = d.Boxes.Pause(ctx, r.SandboxID)
+		} else {
+			_, err = d.Boxes.Resume(ctx, r.SandboxID, 0)
+		}
+		if sandbox.Unclear(err) {
+			return nil, err
+		}
+		sb, err = d.Boxes.Get(ctx, r.SandboxID) // a clear no settled it too
+	}
+	if isNotFound(err) {
+		return nil, nil
+	}
+	return sb, err
 }
 
 // Start resumes a stopped dev box; when its sandbox cannot resume it starts
@@ -1065,6 +1205,9 @@ func (d *Devboxes) Start(ctx context.Context, env DevEnv, id string) (*Devbox, e
 	case DevStopped, DevStopping, DevFailed:
 	default:
 		return nil, problem(409, "conflict", "Not stopped", "It is "+r.State+". Wait for it, or Stop it first.")
+	}
+	if err := d.nodeUse(r.Node, false); err != nil {
+		return nil, err
 	}
 	d.quota.Lock()
 	err = d.checkQuota(ctx, env, r.OwnerID, r.ID, 0, false)
@@ -1088,6 +1231,9 @@ func (d *Devboxes) Rebuild(ctx context.Context, env DevEnv, id string) (*Devbox,
 		return nil, err
 	}
 	defer unlock()
+	if err := d.nodeUse(r.Node, true); err != nil {
+		return nil, err
+	}
 	if !r.running() || r.State == DevStopping {
 		d.quota.Lock()
 		err := d.checkQuota(ctx, env, r.OwnerID, r.ID, 0, false)
@@ -1104,37 +1250,84 @@ func (d *Devboxes) Rebuild(ctx context.Context, env DevEnv, id string) (*Devbox,
 	return &r.Devbox, nil
 }
 
-// Delete removes a dev box, its sandbox and its volumes.
+// Delete removes a dev box, its sandbox and its volumes. When one of those
+// cannot be deleted the dev box stays, so it can be tried again.
 func (d *Devboxes) Delete(ctx context.Context, id string) error {
+	_, err := d.delete(ctx, id, false)
+	return err
+}
+
+// Forget deletes a dev box like Delete, and removes Kild's record even when its
+// sandbox or a volume cannot be deleted. left is what is still on the host then.
+func (d *Devboxes) Forget(ctx context.Context, id string) (left string, err error) {
+	return d.delete(ctx, id, true)
+}
+
+func (d *Devboxes) delete(ctx context.Context, id string, force bool) (string, error) {
 	r, unlock, err := d.begin(ctx, id)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer unlock()
-	d.discard(ctx, r)
+	left, err := d.discard(ctx, r, force)
+	if err != nil {
+		before := r.State + r.Message
+		switch r.State { // begin ended its job
+		case DevCreating, DevSettingUp:
+			r.State = DevSetupFailed
+		case DevStarting:
+			r.State = DevStopped
+		}
+		if r.SandboxID == "" {
+			r.State = DevStopped
+		}
+		r.Step, r.Message = "", "It could not be deleted. "+err.Error()
+		if before != r.State+r.Message {
+			if serr := d.save(context.WithoutCancel(ctx), r); serr != nil {
+				d.Log.Warn("devbox: saving a failed delete", "devbox", id, "err", serr)
+			}
+		}
+		return "", err
+	}
 	d.mu.Lock()
 	delete(d.locks, id)
 	d.mu.Unlock()
-	return nil
+	return left, nil
 }
 
-// discard deletes what the dev box holds and its record.
-func (d *Devboxes) discard(ctx context.Context, r *devRecord) {
+const codeDeleteFailed = "delete_failed" // core/sandbox's too
+
+// discard deletes what the dev box holds, then its record. What cannot be
+// deleted ends it there, or with force is left on the host and named in left.
+func (d *Devboxes) discard(ctx context.Context, r *devRecord, force bool) (left string, err error) {
+	var stays []string
 	if r.SandboxID != "" {
-		if err := d.Boxes.Delete(ctx, r.SandboxID); err != nil && !isNotFound(err) {
-			d.Log.Warn("devbox: deleting its sandbox", "devbox", r.ID, "sandbox", r.SandboxID, "err", err)
+		if force {
+			left, err = d.Boxes.Forget(ctx, r.SandboxID)
+		} else {
+			err = d.Boxes.Delete(ctx, r.SandboxID)
 		}
+		if err != nil && !isNotFound(err) {
+			return "", err
+		}
+		if left != "" {
+			stays = append(stays, left)
+		}
+		r.SandboxID = ""
 	}
-	d.dropVolumes(ctx, r)
-	err := d.Store.Tx(ctx, func(tx store.Tx) error {
+	if err := d.dropVolumes(ctx, r); err != nil {
+		if !force {
+			return "", problem(502, codeDeleteFailed, "Its files could not be deleted", err.Error()+". If that cannot be fixed, remove it from Kild anyway (Remove anyway; in the API, DELETE with ?force=true): "+
+				"Kild forgets the dev box, and what could not be deleted stays on the host until it is removed there.")
+		}
+		stays = append(stays, err.Error())
+	}
+	return strings.Join(stays, "\n"), d.Store.Tx(ctx, func(tx store.Tx) error {
 		if err := tx.DeleteRecord(ctx, KindDevbox, r.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
 		return tx.Emit(store.NewEvent(ctx, domain.TopicProject(r.ProjectID), "devbox.deleted", r.ID, map[string]string{"id": r.ID}))
 	})
-	if err != nil {
-		d.Log.Warn("devbox: deleting its record", "devbox", r.ID, "err", err)
-	}
 }
 
 // Token mints the dev box's git helper token: kdbx_<id>.<secret>; only its hash is kept.

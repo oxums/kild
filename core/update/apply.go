@@ -632,6 +632,10 @@ func (u *Updater) verifyNew(ctx context.Context, ver string) error {
 		return err
 	}
 	u.st.ServerHealthy = true
+	if u.In.Node {
+		u.logf(StepAgent, false, "%s is running on kild %s", u.In.Name, ver)
+		return nil
+	}
 	u.logf(StepServer, false, "Healthy: kild %s answers on :%d", ver, u.In.Port)
 	if !u.In.Agent {
 		u.logf(StepAgent, false, "No agent unit on this host: skipped")
@@ -663,6 +667,9 @@ func (u *Updater) verifyNew(ctx context.Context, ver string) error {
 // waitHealth polls /v1/health until it reports want ("": any version), the
 // unit fails, or update.health.timeout passes.
 func (u *Updater) waitHealth(ctx context.Context, want string) error {
+	if u.In.Node {
+		return u.waitNode(ctx, want)
+	}
 	timeout := SetHealthTimeout.Get(u.cfg, config.Instance)
 	deadline := u.Now().Add(timeout)
 	var last string
@@ -690,6 +697,22 @@ func (u *Updater) waitHealth(ctx context.Context, want string) error {
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
+}
+
+// waitNode is waitHealth on a machine without a server: nothing answers a health
+// check there, so the agent has to stay up for update.agent.settle instead.
+func (u *Updater) waitNode(ctx context.Context, want string) error {
+	settle := SetAgentSettle.Get(u.cfg, config.Instance)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(settle):
+	}
+	if !u.active(ctx, u.In.Name) {
+		return &Error{Code: CodeIO, What: u.In.Name + " did not stay up on kild " + want, Why: "it is not running " + settle.String() + " after its start",
+			Fix: "read why: " + u.In.Init.Logs(u.In.Name, 50)}
+	}
+	return nil
 }
 
 // rollback puts the previous binary back after a failed verifyNew.

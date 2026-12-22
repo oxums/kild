@@ -389,6 +389,9 @@ func (x *devRun) image() error {
 		if x.d.Build == nil {
 			return errors.New("build.dockerfile needs a builder, and this server has none: add one in Settings → Components (kind b), or use image instead")
 		}
+		if r.Node != "" {
+			return errors.New("build.dockerfile makes an image in the server's own registry, which node " + r.NodeName + " cannot reach until nodes share a network: use image in devcontainer.json, or create the dev box on the server")
+		}
 		if err := x.step(DevSettingUp, "build", "Building "+dc.Dockerfile+"."); err != nil {
 			return err
 		}
@@ -542,6 +545,10 @@ func (x *devRun) editor() {
 	if !SetDevIDE.Get(x.d.Config, chain) {
 		return
 	}
+	if r.Node != "" {
+		x.logf("Note: no browser editor: the router cannot reach node %s until nodes share a network. Shells and SSH work, so a desktop editor over SSH does too.", r.NodeName)
+		return
+	}
 	var ext []string
 	if r.Config != nil {
 		ext = r.Config.Extensions
@@ -559,7 +566,7 @@ func (x *devRun) ports() {
 	r := x.r
 	chain := x.env.chain()
 	var want []DevboxPort
-	if SetDevIDE.Get(x.d.Config, chain) {
+	if SetDevIDE.Get(x.d.Config, chain) && r.Node == "" {
 		want = append(want, DevboxPort{Port: SetDevIDEPort.Get(x.d.Config, chain), Label: "Editor", Editor: true})
 	}
 	if r.Config != nil {
@@ -601,22 +608,16 @@ func (d *Devboxes) resume(ctx context.Context, env DevEnv, id string, gen int64)
 		return
 	}
 	r := x.r
-	why := "its sandbox is gone"
-	if r.SandboxID != "" {
-		sb, err := d.Boxes.Get(ctx, r.SandboxID)
-		switch {
-		case err != nil:
-		case sb.State == sandbox.StateRunning:
-			why = ""
-		case sb.State == sandbox.StatePaused:
-			if _, err := d.Boxes.Resume(ctx, r.SandboxID, int(SetDevIdle.Get(d.Config, env.chain())/time.Second)); err != nil {
-				why = "its sandbox could not resume (" + err.Error() + ")"
-			} else {
-				why = ""
-			}
-		default:
-			why = "its sandbox " + sb.State
+	why, err := d.wake(ctx, env, r)
+	if (err != nil || why != "") && errors.Is(ctx.Err(), context.Canceled) {
+		return // another operation took over
+	}
+	if err != nil {
+		r.State, r.Step, r.Message = DevStopped, "", "It did not start, and nothing of it was deleted: Start it again. "+err.Error()
+		if err := x.save(); err != nil && !errors.Is(err, errStale) {
+			d.Log.Warn("devbox: saving a resume", "devbox", id, "err", err)
 		}
+		return
 	}
 	if why == "" && r.StartedAt == nil { // its setup never finished: finish it in the same sandbox
 		if err := x.all(nil, ""); err != nil {
@@ -642,6 +643,37 @@ func (d *Devboxes) resume(ctx context.Context, env DevEnv, id string, gen int64)
 	if err := x.all(nil, notice); err != nil {
 		x.fail(err)
 	}
+}
+
+// wake brings a stopped dev box's sandbox back. cold says why only a new one will
+// do, which costs what was saved; an error, that this is not known, so it is kept.
+func (d *Devboxes) wake(ctx context.Context, env DevEnv, r *devRecord) (cold string, err error) {
+	sb, err := d.settled(ctx, r)
+	if err != nil {
+		return "", err
+	}
+	if sb == nil {
+		return "its sandbox is gone", nil
+	}
+	switch sb.State {
+	case sandbox.StateRunning:
+		return "", nil
+	case sandbox.StatePaused:
+	case sandbox.StateCreating, sandbox.StateStopped, sandbox.StateFailed: // it holds nothing saved
+		return "its sandbox " + sb.State, nil
+	default:
+		return "", problem(409, "conflict", "Its sandbox is "+sb.State, sb.Message)
+	}
+	if _, err = d.Boxes.Resume(ctx, r.SandboxID, int(SetDevIdle.Get(d.Config, env.chain())/time.Second)); err == nil {
+		return "", nil
+	}
+	if nerr := d.nodeUse(r.Node, false); nerr != nil { // its node went away: nothing is wrong with the sandbox
+		return "", nerr
+	}
+	if sandbox.Unclear(err) {
+		return "", err
+	}
+	return "its sandbox could not resume (" + err.Error() + ")", nil
 }
 
 // cold is Rebuild: a new sandbox on the volume, set up from its devcontainer.json.

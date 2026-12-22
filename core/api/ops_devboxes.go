@@ -127,6 +127,8 @@ func (s *Server) initDevboxes() {
 		},
 		KildURL: s.publicURL,
 		Build:   s.devboxBuild,
+		NodeFor: s.sbx().NodeFor,
+		NodeUse: s.sbx().NodeUse,
 	})
 	if s.builds != nil && s.builds.trigger != nil {
 		s.builds.trigger.OnPush(s.devbx.OnPush) // prebuilds on push (D212)
@@ -431,9 +433,11 @@ func (s *Server) registerDevboxes() {
 	type deleteIn struct {
 		ID      string `path:"id"`
 		Confirm string `query:"confirm" doc:"true: delete it, its sandbox and its volume (its files). Needed."`
+		Force   bool   `query:"force" doc:"Remove it from Kild even when its sandbox or a volume cannot be deleted (a delete that answered delete_failed). What could not be deleted stays on the machine; the audit entry keeps what that is."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "delete-devbox", Method: http.MethodDelete, Path: "/v1/devboxes/{id}", Tags: tags, DefaultStatus: http.StatusNoContent,
-		Summary: "Delete a dev box", Description: "Deletes it with its sandbox and its volume: uncommitted and unpushed work in it is lost. Its owner, or a project admin. Needs ?confirm=true."},
+		Summary: "Delete a dev box", Description: "Deletes it with its sandbox and its volume: uncommitted and unpushed work in it is lost. Its owner, or a project admin. Needs ?confirm=true. " +
+			"When its sandbox or a volume cannot be deleted the answer has the code delete_failed and it stays; force=true then removes it from Kild anyway."},
 		func(ctx context.Context, in *deleteIn) (*struct{}, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -446,10 +450,19 @@ func (s *Server) registerDevboxes() {
 			if in.Confirm != "true" {
 				return nil, s.fail(confirmRequired(fmt.Sprintf("Deleting dev box “%s” and its files", b.Name), "?confirm=true"))
 			}
-			if err := d.Delete(ctx, b.ID); err != nil {
+			meta := map[string]any{"ownerId": b.OwnerID, "repository": b.Repository, "kind": "devbox"}
+			if in.Force {
+				left, err := d.Forget(ctx, b.ID)
+				if err != nil {
+					return nil, s.fail(err)
+				}
+				if left != "" {
+					meta["forced"], meta["leftOnHost"] = true, left
+				}
+			} else if err := d.Delete(ctx, b.ID); err != nil {
 				return nil, s.fail(err)
 			}
-			s.auditAccess(ctx, "devbox.delete", b.ID, b.Name, env.ProjectID, map[string]any{"ownerId": b.OwnerID, "repository": b.Repository, "kind": "devbox"})
+			s.auditAccess(ctx, "devbox.delete", b.ID, b.Name, env.ProjectID, meta)
 			return nil, nil
 		})
 

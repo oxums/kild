@@ -67,7 +67,7 @@ func (c clock) leftMs() int64 { return c.BaseLeftMs + c.ExtraLeftMs }
 
 // Timer is a sandbox's timeout as the API shows it.
 type Timer struct {
-	State       string     `json:"state" enum:"ticking,terminal,held,off" doc:"ticking: its time runs down, extra first, then base. terminal: a terminal or SSH session is attached and nothing runs down; when the last one leaves the base refills. held: POST /v1/sandboxes/{id}/hold stopped it (see holdEndsAt). off: it is paused, pausing or resuming."`
+	State       string     `json:"state" enum:"ticking,terminal,held,off" doc:"ticking: its time runs down, extra first, then base. terminal: a terminal or SSH session is attached and nothing runs down; when the last one leaves the base refills. held: POST /v1/sandboxes/{id}/hold stopped it (see holdEndsAt). off: it is paused, pausing, resuming or lost."`
 	BaseMs      int64      `json:"baseMs" doc:"Its base length (sandbox.timeout, or what setTimeout or resume asked for): what activity refills baseLeftMs to."`
 	BaseLeftMs  int64      `json:"baseLeftMs" doc:"Base time left. Refilled by POST keep_alive, every command, and the last terminal leaving."`
 	ExtraLeftMs int64      `json:"extraLeftMs" doc:"Time added with POST timeout/add, used up before the base and never refilled; at most sandbox.extra_max."`
@@ -80,7 +80,7 @@ type Timer struct {
 // frozen: whether nothing ticks for rec now, holds aside.
 func (m *Manager) frozen(rec *record) bool {
 	switch rec.State {
-	case StatePaused, StatePausing, StateResuming:
+	case StatePaused, StatePausing, StateResuming, StateLost:
 		return true
 	}
 	m.mu.Lock()
@@ -109,12 +109,15 @@ func (m *Manager) show(rec *record, now time.Time) {
 		t.HoldEndsAt, t.State = &end, TimerHeld
 	}
 	switch {
-	case rec.State == StatePaused || rec.State == StatePausing || rec.State == StateResuming:
+	case rec.State == StatePaused || rec.State == StatePausing || rec.State == StateResuming || rec.State == StateLost:
 		t.State = TimerOff
 	case m.frozen(rec):
 		t.State = TimerTerminal
 	}
 	rec.Timer = t
+	if rec.Node = nodeOf(rec.Backend); rec.Node != "" && m.o.Nodes != nil && (rec.NodeName == "" || m.o.Nodes.Has(rec.Node)) { // a removed node keeps the name it was saved with
+		rec.NodeName = m.o.Nodes.Name(rec.Node)
+	}
 	rec.TimeoutAt = c.At.Add(time.Duration(c.leftMs()) * time.Millisecond).UTC()
 }
 

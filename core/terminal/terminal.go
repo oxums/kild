@@ -260,7 +260,7 @@ func OpenShell(ctx context.Context, wl *Workload, shells [][]string, tty bool, c
 		stream := wl.Backend.Exec(ctx)
 		if err := stream.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Start{Start: &containerv1.ExecStart{
 			Handle: wl.Replica.Handle, Command: cmd, Tty: tty, Cols: cols, Rows: rows, Env: env}}}); err != nil {
-			return nil, nil, "", startProblem(cmd[0], err)
+			return nil, nil, "", startProblem(cmd[0], sendErr(stream, err))
 		}
 		msgs := make(chan Recv, 64)
 		go func() {
@@ -291,7 +291,7 @@ func probeShell(ctx context.Context, wl *Workload, cmd []string, probe time.Dura
 	defer func() { _ = stream.CloseResponse() }()
 	if err := stream.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Start{Start: &containerv1.ExecStart{
 		Handle: wl.Replica.Handle, Command: append(append([]string{}, cmd...), "-c", "exit 0")}}}); err != nil {
-		return err
+		return sendErr(stream, err)
 	}
 	_ = stream.CloseRequest()
 	for {
@@ -313,6 +313,17 @@ func probeShell(ctx context.Context, wl *Workload, cmd []string, probe time.Dura
 			return nil
 		}
 	}
+}
+
+// sendErr is why a send failed: once the call has ended a send only says EOF,
+// and the reason (a node that is out of reach) is in the answer.
+func sendErr(s *connect.BidiStreamForClient[containerv1.ExecRequest, containerv1.ExecResponse], err error) error {
+	if errors.Is(err, io.EOF) {
+		if _, why := s.Receive(); why != nil {
+			return why
+		}
+	}
+	return err
 }
 
 func joinShells(s [][]string) string {

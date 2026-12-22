@@ -29,6 +29,7 @@ type SandboxCreate struct {
 	CPU            float64           `json:"cpu,omitempty" minimum:"0" doc:"vCPUs. Default: sandbox.cpu.default (with snapshot: the snapshot's); at most sandbox.cpu.max."`
 	MemoryBytes    int64             `json:"memoryBytes,omitempty" minimum:"0" doc:"Default: sandbox.memory.default (with snapshot: the snapshot's, and never less); at most sandbox.memory.max."`
 	Network        string            `json:"network,omitempty" enum:"isolated,private,none," doc:"Default: sandbox.network (with snapshot: the snapshot's; a snapshot saved with none cannot start networked, nor the other way round)."`
+	Node           string            `json:"node,omitempty" maxLength:"64" doc:"The machine it runs on: auto (the ready one with the most free memory), server (the server's own), or a node's name or id. Default: sandbox.backend when set, else sandbox.node. A sandbox started from a snapshot runs where the snapshot is."`
 	TimeoutSeconds int               `json:"timeoutSeconds,omitempty" minimum:"0" doc:"Lifetime before sandbox.timeout_action. Default: sandbox.timeout; at most sandbox.timeout_max."`
 	Env            map[string]string `json:"env,omitempty" doc:"Environment variables of its main process and every command. With snapshot: every command gets them, but the restored main process keeps the environment it was saved with."`
 	Metadata       map[string]string `json:"metadata,omitempty" doc:"Your own key/values, returned as given."`
@@ -39,6 +40,9 @@ type SandboxCreate struct {
 	ID             string  `json:"-"` // its id, chosen up front (a volume is leased to it before it starts); "" makes one
 	Mounts         []Mount `json:"-"` // volumes it mounts, leased to ID by the caller
 	PauseOnTimeout bool    `json:"-"` // its timeout pauses it whatever sandbox.timeout_action says (deleted only when it cannot pause)
+	// EgressAllow limits what it reaches to these names and ranges, inside the
+	// project's own egress policy (coding tasks, D354); nil: only the project's.
+	EgressAllow []string `json:"-"`
 }
 
 // Mount is a volume a sandbox mounts. The caller creates the volume and takes
@@ -65,7 +69,7 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 	if id == "" {
 		id = domain.NewID("sandbox")
 	}
-	rec := &record{WorkspaceID: env.WorkspaceID, Mounts: req.Mounts, PauseOnTimeout: req.PauseOnTimeout, Sandbox: Sandbox{ID: id, EnvironmentID: env.ID, ProjectID: env.ProjectID, Name: req.Name,
+	rec := &record{WorkspaceID: env.WorkspaceID, Mounts: req.Mounts, PauseOnTimeout: req.PauseOnTimeout, EgressAllow: req.EgressAllow, Sandbox: Sandbox{ID: id, EnvironmentID: env.ID, ProjectID: env.ProjectID, Name: req.Name,
 		Image: strings.TrimSpace(req.Image), CPU: req.CPU, MemoryBytes: req.MemoryBytes, Network: req.Network, Metadata: req.Metadata, State: StateCreating,
 		DeleteOnTimeout: req.DeleteOnTimeout, SnapshotBeforeDelete: req.SnapshotBeforeDelete,
 		Message: "Starting", CreatedBy: actor, CreatedAt: now}}
@@ -80,16 +84,13 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 		if err := m.restorable(snap, req); err != nil {
 			return nil, err
 		}
+		if err := m.onSnapshotNode(snap, req.Node); err != nil {
+			return nil, err
+		}
 		rec.Image, rec.Backend, rec.FromSnapshot, rec.Command = snap.Image, snap.Backend, snap.ID, snap.Command
 		rec.CPU, rec.MemoryBytes = firstNonZero(rec.CPU, snap.CPU), firstNonZero(rec.MemoryBytes, snap.MemoryBytes)
 		rec.Network = firstNonZero(rec.Network, snap.Network)
 		rec.Message = "Starting from snapshot " + snap.Name
-	} else {
-		b, err := m.backend(ctx, env)
-		if err != nil {
-			return nil, err
-		}
-		rec.Backend = b
 	}
 	if rec.Image == "" {
 		rec.Image = setImage.Get(m.cfg, chain)
@@ -99,6 +100,13 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 	}
 	if rec.Network == "" {
 		rec.Network = setNetwork.Get(m.cfg, chain)
+	}
+	if rec.Backend == "" {
+		b, err := m.place(ctx, rec, req.Node)
+		if err != nil {
+			return nil, err
+		}
+		rec.Backend = b
 	}
 	rec.CPU = firstNonZero(rec.CPU, setCPU.Get(m.cfg, chain))
 	rec.MemoryBytes = firstNonZero(rec.MemoryBytes, int64(setMemory.Get(m.cfg, chain)))
@@ -129,6 +137,9 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 	rec.CanCheckpoint = m.checkpoints(ctx, rec.Backend)
 	if err := m.save(ctx, rec); err != nil {
 		return nil, err
+	}
+	if err := m.usable(rec.Backend); err != nil { // its node was closed or removed while this was decided
+		return nil, errors.Join(err, m.remove(ctx, rec))
 	}
 	// Copied before boot: from here its goroutine owns rec (ports and timer change in place).
 	out := rec.Sandbox
@@ -220,7 +231,7 @@ func failMessage(err error, timeout time.Duration) string {
 	if errors.As(err, &p) {
 		return p.Title + ". " + p.Detail
 	}
-	return err.Error()
+	return cmsg(err)
 }
 
 // runsc's restore spec validation: `"Args" does not match: checkpoint [...], restore [...]`.
@@ -302,9 +313,9 @@ func (m *Manager) waitRunning(ctx context.Context, c containerv1connect.Containe
 		case containerv1.WorkloadState_WORKLOAD_STATE_RUNNING:
 			return nil
 		case containerv1.WorkloadState_WORKLOAD_STATE_FAILED: // never ran, so it has no exit code
-			return fmt.Errorf("it could not start: %s", w.GetMessage())
+			return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("it could not start: %s", say(w)))
 		case containerv1.WorkloadState_WORKLOAD_STATE_EXITED:
-			return fmt.Errorf("it stopped while starting (exit code %d): %s", w.GetExitCode(), w.GetMessage())
+			return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("it stopped while starting (exit code %d): %s", w.GetExitCode(), say(w)))
 		}
 		select {
 		case <-ctx.Done():
@@ -337,13 +348,18 @@ func (m *Manager) Pause(ctx context.Context, id string) (*Sandbox, error) {
 }
 
 func (m *Manager) pause(ctx context.Context, rec *record) error {
-	if rec.State == StatePaused {
+	again := rec.State == StatePausing // the caller has the lock, so that one's answer was lost
+	switch {
+	case rec.State == StatePaused:
 		return nil
-	}
-	if rec.State != StateRunning {
+	case rec.State != StateRunning && !again:
 		return problem(409, "conflict", "Only a running sandbox can pause", "It is "+rec.State+".")
 	}
-	if !m.checkpoints(ctx, rec.Backend) {
+	if caps, known := m.capabilities(ctx, rec.Backend); !again && !canCheckpoint(caps) {
+		if !known { // no answer is not a no: callers delete what cannot be saved
+			return problem(503, "backend_unavailable", "The sandbox backend is not running",
+				rec.Backend+" does not answer, so whether the sandbox can be saved is not known. Nothing was changed. Check it in Settings → Components, then pause again.")
+		}
 		return problem(409, "unsupported", "This backend cannot pause sandboxes",
 			rec.Backend+" does not checkpoint workloads. Use c/gvisor (set sandbox.backend), or delete the sandbox instead.")
 	}
@@ -351,21 +367,19 @@ func (m *Manager) pause(ctx context.Context, rec *record) error {
 	if err != nil {
 		return backendErr("pause", rec.Backend, err)
 	}
-	rec.Clock = m.clockAt(rec, m.o.Now()) // its time stops running down from here
-	rec.State, rec.Message = StatePausing, "Saving its memory and files"
-	if err := m.save(ctx, rec); err != nil {
-		return err
+	if !again || rec.Checkpoint == "" {
+		now := m.o.Now()
+		rec.Clock = m.clockAt(rec, now) // its time stops running down from here
+		rec.State, rec.Message, rec.Since = StatePausing, "Saving its memory and files", now
+		rec.Checkpoint = rec.ID + "-pause-" + strconv.FormatInt(now.UnixMilli(), 10)
+		if err := m.save(ctx, rec); err != nil {
+			return err
+		}
 	}
-	cp := rec.ID + "-pause-" + strconv.FormatInt(m.o.Now().UnixMilli(), 10)
-	_, err = c.Checkpoint(ctx, connect.NewRequest(&containerv1.CheckpointRequest{Handle: rec.Handle, CheckpointId: cp}))
-	if err != nil {
-		rec.State, rec.Message = StateRunning, ""
-		_ = m.save(context.WithoutCancel(ctx), rec)
-		return backendErr("pause", rec.Backend, err)
-	}
-	now := m.o.Now().UTC()
-	rec.State, rec.Message, rec.Checkpoint, rec.PausedAt = StatePaused, "", cp, &now
-	return m.save(context.WithoutCancel(ctx), rec)
+	sctx, cancel := m.saving(ctx, rec)
+	_, err = c.Checkpoint(sctx, connect.NewRequest(&containerv1.CheckpointRequest{Handle: rec.Handle, CheckpointId: rec.Checkpoint}))
+	cancel()
+	return m.paused(context.WithoutCancel(ctx), rec, err, again)
 }
 
 // Resume restores a paused sandbox where it left off, with its base time
@@ -377,49 +391,51 @@ func (m *Manager) Resume(ctx context.Context, id string, timeoutSeconds int) (*S
 	if err != nil {
 		return nil, err
 	}
-	ttl, err := m.ttl(rec.env().chain(), timeoutSeconds)
-	if err != nil {
+	if err := m.resume(ctx, rec, timeoutSeconds); err != nil {
 		return nil, err
 	}
-	refill := func() {
-		rec.Clock = m.clockAt(rec, m.o.Now())
-		if timeoutSeconds > 0 {
-			rec.Clock.BaseMs = ttl.Milliseconds()
+	return &rec.Sandbox, nil
+}
+
+func (m *Manager) resume(ctx context.Context, rec *record, timeoutSeconds int) error {
+	ttl, err := m.ttl(rec.env().chain(), timeoutSeconds)
+	if err != nil {
+		return err
+	}
+	again := rec.State == StateResuming // the caller has the lock, so that one's answer was lost
+	if rec.State != StateRunning && rec.State != StatePaused && !again {
+		return problem(409, "conflict", "Only a paused sandbox can resume", "It is "+rec.State+".")
+	}
+	if rec.State == StatePaused {
+		if err := m.wakeable(rec.Backend); err != nil {
+			return err
 		}
-		rec.Clock.BaseLeftMs = rec.Clock.BaseMs
 	}
+	rec.Clock = m.clockAt(rec, m.o.Now())
+	if timeoutSeconds > 0 {
+		rec.Clock.BaseMs = ttl.Milliseconds()
+	}
+	rec.Clock.BaseLeftMs = rec.Clock.BaseMs
 	if rec.State == StateRunning {
-		refill()
-		return &rec.Sandbox, m.save(ctx, rec)
-	}
-	if rec.State != StatePaused {
-		return nil, problem(409, "conflict", "Only a paused sandbox can resume", "It is "+rec.State+".")
+		return m.save(ctx, rec)
 	}
 	c, err := m.comps.Container(rec.Backend)
 	if err != nil {
-		return nil, backendErr("resume", rec.Backend, err)
+		return backendErr("resume", rec.Backend, err)
 	}
-	rec.State, rec.Message = StateResuming, "Restoring its memory and files"
-	if err := m.save(ctx, rec); err != nil {
-		return nil, err
+	if !again {
+		rec.State, rec.Message, rec.Since = StateResuming, "Restoring its memory and files", m.o.Now()
+		if err := m.save(ctx, rec); err != nil {
+			return err
+		}
 	}
-	rr, err := c.Restore(ctx, connect.NewRequest(&containerv1.RestoreRequest{Handle: rec.Handle, CheckpointId: rec.Checkpoint}))
-	if err != nil {
-		rec.State, rec.Message = StatePaused, ""
-		_ = m.save(context.WithoutCancel(ctx), rec)
-		return nil, backendErr("resume", rec.Backend, err)
+	sctx, cancel := m.saving(ctx, rec)
+	defer cancel()
+	rr, err := c.Restore(sctx, connect.NewRequest(&containerv1.RestoreRequest{Handle: rec.Handle, CheckpointId: rec.Checkpoint}))
+	if err == nil {
+		err = m.waitRunning(sctx, c, rec, rr.Msg.GetWorkload())
 	}
-	if err := m.waitRunning(ctx, c, rec, rr.Msg.GetWorkload()); err != nil {
-		rec.State, rec.Message = StatePaused, "Resuming failed: "+err.Error()+". Its checkpoint is kept: resume again, or delete it."
-		_ = m.save(context.WithoutCancel(ctx), rec)
-		return nil, problem(502, "resume_failed", "The sandbox did not come back", err.Error())
-	}
-	if _, err := c.DeleteCheckpoint(ctx, connect.NewRequest(&containerv1.DeleteCheckpointRequest{CheckpointId: rec.Checkpoint})); err != nil {
-		m.log.Warn("sandbox: deleting its pause checkpoint", "sandbox", rec.ID, "checkpoint", rec.Checkpoint, "err", err)
-	}
-	refill() // still resuming: nothing ran down while it was paused
-	rec.State, rec.Message, rec.Checkpoint, rec.PausedAt = StateRunning, "", "", nil
-	return &rec.Sandbox, m.save(context.WithoutCancel(ctx), rec)
+	return m.resumed(context.WithoutCancel(ctx), rec, err, again)
 }
 
 // SetTimeout makes seconds its base length and refills the base (E2B setTimeout); extra time stays.
@@ -464,12 +480,17 @@ func (m *Manager) delete(ctx context.Context, id string, force bool) (string, er
 	if err != nil {
 		return "", err
 	}
+	return m.drop(ctx, rec, force)
+}
+
+// drop destroys a sandbox whose lock the caller holds, and then the lock.
+func (m *Manager) drop(ctx context.Context, rec *record, force bool) (string, error) {
 	left, err := m.destroy(ctx, rec, force)
 	if err != nil {
 		return "", err
 	}
 	m.mu.Lock()
-	delete(m.locks, id)
+	delete(m.locks, rec.ID)
 	m.mu.Unlock()
 	return left, nil
 }
@@ -514,8 +535,14 @@ func removable(err error) error {
 func (m *Manager) deleteWorkload(ctx context.Context, c containerv1connect.ContainerServiceClient, rec *record) error {
 	handle := rec.Handle
 	if handle == "" { // never answered Apply: find it by label
-		if res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelSandbox: rec.ID}})); err == nil && len(res.Msg.Workloads) > 0 {
-			handle = res.Msg.Workloads[0].GetHandle()
+		res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelSandbox: rec.ID}}))
+		if err != nil {
+			return err // it may well run
+		}
+		for _, w := range res.Msg.Workloads {
+			if w.GetSpec().GetLabels()[LabelSandbox] == rec.ID {
+				handle = w.GetHandle()
+			}
 		}
 	}
 	if handle != "" {
@@ -524,9 +551,7 @@ func (m *Manager) deleteWorkload(ctx context.Context, c containerv1connect.Conta
 		}
 	}
 	if rec.Checkpoint != "" {
-		if _, err := c.DeleteCheckpoint(ctx, connect.NewRequest(&containerv1.DeleteCheckpointRequest{CheckpointId: rec.Checkpoint})); err != nil {
-			m.log.Warn("sandbox: deleting its pause checkpoint", "sandbox", rec.ID, "checkpoint", rec.Checkpoint, "err", err)
-		}
+		m.dropCheckpoint(ctx, rec)
 	}
 	return nil
 }
@@ -567,8 +592,15 @@ func (m *Manager) TakeSnapshot(ctx context.Context, id, name, actor string) (*Sa
 	if snap.Name == "" {
 		snap.Name = rec.Name + " " + snap.CreatedAt.Format("2006-01-02 15:04")
 	}
+	sctx, cancel := m.saving(ctx, rec)
+	defer cancel()
+	ctx = sctx
+	drop := func() {
+		_, _ = c.DeleteCheckpoint(context.WithoutCancel(ctx), connect.NewRequest(&containerv1.DeleteCheckpointRequest{CheckpointId: snap.ID}))
+	}
 	res, err := c.Checkpoint(ctx, connect.NewRequest(&containerv1.CheckpointRequest{Handle: rec.Handle, CheckpointId: snap.ID, LeaveRunning: true}))
 	if err != nil {
+		drop() // nobody asks for this one again, and the sandbox goes on
 		return nil, backendErr("snapshot", rec.Backend, err)
 	}
 	snap.SizeBytes = int64(res.Msg.GetCheckpoint().GetSizeBytes()) //nolint:gosec // sizes fit
@@ -580,9 +612,10 @@ func (m *Manager) TakeSnapshot(ctx context.Context, id, name, actor string) (*Sa
 		return tx.Emit(store.NewEvent(ctx, domain.TopicEnv(snap.EnvironmentID), "sandbox.snapshot.updated", snap.ID, snap.SandboxSnapshot))
 	})
 	if err != nil {
-		_, _ = c.DeleteCheckpoint(context.WithoutCancel(ctx), connect.NewRequest(&containerv1.DeleteCheckpointRequest{CheckpointId: snap.ID}))
+		drop()
 		return nil, err
 	}
+	m.showSnapshot(&snap.SandboxSnapshot)
 	return &snap.SandboxSnapshot, nil
 }
 
@@ -626,6 +659,7 @@ func (m *Manager) GetSnapshot(ctx context.Context, id string) (*SandboxSnapshot,
 	if err != nil {
 		return nil, err
 	}
+	m.showSnapshot(&s.SandboxSnapshot)
 	return &s.SandboxSnapshot, nil
 }
 
@@ -637,6 +671,9 @@ func (m *Manager) Snapshots(ctx context.Context, envID string) ([]*SandboxSnapsh
 	}
 	for i, j := 0, len(list)-1; i < j; i, j = i+1, j-1 {
 		list[i], list[j] = list[j], list[i]
+	}
+	for _, sn := range list {
+		m.showSnapshot(sn)
 	}
 	return list, nil
 }

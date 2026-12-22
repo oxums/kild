@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -99,7 +98,9 @@ func noStatsReason(sb *sandbox.Sandbox) string {
 		return "It is starting: its first reading arrives within telemetry.collect.discover_interval once it runs."
 	}
 	why := fmt.Sprintf("It is running on %s, but %s has sent no stats since the server started, so there is nothing to chart. ", sb.Backend, sb.Backend)
-	if strings.HasPrefix(sb.Backend, deploy.AgentPrefix) {
+	if node, name, ok := deploy.ParseAgentID(sb.Backend); ok && node != "" {
+		return why + "It runs on another node; check on Settings, Nodes that it is connected. On that machine, see that the agent lists " + name + " as serving: `sudo kild agent status`."
+	} else if ok {
 		return why + "The kild agent runs that backend; check that it lists " + sb.Backend + " as serving: `sudo kild agent status`. Its log says why it sends nothing: `sudo journalctl -u kild-agent -n 200`. The server logs each failed stats stream: `sudo journalctl -u kild -n 200`."
 	}
 	return why + "Check " + sb.Backend + " in Settings → Components (its state and log). The server logs each failed stats stream: `sudo journalctl -u kild -n 200`."

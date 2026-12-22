@@ -76,19 +76,23 @@ export async function snapshotSandbox(s: Sandbox): Promise<SandboxSnapshot | und
 }
 
 export async function deleteSandbox(s: Sandbox): Promise<boolean> {
+  // On a node that was removed without stopping it: there is nothing left here to delete.
+  const lost = s.state === "lost";
   const ok = await confirm({
-    title: `Delete ${s.name}?`,
-    body: "It stops at once and its files and saved state are deleted for good. Its snapshots stay.",
-    confirmLabel: "Delete sandbox",
+    title: lost ? `Forget ${s.name}?` : `Delete ${s.name}?`,
+    body: lost
+      ? "This only takes it off the list. If its machine still exists, the sandbox may still run there: clean it up on that machine with sudo kild agent leave."
+      : "It stops at once and its files and saved state are deleted for good. Its snapshots stay.",
+    confirmLabel: lost ? "Forget sandbox" : "Delete sandbox",
     danger: true,
     hold: s.state === "running" || s.state === "paused",
   });
   if (!ok) return false;
   try {
     await toast.promise(sandboxesApi.remove(s.id), {
-      loading: `Deleting ${s.name}…`,
-      success: () => (dropSandbox(s.environmentId, s.id), { title: `${s.name} deleted` }),
-      error: `Couldn't delete ${s.name}`,
+      loading: `${lost ? "Forgetting" : "Deleting"} ${s.name}…`,
+      success: () => (dropSandbox(s.environmentId, s.id), { title: `${s.name} ${lost ? "forgotten" : "deleted"}` }),
+      error: `Couldn't ${lost ? "forget" : "delete"} ${s.name}`,
     });
   } catch (e) {
     // Its backend could not delete it (delete_failed): offer to forget it.
@@ -128,7 +132,11 @@ async function removeAnyway(s: Sandbox, why: string): Promise<boolean> {
 }
 
 export async function deleteSnapshot(s: SandboxSnapshot) {
-  const ok = await confirm({ title: `Delete snapshot ${s.name}?`, body: "Its saved memory and files are deleted for good. Sandboxes started from it keep running.", confirmLabel: "Delete snapshot", danger: true });
+  const ok = await confirm(
+    s.lost
+      ? { title: `Forget snapshot ${s.name}?`, body: "It is on a node that was removed. This only takes it off the list.", confirmLabel: "Forget snapshot", danger: true }
+      : { title: `Delete snapshot ${s.name}?`, body: "Its saved memory and files are deleted for good. Sandboxes started from it keep running.", confirmLabel: "Delete snapshot", danger: true },
+  );
   if (!ok) return;
   await toast.promise(sandboxesApi.removeSnapshot(s.id), {
     loading: "Deleting the snapshot…",
@@ -140,7 +148,7 @@ export async function deleteSnapshot(s: SandboxSnapshot) {
 /** The context menu of a snapshot (its row in the list and the empty page's card). */
 export function snapshotMenu(x: SandboxSnapshot, start: () => void): MenuEntry[] {
   return [
-    { kind: "item", label: "New sandbox from it…", icon: Play, onSelect: start },
+    { kind: "item", label: "New sandbox from it…", icon: Play, disabled: x.lost ? "Its node was removed, and the snapshot with it" : false, onSelect: start },
     { kind: "item", label: "Copy ID", icon: Copy, onSelect: () => copy(x.id, "Snapshot ID") },
     { kind: "item", label: "Copy image", icon: Copy, onSelect: () => copy(x.image, "Image") },
     {
@@ -151,7 +159,7 @@ export function snapshotMenu(x: SandboxSnapshot, start: () => void): MenuEntry[]
       onSelect: () => x.imageDigest && copy(x.imageDigest, "Image digest"),
     },
     { kind: "separator" },
-    { kind: "item", label: "Delete…", icon: Trash2, danger: true, onSelect: () => void deleteSnapshot(x).catch(() => {}) },
+    { kind: "item", label: x.lost ? "Forget…" : "Delete…", icon: Trash2, danger: true, onSelect: () => void deleteSnapshot(x).catch(() => {}) },
   ];
 }
 
@@ -163,6 +171,12 @@ export const copy = (text: string, what: string) =>
 
 /** The context menu of a sandbox: the primary actions first. */
 export function sandboxMenu(s: Sandbox, open: (tab: "terminal" | "run" | "info" | "ports") => void): MenuEntry[] {
+  if (s.state === "lost")
+    return [
+      { kind: "item", label: "Copy ID", icon: Copy, onSelect: () => copy(s.id, "Sandbox ID") },
+      { kind: "separator" },
+      { kind: "item", label: "Forget…", icon: Trash2, danger: true, onSelect: () => void deleteSandbox(s).catch(() => {}) },
+    ];
   const c = can(s);
   const extend = parseMinutes(getSetting("ui.sandboxes.extend_minutes"));
   return [

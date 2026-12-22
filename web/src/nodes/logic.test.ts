@@ -1,0 +1,215 @@
+import { describe, expect, it, vi } from "vitest";
+import type { JoinToken, Node, NodeOption, NodesCheck, NodesStep, Work } from "./api";
+import { cannotRemove, cannotUpdate, checklist, describe as describeNode, dims, dimText, drainPlan, expired, nameProblem, pickerItems, pickNode, progressText, removePlan, serverOnly, type Plan } from "./logic";
+import { nodeMenu } from "./menus";
+
+vi.mock("@/app/router", () => ({ router: { navigate: vi.fn() } }));
+
+const NOW = new Date(2026, 11, 22, 15, 0).getTime();
+const at = (h: number, m: number) => new Date(2026, 11, 22, h, m).toISOString();
+const w = (name: string, p: Partial<Work> = {}): Work => ({ kind: "sandbox", id: `sb_${name}`, name, state: "running", running: true, inUse: false, ...p });
+const IDS: NodesStep["id"][] = ["command", "certificate", "connected", "containerd", "network", "ready"];
+const steps = (s: string): NodesStep[] => [...s].map((c, i) => ({ id: IDS[i]!, title: "", state: c === "d" ? "done" : c === "r" ? "running" : c === "f" ? "failed" : "waiting" }));
+const check = (step: NodesCheck["step"], p: Partial<NodesCheck> = {}): NodesCheck => ({ step, name: step, ok: true, ...p });
+const node = (p: Partial<Node> = {}): Node => ({
+  id: "node_1", name: "berlin", server: false, state: "ready", usable: true, stale: false, cordoned: false, needsUpdate: false, updating: false, checking: false,
+  version: "1.4.0", address: "203.0.113.21", lastSeen: at(14, 2), checks: [], steps: steps("dddddd"), warnings: [], work: [], ...p,
+});
+const server = node({ id: "server", name: "server", server: true });
+const word = (p: Partial<Node>) => describeNode(node(p), NOW);
+
+describe("what a state is called", () => {
+  it("has a word for every state", () => {
+    expect(word({}).word).toBe("Ready");
+    expect(word({ state: "joining" }).word).toBe("Joining");
+    expect(word({ state: "cordoned" }).word).toBe("No new work");
+    expect(word({ state: "drained" }).word).toBe("Drained");
+    expect(word({ state: "needs_update" }).word).toBe("Needs update");
+    expect(word({ state: "not_ready", detail: "No disk." })).toMatchObject({ word: "Not ready", detail: "No disk." });
+    expect(word({ updating: true }).word).toBe("Updating");
+    expect(describeNode(server, NOW)).toMatchObject({ word: "Ready", detail: "Services, databases and crons run here." });
+  });
+  it("says since when a node is silent, and what keeps running", () => {
+    expect(word({ state: "unreachable", stale: true, work: [w("a")] })).toMatchObject({ word: "Unreachable since 14:02", detail: "Its sandboxes keep running." });
+    expect(word({ state: "unreachable", stale: true, work: [w("a", { running: false })] }).detail).toBe("Nothing was running there.");
+    expect(word({ state: "unreachable", lastSeen: new Date(2026, 11, 3, 9, 5).toISOString() }).word).toBe("Unreachable since 3 Dec 09:05");
+    expect(word({ stale: true }).word).toBe("Reconnecting");
+  });
+  it("counts what a drain still waits for", () => {
+    const drain = { startedAt: at(14, 0), asksAt: at(15, 10), asks: false, done: false };
+    expect(word({ state: "draining", drain, work: [w("a"), w("b"), w("c", { running: false })] })).toMatchObject({ word: "Draining, 2 left", detail: "Waits for what is in use, until 15:10." });
+    expect(word({ state: "draining", drain: { ...drain, asks: true }, work: [w("a")] }).detail).toMatch(/^Still in use/);
+  });
+  it("has no numbers before the first heartbeat", () => {
+    expect(dimText("memory", dims(undefined).memory)).toBe("not known yet");
+    expect(dimText("cpu", dims({ cpuCores: 1, load: 0.5, memoryTotal: 0, memoryAvailable: 0, diskFree: 0, diskTotal: 0 }).cpu)).toBe("load 0.50 of 1 core");
+  });
+});
+
+describe("the join checklist", () => {
+  const states = (n?: Node) => checklist(n).map((r) => r.state);
+  it("always has six rows, and waits for the command first", () => {
+    expect(states()).toEqual(["running", "waiting", "waiting", "waiting", "waiting", "waiting"]);
+    expect(progressText(undefined)).toBe("Waiting for the command to run on the other machine.");
+  });
+  it("ticks as the node reports", () => {
+    expect(progressText(node({ state: "joining", steps: steps("ddrwww") }))).toBe("berlin joined. Connecting.");
+    expect(states(node())).toEqual(Array(6).fill("done"));
+    expect(progressText(node())).toBe("berlin is ready.");
+  });
+  it("shows a failed check's own fix at its step, and not again at the last one", () => {
+    const n = node({ state: "not_ready", steps: steps("dddfdf"), checks: [check("containerd", { ok: false, fix: "Install it.", command: "sudo apt-get install -y containerd" })] });
+    const rows = checklist(n);
+    expect(rows[3]).toMatchObject({ state: "failed", title: "containerd is missing", problems: [{ command: "sudo apt-get install -y containerd" }] });
+    expect(rows[5]).toMatchObject({ state: "waiting", problems: [] });
+    expect(progressText(n)).toBe("berlin joined and needs a fix before it takes work.");
+  });
+  it("puts a sandbox or system problem at the last step", () => {
+    const rows = checklist(node({ state: "not_ready", steps: steps("dddddf"), checks: [check("sandboxes", { ok: false, fix: "Install runsc." }), check("system")] }));
+    expect(rows[5]).toMatchObject({ state: "failed", problems: [{ fix: "Install runsc." }] });
+  });
+  it("explains a machine that joined and vanished", () => {
+    const rows = checklist(node({ state: "unreachable", stale: true, steps: steps("ddrwww") }));
+    expect(rows[2]).toMatchObject({ state: "failed", title: "It stopped answering", problems: [{ command: "sudo journalctl -u kild-agent -n 50" }] });
+  });
+  it("knows a command that ran out, whatever the browser's clock says", () => {
+    const t = { expiresAt: at(15, 30) } as JoinToken;
+    const [got, before, after] = [NOW, NOW + 29 * 60_000, NOW + 31 * 60_000];
+    expect(expired(t, got, before)).toBe(false);
+    expect(expired(t, got, after)).toBe(true);
+    expect(expired({ ...t, nodeId: "node_1" }, got, after)).toBe(false); // it was used in time
+    expect(expired(t, after, after)).toBe(false); // over on arrival: the clock is wrong
+  });
+});
+
+describe("the menu of a node", () => {
+  const a = { open: () => {}, rename: () => {}, replace: () => {} };
+  const menu = (n: Node, all = [server, n]) => nodeMenu(n, all, "1.5.0", a).filter((e) => e.kind === "item");
+  const labels = (n: Node) => menu(n).map((e) => e.label);
+  const off = (n: Node, label: string) => menu(n).find((e) => e.label === label)?.disabled;
+  it("starts with Open and ends with Remove, on its own", () => {
+    expect(labels(node())).toEqual(["Open", "Run checks", "Copy address", "Rename…", "Stop new work", "Move work away…", "Update", "Replace this machine…", "Remove…"]);
+    expect(nodeMenu(node(), [], "1.5.0", a).at(-1)).toMatchObject({ danger: true });
+  });
+  it("offers the way back of what is on", () => {
+    expect(labels(node({ state: "cordoned", cordoned: true }))).toContain("Allow new work");
+    const draining = node({ state: "draining", cordoned: true, drain: { startedAt: at(14, 0), asksAt: at(15, 10), asks: false, done: false } });
+    expect(labels(draining)).toEqual(expect.arrayContaining(["Allow new work", "Cancel drain", "Pause the rest now…"]));
+    expect(labels(draining)).not.toContain("Move work away…");
+  });
+  it("keeps what an unreachable node cannot do in place, with the reason", () => {
+    const n = node({ state: "unreachable", stale: true });
+    expect(labels(n)).toEqual(labels(node()));
+    for (const l of ["Run checks", "Move work away…", "Update"]) expect(off(n, l)).toBe("Kild cannot reach it");
+    expect(off(n, "Remove…")).toBeFalsy();
+  });
+  it("does not remove a node that only reconnects, and says when it can", () => {
+    for (const p of [{}, { state: "cordoned", cordoned: true }, { updating: true }] as Partial<Node>[]) expect(off(node({ ...p, stale: true, work: [w("a")] }), "Remove…")).toMatch(/^Its connection just ended\. Wait a few seconds/);
+    expect(cannotRemove(node())).toBe(false);
+    expect(cannotRemove(node({ state: "joining", stale: true }))).toBe(false); // it never connected: nothing to wait for
+  });
+  it("offers to leave its work last, only on a connected node that has some", () => {
+    const label = "Remove without stopping its work…";
+    expect(nodeMenu(node({ work: [w("a")] }), [], "1.5.0", a).at(-1)).toMatchObject({ label, danger: true });
+    expect(labels(node())).not.toContain(label);
+    expect(labels(node({ stale: true, work: [w("a")] }))).not.toContain(label);
+    expect(labels(node({ state: "unreachable", stale: true, work: [w("a")] }))).not.toContain(label); // Remove does just that there
+  });
+  it("never removes the server", () => {
+    expect(off(server, "Remove…")).toBe("Kild itself runs on this machine");
+    expect(labels(server)).not.toContain("Move work away…");
+  });
+  it("updates one node at a time, and only forward", () => {
+    const n = node();
+    expect(cannotUpdate(n, [server, n], "1.5.0")).toBe(false);
+    expect(cannotUpdate(n, [server, n], "1.4.0")).toBe("It already runs 1.4.0");
+    expect(cannotUpdate(n, [server, n], "1.3.9")).toMatch(/newer than the server/);
+    expect(cannotUpdate(n, [server, n], "dev")).toMatch(/development build/);
+    expect(cannotUpdate(n, [server, n, node({ id: "node_2", name: "paris", updating: true })], "1.5.0")).toMatch(/^paris is updating/);
+  });
+});
+
+describe("what a confirmation says", () => {
+  const names = (p: Plan) => p.groups.map((g) => [g.label, g.work.map((x) => x.name)]);
+  const n = node({ work: [w("idle"), w("busy", { inUse: true }), w("asleep", { running: false })] });
+  it("a drain names what is paused and what is waited for, and deletes nothing", () => {
+    const p = drainPlan(n, false);
+    expect(names(p)).toEqual([["Paused now", ["idle"]], ["In use, and waited for", ["busy"]]]);
+    expect(p.note).toMatch(/^Nothing is deleted\./);
+    expect(p.typed).toBe(false);
+    expect(names(drainPlan(n, true))[1]![0]).toBe("In use, and paused now too");
+    expect(drainPlan(node(), false).lead).toMatch(/Nothing runs there now/);
+  });
+  it("a removal names what is deleted, and asks for the name when there is something", () => {
+    expect(names(removePlan(n, NOW))).toEqual([["Deleted", ["idle", "busy", "asleep"]]]);
+    expect(removePlan(n, NOW).typed).toBe(true);
+    expect(removePlan(node(), NOW)).toMatchObject({ typed: false, groups: [], work: "delete" });
+    expect(removePlan(n, NOW).work).toBe("delete");
+  });
+  it("an unreachable node's work is lost, never deleted", () => {
+    for (const work of [n.work, []]) {
+      const p = removePlan(node({ state: "unreachable", stale: true, work }), NOW);
+      expect(p).toMatchObject({ typed: true, work: "leave" });
+      expect(p.lead).toMatch(/not reached berlin since 14:02.*marked lost/);
+      expect(JSON.stringify(p)).not.toMatch(/deleted/i);
+      expect(p.note).toContain("sudo kild agent leave");
+    }
+    expect(names(removePlan(node({ state: "unreachable", stale: true, work: n.work }), NOW))).toEqual([["May keep running on that machine", ["idle", "busy"]], ["Stays on that machine's disk", ["asleep"]]]);
+    expect(removePlan(node({ state: "joining", stale: true, lastSeen: undefined }), NOW)).toMatchObject({ work: "leave", lead: expect.stringMatching(/^berlin never connected/) });
+  });
+  it("leaving the work of a connected node says what keeps running, and how to clean it up", () => {
+    const p = removePlan(n, NOW, true);
+    expect(p).toMatchObject({ title: "Remove berlin without stopping its work?", typed: true, work: "leave" });
+    expect(names(p)).toEqual([["Keeps running on that machine", ["idle", "busy"]], ["Stays on that machine's disk", ["asleep"]]]);
+    expect(p.lead).toMatch(/^Nothing on berlin is stopped.*marked lost.*rebuilt elsewhere/);
+    expect(p.lead).not.toMatch(/not reached|deleted/);
+    expect(p.note).toContain("sudo kild agent leave");
+  });
+  it("checks a name like the server does", () => {
+    for (const ok of ["a", "berlin-1", "a".repeat(40)]) expect(nameProblem(ok)).toBe("");
+    for (const bad of ["", "Berlin", "-a", "a-", "a_b", "a".repeat(41), "server"]) expect(nameProblem(bad)).not.toBe("");
+  });
+});
+
+describe("the node picker", () => {
+  const nodes: NodeOption[] = [
+    { id: "server", name: "Server", arch: "amd64", usable: true },
+    { id: "node_old", name: "attic", arch: "amd64", usable: false, reason: "It is unreachable" },
+    { id: "node_arm", name: "ampere", arch: "arm64", usable: true },
+  ];
+  it("has nothing to pick with a single machine", () => {
+    expect(pickerItems(undefined, true)).toEqual([]);
+    expect(pickerItems([], true)).toEqual([]);
+    expect(pickNode(undefined, undefined, "auto").send).toBeUndefined();
+    expect(pickNode(undefined, undefined, "auto", "node_arm").send).toBeUndefined(); // it went away meanwhile
+  });
+  it("lists Auto first and the unusable last, with the reason", () => {
+    expect(pickerItems(nodes, true).map((i) => [i.value, !!i.disabled])).toEqual([["auto", false], ["server", false], ["node_arm", false], ["node_old", true]]);
+    expect(pickerItems(nodes, true).at(-1)!.description).toBe("It is unreachable");
+    expect(pickerItems(nodes, false)[0]!.value).toBe("server");
+  });
+  it("sends nothing while the setting decides", () => {
+    expect(pickNode(nodes, "auto", "auto")).toEqual({ value: "auto", send: undefined });
+    expect(pickNode(nodes, "ampere", "auto")).toEqual({ value: "node_arm", send: undefined });
+    expect(pickNode(nodes, "auto", "server")).toEqual({ value: "server", send: undefined });
+    expect(pickNode(nodes, "ampere", "auto", "auto")).toEqual({ value: "auto", send: "auto" });
+    expect(pickNode(nodes, "auto", "auto", "node_arm")).toEqual({ value: "node_arm", send: "node_arm" });
+  });
+  it("never swaps a machine that takes nothing now for another one", () => {
+    expect(pickNode(nodes, "attic", "auto")).toEqual({ value: "node_old", send: undefined });
+    expect(pickNode(nodes, "attic", "server")).toEqual({ value: "node_old", send: undefined });
+    expect(pickNode(nodes, "attic", "auto", "auto")).toEqual({ value: "auto", send: "auto" }); // the person may
+    expect(pickNode(nodes, "auto", "auto", "node_old")).toEqual({ value: "node_old", send: "node_old" });
+    expect(pickNode(nodes, "ampere", "auto", "node_gone")).toEqual({ value: "node_arm", send: undefined }); // an old link
+    const priv = serverOnly(nodes, "Needs the server");
+    expect(pickNode(priv, "ampere", "auto")).toEqual({ value: "node_arm", send: undefined });
+    expect(pickNode(priv, "auto", "auto")).toEqual({ value: "auto", send: undefined });
+    expect(pickerItems(priv, true).filter((i) => i.disabled).map((i) => i.description)).toEqual(["Needs the server", "Needs the server"]);
+  });
+  it("shows a setting that names no machine as it is", () => {
+    const { value, send } = pickNode(nodes, "removed-one", "auto");
+    expect([value, send]).toEqual(["removed-one", undefined]);
+    expect(pickerItems(nodes, true, value).at(-1)).toMatchObject({ value, disabled: true, description: expect.stringContaining("sandbox.node") });
+    expect(pickerItems(nodes, true, "node_arm")).toHaveLength(4);
+  });
+});

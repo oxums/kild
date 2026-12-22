@@ -186,6 +186,9 @@ func guardSelfUpdate(exe string, m installMethod) error {
 		return e
 	}
 	if r, err := detectMode(); err == nil {
+		if r.Node != nil {
+			r.Local = append(r.Local, *r.Node)
+		}
 		for _, in := range r.Local {
 			if in.Bin != "" && sameFile(in.Bin, exe) {
 				return &cliError{What: "This kild binary runs the local instance " + in.Name,

@@ -23,7 +23,7 @@ import { file_kild_container_v1_container } from "../../container/v1/container_p
  * Describes the file kild/agent/v1/agent.proto.
  */
 export const file_kild_agent_v1_agent = /*@__PURE__*/
-  fileDesc("ChlraWxkL2FnZW50L3YxL2FnZW50LnByb3RvEg1raWxkLmFnZW50LnYxIj4KBUNoZWNrEgwKBG5hbWUYASABKAkSCgoCb2sYAiABKAgSDgoGZGV0YWlsGAMgASgJEgsKA2ZpeBgEIAEoCSIQCg5HZXRJbmZvUmVxdWVzdCLGAQoPR2V0SW5mb1Jlc3BvbnNlEg8KB3ZlcnNpb24YASABKAkSCgoCb3MYAiABKAkSDgoGa2VybmVsGAMgASgJEjUKDGFyY2hpdGVjdHVyZRgEIAEoDjIfLmtpbGQuY29udGFpbmVyLnYxLkFyY2hpdGVjdHVyZRIQCghob3N0bmFtZRgFIAEoCRIkCgZjaGVja3MYBiADKAsyFC5raWxkLmFnZW50LnYxLkNoZWNrEhcKD2ltYWdlX25hbWVzcGFjZRgHIAEoCSIyCgxSZWdpc3RyeUF1dGgSEAoIdXNlcm5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkigQEKEFB1bGxJbWFnZVJlcXVlc3QSCwoDcmVmGAEgASgJEjUKDGFyY2hpdGVjdHVyZRgCIAEoDjIfLmtpbGQuY29udGFpbmVyLnYxLkFyY2hpdGVjdHVyZRIpCgRhdXRoGAMgASgLMhsua2lsZC5hZ2VudC52MS5SZWdpc3RyeUF1dGgivQEKBUltYWdlEgsKA3JlZhgBIAEoCRIOCgZkaWdlc3QYAiABKAkSEgoKc2l6ZV9ieXRlcxgDIAEoBBIVCg1jcmVhdGVkX2F0X21zGAQgASgDEjYKDWFyY2hpdGVjdHVyZXMYBSADKA4yHy5raWxkLmNvbnRhaW5lci52MS5BcmNoaXRlY3R1cmUSDgoGaW5fdXNlGAYgASgIEhEKCW5hbWVzcGFjZRgHIAEoCRIRCgl3b3JrbG9hZHMYCCADKAkicQoRUHVsbEltYWdlUmVzcG9uc2USDgoGc3RhdHVzGAEgASgJEhIKCmRvbmVfYnl0ZXMYAiABKAQSEwoLdG90YWxfYnl0ZXMYAyABKAQSIwoFaW1hZ2UYBCABKAsyFC5raWxkLmFnZW50LnYxLkltYWdlIhMKEUxpc3RJbWFnZXNSZXF1ZXN0IjoKEkxpc3RJbWFnZXNSZXNwb25zZRIkCgZpbWFnZXMYASADKAsyFC5raWxkLmFnZW50LnYxLkltYWdlIjQKElJlbW92ZUltYWdlUmVxdWVzdBILCgNyZWYYASABKAkSEQoJbmFtZXNwYWNlGAIgASgJIhUKE1JlbW92ZUltYWdlUmVzcG9uc2UiRwoSUHJ1bmVJbWFnZXNSZXF1ZXN0EgwKBGtlZXAYASADKAkSEgoKbWluX2FnZV9tcxgCIAEoAxIPCgdkcnlfcnVuGAMgASgIImUKE1BydW5lSW1hZ2VzUmVzcG9uc2USDwoHcmVtb3ZlZBgBIAMoCRIXCg9yZWNsYWltZWRfYnl0ZXMYAiABKAQSJAoGaW5fdXNlGAMgAygLMhQua2lsZC5hZ2VudC52MS5JbWFnZSKXAQoRQ29tcG9uZW50SW5zdGFuY2USDAoEbmFtZRgBIAEoCRIRCgljb21wb25lbnQYAiABKAkSDQoFc3RhdGUYAyABKAkSDgoGcmVhc29uGAQgASgJEg8KB2hlYWx0aHkYBSABKAgSDAoEa2luZBgGIAEoCRIOCgZjb25maWcYByABKAwSEwoLc2VjcmV0c19zZXQYCCADKAkiFwoVTGlzdENvbXBvbmVudHNSZXF1ZXN0Ik4KFkxpc3RDb21wb25lbnRzUmVzcG9uc2USNAoKY29tcG9uZW50cxgBIAMoCzIgLmtpbGQuYWdlbnQudjEuQ29tcG9uZW50SW5zdGFuY2UiRgoTUHV0Q29tcG9uZW50UmVxdWVzdBIMCgRuYW1lGAEgASgJEhEKCWNvbXBvbmVudBgCIAEoCRIOCgZjb25maWcYAyABKAwiSwoUUHV0Q29tcG9uZW50UmVzcG9uc2USMwoJY29tcG9uZW50GAEgASgLMiAua2lsZC5hZ2VudC52MS5Db21wb25lbnRJbnN0YW5jZSImChZEZWxldGVDb21wb25lbnRSZXF1ZXN0EgwKBG5hbWUYASABKAkiGQoXRGVsZXRlQ29tcG9uZW50UmVzcG9uc2UiPQoYQ2hlY2tSZXF1aXJlbWVudHNSZXF1ZXN0EhIKCmNvbXBvbmVudHMYASADKAkSDQoFZnJlc2gYAiABKAgijAEKCUhvc3RGYWN0cxIMCgRnb29zGAEgASgJEgwKBGFyY2gYAiABKAkSDQoFb3NfaWQYAyABKAkSDwoHb3NfbGlrZRgEIAMoCRIPCgdvc19uYW1lGAUgASgJEhIKCm9zX3ZlcnNpb24YBiABKAkSDAoEcm9vdBgHIAEoCBIQCghtYW5hZ2VycxgIIAMoCSJdChBSZXF1aXJlbWVudEZvdW5kEgwKBG5hbWUYASABKAkSCwoDbWV0GAIgASgIEgwKBHBhdGgYAyABKAkSDwoHdmVyc2lvbhgEIAEoCRIPCgdwcm9ibGVtGAUgASgJImkKFUNvbXBvbmVudFJlcXVpcmVtZW50cxIRCgljb21wb25lbnQYASABKAkSLgoFZm91bmQYAiADKAsyHy5raWxkLmFnZW50LnYxLlJlcXVpcmVtZW50Rm91bmQSDQoFZXJyb3IYAyABKAkifgoZQ2hlY2tSZXF1aXJlbWVudHNSZXNwb25zZRInCgVmYWN0cxgBIAEoCzIYLmtpbGQuYWdlbnQudjEuSG9zdEZhY3RzEjgKCmNvbXBvbmVudHMYAiADKAsyJC5raWxkLmFnZW50LnYxLkNvbXBvbmVudFJlcXVpcmVtZW50czKrBgoMQWdlbnRTZXJ2aWNlEkgKB0dldEluZm8SHS5raWxkLmFnZW50LnYxLkdldEluZm9SZXF1ZXN0Gh4ua2lsZC5hZ2VudC52MS5HZXRJbmZvUmVzcG9uc2USUAoJUHVsbEltYWdlEh8ua2lsZC5hZ2VudC52MS5QdWxsSW1hZ2VSZXF1ZXN0GiAua2lsZC5hZ2VudC52MS5QdWxsSW1hZ2VSZXNwb25zZTABElEKCkxpc3RJbWFnZXMSIC5raWxkLmFnZW50LnYxLkxpc3RJbWFnZXNSZXF1ZXN0GiEua2lsZC5hZ2VudC52MS5MaXN0SW1hZ2VzUmVzcG9uc2USVAoLUmVtb3ZlSW1hZ2USIS5raWxkLmFnZW50LnYxLlJlbW92ZUltYWdlUmVxdWVzdBoiLmtpbGQuYWdlbnQudjEuUmVtb3ZlSW1hZ2VSZXNwb25zZRJUCgtQcnVuZUltYWdlcxIhLmtpbGQuYWdlbnQudjEuUHJ1bmVJbWFnZXNSZXF1ZXN0GiIua2lsZC5hZ2VudC52MS5QcnVuZUltYWdlc1Jlc3BvbnNlEl0KDkxpc3RDb21wb25lbnRzEiQua2lsZC5hZ2VudC52MS5MaXN0Q29tcG9uZW50c1JlcXVlc3QaJS5raWxkLmFnZW50LnYxLkxpc3RDb21wb25lbnRzUmVzcG9uc2USVwoMUHV0Q29tcG9uZW50EiIua2lsZC5hZ2VudC52MS5QdXRDb21wb25lbnRSZXF1ZXN0GiMua2lsZC5hZ2VudC52MS5QdXRDb21wb25lbnRSZXNwb25zZRJgCg9EZWxldGVDb21wb25lbnQSJS5raWxkLmFnZW50LnYxLkRlbGV0ZUNvbXBvbmVudFJlcXVlc3QaJi5raWxkLmFnZW50LnYxLkRlbGV0ZUNvbXBvbmVudFJlc3BvbnNlEmYKEUNoZWNrUmVxdWlyZW1lbnRzEicua2lsZC5hZ2VudC52MS5DaGVja1JlcXVpcmVtZW50c1JlcXVlc3QaKC5raWxkLmFnZW50LnYxLkNoZWNrUmVxdWlyZW1lbnRzUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC9hZ2VudC92MTthZ2VudHYxYgZwcm90bzM", [file_kild_container_v1_container]);
+  fileDesc("ChlraWxkL2FnZW50L3YxL2FnZW50LnByb3RvEg1raWxkLmFnZW50LnYxIj4KBUNoZWNrEgwKBG5hbWUYASABKAkSCgoCb2sYAiABKAgSDgoGZGV0YWlsGAMgASgJEgsKA2ZpeBgEIAEoCSIQCg5HZXRJbmZvUmVxdWVzdCLtAQoPR2V0SW5mb1Jlc3BvbnNlEg8KB3ZlcnNpb24YASABKAkSCgoCb3MYAiABKAkSDgoGa2VybmVsGAMgASgJEjUKDGFyY2hpdGVjdHVyZRgEIAEoDjIfLmtpbGQuY29udGFpbmVyLnYxLkFyY2hpdGVjdHVyZRIQCghob3N0bmFtZRgFIAEoCRIkCgZjaGVja3MYBiADKAsyFC5raWxkLmFnZW50LnYxLkNoZWNrEhcKD2ltYWdlX25hbWVzcGFjZRgHIAEoCRIlCgRub2RlGAggASgLMhcua2lsZC5hZ2VudC52MS5Ob2RlTGluayKKAQoITm9kZUxpbmsSDwoHbm9kZV9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEg4KBnNlcnZlchgDIAEoCRINCgVzdGF0ZRgEIAEoCRIOCgZkZXRhaWwYBSABKAkSEAoIc2luY2VfbXMYBiABKAMSHgoWY2VydGlmaWNhdGVfZXhwaXJlc19tcxgHIAEoAyIyCgxSZWdpc3RyeUF1dGgSEAoIdXNlcm5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkigQEKEFB1bGxJbWFnZVJlcXVlc3QSCwoDcmVmGAEgASgJEjUKDGFyY2hpdGVjdHVyZRgCIAEoDjIfLmtpbGQuY29udGFpbmVyLnYxLkFyY2hpdGVjdHVyZRIpCgRhdXRoGAMgASgLMhsua2lsZC5hZ2VudC52MS5SZWdpc3RyeUF1dGgivQEKBUltYWdlEgsKA3JlZhgBIAEoCRIOCgZkaWdlc3QYAiABKAkSEgoKc2l6ZV9ieXRlcxgDIAEoBBIVCg1jcmVhdGVkX2F0X21zGAQgASgDEjYKDWFyY2hpdGVjdHVyZXMYBSADKA4yHy5raWxkLmNvbnRhaW5lci52MS5BcmNoaXRlY3R1cmUSDgoGaW5fdXNlGAYgASgIEhEKCW5hbWVzcGFjZRgHIAEoCRIRCgl3b3JrbG9hZHMYCCADKAkicQoRUHVsbEltYWdlUmVzcG9uc2USDgoGc3RhdHVzGAEgASgJEhIKCmRvbmVfYnl0ZXMYAiABKAQSEwoLdG90YWxfYnl0ZXMYAyABKAQSIwoFaW1hZ2UYBCABKAsyFC5raWxkLmFnZW50LnYxLkltYWdlIhMKEUxpc3RJbWFnZXNSZXF1ZXN0IjoKEkxpc3RJbWFnZXNSZXNwb25zZRIkCgZpbWFnZXMYASADKAsyFC5raWxkLmFnZW50LnYxLkltYWdlIjQKElJlbW92ZUltYWdlUmVxdWVzdBILCgNyZWYYASABKAkSEQoJbmFtZXNwYWNlGAIgASgJIhUKE1JlbW92ZUltYWdlUmVzcG9uc2UiRwoSUHJ1bmVJbWFnZXNSZXF1ZXN0EgwKBGtlZXAYASADKAkSEgoKbWluX2FnZV9tcxgCIAEoAxIPCgdkcnlfcnVuGAMgASgIImUKE1BydW5lSW1hZ2VzUmVzcG9uc2USDwoHcmVtb3ZlZBgBIAMoCRIXCg9yZWNsYWltZWRfYnl0ZXMYAiABKAQSJAoGaW5fdXNlGAMgAygLMhQua2lsZC5hZ2VudC52MS5JbWFnZSKXAQoRQ29tcG9uZW50SW5zdGFuY2USDAoEbmFtZRgBIAEoCRIRCgljb21wb25lbnQYAiABKAkSDQoFc3RhdGUYAyABKAkSDgoGcmVhc29uGAQgASgJEg8KB2hlYWx0aHkYBSABKAgSDAoEa2luZBgGIAEoCRIOCgZjb25maWcYByABKAwSEwoLc2VjcmV0c19zZXQYCCADKAkiFwoVTGlzdENvbXBvbmVudHNSZXF1ZXN0Ik4KFkxpc3RDb21wb25lbnRzUmVzcG9uc2USNAoKY29tcG9uZW50cxgBIAMoCzIgLmtpbGQuYWdlbnQudjEuQ29tcG9uZW50SW5zdGFuY2UiRgoTUHV0Q29tcG9uZW50UmVxdWVzdBIMCgRuYW1lGAEgASgJEhEKCWNvbXBvbmVudBgCIAEoCRIOCgZjb25maWcYAyABKAwiSwoUUHV0Q29tcG9uZW50UmVzcG9uc2USMwoJY29tcG9uZW50GAEgASgLMiAua2lsZC5hZ2VudC52MS5Db21wb25lbnRJbnN0YW5jZSImChZEZWxldGVDb21wb25lbnRSZXF1ZXN0EgwKBG5hbWUYASABKAkiGQoXRGVsZXRlQ29tcG9uZW50UmVzcG9uc2UiPQoYQ2hlY2tSZXF1aXJlbWVudHNSZXF1ZXN0EhIKCmNvbXBvbmVudHMYASADKAkSDQoFZnJlc2gYAiABKAgijAEKCUhvc3RGYWN0cxIMCgRnb29zGAEgASgJEgwKBGFyY2gYAiABKAkSDQoFb3NfaWQYAyABKAkSDwoHb3NfbGlrZRgEIAMoCRIPCgdvc19uYW1lGAUgASgJEhIKCm9zX3ZlcnNpb24YBiABKAkSDAoEcm9vdBgHIAEoCBIQCghtYW5hZ2VycxgIIAMoCSJdChBSZXF1aXJlbWVudEZvdW5kEgwKBG5hbWUYASABKAkSCwoDbWV0GAIgASgIEgwKBHBhdGgYAyABKAkSDwoHdmVyc2lvbhgEIAEoCRIPCgdwcm9ibGVtGAUgASgJImkKFUNvbXBvbmVudFJlcXVpcmVtZW50cxIRCgljb21wb25lbnQYASABKAkSLgoFZm91bmQYAiADKAsyHy5raWxkLmFnZW50LnYxLlJlcXVpcmVtZW50Rm91bmQSDQoFZXJyb3IYAyABKAkifgoZQ2hlY2tSZXF1aXJlbWVudHNSZXNwb25zZRInCgVmYWN0cxgBIAEoCzIYLmtpbGQuYWdlbnQudjEuSG9zdEZhY3RzEjgKCmNvbXBvbmVudHMYAiADKAsyJC5raWxkLmFnZW50LnYxLkNvbXBvbmVudFJlcXVpcmVtZW50czKrBgoMQWdlbnRTZXJ2aWNlEkgKB0dldEluZm8SHS5raWxkLmFnZW50LnYxLkdldEluZm9SZXF1ZXN0Gh4ua2lsZC5hZ2VudC52MS5HZXRJbmZvUmVzcG9uc2USUAoJUHVsbEltYWdlEh8ua2lsZC5hZ2VudC52MS5QdWxsSW1hZ2VSZXF1ZXN0GiAua2lsZC5hZ2VudC52MS5QdWxsSW1hZ2VSZXNwb25zZTABElEKCkxpc3RJbWFnZXMSIC5raWxkLmFnZW50LnYxLkxpc3RJbWFnZXNSZXF1ZXN0GiEua2lsZC5hZ2VudC52MS5MaXN0SW1hZ2VzUmVzcG9uc2USVAoLUmVtb3ZlSW1hZ2USIS5raWxkLmFnZW50LnYxLlJlbW92ZUltYWdlUmVxdWVzdBoiLmtpbGQuYWdlbnQudjEuUmVtb3ZlSW1hZ2VSZXNwb25zZRJUCgtQcnVuZUltYWdlcxIhLmtpbGQuYWdlbnQudjEuUHJ1bmVJbWFnZXNSZXF1ZXN0GiIua2lsZC5hZ2VudC52MS5QcnVuZUltYWdlc1Jlc3BvbnNlEl0KDkxpc3RDb21wb25lbnRzEiQua2lsZC5hZ2VudC52MS5MaXN0Q29tcG9uZW50c1JlcXVlc3QaJS5raWxkLmFnZW50LnYxLkxpc3RDb21wb25lbnRzUmVzcG9uc2USVwoMUHV0Q29tcG9uZW50EiIua2lsZC5hZ2VudC52MS5QdXRDb21wb25lbnRSZXF1ZXN0GiMua2lsZC5hZ2VudC52MS5QdXRDb21wb25lbnRSZXNwb25zZRJgCg9EZWxldGVDb21wb25lbnQSJS5raWxkLmFnZW50LnYxLkRlbGV0ZUNvbXBvbmVudFJlcXVlc3QaJi5raWxkLmFnZW50LnYxLkRlbGV0ZUNvbXBvbmVudFJlc3BvbnNlEmYKEUNoZWNrUmVxdWlyZW1lbnRzEicua2lsZC5hZ2VudC52MS5DaGVja1JlcXVpcmVtZW50c1JlcXVlc3QaKC5raWxkLmFnZW50LnYxLkNoZWNrUmVxdWlyZW1lbnRzUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC9hZ2VudC92MTthZ2VudHYxYgZwcm90bzM", [file_kild_container_v1_container]);
 
 /**
  * Describes the message kild.agent.v1.Check.
@@ -47,158 +47,165 @@ export const GetInfoResponseSchema = /*@__PURE__*/
   messageDesc(file_kild_agent_v1_agent, 2);
 
 /**
+ * Describes the message kild.agent.v1.NodeLink.
+ * Use `create(NodeLinkSchema)` to create a new message.
+ */
+export const NodeLinkSchema = /*@__PURE__*/
+  messageDesc(file_kild_agent_v1_agent, 3);
+
+/**
  * Describes the message kild.agent.v1.RegistryAuth.
  * Use `create(RegistryAuthSchema)` to create a new message.
  */
 export const RegistryAuthSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 3);
+  messageDesc(file_kild_agent_v1_agent, 4);
 
 /**
  * Describes the message kild.agent.v1.PullImageRequest.
  * Use `create(PullImageRequestSchema)` to create a new message.
  */
 export const PullImageRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 4);
+  messageDesc(file_kild_agent_v1_agent, 5);
 
 /**
  * Describes the message kild.agent.v1.Image.
  * Use `create(ImageSchema)` to create a new message.
  */
 export const ImageSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 5);
+  messageDesc(file_kild_agent_v1_agent, 6);
 
 /**
  * Describes the message kild.agent.v1.PullImageResponse.
  * Use `create(PullImageResponseSchema)` to create a new message.
  */
 export const PullImageResponseSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 6);
+  messageDesc(file_kild_agent_v1_agent, 7);
 
 /**
  * Describes the message kild.agent.v1.ListImagesRequest.
  * Use `create(ListImagesRequestSchema)` to create a new message.
  */
 export const ListImagesRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 7);
+  messageDesc(file_kild_agent_v1_agent, 8);
 
 /**
  * Describes the message kild.agent.v1.ListImagesResponse.
  * Use `create(ListImagesResponseSchema)` to create a new message.
  */
 export const ListImagesResponseSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 8);
+  messageDesc(file_kild_agent_v1_agent, 9);
 
 /**
  * Describes the message kild.agent.v1.RemoveImageRequest.
  * Use `create(RemoveImageRequestSchema)` to create a new message.
  */
 export const RemoveImageRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 9);
+  messageDesc(file_kild_agent_v1_agent, 10);
 
 /**
  * Describes the message kild.agent.v1.RemoveImageResponse.
  * Use `create(RemoveImageResponseSchema)` to create a new message.
  */
 export const RemoveImageResponseSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 10);
+  messageDesc(file_kild_agent_v1_agent, 11);
 
 /**
  * Describes the message kild.agent.v1.PruneImagesRequest.
  * Use `create(PruneImagesRequestSchema)` to create a new message.
  */
 export const PruneImagesRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 11);
+  messageDesc(file_kild_agent_v1_agent, 12);
 
 /**
  * Describes the message kild.agent.v1.PruneImagesResponse.
  * Use `create(PruneImagesResponseSchema)` to create a new message.
  */
 export const PruneImagesResponseSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 12);
+  messageDesc(file_kild_agent_v1_agent, 13);
 
 /**
  * Describes the message kild.agent.v1.ComponentInstance.
  * Use `create(ComponentInstanceSchema)` to create a new message.
  */
 export const ComponentInstanceSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 13);
+  messageDesc(file_kild_agent_v1_agent, 14);
 
 /**
  * Describes the message kild.agent.v1.ListComponentsRequest.
  * Use `create(ListComponentsRequestSchema)` to create a new message.
  */
 export const ListComponentsRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 14);
+  messageDesc(file_kild_agent_v1_agent, 15);
 
 /**
  * Describes the message kild.agent.v1.ListComponentsResponse.
  * Use `create(ListComponentsResponseSchema)` to create a new message.
  */
 export const ListComponentsResponseSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 15);
+  messageDesc(file_kild_agent_v1_agent, 16);
 
 /**
  * Describes the message kild.agent.v1.PutComponentRequest.
  * Use `create(PutComponentRequestSchema)` to create a new message.
  */
 export const PutComponentRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 16);
+  messageDesc(file_kild_agent_v1_agent, 17);
 
 /**
  * Describes the message kild.agent.v1.PutComponentResponse.
  * Use `create(PutComponentResponseSchema)` to create a new message.
  */
 export const PutComponentResponseSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 17);
+  messageDesc(file_kild_agent_v1_agent, 18);
 
 /**
  * Describes the message kild.agent.v1.DeleteComponentRequest.
  * Use `create(DeleteComponentRequestSchema)` to create a new message.
  */
 export const DeleteComponentRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 18);
+  messageDesc(file_kild_agent_v1_agent, 19);
 
 /**
  * Describes the message kild.agent.v1.DeleteComponentResponse.
  * Use `create(DeleteComponentResponseSchema)` to create a new message.
  */
 export const DeleteComponentResponseSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 19);
+  messageDesc(file_kild_agent_v1_agent, 20);
 
 /**
  * Describes the message kild.agent.v1.CheckRequirementsRequest.
  * Use `create(CheckRequirementsRequestSchema)` to create a new message.
  */
 export const CheckRequirementsRequestSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 20);
+  messageDesc(file_kild_agent_v1_agent, 21);
 
 /**
  * Describes the message kild.agent.v1.HostFacts.
  * Use `create(HostFactsSchema)` to create a new message.
  */
 export const HostFactsSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 21);
+  messageDesc(file_kild_agent_v1_agent, 22);
 
 /**
  * Describes the message kild.agent.v1.RequirementFound.
  * Use `create(RequirementFoundSchema)` to create a new message.
  */
 export const RequirementFoundSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 22);
+  messageDesc(file_kild_agent_v1_agent, 23);
 
 /**
  * Describes the message kild.agent.v1.ComponentRequirements.
  * Use `create(ComponentRequirementsSchema)` to create a new message.
  */
 export const ComponentRequirementsSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 23);
+  messageDesc(file_kild_agent_v1_agent, 24);
 
 /**
  * Describes the message kild.agent.v1.CheckRequirementsResponse.
  * Use `create(CheckRequirementsResponseSchema)` to create a new message.
  */
 export const CheckRequirementsResponseSchema = /*@__PURE__*/
-  messageDesc(file_kild_agent_v1_agent, 24);
+  messageDesc(file_kild_agent_v1_agent, 25);
 
 /**
  * @generated from service kild.agent.v1.AgentService

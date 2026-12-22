@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -28,6 +29,8 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/nodes"
+	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
@@ -49,6 +52,7 @@ const (
 	StateResuming = "resuming"
 	StateStopped  = "stopped" // its process ended on its own
 	StateFailed   = "failed"
+	StateLost     = "lost" // its node was removed without stopping it; it may still run there (nodes.go)
 
 	NetIsolated = "isolated"
 	NetPrivate  = "private"
@@ -108,6 +112,9 @@ var (
 		config.UnitOf("ms"), config.Range(0, 365*24*3_600_000), scopes)
 	setCreateTimeout = config.NewDuration("sandbox.create_timeout", 5*time.Minute,
 		config.Desc("Start timeout", "How long pulling the image and starting a sandbox may take before it fails."), config.UnitOf("ms"), config.Range(5_000, 3_600_000), scopes)
+	setSaveTimeout = config.NewDuration("sandbox.save_timeout", 10*time.Minute,
+		config.Desc("Save and restore timeout", "How long saving a sandbox's memory and files, or bringing them back, may take. After that Kild goes by what the backend shows."),
+		config.UnitOf("ms"), config.Range(5_000, 24*3_600_000), config.IsAdvanced(), scopes)
 	setExecTimeout = config.NewDuration("sandbox.exec.timeout", time.Minute,
 		config.Desc("Command timeout", "How long a command may run when the request sets no timeoutMs. 0: no limit."), config.UnitOf("ms"), config.Range(0, 24*3_600_000), scopes)
 	setExecMaxOutput = config.NewInt("sandbox.exec.max_output_bytes", 10<<20,
@@ -134,9 +141,11 @@ type Sandbox struct {
 	ProjectID     string            `json:"projectId"`
 	Name          string            `json:"name"`
 	Image         string            `json:"image"`
-	State         string            `json:"state" enum:"creating,running,pausing,paused,resuming,stopped,failed"`
+	State         string            `json:"state" enum:"creating,running,pausing,paused,resuming,stopped,failed,lost" doc:"lost: its node was removed from Kild without stopping it, so it may still run on that machine."`
 	Message       string            `json:"message,omitempty" doc:"What it is doing, or what went wrong and how to fix it."`
 	Backend       string            `json:"backend" doc:"The container backend instance it runs on."`
+	Node          string            `json:"node,omitempty" doc:"The node it runs on, for its whole life. Absent: the server's own machine."`
+	NodeName      string            `json:"nodeName,omitempty"`
 	CPU           float64           `json:"cpu" doc:"vCPUs."`
 	MemoryBytes   int64             `json:"memoryBytes"`
 	Network       string            `json:"network" enum:"isolated,private,none"`
@@ -168,6 +177,9 @@ type SandboxSnapshot struct {
 	Name          string    `json:"name"`
 	Image         string    `json:"image"`
 	Backend       string    `json:"backend"`
+	Node          string    `json:"node,omitempty" doc:"The node it is saved on; sandboxes started from it run there. Absent: the server's own machine."`
+	NodeName      string    `json:"nodeName,omitempty"`
+	Lost          bool      `json:"lost,omitempty" doc:"Its node was removed from Kild, so it cannot be used any more."`
 	CPU           float64   `json:"cpu"`
 	MemoryBytes   int64     `json:"memoryBytes"`
 	Network       string    `json:"network"`
@@ -193,7 +205,7 @@ type record struct {
 	Command     []string `json:"command"`
 	WorkspaceID string   `json:"workspaceId,omitempty"`
 	Handle      string   `json:"handle,omitempty"`
-	Checkpoint  string   `json:"checkpoint,omitempty"` // the pause checkpoint while paused
+	Checkpoint  string   `json:"checkpoint,omitempty"` // the pause checkpoint, from the moment it is asked for
 	NetInstance string   `json:"netInstance,omitempty"`
 	Attachment  string   `json:"attachment,omitempty"`
 	AccessToken string   `json:"accessToken,omitempty"` // lets requests into its private ports (ports.go)
@@ -201,6 +213,10 @@ type record struct {
 	// Set by Kild's own callers (SandboxCreate): its volumes, and a timeout that pauses.
 	Mounts         []Mount `json:"mounts,omitempty"`
 	PauseOnTimeout bool    `json:"pauseOnTimeout,omitempty"`
+	// EgressAllow is its own allow-list (SandboxCreate); it holds again after every resume.
+	EgressAllow []string `json:"egressAllow,omitempty"`
+	// Since is when the pause or resume in progress began (settle.go).
+	Since time.Time `json:"since,omitzero"`
 }
 
 // Components is what the manager reaches (deploy.Components satisfies it).
@@ -222,6 +238,14 @@ type Options struct {
 	Now    func() time.Time
 	// Routing reaches the routers for exposed ports (ports.go; UseRouting).
 	Routing Routing
+	// Nodes are the other machines. nil: there are none.
+	Nodes Nodes
+	// FreeMemory is the memory the server's own machine has left; ok false when unknown.
+	FreeMemory func() (bytes uint64, ok bool)
+	// Owners looks up who is at work now, once for any number of sandboxes. Its
+	// answer says from a sandbox's metadata what it belongs to ("dev box",
+	// "coding task", "" for nothing), and whether that is using it.
+	Owners func(ctx context.Context) (func(metadata map[string]string) (kind string, busy bool), error)
 	// Pull publishes a starting sandbox's image pull (pull.go). nil: not published.
 	Pull func(envID string, p deploy.PullState)
 }
@@ -239,7 +263,9 @@ type Manager struct {
 	booting  map[string]context.CancelFunc
 	pulls    map[string]*pullWatch // sandbox id → its start's image pull (pull.go)
 	attached map[string]int        // sandbox id → terminal and SSH sessions attached (timer.go)
+	commands map[string]int        // sandbox id → commands running now (exec.go)
 	caps     map[string]*containerv1.Capabilities
+	reaping  map[string]bool // node id ("" the server's machine) → a pass over it runs
 
 	ctx  context.Context
 	stop context.CancelFunc
@@ -256,7 +282,7 @@ func New(o Options) *Manager {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Manager{st: o.Store, cfg: o.Config, comps: o.Components, log: o.Logger, o: o,
-		locks: map[string]*sync.Mutex{}, booting: map[string]context.CancelFunc{}, pulls: map[string]*pullWatch{}, attached: map[string]int{}, caps: map[string]*containerv1.Capabilities{}, ctx: ctx, stop: cancel}
+		locks: map[string]*sync.Mutex{}, booting: map[string]context.CancelFunc{}, pulls: map[string]*pullWatch{}, attached: map[string]int{}, commands: map[string]int{}, caps: map[string]*containerv1.Capabilities{}, reaping: map[string]bool{}, ctx: ctx, stop: cancel}
 }
 
 // Env is the environment a call works in.
@@ -286,13 +312,15 @@ type ImagePreset struct {
 
 // Defaults are what a create that names nothing gets in an environment.
 type Defaults struct {
-	Presets        []ImagePreset `json:"presets" doc:"sandbox.image.presets: images offered in one click."`
-	MorePresets    []ImagePreset `json:"morePresets" doc:"sandbox.image.more_presets: images listed under View other presets."`
-	Image          string        `json:"image"`
-	CPU            float64       `json:"cpu"`
-	MemoryBytes    int64         `json:"memoryBytes"`
-	Network        string        `json:"network"`
-	TimeoutSeconds int           `json:"timeoutSeconds"`
+	Presets        []ImagePreset  `json:"presets" doc:"sandbox.image.presets: images offered in one click."`
+	MorePresets    []ImagePreset  `json:"morePresets" doc:"sandbox.image.more_presets: images listed under View other presets."`
+	Image          string         `json:"image"`
+	CPU            float64        `json:"cpu"`
+	MemoryBytes    int64          `json:"memoryBytes"`
+	Network        string         `json:"network"`
+	TimeoutSeconds int            `json:"timeoutSeconds"`
+	Node           string         `json:"node,omitempty" doc:"sandbox.node: where a new one runs unless the request says. Only with nodes."`
+	Nodes          []nodes.Option `json:"nodes,omitempty" doc:"The machines to pick from, the server's own first. Absent while no other machine was added."`
 }
 
 // presets reads a list of {name, image} setting; a broken one offers none (and says so in the log).
@@ -308,8 +336,13 @@ func (m *Manager) presets(key string, c config.Chain) []ImagePreset {
 // Defaults resolves env's sandbox.* defaults (the create dialog shows them as placeholders).
 func (m *Manager) Defaults(env Env) Defaults {
 	c := env.chain()
-	return Defaults{Presets: m.presets(setPresets.Key, c), MorePresets: m.presets(setMorePresets.Key, c), Image: setImage.Get(m.cfg, c), CPU: setCPU.Get(m.cfg, c), MemoryBytes: int64(setMemory.Get(m.cfg, c)),
+	d := Defaults{Presets: m.presets(setPresets.Key, c), MorePresets: m.presets(setMorePresets.Key, c), Image: setImage.Get(m.cfg, c), CPU: setCPU.Get(m.cfg, c), MemoryBytes: int64(setMemory.Get(m.cfg, c)),
 		Network: setNetwork.Get(m.cfg, c), TimeoutSeconds: int(setTimeout.Get(m.cfg, c) / time.Second)}
+	if m.o.Nodes != nil && m.o.Nodes.Exists() {
+		d.Node = setNode.Get(m.cfg, c)
+		d.Nodes = append([]nodes.Option{{ID: NodeServer, Name: "Server", Arch: runtime.GOARCH, Usable: true}}, m.o.Nodes.Names()...)
+	}
+	return d
 }
 
 func (e Env) chain() config.Chain {
@@ -343,6 +376,13 @@ func backendErr(what, backend string, err error) error {
 	if errors.As(err, &p) {
 		return err
 	}
+	var away interface { // a node that is out of reach explains itself (core/nodes)
+		error
+		Problem() (int, string, string, string)
+	}
+	if errors.As(err, &away) {
+		return problem(away.Problem())
+	}
 	switch connect.CodeOf(err) {
 	case connect.CodeUnimplemented:
 		return problem(409, "unsupported", "The backend cannot "+what,
@@ -367,9 +407,9 @@ func backendErr(what, backend string, err error) error {
 func cmsg(err error) string {
 	var ce *connect.Error
 	if errors.As(err, &ce) {
-		return ce.Message()
+		return nodes.Clean(ce.Message(), maxSaid)
 	}
-	return err.Error()
+	return nodes.Clean(err.Error(), maxSaid)
 }
 
 // lock serialises the operations on one sandbox.
@@ -383,6 +423,18 @@ func (m *Manager) lock(id string) func() {
 	m.mu.Unlock()
 	l.Lock()
 	return l.Unlock
+}
+
+// tryLock is lock for a caller that would rather not wait.
+func (m *Manager) tryLock(id string) (unlock func(), ok bool) {
+	m.mu.Lock()
+	l := m.locks[id]
+	if l == nil {
+		l = &sync.Mutex{}
+		m.locks[id] = l
+	}
+	m.mu.Unlock()
+	return l.Unlock, l.TryLock()
 }
 
 // ---- records ----
@@ -419,7 +471,9 @@ func (m *Manager) save(ctx context.Context, rec *record) error {
 	rec.UpdatedAt = m.o.Now().UTC()
 	rec.Pull = nil
 	m.show(rec, m.o.Now())
-	rec.CanCheckpoint = m.checkpoints(ctx, rec.Backend)
+	if caps, ok := m.capabilities(ctx, rec.Backend); ok { // unknown: what was saved before still holds
+		rec.CanCheckpoint = canCheckpoint(caps)
+	}
 	rec.refreshPorts()
 	err := m.st.Tx(ctx, func(tx store.Tx) error {
 		if err := tx.PutRecord(ctx, &store.Record{Kind: KindSandbox, ID: rec.ID, Scope: "environment", ScopeID: rec.EnvironmentID, Data: mustJSON(rec)}); err != nil {
@@ -537,9 +591,11 @@ func (m *Manager) List(ctx context.Context, envID string) ([]*Sandbox, error) {
 	for _, r := range recs {
 		byBackend[r.Backend] = append(byBackend[r.Backend], r)
 	}
-	for b, rs := range byBackend {
-		m.live(ctx, b, rs)
+	var wg sync.WaitGroup
+	for b, rs := range byBackend { // side by side: a node that hangs holds nobody else up
+		wg.Go(func() { m.live(ctx, b, rs) })
 	}
+	wg.Wait()
 	out := make([]*Sandbox, 0, len(recs))
 	now := m.o.Now()
 	for i := len(recs) - 1; i >= 0; i-- {
@@ -557,12 +613,24 @@ func (m *Manager) live(ctx context.Context, backend string, recs []*record) {
 	if err != nil {
 		return
 	}
+	if node := nodeOf(backend); node != "" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, link.SetCallTimeout.Get(m.cfg, config.Instance))
+		defer cancel()
+	}
 	labels := map[string]string{LabelEnv: recs[0].EnvironmentID}
 	if len(recs) == 1 {
 		labels = map[string]string{LabelSandbox: recs[0].ID}
 	}
 	res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: labels}))
 	if err != nil {
+		if node := nodeOf(backend); node != "" && m.o.Nodes != nil {
+			for _, r := range recs {
+				if r.State == StateRunning { // half-way ones say what is known themselves
+					r.Message = "Kild cannot reach its node " + m.o.Nodes.Name(node) + " right now, so this is its last known state. It keeps running there."
+				}
+			}
+		}
 		return
 	}
 	byID := map[string]*containerv1.Workload{}
@@ -573,24 +641,35 @@ func (m *Manager) live(ctx context.Context, backend string, recs []*record) {
 		if r.State != StateRunning {
 			continue
 		}
-		w := byID[r.ID]
-		switch {
-		case w == nil:
-			r.State, r.Message = StateFailed, "Its workload is gone from "+r.Backend+" (deleted on the host, or the host was reset). Delete this sandbox and create another."
-		case w.State == containerv1.WorkloadState_WORKLOAD_STATE_EXITED:
-			r.State, r.Message = StateStopped, fmt.Sprintf("Its main process exited with code %d. Delete it, or check sandbox.command if it should have kept running.", w.ExitCode)
-		case w.State == containerv1.WorkloadState_WORKLOAD_STATE_FAILED:
-			r.State, r.Message = StateFailed, w.Message
-		}
+		r.overlay(byID[r.ID])
 		r.refreshPorts()
 	}
 }
 
+// overlay shows a running sandbox as what its workload says it is; nil: it has none.
+func (r *record) overlay(w *containerv1.Workload) {
+	switch {
+	case w == nil:
+		r.State, r.Message = StateFailed, "Its workload is gone from "+r.Backend+" (deleted on the host, or the host was reset). Delete this sandbox and create another."
+	case w.State == containerv1.WorkloadState_WORKLOAD_STATE_EXITED:
+		r.State, r.Message = StateStopped, fmt.Sprintf("Its main process exited with code %d. Delete it, or check sandbox.command if it should have kept running.", w.ExitCode)
+	case w.State == containerv1.WorkloadState_WORKLOAD_STATE_FAILED:
+		r.State, r.Message = StateFailed, say(w)
+	case w.State == containerv1.WorkloadState_WORKLOAD_STATE_UNSPECIFIED:
+		r.Message = "Its state cannot be read right now: " + say(w)
+	}
+}
+
+// maxSaid bounds a backend's own words: they may be another machine's.
+const maxSaid = 2000
+
+func say(w *containerv1.Workload) string { return nodes.Clean(w.GetMessage(), maxSaid) }
+
 // ---- backends ----
 
-// backend is the instance sandboxes of env run on.
+// backend is the instance on the server's own machine that sandboxes of env run on.
 func (m *Manager) backend(ctx context.Context, env Env) (string, error) {
-	if id := setBackend.Get(m.cfg, env.chain()); id != "" {
+	if id := setBackend.Get(m.cfg, env.chain()); id != "" && nodeOf(id) == "" {
 		return id, nil
 	}
 	list, err := m.comps.Instances(ctx, "c")
@@ -608,12 +687,13 @@ func (m *Manager) backend(ctx context.Context, env Env) (string, error) {
 		case "c/fake":
 			fake = ci.ID
 		}
-		agent = agent || len(ci.ID) > 6 && ci.ID[:6] == "agent:"
+		agent = agent || deploy.OnAgent(ci.ID)
 	}
 	if agent { // the root agent may run a gVisor instance named "gvisor"
-		if c, err := m.comps.Container("agent:gvisor"); err == nil {
+		id := deploy.AgentID("", nodeBackend)
+		if c, err := m.comps.Container(id); err == nil {
 			if _, err := c.GetCapabilities(ctx, connect.NewRequest(&containerv1.GetCapabilitiesRequest{})); err == nil {
-				return "agent:gvisor", nil
+				return id, nil
 			}
 		}
 	}
@@ -625,28 +705,38 @@ func (m *Manager) backend(ctx context.Context, env Env) (string, error) {
 			"or set sandbox.backend to a container backend instance id.")
 }
 
-// capabilities are a backend's, asked once.
-func (m *Manager) capabilities(ctx context.Context, backend string) *containerv1.Capabilities {
+// capabilities are a backend's, asked once; ok is false while it does not answer.
+func (m *Manager) capabilities(ctx context.Context, backend string) (_ *containerv1.Capabilities, ok bool) {
 	m.mu.Lock()
 	c := m.caps[backend]
 	m.mu.Unlock()
 	if c != nil {
-		return c
+		return c, true
 	}
 	cl, err := m.comps.Container(backend)
 	if err != nil {
-		return &containerv1.Capabilities{}
+		return &containerv1.Capabilities{}, false
+	}
+	if nodeOf(backend) != "" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, link.SetCallTimeout.Get(m.cfg, config.Instance))
+		defer cancel()
 	}
 	res, err := cl.GetCapabilities(ctx, connect.NewRequest(&containerv1.GetCapabilitiesRequest{}))
-	if err != nil {
-		return &containerv1.Capabilities{} // not cached: asked again once it answers
+	if err != nil || res.Msg.GetCapabilities() == nil {
+		return &containerv1.Capabilities{}, false // not cached: asked again once it answers
 	}
 	m.mu.Lock()
 	m.caps[backend] = res.Msg.GetCapabilities()
 	m.mu.Unlock()
-	return res.Msg.GetCapabilities()
+	return res.Msg.GetCapabilities(), true
+}
+
+func canCheckpoint(c *containerv1.Capabilities) bool {
+	return c.GetCheckpoint() > containerv1.Checkpoint_CHECKPOINT_NONE
 }
 
 func (m *Manager) checkpoints(ctx context.Context, backend string) bool {
-	return m.capabilities(ctx, backend).GetCheckpoint() > containerv1.Checkpoint_CHECKPOINT_NONE
+	c, _ := m.capabilities(ctx, backend)
+	return canCheckpoint(c)
 }

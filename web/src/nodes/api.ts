@@ -1,0 +1,59 @@
+// The nodes REST seam (core/api/ops_nodes.go, D350): the machines of this Kild,
+// the commands that add one, and what an admin does to one. Instance admins
+// only. Live: node.changed on the "nodes" topic says when to read again.
+// ?mock=1 uses ./mock.ts, loaded on first use.
+import * as sdk from "@/gen/api/sdk.gen";
+import type { JoinToken, Listener, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Option, Work } from "@/gen/api/types.gen";
+import { backendOf, o } from "@/traces/http";
+
+export type { JoinToken, Listener, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Work };
+export type NodeState = Node["state"];
+/** A machine in a picker: also what people who are no admins see of it. */
+export type NodeOption = Option;
+/** The server's own machine: always first, never joined. */
+export const SERVER = "server";
+
+export interface NodesApi {
+  list(): Promise<NodeList>;
+  /** Makes a command that adds a machine; its token is only in this answer. */
+  join(body: { name?: string; replace?: string }): Promise<NodeJoin>;
+  /** How far a command got: nodeId once a machine used it. */
+  joinToken(id: string): Promise<JoinToken>;
+  revoke(id: string): Promise<void>;
+  rename(id: string, name: string): Promise<Node>;
+  /**
+   * delete: its work first, which needs the node connected; leave: nothing there
+   * is stopped. Always what the person confirmed. Answers what may still run there.
+   */
+  remove(id: string, name: string, work: "delete" | "leave"): Promise<string>;
+  /** on: no new work there. Off also ends a drain. */
+  cordon(id: string, on: boolean): Promise<Node>;
+  drain(id: string, how: "start" | "force" | "cancel"): Promise<Node>;
+  check(id: string): Promise<Node>;
+  update(id: string): Promise<Node>;
+  /** Which project and environment a sandbox is in: Work does not say, and its page needs both. */
+  sandboxHome(id: string): Promise<{ projectId: string; environmentId: string }>;
+}
+
+const live: NodesApi = {
+  list: async () => (await sdk.listNodes(o)).data,
+  join: async (body) => (await sdk.createNodeJoinToken({ ...o, body })).data,
+  joinToken: async (id) => (await sdk.getNodeJoinToken({ ...o, path: { id } })).data,
+  revoke: async (id) => void (await sdk.revokeNodeJoinToken({ ...o, path: { id } })),
+  rename: async (id, name) => (await sdk.renameNode({ ...o, path: { id }, body: { name } })).data,
+  remove: async (id, name, work) => {
+    const query = { confirm: name, work };
+    return (await sdk.removeNode({ ...o, path: { id }, query })).data.left ?? "";
+  },
+  cordon: async (id, on) => (await (on ? sdk.cordonNode : sdk.uncordonNode)({ ...o, path: { id } })).data,
+  drain: async (id, how) => (await sdk.drainNode({ ...o, path: { id }, query: how === "cancel" ? { cancel: true } : { confirm: true, force: how === "force" || undefined } })).data,
+  check: async (id) => (await sdk.checkNode({ ...o, path: { id } })).data,
+  update: async (id) => (await sdk.updateNode({ ...o, path: { id } })).data,
+  sandboxHome: async (id) => (await sdk.getSandbox({ ...o, path: { id } })).data,
+};
+
+const b = backendOf<NodesApi>(live, () => import("./mock").then((m) => m.mockNodes()));
+/** Use this, never `live` or the mock directly. */
+export const nodesApi = b.api;
+/** Tests: replace the backend. */
+export const setNodesApi = b.setOverride;

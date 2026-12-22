@@ -26,7 +26,7 @@ import (
 //	backend := containerv1connect.NewContainerServiceClient(c.HTTPClient, c.BaseURL)
 type Client struct {
 	Agent agentv1connect.AgentServiceClient
-	HTTP  *http.Client
+	HTTP  connect.HTTPClient
 }
 
 // base is the URL every call is made against; the host part is ignored on a unix socket.
@@ -49,7 +49,13 @@ func Dial(socket, tokenFile string) (*Client, error) {
 		return c, nil
 	}}
 	hc := &http.Client{Transport: bearer{"Bearer " + strings.TrimSpace(string(tok)), tr}}
-	return &Client{Agent: agentv1connect.NewAgentServiceClient(hc, base), HTTP: hc}, nil
+	return Over(hc), nil
+}
+
+// Over is a client of the agent behind hc: the local socket's, or a node's
+// connection (core/nodes), which needs no token.
+func Over(hc connect.HTTPClient) *Client {
+	return &Client{Agent: agentv1connect.NewAgentServiceClient(hc, base), HTTP: hc}
 }
 
 // Components lists the instances the agent runs, with their (redacted) config.

@@ -98,6 +98,9 @@ var Flag = flags.Adopt(SetEnabled, flags.Beta)
 // Enabled reports whether the feature is on under chain.
 func Enabled(cfg *config.Resolver, chain config.Chain) bool { return Flag.On(cfg, chain) }
 
+// MetaTask is the metadata key of a task's sandbox: the task's id.
+const MetaTask = "kild.coding.task"
+
 // RecordKind is the kind of stored tasks (scope environment).
 const RecordKind = "coding.task"
 
@@ -450,6 +453,13 @@ func (s *Service) spawn(id string, env Env, fn func(ctx context.Context)) {
 	}()
 }
 
+// AtWork reports whether a task's agent runs now, rather than waiting for the next message.
+func (s *Service) AtWork(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running[id] != nil
+}
+
 // Cancel stops a task; its sandbox stays as coding.sandbox.after says.
 func (s *Service) Cancel(ctx context.Context, id string) (*CodingTask, error) {
 	s.mu.Lock()
@@ -605,8 +615,14 @@ func (s *Service) work(ctx context.Context, env Env, id, text string) {
 		return
 	}
 	if r.SandboxID != "" {
-		if sb, gerr := s.Sandboxes.Get(ctx, r.SandboxID); gerr == nil && sb.State == sandbox.StatePaused {
-			if _, err := s.Sandboxes.Resume(ctx, r.SandboxID, 0); err != nil {
+		if sb, gerr := s.Sandboxes.Get(ctx, r.SandboxID); gerr == nil && (sb.State == sandbox.StatePaused || sb.State == sandbox.StatePausing || sb.State == sandbox.StateResuming) {
+			if sb.State == sandbox.StatePausing { // the answer to its pause was lost: ask again, and what it became can resume
+				_, err = s.Sandboxes.Pause(ctx, r.SandboxID)
+			}
+			if !sandbox.Unclear(err) {
+				_, err = s.Sandboxes.Resume(ctx, r.SandboxID, 0)
+			}
+			if err != nil {
 				s.finish(ctx, env, r, fmt.Errorf("could not resume the workspace's sandbox: %w", err))
 				return
 			}
@@ -636,7 +652,7 @@ func (s *Service) prepare(ctx context.Context, env Env, r *record) error {
 	chain := env.chain()
 	s.step(ctx, r, StateBooting, "Starting the sandbox.")
 	sb, err := s.Sandboxes.Create(ctx, sandbox.Env{ID: env.ID, ProjectID: env.ProjectID, WorkspaceID: env.WorkspaceID}, r.CreatedBy,
-		sandbox.SandboxCreate{Name: "code-" + r.ID[len(r.ID)-6:], Image: SetImage.Get(s.Config, chain), Metadata: map[string]string{"kild.coding.task": r.ID}}, true)
+		sandbox.SandboxCreate{Name: "code-" + r.ID[len(r.ID)-6:], Image: SetImage.Get(s.Config, chain), Metadata: map[string]string{MetaTask: r.ID}}, true)
 	if err != nil {
 		return fmt.Errorf("could not start the sandbox: %w", err)
 	}

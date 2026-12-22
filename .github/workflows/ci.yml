@@ -160,6 +160,70 @@ jobs:
           just lint-kild-tcp --features window
           cd tools/kild-tcp && cargo build --locked --features window --bin kild-tcp-window
 
+  # The Go tests that need root on a real Linux kernel: containerd, nftables, WireGuard, btrfs, ZFS and
+  # project quotas. scripts/test-root.sh prepares the runner and cleans up, here and on a laptop.
+  linux-root:
+    name: linux root (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    # These tests never ran in CI before (docs/33). Until this job has been green once on both systems;
+    # then remove this line and add linux-root to the `needs` of `ok`.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-root-${{ matrix.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-root-${{ matrix.os }}-
+      # GitHub's udev rule: https://github.blog/changelog/2024-04-02-github-actions-hardware-accelerated-android-virtualization-now-available/
+      - name: Open /dev/kvm and say whether it exists
+        continue-on-error: true
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true # fails where there is no such device
+          sudo udevadm settle || true
+          if [ ! -e /dev/kvm ]; then state="does not exist"; elif [ -w /dev/kvm ]; then state="exists and is open to everyone"; else state="exists, but the udev rule did not open it"; fi
+          echo "::notice title=/dev/kvm (${{ matrix.os }})::/dev/kvm $state on $(uname -srm)"
+      - name: Test as root
+        run: just test-root
+
+  # A real server and a real node, as two containers that boot systemd: join, a sandbox there, a crashed
+  # server, a cut link, drain and remove. scripts/two-nodes.sh does it all, here and on a laptop with Docker.
+  two-nodes:
+    name: two nodes
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # New (D350), and never run before CI. Until this job has been green once; then remove this line and add
+    # two-nodes to the `needs` of `ok`.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-two-nodes-${{ hashFiles('go.sum') }}
+          restore-keys: go-two-nodes-
+      - name: Two nodes
+        run: just two-nodes
+
   # The end-to-end job (Playwright against `kild dev`) is added with test/e2e at the end of P0;
   # `just e2e` is the entry point it will call.
 

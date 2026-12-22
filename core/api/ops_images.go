@@ -8,14 +8,17 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/agent"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/nodes"
 	"github.com/lu2000luk/kild/core/sandbox"
 	"github.com/lu2000luk/kild/core/store"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
@@ -66,9 +69,22 @@ type NodeImages struct {
 	InUseBytes  int64       `json:"inUseBytes"`
 	UnusedBytes int64       `json:"unusedBytes"`
 	Unused      int         `json:"unused" doc:"Images no workload uses."`
+	Stale       bool        `json:"stale,omitempty" doc:"The node did not answer in time, so this is its last answer."`
 }
 
-func (s *Server) imageStore() (agentImages, error) {
+// imageStore is the image store of the server's own machine ("" or server) or of a node, and that node's id.
+func (s *Server) imageStore(node string) (agentImages, string, error) {
+	if node != "" && node != nodes.ServerID {
+		if !s.nodes.Has(node) {
+			return nil, "", problem(http.StatusNotFound, "node_not_found", "No such node", "No node has the id "+node+". List them with: kild nodes list")
+		}
+		return agent.Over(s.nodes.Client(node)), node, nil
+	}
+	st, err := s.localImages()
+	return st, "", err
+}
+
+func (s *Server) localImages() (agentImages, error) {
 	if s.agent == nil {
 		return nil, problem(http.StatusServiceUnavailable, "no_agent", "No image store here",
 			"This server runs without the kild agent (deploy.agent=off, or not Linux), so it has no pulled images to show. Run kild on Linux with the agent, or set deploy.agent=auto.")
@@ -82,6 +98,10 @@ func (s *Server) imageStore() (agentImages, error) {
 
 // imageErr explains an agent failure.
 func imageErr(err error) error {
+	var away *nodes.Unreachable
+	if errors.As(err, &away) {
+		return problem(away.Problem())
+	}
 	switch connect.CodeOf(err) {
 	case connect.CodeUnavailable:
 		return problem(http.StatusServiceUnavailable, "agent_unreachable", "Can't reach the image store",
@@ -102,7 +122,7 @@ func imageErr(err error) error {
 
 // imageSandboxes maps the sandbox ids among the images' workloads to their
 // sandboxes, in one query (none when no image has a workload).
-func (s *Server) imageSandboxes(ctx context.Context, list []*agentv1.Image) (map[string]ImageSandbox, error) {
+func (s *Server) imageSandboxes(ctx context.Context, list []*agentv1.Image, node string) (map[string]ImageSandbox, error) {
 	if !slices.ContainsFunc(list, func(im *agentv1.Image) bool { return len(im.Workloads) > 0 }) {
 		return nil, nil
 	}
@@ -114,7 +134,10 @@ func (s *Server) imageSandboxes(ctx context.Context, list []*agentv1.Image) (map
 		}
 		for _, r := range l.Items {
 			var sb sandbox.Sandbox
-			if json.Unmarshal(r.Data, &sb) == nil {
+			if json.Unmarshal(r.Data, &sb) != nil {
+				continue
+			}
+			if on, _, _ := deploy.ParseAgentID(sb.Backend); on == node { // a node cannot name others' sandboxes
 				out[sb.ID] = ImageSandbox{ID: sb.ID, Name: sb.Name, ProjectID: sb.ProjectID, EnvironmentID: sb.EnvironmentID}
 			}
 		}
@@ -128,7 +151,8 @@ func (s *Server) imageSandboxes(ctx context.Context, list []*agentv1.Image) (map
 func toNodeImages(list []*agentv1.Image, sandboxes map[string]ImageSandbox) NodeImages {
 	out := NodeImages{Images: make([]NodeImage, 0, len(list))}
 	for _, im := range list {
-		n := NodeImage{Ref: im.Ref, Digest: im.Digest, SizeBytes: int64(im.SizeBytes), InUse: im.InUse, Namespace: im.Namespace}
+		// Sizes are the node's word: bounded so that no sum leaves what a browser counts exactly.
+		n := NodeImage{Ref: im.Ref, Digest: im.Digest, SizeBytes: int64(min(im.SizeBytes, 1<<53/uint64(len(list)))), InUse: im.InUse, Namespace: im.Namespace}
 		for _, w := range im.Workloads {
 			if sb, ok := sandboxes[w]; ok {
 				n.Sandboxes = append(n.Sandboxes, sb)
@@ -154,28 +178,42 @@ func (s *Server) registerImages() {
 	tags := []string{"Build cache"}
 	huma.Register(s.api, huma.Operation{OperationID: "list-node-images", Method: http.MethodGet, Path: "/v1/cache/images", Tags: tags,
 		Summary: "The node's pulled images and their disk use", Description: "Every image in the node's image store, largest first, with whether a workload uses it, and the totals in use and unused."},
-		func(ctx context.Context, _ *struct{}) (*struct{ Body NodeImages }, error) {
+		func(ctx context.Context, in *struct {
+			Node string `query:"node" doc:"A node's id. Empty: the server's own machine."`
+		}) (*struct{ Body NodeImages }, error) {
 			if err := s.mirrorAdmin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			st, err := s.imageStore()
+			st, node, err := s.imageStore(in.Node)
 			if err != nil {
 				return nil, err
 			}
-			ctx, cancel := context.WithTimeout(ctx, setImagesTimeout.Get(s.cfg, config.Instance))
-			defer cancel()
-			list, err := st.Images(ctx)
-			if err != nil {
-				return nil, imageErr(err)
+			var list []*agentv1.Image
+			stale := false
+			if node != "" {
+				a := askNodes(ctx, s, &s.nodeImages, []string{node}, func(ctx context.Context, _ string) ([]*agentv1.Image, error) { return st.Images(ctx) })[node]
+				if !a.OK {
+					return nil, imageErr(a.Err)
+				}
+				list, stale = a.Value, a.Stale
+			} else {
+				ctx, cancel := context.WithTimeout(ctx, setImagesTimeout.Get(s.cfg, config.Instance))
+				defer cancel()
+				if list, err = st.Images(ctx); err != nil {
+					return nil, imageErr(err)
+				}
 			}
-			sbx, err := s.imageSandboxes(ctx, list)
+			sbx, err := s.imageSandboxes(ctx, list, node)
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			return &struct{ Body NodeImages }{toNodeImages(list, sbx)}, nil
+			out := toNodeImages(list, sbx)
+			out.Stale = stale
+			return &struct{ Body NodeImages }{out}, nil
 		})
 
 	type pruneIn struct {
+		Node string `query:"node" doc:"A node's id. Empty: the server's own machine."`
 		Body struct {
 			DryRun bool `json:"dryRun,omitempty" doc:"Only report what would go."`
 		}
@@ -190,23 +228,24 @@ func (s *Server) registerImages() {
 		Summary: "Remove every image no workload uses",
 		Description: "Keeps images a service or sandbox uses and those pulled within cache.images.prune_min_age. Rolling back to a removed image pulls it again. " +
 			"It lists what goes first, then removes the images one by one: each step is sent as an " + eventImagesPrune + " event (ImagePruneProgress) on the instance topic, to admins. " +
-			"One prune runs at a time (409 prune_running); it carries on if the request is closed."},
+			"One prune runs at a time on each machine (409 prune_running); it carries on if the request is closed."},
 		func(ctx context.Context, in *pruneIn) (*pruneOut, error) {
 			if err := s.mirrorAdmin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			st, err := s.imageStore()
+			st, node, err := s.imageStore(in.Node)
 			if err != nil {
 				return nil, err
 			}
-			if !imagePruning.CompareAndSwap(false, true) {
+			if _, busy := imagePruning.LoadOrStore(node, true); busy {
 				return nil, problem(http.StatusConflict, "prune_running", "A prune is already running",
 					"Someone else's Prune unused is removing images on this node right now (its progress shows on the button). Wait for it to finish, then prune again if anything is left.")
 			}
-			defer imagePruning.Store(false)
+			defer imagePruning.Delete(node)
 			ctx = context.WithoutCancel(ctx)
 			res, err := pruneImages(ctx, st, setImagesPruneAge.Get(s.cfg, config.Instance), setImagesTimeout.Get(s.cfg, config.Instance), in.Body.DryRun,
 				func(pr ImagePruneProgress) {
+					pr.Node = node
 					s.bus.PublishEphemeral(store.NewEvent(ctx, domain.TopicInstance, eventImagesPrune, pr.ID, pr))
 				})
 			if err != nil {
@@ -219,6 +258,7 @@ func (s *Server) registerImages() {
 
 	type removeIn struct {
 		Ref       string `query:"ref" required:"true" doc:"The image reference, as listed."`
+		Node      string `query:"node" doc:"A node's id. Empty: the server's own machine."`
 		Namespace string `query:"namespace" doc:"Its namespace, as listed (a sandbox image's). Empty: the agent's own."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "remove-node-image", Method: http.MethodDelete, Path: "/v1/cache/images", Tags: tags,
@@ -227,7 +267,7 @@ func (s *Server) registerImages() {
 			if err := s.mirrorAdmin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			st, err := s.imageStore()
+			st, _, err := s.imageStore(in.Node)
 			if err != nil {
 				return nil, err
 			}
@@ -246,16 +286,16 @@ func (s *Server) registerImages() {
 // eventImagesPrune is the kind of the instance-topic events a running prune sends.
 const eventImagesPrune = "images.prune"
 
-// imagePruning: one prune at a time per server, so every open Cache page
-// shows the same progress. shortcut: per process, not per node; fine while
-// one server drives one agent.
-var imagePruning atomic.Bool
+// imagePruning holds the nodes ("": the server's own machine) being pruned: one
+// prune at a time each, so every open Cache page shows the same progress.
+var imagePruning sync.Map
 
 // ImagePruneProgress is a running "Prune unused" (images.prune events on the
 // instance topic, admins only): what it removes is counted before the first
 // image goes, so the percentage is known from the start.
 type ImagePruneProgress struct {
 	ID         string `json:"id" doc:"This prune."`
+	Node       string `json:"node,omitempty" doc:"The node it runs on; empty: the server's own machine."`
 	State      string `json:"state" enum:"running,done,failed"`
 	Total      int    `json:"total" doc:"Images it removes."`
 	Done       int    `json:"done"`

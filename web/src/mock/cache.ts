@@ -80,6 +80,15 @@ function createMockCache(): CacheApi {
     { ref: "docker.io/library/python:3.13", digest: digest("box-python"), sizeBytes: 1020 * MB, createdAt: iso(now - 5 * 24 * H), inUse: false, namespace: "kild-gvisor" },
   );
 
+  // What a node (D350) pulled: only sandbox images, its own list per node.
+  const onNode: Record<string, NodeImage[]> = {};
+  const at = (node?: string) => (node ? (onNode[node] ??= st.images.filter((i) => i.namespace).map((i) => ({ ...i, sandboxes: [] }))) : st.images);
+  const drop = (im: NodeImage, node?: string) => {
+    const left = at(node).filter((i) => i !== im);
+    if (node) onNode[node] = left;
+    else st.images = left;
+  };
+
   const s = () => server.state;
   const services = (projectId: string) =>
     s()
@@ -232,24 +241,24 @@ function createMockCache(): CacheApi {
       if (name === "quay.io") return { reachable: false, latencyMs: 30_000, error: "dial tcp: lookup quay.io: i/o timeout" };
       return { reachable: true, status: 401, latencyMs: 40 + Math.round(rnd(name) * 120) };
     },
-    async images() {
+    async images(node) {
       await sleep(250);
-      const images = [...st.images].sort((a, b) => b.sizeBytes - a.sizeBytes);
+      const images = [...at(node)].sort((a, b) => b.sizeBytes - a.sizeBytes);
       const sum = (xs: NodeImage[]) => xs.reduce((n, x) => n + x.sizeBytes, 0);
       const unused = images.filter((i) => !i.inUse);
-      return clone({ images, totalBytes: sum(images), inUseBytes: sum(images) - sum(unused), unusedBytes: sum(unused), unused: unused.length });
+      return clone({ images, totalBytes: sum(images), inUseBytes: sum(images) - sum(unused), unusedBytes: sum(unused), unused: unused.length, ...(node && { stale: node === "node_attic" }) });
     },
-    async pruneImages() {
+    async pruneImages(node) {
       // As the server: count what goes, then remove one by one, sending images.prune progress (bigger images take longer).
       await sleep(500);
-      const gone = st.images.filter((i) => !i.inUse);
-      const p: ImagePruneProgress = { id: `imgprune_${Date.now().toString(36)}`, state: "running", total: gone.length, done: 0, totalBytes: gone.reduce((n, x) => n + x.sizeBytes, 0), doneBytes: 0 };
+      const gone = at(node).filter((i) => !i.inUse);
+      const p: ImagePruneProgress = { id: `imgprune_${Date.now().toString(36)}`, state: "running", total: gone.length, done: 0, totalBytes: gone.reduce((n, x) => n + x.sizeBytes, 0), doneBytes: 0, node };
       const emit = () => server.publish("instance", "images.prune", p.id, { case: "json", value: jsonBytes(p) }, false);
       for (const im of gone) {
         p.current = im.ref;
         emit();
         await sleep(300 + im.sizeBytes / MB);
-        st.images = st.images.filter((i) => i !== im);
+        drop(im, node);
         p.done++;
         p.doneBytes += im.sizeBytes;
       }
@@ -259,13 +268,13 @@ function createMockCache(): CacheApi {
       }
       return { removed: gone.map((i) => i.ref), reclaimedBytes: p.doneBytes };
     },
-    async removeImage(ref, namespace) {
+    async removeImage(ref, namespace, node) {
       await sleep(250);
-      const im = st.images.find((i) => i.ref === ref && (i.namespace ?? "") === (namespace ?? ""));
+      const im = at(node).find((i) => i.ref === ref && (i.namespace ?? "") === (namespace ?? ""));
       if (!im) throw fail(404, "Image not found", "It was already removed; refresh the list.", "image_not_found");
       if (im.inUse)
         throw fail(409, "Image in use", "A service or sandbox still runs from this image, and removing it would break that. Redeploy the service onto another image or delete the sandbox, then remove the image. Prune unused skips images in use.", "image_in_use");
-      st.images = st.images.filter((i) => i !== im);
+      drop(im, node);
     },
     async mirrorHosts() {
       await sleep(150);

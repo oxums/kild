@@ -1,0 +1,314 @@
+//go:build !usercli
+
+package main
+
+// kild agent join | leave: this machine becomes a node of another Kild, or
+// stops being one (core/agent/remote.go, D350). The installer's --node runs join.
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/spf13/cobra"
+
+	"github.com/lu2000luk/kild/core/agent"
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/initsys"
+	nodelink "github.com/lu2000luk/kild/core/nodes/link"
+	"github.com/lu2000luk/kild/core/sandbox"
+	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
+)
+
+const joinTokenEnv = "KILD_JOIN_TOKEN"
+
+func init() {
+	var o agent.JoinOptions
+	var wait time.Duration
+	join := &cobra.Command{
+		Use:   "join [token] --server <address>",
+		Short: "Make this machine a node of another Kild (root)",
+		Long: `Trades a join token for this machine's own certificate and connects its agent
+to that Kild. Get the whole command there: Settings, Nodes, Add a node, or
+kild nodes add. A token works once.
+
+The token carries the hash of the server's certificate: this machine checks it
+before it sends the secret, so nobody in between can take part. The agent dials
+out; no port has to be open here.
+
+A token on the command line is visible to other users of this machine while the
+command runs. To avoid that, pass it in ` + joinTokenEnv + `, or as - on standard input.`,
+		Example: `  echo kjn1_... | sudo kild agent join - --server 203.0.113.7
+  echo kjn1_... | sudo kild agent join - --server 10.0.0.1:7443 --server kild.example.com
+  echo kjn1_... | sudo kild agent join - --server 203.0.113.7 --replace`,
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := noServerHere(gatherModeFacts()); err != nil {
+				return err
+			}
+			token, err := joinToken(first(args), cmd.InOrStdin())
+			if err != nil {
+				return err
+			}
+			if len(o.Servers) == 0 {
+				return &cliError{What: "The server's address is missing", Why: "This machine has to know where to connect.", Fix: "Copy the whole command from Settings, Nodes, Add a node, or add:", Cmd: "--server <address>", Code: "usage"}
+			}
+			cfgPath, _ := cmd.Flags().GetString("config")
+			cfg, err := agentConfig(cfgPath)
+			if err != nil {
+				return err
+			}
+			agent.Version = versionString()
+			o.Token = token
+			sp := stderr.spin("join", "Checking the server's certificate, then joining…")
+			id, err := agent.Join(cmd.Context(), cfg, o)
+			if err != nil {
+				sp.end(gFail, "")
+				return joinProblem(err)
+			}
+			sp.end(gOK, "This machine is node "+id.Name+stderr.paint(rDim, stderr.dot()+id.NodeID))
+			return waitLinked(cmd.Context(), cfgPath, id, wait)
+		},
+	}
+	join.Flags().StringSliceVar(&o.Servers, "server", nil, "where the server listens for nodes: host or IP, with a port when it is not "+nodelink.DefaultPort+"; several are tried in order")
+	join.Flags().BoolVar(&o.Replace, "replace", false, "join again in the place of the node this machine was, or the one the command was made for")
+	join.Flags().BoolVar(&o.Separate, "separate", false, "join as a node of its own although this machine looks like one that joined (copied from the same image)")
+	join.Flags().DurationVar(&wait, "wait", 30*time.Second, "how long to wait for the agent to connect; 0: do not wait")
+	join.MarkFlagsMutuallyExclusive("replace", "separate")
+
+	var keep bool
+	leave := &cobra.Command{
+		Use:   "leave",
+		Short: "Stop being a node: remove what the other Kild ran here, and its certificate (root)",
+		Long: `Lists the sandboxes the other Kild left on this machine, deletes them after you
+confirm, and deletes this machine's certificate, so it never connects again.
+Files of dev boxes and saved snapshots stay in the agent's directory.
+
+While the server still knows this node, remove it there instead (kild nodes
+remove <name>): that deletes everything here in an orderly way.`,
+		Example: `  sudo kild agent leave
+  sudo kild agent leave --keep   # only disconnect; what runs here goes on`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfgPath, _ := cmd.Flags().GetString("config")
+			return leaveKild(cmd.Context(), cfgPath, keep)
+		},
+	}
+	leave.Flags().BoolVar(&keep, "keep", false, "leave what runs here running")
+
+	for _, c := range root.Commands() {
+		if c.Name() == "agent" {
+			c.AddCommand(cli(join), cli(leave))
+		}
+	}
+}
+
+// noServerHere refuses to join from a machine that runs a Kild server: its agent
+// is that server's, and joining would hand the machine to the other Kild's admins.
+func noServerHere(f modeFacts) error {
+	where := f.Unit
+	for _, m := range f.Markers {
+		if !m.Node {
+			where = m.Path
+		}
+	}
+	if where == "" {
+		return nil
+	}
+	return &cliError{What: "This machine runs a Kild server", Why: "As a node its agent would work for the other Kild, whose admins could then reach what this server runs (found " + where + ").",
+		Fix: "Join from another machine. If this server is no longer needed, take it off first:", Cmd: "sudo sh install.sh --uninstall", Code: "server_here"}
+}
+
+// joinToken takes the token from the argument, standard input (-) or the environment.
+func joinToken(arg string, in io.Reader) (string, error) {
+	if arg == "-" {
+		line, err := bufio.NewReader(io.LimitReader(in, 4096)).ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return "", fmt.Errorf("read the token from standard input: %w", err)
+		}
+		arg = line
+	}
+	if arg = strings.TrimSpace(arg); arg == "" {
+		arg = strings.TrimSpace(os.Getenv(joinTokenEnv))
+	}
+	if arg == "" {
+		return "", &cliError{What: "The join token is missing", Why: "It proves to the server that this machine may join.", Fix: "On the server open Settings, Nodes, Add a node, or run:", Cmd: "kild nodes add", Code: "usage"}
+	}
+	return arg, nil
+}
+
+func joinProblem(err error) error {
+	e := &cliError{What: "This machine did not join", Why: err.Error(), Code: "join_failed", err: err}
+	if r, ok := nodelink.RefusalOf(err); ok {
+		e.Why, e.Fix, e.Code = upperFirst(r.Message)+".", r.Fix, r.Code
+	}
+	return e
+}
+
+// waitLinked shows the agent connecting: a running agent notices the join by itself.
+func waitLinked(ctx context.Context, cfgPath string, id *nodelink.Identity, wait time.Duration) error {
+	if wait <= 0 {
+		return nil
+	}
+	sp := stderr.spin("agent", "Connecting…")
+	last := ""
+	for end := time.Now().Add(wait); time.Now().Before(end); {
+		cl, err := dialAgent(cfgPath)
+		if err == nil {
+			var info *connect.Response[agentv1.GetInfoResponse]
+			if info, err = cl.Agent.GetInfo(ctx, connect.NewRequest(&agentv1.GetInfoRequest{})); err == nil {
+				if n := info.Msg.GetNode(); n.GetNodeId() == id.NodeID {
+					if n.GetState() == "connected" {
+						sp.end(gOK, "Connected to "+n.GetServer())
+						stderr.note("", "See it on the server: Settings, Nodes, or kild nodes show "+id.Name)
+						return nil
+					}
+					last = n.GetDetail()
+				}
+			}
+		}
+		if err != nil {
+			last = err.Error()
+		}
+		select {
+		case <-ctx.Done():
+			sp.end(gNone, "")
+			return ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	sp.end(gWarn, "It joined, and its agent is not connected yet")
+	if last != "" {
+		stderr.note("", upperFirst(last))
+	}
+	k := initsys.Host()
+	stderr.note("", "The agent keeps trying by itself. Start it: "+k.Hint("start", agent.UnitName())+"; its log: "+k.Logs(agent.UnitName(), 50))
+	return nil
+}
+
+// left is a workload of the other Kild on this machine.
+type left struct {
+	name, handle, state string
+	backend             containerv1connect.ContainerServiceClient
+}
+
+func leaveKild(ctx context.Context, cfgPath string, keep bool) error {
+	cfg, err := agentConfig(cfgPath)
+	if err != nil {
+		return err
+	}
+	id, err := agent.Identity(cfg)
+	if err != nil && !flagYes {
+		return err // damaged or not readable: --yes deletes it all the same
+	}
+	if id == nil && err == nil {
+		stderr.step("leave", gInfo, "This machine is not a node of another Kild: nothing to do")
+		return nil
+	}
+	name := "this node"
+	if id != nil {
+		name = id.Name
+	}
+	var work []left
+	if !keep {
+		cl, derr := dialAgent(cfgPath)
+		if derr == nil {
+			work, derr = leftHere(ctx, cl)
+		}
+		if derr != nil {
+			return &cliError{What: "Cannot see what still runs here", Why: "The kild agent did not answer: " + derr.Error(),
+				Fix: "Start it and try again, or only disconnect with --keep:", Cmd: initsys.Host().Hint("start", agent.UnitName()) + "\nsudo kild agent leave", Code: "agent_unreachable", err: derr}
+		}
+		if info, err := cl.Agent.GetInfo(ctx, connect.NewRequest(&agentv1.GetInfoRequest{})); err == nil && info.Msg.GetNode().GetState() == "connected" {
+			stderr.step("leave", gWarn, "The server still counts "+name+" as a node. Removing it there (kild nodes remove "+name+") deletes what runs here in an orderly way")
+		}
+	}
+	for _, w := range work {
+		stderr.step("", gNone, w.name+stderr.paint(rDim, stderr.dot()+w.state))
+	}
+	what := "disconnecting " + name + " and deleting its certificate"
+	if len(work) > 0 {
+		what += " and " + plural(len(work), "sandbox") + " with their files"
+		what = strings.Replace(what, "sandboxs", "sandboxes", 1)
+	}
+	if err := confirmDanger(what, name, "sudo kild agent leave"); err != nil {
+		return err
+	}
+	// The certificate goes first: a server that still knows this node must not start something in between.
+	if err := agent.Forget(cfg); err != nil {
+		return fmt.Errorf("delete this machine's certificate: %w (run as root)", err)
+	}
+	stderr.step("leave", gOK, "Deleted the certificate: this machine never connects as "+name+" again")
+	if !keep { // the server could still start something until the agent hung up
+		if cl, err := dialAgent(cfgPath); err == nil {
+			waitUnlinked(ctx, cl, 5*nodelink.SetIdentityPoll.Get(cfg, config.Instance))
+			if now, err := leftHere(ctx, cl); err == nil {
+				work = now
+			}
+		}
+	}
+	failed := 0
+	for _, w := range work {
+		if _, err := w.backend.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: w.handle})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+			failed++
+			stderr.step("leave", gFail, "Could not delete "+w.name+": "+err.Error())
+			continue
+		}
+		stderr.step("leave", gOK, "Deleted "+w.name)
+	}
+	stderr.note("", "On the server, if it still lists this machine: kild nodes remove "+name)
+	stderr.note("", "Files of dev boxes and snapshots are kept in "+agent.StateDir(cfg)+". To take Kild off this machine: install.sh --node --uninstall (add --purge to delete those files)")
+	if failed > 0 {
+		return fmt.Errorf("%s could not be deleted; the certificate is gone. Look at the agent's log (%s) and delete what is left with: sudo ctr -n kild-gvisor containers ls", plural(failed, "sandbox"), initsys.Host().Logs(agent.UnitName(), 50))
+	}
+	return nil
+}
+
+// waitUnlinked waits until the agent has noticed that this machine is no node any more.
+func waitUnlinked(ctx context.Context, cl *agent.Client, most time.Duration) {
+	for end := time.Now().Add(most); time.Now().Before(end) && ctx.Err() == nil; time.Sleep(200 * time.Millisecond) {
+		if info, err := cl.Agent.GetInfo(ctx, connect.NewRequest(&agentv1.GetInfoRequest{})); err != nil || info.Msg.GetNode() == nil {
+			return
+		}
+	}
+}
+
+// leftHere lists the sandboxes on this machine, over every container backend the agent runs.
+func leftHere(ctx context.Context, cl *agent.Client) ([]left, error) {
+	comps, err := cl.Components(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []left
+	for _, c := range comps {
+		if !strings.HasPrefix(c.Component, "c/") {
+			continue
+		}
+		conn := cl.Conn(c.Name)
+		b := containerv1connect.NewContainerServiceClient(conn.HTTPClient, conn.BaseURL)
+		res, err := b.List(ctx, connect.NewRequest(&containerv1.ListRequest{}))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Name, err)
+		}
+		for _, w := range res.Msg.Workloads {
+			id := w.GetSpec().GetLabels()[sandbox.LabelSandbox]
+			if id == "" {
+				continue // not a node's work, so not this command's to delete
+			}
+			state := strings.ToLower(strings.TrimPrefix(w.State.String(), "WORKLOAD_STATE_"))
+			if w.State == containerv1.WorkloadState_WORKLOAD_STATE_UNSPECIFIED {
+				state = "state unknown"
+			}
+			out = append(out, left{name: sanitize(id), handle: w.Handle, state: state, backend: b})
+		}
+	}
+	return out, nil
+}

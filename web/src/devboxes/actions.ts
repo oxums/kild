@@ -3,10 +3,15 @@
 // confirms what is dangerous, updates the cache from the answer and explains
 // failures with the server's what/why/fix.
 import { Code2, Copy, Hammer, KeyRound, Laptop, Play, Plus, Square, SquareTerminal, Trash2 } from "lucide-react";
+import { createElement } from "react";
 import { registerActions, type ActionCtx } from "@/actions/registry";
+import { ApiError } from "@/api/api";
+import { queryClient } from "@/app/queryClient";
 import { router } from "@/app/router";
 import { errText } from "@/traces/http";
 import { copy } from "@/sandboxes/actions";
+import { BackendMessage } from "@/sandboxes/BackendMessage";
+import { messageParts } from "@/sandboxes/logic";
 import { openSandboxSsh } from "@/sandboxes/SandboxSsh";
 import { shellApi } from "@/shell-tab/api";
 import { confirm } from "@/ui/confirm";
@@ -14,7 +19,7 @@ import type { MenuEntry } from "@/ui/menu-types";
 import { toast } from "@/ui/toast";
 import { devboxesApi, type Devbox } from "./api";
 import { busy, can } from "./logic";
-import { dropDevbox, putDevbox } from "./queries";
+import { dropDevbox, putDevbox, qks } from "./queries";
 
 export type Me = { id: string; manager: boolean };
 
@@ -75,11 +80,17 @@ export async function stopDevbox(b: Devbox, me: Me) {
     });
     if (!ok) return;
   }
-  await toast.promise(devboxesApi.stop(b.id), {
-    loading: `Stopping ${b.name}…`,
-    success: (x) => (putDevbox(x), { title: `${b.name} is stopping`, description: "Its memory and files are kept, and it no longer counts as running. Start picks up where it left off." }),
-    error: `Couldn't stop ${b.name}`,
-  });
+  try {
+    await toast.promise(devboxesApi.stop(b.id), {
+      loading: `Stopping ${b.name}…`,
+      success: (x) => (putDevbox(x), { title: `${b.name} is stopping`, description: "Its memory and files are kept, and it no longer counts as running. Start picks up where it left off." }),
+      error: `Couldn't stop ${b.name}`,
+    });
+  } catch (e) {
+    // It keeps running, but its "stopping" event was here already and took the idle countdown with it.
+    void queryClient.invalidateQueries({ queryKey: qks.list(b.projectId) });
+    throw e;
+  }
 }
 
 export async function rebuildDevbox(b: Devbox) {
@@ -109,10 +120,46 @@ export async function deleteDevbox(b: Devbox): Promise<boolean> {
     hold: busy(b.state) || b.state === "running",
   });
   if (!ok) return false;
-  await toast.promise(devboxesApi.remove(b.id), {
-    loading: `Deleting ${b.name}…`,
-    success: () => (dropDevbox(b.projectId, b.id), { title: `${b.name} deleted` }),
-    error: `Couldn't delete ${b.name}`,
+  try {
+    await toast.promise(devboxesApi.remove(b.id), {
+      loading: `Deleting ${b.name}…`,
+      success: () => (dropDevbox(b.projectId, b.id), { title: `${b.name} deleted` }),
+      error: `Couldn't delete ${b.name}`,
+    });
+  } catch (e) {
+    // Its sandbox or volume could not be deleted (delete_failed): offer to forget it.
+    if (e instanceof ApiError && e.code === "delete_failed") return removeAnyway(b, e.detail ?? e.message);
+    throw e;
+  }
+  return true;
+}
+
+/** Forgets a dev box that cannot be deleted, after saying what stays on its machine. The same offer as a sandbox's. */
+async function removeAnyway(b: Devbox, why: string): Promise<boolean> {
+  const where = b.nodeName ? `on node ${b.nodeName}` : "on the server";
+  const ok = await confirm({
+    title: `Remove ${b.name} from Kild anyway?`,
+    body: createElement(BackendMessage, { lead: `Its sandbox or its volume could not be deleted. Kild forgets the dev box; whatever is left of it stays ${where} until you remove it there.`, text: why }),
+    confirmLabel: "Remove anyway",
+    danger: true,
+    hold: true,
+  });
+  if (!ok) return false;
+  const commands = messageParts(why)
+    .filter((p) => p.command)
+    .map((p) => p.text)
+    .join("\n");
+  await toast.promise(devboxesApi.remove(b.id, true), {
+    loading: `Removing ${b.name}…`,
+    success: () => (
+      dropDevbox(b.projectId, b.id),
+      {
+        title: `${b.name} removed from Kild`,
+        description: `What could not be deleted is still ${where}.`,
+        action: commands ? { label: "Copy cleanup commands", onClick: () => copy(commands, "Cleanup commands") } : undefined,
+      }
+    ),
+    error: `Couldn't remove ${b.name}`,
   });
   return true;
 }

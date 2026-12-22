@@ -159,6 +159,18 @@ test-go *args="./...":
 test-race *args="./...":
     CGO_ENABLED=1 go test -race {{ args }}
 
+# On Linux, asks for sudo; Go still runs as you. KILD_TEST_ROOT_* in scripts/test-root.sh sets paths, sizes and time limits.
+# Run the Go tests that need root (containerd, nftables, btrfs, ZFS, quotas): `just test-root` or `just test-root btrfs zfs`
+[group('test')]
+test-root *groups:
+    @[ "$(uname -s)" = Linux ] || exec sh scripts/test-root.sh # says why not, and stops here
+    mapfile -d '' -t keep < <(env -0 | grep -zE '^(HOME|GO[A-Z]+|CGO_ENABLED|KILD_TEST_ROOT_[A-Z_]+)=') && $(command -v sudo) env "PATH=$(go env GOROOT)/bin:$PATH" "${keep[@]}" sh scripts/test-root.sh {{ groups }}
+
+# Run a real server and a node as two systemd containers: join, sandbox, crash, cut link, drain, remove (Linux with Docker; --keep, --clean)
+[group('test')]
+two-nodes *args:
+    sh scripts/two-nodes.sh {{ args }}
+
 # Run kild-tcp's tests (tools/kild-tcp; Rust, from its rust-toolchain.toml)
 [group('test')]
 test-kild-tcp:

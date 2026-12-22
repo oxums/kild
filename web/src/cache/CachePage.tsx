@@ -18,6 +18,7 @@ import { SettingText } from "@/settings/SettingLink";
 import { cn } from "@/lib/cn";
 import { ago, bytes, duration } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
+import { useJoinedNodes } from "@/nodes/queries";
 import { CopyButton } from "@/panel/CopyButton";
 import { useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
@@ -521,7 +522,11 @@ function Mirrors() {
 // ---------------------------------------------------------------- pulled images
 
 function Images() {
-  const q = useNodeImages();
+  const nodes = useJoinedNodes(); // none while the server is the only machine: the page stays as it was
+  const [picked, setPicked] = useState("");
+  const node = nodes.find((n) => n.id === picked);
+  const at = node?.id ?? "";
+  const q = useNodeImages(at);
   const v = q.data;
   const spring = useSpring("bouncy");
   const pct = (n: number) => (v?.totalBytes ? (n / v.totalBytes) * 100 : 0);
@@ -529,12 +534,18 @@ function Images() {
     <Section
       title="Pulled images"
       icon={Package}
-      blurb="Images this node pulled to run your services and sandboxes, largest first. Ones nothing runs only take disk: prune them, and a rollback or sandbox that needs one pulls it again."
+      blurb="Images this machine pulled to run your services and sandboxes, largest first. Ones nothing runs only take disk: prune them, and a rollback or sandbox that needs one pulls it again."
       action={
-        v && (
+        (v || nodes.length > 0) && (
           <span className="flex items-center gap-3">
-            <span className="font-mono text-xs text-fg-muted tabular">{bytes(v.totalBytes)} total</span>
-            <PruneButton unused={v.unused} unusedBytes={v.unusedBytes} />
+            {v?.stale && (
+              <Tip content={`${node?.name ?? "The machine"} did not answer in time, so this is its last answer.`}>
+                <span className="rounded-full bg-warning/15 px-1.5 text-[10px] leading-4 font-medium text-warning">last known</span>
+              </Tip>
+            )}
+            {v && <span className="font-mono text-xs text-fg-muted tabular">{bytes(v.totalBytes)} total</span>}
+            {nodes.length > 0 && <Select variant="bare" aria-label="Images of" value={at} onChange={setPicked} items={[{ value: "", label: "Server" }, ...nodes.map((n) => ({ value: n.id, label: n.name }))]} />}
+            {v && <PruneButton key={at} unused={v.unused} unusedBytes={v.unusedBytes} node={node} />}
           </span>
         )
       }
@@ -573,7 +584,7 @@ function Images() {
           </div>
           <Divider />
           {v.images.map((im, i) => (
-            <ImageRow key={`${im.namespace ?? ""}|${im.ref}`} im={im} first={i === 0} />
+            <ImageRow key={`${im.namespace ?? ""}|${im.ref}`} im={im} first={i === 0} node={node?.id} />
           ))}
         </>
       )}
@@ -588,8 +599,8 @@ function Images() {
  * fixed tabular slot, so the button never changes width. A prune someone else
  * started shows here too (the progress is live for every admin).
  */
-function PruneButton({ unused, unusedBytes }: { unused: number; unusedBytes: number }) {
-  const live = useImagePrune();
+function PruneButton({ unused, unusedBytes, node }: { unused: number; unusedBytes: number; node?: { id: string; name: string } }) {
+  const live = useImagePrune(node?.id ?? "");
   const [asked, setAsked] = useState(false); // ours: confirmed, no progress yet
   const spring = useSpring("bouncy");
   const running = live?.state === "running";
@@ -604,7 +615,7 @@ function PruneButton({ unused, unusedBytes }: { unused: number; unusedBytes: num
       title={running && live.current ? `Removing ${live.current} (${live.done} of ${live.total})` : undefined}
       onClick={() => {
         if (phase !== "idle") return;
-        void ops.pruneImages(unused, unusedBytes, () => setAsked(true)).finally(() => setAsked(false));
+        void ops.pruneImages(unused, unusedBytes, () => setAsked(true), node).finally(() => setAsked(false));
       }}
     >
       <AnimatePresence>
@@ -637,8 +648,8 @@ function PruneButton({ unused, unusedBytes }: { unused: number; unusedBytes: num
   );
 }
 
-function ImageRow({ im, first }: { im: NodeImage; first: boolean }) {
-  const menu = useContextMenu(() => imageMenu(im));
+function ImageRow({ im, first, node }: { im: NodeImage; first: boolean; node?: string }) {
+  const menu = useContextMenu(() => imageMenu(im, node));
   const at = im.ref.lastIndexOf(":");
   const [name, tag] = at > im.ref.lastIndexOf("/") ? [im.ref.slice(0, at), im.ref.slice(at + 1)] : [im.ref, ""];
   return (
@@ -668,7 +679,7 @@ function ImageRow({ im, first }: { im: NodeImage; first: boolean }) {
           </div>
         </div>
         <span className="w-20 text-right font-mono text-xs text-fg-muted tabular">{bytes(im.sizeBytes)}</span>
-        <More menu={() => imageMenu(im)} />
+        <More menu={() => imageMenu(im, node)} />
       </div>
     </>
   );

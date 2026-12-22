@@ -64,6 +64,7 @@ export function DevboxDetail({ b: listed, me, pane, onPane, onGone, onGit }: { b
             </span>
             <span className="shrink-0 tabular-nums">
               · {cores(b.cpu)} CPU · {bytes(b.memoryBytes)} · {bytes(b.diskBytes)} disk
+              {b.nodeName && ` · on ${b.nodeName}`}
             </span>
           </p>
         </div>
@@ -112,7 +113,7 @@ export function DevboxDetail({ b: listed, me, pane, onPane, onGone, onGit }: { b
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
           <Log lines={q.data?.log} fetching={q.isFetching} error={q.error} onRetry={() => void q.refetch()} />
-          <Ports ports={b.ports ?? []} owner={b.ownerId === me.id} running={b.state === "running"} />
+          <Ports ports={b.ports ?? []} owner={b.ownerId === me.id} running={b.state === "running"} node={b.nodeName} />
           <Container config={b.config} folder={b.folder} image={b.image} />
         </div>
       )}
@@ -250,12 +251,12 @@ function Log({ lines, fetching, error, onRetry }: { lines?: string[]; fetching: 
 
 const portTone: Record<PortState, string> = { ready: "text-live", provisioning: "text-building", paused: "text-paused", error: "text-crashed", not_listening: "text-warning" };
 
-function Ports({ ports, owner, running }: { ports: DevboxPort[]; owner: boolean; running: boolean }) {
+function Ports({ ports, owner, running, node }: { ports: DevboxPort[]; owner: boolean; running: boolean; node?: string }) {
   const spring = useSpring("snappy");
   return (
     <Section icon={Plug} title="Ports">
       {!ports.length ? (
-        <p className="text-[13px] text-fg-subtle">{running ? "None forwarded. Add forwardPorts to its devcontainer.json and Rebuild." : "Its ports appear once it runs."}</p>
+        <p className="text-[13px] text-fg-subtle">{node ? `Ports are not forwarded from node ${node} until nodes share a network. SSH can: ssh -L.` : running ? "None forwarded. Add forwardPorts to its devcontainer.json and Rebuild." : "Its ports appear once it runs."}</p>
       ) : (
         <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-md bg-surface-2 shadow-[inset_0_0_0_1px_var(--color-line)]">
           <AnimatePresence initial={false}>

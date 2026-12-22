@@ -24,6 +24,7 @@ import { devboxesRoute } from "@/app/router";
 import { bytes } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
+import { NodeTag } from "@/nodes/parts";
 import { SandboxSshHost } from "@/sandboxes/SandboxSsh";
 import { useSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
@@ -263,6 +264,7 @@ function Card({ b, me, ownerName, active, onOpen, onGone }: { b: Devbox; me: Me;
         <span className="flex items-center gap-2 pr-7">
           <StateMark b={b} />
           <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">{b.name}</span>
+          <NodeTag name={b.nodeName} />
           {warn && (
             <Tip content={warn}>
               <TriangleAlert size={13} className="shrink-0 text-warning" aria-label={warn} />

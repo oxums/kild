@@ -33,10 +33,10 @@ export function MetricsRoute() {
 
 export function SandboxesRoute() {
   const { projectId, envId } = sandboxesRoute.useParams();
-  const { sb, pane } = sandboxesRoute.useSearch();
+  const { sb, pane, new: start, node } = sandboxesRoute.useSearch();
   const navigate = sandboxesRoute.useNavigate();
   useEffect(() => setAppContext({ projectId, envId, selection: [], view: "sandboxes" }), [projectId, envId]);
-  return <SandboxesPage projectId={projectId} envId={envId} selected={sb} tab={pane} onSelect={(id, t) => void navigate({ search: { sb: id, pane: t }, replace: true })} />;
+  return <SandboxesPage projectId={projectId} envId={envId} selected={sb} tab={pane} start={start && { node }} onStarted={() => void navigate({ search: (cur) => ({ ...cur, new: undefined, node: undefined }), replace: true })} onSelect={(id, t) => void navigate({ search: { sb: id, pane: t }, replace: true })} />;
 }
 
 export function SandboxTerminalRoute() {

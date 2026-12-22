@@ -11,6 +11,7 @@ export const stateLabel: Record<SandboxState, string> = {
   resuming: "Resuming",
   stopped: "Stopped",
   failed: "Failed",
+  lost: "Lost",
 };
 
 export function sandboxTone(s: SandboxState): StateTone {
@@ -25,11 +26,15 @@ export function sandboxTone(s: SandboxState): StateTone {
     case "paused":
       return "queued";
     case "failed":
+    case "lost":
       return "crashed";
     default:
       return "old";
   }
 }
+
+/** What a lost sandbox is, when the server gives no words of its own (D350). */
+export const LOST = "Its node was removed from Kild without stopping it, so it may still run on that machine. To stop it, run there: sudo kild agent leave. Forget takes it off this list.";
 
 /** Busy states draw a spinner: booting gets loading.dev's trace (CLAUDE.md), the others the classic one. */
 export const busy = (s: SandboxState) => s === "creating" || s === "pausing" || s === "resuming";
@@ -74,7 +79,7 @@ export function can(s: Sandbox) {
     resume: s.state === "paused" ? false : no(s.state === "running" ? "It is already running" : `It is ${stateLabel[s.state].toLowerCase()}`),
     snapshot: s.state === "running" ? (s.canCheckpoint ? false : no(`${s.backend} cannot checkpoint: use c/gvisor`)) : no(s.state === "paused" ? "Resume it first" : `It is ${stateLabel[s.state].toLowerCase()}`),
     exec: s.state === "running" ? false : no(s.state === "paused" ? "Resume it first" : `It is ${stateLabel[s.state].toLowerCase()}`),
-    extend: s.state === "failed" || s.state === "stopped" ? no("Delete it and create another") : false,
+    extend: s.state === "failed" || s.state === "stopped" ? no("Delete it and create another") : s.state === "lost" ? no("It is lost: only forgetting it is left") : false,
   } as const;
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/containerd/containerd/api/types/runc/options"
 	containerd "github.com/containerd/containerd/v2/client"
 	"github.com/containerd/containerd/v2/pkg/cio"
+	"github.com/containerd/errdefs"
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
@@ -34,7 +35,9 @@ import (
 
 const (
 	labelCheckpointed = "kild.checkpointed" // the checkpoint a paused workload resumes from
+	labelResumed      = "kild.resumed"      // the checkpoint a running one was resumed from
 	checkpointMeta    = "kild-checkpoint.json"
+	runscImage        = "checkpoint.img" // what runsc checkpoint writes into --image-path
 )
 
 type checkpointRecord struct {
@@ -48,6 +51,8 @@ type checkpointRecord struct {
 	ImageDigest string            `json:"imageDigest,omitempty"` // the image the workload ran, whatever its tag names later
 	Runtime     string            `json:"runtime,omitempty"`     // runtimeID
 	Spec        map[string]string `json:"spec,omitempty"`        // restoreKey
+	// Nobody saw this save end, so the image may be cut short.
+	Unsure bool `json:"unsure,omitempty"`
 }
 
 // restoreFields are the spec fields runsc's restore validation compares
@@ -164,25 +169,119 @@ func dirSize(dir string) uint64 {
 	return n
 }
 
+// detached keeps a call's deadline and lets go of its caller: a save or a
+// restore cut off half-way because a connection ended would cost the workload
+// its memory.
+func detached(ctx context.Context) (context.Context, context.CancelFunc) {
+	out := context.WithoutCancel(ctx)
+	if d, ok := ctx.Deadline(); ok {
+		return context.WithDeadline(out, d)
+	}
+	return out, func() {}
+}
+
+// begin marks a workload as being saved or restored. containerd cannot say what
+// a task does meanwhile, so asking again must not be answered from its state.
+func (b *backend) begin(handle string) (end func(), err error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.saving[handle] {
+		return nil, connect.NewError(connect.CodeAborted, fmt.Errorf("workload %s is still being saved or restored. Ask again in a moment", handle))
+	}
+	if b.saving == nil {
+		b.saving = map[string]bool{}
+	}
+	b.saving[handle] = true
+	return func() { b.mu.Lock(); delete(b.saving, handle); b.mu.Unlock() }, nil
+}
+
+// unreadable: containerd did not say what the task does, as while its shim is
+// at work on a save that an earlier run of this process began.
+func unreadable(handle string, err error) error {
+	why := "containerd reports its state as unknown"
+	if err != nil {
+		why = err.Error()
+	}
+	return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the state of workload %s cannot be read now, it may still be being saved or restored: %s", handle, why))
+}
+
+// unfreeze lets a task go on that a cut-off save left paused. containerd pauses
+// a task around a save, and answers this only once the save has ended.
+func (b *backend) unfreeze(c containerd.Container) {
+	t, err := c.Task(b.ctx, nil)
+	if err != nil {
+		return
+	}
+	if st, err := t.Status(b.ctx); err == nil && st.Status != containerd.Paused && st.Status != containerd.Pausing && st.Status != containerd.Unknown {
+		return
+	}
+	if err := t.Resume(b.ctx); err == nil {
+		b.sysLog(c.ID(), "goes on after a save that was cut off")
+	}
+}
+
+// cutOff reports whether dir holds the image of a save that ran to its end while
+// nobody was left to note it down: the runtime writes the image and then ends the workload.
+func cutOff(dir string) bool {
+	info, err := os.Stat(filepath.Join(dir, runscImage))
+	return err == nil && info.Size() > 0
+}
+
+// noAnswer: containerd did not say how a call ended, so it may still be at work on it.
+func noAnswer(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || errdefs.IsUnavailable(err) || errdefs.IsCanceled(err) || errdefs.IsDeadlineExceeded(err)
+}
+
+// waitEnd waits until a saved task's process is gone. containerd answers a save
+// before that: the paused task has to go on for a moment to end.
+func waitEnd(ctx context.Context, t containerd.Task, st containerd.ProcessStatus) (containerd.Status, error) {
+	if st != containerd.Running {
+		_ = t.Resume(ctx) // a save that was cut off can leave it paused; one that goes on already refuses this
+	}
+	ch, err := t.Wait(ctx)
+	if err != nil {
+		return containerd.Status{}, err
+	}
+	if end := <-ch; end.Error() != nil {
+		return containerd.Status{}, end.Error()
+	}
+	return t.Status(ctx)
+}
+
 func (b *backend) Checkpoint(ctx context.Context, req *connect.Request[containerv1.CheckpointRequest]) (*connect.Response[containerv1.CheckpointResponse], error) {
 	if !b.fl.Checkpoints {
 		return nil, b.noCheckpoints()
 	}
+	ctx, cancel := detached(ctx)
+	defer cancel()
 	m := req.Msg
 	if err := checkpointID(m.CheckpointId); err != nil {
 		return nil, err
 	}
+	done, err := b.begin(m.Handle)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	ctr, t, err := b.task(ctx, m.Handle)
 	if err != nil {
 		return nil, err
 	}
-	if t == nil {
-		return nil, errNotRunning(m.Handle)
-	}
-	if st, err := t.Status(ctx); err != nil || (st.Status != containerd.Running && st.Status != containerd.Paused) {
-		return nil, errNotRunning(m.Handle)
-	}
 	dir := b.checkpointDir(m.CheckpointId)
+	status := containerd.Stopped // no task: the machine restarted
+	if t != nil {
+		st, err := t.Status(ctx)
+		if err != nil || st.Status == containerd.Unknown {
+			return nil, unreadable(m.Handle, err)
+		}
+		status = st.Status
+	}
+	if status == containerd.Stopped && !m.LeaveRunning && cutOff(dir) {
+		return b.saved(ctx, ctr, m, dir, time.Now(), true)
+	}
+	if status != containerd.Running && status != containerd.Paused {
+		return nil, errNotRunning(m.Handle)
+	}
 	if _, err := os.Stat(dir); err == nil {
 		return nil, connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("checkpoint %s already exists; delete it first or pick another id", m.CheckpointId))
 	}
@@ -190,18 +289,28 @@ func (b *backend) Checkpoint(ctx context.Context, req *connect.Request[container
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	start := time.Now()
-	exit := !m.LeaveRunning
 	b.sysLog(m.Handle, "saving checkpoint "+m.CheckpointId)
 	// containerd pauses the task around the save, then resumes it (or it exits, with Exit).
 	_, err = t.Checkpoint(ctx, func(r *containerd.CheckpointTaskInfo) error {
-		r.Options = &options.CheckpointOptions{Exit: exit, ImagePath: dir}
+		r.Options = &options.CheckpointOptions{Exit: !m.LeaveRunning, ImagePath: dir}
 		return nil
 	})
 	if err != nil {
+		go b.unfreeze(ctr)
+		// Without a clear answer the runtime may still be writing: what it wrote stays, for the next call to find.
+		if st, serr := t.Status(context.WithoutCancel(ctx)); noAnswer(ctx, err) || serr != nil || st.Status == containerd.Unknown || st.Status == containerd.Stopped {
+			return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("checkpoint %s did not finish in time, or its answer was lost: %w. Ask for the same checkpoint again", m.Handle, err))
+		}
 		_ = os.RemoveAll(dir)
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("checkpoint %s: %w. The runtime could not save it (runsc logs: journalctl -u containerd); the workload keeps running", m.Handle, err))
 	}
-	rec := checkpointRecord{ID: m.CheckpointId, Handle: m.Handle, CreatedMs: start.UnixMilli(), DurationMs: time.Since(start).Milliseconds()}
+	return b.saved(ctx, ctr, m, dir, start, false)
+}
+
+// saved notes down a checkpoint the runtime has written.
+func (b *backend) saved(ctx context.Context, ctr containerd.Container, m *containerv1.CheckpointRequest, dir string, start time.Time, unsure bool) (*connect.Response[containerv1.CheckpointResponse], error) {
+	exit := !m.LeaveRunning
+	rec := checkpointRecord{ID: m.CheckpointId, Handle: m.Handle, CreatedMs: start.UnixMilli(), DurationMs: time.Since(start).Milliseconds(), Unsure: unsure}
 	rec.SizeBytes = dirSize(dir)
 	if sp, err := ctr.Spec(ctx); err == nil {
 		rec.Spec = restoreKey(sp)
@@ -252,29 +361,72 @@ func (b *backend) Restore(ctx context.Context, req *connect.Request[containerv1.
 	if !b.fl.Checkpoints {
 		return nil, b.noCheckpoints()
 	}
+	ctx, cancel := detached(ctx)
+	defer cancel()
 	m := req.Msg
-	dir, err := b.readCheckpoint(m.CheckpointId)
+	done, err := b.begin(m.Handle)
 	if err != nil {
 		return nil, err
 	}
+	defer done()
 	ctr, t, err := b.task(ctx, m.Handle)
 	if err != nil {
 		return nil, err
 	}
+	labels, err := ctr.Labels(ctx)
+	if err != nil {
+		return nil, unreadable(m.Handle, err)
+	}
+	var st containerd.Status
 	if t != nil {
-		st, err := t.Status(ctx)
-		if err == nil && st.Status != containerd.Stopped {
+		if st, err = t.Status(ctx); err == nil && labels[labelResumed] == m.CheckpointId && st.Status == containerd.Running && labels[labelCheckpointed] == "" {
+			return b.restored(ctx, ctr) // done already: only the answer got lost
+		}
+	}
+	dir, err := b.readCheckpoint(m.CheckpointId)
+	if err != nil {
+		return nil, err
+	}
+	if t != nil {
+		if going := st.Status == containerd.Running || st.Status == containerd.Paused || st.Status == containerd.Pausing; going && labels[labelCheckpointed] == m.CheckpointId {
+			st, err = waitEnd(ctx, t, st.Status) // all it had is in this checkpoint
+		}
+		switch {
+		case err != nil || st.Status == containerd.Unknown:
+			return nil, unreadable(m.Handle, err)
+		case st.Status == containerd.Created: // a restore that was cut off before it began: nothing is in it
+			cl, err := b.conn()
+			if err != nil {
+				return nil, err
+			}
+			b.dropTask(ctx, cl, ctr, t)
+		case st.Status != containerd.Stopped:
 			return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("%s is %s; only a stopped (paused) workload can be restored", m.Handle, st.Status))
+		default:
+			if _, err := t.Delete(ctx); err != nil {
+				return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("remove the stopped task of %s: %w", m.Handle, err))
+			}
 		}
-		if _, err := t.Delete(ctx); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("remove the stopped task of %s: %w", m.Handle, err))
-		}
+	}
+	// Before the start, so that a running workload always says which it is: saved and ending, or resumed.
+	if _, err := ctr.SetLabels(ctx, map[string]string{labelCheckpointed: "", labelResumed: m.CheckpointId, labelStarted: strconv.FormatInt(time.Now().UnixMilli(), 10)}); err != nil {
+		return nil, unreadable(m.Handle, err)
 	}
 	if err := b.startTask(ctx, ctr, dir); err != nil {
+		if noAnswer(ctx, err) {
+			return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("restoring %s from %s did not finish in time, or its answer was lost: %w. Ask for the same again", m.Handle, m.CheckpointId, err))
+		}
+		_, _ = ctr.SetLabels(context.WithoutCancel(ctx), map[string]string{labelCheckpointed: m.CheckpointId, labelResumed: ""})
+		if saved, lerr := b.loadCheckpoint(m.CheckpointId); lerr == nil && saved.Unsure {
+			err = fmt.Errorf("%w. The save it comes from was cut off (the machine or containerd stopped), so it may be incomplete. If this happens again, what was in its memory is lost", err)
+		}
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("restore %s from %s: %w", m.Handle, m.CheckpointId, err))
 	}
-	_, _ = ctr.SetLabels(context.WithoutCancel(ctx), map[string]string{labelCheckpointed: "", labelStarted: strconv.FormatInt(time.Now().UnixMilli(), 10)})
 	b.sysLog(m.Handle, "resumed from checkpoint "+m.CheckpointId)
+	return b.restored(ctx, ctr)
+}
+
+func (b *backend) restored(ctx context.Context, ctr containerd.Container) (*connect.Response[containerv1.RestoreResponse], error) {
 	w, err := b.describe(ctx, ctr)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)

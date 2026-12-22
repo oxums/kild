@@ -247,7 +247,7 @@ func detectOutput(ctx context.Context, wl *Workload, probe time.Duration) (strin
 	defer func() { _ = stream.CloseResponse() }()
 	if err := stream.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Start{Start: &containerv1.ExecStart{
 		Handle: wl.Replica.Handle, Command: []string{"/bin/sh", "-c", detectScript}}}}); err != nil {
-		return "", err
+		return "", sendErr(stream, err)
 	}
 	_ = stream.CloseRequest()
 	var out bytes.Buffer

@@ -10,6 +10,9 @@ import { useState } from "react";
 import { envQuery, projectsQuery } from "@/api/queries";
 import { useAppContext } from "@/app/context";
 import { repoOf } from "@/coding/logic";
+import { pickNode, serverOnly } from "@/nodes/logic";
+import { NodePicker } from "@/nodes/NodePicker";
+import { useSandboxDefaults } from "@/sandboxes/queries";
 import { useRepoPicker } from "@/sources/RepoPicker";
 import { errText } from "@/traces/http";
 import { Button } from "@/ui/button";
@@ -55,11 +58,17 @@ export function CreateDevboxDialog({
   const [cpu, setCpu] = useState("");
   const [mem, setMem] = useState("");
   const [disk, setDisk] = useState("");
+  const [pickedNode, setNode] = useState<string>();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const view = useQuery({ ...envQuery(envId), enabled: attach && !!envId });
   const services = (attach ? (view.data?.resources ?? []) : []).filter((r) => r.kind === "service");
   const picker = useRepoPicker({ enabled: open, value: repo, projectId, onPick: (r) => (setRepo(r.fullName), setDefBranch(r.defaultBranch)) });
+
+  // Only while there is more than one machine (D350); unlike a sandbox it defaults to the server.
+  const defaults = useSandboxDefaults(envId, open && !!envId).data;
+  const nodes = attach ? serverOnly(defaults?.nodes, "Attached dev boxes run on the server until nodes share a network") : defaults?.nodes;
+  const node = pickNode(nodes, defaults?.node, "server", pickedNode);
 
   const repository = repoOf(repo);
   const branchPh = defBranch || "Default branch";
@@ -86,6 +95,7 @@ export function CreateDevboxDialog({
       environmentId: envId,
       attach: attach || undefined,
       service: attach && service !== NO_SERVICE ? service : undefined,
+      node: node.send,
       cpu: typeof nums.cpu === "number" ? nums.cpu : undefined,
       memoryBytes: typeof nums.mem === "number" ? fromGiB(nums.mem) : undefined,
       diskBytes: typeof nums.disk === "number" ? fromGiB(nums.disk) : undefined,
@@ -195,6 +205,7 @@ export function CreateDevboxDialog({
             </Field>
           </div>
         </div>
+        <NodePicker nodes={nodes} value={node.value} onChange={setNode} hint="Shells, SSH, files and git work on every node. The browser editor and forwarded ports need the server for now." />
         <div className="grid grid-cols-3 gap-3">
           <Field label="CPU" htmlFor="k-devbox-cpu" error={fieldErr.cpu} hint="Cores.">
             <Input id="k-devbox-cpu" inputMode="decimal" className="tabular-nums" value={cpu} placeholder={limits ? String(limits.cpu) : "2"} onChange={(e) => setCpu(e.target.value)} />

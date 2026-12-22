@@ -22,6 +22,7 @@ Operation id `remove-node-image` · token or session
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `ref` | query | `string` | yes | The image reference, as listed. |
+| `node` | query | `string` |  | A node's id. Empty: the server's own machine. |
 | `namespace` | query | `string` |  | Its namespace, as listed (a sandbox image's). Empty: the agent's own. |
 
 ### Responses
@@ -38,6 +39,12 @@ Operation id `list-node-images` · token or session
 
 Every image in the node's image store, largest first, with whether a workload uses it, and the totals in use and unused.
 
+### Parameters
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `node` | query | `string` |  | A node's id. Empty: the server's own machine. |
+
 ### Responses
 
 **200** OK · `application/json`
@@ -48,6 +55,7 @@ Every image in the node's image store, largest first, with whether a workload us
 |---|---|---|---|
 | `images` | `NodeImage[]` | yes | Largest first. |
 | `inUseBytes` | `integer (int64)` | yes |  |
+| `stale` | `boolean` |  | The node did not answer in time, so this is its last answer. |
 | `totalBytes` | `integer (int64)` | yes |  |
 | `unused` | `integer (int64)` | yes | Images no workload uses. |
 | `unusedBytes` | `integer (int64)` | yes |  |
@@ -60,7 +68,13 @@ POST /v1/cache/images/prune
 
 Operation id `prune-node-images` · token or session
 
-Keeps images a service or sandbox uses and those pulled within cache.images.prune_min_age. Rolling back to a removed image pulls it again. It lists what goes first, then removes the images one by one: each step is sent as an images.prune event (ImagePruneProgress) on the instance topic, to admins. One prune runs at a time (409 prune_running); it carries on if the request is closed.
+Keeps images a service or sandbox uses and those pulled within cache.images.prune_min_age. Rolling back to a removed image pulls it again. It lists what goes first, then removes the images one by one: each step is sent as an images.prune event (ImagePruneProgress) on the instance topic, to admins. One prune runs at a time on each machine (409 prune_running); it carries on if the request is closed.
+
+### Parameters
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `node` | query | `string` |  | A node's id. Empty: the server's own machine. |
 
 ### Request body
 

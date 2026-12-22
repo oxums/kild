@@ -23,6 +23,9 @@ type Install struct {
 	Agent   bool              `json:"agent"` // <name>-agent.service exists
 	WorkDir string            `json:"workDir"`
 	Env     map[string]string `json:"-"`
+	// Node: a machine that joined another Kild (install.sh --node). It has no
+	// server and no database; Name is the agent's own unit.
+	Node bool `json:"node,omitempty"`
 	// Init manages the services ("" = systemd); SvcDir is initsys.Argv's dir.
 	Init   initsys.Kind `json:"init,omitempty"`
 	SvcDir string       `json:"-"`
@@ -70,12 +73,40 @@ func discover(ctx context.Context, sys System, name string) (Install, error) {
 	}
 	in, err := parseUnit(name, out)
 	if err != nil {
+		if IsCode(err, CodeNotInstalled) {
+			if node, ok := nodeInstall(ctx, sys, name); ok {
+				return node, nil
+			}
+		}
 		return in, err
 	}
 	if a, err := sys.Systemctl(ctx, "show", in.AgentUnit()+".service", "--no-pager", "-p", "LoadState", "--value"); err == nil {
 		in.Agent = strings.TrimSpace(a) == "loaded"
 	}
 	return in, nil
+}
+
+// nodeInstall reads the agent's unit on a machine without a server.
+func nodeInstall(ctx context.Context, sys System, name string) (Install, bool) {
+	unit := name + "-agent"
+	out, err := sys.Systemctl(ctx, "show", unit+".service", "--no-pager", "-p", "LoadState", "-p", "ExecStart", "-p", "Environment", "-p", "User")
+	if err != nil || !strings.Contains(out, "LoadState=loaded") {
+		return Install{}, false
+	}
+	in, _ := parseUnit(unit, out) // its complaint is the missing --data, which an agent does not have
+	in.Node, in.DataDir = true, agentStateDir(in.Env)
+	if in.Bin == "" {
+		return Install{}, false
+	}
+	in.adoptEnv()
+	return in, true
+}
+
+func agentStateDir(env map[string]string) string {
+	if d := env["KILD_AGENT_STATE_DIR"]; d != "" {
+		return d
+	}
+	return "/var/lib/kild-agent" // agent.state.dir's default
 }
 
 // fromMarker is an install under OpenRC, runit or SysVinit: there is no unit
@@ -104,6 +135,9 @@ func fromMarker(m initsys.Marker) (Install, error) {
 	}
 	if in.Port <= 0 {
 		in.Port = 7680
+	}
+	if m.Node {
+		in.Name, in.Node, in.Agent, in.DataDir = m.Name+"-agent", true, false, agentStateDir(in.Env)
 	}
 	in.adoptEnv()
 	return in, nil

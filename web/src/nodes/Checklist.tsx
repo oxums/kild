@@ -1,0 +1,70 @@
+// The live checklist of a machine that joins. All six rows are always there,
+// so ticking moves nothing; a step that failed opens into its fix with the
+// exact command. Patterns: Coolify's "Validate connection" (the steps in
+// order, run again in place), Portainer's Edge agent (the machine dials out,
+// the page waits and shows it arriving), GitHub Actions' step list.
+import { Check, CircleDashed, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { cn } from "@/lib/cn";
+import { useReduce, useSpring } from "@/lib/motion";
+import { SpinnerClassic, SpinnerTrace } from "@/ui/spinners";
+import type { Node, NodesStep } from "./api";
+import { checklist } from "./logic";
+import { CheckFix } from "./parts";
+
+const said = { waiting: "waiting", running: "in progress", done: "done", failed: "failed" };
+
+function Mark({ state, boot }: { state: NodesStep["state"]; boot: boolean }) {
+  const spring = useSpring("bouncy");
+  const reduce = useReduce();
+  const hide = { opacity: 0, scale: reduce ? 1 : 0.4 };
+  return (
+    <span className="relative grid size-4 shrink-0 place-items-center">
+      <AnimatePresence initial={false} mode="popLayout">
+        <motion.span key={state} initial={hide} animate={{ opacity: 1, scale: 1 }} exit={hide} transition={spring} className="grid place-items-center">
+          {state === "done" ? (
+            <span className="grid size-4 place-items-center rounded-full bg-live/15 text-live">
+              <Check aria-hidden size={11} strokeWidth={3} />
+            </span>
+          ) : state === "failed" ? (
+            <span className="grid size-4 place-items-center rounded-full bg-crashed/15 text-crashed">
+              <X aria-hidden size={11} strokeWidth={3} />
+            </span>
+          ) : state === "running" ? (
+            boot ? <SpinnerTrace size={14} className="text-building" /> : <SpinnerClassic size={14} className="text-building" />
+          ) : (
+            <CircleDashed aria-hidden size={14} className="text-fg-faint" />
+          )}
+        </motion.span>
+      </AnimatePresence>
+    </span>
+  );
+}
+
+export function Checklist({ n }: { n: Node | undefined }) {
+  const spring = useSpring("snappy");
+  return (
+    <ol className="flex flex-col" aria-label="Joining, step by step">
+      {checklist(n).map((r) => (
+        <li key={r.id}>
+          <div className="flex h-7 items-center gap-2.5 text-[13px]">
+            <Mark state={r.state} boot={r.id === "ready"} />
+            <span className={cn("truncate transition-colors duration-[calc(240ms*var(--k-dur,1))]", r.state === "waiting" ? "text-fg-subtle" : r.state === "failed" ? "text-crashed" : "text-fg")}>{r.title}</span>
+            <span className="sr-only">, {said[r.state]}</span>
+          </div>
+          <AnimatePresence initial={false}>
+            {r.problems.length > 0 && (
+              <motion.div role="alert" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
+                <div className="ml-[26px] flex flex-col gap-2 pb-2.5">
+                  {r.problems.map((p, i) => (
+                    <CheckFix key={p.name || i} check={p} />
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </li>
+      ))}
+    </ol>
+  );
+}

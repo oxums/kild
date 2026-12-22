@@ -261,7 +261,7 @@ func validTopic(t string, maxLen int) bool {
 	}
 	p := strings.Split(t, ".")
 	switch p[0] {
-	case domain.TopicInstance, domain.TopicAudit, "user":
+	case domain.TopicInstance, domain.TopicAudit, domain.TopicNodes, "user":
 		return len(p) == 1
 	case "workspace", "project", "component":
 		return len(p) == 2 && validID(p[1])

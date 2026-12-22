@@ -56,6 +56,9 @@ func (s *service) GetInfo(ctx context.Context, _ *connect.Request[agentv1.GetInf
 	host, _ := os.Hostname()
 	res := &agentv1.GetInfoResponse{Version: Version, Os: runtime.GOOS, Kernel: kernel(), Architecture: arch(runtime.GOARCH), Hostname: host,
 		ImageNamespace: setNamespace.Get(s.a.cfg, config.Instance)}
+	if s.a.remote != nil {
+		res.Node = s.a.remote.link()
+	}
 	check := func(name string, ok bool, detail, fix string) {
 		res.Checks = append(res.Checks, &agentv1.Check{Name: name, Ok: ok, Detail: detail, Fix: fix})
 	}

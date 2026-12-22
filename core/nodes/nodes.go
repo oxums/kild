@@ -1,0 +1,656 @@
+// Package nodes adds machines to this Kild (D350, docs/33-p4-build.md). A
+// machine joins with a single-use token, gets a certificate from the
+// installation's own authority, and keeps a few connections open to the server;
+// the server calls the machine's agent back through them, so the machine needs
+// no open port and no address of its own.
+//
+// What a node may ask of the server is exactly three things: join, renew, and
+// open a tunnel. Who it is comes from its certificate, never from what it says.
+package nodes
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"math/big"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/lu2000luk/kild/core/audit"
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/flags"
+	"github.com/lu2000luk/kild/core/nodes/link"
+	"github.com/lu2000luk/kild/core/router/gate"
+	"github.com/lu2000luk/kild/core/store"
+)
+
+// Flag switches adding nodes. Nodes that joined stay connected while it is off.
+var Flag = flags.Define("nodes", true, flags.Beta, "Nodes",
+	"Add more machines to this Kild and run sandboxes, coding tasks and dev boxes on them.")
+
+const (
+	// IDPrefix starts every node id.
+	IDPrefix = "nd"
+	// ServerID names the server's own machine in lists and paths. It never joined, so it has no record.
+	ServerID = "server"
+
+	kindNode      = "node"
+	kindJoin      = "node.join"
+	kindRemoved   = "node.removed" // a removed node's id, so its agent is told to stop asking
+	kindAuthority = "node.authority"
+)
+
+// Node states, in the order they win.
+const (
+	StateJoining     = "joining"
+	StateUnreachable = "unreachable"
+	StateDraining    = "draining"
+	StateDrained     = "drained"
+	StateCordoned    = "cordoned"
+	StateNeedsUpdate = "needs_update"
+	StateNotReady    = "not_ready"
+	StateReady       = "ready"
+)
+
+// Facts is what a machine said about itself, cleaned for display.
+type Facts struct {
+	Hostname  string   `json:"hostname,omitempty"`
+	Version   string   `json:"version,omitempty" doc:"The Kild version it runs."`
+	OS        string   `json:"os,omitempty" example:"Debian GNU/Linux 13 (trixie)"`
+	Arch      string   `json:"arch,omitempty" example:"arm64"`
+	Kernel    string   `json:"kernel,omitempty"`
+	Machine   string   `json:"-"`
+	Addresses []string `json:"addresses,omitempty" doc:"The machine's own addresses."`
+}
+
+// record is a node as saved.
+type record struct {
+	Name        string    `json:"name"`
+	Facts       Facts     `json:"facts"`
+	Machine     string    `json:"machine,omitempty"` // salted hash of its machine id: a hint only
+	Address     string    `json:"address,omitempty"` // where its connection last came from
+	Serial      string    `json:"serial"`            // hex; the newest certificate a tunnel was opened with
+	Issued      string    `json:"issued,omitempty"`  // hex; the newest one made for it
+	Proven      bool      `json:"proven,omitempty"`  // Issued went to the machine that was connected then, so whoever shows it is no copy
+	Refused     []string  `json:"refused,omitempty"` // boot ids of copies that were turned away
+	Expires     time.Time `json:"expires"`           // that certificate's end
+	JoinedAt    time.Time `json:"joinedAt"`
+	Key         string    `json:"key,omitempty"`        // hash of the public key it joined with
+	Took        bool      `json:"took,omitempty"`       // it joined in the place of a node that had been in use
+	ConnectedAt time.Time `json:"connectedAt,omitzero"` // its first tunnel; zero: half joined
+	LastSeen    time.Time `json:"lastSeen,omitzero"`
+	Cordoned    bool      `json:"cordoned,omitempty"`
+	Drain       *drain    `json:"drain,omitempty"`
+}
+
+type drain struct {
+	StartedAt   time.Time `json:"startedAt"`
+	By          string    `json:"by,omitempty"`
+	WasCordoned bool      `json:"wasCordoned,omitempty"` // what cancelling goes back to
+	Done        bool      `json:"done,omitempty"`
+}
+
+func (r *record) serial() *big.Int { return number(r.Serial) }
+
+// floor is what the next certificate's number has to be above, so that none
+// that was made before, used or not, counts as newer.
+func (r *record) floor() *big.Int {
+	if used, made := r.serial(), number(r.Issued); used.Cmp(made) < 0 {
+		return made
+	} else {
+		return used
+	}
+}
+
+func number(hex string) *big.Int {
+	n, ok := new(big.Int).SetString(hex, 16)
+	if !ok {
+		return new(big.Int)
+	}
+	return n
+}
+
+// member is a node in memory: its record and its live side.
+type member struct {
+	id  string
+	rec record
+
+	admit sync.Mutex // one tunnel is let in at a time, so two copies of a machine cannot race
+
+	// All below is guarded by Service.mu.
+	conns     []*tunnel
+	retiring  []*tunnel // replaced ones that wait for their last call to end
+	boot      string
+	lastSeen  time.Time
+	usage     *Usage
+	skew      time.Duration
+	twin      string    // the warning about another machine with this one's certificate
+	twinAt    time.Time // when that one last tried
+	rotate    bool      // the connected machine is asked to renew, which ends the certificate the copy has
+	checks    []Check
+	checkedAt time.Time
+	checking  bool
+	problem   string // why the last check did not finish
+	updating  time.Time
+	updateErr string
+	announced string // the state last published
+	stepping  bool   // a look at its drain is under way
+}
+
+// cut takes every connection of m, for the caller to close. Callers hold Service.mu.
+func (m *member) cut() []*tunnel {
+	all := append(m.conns, m.retiring...)
+	m.conns, m.retiring = nil, nil
+	return all
+}
+
+// Usage is a machine's size and load.
+type Usage struct {
+	CPUCores        float64 `json:"cpuCores"`
+	Load            float64 `json:"load" doc:"One minute load average."`
+	MemoryTotal     uint64  `json:"memoryTotal"`
+	MemoryAvailable uint64  `json:"memoryAvailable"`
+	DiskTotal       uint64  `json:"diskTotal"`
+	DiskFree        uint64  `json:"diskFree"`
+}
+
+// Work is something that runs on a node.
+type Work struct {
+	Kind      string `json:"kind" example:"sandbox"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	ProjectID string `json:"projectId,omitempty"`
+	State     string `json:"state"`
+	Running   bool   `json:"running" doc:"It uses the machine: false for something paused."`
+	InUse     bool   `json:"inUse" doc:"Someone or something is using it now, so draining waits for it."`
+}
+
+// Workloads is what the packages that place work on nodes tell this one.
+type Workloads interface {
+	// On lists what is on each node, by node id.
+	On(ctx context.Context) (map[string][]Work, error)
+	// Clear stops what runs on the node: work that can be saved is paused, the
+	// rest is deleted. Work in use is left alone unless force is set. It returns
+	// what it did, one line each.
+	Clear(ctx context.Context, node string, force bool) ([]string, error)
+	// Delete deletes everything on a reachable node.
+	Delete(ctx context.Context, node string) error
+	// Lost marks everything on the node as lost: the machine was removed while
+	// nobody could reach it, so it may well still run there.
+	Lost(ctx context.Context, node string) error
+}
+
+// Options make a Service.
+type Options struct {
+	Store   store.Store
+	Config  *config.Resolver
+	Logger  *slog.Logger
+	Version string
+	Publish func(domain.Event) // the live bus; nil: nobody listens
+	// Host is the instance's own host name or address, for the command a node dials with.
+	Host func(context.Context) string
+	// Inspect looks at what a node has installed and makes it ready for work.
+	Inspect func(ctx context.Context, node string, fresh bool) ([]Check, error)
+	// Proxied reports whether the instance's own address leads to a tunnel or proxy.
+	Proxied func(context.Context) bool
+	// Machine is the salted hash of the server's own machine, "" when unknown.
+	Machine func(rootHash string) string
+	// PortOwner names the program on a taken port, "" when unknown.
+	PortOwner func(port string) string
+	// Notify tells the instance's admins; nil: nobody is told.
+	Notify func(ctx context.Context, title, body string, bad bool)
+	Now    func() time.Time // nil: time.Now
+}
+
+// Service keeps the nodes.
+type Service struct {
+	o     Options
+	st    store.Store
+	cfg   *config.Resolver
+	log   *slog.Logger
+	fails *gate.Limiter
+
+	work Workloads // set by SetWorkloads before Start
+
+	wmu   sync.Mutex // one change to the records at a time
+	lisMu sync.Mutex // one change to the listener at a time; taken before wmu
+
+	mu        sync.Mutex
+	started   time.Time
+	authority *authority
+	members   map[string]*member
+	loaded    bool
+	loadErr   error
+	tokens    int       // open join tokens, as last counted: they keep the listener open
+	tokensEnd time.Time // when the last of them expires
+	lis       *listener
+	lisErr    string
+	drainsAt  time.Time       // when drains were last looked at
+	ctx       context.Context // ends with Start's
+}
+
+// New makes a Service. Start loads the nodes and opens the listener if there is a reason to.
+func New(o Options) *Service {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Publish == nil {
+		o.Publish = func(domain.Event) {}
+	}
+	if o.Host == nil {
+		o.Host = func(context.Context) string { return "" }
+	}
+	if o.Proxied == nil {
+		o.Proxied = func(context.Context) bool { return false }
+	}
+	if o.Machine == nil {
+		o.Machine = func(string) string { return "" }
+	}
+	if o.PortOwner == nil {
+		o.PortOwner = func(string) string { return "" }
+	}
+	if o.Notify == nil {
+		o.Notify = func(context.Context, string, string, bool) {}
+	}
+	return &Service{o: o, st: o.Store, cfg: o.Config, log: o.Logger, fails: gate.NewLimiter(100_000), members: map[string]*member{}, ctx: context.Background()}
+}
+
+// SetWorkloads says who places work on nodes. Call it before Start.
+func (s *Service) SetWorkloads(w Workloads) { s.work = w }
+
+func (s *Service) now() time.Time { return s.o.Now() }
+
+func dur(cfg *config.Resolver, d config.DurationSetting) time.Duration {
+	return d.Get(cfg, config.Instance)
+}
+
+// Problem is an error with an HTTP status and a fix.
+type Problem struct {
+	Status              int
+	Code, Title, Detail string
+}
+
+func (p *Problem) Error() string                          { return p.Title + ": " + p.Detail }
+func (p *Problem) Problem() (int, string, string, string) { return p.Status, p.Code, p.Title, p.Detail }
+
+func problem(status int, code, title, detail string) *Problem {
+	return &Problem{Status: status, Code: code, Title: title, Detail: detail}
+}
+
+// Start loads the nodes, opens the listener when there is a reason to, and keeps
+// both current until ctx ends.
+func (s *Service) Start(ctx context.Context) error {
+	if err := s.load(ctx); err != nil {
+		s.mu.Lock()
+		s.loadErr = err
+		s.mu.Unlock()
+		return fmt.Errorf("load the nodes: %w", err)
+	}
+	s.mu.Lock()
+	s.ctx, s.started = ctx, s.now()
+	s.mu.Unlock()
+	s.syncListener(ctx)
+	go s.loop(ctx)
+	return nil
+}
+
+func (s *Service) load(ctx context.Context) error {
+	a, err := loadAuthority(ctx, s.st)
+	if err != nil {
+		return err
+	}
+	members := map[string]*member{}
+	for after := ""; ; {
+		l, err := s.st.ListRecords(ctx, store.RecordFilter{Kind: kindNode}, store.Page{After: after, Limit: 500})
+		if err != nil {
+			return err
+		}
+		for _, r := range l.Items {
+			m := &member{id: r.ID}
+			if err := json.Unmarshal(r.Data, &m.rec); err != nil {
+				return fmt.Errorf("node %s: %w", r.ID, err)
+			}
+			m.rec.Facts.Machine, m.lastSeen = m.rec.Machine, m.rec.LastSeen
+			members[r.ID] = m
+		}
+		if after = l.Next; after == "" {
+			break
+		}
+	}
+	s.mu.Lock()
+	s.authority, s.members, s.loaded = a, members, true
+	s.mu.Unlock()
+	return s.countTokens(ctx)
+}
+
+// loop keeps the listener, the saved last-seen times and the announced states
+// current. The tick only compares values in memory.
+func (s *Service) loop(ctx context.Context) {
+	const tick = time.Second
+	t := time.NewTicker(tick)
+	defer t.Stop()
+	lastPrune := s.now()
+	for {
+		select {
+		case <-ctx.Done():
+			s.closeAll()
+			return
+		case <-t.C:
+		}
+		s.syncListener(ctx)
+		s.saveSeen(ctx)
+		s.announce(ctx)
+		s.watchDrains(ctx)
+		if n := s.now(); n.Sub(lastPrune) > time.Hour {
+			lastPrune = n
+			if err := s.pruneTokens(ctx); err != nil && ctx.Err() == nil {
+				s.log.Warn("removing old join tokens", "err", err)
+			}
+		}
+	}
+}
+
+func (s *Service) closeAll() {
+	s.mu.Lock()
+	lis := s.lis
+	s.lis = nil
+	var conns []*tunnel
+	for _, m := range s.members {
+		conns = append(conns, m.cut()...)
+	}
+	s.mu.Unlock()
+	if lis != nil {
+		lis.close()
+	}
+	for _, c := range conns {
+		c.close()
+	}
+}
+
+// saveSeen writes last-seen times, at most once per write interval and node.
+func (s *Service) saveSeen(ctx context.Context) {
+	every := dur(s.cfg, link.SetLastSeenWrite)
+	s.mu.Lock()
+	var due []string
+	for id, m := range s.members {
+		if m.lastSeen.Sub(m.rec.LastSeen) >= every {
+			due = append(due, id)
+		}
+	}
+	s.mu.Unlock()
+	for _, id := range due {
+		if err := s.update(ctx, id, func(*record) error { return nil }); err != nil && ctx.Err() == nil && !errors.Is(err, errNoNode) {
+			s.log.Warn("saving when a node was last seen", "node", id, "err", err)
+		}
+	}
+}
+
+var errNoNode = problem(404, "node_not_found", "No such node", "No node has that name or id. List them with: kild nodes list")
+
+// update changes one node's record: read, change, save, then publish, with one
+// change at a time. The last-seen time is saved along.
+func (s *Service) update(ctx context.Context, id string, change func(*record) error) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	return s.updateLocked(ctx, id, change)
+}
+
+func (s *Service) updateLocked(ctx context.Context, id string, change func(*record) error) error {
+	s.mu.Lock()
+	m := s.members[id]
+	if m == nil {
+		s.mu.Unlock()
+		return errNoNode
+	}
+	rec := m.rec
+	if m.lastSeen.After(rec.LastSeen) {
+		rec.LastSeen = m.lastSeen
+	}
+	if rec.Drain != nil {
+		d := *rec.Drain
+		rec.Drain = &d
+	}
+	s.mu.Unlock()
+	if err := change(&rec); err != nil {
+		return err
+	}
+	if err := putNode(ctx, s.st, id, &rec); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	m.rec = rec
+	s.mu.Unlock()
+	return nil
+}
+
+func putNode(ctx context.Context, ops store.Ops, id string, rec *record) error {
+	rec.Machine = rec.Facts.Machine
+	data, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	return ops.PutRecord(ctx, &store.Record{Kind: kindNode, ID: id, Scope: "instance", Data: data})
+}
+
+// changed tells open pages to read the nodes again.
+func (s *Service) changed(id string) {
+	s.o.Publish(domain.Event{Topic: domain.TopicNodes, Kind: "node.changed", SubjectID: id, Time: s.now().UTC()})
+}
+
+func (s *Service) audit(ctx context.Context, action, id, name string, meta any) {
+	if err := audit.RecordWith(ctx, s.cfg, s.st, audit.Entry{Action: action, TargetKind: "node", TargetID: id, TargetName: name, Meta: meta}); err != nil {
+		s.log.Warn("writing the audit log", "action", action, "node", id, "err", err)
+	}
+}
+
+// notLoaded is why nothing is known about nodes. An empty list then means
+// nothing: no node may be taken for removed. Callers hold mu.
+func (s *Service) notLoaded() error {
+	if s.loadErr == nil {
+		return nil
+	}
+	return problem(503, "nodes_not_loaded", "The nodes could not be read",
+		"Kild could not read its list of nodes when it started: "+s.loadErr.Error()+". What runs on them keeps running. Fix that, then restart Kild (sudo systemctl restart kild)")
+}
+
+// find resolves a name or an id.
+func (s *Service) find(ref string) (*member, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.notLoaded(); err != nil {
+		return nil, err
+	}
+	if m := s.members[ref]; m != nil {
+		return m, nil
+	}
+	for _, m := range s.members {
+		if m.rec.Name == ref {
+			return m, nil
+		}
+	}
+	return nil, errNoNode
+}
+
+// Exists reports whether any machine joined: with none, every page looks as it did before nodes.
+func (s *Service) Exists() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.members) > 0
+}
+
+// Has reports whether a node is part of this Kild, reachable or not. Until the
+// nodes are loaded it says yes: what is on them must not be taken for lost.
+func (s *Service) Has(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.members[id] != nil || !s.loaded
+}
+
+// Reach is nil while a node is connected, and otherwise says since when it is not.
+func (s *Service) Reach(id string) error {
+	s.mu.Lock()
+	m := s.members[id]
+	up := m != nil && s.connected(m)
+	s.mu.Unlock()
+	if up {
+		return nil
+	}
+	return s.asProblem(s.unreachable(id))
+}
+
+// MayWake says whether something saved on a node may run again there: not
+// while the node is being emptied. A node closed for new work still wakes what it has.
+func (s *Service) MayWake(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m := s.members[id]; m != nil && m.rec.Drain != nil {
+		return problem(409, "node_draining", "Its node is being emptied",
+			fmt.Sprintf("node %s is drained for maintenance, so nothing starts on it. Its saved memory and files are kept there. Once an admin allows new work again (kild nodes uncordon %s) it can start", m.rec.Name, m.rec.Name))
+	}
+	return nil
+}
+
+// Expiring is when the authority behind every node's certificate ends, once
+// that is less than cluster.root.warn_before away.
+func (s *Service) Expiring() (at time.Time, soon bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.authority == nil || len(s.members) == 0 {
+		return time.Time{}, false
+	}
+	at = s.authority.root.NotAfter
+	return at, at.Sub(s.now()) < dur(s.cfg, link.SetRootWarn)
+}
+
+// Name is a node's name, its id when it is gone.
+func (s *Service) Name(id string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m := s.members[id]; m != nil {
+		return m.rec.Name
+	}
+	return id
+}
+
+// Arch is a node's architecture (GOARCH), "" when it is gone or never said.
+func (s *Service) Arch(id string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m := s.members[id]; m != nil {
+		return m.rec.Facts.Arch
+	}
+	return ""
+}
+
+var nameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
+
+func checkName(name string) error {
+	if !nameRE.MatchString(name) || name == ServerID || strings.HasPrefix(name, IDPrefix+"_") {
+		return problem(422, "invalid", "Name not valid",
+			fmt.Sprintf("%q cannot name a node. Use 1 to 40 lowercase letters, digits and dashes, starting and ending with a letter or digit, and not the word %q", name, ServerID))
+	}
+	return nil
+}
+
+// nameTaken reports whether another node has the name. Callers hold wmu.
+func (s *Service) nameTaken(name, except string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, m := range s.members {
+		if id != except && m.rec.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// freeName makes a valid, unused name from what the machine calls itself.
+func (s *Service) freeName(host string) string {
+	base := strings.Trim(regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(strings.ToLower(strings.SplitN(host, ".", 2)[0]), "-"), "-")
+	base = strings.Trim(base[:min(len(base), 34)], "-")
+	if checkName(base) != nil {
+		base = "node"
+	}
+	for i, name := 2, base; ; i, name = i+1, fmt.Sprintf("%s-%d", base, i) {
+		if !s.nameTaken(name, "") {
+			return name
+		}
+	}
+}
+
+// Rename changes a node's name. Its id, and so everything on it, stays.
+func (s *Service) Rename(ctx context.Context, ref, name string) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	m, err := s.find(ref)
+	if err != nil {
+		return err
+	}
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	if s.nameTaken(name, m.id) {
+		return problem(409, "conflict", "Name taken", fmt.Sprintf("another node is already called %s. Pick another name, or rename that one first", name))
+	}
+	old := ""
+	if err := s.updateLocked(ctx, m.id, func(r *record) error { old, r.Name = r.Name, name; return nil }); err != nil {
+		return err
+	}
+	s.audit(ctx, "node.rename", m.id, name, map[string]string{"from": old, "to": name})
+	s.changed(m.id)
+	return nil
+}
+
+// Cordon stops new work on a node, or allows it again. What runs there stays.
+func (s *Service) Cordon(ctx context.Context, ref string, on bool) error {
+	m, err := s.find(ref)
+	if err != nil {
+		return err
+	}
+	err = s.update(ctx, m.id, func(r *record) error {
+		r.Cordoned = on
+		if !on {
+			r.Drain = nil
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	action := "node.uncordon"
+	if on {
+		action = "node.cordon"
+	}
+	s.audit(ctx, action, m.id, s.Name(m.id), nil)
+	s.changed(m.id)
+	return nil
+}
+
+// Clean makes a string a machine sent safe to show: printable, short, one line.
+// Terminals and logs would act on control characters.
+func Clean(s string, n int) string {
+	s = strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f || r >= 0x80 && r < 0xa0 || r >= 0x200b && r <= 0x200f || r >= 0x2028 && r <= 0x202e || r >= 0x2066 && r <= 0x2069 || r == 0xfeff || r == '\ufffd' {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(s, ""))
+	if r := []rune(s); len(r) > n {
+		s = string(r[:n])
+	}
+	return strings.TrimSpace(s)
+}
+
+// ids lists the nodes, oldest first (ids sort by time).
+func (s *Service) ids() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Sorted(maps.Keys(s.members))
+}

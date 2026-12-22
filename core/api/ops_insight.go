@@ -38,6 +38,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/insight"
 	"github.com/lu2000luk/kild/core/jobs"
+	"github.com/lu2000luk/kild/core/nodes"
 	"github.com/lu2000luk/kild/core/quota"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/telemetry"
@@ -660,7 +661,7 @@ func (s *Server) registerInsightOps() {
 
 	huma.Register(s.api, huma.Operation{OperationID: "get-capacity", Method: http.MethodGet, Path: "/v1/capacity", Tags: tags,
 		Summary:     "Capacity per node (instance admins)",
-		Description: "Each node's CPU, memory and (on the server) disk: capacity, the limits on it (memory: kill lines), memory reserved from reclaim, real use and what is promised. Percentages are of capacity and go over 100 when the node is overcommitted."},
+		Description: "Each node's CPU, memory and disk: capacity, the limits on it (memory: kill lines), memory reserved from reclaim, real use and what is promised. Percentages are of capacity and go over 100 when the node is overcommitted."},
 		func(ctx context.Context, _ *struct{}) (*struct{ Body CapacityView }, error) {
 			if err := s.insightAdmin(ctx); err != nil {
 				return nil, s.fail(err)
@@ -698,7 +699,11 @@ func (s *Server) registerInsightOps() {
 			out := FitView{Specs: specs, Nodes: []insight.Fit{}}
 			for _, n := range v.Nodes {
 				if in.Body.NodeID == "" || in.Body.NodeID == n.ID {
-					out.Nodes = append(out.Nodes, insight.FitOn(n, specs))
+					f := insight.FitOn(n, specs)
+					if n.Remote {
+						f.Fits, f.Blocking = false, append(f.Blocking, "Services and databases run on the server's own machine until nodes share a network. Nodes take sandboxes, coding tasks and dev boxes.")
+					}
+					out.Nodes = append(out.Nodes, f)
 				}
 			}
 			if in.Body.NodeID != "" && len(out.Nodes) == 0 {
@@ -759,93 +764,77 @@ type ForecastView struct {
 
 const localNode = "local"
 
-// capacity builds the nodes: local backends are one node (the server), each
-// agent backend its own; workloads come from four queries over insight.capacity.recent.
+// capacity builds the nodes: every backend on the server's own machine is one
+// node, each joined machine another with the size it last reported; workloads
+// come from four queries over insight.capacity.recent.
 func (s *Server) capacity(ctx context.Context) (*CapacityView, error) {
 	out := &CapacityView{Nodes: []insight.Node{}, At: time.Now().UnixMilli()}
-	type backend struct {
-		id, name string
-		remote   bool
-	}
-	var bs []backend
+	var bs []string // the backends on this machine
 	if s.host != nil {
 		for _, sn := range s.host.List() {
 			if strings.HasPrefix(sn.Component, deploy.KindContainer+"/") && (sn.State == component.StateHealthy || sn.State == component.StateServing) {
-				bs = append(bs, backend{sn.ID, sn.Name, false})
+				bs = append(bs, sn.ID)
 			}
 		}
 	}
 	if ac, ok := s.agent.(agentComponents); ok {
-		list, _ := ac.Components(ctx) // unreachable: shown as unknown below
+		list, _ := ac.Components(ctx) // unreachable: its size is unknown below
 		for _, ci := range list {
 			if strings.HasPrefix(ci.Component, deploy.KindContainer+"/") {
-				bs = append(bs, backend{deploy.AgentPrefix + ci.Name, "Agent " + ci.Name, true})
+				bs = append(bs, deploy.AgentID("", ci.Name))
 			}
 		}
 	}
-	comps := &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent}
+	comps := &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes}
 	timeout := setInsightTimeout.Get(s.cfg, config.Instance)
-	type size struct{ cores, mem float64 }
-	sizes := map[string]size{}
-	for _, b := range bs {
-		c, err := comps.Container(b.id)
+	var cores, mem float64
+	for _, id := range bs { // they share the machine: the larger answer wins
+		c, err := comps.Container(id)
 		if err != nil {
 			continue
 		}
 		fctx, cancel := context.WithTimeout(ctx, timeout)
 		res, err := c.Fingerprint(fctx, connect.NewRequest(&containerv1.FingerprintRequest{}))
 		cancel()
-		if err != nil {
-			continue
+		if err == nil {
+			cores, mem = math.Max(cores, float64(res.Msg.GetCpuCores())), math.Max(mem, float64(res.Msg.GetMemoryBytes()))
 		}
-		sizes[b.id] = size{float64(res.Msg.GetCpuCores()), float64(res.Msg.GetMemoryBytes())}
 	}
 	ws, err := s.capacityWorkloads(ctx)
 	if err != nil {
 		out.Notes = append(out.Notes, "Current use is missing: "+err.Error())
 	}
 	byNode := map[string][]insight.Workload{}
-	nodeOf := map[string]string{}
-	var local size
-	for _, b := range bs {
-		if b.remote {
-			nodeOf[b.id] = b.id
-		} else {
-			nodeOf[b.id] = localNode
-			sz := sizes[b.id] // local backends share the host: the larger answer wins
-			local.cores, local.mem = math.Max(local.cores, sz.cores), math.Max(local.mem, sz.mem)
-		}
-	}
 	for _, w := range ws {
-		n := nodeOf[w.Backend]
-		if n == "" {
-			n = localNode // a workload of a backend that stopped answering still runs on the server
-		}
-		byNode[n] = append(byNode[n], w)
+		n, _, _ := deploy.ParseAgentID(w.Backend)
+		byNode[n] = append(byNode[n], w) // "": also of a backend that stopped answering, which still runs here
 	}
-	if len(bs) > 0 || len(byNode[localNode]) > 0 {
-		hasLocal := len(byNode[localNode]) > 0
-		for _, b := range bs {
-			hasLocal = hasLocal || !b.remote
-		}
-		if hasLocal {
-			n := insight.BuildNode(localNode, "This server", false, local.cores, local.mem, byNode[localNode])
-			if d := s.serverDisk(ctx); d != nil {
-				n.Disk = d
-			}
-			out.Nodes = append(out.Nodes, n)
-		}
+	joined, err := s.nodes.List(ctx)
+	if err != nil {
+		return nil, err
 	}
-	for _, b := range bs {
-		if !b.remote {
-			continue
+	if len(bs) > 0 || len(byNode[""]) > 0 {
+		n := insight.BuildNode(localNode, "This server", false, cores, mem, byNode[""])
+		if d := s.serverDisk(ctx); d != nil {
+			n.Disk = d
 		}
-		n := insight.BuildNode(b.id, b.name, true, sizes[b.id].cores, sizes[b.id].mem, byNode[b.id])
-		n.Notes = append(n.Notes, "Agent nodes report no host metrics yet (D169), so disk is not shown.")
 		out.Nodes = append(out.Nodes, n)
-	}
-	if len(out.Nodes) == 0 {
+	} else if len(joined) == 0 {
 		out.Notes = append(out.Notes, "No container backend is running. Start one in Settings › Components (c/docker, c/container…).")
+	}
+	for _, j := range joined {
+		u := j.Usage
+		if u == nil {
+			u = &nodes.Usage{}
+		}
+		n := insight.BuildNode(j.ID, j.Name, true, u.CPUCores, float64(u.MemoryTotal), byNode[j.ID])
+		if u.DiskTotal > 0 {
+			n.Disk = insight.DiskDim(float64(u.DiskTotal), float64(u.DiskTotal-u.DiskFree), 0)
+		}
+		if !j.Usable {
+			n.Notes = append(n.Notes, j.Detail)
+		}
+		out.Nodes = append(out.Nodes, n)
 	}
 	return out, nil
 }

@@ -7,6 +7,8 @@
 #   MSYS_NO_PATHCONV=1 wsl -d Ubuntu -u root -- sh /mnt/c/.../kild/scripts/test-install.sh [case...] </dev/null
 #   … test-install.sh cleanup         remove everything named kild-install-*
 #   UPDATE_GOLDEN=1 … test-install.sh golden    rewrite scripts/testdata/install/golden.txt
+#   KILD_TEST_LOGS=/tmp/logs sh scripts/test-install.sh node    install.sh --node against
+#                                     stand-ins: needs no root and no Linux (Git Bash works)
 #
 # Needs two Linux builds made on Windows first (WSL has no Go):
 #   GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-X main.version=0.0.1-t" -o bin/linux/kild-install-v1 ./cmd/kild
@@ -944,7 +946,390 @@ EOS
 	}
 }
 
+# ------------------------------------------------------------------- nodes ---
+# install.sh --node, against stand-ins for kild, systemctl, sudo and friends in a
+# directory of its own. It needs no root, no systemd, no build and no server, so
+# it runs in Git Bash too:
+#   KILD_TEST_LOGS=/tmp/kild-node-logs sh scripts/test-install.sh node
+# The real agent and a real join are scripts/two-nodes.sh's part.
+node_token() { printf 'kjn1_%064d_%026d_%s%032d' "$1" "$1" "$NSECRET" "$1"; }
+nd_setup() {
+	NT=$(mktemp -d "${TMPDIR:-/tmp}/kild-node-test.XXXXXX") || exit 1
+	NSECRET=5ec4e75ec4e75ec4e75ec4e75ec4e75e # in every token below, so one grep finds a leak
+	mkdir -p "$NT/bin" "$NT/units"
+	: >"$NT/joins"
+	printf 'ID=debian\nPRETTY_NAME="Debian 13"\n' >"$NT/os-release"
+	# A stand-in kild: `agent join` takes each token once, `agent status` answers
+	# unless $NT/down exists, and says what is in $NT/link about the server.
+	for v in 1 2 3; do
+		cat >"$NT/kild-$v" <<EOF
+#!/bin/sh
+echo "kild \$*" >>"$NT/calls"
+id=\${KILD_AGENT_STATE_DIR:-none}/node/identity.json
+case "\$1 \${2:-}" in
+version*) echo "kild 0.0.$v-t" ;;
+"agent join")
+	[ $v = 3 ] && { echo "unknown command" >&2; exit 1; }
+	case " \$* " in *" --help "*) echo "  --server strings"; exit 0 ;; esac
+	t=\${KILD_JOIN_TOKEN:-none}
+	if grep -qx "\$t" "$NT/joins" 2>/dev/null; then
+		echo "this join token was already used" >&2
+		exit 1
+	fi
+	echo "\$t" >>"$NT/joins"
+	mkdir -p "\${id%/*}"
+	printf '{\n  "nodeId": "nd_1",\n  "name": "edge-1",\n  "servers": []\n}\n' >"\$id"
+	echo "joined as edge-1" >&2
+	;;
+"agent status")
+	{ [ -e "$NT/down" ] || [ -e "$NT/down-$v" ]; } && exit 1
+	echo "agent 0.0.$v-t on box (Debian, kernel 6, amd64)"
+	[ -e "\$id" ] && printf '\nnode of another Kild:\n  * edge-1 (nd_1) %s to 10.0.0.1:7443\n    %s\n' "\$(cat "$NT/link" 2>/dev/null || echo connected)" "it was removed there"
+	exit 0
+	;;
+esac
+EOF
+	done
+	# systemctl and the tools a host has or lacks. Each notes how it was called.
+	cat >"$NT/bin/systemctl" <<EOF
+#!/bin/sh
+echo "systemctl \$*" >>"$NT/calls"
+[ -n "\${KILD_JOIN_TOKEN:-}\${JOIN_TOKEN:-}" ] && echo "systemctl got the token: $NSECRET" >>"$NT/calls"
+case \$1 in --version) echo "systemd 257" ;; is-enabled | cat) exit 1 ;; is-active) echo active ;; show) echo 0 ;; esac
+exit 0
+EOF
+	printf '#!/bin/sh\ncase $1 in -un) echo root ;; *) echo %s ;; esac\n' '${NT_UID:-0}' >"$NT/bin/id"
+	# sudo as a distribution sets it up: it drops the caller's environment.
+	printf '#!/bin/sh\necho "sudo $*" >>"%s/calls"\n[ "${NT_SUDO:-0}" = 1 ] || exit 1\n[ "$1" = -n ] && shift\nexec env -i PATH="$PATH" "$@"\n' "$NT" >"$NT/bin/sudo"
+	for f in chown journalctl rc-service rc-update supervise-daemon crun runsc ip nft; do
+		printf '#!/bin/sh\necho "%s $*" >>"%s/calls"\n' "$f" "$NT" >"$NT/bin/$f"
+	done
+	chmod 755 "$NT"/bin/* "$NT"/kild-*
+	T1=$(node_token 1) T2=$(node_token 2) T3=$(node_token 3)
+}
+nd_reset() { rm -rf "$NT/root" "$NT/units" "$NT"/down* "$NT/link" && mkdir -p "$NT/units" && : >"$NT/joins"; }
+# nd_run ARGS...: sh ARGS with the stand-ins; NV picks the kild (1).
+nd_run() {
+	: >"$NT/calls"
+	env PATH="$NT/bin:$PATH" NO_COLOR=1 COLUMNS=100 LANG=C.UTF-8 KILD_INSTALL_NO_TTY=1 KILD_DOCKER_FORWARD=0 KILD_HEALTH_TIMEOUT="${NH:-5}" KILD_JOIN_WAIT=1 \
+		KILD_INSTALL_UNAME_S="${NOS:-Linux}" KILD_INSTALL_UNAME_M="${NARCH:-x86_64}" KILD_INSTALL_OS_RELEASE="$NT/os-release" KILD_INSTALL_WSL=0 KILD_INSTALL_CONTAINER=0 \
+		KILD_INSTALL_NO_SYSTEMD=0 KILD_INSTALL_INIT="${NINIT:-systemd}" KILD_UNIT_DIR="$NT/units" KILD_BINARY="$NT/kild-${NV:-1}" KILD_PREFIX="$NT/root" \
+		"${KILD_TEST_SH:-sh}" "$@" >"$LOG" 2>&1
+	RC=$?
+	if grep -rqs "$NSECRET" "$LOG" "$NT/calls" "$NT/root" "$NT/units"; then bad "the token's secret is in the output, a command line or a file"; fi
+}
+nd() { nd_run "$INST" "$@" </dev/null; }
+nj() { nd --node --server 10.0.0.1 --token "$@"; } # TOKEN [ARGS...]
+nd_joins() { [ "$(grep -c . "$NT/joins")" = "$1" ] || bad "tokens handed to kild agent join: $(grep -c . "$NT/joins"), want $1"; }
+nd_calls() { grep -q -- "$1" "$NT/calls" || bad "no call: $1"; }
+nd_clean() { [ ! -e "$NT/root" ] && [ -z "$(ls "$NT/units")" ] || bad "it changed something: $(ls "$NT/root" "$NT/units")"; }
+# nd_bad NAME TEXT ARGS...: exit 2 with TEXT, before anything changed.
+nd_bad() {
+	begin "node-usage-$1"
+	_nb=$2
+	shift 2
+	nd "$@"
+	rc_is 2
+	has "$_nb"
+	has ' fix '
+	nd_clean
+	end
+}
+
+c_node() {
+	nd_setup
+	NROOT=$NT/root
+	NMARK=$NROOT/etc/kild/instances/kild.json
+	NSTATE=$NROOT/var/lib/kild-agent
+
+	# ---- what stops it before anything is installed ----
+	for o in "port 8080" "user svc" "data-dir /x" "master-key-file /x" "with tailscale" "install-dir /x"; do
+		# shellcheck disable=SC2086 # a flag and its value
+		nd_bad "${o%% *}" "--node does not go with --${o%% *}" --node --server a --token "$T1" --$o
+	done
+	for o in no-agent cli system; do nd_bad "$o" "--node does not go with --$o" --node --server a --token "$T1" "--$o"; done
+	KILD_PORT=8080 KILD_NO_AGENT=1 nd_bad env 'go with --port, --no-agent' --node --server a --token "$T1"
+	nd_bad no-token 'The join token is missing' --node --server a
+	has 'kild nodes add'
+	nd_bad no-server "The server's address is missing" --node --token "$T1"
+	nd_bad short 'was cut short' --node --server a --token "${T1%?}"
+	has '160 characters instead of 161'
+	nd_bad long 'has extra characters' --node --server a --token "${T1}0"
+	nd_bad damaged 'is damaged' --node --server a --token "$(printf '%s' "$T1" | tr 5 X)"
+	nd_bad not-a-token 'not a Kild join token' --node --server a --token hello
+	nd_bad bare-token 'A join token without --token' --node --server a "$T1"
+	nd_bad bad-server 'Bad --server' --node --server 'a;b' --token "$T1"
+	nd_bad both '--replace and --separate exclude each other' --node --server a --token "$T1" --replace --separate
+	nd_bad replace-only 'need a join token' --node --replace
+	nd_bad without-node '--server and --token only work with --node' --server a
+	nd_bad unit 'A node has no server service' --node --print-unit server
+	begin node-os
+	NOS=Darwin nj "$T1"
+	rc_is 1
+	has 'A Kild node needs Linux'
+	has 'sh -s -- --node --server 10.0.0.1 --token <token>'
+	nd_clean
+	end
+	begin node-arch
+	NARCH=armv7l nj "$T1"
+	rc_is 1
+	has 'arch-unsupported'
+	nd_clean
+	end
+	begin node-no-root
+	NT_UID=1000 nj "$T1"
+	rc_is 1
+	has 'sudo-needs-terminal'
+	nd_clean
+	end
+	begin node-old-kild
+	NV=3 nj "$T1"
+	rc_is 1
+	has "It has no 'kild agent join' command"
+	nd_clean
+	end
+	begin node-dry-run
+	nj "$T1" --dry-run
+	rc_is 0
+	has 'would write .*/units/kild-agent.service'
+	has 'would run .* agent join .*--server 10.0.0.1'
+	has 'Dry run complete'
+	nd_joins 0
+	nd_clean
+	end
+
+	# ---- a first join ----
+	begin node-join
+	nj "$T1" --server kild.example.com:7443
+	rc_is 0
+	has 'joined as edge-1'
+	has 'node edge-1 is connected'
+	has 'Its server is 10.0.0.1:7443'
+	hasnt 'setup'
+	nd_joins 1
+	[ "$(cat "$NT/joins")" = "$T1" ] || bad "kild agent join got another token"
+	nd_calls 'agent join .*--server 10.0.0.1,kild.example.com:7443 --wait 1s$'
+	[ "$(ls "$NT/units")" = kild-agent.service ] || bad "service files: $(ls "$NT/units")"
+	true_ grep -q '^Environment=KILD_UPDATE_BASE_URL=' "$NT/units/kild-agent.service" # the updater reads it there
+	true_ grep -q '"dataDir":"[^"]*/var/lib/kild-agent".*"user":"root","agent":true,"node":true' "$NMARK"
+	true_ grep -qx "joined_with=$(printf %026d 1)" "$NSTATE/.install-state"
+	true_ grep -qx 'step=done' "$NSTATE/.install-state"
+	_up=$(grep -n 'systemctl restart kild-agent' "$NT/calls" | head -n 1 | cut -d: -f1)
+	_jo=$(grep -n 'kild agent join .*--config' "$NT/calls" | head -n 1 | cut -d: -f1)
+	[ "${_up:-0}" -gt 0 ] && [ "$_up" -lt "${_jo:-0}" ] || bad "the agent has to run before the join (start line ${_up:-none}, join line ${_jo:-none})"
+	end
+
+	# ---- reruns ----
+	begin node-rerun
+	nj "$T1"
+	rc_is 0
+	has 'This machine is node edge-1 already'
+	has 'node edge-1 is connected'
+	hasnt 'was not needed'
+	nd_joins 1
+	hasnt 'Started kild-agent'
+	end
+	begin node-rerun-no-token
+	NV=2 nd --node
+	rc_is 0
+	has 'Change kild 0.0.1-t to 0.0.2-t'
+	has 'Started kild-agent'
+	has 'This machine is node edge-1 already'
+	nd_joins 1
+	end
+	begin node-other-token
+	NV=2 nj "$T2"
+	rc_is 0
+	has 'so the join token was not needed'
+	has '--token <token> --replace'
+	nd_joins 1
+	end
+	begin node-replace
+	NV=2 nj "$T2" --replace
+	rc_is 0
+	has 'in the place of node edge-1'
+	nd_joins 2
+	NV=2 nj "$T2" --replace # the same command once more: its token is spent
+	rc_is 0
+	has 'This machine is node edge-1 already'
+	nd_joins 2
+	end
+	begin node-refused
+	echo refused >"$NT/link"
+	NV=2 nd --node
+	rc_is 1
+	has 'The server refuses node edge-1'
+	has 'it was removed there'
+	has 'sudo kild agent leave'
+	echo connecting >"$NT/link"
+	NV=2 nd --node
+	rc_is 0
+	has 'is not connected yet'
+	rm -f "$NT/link"
+	end
+	begin node-rollback
+	: >"$NT/down-1"
+	NH=1 NV=1 nd --node
+	rc_is 1
+	has 'upgrade-rolled-back'
+	[ "$("$NROOT/usr/local/bin/kild" version)" = 'kild 0.0.2-t' ] || bad "the previous kild is not back"
+	rm -f "$NT/down-1"
+	end
+	begin node-server-refused
+	KILD_NO_AGENT=1 nd --port 18749
+	rc_is 1
+	has 'This machine is a node of another Kild'
+	has 'sh -s -- --node --prefix'
+	end
+
+	# ---- taking it off ----
+	begin node-uninstall
+	nd --uninstall --node
+	rc_is 1
+	has 'confirmation-needed'
+	has 'kild nodes remove edge-1'
+	has 'sudo kild agent leave'
+	true_ test -f "$NT/units/kild-agent.service"
+	nd --uninstall --yes # without --node: the marker says what it is
+	rc_is 0
+	has 'Kild is uninstalled'
+	[ -z "$(ls "$NT/units")" ] || bad "left: $(ls "$NT/units")"
+	[ ! -e "$NMARK" ] && [ ! -e "$NROOT/usr/local/bin/kild" ] || bad "the marker or the binary is still there"
+	true_ test -f "$NSTATE/node/identity.json"
+	nd --node # the kept certificate makes it the same node again
+	rc_is 0
+	has 'This machine is node edge-1 already'
+	nd --uninstall --node --purge --yes
+	rc_is 0
+	[ ! -e "$NSTATE" ] || bad "--purge left $NSTATE"
+	end
+	begin node-uninstall-server
+	mkdir -p "${NMARK%/*}"
+	printf '{"name":"kild","port":7680}\n' >"$NMARK"
+	nd --uninstall --node --yes
+	rc_is 1
+	has 'runs a Kild server, not a node'
+	nj "$T1"
+	rc_is 1
+	has 'A Kild server is already installed on this machine'
+	nd_joins 2
+	true_ test -f "$NMARK"
+	end
+
+	# ---- runs that stop half-way ----
+	begin node-resume
+	for at in dirs binary units start health join; do
+		nd_reset
+		KILD_INSTALL_FAIL_AT=$at nj "$T1"
+		rc_is 130
+		nd_joins 0
+		nj "$T1"
+		rc_is 0
+		# Stopped at the first step, there is no data directory yet to note it in.
+		[ "$at" = dirs ] || has "A previous run stopped during '$at'"
+		has 'node edge-1 is connected'
+		nd_joins 1
+	done
+	end
+	begin node-join-fails
+	nd_reset
+	echo "$T1" >"$NT/joins"
+	nj "$T1"
+	rc_is 1
+	has 'already used'
+	has 'join-failed'
+	has 'kild nodes add'
+	nj "$T3"
+	rc_is 0
+	has 'node edge-1 is connected'
+	end
+	begin node-unhealthy
+	nd_reset
+	: >"$NT/down"
+	NH=1 nj "$T1"
+	rc_is 1
+	has 'health-failed'
+	has 'The join token was not used'
+	nd_joins 0
+	end
+
+	# ---- other ways to run it ----
+	begin node-sudo
+	nd_reset
+	NT_UID=1000 NT_SUDO=1 nj "$T1"
+	rc_is 0
+	nd_joins 1
+	[ "$(cat "$NT/joins")" = "$T1" ] || bad "sudo lost the token"
+	end
+	begin node-env
+	nd_reset
+	KILD_NODE=1 KILD_JOIN_SERVER='10.0.0.1, 10.0.0.2' KILD_JOIN_TOKEN=$T1 KILD_NAME=kild-x nd
+	rc_is 0
+	nd_joins 1
+	nd_calls '--server 10.0.0.1,10.0.0.2 '
+	true_ grep -qx 'Environment=KILD_NAME=kild-x' "$NT/units/kild-x-agent.service"
+	end
+	begin node-no-start
+	nd_reset
+	nj "$T1" --no-start
+	rc_is 0
+	has 'sudo systemctl start kild-agent'
+	nd_calls 'agent join .*--wait 0'
+	if grep -q 'systemctl restart' "$NT/calls"; then bad "--no-start started it"; fi
+	end
+	begin node-init-none
+	nd_reset
+	nj "$T1" --init none
+	rc_is 0
+	has 'agent --config'
+	[ -z "$(ls "$NT/units")" ] || bad "it wrote $(ls "$NT/units")"
+	end
+	begin node-openrc
+	nd_reset
+	NINIT=openrc nj "$T1"
+	rc_is 0
+	has 'node edge-1 is connected'
+	nd_calls 'rc-service kild-agent restart'
+	[ "$(ls "$NT/units")" = kild-agent ] || bad "service files: $(ls "$NT/units")"
+	true_ grep -q '"node":true,"svcDir":".*kild-agent.run","' "$NMARK" # what core/update reads
+	end
+	begin node-piped
+	nd_reset
+	nd_run -s -- --node --server 10.0.0.1 --token "$T1" <"$INST" # curl | sh
+	rc_is 0
+	has 'node edge-1 is connected'
+	nd_joins 1
+	end
+	begin node-needs
+	nd_reset
+	if command -v containerd-shim-runc-v2 runsc crun runc >/dev/null; then
+		echo '  (this machine has its own container runtime: what a bare one is told is not checked)'
+		end
+		rm -rf "$NT"
+		return
+	fi
+	nj "$T1"
+	rc_is 0
+	has 'containerd is not installed: this machine joins'
+	has 'sudo apt-get install -y containerd && sudo systemctl enable --now containerd'
+	mv "$NT/bin/runsc" "$NT/bin/crun" "$NT"
+	NARCH=aarch64 nj "$T1"
+	mv "$NT/runsc" "$NT/crun" "$NT/bin"
+	rc_is 0
+	has 'gVisor (runsc) is not installed'
+	has 'gvisor-archive-keyring.gpg'
+	end
+	rm -rf "$NT"
+}
+
 # ------------------------------------------------------------------- main ----
+if [ "$*" = node ]; then # stand-ins only: no root, no builds, nothing to clean up
+	mkdir -p "$LOGS"
+	c_node
+	echo "passed: $PASS  failed: $FAILN${FAILED:+ ($FAILED )}"
+	[ "$FAILN" = 0 ]
+	exit
+fi
 [ "$(id -u)" = 0 ] || { echo "run as root (wsl -d Ubuntu -u root -- sh $0)"; exit 1; }
 if [ "${1:-}" = cleanup ]; then
 	cleanup
@@ -959,7 +1344,7 @@ mkdir -p /var/lib/kild-install-release
 make_release
 : >"$PIDS"
 
-all="golden units help dryrun happy rerun rootless force upgrade rollback resume uninstall purge agentskip dockerfwd subid piped tty nosystemd local_binary failures"
+all="golden units help dryrun happy rerun rootless force upgrade rollback resume uninstall purge agentskip dockerfwd subid piped tty nosystemd local_binary node failures"
 # shellcheck disable=SC2086 # the case list is space-separated words
 [ $# = 0 ] && set -- $all
 for c in "$@"; do

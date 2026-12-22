@@ -56,7 +56,11 @@ func runInstall(args []string) error {
 	args = slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--repair" })
 	help := slices.Contains(args, "--help") || slices.Contains(args, "-h")
 	if r, err := detectMode(); err == nil && r.Mode == modeInstance && !repair && !help && !slices.Contains(args, "--uninstall") {
-		m, _ := r.Instance()
+		m, ok := r.Instance()
+		if !ok && r.Node != nil {
+			return &cliError{What: "This machine is a node of another Kild", Why: "Its agent runs here (" + r.Node.Path + "), and a server beside it would share its containers and ports.",
+				Fix: "Stop being a node first, then install:", Cmd: "sudo kild agent leave\nkild install --uninstall --node --yes\ncurl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh", Code: "is_node"}
+		}
 		return &cliError{What: "Kild is already installed here", Why: "Instance " + m.Name + " (" + r.Why + ").",
 			Fix: "Update it with " + upd.SudoKild("update") + ", or rerun the installer to repair it:", Cmd: "kild install --repair", Code: "already_installed"}
 	}

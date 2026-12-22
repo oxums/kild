@@ -4,6 +4,8 @@
 # Kild installer.  curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh
 #                  curl -fsSL … | sh -s -- --version 0.2.0 --port 8080
 #                  curl -fsSL … | sh -s -- --cli      (only the CLI, for you, no root)
+#                  curl -fsSL … | sh -s -- --node --server <address> --token <token>
+#                                       (only the agent: this machine joins another Kild)
 #                  sh install.sh --help
 #
 # Installs the single static `kild` binary, a service user, the data directory
@@ -36,6 +38,8 @@
 # ---- Options: every flag has an environment twin; flags win -------------------
 #   Run `sh install.sh --help` for the list. Tunables without a flag:
 #   KILD_HEALTH_TIMEOUT=60      seconds to wait for /v1/health after (re)start
+#                               (a node: for its agent to answer)
+#   KILD_JOIN_WAIT=30           seconds a node waits for its connection to the server
 #   KILD_NET_TIMEOUT=5          connect timeout (s) for downloads and the probe
 #   KILD_INSTALL_MIN_DISK_MB=1024  KILD_INSTALL_REC_DISK_MB=10240  (fail / warn)
 #   KILD_INSTALL_MIN_MEM_MB=512    KILD_INSTALL_REC_MEM_MB=2048    (fail / warn)
@@ -60,13 +64,14 @@
 # ---- Test-only knobs (scripts/test-install.sh; never needed by people) --------
 #   KILD_INSTALL_UNAME_S / _UNAME_M   pretend to be another OS / CPU
 #   KILD_INSTALL_OS_RELEASE=PATH      read this instead of /etc/os-release
-#   KILD_INSTALL_NO_SYSTEMD=1         pretend systemd is not running
+#   KILD_INSTALL_NO_SYSTEMD           1 or 0: pretend systemd is not (or is) running
 #   KILD_INSTALL_INIT=<init>          pretend this init system runs the host
 #   KILD_INSTALL_WSL / _CONTAINER     1 or 0: pretend to be (or not be) in WSL / a container
 #   KILD_INSTALL_CGROUP=v1            pretend cgroup v2 is missing
 #   KILD_INSTALL_USERNS_RESTRICT=1    pretend AppArmor blocks unprivileged user namespaces
 #   KILD_INSTALL_FAIL_AT=<step>       stop as if killed when <step> starts; steps:
 #                                     user dirs snapshot binary units start health
+#                                     (--node: dirs binary units start health join)
 #   KILD_INSTALL_NO_TTY=1             never prompt, as if there is no terminal
 #   KILD_NO_RUN_FIXES=1               (a real option, --no-run-fixes) keeps the
 #                                     e2e cases from installing packages on the host
@@ -82,6 +87,11 @@
 #     $SUDO prefix instead of re-exec (works when piped), INSTALL_* env twins,
 #     sha256 of the download checked against the release hash file, "skip
 #     download" local-binary path, systemd vs other init detection, uninstall.
+#     Its agent mode is the model of --node: the same script and one command from
+#     the server (K3S_URL + K3S_TOKEN), a check for the token before anything is
+#     installed, a service name of its own, and reruns that only repair. Unlike
+#     k3s, which keeps K3S_TOKEN in its service's env file, the token is spent
+#     once and never stored: see "node" below.
 #   tailscale       github.com/tailscale/tailscale/blob/main/scripts/installer.sh
 #     /etc/os-release ID / ID_LIKE / VERSION_ID detection, per-distro package
 #     manager commands, sudo/doas detection, and everything wrapped in functions
@@ -133,6 +143,7 @@ COSIGN_IDENTITY=${KILD_COSIGN_IDENTITY:-^https://github.com/$REPO/\.github/workf
 COSIGN_ISSUER=${KILD_COSIGN_ISSUER:-https://token.actions.githubusercontent.com}
 HEALTH_TIMEOUT=${KILD_HEALTH_TIMEOUT:-60}
 NET_TIMEOUT=${KILD_NET_TIMEOUT:-5}
+JOIN_WAIT=${KILD_JOIN_WAIT:-30}
 MIN_DISK_MB=${KILD_INSTALL_MIN_DISK_MB:-1024}
 REC_DISK_MB=${KILD_INSTALL_REC_DISK_MB:-10240}
 MIN_MEM_MB=${KILD_INSTALL_MIN_MEM_MB:-512}
@@ -184,6 +195,14 @@ CLI_MODE=$(flag_env "${KILD_CLI:-}")
 SYSTEM=$(flag_env "${KILD_SYSTEM:-}")
 INSTALL_DIR=${KILD_INSTALL_DIR:-}
 MIN_CLI_DISK_MB=${KILD_INSTALL_MIN_CLI_DISK_MB:-100}
+NODE=$(flag_env "${KILD_NODE:-}")
+JOIN_SERVERS=${KILD_JOIN_SERVER:-}
+JOIN_REPLACE=$(flag_env "${KILD_JOIN_REPLACE:-}")
+JOIN_SEPARATE=$(flag_env "${KILD_JOIN_SEPARATE:-}")
+# A secret: only `kild agent join` gets it (node_join), no other child process.
+unset JOIN_TOKEN
+JOIN_TOKEN=${KILD_JOIN_TOKEN:-}
+unset KILD_JOIN_TOKEN
 HELP=0
 PORT_FROM_USER=0
 [ -n "${KILD_PORT:-}" ] && PORT_FROM_USER=1
@@ -290,9 +309,14 @@ fail() {
 	print_error "$@"
 	exit 1
 }
+# usage_error WHAT WHY [COMMAND [FIX]]: a wrong option; exit 2.
 usage_error() {
 	ui_init
-	print_error args bad-usage "$1" "$2" "See every option and its environment variable:" "sh install.sh --help"
+	if [ -n "${3:-}" ]; then
+		print_error args bad-usage "$1" "$2" "${4:-Use this instead (every option: sh install.sh --help):}" "$3"
+	else
+		print_error args bad-usage "$1" "$2" "See every option and its environment variable:" "sh install.sh --help"
+	fi
 	exit 2
 }
 
@@ -357,8 +381,10 @@ banner() {
 	printf '\n %s %s%s%s\n\n' "$_b_chip" "$DIM" "$1" "$RST"
 }
 
+# can_prompt: `true`, not `:`: without a terminal the failed redirection of a
+# special builtin ends dash and sh on the spot, without a word (POSIX 2.8.1).
 can_prompt() {
-	[ "$YES" != 1 ] && ! truthy "${KILD_INSTALL_NO_TTY:-}" && { : </dev/tty; } 2>/dev/null
+	[ "$YES" != 1 ] && ! truthy "${KILD_INSTALL_NO_TTY:-}" && { true </dev/tty; } 2>/dev/null
 }
 
 # confirm LABEL QUESTION DEFAULT(y|n): asks on /dev/tty; without a terminal (or
@@ -496,12 +522,24 @@ version_of() { "$1" version 2>/dev/null | awk 'NR==1{print $2}' | sed 's/+.*//';
 human_mb() { if [ "$1" -ge 10240 ]; then printf '%s GB' $(($1 / 1024)); else printf '%s MB' "$1"; fi; }
 
 # The flags someone must repeat to address this same install (hints, panel).
+# For a node also those of its join, with a stand-in for the token.
 same_flags() {
 	_sf=''
-	[ "$NAME" != kild ] && _sf="$_sf --name $NAME"
-	[ -n "$PREFIX" ] && _sf="$_sf --prefix $PREFIX"
-	[ "$DATA_DIR" != "$PREFIX/var/lib/$NAME" ] && _sf="$_sf --data-dir $DATA_DIR"
+	[ "$NODE" = 1 ] && _sf=' --node'
+	if [ "$NODE" = 1 ] && [ "$UNINSTALL" = 0 ]; then
+		[ -n "$JOIN_SERVERS" ] && _sf="$_sf --server $JOIN_SERVERS"
+		[ -n "$JOIN_TOKEN" ] && _sf="$_sf --token <token>"
+		[ "$JOIN_REPLACE" = 1 ] && _sf="$_sf --replace"
+		[ "$JOIN_SEPARATE" = 1 ] && _sf="$_sf --separate"
+	fi
+	_sf=$_sf$(name_flags)
+	[ "$NODE" = 0 ] && [ "$DATA_DIR" != "$PREFIX/var/lib/$NAME" ] && _sf="$_sf --data-dir $DATA_DIR"
 	printf '%s' "$_sf"
+}
+name_flags() {
+	[ "$NAME" != kild ] && printf ' --name %s' "$NAME"
+	[ -n "$PREFIX" ] && printf ' --prefix %s' "$PREFIX"
+	return 0
 }
 
 # ------------------------------------------------------------------ args -----
@@ -559,6 +597,22 @@ Options (environment twin in brackets; flags win):
                       update-log (runit's log services)
   -h, --help          this help
 
+A node: a Linux machine that runs sandboxes for another Kild. It gets the agent
+and no server. Copy the whole command from that Kild: Settings, Nodes, Add a
+node (or: kild nodes add). Rerun it to finish or repair; a node that joined
+needs only --node to be repaired or upgraded:
+  --node              join another Kild; no server here        [KILD_NODE]
+  --server ADDRESS    where that Kild listens for nodes, host or host:port;
+                      repeat it, or separate with commas: tried in order
+                                                               [KILD_JOIN_SERVER]
+  --token TOKEN       the join token; it works once            [KILD_JOIN_TOKEN]
+  --replace           take the place of the node this machine was, or of the
+                      one the command was made for             [KILD_JOIN_REPLACE]
+  --separate          a node of its own, although this machine was copied from
+                      one that joined                          [KILD_JOIN_SEPARATE]
+  (not with --node, a node has no server: --port, --user, --data-dir,
+   --master-key-file, --no-agent, --with, --cli, --system, --install-dir)
+
 Only the kild CLI (Linux or macOS; Windows: install.ps1), to manage instances
 that run elsewhere. No root, no services:
   --cli               install the client-only kild for this user  [KILD_CLI]
@@ -573,11 +627,12 @@ EOF
 }
 
 parse_args() {
+	_a_srv='' # the --server flags so far: they win over KILD_JOIN_SERVER
 	while [ $# -gt 0 ]; do
 		_a_opt=$1 _a_val='' _a_has=0
 		case $_a_opt in --*=*) _a_val=${_a_opt#*=} _a_opt=${_a_opt%%=*} _a_has=1 ;; esac
 		case $_a_opt in
-		--version | --channel | --base-url | --binary | --sha256 | --prefix | --name | --user | --data-dir | --port | --print-unit | --master-key-file | --with | --install-dir | --init)
+		--version | --channel | --base-url | --binary | --sha256 | --prefix | --name | --user | --data-dir | --port | --print-unit | --master-key-file | --with | --install-dir | --init | --server | --token)
 			if [ "$_a_has" = 0 ]; then
 				[ $# -ge 2 ] || usage_error "$_a_opt needs a value" "It was the last word on the command line."
 				_a_val=$2
@@ -599,6 +654,8 @@ parse_args() {
 			--with) WITH=${WITH:+$WITH,}$_a_val ;;
 			--install-dir) INSTALL_DIR=$_a_val ;;
 			--init) INIT=$_a_val ;;
+			--server) JOIN_SERVERS=${_a_srv:+$_a_srv,}$_a_val _a_srv=${_a_srv:+$_a_srv,}$_a_val ;;
+			--token) JOIN_TOKEN=$_a_val ;;
 			esac
 			;;
 		--no-start) NO_START=1 ;;
@@ -615,7 +672,11 @@ parse_args() {
 		--purge) PURGE=1 ;;
 		--cli) CLI_MODE=1 ;;
 		--system) SYSTEM=1 ;;
+		--node) NODE=1 ;;
+		--replace) JOIN_REPLACE=1 ;;
+		--separate) JOIN_SEPARATE=1 ;;
 		-h | --help) HELP=1 ;;
+		kjn1_*) usage_error "A join token without --token" "The installer takes the token as the value of --token." "sh install.sh --node --server <address> --token <token>" ;;
 		*) usage_error "Unknown option: $_a_opt" "The installer does not know this flag." ;;
 		esac
 		shift
@@ -629,6 +690,7 @@ parse_args() {
 	case $SVC_USER in '' | -* | *[!a-z0-9_-]*) usage_error "Bad --user: $SVC_USER" "A user name may use lowercase letters, digits, _ and - and cannot start with -." ;; esac
 	case $VERSION in v[0-9]*) VERSION=${VERSION#v} ;; esac
 	case $SHA256 in '' | ????????????????????????????????????????????????????????????????) ;; *) usage_error "--sha256 must be 64 hex characters" "It is the sha256 of the file given with --binary." ;; esac
+	[ "$NODE" = 1 ] && node_args
 	[ "$PURGE" = 1 ] && [ "$UNINSTALL" = 0 ] && usage_error "--purge only works with --uninstall" "Purge deletes the data of an install you are removing." "sh install.sh --uninstall --purge"
 	[ "$CLI_MODE" = 0 ] && { [ "$SYSTEM" = 1 ] || [ -n "$INSTALL_DIR" ]; } && usage_error "--system and --install-dir only work with --cli" "They choose where the CLI-only install puts kild." "sh install.sh --cli --system"
 	[ "$CLI_MODE" = 1 ] && [ "$PURGE" = 1 ] && usage_error "--purge does not apply to --cli" "The CLI-only install keeps no data; your linked instances stay in ~/.config/kild." "sh install.sh --cli --uninstall"
@@ -637,6 +699,8 @@ parse_args() {
 	for _a_w in $(printf '%s' "$WITH" | tr ',' ' '); do
 		case $_a_w in tailscale) ;; *) usage_error "Unknown extra: $_a_w" "--with takes a comma-separated list of extras; the only one so far is tailscale." ;; esac
 	done
+	[ "$NODE" = 0 ] && [ "$UNINSTALL" = 0 ] && [ -n "$JOIN_SERVERS$JOIN_TOKEN" ] && usage_error "--server and --token only work with --node" "They say which Kild this machine joins; without --node this script installs a server of its own." "sh install.sh --node --server <address> --token <token>"
+	[ "$NODE" = 0 ] && [ "$JOIN_REPLACE$JOIN_SEPARATE" != 00 ] && usage_error "--replace and --separate only work with --node" "They say how this machine joins another Kild." "sh install.sh --node --server <address> --token <token> --replace"
 	case $PRINT_UNIT in '' | server | agent | docker-forward | update | update-path | server-run | agent-run | update-run | server-log | agent-log | update-log) ;; *) usage_error "Unknown unit: $PRINT_UNIT" "--print-unit takes server, agent, update, docker-forward, update-path, server-run, agent-run, update-run, server-log, agent-log or update-log." ;; esac
 	case $INIT in sysv) INIT=sysvinit ;; esac
 	case $INIT in auto | systemd | openrc | runit | sysvinit | none) ;; *) usage_error "Unknown init system: $INIT" "--init takes auto, systemd, openrc, runit, sysvinit or none." "sh install.sh --init auto" ;; esac
@@ -668,6 +732,45 @@ parse_args() {
 	# The install marker: kild reads it to run in instance mode (cmd/kild/cli_mode.go).
 	MARKER_DIR=$PREFIX/etc/kild/instances
 	MARKER=$MARKER_DIR/$NAME.json
+	MAIN=$NAME # the service whose health and log count
+	[ "$NODE" = 1 ] && node_paths
+	return 0
+}
+
+# node_args: what --node takes and what it does not. It runs before anything is
+# installed, so a command that was copied badly costs nothing.
+node_args() {
+	_na=''
+	[ "$PORT_FROM_USER" = 1 ] && _na="$_na, --port"
+	[ "$SVC_USER" != kild ] && _na="$_na, --user"
+	[ -n "$DATA_DIR" ] && _na="$_na, --data-dir"
+	[ -n "$MASTER_KEY_FILE" ] && _na="$_na, --master-key-file"
+	[ "$NO_AGENT" = 1 ] && _na="$_na, --no-agent"
+	[ -n "$WITH" ] && _na="$_na, --with"
+	[ "$CLI_MODE" = 1 ] && _na="$_na, --cli"
+	[ "$SYSTEM" = 1 ] && _na="$_na, --system"
+	[ -n "$INSTALL_DIR" ] && _na="$_na, --install-dir"
+	_na_cmd="sh install.sh --node --server <address> --token <token>"
+	[ -n "$_na" ] && usage_error "--node does not go with ${_na#, }" "A node runs Kild's agent and no server: no dashboard, port, database or service user. Each of these is set by its flag or by its KILD_* variable." "$_na_cmd" "Leave them out (and unset the variables):"
+	case $PRINT_UNIT in '' | agent | agent-run | agent-log | docker-forward) ;; *) usage_error "A node has no $PRINT_UNIT service" "It runs only the agent." "sh install.sh --node --print-unit agent" ;; esac
+	[ "$UNINSTALL" = 1 ] && return 0
+
+	case $JOIN_WAIT in '' | *[!0-9]*) usage_error "KILD_JOIN_WAIT must be a number of seconds: $JOIN_WAIT" "It is how long the installer waits for this node's connection to the server." ;; esac
+	JOIN_TOKEN=$(printf '%s' "$JOIN_TOKEN" | tr -d ' \t\r\n')
+	JOIN_SERVERS=$(printf '%s' "$JOIN_SERVERS" | tr ' \t\r\n' ',,,,' | tr -s ',' | sed 's/^,//; s/,$//')
+	case $JOIN_SERVERS in *[!][A-Za-z0-9.:,_/%-]*) usage_error "Bad --server: $JOIN_SERVERS" "An address is a host name or an IP address, with a port when it is not 7443, such as 203.0.113.7, kild.example.com:7443 or [2001:db8::7]:7443." "$_na_cmd" ;; esac
+	[ "$JOIN_REPLACE$JOIN_SEPARATE" = 11 ] && usage_error "--replace and --separate exclude each other" "--replace takes the place of a node that joined before; --separate joins as one more node." "$_na_cmd --replace" "Keep one of them:"
+	_na_new="Copy the whole command again on the server (Settings, Nodes, Add a node), or make a new one there:"
+	if [ -z "$JOIN_TOKEN" ]; then
+		[ "$JOIN_REPLACE$JOIN_SEPARATE" != 00 ] && usage_error "--replace and --separate need a join token" "They say how this machine joins, and only a token lets it join." "kild nodes add" "$_na_new"
+		return 0 # a node that joined needs none; check_role looks
+	fi
+	# The shape core/nodes/link.ParseToken wants: kjn1_<64 hex>_<26>_<64 hex>.
+	case $JOIN_TOKEN in kjn1_*) ;; *) usage_error "This is not a Kild join token" "A join token starts with kjn1_." "kild nodes add" "$_na_new" ;; esac
+	[ ${#JOIN_TOKEN} -lt 161 ] && usage_error "The join token was cut short" "It has ${#JOIN_TOKEN} characters instead of 161." "kild nodes add" "$_na_new"
+	[ ${#JOIN_TOKEN} -gt 161 ] && usage_error "The join token has extra characters" "It has ${#JOIN_TOKEN} characters instead of 161." "kild nodes add" "$_na_new"
+	printf '%s\n' "$JOIN_TOKEN" | grep -Eqx 'kjn1_[0-9a-f]{64}_[0-9a-z]{26}_[0-9a-f]{64}' || usage_error "The join token is damaged" "A character changed while it was copied." "kild nodes add" "$_na_new"
+	[ -n "$JOIN_SERVERS" ] || usage_error "The server's address is missing" "This machine has to know which Kild it joins." "$_na_cmd" "Copy the whole command from the server (Settings, Nodes, Add a node), or add --server:"
 }
 
 # ----------------------------------------------------------------- units -----
@@ -689,7 +792,7 @@ agent_env() {
 	elif [ "$ETC_DIR" != /etc/kild ]; then
 		printf '\nEnvironment=KILD_AGENT_TOKEN_FILE=%s/agent.token' "$ETC_DIR"
 	fi
-	[ "$1" = agent ] && [ "$SVC_USER" != kild ] && printf '\nEnvironment=KILD_AGENT_SOCKET_GROUP=%s' "$SVC_USER"
+	[ "$1" = agent ] && [ "$NODE" = 0 ] && [ "$SVC_USER" != kild ] && printf '\nEnvironment=KILD_AGENT_SOCKET_GROUP=%s' "$SVC_USER"
 	# Root-owned, outside the service user's data dir (D51); the server's doctor checks it.
 	[ "$AGENT_DIR" != /var/lib/kild-agent ] && printf '\nEnvironment=KILD_AGENT_STATE_DIR=%s' "$AGENT_DIR"
 	# OpenRC up to 0.44 keeps a service in the cgroup /<service>, so the server's
@@ -819,7 +922,7 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-ExecStart=$BIN agent --config $ETC_DIR/agent.yaml$(agent_env agent)
+ExecStart=$BIN agent --config $ETC_DIR/agent.yaml$(agent_env agent)$(node_env)
 Restart=always
 RestartSec=2s
 Delegate=yes
@@ -840,6 +943,16 @@ EOF
 # trusts only the units for it, so it lives here, not in instance.yaml.
 update_env() {
 	[ "$BASE_URL" != "$GITHUB_BASE_URL" ] && printf '\nEnvironment=KILD_UPDATE_BASE_URL=%s' "$BASE_URL"
+	return 0
+}
+
+# node_env: what a node's agent service holds on top of agent_env. There is no
+# server unit there to name the release source, and the update its server asks
+# for needs the name of this install (core/agent, unitName).
+node_env() {
+	[ "$NODE" = 1 ] || return 0
+	update_env
+	[ "$NAME" != kild ] && printf '\nEnvironment=KILD_NAME=%s' "$NAME"
 	return 0
 }
 
@@ -1015,6 +1128,7 @@ EOF
 EOF
 		{
 			agent_env agent
+			node_env
 			printf '\n'
 		} | env_exports
 		launcher_env "$AGENT"
@@ -1279,6 +1393,8 @@ state_write() {
 	printf 'step=%s\nversion=%s\nprevious_version=%s\nbinary_sha256=%s\nuser=%s\nuser_created=%s\nsubuid_range=%s\nsubgid_range=%s\nport=%s\nupdated=%s\n' \
 		"$1" "${NEW_VER:-}" "${OLD_VER:-}" "${NEW_SHA:-${OLD_SHA:-}}" "$SVC_USER" "${USER_CREATED:-0}" "${SUBUID_RANGE:-}" "${SUBGID_RANGE:-}" "$PORT" \
 		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$STAGE/state"
+	# The id of the join token that made this machine a node, never its secret.
+	[ -n "${JOINED_WITH:-}" ] && printf 'joined_with=%s\n' "$JOINED_WITH" >>"$STAGE/state"
 	# shortcut: rm+cp in a dir the service user owns has a tiny symlink race; fine
 	# while the installer runs as root only on install/upgrade, revisit for a daemon.
 	$SUDO rm -f "$STATE" && $SUDO cp "$STAGE/state" "$STATE" && $SUDO chmod 0644 "$STATE"
@@ -1336,17 +1452,17 @@ net_fail() {
 	_n_host=$(printf '%s' "$3" | sed 's#^[a-z]*://##; s#/.*##')
 	case $3 in file://*)
 		fail "$1" release-file-missing "$2" "There is no file at ${3#file://}. A file:// base must use the release layout <base>/v<version>/kild_<version>_linux_<arch>.tar.gz plus SHA256SUMS." \
-			"Point --base-url at the directory holding v<version>/, or install one binary directly:" "sh install.sh --binary /path/to/kild"
+			"Point --base-url at the directory holding v<version>/, or install one binary directly:" "sh install.sh --binary /path/to/kild$(same_flags)"
 		;;
 	esac
 	case "$DL:$4:$_n_code" in
 	*:22:404 | wget:8:*)
 		fail "$1" release-not-found "$2" "$3 answered 404 Not Found. Either the version '$VERSION' was never released for linux/$ARCH or the base URL is wrong." \
-			"Pick a version listed at https://github.com/$REPO/releases and pass it:" "sh install.sh --version <version>"
+			"Pick a version listed at https://github.com/$REPO/releases and pass it:" "sh install.sh --version <version>$(same_flags)"
 		;;
 	*:22:403 | *:22:429)
 		fail "$1" download-refused "$2" "$_n_host refused the request (HTTP $_n_code)$(proxy_note). A proxy or firewall may block it, or a rate limit applies." \
-			"Retry in a few minutes, check the proxy, or download the release elsewhere and install it offline:" "sh install.sh --binary ./kild_<version>_linux_$ARCH.tar.gz"
+			"Retry in a few minutes, check the proxy, or download the release elsewhere and install it offline:" "sh install.sh --binary ./kild_<version>_linux_$ARCH.tar.gz$(same_flags)"
 		;;
 	curl:6:* | wget:4:*)
 		_n_why="The name $_n_host could not be resolved$(proxy_note): no DNS, no internet, or a typo in --base-url."
@@ -1360,7 +1476,7 @@ net_fail() {
 	esac
 	fail "$1" network-unreachable "$2" "$_n_why" \
 		"Behind a proxy, export it and rerun (curl and wget read it); with a firewall, allow $_n_host:443; offline, copy the release over and use --binary:" \
-		"export HTTPS_PROXY=http://proxy.example:3128" "sh install.sh --binary ./kild_<version>_linux_$ARCH.tar.gz"
+		"export HTTPS_PROXY=http://proxy.example:3128" "sh install.sh --binary ./kild_<version>_linux_$ARCH.tar.gz$(same_flags)"
 }
 
 # ------------------------------------------------------------- preflight -----
@@ -1369,21 +1485,23 @@ detect_os_arch() {
 	OS=${KILD_INSTALL_UNAME_S:-$(uname -s)}
 	_m=${KILD_INSTALL_UNAME_M:-$(uname -m)}
 	GOOS=linux
+	_oa_who="Kild's server" _oa_sh=sh
+	[ "$NODE" = 1 ] && _oa_who="A Kild node" _oa_sh="sh -s --$(same_flags)"
 	case $OS in
 	Linux) ;;
-	Darwin) if [ "$CLI_MODE" = 1 ]; then GOOS=darwin; else fail host os-unsupported "Kild's server needs Linux; this is macOS" "It manages Linux containers, cgroups and nftables, which macOS does not have." \
+	Darwin) if [ "$CLI_MODE" = 1 ]; then GOOS=darwin; else fail host os-unsupported "$_oa_who needs Linux; this is macOS" "It manages Linux containers, cgroups and nftables, which macOS does not have." \
 		"Install only the CLI here (it manages instances that run elsewhere), or run the server in a Linux VM (Lima: limactl start template://ubuntu):" \
-		"curl -fsSL $SCRIPT_URL | sh -s -- --cli" "limactl shell default -- sh -c \"curl -fsSL $SCRIPT_URL | sh\""; fi ;;
+		"curl -fsSL $SCRIPT_URL | sh -s -- --cli" "limactl shell default -- sh -c \"curl -fsSL $SCRIPT_URL | $_oa_sh\""; fi ;;
 	MINGW* | MSYS* | CYGWIN* | Windows*)
 		[ "$CLI_MODE" = 1 ] && fail host os-unsupported "This script installs the CLI on Linux and macOS; this is Windows" \
 			"Windows has its own installer, which puts kild.exe in your user folder and on your PATH (no administrator)." \
 			"Run this in PowerShell:" "irm ${SCRIPT_URL%.sh}.ps1 | iex"
-		fail host os-unsupported "Kild's server needs Linux; this is Windows" "It manages Linux containers, cgroups and nftables. Windows runs it inside WSL2." \
+		fail host os-unsupported "$_oa_who needs Linux; this is Windows" "It manages Linux containers, cgroups and nftables. Windows runs it inside WSL2." \
 		"Install Ubuntu in WSL2 (PowerShell), enable systemd in it, then run the installer there:" "wsl --install -d Ubuntu" ;;
-	*BSD | DragonFly | SunOS) fail host os-unsupported "Kild's server needs Linux; this is $OS" "It relies on Linux cgroups v2, namespaces and nftables." \
-		"Use a Linux VM (bhyve, or any cloud VM with Ubuntu/Debian) and run the installer there:" "curl -fsSL $SCRIPT_URL | sh" ;;
-	*) fail host os-unsupported "Kild's server needs Linux; uname says '$OS'" "It relies on Linux cgroups v2, namespaces and nftables." \
-		"Run the installer on a 64-bit Linux host (Ubuntu, Debian, Fedora, ...):" "curl -fsSL $SCRIPT_URL | sh" ;;
+	*BSD | DragonFly | SunOS) fail host os-unsupported "$_oa_who needs Linux; this is $OS" "It relies on Linux cgroups v2, namespaces and nftables." \
+		"Use a Linux VM (bhyve, or any cloud VM with Ubuntu/Debian) and run the installer there:" "curl -fsSL $SCRIPT_URL | $_oa_sh" ;;
+	*) fail host os-unsupported "$_oa_who needs Linux; uname says '$OS'" "It relies on Linux cgroups v2, namespaces and nftables." \
+		"Run the installer on a 64-bit Linux host (Ubuntu, Debian, Fedora, ...):" "curl -fsSL $SCRIPT_URL | $_oa_sh" ;;
 	esac
 	case $_m in
 	x86_64 | amd64) ARCH=amd64 ;;
@@ -1474,7 +1592,10 @@ is_container() {
 	[ -f /.dockerenv ] || [ -f /run/.containerenv ] && return 0
 	have systemd-detect-virt && systemd-detect-virt -cq 2>/dev/null
 }
-has_systemd() { ! truthy "${KILD_INSTALL_NO_SYSTEMD:-}" && [ -d /run/systemd/system ] && have systemctl; }
+has_systemd() {
+	case ${KILD_INSTALL_NO_SYSTEMD:-} in 0) return 0 ;; esac
+	! truthy "${KILD_INSTALL_NO_SYSTEMD:-}" && [ -d /run/systemd/system ] && have systemctl
+}
 
 # ------------------------------------------------------- init systems --------
 # detect_init: the init system that runs this host. The same rules, in the
@@ -1730,7 +1851,7 @@ check_host() {
 		elif is_container; then
 			fail host systemd-missing "No init system is running (this looks like a container)" \
 				"Kild installs services for systemd, OpenRC, runit or SysVinit; containers usually run none of them." \
-				"Install only the binary and data dir, then run the server in the foreground:" "sh install.sh --init none$(same_flags)"
+				"Install only the binary and its data directory, then run Kild in the foreground:" "sh install.sh --init none$(same_flags)"
 		else
 			fail host systemd-missing "No init system that Kild can install services for was found" \
 				"Kild knows systemd, OpenRC, runit and SysVinit. Here /run/systemd/system and /run/openrc/softlevel are missing and PID 1 is '$(cat /proc/1/comm 2>/dev/null)', so another init (s6, dinit) is in charge." \
@@ -1787,7 +1908,7 @@ need_root() {
 			ok root "Using sudo for changes (installs under /usr/local, /etc and $DATA_DIR)"
 			return
 		fi
-		if { : </dev/tty; } 2>/dev/null && ! truthy "${KILD_INSTALL_NO_TTY:-}"; then
+		if { true </dev/tty; } 2>/dev/null && ! truthy "${KILD_INSTALL_NO_TTY:-}"; then
 			info root "Root is needed to install the services; sudo will ask for your password"
 			if sudo -v; then
 				SUDO=sudo
@@ -1798,7 +1919,7 @@ need_root() {
 				"Rerun as root, or ask an admin to add you to the sudo group:" "su -c 'sh install.sh$(same_flags)'" "$_r_again"
 		fi
 		fail root sudo-needs-terminal "Not running as root, and sudo needs a password but there is no terminal to ask on" \
-			"The installer must create a user, write service files and start services. sudo -n failed and stdin/tty are not interactive." \
+			"The installer writes service files and starts services. sudo -n failed and stdin/tty are not interactive." \
 			"Run it as root (or with a passwordless sudo rule) from an interactive shell:" "$_r_again"
 	fi
 	if have doas && doas -n true 2>/dev/null; then
@@ -1807,8 +1928,8 @@ need_root() {
 		return
 	fi
 	fail root not-root "Not running as root and sudo is not installed" \
-		"The installer must create a user, write service files and start services, which needs root." \
-		"Rerun as root (su asks for the root password):" "su -c 'sh install.sh$(same_flags)'" "curl -fsSL $SCRIPT_URL | su -c sh"
+		"The installer writes service files and starts services, which needs root." \
+		"Rerun as root (su asks for the root password):" "su -c 'sh install.sh$(same_flags)'" "curl -fsSL $SCRIPT_URL | su -c 'sh -s --$(same_flags)'"
 }
 
 check_deps() {
@@ -1824,7 +1945,7 @@ check_deps() {
 		have gzip || _missing="$_missing gzip"
 	fi
 	for _c in awk sed grep mktemp df; do have "$_c" || _missing="$_missing $_c"; done
-	if [ "$NO_SYSTEMD" = 0 ] && [ "$UNINSTALL" = 0 ] && [ "$CLI_MODE" = 0 ] && ! id "$SVC_USER" >/dev/null 2>&1; then
+	if [ "$NO_SYSTEMD" = 0 ] && [ "$UNINSTALL" = 0 ] && [ "$CLI_MODE" = 0 ] && [ "$NODE" = 0 ] && ! id "$SVC_USER" >/dev/null 2>&1; then
 		have useradd || _missing="$_missing useradd"
 	fi
 	# What the services of the other init systems run with (D194).
@@ -1838,8 +1959,11 @@ check_deps() {
 	fi
 	if [ -n "$_init_need" ]; then
 		for _c in $_init_need; do have "$_c" || _missing="$_missing $_c"; done
-		find_setpriv || _missing="$_missing setpriv"
-		_dep_init=" The $(init_label) services also need $(printf '%s' "$_init_need" | sed 's/ /, /g'), and setpriv from util-linux to run the server without root (BusyBox's setpriv cannot switch user)."
+		_dep_init=" The $(init_label) services also need $(printf '%s' "$_init_need" | sed 's/ /, /g')."
+		if [ "$NODE" = 0 ]; then # the agent stays root
+			find_setpriv || _missing="$_missing setpriv"
+			_dep_init=" The $(init_label) services also need $(printf '%s' "$_init_need" | sed 's/ /, /g'), and setpriv from util-linux to run the server without root (BusyBox's setpriv cannot switch user)."
+		fi
 	fi
 	_missing=${_missing# }
 	if [ -n "$_missing" ]; then
@@ -1865,12 +1989,13 @@ check_deps() {
 	for _c in ip nft; do have "$_c" || _netmiss="$_netmiss $_c"; done
 	if [ -n "$_netmiss" ]; then
 		warn deps "Missing${_netmiss}: Kild installs, but the network bridge component (container networking) will not start"
-		detail "Install them (now or later, then restart $NAME):"
+		detail "Install them (now or later, then restart $MAIN):"
 		# shellcheck disable=SC2086 # word list
 		cmdl "$(pkg_cmd $_netmiss)"
 		# shellcheck disable=SC2086 # word list
 		pkg_fix deps $_netmiss
 	fi
+	[ "$NODE" = 1 ] && return 0 # builds run on the server
 	# Rootless BuildKit (builds) needs these; again only a warning.
 	_bmiss=''
 	for _c in newuidmap newgidmap; do have "$_c" || _bmiss="$_bmiss $_c"; done
@@ -1901,6 +2026,12 @@ check_deps() {
 
 check_resources() {
 	CUR=disk
+	_cr_what="The binary, database, build cache and images live under $DATA_DIR." _cr_disk=", pick a bigger disk with --data-dir, or lower the floor:"
+	_cr_need="The server, the agent and one build" _cr_for="builds and images"
+	if [ "$NODE" = 1 ]; then
+		_cr_what="Images live in containerd's directory, usually /var/lib/containerd, and sandbox files and snapshots under $DATA_DIR." _cr_disk=", or lower the floor:"
+		_cr_need="The agent, containerd and one sandbox" _cr_for="images and sandboxes"
+	fi
 	_dir=$DATA_DIR
 	while [ ! -d "$_dir" ]; do _dir=$(dirname "$_dir"); done
 	_free=$(disk_free "$_dir")
@@ -1916,20 +2047,20 @@ check_resources() {
 			pacman) set -- "$@" "sudo pacman -Sc --noconfirm" ;;
 			esac
 			print_error disk low-disk "Only $(human_mb "$_free") free on $_dir; Kild needs at least $(human_mb "$MIN_DISK_MB")" \
-				"The binary, database, build cache and images live under $DATA_DIR." \
-				"Free space (see what is big: du -xh $_dir | sort -h | tail), pick a bigger disk with --data-dir, or lower the floor:" \
-				"$@" "KILD_INSTALL_MIN_DISK_MB=512 sh install.sh"
+				"$_cr_what" \
+				"Free space (see what is big: du -xh $_dir | sort -h | tail)$_cr_disk" \
+				"$@" "KILD_INSTALL_MIN_DISK_MB=512 sh install.sh$(same_flags)"
 			# ask, not safe: it deletes old logs and cached packages.
 			fixit disk ask "$@" || exit 1
 			_free=$(disk_free "$_dir")
 			[ "${_free:-0}" -ge "$MIN_DISK_MB" ] ||
 				fail disk low-disk "Still only $(human_mb "${_free:-0}") free on $_dir after the cleanup; Kild needs $(human_mb "$MIN_DISK_MB")" \
-					"The binary, database, build cache and images live under $DATA_DIR." \
-					"Free more space (see what is big: du -xh $_dir | sort -h | tail), pick a bigger disk with --data-dir, or lower the floor:" \
-					"KILD_INSTALL_MIN_DISK_MB=512 sh install.sh"
+					"$_cr_what" \
+					"Free more space (see what is big: du -xh $_dir | sort -h | tail)$_cr_disk" \
+					"KILD_INSTALL_MIN_DISK_MB=512 sh install.sh$(same_flags)"
 		fi
 		if [ "$_free" -lt "$REC_DISK_MB" ]; then
-			warn disk "$(human_mb "$_free") free on $_dir; $(human_mb "$REC_DISK_MB")+ is recommended for builds and images"
+			warn disk "$(human_mb "$_free") free on $_dir; $(human_mb "$REC_DISK_MB")+ is recommended for $_cr_for"
 		else
 			ok disk "$(human_mb "$_free") free on $_dir"
 		fi
@@ -1941,12 +2072,12 @@ check_resources() {
 		_swapfix="sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile && echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab"
 		if [ "$_mem" -lt "$MIN_MEM_MB" ]; then
 			fail mem low-memory "Only $(human_mb "$_mem") of RAM; Kild needs at least $(human_mb "$MIN_MEM_MB")" \
-				"The server, the agent and one build need that much to run without being killed by the kernel." \
-				"Use a bigger machine, or add swap (it helps builds, not speed) and lower the floor:" "$_swapfix" "KILD_INSTALL_MIN_MEM_MB=256 sh install.sh"
+				"$_cr_need need that much to run without being killed by the kernel." \
+				"Use a bigger machine, or add swap (it helps builds, not speed) and lower the floor:" "$_swapfix" "KILD_INSTALL_MIN_MEM_MB=256 sh install.sh$(same_flags)"
 		elif [ "$_mem" -lt "$REC_MEM_MB" ]; then
 			warn mem "$(human_mb "$_mem") RAM, ${_swap:-0} MB swap; $(human_mb "$REC_MEM_MB")+ is recommended"
 			if [ "${_swap:-0}" = 0 ]; then
-				detail "No swap: builds may be killed when memory runs out. Add 2 GB of swap:"
+				detail "No swap: programs are killed when memory runs out. Add 2 GB of swap:"
 				cmdl "$_swapfix"
 				# Not offered where it cannot work or could clobber a file: WSL and
 				# containers get swap from outside, and an existing /swapfile is someone's.
@@ -2074,7 +2205,7 @@ resolve_version() {
 			403 | 429)
 				fail fetch github-rate-limited "GitHub refused to say which version is latest (rate limit)" \
 					"Anonymous GitHub API calls are limited to 60 per hour per IP address, and this address used them up (shared NAT, CI)." \
-					"Name the version (see https://github.com/$REPO/releases), or use a token:" "sh install.sh --version <version>" "GITHUB_TOKEN=<token> sh install.sh"
+					"Name the version (see https://github.com/$REPO/releases), or use a token:" "sh install.sh --version <version>$(same_flags)" "GITHUB_TOKEN=<token> sh install.sh$(same_flags)"
 				;;
 			esac
 			net_fail fetch "Cannot find the latest kild release" "$_rv_url" "$_rv_rc"
@@ -2089,7 +2220,7 @@ resolve_version() {
 	VERSION=${VERSION#v}
 	if [ -z "$VERSION" ]; then
 		fail fetch no-release "No $CHANNEL release of kild was found" "The release list had no tag for the $CHANNEL channel." \
-			"Pick a version from https://github.com/$REPO/releases:" "sh install.sh --version <version>"
+			"Pick a version from https://github.com/$REPO/releases:" "sh install.sh --version <version>$(same_flags)"
 	fi
 }
 
@@ -2099,7 +2230,7 @@ verify_sums() {
 	if [ -z "$_vs_want" ]; then
 		fail verify checksum-missing "$(basename "$3") has no line for $2" \
 			"The checksum list does not belong to this file (wrong version or a renamed file)." \
-			"Use the SHA256SUMS published with the same release, or pass the hash:" "sh install.sh --binary $BINARY --sha256 <sha256>"
+			"Use the SHA256SUMS published with the same release, or pass the hash:" "sh install.sh --binary $BINARY --sha256 <sha256>$(same_flags)"
 	fi
 	verify_hash "$1" "$_vs_want" "$2"
 }
@@ -2131,7 +2262,7 @@ verify_sig() {
 	if [ $# = 0 ]; then
 		if [ "$REQUIRE_SIG" = 1 ]; then
 			fail sign signature-missing "No signature published next to SHA256SUMS" "--require-signature needs SHA256SUMS.sigstore.json (or .sig + .pem) from the release." \
-				"Use an official release, or drop the requirement:" "sh install.sh --version <signed version>"
+				"Use an official release, or drop the requirement:" "sh install.sh --version <signed version>$(same_flags)"
 		fi
 		warn sign "Not signed: no SHA256SUMS.sigstore.json next to the checksums (checksum still verified)"
 		return 0
@@ -2235,7 +2366,7 @@ check_runs() {
 		*) _cr_why="'kild version' exited with $_cr_rc: $(printf '%s' "$_cr_out" | head -n 2 | tr '\n' ' ')" ;;
 		esac
 		fail binary binary-broken "The new kild binary does not run" "$_cr_why" \
-			"Use the build for linux/$ARCH (kild_<version>_linux_$ARCH.tar.gz). With noexec /tmp, set TMPDIR to a dir that allows exec:" "TMPDIR=/var/tmp sh install.sh"
+			"Use the build for linux/$ARCH (kild_<version>_linux_$ARCH.tar.gz). With noexec /tmp, set TMPDIR to a dir that allows exec:" "TMPDIR=/var/tmp sh install.sh$(same_flags)"
 	fi
 }
 
@@ -2243,16 +2374,22 @@ check_runs() {
 http_get() {
 	if [ "$DL" = curl ]; then curl -fsS --max-time 2 -o "$2" "$1" 2>/dev/null; else wget -q -T 2 -t 1 -O "$2" "$1" 2>/dev/null; fi
 }
+# healthy: the server answers its health check; on a node its agent answers.
+healthy() {
+	if [ "$NODE" = 1 ]; then
+		agent_status
+		return
+	fi
+	http_get "http://127.0.0.1:$PORT/v1/health" "$STAGE/health.json" && grep -q '"status": *"ok"' "$STAGE/health.json"
+}
 # wait_health: 0 healthy, 1 timeout, 2 the unit failed/keeps restarting.
 wait_health() {
 	_wh_end=$(($(date +%s) + HEALTH_TIMEOUT))
 	while :; do
-		if http_get "http://127.0.0.1:$PORT/v1/health" "$STAGE/health.json" && grep -q '"status": *"ok"' "$STAGE/health.json"; then
-			return 0
-		fi
+		healthy && return 0
 		if [ "$INIT" = systemd ]; then
-			[ "$(systemctl is-active "$NAME" 2>/dev/null)" = failed ] && return 2
-			_wh_n=$(systemctl show -p NRestarts --value "$NAME" 2>/dev/null)
+			[ "$(systemctl is-active "$MAIN" 2>/dev/null)" = failed ] && return 2
+			_wh_n=$(systemctl show -p NRestarts --value "$MAIN" 2>/dev/null)
 			[ "${_wh_n:-0}" -ge 2 ] 2>/dev/null && return 2
 		fi
 		[ "$(date +%s)" -ge "$_wh_end" ] && return 1
@@ -2262,11 +2399,11 @@ wait_health() {
 health_version() { sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$STAGE/health.json" | sed 's/+.*//'; }
 
 show_journal() {
-	detail "Last log lines of $NAME:"
+	detail "Last log lines of $MAIN:"
 	if [ "$INIT" = systemd ]; then
-		$SUDO journalctl -u "$NAME" -n 12 --no-pager -o cat 2>/dev/null
+		$SUDO journalctl -u "$MAIN" -n 12 --no-pager -o cat 2>/dev/null
 	else
-		$SUDO tail -n 12 "$(svc_log "$NAME")" 2>/dev/null
+		$SUDO tail -n 12 "$(svc_log "$MAIN")" 2>/dev/null
 	fi | while IFS= read -r _sj; do
 		printf '           %s%s%s\n' "$DIM" "$(printf '%s' "$_sj" | cut -c1-$((W - 12)))" "$RST"
 	done
@@ -2635,7 +2772,9 @@ units_other() {
 }
 
 # ----------------------------------------------------------------- install ---
-install_flow() {
+# get_binary: what is installed here, and the wanted kild, downloaded and
+# checked, in $NEW_FILE. Sets _skip_fetch, _changed_bin and _upgrade.
+get_binary() {
 	OLD_VER='' OLD_SHA='' NEW_VER='' NEW_SHA='' NEW_FILE='' USER_CREATED=0
 	SUBUID_RANGE=$(state_get subuid_range)
 	SUBGID_RANGE=$(state_get subgid_range)
@@ -2695,7 +2834,38 @@ install_flow() {
 	[ "$DRY" = 1 ] && [ "$_skip_fetch" = 0 ] && _changed_bin=1
 	_upgrade=0
 	[ "$_changed_bin" = 1 ] && [ -n "$OLD_VER" ] && _upgrade=1
+	return 0
+}
 
+# swap_binary: the binary step. The one before stays as kild.previous.
+swap_binary() {
+	step binary
+	if [ "$_changed_bin" = 1 ]; then
+		if [ "$DRY" = 1 ]; then
+			run install -m 0755 "kild-$NEW_VER" "$BIN"
+		else
+			if ! { run cp "$NEW_FILE" "$BIN_DIR/.kild.new" && run chmod 0755 "$BIN_DIR/.kild.new" && run chown 0:0 "$BIN_DIR/.kild.new"; }; then
+				fail binary install-failed "Could not write the new binary to $BIN_DIR" "Copying it failed: a read-only filesystem or a full disk." \
+					"Check free space and that the directory is writable, then rerun:" "df -h $BIN_DIR && sudo touch $BIN_DIR/.kild-test && sudo rm $BIN_DIR/.kild-test"
+			fi
+			check_runs "$BIN_DIR/.kild.new"
+			if [ -n "$OLD_VER" ]; then
+				run cp -p "$BIN" "$BIN_DIR/.kild.previous.new" && run mv -f "$BIN_DIR/.kild.previous.new" "$BIN_DIR/kild.previous"
+			fi
+			run mv -f "$BIN_DIR/.kild.new" "$BIN"
+		fi
+		if [ -n "$OLD_VER" ]; then
+			ok binary "$BIN is kild $NEW_VER (previous kept as kild.previous)"
+		else
+			ok binary "$BIN is kild $NEW_VER"
+		fi
+	else
+		ok binary "$BIN is kild $NEW_VER (unchanged)"
+	fi
+}
+
+install_flow() {
+	get_binary
 	# Plan, and one confirmation when someone is at the terminal.
 	rail
 	CUR=plan
@@ -2789,29 +2959,7 @@ install_flow() {
 	fi
 
 	# binary -----------------------------------------------------------------
-	step binary
-	if [ "$_changed_bin" = 1 ]; then
-		if [ "$DRY" = 1 ]; then
-			run install -m 0755 "kild-$NEW_VER" "$BIN"
-		else
-			if ! { run cp "$NEW_FILE" "$BIN_DIR/.kild.new" && run chmod 0755 "$BIN_DIR/.kild.new" && run chown 0:0 "$BIN_DIR/.kild.new"; }; then
-				fail binary install-failed "Could not write the new binary to $BIN_DIR" "Copying it failed: a read-only filesystem or a full disk." \
-					"Check free space and that the directory is writable, then rerun:" "df -h $BIN_DIR && sudo touch $BIN_DIR/.kild-test && sudo rm $BIN_DIR/.kild-test"
-			fi
-			check_runs "$BIN_DIR/.kild.new"
-			if [ -n "$OLD_VER" ]; then
-				run cp -p "$BIN" "$BIN_DIR/.kild.previous.new" && run mv -f "$BIN_DIR/.kild.previous.new" "$BIN_DIR/kild.previous"
-			fi
-			run mv -f "$BIN_DIR/.kild.new" "$BIN"
-		fi
-		if [ -n "$OLD_VER" ]; then
-			ok binary "$BIN is kild $NEW_VER (previous kept as kild.previous)"
-		else
-			ok binary "$BIN is kild $NEW_VER"
-		fi
-	else
-		ok binary "$BIN is kild $NEW_VER (unchanged)"
-	fi
+	swap_binary
 
 	if with_has tailscale; then
 		_ts_user=$SVC_USER
@@ -2966,11 +3114,12 @@ write_marker() {
 	_wm_agent=false
 	[ "${_agent:-0}" = 1 ] && _wm_agent=true
 	_wm_more=''
+	[ "$NODE" = 1 ] && _wm_more=',"node":true' # an agent and no server
 	case $INIT in
 	openrc | runit | sysvinit)
 		_wm_dir=$UNIT_DIR
 		[ "$INIT" = runit ] && _wm_dir=$SV_ACTIVE
-		_wm_more=$(printf ',"svcDir":"%s","envFiles":["%s","%s"]' "$(json_str "$_wm_dir")" "$(json_str "$LIB_DIR/$NAME.run")" "$(json_str "$ETC_DIR/$NAME.env")")
+		_wm_more=$_wm_more$(printf ',"svcDir":"%s","envFiles":["%s","%s"]' "$(json_str "$_wm_dir")" "$(json_str "$LIB_DIR/$MAIN.run")" "$(json_str "$ETC_DIR/$MAIN.env")")
 		;;
 	esac
 	printf '{"name":"%s","bin":"%s","dataDir":"%s","port":%s,"version":"%s","init":"%s","user":"%s","agent":%s%s}\n' \
@@ -3022,9 +3171,381 @@ finish_panel() {
 	printf '\n'
 }
 
+# ------------------------------------------------------------------- node ----
+# --node (D350): this machine runs sandboxes for another Kild. It gets the agent
+# and nothing else: no server, database, port, service user or setup link. The
+# agent starts first and joins after that, so the last lines can say that it is
+# connected, and a token is never spent on a machine that cannot run it. What
+# counts afterwards is the certificate the join brought: a rerun repairs or
+# upgrades, with the spent token or without one.
+
+# node_paths: the agent's state directory, for root only, holds this machine's
+# certificate, and the installer's own notes too.
+node_paths() {
+	NODE=1 MAIN=$AGENT SVC_USER=root PORT=0
+	DATA_DIR=$AGENT_DIR
+	STATE=$DATA_DIR/.install-state
+	IDENTITY=$AGENT_DIR/node/identity.json # core/nodes/link.IdentityPath
+}
+node_here() { $SUDO grep -q '"node":true' "$MARKER" 2>/dev/null; }
+server_here() {
+	node_here && return 1
+	$SUDO test -f "$MARKER" || $SUDO test -e "$(svc_file "$NAME")"
+}
+# node_name: the node this machine is, empty when it is none or its file is damaged.
+node_name() { NODE_NAME=$($SUDO sed -n 's/^ *"name": *"\([^"]*\)".*/\1/p' "$IDENTITY" 2>/dev/null | head -n 1); }
+
+# as_agent CMD...: run CMD as root with the settings of this install's agent service.
+# shortcut: a drop-in or an env file that moves agent.state.dir or the socket is
+# not read; read them here if someone needs that on a node.
+as_agent() {
+	# shellcheck disable=SC2046 # KEY=value words
+	$SUDO env $(agent_env agent | sed -n 's/^Environment=//p') KILD_INSTANCE_MARKER_DIR="$MARKER_DIR" "$@"
+}
+agent_status() { as_agent "$BIN" agent status --config "$ETC_DIR/agent.yaml" >"$STAGE/status" 2>&1; }
+
+# check_role: one machine is a server or a node, never both under one name. It
+# also tells a first join from a rerun: NODE_JOIN, NODE_NAME, JOINED_WITH.
+check_role() {
+	CUR=node
+	if [ "$NODE" = 0 ]; then
+		node_here || return 0
+		fail node is-node "This machine is a node of another Kild" "Its agent runs here ($MARKER), and a server beside it would share its containers and ports." \
+			"Repair or upgrade the node with the first command. To make it a server instead, stop being a node with the second one, then rerun this installer:" \
+			"curl -fsSL $SCRIPT_URL | sh -s -- --node$(name_flags)" "sudo kild agent leave && curl -fsSL $SCRIPT_URL | sh -s -- --uninstall --node --yes$(name_flags)"
+	fi
+	if server_here; then
+		fail node is-server "A Kild server is already installed on this machine" "A server's own machine runs sandboxes without joining: it is always in its list of nodes. A second agent beside it would share its containers and ports." \
+			"Run this command on the machine that should become a node. To turn this one into a node of another Kild, remove its server first (the data stays):" "sh install.sh --uninstall$(name_flags)"
+	fi
+	node_name
+	JOINED_WITH=$(state_get joined_with)
+	_token_id=${JOIN_TOKEN#kjn1_*_} # kjn1_<hash>_<id>_<secret>: the id is no secret
+	_token_id=${_token_id%_*}
+	NODE_JOIN=1
+	if [ -n "$NODE_NAME" ]; then
+		NODE_JOIN=0
+		# --replace joins again, but not twice with one token: that is a rerun.
+		[ "$JOIN_REPLACE" = 1 ] && [ "$_token_id" != "$JOINED_WITH" ] && NODE_JOIN=1
+		return 0
+	fi
+	[ -n "$JOIN_TOKEN" ] && return 0
+	if [ "$DRY" = 1 ]; then
+		warn node "No --token: a real run needs one, unless this machine is a node already$([ "$(id -u)" = 0 ] || printf ' (only root can see that)')"
+		return 0
+	fi
+	_cn_why="It proves to the server that this machine may join, and this machine is no node yet."
+	$SUDO test -e "$IDENTITY" && _cn_why="This machine was a node, but its certificate file $IDENTITY is damaged, so it has to join again (with --replace)."
+	usage_error "The join token is missing" "$_cn_why" "kild nodes add" "On the server open Settings, Nodes, Add a node and copy the whole command, or make it there with:"
+}
+
+# containerd_cmd, runsc_cmd: the commands of plugins/hostreq, word for word
+# (scripts/units_test.go compares them).
+containerd_cmd() {
+	_cc_on='sudo systemctl enable --now containerd'
+	[ "$INIT" = systemd ] || _cc_on=$(svc_hint start containerd)
+	case "$PKG: $D_ID $D_LIKE " in
+	dnf:*" rhel "* | dnf:*" centos "* | dnf:*" rocky "* | dnf:*" almalinux "*)
+		printf '%s' "sudo dnf install -y dnf-plugins-core && sudo dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo && sudo dnf install -y containerd.io && $_cc_on"
+		;;
+	apk:*) printf 'sudo apk add containerd containerd-openrc && sudo rc-update add containerd default && sudo rc-service containerd start' ;;
+	*) printf '%s && %s' "$(pkg_cmd containerd)" "$_cc_on" ;;
+	esac
+}
+runsc_cmd() {
+	case $PKG in
+	apt)
+		cat <<'EOF'
+sudo apt-get update && sudo apt-get install -y apt-transport-https ca-certificates curl gnupg && curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor --yes -o /usr/share/keyrings/gvisor-archive-keyring.gpg && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" | sudo tee /etc/apt/sources.list.d/gvisor.list >/dev/null && sudo apt-get update && sudo apt-get install -y runsc
+EOF
+		;;
+	*)
+		cat <<'EOF'
+ARCH=$(uname -m) && URL=https://storage.googleapis.com/gvisor/releases/release/latest/$ARCH && cd "$(mktemp -d)" && curl -fsSLO "$URL/gvisor.tar.zstd" -O "$URL/gvisor.tar.zstd.sha512" && sha512sum -c gvisor.tar.zstd.sha512 && sudo tar --zstd -xf gvisor.tar.zstd -C /usr/local/bin
+EOF
+		;;
+	esac
+}
+# need WHAT WHY KIND CMD: something a node wants, with its fix and the offer to run it.
+need() {
+	warn needs "$1: this machine joins, but $2"
+	detail "Do this now or later:"
+	cmdl "$4"
+	[ -n "$PKG" ] && fixit needs "$3" "$4"
+}
+# node_needs: what sandboxes need here. A gap is shown and never stops the join:
+# the server lists it too, under the node, until it is closed.
+node_needs() {
+	CUR=needs
+	_nn_ok=1
+	if ! have containerd-shim-runc-v2 && ! $SUDO test -S /run/containerd/containerd.sock; then
+		_nn_kind=safe
+		# Docker's repository is one more party to trust: never unasked.
+		case $(containerd_cmd) in *docker.com*) _nn_kind=ask ;; esac
+		need "containerd is not installed" "no sandbox can run here without it" "$_nn_kind" "$(containerd_cmd)" || _nn_ok=0
+	elif ! $SUDO test -S /run/containerd/containerd.sock; then
+		_nn_cmd=$(svc_hint start containerd)
+		[ "$INIT" = systemd ] && _nn_cmd='sudo systemctl enable --now containerd'
+		need "containerd is installed but not running" "no sandbox can run here until it does" safe "$_nn_cmd" || _nn_ok=0
+	fi
+	if ! have crun && ! have runc; then
+		need "Neither crun nor runc is installed" "containers cannot start here without one of them" safe "$(pkg_cmd crun)" || _nn_ok=0
+	fi
+	if ! have runsc && [ "$ARCH" != riscv64 ]; then # gVisor has no riscv64 build
+		# ask: it adds gVisor's own repository, or puts its binary in /usr/local/bin.
+		need "gVisor (runsc) is not installed" "sandboxes use it unless they ask for another runtime" ask "$(runsc_cmd)" || _nn_ok=0
+	fi
+	[ "$_nn_ok" = 1 ] && ok needs "containerd $DOT crun or runc $DOT gVisor"
+	return 0
+}
+
+# node_join: trade the token for this machine's certificate. The token reaches
+# `kild agent join` in its environment. It gets there through a pipe from this
+# shell, because sudo drops the environment, and a file, a log or a command line
+# (which every user of this machine can read) would keep or show it.
+node_join() {
+	_nj_wait=${JOIN_WAIT}s
+	{ [ "$NO_START" = 1 ] || [ "$NO_SYSTEMD" = 1 ]; } && _nj_wait=0
+	set -- agent join --config "$ETC_DIR/agent.yaml" --server "${JOIN_SERVERS:-<address>}" --wait "$_nj_wait"
+	[ "$JOIN_REPLACE" = 1 ] && set -- "$@" --replace
+	[ "$JOIN_SEPARATE" = 1 ] && set -- "$@" --separate
+	if [ "$DRY" = 1 ]; then
+		run "$BIN" "$@"
+		return 0
+	fi
+	# shellcheck disable=SC2016 # expanded by the inner sh
+	printf '%s\n' "$JOIN_TOKEN" | as_agent sh -c 'IFS= read -r KILD_JOIN_TOKEN && export KILD_JOIN_TOKEN && exec "$0" "$@" </dev/null' "$BIN" "$@"
+}
+
+# node_link SECONDS: NODE_STATE (connected, connecting, refused), NODE_SERVER
+# and NODE_WHY from `kild agent status`, waiting that long for a connection.
+node_link() {
+	_nl_end=$(($(date +%s) + $1))
+	NODE_STATE='' NODE_SERVER='' NODE_WHY='' _nl_said=0
+	while :; do
+		agent_status
+		# "  ✓ edge-1 (nd_1) connected to 10.0.0.1:7443", and below it the reason when it is not.
+		_nl=$(sed -n '/^node of another Kild:/{n;p;n;p;}' "$STAGE/status")
+		_nl_first=$(printf '%s\n' "$_nl" | head -n 1)
+		if [ -n "$_nl_first" ]; then
+			NODE_NAME=$(printf '%s' "$_nl_first" | awk '{print $2}')
+			NODE_STATE=$(printf '%s' "$_nl_first" | awk '{print $4}')
+			NODE_SERVER=${_nl_first##* to }
+			NODE_WHY=$(printf '%s\n' "$_nl" | sed -n '2s/^    //p')
+		fi
+		case $NODE_STATE in connected | refused) return 0 ;; esac
+		[ "$(date +%s)" -ge "$_nl_end" ] && return 0
+		[ "$_nl_said" = 1 ] || info join "Waiting up to $1s for the connection to the server"
+		_nl_said=1
+		sleep 1
+	done
+}
+
+# node_unhealthy: the agent did not answer; back to the kild before when there is one.
+node_unhealthy() {
+	_nu_why="Its agent did not answer within ${HEALTH_TIMEOUT}s."
+	[ "$1" = 2 ] && _nu_why="Its agent crashed on start (the service failed or keeps restarting)."
+	show_journal
+	if [ "$_upgrade" = 1 ] && $SUDO test -f "$BIN_DIR/kild.previous"; then
+		_nu_ver=$NEW_VER
+		warn health "kild $NEW_VER does not work here: rolling back to $OLD_VER"
+		run cp -p "$BIN_DIR/kild.previous" "$BIN_DIR/.kild.rollback" && run mv -f "$BIN_DIR/.kild.rollback" "$BIN"
+		[ "$INIT" = systemd ] && run systemctl reset-failed "$MAIN" 2>/dev/null
+		svc_ctl restart "$MAIN"
+		NEW_VER=$OLD_VER NEW_SHA=$OLD_SHA
+		if spin health "Waiting for kild $OLD_VER" wait_health; then
+			state_write 'done'
+			fail health upgrade-rolled-back "Upgrade to $_nu_ver failed; kild $OLD_VER is back and its agent answers" "$_nu_why What runs on this node was left alone." \
+				"Read the agent's log, and report it; retry later with --version:" "$(logs_cmd "$MAIN" 50)"
+		fi
+		fail health rollback-failed "Upgrade failed and the previous version does not start either" \
+			"Both kild $_nu_ver and $OLD_VER failed the same check: the problem is likely this machine, not the binary." \
+			"Read the agent's log, fix what it says, then rerun the installer:" "$(logs_cmd "$MAIN" 50)"
+	fi
+	[ "$NODE_JOIN" = 1 ] && _nu_why="$_nu_why The join token was not used."
+	fail health health-failed "kild $NEW_VER is installed but its agent does not work" "$_nu_why See the log lines above." \
+		"Read the full log, fix the cause, then rerun the same command (it goes on from here); a slow machine can wait longer:" \
+		"$(logs_cmd "$MAIN" 50)" "KILD_HEALTH_TIMEOUT=180 sh install.sh$(same_flags)"
+}
+
+node_flow() {
+	node_needs
+	get_binary
+	_nf_bin=$BIN
+	[ "$_skip_fetch" = 0 ] && _nf_bin=$NEW_FILE
+	if [ "$DRY" = 0 ] && ! "$_nf_bin" agent join --help 2>/dev/null | grep -q -- --server; then
+		fail node node-unsupported "kild $NEW_VER cannot be a node" "It has no 'kild agent join' command: nodes came with a later version." \
+			"Install the version the server runs (on the server: kild version). Nothing was changed here:" "sh install.sh --version <version>$(same_flags)"
+	fi
+
+	rail
+	CUR=plan
+	if [ "$_upgrade" = 1 ] && [ "$OLD_VER" != "$NEW_VER" ]; then
+		info plan "Change kild $OLD_VER to $NEW_VER (what runs here keeps running, automatic rollback)"
+	elif [ "$_changed_bin" = 1 ]; then
+		info plan "Install kild $NEW_VER to $BIN: the agent only, no server"
+	else
+		info plan "kild $NEW_VER is installed: check the files and the $MAIN service, fix what is off"
+	fi
+	if [ "$NODE_JOIN" = 1 ]; then
+		info plan "Join the Kild at $(printf '%s' "${JOIN_SERVERS:-<address>}" | sed 's/,/, /g')${NODE_NAME:+ in the place of node $NODE_NAME}"
+	else
+		info plan "Stay node $NODE_NAME: nothing to join"
+	fi
+	if [ "$DRY" = 0 ] && can_prompt; then
+		confirm plan "Continue?" y || { info plan "Cancelled; nothing was changed"; exit 0; }
+	fi
+	rail
+
+	step dirs
+	CUR=files
+	$SUDO test -d "$BIN_DIR" || run mkdir -p "$BIN_DIR"
+	run mkdir -p "$DATA_DIR"
+	run chmod 0700 "$DATA_DIR"
+	ok files "$DATA_DIR (root, 0700)"
+	state_write dirs
+	swap_binary
+
+	_agent=1 _units_changed=0
+	if [ "$NO_SYSTEMD" = 0 ]; then
+		step units
+		if [ "$INIT" = systemd ]; then
+			render_agent_unit >"$STAGE/unit"
+			put_changed "$(svc_file "$MAIN")" 0644 <"$STAGE/unit"
+			[ "$_units_changed" = 1 ] && run systemctl daemon-reload
+		else
+			write_services agent
+		fi
+		if [ "$_units_changed" = 1 ]; then ok units "Wrote $(svc_file "$MAIN")"; else ok units "$(svc_file "$MAIN") unchanged"; fi
+		docker_forward
+	fi
+	write_marker
+
+	if [ "$NO_SYSTEMD" = 0 ]; then
+		step start
+		# runit starts a linked service at once, so --no-start leaves it unlinked.
+		{ [ "$NO_START" = 0 ] || [ "$INIT" != runit ]; } && svc_enable "$MAIN"
+		if [ "$NO_START" = 1 ]; then
+			ok start "$MAIN is set up; not started (--no-start)"
+		elif [ "$_changed_bin" = 1 ] || [ "$_units_changed" = 1 ]; then
+			[ "$INIT" = systemd ] && run systemctl reset-failed "$MAIN" 2>/dev/null
+			svc_up "$MAIN" restart
+			ok start "Started $MAIN"
+		else
+			svc_up "$MAIN" start
+			ok start "$MAIN is set up (unchanged)"
+		fi
+	fi
+	_nf_up=1
+	{ [ "$NO_START" = 1 ] || [ "$NO_SYSTEMD" = 1 ]; } && _nf_up=0
+	if [ "$DRY" = 1 ]; then
+		CUR=join
+		[ "$NODE_JOIN" = 1 ] && node_join
+		rail
+		ok 'done' "Dry run complete: nothing was changed"
+		return 0
+	fi
+	if [ "$_nf_up" = 1 ]; then
+		step health
+		spin health "Waiting for the agent to answer" wait_health
+		_nf_rc=$?
+		[ "$_nf_rc" = 0 ] || node_unhealthy "$_nf_rc"
+		ok health "The agent answers $DOT kild $NEW_VER"
+	fi
+
+	if [ "$NODE_JOIN" = 1 ]; then
+		step join
+		if ! node_join; then
+			fail join join-failed "Kild's agent is installed, but this machine did not join" "The lines above say why." \
+				"Fix that and rerun the same command: it goes on from here. A token that was used or has expired needs a new command, from Settings, Nodes on the server or from:" "kild nodes add"
+		fi
+		JOINED_WITH=$_token_id
+		node_name
+	elif [ -n "$JOIN_TOKEN" ] && [ "$JOINED_WITH" != "$_token_id" ]; then
+		warn join "This machine is node $NODE_NAME already, so the join token was not needed"
+		detail "To join the same Kild again, make a command for that on the server: kild nodes add --replace $NODE_NAME"
+		detail "To join another Kild instead, add --replace:"
+		cmdl "sh install.sh$(JOIN_REPLACE=1 && same_flags)"
+	else
+		ok join "This machine is node $NODE_NAME already"
+	fi
+	step 'done'
+
+	if [ "$_nf_up" = 1 ]; then
+		# `kild agent join` has waited already.
+		if [ "$NODE_JOIN" = 1 ]; then node_link 0; else node_link "$JOIN_WAIT"; fi
+		if [ "$NODE_STATE" = refused ]; then
+			fail join refused "The server refuses node $NODE_NAME" "${NODE_WHY:-It was removed there.}" \
+				"If it was removed there, make a new command on the server (Settings, Nodes, Add a node) and run it here with --replace. To clean up instead:" "sudo kild agent leave"
+		fi
+	fi
+	node_panel
+}
+
+node_panel() {
+	_kd=kild
+	case ":$PATH:" in *":$BIN_DIR:"*) ;; *) _kd=$BIN ;; esac
+	_np_env=$(agent_env agent | sed -n 's/^Environment=//p' | tr '\n' ' ')
+	rail
+	{
+		if [ "$_nf_up" = 0 ]; then
+			_np_title="node $NODE_NAME is installed"
+			printf '%s\n' 'It connects to the server as soon as its agent runs:'
+			if [ "$NO_SYSTEMD" = 1 ]; then
+				printf '>sudo %s%s agent --config %s\n%s\n' "${_np_env:+env $_np_env }" "$BIN" "$ETC_DIR/agent.yaml" 'Keep it running with your own init system or supervisor.'
+			elif [ "$INIT" = runit ]; then
+				printf '>sudo ln -s %s %s/\n' "$UNIT_DIR/$MAIN" "$SV_ACTIVE"
+			else
+				printf '>%s\n' "$(svc_hint start "$MAIN")"
+			fi
+		elif [ "$NODE_STATE" = connected ]; then
+			_np_title="node $NODE_NAME is connected"
+			printf '%s\n' "Its server is $NODE_SERVER. See there what it is ready for:" ">kild nodes show $NODE_NAME"
+		else
+			_np_title="node $NODE_NAME is not connected yet"
+			printf '%s\n' 'Its agent keeps trying by itself. See why it waits:' ">sudo $_kd agent status"
+		fi
+		printf '%s\n' ''
+		printf '%-12s%s\n' 'Status' "sudo $_kd agent status"
+		[ "$NO_SYSTEMD" = 0 ] && printf '%-12s%s\n' 'Logs' "$(logs_cmd "$MAIN" 50)"
+		printf '%-12s%s\n' 'Upgrade' "curl -fsSL $SCRIPT_URL | sh -s -- --node$(name_flags)"
+		printf '%-12s%s\n' 'Remove' "kild nodes remove $NODE_NAME (on the server), then here:"
+		printf '%-12s%s\n' '' "sh install.sh --uninstall --node$(name_flags)"
+	} >"$STAGE/panel"
+	panel "$_np_title" <"$STAGE/panel"
+	printf '\n'
+}
+
 # --------------------------------------------------------------- uninstall ---
+# uninstall_role: a node is removed as a node, also when --node was left out;
+# --node never removes a server.
+uninstall_role() {
+	if [ "$NODE" = 0 ]; then
+		node_here && node_paths
+		return 0
+	fi
+	if server_here || $SUDO test -e "$UNIT_DIR/$NAME.service"; then
+		fail remove is-server "This machine runs a Kild server, not a node" "--uninstall --node removes only the agent of a machine that joined another Kild." \
+			"To remove the server (its data stays), leave --node out:" "sh install.sh --uninstall$(name_flags)"
+	fi
+}
+
 uninstall_flow() {
 	CUR=remove
+	uninstall_role
+	_uf_del="the database, secrets and every build" _uf_stop="Kild's dashboard and API (your data stays in $DATA_DIR)" _uf_what=Kild
+	if [ "$NODE" = 1 ]; then
+		_uf_del="this node's certificate, sandbox files and snapshots"
+		_uf_stop="Kild's agent, so its server cannot reach this machine any more (files stay in $DATA_DIR)" _uf_what="Kild's agent"
+		node_name
+		JOINED_WITH=$(state_get joined_with)
+		if [ -n "$NODE_NAME" ]; then
+			warn remove "This machine is still node $NODE_NAME of another Kild"
+			detail "Its sandboxes keep running after an uninstall, and then nothing manages them. Clean up first: remove the node on the server, and when the server is gone, leave it from here:"
+			cmdl "kild nodes remove $NODE_NAME   # on the server"
+			cmdl "sudo kild agent leave"
+		fi
+	fi
 	if [ "$PURGE" = 1 ]; then
 		# Never rm -rf something that is not plainly a Kild data dir.
 		case $DATA_DIR in
@@ -3036,20 +3557,20 @@ uninstall_flow() {
 		if [ "$YES" = 0 ]; then
 			if ! can_prompt; then
 				fail remove confirmation-needed "Purge needs a typed confirmation, and there is no terminal" \
-					"--purge deletes $DATA_DIR (database, secrets, build cache) for good." \
+					"--purge deletes $DATA_DIR ($_uf_del) for good." \
 					"Rerun from a terminal, or confirm on the command line:" "sh install.sh --uninstall --purge --yes$(same_flags)"
 			fi
-			warn remove "This deletes $DATA_DIR: the database, secrets and every build. It cannot be undone."
+			warn remove "This deletes $DATA_DIR: $_uf_del. It cannot be undone."
 			ask_typed remove "Type 'delete $DATA_DIR' to confirm:" "delete $DATA_DIR" ||
 				{ info remove "Not confirmed; nothing was changed"; exit 1; }
 		fi
 	elif [ "$YES" = 0 ]; then
 		if ! can_prompt; then
 			fail remove confirmation-needed "Uninstall needs a confirmation, and there is no terminal" \
-				"It stops Kild's dashboard and API (your data stays in $DATA_DIR)." \
+				"It stops $_uf_stop." \
 				"Rerun from a terminal, or confirm on the command line:" "sh install.sh --uninstall --yes$(same_flags)"
 		fi
-		confirm remove "Stop and remove Kild? Data in $DATA_DIR stays" n || { info remove "Cancelled; nothing was changed"; exit 0; }
+		confirm remove "Stop and remove $_uf_what? Data in $DATA_DIR stays" n || { info remove "Cancelled; nothing was changed"; exit 0; }
 	fi
 	_ucreated=$(state_get user_created)
 	_su=$(state_get user)
@@ -3070,7 +3591,7 @@ uninstall_flow() {
 			_found=1
 			svc_remove "$_u"
 			ok remove "Stopped and removed the $(init_label) service $_u"
-			[ "$_u" = "$AGENT" ] && detail "Workloads started by the agent keep running; remove them in the dashboard first if you want them gone."
+			[ "$_u" = "$AGENT" ] && [ "$NODE" = 0 ] && detail "Workloads started by the agent keep running; remove them in the dashboard first if you want them gone."
 		done
 		if [ "$_found" = 1 ]; then
 			if [ "$INIT" = runit ]; then
@@ -3092,7 +3613,7 @@ uninstall_flow() {
 				run systemctl disable --now --quiet "$_u" 2>/dev/null
 				run rm -f "$UNIT_DIR/$_u.service"
 				ok remove "Stopped and removed $_u.service"
-				[ "$_u" = "$AGENT" ] && detail "Workloads started by the agent keep running (KillMode=process); remove them in the dashboard first if you want them gone."
+				[ "$_u" = "$AGENT" ] && [ "$NODE" = 0 ] && detail "Workloads started by the agent keep running (KillMode=process); remove them in the dashboard first if you want them gone."
 			fi
 		done
 		if [ "$_found" = 1 ]; then
@@ -3115,7 +3636,7 @@ uninstall_flow() {
 		run rmdir "$MARKER_DIR" 2>/dev/null || :
 		ok remove "Removed $MARKER (the CLI on this host is back in user mode)"
 	fi
-	uninstall_tailscale
+	[ "$NODE" = 1 ] || uninstall_tailscale
 	if [ "$_found" = 0 ] && [ "$PURGE" = 0 ]; then
 		info remove "Nothing to remove: no $NAME units in $UNIT_DIR and no $BIN$( [ -n "$(same_flags)" ] || printf ' (installed with --name/--prefix? pass the same flags)')"
 		exit 0
@@ -3128,7 +3649,7 @@ uninstall_flow() {
 		else
 			run rm -rf "$ETC_DIR"
 		fi
-		ok remove "Deleted $DATA_DIR, $AGENT_DIR and $ETC_DIR"
+		ok remove "Deleted $DATA_DIR$([ "$NODE" = 1 ] || printf ', %s' "$AGENT_DIR") and $ETC_DIR"
 		if [ "$_ucreated" = 1 ] && id "$SVC_USER" >/dev/null 2>&1; then
 			run userdel "$SVC_USER" && ok remove "Removed the service user $SVC_USER"
 		fi
@@ -3136,7 +3657,9 @@ uninstall_flow() {
 		NEW_VER=$(state_get version) OLD_VER='' NEW_SHA='' USER_CREATED=${_ucreated:-0}
 		state_write uninstalled
 		info remove "Kept $DATA_DIR (delete it with: sh install.sh --uninstall --purge$(same_flags))"
+		[ -n "${NODE_NAME:-}" ] && detail "This node's certificate is in there: rerun the installer with --node and it is node $NODE_NAME again."
 	fi
+	[ -n "${NODE_NAME:-}" ] && info remove "If the server still lists this machine, remove it there: kild nodes remove $NODE_NAME"
 	rail
 	ok 'done' "Kild is uninstalled$([ "$DRY" = 1 ] && printf ' (dry run: nothing was changed)')"
 }
@@ -3189,7 +3712,7 @@ cli_root() {
 			ok root "Using sudo to write $CLI_DIR"
 			return 0
 		fi
-		if { : </dev/tty; } 2>/dev/null && ! truthy "${KILD_INSTALL_NO_TTY:-}"; then
+		if { true </dev/tty; } 2>/dev/null && ! truthy "${KILD_INSTALL_NO_TTY:-}"; then
 			info root "$CLI_DIR needs root; sudo will ask for your password"
 			if sudo -v; then
 				SUDO=sudo
@@ -3418,13 +3941,14 @@ main() {
 	trap 'exit 130' INT TERM HUP
 	STAGE=$(mktemp -d "${TMPDIR:-/tmp}/kild-install.XXXXXX") || {
 		ui_init
-		fail host no-temp "Cannot create a temporary directory in ${TMPDIR:-/tmp}" "It is full, read-only or missing." "Point TMPDIR at a writable directory:" "TMPDIR=/var/tmp sh install.sh"
+		fail host no-temp "Cannot create a temporary directory in ${TMPDIR:-/tmp}" "It is full, read-only or missing." "Point TMPDIR at a writable directory:" "TMPDIR=/var/tmp sh install.sh$(same_flags)"
 	}
 
 	_mode=install
 	[ "$UNINSTALL" = 1 ] && _mode=uninstall
 	[ "$UNINSTALL" = 1 ] && [ "$PURGE" = 1 ] && _mode="uninstall + purge"
 	[ "$CLI_MODE" = 1 ] && _mode="CLI $_mode"
+	[ "$NODE" = 1 ] && _mode="node $_mode"
 	[ "$DRY" = 1 ] && _mode="$_mode $DOT dry run"
 	banner "installer $DOT $_mode"
 
@@ -3440,8 +3964,13 @@ main() {
 	fi
 	check_host
 	need_root
+	check_role
 	check_deps
 	check_resources
+	if [ "$NODE" = 1 ]; then
+		node_flow
+		exit 0
+	fi
 	if [ "$NO_SYSTEMD" = 0 ]; then check_ports; fi
 	install_flow
 }

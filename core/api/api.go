@@ -28,6 +28,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -53,6 +54,7 @@ import (
 	"github.com/lu2000luk/kild/core/inspector"
 	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/live"
+	"github.com/lu2000luk/kild/core/nodes"
 	"github.com/lu2000luk/kild/core/previews"
 	"github.com/lu2000luk/kild/core/queue"
 	"github.com/lu2000luk/kild/core/rotation"
@@ -65,6 +67,7 @@ import (
 	"github.com/lu2000luk/kild/core/toolcache"
 	"github.com/lu2000luk/kild/core/update"
 	"github.com/lu2000luk/kild/core/waf"
+	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 )
 
 var (
@@ -184,6 +187,12 @@ type Server struct {
 	compEvs chan component.Event
 
 	statusPage statusCache // the public status page's cache (ops_status.go)
+
+	// Other machines (ops_nodes.go, D350): the last answers of each, and which sandboxes are there.
+	nodes      *nodes.Service
+	nodeComps  answers[[]*agentv1.ComponentInstance]
+	nodeImages answers[[]*agentv1.Image]
+	nodePlaced atomic.Pointer[map[string]map[string]string]
 }
 
 // New builds the server and registers every operation.
@@ -210,6 +219,7 @@ func New(o Options) (*Server, error) {
 	s.index = newResourceIndex(s.st)
 	s.Authz.ResourceEnv = s.index.env
 	s.logs = newLogBuffer(s.cfg, s.bus)
+	s.nodes = s.newNodes()
 	s.deploy = s.newEngine()
 	s.initTelemetry()
 	s.comps = newComponentHistory(s.cfg)
@@ -301,6 +311,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startQueries(ctx)      // log-based metrics: reload, send intervals (ops_queries.go, D213)
 	s.startEgress(ctx)       // egress accounting (ops_egress.go, D89)
 	s.startStatusPage(ctx)   // status page uptime recorder (ops_status_uptime.go, D188)
+	s.startNodes(ctx)        // other machines, before anything on them is looked at (ops_nodes.go, D350)
 	s.startSandboxes()       // sandbox timeouts (ops_sandbox.go, D90)
 	s.startAI(ctx)           // coding tasks: recover interrupted ones (ops_ai.go)
 	s.startDevboxes(ctx)     // dev boxes: interrupted setups, the idle probe (ops_devboxes.go, D292)
@@ -336,8 +347,9 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		s.stop()
 	}
 	s.deploy.Stop()
-	s.stopDoor() // the tunnel door, after the last route sync could reopen it (ops_publish_kild.go)
-	s.stopAI()   // coding tasks, before their sandboxes (ops_ai.go)
+	s.stopDoor()   // the tunnel door, after the last route sync could reopen it (ops_publish_kild.go)
+	s.sbx().Halt() // a save in progress ends on its own machine; before what waits for one
+	s.stopAI()     // coding tasks, before their sandboxes (ops_ai.go)
 	s.stopDevboxes()
 	s.stopSandboxes()
 	if s.iex != nil {

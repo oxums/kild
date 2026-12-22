@@ -16,8 +16,11 @@ export interface DevboxesApi {
   get(id: string): Promise<DevboxView>;
   /** Answers at once with state "creating"; the rest arrives as devbox.updated. */
   create(projectId: string, body: DevboxCreate): Promise<Devbox>;
-  /** Deletes it, its sandbox and its volume (sends confirm=true). */
-  remove(id: string): Promise<void>;
+  /**
+   * Deletes it, its sandbox and its volume (sends confirm=true). force: forget it
+   * even when those cannot be deleted (after a delete answered delete_failed).
+   */
+  remove(id: string, force?: boolean): Promise<void>;
   start(id: string): Promise<Devbox>;
   stop(id: string): Promise<Devbox>;
   rebuild(id: string): Promise<Devbox>;
@@ -42,7 +45,10 @@ const live: DevboxesApi = {
     return { ...v, log: arr(v.log) };
   },
   create: async (projectId, body) => (await sdk.createDevbox({ ...o, path: { id: projectId }, body })).data,
-  remove: async (id) => void (await sdk.deleteDevbox({ ...o, path: { id }, query: { confirm: "true" } })),
+  remove: async (id, force) => {
+    const query = { confirm: "true", force: force || undefined };
+    await sdk.deleteDevbox({ ...o, path: { id }, query });
+  },
   start: async (id) => (await sdk.startDevbox({ ...o, path: { id } })).data,
   stop: async (id) => (await sdk.stopDevbox({ ...o, path: { id } })).data,
   rebuild: async (id) => (await sdk.rebuildDevbox({ ...o, path: { id } })).data,

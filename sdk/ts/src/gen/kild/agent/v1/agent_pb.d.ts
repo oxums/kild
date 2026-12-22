@@ -114,6 +114,13 @@ export declare type GetInfoResponse = Message<"kild.agent.v1.GetInfoResponse"> &
    * @generated from field: string image_namespace = 7;
    */
   imageNamespace: string;
+
+  /**
+   * set when this machine joined another Kild (kild agent join)
+   *
+   * @generated from field: kild.agent.v1.NodeLink node = 8;
+   */
+  node?: NodeLink | undefined;
 };
 
 /**
@@ -121,6 +128,60 @@ export declare type GetInfoResponse = Message<"kild.agent.v1.GetInfoResponse"> &
  * Use `create(GetInfoResponseSchema)` to create a new message.
  */
 export declare const GetInfoResponseSchema: GenMessage<GetInfoResponse>;
+
+/**
+ * NodeLink is this machine's connection to the Kild server it joined (kild.node.v1).
+ *
+ * @generated from message kild.agent.v1.NodeLink
+ */
+export declare type NodeLink = Message<"kild.agent.v1.NodeLink"> & {
+  /**
+   * @generated from field: string node_id = 1;
+   */
+  nodeId: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * the address it dials
+   *
+   * @generated from field: string server = 3;
+   */
+  server: string;
+
+  /**
+   * "connecting", "connected", "refused" (it stopped asking)
+   *
+   * @generated from field: string state = 4;
+   */
+  state: string;
+
+  /**
+   * why it is not connected, and the fix
+   *
+   * @generated from field: string detail = 5;
+   */
+  detail: string;
+
+  /**
+   * @generated from field: int64 since_ms = 6;
+   */
+  sinceMs: bigint;
+
+  /**
+   * @generated from field: int64 certificate_expires_ms = 7;
+   */
+  certificateExpiresMs: bigint;
+};
+
+/**
+ * Describes the message kild.agent.v1.NodeLink.
+ * Use `create(NodeLinkSchema)` to create a new message.
+ */
+export declare const NodeLinkSchema: GenMessage<NodeLink>;
 
 /**
  * @generated from message kild.agent.v1.RegistryAuth

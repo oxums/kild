@@ -129,6 +129,8 @@ export interface ImagePruneProgress {
   doneBytes: number;
   current?: string;
   error?: string;
+  /** The node it runs on; absent: the server's own machine. */
+  node?: string;
 }
 
 export interface NodeImages {
@@ -138,6 +140,8 @@ export interface NodeImages {
   inUseBytes: number;
   unusedBytes: number;
   unused: number;
+  /** The node did not answer in time: this is its last answer. */
+  stale?: boolean;
 }
 
 export interface ImagesPruned {

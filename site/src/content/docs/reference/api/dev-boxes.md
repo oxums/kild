@@ -63,7 +63,7 @@ DELETE /v1/devboxes/{id}
 
 Operation id `delete-devbox` · token or session
 
-Deletes it with its sandbox and its volume: uncommitted and unpushed work in it is lost. Its owner, or a project admin. Needs ?confirm=true.
+Deletes it with its sandbox and its volume: uncommitted and unpushed work in it is lost. Its owner, or a project admin. Needs ?confirm=true. When its sandbox or a volume cannot be deleted the answer has the code delete_failed and it stays; force=true then removes it from Kild anyway.
 
 ### Parameters
 
@@ -71,6 +71,7 @@ Deletes it with its sandbox and its volume: uncommitted and unpushed work in it 
 |---|---|---|---|---|
 | `id` | path | `string` | yes |  |
 | `confirm` | query | `string` |  | true: delete it, its sandbox and its volume (its files). Needed. |
+| `force` | query | `boolean` |  | Remove it from Kild even when its sandbox or a volume cannot be deleted (a delete that answered delete_failed). What could not be deleted stays on the machine; the audit entry keeps what that is. |
 
 ### Responses
 
@@ -146,6 +147,8 @@ Sets it up again from its devcontainer.json in a new sandbox, keeping its volume
 | `message` | `string` |  | What it is doing, or what went wrong, why and how to fix it. |
 | `name` | `string` | yes |  |
 | `network` | `"isolated" \| "private"` | yes | private: attached to the environment's private network. |
+| `node` | `string` |  | The node it is on, with its files. Absent: the server's own machine. |
+| `nodeName` | `string` |  |  |
 | `notice` | `string` |  | Something to know about its last start (a cold start after a failed resume). |
 | `ownerId` | `string` | yes | The person it belongs to: only they open its editor, shells and ports. |
 | `ports` | `DevboxPort[]` |  |  |
@@ -204,6 +207,8 @@ Resumes it where it stopped (memory and files). When its sandbox cannot resume i
 | `message` | `string` |  | What it is doing, or what went wrong, why and how to fix it. |
 | `name` | `string` | yes |  |
 | `network` | `"isolated" \| "private"` | yes | private: attached to the environment's private network. |
+| `node` | `string` |  | The node it is on, with its files. Absent: the server's own machine. |
+| `nodeName` | `string` |  |  |
 | `notice` | `string` |  | Something to know about its last start (a cold start after a failed resume). |
 | `ownerId` | `string` | yes | The person it belongs to: only they open its editor, shells and ports. |
 | `ports` | `DevboxPort[]` |  |  |
@@ -262,6 +267,8 @@ Pauses it: its memory and files are kept and it no longer counts as running. Its
 | `message` | `string` |  | What it is doing, or what went wrong, why and how to fix it. |
 | `name` | `string` | yes |  |
 | `network` | `"isolated" \| "private"` | yes | private: attached to the environment's private network. |
+| `node` | `string` |  | The node it is on, with its files. Absent: the server's own machine. |
+| `nodeName` | `string` |  |  |
 | `notice` | `string` |  | Something to know about its last start (a cold start after a failed resume). |
 | `ownerId` | `string` | yes | The person it belongs to: only they open its editor, shells and ports. |
 | `ports` | `DevboxPort[]` |  |  |
@@ -418,6 +425,7 @@ Makes its volume (the environment's volume driver, mounted at /workspaces), star
 | `environmentId` | `string` |  | Environment its sandbox runs in. Default: the project's first environment. |
 | `memoryBytes` | `integer (int64)` |  | Default: hostRequirements.memory, else devbox.memory. |
 | `name` | `string` |  | Default: the repository's name and branch. |
+| `node` | `string` |  | The node it runs on, by name or id. Default: the node sandbox.node names, else the server's own machine. On another node the browser editor and forwarded ports are not available yet; shells, SSH, files and git are. |
 | `repository` | `string` | yes | owner/name of the repository. |
 | `service` | `string` |  | With attach: a service whose variables the dev box gets (its running deployment's). |
 | `source` | `string` |  | Source provider instance (g/*). Default: the default one. |
@@ -447,6 +455,8 @@ Makes its volume (the environment's volume driver, mounted at /workspaces), star
 | `message` | `string` |  | What it is doing, or what went wrong, why and how to fix it. |
 | `name` | `string` | yes |  |
 | `network` | `"isolated" \| "private"` | yes | private: attached to the environment's private network. |
+| `node` | `string` |  | The node it is on, with its files. Absent: the server's own machine. |
+| `nodeName` | `string` |  |  |
 | `notice` | `string` |  | Something to know about its last start (a cold start after a failed resume). |
 | `ownerId` | `string` | yes | The person it belongs to: only they open its editor, shells and ports. |
 | `ports` | `DevboxPort[]` |  |  |

@@ -558,6 +558,9 @@ func (p *Probe) portChecks(l Limits) []Check {
 	return out
 }
 
+// PortOwner names the program listening on a port, "" when unknown.
+func (p *Probe) PortOwner(port int) string { return p.portOwner(port) }
+
 // portOwner names the process listening on port ("nginx (pid 812)"), from
 // /proc/net/tcp{,6} and /proc/<pid>/fd. Empty when unknown (other OS, no root).
 func (p *Probe) portOwner(port int) string {

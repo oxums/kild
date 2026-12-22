@@ -149,6 +149,7 @@ type GetInfoResponse struct {
 	Hostname       string                 `protobuf:"bytes,5,opt,name=hostname,proto3" json:"hostname,omitempty"`
 	Checks         []*Check               `protobuf:"bytes,6,rep,name=checks,proto3" json:"checks,omitempty"`
 	ImageNamespace string                 `protobuf:"bytes,7,opt,name=image_namespace,json=imageNamespace,proto3" json:"image_namespace,omitempty"` // the containerd namespace images live in
+	Node           *NodeLink              `protobuf:"bytes,8,opt,name=node,proto3" json:"node,omitempty"`                                           // set when this machine joined another Kild (kild agent join)
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -232,6 +233,106 @@ func (x *GetInfoResponse) GetImageNamespace() string {
 	return ""
 }
 
+func (x *GetInfoResponse) GetNode() *NodeLink {
+	if x != nil {
+		return x.Node
+	}
+	return nil
+}
+
+// NodeLink is this machine's connection to the Kild server it joined (kild.node.v1).
+type NodeLink struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	NodeId               string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	Name                 string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Server               string                 `protobuf:"bytes,3,opt,name=server,proto3" json:"server,omitempty"` // the address it dials
+	State                string                 `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`   // "connecting", "connected", "refused" (it stopped asking)
+	Detail               string                 `protobuf:"bytes,5,opt,name=detail,proto3" json:"detail,omitempty"` // why it is not connected, and the fix
+	SinceMs              int64                  `protobuf:"varint,6,opt,name=since_ms,json=sinceMs,proto3" json:"since_ms,omitempty"`
+	CertificateExpiresMs int64                  `protobuf:"varint,7,opt,name=certificate_expires_ms,json=certificateExpiresMs,proto3" json:"certificate_expires_ms,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *NodeLink) Reset() {
+	*x = NodeLink{}
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeLink) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeLink) ProtoMessage() {}
+
+func (x *NodeLink) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeLink.ProtoReflect.Descriptor instead.
+func (*NodeLink) Descriptor() ([]byte, []int) {
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *NodeLink) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *NodeLink) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *NodeLink) GetServer() string {
+	if x != nil {
+		return x.Server
+	}
+	return ""
+}
+
+func (x *NodeLink) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *NodeLink) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *NodeLink) GetSinceMs() int64 {
+	if x != nil {
+		return x.SinceMs
+	}
+	return 0
+}
+
+func (x *NodeLink) GetCertificateExpiresMs() int64 {
+	if x != nil {
+		return x.CertificateExpiresMs
+	}
+	return 0
+}
+
 type RegistryAuth struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Username      string                 `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
@@ -242,7 +343,7 @@ type RegistryAuth struct {
 
 func (x *RegistryAuth) Reset() {
 	*x = RegistryAuth{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[3]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -254,7 +355,7 @@ func (x *RegistryAuth) String() string {
 func (*RegistryAuth) ProtoMessage() {}
 
 func (x *RegistryAuth) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[3]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -267,7 +368,7 @@ func (x *RegistryAuth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegistryAuth.ProtoReflect.Descriptor instead.
 func (*RegistryAuth) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{3}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *RegistryAuth) GetUsername() string {
@@ -295,7 +396,7 @@ type PullImageRequest struct {
 
 func (x *PullImageRequest) Reset() {
 	*x = PullImageRequest{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[4]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -307,7 +408,7 @@ func (x *PullImageRequest) String() string {
 func (*PullImageRequest) ProtoMessage() {}
 
 func (x *PullImageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[4]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -320,7 +421,7 @@ func (x *PullImageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullImageRequest.ProtoReflect.Descriptor instead.
 func (*PullImageRequest) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{4}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *PullImageRequest) GetRef() string {
@@ -365,7 +466,7 @@ type Image struct {
 
 func (x *Image) Reset() {
 	*x = Image{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[5]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -377,7 +478,7 @@ func (x *Image) String() string {
 func (*Image) ProtoMessage() {}
 
 func (x *Image) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[5]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -390,7 +491,7 @@ func (x *Image) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Image.ProtoReflect.Descriptor instead.
 func (*Image) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{5}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Image) GetRef() string {
@@ -461,7 +562,7 @@ type PullImageResponse struct {
 
 func (x *PullImageResponse) Reset() {
 	*x = PullImageResponse{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[6]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -473,7 +574,7 @@ func (x *PullImageResponse) String() string {
 func (*PullImageResponse) ProtoMessage() {}
 
 func (x *PullImageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[6]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -486,7 +587,7 @@ func (x *PullImageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullImageResponse.ProtoReflect.Descriptor instead.
 func (*PullImageResponse) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{6}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *PullImageResponse) GetStatus() string {
@@ -525,7 +626,7 @@ type ListImagesRequest struct {
 
 func (x *ListImagesRequest) Reset() {
 	*x = ListImagesRequest{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[7]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -537,7 +638,7 @@ func (x *ListImagesRequest) String() string {
 func (*ListImagesRequest) ProtoMessage() {}
 
 func (x *ListImagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[7]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -550,7 +651,7 @@ func (x *ListImagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListImagesRequest.ProtoReflect.Descriptor instead.
 func (*ListImagesRequest) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{7}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{8}
 }
 
 type ListImagesResponse struct {
@@ -562,7 +663,7 @@ type ListImagesResponse struct {
 
 func (x *ListImagesResponse) Reset() {
 	*x = ListImagesResponse{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -574,7 +675,7 @@ func (x *ListImagesResponse) String() string {
 func (*ListImagesResponse) ProtoMessage() {}
 
 func (x *ListImagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -587,7 +688,7 @@ func (x *ListImagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListImagesResponse.ProtoReflect.Descriptor instead.
 func (*ListImagesResponse) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{8}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ListImagesResponse) GetImages() []*Image {
@@ -607,7 +708,7 @@ type RemoveImageRequest struct {
 
 func (x *RemoveImageRequest) Reset() {
 	*x = RemoveImageRequest{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[9]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -619,7 +720,7 @@ func (x *RemoveImageRequest) String() string {
 func (*RemoveImageRequest) ProtoMessage() {}
 
 func (x *RemoveImageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[9]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -632,7 +733,7 @@ func (x *RemoveImageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveImageRequest.ProtoReflect.Descriptor instead.
 func (*RemoveImageRequest) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{9}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *RemoveImageRequest) GetRef() string {
@@ -657,7 +758,7 @@ type RemoveImageResponse struct {
 
 func (x *RemoveImageResponse) Reset() {
 	*x = RemoveImageResponse{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -669,7 +770,7 @@ func (x *RemoveImageResponse) String() string {
 func (*RemoveImageResponse) ProtoMessage() {}
 
 func (x *RemoveImageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -682,7 +783,7 @@ func (x *RemoveImageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveImageResponse.ProtoReflect.Descriptor instead.
 func (*RemoveImageResponse) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{10}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{11}
 }
 
 type PruneImagesRequest struct {
@@ -696,7 +797,7 @@ type PruneImagesRequest struct {
 
 func (x *PruneImagesRequest) Reset() {
 	*x = PruneImagesRequest{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -708,7 +809,7 @@ func (x *PruneImagesRequest) String() string {
 func (*PruneImagesRequest) ProtoMessage() {}
 
 func (x *PruneImagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -721,7 +822,7 @@ func (x *PruneImagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PruneImagesRequest.ProtoReflect.Descriptor instead.
 func (*PruneImagesRequest) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{11}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *PruneImagesRequest) GetKeep() []string {
@@ -757,7 +858,7 @@ type PruneImagesResponse struct {
 
 func (x *PruneImagesResponse) Reset() {
 	*x = PruneImagesResponse{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[12]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -769,7 +870,7 @@ func (x *PruneImagesResponse) String() string {
 func (*PruneImagesResponse) ProtoMessage() {}
 
 func (x *PruneImagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[12]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -782,7 +883,7 @@ func (x *PruneImagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PruneImagesResponse.ProtoReflect.Descriptor instead.
 func (*PruneImagesResponse) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{12}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *PruneImagesResponse) GetRemoved() []string {
@@ -822,7 +923,7 @@ type ComponentInstance struct {
 
 func (x *ComponentInstance) Reset() {
 	*x = ComponentInstance{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[13]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -834,7 +935,7 @@ func (x *ComponentInstance) String() string {
 func (*ComponentInstance) ProtoMessage() {}
 
 func (x *ComponentInstance) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[13]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -847,7 +948,7 @@ func (x *ComponentInstance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ComponentInstance.ProtoReflect.Descriptor instead.
 func (*ComponentInstance) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{13}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ComponentInstance) GetName() string {
@@ -914,7 +1015,7 @@ type ListComponentsRequest struct {
 
 func (x *ListComponentsRequest) Reset() {
 	*x = ListComponentsRequest{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[14]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -926,7 +1027,7 @@ func (x *ListComponentsRequest) String() string {
 func (*ListComponentsRequest) ProtoMessage() {}
 
 func (x *ListComponentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[14]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -939,7 +1040,7 @@ func (x *ListComponentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListComponentsRequest.ProtoReflect.Descriptor instead.
 func (*ListComponentsRequest) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{14}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{15}
 }
 
 type ListComponentsResponse struct {
@@ -951,7 +1052,7 @@ type ListComponentsResponse struct {
 
 func (x *ListComponentsResponse) Reset() {
 	*x = ListComponentsResponse{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[15]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -963,7 +1064,7 @@ func (x *ListComponentsResponse) String() string {
 func (*ListComponentsResponse) ProtoMessage() {}
 
 func (x *ListComponentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[15]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -976,7 +1077,7 @@ func (x *ListComponentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListComponentsResponse.ProtoReflect.Descriptor instead.
 func (*ListComponentsResponse) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{15}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListComponentsResponse) GetComponents() []*ComponentInstance {
@@ -997,7 +1098,7 @@ type PutComponentRequest struct {
 
 func (x *PutComponentRequest) Reset() {
 	*x = PutComponentRequest{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[16]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1009,7 +1110,7 @@ func (x *PutComponentRequest) String() string {
 func (*PutComponentRequest) ProtoMessage() {}
 
 func (x *PutComponentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[16]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1022,7 +1123,7 @@ func (x *PutComponentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutComponentRequest.ProtoReflect.Descriptor instead.
 func (*PutComponentRequest) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{16}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *PutComponentRequest) GetName() string {
@@ -1055,7 +1156,7 @@ type PutComponentResponse struct {
 
 func (x *PutComponentResponse) Reset() {
 	*x = PutComponentResponse{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[17]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1067,7 +1168,7 @@ func (x *PutComponentResponse) String() string {
 func (*PutComponentResponse) ProtoMessage() {}
 
 func (x *PutComponentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[17]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1080,7 +1181,7 @@ func (x *PutComponentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutComponentResponse.ProtoReflect.Descriptor instead.
 func (*PutComponentResponse) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{17}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *PutComponentResponse) GetComponent() *ComponentInstance {
@@ -1099,7 +1200,7 @@ type DeleteComponentRequest struct {
 
 func (x *DeleteComponentRequest) Reset() {
 	*x = DeleteComponentRequest{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[18]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1111,7 +1212,7 @@ func (x *DeleteComponentRequest) String() string {
 func (*DeleteComponentRequest) ProtoMessage() {}
 
 func (x *DeleteComponentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[18]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1124,7 +1225,7 @@ func (x *DeleteComponentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteComponentRequest.ProtoReflect.Descriptor instead.
 func (*DeleteComponentRequest) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{18}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *DeleteComponentRequest) GetName() string {
@@ -1142,7 +1243,7 @@ type DeleteComponentResponse struct {
 
 func (x *DeleteComponentResponse) Reset() {
 	*x = DeleteComponentResponse{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[19]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1154,7 +1255,7 @@ func (x *DeleteComponentResponse) String() string {
 func (*DeleteComponentResponse) ProtoMessage() {}
 
 func (x *DeleteComponentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[19]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1167,7 +1268,7 @@ func (x *DeleteComponentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteComponentResponse.ProtoReflect.Descriptor instead.
 func (*DeleteComponentResponse) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{19}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{20}
 }
 
 type CheckRequirementsRequest struct {
@@ -1180,7 +1281,7 @@ type CheckRequirementsRequest struct {
 
 func (x *CheckRequirementsRequest) Reset() {
 	*x = CheckRequirementsRequest{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[20]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1192,7 +1293,7 @@ func (x *CheckRequirementsRequest) String() string {
 func (*CheckRequirementsRequest) ProtoMessage() {}
 
 func (x *CheckRequirementsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[20]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1205,7 +1306,7 @@ func (x *CheckRequirementsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckRequirementsRequest.ProtoReflect.Descriptor instead.
 func (*CheckRequirementsRequest) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{20}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *CheckRequirementsRequest) GetComponents() []string {
@@ -1239,7 +1340,7 @@ type HostFacts struct {
 
 func (x *HostFacts) Reset() {
 	*x = HostFacts{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[21]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1251,7 +1352,7 @@ func (x *HostFacts) String() string {
 func (*HostFacts) ProtoMessage() {}
 
 func (x *HostFacts) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[21]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1264,7 +1365,7 @@ func (x *HostFacts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostFacts.ProtoReflect.Descriptor instead.
 func (*HostFacts) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{21}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *HostFacts) GetGoos() string {
@@ -1336,7 +1437,7 @@ type RequirementFound struct {
 
 func (x *RequirementFound) Reset() {
 	*x = RequirementFound{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[22]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1348,7 +1449,7 @@ func (x *RequirementFound) String() string {
 func (*RequirementFound) ProtoMessage() {}
 
 func (x *RequirementFound) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[22]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1361,7 +1462,7 @@ func (x *RequirementFound) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequirementFound.ProtoReflect.Descriptor instead.
 func (*RequirementFound) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{22}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *RequirementFound) GetName() string {
@@ -1410,7 +1511,7 @@ type ComponentRequirements struct {
 
 func (x *ComponentRequirements) Reset() {
 	*x = ComponentRequirements{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[23]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1422,7 +1523,7 @@ func (x *ComponentRequirements) String() string {
 func (*ComponentRequirements) ProtoMessage() {}
 
 func (x *ComponentRequirements) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[23]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1435,7 +1536,7 @@ func (x *ComponentRequirements) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ComponentRequirements.ProtoReflect.Descriptor instead.
 func (*ComponentRequirements) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{23}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ComponentRequirements) GetComponent() string {
@@ -1469,7 +1570,7 @@ type CheckRequirementsResponse struct {
 
 func (x *CheckRequirementsResponse) Reset() {
 	*x = CheckRequirementsResponse{}
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[24]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1481,7 +1582,7 @@ func (x *CheckRequirementsResponse) String() string {
 func (*CheckRequirementsResponse) ProtoMessage() {}
 
 func (x *CheckRequirementsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_agent_v1_agent_proto_msgTypes[24]
+	mi := &file_kild_agent_v1_agent_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1494,7 +1595,7 @@ func (x *CheckRequirementsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckRequirementsResponse.ProtoReflect.Descriptor instead.
 func (*CheckRequirementsResponse) Descriptor() ([]byte, []int) {
-	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{24}
+	return file_kild_agent_v1_agent_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *CheckRequirementsResponse) GetFacts() *HostFacts {
@@ -1521,7 +1622,7 @@ const file_kild_agent_v1_agent_proto_rawDesc = "" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x16\n" +
 	"\x06detail\x18\x03 \x01(\tR\x06detail\x12\x10\n" +
 	"\x03fix\x18\x04 \x01(\tR\x03fix\"\x10\n" +
-	"\x0eGetInfoRequest\"\x8b\x02\n" +
+	"\x0eGetInfoRequest\"\xb8\x02\n" +
 	"\x0fGetInfoResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x0e\n" +
 	"\x02os\x18\x02 \x01(\tR\x02os\x12\x16\n" +
@@ -1529,7 +1630,16 @@ const file_kild_agent_v1_agent_proto_rawDesc = "" +
 	"\farchitecture\x18\x04 \x01(\x0e2\x1f.kild.container.v1.ArchitectureR\farchitecture\x12\x1a\n" +
 	"\bhostname\x18\x05 \x01(\tR\bhostname\x12,\n" +
 	"\x06checks\x18\x06 \x03(\v2\x14.kild.agent.v1.CheckR\x06checks\x12'\n" +
-	"\x0fimage_namespace\x18\a \x01(\tR\x0eimageNamespace\"F\n" +
+	"\x0fimage_namespace\x18\a \x01(\tR\x0eimageNamespace\x12+\n" +
+	"\x04node\x18\b \x01(\v2\x17.kild.agent.v1.NodeLinkR\x04node\"\xce\x01\n" +
+	"\bNodeLink\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
+	"\x06server\x18\x03 \x01(\tR\x06server\x12\x14\n" +
+	"\x05state\x18\x04 \x01(\tR\x05state\x12\x16\n" +
+	"\x06detail\x18\x05 \x01(\tR\x06detail\x12\x19\n" +
+	"\bsince_ms\x18\x06 \x01(\x03R\asinceMs\x124\n" +
+	"\x16certificate_expires_ms\x18\a \x01(\x03R\x14certificateExpiresMs\"F\n" +
 	"\fRegistryAuth\x12\x1a\n" +
 	"\busername\x18\x01 \x01(\tR\busername\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\"\x9a\x01\n" +
@@ -1648,72 +1758,74 @@ func file_kild_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_kild_agent_v1_agent_proto_rawDescData
 }
 
-var file_kild_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_kild_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_kild_agent_v1_agent_proto_goTypes = []any{
 	(*Check)(nil),                     // 0: kild.agent.v1.Check
 	(*GetInfoRequest)(nil),            // 1: kild.agent.v1.GetInfoRequest
 	(*GetInfoResponse)(nil),           // 2: kild.agent.v1.GetInfoResponse
-	(*RegistryAuth)(nil),              // 3: kild.agent.v1.RegistryAuth
-	(*PullImageRequest)(nil),          // 4: kild.agent.v1.PullImageRequest
-	(*Image)(nil),                     // 5: kild.agent.v1.Image
-	(*PullImageResponse)(nil),         // 6: kild.agent.v1.PullImageResponse
-	(*ListImagesRequest)(nil),         // 7: kild.agent.v1.ListImagesRequest
-	(*ListImagesResponse)(nil),        // 8: kild.agent.v1.ListImagesResponse
-	(*RemoveImageRequest)(nil),        // 9: kild.agent.v1.RemoveImageRequest
-	(*RemoveImageResponse)(nil),       // 10: kild.agent.v1.RemoveImageResponse
-	(*PruneImagesRequest)(nil),        // 11: kild.agent.v1.PruneImagesRequest
-	(*PruneImagesResponse)(nil),       // 12: kild.agent.v1.PruneImagesResponse
-	(*ComponentInstance)(nil),         // 13: kild.agent.v1.ComponentInstance
-	(*ListComponentsRequest)(nil),     // 14: kild.agent.v1.ListComponentsRequest
-	(*ListComponentsResponse)(nil),    // 15: kild.agent.v1.ListComponentsResponse
-	(*PutComponentRequest)(nil),       // 16: kild.agent.v1.PutComponentRequest
-	(*PutComponentResponse)(nil),      // 17: kild.agent.v1.PutComponentResponse
-	(*DeleteComponentRequest)(nil),    // 18: kild.agent.v1.DeleteComponentRequest
-	(*DeleteComponentResponse)(nil),   // 19: kild.agent.v1.DeleteComponentResponse
-	(*CheckRequirementsRequest)(nil),  // 20: kild.agent.v1.CheckRequirementsRequest
-	(*HostFacts)(nil),                 // 21: kild.agent.v1.HostFacts
-	(*RequirementFound)(nil),          // 22: kild.agent.v1.RequirementFound
-	(*ComponentRequirements)(nil),     // 23: kild.agent.v1.ComponentRequirements
-	(*CheckRequirementsResponse)(nil), // 24: kild.agent.v1.CheckRequirementsResponse
-	(v1.Architecture)(0),              // 25: kild.container.v1.Architecture
+	(*NodeLink)(nil),                  // 3: kild.agent.v1.NodeLink
+	(*RegistryAuth)(nil),              // 4: kild.agent.v1.RegistryAuth
+	(*PullImageRequest)(nil),          // 5: kild.agent.v1.PullImageRequest
+	(*Image)(nil),                     // 6: kild.agent.v1.Image
+	(*PullImageResponse)(nil),         // 7: kild.agent.v1.PullImageResponse
+	(*ListImagesRequest)(nil),         // 8: kild.agent.v1.ListImagesRequest
+	(*ListImagesResponse)(nil),        // 9: kild.agent.v1.ListImagesResponse
+	(*RemoveImageRequest)(nil),        // 10: kild.agent.v1.RemoveImageRequest
+	(*RemoveImageResponse)(nil),       // 11: kild.agent.v1.RemoveImageResponse
+	(*PruneImagesRequest)(nil),        // 12: kild.agent.v1.PruneImagesRequest
+	(*PruneImagesResponse)(nil),       // 13: kild.agent.v1.PruneImagesResponse
+	(*ComponentInstance)(nil),         // 14: kild.agent.v1.ComponentInstance
+	(*ListComponentsRequest)(nil),     // 15: kild.agent.v1.ListComponentsRequest
+	(*ListComponentsResponse)(nil),    // 16: kild.agent.v1.ListComponentsResponse
+	(*PutComponentRequest)(nil),       // 17: kild.agent.v1.PutComponentRequest
+	(*PutComponentResponse)(nil),      // 18: kild.agent.v1.PutComponentResponse
+	(*DeleteComponentRequest)(nil),    // 19: kild.agent.v1.DeleteComponentRequest
+	(*DeleteComponentResponse)(nil),   // 20: kild.agent.v1.DeleteComponentResponse
+	(*CheckRequirementsRequest)(nil),  // 21: kild.agent.v1.CheckRequirementsRequest
+	(*HostFacts)(nil),                 // 22: kild.agent.v1.HostFacts
+	(*RequirementFound)(nil),          // 23: kild.agent.v1.RequirementFound
+	(*ComponentRequirements)(nil),     // 24: kild.agent.v1.ComponentRequirements
+	(*CheckRequirementsResponse)(nil), // 25: kild.agent.v1.CheckRequirementsResponse
+	(v1.Architecture)(0),              // 26: kild.container.v1.Architecture
 }
 var file_kild_agent_v1_agent_proto_depIdxs = []int32{
-	25, // 0: kild.agent.v1.GetInfoResponse.architecture:type_name -> kild.container.v1.Architecture
+	26, // 0: kild.agent.v1.GetInfoResponse.architecture:type_name -> kild.container.v1.Architecture
 	0,  // 1: kild.agent.v1.GetInfoResponse.checks:type_name -> kild.agent.v1.Check
-	25, // 2: kild.agent.v1.PullImageRequest.architecture:type_name -> kild.container.v1.Architecture
-	3,  // 3: kild.agent.v1.PullImageRequest.auth:type_name -> kild.agent.v1.RegistryAuth
-	25, // 4: kild.agent.v1.Image.architectures:type_name -> kild.container.v1.Architecture
-	5,  // 5: kild.agent.v1.PullImageResponse.image:type_name -> kild.agent.v1.Image
-	5,  // 6: kild.agent.v1.ListImagesResponse.images:type_name -> kild.agent.v1.Image
-	5,  // 7: kild.agent.v1.PruneImagesResponse.in_use:type_name -> kild.agent.v1.Image
-	13, // 8: kild.agent.v1.ListComponentsResponse.components:type_name -> kild.agent.v1.ComponentInstance
-	13, // 9: kild.agent.v1.PutComponentResponse.component:type_name -> kild.agent.v1.ComponentInstance
-	22, // 10: kild.agent.v1.ComponentRequirements.found:type_name -> kild.agent.v1.RequirementFound
-	21, // 11: kild.agent.v1.CheckRequirementsResponse.facts:type_name -> kild.agent.v1.HostFacts
-	23, // 12: kild.agent.v1.CheckRequirementsResponse.components:type_name -> kild.agent.v1.ComponentRequirements
-	1,  // 13: kild.agent.v1.AgentService.GetInfo:input_type -> kild.agent.v1.GetInfoRequest
-	4,  // 14: kild.agent.v1.AgentService.PullImage:input_type -> kild.agent.v1.PullImageRequest
-	7,  // 15: kild.agent.v1.AgentService.ListImages:input_type -> kild.agent.v1.ListImagesRequest
-	9,  // 16: kild.agent.v1.AgentService.RemoveImage:input_type -> kild.agent.v1.RemoveImageRequest
-	11, // 17: kild.agent.v1.AgentService.PruneImages:input_type -> kild.agent.v1.PruneImagesRequest
-	14, // 18: kild.agent.v1.AgentService.ListComponents:input_type -> kild.agent.v1.ListComponentsRequest
-	16, // 19: kild.agent.v1.AgentService.PutComponent:input_type -> kild.agent.v1.PutComponentRequest
-	18, // 20: kild.agent.v1.AgentService.DeleteComponent:input_type -> kild.agent.v1.DeleteComponentRequest
-	20, // 21: kild.agent.v1.AgentService.CheckRequirements:input_type -> kild.agent.v1.CheckRequirementsRequest
-	2,  // 22: kild.agent.v1.AgentService.GetInfo:output_type -> kild.agent.v1.GetInfoResponse
-	6,  // 23: kild.agent.v1.AgentService.PullImage:output_type -> kild.agent.v1.PullImageResponse
-	8,  // 24: kild.agent.v1.AgentService.ListImages:output_type -> kild.agent.v1.ListImagesResponse
-	10, // 25: kild.agent.v1.AgentService.RemoveImage:output_type -> kild.agent.v1.RemoveImageResponse
-	12, // 26: kild.agent.v1.AgentService.PruneImages:output_type -> kild.agent.v1.PruneImagesResponse
-	15, // 27: kild.agent.v1.AgentService.ListComponents:output_type -> kild.agent.v1.ListComponentsResponse
-	17, // 28: kild.agent.v1.AgentService.PutComponent:output_type -> kild.agent.v1.PutComponentResponse
-	19, // 29: kild.agent.v1.AgentService.DeleteComponent:output_type -> kild.agent.v1.DeleteComponentResponse
-	24, // 30: kild.agent.v1.AgentService.CheckRequirements:output_type -> kild.agent.v1.CheckRequirementsResponse
-	22, // [22:31] is the sub-list for method output_type
-	13, // [13:22] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	3,  // 2: kild.agent.v1.GetInfoResponse.node:type_name -> kild.agent.v1.NodeLink
+	26, // 3: kild.agent.v1.PullImageRequest.architecture:type_name -> kild.container.v1.Architecture
+	4,  // 4: kild.agent.v1.PullImageRequest.auth:type_name -> kild.agent.v1.RegistryAuth
+	26, // 5: kild.agent.v1.Image.architectures:type_name -> kild.container.v1.Architecture
+	6,  // 6: kild.agent.v1.PullImageResponse.image:type_name -> kild.agent.v1.Image
+	6,  // 7: kild.agent.v1.ListImagesResponse.images:type_name -> kild.agent.v1.Image
+	6,  // 8: kild.agent.v1.PruneImagesResponse.in_use:type_name -> kild.agent.v1.Image
+	14, // 9: kild.agent.v1.ListComponentsResponse.components:type_name -> kild.agent.v1.ComponentInstance
+	14, // 10: kild.agent.v1.PutComponentResponse.component:type_name -> kild.agent.v1.ComponentInstance
+	23, // 11: kild.agent.v1.ComponentRequirements.found:type_name -> kild.agent.v1.RequirementFound
+	22, // 12: kild.agent.v1.CheckRequirementsResponse.facts:type_name -> kild.agent.v1.HostFacts
+	24, // 13: kild.agent.v1.CheckRequirementsResponse.components:type_name -> kild.agent.v1.ComponentRequirements
+	1,  // 14: kild.agent.v1.AgentService.GetInfo:input_type -> kild.agent.v1.GetInfoRequest
+	5,  // 15: kild.agent.v1.AgentService.PullImage:input_type -> kild.agent.v1.PullImageRequest
+	8,  // 16: kild.agent.v1.AgentService.ListImages:input_type -> kild.agent.v1.ListImagesRequest
+	10, // 17: kild.agent.v1.AgentService.RemoveImage:input_type -> kild.agent.v1.RemoveImageRequest
+	12, // 18: kild.agent.v1.AgentService.PruneImages:input_type -> kild.agent.v1.PruneImagesRequest
+	15, // 19: kild.agent.v1.AgentService.ListComponents:input_type -> kild.agent.v1.ListComponentsRequest
+	17, // 20: kild.agent.v1.AgentService.PutComponent:input_type -> kild.agent.v1.PutComponentRequest
+	19, // 21: kild.agent.v1.AgentService.DeleteComponent:input_type -> kild.agent.v1.DeleteComponentRequest
+	21, // 22: kild.agent.v1.AgentService.CheckRequirements:input_type -> kild.agent.v1.CheckRequirementsRequest
+	2,  // 23: kild.agent.v1.AgentService.GetInfo:output_type -> kild.agent.v1.GetInfoResponse
+	7,  // 24: kild.agent.v1.AgentService.PullImage:output_type -> kild.agent.v1.PullImageResponse
+	9,  // 25: kild.agent.v1.AgentService.ListImages:output_type -> kild.agent.v1.ListImagesResponse
+	11, // 26: kild.agent.v1.AgentService.RemoveImage:output_type -> kild.agent.v1.RemoveImageResponse
+	13, // 27: kild.agent.v1.AgentService.PruneImages:output_type -> kild.agent.v1.PruneImagesResponse
+	16, // 28: kild.agent.v1.AgentService.ListComponents:output_type -> kild.agent.v1.ListComponentsResponse
+	18, // 29: kild.agent.v1.AgentService.PutComponent:output_type -> kild.agent.v1.PutComponentResponse
+	20, // 30: kild.agent.v1.AgentService.DeleteComponent:output_type -> kild.agent.v1.DeleteComponentResponse
+	25, // 31: kild.agent.v1.AgentService.CheckRequirements:output_type -> kild.agent.v1.CheckRequirementsResponse
+	23, // [23:32] is the sub-list for method output_type
+	14, // [14:23] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_kild_agent_v1_agent_proto_init() }
@@ -1727,7 +1839,7 @@ func file_kild_agent_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_agent_v1_agent_proto_rawDesc), len(file_kild_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   25,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

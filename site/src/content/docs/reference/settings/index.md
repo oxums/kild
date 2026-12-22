@@ -26,6 +26,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`cache`](/reference/settings/cache/) | 7 |
 | [`challenge`](/reference/settings/challenge/) | 7 |
 | [`chat`](/reference/settings/chat/) | 13 |
+| [`cluster`](/reference/settings/cluster/) | 32 |
 | [`coding`](/reference/settings/coding/) | 14 |
 | [`compat`](/reference/settings/compat/) | 7 |
 | [`component`](/reference/settings/component/) | 37 |
@@ -45,7 +46,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`envs`](/reference/settings/envs/) | 19 |
 | [`events`](/reference/settings/events/) | 6 |
 | [`files`](/reference/settings/files/) | 8 |
-| [`flags`](/reference/settings/flags/) | 17 |
+| [`flags`](/reference/settings/flags/) | 18 |
 | [`functions`](/reference/settings/functions/) | 48 |
 | [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |
@@ -79,7 +80,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`router`](/reference/settings/router/) | 26 |
 | [`runtime`](/reference/settings/runtime/) | 1 |
 | [`s3`](/reference/settings/s3/) | 34 |
-| [`sandbox`](/reference/settings/sandbox/) | 32 |
+| [`sandbox`](/reference/settings/sandbox/) | 34 |
 | [`scan`](/reference/settings/scan/) | 18 |
 | [`secrets`](/reference/settings/secrets/) | 1 |
 | [`server`](/reference/settings/server/) | 9 |

@@ -46,5 +46,7 @@ kild agent [flags]
 | Command | What it does |
 |---|---|
 | [`kild agent images`](/reference/cli/kild-agent-images/) | List, pull, remove and prune the node's images |
+| [`kild agent join`](/reference/cli/kild-agent-join/) | Make this machine a node of another Kild (root) |
+| [`kild agent leave`](/reference/cli/kild-agent-leave/) | Stop being a node: remove what the other Kild ran here, and its certificate (root) |
 | [`kild agent status`](/reference/cli/kild-agent-status/) | Show the agent's checks and host components |
 

@@ -1,0 +1,678 @@
+package nodes
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/nodes/link"
+	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/update"
+)
+
+// Check is one thing a machine needs.
+type Check struct {
+	Step    string `json:"step" enum:"containerd,network,sandboxes,system" doc:"Which part of being ready it belongs to."`
+	Name    string `json:"name"`
+	OK      bool   `json:"ok"`
+	Detail  string `json:"detail,omitempty"`
+	Fix     string `json:"fix,omitempty" doc:"What is wrong and how to fix it, when not ok."`
+	Command string `json:"command,omitempty" doc:"The command for that machine."`
+}
+
+// Step is one line of the checklist a joining machine works through.
+type Step struct {
+	ID    string `json:"id" enum:"command,certificate,connected,containerd,network,ready"`
+	Title string `json:"title"`
+	State string `json:"state" enum:"waiting,running,done,failed"`
+}
+
+// Drain is a drain as shown.
+type Drain struct {
+	StartedAt time.Time `json:"startedAt"`
+	By        string    `json:"by,omitempty"`
+	AsksAt    time.Time `json:"asksAt" doc:"When it stops waiting for work in use and asks."`
+	Asks      bool      `json:"asks" doc:"It waited long enough: finish it with force, or cancel."`
+	Done      bool      `json:"done"`
+}
+
+// Node is a machine.
+type Node struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Server bool   `json:"server" doc:"The server's own machine: always there, never joined."`
+	State  string `json:"state" enum:"joining,unreachable,draining,drained,cordoned,needs_update,not_ready,ready"`
+	Detail string `json:"detail,omitempty" doc:"The state in words, with the fix when there is one."`
+	Usable bool   `json:"usable" doc:"New work may be placed here."`
+	Facts
+	Address      string     `json:"address,omitempty" doc:"Where its connection comes from."`
+	JoinedAt     *time.Time `json:"joinedAt,omitempty"`
+	LastSeen     *time.Time `json:"lastSeen,omitempty"`
+	Certificate  *time.Time `json:"certificateExpiresAt,omitempty" doc:"Nodes renew it on their own."`
+	Cordoned     bool       `json:"cordoned"`
+	Drain        *Drain     `json:"drain,omitempty"`
+	NeedsUpdate  bool       `json:"needsUpdate"`
+	UpdateFailed string     `json:"updateFailed,omitempty"`
+	Updating     bool       `json:"updating"`
+	Usage        *Usage     `json:"usage,omitempty"`
+	Stale        bool       `json:"stale" doc:"The numbers are from its last answer, not from now."`
+	Checks       []Check    `json:"checks" nullable:"false"`
+	CheckedAt    *time.Time `json:"checkedAt,omitempty"`
+	Checking     bool       `json:"checking"`
+	Steps        []Step     `json:"steps" nullable:"false" doc:"The checklist of a machine that is joining."`
+	Warnings     []string   `json:"warnings" nullable:"false"`
+	Work         []Work     `json:"work" nullable:"false" doc:"What runs there."`
+}
+
+// away reports whether a node counts as unreachable. Callers hold mu. After a
+// server restart every node gets the same time to come back.
+func (s *Service) away(m *member) bool {
+	if s.connected(m) {
+		return false
+	}
+	seen := m.lastSeen
+	if s.started.After(seen) {
+		seen = s.started
+	}
+	return s.now().Sub(seen) >= dur(s.cfg, link.SetHeartbeatTimeout)
+}
+
+func (s *Service) connected(m *member) bool {
+	for _, t := range m.conns {
+		if t.live() {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *member) missing() *Check {
+	for i, c := range m.checks {
+		if !c.OK {
+			return &m.checks[i]
+		}
+	}
+	return nil
+}
+
+// status is a node's state and its words. Callers hold mu.
+func (s *Service) status(m *member) (state, detail string) {
+	name := m.rec.Name
+	_, skew := Skew(s.o.Version, m.rec.Facts.Version)
+	switch {
+	case m.rec.ConnectedAt.IsZero():
+		return StateJoining, "It has its certificate and has not connected yet"
+	case s.away(m):
+		return StateUnreachable, fmt.Sprintf("Unreachable since %s. Its sandboxes keep running. Check that the machine is on and online, then on it: sudo journalctl -u kild-agent -n 50", since(m.lastSeen, s.now()))
+	case m.rec.Drain != nil && m.rec.Drain.Done:
+		return StateDrained, "Nothing runs here, and it gets no new work until you allow it again. What was paused is kept on it"
+	case m.rec.Drain != nil:
+		return StateDraining, "Moving work away"
+	case m.rec.Cordoned:
+		return StateCordoned, "No new work. What runs there stays"
+	case skew != "":
+		return StateNeedsUpdate, skew
+	case m.missing() != nil:
+		return StateNotReady, m.missing().Name + ": " + m.missing().Fix
+	case m.checkedAt.IsZero() && m.problem != "":
+		return StateNotReady, m.problem
+	case m.checkedAt.IsZero():
+		return StateNotReady, "Checking what " + name + " has installed"
+	}
+	return StateReady, ""
+}
+
+// Skew decides whether a node's version may take new work: the server's own, or
+// one minor version older, never newer. Development builds count as the same.
+func Skew(server, node string) (ok bool, why string) {
+	sv, ok1 := update.ParseVersion(server)
+	nv, ok2 := update.ParseVersion(node)
+	if !ok1 || !ok2 {
+		return true, ""
+	}
+	switch {
+	case nv.Compare(sv) > 0:
+		return false, fmt.Sprintf("It runs Kild %s, newer than the server's %s. Update the server first: kild update", nv.Raw, sv.Raw)
+	case nv.Major != sv.Major || sv.Minor-nv.Minor > 1:
+		return false, fmt.Sprintf("It runs Kild %s and the server %s; one minor version older is the most that works. Update the node: kild nodes update <name>. What runs there stays", nv.Raw, sv.Raw)
+	}
+	return true, ""
+}
+
+// view is a node as shown, without its work. Callers hold mu.
+func (s *Service) view(m *member) Node {
+	r := &m.rec
+	state, detail := s.status(m)
+	n := Node{ID: m.id, Name: r.Name, State: state, Detail: detail, Usable: state == StateReady, Facts: r.Facts, Address: r.Address,
+		JoinedAt: &r.JoinedAt, Certificate: &r.Expires, Cordoned: r.Cordoned, Usage: m.usage, Stale: !s.connected(m),
+		UpdateFailed: m.updateErr, Updating: !m.updating.IsZero() && s.now().Sub(m.updating) < dur(s.cfg, SetUpdateTimeout) && m.updateErr == "",
+		Checks: append([]Check{}, m.checks...), Checking: m.checking, Steps: s.steps(m), Warnings: []string{}, Work: []Work{}}
+	joined, expires := r.JoinedAt, r.Expires
+	n.JoinedAt, n.Certificate = &joined, &expires
+	if seen := m.lastSeen; !seen.IsZero() {
+		n.LastSeen = &seen
+	}
+	if at := m.checkedAt; !at.IsZero() {
+		n.CheckedAt = &at
+	}
+	ok, _ := Skew(s.o.Version, r.Facts.Version)
+	n.NeedsUpdate = !ok
+	if d := r.Drain; d != nil {
+		asks := d.StartedAt.Add(dur(s.cfg, link.SetDrainTimeout))
+		n.Drain = &Drain{StartedAt: d.StartedAt, By: d.By, AsksAt: asks, Done: d.Done, Asks: !d.Done && !s.now().Before(asks)}
+	}
+	if m.twin != "" && s.now().Sub(m.twinAt) < 10*dur(s.cfg, link.SetMaxBackoff) { // a copy's agent asks again at least that often
+		n.Warnings = append(n.Warnings, m.twin)
+	}
+	if d := m.skew.Abs(); d > dur(s.cfg, link.SetClockTolerance) {
+		n.Warnings = append(n.Warnings, fmt.Sprintf("Its clock is %s off the server's, so its certificate will stop working. On it, run: sudo timedatectl set-ntp true", d.Round(time.Second)))
+	}
+	if m.updateErr != "" {
+		n.Warnings = append(n.Warnings, "Its last update did not finish: "+m.updateErr)
+	}
+	if left := r.Expires.Sub(s.now()); left < 0 && !s.connected(m) {
+		n.Warnings = append(n.Warnings, fmt.Sprintf("Its certificate ran out. It renews by itself when it comes back before %s", stamp(r.Expires.Add(dur(s.cfg, link.SetExpiredGrace)))))
+	}
+	return n
+}
+
+// steps is the checklist: each step is done, running, failed or still waiting
+// for the one before it.
+func (s *Service) steps(m *member) []Step {
+	out := []Step{{ID: "command", Title: "Command run", State: "done"}, {ID: "certificate", Title: "Certificate issued", State: "done"}}
+	add := func(id, title string, done, failed bool) {
+		state := "waiting"
+		prev := out[len(out)-1].State
+		switch {
+		case done:
+			state = "done"
+		case failed:
+			state = "failed"
+		case prev == "done":
+			state = "running"
+		}
+		out = append(out, Step{ID: id, Title: title, State: state})
+	}
+	up, checked := s.connected(m), !m.checkedAt.IsZero()
+	add("connected", "Connected", up, false)
+	bad := map[string]bool{}
+	for _, c := range m.checks {
+		if !c.OK {
+			bad[c.Step] = true
+		}
+	}
+	add("containerd", "containerd found", up && checked && !bad["containerd"], up && bad["containerd"])
+	add("network", "Network found", up && checked && !bad["network"], up && bad["network"])
+	state, _ := s.status(m)
+	add("ready", "Ready", state == StateReady, up && checked && state != StateReady)
+	return out
+}
+
+// List is every joined node, oldest first, without asking any of them: a node
+// that hangs shows its last answer, marked as old.
+func (s *Service) List(ctx context.Context) ([]Node, error) {
+	out := []Node{}
+	s.mu.Lock()
+	err := s.notLoaded()
+	s.mu.Unlock()
+	ids := s.ids()
+	if err != nil || len(ids) == 0 {
+		return out, err
+	}
+	work, err := s.placed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, id := range ids {
+		if m := s.members[id]; m != nil {
+			n := s.view(m)
+			n.Work = append(n.Work, work[id]...)
+			out = append(out, n)
+		}
+	}
+	return out, nil
+}
+
+// placed is what is on every node.
+func (s *Service) placed(ctx context.Context) (map[string][]Work, error) {
+	if s.work == nil {
+		return nil, nil
+	}
+	return s.work.On(ctx)
+}
+
+// Get is one node by name or id, with its work.
+func (s *Service) Get(ctx context.Context, ref string) (*Node, error) {
+	m, err := s.find(ref)
+	if err != nil {
+		return nil, err
+	}
+	work, err := s.placed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := s.view(m)
+	n.Work = append(n.Work, work[m.id]...)
+	return &n, nil
+}
+
+// Ready is a node that may get new work, with its free memory.
+type Ready struct {
+	ID, Name, Arch string
+	MemoryFree     uint64
+}
+
+// Ready lists the nodes that may get new work.
+func (s *Service) Ready() []Ready {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Ready
+	for _, m := range s.members {
+		if st, _ := s.status(m); st == StateReady && s.connected(m) && m.usage != nil {
+			out = append(out, Ready{ID: m.id, Name: m.rec.Name, Arch: m.rec.Facts.Arch, MemoryFree: m.usage.MemoryAvailable})
+		}
+	}
+	return out
+}
+
+// Option is a machine as people who may create sandboxes see it: no addresses, no sizes.
+type Option struct {
+	ID     string `json:"id" doc:"server: the server's own machine."`
+	Name   string `json:"name"`
+	Arch   string `json:"arch,omitempty"`
+	Usable bool   `json:"usable" doc:"It takes new sandboxes now."`
+	Reason string `json:"reason,omitempty" doc:"Why it takes none."`
+}
+
+// Names lists the nodes for a picker, oldest first; empty while no machine joined.
+func (s *Service) Names() []Option {
+	var out []Option
+	ids := s.ids()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, id := range ids {
+		if m := s.members[id]; m != nil {
+			o := Option{ID: m.id, Name: m.rec.Name, Arch: m.rec.Facts.Arch}
+			st, _ := s.status(m)
+			if o.Usable = st == StateReady; !o.Usable {
+				o.Reason = "It is " + stateWord(st)
+			}
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// Usable resolves a node someone picked for new work, or says why it cannot take any.
+func (s *Service) Usable(ref string) (Ready, error) {
+	m, err := s.find(ref)
+	if err != nil {
+		return Ready{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if st, why := s.status(m); st != StateReady {
+		return Ready{}, problem(409, "node_not_usable", "This node takes no new work", fmt.Sprintf("node %s is %s. %s. Pick another node, or fix this one on Settings, Nodes", m.rec.Name, stateWord(st), why))
+	}
+	r := Ready{ID: m.id, Name: m.rec.Name, Arch: m.rec.Facts.Arch}
+	if m.usage != nil {
+		r.MemoryFree = m.usage.MemoryAvailable
+	}
+	return r, nil
+}
+
+func stateWord(st string) string {
+	switch st {
+	case StateNotReady:
+		return "not ready"
+	case StateNeedsUpdate:
+		return "waiting for an update"
+	case StateCordoned:
+		return "closed for new work"
+	}
+	return st
+}
+
+// announce publishes states that changed on their own, such as a node going
+// quiet, and tells the admins about nodes that went and came back.
+func (s *Service) announce(ctx context.Context) {
+	type change struct{ id, name, from, to, detail string }
+	var changes []change
+	s.mu.Lock()
+	for _, m := range s.members {
+		st, detail := s.status(m)
+		if st != m.announced {
+			changes = append(changes, change{m.id, m.rec.Name, m.announced, st, detail})
+			m.announced = st
+		}
+	}
+	s.mu.Unlock()
+	for _, c := range changes {
+		s.changed(c.id)
+		switch {
+		case c.to == StateUnreachable && c.from != "":
+			s.o.Notify(ctx, "Node "+c.name+" is unreachable", c.detail, true)
+		case c.from == StateUnreachable:
+			s.o.Notify(ctx, "Node "+c.name+" is back", "It is connected again.", false)
+		}
+	}
+}
+
+// ---- drain and remove ----
+
+// StartDrain closes a node for new work and moves what it can away: idle work
+// at once, work in use when it ends or when an admin says so with force.
+func (s *Service) StartDrain(ctx context.Context, ref string, force bool) error {
+	m, err := s.find(ref)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	away := s.away(m) || !s.connected(m)
+	s.mu.Unlock()
+	if away {
+		return s.asProblem(s.unreachable(m.id))
+	}
+	started := false
+	err = s.update(ctx, m.id, func(r *record) error {
+		if r.Drain == nil {
+			started = true
+			r.Drain = &drain{StartedAt: s.now().UTC(), By: store.Actor(ctx), WasCordoned: r.Cordoned}
+		}
+		r.Cordoned = true
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if started {
+		s.audit(ctx, "node.drain", m.id, s.Name(m.id), nil)
+	}
+	s.changed(m.id)
+	if s.work == nil {
+		return nil
+	}
+	did, err := s.work.Clear(ctx, m.id, force)
+	if force || len(did) > 0 {
+		s.audit(ctx, "node.drain.clear", m.id, s.Name(m.id), map[string]any{"force": force, "did": did})
+	}
+	return err
+}
+
+// CancelDrain goes back to how the node was before the drain.
+func (s *Service) CancelDrain(ctx context.Context, ref string) error {
+	m, err := s.find(ref)
+	if err != nil {
+		return err
+	}
+	err = s.update(ctx, m.id, func(r *record) error {
+		if r.Drain == nil {
+			return problem(409, "conflict", "Not draining", "node "+r.Name+" is not being drained, so there is nothing to cancel")
+		}
+		r.Cordoned, r.Drain = r.Drain.WasCordoned, nil
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.audit(ctx, "node.drain.cancel", m.id, s.Name(m.id), nil)
+	s.changed(m.id)
+	return nil
+}
+
+// watchDrains finishes drains whose node became empty, and moves work that went idle.
+func (s *Service) watchDrains(ctx context.Context) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.now().Sub(s.drainsAt) < dur(s.cfg, link.SetHeartbeat) {
+		return
+	}
+	s.drainsAt = s.now()
+	for id, m := range s.members {
+		if d := m.rec.Drain; d == nil || d.Done || m.stepping || !s.connected(m) {
+			continue
+		}
+		m.stepping = true
+		go func() { // each on its own: a node that never answers holds up no other
+			if err := s.stepDrain(ctx, id); err != nil && ctx.Err() == nil {
+				s.log.Warn("draining a node", "node", id, "err", err)
+			}
+			s.mu.Lock()
+			m.stepping = false
+			s.mu.Unlock()
+		}()
+	}
+}
+
+func (s *Service) stepDrain(ctx context.Context, id string) error {
+	if s.work != nil {
+		if _, err := s.work.Clear(ctx, id, false); err != nil {
+			return err
+		}
+		left, err := s.placed(ctx)
+		if err != nil {
+			return err
+		}
+		for _, w := range left[id] {
+			if w.Running {
+				return nil
+			}
+		}
+	}
+	err := s.update(ctx, id, func(r *record) error {
+		if r.Drain != nil {
+			r.Drain.Done = true
+		}
+		return nil
+	})
+	s.changed(id)
+	return err
+}
+
+// How Remove treats what is on the node.
+const (
+	RemoveDelete = "delete" // all of it is deleted first, which needs the node connected
+	RemoveLeave  = "leave"  // nothing there is touched: it is marked lost
+)
+
+// Remove takes a node out of Kild. how is what the admin agreed to; "" picks
+// delete for a connected node and leave for an unreachable one. A connected node
+// can be left too: one that is broken, or no longer trusted, may never finish deleting.
+func (s *Service) Remove(ctx context.Context, ref, how string) (left string, err error) {
+	m, err := s.find(ref)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	name, up, gone := m.rec.Name, s.connected(m), s.away(m) || m.rec.ConnectedAt.IsZero()
+	s.mu.Unlock()
+	switch {
+	case how == RemoveDelete && !up:
+		return "", s.asProblem(s.unreachable(m.id))
+	case how == "" && up:
+		how = RemoveDelete
+	case how == "" && gone:
+		how = RemoveLeave
+	case how == "":
+		return "", problem(409, "node_reconnecting", "Its connection just ended", "node "+name+" lost its connection a moment ago and is probably about to come back. Wait until it is back or counts as unreachable, "+
+			"or say what to do with what runs there: work=delete once it is back, work=leave to stop nothing there")
+	}
+	if err := s.update(ctx, m.id, func(r *record) error { r.Cordoned = true; return nil }); err != nil { // nothing new arrives meanwhile
+		return "", err
+	}
+	all, err := s.placed(ctx)
+	if err != nil {
+		return "", err
+	}
+	if how == RemoveDelete && s.work != nil {
+		if err := s.work.Delete(ctx, m.id); err != nil {
+			return "", problem(502, "node_work_stays", "Not everything on it could be deleted",
+				fmt.Sprintf("node %s is still part of Kild and closed for new work. %s Try again, or remove it without stopping what is left there (kild nodes remove %s --leave-work)", name, sentence(Clean(connectMessage(err), 2000)), name))
+		}
+	}
+	if err := s.forget(ctx, m); err != nil {
+		return "", err
+	}
+	s.audit(ctx, "node.remove", m.id, name, map[string]any{"work": how, "connected": up})
+	if how == RemoveLeave {
+		if s.work != nil { // after the node is gone, so nothing waits for an answer from it; the owners of the work catch up by themselves if this fails
+			if err := s.work.Lost(ctx, m.id); err != nil {
+				s.log.Warn("marking what ran on a removed node", "node", m.id, "err", err)
+			}
+		}
+		running := 0
+		for _, w := range all[m.id] {
+			if w.Running {
+				running++
+			}
+		}
+		if running > 0 {
+			left = fmt.Sprintf("%d of its sandboxes may still run on that machine. ", running)
+		}
+		left += "Nothing there was stopped. To clean the machine up, run on it: sudo kild agent leave"
+	}
+	s.changed(m.id)
+	return left, nil
+}
+
+func sentence(s string) string { return strings.TrimRight(s, ". ") + "." }
+
+// forget deletes a node's record and ends its connections and open commands.
+func (s *Service) forget(ctx context.Context, m *member) error {
+	s.wmu.Lock()
+	err := s.revokeFor(ctx, s.st, m.id)
+	if err == nil {
+		err = s.countTokens(ctx)
+	}
+	if err == nil {
+		err = s.st.Tx(ctx, func(tx store.Tx) error {
+			if err := tx.PutRecord(ctx, &store.Record{Kind: kindRemoved, ID: m.id, Scope: "instance", Data: []byte(`{}`)}); err != nil {
+				return err
+			}
+			return tx.DeleteRecord(ctx, kindNode, m.id)
+		})
+	}
+	var conns []*tunnel
+	if err == nil {
+		s.mu.Lock()
+		conns = m.cut()
+		delete(s.members, m.id)
+		s.mu.Unlock()
+	}
+	s.wmu.Unlock()
+	for _, t := range conns {
+		t.close()
+	}
+	return err
+}
+
+func (s *Service) asProblem(err error) error {
+	var u *Unreachable
+	if errors.As(err, &u) {
+		_, code, title, detail := u.Problem()
+		return problem(503, code, title, detail)
+	}
+	return err
+}
+
+// ---- checks and updates ----
+
+// Check asks a node what it has installed, now.
+func (s *Service) Check(ctx context.Context, ref string) (*Node, error) {
+	m, err := s.find(ref)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.check(ctx, m, true); err != nil {
+		return nil, s.asProblem(err)
+	}
+	return s.Get(ctx, m.id)
+}
+
+func (s *Service) check(ctx context.Context, m *member, fresh bool) error {
+	if s.o.Inspect == nil {
+		s.mu.Lock()
+		m.checkedAt = s.now()
+		s.mu.Unlock()
+		return nil
+	}
+	s.mu.Lock()
+	m.checking = true
+	s.mu.Unlock()
+	s.changed(m.id)
+	cctx, cancel := context.WithTimeout(ctx, dur(s.cfg, SetCheckTimeout))
+	defer cancel()
+	checks, err := s.o.Inspect(cctx, m.id, fresh)
+	s.mu.Lock()
+	m.checking = false
+	for i := range checks { // parts of them are the machine's own words
+		c := &checks[i]
+		c.Name, c.Detail, c.Fix = Clean(c.Name, 80), Clean(c.Detail, 600), Clean(c.Fix, 600)
+	}
+	if err == nil {
+		m.checks, m.checkedAt, m.problem = checks, s.now(), ""
+	} else {
+		m.problem = "Its check did not finish: " + Clean(err.Error(), 400) + ". Run it again with: kild nodes check " + m.rec.Name
+	}
+	s.mu.Unlock()
+	s.changed(m.id)
+	return err
+}
+
+// Update starts a node's own updater for the server's version, one node at a
+// time: a bad release then stops at the first.
+func (s *Service) Update(ctx context.Context, ref string) error {
+	m, err := s.find(ref)
+	if err != nil {
+		return err
+	}
+	if _, ok := update.ParseVersion(s.o.Version); !ok {
+		return problem(409, "conflict", "The server is a development build", "Nodes update to the server's released version, and "+s.o.Version+" is not one. Copy the binary to the node by hand and restart its agent")
+	}
+	s.mu.Lock()
+	for _, o := range s.members {
+		if o != m && !o.updating.IsZero() && o.updateErr == "" && s.now().Sub(o.updating) < dur(s.cfg, SetUpdateTimeout) {
+			s.mu.Unlock()
+			return problem(409, "conflict", "Another node is updating", "Nodes update one at a time, and "+o.rec.Name+" is not back yet. Try again when it is ready")
+		}
+	}
+	t := func() *tunnel {
+		for _, t := range m.conns {
+			if t.live() {
+				return t
+			}
+		}
+		return nil
+	}()
+	if t != nil {
+		m.updating, m.updateErr = s.now(), ""
+	}
+	s.mu.Unlock()
+	if t == nil {
+		return s.asProblem(s.unreachable(m.id))
+	}
+	if err := t.update(ctx, s.o.Version, dur(s.cfg, SetCheckTimeout)); err != nil {
+		s.mu.Lock()
+		m.updating = time.Time{}
+		s.mu.Unlock()
+		return problem(502, "update_failed", "The node did not start its update", Clean(connectMessage(err), 400))
+	}
+	s.audit(ctx, "node.update", m.id, s.Name(m.id), map[string]string{"version": s.o.Version})
+	s.changed(m.id)
+	return nil
+}
+
+// SetUpdateTimeout: a node that is not back by then no longer blocks the next one.
+var SetUpdateTimeout = config.NewDuration("cluster.update.timeout", 10*time.Minute, config.GroupOf("Nodes"), config.IsAdvanced(), config.UnitOf("ms"), config.Range(30_000, 3_600_000),
+	config.Desc("Update timeout", "How long a node may take to update and come back before the next one may start."))
+
+// SetCheckTimeout is longer than a page waits: a check may boot a throwaway sandbox.
+var SetCheckTimeout = config.NewDuration("cluster.check.timeout", time.Minute, config.GroupOf("Nodes"), config.IsAdvanced(), config.UnitOf("ms"), config.Range(1000, 600_000),
+	config.Desc("Check timeout", "How long Run checks waits for a node to look at what it has installed."))

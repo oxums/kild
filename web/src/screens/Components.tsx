@@ -41,7 +41,7 @@ export function ComponentsScreen() {
     void navigate({ to: "/components", hash: component === undefined ? undefined : component ? `add=${component}` : "add", replace });
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
-  const list = (data ?? []).filter((c) => !needle || `${c.name} ${c.component} ${c.kind}`.toLowerCase().includes(needle));
+  const list = (data ?? []).filter((c) => !needle || `${c.name} ${c.component} ${c.kind} ${c.nodeName ?? ""}`.toLowerCase().includes(needle));
   const groups = new Map<string, ComponentInstance[]>();
   for (const c of list) groups.set(c.kind, [...(groups.get(c.kind) ?? []), c]);
 
@@ -101,7 +101,7 @@ function ComponentCard({ c }: { c: ComponentInstance }) {
       ? [
           { kind: "item", label: "Open", onSelect: () => void open() },
           { kind: "item", label: c.configNote ? "View configuration" : "Configure…", icon: Settings2, onSelect: () => void open(true) },
-          { kind: "item", label: "Copy restart command", icon: RotateCcw, onSelect: () => void copy("sudo systemctl restart kild-agent", "command") },
+          { kind: "item", label: "Copy restart command", icon: RotateCcw, onSelect: () => void copy("sudo systemctl restart kild-agent", c.nodeName ? `command for ${c.nodeName}` : "command") },
           { kind: "separator" },
           { kind: "item", label: "Copy id", icon: Copy, onSelect: () => void copy(c.id, "id") },
           { kind: "item", label: "Copy component", icon: Copy, onSelect: () => void copy(c.component, "component") },
@@ -138,7 +138,7 @@ function ComponentCard({ c }: { c: ComponentInstance }) {
         )}
         <HealthBadge state={c.state} enabled={c.enabled} />
         {c.agent ? (
-          <AgentPill className="pointer-events-auto" />
+          <AgentPill c={c} className="pointer-events-auto" />
         ) : (
           <Tip content={c.enabled ? "Enabled · click to disable" : "Disabled · click to enable"}>
             <span className="pointer-events-auto relative flex">

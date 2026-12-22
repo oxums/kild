@@ -62,6 +62,18 @@ message GetInfoResponse {
   string hostname = 5;
   repeated Check checks = 6;
   string image_namespace = 7; // the containerd namespace images live in
+  NodeLink node = 8; // set when this machine joined another Kild (kild agent join)
+}
+
+// NodeLink is this machine's connection to the Kild server it joined (kild.node.v1).
+message NodeLink {
+  string node_id = 1;
+  string name = 2;
+  string server = 3; // the address it dials
+  string state = 4; // "connecting", "connected", "refused" (it stopped asking)
+  string detail = 5; // why it is not connected, and the fix
+  int64 since_ms = 6;
+  int64 certificate_expires_ms = 7;
 }
 
 message RegistryAuth {

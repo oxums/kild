@@ -319,7 +319,7 @@ func (Protocol) EnumDescriptor() ([]byte, []int) {
 type WorkloadState int32
 
 const (
-	WorkloadState_WORKLOAD_STATE_UNSPECIFIED WorkloadState = 0
+	WorkloadState_WORKLOAD_STATE_UNSPECIFIED WorkloadState = 0 // it exists and its state cannot be read now, so it may well run: ask again
 	WorkloadState_WORKLOAD_STATE_PENDING     WorkloadState = 1
 	WorkloadState_WORKLOAD_STATE_CREATING    WorkloadState = 2 // pulling, unpacking
 	WorkloadState_WORKLOAD_STATE_STARTING    WorkloadState = 3

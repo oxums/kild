@@ -220,6 +220,7 @@ type Marker struct {
 	// EnvFiles hold the server's environment, later files winning: its
 	// launcher, then /etc/<name>/<name>.env.
 	EnvFiles []string `json:"envFiles,omitempty"`
+	Node     bool     `json:"node,omitempty"` // joined another Kild: an agent and no server
 }
 
 // MarkerDir holds one marker per instance installed on this host.

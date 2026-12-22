@@ -1,0 +1,343 @@
+package api_test
+
+import (
+	"net"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lu2000luk/kild/core/api"
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/nodes/nodetest"
+)
+
+type nodeJoin struct {
+	ID, Token, Command, Rejoin, NodeID string
+	Servers                            []string
+	Listener                           struct{ Address string }
+}
+
+type nodeView struct {
+	ID, Name, State, Detail  string
+	Server, Usable, Cordoned bool
+	Stale                    bool
+	Usage                    *struct{ CPUCores float64 }
+	Checks                   []struct{ Name string }
+	Drain                    *struct{ Done bool }
+}
+
+// nodeHarness listens for nodes on a free loopback port and gives up on a silent one after half a second.
+func nodeHarness(t *testing.T, opts ...func(*api.Options)) *harness {
+	h := newHarness(t, opts...)
+	free, err := net.Listen("tcp", "127.0.0.1:0") // a join command names the port, so it has to be known
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = free.Close()
+	for k, v := range map[string]any{"cluster.listen.default": free.Addr().String(), "cluster.call.timeout": 500, "cluster.heartbeat.interval": 100, "cluster.join.refusal_delay": 0} {
+		if err := h.cfg.Set(config.Ref{Scope: config.ScopeInstance}, k, v, ""); err != nil {
+			t.Fatal(k, err)
+		}
+	}
+	return h
+}
+
+// node adds a machine through the API's own command.
+func (c *client) node(name string) *nodetest.Machine {
+	c.h.t.Helper()
+	var j nodeJoin
+	c.ok("POST", "/v1/nodes/join-tokens", map[string]any{"name": name}, &j)
+	m := nodetest.Join(c.h.t, j.Token, []string{j.Listener.Address}, name+".example")
+	c.waitNode(name, func(n nodeView) bool { return n.State != "joining" && n.Usage != nil })
+	return m
+}
+
+func (c *client) waitNode(ref string, ok func(nodeView) bool) (n nodeView) {
+	c.h.t.Helper()
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		n = nodeView{}
+		if c.ok("GET", "/v1/nodes/"+ref, nil, &n); ok(n) {
+			return n
+		}
+		if time.Now().After(end) {
+			c.h.t.Fatalf("node %s stays %+v", ref, n)
+		}
+	}
+}
+
+// TestNodesAdminOnly: only instance admins see machines or change them, through
+// every route, and a token without the instance's rights does not help an admin.
+func TestNodesAdminOnly(t *testing.T) {
+	h := nodeHarness(t)
+	owner := h.setupOwner()
+	m := owner.node("berlin")
+	p := owner.project("shop")
+	member := h.user(owner, "m@example.com", "user")
+	var tok struct{ Secret string }
+	owner.ok("POST", "/v1/me/tokens", map[string]any{"type": "prj", "name": "ci", "projectId": p.Project.ID, "expiresAt": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}, &tok)
+	project := h.bearer(tok.Secret)
+
+	id := "/v1/nodes/" + m.ID
+	routes := []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", "/v1/nodes", nil}, {"GET", id, nil}, {"GET", "/v1/nodes/server", nil}, {"POST", "/v1/nodes/join-tokens", map[string]any{}},
+		{"GET", "/v1/nodes/join-tokens/x", nil}, {"DELETE", "/v1/nodes/join-tokens/x", nil},
+		{"PATCH", id, map[string]any{"name": "mine"}}, {"DELETE", id + "?confirm=berlin", nil},
+		{"POST", id + "/cordon", nil}, {"POST", id + "/uncordon", nil}, {"POST", id + "/check", nil}, {"POST", id + "/update", nil},
+		{"POST", id + "/drain?confirm=true&force=true", nil}, {"POST", id + "/drain?cancel=true", nil},
+	}
+	var spec struct {
+		Paths map[string]map[string]any `json:"paths"`
+	}
+	owner.ok("GET", "/v1/openapi.json", nil, &spec)
+	documented := 0
+	for path, ops := range spec.Paths {
+		if strings.HasPrefix(path, "/v1/nodes") {
+			documented += len(ops)
+		}
+	}
+	if documented != len(routes)-2 { // server is a value of {id}, and drain is in the list twice
+		t.Fatalf("%d node operations are documented, %d are checked here: add the new one", documented, len(routes)-2)
+	}
+	anon := h.client()
+	for _, r := range routes {
+		member.fails(http.StatusForbidden, "admin_only", r.method, r.path, r.body)
+		if res := project.do(r.method, r.path, r.body, nil); res.StatusCode != http.StatusForbidden && res.StatusCode != http.StatusNotFound { // 404: reads hide what a token cannot see
+			t.Errorf("a project's token on %s %s: %d", r.method, r.path, res.StatusCode)
+		}
+		if res := anon.do(r.method, r.path, r.body, nil); res.StatusCode != http.StatusUnauthorized {
+			t.Errorf("signed out on %s %s: %d", r.method, r.path, res.StatusCode)
+		}
+	}
+	// Refused means nothing happened.
+	if n := owner.waitNode(m.ID, func(nodeView) bool { return true }); n.Name != "berlin" || n.Cordoned || n.Drain != nil {
+		t.Fatalf("after refusals: %+v", n)
+	}
+	for _, path := range []string{"/v1/capacity", "/v1/cache/images?node=" + m.ID} {
+		member.fails(http.StatusForbidden, "", "GET", path, nil)
+	}
+}
+
+// TestNodeJoinCommand: the command says everything the machine needs, once.
+func TestNodeJoinCommand(t *testing.T) {
+	h := nodeHarness(t, func(o *api.Options) { o.Version = "1.4.0" })
+	owner := h.setupOwner()
+	var a, b nodeJoin
+	body := map[string]any{"name": "berlin"}
+	res := owner.do("POST", "/v1/nodes/join-tokens", body, &a, "Idempotency-Key: same")
+	if res.StatusCode != http.StatusCreated || res.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("%d, Cache-Control %q", res.StatusCode, res.Header.Get("Cache-Control"))
+	}
+	// A repeated request makes a new command: the secret is stored nowhere, not even to answer again.
+	owner.ok("POST", "/v1/nodes/join-tokens", body, &b, "Idempotency-Key: same")
+	if a.Token == b.Token || a.ID == b.ID {
+		t.Fatal("the first answer was kept and sent again")
+	}
+	want := "curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | KILD_JOIN_TOKEN=" + a.Token + " sh -s -- --node --version 1.4.0 --server '" + a.Servers[0] + "'"
+	if a.Command != want {
+		t.Errorf("command\n%s\nwant\n%s", a.Command, want)
+	}
+	if want := "echo " + a.Token + " | sudo kild agent join - --server '" + a.Servers[0] + "'"; a.Rejoin != want {
+		t.Errorf("rejoin %q", a.Rejoin)
+	}
+	// The secret is shown once.
+	for _, path := range []string{"/v1/nodes", "/v1/nodes/join-tokens/" + a.ID, "/v1/audit"} {
+		res := owner.do("GET", path, nil, nil)
+		raw := make([]byte, 1<<20)
+		n, _ := res.Body.Read(raw)
+		if secret := a.Token[strings.LastIndex(a.Token, "_")+1:]; strings.Contains(string(raw[:n]), secret) {
+			t.Errorf("GET %s holds the secret", path)
+		}
+	}
+	nodetest.Join(t, a.Token, []string{a.Listener.Address}, "x")
+	var used nodeJoin
+	if owner.ok("GET", "/v1/nodes/join-tokens/"+a.ID, nil, &used); used.NodeID == "" {
+		t.Fatalf("a used command: %+v", used)
+	}
+	owner.fails(http.StatusConflict, "", "DELETE", "/v1/nodes/join-tokens/"+a.ID, nil)
+	if res := owner.do("DELETE", "/v1/nodes/join-tokens/"+b.ID, nil, nil); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("revoke: %d", res.StatusCode)
+	}
+
+	var again nodeJoin
+	owner.ok("POST", "/v1/nodes/join-tokens", map[string]any{"replace": "berlin"}, &again)
+	if !strings.HasSuffix(again.Command, " --replace") || !strings.HasSuffix(again.Rejoin, " --replace") {
+		t.Errorf("replace: %q and %q", again.Command, again.Rejoin)
+	}
+	owner.fails(http.StatusConflict, "server_machine", "POST", "/v1/nodes/join-tokens", map[string]any{"replace": "server"})
+	// A name ends up in a command people run as root.
+	for _, name := range []string{"a; reboot", "$(id)", "a b", "-x", "server"} {
+		if res := owner.do("POST", "/v1/nodes/join-tokens", map[string]any{"name": name}, nil); res.StatusCode < 400 {
+			t.Errorf("the name %q was taken", name)
+		}
+	}
+}
+
+// TestSlowNodeDoesNotBlockPages: one of five machines answers nothing, and every
+// page still answers in time, with its last numbers marked as old (edge case 26).
+func TestSlowNodeDoesNotBlockPages(t *testing.T) {
+	h := nodeHarness(t)
+	h.fakes()
+	owner := h.setupOwner()
+	names := []string{"n1", "n2", "n3", "n4", "n5"}
+	var ms []*nodetest.Machine
+	for _, n := range names {
+		ms = append(ms, owner.node(n))
+	}
+	slow := ms[4]
+	type comp struct {
+		ID, Node string
+		Stale    bool
+	}
+	count := func(list []comp, node string) (n, stale int) {
+		for _, c := range list {
+			if c.Node == node {
+				n++
+				if c.Stale {
+					stale++
+				}
+			}
+		}
+		return n, stale
+	}
+	var comps []comp
+	owner.ok("GET", "/v1/components", nil, &comps)
+	if n, stale := count(comps, slow.ID); n == 0 || stale != 0 {
+		t.Fatalf("while it answers: %d components, %d stale", n, stale)
+	}
+	images := "/v1/cache/images?node="
+	var im struct {
+		Stale  bool
+		Images []struct{ Ref string }
+	}
+	owner.ok("GET", images+slow.ID, nil, &im)
+	if im.Stale || len(im.Images) != 1 {
+		t.Fatalf("while it answers: %+v", im)
+	}
+
+	slow.Hang.Store(true)
+	quick := func(path string, out any) {
+		t.Helper()
+		start := time.Now()
+		owner.ok("GET", path, nil, out)
+		if took := time.Since(start); took > 3*time.Second { // cluster.call.timeout is half a second here
+			t.Errorf("GET %s took %s", path, took)
+		}
+	}
+	var list struct{ Nodes []nodeView }
+	quick("/v1/nodes", &list)
+	if len(list.Nodes) != 6 || !list.Nodes[0].Server {
+		t.Fatalf("nodes: %+v", list.Nodes)
+	}
+	var capacity struct {
+		Nodes []struct{ ID, Name string }
+	}
+	quick("/v1/capacity", &capacity)
+	for _, m := range ms {
+		if !slices.ContainsFunc(capacity.Nodes, func(n struct{ ID, Name string }) bool { return n.ID == m.ID }) {
+			t.Errorf("%s is missing on the capacity page: %+v", m.Name, capacity.Nodes)
+		}
+	}
+	comps = nil
+	quick("/v1/components", &comps)
+	for _, m := range ms {
+		n, stale := count(comps, m.ID)
+		if n == 0 || (stale == n) != (m == slow) {
+			t.Errorf("%s: %d components, %d stale", m.Name, n, stale)
+		}
+	}
+	quick(images+slow.ID, &im)
+	if !im.Stale || len(im.Images) != 1 {
+		t.Errorf("the images of a silent node: %+v", im)
+	}
+	quick("/v1/admin/doctor", nil)
+}
+
+// TestNodeConfirmations: what pauses or deletes work asks first, and the
+// server's own machine cannot be changed like a node.
+func TestNodeConfirmations(t *testing.T) {
+	h := nodeHarness(t)
+	owner := h.setupOwner()
+	m := owner.node("berlin")
+	id := "/v1/nodes/" + m.ID
+
+	if p := owner.fails(http.StatusPreconditionRequired, "confirmation_required", "POST", id+"/drain", nil); !strings.Contains(p.Detail, "berlin") {
+		t.Errorf("drain asks %q", p.Detail)
+	}
+	for _, path := range []string{id, id + "?confirm=true", id + "?confirm=Berlin"} {
+		if p := owner.fails(http.StatusPreconditionRequired, "confirmation_required", "DELETE", path, nil); !strings.Contains(p.Detail, "confirm=berlin") {
+			t.Errorf("remove asks %q", p.Detail)
+		}
+	}
+	var n nodeView
+	owner.ok("POST", id+"/drain?confirm=true", nil, &n)
+	owner.waitNode("berlin", func(n nodeView) bool { return n.State == "drained" })
+	n = nodeView{} // decoding keeps a field that is not sent
+	owner.ok("POST", id+"/drain?cancel=true", nil, &n)
+	if n.Drain != nil || n.Cordoned {
+		t.Errorf("after cancelling: %+v", n)
+	}
+	owner.ok("PATCH", id, map[string]any{"name": "paris"}, &n)
+	if n.ID != m.ID || n.Name != "paris" {
+		t.Errorf("renamed: %+v", n)
+	}
+
+	for _, r := range [][2]string{{"POST", "/cordon"}, {"POST", "/uncordon"}, {"POST", "/check"}, {"POST", "/update"}, {"POST", "/drain?confirm=true"}, {"DELETE", "?confirm=server"}} {
+		owner.fails(http.StatusConflict, "server_machine", r[0], "/v1/nodes/server"+r[1], nil)
+	}
+	owner.fails(http.StatusConflict, "server_machine", "PATCH", "/v1/nodes/server", map[string]any{"name": "x"})
+
+	var gone struct{ Left string }
+	owner.fails(http.StatusUnprocessableEntity, "", "DELETE", id+"?confirm=paris&work=maybe", nil)
+	owner.ok("DELETE", id+"?confirm=paris&work=delete", nil, &gone)
+	if gone.Left != "" {
+		t.Errorf("a reachable machine leaves nothing behind: %q", gone.Left)
+	}
+	owner.fails(http.StatusNotFound, "node_not_found", "GET", id, nil)
+	// A connected one can also go without waiting for it: it may not be ours any more.
+	rome := owner.node("rome")
+	owner.ok("DELETE", "/v1/nodes/rome?confirm=rome&work=leave", nil, &gone)
+	if !strings.Contains(gone.Left, "sudo kild agent leave") {
+		t.Errorf("left without a word about it: %q", gone.Left)
+	}
+	owner.fails(http.StatusNotFound, "node_not_found", "GET", "/v1/nodes/"+rome.ID, nil)
+	var audit struct {
+		Items []struct{ Action, EntityID string }
+	}
+	owner.ok("GET", "/v1/audit", nil, &audit)
+	if !slices.ContainsFunc(audit.Items, func(e struct{ Action, EntityID string }) bool { return strings.Contains(e.Action, "node") }) {
+		t.Errorf("the audit log does not say it: %+v", audit.Items)
+	}
+}
+
+// Without a second machine nothing about nodes shows up anywhere (Q12: a single server stays simple).
+func TestNoNodesNoNoise(t *testing.T) {
+	h := nodeHarness(t)
+	h.fakes()
+	owner := h.setupOwner()
+	p := owner.project("solo")
+	var sb struct{ Defaults map[string]any }
+	owner.ok("GET", "/v1/environments/"+p.Environment.ID+"/sandboxes", nil, &sb)
+	if sb.Defaults["image"] == nil || sb.Defaults["node"] != nil || sb.Defaults["nodes"] != nil {
+		t.Errorf("a picker without machines to pick: %+v", sb.Defaults)
+	}
+	var comps []struct{ Node string }
+	owner.ok("GET", "/v1/components", nil, &comps)
+	for _, c := range comps {
+		if c.Node != "" {
+			t.Errorf("a component on node %q", c.Node)
+		}
+	}
+	var list struct {
+		Nodes    []nodeView
+		Listener struct{ Open bool }
+	}
+	owner.ok("GET", "/v1/nodes", nil, &list)
+	if list.Listener.Open || len(list.Nodes) != 1 {
+		t.Errorf("no machine can use the node address, and it is open: %+v", list)
+	}
+}

@@ -576,6 +576,11 @@ export interface ComponentInstance {
   updatedAt: ISODate;
   /** Run by the kild agent (root) on this host, id agent:<name>: its lifecycle follows the agent; configure goes through it. */
   agent?: boolean;
+  /** The node whose agent runs it (D350). Absent: the server's own machine. */
+  node?: string;
+  nodeName?: string;
+  /** Its node did not answer in time: this is its last known state. */
+  stale?: boolean;
   /** Set when the config can't be changed here: why, and how to change it. */
   configNote?: string;
   /** Set when this instance can't work where it runs: why, and the steps that fix it. */

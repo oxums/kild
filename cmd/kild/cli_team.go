@@ -22,6 +22,7 @@ type apiSandbox struct {
 	Image       string    `json:"image"`
 	State       string    `json:"state"`
 	Message     string    `json:"message,omitempty"`
+	NodeName    string    `json:"nodeName,omitempty"`
 	CPU         float64   `json:"cpu"`
 	MemoryBytes int64     `json:"memoryBytes"`
 	TimeoutAt   time.Time `json:"timeoutAt"`
@@ -34,12 +35,19 @@ func sandboxGlyph(state string) glyph {
 		return gOK
 	case "creating", "pausing", "resuming":
 		return gActive
-	case "failed":
+	case "failed", "lost":
 		return gFail
 	case "paused", "stopped":
 		return gWarn
 	}
 	return gInfo
+}
+
+func onNode(name string) string {
+	if name == "" {
+		return ""
+	}
+	return stdout.dot() + "on " + name
 }
 
 func (s *scope) sandboxes(e apiEnv) ([]apiSandbox, json.RawMessage, error) {
@@ -106,7 +114,7 @@ func init() {
 
 	var name, image string
 	var cpu float64
-	var mem, timeout string
+	var mem, timeout, node string
 	var delOnTimeout, snapBeforeDelete bool
 	create := &cobra.Command{
 		Use: "create", Aliases: []string{"new"}, Short: "Start a sandbox and wait until it runs",
@@ -121,6 +129,9 @@ func init() {
 				return err
 			}
 			body := map[string]any{"name": name, "image": image, "cpu": cpu, "deleteOnTimeout": delOnTimeout, "snapshotBeforeDelete": snapBeforeDelete}
+			if node != "" {
+				body["node"] = node
+			}
 			if mem != "" {
 				n, err := parseSize(mem)
 				if err != nil {
@@ -145,7 +156,7 @@ func init() {
 			if flagJSON {
 				return printJSON(b)
 			}
-			stdout.step("sandbox", sandboxGlyph(b.State), b.Name+stdout.dot()+b.State+stdout.dot()+b.Image)
+			stdout.step("sandbox", sandboxGlyph(b.State), b.Name+stdout.dot()+b.State+stdout.dot()+b.Image+onNode(b.NodeName))
 			if b.Message != "" {
 				stdout.note("", b.Message)
 			}
@@ -156,6 +167,7 @@ func init() {
 	f := create.Flags()
 	f.StringVar(&name, "name", "", "display name (default: from its id)")
 	f.StringVar(&image, "image", "", "image to start from (default: the server's sandbox.image)")
+	f.StringVar(&node, "node", "", "machine it runs on, for its whole life: a node's name, server, or auto for the one with the most free memory (default: sandbox.node)")
 	f.Float64Var(&cpu, "cpu", 0, "vCPUs (default: sandbox.cpu.default)")
 	f.StringVar(&mem, "memory", "", "memory, e.g. 2GB (default: sandbox.memory.default)")
 	f.StringVar(&timeout, "lifetime", "", "how long it lives before it pauses or goes, e.g. 30m (default: sandbox.timeout)")
@@ -400,7 +412,7 @@ func sandboxShow(cmd *cobra.Command, ref string) error {
 		return err
 	}
 	stdout.printf("%s\n", stdout.paint(rBold, b.Name))
-	stdout.step("state", sandboxGlyph(b.State), b.State)
+	stdout.step("state", sandboxGlyph(b.State), b.State+onNode(b.NodeName))
 	if b.Message != "" {
 		stdout.note("", b.Message)
 	}

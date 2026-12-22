@@ -6,6 +6,7 @@ import { ApiError } from "@/api/api";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
+import { mockNodes } from "@/nodes/mock";
 import type { ExecChunk, Sandbox, SandboxCreate, SandboxesApi, SandboxExec, SandboxExecResult, SandboxMetrics, SandboxMetricsRange, SandboxSnapshot } from "./api";
 import { mockPorts, refreshPorts } from "./ports-mock";
 
@@ -113,6 +114,7 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
         memoryBytes: 2 ** 30,
         network: "isolated",
         timeoutSeconds: 3600,
+        ...mockNodes().options(),
       };
     },
     async list(envId) {
@@ -129,6 +131,7 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
       if (body.snapshot && !snap) throw new ApiError(404, "No such snapshot", `${body.snapshot} does not exist (it was deleted).`, "not_found");
       const now = new Date().toISOString();
       const id = rid("sandbox");
+      const node = snap?.node ? { id: snap.node, name: snap.nodeName } : mockNodes().options().nodes?.find((n) => n.id !== "server" && (n.id === body.node || n.name === body.node)); // shortcut: auto is the server here
       const s: Sandbox = {
         id,
         environmentId: envId,
@@ -138,6 +141,8 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
         state: "creating",
         message: snap ? `Starting from snapshot ${snap.name}` : "Starting",
         backend: "c/gvisor",
+        node: node?.id,
+        nodeName: node?.name,
         cpu: body.cpu || snap?.cpu || 1,
         memoryBytes: body.memoryBytes || snap?.memoryBytes || 1 << 30,
         network: body.network || (snap?.network as Sandbox["network"]) || "isolated",
@@ -280,6 +285,8 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
         name: name || `${s.name} ${now.toISOString().slice(0, 16).replace("T", " ")}`,
         image: s.image,
         backend: s.backend,
+        node: s.node,
+        nodeName: s.nodeName,
         cpu: s.cpu,
         memoryBytes: s.memoryBytes,
         network: s.network,

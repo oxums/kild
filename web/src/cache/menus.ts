@@ -39,7 +39,7 @@ export function serviceMenu(projectId: string, s: CacheServiceUsage): MenuEntry[
   ];
 }
 
-export function imageMenu(im: NodeImage): MenuEntry[] {
+export function imageMenu(im: NodeImage, node?: string): MenuEntry[] {
   const sbx = im.sandboxes ?? [];
   const inUse = sbx.length ? `Sandbox ${sbx.map((x) => x.name || x.id).join(", ")} runs it: delete the sandbox first` : "A service or sandbox runs it";
   return [
@@ -53,7 +53,7 @@ export function imageMenu(im: NodeImage): MenuEntry[] {
     { kind: "item", label: "Copy reference", icon: ClipboardCopy, onSelect: () => void ops.copy(im.ref, "image reference") },
     { kind: "item", label: "Copy digest", icon: Fingerprint, disabled: im.digest ? false : "No digest", onSelect: () => void ops.copy(im.digest, "digest") },
     sep,
-    { kind: "item", label: "Remove image…", icon: Trash2, danger: true, disabled: im.inUse ? inUse : false, onSelect: () => void ops.removeImage(im.ref, im.sizeBytes, im.namespace) },
+    { kind: "item", label: "Remove image…", icon: Trash2, danger: true, disabled: im.inUse ? inUse : false, onSelect: () => void ops.removeImage(im.ref, im.sizeBytes, im.namespace, node) },
   ];
 }
 

@@ -15,6 +15,8 @@ import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { Switch } from "@/ui/switch";
 import { sandboxesApi, type Sandbox, type SandboxCreate, type SandboxSnapshot } from "./api";
+import { pickNode, serverOnly } from "@/nodes/logic";
+import { NodePicker } from "@/nodes/NodePicker";
 import { putSandbox, useSandboxDefaults } from "./queries";
 
 type Source = "image" | "snapshot";
@@ -33,6 +35,7 @@ export function CreateDialog({
   onOpenChange,
   snapshots,
   from,
+  node: wantedNode,
   onCreated,
 }: {
   envId: string;
@@ -41,6 +44,8 @@ export function CreateDialog({
   snapshots: SandboxSnapshot[];
   /** Preselect this snapshot (its context menu's "New sandbox from it"). */
   from?: string;
+  /** Preselect this node (Settings, Nodes: New sandbox here). */
+  node?: string;
   onCreated(s: Sandbox): void;
 }) {
   const [source, setSource] = useState<Source>(from ? "snapshot" : "image");
@@ -53,8 +58,10 @@ export function CreateDialog({
   const [minutes, setMinutes] = useState("");
   const [delOnTimeout, setDelOnTimeout] = useState(false);
   const [snapFirst, setSnapFirst] = useState(false);
+  const [pickedNode, setNode] = useState(wantedNode);
   const [error, setError] = useState<string | null>(null);
   const [seenFrom, setSeenFrom] = useState(from);
+  const [seenNode, setSeenNode] = useState(wantedNode);
   const d = useSandboxDefaults(envId, open).data;
   if (seenFrom !== from) {
     // opened again from another snapshot's menu (react.dev "adjusting state when a prop changes")
@@ -62,6 +69,13 @@ export function CreateDialog({
     if (from) {
       setSource("snapshot");
       setSnap(from);
+    }
+  }
+  if (seenNode !== wantedNode) {
+    setSeenNode(wantedNode);
+    if (wantedNode) {
+      setSource("image"); // a snapshot runs where it is saved
+      setNode(wantedNode);
     }
   }
   // gVisor restores only into the same mounts and at least the saved memory:
@@ -73,12 +87,18 @@ export function CreateDialog({
   if (memBlocked(Number(mem))) setMem("0");
   const netWhy = picked && (picked.network === "none" ? "Not with this snapshot: it was saved without network" : "Not with this snapshot: it was saved with network");
 
+  // Only while there is more than one machine (D350). A snapshot runs on the node that has it.
+  const isPrivate = network === "private" || (network === "default" && d?.network === "private");
+  const nodes = isPrivate ? serverOnly(d?.nodes, "Private sandboxes run on the server until nodes share a network") : d?.nodes;
+  const node = pickNode(nodes, d?.node, "auto", pickedNode);
+
   const submit = async () => {
     setError(null);
     const body: SandboxCreate = {
       name: name.trim() || undefined,
       image: source === "image" ? image.trim() || undefined : undefined,
       snapshot: source === "snapshot" ? snap : undefined,
+      node: picked ? undefined : node.send,
       cpu: Number(cpu) || undefined,
       memoryBytes: Number(mem) || undefined,
       network: network === "default" ? undefined : network,
@@ -190,7 +210,7 @@ export function CreateDialog({
               value={snap}
               onChange={setSnap}
               placeholder="Pick a snapshot"
-              items={snapshots.map((x) => ({ value: x.id, label: x.name, description: `${x.image} · ${bytes(x.sizeBytes)}` }))}
+              items={snapshots.map((x) => ({ value: x.id, label: x.name, description: x.lost ? "Lost: its node was removed" : `${x.image} · ${bytes(x.sizeBytes)}${x.nodeName ? ` · on ${x.nodeName}` : ""}`, disabled: x.lost }))}
             />
           </Field>
         )}
@@ -228,6 +248,11 @@ export function CreateDialog({
             <Input type="number" min={1} value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder={String(d ? Math.round(d.timeoutSeconds / 60) : 60)} />
           </Field>
         </div>
+        {source === "image" ? (
+          <NodePicker nodes={nodes} auto value={node.value} onChange={setNode} hint="The machine it stays on. Ports are exposed only for sandboxes on the server for now." />
+        ) : (
+          picked && !!d?.nodes?.length && <p className="text-2xs text-fg-subtle">It runs on {picked.nodeName || "the server"}, where the snapshot is saved.</p>
+        )}
         <Toggle label="Delete at timeout" hint="Instead of what sandbox.timeout_action says (pause, by default)." checked={delOnTimeout} onChange={setDelOnTimeout} />
         <Toggle label="Snapshot before deleting" hint="When its timeout deletes it, save a snapshot first. Needs a backend that checkpoints (c/gvisor)." checked={snapFirst} onChange={setSnapFirst} />
         {/* One line kept for the error: showing it never moves the form. */}

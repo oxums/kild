@@ -100,9 +100,9 @@ export async function checkMirror(name: string): Promise<boolean> {
 }
 
 /** Removes every image nothing uses (keeps ones pulled within cache.images.prune_min_age). `onStart` runs once confirmed; progress arrives as images.prune events. */
-export async function pruneImages(unused: number, unusedBytes: number, onStart?: () => void) {
+export async function pruneImages(unused: number, unusedBytes: number, onStart?: () => void, node?: { id: string; name: string }) {
   const ok = await confirm({
-    title: `Remove ${unused} unused ${unused === 1 ? "image" : "images"}?`,
+    title: `Remove ${unused} unused ${unused === 1 ? "image" : "images"}${node ? ` from ${node.name}` : ""}?`,
     body: `Frees about ${bytes(unusedBytes)}. Images a service or sandbox runs stay. Rolling back to a removed image pulls it again (through the pull-through cache when it has a copy).`,
     confirmLabel: "Prune unused",
     danger: true,
@@ -110,7 +110,7 @@ export async function pruneImages(unused: number, unusedBytes: number, onStart?:
   if (!ok) return;
   onStart?.();
   try {
-    const r = await cache.pruneImages();
+    const r = await cache.pruneImages(node?.id);
     toast({
       title: r.removed.length ? `Removed ${r.removed.length} ${r.removed.length === 1 ? "image" : "images"}` : "Nothing to remove",
       description: r.removed.length ? `About ${bytes(r.reclaimedBytes)} freed.` : "Every unused image was pulled in the last few moments (cache.images.prune_min_age); try again shortly.",
@@ -123,11 +123,11 @@ export async function pruneImages(unused: number, unusedBytes: number, onStart?:
 }
 
 /** Removes one image nothing uses (`namespace`: a sandbox image's, as listed). */
-export async function removeImage(ref: string, size: number, namespace?: string) {
+export async function removeImage(ref: string, size: number, namespace?: string, node?: string) {
   const ok = await confirm({ title: `Remove ${ref}?`, body: `Frees about ${bytes(size)}. A deploy, rollback or sandbox that needs it pulls it again.`, confirmLabel: "Remove image", danger: true });
   if (!ok) return;
   try {
-    await cache.removeImage(ref, namespace);
+    await cache.removeImage(ref, namespace, node);
     toast({ title: "Image removed", description: `${ref} · ${bytes(size)} freed.`, tone: "success" });
   } catch (err) {
     toastProblem(err, `Couldn't remove ${ref}`);

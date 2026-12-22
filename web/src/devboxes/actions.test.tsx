@@ -1,0 +1,100 @@
+// What a failed Stop or Delete of a dev box leaves behind: the server's words
+// on screen, the dev box as it was, and "Remove anyway" only where it helps.
+import { MotionGlobalConfig } from "motion/react";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, setApi, type KildApi } from "@/api/api";
+import { queryClient } from "@/app/queryClient";
+import { deleteDevbox as sdkDelete } from "@/gen/api/sdk.gen";
+import { confirm } from "@/ui/confirm";
+import { toast, Toaster } from "@/ui/toast";
+import { deleteDevbox, stopDevbox } from "./actions";
+import { devboxesApi, setDevboxesApi, type Devbox, type DevboxesApi } from "./api";
+import { devboxOf, qks } from "./queries";
+
+vi.mock("@/app/router", () => ({ router: { navigate: vi.fn() } }));
+vi.mock("@tanstack/react-router", async (real) => ({ ...(await real<object>()), useNavigate: () => vi.fn(), Link: ({ children }: { children: React.ReactNode }) => <a href="/">{children}</a> }));
+vi.mock("@/ui/confirm", () => ({ confirm: vi.fn(async () => true) }));
+vi.mock("@/gen/api/sdk.gen", async (real) => ({ ...(await real<object>()), deleteDevbox: vi.fn(async () => ({})) }));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+MotionGlobalConfig.skipAnimations = true;
+
+const B = { id: "devbox_1", projectId: "prj_1", name: "web main", ownerId: "u1", state: "running", repository: "acme/web", idleReason: "terminal", nodeName: "berlin" } as Devbox;
+const STAYS = new ApiError(502, "Could not delete the dev box", "Its volume is busy. On its machine run `sudo rm -rf /srv/x`.", "delete_failed");
+const me = { id: "u1", manager: false };
+const remove = vi.fn<DevboxesApi["remove"]>();
+const stop = vi.fn<DevboxesApi["stop"]>();
+const text = () => document.body.textContent ?? "";
+const kept = () => devboxOf("prj_1", B.id);
+
+let el: HTMLDivElement;
+let root: Root;
+beforeEach(async () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  setApi({ settings: async () => ({ defs: [], values: [] }) } as unknown as KildApi);
+  remove.mockReset().mockResolvedValue();
+  stop.mockReset();
+  setDevboxesApi({ remove, stop } as unknown as DevboxesApi);
+  queryClient.setQueryData(qks.list("prj_1"), { items: [B] });
+  el = document.createElement("div");
+  document.body.append(el);
+  root = createRoot(el);
+  await act(async () => root.render(<Toaster />));
+});
+afterEach(() => {
+  act(() => {
+    toast.dismiss();
+    root.unmount();
+  });
+  el.remove();
+  queryClient.clear();
+  vi.clearAllMocks();
+  setDevboxesApi(null);
+});
+
+describe("a dev box that cannot be deleted", () => {
+  it("is offered to be forgotten, saying where the rest stays, and only then with force", async () => {
+    remove.mockRejectedValueOnce(STAYS);
+    let gone: boolean | undefined;
+    await act(async () => void (gone = await deleteDevbox(B)));
+    expect(vi.mocked(confirm).mock.calls[1]![0]).toMatchObject({ title: "Remove web main from Kild anyway?", danger: true, hold: true, body: { props: { text: STAYS.detail, lead: expect.stringContaining("on node berlin") } } });
+    expect(remove.mock.calls).toEqual([["devbox_1"], ["devbox_1", true]]);
+    expect(gone).toBe(true);
+    expect(kept()).toBeUndefined();
+    expect(text()).toContain("Copy cleanup commands");
+  });
+  it("stays when that is declined", async () => {
+    remove.mockRejectedValueOnce(STAYS);
+    vi.mocked(confirm).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await act(async () => expect(await deleteDevbox(B)).toBe(false));
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(kept()).toEqual(B);
+  });
+  it("is not forgotten for any other error", async () => {
+    remove.mockRejectedValueOnce(new ApiError(503, "Node not reachable", "berlin is not connected", "node_unreachable"));
+    await act(async () => expect(deleteDevbox(B)).rejects.toMatchObject({ code: "node_unreachable" }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(kept()).toEqual(B);
+    expect(text()).toContain("berlin is not connected");
+  });
+  it("says force in the request only then", async () => {
+    setDevboxesApi(null);
+    await devboxesApi.remove("devbox_1");
+    expect(vi.mocked(sdkDelete).mock.lastCall![0].query).toEqual({ confirm: "true", force: undefined });
+    await devboxesApi.remove("devbox_1", true);
+    expect(vi.mocked(sdkDelete).mock.lastCall![0].query).toEqual({ confirm: "true", force: true });
+  });
+});
+
+it("a failed stop says why, and what the dev box really does is read again", async () => {
+  stop.mockImplementation(async () => {
+    queryClient.setQueryData(qks.list("prj_1"), { items: [{ ...B, state: "stopping", idleReason: undefined }] }); // its event came first
+    throw new ApiError(502, "Could not stop the dev box", "Its sandbox did not answer.", "backend_error");
+  });
+  await act(async () => expect(stopDevbox(B, me)).rejects.toMatchObject({ status: 502 }));
+  expect(text()).toContain("Couldn't stop web main");
+  expect(text()).toContain("Its sandbox did not answer.");
+  expect(queryClient.getQueryState(qks.list("prj_1"))!.isInvalidated).toBe(true); // an open page reads it again: running, with its countdown
+});

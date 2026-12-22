@@ -150,9 +150,12 @@ export const sandboxesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/p/$projectId/e/$envId/sandboxes",
   // sb: the open sandbox; pane: its view (default ui.sandboxes.default_tab). Not "tab": that is the canvas panel's.
-  validateSearch: (s: Record<string, unknown>): { sb?: string; pane?: "terminal" | "run" | "info" | "ports" | "metrics" } => ({
+  // new: New sandbox is open, with node picked (Settings, Nodes).
+  validateSearch: (s: Record<string, unknown>): { sb?: string; pane?: "terminal" | "run" | "info" | "ports" | "metrics"; new?: true; node?: string } => ({
     sb: str(s.sb),
     pane: s.pane === "terminal" || s.pane === "run" || s.pane === "info" || s.pane === "ports" || s.pane === "metrics" ? s.pane : undefined,
+    new: s.new === true || s.new === "true" ? true : undefined,
+    node: str(s.node),
   }),
   component: lazyRouteComponent(() => import("@/shell/routePages"), "SandboxesRoute"),
 });
@@ -241,6 +244,14 @@ export const updatesSettingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings/updates",
   component: lazyRouteComponent(() => import("@/updates/UpdatesPage"), "UpdatesPage"),
+});
+
+/** The machines of this Kild (web/src/nodes, D350). node: the open one; add: the Add a node sheet is open; replace: the node its machine takes the place of. */
+export const nodesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/settings/nodes",
+  validateSearch: (s: Record<string, unknown>): { node?: string; add?: true; replace?: string } => ({ node: str(s.node), add: s.add === true || s.add === "true" ? true : undefined, replace: str(s.replace) }),
+  component: lazyRouteComponent(() => import("@/nodes/NodesPage"), "NodesPage"),
 });
 
 export const cacheSettingsRoute = createRoute({
@@ -463,7 +474,7 @@ const routeTree = rootRoute.addChildren([
   sshAuthorizeRoute,
   chatLinkRoute,
   bareRoute.addChildren([sandboxTerminalRoute]),
-  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, devboxesRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute, capacityRoute, templatesRoute.addChildren([templateRoute]), flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, cacheSettingsRoute, updatesSettingsRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute, capturesRoute]),
+  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, devboxesRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute, capacityRoute, templatesRoute.addChildren([templateRoute]), flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, cacheSettingsRoute, updatesSettingsRoute, nodesRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute, capturesRoute]),
 ]);
 
 export const router = createRouter({

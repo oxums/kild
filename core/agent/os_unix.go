@@ -5,8 +5,12 @@ package agent
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"os/user"
 	"strconv"
+	"syscall"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/lu2000luk/kild/core/initsys"
 )
@@ -43,4 +47,16 @@ func chownRoot(path string) error {
 		return fmt.Errorf("make %s owned by root: %w", path, err)
 	}
 	return nil
+}
+
+// detach lets cmd outlive this process: the updater restarts the agent that started it.
+func detach(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }
+
+// disk is the size and free space of the filesystem holding path.
+func disk(path string) (total, free uint64) {
+	var s unix.Statfs_t
+	if unix.Statfs(path, &s) != nil {
+		return 0, 0
+	}
+	return s.Blocks * uint64(s.Bsize), s.Bavail * uint64(s.Bsize) //nolint:gosec,unconvert // Bsize is positive; its type differs per OS
 }

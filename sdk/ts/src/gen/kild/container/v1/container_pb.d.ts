@@ -2076,6 +2076,8 @@ export declare const ProtocolSchema: GenEnum<Protocol>;
  */
 export enum WorkloadState {
   /**
+   * it exists and its state cannot be read now, so it may well run: ask again
+   *
    * @generated from enum value: WORKLOAD_STATE_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,

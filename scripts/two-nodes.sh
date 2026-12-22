@@ -1,0 +1,383 @@
+#!/bin/sh
+# shellcheck shell=sh disable=SC2329
+# (SC2329: the functions given to wait_until are called by name)
+#
+# One Kild on two machines, for real: a server and a node, each a container that boots systemd and runs its
+# own containerd (the way kind makes Kubernetes nodes, see test/twonodes/Dockerfile). install.sh sets up both,
+# then a gVisor sandbox on the node lives through a crashed server and a link where packets just vanish.
+# CI (job two-nodes) and a developer run the same, on Linux with Docker:
+#
+#   just two-nodes            everything
+#   just two-nodes --keep     leave the machines running afterwards, to look around
+#   just two-nodes --clean    only remove what an earlier run left
+#
+# It touches nothing but its own containers and network, found by their label, and removes them on exit and
+# at the start of the next run. The image kild-two-nodes stays, so the next run starts sooner.
+#
+#   KILD_TWO_NODES_BINARY       a Linux kild binary to test instead of building one
+#   KILD_TWO_NODES_TIME_FACTOR  give every step this many times longer (default 1; for a slow machine)
+#   KILD_TWO_NODES_IMAGE        the sandbox's image (default docker.io/library/alpine:3.20)
+#   KILD_TWO_NODES_LOG_LINES    how many lines of each log to show after a failure (default 200)
+#
+# Exit status: 0 all steps passed, 1 one failed, 2 it could not start.
+# shortcut: one run at a time per Docker, as the next one removes this one's machines; put the process id in
+# the label and the names when two have to run together.
+set -u
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+BINARY=${KILD_TWO_NODES_BINARY:-}
+FACTOR=${KILD_TWO_NODES_TIME_FACTOR:-1}
+BOX_IMAGE=${KILD_TWO_NODES_IMAGE:-docker.io/library/alpine:3.20}
+LOG_LINES=${KILD_TWO_NODES_LOG_LINES:-200}
+HEARTBEAT=30 # seconds; what cluster.heartbeat.timeout is set to, and its default
+NAME=kild-two-nodes
+LABEL=com.lu2000luk.kild.two-nodes
+A=$NAME-a # the server, known to the node as kild-a
+B=$NAME-b # the node
+
+die() {
+	printf 'two-nodes: %s\n' "$@" >&2
+	exit 2
+}
+
+keep=0 clean=0
+for arg in "$@"; do
+	case $arg in
+	--keep) keep=1 ;;
+	--clean) clean=1 ;;
+	-h | --help)
+		sed -n '5,25s/^# \{0,1\}//p' "$0"
+		exit 0
+		;;
+	*) die "there is no option '$arg'. Options: --keep, --clean, --help" ;;
+	esac
+done
+case $FACTOR in
+'' | *[!0-9]* | 0*) die "KILD_TWO_NODES_TIME_FACTOR is '$FACTOR', and it multiplies the time of each step: give it a whole number from 1 up." ;;
+esac
+[ "$(uname -s)" = Linux ] || die "this test needs Linux, and this is $(uname -s): its machines are containers that boot systemd and start containers of their own." \
+	"Run 'just two-nodes' on a Linux machine with Docker, or push and read CI's two-nodes job."
+command -v docker >/dev/null || die "docker is not installed, and the two machines are Docker containers." "Install it: https://docs.docker.com/engine/install/"
+cgroups=$(docker info --format '{{.CgroupVersion}}' 2>&1) || die "Docker does not answer: $cgroups" \
+	"Start it: sudo systemctl start docker" "If it says permission denied, join its group and sign in again: sudo usermod -aG docker \"\$USER\""
+[ "$cgroups" = 2 ] || die "Docker runs on cgroup v$cgroups here, and Kild's workloads need v2." "Boot the machine with systemd.unified_cgroup_hierarchy=1 on its kernel command line."
+
+cleanup() {
+	ids=$(docker ps -aq --filter "label=$LABEL")
+	# shellcheck disable=SC2086 # a list of ids
+	[ -z "$ids" ] || docker rm -fv $ids >/dev/null
+	ids=$(docker network ls -q --filter "label=$LABEL")
+	# shellcheck disable=SC2086 # a list of ids
+	[ -z "$ids" ] || docker network rm $ids >/dev/null
+}
+cleanup || die "could not remove what an earlier run left (see above). Look at it with: docker ps -a --filter label=$LABEL"
+[ "$clean" = 0 ] || exit 0
+
+if [ -n "$BINARY" ]; then
+	[ -x "$BINARY" ] || die "KILD_TWO_NODES_BINARY is '$BINARY', and that is not a program." "Name a kild built for this Linux, or unset it to build one from this source."
+else
+	command -v go >/dev/null || die "go is not on PATH, and it builds the kild to test." "Install it with 'mise install', or name a built one in KILD_TWO_NODES_BINARY."
+fi
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/$NAME.XXXXXX") || die "could not make a temporary directory in ${TMPDIR:-/tmp}. Set TMPDIR to one you can write to."
+finish() {
+	rm -rf "$WORK"
+	if [ "$keep" = 0 ]; then
+		cleanup
+	elif [ -n "$(docker ps -q --filter "label=$LABEL")" ]; then
+		echo "The machines still run. Look around:  docker exec -it $A bash   (or $B)"
+		echo "On $A, for the kild command:           . /run/two-nodes/env"
+		echo "Remove them:                           just two-nodes --clean"
+	fi
+}
+trap 'rc=$?; finish; exit $rc' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+
+# ---- helpers ----
+
+N=0 STEP='' BEGAN=$(date +%s) END=0
+
+# step SECONDS NAME: everything up to the next step has to be done in that time.
+step() {
+	N=$((N + 1)) STEP=$2
+	END=$(($(date +%s) + $1 * FACTOR))
+	echo
+	echo "== $N. $STEP (at most $(($1 * FACTOR)) s)"
+}
+left() {
+	left=$((END - $(date +%s)))
+	[ "$left" -gt 0 ] || left=1
+	echo "$left"
+}
+
+# a, b: run a command on a machine. a_sh, b_sh: run the script on standard input there, so that nothing in it
+# shows in the list of processes.
+a() { timeout "$(left)" docker exec "$A" "$@" </dev/null; }
+b() { timeout "$(left)" docker exec "$B" "$@" </dev/null; }
+a_sh() { timeout "$(left)" docker exec -i "$A" sh -s -- "$@"; }
+b_sh() { timeout "$(left)" docker exec -i "$B" sh -s -- "$@"; }
+pick() { timeout "$(left)" docker exec -i "$A" jq -er "$1"; }
+
+# Join tokens, API tokens and the setup link: useless once the machines are gone, and still never shown.
+redact() { sed -E 's/(kjn1|kild_[a-z]+)_[A-Za-z0-9_-]+/\1_.../g; s/(token=)[^[:space:]"&]+/\1.../g'; }
+
+# quietly COMMAND...: its output only when it fails.
+quietly() {
+	"$@" >"$WORK/out" 2>&1 && return
+	rc=$?
+	redact <"$WORK/out" | tail -n 80
+	return "$rc"
+}
+
+dump() {
+	END=$(($(date +%s) + 60))
+	echo "-- kild nodes show node-b"
+	kild_a nodes show node-b
+	for m in "$A" "$B"; do
+		echo "-- $m: failed units, sandboxes, agent"
+		docker exec "$m" sh -c 'systemctl --no-pager --failed; ctr -n kild-gvisor tasks ls; timeout 10 kild agent status' </dev/null ||
+			{ echo "-- $m: the end of its console" && docker logs --tail 50 "$m"; }
+		for unit in kild kild-agent containerd; do
+			echo "-- $m: journal of $unit"
+			docker exec "$m" journalctl -u "$unit" -n "$LOG_LINES" --no-pager -o short-iso-precise </dev/null
+		done
+	done
+}
+# fail WHAT [DETAIL...]
+fail() {
+	echo
+	echo "FAIL  step $N, $STEP: $1"
+	shift
+	for line in "$@"; do printf '      %s\n' "$line"; done | redact
+	echo
+	dump 2>&1 | redact
+	echo
+	echo "two-nodes: failed at step $N, $STEP (the reason is above the logs)"
+	exit 1
+}
+# wait_until WHAT-IS-WRONG-OTHERWISE COMMAND...
+wait_until() {
+	wrong=$1
+	shift
+	until "$@"; do
+		[ "$(date +%s)" -lt "$END" ] || fail "$wrong, and the time of this step is up" "Last seen: ${seen:-nothing}"
+		sleep 1
+	done
+}
+
+kild_a() {
+	# shellcheck disable=SC2016 # expanded on the machine
+	a sh -c '. /run/two-nodes/env && exec kild "$@"' kild "$@"
+}
+# api METHOD PATH [JSON]: the answer; that of a refused request goes to standard error.
+api() {
+	a_sh "$@" <<'SH'
+method=$1 path=$2
+shift 2
+[ $# = 0 ] || set -- -H 'Content-Type: application/json' --data-binary "$1"
+if curl -sS --fail-with-body -X "$method" -H @/run/two-nodes/auth "$@" "http://127.0.0.1:7680$path" >/run/two-nodes/answer; then
+	cat /run/two-nodes/answer
+else
+	cat /run/two-nodes/answer >&2
+	exit 1
+fi
+SH
+}
+# must_api WHAT METHOD PATH [JSON]: the same into $answer, and the test fails when it is refused.
+must_api() {
+	doing=$1
+	shift
+	answer=$(api "$@" 2>"$WORK/err") || fail "could not $doing" "$(cat "$WORK/err")"
+}
+
+node_is() {
+	seen=$(kild_a nodes show node-b --json 2>/dev/null | pick .state 2>/dev/null)
+	[ "$seen" = "$1" ]
+}
+nodes_are() { # nodes_are COUNT, the server's own machine included
+	seen=$(kild_a nodes list --json 2>/dev/null | pick '.nodes | length' 2>/dev/null)
+	[ "$seen" = "$1" ]
+}
+in_box() { # in_box COMMAND: $said is what it prints inside the sandbox
+	must_api "run a command in the sandbox" POST "/v1/sandboxes/$BOX/exec" "{\"command\":\"$1\"}"
+	said=$(printf '%s' "$answer" | pick 'if .exitCode == 0 then .stdout else error end' 2>/dev/null) || fail "'$1' failed in the sandbox" "$answer"
+}
+# box_process: the sandbox's process on the node and when it started, empty when none runs.
+box_process() {
+	b_sh "k-$BOX" <<'SH'
+pid=$(ctr -n kild-gvisor tasks ls | awk -v task="$1" '$1 == task && $3 == "RUNNING" {print $2}')
+[ -z "$pid" ] || echo "$pid $(sed 's/.*) //' "/proc/$pid/stat" | cut -d' ' -f20)"
+SH
+}
+same_box() { # same_box SINCE
+	now=$(box_process)
+	[ "$now" = "$PROCESS" ] || fail "the sandbox did not keep running $1" "Its process and start time were '$PROCESS' and are '${now:-gone}'."
+}
+proof_is_there() {
+	in_box 'cat /root/proof'
+	[ "$said" = two-nodes ] || fail "the file written in the sandbox is not what it was" "/root/proof holds '$said' instead of 'two-nodes'."
+}
+
+# ---- the two machines ----
+
+step 600 "Build kild"
+if [ -n "$BINARY" ]; then
+	cp "$BINARY" "$WORK/kild" || fail "could not copy $BINARY"
+else
+	(cd "$ROOT" && CGO_ENABLED=0 GOOS=linux timeout "$(left)" go build -trimpath -buildvcs=false -o "$WORK/kild" ./cmd/kild) ||
+		{ echo "two-nodes: kild does not build (see above)" >&2; exit 1; }
+fi
+"$WORK/kild" version || { echo "two-nodes: this kild does not run here (see above)" >&2; exit 1; }
+
+step 240 "Start two machines"
+quietly timeout "$(left)" docker build --tag "$NAME" "$ROOT/test/twonodes" || { echo "two-nodes: the machines' image does not build (see above)" >&2; exit 1; }
+docker network create --label "$LABEL" "$NAME" >/dev/null || { echo "two-nodes: Docker made no network (see above)" >&2; exit 1; }
+# kind's flags (pkg/cluster/internal/providers/docker/provision.go). /var is a volume, as overlayfs does not
+# work on overlayfs; /tmp may hold programs, as the installer tries the binary there.
+for m in a b; do
+	docker run --detach --tty --label "$LABEL" --name "$NAME-$m" --hostname "kild-$m" --network "$NAME" --network-alias "kild-$m" \
+		--privileged --security-opt seccomp=unconfined --security-opt apparmor=unconfined --cgroupns=private \
+		--tmpfs /tmp:exec --tmpfs /run --volume /var --volume /lib/modules:/lib/modules:ro "$NAME" >/dev/null ||
+		{ echo "two-nodes: Docker did not start machine $m (see above)" >&2; exit 1; }
+done
+booted() { docker exec "$m" ctr version >/dev/null 2>&1; }
+for m in "$A" "$B"; do
+	wait_until "$m did not start systemd and containerd" booted
+	docker exec "$m" mkdir -p /root/kild && docker cp -q "$WORK/kild" "$m:/root/kild/kild" && docker cp -q "$ROOT/scripts/install.sh" "$m:/root/kild/install.sh" ||
+		fail "could not copy kild to $m"
+done
+B_IP=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$B")
+
+step 180 "Install the server on A, make an owner and an API token"
+quietly a sh /root/kild/install.sh --binary /root/kild/kild --yes || fail "install.sh failed on A (its output is above)"
+quietly a_sh "$HEARTBEAT" <<'SH' || fail "could not set up the server (the reason is above)"
+set -eu
+umask 077
+mkdir -p /run/two-nodes
+cd /run/two-nodes
+url=http://127.0.0.1:7680
+until curl -fsS "$url/v1/health" >/dev/null 2>&1; do sleep 1; done
+send() { # send METHOD PATH: the JSON on standard input
+	curl -sS --fail-with-body -b cookies -c cookies -X "$1" -H 'Content-Type: application/json' --data-binary @- "$url$2" >answer || { cat answer; exit 1; }
+}
+printf '{"token":"%s","name":"Two Nodes","email":"two-nodes@example.com","password":"correct horse battery staple"}' "$(sed 's/.*token=//' /var/lib/kild/setup-link)" >setup
+send POST /v1/setup <setup
+printf '{"type":"pat","name":"two-nodes","expiresAt":"%s"}' "$(date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ)" >token
+send POST /v1/me/tokens <token
+secret=$(jq -er .secret answer)
+printf 'Authorization: Bearer %s\n' "$secret" >auth
+printf 'export KILD_URL=%s KILD_TOKEN=%s\n' "$url" "$secret" >env
+rm -f setup token answer
+# The node reaches A by its name in Docker's network, not by the 127.0.0.1 this script uses.
+echo '{"value":"kild-a"}' | send PUT /v1/config/instance/cluster.advertise
+echo "{\"value\":$(($1 * 1000))}" | send PUT /v1/config/instance/cluster.heartbeat.timeout
+# A sandbox counts as in use for this long after its last command, and a drain waits for it.
+echo '{"value":0}' | send PUT /v1/config/instance/cluster.drain.idle
+SH
+
+# ---- the node ----
+
+step 90 "Add B with the command from kild nodes add"
+command=$(kild_a nodes add node-b --no-wait --json 2>"$WORK/err" | pick .command) || fail "kild nodes add did not give a command" "$(cat "$WORK/err")"
+flags=${command#*sh -s -- }
+JOIN_TOKEN=$(printf '%s\n' "$command" | sed -n 's/.*KILD_JOIN_TOKEN=\([^ ]*\).*/\1/p')
+case $flags in
+"--node "*"--server 'kild-a"*) ;;
+*) fail "kild nodes add gave another command than expected" "$command" ;;
+esac
+[ -n "$JOIN_TOKEN" ] || fail "the command of kild nodes add has no KILD_JOIN_TOKEN" "$command"
+# The same command, with this source's installer and binary instead of the released ones.
+quietly b_sh <<SH || fail "install.sh --node failed on B (its output is above)"
+KILD_JOIN_TOKEN=$JOIN_TOKEN sh /root/kild/install.sh $flags --binary /root/kild/kild --yes
+SH
+
+step 180 "node-b is ready"
+wait_until "node-b is not ready" node_is ready
+
+step 180 "A sandbox on node-b runs there and not on A"
+must_api "make a project" POST /v1/projects '{"name":"two-nodes"}'
+ENVIRONMENT=$(printf '%s' "$answer" | pick .environment.id) || fail "the new project has no environment" "$answer"
+must_api "start a sandbox on node-b" POST "/v1/environments/$ENVIRONMENT/sandboxes" "{\"name\":\"box\",\"image\":\"$BOX_IMAGE\",\"node\":\"node-b\"}"
+BOX=$(printf '%s' "$answer" | pick .id) || fail "the new sandbox has no id" "$answer"
+box_runs() {
+	seen=$(api GET "/v1/sandboxes/$BOX" 2>/dev/null | pick '.state + " on " + .nodeName' 2>/dev/null)
+	[ "$seen" = "running on node-b" ]
+}
+wait_until "the sandbox does not run on node-b" box_runs
+in_box 'echo two-nodes >/root/proof'
+proof_is_there
+PROCESS=$(box_process)
+[ -n "$PROCESS" ] || fail "the sandbox has no process on B"
+a ctr -n kild-gvisor containers ls -q | grep -qF "$BOX" && fail "the sandbox is on A too, and it was asked for on node-b"
+echo "sandbox $BOX is process ${PROCESS% *} on B"
+
+# ---- what must not hurt it ----
+
+server_is_back() {
+	seen=$(a systemctl show --property MainPID --value kild)
+	[ "${seen:-0}" != 0 ] && [ "$seen" != "$OLD" ] && a curl -fsS http://127.0.0.1:7680/v1/health >/dev/null 2>&1
+}
+step 120 "The server is killed (kill -9): the sandbox keeps running"
+OLD=$(a systemctl show --property MainPID --value kild)
+a kill -9 "$OLD" || fail "could not kill the server, process '$OLD'"
+wait_until "the server did not start again" server_is_back
+wait_until "node-b did not come back after the server's crash" node_is ready
+same_box "through the server's crash"
+proof_is_there
+
+step $((HEARTBEAT + 30)) "Packets between A and B vanish: node-b is unreachable, the sandbox keeps running"
+# Dropped on A in both directions: neither side gets an error, so only the missing heartbeats can tell.
+quietly a_sh "$B_IP" <<'SH' || fail "could not cut the link (see above)"
+nft -f - <<NFT
+table inet two_nodes {
+	chain from_b { type filter hook input priority -300; ip saddr $1 drop; }
+	chain to_b { type filter hook output priority -300; ip daddr $1 drop; }
+}
+NFT
+SH
+wait_until "node-b does not count as unreachable, $HEARTBEAT seconds after its last heartbeat" node_is unreachable
+same_box "while its node was unreachable"
+
+step 120 "The link is back: node-b is ready again"
+quietly a nft delete table inet two_nodes || fail "could not restore the link (see above)"
+wait_until "node-b did not come back after the link did" node_is ready
+same_box "through the cut link"
+proof_is_there
+
+step 60 "The join token works only once"
+if b_sh >"$WORK/out" 2>&1 <<SH; then
+KILD_AGENT_STATE_DIR=/run/two-nodes-again kild agent join - --server kild-a --wait 0 <<'TOKEN'
+$JOIN_TOKEN
+TOKEN
+SH
+	fail "a used join token was accepted a second time" "$(cat "$WORK/out")"
+fi
+# The CLI wraps its lines.
+tr -s ' \n' ' ' <"$WORK/out" | grep -q 'already used' || fail "the used join token was refused for another reason" "$(cat "$WORK/out")"
+nodes_are 2 || fail "there are $seen machines after the refused join, instead of the server and node-b"
+
+# ---- and out again ----
+
+step 120 "Drain node-b"
+quietly kild_a nodes drain node-b --yes || fail "kild nodes drain failed (see above)"
+wait_until "node-b is not drained" node_is drained
+now=$(box_process)
+[ -z "$now" ] || fail "node-b says it is drained, and the sandbox still runs there" "Process and start time: $now"
+
+agent_is_refused() {
+	seen=$(b kild agent status 2>&1 | grep -A 2 'node of another Kild')
+	case $seen in *refused*) ;; *) return 1 ;; esac
+}
+step 120 "Remove node-b: its sandbox is gone, and its agent stays out"
+quietly kild_a nodes remove node-b --yes || fail "kild nodes remove failed (see above)"
+nodes_are 1 || fail "there are $seen machines after the removal, instead of only the server"
+api GET "/v1/sandboxes/$BOX" >"$WORK/out" 2>"$WORK/err" && fail "the sandbox is still there after its node was removed" "$(cat "$WORK/out")"
+grep -q '"status": *404' "$WORK/err" || fail "the removed sandbox answers something else than not found" "$(cat "$WORK/err")"
+b ctr -n kild-gvisor containers ls -q | grep -qF "$BOX" && fail "the sandbox's container is still on B"
+wait_until "the agent on B does not say that it was refused" agent_is_refused
+quietly b systemctl restart kild-agent || fail "the agent on B does not start again (see above)"
+wait_until "the agent on B was not refused after its restart" agent_is_refused
+nodes_are 1 || fail "the removed node came back: there are $seen machines"
+
+echo
+echo "two-nodes: all $N steps passed in $(($(date +%s) - BEGAN)) s"

@@ -3463,6 +3463,11 @@ export type ComponentView = {
     name: string;
     nextRetryAt?: string;
     /**
+     * The node it runs on, id agent@<node>:<name>; empty: the server's own machine.
+     */
+    node?: string;
+    nodeName?: string;
+    /**
      * The drop-in package it runs from.
      */
     package?: ComponentPackageRef;
@@ -3473,6 +3478,10 @@ export type ComponentView = {
     restarts: number;
     secretsSet?: Array<string> | null;
     since: string;
+    /**
+     * Its node did not answer in time, so this is its last known state.
+     */
+    stale?: boolean;
     state: string;
     stateMessage?: string;
     /**
@@ -4471,6 +4480,14 @@ export type Defaults = {
     morePresets: Array<ImagePreset> | null;
     network: string;
     /**
+     * sandbox.node: where a new one runs unless the request says. Only with nodes.
+     */
+    node?: string;
+    /**
+     * The machines to pick from, the server's own first. Absent while no other machine was added.
+     */
+    nodes?: Array<Option> | null;
+    /**
      * sandbox.image.presets: images offered in one click.
      */
     presets: Array<ImagePreset> | null;
@@ -4851,6 +4868,11 @@ export type Devbox = {
      */
     network: 'isolated' | 'private';
     /**
+     * The node it is on, with its files. Absent: the server's own machine.
+     */
+    node?: string;
+    nodeName?: string;
+    /**
      * Something to know about its last start (a cold start after a failed resume).
      */
     notice?: string;
@@ -4924,6 +4946,10 @@ export type DevboxCreate = {
      * Default: the repository's name and branch.
      */
     name?: string;
+    /**
+     * The node it runs on, by name or id. Default: the node sandbox.node names, else the server's own machine. On another node the browser editor and forwarded ports are not available yet; shells, SSH, files and git are.
+     */
+    node?: string;
     /**
      * owner/name of the repository.
      */
@@ -5351,6 +5377,20 @@ export type DomainAvailability = {
 export type DomainPosition = {
     x: number;
     y: number;
+};
+
+export type Drain = {
+    /**
+     * It waited long enough: finish it with force, or cancel.
+     */
+    asks: boolean;
+    /**
+     * When it stops waiting for work in use and asks.
+     */
+    asksAt: string;
+    by?: string;
+    done: boolean;
+    startedAt: string;
 };
 
 export type DriftOutBody = {
@@ -8312,7 +8352,7 @@ export type InsightForecast = {
 export type InsightNode = {
     cpu: InsightDim;
     /**
-     * The server's data directory filesystem; agent nodes report none.
+     * The filesystem with Kild's data on that machine.
      */
     disk?: InsightDim;
     id: string;
@@ -8320,7 +8360,7 @@ export type InsightNode = {
     name: string;
     notes?: Array<string> | null;
     /**
-     * An agent node (D169: no host metrics, so no disk).
+     * A machine that joined this Kild (D350), rather than the server's own.
      */
     remote: boolean;
     workloads: number;
@@ -8590,6 +8630,31 @@ export type Item = {
      */
     text: string;
     time: string;
+};
+
+export type JoinToken = {
+    expiresAt: string;
+    id: string;
+    /**
+     * The name the node will get.
+     */
+    name?: string;
+    /**
+     * The node that used it.
+     */
+    nodeId?: string;
+    /**
+     * The node whose place the machine takes.
+     */
+    replace?: string;
+    /**
+     * The addresses the node dials, in order.
+     */
+    servers: Array<string>;
+    /**
+     * Shown once, when it is made.
+     */
+    token?: string;
 };
 
 export type KvCapabilitiesView = {
@@ -9197,6 +9262,26 @@ export type ListWebhookDeliverySummary = {
 export type ListWorkspace = {
     items: Array<Workspace> | null;
     next?: string;
+};
+
+export type Listener = {
+    /**
+     * What it listens on, or would.
+     */
+    address: string;
+    /**
+     * Why it is not open, and the fix.
+     */
+    error?: string;
+    open: boolean;
+    /**
+     * What nodes dial.
+     */
+    servers: Array<string>;
+    /**
+     * Why other machines probably cannot reach the addresses nodes dial.
+     */
+    warning?: string;
 };
 
 export type ListeningPort = {
@@ -10054,6 +10139,68 @@ export type NewTask = {
     title?: string;
 };
 
+export type Node = {
+    /**
+     * Where its connection comes from.
+     */
+    address?: string;
+    /**
+     * The machine's own addresses.
+     */
+    addresses?: Array<string> | null;
+    arch?: string;
+    /**
+     * Nodes renew it on their own.
+     */
+    certificateExpiresAt?: string;
+    checkedAt?: string;
+    checking: boolean;
+    checks: Array<NodesCheck>;
+    cordoned: boolean;
+    /**
+     * The state in words, with the fix when there is one.
+     */
+    detail?: string;
+    drain?: Drain;
+    hostname?: string;
+    id: string;
+    joinedAt?: string;
+    kernel?: string;
+    lastSeen?: string;
+    name: string;
+    needsUpdate: boolean;
+    os?: string;
+    /**
+     * The server's own machine: always there, never joined.
+     */
+    server: boolean;
+    /**
+     * The numbers are from its last answer, not from now.
+     */
+    stale: boolean;
+    state: 'joining' | 'unreachable' | 'draining' | 'drained' | 'cordoned' | 'needs_update' | 'not_ready' | 'ready';
+    /**
+     * The checklist of a machine that is joining.
+     */
+    steps: Array<NodesStep>;
+    updateFailed?: string;
+    updating: boolean;
+    /**
+     * New work may be placed here.
+     */
+    usable: boolean;
+    usage?: NodesUsage;
+    /**
+     * The Kild version it runs.
+     */
+    version?: string;
+    warnings: Array<string>;
+    /**
+     * What runs there.
+     */
+    work: Array<Work>;
+};
+
 export type NodeImage = {
     createdAt?: string;
     digest: string;
@@ -10085,12 +10232,131 @@ export type NodeImages = {
      */
     images: Array<NodeImage> | null;
     inUseBytes: number;
+    /**
+     * The node did not answer in time, so this is its last answer.
+     */
+    stale?: boolean;
     totalBytes: number;
     /**
      * Images no workload uses.
      */
     unused: number;
     unusedBytes: number;
+};
+
+export type NodeJoin = {
+    /**
+     * Run on the new machine: installs the agent and joins. It works once.
+     */
+    command: string;
+    expiresAt: string;
+    id: string;
+    listener: Listener;
+    /**
+     * The name the node will get.
+     */
+    name?: string;
+    /**
+     * The node that used it.
+     */
+    nodeId?: string;
+    /**
+     * For a machine that has Kild installed already.
+     */
+    rejoin: string;
+    /**
+     * The node whose place the machine takes.
+     */
+    replace?: string;
+    /**
+     * The addresses the node dials, in order.
+     */
+    servers: Array<string>;
+    /**
+     * Shown once, when it is made.
+     */
+    token?: string;
+};
+
+export type NodeList = {
+    /**
+     * Machines can be added: the nodes flag is on.
+     */
+    adding: boolean;
+    /**
+     * Commands from Add a node that nobody ran yet.
+     */
+    joining: Array<JoinToken>;
+    /**
+     * The address machines connect to.
+     */
+    listener: Listener;
+    /**
+     * The server's own machine first, then the others, oldest first.
+     */
+    nodes: Array<Node>;
+    /**
+     * The server's version, which nodes update to.
+     */
+    version: string;
+};
+
+export type NodeRemoveOutBody = {
+    /**
+     * What may still run on the machine because nothing there was stopped, and how to clean it up.
+     */
+    left?: string;
+};
+
+export type NodeRenameInBody = {
+    name: string;
+};
+
+export type NodeTokenInBody = {
+    /**
+     * What to call the machine. Empty: its host name.
+     */
+    name?: string;
+    /**
+     * A node whose place the machine takes, with its name and id: after a new disk, or a restored backup.
+     */
+    replace?: string;
+};
+
+export type NodesCheck = {
+    /**
+     * The command for that machine.
+     */
+    command?: string;
+    detail?: string;
+    /**
+     * What is wrong and how to fix it, when not ok.
+     */
+    fix?: string;
+    name: string;
+    ok: boolean;
+    /**
+     * Which part of being ready it belongs to.
+     */
+    step: 'containerd' | 'network' | 'sandboxes' | 'system';
+};
+
+export type NodesStep = {
+    id: 'command' | 'certificate' | 'connected' | 'containerd' | 'network' | 'ready';
+    state: 'waiting' | 'running' | 'done' | 'failed';
+    title: string;
+};
+
+export type NodesUsage = {
+    cpuCores: number;
+    diskFree: number;
+    diskTotal: number;
+    /**
+     * One minute load average.
+     */
+    load: number;
+    memoryAvailable: number;
+    memoryTotal: number;
 };
 
 export type Note = {
@@ -10309,6 +10575,23 @@ export type OpenedPr = {
     commit: string;
     number: number;
     url: string;
+};
+
+export type Option = {
+    arch?: string;
+    /**
+     * server: the server's own machine.
+     */
+    id: string;
+    name: string;
+    /**
+     * Why it takes none.
+     */
+    reason?: string;
+    /**
+     * It takes new sandboxes now.
+     */
+    usable: boolean;
 };
 
 export type OptionsOutBody = {
@@ -14135,6 +14418,11 @@ export type Sandbox = {
     };
     name: string;
     network: 'isolated' | 'private' | 'none';
+    /**
+     * The node it runs on, for its whole life. Absent: the server's own machine.
+     */
+    node?: string;
+    nodeName?: string;
     pausedAt?: string;
     /**
      * Its exposed ports (POST /v1/sandboxes/{id}/ports).
@@ -14153,7 +14441,10 @@ export type Sandbox = {
      * Its timeout saves a snapshot before deleting it.
      */
     snapshotBeforeDelete: boolean;
-    state: 'creating' | 'running' | 'pausing' | 'paused' | 'resuming' | 'stopped' | 'failed';
+    /**
+     * lost: its node was removed from Kild without stopping it, so it may still run on that machine.
+     */
+    state: 'creating' | 'running' | 'pausing' | 'paused' | 'resuming' | 'stopped' | 'failed' | 'lost';
     /**
      * When sandbox.timeout_action happens if its time keeps running down: timer.at + timer.leftMs. While timer.state is not ticking it is where it would be if ticking resumed at timer.at.
      */
@@ -14202,6 +14493,10 @@ export type SandboxCreate = {
      * Default: sandbox.network (with snapshot: the snapshot's; a snapshot saved with none cannot start networked, nor the other way round).
      */
     network?: 'isolated' | 'private' | 'none' | '';
+    /**
+     * The machine it runs on: auto (the ready one with the most free memory), server (the server's own), or a node's name or id. Default: sandbox.backend when set, else sandbox.node. A sandbox started from a snapshot runs where the snapshot is.
+     */
+    node?: string;
     /**
      * Start from this snapshot instead: its memory and files, exactly as they were.
      */
@@ -14439,9 +14734,18 @@ export type SandboxSnapshot = {
      * The image it was saved with (sha256:…), which a sandbox started from it runs even when the tag moved. Empty when the backend did not report it (older snapshots).
      */
     imageDigest?: string;
+    /**
+     * Its node was removed from Kild, so it cannot be used any more.
+     */
+    lost?: boolean;
     memoryBytes: number;
     name: string;
     network: string;
+    /**
+     * The node it is saved on; sandboxes started from it run there. Absent: the server's own machine.
+     */
+    node?: string;
+    nodeName?: string;
     projectId: string;
     /**
      * The sandbox it was taken from (it may be gone).
@@ -17257,7 +17561,7 @@ export type Timer = {
      */
     leftMs: number;
     /**
-     * ticking: its time runs down, extra first, then base. terminal: a terminal or SSH session is attached and nothing runs down; when the last one leaves the base refills. held: POST /v1/sandboxes/{id}/hold stopped it (see holdEndsAt). off: it is paused, pausing or resuming.
+     * ticking: its time runs down, extra first, then base. terminal: a terminal or SSH session is attached and nothing runs down; when the last one leaves the base refills. held: POST /v1/sandboxes/{id}/hold stopped it (see holdEndsAt). off: it is paused, pausing, resuming or lost.
      */
     state: 'ticking' | 'terminal' | 'held' | 'off';
 };
@@ -18953,6 +19257,22 @@ export type WithSecret = {
      */
     secret: string;
     webhook: Webhook;
+};
+
+export type Work = {
+    id: string;
+    /**
+     * Someone or something is using it now, so draining waits for it.
+     */
+    inUse: boolean;
+    kind: string;
+    name: string;
+    projectId?: string;
+    /**
+     * It uses the machine: false for something paused.
+     */
+    running: boolean;
+    state: string;
 };
 
 export type Workspace = {
@@ -21984,6 +22304,10 @@ export type RemoveNodeImageData = {
          */
         ref: string;
         /**
+         * A node's id. Empty: the server's own machine.
+         */
+        node?: string;
+        /**
          * Its namespace, as listed (a sandbox image's). Empty: the agent's own.
          */
         namespace?: string;
@@ -22012,7 +22336,12 @@ export type RemoveNodeImageResponse = RemoveNodeImageResponses[keyof RemoveNodeI
 export type ListNodeImagesData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * A node's id. Empty: the server's own machine.
+         */
+        node?: string;
+    };
     url: '/v1/cache/images';
 };
 
@@ -22037,7 +22366,12 @@ export type ListNodeImagesResponse = ListNodeImagesResponses[keyof ListNodeImage
 export type PruneNodeImagesData = {
     body: PruneInBody1;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * A node's id. Empty: the server's own machine.
+         */
+        node?: string;
+    };
     url: '/v1/cache/images/prune';
 };
 
@@ -24268,6 +24602,10 @@ export type DeleteDevboxData = {
          * true: delete it, its sandbox and its volume (its files). Needed.
          */
         confirm?: string;
+        /**
+         * Remove it from Kild even when its sandbox or a volume cannot be deleted (a delete that answered delete_failed). What could not be deleted stays on the machine; the audit entry keeps what that is.
+         */
+        force?: boolean;
     };
     url: '/v1/devboxes/{id}';
 };
@@ -31485,6 +31823,378 @@ export type RotateTokenResponses = {
 };
 
 export type RotateTokenResponse = RotateTokenResponses[keyof RotateTokenResponses];
+
+export type ListNodesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/nodes';
+};
+
+export type ListNodesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListNodesError = ListNodesErrors[keyof ListNodesErrors];
+
+export type ListNodesResponses = {
+    /**
+     * OK
+     */
+    200: NodeList;
+};
+
+export type ListNodesResponse = ListNodesResponses[keyof ListNodesResponses];
+
+export type CreateNodeJoinTokenData = {
+    body: NodeTokenInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/nodes/join-tokens';
+};
+
+export type CreateNodeJoinTokenErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateNodeJoinTokenError = CreateNodeJoinTokenErrors[keyof CreateNodeJoinTokenErrors];
+
+export type CreateNodeJoinTokenResponses = {
+    /**
+     * Created
+     */
+    201: NodeJoin;
+};
+
+export type CreateNodeJoinTokenResponse = CreateNodeJoinTokenResponses[keyof CreateNodeJoinTokenResponses];
+
+export type RevokeNodeJoinTokenData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/nodes/join-tokens/{id}';
+};
+
+export type RevokeNodeJoinTokenErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RevokeNodeJoinTokenError = RevokeNodeJoinTokenErrors[keyof RevokeNodeJoinTokenErrors];
+
+export type RevokeNodeJoinTokenResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RevokeNodeJoinTokenResponse = RevokeNodeJoinTokenResponses[keyof RevokeNodeJoinTokenResponses];
+
+export type GetNodeJoinTokenData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/nodes/join-tokens/{id}';
+};
+
+export type GetNodeJoinTokenErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetNodeJoinTokenError = GetNodeJoinTokenErrors[keyof GetNodeJoinTokenErrors];
+
+export type GetNodeJoinTokenResponses = {
+    /**
+     * OK
+     */
+    200: JoinToken;
+};
+
+export type GetNodeJoinTokenResponse = GetNodeJoinTokenResponses[keyof GetNodeJoinTokenResponses];
+
+export type RemoveNodeData = {
+    body?: never;
+    path: {
+        /**
+         * A node's id or name.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * The node's name.
+         */
+        confirm?: string;
+        /**
+         * What happens to what is on it. delete: all of it is deleted first, which needs the node connected. leave: nothing there is stopped, and its sandboxes are marked lost; also for a connected node that is broken or no longer trusted. Empty: delete while it is connected, leave once it is unreachable.
+         */
+        work?: 'delete' | 'leave';
+    };
+    url: '/v1/nodes/{id}';
+};
+
+export type RemoveNodeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RemoveNodeError = RemoveNodeErrors[keyof RemoveNodeErrors];
+
+export type RemoveNodeResponses = {
+    /**
+     * OK
+     */
+    200: NodeRemoveOutBody;
+};
+
+export type RemoveNodeResponse = RemoveNodeResponses[keyof RemoveNodeResponses];
+
+export type GetNodeData = {
+    body?: never;
+    path: {
+        /**
+         * A node's id or name.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/nodes/{id}';
+};
+
+export type GetNodeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetNodeError = GetNodeErrors[keyof GetNodeErrors];
+
+export type GetNodeResponses = {
+    /**
+     * OK
+     */
+    200: Node;
+};
+
+export type GetNodeResponse = GetNodeResponses[keyof GetNodeResponses];
+
+export type RenameNodeData = {
+    body: NodeRenameInBody;
+    path: {
+        /**
+         * A node's id or name.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/nodes/{id}';
+};
+
+export type RenameNodeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RenameNodeError = RenameNodeErrors[keyof RenameNodeErrors];
+
+export type RenameNodeResponses = {
+    /**
+     * OK
+     */
+    200: Node;
+};
+
+export type RenameNodeResponse = RenameNodeResponses[keyof RenameNodeResponses];
+
+export type CheckNodeData = {
+    body?: never;
+    path: {
+        /**
+         * A node's id or name.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/nodes/{id}/check';
+};
+
+export type CheckNodeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CheckNodeError = CheckNodeErrors[keyof CheckNodeErrors];
+
+export type CheckNodeResponses = {
+    /**
+     * OK
+     */
+    200: Node;
+};
+
+export type CheckNodeResponse = CheckNodeResponses[keyof CheckNodeResponses];
+
+export type CordonNodeData = {
+    body?: never;
+    path: {
+        /**
+         * A node's id or name.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/nodes/{id}/cordon';
+};
+
+export type CordonNodeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CordonNodeError = CordonNodeErrors[keyof CordonNodeErrors];
+
+export type CordonNodeResponses = {
+    /**
+     * OK
+     */
+    200: Node;
+};
+
+export type CordonNodeResponse = CordonNodeResponses[keyof CordonNodeResponses];
+
+export type DrainNodeData = {
+    body?: never;
+    path: {
+        /**
+         * A node's id or name.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Do not wait for sandboxes in use: pause those too.
+         */
+        force?: boolean;
+        /**
+         * End the drain and allow new work as before.
+         */
+        cancel?: boolean;
+        /**
+         * Required, except with cancel: it pauses what runs there.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/nodes/{id}/drain';
+};
+
+export type DrainNodeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DrainNodeError = DrainNodeErrors[keyof DrainNodeErrors];
+
+export type DrainNodeResponses = {
+    /**
+     * OK
+     */
+    200: Node;
+};
+
+export type DrainNodeResponse = DrainNodeResponses[keyof DrainNodeResponses];
+
+export type UncordonNodeData = {
+    body?: never;
+    path: {
+        /**
+         * A node's id or name.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/nodes/{id}/uncordon';
+};
+
+export type UncordonNodeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UncordonNodeError = UncordonNodeErrors[keyof UncordonNodeErrors];
+
+export type UncordonNodeResponses = {
+    /**
+     * OK
+     */
+    200: Node;
+};
+
+export type UncordonNodeResponse = UncordonNodeResponses[keyof UncordonNodeResponses];
+
+export type UpdateNodeData = {
+    body?: never;
+    path: {
+        /**
+         * A node's id or name.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/nodes/{id}/update';
+};
+
+export type UpdateNodeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdateNodeError = UpdateNodeErrors[keyof UpdateNodeErrors];
+
+export type UpdateNodeResponses = {
+    /**
+     * OK
+     */
+    200: Node;
+};
+
+export type UpdateNodeResponse = UpdateNodeResponses[keyof UpdateNodeResponses];
 
 export type ListNotificationEventsData = {
     body?: never;

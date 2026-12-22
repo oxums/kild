@@ -298,7 +298,7 @@ message WorkloadSpec {
 }
 
 enum WorkloadState {
-  WORKLOAD_STATE_UNSPECIFIED = 0;
+  WORKLOAD_STATE_UNSPECIFIED = 0; // it exists and its state cannot be read now, so it may well run: ask again
   WORKLOAD_STATE_PENDING = 1;
   WORKLOAD_STATE_CREATING = 2; // pulling, unpacking
   WORKLOAD_STATE_STARTING = 3;

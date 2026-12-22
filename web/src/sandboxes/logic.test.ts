@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Sandbox } from "./api";
 import { ndjson } from "./api";
-import { addedLabel, can, clip, messageParts, minutesLabel, parseMinutes, pushHistory, sandboxLeft, sandboxTone, spanText, timeLeft, timeSplit } from "./logic";
+import { addedLabel, can, clip, LOST, messageParts, minutesLabel, parseMinutes, pushHistory, sandboxLeft, sandboxTone, spanText, timeLeft, timeSplit } from "./logic";
 import { fakeRun } from "./mock";
 
 const sb = (p: Partial<Sandbox>): Sandbox =>
@@ -32,6 +32,10 @@ describe("sandboxes logic", () => {
     expect(can(sb({ state: "failed" })).extend).toMatch(/Delete/);
     expect(sandboxTone("creating")).toBe("building");
     expect(sandboxTone("failed")).toBe("crashed");
+  });
+  it("says that a lost sandbox was left running, not that its node was away", () => {
+    expect(LOST).toMatch(/without stopping it.*sudo kild agent leave.*Forget/);
+    expect(LOST).not.toMatch(/reach/);
   });
   it("keeps a short history and clips output", () => {
     expect(pushHistory(["a", "b"], " b ", 10)).toEqual(["a", "b"]);

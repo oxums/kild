@@ -64,6 +64,8 @@ import "@/inspector/actions";
 import "@/connect/actions";
 // Capacity page (nav.capacity, D214).
 import "@/insight/actions";
+// The machines of this Kild (nav.nodes, nodes.add; D350).
+import "@/nodes/actions";
 // Themes (theme.*: dark, light, high contrast, match system, toggle).
 import "@/theme/actions";
 import "@/assistant/actions";

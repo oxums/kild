@@ -1,0 +1,326 @@
+// The in-browser nodes backend (?mock=1), faithful to core/nodes: a server, a
+// ready arm64 node, one that went silent, one that drains, one on an older
+// version, and commands that a pretend machine runs a few seconds later.
+// All addresses are documentation ranges (RFC 5737, RFC 3849).
+//
+// Try the failure paths with the name in Add a node: "missing" has no
+// containerd until you check it again, "vanish" joins and goes silent, "late"
+// runs out before anything joins, "porttaken" cannot open the nodes address,
+// "tunnel" warns that machines cannot reach it. rack-2 cannot delete one of its
+// sandboxes, so removing it fails until it is removed without stopping its work.
+import { ApiError } from "@/api/api";
+import { jsonBytes } from "@/live/frames";
+import { mockServer } from "@/mock/index";
+import type { MockServer } from "@/mock/server";
+import type { Sandbox } from "@/sandboxes/api";
+import { SERVER, type JoinToken, type Listener, type Node, type NodeJoin, type NodeList, type NodeOption, type NodesApi, type NodesCheck, type NodesStep, type Work } from "./api";
+import { describe } from "./logic";
+
+const MIN = 60_000;
+const H = 60 * MIN;
+const D = 24 * H;
+const GB = 2 ** 30;
+const VERSION = "1.4.0";
+const JOIN_TTL = 30 * MIN; // cluster.join.ttl
+const DRAIN_ASKS = 10 * MIN; // cluster.drain.timeout
+const ADDRESS = "203.0.113.10:4443";
+/** The sandbox no delete gets rid of. */
+const STAYS = "sandbox_rck2";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+const iso = (t: number) => new Date(t).toISOString();
+const rid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 12)}`;
+
+let instance: ReturnType<typeof createMockNodes> | null = null;
+export function mockNodes() {
+  if (instance) return instance;
+  const server = mockServer();
+  if (!server) throw new Error("The mock backend isn't running");
+  return (instance = createMockNodes(server));
+}
+
+const STEPS: [NodesStep["id"], string][] = [
+  ["command", "Command run"],
+  ["certificate", "Certificate issued"],
+  ["connected", "Connected"],
+  ["containerd", "containerd found"],
+  ["network", "Network found"],
+  ["ready", "Ready"],
+];
+/** The checklist with the first `done` steps finished; `failed` names one that is not. */
+const stepsAt = (done: number, failed?: NodesStep["id"]): NodesStep[] =>
+  STEPS.map(([id, title], i) => ({ id, title, state: i < done && id !== failed ? "done" : id === failed ? "failed" : i === done ? "running" : "waiting" }));
+
+const CHECKS: NodesCheck[] = [
+  { step: "containerd", name: "containerd", ok: true, detail: "/run/containerd/containerd.sock" },
+  { step: "network", name: "CNI plugins", ok: true, detail: "/opt/cni/bin" },
+  { step: "sandboxes", name: "gVisor", ok: true, detail: "runsc" },
+  { step: "system", name: "Free disk", ok: true, detail: "Enough" },
+];
+const NO_CONTAINERD: NodesCheck = {
+  step: "containerd",
+  name: "containerd",
+  ok: false,
+  detail: "Nothing answers at /run/containerd/containerd.sock",
+  fix: "containerd is not installed on this machine, and sandboxes run in it. Install it, then check again.",
+  command: "sudo apt-get install -y containerd",
+};
+
+export function createMockNodes(server: MockServer, opts: { latency?: number; step?: number } = {}) {
+  const latency = opts.latency ?? 160;
+  const step = opts.step ?? 1100;
+  const now = Date.now();
+  const project = server.state.projects[0]?.id;
+  const work = (kind: string, id: string, name: string, w: Partial<Work> = {}): Work => ({ kind, id, name, projectId: project, state: "running", running: true, inUse: false, ...w });
+  const node = (id: string, name: string, at: number, n: Partial<Node>): Node => ({
+    id,
+    name,
+    hostname: name,
+    server: false,
+    state: "ready",
+    usable: true,
+    stale: false,
+    cordoned: false,
+    needsUpdate: false,
+    updating: false,
+    checking: false,
+    arch: "amd64",
+    os: "Debian 13",
+    kernel: "6.12.0",
+    version: VERSION,
+    joinedAt: iso(at),
+    lastSeen: iso(Date.now()),
+    checkedAt: iso(Date.now() - 4 * MIN),
+    certificateExpiresAt: iso(now + 61 * D),
+    checks: clone(CHECKS),
+    steps: stepsAt(6),
+    warnings: [],
+    work: [],
+    ...n,
+  });
+
+  const st: NodeList = {
+    version: VERSION,
+    adding: true,
+    listener: { open: true, address: ":4443", servers: [ADDRESS] },
+    joining: [],
+    nodes: [
+      node(SERVER, "server", now - 90 * D, {
+        server: true,
+        joinedAt: undefined,
+        certificateExpiresAt: undefined,
+        addresses: ["203.0.113.10", "2001:db8::10"],
+        usage: { cpuCores: 8, load: 2.1, memoryTotal: 32 * GB, memoryAvailable: 17 * GB, diskTotal: 480 * GB, diskFree: 291 * GB },
+      }),
+      node("node_ampere", "ampere-1", now - 24 * D, {
+        arch: "arm64",
+        os: "Ubuntu 26.04",
+        address: "203.0.113.21",
+        addresses: ["203.0.113.21", "2001:db8::21"],
+        usage: { cpuCores: 16, load: 3.4, memoryTotal: 64 * GB, memoryAvailable: 41 * GB, diskTotal: 960 * GB, diskFree: 702 * GB },
+        work: [work("sandbox", "sandbox_amp1", "crawler"), work("sandbox", "sandbox_amp2", "evals", { inUse: true }), work("sandbox", "sandbox_amp3", "scratch", { state: "paused", running: false }), work("dev box", "devbox_amp1", "web main")],
+      }),
+      node("node_attic", "attic", now - 71 * D, {
+        state: "unreachable",
+        usable: false,
+        stale: true,
+        address: "203.0.113.34",
+        addresses: ["203.0.113.34"],
+        lastSeen: iso(now - 47 * MIN),
+        usage: { cpuCores: 4, load: 0.6, memoryTotal: 16 * GB, memoryAvailable: 9 * GB, diskTotal: 240 * GB, diskFree: 52 * GB },
+        detail: "Kild has not heard from it. Check that the machine is on and online, then its agent: sudo systemctl status kild-agent",
+        work: [work("sandbox", "sandbox_att1", "nightly"), work("snapshot", "sbsnap_att1", "nightly base", { state: "saved", running: false })],
+      }),
+      node("node_rack2", "rack-2", now - 40 * D, {
+        state: "draining",
+        usable: false,
+        cordoned: true,
+        address: "203.0.113.42",
+        addresses: ["203.0.113.42"],
+        usage: { cpuCores: 12, load: 5.9, memoryTotal: 48 * GB, memoryAvailable: 11 * GB, diskTotal: 480 * GB, diskFree: 160 * GB },
+        drain: { startedAt: iso(now - 3 * MIN), asksAt: iso(now + 7 * MIN), asks: false, done: false },
+        work: [work("sandbox", "sandbox_rck1", "build agent", { inUse: true }), work("dev box", "devbox_rck1", "api main", { inUse: true }), work("sandbox", STAYS, "old demo", { state: "paused", running: false })],
+      }),
+      node("node_edge", "edge", now - 58 * D, {
+        state: "needs_update",
+        usable: false,
+        needsUpdate: true,
+        version: "1.2.3",
+        address: "203.0.113.77",
+        addresses: ["203.0.113.77", "2001:db8::77"],
+        usage: { cpuCores: 2, load: 0.2, memoryTotal: 4 * GB, memoryAvailable: 2.4 * GB, diskTotal: 80 * GB, diskFree: 61 * GB },
+        detail: "Its version is too old for this server. Update it to run new work there again.",
+        warnings: ["Two machines use this identity: 203.0.113.77 and 203.0.113.78. One is a copy of the other: on the copy, run sudo kild agent leave, then add it as its own node."],
+      }),
+    ],
+  };
+  const tokens = new Map<string, JoinToken>();
+  const changed = (id: string) => server.publish("nodes", "node.changed", id, { case: "json", value: jsonBytes({ id }) }, false);
+  const wait = () => sleep(latency);
+  const find = (id: string) => {
+    const n = st.nodes.find((x) => x.id === id || x.name === id);
+    if (!n) throw new ApiError(404, "No such node", `${id} is not a node of this Kild: it was removed, or the name is wrong.`, "not_found");
+    return n;
+  };
+  const joined = (id: string) => {
+    const n = find(id);
+    if (n.server) throw new ApiError(409, "This is the server's own machine", "It always runs work for this Kild and cannot be drained, renamed or removed.", "server_machine");
+    return n;
+  };
+  const reached = (n: Node) => {
+    if (n.stale) throw new ApiError(503, `${n.name} cannot be reached`, "Check that the machine is on and online, then its agent: sudo systemctl status kild-agent", "node_unreachable");
+    return n;
+  };
+  const save = (n: Node, patch: Partial<Node>) => {
+    Object.assign(n, patch);
+    changed(n.id);
+    return clone(n);
+  };
+  const settled = (n: Node): Partial<Node> => ({ state: n.needsUpdate ? "needs_update" : n.cordoned ? "cordoned" : "ready", usable: !n.needsUpdate && !n.cordoned });
+  /** Pauses what a drain may pause; done once nothing runs. */
+  const pause = (n: Node, all: boolean) => {
+    for (const w of n.work) if (w.running && (all || !w.inUse)) Object.assign(w, { running: false, inUse: false, state: "paused" });
+    if (!n.work.some((w) => w.running) && n.drain) return save(n, { state: "drained", drain: { ...n.drain, asks: false, done: true } });
+    return save(n, {});
+  };
+
+  /** What a machine that runs the command does, a step at a time. */
+  async function machine(t: JoinToken) {
+    await sleep(step * 4);
+    if (!tokens.has(t.id) || Date.parse(t.expiresAt) <= Date.now()) return;
+    const old = t.replace ? st.nodes.find((n) => n.id === t.replace) : undefined;
+    const name = old?.name ?? t.name ?? `node-${st.nodes.length}`;
+    const n = node(old?.id ?? rid("node"), name, Date.now(), { state: "joining", usable: false, checks: [], steps: stepsAt(2), checking: true, address: "203.0.113.90", addresses: ["203.0.113.90", "2001:db8::90"], version: VERSION, work: old?.work ?? [] });
+    st.nodes = old ? st.nodes.map((x) => (x === old ? n : x)) : [...st.nodes, n];
+    st.joining = st.joining.filter((x) => x.id !== t.id);
+    t.nodeId = n.id;
+    const usage = { cpuCores: 8, load: 0.1, memoryTotal: 16 * GB, memoryAvailable: 14.8 * GB, diskTotal: 240 * GB, diskFree: 228 * GB };
+    changed(n.id);
+    for (let i = 3; i <= 5; i++) {
+      await sleep(step);
+      if (!st.nodes.includes(n)) return;
+      if (i === 4 && name.includes("vanish")) return void save(n, { state: "unreachable", stale: true, checking: false, lastSeen: iso(Date.now()) });
+      if (i === 4 && name.includes("missing")) return void save(n, { state: "not_ready", checking: false, usage, detail: NO_CONTAINERD.fix, checks: [NO_CONTAINERD, ...clone(CHECKS.slice(1))], steps: stepsAt(5, "containerd") });
+      save(n, { steps: stepsAt(i), usage });
+    }
+    await sleep(step);
+    if (st.nodes.includes(n)) save(n, { state: "ready", usable: true, checking: false, steps: stepsAt(6), checks: clone(CHECKS) });
+  }
+
+  const api: NodesApi = {
+    async list() {
+      await wait();
+      st.joining = st.joining.filter((t) => Date.parse(t.expiresAt) > Date.now());
+      return clone(st);
+    },
+    async join({ name, replace }) {
+      await wait();
+      if (name && st.nodes.some((n) => n.name === name)) throw new ApiError(409, "That name is taken", `Another node is called ${name}. Pick another name, or remove that node first.`, "name_taken");
+      const listener: Listener =
+        name === "porttaken"
+          ? { ...st.listener, open: false, error: "Port 4443 is taken by caddy (pid 812), so machines cannot connect. Stop it, or set cluster.listen.default to a free port, like :4444." }
+          : name === "tunnel"
+            ? { ...st.listener, warning: "This Kild is reached through a Cloudflare Tunnel, which does not pass the nodes port on. Set cluster.advertise to an address of this server that other machines reach." }
+            : st.listener;
+      const id = rid("join");
+      const secret = "mock-token-not-real";
+      const t: JoinToken = { id, name: name || undefined, replace, servers: [ADDRESS], expiresAt: iso(Date.now() + (name === "late" ? 8_000 : JOIN_TTL)) };
+      tokens.set(id, t);
+      st.joining = [...st.joining, t];
+      changed(id);
+      if (name !== "late" && name !== "porttaken") void machine(t);
+      const args = `--server '${ADDRESS}'${replace ? " --replace" : ""}`;
+      return clone<NodeJoin>({
+        ...t,
+        token: secret,
+        listener,
+        command: `curl -fsSL https://kild.example/install.sh | KILD_JOIN_TOKEN=${secret} sh -s -- --node --version ${VERSION} ${args}`,
+        rejoin: `echo ${secret} | sudo kild agent join - ${args}`,
+      });
+    },
+    async joinToken(id) {
+      await wait();
+      const t = tokens.get(id);
+      if (!t) throw new ApiError(404, "No such command", "It was revoked, or it ran out a while ago. Make a new one.", "not_found");
+      return clone(t);
+    },
+    async revoke(id) {
+      await wait();
+      tokens.delete(id);
+      st.joining = st.joining.filter((t) => t.id !== id);
+      changed(id);
+    },
+    async rename(id, name) {
+      await wait();
+      const n = joined(id);
+      if (st.nodes.some((x) => x !== n && x.name === name)) throw new ApiError(409, "That name is taken", `Another node is called ${name}.`, "name_taken");
+      return save(n, { name });
+    },
+    async remove(id, name, work) {
+      await wait();
+      const n = joined(id);
+      if (name !== n.name) throw new ApiError(428, "Confirmation required", `Repeat the request with ?confirm=${n.name}.`, "confirmation_required");
+      if (work === "delete") {
+        const stays = reached(n).work.filter((w) => w.id === STAYS);
+        if (stays.length) {
+          save(n, { work: stays, cordoned: true, usable: false, ...(n.state === "ready" && { state: "cordoned" as const }) });
+          throw new ApiError(502, "Its work could not be deleted", `${stays[0]!.name} is still on ${n.name}: runsc delete ran into its time limit there. ${n.name} is closed for new work. Restart the machine and remove it again, or remove it without stopping its work.`, "node_work_stays");
+        }
+      }
+      st.nodes = st.nodes.filter((x) => x !== n);
+      changed(n.id);
+      return work === "leave" ? `Nothing on ${n.name} was stopped, so this may still run there: ${n.work.map((w) => w.name).join(", ") || "nothing Kild knows of"}. On that machine, stop it and remove the agent: sudo kild agent leave` : "";
+    },
+    async cordon(id, on) {
+      await wait();
+      const n = joined(id);
+      n.cordoned = on;
+      return save(n, n.stale ? {} : { ...settled(n), drain: undefined });
+    },
+    async drain(id, how) {
+      await wait();
+      const n = joined(id);
+      if (how === "cancel") {
+        n.cordoned = false;
+        return save(n, { ...settled(n), drain: undefined });
+      }
+      reached(n);
+      Object.assign(n, { cordoned: true, usable: false, state: "draining", drain: n.drain ?? { startedAt: iso(Date.now()), asksAt: iso(Date.now() + DRAIN_ASKS), asks: false, done: false } });
+      return pause(n, how === "force");
+    },
+    async check(id) {
+      const n = find(id);
+      reached(n);
+      save(n, { checking: true });
+      await sleep(step);
+      const fixed = n.checks.every((c) => c.ok) || n.name.includes("missing");
+      return save(n, { checking: false, checkedAt: iso(Date.now()), ...(fixed && { checks: clone(CHECKS), detail: n.needsUpdate ? n.detail : undefined, steps: stepsAt(6), ...(n.state === "not_ready" && settled(n)) }) });
+    },
+    async update(id) {
+      await wait();
+      const n = reached(joined(id));
+      void sleep(step * 4).then(() => {
+        n.needsUpdate = false;
+        save(n, { updating: false, version: VERSION, detail: undefined, ...settled(n) });
+      });
+      return save(n, { updating: true });
+    },
+    async sandboxHome(id) {
+      await wait();
+      const s = (server.state as { sandboxes?: Sandbox[] }).sandboxes?.find((x) => x.id === id);
+      const env = server.state.environments[0];
+      if (s) return { projectId: s.projectId, environmentId: s.environmentId };
+      if (!env) throw new ApiError(404, "No such sandbox", `${id} does not exist: it was deleted.`, "not_found");
+      return { projectId: env.projectId, environmentId: env.id };
+    },
+  };
+  return {
+    ...api,
+    /** What the create dialogs pick from (sandbox defaults' node and nodes): nothing while there is only the server. */
+    options(): { node?: string; nodes?: NodeOption[] } {
+      if (st.nodes.length === 1) return {};
+      return { node: "auto", nodes: st.nodes.map((n) => ({ id: n.id, name: n.server ? "Server" : n.name, arch: n.arch, usable: n.usable, reason: n.usable ? undefined : describe(n, Date.now()).word })) };
+    },
+  };
+}

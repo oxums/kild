@@ -6,8 +6,9 @@ package coding
 // sandbox timer cannot see (an open connection to the editor or a forwarded
 // port, busy CPU), their stored state follows a sandbox the idle timer
 // paused, and owners who left the project lose their dev boxes (stopped at
-// once, deleted after devbox.member_grace). Shells and SSH sessions already
-// freeze the sandbox timer (D151), so they need no probe.
+// once, deleted after devbox.member_grace). The same pass finishes stops that
+// got no clear answer. Shells and SSH sessions already freeze the sandbox timer
+// (D151), so they need no probe.
 
 import (
 	"bufio"
@@ -61,10 +62,7 @@ func (d *Devboxes) recover(ctx context.Context) {
 			r.State, r.Step, r.Message = DevSetupFailed, "", "Kild restarted during its setup, so the setup stopped. Rebuild sets it up again (its files are kept)."
 		case DevStarting:
 			r.State, r.Message = DevStopped, "Kild restarted while it was starting. Start it again."
-		case DevStopping:
-			d.stopSandbox(ctx, r)
-			r.State, r.Message = DevStopped, "Stopped. Start picks up where it left off."
-		default:
+		default: // Probe finishes a stop, once what runs sandboxes is up again
 			continue
 		}
 		r.Gen++
@@ -118,9 +116,40 @@ func (d *Devboxes) Probe(ctx context.Context) {
 			ws[r.ProjectID] = w
 		}
 		env := r.env(w)
+		if d.nodeGone(r) {
+			_, _ = d.change(ctx, r.ID, func(*devRecord) {}) // begin lets go of it
+			continue
+		}
 		if d.member(ctx, r, env, allowed) {
 			d.activity(ctx, r, env)
 		}
+		if r.State == DevStopping {
+			d.wg.Go(func() { d.stopAgain(ctx, r.ID, env) }) // saving one can take long, and must not hold up the others
+		}
+	}
+}
+
+// stopAgain finishes a stop that got no clear answer, or that a restart cut off.
+func (d *Devboxes) stopAgain(ctx context.Context, id string, env DevEnv) {
+	l := d.mutex(id)
+	if !l.TryLock() {
+		return // an operation is at work on it
+	}
+	defer l.Unlock()
+	r, err := d.load(ctx, d.Store, id)
+	if err != nil || r.State != DevStopping {
+		return
+	}
+	before := r.State + r.Message
+	err = d.stopNow(ctx, env, r, r.State)
+	if before == r.State+r.Message {
+		return
+	}
+	if err != nil {
+		d.Log.Info("devbox: stopping it again", "devbox", id, "state", r.State, "err", err)
+	}
+	if err := d.save(context.WithoutCancel(ctx), r); err != nil {
+		d.Log.Warn("devbox: saving a stop", "devbox", id, "err", err)
 	}
 }
 
@@ -141,7 +170,9 @@ func (d *Devboxes) member(ctx context.Context, r *devRecord, env DevEnv, cache m
 	if ok {
 		if r.RemovedAt != nil { // they came back
 			_, _ = d.change(ctx, r.ID, func(r *devRecord) {
-				r.RemovedAt, r.Message = nil, "Stopped. Start picks up where it left off."
+				if r.RemovedAt = nil; r.State == DevStopped {
+					r.Message = stoppedMsg
+				}
 			})
 		}
 		return true
@@ -150,12 +181,13 @@ func (d *Devboxes) member(ctx context.Context, r *devRecord, env DevEnv, cache m
 	grace := SetDevMemberGrace.Get(d.Config, env.chain())
 	if r.RemovedAt == nil {
 		r.RemovedAt = &now
-		_, _ = d.change(ctx, r.ID, func(r *devRecord) {
-			d.stopSandbox(ctx, r)
-			r.RemovedAt, r.State, r.Step, r.StoppedAt = &now, DevStopped, "", &now
-			r.Message = fmt.Sprintf("Stopped because its owner no longer has access to the project. It is deleted on %s unless they are added back; a project admin can delete it now.",
-				now.Add(grace).Format("2 Jan 2006 15:04 MST"))
-		})
+		if c, err := d.change(ctx, r.ID, func(r *devRecord) {
+			if r.RemovedAt = &now; r.State != DevStopped {
+				r.State, r.Step, r.Message = DevStopping, "", "Its owner no longer has access to the project. Saving its memory and files."
+			}
+		}); err == nil {
+			r.State = c.State // Probe stops it next
+		}
 	}
 	if now.Sub(*r.RemovedAt) >= grace {
 		if err := d.Delete(ctx, r.ID); err != nil {

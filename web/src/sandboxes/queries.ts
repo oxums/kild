@@ -14,7 +14,7 @@ export const qks = {
   defaults: (envId: string) => ["sandbox-defaults", envId] as const,
 };
 
-export const useSandboxes = (envId: string) => useQuery({ queryKey: qks.list(envId), queryFn: () => sandboxesApi.list(envId), staleTime: Infinity });
+export const useSandboxes = (envId: string) => useQuery({ queryKey: qks.list(envId), queryFn: () => sandboxesApi.list(envId, (d) => queryClient.setQueryData(qks.defaults(envId), d)), staleTime: Infinity });
 /** The environment's sandbox.* defaults, shown as the create dialog's placeholders. */
 export const useSandboxDefaults = (envId: string, enabled: boolean) =>
   useQuery({ queryKey: qks.defaults(envId), queryFn: () => sandboxesApi.defaults(envId), staleTime: 30_000, enabled });

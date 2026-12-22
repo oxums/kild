@@ -10,70 +10,15 @@ import { AnimatePresence, motion } from "motion/react";
 import { useId, useState } from "react";
 import { Problem } from "@/data/parts";
 import { bytes } from "@/lib/format";
-import { useReduce, useSpring } from "@/lib/motion";
+import { useSpring } from "@/lib/motion";
 import { Button, IconButton } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
-import { insightApi, insightKey, type FitView, type InsightDim, type InsightNode, type InsightShare } from "./api";
-import { barScale, barWidth, daysLeftText } from "./logic";
-
-const fmt = { cpu: (v: number) => `${+v.toFixed(2)} vCPU`, memory: bytes, disk: bytes };
-
-function Bar({ label, d, kind }: { label: string; d: InsightDim; kind: keyof typeof fmt }) {
-  const spring = useSpring("gentle");
-  const reduce = useReduce();
-  const scale = barScale(d);
-  const over = scale > 100;
-  const f = fmt[kind];
-  const seg = (pct: number, cls: string, key: string) => (
-    <motion.span
-      key={key}
-      className={`absolute inset-y-0 left-0 rounded-full ${cls}`}
-      initial={reduce ? false : { width: 0 }}
-      animate={{ width: barWidth(pct, scale) }}
-      transition={spring}
-    />
-  );
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex h-4 items-baseline justify-between text-xs">
-        <span className="text-fg-muted">{label}</span>
-        <span className="font-mono tabular-nums text-fg-muted">
-          {d.known ? (
-            <>
-              <span className="text-fg">{f(d.used)}</span> used · {f(d.limits)} limits · {f(d.capacity)}
-            </>
-          ) : (
-            "size unknown"
-          )}
-        </span>
-      </div>
-      <Tip
-        content={
-          <span className="flex flex-col gap-0.5 tabular-nums">
-            <span>Used {f(d.used)} ({d.usedPct.toFixed(0)}%)</span>
-            <span>Limits {f(d.limits)} ({d.limitsPct.toFixed(0)}%)</span>
-            {kind === "memory" && <span>Reserved {f(d.reserved)} ({d.reservedPct.toFixed(0)}%)</span>}
-            <span>Promised {f(d.committed)} ({d.committedPct.toFixed(0)}%)</span>
-            {d.unlimited > 0 && <span className="text-warning">{d.unlimited} without a limit: they can use it all</span>}
-            {over && <span className="text-danger">Overcommitted: more is promised than the node has</span>}
-          </span>
-        }
-      >
-        {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- stacked segments (committed, limits, reserved, used) that a <meter> cannot draw */}
-        <div className="relative h-2 overflow-hidden rounded-full bg-tint/[0.06]" role="meter" aria-label={label} aria-valuenow={Math.round(d.committedPct)} aria-valuemin={0} aria-valuemax={100}>
-          {seg(d.committedPct, over ? "bg-danger/30" : "bg-tint/[0.12]", "committed")}
-          {seg(d.limitsPct, over ? "bg-danger/45" : "bg-accent/30", "limits")}
-          {kind === "memory" && seg(d.reservedPct, "bg-accent/55", "reserved")}
-          {seg(d.usedPct, "bg-accent", "used")}
-          {over && <span aria-hidden className="absolute inset-y-0 w-px bg-fg" style={{ left: barWidth(100, scale) }} />}
-        </div>
-      </Tip>
-    </div>
-  );
-}
+import { insightApi, insightKey, type FitView, type InsightNode, type InsightShare } from "./api";
+import { Bar } from "./Bar";
+import { daysLeftText } from "./logic";
 
 function NodeCard({ n }: { n: InsightNode }) {
   return (
@@ -81,6 +26,7 @@ function NodeCard({ n }: { n: InsightNode }) {
       <div className="flex items-center gap-2">
         <Server size={15} className="text-fg-muted" />
         <span className="font-medium text-fg">{n.name}</span>
+        {n.remote && <span className="rounded-full bg-tint/[0.07] px-1.5 text-2xs leading-4 text-fg-muted">Remote</span>}
         <span className="text-xs text-fg-subtle tabular-nums">
           {n.workloads} {n.workloads === 1 ? "workload" : "workloads"}
         </span>

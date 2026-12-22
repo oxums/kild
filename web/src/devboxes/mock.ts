@@ -2,13 +2,15 @@
 // boxes: the same states (creating → setting_up → running, stopped,
 // setup_failed), setup steps and log, the idle countdown, quotas with
 // what/why/fix, owner-only ports and live events on project.<id>. A
-// repository named */fail fails its postCreateCommand, to try that path; one
+// repository named */fail fails its postCreateCommand, to try that path, and one
+// named */stuck cannot be stopped or deleted (Remove anyway forgets it); one
 // teammate's dev box shows what someone else's looks like. Git credentials
 // (D306) live in memory: a dev box's push state follows them, and a token
 // containing "revoked" is marked refused, to try that banner.
 import { ApiError } from "@/api/api";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
+import { mockNodes } from "@/nodes/mock";
 import type { Devbox, DevboxCreate, DevboxesApi, DevboxGitPush, DevboxView, GitCredential, Prebuild, PrebuildConfig, PrebuildTarget } from "./api";
 import { gitHostOf } from "./gitcreds";
 
@@ -53,8 +55,10 @@ export function mockDevboxes(): DevboxesApi {
     if (b.ownerId !== me())
       throw new ApiError(403, "Not your dev box", "Dev boxes are personal: only their owner starts, rebuilds and opens them. Create your own from the same repository.", "not_owner");
   };
+  const stuck = (b: Devbox) => b.repository.endsWith("/stuck");
   const running = (projectId: string) => [...boxes.values()].filter((r) => r.box.projectId === projectId && r.box.ownerId === me() && ["creating", "setting_up", "running", "starting"].includes(r.box.state)).length;
-  const ports = (b: Devbox) => [
+  // The router cannot reach another node's dev boxes yet: no editor and no ports there.
+  const ports = (b: Devbox) => b.node ? [] : [
     { port: 13337, label: "Editor", editor: true, url: `https://13337-${b.id}.mock.kild.dev`, state: "ready" as const },
     { port: 3000, label: "web", url: `https://3000-${b.id}.mock.kild.dev`, state: "not_listening" as const },
   ];
@@ -185,13 +189,17 @@ export function mockDevboxes(): DevboxesApi {
       if ((body.diskBytes ?? 0) > LIMITS.diskMax) throw new ApiError(422, "Disk too large", `At most ${LIMITS.diskMax / GiB} GiB here (devbox.disk.max). Ask an admin to raise it, or pick less.`, "invalid");
       if (body.attach && env.protected) throw new ApiError(403, "Attaching needs deploy rights", `A dev box on ${env.name}'s network can reach its databases and read its secrets, so it needs ${env.name}'s grant. Ask a project admin, or create it without attach.`, "attach_needs_deploy");
       const r = make(projectId, env.id, me(), body);
+      const node = mockNodes().options().nodes?.find((n) => n.id !== "server" && (n.id === body.node || n.name === body.node));
+      if (node) Object.assign(r.box, { node: node.id, nodeName: node.name });
       boxes.set(r.box.id, r);
       emit(projectId, "devbox.updated", r.box.id, r.box);
       void setup(r);
       return clone(r.box);
     },
-    remove: async (id) => {
+    remove: async (id, force) => {
       const r = find(id);
+      if (!force && stuck(r.box))
+        throw new ApiError(502, "Could not delete the dev box", `v/local could not delete its volume: the directory is busy. Close what uses it, then delete it again. If that cannot be fixed, remove it from Kild anyway, then on its machine run \`sudo rm -rf /var/lib/kild/volumes/${id}\`.`, "delete_failed");
       boxes.delete(id);
       emit(r.box.projectId, "devbox.deleted", id, { id });
     },
@@ -206,6 +214,7 @@ export function mockDevboxes(): DevboxesApi {
     },
     stop: async (id) => {
       const r = find(id);
+      if (stuck(r.box)) throw new ApiError(502, "Could not stop the dev box", "c/gvisor did not answer while saving its memory, so it keeps running. Check it with kild doctor, then stop it again.", "backend_error");
       r.gen++;
       save(r, { state: "stopping", idleAt: undefined, idleReason: undefined, message: "Pausing." });
       void sleep(900).then(() => boxes.get(id) === r && r.box.state === "stopping" && save(r, { state: "stopped", message: "Stopped. Start picks up where it left off.", ports: r.box.ports?.map((p) => ({ ...p, state: "paused" as const })), stoppedAt: now() }));

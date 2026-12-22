@@ -227,6 +227,9 @@ type ComponentView struct {
 	ConfigSchema json.RawMessage      `json:"configSchema"`
 	UpdatedAt    time.Time            `json:"updatedAt"`
 	Agent        bool                 `json:"agent,omitempty" doc:"Run by the kild agent (root) on this host, id agent:<name>. Its lifecycle follows the agent (systemctl restart kild-agent); configure goes through the agent."`
+	Node         string               `json:"node,omitempty" doc:"The node it runs on, id agent@<node>:<name>; empty: the server's own machine."`
+	NodeName     string               `json:"nodeName,omitempty"`
+	Stale        bool                 `json:"stale,omitempty" doc:"Its node did not answer in time, so this is its last known state."`
 	ConfigNote   string               `json:"configNote,omitempty" doc:"Set when the config can't be changed here: why, and how to change it."`
 	Fix          string               `json:"fix,omitempty" doc:"Set when this instance can't work where it runs: why, and the steps that fix it."`
 	// Requirements is filled by GET /v1/components/{id} only (D114).
@@ -336,7 +339,8 @@ func (s *Server) agentViews(ctx context.Context, recs []*domain.ComponentInstanc
 		list = nil
 		for _, k := range deploy.AgentKinds {
 			id, _ := deploy.AgentInstance(k)
-			list = append(list, &agentv1.ComponentInstance{Name: strings.TrimPrefix(id, deploy.AgentPrefix), Component: deploy.AgentComponent(k), State: string(component.StateDegraded),
+			_, name, _ := deploy.ParseAgentID(id)
+			list = append(list, &agentv1.ComponentInstance{Name: name, Component: deploy.AgentComponent(k), State: string(component.StateDegraded),
 				Reason: "The kild agent isn't answering: " + err.Error() + ". Check it: sudo systemctl status kild-agent; start it: sudo systemctl start kild-agent"})
 		}
 	}
@@ -348,15 +352,9 @@ func (s *Server) agentViews(ctx context.Context, recs []*domain.ComponentInstanc
 	}
 	out := make([]ComponentView, 0, len(list))
 	for _, ci := range list {
-		kind, _, _ := strings.Cut(ci.Component, "/")
-		id := deploy.AgentPrefix + ci.Name
-		def, _ := deploy.AgentInstance(kind)
-		v := ComponentView{ID: id, Kind: kind, Component: ci.Component, Name: ci.Name, Mode: component.ModeProcess, State: component.State(ci.State),
-			StateMessage: ci.Reason, Healthy: ci.Healthy, Enabled: true, Agent: true, IsDefault: id == def && !storeDefault[kind],
-			Config: json.RawMessage("{}"), ConfigSchema: json.RawMessage(`{"type":"object"}`)}
-		if info, err := s.host.Describe(ctx, ci.Component); err == nil && len(info.InstanceSchema) > 0 {
-			v.ConfigSchema, v.Version = info.InstanceSchema, info.Version
-		}
+		v := s.agentInstanceView(ctx, "", ci)
+		def, _ := deploy.AgentInstance(v.Kind)
+		v.IsDefault = v.ID == def && !storeDefault[v.Kind]
 		switch {
 		case len(ci.Config) > 0:
 			v.Config, v.SecretsSet = ci.Config, ci.SecretsSet
@@ -370,8 +368,22 @@ func (s *Server) agentViews(ctx context.Context, recs []*domain.ComponentInstanc
 	return out
 }
 
+// agentInstanceView is an instance an agent runs, on the server's own machine ("") or on a node.
+func (s *Server) agentInstanceView(ctx context.Context, node string, ci *agentv1.ComponentInstance) ComponentView {
+	kind, _, _ := strings.Cut(ci.Component, "/")
+	v := ComponentView{ID: deploy.AgentID(node, ci.Name), Kind: kind, Component: ci.Component, Name: ci.Name, Mode: component.ModeProcess, State: component.State(ci.State),
+		StateMessage: ci.Reason, Healthy: ci.Healthy, Enabled: true, Agent: true, Node: node, Config: json.RawMessage("{}"), ConfigSchema: json.RawMessage(`{"type":"object"}`)}
+	if info, err := s.host.Describe(ctx, ci.Component); err == nil && len(info.InstanceSchema) > 0 {
+		v.ConfigSchema, v.Version = info.InstanceSchema, info.Version
+	}
+	return v
+}
+
 // agentView is the agent's instance id ("agent:container"), or a 404 that says what the agent runs.
 func (s *Server) agentView(ctx context.Context, id string) (ComponentView, error) {
+	if node, _, _ := deploy.ParseAgentID(id); node != "" {
+		return s.nodeView(ctx, node, id)
+	}
 	recs, err := s.st.ListComponentInstances(ctx, "")
 	if err != nil {
 		return ComponentView{}, err
@@ -388,9 +400,14 @@ func (s *Server) agentView(ctx context.Context, id string) (ComponentView, error
 }
 
 // agentManaged refuses lifecycle actions on the agent's components: they follow the agent.
-func agentManaged(id, action string) error {
-	if !strings.HasPrefix(id, deploy.AgentPrefix) {
+func (s *Server) agentManaged(id, action string) error {
+	node, _, ok := deploy.ParseAgentID(id)
+	if !ok {
 		return nil
+	}
+	if node != "" {
+		return problem(http.StatusConflict, "agent_managed", "Run by a node's agent",
+			fmt.Sprintf("%s runs under the kild agent of node %s, so Kild can't %s it from here. On that machine: sudo systemctl restart kild-agent; its logs: journalctl -u kild-agent.", id, s.nodes.Name(node), action))
 	}
 	return problem(http.StatusConflict, "agent_managed", "Run by the kild agent",
 		fmt.Sprintf("%s runs under the kild agent (root), so Kild can't %s it from here. Restart the agent instead: sudo systemctl restart kild-agent; its logs: journalctl -u kild-agent. "+
@@ -407,7 +424,7 @@ func (s *Server) configureAgent(ctx context.Context, id string, cfg json.RawMess
 	if v.ConfigNote != "" {
 		return v, problem(http.StatusConflict, "agent_config_unavailable", "Can't configure it from here", v.ConfigNote)
 	}
-	ac, _ := s.agent.(agentComponents)
+	ac, _ := s.agentOf(v.Node).(agentComponents)
 	if _, err := ac.PutComponent(ctx, v.Name, v.Component, cfg); err != nil {
 		return v, problem(http.StatusUnprocessableEntity, "invalid_config", "The agent refused this configuration",
 			err.Error()+". Nothing changed; fix the field it names and save again.")
@@ -430,7 +447,7 @@ func (s *Server) createOnAgent(ctx context.Context, ac agentComponents, componen
 		return ComponentView{}, problem(http.StatusUnprocessableEntity, "invalid_config", "The agent refused this component",
 			err.Error()+". Nothing was created; fix the field it names and try again.")
 	}
-	return s.agentView(ctx, deploy.AgentPrefix+name)
+	return s.agentView(ctx, deploy.AgentID("", name))
 }
 
 // bridgeComponents turns host events into live events: state changes are
@@ -663,7 +680,7 @@ func (s *Server) registerComponents() {
 			for i, sn := range snaps {
 				out[i] = s.componentView(ctx, sn, byID[sn.ID])
 			}
-			return &struct{ Body []ComponentView }{append(out, s.agentViews(ctx, recs)...)}, nil
+			return &struct{ Body []ComponentView }{append(append(out, s.agentViews(ctx, recs)...), s.nodeViews(ctx)...)}, nil
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "list-component-catalog", Method: http.MethodGet, Path: "/v1/components/catalog", Tags: tags,
@@ -731,7 +748,7 @@ func (s *Server) registerComponents() {
 		}
 	}
 	get := func(ctx context.Context, id string) (*detail, error) {
-		if strings.HasPrefix(id, deploy.AgentPrefix) {
+		if deploy.OnAgent(id) {
 			v, err := s.agentView(ctx, id)
 			if err != nil {
 				return nil, s.fail(err)
@@ -780,7 +797,7 @@ func (s *Server) registerComponents() {
 			if in.Body.Name == nil {
 				action = "change the icon of"
 			}
-			if err := agentManaged(in.ID, action); err != nil {
+			if err := s.agentManaged(in.ID, action); err != nil {
 				return nil, s.fail(err)
 			}
 			if in.Body.Icon != nil {
@@ -826,7 +843,7 @@ func (s *Server) registerComponents() {
 					return nil, err
 				}
 			}
-			if strings.HasPrefix(in.ID, deploy.AgentPrefix) {
+			if deploy.OnAgent(in.ID) {
 				v, err := s.configureAgent(ctx, in.ID, in.Body.Config)
 				if err != nil {
 					return nil, s.fail(err)
@@ -854,7 +871,7 @@ func (s *Server) registerComponents() {
 			if err := s.admin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			if err := agentManaged(in.ID, "test"); err != nil {
+			if err := s.agentManaged(in.ID, "test"); err != nil {
 				return nil, s.fail(err)
 			}
 			snap, err := s.host.Get(in.ID)
@@ -885,7 +902,7 @@ func (s *Server) registerComponents() {
 			}
 			var ci *domain.ComponentInstance
 			var err error
-			if strings.HasPrefix(in.ID, deploy.AgentPrefix) {
+			if deploy.OnAgent(in.ID) {
 				v, err := s.agentView(ctx, in.ID)
 				if err != nil {
 					return nil, s.fail(err)
@@ -912,7 +929,7 @@ func (s *Server) registerComponents() {
 			if err := s.admin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			if err := agentManaged(in.ID, in.Action); err != nil {
+			if err := s.agentManaged(in.ID, in.Action); err != nil {
 				return nil, s.fail(err)
 			}
 			var err error
@@ -942,7 +959,7 @@ func (s *Server) registerComponents() {
 			if err := s.admin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			if err := agentManaged(in.ID, "crash"); err != nil {
+			if err := s.agentManaged(in.ID, "crash"); err != nil {
 				return nil, s.fail(err)
 			}
 			if !in.Confirm {
@@ -960,7 +977,7 @@ func (s *Server) registerComponents() {
 			if err := s.admin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			if err := agentManaged(in.ID, "make default"); err != nil {
+			if err := s.agentManaged(in.ID, "make default"); err != nil {
 				return nil, s.fail(err)
 			}
 			snap, err := s.host.Get(in.ID)
@@ -980,7 +997,7 @@ func (s *Server) registerComponents() {
 			if err := s.admin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			if err := agentManaged(in.ID, "show the logs of"); err != nil {
+			if err := s.agentManaged(in.ID, "show the logs of"); err != nil {
 				return nil, s.fail(err)
 			}
 			lines, err := s.host.Logs(in.ID)
@@ -1003,18 +1020,18 @@ func (s *Server) registerComponents() {
 			if err := s.admin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			if name, ok := strings.CutPrefix(in.ID, deploy.AgentPrefix); ok {
+			if node, name, ok := deploy.ParseAgentID(in.ID); ok {
 				for _, k := range deploy.AgentKinds { // the defaults deployments run on: they follow the agent
-					if def, _ := deploy.AgentInstance(k); def == in.ID {
-						return nil, s.fail(agentManaged(in.ID, "delete"))
+					if def, _ := deploy.AgentInstance(k); def == deploy.AgentID("", name) {
+						return nil, s.fail(s.agentManaged(in.ID, "delete"))
 					}
 				}
 				if in.Confirm != name {
 					return nil, confirmRequired(fmt.Sprintf("Deleting component “%s”", name), fmt.Sprintf("?confirm=%s (the instance name)", name))
 				}
-				ac, ok := s.agent.(agentComponents)
+				ac, ok := s.agentOf(node).(agentComponents)
 				if !ok {
-					return nil, s.fail(agentManaged(in.ID, "delete"))
+					return nil, s.fail(s.agentManaged(in.ID, "delete"))
 				}
 				if err := ac.DeleteComponent(ctx, name); err != nil {
 					return nil, problem(http.StatusBadGateway, "agent_refused", "The kild agent didn't delete it", err.Error())

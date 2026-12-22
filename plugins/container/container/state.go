@@ -106,6 +106,10 @@ func (b *backend) describe(ctx context.Context, c containerd.Container) (*contai
 	if err != nil {
 		return nil, err
 	}
+	paused := ""
+	if cp := info.Labels[labelCheckpointed]; cp != "" {
+		paused = "paused: saved as checkpoint " + cp + " (Restore resumes it)"
+	}
 	spec := specOf(info)
 	w := &containerv1.Workload{
 		Handle: c.ID(), WorkloadId: spec.WorkloadId, Spec: spec,
@@ -121,6 +125,9 @@ func (b *backend) describe(ctx context.Context, c containerd.Container) (*contai
 	case errdefs.IsNotFound(err):
 		if w.StartedAtMs != 0 {
 			w.State, w.Message = containerv1.WorkloadState_WORKLOAD_STATE_EXITED, "the workload's process is gone (the node rebooted or it was removed outside Kild)"
+			if paused != "" { // its checkpoint is still there
+				w.Message = paused
+			}
 		}
 	case err != nil:
 		return nil, err
@@ -139,11 +146,11 @@ func (b *backend) describe(ctx context.Context, c containerd.Container) (*contai
 			if w.OomKilled {
 				w.Message = "killed: out of memory (raise the memory limit)"
 			}
-			if cp := info.Labels[labelCheckpointed]; cp != "" {
-				w.Message = "paused: saved as checkpoint " + cp + " (Restore resumes it)"
+			if paused != "" {
+				w.Message = paused
 			}
-		default:
-			w.State, w.Message = containerv1.WorkloadState_WORKLOAD_STATE_FAILED, "containerd reports the task in state "+string(st.Status)
+		default: // its shim did not answer: not known, which is not the same as failed
+			w.State, w.Message = containerv1.WorkloadState_WORKLOAD_STATE_UNSPECIFIED, "containerd reports the task in state "+string(st.Status)
 		}
 	}
 	b.mu.Lock()

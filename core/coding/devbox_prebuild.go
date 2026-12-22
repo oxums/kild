@@ -536,14 +536,15 @@ func (d *Devboxes) dropVolume(ctx context.Context, p *Prebuild) {
 	if p.VolumeSnapshot != "" {
 		_, _ = v.DeleteSnapshot(ctx, connect.NewRequest(&volumev1.DeleteSnapshotRequest{SnapshotId: p.VolumeSnapshot}))
 	}
-	_, _ = v.Detach(ctx, connect.NewRequest(&volumev1.DetachRequest{VolumeId: p.VolumeID}))
-	_, _ = v.Delete(ctx, connect.NewRequest(&volumev1.DeleteRequest{VolumeId: p.VolumeID}))
+	if err := deleteVolume(ctx, v, p.VolumeID); err != nil {
+		d.Log.Warn("devbox: deleting a prebuild's volume", "prebuild", p.ID, "volume", p.VolumeID, "err", err)
+	}
 }
 
 // newestPrebuild is the newest ready prebuild a new dev box can start from:
 // same environment, repository and branch.
 func (d *Devboxes) newestPrebuild(ctx context.Context, env DevEnv, r *devRecord) *Prebuild {
-	if r.Branch == "" {
+	if r.Branch == "" || r.Node != "" { // prebuilds are saved on the server's own machine
 		return nil
 	}
 	list, err := d.listPrebuilds(ctx, []string{env.ProjectID})

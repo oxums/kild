@@ -87,7 +87,11 @@ func (b *backend) Watch(ctx context.Context, req *connect.Request[containerv1.Wa
 	}()
 	if req.Msg.IncludeCurrent {
 		now := time.Now().UnixMilli()
-		for _, w := range b.listAll(ctx, nil) {
+		list, err := b.listAll(ctx, nil)
+		if err != nil {
+			return err
+		}
+		for _, w := range list {
 			if len(f) == 0 || f[w.Handle] {
 				if err := stream.Send(&containerv1.WatchResponse{Type: containerv1.EventType_EVENT_TYPE_STATE, Workload: w, TimeMs: now}); err != nil {
 					return err
@@ -249,7 +253,11 @@ func (b *backend) Delete(ctx context.Context, req *connect.Request[containerv1.D
 	if err != nil {
 		return nil, err
 	}
-	if ctr, err := b.load(ctx, cl, h); err == nil {
+	ctr, err := b.load(ctx, cl, h)
+	if err != nil && !errdefs.IsNotFound(err) {
+		return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("containerd did not say whether workload %s exists, so nothing was deleted: %w. Try again once it answers (systemctl status containerd)", h, err))
+	}
+	if err == nil {
 		// A container whose task cannot be read (its runtime died) is still there to remove.
 		if w, err := b.describe(ctx, ctr); err == nil {
 			last = w
@@ -325,21 +333,30 @@ func (b *backend) Update(ctx context.Context, req *connect.Request[containerv1.U
 }
 
 // listAll returns managed workloads and applies not yet backed by a
-// container, filtered by spec labels, oldest first.
-func (b *backend) listAll(ctx context.Context, labels map[string]string) []*containerv1.Workload {
+// container, filtered by spec labels, oldest first. An error means that nobody
+// knows: a missing workload would be started again, or forgotten while it runs.
+func (b *backend) listAll(ctx context.Context, labels map[string]string) ([]*containerv1.Workload, error) {
 	cl, err := b.conn()
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	byHandle := map[string]*containerv1.Workload{}
 	cs, err := cl.Containers(ctx, b.managedFilter())
 	if err != nil {
-		b.env.Logger.Warn("listing containers", "err", err)
+		return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("containerd did not list the workloads: %w", err))
 	}
 	for _, c := range cs {
-		if w, err := b.describe(ctx, c); err == nil {
-			byHandle[w.Handle] = w
+		w, err := b.describe(ctx, c)
+		if errdefs.IsNotFound(err) {
+			continue // deleted this moment
 		}
+		if err != nil { // one that cannot be read is still there, and calling it failed would get a healthy service deleted
+			info, _ := c.Info(ctx, containerd.WithoutRefreshedMetadata)
+			spec := specOf(info)
+			w = &containerv1.Workload{Handle: c.ID(), WorkloadId: spec.WorkloadId, Spec: spec, CreatedAtMs: labelMs(info.Labels, labelCreated),
+				State: containerv1.WorkloadState_WORKLOAD_STATE_UNSPECIFIED, Message: "its state cannot be read: " + err.Error()}
+		}
+		byHandle[w.Handle] = w
 	}
 	b.mu.Lock()
 	for h, o := range b.ops { // an apply in flight is the truth for its handle
@@ -362,21 +379,23 @@ func (b *backend) listAll(ctx context.Context, labels map[string]string) []*cont
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].CreatedAtMs < out[j].CreatedAtMs || out[i].CreatedAtMs == out[j].CreatedAtMs && out[i].Handle < out[j].Handle
 	})
-	return out
+	return out, nil
 }
 
 func (b *backend) List(ctx context.Context, req *connect.Request[containerv1.ListRequest]) (*connect.Response[containerv1.ListResponse], error) {
-	if _, err := b.conn(); err != nil {
+	list, err := b.listAll(ctx, req.Msg.Labels)
+	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&containerv1.ListResponse{Workloads: b.listAll(ctx, req.Msg.Labels)}), nil
+	return connect.NewResponse(&containerv1.ListResponse{Workloads: list}), nil
 }
 
 func (b *backend) Recover(ctx context.Context, _ *connect.Request[containerv1.RecoverRequest]) (*connect.Response[containerv1.RecoverResponse], error) {
-	if _, err := b.conn(); err != nil {
+	list, err := b.listAll(ctx, nil)
+	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&containerv1.RecoverResponse{Workloads: b.listAll(ctx, nil)}), nil
+	return connect.NewResponse(&containerv1.RecoverResponse{Workloads: list}), nil
 }
 
 // errNotRunning explains why a stream needs a running workload.

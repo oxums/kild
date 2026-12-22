@@ -1,0 +1,311 @@
+// Pure helpers of the Nodes page (D350): what a state is called and what it
+// means, the join checklist with its fixes, what a drain or a removal does to
+// the work on a machine, and what a machine can be asked to do now.
+import type { InsightDim } from "@/insight/api";
+import { bytes } from "@/lib/format";
+import type { StateTone } from "@/ui/status";
+import { SERVER, type JoinToken, type Node, type NodeOption, type NodesCheck, type NodesStep, type NodesUsage, type NodeState, type Work } from "./api";
+
+const WORD: Record<NodeState, string> = {
+  ready: "Ready",
+  joining: "Joining",
+  unreachable: "Unreachable",
+  draining: "Draining",
+  drained: "Drained",
+  cordoned: "No new work",
+  needs_update: "Needs update",
+  not_ready: "Not ready",
+};
+
+const TONE: Record<NodeState, StateTone> = {
+  ready: "live",
+  joining: "building",
+  unreachable: "crashed",
+  draining: "restarting",
+  drained: "old",
+  cordoned: "queued",
+  needs_update: "restarting",
+  not_ready: "restarting",
+};
+
+/** "14:02" today, "3 Dec 14:02" once that is over a day away. Local time. */
+export function clock(iso: string | undefined, now: number): string {
+  if (!iso) return "an unknown time";
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return Math.abs(now - d.getTime()) < 24 * 3_600_000 ? time : `${d.getDate()} ${d.toLocaleDateString("en-GB", { month: "short" })} ${time}`;
+}
+
+const running = (n: Node) => n.work.filter((w) => w.running);
+
+/** A machine's state: always a word beside the dot (WCAG 1.4.1), then what it means for the work there. */
+export function describe(n: Node, now: number): { word: string; tone: StateTone; detail: string } {
+  if (n.updating) return { word: "Updating", tone: "building", detail: "Its sandboxes keep running while its agent restarts." };
+  const tone = TONE[n.state];
+  const word = WORD[n.state];
+  switch (n.state) {
+    case "unreachable":
+      return { word: `Unreachable since ${clock(n.lastSeen, now)}`, tone, detail: running(n).length ? "Its sandboxes keep running." : "Nothing was running there." };
+    case "draining": {
+      const left = running(n).length;
+      const detail = n.drain?.asks ? "Still in use. Pause the rest now, or cancel the drain." : `Waits for what is in use, until ${clock(n.drain?.asksAt, now)}.`;
+      return { word: left ? `Draining, ${left} left` : "Draining", tone, detail };
+    }
+    case "drained":
+      return { word, tone, detail: "Nothing runs there. The machine can be switched off." };
+    case "cordoned":
+      return { word, tone, detail: "What runs there stays." };
+    case "ready":
+      if (n.stale) return { word: "Reconnecting", tone: "building", detail: "Its connection dropped a moment ago. What runs there keeps running." };
+      return { word, tone, detail: n.server ? "Services, databases and crons run here." : "Takes new sandboxes and dev boxes." };
+    case "joining":
+      return { word, tone, detail: "It has its certificate and connects next." };
+    default:
+      return { word, tone, detail: n.detail ?? "" };
+  }
+}
+
+/** "arm64 · Debian 13 · Kild 1.9.0", without what is not known. */
+export const facts = (n: Node) => [n.arch, n.os, n.version && `Kild ${n.version}`].filter(Boolean).join(" · ");
+
+const PLURAL: Record<string, string> = { sandbox: "sandboxes", "dev box": "dev boxes" };
+export const countOf = (kind: string, n: number) => `${n} ${n === 1 ? kind : (PLURAL[kind] ?? `${kind}s`)}`;
+
+/** What is on a machine by kind, in the order the server lists the kinds. */
+export function byKind(work: readonly Work[]): { kind: string; items: Work[] }[] {
+  const out = new Map<string, Work[]>();
+  for (const w of work) out.set(w.kind, [...(out.get(w.kind) ?? []), w]);
+  return [...out].map(([kind, items]) => ({ kind, items }));
+}
+
+/** A heartbeat's numbers for the capacity planner's bars. Nodes report use only, no limits. */
+export function dims(u: NodesUsage | undefined): Record<"cpu" | "memory" | "disk", InsightDim> {
+  const dim = (used: number, capacity: number): InsightDim => {
+    const pct = capacity > 0 ? (used / capacity) * 100 : 0;
+    return { known: capacity > 0, used, usedPct: pct, free: capacity - used, capacity, committed: used, committedPct: pct, limits: 0, limitsPct: 0, reserved: 0, reservedPct: 0, unlimited: 0 };
+  };
+  return {
+    cpu: dim(u?.load ?? 0, u?.cpuCores ?? 0),
+    memory: dim((u?.memoryTotal ?? 0) - (u?.memoryAvailable ?? 0), u?.memoryTotal ?? 0),
+    disk: dim((u?.diskTotal ?? 0) - (u?.diskFree ?? 0), u?.diskTotal ?? 0),
+  };
+}
+export const dimText = (kind: "cpu" | "memory" | "disk", d: InsightDim) =>
+  !d.known ? "not known yet" : kind === "cpu" ? `load ${d.used.toFixed(2)} of ${countOf("core", d.capacity)}` : `${bytes(d.used)} of ${bytes(d.capacity)}`;
+
+// ---------------------------------------------------------------- joining
+
+export interface ChecklistRow {
+  id: NodesStep["id"];
+  title: string;
+  state: NodesStep["state"];
+  /** Why a failed step failed, each with its fix. */
+  problems: Pick<NodesCheck, "name" | "detail" | "fix" | "command">[];
+}
+
+/** The command that shows an agent's own words, for a machine nobody can ask. */
+export const AGENT_LOG = "sudo journalctl -u kild-agent -n 50";
+
+const STEPS: { id: NodesStep["id"]; title: string; doing: string; failed: string }[] = [
+  { id: "command", title: "Command run", doing: "Waiting for the command to run on the other machine", failed: "The command did not run" },
+  { id: "certificate", title: "Certificate issued", doing: "Issuing its certificate", failed: "No certificate" },
+  { id: "connected", title: "Connected", doing: "Connecting", failed: "It stopped answering" },
+  { id: "containerd", title: "containerd found", doing: "Looking for containerd", failed: "containerd is missing" },
+  { id: "network", title: "Network found", doing: "Checking its network", failed: "Its network is not ready" },
+  { id: "ready", title: "Ready", doing: "Starting a test sandbox", failed: "Not ready yet" },
+];
+
+/** The six rows of the live checklist: always all of them, so nothing moves while they tick. */
+export function checklist(n: Node | undefined): ChecklistRow[] {
+  const bad = n?.checks.filter((c) => !c.ok) ?? [];
+  const rows = STEPS.map(({ id, title, doing, failed }, i): ChecklistRow => {
+    let state = n ? (n.steps.find((s) => s.id === id)?.state ?? "waiting") : i ? "waiting" : "running";
+    let problems: ChecklistRow["problems"] = bad.filter((c) => (c.step === "containerd" || c.step === "network" ? c.step : "ready") === id);
+    if (n?.state === "unreachable" && id === "connected") {
+      state = "failed";
+      problems = [{ name: "", fix: "It joined and then went silent. Check that the machine is on and online, then read its agent's log on it.", command: AGENT_LOG }];
+    }
+    if (state !== "failed") problems = [];
+    return { id, title: state === "failed" ? failed : state === "running" ? doing : title, state, problems };
+  });
+  // The last step fails whenever an earlier one did: only say so when it has a reason of its own.
+  const last = rows.at(-1)!;
+  if (last.state === "failed" && !last.problems.length) {
+    if (rows.slice(0, -1).some((r) => r.state === "failed")) Object.assign(last, { state: "waiting", title: "Ready" });
+    else last.problems = [{ name: "", fix: n?.detail ?? "Run the checks again." }];
+  }
+  return rows;
+}
+
+/** The checklist in one sentence, for the sheet's only live region. */
+export function progressText(n: Node | undefined): string {
+  const rows = checklist(n);
+  if (!n) return `${rows[0]!.title}.`;
+  if (rows.every((r) => r.state === "done")) return `${n.name} is ready.`;
+  const failed = rows.filter((r) => r.state === "failed").length;
+  if (failed) return `${n.name} joined and needs ${failed === 1 ? "a fix" : `${failed} fixes`} before it takes work.`;
+  return `${n.name} joined. ${rows.find((r) => r.state === "running")?.title ?? "Checking it"}.`;
+}
+
+/**
+ * Whether a join command ran out. `got` is when the browser received it: one
+ * that was over on arrival was not, the browser's clock is wrong.
+ */
+export const expired = (t: Pick<JoinToken, "expiresAt" | "nodeId">, got: number, now: number) => {
+  const end = Date.parse(t.expiresAt);
+  return !t.nodeId && now >= end && got < end;
+};
+
+// ---------------------------------------------------------------- dangerous actions
+
+export interface Plan {
+  title: string;
+  lead: string;
+  /** Work by name under what happens to it. */
+  groups: { label: string; work: Work[] }[];
+  note: string;
+  confirmLabel: string;
+  /** The name has to be typed. */
+  typed: boolean;
+}
+
+/** What a drain does. force: also to what is in use. */
+export function drainPlan(n: Node, force: boolean): Plan {
+  const run = running(n);
+  const groups = [
+    { label: "Paused now", work: run.filter((w) => !w.inUse) },
+    { label: force ? "In use, and paused now too" : "In use, and waited for", work: run.filter((w) => w.inUse) },
+  ].filter((g) => g.work.length);
+  return {
+    title: force ? `Pause the rest on ${n.name} now?` : `Move work away from ${n.name}?`,
+    lead: run.length ? `${n.name} gets no new work, and what runs there is paused.` : `${n.name} gets no new work. Nothing runs there now.`,
+    groups,
+    note:
+      "Nothing is deleted. What is paused stays on that machine with its memory and files." +
+      (!force && run.some((w) => w.inUse) ? " What is in use gets until cluster.drain.timeout to finish; then this page asks you." : ""),
+    confirmLabel: force ? "Pause now" : "Move work away",
+    typed: false,
+  };
+}
+
+export interface RemovePlan extends Plan {
+  /** What the request says, so it does what the confirmation said. */
+  work: "delete" | "leave";
+}
+
+/**
+ * Why a machine cannot be removed now, or false. One that only reconnects cannot
+ * be asked to delete its work, and calling that work lost would be wrong seconds
+ * later. One that never connected has no such second try, so it stays removable.
+ */
+export const cannotRemove = (n: Node): string | false =>
+  n.stale && n.state !== "unreachable" && n.state !== "joining" ? "Its connection just ended. Wait a few seconds: it either comes back or counts as unreachable" : false;
+
+/**
+ * What a removal does. A machine Kild is not connected to cannot be asked: its
+ * work is lost here, not deleted there. leave: the same for a connected one that
+ * is broken or not trusted any more.
+ */
+export function removePlan(n: Node, now: number, leave = false): RemovePlan {
+  const base = { title: `Remove ${n.name}?`, confirmLabel: "Remove node" };
+  if (n.stale || leave) {
+    const here = "Here its sandboxes are marked lost, its dev boxes can be rebuilt elsewhere, and its certificate stops working.";
+    const silent = n.state === "joining" ? `${n.name} never connected` : `Kild has not reached ${n.name} since ${clock(n.lastSeen, now)}`;
+    return {
+      ...(n.stale ? base : { title: `Remove ${n.name} without stopping its work?`, confirmLabel: "Remove without stopping" }),
+      lead: n.stale ? `${silent}, so nothing on it is stopped. ${here}` : `Nothing on ${n.name} is stopped, and Kild cannot reach it there afterwards. ${here}`,
+      groups: [
+        { label: n.stale ? "May keep running on that machine" : "Keeps running on that machine", work: running(n) },
+        { label: "Stays on that machine's disk", work: n.work.filter((w) => !w.running) },
+      ].filter((g) => g.work.length),
+      note:
+        (n.stale ? "If the machine may come back, wait for it instead: a removed node has to join again." : "For a machine that is broken, or that you do not trust any more. Otherwise use Remove, which deletes its work first.") +
+        " After removing it, clean it up on the machine with sudo kild agent leave.",
+      typed: true,
+      work: "leave",
+    };
+  }
+  return {
+    ...base,
+    lead: n.work.length ? `Everything on it is deleted for good, then ${n.name} leaves this Kild.` : `Nothing is on it. ${n.name} leaves this Kild, and its certificate stops working.`,
+    groups: n.work.length ? [{ label: "Deleted", work: n.work }] : [],
+    note: "The machine itself is not wiped. To use it again, add it with a new command.",
+    typed: n.work.length > 0,
+    work: "delete",
+  };
+}
+
+// ---------------------------------------------------------------- what can be asked now
+
+const version = (v: string | undefined) => /^v?(\d+)\.(\d+)\.(\d+)/.exec(v ?? "")?.slice(1).map(Number);
+
+/** Why a machine cannot be updated now, or false. */
+export function cannotUpdate(n: Node, all: readonly Node[], server: string): string | false {
+  if (n.server) return "It is the server: update Kild itself in Settings, Updates";
+  if (n.updating) return "It is updating now";
+  if (n.stale) return "Kild cannot reach it";
+  const sv = version(server);
+  const nv = version(n.version);
+  if (!sv) return "The server runs a development build, and nodes update to released versions";
+  if (nv) {
+    const diff = sv.map((x, i) => x - nv[i]!).find((d) => d !== 0) ?? 0;
+    if (diff === 0) return `It already runs ${server}`;
+    if (diff < 0) return "It is newer than the server: update the server first";
+  }
+  const other = all.find((o) => o !== n && o.updating);
+  return other ? `${other.name} is updating: nodes update one at a time` : false;
+}
+
+export const away = (n: Node): string | false => (n.stale ? "Kild cannot reach it" : false);
+
+const NAME = /^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/;
+/** Why a name is not allowed, or "" (core/nodes checkName; the server decides). */
+export function nameProblem(name: string): string {
+  if (!NAME.test(name)) return "Lower case letters, digits and dashes, at most 40, starting and ending with a letter or digit.";
+  return name === "server" ? "That is the server's own machine." : "";
+}
+
+// ---------------------------------------------------------------- pickers
+
+/** The same machines with only the server's usable, for work that needs its network. */
+export const serverOnly = (nodes: readonly NodeOption[] | undefined, reason: string) => nodes?.map((n) => (n.id === SERVER ? n : { ...n, usable: false, reason }));
+
+export interface PickerItem {
+  value: string;
+  label: string;
+  description: string;
+  disabled?: boolean;
+}
+
+/**
+ * Machines for a Select: Auto when it applies, then the usable ones, then the
+ * others, disabled with the reason. Empty while the server is the only machine:
+ * it sends no nodes then, and nothing new may appear. `shown` is what the picker
+ * stands at: a setting may name a machine that is gone.
+ */
+export function pickerItems(nodes: readonly NodeOption[] | undefined, auto: boolean, shown = "auto"): PickerItem[] {
+  if (!nodes?.length) return [];
+  const rest = nodes.map((n): PickerItem => ({
+    value: n.id,
+    label: n.name,
+    description: n.usable ? [n.arch, n.id === SERVER ? "Kild's own machine" : "Ready"].filter(Boolean).join(" · ") : (n.reason ?? "It takes no new work now"),
+    disabled: !n.usable,
+  }));
+  if (shown !== "auto" && !nodes.some((n) => n.id === shown)) rest.push({ value: shown, label: shown, description: "sandbox.node names it, and no node is called that", disabled: true });
+  return [...(auto ? [{ value: "auto", label: "Auto", description: "The ready machine with the most free memory" }] : []), ...rest.filter((i) => !i.disabled), ...rest.filter((i) => i.disabled)];
+}
+
+/**
+ * What the picker shows and what the request says. `setting` is sandbox.node,
+ * `base` what applies when it names no machine. Nothing is sent while the
+ * setting decides: the server then also follows sandbox.backend. A machine that
+ * takes nothing now stays shown with its reason, and the server refuses it:
+ * swapping in auto here would go around what an admin set.
+ */
+export function pickNode(nodes: readonly NodeOption[] | undefined, setting: string | undefined, base: "auto" | "server", asked?: string): { value: string; send?: string } {
+  if (!nodes?.length) return { value: base };
+  if (asked && (asked === "auto" ? base === "auto" : nodes.some((n) => n.id === asked))) return { value: asked, send: asked };
+  const named = setting?.trim();
+  if (!named || named === "auto") return { value: base };
+  return { value: nodes.find((n) => n.id === named || n.name === named)?.id ?? named };
+}

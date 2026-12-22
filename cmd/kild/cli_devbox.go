@@ -458,7 +458,7 @@ Only you open yours; project admins may stop or delete it.`,
 
 	var poll time.Duration
 	var noWait bool
-	var branch, name, svcRef, mem, disk string
+	var branch, name, svcRef, mem, disk, node string
 	var cpu float64
 	var attach bool
 	create := &cobra.Command{
@@ -486,6 +486,9 @@ service's variables.`,
 				return err
 			}
 			body := map[string]any{"repository": repo, "branch": branch, "name": name, "attach": attach, "cpu": cpu}
+			if node != "" {
+				body["node"] = node
+			}
 			var projectID string
 			if flagStr(cmd, "env") != "" || svcRef != "" {
 				p, e, err := s.env("")
@@ -539,6 +542,7 @@ service's variables.`,
 	f.StringVar(&name, "name", "", "dev box name (default: the repository's name and branch)")
 	f.BoolVar(&attach, "attach", false, "join the environment's private network (needs deploy rights on it)")
 	f.StringVar(&svcRef, "service", "", "with --attach: a service in the environment whose variables the dev box gets")
+	f.StringVar(&node, "node", "", "machine it runs on, by name (default: the server's own; browser editor and ports need that one)")
 	f.Float64Var(&cpu, "cpu", 0, "vCPUs (default: hostRequirements.cpus, else devbox.cpu)")
 	f.StringVar(&mem, "memory", "", "memory, e.g. 8GiB (default: hostRequirements.memory, else devbox.memory)")
 	f.StringVar(&disk, "disk", "", "size of the /workspaces volume, e.g. 30GiB (default: hostRequirements.storage, else devbox.disk.default)")

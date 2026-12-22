@@ -32,6 +32,8 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild agent images prune`](/reference/cli/kild-agent-images-prune/) | Remove images no workload uses (older than image.gc.min_age) |
 | [`kild agent images pull`](/reference/cli/kild-agent-images-pull/) | Pull an image for this node (or --arch) |
 | [`kild agent images rm`](/reference/cli/kild-agent-images-rm/) | Remove an image no workload uses |
+| [`kild agent join`](/reference/cli/kild-agent-join/) | Make this machine a node of another Kild (root) |
+| [`kild agent leave`](/reference/cli/kild-agent-leave/) | Stop being a node: remove what the other Kild ran here, and its certificate (root) |
 | [`kild agent status`](/reference/cli/kild-agent-status/) | Show the agent's checks and host components |
 | [`kild analytics`](/reference/cli/kild-analytics/) | Router analytics: visitors, requests, top pages, and the counting filters |
 | [`kild analytics presets`](/reference/cli/kild-analytics-presets/) | The filter presets, with their version and what they match |
@@ -251,6 +253,17 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild monitors test`](/reference/cli/kild-monitors-test/) | Evaluate a monitor now and show what it sees |
 | [`kild monitors unack`](/reference/cli/kild-monitors-unack/) | Acknowledgement removed |
 | [`kild monitors unsilence`](/reference/cli/kild-monitors-unsilence/) | Silence ended |
+| [`kild nodes`](/reference/cli/kild-nodes/) | Machines of this Kild: add, drain, remove |
+| [`kild nodes add`](/reference/cli/kild-nodes-add/) | Make the command that adds a machine |
+| [`kild nodes check`](/reference/cli/kild-nodes-check/) | Look again at what a node has installed |
+| [`kild nodes cordon`](/reference/cli/kild-nodes-cordon/) | Stop new work on a node; what runs there stays |
+| [`kild nodes drain`](/reference/cli/kild-nodes-drain/) | Move work away, so the machine can be switched off |
+| [`kild nodes list`](/reference/cli/kild-nodes-list/) | List nodes |
+| [`kild nodes remove`](/reference/cli/kild-nodes-remove/) | Remove a node and delete what is on it |
+| [`kild nodes rename`](/reference/cli/kild-nodes-rename/) | Rename a node |
+| [`kild nodes show`](/reference/cli/kild-nodes-show/) | A node's state, checks and what runs there |
+| [`kild nodes uncordon`](/reference/cli/kild-nodes-uncordon/) | Allow new work on a node again |
+| [`kild nodes update`](/reference/cli/kild-nodes-update/) | Update a node to the server's version |
 | [`kild notifications`](/reference/cli/kild-notifications/) | Your inbox, notification channels (email, Slack, Discord, webhooks) and custom notifications |
 | [`kild notifications channels`](/reference/cli/kild-notifications-channels/) | Your personal channels, or a project's with --project |
 | [`kild notifications channels add`](/reference/cli/kild-notifications-channels-add/) | Add a channel (webhook channels print their signing secret once) |

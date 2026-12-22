@@ -3,8 +3,9 @@
 package container
 
 // Integration tests against a real containerd. They run only when
-// KILD_TEST_CONTAINERD=1 (as root, on a host with containerd, crun or runc and
-// cgroup v2). Everything they create is prefixed kild-runtime-test and removed.
+// KILD_TEST_CONTAINERD is 1 or the path of a containerd socket (as root, on a
+// host with containerd, crun or runc and cgroup v2; scripts/test-root.sh does it
+// all). Everything they create is prefixed kild-runtime-test and removed.
 //
 //	KILD_TEST_CONTAINERD=1 KILD_TEST_C_CONTAINER=/path/to/c-container ./container.test -test.v
 
@@ -34,13 +35,26 @@ const testNS = "kild-runtime-test"
 
 func needContainerd(t *testing.T) {
 	if os.Getenv("KILD_TEST_CONTAINERD") == "" {
-		t.Skip("set KILD_TEST_CONTAINERD=1 to run against containerd (root, Linux)")
+		t.Skip("set KILD_TEST_CONTAINERD=1, or to a containerd socket, to run against containerd (root, Linux)")
 	}
 }
 
+// TestMain: the backend of the live tests runs in this binary, so containerd's
+// shim starts it as the workloads' logging driver, as it does c-container.
+func TestMain(m *testing.M) {
+	if len(os.Args) == 3 && os.Args[1] == LogDriverArg {
+		RunLogDriver(os.Args[2])
+	}
+	os.Exit(m.Run())
+}
+
 func testCfg(t *testing.T, volRoot string) json.RawMessage {
-	raw, _ := json.Marshal(map[string]any{"namespace": testNS, "cgroupParent": "/kild-runtime-test", "volumeRoot": volRoot,
-		"logPollMs": 50, "eventRetryMs": 200})
+	cfg := map[string]any{"namespace": testNS, "cgroupParent": "/kild-runtime-test", "volumeRoot": volRoot,
+		"logPollMs": 50, "eventRetryMs": 200}
+	if sock := os.Getenv("KILD_TEST_CONTAINERD"); sock != "1" {
+		cfg["containerdAddress"] = sock
+	}
+	raw, _ := json.Marshal(cfg)
 	return raw
 }
 
@@ -94,7 +108,8 @@ func waitRunning(t *testing.T, b *backend, handle string) *containerv1.Workload 
 	t.Helper()
 	deadline := time.Now().Add(90 * time.Second)
 	for time.Now().Before(deadline) {
-		for _, w := range b.listAll(context.Background(), nil) {
+		list, _ := b.listAll(context.Background(), nil)
+		for _, w := range list {
 			if w.Handle == handle {
 				if w.State == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {
 					return w

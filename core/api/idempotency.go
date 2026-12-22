@@ -48,8 +48,8 @@ var (
 
 const jobIdemPrune = "idempotency.prune"
 
-// paths whose answers carry a fresh session cookie are never replayed.
-var idemSkip = []string{"/v1/session", "/v1/setup", "/v1/live"}
+// paths whose answers carry a fresh session cookie or a node's join secret are never kept or replayed.
+var idemSkip = []string{"/v1/session", "/v1/setup", "/v1/live", "/v1/nodes/join-tokens"}
 
 type idempotency struct {
 	st  store.Store

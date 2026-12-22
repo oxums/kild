@@ -1,0 +1,166 @@
+---
+title: Nodes
+description: Add a second machine for sandboxes, coding tasks and dev boxes with one command. How it connects, what runs there, closing, draining, updating, replacing and removing it, settings and troubleshooting.
+sidebar:
+  order: 25
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+A node is another machine that works for your Kild. It runs an agent and no server: no dashboard, no database, no open port. You see and manage it on **Settings › Nodes**, or with `kild nodes`.
+
+Without a second machine nothing changes: no port is open, and no node picker appears anywhere.
+
+## What runs on a node
+
+| On a node | On the server only, for now |
+|---|---|
+| Sandboxes, with commands, files, terminals, pause, resume and snapshots | Services, databases, crons, functions |
+| Coding tasks | Exposed sandbox ports, sandboxes on a private network or with an outbound gateway |
+| Dev boxes, with shells, SSH, files and git | A dev box's browser editor, forwarded ports, Dockerfile builds and prebuilds |
+
+The right column needs a network between the machines, which Kild does not have yet. If you ask for one of these on a node, Kild refuses and says what to use instead.
+
+A sandbox stays on its machine for life. Its snapshots are on that machine too, and a sandbox started from one runs there.
+
+## Add a node
+
+The machine needs Linux with cgroup v2, root for the installation, and a way to reach your server on port 7443. It can be amd64 or arm64, whatever the server is: each machine pulls images for its own processor.
+
+<Steps>
+
+1. Open **Settings › Nodes** and choose **Add a node**, or run `kild nodes add` where you use the CLI. You get one command. It works once, for one hour.
+
+2. Run it on the other machine. It installs the agent and what gVisor sandboxes need, then joins:
+
+   ```sh
+   curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | KILD_JOIN_TOKEN=kjn1_… sh -s -- --node --version 1.9.0 --server '203.0.113.7:7443'
+   ```
+
+3. Watch the checklist: command run, certificate issued, connected, containerd found, network found, ready. If something is missing, the step shows the command that fixes it on that machine. Run it there and choose **Check again**.
+
+</Steps>
+
+If Kild is installed on that machine already, `echo <token> | sudo kild agent join - --server <address>` is enough. A machine that runs a Kild server is refused: as a node its agent would work for the other Kild, and that Kild's admins could reach what your server runs.
+
+<Aside type="caution">
+Whoever has the command can add a machine until it is used or runs out. Sent it to the wrong place? Revoke it under **Open commands** on the Nodes page. The commands Kild gives you keep the token out of the machine's process list, where other users could read it.
+</Aside>
+
+### The address nodes connect to
+
+The first **Add a node** opens port 7443 on the server. When the last node is gone and no command is open, the port closes again. To choose the port or the interface yourself, set `cluster.listen`, for example to `10.0.0.1:7443`.
+
+Nodes connect to the server, never the other way round, so a node can sit behind a home router. Your server's firewall has to let port 7443 in (TCP).
+
+If your Kild is behind Cloudflare Tunnel or another proxy, nodes cannot use that address, because a proxy carries web requests only. Set `cluster.advertise` to an address that leads straight to the server: its public IP address, or its Tailscale address if both machines are in your tailnet. You can give several, separated by commas; a node tries them in order.
+
+To move to another port later, put the new one in `cluster.advertise` first. Connected nodes learn it at once. Then change `cluster.listen`.
+
+## Where new sandboxes run
+
+By default Kild picks the ready machine with the most free memory. You can choose:
+
+- **For one sandbox:** the **Node** field in New sandbox, or `kild sandbox create --node berlin-1`. `server` is the server's own machine, `auto` lets Kild pick.
+- **For a workspace, a project or an environment:** the setting `sandbox.node`.
+
+Dev boxes stay on the server unless you name a node (`kild devbox create acme/api --node berlin-1`), because the browser editor works only there.
+
+## Stop new work, move work away
+
+These are two switches:
+
+| | What it does | CLI |
+|---|---|---|
+| **Stop new work** | Nothing new starts there. What runs stays, and what is paused can wake up. | `kild nodes cordon berlin-1` |
+| **Move work away** | Also pauses what runs there, so you can switch the machine off. | `kild nodes drain berlin-1` |
+| **Allow new work** | Back to normal. | `kild nodes uncordon berlin-1` |
+
+Moving work away pauses idle sandboxes at once, with their memory and files, and waits for the ones somebody uses. After `cluster.drain.timeout` (one hour) it asks you: pause those too (`--force`), or cancel (`--cancel`). Nothing is copied to another machine: paused sandboxes are there again when the machine is back.
+
+When the node says **Drained**, you can switch the machine off. Any node may go, but not the server: Kild itself runs there.
+
+## When a node is unreachable
+
+After 30 seconds without a sign of life a node counts as unreachable, and admins get a notification. **What runs there keeps running.** Kild shows the last known state, and the node connects again by itself, also after days. If its certificate ran out in the meantime, it renews it (up to 30 days late, `cluster.cert.expired_grace`).
+
+On the machine, look at the agent:
+
+```sh
+sudo kild agent status
+sudo journalctl -u kild-agent -n 50
+```
+
+If the connection ends while a sandbox is being paused or resumed, it stays **Pausing** or **Resuming** until the node answers again. Kild then looks at what happened and finishes it. Nothing is deleted for a missing answer, and a sandbox whose state cannot be read for a moment keeps its last one and says so.
+
+## Update
+
+Update the server first, then its nodes: **Update** in the node's menu, or `kild nodes update berlin-1`. Sandboxes keep running while the agent restarts, and nodes update one at a time.
+
+A node may be one minor version behind the server. If it is further behind, or newer than the server, it says **Needs update**: what runs there stays, and nothing new starts.
+
+## Replace a machine
+
+After a new disk or a restored backup, choose **Replace this machine…** in the node's menu, or run `kild nodes add --replace berlin-1`. The machine that uses the command takes over the node's name and id.
+
+If you clone a machine's disk, both copies have the same certificate. The one that is connected stays, the other is refused, and the node shows a warning with both addresses. The connected machine gets a new certificate at once, so the copied one stops working for good. On the copy, run `sudo kild agent leave`, then join it as a node of its own with a new command and `--separate`. If the refused one is the real machine, use **Replace this machine…** for it.
+
+## Remove a node
+
+**Remove…** (or `kild nodes remove berlin-1`) asks first and lists what is on the node by name.
+
+- **Reachable:** its sandboxes, snapshots and dev boxes are deleted, then its certificate stops working. If something there cannot be deleted, the node stays and Kild says what it was.
+- **Reachable, but no longer yours:** `kild nodes remove berlin-1 --leave-work` removes it at once and asks nothing of that machine. What runs there is marked **lost**, as below.
+- **Its connection just ended:** wait until it is back or counts as unreachable. Kild does not guess which of the two you meant.
+- **Unreachable:** nobody can ask that machine to stop, so its sandboxes are marked **lost**, not deleted. They may still run there. Dev boxes are kept and can be rebuilt from their repositories; changes that were not pushed are only on that machine.
+
+A machine that was removed while it was away stops asking once it is refused, and leaves its work alone. Clean it up there:
+
+```sh
+sudo kild agent leave            # lists what still runs there, asks, and removes it
+sudo kild agent leave --keep     # leaves it running
+```
+
+To remove the agent as well: `curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh -s -- --uninstall --node`.
+
+## Security
+
+- The join token holds the fingerprint of your Kild's own certificate authority. The machine compares it before it sends the secret, so somebody in between learns nothing.
+- The machine makes its own key, and the key never leaves it. Its certificate lasts 7 days and is renewed by itself; a removed node is refused at once.
+- A node can do three things on your server: join, renew and hold its connection. It cannot call Kild's API or read other machines' data, and it gets only the variables and files of the sandboxes that run on it.
+- Refused joins are slowed down, limited to 10 per address and hour, and written to the audit log, as is every change to a node.
+- Only instance admins see nodes and their addresses. Others see the names when they pick where a sandbox runs.
+
+Treat a node like the server: whoever is root on it can read what runs there. A node also reports its own free memory, and `auto` believes it, so a machine you do not trust could draw sandboxes to itself. Add only machines you would run your work on.
+
+The certificate authority lasts ten years. `kild doctor` warns half a year before it ends (`cluster.root.warn_before`). After that date the next join command makes a new one, and each node has to join again with **Replace this machine…**.
+
+## Troubleshooting
+
+| You see | Why | Fix |
+|---|---|---|
+| It **refused the connection** | Nothing listens on that address and port | Compare the address with **Settings › Nodes**: the node address has to be open there |
+| It **did not answer** | A firewall drops the connection | Open TCP port 7443 on the server, also on your provider's firewall page |
+| It **showed another certificate authority** | The address leads to another server, or the command is from another Kild or an earlier installation | Check the address and copy a new command. No secret was sent |
+| It answered, **but not as Kild's node address** | That is the dashboard's port or a proxy | Set `cluster.advertise` to a direct address, then make a new command |
+| The **clocks** differ | A certificate is only valid at the right time | Turn on time sync on the machine that is wrong: `sudo timedatectl set-ntp true` |
+| This machine **runs a Kild server** | Its agent works for that server | Use another machine, or uninstall the server there first |
+| This machine is **already a node** | It joined before | To join it again in its place: `kild nodes add --replace <name>` on the server, then its command here. If it is a copy of that machine, `sudo kild agent leave`, then join with `--separate` |
+| **Not ready** | containerd, gVisor or the network is missing, or a test sandbox did not start | Open the node: each failed check has its command. Then **Check again** |
+
+## Settings
+
+All of them are under **Nodes** on the Settings page. The ones you are most likely to need:
+
+| Setting | Default | |
+|---|---|---|
+| `cluster.listen` | empty | Where the server listens for nodes. Empty: port 7443 while there are nodes |
+| `cluster.advertise` | empty | The address nodes connect to. Empty: your Kild's own host name |
+| `cluster.join.ttl` | 1 hour | How long a join command works |
+| `cluster.heartbeat.timeout` | 30 seconds | Silence before a node counts as unreachable |
+| `cluster.drain.timeout` | 1 hour | How long moving work away waits before it asks |
+| `sandbox.node` | `auto` | Where new sandboxes run |
+
+<Aside>
+Nodes are in beta. Joining, dropped connections, restarts and removal have automatic tests. These have not been tried on real hardware yet: machines behind home routers and provider firewalls, a real power cut, and an arm64 node on an amd64 server.
+</Aside>

@@ -39,7 +39,7 @@ func (e *Engine) architecture(r *domain.Resource, projectID, envID string) strin
 }
 
 // archOf is the snapshot's architecture; deployments made before D91 ran on the host's.
-// shortcut: single node, the server's GOARCH is the runtime host's; read the node's once workloads span nodes (P4).
+// shortcut: services run on the server's own machine, so its GOARCH is right; read the node's once they can run on nodes (placement, D356). Sandboxes name no architecture, so each node pulls its own.
 func archOf(snap *Snapshot) string {
 	if snap.Architecture != "" {
 		return snap.Architecture

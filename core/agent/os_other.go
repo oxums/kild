@@ -5,6 +5,7 @@ package agent
 import (
 	"errors"
 	"os"
+	"os/exec"
 )
 
 func requireRoot() error {
@@ -15,3 +16,7 @@ func requireRoot() error {
 func shareWithGroup(string, string, os.FileMode) {}
 
 func chownRoot(string) error { return nil }
+
+func detach(*exec.Cmd) {}
+
+func disk(string) (total, free uint64) { return 0, 0 }

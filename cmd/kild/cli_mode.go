@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -52,6 +53,7 @@ type instanceMarker struct {
 	DataDir string `json:"dataDir"`
 	Port    int    `json:"port"`
 	Version string `json:"version"`
+	Node    bool   `json:"node"` // joined another Kild: an agent and no server to talk to
 	// Path is the marker file, or the unit file for an install without a marker.
 	Path string `json:"path"`
 }
@@ -96,7 +98,10 @@ type modeResult struct {
 	// Local lists the instances installed on this machine (in user mode too, so
 	// it can offer them as ready-made instances); sorted by name.
 	Local []instanceMarker `json:"local,omitempty"`
-	Hint  string           `json:"hint,omitempty"` // an extra line worth showing, e.g. the full binary's path
+	// Node is set where an agent of another Kild runs: host commands work, and
+	// there is no server here to talk to.
+	Node *instanceMarker `json:"node,omitempty"`
+	Hint string          `json:"hint,omitempty"` // an extra line worth showing, e.g. the full binary's path
 }
 
 // Instance is the local instance a command targets by default in instance mode:
@@ -116,12 +121,18 @@ func (r modeResult) Instance() (instanceMarker, bool) {
 // decideMode applies the rules above. Its error is a cliError: an unknown forced
 // value, or a forced instance mode that this machine cannot run.
 func decideMode(f modeFacts) (modeResult, error) {
-	local := append([]instanceMarker(nil), f.Markers...)
-	if len(local) == 0 && f.Unit != "" {
+	r := modeResult{}
+	local := slices.DeleteFunc(slices.Clone(f.Markers), func(m instanceMarker) bool {
+		if m.Node {
+			r.Node = &m
+		}
+		return m.Node
+	})
+	if len(f.Markers) == 0 && f.Unit != "" {
 		local = []instanceMarker{{Name: f.UnitName, Port: f.UnitPort, Path: f.Unit}}
 	}
 	sort.Slice(local, func(i, j int) bool { return local[i].Name < local[j].Name })
-	r := modeResult{Local: local}
+	r.Local = local
 	if f.Slim && len(local) > 0 {
 		m, _ := r.Instance()
 		bin := m.Bin
@@ -174,8 +185,12 @@ func decideMode(f modeFacts) (modeResult, error) {
 	case f.GOOS != "linux":
 		r.Mode, r.Source, r.Why = modeUser, "os", "Kild instances run on Linux; this is "+osName(f.GOOS)
 	case len(f.Markers) > 0:
-		m, _ := r.Instance()
-		r.Mode, r.Source, r.Why = modeInstance, "marker", m.Path
+		r.Mode, r.Source = modeInstance, "marker"
+		if m, ok := r.Instance(); ok {
+			r.Why = m.Path
+		} else {
+			r.Why = "a node of another Kild (" + r.Node.Path + ")"
+		}
 	case f.Unit != "":
 		r.Mode, r.Source, r.Why = modeInstance, "unit", f.Unit+" (installed before install markers; rerun the installer to write one)"
 	default:
@@ -191,7 +206,7 @@ func instanceImpossible(f modeFacts, local []instanceMarker) string {
 		return "this is the client-only kild build, which has no server commands"
 	case f.GOOS != "linux":
 		return "Kild instances run on Linux and this is " + osName(f.GOOS)
-	case len(local) == 0:
+	case len(local) == 0 && len(f.Markers) == 0:
 		return "there is no install marker in " + instanceMarkerDir() + " and no kild.service unit"
 	}
 	return ""

@@ -142,6 +142,9 @@ func (b *backend) adopt(ctx context.Context) {
 		if err == nil && w.State == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {
 			b.startProbe(c.ID(), w.Spec)
 		}
+		if b.fl.Checkpoints {
+			go b.unfreeze(c) // this process may have ended in the middle of a save
+		}
 	}
 	b.env.Logger.Info("re-adopted workloads", "count", len(cs))
 	b.resumeApplies(ctx)
@@ -250,7 +253,11 @@ func (b *backend) publish(ctx context.Context, handle string, typ containerv1.Ev
 }
 
 func (b *backend) resync(ctx context.Context) {
-	for _, w := range b.listAll(ctx, nil) {
+	list, err := b.listAll(ctx, nil)
+	if err != nil {
+		b.env.Logger.Warn("listing workloads after a reconnect", "err", err)
+	}
+	for _, w := range list {
 		b.broadcast(containerv1.EventType_EVENT_TYPE_STATE, w)
 	}
 }

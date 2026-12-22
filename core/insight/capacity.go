@@ -36,14 +36,14 @@ type Dim struct {
 	Known        bool    `json:"known" doc:"False when the node did not say its capacity."`
 }
 
-// Node is one container backend's host.
+// Node is one machine.
 type Node struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
-	Remote    bool     `json:"remote" doc:"An agent node (D169: no host metrics, so no disk)."`
+	Remote    bool     `json:"remote" doc:"A machine that joined this Kild (D350), rather than the server's own."`
 	CPU       Dim      `json:"cpu"`
 	Memory    Dim      `json:"memory"`
-	Disk      *Dim     `json:"disk,omitempty" doc:"The server's data directory filesystem; agent nodes report none."`
+	Disk      *Dim     `json:"disk,omitempty" doc:"The filesystem with Kild's data on that machine."`
 	Workloads int      `json:"workloads"`
 	Notes     []string `json:"notes,omitempty"`
 }

@@ -26,7 +26,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -453,7 +452,7 @@ func (s *Service) envNetwork(ctx context.Context, envID string, nets []string) s
 		}
 	}
 	for _, id := range nets {
-		if strings.HasPrefix(id, deploy.AgentPrefix) {
+		if deploy.OnAgent(id) {
 			return id
 		}
 	}

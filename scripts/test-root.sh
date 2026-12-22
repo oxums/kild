@@ -1,0 +1,299 @@
+#!/bin/sh
+# shellcheck shell=sh disable=SC2329
+# (SC2329: the group_* functions are called by name, at the end)
+#
+# Prepares this Linux machine as root and runs the Go tests that need it: a real containerd, nftables
+# and WireGuard, btrfs, ZFS, project quotas and cgroups. CI (job linux-root) and a developer run the same:
+#
+#   just test-root               everything
+#   just test-root btrfs zfs     some groups: container net btrfs zfs quota obs
+#
+# What is missing is installed with the commands Kild shows its users (plugins/hostreq, printed by
+# scripts/hostreq), and stays installed. The rest is this run's own: a containerd on a private socket,
+# filesystems in sparse files, everything below KILD_TEST_ROOT_DIR plus the few names the tests
+# themselves fix. It is removed on exit, also after a failure, and what a killed run left behind is
+# removed by the next one. The machine's own containerd and Docker are never used.
+#
+# Go runs as the person who called sudo, so their build cache never gets files owned by root.
+# Exit status: 0 all passed, 1 something failed, 2 it could not start.
+set -u
+umask 022
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+DIR=${KILD_TEST_ROOT_DIR:-/var/lib/kild-test-root}
+SOCK=${KILD_TEST_ROOT_SOCKET:-$DIR/containerd.sock}
+POOL=${KILD_TEST_ROOT_POOL:-kild-test-root}
+BTRFS_SIZE=${KILD_TEST_ROOT_BTRFS_SIZE:-4G} # sparse: only what the tests write is used
+ZFS_SIZE=${KILD_TEST_ROOT_ZFS_SIZE:-4G}
+QUOTA_FS=${KILD_TEST_ROOT_QUOTA_FS:-ext4 xfs}
+TIMEOUT=${KILD_TEST_ROOT_TIMEOUT:-10m} # per package
+BUILDER=${KILD_TEST_ROOT_USER:-${SUDO_USER:-root}}
+# Pulled before the tests, which give a container 30 seconds to run, download included.
+IMAGES=${KILD_TEST_ROOT_IMAGES:-docker.io/library/nginx:1.27-alpine docker.io/library/alpine:3.20}
+
+die() {
+	printf 'test-root: %s\n' "$@" >&2
+	exit 2
+}
+
+[ "$(uname -s)" = Linux ] || die "these tests need Linux, and this is $(uname -s): they start containers, load firewall rules and mount filesystems." \
+	"Run 'just test-root' on a Linux machine, or push and read CI's linux-root job."
+[ "$(id -u)" = 0 ] || die "these tests need root: they start containers, load firewall rules and mount filesystems." \
+	"Run 'just test-root', which calls this script with sudo."
+PATH=$PATH:/usr/local/sbin:/usr/sbin:/sbin
+export PATH
+command -v go >/dev/null || die "go is not on root's PATH ($PATH): sudo resets it." \
+	"Run 'just test-root', which passes yours on. If go is not installed at all: mise install"
+case $DIR in
+/*/*) ;;
+*) die "KILD_TEST_ROOT_DIR is '$DIR', and this script deletes that directory: name an absolute path below another directory, e.g. /var/lib/kild-test-root" ;;
+esac
+[ $# -gt 0 ] || set -- container net btrfs zfs quota obs
+for g in "$@"; do
+	case $g in
+	container | net | btrfs | zfs | quota | obs) ;;
+	*) die "there is no group '$g'. Groups: container net btrfs zfs quota obs" ;;
+	esac
+done
+if [ -e "$DIR" ] && [ ! -e "$DIR/pid" ]; then
+	die "$DIR exists and this script did not make it, so it will not delete it." "Move it away, or set KILD_TEST_ROOT_DIR to another path."
+fi
+old=$(cat "$DIR/pid" 2>/dev/null)
+if [ -n "$old" ] && grep -q test-root "/proc/$old/cmdline" 2>/dev/null; then
+	die "another run is still going (process $old), and the two would remove each other's containers." "Wait for it, or stop it: sudo kill $old"
+fi
+
+# ---- cleaning up ----
+# Everything is found by its name, never from what this run remembers, so a killed run's is found too.
+# kild-runtime-*, kild-net* and kild-obs* are fixed in the tests.
+
+PROCS="^(($DIR|/tmp/kild-net)/|[^ ]*containerd --config $DIR/|[^ ]*containerd-shim[^ ]* .*-address $SOCK)"
+FILES="^($DIR/|/var/lib/kild-runtime-(quota-|test-vol))"
+
+mounts() { awk '{print $5}' /proc/self/mountinfo | grep -E "$FILES" | sort -r; }
+
+pool_is_ours() { zpool list -vHP "$POOL" 2>/dev/null | grep -qF "$DIR/"; }
+
+cleanup() {
+	cd /
+	for cg in /sys/fs/cgroup/kild-runtime-test /sys/fs/cgroup/kild-obs-demo; do
+		[ ! -e "$cg/cgroup.kill" ] || echo 1 >"$cg/cgroup.kill" # containers first: they hold mounts
+	done
+	pkill -TERM -f "$PROCS"
+	i=0
+	while pgrep -f "$PROCS" >/dev/null && [ $i -lt 10 ]; do
+		sleep 0.5
+		i=$((i + 1))
+	done
+	pkill -KILL -f "$PROCS" && sleep 0.5
+	find /sys/fs/cgroup/kild-runtime-test /sys/fs/cgroup/kild-obs-demo -depth -type d -exec rmdir {} \; 2>/dev/null
+	sh "$ROOT/plugins/network/bridge/hosttest/cleanup.sh" kild-net- >/dev/null 2>&1
+	if pool_is_ours; then zpool destroy -f "$POOL"; fi
+	mounts | while read -r m; do umount "$m" 2>/dev/null || umount -l "$m"; done
+	losetup -nlO NAME,BACK-FILE 2>/dev/null | awk -v f="$FILES" '$2 ~ f {print $1}' | while read -r l; do losetup -d "$l"; done
+	if [ -n "$(mounts)" ] || pool_is_ours; then
+		echo "test-root: could not unmount everything below, so $DIR stays. Unmount it, then run this again:" >&2
+		mounts >&2
+		return
+	fi
+	rm -rf "$DIR" /tmp/kild-net /var/lib/kild-runtime-quota-ext4 /var/lib/kild-runtime-quota-xfs /var/lib/kild-runtime-test-vol /var/lib/kild-obs/demo
+	rmdir /var/lib/kild-obs 2>/dev/null
+}
+
+cleanup
+[ ! -e "$DIR" ] || exit 2 # cleanup said why
+[ ! -e "$SOCK" ] || die "$SOCK exists already: another containerd may be using it." "Set KILD_TEST_ROOT_SOCKET to a path that does not exist."
+trap 'rc=$?; cleanup; exit $rc' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+mkdir -p "$DIR/bin" "$DIR/tmp" "$DIR/victoria" || die "could not create $DIR (see above). Set KILD_TEST_ROOT_DIR to a directory with a few GB free."
+echo $$ >"$DIR/pid"
+chown "$BUILDER" "$DIR/bin"
+
+# ---- helpers ----
+
+failed=0
+result() { # result ok|FAIL|skip NAME [WHY]
+	printf '%-4s  %s%s\n' "$1" "$2" "${3:+: $3}" >>"$DIR/summary"
+	[ "$1" != FAIL ] || failed=1
+}
+
+as_builder() {
+	if [ "$BUILDER" = root ]; then "$@"; else runuser -u "$BUILDER" -- env "PATH=$PATH" "$@"; fi
+}
+
+build() { # build OUTPUT PACKAGE: a package's tests (OUTPUT ends in .test) or a program
+	echo "-- compiling $2"
+	case $1 in
+	*.test) as_builder go test -c -buildvcs=false -o "$1" "./$2" ;;
+	*) as_builder go build -buildvcs=false -o "$1" "./$2" ;;
+	esac || { result FAIL "$2" "does not compile (see above)"; return 1; }
+}
+
+# run "PACKAGE [NOTE]" "TESTS" COMMAND...: runs COMMAND in the package's directory. TESTS must have
+# passed by name: a test that skipped itself because its variable was wrong is a failure here.
+run() {
+	name=$1 tests=$2
+	shift 2
+	echo
+	echo "== $name"
+	(cd "$ROOT/${name%% *}" && TMPDIR=$DIR/tmp "$@") >"$DIR/out" 2>&1 # a file: a process left behind would keep a pipe open
+	rc=$?
+	cat "$DIR/out"
+	why=$(sed -n 's/^ *--- FAIL: \([^ ]*\).*/\1/p' "$DIR/out" | tr '\n' ' ')
+	for t in $tests; do
+		grep -q "^--- \(PASS\|FAIL\): $t " "$DIR/out" || why="$why$t did not run "
+	done
+	if [ "$rc" = 0 ] && [ -z "$why" ]; then
+		result ok "$name"
+		return
+	fi
+	result FAIL "$name" "exit status $rc${why:+ (${why% })}"
+	return 1
+}
+
+# module NAME PACKAGE: loads a kernel module. Ubuntu keeps some in a package of their own per kernel
+# (linux-modules-extra up to 6.17, linux-main-modules-zfs from 26.04), so that is tried once.
+module() {
+	modprobe -q "$1" || grep -qw "$1" /proc/filesystems ||
+		{ command -v apt-get && apt-get install -y "$2-$(uname -r)" && modprobe "$1"; } >/dev/null 2>&1
+}
+
+# ---- what the tests need ----
+
+cd "$ROOT" || exit 2
+echo "== host requirements (plugins/hostreq) on $(uname -srm)"
+as_builder go run -buildvcs=false ./scripts/hostreq >"$DIR/missing" || result FAIL plugins/hostreq "did not name an install command for everything (see above)"
+while IFS="$(printf '\t')" read -r name cmd; do
+	echo "-- $name: $cmd"
+	(
+		command -v sudo >/dev/null || sudo() { env "$@"; } # a root shell in a container has none
+		eval "$cmd"
+	) </dev/null >"$DIR/out" 2>&1 && continue
+	tail -n 30 "$DIR/out"
+	result FAIL "plugins/hostreq ($name)" "its install command failed: $cmd"
+done <"$DIR/missing"
+
+# ---- the groups ----
+
+# containerd of our own. Version 2 of the config is read by 1.7 and by every 2.x (containerd's
+# RELEASES.md). cri would open a port, and nri takes over /var/run/nri/nri.sock, which is on by default
+# since 2.0 (docs/NRI.md), from the machine's containerd.
+start_containerd() {
+	cat >"$DIR/containerd.toml" <<-TOML
+		version = 2
+		root = "$DIR/containerd"
+		state = "$DIR/state"
+		disabled_plugins = ["io.containerd.grpc.v1.cri", "io.containerd.nri.v1.nri"]
+		[grpc]
+		address = "$SOCK"
+		[ttrpc]
+		address = "$SOCK.ttrpc"
+		[debug]
+		address = "$DIR/debug.sock"
+	TOML
+	containerd --config "$DIR/containerd.toml" >"$DIR/containerd.log" 2>&1 </dev/null &
+	i=0
+	until ctr --address "$SOCK" version >/dev/null 2>&1; do
+		i=$((i + 1))
+		[ "$i" -le 60 ] || return 1
+		sleep 0.5
+	done
+	for image in $IMAGES; do # kild-runtime-test is the tests' namespace
+		for pause in 5 15 0; do
+			ctr --address "$SOCK" --namespace kild-runtime-test images pull "$image" >"$DIR/out" 2>&1 && continue 2
+			sleep "$pause"
+		done
+		echo "could not pull $image, so the tests will try it themselves: $(tail -n 1 "$DIR/out")"
+	done
+}
+
+group_container() {
+	pkg=plugins/container/container
+	build "$DIR/bin/container.test" "$pkg" && build "$DIR/bin/c-container" "$pkg/cmd/c-container" || return
+	if ! start_containerd; then
+		tail -n 30 "$DIR/containerd.log"
+		result FAIL "$pkg" "the test's own containerd did not start within 30 seconds (its log is above)"
+		return
+	fi
+	run "$pkg" "TestConformanceContainerd TestHostileLive TestHostileCorpusLive" \
+		env KILD_TEST_CONTAINERD="$SOCK" KILD_TEST_C_CONTAINER="$DIR/bin/c-container" "$DIR/bin/container.test" -test.v -test.timeout "$TIMEOUT" && return
+	echo "-- the end of this containerd's log"
+	tail -n 50 "$DIR/containerd.log"
+}
+
+# The network suite has its own root script: nftables rules, namespaces, and WireGuard devices (host-paths).
+group_net() {
+	pkg=plugins/network/bridge
+	as_builder mkdir -p bin/linux/net
+	build bin/linux/net/net-bridge "$pkg/cmd/net-bridge" && build bin/linux/net/kild cmd/kild || return
+	run "$pkg" "" timeout "$TIMEOUT" sh hosttest/conformance.sh
+}
+
+group_btrfs() {
+	pkg=plugins/volume/btrfs
+	if ! module btrfs linux-modules-extra; then
+		result skip "$pkg" "this kernel ($(uname -r)) has no btrfs module"
+		return
+	fi
+	build "$DIR/bin/btrfs.test" "$pkg" || return
+	if ! { truncate -s "$BTRFS_SIZE" "$DIR/btrfs.img" && mkfs.btrfs -q "$DIR/btrfs.img" && mkdir "$DIR/btrfs" &&
+		mount -o loop "$DIR/btrfs.img" "$DIR/btrfs"; }; then
+		result FAIL "$pkg" "could not make a btrfs filesystem on a loop device (see above)"
+		return
+	fi
+	run "$pkg" TestConformance env KILD_TEST_BTRFS_ROOT="$DIR/btrfs" "$DIR/bin/btrfs.test" -test.v -test.timeout "$TIMEOUT"
+}
+
+# A pool on a file needs no loop device: ZFS takes files as disks "for experimental purposes" (zpoolconcepts(7)).
+group_zfs() {
+	pkg=plugins/volume/zfs
+	if ! module zfs linux-main-modules-zfs; then
+		result skip "$pkg" "this kernel ($(uname -r)) has no zfs module"
+		return
+	fi
+	build "$DIR/bin/zfs.test" "$pkg" || return
+	if ! { truncate -s "$ZFS_SIZE" "$DIR/zfs.img" && zpool create -m none -o cachefile=none "$POOL" "$DIR/zfs.img"; }; then
+		result FAIL "$pkg" "could not make the ZFS pool $POOL (see above; if a pool has that name, set KILD_TEST_ROOT_POOL to another)"
+		return
+	fi
+	run "$pkg" TestConformance env KILD_TEST_ZFS_PARENT="$POOL/kild" "$DIR/bin/zfs.test" -test.v -test.timeout "$TIMEOUT"
+}
+
+# The test makes its own loop filesystem and only needs to be told which kind.
+group_quota() {
+	pkg=plugins/volume/dir
+	build "$DIR/bin/dir.test" "$pkg" || return
+	for fs in $QUOTA_FS; do
+		need=$fs
+		[ "$fs" != ext4 ] || need=quota_v2 # ext4 leaves the quota format to this module, XFS has its own
+		if ! module "$need" linux-modules-extra; then
+			result skip "$pkg ($fs)" "this kernel ($(uname -r)) has no $need module"
+			continue
+		fi
+		if ! command -v "mkfs.$fs" >/dev/null && ! apt-get install -y xfsprogs >"$DIR/out" 2>&1; then
+			cat "$DIR/out"
+			result FAIL "$pkg ($fs)" "mkfs.$fs is missing and could not be installed: install xfsprogs (or e2fsprogs) by hand"
+			continue
+		fi
+		run "$pkg ($fs)" TestProjectQuota env KILD_TEST_PRJQUOTA="$fs" "$DIR/bin/dir.test" -test.v -test.timeout "$TIMEOUT"
+	done
+}
+
+# Logs and metrics of a process in a real cgroup, through VictoriaLogs and VictoriaMetrics (downloaded, checksummed).
+group_obs() {
+	if [ ! -e /sys/fs/cgroup/cgroup.controllers ]; then
+		result skip core/api "this machine has no cgroup v2"
+		return
+	fi
+	build "$DIR/bin/api.test" core/api || return
+	run core/api TestObservabilityDemo env KILD_OBS_DEMO=1 KILD_OBS_DEMO_BIN="$DIR/victoria" \
+		"$DIR/bin/api.test" -test.v -test.run '^TestObservabilityDemo$' -test.timeout "$TIMEOUT"
+}
+
+for g in "$@"; do "group_$g"; done
+
+echo
+echo "== summary"
+cat "$DIR/summary"
+exit $failed

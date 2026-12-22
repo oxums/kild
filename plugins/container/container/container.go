@@ -241,6 +241,7 @@ type backend struct {
 	pulls    map[string]*containerv1.ImagePull // image pull of each workload's apply, by handle, until it is deleted
 	watchers map[chan *containerv1.WatchResponse]watchFilter
 	stopping map[string]bool
+	saving   map[string]bool // workloads a checkpoint or restore is working on (checkpoint.go)
 	probes   map[string]*prober
 	samples  map[string]statSample
 	started  bool

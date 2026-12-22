@@ -77,7 +77,11 @@ func (s *Server) registerSandboxes() {
 			}
 			return deploy.EgressPolicy(ctx, projectID, envID, nil)
 		},
-		Pull: s.publishSandboxPull})
+		Pull: s.publishSandboxPull, Nodes: s.nodes, Owners: s.sandboxOwners,
+		FreeMemory: func() (uint64, bool) {
+			h, err := deploy.ReadHostMemory()
+			return h.AvailableBytes, err == nil
+		}})
 	s.sandboxes = m
 	s.registerSandboxPorts(m) // exposed ports (ops_sandbox_ports.go)
 	tags := []string{"Sandboxes"}

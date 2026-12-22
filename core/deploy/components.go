@@ -75,9 +75,51 @@ type AgentConn interface {
 	Conn(name string) component.Conn
 }
 
-// AgentPrefix marks an instance id that names a component the agent runs:
-// "agent:container" is the agent's instance called "container".
-const AgentPrefix = "agent:"
+// NodeConns reaches the components of machines that joined this Kild (*nodes.Service, D350).
+type NodeConns interface {
+	Conn(node, name string) component.Conn
+	// Has reports whether the node is part of this Kild (reachable or not).
+	Has(node string) bool
+}
+
+// AgentID is the instance id of a component a kild agent runs: "agent:container"
+// for the server's own machine, "agent@nd_x:gvisor" for a node's.
+func AgentID(node, name string) string {
+	if node == "" {
+		return "agent:" + name
+	}
+	return "agent@" + node + ":" + name
+}
+
+// ParseAgentID reads an id AgentID made. It is the only place that knows the
+// shape: node is "" for the server's own machine, ok false for every other id.
+func ParseAgentID(id string) (node, name string, ok bool) {
+	rest, ok := strings.CutPrefix(id, "agent")
+	if !ok {
+		return "", "", false
+	}
+	node, name, ok = strings.Cut(rest, ":")
+	if !ok || name == "" {
+		return "", "", false
+	}
+	if node == "" {
+		return "", name, true
+	}
+	node, ok = strings.CutPrefix(node, "@")
+	if !ok || node == "" {
+		return "", "", false
+	}
+	return node, name, true
+}
+
+// OnAgent reports whether a kild agent runs the instance, here or on a node.
+func OnAgent(id string) bool { _, _, ok := ParseAgentID(id); return ok }
+
+// errNodeService: what a node cannot run until nodes share a network (D350).
+func errNodeService(id string) error {
+	return fmt.Errorf("%s is on another node, and services, databases and cron jobs run on the server's own machine for now: they can run on nodes once nodes share a network. "+
+		"Clear the binding (or deploy.instance.c) to run it here; sandboxes, coding tasks and dev boxes already run on nodes", id)
+}
 
 // agentInstances are the agent's default host-side instances by kind
 // (core/agent ensureDefaults); with an agent they are the default bindings.
@@ -92,8 +134,11 @@ func AgentComponent(kind string) string { return agentInstances[kind][1] }
 // AgentInstance is the id of the agent's default instance of kind ("agent:container"), if the agent runs that kind.
 func AgentInstance(kind string) (string, bool) {
 	a, ok := agentInstances[kind]
-	return AgentPrefix + a[0], ok
+	return AgentID("", a[0]), ok
 }
+
+// NodeInstance is a node's own instance of a kind every agent runs ("agent@nd_x:bridge").
+func NodeInstance(node, kind string) string { return AgentID(node, agentInstances[kind][0]) }
 
 // HostComponents serves Components from the component host, and from the
 // agent when one is set. Clients follow instance restarts, so they are built
@@ -102,6 +147,7 @@ type HostComponents struct {
 	Host  *component.Host
 	Store store.Store
 	Agent AgentConn // nil: no agent (dev mode, Windows, macOS); everything runs in the component host
+	Nodes NodeConns // nil: no other machines
 
 	mu      sync.Mutex
 	clients map[string]any
@@ -110,10 +156,12 @@ type HostComponents struct {
 func hostClient[T any](h *HostComponents, id string, mk func(component.Conn) T) (T, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if c, ok := h.clients[id].(T); ok {
+	var zero T
+	if node, _, _ := ParseAgentID(id); node != "" && (h.Nodes == nil || !h.Nodes.Has(node)) { // a removed node's clients are gone with it
+		delete(h.clients, id)
+	} else if c, ok := h.clients[id].(T); ok {
 		return c, nil
 	}
-	var zero T
 	conn, err := h.conn(id)
 	if err != nil {
 		return zero, err
@@ -180,7 +228,15 @@ func (h *HostComponents) List() []component.Snapshot {
 func (h *HostComponents) Conn(id string) (component.Conn, error) { return h.conn(id) }
 
 func (h *HostComponents) conn(id string) (component.Conn, error) {
-	if name, ok := strings.CutPrefix(id, AgentPrefix); ok {
+	if node, name, ok := ParseAgentID(id); ok && node != "" {
+		if h.Nodes == nil {
+			return component.Conn{}, fmt.Errorf("component instance %s runs on another node, and this server keeps no nodes", id)
+		}
+		if !h.Nodes.Has(node) {
+			return component.Conn{}, fmt.Errorf("component instance %s: its node was removed from Kild: %w", id, component.ErrNotFound)
+		}
+		return h.Nodes.Conn(node, name), nil
+	} else if ok {
 		if h.Agent == nil {
 			return component.Conn{}, fmt.Errorf("component instance %s runs under the kild agent, but this server has no agent connection (deploy.agent is off, or the agent token was missing at start). "+
 				"Start the agent (systemctl start kild-agent) and restart kild, or bind another instance in Settings → Components", id)
@@ -199,7 +255,7 @@ func (h *HostComponents) conn(id string) (component.Conn, error) {
 func (h *HostComponents) Instances(ctx context.Context, kind string) ([]*domain.ComponentInstance, error) {
 	list, err := h.Store.ListComponentInstances(ctx, kind)
 	if a, ok := agentInstances[kind]; ok && h.Agent != nil && err == nil {
-		list = append([]*domain.ComponentInstance{{ID: AgentPrefix + a[0], Kind: kind, Component: a[1], Name: a[0], IsDefault: true, Enabled: true}}, list...)
+		list = append([]*domain.ComponentInstance{{ID: AgentID("", a[0]), Kind: kind, Component: a[1], Name: a[0], IsDefault: true, Enabled: true}}, list...)
 	}
 	return list, err
 }
@@ -233,6 +289,14 @@ const (
 
 // resolve picks kind's instance for r and says where the choice came from; "" when there is none.
 func (e *Engine) resolve(ctx context.Context, chain config.Chain, doc *domain.Document, r *domain.Resource, kind string) (string, string, error) {
+	id, from, err := e.pick(ctx, chain, doc, r, kind)
+	if node, _, _ := ParseAgentID(id); node != "" && err == nil {
+		return "", "", errNodeService(id)
+	}
+	return id, from, err
+}
+
+func (e *Engine) pick(ctx context.Context, chain config.Chain, doc *domain.Document, r *domain.Resource, kind string) (string, string, error) {
 	if a := aspects[kind]; a != "" {
 		if id := r.Bindings[a]; id != "" {
 			return id, FromResource, nil

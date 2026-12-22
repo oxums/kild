@@ -251,7 +251,6 @@ func TestPortClosesWithTheLastCommand(t *testing.T) {
 // 16: what is removed how is what the admin agreed to, whatever the connection does meanwhile.
 func TestRemoveDoesWhatWasAgreed(t *testing.T) {
 	r := newRig(t)
-	r.set("cluster.heartbeat.timeout", 3000)
 	code := func(err error) string {
 		var p *Problem
 		if errors.As(err, &p) {

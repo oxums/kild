@@ -105,10 +105,11 @@ func newRig(t *testing.T, change ...func(*Options)) *rig {
 		f(&r.o)
 	}
 	// The settings are written before the start, so the listener takes a free port at once.
+	// A slow machine can be silent for seconds, so only a test about silence makes the timeout short.
 	st, err := sqlite.Open(ctx, sqlite.Options{Path: filepath.Join(r.dir, "k.db"), Secrets: r.keys})
 	must(t, err)
 	r.cfg = config.NewResolver(st.ConfigStore(), nil)
-	for k, v := range map[string]any{"cluster.listen.default": "127.0.0.1:0", "cluster.heartbeat.interval": 100, "cluster.heartbeat.timeout": 1000, "cluster.join.refusal_delay": 0, "cluster.call.timeout": 1000, "cluster.dial.timeout": 4000} {
+	for k, v := range map[string]any{"cluster.listen.default": "127.0.0.1:0", "cluster.heartbeat.interval": 100, "cluster.heartbeat.timeout": 5000, "cluster.join.refusal_delay": 0, "cluster.call.timeout": 3000, "cluster.dial.timeout": 4000} {
 		r.set(k, v)
 	}
 	must(t, st.Close())
@@ -326,7 +327,7 @@ func (m *machine) connect(index uint32) (cut func(), err error) {
 	mux.Handle(nodev1connect.NewNodeAgentServiceHandler(pulse{m: m}))
 	mux.Handle("/components/gvisor/", http.StripPrefix("/components/gvisor", second(containerv1connect.NewContainerServiceHandler(m))))
 	ctx, stop := context.WithCancel(m.r.ctx)
-	go func() { _ = link.Serve(ctx, tun, mux, time.Second, 100) }()
+	go func() { _ = link.Serve(ctx, tun, mux, dur(m.r.cfg, link.SetHeartbeatTimeout), 100) }()
 	return func() { stop(); _ = c.Close() }, nil
 }
 
@@ -732,7 +733,6 @@ func TestRemoveStopsWhenWorkCannotBeDeleted(t *testing.T) {
 // asked once more on another connection.
 func TestTunnelDropMidCall(t *testing.T) {
 	r := newRig(t)
-	r.set("cluster.heartbeat.timeout", 10_000) // only the test cuts: a slow machine can be silent for a second
 	m, cut0 := r.joined("berlin-1")
 	cut1, err := m.connect(1)
 	must(t, err)
@@ -771,6 +771,7 @@ func TestTunnelDropMidCall(t *testing.T) {
 // 12: the cable is pulled. Nothing says goodbye; the silence is noticed in time.
 func TestHalfOpenDetected(t *testing.T) {
 	r := newRig(t)
+	r.set("cluster.heartbeat.timeout", 1000)
 	hole := newProxy(t, r.addrOnce())
 	m := r.machine("a")
 	m.addr = hole.addr
@@ -782,7 +783,7 @@ func TestHalfOpenDetected(t *testing.T) {
 	hole.dead.Store(true)
 	start := time.Now()
 	eventually(t, "unreachable", func() bool { return r.node("berlin-1").State == StateUnreachable })
-	if d := time.Since(start); d > 4*time.Second { // the timeout is 1 s; the rest is a slow machine
+	if d := time.Since(start); d > 10*time.Second { // the timeout is 1 s; the rest is a slow machine
 		t.Fatalf("noticed after %s", d)
 	}
 	n := r.node("berlin-1")

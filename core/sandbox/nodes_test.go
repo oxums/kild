@@ -52,7 +52,7 @@ func newFarm(t *testing.T) (*world, *farm) {
 	must(t, err)
 	f.inst = snap.ID
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if s, err := w.c.Host.Get(f.inst); err == nil && s.State.Running() {
+		if s, err := w.c.Host.Get(f.inst); err == nil && s.State == component.StateServing {
 			break
 		} else if time.Now().After(end) {
 			t.Fatal("the node's backend never ran")

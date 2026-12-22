@@ -42,7 +42,7 @@ test/e2e/blob-report/
 Thumbs.db
 
 # Machine-wide lock of scripts/heavy.sh
-/.heavy.lock/
+/.heavy.lock*/
 
 # An instance master key never belongs in the repository
 master.key

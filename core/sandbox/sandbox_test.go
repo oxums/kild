@@ -115,7 +115,7 @@ func newWorld(t *testing.T) *world {
 	// The instances configure in the background: wait until they answer.
 	for _, in := range w.c.inst {
 		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-			if snap, err := h.Get(in.ID); err == nil && snap.State.Running() {
+			if snap, err := h.Get(in.ID); err == nil && snap.State == component.StateServing {
 				break
 			} else if time.Now().After(deadline) {
 				t.Fatalf("%s never ran: %+v %v", in.Component, snap, err)

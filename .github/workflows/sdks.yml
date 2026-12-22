@@ -1,0 +1,151 @@
+# The component SDKs (sdk/rust and sdk/python, D366), checked together with Go's and TypeScript's by one test.
+#
+#   pull request, push to master → on Linux, amd64 and arm64: format, lint and unit tests of both, the
+#                                  black-box test (test/sdkcheck, sdk/BEHAVIOUR.md) for all four languages
+#                                  over real unix sockets, the hello components under the real host with
+#                                  their conformance suites, and their .kpkg files installed
+#   by hand                      → the same, then `publish`: the crate and the package. It does nothing
+#                                  until the owner has set up both accounts (sdk/PUBLISHING.md)
+name: sdks
+
+on:
+  push:
+    branches: [master, 'check/**'] # check/: finished work, before it goes to master
+    paths: &paths
+      - .github/workflows/sdks.yml
+      - sdk/BEHAVIOUR.md
+      - sdk/gen/**
+      - sdk/go/*.go
+      - sdk/go/schema/**
+      - sdk/go/require/**
+      - sdk/rust/**
+      - sdk/python/**
+      - sdk/ts/**
+      - proto/**
+      - core/component/**
+      - test/sdkcheck/**
+      - test/conformance/**
+      - cmd/kild/cli_components_new*.go
+      - scripts/test-sdks.sh
+      - justfile
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish kild-component after the checks
+        type: choice
+        options: [nothing, test, real]
+        default: nothing
+
+concurrency:
+  group: sdks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  GOTOOLCHAIN: local
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    # New (D366), and its Linux parts never ran before CI. Remove this line once the job was green on both.
+    # By hand it counts: a check that failed must hold `publish` back.
+    continue-on-error: ${{ github.event_name != 'workflow_dispatch' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just bun node
+      - uses: astral-sh/setup-uv@v7
+      - name: Set up Rust (rust-toolchain.toml), with both musl targets
+        working-directory: sdk/rust
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            sdk/rust/target
+          key: sdks-${{ matrix.os }}-${{ hashFiles('sdk/rust/Cargo.lock', 'go.sum') }}
+          restore-keys: sdks-${{ matrix.os }}-
+      - name: The TypeScript SDK's dependencies
+        run: cd sdk/ts && bun install --frozen-lockfile
+      - name: Format, lint and types
+        run: just lint-sdks
+      - name: Unit tests, and the black-box test for all four languages
+        run: just test-sdks go,ts,rust,python
+      - name: Pack the hello components, and install them on a real host
+        run: |
+          just sdk-packages dist
+          ls -l dist
+          file sdk/rust/template/dist/bin/* | tee /tmp/files
+          if grep -v 'static' /tmp/files; then echo "::error::a Rust component is not a static binary"; exit 1; fi
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish != 'nothing'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: publish-sdks # the trusted publishers name it, and it can ask for a person's approval
+    permissions:
+      contents: read
+      id-token: write # trusted publishing: a short-lived token, no secret in this repository
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Are the accounts there?
+        id: ready
+        env:
+          READY: ${{ vars.KILD_SDK_PUBLISH }}
+        run: |
+          if [ "$READY" = yes ]; then echo "go=yes" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "::notice::Nothing was published: the variable KILD_SDK_PUBLISH is not 'yes'. The steps are in sdk/PUBLISHING.md"
+      - uses: astral-sh/setup-uv@v7
+        if: steps.ready.outputs.go
+      - name: Build the Python package
+        if: steps.ready.outputs.go
+        run: uv build sdk/python --out-dir pypi
+      - name: Check the crate the way crates.io builds it
+        if: steps.ready.outputs.go
+        run: cd sdk/rust && rustup toolchain install && cargo publish --dry-run --locked -p kild-component
+      - name: Python, to test.pypi.org
+        if: steps.ready.outputs.go && inputs.publish == 'test'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: pypi
+          repository-url: https://test.pypi.org/legacy/
+      - name: Python, to pypi.org
+        if: steps.ready.outputs.go && inputs.publish == 'real'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: pypi
+      - name: A token for crates.io
+        if: steps.ready.outputs.go && inputs.publish == 'real'
+        id: crates
+        uses: rust-lang/crates-io-auth-action@v1.0.6
+      - name: Rust, to crates.io
+        if: steps.ready.outputs.go && inputs.publish == 'real'
+        run: cd sdk/rust && cargo publish --locked -p kild-component
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates.outputs.token }}

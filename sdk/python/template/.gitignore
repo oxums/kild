@@ -1,0 +1,5 @@
+.venv/
+build/
+dist/
+*.kpkg
+__pycache__/

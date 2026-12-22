@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 // Drop-in package loading (D99): .kpkg files in the drop-in folder are
@@ -370,6 +371,15 @@ func (h *Host) loadPackage(ctx context.Context, path, sum string, size int64) *P
 			return reject("%v", err)
 		}
 		def.Binary, def.Args = shim, append([]string{"--library", bin}, m.Run.Args...)
+	}
+	if m.Run.Python != "" {
+		py := require.Python(m.Run.Python)
+		found := h.Detect(ctx, []require.Requirement{py}, true)[0]
+		if !found.Met {
+			return reject("%s. %s, then rescan", found.Problem, strings.TrimSuffix(py.Fix(), "."))
+		}
+		// -I: only what the package brings, not the user's PYTHONPATH and site packages.
+		def.Binary, def.Args, def.Requirements = found.Path, append([]string{"-I", bin}, m.Run.Args...), []require.Requirement{py}
 	}
 
 	prev, hadPrev := h.definitionOK(m.ID)

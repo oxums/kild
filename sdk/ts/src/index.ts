@@ -20,7 +20,8 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import type { DescMessage, DescMethod, DescService, MessageInitShape, MessageShape } from "@bufbuild/protobuf";
 import type { GenService, GenServiceMethods } from "@bufbuild/protobuf/codegenv2";
 import { createServer as createH2Server } from "node:http2";
-import type { Http2ServerRequest, Http2ServerResponse } from "node:http2";
+import type { Http2ServerRequest, Http2ServerResponse, ServerHttp2Session } from "node:http2";
+import { timingSafeEqual } from "node:crypto";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -117,7 +118,10 @@ export interface Plugin<C = Record<string, Json>> {
   reconcile?(desired: Json | undefined): string[] | Promise<string[]>;
   /** Polled by the host's health checks once configured; throw when unhealthy. */
   health?(): void | Promise<void>;
+  /** Runs on a stop, after the running calls ended or graceMs is over. It has one second. */
   close?(): void | Promise<void>;
+  /** How long a stop waits for running calls before it cancels them. Default 3000; keep it below the host's component.stop.timeout. */
+  graceMs?: number;
   /** Your kind's services: service(EgressService, { ensure(req) { … } }). */
   services?: ServiceRegistration[];
 }
@@ -192,38 +196,64 @@ function newLogger(level: string): Logger {
   return { debug: write("debug"), info: write("info"), warn: write("warn"), error: write("error") };
 }
 
-// ---- schema checks (the subset the form renders: types, required, enum) ----
+// ---- schema checks: the keywords and messages of sdk/BEHAVIOUR.md, the same as sdk/go/schema's ----
 
-function jsonType(v: unknown): string {
-  if (v === null) return "null";
-  if (Array.isArray(v)) return "array";
-  if (typeof v === "number") return Number.isInteger(v) ? "integer" : "number";
-  return typeof v;
-}
-
-function typeOK(want: Json | undefined, got: string): boolean {
-  if (want === undefined) return true;
-  const list = Array.isArray(want) ? want : [want];
-  return list.some((w) => w === got || (w === "number" && got === "integer"));
-}
+const isObject = (v: unknown): v is Record<string, Json> => typeof v === "object" && v !== null && !Array.isArray(v);
+const jsonType = (v: unknown): string => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
+const display = (v: Json): string => (typeof v === "string" ? `'${v}'` : JSON.stringify(v));
+const canonical = (v: unknown): string => JSON.stringify(v, (_, x) => (isObject(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+const sameJson = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
+const pointer = (path: string, key: string): string => `${path}/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`;
 
 /** Checks config against a schema; errors are addressed by JSON pointer. */
 export function checkSchema(schema: Record<string, Json> | undefined, config: unknown, path = ""): FieldError[] {
-  const s = schema ?? { type: "object" };
+  const root = schema ?? { type: "object" };
+  return check(root, root, config, path);
+}
+
+function check(root: Record<string, Json>, s: Record<string, Json>, v: unknown, path: string): FieldError[] {
   const errs: FieldError[] = [];
-  const err = (p: string, message: string, code: string) => errs.push(create(FieldErrorSchema, { path: p, message, code }));
-  if (!typeOK(s.type, jsonType(config))) {
-    err(path, `must be ${Array.isArray(s.type) ? s.type.join(" or ") : String(s.type)}`, "type");
-    return errs;
+  const err = (code: string, message: string) => errs.push(create(FieldErrorSchema, { path, message, code }));
+  if (typeof s.$ref === "string") {
+    const target = isObject(root.$defs) ? root.$defs[s.$ref.replace("#/$defs/", "")] : undefined;
+    if (isObject(target)) errs.push(...check(root, target, v, path));
   }
-  if (Array.isArray(s.enum) && !s.enum.some((e) => JSON.stringify(e) === JSON.stringify(config))) err(path, `must be one of ${JSON.stringify(s.enum)}`, "enum");
-  if (jsonType(config) === "object" && s.properties && typeof s.properties === "object" && !Array.isArray(s.properties)) {
-    const obj = config as Record<string, unknown>;
-    for (const r of Array.isArray(s.required) ? s.required : []) {
-      if (!(String(r) in obj)) err(`${path}/${String(r)}`, "is required", "required");
+  const got = jsonType(v);
+  if (s.type !== undefined) {
+    const want = (Array.isArray(s.type) ? s.type : [s.type]) as string[];
+    if (!want.some((w) => w === got || (w === "integer" && Number.isInteger(v)))) {
+      err("type", `got ${got}, want ${want.join(" or ")}`);
+      return errs; // nothing below fits a value of another type
     }
-    for (const [k, sub] of Object.entries(s.properties)) {
-      if (k in obj && sub && typeof sub === "object" && !Array.isArray(sub)) errs.push(...checkSchema(sub as Record<string, Json>, obj[k], `${path}/${k}`));
+  }
+  if ("const" in s && !sameJson(s.const, v)) err("const", `value must be ${display(s.const)}`);
+  if (Array.isArray(s.enum) && !s.enum.some((e) => sameJson(e, v))) err("enum", s.enum.length === 1 ? `value must be ${display(s.enum[0])}` : `value must be one of ${s.enum.map(display).join(", ")}`);
+  const limit = (code: string, got: number, bad: (want: number) => boolean) => {
+    const want = s[code];
+    if (typeof want === "number" && bad(want)) err(code, `${code}: got ${got}, want ${want}`);
+  };
+  if (typeof v === "number") {
+    limit("minimum", v, (w) => v < w);
+    limit("maximum", v, (w) => v > w);
+    limit("exclusiveMinimum", v, (w) => v <= w);
+    limit("exclusiveMaximum", v, (w) => v >= w);
+  } else if (typeof v === "string") {
+    const n = [...v].length; // characters, not UTF-16 units
+    limit("minLength", n, (w) => n < w);
+    limit("maxLength", n, (w) => n > w);
+  } else if (Array.isArray(v)) {
+    limit("minItems", v.length, (w) => v.length < w);
+    limit("maxItems", v.length, (w) => v.length > w);
+    if (isObject(s.items)) for (const [i, x] of v.entries()) errs.push(...check(root, s.items, x, `${path}/${i}`));
+  } else if (isObject(v)) {
+    const missing = (Array.isArray(s.required) ? s.required : []).filter((r) => !Object.hasOwn(v, String(r))).map(display);
+    if (missing.length) err("required", `missing ${missing.length === 1 ? "property" : "properties"} ${missing.join(", ")}`);
+    const props = isObject(s.properties) ? s.properties : {};
+    const extra = Object.keys(v).filter((k) => !Object.hasOwn(props, k));
+    if (s.additionalProperties === false && extra.length) err("additionalProperties", `additional properties ${extra.map(display).join(", ")} not allowed`);
+    for (const [k, x] of Object.entries(v)) {
+      const sub = Object.hasOwn(props, k) ? props[k] : s.additionalProperties;
+      if (isObject(sub)) errs.push(...check(root, sub, x, pointer(path, k)));
     }
   }
   return errs;
@@ -238,7 +268,7 @@ function readBody(req: Http2ServerRequest): Promise<Uint8Array> {
     const chunks: Buffer[] = [];
     req.on("data", (c: Buffer) => chunks.push(c));
     req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", reject);
+    req.on("error", reject).on("close", () => reject(new ConnectError("canceled", "the caller went away")));
   });
 }
 
@@ -265,7 +295,7 @@ function envelope(flags: number, data: Uint8Array): Buffer {
 /** Runs a component in process mode. Call it once from your entry point. */
 export function serve<C = Record<string, Json>>(factory: (env: Env) => Plugin<C> | Promise<Plugin<C>>): void {
   main(factory as (env: Env) => Plugin | Promise<Plugin>).catch((e) => {
-    process.stderr.write(JSON.stringify({ level: "ERROR", msg: "start failed", err: String(e instanceof Error ? e.stack ?? e.message : e) }) + "\n");
+    newLogger("error").error("start failed", { err: String(e instanceof Error ? e.message : e) });
     process.exit(1);
   });
 }
@@ -281,6 +311,9 @@ async function main(factory: (env: Env) => Plugin | Promise<Plugin>) {
     process.stderr.write(`kild host speaks protocol "${e.KILD_COMPONENT_PROTOCOL}"; this component speaks ${PROTOCOL_VERSION}. Update one of them.\n`);
     process.exit(1);
   }
+  const token = e.KILD_COMPONENT_TOKEN ?? "";
+  if (!token) throw new Error("KILD_COMPONENT_TOKEN is empty: the host gives every component a token, and this one does not serve without it. Start it through kild, or test it with `kild conformance`");
+  for (const out of [process.stdout, process.stderr]) out.on("error", () => {}); // the host died: what is printed goes nowhere, and close still runs
   const log = newLogger(e.KILD_COMPONENT_LOG_LEVEL ?? "info");
   const env: Env = { instanceId: e.KILD_COMPONENT_INSTANCE ?? "", stateDir: e.KILD_COMPONENT_STATE_DIR ?? "", log };
   const plugin = await factory(env);
@@ -290,15 +323,19 @@ async function main(factory: (env: Env) => Plugin | Promise<Plugin>) {
 
   const enc = new TextEncoder();
   const dec = new TextDecoder();
-  const parse = (b: Uint8Array): Json | undefined => (b.length ? (JSON.parse(dec.decode(b)) as Json) : undefined);
+  const parse = (b: Uint8Array): Json | undefined => {
+    const text = dec.decode(b).trim();
+    return text ? (JSON.parse(text) as Json) : undefined;
+  };
   const validate = async (cfg: Uint8Array, binding: boolean): Promise<Diagnostics> => {
-    let value: Json | undefined;
+    let value: Json;
     try {
-      value = parse(cfg);
+      const sent = parse(cfg);
+      value = sent === undefined ? {} : sent; // null is a value of the wrong type
     } catch (err) {
-      return create(DiagnosticsSchema, { errors: [{ path: "", message: `not JSON: ${String(err)}`, code: "type" }] });
+      return create(DiagnosticsSchema, { errors: [{ path: "", message: `config is not valid JSON: ${err instanceof Error ? err.message : String(err)}`, code: "json" }] });
     }
-    const errors = checkSchema(binding ? info.bindingSchema : info.instanceSchema, value ?? {});
+    const errors = checkSchema(binding ? info.bindingSchema : info.instanceSchema, value);
     if (errors.length === 0 && plugin.validate) errors.push(...(await plugin.validate(value as never, binding)).map((x) => create(FieldErrorSchema, x)));
     return create(DiagnosticsSchema, { errors });
   };
@@ -342,7 +379,7 @@ async function main(factory: (env: Env) => Plugin | Promise<Plugin>) {
     const d = await validate(r.config, false);
     const step = { name: "Config is valid", ok: d.errors.length === 0, message: d.errors.map((x) => `${x.path} ${x.message}`.trim()).join("; "), durationMs: BigInt(Date.now() - t0) };
     if (!step.ok || !plugin.test) return { ok: step.ok, message: step.ok ? "Config is valid" : step.message, steps: [step] };
-    const res = await plugin.test(parse(r.config) as never);
+    const res = await plugin.test((parse(r.config) ?? {}) as never);
     return { ok: res.ok ?? true, message: res.message ?? "", steps: [step, ...(res.steps ?? [])] };
   });
   unary(cs + "ResolveOptions", ResolveOptionsRequestSchema, ResolveOptionsResponseSchema, async (r) => {
@@ -392,9 +429,30 @@ async function main(factory: (env: Env) => Plugin | Promise<Plugin>) {
     }
   }
 
-  const want = `Bearer ${e.KILD_COMPONENT_TOKEN ?? ""}`;
-  const server = createH2Server(async (req, res) => {
-    if (e.KILD_COMPONENT_TOKEN && req.headers.authorization !== want) {
+  const want = Buffer.from(`Bearer ${token}`);
+  const authorized = (h: string | undefined) => {
+    const got = Buffer.from(h ?? "");
+    return got.length === want.length && timingSafeEqual(got, want);
+  };
+  const running = new Map<AbortController, Promise<void>>(); // the calls a stop waits for
+  // An exception that is not a ConnectError is a bug in the component: its log says where.
+  const failed = (path: string, err: unknown) => {
+    if (!(err instanceof ConnectError)) log.error("handler failed", { method: path, err: err instanceof Error ? (err.stack ?? err.message) : String(err) });
+    return toConnectError(err);
+  };
+  const sessions = new Set<ServerHttp2Session>();
+  const server = createH2Server((req, res) => {
+    const ac = new AbortController();
+    req.on("close", () => ac.abort());
+    const sent = new Promise<void>((r) => res.once("close", r)); // or the caller went away: res.end() alone has not written the answer yet
+    running.set(ac, handle(req, res, ac, sent).then(() => sent).finally(() => running.delete(ac)));
+  });
+  server.on("session", (s) => {
+    sessions.add(s);
+    s.once("close", () => sessions.delete(s));
+  });
+  const handle = async (req: Http2ServerRequest, res: Http2ServerResponse, ac: AbortController, sent: Promise<void>) => {
+    if (!authorized(req.headers.authorization)) {
       res.writeHead(401, { "content-type": "text/plain" });
       res.end("missing or wrong component token");
       return;
@@ -404,8 +462,6 @@ async function main(factory: (env: Env) => Plugin | Promise<Plugin>) {
       sendError(res, new ConnectError("unimplemented", `${req.url} is not implemented by ${info.id}`));
       return;
     }
-    const ac = new AbortController();
-    req.on("close", () => ac.abort());
     const ctx: CallContext = { signal: ac.signal, headers: req.headers };
     try {
       const body = await readBody(req);
@@ -421,31 +477,49 @@ async function main(factory: (env: Env) => Plugin | Promise<Plugin>) {
       try {
         for await (const m of (route.run as (b: Uint8Array, c: CallContext) => AsyncIterable<Uint8Array>)(msg, ctx)) {
           if (ac.signal.aborted) break;
-          res.write(envelope(0, m));
+          if (!res.write(envelope(0, m))) await Promise.race([new Promise((r) => res.once("drain", r)), sent]); // a slow reader fills no memory
         }
         res.end(envelope(2, enc.encode("{}")));
       } catch (err) {
-        const ce = toConnectError(err);
+        const ce = failed(req.url, err);
         res.end(envelope(2, enc.encode(JSON.stringify({ error: { code: ce.code, message: ce.message } }))));
       }
     } catch (err) {
-      if (!res.headersSent) sendError(res, err);
+      const ce = failed(req.url, err);
+      if (!res.headersSent) sendError(res, ce);
       else res.end();
     }
-  });
+  };
 
   // Listen: a unix socket where the platform has them for node (not Windows: node uses named pipes there), else loopback TCP.
-  const transport = e.KILD_COMPONENT_TRANSPORT ?? "auto";
-  let handshake: string;
+  const transport = e.KILD_COMPONENT_TRANSPORT || "auto";
+  const listen = (...where: [string] | [number, string]) =>
+    new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(...(where as [number, string]), () => {
+        server.off("error", reject);
+        resolve();
+      });
+    });
+  let handshake = "";
   if (transport !== "tcp" && process.platform !== "win32") {
     const sock = e.KILD_COMPONENT_SOCKET || join(tmpdir(), `kild-c-${process.pid}.sock`);
-    rmSync(sock, { force: true }); // a stale socket from a crashed run
-    await new Promise<void>((resolve, reject) => server.once("error", reject).listen(sock, () => resolve()));
-    handshake = `kild|${PROTOCOL_VERSION}|unix|${sock}`;
-    process.on("exit", () => rmSync(sock, { force: true }));
-  } else {
+    const max = process.platform === "darwin" ? 103 : 107; // libuv cuts a longer path short without an error
+    try {
+      if (Buffer.byteLength(sock) > max) throw new Error(`the path is ${Buffer.byteLength(sock)} bytes long; this system allows ${max}`);
+      rmSync(sock, { force: true }); // a stale socket from a crashed run
+      await listen(sock);
+      handshake = `kild|${PROTOCOL_VERSION}|unix|${sock}`;
+      process.on("exit", () => rmSync(sock, { force: true }));
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      if (transport === "unix") throw new Error(`cannot listen on the unix socket ${sock}: ${why}. Set component.socket.dir to a short folder this user can write to, or component.transport to auto or tcp`);
+      log.warn("no unix socket; using loopback TCP", { socket: sock, err: why });
+    }
+  }
+  if (!handshake) {
     if (transport === "unix") throw new Error("unix sockets are not available to node on this platform: set component.transport to auto or tcp");
-    await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", () => resolve()));
+    await listen(0, "127.0.0.1");
     const addr = server.address();
     handshake = `kild|${PROTOCOL_VERSION}|tcp|127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
   }
@@ -456,12 +530,18 @@ async function main(factory: (env: Env) => Plugin | Promise<Plugin>) {
   const stop = async () => {
     if (stopping) return;
     stopping = true;
-    server.close();
+    const within = (ms: number, p: unknown) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
+    const closed = new Promise<void>((r) => server.close(() => r()));
+    await within(plugin.graceMs ?? 3000, Promise.allSettled(running.values()));
+    for (const ac of running.keys()) ac.abort();
+    for (const s of sessions) s.close();
+    await within(250, closed); // the last answers leave
     try {
-      await plugin.close?.();
-    } finally {
-      process.exit(0);
+      await within(1000, plugin.close?.());
+    } catch (err) {
+      log.error("close failed", { err: String(err) });
     }
+    process.exit(0);
   };
   process.stdin.on("end", stop).on("close", stop).resume();
   process.on("SIGINT", stop).on("SIGTERM", stop);

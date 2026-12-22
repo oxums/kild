@@ -67,7 +67,7 @@ Read from the code on 2026-12-21 (`58efd5d1`). Done means usable end to end; par
 | Ecosystem | Package signing and trust tiers | **Dropped: done** (D99) | `core/component/packages.go`, `minisign.go`, `tier.go`, `negotiate.go`; unsigned packages refused unless `component.packages.allow_unsigned`; `kild components pack` | Nothing in the code. The release key does not exist (Q9) |
 | Ecosystem | Component index | Missing | Upload and rescan of `.kpkg` files (`core/api/ops_packages.go`) | Browse, install, update, revoke |
 | Ecosystem | TypeScript component SDK | **Dropped: done** in P3 | `sdk/ts` | Nothing |
-| Ecosystem | Rust and Python component SDKs | Missing | The native ABI header (`sdk/native/kild_component.h`). `sdk/clients` holds sandbox API clients, not component SDKs | Both |
+| Ecosystem | Rust and Python component SDKs | Built 2026-12-22 (was: missing) | The native ABI header (`sdk/native/kild_component.h`). `sdk/clients` holds sandbox API clients, not component SDKs | Both |
 | Ecosystem | WASM components | Missing | Design only ([04-component-system.md](04-component-system.md)) | The run mode; part of `wasm5` |
 | AI | Automations | Missing | Headless coding tasks that open pull requests (`core/coding/coding.go`), the event catalog with patterns (`core/webhooks/catalog.go`, `core/notify`), schedules, spend limits (D193) | Triggers, the automation itself. Also open from P3: `kild agent task run`, an egress allow-list for coding sandboxes |
 | IaC | The TypeScript SDK | Missing | The file format, plan, apply and pull (`core/iac/`, `cmd/kild/iac.go`), a JSON Schema at `/v1/schemas/project-file.json` | Everything. `spec.config` is an open map in that schema, so there is nothing to autocomplete from yet |
@@ -929,6 +929,8 @@ export default defineProject({ project: "shop", environments: ["production", "st
 **Exit checks.** Both conformance suites pass in the kind job; the main binary's size did not change.
 
 #### `sdks`: components in Rust and Python (D366)
+
+**Built 2026-12-22.** Where the code differs from this brief: Rust's contracts are committed as one descriptor file that the crate turns into code while it builds (as source they are 13 MB), Python's as source; Python serves with hypercorn, since uvicorn has no HTTP/2; the health service of the Rust SDK is its own, because the library's pulls in C code; the manifest got `run.python`, and the host looks for the interpreter itself; the template of each language is its hello component; `kild conformance` takes a command with arguments, so a script can be tested without packing. The list of behaviours is `sdk/BEHAVIOUR.md`, the test `test/sdkcheck`. `kild components new` knows Rust and Python; Go and TypeScript start from an example.
 
 **Scope.** `sdk/rust` and `sdk/python`: write a process component with a typed handler per contract, the handshake, health, logs, configuration schema and packing. The same surface as `sdk/ts`. Docs and a "hello" component for each.
 

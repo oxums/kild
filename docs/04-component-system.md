@@ -171,7 +171,8 @@ A component may declare containers it needs, for example `cloudflared` or a data
 ```
 hello-1.0.0.kpkg            tar, optionally gzipped
 ├── manifest.yaml           format: 1, id, kind, version, publisher, stability,
-│                           contracts: {egress: ">=1.0 <2"}, run: {mode, binaries: {linux/amd64: bin/hello}}
+│                           contracts: {egress: ">=1.0 <2"}, run: {mode, binaries: {linux/amd64: bin/hello}}; run.python: "3.11" for a
+│                           Python zip application: Kild starts it with an interpreter it finds
 ├── SHA256SUMS              every other file, `sha256  path`
 ├── SHA256SUMS.minisig      optional: minisign (Ed25519, prehashed) signature of SHA256SUMS
 └── bin/hello …             one build per os/arch
@@ -198,7 +199,7 @@ Helper binaries a component needs (crun, BuildKit, a proxy, a guest kernel) are 
 
 ## SDKs and conformance
 
-- **SDKs** handle the handshake, health, typed config decoding, structured logs and the schema linter. Go first (P0), TypeScript (P3, `sdk/ts`: process mode on Node, Connect unary and server streaming; see its README), Rust and Python later.
+- **SDKs** handle the handshake, health, typed config decoding, structured logs and the schema linter. Go first (P0), TypeScript (P3, `sdk/ts`: process mode on Node, Connect unary and server streaming; see its README), Rust (`sdk/rust`) and Python (`sdk/python`) with P4 (D366). What each must do is one list, `sdk/BEHAVIOUR.md`, and one black-box test drives all four through it (`just test-sdks`). `kild components new <name> --lang rust|python` writes a project that passes its suite and packs.
 - **`kild conformance --kind <kind> <component>`** runs golden scenarios against a component. Every first-party component must pass in CI, and third parties get the same tool. For backends the suite includes "survive a restart with workloads running".
 - **Fake components** (`c/fake`, `net/fake`, `b/fake` and so on) implement each contract in memory. They power dev mode, UI work on Windows and the core's own tests.
 - **Support tiers** are published per component and per combination: tested in CI, expected to work, or experimental.

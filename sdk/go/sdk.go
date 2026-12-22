@@ -19,6 +19,7 @@ import (
 	"sort"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -81,8 +82,12 @@ type Plugin struct {
 	Reconcile func(ctx context.Context, desired json.RawMessage) ([]string, error)
 	// Health is polled by the host's health checks once configured. nil = always healthy.
 	Health func(ctx context.Context) error
-	// Close runs on graceful shutdown.
+	// Close runs on graceful shutdown, after the running calls ended or Grace is over. In process mode it has one
+	// second more than Grace: then the process exits, even when the host's component.stop.timeout is longer.
 	Close func()
+	// Grace is how long a stop waits for running calls before it drops them (process mode). 0: DefaultGrace.
+	// Keep it below the host's component.stop.timeout (5s by default). Raise it, not only that setting, when calls need longer to end.
+	Grace time.Duration
 }
 
 // Env is what a Factory gets from its runtime.

@@ -1,0 +1,8 @@
+.venv/
+dist/
+build/
+*.kpkg
+__pycache__/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/

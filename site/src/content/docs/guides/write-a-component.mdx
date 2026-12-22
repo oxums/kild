@@ -1,0 +1,331 @@
+---
+title: Write a component
+description: Build your own Kild component in Rust, Python, TypeScript or Go. Start from a project that works, run it under the conformance suite, pack it and install it on a server.
+sidebar:
+  order: 40
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Everything Kild runs on top of (container runtimes, DNS providers, storage, ways out to the internet) is a **component**: a program that Kild starts and talks to over a socket. You can write your own in Rust, Python, TypeScript or Go. The SDK of each language does the parts that are the same for all of them: starting, the token, checking the settings, health, logs and stopping. You write what the component is and the calls of its kind.
+
+<Aside type="caution">
+The contracts are not frozen yet: a component you write today may need a small change after a Kild update. The Rust and Python packages are not on crates.io and PyPI yet, so the projects below fetch them from Kild's repository.
+</Aside>
+
+## Start
+
+You need the `kild` program, and [Rust](https://rustup.rs) or [uv](https://docs.astral.sh/uv/) for Python.
+
+<Tabs syncKey="component-language">
+<TabItem label="Rust">
+
+```sh
+kild components new my-proxy --lang rust
+cd my-proxy
+cargo build
+kild conformance target/debug/my-proxy
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```sh
+kild components new my-proxy --lang python
+cd my-proxy
+uv sync
+kild conformance uv run main.py
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+There is no project to generate: copy [`hello.ts`](https://github.com/lu2000luk/kild/blob/master/sdk/ts/example/hello.ts). It needs Node.js 22.18 or newer.
+
+```sh
+git clone --depth 1 https://github.com/lu2000luk/kild && cd kild/sdk/ts
+bun install # or npm install
+kild conformance node example/hello.ts
+```
+
+</TabItem>
+<TabItem label="Go">
+
+There is no project to generate: a component is one `main.go` like the one below.
+
+```sh
+go mod init my-proxy
+go get github.com/lu2000luk/kild/sdk/go
+go build -o my-proxy .
+kild conformance ./my-proxy
+```
+
+</TabItem>
+</Tabs>
+
+`kild conformance` starts the component the way a server does and runs every check of its kind against it. It needs no server. When a command has flags of its own, put `--` before it: `kild conformance --kind egress -- python3 -m my_module`.
+
+## The same component in four languages
+
+A small egress component: it has one setting, and gives every project a path out of the platform. It is shortened to one call. A real one also answers what it can do, its status and the end of a project, which the conformance suite asks for and the generated projects have.
+
+<Tabs syncKey="component-language">
+<TabItem label="Rust">
+
+```rust
+use std::sync::{Arc, Mutex};
+
+use kild_component::egress::v1::*;
+use kild_component::network::v1::EgressPath;
+use kild_component::{Component, ConnectError, Env, Info, RequestContext, Response, Result, Router, ServiceRequest, ServiceResult};
+use serde_json::json;
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct Config {
+    address: String,
+}
+
+struct Hello {
+    env: Env,
+    config: Mutex<Config>,
+}
+
+impl Component for Hello {
+    type Config = Config;
+
+    fn info(&self) -> Info {
+        Info {
+            id: "e/hello",
+            kind: "egress",
+            version: "0.1.0",
+            display_name: "Hello",
+            contracts: &[("egress", &["1.0"])],
+            live_reload: true,
+            instance_schema: json!({"type": "object", "properties": {
+                "address": {"type": "string", "title": "Public address", "default": ""}}}),
+            ..Info::default()
+        }
+    }
+
+    async fn configure(&self, config: Config) -> Result<()> {
+        self.env.log.info("configured", json!({"address": config.address}));
+        *self.config.lock().unwrap() = config;
+        Ok(())
+    }
+
+    fn services(self: Arc<Self>, router: Router) -> Router {
+        router.add_service(self)
+    }
+}
+
+// Methods you leave out answer "unimplemented".
+impl EgressService for Hello {
+    async fn ensure(&self, _: RequestContext, request: ServiceRequest<'_, EnsureRequest>) -> ServiceResult<EnsureResponse> {
+        if request.project_id.is_empty() {
+            return Err(ConnectError::invalid_argument("project_id is required"));
+        }
+        let path = EgressPath { id: format!("hello-{}", request.project_id), redirect_tcp_port: 3128, ..Default::default() };
+        let public_address = self.config.lock().unwrap().address.clone();
+        Response::ok(EnsureResponse { path: path.into(), public_address, ..Default::default() })
+    }
+}
+
+fn main() {
+    kild_component::main(|env| Ok(Hello { env, config: Mutex::default() }))
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python
+from kild_component import Code, Component, ConnectError, Info, serve
+from kild_component.gen.kild.egress.v1.egress_connect import EgressServiceSync
+from kild_component.gen.kild.egress.v1.egress_pb import EnsureResponse
+from kild_component.gen.kild.network.v1.network_pb import EgressPath
+
+
+class Hello(Component):
+    info = Info(
+        id="e/hello",
+        kind="egress",
+        version="0.1.0",
+        display_name="Hello",
+        contracts={"egress": ["1.0"]},
+        live_reload=True,
+        instance_schema={"type": "object", "properties": {
+            "address": {"type": "string", "title": "Public address", "default": ""}}},
+    )
+    address = ""
+
+    def configure(self, config):
+        self.address = config.get("address", "")
+        self.env.log.info("configured", extra={"address": self.address})
+
+    def services(self):
+        return [Paths(self)]
+
+
+# Methods you leave out answer "unimplemented".
+class Paths(EgressServiceSync):
+    def __init__(self, component):
+        self.component = component
+
+    def ensure(self, request, ctx, /):
+        if not request.project_id:
+            raise ConnectError(Code.INVALID_ARGUMENT, "project_id is required")
+        path = EgressPath(id=f"hello-{request.project_id}", redirect_tcp_port=3128)
+        return EnsureResponse(path=path, public_address=self.component.address)
+
+
+serve(Hello)
+```
+
+</TabItem>
+<TabItem label="TypeScript">
+
+```ts
+import { ConnectError, serve, service } from "@kild/component-sdk";
+import { EgressService } from "@kild/component-sdk/gen/kild/egress/v1/egress_pb.js";
+
+serve<{ address?: string }>((env) => {
+  let address = "";
+  return {
+    info: {
+      id: "e/hello",
+      kind: "egress",
+      version: "0.1.0",
+      displayName: "Hello",
+      contracts: { egress: ["1.0"] },
+      liveReload: true,
+      instanceSchema: { type: "object", properties: {
+        address: { type: "string", title: "Public address", default: "" } } },
+    },
+    configure(config) {
+      address = config.address ?? "";
+      env.log.info("configured", { address });
+    },
+    services: [
+      // Methods you leave out answer "unimplemented".
+      service(EgressService, {
+        ensure({ projectId }) {
+          if (!projectId) throw new ConnectError("invalid_argument", "project_id is required");
+          return { path: { id: `hello-${projectId}`, redirectTcpPort: 3128 }, publicAddress: address };
+        },
+      }),
+    ],
+  };
+});
+```
+
+</TabItem>
+<TabItem label="Go">
+
+```go
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"connectrpc.com/connect"
+
+	egressv1 "github.com/lu2000luk/kild/gen/kild/egress/v1"
+	"github.com/lu2000luk/kild/gen/kild/egress/v1/egressv1connect"
+	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	sdk "github.com/lu2000luk/kild/sdk/go"
+)
+
+type config struct {
+	Address string `json:"address"`
+}
+
+// Methods you leave out answer "unimplemented".
+type hello struct {
+	egressv1connect.UnimplementedEgressServiceHandler
+	cfg sdk.Config[config]
+}
+
+func (h *hello) Ensure(_ context.Context, r *connect.Request[egressv1.EnsureRequest]) (*connect.Response[egressv1.EnsureResponse], error) {
+	if r.Msg.ProjectId == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("project_id is required"))
+	}
+	path := &networkv1.EgressPath{Id: "hello-" + r.Msg.ProjectId, RedirectTcpPort: 3128}
+	return connect.NewResponse(&egressv1.EnsureResponse{Path: path, PublicAddress: h.cfg.Get().Address}), nil
+}
+
+func main() {
+	sdk.Main(func(env *sdk.Env) (*sdk.Plugin, error) {
+		h := &hello{}
+		return &sdk.Plugin{
+			Info: sdk.Info{
+				ID: "e/hello", Kind: "egress", Version: "0.1.0", DisplayName: "Hello", ConfigVersion: 1, LiveReload: true,
+				Contracts: map[string][]string{"egress": {"1.0"}},
+				InstanceSchema: []byte(`{"type": "object", "properties": {
+					"address": {"type": "string", "title": "Public address", "default": ""}}}`),
+			},
+			Configure: func(_ context.Context, raw json.RawMessage) error {
+				c, err := h.cfg.Set(raw)
+				if err == nil {
+					env.Logger.Info("configured", "address", c.Address)
+				}
+				return err
+			},
+			Mount: func(mux *http.ServeMux, opts ...connect.HandlerOption) {
+				mux.Handle(egressv1connect.NewEgressServiceHandler(h, opts...))
+			},
+		}, nil
+	})
+}
+```
+
+</TabItem>
+</Tabs>
+
+The settings form in the dashboard is made from the schema. Give every setting a default, so the form can be saved as it is. More about each part: [Rust](https://github.com/lu2000luk/kild/tree/master/sdk/rust), [Python](https://github.com/lu2000luk/kild/tree/master/sdk/python), [TypeScript](https://github.com/lu2000luk/kild/tree/master/sdk/ts), [Go](https://github.com/lu2000luk/kild/tree/master/sdk/go). The calls of each kind are in [`proto/kild`](https://github.com/lu2000luk/kild/tree/master/proto/kild).
+
+## Errors people can use
+
+Kild shows your error texts as they are, so say what happened, why, and what to do about it. An error with a code (`not_found`, `invalid_argument`) reaches Kild with that code. A crash in one call is an error of that call, and the component keeps running.
+
+What you print on standard output and standard error lands in the component's log. Print whole lines: half a line right before the start would hide the line that tells Kild where the component listens.
+
+## Pack and install it
+
+<Steps>
+
+1. Write the package. In a generated project:
+
+   ```sh
+   sh pack.sh
+   ```
+
+   A Rust package holds static programs for Linux on amd64 and arm64, built on any system without a C compiler (run `rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl` once). A Python package holds one file for every system, and the server needs Python 3.11 or newer. Libraries with compiled parts do not fit in it; the script names them.
+
+   For TypeScript and Go, put a `manifest.yaml` and your programs in a folder and run `kild components pack <folder>`.
+
+2. Sign it, or allow packages without a signature on the server: **Settings → component.packages.allow_unsigned**. `kild components pack --help` shows how to sign.
+
+3. Install it:
+
+   ```sh
+   kild components packages add my-proxy-0.1.0.kpkg
+   ```
+
+   Then add an instance under **Settings → Components**.
+
+</Steps>
+
+## When it does not start
+
+| Message | What to do |
+|---|---|
+| `no handshake within 10s`, and the first line it printed | Something prints before the SDK starts, without an end of line. End the line, or print to standard error |
+| `exited before the handshake` | The message ends with the last lines the component wrote on standard error |
+| `KILD_COMPONENT_TOKEN is empty`, or "It is started by kild, not by hand" | You started the program yourself. Use `kild conformance` |
+| `needs egress contract …` | The component and this Kild speak different versions. Update the one that is older |
+| `Python 3.11 is not installed` | The message ends with the command for your system. Then run `kild components packages rescan` |
+| The Python component takes more than ten seconds to start | It imports a lot. Import big libraries where you use them, or raise **Settings → component.handshake.timeout** |

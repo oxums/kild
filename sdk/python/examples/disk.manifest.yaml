@@ -1,0 +1,17 @@
+format: 1
+id: s/disk-python
+kind: storage
+version: 0.1.0
+description: Buckets in a folder of this server. An example of a storage component in Python.
+stability: experimental
+contracts:
+  component: "1"
+  storage: ">=1.0 <2"
+run:
+  mode: process
+  python: "3.11"
+  binaries:
+    linux/amd64: bin/disk.pyz
+    linux/arm64: bin/disk.pyz
+    darwin/arm64: bin/disk.pyz
+    windows/amd64: bin/disk.pyz

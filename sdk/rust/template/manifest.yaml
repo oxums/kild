@@ -1,0 +1,15 @@
+# What Kild reads before it starts the component: https://github.com/lu2000luk/kild/blob/master/docs/04-component-system.md
+format: 1
+id: e/hello-egress
+kind: egress
+version: 0.1.0 # pack.sh writes the version of Cargo.toml here
+description: Example egress component written in Rust.
+stability: experimental
+contracts:
+  component: "1"
+  egress: ">=1.0 <2"
+run:
+  mode: process
+  binaries: # pack.sh builds both
+    linux/amd64: bin/hello-egress-linux-amd64
+    linux/arm64: bin/hello-egress-linux-arm64

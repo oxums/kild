@@ -19,7 +19,7 @@ bin_dir := env("KILD_BIN_DIR", "bin")
 web_dir := "web"
 
 # Generated files and directories (checked by check-drift; add new generator outputs here)
-gen_paths := "gen " + web_dir / "src/gen " + web_dir / "src/settings/defs.gen.ts" + " sdk/ts/src/gen"
+gen_paths := "gen " + web_dir / "src/gen " + web_dir / "src/settings/defs.gen.ts" + " sdk/ts/src/gen sdk/rust/kild.binpb sdk/python/src/kild_component/gen"
 
 # Branch that contract changes are compared against (env KILD_BASE_REF)
 base_ref := env("KILD_BASE_REF", "origin/master")
@@ -71,10 +71,11 @@ web: _web-deps (_web "run" "dev")
 [group('codegen')]
 gen: gen-proto gen-web
 
-# Generate Go and TS from proto/ with buf (buf.gen.yaml; the TS plugin lives in web/node_modules)
+# Generate Go and TS from proto/ with buf (buf.gen.yaml; the TS plugin lives in web/node_modules), then the Rust and Python SDKs' contracts (sdk/gen)
 [group('codegen')]
 gen-proto: _web-deps
     buf generate
+    go run ./sdk/gen
 
 # HOOK for TS generators (settings defs, and the API client agent C adds): chain them into
 # the `gen` script of web/package.json. This recipe runs that script, so nothing here changes.
@@ -188,6 +189,22 @@ test-presets preset="":
 test-kild-tcp:
     cd tools/kild-tcp && cargo test --locked
 
+# Without an argument, a language whose tools are missing is skipped; a named one must be there.
+# Drive a component of every SDK through sdk/BEHAVIOUR.md: `just test-sdks` or `just test-sdks rust,python` (needs cargo, uv; bun install in sdk/ts)
+[group('test')]
+test-sdks langs="":
+    sh scripts/test-sdks.sh {{ langs }}
+
+# Pack the Rust and Python hello components into a folder, then install every package on a real host (needs cargo with both musl targets, uv)
+[group('test')]
+sdk-packages dir="dist":
+    mkdir -p "{{ dir }}"
+    go build -o "{{ dir }}/kild-pack" ./cmd/kild
+    KILD="$(cd "{{ dir }}" && pwd)/kild-pack" sh -c 'sh sdk/rust/template/pack.sh && KILD_COMPONENT_SOURCE="$PWD/sdk/python" sh sdk/python/template/pack.sh && KILD_COMPONENT_SOURCE="$PWD/sdk/python" sh sdk/python/examples/pack.sh'
+    cp sdk/rust/template/*.kpkg sdk/python/examples/*.kpkg "{{ dir }}/"
+    for f in sdk/python/template/*.kpkg; do cp "$f" "{{ dir }}/python-$(basename "$f")"; done
+    KILD_SDK_PACKAGES="$(cd "{{ dir }}" && pwd)" go test ./test/sdkcheck/ -run '^TestSdkPackages$' -count=1 -v
+
 # Run web unit tests (web/ `test` script)
 [group('test')]
 test-web: _web-deps (_web "run" "--if-present" "test")
@@ -223,6 +240,13 @@ lint-kild-tcp *flags:
     cd tools/kild-tcp && cargo fmt --check
     cd tools/kild-tcp && cargo clippy --all-targets --locked {{ flags }} -- -D warnings
     cd tools/kild-tcp && tree=$(cargo tree --locked -e normal) && if echo "$tree" | grep -i fltk; then echo "the command kild-tcp must not link FLTK: keep it behind the feature window (docs/31)" >&2; exit 1; fi
+
+# Lint the Rust and Python component SDKs: format, clippy, ruff, types
+[group('lint')]
+lint-sdks:
+    cd sdk/rust && cargo fmt --all --check
+    cd sdk/rust && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+    cd sdk/python && uv sync --locked && uv run ruff check && uv run ruff format --check && uv run mypy
 
 # buf lint and buf format check
 [group('lint')]

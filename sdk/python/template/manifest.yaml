@@ -1,0 +1,18 @@
+# What Kild reads before it starts the component: https://github.com/lu2000luk/kild/blob/master/docs/04-component-system.md
+format: 1
+id: e/hello-egress
+kind: egress
+version: 0.1.0
+description: Example egress component written in Python.
+stability: experimental
+contracts:
+  component: "1"
+  egress: ">=1.0 <2"
+run:
+  mode: process
+  python: "3.11" # the lowest Python it runs on; Kild finds one on the server and starts the file with it
+  binaries: # one file for all of them, because nothing in it is compiled
+    linux/amd64: bin/hello-egress.pyz
+    linux/arm64: bin/hello-egress.pyz
+    darwin/arm64: bin/hello-egress.pyz
+    windows/amd64: bin/hello-egress.pyz

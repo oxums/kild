@@ -20,6 +20,7 @@ import (
 	"connectrpc.com/connect"
 
 	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 // Definition says how to run a component.
@@ -29,6 +30,8 @@ type Definition struct {
 	Binary  string      `json:"binary,omitempty"` // process mode
 	Args    []string    `json:"args,omitempty"`
 	Factory sdk.Factory `json:"-"` // in-process mode
+	// Requirements are what its package needs on the host before it can say so itself (a Python); GetInfo's come after them.
+	Requirements []require.Requirement `json:"-"`
 	// Package is the drop-in package it was loaded from (D99); nil for built-ins.
 	Package *PackageRef `json:"package,omitempty"`
 }
@@ -133,11 +136,18 @@ func startProcess(ctx context.Context, s startSpec) (*proc, error) {
 	go func() { <-p.done; releaseTree() }()
 
 	hs := make(chan string, 1)
+	var first atomic.Pointer[string] // the first line on stdout that is not the start line, for the error
+	var last []string                // the last lines on stderr before the start line; read once done is closed
 	var readers sync.WaitGroup
 	readers.Add(2)
 	go func() {
 		defer readers.Done()
-		scanLines(stderr, s.maxLine, func(line string) { s.sink(parseLog(line, "stderr")) })
+		scanLines(stderr, s.maxLine, func(line string) {
+			if last = append(last, cutText(line, 500)); len(last) > 8 { // enough for the end of a stack trace
+				last = last[1:]
+			}
+			s.sink(parseLog(line, "stderr"))
+		})
 	}()
 	go func() {
 		defer readers.Done()
@@ -147,6 +157,9 @@ func startProcess(ctx context.Context, s startSpec) (*proc, error) {
 				got = true
 				hs <- line
 				return
+			}
+			if !got {
+				first.CompareAndSwap(nil, &line)
 			}
 			s.sink(LogLine{Time: time.Now(), Level: "info", Msg: line, Stream: "stdout"})
 		})
@@ -168,9 +181,13 @@ func startProcess(ctx context.Context, s startSpec) (*proc, error) {
 	select {
 	case line = <-hs:
 	case <-p.done:
-		return nil, fmt.Errorf("exited before the handshake: %s", p.exitReason())
+		why := missingStartLine(first.Load())
+		if len(last) > 0 { // its own words say more
+			why = "It ended with:\n" + strings.Join(last, "\n")
+		}
+		return nil, fmt.Errorf("exited before the handshake: %s. %s", p.exitReason(), why)
 	case <-timer.C:
-		return fail(fmt.Errorf("no handshake within %s", s.handshake))
+		return fail(fmt.Errorf("no handshake within %s (component.handshake.timeout). %s", s.handshake, missingStartLine(first.Load())))
 	case <-ctx.Done():
 		return fail(ctx.Err())
 	}
@@ -190,6 +207,25 @@ func startProcess(ctx context.Context, s startSpec) (*proc, error) {
 		p.cleanup = func() { _ = os.Remove(h.Address) }
 	}
 	return p, nil
+}
+
+// missingStartLine says what came on stdout instead of the start line, and the exact line that is missing (sdk/BEHAVIOUR.md).
+func missingStartLine(first *string) string {
+	want := fmt.Sprintf("Once it listens it must print the line `kild|%d|unix|<the path in $%s>` or `kild|%d|tcp|127.0.0.1:<port>`; the SDKs do", sdk.ProtocolVersion, sdk.EnvSocket, sdk.ProtocolVersion)
+	switch {
+	case first == nil:
+		return "It printed nothing on standard output. " + want
+	case strings.Contains(*first, "kild|"):
+		return fmt.Sprintf("Its start line came on the same line as other output: %q. End that output with a newline, or print it on standard error", cutText(*first, 200))
+	}
+	return fmt.Sprintf("The first line it printed on standard output was %q. %s", cutText(*first, 200), want)
+}
+
+func cutText(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return strings.ToValidUTF8(s[:n], "") + "…"
 }
 
 // ---- in-process mode ----
@@ -324,16 +360,21 @@ func (b *countedBody) Close() error {
 
 // ---- logs ----
 
+// scanLines calls f for every line of r that is not empty. A line over max is cut; the ones after it still come.
 func scanLines(r io.Reader, max int, f func(string)) {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 4096), max)
-	for sc.Scan() {
-		if line := strings.TrimRight(sc.Text(), "\r"); line != "" {
+	br := bufio.NewReaderSize(r, max)
+	for {
+		b, more, err := br.ReadLine()
+		if line := strings.TrimRight(string(b), "\r"); line != "" {
 			f(line)
 		}
+		for more && err == nil {
+			_, more, err = br.ReadLine()
+		}
+		if err != nil {
+			return
+		}
 	}
-	// A line over max stops the scanner; drain the rest so the child never blocks on a full pipe.
-	_, _ = io.Copy(io.Discard, r)
 }
 
 // parseLog reads one slog JSON line; anything else is kept as plain text.

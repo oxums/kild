@@ -114,6 +114,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild completion zsh`](/reference/cli/kild-completion-zsh/) | Generate the autocompletion script for zsh |
 | [`kild components`](/reference/cli/kild-components/) | Component instances: add the ones this build ships that are missing |
 | [`kild components add-missing`](/reference/cli/kild-components-add-missing/) | Create every component that works with its default settings and doesn't exist yet (safe to rerun) |
+| [`kild components new`](/reference/cli/kild-components-new/) | Start a component of your own in Rust or Python |
 | [`kild components pack`](/reference/cli/kild-components-pack/) | Pack a folder (manifest.yaml and the binaries it names) into a .kpkg |
 | [`kild components packages`](/reference/cli/kild-components-packages/) | Drop-in component packages: list, rescan, add, remove |
 | [`kild components packages add`](/reference/cli/kild-components-packages-add/) | Upload a package into the drop-in folder and load it |

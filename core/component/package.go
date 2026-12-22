@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -55,6 +56,9 @@ type PackageManifest struct {
 		Mode     Mode              `yaml:"mode" json:"mode"`         // process | native
 		Binaries map[string]string `yaml:"binaries" json:"binaries"` // "linux/amd64" → path in the package
 		Args     []string          `yaml:"args,omitempty" json:"args,omitempty"`
+		// Python is the lowest Python that runs it ("3.11"), for a component that ships as a zip application
+		// (D366): Kild finds an interpreter on the host and starts the file with it.
+		Python string `yaml:"python,omitempty" json:"python,omitempty"`
 	} `yaml:"run" json:"run"`
 }
 
@@ -74,6 +78,10 @@ func (m *PackageManifest) validate() error {
 		return fmt.Errorf("run.mode %q must be process or native", m.Run.Mode)
 	case len(m.Run.Binaries) == 0:
 		return errors.New("run.binaries lists no os/arch → file")
+	case m.Run.Python != "" && m.Run.Mode != ModeProcess:
+		return errors.New("run.python needs run.mode process")
+	case m.Run.Python != "" && !pythonVersion.MatchString(m.Run.Python):
+		return fmt.Errorf("run.python is %q: write the lowest Python version it runs on, in quotes, like \"3.11\"", m.Run.Python)
 	}
 	if _, ok := Supported[m.Kind]; !ok || m.Kind == "component" {
 		return fmt.Errorf("kind %q is not one this Kild runs (%s)", m.Kind, strings.Join(knownKinds(), ", "))
@@ -109,12 +117,14 @@ func (m *PackageManifest) validate() error {
 	// Windows runs a program only by its extension, so a missing one would fail at every start instead of here.
 	for plat, p := range m.Run.Binaries {
 		want := map[Mode]string{ModeProcess: ".exe", ModeNative: ".dll"}[m.Run.Mode]
-		if strings.HasPrefix(plat, "windows/") && !strings.EqualFold(path.Ext(p), want) {
+		if m.Run.Python == "" && strings.HasPrefix(plat, "windows/") && !strings.EqualFold(path.Ext(p), want) {
 			return fmt.Errorf("run.binaries[%s] is %q: Windows builds must end in %s. Rename the file (and its entry) and pack again", plat, p, want)
 		}
 	}
 	return nil
 }
+
+var pythonVersion = regexp.MustCompile(`^3\.\d+$`)
 
 func knownKinds() []string {
 	out := make([]string, 0, len(Supported))

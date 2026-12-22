@@ -1,0 +1,18 @@
+[project]
+name = "kild-component-hello-egress" # with a prefix, so it never has the name of a library
+version = "0.1.0"
+description = "Hello egress, a Kild component."
+requires-python = ">=3.11" # the same as run.python in manifest.yaml
+dependencies = [
+    "kild-component",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+only-include = ["main.py"] # add your other files here

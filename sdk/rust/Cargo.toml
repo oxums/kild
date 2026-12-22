@@ -1,0 +1,64 @@
+[workspace]
+members = ["template"]
+
+[package]
+name = "kild-component"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+description = "Write Kild components in Rust: the handshake, Connect serving, the component contract and health."
+repository = "https://github.com/lu2000luk/kild"
+readme = "README.md"
+include = ["/build.rs", "/examples", "/kild.binpb", "/README.md", "/src"]
+
+# One per kind: the contracts the crate has code for. build.rs adds what a contract imports.
+[features]
+ai = []
+buildcache = []
+builder = []
+chat = []
+container = []
+dns = []
+egress = []
+files = []
+function = []
+ingress = []
+kv = []
+network = []
+queue = []
+source = []
+storage = []
+telemetry = []
+volume = []
+
+# No gzip and no zstd: they are C code, and without them a static musl build needs no C compiler on any system.
+# The connect and buffa crates are pinned, because the code they generate and the code they run must fit.
+[dependencies]
+buffa = { version = "=0.9.2", default-features = false, features = ["fast-utf8", "std"] }
+buffa-types = { version = "=0.9.2", default-features = false, features = ["std"] }
+connectrpc = { version = "=0.10.0", default-features = false, features = ["server"] }
+serde = "1"
+serde_json = "1"
+tokio = { version = "1.47", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tower-service = "0.3"
+
+[build-dependencies]
+buffa-codegen = "=0.9.2"
+connectrpc-build = "=0.10.0"
+prettyplease = "0.2"
+syn = { version = "2", features = ["full", "visit-mut"] }
+
+[dev-dependencies]
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+
+[[example]]
+name = "check"
+required-features = ["buildcache", "egress", "function"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints.rust]
+unsafe_code = "forbid"

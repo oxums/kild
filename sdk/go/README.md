@@ -61,7 +61,7 @@ go build -o c-mine . && kild conformance ./c-mine
 
 | Mode | How |
 |---|---|
-| Process | `sdk.Main(New)`. The host spawns the binary with `KILD_COMPONENT_*` env vars; the component listens on a unix socket (loopback TCP as fallback), prints `kild|1|unix|<path>` on stdout, and requires `Authorization: Bearer $KILD_COMPONENT_TOKEN` on every call. Closing stdin asks for a graceful stop. |
+| Process | `sdk.Main(New)`. The host spawns the binary with `KILD_COMPONENT_*` env vars; the component listens on a unix socket (loopback TCP as fallback), prints `kild|1|unix|<path>` on stdout, and requires `Authorization: Bearer $KILD_COMPONENT_TOKEN` on every call. Closing stdin or SIGTERM asks for a graceful stop: running calls get `Plugin.Grace` (3 seconds), then `Close` runs. `sdk/BEHAVIOUR.md` is the exact list, for every SDK. |
 | In-process | `sdk.Register("c/mine", New)` in an `init`. Used by Kild's own fakes in dev mode. Same contract, same code path in the host. |
 
 Logs go through `env.Logger` (slog, JSON on stderr); the host shows them on the

@@ -1866,6 +1866,16 @@
       "status": "active",
       "issue": "P4 presets",
       "go": "TestFunctionsLanguages"
+    },
+    {
+      "id": "components.sdks",
+      "title": "Components in Rust and Python: the packages of both hello components and of a storage component in Python install, and each serves",
+      "row": "Extensible components: drop-in packages, native libraries, support tiers",
+      "phase": "P4",
+      "area": "components",
+      "status": "active",
+      "issue": "P4 sdks",
+      "go": "TestComponentSdks"
     }
   ]
 }

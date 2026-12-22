@@ -1,0 +1,47 @@
+[project]
+name = "kild-component"
+version = "0.1.0"
+description = "Write Kild components in Python: the handshake, Connect serving, the component contract and health."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+keywords = ["kild", "component", "connect", "protobuf"]
+classifiers = ["Typing :: Typed"]
+dependencies = [
+    "connectrpc==0.14.0", # the version the code in gen/ is made for (sdk/gen/main.go)
+    "protobuf-py==0.7.0", # the same
+    "hypercorn==0.18.0",  # exact: _h2.py changes how it handles HTTP/2
+    "h2>=4.3,<5",
+]
+
+[project.urls]
+Repository = "https://github.com/lu2000luk/kild"
+
+[dependency-groups]
+dev = ["mypy>=1.18", "pytest>=9", "ruff>=0.14"]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "README.md"]
+
+[tool.ruff]
+line-length = 160
+extend-exclude = ["src/kild_component/gen"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "ASYNC", "RUF"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests", "template", "examples"]
+exclude = ["/build/", "/dist/", "/\\.venv/"]
+
+[[tool.mypy.overrides]]
+module = "kild_component.gen.*"
+ignore_errors = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

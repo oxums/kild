@@ -101,3 +101,19 @@ func TestRedactAndMergeSecrets(t *testing.T) {
 		t.Errorf("merged %s: token kept, pass cleared by null", merged)
 	}
 }
+
+// Limits read as they are written: the validator itself says 65,535 and 2e+06.
+func TestLimitsAreWrittenPlainly(t *testing.T) {
+	s, err := Compile([]byte(`{"type":"object","properties":{"n":{"type":"number","maximum":2000000},"s":{"type":"string","maxLength":1500}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for cfg, want := range map[string]string{
+		`{"n":2000000.5}`: "maximum: got 2000000.5, want 2000000",
+		`{"s":"` + strings.Repeat("x", 1501) + `"}`: "maxLength: got 1501, want 1500",
+	} {
+		if got := s.Validate([]byte(cfg)); len(got) != 1 || got[0].Message != want {
+			t.Errorf("got %v, want %s", got, want)
+		}
+	}
+}

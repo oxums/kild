@@ -3,13 +3,15 @@
 Write Kild components in TypeScript. A component is a process the Kild host starts; this
 runtime does everything components share, the same way the Go SDK (`sdk/go`) does:
 
-- the handshake (`kild|1|unix|<socket>`, or `tcp` on Windows), with the host's magic cookie and token;
+- the handshake (`kild|1|unix|<socket>`; loopback TCP on Windows and when the socket cannot be made), with the host's magic cookie and token;
 - Connect-protocol serving over HTTP/2 cleartext (unary and server-streaming calls, binary Protobuf);
 - `kild.component.v1` from your hooks: GetInfo, ValidateConfig (your JSON Schema, then your `validate`),
   Configure (atomic: a rejected config keeps the old one), TestConfig, ResolveOptions, MigrateConfig, Reconcile;
 - the gRPC health service (SERVING once configured, and your `health` hook passes);
 - JSON logs on stderr, which the host shows in the component's log view;
-- a graceful stop when the host closes stdin.
+- a graceful stop when the host closes stdin or sends SIGTERM: running calls get `graceMs` (3 seconds), then `close` runs.
+
+[`sdk/BEHAVIOUR.md`](../BEHAVIOUR.md) is the exact list, for every SDK, and `just test-sdks ts` checks it.
 
 Types for every contract are generated from `proto/` into `src/gen` by `just gen`.
 
@@ -88,7 +90,8 @@ a signature from a key in `component.packages.trusted_keys` makes it Verified.
 
 ## Limits
 
-- Unary and server-streaming methods only (client and bidi streaming need the Go SDK).
+- Unary and server-streaming methods only (client and bidi streaming need the Go, Rust or Python SDK).
+- One thread: a handler in blocking code holds up everything, health and the stop too. The host then restarts or kills it.
 - Binary Protobuf only (the host always speaks it); no compression.
 - Node can't strip types inside `node_modules`: until a built JS release is published, vendor this
   folder (or compile with `bun build`) instead of installing it from a registry.

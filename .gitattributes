@@ -16,10 +16,12 @@
 *.woff binary
 *.woff2 binary
 *.db binary
+*.binpb binary
 
 # Generated code: collapsed in GitHub diffs, left out of language stats
 gen/** linguist-generated=true
 web/src/gen/** linguist-generated=true
+sdk/python/src/kild_component/gen/** linguist-generated=true
 *.gen.ts linguist-generated=true
 *.pb.go linguist-generated=true
 go.sum linguist-generated=true

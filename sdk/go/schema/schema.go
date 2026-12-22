@@ -10,10 +10,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math/big"
+	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 )
@@ -84,7 +87,7 @@ func (s *Schema) Validate(config []byte) []*componentv1.FieldError {
 		if u.Error == nil {
 			continue
 		}
-		msg := u.Error.String()
+		msg := message(u.Error)
 		code := u.KeywordLocation[strings.LastIndex(u.KeywordLocation, "/")+1:]
 		// Skip the wrapper errors ("doesn't validate with …") that only point at children.
 		if code == "properties" || code == "items" || code == "$ref" || code == "" || strings.HasPrefix(msg, "doesn't validate with") {
@@ -101,6 +104,39 @@ func (s *Schema) Validate(config []byte) []*componentv1.FieldError {
 		out = append(out, &componentv1.FieldError{Message: ve.Error(), Code: "invalid"})
 	}
 	return out
+}
+
+// message is the validator's, with limits as they are written: it prints 65535 as 65,535 and 2000000 as 2e+06.
+func message(e *jsonschema.OutputError) string {
+	limit := func(name string, got, want *big.Rat) string {
+		n := func(r *big.Rat) string {
+			f, _ := r.Float64()
+			return strconv.FormatFloat(f, 'f', -1, 64)
+		}
+		return fmt.Sprintf("%s: got %s, want %s", name, n(got), n(want))
+	}
+	length := func(name string, got, want int) string { return fmt.Sprintf("%s: got %d, want %d", name, got, want) }
+	switch k := e.Kind.(type) {
+	case *kind.Minimum:
+		return limit("minimum", k.Got, k.Want)
+	case *kind.Maximum:
+		return limit("maximum", k.Got, k.Want)
+	case *kind.ExclusiveMinimum:
+		return limit("exclusiveMinimum", k.Got, k.Want)
+	case *kind.ExclusiveMaximum:
+		return limit("exclusiveMaximum", k.Got, k.Want)
+	case *kind.MultipleOf:
+		return limit("multipleOf", k.Got, k.Want)
+	case *kind.MinLength:
+		return length("minLength", k.Got, k.Want)
+	case *kind.MaxLength:
+		return length("maxLength", k.Got, k.Want)
+	case *kind.MinItems:
+		return length("minItems", k.Got, k.Want)
+	case *kind.MaxItems:
+		return length("maxItems", k.Got, k.Want)
+	}
+	return e.String()
 }
 
 // Defaults builds the config an empty form starts with: every `default`,

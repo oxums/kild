@@ -84,10 +84,13 @@ func (s *Server) Serve(ln net.Listener) error {
 	return err
 }
 
-// Shutdown stops accepting calls, waits for in-flight ones until ctx ends, then closes.
+// Shutdown stops accepting calls, waits for in-flight ones until ctx ends, drops what is left, then closes.
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.stopping.Store(true)
 	err := s.http.Shutdown(ctx)
+	if err != nil {
+		s.Kill() // a stream without an end must not keep Close from running
+	}
 	s.closeOnce.Do(func() {
 		if s.plugin.Close != nil {
 			s.plugin.Close()

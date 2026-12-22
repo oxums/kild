@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -279,7 +280,7 @@ func (h *Host) toInfo(def Definition, info *componentv1.GetInfoResponse) *Compon
 		out.Contracts[c.Name] = c.Versions
 	}
 	out.Stability, out.Tier, out.Package = info.Stability, tierOf(def, info.Stability), def.Package
-	out.Requirements = require.FromProto(info.Requirements)
+	out.Requirements = append(slices.Clone(def.Requirements), require.FromProto(info.Requirements)...)
 	lim := schema.Limits{MaxDepth: setSchemaDepth.Get(h.cfg, config.Instance)}
 	out.SchemaIssues = schema.Lint(out.InstanceSchema, lim)
 	if len(info.BindingSchema) > 0 {

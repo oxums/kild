@@ -157,6 +157,11 @@ func TestDropInPackageRefusals(t *testing.T) {
 	escape.Run.Binaries = map[string]string{component.Platform(): "../../evil" + filepath.Ext(helloBin)}
 	noExt := helloManifest()
 	noExt.Run.Binaries["windows/arm64"] = "bin/e-hello-arm64"
+	python := func(version string) component.PackageManifest {
+		m := helloManifest()
+		m.Run.Python = version
+		return m
+	}
 
 	cases := []struct {
 		file string
@@ -171,6 +176,8 @@ func TestDropInPackageRefusals(t *testing.T) {
 		{"builtin.kpkg", pack(t, builtin, bin, signer), "built into Kild"},
 		{"escape.kpkg", pack(t, escape, bin, signer), "leaves the package directory"},
 		{"noext.kpkg", pack(t, noExt, bin, signer), "Windows builds must end in .exe"},
+		{"nopython.kpkg", pack(t, python("3.80"), bin, signer), "Python 3.80"}, // no such Python yet
+		{"badpython.kpkg", pack(t, python("3"), bin, signer), `like "3.11"`},
 		{"garbage.kpkg", []byte("not a tar at all, just text"), "not a valid package"},
 	}
 	for _, c := range cases {

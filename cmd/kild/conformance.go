@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -24,8 +25,8 @@ import (
 	// and dev mode (same package) can run them in-process.
 	_ "github.com/lu2000luk/kild/plugins/ai/fake"
 	_ "github.com/lu2000luk/kild/plugins/buildcache/fake"
-	_ "github.com/lu2000luk/kild/plugins/chat/fake"
 	_ "github.com/lu2000luk/kild/plugins/builder/fake"
+	_ "github.com/lu2000luk/kild/plugins/chat/fake"
 	_ "github.com/lu2000luk/kild/plugins/container/fake"
 	_ "github.com/lu2000luk/kild/plugins/dns/fake"
 	_ "github.com/lu2000luk/kild/plugins/egress/fake"
@@ -51,24 +52,27 @@ func init() {
 		timeout              time.Duration
 	)
 	cmd := &cobra.Command{
-		Use:   "conformance [--kind <kind>] <component>",
+		Use:   "conformance [--kind <kind>] <component> [arguments…]",
 		Short: "Run a component's conformance suite",
 		Long: `Runs the golden scenarios for a component kind against a component.
 
-<component> is a path to a component binary (run in process mode, through the
-real handshake) or the id of a built-in component such as c/fake (run in-process).
---kind defaults to the component's own kind.
+<component> is a component binary (run in process mode, through the real
+handshake) or the id of a built-in component such as c/fake (run in-process).
+For a component in a script, give the command that runs it; put -- before a
+command with flags of its own. --kind defaults to the component's own kind.
 
 Examples:
   kild conformance c/fake
   kild conformance --kind container ./bin/c-mybackend
+  kild conformance node hello.ts
+  kild conformance -- python3 -m hello
   kild conformance --config '{"pullSeconds":0.1}' --run 'restart' c/fake
   kild conformance --list`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if list {
 				return nil
 			}
-			return cobra.ExactArgs(1)(cmd, args)
+			return cobra.MinimumNArgs(1)(cmd, args)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
@@ -78,7 +82,7 @@ Examples:
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 			defer stop()
 
-			def, err := resolveComponent(ctx, args[0])
+			def, err := resolveComponent(ctx, args)
 			if err != nil {
 				return err
 			}
@@ -122,23 +126,25 @@ Examples:
 	root.AddCommand(cmd)
 }
 
-// resolveComponent turns the argument into a Definition: a file path runs in
-// process mode, a built-in id in-process.
-func resolveComponent(ctx context.Context, arg string) (component.Definition, error) {
+// resolveComponent turns the arguments into a Definition: a built-in id runs in-process, a file or a
+// program on PATH in process mode, with the other arguments.
+func resolveComponent(ctx context.Context, args []string) (component.Definition, error) {
+	arg := args[0]
+	bin := ""
 	if st, err := os.Stat(arg); err == nil && !st.IsDir() {
-		abs, _ := filepath.Abs(arg)
-		def := component.Definition{Mode: component.ModeProcess, Binary: abs}
-		info, err := conformance.Discover(ctx, def, nil)
-		if err != nil {
-			return def, fmt.Errorf("%s did not start as a Kild component: %w", arg, err)
-		}
-		def.ID = info.ID
-		return def, nil
-	}
-	if f, ok := sdk.Builtin(arg); ok {
+		bin, _ = filepath.Abs(arg)
+	} else if f, ok := sdk.Builtin(arg); ok && len(args) == 1 {
 		return component.Definition{ID: arg, Mode: component.ModeInProc, Factory: f}, nil
+	} else if bin, err = exec.LookPath(arg); err != nil {
+		return component.Definition{}, fmt.Errorf("%q is neither a file, a program on PATH nor a built-in component (built-ins: %s)", arg, strings.Join(sdk.Builtins(), ", "))
 	}
-	return component.Definition{}, fmt.Errorf("%q is neither a file nor a built-in component (built-ins: %s)", arg, strings.Join(sdk.Builtins(), ", "))
+	def := component.Definition{Mode: component.ModeProcess, Binary: bin, Args: args[1:]}
+	info, err := conformance.Discover(ctx, def, nil)
+	if err != nil {
+		return def, fmt.Errorf("%s did not start as a Kild component: %w", strings.Join(args, " "), err)
+	}
+	def.ID = info.ID
+	return def, nil
 }
 
 func readConfig(arg string) (json.RawMessage, error) {

@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 )
 
 // The process-mode handshake, modelled on hashicorp/go-plugin:
@@ -22,7 +24,9 @@ import (
 //     that fails or the host asks for it, on loopback TCP.
 //  3. It prints one line on stdout:  kild|<protocol>|<network>|<address>
 //  4. Every request carries "Authorization: Bearer $KILD_COMPONENT_TOKEN".
-//  5. Closing stdin asks for a graceful shutdown; the host kills after its stop timeout.
+//  5. Closing stdin (or SIGTERM) asks for a graceful shutdown; the host kills after its stop timeout.
+//
+// sdk/BEHAVIOUR.md is the whole contract, for every SDK.
 const (
 	EnvMagic     = "KILD_COMPONENT_MAGIC"
 	MagicValue   = "6f1d3c2e-kild-component-v1" // never change: old binaries check it
@@ -38,6 +42,10 @@ const (
 	ProtocolVersion = 1
 	// ExitCrash is the exit code of Env.Crash in process mode.
 	ExitCrash = 3
+	// DefaultGrace is how long a stop waits for running calls. Shorter than the host's component.stop.timeout (5s), after which it kills.
+	DefaultGrace = 3 * time.Second
+	// closeTime is what Plugin.Close gets on top of the grace time before the process exits anyway.
+	closeTime = time.Second
 )
 
 // Handshake is the parsed stdout line.
@@ -91,14 +99,21 @@ func run(f Factory) int {
 		fmt.Fprintf(os.Stderr, "kild host speaks protocol %q; this component speaks %d. Update one of them.\n", os.Getenv(EnvProtocol), ProtocolVersion)
 		return 1
 	}
+	// When the host dies, stderr is a broken pipe: without this the next log line would kill the process before Close ran.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	log := NewLogger(os.Stderr, os.Getenv(EnvLogLevel))
 	env := &Env{InstanceID: os.Getenv(EnvInstance), StateDir: os.Getenv(EnvStateDir), Logger: log}
-	srv, err := NewServer(f, env, os.Getenv(EnvToken))
+	token := os.Getenv(EnvToken)
+	if token == "" { // loopback TCP is open to every user of the machine: never serve without one
+		log.Error("start failed", "err", EnvToken+" is empty: the host gives every component a token, and this one does not serve without it. Start it through kild, or test it with `kild conformance`")
+		return 1
+	}
+	srv, err := NewServer(f, env, token)
 	if err != nil {
 		log.Error("start failed", "err", err)
 		return 1
 	}
-	ln, hs, err := listen(os.Getenv(EnvTransport), os.Getenv(EnvSocket))
+	ln, hs, err := listen(os.Getenv(EnvTransport), os.Getenv(EnvSocket), log)
 	if err != nil {
 		log.Error("listen failed", "err", err)
 		return 1
@@ -111,7 +126,9 @@ func run(f Factory) int {
 		return 1
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	signaled, release := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer release()
+	ctx, stop := context.WithCancel(signaled) // of its own: release would let the next SIGTERM kill us in the grace time
 	defer stop()
 	go func() { // stdin EOF = the host asks us to stop
 		_, _ = io.Copy(io.Discard, os.Stdin)
@@ -119,7 +136,20 @@ func run(f Factory) int {
 	}()
 	go func() {
 		<-ctx.Done()
-		_ = srv.Shutdown(context.Background())
+		grace := srv.plugin.Grace
+		if grace <= 0 {
+			grace = DefaultGrace
+		}
+		time.AfterFunc(grace+closeTime, func() { // a Close that hangs does not hold the stop up
+			log.Warn("close did not finish in time; exiting")
+			if hs.Network == "unix" {
+				_ = os.Remove(hs.Address)
+			}
+			os.Exit(0)
+		})
+		shut, cancel := context.WithTimeout(context.Background(), grace)
+		defer cancel()
+		_ = srv.Shutdown(shut)
 	}()
 	err = srv.Serve(ln)
 	var crash *CrashError
@@ -133,7 +163,7 @@ func run(f Factory) int {
 	return 0
 }
 
-func listen(transport, socket string) (net.Listener, Handshake, error) {
+func listen(transport, socket string, log *slog.Logger) (net.Listener, Handshake, error) {
 	if transport != "tcp" {
 		if socket == "" {
 			socket = filepath.Join(os.TempDir(), fmt.Sprintf("kild-c-%d.sock", os.Getpid()))
@@ -143,9 +173,13 @@ func listen(transport, socket string) (net.Listener, Handshake, error) {
 		if err == nil {
 			return ln, Handshake{ProtocolVersion, "unix", socket}, nil
 		}
-		if transport == "unix" {
-			return nil, Handshake{}, err
+		if len(socket) > maxSocketPath {
+			err = fmt.Errorf("%w (the path is %d bytes long; Linux allows 107, macOS 103)", err, len(socket))
 		}
+		if transport == "unix" {
+			return nil, Handshake{}, fmt.Errorf("cannot listen on the unix socket %s: %w. Set component.socket.dir to a short folder this user can write to, or component.transport to auto or tcp", socket, err)
+		}
+		log.Warn("no unix socket; using loopback TCP", "socket", socket, "err", err)
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -153,6 +187,9 @@ func listen(transport, socket string) (net.Listener, Handshake, error) {
 	}
 	return ln, Handshake{ProtocolVersion, "tcp", ln.Addr().String()}, nil
 }
+
+// maxSocketPath is the shorter of the two systems' limits.
+const maxSocketPath = 103
 
 func speaks(list string, v int) bool {
 	if list == "" {

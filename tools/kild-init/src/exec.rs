@@ -2,16 +2,16 @@
 
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::sync::Arc;
 use std::thread;
 
-use crate::conn::Conn;
+use crate::conn::{Conn, STILL_THERE};
 use crate::fail::{Fail, Res, Why};
 use crate::frame::CHUNK;
 use crate::proto::{Exec, ExecExit, ToGuest, from_guest::Msg, to_guest::Msg as To};
 use crate::rules::exit_code;
-use crate::spawn::{Launch, Started, null};
+use crate::spawn::{Launch, Started, ended, null};
 use crate::sys::{self, GONE};
 use crate::vm::Vm;
 
@@ -58,36 +58,46 @@ pub fn exec(vm: &Vm, conn: &Arc<Conn>, version: u32, e: &Exec) -> Res<()> {
         }
         None => (Ok(stdin), [Some(out), Some(err)]),
     };
+    let mut over = false;
     let r = stdin.and_then(|s| sys::set_nonblocking(&s).map(|()| s)).why("prepare standard input").and_then(|stdin| {
         thread::scope(|s| {
+            let command = &pidfd;
             let input = move || {
-                read_input(conn, stdin, e.tty);
-                vm.children.kill(pid); // the client is gone, or the command has ended and this does nothing
+                read_input(conn, stdin, e.tty, command);
+                if !ended(command) {
+                    vm.children.kill(pid); // the client is gone
+                }
             };
             thread::Builder::new().spawn_scoped(s, input).why("start a thread")?;
-            if conn.send(Vm::opened(version)).is_ok() && send_output(conn, &pidfd, streams, e.tty).is_ok() {
+            if conn.send(Vm::opened(version)).is_ok() && send_output(conn, command, streams, e.tty).is_ok() {
                 let code = exit_code(vm.children.wait(pid));
+                over = true;
                 let _ = conn.send(ExecExit { code, ..Default::default() });
+                conn.finish(); // the host hangs up once it has read that, which ends the thread above
+            } else {
+                conn.hang_up();
             }
-            conn.hang_up(); // which ends the thread above
             Ok(())
         })
     });
-    // Whatever went wrong: no command stays behind, and its status is taken.
-    vm.children.kill(pid);
-    vm.children.wait(pid);
+    // Whatever went wrong: no command stays behind, and its status is taken. Once: the number may be another
+    // command's by now.
+    if !over {
+        vm.children.kill(pid);
+        vm.children.wait(pid);
+    }
     r
 }
 
 /// Passes standard input and window sizes on until the client is gone.
-fn read_input(conn: &Conn, stdin: File, tty: bool) {
+fn read_input(conn: &Conn, stdin: File, tty: bool, command: &OwnedFd) {
     let mut stdin = Some(stdin);
     while let Ok(m) = conn.receive::<ToGuest>() {
         match (m.msg, &stdin) {
-            (Some(To::Data(d)), Some(f)) => match write_all(f, &d, conn) {
+            (Some(To::Data(d)), Some(f)) => match write_all(f, &d, conn, command) {
                 Ok(true) => {}
                 Ok(false) => return,
-                Err(_) => stdin = None, // the command closed it
+                Err(_) => stdin = None, // the command closed it, or has ended
             },
             // A terminal has no end of input: the program would not see one in a container either.
             (Some(To::End(_)), _) if !tty => stdin = None,
@@ -98,15 +108,23 @@ fn read_input(conn: &Conn, stdin: File, tty: bool) {
 }
 
 /// Writes to a command that may not read, without missing that the client left (false).
-fn write_all(mut f: &File, mut data: &[u8], conn: &Conn) -> io::Result<bool> {
+fn write_all(mut f: &File, mut data: &[u8], conn: &Conn, command: &OwnedFd) -> io::Result<bool> {
     while !data.is_empty() {
         match f.write(data) {
             Ok(n) => data = &data[n..],
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                let fds = [(Some(f.as_fd()), libc::POLLOUT), (Some(conn.file().as_fd()), libc::POLLRDHUP)];
-                if sys::poll(fds, -1)?[1] & GONE != 0 {
+                let fds = [
+                    (Some(f.as_fd()), libc::POLLOUT),
+                    (Some(conn.file().as_fd()), libc::POLLRDHUP),
+                    (Some(command.as_fd()), libc::POLLIN),
+                ];
+                let ready = sys::poll(fds, STILL_THERE.as_millis() as i32)?;
+                if ready[1] & GONE != 0 || ready == [0; 3] && conn.probe(Msg::Stdout(Vec::new())).is_err() {
                     return Ok(false);
+                }
+                if ready[2] != 0 {
+                    return Err(io::ErrorKind::BrokenPipe.into());
                 }
             }
             Err(e) => return Err(e),
@@ -117,7 +135,7 @@ fn write_all(mut f: &File, mut data: &[u8], conn: &Conn) -> io::Result<bool> {
 
 /// Sends what the command writes until it has ended, with all it wrote by then. What it left running in the
 /// background is not waited for.
-fn send_output(conn: &Conn, pidfd: &std::os::fd::OwnedFd, mut from: [Option<File>; 2], tty: bool) -> io::Result<()> {
+fn send_output(conn: &Conn, pidfd: &OwnedFd, mut from: [Option<File>; 2], tty: bool) -> io::Result<()> {
     let wrap: [fn(Vec<u8>) -> Msg; 2] = [Msg::Stdout, Msg::Stderr];
     let mut buf = vec![0; CHUNK];
     loop {

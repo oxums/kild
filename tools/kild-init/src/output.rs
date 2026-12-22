@@ -8,7 +8,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Instant;
 
 use crate::conn::{Conn, encode};
-use crate::fail::{Fail, Res};
+use crate::fail::Res;
 use crate::frame::CHUNK;
 use crate::proto::{End, from_guest::Msg};
 use crate::sys::{self, GONE};
@@ -61,7 +61,12 @@ impl Output {
             inner = self.changed.wait(inner).unwrap_or_else(PoisonError::into_inner);
         };
         drop(inner);
-        let all = streams.send_to(conn);
+        let all = streams.send_to(conn) && conn.send(End {}).is_ok();
+        if all {
+            // Only a host that has read the End has everything: what is on its way is lost when the VM ends.
+            conn.finish();
+            conn.wait_hang_up();
+        }
         let mut inner = sys::lock(&self.inner);
         if all {
             inner.drained = true;
@@ -69,11 +74,10 @@ impl Output {
             inner.streams = Some(streams);
         }
         self.changed.notify_all();
-        drop(inner);
-        if all { conn.send(End {}).map_err(|_| Fail::unavailable("the connection ended")) } else { Ok(()) }
+        Ok(())
     }
 
-    /// Waits until everything was sent, not longer than `until`.
+    /// Waits until the host has read everything, not longer than `until`.
     pub fn wait_drained(&self, until: Instant) -> bool {
         let left = until.saturating_duration_since(Instant::now());
         let r = self.changed.wait_timeout_while(sys::lock(&self.inner), left, |i| !i.drained);

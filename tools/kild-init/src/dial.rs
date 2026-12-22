@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::conn::Conn;
+use crate::conn::{Conn, STILL_THERE};
 use crate::fail::{Fail, Res, Why, text};
 use crate::files::Tree;
 use crate::proto::{Dial, End, ToGuest, from_guest::Msg, to_guest::Msg as To};
@@ -95,35 +95,54 @@ fn lookup(vm: &Vm, host: &str, timeout: Duration) -> Res<Vec<IpAddr>> {
     }
 }
 
-fn write(mut tcp: &TcpStream, data: &[u8]) -> bool {
-    tcp.write_all(data).is_ok()
+/// Writes to an app that may not read, without missing that the client left. False: one of them is gone.
+fn write(conn: &Conn, mut tcp: &TcpStream, mut data: &[u8]) -> bool {
+    while !data.is_empty() {
+        match tcp.write(data) {
+            Ok(n) => data = &data[n..],
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            // The write timeout: the app took nothing.
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                if conn.probe(Msg::Data(Vec::new())).is_err() {
+                    return false;
+                }
+            }
+            Err(_) => return false,
+        }
+    }
+    true
 }
 
-/// Data both ways, each with its own end, until both ended or one side is gone.
+/// Data both ways, each with its own end, until the host hangs up or one side breaks. The host does once it has
+/// read the workload's end, and has everything then.
 fn relay(conn: &Conn, tcp: &TcpStream) -> std::io::Result<()> {
+    tcp.set_write_timeout(Some(STILL_THERE))?;
     let (in_ended, out_ended) = (AtomicBool::new(false), AtomicBool::new(false));
+    let end = |this: &AtomicBool, other: &AtomicBool| {
+        this.store(true, SeqCst);
+        if other.load(SeqCst) {
+            conn.finish();
+        }
+    };
     thread::scope(|s| {
         let from_workload = || {
-            let fine = conn.pump(tcp, Msg::Data).is_ok() && conn.send(End {}).is_ok();
-            out_ended.store(true, SeqCst);
-            // The other direction is over too, or this one broke: wake the reader below.
-            if !fine || in_ended.load(SeqCst) {
-                conn.hang_up();
+            if conn.pump(tcp, Msg::Data).is_ok() && conn.send(End {}).is_ok() {
+                end(&out_ended, &in_ended);
+            } else {
+                conn.hang_up(); // which wakes the reader below
             }
         };
         if let Err(e) = thread::Builder::new().spawn_scoped(s, from_workload) {
             conn.hang_up();
             return Err(e);
         }
+        let mut reads = true; // an app that does not any more may still have answered: that goes its way
         while let Ok(m) = conn.receive::<ToGuest>() {
             match m.msg {
-                Some(To::Data(d)) if write(tcp, &d) => {}
+                Some(To::Data(d)) => reads = reads && write(conn, tcp, &d),
                 Some(To::End(_)) => {
                     let _ = tcp.shutdown(Shutdown::Write);
-                    in_ended.store(true, SeqCst);
-                    if out_ended.load(SeqCst) {
-                        break;
-                    }
+                    end(&in_ended, &out_ended);
                 }
                 _ => break,
             }

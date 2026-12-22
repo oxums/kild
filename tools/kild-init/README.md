@@ -12,7 +12,7 @@ It is `/init`, the only file of the initramfs. The kernel needs overlayfs, ext4,
 2. **Configure** and **FileData**: kept until the next step.
 3. **Prepare**: sysctls and network (rtnetlink), `/dev/vda` (the image, read-only) under `/dev/vdb` (writable) as an overlay, `/dev/vdc` onwards as the volumes, the user out of the image, new volumes filled, file mounts, the workload's cgroup.
 4. **Start**: kild-init runs itself again in a new pid namespace and in the workload's cgroup. That process makes the other namespaces and the mounts, pivots into the overlay, drops its rights and becomes the workload. An error before that is the answer to Start.
-5. The workload ends: exec sessions end, volumes are synced and unmounted, the output is drained, **Exited** is sent, the host hangs up (2 s at most), the VM turns itself off.
+5. The workload ends: exec sessions end, volumes are synced and unmounted, the output is drained (the host has read its end and hung up), **Exited** is sent, the host hangs up (2 s at most), the VM turns itself off.
 
 Prepare and Start can be sent again by a host that was replaced: they are answered again and do nothing twice.
 

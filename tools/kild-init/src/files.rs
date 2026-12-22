@@ -291,7 +291,10 @@ impl Tree {
                 }
             }
             if end {
-                let _ = conn.send(Done {});
+                if conn.send(Done {}).is_ok() {
+                    conn.finish();
+                    conn.wait_hang_up();
+                }
                 return Ok(());
             }
         }

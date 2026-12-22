@@ -43,6 +43,7 @@ pub fn prepare(c: &Configure) -> Res<(Prepared, User)> {
     }
     files(c)?;
     limit(c)?;
+    open_files(c.no_file)?;
     Ok((done, user))
 }
 
@@ -219,6 +220,18 @@ fn limit(c: &Configure) -> Res<()> {
             Err(e) if file == "memory.swap.max" && e.kind() == ErrorKind::NotFound => {}
             r => r.why(format!("set {file} to {value}"))?,
         }
+    }
+    Ok(())
+}
+
+/// No process may have a higher limit of open files than the kernel's own, which is 1048576 at first. The host's
+/// is often higher, so that the setting allows more.
+fn open_files(wanted: u64) -> Res<()> {
+    const MOST: &str = "/proc/sys/fs/nr_open";
+    let most = fs::read_to_string(MOST).why("read the kernel's limit of open files")?;
+    if most.trim().parse::<u64>().is_ok_and(|most| wanted > most) {
+        fs::write(MOST, wanted.to_string())
+            .why(format!("allow {wanted} open files (noFile in the c/microvm settings)"))?;
     }
     Ok(())
 }

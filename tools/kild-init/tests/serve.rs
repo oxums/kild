@@ -62,6 +62,17 @@ impl Conn {
         }
     }
 
+    /// Reads the workload's output to its end and hangs up, as the host does: the VM waits for that.
+    fn drain(mut self) {
+        while !matches!(self.next(), Some(Msg::End(_)) | None) {}
+    }
+
+    /// Whether the guest still keeps the connection, some time after its last message.
+    fn kept(&mut self) -> bool {
+        std::thread::sleep(Duration::from_millis(300));
+        self.0.write_all(&encode(&ToGuest { msg: Some(End {}.into()) })).is_ok()
+    }
+
     /// Everything until the exit code of an exec: its output, its errors, the code.
     fn exec_result(&mut self) -> (String, String, i32) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -170,6 +181,7 @@ fn prints_and_exits() {
         }
     }
     assert_eq!((out.as_slice(), err.as_slice()), (&b"hello workload\n"[..], &b"oops\n"[..]));
+    drop(output);
     assert_eq!(control.exited(), 3);
     drop(control);
     g.ends();
@@ -178,7 +190,7 @@ fn prints_and_exits() {
 #[test]
 fn signals_and_the_end_on_a_second_control_connection() {
     let g = Guest::new();
-    let _output = g.opened(Output {});
+    let output = g.opened(Output {});
     let mut first = g.run("trap 'exit 7' TERM; while :; do sleep 0.05; done");
     let mut second = g.opened(Control {});
     assert!(first.next().is_none(), "the first control connection is still open");
@@ -189,6 +201,7 @@ fn signals_and_the_end_on_a_second_control_connection() {
     second.send(Start {});
     assert!(matches!(second.next(), Some(Msg::Started(_))));
     second.send(Signal { number: 15, all: false });
+    output.drain();
     assert_eq!(second.exited(), 7);
     let mut third = g.opened(Control {});
     assert_eq!(third.exited(), 7);
@@ -201,9 +214,10 @@ fn signals_and_the_end_on_a_second_control_connection() {
 #[test]
 fn killed_is_137() {
     let g = Guest::new();
-    let _output = g.opened(Output {});
+    let output = g.opened(Output {});
     let mut control = g.run("sleep 100");
     control.send(Signal { number: 9, all: true });
+    output.drain();
     assert_eq!(control.exited(), 137);
 }
 
@@ -410,8 +424,76 @@ fn output_nobody_reads_stops_the_workload() {
         more += d.len();
     }
     control.send(Signal { number: 9, all: true });
-    while !matches!(output.next(), Some(Msg::End(_)) | None) {}
+    output.drain();
     assert_eq!(control.exited(), 137);
+}
+
+/// What a workload wrote last is on its way when it ends, and lost if the VM ends before the host has read it.
+#[test]
+fn the_end_waits_for_a_slow_log() {
+    let g = Guest::new();
+    let output = g.opened(Output {});
+    let mut control = g.run("echo last words");
+    let begun = Instant::now();
+    let slow = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1500));
+        output.drain();
+    });
+    assert_eq!(control.exited(), 0);
+    let took = begun.elapsed();
+    assert!(
+        took > Duration::from_millis(1200) && took < Duration::from_secs(4),
+        "the workload's end came after {took:?}"
+    );
+    slow.join().unwrap();
+}
+
+/// Firecracker drops what a host has not read within 2 s of the guest hanging up: the host hangs up first.
+#[test]
+fn a_slow_client_is_waited_for() {
+    let g = Guest::new();
+    let _control = g.run("sleep 100");
+    let mut e = g.exec("echo out");
+    assert_eq!(e.exec_result().0, "out\n");
+    assert!(e.kept(), "the exec hung up before its client did");
+
+    fs::write(g.dir.join("root/f"), "x").unwrap();
+    let mut r = g.open(ReadFileRequest { path: "/f".into(), ..Default::default() });
+    while !matches!(r.next().expect("the download ended early"), Msg::Done(_)) {}
+    assert!(r.kept(), "the download hung up before its client did");
+
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = u32::from(l.local_addr().unwrap().port());
+    let mut d = g.opened(Dial { host: "127.0.0.1".into(), port, timeout_ms: 5000, ..Default::default() });
+    d.send(End {});
+    drop(l.accept().unwrap());
+    assert!(matches!(d.next(), Some(Msg::End(_))));
+    assert!(d.kept(), "the forward hung up before its client did");
+}
+
+/// Over vsock a guest that reads nothing never hears that the host hung up. It asks: an empty message fails then.
+#[test]
+fn a_blocked_write_asks_for_the_client() {
+    let g = Guest::new();
+    let _control = g.run("sleep 100");
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = u32::from(l.local_addr().unwrap().port());
+    let exec = g.exec("sleep 100");
+    let dial = g.opened(Dial { host: "127.0.0.1".into(), port, timeout_ms: 5000, ..Default::default() });
+    let _app = l.accept().unwrap(); // which never reads
+    for mut c in [exec, dial] {
+        let mut flood = c.0.try_clone().unwrap();
+        let t = std::thread::spawn(move || {
+            let data = encode(&ToGuest { msg: Some(To::Data(vec![b'x'; CHUNK])) });
+            while flood.write_all(&data).is_ok() {}
+        });
+        match c.next() {
+            Some(Msg::Stdout(d) | Msg::Data(d)) => assert!(d.is_empty()),
+            other => panic!("{other:?} and no question"),
+        }
+        c.0.shutdown(std::net::Shutdown::Both).unwrap();
+        t.join().unwrap();
+    }
 }
 
 #[test]

@@ -35,9 +35,26 @@ func gone(ctx context.Context, err error) error {
 		return err
 	}
 	if errors.Is(err, os.ErrDeadlineExceeded) {
-		return connect.NewError(connect.CodeDeadlineExceeded, errors.New("the VM stopped answering in the middle of it. It may be very busy, or its disk slow: try again, or raise Request timeout (requestTimeoutMs) in Settings → Components → "+ID))
+		return connect.NewError(connect.CodeDeadlineExceeded, errors.New("the VM stopped answering in the middle of it. It may be very busy, or its disk slow: try again, or raise "+requestTimeout+" in Settings → Components → "+ID))
 	}
 	return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the connection to the VM ended (%w): the workload ended meanwhile, or its kernel stopped. Look at the service's log", err))
+}
+
+// The settings that bound how long a guest may take to answer.
+const (
+	requestTimeout = "Request timeout (requestTimeoutMs)"
+	statsTimeout   = "Metrics timeout (statsTimeoutMs)"
+)
+
+// openIn is open with wait, which comes from setting, for the first answer.
+func openIn(ctx context.Context, sock string, wait time.Duration, setting string, o *guestv1.Open) (*guestConn, *guestv1.FromGuest, error) {
+	octx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	c, m, err := open(octx, sock, o)
+	if err != nil && ctx.Err() == nil && octx.Err() != nil {
+		err = connect.NewError(connect.CodeDeadlineExceeded, fmt.Errorf("the VM did not answer within %s. It may be very busy, or this takes longer: deleting a large folder, for example, goes on inside the VM, so look again in a moment. Otherwise try again, or raise %s in Settings → Components → %s", wait.Round(time.Millisecond), setting, ID))
+	}
+	return c, m, err
 }
 
 var errSurprise = errors.New("the guest answered something else than was asked")
@@ -48,9 +65,7 @@ func guestExec(ctx context.Context, sock string, wait time.Duration, x container
 			return -1, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("bad variable name %q", k))
 		}
 	}
-	octx, cancel := context.WithTimeout(ctx, wait)
-	defer cancel()
-	c, _, err := open(octx, sock, &guestv1.Open{What: &guestv1.Open_Exec{Exec: &guestv1.Exec{Args: x.Args, Env: x.Env, Tty: x.TTY, Cols: x.Cols, Rows: x.Rows}}})
+	c, _, err := openIn(ctx, sock, wait, requestTimeout, &guestv1.Open{What: &guestv1.Open_Exec{Exec: &guestv1.Exec{Args: x.Args, Env: x.Env, Tty: x.TTY, Cols: x.Cols, Rows: x.Rows}}})
 	if err != nil {
 		return -1, err
 	}
@@ -112,9 +127,8 @@ func guestDial(ctx context.Context, sock string, wait time.Duration, host string
 	if d, ok := ctx.Deadline(); ok {
 		wait = min(wait, time.Until(d))
 	}
-	octx, cancel := context.WithTimeout(ctx, wait+time.Second) // the guest answers first, with a reason
-	defer cancel()
-	c, _, err := open(octx, sock, &guestv1.Open{What: &guestv1.Open_Dial{Dial: &guestv1.Dial{Host: host, Port: port, TimeoutMs: uint32(max(1, wait.Milliseconds()))}}}) //nolint:gosec // bounded by the settings
+	// The guest answers first, with a reason.
+	c, _, err := openIn(ctx, sock, wait+time.Second, requestTimeout, &guestv1.Open{What: &guestv1.Open_Dial{Dial: &guestv1.Dial{Host: host, Port: port, TimeoutMs: uint32(max(1, wait.Milliseconds()))}}}) //nolint:gosec // bounded by the settings
 	if err != nil {
 		return nil, err
 	}
@@ -162,10 +176,8 @@ func (d *dialled) Write(p []byte) (int, error) {
 func (d *dialled) CloseWrite() error { return d.sendEnd() }
 
 // ask sends one request and returns its first answer.
-func ask(ctx context.Context, sock string, wait time.Duration, o *guestv1.Open) (*guestv1.FromGuest, error) {
-	ctx, cancel := context.WithTimeout(ctx, wait)
-	defer cancel()
-	c, m, err := open(ctx, sock, o)
+func ask(ctx context.Context, sock string, wait time.Duration, setting string, o *guestv1.Open) (*guestv1.FromGuest, error) {
+	c, m, err := openIn(ctx, sock, wait, setting, o)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +186,7 @@ func ask(ctx context.Context, sock string, wait time.Duration, o *guestv1.Open) 
 }
 
 func guestFiles(ctx context.Context, sock string, wait time.Duration, req *filesv1.FilesRequest) (*filesv1.FilesResponse, error) {
-	m, err := ask(ctx, sock, wait, &guestv1.Open{What: &guestv1.Open_Files{Files: req}})
+	m, err := ask(ctx, sock, wait, requestTimeout, &guestv1.Open{What: &guestv1.Open_Files{Files: req}})
 	if err != nil {
 		return nil, err
 	}
@@ -185,9 +197,7 @@ func guestFiles(ctx context.Context, sock string, wait time.Duration, req *files
 }
 
 func guestReadFile(ctx context.Context, sock string, wait time.Duration, req *filesv1.ReadFileRequest, send func(*filesv1.ReadFileResponse) error) error {
-	octx, cancel := context.WithTimeout(ctx, wait)
-	defer cancel()
-	c, m, err := open(octx, sock, &guestv1.Open{What: &guestv1.Open_ReadFile{ReadFile: req}})
+	c, m, err := openIn(ctx, sock, wait, requestTimeout, &guestv1.Open{What: &guestv1.Open_ReadFile{ReadFile: req}})
 	if err != nil {
 		return err
 	}
@@ -214,9 +224,7 @@ func guestReadFile(ctx context.Context, sock string, wait time.Duration, req *fi
 
 // upload sends content after an Open and returns the guest's last answer.
 func upload(ctx context.Context, sock string, wait time.Duration, o *guestv1.Open, next func() ([]byte, error)) (*guestv1.FromGuest, error) {
-	octx, cancel := context.WithTimeout(ctx, wait)
-	defer cancel()
-	c, _, err := open(octx, sock, o)
+	c, _, err := openIn(ctx, sock, wait, requestTimeout, o)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +272,7 @@ func guestReload(ctx context.Context, sock string, wait time.Duration, path stri
 }
 
 func guestStats(ctx context.Context, sock string, wait time.Duration) (*guestv1.StatsReply, error) {
-	m, err := ask(ctx, sock, wait, &guestv1.Open{What: &guestv1.Open_Stats{Stats: &guestv1.Stats{}}})
+	m, err := ask(ctx, sock, wait, statsTimeout, &guestv1.Open{What: &guestv1.Open_Stats{Stats: &guestv1.Stats{}}})
 	if err != nil {
 		return nil, err
 	}

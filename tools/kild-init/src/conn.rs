@@ -17,15 +17,22 @@ use crate::sys;
 /// A text for a person is never longer than this.
 const MAX_TEXT: usize = 8192;
 
+/// How long a thread that cannot pass data on, and so reads nothing from the host, waits before it asks whether
+/// the host is still there. Firecracker tells the guest that the host hung up only behind all data the host had
+/// sent before, and that data finds no room: such a thread would never hear of it. Anything sent to a host that is
+/// gone ends the connection.
+pub const STILL_THERE: Duration = Duration::from_secs(5);
+
 pub struct Conn {
     file: File,
-    writing: Mutex<()>,
+    /// Held while a message is written. True once the last one was (finish).
+    writing: Mutex<bool>,
     told_exit: AtomicBool,
 }
 
 impl Conn {
     pub fn new(file: File) -> Self {
-        Self { file, writing: Mutex::new(()), told_exit: AtomicBool::new(false) }
+        Self { file, writing: Mutex::new(false), told_exit: AtomicBool::new(false) }
     }
 
     pub fn file(&self) -> &File {
@@ -42,8 +49,18 @@ impl Conn {
 
     pub fn send_encoded(&self, bytes: &[u8]) -> io::Result<()> {
         let _one = sys::lock(&self.writing);
+        self.write(bytes)
+    }
+
+    fn write(&self, bytes: &[u8]) -> io::Result<()> {
         // Half a message makes the rest unreadable: the connection ends with it.
         (&self.file).write_all(bytes).inspect_err(|_| self.hang_up())
+    }
+
+    /// Sends a message without content, which fails when the host is gone (STILL_THERE).
+    pub fn probe(&self, empty: Msg) -> io::Result<()> {
+        let finished = sys::lock(&self.writing);
+        if *finished { Ok(()) } else { self.write(&encode(empty)) }
     }
 
     pub fn fail(&self, f: &Fail) {
@@ -57,6 +74,20 @@ impl Conn {
         if !self.told_exit.swap(true, SeqCst) {
             let _ = self.send(e.clone());
         }
+    }
+
+    /// Says that the last message was sent, and leaves it to the host to hang up once it has read everything. A
+    /// host that passes data on to a slow client has not yet, and hanging up first would lose the rest: Firecracker
+    /// keeps what it could not deliver for 2 s then (CONN_SHUTDOWN_TIMEOUT_MS), and no longer.
+    pub fn finish(&self) {
+        let mut finished = sys::lock(&self.writing);
+        *finished = true;
+        sys::shutdown(&self.file, libc::SHUT_WR);
+    }
+
+    /// Waits until the host has hung up. What it still sends is dropped.
+    pub fn wait_hang_up(&self) {
+        let _ = io::copy(&mut &self.file, &mut io::sink());
     }
 
     /// Ends the connection for both sides; threads that read or write it wake up.

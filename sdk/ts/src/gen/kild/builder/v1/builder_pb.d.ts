@@ -589,6 +589,37 @@ export declare type StepFinished = Message<"kild.builder.v1.StepFinished"> & {
 export declare const StepFinishedSchema: GenMessage<StepFinished>;
 
 /**
+ * StepProgress is how far the downloads of a running step are, sent now and
+ * then. Builders that do not know leave it out.
+ *
+ * @generated from message kild.builder.v1.StepProgress
+ */
+export declare type StepProgress = Message<"kild.builder.v1.StepProgress"> & {
+  /**
+   * @generated from field: string step_id = 1;
+   */
+  stepId: string;
+
+  /**
+   * @generated from field: int64 current_bytes = 2;
+   */
+  currentBytes: bigint;
+
+  /**
+   * grows while more downloads are found
+   *
+   * @generated from field: int64 total_bytes = 3;
+   */
+  totalBytes: bigint;
+};
+
+/**
+ * Describes the message kild.builder.v1.StepProgress.
+ * Use `create(StepProgressSchema)` to create a new message.
+ */
+export declare const StepProgressSchema: GenMessage<StepProgress>;
+
+/**
  * @generated from message kild.builder.v1.BuildLog
  */
 export declare type BuildLog = Message<"kild.builder.v1.BuildLog"> & {
@@ -770,6 +801,12 @@ export declare type BuildResponse = Message<"kild.builder.v1.BuildResponse"> & {
      */
     value: BuildResult;
     case: "result";
+  } | {
+    /**
+     * @generated from field: kild.builder.v1.StepProgress progress = 6;
+     */
+    value: StepProgress;
+    case: "progress";
   } | { case: undefined; value?: undefined };
 };
 
@@ -842,7 +879,7 @@ export declare const BuilderService: GenService<{
     output: typeof DetectResponseSchema;
   },
   /**
-   * Step events and log lines, then exactly one result (or an error).
+   * Step events, progress and log lines, then exactly one result (or an error).
    *
    * Build is idempotent by build_id. Calling it with the id of a build that is
    * still running attaches to it: the stream replays that build's events from

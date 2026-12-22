@@ -3,11 +3,13 @@
 // Logs, Connections and Config below. Edits are a draft kept per function while the page is open;
 // Deploy saves them as a revision and deploys it (PUT /v1/functions/{id}).
 // Where the runner takes one compiled component (f/wasm), a card with it is in
-// place of the files (ArtifactCard.tsx).
+// place of the files (ArtifactCard.tsx); where Kild compiles that component from
+// source (D363), the files open here too, with Compile (⌘S) beside Deploy
+// (CompiledCode.tsx).
 // Patterns: a single save-and-deploy action with the check inline (Cloudflare
 // Workers quick editor, Val Town), test-invoke beside the code (AWS Lambda
 // console test events), an invocations list with replay (Vercel/Netlify logs).
-import { Braces, Cable, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Download, FileCode2, FileDigit, FilePlus2, FileUp, History, Play, ScrollText, Settings2, Star, Trash2, Undo2, Upload } from "lucide-react";
+import { Braces, Cable, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Download, FileCode2, FileDigit, FilePlus2, FileUp, Hammer, History, Play, ScrollText, Settings2, Star, Trash2, Undo2, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/api";
 import { brandIcon } from "@/canvas/NodeIcon";
@@ -35,19 +37,25 @@ import { Tip } from "@/ui/tooltip";
 import { functionsApi, type FunctionCheck, type FnArtifact, type FunctionRunnerView, type FunctionView, type Spec } from "./api";
 import { ArtifactCard, ComponentMisfit, FilesMisfit, type Back } from "./ArtifactCard";
 import { dropUpload, startUpload } from "./artifact";
+import { startCompile, useCompile, useCompileOnSave, useComponent } from "./compile";
+import { CompiledCode } from "./CompiledCode";
+import type { CompileActions } from "./CompileBar";
+import { countsByFile, saveAction, wasmLanguages, type Counts } from "./compile-logic";
+import type { Diagnostic } from "./compile-stream";
 import { ConfigPanel } from "./ConfigPanel";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import { Exports } from "./Exports";
+import { ImportsPanel, type Uses } from "./ImportsPanel";
 import { InvocationsPanel } from "./InvocationsPanel";
 import { downloadFnFile } from "./BinaryFile";
-import { addFiles, afterUpload, BUSY_STATES, cleanSource, fileOf, fileSize, forRunner, freshName, isBinary, isDirty, pathError, removeFile, renameFile, sourceKind, takesComponent, withCode, withComponent } from "./logic";
+import { addFiles, afterUpload, BUSY_STATES, cleanSource, compiles, fileOf, fileSize, forRunner, freshName, isBinary, isDirty, pathError, removeFile, renameFile, sourceKind, takesComponent, withCode, withComponent, withStarter } from "./logic";
 import { FetchedCode } from "./FetchedCode";
 
 const VSCodeIcon = brandIcon("vscode");
 import { FunctionLogs } from "./FunctionLogs";
 import { putFunction, useFunction, useFunctionLive, useRunners } from "./queries";
 import { TestPanel, emptyTest, type TestState } from "./TestPanel";
-import { openFunctionEditor, useWorkcopySync } from "./workcopy";
+import { openFunctionEditor, useWorkcopySync, workcopyApi } from "./workcopy";
 
 type Sub = "test" | "invocations" | "logs" | "connections" | "config";
 const subs = [
@@ -113,7 +121,7 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
   const [check, setCheck] = useState<Check>({ state: "idle" });
   const height = useSetting("ui.functions.editor.height");
   const checkDelay = useSetting("ui.functions.check_delay");
-  const runners = useRunners().data;
+  const { data: runners, isPending: runnersPending } = useRunners();
 
   // A newer function from the server (a deploy finished, someone else saved): take it unless we have edits.
   const [seen, setSeen] = useState(kept?.seen ?? fn);
@@ -139,7 +147,10 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
   const runnerId = runner ?? fn.runner;
   const runnerView = runners?.find((r) => r.id === runnerId);
   const savedRunner = runners?.find((r) => r.id === fn.runner);
-  const component = takesComponent(runnerView, draft, fn.code);
+  const compiled = compiles(runnerView, draft);
+  // Compiled code shows more than a list: until the runners say which it is, neither does.
+  const unsure = runnersPending && !!draft.preset && draft.tier !== "process";
+  const component = !compiled && takesComponent(runnerView, draft, fn.code);
   const fetched = sourceKind(draft.source) !== "manual";
   // The code and the picked runner don't go together: the notice says so, with the ways on and the way back.
   const misfit = component ? !fetched && !draft.artifact && !takesComponent(savedRunner, fn.spec, fn.code) : !!draft.artifact || sourceKind(draft.source) === "oci";
@@ -233,6 +244,59 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
     }
   };
 
+  // Code that Kild compiles (D363). An uploaded component says what it uses too.
+  const onSave = useCompileOnSave();
+  const compile = useCompile(fn.id);
+  const reported = useComponent(fn, !runner && (compiled || (component && !!draft.artifact && draft.artifact.digest === fn.spec.artifact?.digest)));
+  const running: Uses = { component: reported.data, of: "the component that runs now", isPending: reported.isLoading, error: reported.error, refetch: reported.refetch };
+  const lastCompile = compile?.shown?.result.component;
+  const sent = compile?.shown?.sent;
+  const behind = !!compile?.run || (!!sent && (sent.size !== files.length || files.some((f) => sent.get(f.path) !== f.content)));
+  const [at, setAt] = useState<{ path?: string; jump?: { to: Diagnostic; n: number } }>({});
+  const openPath = [at.path, draft.entry, files[0]?.path].find((p) => files.some((f) => f.path === p)) ?? "";
+  const canCompile = compiled && !runner;
+  const canDeploy = !blocked && (dirty || (compiled && !busy)); // a start or a save without a deploy leaves nothing edited, and still has to go live
+  const compileActions: CompileActions = {
+    compile: () => canCompile && void startCompile(fn.id, draft),
+    deploy: () => void deploy(),
+    noDeploy: canDeploy ? undefined : "A deploy is running",
+    jump: (d) =>
+      files.some((f) => f.path === d.file)
+        ? setAt((a) => ({ path: d.file, jump: { to: d, n: (a.jump?.n ?? 0) + 1 } }))
+        : void toast({ title: `${d.file} is not in the function any more`, description: "It was renamed or deleted since the compile. Compile again to see what is left.", tone: "info" }),
+  };
+  // A new or renamed file is the one to look at next.
+  const changeFiles = (s: Spec) => {
+    const added = s.files?.find((f) => !files.some((x) => x.path === f.path));
+    if (added) setAt({ path: added.path });
+    setDraft(s);
+  };
+
+  /** Puts a language's first files in place of the component. Saved at once and not deployed; with a runner only picked it joins the draft, like an upload. */
+  const writeHere = async (language: string) => {
+    const label = wasmLanguages[language] ?? language;
+    const ok = await confirm({
+      title: `Write this function in ${label}?`,
+      body: `A small ${label} example that you then change takes the place of ${files.length ? "its files" : "the component"}. What runs now keeps running until you deploy, and a rollback brings it back.`,
+      confirmLabel: "Start writing",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const next = withStarter(draft, language, await functionsApi.starter(language, fn.name));
+      dropUpload(fn.id);
+      if (runner) return setDraft(next);
+      const res = await functionsApi.save(fn.id, { spec: next, baseRevision: base, deploy: false });
+      await workcopyApi.discard(fn.id).catch(() => undefined); // one from before the component would come back over the new files
+      putFunction(res.function);
+      drafts.delete(fn.id);
+      setDraft(res.function.spec);
+      setBase(res.function.revision);
+    } catch (e) {
+      toast({ title: "Couldn't start the code here", description: `${errorText(e)} Nothing was changed.`, tone: "danger" });
+    }
+  };
+
   const codeEdited = isDirty(draft, withCode(draft, fn.spec));
   const back: Back | undefined = runner
     ? { name: savedRunner?.name ?? "the runner it is on", onBack: () => pickRunner() }
@@ -241,24 +305,33 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
       : undefined;
 
   return (
-    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- tab-wide ⌘S deploys; the Deploy button is the pointer and keyboard path
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- tab-wide ⌘S deploys or compiles; the buttons are the pointer and keyboard path
     <div
       className="flex flex-col gap-3"
       onKeyDown={(e) => {
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
           e.preventDefault();
-          if (dirty && !blocked) void deploy();
+          if (saveAction(e.shiftKey, canCompile, onSave) === "deploy") {
+            if (canDeploy && !e.repeat) void deploy();
+          } else if (!e.repeat) compileActions.compile();
         }
       }}
     >
       <div className="flex min-h-8 items-center gap-2">
         <RunnerSelect runners={runners} value={runnerId} onChange={pickRunner} />
         {/* Of the deployed component, so not while another runner is picked. */}
-        <Exports exports={runner ? undefined : fn.exports} />
+        <Exports exports={runner || compiled ? undefined : fn.exports} />
         <span className="flex-1" />
         <IconButton label="Discard edits" icon={Undo2} size="icon-sm" disabled={!dirty} onClick={discard} />
-        <Tip content={!dirty ? `Nothing to deploy: ${component ? "upload a component, or edit a trigger first" : "edit the code or a trigger first"}` : (blocked ?? "Save as a revision and deploy")} shortcut={dirty && !blocked ? ["mod", "s"] : undefined}>
-          <Button variant="primary" size="sm" icon={Upload} disabled={!dirty || !!blocked} onClick={() => deploy()}>
+        {compiled && (
+          <Tip content={canCompile ? "Compile the code as it is here, saved or not" : "Deploy once on this runner first"} shortcut={canCompile && onSave ? ["mod", "s"] : undefined}>
+            <Button size="sm" icon={Hammer} disabled={!canCompile} onClick={compileActions.compile}>
+              Compile
+            </Button>
+          </Tip>
+        )}
+        <Tip content={!dirty && compiled ? (busy ? "A deploy is running" : "Deploy the saved code") : !dirty ? `Nothing to deploy: ${component ? "upload a component, or edit a trigger first" : "edit the code or a trigger first"}` : (blocked ?? "Save as a revision and deploy")} shortcut={canDeploy ? (canCompile && onSave ? ["mod", "shift", "s"] : ["mod", "s"]) : undefined}>
+          <Button variant="primary" size="sm" icon={Upload} disabled={!canDeploy} onClick={() => deploy()}>
             Deploy
           </Button>
         </Tip>
@@ -288,8 +361,9 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
           onKept={takeComponent}
           onRef={(ref) => {
             dropUpload(fn.id);
-            setDraft({ ...draft, source: { kind: "oci", ref }, files: undefined, entry: undefined });
+            setDraft({ ...draft, source: { kind: "oci", ref }, files: undefined, entry: undefined, preset: undefined });
           }}
+          onWrite={writeHere}
         />
       ) : misfit ? (
         <ComponentMisfit
@@ -309,13 +383,15 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
           onManual={() => setDraft({ ...draft, source: cleanSource({ ...draft.source, kind: "manual" }) })}
         />
       ) : component ? (
-        <ArtifactCard fn={fn} spec={draft} runner={runnerView} joins={!!runner} onFile={sendComponent} onKept={takeComponent} onKeep={() => setDraft(withCode(draft, fn.spec))}>
+        <ArtifactCard fn={fn} spec={draft} runner={runnerView} joins={!!runner} onFile={sendComponent} onKept={takeComponent} onKeep={() => setDraft(withCode(draft, fn.spec))} onWrite={writeHere} uses={reported.isEnabled ? running : undefined}>
           <CheckBar check={shownCheck} dirty={dirty} fn={fn} busy={busy} />
         </ArtifactCard>
       ) : draft.image && !files.length ? (
         <Field label="Image" htmlFor="k-fn-image" hint="It serves HTTP on $PORT (8080 unless set). Kild calls it for every trigger.">
           <Input id="k-fn-image" mono value={draft.image} onChange={(e) => setDraft({ ...draft, image: e.target.value })} />
         </Field>
+      ) : unsure ? (
+        <Skeleton className="h-[360px] rounded-[12px]" />
       ) : (
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- dropping files is a shortcut; Upload files is the keyboard path
         <section
@@ -328,15 +404,26 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
             void upload([...e.dataTransfer.files]);
           }}
         >
-          <FileList spec={draft} onOpen={openVSCode} onUpload={pickFiles} onChange={setDraft} />
-          <div className="border-t border-line p-2">
-            <Button variant="primary" size="lg" icon={VSCodeIcon} onClick={() => openVSCode()} className="w-full">
-              Open in VS Code
-            </Button>
-          </div>
+          <FileList
+            spec={draft}
+            onOpen={openVSCode}
+            onUpload={pickFiles}
+            onChange={compiled ? changeFiles : setDraft}
+            here={compiled ? { path: openPath, counts: countsByFile(compile?.shown?.diagnostics ?? []), dimmed: behind, onOpen: (path) => setAt({ path }) } : undefined}
+          />
+          {compiled ? (
+            <CompiledCode id={fn.id} spec={draft} setSpec={setDraft} path={openPath} jump={at.jump} state={compile} dimmed={behind} actions={compileActions} />
+          ) : (
+            <div className="border-t border-line p-2">
+              <Button variant="primary" size="lg" icon={VSCodeIcon} onClick={() => openVSCode()} className="w-full">
+                Open in VS Code
+              </Button>
+            </div>
+          )}
           <CheckBar check={shownCheck} dirty={dirty} fn={fn} busy={busy} />
         </section>
       )}
+      {compiled && <ImportsPanel card chips uses={lastCompile ? { component: lastCompile, of: "the last compile" } : running} empty="Compile once to see it" />}
 
       <div className="@container flex items-center gap-1">
         <Tabs
@@ -452,10 +539,18 @@ function CheckBar({ check, dirty, fn, busy }: { check: Check; dirty: boolean; fn
   );
 }
 
+/** Files that open in the tab's own editor (D363): which one is open, and each one's problems. */
+interface Here {
+  path: string;
+  counts: ReadonlyMap<string, Counts>;
+  dimmed: boolean;
+  onOpen(path: string): void;
+}
+
 // The function's files as a Finder-style list. Editing happens in VS Code
-// (D122): a row opens it at that file; the menu renames, sets the entry,
-// downloads, replaces or deletes.
-function FileList({ spec, onOpen, onChange, onUpload }: { spec: Spec; onOpen(path?: string): void; onChange(s: Spec): void; onUpload(replace?: string): void }) {
+// (D122): a row opens it at that file, or in the editor below for code that Kild
+// compiles; the menu renames, sets the entry, downloads, replaces or deletes.
+function FileList({ spec, onOpen, onChange, onUpload, here }: { spec: Spec; onOpen(path?: string): void; onChange(s: Spec): void; onUpload(replace?: string): void; here?: Here }) {
   const files = spec.files ?? [];
   const spring = useSpring("snappy");
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -483,6 +578,7 @@ function FileList({ spec, onOpen, onChange, onUpload }: { spec: Spec; onOpen(pat
     const p = f.path;
     const bin = isBinary(f);
     return [
+      ...(here ? [{ kind: "item" as const, label: "Open", icon: FileCode2, onSelect: () => here.onOpen(p) }] : []),
       { kind: "item", label: "Open in VS Code", icon: VSCodeIcon, onSelect: () => onOpen(p) },
       { kind: "separator" },
       { kind: "item", label: "Rename", icon: FileCode2, onSelect: () => (setRenaming(p), setName(p)) },
@@ -504,6 +600,7 @@ function FileList({ spec, onOpen, onChange, onUpload }: { spec: Spec; onOpen(pat
           {files.length} · {bytes(total, 1)}
         </span>
         <span className="flex-1" />
+        {here && <IconButton label="Open in VS Code" icon={VSCodeIcon} size="icon-sm" onClick={() => onOpen(here.path)} />}
         <IconButton label="New file" icon={FilePlus2} size="icon-sm" onClick={add} />
         <Tip content="Upload files: binary files (.wasm, data) are kept as they are. You can also drop files here.">
           <IconButton label="Upload files" icon={FileUp} size="icon-sm" onClick={() => onUpload()} />
@@ -528,7 +625,7 @@ function FileList({ spec, onOpen, onChange, onUpload }: { spec: Spec; onOpen(pat
                   className={cn("k-ring h-8 w-full rounded-sm bg-surface-2 px-2.5 font-mono text-xs text-fg outline-none", err && "shadow-[0_0_0_1px_var(--color-danger)]")}
                 />
               ) : (
-                <FileRow path={f.path} size={bytes(fileSize(f), 1)} binary={isBinary(f)} entry={spec.entry === f.path} onOpen={() => onOpen(f.path)} onRename={() => (setRenaming(f.path), setName(f.path))} menu={() => menu(f)} />
+                <FileRow path={f.path} size={bytes(fileSize(f), 1)} binary={isBinary(f)} entry={spec.entry === f.path} here={here} onOpen={() => (here ? here.onOpen(f.path) : onOpen(f.path))} onRename={() => (setRenaming(f.path), setName(f.path))} menu={() => menu(f)} />
               )}
             </motion.li>
           ))}
@@ -538,23 +635,37 @@ function FileList({ spec, onOpen, onChange, onUpload }: { spec: Spec; onOpen(pat
   );
 }
 
-function FileRow({ path, size, binary, entry, onOpen, onRename, menu }: { path: string; size: string; binary: boolean; entry: boolean; onOpen(): void; onRename(): void; menu: () => MenuEntry[] }) {
+const countWords = (n: Counts) => [n.errors && `${n.errors} ${n.errors === 1 ? "error" : "errors"}`, n.warnings && `${n.warnings} ${n.warnings === 1 ? "warning" : "warnings"}`].filter(Boolean).join(", ");
+
+function FileRow({ path, size, binary, entry, here, onOpen, onRename, menu }: { path: string; size: string; binary: boolean; entry: boolean; here?: Here; onOpen(): void; onRename(): void; menu: () => MenuEntry[] }) {
   const onContextMenu = useContextMenu(menu);
   const Icon = binary ? FileDigit : FileCode2;
+  const n = here?.counts.get(path);
+  const open = here?.path === path;
   return (
     <button
       type="button"
+      aria-current={open || undefined}
       onClick={onOpen}
       onDoubleClick={onRename}
       onContextMenu={onContextMenu}
-      title={binary ? `${path}: binary, kept as it is` : `Open ${path} in VS Code`}
-      className="k-ring group flex h-8 w-full items-center gap-2.5 rounded-sm px-2.5 text-left transition-[background-color,scale] duration-[calc(140ms*var(--k-dur,1))] hover:bg-tint/[0.05] active:scale-[0.99]"
+      title={binary ? `${path}: binary, kept as it is` : here ? `Open ${path}` : `Open ${path} in VS Code`}
+      className={cn("k-ring group flex h-8 w-full items-center gap-2.5 rounded-sm px-2.5 text-left transition-[background-color,scale] duration-[calc(140ms*var(--k-dur,1))] hover:bg-tint/[0.05] active:scale-[0.99]", open && "bg-tint/[0.06]")}
     >
       <Icon size={14} className={cn("shrink-0", entry ? "text-accent" : "text-fg-subtle")} aria-hidden />
       <span className="min-w-0 truncate font-mono text-xs text-fg">{path}</span>
       {entry && <span className="shrink-0 rounded-full bg-accent/12 px-1.5 py-px text-[10px] font-medium text-accent">entry</span>}
       {binary && <span className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 py-px text-[10px] font-medium text-fg-muted">binary</span>}
       <span className="flex-1" />
+      {n && (
+        <span
+          title={countWords(n)}
+          className={cn("min-w-4 shrink-0 rounded-full px-1.5 py-px text-center text-[10px] font-medium tabular transition-opacity duration-150", n.errors ? "bg-danger/12 text-danger" : "bg-warning/12 text-warning", here?.dimmed && "opacity-50")}
+        >
+          <span aria-hidden>{n.errors || n.warnings}</span>
+          <span className="sr-only">{countWords(n)}</span>
+        </span>
+      )}
       <span className="shrink-0 text-2xs text-fg-subtle tabular">{size}</span>
       <ChevronRight size={13} aria-hidden className="shrink-0 -translate-x-1 text-fg-faint opacity-0 transition-[opacity,translate] duration-[calc(160ms*var(--k-dur,1))] group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100" />
     </button>

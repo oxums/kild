@@ -31,6 +31,8 @@ import { Tip } from "@/ui/tooltip";
 import { functionsApi, type FnArtifact, type FunctionRunnerView, type FunctionView, type Spec } from "./api";
 import { uploadLine, useUpload, type Upload } from "./artifact";
 import { saveBlob } from "./BinaryFile";
+import { WriteHere } from "./CompiledCode";
+import { ImportsPanel, type Uses } from "./ImportsPanel";
 import { originLabel, sourceErrors, sourceKind } from "./logic";
 
 /** The file name of the component a new function starts with (core/api starterArtifact). */
@@ -213,8 +215,8 @@ export function ComponentRow({ artifact: a, from }: { artifact: FnArtifact; from
   );
 }
 
-/** Manual source: the component in the function, and the box that replaces it. joins, onKept: see UploadArea. children: the check and deploy bar. */
-export function ArtifactCard({ fn, spec, runner, joins, onFile, onKept, onKeep, children }: { fn: FunctionView; spec: Spec; runner: FunctionRunnerView | undefined; joins: boolean; onFile(f: File): void; onKept(a: FnArtifact): void; onKeep(): void; children: ReactNode }) {
+/** Manual source: the component in the function, and the box that replaces it. joins, onKept: see UploadArea. onWrite: start with source files instead. uses: what the deployed component asks for, when that is the one shown. children: the check and deploy bar. */
+export function ArtifactCard({ fn, spec, runner, joins, onFile, onKept, onKeep, onWrite, uses, children }: { fn: FunctionView; spec: Spec; runner: FunctionRunnerView | undefined; joins: boolean; onFile(f: File): void; onKept(a: FnArtifact): void; onKeep(): void; onWrite(language: string): Promise<void>; uses?: Uses; children: ReactNode }) {
   const a = spec.artifact;
   const files = spec.files?.length ?? 0;
   const accepts = runner?.interfaces?.join(", ");
@@ -271,8 +273,10 @@ export function ArtifactCard({ fn, spec, runner, joins, onFile, onKept, onKeep, 
           )}
         </div>
       )}
-      <div className="px-2 pb-2">
+      {uses && <ImportsPanel uses={uses} empty="Deploy it to see it" />}
+      <div className={cn("flex flex-col gap-1 px-2 pb-2", uses && "border-t border-line pt-2")}>
         <UploadArea id={fn.id} title={a && !starter ? "Replace it with a new build" : "Upload your component"} max={runner?.maxArtifactBytes} joins={joins} over={over} input={input} onFile={onFile} onKept={onKept} />
+        <WriteHere languages={runner?.presets} onWrite={onWrite} />
       </div>
       {children}
     </section>
@@ -305,7 +309,7 @@ const BackButton = ({ back }: { back: Back }) => (
 );
 
 /** Source files, and a runner of components was picked: an upload or a reference takes their place in the draft. edited: some of the code was never deployed. */
-export function FilesMisfit({ id, runner, edited, back, onFile, onKept, onRef }: { id: string; runner: FunctionRunnerView | undefined; edited: boolean; back?: Back; onFile(f: File): void; onKept(a: FnArtifact): void; onRef(ref: string): void }) {
+export function FilesMisfit({ id, runner, edited, back, onFile, onKept, onRef, onWrite }: { id: string; runner: FunctionRunnerView | undefined; edited: boolean; back?: Back; onFile(f: File): void; onKept(a: FnArtifact): void; onRef(ref: string): void; onWrite(language: string): Promise<void> }) {
   const [ref, setRef] = useState("");
   const [tried, setTried] = useState(false);
   const error = sourceErrors({ kind: "oci", ref }).ref;
@@ -330,6 +334,7 @@ export function FilesMisfit({ id, runner, edited, back, onFile, onKept, onRef }:
         </Field>
         <Button type="submit">Use it</Button>
       </form>
+      <WriteHere languages={runner?.presets} onWrite={onWrite} />
       {back && (
         <div>
           <BackButton back={back} />

@@ -3,7 +3,9 @@
 #   pull request, push to master → tests on Linux (amd64 and arm64, with the
 #                                  sandbox tests, which run nowhere else) and
 #                                  Windows, the Go component against the real
-#                                  program, and the RustSec advisories
+#                                  program, a function in every language
+#                                  compiled and called, and the RustSec
+#                                  advisories
 #   every Monday                 → the advisories again: an advisory for Wasmtime
 #                                  means a new f-wasm release
 #   tag f-wasm-v<version>        → all of it, then a GitHub release with
@@ -117,6 +119,12 @@ jobs:
           if ldd "$bin" 2>&1 | grep -q '=>'; then echo "::error::f-wasm is not static"; exit 1; fi
       - name: The Go component against this program
         run: KILD_F_WASM="$PWD/tools/f-wasm/target/$TARGET/release/f-wasm" go test ./plugins/function/wasm/... ./sdk/go/fnstream/
+      - uses: actions/upload-artifact@v7 # for the job languages
+        with:
+          name: program-${{ matrix.arch }}
+          path: tools/f-wasm/target/${{ matrix.target }}/release/f-wasm
+          retention-days: 1
+          if-no-files-found: error
       # The setting gvisor=on: the same suite with the process inside runsc,
       # rootless like a Kild that does not run as root, then as root.
       - name: The same inside gVisor
@@ -148,6 +156,46 @@ jobs:
           name: f-wasm-${{ matrix.arch }}
           path: dist/*.tar.gz
           if-no-files-found: error
+
+  # Compiles a function in each language with the presets of
+  # plugins/function/wasm/presets and calls it over HTTP, on a schedule and with
+  # a queue message, on the program built above.
+  languages:
+    name: ${{ matrix.language }} (${{ matrix.arch }})
+    if: github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        language: [rust, go, javascript, python]
+        include:
+          - { arch: amd64, os: ubuntu-latest }
+          - { arch: arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: f-wasm-languages-${{ matrix.arch }}-${{ hashFiles('go.sum') }}
+          restore-keys: f-wasm-languages-${{ matrix.arch }}-
+      - uses: actions/download-artifact@v8
+        with:
+          name: program-${{ matrix.arch }}
+          path: ${{ runner.temp }}/f-wasm
+      - name: Compile and call
+        run: |
+          chmod +x "$RUNNER_TEMP/f-wasm/f-wasm"
+          KILD_F_WASM="$RUNNER_TEMP/f-wasm/f-wasm" just test-wasm-presets ${{ matrix.language }}
 
   windows:
     if: github.event_name != 'schedule'
@@ -203,6 +251,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
+          pattern: f-wasm-*
           path: dist
           merge-multiple: true
       - name: Publish the release

@@ -28,6 +28,7 @@ import (
 	"github.com/lu2000luk/kild/core/store"
 	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
 	"github.com/lu2000luk/kild/gen/kild/function/v1/functionv1connect"
+	"github.com/lu2000luk/kild/plugins/function/wasm/presets"
 )
 
 // SetArtifactMax bounds a function's compiled code.
@@ -129,7 +130,9 @@ func (s *Service) OpenArtifact(ctx context.Context, projectID, resID string, a *
 	}
 	w, f, err := s.Artifacts.OpenWasm(ctx, artifactRepo(resID), a.Manifest)
 	if errors.Is(err, registry.ErrNotFound) {
-		if aerr := s.adoptArtifact(ctx, projectID, resID, a); aerr == nil {
+		if cw, cf, cerr := s.Artifacts.OpenWasm(ctx, compileRepo(resID), a.Manifest); cerr == nil { // a compile of the editor
+			w, f, err = cw, cf, nil
+		} else if aerr := s.adoptArtifact(ctx, projectID, resID, a); aerr == nil {
 			w, f, err = s.Artifacts.OpenWasm(ctx, artifactRepo(resID), a.Manifest)
 		} else if !errors.Is(aerr, registry.ErrNotFound) {
 			return nil, nil, aerr
@@ -185,11 +188,13 @@ func (s *Service) CheckCode(ctx context.Context, caps *functionv1.Capabilities, 
 	if err := checkRunner(caps, sp); err != nil || sp.Artifact == nil {
 		return err
 	}
-	a, f, err := s.OpenArtifact(ctx, projectID, resID, sp.Artifact)
+	a, v, err := s.Component(ctx, caps, projectID, resID, sp.Artifact)
 	if err != nil {
 		return err
 	}
-	_ = f.Close() // read-only
+	if why := v.refusal(); why != "" {
+		return fmt.Errorf("%w: %s", store.ErrInvalid, why)
+	}
 	sp.Artifact = a
 	return nil
 }
@@ -200,10 +205,10 @@ func checkRunner(caps *functionv1.Capabilities, sp *Spec) error {
 	switch {
 	case sp.Limits.Fuel > 0 && !caps.GetFuel():
 		return fmt.Errorf("%w: this runner does not count fuel, so limits.fuel would not stop anything: set it to 0, or pick f/wasm for this function", store.ErrInvalid)
-	case caps.GetArtifacts() && len(sp.Files) > 0:
-		return fmt.Errorf("%w: this runner runs a compiled WebAssembly component, not source files: upload the .wasm file (PUT /v1/functions/{id}/artifact), or pick f/deno, f/workerd or f/source for these files", store.ErrInvalid)
-	case caps.GetArtifacts() && sp.Artifact == nil && !fetched:
-		return fmt.Errorf("%w: the function has no code yet: upload its .wasm component (PUT /v1/functions/{id}/artifact), or set its source to an OCI reference or a repository", store.ErrInvalid)
+	case caps.GetArtifacts() && len(sp.Files) > 0 && presets.Of(sp.Preset) == nil:
+		return fmt.Errorf("%w: this runner runs WebAssembly, and Kild compiles only %s to it: set spec.preset to the language of these files, upload a compiled .wasm file instead (PUT /v1/functions/{id}/artifact), or pick f/deno, f/workerd or f/source for them", store.ErrInvalid, strings.Join(presets.IDs(), ", "))
+	case caps.GetArtifacts() && sp.Artifact == nil && len(sp.Files) == 0 && !fetched:
+		return fmt.Errorf("%w: the function has no code yet: write it in one of the languages Kild compiles, upload its .wasm component (PUT /v1/functions/{id}/artifact), or set its source to an OCI reference or a repository", store.ErrInvalid)
 	case !caps.GetArtifacts() && sp.Artifact != nil:
 		return fmt.Errorf("%w: this runner runs source files, not a WebAssembly component: pick f/wasm for this function, or replace the component with files", store.ErrInvalid)
 	case !caps.GetArtifacts() && sp.Source != nil && sp.Source.Kind == SourceOCI:
@@ -269,6 +274,9 @@ func (s *Service) fetchedArtifact(ctx context.Context, caps *functionv1.Capabili
 		return nil, notes, sentence(invalid(s.artifactErr(err, limit))) + ". Then redeploy."
 	}
 	out.Artifact = artifactOf(w)
+	if err := s.CheckCode(ctx, caps, snap.ProjectID, resID, &out); err != nil {
+		return nil, notes, sentence(invalid(err)) + ". Then redeploy."
+	}
 	return withSpec(snap.Resource, &out, append(notes, fmt.Sprintf("the component is %s (%d bytes)", w.Digest, w.Size)))
 }
 
@@ -293,7 +301,7 @@ func pickWasm(files []registry.ImageFile, want string) (registry.ImageFile, erro
 	case len(found) == 1:
 		return found[0], nil
 	case len(found) == 0:
-		return registry.ImageFile{}, errors.New("there is no .wasm file: point Settings → Source → Path at the compiled component (a repository has to contain it; to compile it on the server, use the build source with a Dockerfile)")
+		return registry.ImageFile{}, errors.New("there is no .wasm file: point Settings → Source → Path at the compiled component, or at a folder with a function in Rust, Go, JavaScript or Python, which Kild compiles (name its main file in Settings → Source → Entry when it has an unusual name). Anything else needs the build source with a Dockerfile")
 	}
 	return registry.ImageFile{}, fmt.Errorf("there are several components (%s): name the one to run in Settings → Source → Entry", strings.Join(names, ", "))
 }

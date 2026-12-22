@@ -19,6 +19,7 @@ import (
 func (s *Service) Run(ctx context.Context) {
 	defer s.FlushRecords(context.Background()) // last: answers still going out queue theirs
 	defer s.late.Wait()
+	defer s.stopBuilds()
 	defer s.closeDoor() // functions that still answer may use it
 	defer s.stopConsumers()
 	defer s.closeGateway()

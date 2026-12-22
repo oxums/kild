@@ -1,0 +1,35 @@
+// Answers with the value of the key greeting.
+// Set up once: go get go.bytecodealliance.org/wasi/wasihttp && go get -tool github.com/bytecodealliance/componentize-go
+// Build: go tool componentize-go build
+// On Windows its download fails (0.5.4): run componentize-go.exe from github.com/bytecodealliance/componentize-go/releases
+package main
+
+import (
+	"io"
+	"net/http"
+	"os"
+
+	"go.bytecodealliance.org/wasi/wasihttp"
+)
+
+func init() { wasihttp.HandleFunc(handle) }
+
+func main() {}
+
+func handle(w http.ResponseWriter, r *http.Request) {
+	req, err := http.NewRequest("GET", os.Getenv("KILD_API")+"/v1/data/kv/settings/keys/greeting", nil)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+os.Getenv("KILD_TOKEN"))
+	res, err := wasihttp.DefaultClient.Do(req)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	defer res.Body.Close()
+	w.Header().Set("Content-Type", res.Header.Get("Content-Type"))
+	w.WriteHeader(res.StatusCode)
+	io.Copy(w, res.Body)
+}

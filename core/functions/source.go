@@ -12,8 +12,9 @@ package functions
 // Code tab's read-only view all use it.
 //
 // A runner that takes compiled components (f/wasm, artifact.go) gets the .wasm
-// file of a git or build source, or one pulled from an OCI registry (oci); the
-// snapshot then names it by digest (spec.function.artifact).
+// file of a git or build source, or one pulled from an OCI registry (oci), or
+// what the function's own files compile to (compile.go); the snapshot then
+// names it by digest (spec.function.artifact).
 
 import (
 	"context"
@@ -29,6 +30,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
+	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
 )
 
 // Source kinds.
@@ -58,7 +60,7 @@ type Source struct {
 	Repo          string `json:"repo,omitempty" doc:"git, build: the repository, as source providers name it (github.com/owner/name) or a clone URL. Private repositories need a source provider that reaches them (Settings → Components → g/github)."`
 	Branch        string `json:"branch,omitempty" doc:"Empty: the repository's default branch."`
 	Path          string `json:"path,omitempty" doc:"git: the file or folder in the repository (empty: its root), e.g. workers/hello.ts. build: the file or folder in the built image, relative to its working directory (dist/worker.js) or absolute (/app/dist)."`
-	Entry         string `json:"entry,omitempty" doc:"The entry file among the fetched files (relative to the path). Empty: the only file, or the first of functions.source.entry_names; f/wasm: the only .wasm file."`
+	Entry         string `json:"entry,omitempty" doc:"The entry file among the fetched files (relative to the path). Empty: the only file, or the first of functions.source.entry_names; f/wasm: the only .wasm file, or for source files in a language Kild compiles, src/main.rs, main.go, function.ts, main.py and the like."`
 	Builder       string `json:"builder,omitempty" enum:"auto,dockerfile,buildpacks,nixpacks," doc:"build: the builder, as a service's Builder setting (empty or auto: the default builder)."`
 	RootDirectory string `json:"rootDirectory,omitempty" doc:"build: the folder the build runs in (monorepos)."`
 	AutoDeploy    *bool  `json:"autoDeploy,omitempty" doc:"git, build: a push to the branch redeploys the function (default true). git sources redeploy only when the push changes the path."`
@@ -174,6 +176,25 @@ func plan(r *domain.Resource) *deploy.FetchPlan {
 	return p
 }
 
+// plan is the package's plan, or a compile (compile.go) when the runner takes
+// components and the function is source files.
+func (s *Service) plan(r *domain.Resource) *deploy.FetchPlan {
+	sp := Of(r)
+	if sp.Artifact != nil || !sp.Compiled() {
+		return plan(r)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	runner, err := s.Runner(ctx, nil, nil, r)
+	if err == nil {
+		var caps *functionv1.Capabilities
+		if caps, err = s.lastCaps(ctx, runner); err == nil && !caps.GetArtifacts() {
+			return nil // a runner of files, with the preset of an earlier one
+		}
+	}
+	return &deploy.FetchPlan{Compile: true, What: sp.Entry} // with an error too: fetched explains it
+}
+
 // fetched is the deploy seam deploy.FetchedFunction.
 func (s *Service) fetched(ctx context.Context, snap *deploy.Snapshot, p *deploy.FetchPlan, image string) (*domain.Resource, []string, string) {
 	if s.ImageFiles == nil || s.Artifacts == nil {
@@ -191,11 +212,18 @@ func (s *Service) fetched(ctx context.Context, snap *deploy.Snapshot, p *deploy.
 	if err := checkRunner(caps, sp); err != nil {
 		return nil, nil, sentence(invalid(err)) + "."
 	}
+	if p.Compile {
+		if !caps.GetArtifacts() {
+			return snap.Resource, nil, ""
+		}
+		return s.compileFetched(ctx, caps, snap, p, sp, *sp)
+	}
 	maxBytes, maxFiles := SetFilesMax.Get(s.Config, config.Instance), SetSourceMaxFiles.Get(s.Config, config.Instance)
 	limits := "functions.files.max_bytes / functions.source.max_files"
 	if caps.GetArtifacts() {
 		maxBytes, limits = int(s.ArtifactLimit(caps)), "functions.artifact.max_bytes / functions.source.max_files"
 	}
+	whole := ctx
 	ctx, cancel := context.WithTimeout(ctx, SetSourceReadTimeout.Get(s.Config, config.Instance))
 	defer cancel()
 	if p.Pull {
@@ -221,6 +249,16 @@ func (s *Service) fetched(ctx context.Context, snap *deploy.Snapshot, p *deploy.
 		return nil, notes, fmt.Sprintf("Kild could not read the code out of the built image %s: %v. Check that the image registry is reachable (Settings → Registry), then redeploy.", image, err)
 	}
 	if caps.GetArtifacts() {
+		if src := s.repoSource(sp, got); src != nil {
+			if err := src.Check(SetFilesMax.Get(s.Config, config.Instance)); err != nil {
+				return nil, notes, fmt.Sprintf("The fetched code cannot be compiled: %s. Point Settings → Source → Path at the function's own folder, then redeploy.", strings.TrimSuffix(invalid(err), "."))
+			}
+			out := *sp
+			out.Files, out.Entry = nil, ""
+			out.Origin = &Origin{Kind: sp.Source.Kind, Repo: sp.Source.Repo, Branch: sp.Source.Branch, Commit: snap.CommitSha, Path: sp.Source.Path, FetchedAt: time.Now().UTC()}
+			r, more, fail := s.compileFetched(whole, caps, snap, p, src, out)
+			return r, append(notes, more...), fail
+		}
 		return s.fetchedArtifact(ctx, caps, snap, p.ResourceID, got, notes)
 	}
 	files := make([]File, 0, len(got))

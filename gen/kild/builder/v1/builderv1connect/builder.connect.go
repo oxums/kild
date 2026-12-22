@@ -56,7 +56,7 @@ type BuilderServiceClient interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
 	Validate(context.Context, *connect.Request[v1.ValidateRequest]) (*connect.Response[v1.ValidateResponse], error)
 	Detect(context.Context, *connect.Request[v1.DetectRequest]) (*connect.Response[v1.DetectResponse], error)
-	// Step events and log lines, then exactly one result (or an error).
+	// Step events, progress and log lines, then exactly one result (or an error).
 	//
 	// Build is idempotent by build_id. Calling it with the id of a build that is
 	// still running attaches to it: the stream replays that build's events from
@@ -155,7 +155,7 @@ type BuilderServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
 	Validate(context.Context, *connect.Request[v1.ValidateRequest]) (*connect.Response[v1.ValidateResponse], error)
 	Detect(context.Context, *connect.Request[v1.DetectRequest]) (*connect.Response[v1.DetectResponse], error)
-	// Step events and log lines, then exactly one result (or an error).
+	// Step events, progress and log lines, then exactly one result (or an error).
 	//
 	// Build is idempotent by build_id. Calling it with the id of a build that is
 	// still running attaches to it: the stream replays that build's events from

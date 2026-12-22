@@ -40,7 +40,7 @@ import { SpinnerClassic } from "@/ui/spinners";
 import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
 import { functionsApi, type FnSource, type FunctionView } from "./api";
-import { BUSY_STATES, cleanSource, forRunner, originLabel, originText, sourceErrors, sourceKind, switchSource, takesComponent, type SourceKind } from "./logic";
+import { BUSY_STATES, cleanSource, compiles, forRunner, originLabel, originText, sourceErrors, sourceKind, switchSource, takesComponent, type SourceKind } from "./logic";
 import { putFunction, useFunction, useRunners } from "./queries";
 
 const HINTS: Record<SourceKind, string> = {
@@ -52,7 +52,7 @@ const HINTS: Record<SourceKind, string> = {
 /** The same on a runner that takes one compiled component. */
 const COMPONENT_HINTS: Record<SourceKind, string> = {
   manual: "The code is the .wasm component you upload in the Code tab.",
-  git: "A .wasm component in a repository, fetched at every deploy. Pushes that change it redeploy.",
+  git: "A .wasm component in a repository, or a function in Rust, Go, JavaScript, TypeScript or Python that Kild compiles at every deploy. Pushes that change it redeploy.",
   build: "Kild builds the repository and runs the .wasm component of the result, e.g. /out/app.wasm of a Dockerfile.",
   oci: HINTS.oci,
 };
@@ -82,8 +82,10 @@ function Editor({ fn }: { fn: FunctionView }) {
   const runners = useRunners().data;
   const runner = runners?.find((r) => r.id === fn.runner);
   const tier = runner?.tier || fn.spec.tier;
-  const component = takesComponent(runner, fn.spec, fn.code);
   const kind = sourceKind(draft);
+  const wasm = takesComponent(runner, fn.spec, fn.code);
+  // Files that Kild compiles (D363) are the Code tab's, like any other files; what is fetched is still a component.
+  const component = wasm && !(kind === "manual" && compiles(runner, fn.spec));
   const key = (s: FnSource) => JSON.stringify(cleanSource(s));
   const dirty = key(draft) !== key(saved);
 
@@ -108,9 +110,9 @@ function Editor({ fn }: { fn: FunctionView }) {
     },
   });
   const processOnly = tier === "process";
-  const fetchDisabled = processOnly ? "This runner builds a container from the function's own files: pick an isolate runner (f/deno or f/workerd, or f/wasm for a component) in the Code tab first." : undefined;
+  const fetchDisabled = processOnly ? "This runner builds a container from the function's own files: pick an isolate runner (f/deno or f/workerd, or f/wasm for WebAssembly) in the Code tab first." : undefined;
   // Four options fit the narrowest panel only small, with short names and no icons.
-  const four = component || kind === "oci" || sourceKind(saved) === "oci";
+  const four = wasm || kind === "oci" || sourceKind(saved) === "oci";
   // Back on Manual a component's function keeps what it fetched last.
   const keeps = fn.spec.artifact ?? fn.code?.artifact;
   const noCode = kind === "manual" && component && !keeps ? "No deployment has fetched a component to keep. Upload one instead: Code tab, Upload instead." : undefined;
@@ -148,9 +150,9 @@ function Editor({ fn }: { fn: FunctionView }) {
           four
             ? [
                 { value: "manual", label: "Manual" },
-                { value: "git", label: "Git", title: "A .wasm file of a repository", disabled: kind === "git" ? undefined : fetchDisabled },
+                { value: "git", label: "Git", title: "A .wasm file or source files of a repository", disabled: kind === "git" ? undefined : fetchDisabled },
                 { value: "build", label: "Build", title: "The .wasm file a build of the repository writes", disabled: kind === "build" ? undefined : fetchDisabled },
-                { value: "oci", label: "Registry", title: "A component by its OCI reference", disabled: kind === "oci" || component ? undefined : "This runner runs source files: pick f/wasm in the Code tab first." },
+                { value: "oci", label: "Registry", title: "A component by its OCI reference", disabled: kind === "oci" || wasm ? undefined : "This runner runs source files: pick f/wasm in the Code tab first." },
               ]
             : [
                 { value: "manual", label: "Manual", icon: FileCode2 },
@@ -207,7 +209,7 @@ function Editor({ fn }: { fn: FunctionView }) {
                 kind === "build"
                   ? `${component ? "The .wasm file, or its folder, in" : "In"} the built image, relative to its working directory`
                   : component
-                    ? "The .wasm file, or its folder; empty: the only one in the repository"
+                    ? "The .wasm file, or the folder with it or with the source; empty: the whole repository"
                     : "A file or a folder; empty: the whole repository"
               }
             >
@@ -216,7 +218,7 @@ function Editor({ fn }: { fn: FunctionView }) {
                 mono
                 spellCheck={false}
                 autoComplete="off"
-                placeholder={component ? (kind === "git" ? "dist/app.wasm" : "/out/app.wasm") : kind === "git" ? "workers/hello.ts" : "dist/worker.js"}
+                placeholder={component ? (kind === "git" ? "functions/hello" : "/out/app.wasm") : kind === "git" ? "workers/hello.ts" : "dist/worker.js"}
                 value={draft.path ?? ""}
                 aria-invalid={!!shown("path")}
                 onChange={(e) => set({ path: e.target.value })}
@@ -233,7 +235,7 @@ function Editor({ fn }: { fn: FunctionView }) {
               </Field>
             </div>
           </Reveal>
-          <Field label="Entry file" htmlFor="k-fn-entry" error={shown("entry")} hint={component ? "Which .wasm file, when the folder has several. Empty: the only one" : "Among the fetched files. Empty: the only file, or index.ts, worker.js…"}>
+          <Field label="Entry file" htmlFor="k-fn-entry" error={shown("entry")} hint={component ? (kind === "git" ? "Which .wasm or source file, when the folder has several. Empty: found by itself" : "Which .wasm file, when the folder has several. Empty: the only one") : "Among the fetched files. Empty: the only file, or index.ts, worker.js…"}>
             <Input id="k-fn-entry" mono spellCheck={false} autoComplete="off" placeholder="Automatic" value={draft.entry ?? ""} onChange={(e) => set({ entry: e.target.value })} />
           </Field>
           <label htmlFor="k-fn-autodeploy" className="flex h-8 cursor-pointer items-center justify-between gap-3 text-xs text-fg-muted">

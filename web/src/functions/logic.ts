@@ -263,16 +263,23 @@ export function takesComponent(runner: FunctionRunnerView | undefined, spec: Spe
   return !!(spec.artifact || code?.artifact) || sourceKind(spec.source) === "oci";
 }
 
+/** Kild compiles its files to the component the runner takes (f/wasm with a preset, D363). A container's files in the same language are another program. */
+export const compiles = (runner: FunctionRunnerView | undefined, spec: Spec): boolean =>
+  !!runner?.artifacts && !!spec.preset && spec.tier !== "process" && !!runner.presets?.includes(spec.preset) && !!spec.files?.length && !spec.artifact && sourceKind(spec.source) === "manual";
+
+/** s with a language's first files as its code, in place of its source or component. */
+export const withStarter = (s: Spec, preset: string, starter: { entry: string; files: FnFile[] }): Spec => ({ ...s, tier: undefined, source: undefined, origin: undefined, artifact: undefined, preset, entry: starter.entry, files: starter.files });
+
 /** What is saved: a runner of components refuses files, also old ones kept behind a fetched source. */
 export function forRunner(s: Spec, component: boolean): Spec {
-  return component && s.files?.length && sourceKind(s.source) !== "manual" ? { ...s, files: undefined, entry: undefined } : s;
+  return component && s.files?.length && sourceKind(s.source) !== "manual" ? { ...s, files: undefined, entry: undefined, preset: undefined } : s;
 }
 
-/** s with the code of `from`: its source, and its files or component. */
-export const withCode = (s: Spec, from: Spec): Spec => ({ ...s, source: from.source, files: from.files, entry: from.entry, artifact: from.artifact });
+/** s with the code of `from`: its source, and its files (with their language) or component. */
+export const withCode = (s: Spec, from: Spec): Spec => ({ ...s, source: from.source, files: from.files, entry: from.entry, preset: from.preset, artifact: from.artifact });
 
 /** s with an uploaded component as its code, in place of its source and files. */
-export const withComponent = (s: Spec, artifact: FnArtifact): Spec => ({ ...s, source: cleanSource({ ...s.source, kind: "manual" }), files: undefined, entry: undefined, origin: undefined, artifact });
+export const withComponent = (s: Spec, artifact: FnArtifact): Spec => ({ ...s, source: cleanSource({ ...s.source, kind: "manual" }), files: undefined, entry: undefined, preset: undefined, origin: undefined, artifact });
 
 /** The draft once at most the component changed on the server (an upload here or from CI): it takes the new one and keeps your other edits. undefined: more than that changed. */
 export function afterUpload(draft: Spec, seen: Spec, now: Spec): Spec | undefined {

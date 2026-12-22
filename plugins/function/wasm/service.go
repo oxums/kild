@@ -17,6 +17,7 @@ import (
 	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
 	"github.com/lu2000luk/kild/gen/kild/function/v1/functionv1connect"
 	"github.com/lu2000luk/kild/plugins/function/internal/manifest"
+	"github.com/lu2000luk/kild/plugins/function/wasm/presets"
 )
 
 type service struct {
@@ -39,6 +40,8 @@ func (r *Runner) version(name string) (string, error) {
 	return r.verIs, r.verErr
 }
 
+var wasiPackages = []string{"wasi:cli", "wasi:clocks", "wasi:filesystem", "wasi:http", "wasi:io", "wasi:random", "wasi:sockets"}
+
 func (s *service) GetCapabilities(context.Context, *connect.Request[functionv1.GetCapabilitiesRequest]) (*connect.Response[functionv1.GetCapabilitiesResponse], error) {
 	cfg := s.r.settings()
 	c := &functionv1.Capabilities{
@@ -49,12 +52,22 @@ func (s *service) GetCapabilities(context.Context, *connect.Request[functionv1.G
 		MaxBundleBytes: cfg.MaxArtifactBytes,
 		Concurrency:    "instance: a fresh one for every call, or a warm one where a function asks for it",
 		Isolation:      "WebAssembly sandbox per call; all functions of a server share one process, so Wasmtime is the only wall between projects",
-		Permissions:    true, Languages: []string{"wasm"}, Interfaces: []string{"wasi-http@0.2", "kild-function@0.1"},
+		Permissions:    true, Languages: []string{"wasm"}, Presets: presets.IDs(), Interfaces: []string{"wasi-http@0.2", "kild-function@0.1"},
 		Artifacts: true, HttpStream: true, EgressPolicy: true, Available: true,
 		Fuel: true, WarmReuse: true, DataApi: true, MaxWaitMs: cfg.PoolWaitMs,
 	}
+	// What tools/f-wasm/src/engine.rs links; TestImportsMatchTheRunner compares them.
+	for _, p := range wasiPackages {
+		c.Imports = append(c.Imports, p+"@0.2")
+	}
+	c.Imports = append(c.Imports, "wasi:config@0.2.0-rc.1")
 	if cfg.Wasi03 {
 		c.Interfaces = append(c.Interfaces, "wasi-http@0.3")
+		for _, p := range wasiPackages {
+			if p != "wasi:io" { // part of the component model itself since 0.3
+				c.Imports = append(c.Imports, p+"@0.3")
+			}
+		}
 	}
 	v, err := s.r.version(cfg.Binary)
 	if err == nil {

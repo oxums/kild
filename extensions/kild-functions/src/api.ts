@@ -2,6 +2,8 @@
 // The editor page is served by Kild itself, so requests are same-origin and
 // carry the dashboard's session cookie; nothing here stores a credential.
 
+import { CUT_OFF, failedResult, readCompile, type CompileEvent, type CompileResult } from "./compile";
+
 export interface FnFile {
   path: string;
   content: string;
@@ -166,13 +168,42 @@ export class Api {
     } catch {
       json = undefined;
     }
-    if (!res.ok) {
-      const p = (json ?? {}) as { title?: string; detail?: string; code?: string };
-      if (res.status === 401)
-        throw new ApiError(401, "unauthenticated", "Your Kild session ended", "Sign in again in the Kild dashboard, then reload this tab.");
-      throw new ApiError(res.status, p.code ?? "error", p.title ?? `Kild answered ${res.status}`, p.detail ?? text.slice(0, 300));
-    }
+    if (!res.ok) throw this.problem(res.status, json, text);
     return json as T;
+  }
+
+  private problem(status: number, json: unknown, text: string): ApiError {
+    const p = (json ?? {}) as { title?: string; detail?: string; code?: string };
+    if (status === 401) return new ApiError(401, "unauthenticated", "Your Kild session ended", "Sign in again in the Kild dashboard, then reload this tab.");
+    return new ApiError(status, p.code ?? "error", p.title ?? `Kild answered ${status}`, p.detail ?? text.slice(0, 300));
+  }
+
+  /** Compiles files as they are in the editor; what happens comes to `on`. Aborting stops it, and throws. */
+  async compile(body: { language: unknown; entry?: string; files: FnFile[] }, on: (e: CompileEvent) => void, signal: AbortSignal): Promise<CompileResult> {
+    let res: Response;
+    try {
+      res = await fetch(`${this.server}${this.base}/compile`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", Accept: "application/x-ndjson, application/problem+json" },
+        body: JSON.stringify(body),
+        signal,
+      });
+    } catch (e) {
+      if (signal.aborted) throw e;
+      throw new ApiError(0, "offline", "Kild is not reachable", `${String(e)}. Check that the server is running and this tab is still online, then compile again.`);
+    }
+    if (!res.ok) {
+      const text = await res.text();
+      let json: unknown;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        json = undefined;
+      }
+      throw this.problem(res.status, json, text);
+    }
+    return res.body ? readCompile(res.body, on) : failedResult(CUT_OFF);
   }
 
   private get base() {

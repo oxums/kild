@@ -706,7 +706,8 @@ func (s *Server) serveEditorPage(w http.ResponseWriter, r *http.Request) {
 	dir, _ := s.editorCache().Path(st.Key)
 	if err := fneditor.WriteWorkbench(w, fneditor.Workbench{Base: "/editor/vscode/" + st.Key, ESM: fneditor.ESM(dir), ExtPath: "/editor/ext/" + hash, FunctionID: id, Name: res.Name, Dashboard: back, Dark: dark,
 		Gallery: gallery, ItemURL: fneditor.SetGalleryItem.Get(s.cfg, config.Instance), Webview: strings.TrimSpace(fneditor.SetWebview.Get(s.cfg, config.Instance)),
-		SamePath: "/editor/webview/" + st.Key, ProbeMs: int(fneditor.SetProbeTimeout.Get(s.cfg, config.Instance) / time.Millisecond)}); err != nil {
+		CompileOnSave: config.UIFunctionsCompile.Get(s.cfg, config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeUser, ID: p.User.ID}}),
+		SamePath:      "/editor/webview/" + st.Key, ProbeMs: int(fneditor.SetProbeTimeout.Get(s.cfg, config.Instance) / time.Millisecond)}); err != nil {
 		s.log.Warn("function editor page", "err", err)
 	}
 }

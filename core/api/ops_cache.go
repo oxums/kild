@@ -67,7 +67,7 @@ type cacheState struct {
 func (s *Server) SetRegistry(r *registry.Registry) {
 	s.cache.reg = r
 	if s.fn != nil && r != nil {
-		s.fn.ImageFiles, s.fn.Artifacts = r.ImageFiles, r
+		s.fn.ImageFiles, s.fn.Artifacts, s.fn.Images = r.ImageFiles, r, r
 	}
 }
 

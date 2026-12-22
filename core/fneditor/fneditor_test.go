@@ -154,12 +154,12 @@ func TestWorkbenchPage(t *testing.T) {
 		}
 	}
 	buf.Reset()
-	if err := WriteWorkbench(&buf, Workbench{Base: "/editor/vscode/abc", ESM: true, ExtPath: "/e", FunctionID: "res_1", Name: "fn", Gallery: "https://open-vsx.org/vscode/gallery", ItemURL: "https://open-vsx.org/vscode/item"}); err != nil {
+	if err := WriteWorkbench(&buf, Workbench{Base: "/editor/vscode/abc", ESM: true, ExtPath: "/e", FunctionID: "res_1", Name: "fn", Gallery: "https://open-vsx.org/vscode/gallery", ItemURL: "https://open-vsx.org/vscode/item", CompileOnSave: true}); err != nil {
 		t.Fatal(err)
 	}
 	page = buf.String()
 	for _, want := range []string{"workbench.web.main.internal.js", "workbench.web.main.internal.css", "nls.messages.js", `type="module"`, "_VSCODE_FILE_ROOT",
-		`"resourceUrlTemplate":"https://open-vsx.org/vscode/unpkg/{publisher}/{name}/{version}/{path}"`, `"kild.galleryEnabled":true`} {
+		`"resourceUrlTemplate":"https://open-vsx.org/vscode/unpkg/{publisher}/{name}/{version}/{path}"`, `"kild.galleryEnabled":true`, `"kild.compile.onSave":true`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("ESM page lacks %s", want)
 		}

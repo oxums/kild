@@ -20,6 +20,7 @@ import type { UploadOptions } from "@/buckets/api";
 import type { FnArtifact, FunctionsApi } from "./api";
 import { fileProblem } from "./artifact";
 import { originLabel, presets } from "./logic";
+import { mockCompile, wasmStarter } from "./mock-compile";
 import { mockConnections } from "./mock-connections";
 import type {
   DeploymentView,
@@ -86,7 +87,7 @@ def handler(request):
 function seedRunners(): FunctionRunnerView[] {
   return [
     { id: "cmp_deno", component: "f/deno", name: "Deno", tier: "isolate", isolation: "V8 isolate", isDefault: true, available: true, enabled: true, permissions: true, artifacts: false, streams: false, languages: ["typescript", "javascript"], runtimes: ["deno 2.1"], maxTimeoutMs: 30_000 },
-    { id: "cmp_wasm", component: "f/wasm", name: "WebAssembly", tier: "isolate", isolation: "Wasm sandbox", isDefault: false, available: true, enabled: true, permissions: true, artifacts: true, streams: true, fuel: true, reuse: true, interfaces: ["wasi-http@0.2", "kild-function@0.1"], maxArtifactBytes: 64 << 20, languages: ["wasm"], runtimes: ["f-wasm 0.1"], maxTimeoutMs: 1_800_000 },
+    { id: "cmp_wasm", component: "f/wasm", name: "WebAssembly", tier: "isolate", isolation: "Wasm sandbox", isDefault: false, available: true, enabled: true, permissions: true, artifacts: true, streams: true, fuel: true, reuse: true, interfaces: ["wasi-http@0.2", "kild-function@0.1"], presets: ["rust", "go", "javascript", "python"], maxArtifactBytes: 64 << 20, languages: ["wasm"], runtimes: ["f-wasm 0.1"], maxTimeoutMs: 1_800_000 },
     { id: "cmp_fsource", component: "f/source", name: "Node builds", tier: "process", isolation: "container", isDefault: false, available: true, enabled: true, permissions: false, artifacts: false, streams: false, presets: Object.keys(presets), languages: ["javascript", "typescript", "python", "go", "rust", "php", "ruby", "java", "csharp"], maxTimeoutMs: 300_000 },
   ];
 }
@@ -362,9 +363,10 @@ export function mockFunctions(): FunctionsApi {
       );
     // The same refusals as core/functions/artifact.go checkRunner.
     const no = (detail: string) => new ApiError(422, "The runner can't take this code", detail, "invalid");
-    const { files, artifact, source } = body.spec;
-    if (r.artifacts && files?.length) throw no("this runner runs a compiled WebAssembly component, not source files: upload the .wasm file (PUT /v1/functions/{id}/artifact), or pick f/deno, f/workerd or f/source for these files");
-    if (r.artifacts && !artifact && !s) throw no("the function has no code yet: upload its .wasm component (PUT /v1/functions/{id}/artifact), or set its source to an OCI reference or a repository");
+    const { files, artifact, source, preset } = body.spec;
+    const compiled = !!files?.length && !artifact && !s && !!preset && !!r.presets?.includes(preset); // Kild compiles them (D363)
+    if (r.artifacts && files?.length && !compiled) throw no("this runner runs a compiled WebAssembly component, not source files: upload the .wasm file (PUT /v1/functions/{id}/artifact), or pick f/deno, f/workerd or f/source for these files");
+    if (r.artifacts && !artifact && !s && !compiled) throw no("the function has no code yet: upload its .wasm component (PUT /v1/functions/{id}/artifact), or set its source to an OCI reference or a repository");
     if (!r.artifacts && artifact && !s) throw no("this runner runs source files, not a WebAssembly component: pick f/wasm for this function, or replace the component with files");
     if (!r.artifacts && source?.kind === "oci") throw no("an OCI reference is a source of WebAssembly components, which this runner does not run: pick f/wasm, or set the source to manual, git or build");
     const warnings = r.available ? [] : [`The runner cannot run functions now: ${r.unavailableReason ?? "it is not running"}`];
@@ -426,6 +428,10 @@ export function mockFunctions(): FunctionsApi {
   };
 
   return {
+    ...mockCompile(
+      (id) => find(id).view,
+      (language, row) => server?.publish("instance", "function.toolchain", language, { case: "json", value: jsonBytes(row) }, false),
+    ),
     runners: async () => clone(st.runners),
     create: async (envId: string, body: FunctionInput) => {
       const name = body.name.trim();
@@ -434,7 +440,7 @@ export function mockFunctions(): FunctionsApi {
       if (!runner.available) throw new ApiError(409, `${runner.name} isn't running`, `${runner.unavailableReason ?? "The runner is unavailable."} Start it in Settings → Components, or pick another runner.`, "runner_unavailable");
       const id = server?.newId("res") ?? `res_${rnd(8)}`;
       const projectId = server?.state.environments.find((e) => e.id === envId)?.projectId ?? "prj_example";
-      const code = runner.artifacts ? (body.source ? {} : { artifact: { ...keep("starter.wasm", new Blob([COMPONENT_HEAD])), size: 29_696 } }) : starter(body.preset || undefined);
+      const code = runner.artifacts && body.preset ? wasmStarter(body.preset, name) : runner.artifacts ? (body.source ? {} : { artifact: { ...keep("starter.wasm", new Blob([COMPONENT_HEAD])), size: 29_696 } }) : starter(body.preset || undefined);
       const spec: Spec = { ...code, http: { public: !!body.public }, limits: {}, permissions: {}, ...(body.preset ? { preset: body.preset } : {}), ...(body.source ? { source: body.source } : {}) };
       if (runner.tier === "process") spec.tier = "process";
       if (server) {

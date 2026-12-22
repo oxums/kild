@@ -1,6 +1,6 @@
 ---
 title: WebAssembly functions
-description: Run a WebAssembly component as a function on f/wasm. Build one in Rust, deploy it from the dashboard, CI or a registry, stream answers, use Kild's stores, queues, buckets and databases, call other servers, and know the limits and the security model.
+description: Run a WebAssembly component as a function on f/wasm. Write it in Rust, Go, JavaScript or Python and let Kild compile it, or build one yourself, deploy it from the dashboard, CI or a registry, stream answers, use Kild's stores, queues, buckets and databases, call other servers, and know the limits and the security model.
 sidebar:
   order: 7
 ---
@@ -9,7 +9,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 A function on **f/wasm** is one `.wasm` file: a WebAssembly **component** that answers HTTP through [`wasi:http`](https://github.com/WebAssembly/wasi-http). Any language that builds such components works. Unless you [ask for something else](#reuse-a-warm-instance), every call gets a fresh instance, which sees nothing of the call before it and is gone afterwards. Making one takes microseconds; a language that brings an interpreter, such as Python, then needs its own start at every call.
 
-Triggers, domains, variables, logs, invocations and rollbacks are the same as for every other function. What differs is that the code is compiled: you build it, and Kild runs the file.
+Triggers, domains, variables, logs, invocations and rollbacks are the same as for every other function. What differs is that the code is compiled: Kild does that for [Rust, Go, JavaScript, TypeScript and Python](#write-it-in-the-dashboard), or you build it with any other tool and Kild runs the file.
 
 ## What the server needs
 
@@ -28,7 +28,33 @@ cd "$(mktemp -d)" && git clone --depth 1 https://github.com/lu2000luk/kild . \
 The component's page in Settings shows the same command, ready to copy.
 </Aside>
 
-## Your first component, in Rust
+## Write it in the dashboard
+
+On the canvas, **Add → Function**, pick **f/wasm** as the runner and then a language. The function starts with a small program that answers HTTP, a schedule and a queue message.
+
+The first time a server compiles a language it needs that language's **toolchain**: the compiler and what goes with it, in one image. **Get** downloads and prepares it, once per server and for every project; the button shows how far it is. If you deploy or compile without it, Kild gets it first.
+
+| Language | Download, about | Write | Packages |
+|---|---|---|---|
+| **Rust** | 360 MB | `#[wstd::http_server]` on `main` | `Cargo.toml` and `Cargo.lock` |
+| **Go** | 110 MB | a handler for `net/http`, given to `wasihttp.HandleFunc` | `go.mod` and `go.sum` |
+| **JavaScript, TypeScript** | 200 MB | `export default { fetch, scheduled, queue }` | `package.json` and `package-lock.json` |
+| **Python** | 70 MB | functions named `fetch`, `scheduled` and `queue` | `requirements.txt` |
+
+- **Compile** builds the function as it is in the editor, without saving or deploying it. Errors are underlined in the file where they are, and a line says how large the result is and how long it took. **Ctrl+S** (⌘S) compiles and **Ctrl+Shift+S** deploys; `ui.functions.compile_on_save` in Settings makes Ctrl+S deploy, as in other functions. A newer compile ends the one before it.
+- **Deploy** compiles too. When the last compile is done and nothing changed since, it takes that result.
+- **What it uses** lists what the component asks for, in words: HTTP requests, the clock, its variables. Red is what f/wasm does not have, with the library it usually comes from and what to use instead. Such a component is refused before it deploys.
+- **In VS Code** the same: errors are in **Problems**.
+- **In a terminal**: `kild function hello compile` prints the errors as `file:line:column`.
+- **From a repository**: set **Settings → Source** to Git file and the path to the folder with the code. When there is no `.wasm` file in it, Kild compiles it at each deployment.
+
+Compilers run in Kild's builder, in a container, and never on the server itself. What they download and compiled before is kept for the next time, for each function alone (`functions.wasm.build.cache_bytes`, `functions.wasm.build.cache_age`). A function without packages of its own compiles without internet once its toolchain is there.
+
+Python packages with machine code, such as numpy, pandas and pydantic 2, cannot work, because they are built for Linux and not for WebAssembly. Kild says which one it is. The same goes for Go packages that need cgo, npm packages that need Node's own modules, and crates that need a C library.
+
+## Your first component by hand, in Rust
+
+For full control, or in a language that Kild does not compile, build the component yourself.
 
 Create a library and add the target once:
 
@@ -147,7 +173,7 @@ The answer comes when the deployment is queued, not when it is live. Its `deploy
 | Source | What Kild takes |
 |---|---|
 | **Manual** | The file you upload |
-| **Git file** | A `.wasm` file in a repository. A push that changes it deploys |
+| **Git file** | A `.wasm` file in a repository, or source files in a [language Kild compiles](#write-it-in-the-dashboard). A push that changes them deploys |
 | **Build output** | The repository is built, for example by a Dockerfile, and the `.wasm` file in the result is the function |
 | **Registry** | A component in a container registry, by its reference |
 
@@ -438,7 +464,11 @@ Kild keeps the newest 10 components of each function (`registry.retention.keep`)
 | "it is a core module" | The file is not a component yet | Build for `wasm32-wasip2`, or run `wasm-tools component new` on it |
 | "the component does not answer HTTP" | It exports something else, such as a command line program | Export `wasi:http/incoming-handler`; in Rust, `wasip2::http::proxy::export!` |
 | "the component is built for WASI 0.3" | Support for it is off, as the engine calls it experimental | Build for WASI 0.2, or an admin turns on `wasi03` |
-| "the component imports …, which this runner does not provide" | A library needs an interface that f/wasm does not have | Build without it, or join in the part that is missing with `wac plug` |
+| "the component imports …, which this runner does not provide" | A library needs an interface that f/wasm does not have | Build without it, or join in the part that is missing with `wac plug`. **What it uses** in the Code tab names the usual library |
+| "The function does not compile" on deploy | The compiler found errors; the first are in the message | Fix them in the **Code** tab, where **Compile** underlines them |
+| "compiling took longer than 5m0s" | The first compile of a function gets and builds its packages | Try once more: what is done is kept. Then use fewer packages, or raise `functions.wasm.build.timeout` |
+| The compiler ran out of memory | The builder has less than the packages need | Raise `functions.wasm.build.memory_mb`, and the builder's own limit if it has one |
+| "no builder is set up that builds Dockerfiles" | Compiling needs a builder that takes Dockerfiles | Add **b/dockerfile** in **Settings → Components** |
 | "This runner takes source files" on upload | The function runs on another runner | **Settings → Runner**: pick f/wasm |
 | "The component comes from elsewhere" on upload | Its source is Git file, Build output or Registry | Set **Settings → Source** to Manual, or change it at the source |
 | 403 `not_connected` from `kild.internal` | The function has no line to that resource, or its name is spelled differently | Draw the line on the canvas and apply the change. **Connections** on its page lists what it reaches |

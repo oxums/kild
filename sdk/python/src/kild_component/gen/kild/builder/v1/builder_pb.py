@@ -830,6 +830,51 @@ class StepFinished(Message[_StepFinishedFields]):
         duration_ms: int
         error: str
 
+_StepProgressFields: TypeAlias = Literal["step_id", "current_bytes", "total_bytes"]
+
+class StepProgress(Message[_StepProgressFields]):
+    """
+    StepProgress is how far the downloads of a running step are, sent now and
+    then. Builders that do not know leave it out.
+
+    ```proto
+    message kild.builder.v1.StepProgress
+    ```
+
+    Attributes:
+        step_id:
+            ```proto
+            string step_id = 1;
+            ```
+        current_bytes:
+            ```proto
+            int64 current_bytes = 2;
+            ```
+        total_bytes:
+            grows while more downloads are found
+
+            ```proto
+            int64 total_bytes = 3;
+            ```
+    """
+
+    __slots__ = ("step_id", "current_bytes", "total_bytes")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            step_id: str = "",
+            current_bytes: int = 0,
+            total_bytes: int = 0,
+        ) -> None:
+            pass
+
+        step_id: str
+        current_bytes: int
+        total_bytes: int
+
 _BuildLogFields: TypeAlias = Literal["step_id", "text", "stream"]
 
 class BuildLog(Message[_BuildLogFields]):
@@ -1028,7 +1073,7 @@ class BaseImage(Message[_BaseImageFields]):
         ref: str
         digest: str
 
-_BuildResponseFields: TypeAlias = Literal["time_ms", "step_started", "log", "step_finished", "result"]
+_BuildResponseFields: TypeAlias = Literal["time_ms", "step_started", "log", "step_finished", "result", "progress"]
 
 class BuildResponse(Message[_BuildResponseFields]):
     """
@@ -1055,12 +1100,12 @@ class BuildResponse(Message[_BuildResponseFields]):
             self,
             *,
             time_ms: int = 0,
-            event: Oneof[Literal["step_started"], StepStarted] | Oneof[Literal["log"], BuildLog] | Oneof[Literal["step_finished"], StepFinished] | Oneof[Literal["result"], BuildResult] | None = None,
+            event: Oneof[Literal["step_started"], StepStarted] | Oneof[Literal["log"], BuildLog] | Oneof[Literal["step_finished"], StepFinished] | Oneof[Literal["result"], BuildResult] | Oneof[Literal["progress"], StepProgress] | None = None,
         ) -> None:
             pass
 
         time_ms: int
-        event: Oneof[Literal["step_started"], StepStarted] | Oneof[Literal["log"], BuildLog] | Oneof[Literal["step_finished"], StepFinished] | Oneof[Literal["result"], BuildResult] | None
+        event: Oneof[Literal["step_started"], StepStarted] | Oneof[Literal["log"], BuildLog] | Oneof[Literal["step_finished"], StepFinished] | Oneof[Literal["result"], BuildResult] | Oneof[Literal["progress"], StepProgress] | None
 
 _CancelRequestFields: TypeAlias = Literal["build_id"]
 
@@ -1122,7 +1167,7 @@ class CancelResponse(Message[_CancelResponseFields]):
 
 
 _DESC = file_desc(
-    b'\n\x1dkild/builder/v1/builder.proto\x12\x0fkild.builder.v1\x1a#kild/buildcache/v1/buildcache.proto\x1a!kild/component/v1/component.proto"\xf6\x01\n\x0cCapabilities\x12\x1c\n\tlanguages\x18\x01 \x03(\tR\tlanguages\x12\x1c\n\tplatforms\x18\x02 \x03(\tR\tplatforms\x12!\n\x0ccache_import\x18\x03 \x01(\x08R\x0bcacheImport\x12!\n\x0ccache_export\x18\x04 \x01(\x08R\x0bcacheExport\x12\x18\n\x07secrets\x18\x05 \x01(\x08R\x07secrets\x12\x12\n\x04sbom\x18\x06 \x01(\x08R\x04sbom\x12\x1e\n\nprovenance\x18\x07 \x01(\x08R\nprovenance\x12\x16\n\x06detect\x18\x08 \x01(\x08R\x06detect"\x18\n\x16GetCapabilitiesRequest"\\\n\x17GetCapabilitiesResponse\x12A\n\x0ccapabilities\x18\x01 \x01(\x0b2\x1d.kild.builder.v1.CapabilitiesR\x0ccapabilities"\xcf\x01\n\tGitSource\x12\x10\n\x03url\x18\x01 \x01(\tR\x03url\x12\x10\n\x03ref\x18\x02 \x01(\tR\x03ref\x12\x16\n\x06commit\x18\x03 \x01(\tR\x06commit\x12\x1a\n\x08username\x18\x04 \x01(\tR\x08username\x12\x1a\n\x08password\x18\x05 \x01(\tR\x08password\x12&\n\x0fssh_private_key\x18\x06 \x01(\tR\rsshPrivateKey\x12&\n\x0fssh_known_hosts\x18\x07 \x01(\tR\rsshKnownHosts"9\n\rArchiveSource\x12\x10\n\x03url\x18\x01 \x01(\tR\x03url\x12\x16\n\x06digest\x18\x02 \x01(\tR\x06digest"\xe5\x01\n\x06Source\x12.\n\x03git\x18\x01 \x01(\x0b2\x1a.kild.builder.v1.GitSourceH\x00R\x03git\x12:\n\x07archive\x18\x02 \x01(\x0b2\x1e.kild.builder.v1.ArchiveSourceH\x00R\x07archive\x12\x19\n\x08root_dir\x18\x03 \x01(\tR\x07rootDir\x12\x1f\n\x0bconfig_path\x18\x04 \x01(\tR\nconfigPath\x12+\n\x11dockerfile_inline\x18\x05 \x01(\tR\x10dockerfileInlineB\x06\n\x04kind"D\n\x04Step\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n\x07command\x18\x03 \x01(\tR\x07command"\xfa\x03\n\x04Plan\x12\x18\n\x07builder\x18\x01 \x01(\tR\x07builder\x12\x1a\n\x08language\x18\x02 \x01(\tR\x08language\x12)\n\x10language_version\x18\x03 \x01(\tR\x0flanguageVersion\x12#\n\rstart_command\x18\x04 \x01(\tR\x0cstartCommand\x12\x14\n\x05ports\x18\x05 \x03(\rR\x05ports\x12+\n\x05steps\x18\x06 \x03(\x0b2\x15.kild.builder.v1.StepR\x05steps\x12\x1a\n\x08warnings\x18\x07 \x03(\tR\x08warnings\x12\x1c\n\tframework\x18\x08 \x01(\tR\tframework\x12\'\n\x0fdockerfile_path\x18\t \x01(\tR\x0edockerfilePath\x12#\n\rbuild_command\x18\n \x01(\tR\x0cbuildCommand\x12\'\n\x0finstall_command\x18\x0b \x01(\tR\x0einstallCommand\x12<\n\x07options\x18\x0c \x03(\x0b2".kild.builder.v1.Plan.OptionsEntryR\x07options\x1a:\n\x0cOptionsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"E\n\x0bSecretMount\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n\x03ref\x18\x02 \x01(\tR\x03ref\x12\x14\n\x05value\x18\x03 \x01(\tR\x05value"q\n\x0eBuildResources\x12\x1d\n\ncpu_millis\x18\x01 \x01(\rR\tcpuMillis\x12!\n\x0cmemory_bytes\x18\x02 \x01(\x04R\x0bmemoryBytes\x12\x1d\n\ntimeout_ms\x18\x03 \x01(\rR\ttimeoutMs"J\n\x0fValidateRequest\x127\n\x07request\x18\x01 \x01(\x0b2\x1d.kild.builder.v1.BuildRequestR\x07request"T\n\x10ValidateResponse\x12@\n\x0bdiagnostics\x18\x01 \x01(\x0b2\x1e.kild.component.v1.DiagnosticsR\x0bdiagnostics"\xc3\x01\n\rDetectRequest\x12/\n\x06source\x18\x01 \x01(\x0b2\x17.kild.builder.v1.SourceR\x06source\x12E\n\x07options\x18\x02 \x03(\x0b2+.kild.builder.v1.DetectRequest.OptionsEntryR\x07options\x1a:\n\x0cOptionsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"U\n\x0eDetectResponse\x12\x18\n\x07matched\x18\x01 \x01(\x08R\x07matched\x12)\n\x04plan\x18\x02 \x01(\x0b2\x15.kild.builder.v1.PlanR\x04plan"\x80\x05\n\x0cBuildRequest\x12\x19\n\x08build_id\x18\x01 \x01(\tR\x07buildId\x12/\n\x06source\x18\x02 \x01(\x0b2\x17.kild.builder.v1.SourceR\x06source\x12)\n\x04plan\x18\x03 \x01(\x0b2\x15.kild.builder.v1.PlanR\x04plan\x12K\n\nbuild_args\x18\x04 \x03(\x0b2,.kild.builder.v1.BuildRequest.BuildArgsEntryR\tbuildArgs\x126\n\x07secrets\x18\x05 \x03(\x0b2\x1c.kild.builder.v1.SecretMountR\x07secrets\x12:\n\x05cache\x18\x06 \x01(\x0b2$.kild.buildcache.v1.CacheDescriptorsR\x05cache\x12\x1c\n\tplatforms\x18\x07 \x03(\tR\tplatforms\x12=\n\tresources\x18\x08 \x01(\x0b2\x1f.kild.builder.v1.BuildResourcesR\tresources\x12\x1b\n\timage_ref\x18\t \x01(\tR\x08imageRef\x12D\n\x07options\x18\n \x03(\x0b2*.kild.builder.v1.BuildRequest.OptionsEntryR\x07options\x1a<\n\x0eBuildArgsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a:\n\x0cOptionsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01":\n\x0bStepStarted\x12\x17\n\x07step_id\x18\x01 \x01(\tR\x06stepId\x12\x12\n\x04name\x18\x02 \x01(\tR\x04name"v\n\x0cStepFinished\x12\x17\n\x07step_id\x18\x01 \x01(\tR\x06stepId\x12\x16\n\x06cached\x18\x02 \x01(\x08R\x06cached\x12\x1f\n\x0bduration_ms\x18\x03 \x01(\x03R\ndurationMs\x12\x14\n\x05error\x18\x04 \x01(\tR\x05error"O\n\x08BuildLog\x12\x17\n\x07step_id\x18\x01 \x01(\tR\x06stepId\x12\x12\n\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n\x06stream\x18\x03 \x01(\tR\x06stream"\xc8\x03\n\x0bBuildResult\x12\x1b\n\timage_ref\x18\x01 \x01(\tR\x08imageRef\x12\x16\n\x06digest\x18\x02 \x01(\tR\x06digest\x12\x1c\n\tplatforms\x18\x03 \x03(\tR\tplatforms\x12\x1d\n\nsize_bytes\x18\x04 \x01(\x04R\tsizeBytes\x12#\n\rstart_command\x18\x05 \x01(\tR\x0cstartCommand\x12\x14\n\x05ports\x18\x06 \x03(\rR\x05ports\x12\x12\n\x04user\x18\x07 \x01(\tR\x04user\x12)\n\x04plan\x18\x08 \x01(\x0b2\x15.kild.builder.v1.PlanR\x04plan\x12\x12\n\x04sbom\x18\t \x01(\x0cR\x04sbom\x12\x1e\n\nprovenance\x18\n \x01(\x0cR\nprovenance\x12\x18\n\x07skipped\x18\x0b \x01(\x08R\x07skipped\x12\x1f\n\x0bskip_reason\x18\x0c \x01(\tR\nskipReason\x12!\n\x0cexternal_url\x18\r \x01(\tR\x0bexternalUrl\x12;\n\x0bbase_images\x18\x0e \x03(\x0b2\x1a.kild.builder.v1.BaseImageR\nbaseImages"5\n\tBaseImage\x12\x10\n\x03ref\x18\x01 \x01(\tR\x03ref\x12\x16\n\x06digest\x18\x02 \x01(\tR\x06digest"\xa1\x02\n\rBuildResponse\x12\x17\n\x07time_ms\x18\x01 \x01(\x03R\x06timeMs\x12A\n\x0cstep_started\x18\x02 \x01(\x0b2\x1c.kild.builder.v1.StepStartedH\x00R\x0bstepStarted\x12-\n\x03log\x18\x03 \x01(\x0b2\x19.kild.builder.v1.BuildLogH\x00R\x03log\x12D\n\rstep_finished\x18\x04 \x01(\x0b2\x1d.kild.builder.v1.StepFinishedH\x00R\x0cstepFinished\x126\n\x06result\x18\x05 \x01(\x0b2\x1c.kild.builder.v1.BuildResultH\x00R\x06resultB\x07\n\x05event"*\n\rCancelRequest\x12\x19\n\x08build_id\x18\x01 \x01(\tR\x07buildId".\n\x0eCancelResponse\x12\x1c\n\tcancelled\x18\x01 \x01(\x08R\tcancelled2\xa7\x03\n\x0eBuilderService\x12d\n\x0fGetCapabilities\x12\'.kild.builder.v1.GetCapabilitiesRequest\x1a(.kild.builder.v1.GetCapabilitiesResponse\x12O\n\x08Validate\x12 .kild.builder.v1.ValidateRequest\x1a!.kild.builder.v1.ValidateResponse\x12I\n\x06Detect\x12\x1e.kild.builder.v1.DetectRequest\x1a\x1f.kild.builder.v1.DetectResponse\x12H\n\x05Build\x12\x1d.kild.builder.v1.BuildRequest\x1a\x1e.kild.builder.v1.BuildResponse0\x01\x12I\n\x06Cancel\x12\x1e.kild.builder.v1.CancelRequest\x1a\x1f.kild.builder.v1.CancelResponseB9Z7github.com/lu2000luk/kild/gen/kild/builder/v1;builderv1b\x06proto3',
+    b'\n\x1dkild/builder/v1/builder.proto\x12\x0fkild.builder.v1\x1a#kild/buildcache/v1/buildcache.proto\x1a!kild/component/v1/component.proto"\xf6\x01\n\x0cCapabilities\x12\x1c\n\tlanguages\x18\x01 \x03(\tR\tlanguages\x12\x1c\n\tplatforms\x18\x02 \x03(\tR\tplatforms\x12!\n\x0ccache_import\x18\x03 \x01(\x08R\x0bcacheImport\x12!\n\x0ccache_export\x18\x04 \x01(\x08R\x0bcacheExport\x12\x18\n\x07secrets\x18\x05 \x01(\x08R\x07secrets\x12\x12\n\x04sbom\x18\x06 \x01(\x08R\x04sbom\x12\x1e\n\nprovenance\x18\x07 \x01(\x08R\nprovenance\x12\x16\n\x06detect\x18\x08 \x01(\x08R\x06detect"\x18\n\x16GetCapabilitiesRequest"\\\n\x17GetCapabilitiesResponse\x12A\n\x0ccapabilities\x18\x01 \x01(\x0b2\x1d.kild.builder.v1.CapabilitiesR\x0ccapabilities"\xcf\x01\n\tGitSource\x12\x10\n\x03url\x18\x01 \x01(\tR\x03url\x12\x10\n\x03ref\x18\x02 \x01(\tR\x03ref\x12\x16\n\x06commit\x18\x03 \x01(\tR\x06commit\x12\x1a\n\x08username\x18\x04 \x01(\tR\x08username\x12\x1a\n\x08password\x18\x05 \x01(\tR\x08password\x12&\n\x0fssh_private_key\x18\x06 \x01(\tR\rsshPrivateKey\x12&\n\x0fssh_known_hosts\x18\x07 \x01(\tR\rsshKnownHosts"9\n\rArchiveSource\x12\x10\n\x03url\x18\x01 \x01(\tR\x03url\x12\x16\n\x06digest\x18\x02 \x01(\tR\x06digest"\xe5\x01\n\x06Source\x12.\n\x03git\x18\x01 \x01(\x0b2\x1a.kild.builder.v1.GitSourceH\x00R\x03git\x12:\n\x07archive\x18\x02 \x01(\x0b2\x1e.kild.builder.v1.ArchiveSourceH\x00R\x07archive\x12\x19\n\x08root_dir\x18\x03 \x01(\tR\x07rootDir\x12\x1f\n\x0bconfig_path\x18\x04 \x01(\tR\nconfigPath\x12+\n\x11dockerfile_inline\x18\x05 \x01(\tR\x10dockerfileInlineB\x06\n\x04kind"D\n\x04Step\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n\x07command\x18\x03 \x01(\tR\x07command"\xfa\x03\n\x04Plan\x12\x18\n\x07builder\x18\x01 \x01(\tR\x07builder\x12\x1a\n\x08language\x18\x02 \x01(\tR\x08language\x12)\n\x10language_version\x18\x03 \x01(\tR\x0flanguageVersion\x12#\n\rstart_command\x18\x04 \x01(\tR\x0cstartCommand\x12\x14\n\x05ports\x18\x05 \x03(\rR\x05ports\x12+\n\x05steps\x18\x06 \x03(\x0b2\x15.kild.builder.v1.StepR\x05steps\x12\x1a\n\x08warnings\x18\x07 \x03(\tR\x08warnings\x12\x1c\n\tframework\x18\x08 \x01(\tR\tframework\x12\'\n\x0fdockerfile_path\x18\t \x01(\tR\x0edockerfilePath\x12#\n\rbuild_command\x18\n \x01(\tR\x0cbuildCommand\x12\'\n\x0finstall_command\x18\x0b \x01(\tR\x0einstallCommand\x12<\n\x07options\x18\x0c \x03(\x0b2".kild.builder.v1.Plan.OptionsEntryR\x07options\x1a:\n\x0cOptionsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"E\n\x0bSecretMount\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n\x03ref\x18\x02 \x01(\tR\x03ref\x12\x14\n\x05value\x18\x03 \x01(\tR\x05value"q\n\x0eBuildResources\x12\x1d\n\ncpu_millis\x18\x01 \x01(\rR\tcpuMillis\x12!\n\x0cmemory_bytes\x18\x02 \x01(\x04R\x0bmemoryBytes\x12\x1d\n\ntimeout_ms\x18\x03 \x01(\rR\ttimeoutMs"J\n\x0fValidateRequest\x127\n\x07request\x18\x01 \x01(\x0b2\x1d.kild.builder.v1.BuildRequestR\x07request"T\n\x10ValidateResponse\x12@\n\x0bdiagnostics\x18\x01 \x01(\x0b2\x1e.kild.component.v1.DiagnosticsR\x0bdiagnostics"\xc3\x01\n\rDetectRequest\x12/\n\x06source\x18\x01 \x01(\x0b2\x17.kild.builder.v1.SourceR\x06source\x12E\n\x07options\x18\x02 \x03(\x0b2+.kild.builder.v1.DetectRequest.OptionsEntryR\x07options\x1a:\n\x0cOptionsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"U\n\x0eDetectResponse\x12\x18\n\x07matched\x18\x01 \x01(\x08R\x07matched\x12)\n\x04plan\x18\x02 \x01(\x0b2\x15.kild.builder.v1.PlanR\x04plan"\x80\x05\n\x0cBuildRequest\x12\x19\n\x08build_id\x18\x01 \x01(\tR\x07buildId\x12/\n\x06source\x18\x02 \x01(\x0b2\x17.kild.builder.v1.SourceR\x06source\x12)\n\x04plan\x18\x03 \x01(\x0b2\x15.kild.builder.v1.PlanR\x04plan\x12K\n\nbuild_args\x18\x04 \x03(\x0b2,.kild.builder.v1.BuildRequest.BuildArgsEntryR\tbuildArgs\x126\n\x07secrets\x18\x05 \x03(\x0b2\x1c.kild.builder.v1.SecretMountR\x07secrets\x12:\n\x05cache\x18\x06 \x01(\x0b2$.kild.buildcache.v1.CacheDescriptorsR\x05cache\x12\x1c\n\tplatforms\x18\x07 \x03(\tR\tplatforms\x12=\n\tresources\x18\x08 \x01(\x0b2\x1f.kild.builder.v1.BuildResourcesR\tresources\x12\x1b\n\timage_ref\x18\t \x01(\tR\x08imageRef\x12D\n\x07options\x18\n \x03(\x0b2*.kild.builder.v1.BuildRequest.OptionsEntryR\x07options\x1a<\n\x0eBuildArgsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a:\n\x0cOptionsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01":\n\x0bStepStarted\x12\x17\n\x07step_id\x18\x01 \x01(\tR\x06stepId\x12\x12\n\x04name\x18\x02 \x01(\tR\x04name"v\n\x0cStepFinished\x12\x17\n\x07step_id\x18\x01 \x01(\tR\x06stepId\x12\x16\n\x06cached\x18\x02 \x01(\x08R\x06cached\x12\x1f\n\x0bduration_ms\x18\x03 \x01(\x03R\ndurationMs\x12\x14\n\x05error\x18\x04 \x01(\tR\x05error"m\n\x0cStepProgress\x12\x17\n\x07step_id\x18\x01 \x01(\tR\x06stepId\x12#\n\rcurrent_bytes\x18\x02 \x01(\x03R\x0ccurrentBytes\x12\x1f\n\x0btotal_bytes\x18\x03 \x01(\x03R\ntotalBytes"O\n\x08BuildLog\x12\x17\n\x07step_id\x18\x01 \x01(\tR\x06stepId\x12\x12\n\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n\x06stream\x18\x03 \x01(\tR\x06stream"\xc8\x03\n\x0bBuildResult\x12\x1b\n\timage_ref\x18\x01 \x01(\tR\x08imageRef\x12\x16\n\x06digest\x18\x02 \x01(\tR\x06digest\x12\x1c\n\tplatforms\x18\x03 \x03(\tR\tplatforms\x12\x1d\n\nsize_bytes\x18\x04 \x01(\x04R\tsizeBytes\x12#\n\rstart_command\x18\x05 \x01(\tR\x0cstartCommand\x12\x14\n\x05ports\x18\x06 \x03(\rR\x05ports\x12\x12\n\x04user\x18\x07 \x01(\tR\x04user\x12)\n\x04plan\x18\x08 \x01(\x0b2\x15.kild.builder.v1.PlanR\x04plan\x12\x12\n\x04sbom\x18\t \x01(\x0cR\x04sbom\x12\x1e\n\nprovenance\x18\n \x01(\x0cR\nprovenance\x12\x18\n\x07skipped\x18\x0b \x01(\x08R\x07skipped\x12\x1f\n\x0bskip_reason\x18\x0c \x01(\tR\nskipReason\x12!\n\x0cexternal_url\x18\r \x01(\tR\x0bexternalUrl\x12;\n\x0bbase_images\x18\x0e \x03(\x0b2\x1a.kild.builder.v1.BaseImageR\nbaseImages"5\n\tBaseImage\x12\x10\n\x03ref\x18\x01 \x01(\tR\x03ref\x12\x16\n\x06digest\x18\x02 \x01(\tR\x06digest"\xde\x02\n\rBuildResponse\x12\x17\n\x07time_ms\x18\x01 \x01(\x03R\x06timeMs\x12A\n\x0cstep_started\x18\x02 \x01(\x0b2\x1c.kild.builder.v1.StepStartedH\x00R\x0bstepStarted\x12-\n\x03log\x18\x03 \x01(\x0b2\x19.kild.builder.v1.BuildLogH\x00R\x03log\x12D\n\rstep_finished\x18\x04 \x01(\x0b2\x1d.kild.builder.v1.StepFinishedH\x00R\x0cstepFinished\x126\n\x06result\x18\x05 \x01(\x0b2\x1c.kild.builder.v1.BuildResultH\x00R\x06result\x12;\n\x08progress\x18\x06 \x01(\x0b2\x1d.kild.builder.v1.StepProgressH\x00R\x08progressB\x07\n\x05event"*\n\rCancelRequest\x12\x19\n\x08build_id\x18\x01 \x01(\tR\x07buildId".\n\x0eCancelResponse\x12\x1c\n\tcancelled\x18\x01 \x01(\x08R\tcancelled2\xa7\x03\n\x0eBuilderService\x12d\n\x0fGetCapabilities\x12\'.kild.builder.v1.GetCapabilitiesRequest\x1a(.kild.builder.v1.GetCapabilitiesResponse\x12O\n\x08Validate\x12 .kild.builder.v1.ValidateRequest\x1a!.kild.builder.v1.ValidateResponse\x12I\n\x06Detect\x12\x1e.kild.builder.v1.DetectRequest\x1a\x1f.kild.builder.v1.DetectResponse\x12H\n\x05Build\x12\x1d.kild.builder.v1.BuildRequest\x1a\x1e.kild.builder.v1.BuildResponse0\x01\x12I\n\x06Cancel\x12\x1e.kild.builder.v1.CancelRequest\x1a\x1f.kild.builder.v1.CancelResponseB9Z7github.com/lu2000luk/kild/gen/kild/builder/v1;builderv1b\x06proto3',
     [
         buildcache_pb.desc(),
         component_pb.desc(),
@@ -1145,6 +1190,7 @@ _DESC = file_desc(
         "BuildRequest": BuildRequest,
         "StepStarted": StepStarted,
         "StepFinished": StepFinished,
+        "StepProgress": StepProgress,
         "BuildLog": BuildLog,
         "BuildResult": BuildResult,
         "BaseImage": BaseImage,

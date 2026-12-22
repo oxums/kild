@@ -222,6 +222,10 @@ func (s *Server) uploadTarget(ctx context.Context, p *auth.Principal, id string)
 		return nil, nil, "", nil, problem(http.StatusConflict, "source_not_manual", "The component comes from elsewhere",
 			fmt.Sprintf("%s takes its component from its source (%s) at every deploy, so an uploaded one would be replaced by the next. Set the source to Manual first (Settings → Source), then upload again.", res.Name, sp.Source.Kind))
 	}
+	if len(functions.Of(res).Files) > 0 {
+		return nil, nil, "", nil, problem(http.StatusConflict, "function_has_source", "Its component is compiled from its code",
+			fmt.Sprintf("Kild compiles %s from its own files at every deploy, so an uploaded component would never run. Change the code and deploy, or make a new function on f/wasm for the component you build yourself.", res.Name))
+	}
 	return head, res, runner, caps, nil
 }
 
@@ -266,6 +270,7 @@ func (s *Server) artifactFor(ctx context.Context, e *domain.Environment, id stri
 		if a := functions.Of(r).Artifact; a != nil {
 			return a, nil
 		}
+		// Fetched and compiled functions have one per deployment.
 		_, snap, err := s.fn.Serving(ctx, e.ID, id)
 		if err == nil && functions.Of(snap.Resource).Artifact != nil {
 			return functions.Of(snap.Resource).Artifact, nil

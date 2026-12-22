@@ -56,7 +56,10 @@ func functionFiles(r *domain.Resource) []functionFile {
 // upload, or an empty context. done deletes the archive; call it once the
 // build ended.
 func inlineSource(r *domain.Resource) (src *builderv1.Source, done func(), err error) {
-	files := functionFiles(r)
+	return filesSource(functionFiles(r))
+}
+
+func filesSource(files []functionFile) (src *builderv1.Source, done func(), err error) {
 	if len(files) == 0 {
 		return &builderv1.Source{}, func() {}, nil
 	}

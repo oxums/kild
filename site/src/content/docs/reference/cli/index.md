@@ -237,7 +237,8 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild freeze add`](/reference/cli/kild-freeze-add/) | Add a freeze (or, with --allow, a deploy window) |
 | [`kild freeze list`](/reference/cli/kild-freeze-list/) | List windows |
 | [`kild freeze remove`](/reference/cli/kild-freeze-remove/) | Remove a window |
-| [`kild function`](/reference/cli/kild-function/) | Functions: list, invocations, logs |
+| [`kild function`](/reference/cli/kild-function/) | Functions: list, compile, invocations, logs |
+| [`kild function compile`](/reference/cli/kild-function-compile/) | Compile a function to WebAssembly on the server, without deploying it |
 | [`kild function invocations`](/reference/cli/kild-function-invocations/) | A function's recent invocations, newest first |
 | [`kild function list`](/reference/cli/kild-function-list/) | List an environment's functions |
 | [`kild function logs`](/reference/cli/kild-function-logs/) | Show a function's logs, or follow them live (-f) |

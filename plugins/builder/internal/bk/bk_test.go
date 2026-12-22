@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,6 +45,25 @@ not json: a buildctl message
 	}
 	if p.failed != "[2/2] RUN false: exit code: 1" || !strings.Contains(plain.String(), "a buildctl message") {
 		t.Errorf("failed %q plain %q", p.failed, plain.String())
+	}
+}
+
+// The layers of a FROM are what a caller can show progress of; unpacking and pushing are not downloads.
+func TestDownloadProgress(t *testing.T) {
+	var got []string
+	p := newProgress(func(e *builderv1.BuildResponse) {
+		if x := e.GetProgress(); x != nil {
+			got = append(got, fmt.Sprintf("%s %d/%d", x.StepId, x.CurrentBytes, x.TotalBytes))
+		}
+	})
+	p.read(strings.NewReader(`{"vertexes":[{"digest":"sha256:aaaaaaaaaaaaaaaa","name":"FROM x","started":"2026-01-01T00:00:00Z"}]}
+{"statuses":[{"id":"sha256:1","vertex":"sha256:aaaaaaaaaaaaaaaa","current":10,"total":100},{"id":"sha256:2","vertex":"sha256:aaaaaaaaaaaaaaaa","current":5,"total":50}]}
+{"statuses":[{"id":"sha256:1","vertex":"sha256:aaaaaaaaaaaaaaaa","current":60,"total":100}]}
+{"statuses":[{"id":"extracting sha256:1","vertex":"sha256:aaaaaaaaaaaaaaaa","current":1,"total":9}]}
+{"statuses":[{"id":"sha256:1","vertex":"sha256:aaaaaaaaaaaaaaaa","current":100,"total":100},{"id":"sha256:2","vertex":"sha256:aaaaaaaaaaaaaaaa","current":50,"total":50}]}
+`), &strings.Builder{})
+	if want := "aaaaaaaaaaaa 15/150,aaaaaaaaaaaa 150/150"; strings.Join(got, ",") != want {
+		t.Errorf("progress %v, want %s: the one in between came too soon after the first", got, want)
 	}
 }
 

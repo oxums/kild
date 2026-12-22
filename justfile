@@ -204,6 +204,18 @@ test-pgupgrade *pairs="postgres:13=postgres:19 postgres:17-alpine=postgres:18":
 test-presets preset="":
     KILD_TEST_PRESETS=docker go test ./plugins/function/source -run '{{ if preset == "" { "." } else { "/^" + preset + "$" } }}' -count=1 -v -timeout 55m
 
+# About 1 GB of downloads. The calls need tools/f-wasm built (cargo build), or KILD_F_WASM naming a program.
+# Compile a WebAssembly function in every language and call it (Linux with Docker): `just test-wasm-presets` or `just test-wasm-presets rust`
+[group('test')]
+test-wasm-presets language="":
+    #!/usr/bin/env sh
+    set -eu
+    KILD_TEST_WASM_OUT="$(mktemp -d)"
+    trap 'rm -rf "$KILD_TEST_WASM_OUT"' EXIT
+    export KILD_TEST_WASM_OUT KILD_TEST_WASM_PRESETS=docker
+    go test ./plugins/function/wasm/presets -run '^TestPresets$/{{ if language == "" { "." } else { "^" + language + "$" } }}' -count=1 -v -timeout 40m
+    go test ./plugins/function/wasm -run '^TestLanguagesAnswer$' -count=1 -v -timeout 10m
+
 # Run kild-tcp's tests (tools/kild-tcp; Rust, from its rust-toolchain.toml)
 [group('test')]
 test-kild-tcp:

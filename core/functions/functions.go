@@ -118,6 +118,7 @@ type Service struct {
 	// built (registry.Registry.ImageFiles); nil: the registry is off (source.go).
 	ImageFiles func(ctx context.Context, ref, dir, arch string, lim registry.FileLimits) ([]registry.ImageFile, string, []string, error)
 	Artifacts  ArtifactStore // components of WebAssembly functions (artifact.go); nil: the registry is off
+	Images     ImageStore    // toolchains and compiles (toolchains.go, compile.go); nil: the registry is off
 	Data       *DataAPI      // the functions' way to the data API (token.go); nil: they get no tokens
 
 	key    []byte
@@ -142,7 +143,15 @@ type Service struct {
 	forks       sync.Map // environment → forkSeen (token.go)
 	copies      sync.Map // development copy → tokenFor (token.go)
 	asking      singleflight.Group
-	late        sync.WaitGroup // streamed invocations being recorded
+	late        sync.WaitGroup // streamed invocations being recorded, toolchains being got
+
+	toolMu   sync.Mutex
+	gets     map[string]*getting // toolchains on their way, by language
+	getErrs  map[string]string   // why the last Get of a language failed
+	stopping bool                // Kild ends: no more of them
+	compMu   sync.Mutex
+	turns    map[string]*compiling // running compiles, by function and user
+	comps    map[string]compiled   // the last good compile of each function
 }
 
 // Count is how many times a function ran since this server started (every
@@ -208,7 +217,7 @@ func New(s *Service, runner *jobs.Runner) *Service {
 	s.conns, s.cons, s.fires, s.rate, s.booked = map[string]functionv1connect.FunctionServiceClient{}, map[string]*consumer{}, map[string]bool{}, map[string]*window{}, map[string]bool{}
 	deploy.IsolateFunction = func(r *domain.Resource) bool { return Of(r).Tier == TierIsolate }
 	deploy.DeployIsolate = s.deployIsolate
-	deploy.FetchFunction, deploy.FetchedFunction = plan, s.fetched
+	deploy.FetchFunction, deploy.FetchedFunction = s.plan, s.fetched
 	deploy.FunctionEndpoint = func(*domain.Deployment) string { return s.gatewayEndpoint() }
 	if runner != nil {
 		runner.Handle(JobSchedule, s.scheduleJob)
@@ -406,7 +415,11 @@ func (s *Service) bareManifest(projectID, envID, resID, version string, r *domai
 		Limits: &functionv1.Limits{TimeoutMs: uint32(max(sp.Limits.TimeoutMs, 0)), MemoryBytes: uint64(max(sp.Limits.MemoryMb, 0)) << 20, Concurrency: uint32(max(sp.Limits.Concurrency, 0)),
 			Fuel: uint64(max(sp.Limits.Fuel, 0)), Reuse: sp.Limits.Reuse}, //nolint:gosec // checked range
 		Permissions: &functionv1.Permissions{Net: sp.Permissions.Net, Env: sp.Permissions.Env, Read: sp.Permissions.Read, Write: sp.Permissions.Write}}
-	for _, f := range sp.Files {
+	files := sp.Files
+	if sp.Artifact != nil { // what they were compiled to runs
+		files, m.Entry = nil, ""
+	}
+	for _, f := range files {
 		b, err := f.Bytes()
 		if err != nil {
 			return nil, fmt.Errorf("%w: %s is not valid base64: %v", store.ErrInvalid, f.Path, err)

@@ -41,6 +41,11 @@
           "minimum": 0,
           "description": "Milliseconds after a save before the runner checks the working copy (0: only when you deploy)."
         },
+        "kild.compile.onSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Compile when you save a file of a function that Kild compiles (set by the editor page from ui.functions.compile_on_save)."
+        },
         "kild.invocations.limit": {
           "type": "number",
           "default": 25,
@@ -152,6 +157,27 @@
         "category": "Kild",
         "icon": "$(cloud-upload)",
         "enablement": "kild.dirty && !kild.deploying"
+      },
+      {
+        "command": "kild.compile",
+        "title": "Compile",
+        "category": "Kild",
+        "icon": "$(tools)",
+        "enablement": "kild.compiled"
+      },
+      {
+        "command": "kild.cancelCompile",
+        "title": "Stop Compiling",
+        "category": "Kild",
+        "icon": "$(debug-stop)",
+        "enablement": "kild.compiled"
+      },
+      {
+        "command": "kild.compileOutput",
+        "title": "Show Compile Output",
+        "category": "Kild",
+        "icon": "$(output)",
+        "enablement": "kild.compiled"
       },
       {
         "command": "kild.test",
@@ -310,6 +336,11 @@
           "when": "resourceScheme == kildfn && kild.dirty"
         },
         {
+          "command": "kild.compile",
+          "group": "navigation@0",
+          "when": "resourceScheme == kildfn && kild.compiled"
+        },
+        {
           "command": "kild.newConversation",
           "group": "navigation@1",
           "when": "activeWebviewPanelId == kild.agent"
@@ -362,6 +393,11 @@
           "command": "kild.test",
           "group": "1_kild@2",
           "when": "resourceScheme == kildfn"
+        },
+        {
+          "command": "kild.compile",
+          "group": "1_kild@3",
+          "when": "resourceScheme == kildfn && kild.compiled"
         }
       ],
       "explorer/context": [
@@ -511,6 +547,12 @@
       ]
     },
     "keybindings": [
+      {
+        "command": "kild.compile",
+        "key": "ctrl+shift+b",
+        "mac": "cmd+shift+b",
+        "when": "kild.compiled"
+      },
       {
         "command": "kild.test",
         "key": "ctrl+alt+t",

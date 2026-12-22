@@ -1,0 +1,1 @@
+kild-diagnostic: {"severity":"error","message":"Expected \")\" but found \"}\"","unit":"byte","file":"function.ts","line":2,"column":57,"endLine":2,"endColumn":58}

@@ -199,7 +199,7 @@ func (sp *Spec) Check(maxBytes int) error {
 		return err
 	}
 	if sp.Artifact != nil && len(sp.Files) > 0 {
-		return bad("the function has files and a WebAssembly component: keep one of them (files for f/deno, f/workerd and f/source, artifact for f/wasm)")
+		return bad("the function has files and a WebAssembly component: keep one of them (files, which f/wasm compiles, or artifact, a component that is ready and runs only on f/wasm)")
 	}
 	if len(sp.Files) > 0 && !seen[sp.Entry] {
 		return bad("the entry file %q is not among the files: pick one of them as the entry", sp.Entry)

@@ -281,7 +281,7 @@ func init() {
 	fn := &cobra.Command{
 		Use:     "function [name] [command]",
 		Aliases: []string{"functions", "fn"},
-		Short:   "Functions: list, invocations, logs",
+		Short:   "Functions: list, compile, invocations, logs",
 		Example: "  kild functions\n  kild function resize invocations\n  kild function resize logs -f",
 	}
 	noun(fn, []string{"project", "env", "service"}, functionList, func(cmd *cobra.Command, ref string) error {
@@ -353,6 +353,7 @@ func init() {
 	}
 	inv.Flags().IntVarP(&invLimit, "limit", "n", 20, "how many to show")
 	fn.AddCommand(verb(inv))
+	fn.AddCommand(verb(functionCompileCmd()))
 	fn.AddCommand(delegate("logs", "Show a function's logs, or follow them live (-f)", func(s *scope, ref string) (string, error) {
 		_, _, r, err := s.service(ref)
 		return r.ID, err

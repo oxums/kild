@@ -12,13 +12,19 @@ import { clike, csharp, java } from "@codemirror/legacy-modes/mode/clike";
 import { go } from "@codemirror/legacy-modes/mode/go";
 import { ruby } from "@codemirror/legacy-modes/mode/ruby";
 import { rust } from "@codemirror/legacy-modes/mode/rust";
+import { nextDiagnostic, previousDiagnostic } from "@codemirror/lint";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
-import { EditorState, type Extension } from "@codemirror/state";
+import { EditorState, type Extension, type TransactionSpec } from "@codemirror/state";
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder as ph } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { useSetting } from "@/settings/store";
+import type { Diagnostic } from "./compile-stream";
 import { langOf } from "./logic";
+import { changeBetween, lf, placeIn, sentField, showMarks, startSince, type CompileMarks } from "./marks";
+
+/** An underline in the text's own size; --k-lint is lower while the code is newer than the marks. */
+const squiggle = (color: string) => ({ backgroundImage: "none", paddingBottom: "0", textDecoration: `underline wavy color-mix(in oklab, ${color} var(--k-lint, 100%), transparent)`, textUnderlineOffset: "3px", textDecorationSkipInk: "none", transition: "text-decoration-color 160ms ease" });
 
 const theme = EditorView.theme({
   "&": { height: "100%", backgroundColor: "transparent", color: "var(--color-fg)" },
@@ -37,6 +43,15 @@ const theme = EditorView.theme({
   ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--color-surface-3)", color: "var(--color-fg)" },
   ".cm-panels": { backgroundColor: "var(--color-surface-2)", color: "var(--color-fg)" },
   ".cm-placeholder": { color: "var(--color-fg-faint)" },
+  ".cm-lintRange-error": squiggle("var(--color-danger)"),
+  ".cm-lintRange-warning": squiggle("var(--color-warning)"),
+  ".cm-lintRange-active": { backgroundColor: "color-mix(in oklab, var(--color-tint) 8%, transparent)" },
+  ".cm-lintPoint-error:after": { borderBottomColor: "var(--color-danger)" },
+  ".cm-lintPoint-warning:after": { borderBottomColor: "var(--color-warning)" },
+  ".cm-tooltip-lint": { maxWidth: "min(32rem, 90vw)", padding: "4px 0" },
+  ".cm-diagnostic": { border: "none", padding: "4px 10px", fontFamily: "var(--font-sans)", fontSize: "12px", lineHeight: "1.45", color: "var(--color-fg)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
+  ".cm-diagnosticSource": { fontSize: "11px", opacity: "1", color: "var(--color-fg-subtle)" },
+  ".k-lint-hint": { display: "block", marginTop: "2px", color: "var(--color-fg-muted)" },
 });
 
 export const highlight = HighlightStyle.define([
@@ -106,9 +121,15 @@ export interface CodeEditorProps {
   onSave(): void;
   readOnly?: boolean;
   className?: string;
+  /** Compiled code (D363): the problems to underline. */
+  compile?: CompileMarks;
+  /** The code is newer than those problems, or is being compiled: they step back. */
+  dimmed?: boolean;
+  /** Goes to a problem in this file; a new n goes there again. */
+  jump?: { to: Diagnostic; n: number };
 }
 
-export default function CodeEditor({ path, value, onChange, onSave, readOnly, className }: CodeEditorProps) {
+export default function CodeEditor({ path, value, onChange, onSave, readOnly, className, compile, dimmed, jump }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const states = useRef(new Map<string, EditorState>());
@@ -122,9 +143,12 @@ export default function CodeEditor({ path, value, onChange, onSave, readOnly, cl
 
   const make = (p: string, doc: string) => {
     const indent = langOf(p) === "py" ? 4 : tabSize;
-    return EditorState.create({
+    const state = EditorState.create({
       doc,
       extensions: [
+        // A file of Windows line breaks keeps them.
+        doc.includes("\r\n") && !/(^|[^\r])\n/.test(doc) ? EditorState.lineSeparator.of("\r\n") : [],
+        sentField,
         lineNumbers(),
         highlightActiveLineGutter(),
         foldGutter(),
@@ -148,16 +172,20 @@ export default function CodeEditor({ path, value, onChange, onSave, readOnly, cl
           ...searchKeymap,
           ...historyKeymap,
           ...completionKeymap,
+          { key: "F8", run: nextDiagnostic, shift: previousDiagnostic },
           indentWithTab,
         ]),
         langExt(p),
         theme,
         syntaxHighlighting(highlight),
         EditorView.updateListener.of((u) => {
-          if (u.docChanged) cb.current.onChange(u.state.doc.toString());
+          if (u.docChanged) cb.current.onChange(u.state.sliceDoc());
         }),
       ],
     });
+    if (!compile) return state;
+    const since = state.update(startSince(state, p, compile)).state;
+    return since.update(showMarks(since, p, compile)).state;
   };
 
   // Settings change the extensions: start over (the text is kept, the undo history is not).
@@ -182,15 +210,42 @@ export default function CodeEditor({ path, value, onChange, onSave, readOnly, cl
     if (shown.current !== path) {
       states.current.set(shown.current, v.state);
       const kept = states.current.get(path);
-      v.setState(kept && kept.doc.toString() === value ? kept : make(path, value));
+      v.setState(kept && kept.doc.toString() === lf(value) ? kept : make(path, value));
       shown.current = path;
       return;
     }
     // The text changed from outside (a reload, a discard): replace it, keeping the cursor in range.
     const cur = v.state.doc.toString();
-    if (cur !== value) v.dispatch({ changes: { from: 0, to: cur.length, insert: value }, selection: { anchor: Math.min(v.state.selection.main.head, value.length) } });
+    if (cur === lf(value)) return;
+    const changes = changeBetween(cur, value); // only what differs, so marks and folds elsewhere stay
+    v.dispatch({ changes, selection: { anchor: Math.min(v.state.selection.main.head, changes.newLength) } });
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- make reads settings that the effect above handles
   }, [path, value]);
 
-  return <div ref={host} className={className} style={{ fontSize }} />;
+  // A compile starts, or its result is here: every file's own state takes part, also the ones not shown.
+  const everyState = (f: (s: EditorState, p: string) => TransactionSpec) => {
+    const v = view.current;
+    if (!v) return;
+    for (const [p, s] of states.current) if (p !== shown.current) states.current.set(p, s.update(f(s, p)).state);
+    v.dispatch(f(v.state, shown.current));
+  };
+  useEffect(() => {
+    if (compile) everyState((s, p) => startSince(s, p, compile));
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- once per compile
+  }, [compile?.seq]);
+  useEffect(() => {
+    if (compile) everyState((s, p) => showMarks(s, p, compile));
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- once per result
+  }, [compile?.shown]);
+
+  useEffect(() => {
+    const v = view.current;
+    if (!v || !jump) return;
+    const at = placeIn(v.state, jump.to);
+    v.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: "center" }) });
+    v.focus();
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- once per jump, also when the editor opens for it
+  }, [jump?.n]);
+
+  return <div ref={host} className={className} style={{ fontSize, "--k-lint": dimmed ? "35%" : "100%" } as CSSProperties} />;
 }

@@ -320,12 +320,14 @@ export interface SettingValues {
   "ui.forms.sections.remember": boolean;
   "ui.forms.sections.summary": boolean;
   "ui.functions.check_delay": number;
+  "ui.functions.compile_on_save": boolean;
   "ui.functions.connections.code_height": number;
   "ui.functions.editor.font_size": number;
   "ui.functions.editor.height": number;
   "ui.functions.editor.tab_size": number;
   "ui.functions.editor.wrap": boolean;
   "ui.functions.invocations.page": number;
+  "ui.functions.toolchain_poll": number;
   "ui.functions.tools_open": boolean;
   "ui.functions.vscode.new_tab": boolean;
   "ui.functions.websocket.history": number;
@@ -5295,6 +5297,18 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.functions.compile_on_save",
+    "kind": "bool",
+    "default": true,
+    "title": "Ctrl+S compiles",
+    "description": "In a function that is compiled to WebAssembly, Ctrl+S (⌘S) in the editor compiles it and shows the errors; Ctrl+Shift+S deploys. Off: Ctrl+S deploys, as in other functions.",
+    "group": "ui.functions",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
     "key": "ui.functions.connections.code_height",
     "kind": "int",
     "default": 240,
@@ -5329,7 +5343,7 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "int",
     "default": 360,
     "title": "Code view height",
-    "description": "Height of the read-only code view for code fetched from a repository or a build. Other code is edited in VS Code.",
+    "description": "Height of the code in the Code tab: the editor of functions that are compiled to WebAssembly, and the view of code from a repository or a build. Other code is edited in VS Code.",
     "group": "ui.functions",
     "scopes": [
       "user"
@@ -5377,6 +5391,23 @@ export const settingDefs: readonly SettingDef[] = [
     ],
     "min": 10,
     "max": 500,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.functions.toolchain_poll",
+    "kind": "duration",
+    "default": 5000,
+    "title": "Toolchain download check",
+    "description": "How often the page asks again how far a toolchain's download is, in case a live event is lost. 0: never.",
+    "group": "ui.functions",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 60000,
+    "step": 500,
+    "unit": "ms",
     "client": true,
     "advanced": true
   },

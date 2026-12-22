@@ -281,8 +281,13 @@ type solveStatus struct {
 type vertex struct {
 	started, finished bool
 	start             time.Time
-	partial           string // log text without its newline yet
+	partial           string              // log text without its newline yet
+	layers            map[string][2]int64 // the image layers it downloads: bytes so far, and of how many
+	told              time.Time           // when its progress was last sent
 }
+
+// progressEvery is how often a step's downloads are reported at most.
+const progressEvery = 250 * time.Millisecond
 
 type progress struct {
 	emit        func(*builderv1.BuildResponse)
@@ -391,6 +396,18 @@ func (p *progress) apply(s *solveStatus) {
 			p.log(l.Vertex, strings.TrimRight(ln, "\r"), stream)
 		}
 	}
+	moved := map[string]bool{}
+	for _, st := range s.Statuses {
+		if v := p.vertex(st.Vertex); st.Total > 0 && strings.HasPrefix(st.ID, "sha256:") { // a layer; "extracting sha256:..." and others are no downloads
+			if v.layers == nil {
+				v.layers = map[string][2]int64{}
+			}
+			v.layers[st.ID], moved[st.Vertex] = [2]int64{min(st.Current, st.Total), st.Total}, true
+		}
+	}
+	for d := range moved {
+		p.download(d)
+	}
 	for _, st := range s.Statuses {
 		if !p.statusLines || st.Completed == nil || p.statuses[st.Vertex+st.ID] {
 			continue
@@ -407,6 +424,20 @@ func (p *progress) apply(s *solveStatus) {
 	for _, w := range s.Warnings {
 		p.log(w.Vertex, "WARNING: "+string(w.Short), "stderr")
 	}
+}
+
+// download reports how much of a step's image layers is here.
+func (p *progress) download(d string) {
+	v := p.vs[d]
+	out := &builderv1.StepProgress{StepId: stepID(d)}
+	for _, l := range v.layers {
+		out.CurrentBytes, out.TotalBytes = out.CurrentBytes+l[0], out.TotalBytes+l[1]
+	}
+	if !v.started || v.finished || time.Since(v.told) < progressEvery && out.CurrentBytes < out.TotalBytes {
+		return
+	}
+	v.told = time.Now()
+	p.emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Progress{Progress: out}})
 }
 
 func (p *progress) flush(d string, v *vertex) {

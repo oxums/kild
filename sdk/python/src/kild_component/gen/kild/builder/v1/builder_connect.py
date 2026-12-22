@@ -39,7 +39,7 @@ class BuilderService(Protocol):
 
     def build(self, request: BuildRequest, ctx: RequestContext[BuildRequest, BuildResponse], /) -> AsyncIterator[BuildResponse]:
         """
-        Step events and log lines, then exactly one result (or an error).
+        Step events, progress and log lines, then exactly one result (or an error).
 
         Build is idempotent by build_id. Calling it with the id of a build that is
         still running attaches to it: the stream replays that build's events from
@@ -74,7 +74,7 @@ class BuilderServiceSync(Protocol):
 
     def build(self, request: BuildRequest, ctx: RequestContext[BuildRequest, BuildResponse], /) -> Iterator[BuildResponse]:
         """
-        Step events and log lines, then exactly one result (or an error).
+        Step events, progress and log lines, then exactly one result (or an error).
 
         Build is idempotent by build_id. Calling it with the id of a build that is
         still running attaches to it: the stream replays that build's events from

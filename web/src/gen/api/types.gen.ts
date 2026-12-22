@@ -3575,6 +3575,45 @@ export type CompatView = {
     variables: Array<CompatVariable>;
 };
 
+export type CompileEvent = {
+    doneBytes?: number;
+    result?: CompileResult;
+    state?: 'waiting' | 'toolchain' | 'building' | 'reading';
+    text?: string;
+    totalBytes?: number;
+    type: 'state' | 'progress' | 'log' | 'result';
+};
+
+export type CompileResult = {
+    /**
+     * ok: the component.
+     */
+    artifact?: Artifact;
+    /**
+     * Nothing changed since the last compile, so its result is this one's.
+     */
+    cached?: boolean;
+    /**
+     * What the component imports and exports, when there is one.
+     */
+    component?: WitView;
+    diagnostics: Array<FunctionsDiagnostic>;
+    durationMs: number;
+    id: string;
+    /**
+     * failed: what happened and how to fix it.
+     */
+    message?: string;
+    /**
+     * Diagnostics left out (functions.wasm.build.diagnostics).
+     */
+    more?: number;
+    /**
+     * errors: the code does not compile, or the runner cannot run what came out (diagnostics say why). failed: the compile itself did not work (message says why). superseded: a newer compile of the function took its place.
+     */
+    outcome: 'ok' | 'errors' | 'failed' | 'superseded' | 'cancelled';
+};
+
 export type ComponentApplyResult = {
     component: string;
     /**
@@ -6901,6 +6940,26 @@ export type FunctionCode = {
     revision: number;
 };
 
+export type FunctionCompile = {
+    /**
+     * The file that exports the handlers. Empty: the working copy's.
+     */
+    entry?: string;
+    /**
+     * Every file of the function as it is in your editor. Left out: your working copy, or the saved code.
+     */
+    files?: Array<FunctionsFile>;
+    /**
+     * Empty: the working copy's (spec.preset).
+     */
+    language?: 'rust' | 'go' | 'javascript' | 'python' | '';
+};
+
+export type FunctionComponent = {
+    artifact: Artifact;
+    component: WitView;
+};
+
 export type FunctionConnectionView = {
     /**
      * What the function's token may do there.
@@ -7044,9 +7103,9 @@ export type FunctionInput = {
      */
     position?: Position;
     /**
-     * f/source: the language. Default node.
+     * The language of its starter. f/source: node (the default), bun, python, go, rust, php, ruby, java or dotnet. f/wasm: rust, go, javascript or python, compiled on the server; empty: a ready made component to replace with your own.
      */
-    preset?: 'node' | 'bun' | 'python' | 'go' | 'rust' | 'php' | 'ruby' | 'java' | 'dotnet' | '';
+    preset?: 'node' | 'bun' | 'python' | 'go' | 'rust' | 'php' | 'ruby' | 'java' | 'dotnet' | 'javascript' | '';
     /**
      * Anyone may call it at /fn/{id}/.
      */
@@ -7068,7 +7127,7 @@ export type FunctionLanguageView = {
 
 export type FunctionRunnerView = {
     /**
-     * Its functions are one compiled WebAssembly component (spec.artifact) instead of files.
+     * Its functions run as one compiled WebAssembly component: uploaded (spec.artifact), or compiled by Kild from files in one of presets.
      */
     artifacts: boolean;
     /**
@@ -7107,7 +7166,7 @@ export type FunctionRunnerView = {
      */
     permissions: boolean;
     /**
-     * Languages it builds from files (f/source: node, bun, python, go, rust, php, ruby, java, dotnet).
+     * Languages it builds from files (f/source: node, bun, python, go, rust, php, ruby, java, dotnet; f/wasm: rust, go, javascript, python).
      */
     presets?: Array<string> | null;
     /**
@@ -7164,6 +7223,12 @@ export type FunctionSnippetView = {
     code: string;
     label: string;
     language: string;
+};
+
+export type FunctionStarter = {
+    entry: string;
+    files: Array<FunctionsFile>;
+    preset: string;
 };
 
 export type FunctionTest = {
@@ -7350,6 +7415,40 @@ export type FunctionWorkcopyPut = {
     spec?: Spec;
 };
 
+export type FunctionsDiagnostic = {
+    /**
+     * The compiler's own code, like E0425.
+     */
+    code?: string;
+    /**
+     * From 1, in UTF-16 units as editors count.
+     */
+    column?: number;
+    /**
+     * The first column after it.
+     */
+    endColumn?: number;
+    endLine?: number;
+    /**
+     * The function's file. Empty: it is about none of them.
+     */
+    file?: string;
+    /**
+     * The place is in code a tool generated, not in yours.
+     */
+    generated?: boolean;
+    /**
+     * How to fix it, when the compiler or Kild knows.
+     */
+    hint?: string;
+    /**
+     * From 1.
+     */
+    line?: number;
+    message: string;
+    severity: 'error' | 'warning';
+};
+
 export type FunctionsFile = {
     /**
      * The text; with encoding base64, the file's bytes in standard base64.
@@ -7396,7 +7495,7 @@ export type FunctionsSource = {
      */
     builder?: 'auto' | 'dockerfile' | 'buildpacks' | 'nixpacks' | '';
     /**
-     * The entry file among the fetched files (relative to the path). Empty: the only file, or the first of functions.source.entry_names; f/wasm: the only .wasm file.
+     * The entry file among the fetched files (relative to the path). Empty: the only file, or the first of functions.source.entry_names; f/wasm: the only .wasm file, or for source files in a language Kild compiles, src/main.rs, main.go, function.ts, main.py and the like.
      */
     entry?: string;
     /**
@@ -19743,6 +19842,39 @@ export type ToolInBody = {
     enabled: boolean;
 };
 
+export type Toolchain = {
+    /**
+     * getting: downloaded so far.
+     */
+    doneBytes?: number;
+    /**
+     * failed: what happened and how to fix it.
+     */
+    error?: string;
+    /**
+     * The base image (functions.wasm.build.images.<language>).
+     */
+    image: string;
+    label: string;
+    /**
+     * rust, go, javascript or python: spec.preset of a function on f/wasm.
+     */
+    language: string;
+    /**
+     * Its version, like rust 1.90.
+     */
+    runtime: string;
+    /**
+     * ready: what it takes in Kild's registry. Otherwise about how much Get downloads.
+     */
+    sizeBytes: number;
+    state: 'missing' | 'getting' | 'ready' | 'failed';
+    /**
+     * getting: of about how many.
+     */
+    totalBytes?: number;
+};
+
 export type TplExportInBody = {
     /**
      * Default starter.
@@ -21201,6 +21333,51 @@ export type WireVarRef = {
      * The variable name, e.g. REDIS_URL.
      */
     key: string;
+};
+
+export type WitExport = {
+    label: string;
+    name: string;
+    /**
+     * unused: nothing on this runner calls it.
+     */
+    state: 'ok' | 'unused';
+};
+
+export type WitImport = {
+    /**
+     * missing: where it probably comes from.
+     */
+    cause?: string;
+    /**
+     * What the function can do with it here.
+     */
+    detail?: string;
+    /**
+     * missing: what to change.
+     */
+    fix?: string;
+    /**
+     * In words: HTTP requests, Clock, Files. Interfaces that belong together have the same one.
+     */
+    label: string;
+    /**
+     * As the component names it: wasi:http/outgoing-handler@0.2.12.
+     */
+    name: string;
+    /**
+     * denied: the runner has it and it always answers that it is not allowed (files, sockets). missing: the runner does not have it, so the function cannot be deployed there.
+     */
+    state: 'ok' | 'denied' | 'missing';
+};
+
+export type WitView = {
+    exports: Array<WitExport>;
+    imports: Array<WitImport>;
+    /**
+     * How many imports the runner does not have. Over 0: a deploy is refused.
+     */
+    missing: number;
 };
 
 export type WithSecret = {
@@ -32198,6 +32375,156 @@ export type ListFunctionRunnersResponses = {
 
 export type ListFunctionRunnersResponse = ListFunctionRunnersResponses[keyof ListFunctionRunnersResponses];
 
+export type ListFunctionToolchainsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/function-toolchains';
+};
+
+export type ListFunctionToolchainsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListFunctionToolchainsError = ListFunctionToolchainsErrors[keyof ListFunctionToolchainsErrors];
+
+export type ListFunctionToolchainsResponses = {
+    /**
+     * OK
+     */
+    200: Array<Toolchain>;
+};
+
+export type ListFunctionToolchainsResponse = ListFunctionToolchainsResponses[keyof ListFunctionToolchainsResponses];
+
+export type RemoveFunctionToolchainData = {
+    body?: never;
+    path: {
+        /**
+         * rust, go, javascript or python.
+         */
+        language: string;
+    };
+    query?: never;
+    url: '/v1/function-toolchains/{language}';
+};
+
+export type RemoveFunctionToolchainErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RemoveFunctionToolchainError = RemoveFunctionToolchainErrors[keyof RemoveFunctionToolchainErrors];
+
+export type RemoveFunctionToolchainResponses = {
+    /**
+     * OK
+     */
+    200: Toolchain;
+};
+
+export type RemoveFunctionToolchainResponse = RemoveFunctionToolchainResponses[keyof RemoveFunctionToolchainResponses];
+
+export type CancelFunctionToolchainData = {
+    body?: never;
+    path: {
+        /**
+         * rust, go, javascript or python.
+         */
+        language: string;
+    };
+    query?: never;
+    url: '/v1/function-toolchains/{language}/cancel';
+};
+
+export type CancelFunctionToolchainErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CancelFunctionToolchainError = CancelFunctionToolchainErrors[keyof CancelFunctionToolchainErrors];
+
+export type CancelFunctionToolchainResponses = {
+    /**
+     * OK
+     */
+    200: Toolchain;
+};
+
+export type CancelFunctionToolchainResponse = CancelFunctionToolchainResponses[keyof CancelFunctionToolchainResponses];
+
+export type GetFunctionToolchainData = {
+    body?: never;
+    path: {
+        /**
+         * rust, go, javascript or python.
+         */
+        language: string;
+    };
+    query?: never;
+    url: '/v1/function-toolchains/{language}/get';
+};
+
+export type GetFunctionToolchainErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetFunctionToolchainError = GetFunctionToolchainErrors[keyof GetFunctionToolchainErrors];
+
+export type GetFunctionToolchainResponses = {
+    /**
+     * OK
+     */
+    200: Toolchain;
+};
+
+export type GetFunctionToolchainResponse = GetFunctionToolchainResponses[keyof GetFunctionToolchainResponses];
+
+export type GetFunctionToolchainStarterData = {
+    body?: never;
+    path: {
+        /**
+         * rust, go, javascript or python.
+         */
+        language: string;
+    };
+    query?: {
+        /**
+         * The function's name, for the starter's README.
+         */
+        name?: string;
+    };
+    url: '/v1/function-toolchains/{language}/starter';
+};
+
+export type GetFunctionToolchainStarterErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetFunctionToolchainStarterError = GetFunctionToolchainStarterErrors[keyof GetFunctionToolchainStarterErrors];
+
+export type GetFunctionToolchainStarterResponses = {
+    /**
+     * OK
+     */
+    200: FunctionStarter;
+};
+
+export type GetFunctionToolchainStarterResponse = GetFunctionToolchainStarterResponses[keyof GetFunctionToolchainStarterResponses];
+
 export type GetFunctionData = {
     body?: never;
     path: {
@@ -32371,6 +32698,62 @@ export type CheckFunctionResponses = {
 };
 
 export type CheckFunctionResponse = CheckFunctionResponses[keyof CheckFunctionResponses];
+
+export type CompileFunctionData = {
+    body?: FunctionCompile;
+    path: {
+        /**
+         * The function's resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/functions/{id}/compile';
+};
+
+export type CompileFunctionResponses = {
+    /**
+     * The events, or the result
+     */
+    200: CompileResult;
+};
+
+export type CompileFunctionResponse = CompileFunctionResponses[keyof CompileFunctionResponses];
+
+export type GetFunctionComponentData = {
+    body?: never;
+    path: {
+        /**
+         * The function's resource id.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * A deployment of the function. Empty: what its spec names, or the serving deployment's.
+         */
+        deployment?: string;
+    };
+    url: '/v1/functions/{id}/component';
+};
+
+export type GetFunctionComponentErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetFunctionComponentError = GetFunctionComponentErrors[keyof GetFunctionComponentErrors];
+
+export type GetFunctionComponentResponses = {
+    /**
+     * OK
+     */
+    200: FunctionComponent;
+};
+
+export type GetFunctionComponentResponse = GetFunctionComponentResponses[keyof GetFunctionComponentResponses];
 
 export type FunctionConnectionsData = {
     body?: never;

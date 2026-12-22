@@ -13,6 +13,7 @@
 //     function in workspace state, so they survive closing the tab.
 import * as vscode from "vscode";
 import { Api, ApiError, type Invocation, type LogLine, type TestBody, type TestResult } from "./api";
+import { type CompileResult, diagnosticText, failedResult, filesNow, isCompiled, megabytes, placeProblems, resultLine, runningText } from "./compile";
 import { KildFS, SCHEME, Snapshots } from "./fs";
 import { type AgentContext, agentPrompt, ago, deploySummary, diffFiles, isDev, lineStats, type PastConversation, parseDiag, relPath, remember, tunnelHint, withSettings } from "./logic";
 import { AgentTab, PanelProvider } from "./panel";
@@ -323,7 +324,9 @@ export async function activate(ctx: vscode.ExtensionContext) {
   const checkBar = vscode.window.createStatusBarItem("kild.check", vscode.StatusBarAlignment.Left, 98);
   checkBar.name = "Kild check";
   checkBar.command = "workbench.actions.view.problems";
-  ctx.subscriptions.push(bar, deployBar, checkBar);
+  const compileBar = vscode.window.createStatusBarItem("kild.compileItem", vscode.StatusBarAlignment.Left, 97);
+  compileBar.name = "Kild compile";
+  ctx.subscriptions.push(bar, deployBar, checkBar, compileBar);
   const deployKey = /mac/i.test(globalThis.navigator?.platform ?? "") ? "⌥⌘↩" : "Ctrl+Alt+Enter";
 
   const render = () => {
@@ -334,6 +337,8 @@ export async function activate(ctx: vscode.ExtensionContext) {
     void vscode.commands.executeCommand("setContext", "kild.dirty", st.dirty);
     void vscode.commands.executeCommand("setContext", "kild.deploying", st.deploying);
     void vscode.commands.executeCommand("setContext", "kild.testing", ui.test.busy);
+    void vscode.commands.executeCommand("setContext", "kild.compiled", isCompiled(s.wc?.spec));
+    renderCompile();
 
     const rev = st.serving ? `Revision ${st.serving.revision}` : "Not deployed";
     bar.text = st.deploying ? `$(loading~spin) Deploying ${st.name}…` : st.dirty ? `$(git-commit) ${st.name} · working copy` : `$(zap) ${st.name} · ${rev}`;
@@ -401,6 +406,115 @@ export async function activate(ctx: vscode.ExtensionContext) {
     agentTab.update();
   };
   s.onChange(render);
+
+  // ---- compile: source that Kild turns into one component (f/wasm, D363) ----
+  // Progress and the result are in the status bar, the errors in Problems and on
+  // their lines, what the compiler printed in its own output channel. Only a
+  // compile that failed as such raises a message
+  // (https://code.visualstudio.com/api/ux-guidelines/notifications).
+  const compileDiags = vscode.languages.createDiagnosticCollection("kild.compile");
+  const compileOut = vscode.window.createOutputChannel("Kild Compile");
+  const compiling = {
+    run: undefined as { ac: AbortController; since: number; text?: string; done?: number; total?: number } | undefined,
+    last: undefined as CompileResult | undefined,
+    tick: undefined as ReturnType<typeof setInterval> | undefined,
+  };
+  ctx.subscriptions.push(compileDiags, compileOut, { dispose: () => (compiling.run?.ac.abort(), clearInterval(compiling.tick)) });
+  const compileKey = /mac/i.test(globalThis.navigator?.platform ?? "") ? "⇧⌘B" : "Ctrl+Shift+B";
+
+  function renderCompile() {
+    if (!isCompiled(s.wc?.spec)) return compileBar.hide();
+    const { run, last } = compiling;
+    const ms = run ? Date.now() - run.since : 0;
+    // A quick one goes from result to result without a flicker.
+    if (run && ms >= vscode.workspace.getConfiguration("kild").get<number>("network.spinnerDelay", 300)) {
+      compileBar.text = `$(loading~spin) ${runningText(run, ms)}`;
+      compileBar.tooltip = "Click to stop this compile";
+      compileBar.command = "kild.cancelCompile";
+    } else if (last) {
+      const line = resultLine(last, megabytes);
+      const failed = last.outcome === "failed";
+      compileBar.text = failed ? "$(error) Compile failed" : `$(${line.tone === "error" ? "error" : line.tone === "warning" ? "warning" : "pass"}) ${line.text}`;
+      compileBar.tooltip = failed ? `${line.text}\nClick to compile again (${compileKey})` : last.diagnostics.length ? "Click to see the problems" : `Click to compile again (${compileKey})`;
+      compileBar.command = last.diagnostics.length ? "workbench.actions.view.problems" : "kild.compile";
+    } else {
+      compileBar.text = "$(tools) Compile";
+      compileBar.tooltip = `Compile the files as they are here, saved or not (${compileKey})`;
+      compileBar.command = "kild.compile";
+    }
+    compileBar.show();
+  }
+
+  function showProblems(r: CompileResult) {
+    compileDiags.clear();
+    const entry = s.wc?.spec.entry ?? s.codeFiles[0]?.path ?? "";
+    for (const [path, list] of placeProblems(r.diagnostics, s.codeFiles.map((f) => f.path), entry)) {
+      const uri = fs.uri(path);
+      compileDiags.set(
+        uri,
+        list.map(({ range: at, message, of }) => {
+          const range = new vscode.Range(...at);
+          const d = new vscode.Diagnostic(range, message, of.severity === "error" ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning);
+          d.source = "Kild";
+          d.code = of.code;
+          if (of.hint) d.relatedInformation = [new vscode.DiagnosticRelatedInformation(new vscode.Location(uri, range), of.hint)];
+          return d;
+        }),
+      );
+    }
+  }
+
+  /** Compiles what the editors hold now. A new one stops the one before.
+   *  shortcut: problems are placed in the text that was sent, so lines typed while it compiles shift them until the next one; map them through the edits if compiles get slow. */
+  async function compile() {
+    const spec = s.wc?.spec;
+    if (!spec || !isCompiled(spec))
+      return void vscode.window.showInformationMessage("This function has nothing to compile: its runner runs the files as they are. Save, then test or deploy it.");
+    compiling.run?.ac.abort();
+    const ac = new AbortController();
+    const run: NonNullable<typeof compiling.run> = { ac, since: Date.now() };
+    compiling.run = run;
+    clearInterval(compiling.tick);
+    compiling.tick = setInterval(renderCompile, 250);
+    const unsaved = new Map(vscode.workspace.textDocuments.filter((d) => d.isDirty && d.uri.scheme === SCHEME).map((d) => [relPath(d.uri.path), d.getText()]));
+    compileOut.clear();
+    let r: CompileResult;
+    try {
+      r = await api.compile(
+        { language: spec.preset, entry: spec.entry, files: filesNow(s.codeFiles, unsaved) },
+        (e) => {
+          if (compiling.run !== run) return;
+          if (e.type === "state") Object.assign(run, { text: e.text, done: undefined, total: undefined });
+          else if (e.type === "progress") Object.assign(run, { done: e.doneBytes, total: e.totalBytes });
+          else if (e.type === "log") compileOut.append(e.text.endsWith("\n") ? e.text : `${e.text}\n`);
+        },
+        ac.signal,
+      );
+    } catch (e) {
+      r = ac.signal.aborted ? { ...failedResult(""), outcome: "cancelled" } : failedResult(msg(e));
+    }
+    if (compiling.run !== run) return; // a newer one took over
+    compiling.run = undefined;
+    clearInterval(compiling.tick);
+    if (r.outcome !== "superseded" && r.outcome !== "cancelled") {
+      compiling.last = r;
+      showProblems(r);
+      compileOut.appendLine([...r.diagnostics.map(diagnosticText), resultLine(r, megabytes).text].join("\n"));
+    }
+    renderCompile();
+    if (r.outcome === "failed")
+      void vscode.window.showErrorMessage(`Couldn't compile: ${r.message}`, "Compile again", "Show output").then((p) => {
+        if (p === "Compile again") void compile();
+        if (p === "Show output") compileOut.show(true);
+      });
+  }
+  ctx.subscriptions.push(
+    vscode.workspace.onDidSaveTextDocument((d) => {
+      const path = relPath(d.uri.path);
+      if (d.uri.scheme !== SCHEME || !s.codeFiles.some((f) => f.path === path) || !isCompiled(s.wc?.spec)) return;
+      if (vscode.workspace.getConfiguration("kild").get<boolean>("compile.onSave", true)) void compile();
+    }),
+  );
 
   // ---- actions ----
   const fail = (title: string, e: unknown) => {
@@ -786,6 +900,9 @@ export async function activate(ctx: vscode.ExtensionContext) {
 
   const cmd = (id: string, run: (...a: unknown[]) => unknown) => ctx.subscriptions.push(vscode.commands.registerCommand(id, run));
   cmd("kild.deploy", () => deploy().catch((e) => fail("Couldn't deploy", e)));
+  cmd("kild.compile", () => compile());
+  cmd("kild.cancelCompile", () => compiling.run?.ac.abort());
+  cmd("kild.compileOutput", () => compileOut.show(true));
   cmd("kild.test", () => test(vscode.workspace.getConfiguration("kild").get("test.target", "development")));
   cmd("kild.testDeployed", () => test("deployed"));
   cmd("kild.askAgent", (a) => openAgent(a));

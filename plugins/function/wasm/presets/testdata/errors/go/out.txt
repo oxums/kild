@@ -1,0 +1,8 @@
+Error: 'go build' command failed: # function
+./function.go:15:21: declared and not used: n
+./function.go:15:29: cannot use s (variable of type string) as int value in variable declaration
+./function.go:16:12: too many arguments in call to lib.Do
+	have (number, number)
+	want (string)
+./function.go:17:2: undefined: undefinedName
+

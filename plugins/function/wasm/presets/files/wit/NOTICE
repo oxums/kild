@@ -1,0 +1,6 @@
+The files in deps/ are the WIT files of WASI 0.2.10, unchanged, from
+https://github.com/WebAssembly/WASI/releases/tag/v0.2.10 (wasi-wit-0.2.10.tar.gz,
+sha256 e6673a0d12e9b029445c6890dc8092265b9c8bab7b9f613e5f176900289c3a31).
+Copyright the WASI authors, Apache License 2.0 with LLVM Exceptions:
+https://github.com/WebAssembly/WASI/blob/main/LICENSE.md
+filesystem.wit and sockets.wit have only what cli.wit uses of them.

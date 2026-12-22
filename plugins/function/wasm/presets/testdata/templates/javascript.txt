@@ -1,0 +1,16 @@
+// Answers with the value of the key greeting.
+// Set up once: npm install --save-dev @bytecodealliance/jco @bytecodealliance/componentize-js@0.25
+// then wit/world.wit: package my:function; world function { import wasi:cli/environment@0.2.10; export wasi:http/incoming-handler@0.2.10; }
+// and what that needs (cargo install wkg): wkg fetch
+// Build: npx jco componentize app.js --wit wit --out app.wasm
+import { getEnvironment } from "wasi:cli/environment@0.2.10"; // the version in componentize-js 0.25
+
+addEventListener("fetch", (event) => event.respondWith(handle(event.request)));
+
+async function handle(request) {
+  const env = Object.fromEntries(getEnvironment());
+  return fetch(env.KILD_API + "/v1/data/kv/settings/keys/greeting", {
+    method: "GET",
+    headers: { authorization: `Bearer ${env.KILD_TOKEN}` },
+  });
+}

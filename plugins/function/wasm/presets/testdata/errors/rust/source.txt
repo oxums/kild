@@ -1,0 +1,17 @@
+use missing_crate::Thing;
+use wstd::http::{Body, Error, Request, Response};
+
+macro_rules! twice {
+    ($e:expr) => {
+        $e + $e
+    };
+}
+
+#[wstd::http_server]
+async fn main(_req: Request<Body>) -> Result<Response<Body>, Error> {
+	let s = "🎉é"; let n: u32 = s;
+    let unused = twice!("a");
+    let j = serde_json::json!({ "a": nothing });
+    let map = HashMap::new();
+    Ok(Response::new(format!("{}", undefined_name).into()))
+}

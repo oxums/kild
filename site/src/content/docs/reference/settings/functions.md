@@ -672,6 +672,221 @@ Digests (sha256:…, separated by spaces or commas) of precompiled .cwasm files 
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_WASM_ALLOW_PRECOMPILED` |
 
+### `functions.wasm.build.cache_age`
+
+**Compile cache age** · _advanced_
+
+A function's build cache is emptied when it was started longer ago than this, so that nothing old stays in it for good.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1209600000` |
+| Unit | ms |
+| Range | 3.6e+06 – 3.1536e+10 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_WASM_BUILD_CACHE_AGE` |
+
+### `functions.wasm.build.cache_bytes`
+
+**Compile cache per function** · _advanced_
+
+How large the build cache of one function in one language may get: its dependencies and compiled parts, which make the next compile quick. A larger one is emptied at the next compile. The builder's own limit for all caches together still counts.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1073741824` |
+| Unit | B |
+| Range | 1.6777216e+07 – 1.073741824e+11 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_WASM_BUILD_CACHE_BYTES` |
+
+### `functions.wasm.build.diagnostics`
+
+**Compile errors shown** · _advanced_
+
+How many errors and warnings of one compile are shown. The rest is counted.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `200` |
+| Range | 1 – 10000 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_WASM_BUILD_DIAGNOSTICS` |
+
+### `functions.wasm.build.images.go`
+
+**Go build image** · _advanced_
+
+The image Go functions of f/wasm are compiled in, pinned by digest so that a compile gives the same result tomorrow. Kild adds the language's WebAssembly tools to it when you press Get. Point it at a mirror, or at a newer release of the same image; then Get the toolchain again.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"docker.io/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa"` |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_WASM_BUILD_IMAGES_GO` |
+
+### `functions.wasm.build.images.javascript`
+
+**JavaScript or TypeScript build image** · _advanced_
+
+The image JavaScript or TypeScript functions of f/wasm are compiled in, pinned by digest so that a compile gives the same result tomorrow. Kild adds the language's WebAssembly tools to it when you press Get. Point it at a mirror, or at a newer release of the same image; then Get the toolchain again.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"docker.io/library/node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202"` |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_WASM_BUILD_IMAGES_JAVASCRIPT` |
+
+### `functions.wasm.build.images.python`
+
+**Python build image** · _advanced_
+
+The image Python functions of f/wasm are compiled in, pinned by digest so that a compile gives the same result tomorrow. Kild adds the language's WebAssembly tools to it when you press Get. Point it at a mirror, or at a newer release of the same image; then Get the toolchain again.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"docker.io/library/python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e"` |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_WASM_BUILD_IMAGES_PYTHON` |
+
+### `functions.wasm.build.images.rust`
+
+**Rust build image** · _advanced_
+
+The image Rust functions of f/wasm are compiled in, pinned by digest so that a compile gives the same result tomorrow. Kild adds the language's WebAssembly tools to it when you press Get. Point it at a mirror, or at a newer release of the same image; then Get the toolchain again.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"docker.io/library/rust:1.100-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819"` |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_WASM_BUILD_IMAGES_RUST` |
+
+### `functions.wasm.build.keepalive`
+
+**Compile stream keep-alive** · _advanced_
+
+How often a compile that has nothing to say sends an empty line, so that a proxy in front of Kild does not close it. Keep it below the proxy's idle timeout.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `20000` |
+| Unit | ms |
+| Range | 1000 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_WASM_BUILD_KEEPALIVE` |
+
+### `functions.wasm.build.log_bytes`
+
+**Compiler output** · _advanced_
+
+How much of what the compiler prints is kept. Errors after that are cut off.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1048576` |
+| Unit | B |
+| Range | 16384 – 6.7108864e+07 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_WASM_BUILD_LOG_BYTES` |
+
+### `functions.wasm.build.memory_mb`
+
+**Compile memory** · _advanced_
+
+How much memory compilers plan with: it sets how many parts of a function are compiled at once, and the heap of the Go and JavaScript tools. It is no hard limit; for one, limit the builder itself (Settings → Components). Raise it when a compile says that it ran out of memory.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `2048` |
+| Unit | MB |
+| Range | 256 – 262144 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_WASM_BUILD_MEMORY_MB` |
+
+### `functions.wasm.build.progress_interval`
+
+**Toolchain progress** · _advanced_
+
+How often pages hear how far a toolchain's download is.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `250` |
+| Unit | ms |
+| Range | 50 – 10000 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_WASM_BUILD_PROGRESS_INTERVAL` |
+
+### `functions.wasm.build.stop_wait`
+
+**Stopping a compile** · _advanced_
+
+How long Kild waits for the builder to end a compile that was stopped, before the next one of the same function starts.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 100 – 120000 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_WASM_BUILD_STOP_WAIT` |
+
+### `functions.wasm.build.timeout`
+
+**Compile timeout**
+
+How long compiling a function to WebAssembly may take, without the first download of the language's toolchain.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300000` |
+| Unit | ms |
+| Range | 10000 – 3.6e+06 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_WASM_BUILD_TIMEOUT` |
+
+### `functions.wasm.build.toolchain_timeout`
+
+**Toolchain download timeout** · _advanced_
+
+How long getting a language's WebAssembly toolchain may take. Only the first compile of a language waits for it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1800000` |
+| Unit | ms |
+| Range | 60000 – 2.16e+07 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_WASM_BUILD_TOOLCHAIN_TIMEOUT` |
+
+### `functions.wasm.max_imports`
+
+**Component interfaces** · _advanced_
+
+The most interfaces a WebAssembly component may import, or export. A component with more is refused: real ones have a few dozen.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1000` |
+| Range | 10 – 100000 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_WASM_MAX_IMPORTS` |
+
 ### `functions.websocket.drain_grace`
 
 **WebSocket drain on deploy**

@@ -95,7 +95,9 @@ message Capabilities {
   // unavailable_reason says what happened, why and the exact fix.
   bool available = 11;
   string unavailable_reason = 12;
-  // f/source presets ("node", "bun", "python"); empty for other runners.
+  // Languages the runner builds from Manifest.files: f/source ("node", "bun",
+  // "python", "go"...), and f/wasm ("rust", "go", "javascript", "python"), whose
+  // files the core compiles into Manifest.artifact. Empty for other runners.
   repeated string presets = 13;
   // Socket is implemented: functions can accept WebSockets.
   bool websocket = 14;
@@ -115,6 +117,10 @@ message Capabilities {
   bool fuel = 20; // honours Limits.fuel
   bool warm_reuse = 21; // honours Limits.reuse
   bool data_api = 22; // SetDataApi is implemented: functions get a token of their own
+  // Packages an artifact may import, with the version track ("wasi:http@0.2") or,
+  // for one that is no stable release, the exact version ("wasi:config@0.2.0-rc.1").
+  // Empty: unknown, the runner says no at Deploy.
+  repeated string imports = 23;
 }
 
 message GetCapabilitiesRequest {}
@@ -180,7 +186,7 @@ message Manifest {
   string environment_id = 3;
   string name = 4; // display name, for messages
   string entry = 5; // the main file, e.g. "index.ts"
-  string preset = 6; // f/source: node | bun | python
+  string preset = 6; // the language of files, one of capabilities.presets
   repeated File files = 7;
   // Resolved variables: bindings in the isolate tier, the environment in the process tier.
   map<string, string> env = 8;

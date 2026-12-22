@@ -1,0 +1,1 @@
+kild-diagnostic: {"message": "'(' was never closed", "file": "main.py", "line": 2, "column": 19, "endLine": 2, "unit": "char", "code": "SyntaxError"}

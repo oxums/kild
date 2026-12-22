@@ -76,8 +76,11 @@ func functionEndpoints(d *domain.Deployment, snap *Snapshot, state ingressv1.End
 // by a builder (an inline Dockerfile that copies one path, or the project's
 // own build), then Dir read out of the image.
 type FetchPlan struct {
-	ResourceID       string // whose code it is (set by the engine)
-	Pull             bool   // nothing to build: FetchedFunction pulls it from a registry itself
+	ResourceID       string // whose code it is (set by the engine, as are the next two)
+	EnvironmentID    string
+	DeploymentID     string
+	Pull             bool // nothing to build: FetchedFunction pulls it from a registry itself
+	Compile          bool // nothing to fetch: FetchedFunction compiles the function's own files (D363)
 	Repo, Branch     string
 	Builder          string // the builder setting, as a service's (empty: the default builder)
 	RootDirectory    string
@@ -212,8 +215,12 @@ func (e *Engine) stepIsolate(ctx context.Context, d *domain.Deployment, snap *Sn
 			_, err := e.transition(ctx, d, domain.DeployBuilding, "build", "Building")
 			return false, err
 		}
-		e.logs(d.ResourceID, d.ID, "build", logmark.Step("Fetching the function's code: "+plan.What))
-		_, err := e.transition(ctx, d, domain.DeployBuilding, "build", "Fetching code")
+		what, msg := "Fetching the function's code: ", "Fetching code"
+		if plan.Compile {
+			what, msg = "Compiling the function: ", "Compiling"
+		}
+		e.logs(d.ResourceID, d.ID, "build", logmark.Step(what+plan.What))
+		_, err := e.transition(ctx, d, domain.DeployBuilding, "build", msg)
 		return false, err
 	}
 	if staticSite(snap) && StaticFiles(snap.Resource) == "" { // uploads only: serve the live deployment's files again
@@ -249,12 +256,14 @@ func (e *Engine) fetchIsolate(ctx context.Context, d *domain.Deployment, snap *S
 		_, err := e.transition(ctx, d, domain.DeployDeploying, "start", "Deploying")
 		return false, err
 	}
-	plan.ResourceID = d.ResourceID
+	plan.ResourceID, plan.EnvironmentID, plan.DeploymentID = d.ResourceID, d.EnvironmentID, d.ID
 	fetched, what, img := FetchedFunction, "Reading the function's code out of the image", ""
 	if staticSite(snap) {
 		fetched, what = StaticFetched, "Storing the site's files from the build"
 	}
-	if plan.Pull {
+	if plan.Compile {
+		what = "" // it says what it does itself
+	} else if plan.Pull {
 		what = "Pulling the function's code from its registry"
 	} else {
 		spec, err := json.Marshal(map[string]any{
@@ -273,7 +282,9 @@ func (e *Engine) fetchIsolate(ctx context.Context, d *domain.Deployment, snap *S
 			return true, err // failed and recorded, or retried
 		}
 	}
-	e.logs(d.ResourceID, d.ID, "build", logmark.Step(what))
+	if what != "" {
+		e.logs(d.ResourceID, d.ID, "build", logmark.Step(what))
+	}
 	r, notes, fail := fetched(ctx, snap, plan, img)
 	for _, n := range notes {
 		e.logs(d.ResourceID, d.ID, "build", "Note: "+n)
@@ -293,6 +304,9 @@ func (e *Engine) fetchIsolate(ctx context.Context, d *domain.Deployment, snap *S
 		}
 		cur := *d
 		cur.ImageDigest, cur.Message = img, "Code fetched"
+		if plan.Compile {
+			cur.Message = "Compiled"
+		}
 		if err := tx.UpdateDeploymentProgress(ctx, &cur); err != nil {
 			return err
 		}

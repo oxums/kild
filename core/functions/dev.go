@@ -91,7 +91,6 @@ func (s *Service) DevInvoke(ctx context.Context, projectID, envID, resID, runner
 		}
 	}
 	devID := DevID(resID)
-	version := devVersion(r, env)
 	caps, err := s.Capabilities(ctx, runner)
 	if err != nil {
 		return nil, err
@@ -99,6 +98,11 @@ func (s *Service) DevInvoke(ctx context.Context, projectID, envID, resID, runner
 	if err := checkRunner(caps, sp); err != nil {
 		return nil, err
 	}
+	if r, err = s.compiledCopy(ctx, caps, projectID, envID, resID, r); err != nil {
+		return nil, err
+	}
+	sp = Of(r)
+	version := devVersion(r, env)
 	if !caps.GetArtifacts() {
 		env = s.telemetryEnv(projectID, envID, resID, "", r.Name, sp, env) // under the function's own identity: its traces and logs
 	}

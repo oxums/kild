@@ -1,0 +1,18 @@
+package main
+
+import (
+	"net/http"
+
+	"function/lib"
+	"go.bytecodealliance.org/wasi/wasihttp"
+)
+
+func init() { wasihttp.HandleFunc(handle) }
+
+func main() {}
+
+func handle(w http.ResponseWriter, r *http.Request) {
+	s := "🎉é"; var n int = s
+	lib.Do(1, 2)
+	undefinedName()
+}

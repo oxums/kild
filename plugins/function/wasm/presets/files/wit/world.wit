@@ -1,0 +1,7 @@
+// What a JavaScript or Python function can use and has to answer.
+package kild:preset;
+
+world function {
+  import wasi:cli/environment@0.2.10;
+  include wasi:http/proxy@0.2.10;
+}

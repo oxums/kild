@@ -59,6 +59,8 @@ type Workbench struct {
 	Webview    string // functions.editor.webview_origin: empty (Kild, on <hash>.<host>), an origin with {{uuid}}, same, or cdn
 	SamePath   string // the same-origin webview host, /editor/webview/<key> (D144)
 	ProbeMs    int    // functions.editor.webview_probe_timeout
+
+	CompileOnSave bool // ui.functions.compile_on_save
 }
 
 // product is VS Code's construction options (IWorkbenchConstructionOptions
@@ -82,6 +84,7 @@ func (w Workbench) product() map[string]any {
 		"configurationDefaults": map[string]any{
 			"kild.functionId":                                  w.FunctionID,
 			"kild.galleryEnabled":                              w.Gallery != "",
+			"kild.compile.onSave":                              w.CompileOnSave,
 			"workbench.colorTheme":                             theme,
 			"workbench.startupEditor":                          "none",
 			"workbench.tips.enabled":                           false,

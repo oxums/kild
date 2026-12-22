@@ -33,7 +33,7 @@
       "description": "Queue triggers: each delivers batches to the function's queue handler."
     },
     "limits": {
-      "$ref": "#/definitions/Limits",
+      "$ref": "#/definitions/FunctionsLimits",
       "description": "Bounds on one invocation."
     },
     "permissions": {
@@ -107,23 +107,30 @@
       ],
       "type": "object"
     },
-    "Limits": {
+    "FunctionsLimits": {
       "additionalProperties": false,
       "properties": {
         "concurrency": {
           "format": "int64",
-          "type": "integer",
-          "description": "Invocations running at once (0: the runner's default)."
+          "type": "integer"
+        },
+        "fuel": {
+          "description": "f/wasm: how many WebAssembly instructions one invocation may run (0: the runner's fuelDefault, off unless an admin set it). The same input always uses the same fuel, so it stops runaway work the same way on every server; counting makes the function slower.",
+          "format": "int64",
+          "type": "integer"
         },
         "memoryMb": {
           "format": "int64",
-          "type": "integer",
-          "description": "Memory one instance may use, in MiB (0: the runner's default)."
+          "type": "integer"
+        },
+        "reuse": {
+          "description": "f/wasm: answer the next invocation with the instance of the last one instead of a fresh one. Faster, but memory from one request is visible to the next. Never shared with another function or version.",
+          "type": "boolean"
         },
         "timeoutMs": {
+          "description": "How long one invocation may run, up to functions.invoke.max_timeout and the runner's own limit (0: functions.invoke.timeout).",
           "format": "int64",
-          "type": "integer",
-          "description": "Longest one invocation may run, in ms (0: functions.invoke.timeout)."
+          "type": "integer"
         }
       },
       "type": "object"

@@ -48,7 +48,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`events`](/reference/settings/events/) | 6 |
 | [`files`](/reference/settings/files/) | 8 |
 | [`flags`](/reference/settings/flags/) | 20 |
-| [`functions`](/reference/settings/functions/) | 51 |
+| [`functions`](/reference/settings/functions/) | 66 |
 | [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |
 | [`geoip`](/reference/settings/geoip/) | 6 |
@@ -107,7 +107,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`toolcache`](/reference/settings/toolcache/) | 26 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 621 |
+| [`ui`](/reference/settings/ui/) | 623 |
 | [`update`](/reference/settings/update/) | 22 |
 | [`updates`](/reference/settings/updates/) | 2 |
 | [`vars`](/reference/settings/vars/) | 1 |

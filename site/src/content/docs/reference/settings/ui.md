@@ -4903,6 +4903,19 @@ The editor asks the runner to check the code (bundling, imports, the build plan)
 | Scopes | instance, user |
 | Environment | `KILD_UI_FUNCTIONS_CHECK_DELAY` |
 
+### `ui.functions.compile_on_save`
+
+**Ctrl+S compiles** · _visible to the dashboard_
+
+In a function that is compiled to WebAssembly, Ctrl+S (⌘S) in the editor compiles it and shows the errors; Ctrl+Shift+S deploys. Off: Ctrl+S deploys, as in other functions.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FUNCTIONS_COMPILE_ON_SAVE` |
+
 ### `ui.functions.connections.code_height`
 
 **Connection code height** · _visible to the dashboard_
@@ -4937,7 +4950,7 @@ Text size in the function code editor.
 
 **Code view height** · _visible to the dashboard_
 
-Height of the read-only code view for code fetched from a repository or a build. Other code is edited in VS Code.
+Height of the code in the Code tab: the editor of functions that are compiled to WebAssembly, and the view of code from a repository or a build. Other code is edited in VS Code.
 
 | | |
 |---|---|
@@ -4988,6 +5001,21 @@ How many invocations the list loads at a time.
 | Range | 10 – 500 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_FUNCTIONS_INVOCATIONS_PAGE` |
+
+### `ui.functions.toolchain_poll`
+
+**Toolchain download check** · _advanced, visible to the dashboard_
+
+How often the page asks again how far a toolchain's download is, in case a live event is lost. 0: never.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5000` |
+| Unit | ms |
+| Range | 0 – 60000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FUNCTIONS_TOOLCHAIN_POLL` |
 
 ### `ui.functions.tools_open`
 

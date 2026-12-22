@@ -117,7 +117,9 @@ export declare type Capabilities = Message<"kild.function.v1.Capabilities"> & {
   unavailableReason: string;
 
   /**
-   * f/source presets ("node", "bun", "python"); empty for other runners.
+   * Languages the runner builds from Manifest.files: f/source ("node", "bun",
+   * "python", "go"...), and f/wasm ("rust", "go", "javascript", "python"), whose
+   * files the core compiles into Manifest.artifact. Empty for other runners.
    *
    * @generated from field: repeated string presets = 13;
    */
@@ -188,6 +190,15 @@ export declare type Capabilities = Message<"kild.function.v1.Capabilities"> & {
    * @generated from field: bool data_api = 22;
    */
   dataApi: boolean;
+
+  /**
+   * Packages an artifact may import, with the version track ("wasi:http@0.2") or,
+   * for one that is no stable release, the exact version ("wasi:config@0.2.0-rc.1").
+   * Empty: unknown, the runner says no at Deploy.
+   *
+   * @generated from field: repeated string imports = 23;
+   */
+  imports: string[];
 };
 
 /**
@@ -464,7 +475,7 @@ export declare type Manifest = Message<"kild.function.v1.Manifest"> & {
   entry: string;
 
   /**
-   * f/source: node | bun | python
+   * the language of files, one of capabilities.presets
    *
    * @generated from field: string preset = 6;
    */

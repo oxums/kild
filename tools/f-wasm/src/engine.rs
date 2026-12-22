@@ -427,6 +427,15 @@ fn recognise(bytes: &[u8]) -> Result<(), String> {
     }
 }
 
+/// Whether an import only names types (componentize-py's init/types): Wasmtime links it to nothing.
+fn only_types(engine: &Engine, item: &ComponentItem) -> bool {
+    match item {
+        ComponentItem::Type(_) => true,
+        ComponentItem::ComponentInstance(i) => i.exports(engine).all(|(_, e)| only_types(engine, &e.ty)),
+        _ => false,
+    }
+}
+
 fn link(engine: &Engine, cfg: &Config, component: &Component) -> Result<(InstancePre<Host>, Http), String> {
     let ty = component.component_type();
     let exports: Vec<String> = ty.exports(engine).map(|(name, _)| name.to_string()).collect();
@@ -445,7 +454,7 @@ fn link(engine: &Engine, cfg: &Config, component: &Component) -> Result<(Instanc
         .imports(engine)
         .filter(|(name, item)| {
             let package = name.split('/').next().unwrap_or(name);
-            !PROVIDED.contains(&package) && !matches!(item.ty, ComponentItem::Type(_))
+            !PROVIDED.contains(&package) && !only_types(engine, &item.ty)
         })
         .map(|(name, _)| name.to_string())
         .collect();

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -154,12 +155,12 @@ type FunctionRunnerView struct {
 	Available         bool     `json:"available" doc:"Its runtime is installed and it can run functions."`
 	UnavailableReason string   `json:"unavailableReason,omitempty" doc:"Why not, and the exact command that fixes it."`
 	Runtimes          []string `json:"runtimes,omitempty"`
-	Presets           []string `json:"presets,omitempty" doc:"Languages it builds from files (f/source: node, bun, python, go, rust, php, ruby, java, dotnet)."`
+	Presets           []string `json:"presets,omitempty" doc:"Languages it builds from files (f/source: node, bun, python, go, rust, php, ruby, java, dotnet; f/wasm: rust, go, javascript, python)."`
 	Languages         []string `json:"languages,omitempty"`
 	Permissions       bool     `json:"permissions" doc:"It enforces per-function permissions (hosts, variables, files)."`
 	MaxTimeoutMs      uint32   `json:"maxTimeoutMs,omitempty"`
 	Isolation         string   `json:"isolation,omitempty"`
-	Artifacts         bool     `json:"artifacts" doc:"Its functions are one compiled WebAssembly component (spec.artifact) instead of files."`
+	Artifacts         bool     `json:"artifacts" doc:"Its functions run as one compiled WebAssembly component: uploaded (spec.artifact), or compiled by Kild from files in one of presets."`
 	Interfaces        []string `json:"interfaces,omitempty" doc:"artifacts: what a component may export, e.g. wasi-http@0.2."`
 	MaxArtifactBytes  int64    `json:"maxArtifactBytes,omitempty" doc:"artifacts: the largest component it takes here."`
 	Streams           bool     `json:"streams" doc:"Answers reach the client while the function still runs."`
@@ -304,6 +305,14 @@ func (s *Server) prepareFunction(ctx context.Context, e *domain.Environment, hea
 		return nil, chk, problem(http.StatusUnprocessableEntity, "source_needs_isolate", "This runner cannot fetch code",
 			fmt.Sprintf("%s builds a container from the function's own files, so its code cannot come from a repository, a build or a registry. Pick an isolate runner (f/deno, f/workerd, f/wasm) for this function, set the source back to Manual, or deploy the repository as a service instead.", runner))
 	}
+	if caps.Artifacts && len(sp.Files) > 0 {
+		sp.Preset = functions.CompileLanguage(&sp)
+	} else if sp.Preset == "javascript" { // f/wasm's name for it
+		sp.Preset = ""
+		if slices.Contains(caps.Presets, "node") {
+			sp.Preset = "node"
+		}
+	}
 	if err := s.fn.CheckCode(ctx, caps, e.ProjectID, id, &sp); err != nil {
 		return nil, chk, err
 	}
@@ -323,6 +332,10 @@ func (s *Server) prepareFunction(ctx context.Context, e *domain.Environment, hea
 	if sp.Fetched() { // the code is fetched at deploy: the runner checks it then, and a refusal fails that deployment with its reason
 		return nr, chk, nil
 	}
+	if caps.Artifacts && sp.Compiled() { // compiled at deploy: only what shows without that is checked here
+		chk.Errors, chk.Warnings, err = withSourceCheck(chk, &sp)
+		return nr, chk, err
+	}
 	errs, warns, err := s.fn.Validate(ctx, runner, m)
 	if err != nil {
 		return nil, chk, problem(http.StatusConflict, "runner_unreachable", "Runner not reachable", err.Error())
@@ -339,6 +352,11 @@ func (s *Server) prepareFunction(ctx context.Context, e *domain.Environment, hea
 		chk.Errors = append(chk.Errors, err.Error())
 	}
 	return nr, chk, nil
+}
+
+func withSourceCheck(chk FunctionCheck, sp *functions.Spec) (errs, warns []string, err error) {
+	errs, warns, err = functions.CheckSource(sp)
+	return append(chk.Errors, errs...), append(chk.Warnings, warns...), err
 }
 
 func checkProblem(chk FunctionCheck) error {
@@ -390,7 +408,7 @@ func (s *Server) commitFunction(ctx context.Context, p *auth.Principal, e *domai
 type FunctionInput struct {
 	Name     string            `json:"name" minLength:"1" maxLength:"100"`
 	Runner   string            `json:"runner,omitempty" doc:"Runner instance id; empty: functions.instance, the default runner, or the only one."`
-	Preset   string            `json:"preset,omitempty" enum:"node,bun,python,go,rust,php,ruby,java,dotnet," doc:"f/source: the language. Default node."`
+	Preset   string            `json:"preset,omitempty" enum:"node,bun,python,go,rust,php,ruby,java,dotnet,javascript," doc:"The language of its starter. f/source: node (the default), bun, python, go, rust, php, ruby, java or dotnet. f/wasm: rust, go, javascript or python, compiled on the server; empty: a ready made component to replace with your own."`
 	Image    string            `json:"image,omitempty" doc:"f/oci: the image to run (it serves HTTP on $PORT)."`
 	Public   bool              `json:"public,omitempty" doc:"Anyone may call it at /fn/{id}/."`
 	Source   *functions.Source `json:"source,omitempty" doc:"Where its code comes from (empty: manual, the starter). git, build and oci (f/wasm) fetch it at every deploy; isolate runners only."`
@@ -520,7 +538,12 @@ func (s *Server) registerFunctions() {
 				}
 			}
 			if caps.Artifacts {
-				sp.Files, sp.Entry = nil, ""
+				sp.Preset, sp.Entry, sp.Files = "", "", nil
+				if in.Body.Preset != "" && (in.Body.Source == nil || in.Body.Source.Kind == "" || in.Body.Source.Kind == functions.SourceManual) {
+					if sp, err = functions.CompiledStarter(in.Body.Name, in.Body.Preset); err != nil {
+						return nil, s.fail(err)
+					}
+				}
 			}
 			sp.HTTP.Public = in.Body.Public
 			if sp.Source = in.Body.Source; functions.SourceRepo(sp) != "" {
@@ -528,7 +551,7 @@ func (s *Server) registerFunctions() {
 					return nil, s.fail(err)
 				}
 			}
-			if caps.Artifacts && !sp.Fetched() {
+			if caps.Artifacts && !sp.Fetched() && len(sp.Files) == 0 {
 				if sp.Artifact, err = s.starterArtifact(ctx, caps, id); err != nil {
 					return nil, s.fail(err)
 				}
@@ -796,6 +819,7 @@ func (s *Server) registerFunctions() {
 	s.mux.HandleFunc("/v1/functions/{id}/invoke/{path...}", func(w http.ResponseWriter, r *http.Request) { s.serveFunction(w, r, false) })
 	s.registerFunctionSocket()        // the Test tab's WebSocket bridge (ops_functions_socket.go)
 	s.registerFunctionArtifacts(tags) // WebAssembly components (ops_function_artifact.go)
+	s.registerFunctionCompile(tags)   // and compiling them (ops_function_compile.go)
 }
 
 func (s *Server) saved(ctx context.Context, e *domain.Environment, rev *domain.Revision, id string, r *domain.Resource, d *domain.Deployment, warns []string) (*struct{ Body FunctionSaved }, error) {

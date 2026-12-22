@@ -162,7 +162,9 @@ type Capabilities struct {
 	// unavailable_reason says what happened, why and the exact fix.
 	Available         bool   `protobuf:"varint,11,opt,name=available,proto3" json:"available,omitempty"`
 	UnavailableReason string `protobuf:"bytes,12,opt,name=unavailable_reason,json=unavailableReason,proto3" json:"unavailable_reason,omitempty"`
-	// f/source presets ("node", "bun", "python"); empty for other runners.
+	// Languages the runner builds from Manifest.files: f/source ("node", "bun",
+	// "python", "go"...), and f/wasm ("rust", "go", "javascript", "python"), whose
+	// files the core compiles into Manifest.artifact. Empty for other runners.
 	Presets []string `protobuf:"bytes,13,rep,name=presets,proto3" json:"presets,omitempty"`
 	// Socket is implemented: functions can accept WebSockets.
 	Websocket bool `protobuf:"varint,14,opt,name=websocket,proto3" json:"websocket,omitempty"`
@@ -178,10 +180,14 @@ type Capabilities struct {
 	EgressPolicy bool `protobuf:"varint,18,opt,name=egress_policy,json=egressPolicy,proto3" json:"egress_policy,omitempty"`
 	// How long a call may wait for a free place before the runner answers "busy".
 	// It comes on top of the call's timeout: wait that much longer for an answer.
-	MaxWaitMs     uint32 `protobuf:"varint,19,opt,name=max_wait_ms,json=maxWaitMs,proto3" json:"max_wait_ms,omitempty"`
-	Fuel          bool   `protobuf:"varint,20,opt,name=fuel,proto3" json:"fuel,omitempty"`                            // honours Limits.fuel
-	WarmReuse     bool   `protobuf:"varint,21,opt,name=warm_reuse,json=warmReuse,proto3" json:"warm_reuse,omitempty"` // honours Limits.reuse
-	DataApi       bool   `protobuf:"varint,22,opt,name=data_api,json=dataApi,proto3" json:"data_api,omitempty"`       // SetDataApi is implemented: functions get a token of their own
+	MaxWaitMs uint32 `protobuf:"varint,19,opt,name=max_wait_ms,json=maxWaitMs,proto3" json:"max_wait_ms,omitempty"`
+	Fuel      bool   `protobuf:"varint,20,opt,name=fuel,proto3" json:"fuel,omitempty"`                            // honours Limits.fuel
+	WarmReuse bool   `protobuf:"varint,21,opt,name=warm_reuse,json=warmReuse,proto3" json:"warm_reuse,omitempty"` // honours Limits.reuse
+	DataApi   bool   `protobuf:"varint,22,opt,name=data_api,json=dataApi,proto3" json:"data_api,omitempty"`       // SetDataApi is implemented: functions get a token of their own
+	// Packages an artifact may import, with the version track ("wasi:http@0.2") or,
+	// for one that is no stable release, the exact version ("wasi:config@0.2.0-rc.1").
+	// Empty: unknown, the runner says no at Deploy.
+	Imports       []string `protobuf:"bytes,23,rep,name=imports,proto3" json:"imports,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -368,6 +374,13 @@ func (x *Capabilities) GetDataApi() bool {
 		return x.DataApi
 	}
 	return false
+}
+
+func (x *Capabilities) GetImports() []string {
+	if x != nil {
+		return x.Imports
+	}
+	return nil
 }
 
 type GetCapabilitiesRequest struct {
@@ -813,7 +826,7 @@ type Manifest struct {
 	EnvironmentId string                 `protobuf:"bytes,3,opt,name=environment_id,json=environmentId,proto3" json:"environment_id,omitempty"`
 	Name          string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`     // display name, for messages
 	Entry         string                 `protobuf:"bytes,5,opt,name=entry,proto3" json:"entry,omitempty"`   // the main file, e.g. "index.ts"
-	Preset        string                 `protobuf:"bytes,6,opt,name=preset,proto3" json:"preset,omitempty"` // f/source: node | bun | python
+	Preset        string                 `protobuf:"bytes,6,opt,name=preset,proto3" json:"preset,omitempty"` // the language of files, one of capabilities.presets
 	Files         []*File                `protobuf:"bytes,7,rep,name=files,proto3" json:"files,omitempty"`
 	// Resolved variables: bindings in the isolate tier, the environment in the process tier.
 	Env         map[string]string `protobuf:"bytes,8,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
@@ -3086,7 +3099,7 @@ var File_kild_function_v1_function_proto protoreflect.FileDescriptor
 
 const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\n" +
-	"\x1fkild/function/v1/function.proto\x12\x10kild.function.v1\x1a!kild/component/v1/component.proto\"\xfe\x05\n" +
+	"\x1fkild/function/v1/function.proto\x12\x10kild.function.v1\x1a!kild/component/v1/component.proto\"\x98\x06\n" +
 	"\fCapabilities\x12*\n" +
 	"\x04tier\x18\x01 \x01(\x0e2\x16.kild.function.v1.TierR\x04tier\x12\x1a\n" +
 	"\bruntimes\x18\x02 \x03(\tR\bruntimes\x125\n" +
@@ -3114,7 +3127,8 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\x04fuel\x18\x14 \x01(\bR\x04fuel\x12\x1d\n" +
 	"\n" +
 	"warm_reuse\x18\x15 \x01(\bR\twarmReuse\x12\x19\n" +
-	"\bdata_api\x18\x16 \x01(\bR\adataApi\"\x18\n" +
+	"\bdata_api\x18\x16 \x01(\bR\adataApi\x12\x18\n" +
+	"\aimports\x18\x17 \x03(\tR\aimports\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"]\n" +
 	"\x17GetCapabilitiesResponse\x12B\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1e.kild.function.v1.CapabilitiesR\fcapabilities\"4\n" +

@@ -84,8 +84,10 @@ func wasmPart(name string) []byte {
 	return append([]byte("\x00asm\x0d\x00\x01\x00\x00"), append([]byte{byte(len(name) + 1), byte(len(name))}, name...)...)
 }
 
-func TestFunctionArtifactAPI(t *testing.T) {
-	h := newHarness(t, func(o *api.Options) {
+// artifactHarness is a server with its registry, f/parts and f/fake; runner has their ids.
+func artifactHarness(t *testing.T) (h *harness, runner map[string]string) {
+	t.Helper()
+	h = newHarness(t, func(o *api.Options) {
 		o.Host.Register(component.Definition{ID: "f/parts", Mode: component.ModeInProc, Factory: func(*sdk.Env) (*sdk.Plugin, error) {
 			r := &partsRunner{fns: map[string]*functionv1.Deployment{}}
 			return &sdk.Plugin{Info: sdk.Info{ID: "f/parts", Kind: "function", Version: "0.1.0", DisplayName: "Parts", Contracts: map[string][]string{"function": {"1.0"}}},
@@ -101,7 +103,7 @@ func TestFunctionArtifactAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.api.SetRegistry(reg)
-	runner := map[string]string{}
+	runner = map[string]string{}
 	for _, comp := range []string{"f/parts", "f/fake"} {
 		snap, err := h.host.Create(store.WithActor(context.Background(), "system"), component.CreateRequest{ID: domain.NewID(domain.PrefixComponent), Component: comp, Name: comp})
 		if err != nil {
@@ -116,6 +118,11 @@ func TestFunctionArtifactAPI(t *testing.T) {
 			}
 		}
 	}
+	return h, runner
+}
+
+func TestFunctionArtifactAPI(t *testing.T) {
+	h, runner := artifactHarness(t)
 	owner := h.setupOwner()
 	env := "/v1/environments/" + owner.project("shop").Environment.ID
 	send := func(c *client, method, path string, body io.Reader) (int, partsFn, string) {

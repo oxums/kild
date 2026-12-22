@@ -1,0 +1,82 @@
+// A Kild function. fetch answers HTTP (Triggers -> HTTP shows its URL),
+// scheduled runs on its schedules, queue gets batches from its queues.
+// Variables you set on the function arrive in the environment (os.Getenv).
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+
+	"go.bytecodealliance.org/wasi/wasihttp"
+)
+
+func init() { wasihttp.HandleFunc(handle) }
+
+func main() {} // never called, but Go wants one
+
+// Everything arrives as a request. Kild marks its own with X-Kild-Trigger, a
+// header that nobody else can send.
+func handle(w http.ResponseWriter, r *http.Request) {
+	switch r.Header.Get("X-Kild-Trigger") {
+	case "schedule":
+		scheduled(w, r)
+	case "queue":
+		queue(w, r)
+	default:
+		fetch(w, r)
+	}
+}
+
+func fetch(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		name = "world"
+	}
+	fmt.Printf("Hello %s from %s\n", name, r.URL.Path)
+	answer(w, map[string]string{"message": "Hello, " + name + "!"})
+}
+
+type Event struct {
+	Cron          string `json:"cron"`
+	ScheduledTime int64  `json:"scheduledTime"` // milliseconds since 1970
+}
+
+// A status of 500 or more is a failed run: it is in Invocations.
+func scheduled(w http.ResponseWriter, r *http.Request) {
+	var event Event
+	if err := json.NewDecoder(r.Body).Decode(&event); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	fmt.Printf("Scheduled run (%s)\n", event.Cron)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type Batch struct {
+	Queue    string `json:"queue"`
+	Messages []struct {
+		ID       string          `json:"id"`
+		Body     json.RawMessage `json:"body"` // or a type of your own
+		Attempts int             `json:"attempts"`
+	} `json:"messages"`
+}
+
+// The ids in retry are delivered again later; a status of 500 or more delivers the whole batch again.
+func queue(w http.ResponseWriter, r *http.Request) {
+	var batch Batch
+	if err := json.NewDecoder(r.Body).Decode(&batch); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	retry := []string{}
+	for _, message := range batch.Messages {
+		fmt.Printf("%s %s: %s\n", batch.Queue, message.ID, message.Body)
+	}
+	answer(w, map[string]any{"retry": retry})
+}
+
+func answer(w http.ResponseWriter, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(body)
+}

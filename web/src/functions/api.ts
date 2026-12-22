@@ -27,6 +27,7 @@ import type {
 import { putWithProgress, type UploadOptions } from "@/buckets/api";
 import type { SocketLike } from "@/shell-tab/protocol";
 import { arr, backendOf, o } from "@/traces/http";
+import { compileApi } from "./compile-api";
 import { testSocketUrl } from "./socket";
 
 export type { FunctionCheck, FunctionConnectionsView, FunctionConnectionView, FunctionInput, FunctionLanguageView, FunctionRunnerView, FunctionSave, FunctionSaved, FunctionSnippetView, FunctionTest, FunctionTestResult, FunctionView, Invocation, QueueMessageView, QueueView, Spec };
@@ -43,6 +44,7 @@ export type QueueState = QueueMessageView["state"];
 const artifactUrl = (id: string, name: string, file: string) => `/v1/functions/${encodeURIComponent(id)}/${file}?name=${encodeURIComponent(name)}`;
 
 const live = {
+  ...compileApi,
   runners: async () => arr((await sdk.listFunctionRunners(o)).data),
   create: async (envId: string, body: FunctionInput) => (await sdk.createFunction({ ...o, path: { envId }, body })).data,
   get: async (id: string) => (await sdk.getFunction({ ...o, path: { id } })).data,

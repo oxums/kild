@@ -19,9 +19,10 @@ fn what_cannot_run_is_refused_and_the_version_before_serves_on() {
                 (func $f (canon lift (core func $c "f"))) (instance $i (export "handle" (func $f)))
                 (export "{HANDLER}" (instance $i)))"#
         );
-        // Nine tables: more than two slots' worth, whatever it does with them.
+        // Nine tables: more than two slots' worth, whatever it does with them. Its import of types alone is no problem.
         let tables = format!(
             r#"(component
+                (import "acme:names/types" (instance (type $t (record (field "a" string))) (export "name" (type (eq $t)))))
                 (import "wasi:http/types@0.2.0" (instance $types
                     (export "incoming-request" (type (sub resource))) (export "response-outparam" (type (sub resource)))))
                 (alias export $types "incoming-request" (type $req)) (alias export $types "response-outparam" (type $out))

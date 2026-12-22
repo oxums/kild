@@ -2,7 +2,7 @@
 
 How the rest of Phase 4 ([15-roadmap.md](15-roadmap.md) "Phase 4: Isolation and scale") is split between parallel agents working in one tree. Read `CLAUDE.md` first; its rules apply to everything. Three plans run beside this one and are not repeated here: `f/wasm` W0 and W1 (being built), KV and queue connection strings ([32-kv-queue-compat-plan.md](32-kv-queue-compat-plan.md)) and kild-tcp-over-http ([31-tcp-over-http-plan.md](31-tcp-over-http-plan.md)). P4b is out of scope.
 
-This file is the plan, written on 2026-12-21 from a code audit and two research passes (design and backend engineering). Built so far: `nodes` (D350, its CI jobs are green), `pitr` (D351), `iacts` (D352), `mesh` (D353), `placement` (D356, its CI job is green), `automations` (D354, not run with a real model yet), `wasm2` (D355), `index` (D362; Kild's own index does not exist yet), `presets` (D361) and `microvm` (D357; its CI job `linux-kvm` is green, and no guest kernel is released yet), all on 2026-12-22. Decisions are D350 to D370, all Proposed until the owner answers the questions below and the builder of each package confirms them against the code and writes them in [01-decisions.md](01-decisions.md).
+This file is the plan, written on 2026-12-21 from a code audit and two research passes (design and backend engineering). Built so far: `nodes` (D350, its CI jobs are green), `pitr` (D351), `iacts` (D352), `mesh` (D353), `placement` (D356, its CI job is green), `automations` (D354, not run with a real model yet), `wasm2` (D355), `index` (D362; Kild's own index does not exist yet), `presets` (D361), `microvm` (D357; its CI job `linux-kvm` is green, and no guest kernel is released yet) and `wasm4` (D363, its CI job `languages` is green), all on 2026-12-22. Decisions are D350 to D370, all Proposed until the owner answers the questions below and the builder of each package confirms them against the code and writes them in [01-decisions.md](01-decisions.md).
 
 **Wave 1 is `nodes`, `pitr` and `iacts`.** None of the three waits for an owner answer, they share almost no files, and most of their behaviour can be proven without a second machine. Their briefs are complete enough to hand over as they are.
 
@@ -63,7 +63,7 @@ Read from the code on 2026-12-21 (`58efd5d1`). Done means usable end to end; par
 | More components | `e/ts` | **Dropped: done** (D109) | `plugins/egress/ts/` | Nothing |
 | More components | `e/cf` | Missing | `n/cf` is a different thing: a Cloudflare Tunnel for incoming traffic (`plugins/ingress/cf/`) | Everything |
 | More components | `f/source` presets | Built (D361) | Nine languages (`plugins/function/source/preset.go`, `presets/`) | The first green run of the CI job `presets` |
-| More components | `f/wasm` W0 to W3 | Built (D334 to D342, D355, D358) | `tools/f-wasm/`, `plugins/function/wasm/`, `core/dataapi/sql/` | W4 and W5 are below |
+| More components | `f/wasm` W0 to W4 | Built (D334 to D342, D355, D358, D363) | `tools/f-wasm/`, `plugins/function/wasm/`, `core/dataapi/sql/`, `core/functions/compile.go` | W5 is below |
 | Ecosystem | Package signing and trust tiers | **Dropped: done** (D99) | `core/component/packages.go`, `minisign.go`, `tier.go`, `negotiate.go`; unsigned packages refused unless `component.packages.allow_unsigned`; `kild components pack` | Nothing in the code. The release key does not exist (Q9) |
 | Ecosystem | Component index | Missing | Upload and rescan of `.kpkg` files (`core/api/ops_packages.go`) | Browse, install, update, revoke |
 | Ecosystem | TypeScript component SDK | **Dropped: done** in P3 | `sdk/ts` | Nothing |
@@ -826,6 +826,8 @@ export default defineProject({ project: "shop", environments: ["production", "st
 **Exit checks.** The ecosystem exit criterion with a package signed by a test publisher.
 
 #### `wasm4`: languages and the editor (D363)
+
+**Status.** Built 2026-12-22. Different from the text below: the compile is in `core/functions/` (not `core/fneditor/`); `cache_bytes` is per function, so its default is 1 GiB and not 5; `functions.wasm.max_bytes` is the existing `functions.artifact.max_bytes`; the templates target WASI 0.2 in every language, because f/wasm runs 0.3 only when an admin turns it on. More: toolchain images have the starter's packages in them, a Git source with source files is compiled too, and `kild function <name> compile`. Open: the first green run of the job `languages` in `f-wasm.yml`.
 
 **Scope.** Phase W4: build presets for Rust, Go, JavaScript and TypeScript, and Python that write `/kild-function/app.wasm`; compile from the Code tab and VS Code; toolchains on demand; OCI artifacts in the registry; the imports and exports panel.
 

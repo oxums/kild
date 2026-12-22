@@ -581,12 +581,12 @@ func TestPresetStreaming(t *testing.T) {
 		}
 
 		before = calls("/cut")
-		res, err = client.Get(in.url + "/cut")
+		cut, err := client.Get(in.url + "/cut")
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer func() { _ = res.Body.Close() }()
-		if b, err := io.ReadAll(res.Body); err == nil {
+		defer func() { _ = cut.Body.Close() }()
+		if b, err := io.ReadAll(cut.Body); err == nil {
 			t.Errorf("a cut answer looks whole: %q", b)
 		} else if string(b) != "one\n" {
 			t.Errorf("before the cut came %q", b)
@@ -606,12 +606,12 @@ func TestPresetStreaming(t *testing.T) {
 				_ = res.Body.Close()
 			}
 			before = calls("/early")
-			res, err = keep.Get(in.url + "/early")
+			early, err := keep.Get(in.url + "/early")
 			if err == nil {
-				_, err = io.ReadAll(res.Body)
-				_ = res.Body.Close()
+				_, err = io.ReadAll(early.Body)
+				_ = early.Body.Close()
 			}
-			if err == nil && res.StatusCode < 500 {
+			if err == nil && early.StatusCode < 500 {
 				t.Error("an answer that failed before its first flush looks whole")
 			}
 			if n := calls("/early"); n != before+1 {

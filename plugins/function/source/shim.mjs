@@ -121,8 +121,9 @@ const server = http.createServer(async (inc, out) => {
   }
 });
 
+// Node calls a connection that never sent anything busy. Bun does not, and its bytesRead is not to be trusted.
 const sockets = new Set();
-server.on("connection", (s) => {
+if (!process.versions.bun) server.on("connection", (s) => {
   sockets.add(s);
   s.once("close", () => sockets.delete(s));
 });
@@ -134,7 +135,7 @@ for (const sig of ["SIGTERM", "SIGINT"]) {
     server.close(() => process.exit(0));
     setInterval(() => {
       server.closeIdleConnections?.(); // connections whose last call just ended
-      for (const s of sockets) if (!s.bytesRead) s.destroy(); // Node calls one that never sent anything busy
+      for (const s of sockets) if (!s.bytesRead) s.destroy();
     }, 100).unref();
     setTimeout(() => process.exit(0), 10_000).unref();
   });

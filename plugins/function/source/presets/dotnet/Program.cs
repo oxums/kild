@@ -55,8 +55,8 @@ builder.WebHost.UseKestrelCore().ConfigureKestrel(kestrel =>
     kestrel.Limits.MinRequestBodyDataRate = null;
     kestrel.Limits.MinResponseDataRate = null;
 });
-// The host's own category repeats the errors that are reported here.
-builder.Logging.SetMinimumLevel(LogLevel.Warning).AddFilter("Microsoft.Extensions.Hosting", LogLevel.None).AddSimpleConsole(console =>
+// The host's own category and Kestrel's repeat the errors that are reported here.
+builder.Logging.SetMinimumLevel(LogLevel.Warning).AddFilter("Microsoft.Extensions.Hosting", LogLevel.None).AddFilter("Microsoft.AspNetCore.Server.Kestrel", LogLevel.None).AddSimpleConsole(console =>
 {
     console.SingleLine = true;
     console.ColorBehavior = LoggerColorBehavior.Disabled;
@@ -151,8 +151,7 @@ async Task Answer(HttpContext context)
         {
             // What was written goes out first: a client may send a request again whose connection closed without a byte.
             try { await response.BodyWriter.FlushAsync(); } catch (Exception) { /* the client left */ }
-            context.Abort(); // the client sees the cut
-            return;
+            throw; // Kestrel sends that and closes, and the client sees the cut; context.Abort() can drop it
         }
         response.Clear();
         await Problem(response, 500, "The function threw", $"{e.GetType().Name}: {e.Message.TrimEnd('.')}. The stack trace is in the function's logs.");

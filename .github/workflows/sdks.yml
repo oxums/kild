@@ -62,9 +62,6 @@ jobs:
         os: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    # New (D366), and its Linux parts never ran before CI. Remove this line once the job was green on both.
-    # By hand it counts: a check that failed must hold `publish` back.
-    continue-on-error: ${{ github.event_name != 'workflow_dispatch' }}
     steps:
       - uses: actions/checkout@v7
         with:

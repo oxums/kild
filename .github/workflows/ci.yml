@@ -242,9 +242,6 @@ jobs:
     name: mesh
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    # New (D353), and never run before CI. Until this job has been green once; then remove this line and add
-    # mesh to the `needs` of `ok`.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
@@ -275,9 +272,6 @@ jobs:
         image: ["postgres:13", "postgres:19"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    # New (D351), and never run before CI. Until this job has been green once on all four; then remove this
-    # line and add pitr to the `needs` of `ok`.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
@@ -304,9 +298,6 @@ jobs:
         os: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    # New (D361), and never run before CI. Until this job has been green once on both; then remove this
-    # line and add presets to the `needs` of `ok`.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
@@ -330,7 +321,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [go, proto, web, kild-tcp, linux-root, two-nodes]
+    needs: [go, proto, web, kild-tcp, linux-root, two-nodes, mesh, pitr, presets]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

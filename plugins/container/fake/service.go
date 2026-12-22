@@ -347,10 +347,12 @@ func (b *backend) Recover(context.Context, *connect.Request[containerv1.RecoverR
 func (b *backend) Logs(ctx context.Context, req *connect.Request[containerv1.LogsRequest], stream *connect.ServerStream[containerv1.LogsResponse]) error {
 	b.mu.Lock()
 	w, err := b.get(req.Msg.Handle)
-	b.mu.Unlock()
 	if err != nil {
+		b.mu.Unlock()
 		return err
 	}
+	seen := *w // a copy: Stop changes the workload while its logs are read
+	b.mu.Unlock()
 	limit := int(req.Msg.TailLines)
 	if hist := b.cfg.Get().LogHistory; limit == 0 || limit > hist {
 		limit = hist
@@ -362,7 +364,7 @@ func (b *backend) Logs(ctx context.Context, req *connect.Request[containerv1.Log
 	from := req.Msg.SinceMs
 	var first []*containerv1.LogEntry
 	if limit > 0 {
-		first = w.logs(from, now+1, limit)
+		first = seen.logs(from, now+1, limit)
 	}
 	if len(first) > 0 {
 		if err := stream.Send(&containerv1.LogsResponse{Entries: first}); err != nil {
@@ -383,15 +385,16 @@ func (b *backend) Logs(ctx context.Context, req *connect.Request[containerv1.Log
 		}
 		b.mu.Lock()
 		_, alive := b.workloads[w.Handle]
+		seen = *w
 		b.mu.Unlock()
 		t := time.Now().UnixMilli()
-		if entries := w.logs(last, t+1, 0); len(entries) > 0 {
+		if entries := seen.logs(last, t+1, 0); len(entries) > 0 {
 			if err := stream.Send(&containerv1.LogsResponse{Entries: entries}); err != nil {
 				return err
 			}
 		}
 		last = t + 1
-		if st, _ := w.state(time.UnixMilli(t)); !alive || st == containerv1.WorkloadState_WORKLOAD_STATE_EXITED || st == containerv1.WorkloadState_WORKLOAD_STATE_FAILED {
+		if st, _ := seen.state(time.UnixMilli(t)); !alive || st == containerv1.WorkloadState_WORKLOAD_STATE_EXITED || st == containerv1.WorkloadState_WORKLOAD_STATE_FAILED {
 			return nil // like docker logs -f: the stream ends with the workload
 		}
 	}

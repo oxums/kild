@@ -488,7 +488,7 @@ func TestCursorsEndWithTheString(t *testing.T) {
 	r.Apply(r.env, map[string]*domain.Resource{id: compattest.Res(domain.KindKV, "cache", nil)})
 	r.Until("the scan to be forgotten", func() bool { return open() == 0 })
 	r.Apply(r.env, map[string]*domain.Resource{id: compattest.Res(domain.KindKV, "cache", compattest.On(nil))})
-	r.addr = r.Addr(r.env, domain.KindKV)
-	r.Until("the front to be back", func() bool { return r.Listening(r.env, domain.KindKV) != "" })
+	r.Until("the front to be back", func() bool { return r.Listening(r.env, domain.KindKV) != r.addr }) // Listening is the last address, also of a closed listener
+	r.addr = r.Listening(r.env, domain.KindKV)
 	compattest.Has(t, "a cursor from before", r.in().do("SCAN", cursor), "-ERR invalid cursor")
 }

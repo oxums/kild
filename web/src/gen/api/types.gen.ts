@@ -1290,7 +1290,10 @@ export type Backup = {
     meta?: {
         [key: string]: string;
     };
-    method: 'dump' | 'archive' | 'snapshot';
+    /**
+     * base: a Postgres base backup that point-in-time recovery starts from.
+     */
+    method: 'dump' | 'archive' | 'snapshot' | 'base';
     note: string;
     objectKey?: string;
     /**
@@ -1383,6 +1386,13 @@ export type BaseImage = {
      */
     pinned?: boolean;
     ref: string;
+};
+
+export type BasePoint = {
+    at: string;
+    backupId: string;
+    chainId: string;
+    pinned: boolean;
 };
 
 export type BeatInBody = {
@@ -3896,6 +3906,13 @@ export type CopyInBody = {
     to: string;
 };
 
+export type CopyQueryInBody = {
+    /**
+     * One SQL statement. The copy is read-only: what you look at is what a swap puts in place.
+     */
+    query: string;
+};
+
 export type Count = {
     count: number;
 };
@@ -5697,6 +5714,21 @@ export type EnvironmentView = {
     wires: Array<WireRef> | null;
 };
 
+export type EnvsWindow = {
+    /**
+     * Days the window starts on: sun, mon, tue, wed, thu, fri, sat.
+     */
+    days: Array<string> | null;
+    /**
+     * HH:MM. Earlier than wake: the window ends the next day.
+     */
+    sleep: string;
+    /**
+     * HH:MM, 24-hour, in the schedule's time zone.
+     */
+    wake: string;
+};
+
 export type Error = {
     code: string;
     command?: string;
@@ -5718,6 +5750,25 @@ export type ErrorDetail = {
      * The value at the given location
      */
     value?: unknown;
+};
+
+export type Estimate = {
+    /**
+     * Size of one base backup.
+     */
+    baseBytes: number;
+    /**
+     * Bytes of log written per day.
+     */
+    logPerDay: number;
+    /**
+     * Bytes per day: the log and the base backups.
+     */
+    perDay: number;
+    /**
+     * Bytes kept once the window is full.
+     */
+    total: number;
 };
 
 export type Event = {
@@ -6529,6 +6580,10 @@ export type FunctionRunnerView = {
      * Why it could not be asked (stopped, crashed).
      */
     error?: string;
+    /**
+     * It can count instructions and stop a function at limits.fuel.
+     */
+    fuel?: boolean;
     id: string;
     /**
      * artifacts: what a component may export, e.g. wasi-http@0.2.
@@ -6551,6 +6606,10 @@ export type FunctionRunnerView = {
      * Languages it builds from files (f/source: node, bun, python).
      */
     presets?: Array<string> | null;
+    /**
+     * It honours limits.reuse.
+     */
+    reuse?: boolean;
     runtimes?: Array<string> | null;
     /**
      * Answers reach the client while the function still runs.
@@ -6647,6 +6706,10 @@ export type FunctionView = {
     code?: FunctionCode;
     deployedFromRevision?: number;
     environmentId: string;
+    /**
+     * f/wasm: what the serving component answers: http, schedule, queue. Without the last two, schedules and queue batches reach it as HTTP POST requests.
+     */
+    exports?: Array<string> | null;
     id: string;
     /**
      * Where members and API tokens reach it: /v1/functions/{id}/invoke/.
@@ -6771,7 +6834,18 @@ export type FunctionsFile = {
 
 export type FunctionsLimits = {
     concurrency?: number;
+    /**
+     * f/wasm: how many WebAssembly instructions one invocation may run (0: the runner's fuelDefault, off unless an admin set it). The same input always uses the same fuel, so it stops runaway work the same way on every server; counting makes the function slower.
+     */
+    fuel?: number;
     memoryMb?: number;
+    /**
+     * f/wasm: answer the next invocation with the instance of the last one instead of a fresh one. Faster, but memory from one request is visible to the next. Never shared with another function or version.
+     */
+    reuse?: boolean;
+    /**
+     * How long one invocation may run, up to functions.invoke.max_timeout and the runner's own limit (0: functions.invoke.timeout).
+     */
     timeoutMs?: number;
 };
 
@@ -6812,6 +6886,16 @@ export type FunctionsSource = {
      * build: the folder the build runs in (monorepos).
      */
     rootDirectory?: string;
+};
+
+export type Gap = {
+    /**
+     * Why the archive ended, stable for machines (slot_lost, disk_low, volume_changed, turned_off…).
+     */
+    code: string;
+    from: string;
+    reason: string;
+    to: string;
 };
 
 export type GateApprovalRule = {
@@ -8580,6 +8664,10 @@ export type Invocation = {
      * Why it failed, and what to do.
      */
     error?: string;
+    /**
+     * WebAssembly instructions it ran, when the function counts them (limits.fuel).
+     */
+    fuel?: number;
     functionId: string;
     id: string;
     /**
@@ -8800,6 +8888,17 @@ export type KvView = {
 export type KvWritten = {
     expiresAt?: string;
     version: number;
+};
+
+export type Keep = {
+    /**
+     * max_slot_wal_keep_size. 0: unlimited.
+     */
+    bytes: number;
+    /**
+     * kild: Kild chose it. yours: it was set in the database and is kept.
+     */
+    source: 'kild' | 'yours';
 };
 
 export type KeyInBody = {
@@ -9665,6 +9764,60 @@ export type Membership = {
     userId: string;
 };
 
+export type MeshMember = {
+    /**
+     * Its own address in the network between nodes.
+     */
+    address?: string;
+    command?: string;
+    connected: boolean;
+    /**
+     * Where other machines try to reach it.
+     */
+    endpoints: Array<string>;
+    fix?: string;
+    id: string;
+    mtu?: number;
+    name: string;
+    /**
+     * Environments with a range on it.
+     */
+    networks: number;
+    /**
+     * UDP port it listens on. Not mesh.listen_port when that was taken there.
+     */
+    port?: number;
+    /**
+     * Why it works alone.
+     */
+    problem?: string;
+    publicKey?: string;
+    /**
+     * Packets from other machines that were dropped because they were not for the environment they came from.
+     */
+    refused: number;
+};
+
+export type MeshRelayInBody = {
+    /**
+     * A node's id or name.
+     */
+    a: string;
+    b: string;
+    /**
+     * true: through the server, even when the direct path works. false: directly when it does.
+     */
+    relay: boolean;
+};
+
+export type MeshTestInBody = {
+    /**
+     * A machine's id or name; server for the server's own.
+     */
+    a: string;
+    b: string;
+};
+
 export type Methods = {
     /**
      * Addresses or CIDRs that get in without signing in (an office network).
@@ -10063,6 +10216,18 @@ export type Mount = {
      * The volume resource's id.
      */
     volumeId?: string;
+};
+
+export type Move = {
+    environmentId: string;
+    from?: string;
+    node: string;
+    nodeName: string;
+    projectId?: string;
+    /**
+     * Empty: picked when it happens.
+     */
+    to?: string;
 };
 
 export type MsgInBody = {
@@ -10661,6 +10826,46 @@ export type OutBody = {
     shared: boolean;
 };
 
+export type Overview = {
+    direct: number;
+    down: number;
+    /**
+     * The setting mesh.enabled.
+     */
+    enabled: boolean;
+    /**
+     * Paths holds all of them.
+     */
+    listed: boolean;
+    /**
+     * The server first.
+     */
+    members: Array<MeshMember>;
+    /**
+     * Environments that get a new address range with their next deployment. Until then they keep the one they have.
+     */
+    moves: Array<Move>;
+    /**
+     * There is one: mesh.enabled, and a second machine joined.
+     */
+    on: boolean;
+    /**
+     * All of them, or with more than mesh.list.max_paths those that are not direct. The rest of one machine's: ?node=.
+     */
+    paths: Array<Path>;
+    pool: Pool;
+    /**
+     * Why the server could not bring it up to date.
+     */
+    problem?: string;
+    relay: 'auto' | 'never' | 'always';
+    relayed: number;
+    /**
+     * Paths there are.
+     */
+    total: number;
+};
+
 export type PackageList = {
     /**
      * component.packages.allow_unsigned.
@@ -10808,6 +11013,46 @@ export type PatchInBody = {
     title?: string;
 };
 
+export type Path = {
+    /**
+     * A machine's id; server for the server's own.
+     */
+    a: string;
+    aName: string;
+    b: string;
+    bName: string;
+    /**
+     * The command that fixes it.
+     */
+    command?: string;
+    fix?: string;
+    /**
+     * Both machine ids, the server first, else in order.
+     */
+    id: string;
+    /**
+     * There and back, over the way in use. Missing: not measured yet.
+     */
+    latencyMs?: number;
+    /**
+     * The name of the machine to run it on.
+     */
+    on?: string;
+    /**
+     * An admin sends it through the server.
+     */
+    preferRelay: boolean;
+    /**
+     * Why it is not direct.
+     */
+    reason?: string;
+    /**
+     * When it got into this state.
+     */
+    since?: string;
+    state: 'direct' | 'relayed' | 'down' | 'starting' | 'unknown';
+};
+
 export type Pattern = {
     /**
      * Stable id of the failure, e.g. disk_full, exec_format, port_in_use.
@@ -10877,6 +11122,78 @@ export type PinInBody = {
 export type PingOutBody = {
     kind: string;
     ok: boolean;
+};
+
+export type PitrMark = {
+    at: string;
+    deploymentId?: string;
+    /**
+     * The statement, or the commit message.
+     */
+    detail?: string;
+    /**
+     * deployment: a service of the environment started deploying. write: someone changed data in the explorer.
+     */
+    kind: 'deployment' | 'write';
+    resourceId?: string;
+    text: string;
+};
+
+export type PitrStatus = {
+    /**
+     * This is a Postgres database and pitr.enabled is on.
+     */
+    available: boolean;
+    chainId?: string;
+    /**
+     * The newest moment that can be restored.
+     */
+    coveredAt: string | null;
+    /**
+     * The destination's name.
+     */
+    destination: string;
+    destinationId: string;
+    /**
+     * The oldest moment that can be restored.
+     */
+    earliest: string | null;
+    enabled: boolean;
+    /**
+     * What it costs, from what the database wrote so far. Null when the database is not running or too little is known.
+     */
+    estimate: Estimate;
+    /**
+     * The log Postgres keeps at most while the archive is behind.
+     */
+    keep: Keep;
+    nextBaseAt: string | null;
+    /**
+     * Why the archive is behind or stopped.
+     */
+    problem: BackupError;
+    resourceId: string;
+    state: 'off' | 'starting' | 'protected' | 'behind' | 'asleep' | 'stopped' | 'attention';
+    /**
+     * Log and base backups kept now: base backups as stored, log before compression.
+     */
+    storedBytes: number;
+    warnings: Array<string>;
+    /**
+     * How far back it can be restored.
+     */
+    windowMs: number;
+};
+
+export type PitrTimeline = {
+    bases: Array<BasePoint>;
+    gaps: Array<Gap>;
+    /**
+     * Notable moments, newest first: a restore usually goes to just before one.
+     */
+    marks: Array<PitrMark>;
+    now: string;
+    windows: Array<Window>;
 };
 
 export type Plan = {
@@ -11014,6 +11331,19 @@ export type PolicyInBody2 = {
      * Copy from this environment; empty = the PR environment's base.
      */
     sourceEnvironmentId?: string;
+};
+
+export type Pool = {
+    /**
+     * The installation's own /48.
+     */
+    ipv6?: string;
+    /**
+     * network.ipv4_pool.
+     */
+    ranges: Array<string>;
+    total: number;
+    used: number;
 };
 
 export type PoolingInBody = {
@@ -12242,6 +12572,22 @@ export type PutOutBody = {
     publishing: PublishingView;
 };
 
+export type PutPitrInBody = {
+    /**
+     * Only asked for (428) when the database has replication slots of its own: Kild's limit on the kept log applies to them too. Any text.
+     */
+    confirm?: string;
+    /**
+     * Empty: the one in use, else the default destination. Another one starts a new archive there.
+     */
+    destinationId?: string;
+    enabled: boolean;
+    /**
+     * How far back it can be restored. Left out: as it is now. 0: pitr.window. Moments older than a shorter window are deleted.
+     */
+    windowMs?: number;
+};
+
 export type PwInBody = {
     /**
      * The shared password (stored sealed; never returned).
@@ -12993,6 +13339,17 @@ export type RenameInBody2 = {
     to: string;
 };
 
+export type Renumbering = {
+    /**
+     * The new /48.
+     */
+    ipv6?: string;
+    /**
+     * Environments that get a new range with their next deployment.
+     */
+    moves: Array<Move>;
+};
+
 export type ReplaceInBody = {
     /**
      * This database's name, typed.
@@ -13428,12 +13785,20 @@ export type ResourceView = {
 
 export type Restore = {
     backupId: string;
+    /**
+     * The continuous archive a point-in-time restore reads.
+     */
+    chainId?: string;
     changesetId: string;
     createdAt: string;
     createdBy?: string;
     error: BackupError;
     id: string;
     preRestoreBackupId: string;
+    /**
+     * The restored copy runs until then, to look at before swapping. Empty: it is stopped.
+     */
+    previewUntil?: string;
     purpose: 'restore' | 'test';
     resumable: boolean;
     sourceEnvironmentId: string;
@@ -13447,11 +13812,30 @@ export type Restore = {
     targetEnvironmentId: string;
     targetResourceId: string;
     targetResourceName: string;
+    /**
+     * Point-in-time restore: every change committed before this moment is in the copy.
+     */
+    targetTime?: string;
     updatedAt: string;
 };
 
 export type RestoreInBody = {
-    backupId: string;
+    /**
+     * Required without targetTime.
+     */
+    backupId?: string;
+    /**
+     * With targetTime: which archive, when the moment exists in two (the database's clock was set back). Empty = the newest.
+     */
+    chainId?: string;
+    /**
+     * With targetTime: the database's environment.
+     */
+    sourceEnvironmentId?: string;
+    /**
+     * With targetTime: the database.
+     */
+    sourceResourceId?: string;
     /**
      * Empty = the backup's environment. Another environment of any project you can edit works too.
      */
@@ -13460,6 +13844,10 @@ export type RestoreInBody = {
      * Empty = the backup's resource (by id, else by name) in the target environment.
      */
     targetResourceId?: string;
+    /**
+     * Point-in-time recovery: restore every change committed before this moment. RFC 3339 with its offset, such as 2026-12-21T14:02:00+01:00. Needs sourceEnvironmentId and sourceResourceId instead of backupId.
+     */
+    targetTime?: string;
 };
 
 export type RestoreInBody1 = {
@@ -15716,7 +16104,7 @@ export type SleepInBody = {
     /**
      * When the environment is awake.
      */
-    windows: Array<Window> | null;
+    windows: Array<EnvsWindow> | null;
 };
 
 export type SleepSchedule = {
@@ -15752,7 +16140,7 @@ export type SleepSchedule = {
     /**
      * When the environment is awake; outside every window it sleeps.
      */
-    windows: Array<Window> | null;
+    windows: Array<EnvsWindow> | null;
 };
 
 export type SleepView = {
@@ -19198,18 +19586,13 @@ export type WebhookSecrets = {
 };
 
 export type Window = {
+    chainId: string;
+    from: string;
     /**
-     * Days the window starts on: sun, mon, tue, wed, thu, fri, sat.
+     * The archive is still growing: its right end moves.
      */
-    days: Array<string> | null;
-    /**
-     * HH:MM. Earlier than wake: the window ends the next day.
-     */
-    sleep: string;
-    /**
-     * HH:MM, 24-hour, in the schedule's time zone.
-     */
-    wake: string;
+    live: boolean;
+    to: string;
 };
 
 export type WindowPreview = {
@@ -19442,6 +19825,10 @@ export type FunctionViewWritable = {
     code?: FunctionCode;
     deployedFromRevision?: number;
     environmentId: string;
+    /**
+     * f/wasm: what the serving component answers: http, schedule, queue. Without the last two, schedules and queue batches reach it as HTTP POST requests.
+     */
+    exports?: Array<string> | null;
     id: string;
     /**
      * Where members and API tokens reach it: /v1/functions/{id}/invoke/.
@@ -20060,7 +20447,7 @@ export type SleepScheduleWritable = {
     /**
      * When the environment is awake; outside every window it sleeps.
      */
-    windows: Array<Window> | null;
+    windows: Array<EnvsWindow> | null;
 };
 
 export type SleepViewWritable = {
@@ -25455,6 +25842,127 @@ export type PutBackupPolicyResponses = {
 };
 
 export type PutBackupPolicyResponse = PutBackupPolicyResponses[keyof PutBackupPolicyResponses];
+
+export type GetPitrData = {
+    body?: never;
+    path: {
+        envId: string;
+        resourceId: string;
+    };
+    query?: never;
+    url: '/v1/environments/{envId}/resources/{resourceId}/pitr';
+};
+
+export type GetPitrErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetPitrError = GetPitrErrors[keyof GetPitrErrors];
+
+export type GetPitrResponses = {
+    /**
+     * OK
+     */
+    200: PitrStatus;
+};
+
+export type GetPitrResponse = GetPitrResponses[keyof GetPitrResponses];
+
+export type PutPitrData = {
+    body: PutPitrInBody;
+    path: {
+        envId: string;
+        resourceId: string;
+    };
+    query?: never;
+    url: '/v1/environments/{envId}/resources/{resourceId}/pitr';
+};
+
+export type PutPitrErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PutPitrError = PutPitrErrors[keyof PutPitrErrors];
+
+export type PutPitrResponses = {
+    /**
+     * OK
+     */
+    200: PitrStatus;
+};
+
+export type PutPitrResponse = PutPitrResponses[keyof PutPitrResponses];
+
+export type CreatePitrBaseData = {
+    body?: never;
+    path: {
+        envId: string;
+        resourceId: string;
+    };
+    query?: never;
+    url: '/v1/environments/{envId}/resources/{resourceId}/pitr/base';
+};
+
+export type CreatePitrBaseErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreatePitrBaseError = CreatePitrBaseErrors[keyof CreatePitrBaseErrors];
+
+export type CreatePitrBaseResponses = {
+    /**
+     * Accepted
+     */
+    202: Backup;
+};
+
+export type CreatePitrBaseResponse = CreatePitrBaseResponses[keyof CreatePitrBaseResponses];
+
+export type GetPitrTimelineData = {
+    body?: never;
+    path: {
+        envId: string;
+        resourceId: string;
+    };
+    query?: {
+        /**
+         * Only what reaches past this moment. Empty: everything.
+         */
+        from?: string;
+        /**
+         * Only what begins before this moment.
+         */
+        to?: string;
+    };
+    url: '/v1/environments/{envId}/resources/{resourceId}/pitr/timeline';
+};
+
+export type GetPitrTimelineErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetPitrTimelineError = GetPitrTimelineErrors[keyof GetPitrTimelineErrors];
+
+export type GetPitrTimelineResponses = {
+    /**
+     * OK
+     */
+    200: PitrTimeline;
+};
+
+export type GetPitrTimelineResponse = GetPitrTimelineResponses[keyof GetPitrTimelineResponses];
 
 export type ListBucketsData = {
     body?: never;
@@ -31824,6 +32332,36 @@ export type RotateTokenResponses = {
 
 export type RotateTokenResponse = RotateTokenResponses[keyof RotateTokenResponses];
 
+export type RenumberNetworkData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Required: every environment that moves gets other addresses.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/network/renumber';
+};
+
+export type RenumberNetworkErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RenumberNetworkError = RenumberNetworkErrors[keyof RenumberNetworkErrors];
+
+export type RenumberNetworkResponses = {
+    /**
+     * OK
+     */
+    200: Renumbering;
+};
+
+export type RenumberNetworkResponse = RenumberNetworkResponses[keyof RenumberNetworkResponses];
+
 export type ListNodesData = {
     body?: never;
     path?: never;
@@ -31933,6 +32471,86 @@ export type GetNodeJoinTokenResponses = {
 };
 
 export type GetNodeJoinTokenResponse = GetNodeJoinTokenResponses[keyof GetNodeJoinTokenResponses];
+
+export type GetMeshData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Only the paths of this machine (id or name; server for the server's own).
+         */
+        node?: string;
+    };
+    url: '/v1/nodes/mesh';
+};
+
+export type GetMeshErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetMeshError = GetMeshErrors[keyof GetMeshErrors];
+
+export type GetMeshResponses = {
+    /**
+     * OK
+     */
+    200: Overview;
+};
+
+export type GetMeshResponse = GetMeshResponses[keyof GetMeshResponses];
+
+export type SetMeshRelayData = {
+    body: MeshRelayInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/nodes/mesh/relay';
+};
+
+export type SetMeshRelayErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetMeshRelayError = SetMeshRelayErrors[keyof SetMeshRelayErrors];
+
+export type SetMeshRelayResponses = {
+    /**
+     * OK
+     */
+    200: Path;
+};
+
+export type SetMeshRelayResponse = SetMeshRelayResponses[keyof SetMeshRelayResponses];
+
+export type TestMeshPathData = {
+    body: MeshTestInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/nodes/mesh/test';
+};
+
+export type TestMeshPathErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TestMeshPathError = TestMeshPathErrors[keyof TestMeshPathErrors];
+
+export type TestMeshPathResponses = {
+    /**
+     * OK
+     */
+    200: Path;
+};
+
+export type TestMeshPathResponse = TestMeshPathResponses[keyof TestMeshPathResponses];
 
 export type RemoveNodeData = {
     body?: never;
@@ -38730,6 +39348,104 @@ export type AbortRestoreResponses = {
 
 export type AbortRestoreResponse = AbortRestoreResponses[keyof AbortRestoreResponses];
 
+export type BrowseRestoreData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        schema?: string;
+        /**
+         * Table or view.
+         */
+        name?: string;
+        /**
+         * The previous page's next.
+         */
+        cursor?: string;
+        /**
+         * 0: db.explorer.max_rows.
+         */
+        limit?: number;
+    };
+    url: '/v1/restores/{id}/database/browse';
+};
+
+export type BrowseRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type BrowseRestoreError = BrowseRestoreErrors[keyof BrowseRestoreErrors];
+
+export type BrowseRestoreResponses = {
+    /**
+     * OK
+     */
+    200: DbResult;
+};
+
+export type BrowseRestoreResponse = BrowseRestoreResponses[keyof BrowseRestoreResponses];
+
+export type ListRestoreObjectsData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/restores/{id}/database/objects';
+};
+
+export type ListRestoreObjectsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListRestoreObjectsError = ListRestoreObjectsErrors[keyof ListRestoreObjectsErrors];
+
+export type ListRestoreObjectsResponses = {
+    /**
+     * OK
+     */
+    200: Array<DbObject> | null;
+};
+
+export type ListRestoreObjectsResponse = ListRestoreObjectsResponses[keyof ListRestoreObjectsResponses];
+
+export type QueryRestoreData = {
+    body: CopyQueryInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/restores/{id}/database/query';
+};
+
+export type QueryRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type QueryRestoreError = QueryRestoreErrors[keyof QueryRestoreErrors];
+
+export type QueryRestoreResponses = {
+    /**
+     * OK
+     */
+    200: DbResult;
+};
+
+export type QueryRestoreResponse = QueryRestoreResponses[keyof QueryRestoreResponses];
+
 export type LogsRestoresData = {
     body?: never;
     path: {
@@ -38747,6 +39463,36 @@ export type LogsRestoresResponses = {
      */
     200: unknown;
 };
+
+export type StartRestorePreviewData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/restores/{id}/preview';
+};
+
+export type StartRestorePreviewErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StartRestorePreviewError = StartRestorePreviewErrors[keyof StartRestorePreviewErrors];
+
+export type StartRestorePreviewResponses = {
+    /**
+     * OK
+     */
+    200: Restore;
+};
+
+export type StartRestorePreviewResponse = StartRestorePreviewResponses[keyof StartRestorePreviewResponses];
 
 export type ResumeRestoreData = {
     body?: never;

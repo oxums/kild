@@ -166,7 +166,7 @@ test-root *groups:
     @[ "$(uname -s)" = Linux ] || exec sh scripts/test-root.sh # says why not, and stops here
     mapfile -d '' -t keep < <(env -0 | grep -zE '^(HOME|GO[A-Z]+|CGO_ENABLED|KILD_TEST_ROOT_[A-Z_]+)=') && $(command -v sudo) env "PATH=$(go env GOROOT)/bin:$PATH" "${keep[@]}" sh scripts/test-root.sh {{ groups }}
 
-# Run a real server and a node as two systemd containers: join, sandbox, crash, cut link, drain, remove (Linux with Docker; --keep, --clean)
+# Run a real server and a node as two systemd containers: join, sandbox, crash, cut link, drain, remove (Linux with Docker; --mesh, --keep, --clean)
 [group('test')]
 two-nodes *args:
     sh scripts/two-nodes.sh {{ args }}

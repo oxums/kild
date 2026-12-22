@@ -90,7 +90,7 @@ export function NodeSheet({ id, list, now, page, onClose }: { id: string | undef
   );
 }
 
-function Section({ title, note, action, children }: { title: string; note?: string; action?: ReactNode; children: ReactNode }) {
+export function Section({ title, note, action, children }: { title: string; note?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2">
       <div className="flex h-6 items-center gap-2">

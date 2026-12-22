@@ -47,6 +47,8 @@ type remote struct {
 	handler http.Handler
 	boot    string
 	exe     string
+	certs   func(context.Context) []string // where containerd reads its hosts.toml (registry.go)
+	leave   func(context.Context) bool     // takes back what a server set up here (registry.go); false: not yet
 
 	mu        sync.Mutex
 	id        *link.Identity
@@ -61,7 +63,7 @@ type remote struct {
 func newRemote(cfg *config.Resolver, a *Agent, handler http.Handler) *remote {
 	var b [16]byte
 	_, _ = crand.Read(b[:])
-	r := &remote{cfg: cfg, log: a.log, path: link.IdentityPath(StateDir(cfg)), boot: hex.EncodeToString(b[:]), exe: a.o.Exe, renewed: make(chan struct{}), asked: make(chan struct{}, 1)}
+	r := &remote{cfg: cfg, log: a.log, path: link.IdentityPath(StateDir(cfg)), boot: hex.EncodeToString(b[:]), exe: a.o.Exe, certs: a.certsDirs, leave: a.leaveServer, renewed: make(chan struct{}), asked: make(chan struct{}, 1)}
 	mux := http.NewServeMux()
 	mux.Handle(nodev1connect.NewNodeAgentServiceHandler(&nodeService{r: r}, connect.WithReadMaxBytes(1<<20)))
 	mux.Handle("/", handler)
@@ -82,7 +84,11 @@ func (r *remote) run(ctx context.Context) {
 	var stop context.CancelFunc
 	var done chan struct{}
 	last, lastErr := "", ""
+	owed := false // what a server set up here is still to be taken back
 	for {
+		if _, err := os.Stat(r.path + leftMark); err == nil {
+			owed = true
+		}
 		id, err := link.LoadIdentity(r.path)
 		if err != nil && err.Error() != lastErr {
 			lastErr = err.Error()
@@ -93,6 +99,7 @@ func (r *remote) run(ctx context.Context) {
 			key = id.NodeID + "/" + id.JoinedAt.String() // not its servers or certificate: this agent writes those itself (remember, renew)
 		}
 		if err == nil && key != last {
+			owed = owed || last != ""
 			last = key
 			if stop != nil {
 				stop()
@@ -103,11 +110,20 @@ func (r *remote) run(ctx context.Context) {
 			r.id, r.welcome, r.state = id, nil, agentv1.NodeLink{}
 			r.mu.Unlock()
 			if id != nil {
+				if owed { // tried once: the new server replaces what is left
+					r.takeBack(ctx)
+					_ = os.Remove(r.path + leftMark)
+					owed = false
+				}
 				var cctx context.Context
 				cctx, stop = context.WithCancel(ctx)
 				done = make(chan struct{})
 				go func() { defer close(done); r.serve(cctx) }()
 			}
+		}
+		if owed && id == nil && err == nil && r.takeBack(ctx) {
+			_ = os.Remove(r.path + leftMark)
+			owed = false
 		}
 		select {
 		case <-ctx.Done():
@@ -120,6 +136,12 @@ func (r *remote) run(ctx context.Context) {
 		}
 	}
 }
+
+// leftMark next to the identity's name says that this machine left a server and
+// still has what that one set up: leaving works while the agent is stopped too.
+const leftMark = ".left"
+
+func (r *remote) takeBack(ctx context.Context) bool { return r.leave == nil || r.leave(ctx) }
 
 // serve keeps the connections of one identity open until ctx ends or the server
 // says this machine is no node any more.
@@ -689,6 +711,7 @@ func Identity(cfg *config.Resolver) (*link.Identity, error) {
 // connect as that node again.
 func Forget(cfg *config.Resolver) error {
 	path := link.IdentityPath(StateDir(cfg))
+	_ = os.WriteFile(path+leftMark, nil, 0o600)                                     // without it an agent that runs still notices
 	files, _ := filepath.Glob(filepath.Join(filepath.Dir(path), link.TempIdentity)) // what a power cut in the middle of a save left
 	var errs []error
 	for _, f := range append(files, path) {

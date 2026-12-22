@@ -32,7 +32,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/node/v1/node.proto.
  */
 export const file_kild_node_v1_node: GenFile = /*@__PURE__*/
-  fileDesc("ChdraWxkL25vZGUvdjEvbm9kZS5wcm90bxIMa2lsZC5ub2RlLnYxInwKCU5vZGVGYWN0cxIQCghob3N0bmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEgoKAm9zGAMgASgJEgwKBGFyY2gYBCABKAkSDgoGa2VybmVsGAUgASgJEg8KB21hY2hpbmUYBiABKAkSEQoJYWRkcmVzc2VzGAcgAygJIocBCgtKb2luUmVxdWVzdBIQCgh0b2tlbl9pZBgBIAEoCRIOCgZzZWNyZXQYAiABKAkSCwoDY3NyGAMgASgMEiYKBWZhY3RzGAQgASgLMhcua2lsZC5ub2RlLnYxLk5vZGVGYWN0cxIPCgdyZXBsYWNlGAUgASgIEhAKCHNlcGFyYXRlGAYgASgIIlwKDEpvaW5SZXNwb25zZRIPCgdub2RlX2lkGAEgASgJEgwKBG5hbWUYAiABKAkSEwoLY2VydGlmaWNhdGUYAyABKAwSGAoQc2VydmVyX2FkZHJlc3NlcxgEIAMoCSIsCgxSZW5ld1JlcXVlc3QSCwoDY3NyGAEgASgMEg8KB2Jvb3RfaWQYAiABKAkiJAoNUmVuZXdSZXNwb25zZRITCgtjZXJ0aWZpY2F0ZRgBIAEoDCJmCgtUdW5uZWxIZWxsbxIPCgdib290X2lkGAEgASgJEg0KBWluZGV4GAIgASgNEiYKBWZhY3RzGAMgASgLMhcua2lsZC5ub2RlLnYxLk5vZGVGYWN0cxIPCgd0aW1lX21zGAQgASgDIsYBCg1UdW5uZWxXZWxjb21lEhEKCW5vZGVfbmFtZRgBIAEoCRIWCg5zZXJ2ZXJfdmVyc2lvbhgCIAEoCRITCgtjb25uZWN0aW9ucxgDIAEoDRIcChRoZWFydGJlYXRfdGltZW91dF9tcxgEIAEoAxIWCg5tYXhfYmFja29mZl9tcxgFIAEoAxIQCghyZW5ld19hdBgGIAEoARIYChBzZXJ2ZXJfYWRkcmVzc2VzGAcgAygJEhMKC21heF9zdHJlYW1zGAggASgNImUKB1JlZnVzYWwSDAoEY29kZRgBIAEoCRIPCgdtZXNzYWdlGAIgASgJEgsKA2ZpeBgDIAEoCRIWCg5yZXRyeV9hZnRlcl9tcxgEIAEoAxIWCg5zZXJ2ZXJfdGltZV9tcxgFIAEoAyJmChBIZWFydGJlYXRSZXF1ZXN0EhYKDnNlcnZlcl92ZXJzaW9uGAEgASgJEhgKEHNlcnZlcl9hZGRyZXNzZXMYAiADKAkSEQoJbm9kZV9uYW1lGAMgASgJEg0KBXJlbmV3GAQgASgIIsEBChFIZWFydGJlYXRSZXNwb25zZRIRCgljcHVfY29yZXMYASABKAESDAoEbG9hZBgCIAEoARIUCgxtZW1vcnlfdG90YWwYAyABKAQSGAoQbWVtb3J5X2F2YWlsYWJsZRgEIAEoBBISCgpkaXNrX3RvdGFsGAUgASgEEhEKCWRpc2tfZnJlZRgGIAEoBBIeChZjZXJ0aWZpY2F0ZV9leHBpcmVzX21zGAcgASgDEhQKDHVwZGF0ZV9lcnJvchgIIAEoCSIgCg1VcGRhdGVSZXF1ZXN0Eg8KB3ZlcnNpb24YASABKAkiEAoOVXBkYXRlUmVzcG9uc2UyjgEKC05vZGVTZXJ2aWNlEj0KBEpvaW4SGS5raWxkLm5vZGUudjEuSm9pblJlcXVlc3QaGi5raWxkLm5vZGUudjEuSm9pblJlc3BvbnNlEkAKBVJlbmV3Ehoua2lsZC5ub2RlLnYxLlJlbmV3UmVxdWVzdBobLmtpbGQubm9kZS52MS5SZW5ld1Jlc3BvbnNlMqUBChBOb2RlQWdlbnRTZXJ2aWNlEkwKCUhlYXJ0YmVhdBIeLmtpbGQubm9kZS52MS5IZWFydGJlYXRSZXF1ZXN0Gh8ua2lsZC5ub2RlLnYxLkhlYXJ0YmVhdFJlc3BvbnNlEkMKBlVwZGF0ZRIbLmtpbGQubm9kZS52MS5VcGRhdGVSZXF1ZXN0Ghwua2lsZC5ub2RlLnYxLlVwZGF0ZVJlc3BvbnNlQjNaMWdpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvbm9kZS92MTtub2RldjFiBnByb3RvMw");
+  fileDesc("ChdraWxkL25vZGUvdjEvbm9kZS5wcm90bxIMa2lsZC5ub2RlLnYxInwKCU5vZGVGYWN0cxIQCghob3N0bmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEgoKAm9zGAMgASgJEgwKBGFyY2gYBCABKAkSDgoGa2VybmVsGAUgASgJEg8KB21hY2hpbmUYBiABKAkSEQoJYWRkcmVzc2VzGAcgAygJIocBCgtKb2luUmVxdWVzdBIQCgh0b2tlbl9pZBgBIAEoCRIOCgZzZWNyZXQYAiABKAkSCwoDY3NyGAMgASgMEiYKBWZhY3RzGAQgASgLMhcua2lsZC5ub2RlLnYxLk5vZGVGYWN0cxIPCgdyZXBsYWNlGAUgASgIEhAKCHNlcGFyYXRlGAYgASgIIlwKDEpvaW5SZXNwb25zZRIPCgdub2RlX2lkGAEgASgJEgwKBG5hbWUYAiABKAkSEwoLY2VydGlmaWNhdGUYAyABKAwSGAoQc2VydmVyX2FkZHJlc3NlcxgEIAMoCSIsCgxSZW5ld1JlcXVlc3QSCwoDY3NyGAEgASgMEg8KB2Jvb3RfaWQYAiABKAkiJAoNUmVuZXdSZXNwb25zZRITCgtjZXJ0aWZpY2F0ZRgBIAEoDCJmCgtUdW5uZWxIZWxsbxIPCgdib290X2lkGAEgASgJEg0KBWluZGV4GAIgASgNEiYKBWZhY3RzGAMgASgLMhcua2lsZC5ub2RlLnYxLk5vZGVGYWN0cxIPCgd0aW1lX21zGAQgASgDIsYBCg1UdW5uZWxXZWxjb21lEhEKCW5vZGVfbmFtZRgBIAEoCRIWCg5zZXJ2ZXJfdmVyc2lvbhgCIAEoCRITCgtjb25uZWN0aW9ucxgDIAEoDRIcChRoZWFydGJlYXRfdGltZW91dF9tcxgEIAEoAxIWCg5tYXhfYmFja29mZl9tcxgFIAEoAxIQCghyZW5ld19hdBgGIAEoARIYChBzZXJ2ZXJfYWRkcmVzc2VzGAcgAygJEhMKC21heF9zdHJlYW1zGAggASgNImUKB1JlZnVzYWwSDAoEY29kZRgBIAEoCRIPCgdtZXNzYWdlGAIgASgJEgsKA2ZpeBgDIAEoCRIWCg5yZXRyeV9hZnRlcl9tcxgEIAEoAxIWCg5zZXJ2ZXJfdGltZV9tcxgFIAEoAyJmChBIZWFydGJlYXRSZXF1ZXN0EhYKDnNlcnZlcl92ZXJzaW9uGAEgASgJEhgKEHNlcnZlcl9hZGRyZXNzZXMYAiADKAkSEQoJbm9kZV9uYW1lGAMgASgJEg0KBXJlbmV3GAQgASgIIsEBChFIZWFydGJlYXRSZXNwb25zZRIRCgljcHVfY29yZXMYASABKAESDAoEbG9hZBgCIAEoARIUCgxtZW1vcnlfdG90YWwYAyABKAQSGAoQbWVtb3J5X2F2YWlsYWJsZRgEIAEoBBISCgpkaXNrX3RvdGFsGAUgASgEEhEKCWRpc2tfZnJlZRgGIAEoBBIeChZjZXJ0aWZpY2F0ZV9leHBpcmVzX21zGAcgASgDEhQKDHVwZGF0ZV9lcnJvchgIIAEoCSIgCg1VcGRhdGVSZXF1ZXN0Eg8KB3ZlcnNpb24YASABKAkiEAoOVXBkYXRlUmVzcG9uc2UiRgoSU2V0UmVnaXN0cnlSZXF1ZXN0EgwKBGhvc3QYASABKAkSEAoIdXNlcm5hbWUYAiABKAkSEAoIcGFzc3dvcmQYAyABKAkiFQoTU2V0UmVnaXN0cnlSZXNwb25zZTKOAQoLTm9kZVNlcnZpY2USPQoESm9pbhIZLmtpbGQubm9kZS52MS5Kb2luUmVxdWVzdBoaLmtpbGQubm9kZS52MS5Kb2luUmVzcG9uc2USQAoFUmVuZXcSGi5raWxkLm5vZGUudjEuUmVuZXdSZXF1ZXN0Ghsua2lsZC5ub2RlLnYxLlJlbmV3UmVzcG9uc2Uy+QEKEE5vZGVBZ2VudFNlcnZpY2USTAoJSGVhcnRiZWF0Eh4ua2lsZC5ub2RlLnYxLkhlYXJ0YmVhdFJlcXVlc3QaHy5raWxkLm5vZGUudjEuSGVhcnRiZWF0UmVzcG9uc2USQwoGVXBkYXRlEhsua2lsZC5ub2RlLnYxLlVwZGF0ZVJlcXVlc3QaHC5raWxkLm5vZGUudjEuVXBkYXRlUmVzcG9uc2USUgoLU2V0UmVnaXN0cnkSIC5raWxkLm5vZGUudjEuU2V0UmVnaXN0cnlSZXF1ZXN0GiEua2lsZC5ub2RlLnYxLlNldFJlZ2lzdHJ5UmVzcG9uc2VCM1oxZ2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC9ub2RlL3YxO25vZGV2MWIGcHJvdG8z");
 
 /**
  * NodeFacts is what a machine says about itself. All of it is a claim: shown to
@@ -514,6 +514,48 @@ export const UpdateResponseSchema: GenMessage<UpdateResponse> = /*@__PURE__*/
   messageDesc(file_kild_node_v1_node, 11);
 
 /**
+ * @generated from message kild.node.v1.SetRegistryRequest
+ */
+export type SetRegistryRequest = Message<"kild.node.v1.SetRegistryRequest"> & {
+  /**
+   * "10.89.255.1:5100", plain HTTP inside the tunnel
+   *
+   * @generated from field: string host = 1;
+   */
+  host: string;
+
+  /**
+   * @generated from field: string username = 2;
+   */
+  username: string;
+
+  /**
+   * @generated from field: string password = 3;
+   */
+  password: string;
+};
+
+/**
+ * Describes the message kild.node.v1.SetRegistryRequest.
+ * Use `create(SetRegistryRequestSchema)` to create a new message.
+ */
+export const SetRegistryRequestSchema: GenMessage<SetRegistryRequest> = /*@__PURE__*/
+  messageDesc(file_kild_node_v1_node, 12);
+
+/**
+ * @generated from message kild.node.v1.SetRegistryResponse
+ */
+export type SetRegistryResponse = Message<"kild.node.v1.SetRegistryResponse"> & {
+};
+
+/**
+ * Describes the message kild.node.v1.SetRegistryResponse.
+ * Use `create(SetRegistryResponseSchema)` to create a new message.
+ */
+export const SetRegistryResponseSchema: GenMessage<SetRegistryResponse> = /*@__PURE__*/
+  messageDesc(file_kild_node_v1_node, 13);
+
+/**
  * @generated from service kild.node.v1.NodeService
  */
 export const NodeService: GenService<{
@@ -568,6 +610,19 @@ export const NodeAgentService: GenService<{
     methodKind: "unary";
     input: typeof UpdateRequestSchema;
     output: typeof UpdateResponseSchema;
+  },
+  /**
+   * The server's built-in registry over the private network (D353): where it is
+   * and this node's own login, which only reads images of workloads placed here.
+   * Sent again after every connection and with every new certificate. An empty
+   * host forgets it.
+   *
+   * @generated from rpc kild.node.v1.NodeAgentService.SetRegistry
+   */
+  setRegistry: {
+    methodKind: "unary";
+    input: typeof SetRegistryRequestSchema;
+    output: typeof SetRegistryResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_kild_node_v1_node, 1);

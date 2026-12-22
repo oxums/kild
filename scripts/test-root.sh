@@ -6,7 +6,7 @@
 # and WireGuard, btrfs, ZFS, project quotas and cgroups. CI (job linux-root) and a developer run the same:
 #
 #   just test-root               everything
-#   just test-root btrfs zfs     some groups: container net btrfs zfs quota obs
+#   just test-root btrfs zfs     some groups: container net mesh btrfs zfs quota obs
 #
 # What is missing is installed with the commands Kild shows its users (plugins/hostreq, printed by
 # scripts/hostreq), and stays installed. The rest is this run's own: a containerd on a private socket,
@@ -48,11 +48,11 @@ case $DIR in
 /*/*) ;;
 *) die "KILD_TEST_ROOT_DIR is '$DIR', and this script deletes that directory: name an absolute path below another directory, e.g. /var/lib/kild-test-root" ;;
 esac
-[ $# -gt 0 ] || set -- container net btrfs zfs quota obs
+[ $# -gt 0 ] || set -- container net mesh btrfs zfs quota obs
 for g in "$@"; do
 	case $g in
-	container | net | btrfs | zfs | quota | obs) ;;
-	*) die "there is no group '$g'. Groups: container net btrfs zfs quota obs" ;;
+	container | net | mesh | btrfs | zfs | quota | obs) ;;
+	*) die "there is no group '$g'. Groups: container net mesh btrfs zfs quota obs" ;;
 	esac
 done
 if [ -e "$DIR" ] && [ ! -e "$DIR/pid" ]; then
@@ -65,7 +65,7 @@ fi
 
 # ---- cleaning up ----
 # Everything is found by its name, never from what this run remembers, so a killed run's is found too.
-# kild-runtime-*, kild-net* and kild-obs* are fixed in the tests.
+# kild-runtime-*, kild-net*, kild-tm* and kild-obs* are fixed in the tests.
 
 PROCS="^(($DIR|/tmp/kild-net)/|[^ ]*containerd --config $DIR/|[^ ]*containerd-shim[^ ]* .*-address $SOCK)"
 FILES="^($DIR/|/var/lib/kild-runtime-(quota-|test-vol))"
@@ -88,6 +88,7 @@ cleanup() {
 	pkill -KILL -f "$PROCS" && sleep 0.5
 	find /sys/fs/cgroup/kild-runtime-test /sys/fs/cgroup/kild-obs-demo -depth -type d -exec rmdir {} \; 2>/dev/null
 	sh "$ROOT/plugins/network/bridge/hosttest/cleanup.sh" kild-net- >/dev/null 2>&1
+	sh "$ROOT/plugins/network/bridge/hosttest/cleanup.sh" kild-tm >/dev/null 2>&1
 	if pool_is_ours; then zpool destroy -f "$POOL"; fi
 	mounts | while read -r m; do umount "$m" 2>/dev/null || umount -l "$m"; done
 	losetup -nlO NAME,BACK-FILE 2>/dev/null | awk -v f="$FILES" '$2 ~ f {print $1}' | while read -r l; do losetup -d "$l"; done
@@ -228,6 +229,15 @@ group_net() {
 	as_builder mkdir -p bin/linux/net
 	build bin/linux/net/net-bridge "$pkg/cmd/net-bridge" && build bin/linux/net/kild cmd/kild || return
 	run "$pkg" "" timeout "$TIMEOUT" sh hosttest/conformance.sh
+}
+
+# The network between nodes (D353): three network namespaces as machines, each with net-bridge, kernel WireGuard
+# and nftables of its own, and the server's side of it from core/mesh.
+group_mesh() {
+	pkg=core/mesh
+	build "$DIR/bin/mesh.test" "$pkg" && build "$DIR/bin/net-bridge" plugins/network/bridge/cmd/net-bridge || return
+	run "$pkg" "TestLiveAlone TestLargeResponseOverMesh TestCrossEnvironmentDropped TestSpoofedSourceRefused TestLiveAsymmetricUdp TestLiveNamesWithoutServer TestReachableAcrossNodes" \
+		env KILD_TEST_MESH="$DIR/bin/net-bridge" "$DIR/bin/mesh.test" -test.v -test.timeout "$TIMEOUT"
 }
 
 group_btrfs() {

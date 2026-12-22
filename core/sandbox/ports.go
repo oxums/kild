@@ -176,9 +176,11 @@ func (m *Manager) Expose(ctx context.Context, id, actor string, req PortExpose) 
 		return nil, nil, problem(409, "limit", "Too many exposed ports", fmt.Sprintf("This sandbox exposes %d ports, the most sandbox.ports.max_per_sandbox allows. Remove one, or raise the setting.", len(rec.Ports)))
 	}
 	switch node := nodeOf(rec.Backend); {
-	case node != "":
-		return nil, nil, problem(409, "needs_server", "Ports of a sandbox on another node cannot be exposed yet",
-			"The router runs on the server's own machine and cannot reach sandboxes on nodes until nodes share a network. Create the sandbox with node \"server\" to expose its ports; commands, files and terminals work on every node.")
+	case node != "" && m.path(node) != nil:
+		return nil, nil, m.path(node)
+	case node != "" && rec.State == StateRunning && rec.Network != NetNone && m.o.Where(node, rec.ID) == "":
+		return nil, nil, problem(409, "no_path", "The router cannot reach this sandbox",
+			"It started before its machine and the server shared a network, so it has an address only that machine knows. Pause and resume it, or create a new one, then expose the port.")
 	case rec.Network == NetNone:
 		return nil, nil, problem(409, "no_network", "This sandbox has no network",
 			"It was created with network none (loopback only), so nothing outside can reach its ports. Create a sandbox with network isolated or private.")
@@ -402,7 +404,14 @@ func (m *Manager) AddRoutes(ctx context.Context, tables map[string]*ingressv1.Ro
 			continue
 		}
 		ip := ""
-		if !paused {
+		if node := nodeOf(rec.NetInstance); node != "" && !paused { // known here, so a node that is away for a moment keeps its routes
+			if m.o.Where != nil {
+				ip = m.o.Where(node, rec.ID)
+			}
+			if ip == "" {
+				continue
+			}
+		} else if !paused {
 			if _, ok := addrs[rec.NetInstance]; !ok {
 				addrs[rec.NetInstance] = m.attachments(ctx, rec.NetInstance)
 			}

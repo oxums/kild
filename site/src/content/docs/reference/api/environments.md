@@ -1044,7 +1044,7 @@ Outside every awake window the environment's services and databases stop (volume
 | `exclude` | `string[]` |  | Resource ids never put to sleep. |
 | `timeZone` | `string` | yes | IANA name, e.g. Europe/Rome. Empty: UTC. |
 | `wakeOnRequest` | `string[]` |  | Resource ids a request may wake during sleep hours. |
-| `windows` | `Window[]` | yes | When the environment is awake. |
+| `windows` | `EnvsWindow[]` | yes | When the environment is awake. |
 
 ### Responses
 

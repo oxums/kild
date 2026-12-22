@@ -5,13 +5,15 @@ import (
 	"slices"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	egressv1 "github.com/lu2000luk/kild/gen/kild/egress/v1"
 	"github.com/lu2000luk/kild/gen/kild/egress/v1/egressv1connect"
+	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 )
 
 // The egress suite (kild.egress.v1, D89): an egress component hands out one
-// stable path per project, describes it honestly and forgets it on release.
+// stable path per project and node, describes it honestly and forgets it on release.
 
 func egressClient(t *T) egressv1connect.EgressServiceClient {
 	c := t.Conn()
@@ -77,6 +79,43 @@ func init() {
 			if a.GetPath().GetId() != b.GetPath().GetId() || a.GetPath().GetWireguard().GetPrivateKey() != b.GetPath().GetWireguard().GetPrivateKey() ||
 				a.GetPath().GetRedirectTcpPort() != b.GetPath().GetRedirectTcpPort() {
 				t.Errorf("second Ensure changed the path: %v then %v", a.GetPath(), b.GetPath())
+			}
+		}},
+		Scenario{Name: "node-tunnels", Description: "a project's WireGuard path on another node has a key and an address of its own and stays the same, and the server's own is not changed by it", Run: func(t *T) {
+			project := "conf-project-" + randID()
+			server := egressEnsure(t, project).GetPath()
+			if server.GetWireguard() == nil {
+				t.Skipf("no WireGuard path: nothing of it is per node")
+			}
+			ask := func(node string) (*networkv1.EgressPath, error) {
+				res, err := egressClient(t).Ensure(t.Context(), connect.NewRequest(&egressv1.EnsureRequest{ProjectId: project, NodeId: node}))
+				if connect.CodeOf(err) == connect.CodeFailedPrecondition && node != "" {
+					return nil, err
+				}
+				t.Must(err, "Ensure on node "+node)
+				return res.Msg.GetPath(), nil
+			}
+			a, b := "conf-node-a-"+randID(), "conf-node-b-"+randID()
+			pa, _ := ask(a)
+			pb, refused := ask(b)
+			if again, _ := ask(""); !proto.Equal(server, again) {
+				t.Fatalf("asking for other nodes changed the server's own path: %v then %v", server, again)
+			}
+			if pa == nil || pb == nil {
+				t.Skipf("the far end has to learn each node's key first: %v", refused)
+			}
+			all := []*networkv1.WireGuardPath{server.GetWireguard(), pa.GetWireguard(), pb.GetWireguard()}
+			for i, x := range all {
+				for _, y := range all[i+1:] {
+					if x.GetPrivateKey() == y.GetPrivateKey() || x.GetAddress() == y.GetAddress() {
+						t.Errorf("two machines share a key or an address: %s and %s", x.GetAddress(), y.GetAddress())
+					}
+				}
+			}
+			for node, was := range map[string]*networkv1.EgressPath{a: pa, b: pb} {
+				if now, _ := ask(node); !proto.Equal(was, now) {
+					t.Errorf("a second Ensure changed the path of node %s: %v then %v", node, was, now)
+				}
 			}
 		}},
 		Scenario{Name: "status-lists-paths", Description: "GetStatus lists an ensured project's path, and Release forgets it", Run: func(t *T) {

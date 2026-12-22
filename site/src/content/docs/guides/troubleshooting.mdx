@@ -167,7 +167,7 @@ containerd somewhere other than `/run/containerd/containerd.sock`? Set `agent.co
 | Cause | Fix |
 |---|---|
 | IP forwarding is off | `echo net.ipv4.ip_forward=1 \| sudo tee /etc/sysctl.d/90-kild.conf && sudo sysctl --system` |
-| Docker's `FORWARD` policy is `DROP` | Rerun the installer with `--docker-forward`, which keeps two `DOCKER-USER` rules in place across Docker restarts |
+| Docker's `FORWARD` policy is `DROP` | Rerun the installer with `--docker-forward`, which keeps three `DOCKER-USER` rules in place across Docker restarts |
 | `ip` or `nft` missing, so `net/bridge` did not start | `sudo apt-get install -y iproute2 nftables`, then `sudo systemctl restart kild` |
 | Only IPv6 fails | Kild never turns on IPv6 forwarding by itself. `kild doctor` prints the sysctl to enable it if you want it |
 

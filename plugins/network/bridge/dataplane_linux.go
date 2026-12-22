@@ -174,18 +174,19 @@ func (l *linux) linkExists(ctx context.Context, name string) bool {
 	return err == nil
 }
 
-func (l *linux) ensureBridge(ctx context.Context, name string, gw4, gw6 netip.Prefix, mtu int) error {
+func (l *linux) ensureBridge(ctx context.Context, name string, gws []netip.Prefix, mtu int) error {
 	if !l.linkExists(ctx, name) {
 		if _, err := l.run(ctx, "", "ip", "link", "add", name, "type", "bridge"); err != nil {
 			return err
 		}
 	}
 	steps := [][]string{{"link", "set", "dev", name, "mtu", fmt.Sprint(mtu), "up"}}
-	if gw4.IsValid() {
-		steps = append(steps, []string{"addr", "replace", gw4.String(), "dev", name})
-	}
-	if gw6.IsValid() {
-		steps = append(steps, []string{"-6", "addr", "replace", gw6.String(), "dev", name, "nodad"})
+	for _, gw := range gws {
+		if gw.Addr().Is4() {
+			steps = append(steps, []string{"addr", "replace", gw.String(), "dev", name})
+		} else {
+			steps = append(steps, []string{"-6", "addr", "replace", gw.String(), "dev", name, "nodad"})
+		}
 	}
 	for _, s := range steps {
 		if _, err := l.run(ctx, "", "ip", s...); err != nil {
@@ -225,8 +226,12 @@ func (l *linux) ensureWorkload(ctx context.Context, w workloadSpec) (string, err
 			[]string{"-n", w.NS, "route", "replace", "default", "via", w.GW4.String()})
 	}
 	if w.IP6.IsValid() {
+		to := "default"
+		if w.Reach6.IsValid() { // names on the internet then fail over to IPv4 at once
+			to = w.Reach6.String()
+		}
 		steps = append(steps, []string{"-n", w.NS, "-6", "addr", "replace", w.IP6.String(), "dev", "eth0", "nodad"},
-			[]string{"-n", w.NS, "-6", "route", "replace", "default", "via", w.GW6.String()})
+			[]string{"-n", w.NS, "-6", "route", "replace", to, "via", w.GW6.String()})
 	}
 	for _, s := range steps {
 		if _, err := l.run(ctx, "", "ip", s...); err != nil {
@@ -272,9 +277,8 @@ func (l *linux) applyRules(ctx context.Context, table, script string) error {
 	_, err := l.run(ctx, script, "nft", "-f", "-")
 	if err != nil && strings.Contains(err.Error(), "exists") {
 		// A counter set changed shape (counterSetSize): rebuild the table, which resets the counters.
-		if _, derr := l.run(ctx, "", "nft", "delete", "table", "inet", table); derr == nil {
-			_, err = l.run(ctx, script, "nft", "-f", "-")
-		}
+		// In one step: with the table gone and the new one refused, nothing would be between the environments.
+		_, err = l.run(ctx, fmt.Sprintf("add table inet %s\ndelete table inet %s\n%s", table, table, script), "nft", "-f", "-")
 	}
 	if err != nil {
 		return fmt.Errorf("load the firewall rules into nftables table inet %s: %w", table, err)
@@ -335,7 +339,7 @@ func (l *linux) forgetCounters(ctx context.Context, table string, addrs []netip.
 }
 
 func (l *linux) sweep(ctx context.Context, prefix string, keepLinks, keepNS map[string]bool) error {
-	mine := regexp.MustCompile(`^` + regexp.QuoteMeta(prefix) + `[bvwgc][0-9a-z]+$`) // g: egress path devices (D89), c: kild connect tunnels (D211)
+	mine := regexp.MustCompile(`^` + regexp.QuoteMeta(prefix) + `[bvwgcm][0-9a-z]+$`) // g: egress path devices (D89), c: kild connect tunnels (D211), m: the network between nodes (D353)
 	out, err := l.run(ctx, "", "ip", "-j", "link", "show")
 	if err != nil {
 		return err

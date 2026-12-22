@@ -175,7 +175,12 @@ type Capabilities struct {
 	HttpStream bool `protobuf:"varint,17,opt,name=http_stream,json=httpStream,proto3" json:"http_stream,omitempty"`
 	// The runner makes outbound requests itself and enforces Manifest.egress in
 	// full: names, ranges and the way out. Others get Manifest.egress_allow.
-	EgressPolicy  bool `protobuf:"varint,18,opt,name=egress_policy,json=egressPolicy,proto3" json:"egress_policy,omitempty"`
+	EgressPolicy bool `protobuf:"varint,18,opt,name=egress_policy,json=egressPolicy,proto3" json:"egress_policy,omitempty"`
+	// How long a call may wait for a free place before the runner answers "busy".
+	// It comes on top of the call's timeout: wait that much longer for an answer.
+	MaxWaitMs     uint32 `protobuf:"varint,19,opt,name=max_wait_ms,json=maxWaitMs,proto3" json:"max_wait_ms,omitempty"`
+	Fuel          bool   `protobuf:"varint,20,opt,name=fuel,proto3" json:"fuel,omitempty"`                            // honours Limits.fuel
+	WarmReuse     bool   `protobuf:"varint,21,opt,name=warm_reuse,json=warmReuse,proto3" json:"warm_reuse,omitempty"` // honours Limits.reuse
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -332,6 +337,27 @@ func (x *Capabilities) GetHttpStream() bool {
 func (x *Capabilities) GetEgressPolicy() bool {
 	if x != nil {
 		return x.EgressPolicy
+	}
+	return false
+}
+
+func (x *Capabilities) GetMaxWaitMs() uint32 {
+	if x != nil {
+		return x.MaxWaitMs
+	}
+	return 0
+}
+
+func (x *Capabilities) GetFuel() bool {
+	if x != nil {
+		return x.Fuel
+	}
+	return false
+}
+
+func (x *Capabilities) GetWarmReuse() bool {
+	if x != nil {
+		return x.WarmReuse
 	}
 	return false
 }
@@ -540,11 +566,14 @@ func (x *Permissions) GetWrite() []string {
 
 // Artifact is a function's code as one binary, named by its content (D123).
 type Artifact struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Digest        string                 `protobuf:"bytes,1,opt,name=digest,proto3" json:"digest,omitempty"` // of the bytes: "sha256:<64 hex>"
-	Size          uint64                 `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
-	MediaType     string                 `protobuf:"bytes,3,opt,name=media_type,json=mediaType,proto3" json:"media_type,omitempty"` // "application/wasm"
-	Ref           string                 `protobuf:"bytes,4,opt,name=ref,proto3" json:"ref,omitempty"`                              // the OCI manifest that holds it, for messages: "functions/res_1@sha256:..."
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Digest    string                 `protobuf:"bytes,1,opt,name=digest,proto3" json:"digest,omitempty"` // of the bytes: "sha256:<64 hex>"
+	Size      uint64                 `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
+	MediaType string                 `protobuf:"bytes,3,opt,name=media_type,json=mediaType,proto3" json:"media_type,omitempty"` // "application/wasm"
+	Ref       string                 `protobuf:"bytes,4,opt,name=ref,proto3" json:"ref,omitempty"`                              // the OCI manifest that holds it, for messages: "functions/res_1@sha256:..."
+	// An admin trusts exactly these bytes to be native code the runner may load
+	// (functions.wasm.allow_precompiled). Without it a .cwasm is refused.
+	Native        bool `protobuf:"varint,5,opt,name=native,proto3" json:"native,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -605,6 +634,13 @@ func (x *Artifact) GetRef() string {
 		return x.Ref
 	}
 	return ""
+}
+
+func (x *Artifact) GetNative() bool {
+	if x != nil {
+		return x.Native
+	}
+	return false
 }
 
 // Egress is the policy a runner with capabilities.egress_policy enforces on
@@ -682,10 +718,17 @@ func (x *Egress) GetDevice() string {
 }
 
 type Limits struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TimeoutMs     uint32                 `protobuf:"varint,1,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"` // per invocation
-	MemoryBytes   uint64                 `protobuf:"varint,2,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
-	Concurrency   uint32                 `protobuf:"varint,3,opt,name=concurrency,proto3" json:"concurrency,omitempty"` // invocations at once; 0: the runner's default
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	TimeoutMs   uint32                 `protobuf:"varint,1,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"` // per invocation
+	MemoryBytes uint64                 `protobuf:"varint,2,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
+	Concurrency uint32                 `protobuf:"varint,3,opt,name=concurrency,proto3" json:"concurrency,omitempty"` // invocations at once; 0: the runner's default
+	// Instructions one invocation may run; 0: the runner's default (none).
+	// Runners with capabilities.fuel.
+	Fuel uint64 `protobuf:"varint,4,opt,name=fuel,proto3" json:"fuel,omitempty"`
+	// Keep an instance for the next invocation of this version instead of a fresh
+	// one each time: faster, but memory from one request is visible to the next.
+	// Runners with capabilities.warm_reuse.
+	Reuse         bool `protobuf:"varint,5,opt,name=reuse,proto3" json:"reuse,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -739,6 +782,20 @@ func (x *Limits) GetConcurrency() uint32 {
 		return x.Concurrency
 	}
 	return 0
+}
+
+func (x *Limits) GetFuel() uint64 {
+	if x != nil {
+		return x.Fuel
+	}
+	return 0
+}
+
+func (x *Limits) GetReuse() bool {
+	if x != nil {
+		return x.Reuse
+	}
+	return false
 }
 
 type Manifest struct {
@@ -1018,7 +1075,13 @@ type Deployment struct {
 	// The device its requests leave through (Egress.device); empty: straight out.
 	// Runners with capabilities.egress_policy fill it: Kild finds out here, also
 	// after a restart, which functions a new egress gateway does not hold yet.
-	EgressDevice  string `protobuf:"bytes,7,opt,name=egress_device,json=egressDevice,proto3" json:"egress_device,omitempty"`
+	EgressDevice string `protobuf:"bytes,7,opt,name=egress_device,json=egressDevice,proto3" json:"egress_device,omitempty"`
+	// What the component answers: "http", "schedule", "queue" (kild:function).
+	// Without the last two, schedules and queue batches come as HTTP requests.
+	Exports []string `protobuf:"bytes,8,rep,name=exports,proto3" json:"exports,omitempty"`
+	// The digest of its component when that is native code (Artifact.native).
+	// Kild removes the function when an admin no longer trusts the digest.
+	NativeDigest  string `protobuf:"bytes,9,opt,name=native_digest,json=nativeDigest,proto3" json:"native_digest,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1098,6 +1161,20 @@ func (x *Deployment) GetRuntime() string {
 func (x *Deployment) GetEgressDevice() string {
 	if x != nil {
 		return x.EgressDevice
+	}
+	return ""
+}
+
+func (x *Deployment) GetExports() []string {
+	if x != nil {
+		return x.Exports
+	}
+	return nil
+}
+
+func (x *Deployment) GetNativeDigest() string {
+	if x != nil {
+		return x.NativeDigest
 	}
 	return ""
 }
@@ -1620,8 +1697,11 @@ type InvokeResponse struct {
 	// Runtime output printed while the call ran (concurrent calls may interleave).
 	Logs []*LogLine `protobuf:"bytes,5,rep,name=logs,proto3" json:"logs,omitempty"`
 	// Set when the call could not complete (timeout, crash); status is then 5xx.
-	Error         string `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
-	Usage         *Usage `protobuf:"bytes,7,opt,name=usage,proto3" json:"usage,omitempty"` // unset: the runner does not measure it
+	Error string `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	Usage *Usage `protobuf:"bytes,7,opt,name=usage,proto3" json:"usage,omitempty"` // unset: the runner does not measure it
+	// Set only when the runner had no place for the call and never started it:
+	// the same call may be made again, best after this long.
+	RetryAfterMs  uint32 `protobuf:"varint,8,opt,name=retry_after_ms,json=retryAfterMs,proto3" json:"retry_after_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1705,6 +1785,13 @@ func (x *InvokeResponse) GetUsage() *Usage {
 	return nil
 }
 
+func (x *InvokeResponse) GetRetryAfterMs() uint32 {
+	if x != nil {
+		return x.RetryAfterMs
+	}
+	return 0
+}
+
 // Usage is what one invocation took.
 type Usage struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
@@ -1713,6 +1800,7 @@ type Usage struct {
 	OutboundTxBytes  uint64                 `protobuf:"varint,3,opt,name=outbound_tx_bytes,json=outboundTxBytes,proto3" json:"outbound_tx_bytes,omitempty"` // request bodies sent
 	OutboundRxBytes  uint64                 `protobuf:"varint,4,opt,name=outbound_rx_bytes,json=outboundRxBytes,proto3" json:"outbound_rx_bytes,omitempty"` // response bodies received
 	LogLines         uint32                 `protobuf:"varint,5,opt,name=log_lines,json=logLines,proto3" json:"log_lines,omitempty"`                        // lines the call printed (LogsRequest.invocation_id)
+	Fuel             uint64                 `protobuf:"varint,6,opt,name=fuel,proto3" json:"fuel,omitempty"`                                                // instructions it ran; 0: not metered (Limits.fuel). A lower bound for a call that ran out of time
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -1778,6 +1866,13 @@ func (x *Usage) GetOutboundRxBytes() uint64 {
 func (x *Usage) GetLogLines() uint32 {
 	if x != nil {
 		return x.LogLines
+	}
+	return 0
+}
+
+func (x *Usage) GetFuel() uint64 {
+	if x != nil {
+		return x.Fuel
 	}
 	return 0
 }
@@ -2795,7 +2890,7 @@ var File_kild_function_v1_function_proto protoreflect.FileDescriptor
 
 const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\n" +
-	"\x1fkild/function/v1/function.proto\x12\x10kild.function.v1\x1a!kild/component/v1/component.proto\"\x90\x05\n" +
+	"\x1fkild/function/v1/function.proto\x12\x10kild.function.v1\x1a!kild/component/v1/component.proto\"\xe3\x05\n" +
 	"\fCapabilities\x12*\n" +
 	"\x04tier\x18\x01 \x01(\x0e2\x16.kild.function.v1.TierR\x04tier\x12\x1a\n" +
 	"\bruntimes\x18\x02 \x03(\tR\bruntimes\x125\n" +
@@ -2818,7 +2913,11 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\tartifacts\x18\x10 \x01(\bR\tartifacts\x12\x1f\n" +
 	"\vhttp_stream\x18\x11 \x01(\bR\n" +
 	"httpStream\x12#\n" +
-	"\regress_policy\x18\x12 \x01(\bR\fegressPolicy\"\x18\n" +
+	"\regress_policy\x18\x12 \x01(\bR\fegressPolicy\x12\x1e\n" +
+	"\vmax_wait_ms\x18\x13 \x01(\rR\tmaxWaitMs\x12\x12\n" +
+	"\x04fuel\x18\x14 \x01(\bR\x04fuel\x12\x1d\n" +
+	"\n" +
+	"warm_reuse\x18\x15 \x01(\bR\twarmReuse\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"]\n" +
 	"\x17GetCapabilitiesResponse\x12B\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1e.kild.function.v1.CapabilitiesR\fcapabilities\"4\n" +
@@ -2829,24 +2928,27 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\x03net\x18\x01 \x03(\tR\x03net\x12\x10\n" +
 	"\x03env\x18\x02 \x03(\tR\x03env\x12\x12\n" +
 	"\x04read\x18\x03 \x03(\tR\x04read\x12\x14\n" +
-	"\x05write\x18\x04 \x03(\tR\x05write\"g\n" +
+	"\x05write\x18\x04 \x03(\tR\x05write\"\x7f\n" +
 	"\bArtifact\x12\x16\n" +
 	"\x06digest\x18\x01 \x01(\tR\x06digest\x12\x12\n" +
 	"\x04size\x18\x02 \x01(\x04R\x04size\x12\x1d\n" +
 	"\n" +
 	"media_type\x18\x03 \x01(\tR\tmediaType\x12\x10\n" +
-	"\x03ref\x18\x04 \x01(\tR\x03ref\"\x84\x01\n" +
+	"\x03ref\x18\x04 \x01(\tR\x03ref\x12\x16\n" +
+	"\x06native\x18\x05 \x01(\bR\x06native\"\x84\x01\n" +
 	"\x06Egress\x12\x1c\n" +
 	"\tallowlist\x18\x01 \x01(\bR\tallowlist\x12\x1f\n" +
 	"\vallow_cidrs\x18\x02 \x03(\tR\n" +
 	"allowCidrs\x12#\n" +
 	"\rallow_domains\x18\x03 \x03(\tR\fallowDomains\x12\x16\n" +
-	"\x06device\x18\x04 \x01(\tR\x06device\"l\n" +
+	"\x06device\x18\x04 \x01(\tR\x06device\"\x96\x01\n" +
 	"\x06Limits\x12\x1d\n" +
 	"\n" +
 	"timeout_ms\x18\x01 \x01(\rR\ttimeoutMs\x12!\n" +
 	"\fmemory_bytes\x18\x02 \x01(\x04R\vmemoryBytes\x12 \n" +
-	"\vconcurrency\x18\x03 \x01(\rR\vconcurrency\"\xe8\x05\n" +
+	"\vconcurrency\x18\x03 \x01(\rR\vconcurrency\x12\x12\n" +
+	"\x04fuel\x18\x04 \x01(\x04R\x04fuel\x12\x14\n" +
+	"\x05reuse\x18\x05 \x01(\bR\x05reuse\"\xe8\x05\n" +
 	"\bManifest\x12\x1f\n" +
 	"\vfunction_id\x18\x01 \x01(\tR\n" +
 	"functionId\x12\x1d\n" +
@@ -2880,7 +2982,7 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\x03env\x18\x05 \x03(\v2&.kild.function.v1.ProcessPlan.EnvEntryR\x03env\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xdc\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9b\x02\n" +
 	"\n" +
 	"Deployment\x12\x1f\n" +
 	"\vfunction_id\x18\x01 \x01(\tR\n" +
@@ -2890,7 +2992,9 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\amessage\x18\x04 \x01(\tR\amessage\x12$\n" +
 	"\x0edeployed_at_ms\x18\x05 \x01(\x03R\fdeployedAtMs\x12\x18\n" +
 	"\aruntime\x18\x06 \x01(\tR\aruntime\x12#\n" +
-	"\regress_device\x18\a \x01(\tR\fegressDevice\"I\n" +
+	"\regress_device\x18\a \x01(\tR\fegressDevice\x12\x18\n" +
+	"\aexports\x18\b \x03(\tR\aexports\x12#\n" +
+	"\rnative_digest\x18\t \x01(\tR\fnativeDigest\"I\n" +
 	"\x0fValidateRequest\x126\n" +
 	"\bmanifest\x18\x01 \x01(\v2\x1a.kild.function.v1.ManifestR\bmanifest\"T\n" +
 	"\x10ValidateResponse\x12@\n" +
@@ -2934,7 +3038,7 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\n" +
 	"AttrsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x85\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xab\x02\n" +
 	"\x0eInvokeResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\rR\x06status\x122\n" +
 	"\aheaders\x18\x02 \x03(\v2\x18.kild.function.v1.HeaderR\aheaders\x12\x12\n" +
@@ -2943,13 +3047,15 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"durationMs\x12-\n" +
 	"\x04logs\x18\x05 \x03(\v2\x19.kild.function.v1.LogLineR\x04logs\x12\x14\n" +
 	"\x05error\x18\x06 \x01(\tR\x05error\x12-\n" +
-	"\x05usage\x18\a \x01(\v2\x17.kild.function.v1.UsageR\x05usage\"\xd5\x01\n" +
+	"\x05usage\x18\a \x01(\v2\x17.kild.function.v1.UsageR\x05usage\x12$\n" +
+	"\x0eretry_after_ms\x18\b \x01(\rR\fretryAfterMs\"\xe9\x01\n" +
 	"\x05Usage\x12*\n" +
 	"\x11peak_memory_bytes\x18\x01 \x01(\x04R\x0fpeakMemoryBytes\x12+\n" +
 	"\x11outbound_requests\x18\x02 \x01(\rR\x10outboundRequests\x12*\n" +
 	"\x11outbound_tx_bytes\x18\x03 \x01(\x04R\x0foutboundTxBytes\x12*\n" +
 	"\x11outbound_rx_bytes\x18\x04 \x01(\x04R\x0foutboundRxBytes\x12\x1b\n" +
-	"\tlog_lines\x18\x05 \x01(\rR\blogLines\"m\n" +
+	"\tlog_lines\x18\x05 \x01(\rR\blogLines\x12\x12\n" +
+	"\x04fuel\x18\x06 \x01(\x04R\x04fuel\"m\n" +
 	"\x12PutArtifactRequest\x128\n" +
 	"\bartifact\x18\x01 \x01(\v2\x1a.kild.function.v1.ArtifactH\x00R\bartifact\x12\x16\n" +
 	"\x05chunk\x18\x02 \x01(\fH\x00R\x05chunkB\x05\n" +

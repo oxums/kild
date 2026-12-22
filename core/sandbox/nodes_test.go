@@ -23,6 +23,7 @@ import (
 	"github.com/lu2000luk/kild/core/nodes"
 	"github.com/lu2000luk/kild/core/sandbox"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 )
 
 // farm is a second machine: a container backend of its own, reached as a
@@ -301,7 +302,7 @@ func TestSandboxPlacement(t *testing.T) {
 	if sb.Backend != w.cont {
 		t.Fatalf("a private network on %s", sb.Backend)
 	}
-	if _, err := w.m.Create(w.ctx, w.env, "usr_test", sandbox.SandboxCreate{Network: sandbox.NetPrivate, Node: "berlin-1"}, true); code(err) != "needs_server" || !strings.Contains(err.Error(), "private network") {
+	if _, err := w.m.Create(w.ctx, w.env, "usr_test", sandbox.SandboxCreate{Network: sandbox.NetPrivate, Node: "berlin-1"}, true); code(err) != "needs_server" || !strings.Contains(err.Error(), "the environment's services") {
 		t.Fatal(err)
 	}
 
@@ -849,4 +850,101 @@ func TestEndedWithoutAnAnswerIsKept(t *testing.T) {
 		}
 	}
 	must(t, w.m.Delete(w.ctx, sb.ID)) // its owner can still let go of it
+}
+
+// A project behind a gateway runs on a node with that node's own tunnel. While
+// the gateway does not know the node, auto keeps to the server's machine, and
+// so does a project behind a proxy.
+func TestEgressPathOnNode(t *testing.T) {
+	w, f := newFarm(t)
+	known, proxy := false, false
+	w.m = sandbox.New(sandbox.Options{Store: w.st, Config: w.cfg, Components: w.c, Logger: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }, Nodes: f,
+		FreeMemory: func() (uint64, bool) { return 0, true },
+		Egress: func(ctx context.Context, _, _ string) (*networkv1.EgressPolicy, error) {
+			node := deploy.NodeOf(ctx)
+			switch {
+			case proxy:
+				return &networkv1.EgressPolicy{Path: &networkv1.EgressPath{Id: "proxy", RedirectTcpPort: 15100}}, nil
+			case node != "" && !known:
+				return nil, errors.New("node " + node + " is not on the gateway yet")
+			}
+			return &networkv1.EgressPolicy{Path: &networkv1.EgressPath{Id: "gw/" + node, Wireguard: &networkv1.WireGuardPath{
+				PrivateKey: "key of " + node, PeerPublicKey: "vps", Endpoint: "203.0.113.9:51820", Address: "10.73.0.2/32"}}}, nil
+		}})
+	at := func(name, backend, path string) {
+		t.Helper()
+		sb := w.make(t, sandbox.SandboxCreate{Name: name})
+		n, err := w.c.Network(w.c.inst[1].ID)
+		must(t, err)
+		l, err := n.ListAttachments(w.ctx, connect.NewRequest(&networkv1.ListAttachmentsRequest{}))
+		must(t, err)
+		i := slices.IndexFunc(l.Msg.Attachments, func(a *networkv1.Attachment) bool { return a.WorkloadId == sb.ID })
+		if i < 0 || sb.Backend != backend || l.Msg.Attachments[i].GetEgress().GetPath().GetId() != path {
+			t.Fatalf("%s: on %s with %v, want %s with %s", name, sb.Backend, l.Msg.Attachments, backend, path)
+		}
+	}
+	named := func(want, text string) {
+		t.Helper()
+		if _, err := w.m.Create(w.ctx, w.env, "usr_test", sandbox.SandboxCreate{Node: "berlin-1"}, true); code(err) != want || !strings.Contains(err.Error(), text) {
+			t.Fatalf("%v, want %s", err, want)
+		}
+	}
+	at("the gateway knows only the server", w.cont, "gw/")
+	named("egress", "not on the gateway yet")
+	known = true
+	at("it knows the node", onBerlin, "gw/"+nd)
+	proxy = true
+	at("a proxy", w.cont, "proxy")
+	named("needs_server", "proxy")
+}
+
+// With a network between nodes (D353) a sandbox on a node joins its environment's
+// network, its image is asked for where the node can get it, and the router reaches
+// its ports at the address the server knows. While the path is down it says why.
+func TestNodeSharesNetwork(t *testing.T) {
+	w, f := newFarm(t)
+	var down error
+	where := "10.89.9.10"
+	w.m = sandbox.New(sandbox.Options{Store: w.st, Config: w.cfg, Components: w.c, Logger: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }, Nodes: f,
+		FreeMemory: func() (uint64, bool) { return 0, true },
+		Path:       func(string) error { return down },
+		Where:      func(string, string) string { return where },
+		Image:      func(node, ref string) (string, error) { return "10.89.255.1:5100/" + ref, nil }})
+	w.routing(&routes{})
+	private := sandbox.SandboxCreate{Network: sandbox.NetPrivate}
+
+	down = &nodes.Problem{Status: 503, Code: "node_no_path", Title: "The server cannot reach berlin-1"}
+	if sb := w.make(t, private); sb.Backend != w.cont {
+		t.Fatalf("without a path, auto put it on %s", sb.Backend)
+	}
+	private.Node = "berlin-1"
+	if _, err := w.m.Create(w.ctx, w.env, "usr_test", private, true); code(err) != "node_no_path" {
+		t.Fatalf("named, without a path: %v", err)
+	}
+	down = nil
+	sb := w.make(t, private)
+	if sb.Backend != onBerlin || f.spec.GetImage().GetRef() != "10.89.255.1:5100/"+sb.Image || strings.HasPrefix(sb.Image, "10.") {
+		t.Fatalf("on %s with image %q, recorded as %q", sb.Backend, f.spec.GetImage().GetRef(), sb.Image)
+	}
+
+	_, _, err := w.m.Expose(w.ctx, sb.ID, "usr_test", sandbox.PortExpose{Port: 3000})
+	must(t, err)
+	if rt := table(w.m, w.ctx); len(rt) != 1 || len(rt[0].Endpoints) != 1 || rt[0].Endpoints[0].Address != where+":3000" {
+		t.Fatalf("route: %+v", rt)
+	}
+	f.away = true // its agent is away for a moment: what the router reaches does not go through it
+	if rt := table(w.m, w.ctx); len(rt) != 1 {
+		t.Fatalf("the node is away for a moment, and its routes are gone: %+v", rt)
+	}
+	f.away, where = false, "" // started before there was a network between them
+	if rt := table(w.m, w.ctx); len(rt) != 0 {
+		t.Fatalf("a route to nowhere: %+v", rt)
+	}
+	if _, _, err := w.m.Expose(w.ctx, sb.ID, "usr_test", sandbox.PortExpose{Port: 3001}); code(err) != "no_path" || !strings.Contains(err.Error(), "Pause and resume") {
+		t.Fatalf("no address to send to: %v", err)
+	}
+	down = &nodes.Problem{Status: 503, Code: "node_no_path", Title: "The server cannot reach berlin-1"}
+	if _, _, err := w.m.Expose(w.ctx, sb.ID, "usr_test", sandbox.PortExpose{Port: 3001}); code(err) != "node_no_path" {
+		t.Fatalf("exposed without a path: %v", err)
+	}
 }

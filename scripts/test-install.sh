@@ -555,7 +555,7 @@ c_dockerfwd() {
 	RC=$?
 	tr -d '\r' <"$LOG.raw" >"$LOG"
 	rc_is 0
-	has 'Add two rules to DOCKER-USER'
+	has 'Add three rules to DOCKER-USER'
 	has 'get through? no'
 	hasnt "would write $FWU"
 	printf 'y\n' | script -qec "env PATH=$FW/bin:/usr/sbin:/usr/bin:/sbin:/bin KILD_IPTABLES=$FW/bin/iptables KILD_NO_AGENT=1 LANG=C.UTF-8 NO_COLOR=1 sh $INST $NOYES --dry-run" "$LOG.raw" >/dev/null 2>&1
@@ -572,14 +572,15 @@ c_dockerfwd() {
 	has 'pass Docker'
 	true_ systemctl is-active --quiet kild-install-fw-docker-forward
 	true_ systemctl is-enabled --quiet kild-install-fw-docker-forward
-	[ "$(fw_rules)" = 2 ] || bad "rules after install: $(fw_rules), want 2"
+	[ "$(fw_rules)" = 3 ] || bad "rules after install: $(fw_rules), want 3"
 	grep -qxF -- 'DOCKER-USER -i kild-b+ -j ACCEPT' "$FW/rules" || bad "missing the -i rule"
 	grep -qxF -- 'DOCKER-USER -o kild-b+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT' "$FW/rules" || bad "missing the conntrack rule"
+	grep -qxF -- 'DOCKER-USER -i kild-m+ -j ACCEPT' "$FW/rules" || bad "missing the rule for other nodes"
 	# Re-applying (what a Docker restart does) adds nothing: -C before -I.
 	eval "$(sed -n 's/^ExecStart=//p' "$FWU")"
-	[ "$(fw_rules)" = 2 ] || bad "rules after a second apply: $(fw_rules), want 2"
+	[ "$(fw_rules)" = 3 ] || bad "rules after a second apply: $(fw_rules), want 3"
 	systemctl restart kild-install-fw-docker-forward
-	[ "$(fw_rules)" = 2 ] || bad "rules after unit restart: $(fw_rules), want 2"
+	[ "$(fw_rules)" = 3 ] || bad "rules after unit restart: $(fw_rules), want 3"
 	systemctl stop kild-install-fw-docker-forward
 	[ "$(fw_rules)" = 0 ] || bad "rules after unit stop: $(fw_rules), want 0"
 	systemctl start kild-install-fw-docker-forward
@@ -588,7 +589,7 @@ c_dockerfwd() {
 	# shellcheck disable=SC2046
 	PATH=$FWP KILD_IPTABLES=$FW/bin/iptables KILD_DOCKER_FORWARD='' inst $(common fw 18709) --version "$V1"
 	rc_is 0
-	[ "$(fw_rules)" = 2 ] || bad "rules after rerun: $(fw_rules), want 2"
+	[ "$(fw_rules)" = 3 ] || bad "rules after rerun: $(fw_rules), want 3"
 	# --no-docker-forward removes unit and rules.
 	LOG=$LOGS/fwd-install-remove.log
 	# shellcheck disable=SC2046
@@ -601,7 +602,7 @@ c_dockerfwd() {
 	LOG=$LOGS/fwd-install-again.log
 	# shellcheck disable=SC2046
 	PATH=$FWP KILD_IPTABLES=$FW/bin/iptables inst $(common fw 18709) --version "$V1" --docker-forward
-	[ "$(fw_rules)" = 2 ] || bad "rules after --docker-forward: $(fw_rules), want 2"
+	[ "$(fw_rules)" = 3 ] || bad "rules after --docker-forward: $(fw_rules), want 3"
 	LOG=$LOGS/fwd-uninstall.log
 	# shellcheck disable=SC2046
 	PATH=$FWP KILD_IPTABLES=$FW/bin/iptables inst --uninstall $(common fw 18709)

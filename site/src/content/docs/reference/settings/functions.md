@@ -372,7 +372,7 @@ No invocation runs longer than this, whatever the function asks for.
 | | |
 |---|---|
 | Type | `duration` (milliseconds) |
-| Default | `900000` |
+| Default | `1800000` |
 | Unit | ms |
 | Range | 100 – 8.64e+07 |
 | Scopes | instance |
@@ -628,6 +628,19 @@ Signs the token that tells a function a schedule or queue delivery is Kild's. Ge
 | Default | _hidden (secret)_ |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_TRIGGER_TOKEN_KEY` |
+
+### `functions.wasm.allow_precompiled`
+
+**Trusted precompiled components** · _dangerous, advanced_
+
+Digests (sha256:…, separated by spaces or commas) of precompiled .cwasm files that f/wasm may run. They are native code outside the sandbox: a bad one can read every function's variables and calls on the server. Add only files you compiled yourself, with f-wasm compile. Empty: none.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_WASM_ALLOW_PRECOMPILED` |
 
 ### `functions.websocket.drain_grace`
 

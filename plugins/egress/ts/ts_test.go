@@ -167,6 +167,16 @@ func TestSetsHostExitNodeWhenAllowed(t *testing.T) {
 	}
 }
 
+// The proxy is on the server's own machine: a node is refused, with what to do instead.
+func TestRefusesOtherNodes(t *testing.T) {
+	f := tailscaletest.New(t, usingExit())
+	c := egressv1connect.NewEgressServiceClient(http.DefaultClient, serveEgress(t, cfg(f.CLI, "exit")))
+	_, err := c.Ensure(context.Background(), connect.NewRequest(&egressv1.EnsureRequest{ProjectId: "p1", NodeId: "nd_a"}))
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "nd_a") || !strings.Contains(err.Error(), "e/gateway") {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestExitCheck(t *testing.T) {
 	st := usingExit().Status
 	for _, name := range []string{"exit", "100.64.0.9", "exit.tail1234.ts.net"} {

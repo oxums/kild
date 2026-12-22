@@ -157,6 +157,7 @@ Operation id `get-function` · token or session
 | `code` | `FunctionCode` |  | When the source is git, build or oci: the code the serving deployment (else the newest one that fetched) runs, read-only. Change it at its source, or switch the source to manual. |
 | `deployedFromRevision` | `integer (int64)` |  |  |
 | `environmentId` | `string` | yes |  |
+| `exports` | `string[]` |  | f/wasm: what the serving component answers: http, schedule, queue. Without the last two, schedules and queue batches reach it as HTTP POST requests. |
 | `id` | `string` | yes |  |
 | `invokePath` | `string` | yes | Where members and API tokens reach it: /v1/functions/{id}/invoke/. |
 | `latest` | `DeploymentView` |  | The newest deployment (it may still be deploying, or have failed). |

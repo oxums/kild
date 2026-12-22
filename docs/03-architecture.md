@@ -138,7 +138,7 @@ In-process pub/sub wakes consumers on SQLite. On Postgres, `LISTEN/NOTIFY` does 
 ## Scheduling and multi-node readiness
 
 - The agent pulls assignments over a connection it opens, and keeps enough local state to keep workloads running and restart them if the server is unreachable.
-- Nodes (P4, D350): a second machine runs `kild agent` and joins with a one-time command. Its components appear with ids such as `agent@nd_…:gvisor`. It runs sandboxes, coding tasks and dev boxes until nodes share a network.
+- Nodes (P4, D350): a second machine runs `kild agent` and joins with a one-time command. Its components appear with ids such as `agent@nd_…:gvisor`. It runs sandboxes, coding tasks and dev boxes. With the second machine a WireGuard network connects them all (D353, docs/06); services move there with placement (D356).
 - Placement in P1 is trivial (one node). The data model already has nodes, per-node component instances and per-node address prefixes.
 - Clusters that schedule their own work (Kubernetes, an Incus cluster) are modelled as one opaque target, not as nodes Kild schedules onto.
 - A volume pins its resource to a node. A lease with a generation number stops two nodes ever mounting the same volume.

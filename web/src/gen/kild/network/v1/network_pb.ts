@@ -19,7 +19,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/network/v1/network.proto.
  */
 export const file_kild_network_v1_network: GenFile = /*@__PURE__*/
-  fileDesc("Ch1raWxkL25ldHdvcmsvdjEvbmV0d29yay5wcm90bxIPa2lsZC5uZXR3b3JrLnYxIugCCgxDYXBhYmlsaXRpZXMSDAoEaXB2NBgBIAEoCBIMCgRpcHY2GAIgASgIEjkKEGF0dGFjaG1lbnRfa2luZHMYAyADKA4yHy5raWxkLm5ldHdvcmsudjEuQXR0YWNobWVudEtpbmQSEgoKaG9zdF9wb3J0cxgEIAEoCBILCgNkbnMYBSABKAgSDAoEbWVzaBgGIAEoCBIYChB0cmFmZmljX2NvdW50ZXJzGAcgASgIEhkKEWNyb3NzX2Vudmlyb25tZW50GAggASgIEg4KBmxpbWl0cxgJIAEoCBIYChBlZ3Jlc3NfYWxsb3dsaXN0GAogASgIEhQKDGVncmVzc19wYXRocxgLIAEoCBIXCg9lZ3Jlc3NfY291bnRlcnMYDCABKAgSDQoFcHJvYmUYDSABKAgSDwoHY29ubmVjdBgOIAEoCBIQCghzZXJ2aWNlcxgPIAEoCBISCgpob3N0X3BhdGhzGBAgASgIIhgKFkdldENhcGFiaWxpdGllc1JlcXVlc3QiTgoXR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USMwoMY2FwYWJpbGl0aWVzGAEgASgLMh0ua2lsZC5uZXR3b3JrLnYxLkNhcGFiaWxpdGllcyJ5CgtOZXR3b3JrU3BlYxIKCgJpZBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJEhYKDmVudmlyb25tZW50X2lkGAMgASgJEgwKBGlwdjQYBCABKAgSDAoEaXB2NhgFIAEoCBIWCg5yZWFjaGFibGVfZnJvbRgGIAMoCSKUAQoHTmV0d29yaxIqCgRzcGVjGAEgASgLMhwua2lsZC5uZXR3b3JrLnYxLk5ldHdvcmtTcGVjEhEKCWlwdjRfY2lkchgCIAEoCRIRCglpcHY2X2NpZHIYAyABKAkSFAoMZ2F0ZXdheV9pcHY0GAQgASgJEhQKDGdhdGV3YXlfaXB2NhgFIAEoCRILCgNkbnMYBiABKAkiPQoPVmFsaWRhdGVSZXF1ZXN0EioKBHNwZWMYASABKAsyHC5raWxkLm5ldHdvcmsudjEuTmV0d29ya1NwZWMiRwoQVmFsaWRhdGVSZXNwb25zZRIzCgtkaWFnbm9zdGljcxgBIAEoCzIeLmtpbGQuY29tcG9uZW50LnYxLkRpYWdub3N0aWNzIkIKFEVuc3VyZU5ldHdvcmtSZXF1ZXN0EioKBHNwZWMYASABKAsyHC5raWxkLm5ldHdvcmsudjEuTmV0d29ya1NwZWMiQgoVRW5zdXJlTmV0d29ya1Jlc3BvbnNlEikKB25ldHdvcmsYASABKAsyGC5raWxkLm5ldHdvcmsudjEuTmV0d29yayIxChREZWxldGVOZXR3b3JrUmVxdWVzdBIKCgJpZBgBIAEoCRINCgVmb3JjZRgCIAEoCCIXChVEZWxldGVOZXR3b3JrUmVzcG9uc2UiFQoTTGlzdE5ldHdvcmtzUmVxdWVzdCJCChRMaXN0TmV0d29ya3NSZXNwb25zZRIqCghuZXR3b3JrcxgBIAMoCzIYLmtpbGQubmV0d29yay52MS5OZXR3b3JrIkcKCEhvc3RQb3J0EhEKCWhvc3RfcG9ydBgBIAEoDRIWCg5jb250YWluZXJfcG9ydBgCIAEoDRIQCghwcm90b2NvbBgDIAEoCSL/AQoNQXR0YWNoUmVxdWVzdBISCgpuZXR3b3JrX2lkGAEgASgJEhMKC3dvcmtsb2FkX2lkGAIgASgJEg8KB2FsaWFzZXMYAyADKAkSLQoKaG9zdF9wb3J0cxgEIAMoCzIZLmtpbGQubmV0d29yay52MS5Ib3N0UG9ydBItCgRraW5kGAUgASgOMh8ua2lsZC5uZXR3b3JrLnYxLkF0dGFjaG1lbnRLaW5kEicKBmxpbWl0cxgGIAEoCzIXLmtpbGQubmV0d29yay52MS5MaW1pdHMSLQoGZWdyZXNzGAcgASgLMh0ua2lsZC5uZXR3b3JrLnYxLkVncmVzc1BvbGljeSJ4CgxFZ3Jlc3NQb2xpY3kSEQoJYWxsb3dsaXN0GAEgASgIEhMKC2FsbG93X2NpZHJzGAIgAygJEhUKDWFsbG93X2RvbWFpbnMYAyADKAkSKQoEcGF0aBgEIAEoCzIbLmtpbGQubmV0d29yay52MS5FZ3Jlc3NQYXRoImYKCkVncmVzc1BhdGgSCgoCaWQYASABKAkSMQoJd2lyZWd1YXJkGAIgASgLMh4ua2lsZC5uZXR3b3JrLnYxLldpcmVHdWFyZFBhdGgSGQoRcmVkaXJlY3RfdGNwX3BvcnQYAyABKA0inwEKDVdpcmVHdWFyZFBhdGgSEwoLcHJpdmF0ZV9rZXkYASABKAkSDwoHYWRkcmVzcxgCIAEoCRIXCg9wZWVyX3B1YmxpY19rZXkYAyABKAkSEAoIZW5kcG9pbnQYBCABKAkSCwoDbXR1GAUgASgNEhkKEWtlZXBhbGl2ZV9zZWNvbmRzGAYgASgNEhUKDXByZXNoYXJlZF9rZXkYByABKAkiQgoGTGltaXRzEhMKC2luZ3Jlc3NfYnBzGAEgASgEEhIKCmVncmVzc19icHMYAiABKAQSDwoHYmxvY2tlZBgDIAEoCCLzAgoKQXR0YWNobWVudBIKCgJpZBgBIAEoCRISCgpuZXR3b3JrX2lkGAIgASgJEhMKC3dvcmtsb2FkX2lkGAMgASgJEi0KBGtpbmQYBCABKA4yHy5raWxkLm5ldHdvcmsudjEuQXR0YWNobWVudEtpbmQSDAoEaXB2NBgFIAEoCRIMCgRpcHY2GAYgASgJEhIKCm5ldG5zX3BhdGgYByABKAkSEgoKdGFwX2RldmljZRgIIAEoCRIPCgdhbGlhc2VzGAkgAygJEicKBmxpbWl0cxgKIAEoCzIXLmtpbGQubmV0d29yay52MS5MaW1pdHMSEAoIcnhfYnl0ZXMYCyABKAQSEAoIdHhfYnl0ZXMYDCABKAQSLQoGZWdyZXNzGA0gASgLMh0ua2lsZC5uZXR3b3JrLnYxLkVncmVzc1BvbGljeRIXCg9lZ3Jlc3NfdHhfYnl0ZXMYDiABKAQSFwoPZWdyZXNzX3J4X2J5dGVzGA8gASgEIkEKDkF0dGFjaFJlc3BvbnNlEi8KCmF0dGFjaG1lbnQYASABKAsyGy5raWxkLm5ldHdvcmsudjEuQXR0YWNobWVudCImCg1EZXRhY2hSZXF1ZXN0EhUKDWF0dGFjaG1lbnRfaWQYASABKAkiEAoORGV0YWNoUmVzcG9uc2UiLAoWTGlzdEF0dGFjaG1lbnRzUmVxdWVzdBISCgpuZXR3b3JrX2lkGAEgASgJIksKF0xpc3RBdHRhY2htZW50c1Jlc3BvbnNlEjAKC2F0dGFjaG1lbnRzGAEgAygLMhsua2lsZC5uZXR3b3JrLnYxLkF0dGFjaG1lbnQiHwoHV2lyZVJlZhIJCgFhGAEgASgJEgkKAWIYAiABKAkiZwoTV2F0Y2hUcmFmZmljUmVxdWVzdBISCgpuZXR3b3JrX2lkGAEgASgJEicKBXdpcmVzGAIgAygLMhgua2lsZC5uZXR3b3JrLnYxLldpcmVSZWYSEwoLaW50ZXJ2YWxfbXMYAyABKA0idgoKV2lyZVNhbXBsZRIJCgFhGAEgASgJEgkKAWIYAiABKAkSEgoKYV90b19iX2JwcxgDIAEoBBISCgpiX3RvX2FfYnBzGAQgASgEEhQKDGFfdG9fYl9ieXRlcxgFIAEoBBIUCgxiX3RvX2FfYnl0ZXMYBiABKAQiUwoUV2F0Y2hUcmFmZmljUmVzcG9uc2USDwoHdGltZV9tcxgBIAEoAxIqCgV3aXJlcxgCIAMoCzIbLmtpbGQubmV0d29yay52MS5XaXJlU2FtcGxlInIKDFByb2JlUmVxdWVzdBISCgpuZXR3b3JrX2lkGAEgASgJEgsKA3VybBgCIAEoCRItCgZlZ3Jlc3MYAyABKAsyHS5raWxkLm5ldHdvcmsudjEuRWdyZXNzUG9saWN5EhIKCnRpbWVvdXRfbXMYBCABKA0iPAoNUHJvYmVSZXNwb25zZRIOCgZzdGF0dXMYASABKA0SDAoEYm9keRgCIAEoCRINCgVlcnJvchgDIAEoCSIyCgtDb25uZWN0UGVlchISCgpwdWJsaWNfa2V5GAEgASgJEg8KB2FkZHJlc3MYAiABKAkijwEKEVNldENvbm5lY3RSZXF1ZXN0EhIKCm5ldHdvcmtfaWQYASABKAkSEwoLcHJpdmF0ZV9rZXkYAiABKAkSDwoHYWRkcmVzcxgDIAEoCRITCgtsaXN0ZW5fcG9ydBgEIAEoDRIrCgVwZWVycxgFIAMoCzIcLmtpbGQubmV0d29yay52MS5Db25uZWN0UGVlciJoChFDb25uZWN0UGVlclN0YXR1cxISCgpwdWJsaWNfa2V5GAEgASgJEhsKE2xhc3RfaGFuZHNoYWtlX3VuaXgYAiABKAMSEAoIcnhfYnl0ZXMYAyABKAQSEAoIdHhfYnl0ZXMYBCABKAQiVwoSU2V0Q29ubmVjdFJlc3BvbnNlEg4KBmRldmljZRgBIAEoCRIxCgVwZWVycxgCIAMoCzIiLmtpbGQubmV0d29yay52MS5Db25uZWN0UGVlclN0YXR1cyJBCgtOb2RlU2VydmljZRIPCgdhbGlhc2VzGAEgAygJEgwKBHBvcnQYAiABKA0SEwoLdGFyZ2V0X3BvcnQYAyABKA0iWAoSU2V0U2VydmljZXNSZXF1ZXN0EhIKCm5ldHdvcmtfaWQYASABKAkSLgoIc2VydmljZXMYAiADKAsyHC5raWxkLm5ldHdvcmsudjEuTm9kZVNlcnZpY2UiKwoTU2V0U2VydmljZXNSZXNwb25zZRIUCgxnYXRld2F5X2lwdjQYASABKAkiUQoTU2V0SG9zdFBhdGhzUmVxdWVzdBIOCgZob2xkZXIYASABKAkSKgoFcGF0aHMYAiADKAsyGy5raWxkLm5ldHdvcmsudjEuRWdyZXNzUGF0aCImCghIb3N0UGF0aBIKCgJpZBgBIAEoCRIOCgZkZXZpY2UYAiABKAkiQAoUU2V0SG9zdFBhdGhzUmVzcG9uc2USKAoFcGF0aHMYASADKAsyGS5raWxkLm5ldHdvcmsudjEuSG9zdFBhdGgqggEKDkF0dGFjaG1lbnRLaW5kEh8KG0FUVEFDSE1FTlRfS0lORF9VTlNQRUNJRklFRBAAEhkKFUFUVEFDSE1FTlRfS0lORF9ORVROUxABEhcKE0FUVEFDSE1FTlRfS0lORF9UQVAQAhIbChdBVFRBQ0hNRU5UX0tJTkRfRk9SRUlHThADMpUJCg5OZXR3b3JrU2VydmljZRJkCg9HZXRDYXBhYmlsaXRpZXMSJy5raWxkLm5ldHdvcmsudjEuR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdBooLmtpbGQubmV0d29yay52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZRJPCghWYWxpZGF0ZRIgLmtpbGQubmV0d29yay52MS5WYWxpZGF0ZVJlcXVlc3QaIS5raWxkLm5ldHdvcmsudjEuVmFsaWRhdGVSZXNwb25zZRJeCg1FbnN1cmVOZXR3b3JrEiUua2lsZC5uZXR3b3JrLnYxLkVuc3VyZU5ldHdvcmtSZXF1ZXN0GiYua2lsZC5uZXR3b3JrLnYxLkVuc3VyZU5ldHdvcmtSZXNwb25zZRJeCg1EZWxldGVOZXR3b3JrEiUua2lsZC5uZXR3b3JrLnYxLkRlbGV0ZU5ldHdvcmtSZXF1ZXN0GiYua2lsZC5uZXR3b3JrLnYxLkRlbGV0ZU5ldHdvcmtSZXNwb25zZRJbCgxMaXN0TmV0d29ya3MSJC5raWxkLm5ldHdvcmsudjEuTGlzdE5ldHdvcmtzUmVxdWVzdBolLmtpbGQubmV0d29yay52MS5MaXN0TmV0d29ya3NSZXNwb25zZRJJCgZBdHRhY2gSHi5raWxkLm5ldHdvcmsudjEuQXR0YWNoUmVxdWVzdBofLmtpbGQubmV0d29yay52MS5BdHRhY2hSZXNwb25zZRJJCgZEZXRhY2gSHi5raWxkLm5ldHdvcmsudjEuRGV0YWNoUmVxdWVzdBofLmtpbGQubmV0d29yay52MS5EZXRhY2hSZXNwb25zZRJkCg9MaXN0QXR0YWNobWVudHMSJy5raWxkLm5ldHdvcmsudjEuTGlzdEF0dGFjaG1lbnRzUmVxdWVzdBooLmtpbGQubmV0d29yay52MS5MaXN0QXR0YWNobWVudHNSZXNwb25zZRJdCgxXYXRjaFRyYWZmaWMSJC5raWxkLm5ldHdvcmsudjEuV2F0Y2hUcmFmZmljUmVxdWVzdBolLmtpbGQubmV0d29yay52MS5XYXRjaFRyYWZmaWNSZXNwb25zZTABEkYKBVByb2JlEh0ua2lsZC5uZXR3b3JrLnYxLlByb2JlUmVxdWVzdBoeLmtpbGQubmV0d29yay52MS5Qcm9iZVJlc3BvbnNlElUKClNldENvbm5lY3QSIi5raWxkLm5ldHdvcmsudjEuU2V0Q29ubmVjdFJlcXVlc3QaIy5raWxkLm5ldHdvcmsudjEuU2V0Q29ubmVjdFJlc3BvbnNlElgKC1NldFNlcnZpY2VzEiMua2lsZC5uZXR3b3JrLnYxLlNldFNlcnZpY2VzUmVxdWVzdBokLmtpbGQubmV0d29yay52MS5TZXRTZXJ2aWNlc1Jlc3BvbnNlElsKDFNldEhvc3RQYXRocxIkLmtpbGQubmV0d29yay52MS5TZXRIb3N0UGF0aHNSZXF1ZXN0GiUua2lsZC5uZXR3b3JrLnYxLlNldEhvc3RQYXRoc1Jlc3BvbnNlQjlaN2dpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvbmV0d29yay92MTtuZXR3b3JrdjFiBnByb3RvMw", [file_kild_component_v1_component]);
+  fileDesc("Ch1raWxkL25ldHdvcmsvdjEvbmV0d29yay5wcm90bxIPa2lsZC5uZXR3b3JrLnYxIv0CCgxDYXBhYmlsaXRpZXMSDAoEaXB2NBgBIAEoCBIMCgRpcHY2GAIgASgIEjkKEGF0dGFjaG1lbnRfa2luZHMYAyADKA4yHy5raWxkLm5ldHdvcmsudjEuQXR0YWNobWVudEtpbmQSEgoKaG9zdF9wb3J0cxgEIAEoCBILCgNkbnMYBSABKAgSDAoEbWVzaBgGIAEoCBIYChB0cmFmZmljX2NvdW50ZXJzGAcgASgIEhkKEWNyb3NzX2Vudmlyb25tZW50GAggASgIEg4KBmxpbWl0cxgJIAEoCBIYChBlZ3Jlc3NfYWxsb3dsaXN0GAogASgIEhQKDGVncmVzc19wYXRocxgLIAEoCBIXCg9lZ3Jlc3NfY291bnRlcnMYDCABKAgSDQoFcHJvYmUYDSABKAgSDwoHY29ubmVjdBgOIAEoCBIQCghzZXJ2aWNlcxgPIAEoCBISCgpob3N0X3BhdGhzGBAgASgIEhMKC2NvcmVfcmFuZ2VzGBEgASgIIhgKFkdldENhcGFiaWxpdGllc1JlcXVlc3QiTgoXR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USMwoMY2FwYWJpbGl0aWVzGAEgASgLMh0ua2lsZC5uZXR3b3JrLnYxLkNhcGFiaWxpdGllcyKfAQoLTmV0d29ya1NwZWMSCgoCaWQYASABKAkSEgoKcHJvamVjdF9pZBgCIAEoCRIWCg5lbnZpcm9ubWVudF9pZBgDIAEoCRIMCgRpcHY0GAQgASgIEgwKBGlwdjYYBSABKAgSFgoOcmVhY2hhYmxlX2Zyb20YBiADKAkSEQoJaXB2NF9jaWRyGAcgASgJEhEKCWlwdjZfY2lkchgIIAEoCSKUAQoHTmV0d29yaxIqCgRzcGVjGAEgASgLMhwua2lsZC5uZXR3b3JrLnYxLk5ldHdvcmtTcGVjEhEKCWlwdjRfY2lkchgCIAEoCRIRCglpcHY2X2NpZHIYAyABKAkSFAoMZ2F0ZXdheV9pcHY0GAQgASgJEhQKDGdhdGV3YXlfaXB2NhgFIAEoCRILCgNkbnMYBiABKAkiPQoPVmFsaWRhdGVSZXF1ZXN0EioKBHNwZWMYASABKAsyHC5raWxkLm5ldHdvcmsudjEuTmV0d29ya1NwZWMiRwoQVmFsaWRhdGVSZXNwb25zZRIzCgtkaWFnbm9zdGljcxgBIAEoCzIeLmtpbGQuY29tcG9uZW50LnYxLkRpYWdub3N0aWNzIkIKFEVuc3VyZU5ldHdvcmtSZXF1ZXN0EioKBHNwZWMYASABKAsyHC5raWxkLm5ldHdvcmsudjEuTmV0d29ya1NwZWMiQgoVRW5zdXJlTmV0d29ya1Jlc3BvbnNlEikKB25ldHdvcmsYASABKAsyGC5raWxkLm5ldHdvcmsudjEuTmV0d29yayIxChREZWxldGVOZXR3b3JrUmVxdWVzdBIKCgJpZBgBIAEoCRINCgVmb3JjZRgCIAEoCCIXChVEZWxldGVOZXR3b3JrUmVzcG9uc2UiFQoTTGlzdE5ldHdvcmtzUmVxdWVzdCJCChRMaXN0TmV0d29ya3NSZXNwb25zZRIqCghuZXR3b3JrcxgBIAMoCzIYLmtpbGQubmV0d29yay52MS5OZXR3b3JrIkcKCEhvc3RQb3J0EhEKCWhvc3RfcG9ydBgBIAEoDRIWCg5jb250YWluZXJfcG9ydBgCIAEoDRIQCghwcm90b2NvbBgDIAEoCSL/AQoNQXR0YWNoUmVxdWVzdBISCgpuZXR3b3JrX2lkGAEgASgJEhMKC3dvcmtsb2FkX2lkGAIgASgJEg8KB2FsaWFzZXMYAyADKAkSLQoKaG9zdF9wb3J0cxgEIAMoCzIZLmtpbGQubmV0d29yay52MS5Ib3N0UG9ydBItCgRraW5kGAUgASgOMh8ua2lsZC5uZXR3b3JrLnYxLkF0dGFjaG1lbnRLaW5kEicKBmxpbWl0cxgGIAEoCzIXLmtpbGQubmV0d29yay52MS5MaW1pdHMSLQoGZWdyZXNzGAcgASgLMh0ua2lsZC5uZXR3b3JrLnYxLkVncmVzc1BvbGljeSJ4CgxFZ3Jlc3NQb2xpY3kSEQoJYWxsb3dsaXN0GAEgASgIEhMKC2FsbG93X2NpZHJzGAIgAygJEhUKDWFsbG93X2RvbWFpbnMYAyADKAkSKQoEcGF0aBgEIAEoCzIbLmtpbGQubmV0d29yay52MS5FZ3Jlc3NQYXRoImYKCkVncmVzc1BhdGgSCgoCaWQYASABKAkSMQoJd2lyZWd1YXJkGAIgASgLMh4ua2lsZC5uZXR3b3JrLnYxLldpcmVHdWFyZFBhdGgSGQoRcmVkaXJlY3RfdGNwX3BvcnQYAyABKA0inwEKDVdpcmVHdWFyZFBhdGgSEwoLcHJpdmF0ZV9rZXkYASABKAkSDwoHYWRkcmVzcxgCIAEoCRIXCg9wZWVyX3B1YmxpY19rZXkYAyABKAkSEAoIZW5kcG9pbnQYBCABKAkSCwoDbXR1GAUgASgNEhkKEWtlZXBhbGl2ZV9zZWNvbmRzGAYgASgNEhUKDXByZXNoYXJlZF9rZXkYByABKAkiQgoGTGltaXRzEhMKC2luZ3Jlc3NfYnBzGAEgASgEEhIKCmVncmVzc19icHMYAiABKAQSDwoHYmxvY2tlZBgDIAEoCCLzAgoKQXR0YWNobWVudBIKCgJpZBgBIAEoCRISCgpuZXR3b3JrX2lkGAIgASgJEhMKC3dvcmtsb2FkX2lkGAMgASgJEi0KBGtpbmQYBCABKA4yHy5raWxkLm5ldHdvcmsudjEuQXR0YWNobWVudEtpbmQSDAoEaXB2NBgFIAEoCRIMCgRpcHY2GAYgASgJEhIKCm5ldG5zX3BhdGgYByABKAkSEgoKdGFwX2RldmljZRgIIAEoCRIPCgdhbGlhc2VzGAkgAygJEicKBmxpbWl0cxgKIAEoCzIXLmtpbGQubmV0d29yay52MS5MaW1pdHMSEAoIcnhfYnl0ZXMYCyABKAQSEAoIdHhfYnl0ZXMYDCABKAQSLQoGZWdyZXNzGA0gASgLMh0ua2lsZC5uZXR3b3JrLnYxLkVncmVzc1BvbGljeRIXCg9lZ3Jlc3NfdHhfYnl0ZXMYDiABKAQSFwoPZWdyZXNzX3J4X2J5dGVzGA8gASgEIkEKDkF0dGFjaFJlc3BvbnNlEi8KCmF0dGFjaG1lbnQYASABKAsyGy5raWxkLm5ldHdvcmsudjEuQXR0YWNobWVudCImCg1EZXRhY2hSZXF1ZXN0EhUKDWF0dGFjaG1lbnRfaWQYASABKAkiEAoORGV0YWNoUmVzcG9uc2UiLAoWTGlzdEF0dGFjaG1lbnRzUmVxdWVzdBISCgpuZXR3b3JrX2lkGAEgASgJIksKF0xpc3RBdHRhY2htZW50c1Jlc3BvbnNlEjAKC2F0dGFjaG1lbnRzGAEgAygLMhsua2lsZC5uZXR3b3JrLnYxLkF0dGFjaG1lbnQiHwoHV2lyZVJlZhIJCgFhGAEgASgJEgkKAWIYAiABKAkiZwoTV2F0Y2hUcmFmZmljUmVxdWVzdBISCgpuZXR3b3JrX2lkGAEgASgJEicKBXdpcmVzGAIgAygLMhgua2lsZC5uZXR3b3JrLnYxLldpcmVSZWYSEwoLaW50ZXJ2YWxfbXMYAyABKA0idgoKV2lyZVNhbXBsZRIJCgFhGAEgASgJEgkKAWIYAiABKAkSEgoKYV90b19iX2JwcxgDIAEoBBISCgpiX3RvX2FfYnBzGAQgASgEEhQKDGFfdG9fYl9ieXRlcxgFIAEoBBIUCgxiX3RvX2FfYnl0ZXMYBiABKAQiUwoUV2F0Y2hUcmFmZmljUmVzcG9uc2USDwoHdGltZV9tcxgBIAEoAxIqCgV3aXJlcxgCIAMoCzIbLmtpbGQubmV0d29yay52MS5XaXJlU2FtcGxlInIKDFByb2JlUmVxdWVzdBISCgpuZXR3b3JrX2lkGAEgASgJEgsKA3VybBgCIAEoCRItCgZlZ3Jlc3MYAyABKAsyHS5raWxkLm5ldHdvcmsudjEuRWdyZXNzUG9saWN5EhIKCnRpbWVvdXRfbXMYBCABKA0iPAoNUHJvYmVSZXNwb25zZRIOCgZzdGF0dXMYASABKA0SDAoEYm9keRgCIAEoCRINCgVlcnJvchgDIAEoCSIyCgtDb25uZWN0UGVlchISCgpwdWJsaWNfa2V5GAEgASgJEg8KB2FkZHJlc3MYAiABKAkijwEKEVNldENvbm5lY3RSZXF1ZXN0EhIKCm5ldHdvcmtfaWQYASABKAkSEwoLcHJpdmF0ZV9rZXkYAiABKAkSDwoHYWRkcmVzcxgDIAEoCRITCgtsaXN0ZW5fcG9ydBgEIAEoDRIrCgVwZWVycxgFIAMoCzIcLmtpbGQubmV0d29yay52MS5Db25uZWN0UGVlciJoChFDb25uZWN0UGVlclN0YXR1cxISCgpwdWJsaWNfa2V5GAEgASgJEhsKE2xhc3RfaGFuZHNoYWtlX3VuaXgYAiABKAMSEAoIcnhfYnl0ZXMYAyABKAQSEAoIdHhfYnl0ZXMYBCABKAQiVwoSU2V0Q29ubmVjdFJlc3BvbnNlEg4KBmRldmljZRgBIAEoCRIxCgVwZWVycxgCIAMoCzIiLmtpbGQubmV0d29yay52MS5Db25uZWN0UGVlclN0YXR1cyJBCgtOb2RlU2VydmljZRIPCgdhbGlhc2VzGAEgAygJEgwKBHBvcnQYAiABKA0SEwoLdGFyZ2V0X3BvcnQYAyABKA0iWAoSU2V0U2VydmljZXNSZXF1ZXN0EhIKCm5ldHdvcmtfaWQYASABKAkSLgoIc2VydmljZXMYAiADKAsyHC5raWxkLm5ldHdvcmsudjEuTm9kZVNlcnZpY2UiKwoTU2V0U2VydmljZXNSZXNwb25zZRIUCgxnYXRld2F5X2lwdjQYASABKAkiUQoTU2V0SG9zdFBhdGhzUmVxdWVzdBIOCgZob2xkZXIYASABKAkSKgoFcGF0aHMYAiADKAsyGy5raWxkLm5ldHdvcmsudjEuRWdyZXNzUGF0aCImCghIb3N0UGF0aBIKCgJpZBgBIAEoCRIOCgZkZXZpY2UYAiABKAkiQAoUU2V0SG9zdFBhdGhzUmVzcG9uc2USKAoFcGF0aHMYASADKAsyGS5raWxkLm5ldHdvcmsudjEuSG9zdFBhdGgiZAoITWVzaFBlZXISDwoHbm9kZV9pZBgBIAEoCRISCgpwdWJsaWNfa2V5GAIgASgJEg8KB2FkZHJlc3MYAyABKAkSEQoJZW5kcG9pbnRzGAQgAygJEg8KB2FsbG93ZWQYBSADKAkiSQoLTWVzaE5ldHdvcmsSEgoKbmV0d29ya19pZBgBIAEoCRIOCgZyZW1vdGUYAiADKAkSFgoOcmVhY2hhYmxlX2Zyb20YAyADKAki6wIKDlNldE1lc2hSZXF1ZXN0EhIKCmdlbmVyYXRpb24YASABKAQSDwoHZW5hYmxlZBgCIAEoCBIPCgdhZGRyZXNzGAMgASgJEhMKC2xpc3Rlbl9wb3J0GAQgASgNEgsKA210dRgFIAEoDRIZChFrZWVwYWxpdmVfc2Vjb25kcxgGIAEoDRIaChJkZWFkX2FmdGVyX3NlY29uZHMYByABKA0SHAoUZW5kcG9pbnRfdHJ5X3NlY29uZHMYCCABKA0SFQoNY2hlY2tfc2Vjb25kcxgJIAEoDRIoCgVwZWVycxgKIAMoCzIZLmtpbGQubmV0d29yay52MS5NZXNoUGVlchIuCghuZXR3b3JrcxgLIAMoCzIcLmtpbGQubmV0d29yay52MS5NZXNoTmV0d29yaxIWCg5yb3V0ZXJfYWRkcmVzcxgMIAEoCRIUCgxzZXJ2aWNlX3BvcnQYDSABKA0SDQoFcHJvYmUYDiADKAkiqwEKDk1lc2hQZWVyU3RhdHVzEg8KB25vZGVfaWQYASABKAkSEAoIZW5kcG9pbnQYAiABKAkSGQoRbGFzdF9oYW5kc2hha2VfbXMYAyABKAMSEQoJc2lsZW50X21zGAQgASgDEhAKCHJ4X2J5dGVzGAUgASgEEhAKCHR4X2J5dGVzGAYgASgEEhIKCnJ0dF9taWNyb3MYByABKA0SEAoIYXJyaXZpbmcYCCABKAgiwAIKCk1lc2hTdGF0dXMSEgoKZ2VuZXJhdGlvbhgBIAEoBBISCgpwdWJsaWNfa2V5GAIgASgJEhMKC2xpc3Rlbl9wb3J0GAMgASgNEi0KB3Byb2JsZW0YBCABKA4yHC5raWxkLm5ldHdvcmsudjEuTWVzaFByb2JsZW0SDwoHbWVzc2FnZRgFIAEoCRILCgNtdHUYBiABKA0SFwoPaXB2Nl9mb3J3YXJkaW5nGAcgASgIEi4KBXBlZXJzGAggAygLMh8ua2lsZC5uZXR3b3JrLnYxLk1lc2hQZWVyU3RhdHVzEhUKDWhvc3RfbmV0d29ya3MYCSADKAkSLwoIZmlyZXdhbGwYCiABKA4yHS5raWxkLm5ldHdvcmsudjEuSG9zdEZpcmV3YWxsEhcKD3JlZnVzZWRfcGFja2V0cxgLIAEoBCI+Cg9TZXRNZXNoUmVzcG9uc2USKwoGc3RhdHVzGAEgASgLMhsua2lsZC5uZXR3b3JrLnYxLk1lc2hTdGF0dXMiYgoOUmVtb3RlV29ya2xvYWQSEgoKbmV0d29ya19pZBgBIAEoCRIPCgdub2RlX2lkGAIgASgJEg8KB2FsaWFzZXMYAyADKAkSDAoEaXB2NBgEIAEoCRIMCgRpcHY2GAUgASgJInQKFVNldFJlbW90ZU5hbWVzUmVxdWVzdBISCgpnZW5lcmF0aW9uGAEgASgEEhMKC3R0bF9zZWNvbmRzGAIgASgNEjIKCXdvcmtsb2FkcxgDIAMoCzIfLmtpbGQubmV0d29yay52MS5SZW1vdGVXb3JrbG9hZCIsChZTZXRSZW1vdGVOYW1lc1Jlc3BvbnNlEhIKCmdlbmVyYXRpb24YASABKAQqggEKDkF0dGFjaG1lbnRLaW5kEh8KG0FUVEFDSE1FTlRfS0lORF9VTlNQRUNJRklFRBAAEhkKFUFUVEFDSE1FTlRfS0lORF9ORVROUxABEhcKE0FUVEFDSE1FTlRfS0lORF9UQVAQAhIbChdBVFRBQ0hNRU5UX0tJTkRfRk9SRUlHThADKpUBCgtNZXNoUHJvYmxlbRIcChhNRVNIX1BST0JMRU1fVU5TUEVDSUZJRUQQABIZChVNRVNIX1BST0JMRU1fTk9fVE9PTFMQARIaChZNRVNIX1BST0JMRU1fTk9fTU9EVUxFEAISGAoUTUVTSF9QUk9CTEVNX05PX1BPUlQQAxIXChNNRVNIX1BST0JMRU1fRkFJTEVEEAQqYQoMSG9zdEZpcmV3YWxsEh0KGUhPU1RfRklSRVdBTExfVU5TUEVDSUZJRUQQABIVChFIT1NUX0ZJUkVXQUxMX1VGVxABEhsKF0hPU1RfRklSRVdBTExfRklSRVdBTExEEAIyxgoKDk5ldHdvcmtTZXJ2aWNlEmQKD0dldENhcGFiaWxpdGllcxInLmtpbGQubmV0d29yay52MS5HZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Gigua2lsZC5uZXR3b3JrLnYxLkdldENhcGFiaWxpdGllc1Jlc3BvbnNlEk8KCFZhbGlkYXRlEiAua2lsZC5uZXR3b3JrLnYxLlZhbGlkYXRlUmVxdWVzdBohLmtpbGQubmV0d29yay52MS5WYWxpZGF0ZVJlc3BvbnNlEl4KDUVuc3VyZU5ldHdvcmsSJS5raWxkLm5ldHdvcmsudjEuRW5zdXJlTmV0d29ya1JlcXVlc3QaJi5raWxkLm5ldHdvcmsudjEuRW5zdXJlTmV0d29ya1Jlc3BvbnNlEl4KDURlbGV0ZU5ldHdvcmsSJS5raWxkLm5ldHdvcmsudjEuRGVsZXRlTmV0d29ya1JlcXVlc3QaJi5raWxkLm5ldHdvcmsudjEuRGVsZXRlTmV0d29ya1Jlc3BvbnNlElsKDExpc3ROZXR3b3JrcxIkLmtpbGQubmV0d29yay52MS5MaXN0TmV0d29ya3NSZXF1ZXN0GiUua2lsZC5uZXR3b3JrLnYxLkxpc3ROZXR3b3Jrc1Jlc3BvbnNlEkkKBkF0dGFjaBIeLmtpbGQubmV0d29yay52MS5BdHRhY2hSZXF1ZXN0Gh8ua2lsZC5uZXR3b3JrLnYxLkF0dGFjaFJlc3BvbnNlEkkKBkRldGFjaBIeLmtpbGQubmV0d29yay52MS5EZXRhY2hSZXF1ZXN0Gh8ua2lsZC5uZXR3b3JrLnYxLkRldGFjaFJlc3BvbnNlEmQKD0xpc3RBdHRhY2htZW50cxInLmtpbGQubmV0d29yay52MS5MaXN0QXR0YWNobWVudHNSZXF1ZXN0Gigua2lsZC5uZXR3b3JrLnYxLkxpc3RBdHRhY2htZW50c1Jlc3BvbnNlEl0KDFdhdGNoVHJhZmZpYxIkLmtpbGQubmV0d29yay52MS5XYXRjaFRyYWZmaWNSZXF1ZXN0GiUua2lsZC5uZXR3b3JrLnYxLldhdGNoVHJhZmZpY1Jlc3BvbnNlMAESRgoFUHJvYmUSHS5raWxkLm5ldHdvcmsudjEuUHJvYmVSZXF1ZXN0Gh4ua2lsZC5uZXR3b3JrLnYxLlByb2JlUmVzcG9uc2USVQoKU2V0Q29ubmVjdBIiLmtpbGQubmV0d29yay52MS5TZXRDb25uZWN0UmVxdWVzdBojLmtpbGQubmV0d29yay52MS5TZXRDb25uZWN0UmVzcG9uc2USWAoLU2V0U2VydmljZXMSIy5raWxkLm5ldHdvcmsudjEuU2V0U2VydmljZXNSZXF1ZXN0GiQua2lsZC5uZXR3b3JrLnYxLlNldFNlcnZpY2VzUmVzcG9uc2USWwoMU2V0SG9zdFBhdGhzEiQua2lsZC5uZXR3b3JrLnYxLlNldEhvc3RQYXRoc1JlcXVlc3QaJS5raWxkLm5ldHdvcmsudjEuU2V0SG9zdFBhdGhzUmVzcG9uc2USTAoHU2V0TWVzaBIfLmtpbGQubmV0d29yay52MS5TZXRNZXNoUmVxdWVzdBogLmtpbGQubmV0d29yay52MS5TZXRNZXNoUmVzcG9uc2USYQoOU2V0UmVtb3RlTmFtZXMSJi5raWxkLm5ldHdvcmsudjEuU2V0UmVtb3RlTmFtZXNSZXF1ZXN0Gicua2lsZC5uZXR3b3JrLnYxLlNldFJlbW90ZU5hbWVzUmVzcG9uc2VCOVo3Z2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC9uZXR3b3JrL3YxO25ldHdvcmt2MWIGcHJvdG8z", [file_kild_component_v1_component]);
 
 /**
  * @generated from message kild.network.v1.Capabilities
@@ -51,7 +51,7 @@ export type Capabilities = Message<"kild.network.v1.Capabilities"> & {
   dns: boolean;
 
   /**
-   * multi-node
+   * implements SetMesh and SetRemoteNames (one network across nodes, D353)
    *
    * @generated from field: bool mesh = 6;
    */
@@ -126,6 +126,13 @@ export type Capabilities = Message<"kild.network.v1.Capabilities"> & {
    * @generated from field: bool host_paths = 16;
    */
   hostPaths: boolean;
+
+  /**
+   * honours NetworkSpec.ipv4_cidr and ipv6_cidr (D353)
+   *
+   * @generated from field: bool core_ranges = 17;
+   */
+  coreRanges: boolean;
 };
 
 /**
@@ -202,6 +209,23 @@ export type NetworkSpec = Message<"kild.network.v1.NetworkSpec"> & {
    * @generated from field: repeated string reachable_from = 6;
    */
   reachableFrom: string[];
+
+  /**
+   * The ranges the core assigned to this network on this node (D353), a /24 and
+   * a /64. Empty: the component picks its own. For a network that exists with
+   * another range the new one takes over for workloads attached from now on;
+   * those attached before keep their address and reach the others until they are
+   * detached, and the old range goes with the last of them. ipv6_cidr on a node
+   * without IPv6 is left out, and Network.ipv6_cidr is then empty.
+   *
+   * @generated from field: string ipv4_cidr = 7;
+   */
+  ipv4Cidr: string;
+
+  /**
+   * @generated from field: string ipv6_cidr = 8;
+   */
+  ipv6Cidr: string;
 };
 
 /**
@@ -1316,6 +1340,443 @@ export const SetHostPathsResponseSchema: GenMessage<SetHostPathsResponse> = /*@_
   messageDesc(file_kild_network_v1_network, 40);
 
 /**
+ * MeshPeer is another node of the private network.
+ *
+ * @generated from message kild.network.v1.MeshPeer
+ */
+export type MeshPeer = Message<"kild.network.v1.MeshPeer"> & {
+  /**
+   * @generated from field: string node_id = 1;
+   */
+  nodeId: string;
+
+  /**
+   * base64
+   *
+   * @generated from field: string public_key = 2;
+   */
+  publicKey: string;
+
+  /**
+   * its own address in the mesh, "10.89.255.3"
+   *
+   * @generated from field: string address = 3;
+   */
+  address: string;
+
+  /**
+   * Where it may be reached, "203.0.113.7:51871", tried in this order while it
+   * is silent. Once it answers, the kernel follows it wherever it moves.
+   *
+   * @generated from field: repeated string endpoints = 4;
+   */
+  endpoints: string[];
+
+  /**
+   * Exactly the ranges that go to it and are accepted from it. The core moves
+   * ranges to the relay's entry when two nodes cannot talk; an empty list keeps
+   * the peer, so its direct path goes on being tried.
+   *
+   * @generated from field: repeated string allowed = 5;
+   */
+  allowed: string[];
+};
+
+/**
+ * Describes the message kild.network.v1.MeshPeer.
+ * Use `create(MeshPeerSchema)` to create a new message.
+ */
+export const MeshPeerSchema: GenMessage<MeshPeer> = /*@__PURE__*/
+  messageDesc(file_kild_network_v1_network, 41);
+
+/**
+ * MeshNetwork is one network's ranges on other nodes.
+ *
+ * @generated from message kild.network.v1.MeshNetwork
+ */
+export type MeshNetwork = Message<"kild.network.v1.MeshNetwork"> & {
+  /**
+   * @generated from field: string network_id = 1;
+   */
+  networkId: string;
+
+  /**
+   * @generated from field: repeated string remote = 2;
+   */
+  remote: string[];
+
+  /**
+   * Networks whose workloads may open connections into this one, as in
+   * NetworkSpec. Each is listed in networks too.
+   *
+   * @generated from field: repeated string reachable_from = 3;
+   */
+  reachableFrom: string[];
+};
+
+/**
+ * Describes the message kild.network.v1.MeshNetwork.
+ * Use `create(MeshNetworkSchema)` to create a new message.
+ */
+export const MeshNetworkSchema: GenMessage<MeshNetwork> = /*@__PURE__*/
+  messageDesc(file_kild_network_v1_network, 42);
+
+/**
+ * @generated from message kild.network.v1.SetMeshRequest
+ */
+export type SetMeshRequest = Message<"kild.network.v1.SetMeshRequest"> & {
+  /**
+   * @generated from field: uint64 generation = 1;
+   */
+  generation: bigint;
+
+  /**
+   * false: the interface, its routes, rules and names go; the key stays.
+   *
+   * @generated from field: bool enabled = 2;
+   */
+  enabled: boolean;
+
+  /**
+   * this node's own address with the nodes' range, "10.89.255.2/24"
+   *
+   * @generated from field: string address = 3;
+   */
+  address: string;
+
+  /**
+   * UDP; the next free one when it is taken, see MeshStatus
+   *
+   * @generated from field: uint32 listen_port = 4;
+   */
+  listenPort: number;
+
+  /**
+   * the most; lowered when a link below is narrower
+   *
+   * @generated from field: uint32 mtu = 5;
+   */
+  mtu: number;
+
+  /**
+   * @generated from field: uint32 keepalive_seconds = 6;
+   */
+  keepaliveSeconds: number;
+
+  /**
+   * silence after which a peer counts as gone
+   *
+   * @generated from field: uint32 dead_after_seconds = 7;
+   */
+  deadAfterSeconds: number;
+
+  /**
+   * how long one endpoint of a silent peer is tried
+   *
+   * @generated from field: uint32 endpoint_try_seconds = 8;
+   */
+  endpointTrySeconds: number;
+
+  /**
+   * how often peers are looked at and measured
+   *
+   * @generated from field: uint32 check_seconds = 9;
+   */
+  checkSeconds: number;
+
+  /**
+   * @generated from field: repeated kild.network.v1.MeshPeer peers = 10;
+   */
+  peers: MeshPeer[];
+
+  /**
+   * @generated from field: repeated kild.network.v1.MeshNetwork networks = 11;
+   */
+  networks: MeshNetwork[];
+
+  /**
+   * The node whose host may open connections to every workload here: the one
+   * with the router. Empty on that node itself.
+   *
+   * @generated from field: string router_address = 12;
+   */
+  routerAddress: string;
+
+  /**
+   * the one TCP port on address that other nodes may open (the registry); 0: none
+   *
+   * @generated from field: uint32 service_port = 13;
+   */
+  servicePort: number;
+
+  /**
+   * measure these nodes now, before answering
+   *
+   * @generated from field: repeated string probe = 14;
+   */
+  probe: string[];
+};
+
+/**
+ * Describes the message kild.network.v1.SetMeshRequest.
+ * Use `create(SetMeshRequestSchema)` to create a new message.
+ */
+export const SetMeshRequestSchema: GenMessage<SetMeshRequest> = /*@__PURE__*/
+  messageDesc(file_kild_network_v1_network, 43);
+
+/**
+ * @generated from message kild.network.v1.MeshPeerStatus
+ */
+export type MeshPeerStatus = Message<"kild.network.v1.MeshPeerStatus"> & {
+  /**
+   * @generated from field: string node_id = 1;
+   */
+  nodeId: string;
+
+  /**
+   * where the kernel sends to and last heard it from
+   *
+   * @generated from field: string endpoint = 2;
+   */
+  endpoint: string;
+
+  /**
+   * unix; 0: never
+   *
+   * @generated from field: int64 last_handshake_ms = 3;
+   */
+  lastHandshakeMs: bigint;
+
+  /**
+   * Silence so far on its own path, in milliseconds; negative: never heard. By
+   * this node's own steady clock, so a wrong wall clock does not matter.
+   *
+   * @generated from field: int64 silent_ms = 4;
+   */
+  silentMs: bigint;
+
+  /**
+   * @generated from field: uint64 rx_bytes = 5;
+   */
+  rxBytes: bigint;
+
+  /**
+   * @generated from field: uint64 tx_bytes = 6;
+   */
+  txBytes: bigint;
+
+  /**
+   * There and back through the tunnel, over the relay when its ranges go there;
+   * 0: no answer yet.
+   *
+   * @generated from field: uint32 rtt_micros = 7;
+   */
+  rttMicros: number;
+
+  /**
+   * Packets for the listen port arrived from one of its endpoints, whatever
+   * became of them: with a silent peer that means this node's own firewall.
+   *
+   * @generated from field: bool arriving = 8;
+   */
+  arriving: boolean;
+};
+
+/**
+ * Describes the message kild.network.v1.MeshPeerStatus.
+ * Use `create(MeshPeerStatusSchema)` to create a new message.
+ */
+export const MeshPeerStatusSchema: GenMessage<MeshPeerStatus> = /*@__PURE__*/
+  messageDesc(file_kild_network_v1_network, 44);
+
+/**
+ * @generated from message kild.network.v1.MeshStatus
+ */
+export type MeshStatus = Message<"kild.network.v1.MeshStatus"> & {
+  /**
+   * held
+   *
+   * @generated from field: uint64 generation = 1;
+   */
+  generation: bigint;
+
+  /**
+   * @generated from field: string public_key = 2;
+   */
+  publicKey: string;
+
+  /**
+   * in use
+   *
+   * @generated from field: uint32 listen_port = 3;
+   */
+  listenPort: number;
+
+  /**
+   * @generated from field: kild.network.v1.MeshProblem problem = 4;
+   */
+  problem: MeshProblem;
+
+  /**
+   * @generated from field: string message = 5;
+   */
+  message: string;
+
+  /**
+   * in use
+   *
+   * @generated from field: uint32 mtu = 6;
+   */
+  mtu: number;
+
+  /**
+   * IPv6 can cross this node, so IPv6 ranges may be routed
+   *
+   * @generated from field: bool ipv6_forwarding = 7;
+   */
+  ipv6Forwarding: boolean;
+
+  /**
+   * @generated from field: repeated kild.network.v1.MeshPeerStatus peers = 8;
+   */
+  peers: MeshPeerStatus[];
+
+  /**
+   * networks of the host that are not this component's
+   *
+   * @generated from field: repeated string host_networks = 9;
+   */
+  hostNetworks: string[];
+
+  /**
+   * @generated from field: kild.network.v1.HostFirewall firewall = 10;
+   */
+  firewall: HostFirewall;
+
+  /**
+   * from other nodes, for an environment they were not for
+   *
+   * @generated from field: uint64 refused_packets = 11;
+   */
+  refusedPackets: bigint;
+};
+
+/**
+ * Describes the message kild.network.v1.MeshStatus.
+ * Use `create(MeshStatusSchema)` to create a new message.
+ */
+export const MeshStatusSchema: GenMessage<MeshStatus> = /*@__PURE__*/
+  messageDesc(file_kild_network_v1_network, 45);
+
+/**
+ * @generated from message kild.network.v1.SetMeshResponse
+ */
+export type SetMeshResponse = Message<"kild.network.v1.SetMeshResponse"> & {
+  /**
+   * @generated from field: kild.network.v1.MeshStatus status = 1;
+   */
+  status?: MeshStatus | undefined;
+};
+
+/**
+ * Describes the message kild.network.v1.SetMeshResponse.
+ * Use `create(SetMeshResponseSchema)` to create a new message.
+ */
+export const SetMeshResponseSchema: GenMessage<SetMeshResponse> = /*@__PURE__*/
+  messageDesc(file_kild_network_v1_network, 46);
+
+/**
+ * RemoteWorkload is a healthy workload on another node.
+ *
+ * @generated from message kild.network.v1.RemoteWorkload
+ */
+export type RemoteWorkload = Message<"kild.network.v1.RemoteWorkload"> & {
+  /**
+   * @generated from field: string network_id = 1;
+   */
+  networkId: string;
+
+  /**
+   * @generated from field: string node_id = 2;
+   */
+  nodeId: string;
+
+  /**
+   * "api", "1.api"
+   *
+   * @generated from field: repeated string aliases = 3;
+   */
+  aliases: string[];
+
+  /**
+   * @generated from field: string ipv4 = 4;
+   */
+  ipv4: string;
+
+  /**
+   * @generated from field: string ipv6 = 5;
+   */
+  ipv6: string;
+};
+
+/**
+ * Describes the message kild.network.v1.RemoteWorkload.
+ * Use `create(RemoteWorkloadSchema)` to create a new message.
+ */
+export const RemoteWorkloadSchema: GenMessage<RemoteWorkload> = /*@__PURE__*/
+  messageDesc(file_kild_network_v1_network, 47);
+
+/**
+ * @generated from message kild.network.v1.SetRemoteNamesRequest
+ */
+export type SetRemoteNamesRequest = Message<"kild.network.v1.SetRemoteNamesRequest"> & {
+  /**
+   * @generated from field: uint64 generation = 1;
+   */
+  generation: bigint;
+
+  /**
+   * the most a client may cache an answer that holds one of these
+   *
+   * @generated from field: uint32 ttl_seconds = 2;
+   */
+  ttlSeconds: number;
+
+  /**
+   * the whole set
+   *
+   * @generated from field: repeated kild.network.v1.RemoteWorkload workloads = 3;
+   */
+  workloads: RemoteWorkload[];
+};
+
+/**
+ * Describes the message kild.network.v1.SetRemoteNamesRequest.
+ * Use `create(SetRemoteNamesRequestSchema)` to create a new message.
+ */
+export const SetRemoteNamesRequestSchema: GenMessage<SetRemoteNamesRequest> = /*@__PURE__*/
+  messageDesc(file_kild_network_v1_network, 48);
+
+/**
+ * @generated from message kild.network.v1.SetRemoteNamesResponse
+ */
+export type SetRemoteNamesResponse = Message<"kild.network.v1.SetRemoteNamesResponse"> & {
+  /**
+   * held
+   *
+   * @generated from field: uint64 generation = 1;
+   */
+  generation: bigint;
+};
+
+/**
+ * Describes the message kild.network.v1.SetRemoteNamesResponse.
+ * Use `create(SetRemoteNamesResponseSchema)` to create a new message.
+ */
+export const SetRemoteNamesResponseSchema: GenMessage<SetRemoteNamesResponse> = /*@__PURE__*/
+  messageDesc(file_kild_network_v1_network, 49);
+
+/**
  * @generated from enum kild.network.v1.AttachmentKind
  */
 export enum AttachmentKind {
@@ -1345,6 +1806,82 @@ export enum AttachmentKind {
  */
 export const AttachmentKindSchema: GenEnum<AttachmentKind> = /*@__PURE__*/
   enumDesc(file_kild_network_v1_network, 0);
+
+/**
+ * @generated from enum kild.network.v1.MeshProblem
+ */
+export enum MeshProblem {
+  /**
+   * none
+   *
+   * @generated from enum value: MESH_PROBLEM_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * the wg command is missing
+   *
+   * @generated from enum value: MESH_PROBLEM_NO_TOOLS = 1;
+   */
+  NO_TOOLS = 1,
+
+  /**
+   * the kernel has no WireGuard
+   *
+   * @generated from enum value: MESH_PROBLEM_NO_MODULE = 2;
+   */
+  NO_MODULE = 2,
+
+  /**
+   * no free UDP port
+   *
+   * @generated from enum value: MESH_PROBLEM_NO_PORT = 3;
+   */
+  NO_PORT = 3,
+
+  /**
+   * anything else; message says what
+   *
+   * @generated from enum value: MESH_PROBLEM_FAILED = 4;
+   */
+  FAILED = 4,
+}
+
+/**
+ * Describes the enum kild.network.v1.MeshProblem.
+ */
+export const MeshProblemSchema: GenEnum<MeshProblem> = /*@__PURE__*/
+  enumDesc(file_kild_network_v1_network, 1);
+
+/**
+ * HostFirewall is a firewall that may drop packets before WireGuard sees them.
+ *
+ * @generated from enum kild.network.v1.HostFirewall
+ */
+export enum HostFirewall {
+  /**
+   * none this component knows
+   *
+   * @generated from enum value: HOST_FIREWALL_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: HOST_FIREWALL_UFW = 1;
+   */
+  UFW = 1,
+
+  /**
+   * @generated from enum value: HOST_FIREWALL_FIREWALLD = 2;
+   */
+  FIREWALLD = 2,
+}
+
+/**
+ * Describes the enum kild.network.v1.HostFirewall.
+ */
+export const HostFirewallSchema: GenEnum<HostFirewall> = /*@__PURE__*/
+  enumDesc(file_kild_network_v1_network, 2);
 
 /**
  * @generated from service kild.network.v1.NetworkService
@@ -1481,6 +2018,36 @@ export const NetworkService: GenService<{
     methodKind: "unary";
     input: typeof SetHostPathsRequestSchema;
     output: typeof SetHostPathsResponseSchema;
+  },
+  /**
+   * Makes this node's side of the private network between nodes the wanted one
+   * (D353): one WireGuard interface, its peers, its routes and the rules that
+   * keep environments apart. The request is the whole state. Idempotent, kept
+   * across restarts, and working while the core is away. The private key is made
+   * on the node and never leaves it; the answer carries the public one, so the
+   * first call names no peers. A generation at or below the one held changes
+   * nothing and is no error: the answer says which one is held. The core calls
+   * it again and again to read the status.
+   *
+   * @generated from rpc kild.network.v1.NetworkService.SetMesh
+   */
+  setMesh: {
+    methodKind: "unary";
+    input: typeof SetMeshRequestSchema;
+    output: typeof SetMeshResponseSchema;
+  },
+  /**
+   * Makes the names this node's resolver answers for workloads on other nodes
+   * exactly those listed (D353). Idempotent, kept across restarts, and older
+   * generations are ignored as in SetMesh. A workload on a node that has been
+   * silent for dead_after_seconds is left out of answers until it is heard again.
+   *
+   * @generated from rpc kild.network.v1.NetworkService.SetRemoteNames
+   */
+  setRemoteNames: {
+    methodKind: "unary";
+    input: typeof SetRemoteNamesRequestSchema;
+    output: typeof SetRemoteNamesResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_kild_network_v1_network, 0);

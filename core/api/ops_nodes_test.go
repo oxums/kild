@@ -89,6 +89,8 @@ func TestNodesAdminOnly(t *testing.T) {
 		{"PATCH", id, map[string]any{"name": "mine"}}, {"DELETE", id + "?confirm=berlin", nil},
 		{"POST", id + "/cordon", nil}, {"POST", id + "/uncordon", nil}, {"POST", id + "/check", nil}, {"POST", id + "/update", nil},
 		{"POST", id + "/drain?confirm=true&force=true", nil}, {"POST", id + "/drain?cancel=true", nil},
+		{"GET", "/v1/nodes/mesh", nil}, {"POST", "/v1/nodes/mesh/test", map[string]any{"a": "server", "b": "berlin"}}, {"PUT", "/v1/nodes/mesh/relay", map[string]any{"a": "server", "b": "berlin", "relay": true}},
+		{"POST", "/v1/network/renumber?confirm=true", nil},
 	}
 	var spec struct {
 		Paths map[string]map[string]any `json:"paths"`
@@ -100,8 +102,8 @@ func TestNodesAdminOnly(t *testing.T) {
 			documented += len(ops)
 		}
 	}
-	if documented != len(routes)-2 { // server is a value of {id}, and drain is in the list twice
-		t.Fatalf("%d node operations are documented, %d are checked here: add the new one", documented, len(routes)-2)
+	if documented != len(routes)-3 { // server is a value of {id}, drain is in the list twice, and renumber is under /v1/network
+		t.Fatalf("%d node operations are documented, %d are checked here: add the new one", documented, len(routes)-3)
 	}
 	anon := h.client()
 	for _, r := range routes {
@@ -340,4 +342,10 @@ func TestNoNodesNoNoise(t *testing.T) {
 	if list.Listener.Open || len(list.Nodes) != 1 {
 		t.Errorf("no machine can use the node address, and it is open: %+v", list)
 	}
+	var m meshView
+	owner.ok("GET", "/v1/nodes/mesh", nil, &m)
+	if m.On || m.Problem != "" || len(m.Members)+len(m.Paths)+len(m.Moves) != 0 {
+		t.Errorf("a network between one machine: %+v", m)
+	}
+	owner.fails(http.StatusConflict, "", "POST", "/v1/network/renumber?confirm=true", nil)
 }

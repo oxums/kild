@@ -182,7 +182,7 @@ func renderEgressPaths(r func(string, string, ...any), in ruleInput) {
 		}
 		for _, f := range families {
 			addr, gw := f.of(a)
-			p := f.cidrs(in)
+			p := f.inside(in)
 			if addr == "" || p == "" {
 				continue
 			}

@@ -59,7 +59,7 @@ func (m *Manager) attach(ctx context.Context, rec *record) (*containerv1.Network
 	}
 	var egress *networkv1.EgressPolicy
 	if m.o.Egress != nil {
-		if egress, err = m.o.Egress(ctx, rec.ProjectID, rec.EnvironmentID); err != nil {
+		if egress, err = m.o.Egress(deploy.OnNode(ctx, nodeOf(rec.Backend)), rec.ProjectID, rec.EnvironmentID); err != nil {
 			return nil, problem(409, "egress", "The project's egress policy cannot be applied", err.Error())
 		}
 	}

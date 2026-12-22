@@ -82,6 +82,13 @@ type NodeConns interface {
 	Has(node string) bool
 }
 
+// NetworkHook gives networks their ranges and notes who has which name, so
+// machines find each other's (*mesh.Service, D353). node is the machine the
+// component runs on, "" for the server's own.
+type NetworkHook interface {
+	Network(instance, node string, c networkv1connect.NetworkServiceClient) networkv1connect.NetworkServiceClient
+}
+
 // AgentID is the instance id of a component a kild agent runs: "agent:container"
 // for the server's own machine, "agent@nd_x:gvisor" for a node's.
 func AgentID(node, name string) string {
@@ -115,9 +122,9 @@ func ParseAgentID(id string) (node, name string, ok bool) {
 // OnAgent reports whether a kild agent runs the instance, here or on a node.
 func OnAgent(id string) bool { _, _, ok := ParseAgentID(id); return ok }
 
-// errNodeService: what a node cannot run until nodes share a network (D350).
+// errNodeService: what is not placed on nodes yet (placement, D356).
 func errNodeService(id string) error {
-	return fmt.Errorf("%s is on another node, and services, databases and cron jobs run on the server's own machine for now: they can run on nodes once nodes share a network. "+
+	return fmt.Errorf("%s is on another node, and services, databases and cron jobs run on the server's own machine for now. "+
 		"Clear the binding (or deploy.instance.c) to run it here; sandboxes, coding tasks and dev boxes already run on nodes", id)
 }
 
@@ -146,8 +153,9 @@ func NodeInstance(node, kind string) string { return AgentID(node, agentInstance
 type HostComponents struct {
 	Host  *component.Host
 	Store store.Store
-	Agent AgentConn // nil: no agent (dev mode, Windows, macOS); everything runs in the component host
-	Nodes NodeConns // nil: no other machines
+	Agent AgentConn   // nil: no agent (dev mode, Windows, macOS); everything runs in the component host
+	Nodes NodeConns   // nil: no other machines
+	Mesh  NetworkHook // nil: every machine's network on its own
 
 	mu      sync.Mutex
 	clients map[string]any
@@ -194,7 +202,12 @@ func (h *HostComponents) Cache(id string) (buildcachev1connect.BuildCacheService
 
 func (h *HostComponents) Network(id string) (networkv1connect.NetworkServiceClient, error) {
 	return hostClient(h, id, func(c component.Conn) networkv1connect.NetworkServiceClient {
-		return networkv1connect.NewNetworkServiceClient(c.HTTPClient, c.BaseURL)
+		n := networkv1connect.NewNetworkServiceClient(c.HTTPClient, c.BaseURL)
+		if h.Mesh == nil {
+			return n
+		}
+		node, _, _ := ParseAgentID(id)
+		return h.Mesh.Network(id, node, n)
 	})
 }
 

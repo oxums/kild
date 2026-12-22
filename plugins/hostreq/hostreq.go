@@ -190,7 +190,7 @@ var NFTables = require.Requirement{
 
 var WireGuard = require.Requirement{
 	Name: "wg (wireguard-tools)", Optional: true, DocsURL: "https://www.wireguard.com/install/",
-	Why:      "Only for WireGuard egress paths (through an egress gateway).",
+	Why:      "For the network between nodes, and for WireGuard egress paths (through an egress gateway).",
 	Binaries: []string{"wg"},
 	Recipes:  distro("wireguard-tools", false),
 }

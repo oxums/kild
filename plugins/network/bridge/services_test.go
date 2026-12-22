@@ -22,10 +22,10 @@ func TestServicesResolveForwardAndSurviveRestart(t *testing.T) {
 	if err != nil || res.Msg.GatewayIpv4 != gw {
 		t.Fatalf("SetServices: %v, %v", res, err)
 	}
-	if v4, v6, ok := n.lookup("env-a", "kv-cache"); !ok || len(v4) != 1 || v4[0].String() != gw || v6 != nil {
-		t.Errorf("kv-cache in env-a: %v %v %v", v4, v6, ok)
+	if a := n.lookup("env-a", "kv-cache"); !a.found || len(a.v4) != 1 || a.v4[0].String() != gw || a.v6 != nil {
+		t.Errorf("kv-cache in env-a: %+v", a)
 	}
-	if _, _, ok := n.lookup("env-b", "kv-cache"); ok {
+	if n.lookup("env-b", "kv-cache").found {
 		t.Error("env-b resolves env-a's service")
 	}
 	br := n.bridgeName(ns.index)
@@ -58,7 +58,7 @@ func TestServicesResolveForwardAndSurviveRestart(t *testing.T) {
 	if strings.Contains(mem.script, "7691") {
 		t.Error("rules left after removing the services")
 	}
-	if _, _, ok := n2.lookup("env-a", "queue"); ok {
+	if n2.lookup("env-a", "queue").found {
 		t.Error("name still answered after removing the services")
 	}
 }

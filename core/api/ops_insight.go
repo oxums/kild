@@ -701,7 +701,7 @@ func (s *Server) registerInsightOps() {
 				if in.Body.NodeID == "" || in.Body.NodeID == n.ID {
 					f := insight.FitOn(n, specs)
 					if n.Remote {
-						f.Fits, f.Blocking = false, append(f.Blocking, "Services and databases run on the server's own machine until nodes share a network. Nodes take sandboxes, coding tasks and dev boxes.")
+						f.Fits, f.Blocking = false, append(f.Blocking, "Services and databases run on the server's own machine for now. Nodes take sandboxes, coding tasks and dev boxes.")
 					}
 					out.Nodes = append(out.Nodes, f)
 				}

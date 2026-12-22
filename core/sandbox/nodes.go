@@ -135,11 +135,11 @@ func (m *Manager) auto(ctx context.Context, rec *record) (string, error) {
 		return local, err
 	}
 	ready := m.o.Nodes.Ready()
+	if rec.Network == NetPrivate { // it has to reach the environment's services
+		ready = slices.DeleteFunc(ready, func(n nodes.Ready) bool { return m.path(n.ID) != nil })
+	}
 	if len(ready) == 0 {
 		return local, err
-	}
-	if why, werr := m.needsServer(ctx, rec); werr != nil || why != "" {
-		return local, errors.Join(err, werr)
 	}
 	best := slices.MaxFunc(ready, func(a, b nodes.Ready) int {
 		switch {
@@ -159,23 +159,28 @@ func (m *Manager) auto(ctx context.Context, rec *record) (string, error) {
 			return local, nil
 		}
 	}
+	// A gateway may not know that node yet: then the server's machine does it, whose own policy attach asks for.
+	// shortcut: only the best node is asked; go down the list when one the gateway does not know keeps others idle.
+	if why, werr := m.needsServer(ctx, rec, best.ID); werr != nil || why != "" {
+		if err != nil {
+			err = errors.Join(err, werr)
+		}
+		return local, err
+	}
 	return deploy.AgentID(best.ID, nodeBackend), nil
 }
 
-// needsServer is why a sandbox can only run on the server's own machine, "" when it can run anywhere.
-func (m *Manager) needsServer(ctx context.Context, rec *record) (string, error) {
-	if rec.Network == NetPrivate {
-		return "It joins the environment's private network, which is on the server's own machine until nodes share a network.", nil
-	}
+// needsServer is why a sandbox can only run on the server's own machine and not on this node, "" when it can run there.
+func (m *Manager) needsServer(ctx context.Context, rec *record, node string) (string, error) {
 	if rec.Network == NetNone || m.o.Egress == nil {
 		return "", nil
 	}
-	p, err := m.o.Egress(ctx, rec.ProjectID, rec.EnvironmentID)
+	p, err := m.o.Egress(deploy.OnNode(ctx, node), rec.ProjectID, rec.EnvironmentID)
 	if err != nil {
 		return "", problem(409, "egress", "The project's egress policy cannot be applied", err.Error())
 	}
-	if p.GetPath() != nil {
-		return "This project's traffic leaves through an egress component, and those run on the server's own machine.", nil
+	if p.GetPath() != nil && p.GetPath().GetWireguard() == nil { // a tunnel starts on any machine
+		return "This project's traffic leaves through a proxy (e/ts), which runs on the server's own machine.", nil
 	}
 	return "", nil
 }
@@ -186,12 +191,38 @@ func (m *Manager) fitsNode(ctx context.Context, rec *record, backend string) err
 	if node == "" {
 		return nil
 	}
-	why, err := m.needsServer(ctx, rec)
+	if rec.Network == NetPrivate {
+		if err := m.path(node); err != nil {
+			return err
+		}
+	}
+	why, err := m.needsServer(ctx, rec, node)
 	if err != nil || why == "" {
 		return err
 	}
 	return problem(409, "needs_server", "This sandbox cannot run on another node",
-		why+" Create it with node \"server\", or with network isolated or none and no egress component.")
+		why+" Create it with node \"server\" or network none, or pick a WireGuard gateway (e/gateway) in Project → Egress.")
+}
+
+// path is nil when a node and the server share a network (D353).
+func (m *Manager) path(node string) error {
+	if m.o.Path == nil {
+		return problem(409, "needs_server", "This node shares no network with the server",
+			"What runs there cannot reach the environment's services, and the router cannot reach it. Create the sandbox with node \"server\".")
+	}
+	return m.o.Path(node)
+}
+
+// ImagesOn are the images of the sandboxes on a node, for the registry nodes pull from.
+func (m *Manager) ImagesOn(ctx context.Context, node string) ([]string, error) {
+	recs, _, err := m.onNodes(ctx, node)
+	var out []string
+	for _, r := range recs {
+		if nodeOf(r.Backend) == node && r.State != StateLost {
+			out = append(out, r.Image)
+		}
+	}
+	return out, err
 }
 
 // onSnapshotNode checks that the node a snapshot is on takes a new sandbox, and is the one asked for.

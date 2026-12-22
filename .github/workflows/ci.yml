@@ -218,6 +218,34 @@ jobs:
       - name: Two nodes
         run: just two-nodes
 
+  # The network between nodes (D353) with real WireGuard and nftables: three network namespaces that try to break
+  # out of their environments, a 50 MB answer, one-way UDP and a dead server; then a real server and a real node.
+  mesh:
+    name: mesh
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # New (D353), and never run before CI. Until this job has been green once; then remove this line and add
+    # mesh to the `needs` of `ok`.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-mesh-${{ hashFiles('go.sum') }}
+          restore-keys: go-mesh-
+      - name: Network namespaces as machines
+        run: just test-root mesh
+      - name: A server and a node
+        if: always()
+        run: just two-nodes --mesh
+
   # Point-in-time recovery on real Postgres servers, the oldest and the newest supported major (D351): the server
   # is killed twenty times during writes, the database stops, crashes and outlives a blocked destination.
   pitr:

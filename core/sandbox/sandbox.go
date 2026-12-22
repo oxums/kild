@@ -214,7 +214,7 @@ type record struct {
 	Mounts         []Mount `json:"mounts,omitempty"`
 	PauseOnTimeout bool    `json:"pauseOnTimeout,omitempty"`
 	// EgressAllow is its own allow-list (SandboxCreate); it holds again after every resume.
-	EgressAllow []string `json:"egressAllow,omitempty"`
+	EgressAllow []string `json:"egressAllow,omitzero"` // empty: nothing; absent: no list of its own
 	// Since is when the pause or resume in progress began (settle.go).
 	Since time.Time `json:"since,omitzero"`
 }
@@ -246,6 +246,12 @@ type Options struct {
 	// answer says from a sandbox's metadata what it belongs to ("dev box",
 	// "coding task", "" for nothing), and whether that is using it.
 	Owners func(ctx context.Context) (func(metadata map[string]string) (kind string, busy bool), error)
+	// Path is nil while the server and a node share a network, else why they do
+	// not. Where is a workload's address on a node, "" when it has none that can
+	// be reached. Image is a reference as the node has to ask for it. nil: nodes share no network.
+	Path  func(node string) error
+	Where func(node, workload string) string
+	Image func(node, ref string) (string, error)
 	// Pull publishes a starting sandbox's image pull (pull.go). nil: not published.
 	Pull func(envID string, p deploy.PullState)
 }

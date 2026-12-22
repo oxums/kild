@@ -26,10 +26,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
-	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -139,8 +139,11 @@ var instanceSchema = []byte(`{
 func New(env *sdk.Env) (*sdk.Plugin, error) { return newWith(env, newDataplane()) }
 
 func newNetwork(env *sdk.Env, dp dataplane) (*network, error) {
-	n := &network{env: env, dp: dp, nets: map[string]*netState{}, atts: map[string]*attState{}, paths: map[string]int{}, applied: map[string]pathSpec{}, pathWG: map[string]*networkv1.WireGuardPath{}, hosts: map[string][]*networkv1.EgressPath{}, stop: make(chan struct{})}
-	return n, n.load()
+	n := &network{env: env, dp: dp, mesh: meshState{live: map[string]*meshPeer{}}, nets: map[string]*netState{}, atts: map[string]*attState{}, paths: map[string]int{}, applied: map[string]pathSpec{}, pathWG: map[string]*networkv1.WireGuardPath{}, hosts: map[string][]*networkv1.EgressPath{}, stop: make(chan struct{})}
+	if err := n.load(); err != nil {
+		return n, err
+	}
+	return n, n.loadMesh()
 }
 
 func newWith(env *sdk.Env, dp dataplane) (*sdk.Plugin, error) {
@@ -170,7 +173,8 @@ func newWith(env *sdk.Env, dp dataplane) (*sdk.Plugin, error) {
 
 type netState struct {
 	nw        *networkv1.Network
-	index     int
+	index     int         // names its bridge; also its range when the component picked that itself
+	old       []rangePair // ranges it had before, while workloads still use them (ranges.go)
 	resolvers []*resolver
 	connect   *networkv1.SetConnectRequest  // kild connect's tunnel (connect.go); nil: none
 	connectUp bool                          // connect was applied to the host in this run
@@ -199,6 +203,7 @@ type network struct {
 	prefix   string                              // the prefix the saved state was built with
 	broken   error                               // last reconcile failure, reported by Health
 	counters countersCache
+	mesh     meshState // the private network between nodes (mesh.go)
 	stop     chan struct{}
 	stopOnce sync.Once
 }
@@ -305,6 +310,7 @@ func checkIfname(name string) error {
 type savedNet struct {
 	Network  json.RawMessage `json:"network"`
 	Index    int             `json:"index"`
+	Old      []rangePair     `json:"old,omitempty"`      // ranges.go
 	Connect  json.RawMessage `json:"connect,omitempty"`  // SetConnectRequest (connect.go)
 	Services json.RawMessage `json:"services,omitempty"` // SetServicesRequest (services.go)
 }
@@ -357,7 +363,7 @@ func (n *network) load() error {
 		if err := protojson.Unmarshal(s.Network, nw); err != nil {
 			return fmt.Errorf("read %s: %w", path, err)
 		}
-		ns := &netState{nw: nw, index: s.Index}
+		ns := &netState{nw: nw, index: s.Index, old: s.Old}
 		if len(s.Connect) > 0 {
 			ns.connect = &networkv1.SetConnectRequest{}
 			if err := protojson.Unmarshal(s.Connect, ns.connect); err != nil {
@@ -395,7 +401,7 @@ func (n *network) save() error {
 	p := persisted{Prefix: n.prefix, NextSeq: n.nextSeq, Paths: n.paths}
 	for _, ns := range n.sortedNets() {
 		raw, _ := protojson.Marshal(ns.nw)
-		sn := savedNet{Network: raw, Index: ns.index}
+		sn := savedNet{Network: raw, Index: ns.index, Old: ns.old}
 		if ns.connect != nil {
 			sn.Connect, _ = protojson.Marshal(ns.connect)
 		}
@@ -482,6 +488,19 @@ func host(p netip.Prefix, h int) netip.Addr {
 	return netip.AddrFrom16(b)
 }
 
+// freeIndex is the lowest number no network's bridge is named with. Callers hold n.mu.
+func (n *network) freeIndex() int {
+	used := map[int]bool{}
+	for _, ns := range n.nets {
+		used[ns.index] = true
+	}
+	i := 0
+	for used[i] {
+		i++
+	}
+	return i
+}
+
 // allocate picks the lowest free subnet index that overlaps nothing on the
 // host (Docker, VPNs, the LAN). Callers hold n.mu.
 func (n *network) allocate(v4 netip.Prefix, avoid []netip.Prefix) (int, error) {
@@ -489,6 +508,7 @@ func (n *network) allocate(v4 netip.Prefix, avoid []netip.Prefix) (int, error) {
 	for _, ns := range n.nets {
 		used[ns.index] = true
 	}
+	avoid = append(slices.Clone(avoid), n.takenRanges(nil)...) // the core may have given them out in any order
 	count := 1 << (24 - v4.Bits())
 	skipped := 0
 	for i := 0; i < count; i++ {
@@ -552,6 +572,9 @@ func (n *network) reconcile(ctx context.Context) error {
 	for _, i := range n.paths {
 		keepLinks[n.pathDev(i)] = true
 	}
+	if n.mesh.wanted().GetEnabled() {
+		keepLinks[n.meshDev()] = true
+	}
 	if err := n.dp.sweep(ctx, n.prefix, keepLinks, keepNS); err != nil {
 		return err
 	}
@@ -570,6 +593,9 @@ func (n *network) reconcile(ctx context.Context) error {
 			return err
 		}
 	}
+	for _, ns := range n.nets {
+		n.dropUnused(ctx, ns)
+	}
 	if err := n.syncPaths(ctx); err != nil {
 		return err
 	}
@@ -583,7 +609,7 @@ func (n *network) reconcile(ctx context.Context) error {
 			n.env.Logger.Warn("kild connect's tunnel interface did not come back", "network", ns.nw.Spec.GetId(), "device", n.connectDev(ns.index), "err", err)
 		}
 	}
-	if err := n.applyRules(ctx); err != nil {
+	if err := n.syncMesh(ctx); err != nil {
 		return err
 	}
 	return n.save()
@@ -595,37 +621,10 @@ func (n *network) ensureNet(ctx context.Context, ns *netState) error {
 	if err := checkIfname(name); err != nil {
 		return err
 	}
-	gw4, gw6 := gwPrefixes(ns.nw)
-	if err := n.dp.ensureBridge(ctx, name, gw4, gw6, c.MTU); err != nil {
+	if err := n.dp.ensureBridge(ctx, name, ns.gateways(), c.MTU); err != nil {
 		return err
 	}
-	if len(ns.resolvers) > 0 {
-		return nil
-	}
-	id := ns.nw.Spec.GetId()
-	lookup := func(alias string) (v4, v6 []netip.Addr, found bool) { return n.lookup(id, alias) }
-	for _, gw := range []netip.Prefix{gw4, gw6} {
-		if !gw.IsValid() {
-			continue
-		}
-		r, err := startResolver(n.dp.resolverAddr(gw.Addr()), lookup, n.upstreams, uint32(c.DNSTTLSeconds),
-			time.Duration(c.DNSTimeoutMillis)*time.Millisecond, n.env.Logger, n.learn)
-		if err != nil {
-			return fmt.Errorf("start the internal DNS resolver on %s: %w. Another program may hold port 53 on that address (check with: ss -lunp | grep ':53 ')", gw.Addr(), err)
-		}
-		ns.resolvers = append(ns.resolvers, r)
-	}
-	return nil
-}
-
-func gwPrefixes(nw *networkv1.Network) (gw4, gw6 netip.Prefix) {
-	if a, err := netip.ParseAddr(nw.GatewayIpv4); err == nil && nw.Ipv4Cidr != "" {
-		gw4 = netip.PrefixFrom(a, netip.MustParsePrefix(nw.Ipv4Cidr).Bits())
-	}
-	if a, err := netip.ParseAddr(nw.GatewayIpv6); err == nil && nw.Ipv6Cidr != "" {
-		gw6 = netip.PrefixFrom(a, netip.MustParsePrefix(nw.Ipv6Cidr).Bits())
-	}
-	return gw4, gw6
+	return n.ensureResolvers(ns)
 }
 
 func (n *network) ensureAtt(ctx context.Context, ns *netState, as *attState) error {
@@ -634,7 +633,7 @@ func (n *network) ensureAtt(ctx context.Context, ns *netState, as *attState) err
 		return err
 	}
 	var ip4, ip6 netip.Prefix
-	gw4, gw6 := gwPrefixes(ns.nw)
+	gw4, gw6 := ns.gatewayFor(as.a.Ipv4), ns.gatewayFor(as.a.Ipv6)
 	if a, err := netip.ParseAddr(as.a.Ipv4); err == nil {
 		ip4 = netip.PrefixFrom(a, gw4.Bits())
 	}
@@ -642,7 +641,7 @@ func (n *network) ensureAtt(ctx context.Context, ns *netState, as *attState) err
 		ip6 = netip.PrefixFrom(a, gw6.Bits())
 	}
 	path, err := n.dp.ensureWorkload(ctx, workloadSpec{NS: n.nsName(as.seq), Veth: veth, Bridge: n.bridgeName(ns.index),
-		IP4: ip4, IP6: ip6, GW4: gw4.Addr(), GW6: gw6.Addr(), MTU: n.cfg.Get().MTU, UnprivPortStart: n.cfg.Get().UnprivPortStart})
+		IP4: ip4, IP6: ip6, GW4: gw4.Addr(), GW6: gw6.Addr(), Reach6: n.inside6(ns), MTU: n.workloadMTU(), UnprivPortStart: n.cfg.Get().UnprivPortStart})
 	if err != nil {
 		return err
 	}
@@ -650,7 +649,9 @@ func (n *network) ensureAtt(ctx context.Context, ns *netState, as *attState) err
 	return nil
 }
 
-func (n *network) lookup(networkID, alias string) (v4, v6 []netip.Addr, found bool) {
+// lookup answers a name in one network: its workloads here, then those on
+// other nodes (mesh.go), else a node service.
+func (n *network) lookup(networkID, alias string) (out answer) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	for _, as := range n.atts {
@@ -661,21 +662,19 @@ func (n *network) lookup(networkID, alias string) (v4, v6 []netip.Addr, found bo
 			if al != alias {
 				continue
 			}
-			found = true
-			if a, err := netip.ParseAddr(as.a.Ipv4); err == nil {
-				v4 = append(v4, a)
-			}
-			if a, err := netip.ParseAddr(as.a.Ipv6); err == nil {
-				v6 = append(v6, a)
+			out.found = true
+			for _, a := range addrsOf(as.a) {
+				out.add(a)
 			}
 		}
 	}
-	if !found { // a workload's own name wins over a node service's
+	n.remoteNames(networkID, alias, &out)
+	if !out.found { // a workload's own name wins over a node service's
 		if gw, ok := n.serviceAddr(networkID, alias); ok {
-			return []netip.Addr{gw}, nil, true
+			return answer{v4: []netip.Addr{gw}, found: true}
 		}
 	}
-	return v4, v6, found
+	return out
 }
 
 func (n *network) upstreams() []string {
@@ -708,6 +707,11 @@ func (n *network) applyRules(ctx context.Context) error {
 	}
 	for _, ns := range n.sortedNets() {
 		rn := ruleNet{Bridge: n.bridgeName(ns.index), GW4: ns.nw.GatewayIpv4, GW6: ns.nw.GatewayIpv6}
+		for _, o := range ns.gateways() {
+			if a := o.Addr().String(); a != rn.GW4 && a != rn.GW6 {
+				rn.OldGWs = append(rn.OldGWs, o.Addr())
+			}
+		}
 		for _, from := range ns.nw.Spec.GetReachableFrom() {
 			if o := n.nets[from]; o != nil && o != ns {
 				rn.ReachFrom = append(rn.ReachFrom, n.bridgeName(o.index))
@@ -717,20 +721,22 @@ func (n *network) applyRules(ctx context.Context) error {
 			rn.Services = append(rn.Services, [2]uint32{s.Port, s.TargetPort})
 		}
 		in.Nets = append(in.Nets, rn)
-		if ns.nw.Ipv4Cidr != "" {
-			in.CIDRs4 = append(in.CIDRs4, ns.nw.Ipv4Cidr)
-		}
-		if ns.nw.Ipv6Cidr != "" {
-			in.CIDRs6 = append(in.CIDRs6, ns.nw.Ipv6Cidr)
+		for _, p := range ns.ranges() {
+			if p.Addr().Is4() {
+				in.CIDRs4 = append(in.CIDRs4, p.String())
+			} else {
+				in.CIDRs6 = append(in.CIDRs6, p.String())
+			}
 		}
 	}
+	in.Mesh = n.ruleMesh()
 	for _, as := range n.sortedAtts("") {
 		ns := n.nets[as.a.NetworkId]
 		if ns == nil {
 			continue
 		}
 		l := as.a.GetLimits()
-		ra := ruleAtt{Bridge: n.bridgeName(ns.index), IP4: as.a.Ipv4, IP6: as.a.Ipv6, GW4: ns.nw.GatewayIpv4, GW6: ns.nw.GatewayIpv6,
+		ra := ruleAtt{Bridge: n.bridgeName(ns.index), IP4: as.a.Ipv4, IP6: as.a.Ipv6, GW4: gwString(ns.gatewayFor(as.a.Ipv4)), GW6: gwString(ns.gatewayFor(as.a.Ipv6)),
 			In: l.GetIngressBps(), Out: l.GetEgressBps(), Blocked: l.GetBlocked()}
 		n.egressRule(&ra, as.a.GetEgress())
 		in.Atts = append(in.Atts, ra)
@@ -748,12 +754,19 @@ func (n *network) applyRules(ctx context.Context) error {
 	return n.dp.applyRules(ctx, n.table(), render(in))
 }
 
+func gwString(p netip.Prefix) string {
+	if !p.IsValid() {
+		return ""
+	}
+	return p.Addr().String()
+}
+
 // ---- service ----
 
 func (n *network) GetCapabilities(context.Context, *connect.Request[networkv1.GetCapabilitiesRequest]) (*connect.Response[networkv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&networkv1.GetCapabilitiesResponse{Capabilities: &networkv1.Capabilities{
 		Ipv4: true, Ipv6: true, Dns: true, TrafficCounters: n.dp.countsBridgedTraffic(), CrossEnvironment: true, Limits: true,
-		EgressAllowlist: true, EgressPaths: true, EgressCounters: n.dp.countsBridgedTraffic(), Probe: true, Connect: true, Services: true, HostPaths: true,
+		EgressAllowlist: true, EgressPaths: true, EgressCounters: n.dp.countsBridgedTraffic(), Probe: true, Connect: true, Services: true, HostPaths: true, Mesh: true, CoreRanges: true,
 		AttachmentKinds: []networkv1.AttachmentKind{networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS},
 	}}), nil
 }
@@ -788,8 +801,15 @@ func (n *network) EnsureNetwork(ctx context.Context, req *connect.Request[networ
 	if n.broken != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, n.broken)
 	}
+	ranges, err := n.assigned(spec)
+	if err != nil {
+		return nil, err
+	}
 	ns, existed := n.nets[spec.Id]
-	if !existed {
+	switch {
+	case !existed && ranges.V4 != "":
+		ns = &netState{nw: &networkv1.Network{}, index: n.freeIndex()}
+	case !existed:
 		avoid, err := n.dp.hostPrefixes(ctx, n.prefix)
 		if err != nil {
 			return nil, internal(err)
@@ -800,14 +820,25 @@ func (n *network) EnsureNetwork(ctx context.Context, req *connect.Request[networ
 		}
 		p4, p6 := subnet(v4, v6, i)
 		nw := &networkv1.Network{Ipv4Cidr: p4.String(), GatewayIpv4: host(p4, 1).String()}
-		if spec.Ipv6 {
+		if spec.Ipv6 && n.dp.hasIPv6() {
 			nw.Ipv6Cidr, nw.GatewayIpv6 = p6.String(), host(p6, 1).String()
 		}
 		ns = &netState{nw: nw, index: i}
 	}
-	old := ns.nw.Spec
+	if err := n.checkRanges(ctx, ns, ranges); err != nil {
+		return nil, err
+	}
+	old, oldRanges := clone(ns.nw), slices.Clone(ns.old)
+	moved := ns.move(ranges) && existed
 	ns.nw.Spec = clone(spec)
 	ns.nw.Dns = ns.nw.GatewayIpv4
+	if moved {
+		if err := n.ensureNet(ctx, ns); err != nil { // the old range is still up, so nothing is lost by going back
+			ns.nw, ns.old = old, oldRanges
+			return nil, internal(err)
+		}
+		n.env.Logger.Info("network given a new range; workloads move to it as they are replaced", "id", spec.Id, "from", old.Ipv4Cidr, "to", ns.nw.Ipv4Cidr, "ipv6", ns.nw.Ipv6Cidr)
+	}
 	if !existed {
 		if err := n.ensureNet(ctx, ns); err != nil {
 			ns.stopResolvers()
@@ -823,9 +854,12 @@ func (n *network) EnsureNetwork(ctx context.Context, req *connect.Request[networ
 			delete(n.nets, spec.Id)
 			_ = n.dp.deleteLink(ctx, n.bridgeName(ns.index))
 		} else {
-			ns.nw.Spec = old
+			ns.nw, ns.old = old, oldRanges
 		}
 		return nil, internal(err)
+	}
+	if moved {
+		n.dropUnused(ctx, ns)
 	}
 	if err := n.save(); err != nil {
 		return nil, internal(err)
@@ -992,6 +1026,9 @@ func (n *network) Detach(ctx context.Context, req *connect.Request[networkv1.Det
 	}
 	if err := n.removeAtt(ctx, as); err != nil {
 		return nil, internal(err)
+	}
+	if ns := n.nets[as.a.NetworkId]; ns != nil {
+		n.dropUnused(ctx, ns)
 	}
 	if err := n.applyRules(ctx); err != nil {
 		return nil, internal(err)

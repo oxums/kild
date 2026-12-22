@@ -1,6 +1,6 @@
 ---
 title: Nodes
-description: Add a second machine for sandboxes, coding tasks and dev boxes with one command. How it connects, what runs there, closing, draining, updating, replacing and removing it, settings and troubleshooting.
+description: Add a second machine for sandboxes, coding tasks and dev boxes with one command. How it connects, what runs there, the private network between machines, closing, draining, updating, replacing and removing it, settings and troubleshooting.
 sidebar:
   order: 25
 ---
@@ -15,11 +15,11 @@ Without a second machine nothing changes: no port is open, and no node picker ap
 
 | On a node | On the server only, for now |
 |---|---|
-| Sandboxes, with commands, files, terminals, pause, resume and snapshots | Services, databases, crons, functions |
-| Coding tasks | Exposed sandbox ports, sandboxes on a private network or with an outbound gateway |
-| Dev boxes, with shells, SSH, files and git | A dev box's browser editor, forwarded ports, Dockerfile builds and prebuilds |
+| Sandboxes, with commands, files, terminals, exposed ports, pause, resume and snapshots, also on an environment's private network | Services, databases, crons, functions |
+| Coding tasks | Sandboxes of a project whose traffic leaves through Tailscale (`e/ts`) |
+| Dev boxes, with shells, SSH, files and git | A dev box's browser editor, Dockerfile builds and prebuilds |
 
-The right column needs a network between the machines, which Kild does not have yet. If you ask for one of these on a node, Kild refuses and says what to use instead.
+If you ask for something from the right column on a node, Kild refuses and says what to use instead.
 
 A sandbox stays on its machine for life. Its snapshots are on that machine too, and a sandbox started from one runs there.
 
@@ -57,6 +57,34 @@ If your Kild is behind Cloudflare Tunnel or another proxy, nodes cannot use that
 
 To move to another port later, put the new one in `cluster.advertise` first. Connected nodes learn it at once. Then change `cluster.listen`.
 
+## The network between machines
+
+When the second machine has joined, Kild connects all of them with one private, encrypted network (WireGuard). There is nothing to set up: Kild gives out the keys, addresses and ranges. With it:
+
+- a sandbox on a node that joined its environment's private network reaches the services there by name, such as `http://api.internal`, wherever they run;
+- the server reaches exposed ports of sandboxes on nodes;
+- nodes pull the images Kild built, through that network.
+
+Environments stay apart on every machine, exactly as on one. A server without nodes has none of this: no interface, no port, no changed address.
+
+**Settings › Nodes** shows how each pair of machines is connected, and so does `kild nodes mesh`:
+
+| Line | Means |
+|---|---|
+| Solid, with a time | **Direct.** The time is one round trip |
+| Dashed | **Relayed.** The two cannot reach each other, so they talk through the server. It works, a little slower |
+| Red | **No connection.** The reason and the fix are beside it |
+
+Two nodes begin relayed and switch to direct once both hear each other. If a path stays relayed and you want it direct, open UDP port 51871 on both machines. Kild shows the command for the firewall it finds there; a firewall at your provider has its own page. Two machines behind home routers often cannot connect directly. That is fine: relaying needs no open port on either.
+
+Relayed traffic is decrypted on the server and encrypted again. To send two machines' traffic through the server on purpose, choose **Prefer relay** in the line's menu, or run `kild nodes mesh relay berlin-1 berlin-2 on`. **Test path** (`kild nodes mesh test berlin-1 berlin-2`) tries every address of both machines at once.
+
+### Address ranges
+
+Each environment gets a range of 254 addresses on every machine it runs on, out of `network.ipv4_pool` (`10.89.0.0/16`, room for 256 ranges). An environment keeps the range it has. A range one of your own networks uses is left out on that machine by itself.
+
+If the whole pool is in use in your own network, set `network.ipv4_pool` to another private range. New environments use it at once. To move the existing ones too, run `kild nodes mesh renumber`: it lists what would change, asks, and gives each environment its new range with its **next deployment**. Nothing that runs is moved. Only the machines' own addresses change right away, and only when one of your networks has them: the page then names the machine that works alone for it.
+
 ## Where new sandboxes run
 
 By default Kild picks the ready machine with the most free memory. You can choose:
@@ -64,7 +92,7 @@ By default Kild picks the ready machine with the most free memory. You can choos
 - **For one sandbox:** the **Node** field in New sandbox, or `kild sandbox create --node berlin-1`. `server` is the server's own machine, `auto` lets Kild pick.
 - **For a workspace, a project or an environment:** the setting `sandbox.node`.
 
-Dev boxes stay on the server unless you name a node (`kild devbox create acme/api --node berlin-1`), because the browser editor works only there.
+Dev boxes stay on the server unless you name a node (`kild devbox create acme/api --node berlin-1`), because the browser editor works only there for now.
 
 ## Stop new work, move work away
 
@@ -128,6 +156,8 @@ To remove the agent as well: `curl -fsSL https://cdn.lu2000luk.com/kild/install.
 - The join token holds the fingerprint of your Kild's own certificate authority. The machine compares it before it sends the secret, so somebody in between learns nothing.
 - The machine makes its own key, and the key never leaves it. Its certificate lasts 7 days and is renewed by itself; a removed node is refused at once.
 - A node can do three things on your server: join, renew and hold its connection. It cannot call Kild's API or read other machines' data, and it gets only the variables and files of the sandboxes that run on it.
+- A node gets the names and addresses of the environments it runs, and of no others. Each machine checks what arrives from the others, so a taken-over node cannot send into an environment it does not run, pass for another node, or answer to a name in its place.
+- A node pulls only the images of what runs on it, with a login of its own that ends when it is removed.
 - Refused joins are slowed down, limited to 10 per address and hour, and written to the audit log, as is every change to a node.
 - Only instance admins see nodes and their addresses. Others see the names when they pick where a sandbox runs.
 
@@ -146,11 +176,15 @@ The certificate authority lasts ten years. `kild doctor` warns half a year befor
 | The **clocks** differ | A certificate is only valid at the right time | Turn on time sync on the machine that is wrong: `sudo timedatectl set-ntp true` |
 | This machine **runs a Kild server** | Its agent works for that server | Use another machine, or uninstall the server there first |
 | This machine is **already a node** | It joined before | To join it again in its place: `kild nodes add --replace <name>` on the server, then its command here. If it is a copy of that machine, `sudo kild agent leave`, then join with `--separate` |
+| A path is **Relayed** | UDP does not get through in at least one direction | Fine to leave. To make it direct, run the command shown beside the path, or open UDP port 51871 on both machines |
+| A path has **No connection** | One machine reaches neither the other nor the server over UDP | Run the command shown on the machine it names, then **Test path** |
+| **WireGuard is missing** on a machine | Its kernel or packages lack it | Run the command shown there. The machine goes on working alone until then |
+| **No address range is free** | Every range of `network.ipv4_pool` is given out or in use in your networks | Add another range: `kild config set network.ipv4_pool "10.89.0.0/16, 10.90.0.0/16"` |
 | **Not ready** | containerd, gVisor or the network is missing, or a test sandbox did not start | Open the node: each failed check has its command. Then **Check again** |
 
 ## Settings
 
-All of them are under **Nodes** on the Settings page. The ones you are most likely to need:
+They are under **Nodes** and **Network between nodes** on the Settings page. The ones you are most likely to need:
 
 | Setting | Default | |
 |---|---|---|
@@ -160,7 +194,12 @@ All of them are under **Nodes** on the Settings page. The ones you are most like
 | `cluster.heartbeat.timeout` | 30 seconds | Silence before a node counts as unreachable |
 | `cluster.drain.timeout` | 1 hour | How long moving work away waits before it asks |
 | `sandbox.node` | `auto` | Where new sandboxes run |
+| `mesh.enabled` | on | The network between machines. Off: every machine is on its own |
+| `mesh.listen_port` | 51871 | The UDP port machines reach each other on |
+| `mesh.relay` | `auto` | Talk through the server when there is no direct path. `never` or `always` to decide yourself |
+| `network.ipv4_pool` | `10.89.0.0/16` | Where environments get their ranges |
+| `network.ipv6` | off | Also give containers an IPv6 address of your installation's own range |
 
 <Aside>
-Nodes are in beta. Joining, dropped connections, restarts and removal have automatic tests. These have not been tried on real hardware yet: machines behind home routers and provider firewalls, a real power cut, and an arm64 node on an amd64 server.
+Nodes are in beta. Joining, dropped connections, restarts, removal and the network between machines have automatic tests. These have not been tried on real hardware yet: machines behind home routers and provider firewalls, a real power cut, and an arm64 node on an amd64 server.
 </Aside>

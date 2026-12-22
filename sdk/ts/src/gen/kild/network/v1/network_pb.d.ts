@@ -48,7 +48,7 @@ export declare type Capabilities = Message<"kild.network.v1.Capabilities"> & {
   dns: boolean;
 
   /**
-   * multi-node
+   * implements SetMesh and SetRemoteNames (one network across nodes, D353)
    *
    * @generated from field: bool mesh = 6;
    */
@@ -123,6 +123,13 @@ export declare type Capabilities = Message<"kild.network.v1.Capabilities"> & {
    * @generated from field: bool host_paths = 16;
    */
   hostPaths: boolean;
+
+  /**
+   * honours NetworkSpec.ipv4_cidr and ipv6_cidr (D353)
+   *
+   * @generated from field: bool core_ranges = 17;
+   */
+  coreRanges: boolean;
 };
 
 /**
@@ -196,6 +203,23 @@ export declare type NetworkSpec = Message<"kild.network.v1.NetworkSpec"> & {
    * @generated from field: repeated string reachable_from = 6;
    */
   reachableFrom: string[];
+
+  /**
+   * The ranges the core assigned to this network on this node (D353), a /24 and
+   * a /64. Empty: the component picks its own. For a network that exists with
+   * another range the new one takes over for workloads attached from now on;
+   * those attached before keep their address and reach the others until they are
+   * detached, and the old range goes with the last of them. ipv6_cidr on a node
+   * without IPv6 is left out, and Network.ipv6_cidr is then empty.
+   *
+   * @generated from field: string ipv4_cidr = 7;
+   */
+  ipv4Cidr: string;
+
+  /**
+   * @generated from field: string ipv6_cidr = 8;
+   */
+  ipv6Cidr: string;
 };
 
 /**
@@ -1272,6 +1296,434 @@ export declare type SetHostPathsResponse = Message<"kild.network.v1.SetHostPaths
 export declare const SetHostPathsResponseSchema: GenMessage<SetHostPathsResponse>;
 
 /**
+ * MeshPeer is another node of the private network.
+ *
+ * @generated from message kild.network.v1.MeshPeer
+ */
+export declare type MeshPeer = Message<"kild.network.v1.MeshPeer"> & {
+  /**
+   * @generated from field: string node_id = 1;
+   */
+  nodeId: string;
+
+  /**
+   * base64
+   *
+   * @generated from field: string public_key = 2;
+   */
+  publicKey: string;
+
+  /**
+   * its own address in the mesh, "10.89.255.3"
+   *
+   * @generated from field: string address = 3;
+   */
+  address: string;
+
+  /**
+   * Where it may be reached, "203.0.113.7:51871", tried in this order while it
+   * is silent. Once it answers, the kernel follows it wherever it moves.
+   *
+   * @generated from field: repeated string endpoints = 4;
+   */
+  endpoints: string[];
+
+  /**
+   * Exactly the ranges that go to it and are accepted from it. The core moves
+   * ranges to the relay's entry when two nodes cannot talk; an empty list keeps
+   * the peer, so its direct path goes on being tried.
+   *
+   * @generated from field: repeated string allowed = 5;
+   */
+  allowed: string[];
+};
+
+/**
+ * Describes the message kild.network.v1.MeshPeer.
+ * Use `create(MeshPeerSchema)` to create a new message.
+ */
+export declare const MeshPeerSchema: GenMessage<MeshPeer>;
+
+/**
+ * MeshNetwork is one network's ranges on other nodes.
+ *
+ * @generated from message kild.network.v1.MeshNetwork
+ */
+export declare type MeshNetwork = Message<"kild.network.v1.MeshNetwork"> & {
+  /**
+   * @generated from field: string network_id = 1;
+   */
+  networkId: string;
+
+  /**
+   * @generated from field: repeated string remote = 2;
+   */
+  remote: string[];
+
+  /**
+   * Networks whose workloads may open connections into this one, as in
+   * NetworkSpec. Each is listed in networks too.
+   *
+   * @generated from field: repeated string reachable_from = 3;
+   */
+  reachableFrom: string[];
+};
+
+/**
+ * Describes the message kild.network.v1.MeshNetwork.
+ * Use `create(MeshNetworkSchema)` to create a new message.
+ */
+export declare const MeshNetworkSchema: GenMessage<MeshNetwork>;
+
+/**
+ * @generated from message kild.network.v1.SetMeshRequest
+ */
+export declare type SetMeshRequest = Message<"kild.network.v1.SetMeshRequest"> & {
+  /**
+   * @generated from field: uint64 generation = 1;
+   */
+  generation: bigint;
+
+  /**
+   * false: the interface, its routes, rules and names go; the key stays.
+   *
+   * @generated from field: bool enabled = 2;
+   */
+  enabled: boolean;
+
+  /**
+   * this node's own address with the nodes' range, "10.89.255.2/24"
+   *
+   * @generated from field: string address = 3;
+   */
+  address: string;
+
+  /**
+   * UDP; the next free one when it is taken, see MeshStatus
+   *
+   * @generated from field: uint32 listen_port = 4;
+   */
+  listenPort: number;
+
+  /**
+   * the most; lowered when a link below is narrower
+   *
+   * @generated from field: uint32 mtu = 5;
+   */
+  mtu: number;
+
+  /**
+   * @generated from field: uint32 keepalive_seconds = 6;
+   */
+  keepaliveSeconds: number;
+
+  /**
+   * silence after which a peer counts as gone
+   *
+   * @generated from field: uint32 dead_after_seconds = 7;
+   */
+  deadAfterSeconds: number;
+
+  /**
+   * how long one endpoint of a silent peer is tried
+   *
+   * @generated from field: uint32 endpoint_try_seconds = 8;
+   */
+  endpointTrySeconds: number;
+
+  /**
+   * how often peers are looked at and measured
+   *
+   * @generated from field: uint32 check_seconds = 9;
+   */
+  checkSeconds: number;
+
+  /**
+   * @generated from field: repeated kild.network.v1.MeshPeer peers = 10;
+   */
+  peers: MeshPeer[];
+
+  /**
+   * @generated from field: repeated kild.network.v1.MeshNetwork networks = 11;
+   */
+  networks: MeshNetwork[];
+
+  /**
+   * The node whose host may open connections to every workload here: the one
+   * with the router. Empty on that node itself.
+   *
+   * @generated from field: string router_address = 12;
+   */
+  routerAddress: string;
+
+  /**
+   * the one TCP port on address that other nodes may open (the registry); 0: none
+   *
+   * @generated from field: uint32 service_port = 13;
+   */
+  servicePort: number;
+
+  /**
+   * measure these nodes now, before answering
+   *
+   * @generated from field: repeated string probe = 14;
+   */
+  probe: string[];
+};
+
+/**
+ * Describes the message kild.network.v1.SetMeshRequest.
+ * Use `create(SetMeshRequestSchema)` to create a new message.
+ */
+export declare const SetMeshRequestSchema: GenMessage<SetMeshRequest>;
+
+/**
+ * @generated from message kild.network.v1.MeshPeerStatus
+ */
+export declare type MeshPeerStatus = Message<"kild.network.v1.MeshPeerStatus"> & {
+  /**
+   * @generated from field: string node_id = 1;
+   */
+  nodeId: string;
+
+  /**
+   * where the kernel sends to and last heard it from
+   *
+   * @generated from field: string endpoint = 2;
+   */
+  endpoint: string;
+
+  /**
+   * unix; 0: never
+   *
+   * @generated from field: int64 last_handshake_ms = 3;
+   */
+  lastHandshakeMs: bigint;
+
+  /**
+   * Silence so far on its own path, in milliseconds; negative: never heard. By
+   * this node's own steady clock, so a wrong wall clock does not matter.
+   *
+   * @generated from field: int64 silent_ms = 4;
+   */
+  silentMs: bigint;
+
+  /**
+   * @generated from field: uint64 rx_bytes = 5;
+   */
+  rxBytes: bigint;
+
+  /**
+   * @generated from field: uint64 tx_bytes = 6;
+   */
+  txBytes: bigint;
+
+  /**
+   * There and back through the tunnel, over the relay when its ranges go there;
+   * 0: no answer yet.
+   *
+   * @generated from field: uint32 rtt_micros = 7;
+   */
+  rttMicros: number;
+
+  /**
+   * Packets for the listen port arrived from one of its endpoints, whatever
+   * became of them: with a silent peer that means this node's own firewall.
+   *
+   * @generated from field: bool arriving = 8;
+   */
+  arriving: boolean;
+};
+
+/**
+ * Describes the message kild.network.v1.MeshPeerStatus.
+ * Use `create(MeshPeerStatusSchema)` to create a new message.
+ */
+export declare const MeshPeerStatusSchema: GenMessage<MeshPeerStatus>;
+
+/**
+ * @generated from message kild.network.v1.MeshStatus
+ */
+export declare type MeshStatus = Message<"kild.network.v1.MeshStatus"> & {
+  /**
+   * held
+   *
+   * @generated from field: uint64 generation = 1;
+   */
+  generation: bigint;
+
+  /**
+   * @generated from field: string public_key = 2;
+   */
+  publicKey: string;
+
+  /**
+   * in use
+   *
+   * @generated from field: uint32 listen_port = 3;
+   */
+  listenPort: number;
+
+  /**
+   * @generated from field: kild.network.v1.MeshProblem problem = 4;
+   */
+  problem: MeshProblem;
+
+  /**
+   * @generated from field: string message = 5;
+   */
+  message: string;
+
+  /**
+   * in use
+   *
+   * @generated from field: uint32 mtu = 6;
+   */
+  mtu: number;
+
+  /**
+   * IPv6 can cross this node, so IPv6 ranges may be routed
+   *
+   * @generated from field: bool ipv6_forwarding = 7;
+   */
+  ipv6Forwarding: boolean;
+
+  /**
+   * @generated from field: repeated kild.network.v1.MeshPeerStatus peers = 8;
+   */
+  peers: MeshPeerStatus[];
+
+  /**
+   * networks of the host that are not this component's
+   *
+   * @generated from field: repeated string host_networks = 9;
+   */
+  hostNetworks: string[];
+
+  /**
+   * @generated from field: kild.network.v1.HostFirewall firewall = 10;
+   */
+  firewall: HostFirewall;
+
+  /**
+   * from other nodes, for an environment they were not for
+   *
+   * @generated from field: uint64 refused_packets = 11;
+   */
+  refusedPackets: bigint;
+};
+
+/**
+ * Describes the message kild.network.v1.MeshStatus.
+ * Use `create(MeshStatusSchema)` to create a new message.
+ */
+export declare const MeshStatusSchema: GenMessage<MeshStatus>;
+
+/**
+ * @generated from message kild.network.v1.SetMeshResponse
+ */
+export declare type SetMeshResponse = Message<"kild.network.v1.SetMeshResponse"> & {
+  /**
+   * @generated from field: kild.network.v1.MeshStatus status = 1;
+   */
+  status?: MeshStatus | undefined;
+};
+
+/**
+ * Describes the message kild.network.v1.SetMeshResponse.
+ * Use `create(SetMeshResponseSchema)` to create a new message.
+ */
+export declare const SetMeshResponseSchema: GenMessage<SetMeshResponse>;
+
+/**
+ * RemoteWorkload is a healthy workload on another node.
+ *
+ * @generated from message kild.network.v1.RemoteWorkload
+ */
+export declare type RemoteWorkload = Message<"kild.network.v1.RemoteWorkload"> & {
+  /**
+   * @generated from field: string network_id = 1;
+   */
+  networkId: string;
+
+  /**
+   * @generated from field: string node_id = 2;
+   */
+  nodeId: string;
+
+  /**
+   * "api", "1.api"
+   *
+   * @generated from field: repeated string aliases = 3;
+   */
+  aliases: string[];
+
+  /**
+   * @generated from field: string ipv4 = 4;
+   */
+  ipv4: string;
+
+  /**
+   * @generated from field: string ipv6 = 5;
+   */
+  ipv6: string;
+};
+
+/**
+ * Describes the message kild.network.v1.RemoteWorkload.
+ * Use `create(RemoteWorkloadSchema)` to create a new message.
+ */
+export declare const RemoteWorkloadSchema: GenMessage<RemoteWorkload>;
+
+/**
+ * @generated from message kild.network.v1.SetRemoteNamesRequest
+ */
+export declare type SetRemoteNamesRequest = Message<"kild.network.v1.SetRemoteNamesRequest"> & {
+  /**
+   * @generated from field: uint64 generation = 1;
+   */
+  generation: bigint;
+
+  /**
+   * the most a client may cache an answer that holds one of these
+   *
+   * @generated from field: uint32 ttl_seconds = 2;
+   */
+  ttlSeconds: number;
+
+  /**
+   * the whole set
+   *
+   * @generated from field: repeated kild.network.v1.RemoteWorkload workloads = 3;
+   */
+  workloads: RemoteWorkload[];
+};
+
+/**
+ * Describes the message kild.network.v1.SetRemoteNamesRequest.
+ * Use `create(SetRemoteNamesRequestSchema)` to create a new message.
+ */
+export declare const SetRemoteNamesRequestSchema: GenMessage<SetRemoteNamesRequest>;
+
+/**
+ * @generated from message kild.network.v1.SetRemoteNamesResponse
+ */
+export declare type SetRemoteNamesResponse = Message<"kild.network.v1.SetRemoteNamesResponse"> & {
+  /**
+   * held
+   *
+   * @generated from field: uint64 generation = 1;
+   */
+  generation: bigint;
+};
+
+/**
+ * Describes the message kild.network.v1.SetRemoteNamesResponse.
+ * Use `create(SetRemoteNamesResponseSchema)` to create a new message.
+ */
+export declare const SetRemoteNamesResponseSchema: GenMessage<SetRemoteNamesResponse>;
+
+/**
  * @generated from enum kild.network.v1.AttachmentKind
  */
 export enum AttachmentKind {
@@ -1300,6 +1752,80 @@ export enum AttachmentKind {
  * Describes the enum kild.network.v1.AttachmentKind.
  */
 export declare const AttachmentKindSchema: GenEnum<AttachmentKind>;
+
+/**
+ * @generated from enum kild.network.v1.MeshProblem
+ */
+export enum MeshProblem {
+  /**
+   * none
+   *
+   * @generated from enum value: MESH_PROBLEM_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * the wg command is missing
+   *
+   * @generated from enum value: MESH_PROBLEM_NO_TOOLS = 1;
+   */
+  NO_TOOLS = 1,
+
+  /**
+   * the kernel has no WireGuard
+   *
+   * @generated from enum value: MESH_PROBLEM_NO_MODULE = 2;
+   */
+  NO_MODULE = 2,
+
+  /**
+   * no free UDP port
+   *
+   * @generated from enum value: MESH_PROBLEM_NO_PORT = 3;
+   */
+  NO_PORT = 3,
+
+  /**
+   * anything else; message says what
+   *
+   * @generated from enum value: MESH_PROBLEM_FAILED = 4;
+   */
+  FAILED = 4,
+}
+
+/**
+ * Describes the enum kild.network.v1.MeshProblem.
+ */
+export declare const MeshProblemSchema: GenEnum<MeshProblem>;
+
+/**
+ * HostFirewall is a firewall that may drop packets before WireGuard sees them.
+ *
+ * @generated from enum kild.network.v1.HostFirewall
+ */
+export enum HostFirewall {
+  /**
+   * none this component knows
+   *
+   * @generated from enum value: HOST_FIREWALL_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: HOST_FIREWALL_UFW = 1;
+   */
+  UFW = 1,
+
+  /**
+   * @generated from enum value: HOST_FIREWALL_FIREWALLD = 2;
+   */
+  FIREWALLD = 2,
+}
+
+/**
+ * Describes the enum kild.network.v1.HostFirewall.
+ */
+export declare const HostFirewallSchema: GenEnum<HostFirewall>;
 
 /**
  * @generated from service kild.network.v1.NetworkService
@@ -1436,6 +1962,36 @@ export declare const NetworkService: GenService<{
     methodKind: "unary";
     input: typeof SetHostPathsRequestSchema;
     output: typeof SetHostPathsResponseSchema;
+  },
+  /**
+   * Makes this node's side of the private network between nodes the wanted one
+   * (D353): one WireGuard interface, its peers, its routes and the rules that
+   * keep environments apart. The request is the whole state. Idempotent, kept
+   * across restarts, and working while the core is away. The private key is made
+   * on the node and never leaves it; the answer carries the public one, so the
+   * first call names no peers. A generation at or below the one held changes
+   * nothing and is no error: the answer says which one is held. The core calls
+   * it again and again to read the status.
+   *
+   * @generated from rpc kild.network.v1.NetworkService.SetMesh
+   */
+  setMesh: {
+    methodKind: "unary";
+    input: typeof SetMeshRequestSchema;
+    output: typeof SetMeshResponseSchema;
+  },
+  /**
+   * Makes the names this node's resolver answers for workloads on other nodes
+   * exactly those listed (D353). Idempotent, kept across restarts, and older
+   * generations are ignored as in SetMesh. A workload on a node that has been
+   * silent for dead_after_seconds is left out of answers until it is heard again.
+   *
+   * @generated from rpc kild.network.v1.NetworkService.SetRemoteNames
+   */
+  setRemoteNames: {
+    methodKind: "unary";
+    input: typeof SetRemoteNamesRequestSchema;
+    output: typeof SetRemoteNamesResponseSchema;
   },
 }>;
 

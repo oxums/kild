@@ -28,6 +28,7 @@ import (
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
 	"github.com/lu2000luk/kild/plugins/internal/state"
+	"github.com/lu2000luk/kild/plugins/network/internal/mesh"
 	"github.com/lu2000luk/kild/plugins/network/internal/services"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 	"github.com/lu2000luk/kild/sdk/go/sim"
@@ -50,6 +51,10 @@ type Config struct {
 	HostAddress   string  `json:"hostAddress"`
 	ExitAddress   string  `json:"exitAddress"`
 	ProbeBlockAll bool    `json:"probeBlockAll"`
+	// The network between nodes (D353, mesh.go).
+	MeshSilent   []string `json:"meshSilent"`
+	MeshProblem  string   `json:"meshProblem"`
+	HostNetworks []string `json:"hostNetworks"`
 }
 
 var instanceSchema = sim.WithChaos(`{
@@ -74,7 +79,13 @@ var instanceSchema = sim.WithChaos(`{
     "exitAddress": {"type": "string", "default": "198.51.100.77", "title": "Exit node's public address",
       "description": "What an address check sees for traffic redirected to an l7 egress path (e/ts).", "x-ui": {"group": "Egress", "order": 22, "advanced": true}},
     "probeBlockAll": {"type": "boolean", "default": false, "title": "Probes fail",
-      "description": "Every address check fails as if the internet were down.", "x-ui": {"group": "Egress", "order": 23, "advanced": true}}
+      "description": "Every address check fails as if the internet were down.", "x-ui": {"group": "Egress", "order": 23, "advanced": true}},
+    "meshSilent": {"type": "array", "items": {"type": "string"}, "default": [], "title": "Nodes that do not answer",
+      "description": "Ids of nodes this one pretends not to hear directly, so their traffic is relayed.", "x-ui": {"group": "Between nodes", "order": 30, "advanced": true}},
+    "meshProblem": {"type": "string", "enum": ["", "no-tools", "no-module", "no-port"], "default": "", "title": "Pretend problem",
+      "description": "The network between nodes does not come up on this one, for this reason.", "x-ui": {"group": "Between nodes", "order": 31, "advanced": true}},
+    "hostNetworks": {"type": "array", "items": {"type": "string"}, "default": [], "title": "Networks of this host",
+      "description": "Ranges this machine is said to be in already, which Kild has to stay out of.", "x-ui": {"group": "Between nodes", "order": 32, "advanced": true}}
   }
 }`)
 
@@ -117,6 +128,7 @@ type network struct {
 	hosts       map[string][]*networkv1.EgressPath       // host paths by holder; memory only (egress.go)
 	hostDevs    map[string]int                           // egress path id → its pretend device's index
 	totals      map[string]*pairTotal                    // "a|b" → bytes so far
+	mesh        meshState                                // mesh.go
 	started     time.Time                                // egress counters grow from here (egress.go)
 	stop        chan struct{}
 	stopOnce    sync.Once
@@ -158,6 +170,7 @@ func (n *network) close() {
 type persisted struct {
 	Networks    []json.RawMessage `json:"networks"`
 	Attachments []json.RawMessage `json:"attachments"`
+	Mesh        *savedMesh        `json:"mesh,omitempty"`
 }
 
 func (n *network) statePath() string {
@@ -197,6 +210,9 @@ func (n *network) load() error {
 		}
 		n.attachments[a.Id] = a
 	}
+	if err := n.mesh.load(p.Mesh); err != nil {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
 	n.env.Logger.Info("recovered", "networks", len(n.networks), "attachments", len(n.attachments))
 	return nil
 }
@@ -216,6 +232,7 @@ func (n *network) save() error {
 		raw, _ := protojson.Marshal(a)
 		p.Attachments = append(p.Attachments, raw)
 	}
+	p.Mesh = n.mesh.saved()
 	data, _ := json.Marshal(p)
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
@@ -292,6 +309,11 @@ func (n *network) allocate(v4 netip.Prefix) (int, error) {
 	for _, nw := range n.networks {
 		used[nw.Ipv4Cidr] = true
 	}
+	for _, mn := range n.mesh.req.GetNetworks() {
+		for _, r := range mn.Remote {
+			used[r] = true
+		}
+	}
 	count := 1 << (24 - v4.Bits())
 	for i := 0; i < count; i++ {
 		p4, _ := subnet(v4, netip.Prefix{}, i)
@@ -321,7 +343,7 @@ func validateSpec(s *networkv1.NetworkSpec) *componentv1.Diagnostics {
 func (n *network) GetCapabilities(context.Context, *connect.Request[networkv1.GetCapabilitiesRequest]) (*connect.Response[networkv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&networkv1.GetCapabilitiesResponse{Capabilities: &networkv1.Capabilities{
 		Ipv4: true, Ipv6: true, HostPorts: true, Dns: true, TrafficCounters: true, CrossEnvironment: true, Limits: true,
-		EgressAllowlist: true, EgressPaths: true, EgressCounters: true, Probe: true, Connect: true, Services: true, HostPaths: true,
+		EgressAllowlist: true, EgressPaths: true, EgressCounters: true, Probe: true, Connect: true, Services: true, HostPaths: true, Mesh: true, CoreRanges: true,
 		AttachmentKinds: []networkv1.AttachmentKind{networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS, networkv1.AttachmentKind_ATTACHMENT_KIND_TAP},
 	}}), nil
 }
@@ -339,9 +361,16 @@ func (n *network) EnsureNetwork(_ context.Context, req *connect.Request[networkv
 	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
+	give4, give6, err := mesh.NetworkRanges(spec)
+	if err != nil {
+		return nil, err
+	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	nw, ok := n.networks[spec.Id]
+	if err := n.checkRange(nw, give4); err != nil {
+		return nil, err
+	}
 	if !ok {
 		i, err := n.allocate(v4)
 		if err != nil {
@@ -351,6 +380,12 @@ func (n *network) EnsureNetwork(_ context.Context, req *connect.Request[networkv
 		nw = &networkv1.Network{Ipv4Cidr: p4.String(), Ipv6Cidr: p6.String(), GatewayIpv4: host(p4, 1).String(), GatewayIpv6: host(p6, 1).String()}
 		n.networks[spec.Id] = nw
 		n.env.Logger.Info("network created", "id", spec.Id, "ipv4", nw.Ipv4Cidr)
+	}
+	if give4.IsValid() {
+		nw.Ipv4Cidr, nw.GatewayIpv4 = give4.String(), host(give4, 1).String()
+	}
+	if give6.IsValid() {
+		nw.Ipv6Cidr, nw.GatewayIpv6 = give6.String(), host(give6, 1).String()
 	}
 	nw.Spec = clone(spec)
 	nw.Dns = nw.GatewayIpv4

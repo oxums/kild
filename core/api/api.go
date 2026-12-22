@@ -54,6 +54,7 @@ import (
 	"github.com/lu2000luk/kild/core/inspector"
 	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/live"
+	"github.com/lu2000luk/kild/core/mesh"
 	"github.com/lu2000luk/kild/core/nodes"
 	"github.com/lu2000luk/kild/core/pitr"
 	"github.com/lu2000luk/kild/core/previews"
@@ -195,6 +196,8 @@ type Server struct {
 	nodeComps  answers[[]*agentv1.ComponentInstance]
 	nodeImages answers[[]*agentv1.Image]
 	nodePlaced atomic.Pointer[map[string]map[string]string]
+	mesh       *mesh.Service // the network between nodes (ops_mesh.go, D353)
+	pulls      nodePulls
 }
 
 // New builds the server and registers every operation.
@@ -229,6 +232,7 @@ func New(o Options) (*Server, error) {
 	s.Authz.ResourceEnv = s.index.env
 	s.logs = newLogBuffer(s.cfg, s.bus)
 	s.nodes = s.newNodes()
+	s.mesh = s.newMesh()
 	s.deploy = s.newEngine()
 	s.initTelemetry()
 	s.comps = newComponentHistory(s.cfg)

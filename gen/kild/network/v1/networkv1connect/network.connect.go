@@ -75,6 +75,11 @@ const (
 	// NetworkServiceSetHostPathsProcedure is the fully-qualified name of the NetworkService's
 	// SetHostPaths RPC.
 	NetworkServiceSetHostPathsProcedure = "/kild.network.v1.NetworkService/SetHostPaths"
+	// NetworkServiceSetMeshProcedure is the fully-qualified name of the NetworkService's SetMesh RPC.
+	NetworkServiceSetMeshProcedure = "/kild.network.v1.NetworkService/SetMesh"
+	// NetworkServiceSetRemoteNamesProcedure is the fully-qualified name of the NetworkService's
+	// SetRemoteNames RPC.
+	NetworkServiceSetRemoteNamesProcedure = "/kild.network.v1.NetworkService/SetRemoteNames"
 )
 
 // NetworkServiceClient is a client for the kild.network.v1.NetworkService service.
@@ -113,6 +118,20 @@ type NetworkServiceClient interface {
 	// Idempotent, and kept across restarts. An interface keeps its name while
 	// any holder or workload lists its path.
 	SetHostPaths(context.Context, *connect.Request[v1.SetHostPathsRequest]) (*connect.Response[v1.SetHostPathsResponse], error)
+	// Makes this node's side of the private network between nodes the wanted one
+	// (D353): one WireGuard interface, its peers, its routes and the rules that
+	// keep environments apart. The request is the whole state. Idempotent, kept
+	// across restarts, and working while the core is away. The private key is made
+	// on the node and never leaves it; the answer carries the public one, so the
+	// first call names no peers. A generation at or below the one held changes
+	// nothing and is no error: the answer says which one is held. The core calls
+	// it again and again to read the status.
+	SetMesh(context.Context, *connect.Request[v1.SetMeshRequest]) (*connect.Response[v1.SetMeshResponse], error)
+	// Makes the names this node's resolver answers for workloads on other nodes
+	// exactly those listed (D353). Idempotent, kept across restarts, and older
+	// generations are ignored as in SetMesh. A workload on a node that has been
+	// silent for dead_after_seconds is left out of answers until it is heard again.
+	SetRemoteNames(context.Context, *connect.Request[v1.SetRemoteNamesRequest]) (*connect.Response[v1.SetRemoteNamesResponse], error)
 }
 
 // NewNetworkServiceClient constructs a client for the kild.network.v1.NetworkService service. By
@@ -204,6 +223,18 @@ func NewNetworkServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(networkServiceMethods.ByName("SetHostPaths")),
 			connect.WithClientOptions(opts...),
 		),
+		setMesh: connect.NewClient[v1.SetMeshRequest, v1.SetMeshResponse](
+			httpClient,
+			baseURL+NetworkServiceSetMeshProcedure,
+			connect.WithSchema(networkServiceMethods.ByName("SetMesh")),
+			connect.WithClientOptions(opts...),
+		),
+		setRemoteNames: connect.NewClient[v1.SetRemoteNamesRequest, v1.SetRemoteNamesResponse](
+			httpClient,
+			baseURL+NetworkServiceSetRemoteNamesProcedure,
+			connect.WithSchema(networkServiceMethods.ByName("SetRemoteNames")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -222,6 +253,8 @@ type networkServiceClient struct {
 	setConnect      *connect.Client[v1.SetConnectRequest, v1.SetConnectResponse]
 	setServices     *connect.Client[v1.SetServicesRequest, v1.SetServicesResponse]
 	setHostPaths    *connect.Client[v1.SetHostPathsRequest, v1.SetHostPathsResponse]
+	setMesh         *connect.Client[v1.SetMeshRequest, v1.SetMeshResponse]
+	setRemoteNames  *connect.Client[v1.SetRemoteNamesRequest, v1.SetRemoteNamesResponse]
 }
 
 // GetCapabilities calls kild.network.v1.NetworkService.GetCapabilities.
@@ -289,6 +322,16 @@ func (c *networkServiceClient) SetHostPaths(ctx context.Context, req *connect.Re
 	return c.setHostPaths.CallUnary(ctx, req)
 }
 
+// SetMesh calls kild.network.v1.NetworkService.SetMesh.
+func (c *networkServiceClient) SetMesh(ctx context.Context, req *connect.Request[v1.SetMeshRequest]) (*connect.Response[v1.SetMeshResponse], error) {
+	return c.setMesh.CallUnary(ctx, req)
+}
+
+// SetRemoteNames calls kild.network.v1.NetworkService.SetRemoteNames.
+func (c *networkServiceClient) SetRemoteNames(ctx context.Context, req *connect.Request[v1.SetRemoteNamesRequest]) (*connect.Response[v1.SetRemoteNamesResponse], error) {
+	return c.setRemoteNames.CallUnary(ctx, req)
+}
+
 // NetworkServiceHandler is an implementation of the kild.network.v1.NetworkService service.
 type NetworkServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -325,6 +368,20 @@ type NetworkServiceHandler interface {
 	// Idempotent, and kept across restarts. An interface keeps its name while
 	// any holder or workload lists its path.
 	SetHostPaths(context.Context, *connect.Request[v1.SetHostPathsRequest]) (*connect.Response[v1.SetHostPathsResponse], error)
+	// Makes this node's side of the private network between nodes the wanted one
+	// (D353): one WireGuard interface, its peers, its routes and the rules that
+	// keep environments apart. The request is the whole state. Idempotent, kept
+	// across restarts, and working while the core is away. The private key is made
+	// on the node and never leaves it; the answer carries the public one, so the
+	// first call names no peers. A generation at or below the one held changes
+	// nothing and is no error: the answer says which one is held. The core calls
+	// it again and again to read the status.
+	SetMesh(context.Context, *connect.Request[v1.SetMeshRequest]) (*connect.Response[v1.SetMeshResponse], error)
+	// Makes the names this node's resolver answers for workloads on other nodes
+	// exactly those listed (D353). Idempotent, kept across restarts, and older
+	// generations are ignored as in SetMesh. A workload on a node that has been
+	// silent for dead_after_seconds is left out of answers until it is heard again.
+	SetRemoteNames(context.Context, *connect.Request[v1.SetRemoteNamesRequest]) (*connect.Response[v1.SetRemoteNamesResponse], error)
 }
 
 // NewNetworkServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -412,6 +469,18 @@ func NewNetworkServiceHandler(svc NetworkServiceHandler, opts ...connect.Handler
 		connect.WithSchema(networkServiceMethods.ByName("SetHostPaths")),
 		connect.WithHandlerOptions(opts...),
 	)
+	networkServiceSetMeshHandler := connect.NewUnaryHandler(
+		NetworkServiceSetMeshProcedure,
+		svc.SetMesh,
+		connect.WithSchema(networkServiceMethods.ByName("SetMesh")),
+		connect.WithHandlerOptions(opts...),
+	)
+	networkServiceSetRemoteNamesHandler := connect.NewUnaryHandler(
+		NetworkServiceSetRemoteNamesProcedure,
+		svc.SetRemoteNames,
+		connect.WithSchema(networkServiceMethods.ByName("SetRemoteNames")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.network.v1.NetworkService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NetworkServiceGetCapabilitiesProcedure:
@@ -440,6 +509,10 @@ func NewNetworkServiceHandler(svc NetworkServiceHandler, opts ...connect.Handler
 			networkServiceSetServicesHandler.ServeHTTP(w, r)
 		case NetworkServiceSetHostPathsProcedure:
 			networkServiceSetHostPathsHandler.ServeHTTP(w, r)
+		case NetworkServiceSetMeshProcedure:
+			networkServiceSetMeshHandler.ServeHTTP(w, r)
+		case NetworkServiceSetRemoteNamesProcedure:
+			networkServiceSetRemoteNamesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -499,4 +572,12 @@ func (UnimplementedNetworkServiceHandler) SetServices(context.Context, *connect.
 
 func (UnimplementedNetworkServiceHandler) SetHostPaths(context.Context, *connect.Request[v1.SetHostPathsRequest]) (*connect.Response[v1.SetHostPathsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.network.v1.NetworkService.SetHostPaths is not implemented"))
+}
+
+func (UnimplementedNetworkServiceHandler) SetMesh(context.Context, *connect.Request[v1.SetMeshRequest]) (*connect.Response[v1.SetMeshResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.network.v1.NetworkService.SetMesh is not implemented"))
+}
+
+func (UnimplementedNetworkServiceHandler) SetRemoteNames(context.Context, *connect.Request[v1.SetRemoteNamesRequest]) (*connect.Response[v1.SetRemoteNamesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.network.v1.NetworkService.SetRemoteNames is not implemented"))
 }

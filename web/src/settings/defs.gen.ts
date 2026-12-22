@@ -428,6 +428,7 @@ export interface SettingValues {
   "ui.motion.snappy.bounce": number;
   "ui.motion.snappy.duration": number;
   "ui.motion.speed": number;
+  "ui.nodes.mesh.picture_max": number;
   "ui.notify.bell_size": number;
   "ui.notify.mock_interval": number;
   "ui.notify.page_size": number;
@@ -6929,6 +6930,21 @@ export const settingDefs: readonly SettingDef[] = [
     "step": 0.05,
     "unit": "×",
     "client": true
+  },
+  {
+    "key": "ui.nodes.mesh.picture_max",
+    "kind": "int",
+    "default": 5,
+    "title": "Machines in the picture",
+    "description": "Up to this many machines are drawn with their lines on the Nodes page. With more, the page sums them up and lists what needs a look.",
+    "group": "ui.nodes",
+    "scopes": [
+      "user"
+    ],
+    "min": 2,
+    "max": 8,
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.notify.bell_size",

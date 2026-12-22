@@ -24,11 +24,26 @@ import (
 // forwarded upstream unchanged. No search domains are set in workloads, which
 // keeps musl-based images happy (docs/06-networking.md, "DNS").
 
-// lookupFunc returns the addresses of an alias in one network, and whether
-// any attachment carries it.
-type lookupFunc func(alias string) (v4, v6 []netip.Addr, found bool)
+// lookupFunc returns the addresses of an alias in one network.
+type lookupFunc func(alias string) answer
+
+// answer is what a name leads to.
+type answer struct {
+	v4, v6 []netip.Addr
+	found  bool   // some workload or service has the name, even when none of its addresses is of the asked kind
+	ttl    uint32 // the most a client may keep it, when shorter than the resolver's own; 0: that one
+}
+
+func (a *answer) add(ip netip.Addr) {
+	if ip.Is4() {
+		a.v4 = append(a.v4, ip)
+	} else {
+		a.v6 = append(a.v6, ip)
+	}
+}
 
 type resolver struct {
+	gw        netip.Addr // the gateway it answers for
 	lookup    lookupFunc
 	upstreams func() []string
 	ttl       uint32
@@ -219,9 +234,13 @@ func (r *resolver) handle(q []byte, proto string, client netip.Addr) []byte {
 }
 
 func (r *resolver) answer(h dnsmessage.Header, q dnsmessage.Question, alias string) []byte {
-	v4, v6, found := r.lookup(alias)
+	got := r.lookup(alias)
+	ttl := r.ttl
+	if got.ttl > 0 {
+		ttl = min(ttl, got.ttl)
+	}
 	rh := dnsmessage.Header{ID: h.ID, Response: true, Authoritative: true, RecursionDesired: h.RecursionDesired, RecursionAvailable: true}
-	if !found {
+	if !got.found {
 		rh.RCode = dnsmessage.RCodeNameError
 	}
 	b := dnsmessage.NewBuilder(make([]byte, 0, 512), rh)
@@ -229,16 +248,16 @@ func (r *resolver) answer(h dnsmessage.Header, q dnsmessage.Question, alias stri
 	_ = b.StartQuestions()
 	_ = b.Question(q)
 	_ = b.StartAnswers()
-	res := dnsmessage.ResourceHeader{Name: q.Name, Class: dnsmessage.ClassINET, TTL: r.ttl}
+	res := dnsmessage.ResourceHeader{Name: q.Name, Class: dnsmessage.ClassINET, TTL: ttl}
 	switch q.Type {
 	case dnsmessage.TypeA:
-		rand.Shuffle(len(v4), func(i, j int) { v4[i], v4[j] = v4[j], v4[i] })
-		for _, a := range v4 {
+		rand.Shuffle(len(got.v4), func(i, j int) { got.v4[i], got.v4[j] = got.v4[j], got.v4[i] })
+		for _, a := range got.v4 {
 			_ = b.AResource(res, dnsmessage.AResource{A: a.As4()})
 		}
 	case dnsmessage.TypeAAAA:
-		rand.Shuffle(len(v6), func(i, j int) { v6[i], v6[j] = v6[j], v6[i] })
-		for _, a := range v6 {
+		rand.Shuffle(len(got.v6), func(i, j int) { got.v6[i], got.v6[j] = got.v6[j], got.v6[i] })
+		for _, a := range got.v6 {
 			_ = b.AAAAResource(res, dnsmessage.AAAAResource{AAAA: a.As16()})
 		}
 	}

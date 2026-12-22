@@ -128,7 +128,7 @@ Tunables without a flag, all environment variables:
 | `KILD_RESPAWN_DELAY` | `5` | OpenRC, SysVinit: seconds before a service that exited is started again (runit always waits 1 s) |
 | `KILD_STOP_WAIT` | `30` | OpenRC, runit, SysVinit: seconds a service gets to stop before it is killed (systemd: `TimeoutStopSec=30s` in the unit) |
 | `KILD_SUBID_COUNT` | `65536` | Size of the service user's `/etc/subuid` and `/etc/subgid` range |
-| `KILD_IPTABLES`, `KILD_DOCKER_CHAIN`, `KILD_BRIDGE_MATCH` | `iptables`, `DOCKER-USER`, `kild-b+` | The Docker `FORWARD` fix |
+| `KILD_IPTABLES`, `KILD_DOCKER_CHAIN`, `KILD_BRIDGE_MATCH`, `KILD_MESH_MATCH` | `iptables`, `DOCKER-USER`, `kild-b+`, `kild-m+` | The Docker `FORWARD` fix |
 | `KILD_COSIGN_IDENTITY`, `KILD_COSIGN_ISSUER` | Kild's release workflow | Who must have signed the release |
 | `GITHUB_TOKEN` | | Raises the GitHub API rate limit for `--channel beta` and `nightly` |
 | `TMPDIR` | `/tmp` | Where the download is staged; set it if `/tmp` is full or `noexec` |
@@ -243,7 +243,7 @@ When a check finds something the installer can fix with one command (a missing p
 
 ### Docker hosts
 
-Docker sets the iptables `FORWARD` policy to `DROP`, which also drops your Kild containers' internet traffic. On such a host the installer asks whether to add two rules to Docker's `DOCKER-USER` chain. `--docker-forward` (or `--yes`) adds them without asking, kept by `kild-docker-forward.service` across Docker restarts; `--no-docker-forward` never adds them and removes them if a previous run did.
+Docker sets the iptables `FORWARD` policy to `DROP`, which also drops your Kild containers' internet traffic. On such a host the installer asks whether to add three rules to Docker's `DOCKER-USER` chain (the third is for the [network between machines](/guides/nodes/#the-network-between-machines) and does nothing on a server without nodes). `--docker-forward` (or `--yes`) adds them without asking, kept by `kild-docker-forward.service` across Docker restarts; `--no-docker-forward` never adds them and removes them if a previous run did.
 
 ## Other init systems
 
@@ -311,7 +311,7 @@ One-click updates from the dashboard work on all four. Under systemd a path unit
 | `Delegate=yes`: the agent owns its cgroup subtree | The agent creates its cgroups as root. On OpenRC the workloads go under `/kild-workloads`, because OpenRC up to 0.44 keeps the server itself in the cgroup `/kild` |
 | `OOMScoreAdjust`, `LimitNOFILE`, `UMask` | The same values, set by the launcher |
 | The journal | Plain log files (see above) |
-| `kild-docker-forward.service` keeps Docker's `FORWARD` fix across Docker restarts | Not available. The installer prints the two `iptables` rules to add yourself |
+| `kild-docker-forward.service` keeps Docker's `FORWARD` fix across Docker restarts | Not available. The installer prints the three `iptables` rules to add yourself |
 | The installer sees a crash at once ("the unit failed") | It waits for the health check to time out (`KILD_HEALTH_TIMEOUT`), then shows the last log lines |
 
 On OpenRC, containers also need cgroup v2 alone on `/sys/fs/cgroup`: set `rc_cgroup_mode="unified"` in `/etc/rc.conf`, run `sudo rc-update add cgroups sysinit` and reboot. The installer and `kild doctor` say so when it is missing.

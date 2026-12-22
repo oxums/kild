@@ -16,7 +16,7 @@ import type { Listener, Node, NodesCheck } from "./api";
 import { clock, describe, dims, dimText } from "./logic";
 
 /** The state dot: a change of state springs in, in a fixed slot, so nothing beside it moves. */
-function StateDot({ tone }: { tone: ReturnType<typeof describe>["tone"] }) {
+export function StateDot({ tone }: { tone: ReturnType<typeof describe>["tone"] }) {
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   return (
@@ -64,7 +64,7 @@ export function UsageBars({ n }: { n: Node }) {
 /** Why the numbers may be old. Empty while the machine answers. */
 export const asOf = (n: Node, now: number) => (n.stale && n.lastSeen ? `as of ${clock(n.lastSeen, now)}` : "");
 
-export function MoreButton({ n, entries }: { n: Node; entries: MenuEntry[] }) {
+export function MoreButton({ n, entries }: { n: Pick<Node, "name">; entries: MenuEntry[] }) {
   return <DropdownMenu align="end" entries={entries} trigger={<IconButton label={`More for ${n.name}`} size="icon-sm" icon={MoreHorizontal} />} />;
 }
 

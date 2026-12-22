@@ -7,13 +7,14 @@ import { projectsQuery } from "@/api/queries";
 import { getAppContext } from "@/app/context";
 import { queryClient } from "@/app/queryClient";
 import { router } from "@/app/router";
-import { copy } from "@/panel/ops";
+import { copy, errorText } from "@/panel/ops";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
-import { nodesApi, type JoinToken, type Node, type NodeList, type Work } from "./api";
+import { nodesApi, type JoinToken, type MeshOverview, type MeshPath, type Node, type NodeList, type Work } from "./api";
 import { cannotRemove, drainPlan, removePlan } from "./logic";
+import { envCount, latencyText, movesText, pairStart, pairText } from "./mesh-logic";
 import { PlanBody } from "./PlanBody";
-import { dropNode, nk, putNode } from "./queries";
+import { dropNode, nk, putNode, putPath, readMesh } from "./queries";
 
 export { copy };
 
@@ -117,6 +118,101 @@ export async function revokeCommand(t: JoinToken) {
     .promise(nodesApi.revoke(t.id), { loading: "Revoking the command…", success: "The command no longer works", error: "Couldn't revoke the command" })
     .catch(swallow);
   void queryClient.invalidateQueries({ queryKey: nk.all });
+}
+
+// ---------------------------------------------------------------- the network between them
+
+export const openPath = (id: string) => void router.navigate({ to: "/settings/nodes", search: { path: id } });
+export const works = (p: MeshPath) => p.state === "direct" || p.state === "relayed";
+
+async function tested(p: MeshPath): Promise<MeshPath> {
+  const now = await nodesApi.testPath(p.a, p.b);
+  putPath(p.id, () => now);
+  void readMesh(); // it may have changed what other paths can use
+  return now;
+}
+
+/** Both machines try each other now; answers whether they can talk. */
+export async function testPath(p: MeshPath): Promise<boolean> {
+  try {
+    return works(await tested(p));
+  } catch (e) {
+    toast({ title: `Couldn't test ${pairText(p)}`, description: errorText(e), tone: "danger" });
+    return false;
+  }
+}
+/** The same from a menu, where a toast says how it went. */
+export const testFromMenu = (p: MeshPath) =>
+  toast
+    .promise(tested(p), {
+      loading: `Testing ${pairText(p)}…`,
+      success: (now) => {
+        const ms = latencyText(now.latencyMs);
+        const took = ms && `${ms} there and back.`;
+        if (now.state === "direct") return { title: `${pairStart(now)} talk directly`, description: took };
+        if (now.state === "relayed") return { title: `${pairStart(now)} talk through the server`, description: took, action: { label: "Show why", onClick: () => openPath(now.id) } };
+        return { title: now.state === "down" ? `${pairStart(now)} cannot talk` : `No answer yet about ${pairText(now)}`, description: now.reason, tone: now.state === "down" ? "danger" : "info", action: { label: now.fix ? "Show the fix" : "Show", onClick: () => openPath(now.id) } };
+      },
+      error: `Couldn't test ${pairText(p)}`,
+    })
+    .catch(swallow);
+
+/** Sends a path through the server, or directly again when it can. The switch turns at once, and back when the server refuses. */
+export async function relayPath(p: MeshPath, relay: boolean) {
+  const send = async (on: boolean) => {
+    const turn = (to: boolean) => putPath(p.id, (x) => ({ ...x, preferRelay: to }));
+    turn(on);
+    try {
+      const now = await nodesApi.relayPath(p.a, p.b, on);
+      putPath(p.id, () => now);
+    } catch (e) {
+      turn(!on);
+      throw e;
+    } finally {
+      void readMesh();
+    }
+  };
+  const failed = (e: unknown) => ({ title: `Couldn't change how ${pairText(p)} talk`, description: errorText(e), tone: "danger" }) as const;
+  // Undo has no toast of its own; a refusal is said, and keeps the entry.
+  const again = (on: boolean) => () =>
+    send(on).catch((e: unknown) => {
+      toast({ id: "undo-feedback", ...failed(e) });
+      throw e;
+    });
+  try {
+    await send(relay);
+    toast({
+      title: relay ? `${pairStart(p)} talk through the server` : `${pairStart(p)} talk directly when they can`,
+      description: relay ? "The server passes their traffic on, and could read it." : undefined,
+      tone: "success",
+      undo: again(!relay),
+      redo: again(relay),
+    });
+  } catch (e) {
+    toast(failed(e));
+  }
+}
+
+/** Asks, then gives environments new address ranges. show: opens the list of those that move. */
+export async function renumber(o: MeshOverview, show: () => void) {
+  const ok = await confirm({
+    title: "Renumber addresses?",
+    body: `An environment gets another address range when its own is outside network.ipv4_pool, in use in a network of one of your machines, or given out twice.${o.pool.ipv6 ? " Every environment gets a new IPv6 range." : ""} No container moves now: each environment changes with its next deployment, and both ranges work until its last old container is gone. Only the machines' own addresses change at once, if one of your networks has them. Programs that remember an address instead of a name have to be changed.`,
+    confirmLabel: "Renumber",
+    danger: true,
+  });
+  if (!ok) return;
+  await toast
+    .promise(nodesApi.renumber(), {
+      loading: "Finding new address ranges…",
+      success: ({ moves }) =>
+        envCount(moves)
+          ? { title: movesText(moves), description: "Until then each keeps the addresses it has.", action: { label: "Show", onClick: show } }
+          : { title: "No environment has to move", description: "All their address ranges are good." },
+      error: "Couldn't renumber the addresses",
+    })
+    .catch(swallow);
+  void readMesh();
 }
 
 // ---------------------------------------------------------------- ways out

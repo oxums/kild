@@ -119,11 +119,12 @@ func (v *server) token() (string, []string) {
 
 // box is a machine with a running agent.
 type box struct {
-	cfg *config.Resolver
-	dir string
-	r   *remote
-	log *lockedBuffer
-	api *fakeAPI
+	cfg  *config.Resolver
+	dir  string
+	r    *remote
+	log  *lockedBuffer
+	api  *fakeAPI
+	left atomic.Int32 // how often it took back what a server set up
 }
 
 type lockedBuffer struct {
@@ -173,6 +174,7 @@ func (b *box) run(t *testing.T) func() {
 	mux := http.NewServeMux()
 	mux.Handle(agentv1connect.NewAgentServiceHandler(b.api))
 	b.r = newRemote(b.cfg, &Agent{log: slog.New(slog.NewTextHandler(b.log, nil))}, mux)
+	b.r.leave = func(context.Context) bool { b.left.Add(1); return true }
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	r := b.r

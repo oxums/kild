@@ -159,6 +159,28 @@ export declare type Capabilities = Message<"kild.function.v1.Capabilities"> & {
    * @generated from field: bool egress_policy = 18;
    */
   egressPolicy: boolean;
+
+  /**
+   * How long a call may wait for a free place before the runner answers "busy".
+   * It comes on top of the call's timeout: wait that much longer for an answer.
+   *
+   * @generated from field: uint32 max_wait_ms = 19;
+   */
+  maxWaitMs: number;
+
+  /**
+   * honours Limits.fuel
+   *
+   * @generated from field: bool fuel = 20;
+   */
+  fuel: boolean;
+
+  /**
+   * honours Limits.reuse
+   *
+   * @generated from field: bool warm_reuse = 21;
+   */
+  warmReuse: boolean;
 };
 
 /**
@@ -291,6 +313,14 @@ export declare type Artifact = Message<"kild.function.v1.Artifact"> & {
    * @generated from field: string ref = 4;
    */
   ref: string;
+
+  /**
+   * An admin trusts exactly these bytes to be native code the runner may load
+   * (functions.wasm.allow_precompiled). Without it a .cwasm is refused.
+   *
+   * @generated from field: bool native = 5;
+   */
+  native: boolean;
 };
 
 /**
@@ -366,6 +396,23 @@ export declare type Limits = Message<"kild.function.v1.Limits"> & {
    * @generated from field: uint32 concurrency = 3;
    */
   concurrency: number;
+
+  /**
+   * Instructions one invocation may run; 0: the runner's default (none).
+   * Runners with capabilities.fuel.
+   *
+   * @generated from field: uint64 fuel = 4;
+   */
+  fuel: bigint;
+
+  /**
+   * Keep an instance for the next invocation of this version instead of a fresh
+   * one each time: faster, but memory from one request is visible to the next.
+   * Runners with capabilities.warm_reuse.
+   *
+   * @generated from field: bool reuse = 5;
+   */
+  reuse: boolean;
 };
 
 /**
@@ -595,6 +642,22 @@ export declare type Deployment = Message<"kild.function.v1.Deployment"> & {
    * @generated from field: string egress_device = 7;
    */
   egressDevice: string;
+
+  /**
+   * What the component answers: "http", "schedule", "queue" (kild:function).
+   * Without the last two, schedules and queue batches come as HTTP requests.
+   *
+   * @generated from field: repeated string exports = 8;
+   */
+  exports: string[];
+
+  /**
+   * The digest of its component when that is native code (Artifact.native).
+   * Kild removes the function when an admin no longer trusts the digest.
+   *
+   * @generated from field: string native_digest = 9;
+   */
+  nativeDigest: string;
 };
 
 /**
@@ -895,6 +958,14 @@ export declare type InvokeResponse = Message<"kild.function.v1.InvokeResponse"> 
    * @generated from field: kild.function.v1.Usage usage = 7;
    */
   usage?: Usage | undefined;
+
+  /**
+   * Set only when the runner had no place for the call and never started it:
+   * the same call may be made again, best after this long.
+   *
+   * @generated from field: uint32 retry_after_ms = 8;
+   */
+  retryAfterMs: number;
 };
 
 /**
@@ -939,6 +1010,13 @@ export declare type Usage = Message<"kild.function.v1.Usage"> & {
    * @generated from field: uint32 log_lines = 5;
    */
   logLines: number;
+
+  /**
+   * instructions it ran; 0: not metered (Limits.fuel). A lower bound for a call that ran out of time
+   *
+   * @generated from field: uint64 fuel = 6;
+   */
+  fuel: bigint;
 };
 
 /**

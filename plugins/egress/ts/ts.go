@@ -18,6 +18,9 @@
 //     and how to fix it.
 //
 // UDP other than DNS is refused by the network component.
+//
+// The proxy and the Tailscale it uses are the server's own machine's, so
+// workloads on other nodes are refused (Ensure with a node).
 package ts
 
 import (
@@ -377,6 +380,10 @@ func (e *egress) Ensure(ctx context.Context, req *connect.Request[egressv1.Ensur
 	p := req.Msg.ProjectId
 	if p == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("/projectId: required"))
+	}
+	if n := req.Msg.NodeId; n != "" {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("e/ts can't carry project %s's traffic from node %s: its proxy and the Tailscale it uses are on the server's own machine, and a node cannot reach them. "+
+			"Run this on the server's own machine (node \"server\"; for new sandboxes the setting sandbox.node), or pick a WireGuard gateway (e/gateway) in Project → Egress: it works on every node", p, n))
 	}
 	e.mu.Lock()
 	v := e.v

@@ -552,9 +552,9 @@ func (s *Service) Arch(id string) string {
 var nameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
 
 func checkName(name string) error {
-	if !nameRE.MatchString(name) || name == ServerID || strings.HasPrefix(name, IDPrefix+"_") {
+	if !nameRE.MatchString(name) || name == ServerID || name == "mesh" || strings.HasPrefix(name, IDPrefix+"_") {
 		return problem(422, "invalid", "Name not valid",
-			fmt.Sprintf("%q cannot name a node. Use 1 to 40 lowercase letters, digits and dashes, starting and ending with a letter or digit, and not the word %q", name, ServerID))
+			fmt.Sprintf("%q cannot name a node. Use 1 to 40 lowercase letters, digits and dashes, starting and ending with a letter or digit, and neither %q nor \"mesh\"", name, ServerID))
 	}
 	return nil
 }

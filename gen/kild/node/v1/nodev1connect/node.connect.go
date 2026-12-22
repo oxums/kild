@@ -66,6 +66,9 @@ const (
 	NodeAgentServiceHeartbeatProcedure = "/kild.node.v1.NodeAgentService/Heartbeat"
 	// NodeAgentServiceUpdateProcedure is the fully-qualified name of the NodeAgentService's Update RPC.
 	NodeAgentServiceUpdateProcedure = "/kild.node.v1.NodeAgentService/Update"
+	// NodeAgentServiceSetRegistryProcedure is the fully-qualified name of the NodeAgentService's
+	// SetRegistry RPC.
+	NodeAgentServiceSetRegistryProcedure = "/kild.node.v1.NodeAgentService/SetRegistry"
 )
 
 // NodeServiceClient is a client for the kild.node.v1.NodeService service.
@@ -183,6 +186,11 @@ type NodeAgentServiceClient interface {
 	// Start this machine's own updater for the server's version; it answers once
 	// the updater runs, and the node reconnects on the new version.
 	Update(context.Context, *connect.Request[v1.UpdateRequest]) (*connect.Response[v1.UpdateResponse], error)
+	// The server's built-in registry over the private network (D353): where it is
+	// and this node's own login, which only reads images of workloads placed here.
+	// Sent again after every connection and with every new certificate. An empty
+	// host forgets it.
+	SetRegistry(context.Context, *connect.Request[v1.SetRegistryRequest]) (*connect.Response[v1.SetRegistryResponse], error)
 }
 
 // NewNodeAgentServiceClient constructs a client for the kild.node.v1.NodeAgentService service. By
@@ -208,13 +216,20 @@ func NewNodeAgentServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(nodeAgentServiceMethods.ByName("Update")),
 			connect.WithClientOptions(opts...),
 		),
+		setRegistry: connect.NewClient[v1.SetRegistryRequest, v1.SetRegistryResponse](
+			httpClient,
+			baseURL+NodeAgentServiceSetRegistryProcedure,
+			connect.WithSchema(nodeAgentServiceMethods.ByName("SetRegistry")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // nodeAgentServiceClient implements NodeAgentServiceClient.
 type nodeAgentServiceClient struct {
-	heartbeat *connect.Client[v1.HeartbeatRequest, v1.HeartbeatResponse]
-	update    *connect.Client[v1.UpdateRequest, v1.UpdateResponse]
+	heartbeat   *connect.Client[v1.HeartbeatRequest, v1.HeartbeatResponse]
+	update      *connect.Client[v1.UpdateRequest, v1.UpdateResponse]
+	setRegistry *connect.Client[v1.SetRegistryRequest, v1.SetRegistryResponse]
 }
 
 // Heartbeat calls kild.node.v1.NodeAgentService.Heartbeat.
@@ -227,6 +242,11 @@ func (c *nodeAgentServiceClient) Update(ctx context.Context, req *connect.Reques
 	return c.update.CallUnary(ctx, req)
 }
 
+// SetRegistry calls kild.node.v1.NodeAgentService.SetRegistry.
+func (c *nodeAgentServiceClient) SetRegistry(ctx context.Context, req *connect.Request[v1.SetRegistryRequest]) (*connect.Response[v1.SetRegistryResponse], error) {
+	return c.setRegistry.CallUnary(ctx, req)
+}
+
 // NodeAgentServiceHandler is an implementation of the kild.node.v1.NodeAgentService service.
 type NodeAgentServiceHandler interface {
 	// The server's pulse on every connection, answered with the machine's use.
@@ -234,6 +254,11 @@ type NodeAgentServiceHandler interface {
 	// Start this machine's own updater for the server's version; it answers once
 	// the updater runs, and the node reconnects on the new version.
 	Update(context.Context, *connect.Request[v1.UpdateRequest]) (*connect.Response[v1.UpdateResponse], error)
+	// The server's built-in registry over the private network (D353): where it is
+	// and this node's own login, which only reads images of workloads placed here.
+	// Sent again after every connection and with every new certificate. An empty
+	// host forgets it.
+	SetRegistry(context.Context, *connect.Request[v1.SetRegistryRequest]) (*connect.Response[v1.SetRegistryResponse], error)
 }
 
 // NewNodeAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -255,12 +280,20 @@ func NewNodeAgentServiceHandler(svc NodeAgentServiceHandler, opts ...connect.Han
 		connect.WithSchema(nodeAgentServiceMethods.ByName("Update")),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodeAgentServiceSetRegistryHandler := connect.NewUnaryHandler(
+		NodeAgentServiceSetRegistryProcedure,
+		svc.SetRegistry,
+		connect.WithSchema(nodeAgentServiceMethods.ByName("SetRegistry")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.node.v1.NodeAgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NodeAgentServiceHeartbeatProcedure:
 			nodeAgentServiceHeartbeatHandler.ServeHTTP(w, r)
 		case NodeAgentServiceUpdateProcedure:
 			nodeAgentServiceUpdateHandler.ServeHTTP(w, r)
+		case NodeAgentServiceSetRegistryProcedure:
+			nodeAgentServiceSetRegistryHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -276,4 +309,8 @@ func (UnimplementedNodeAgentServiceHandler) Heartbeat(context.Context, *connect.
 
 func (UnimplementedNodeAgentServiceHandler) Update(context.Context, *connect.Request[v1.UpdateRequest]) (*connect.Response[v1.UpdateResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.node.v1.NodeAgentService.Update is not implemented"))
+}
+
+func (UnimplementedNodeAgentServiceHandler) SetRegistry(context.Context, *connect.Request[v1.SetRegistryRequest]) (*connect.Response[v1.SetRegistryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.node.v1.NodeAgentService.SetRegistry is not implemented"))
 }

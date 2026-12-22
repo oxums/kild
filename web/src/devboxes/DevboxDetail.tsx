@@ -256,7 +256,7 @@ function Ports({ ports, owner, running, node }: { ports: DevboxPort[]; owner: bo
   return (
     <Section icon={Plug} title="Ports">
       {!ports.length ? (
-        <p className="text-[13px] text-fg-subtle">{node ? `Ports are not forwarded from node ${node} until nodes share a network. SSH can: ssh -L.` : running ? "None forwarded. Add forwardPorts to its devcontainer.json and Rebuild." : "Its ports appear once it runs."}</p>
+        <p className="text-[13px] text-fg-subtle">{running ? `None forwarded${node ? ` from node ${node}` : ""}. Add forwardPorts to its devcontainer.json and Rebuild.` : "Its ports appear once it runs."}</p>
       ) : (
         <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-md bg-surface-2 shadow-[inset_0_0_0_1px_var(--color-line)]">
           <AnimatePresence initial={false}>

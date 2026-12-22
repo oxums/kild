@@ -78,7 +78,7 @@ type Service struct {
 	log   *slog.Logger
 
 	mu    sync.Mutex
-	paths map[string]cachedPath // instance/project → path
+	paths map[string]cachedPath // instance/project/node → path
 	caps  map[string]*networkv1.Capabilities
 	acct  accounting
 }
@@ -215,7 +215,8 @@ func ProjectAllow(cfg *config.Resolver, chain config.Chain) ([]string, error) {
 	return out, nil
 }
 
-// Policy is deploy.EgressPolicy: the policy for one workload. nil when
+// Policy is deploy.EgressPolicy: the policy for one workload, on the node
+// deploy.OnNode named (none: the server's own machine). nil when
 // nothing differs from the node's default, so networks without egress
 // capabilities keep working for projects that use none.
 func (s *Service) Policy(ctx context.Context, projectID, envID string, r *domain.Resource) (*networkv1.EgressPolicy, error) {
@@ -239,6 +240,11 @@ func (s *Service) Policy(ctx context.Context, projectID, envID string, r *domain
 			// through the host's own address.
 			return nil, err
 		}
+		if node := deploy.NodeOf(ctx); node != "" && res.GetPath().GetWireguard() == nil {
+			// On the node that port is nobody's, or another program's.
+			return nil, fmt.Errorf("egress instance %s sends project %s's traffic through a proxy on the server's own machine, which node %s cannot reach, and it is never sent out another way instead. "+
+				"Run this on the server's own machine (node \"server\"; for new sandboxes the setting sandbox.node), or pick a WireGuard gateway (e/gateway) in Project → Egress: it works on every node", eff.Instance, projectID, node)
+		}
 		pol.Path = res.GetPath()
 	}
 	return pol, nil
@@ -253,9 +259,10 @@ func (s *Service) Client(id string) (egressv1connect.EgressServiceClient, error)
 	return egressv1connect.NewEgressServiceClient(c.HTTPClient, c.BaseURL), nil
 }
 
-// ensure asks an egress instance for a project's path, cached for egress.path.cache.
+// ensure asks an egress instance for a project's path on ctx's node, cached for egress.path.cache.
 func (s *Service) ensure(ctx context.Context, instance, projectID string) (*egressv1.EnsureResponse, error) {
-	key := instance + "/" + projectID
+	node := deploy.NodeOf(ctx)
+	key := instance + "/" + projectID + "/" + node
 	ttl := setPathTTL.Get(s.cfg, config.Instance)
 	s.mu.Lock()
 	if c, ok := s.paths[key]; ok && time.Since(c.at) < ttl {
@@ -269,7 +276,7 @@ func (s *Service) ensure(ctx context.Context, instance, projectID string) (*egre
 	}
 	cctx, cancel := context.WithTimeout(ctx, setCallTimeout.Get(s.cfg, config.Instance))
 	defer cancel()
-	res, err := cl.Ensure(cctx, connect.NewRequest(&egressv1.EnsureRequest{ProjectId: projectID}))
+	res, err := cl.Ensure(cctx, connect.NewRequest(&egressv1.EnsureRequest{ProjectId: projectID, NodeId: node}))
 	if err != nil {
 		return nil, fmt.Errorf("egress instance %s could not give project %s a path: %w. Open the instance in Settings → Components for its status and logs", instance, projectID, err)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -280,6 +281,27 @@ func (s *Service) Ready() []Ready {
 		}
 	}
 	return out
+}
+
+// Machine is a node as the network between nodes sees it (core/mesh, D353).
+type Machine struct {
+	ID, Name  string
+	Addresses []string // its own, as it says
+	Address   string   // where its connection comes from
+	Connected bool
+}
+
+// Machines lists the nodes that have connected at least once; false until they are known.
+func (s *Service) Machines() ([]Machine, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Machine, 0, len(s.members))
+	for _, m := range s.members {
+		if !m.rec.ConnectedAt.IsZero() {
+			out = append(out, Machine{ID: m.id, Name: m.rec.Name, Addresses: slices.Clone(m.rec.Facts.Addresses), Address: m.rec.Address, Connected: s.connected(m)})
+		}
+	}
+	return out, s.loaded
 }
 
 // Option is a machine as people who may create sandboxes see it: no addresses, no sizes.

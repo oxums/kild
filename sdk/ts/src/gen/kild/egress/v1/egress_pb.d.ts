@@ -98,6 +98,14 @@ export declare type EnsureRequest = Message<"kild.egress.v1.EnsureRequest"> & {
    * @generated from field: string project_id = 1;
    */
   projectId: string;
+
+  /**
+   * The node the workloads run on; empty: the server's own. A tunnel has one
+   * key and one address per node (D353).
+   *
+   * @generated from field: string node_id = 2;
+   */
+  nodeId: string;
 };
 
 /**
@@ -279,8 +287,8 @@ export declare const EgressService: GenService<{
     output: typeof GetCapabilitiesResponseSchema;
   },
   /**
-   * The path a project's traffic takes. Idempotent per project: the same
-   * project gets the same path (and keys) every time.
+   * The path a project's traffic takes. Idempotent per project and node: the
+   * same project gets the same path (and keys) every time.
    *
    * @generated from rpc kild.egress.v1.EgressService.Ensure
    */

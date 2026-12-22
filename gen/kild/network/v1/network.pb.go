@@ -81,6 +81,111 @@ func (AttachmentKind) EnumDescriptor() ([]byte, []int) {
 	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{0}
 }
 
+type MeshProblem int32
+
+const (
+	MeshProblem_MESH_PROBLEM_UNSPECIFIED MeshProblem = 0 // none
+	MeshProblem_MESH_PROBLEM_NO_TOOLS    MeshProblem = 1 // the wg command is missing
+	MeshProblem_MESH_PROBLEM_NO_MODULE   MeshProblem = 2 // the kernel has no WireGuard
+	MeshProblem_MESH_PROBLEM_NO_PORT     MeshProblem = 3 // no free UDP port
+	MeshProblem_MESH_PROBLEM_FAILED      MeshProblem = 4 // anything else; message says what
+)
+
+// Enum value maps for MeshProblem.
+var (
+	MeshProblem_name = map[int32]string{
+		0: "MESH_PROBLEM_UNSPECIFIED",
+		1: "MESH_PROBLEM_NO_TOOLS",
+		2: "MESH_PROBLEM_NO_MODULE",
+		3: "MESH_PROBLEM_NO_PORT",
+		4: "MESH_PROBLEM_FAILED",
+	}
+	MeshProblem_value = map[string]int32{
+		"MESH_PROBLEM_UNSPECIFIED": 0,
+		"MESH_PROBLEM_NO_TOOLS":    1,
+		"MESH_PROBLEM_NO_MODULE":   2,
+		"MESH_PROBLEM_NO_PORT":     3,
+		"MESH_PROBLEM_FAILED":      4,
+	}
+)
+
+func (x MeshProblem) Enum() *MeshProblem {
+	p := new(MeshProblem)
+	*p = x
+	return p
+}
+
+func (x MeshProblem) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (MeshProblem) Descriptor() protoreflect.EnumDescriptor {
+	return file_kild_network_v1_network_proto_enumTypes[1].Descriptor()
+}
+
+func (MeshProblem) Type() protoreflect.EnumType {
+	return &file_kild_network_v1_network_proto_enumTypes[1]
+}
+
+func (x MeshProblem) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use MeshProblem.Descriptor instead.
+func (MeshProblem) EnumDescriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{1}
+}
+
+// HostFirewall is a firewall that may drop packets before WireGuard sees them.
+type HostFirewall int32
+
+const (
+	HostFirewall_HOST_FIREWALL_UNSPECIFIED HostFirewall = 0 // none this component knows
+	HostFirewall_HOST_FIREWALL_UFW         HostFirewall = 1
+	HostFirewall_HOST_FIREWALL_FIREWALLD   HostFirewall = 2
+)
+
+// Enum value maps for HostFirewall.
+var (
+	HostFirewall_name = map[int32]string{
+		0: "HOST_FIREWALL_UNSPECIFIED",
+		1: "HOST_FIREWALL_UFW",
+		2: "HOST_FIREWALL_FIREWALLD",
+	}
+	HostFirewall_value = map[string]int32{
+		"HOST_FIREWALL_UNSPECIFIED": 0,
+		"HOST_FIREWALL_UFW":         1,
+		"HOST_FIREWALL_FIREWALLD":   2,
+	}
+)
+
+func (x HostFirewall) Enum() *HostFirewall {
+	p := new(HostFirewall)
+	*p = x
+	return p
+}
+
+func (x HostFirewall) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (HostFirewall) Descriptor() protoreflect.EnumDescriptor {
+	return file_kild_network_v1_network_proto_enumTypes[2].Descriptor()
+}
+
+func (HostFirewall) Type() protoreflect.EnumType {
+	return &file_kild_network_v1_network_proto_enumTypes[2]
+}
+
+func (x HostFirewall) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use HostFirewall.Descriptor instead.
+func (HostFirewall) EnumDescriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{2}
+}
+
 type Capabilities struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Ipv4             bool                   `protobuf:"varint,1,opt,name=ipv4,proto3" json:"ipv4,omitempty"`
@@ -88,7 +193,7 @@ type Capabilities struct {
 	AttachmentKinds  []AttachmentKind       `protobuf:"varint,3,rep,packed,name=attachment_kinds,json=attachmentKinds,proto3,enum=kild.network.v1.AttachmentKind" json:"attachment_kinds,omitempty"`
 	HostPorts        bool                   `protobuf:"varint,4,opt,name=host_ports,json=hostPorts,proto3" json:"host_ports,omitempty"`
 	Dns              bool                   `protobuf:"varint,5,opt,name=dns,proto3" json:"dns,omitempty"`
-	Mesh             bool                   `protobuf:"varint,6,opt,name=mesh,proto3" json:"mesh,omitempty"` // multi-node
+	Mesh             bool                   `protobuf:"varint,6,opt,name=mesh,proto3" json:"mesh,omitempty"` // implements SetMesh and SetRemoteNames (one network across nodes, D353)
 	TrafficCounters  bool                   `protobuf:"varint,7,opt,name=traffic_counters,json=trafficCounters,proto3" json:"traffic_counters,omitempty"`
 	CrossEnvironment bool                   `protobuf:"varint,8,opt,name=cross_environment,json=crossEnvironment,proto3" json:"cross_environment,omitempty"` // "reachable from other environments"
 	Limits           bool                   `protobuf:"varint,9,opt,name=limits,proto3" json:"limits,omitempty"`                                             // honours Attach limits (rates, block) and reports per-attachment byte counters
@@ -100,6 +205,7 @@ type Capabilities struct {
 	Connect         bool `protobuf:"varint,14,opt,name=connect,proto3" json:"connect,omitempty"`                                        // implements SetConnect (kild connect's tunnel mode, D211)
 	Services        bool `protobuf:"varint,15,opt,name=services,proto3" json:"services,omitempty"`                                      // implements SetServices (KV and queue connection strings, D316)
 	HostPaths       bool `protobuf:"varint,16,opt,name=host_paths,json=hostPaths,proto3" json:"host_paths,omitempty"`                   // implements SetHostPaths (egress gateways for f/wasm, D341)
+	CoreRanges      bool `protobuf:"varint,17,opt,name=core_ranges,json=coreRanges,proto3" json:"core_ranges,omitempty"`                // honours NetworkSpec.ipv4_cidr and ipv6_cidr (D353)
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -246,6 +352,13 @@ func (x *Capabilities) GetHostPaths() bool {
 	return false
 }
 
+func (x *Capabilities) GetCoreRanges() bool {
+	if x != nil {
+		return x.CoreRanges
+	}
+	return false
+}
+
 type GetCapabilitiesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -334,6 +447,14 @@ type NetworkSpec struct {
 	Ipv4          bool                   `protobuf:"varint,4,opt,name=ipv4,proto3" json:"ipv4,omitempty"`
 	Ipv6          bool                   `protobuf:"varint,5,opt,name=ipv6,proto3" json:"ipv6,omitempty"`
 	ReachableFrom []string               `protobuf:"bytes,6,rep,name=reachable_from,json=reachableFrom,proto3" json:"reachable_from,omitempty"` // sibling network ids allowed to forward in
+	// The ranges the core assigned to this network on this node (D353), a /24 and
+	// a /64. Empty: the component picks its own. For a network that exists with
+	// another range the new one takes over for workloads attached from now on;
+	// those attached before keep their address and reach the others until they are
+	// detached, and the old range goes with the last of them. ipv6_cidr on a node
+	// without IPv6 is left out, and Network.ipv6_cidr is then empty.
+	Ipv4Cidr      string `protobuf:"bytes,7,opt,name=ipv4_cidr,json=ipv4Cidr,proto3" json:"ipv4_cidr,omitempty"`
+	Ipv6Cidr      string `protobuf:"bytes,8,opt,name=ipv6_cidr,json=ipv6Cidr,proto3" json:"ipv6_cidr,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -408,6 +529,20 @@ func (x *NetworkSpec) GetReachableFrom() []string {
 		return x.ReachableFrom
 	}
 	return nil
+}
+
+func (x *NetworkSpec) GetIpv4Cidr() string {
+	if x != nil {
+		return x.Ipv4Cidr
+	}
+	return ""
+}
+
+func (x *NetworkSpec) GetIpv6Cidr() string {
+	if x != nil {
+		return x.Ipv6Cidr
+	}
+	return ""
 }
 
 type Network struct {
@@ -2601,11 +2736,762 @@ func (x *SetHostPathsResponse) GetPaths() []*HostPath {
 	return nil
 }
 
+// MeshPeer is another node of the private network.
+type MeshPeer struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	NodeId    string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	PublicKey string                 `protobuf:"bytes,2,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"` // base64
+	Address   string                 `protobuf:"bytes,3,opt,name=address,proto3" json:"address,omitempty"`                      // its own address in the mesh, "10.89.255.3"
+	// Where it may be reached, "203.0.113.7:51871", tried in this order while it
+	// is silent. Once it answers, the kernel follows it wherever it moves.
+	Endpoints []string `protobuf:"bytes,4,rep,name=endpoints,proto3" json:"endpoints,omitempty"`
+	// Exactly the ranges that go to it and are accepted from it. The core moves
+	// ranges to the relay's entry when two nodes cannot talk; an empty list keeps
+	// the peer, so its direct path goes on being tried.
+	Allowed       []string `protobuf:"bytes,5,rep,name=allowed,proto3" json:"allowed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MeshPeer) Reset() {
+	*x = MeshPeer{}
+	mi := &file_kild_network_v1_network_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MeshPeer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MeshPeer) ProtoMessage() {}
+
+func (x *MeshPeer) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_network_v1_network_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MeshPeer.ProtoReflect.Descriptor instead.
+func (*MeshPeer) Descriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *MeshPeer) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *MeshPeer) GetPublicKey() string {
+	if x != nil {
+		return x.PublicKey
+	}
+	return ""
+}
+
+func (x *MeshPeer) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *MeshPeer) GetEndpoints() []string {
+	if x != nil {
+		return x.Endpoints
+	}
+	return nil
+}
+
+func (x *MeshPeer) GetAllowed() []string {
+	if x != nil {
+		return x.Allowed
+	}
+	return nil
+}
+
+// MeshNetwork is one network's ranges on other nodes.
+type MeshNetwork struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	NetworkId string                 `protobuf:"bytes,1,opt,name=network_id,json=networkId,proto3" json:"network_id,omitempty"`
+	Remote    []string               `protobuf:"bytes,2,rep,name=remote,proto3" json:"remote,omitempty"`
+	// Networks whose workloads may open connections into this one, as in
+	// NetworkSpec. Each is listed in networks too.
+	ReachableFrom []string `protobuf:"bytes,3,rep,name=reachable_from,json=reachableFrom,proto3" json:"reachable_from,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MeshNetwork) Reset() {
+	*x = MeshNetwork{}
+	mi := &file_kild_network_v1_network_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MeshNetwork) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MeshNetwork) ProtoMessage() {}
+
+func (x *MeshNetwork) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_network_v1_network_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MeshNetwork.ProtoReflect.Descriptor instead.
+func (*MeshNetwork) Descriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *MeshNetwork) GetNetworkId() string {
+	if x != nil {
+		return x.NetworkId
+	}
+	return ""
+}
+
+func (x *MeshNetwork) GetRemote() []string {
+	if x != nil {
+		return x.Remote
+	}
+	return nil
+}
+
+func (x *MeshNetwork) GetReachableFrom() []string {
+	if x != nil {
+		return x.ReachableFrom
+	}
+	return nil
+}
+
+type SetMeshRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Generation uint64                 `protobuf:"varint,1,opt,name=generation,proto3" json:"generation,omitempty"`
+	// false: the interface, its routes, rules and names go; the key stays.
+	Enabled            bool           `protobuf:"varint,2,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Address            string         `protobuf:"bytes,3,opt,name=address,proto3" json:"address,omitempty"`                          // this node's own address with the nodes' range, "10.89.255.2/24"
+	ListenPort         uint32         `protobuf:"varint,4,opt,name=listen_port,json=listenPort,proto3" json:"listen_port,omitempty"` // UDP; the next free one when it is taken, see MeshStatus
+	Mtu                uint32         `protobuf:"varint,5,opt,name=mtu,proto3" json:"mtu,omitempty"`                                 // the most; lowered when a link below is narrower
+	KeepaliveSeconds   uint32         `protobuf:"varint,6,opt,name=keepalive_seconds,json=keepaliveSeconds,proto3" json:"keepalive_seconds,omitempty"`
+	DeadAfterSeconds   uint32         `protobuf:"varint,7,opt,name=dead_after_seconds,json=deadAfterSeconds,proto3" json:"dead_after_seconds,omitempty"`       // silence after which a peer counts as gone
+	EndpointTrySeconds uint32         `protobuf:"varint,8,opt,name=endpoint_try_seconds,json=endpointTrySeconds,proto3" json:"endpoint_try_seconds,omitempty"` // how long one endpoint of a silent peer is tried
+	CheckSeconds       uint32         `protobuf:"varint,9,opt,name=check_seconds,json=checkSeconds,proto3" json:"check_seconds,omitempty"`                     // how often peers are looked at and measured
+	Peers              []*MeshPeer    `protobuf:"bytes,10,rep,name=peers,proto3" json:"peers,omitempty"`
+	Networks           []*MeshNetwork `protobuf:"bytes,11,rep,name=networks,proto3" json:"networks,omitempty"`
+	// The node whose host may open connections to every workload here: the one
+	// with the router. Empty on that node itself.
+	RouterAddress string   `protobuf:"bytes,12,opt,name=router_address,json=routerAddress,proto3" json:"router_address,omitempty"`
+	ServicePort   uint32   `protobuf:"varint,13,opt,name=service_port,json=servicePort,proto3" json:"service_port,omitempty"` // the one TCP port on address that other nodes may open (the registry); 0: none
+	Probe         []string `protobuf:"bytes,14,rep,name=probe,proto3" json:"probe,omitempty"`                                 // measure these nodes now, before answering
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetMeshRequest) Reset() {
+	*x = SetMeshRequest{}
+	mi := &file_kild_network_v1_network_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetMeshRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetMeshRequest) ProtoMessage() {}
+
+func (x *SetMeshRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_network_v1_network_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetMeshRequest.ProtoReflect.Descriptor instead.
+func (*SetMeshRequest) Descriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *SetMeshRequest) GetGeneration() uint64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
+}
+
+func (x *SetMeshRequest) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *SetMeshRequest) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *SetMeshRequest) GetListenPort() uint32 {
+	if x != nil {
+		return x.ListenPort
+	}
+	return 0
+}
+
+func (x *SetMeshRequest) GetMtu() uint32 {
+	if x != nil {
+		return x.Mtu
+	}
+	return 0
+}
+
+func (x *SetMeshRequest) GetKeepaliveSeconds() uint32 {
+	if x != nil {
+		return x.KeepaliveSeconds
+	}
+	return 0
+}
+
+func (x *SetMeshRequest) GetDeadAfterSeconds() uint32 {
+	if x != nil {
+		return x.DeadAfterSeconds
+	}
+	return 0
+}
+
+func (x *SetMeshRequest) GetEndpointTrySeconds() uint32 {
+	if x != nil {
+		return x.EndpointTrySeconds
+	}
+	return 0
+}
+
+func (x *SetMeshRequest) GetCheckSeconds() uint32 {
+	if x != nil {
+		return x.CheckSeconds
+	}
+	return 0
+}
+
+func (x *SetMeshRequest) GetPeers() []*MeshPeer {
+	if x != nil {
+		return x.Peers
+	}
+	return nil
+}
+
+func (x *SetMeshRequest) GetNetworks() []*MeshNetwork {
+	if x != nil {
+		return x.Networks
+	}
+	return nil
+}
+
+func (x *SetMeshRequest) GetRouterAddress() string {
+	if x != nil {
+		return x.RouterAddress
+	}
+	return ""
+}
+
+func (x *SetMeshRequest) GetServicePort() uint32 {
+	if x != nil {
+		return x.ServicePort
+	}
+	return 0
+}
+
+func (x *SetMeshRequest) GetProbe() []string {
+	if x != nil {
+		return x.Probe
+	}
+	return nil
+}
+
+type MeshPeerStatus struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	NodeId          string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	Endpoint        string                 `protobuf:"bytes,2,opt,name=endpoint,proto3" json:"endpoint,omitempty"`                                         // where the kernel sends to and last heard it from
+	LastHandshakeMs int64                  `protobuf:"varint,3,opt,name=last_handshake_ms,json=lastHandshakeMs,proto3" json:"last_handshake_ms,omitempty"` // unix; 0: never
+	// Silence so far on its own path, in milliseconds; negative: never heard. By
+	// this node's own steady clock, so a wrong wall clock does not matter.
+	SilentMs int64  `protobuf:"varint,4,opt,name=silent_ms,json=silentMs,proto3" json:"silent_ms,omitempty"`
+	RxBytes  uint64 `protobuf:"varint,5,opt,name=rx_bytes,json=rxBytes,proto3" json:"rx_bytes,omitempty"`
+	TxBytes  uint64 `protobuf:"varint,6,opt,name=tx_bytes,json=txBytes,proto3" json:"tx_bytes,omitempty"`
+	// There and back through the tunnel, over the relay when its ranges go there;
+	// 0: no answer yet.
+	RttMicros uint32 `protobuf:"varint,7,opt,name=rtt_micros,json=rttMicros,proto3" json:"rtt_micros,omitempty"`
+	// Packets for the listen port arrived from one of its endpoints, whatever
+	// became of them: with a silent peer that means this node's own firewall.
+	Arriving      bool `protobuf:"varint,8,opt,name=arriving,proto3" json:"arriving,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MeshPeerStatus) Reset() {
+	*x = MeshPeerStatus{}
+	mi := &file_kild_network_v1_network_proto_msgTypes[44]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MeshPeerStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MeshPeerStatus) ProtoMessage() {}
+
+func (x *MeshPeerStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_network_v1_network_proto_msgTypes[44]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MeshPeerStatus.ProtoReflect.Descriptor instead.
+func (*MeshPeerStatus) Descriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{44}
+}
+
+func (x *MeshPeerStatus) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *MeshPeerStatus) GetEndpoint() string {
+	if x != nil {
+		return x.Endpoint
+	}
+	return ""
+}
+
+func (x *MeshPeerStatus) GetLastHandshakeMs() int64 {
+	if x != nil {
+		return x.LastHandshakeMs
+	}
+	return 0
+}
+
+func (x *MeshPeerStatus) GetSilentMs() int64 {
+	if x != nil {
+		return x.SilentMs
+	}
+	return 0
+}
+
+func (x *MeshPeerStatus) GetRxBytes() uint64 {
+	if x != nil {
+		return x.RxBytes
+	}
+	return 0
+}
+
+func (x *MeshPeerStatus) GetTxBytes() uint64 {
+	if x != nil {
+		return x.TxBytes
+	}
+	return 0
+}
+
+func (x *MeshPeerStatus) GetRttMicros() uint32 {
+	if x != nil {
+		return x.RttMicros
+	}
+	return 0
+}
+
+func (x *MeshPeerStatus) GetArriving() bool {
+	if x != nil {
+		return x.Arriving
+	}
+	return false
+}
+
+type MeshStatus struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Generation     uint64                 `protobuf:"varint,1,opt,name=generation,proto3" json:"generation,omitempty"` // held
+	PublicKey      string                 `protobuf:"bytes,2,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
+	ListenPort     uint32                 `protobuf:"varint,3,opt,name=listen_port,json=listenPort,proto3" json:"listen_port,omitempty"` // in use
+	Problem        MeshProblem            `protobuf:"varint,4,opt,name=problem,proto3,enum=kild.network.v1.MeshProblem" json:"problem,omitempty"`
+	Message        string                 `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
+	Mtu            uint32                 `protobuf:"varint,6,opt,name=mtu,proto3" json:"mtu,omitempty"`                                             // in use
+	Ipv6Forwarding bool                   `protobuf:"varint,7,opt,name=ipv6_forwarding,json=ipv6Forwarding,proto3" json:"ipv6_forwarding,omitempty"` // IPv6 can cross this node, so IPv6 ranges may be routed
+	Peers          []*MeshPeerStatus      `protobuf:"bytes,8,rep,name=peers,proto3" json:"peers,omitempty"`
+	HostNetworks   []string               `protobuf:"bytes,9,rep,name=host_networks,json=hostNetworks,proto3" json:"host_networks,omitempty"` // networks of the host that are not this component's
+	Firewall       HostFirewall           `protobuf:"varint,10,opt,name=firewall,proto3,enum=kild.network.v1.HostFirewall" json:"firewall,omitempty"`
+	RefusedPackets uint64                 `protobuf:"varint,11,opt,name=refused_packets,json=refusedPackets,proto3" json:"refused_packets,omitempty"` // from other nodes, for an environment they were not for
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *MeshStatus) Reset() {
+	*x = MeshStatus{}
+	mi := &file_kild_network_v1_network_proto_msgTypes[45]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MeshStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MeshStatus) ProtoMessage() {}
+
+func (x *MeshStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_network_v1_network_proto_msgTypes[45]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MeshStatus.ProtoReflect.Descriptor instead.
+func (*MeshStatus) Descriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *MeshStatus) GetGeneration() uint64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
+}
+
+func (x *MeshStatus) GetPublicKey() string {
+	if x != nil {
+		return x.PublicKey
+	}
+	return ""
+}
+
+func (x *MeshStatus) GetListenPort() uint32 {
+	if x != nil {
+		return x.ListenPort
+	}
+	return 0
+}
+
+func (x *MeshStatus) GetProblem() MeshProblem {
+	if x != nil {
+		return x.Problem
+	}
+	return MeshProblem_MESH_PROBLEM_UNSPECIFIED
+}
+
+func (x *MeshStatus) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *MeshStatus) GetMtu() uint32 {
+	if x != nil {
+		return x.Mtu
+	}
+	return 0
+}
+
+func (x *MeshStatus) GetIpv6Forwarding() bool {
+	if x != nil {
+		return x.Ipv6Forwarding
+	}
+	return false
+}
+
+func (x *MeshStatus) GetPeers() []*MeshPeerStatus {
+	if x != nil {
+		return x.Peers
+	}
+	return nil
+}
+
+func (x *MeshStatus) GetHostNetworks() []string {
+	if x != nil {
+		return x.HostNetworks
+	}
+	return nil
+}
+
+func (x *MeshStatus) GetFirewall() HostFirewall {
+	if x != nil {
+		return x.Firewall
+	}
+	return HostFirewall_HOST_FIREWALL_UNSPECIFIED
+}
+
+func (x *MeshStatus) GetRefusedPackets() uint64 {
+	if x != nil {
+		return x.RefusedPackets
+	}
+	return 0
+}
+
+type SetMeshResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        *MeshStatus            `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetMeshResponse) Reset() {
+	*x = SetMeshResponse{}
+	mi := &file_kild_network_v1_network_proto_msgTypes[46]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetMeshResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetMeshResponse) ProtoMessage() {}
+
+func (x *SetMeshResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_network_v1_network_proto_msgTypes[46]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetMeshResponse.ProtoReflect.Descriptor instead.
+func (*SetMeshResponse) Descriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{46}
+}
+
+func (x *SetMeshResponse) GetStatus() *MeshStatus {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
+// RemoteWorkload is a healthy workload on another node.
+type RemoteWorkload struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	NetworkId     string                 `protobuf:"bytes,1,opt,name=network_id,json=networkId,proto3" json:"network_id,omitempty"`
+	NodeId        string                 `protobuf:"bytes,2,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	Aliases       []string               `protobuf:"bytes,3,rep,name=aliases,proto3" json:"aliases,omitempty"` // "api", "1.api"
+	Ipv4          string                 `protobuf:"bytes,4,opt,name=ipv4,proto3" json:"ipv4,omitempty"`
+	Ipv6          string                 `protobuf:"bytes,5,opt,name=ipv6,proto3" json:"ipv6,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoteWorkload) Reset() {
+	*x = RemoteWorkload{}
+	mi := &file_kild_network_v1_network_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoteWorkload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoteWorkload) ProtoMessage() {}
+
+func (x *RemoteWorkload) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_network_v1_network_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoteWorkload.ProtoReflect.Descriptor instead.
+func (*RemoteWorkload) Descriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *RemoteWorkload) GetNetworkId() string {
+	if x != nil {
+		return x.NetworkId
+	}
+	return ""
+}
+
+func (x *RemoteWorkload) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *RemoteWorkload) GetAliases() []string {
+	if x != nil {
+		return x.Aliases
+	}
+	return nil
+}
+
+func (x *RemoteWorkload) GetIpv4() string {
+	if x != nil {
+		return x.Ipv4
+	}
+	return ""
+}
+
+func (x *RemoteWorkload) GetIpv6() string {
+	if x != nil {
+		return x.Ipv6
+	}
+	return ""
+}
+
+type SetRemoteNamesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Generation    uint64                 `protobuf:"varint,1,opt,name=generation,proto3" json:"generation,omitempty"`
+	TtlSeconds    uint32                 `protobuf:"varint,2,opt,name=ttl_seconds,json=ttlSeconds,proto3" json:"ttl_seconds,omitempty"` // the most a client may cache an answer that holds one of these
+	Workloads     []*RemoteWorkload      `protobuf:"bytes,3,rep,name=workloads,proto3" json:"workloads,omitempty"`                      // the whole set
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetRemoteNamesRequest) Reset() {
+	*x = SetRemoteNamesRequest{}
+	mi := &file_kild_network_v1_network_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetRemoteNamesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetRemoteNamesRequest) ProtoMessage() {}
+
+func (x *SetRemoteNamesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_network_v1_network_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetRemoteNamesRequest.ProtoReflect.Descriptor instead.
+func (*SetRemoteNamesRequest) Descriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *SetRemoteNamesRequest) GetGeneration() uint64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
+}
+
+func (x *SetRemoteNamesRequest) GetTtlSeconds() uint32 {
+	if x != nil {
+		return x.TtlSeconds
+	}
+	return 0
+}
+
+func (x *SetRemoteNamesRequest) GetWorkloads() []*RemoteWorkload {
+	if x != nil {
+		return x.Workloads
+	}
+	return nil
+}
+
+type SetRemoteNamesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Generation    uint64                 `protobuf:"varint,1,opt,name=generation,proto3" json:"generation,omitempty"` // held
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetRemoteNamesResponse) Reset() {
+	*x = SetRemoteNamesResponse{}
+	mi := &file_kild_network_v1_network_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetRemoteNamesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetRemoteNamesResponse) ProtoMessage() {}
+
+func (x *SetRemoteNamesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_network_v1_network_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetRemoteNamesResponse.ProtoReflect.Descriptor instead.
+func (*SetRemoteNamesResponse) Descriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *SetRemoteNamesResponse) GetGeneration() uint64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
+}
+
 var File_kild_network_v1_network_proto protoreflect.FileDescriptor
 
 const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\n" +
-	"\x1dkild/network/v1/network.proto\x12\x0fkild.network.v1\x1a!kild/component/v1/component.proto\"\x99\x04\n" +
+	"\x1dkild/network/v1/network.proto\x12\x0fkild.network.v1\x1a!kild/component/v1/component.proto\"\xba\x04\n" +
 	"\fCapabilities\x12\x12\n" +
 	"\x04ipv4\x18\x01 \x01(\bR\x04ipv4\x12\x12\n" +
 	"\x04ipv6\x18\x02 \x01(\bR\x04ipv6\x12J\n" +
@@ -2625,10 +3511,12 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\aconnect\x18\x0e \x01(\bR\aconnect\x12\x1a\n" +
 	"\bservices\x18\x0f \x01(\bR\bservices\x12\x1d\n" +
 	"\n" +
-	"host_paths\x18\x10 \x01(\bR\thostPaths\"\x18\n" +
+	"host_paths\x18\x10 \x01(\bR\thostPaths\x12\x1f\n" +
+	"\vcore_ranges\x18\x11 \x01(\bR\n" +
+	"coreRanges\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"\\\n" +
 	"\x17GetCapabilitiesResponse\x12A\n" +
-	"\fcapabilities\x18\x01 \x01(\v2\x1d.kild.network.v1.CapabilitiesR\fcapabilities\"\xb2\x01\n" +
+	"\fcapabilities\x18\x01 \x01(\v2\x1d.kild.network.v1.CapabilitiesR\fcapabilities\"\xec\x01\n" +
 	"\vNetworkSpec\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -2636,7 +3524,9 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\x0eenvironment_id\x18\x03 \x01(\tR\renvironmentId\x12\x12\n" +
 	"\x04ipv4\x18\x04 \x01(\bR\x04ipv4\x12\x12\n" +
 	"\x04ipv6\x18\x05 \x01(\bR\x04ipv6\x12%\n" +
-	"\x0ereachable_from\x18\x06 \x03(\tR\rreachableFrom\"\xcd\x01\n" +
+	"\x0ereachable_from\x18\x06 \x03(\tR\rreachableFrom\x12\x1b\n" +
+	"\tipv4_cidr\x18\a \x01(\tR\bipv4Cidr\x12\x1b\n" +
+	"\tipv6_cidr\x18\b \x01(\tR\bipv6Cidr\"\xcd\x01\n" +
 	"\aNetwork\x120\n" +
 	"\x04spec\x18\x01 \x01(\v2\x1c.kild.network.v1.NetworkSpecR\x04spec\x12\x1b\n" +
 	"\tipv4_cidr\x18\x02 \x01(\tR\bipv4Cidr\x12\x1b\n" +
@@ -2807,12 +3697,102 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06device\x18\x02 \x01(\tR\x06device\"G\n" +
 	"\x14SetHostPathsResponse\x12/\n" +
-	"\x05paths\x18\x01 \x03(\v2\x19.kild.network.v1.HostPathR\x05paths*\x82\x01\n" +
+	"\x05paths\x18\x01 \x03(\v2\x19.kild.network.v1.HostPathR\x05paths\"\x94\x01\n" +
+	"\bMeshPeer\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1d\n" +
+	"\n" +
+	"public_key\x18\x02 \x01(\tR\tpublicKey\x12\x18\n" +
+	"\aaddress\x18\x03 \x01(\tR\aaddress\x12\x1c\n" +
+	"\tendpoints\x18\x04 \x03(\tR\tendpoints\x12\x18\n" +
+	"\aallowed\x18\x05 \x03(\tR\aallowed\"k\n" +
+	"\vMeshNetwork\x12\x1d\n" +
+	"\n" +
+	"network_id\x18\x01 \x01(\tR\tnetworkId\x12\x16\n" +
+	"\x06remote\x18\x02 \x03(\tR\x06remote\x12%\n" +
+	"\x0ereachable_from\x18\x03 \x03(\tR\rreachableFrom\"\x94\x04\n" +
+	"\x0eSetMeshRequest\x12\x1e\n" +
+	"\n" +
+	"generation\x18\x01 \x01(\x04R\n" +
+	"generation\x12\x18\n" +
+	"\aenabled\x18\x02 \x01(\bR\aenabled\x12\x18\n" +
+	"\aaddress\x18\x03 \x01(\tR\aaddress\x12\x1f\n" +
+	"\vlisten_port\x18\x04 \x01(\rR\n" +
+	"listenPort\x12\x10\n" +
+	"\x03mtu\x18\x05 \x01(\rR\x03mtu\x12+\n" +
+	"\x11keepalive_seconds\x18\x06 \x01(\rR\x10keepaliveSeconds\x12,\n" +
+	"\x12dead_after_seconds\x18\a \x01(\rR\x10deadAfterSeconds\x120\n" +
+	"\x14endpoint_try_seconds\x18\b \x01(\rR\x12endpointTrySeconds\x12#\n" +
+	"\rcheck_seconds\x18\t \x01(\rR\fcheckSeconds\x12/\n" +
+	"\x05peers\x18\n" +
+	" \x03(\v2\x19.kild.network.v1.MeshPeerR\x05peers\x128\n" +
+	"\bnetworks\x18\v \x03(\v2\x1c.kild.network.v1.MeshNetworkR\bnetworks\x12%\n" +
+	"\x0erouter_address\x18\f \x01(\tR\rrouterAddress\x12!\n" +
+	"\fservice_port\x18\r \x01(\rR\vservicePort\x12\x14\n" +
+	"\x05probe\x18\x0e \x03(\tR\x05probe\"\xff\x01\n" +
+	"\x0eMeshPeerStatus\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1a\n" +
+	"\bendpoint\x18\x02 \x01(\tR\bendpoint\x12*\n" +
+	"\x11last_handshake_ms\x18\x03 \x01(\x03R\x0flastHandshakeMs\x12\x1b\n" +
+	"\tsilent_ms\x18\x04 \x01(\x03R\bsilentMs\x12\x19\n" +
+	"\brx_bytes\x18\x05 \x01(\x04R\arxBytes\x12\x19\n" +
+	"\btx_bytes\x18\x06 \x01(\x04R\atxBytes\x12\x1d\n" +
+	"\n" +
+	"rtt_micros\x18\a \x01(\rR\trttMicros\x12\x1a\n" +
+	"\barriving\x18\b \x01(\bR\barriving\"\xb9\x03\n" +
+	"\n" +
+	"MeshStatus\x12\x1e\n" +
+	"\n" +
+	"generation\x18\x01 \x01(\x04R\n" +
+	"generation\x12\x1d\n" +
+	"\n" +
+	"public_key\x18\x02 \x01(\tR\tpublicKey\x12\x1f\n" +
+	"\vlisten_port\x18\x03 \x01(\rR\n" +
+	"listenPort\x126\n" +
+	"\aproblem\x18\x04 \x01(\x0e2\x1c.kild.network.v1.MeshProblemR\aproblem\x12\x18\n" +
+	"\amessage\x18\x05 \x01(\tR\amessage\x12\x10\n" +
+	"\x03mtu\x18\x06 \x01(\rR\x03mtu\x12'\n" +
+	"\x0fipv6_forwarding\x18\a \x01(\bR\x0eipv6Forwarding\x125\n" +
+	"\x05peers\x18\b \x03(\v2\x1f.kild.network.v1.MeshPeerStatusR\x05peers\x12#\n" +
+	"\rhost_networks\x18\t \x03(\tR\fhostNetworks\x129\n" +
+	"\bfirewall\x18\n" +
+	" \x01(\x0e2\x1d.kild.network.v1.HostFirewallR\bfirewall\x12'\n" +
+	"\x0frefused_packets\x18\v \x01(\x04R\x0erefusedPackets\"F\n" +
+	"\x0fSetMeshResponse\x123\n" +
+	"\x06status\x18\x01 \x01(\v2\x1b.kild.network.v1.MeshStatusR\x06status\"\x8a\x01\n" +
+	"\x0eRemoteWorkload\x12\x1d\n" +
+	"\n" +
+	"network_id\x18\x01 \x01(\tR\tnetworkId\x12\x17\n" +
+	"\anode_id\x18\x02 \x01(\tR\x06nodeId\x12\x18\n" +
+	"\aaliases\x18\x03 \x03(\tR\aaliases\x12\x12\n" +
+	"\x04ipv4\x18\x04 \x01(\tR\x04ipv4\x12\x12\n" +
+	"\x04ipv6\x18\x05 \x01(\tR\x04ipv6\"\x97\x01\n" +
+	"\x15SetRemoteNamesRequest\x12\x1e\n" +
+	"\n" +
+	"generation\x18\x01 \x01(\x04R\n" +
+	"generation\x12\x1f\n" +
+	"\vttl_seconds\x18\x02 \x01(\rR\n" +
+	"ttlSeconds\x12=\n" +
+	"\tworkloads\x18\x03 \x03(\v2\x1f.kild.network.v1.RemoteWorkloadR\tworkloads\"8\n" +
+	"\x16SetRemoteNamesResponse\x12\x1e\n" +
+	"\n" +
+	"generation\x18\x01 \x01(\x04R\n" +
+	"generation*\x82\x01\n" +
 	"\x0eAttachmentKind\x12\x1f\n" +
 	"\x1bATTACHMENT_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15ATTACHMENT_KIND_NETNS\x10\x01\x12\x17\n" +
 	"\x13ATTACHMENT_KIND_TAP\x10\x02\x12\x1b\n" +
-	"\x17ATTACHMENT_KIND_FOREIGN\x10\x032\x95\t\n" +
+	"\x17ATTACHMENT_KIND_FOREIGN\x10\x03*\x95\x01\n" +
+	"\vMeshProblem\x12\x1c\n" +
+	"\x18MESH_PROBLEM_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15MESH_PROBLEM_NO_TOOLS\x10\x01\x12\x1a\n" +
+	"\x16MESH_PROBLEM_NO_MODULE\x10\x02\x12\x18\n" +
+	"\x14MESH_PROBLEM_NO_PORT\x10\x03\x12\x17\n" +
+	"\x13MESH_PROBLEM_FAILED\x10\x04*a\n" +
+	"\fHostFirewall\x12\x1d\n" +
+	"\x19HOST_FIREWALL_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11HOST_FIREWALL_UFW\x10\x01\x12\x1b\n" +
+	"\x17HOST_FIREWALL_FIREWALLD\x10\x022\xc6\n" +
+	"\n" +
 	"\x0eNetworkService\x12d\n" +
 	"\x0fGetCapabilities\x12'.kild.network.v1.GetCapabilitiesRequest\x1a(.kild.network.v1.GetCapabilitiesResponse\x12O\n" +
 	"\bValidate\x12 .kild.network.v1.ValidateRequest\x1a!.kild.network.v1.ValidateResponse\x12^\n" +
@@ -2827,7 +3807,9 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\n" +
 	"SetConnect\x12\".kild.network.v1.SetConnectRequest\x1a#.kild.network.v1.SetConnectResponse\x12X\n" +
 	"\vSetServices\x12#.kild.network.v1.SetServicesRequest\x1a$.kild.network.v1.SetServicesResponse\x12[\n" +
-	"\fSetHostPaths\x12$.kild.network.v1.SetHostPathsRequest\x1a%.kild.network.v1.SetHostPathsResponseB9Z7github.com/lu2000luk/kild/gen/kild/network/v1;networkv1b\x06proto3"
+	"\fSetHostPaths\x12$.kild.network.v1.SetHostPathsRequest\x1a%.kild.network.v1.SetHostPathsResponse\x12L\n" +
+	"\aSetMesh\x12\x1f.kild.network.v1.SetMeshRequest\x1a .kild.network.v1.SetMeshResponse\x12a\n" +
+	"\x0eSetRemoteNames\x12&.kild.network.v1.SetRemoteNamesRequest\x1a'.kild.network.v1.SetRemoteNamesResponseB9Z7github.com/lu2000luk/kild/gen/kild/network/v1;networkv1b\x06proto3"
 
 var (
 	file_kild_network_v1_network_proto_rawDescOnce sync.Once
@@ -2841,112 +3823,134 @@ func file_kild_network_v1_network_proto_rawDescGZIP() []byte {
 	return file_kild_network_v1_network_proto_rawDescData
 }
 
-var file_kild_network_v1_network_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_kild_network_v1_network_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
+var file_kild_network_v1_network_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_kild_network_v1_network_proto_msgTypes = make([]protoimpl.MessageInfo, 50)
 var file_kild_network_v1_network_proto_goTypes = []any{
 	(AttachmentKind)(0),             // 0: kild.network.v1.AttachmentKind
-	(*Capabilities)(nil),            // 1: kild.network.v1.Capabilities
-	(*GetCapabilitiesRequest)(nil),  // 2: kild.network.v1.GetCapabilitiesRequest
-	(*GetCapabilitiesResponse)(nil), // 3: kild.network.v1.GetCapabilitiesResponse
-	(*NetworkSpec)(nil),             // 4: kild.network.v1.NetworkSpec
-	(*Network)(nil),                 // 5: kild.network.v1.Network
-	(*ValidateRequest)(nil),         // 6: kild.network.v1.ValidateRequest
-	(*ValidateResponse)(nil),        // 7: kild.network.v1.ValidateResponse
-	(*EnsureNetworkRequest)(nil),    // 8: kild.network.v1.EnsureNetworkRequest
-	(*EnsureNetworkResponse)(nil),   // 9: kild.network.v1.EnsureNetworkResponse
-	(*DeleteNetworkRequest)(nil),    // 10: kild.network.v1.DeleteNetworkRequest
-	(*DeleteNetworkResponse)(nil),   // 11: kild.network.v1.DeleteNetworkResponse
-	(*ListNetworksRequest)(nil),     // 12: kild.network.v1.ListNetworksRequest
-	(*ListNetworksResponse)(nil),    // 13: kild.network.v1.ListNetworksResponse
-	(*HostPort)(nil),                // 14: kild.network.v1.HostPort
-	(*AttachRequest)(nil),           // 15: kild.network.v1.AttachRequest
-	(*EgressPolicy)(nil),            // 16: kild.network.v1.EgressPolicy
-	(*EgressPath)(nil),              // 17: kild.network.v1.EgressPath
-	(*WireGuardPath)(nil),           // 18: kild.network.v1.WireGuardPath
-	(*Limits)(nil),                  // 19: kild.network.v1.Limits
-	(*Attachment)(nil),              // 20: kild.network.v1.Attachment
-	(*AttachResponse)(nil),          // 21: kild.network.v1.AttachResponse
-	(*DetachRequest)(nil),           // 22: kild.network.v1.DetachRequest
-	(*DetachResponse)(nil),          // 23: kild.network.v1.DetachResponse
-	(*ListAttachmentsRequest)(nil),  // 24: kild.network.v1.ListAttachmentsRequest
-	(*ListAttachmentsResponse)(nil), // 25: kild.network.v1.ListAttachmentsResponse
-	(*WireRef)(nil),                 // 26: kild.network.v1.WireRef
-	(*WatchTrafficRequest)(nil),     // 27: kild.network.v1.WatchTrafficRequest
-	(*WireSample)(nil),              // 28: kild.network.v1.WireSample
-	(*WatchTrafficResponse)(nil),    // 29: kild.network.v1.WatchTrafficResponse
-	(*ProbeRequest)(nil),            // 30: kild.network.v1.ProbeRequest
-	(*ProbeResponse)(nil),           // 31: kild.network.v1.ProbeResponse
-	(*ConnectPeer)(nil),             // 32: kild.network.v1.ConnectPeer
-	(*SetConnectRequest)(nil),       // 33: kild.network.v1.SetConnectRequest
-	(*ConnectPeerStatus)(nil),       // 34: kild.network.v1.ConnectPeerStatus
-	(*SetConnectResponse)(nil),      // 35: kild.network.v1.SetConnectResponse
-	(*NodeService)(nil),             // 36: kild.network.v1.NodeService
-	(*SetServicesRequest)(nil),      // 37: kild.network.v1.SetServicesRequest
-	(*SetServicesResponse)(nil),     // 38: kild.network.v1.SetServicesResponse
-	(*SetHostPathsRequest)(nil),     // 39: kild.network.v1.SetHostPathsRequest
-	(*HostPath)(nil),                // 40: kild.network.v1.HostPath
-	(*SetHostPathsResponse)(nil),    // 41: kild.network.v1.SetHostPathsResponse
-	(*v1.Diagnostics)(nil),          // 42: kild.component.v1.Diagnostics
+	(MeshProblem)(0),                // 1: kild.network.v1.MeshProblem
+	(HostFirewall)(0),               // 2: kild.network.v1.HostFirewall
+	(*Capabilities)(nil),            // 3: kild.network.v1.Capabilities
+	(*GetCapabilitiesRequest)(nil),  // 4: kild.network.v1.GetCapabilitiesRequest
+	(*GetCapabilitiesResponse)(nil), // 5: kild.network.v1.GetCapabilitiesResponse
+	(*NetworkSpec)(nil),             // 6: kild.network.v1.NetworkSpec
+	(*Network)(nil),                 // 7: kild.network.v1.Network
+	(*ValidateRequest)(nil),         // 8: kild.network.v1.ValidateRequest
+	(*ValidateResponse)(nil),        // 9: kild.network.v1.ValidateResponse
+	(*EnsureNetworkRequest)(nil),    // 10: kild.network.v1.EnsureNetworkRequest
+	(*EnsureNetworkResponse)(nil),   // 11: kild.network.v1.EnsureNetworkResponse
+	(*DeleteNetworkRequest)(nil),    // 12: kild.network.v1.DeleteNetworkRequest
+	(*DeleteNetworkResponse)(nil),   // 13: kild.network.v1.DeleteNetworkResponse
+	(*ListNetworksRequest)(nil),     // 14: kild.network.v1.ListNetworksRequest
+	(*ListNetworksResponse)(nil),    // 15: kild.network.v1.ListNetworksResponse
+	(*HostPort)(nil),                // 16: kild.network.v1.HostPort
+	(*AttachRequest)(nil),           // 17: kild.network.v1.AttachRequest
+	(*EgressPolicy)(nil),            // 18: kild.network.v1.EgressPolicy
+	(*EgressPath)(nil),              // 19: kild.network.v1.EgressPath
+	(*WireGuardPath)(nil),           // 20: kild.network.v1.WireGuardPath
+	(*Limits)(nil),                  // 21: kild.network.v1.Limits
+	(*Attachment)(nil),              // 22: kild.network.v1.Attachment
+	(*AttachResponse)(nil),          // 23: kild.network.v1.AttachResponse
+	(*DetachRequest)(nil),           // 24: kild.network.v1.DetachRequest
+	(*DetachResponse)(nil),          // 25: kild.network.v1.DetachResponse
+	(*ListAttachmentsRequest)(nil),  // 26: kild.network.v1.ListAttachmentsRequest
+	(*ListAttachmentsResponse)(nil), // 27: kild.network.v1.ListAttachmentsResponse
+	(*WireRef)(nil),                 // 28: kild.network.v1.WireRef
+	(*WatchTrafficRequest)(nil),     // 29: kild.network.v1.WatchTrafficRequest
+	(*WireSample)(nil),              // 30: kild.network.v1.WireSample
+	(*WatchTrafficResponse)(nil),    // 31: kild.network.v1.WatchTrafficResponse
+	(*ProbeRequest)(nil),            // 32: kild.network.v1.ProbeRequest
+	(*ProbeResponse)(nil),           // 33: kild.network.v1.ProbeResponse
+	(*ConnectPeer)(nil),             // 34: kild.network.v1.ConnectPeer
+	(*SetConnectRequest)(nil),       // 35: kild.network.v1.SetConnectRequest
+	(*ConnectPeerStatus)(nil),       // 36: kild.network.v1.ConnectPeerStatus
+	(*SetConnectResponse)(nil),      // 37: kild.network.v1.SetConnectResponse
+	(*NodeService)(nil),             // 38: kild.network.v1.NodeService
+	(*SetServicesRequest)(nil),      // 39: kild.network.v1.SetServicesRequest
+	(*SetServicesResponse)(nil),     // 40: kild.network.v1.SetServicesResponse
+	(*SetHostPathsRequest)(nil),     // 41: kild.network.v1.SetHostPathsRequest
+	(*HostPath)(nil),                // 42: kild.network.v1.HostPath
+	(*SetHostPathsResponse)(nil),    // 43: kild.network.v1.SetHostPathsResponse
+	(*MeshPeer)(nil),                // 44: kild.network.v1.MeshPeer
+	(*MeshNetwork)(nil),             // 45: kild.network.v1.MeshNetwork
+	(*SetMeshRequest)(nil),          // 46: kild.network.v1.SetMeshRequest
+	(*MeshPeerStatus)(nil),          // 47: kild.network.v1.MeshPeerStatus
+	(*MeshStatus)(nil),              // 48: kild.network.v1.MeshStatus
+	(*SetMeshResponse)(nil),         // 49: kild.network.v1.SetMeshResponse
+	(*RemoteWorkload)(nil),          // 50: kild.network.v1.RemoteWorkload
+	(*SetRemoteNamesRequest)(nil),   // 51: kild.network.v1.SetRemoteNamesRequest
+	(*SetRemoteNamesResponse)(nil),  // 52: kild.network.v1.SetRemoteNamesResponse
+	(*v1.Diagnostics)(nil),          // 53: kild.component.v1.Diagnostics
 }
 var file_kild_network_v1_network_proto_depIdxs = []int32{
 	0,  // 0: kild.network.v1.Capabilities.attachment_kinds:type_name -> kild.network.v1.AttachmentKind
-	1,  // 1: kild.network.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.network.v1.Capabilities
-	4,  // 2: kild.network.v1.Network.spec:type_name -> kild.network.v1.NetworkSpec
-	4,  // 3: kild.network.v1.ValidateRequest.spec:type_name -> kild.network.v1.NetworkSpec
-	42, // 4: kild.network.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
-	4,  // 5: kild.network.v1.EnsureNetworkRequest.spec:type_name -> kild.network.v1.NetworkSpec
-	5,  // 6: kild.network.v1.EnsureNetworkResponse.network:type_name -> kild.network.v1.Network
-	5,  // 7: kild.network.v1.ListNetworksResponse.networks:type_name -> kild.network.v1.Network
-	14, // 8: kild.network.v1.AttachRequest.host_ports:type_name -> kild.network.v1.HostPort
+	3,  // 1: kild.network.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.network.v1.Capabilities
+	6,  // 2: kild.network.v1.Network.spec:type_name -> kild.network.v1.NetworkSpec
+	6,  // 3: kild.network.v1.ValidateRequest.spec:type_name -> kild.network.v1.NetworkSpec
+	53, // 4: kild.network.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	6,  // 5: kild.network.v1.EnsureNetworkRequest.spec:type_name -> kild.network.v1.NetworkSpec
+	7,  // 6: kild.network.v1.EnsureNetworkResponse.network:type_name -> kild.network.v1.Network
+	7,  // 7: kild.network.v1.ListNetworksResponse.networks:type_name -> kild.network.v1.Network
+	16, // 8: kild.network.v1.AttachRequest.host_ports:type_name -> kild.network.v1.HostPort
 	0,  // 9: kild.network.v1.AttachRequest.kind:type_name -> kild.network.v1.AttachmentKind
-	19, // 10: kild.network.v1.AttachRequest.limits:type_name -> kild.network.v1.Limits
-	16, // 11: kild.network.v1.AttachRequest.egress:type_name -> kild.network.v1.EgressPolicy
-	17, // 12: kild.network.v1.EgressPolicy.path:type_name -> kild.network.v1.EgressPath
-	18, // 13: kild.network.v1.EgressPath.wireguard:type_name -> kild.network.v1.WireGuardPath
+	21, // 10: kild.network.v1.AttachRequest.limits:type_name -> kild.network.v1.Limits
+	18, // 11: kild.network.v1.AttachRequest.egress:type_name -> kild.network.v1.EgressPolicy
+	19, // 12: kild.network.v1.EgressPolicy.path:type_name -> kild.network.v1.EgressPath
+	20, // 13: kild.network.v1.EgressPath.wireguard:type_name -> kild.network.v1.WireGuardPath
 	0,  // 14: kild.network.v1.Attachment.kind:type_name -> kild.network.v1.AttachmentKind
-	19, // 15: kild.network.v1.Attachment.limits:type_name -> kild.network.v1.Limits
-	16, // 16: kild.network.v1.Attachment.egress:type_name -> kild.network.v1.EgressPolicy
-	20, // 17: kild.network.v1.AttachResponse.attachment:type_name -> kild.network.v1.Attachment
-	20, // 18: kild.network.v1.ListAttachmentsResponse.attachments:type_name -> kild.network.v1.Attachment
-	26, // 19: kild.network.v1.WatchTrafficRequest.wires:type_name -> kild.network.v1.WireRef
-	28, // 20: kild.network.v1.WatchTrafficResponse.wires:type_name -> kild.network.v1.WireSample
-	16, // 21: kild.network.v1.ProbeRequest.egress:type_name -> kild.network.v1.EgressPolicy
-	32, // 22: kild.network.v1.SetConnectRequest.peers:type_name -> kild.network.v1.ConnectPeer
-	34, // 23: kild.network.v1.SetConnectResponse.peers:type_name -> kild.network.v1.ConnectPeerStatus
-	36, // 24: kild.network.v1.SetServicesRequest.services:type_name -> kild.network.v1.NodeService
-	17, // 25: kild.network.v1.SetHostPathsRequest.paths:type_name -> kild.network.v1.EgressPath
-	40, // 26: kild.network.v1.SetHostPathsResponse.paths:type_name -> kild.network.v1.HostPath
-	2,  // 27: kild.network.v1.NetworkService.GetCapabilities:input_type -> kild.network.v1.GetCapabilitiesRequest
-	6,  // 28: kild.network.v1.NetworkService.Validate:input_type -> kild.network.v1.ValidateRequest
-	8,  // 29: kild.network.v1.NetworkService.EnsureNetwork:input_type -> kild.network.v1.EnsureNetworkRequest
-	10, // 30: kild.network.v1.NetworkService.DeleteNetwork:input_type -> kild.network.v1.DeleteNetworkRequest
-	12, // 31: kild.network.v1.NetworkService.ListNetworks:input_type -> kild.network.v1.ListNetworksRequest
-	15, // 32: kild.network.v1.NetworkService.Attach:input_type -> kild.network.v1.AttachRequest
-	22, // 33: kild.network.v1.NetworkService.Detach:input_type -> kild.network.v1.DetachRequest
-	24, // 34: kild.network.v1.NetworkService.ListAttachments:input_type -> kild.network.v1.ListAttachmentsRequest
-	27, // 35: kild.network.v1.NetworkService.WatchTraffic:input_type -> kild.network.v1.WatchTrafficRequest
-	30, // 36: kild.network.v1.NetworkService.Probe:input_type -> kild.network.v1.ProbeRequest
-	33, // 37: kild.network.v1.NetworkService.SetConnect:input_type -> kild.network.v1.SetConnectRequest
-	37, // 38: kild.network.v1.NetworkService.SetServices:input_type -> kild.network.v1.SetServicesRequest
-	39, // 39: kild.network.v1.NetworkService.SetHostPaths:input_type -> kild.network.v1.SetHostPathsRequest
-	3,  // 40: kild.network.v1.NetworkService.GetCapabilities:output_type -> kild.network.v1.GetCapabilitiesResponse
-	7,  // 41: kild.network.v1.NetworkService.Validate:output_type -> kild.network.v1.ValidateResponse
-	9,  // 42: kild.network.v1.NetworkService.EnsureNetwork:output_type -> kild.network.v1.EnsureNetworkResponse
-	11, // 43: kild.network.v1.NetworkService.DeleteNetwork:output_type -> kild.network.v1.DeleteNetworkResponse
-	13, // 44: kild.network.v1.NetworkService.ListNetworks:output_type -> kild.network.v1.ListNetworksResponse
-	21, // 45: kild.network.v1.NetworkService.Attach:output_type -> kild.network.v1.AttachResponse
-	23, // 46: kild.network.v1.NetworkService.Detach:output_type -> kild.network.v1.DetachResponse
-	25, // 47: kild.network.v1.NetworkService.ListAttachments:output_type -> kild.network.v1.ListAttachmentsResponse
-	29, // 48: kild.network.v1.NetworkService.WatchTraffic:output_type -> kild.network.v1.WatchTrafficResponse
-	31, // 49: kild.network.v1.NetworkService.Probe:output_type -> kild.network.v1.ProbeResponse
-	35, // 50: kild.network.v1.NetworkService.SetConnect:output_type -> kild.network.v1.SetConnectResponse
-	38, // 51: kild.network.v1.NetworkService.SetServices:output_type -> kild.network.v1.SetServicesResponse
-	41, // 52: kild.network.v1.NetworkService.SetHostPaths:output_type -> kild.network.v1.SetHostPathsResponse
-	40, // [40:53] is the sub-list for method output_type
-	27, // [27:40] is the sub-list for method input_type
-	27, // [27:27] is the sub-list for extension type_name
-	27, // [27:27] is the sub-list for extension extendee
-	0,  // [0:27] is the sub-list for field type_name
+	21, // 15: kild.network.v1.Attachment.limits:type_name -> kild.network.v1.Limits
+	18, // 16: kild.network.v1.Attachment.egress:type_name -> kild.network.v1.EgressPolicy
+	22, // 17: kild.network.v1.AttachResponse.attachment:type_name -> kild.network.v1.Attachment
+	22, // 18: kild.network.v1.ListAttachmentsResponse.attachments:type_name -> kild.network.v1.Attachment
+	28, // 19: kild.network.v1.WatchTrafficRequest.wires:type_name -> kild.network.v1.WireRef
+	30, // 20: kild.network.v1.WatchTrafficResponse.wires:type_name -> kild.network.v1.WireSample
+	18, // 21: kild.network.v1.ProbeRequest.egress:type_name -> kild.network.v1.EgressPolicy
+	34, // 22: kild.network.v1.SetConnectRequest.peers:type_name -> kild.network.v1.ConnectPeer
+	36, // 23: kild.network.v1.SetConnectResponse.peers:type_name -> kild.network.v1.ConnectPeerStatus
+	38, // 24: kild.network.v1.SetServicesRequest.services:type_name -> kild.network.v1.NodeService
+	19, // 25: kild.network.v1.SetHostPathsRequest.paths:type_name -> kild.network.v1.EgressPath
+	42, // 26: kild.network.v1.SetHostPathsResponse.paths:type_name -> kild.network.v1.HostPath
+	44, // 27: kild.network.v1.SetMeshRequest.peers:type_name -> kild.network.v1.MeshPeer
+	45, // 28: kild.network.v1.SetMeshRequest.networks:type_name -> kild.network.v1.MeshNetwork
+	1,  // 29: kild.network.v1.MeshStatus.problem:type_name -> kild.network.v1.MeshProblem
+	47, // 30: kild.network.v1.MeshStatus.peers:type_name -> kild.network.v1.MeshPeerStatus
+	2,  // 31: kild.network.v1.MeshStatus.firewall:type_name -> kild.network.v1.HostFirewall
+	48, // 32: kild.network.v1.SetMeshResponse.status:type_name -> kild.network.v1.MeshStatus
+	50, // 33: kild.network.v1.SetRemoteNamesRequest.workloads:type_name -> kild.network.v1.RemoteWorkload
+	4,  // 34: kild.network.v1.NetworkService.GetCapabilities:input_type -> kild.network.v1.GetCapabilitiesRequest
+	8,  // 35: kild.network.v1.NetworkService.Validate:input_type -> kild.network.v1.ValidateRequest
+	10, // 36: kild.network.v1.NetworkService.EnsureNetwork:input_type -> kild.network.v1.EnsureNetworkRequest
+	12, // 37: kild.network.v1.NetworkService.DeleteNetwork:input_type -> kild.network.v1.DeleteNetworkRequest
+	14, // 38: kild.network.v1.NetworkService.ListNetworks:input_type -> kild.network.v1.ListNetworksRequest
+	17, // 39: kild.network.v1.NetworkService.Attach:input_type -> kild.network.v1.AttachRequest
+	24, // 40: kild.network.v1.NetworkService.Detach:input_type -> kild.network.v1.DetachRequest
+	26, // 41: kild.network.v1.NetworkService.ListAttachments:input_type -> kild.network.v1.ListAttachmentsRequest
+	29, // 42: kild.network.v1.NetworkService.WatchTraffic:input_type -> kild.network.v1.WatchTrafficRequest
+	32, // 43: kild.network.v1.NetworkService.Probe:input_type -> kild.network.v1.ProbeRequest
+	35, // 44: kild.network.v1.NetworkService.SetConnect:input_type -> kild.network.v1.SetConnectRequest
+	39, // 45: kild.network.v1.NetworkService.SetServices:input_type -> kild.network.v1.SetServicesRequest
+	41, // 46: kild.network.v1.NetworkService.SetHostPaths:input_type -> kild.network.v1.SetHostPathsRequest
+	46, // 47: kild.network.v1.NetworkService.SetMesh:input_type -> kild.network.v1.SetMeshRequest
+	51, // 48: kild.network.v1.NetworkService.SetRemoteNames:input_type -> kild.network.v1.SetRemoteNamesRequest
+	5,  // 49: kild.network.v1.NetworkService.GetCapabilities:output_type -> kild.network.v1.GetCapabilitiesResponse
+	9,  // 50: kild.network.v1.NetworkService.Validate:output_type -> kild.network.v1.ValidateResponse
+	11, // 51: kild.network.v1.NetworkService.EnsureNetwork:output_type -> kild.network.v1.EnsureNetworkResponse
+	13, // 52: kild.network.v1.NetworkService.DeleteNetwork:output_type -> kild.network.v1.DeleteNetworkResponse
+	15, // 53: kild.network.v1.NetworkService.ListNetworks:output_type -> kild.network.v1.ListNetworksResponse
+	23, // 54: kild.network.v1.NetworkService.Attach:output_type -> kild.network.v1.AttachResponse
+	25, // 55: kild.network.v1.NetworkService.Detach:output_type -> kild.network.v1.DetachResponse
+	27, // 56: kild.network.v1.NetworkService.ListAttachments:output_type -> kild.network.v1.ListAttachmentsResponse
+	31, // 57: kild.network.v1.NetworkService.WatchTraffic:output_type -> kild.network.v1.WatchTrafficResponse
+	33, // 58: kild.network.v1.NetworkService.Probe:output_type -> kild.network.v1.ProbeResponse
+	37, // 59: kild.network.v1.NetworkService.SetConnect:output_type -> kild.network.v1.SetConnectResponse
+	40, // 60: kild.network.v1.NetworkService.SetServices:output_type -> kild.network.v1.SetServicesResponse
+	43, // 61: kild.network.v1.NetworkService.SetHostPaths:output_type -> kild.network.v1.SetHostPathsResponse
+	49, // 62: kild.network.v1.NetworkService.SetMesh:output_type -> kild.network.v1.SetMeshResponse
+	52, // 63: kild.network.v1.NetworkService.SetRemoteNames:output_type -> kild.network.v1.SetRemoteNamesResponse
+	49, // [49:64] is the sub-list for method output_type
+	34, // [34:49] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_kild_network_v1_network_proto_init() }
@@ -2959,8 +3963,8 @@ func file_kild_network_v1_network_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_network_v1_network_proto_rawDesc), len(file_kild_network_v1_network_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   41,
+			NumEnums:      3,
+			NumMessages:   50,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

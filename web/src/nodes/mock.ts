@@ -6,14 +6,15 @@
 // Try the failure paths with the name in Add a node: "missing" has no
 // containerd until you check it again, "vanish" joins and goes silent, "late"
 // runs out before anything joins, "porttaken" cannot open the nodes address,
-// "tunnel" warns that machines cannot reach it. rack-2 cannot delete one of its
+// "tunnel" warns that machines cannot reach it, "notools" has no WireGuard
+// until you test one of its paths. rack-2 cannot delete one of its
 // sandboxes, so removing it fails until it is removed without stopping its work.
 import { ApiError } from "@/api/api";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
 import type { Sandbox } from "@/sandboxes/api";
-import { SERVER, type JoinToken, type Listener, type Node, type NodeJoin, type NodeList, type NodeOption, type NodesApi, type NodesCheck, type NodesStep, type Work } from "./api";
+import { SERVER, type JoinToken, type Listener, type MeshMember, type MeshMove, type MeshOverview, type MeshPath, type Node, type NodeJoin, type NodeList, type NodeOption, type NodesApi, type NodesCheck, type NodesStep, type Work } from "./api";
 import { describe } from "./logic";
 
 const MIN = 60_000;
@@ -185,6 +186,61 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     return save(n, {});
   };
 
+  // The network between them (core/mesh). The server's packets to edge are dropped
+  // there until someone tests that path, which stands for having run its command;
+  // ampere-1 and rack-2 talk through the server; attic is not connected.
+  const home = server.state.environments[0];
+  const mesh = {
+    shut: new Set([`${SERVER}~node_edge`]),
+    lost: new Set(["node_ampere~node_rack2"]),
+    relay: new Set<string>(),
+    since: new Map([[`${SERVER}~node_edge`, now - 26 * MIN]]),
+    noTools: new Set<string>(),
+    moves: (home ? [{ node: "node_rack2", nodeName: "rack-2", environmentId: home.id, projectId: home.projectId, from: "10.89.4.0/24", to: "10.89.11.0/24" }] : []) as MeshMove[],
+    ipv6: "fd89:4c1e:7a20::/48",
+  };
+  const meshChanged = () => server.publish("nodes", "mesh.changed", "mesh", { case: undefined }, false);
+  const trouble = (n: Node): Pick<MeshMember, "problem" | "fix" | "command"> =>
+    mesh.noTools.has(n.id) ? { problem: `WireGuard's tools are missing on ${n.name}, so it works alone`, fix: "Install them there. Kild notices by itself", command: "sudo apt-get install -y wireguard-tools" } : {};
+  /** How many milliseconds each machine adds to its paths. */
+  const far: Record<string, number> = { [SERVER]: 0.2, node_ampere: 5.9, node_attic: 11, node_rack2: 0.6, node_edge: 17.3 };
+  const pathOf = (a: Node, b: Node): MeshPath => {
+    const id = `${a.id}~${b.id}`;
+    const ends = [a, b];
+    const is = (state: MeshPath["state"], more: Partial<MeshPath> = {}): MeshPath => ({ id, a: a.id, aName: a.name, b: b.id, bName: b.name, preferRelay: mesh.relay.has(id), since: iso(mesh.since.get(id) ?? now - 9 * H), state, ...more });
+    const alone = ends.find((n) => trouble(n).problem);
+    if (alone) {
+      const { problem, fix, command } = trouble(alone);
+      return is("down", { reason: problem, fix, command, on: alone.name });
+    }
+    const away = ends.find((n) => n.stale);
+    if (away) return is("unknown", { reason: `${away.name} is not connected, so nobody can say. What talks over this path goes on without the server` });
+    if (ends.some((n) => n.state === "joining")) return is("starting");
+    if (mesh.shut.has(id))
+      return is("down", {
+        reason: `Packets from ${a.server ? "the server" : a.name} arrive at ${b.name} and are dropped there, most likely by its firewall`,
+        fix: `Let UDP port 51871 in on ${b.name}`,
+        command: "sudo ufw allow 51871/udp",
+        on: b.name,
+      });
+    const latencyMs = (far[a.id] ?? 3) + (far[b.id] ?? 3);
+    if (mesh.relay.has(id)) return is("relayed", { latencyMs: latencyMs * 1.7, reason: "You chose to send this path through the server" });
+    if (mesh.lost.has(id))
+      return is("relayed", {
+        latencyMs: latencyMs * 1.7,
+        reason: `Packets between ${a.name} and ${b.name} get lost on the way: a firewall of your provider, or a router that lets nothing in`,
+        fix: `In your provider's firewall, allow incoming UDP port 51871 for ${a.name} or port 51871 for ${b.name}. One of the two is enough`,
+      });
+    return is("direct", { latencyMs });
+  };
+  /** The server first, the rest by id, as the server lists them. */
+  const machines = () => [...st.nodes].sort((a, b) => Number(b.server) - Number(a.server) || a.id.localeCompare(b.id));
+  const paths = () => machines().flatMap((a, i, all) => all.slice(i + 1).map((b) => pathOf(a, b)));
+  const pathBetween = (a: string, b: string) => {
+    const ends = [find(a).id, find(b).id];
+    return paths().find((p) => ends.includes(p.a) && ends.includes(p.b) && p.a !== p.b)!;
+  };
+
   /** What a machine that runs the command does, a step at a time. */
   async function machine(t: JoinToken) {
     await sleep(step * 4);
@@ -195,6 +251,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     st.nodes = old ? st.nodes.map((x) => (x === old ? n : x)) : [...st.nodes, n];
     st.joining = st.joining.filter((x) => x.id !== t.id);
     t.nodeId = n.id;
+    if (name.includes("notools")) mesh.noTools.add(n.id);
     const usage = { cpuCores: 8, load: 0.1, memoryTotal: 16 * GB, memoryAvailable: 14.8 * GB, diskTotal: 240 * GB, diskFree: 228 * GB };
     changed(n.id);
     for (let i = 3; i <= 5; i++) {
@@ -206,13 +263,18 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     }
     await sleep(step);
     if (st.nodes.includes(n)) save(n, { state: "ready", usable: true, checking: false, steps: stepsAt(6), checks: clone(CHECKS) });
+    meshChanged();
   }
 
   const api: NodesApi = {
     async list() {
       await wait();
       st.joining = st.joining.filter((t) => Date.parse(t.expiresAt) > Date.now());
-      return clone(st);
+      const said = (n: Node) => {
+        const { problem, fix, command } = trouble(n);
+        return problem ? [`${problem}. ${fix}: ${command}`] : [];
+      };
+      return clone({ ...st, nodes: st.nodes.map((n) => ({ ...n, warnings: [...n.warnings, ...said(n)] })) });
     },
     async join({ name, replace }) {
       await wait();
@@ -313,6 +375,54 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       if (s) return { projectId: s.projectId, environmentId: s.environmentId };
       if (!env) throw new ApiError(404, "No such sandbox", `${id} does not exist: it was deleted.`, "not_found");
       return { projectId: env.projectId, environmentId: env.id };
+    },
+    async mesh(of) {
+      await wait();
+      const on = st.nodes.length > 1;
+      const all = on ? paths() : [];
+      const count = (state: MeshPath["state"]) => all.filter((p) => p.state === state).length;
+      return clone<MeshOverview>({
+        on,
+        enabled: true,
+        relay: "auto",
+        members: on
+          ? machines().map((n, i) => ({ id: n.id, name: n.name, connected: !n.stale, address: `10.89.255.${i + 1}`, port: 51871, endpoints: (n.addresses ?? []).map((a) => (a.includes(":") ? `[${a}]:51871` : `${a}:51871`)), mtu: 1420, networks: n.server ? 7 : 1, refused: 0, ...trouble(n) }))
+          : [],
+        total: all.length,
+        direct: count("direct"),
+        relayed: count("relayed"),
+        down: count("down"),
+        paths: of ? all.filter((p) => p.a === of || p.b === of) : all,
+        listed: true,
+        moves: on ? mesh.moves : [],
+        pool: on ? { ranges: ["10.89.0.0/16"], total: 256, used: 12, ipv6: mesh.ipv6 } : { ranges: [], total: 0, used: 0 },
+      });
+    },
+    async testPath(a, b) {
+      const p = pathBetween(a, b);
+      await sleep(step * 2);
+      for (const id of [p.a, p.b]) mesh.noTools.delete(id);
+      if (mesh.shut.delete(p.id)) mesh.since.set(p.id, Date.now());
+      meshChanged();
+      return clone(pathBetween(a, b));
+    },
+    async relayPath(a, b, relay) {
+      await wait();
+      const { id } = pathBetween(a, b);
+      if (id.startsWith(`${SERVER}~`)) throw new ApiError(409, "The server is the relay", "A path to the server cannot go through the server.", "server_machine");
+      if (relay) mesh.relay.add(id);
+      else mesh.relay.delete(id);
+      mesh.since.set(id, Date.now());
+      meshChanged();
+      return clone(pathBetween(a, b));
+    },
+    async renumber() {
+      await sleep(step);
+      const part = Math.floor(Math.random() * 0xffff).toString(16).padStart(4, "0");
+      mesh.ipv6 = `fd89:4c1e:${part}::/48`;
+      mesh.moves = server.state.environments.slice(0, 3).map((e, i) => ({ node: SERVER, nodeName: "server", environmentId: e.id, projectId: e.projectId, from: `10.89.${i + 1}.0/24`, to: `10.89.${i + 21}.0/24` }));
+      meshChanged();
+      return clone({ ipv6: mesh.ipv6, moves: mesh.moves });
     },
   };
   return {

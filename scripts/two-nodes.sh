@@ -8,6 +8,8 @@
 # CI (job two-nodes) and a developer run the same, on Linux with Docker:
 #
 #   just two-nodes            everything
+#   just two-nodes --mesh     and the network between the two (D353): WireGuard, the router's way to a sandbox on
+#                             the node, an image from the server's own registry, and that all of it goes again
 #   just two-nodes --keep     leave the machines running afterwards, to look around
 #   just two-nodes --clean    only remove what an earlier run left
 #
@@ -40,16 +42,17 @@ die() {
 	exit 2
 }
 
-keep=0 clean=0
+keep=0 clean=0 mesh=0
 for arg in "$@"; do
 	case $arg in
+	--mesh) mesh=1 ;;
 	--keep) keep=1 ;;
 	--clean) clean=1 ;;
 	-h | --help)
-		sed -n '5,25s/^# \{0,1\}//p' "$0"
+		sed -n '5,27s/^# \{0,1\}//p' "$0"
 		exit 0
 		;;
-	*) die "there is no option '$arg'. Options: --keep, --clean, --help" ;;
+	*) die "there is no option '$arg'. Options: --mesh, --keep, --clean, --help" ;;
 	esac
 done
 case $FACTOR in
@@ -133,10 +136,13 @@ dump() {
 	END=$(($(date +%s) + 60))
 	echo "-- kild nodes show node-b"
 	kild_a nodes show node-b
+	echo "-- kild nodes mesh"
+	kild_a nodes mesh
 	for m in "$A" "$B"; do
 		echo "-- $m: failed units, sandboxes, agent"
 		docker exec "$m" sh -c 'systemctl --no-pager --failed; ctr -n kild-gvisor tasks ls; timeout 10 kild agent status' </dev/null ||
 			{ echo "-- $m: the end of its console" && docker logs --tail 50 "$m"; }
+		[ "$mesh" = 0 ] || docker exec "$m" sh -c 'echo "-- network between nodes"; wg show; ip -br addr; ip route; nft list ruleset; ls /etc/containerd/certs.d' </dev/null
 		for unit in kild kild-agent containerd; do
 			echo "-- $m: journal of $unit"
 			docker exec "$m" journalctl -u "$unit" -n "$LOG_LINES" --no-pager -o short-iso-precise </dev/null
@@ -275,6 +281,15 @@ echo "{\"value\":$(($1 * 1000))}" | send PUT /v1/config/instance/cluster.heartbe
 echo '{"value":0}' | send PUT /v1/config/instance/cluster.drain.idle
 SH
 
+# tunnels MACHINE: its WireGuard interfaces, empty for none.
+tunnels() { timeout "$(left)" docker exec "$1" ip -o link show type wireguard </dev/null; }
+no_tunnel() {
+	seen=$(tunnels "$1") && [ -z "$seen" ]
+}
+if [ "$mesh" = 1 ]; then
+	no_tunnel "$A" || fail "a server alone has a network between nodes" "$seen"
+fi
+
 # ---- the node ----
 
 step 90 "Add B with the command from kild nodes add"
@@ -310,6 +325,51 @@ PROCESS=$(box_process)
 [ -n "$PROCESS" ] || fail "the sandbox has no process on B"
 a ctr -n kild-gvisor containers ls -q | grep -qF "$BOX" && fail "the sandbox is on A too, and it was asked for on node-b"
 echo "sandbox $BOX is process ${PROCESS% *} on B"
+
+# ---- the network between the two ----
+
+if [ "$mesh" = 1 ]; then
+	path_is() {
+		seen=$(kild_a nodes mesh --json 2>/dev/null | pick '.paths[0].state' 2>/dev/null)
+		[ "$seen" = "$1" ]
+	}
+	step 120 "A and B share a network"
+	wait_until "A and B have no direct path" path_is direct
+	quietly kild_a nodes mesh || fail "kild nodes mesh failed (see above)"
+
+	step 180 "node-b runs an image from the registry on A"
+	quietly a_sh "$BOX_IMAGE" <<'SH' || fail "could not put an image in the registry on A (see above)"
+set -eu
+image=127.0.0.1:5100/kild/two-nodes:1
+ctr -n two-nodes images pull "$1" >/dev/null
+ctr -n two-nodes images tag --force "$1" "$image"
+# Only this machine's platform was pulled, so only that one can be pushed.
+ctr -n two-nodes images push --plain-http --platform "linux/$(dpkg --print-architecture)" "$image" >/dev/null
+SH
+	must_api "start a sandbox from that image" POST "/v1/environments/$ENVIRONMENT/sandboxes" '{"name":"own","image":"127.0.0.1:5100/kild/two-nodes:1","node":"node-b"}'
+	FIRST=$BOX
+	BOX=$(printf '%s' "$answer" | pick .id) || fail "the new sandbox has no id" "$answer"
+	wait_until "the sandbox from the server's own image does not run on node-b" box_runs
+
+	step 60 "A, where the router is, reaches a port in a sandbox on B"
+	in_box 'ip -4 -o addr show eth0'
+	BOX_IP=$(printf '%s' "$said" | sed -n 's/.* inet \([0-9.]*\).*/\1/p')
+	[ -n "$BOX_IP" ] || fail "the sandbox has no address" "$said"
+	in_box '(while true; do echo two-nodes | nc -l -p 8080; done) >/dev/null 2>&1 &'
+	port_answers() {
+		seen=$(a bash -c 'exec 3<>"/dev/tcp/$1/8080" && timeout 5 head -n 1 <&3' port "$BOX_IP" 2>&1)
+		[ "$seen" = two-nodes ]
+	}
+	wait_until "A does not reach $BOX_IP:8080 on B" port_answers
+	# From anywhere else on B's side of the tunnel nothing of A is open but the registry, and that asks for a login.
+	A_MESH=$(kild_a nodes mesh --json | pick '.members[] | select(.id == "server") | .address')
+	[ -n "$A_MESH" ] || fail "the server has no address in the network between nodes"
+	a bash -c 'exec 3<>/dev/tcp/$1/7680' port "$A_MESH" >/dev/null 2>&1 || fail "A itself does not answer on $A_MESH:7680, so trying it from B would prove nothing"
+	b bash -c 'exec 3<>/dev/tcp/$1/7680' port "$A_MESH" >/dev/null 2>&1 && fail "B reaches the server's own port 7680 through the tunnel"
+	b bash -c 'exec 3<>/dev/tcp/$1/5100' port "$A_MESH" >/dev/null 2>&1 || fail "B does not reach the registry on $A_MESH:5100, so the refusal before it proves nothing"
+	must_api "delete the second sandbox" DELETE "/v1/sandboxes/$BOX"
+	BOX=$FIRST
+fi
 
 # ---- what must not hurt it ----
 
@@ -378,6 +438,14 @@ wait_until "the agent on B does not say that it was refused" agent_is_refused
 quietly b systemctl restart kild-agent || fail "the agent on B does not start again (see above)"
 wait_until "the agent on B was not refused after its restart" agent_is_refused
 nodes_are 1 || fail "the removed node came back: there are $seen machines"
+
+if [ "$mesh" = 1 ]; then
+	step 90 "One machine again: no network between nodes is left"
+	wait_until "A keeps its side of the network between nodes" no_tunnel "$A"
+	quietly b kild agent leave --yes || fail "kild agent leave failed (see above)"
+	wait_until "B keeps its side of the network between nodes" no_tunnel "$B"
+	b sh -c 'grep -rl "Written by Kild" /etc/containerd/certs.d 2>/dev/null' && fail "B keeps the login of the registry on A"
+fi
 
 echo
 echo "two-nodes: all $N steps passed in $(($(date +%s) - BEGAN)) s"

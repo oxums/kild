@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"math"
+	"math/big"
 	"net"
 	"net/http"
 	"slices"
@@ -28,7 +29,8 @@ type tunnel struct {
 	index   int
 	boot    string
 	addr    string
-	expires time.Time // of the certificate it was opened with
+	serial  *big.Int  // of the certificate it was opened with
+	expires time.Time // that one's end
 	pulse   nodev1connect.NodeAgentServiceClient
 
 	once sync.Once
@@ -130,7 +132,7 @@ func (s *Service) serveTunnel(w http.ResponseWriter, r *http.Request) {
 		s.log.Warn("starting a node's connection", "node", mem.id, "err", err)
 		return
 	}
-	t := &tunnel{node: mem.id, cc: cc, index: int(hello.Index), boot: boot, addr: addr, expires: cert.NotAfter, gone: make(chan struct{})}
+	t := &tunnel{node: mem.id, cc: cc, index: int(hello.Index), boot: boot, addr: addr, serial: cert.SerialNumber, expires: cert.NotAfter, gone: make(chan struct{})}
 	t.pulse = nodev1connect.NewNodeAgentServiceClient(t, base0, connect.WithReadMaxBytes(1<<20))
 	s.mu.Lock()
 	if s.members[mem.id] != mem || cert.SerialNumber.Cmp(mem.rec.serial()) < 0 { // removed or replaced while it was connecting
@@ -168,7 +170,11 @@ func (s *Service) serveTunnel(w http.ResponseWriter, r *http.Request) {
 	go s.beat(base, mem, t)
 	if first {
 		s.log.Info("node connected", "node", mem.id, "address", addr, "version", facts.Version)
+	}
+	if first || newer { // a renewed one needs its new registry login
 		s.changed(mem.id)
+	}
+	if first {
 		go func() {
 			if err := s.check(base, mem, true); err != nil && base.Err() == nil {
 				s.log.Warn("checking a node", "node", mem.id, "err", Clean(err.Error(), 400))

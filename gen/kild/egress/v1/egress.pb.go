@@ -237,8 +237,11 @@ func (x *GetCapabilitiesResponse) GetCapabilities() *Capabilities {
 }
 
 type EnsureRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ProjectId     string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// The node the workloads run on; empty: the server's own. A tunnel has one
+	// key and one address per node (D353).
+	NodeId        string `protobuf:"bytes,2,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -276,6 +279,13 @@ func (*EnsureRequest) Descriptor() ([]byte, []int) {
 func (x *EnsureRequest) GetProjectId() string {
 	if x != nil {
 		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *EnsureRequest) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
 	}
 	return ""
 }
@@ -601,10 +611,11 @@ const file_kild_egress_v1_egress_proto_rawDesc = "" +
 	"\x04ipv6\x18\x05 \x01(\bR\x04ipv6\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"[\n" +
 	"\x17GetCapabilitiesResponse\x12@\n" +
-	"\fcapabilities\x18\x01 \x01(\v2\x1c.kild.egress.v1.CapabilitiesR\fcapabilities\".\n" +
+	"\fcapabilities\x18\x01 \x01(\v2\x1c.kild.egress.v1.CapabilitiesR\fcapabilities\"G\n" +
 	"\rEnsureRequest\x12\x1d\n" +
 	"\n" +
-	"project_id\x18\x01 \x01(\tR\tprojectId\"h\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x17\n" +
+	"\anode_id\x18\x02 \x01(\tR\x06nodeId\"h\n" +
 	"\x0eEnsureResponse\x12/\n" +
 	"\x04path\x18\x01 \x01(\v2\x1b.kild.network.v1.EgressPathR\x04path\x12%\n" +
 	"\x0epublic_address\x18\x02 \x01(\tR\rpublicAddress\"/\n" +

@@ -54,7 +54,7 @@ var (
 		config.Desc("Embedded registry", "Run the built-in OCI registry that stores built images."),
 		config.NeedsRestart())
 	setListen = config.NewString("registry.listen", "127.0.0.1:5100",
-		config.Desc("Registry listen address", "Host and port of the built-in registry. Keep it on loopback unless other nodes pull from it."),
+		config.Desc("Registry listen address", "Host and port of the built-in registry. Keep it on loopback: other nodes pull through the network between nodes (registry.mesh), with their own logins."),
 		config.NeedsRestart())
 	setDir = config.NewString("registry.dir", "",
 		config.Desc("Registry directory", "Where images are stored. Default: <data dir>/registry."),

@@ -56,8 +56,8 @@ const (
 // EgressServiceClient is a client for the kild.egress.v1.EgressService service.
 type EgressServiceClient interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
-	// The path a project's traffic takes. Idempotent per project: the same
-	// project gets the same path (and keys) every time.
+	// The path a project's traffic takes. Idempotent per project and node: the
+	// same project gets the same path (and keys) every time.
 	Ensure(context.Context, *connect.Request[v1.EnsureRequest]) (*connect.Response[v1.EnsureResponse], error)
 	// The project no longer uses this component: forget its path.
 	Release(context.Context, *connect.Request[v1.ReleaseRequest]) (*connect.Response[v1.ReleaseResponse], error)
@@ -134,8 +134,8 @@ func (c *egressServiceClient) GetStatus(ctx context.Context, req *connect.Reques
 // EgressServiceHandler is an implementation of the kild.egress.v1.EgressService service.
 type EgressServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
-	// The path a project's traffic takes. Idempotent per project: the same
-	// project gets the same path (and keys) every time.
+	// The path a project's traffic takes. Idempotent per project and node: the
+	// same project gets the same path (and keys) every time.
 	Ensure(context.Context, *connect.Request[v1.EnsureRequest]) (*connect.Response[v1.EnsureResponse], error)
 	// The project no longer uses this component: forget its path.
 	Release(context.Context, *connect.Request[v1.ReleaseRequest]) (*connect.Response[v1.ReleaseResponse], error)

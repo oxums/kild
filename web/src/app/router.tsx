@@ -250,7 +250,7 @@ export const updatesSettingsRoute = createRoute({
 export const nodesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings/nodes",
-  validateSearch: (s: Record<string, unknown>): { node?: string; add?: true; replace?: string } => ({ node: str(s.node), add: s.add === true || s.add === "true" ? true : undefined, replace: str(s.replace) }),
+  validateSearch: (s: Record<string, unknown>): { node?: string; add?: true; replace?: string; path?: string } => ({ node: str(s.node), add: s.add === true || s.add === "true" ? true : undefined, replace: str(s.replace), path: str(s.path) }), // path: the open path between two machines
   component: lazyRouteComponent(() => import("@/nodes/NodesPage"), "NodesPage"),
 });
 

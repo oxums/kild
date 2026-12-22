@@ -31,6 +31,7 @@ type Machine struct {
 	ID, Name string
 	Hang     atomic.Bool // it takes calls and never answers, except for its heartbeat
 	Lacks    atomic.Value
+	Login    atomic.Pointer[nodev1.SetRegistryRequest] // what it was given for the server's image registry
 
 	agentv1connect.UnimplementedAgentServiceHandler
 	t     testing.TB
@@ -122,7 +123,7 @@ func (m *Machine) Connect() {
 	cert, err := m.ident.TLS()
 	m.ok(err)
 	mux := http.NewServeMux()
-	mux.Handle(nodev1connect.NewNodeAgentServiceHandler(pulse{}))
+	mux.Handle(nodev1connect.NewNodeAgentServiceHandler(pulse{m: m}))
 	mux.Handle(agentv1connect.NewAgentServiceHandler(m))
 	mux.HandleFunc("/components/{name}/", m.component)
 	boot := time.Now().String()
@@ -211,6 +212,12 @@ func (m *Machine) component(w http.ResponseWriter, r *http.Request) {
 
 type pulse struct {
 	nodev1connect.UnimplementedNodeAgentServiceHandler
+	m *Machine
+}
+
+func (p pulse) SetRegistry(_ context.Context, r *connect.Request[nodev1.SetRegistryRequest]) (*connect.Response[nodev1.SetRegistryResponse], error) {
+	p.m.Login.Store(r.Msg)
+	return connect.NewResponse(&nodev1.SetRegistryResponse{}), nil
 }
 
 func (pulse) Heartbeat(context.Context, *connect.Request[nodev1.HeartbeatRequest]) (*connect.Response[nodev1.HeartbeatResponse], error) {

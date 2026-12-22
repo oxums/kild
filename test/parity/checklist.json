@@ -1846,6 +1846,16 @@
       "status": "active",
       "issue": "P4 f/wasm",
       "go": "TestFunctionsWasmWorld"
+    },
+    {
+      "id": "nodes.mesh",
+      "title": "One private network over two machines: there is none with one machine, it comes up by itself with the second and says how the two talk, a sandbox on the node may have a private network and an open port, a path can be tested, and new address ranges are given only after a confirmation and move nothing at once",
+      "row": "Multi-region",
+      "phase": "P4",
+      "area": "nodes",
+      "status": "active",
+      "issue": "P4 wave 1",
+      "go": "TestNodesMesh"
     }
   ]
 }

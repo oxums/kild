@@ -1,11 +1,12 @@
 // The context menu of a node, the same entries as its "more" button: the
 // fastest first, what removes something last and on its own. What cannot be
 // done now stays in place with the reason (never hidden, so nothing jumps).
-import { Ban, CircleCheckBig, Copy, Gauge, ListChecks, PanelRightOpen, PauseCircle, Pencil, Replace, RotateCw, SlidersHorizontal, Stethoscope, Trash2, Truck, Undo2, Unplug } from "lucide-react";
+import { Activity, Ban, CircleCheckBig, Copy, Gauge, Hash, ListChecks, MapPin, PanelRightOpen, PauseCircle, Pencil, Replace, RotateCw, Route, SlidersHorizontal, Stethoscope, TerminalSquare, Trash2, Truck, Undo2, Unplug } from "lucide-react";
 import { router } from "@/app/router";
 import type { MenuEntry } from "@/ui/menu-types";
-import type { Node } from "./api";
+import type { MeshOverview, MeshPath, Node } from "./api";
 import { away, cannotRemove, cannotUpdate } from "./logic";
+import { addressesText, cannotRelay, envCount } from "./mesh-logic";
 import * as ops from "./ops";
 
 /** What only the page can do: its sheets and dialogs. */
@@ -56,5 +57,40 @@ export function nodeMenu(n: Node, all: readonly Node[], serverVersion: string, a
     { kind: "item", label: "Remove…", icon: Trash2, danger: true, disabled: cannotRemove(n), onSelect: () => void ops.removeNode(n) },
     // A machine somebody else controls may claim to delete its work forever. Without work, Remove is already enough.
     ...(!n.stale && n.work.length ? [{ kind: "item", label: "Remove without stopping its work…", icon: Unplug, danger: true, onSelect: () => void ops.removeNode(n, true) } as MenuEntry] : []),
+  ];
+}
+
+const setting = (key: string) => void router.navigate({ to: "/settings", hash: key });
+
+/** The menu of a line in the network, of its label and of its row; the path's sheet has the same behind "more". */
+export function pathMenu(p: MeshPath, o: MeshOverview): MenuEntry[] {
+  const firewall = !p.command || /\b(ufw|firewall-cmd|nft)\b/.test(p.command);
+  const addresses = addressesText(p, o.members);
+  return [
+    { kind: "item", label: "Open", icon: PanelRightOpen, onSelect: () => ops.openPath(p.id) },
+    { kind: "item", label: "Test path", icon: Activity, onSelect: () => void ops.testFromMenu(p) },
+    {
+      kind: "item",
+      label: firewall ? "Copy firewall command" : "Copy command",
+      icon: TerminalSquare,
+      disabled: p.command ? false : p.fix ? "This fix isn't a command" : "Nothing to fix",
+      onSelect: () => void ops.copy(p.command ?? "", "the command"),
+    },
+    { kind: "item", label: "Copy addresses", icon: Copy, disabled: addresses ? false : "Their addresses are not known yet", onSelect: () => void ops.copy(addresses, "the addresses") },
+    sep,
+    { kind: "item", label: "Prefer relay", icon: Route, checked: p.preferRelay, disabled: cannotRelay(p, o.relay), onSelect: () => void ops.relayPath(p, !p.preferRelay) },
+    { kind: "item", label: "Relay settings…", icon: SlidersHorizontal, onSelect: () => setting("mesh.relay") },
+  ];
+}
+
+/** The menu of the whole network. showMoves: opens the list of environments that move. */
+export function meshMenu(o: MeshOverview | undefined, showMoves: () => void): MenuEntry[] {
+  const off = o?.on ? false : "There is no network between the machines now";
+  return [
+    { kind: "item", label: "Environments that move…", icon: MapPin, disabled: off || (envCount(o!.moves) ? false : "None has to move"), onSelect: showMoves },
+    { kind: "item", label: "Relay settings…", icon: Route, onSelect: () => setting("mesh.relay") },
+    { kind: "item", label: "Address ranges…", icon: SlidersHorizontal, onSelect: () => setting("network.ipv4_pool") },
+    sep,
+    { kind: "item", label: "Renumber addresses…", icon: Hash, danger: true, disabled: off, onSelect: () => void ops.renumber(o!, showMoves) },
   ];
 }

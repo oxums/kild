@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -95,19 +96,29 @@ func (p *Probe) netChecks(h Host) []Check {
 	// Docker sets the iptables FORWARD policy to DROP; a drop in another base chain beats Kild's accept.
 	if h.Docker && p.Command != nil {
 		if s, err := p.Command(context.Background(), "iptables", "-S", "FORWARD"); err == nil && strings.Contains(s, "-P FORWARD DROP") {
-			if _, err := p.Command(context.Background(), "iptables", "-C", "DOCKER-USER", "-i", "kild-b+", "-j", "ACCEPT"); err == nil {
+			from := []string{"kild-b+"}
+			if p.exists("sys/class/net/kild-m0") { // the network between nodes is up (D353)
+				from = append(from, "kild-m+")
+			}
+			if !slices.ContainsFunc(from, func(dev string) bool {
+				_, err := p.Command(context.Background(), "iptables", "-C", "DOCKER-USER", "-i", dev, "-j", "ACCEPT")
+				return err != nil
+			}) {
 				add(Check{ID: "host.net.docker_forward", Title: "Docker firewall", Status: OK, Value: "Kild bridges allowed",
 					Detail: "Docker's FORWARD policy is DROP, and DOCKER-USER accepts Kild's bridges."})
 			} else {
 				add(Check{ID: "host.net.docker_forward", Title: "Docker firewall", Status: Warn, Value: "FORWARD policy DROP",
-					Detail:  "Docker set the iptables FORWARD policy to DROP, which also drops your services' outbound traffic through Kild's bridges.",
+					Detail:  "Docker set the iptables FORWARD policy to DROP, which also drops your services' outbound traffic through Kild's bridges, and what comes from your other machines.",
 					Fix:     "Let Kild's bridges through Docker's DOCKER-USER chain (kild- is the bridge component's default namePrefix). Rerun the installer with --docker-forward to keep the rules across Docker restarts.",
-					Command: "sudo iptables -I DOCKER-USER -i kild-b+ -j ACCEPT && sudo iptables -I DOCKER-USER -o kild-b+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"})
+					Command: DockerForward})
 			}
 		}
 	}
 	return out
 }
+
+// DockerForward lets Kild's bridges and the network between nodes through Docker's firewall.
+const DockerForward = "sudo iptables -I DOCKER-USER -i kild-b+ -j ACCEPT && sudo iptables -I DOCKER-USER -o kild-b+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT && sudo iptables -I DOCKER-USER -i kild-m+ -j ACCEPT"
 
 func currentUser() string {
 	u, err := user.Current()

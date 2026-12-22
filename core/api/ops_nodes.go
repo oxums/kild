@@ -27,6 +27,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/doctor"
+	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/nodes"
 	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/notify"
@@ -52,7 +53,12 @@ const installURL = "https://cdn.lu2000luk.com/kild/install.sh"
 
 func (s *Server) newNodes() *nodes.Service {
 	return nodes.New(nodes.Options{Store: s.st, Config: s.cfg, Logger: s.log.With("area", "nodes"), Version: s.version,
-		Publish: s.bus.PublishEphemeral, Host: s.nodeHost, Proxied: s.nodeProxied, Inspect: s.inspectNode, Machine: agent.MachineHash,
+		Publish: func(e domain.Event) {
+			s.bus.PublishEphemeral(e)
+			s.forgetRegistryLogin(e.SubjectID)
+			s.mesh.Kick() // who is there, or how it can be reached, may be different now
+		},
+		Host: s.nodeHost, Proxied: s.nodeProxied, Inspect: s.inspectNode, Machine: agent.MachineHash,
 		PortOwner: func(port string) string {
 			n, err := strconv.Atoi(port)
 			if err != nil {
@@ -75,6 +81,9 @@ func (s *Server) startNodes(ctx context.Context) {
 	s.nodes.SetWorkloads(nodeWork{s})
 	if err := s.nodes.Start(ctx); err != nil {
 		s.log.Error("nodes could not be started, so other machines stay disconnected until kild restarts", "err", err)
+	}
+	if err := s.mesh.Start(ctx); err != nil {
+		s.log.Error("the network between nodes stays as it is until kild restarts", "err", err)
 	}
 }
 
@@ -418,6 +427,12 @@ func (s *Server) inspectNode(ctx context.Context, node string, fresh bool) ([]no
 				c.Fix = "Sandboxes need cgroup v2, and that machine started without it. Add systemd.unified_cgroup_hierarchy=1 to its kernel command line and restart it"
 			}
 			out = append(out, c)
+		case ck.GetName() == "docker firewall":
+			c := nodes.Check{Step: "network", Name: "Docker's firewall", OK: ck.GetOk()}
+			if !c.OK {
+				c.Fix, c.Command = "Docker on that machine drops what Kild's containers send and what comes from your other machines. Let both through. Installed again with --docker-forward, Kild keeps the rules when Docker restarts", doctor.DockerForward
+			}
+			out = append(out, c)
 		}
 	}
 	if missing["containerd"] || missing["system"] {
@@ -455,6 +470,9 @@ func (s *Server) inspectNode(ctx context.Context, node string, fresh bool) ([]no
 			ck = s.nodeBootCheck(ctx, node)
 		}
 		out = append(out, ck)
+	}
+	if !missing["network"] {
+		out = append(out, s.mesh.Check(ctx, node)...) // are there address ranges that work there (D353)
 	}
 	return out, nil
 }
@@ -528,11 +546,11 @@ func (s *Server) nodeBootCheck(ctx context.Context, node string) nodes.Check {
 
 // nodeDoctor is one row per node for the doctor.
 func (s *Server) nodeDoctor(ctx context.Context) []doctor.Check {
-	list, err := s.nodes.List(ctx)
+	list, err := s.listNodes(ctx)
 	if err != nil {
 		return nil
 	}
-	var out []doctor.Check
+	out := s.meshDoctor()
 	for _, n := range list {
 		c := doctor.Check{ID: "node." + n.ID, Group: doctor.GroupComponents, Title: "Node " + n.Name, Status: doctor.OK, Value: strings.ReplaceAll(n.State, "_", " ")}
 		if !n.Usable {
@@ -651,6 +669,7 @@ func (s *Server) registerNodes() {
 		if err != nil {
 			return nil, s.fail(err)
 		}
+		n.Warnings = append(n.Warnings, s.mesh.Warnings(n.ID)...)
 		return &nodeOut{*n}, nil
 	}
 
@@ -663,7 +682,7 @@ func (s *Server) registerNodes() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			list, err := s.nodes.List(ctx)
+			list, err := s.listNodes(ctx)
 			if err != nil {
 				return nil, s.fail(err)
 			}

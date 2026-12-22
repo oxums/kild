@@ -59,14 +59,20 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild backup logs`](/reference/cli/kild-backup-logs/) | Print a backup's output, or follow it live |
 | [`kild backup now`](/reference/cli/kild-backup-now/) | Take a backup now (of the linked service, or the one named) |
 | [`kild backup pin`](/reference/cli/kild-backup-pin/) | Keep a backup forever (retention never prunes it) |
+| [`kild backup pitr`](/reference/cli/kild-backup-pitr/) | Point-in-time recovery: restore a Postgres database to any second |
+| [`kild backup pitr base`](/reference/cli/kild-backup-pitr-base/) | Take a base backup now, for faster restores to moments after it |
+| [`kild backup pitr off`](/reference/cli/kild-backup-pitr-off/) | Turn it off (asks first); what is archived stays until it leaves the window |
+| [`kild backup pitr on`](/reference/cli/kild-backup-pitr-on/) | Turn it on, or change its window or destination (shows the cost and asks first) |
+| [`kild backup pitr status`](/reference/cli/kild-backup-pitr-status/) | Show what can be restored, gaps and problems; without a database, every Postgres database |
 | [`kild backup policy`](/reference/cli/kild-backup-policy/) | When a resource is backed up, how, where and for how long |
 | [`kild backup policy reset`](/reference/cli/kild-backup-policy-reset/) | Drop a resource's own policy and inherit the defaults again |
 | [`kild backup policy set`](/reference/cli/kild-backup-policy-set/) | Change a resource's backup policy (only the settings given) |
 | [`kild backup policy show`](/reference/cli/kild-backup-policy-show/) | Show a resource's backup policy (or every resource's, when none is linked) |
-| [`kild backup restore`](/reference/cli/kild-backup-restore/) | Restore a backup into a staged copy, then optionally swap it in |
+| [`kild backup restore`](/reference/cli/kild-backup-restore/) | Restore a backup, or a database to a moment, into a staged copy, then optionally swap it in |
 | [`kild backup restores`](/reference/cli/kild-backup-restores/) | List and manage staged restores (show, swap, resume, abort) |
 | [`kild backup restores abort`](/reference/cli/kild-backup-restores-abort/) | Abort a restore and discard its staged copy (asks first) |
 | [`kild backup restores list`](/reference/cli/kild-backup-restores-list/) | List restores in the linked environment (or --env) |
+| [`kild backup restores logs`](/reference/cli/kild-backup-restores-logs/) | Print a restore's output, or follow it live |
 | [`kild backup restores resume`](/reference/cli/kild-backup-restores-resume/) | Resume a failed restore where it stopped |
 | [`kild backup restores show`](/reference/cli/kild-backup-restores-show/) | Show a restore and its steps |
 | [`kild backup restores swap`](/reference/cli/kild-backup-restores-swap/) | Swap a ready restore in (asks you to type the resource name unless --yes) |
@@ -259,6 +265,10 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild nodes cordon`](/reference/cli/kild-nodes-cordon/) | Stop new work on a node; what runs there stays |
 | [`kild nodes drain`](/reference/cli/kild-nodes-drain/) | Move work away, so the machine can be switched off |
 | [`kild nodes list`](/reference/cli/kild-nodes-list/) | List nodes |
+| [`kild nodes mesh`](/reference/cli/kild-nodes-mesh/) | How the machines reach each other |
+| [`kild nodes mesh relay`](/reference/cli/kild-nodes-mesh-relay/) | Send a path through the server, or directly again |
+| [`kild nodes mesh renumber`](/reference/cli/kild-nodes-mesh-renumber/) | Give environments new address ranges |
+| [`kild nodes mesh test`](/reference/cli/kild-nodes-mesh-test/) | Try every address of two machines now, and measure |
 | [`kild nodes remove`](/reference/cli/kild-nodes-remove/) | Remove a node and delete what is on it |
 | [`kild nodes rename`](/reference/cli/kild-nodes-rename/) | Rename a node |
 | [`kild nodes show`](/reference/cli/kild-nodes-show/) | A node's state, checks and what runs there |

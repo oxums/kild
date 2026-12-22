@@ -53,8 +53,9 @@ Aliases: `backups`
 | [`kild backup logs`](/reference/cli/kild-backup-logs/) | Print a backup's output, or follow it live |
 | [`kild backup now`](/reference/cli/kild-backup-now/) | Take a backup now (of the linked service, or the one named) |
 | [`kild backup pin`](/reference/cli/kild-backup-pin/) | Keep a backup forever (retention never prunes it) |
+| [`kild backup pitr`](/reference/cli/kild-backup-pitr/) | Point-in-time recovery: restore a Postgres database to any second |
 | [`kild backup policy`](/reference/cli/kild-backup-policy/) | When a resource is backed up, how, where and for how long |
-| [`kild backup restore`](/reference/cli/kild-backup-restore/) | Restore a backup into a staged copy, then optionally swap it in |
+| [`kild backup restore`](/reference/cli/kild-backup-restore/) | Restore a backup, or a database to a moment, into a staged copy, then optionally swap it in |
 | [`kild backup restores`](/reference/cli/kild-backup-restores/) | List and manage staged restores (show, swap, resume, abort) |
 | [`kild backup show`](/reference/cli/kild-backup-show/) | Show one backup: size, timing, retention, restore test and errors |
 | [`kild backup unpin`](/reference/cli/kild-backup-unpin/) | Let retention prune a pinned backup again |

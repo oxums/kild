@@ -1,12 +1,14 @@
 // The nodes REST seam (core/api/ops_nodes.go, D350): the machines of this Kild,
 // the commands that add one, and what an admin does to one. Instance admins
-// only. Live: node.changed on the "nodes" topic says when to read again.
+// only. Live: node.changed on the "nodes" topic says when to read again, and
+// mesh.changed the same for the network between them (core/api/ops_mesh.go, D353).
 // ?mock=1 uses ./mock.ts, loaded on first use.
 import * as sdk from "@/gen/api/sdk.gen";
-import type { JoinToken, Listener, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Option, Work } from "@/gen/api/types.gen";
+import type { JoinToken, Listener, MeshMember, Move, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Option, Overview, Path, Renumbering, Work } from "@/gen/api/types.gen";
 import { backendOf, o } from "@/traces/http";
 
-export type { JoinToken, Listener, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Work };
+export type { JoinToken, Listener, MeshMember, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Renumbering, Work };
+export type { Move as MeshMove, Overview as MeshOverview, Path as MeshPath };
 export type NodeState = Node["state"];
 /** A machine in a picker: also what people who are no admins see of it. */
 export type NodeOption = Option;
@@ -33,6 +35,14 @@ export interface NodesApi {
   update(id: string): Promise<Node>;
   /** Which project and environment a sandbox is in: Work does not say, and its page needs both. */
   sandboxHome(id: string): Promise<{ projectId: string; environmentId: string }>;
+  /** The network between the machines. node: only that one's paths. */
+  mesh(node?: string): Promise<Overview>;
+  /** Both ends try each other now. Answers when they hear each other, or after mesh.test.timeout. */
+  testPath(a: string, b: string): Promise<Path>;
+  /** relay: through the server, even when the direct way works. */
+  relayPath(a: string, b: string, relay: boolean): Promise<Path>;
+  /** New address ranges for environments whose own is no good. Always what the person confirmed. */
+  renumber(): Promise<Renumbering>;
 }
 
 const live: NodesApi = {
@@ -50,6 +60,10 @@ const live: NodesApi = {
   check: async (id) => (await sdk.checkNode({ ...o, path: { id } })).data,
   update: async (id) => (await sdk.updateNode({ ...o, path: { id } })).data,
   sandboxHome: async (id) => (await sdk.getSandbox({ ...o, path: { id } })).data,
+  mesh: async (node) => (await sdk.getMesh({ ...o, query: { node } })).data,
+  testPath: async (a, b) => (await sdk.testMeshPath({ ...o, body: { a, b } })).data,
+  relayPath: async (a, b, relay) => (await sdk.setMeshRelay({ ...o, body: { a, b, relay } })).data,
+  renumber: async () => (await sdk.renumberNetwork({ ...o, query: { confirm: true } })).data,
 };
 
 const b = backendOf<NodesApi>(live, () => import("./mock").then((m) => m.mockNodes()));

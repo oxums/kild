@@ -16,7 +16,7 @@ import { deleteSandbox, sandboxMenu } from "@/sandboxes/actions";
 import { setSandboxesApi, type Sandbox, type SandboxCreate, type SandboxDefaults } from "@/sandboxes/api";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
-import { nodesApi, setNodesApi, type JoinToken, type Listener, type Node, type NodeList, type NodesApi } from "./api";
+import { nodesApi, setNodesApi, type JoinToken, type Listener, type MeshOverview, type Node, type NodeList, type NodesApi } from "./api";
 import type { RemovePlan } from "./logic";
 import { createMockNodes } from "./mock";
 import { NodesPage } from "./NodesPage";
@@ -60,6 +60,8 @@ let joinListener: Listener;
 const join = vi.fn<NodesApi["join"]>();
 const remove = vi.fn<NodesApi["remove"]>();
 const revoke = vi.fn<NodesApi["revoke"]>();
+const NO_MESH: MeshOverview = { on: false, enabled: true, relay: "auto", members: [], total: 0, direct: 0, relayed: 0, down: 0, paths: [], listed: true, moves: [], pool: { ranges: [], total: 0, used: 0 } };
+const mesh = vi.fn(async () => NO_MESH);
 
 const settle = async () => {
   for (let i = 0; i < 6; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
@@ -94,7 +96,7 @@ beforeEach(() => {
   revoke.mockReset().mockImplementation(async (id) => void (list = { ...list, joining: list.joining.filter((t) => t.id !== id) }));
   remove.mockReset().mockResolvedValue("");
   setApi({ settings: async () => ({ defs: [], values: [] }) } as unknown as KildApi);
-  setNodesApi({ list: async () => structuredClone(list), join, revoke, remove, joinToken: async (id: string) => structuredClone(tokens.find((t) => t.id === id)!) } as unknown as NodesApi);
+  setNodesApi({ list: async () => structuredClone(list), join, revoke, remove, mesh, joinToken: async (id: string) => structuredClone(tokens.find((t) => t.id === id)!) } as unknown as NodesApi);
   queryClient.setQueryData(qk.session, { user: { id: "u", role: "owner" }, setupComplete: true } as never);
 });
 afterEach(() => {
@@ -115,6 +117,8 @@ describe("the Nodes page", () => {
     expect(button("Add a node")!.disabled).toBe(false);
     expect(document.querySelector('[role="alert"]')).toBeNull();
     expect(join).not.toHaveBeenCalled();
+    expect(document.querySelector('[aria-label="Network"]')).toBeNull(); // one machine has no network between machines,
+    expect(mesh).not.toHaveBeenCalled(); // and nobody asks for it
   });
   it("tells people who are no admins why it is empty", async () => {
     queryClient.setQueryData(qk.session, { user: { id: "u", role: "member" }, setupComplete: true } as never);

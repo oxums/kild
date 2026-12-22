@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -76,7 +77,28 @@ func (s *service) GetInfo(ctx context.Context, _ *connect.Request[agentv1.GetInf
 	check("OCI runtime", rerr == nil, rt, hostreq.OCIRuntime.Fix())
 	shim, serr := exec.LookPath("containerd-shim-runc-v2")
 	check("containerd shim", serr == nil, shim, "It ships with containerd. "+hostreq.Containerd.Fix())
+	if ok, inWay := dockerLets(ctx); inWay {
+		check("docker firewall", ok, "", "Docker drops what Kild's containers send and what comes from other nodes. Run the installer again with --docker-forward, which lets both through and keeps it so")
+	}
 	return connect.NewResponse(res), nil
+}
+
+// dockerLets reports whether Docker's firewall lets Kild's traffic through, and
+// whether it is in the way at all: Docker sets the FORWARD policy to DROP, which
+// no rule in Kild's own table can overrule.
+func dockerLets(ctx context.Context) (ok, inWay bool) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	s, err := exec.CommandContext(ctx, "iptables", "-w", "-S", "FORWARD").Output()
+	if err != nil || !strings.Contains(string(s), "-P FORWARD DROP") {
+		return true, false
+	}
+	for _, dev := range []string{"kild-b+", "kild-m+"} {
+		if exec.CommandContext(ctx, "iptables", "-w", "-C", "DOCKER-USER", "-i", dev, "-j", "ACCEPT").Run() != nil { //nolint:gosec // the two above
+			return false, true
+		}
+	}
+	return true, true
 }
 
 func toImage(in image.Info) *agentv1.Image {

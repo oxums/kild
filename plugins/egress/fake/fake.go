@@ -5,14 +5,18 @@
 package fake
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"net"
 	"net/http"
-	"sort"
+	"slices"
+	"strings"
 	"sync"
 
 	"connectrpc.com/connect"
@@ -52,7 +56,8 @@ var instanceSchema = sim.WithChaos(`{
 }`)
 
 type persisted struct {
-	Projects map[string]string `json:"projects"` // project → private key
+	Projects map[string]string `json:"projects"`        // project, or project@node → private key
+	Nodes    []string          `json:"nodes,omitempty"` // in the order they were first seen: each has the next address
 }
 
 type egress struct {
@@ -107,23 +112,34 @@ func (e *egress) GetCapabilities(context.Context, *connect.Request[egressv1.GetC
 		Kinds: []egressv1.PathKind{kind}, StableIp: true}}), nil
 }
 
-func (e *egress) path(project, key string) *networkv1.EgressPath {
-	c := e.cfg.Get()
-	if c.Kind == "l7" {
-		return &networkv1.EgressPath{Id: "fake-" + e.env.InstanceID, RedirectTcpPort: uint32(c.ProxyPort)}
+// path shows the node in its id and, for l3, its address. Callers hold e.mu.
+func (e *egress) path(node, key string) *networkv1.EgressPath {
+	c, id, n := e.cfg.Get(), "fake-"+e.env.InstanceID, 2
+	if node != "" {
+		id += "-" + node
+		n = 3 + slices.Index(e.st.Nodes, node)
 	}
-	return &networkv1.EgressPath{Id: "fake-" + e.env.InstanceID, Wireguard: &networkv1.WireGuardPath{
-		PrivateKey: key, Address: "10.73.0.2/32", PeerPublicKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	if c.Kind == "l7" {
+		return &networkv1.EgressPath{Id: id, RedirectTcpPort: uint32(c.ProxyPort)}
+	}
+	return &networkv1.EgressPath{Id: id, Wireguard: &networkv1.WireGuardPath{
+		PrivateKey: key, Address: fmt.Sprintf("10.73.%d.%d/32", n/256, n%256), PeerPublicKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		Endpoint: net.JoinHostPort(c.PublicAddress, "51820"), KeepaliveSeconds: 25}}
 }
 
 func (e *egress) Ensure(_ context.Context, req *connect.Request[egressv1.EnsureRequest]) (*connect.Response[egressv1.EnsureResponse], error) {
-	p := req.Msg.ProjectId
+	p, node := req.Msg.ProjectId, req.Msg.NodeId
 	if p == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("/projectId: required"))
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if node != "" {
+		p += "@" + node
+		if !slices.Contains(e.st.Nodes, node) {
+			e.st.Nodes = append(e.st.Nodes, node)
+		}
+	}
 	key, ok := e.st.Projects[p]
 	if !ok {
 		b := make([]byte, 32)
@@ -135,17 +151,15 @@ func (e *egress) Ensure(_ context.Context, req *connect.Request[egressv1.EnsureR
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
 	}
-	return connect.NewResponse(&egressv1.EnsureResponse{Path: e.path(p, key), PublicAddress: e.cfg.Get().PublicAddress}), nil
+	return connect.NewResponse(&egressv1.EnsureResponse{Path: e.path(node, key), PublicAddress: e.cfg.Get().PublicAddress}), nil
 }
 
 func (e *egress) Release(_ context.Context, req *connect.Request[egressv1.ReleaseRequest]) (*connect.Response[egressv1.ReleaseResponse], error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if _, ok := e.st.Projects[req.Msg.ProjectId]; ok {
-		delete(e.st.Projects, req.Msg.ProjectId)
-		if err := e.file.Save(&e.st); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
-		}
+	maps.DeleteFunc(e.st.Projects, func(k, _ string) bool { p, _, _ := strings.Cut(k, "@"); return p == req.Msg.ProjectId })
+	if err := e.file.Save(&e.st); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	return connect.NewResponse(&egressv1.ReleaseResponse{}), nil
 }
@@ -154,10 +168,13 @@ func (e *egress) GetStatus(context.Context, *connect.Request[egressv1.GetStatusR
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	out := &egressv1.GetStatusResponse{}
-	for p, key := range e.st.Projects {
-		out.Paths = append(out.Paths, &egressv1.PathStatus{ProjectId: p, PathId: e.path(p, key).Id, Ready: true, PublicAddress: e.cfg.Get().PublicAddress})
+	for k, key := range e.st.Projects {
+		p, node, _ := strings.Cut(k, "@")
+		out.Paths = append(out.Paths, &egressv1.PathStatus{ProjectId: p, PathId: e.path(node, key).Id, Ready: true, PublicAddress: e.cfg.Get().PublicAddress})
 	}
-	sort.Slice(out.Paths, func(i, j int) bool { return out.Paths[i].ProjectId < out.Paths[j].ProjectId })
+	slices.SortFunc(out.Paths, func(a, b *egressv1.PathStatus) int {
+		return cmp.Or(cmp.Compare(a.ProjectId, b.ProjectId), cmp.Compare(a.PathId, b.PathId))
+	})
 	if e.cfg.Get().Kind == "l3" {
 		out.SetupScript = "# e/fake has nothing to set up.\necho ok\n"
 		out.SetupHelp = "A real gateway (e/gateway) shows the script to run on your VPS here."

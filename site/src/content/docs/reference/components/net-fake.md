@@ -27,6 +27,9 @@ Set on the component instance (Settings › Components).
 |---|---|---|---|
 | `ipv4Pool` | string | `"10.89.0.0/16"` | IPv4 pool: Each environment network gets a /24 from this pool. Must be /24 or wider. |
 | `ipv6Prefix` | string | `"fd6b:696c:6400::/48"` | IPv6 prefix: A unique-local /48; each network gets a /64 from it. |
+| `meshSilent` | array | `[]` | Nodes that do not answer: Ids of nodes this one pretends not to hear directly, so their traffic is relayed. (advanced) |
+| `meshProblem` | string | `""` | Pretend problem: The network between nodes does not come up on this one, for this reason. (one of ``, `no-tools`, `no-module`, `no-port`; advanced) |
+| `hostNetworks` | array | `[]` | Networks of this host: Ranges this machine is said to be in already, which Kild has to stay out of. (advanced) |
 | `chaos` | object | none | Chaos: Make this fake misbehave, to watch the supervisor react. (advanced) |
 | `chaos.crashAfterSeconds` | number | `0` | Crash after: Crash this many seconds after starting. 0 never crashes. (unit s; range 0 – 86400) |
 | `chaos.crashOnStart` | boolean | `false` | Crash on start: Crash right after every Configure. The supervisor backs off, then marks the instance Degraded. |

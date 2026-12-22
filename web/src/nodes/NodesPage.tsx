@@ -1,6 +1,7 @@
 // Settings, Nodes (D350): the machines of this Kild, for instance admins. One
 // card per machine with its state as a dot and a word, its load on the
-// capacity planner's bars and what runs there; the server's own first. Add a
+// capacity planner's bars and what runs there; the server's own first. With two
+// or more, how they talk to each other stands above the cards (./Mesh). Add a
 // node opens the join sheet; a card opens the node's details. The card's
 // context menu, its "more" button and the sheet have the same actions.
 //
@@ -32,6 +33,7 @@ import type { JoinToken, Node, NodeList, Work } from "./api";
 import { byKind, cannotUpdate, clock, countOf, describe, facts } from "./logic";
 import { nodeMenu, type PageActions } from "./menus";
 import { NodeSheet } from "./NodeSheet";
+import { Mesh, MeshPlaceholder, useMachineCount } from "./Mesh";
 import * as ops from "./ops";
 import { asOf, ListenerNotice, MoreButton, StateWord, UsageBars } from "./parts";
 import { useIsAdmin, useNodeList, useNodesLive } from "./queries";
@@ -46,6 +48,7 @@ export function NodesPage() {
   const q = useNodeList(admin === true);
   const list = q.data;
   const now = useNow();
+  useMachineCount(list?.nodes.length);
   const [renaming, setRenaming] = useState<Node>();
   /** Opening is a step back can undo; closing is not one of its own. */
   const set = (s: typeof search) => void navigate({ search: s, replace: Object.keys(s).length === 0 });
@@ -70,7 +73,7 @@ export function NodesPage() {
         )}
       </div>
       <p className="mb-4 max-w-2xl text-xs text-pretty text-fg-subtle">
-        A node is another machine that runs sandboxes, coding tasks and dev boxes for this Kild. Services, databases and crons run on the server until nodes share a network.
+        A node is another machine that runs sandboxes, coding tasks and dev boxes for this Kild. Services, databases and crons run on the server for now.
         {off && (
           <>
             {" "}
@@ -94,6 +97,8 @@ export function NodesPage() {
               <ListenerNotice l={list.listener} />
             </div>
           )}
+          {!list && <MeshPlaceholder />}
+          {list && list.nodes.length > 1 && <Mesh list={list} now={now} page={page} path={search.path} onClosePath={() => set({})} />}
           <ul className="grid gap-3 md:grid-cols-2" aria-label="Nodes" aria-busy={!list}>
             {list ? (
               <AnimatePresence initial={false} mode="popLayout">

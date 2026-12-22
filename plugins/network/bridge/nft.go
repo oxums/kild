@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"fmt"
+	"net/netip"
 	"strings"
 
 	"github.com/lu2000luk/kild/plugins/egress/direct"
@@ -24,8 +25,9 @@ import (
 type ruleNet struct {
 	Bridge    string
 	GW4, GW6  string
-	ReachFrom []string    // bridges allowed to open connections into this one
-	Services  [][2]uint32 // node services: gateway TCP port → the listener's port (services.go)
+	OldGWs    []netip.Addr // of ranges it had before, while workloads still use them (ranges.go)
+	ReachFrom []string     // bridges allowed to open connections into this one
+	Services  [][2]uint32  // node services: gateway TCP port → the listener's port (services.go)
 }
 
 // ruleAtt is one attached workload.
@@ -63,6 +65,7 @@ type ruleInput struct {
 	BurstMillis int      // limit burst, as milliseconds of the rate
 	Priority    int      // filter chains' priority (lower runs first)
 	Connect     []ruleConnect
+	Mesh        *ruleMesh // the network between nodes (mesh_nft.go); nil: none
 }
 
 type family struct {
@@ -87,6 +90,15 @@ func (f family) cidrs(in ruleInput) string {
 		return ""
 	}
 	return "{ " + strings.Join(l, ", ") + " }"
+}
+
+// inside is every range of the environment networks: the ones here and those on other nodes.
+func (f family) inside(in ruleInput) string {
+	l := append(append([]string{}, in.CIDRs4...), in.CIDRs6...)
+	if in.Mesh != nil {
+		l = append(l, in.Mesh.CIDRs...)
+	}
+	return f.only(l)
 }
 
 // render returns the nft script that brings the table to the desired state.
@@ -138,11 +150,18 @@ func render(in ruleInput) string {
 		{"eg_mark", "type filter hook prerouting priority -150; policy accept;"}, // l3 egress paths: mark before routing
 		{"eg_pre", "type nat hook prerouting priority -100; policy accept;"},     // l7 egress paths: redirect to the proxy
 	}
+	chains := []string{"host_in", "wl_out", "wl_peer", "wl_in", "lim_out", "lim_in", "count", "cn_out", "cn_in"}
+	external := "" // matches packets that leave the environment networks
+	if in.Mesh != nil {
+		external = " oifname != " + quote(in.Mesh.Dev)
+		chains = append(chains, meshChainIn, meshChainOut, meshChainHost)
+		declareMesh(w, in.Mesh, t)
+	}
 	for _, c := range base {
 		w("add chain %s %s { %s }", t, c.name, c.spec)
 		w("flush chain %s %s", t, c.name)
 	}
-	for _, c := range []string{"host_in", "wl_out", "wl_peer", "wl_in", "lim_out", "lim_in", "count", "cn_out", "cn_in"} {
+	for _, c := range chains {
 		w("add chain %s %s", t, c)
 		w("flush chain %s %s", t, c)
 	}
@@ -157,13 +176,14 @@ func render(in ruleInput) string {
 		r("input", "iifname %s jump cn_in", quote(c.Dev))
 		r("forward", "iifname %s jump cn_out", quote(c.Dev))
 	}
+	hookMesh(r, in) // before the generic rules too: what comes from another node is checked first
 	r("input", "iifname %s jump host_in", glob)
 	r("forward", "iifname %s jump wl_out", glob)
 	r("forward", "oifname %s jump wl_in", glob)
 	for _, f := range families { // egress accounting: what leaves (and comes back to) the environment networks
 		if p := f.cidrs(in); p != "" {
-			r("forward", "iifname %s oifname != %s %s saddr %s add @egtx%s { %s saddr counter }", glob, glob, f.ip, p, f.suffix, f.ip)
-			r("forward", "oifname %s iifname != %s %s daddr %s add @egrx%s { %s daddr counter }", glob, glob, f.ip, p, f.suffix, f.ip)
+			r("forward", "iifname %s oifname != %s%s %s saddr %s add @egtx%s { %s saddr counter }", glob, glob, external, f.ip, p, f.suffix, f.ip)
+			r("forward", "oifname %s iifname != %s%s %s daddr %s add @egrx%s { %s daddr counter }", glob, glob, strings.Replace(external, "oif", "iif", 1), f.ip, p, f.suffix, f.ip)
 		}
 	}
 	r("forward", "jump count")
@@ -183,6 +203,18 @@ func render(in ruleInput) string {
 			r("host_in", "iifname %s ip6 daddr %s meta l4proto { tcp, udp } th dport 53 accept", quote(n.Bridge), n.GW6)
 		}
 	}
+	for _, n := range in.Nets {
+		for _, gw := range n.OldGWs {
+			f := families[0]
+			if gw.Is6() {
+				f = families[1]
+			}
+			r("host_in", "iifname %s %s daddr %s meta l4proto { tcp, udp } th dport 53 accept", quote(n.Bridge), f.ip, gw)
+			if gw.Is4() {
+				r("host_in", "iifname %s ip daddr %s icmp type echo-request accept", quote(n.Bridge), gw)
+			}
+		}
+	}
 	r("host_in", "meta l4proto ipv6-icmp accept") // neighbour discovery
 	renderServices(r, in)                         // node services on the gateway (services.go)
 	renderRedirectIn(r, in)                       // l7 egress paths: the proxy port on the gateway (egress.go)
@@ -198,6 +230,14 @@ func render(in ruleInput) string {
 	// Workload → anywhere routed.
 	r("wl_out", "jump lim_out")
 	r("wl_out", "oifname %s goto wl_peer", glob)
+	if m := in.Mesh; m != nil {
+		r("wl_out", "oifname %s goto %s", quote(m.Dev), meshChainOut)
+		for _, f := range families { // a range on another node never leaves by the machine's own network
+			if to := f.only(m.CIDRs); to != "" {
+				r("wl_out", "%s daddr %s %s", f.ip, to, reject)
+			}
+		}
+	}
 	r("wl_out", "ct state established,related return")
 	renderEgressOut(r, in, reject) // allow-lists before the node's own allow and deny lists (egress.go)
 	if !in.Egress.Enabled {
@@ -222,6 +262,9 @@ func render(in ruleInput) string {
 	// Anything routed → workload: peers were checked in wl_out; from outside only replies.
 	r("wl_in", "jump lim_in")
 	r("wl_in", "iifname %s return", glob)
+	if in.Mesh != nil {
+		r("wl_in", "iifname %s return", quote(in.Mesh.Dev)) // checked in ms_fwd
+	}
 	for _, c := range in.Connect {
 		r("wl_in", "iifname %s oifname %s ip saddr %s return", quote(c.Dev), quote(c.Bridge), c.Pool)
 	}
@@ -270,6 +313,7 @@ func render(in ruleInput) string {
 	}
 
 	renderEgressPaths(r, in) // marks for l3 paths, redirects for l7 paths (egress.go)
+	renderMesh(r, in, reject)
 
 	// Counters: per workload each way, and per pair (D42's traffic wires).
 	for _, f := range families {
@@ -281,7 +325,7 @@ func render(in ruleInput) string {
 		r("count", "%s daddr %s add @rx%s { %s daddr counter }", f.ip, p, f.suffix, f.ip)
 		r("count", "%s saddr %s %s daddr %s add @flows%s { %s saddr . %s daddr counter }", f.ip, p, f.ip, p, f.suffix, f.ip, f.ip)
 		if in.Egress.Enabled {
-			r("postrouting", "%s saddr %s oifname != %s masquerade", f.ip, p, glob)
+			r("postrouting", "%s saddr %s oifname != %s%s masquerade", f.ip, p, glob, external)
 		}
 	}
 	return b.String()

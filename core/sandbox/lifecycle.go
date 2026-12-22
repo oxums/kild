@@ -268,13 +268,19 @@ func (m *Manager) start(ctx context.Context, rec *record, env map[string]string)
 	if err != nil {
 		return backendErr("start a sandbox", rec.Backend, err)
 	}
+	image := rec.Image
+	if node := nodeOf(rec.Backend); node != "" && m.o.Image != nil {
+		if image, err = m.o.Image(node, image); err != nil {
+			return err
+		}
+	}
 	join, err := m.attach(ctx, rec)
 	if err != nil {
 		return err
 	}
 	spec := &containerv1.WorkloadSpec{
 		WorkloadId:  rec.ID,
-		Image:       &containerv1.Image{Ref: rec.Image},
+		Image:       &containerv1.Image{Ref: image},
 		Env:         env,
 		Labels:      map[string]string{LabelSandbox: rec.ID, LabelEnv: rec.EnvironmentID},
 		Resources:   &containerv1.Resources{CpuMillis: uint32(rec.CPU * 1000), MemoryBytes: uint64(max(rec.MemoryBytes, 0))}, //nolint:gosec // bounded by config

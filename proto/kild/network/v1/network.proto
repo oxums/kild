@@ -47,6 +47,20 @@ service NetworkService {
   // Idempotent, and kept across restarts. An interface keeps its name while
   // any holder or workload lists its path.
   rpc SetHostPaths(SetHostPathsRequest) returns (SetHostPathsResponse);
+  // Makes this node's side of the private network between nodes the wanted one
+  // (D353): one WireGuard interface, its peers, its routes and the rules that
+  // keep environments apart. The request is the whole state. Idempotent, kept
+  // across restarts, and working while the core is away. The private key is made
+  // on the node and never leaves it; the answer carries the public one, so the
+  // first call names no peers. A generation at or below the one held changes
+  // nothing and is no error: the answer says which one is held. The core calls
+  // it again and again to read the status.
+  rpc SetMesh(SetMeshRequest) returns (SetMeshResponse);
+  // Makes the names this node's resolver answers for workloads on other nodes
+  // exactly those listed (D353). Idempotent, kept across restarts, and older
+  // generations are ignored as in SetMesh. A workload on a node that has been
+  // silent for dead_after_seconds is left out of answers until it is heard again.
+  rpc SetRemoteNames(SetRemoteNamesRequest) returns (SetRemoteNamesResponse);
 }
 
 enum AttachmentKind {
@@ -62,7 +76,7 @@ message Capabilities {
   repeated AttachmentKind attachment_kinds = 3;
   bool host_ports = 4;
   bool dns = 5;
-  bool mesh = 6; // multi-node
+  bool mesh = 6; // implements SetMesh and SetRemoteNames (one network across nodes, D353)
   bool traffic_counters = 7;
   bool cross_environment = 8; // "reachable from other environments"
   bool limits = 9; // honours Attach limits (rates, block) and reports per-attachment byte counters
@@ -74,6 +88,7 @@ message Capabilities {
   bool connect = 14; // implements SetConnect (kild connect's tunnel mode, D211)
   bool services = 15; // implements SetServices (KV and queue connection strings, D316)
   bool host_paths = 16; // implements SetHostPaths (egress gateways for f/wasm, D341)
+  bool core_ranges = 17; // honours NetworkSpec.ipv4_cidr and ipv6_cidr (D353)
 }
 
 message GetCapabilitiesRequest {}
@@ -89,6 +104,14 @@ message NetworkSpec {
   bool ipv4 = 4;
   bool ipv6 = 5;
   repeated string reachable_from = 6; // sibling network ids allowed to forward in
+  // The ranges the core assigned to this network on this node (D353), a /24 and
+  // a /64. Empty: the component picks its own. For a network that exists with
+  // another range the new one takes over for workloads attached from now on;
+  // those attached before keep their address and reach the others until they are
+  // detached, and the old range goes with the last of them. ipv6_cidr on a node
+  // without IPv6 is left out, and Network.ipv6_cidr is then empty.
+  string ipv4_cidr = 7;
+  string ipv6_cidr = 8;
 }
 
 message Network {
@@ -335,4 +358,116 @@ message HostPath {
 
 message SetHostPathsResponse {
   repeated HostPath paths = 1; // in the request's order
+}
+
+// MeshPeer is another node of the private network.
+message MeshPeer {
+  string node_id = 1;
+  string public_key = 2; // base64
+  string address = 3; // its own address in the mesh, "10.89.255.3"
+  // Where it may be reached, "203.0.113.7:51871", tried in this order while it
+  // is silent. Once it answers, the kernel follows it wherever it moves.
+  repeated string endpoints = 4;
+  // Exactly the ranges that go to it and are accepted from it. The core moves
+  // ranges to the relay's entry when two nodes cannot talk; an empty list keeps
+  // the peer, so its direct path goes on being tried.
+  repeated string allowed = 5;
+}
+
+// MeshNetwork is one network's ranges on other nodes.
+message MeshNetwork {
+  string network_id = 1;
+  repeated string remote = 2;
+  // Networks whose workloads may open connections into this one, as in
+  // NetworkSpec. Each is listed in networks too.
+  repeated string reachable_from = 3;
+}
+
+message SetMeshRequest {
+  uint64 generation = 1;
+  // false: the interface, its routes, rules and names go; the key stays.
+  bool enabled = 2;
+  string address = 3; // this node's own address with the nodes' range, "10.89.255.2/24"
+  uint32 listen_port = 4; // UDP; the next free one when it is taken, see MeshStatus
+  uint32 mtu = 5; // the most; lowered when a link below is narrower
+  uint32 keepalive_seconds = 6;
+  uint32 dead_after_seconds = 7; // silence after which a peer counts as gone
+  uint32 endpoint_try_seconds = 8; // how long one endpoint of a silent peer is tried
+  uint32 check_seconds = 9; // how often peers are looked at and measured
+  repeated MeshPeer peers = 10;
+  repeated MeshNetwork networks = 11;
+  // The node whose host may open connections to every workload here: the one
+  // with the router. Empty on that node itself.
+  string router_address = 12;
+  uint32 service_port = 13; // the one TCP port on address that other nodes may open (the registry); 0: none
+  repeated string probe = 14; // measure these nodes now, before answering
+}
+
+enum MeshProblem {
+  MESH_PROBLEM_UNSPECIFIED = 0; // none
+  MESH_PROBLEM_NO_TOOLS = 1; // the wg command is missing
+  MESH_PROBLEM_NO_MODULE = 2; // the kernel has no WireGuard
+  MESH_PROBLEM_NO_PORT = 3; // no free UDP port
+  MESH_PROBLEM_FAILED = 4; // anything else; message says what
+}
+
+// HostFirewall is a firewall that may drop packets before WireGuard sees them.
+enum HostFirewall {
+  HOST_FIREWALL_UNSPECIFIED = 0; // none this component knows
+  HOST_FIREWALL_UFW = 1;
+  HOST_FIREWALL_FIREWALLD = 2;
+}
+
+message MeshPeerStatus {
+  string node_id = 1;
+  string endpoint = 2; // where the kernel sends to and last heard it from
+  int64 last_handshake_ms = 3; // unix; 0: never
+  // Silence so far on its own path, in milliseconds; negative: never heard. By
+  // this node's own steady clock, so a wrong wall clock does not matter.
+  int64 silent_ms = 4;
+  uint64 rx_bytes = 5;
+  uint64 tx_bytes = 6;
+  // There and back through the tunnel, over the relay when its ranges go there;
+  // 0: no answer yet.
+  uint32 rtt_micros = 7;
+  // Packets for the listen port arrived from one of its endpoints, whatever
+  // became of them: with a silent peer that means this node's own firewall.
+  bool arriving = 8;
+}
+
+message MeshStatus {
+  uint64 generation = 1; // held
+  string public_key = 2;
+  uint32 listen_port = 3; // in use
+  MeshProblem problem = 4;
+  string message = 5;
+  uint32 mtu = 6; // in use
+  bool ipv6_forwarding = 7; // IPv6 can cross this node, so IPv6 ranges may be routed
+  repeated MeshPeerStatus peers = 8;
+  repeated string host_networks = 9; // networks of the host that are not this component's
+  HostFirewall firewall = 10;
+  uint64 refused_packets = 11; // from other nodes, for an environment they were not for
+}
+
+message SetMeshResponse {
+  MeshStatus status = 1;
+}
+
+// RemoteWorkload is a healthy workload on another node.
+message RemoteWorkload {
+  string network_id = 1;
+  string node_id = 2;
+  repeated string aliases = 3; // "api", "1.api"
+  string ipv4 = 4;
+  string ipv6 = 5;
+}
+
+message SetRemoteNamesRequest {
+  uint64 generation = 1;
+  uint32 ttl_seconds = 2; // the most a client may cache an answer that holds one of these
+  repeated RemoteWorkload workloads = 3; // the whole set
+}
+
+message SetRemoteNamesResponse {
+  uint64 generation = 1; // held
 }

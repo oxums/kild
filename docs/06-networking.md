@@ -29,7 +29,7 @@ There is one active network component per node. The default is `net/bridge`.
 
 - **IPv6**: one random unique-local `/48` per installation, subdivided by environment, node and workload.
 - **IPv4**: each environment-and-node pair gets a `/24` from a configurable private pool. The pool avoids the ranges Tailscale and Docker use, is checked for collisions with the host's LAN, and can be changed.
-- **Dual-stack from the start.** Railway launched IPv6-only and had to add IPv4 because many apps listen on `0.0.0.0` only.
+- **Dual-stack from the start.** Railway launched IPv6-only and had to add IPv4 because many apps listen on `0.0.0.0` only. As built, containers get IPv6 only with `network.ipv6` on, for the same reason seen from the other side (D353).
 
 The scheme is fixed in P1 so multi-node needs no renumbering. It should be prototyped before it is frozen.
 
@@ -38,7 +38,7 @@ The scheme is fixed in P1 so multi-node needs no renumbering. It should be proto
 - Each environment has its own bridge. Forwarding between bridges is dropped.
 - Environments cannot reach each other by default, even in the same project. Projects are always isolated from each other.
 - **"Reachable from other environments"** (D14) is a per-project flag, off by default. When it is on, forwarding is allowed between that project's environment networks, and a workload can reach a service in a sibling environment by the name `<environment>.<service>.internal`. Nothing changes for other projects. Environments created from fork pull requests are never included, in either direction. Turning the flag on or off is a staged change and is written to the audit log.
-- Across nodes, the receiving node checks source and destination prefixes.
+- Across nodes, the receiving node checks source and destination prefixes. How, and against whom, is in [The network between nodes](#the-network-between-nodes-d353).
 - Default-deny from every workload network to the host, the control-plane ports, component sockets, the agent API, cloud metadata addresses and the host's LAN. These rules live in the core's table, where no component can remove them.
 - Private networking is not available during builds.
 
@@ -200,7 +200,7 @@ The **web terminal** is the same `Exec` stream over an authenticated WebSocket i
 ## Known hazards
 
 - **MTU**: tunnels stack overhead. The default is 1420 with MSS clamping, auto-detected where possible.
-- **Docker on the same host** sets the iptables `FORWARD` policy to `DROP`, and an accept in Kild's own nftables chain cannot override another base chain's drop. The fix is one accept rule for `kild-` bridges in Docker's `DOCKER-USER` chain, re-applied after Docker restarts. The installer offers to add it (asks first; `--yes` adds it) and the doctor checks it, with a one-click fix.
+- **Docker on the same host** sets the iptables `FORWARD` policy to `DROP`, and an accept in Kild's own nftables chain cannot override another base chain's drop. The fix is a few accept rules in Docker's `DOCKER-USER` chain, for Kild's bridges (`kild-b+`) and for what comes from other nodes (`kild-m+`, D353), re-applied after Docker restarts. The installer offers to add them (asks first; `--yes` adds them), and the doctor and every node's checks look for them, with the command.
 - **ufw and firewalld**: detected by the setup wizard, with the exact rules to add shown.
 - **Stale DNS**: short TTLs and removal on drain.
 
@@ -260,7 +260,9 @@ A service sets its own mode with `egressMode` and adds entries with `egressAllow
 | `e/ts` | `plugins/egress/ts` | An `l7` proxy per project on `portBase`+n reads the original destination (`SO_ORIGINAL_DST`) and dials it from the host, so it takes the host's Tailscale routes (D109): tailnet destinations directly; internet destinations only through `exitNode`, and only while the host itself uses that exit node and it is online (else refused: fail closed; Ensure says `sudo tailscale set --exit-node=<it> --exit-node-allow-lan-access=true`). Kild changes the host's exit node only with `manageExitNode` on (off by default), because it carries all of the host's traffic; it then runs that command itself and never clears it. Every project shares the host's tailnet identity. Only redirected connections from private sources are accepted. |
 | `e/fake` | `plugins/egress/fake` | Conformance and tests: `l3` or `l7`, a fixed public address. |
 
-Not built yet: combining components by destination (one instance per project for now), per-node peers for `e/gateway` on multi-node installs (P4).
+Not built yet: combining components by destination (one instance per project for now).
+
+With more than one machine, each node has its own tunnel to the gateway, with its own key and address, because WireGuard sends answers to whichever machine used a key last. The server's own machine keeps the first key and `tunnelAddress`; nodes get the next free addresses of the gateway's tunnel network. The first time a project needs the gateway on a node, Kild makes that node's key and refuses the path until the admin has run the setup script on the VPS again and added the line it prints to "Nodes on the gateway" (`nodeKeys`). Until then, sandboxes placed automatically stay on the server. After removing a node, take its line out and run the script again: until then that machine can still use the gateway. `e/ts` works only on the server's own machine and refuses other nodes.
 
 ### Template routers: nginx, Traefik, Envoy (D97)
 
@@ -274,3 +276,63 @@ Rules and maintenance go through a small decision service in the component (`res
 | Rule fields | path, host, method, query, header, cookie, ip, user_agent | same | same |
 
 `country` is not offered (no GeoIP in these routers); custom pages stay with `n/caddy`. Template data: `.Servers` (per host and TLS, with `.Locations` longest prefix first), `.Routes` (`.Upstreams`, `.Targets`, auth, request and response headers), the ports, folders and the decision service address; see `plugins/ingress/internal/tmpl/model.go`.
+
+## As built in P4
+
+### The network between nodes (D353)
+
+It starts by itself when a second machine has joined, and it goes when the last one leaves. A server alone has no interface, port, rule or range of it: its network component goes on picking its own ranges, and `core/mesh` sends it nothing.
+
+| Piece | Where | Notes |
+|---|---|---|
+| The server's side | `core/mesh` | Who has which range, who may talk to whom, which way, and which names answer where. Every round (`mesh.check.interval`) it asks each machine how its paths are and sends it the whole wanted state when that changed (`SetMesh`, with a generation, as `SetConnect` does). Records only: one for the installation, one per environment and node |
+| Ranges | `core/mesh/ranges.go`, `client.go` | A `/24` per environment and node out of `network.ipv4_pool`, unique in the whole installation. The highest free one is for the machines themselves: the server is `.1`, a node gets the next free number, at most 253. A range a network has already stays unless another holder comes first, or this machine or the server is in a network with it; else the environment gets another with its next deployment, and both work until its last old container is gone. Where there is a choice, the range in the way of the fewest machines is given. The machines' own range stays once a node takes part; a node that is in a network which has it steps out and says so, and `renumber` gives the machines another. The empty network of a deleted environment is removed every `mesh.cleanup.interval`, which frees its range |
+| IPv6 | same | A random `/48` per installation (RFC 4193), a `/64` per environment and node, given only with `network.ipv6` on. IPv6 ranges are routed only to machines where IPv6 can be forwarded, which Kild does not turn on by itself |
+| The interface | `plugins/network/bridge/mesh.go`, `dataplane_mesh_linux.go` | `<prefix>m0`, kernel WireGuard. The key is made on the machine and never leaves it. A peer that stays is never touched by a change, so nothing breaks while another is added. A taken UDP port gives the next free one, reported |
+| Paths | `core/mesh/plan.go` | A machine tries the other's addresses in turn (its own, the one the server sees) for `mesh.endpoint.try` each while it hears nothing; once heard, the kernel follows it wherever it moves. Dead after `mesh.handshake.dead_after` of silence: a handshake, any bytes or the answer to a ping count as life. When either end does not hear the other, **both** send through the server's machine, and both go back when the direct path works again. The peer stays in the kernel all along, so the direct path goes on being tried |
+| Packet size | `nft.go` | 1420 at most, less where the network below is narrower; TCP segments are clamped to the route in both directions |
+| Names | `dns.go`, `SetRemoteNames` | Each resolver answers with its own workloads and with the replicas on other machines, given as a full snapshot with a generation. A node hears of an environment only while something of it runs there, or was about to start within `mesh.refresh.interval`. It drops those of a machine it has not heard for `mesh.handshake.dead_after`, by its own measurement, so names stay right while the server is down. Time to live `mesh.names.ttl` |
+| Registry | `core/registry/nodes.go`, `core/agent/registry.go` | A second listener on the server's address in this network, for pulls only. Each node has its own login, worked out from its certificate. The agent writes it to containerd's `hosts.toml` for that one host |
+| Pages and API | `core/api/ops_mesh.go`, `web/src/nodes/Mesh.tsx`, `kild nodes mesh` | `GET /v1/nodes/mesh`, `POST /v1/nodes/mesh/test`, `PUT /v1/nodes/mesh/relay`, `POST /v1/network/renumber`; live as `mesh.changed` on the nodes topic. Instance admins only |
+
+Networks named after an environment span machines. The private networks of sandboxes (`sbx-<environment>`) do not: only the server's router reaches those on a node.
+
+**What each half does without the other.** The server is down: every machine keeps its peers, rules and names, and drops names of machines it no longer hears; paths through the server are down. A machine's network component restarts: the kernel goes on, and the component reads its own state back. The server restarts: it asks first and tells second. Which paths were direct is saved, so a restart changes none, and a machine that is away then is not judged. A change of a path that reached only one end is taken back, because WireGuard drops what comes from a peer that is not in charge of that range. A machine that hangs is waited for once (`mesh.answer.timeout`) and then served on the side, so the others go on hearing what is new. A node that leaves while its agent is stopped takes its interface down with the agent's next start.
+
+**The rules and the interface belong together.** The rules are loaded before the interface comes up and go after it. When something on the machine removes them (restarting `nftables` flushes everybody's), the component loads them again within `mesh.check.interval`; when they do not load, it takes the interface down and says so.
+
+#### Who is not trusted, and what stops them
+
+A node belongs to this installation and is still not trusted by the others: whoever is root on it can change every rule there, lie to the server and send any packet. What such a node must not get is anything of an environment it does not run. It does see what it runs, and the server's machine sees relayed traffic after decryption: a path is encrypted between two machines, not from container to container.
+
+| The hostile node tries to | What stops it | Pinned by |
+|---|---|---|
+| Send packets as another node, as the router, or as a container elsewhere | The receiver's WireGuard takes from a peer only sources in the ranges the core gave to it | `TestSpoofedSourceRefused`, `TestHostileNode` |
+| Send from an environment it runs into one it does not | The receiver's own rules: into a bridge only from ranges of the same environment, to that bridge's ranges; checked by address, with no shortcut for established connections; counted (`refused`) | `TestCrossEnvironmentDropped`, `TestEnvironmentsStayApart` |
+| Do the same through the relay | The server's machine forwards only between two ranges of one environment | `TestCrossEnvironmentDropped`, `TestMeshRelayRules` |
+| Stay in an environment after its last workload there is gone, by not letting go of it | The server's list of what runs where decides, not the node's answer: ranges, routes and names go from it and from everybody else | `TestHostileNode` |
+| Receive traffic of another environment by claiming its range or address | Ranges come from the core alone. A reported range counts only if nobody has it, and the server and older holders come first. An attachment's address outside the node's own range is ignored by the router | `TestHostileNode`, `TestRangeCollisionPlan` |
+| Pass for another node by its public key | Whoever had a key first keeps it. A second machine with it gets no peer and is shown as a copy. Keys count in one spelling only, since base64 has several | `TestHostileNode`, `TestParseMeshOutputs` |
+| Answer to names it has no part in | Names come from what the core attached there, not from what the node reports, and only for environments the core placed there. Other nodes get names and ranges only of environments they run themselves | `TestHostileNode`, `TestNamesFollowWork` |
+| Make others send packets to a chosen place (cloud metadata, loopback, a LAN) | Endpoints are cut to 8; loopback, link-local, metadata, multicast and pool addresses are thrown away. What is sent there is a WireGuard handshake, never its content | `TestHostileNode` |
+| Block everybody with invented networks or generations | A machine's networks decide only what is given on that machine; for the others they count when there is a choice. A generation that is out of reach is not followed | `TestHostileNode` |
+| Keep everybody busy, or a path from changing, with a new key, port or address every time | These count at most once per `mesh.refresh.interval`; whether two others were told the same way looks at ranges alone | `TestHostileNode` |
+| Hold every change up by not answering | It is waited for once, then served on the side | `TestHangingNodeHoldsNobodyUp` |
+| Pull images it has no workload for, or push | Its login is checked at every request, with what this server placed on it right now. No writes, no lists | `TestRemovedNodeRegistry` |
+| Go on after it was removed | Its peer goes from every other machine at once, its login is refused at the next request | `TestRemovedNodeRegistry`, `TestMeshOffForOneNode` |
+| Reach the machines themselves | From the tunnel only pings and, on the server, the registry's port are open. Not the API, not SSH, not the LAN behind it. The other way round, a machine's address in the tunnel answers nobody on its LAN | `TestCrossEnvironmentDropped`, `TestMeshRules` |
+| Put words or commands on an admin's screen | Its texts are cleaned and cut (D350); every fix and command comes from the server's own list | `TestHostileNode`, D350's tests |
+
+Not stopped: a node can drop or delay what passes through it, say that a path is dead (then it is relayed) or alive (then the other end decides), and fill its own link.
+
+#### Known gaps
+
+- Services, databases and crons still run on the server's machine: `placement` (D356) decides what goes where, and gets a range at `EnsureNetwork` and names from `Attach` without more work here.
+- Containers on nodes do not reach Kild's own services on the server (the KV and queue endpoints on the gateway address), and people connected with `kild connect` reach only replicas on the server.
+- The traffic lines on the canvas count what passes a machine's own bridges, so a connection between two machines shows on each end as traffic with an address, not with a service.
+- An environment that may be reached from others (`reachable_from`) works across machines in the network component, and nothing in the core turns it on yet.
+- A sandbox started on a node before that node had a range of its own keeps its address until it starts again; until then its ports cannot be opened from outside.
+- After something flushed the firewall of a machine, its rules are missing for up to `mesh.check.interval`: the other nodes, which are of the same installation, can reach its containers until then. On a machine without a network between nodes nothing looks, as before.
+- A container started on a node in the seconds between joining and the first round gets an address nobody else knows, like one from before; pausing and resuming its sandbox gives it another.
+- An environment that got another range closes its `kild connect` sessions; open them again. With `network.ipv6` on, containers from before and after a `renumber` talk over IPv4 until all were deployed again.
+- Tailscale on a host with `--accept-routes`, and a route that covers `network.ipv4_pool`, wins over Kild's routes there. Cilium uses UDP 51871 too: then the next free port is taken.

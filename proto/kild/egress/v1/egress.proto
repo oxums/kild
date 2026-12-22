@@ -16,8 +16,8 @@ option go_package = "github.com/lu2000luk/kild/gen/kild/egress/v1;egressv1";
 
 service EgressService {
   rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
-  // The path a project's traffic takes. Idempotent per project: the same
-  // project gets the same path (and keys) every time.
+  // The path a project's traffic takes. Idempotent per project and node: the
+  // same project gets the same path (and keys) every time.
   rpc Ensure(EnsureRequest) returns (EnsureResponse);
   // The project no longer uses this component: forget its path.
   rpc Release(ReleaseRequest) returns (ReleaseResponse);
@@ -47,6 +47,9 @@ message GetCapabilitiesResponse {
 
 message EnsureRequest {
   string project_id = 1;
+  // The node the workloads run on; empty: the server's own. A tunnel has one
+  // key and one address per node (D353).
+  string node_id = 2;
 }
 
 message EnsureResponse {

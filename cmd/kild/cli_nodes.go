@@ -187,7 +187,7 @@ func init() {
 		Short: "Machines of this Kild: add, drain, remove",
 		Long: `Adds machines to a Kild and looks after them (instance admins). Nodes run
 sandboxes, coding tasks and dev boxes; services and databases stay on the
-server's own machine until nodes share a network.
+server's own machine for now. All machines share one private network.
 
 The node opens the connection to the server, so it needs no open port. The
 server listens on cluster.listen.default (:7443) from the first kild nodes add.`,
@@ -357,7 +357,7 @@ you no longer trust: it does not wait for the machine to delete anything.`,
 	remove.Flags().BoolVar(&leaveWork, "leave-work", false, "stop nothing on the machine, even if it is connected; its sandboxes are marked lost")
 
 	for _, c := range []*cobra.Command{ls, sh, add, rename, simple("cordon", "Stop new work on a node; what runs there stays"), simple("uncordon", "Allow new work on a node again"),
-		drain, remove, simple("check", "Look again at what a node has installed"), simple("update", "Update a node to the server's version")} {
+		drain, remove, simple("check", "Look again at what a node has installed"), simple("update", "Update a node to the server's version"), meshCommand()} {
 		n.AddCommand(verb(c))
 	}
 }

@@ -102,7 +102,7 @@ export function can(b: BoxLike, me: { id: string; manager: boolean }): Record<Ac
   const editor = b.ports?.find((p) => p.editor);
   const notRunning = busy(b.state) ? "Wait until it is running" : "Start it first";
   return {
-    open: !owner ? notOwner : !running ? notRunning : !editor ? (b.nodeName ? `No browser editor on node ${b.nodeName} until nodes share a network: use SSH or the shell` : "Its editor has no port yet") : !editor.url ? "Its editor's address is not ready yet" : false,
+    open: !owner ? notOwner : !running ? notRunning : !editor ? (b.nodeName ? `No browser editor on node ${b.nodeName} for now: use SSH or the shell` : "Its editor has no port yet") : !editor.url ? "Its editor's address is not ready yet" : false,
     shell: !owner ? notOwner : !running ? notRunning : !b.sandboxId ? "It has no sandbox yet" : false,
     ssh: !owner ? notOwner : !b.sandboxId ? "It has no sandbox yet" : false,
     start: !owner ? "Only its owner starts it" : b.state === "stopped" ? false : b.state === "failed" || b.state === "setup_failed" ? "Rebuild it instead" : "It is not stopped",

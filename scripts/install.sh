@@ -55,8 +55,8 @@
 #   KILD_STOP_WAIT=30                 seconds a service gets to stop before SIGKILL
 #                                     (OpenRC, runit, SysVinit; systemd: TimeoutStopSec)
 #   KILD_SUBID_COUNT=65536  size of the service user's /etc/subuid + /etc/subgid range
-#   KILD_IPTABLES=iptables  KILD_DOCKER_CHAIN=DOCKER-USER  KILD_BRIDGE_MATCH=kild-b+
-#     (the Docker FORWARD fix; the match must follow net/bridge's namePrefix)
+#   KILD_IPTABLES=iptables  KILD_DOCKER_CHAIN=DOCKER-USER  KILD_BRIDGE_MATCH=kild-b+  KILD_MESH_MATCH=kild-m+
+#     (the Docker FORWARD fix; the matches must follow net/bridge's namePrefix)
 #   KILD_COSIGN_IDENTITY (regexp) KILD_COSIGN_ISSUER  GITHUB_TOKEN (API rate limit)
 #   KILD_TAILSCALE_SCRIPT_URL=https://tailscale.com/install.sh  (--with tailscale)
 #   NO_COLOR, CLICOLOR_FORCE, FORCE_COLOR, KILD_ASCII=1, COLUMNS
@@ -153,6 +153,7 @@ IPT=${KILD_IPTABLES:-iptables}
 SUBID_COUNT=${KILD_SUBID_COUNT:-65536}
 FWD_CHAIN=${KILD_DOCKER_CHAIN:-DOCKER-USER}
 FWD_MATCH=${KILD_BRIDGE_MATCH:-kild-b+}
+FWD_MESH=${KILD_MESH_MATCH:-kild-m+}
 TS_SCRIPT_URL=${KILD_TAILSCALE_SCRIPT_URL:-https://tailscale.com/install.sh}
 
 truthy() { case ${1:-} in 1 | [yY] | [yY][eE][sS] | [tT][rR][uU][eE] | [oO][nN]) return 0 ;; esac; return 1; }
@@ -1003,11 +1004,12 @@ EOF
 render_fwd_unit() {
 	_fw1="$FWD_CHAIN -i $FWD_MATCH -j ACCEPT"
 	_fw2="$FWD_CHAIN -o $FWD_MATCH -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+	_fw3="$FWD_CHAIN -i $FWD_MESH -j ACCEPT"
 	cat <<EOF
 # Docker Engine sets the iptables FORWARD policy to DROP, which also drops the
-# traffic of Kild's bridges ($FWD_MATCH); Kild's nft table cannot override
-# another base chain's drop, so two rules in Docker's $FWD_CHAIN chain let it
-# through. Tied to docker.service: applied whenever Docker (re)starts, removed
+# traffic of Kild's bridges ($FWD_MATCH) and what other nodes send ($FWD_MESH);
+# Kild's nft table cannot override another base chain's drop, so three rules in
+# Docker's $FWD_CHAIN chain let it through. Tied to docker.service: applied whenever Docker (re)starts, removed
 # when it stops or Kild is uninstalled. Idempotent (-C before -I). Written by
 # scripts/install.sh; the copy for default paths is deploy/systemd/kild-docker-forward.service.
 [Unit]
@@ -1018,8 +1020,8 @@ PartOf=docker.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/bin/sh -c '$IPT -C $_fw1 2>/dev/null || $IPT -I $_fw1; $IPT -C $_fw2 2>/dev/null || $IPT -I $_fw2'
-ExecStop=/bin/sh -c '$IPT -D $_fw1 2>/dev/null; $IPT -D $_fw2 2>/dev/null; true'
+ExecStart=/bin/sh -c '$IPT -C $_fw1 2>/dev/null || $IPT -I $_fw1; $IPT -C $_fw2 2>/dev/null || $IPT -I $_fw2; $IPT -C $_fw3 2>/dev/null || $IPT -I $_fw3'
+ExecStop=/bin/sh -c '$IPT -D $_fw1 2>/dev/null; $IPT -D $_fw2 2>/dev/null; $IPT -D $_fw3 2>/dev/null; true'
 
 [Install]
 WantedBy=docker.service
@@ -2510,9 +2512,10 @@ docker_forward() {
 		# The fix is a unit tied to docker.service, which only systemd can run.
 		if [ "$DOCKER_FWD" != 0 ] && has_docker && have "$IPT" && forward_drops; then
 			warn docker "Docker's FORWARD policy is DROP: Kild containers will have no internet until Kild's bridges are allowed through"
-			detail "Under systemd the installer adds a unit for this; $(init_label) has no equivalent. Add the two rules yourself, and again whenever Docker restarts:"
+			detail "Under systemd the installer adds a unit for this; $(init_label) has no equivalent. Add the three rules yourself, and again whenever Docker restarts:"
 			cmdl "sudo $IPT -I $FWD_CHAIN -i $FWD_MATCH -j ACCEPT"
 			cmdl "sudo $IPT -I $FWD_CHAIN -o $FWD_MATCH -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+			cmdl "sudo $IPT -I $FWD_CHAIN -i $FWD_MESH -j ACCEPT"
 		fi
 		return 0
 	fi
@@ -2531,10 +2534,10 @@ docker_forward() {
 				_df_want=1
 			elif can_prompt; then
 				info docker "Docker sets the firewall's FORWARD policy to DROP, which also drops your Kild containers' internet traffic."
-				confirm docker "Add two rules to $FWD_CHAIN so Kild's bridges get through?" y && _df_want=1
+				confirm docker "Add three rules to $FWD_CHAIN so Kild's bridges get through?" y && _df_want=1
 			else
 				warn docker "Docker's FORWARD policy is DROP: Kild containers will have no internet until Kild's bridges are allowed through"
-				detail "Rerun with the fix (two $FWD_CHAIN rules, kept by $FWD.service), or keep it off with --no-docker-forward:"
+				detail "Rerun with the fix (three $FWD_CHAIN rules, kept by $FWD.service), or keep it off with --no-docker-forward:"
 				cmdl "sh install.sh --docker-forward$(same_flags)"
 			fi
 			;;

@@ -15,7 +15,9 @@ type dataplane interface {
 	preflight(ctx context.Context, c *Config) error
 	// hostPrefixes lists networks on the host that are not ours (addresses and routes).
 	hostPrefixes(ctx context.Context, prefix string) ([]netip.Prefix, error)
-	ensureBridge(ctx context.Context, name string, gw4, gw6 netip.Prefix, mtu int) error
+	// ensureBridge creates the bridge and gives it these gateways; it removes none (dropAddress does).
+	ensureBridge(ctx context.Context, name string, gws []netip.Prefix, mtu int) error
+	dropAddress(ctx context.Context, dev string, gw netip.Prefix) error
 	deleteLink(ctx context.Context, name string) error
 	// ensureWorkload creates the namespace and veth, idempotently, and returns the namespace path.
 	ensureWorkload(ctx context.Context, w workloadSpec) (string, error)
@@ -45,12 +47,32 @@ type dataplane interface {
 	ensureConnect(ctx context.Context, s connectSpec) error
 	// connectStatus reads the peers' handshakes and transfer counters.
 	connectStatus(ctx context.Context, dev string) ([]*networkv1.ConnectPeerStatus, error)
+
+	// The private network between nodes (mesh.go).
+	// ensureMesh brings the interface, its peers and its routes to s and answers the port in use.
+	ensureMesh(ctx context.Context, s meshSpec) (uint32, error)
+	// meshPeers reads the peers by public key.
+	meshPeers(ctx context.Context, dev string) (map[string]wgPeer, error)
+	meshEndpoint(ctx context.Context, dev, key, endpoint string) error
+	setMTU(ctx context.Context, dev string, mtu int) error
+	// linkMTU is the size of the interface packets for addr leave by; 0: not known.
+	linkMTU(ctx context.Context, addr netip.Addr) int
+	// meshArrivals lists where packets for the mesh's port came from lately.
+	meshArrivals(ctx context.Context, table string) map[netip.Addr]bool
+	// meshRefused counts packets from the mesh that nothing allows; false when the rules are not there.
+	meshRefused(ctx context.Context, table string) (uint64, bool)
+	// ping measures the round trip to each address that answers within timeout.
+	ping(ctx context.Context, from netip.Addr, to []netip.Addr, timeout time.Duration) map[netip.Addr]time.Duration
+	hasIPv6() bool   // the machine has IPv6 at all
+	forwards6() bool // and passes it on between interfaces
+	hostFirewall() networkv1.HostFirewall
 }
 
 type workloadSpec struct {
 	NS, Veth, Bridge string
 	IP4, IP6         netip.Prefix // address with the network's prefix length
 	GW4, GW6         netip.Addr
+	Reach6           netip.Prefix // where IPv6 goes at all; invalid: everywhere
 	MTU              int
 	UnprivPortStart  int // net.ipv4.ip_unprivileged_port_start in the namespace; -1 leaves it
 }

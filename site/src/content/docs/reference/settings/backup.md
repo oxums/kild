@@ -214,6 +214,23 @@ Cron expression (5 fields, server time) for automatic instance exports, e.g. "0 
 | Scopes | instance |
 | Environment | `KILD_BACKUP_INSTANCE_SCHEDULE` |
 
+## backup.interrupted_after
+
+### `backup.interrupted_after`
+
+**Interrupted backup** · _advanced_
+
+A backup or restore that says it waits or runs, though no job is left to do it, counts as failed after this long. The next one can then start. One whose job is alive, on any Kild server, is never touched.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `900000` |
+| Unit | ms |
+| Range | 60000 – 8.64e+07 |
+| Scopes | instance |
+| Environment | `KILD_BACKUP_INTERRUPTED_AFTER` |
+
 ## backup.local
 
 ### `backup.local.dir`
@@ -228,6 +245,21 @@ Where the built-in local destination writes. Empty: &lt;data dir>/backups.
 | Default | `""` |
 | Scopes | instance |
 | Environment | `KILD_BACKUP_LOCAL_DIR` |
+
+### `backup.local.leftover_age`
+
+**Unfinished uploads kept** · _advanced_
+
+A server that crashes leaves half-written files (.upload-…) in a local destination. They are removed once nothing was written to them for this long. No upload takes longer than the largest backup.timeout, 7 days.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `691200000` |
+| Unit | ms |
+| Range | 6.048e+08 – 3.16224e+10 |
+| Scopes | instance |
+| Environment | `KILD_BACKUP_LOCAL_LEFTOVER_AGE` |
 
 ## backup.logs
 

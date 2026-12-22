@@ -24,10 +24,11 @@ func (unsupported) preflight(context.Context, *Config) error { return errNotLinu
 func (unsupported) hostPrefixes(context.Context, string) ([]netip.Prefix, error) {
 	return nil, errNotLinux
 }
-func (unsupported) ensureBridge(context.Context, string, netip.Prefix, netip.Prefix, int) error {
+func (unsupported) ensureBridge(context.Context, string, []netip.Prefix, int) error {
 	return errNotLinux
 }
-func (unsupported) deleteLink(context.Context, string) error { return errNotLinux }
+func (unsupported) dropAddress(context.Context, string, netip.Prefix) error { return errNotLinux }
+func (unsupported) deleteLink(context.Context, string) error                { return errNotLinux }
 func (unsupported) ensureWorkload(context.Context, workloadSpec) (string, error) {
 	return "", errNotLinux
 }
@@ -53,4 +54,22 @@ func (unsupported) probe(context.Context, string, netip.Addr, string, time.Durat
 func (unsupported) ensureConnect(context.Context, connectSpec) error { return errNotLinux }
 func (unsupported) connectStatus(context.Context, string) ([]*networkv1.ConnectPeerStatus, error) {
 	return nil, errNotLinux
+}
+
+func (unsupported) ensureMesh(context.Context, meshSpec) (uint32, error) { return 0, errNotLinux }
+func (unsupported) meshPeers(context.Context, string) (map[string]wgPeer, error) {
+	return nil, errNotLinux
+}
+func (unsupported) meshEndpoint(context.Context, string, string, string) error { return errNotLinux }
+func (unsupported) setMTU(context.Context, string, int) error                  { return errNotLinux }
+func (unsupported) linkMTU(context.Context, netip.Addr) int                    { return 0 }
+func (unsupported) meshArrivals(context.Context, string) map[netip.Addr]bool   { return nil }
+func (unsupported) meshRefused(context.Context, string) (uint64, bool)         { return 0, true }
+func (unsupported) ping(context.Context, netip.Addr, []netip.Addr, time.Duration) map[netip.Addr]time.Duration {
+	return nil
+}
+func (unsupported) hasIPv6() bool   { return false }
+func (unsupported) forwards6() bool { return false }
+func (unsupported) hostFirewall() networkv1.HostFirewall {
+	return networkv1.HostFirewall_HOST_FIREWALL_UNSPECIFIED
 }

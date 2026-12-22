@@ -42,6 +42,11 @@ service NodeAgentService {
   // Start this machine's own updater for the server's version; it answers once
   // the updater runs, and the node reconnects on the new version.
   rpc Update(UpdateRequest) returns (UpdateResponse);
+  // The server's built-in registry over the private network (D353): where it is
+  // and this node's own login, which only reads images of workloads placed here.
+  // Sent again after every connection and with every new certificate. An empty
+  // host forgets it.
+  rpc SetRegistry(SetRegistryRequest) returns (SetRegistryResponse);
 }
 
 // NodeFacts is what a machine says about itself. All of it is a claim: shown to
@@ -144,3 +149,11 @@ message UpdateRequest {
 }
 
 message UpdateResponse {}
+
+message SetRegistryRequest {
+  string host = 1; // "10.89.255.1:5100", plain HTTP inside the tunnel
+  string username = 2;
+  string password = 3;
+}
+
+message SetRegistryResponse {}

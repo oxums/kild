@@ -500,6 +500,46 @@ export declare type UpdateResponse = Message<"kild.node.v1.UpdateResponse"> & {
 export declare const UpdateResponseSchema: GenMessage<UpdateResponse>;
 
 /**
+ * @generated from message kild.node.v1.SetRegistryRequest
+ */
+export declare type SetRegistryRequest = Message<"kild.node.v1.SetRegistryRequest"> & {
+  /**
+   * "10.89.255.1:5100", plain HTTP inside the tunnel
+   *
+   * @generated from field: string host = 1;
+   */
+  host: string;
+
+  /**
+   * @generated from field: string username = 2;
+   */
+  username: string;
+
+  /**
+   * @generated from field: string password = 3;
+   */
+  password: string;
+};
+
+/**
+ * Describes the message kild.node.v1.SetRegistryRequest.
+ * Use `create(SetRegistryRequestSchema)` to create a new message.
+ */
+export declare const SetRegistryRequestSchema: GenMessage<SetRegistryRequest>;
+
+/**
+ * @generated from message kild.node.v1.SetRegistryResponse
+ */
+export declare type SetRegistryResponse = Message<"kild.node.v1.SetRegistryResponse"> & {
+};
+
+/**
+ * Describes the message kild.node.v1.SetRegistryResponse.
+ * Use `create(SetRegistryResponseSchema)` to create a new message.
+ */
+export declare const SetRegistryResponseSchema: GenMessage<SetRegistryResponse>;
+
+/**
  * @generated from service kild.node.v1.NodeService
  */
 export declare const NodeService: GenService<{
@@ -553,6 +593,19 @@ export declare const NodeAgentService: GenService<{
     methodKind: "unary";
     input: typeof UpdateRequestSchema;
     output: typeof UpdateResponseSchema;
+  },
+  /**
+   * The server's built-in registry over the private network (D353): where it is
+   * and this node's own login, which only reads images of workloads placed here.
+   * Sent again after every connection and with every new certificate. An empty
+   * host forgets it.
+   *
+   * @generated from rpc kild.node.v1.NodeAgentService.SetRegistry
+   */
+  setRegistry: {
+    methodKind: "unary";
+    input: typeof SetRegistryRequestSchema;
+    output: typeof SetRegistryResponseSchema;
   },
 }>;
 

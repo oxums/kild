@@ -34,20 +34,24 @@ type memDP struct {
 	// kild connect (connect.go)
 	conn      map[string]connectSpec // by device
 	connCalls int                    // ensureConnect calls
+	memMesh                          // mesh_test.go
 }
 
 func newMem() *memDP {
-	return &memDP{links: map[string]bool{}, ns: map[string]bool{}, flows: map[[2]netip.Addr]uint64{}}
+	return &memDP{links: map[string]bool{}, ns: map[string]bool{}, flows: map[[2]netip.Addr]uint64{}, memMesh: memMesh{gws: map[netip.Prefix]string{}, peers: map[string]wgPeer{}}}
 }
 
 func (m *memDP) preflight(context.Context, *Config) error { return nil }
 func (m *memDP) hostPrefixes(context.Context, string) ([]netip.Prefix, error) {
 	return m.avoid, nil
 }
-func (m *memDP) ensureBridge(_ context.Context, name string, _, _ netip.Prefix, _ int) error {
+func (m *memDP) ensureBridge(_ context.Context, name string, gws []netip.Prefix, _ int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.links[name] = true
+	for _, g := range gws {
+		m.gws[g] = name
+	}
 	return nil
 }
 func (m *memDP) deleteLink(_ context.Context, name string) error {
@@ -61,6 +65,7 @@ func (m *memDP) ensureWorkload(_ context.Context, w workloadSpec) (string, error
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.links[w.Veth], m.ns[w.NS] = true, true
+	m.last = w
 	return "/run/netns/" + w.NS, nil
 }
 func (m *memDP) deleteWorkload(_ context.Context, ns, veth string) error {
@@ -73,6 +78,9 @@ func (m *memDP) deleteWorkload(_ context.Context, ns, veth string) error {
 func (m *memDP) applyRules(_ context.Context, _, script string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.ruleErr != nil {
+		return m.ruleErr
+	}
 	m.script = script
 	return nil
 }

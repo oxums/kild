@@ -15,7 +15,7 @@ import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { Switch } from "@/ui/switch";
 import { sandboxesApi, type Sandbox, type SandboxCreate, type SandboxSnapshot } from "./api";
-import { pickNode, serverOnly } from "@/nodes/logic";
+import { pickNode } from "@/nodes/logic";
 import { NodePicker } from "@/nodes/NodePicker";
 import { putSandbox, useSandboxDefaults } from "./queries";
 
@@ -88,8 +88,7 @@ export function CreateDialog({
   const netWhy = picked && (picked.network === "none" ? "Not with this snapshot: it was saved without network" : "Not with this snapshot: it was saved with network");
 
   // Only while there is more than one machine (D350). A snapshot runs on the node that has it.
-  const isPrivate = network === "private" || (network === "default" && d?.network === "private");
-  const nodes = isPrivate ? serverOnly(d?.nodes, "Private sandboxes run on the server until nodes share a network") : d?.nodes;
+  const nodes = d?.nodes;
   const node = pickNode(nodes, d?.node, "auto", pickedNode);
 
   const submit = async () => {
@@ -249,7 +248,7 @@ export function CreateDialog({
           </Field>
         </div>
         {source === "image" ? (
-          <NodePicker nodes={nodes} auto value={node.value} onChange={setNode} hint="The machine it stays on. Ports are exposed only for sandboxes on the server for now." />
+          <NodePicker nodes={nodes} auto value={node.value} onChange={setNode} hint="The machine it stays on." />
         ) : (
           picked && !!d?.nodes?.length && <p className="text-2xs text-fg-subtle">It runs on {picked.nodeName || "the server"}, where the snapshot is saved.</p>
         )}

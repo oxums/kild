@@ -254,6 +254,10 @@ func (b *backend) ensureHelper(ctx context.Context, handle, startedAt string) (s
 	if err != nil {
 		return "", err
 	}
+	// Two connections at once would both find none and both make one, and the
+	// second would fail or remove the first one's.
+	b.helperMu.Lock()
+	defer b.helperMu.Unlock()
 	name := b.helperName(handle)
 	var ins struct {
 		State struct {

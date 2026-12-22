@@ -247,6 +247,8 @@ type backend struct {
 	sysLogs  map[string][]*containerv1.LogEntry
 	pulls    map[string]*containerv1.ImagePull // image pull of each workload's apply, by handle, until it is deleted
 	started  bool
+
+	helperMu sync.Mutex // one port-forward helper is made at a time
 }
 
 func (b *backend) close() {

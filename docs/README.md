@@ -42,6 +42,7 @@ This folder is the plan. Nothing here is built yet.
 | [33-p4-build.md](33-p4-build.md) | The rest of Phase 4: audit of what exists, owner questions, what each check can prove (unit, CI, real machines), shared seams, seven waves and one builder brief per package with its research and edge cases |
 | [34-function-services-security.md](34-function-services-security.md) | Function tokens and SQL over HTTP: threat model, the attack list with its tests, the security review and its findings, what stays open. Read it before turning on `dataapi.sql.enabled` |
 | [35-microvm-security.md](35-microvm-security.md) | `c/microvm`: threat model, each attack with what stops it and its test, what stays open, what to do before strangers run code on it |
+| [36-p4b-build.md](36-p4b-build.md) | The second wave of Phase 4 (P4b): audit of what exists, nine owner questions with defaults, what each check can prove without GPU or riscv64 machines, three waves, reserved numbers, seams with the P4c builders and one builder brief per package with its edge cases and sources |
 
 ## Conventions
 

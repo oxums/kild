@@ -612,6 +612,10 @@ func (f *flow) loop(ctx context.Context) error {
 			}
 
 		case <-alive.C:
+			if n := setFlush.Get(m.cfg, cfgChain); n != every { // changed while this session runs
+				every = n
+				tick.Reset(every)
+			}
 			if err := f.tell(0); err != nil && !over {
 				return err
 			}

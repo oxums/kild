@@ -98,6 +98,20 @@ func TestDestinationOutageCatchesUp(t *testing.T) {
 	r.protected()
 }
 
+// A shorter interval applies to the session that runs: the archive would be
+// late by the old one, and called behind for no reason.
+func TestFlushIntervalChanges(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, newFakePG(170002, segTest))
+	r.set("pitr.flush_interval", 3_600_000)
+	r.on()
+	r.protected()
+	r.pg.commit("waits for an hour", 100)
+	now := time.Now()
+	r.set("pitr.flush_interval", 1000)
+	r.eventually("the archive moves by itself", func() bool { return r.chains()[0].CoveredAt.After(now) })
+}
+
 func getChainT(r *rig, id string) *Chain {
 	r.t.Helper()
 	c, err := getChain(r.ctx, r.st, id)

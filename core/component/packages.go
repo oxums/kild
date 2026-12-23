@@ -1,6 +1,7 @@
 package component
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,7 +17,10 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/lu2000luk/kild/core/config"
+	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
@@ -407,6 +411,16 @@ func (h *Host) loadPackage(ctx context.Context, path, sum string, size int64) *P
 	prev, hadPrev := h.definitionOK(m.ID)
 	h.unregister(m.ID) // drops a probe of an older version
 	h.Register(def)
+	kept := final + infoExt
+	if m.Run.Mode == ModeWasm {
+		if info := readInfo(kept); info != nil {
+			if h.opts.Wasm != nil { // else Describe says what is wrong
+				if _, err := h.opts.Wasm.Find(); err == nil {
+					h.storeInfo(def, info)
+				}
+			}
+		}
+	}
 	restore := func() {
 		h.unregister(m.ID)
 		if hadPrev {
@@ -435,11 +449,53 @@ func (h *Host) loadPackage(ctx context.Context, path, sum string, size int64) *P
 		restore()
 		return reject("%v", err)
 	}
+	if m.Run.Mode == ModeWasm {
+		if err := writeInfo(kept, h.cachedInfo(m.ID)); err != nil {
+			h.log.Warn("the check of a component package could not be kept: it runs again at the next start", "file", name, "err", err)
+		}
+	}
 	st.State, st.Tier = PackageLoaded, info.Tier
 	if st.Stability == "" {
 		st.Stability = info.Stability
 	}
 	return st
+}
+
+// infoExt is the answer of a component in WebAssembly to GetInfo, beside its unpacked package. Asking it means compiling
+// it, which takes seconds for each, and the server waits for its packages before it listens. The folder's name has the
+// package's digest, and the first line of the file the contracts it was asked with.
+const infoExt = ".info"
+
+func infoHead() string { return fmt.Sprintf("kild-info-v1 %v\n", Supported) } // fmt prints maps in order
+
+// readInfo is nil when there is none that can be used: the component is asked again.
+func readInfo(file string) *componentv1.GetInfoResponse {
+	b, err := os.ReadFile(file) //nolint:gosec // beside the package it is about
+	if err != nil {
+		return nil
+	}
+	body, ok := bytes.CutPrefix(b, []byte(infoHead()))
+	info := &componentv1.GetInfoResponse{}
+	if !ok || proto.Unmarshal(body, info) != nil {
+		return nil
+	}
+	return info
+}
+
+func writeInfo(file string, info *componentv1.GetInfoResponse) error {
+	b, err := proto.Marshal(info)
+	if err != nil {
+		return err
+	}
+	b = append([]byte(infoHead()), b...)
+	if old, err := os.ReadFile(file); err == nil && bytes.Equal(old, b) { //nolint:gosec // as above
+		return nil
+	}
+	tmp := file + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, file)
 }
 
 func startHint(m Mode) string {

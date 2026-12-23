@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -47,13 +48,18 @@ func packWasm(t *testing.T, m component.PackageManifest, file []byte) []byte {
 // wasmHost is a server whose f-wasm is the stand-in, which starts as *how says.
 func wasmHost(t *testing.T, over map[string]any) (h *component.Host, how *atomic.Value) {
 	t.Helper()
+	return wasmHostIn(t, t.TempDir(), over)
+}
+
+func wasmHostIn(t *testing.T, dir string, over map[string]any) (h *component.Host, how *atomic.Value) {
+	t.Helper()
 	how = &atomic.Value{}
 	how.Store("")
 	settings := map[string]any{"component.packages.allow_unsigned": true, "component.wasm.call_timeout": 300, "component.health.interval": 200}
 	for k, v := range over {
 		settings[k] = v
 	}
-	h = component.New(component.Options{Store: component.NewMemStore(), Config: fastSettings(t, settings), StateDir: t.TempDir(), Wasm: &component.WasmRunner{
+	h = component.New(component.Options{Store: component.NewMemStore(), Config: fastSettings(t, settings), StateDir: dir, Wasm: &component.WasmRunner{
 		Find:  func() (string, error) { return os.Args[0], nil },
 		Env:   func() []string { return wasmtest.Env(how.Load().(string)) },
 		Rules: func() (wasmhost.Node, error) { return wasmhost.Node{Deny: []string{"10.0.0.0/8"}}, nil },
@@ -277,6 +283,48 @@ func TestWasmComponentPermissions(t *testing.T) {
 	drop(t, h, "hello.kpkg", packWasm(t, wasmManifest(), aComponent))
 	if st := h.LoadPackages(context.Background()); st[0].State != component.PackageRejected || !strings.Contains(st[0].Error, "wasi:http/types") {
 		t.Errorf("an import that is not declared: %+v", st[0])
+	}
+}
+
+// A package that was checked once is not compiled again when the server starts, but its files are looked at.
+func TestWasmComponentCheckIsKept(t *testing.T) {
+	dir := t.TempDir()
+	h, _ := wasmHostIn(t, dir, nil)
+	drop(t, h, "hello.kpkg", packWasm(t, wasmManifest(), aComponent))
+	first := h.LoadPackages(context.Background())
+	if len(first) != 1 || first[0].State != component.PackageLoaded {
+		t.Fatalf("not loaded: %+v", first)
+	}
+	h.PruneUnpacked(wasmtest.ID, first[0].SHA256)
+	kept, _ := filepath.Glob(filepath.Join(dir, "packages", "*", "*.info"))
+	if len(kept) != 1 {
+		t.Fatalf("what is kept: %v", kept)
+	}
+
+	restart := func() component.PackageStatus {
+		t.Helper()
+		h, how := wasmHostIn(t, dir, nil)
+		how.Store("refuse") // what a start would say now
+		st := h.LoadPackages(context.Background())
+		if len(st) != 1 {
+			t.Fatalf("%+v", st)
+		}
+		if st[0].State == component.PackageLoaded {
+			info, err := h.Describe(context.Background(), wasmtest.ID)
+			if err != nil || info.DisplayName != "Wasm hello" || info.Sandbox == nil {
+				t.Errorf("what is known about it: %+v %v", info, err)
+			}
+		}
+		return st[0]
+	}
+	if st := restart(); st.State != component.PackageLoaded || st.Tier != first[0].Tier {
+		t.Errorf("it was started again: %+v", st)
+	}
+	if err := os.WriteFile(kept[0], []byte("kild-info-v1 of another Kild\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if st := restart(); st.State != component.PackageRejected || !strings.Contains(st.Error, "wasi:http/types") {
+		t.Errorf("an answer to other contracts was used: %+v", st)
 	}
 }
 

@@ -178,7 +178,9 @@ func (h *Host) PruneUnpacked(id string, keep ...string) {
 	dir := filepath.Join(h.stateBase(), "packages", safeName(id))
 	ents, _ := os.ReadDir(dir)
 	for _, e := range ents {
-		if !slices.ContainsFunc(keep, func(sha string) bool { return len(sha) > 12 && strings.HasSuffix(e.Name(), "-"+sha[:12]) }) {
+		if !slices.ContainsFunc(keep, func(sha string) bool {
+			return len(sha) > 12 && strings.HasSuffix(strings.TrimSuffix(e.Name(), infoExt), "-"+sha[:12])
+		}) {
 			_ = os.RemoveAll(filepath.Join(dir, e.Name())) // one that still runs stays on Windows, and goes next time
 		}
 	}

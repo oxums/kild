@@ -198,7 +198,7 @@ run: { mode: wasm, binaries: { wasm: bin/hello.wasm } }
 
 **Kinds.** Calls have one request and one answer and run one at a time. That fits chat, dns and egress. The table in `core/component/wasm.go` says for every other kind why not, and the install repeats it.
 
-**Limits.** `component.wasm.*`: memory (all memories together), time per call and until it is ready, memory and threads of the compiler, message size, log lines, tables, parts, HTTP requests at once. Over a limit the call fails with what happened and the setting, and the instance starts again. It is compiled at every start: Kild keeps no compiled code, which would be native code in a file.
+**Limits.** `component.wasm.*`: memory (all memories together), time per call and until it is ready, memory and threads of the compiler, message size, log lines, tables, parts, open handles, HTTP requests at once. Over a limit the call fails with what happened and the setting, and the instance starts again. It is compiled at every start: Kild keeps no compiled code, which would be native code in a file. What it does keep is the answer to `GetInfo`, beside the unpacked package and under its digest: the server waits for its packages before it listens, so a restart does not compile each one only to check it again. The answer is asked for again when the contracts this Kild speaks change.
 
 | Threat | What holds | Pinned by |
 |---|---|---|

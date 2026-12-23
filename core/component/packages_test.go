@@ -157,6 +157,8 @@ func TestDropInPackageRefusals(t *testing.T) {
 	escape.Run.Binaries = map[string]string{component.Platform(): "../../evil" + filepath.Ext(helloBin)}
 	noExt := helloManifest()
 	noExt.Run.Binaries["windows/arm64"] = "bin/e-hello-arm64"
+	otherID := helloManifest()
+	otherID.ID = "e/other"
 	python := func(version string) component.PackageManifest {
 		m := helloManifest()
 		m.Run.Python = version
@@ -175,6 +177,7 @@ func TestDropInPackageRefusals(t *testing.T) {
 		{"contract.kpkg", pack(t, futureContract, bin, signer), "needs egress contract >=2"},
 		{"builtin.kpkg", pack(t, builtin, bin, signer), "built into Kild"},
 		{"escape.kpkg", pack(t, escape, bin, signer), "leaves the package directory"},
+		{"otherid.kpkg", pack(t, otherID, bin, signer), "says id e/other but the component reports e/hello"},
 		{"noext.kpkg", pack(t, noExt, bin, signer), "Windows builds must end in .exe"},
 		{"nopython.kpkg", pack(t, python("3.80"), bin, signer), "Python 3.80"}, // no such Python yet
 		{"badpython.kpkg", pack(t, python("3"), bin, signer), `like "3.11"`},

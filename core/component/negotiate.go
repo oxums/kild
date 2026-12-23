@@ -20,7 +20,7 @@ func negotiate(info *componentv1.GetInfoResponse) ([]Contract, error) {
 	for _, name := range []string{"component", info.Kind} {
 		ours, known := Supported[name]
 		if !known {
-			return nil, permanent(fmt.Errorf("unknown component kind %q", name))
+			return nil, permanent(fmt.Errorf("unknown component kind %q: this Kild runs %s. Correct kind in the component's info, or update Kild", name, strings.Join(knownKinds(), ", ")))
 		}
 		best := ""
 		for _, v := range theirs[name] {
@@ -29,7 +29,7 @@ func negotiate(info *componentv1.GetInfoResponse) ([]Contract, error) {
 			}
 		}
 		if best == "" {
-			return nil, permanent(fmt.Errorf("no shared %s contract version: host speaks %s, component speaks %s",
+			return nil, permanent(fmt.Errorf("no shared %s contract version: host speaks %s, component speaks %s. Update the older of the two; if the component is yours, correct contracts in its info",
 				name, list(ours), list(theirs[name])))
 		}
 		out = append(out, Contract{Name: name, Version: best})

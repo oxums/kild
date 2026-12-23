@@ -369,7 +369,8 @@ func (h *Host) loadPackage(ctx context.Context, path, sum string, size int64) *P
 	}
 	for _, o := range h.Packages() {
 		if o.File != name && o.ID == m.ID && o.State != PackageRejected {
-			return reject("%s is already provided by %s (version %s). Remove one of the two files, then rescan", m.ID, o.File, o.Version)
+			return reject("%s is already provided by %s (version %s). If this is its new version, remove this file, then choose \"Replace with a new version…\" in the menu of %s in Settings › Components, "+
+				"or rename this file to %s and add it with `kild components packages add %s --replace`", m.ID, o.File, o.Version, o.File, o.File, o.File)
 		}
 	}
 
@@ -440,6 +441,10 @@ func (h *Host) loadPackage(ctx context.Context, path, sum string, size int64) *P
 			return reject("it did not start: %v", err)
 		}
 		return reject("it did not start: %v. %s", err, startHint(m.Run.Mode))
+	}
+	if info.ID != m.ID {
+		restore()
+		return reject("the manifest says id %s but the component reports %s. Write the same id in both, then pack it again", m.ID, info.ID)
 	}
 	if info.Kind != m.Kind {
 		restore()

@@ -461,7 +461,7 @@ func (in *instance) boot(ctx context.Context) (*proc, error) {
 	}
 	info := infoRes.Msg
 	if info.Id != rec.Component {
-		return nil, permanent(fmt.Errorf("binary reports component id %q, expected %q", info.Id, rec.Component))
+		return nil, permanent(fmt.Errorf("the program says it is component %q, and %q was expected. If it is yours, write the same id in its info and in manifest.yaml, and pack it again", info.Id, rec.Component))
 	}
 	contracts, err := negotiate(info)
 	if err != nil {

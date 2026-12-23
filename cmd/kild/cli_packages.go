@@ -179,7 +179,12 @@ func runPackageAdd(cmd *cobra.Command, file string, replace bool) error {
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode >= 400 {
-		return c.problemErr(res)
+		err := c.problemErr(res)
+		var ce *cliError
+		if res.StatusCode == http.StatusConflict && errors.As(err, &ce) {
+			ce.Fix, ce.Cmd = "To put this file in its place:", "kild components packages add "+file+" --replace"
+		}
+		return err
 	}
 	var st pkgStatus
 	if err := decodeJSON(res.Body, &st); err != nil {
@@ -191,6 +196,9 @@ func runPackageAdd(cmd *cobra.Command, file string, replace bool) error {
 	printPackage(st)
 	if st.State != "loaded" {
 		return &cliError{What: filepath.Base(file) + " is in the drop-in folder but was not loaded", Why: st.Error, Code: "package_rejected"}
+	}
+	if st.Instances > 0 {
+		stdout.step("next", gInfo, "its instances go on with the old version until you restart them in Settings › Components")
 	}
 	return nil
 }
@@ -217,11 +225,11 @@ func runPackageRemove(cmd *cobra.Command, file string) error {
 func runPack(dir, out string, sumsOnly bool) error {
 	raw, err := os.ReadFile(filepath.Join(dir, component.ManifestFile))
 	if err != nil {
-		return &cliError{What: "No manifest.yaml in " + dir, Why: err.Error(), Fix: "Write one (docs/04-component-system.md › Drop-in packages).", Code: "no_manifest"}
+		return &cliError{What: "No manifest.yaml in " + dir, Why: err.Error(), Fix: "Name the folder that holds it, or write one: " + sdkRepo + "/blob/master/docs/04-component-system.md", Code: "no_manifest"}
 	}
 	var m component.PackageManifest
 	if err := yaml.Unmarshal(raw, &m); err != nil {
-		return &cliError{What: "manifest.yaml is not valid YAML", Why: err.Error(), Code: "bad_manifest"}
+		return &cliError{What: "manifest.yaml is not valid YAML", Why: err.Error(), Fix: "Correct the line it names, then pack again.", Code: "bad_manifest"}
 	}
 	var files []component.PackFile
 	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
@@ -283,7 +291,15 @@ func runPack(dir, out string, sumsOnly bool) error {
 	if err := component.PackFiles(&buf, files, sign); err != nil {
 		return err
 	}
-	if err := os.WriteFile(out, buf.Bytes(), 0o644); err != nil {
+	part := out + ".part" // a good package from before stays when this one is refused
+	defer func() { _ = os.Remove(part) }()
+	if err := os.WriteFile(part, buf.Bytes(), 0o644); err != nil {
+		return &cliError{What: "Cannot write " + out, Why: err.Error(), Fix: "Name a file in a folder that you can write to: --output <file>", Code: "write_failed"}
+	}
+	if _, err := component.CheckPackageFile(part, os.TempDir(), component.PackageLimits{}, false); err != nil {
+		return &cliError{What: "A server would refuse this package", Why: err.Error(), Fix: "Correct " + filepath.Join(dir, component.ManifestFile) + " or the files it names, then pack again.", Code: "bad_package"}
+	}
+	if err := os.Rename(part, out); err != nil {
 		return err
 	}
 	signed := "unsigned"

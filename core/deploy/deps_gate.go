@@ -175,6 +175,8 @@ func triggerOf(ctx context.Context, req Request) string {
 // deployment failed at StepDependency and that depend on the now-active
 // deployment's resource. Each goes through its gate again, so one still
 // held by another failed dependency fails again at once, naming that one.
+// A part of a high-availability group is left out: its group starts it again,
+// after it has looked at its data (core/pgha, heal and meet).
 func (e *Engine) dependentsJob(ctx context.Context, job *domain.Job) error {
 	a, err := parseArgs(job)
 	if err != nil {
@@ -208,7 +210,7 @@ func (e *Engine) dependentsJob(ctx context.Context, job *domain.Job) error {
 		}
 		for id, r := range head.Document.Resources {
 			l := latest[id]
-			if r == nil || l == nil || l.State != domain.DeployFailed || l.Step != StepDependency || !dependsOn(r, d.ResourceID) {
+			if r == nil || r.InHA() || l == nil || l.State != domain.DeployFailed || l.Step != StepDependency || !dependsOn(r, d.ResourceID) {
 				continue
 			}
 			nd, err := e.Create(ctx, tx, Request{Env: env, Doc: head.Document, Revision: head.Number, Resource: id,

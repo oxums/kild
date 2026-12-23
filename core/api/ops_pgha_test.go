@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/pgha"
 	"github.com/lu2000luk/kild/core/store"
@@ -187,6 +188,31 @@ func TestDatabaseHA(t *testing.T) {
 	owner.ok("POST", env+"/duplicate", map[string]any{"name": "staging"}, &dup)
 	if s := fmt.Sprintf("%+v", dup.Changeset.Changes); strings.Contains(s, "postgres-2") || strings.Contains(s, "address") {
 		t.Fatalf("the copy has the group's parts: %s", s)
+	}
+
+	// What it waited for runs again. An ordinary service is deployed by that. A member is not: only its group knows whether it may start.
+	dependency, _ := owner.stageService(envID, "dependency")
+	plain, _ := owner.stageService(envID, "plain")
+	owner.ok("POST", env+"/changeset/apply", map[string]any{"deploy": false}, nil)
+	for _, id := range []string{pg, plain} {
+		owner.ok("POST", env+"/changeset/changes", map[string]any{"op": "update", "resourceId": id, "patch": map[string]any{"dependsOn": []map[string]string{{"service": dependency, "condition": "healthy"}}}}, nil) // applies at once
+	}
+	rev, err := h.st.GetRevision(ctx, envID, 0)
+	must(err)
+	ended := time.Now()
+	must(h.st.Tx(ctx, func(tx store.Tx) error {
+		for _, id := range []string{pg, plain} {
+			if err := tx.CreateDeployment(ctx, &domain.Deployment{EnvironmentID: envID, ResourceID: id, Revision: rev.Number, State: domain.DeployFailed, Step: deploy.StepDependency, FinishedAt: &ended}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	n, was := len(deps(pg)), len(deps(plain))
+	owner.ok("POST", "/v1/resources/"+dependency+"/redeploy", nil, nil)
+	eventually(t, "the service is deployed again", func() bool { return len(deps(plain)) > was })
+	if len(deps(pg)) != n {
+		t.Fatal("a member was deployed without its group")
 	}
 
 	// Without its database there is no group.

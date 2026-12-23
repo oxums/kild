@@ -324,6 +324,18 @@ type Place struct {
 	DiskFree               uint64 // 0: it never said
 }
 
+// cgnat is the range providers and Tailscale share out behind one address.
+var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+
+// public says whether visitors from the internet could reach this address. A
+// machine in the server's own network connects from a private one, and that
+// must not get into public DNS records by itself; an admin may still name it.
+func public(address string) bool {
+	ip, err := netip.ParseAddr(address)
+	ip = ip.Unmap()
+	return err == nil && ip.IsGlobalUnicast() && !ip.IsPrivate() && !cgnat.Contains(ip)
+}
+
 // Places are the machines that joined, oldest first; false until they are known.
 func (s *Service) Places() ([]Place, bool) {
 	ids := s.ids()
@@ -349,7 +361,7 @@ func (s *Service) Places() ([]Place, bool) {
 		} else if !p.Connected {
 			p.Out = "Its connection just ended"
 		}
-		if len(p.Addresses) == 0 && r.Address != "" {
+		if len(p.Addresses) == 0 && public(r.Address) {
 			p.Addresses = []string{r.Address}
 		}
 		if m.usage != nil {

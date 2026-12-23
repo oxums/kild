@@ -21,6 +21,7 @@ import { Button, IconButton } from "@/ui/button";
 import { Disclosure } from "@/ui/disclosure";
 import { Pages } from "@/ui/pages";
 import { Skeleton } from "@/ui/skeleton";
+import { Truncated } from "@/ui/tooltip";
 import { indexApi, type IndexDetail, type IndexItem, type IndexList, type IndexOperation, type IndexVersionView } from "./api";
 import { sandboxOf } from "../sandbox";
 import { SandboxChip } from "../SandboxChip";
@@ -158,7 +159,7 @@ function Frame({ title, children, footer }: { title: ReactNode; children: ReactN
         <Base.Close render={<IconButton label="Close" shortcut={["esc"]} icon={X} size="icon-sm" className="-mt-0.5 -mr-2" />} />
       </header>
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls; the keyboard must reach it */}
-      <section tabIndex={0} aria-label="Details" className="k-ring flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-5 pb-4 text-[13px]">
+      <section tabIndex={0} aria-label="Details" className="k-ring flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-5 pb-4 text-[13px] break-words">
         {children}
       </section>
       <footer className="flex h-14 shrink-0 items-center gap-2 border-t border-line px-5">{footer}</footer>
@@ -187,7 +188,8 @@ function PermissionSheet({
   const community = item.tier === "community";
   const frozen = answer?.code === "index_frozen";
   const now = useNow();
-  const expires = list?.sources.find((s) => s.name === item.index)?.expires;
+  const source = list?.sources.find((s) => s.name === item.index);
+  const expires = source?.expires;
   const last = item.operation?.phase === "failed" && item.operation.version === v.version ? item.operation.error : undefined;
   const older = item.latest && !item.latest.blocked && compareVersions(item.latest.version, v.version) > 0;
   const back = update && compareVersions(have, v.version) > 0;
@@ -200,11 +202,12 @@ function PermissionSheet({
           <div className="min-w-0 flex-1">
             <Base.Title className="truncate font-display text-base leading-6 text-fg">{update ? `${item.name} ${have} to ${v.version}` : `${have ? "Reinstall" : "Install"} ${item.name}?`}</Base.Title>
             <Base.Description render={<div />} className="flex h-5 items-center gap-1.5 text-xs text-fg-muted">
-              <span className="truncate">by {item.publisher}</span>
+              <Truncated>by {item.publisher}</Truncated>
               <ItemTier item={item} />
               <SandboxChip sandbox={sandboxOf(v)} />
-              <span className="shrink-0 tabular">{[!update && v.version, size(v.size)].filter(Boolean).join(" · ")}</span>
             </Base.Description>
+            {/* The id cannot be made to look like another one as a name can. */}
+            <Truncated className="block text-2xs text-fg-subtle tabular">{[item.id, !update && v.version, size(v.size)].filter(Boolean).join(" · ")}</Truncated>
           </div>
         </div>
       }
@@ -250,7 +253,12 @@ function PermissionSheet({
       )}
       {item.lookalike && (
         <Note tone="warning" title={`Its name looks like ${item.lookalike}`}>
-          Make sure this is the one you want.
+          {`This one is ${item.id}, by ${item.publisher}. Make sure it is the one you want.`}
+        </Note>
+      )}
+      {!item.official && !have && (
+        <Note tone="info" title={`From the index ${item.index}, not from Kild's`}>
+          {`${source ? `It is read from ${source.location}. ` : ""}Whoever runs that index decides what it lists, what each is called and whom it calls verified. Kild checks only that nothing was changed on the way.`}
         </Note>
       )}
       {v.needs.length > 0 && (
@@ -320,7 +328,7 @@ function Progress({ item, op, onClose, onRetry }: { item: IndexItem; op?: IndexO
             </Button>
           )}
           <Button data-autofocus variant={failed || done ? "primary" : "secondary"} onClick={failed ? onRetry : onClose}>
-            {failed ? "Look again" : done ? "Done" : "Close"}
+            {failed ? "Try again" : done ? "Done" : "Close"}
           </Button>
         </>
       }

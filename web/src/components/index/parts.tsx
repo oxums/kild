@@ -3,7 +3,7 @@
 // Kild (never an address), and only its https links can be opened.
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowUpRight, CircleAlert, CircleHelp, Cpu, FileUp, FolderPen, Globe, Info, KeyRound, Network, Radio, RotateCw, ShieldAlert, SquareTerminal, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, CircleAlert, CircleHelp, Cpu, FileUp, FolderPen, Globe, Info, KeyRound, Network, Radio, RotateCw, ShieldAlert, ShieldOff, SquareTerminal, TriangleAlert, type LucideIcon } from "lucide-react";
 import { motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { api } from "@/api/api";
@@ -17,11 +17,12 @@ import { lucideSvg, useLucidePack } from "@/panel/icons";
 import { SettingText } from "@/settings/SettingLink";
 import { useSetting } from "@/settings/store";
 import { Button, buttonVariants } from "@/ui/button";
+import { Tip } from "@/ui/tooltip";
 import { InstanceLogo } from "../InstanceLogo";
 import { TierBadge } from "../TierBadge";
 import type { ComponentPermission, IndexItem, IndexList, IndexSource, IndexVersionView } from "./api";
-import { permissionLine, prefixOf, revokedText, safeUrl, sourceLine, type Tone } from "./logic";
-import { checkNow, stopItem } from "./ops";
+import { LEAVES_SANDBOX, own, permissionLine, prefixOf, revokedText, safeUrl, sentence, sourceLine, urlText, type Tone } from "./logic";
+import { cannotUninstall, checkNow, stopItem, uninstallItem } from "./ops";
 
 /** The latest value there was: something closing keeps its content while it leaves. */
 export function useLast<T>(v: T | undefined): T | undefined {
@@ -46,15 +47,15 @@ export function ItemIcon({ item, size = 40 }: { item: Pick<IndexItem, "icon" | "
   const logo = useSvglLogo(icon?.kind === "svgl" ? icon.value : undefined);
   // store-read-ok: keyed on pack, the only state lucideSvg reads
   const unknown = icon?.kind === "svgl" ? logo === null : !!icon && !!pack && lucideSvg(icon.value) === null;
-  return <InstanceLogo icon={unknown ? undefined : item.icon} name={item.name} size={size} fallback={{ kind: "lucide", value: kindIcons[prefixOf(item.id)] ?? "package" }} />;
+  return <InstanceLogo icon={unknown ? undefined : item.icon} name={item.name} size={size} fallback={{ kind: "lucide", value: own(kindIcons, prefixOf(item.id)) ?? "package" }} />;
 }
 
 /** Who made it and what that is worth; the tooltip names the index and the key. */
 export function ItemTier({ item, compact }: { item: IndexItem; compact?: boolean }) {
   const from = item.builtin
     ? undefined
-    : `From the index ${item.index}. ${item.keyId ? `${item.publisher} signs it with key ${item.keyId}.` : item.gone ? "It is no longer listed there." : `${item.publisher} does not sign it.`}`;
-  return <TierBadge tier={item.tier} from={from} compact={compact} />;
+    : `From ${item.official ? "Kild's index" : `the index ${item.index}`}. ${item.keyId ? `${item.publisher} signs it with key ${item.keyId}.` : item.gone ? "It is no longer listed there." : `${item.publisher} does not sign it.`}`;
+  return <TierBadge tier={item.tier} from={from} index={item.builtin ? undefined : item.index} compact={compact} />;
 }
 
 // ---------------------------------------------------------------- ring
@@ -116,21 +117,23 @@ export function Note({ tone, title, children, actions, alert }: { tone: keyof ty
   );
 }
 
-/** A link an index gave us. Nothing when it is not https. */
-export function OutLink({ href, children, button }: { href: string | undefined; children: ReactNode; button?: boolean }) {
+/** A link an index gave us: it says where it leads, not what the index calls it. Nothing when it is not https. button: a label of ours, the address in the tooltip. */
+export function OutLink({ href, button }: { href: string | undefined; button?: string }) {
   const url = safeUrl(href);
   if (!url) return null;
   return (
-    <a href={url} target="_blank" rel="noopener noreferrer" className={button ? buttonVariants({ variant: "ghost", size: "xs" }) : "k-ring inline-flex max-w-full items-center gap-0.5 rounded-xs text-accent underline-offset-2 outline-none hover:underline"}>
-      <span className="truncate">{children}</span>
-      <ArrowUpRight size={12} aria-hidden className="shrink-0" />
-    </a>
+    <Tip content={<span className="min-w-0 break-all">{url}</span>}>
+      <a href={url} target="_blank" rel="noopener noreferrer" className={button ? cn(buttonVariants({ variant: "ghost", size: "xs" }), "first:-ml-2") : "k-ring inline-flex max-w-full items-center gap-0.5 rounded-xs text-accent underline-offset-2 outline-none hover:underline"}>
+        <span className="truncate">{button ?? urlText(url)}</span>
+        <ArrowUpRight size={12} aria-hidden className="shrink-0" />
+      </a>
+    </Tip>
   );
 }
 
 // ---------------------------------------------------------------- permissions
 
-const permissionIcons: Record<string, LucideIcon> = { root: ShieldAlert, files: FolderPen, programs: SquareTerminal, network: Network, secrets: KeyRound, devices: Cpu, listen: Radio, internet: Globe };
+const permissionIcons: Record<string, LucideIcon> = { [LEAVES_SANDBOX]: ShieldOff, root: ShieldAlert, files: FolderPen, programs: SquareTerminal, network: Network, secrets: KeyRound, devices: Cpu, listen: Radio, internet: Globe };
 
 /** What it asks for, one row each, in the server's order: the riskiest first. */
 export function Permissions({ ps, publisher, fresh }: { ps: readonly ComponentPermission[]; publisher: string; /** What an update adds. */ fresh?: boolean }) {
@@ -138,7 +141,7 @@ export function Permissions({ ps, publisher, fresh }: { ps: readonly ComponentPe
     <ul className="flex flex-col gap-1">
       {ps.map((p, k) => {
         const l = permissionLine(p);
-        const Icon = permissionIcons[p.name] ?? CircleHelp;
+        const Icon = own(permissionIcons, p.name) ?? CircleHelp;
         return (
           <li key={k} className={cn("flex items-start gap-2.5 rounded-md px-2.5 py-2", l.risky ? "bg-warning/[0.08]" : fresh ? "bg-accent/[0.08]" : "bg-tint/[0.03]")}>
             <Icon aria-hidden size={15} className={cn("mt-0.5 shrink-0", l.risky ? "text-warning" : "text-fg-muted")} />
@@ -177,7 +180,7 @@ export function Declared({ list, v }: { list: Pick<IndexList, "runsAsRoot"> | un
 function SourceRow({ s, now }: { s: IndexSource; now: number }) {
   const navigate = useNavigate();
   const l = sourceLine(s, now);
-  if (l.tone === "quiet") return <p className="flex h-6 items-center truncate text-2xs text-fg-subtle tabular">{l.title}</p>;
+  if (l.tone === "quiet") return <p className="h-6 truncate text-2xs leading-6 text-fg-subtle tabular">{l.title}</p>;
   return (
     <Note
       tone={l.tone}
@@ -187,7 +190,7 @@ function SourceRow({ s, now }: { s: IndexSource; now: number }) {
           <>
             {l.retry && (
               <Button size="xs" icon={RotateCw} onClick={checkNow}>
-                Try again
+                {l.tone === "info" ? "Check now" : "Try again"}
               </Button>
             )}
             {l.file && (
@@ -211,15 +214,14 @@ export function SourceRows({ list }: { list: IndexList }) {
     <div className="flex flex-col gap-1.5">
       {list.error && (
         <Note tone="danger" title="The list of indexes cannot be used">
-          {`${list.error} Fix component.index.urls: each index is "official", or its address, a space, and its public key.`}
+          {`${sentence(list.error)} Fix component.index.urls: each index is "official", or its address, a space, and its public key.`}
         </Note>
       )}
-      {list.sources.map((s) => (
-        <SourceRow key={s.id + s.location} s={s} now={now} />
-      ))}
-      {!list.error && list.sources.length === 0 && (
+      {/* On an empty page the empty state says this one, with the next steps. */}
+      {list.sources.map((s) => (s.state !== "notReady" || list.items.length > 0) && <SourceRow key={s.id + s.location} s={s} now={now} />)}
+      {!list.error && !list.sources.length && list.items.length > 0 && (
         <Note tone="info" title="No index is set up">
-          component.index.urls is empty, so there is no list to read. Write official there for Kild's own index, or the address of another one, a space, and its public key.
+          component.index.urls is empty, so there is no list to read. You see only what is installed, without updates or warnings.
         </Note>
       )}
     </div>
@@ -249,13 +251,16 @@ export function RevokedBanner({ item, onWay }: { item: IndexItem; onWay(i: Index
             </Button>
           )}
           {alive > 0 && (
-            <Button size="xs" variant={t.malware ? "danger" : "secondary"} onClick={() => stopItem(item)}>
+            <Button size="xs" variant={t.malware ? "danger" : "secondary"} onClick={() => void stopItem(item)}>
               Stop it…
             </Button>
           )}
-          <OutLink href={rev.url} button>
-            Read the report
-          </OutLink>
+          {!cannotUninstall(item) && (
+            <Button size="xs" variant={t.malware ? "danger" : "secondary"} onClick={() => void uninstallItem(item)}>
+              Uninstall…
+            </Button>
+          )}
+          <OutLink href={rev.url} button="Read the report" />
         </>
       }
     >

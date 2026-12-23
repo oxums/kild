@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ComponentPermission, IndexItem, IndexOperation, IndexSource, IndexVersionView } from "./api";
-import { absence, buttonState, checkedText, compareVersions, day, didYouMean, filterItems, groupByKind, kindChoices, laterOperation, nothing, permissionLine, revokedText, safeUrl, since, size, sizeOf, sourceLine, splitPermissions, statusOf, trustChoices, updatePlan, type Filter } from "./logic";
+import { absence, buttonState, checkedText, compareVersions, day, didYouMean, emptyText, filterItems, groupByKind, kindChoices, kindName, laterOperation, LEAVES_SANDBOX, nothing, permissionLine, revokedText, safeUrl, since, size, sizeOf, sourceLine, splitPermissions, statusOf, trustChoices, updatePlan, urlText, type Filter } from "./logic";
 
 const NOW = Date.parse("2026-12-22T12:00:00Z");
 const ver = (v: Partial<IndexVersionView> = {}): IndexVersionView => ({ version: "3.2.0", published: "2026-12-20T12:00:00Z", platforms: [], permissions: [], newPermissions: [], needs: [], tier: "verified", ...v });
@@ -26,10 +26,19 @@ describe("permissions", () => {
     expect(permissionLine(p("telepathy", ["all"]))).toMatchObject({ title: "telepathy (this Kild does not know what that is)", only: "It names: all", risky: true });
   });
 
+  it("says what leaving the sandbox means, first and as something new", () => {
+    const line = permissionLine(p(LEAVES_SANDBOX));
+    expect(line).toMatchObject({ title: "Leave the sandbox", risky: true });
+    expect(line.note).toContain("nothing holds it to its list");
+    const { fresh, same } = splitPermissions({ permissions: [p("internet")], newPermissions: [p(LEAVES_SANDBOX)] });
+    expect(fresh.map((x) => x.name)).toEqual([LEAVES_SANDBOX]);
+    expect(same).toEqual([p("internet")]);
+  });
+
   it("lists as absent only what is absent, and never says cannot", () => {
     expect(absence([p("internet")])).toBe("It does not ask for: root, secrets, firewall changes.");
     expect(absence([p("network"), p("secrets")])).toBe("It does not ask for: root.");
-    expect(absence([p("root"), p("network"), p("secrets")])).toBe("");
+    expect(absence([p("root")])).toBe(""); // root reads every secret
     expect(absence([])).toBe("");
   });
 
@@ -49,6 +58,9 @@ describe("buttonState", () => {
     expect(kind(item(), true)).toBe("waiting");
     expect(kind(item({ installed: at({ instances: 0 }) }))).toBe("setup");
     expect(kind(item({ installed: at() }))).toBe("open");
+    const revoked = { type: "malware" as const, reason: "x", date: "2026-12-12T00:00:00Z" };
+    expect(buttonState(item({ installed: at({ instances: 0, revoked }) }))).toMatchObject({ kind: "blocked", label: "Set up" });
+    expect(kind(item({ installed: at({ revoked }) }))).toBe("open");
     expect(kind(update())).toBe("update");
     expect(kind(item({ installed: at({ error: "The file is gone." }) }))).toBe("reinstall");
     expect(kind(item({ gone: true, latest: undefined, installed: at() }))).toBe("open");
@@ -78,10 +90,11 @@ describe("buttonState", () => {
 
 describe("statusOf", () => {
   it("shows the one thing that matters most", () => {
-    const text = (i: IndexItem, many = false) => statusOf(i, many).text;
+    const text = (i: IndexItem) => statusOf(i).text;
     expect(text(item())).toBe("");
-    expect(text(item(), true)).toBe("From: kild");
-    expect(text(item({ latest: ver({ blocked: "x", blockedTag: "Needs Kild 0.14" }) }), true)).toBe("Needs Kild 0.14");
+    expect(text(item({ index: "kild-official", official: false }))).toBe("From kild-official");
+    expect(text(item({ alsoIn: ["my-lab"] }))).toBe("From Kild's index");
+    expect(text(item({ latest: ver({ blocked: "x", blockedTag: "Needs Kild 0.14" }) }))).toBe("Needs Kild 0.14");
     expect(text(update())).toBe("3.1.0 to 3.2.0");
     expect(text(update({ latest: ver({ newPermissions: [{ name: "root" }] }) }))).toBe("Update, asks for more");
     expect(text(update({ installed: at({ revoked: { type: "malware", reason: "x", date: "2026-12-12T00:00:00Z" } }) }))).toBe("3.1.0 was withdrawn");
@@ -174,13 +187,22 @@ describe("sourceLine", () => {
     const frozen = sourceLine(s({ state: "frozen", error: "no such host" }), NOW);
     expect(frozen).toMatchObject({ tone: "warning", title: "Kild's index: this list has not been renewed since 8 Dec" });
     expect(frozen.text).toContain("component.index.urls");
-    expect(sourceLine(s({ error: "no such host", checkedAt: "2026-12-19T12:00:00Z" }), NOW)).toMatchObject({ tone: "warning", title: "Showing the list from 3 days ago", file: true, retry: true });
+    expect(sourceLine(s({ error: "no such host", checkedAt: "2026-12-19T12:00:00Z" }), NOW)).toMatchObject({ tone: "warning", title: "Kild's index: showing the list from 3 days ago", file: true, retry: true });
   });
 
   it("does not pretend when there is no list", () => {
-    expect(sourceLine(s({ state: "notReady", name: "" }), NOW)).toMatchObject({ tone: "info", title: "Kild's own index is not published yet", file: true });
-    expect(sourceLine(s({ state: "empty", checkedAt: undefined }), NOW)).toMatchObject({ tone: "info", title: "No component list yet", retry: true });
+    expect(sourceLine(s({ state: "notReady", name: "" }), NOW)).toEqual({ tone: "quiet", title: "Kild's own index · not published yet" });
+    expect(sourceLine(s({ state: "empty", checkedAt: undefined }), NOW)).toMatchObject({ tone: "info", title: "Kild's index: no list yet", retry: true });
     expect(sourceLine(s({ state: "empty", error: "no such host" }), NOW)).toMatchObject({ tone: "warning", file: true });
+  });
+
+  it("says on an empty page why it is empty, without promising a list", () => {
+    const title = (sources: IndexSource[], error?: string) => emptyText({ sources, error }).title;
+    expect(title([s({ state: "notReady" })])).toBe("Kild's own index is not published yet");
+    expect(title([])).toBe("No index is set up");
+    expect(title([], "no key")).toBe("Nothing to browse yet");
+    expect(emptyText({ sources: [s({ state: "empty", error: "no such host" })] }).body).toContain("above");
+    expect(title([s({ state: "notReady" }), s({ id: "b", official: false, components: 0 })])).toBe("The index lists no components yet");
   });
 
   it("is as old as the oldest index", () => {
@@ -200,7 +222,7 @@ describe("revokedText", () => {
     const i = update({ latest: ver({ version: "3.1.1" }) });
     const t = revokedText(i, rev, 1, NOW);
     expect(t.title).toBe("Traefik 3.1.0 was withdrawn on 12 Dec");
-    expect(t.body).toBe("Reason: It leaks keys. It is still running, because stopping it would take your sites down. Update to 3.1.1, which fixes this.");
+    expect(t.body).toBe("Reason: It leaks keys. It is still running, because stopping it could take your sites down. Update to 3.1.1, which fixes this.");
     expect(t.way).toEqual({ version: "3.1.1", label: "Update", update: true });
     expect(revokedText(i, rev, 0, NOW).body).not.toContain("running");
   });
@@ -230,6 +252,15 @@ describe("words", () => {
 
   it("opens only https links", () => {
     expect(safeUrl("https://a.example.com/x")).toBe("https://a.example.com/x");
-    for (const u of ["javascript:alert(1)", "http://a.example.com", "data:text/html,x", "", undefined]) expect(safeUrl(u)).toBeUndefined();
+    for (const u of ["javascript:alert(1)", "http://a.example.com", "data:text/html,x", "https://%", "", undefined]) expect(safeUrl(u)).toBeUndefined();
+  });
+
+  it("shows where a link leads, also to a look-alike host", () => {
+    expect(urlText("https://a.example.com/x/?q=1")).toBe("a.example.com/x");
+    expect(urlText("https://kıld.example.com/")).toBe("xn--kld-jua.example.com");
+  });
+
+  it("draws a kind named like a member of every object", () => {
+    expect(kindName({ kind: "constructor", id: "toString/x" })).toBe("constructor");
   });
 });

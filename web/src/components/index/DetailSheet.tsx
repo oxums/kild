@@ -2,7 +2,7 @@
 // its button, the readme (plain text), what the version asks for, every
 // version, and the facts beside them. "More" has the card's context menu.
 import { AnimatePresence, motion } from "motion/react";
-import { PackageX } from "lucide-react";
+import { Package, PackageX } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useNow } from "@/backups/parts";
 import { Problem } from "@/data/parts";
@@ -21,7 +21,7 @@ import type { IndexDetail, IndexItem, IndexList, IndexVersionView } from "./api"
 import { sandboxOf } from "../sandbox";
 import { SandboxChip } from "../SandboxChip";
 import { InstallButton } from "./InstallButton";
-import { absence, asksMore, buttonState, day, installCommand, isMine, kindName, running, sentence, size, statusOf } from "./logic";
+import { absence, asksMore, buttonState, day, installCommand, isMine, kindName, LEAVES_SANDBOX, running, safeUrl, sentence, size, statusOf } from "./logic";
 import { itemMenu, type PageActions } from "./ops";
 import { Declared, ItemIcon, ItemTier, Note, OutLink, Permissions, RevokedBanner, toneText, useLast } from "./parts";
 import { useIndexDetail } from "./queries";
@@ -51,16 +51,22 @@ export function DetailSheet({ id, index, list, page, onClose }: { id?: string; i
           <span className="flex items-center gap-4 pt-1">
             <ItemIcon item={item} size={64} />
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="truncate text-xl leading-7">{item.name}</span>
+              <Truncated className="text-xl leading-7">{item.name}</Truncated>
               <span className="flex items-center gap-1.5 font-sans text-xs text-fg-muted">
-                <span className="truncate">by {item.publisher}</span>
+                <Truncated>by {item.publisher}</Truncated>
                 <ItemTier item={item} />
                 <SandboxChip sandbox={sandboxOf(item.latest)} />
               </span>
             </span>
           </span>
         ) : (
-          "Component"
+          // As high as the real one, so the rest does not jump when it comes.
+          <span className="flex h-[68px] items-center gap-4 pt-1">
+            <span className="grid size-16 shrink-0 place-items-center rounded-[8px] bg-surface-2 text-fg-subtle shadow-[0_0_0_1px_var(--color-line)]">
+              <Package size={28} strokeWidth={1.6} aria-hidden />
+            </span>
+            <span className="min-w-0 truncate text-xl leading-7">{shownId}</span>
+          </span>
         )
       }
       footer={
@@ -113,7 +119,7 @@ function Detail({ item: i, detail, error, retry, list, page }: { item: IndexItem
   const now = useNow();
   const spring = useSpring("snappy");
   const reduce = useReduce();
-  const status = statusOf(i, true);
+  const status = statusOf(i);
   const s = buttonState(i);
   const failed = i.installed?.failed;
   const v = i.latest;
@@ -128,7 +134,7 @@ function Detail({ item: i, detail, error, retry, list, page }: { item: IndexItem
       </div>
       <div className="flex flex-col gap-1.5 empty:hidden">
         <RevokedBanner item={i} onWay={page.install} />
-        {s.kind === "blocked" && (
+        {s.kind === "blocked" && !isMine(i) && (
           <Note tone="info" title={i.builtin ? "Included in this Kild" : `It cannot be installed here${v?.blockedTag ? `: ${v.blockedTag.charAt(0).toLowerCase()}${v.blockedTag.slice(1)}` : ""}`}>
             {s.tip}
           </Note>
@@ -155,7 +161,7 @@ function Detail({ item: i, detail, error, retry, list, page }: { item: IndexItem
         )}
         {i.lookalike && (
           <Note tone="warning" title={`Its name looks like ${i.lookalike}`}>
-            Make sure this is the one you want.
+            {`This one is ${i.id}, by ${i.publisher}. Make sure it is the one you want.`}
           </Note>
         )}
         {i.gone && (
@@ -199,7 +205,7 @@ function Detail({ item: i, detail, error, retry, list, page }: { item: IndexItem
             </motion.div>
           </AnimatePresence>
         </div>
-        <Facts item={i} v={v} now={now} />
+        <Facts item={i} v={v} now={now} at={list?.sources.find((x) => x.name === i.index)?.location} />
       </div>
     </div>
   );
@@ -238,7 +244,7 @@ function Versions({ item: i, versions, now, page }: { item: IndexItem; versions:
                 <span className="text-2xs text-fg-subtle">{day(v.published, now)}</span>
                 {v.installed && <Tag tone="live">Installed</Tag>}
                 {v.revoked && <Tag tone="danger">Withdrawn</Tag>}
-                {!v.installed && v.newPermissions.length > 0 && <Tag tone="warning">New permission</Tag>}
+                {!v.installed && v.newPermissions.length > 0 && <Tag tone="warning">{v.newPermissions.some((p) => p.name === LEAVES_SANDBOX) ? "Leaves the sandbox" : "New permission"}</Tag>}
                 {v.stability && v.stability !== "stable" && <Tag tone="muted">{v.stability}</Tag>}
               </div>
               {v.revoked && <p className="text-xs text-pretty break-words text-danger">{sentence(v.revoked.reason)}</p>}
@@ -259,7 +265,7 @@ function Versions({ item: i, versions, now, page }: { item: IndexItem; versions:
   );
 }
 
-function Facts({ item: i, v, now }: { item: IndexItem; v?: IndexVersionView; now: number }) {
+function Facts({ item: i, v, now, at: location }: { item: IndexItem; v?: IndexVersionView; now: number; /** Of its index. */ at?: string }) {
   const at = isMine(i) ? i.installed : undefined;
   const command = installCommand(i.id);
   const rows: [string, ReactNode][] = [
@@ -269,12 +275,12 @@ function Facts({ item: i, v, now }: { item: IndexItem; v?: IndexVersionView; now
     ["Size", size(v?.size)],
     ["Kind", kindName(i)],
     ["Works with", v && [v.minKild && `Kild ${v.minKild} or newer`, v.platforms.includes("wasm") ? "any platform" : v.platforms.join(", ")].filter(Boolean).join("; ")],
-    ["From", i.official ? `${i.index} (Kild's index)` : i.index],
+    ["From", i.official ? `${i.index} (Kild's index)` : [i.index, location].filter(Boolean).join(", ")],
     ["Licence", i.license],
     ["Replaces", i.replaces && `${sentence(i.replaces)} Yours keeps running until you switch.`],
-    ["Publisher", i.publisherUrl && <OutLink href={i.publisherUrl}>{i.publisher}</OutLink>],
-    ["Homepage", i.homepage && <OutLink href={i.homepage}>Open</OutLink>],
-    ["Source", i.source && <OutLink href={i.source}>View source</OutLink>],
+    ["Publisher's site", safeUrl(i.publisherUrl) && <OutLink href={i.publisherUrl} />],
+    ["Homepage", safeUrl(i.homepage) && <OutLink href={i.homepage} />],
+    ["Source", safeUrl(i.source) && <OutLink href={i.source} />],
   ];
   return (
     <dl className="flex flex-col gap-2.5 text-xs">

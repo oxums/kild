@@ -7,7 +7,7 @@
 // Only one in WebAssembly is held to its list (../sandbox.ts).
 import { kindLabel } from "@/screens/component-state";
 import { editDistance } from "@/templates/hub/logic";
-import type { ComponentPermission, IndexItem, IndexOperation, IndexRevocation, IndexSource, IndexVersionView } from "./api";
+import type { ComponentPermission, IndexItem, IndexList, IndexOperation, IndexRevocation, IndexSource, IndexVersionView } from "./api";
 
 // ---------------------------------------------------------------- words
 
@@ -59,10 +59,18 @@ export function sizeOf(done: number, total: number): string {
 }
 
 /** Only https links from an index are ever opened, whatever the server let through. */
-export const safeUrl = (u: string | undefined) => (u && /^https:\/\/[^\s]+$/i.test(u) ? u : undefined);
+export const safeUrl = (u: string | undefined) => (u && /^https:\/\/[^\s]+$/i.test(u) && URL.canParse(u) ? u : undefined);
+/** Where a link leads, to show instead of words the index chose. A host in another script reads xn--…, so it cannot pass for one it is not. */
+export function urlText(u: string): string {
+  const { host, pathname } = new URL(u);
+  return host + pathname.replace(/\/$/, "");
+}
+
+/** What a table of ours says about a name from an index. "constructor" is a member of every object, and one such name must not take the page down. */
+export const own = <T,>(table: Readonly<Record<string, T>>, name: string): T | undefined => (Object.hasOwn(table, name) ? table[name] : undefined);
 
 export const prefixOf = (id: string) => id.split("/")[0]!;
-export const kindName = (i: Pick<IndexItem, "kind" | "id">) => kindLabel[i.kind] ?? kindLabel[prefixOf(i.id)] ?? i.kind;
+export const kindName = (i: Pick<IndexItem, "kind" | "id">) => own(kindLabel, i.kind) ?? own(kindLabel, prefixOf(i.id)) ?? i.kind;
 export const installCommand = (id: string) => `kild components install ${id}`;
 
 /** Which of two versions is newer: 1.0.0-rc.1 comes before 1.0.0. */
@@ -90,11 +98,16 @@ export interface PermissionLine {
 
 const CALM = new Set(["secrets", "devices", "listen", "internet"]);
 
+/** The server's word for an update from WebAssembly to a program (core/component/index, LeavesSandbox). */
+export const LEAVES_SANDBOX = "unsandboxed";
+
 export function permissionLine(p: ComponentPermission): PermissionLine {
   const values = p.values ?? [];
   const only = values.length ? `It names: ${values.join(", ")}` : undefined;
   const line = (title: string, more: Partial<PermissionLine> = {}): PermissionLine => ({ name: p.name, title, risky: !CALM.has(p.name), why: p.why || undefined, ...more });
   switch (p.name) {
+    case LEAVES_SANDBOX:
+      return line("Leave the sandbox", { note: "Your version is WebAssembly, and Kild holds it to its list of permissions. This one is a program with the rights of the Kild server, and nothing holds it to its list." });
     case "root":
       return line("Control this whole server", { only });
     case "files":
@@ -115,9 +128,9 @@ export function permissionLine(p: ComponentPermission): PermissionLine {
   return line(`${p.name} (this Kild does not know what that is)`, { only });
 }
 
-/** The permissions people look for first, and only the ones it really does not list. Empty: nothing to say. */
+/** The permissions people look for first, and only the ones it really does not list. Empty: nothing to say, also with root, which is all of them. */
 export function absence(ps: readonly ComponentPermission[]): string {
-  if (!ps.length) return "";
+  if (!ps.length || ps.some((p) => p.name === "root")) return "";
   const words = { root: "root", secrets: "secrets", network: "firewall changes" };
   const missing = Object.entries(words).filter(([name]) => !ps.some((p) => p.name === name)).map(([, w]) => w);
   return missing.length ? `It does not ask for: ${missing.join(", ")}.` : "";
@@ -211,7 +224,8 @@ export function buttonState(i: IndexItem, waiting = false): ButtonState {
     const at = i.installed!;
     if (at.error && can) return { kind: "reinstall", tip: at.error };
     if (i.update) return { kind: "update", tip: `${at.version} to ${i.latest!.version}. See what changed first.` };
-    return { kind: at.instances > 0 ? "open" : "setup" };
+    if (at.instances > 0) return { kind: "open" };
+    return at.revoked ? { kind: "blocked", label: "Set up", tip: `${at.version} was withdrawn, so do not set it up. Uninstall it, or look for another component.` } : { kind: "setup" };
   }
   if (can) return { kind: "install" };
   return { kind: "blocked", label: i.builtin ? "Built in" : "Install", tip: i.latest?.blocked ?? "Its index lists no version of it, so there is nothing to install." };
@@ -220,7 +234,7 @@ export function buttonState(i: IndexItem, waiting = false): ButtonState {
 export type Tone = "muted" | "warning" | "danger" | "accent";
 
 /** The line at the bottom left of a card. Its place is always reserved, so an empty one is fine. */
-export function statusOf(i: IndexItem, manySources: boolean): { text: string; tone: Tone } {
+export function statusOf(i: IndexItem): { text: string; tone: Tone } {
   const at = isMine(i) ? i.installed : undefined;
   const op = i.operation;
   if (running(op)) return { text: `${{ download: "Downloading", check: "Checking", install: "Installing", restart: op.from ? "Restarting" : "Starting", rollback: "Going back" }[op.phase as "download"] ?? "Working"}…`, tone: "muted" };
@@ -233,7 +247,8 @@ export function statusOf(i: IndexItem, manySources: boolean): { text: string; to
   if (at) return { text: at.pinned ? `Pinned to ${at.version}` : `${at.version} installed`, tone: "muted" };
   if (i.builtin) return { text: "", tone: "muted" };
   if (i.latest?.blockedTag) return { text: i.latest.blockedTag, tone: "muted" };
-  if (manySources) return { text: `From: ${i.index}`, tone: "muted" };
+  // Always said when it is not Kild's: a name and a publisher are only what that index says they are.
+  if (!i.official || i.alsoIn.length) return { text: `From ${i.official ? "Kild's index" : i.index}`, tone: "muted" };
   return { text: "", tone: "muted" };
 }
 
@@ -261,7 +276,7 @@ export interface Filter {
   trust?: string;
 }
 export const TRUST = { official: "Official", verified: "Verified", community: "Community" } as const;
-const trustLabel = (t: string) => TRUST[t as keyof typeof TRUST] ?? t;
+const trustLabel = (t: string) => own<string>(TRUST, t) ?? t;
 
 const words = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean);
 const textOf = (i: IndexItem) => [i.id, i.name, i.summary, i.publisher, i.kind, kindName(i), i.replaces ?? "", ...i.tags].join(" ").toLowerCase();
@@ -378,18 +393,14 @@ export interface SourceLine {
 
 export const sourceName = (s: IndexSource) => (s.official ? "Kild's index" : s.name || s.location);
 
+const FIX = "Check this server's internet connection and the address in component.index.urls, then try again.";
+
 /** What one index has to say. The most serious first: a refused list may be tampering, a frozen one may hide warnings. */
 export function sourceLine(s: IndexSource, now: number): SourceLine {
   const name = sourceName(s);
   const age = s.checkedAt ? since(s.checkedAt, now) : "";
   const error = s.error ? sentence(s.error) : "";
-  if (s.state === "notReady")
-    return {
-      tone: "info",
-      title: "Kild's own index is not published yet",
-      text: "There is nothing from Kild to browse here for now. What works today: add another index in component.index.urls (its https address, a space, and its public key), or install a package file.",
-      file: true,
-    };
+  if (s.state === "notReady") return { tone: "quiet", title: "Kild's own index · not published yet" };
   if (s.refused)
     return {
       tone: "danger",
@@ -400,8 +411,8 @@ export function sourceLine(s: IndexSource, now: number): SourceLine {
   if (s.state === "empty")
     return {
       tone: s.error ? "warning" : "info",
-      title: "No component list yet",
-      text: s.error ? `This server could not reach ${name}: ${error} Installing needs a connection or a package file.` : `${name} was not read yet. Kild reads it on its own, or now with Check now.`,
+      title: `${name}: no list yet`,
+      text: s.error ? `${error} ${FIX} A package file works without the index.` : "It was not read yet. Kild does that on its own, or now with Check now.",
       retry: true,
       file: !!s.error,
     };
@@ -415,14 +426,24 @@ export function sourceLine(s: IndexSource, now: number): SourceLine {
   if (s.error)
     return {
       tone: "warning",
-      title: `Showing the list from ${age || "before"}`,
-      text: `This server could not reach ${name}: ${error} Installing needs a connection or a package file.`,
+      title: `${name}: showing the list from ${age || "before"}`,
+      text: `${error} ${FIX} Until then, installing needs a package file.`,
       retry: true,
       file: true,
     };
   const facts = [name, plural(s.components, "component"), age && `checked ${age}`];
   if (s.state === "expired") facts.push("its list is due to be renewed");
   return { tone: "quiet", title: facts.filter(Boolean).join(" · ") };
+}
+
+/** What an empty page says: why there is nothing, and what gives something. Troubles have their own lines above it. */
+export function emptyText(l: Pick<IndexList, "sources" | "error">): { title: string; body: string } {
+  const add = "Add an index, your own or somebody else's (its address and its public key), or install a package file (.kpkg).";
+  if (l.error || l.sources.some((s) => s.error || s.state === "frozen")) return { title: "Nothing to browse yet", body: "What is wrong with the index, and what to do, is above. You can also add another index, or install a package file (.kpkg)." };
+  if (!l.sources.length) return { title: "No index is set up", body: `component.index.urls is empty, so there is no list to read. ${add}` };
+  if (l.sources.some((s) => s.state === "empty")) return { title: "Nothing to browse yet", body: "Kild has not read the index yet. It does so on its own, or now with Check now." };
+  if (l.sources.every((s) => s.state === "notReady")) return { title: "Kild's own index is not published yet", body: `So there is no list to browse for now. ${add}` };
+  return { title: "The index lists no components yet", body: `It was read and it is fine, only empty. ${add}` };
 }
 
 /** "Checked 2 hours ago." for all indexes together: as old as the oldest of them. */
@@ -448,7 +469,7 @@ export function revokedText(i: IndexItem, rev: IndexRevocation, alive: number, n
   const parts: string[] = [];
   if (malware) parts.push(alive ? "This version contains malicious code. Stop it now, then change every secret it could see." : "This version contains malicious code. Do not start it again, and change every secret it could see.");
   parts.push(`Reason: ${sentence(rev.reason)}`);
-  if (alive) parts.push(malware ? "It is still running." : "It is still running, because stopping it would take your sites down.");
+  if (alive) parts.push(malware ? "It is still running." : "It is still running, because stopping it could take your sites down.");
   let way: RevokedText["way"];
   if (i.update) {
     const v = i.latest!.version;

@@ -73,7 +73,7 @@ describe("BrowsePage", () => {
     await until(() => button("Update Northgate"));
     for (const b of ["Update Relay", "Set up Brook", "Install Atoll", "Built in Caddy", "Retry Pebble Queue"]) expect(button(b), b).toBeTruthy();
     expect(button("Install Kiln")!.getAttribute("aria-disabled")).toBe("true");
-    for (const t of ["Update, asks for more", "Not built for amd64", "Needs Kild 1.6.0", "Pinned to 2.0.1", "Updates 3", "Update all (2)", "Tidewatch 3.1.0 was withdrawn", "This version contains malicious code"]) expect(text(), t).toContain(t);
+    for (const t of ["Update, asks for more", "Not built for amd64", "Needs Kild 1.6.0", "Pinned to 2.0.1", "Updates 4", "Update all (2)", "Tidewatch 3.1.0 was withdrawn", "This version contains malicious code"]) expect(text(), t).toContain(t);
     expect(document.querySelectorAll("img[src^=http]")).toHaveLength(0);
   });
 
@@ -88,6 +88,14 @@ describe("BrowsePage", () => {
     await click("Install");
     await until(() => document.querySelector("#add"));
     expect(document.querySelector("#add")!.textContent).toBe("dns/meridian");
+  });
+
+  it("asks before an update leaves the sandbox, with the same list of permissions", async () => {
+    await draw();
+    await click("Update Cedar DNS");
+    await until(() => text().includes("Leave the sandbox"));
+    expect(text()).toContain("nothing holds it to its list");
+    expect(button("Allow and update")).toBeTruthy();
   });
 
   it("never agrees to what arrived while the sheet was open", async () => {
@@ -132,6 +140,23 @@ describe("BrowsePage", () => {
     await draw();
     await until(() => text().includes("The component index is turned off"));
     expect(text()).toContain("kild config set flags.component-index true");
+  });
+
+  it("leads on when there is no index at all, which is how a server starts", async () => {
+    mock.set("notReady");
+    await draw();
+    await until(() => text().includes("Kild's own index is not published yet"));
+    expect(button("Add an index")).toBeTruthy();
+    expect(button("Install from file…")).toBeTruthy();
+  });
+
+  it("survives an index that means harm, and says whose word it is", async () => {
+    mock.set("hostile");
+    at.search = { q: "caddyy" };
+    await draw();
+    await click("Install Caddy");
+    await until(() => text().includes("From the index kild-official, not from Kild's"));
+    expect(text()).toContain("n/caddyy");
   });
 
   it("opens the details a link names", async () => {

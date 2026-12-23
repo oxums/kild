@@ -26,6 +26,12 @@ export function BrowseButton() {
   );
 }
 
+/** The withdrawn versions are not known yet. They stand above the list, so it waits for them instead of moving down. */
+export function useRevokedPending(): boolean {
+  const admin = useIsAdmin();
+  return useIndexList(admin === true).isPending && admin !== false;
+}
+
 export function RevokedComponents() {
   const navigate = useNavigate();
   const items = useItems().filter((i) => i.installed?.revoked && i.installed.index === i.index);

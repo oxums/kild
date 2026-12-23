@@ -146,7 +146,7 @@ export function itemMenu(i: IndexItem, page: PageActions, inSheet = false): Menu
     : mine && s.kind !== "reinstall"
       ? i.installed!.instances > 0
         ? { kind: "item", label: "Open instance", icon: SquareArrowOutUpRight, onSelect: () => void openInstance(i) }
-        : { kind: "item", label: "Set up…", icon: FileCog, disabled: busy && "It is being installed right now", onSelect: () => page.setUp(i) }
+        : { kind: "item", label: "Set up…", icon: FileCog, disabled: busy ? "It is being installed right now" : s.kind === "blocked" && s.tip, onSelect: () => page.setUp(i) }
       : { kind: "item", label: s.kind === "reinstall" ? "Reinstall…" : "Install…", icon: Download, disabled: busy ? "It is being installed right now" : s.kind === "blocked" && s.tip, onSelect: () => page.install(i) };
   return [
     first,

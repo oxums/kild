@@ -22,7 +22,8 @@ import { Skeleton } from "@/ui/skeleton";
 import { Switch } from "@/ui/switch";
 import { Tip } from "@/ui/tooltip";
 import { AddComponentDialog } from "./AddComponentDialog";
-import { BrowseButton, RevokedComponents, UpdateChip } from "@/components/index/Entry";
+import { clickCard } from "@/components/card";
+import { BrowseButton, RevokedComponents, UpdateChip, useRevokedPending } from "@/components/index/Entry";
 import { PackagesSection } from "@/components/PackagesSection";
 import { SandboxChip } from "@/components/SandboxChip";
 import { TierBadge } from "@/components/TierBadge";
@@ -33,7 +34,8 @@ const componentsQuery = { queryKey: qk.components, queryFn: () => api.components
 
 export function ComponentsScreen() {
   useTopic("instance");
-  const { data, isPending, error, refetch } = useQuery(componentsQuery);
+  const { data, isPending: loading, error, refetch } = useQuery(componentsQuery);
+  const isPending = useRevokedPending() || loading;
   const qc = useQueryClient();
   const navigate = useNavigate();
   const hash = decodeHash(useRouterState({ select: (s) => s.location.hash }));
@@ -95,7 +97,8 @@ export function ComponentsScreen() {
           ))}
         </div>
       )}
-      <div ref={packages}>
+      {/* Loads with the rest and is shown once the list above has its height. */}
+      <div ref={packages} className={cn(isPending && "invisible")}>
         <PackagesSection />
       </div>
     </div>
@@ -133,9 +136,10 @@ function ComponentCard({ c }: { c: ComponentInstance }) {
   ]);
   // Stretched-button card: the whole card opens the component, the switch sits above it (no button-in-button).
   return (
-    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- context menu on the card; every entry is also on the component page
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- the stretched button is the keyboard path; every menu entry is also on the component page
     <div
       onContextMenu={menu}
+      onClick={clickCard}
       onPointerEnter={() => void qc.prefetchQuery({ queryKey: qk.component(c.id), queryFn: () => api.component(c.id) })}
       className="group relative flex flex-col gap-2 rounded-lg bg-surface p-3.5 text-left shadow-[0_0_0_1px_var(--color-line)] transition-[background-color,box-shadow,scale] duration-150 ease-out hover:bg-surface-2 hover:shadow-[0_0_0_1px_var(--color-line-strong)] active:scale-[0.99] has-[[role=switch]:active]:scale-100"
     >
@@ -144,12 +148,12 @@ function ComponentCard({ c }: { c: ComponentInstance }) {
         <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-fg">{c.name}</span>
         {c.isDefault && (
           <Tip content="Default for its kind">
-            <Star size={13} className="pointer-events-auto shrink-0 fill-warning text-warning" aria-label="Default" />
+            <Star size={13} className="pointer-events-auto relative shrink-0 fill-warning text-warning" aria-label="Default" />
           </Tip>
         )}
         <HealthBadge state={c.state} enabled={c.enabled} />
         {c.agent ? (
-          <AgentPill c={c} className="pointer-events-auto" />
+          <AgentPill c={c} className="pointer-events-auto relative" />
         ) : (
           <Tip content={c.enabled ? "Enabled · click to disable" : "Disabled · click to enable"}>
             <span className="pointer-events-auto relative flex">

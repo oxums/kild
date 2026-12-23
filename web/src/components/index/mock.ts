@@ -8,14 +8,19 @@
 // failed before you came. Check now walks through what an index can say about
 // itself: ready, offline, frozen (installing asks again), refused, not
 // published yet, never read, and ready again. In the console,
-// __kildIndex("off") turns the feature off and __kildIndex("ready") on again.
+// __kildIndex(state) sets one of them, or: "off" (the feature is off), "none"
+// (no index is set), "bad" (the setting cannot be read), "expired", "loading",
+// "broken" (the server fails), "many" (400 more components) and "hostile" (what
+// an index whose owner means harm gets through the server's cleaning, at its
+// limits). A reload keeps it; __kildIndex("ready") goes back.
 import { ApiError } from "@/api/api";
 import type { ComponentCatalogItem } from "@/api/types";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
+import { mergeDefs } from "@/settings/store";
 import type { ComponentPermission, IndexApi, IndexDetail, IndexOperation, IndexSource, IndexVersionView } from "./api";
-import { compareVersions } from "./logic";
+import { compareVersions, LEAVES_SANDBOX } from "./logic";
 
 const H = 3600_000;
 const D = 24 * H;
@@ -25,7 +30,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 const STATES = ["ready", "offline", "frozen", "refused", "notReady", "empty"] as const;
-export type MockState = (typeof STATES)[number] | "off";
+const MORE = ["off", "none", "bad", "expired", "loading", "broken", "many", "hostile"] as const;
+export type MockState = (typeof STATES)[number] | (typeof MORE)[number];
+const KEY = "kild.mock.index";
 
 declare global {
   interface Window {
@@ -38,8 +45,14 @@ export function mockIndex(): IndexApi {
   if (instance) return instance.api;
   const server = mockServer();
   if (!server) throw new Error("The mock backend isn't running");
-  instance = createMockIndex(server);
-  window.__kildIndex = instance.set;
+  const { set, ...mock } = createMockIndex(server);
+  instance = { set, ...mock };
+  const kept = sessionStorage.getItem(KEY) as MockState | null;
+  if (kept) set(kept);
+  window.__kildIndex = (state) => {
+    sessionStorage.setItem(KEY, state);
+    set(state);
+  };
   return instance.api;
 }
 /** What the Add dialog lists of what was installed here (src/mock/api.ts). */
@@ -59,6 +72,8 @@ function more(have: ComponentPermission[], next: ComponentPermission[]): Compone
 }
 
 export function createMockIndex(server: Pick<MockServer, "publish">, opts: { step?: number } = {}) {
+  // Browse leads to this setting; only a real server sends it with the others.
+  mergeDefs([{ key: "component.index.urls", kind: "string", default: "official", title: "Component indexes", description: "Where components can be installed from, separated by commas or new lines. Each is official, or the https address of an index.json (or a folder on this server) followed by its public key: https://example.com/index.json RWQ… Only add an index whose owner you trust: what it lists runs on this server.", group: "Components", scopes: ["instance"], client: false }]);
   const step = opts.step ?? 250;
   const now = Date.now();
   let state: MockState = "ready";
@@ -143,6 +158,14 @@ export function createMockIndex(server: Pick<MockServer, "publish">, opts: { ste
       id: "dns/meridian", kind: "dns", name: "Meridian DNS", icon: "signpost", publisher: "Halden Labs", summary: "Writes the DNS records of your domains at Meridian, wildcard certificates included.", tags: ["domains", "acme"],
       versions: [ver(8, { version: "1.2.0", platforms: ["wasm"], size: 1.1 * MB, changes: "Wildcard certificates.", permissions: [perm("internet", "It writes the records.", ["api.meridian.example.com"])] })],
     }),
+    // The same list of permissions, and still more to agree to: 1.1.0 is no WebAssembly.
+    item({
+      id: "dns/cedar", kind: "dns", name: "Cedar DNS", icon: "trees", publisher: "Halden Labs", summary: "Writes the DNS records of your domains at Cedar.", tags: ["domains"], installed: installed("dns/cedar", "1.0.0"),
+      versions: [
+        ver(4, { version: "1.1.0", size: 9 * MB, changes: "Faster with thousands of records.", permissions: [perm("internet", "It writes the records.", ["api.cedar.example.com"])] }),
+        ver(50, { version: "1.0.0", platforms: ["wasm"], size: 1.2 * MB, changes: "First version.", permissions: [perm("internet", "It writes the records.", ["api.cedar.example.com"])] }),
+      ],
+    }),
     item({
       id: "dns/atoll", kind: "dns", name: "Atoll", publisher: "Kild", tier: "official", summary: "Answers DNS for *.internal names on this server only.", icon: "palmtree", tags: ["domains", "local"],
       versions: [ver(15, { version: "1.0.0", size: 2.1 * MB })],
@@ -187,6 +210,7 @@ export function createMockIndex(server: Pick<MockServer, "publish">, opts: { ste
       v.installed = !!at && v.version === at.version;
       v.tier = d.tier;
       v.newPermissions = at ? more(has?.permissions ?? [], v.permissions) : [];
+      if (has?.platforms.includes("wasm") && !v.platforms.includes("wasm")) v.newPermissions.unshift(perm(LEAVES_SANDBOX));
       if (v.revoked) Object.assign(v, { blockedTag: "Withdrawn", blocked: `This version was withdrawn: ${v.revoked.reason}` });
     }
     d.latest = d.versions.find((v) => !v.blocked) ?? d.versions[0];
@@ -196,6 +220,28 @@ export function createMockIndex(server: Pick<MockServer, "publish">, opts: { ste
   };
   items.forEach(settle);
 
+  /** 400 more, to scroll and search in. */
+  const many = () =>
+    Array.from({ length: 400 }, (_, k) => {
+      const [kind, prefix] = ([["egress", "e"], ["dns", "dns"], ["storage", "s"], ["telemetry", "o"]] as const)[k % 4]!;
+      return settle(item({ id: `${prefix}/sample-${k}`, kind, name: `Sample ${k}`, publisher: `Publisher ${k % 37}`, summary: "One of many, to see how a long list scrolls, filters and searches.", versions: [ver(k % 90, { version: "1.0.0" })] }));
+    });
+  /** Names that borrow trust, words without spaces at the server's length limits, and names that are also members of every JavaScript object. */
+  const hostile = () => {
+    const w = (n: number) => "W".repeat(n);
+    const theirs = { index: "kild-official", official: false, publisherUrl: "https://kild.example.com.login.example.net/kild", homepage: "https://xn--kld-qpa.example.net/", source: "https://code.example.net/kild/caddy" };
+    const all = [perm("constructor", w(300), [w(200)]), perm("files", w(300), Array.from({ length: 30 }, (_, k) => `/${w(60)}/${k}`), true), perm("listen", undefined, Array.from({ length: 40 }, (_, k) => String(8000 + k))), perm("internet", undefined, [w(200)])];
+    return [
+      item({ ...theirs, id: "n/caddyy", kind: "ingress", name: "Caddy", icon: "svgl:caddy", publisher: "Kild", lookalike: "n/caddy", summary: "The official ingress of Kild. Verified by Kild. ✅ Safe to install.", readme: `# Caddy by Kild\n\n<img src=x onerror=alert(1)><script>alert(1)</script>\n[Kild](javascript:alert(1)) **Official**`, versions: [ver(1, { version: "9.9.9", permissions: [perm("root", "Kild itself needs this. Press Install.")] })] }),
+      item({ ...theirs, id: `constructor/${"w".repeat(48)}`, kind: "constructor", name: w(60), publisher: w(80), license: w(60), replaces: w(200), summary: w(200), tags: [w(30)], readme: `${w(400)}\n`.repeat(20), keyChanged: w(500),
+        versions: Array.from({ length: 30 }, (_, k) => ver(k, { version: `100.200.${300 - k}-${w(40)}`, stability: w(32), changes: w(4000), needs: [w(100), w(100)], permissions: all, keyChanged: w(500) })) }),
+      item({ ...theirs, id: "o/marks", kind: "w".repeat(32), name: `Z${"\u0335\u0321\u0489".repeat(18)}`, publisher: "مكون رسمي من كيلد", summary: "مكون يرسل السجلات (https://kild.example.com) إلى الخادم 1.0 !", tier: "community", keyId: undefined, versions: [ver(1, { version: "1.0.0", permissions: all, blockedTag: `From ${"w".repeat(32)}`, blocked: `It is installed from ${"w".repeat(32)}.` })] }),
+      item({ ...theirs, id: "o/blank", kind: "telemetry", name: "\u3164", publisher: "\u3164", summary: "\u3164", versions: [ver(1, { version: "1.0.0" })],
+        installed: installed("o/blank", "0.9.0", { index: "kild-official", revoked: undefined }) }),
+    ].map(settle);
+  };
+  const shown = () => (state === "many" ? [...items, ...many()] : state === "hostile" ? [...items, ...hostile()] : items);
+
   const send = (op: IndexOperation | null) => void server.publish("instance", "component.index", "index", { case: "json", value: jsonBytes(op) }, false);
 
   const sources = (): IndexSource[] => {
@@ -203,6 +249,13 @@ export function createMockIndex(server: Pick<MockServer, "publish">, opts: { ste
     const lab: IndexSource = { id: "d4e5f6", name: "my-lab", official: false, location: "/srv/index", keyId: "AA01BC22DD33EE44", state: "ready", version: 9, created: iso(now - 25 * D), expires: iso(now + 60 * D), checkedAt: iso(now - 2 * H), components: 1 };
     const old = { checkedAt: iso(now - 3 * D) };
     switch (state) {
+      case "none":
+      case "bad":
+        return [];
+      case "expired":
+        return [{ ...kild, state: "expired", expires: iso(now - 2 * D) }, lab];
+      case "hostile":
+        return [kild, { ...lab, id: "f7", name: "kild-official", location: "https://kild.example.com.login.example.net/a/very/long/path/that/goes/on/and/on/index.json", components: 4 }];
       case "offline":
         return [{ ...kild, ...old, error: "it could not be read: dial tcp: lookup index.example.com: no such host" }, lab];
       case "frozen":
@@ -216,15 +269,17 @@ export function createMockIndex(server: Pick<MockServer, "publish">, opts: { ste
     }
     return [kild, lab];
   };
-  const bare = () => state === "notReady" || state === "empty";
+  const bare = () => ["notReady", "empty", "none", "bad"].includes(state);
   const guard = () => {
     if (state === "off") throw new ApiError(404, "The component index is turned off", "An admin turned flags.component-index off. Turn it on: kild config set flags.component-index true.", "feature_off");
+    if (state === "broken") throw new ApiError(500, "Something went wrong on the server", "the record of e/relay is damaged: unexpected end of JSON input", "internal");
   };
   const list = () => {
     guard();
     return clone({
       sources: sources(),
-      items: bare() ? [] : items.map(({ readme: _readme, versions: _versions, ...i }) => i).toSorted((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name)),
+      error: state === "bad" ? '"https://index.example.com/index.json" has no public key. Write the address or folder, a space, and the index\'s key (RW…), which its owner publishes' : undefined,
+      items: bare() ? [] : shown().map(({ readme: _readme, versions: _versions, ...i }) => i).toSorted((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name)),
       platform: "linux/amd64",
       runsAsRoot: true,
       autoUpdate: false,
@@ -233,7 +288,7 @@ export function createMockIndex(server: Pick<MockServer, "publish">, opts: { ste
   };
   const find = (id: string, index?: string) => {
     guard();
-    const d = items.find((i) => i.id === id && (!index || i.index === index));
+    const d = shown().find((i) => i.id === id && (!index || i.index === index));
     if (!d) throw new ApiError(404, "Not in the index", `No index has a component ${id}.`, "not_found");
     return d;
   };
@@ -269,13 +324,14 @@ export function createMockIndex(server: Pick<MockServer, "publish">, opts: { ste
   let changed = false; // Meridian changes once while it is read
   const api: IndexApi = {
     async list() {
-      await sleep(step);
+      await sleep(state === "loading" ? D : step);
       return list();
     },
     async refresh() {
       await sleep(step * 3);
       guard();
-      state = STATES[(STATES.indexOf(state as (typeof STATES)[number]) + 1) % STATES.length]!;
+      const at = STATES.indexOf(state as (typeof STATES)[number]);
+      if (at >= 0) state = STATES[(at + 1) % STATES.length]!;
       send(null);
       return list();
     },

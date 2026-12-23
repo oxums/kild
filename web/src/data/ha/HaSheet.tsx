@@ -10,7 +10,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Archive, AlertTriangle, Ban, Clock, HardDrive, RotateCw, Undo2, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { problemOf } from "@/backups/logic";
-import { ProblemCard } from "@/backups/parts";
 import { cn } from "@/lib/cn";
 import { Stepper } from "@/nodes/Placement";
 import { usePlacementOptions } from "@/nodes/placement-queries";
@@ -22,7 +21,7 @@ import { Pages } from "@/ui/pages";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { dk } from "../queries";
-import { AddMachine, Choice, Levels } from "./bits";
+import { AddMachine, Choice, HaProblem, Levels, TroubleLink } from "./bits";
 import { cannotArrange, choices, haApi, LEVELS, levelWith, list, size, type HaPlan, type HaState } from "./ha-logic";
 import { act, nameOf, showAvailability, useHa, type Target } from "./ha-ops";
 
@@ -101,7 +100,7 @@ export function HaSheet({ envId, id, open, onClose }: Target & { open: boolean; 
       }
     >
       {q.isError && !s ? (
-        <ProblemCard
+        <HaProblem
           problem={problemOf(q.error)}
           actions={
             <Button size="sm" icon={RotateCw} onClick={() => q.refetch()}>
@@ -157,10 +156,10 @@ export function HaSheet({ envId, id, open, onClose }: Target & { open: boolean; 
                 ) : (
                   <>
                     <Title sub={s.group ? "The primary's data stays as it is." : `${name} keeps its data and its address.`}>{s.group && p && !p.restarts ? "Nothing restarts" : "It restarts once"}</Title>
-                    {error ? <ProblemCard problem={problemOf(error)} /> : null}
+                    {error ? <HaProblem problem={problemOf(error)} /> : null}
                     {no && !error && <p className="text-xs text-pretty text-warning">{settingNode(`${no}.`)}</p>}
                     {plan.isError ? (
-                      <ProblemCard
+                      <HaProblem
                         problem={problemOf(plan.error)}
                         actions={
                           <Button size="xs" icon={RotateCw} onClick={() => plan.refetch()}>
@@ -226,9 +225,12 @@ function Happens({ p, s, same, again }: { p: HaPlan; s: HaState; same: boolean; 
                 </li>
               ))}
           </ul>
-          <Button size="sm" variant="ghost" icon={RotateCw} className="-ml-2.5 self-start" onClick={again}>
-            Check again
-          </Button>
+          <div className="flex items-center justify-between gap-2">
+            <Button size="sm" variant="ghost" icon={RotateCw} className="-ml-2.5" onClick={again}>
+              Check again
+            </Button>
+            <TroubleLink />
+          </div>
         </div>
       )}
       <Machines p={p} />

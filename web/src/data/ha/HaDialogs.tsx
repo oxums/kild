@@ -13,7 +13,6 @@ import { AlertTriangle } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { problemOf } from "@/backups/logic";
-import { ProblemCard } from "@/backups/parts";
 import { Checkbox } from "@/envs/parts";
 import { useReduce, useSpring } from "@/lib/motion";
 import { NodeTag } from "@/nodes/parts";
@@ -24,7 +23,7 @@ import { Dialog } from "@/ui/dialog";
 import { Skeleton } from "@/ui/skeleton";
 import { dk } from "../queries";
 import type { HaView } from "../store";
-import { Choice } from "./bits";
+import { Choice, HaProblem, MemberName } from "./bits";
 import { answerOf, bestOf, cannotSwitchTo, inOrder, lagText, lossText, stateText, type Answer, type HaMember } from "./ha-logic";
 import { act, ask, nameOf, showAvailability, useHa, type Target } from "./ha-ops";
 
@@ -109,7 +108,7 @@ export function MoveDialog({ envId, id, view: first, to: asked, open, onClose }:
         disabled={no}
         title={
           <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate">{m.name}</span>
+            <MemberName name={m.name} />
             <NodeTag name={m.nodeName} />
           </span>
         }
@@ -199,7 +198,7 @@ export function MoveDialog({ envId, id, view: first, to: asked, open, onClose }:
           )}
           {against && (
             <Grow key="against">
-              <ProblemCard
+              <HaProblem
                 problem={against}
                 actions={
                   answers && promote ? (

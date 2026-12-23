@@ -3,6 +3,9 @@ import { Link } from "@tanstack/react-router";
 import { Check, Plus } from "lucide-react";
 import { motion } from "motion/react";
 import type { ReactNode } from "react";
+import type { Problem } from "@/backups/types";
+import { ProblemCard } from "@/backups/parts";
+import { DocsLink } from "@/forms/widgets/common";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { useIsAdmin } from "@/nodes/queries";
@@ -34,6 +37,44 @@ export function Levels({ level }: { level: HaLevel }) {
         );
       })}
     </ul>
+  );
+}
+
+/** The way to the guide's list of messages, which can be searched by the words on the screen. */
+export const TroubleLink = () => (
+  <DocsLink href="../site/src/content/docs/guides/postgres-high-availability.mdx#troubleshooting" className="text-xs">
+    Troubleshooting
+  </DocsLink>
+);
+
+/** What went wrong, with where to read more next to what can be done now. */
+export const HaProblem = ({ problem, actions }: { problem: Problem; actions?: ReactNode }) => (
+  <ProblemCard
+    problem={problem}
+    actions={
+      <>
+        <span className="mr-auto self-center pl-[22px]">
+          <TroubleLink />
+        </span>
+        {actions}
+      </>
+    }
+  />
+);
+
+/** A member's name. Members differ by the number at the end, so a long name gives way before that. */
+export function MemberName({ name }: { name: string }) {
+  const at = /-\d+$/.exec(name)?.index ?? name.length;
+  return (
+    <span className="flex min-w-0" title={name}>
+      <span className="sr-only">{name}</span>
+      <span aria-hidden className="truncate">
+        {name.slice(0, at)}
+      </span>
+      <span aria-hidden className="shrink-0">
+        {name.slice(at)}
+      </span>
+    </span>
   );
 }
 

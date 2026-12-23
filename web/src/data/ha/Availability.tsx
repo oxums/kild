@@ -13,7 +13,7 @@ import type { ReactNode } from "react";
 import { runAction } from "@/actions/registry";
 import type { Resource } from "@/api/types";
 import { problemOf } from "@/backups/logic";
-import { ProblemCard, Stepper, useNow } from "@/backups/parts";
+import { Stepper, useNow } from "@/backups/parts";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { NodeTag, StateDot } from "@/nodes/parts";
@@ -26,7 +26,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { toneText } from "@/ui/status";
 import { Tip, Truncated } from "@/ui/tooltip";
 import { setHaUi, useHaUi } from "../store";
-import { AddMachine, Levels } from "./bits";
+import { AddMachine, HaProblem, Levels, MemberName } from "./bits";
 import { cannotPromote, cannotRevert, failoverText, healthTone, inOrder, lagText, memberTone, opText, primaryOf, retryOf, revertText, stateText, type HaMember, type HaOp, type HaState } from "./ha-logic";
 import { goBackToSingle, startHa, useHa } from "./ha-ops";
 import { groupMenu, memberMenu } from "./menus";
@@ -46,7 +46,7 @@ export function Availability({ envId, resource: r }: { envId: string; resource: 
   const s = q.data;
   if (q.isError && !s)
     return (
-      <ProblemCard
+      <HaProblem
         problem={problemOf(q.error)}
         actions={
           <Button size="sm" icon={RotateCw} onClick={() => q.refetch()}>
@@ -73,7 +73,7 @@ export function Availability({ envId, resource: r }: { envId: string; resource: 
       <AnimatePresence initial={false}>
         {problem?.id === t.id && (
           <Notice key="problem">
-            <ProblemCard
+            <HaProblem
               problem={problemOf(problem.error)}
               actions={
                 <Button size="xs" variant="ghost" onClick={() => setHaUi({ problem: null })}>
@@ -94,7 +94,7 @@ export function Availability({ envId, resource: r }: { envId: string; resource: 
         {failed && (
           <Notice key="failed">
             <p className="mb-1.5 text-xs text-fg-muted">{failed.title}: this did not work.</p>
-            <ProblemCard
+            <HaProblem
               problem={failed.error!}
               actions={
                 <>
@@ -306,7 +306,9 @@ function Member({ envId, dbId, m, s, primary, here }: { envId: string; dbId: str
     <li aria-current={primary || undefined} onContextMenu={onContextMenu} className="flex items-center gap-2 pr-1.5 pl-9 transition-colors duration-150 not-first:border-t not-first:border-line/60 hover:bg-tint/[0.02]" style={{ height: MEMBER }}>
       <div className="min-w-0 flex-1">
         <div className="flex h-5 items-center gap-1.5">
-          <span className="truncate text-[13px] text-fg">{m.name}</span>
+          <span className="flex min-w-0 text-[13px] text-fg">
+            <MemberName name={m.name} />
+          </span>
           {primary && <span className="sr-only">, the primary</span>}
           <NodeTag name={m.nodeName} />
           {here && <span className="shrink-0 text-2xs text-fg-subtle">this one</span>}

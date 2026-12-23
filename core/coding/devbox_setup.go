@@ -10,7 +10,9 @@ package coding
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"path"
@@ -22,8 +24,11 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/sandbox"
+	"github.com/lu2000luk/kild/core/store"
 	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
+	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
 )
 
 // devRun is one setup.
@@ -35,6 +40,7 @@ type devRun struct {
 	r       *devRecord
 	mu      sync.Mutex // the log, written by parallel commands
 	flushed time.Time
+	partial string                    // the stream whose last line has not ended
 	persist func(cp *devRecord) error // stores the run elsewhere (a prebuild); nil: the dev box record
 }
 
@@ -72,14 +78,35 @@ func (x *devRun) step(state, step, msg string) error {
 func (x *devRun) logf(format string, a ...any) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	x.r.Log = append(x.r.Log, fmt.Sprintf(format, a...))
+	x.r.Log, x.partial = append(x.r.Log, fmt.Sprintf(format, a...)), ""
 }
 
+// shortcut: a longer line is cut, make it a setting when somebody needs more.
+const maxLogLine = 4096
+
 // output adds command output to the log as it arrives, saved about once a second.
-func (x *devRun) output(_ string, b []byte) {
+// Only as much of it is held as is kept: a command may print without end.
+func (x *devRun) output(stream string, b []byte) {
+	if len(b) == 0 {
+		return
+	}
 	x.mu.Lock()
-	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
-	x.r.Log = append(x.r.Log, lines...)
+	whole := b[len(b)-1] == '\n'
+	for i, l := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
+		if n := len(x.r.Log); i == 0 && n > 0 && x.partial == stream && stream != "" {
+			l, x.r.Log = x.r.Log[n-1]+l, x.r.Log[:n-1]
+		}
+		if len(l) > maxLogLine {
+			l = strings.ToValidUTF8(l[:maxLogLine], "")
+		}
+		x.r.Log = append(x.r.Log, l)
+	}
+	if x.partial = stream; whole {
+		x.partial = ""
+	}
+	if mx := SetDevLogLines.Get(x.d.Config, config.Instance); len(x.r.Log) > 2*mx {
+		x.r.Log = append([]string(nil), x.r.Log[len(x.r.Log)-mx:]...)
+	}
 	due := time.Since(x.flushed) > time.Second
 	x.mu.Unlock()
 	if due {
@@ -100,7 +127,15 @@ func (x *devRun) fail(err error) {
 		return // another operation took over
 	}
 	x.logf("✗ %s", msg)
-	x.r.State, x.r.Step, x.r.Message = DevSetupFailed, "", msg+" Open a shell to look around, then Rebuild to try again."
+	if msg = strings.TrimSpace(msg); !strings.HasSuffix(msg, ".") {
+		msg += "."
+	}
+	if sb, gerr := x.d.Boxes.Get(context.WithoutCancel(x.ctx), x.r.SandboxID); gerr == nil && sb.State == sandbox.StateRunning {
+		msg += " Open a shell to look around, then Rebuild to try again."
+	} else {
+		msg += " Rebuild to try again."
+	}
+	x.r.State, x.r.Step, x.r.Message = DevSetupFailed, "", msg
 	if serr := x.save(); serr != nil && !errors.Is(serr, errStale) {
 		x.d.Log.Warn("devbox: saving a failed setup", "devbox", x.r.ID, "err", serr)
 	}
@@ -140,6 +175,8 @@ func (x *devRun) exec(user, script string, args []string, env map[string]string)
 		e[k] = v
 	}
 	req := sandbox.SandboxExec{Args: append([]string{"/bin/sh", "-c", wrapper, "kild"}, args...), Env: e, TimeoutMs: x.timeLeft()}
+	release := x.d.Boxes.Attach(x.r.SandboxID) // a long quiet command is not idle
+	defer release()
 	res, err := x.d.Boxes.Run(sandbox.WithOutput(x.ctx, x.output), x.r.SandboxID, req)
 	if err != nil {
 		return "", err
@@ -148,7 +185,11 @@ func (x *devRun) exec(user, script string, args []string, env map[string]string)
 		return res.Stdout, errors.New("a command ran out of time (devbox.create.timeout)")
 	}
 	if res.ExitCode != 0 {
-		return res.Stdout, &exitError{code: res.ExitCode, tail: tail(res.Stderr+res.Stdout, 600)}
+		said := tail(res.Stderr+res.Stdout, 600)
+		if x.r.Vars { // the message is for everyone in the project, and a command may print the service's secrets
+			said = "the setup log has its output"
+		}
+		return res.Stdout, &exitError{code: res.ExitCode, tail: said}
 	}
 	return res.Stdout, nil
 }
@@ -247,7 +288,18 @@ func (x *devRun) all(pb *Prebuild, notice string) error {
 		return err
 	}
 	if err := x.d.waitRunning(x.ctx, r.SandboxID); err != nil {
-		return fmt.Errorf("its sandbox did not start: %w", err)
+		err = fmt.Errorf("its sandbox did not start: %w", err)
+		def := SetDevImage.Get(x.d.Config, x.env.chain())
+		if r.Image == def && r.Prebuild == "" || x.ctx.Err() != nil {
+			return err
+		}
+		// Its image is gone or wrong, or its prebuild does not start any more: the
+		// default one reads devcontainer.json again, which may say something else by now.
+		x.logf("Note: %v. Starting on %s instead.", err, def)
+		r.Prebuild = ""
+		if x.start(def) != nil {
+			return err
+		}
 	}
 	if r.Prebuild != "" && pb != nil {
 		fresh, err := x.fromPrebuild(pb)
@@ -280,7 +332,7 @@ func (x *devRun) clone() error {
 	if err := x.step(DevSettingUp, "clone", "Checking out "+r.Repository+"."); err != nil {
 		return err
 	}
-	out, err := x.exec("", `[ -d "$KILD_FOLDER/.git" ] && echo present || true`, nil, nil)
+	out, err := x.exec("", `[ -d "$KILD_FOLDER/.git" ] && echo present || true`, nil, x.atRoot())
 	if err != nil {
 		return fmt.Errorf("could not look for the checkout: %w", err)
 	}
@@ -288,14 +340,39 @@ func (x *devRun) clone() error {
 		x.logf("The checkout is on the volume already.")
 		return nil
 	}
-	cmd, err := x.d.cloneCommand(x.ctx, r, r.Folder)
+	// Next to where it goes, then moved there whole: a clone that was cut off is
+	// never taken for a checkout.
+	const part = devKildDir + "/clone"
+	cmd, err := x.d.cloneCommand(x.ctx, r, part)
 	if err != nil {
 		return err
 	}
-	if err := x.sh("", cmd, nil); err != nil {
+	if err := x.sh("", "rm -rf "+part+" && "+cmd, nil); err != nil {
 		return fmt.Errorf("git clone of %s failed (%w). Check that the repository and branch exist and that the image has git (devbox.default_image)", r.Repository, err)
 	}
+	if _, err := x.exec("", moveCheckout, []string{part, r.checkout()}, nil); err != nil {
+		return fmt.Errorf("could not put the checkout in %s (%w). Something else is there: move it away in a shell", r.checkout(), err)
+	}
 	return nil
+}
+
+// moveCheckout moves folder $1 to $2, which may be there and empty.
+const moveCheckout = `mkdir -p "$(dirname "$2")"; rmdir "$2" 2>/dev/null
+[ ! -e "$2" ] || { echo "$2 exists and is not empty" >&2; exit 1; }
+mv "$1" "$2"`
+
+// checkout is the repository's folder: the one the dev box opens, or the one
+// above it when workspaceFolder names a folder inside the repository.
+func (r *devRecord) checkout() string {
+	if root := DevVolumePath + "/" + repoBase(r.Repository); strings.HasPrefix(r.Folder, root+"/") {
+		return root
+	}
+	return r.Folder
+}
+
+// atRoot makes a command run at the root of the checkout, not in workspaceFolder.
+func (x *devRun) atRoot() map[string]string {
+	return map[string]string{"KILD_FOLDER": x.r.checkout()}
 }
 
 // cloneCommand is a clone with the source's short-lived read credential as a
@@ -339,7 +416,7 @@ func (d *Devboxes) credential(ctx context.Context, source, repo string) (*source
 func (x *devRun) readConfig() error {
 	r := x.r
 	find := `for p in ` + strings.Join(ConfigPaths, " ") + ` .devcontainer/*/devcontainer.json; do [ -f "$p" ] && { echo "$p"; exit 0; }; done; true`
-	p, err := x.exec("", inner+find, nil, nil)
+	p, err := x.exec("", inner+find, nil, x.atRoot())
 	if err != nil {
 		return fmt.Errorf("could not look for devcontainer.json: %w", err)
 	}
@@ -349,14 +426,14 @@ func (x *devRun) readConfig() error {
 		r.Config = &Devcontainer{}
 		return nil
 	}
-	res, err := x.d.Boxes.Run(x.ctx, r.SandboxID, sandbox.SandboxExec{Args: []string{"cat", "--", path.Join(r.Folder, p)}, TimeoutMs: 30_000})
+	res, err := x.d.Boxes.Run(x.ctx, r.SandboxID, sandbox.SandboxExec{Args: []string{"cat", "--", path.Join(r.checkout(), p)}, TimeoutMs: 30_000})
 	if err != nil {
 		return err
 	}
 	if res.ExitCode != 0 {
 		return fmt.Errorf("could not read %s: %s", p, tail(res.Stderr, 300))
 	}
-	dc, err := ParseDevcontainer(p, []byte(res.Stdout), DevVars{WorkspaceFolder: r.Folder, DevcontainerID: r.ID})
+	dc, err := ParseDevcontainer(p, []byte(res.Stdout), DevVars{WorkspaceFolder: DevVolumePath + "/" + repoBase(r.Repository), DevcontainerID: r.ID})
 	if err != nil {
 		return err
 	}
@@ -365,18 +442,83 @@ func (x *devRun) readConfig() error {
 		x.logf("Note: %s", n)
 	}
 	r.Config = dc
-	if dc.WorkspaceFolder != "" && dc.WorkspaceFolder != r.Folder {
-		if !strings.HasPrefix(dc.WorkspaceFolder, DevVolumePath+"/") {
-			return fmt.Errorf("workspaceFolder %s is outside %s, where the dev box's volume is: put it under %s (e.g. %s/%s)", dc.WorkspaceFolder, DevVolumePath, DevVolumePath, DevVolumePath, repoBase(r.Repository))
+	if to := dc.WorkspaceFolder; to != "" && to != r.Folder {
+		if !strings.HasPrefix(to, DevVolumePath+"/") || to == devKildDir || strings.HasPrefix(to, devKildDir+"/") {
+			return fmt.Errorf("workspaceFolder %s is not a folder of its own under %s, where the dev box's volume is: use one, e.g. %s/%s", to, DevVolumePath, DevVolumePath, repoBase(r.Repository))
 		}
-		if _, err := x.exec("", inner+`[ -e "$1" ] || mv "$KILD_FOLDER" "$1"`, []string{dc.WorkspaceFolder}, nil); err != nil {
-			return fmt.Errorf("could not move the checkout to workspaceFolder %s: %w", dc.WorkspaceFolder, err)
+		was, from := r.Folder, r.checkout()
+		r.Folder = to
+		if at := r.checkout(); at != from {
+			if _, err := x.exec("", moveCheckout, []string{from, at}, nil); err != nil {
+				r.Folder = was
+				return fmt.Errorf("could not move the checkout to workspaceFolder %s: %w", to, err)
+			}
 		}
-		r.Folder = dc.WorkspaceFolder
+		if _, err := x.exec("", `[ -d "$1" ] || { echo "no such folder" >&2; exit 1; }`, []string{to}, nil); err != nil {
+			r.Folder = r.checkout()
+			return fmt.Errorf("workspaceFolder %s is not in the repository (%w): correct it in %s", to, err, p)
+		}
 	}
-	r.CPU = max(r.CPU, dc.CPUs)
-	r.MemoryBytes = max(r.MemoryBytes, dc.MemoryBytes)
+	x.sizes()
 	return nil
+}
+
+// sizes applies hostRequirements, and logs what of it the dev box does not get.
+func (x *devRun) sizes() {
+	r, dc := x.r, x.r.Config
+	for _, n := range append(x.d.fit(x.env.chain(), r, dc), x.grow(dc.StorageBytes)) {
+		if n != "" {
+			x.logf("Note: %s", n)
+		}
+	}
+}
+
+// grow makes the dev box's volume as large as hostRequirements.storage asks, as
+// far as the limits allow. It answers what it does not get.
+func (x *devRun) grow(want int64) string {
+	r, d, chain := x.r, x.d, x.env.chain()
+	if want <= r.DiskBytes || len(r.Volumes) == 0 {
+		return ""
+	}
+	asks := fmt.Sprintf("devcontainer.json asks for %s of disk", gibs(want))
+	if r.Asked.Disk {
+		return asks + ", and this dev box was created with " + gibs(r.DiskBytes) + "."
+	}
+	d.quota.Lock()
+	defer d.quota.Unlock()
+	to, limit := min(want, int64(SetDevDiskMax.Get(d.Config, chain))), "devbox.disk.max"
+	if r.OwnerID != "" { // a prebuild's is nobody's
+		recs, err := d.list(x.ctx, store.RecordFilter{Kind: KindDevbox, Scope: "project", ScopeIDs: []string{r.ProjectID}})
+		if err != nil {
+			return asks + ", and the limits could not be read: " + err.Error()
+		}
+		left := int64(SetDevUserDisk.Get(d.Config, chain))
+		for _, o := range recs {
+			if o.OwnerID == r.OwnerID && o.ID != r.ID {
+				left -= o.DiskBytes
+			}
+		}
+		if left < to {
+			to, limit = left, "devbox.user.max_disk"
+		}
+	}
+	if to > r.DiskBytes {
+		v, err := d.Volumes(r.VolumeDriver)
+		if err == nil {
+			_, err = v.Resize(x.ctx, connect.NewRequest(&volumev1.ResizeRequest{VolumeId: r.Volumes[0].ID, SizeBytes: uint64(to)})) //nolint:gosec // positive
+		}
+		if err != nil {
+			return asks + ", and its volume could not grow: " + connectMsg(err)
+		}
+		r.DiskBytes = to
+		if err := x.save(); err != nil {
+			return ""
+		}
+	}
+	if r.DiskBytes < want {
+		return fmt.Sprintf("%s, and it has %s, the most %s allows.", asks, gibs(r.DiskBytes), limit)
+	}
+	return ""
 }
 
 // image restarts the sandbox on the configuration's image (built from its
@@ -408,16 +550,38 @@ func (x *devRun) image() error {
 	if err := x.step(DevCreating, "image", "Starting it on "+want+"."); err != nil {
 		return err
 	}
-	if err := x.d.boot(x.ctx, x.env, r, nil, want); err != nil {
+	was, def := r.SandboxID, SetDevImage.Get(x.d.Config, x.env.chain())
+	err := x.start(want)
+	if err == nil {
+		return nil
+	}
+	err = fmt.Errorf("it did not start on %s: %w", want, err)
+	if r.SandboxID == was || want == def || x.persist != nil || x.ctx.Err() != nil || errors.Is(err, errStale) {
+		return err
+	}
+	// Without a sandbox nobody could correct the file, or reach what is on the volume.
+	if serr := x.step(DevCreating, "image", "It did not start on "+want+". Going back to "+def+"."); serr != nil {
+		return serr
+	}
+	if x.start(def) != nil {
+		return err
+	}
+	sep := "."
+	if strings.HasSuffix(err.Error(), ".") {
+		sep = ""
+	}
+	return fmt.Errorf("%w%s It runs on %s meanwhile, so you can correct the image in %s", err, sep, def, firstNonEmpty(dc.Path, "devcontainer.json"))
+}
+
+// start replaces its sandbox with one on image and waits for it to run.
+func (x *devRun) start(image string) error {
+	if err := x.d.boot(x.ctx, x.env, x.r, nil, image, x.save); err != nil {
 		return err
 	}
 	if err := x.save(); err != nil {
 		return err
 	}
-	if err := x.d.waitRunning(x.ctx, r.SandboxID); err != nil {
-		return fmt.Errorf("it did not start on %s: %w", want, err)
-	}
-	return nil
+	return x.d.waitRunning(x.ctx, x.r.SandboxID)
 }
 
 // create installs the features and runs the create commands (what a prebuild holds).
@@ -441,7 +605,7 @@ func (x *devRun) own() error {
 	if u == "" || u == "root" {
 		return nil
 	}
-	if _, err := x.exec("", inner+`chown -R "$1:" "$KILD_FOLDER" `+shellQuote(devKildDir)+` 2>/dev/null || chown -R "$1" "$KILD_FOLDER"`, []string{u}, nil); err != nil {
+	if _, err := x.exec("", `mkdir -p `+devKildDir+`; chown -R "$1:" "$KILD_FOLDER" `+devKildDir+` 2>/dev/null || chown -R "$1" "$KILD_FOLDER" `+devKildDir, []string{u}, x.atRoot()); err != nil {
 		return fmt.Errorf("could not give %s the checkout: %w. Check that remoteUser exists in the image", u, err)
 	}
 	return nil
@@ -546,9 +710,14 @@ func (x *devRun) editor() {
 	if r.Config != nil {
 		ext = r.Config.Extensions
 	}
+	if r.EditorToken == "" {
+		b := make([]byte, 24)
+		_, _ = rand.Read(b)
+		r.EditorToken = hex.EncodeToString(b)
+	}
 	err := x.sh(x.remoteUser(), SetDevIDECommand.Get(x.d.Config, chain), map[string]string{
 		"KILD_IDE_VERSION": SetDevIDEVersion.Get(x.d.Config, chain), "KILD_IDE_PORT": strconv.Itoa(SetDevIDEPort.Get(x.d.Config, chain)),
-		"KILD_EXTENSIONS": strings.Join(ext, " ")})
+		"KILD_EXTENSIONS": strings.Join(ext, " "), "KILD_IDE_TOKEN": r.EditorToken})
 	if err != nil {
 		x.logf("Note: the browser editor did not start (%v). Shells and SSH still work; check devbox.ide.command, then Rebuild.", err)
 	}
@@ -645,7 +814,12 @@ func (d *Devboxes) resume(ctx context.Context, env DevEnv, id string, gen int64)
 	}
 	d.Log.Info("devbox: cold start", "devbox", id, "why", why)
 	x.logf("Cold start: %s.", why)
-	notice := "It started fresh because " + why + ". Your files under " + DevVolumePath + " are as you left them; programs that were running were stopped, and the setup ran again."
+	notice := "It started fresh because " + why + ". "
+	if len(r.Volumes) == 0 {
+		notice += "Its files were only in its old sandbox, so it was set up from the repository again: changes that were not pushed are lost."
+	} else {
+		notice += "Your files under " + DevVolumePath + " are as you left them. Files elsewhere (such as your home folder) are new, programs that were running were stopped, and the setup ran again."
+	}
 	if err := x.coldBoot(); err != nil {
 		x.fail(err)
 		return
@@ -683,6 +857,9 @@ func (d *Devboxes) wake(ctx context.Context, env DevEnv, r *devRecord) (cold str
 	if sandbox.Unclear(err) {
 		return "", err
 	}
+	if len(r.Volumes) == 0 { // a new one would delete the only copy of its files
+		return "", fmt.Errorf("%w. Its files are only in that sandbox, as this environment has no volume driver. If it never starts again, Rebuild sets it up from the repository, without your changes", err)
+	}
 	return "its sandbox could not resume (" + err.Error() + ")", nil
 }
 
@@ -705,8 +882,8 @@ func (x *devRun) coldBoot() error {
 	if err := x.step(DevCreating, "boot", "Starting a new sandbox on its volume."); err != nil {
 		return err
 	}
-	x.r.Prebuild = ""
-	if err := x.d.boot(x.ctx, x.env, x.r, nil, x.r.Image); err != nil {
+	x.r.Prebuild, x.r.StartedAt = "", nil // nothing of it is set up: a stop and a start go on with the setup
+	if err := x.d.boot(x.ctx, x.env, x.r, nil, x.r.Image, x.save); err != nil {
 		return err
 	}
 	return x.save()

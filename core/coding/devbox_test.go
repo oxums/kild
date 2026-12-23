@@ -41,6 +41,8 @@ type fakeBoxes struct {
 	execs     []sandbox.SandboxExec
 	deleted   []string
 	keepAlive int
+	attached  []string
+	badImage  string // a sandbox on this image does not start
 	createErr func(req sandbox.SandboxCreate) error
 	failStart string // a started sandbox fails with this message
 	resumeErr error
@@ -80,6 +82,9 @@ func (f *fakeBoxes) Create(_ context.Context, _ sandbox.Env, _ string, req sandb
 		Timer: &sandbox.Timer{State: sandbox.TimerTicking}, TimeoutAt: time.Now().Add(time.Hour)}
 	if f.failStart != "" {
 		sb.State, sb.Message = sandbox.StateFailed, f.failStart
+	}
+	if f.badImage != "" && img == f.badImage {
+		sb.State, sb.Message = sandbox.StateFailed, "pull "+img+": not found"
 	}
 	f.boxes[sb.ID] = sb
 	cp := *sb
@@ -212,6 +217,13 @@ func (f *fakeBoxes) Run(ctx context.Context, id string, req sandbox.SandboxExec)
 	return ok("")
 }
 
+func (f *fakeBoxes) Attach(id string) func() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.attached = append(f.attached, id)
+	return func() {}
+}
+
 func (f *fakeBoxes) KeepAlive(_ context.Context, id string) (*sandbox.Sandbox, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -293,10 +305,18 @@ type fakeVol struct {
 	snaps  map[string]string
 	gen    uint64
 	noSnap bool
+	sizes  map[string]uint64
+}
+
+func (v *fakeVol) Resize(_ context.Context, r *connect.Request[volumev1.ResizeRequest]) (*connect.Response[volumev1.ResizeResponse], error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.sizes[r.Msg.VolumeId] = r.Msg.SizeBytes
+	return connect.NewResponse(&volumev1.ResizeResponse{}), nil
 }
 
 func newFakeVol() *fakeVol {
-	return &fakeVol{vols: map[string]*volumev1.Lease{}, snaps: map[string]string{}}
+	return &fakeVol{vols: map[string]*volumev1.Lease{}, snaps: map[string]string{}, sizes: map[string]uint64{}}
 }
 
 func (v *fakeVol) has(id string) bool {
@@ -312,6 +332,7 @@ func (v *fakeVol) Create(_ context.Context, r *connect.Request[volumev1.CreateRe
 	if _, ok := v.vols[r.Msg.Spec.VolumeId]; !ok {
 		v.vols[r.Msg.Spec.VolumeId] = nil
 	}
+	v.sizes[r.Msg.Spec.VolumeId] = r.Msg.Spec.SizeBytes
 	return connect.NewResponse(&volumev1.CreateResponse{}), nil
 }
 

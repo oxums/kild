@@ -110,7 +110,7 @@ func (d *Devboxes) nodeGone(r *devRecord) bool {
 func (r *devRecord) lose() {
 	r.Message = "Its node " + firstNonEmpty(r.NodeName, r.Node) + " was removed from Kild without stopping it, so its files are out of reach. " +
 		"Rebuild sets it up again from the repository. Changes that were not pushed are only on that machine."
-	r.State, r.Step, r.SandboxID, r.VolumeDriver, r.Volumes, r.Prebuild, r.Ports, r.Node, r.NodeName = DevSetupFailed, "", "", "", nil, "", nil, "", ""
+	r.State, r.Step, r.SandboxID, r.VolumeDriver, r.Volumes, r.Prebuild, r.Ports, r.Node, r.NodeName, r.Config = DevSetupFailed, "", "", "", nil, "", nil, "", "", nil // its new volumes come after the clone, like the first time
 }
 
 // LoseNode lets go of a node an admin removed without clearing it, whether it

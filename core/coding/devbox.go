@@ -107,7 +107,7 @@ var (
 	SetDevIDEVersion = config.NewString("devbox.ide.version", "1.109.5", devScoped, config.GroupOf(devGroup), config.IsAdvanced(),
 		config.Desc("Editor version", "openvscode-server release the editor downloads (https://github.com/gitpod-io/openvscode-server/releases), cached on the dev box's volume."))
 	SetDevIDECommand = config.NewString("devbox.ide.command", defaultIDECommand, devScoped, config.GroupOf(devGroup), config.IsAdvanced(),
-		config.Desc("Editor command", "Shell lines that start the editor in the background. $KILD_IDE_VERSION, $KILD_IDE_PORT, $KILD_FOLDER and $KILD_EXTENSIONS (space-separated ids) are set."))
+		config.Desc("Editor command", "Shell lines that start the editor in the background. $KILD_IDE_VERSION, $KILD_IDE_PORT, $KILD_FOLDER, $KILD_EXTENSIONS (space-separated ids) and $KILD_IDE_TOKEN (what Open adds to its address as tkn, so nobody else on a shared network gets in) are set."))
 	SetDevLogLines = config.NewInt("devbox.log.max_lines", 2000, config.Range(50, 100_000), config.GroupOf(devGroup), config.IsAdvanced(),
 		config.Desc("Setup log", "Most recent lines of a dev box's setup log kept."))
 	SetDevPoll = config.NewDuration("devbox.poll_interval", 500*time.Millisecond, config.UnitOf("ms"), config.Range(10, 60_000), config.GroupOf(devGroup), config.IsAdvanced(),
@@ -120,10 +120,10 @@ var DevFlag = flags.Adopt(SetDevEnabled, flags.Beta)
 const defaultIDECommand = `d="/workspaces/.kild/editor/$KILD_IDE_VERSION"
 if [ ! -x "$d/bin/openvscode-server" ]; then
   case "$(uname -m)" in x86_64) a=x64 ;; aarch64|arm64) a=arm64 ;; armv7l) a=armhf ;; *) echo "no editor build for $(uname -m)" >&2; exit 1 ;; esac
-  mkdir -p "$d.tmp" && curl -fsSL "https://github.com/gitpod-io/openvscode-server/releases/download/openvscode-server-v$KILD_IDE_VERSION/openvscode-server-v$KILD_IDE_VERSION-linux-$a.tar.gz" | tar -xz -C "$d.tmp" --strip-components=1 && rm -rf "$d" && mv "$d.tmp" "$d"
+  mkdir -p "$d.tmp" && curl -fsSL "https://github.com/gitpod-io/openvscode-server/releases/download/openvscode-server-v$KILD_IDE_VERSION/openvscode-server-v$KILD_IDE_VERSION-linux-$a.tar.gz" | tar -xz -C "$d.tmp" --strip-components=1 && rm -rf "$d" && mv "$d.tmp" "$d" || { echo "could not download editor $KILD_IDE_VERSION from github.com" >&2; exit 1; }
 fi
-for x in $KILD_EXTENSIONS; do "$d/bin/openvscode-server" --install-extension "$x" >/dev/null 2>&1 || true; done
-nohup "$d/bin/openvscode-server" --host 0.0.0.0 --port "$KILD_IDE_PORT" --without-connection-token --default-folder "$KILD_FOLDER" >/tmp/kild-editor.log 2>&1 &`
+for x in $KILD_EXTENSIONS; do "$d/bin/openvscode-server" --install-extension "$x" >/dev/null 2>&1 || echo "Note: extension $x was not installed. The editor gets extensions from open-vsx.org: look there whether it has this one."; done
+nohup "$d/bin/openvscode-server" --host 0.0.0.0 --port "$KILD_IDE_PORT" --connection-token "$KILD_IDE_TOKEN" --default-folder "$KILD_FOLDER" >/tmp/kild-editor.log 2>&1 &`
 
 // Record kinds.
 const (
@@ -198,6 +198,9 @@ type Devbox struct {
 	UpdatedAt     time.Time     `json:"updatedAt"`
 	StartedAt     *time.Time    `json:"startedAt,omitempty"`
 	StoppedAt     *time.Time    `json:"stoppedAt,omitempty"`
+
+	EditorKey string `json:"-"` // what its editor's address needs besides the port's token (its owner's only)
+	Up        bool   `json:"-"` // its setup failed and its sandbox still runs, so it counts as running
 }
 
 // devVol is one volume of a dev box.
@@ -216,6 +219,22 @@ type devRecord struct {
 	Profile   []string `json:"profile,omitempty"` // export lines: features' containerEnv, remoteEnv
 	Vars      bool     `json:"vars,omitempty"`    // the service's variables go into its sandbox
 	BootKey   string   `json:"bootKey,omitempty"` // what its sandbox was started with (bootKey)
+
+	EditorToken string `json:"editorToken,omitempty"`
+	// The sizes its owner chose: hostRequirements does not change them.
+	Asked struct {
+		CPU    bool `json:"cpu,omitempty"`
+		Memory bool `json:"memory,omitempty"`
+		Disk   bool `json:"disk,omitempty"`
+	} `json:"asked,omitzero"`
+}
+
+// source is where a new sandbox of it gets its files from.
+func (r *devRecord) source() string {
+	if len(r.Volumes) == 0 {
+		return "the repository"
+	}
+	return "its volume"
 }
 
 // bootKey sums what a sandbox is started with: a different one needs a new sandbox.
@@ -252,6 +271,8 @@ type Boxes interface {
 	NodeGone(id string) bool
 	Run(ctx context.Context, id string, req sandbox.SandboxExec) (*sandbox.SandboxExecResult, error)
 	KeepAlive(ctx context.Context, id string) (*sandbox.Sandbox, error)
+	// Attach keeps its time from running down until release.
+	Attach(id string) (release func())
 	Expose(ctx context.Context, id, actor string, req sandbox.PortExpose) (*sandbox.SandboxPort, *sandbox.SandboxPortList, error)
 	Ports(ctx context.Context, id string) (*sandbox.SandboxPortList, error)
 	Listening(ctx context.Context, id string) ([]sandbox.ListeningPort, error)
@@ -449,7 +470,20 @@ func (d *Devboxes) Get(ctx context.Context, id string) (*Devbox, []string, error
 	}
 	d.live(ctx, r, nil)
 	d.listening(ctx, r)
+	r.EditorKey = r.EditorToken
 	return &r.Devbox, r.Log, nil
+}
+
+// SandboxOf is the id of the sandbox a dev box is in now (callers check access to it).
+func (d *Devboxes) SandboxOf(ctx context.Context, id string) (string, error) {
+	r, err := d.load(ctx, d.Store, id)
+	if err != nil {
+		return "", err
+	}
+	if r.SandboxID == "" {
+		return "", problem(409, "not_running", "The dev box is not running", "It is "+strings.ReplaceAll(r.State, "_", " ")+" and has no sandbox now. Start it, or Rebuild it when its setup failed.")
+	}
+	return r.SandboxID, nil
 }
 
 // listening marks served ports nothing listens on yet (one call; Get only).
@@ -471,6 +505,8 @@ func (d *Devboxes) listening(ctx context.Context, r *devRecord) {
 			continue
 		}
 		switch loop, ok := on[p.Port]; {
+		case !ok && p.Editor:
+			p.State, p.Message = PortNotListening, "The editor does not answer. It takes up to a minute after a start. If it stays like this, /tmp/kild-editor.log in the dev box says why; Rebuild starts it again."
 		case !ok:
 			p.State, p.Message = PortNotListening, fmt.Sprintf("Nothing in the dev box listens on port %d yet. Start your app on it (on 0.0.0.0), and the URL opens it.", p.Port)
 		case loop:
@@ -504,9 +540,14 @@ func (d *Devboxes) List(ctx context.Context, projectID, owner string) ([]*Devbox
 // live overlays its sandbox's state: a running dev box whose sandbox the
 // idle timer paused shows as stopped; the idle countdown comes from the timer.
 func (d *Devboxes) live(ctx context.Context, r *devRecord, sb *sandbox.Sandbox) {
-	r.IdleAt, r.IdleReason = nil, ""
+	r.IdleAt, r.IdleReason, r.Up = nil, "", false
 	if d.nodeGone(r) {
 		r.lose()
+		return
+	}
+	if r.SandboxID != "" && r.State == DevSetupFailed {
+		sb, err := d.Boxes.Get(ctx, r.SandboxID)
+		r.Up = err == nil && sb.State == sandbox.StateRunning
 		return
 	}
 	if r.SandboxID == "" || r.State != DevRunning {
@@ -516,7 +557,7 @@ func (d *Devboxes) live(ctx context.Context, r *devRecord, sb *sandbox.Sandbox) 
 		var err error
 		if sb, err = d.Boxes.Get(ctx, r.SandboxID); err != nil {
 			if isNotFound(err) { // any other error says nothing about it
-				r.State, r.Message = DevStopped, "Its sandbox is gone; Start sets it up again from its volume."
+				r.State, r.Message = DevStopped, "Its sandbox is gone; Start sets it up again from "+r.source()+"."
 			}
 			return
 		}
@@ -541,7 +582,7 @@ func (d *Devboxes) live(ctx context.Context, r *devRecord, sb *sandbox.Sandbox) 
 			}
 		}
 	case sandbox.StateFailed, sandbox.StateStopped:
-		r.State, r.Message = DevStopped, "Its sandbox "+sb.State+": "+sb.Message+" Start sets it up again from its volume."
+		r.State, r.Message = DevStopped, "Its sandbox "+sb.State+": "+sb.Message+" Start sets it up again from "+r.source()+"."
 	}
 	for i := range r.Ports {
 		for _, p := range sb.Ports {
@@ -616,6 +657,7 @@ func (d *Devboxes) Create(ctx context.Context, env DevEnv, owner string, in Devb
 	r := &devRecord{Devbox: Devbox{ID: id, ProjectID: env.ProjectID, EnvironmentID: env.ID, OwnerID: owner, Name: in.Name, Repository: in.Repository,
 		Source: src, Branch: in.Branch, State: DevCreating, Message: "Starting its sandbox.", Network: sandbox.NetIsolated, Service: in.Service,
 		CPU: in.CPU, MemoryBytes: in.MemoryBytes, DiskBytes: in.DiskBytes, Folder: DevVolumePath + "/" + repoBase(in.Repository), CreatedAt: now}, Vars: in.Service != ""}
+	r.Asked.CPU, r.Asked.Memory, r.Asked.Disk = in.CPU > 0, in.MemoryBytes > 0, in.DiskBytes > 0
 	if r.Name == "" {
 		r.Name = repoBase(in.Repository)
 		if in.Branch != "" {
@@ -654,13 +696,19 @@ func (d *Devboxes) Create(ctx context.Context, env DevEnv, owner string, in Devb
 	if err != nil {
 		return nil, err
 	}
-	if err := d.boot(ctx, env, r, pb, ""); err != nil {
-		if left, derr := d.discard(context.WithoutCancel(ctx), r, true); left != "" || derr != nil {
-			d.Log.Warn("devbox: one that could not start left something behind", "devbox", r.ID, "left", left, "err", derr)
-		}
-		return nil, err
+	save := func() error { return d.save(ctx, r) }
+	if err = d.boot(ctx, env, r, pb, "", save); err == nil {
+		err = save()
 	}
-	if err := d.save(ctx, r); err != nil {
+	if err != nil {
+		bg := context.WithoutCancel(ctx)
+		if left, derr := d.discard(bg, r, true); left != "" || derr != nil {
+			d.Log.Warn("devbox: one that could not start left something behind", "devbox", r.ID, "left", left, "err", derr)
+			if derr != nil { // it is still listed: say what to do with it
+				r.State, r.Message = DevSetupFailed, "It could not start, and could not be deleted either. Delete it again. "+err.Error()
+				_ = d.save(bg, r)
+			}
+		}
 		return nil, err
 	}
 	d.spawn(r, env, func(ctx context.Context, gen int64) { d.setup(ctx, env, r.ID, gen, pb, "") })
@@ -712,10 +760,10 @@ func (d *Devboxes) checkQuota(ctx context.Context, env DevEnv, owner, id string,
 		if r.ID == id {
 			continue
 		}
-		if r.State == DevRunning {
+		if r.State == DevRunning || r.State == DevSetupFailed {
 			d.live(ctx, r, nil) // the idle timer may have paused it: then it does not count as running
 		}
-		run := r.running() && r.State != DevStopping
+		run := r.running() && r.State != DevStopping || r.Up
 		all = append(all, r)
 		if run {
 			allRunning = append(allRunning, r)
@@ -777,43 +825,49 @@ func volID(devID, suffix string) string {
 
 var notVolChar = regexp.MustCompile(`[^a-z0-9-]+`)
 
-// volumes creates (idempotent) the dev box's volumes and leases them to the
-// sandbox about to start; none when the environment has no volume driver.
-func (d *Devboxes) volumes(ctx context.Context, r *devRecord, sbID string, extra []DevMount) ([]sandbox.Mount, error) {
+// extraVolID names the volume of a mounts entry: the dev box's own, whatever the source says.
+func extraVolID(devID, source string) string {
+	s := strings.Trim(notVolChar.ReplaceAllString(strings.ToLower(source), "-"), "-")
+	if len(s) > 28 {
+		s = s[:28]
+	}
+	return volID(devID, firstNonEmpty(s, "data"))
+}
+
+// plan names the dev box's volumes; none when the environment has no volume driver.
+func (d *Devboxes) plan(ctx context.Context, r *devRecord, extra []DevMount) error {
 	if r.VolumeDriver == "" && len(r.Volumes) == 0 {
 		drv, err := d.volumeDriver(ctx, r)
-		if err != nil {
-			return nil, err
-		}
-		if drv == "" {
-			return nil, nil
+		if err != nil || drv == "" {
+			return err
 		}
 		r.VolumeDriver = drv
 		r.Volumes = []devVol{{ID: volID(r.ID, ""), Path: DevVolumePath}}
 	}
 	if r.VolumeDriver == "" {
-		return nil, nil
+		return nil
 	}
 	for _, m := range extra {
-		if slices.ContainsFunc(r.Volumes, func(v devVol) bool { return v.Path == m.Target }) {
-			continue
+		if !slices.ContainsFunc(r.Volumes, func(v devVol) bool { return v.Path == m.Target }) {
+			r.Volumes = append(r.Volumes, devVol{ID: extraVolID(r.ID, m.Source), Path: m.Target})
 		}
-		s := strings.Trim(notVolChar.ReplaceAllString(strings.ToLower(m.Source), "-"), "-")
-		if len(s) > 28 {
-			s = s[:28]
-		}
-		r.Volumes = append(r.Volumes, devVol{ID: volID(r.ID, s), Path: m.Target})
+	}
+	return nil
+}
+
+// volumes creates (idempotent) the volumes plan named and leases them to the
+// sandbox about to start.
+func (d *Devboxes) volumes(ctx context.Context, r *devRecord, sbID string) ([]sandbox.Mount, error) {
+	if len(r.Volumes) == 0 {
+		return nil, nil
 	}
 	v, err := d.Volumes(r.VolumeDriver)
 	if err != nil {
 		return nil, problem(503, "volume_driver", "The volume driver is not running", fmt.Sprintf("%s did not answer (%v). Check it in Settings → Components.", r.VolumeDriver, err))
 	}
 	var out []sandbox.Mount
-	for i, vol := range r.Volumes {
-		size := uint64(0)
-		if i == 0 {
-			size = uint64(max(r.DiskBytes, 0)) //nolint:gosec // positive
-		}
+	size := uint64(max(r.DiskBytes, 0)) //nolint:gosec // positive
+	for _, vol := range r.Volumes {
 		if _, err := v.Create(ctx, connect.NewRequest(&volumev1.CreateRequest{Spec: &volumev1.VolumeSpec{VolumeId: vol.ID, SizeBytes: size,
 			Labels: map[string]string{"kild.project": r.ProjectID, "kild.environment": r.EnvironmentID, "kild.devbox": r.ID}}})); err != nil {
 			return nil, problem(502, "volume", "Its volume could not be made", fmt.Sprintf("%s could not create volume %s: %s", r.VolumeDriver, vol.ID, connectMsg(err)))
@@ -882,7 +936,9 @@ func (d *Devboxes) dropVolumes(ctx context.Context, r *devRecord) error {
 
 // boot starts the dev box's sandbox: from the prebuild's snapshot, else from
 // image (the default image when ""). The old sandbox, if any, is deleted first.
-func (d *Devboxes) boot(ctx context.Context, env DevEnv, r *devRecord, pb *Prebuild, image string) error {
+// save stores r: what is about to be made is in it before it is made, so a
+// restart in between leaves nothing that no record names.
+func (d *Devboxes) boot(ctx context.Context, env DevEnv, r *devRecord, pb *Prebuild, image string, save func() error) (err error) {
 	chain := env.chain()
 	if image == "" {
 		image = SetDevImage.Get(d.Config, chain)
@@ -896,34 +952,53 @@ func (d *Devboxes) boot(ctx context.Context, env DevEnv, r *devRecord, pb *Prebu
 		}
 		r.SandboxID = ""
 	}
-	sbID := domain.NewID("sandbox")
-	var extra []DevMount
-	if r.Config != nil {
-		extra = r.Config.Mounts
-	}
+	cfg := r.Config
 	if pb != nil {
-		extra = nil
-		if pb.Config != nil {
-			extra = pb.Config.Mounts
-		}
+		cfg = pb.Config
 	}
-	if pb != nil && len(r.Volumes) == 0 { // its volume starts as the prebuild's
-		if err := d.cloneVolume(ctx, r, pb); err != nil {
-			d.Log.Info("devbox: prebuild volume not usable; starting without the prebuild", "devbox", r.ID, "prebuild", pb.ID, "err", err)
-			pb = nil
-		}
-	}
-	mounts, err := d.volumes(ctx, r, sbID, extra)
+	envVars, err := d.sandboxEnv(ctx, r, cfg)
 	if err != nil {
 		return err
 	}
-	envVars, err := d.sandboxEnv(ctx, r)
+	sbID := domain.NewID("sandbox")
+	r.SandboxID = sbID
+	defer func() {
+		if err != nil {
+			if _, gerr := d.Boxes.Get(context.WithoutCancel(ctx), sbID); isNotFound(gerr) {
+				r.SandboxID = ""
+			}
+		}
+	}()
+	if pb != nil && len(r.Volumes) == 0 { // its volume starts as the prebuild's
+		r.VolumeDriver, r.Volumes = pb.VolumeDriver, []devVol{{ID: volID(r.ID, ""), Path: DevVolumePath}}
+		if err := save(); err != nil {
+			return err
+		}
+		if err := d.cloneVolume(ctx, r, pb); err != nil {
+			d.Log.Info("devbox: prebuild volume not usable; starting without the prebuild", "devbox", r.ID, "prebuild", pb.ID, "err", err)
+			pb, r.VolumeDriver, r.Volumes = nil, "", nil
+		} else if cfg != nil {
+			r.Folder = firstNonEmpty(cfg.WorkspaceFolder, r.Folder) // where the prebuild put the checkout
+		}
+	}
+	var extra []DevMount
+	if cfg != nil {
+		extra = cfg.Mounts
+		d.fit(chain, r, cfg)
+	}
+	if err := d.plan(ctx, r, extra); err != nil {
+		return err
+	}
+	if err := save(); err != nil {
+		return err
+	}
+	mounts, err := d.volumes(ctx, r, sbID)
 	if err != nil {
 		return err
 	}
 	idle := int(SetDevIdle.Get(d.Config, chain) / time.Second)
 	req := sandbox.SandboxCreate{ID: sbID, Name: "devbox-" + r.ID[len(r.ID)-6:], Image: image, CPU: r.CPU, MemoryBytes: r.MemoryBytes, Network: r.Network,
-		TimeoutSeconds: idle, Env: envVars, Mounts: mounts, PauseOnTimeout: true, Node: r.sandboxNode(),
+		TimeoutSeconds: idle, Env: envVars, Mounts: mounts, PauseOnTimeout: true, OnlyCopy: len(mounts) == 0, Node: r.sandboxNode(),
 		Metadata: map[string]string{MetaDevbox: r.ID, MetaDevboxOwner: r.OwnerID}}
 	if pb != nil {
 		req.Snapshot, req.Image = pb.SnapshotID, ""
@@ -942,9 +1017,8 @@ func (d *Devboxes) boot(ctx context.Context, env DevEnv, r *devRecord, pb *Prebu
 		return err
 	}
 	r.SandboxID, r.Image = sb.ID, sb.Image
-	cfg := r.Config
-	if r.Prebuild != "" && pb != nil {
-		cfg = pb.Config
+	if r.Prebuild == "" {
+		cfg = r.Config
 	}
 	r.BootKey = bootKey(firstNonEmpty(image, sb.Image), cfg, r.CPU, r.MemoryBytes)
 	return nil
@@ -963,10 +1037,10 @@ func isNotFound(err error) bool {
 
 // sandboxEnv is the environment of the dev box's sandbox: containerEnv, and
 // the attached service's variables. Never given to a prebuild.
-func (d *Devboxes) sandboxEnv(ctx context.Context, r *devRecord) (map[string]string, error) {
+func (d *Devboxes) sandboxEnv(ctx context.Context, r *devRecord, cfg *Devcontainer) (map[string]string, error) {
 	out := map[string]string{}
-	if r.Config != nil {
-		for k, v := range r.Config.ContainerEnv {
+	if cfg != nil {
+		for k, v := range cfg.ContainerEnv {
 			out[k] = v
 		}
 	}
@@ -980,6 +1054,27 @@ func (d *Devboxes) sandboxEnv(ctx context.Context, r *devRecord) (map[string]str
 		}
 	}
 	return out, nil
+}
+
+// fit gives the dev box the CPU and memory hostRequirements asks for, unless its
+// owner chose them, and no more than a sandbox may have. notes: what it does not get.
+func (d *Devboxes) fit(chain config.Chain, r *devRecord, dc *Devcontainer) (notes []string) {
+	cpu, mem := sandbox.Largest(d.Config, chain)
+	if dc.CPUs > r.CPU {
+		if r.Asked.CPU {
+			notes = append(notes, fmt.Sprintf("devcontainer.json asks for %g CPUs, and this dev box was created with %g.", dc.CPUs, r.CPU))
+		} else if r.CPU = max(r.CPU, min(dc.CPUs, cpu)); r.CPU < dc.CPUs {
+			notes = append(notes, fmt.Sprintf("devcontainer.json asks for %g CPUs, and it gets %g, the most sandbox.cpu.max allows.", dc.CPUs, r.CPU))
+		}
+	}
+	if dc.MemoryBytes > r.MemoryBytes {
+		if r.Asked.Memory {
+			notes = append(notes, fmt.Sprintf("devcontainer.json asks for %s of memory, and this dev box was created with %s.", gibs(dc.MemoryBytes), gibs(r.MemoryBytes)))
+		} else if r.MemoryBytes = max(r.MemoryBytes, min(dc.MemoryBytes, mem)); r.MemoryBytes < dc.MemoryBytes {
+			notes = append(notes, fmt.Sprintf("devcontainer.json asks for %s of memory, and it gets %s, the most sandbox.memory.max allows.", gibs(dc.MemoryBytes), gibs(r.MemoryBytes)))
+		}
+	}
+	return notes
 }
 
 // waitRunning waits for the sandbox to run, or says why it did not.
@@ -1122,7 +1217,7 @@ func (d *Devboxes) stopNow(ctx context.Context, env DevEnv, r *devRecord, was st
 		now := d.Now().UTC()
 		r.State, r.Step, r.StoppedAt, r.Message = DevStopped, "", &now, stoppedMsg
 		if r.SandboxID == "" {
-			r.Message = "Stopped. Its memory was not kept, so Start sets it up again."
+			r.Message = "Stopped. Its memory was not kept, so Start sets it up again from " + r.source() + "."
 		}
 		if r.RemovedAt != nil {
 			r.Message = fmt.Sprintf("Stopped because its owner no longer has access to the project. It is deleted on %s unless they are added back; a project admin can delete it now.",
@@ -1161,6 +1256,10 @@ func (d *Devboxes) stopSandbox(ctx context.Context, r *devRecord) error {
 		no := errors.As(err, &p) && !sandbox.Unclear(err)
 		cannot := no && !sb.CanCheckpoint && p.Code == "unsupported"
 		must := no && r.RemovedAt != nil && len(r.Volumes) > 0 // its owner may not go on using it, and the volume keeps the files
+		if cannot && len(r.Volumes) == 0 {
+			return problem(409, "only_copy", "Stopping it would delete its files", "This environment has no volume driver, so its files are only in its sandbox, and the sandbox backend cannot save that. "+
+				"Push your work, then delete the dev box. For dev boxes that can stop, add a volume driver (v/dir) in Settings → Components.")
+		}
 		if err == nil || !cannot && !must && !sandbox.Ended(err) {
 			return err
 		}
@@ -1243,16 +1342,16 @@ func (d *Devboxes) Rebuild(ctx context.Context, env DevEnv, id string) (*Devbox,
 	if err := d.takes(ctx, env, r, firstNonEmpty(r.Image, SetDevImage.Get(d.Config, env.chain()))); err != nil {
 		return nil, err
 	}
+	d.quota.Lock() // as in Create: nobody else gets the slot between the count and the save
 	if !r.running() || r.State == DevStopping {
-		d.quota.Lock()
-		err := d.checkQuota(ctx, env, r.OwnerID, r.ID, 0, false)
-		d.quota.Unlock()
-		if err != nil {
-			return nil, err
-		}
+		err = d.checkQuota(ctx, env, r.OwnerID, r.ID, 0, false)
 	}
-	r.State, r.Step, r.Message, r.Notice, r.Log, r.Prebuild = DevCreating, "", "Rebuilding: starting a new sandbox.", "", nil, ""
-	if err := d.save(ctx, r); err != nil {
+	if err == nil {
+		r.State, r.Step, r.Message, r.Notice, r.Log, r.Prebuild = DevCreating, "", "Rebuilding: starting a new sandbox.", "", nil, ""
+		err = d.save(ctx, r)
+	}
+	d.quota.Unlock()
+	if err != nil {
 		return nil, err
 	}
 	d.spawn(r, env, func(ctx context.Context, gen int64) { d.cold(ctx, env, id, gen, "") })

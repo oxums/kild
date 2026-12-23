@@ -25,6 +25,7 @@ import (
 	"io"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -96,6 +97,7 @@ type Feature struct {
 	Dir  string            // a local feature's folder in the checkout
 }
 
+var reFeatureRef = regexp.MustCompile(`^[A-Za-z0-9._/:@+-]+$`)
 var reNonWord = regexp.MustCompile(`[^\w_]`)
 var reLeadDigits = regexp.MustCompile(`^[\d_]+`)
 
@@ -132,8 +134,13 @@ func optionEnv(meta FeatureMeta, given map[string]any) map[string]string {
 
 // allowed reports whether ref matches one of the patterns (a trailing *
 // matches any rest; otherwise the reference without its version must match).
+// A reference that is resolved to something else than it reads as (.. segments,
+// %2e, ?) never matches: it would get around the list.
 func allowed(ref string, patterns []string) bool {
 	id := featureID(ref)
+	if !reFeatureRef.MatchString(ref) || slices.Contains(strings.Split(id, "/"), "..") {
+		return false
+	}
 	for _, p := range patterns {
 		p = strings.ToLower(strings.TrimSpace(p))
 		if strings.HasSuffix(p, "*") && strings.HasPrefix(id, strings.TrimSuffix(p, "*")) || p == id {
@@ -363,7 +370,7 @@ func (x *devRun) resolveFeatures() ([]*Feature, error) {
 	for _, df := range dc.Features {
 		f := &Feature{Ref: df.Ref}
 		if local, ok := strings.CutPrefix(df.Ref, "./"); ok {
-			f.Dir = path.Join(r.Folder, local)
+			f.Dir = path.Join(r.checkout(), local)
 			res, err := x.d.Boxes.Run(x.ctx, r.SandboxID, sandbox.SandboxExec{Args: []string{"cat", "--", f.Dir + "/devcontainer-feature.json"}, TimeoutMs: 30_000})
 			if err == nil && res.ExitCode != 0 {
 				err = errors.New(tail(res.Stderr, 300))

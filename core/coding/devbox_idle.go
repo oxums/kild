@@ -80,17 +80,29 @@ func (d *Devboxes) recover(ctx context.Context) {
 			continue
 		}
 		// Its sandbox and volume hold a half-made setup: nothing of it is used.
-		if p.SandboxID != "" {
-			if err := d.Boxes.Delete(ctx, p.SandboxID); err != nil && !isNotFound(err) {
-				d.Log.Warn("devbox: deleting an interrupted prebuild's sandbox", "prebuild", p.ID, "err", err)
-			}
-		}
-		d.dropVolume(ctx, p)
+		d.clear(ctx, p)
 		now := d.Now().UTC()
-		p.State, p.Step, p.SandboxID, p.VolumeID, p.FinishedAt = PrebuildFailed, "", "", "", &now
-		p.Message = "Kild restarted during this prebuild, so it stopped and its half-made sandbox and volume were deleted. The next push to the branch, or Run now, prebuilds it again."
+		p.State, p.Step, p.FinishedAt = PrebuildFailed, "", &now
+		p.Message = "Kild restarted during this prebuild, so it stopped and its half-made sandbox and volume are deleted. The next push to the branch, or Run now, prebuilds it again."
 		if err := d.savePrebuild(ctx, p); err != nil {
 			d.Log.Warn("devbox: recover prebuilds", "prebuild", p.ID, "err", err)
+		}
+	}
+}
+
+// clearLeft deletes what failed prebuilds still hold because it could not be
+// deleted before (what runs sandboxes was not up yet after a restart).
+func (d *Devboxes) clearLeft(ctx context.Context) {
+	pbs, err := d.listPrebuilds(ctx, nil)
+	if err != nil {
+		d.Log.Warn("devbox: prebuilds", "err", err)
+		return
+	}
+	for _, p := range pbs {
+		if p.State == PrebuildFailed && p.holds() && d.clear(ctx, p) {
+			if err := d.savePrebuild(ctx, p); err != nil {
+				d.Log.Warn("devbox: saving a prebuild", "prebuild", p.ID, "err", err)
+			}
 		}
 	}
 }
@@ -102,6 +114,7 @@ func (d *Devboxes) Probe(ctx context.Context) {
 		d.Log.Warn("devbox: probe", "err", err)
 		return
 	}
+	d.clearLeft(ctx)
 	ws := map[string]string{} // project → workspace, one read per project
 	allowed := map[string]bool{}
 	for _, r := range recs {
@@ -226,7 +239,7 @@ func (d *Devboxes) activity(ctx context.Context, r *devRecord, env DevEnv) {
 		d.syncStopped(ctx, r, "Stopped after it was idle for devbox.idle_timeout. Start picks up where it left off.")
 		return
 	case sandbox.StateFailed, sandbox.StateStopped:
-		d.syncStopped(ctx, r, "Its sandbox "+sb.State+" ("+sb.Message+"). Start sets it up again from its volume.")
+		d.syncStopped(ctx, r, "Its sandbox "+sb.State+" ("+sb.Message+"). Start sets it up again from "+r.source()+".")
 		return
 	case sandbox.StateRunning:
 	default:

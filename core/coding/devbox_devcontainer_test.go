@@ -107,7 +107,7 @@ func TestDevcontainerParse(t *testing.T) {
 		if !reflect.DeepEqual(dc.ForwardPorts, []int{3000, 5432}) || dc.PortLabels[3000] != "App" {
 			t.Fatalf("ports: %v %v", dc.ForwardPorts, dc.PortLabels)
 		}
-		if dc.OnCreate.Shell != "make deps" || !reflect.DeepEqual(dc.UpdateContent.Args, []string{"npm", "ci"}) || dc.PostCreate.Shell != "echo web" || dc.PostStart.Shell != "make dev &" {
+		if dc.OnCreate.Shell != "make deps" || !reflect.DeepEqual(dc.UpdateContent.Args, []string{"npm", "ci"}) || dc.PostCreate.Shell != "echo app" || dc.PostStart.Shell != "make dev &" {
 			t.Fatalf("lifecycle: %+v %+v %+v %+v", dc.OnCreate, dc.UpdateContent, dc.PostCreate, dc.PostStart)
 		}
 		if dc.ContainerEnv["WHERE"] != "/home/me" || dc.ContainerEnv["GOFLAGS"] != "-mod=mod" {

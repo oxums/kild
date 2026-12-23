@@ -173,12 +173,9 @@ func (d *Devboxes) PrebuildSettings(ctx context.Context, projectID string) (*Pre
 func (d *Devboxes) SetPrebuildSettings(ctx context.Context, env DevEnv, c PrebuildConfig) (*PrebuildConfig, error) {
 	seen := map[string]bool{}
 	for i, t := range c.Targets {
-		t.Repository, t.Branch = strings.TrimSpace(t.Repository), strings.TrimSpace(t.Branch)
-		if !repoName.MatchString(t.Repository) {
-			return nil, problem(422, "invalid", "Repository not valid", fmt.Sprintf("targets[%d]: %q: give it as owner/name.", i, t.Repository))
-		}
-		if !reBranch.MatchString(t.Branch) || strings.Contains(t.Branch, "..") {
-			return nil, problem(422, "invalid", "Branch not valid", fmt.Sprintf("targets[%d]: %q is not a branch name.", i, t.Branch))
+		if err := t.check(); err != nil {
+			err.Detail = fmt.Sprintf("targets[%d]: %s", i, err.Detail)
+			return nil, err
 		}
 		k := strings.ToLower(t.Repository) + "@" + t.Branch
 		if seen[k] {
@@ -186,6 +183,10 @@ func (d *Devboxes) SetPrebuildSettings(ctx context.Context, env DevEnv, c Prebui
 		}
 		seen[k] = true
 		c.Targets[i] = t
+	}
+	was, err := d.PrebuildSettings(ctx, env.ProjectID)
+	if err != nil {
+		return nil, err
 	}
 	c.EnvironmentID = env.ID
 	data, err := json.Marshal(c)
@@ -198,7 +199,49 @@ func (d *Devboxes) SetPrebuildSettings(ctx context.Context, env DevEnv, c Prebui
 		}
 		return tx.Emit(store.NewEvent(ctx, domain.TopicProject(env.ProjectID), "devbox.prebuilds.updated", env.ProjectID, c))
 	})
-	return &c, err
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range was.Targets {
+		if !seen[strings.ToLower(t.Repository)+"@"+t.Branch] {
+			d.wg.Go(func() { d.unprebuild(d.base, env.ProjectID, t) })
+		}
+	}
+	return &c, nil
+}
+
+// check trims the target and says what is wrong with it.
+func (t *PrebuildTarget) check() *Problem {
+	t.Repository, t.Branch = strings.TrimSpace(t.Repository), strings.TrimSpace(t.Branch)
+	if !repoName.MatchString(t.Repository) {
+		return problem(422, "invalid", "Repository not valid", fmt.Sprintf("%q: give it as owner/name, e.g. acme/web.", t.Repository))
+	}
+	if !reBranch.MatchString(t.Branch) || strings.Contains(t.Branch, "..") {
+		return problem(422, "invalid", "Branch not valid", fmt.Sprintf("%q is not a branch name.", t.Branch))
+	}
+	return nil
+}
+
+// unprebuild deletes the prebuilds of a branch that is not prebuilt any more:
+// no push would ever replace them.
+func (d *Devboxes) unprebuild(ctx context.Context, projectID string, t PrebuildTarget) {
+	d.mu.Lock()
+	run := d.pb[pbKey(projectID, t.Repository, t.Branch)]
+	d.mu.Unlock()
+	if run != nil {
+		run.cancel()
+		<-run.done
+	}
+	list, err := d.listPrebuilds(ctx, []string{projectID})
+	if err != nil {
+		d.Log.Warn("devbox: prebuilds", "project", projectID, "err", err)
+		return
+	}
+	for _, p := range list {
+		if strings.EqualFold(p.Repository, t.Repository) && p.Branch == t.Branch && p.State != PrebuildBuilding {
+			d.dropPrebuild(ctx, p)
+		}
+	}
 }
 
 // OnPush prebuilds the branches a push names, in every project that lists
@@ -257,7 +300,10 @@ func pbKey(projectID, repo, branch string) string {
 // branch is cancelled and forgotten (the newest push wins).
 func (d *Devboxes) RequestPrebuild(ctx context.Context, env DevEnv, t PrebuildTarget, commit string) (*Prebuild, error) {
 	if !SetDevEnabled.Get(d.Config, env.chain()) {
-		return nil, problem(403, "devboxes_disabled", "Dev boxes are off here", "devbox.enabled is off for this project.")
+		return nil, problem(403, "devboxes_disabled", "Dev boxes are off here", "devbox.enabled is off for this project. Turn it on in Settings → Dev boxes, or on the Flags page.")
+	}
+	if err := t.check(); err != nil {
+		return nil, err
 	}
 	src, err := d.cloneSource(ctx, t.Source)
 	if err != nil {
@@ -314,7 +360,7 @@ func (d *Devboxes) buildPrebuild(ctx context.Context, env DevEnv, id string) {
 	x.persist = func(cp *devRecord) error {
 		p.Step, p.Message, p.Log, p.SandboxID, p.VolumeDriver = cp.Step, cp.Message, cp.Log, cp.SandboxID, cp.VolumeDriver
 		if len(cp.Volumes) > 0 {
-			p.VolumeID = cp.Volumes[0].ID
+			p.VolumeID, p.Config = cp.Volumes[0].ID, cp.Config
 		}
 		return d.savePrebuild(bg, p)
 	}
@@ -328,28 +374,26 @@ func (d *Devboxes) buildPrebuild(ctx context.Context, env DevEnv, id string) {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		err = errors.New("it took longer than devbox.create.timeout. Make the create commands faster, or raise the setting")
 	}
-	if r.SandboxID != "" { // the snapshot is taken: the sandbox is not needed (nor kept on failure)
-		if derr := d.Boxes.Delete(bg, r.SandboxID); derr != nil && !isNotFound(derr) {
-			d.Log.Warn("devbox: deleting a prebuild's sandbox", "prebuild", p.ID, "err", derr)
-		}
-		p.SandboxID = ""
-	}
 	now := d.Now().UTC()
 	p.FinishedAt, p.Step = &now, ""
 	if err != nil {
 		p.State, p.Message = PrebuildFailed, err.Error()
 		p.Log = append(p.Log, "✗ "+err.Error())
-		d.dropVolume(bg, p)
+		d.clear(bg, p)
 	} else {
+		// The snapshot is taken: the sandbox is not needed.
+		if derr := d.Boxes.Delete(bg, p.SandboxID); derr != nil && !isNotFound(derr) {
+			d.Log.Warn("devbox: deleting a prebuild's sandbox", "prebuild", p.ID, "err", derr)
+		} else {
+			p.SandboxID = ""
+		}
 		p.State, p.Message = PrebuildReady, ""
 		p.Log = append(p.Log, "✓ Ready.")
 	}
 	if serr := d.savePrebuild(bg, p); serr != nil {
 		d.Log.Warn("devbox: saving a prebuild", "prebuild", p.ID, "err", serr)
 	}
-	if err == nil {
-		d.prune(bg, p)
-	}
+	d.prune(bg, p)
 }
 
 func (d *Devboxes) prebuildSteps(x *devRun, p *Prebuild) error {
@@ -375,7 +419,7 @@ func (d *Devboxes) prebuildSteps(x *devRun, p *Prebuild) error {
 	if err := x.step(PrebuildBuilding, "boot", "Starting a sandbox."); err != nil {
 		return err
 	}
-	if err := d.boot(x.ctx, x.env, r, nil, ""); err != nil {
+	if err := d.boot(x.ctx, x.env, r, nil, "", x.save); err != nil {
 		return err
 	}
 	if err := x.save(); err != nil {
@@ -424,7 +468,7 @@ const keyScript = `for f in "$@"; do [ -f "$f" ] && printf '%s %s\n' "$f" "$(sha
 // key hashes the dev container files and lockfiles of the checkout.
 func (x *devRun) key() (key, commit string, err error) {
 	files := keyFiles(x.r.Config, SetDevHashFiles.Get(x.d.Config, x.env.chain()))
-	out, err := x.exec("", inner+keyScript, files, nil)
+	out, err := x.exec("", inner+keyScript, files, x.atRoot())
 	if err != nil {
 		return "", "", fmt.Errorf("could not hash the dev container files: %w", err)
 	}
@@ -485,13 +529,15 @@ func (d *Devboxes) prune(ctx context.Context, p *Prebuild) {
 	if env, err := d.envOf(ctx, p.ProjectID, p.EnvironmentID); err == nil {
 		keep = SetDevPrebuildKeep.Get(d.Config, env.chain())
 	}
-	n := 0
+	n, failed := 0, 0
 	for _, o := range list { // newest first
 		if !strings.EqualFold(o.Repository, p.Repository) || o.Branch != p.Branch {
 			continue
 		}
-		if o.State == PrebuildFailed && o.ID != p.ID && n >= 1 { // a failure older than a ready one tells nothing more
-			d.dropPrebuild(ctx, o)
+		if o.State == PrebuildFailed { // one older than a ready one, or than another failure, tells nothing more
+			if failed++; failed > 1 || n >= 1 {
+				d.dropPrebuild(ctx, o)
+			}
 			continue
 		}
 		if o.State != PrebuildReady {
@@ -503,17 +549,16 @@ func (d *Devboxes) prune(ctx context.Context, p *Prebuild) {
 	}
 }
 
-// dropPrebuild deletes a prebuild, its snapshots and its volume.
+// dropPrebuild deletes a prebuild with all it holds. While some of it cannot be
+// deleted the prebuild stays, as failed, and Probe tries again.
 func (d *Devboxes) dropPrebuild(ctx context.Context, p *Prebuild) {
-	if p.SandboxID != "" {
-		_ = d.Boxes.Delete(ctx, p.SandboxID)
-	}
-	if p.SnapshotID != "" {
-		if err := d.Boxes.DeleteSnapshot(ctx, p.SnapshotID); err != nil && !isNotFound(err) {
-			d.Log.Warn("devbox: deleting a prebuild's snapshot", "prebuild", p.ID, "err", err)
+	if !d.clear(ctx, p) {
+		p.State, p.Message = PrebuildFailed, "It is not used any more, but its files could not be deleted yet. Kild tries again every devbox.idle.probe_interval; the server log says why."
+		if err := d.savePrebuild(ctx, p); err != nil {
+			d.Log.Warn("devbox: saving a prebuild", "prebuild", p.ID, "err", err)
 		}
+		return
 	}
-	d.dropVolume(ctx, p)
 	err := d.Store.Tx(ctx, func(tx store.Tx) error {
 		if err := tx.DeleteRecord(ctx, KindPrebuild, p.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
@@ -525,20 +570,50 @@ func (d *Devboxes) dropPrebuild(ctx context.Context, p *Prebuild) {
 	}
 }
 
-func (d *Devboxes) dropVolume(ctx context.Context, p *Prebuild) {
-	if p.VolumeDriver == "" || p.VolumeID == "" {
-		return
+// holds reports whether a prebuild has a sandbox, a volume or a snapshot of one.
+func (p *Prebuild) holds() bool { return p.SandboxID != "" || p.SnapshotID != "" || p.VolumeID != "" }
+
+// clear deletes what a prebuild holds and forgets what is gone. false: some of it stays.
+func (d *Devboxes) clear(ctx context.Context, p *Prebuild) bool {
+	gone := func(what, id string, err error) bool {
+		if err == nil || isNotFound(err) || connect.CodeOf(err) == connect.CodeNotFound {
+			return true
+		}
+		d.Log.Warn("devbox: deleting a prebuild's "+what, "prebuild", p.ID, "id", id, "err", err)
+		return false
+	}
+	if p.SandboxID != "" && gone("sandbox", p.SandboxID, d.Boxes.Delete(ctx, p.SandboxID)) {
+		p.SandboxID = ""
+	}
+	if p.SnapshotID != "" && gone("snapshot", p.SnapshotID, d.Boxes.DeleteSnapshot(ctx, p.SnapshotID)) {
+		p.SnapshotID = ""
+	}
+	if p.VolumeID == "" || p.VolumeDriver == "" || p.SandboxID != "" { // a volume goes after the sandbox that has it
+		return !p.holds()
 	}
 	v, err := d.Volumes(p.VolumeDriver)
 	if err != nil {
-		return
+		return gone("volume", p.VolumeID, err)
 	}
 	if p.VolumeSnapshot != "" {
-		_, _ = v.DeleteSnapshot(ctx, connect.NewRequest(&volumev1.DeleteSnapshotRequest{SnapshotId: p.VolumeSnapshot}))
+		_, err := v.DeleteSnapshot(ctx, connect.NewRequest(&volumev1.DeleteSnapshotRequest{SnapshotId: p.VolumeSnapshot}))
+		if !gone("volume snapshot", p.VolumeSnapshot, err) {
+			return false
+		}
+		p.VolumeSnapshot = ""
 	}
-	if err := deleteVolume(ctx, v, p.VolumeID); err != nil {
-		d.Log.Warn("devbox: deleting a prebuild's volume", "prebuild", p.ID, "volume", p.VolumeID, "err", err)
+	if p.Config != nil {
+		for _, m := range p.Config.Mounts {
+			id := extraVolID(p.ID, m.Source)
+			if !gone("volume", id, deleteVolume(ctx, v, id)) {
+				return false
+			}
+		}
 	}
+	if gone("volume", p.VolumeID, deleteVolume(ctx, v, p.VolumeID)) {
+		p.VolumeID = ""
+	}
+	return !p.holds()
 }
 
 // newestPrebuild is the newest ready prebuild a new dev box can start from:
@@ -559,7 +634,7 @@ func (d *Devboxes) newestPrebuild(ctx context.Context, env DevEnv, r *devRecord)
 	return nil
 }
 
-// cloneVolume gives a new dev box a copy of the prebuild's volume.
+// cloneVolume gives a new dev box, whose volume is named, a copy of the prebuild's.
 func (d *Devboxes) cloneVolume(ctx context.Context, r *devRecord, pb *Prebuild) error {
 	if pb.VolumeDriver == "" || pb.VolumeSnapshot == "" {
 		return errors.New("the prebuild has no volume snapshot")
@@ -573,7 +648,6 @@ func (d *Devboxes) cloneVolume(ctx context.Context, r *devRecord, pb *Prebuild) 
 		SizeBytes: uint64(max(r.DiskBytes, 0)), Labels: map[string]string{"kild.project": r.ProjectID, "kild.environment": r.EnvironmentID, "kild.devbox": r.ID}}})); err != nil { //nolint:gosec // positive
 		return errors.New(connectMsg(err))
 	}
-	r.VolumeDriver, r.Volumes = pb.VolumeDriver, []devVol{{ID: id, Path: DevVolumePath}}
 	return nil
 }
 
@@ -586,6 +660,7 @@ func (x *devRun) fromPrebuild(pb *Prebuild) (bool, error) {
 	}
 	cfg := *pb.Config
 	r.Config = &cfg
+	x.sizes()
 	cred, err := x.d.credential(x.ctx, r.Source, r.Repository)
 	if err != nil {
 		return false, err

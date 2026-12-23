@@ -252,6 +252,12 @@ func ParseDevcontainer(p string, raw []byte, vars DevVars) (*Devcontainer, error
 	}
 	dc := &Devcontainer{Path: p}
 	var bad []string
+	if raw := top["workspaceFolder"]; raw != nil { // first: the other properties may name it
+		var f string
+		if json.Unmarshal(vars.expand(raw), &f) == nil && path.IsAbs(f) {
+			vars.ContainerFolder = path.Clean(f)
+		}
+	}
 	field := func(k string, v any) error {
 		if err := json.Unmarshal(vars.expand(top[k]), v); err != nil {
 			return &ConfigError{Path: p, Msg: fmt.Sprintf("%s: %v", k, err)}
@@ -331,6 +337,7 @@ func ParseDevcontainer(p string, raw []byte, vars DevVars) (*Devcontainer, error
 			if err == nil && !path.IsAbs(dc.WorkspaceFolder) {
 				bad = append(bad, "workspaceFolder "+strconv.Quote(dc.WorkspaceFolder)+": give an absolute path inside the dev box, e.g. /workspaces/app")
 			}
+			dc.WorkspaceFolder = path.Clean(dc.WorkspaceFolder)
 		case "mounts":
 			bad = append(bad, dc.mounts(top[k], vars)...)
 		case "hostRequirements":
@@ -373,6 +380,11 @@ func ParseDevcontainer(p string, raw []byte, vars DevVars) (*Devcontainer, error
 			if !reEnvName.MatchString(n) {
 				return nil, &ConfigError{Path: p, Msg: fmt.Sprintf("environment variable name %q: use letters, digits and _, not starting with a digit", n)}
 			}
+		}
+	}
+	for _, f := range []string{dc.Dockerfile, dc.Context} {
+		if f == ".." || strings.HasPrefix(f, "../") {
+			return nil, &ConfigError{Path: p, Msg: "build.dockerfile and build.context must stay inside the repository"}
 		}
 	}
 	if dc.Image != "" && dc.Dockerfile != "" {
@@ -438,9 +450,6 @@ func (dc *Devcontainer) build(p, k string, raw json.RawMessage, vars DevVars) er
 	dc.Context = path.Clean(dir)
 	if b.Context != nil {
 		dc.Context = rel(*b.Context)
-	}
-	if strings.HasPrefix(dc.Dockerfile, "../") || strings.HasPrefix(dc.Context, "../") {
-		return &ConfigError{Path: p, Msg: "build.dockerfile and build.context must stay inside the repository"}
 	}
 	return nil
 }
@@ -586,7 +595,8 @@ func (dc *Devcontainer) host(raw json.RawMessage) (bad []string) {
 
 // DevVars are the values of the spec's variables in a dev box.
 type DevVars struct {
-	WorkspaceFolder string // the container workspace folder, e.g. /workspaces/app
+	WorkspaceFolder string // where the repository is checked out, e.g. /workspaces/app
+	ContainerFolder string // the container workspace folder, when workspaceFolder names another
 	DevcontainerID  string
 }
 
@@ -607,10 +617,14 @@ func (v DevVars) expand(raw json.RawMessage) json.RawMessage {
 			s = string(g[3])
 		case "containerEnv":
 			return m
-		case "localWorkspaceFolder", "containerWorkspaceFolder":
+		case "localWorkspaceFolder":
 			s = v.WorkspaceFolder
-		case "localWorkspaceFolderBasename", "containerWorkspaceFolderBasename":
+		case "localWorkspaceFolderBasename":
 			s = path.Base(v.WorkspaceFolder)
+		case "containerWorkspaceFolder":
+			s = firstNonEmpty(v.ContainerFolder, v.WorkspaceFolder)
+		case "containerWorkspaceFolderBasename":
+			s = path.Base(firstNonEmpty(v.ContainerFolder, v.WorkspaceFolder))
 		case "devcontainerId":
 			s = v.DevcontainerID
 		}

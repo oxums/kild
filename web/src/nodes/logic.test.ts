@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { JoinToken, Node, NodeOption, NodesCheck, NodesStep, Work } from "./api";
-import { byKind, cannotRemove, cannotUpdate, checklist, dataStays, describe as describeNode, dims, dimText, drainPlan, expired, nameProblem, pickerItems, pickNode, progressText, regionProblem, regionsOf, removePlan, serverOnly, type Plan } from "./logic";
+import { byKind, cannotRemove, cannotUpdate, checklist, dataStays, describe as describeNode, dims, dimText, drainPlan, expired, isPrivate, nameProblem, pickerItems, pickNode, progressText, regionProblem, regionsOf, removePlan, serverOnly, type Plan } from "./logic";
 import { nodeMenu } from "./menus";
 
 vi.mock("@/app/router", () => ({ router: { navigate: vi.fn() } }));
@@ -34,8 +34,8 @@ describe("what a state is called", () => {
     expect(word({ updating: true }).word).toBe("Updating");
     expect(describeNode(server, NOW)).toMatchObject({ word: "Ready", detail: "Services, databases and crons run here." });
   });
-  it("says since when a node is silent, and what keeps running", () => {
-    expect(word({ state: "unreachable", stale: true, work: [w("a")] })).toMatchObject({ word: "Unreachable since 14:02", detail: "What runs there keeps running." });
+  it("says since when a node is silent, and that nobody knows what runs there", () => {
+    expect(word({ state: "unreachable", stale: true, work: [w("a")] })).toMatchObject({ word: "Unreachable since 14:02", detail: "What runs there may still run. Kild cannot see it until it answers." });
     expect(word({ state: "unreachable", stale: true, work: [w("a", { running: false })] }).detail).toBe("Nothing was running there.");
     expect(word({ state: "unreachable", lastSeen: new Date(2026, 11, 3, 9, 5).toISOString() }).word).toBe("Unreachable since 3 Dec 09:05");
     expect(word({ stale: true }).word).toBe("Reconnecting");
@@ -240,4 +240,9 @@ describe("the node picker", () => {
     expect(pickerItems(nodes, true, value).at(-1)).toMatchObject({ value, disabled: true, description: expect.stringContaining("sandbox.node") });
     expect(pickerItems(nodes, true, "node_arm")).toHaveLength(4);
   });
+});
+
+it("knows the addresses that only the own network reaches", () => {
+  for (const a of ["10.1.2.3", "192.168.178.20", "172.16.0.9", "172.31.9.9", "100.101.102.103", "127.0.0.1", "::1", "fe80::1", "fd12::7"]) expect(isPrivate(a), a).toBe(true);
+  for (const a of ["203.0.113.7", "172.32.0.1", "100.128.0.1", "2001:db8::7", "11.0.0.1"]) expect(isPrivate(a), a).toBe(false);
 });

@@ -15,6 +15,7 @@ import { useState, type ReactNode } from "react";
 import { useNow } from "@/backups/parts";
 import { Problem } from "@/data/parts";
 import { Checkbox } from "@/envs/parts";
+import { DocsLink } from "@/forms/widgets/common";
 import { cn } from "@/lib/cn";
 import { ago, bytes } from "@/lib/format";
 import { useReduce, useSpring } from "@/lib/motion";
@@ -102,8 +103,8 @@ function Loading() {
 }
 
 const heading = "text-xs font-medium text-fg-muted";
-/** The buttons stay in sight at the bottom, as a sheet's footer does. */
-const Actions = ({ children }: { children: ReactNode }) => <div className="sticky bottom-0 z-10 -mx-5 mt-auto -mb-4 flex items-center justify-end gap-2 border-t border-line bg-surface px-5 py-3">{children}</div>;
+/** The buttons stay in sight at the bottom, as a sheet's footer does. -bottom-4: over the sheet's own padding, or what scrolls shows below them. */
+const Actions = ({ children }: { children: ReactNode }) => <div className="sticky -bottom-4 z-10 -mx-5 mt-auto -mb-4 flex items-center justify-end gap-2 border-t border-line bg-surface px-5 py-3">{children}</div>;
 
 const Note = ({ children }: { children: ReactNode }) => (
   <p className="flex gap-2 text-xs text-pretty text-fg-muted">
@@ -128,7 +129,7 @@ function Targets({ rows, value, onChange }: { rows: TargetRow[]; value: string |
   const free = useFree();
   const now = useNow();
   return (
-    <fieldset className="flex flex-col gap-1">
+    <fieldset className="flex min-w-0 flex-col gap-1">
       <legend className={cn(heading, "mb-1.5")}>To</legend>
       {rows.map((r) => {
         const on = value === r.node;
@@ -149,7 +150,7 @@ function Targets({ rows, value, onChange }: { rows: TargetRow[]; value: string |
               <motion.span initial={false} animate={{ scale: on ? 1 : 0, opacity: on ? 1 : 0 }} transition={spring} className="size-2 rounded-full bg-fg" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className={cn("block truncate text-[13px] leading-[18px]", r.why ? "text-fg-muted" : "text-fg")}>{r.name}</span>
+              <span title={r.name} className={cn("block truncate text-[13px] leading-[18px]", r.why ? "text-fg-muted" : "text-fg")}>{r.name}</span>
               <span className="block text-2xs leading-4 text-pretty text-fg-subtle">{r.why ? sentence(r.why) : [r.detail, r.keptAt && `has its copy from ${clock(r.keptAt, now)}`].filter(Boolean).join(" · ")}</span>
             </span>
             <span className="tabular shrink-0 font-mono text-2xs text-fg-subtle">{free(r.node)}</span>
@@ -169,6 +170,9 @@ function useTarget(p: MovePlan, asked: string | undefined) {
   return { target: rows.find((r) => r.node === node), list: <Targets rows={rows} value={node} onChange={setPicked} /> };
 }
 
+/** Every message of a move, with its fix. */
+const MOVE_HELP = "../site/src/content/docs/guides/nodes.mdx#moving-a-volume";
+
 /** Starts a move; what the server says against it is shown above the buttons. */
 function useStart(envId: string, p: MovePlan) {
   const [error, setError] = useState<unknown>();
@@ -185,7 +189,18 @@ function useStart(envId: string, p: MovePlan) {
       const { move } = await placementApi.move(envId, p.volumeId, body, confirmed);
       if (move) applyMove(move);
     });
-  return { run, start, problem: error !== undefined && <Problem error={error} /> };
+  return {
+    run,
+    start,
+    problem: error !== undefined && (
+      <div className="flex flex-col gap-1.5">
+        <Problem error={error} />
+        <DocsLink href={MOVE_HELP} className="self-start text-xs">
+          What it means and how to fix it
+        </DocsLink>
+      </div>
+    ),
+  };
 }
 
 /** The copy an earlier move left on the target may be older than the data now, or newer (its node was lost meanwhile): which one counts is a person's choice. */
@@ -237,17 +252,20 @@ function Pick({ envId, p, asked, cannot }: { envId: string; p: MovePlan; asked?:
       <AnimatePresence initial={false}>
         {!cannot && target?.keptAt && (
           <motion.section key="with" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="-mx-1 overflow-hidden px-1">
-            <h3 className={cn(heading, "pb-1.5")}>{target.name} still has a copy from before</h3>
+            <h3 className={cn(heading, "pb-1.5")}>Which data? {target.name} still has a copy from before</h3>
+            {/* pb: its outline is drawn outside of it. */}
+            <div className="pb-0.5">
             <Segmented<"now" | "old">
               size="sm"
               aria-label="What it starts with there"
               value={there ? "old" : "now"}
               onChange={(v) => setOld(v === "old")}
               items={[
-                { value: "now", label: "Bring the data as it is now", title: target.keptForGood ? "Once the copy there is deleted" : "The old copy there is written over" },
-                { value: "old", label: `Use the copy from ${clock(target.keptAt, now)}`, title: `What was written since then stays on ${p.fromName}` },
+                { value: "now", label: "The data as it is now", title: target.keptForGood ? "Once the copy there is deleted" : "The old copy there is written over" },
+                { value: "old", label: `From ${clock(target.keptAt, now)}`, title: `Uses the copy that is there. What was written since then stays on ${p.fromName}` },
               ]}
             />
+            </div>
           </motion.section>
         )}
       </AnimatePresence>
@@ -261,7 +279,8 @@ function Pick({ envId, p, asked, cannot }: { envId: string; p: MovePlan; asked?:
                 : moveTime(p)}
           </Note>
           <Note>
-            If anything goes wrong it stays on {p.fromName} with its data.{!p.shared && p.keepSeconds > 0 && ` The old copy there is kept for ${days(p.keepSeconds)}, so you can move back.`}
+            If anything goes wrong it stays on {p.fromName} with its data.
+            {there ? ` What is there now is kept until you delete it, so you can move back.` : !p.shared && p.keepSeconds > 0 && ` The old copy there is kept for ${days(p.keepSeconds)}, so you can move back.`}
           </Note>
         </div>
       )}
@@ -478,7 +497,14 @@ function Ended({ envId, volumeId, m }: { envId: string; volumeId: string; m: Mov
         <motion.span initial={{ scale: reduce ? 1 : 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={spring} className={cn("grid size-9 shrink-0 place-items-center rounded-full", end.ok ? "bg-live/12 text-live" : m.cancelled ? "bg-tint/[0.06] text-fg-muted" : "bg-warning/12 text-warning")}>
           <Icon size={18} strokeWidth={2} aria-hidden />
         </motion.span>
-        <output className="min-w-0 self-center text-pretty text-fg-muted select-text">{end.text || end.title}</output>
+        <div className="flex min-w-0 flex-col gap-1 self-center">
+          <output className="text-pretty text-fg-muted select-text">{end.text || end.title}</output>
+          {!end.ok && !m.cancelled && (
+            <DocsLink href={MOVE_HELP} className="self-start text-xs">
+              What it means and how to fix it
+            </DocsLink>
+          )}
+        </div>
       </div>
       {kept && (
         <div className="flex items-center gap-3 rounded-md bg-surface-2/60 px-3 py-2 text-xs shadow-[inset_0_0_0_1px_var(--color-line)]">

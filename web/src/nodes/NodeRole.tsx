@@ -11,7 +11,7 @@ import { Button } from "@/ui/button";
 import { Field, Input } from "@/ui/input";
 import { Switch } from "@/ui/switch";
 import type { Node } from "./api";
-import { regionProblem, regionsOf } from "./logic";
+import { isPrivate, regionProblem, regionsOf } from "./logic";
 import * as ops from "./ops";
 
 export function NodeRole({ n, all }: { n: Node; all: readonly Node[] }) {
@@ -48,7 +48,11 @@ export function NodeRole({ n, all }: { n: Node; all: readonly Node[] }) {
                     id="k-node-public"
                     label="Public addresses"
                     was={(n.publicAddresses ?? []).join(", ")}
-                    hint={`Where visitors reach it, for the DNS records. Empty: ${n.address || "the address its connection comes from"}.`}
+                    hint={
+                      n.address && isPrivate(n.address)
+                        ? `Where visitors reach it, for the DNS records. Needed here: it connects from ${n.address}, which only your own network reaches.`
+                        : `Where visitors reach it, for the DNS records. Empty: ${n.address || "the address its connection comes from"}.`
+                    }
                     save={(v) => ops.setAddresses(n, v.split(/[\s,]+/).filter(Boolean))}
                   >
                     {({ onChange, ...p }) => <Input {...p} mono spellCheck={false} autoComplete="off" placeholder="203.0.113.7, 2001:db8::7" onChange={(e) => onChange(e.target.value)} />}

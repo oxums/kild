@@ -76,7 +76,7 @@ export function NodeSheet({ id, list, now, page, onClose }: { id: string | undef
               </Section>
             )}
             <p className="text-xs text-pretty text-fg-muted">
-              Kild itself runs here, with every service, database, cron and sandbox that is on no node. They are listed in their projects. To keep new sandboxes off it, name another machine in <SettingLink k="sandbox.node" />.
+              Kild itself runs here, with every service, database, cron and sandbox that is not on a node. They are listed in their projects. To keep new sandboxes off it, name another machine in <SettingLink k="sandbox.node" />.
             </p>
           </>
         ) : (

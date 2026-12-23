@@ -45,7 +45,7 @@ export function describe(n: Node, now: number): { word: string; tone: StateTone;
   const word = WORD[n.state];
   switch (n.state) {
     case "unreachable":
-      return { word: `Unreachable since ${clock(n.lastSeen, now)}`, tone, detail: running(n).length ? "What runs there keeps running." : "Nothing was running there." };
+      return { word: `Unreachable since ${clock(n.lastSeen, now)}`, tone, detail: running(n).length ? "What runs there may still run. Kild cannot see it until it answers." : "Nothing was running there." };
     case "draining": {
       const left = running(n).length;
       const detail = n.drain?.asks ? "Still in use. Pause the rest now, or cancel the drain." : `Waits for what is in use, until ${clock(n.drain?.asksAt, now)}.`;
@@ -342,3 +342,6 @@ export function pickNode(nodes: readonly NodeOption[] | undefined, setting: stri
   if (!named || named === "auto") return { value: base };
   return { value: nodes.find((n) => n.id === named || n.name === named)?.id ?? named };
 }
+
+/** An address visitors from the internet cannot reach: the server never puts it in DNS records by itself. */
+export const isPrivate = (address: string) => /^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1$|fe[89ab]|f[cd])/i.test(address);

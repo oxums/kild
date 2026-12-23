@@ -112,7 +112,7 @@ describe("the Nodes page", () => {
   it("is calm with only the server: its card, one button, what a node can run", async () => {
     await draw();
     expect(document.querySelectorAll('[aria-label="Nodes"] > li')).toHaveLength(1);
-    expect(text()).toContain("A node is another machine that runs sandboxes, coding tasks and dev boxes");
+    expect(text()).toContain("A node is another machine that runs work for this Kild");
     expect(text()).toContain("Services, databases and crons run here.");
     expect(button("Add a node")!.disabled).toBe(false);
     expect(document.querySelector('[role="alert"]')).toBeNull();

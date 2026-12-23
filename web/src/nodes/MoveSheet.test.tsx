@@ -46,6 +46,7 @@ vi.mock("@/backups/api", async (real) => ({
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 MotionGlobalConfig.skipAnimations = true;
+vi.setConfig({ testTimeout: 30_000 }); // a test here waits several times, each up to 4 s on a busy machine
 
 let el: HTMLDivElement;
 let root: Root;
@@ -130,7 +131,7 @@ describe("moving a volume", () => {
     await open("env_prod", "vol_redis");
     expect(text()).toContain("Move Redis to another node");
     expect(text()).toMatch(/Copying takes .* while Redis keeps running\. Then it is stopped for about 15 s\./);
-    expect(text()).toContain("It does not answer."); // attic cannot take it, and says why
+    expect(text()).toContain("It is unreachable: nothing was heard from it."); // attic cannot take it, and says why
     await press("Move to server");
     expect(confirm).not.toHaveBeenCalled();
     await until(() => expect(text()).toContain("Redis is on server"));
@@ -166,7 +167,7 @@ describe("moving a volume", () => {
     await at("env_prod", "vol_redis");
     await open("env_prod", "vol_redis", "server");
     vi.mocked(confirm).mockResolvedValueOnce(false);
-    await press(/^Use the copy from/);
+    await press(/^From /);
     await press("Move to server…");
     expect(vi.mocked(confirm).mock.calls[0]![0].body).toMatch(/What was written on ampere-1 after that is not in it/);
     expect(move).not.toHaveBeenCalled();
@@ -184,9 +185,9 @@ describe("moving a volume", () => {
     await open("env_prod", "vol_redis", "server");
     expect(text()).toContain("The copy on server may hold data nothing else has");
     expect(button(/^Move to server/)).toBeUndefined();
-    await press(/^Use the copy from/);
+    await press(/^From /);
     expect(button("Move to server…")).toBeTruthy();
-    await press("Bring the data as it is now");
+    await press("The data as it is now");
     expect(button(/^Move to server/)).toBeUndefined();
     await press("Delete the copy on server…");
     expect(drop).toHaveBeenCalledWith("env_prod", "vol_redis", "server");

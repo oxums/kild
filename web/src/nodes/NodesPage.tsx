@@ -73,7 +73,7 @@ export function NodesPage() {
         )}
       </div>
       <p className="mb-4 max-w-2xl text-xs text-pretty text-fg-subtle">
-        A node is another machine that runs sandboxes, coding tasks and dev boxes for this Kild, and its services, databases and crons too.
+        A node is another machine that runs work for this Kild: services, databases, crons, sandboxes, coding tasks and dev boxes.
         {off && (
           <>
             {" "}
@@ -196,7 +196,7 @@ function Card({ n, list, now, page, ref }: { n: Node; list: NodeList; now: numbe
       <div className="mt-auto flex h-6 items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1 overflow-hidden">
           {n.server ? (
-            <span className="truncate text-2xs text-fg-subtle">Everything that is on no node</span>
+            <span className="truncate text-2xs text-fg-subtle">Everything that is not on a node</span>
           ) : n.work.length ? (
             byKind(n.work).map((g) => <WorkChip key={g.kind} kind={g.kind} items={g.items} onAll={() => page.open(n)} />)
           ) : (

@@ -7,6 +7,7 @@ import { ArchiveRestore, LifeBuoy, Unplug } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { useNow } from "@/backups/parts";
+import { DocsLink } from "@/forms/widgets/common";
 import { useSpring } from "@/lib/motion";
 import { CommandLine } from "@/screens/doctor-parts";
 import { Button } from "@/ui/button";
@@ -109,7 +110,7 @@ export function BringBack({ node, data }: { node: string; data: boolean }) {
         </span>
         <CommandLine command={AGENT_LOG} />
       </li>
-      <li className="text-xs text-pretty text-fg-subtle">As soon as it answers, everything here goes on by itself{data ? ", with its data as it was" : ""}.</li>
+      <li className="text-xs text-pretty text-fg-subtle">As soon as it answers, everything here goes on by itself{data ? ", with its data as it was" : ""}. <DocsLink href="../site/src/content/docs/guides/nodes.mdx#a-lost-node">More about lost nodes</DocsLink></li>
     </ol>
   );
 }

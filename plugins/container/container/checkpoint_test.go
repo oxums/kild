@@ -10,29 +10,75 @@ import (
 	"connectrpc.com/connect"
 
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
 // One save or restore of a workload at a time. The second is told to ask again,
 // which core/sandbox does not take for a no.
 func TestOneSaveAtATime(t *testing.T) {
 	b := &backend{}
-	end, err := b.begin("k-a")
+	end, err := b.begin("k-a", "one")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.begin("k-a"); connect.CodeOf(err) != connect.CodeAborted {
+	if _, err := b.begin("k-a", "two"); connect.CodeOf(err) != connect.CodeAborted {
 		t.Fatalf("a second save beside the first: %v", err)
 	}
-	other, err := b.begin("k-b")
+	other, err := b.begin("k-b", "three")
 	if err != nil {
 		t.Fatal(err)
 	}
 	other()
 	end()
-	if end, err = b.begin("k-a"); err != nil {
+	if end, err = b.begin("k-a", "two"); err != nil {
 		t.Fatal(err)
 	}
 	end()
+}
+
+type tendedVM struct {
+	VM
+	rest *[]string
+}
+
+func (v tendedVM) Tend(_ []VMTemplate, rest []string) ([]*containerv1.TemplateState, error) {
+	*v.rest = rest
+	return nil, nil
+}
+
+// A checkpoint is not deleted while it is being written: the end of a save that
+// nobody waits for any more would make it again, and no record would name it.
+func TestDeleteWhileSaving(t *testing.T) {
+	var rest []string
+	b := &backend{env: &sdk.Env{StateDir: t.TempDir()}, fl: Flavor{Checkpoints: true, VM: tendedVM{rest: &rest}}}
+	dir := b.checkpointDir("half")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, checkpointTpl), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	try := func() (int, error) {
+		if _, err := b.TendTemplates(t.Context(), connect.NewRequest(&containerv1.TendTemplatesRequest{})); err != nil {
+			t.Fatal(err)
+		}
+		_, err := b.DeleteCheckpoint(t.Context(), connect.NewRequest(&containerv1.DeleteCheckpointRequest{CheckpointId: "half"}))
+		return len(rest), err
+	}
+	end, err := b.begin("k-a", "half")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := try(); n != 0 || connect.CodeOf(err) != connect.CodeAborted {
+		t.Fatalf("while it is written: %d to delete, %v", n, err)
+	}
+	end()
+	if n, err := try(); n != 1 || err != nil {
+		t.Fatalf("afterwards: %d to delete, %v", n, err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("it is still there: %v", err)
+	}
 }
 
 type savedVM struct {

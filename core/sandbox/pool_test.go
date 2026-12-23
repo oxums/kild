@@ -39,6 +39,8 @@ type warm struct {
 	saved       func()            // runs once it is, before the server hears of it
 	refuse      func() error      // what a save answers instead
 	broken      string            // why no start from files alone works
+	keep        error             // what deleting a checkpoint answers instead
+	lost        bool              // a start works, and its answer gets lost
 	mu          sync.Mutex
 	disk        map[string]bool
 }
@@ -163,7 +165,11 @@ func (b savingBackend) Apply(ctx context.Context, r *connect.Request[containerv1
 		}
 		return connect.NewResponse(&containerv1.ApplyResponse{Workload: res.Msg.Workloads[0]}), nil
 	}
-	return b.ContainerServiceClient.Apply(ctx, r)
+	res, err := b.ContainerServiceClient.Apply(ctx, r)
+	if err == nil && b.w.lost {
+		return nil, connect.NewError(connect.CodeDeadlineExceeded, errors.New("no answer in time"))
+	}
+	return res, err
 }
 
 func (b savingBackend) List(ctx context.Context, r *connect.Request[containerv1.ListRequest]) (*connect.Response[containerv1.ListResponse], error) {
@@ -198,6 +204,9 @@ func (b savingBackend) Checkpoint(ctx context.Context, r *connect.Request[contai
 }
 
 func (b savingBackend) DeleteCheckpoint(ctx context.Context, r *connect.Request[containerv1.DeleteCheckpointRequest]) (*connect.Response[containerv1.DeleteCheckpointResponse], error) {
+	if b.w.keep != nil {
+		return nil, b.w.keep
+	}
 	b.w.mu.Lock()
 	delete(b.w.disk, r.Msg.CheckpointId)
 	b.w.mu.Unlock()
@@ -625,6 +634,64 @@ func TestPauseStillBeingSaved(t *testing.T) {
 	must(t, err)
 	if got := w.read(t, sb.ID, "/notes.txt"); got != "kept" {
 		t.Fatalf("%q", got)
+	}
+}
+
+// What was saved and has no record, or could not be deleted, does not stay on the
+// disk for ever: Kild stopped at a bad moment, or its backend was still writing.
+func TestLeftoverCheckpoints(t *testing.T) {
+	w := newWarm(t)
+	sb := w.start(sandbox.FromCold, sandbox.SandboxCreate{})
+	has := func(n int, when string) {
+		t.Helper()
+		if got := w.checkpoints(); len(got) != n {
+			t.Fatalf("%s: %v on the disk, want %d", when, got, n)
+		}
+	}
+	w.saving = func() { w.m.Reap(w.ctx) }
+	w.saved = func() { w.m.Reap(w.ctx) }
+	_, err := w.m.TakeSnapshot(w.ctx, sb.ID, "good", "")
+	must(t, err)
+	w.m.Reap(w.ctx)
+	has(1, "a snapshot that worked, with the reaper beside it")
+
+	w.keep = connect.NewError(connect.CodeAborted, errors.New("still being written"))
+	w.saved = w.m.Halt
+	if _, err := w.m.TakeSnapshot(w.ctx, sb.ID, "cut off", ""); err == nil {
+		t.Fatal("it has no record, and nobody was told")
+	}
+	w.restart()
+	w.m.Reap(w.ctx)
+	has(2, "its backend is still at it")
+	w.keep = nil
+	w.m.Reap(w.ctx)
+	has(1, "its backend is done")
+
+	_, err = w.m.Pause(w.ctx, sb.ID)
+	must(t, err)
+	w.keep = connect.NewError(connect.CodeUnavailable, errors.New("it restarts"))
+	_, err = w.m.Resume(w.ctx, sb.ID, 0)
+	must(t, err)
+	has(2, "the pause it went on from could not be deleted")
+	must(t, w.m.Delete(w.ctx, sb.ID))
+	must(t, w.st.DeleteEnvironment(w.ctx, w.env.ID))
+	w.keep = nil
+	w.m.Reap(w.ctx)
+	has(1, "its environment is gone as well") // the good one, whose environment did not go through Kild
+}
+
+// A machine for the pool whose start got no answer runs for nobody, so it ends.
+func TestPoolStartWithoutAnAnswer(t *testing.T) {
+	w := newWarm(t)
+	w.start(sandbox.FromCold, sandbox.SandboxCreate{})
+	w.lost = true
+	if w.tend(); len(w.held()) != 1 {
+		t.Fatalf("%d machines", len(w.held()))
+	}
+	w.lost = false
+	w.tend()
+	for _, x := range w.held() {
+		t.Errorf("%s is there for nobody: %s", x.WorkloadId, x.State)
 	}
 }
 

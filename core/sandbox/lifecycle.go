@@ -686,8 +686,14 @@ func (m *Manager) TakeSnapshot(ctx context.Context, id, name, actor string) (*Sa
 	sctx, cancel := m.saving(ctx, rec)
 	defer cancel()
 	ctx = sctx
+	left := leftover{Checkpoint: snap.ID, Backend: rec.Backend, SandboxID: rec.ID}
+	if err := m.leave(ctx, left); err != nil { // until the snapshot has its record, only this names what is on the disk
+		return nil, err
+	}
 	drop := func() {
-		_, _ = c.DeleteCheckpoint(context.WithoutCancel(ctx), connect.NewRequest(&containerv1.DeleteCheckpointRequest{CheckpointId: snap.ID}))
+		if err := m.dropLeftover(ctx, left); err != nil {
+			m.log.Info("sandbox: a snapshot that did not work out is deleted later", "sandbox", rec.ID, "checkpoint", snap.ID, "err", err)
+		}
 	}
 	res, err := c.Checkpoint(ctx, connect.NewRequest(&containerv1.CheckpointRequest{Handle: rec.Handle, CheckpointId: snap.ID, LeaveRunning: true}))
 	if err != nil {
@@ -698,6 +704,9 @@ func (m *Manager) TakeSnapshot(ctx context.Context, id, name, actor string) (*Sa
 	snap.ImageDigest = res.Msg.GetCheckpoint().GetImageDigest()
 	err = m.st.Tx(ctx, func(tx store.Tx) error {
 		if err := tx.PutRecord(ctx, &store.Record{Kind: KindSnapshot, ID: snap.ID, Scope: "environment", ScopeID: snap.EnvironmentID, Data: mustJSON(snap)}); err != nil {
+			return err
+		}
+		if err := tx.DeleteRecord(ctx, KindLeftover, snap.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
 		return tx.Emit(store.NewEvent(ctx, domain.TopicEnv(snap.EnvironmentID), "sandbox.snapshot.updated", snap.ID, snap.SandboxSnapshot))

@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
@@ -9,9 +10,11 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/nodes"
 	"github.com/lu2000luk/kild/core/nodes/link"
+	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
@@ -223,12 +226,74 @@ func (m *Manager) resumed(ctx context.Context, rec *record, err error, again boo
 }
 
 func (m *Manager) dropCheckpoint(ctx context.Context, rec *record) {
-	c, err := m.comps.Container(rec.Backend)
+	left := leftover{Checkpoint: rec.Checkpoint, Backend: rec.Backend, SandboxID: rec.ID}
+	err := m.dropLeftover(ctx, left)
 	if err == nil {
-		_, err = c.DeleteCheckpoint(ctx, connect.NewRequest(&containerv1.DeleteCheckpointRequest{CheckpointId: rec.Checkpoint}))
+		return
 	}
+	if serr := m.leave(ctx, left); serr != nil {
+		m.log.Warn("sandbox: its pause checkpoint stays on the disk of its backend", "sandbox", rec.ID, "backend", rec.Backend, "checkpoint", rec.Checkpoint, "err", errors.Join(err, serr))
+		return
+	}
+	m.log.Info("sandbox: its pause checkpoint is deleted later", "sandbox", rec.ID, "checkpoint", rec.Checkpoint, "err", err)
+}
+
+// leftover names a checkpoint that nothing else does: one that is being saved as
+// a snapshot, or one that could not be deleted. The reaper deletes it, also after
+// a crash. Its record belongs to the instance, so it outlives the environment.
+type leftover struct {
+	Checkpoint string `json:"checkpoint"`
+	Backend    string `json:"backend"`
+	SandboxID  string `json:"sandboxId"` // its lock is held while the checkpoint is being saved
+}
+
+func (m *Manager) leave(ctx context.Context, l leftover) error {
+	return m.st.PutRecord(ctx, &store.Record{Kind: KindLeftover, ID: l.Checkpoint, Scope: "instance", Data: mustJSON(l)})
+}
+
+// dropLeftover deletes a checkpoint, and then its record as a leftover, if it has one.
+func (m *Manager) dropLeftover(ctx context.Context, l leftover) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), link.SetCallTimeout.Get(m.cfg, config.Instance))
+	defer cancel()
+	c, err := m.comps.Container(l.Backend)
+	if err == nil {
+		_, err = c.DeleteCheckpoint(ctx, connect.NewRequest(&containerv1.DeleteCheckpointRequest{CheckpointId: l.Checkpoint}))
+	}
+	// Without its backend, or its node, nothing of it can be reached any more.
+	if err != nil && !errors.Is(err, component.ErrNotFound) && connect.CodeOf(err) != connect.CodeNotFound && !m.NodeGone(nodeOf(l.Backend)) {
+		return err
+	}
+	if err := m.st.DeleteRecord(ctx, KindLeftover, l.Checkpoint); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	return nil
+}
+
+// dropLeftovers tries again for those that are not being saved just now.
+func (m *Manager) dropLeftovers(ctx context.Context) {
+	// shortcut: 500 in a pass, more when machines leave that many behind
+	list, err := m.st.ListRecords(ctx, store.RecordFilter{Kind: KindLeftover}, store.Page{Limit: 500})
 	if err != nil {
-		m.log.Warn("sandbox: deleting its pause checkpoint", "sandbox", rec.ID, "checkpoint", rec.Checkpoint, "err", err)
+		m.log.Warn("sandbox: listing checkpoints that are left over", "err", err)
+		return
+	}
+	for _, r := range list.Items {
+		var l leftover
+		if json.Unmarshal(r.Data, &l) != nil || ctx.Err() != nil || m.away(l.Backend) {
+			continue
+		}
+		unlock, ok := m.tryLock(l.SandboxID)
+		if !ok {
+			continue
+		}
+		if _, err := m.st.GetRecord(ctx, KindLeftover, l.Checkpoint); err == nil { // else it has become a snapshot since
+			if err := m.dropLeftover(ctx, l); err != nil {
+				m.log.Debug("sandbox: a checkpoint that is left over", "checkpoint", l.Checkpoint, "backend", l.Backend, "err", err)
+			} else {
+				m.log.Info("sandbox: deleted a checkpoint that was left over", "checkpoint", l.Checkpoint, "backend", l.Backend)
+			}
+		}
+		unlock()
 	}
 }
 

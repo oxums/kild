@@ -869,14 +869,13 @@ func (m *Manager) wait(ctx context.Context, c containerv1connect.ContainerServic
 
 // end takes a machine nobody has away.
 func (m *Manager) end(ctx context.Context, c containerv1connect.ContainerServiceClient, rec *record) {
-	if rec.Handle != "" {
-		if _, err := c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: rec.Handle})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
-			m.log.Warn("sandbox: ending a machine of the warm pool", "backend", rec.Backend, "handle", rec.Handle, "err", err)
-			m.pool.mu.Lock()
-			delete(m.pool.swept, rec.Backend) // looked for again
-			m.pool.mu.Unlock()
-			return
-		}
+	again := func() { m.pool.mu.Lock(); delete(m.pool.swept, rec.Backend); m.pool.mu.Unlock() }
+	if rec.Handle == "" {
+		again() // no answer to its start is not a no: it may well run
+	} else if _, err := c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: rec.Handle})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+		m.log.Warn("sandbox: ending a machine of the warm pool", "backend", rec.Backend, "handle", rec.Handle, "err", err)
+		again()
+		return
 	}
 	m.detach(ctx, rec)
 }
@@ -1098,7 +1097,7 @@ func (m *Manager) Pool(ctx context.Context) (*Pool, error) {
 	backends := m.warmBackends(ctx)
 	switch {
 	case !FlagSnapshots.On(m.cfg, i):
-		p.Enabled, p.Reason = false, "Warm sandboxes are switched off (flags.snapshots in Settings, Features)."
+		p.Enabled, p.Reason = false, "Warm sandboxes are switched off (flags.snapshots). Turn them on under Feature flags."
 	case p.Snapshots == 0:
 		p.Enabled, p.Reason = false, "sandbox.pool.snapshots is 0, so every sandbox starts cold. Set it to 1 or more."
 	case len(backends) == 0 && len(list) == 0:

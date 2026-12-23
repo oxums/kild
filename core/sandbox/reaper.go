@@ -63,8 +63,8 @@ func (m *Manager) recover(ctx context.Context) {
 }
 
 // Reap pauses or deletes sandboxes whose time ran out (base and extra at 0,
-// while ticking), deletes paused ones past sandbox.paused_retention, and
-// settles pauses and resumes whose answer was lost.
+// while ticking), deletes paused ones past sandbox.paused_retention, settles
+// pauses and resumes whose answer was lost, and deletes leftover checkpoints.
 func (m *Manager) Reap(ctx context.Context) { m.reapAll(ctx).Wait() }
 
 // reapAll starts a pass over every machine side by side, so one that answers
@@ -81,21 +81,25 @@ func (m *Manager) reapAll(ctx context.Context) *sync.WaitGroup {
 		node := nodeOf(rec.Backend)
 		by[node] = append(by[node], rec)
 	}
-	for node, recs := range by {
+	pass := func(what string, f func()) {
 		m.mu.Lock()
-		busy := m.reaping[node]
-		m.reaping[node] = true
+		busy := m.reaping[what]
+		m.reaping[what] = true
 		m.mu.Unlock()
 		if busy {
-			continue
+			return
 		}
 		m.wg.Add(1)
 		wg.Go(func() {
 			defer m.wg.Done()
-			defer func() { m.mu.Lock(); delete(m.reaping, node); m.mu.Unlock() }()
-			m.reapNode(ctx, node, recs)
+			defer func() { m.mu.Lock(); delete(m.reaping, what); m.mu.Unlock() }()
+			f()
 		})
 	}
+	for node, recs := range by {
+		pass(node, func() { m.reapNode(ctx, node, recs) })
+	}
+	pass("leftovers", func() { m.dropLeftovers(ctx) }) // no node is called that: their ids have a prefix
 	return &wg
 }
 

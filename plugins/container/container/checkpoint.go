@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -187,17 +188,25 @@ func detached(ctx context.Context) (context.Context, context.CancelFunc) {
 
 // begin marks a workload as being saved or restored. containerd cannot say what
 // a task does meanwhile, so asking again must not be answered from its state.
-func (b *backend) begin(handle string) (end func(), err error) {
+func (b *backend) begin(handle, checkpoint string) (end func(), err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.saving[handle] {
+	if _, busy := b.saving[handle]; busy {
 		return nil, connect.NewError(connect.CodeAborted, fmt.Errorf("workload %s is still being saved or restored. Ask again in a moment", handle))
 	}
 	if b.saving == nil {
-		b.saving = map[string]bool{}
+		b.saving = map[string]string{}
 	}
-	b.saving[handle] = true
+	b.saving[handle] = checkpoint
 	return func() { b.mu.Lock(); delete(b.saving, handle); b.mu.Unlock() }, nil
+}
+
+// atWork: a save or a restore still uses a checkpoint. A save that went on for
+// longer than anybody waited for it would write a deleted one anew.
+func (b *backend) atWork(checkpoint string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Contains(slices.Collect(maps.Values(b.saving)), checkpoint)
 }
 
 // unreadable: containerd did not say what the task does, as while its shim is
@@ -263,7 +272,7 @@ func (b *backend) Checkpoint(ctx context.Context, req *connect.Request[container
 	if err := checkpointID(m.CheckpointId); err != nil {
 		return nil, err
 	}
-	done, err := b.begin(m.Handle)
+	done, err := b.begin(m.Handle, m.CheckpointId)
 	if err != nil {
 		return nil, err
 	}
@@ -376,7 +385,7 @@ func (b *backend) Restore(ctx context.Context, req *connect.Request[containerv1.
 	ctx, cancel := detached(ctx)
 	defer cancel()
 	m := req.Msg
-	done, err := b.begin(m.Handle)
+	done, err := b.begin(m.Handle, m.CheckpointId)
 	if err != nil {
 		return nil, err
 	}
@@ -504,6 +513,9 @@ func (b *backend) DeleteCheckpoint(_ context.Context, req *connect.Request[conta
 	}
 	if err := checkpointID(req.Msg.CheckpointId); err != nil {
 		return nil, err
+	}
+	if b.atWork(req.Msg.CheckpointId) {
+		return nil, connect.NewError(connect.CodeAborted, fmt.Errorf("checkpoint %s is still being written or read. Ask again in a moment", req.Msg.CheckpointId))
 	}
 	if err := os.RemoveAll(b.checkpointDir(req.Msg.CheckpointId)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, connect.NewError(connect.CodeInternal, err)

@@ -488,7 +488,7 @@ func (b *backend) TendTemplates(_ context.Context, req *connect.Request[containe
 	var rest []string
 	es, _ := os.ReadDir(b.checkpointDir(""))
 	for _, e := range es {
-		if named[e.Name()] {
+		if named[e.Name()] || b.atWork(e.Name()) {
 			continue
 		}
 		dir := b.checkpointDir(e.Name())

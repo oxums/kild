@@ -42,6 +42,7 @@ import (
 const (
 	KindSandbox  = "sandbox"
 	KindSnapshot = "sandbox.snapshot"
+	KindLeftover = "sandbox.leftover"
 
 	LabelSandbox = "kild.sandbox"             // the sandbox id
 	LabelEnv     = "kild.sandbox.environment" // its environment (one List per environment)

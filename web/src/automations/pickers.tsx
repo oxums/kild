@@ -2,7 +2,7 @@
 // a schedule, what the agent does and in which repository. Each edits a draft;
 // Sentence saves it when the popover closes.
 import { Check, Copy, Minus } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { nextRunsIn, until, zoneOr } from "@/backups/logic";
 import { explainCron } from "@/forms/cron";
 import { cn } from "@/lib/cn";
@@ -40,6 +40,12 @@ function CheckRow({ state, onChange, className, children }: { state: Coverage; o
 
 export function EventsPicker({ value, events, onChange }: { value: string[]; events: WebhookEventType[]; onChange(v: string[]): void }) {
   const [q, setQ] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  // Opens where the first chosen event is: the list is longer than its box.
+  useEffect(() => {
+    const chosen = list.current?.querySelector("input:checked")?.closest("label");
+    if (chosen) list.current!.scrollTop = chosen.offsetTop - 36; // with part of the row before it, so it is seen that there is more above
+  }, []);
   const find = q.trim().toLowerCase();
   const set = (v: string[]) => onChange(withoutStar(v, events));
   const groups = eventGroups(events)
@@ -50,7 +56,7 @@ export function EventsPicker({ value, events, onChange }: { value: string[]; eve
       <SearchInput value={q} onChange={setQ} placeholder="Find an event" />
       {/* One height, whatever is found: the popover never jumps while you type. */}
       {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a <fieldset> does not scroll like a box */}
-      <div className={cn(box, "h-72")} role="group" aria-label="Events">
+      <div ref={list} className={cn(box, "relative h-72")} role="group" aria-label="Events">
         {!groups.length && <p className="px-3 py-6 text-center text-xs text-pretty text-fg-subtle">No event is called that. Try deployment, alert or backup.</p>}
         {groups.map(({ g, shown }) => (
           <div key={g.group} className="border-b border-line last:border-b-0">

@@ -122,8 +122,19 @@ export async function edit(a: Automation, p: AutomationInput, seen?: number): Pr
   }
 }
 
-/** Runs it once, on the newest event that matches. Answers the run, or undefined when it could not start. */
+/** Runs it once, on the newest event that matches. Answers the run, or undefined when it could not start. watch: offer to open it; without, the caller does. */
 export async function runNow(a: Automation, watch = true): Promise<AutomationRun | undefined> {
+  if (!watch) {
+    // The run on screen says it all; a toast would lie on its buttons.
+    try {
+      const r = await automationsApi.run(a.id);
+      startedRun(r);
+      return r;
+    } catch (e) {
+      toast({ title: `Couldn't run “${a.name}”`, description: why(e), tone: "danger" });
+      return undefined;
+    }
+  }
   const onEvents = a.triggers.some((t) => t.type === "event");
   return toast
     .promise(automationsApi.run(a.id), {
@@ -134,7 +145,7 @@ export async function runNow(a: Automation, watch = true): Promise<AutomationRun
           title: r.state === "waiting" ? `“${a.name}” runs next` : `“${a.name}” runs now`,
           description:
             r.state === "waiting" ? "One run goes at a time: it starts when the one before it is done." : r.cause.event ? `On the newest event that matches: ${r.cause.title || r.cause.event}` : onEvents ? "No recent event matches, so it runs without one." : undefined,
-          action: watch ? { label: "Watch", onClick: () => openAutomation(a.projectId, { automation: a.id, run: r.id }) } : undefined,
+          action: { label: "Watch", onClick: () => openAutomation(a.projectId, { automation: a.id, run: r.id }) },
         };
       },
       error: (e) => ({ title: `Couldn't run “${a.name}”`, description: why(e) }),

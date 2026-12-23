@@ -7,6 +7,7 @@ import { ApiError } from "@/api/api";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { CodingApi, CodingTask, CodingTaskView, HeldFile, LoopEvent, NewTask } from "./api";
+import { appendEvent } from "./logic";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -30,7 +31,7 @@ export function mockCoding(): CodingApi {
   };
   const event = (v: CodingTaskView, e: Omit<LoopEvent, "at">) => {
     const full = { ...e, at: new Date().toISOString() } as LoopEvent;
-    v.events = [...(v.events ?? []), full];
+    v.events = appendEvent(v.events ?? [], full, Infinity); // the server keeps a text as one, too
     emit(v.task.environmentId, "coding.task.event", v.task.id, full);
   };
   const alive = (v: CodingTaskView) => tasks.get(v.task.id) === v && v.task.state !== "cancelled";

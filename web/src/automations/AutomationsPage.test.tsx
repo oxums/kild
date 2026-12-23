@@ -161,7 +161,7 @@ describe("the automations page", () => {
     expect(deps!.textContent).toContain("Every Monday at 09:00, Europe/Rome, update dependencies");
     expect(deps!.textContent).toMatch(/in \d+[dhm]/);
     expect(ticket!.textContent).toContain("When something calls its address");
-    expect(ticket!.textContent).toContain("Paused by Kild: The month's budget");
+    expect(ticket!.textContent).toContain("Paused by Kild: It runs as Ada, who may no longer edit this environment.");
   });
 
   it("takes the switch back and says why when something is missing", async () => {

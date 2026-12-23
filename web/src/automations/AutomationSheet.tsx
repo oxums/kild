@@ -9,6 +9,7 @@ import { sessionQuery } from "@/api/queries";
 import { until } from "@/backups/logic";
 import { TaskTranscript } from "@/coding/TaskTranscript";
 import { Problem } from "@/data/parts";
+import { DocsLink } from "@/forms/widgets/common";
 import { cn } from "@/lib/cn";
 import { ago, duration } from "@/lib/format";
 import { useReduce, useSpring } from "@/lib/motion";
@@ -26,7 +27,7 @@ import type { Automation, AutomationProblem, AutomationRun } from "./api";
 import { causeWords, draftOf, linkKind, over, patchOf, RUN_LABEL, runMs, statusLine } from "./logic";
 import { automationMenu, runMenu, type PageActions } from "./menus";
 import * as ops from "./ops";
-import { BudgetMeter, MoreButton, Problems, RunGlyph } from "./parts";
+import { BudgetMeter, HELP, MoreButton, Problems, RunGlyph } from "./parts";
 import { IncomingAddress } from "./pickers";
 import { useRun, useRuns } from "./queries";
 import { Sentence, unsavedPart, type PickCtx } from "./Sentence";
@@ -54,6 +55,7 @@ export function AutomationSheet({ id, run, list, problems, ctx, now, page, onRun
     if (removed) leave();
   }, [removed]);
   const a = found ?? (!id || removed ? last.a : undefined);
+  const [starting, setStarting] = useState(false);
   const shownRun = id && !removed ? run : last.run;
   const close = (o: boolean) => !o && !unsavedPart() && onClose();
   if (!a)
@@ -80,10 +82,13 @@ export function AutomationSheet({ id, run, list, problems, ctx, now, page, onRun
             size="sm"
             variant="primary"
             icon={Play}
-            disabled={!!a.waitingRun}
+            pending={starting}
+            disabled={starting || !!a.waitingRun}
             title={a.waitingRun ? "One runs and one waits already" : "Runs it once, on the newest event that matches. The pull request is a real one."}
             onClick={async () => {
+              setStarting(true);
               const r = await ops.runNow(a, false);
+              setStarting(false);
               if (r) onRun(r.id);
             }}
           >
@@ -121,7 +126,7 @@ function Overview({ a, problems, ctx, list, now, onRun }: { a: Automation; probl
         </p>
         <div className="flex h-6 items-center gap-3 text-2xs text-fg-subtle">
           <Switch checked={a.enabled} onCheckedChange={(on) => void ops.setEnabled(a, on)} aria-label={`${a.name} is on`} />
-          <span className="tabular min-w-0 truncate">{a.nextRun ? `Next ${until(Date.parse(a.nextRun) - now)}` : a.enabled ? "On" : "Off"}</span>
+          <span className="tabular shrink-0">{a.nextRun ? `Next ${until(Date.parse(a.nextRun) - now)}` : a.enabled ? "On" : "Off"}</span>
           <RunsAs a={a} />
           <span className="flex-1" />
           <BudgetMeter a={a} now={now} />
@@ -168,7 +173,7 @@ function Runs({ a, now, onRun }: { a: Automation; now: number; onRun(id: string)
           ))}
         </div>
       ) : runs.length ? (
-        <ul className="overflow-hidden rounded-lg shadow-[0_0_0_1px_var(--color-line)]">
+        <ul className="@container overflow-hidden rounded-lg shadow-[0_0_0_1px_var(--color-line)]">
           <AnimatePresence initial={false}>
             {runs.map((r) => (
               <RunRow key={r.id} r={r} now={now} onRun={onRun} />
@@ -207,13 +212,14 @@ function RunRow({ r, now, onRun }: { r: AutomationRun; now: number; onRun(id: st
           <RunGlyph state={r.state} />
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1.5 text-xs text-fg">
-              {RUN_LABEL[r.state]}
+              <span className="truncate">{RUN_LABEL[r.state]}</span>
               {r.depth > 0 && <Chain r={r} />}
             </span>
             <span className="block truncate text-2xs leading-4 text-fg-subtle">{causeWords(r)}</span>
           </span>
-          <span className="tabular w-14 shrink-0 text-right text-2xs text-fg-subtle">{took(r, now)}</span>
-          <span className="tabular w-14 shrink-0 text-right text-2xs text-fg-subtle">{cost(r)}</span>
+          {/* On a phone the run itself says these. */}
+          <span className="tabular hidden w-14 shrink-0 text-right text-2xs text-fg-subtle @md:block">{took(r, now)}</span>
+          <span className="tabular hidden w-14 shrink-0 text-right text-2xs text-fg-subtle @md:block">{cost(r)}</span>
           <span className="tabular w-16 shrink-0 text-right text-2xs text-fg-subtle">{ago(r.createdAt, now)}</span>
         </button>
         {/* Room for the longest number: opening one moves nothing. */}
@@ -224,8 +230,9 @@ function RunRow({ r, now, onRun }: { r: AutomationRun; now: number; onRun(id: st
 }
 
 const Chain = ({ r }: { r: AutomationRun }) => (
-  <span className="inline-flex items-center gap-1 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 text-fg-muted" title="Another automation's pull request set this one off">
-    <Link2 size={9} aria-hidden /> Step {r.depth + 1} of a chain
+  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 text-fg-muted" title="Another automation's pull request set this one off">
+    <Link2 size={9} aria-hidden /> Step {r.depth + 1}{" "}
+    <span className="hidden @md:inline">of a chain</span>
   </span>
 );
 
@@ -240,12 +247,12 @@ function RunView({ id, now, onRun }: { id: string; now: number; onRun(id: string
   const r = q.data;
   const facts = r && [`Started by: ${causeWords(r)}`, ago(r.createdAt, now), took(r, now), cost(r), r.attempt > 1 ? `attempt ${r.attempt}, after a restart` : ""].filter(Boolean).join(" · ");
   return (
-    <Appear from={16} className="flex h-full min-h-0 flex-col gap-3">
+    <Appear from={16} className="@container flex h-full min-h-0 flex-col gap-3">
       <div className="flex shrink-0 items-start gap-2">
         <IconButton label="All runs" size="icon-sm" icon={ArrowLeft} onClick={() => onRun(undefined)} />
         {r ? (
           <div className="min-w-0 flex-1">
-            <div className="flex h-7 items-center gap-2 text-[13px] font-medium text-fg">
+            <div className="flex min-h-7 flex-wrap items-center gap-2 text-[13px] font-medium text-fg">
               <RunGlyph state={r.state} />
               <span className="truncate">{RUN_LABEL[r.state]}</span>
               {r.depth > 0 && <Chain r={r} />}
@@ -267,9 +274,12 @@ function RunView({ id, now, onRun }: { id: string; now: number; onRun(id: string
                 </Button>
               )}
             </div>
-            <Truncated as="p" className="tabular text-2xs leading-4 text-fg-subtle">
-              {facts}
-            </Truncated>
+            <div className="flex items-baseline gap-2 text-2xs leading-4 text-fg-subtle">
+              <Truncated as="p" className="tabular min-w-0">
+                {facts}
+              </Truncated>
+              {r.state === "failed" && <DocsLink href={HELP}>Troubleshooting</DocsLink>}
+            </div>
             {/* The transcript says it itself, except what only the run knows: it never got one, or a restart cut it off. */}
             {r.message && (!r.taskId || (r.state === "failed" && r.attempt > 1)) && (
               <p role={r.state === "failed" ? "alert" : undefined} className={cn("mt-2 rounded-md px-3 py-2 text-xs text-pretty select-text", r.state === "failed" ? "bg-danger/10 text-danger" : "bg-tint/[0.04] text-fg-muted")}>

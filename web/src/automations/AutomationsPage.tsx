@@ -32,7 +32,7 @@ import { Editor } from "./Editor";
 import { draftOf, patchOf, plain, sentenceOf, statusLine } from "./logic";
 import { automationMenu, type PageActions } from "./menus";
 import * as ops from "./ops";
-import { BudgetMeter, MoreButton, Problems, RunDots } from "./parts";
+import { BudgetMeter, GuideLink, MoreButton, Problems, RunDots } from "./parts";
 import { useAutomations, useAutomationsLive, useOptions, useShown } from "./queries";
 import { SecretDialog } from "./SecretDialog";
 import { Sentence, type PickCtx } from "./Sentence";
@@ -73,7 +73,7 @@ export function AutomationsPage() {
       <header className="flex items-start justify-between gap-4 pb-4">
         <div className="min-w-0">
           <h1 className="font-display text-2xl font-semibold">Automations</h1>
-          <p className="mt-1 max-w-2xl text-xs text-pretty text-fg-subtle">Something happens, an agent works on it in a sandbox, and you get a pull request to read. Click a blue part to change it.</p>
+          <p className="mt-1 max-w-2xl text-xs text-pretty text-fg-subtle">Something happens, an agent works on it in a sandbox, and you get a pull request to read. Click a blue part to change it. <GuideLink /></p>
         </div>
         {/* The empty page has the starting points themselves. */}
         {!!list?.length && options && (

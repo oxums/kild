@@ -90,8 +90,8 @@ function Held({ task, hold, fresh }: { task: CodingTask; hold: TaskHold; fresh: 
           <FileRow key={f.path} f={f} />
         ))}
       </ul>
-      <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 text-2xs text-pretty text-fg-subtle">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <span className="min-w-48 flex-1 text-2xs text-pretty text-fg-subtle">
           {cut > 0 ? `${cut} of ${hold.files.length} ${hold.files.length === 1 ? "file is" : "files are"} not shown in full.` : "What opens is the change shown here."}
         </span>
         <Button size="sm" icon={Trash2} onClick={() => void cancelTask(task).catch(() => {})}>

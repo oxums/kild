@@ -2,9 +2,12 @@
 // budget as a meter, a run's state in a glyph and a word, and what is missing
 // before anything can run.
 import { Ban, CircleCheck, CircleDashed, CircleX, Clock, Hand, MinusCircle, MoreHorizontal, TriangleAlert, type LucideIcon } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { sessionQuery } from "@/api/queries";
 import { router } from "@/app/router";
+import { DocsLink } from "@/forms/widgets/common";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import { useReduce, useSpring } from "@/lib/motion";
@@ -18,6 +21,11 @@ import { Tip } from "@/ui/tooltip";
 import type { Automation, AutomationProblem, RunState } from "./api";
 import { RUN_LABEL, spent } from "./logic";
 import { turnOnHere } from "./ops";
+
+const GUIDE = "../site/src/content/docs/guides/automations.mdx";
+/** What each message means and how to fix it. */
+export const HELP = `${GUIDE}#troubleshooting`;
+export const GuideLink = () => <DocsLink href={GUIDE}>Guide</DocsLink>;
 
 /** How many fit the strip (w-40, each dot w-2), which is as wide in every row. automations.recent decides how many come. */
 const DOTS = 20;
@@ -129,6 +137,7 @@ function fixOf(p: AutomationProblem): { label: string; open(): void } {
 /** What keeps automations from running here, each with its fix as a button. */
 export function Problems({ problems, projectId }: { problems: AutomationProblem[]; projectId: string }) {
   const spring = useSpring("bouncy");
+  const admin = useQuery(sessionQuery).data?.user.role !== "user";
   return (
     <AnimatePresence initial={false}>
       {problems.map((p) => (
@@ -144,10 +153,10 @@ export function Problems({ problems, projectId }: { problems: AutomationProblem[
         >
           <TriangleAlert aria-hidden size={14} className="mt-0.5 shrink-0 text-warning" />
           <p className="min-w-0 flex-1 text-xs text-pretty text-fg-muted select-text">
-            <SettingText text={p.message} scope={`project:${projectId}`} />
+            <SettingText text={p.message} scope={`project:${projectId}`} /> <DocsLink href={HELP}>Troubleshooting</DocsLink>
           </p>
           {p.code === "off" ? (
-            <Button size="xs" onClick={() => turnOnHere(projectId)}>
+            <Button size="xs" disabled={!admin} title={admin ? undefined : "Only an instance admin can turn this on"} onClick={() => turnOnHere(projectId)}>
               Turn on for this project
             </Button>
           ) : (

@@ -121,7 +121,7 @@ export function createMockAutomations(server: MockServer, opts: { coding?: Codin
           {
             code: "off",
             setting: SWITCH,
-            message: `Automations are off for this project. An admin can turn on ${SWITCH} in Settings → Automations (kild config set ${SWITCH} true --scope project --id ${projectId}).`,
+            message: `Automations are off for this project. An instance admin can turn on ${SWITCH} in Settings → Automations (kild config set ${SWITCH} true --scope project --id ${projectId}).`,
           },
         ];
 
@@ -264,7 +264,7 @@ export function createMockAutomations(server: MockServer, opts: { coding?: Codin
       { state: "done", ago: 8 * D, cost: 760_000, cause: weekly },
       { state: "nothing", ago: 1 * D, cost: 120_000, cause: weekly },
     ]);
-    make("auto_mockissue", "Look at a support ticket", { enabled: false, triggers: [{ id: "atr_mock3", type: "incoming" }], prompt: "Someone reported a problem. Find out whether the code explains it, and fix it if it does.", paused: { by: "kild", reason: "The month's budget of $10.00 is used up. It can run again when you raise the budget or turn it on next month.", at: iso(now - D) } }, [
+    make("auto_mockissue", "Look at a support ticket", { enabled: false, triggers: [{ id: "atr_mock3", type: "incoming" }], prompt: "Someone reported a problem. Find out whether the code explains it, and fix it if it does.", paused: { by: "kild", reason: "It runs as Ada, who may no longer edit this environment. Someone who may edit it can turn it on again; it then runs as them.", at: iso(now - D) } }, [
       { state: "cancelled", ago: 3 * D, cost: 90_000, cause: { type: "incoming", event: undefined, title: undefined } },
     ]);
     secrets.set("atr_mock3", secretOf());

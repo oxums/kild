@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,6 +35,10 @@ type Solve struct {
 	StatusLines bool
 }
 
+// maxProgress is how much a BuildKit in a microVM may report. All of it goes
+// through this process, and that BuildKit is not trusted.
+const maxProgress = 128 << 20
+
 // SolveResult is what buildctl reported.
 type SolveResult struct {
 	Digest string // the pushed image's manifest digest
@@ -44,11 +49,11 @@ func Run(ctx context.Context, t Tools, s Solve, emit func(*builderv1.BuildRespon
 	meta := filepath.Join(s.Dir, "metadata.json")
 	args := []string{"--addr", t.Addr, "build", "--progress", "rawjson", "--metadata-file", meta}
 	args = append(args, s.Frontend...)
-	out := "type=image,name=" + s.ImageRef + ",push=true"
+	output := "type=image,name=" + s.ImageRef + ",push=true"
 	if s.Insecure {
-		out += ",registry.insecure=true"
+		output += ",registry.insecure=true"
 	}
-	args = append(args, "--output", out)
+	args = append(args, "--output", output)
 	if len(s.Platforms) > 0 {
 		args = append(args, "--opt", "platform="+strings.Join(s.Platforms, ","))
 	}
@@ -89,7 +94,9 @@ func Run(ctx context.Context, t Tools, s Solve, emit func(*builderv1.BuildRespon
 			}
 		}
 	}
-	cmd := exec.CommandContext(ctx, t.Buildctl, args...) //nolint:gosec // pinned binary; arguments built here
+	run, stop := context.WithCancel(ctx)
+	defer stop()
+	cmd := exec.CommandContext(run, t.Buildctl, args...) //nolint:gosec // pinned binary; arguments built here
 	cmd.Env = env
 	group(cmd)
 	stderr, err := cmd.StderrPipe()
@@ -104,9 +111,21 @@ func Run(ctx context.Context, t Tools, s Solve, emit func(*builderv1.BuildRespon
 	}
 	p := newProgress(emit)
 	p.statusLines = s.StatusLines
-	p.read(stderr, &plain)
+	out := &io.LimitedReader{R: stderr, N: math.MaxInt64}
+	if t.Isolated {
+		out.N = maxProgress
+	}
+	p.read(out, &plain)
+	_, _ = io.Copy(io.Discard, out) // what follows a line that was too long: buildctl waits until it is read
+	flood := out.N <= 0
+	if flood {
+		stop()
+	}
 	werr := cmd.Wait()
 	p.finishOpen()
+	if flood {
+		return nil, connect.NewError(connect.CodeAborted, fmt.Errorf("the build's BuildKit reported more than %s of progress, so the build was stopped to keep Kild's memory free. BuildKit cuts the output of every step at 2 MB, so something in the build changes BuildKit itself: look at what its steps run", size(maxProgress)))
+	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}

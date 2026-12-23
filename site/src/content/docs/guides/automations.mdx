@@ -13,10 +13,11 @@ An automation can do two things: read the repository, and open pull requests in 
 
 ## Before the first one
 
-Automations are off in every project until an admin turns them on. They also need:
+Automations are off in every project until an instance admin turns them on: press **Turn on for this project** on the Automations page, or use the command below. They also need:
 
+- **coding tasks** turned on (`coding.enabled` in Settings › Coding);
 - a **model provider** (Settings › AI) and a price for its model, because every automation has a monthly budget. Kild knows the prices of the common models; for others, set one in Settings › AI › Spend › Prices;
-- a **source provider that can open pull requests**, such as the GitHub App.
+- a **source provider that can open pull requests**, such as the [GitHub App](/guides/github-app/).
 
 The page lists what is missing, with the setting that fixes it, before you turn anything on.
 
@@ -41,22 +42,41 @@ kild config set automations.enabled true --scope project --id prj_…
 From a terminal:
 
 ```sh
-kild automations create --start fix-deployment --repo acme/web --enable
+kild automations create --start fix-deployment --in production --repo acme/web --enable
 kild automations create "Update dependencies" --every "0 9 * * 1" --timezone Europe/Rome \
   --repo acme/web --prompt "Update the dependencies and run the tests."
 kild automations run "Fix a failed deployment"
 kild automations runs "Fix a failed deployment"
 ```
 
+To change one later, click a blue part again, or use `kild automations edit`. A change in the dashboard can be undone from the message that follows it (Ctrl+Z). To stop one, turn off its switch or run `kild automations pause`. **Delete…** in its menu, or `kild automations delete`, removes it together with its runs, after a question. The pull requests it opened stay.
+
 ## What can start one
 
-- **An event** of the project: a deployment that failed or crashed, an alert, a finished backup, a new finding of an image scan. `kild automations events` lists them; `deployment.*` takes a whole group. Limit it to environments if you like.
+- **An event** of the project: a deployment that failed or crashed, an alert, a finished backup, a new finding of an [image scan](/guides/image-scanning/). `kild automations events` lists them; `deployment.*` takes a whole group. Limit it to environments if you like.
 - **A schedule**: five cron fields or `@daily`, in a time zone. If Kild was off at that time, the run starts late when Kild is back within an hour (`automations.schedule.catch_up`), once; otherwise it is skipped.
 - **An incoming request** to an address of its own, signed as [Standard Webhooks](https://www.standardwebhooks.com) describes. Its secret is shown when you make it, and by `kild automations secret`. A request whose signature is wrong or older than five minutes is refused, and one that arrives twice starts one run.
 
 <Aside type="caution">
 Whoever has an incoming address's secret can start the automation and spend its budget. Make a new one with `kild automations secret <automation> --rotate`; the old one stops working at once.
 </Aside>
+
+Any Standard Webhooks library signs a request for you. With only a shell:
+
+```sh
+secret='whsec_…'    # from: kild automations secret "From CI"
+url='https://kild.example.com/v1/automations/auto_…/incoming/atr_…'
+body='{"job":"nightly","result":"failed"}'
+id="nightly-42"     # a new one for each message; the same one starts nothing twice
+time=$(date +%s)
+
+key=$(printf %s "${secret#whsec_}" | base64 -d | od -An -tx1 | tr -d ' \n')
+sig=$(printf %s "$id.$time.$body" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$key" -binary | base64)
+curl "$url" -H "webhook-id: $id" -H "webhook-timestamp: $time" -H "webhook-signature: v1,$sig" \
+  -H 'content-type: application/json' --data-raw "$body"
+```
+
+The answer has the `runId` of the run it started, or a `message` that says why nothing started.
 
 ## Who it runs as
 
@@ -86,7 +106,7 @@ Log lines, alert texts and request bodies can be written by strangers, and a str
 - The event reaches the agent as quoted data, with your project's secrets masked, apart from your prompt.
 - The sandbox holds no variables of your project and no key of the forge or the model. Kild's server asks the model, and Kild's server opens the pull request.
 - The sandbox reaches only the hosts in `coding.egress.allow`: the forges and the package registries, plus your repository's own host. If a command needs another one, the transcript names the host and the setting.
-- Files that run in CI, and Kild's own project file, are in `coding.protected_paths`. When an automation changes one, nothing opens until a person has read the change and pressed **Open pull request**.
+- Files that run in CI, and Kild's own project file, are in `coding.protected_paths`. When an automation changes one, nothing opens until a person has read the change and pressed **Open pull request**. Your CI also runs other code of the repository, such as the scripts in `package.json`: add those files to the list when the CI of a pull request can reach secrets.
 - Pull requests from forks start nothing: not their previews, not what a scan finds in their images, and not a message of your forge about one that a script sends to an incoming address (GitHub, Gitea, Forgejo, GitLab and Bitbucket).
 
 <Aside type="note">
@@ -131,11 +151,71 @@ automations:
     budgetUsd: 10
 ```
 
-`kild pull` writes the ones you have, `kild plan` shows what would change. With this section the file manages all of them: an automation it does not list is deleted on apply, after a question. Whoever applies a change is who it runs as.
+`kild pull` writes the ones you have, `kild plan` shows what would change. With this section the file manages all of them: an automation it does not list is deleted on apply, after a question. Whoever applies a change is who it runs as, so read the plan: it shows a new automation in full. In [TypeScript](/guides/project-file-in-typescript/) it is the `automations` option.
 
-## When it does not run
+## Troubleshooting
 
-- **Off**: its row says why, and who or what turned it off.
-- **Skipped**: the row counts events that started nothing: one was running and one waiting, the hourly limit, the budget, its own pull request.
-- **Nothing to change**: the agent found nothing to fix. The transcript says what it looked at.
-- **Failed**: the run says what went wrong and how to fix it.
+Look in this order: the line under the automation (or `kild automations show`), then the run (`kild automations runs`), then the run's transcript (`kild agent task show code_…`). If the page itself fails, look at the server's log with `journalctl -u kild -n 50 --no-pager`, and run `kild doctor --remote`.
+
+### It cannot be turned on
+
+These appear on top of the page, and after "It cannot be turned on yet" or "It cannot run yet".
+
+| You see | Why | Fix |
+|---|---|---|
+| **Automations are off for this project** | Off is the default | An instance admin turns on `automations.enabled`: `kild config set automations.enabled true --scope project --id prj_…` |
+| **Coding tasks are turned off here** | Automations start coding tasks, and those have a switch of their own | An instance admin turns on `coding.enabled` in Settings › Coding |
+| **No model provider is set up** | There is no model to ask, or its provider is off | Add one in Settings › AI › Providers |
+| **No source provider here can open pull requests** | GitHub is not connected | [Connect GitHub](/guides/github-app/) |
+| **Kild knows no price for the model coding tasks ask** | Without a price the budget cannot hold | Set one in Settings › AI › Spend › Prices, or choose another model |
+| **This project already has an automation named …** | The name is how the project file finds it | Choose another name |
+| **This project has … automations, the most automations.max_per_project allows** | The limit is reached | Delete one, or raise the setting |
+| **Someone changed it since you opened it** | Two people edited it. Nothing of yours was saved | Open it again, then repeat your change |
+
+### It is on, and nothing starts
+
+| You see | Why | Fix |
+|---|---|---|
+| Nothing at all | The event did not happen in an environment it listens to, or came from a fork's pull request | Check the blue parts. `kild automations events` lists the names. **Run now** uses the newest event that matches; "No recent event matches" means there was none |
+| **skipped while one ran and one waited** | One run goes at a time, and one waits | Wait, or stop the one that is stuck |
+| **skipped over the hourly limit** | More than `automations.max_per_hour` | Fix what repeats, or raise the setting |
+| **skipped over the month's budget** | The budget is used up. It starts again on the first of the month (UTC) | Raise the budget: `kild automations edit … --budget 20` |
+| **skipped from its own pull request** | An automation never starts on its own work | Nothing |
+| **skipped too deep in a chain of automations** | Automations set each other off more than `automations.max_depth` times | Limit their events or environments, so they do not answer each other |
+| **skipped while Kild was off** | A scheduled time passed longer ago than `automations.schedule.catch_up` | Press **Run now** |
+| **Paused by Kild: It runs as …** | That person left, or may no longer edit the environment or use the repository provider | Someone who may turns it on again. It then runs as them |
+| It runs at the wrong hour | A schedule without a time zone is in UTC | `kild automations edit … --timezone Europe/Rome` |
+
+### A run fails
+
+| You see | Why | Fix |
+|---|---|---|
+| **git clone of … failed** | The repository or base branch does not exist, or the image has no git | Check the name. If you set an image, use one with git |
+| **could not issue clone credentials for …** | The GitHub App is not installed on that repository | Add the repository to the App's installation on GitHub |
+| **the setup command … failed with exit …** | The command that prepares the checkout ended with an error. Its last lines follow | Run it in a sandbox with the same image. Change it under **Advanced**, or in `coding.setup` |
+| **this sandbox may not reach …** | The host is not in `coding.egress.allow` | If the build really needs it, an instance admin adds it in Settings › Coding |
+| **the sandbox did not start** | The text after it says why, often memory or disk | `kild doctor` on the server |
+| **Stopped at its time limit** | The run took longer than `automations.run.timeout` | Ask for less at once, or raise the setting |
+| **used … of its … for this month … Its work so far is kept** | The budget ended in the middle | Read the change, then open it or drop it. Raise the budget for the next run |
+| **what the model costs is not known** | The model has no price, or its provider did not say how much was used | Set a price in Settings › AI › Spend › Prices, or choose another model |
+| **the agent changed … files, more than coding.pr.max_files**, **the change is larger than coding.pr.max_bytes** | The change is too large to review | Ask for less, or raise the setting |
+| **could not open the pull request** | The forge refused. Its answer follows | Usually a permission of the GitHub App: accept its new permissions on GitHub |
+| **Kild restarted during the first attempt, and its branch … is on the forge already** | The restart came just as the pull request opened | Look for that branch on the forge |
+| **an admin turned automations or coding tasks off here while it ran** | Someone used the switch | Turn it on again and run it once more |
+
+### It runs, and does not do what you want
+
+- **Nothing to change**: the agent found nothing to fix. The transcript says what it looked at. A prompt that names the files, the command that must pass and what to leave alone helps most.
+- **Waits for you**: it changed a file in `coding.protected_paths`. Read the change and press **Open pull request**, or run `kild agent task release code_…`. The sandbox that holds it is deleted after `sandbox.paused_retention`; after that the change can only be dropped.
+- **The run is already over (done)** when you stop it: the pull request opened a moment before. Close it on the forge.
+
+### An incoming request is refused
+
+| Answer | Why | Fix |
+|---|---|---|
+| `401` **Request refused** | The address, the signature or the time is not right. Kild does not say which, so that nobody can guess addresses | Use the current secret (`kild automations secret`), sign the exact bytes you send, and check the sender's clock: five minutes is the most (`automations.incoming.tolerance`) |
+| `413` **Request too large** | The body is over `automations.event.max_bytes` (64 KB) | Send an id or a link, and let the agent look it up |
+| `202` **This automation is off** | It, or `automations.enabled`, is off. The message is used up | Turn it on, then send a new message with a new `webhook-id` |
+| `202` **This webhook-id was received before** | The same message came twice | Nothing. For a new run, use a new `webhook-id` |
+| `202` **Received, but no run was started** | One of the limits above | See the automation's line |
+| `202` **The request is about a pull request from a fork** | Forks start nothing | Nothing |

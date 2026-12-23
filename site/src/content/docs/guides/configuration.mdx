@@ -1,6 +1,6 @@
 ---
 title: Configuration
-description: How Kild settings work — instance.yaml, KILD_* environment variables, overrides per instance, workspace, project, environment and user, secret settings, and the CLI's own settings.
+description: "How Kild settings work: instance.yaml, KILD_* environment variables, overrides per instance, workspace, project, environment and user, secret settings, and the CLI's own settings."
 sidebar:
   order: 2
 ---
@@ -190,4 +190,4 @@ The CLI config file also holds your saved logins. It is `kild/cli.json` in your 
 }
 ```
 
-There is no `kild config` command yet: edit the file by hand. An invalid value is reported with the file and key it came from. Global flags work everywhere: `--json` (`KILD_JSON`) prints machine-readable output and `--yes` (`KILD_YES`) never prompts.
+Edit this file by hand. (`kild config` is about the server's settings, not these.) An invalid value is reported with the file and key it came from. Global flags work everywhere: `--json` (`KILD_JSON`) prints machine-readable output and `--yes` (`KILD_YES`) never prompts.

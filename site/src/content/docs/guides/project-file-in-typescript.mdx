@@ -63,6 +63,7 @@ The function runs **once for each environment** in the list and returns the reso
 | Replicas on certain [nodes or in regions](/guides/nodes/#choose-where-a-service-runs) | `config: { placement: { regions: { "eu-west": 2 } } }` |
 | Settings for PR environments | `pr: true` in the options, then `env.isPR` |
 | Shared variables, bindings, files | Return `{ resources: [...], sharedVariables: {...} }` |
+| [Automations](/guides/automations/) | `automations: { "Fix a failed deployment": { … } }` in the options |
 
 There is one function per kind: `service`, `database`, `bucket`, `volume`, `sandbox`, `cron`, `queue`, `kv`, `fn` for a function and `staticSite` for a static site. The first argument is the key, which is also the private hostname. You can import your own files (`./services.ts`) and npm packages.
 
@@ -118,11 +119,54 @@ These belong to the `kild` command, not to the server. Set them under `settings`
 | `iac.ts.check_secrets` | `true` | Refuse a result that holds a secret from your environment. |
 | `iac.ts.types_check` | `warn` | What to do when `kild.gen.ts` is out of date: `warn`, `error` or `off`. Use `error` in CI. |
 
-## When something goes wrong
+## Undo
 
-- **No JavaScript runtime can run the project file**: the message lists what was found and the command that installs Node.js.
-- **TypeScript enum is not supported**: Node.js only removes types. Write `const Size = { Small: "small" } as const;` instead, or use Bun.
-- **Two project files**: `project.ts` and `project.yaml` are both in `.kild`. Delete one, or name one with `-f`.
-- **web refers to db, but the function did not return db**: add it to the list you return.
+`kild plan` changes nothing on the server. After `kild apply`, bring the old version of the file back from git and apply it again, or open the environment's history, right-click the revision before it and restore that. The restore is staged first: check it, then deploy it. Data of a resource that was destroyed does not come back. That is why it needs a question of its own, and `--confirm-destructive` where nobody can answer.
 
-An environment named `default` cannot be used here, because `env.pick` uses that word. Keep the YAML file for such a project, or rename the environment.
+An empty or broken file never deletes anything: a file that does not run, or returns nothing, is an error. Environments that the file does not list are left alone. So are automations when the file has no `automations`; an empty `automations: {}` means "none", and the plan shows each one it would delete.
+
+## Troubleshooting
+
+`kild doctor` checks the server; these messages come from the `kild` command on your machine. Every message names the file and line where it can, and `--json` prints it with a stable `code`.
+
+### The file does not run
+
+| You see | Why | Fix |
+|---|---|---|
+| **No JavaScript runtime can run the project file** | Neither Node.js, Bun nor Deno was found. The message lists where it looked | Run the command it shows, then open a new terminal |
+| **The JavaScript runtime is too old for the project file** | Node.js before 22.18, Bun before 1.1 or Deno before 2.0 | Update it. If a newer one is installed too, name its path: `KILD_IAC_TS_RUNTIME=/path/to/node` |
+| **Can't start …** | The runtime was found and did not start | Run it in a terminal to see why, or choose another with `iac.ts.runtime` |
+| **The project file did not run** | The file has an error. The message has its line | Fix that line. Common ones are below |
+| **TypeScript enum is not supported** | Node.js only removes types | `const Size = { Small: "small" } as const;`, or use Bun |
+| **Cannot find module …** | A path without its ending, or a package that is not installed | `./services.ts` with the ending; install packages first |
+| **… did not finish in 30s** | An endless loop, or a request that never answers. `kild` stopped the file and everything it started | Fix it. If it really needs longer, raise `iac.ts.timeout` |
+| **… ended before kild had its result** | The file called `process.exit()`, or waits for something that never comes | Remove the call. What the file printed is above the message |
+| **… made a project that is too large** | The result is over `iac.ts.max_output`, often from a loop | Fix the loop, or raise the setting |
+
+### The result is refused
+
+| You see | Why | Fix |
+|---|---|---|
+| **The project file gives a different result every time** | It uses the time or a random number, so the plan could not match what is applied | Write the value down. For a secret: `secret("${{ secret(32) }}")` |
+| **The project file would put a secret into the plan** | A value of your environment is in the result | Write the `fromEnv(…)` line it shows. If it is no secret, set `iac.ts.check_secrets` to `false` |
+| **web refers to db, but the function did not return db** | Only what the function returns exists | Add it to the list you return |
+| **The project file is not valid for this project** | The server refused a value. The message has the field and the line | Fix that line. `kild types` first, if the field is new |
+| **This project has no environment …** | An automation names one that is not there | Name another, or add it to the list of environments |
+| An environment is named `default` | `env.pick` uses that word | Keep the YAML file, or rename the environment |
+
+### Plan, apply and pull stop
+
+| You see | Why | Fix |
+|---|---|---|
+| **No project file here** | There is none in this directory or above it | `kild pull --ts`, or name one with `-f` |
+| **Two project files** | `project.ts` and `project.yaml` are both in `.kild` | Delete one, or name one with `-f` |
+| **Which project?** | The file has no `project` and the directory is not linked | Add `project: "shop"`, or run `kild attach` |
+| **kild.gen.ts is from another version** | Your server was updated, or its settings changed | `kild types`, then commit the file |
+| **kild.gen.ts was edited by hand** | The next refresh would lose your edits | Move your helpers to another file, then `kild types` |
+| **… was written or changed by hand** (`kild pull`) | Pulling would replace your code with plain data | Compare with `kild pull --ts -o -`. `--force` replaces it |
+| **The plan creates environments** | The file lists one that does not exist, and nobody can be asked | `--create-environments`, if that is no typing mistake |
+| **The plan destroys resources** | Something is live that the file does not have | Read the lines with `-`. Add what is missing, or confirm with `--confirm-destructive` |
+| **The plan is stale** | The project changed after the plan. Nothing was applied | Plan again |
+| **… not applied** (automations) | Automations are applied one by one, after the environments. The rest of the plan is applied | Fix the cause it names, then `kild plan` shows what is left |
+
+If a plan shows changes you did not make, somebody changed the project in the dashboard. `kild plan --json` shows every value in full.

@@ -109,6 +109,10 @@ type Detail struct {
 	Versions []VersionView `json:"versions" nullable:"false"`
 }
 
+// LeavesSandbox is in VersionView.New when the installed version is WebAssembly, which Kild holds to
+// its permissions, and this one is a program, which it cannot. No manifest can declare it.
+const LeavesSandbox = "unsandboxed"
+
 // look is what a view needs to know about this server, read once per request.
 type look struct {
 	installed map[string]*Installed
@@ -226,6 +230,12 @@ func (s *Service) find(lk look, id, index string) (*loaded, *Entry, error) {
 		return src, entry, nil
 	case len(in) > 1:
 		return nil, nil, refuse(http.StatusConflict, "which_index", "Which one?", "%s is in %s. They may be two different programs: say which index you mean (index=%s).", id, strings.Join(in, " and "), in[0])
+	case !slices.ContainsFunc(s.sources, func(l *loaded) bool { return l.doc != nil }):
+		own := ""
+		if OfficialURL == "" {
+			own = "Kild's own index is not published yet. "
+		}
+		return nil, nil, refuse(http.StatusNotFound, "no_index", "No component index yet", own+"No list in component.index.urls was read, so there is nothing to look for %s in. Add one: kild config set component.index.urls \"https://example.com/index.json RW…\", then kild components refresh, which says what is wrong with it. With the component's .kpkg file you need no index: kild components packages add <file>.", id)
 	case index != "":
 		return nil, nil, refuse(http.StatusNotFound, "not_found", "Not in the index", "The index %s has no component %s. GET /v1/component-index lists what there is.", index, id)
 	}
@@ -372,6 +382,11 @@ func (s *Service) version(lk look, l *loaded, e *Entry, v *Version) VersionView 
 		out.New = nonNil(component.MorePermissions(in.Permissions, out.Permissions))
 		out.Installed = in.Index == l.rec.Name && in.Version == v.Version
 	}
+	pkg := v.pkg(component.Platform())
+	if in != nil && in.Version != "" && pkg != nil && !pkg.wasm() && (in.Sandboxed || lk.packages[e.ID].Mode == component.ModeWasm) {
+		// The same list means less from now on: nothing holds the new version to it.
+		out.New = append([]component.Permission{{Name: LeavesSandbox}}, out.New...)
+	}
 	out.BlockedTag, out.Blocked = s.blocked(lk, l, e, v, in)
 	pub := l.doc.Publishers[e.Publisher]
 	out.Tier = tier(pub.signer(v), lk.official)
@@ -381,9 +396,9 @@ func (s *Service) version(lk look, l *loaded, e *Entry, v *Version) VersionView 
 	if in != nil && in.Version != "" && in.Index == l.rec.Name {
 		out.KeyChanged, _ = follows(in, pub, e.Publisher, v)
 	}
-	if p := v.pkg(component.Platform()); p != nil {
-		out.Size, out.SHA256 = p.Size, p.SHA256
-		out.Consent = consent(l.rec.Name, e.ID, v.Version, p.SHA256, pub.signer(v), v.Permissions)
+	if pkg != nil {
+		out.Size, out.SHA256 = pkg.Size, pkg.SHA256
+		out.Consent = consent(l.rec.Name, e.ID, v.Version, pkg.SHA256, pub.signer(v), v.Permissions)
 	}
 	return out
 }

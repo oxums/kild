@@ -356,12 +356,12 @@ type fetched struct {
 func (s *Service) apply(ctx context.Context, l *loaded, f fetched) {
 	doc, data, sig, err := f.doc, f.data, f.sig, f.err
 	s.mu.Lock()
-	rec := l.rec
+	rec, first := l.rec, l.doc == nil
 	s.mu.Unlock()
 	if err == nil {
 		err = s.accept(l, rec, doc, data)
 	}
-	if err == nil && doc.Version > rec.Version || err == nil && l.doc == nil {
+	if err == nil && (first || doc.Version > rec.Version) {
 		dir := filepath.Join(s.dir, l.src.id())
 		// The signature first: whichever half a crash leaves, the pair does not verify and is fetched again.
 		if err = errors.Join(os.MkdirAll(dir, 0o750), writeFile(filepath.Join(dir, SigName), sig), writeFile(filepath.Join(dir, FileName), data)); err != nil {

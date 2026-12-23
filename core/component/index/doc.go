@@ -247,7 +247,12 @@ func clean(e *Entry) {
 		}
 		v.Packages = slices.DeleteFunc(v.Packages, func(p Package) bool { return !shaRe.MatchString(p.SHA256) || p.Size <= 0 })
 		for j := range v.Packages {
-			v.Packages[j].URLs = v.Packages[j].URLs[:min(len(v.Packages[j].URLs), maxURLs)]
+			p := &v.Packages[j]
+			p.URLs = p.URLs[:min(len(p.URLs), maxURLs)]
+			p.Platforms = slices.DeleteFunc(p.Platforms, func(x string) bool { return !platformRe.MatchString(x) })
+		}
+		for name, c := range v.Contracts { // it is in the message that says why the version does not fit
+			v.Contracts[name] = line(c, 60)
 		}
 	}
 	slices.SortStableFunc(e.Versions, func(a, b Version) int { return compare(b.Version, a.Version) }) // newest first
@@ -396,10 +401,13 @@ func (e *Entry) version(v string) *Version {
 	return nil
 }
 
-// pkg is the version's file for platform. One in WebAssembly fits all of them.
+// pkg is the version's file for platform. One in WebAssembly fits all of them and comes before a
+// build for platform: a version that has one is shown as sandboxed, so that is what has to be installed.
 func (v *Version) pkg(platform string) *Package {
-	if i := slices.IndexFunc(v.Packages, func(p Package) bool { return slices.Contains(p.Platforms, platform) || p.wasm() }); i >= 0 {
-		return &v.Packages[i]
+	for _, fits := range []func(Package) bool{func(p Package) bool { return p.wasm() }, func(p Package) bool { return slices.Contains(p.Platforms, platform) }} {
+		if i := slices.IndexFunc(v.Packages, fits); i >= 0 {
+			return &v.Packages[i]
+		}
 	}
 	return nil
 }

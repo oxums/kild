@@ -28,6 +28,7 @@ type Release struct {
 	Key         string                 `json:"key,omitempty"`    // the key that signed it
 	Source      string                 `json:"source,omitempty"` // the index's id, its key: a name can be taken by another index
 	Permissions []component.Permission `json:"permissions,omitempty"`
+	Sandboxed   bool                   `json:"sandboxed,omitempty"` // it is WebAssembly
 }
 
 // Installed is the record of one component installed from an index.
@@ -297,7 +298,7 @@ func (s *Service) install(ctx context.Context, r *running, j job) error {
 
 	// From here a crash leaves Pending behind, and resume finishes or undoes it.
 	phase(PhaseInstall)
-	next := Release{Version: j.ver.Version, SHA256: j.pkg.SHA256, Key: signedBy, Source: j.src.id(), Permissions: j.ver.Permissions}
+	next := Release{Version: j.ver.Version, SHA256: j.pkg.SHA256, Key: signedBy, Source: j.src.id(), Permissions: j.ver.Permissions, Sandboxed: j.pkg.wasm()}
 	must, before := s.o.Host.Serving(id), s.o.Host.InstancesOf(id)
 	sealed, err := s.seal(ctx, before)
 	if err != nil {
@@ -433,7 +434,8 @@ func Match(c *component.CheckedPackage, e Entry, v Version, p Publisher) (string
 		return "", fmt.Errorf("the index lists version %s and the package is version %s", v.Version, m.Version)
 	}
 	// Kild calls a package sandboxed by what the index says of its platforms, so that has to be true.
-	if i := slices.IndexFunc(v.Packages, func(p Package) bool { return p.SHA256 == c.SHA256 }); i >= 0 && v.Packages[i].wasm() != (m.Run.Mode == component.ModeWasm) {
+	// Every entry with these bytes counts: one that is right must not cover for one that is not.
+	if i := slices.IndexFunc(v.Packages, func(p Package) bool { return p.SHA256 == c.SHA256 && p.wasm() != (m.Run.Mode == component.ModeWasm) }); i >= 0 {
 		return "", fmt.Errorf("the index lists it for %s and the package has run.mode %s: wasm stands for WebAssembly, which runs in a sandbox, and for nothing else", strings.Join(v.Packages[i].Platforms, ", "), m.Run.Mode)
 	}
 	if more := component.MorePermissions(v.Permissions, m.Permissions); len(more) > 0 {
@@ -870,11 +872,11 @@ func (s *Service) checkInstalled(ctx context.Context) {
 		s.o.Notify(ctx, Notice{Kind: "revoked", Critical: true, Title: in.Name + " " + in.Version + " was withdrawn", Body: sentence(rev.Reason) + " " + now + fix})
 	}
 	s.mu.Lock()
-	var frozen []*loaded
+	var frozen []loaded // copies: a refresh may replace what is in s.sources meanwhile
 	for _, l := range s.sources {
 		if s.state(l) == StateFrozen && l.rec.Frozen != l.rec.Version {
 			l.rec.Frozen = l.rec.Version
-			frozen = append(frozen, l)
+			frozen = append(frozen, *l)
 		}
 	}
 	s.mu.Unlock()

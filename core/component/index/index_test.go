@@ -599,6 +599,9 @@ func TestIndexArchitecture(t *testing.T) {
 			t.Errorf("tag %q, want %q (%s)", l.BlockedTag, tag, l.Blocked)
 		}
 		contains(t, l.Blocked, says...)
+		if len(l.Blocked) > 500 || strings.Contains(l.Blocked, "\u202E") {
+			t.Errorf("the index's own text is in it uncut: %q", l.Blocked)
+		}
 		if tag != "" {
 			s.refusedInstall(Request{Consent: l.Consent}, "cannot_install")
 		}
@@ -610,7 +613,7 @@ func TestIndexArchitecture(t *testing.T) {
 	v.MinKild = "0.14.0"
 	check("Needs Kild 0.14.0", "0.13.0", "kild update")
 	v.MinKild = ""
-	v.Contracts = map[string]string{"component": "1", "egress": "^9.0"}
+	v.Contracts = map[string]string{"component": "1", "egress": "^9.0" + strings.Repeat("9", 200) + "\u202E"}
 	check("Needs another Kild", "egress contract")
 	v.Contracts = map[string]string{"component": "1", "egress": "1.0"}
 	v.Packages[0].Size = 1 << 50
@@ -637,6 +640,7 @@ func TestIndexContentSafe(t *testing.T) {
 	r := newRepo(t, "test", pub)
 	v := r.add(release{version: "1.0.0", signer: pub, perms: []component.Permission{{Name: "internet", Why: "\x1b[2Jbecause\u202E"}}})
 	v.Changes = "a\x00b"
+	v.Packages[0].Platforms = append(v.Packages[0].Platforms, "\u202Eofficial build")
 	e := &r.doc.Components[0]
 	e.Name, e.Summary = "He\u202Ello\x1b[31m", strings.Repeat("long ", 500)
 	e.Icon, e.Homepage, e.Source = "https://evil.example/pixel.png", "javascript:alert(1)", "http://plain.example"
@@ -658,6 +662,9 @@ func TestIndexContentSafe(t *testing.T) {
 	}
 	if d.Versions[0].Changes != "ab" || d.Versions[0].Permissions[0].Why != "[2Jbecause" {
 		t.Errorf("%+v", d.Versions[0])
+	}
+	if !slices.Equal(d.Versions[0].Platforms, []string{component.Platform()}) {
+		t.Errorf("platforms %q", d.Versions[0].Platforms)
 	}
 	if d.Readme != "<img src=https://evil.example/x>\nsecond line" { // text: escaped where it is shown
 		t.Errorf("readme %q", d.Readme)
@@ -1067,6 +1074,71 @@ func TestUpdateMorePermissions(t *testing.T) {
 	if len(s.notices("updated")) != 1 {
 		t.Error("an automatic update must be told")
 	}
+}
+
+// "Sandboxed" is a promise about what gets installed: a build for this server beside the WebAssembly
+// one must not be taken instead, and leaving the sandbox is more, whatever the list of permissions says.
+func TestIndexSandbox(t *testing.T) {
+	pub := signer(t)
+	r := newRepo(t, "test", pub)
+	perms := []component.Permission{{Name: "internet", Values: []string{"api.example.com"}}}
+	r.add(release{version: "1.1.0", signer: pub, perms: perms})
+	both := r.add(release{version: "1.0.0", signer: pub, perms: perms})
+	native := &r.doc.Components[0].Versions[0]
+	wasm := Package{Platforms: []string{component.WasmPlatform}, SHA256: strings.Repeat("ab", 32), Size: 100}
+	both.Packages = append(both.Packages, wasm)
+	s := newServer(t, r.url())
+	r.publish(s.now)
+	s.refresh()
+
+	d, err := s.Get(context.Background(), "e/hello", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := d.Versions[1]; !slices.Contains(v.Platforms, component.WasmPlatform) || v.SHA256 != wasm.SHA256 {
+		t.Errorf("it is shown as sandboxed, and %s would be installed: %+v", v.SHA256, v)
+	}
+
+	// The same bytes listed twice: the entry that is right does not cover for the one that says sandboxed.
+	c := &component.CheckedPackage{SHA256: native.Packages[0].SHA256}
+	c.Manifest.ID, c.Manifest.Kind, c.Manifest.Version, c.Manifest.Run.Mode = "e/hello", "egress", native.Version, component.ModeProcess
+	twice := *native
+	twice.Packages = append(slices.Clone(native.Packages), Package{Platforms: wasm.Platforms, SHA256: c.SHA256, Size: 100})
+	if _, err := Match(c, r.doc.Components[0], twice, r.doc.Publishers["acme"]); err == nil || !strings.Contains(err.Error(), "sandbox") {
+		t.Errorf("a program listed as WebAssembly as well: %v", err)
+	}
+
+	in := Installed{Release: Release{Version: "1.0.0", SHA256: wasm.SHA256, Key: pub.Key.String(), Permissions: perms, Sandboxed: true}, Index: "test", PublisherID: "acme"}
+	s.Service.mu.Lock()
+	in.Source = s.sources[0].src.id()
+	s.Service.mu.Unlock()
+	if err := s.put(context.Background(), kindInstalled, "e/hello", in); err != nil {
+		t.Fatal(err)
+	}
+	l := s.list()
+	it := l.Items[0]
+	if !it.Update || len(it.Latest.New) != 1 || it.Latest.New[0].Name != LeavesSandbox {
+		t.Fatalf("a program instead of WebAssembly is more: %+v", it.Latest)
+	}
+	contains(t, s.holds(it, l.Sources), "asks for more")
+	in.Sandboxed = false
+	if err := s.put(context.Background(), kindInstalled, "e/hello", in); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.item("e/hello").Latest.New; len(n) != 0 {
+		t.Errorf("a program after a program asks for nothing new: %+v", n)
+	}
+}
+
+// With no index at all, the answer says so and what to do, and does not send anybody to an empty list.
+func TestIndexNone(t *testing.T) {
+	s := newServer(t, "official")
+	_, err := s.Get(context.Background(), "e/hello", "")
+	var p *Problem
+	if !errors.As(err, &p) || p.Code != "no_index" {
+		t.Fatalf("%v", err)
+	}
+	contains(t, p.Detail, "not published yet", "component.index.urls", "kild components packages add")
 }
 
 // Edge case 11.

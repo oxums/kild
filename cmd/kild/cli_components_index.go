@@ -319,6 +319,8 @@ func permissionText(name string, write bool, values []string) string {
 		return some + " " + list
 	}
 	switch name {
+	case index.LeavesSandbox:
+		return "leave the sandbox: your version is WebAssembly, which Kild holds to its list. This one is a program with the rights of the Kild server"
 	case "root":
 		return only("control this whole server", "control this whole server. It names:")
 	case "files":

@@ -165,10 +165,8 @@ func CheckIsolation(ctx context.Context, cfg *config.Resolver, chain config.Chai
 		unknown := func(where, value, fix string) error {
 			return refuse("%s is %s %s, and this version of Kild knows %s and %s only. It could ask for a microVM, so nothing was built. %s", key, value, where, inContainer, inMicroVM, fix)
 		}
-		if v := os.Getenv(d.EnvName()); v != "" {
-			if _, err := d.Normalize(v); err != nil {
-				return unknown("in the environment variable "+d.EnvName(), strconv.Quote(v), "Correct the variable and restart kild")
-			}
+		if bad := cfg.Refused(d); len(bad) > 0 {
+			return unknown("in "+bad[0].Where, fmt.Sprintf("%q", fmt.Sprint(bad[0].Value)), "Correct it there and restart kild")
 		}
 		locked := cfg.Resolve(key, config.Instance).Locked != ""
 		for _, o := range rows {

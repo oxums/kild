@@ -454,6 +454,35 @@ func (r *Resolver) resolve(key string, chain Chain, reveal bool) Resolved {
 	return out
 }
 
+// Refusal is a value that a setting cannot have. Resolve goes on without it.
+type Refusal struct {
+	Where string // "instance.yaml" or the environment variable
+	Value any
+	Err   error
+}
+
+// Refused lists what instance.yaml and the environment set d to and it cannot be.
+func (r *Resolver) Refused(d *Def) []Refusal {
+	var out []Refusal
+	try := func(where string, v any) {
+		_, err := d.Normalize(v)
+		switch {
+		case err == nil:
+			return
+		case d.Secret:
+			v, err = nil, fmt.Errorf("%s: not valid, and not shown because it is a secret", d.Key)
+		}
+		out = append(out, Refusal{where, v, err})
+	}
+	if v, ok := r.file[d.Key]; ok {
+		try("instance.yaml", v)
+	}
+	if s := r.getenv(d.EnvName()); s != "" {
+		try(d.EnvName(), parseEnv(d, s))
+	}
+	return out
+}
+
 // ResolveAll resolves every Def (or every client Def) under chain in one store round trip.
 func (r *Resolver) ResolveAll(chain Chain, clientOnly bool) []Resolved {
 	chain = r.complete(chain)

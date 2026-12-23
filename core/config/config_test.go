@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -88,6 +89,28 @@ func (s *racyStore) ListOverrides(refs []Ref) ([]Override, error) {
 		f()
 	}
 	return rows, err
+}
+
+// A value that a setting cannot have is passed over, and Refused names it, without a secret's value.
+func TestRefused(t *testing.T) {
+	size := Register(Def{Key: "test.refused.size", Kind: Int, Default: 3})
+	pass := Register(Def{Key: "test.refused.pass", Kind: String, Default: "", Secret: true, Check: func(s string) error {
+		if s != "" {
+			return errors.New("bad: " + s)
+		}
+		return nil
+	}})
+	t.Setenv(size.EnvName(), "large")
+	r := NewResolver(nil, map[string]any{"test.refused.size": "huge", "test.refused.pass": "hunter2"})
+	if got := r.Resolve("test.refused.size", Instance); got.Value != float64(3) || got.Locked != "" {
+		t.Errorf("%+v", got)
+	}
+	if bad := r.Refused(size); len(bad) != 2 || bad[0].Where != "instance.yaml" || bad[1].Where != size.EnvName() {
+		t.Errorf("%+v", bad)
+	}
+	if bad := r.Refused(pass); len(bad) != 1 || bad[0].Value != nil || strings.Contains(bad[0].Err.Error(), "hunter2") {
+		t.Errorf("%+v", bad)
+	}
 }
 
 // A load that read rows before a Set must not cache them after the Set's

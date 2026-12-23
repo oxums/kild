@@ -146,6 +146,11 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 		}
 	}()
 	a.cfg = config.NewResolver(st.ConfigStore(), file)
+	for _, d := range config.Defs(false) {
+		for _, r := range a.cfg.Refused(d) {
+			log.Warn("a setting has a value it cannot have, so it is not used: correct it there and restart kild", "setting", d.Key, "where", r.Where, "err", r.Err)
+		}
+	}
 	// Components fetch helper binaries (Caddy, BuildKit…) on demand into <data>/helpers, with stored overrides.
 	helpers.SetDefault(helpers.New(helpers.Options{Config: a.cfg, DataDir: sc.DataDir}))
 	if a.bus, err = events.New(ctx, st, a.cfg); err != nil {

@@ -811,6 +811,10 @@ func TestCheckIsolation(t *testing.T) {
 	if err := check(config.NewResolver(st, nil)); err == nil || !strings.Contains(err.Error(), "KILD_BUILDER_ISOLATION") {
 		t.Errorf("a typo in the environment: %v", err)
 	}
+	t.Setenv("KILD_BUILDER_ISOLATION", "")
+	if err := check(config.NewResolver(st, map[string]any{setIsolation.Key: "microVM"})); err == nil || !strings.Contains(err.Error(), `"microVM" in instance.yaml`) {
+		t.Errorf("a typo in instance.yaml: %v", err)
+	}
 }
 
 func TestIsolationFor(t *testing.T) {

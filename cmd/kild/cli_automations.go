@@ -317,16 +317,21 @@ func followTask(ctx context.Context, c *apiClient, id string, poll time.Duration
 		if len(v.Events) < seen {
 			seen = 0 // the server dropped old ones (coding.events.max)
 		}
+		over := slices.Contains([]string{"held", "idle", "done", "failed", "cancelled"}, v.Task.State)
+		n := len(v.Events)
+		if !over && n > seen && v.Events[n-1].Type == "text" {
+			n-- // still being written: the server adds to it, so it is printed once it is whole
+		}
 		if !flagJSON {
-			for _, e := range v.Events[seen:] {
+			for _, e := range v.Events[seen:n] {
 				printTaskEvent(e)
 			}
 			if m := v.Task.Message; m != last && m != "" {
 				stderr.step(v.Task.State, automationGlyph(v.Task.State), oneLine(m, 400))
 			}
 		}
-		seen, last = len(v.Events), v.Task.Message
-		if slices.Contains([]string{"held", "idle", "done", "failed", "cancelled"}, v.Task.State) {
+		seen, last = n, v.Task.Message
+		if over {
 			return &v.Task, nil
 		}
 		select {
@@ -399,9 +404,9 @@ type automationFlags struct {
 func (f *automationFlags) register(c *cobra.Command) {
 	fl := c.Flags()
 	fl.StringSliceVar(&f.on, "on", nil, "events that start it, e.g. deployment.failed or deployment.* (repeatable; see kild automations events)")
-	fl.StringSliceVar(&f.in, "in", nil, "with --on: only in these environments (names or ids; repeatable)")
+	fl.StringSliceVar(&f.in, "in", nil, "only events in these environments (names or ids; repeatable; \"\" for any). Without --on: for the events it has")
 	fl.StringArrayVar(&f.every, "every", nil, "a schedule that starts it: five cron fields (\"0 9 * * 1\") or @daily (repeatable)")
-	fl.StringVar(&f.timezone, "timezone", "", "with --every: a time zone, e.g. Europe/Rome (default: UTC)")
+	fl.StringVar(&f.timezone, "timezone", "", "time zone of the schedule, e.g. Europe/Rome (default: UTC). Without --every: for the schedules it has")
 	fl.BoolVar(&f.incoming, "incoming", false, "make an address that starts it with a signed request")
 	fl.StringVar(&f.prompt, "prompt", "", "what the agent does, as you would tell a colleague (- reads standard input)")
 	fl.StringVar(&f.repo, "repo", "", "repository, owner/name[@base branch]")
@@ -411,8 +416,9 @@ func (f *automationFlags) register(c *cobra.Command) {
 	fl.Float64Var(&f.budget, "budget", 0, "US dollars per month (default: automations.budget.default_usd)")
 }
 
-// input is the request body: only what was given.
-func (f *automationFlags) input(cmd *cobra.Command, s *scope, old *apiAutomation) (map[string]any, error) {
+// input is the request body: only what was given. start is what starts a new
+// one when no flag says so (a starting point's triggers).
+func (f *automationFlags) input(cmd *cobra.Command, s *scope, old *apiAutomation, start []apiTrigger) (map[string]any, error) {
 	body := map[string]any{}
 	given := func(n string) bool { return cmd.Flags().Changed(n) }
 	triggers := []apiTrigger{}
@@ -427,19 +433,43 @@ func (f *automationFlags) input(cmd *cobra.Command, s *scope, old *apiAutomation
 			return nil, &cliError{What: "No such trigger", Why: "This automation does not have every trigger you want removed.", Fix: "See their ids:", Cmd: "kild automations show " + old.ID, Code: "not_found"}
 		}
 	}
-	if len(f.in) > 0 && len(f.on) == 0 {
-		return nil, &cliError{What: "--in needs --on", Why: "It limits an event to environments.", Fix: "Name the event too:", Cmd: "--on deployment.failed --in " + f.in[0], Code: "usage"}
+	if old == nil && len(f.on)+len(f.every) == 0 && !f.incoming {
+		triggers = slices.Clone(start)
+	}
+	var in []string
+	for _, ref := range f.in {
+		if ref == "" {
+			continue
+		}
+		_, e, err := s.env(ref)
+		if err != nil {
+			return nil, err
+		}
+		in = append(in, e.ID)
+	}
+	// Without a new trigger they are about the ones that are there.
+	for _, x := range []struct {
+		flag, kind, with string
+		is               bool
+		set              func(t *apiTrigger)
+	}{{"in", "event", "--on deployment.failed --in production", given("in") && len(f.on) == 0, func(t *apiTrigger) { t.Environments = in }},
+		{"timezone", "schedule", "--every \"0 9 * * 1\" --timezone Europe/Rome", given("timezone") && len(f.every) == 0, func(t *apiTrigger) { t.Timezone = f.timezone }}} {
+		if !x.is {
+			continue
+		}
+		found := false
+		for i := range triggers {
+			if triggers[i].Type == x.kind {
+				x.set(&triggers[i])
+				found = true
+			}
+		}
+		if !found {
+			return nil, &cliError{What: "--" + x.flag + " has nothing to change", Why: "No " + x.kind + " starts this automation.", Fix: "Add one with it:", Cmd: x.with, Code: "usage"}
+		}
 	}
 	if len(f.on) > 0 {
-		t := apiTrigger{Type: "event", Events: f.on}
-		for _, ref := range f.in {
-			_, e, err := s.env(ref)
-			if err != nil {
-				return nil, err
-			}
-			t.Environments = append(t.Environments, e.ID)
-		}
-		triggers = append(triggers, t)
+		triggers = append(triggers, apiTrigger{Type: "event", Events: f.on, Environments: in})
 	}
 	for _, c := range f.every {
 		triggers = append(triggers, apiTrigger{Type: "schedule", Schedule: c, Timezone: f.timezone})
@@ -447,7 +477,7 @@ func (f *automationFlags) input(cmd *cobra.Command, s *scope, old *apiAutomation
 	if f.incoming {
 		triggers = append(triggers, apiTrigger{Type: "incoming"})
 	}
-	if len(f.on)+len(f.every)+len(f.removeTrigger) > 0 || f.incoming {
+	if old == nil && len(triggers) > 0 || len(f.on)+len(f.every)+len(f.removeTrigger) > 0 || f.incoming || given("in") || given("timezone") {
 		body["triggers"] = triggers
 	}
 	if given("prompt") {
@@ -564,7 +594,7 @@ a sandbox on one repository and opens a pull request, which you review and merge
 It cannot merge or deploy, sees no secrets of the project, runs with your
 permissions and stops at its monthly budget.
 
-A project's automations are off until an admin turns on automations.enabled.`,
+A project's automations are off until an instance admin turns on automations.enabled.`,
 		Example: `  kild automations
   kild automations create --start fix-deployment --repo acme/web --enable
   kild automations create "Update dependencies" --every "0 9 * * 1" --timezone Europe/Rome \
@@ -629,7 +659,19 @@ update-dependencies or triage-vulnerability; every other flag changes it.
 			if err != nil {
 				return err
 			}
-			body, err := cf.input(cmd, s, nil)
+			var st automationStart
+			if cf.start != "" {
+				starts, _, _, err := s.automationOptions(p.ID)
+				if err != nil {
+					return err
+				}
+				st, err = pickFrom("starting point", "start", cf.start, starts, func(x automationStart) string { return x.ID }, func(x automationStart) string { return x.Name },
+					func(x automationStart) string { return x.ID }, func(x automationStart) string { return x.Description })
+				if err != nil {
+					return err
+				}
+			}
+			body, err := cf.input(cmd, s, nil, st.Triggers)
 			if err != nil {
 				return err
 			}
@@ -637,20 +679,9 @@ update-dependencies or triage-vulnerability; every other flag changes it.
 			if len(args) == 1 {
 				body["name"] = args[0]
 			}
-			if cf.start != "" {
-				starts, _, _, err := s.automationOptions(p.ID)
-				if err != nil {
-					return err
-				}
-				st, err := pickFrom("starting point", "start", cf.start, starts, func(x automationStart) string { return x.ID }, func(x automationStart) string { return x.Name },
-					func(x automationStart) string { return x.ID }, func(x automationStart) string { return x.Description })
-				if err != nil {
-					return err
-				}
-				for k, v := range map[string]any{"name": st.Name, "triggers": st.Triggers, "prompt": st.Prompt} {
-					if _, set := body[k]; !set {
-						body[k] = v
-					}
+			for k, v := range map[string]string{"name": st.Name, "prompt": st.Prompt} {
+				if _, set := body[k]; !set && v != "" {
+					body[k] = v
 				}
 			}
 			for _, need := range []struct{ key, what, flag string }{{"name", "The automation's name", "kild automations create <name>"}, {"triggers", "What starts it", "--on deployment.failed, --every \"0 9 * * 1\" or --incoming"},
@@ -671,24 +702,33 @@ update-dependencies or triage-vulnerability; every other flag changes it.
 	create.Flags().BoolVar(&cf.enable, "enable", false, "turn it on at once")
 
 	var ef automationFlags
+	var moveTo string
 	edit := one("edit [automation]", "Change an automation; it then runs as you", func(cmd *cobra.Command, s *scope, a *apiAutomation) error {
-		body, err := ef.input(cmd, s, a)
+		body, err := ef.input(cmd, s, a, nil)
 		if err != nil {
 			return err
+		}
+		if cmd.Flags().Changed("env") { // not KILD_ENV, which says where a person works and would move it unasked
+			_, e, err := s.env(moveTo)
+			if err != nil {
+				return err
+			}
+			body["environmentId"] = e.ID
 		}
 		if ef.name != "" {
 			body["name"] = ef.name
 		}
 		if len(body) == 0 {
-			return needInput("Something to change", "--prompt \"…\", --budget 20, --on …, --remove-trigger atr_…, --name \"…\"")
+			return needInput("Something to change", "--prompt \"…\", --budget 20, --on …, --in …, --remove-trigger atr_…, --env …, --name \"…\"")
 		}
 		return save(cmd, s, http.MethodPatch, automationPath(a.ID, ""), body, "Changed")
 	})
-	edit.Long = "Changes only what you pass. --on, --every and --incoming add a trigger; --remove-trigger takes one away."
+	edit.Long = "Changes only what you pass. --on, --every and --incoming add a trigger; --remove-trigger takes one away. --in and --timezone alone change the triggers it has."
 	edit.Example = `  kild automations edit "Fix a failed deployment" --budget 25
   kild automations edit auto_01J… --on deployment.crashed --remove-trigger atr_01J…`
 	ef.register(edit)
 	edit.Flags().StringVar(&ef.name, "name", "", "new name")
+	edit.Flags().StringVarP(&moveTo, "env", "e", "", "environment it works in from now on: name, project/name or id")
 	edit.Flags().StringSliceVar(&ef.removeTrigger, "remove-trigger", nil, "trigger ids to remove (repeatable)")
 
 	turn := func(use, short, done string, on bool) *cobra.Command {

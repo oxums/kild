@@ -186,6 +186,8 @@ type MovePlan struct {
 	snap   *Snapshot
 	leases []store.VolumeLease
 	driver string // the volume driver's name on every machine
+	req    placement.Request
+	nodes  []placement.Node // of Targets, in their order
 	// unknown: no lease names one of the volumes, and nobody can tell which copy is the current one.
 	unknown bool
 }
@@ -261,7 +263,7 @@ func (e *Engine) PlanMove(ctx context.Context, envID, volID string) (*MovePlan, 
 			}
 		}
 		if l.Node == "" && k == key && !p.Lost {
-			return nil, fmt.Errorf("%w: volume %s has no data yet, so there is nothing to move: it is made on the machine its service starts on. Choose that with the service's placement (Settings, Deploy)", store.ErrInvalid, m.Name)
+			return nil, fmt.Errorf("%w: volume %s has no data yet, so there is nothing to move: it is made on the machine its service starts on. Choose that in the service's Settings, Resources, under Where it runs", store.ErrInvalid, m.Name)
 		}
 		if l.Node == "" {
 			if hold == "" {
@@ -369,6 +371,7 @@ func (e *Engine) targets(ctx context.Context, p *MovePlan, mounts []Mount) error
 			}
 		}
 	}
+	p.req, p.nodes = req, nodes
 	kept := map[string]placement.Kept{}
 	for _, l := range p.leases {
 		if l.ResourceID == p.VolumeID {
@@ -398,6 +401,21 @@ func (e *Engine) targets(ctx context.Context, p *MovePlan, mounts []Mount) error
 	return nil
 }
 
+// Best is the target core/placement picks among those that fit and that ok allows; -1: none.
+func (p *MovePlan) Best(ok func(MoveTarget) bool) int {
+	var nodes []placement.Node
+	for i, t := range p.Targets {
+		if t.Fits && ok(t) {
+			nodes = append(nodes, p.nodes[i])
+		}
+	}
+	c := placement.Decide(p.req, nodes)
+	if len(c) == 0 || c[0].Node == "" {
+		return -1
+	}
+	return slices.IndexFunc(p.Targets, func(t MoveTarget) bool { return t.Node == c[0].Node })
+}
+
 // MoveRequest asks for a move.
 type MoveRequest struct {
 	EnvironmentID, VolumeID string
@@ -416,16 +434,16 @@ func (e *Engine) MoveVolume(ctx context.Context, r MoveRequest) (*Move, error) {
 	if r.Data = firstOf(r.Data, DataCopy); r.Data == DataCopy && p.Lost && p.Shared {
 		r.Data = DataThere // the storage is no part of the lost machine
 	}
-	i := slices.IndexFunc(p.Targets, func(t MoveTarget) bool {
-		if r.To == "" { // the best one, and never one with a copy that only a person may give up
-			return t.Fits && (t.Kept == nil || r.Data == DataThere || r.Data == DataCopy && !t.Kept.Until.IsZero())
-		}
-		return t.Node == r.To || t.Name == r.To
-	})
+	i := slices.IndexFunc(p.Targets, func(t MoveTarget) bool { return t.Node == r.To || t.Name == r.To })
+	if r.To == "" { // never one with a copy that only a person may give up
+		i = p.Best(func(t MoveTarget) bool {
+			return t.Kept == nil || r.Data == DataThere || r.Data == DataCopy && !t.Kept.Until.IsZero()
+		})
+	}
 	name := p.Volumes[max(0, slices.IndexFunc(p.Volumes, func(v MoveVolume) bool { return v.ID == r.VolumeID }))].Name
 	switch {
 	case p.Move != nil:
-		return nil, fmt.Errorf("%w: volume %s is on its way to %s already. Wait for it, or cancel it: kild volumes move %s --cancel", store.ErrConflict, name, p.Move.ToName, name)
+		return nil, fmt.Errorf("%w: volume %s is on its way to %s already. Wait for it, or cancel it: kild volumes move %s --cancel", store.ErrConflict, name, p.Move.ToName, cmdArg(name))
 	case i < 0 && r.To == "":
 		var why []string
 		for _, t := range p.Targets {
@@ -570,7 +588,7 @@ func (e *Engine) mayOverwrite(ctx context.Context, driver string, m *Move, v Mov
 		return fmt.Errorf("%w: the copy of volume %s that the last move left on %s is not closed yet. Kild does that within %s (placement.recheck)", store.ErrConflict, v.Name, m.ToName, placement.SetRecheck.Get(e.cfg, config.Instance))
 	}
 	return moveOver("%s has a copy of volume %s that may hold data nothing else has, so nothing is copied over it. Go on with that copy (kild volumes move %s --to %s --use-copy), "+
-		"or delete it first: kild volumes delete-copy %s %s", m.ToName, v.Name, v.Name, m.ToName, v.Name, m.ToName)
+		"or delete it first: kild volumes delete-copy %s %s", m.ToName, v.Name, cmdArg(v.Name), cmdArg(m.ToName), cmdArg(v.Name), cmdArg(m.ToName))
 }
 
 // volumeCaps is what the volume driver of these machines can do: the first
@@ -626,7 +644,7 @@ func (e *Engine) above(ctx context.Context, m *Move, v MoveVolume, l store.Volum
 			}
 			return 0, moveOver("volume %s left %s after the backup that Kild's database was restored from, so the copy there is old. Deploy the service again: Kild then looks for the volume on every machine", v.Name, m.FromName)
 		case node == m.To && !off:
-			return 0, moveOver("volume %s was used on %s after the backup that Kild's database was restored from, so nothing is copied over it. If that is the right data, go on with it: kild volumes move %s --to %s --use-copy", v.Name, m.ToName, v.Name, m.ToName)
+			return 0, moveOver("volume %s was used on %s after the backup that Kild's database was restored from, so nothing is copied over it. If that is the right data, go on with it: kild volumes move %s --to %s --use-copy", v.Name, m.ToName, cmdArg(v.Name), cmdArg(m.ToName))
 		}
 	}
 	return n, nil
@@ -641,13 +659,16 @@ func (e *Engine) CancelMove(ctx context.Context, envID, volID string) (*Move, er
 	if m == nil {
 		return nil, fmt.Errorf("%w: nothing moves this volume", store.ErrConflict)
 	}
-	if m.State == MoveOpening {
-		return nil, fmt.Errorf("%w: it runs on %s already. Move it back instead", store.ErrConflict, m.ToName)
-	}
 	return m, e.st.Tx(ctx, func(tx store.Tx) error {
 		cur, err := e.readMove(ctx, tx, m.ID)
-		if err != nil {
+		switch {
+		case err != nil:
 			return err
+		case cur.State == MoveFailed: // it ended a moment ago, as asked
+			*m = *cur
+			return nil
+		case cur.State == MoveOpening || cur.State == MoveDone:
+			return fmt.Errorf("%w: it runs on %s already. Move it back instead", store.ErrConflict, cur.ToName)
 		}
 		cur.Cancelled = true
 		*m = *cur
@@ -779,15 +800,24 @@ func (e *Engine) moveJob(ctx context.Context, job *domain.Job) error {
 	}
 	for m.Live() {
 		if m.Cancelled && m.State != MoveOpening && m.State != MoveUndoing {
-			m.Error, m.State, m.Tries = "It was cancelled", MoveUndoing, 0
+			m.Error, m.State, m.Tries, m.Message = "It was cancelled", MoveUndoing, 0, goingBack(m)
+			if err := e.saveMove(ctx, m); err != nil {
+				return err
+			}
 		}
 		was := m.State
 		if err := e.callHook(ctx, "move."+was, m.DeploymentID); err != nil {
 			return err
 		}
-		err := e.stepMove(ctx, m)
+		step, stop := e.untilCancelled(ctx, m)
+		err := e.stepMove(step, m)
+		stop()
 		if ctx.Err() != nil {
 			return ctx.Err() // the server stops; the job is taken up again
+		}
+		if err != nil && errors.Is(context.Cause(step), errMoveCancelled) {
+			m.Cancelled = true
+			continue
 		}
 		if err == nil {
 			if err := e.callHook(ctx, "move."+was+".done", m.DeploymentID); err != nil {
@@ -808,7 +838,7 @@ func (e *Engine) moveJob(ctx context.Context, job *domain.Job) error {
 		undone := m.Error // while undoing: why
 		m.Error = sentence(why(err))
 		if (m.Tries >= setMoveTries.Get(e.cfg, config.Instance) || errors.Is(err, errMoveOver)) && m.State != MoveOpening && m.State != MoveUndoing {
-			m.State, m.Tries = MoveUndoing, 0
+			m.State, m.Tries, m.Message = MoveUndoing, 0, goingBack(m)
 			if err := e.saveMove(ctx, m); err != nil {
 				return err
 			}
@@ -833,6 +863,33 @@ func (e *Engine) moveJob(ctx context.Context, job *domain.Job) error {
 		}
 	}
 	return nil
+}
+
+var errMoveCancelled = errors.New("it was cancelled")
+
+func goingBack(m *Move) string { return "Going back to " + m.FromName }
+
+// untilCancelled is ctx for one step of a move, which ends when somebody cancels
+// it. People cancel what hangs: a copy that sends nothing would be noticed only
+// after placement.move.stall_timeout, and a service that never gets ready after
+// its health timeout, stopped all the while. The other steps are short, and are
+// not left half way.
+func (e *Engine) untilCancelled(ctx context.Context, m *Move) (context.Context, func()) {
+	if m.State != MoveCopying && m.State != MoveFinishing && m.State != MoveStarting {
+		return ctx, func() {}
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	id, done := m.ID, make(chan struct{})
+	go func() {
+		defer close(done)
+		for sleep(ctx, setMoveProgress.Get(e.cfg, config.Instance)) {
+			if cur, err := e.readMove(ctx, e.st, id); err == nil && cur.Cancelled {
+				cancel(errMoveCancelled)
+				return
+			}
+		}
+	}()
+	return ctx, func() { cancel(nil); <-done }
 }
 
 // keepError keeps why a move is undone; other steps start clean.
@@ -1362,7 +1419,7 @@ func (e *Engine) moveStart(ctx context.Context, m *Move) error {
 		return err
 	}
 	if to != domain.DeployActive {
-		m.State, m.Error = MoveUndoing, fmt.Sprintf("It did not start on %s: %s", m.ToName, msg)
+		m.State, m.Message, m.Error = MoveUndoing, goingBack(m), fmt.Sprintf("It did not start on %s: %s", m.ToName, msg)
 		return nil
 	}
 	now := time.Now().UTC()
@@ -1700,7 +1757,7 @@ func (e *Engine) DropCopy(ctx context.Context, envID, volID, node string) error 
 	}
 	if cur, err := e.driverOn(ctx, l.Node, detail.Driver, l.Volume); connect.CodeOf(err) == connect.CodeNotFound || err == nil && (cur.GetArriving() || cur.GetClosed() && cur.GetFence() > l.Generation) {
 		return fmt.Errorf("%w: %s does not have the volume, so the copy on %s may be all that is left of it. Go on with that copy first (kild volumes move <volume> --to %s --use-copy), or delete the volume itself",
-			store.ErrConflict, e.nodeTitle(l.Node), e.nodeTitle(node), e.nodeTitle(node))
+			store.ErrConflict, e.nodeTitle(l.Node), e.nodeTitle(node), cmdArg(e.nodeTitle(node)))
 	} // no answer: it is asked again before anything is deleted
 	i := slices.IndexFunc(detail.Kept, func(k placement.Kept) bool { return k.Node == node })
 	got, err := e.driverOn(ctx, node, detail.Driver, l.Volume)
@@ -1710,7 +1767,7 @@ func (e *Engine) DropCopy(ctx context.Context, envID, volID, node string) error 
 	case err != nil && i < 0:
 		return fmt.Errorf("ask %s for its copy: %w", e.nodeTitle(node), err)
 	case err == nil && got.GetFence() > l.Generation && !got.GetClosed() && !got.GetArriving():
-		return fmt.Errorf("%w: the copy on %s was in use after the backup that Kild's database was restored from, so it may be the right one. Go on with it (kild volumes move <volume> --to %s --use-copy)", store.ErrConflict, e.nodeTitle(node), e.nodeTitle(node))
+		return fmt.Errorf("%w: the copy on %s was in use after the backup that Kild's database was restored from, so it may be the right one. Go on with it (kild volumes move <volume> --to %s --use-copy)", store.ErrConflict, e.nodeTitle(node), cmdArg(e.nodeTitle(node)))
 	case i < 0: // one that no move noted: its machine was removed and joined again, for example
 		detail.Kept, i = append(detail.Kept, placement.Kept{Node: node, At: time.Now().UTC(), Open: true}), len(detail.Kept)
 	}

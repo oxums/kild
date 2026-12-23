@@ -55,8 +55,8 @@ func (e *Engine) pinned(ctx context.Context, d *domain.Deployment, snap *Snapsho
 		case l.State == placement.LeaseHeld:
 			return "", fmt.Sprintf("Volume %s is being moved to another machine. The service starts again when that is done.", m.Name), nil
 		case node != "" && l.Node != node:
-			return "", fmt.Sprintf("Volume %s is on %s and volume %s on %s, and one service cannot use both. Move one of them: kild volumes move <volume> --to <node>",
-				first, e.nodeTitle(node), m.Name, e.nodeTitle(l.Node)), nil
+			return "", fmt.Sprintf("Volume %s is on %s and volume %s on %s, and one service cannot use both. Move one of them: kild volumes move %s --to %s",
+				first, e.nodeTitle(node), m.Name, e.nodeTitle(l.Node), cmdArg(m.Name), cmdArg(e.nodeTitle(node))), nil
 		}
 		node, first = l.Node, m.Name
 		why = fmt.Sprintf("Volume %s is on %s", m.Name, e.nodeTitle(node))
@@ -75,6 +75,14 @@ func (e *Engine) nodeTitle(node string) string {
 		return h.Name
 	}
 	return node
+}
+
+// cmdArg is a name as a shell takes it, for the commands in messages.
+func cmdArg(s string) string {
+	if s != "" && !strings.ContainsAny(s, " \t'\"$`\\&|;<>()*?#!") {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // findVolume looks for a volume without a lease row: one made while the server
@@ -139,19 +147,19 @@ func (e *Engine) findVolume(ctx context.Context, d *domain.Deployment, snap *Sna
 	switch {
 	case silent != "" && len(found) > 0 && (fence > 0 || found[0].Node != placement.Server):
 		return store.VolumeLease{}, fmt.Sprintf("Kild forgot which machine writes volume %s (its database may be from an older backup). %s has it, but %s does not answer and may have newer data. "+
-			"Bring that machine back or remove it, or choose the copy: kild volumes move <volume> --to <node> --use-copy", m.Name, e.nodeTitle(found[0].Node), silent), nil
+			"Bring that machine back or remove it, or go on with that copy: kild volumes move %s --to %s --use-copy", m.Name, e.nodeTitle(found[0].Node), silent, cmdArg(m.Name), cmdArg(e.nodeTitle(found[0].Node))), nil
 	case len(found) == 0 && closed != "":
 		text := fmt.Sprintf("The only copy of volume %s is an old, closed one on %s, left there when the volume moved away, and no machine that answers has the current one. ", m.Name, closed)
 		if silent != "" {
 			text += silent + " does not answer, so it may be there. "
 		}
-		return store.VolumeLease{}, text + "Bring its machine back, or go on with the old copy: kild volumes move <volume> --to <node> --use-copy", nil
+		return store.VolumeLease{}, text + "Bring its machine back, or go on with the old copy: kild volumes move " + cmdArg(m.Name) + " --to " + cmdArg(closed) + " --use-copy", nil
 	case len(found) > 1:
-		return store.VolumeLease{}, fmt.Sprintf("Volume %s is on %s and on %s, and Kild does not know which copy is the right one. Choose it: kild volumes move <volume> --to <node> --use-copy",
-			m.Name, e.nodeTitle(found[0].Node), e.nodeTitle(found[1].Node)), nil
+		return store.VolumeLease{}, fmt.Sprintf("Volume %s is on %s and on %s, and Kild does not know which copy is the right one. Choose it: kild volumes move %s --to <node> --use-copy",
+			m.Name, e.nodeTitle(found[0].Node), e.nodeTitle(found[1].Node), cmdArg(m.Name)), nil
 	case len(found) == 1 && found[0].Node != placement.Server && !used: // a node may say anything
-		return store.VolumeLease{}, fmt.Sprintf("%s says that it has volume %s, but no deployment Kild knows of ever used the volume, so its word alone is not enough. If Kild's database is from an older backup and that is the right data, "+
-			"say so: kild volumes move <volume> --to <node> --use-copy. Otherwise start over: kild volumes move <volume> --to <another node> --empty", e.nodeTitle(found[0].Node), m.Name), nil
+		return store.VolumeLease{}, fmt.Sprintf("%[1]s says that it has volume %[2]s, but no deployment Kild knows of ever used the volume, so its word alone is not enough. If Kild's database is from an older backup and that is the right data, "+
+			"say so: kild volumes move %[3]s --to %[4]s --use-copy. Otherwise start over: kild volumes move %[3]s --to <another node> --empty", e.nodeTitle(found[0].Node), m.Name, cmdArg(m.Name), cmdArg(e.nodeTitle(found[0].Node))), nil
 	case len(found) == 1:
 		found[0].Generation = fence + 1
 		l, err := e.fleet.Book.Take(ctx, store.VolumeLease{}, found[0], placement.LeaseDetail{Driver: driver})
@@ -270,7 +278,7 @@ func (e *Engine) mayWrite(ctx context.Context, d *domain.Deployment, snap *Snaps
 		v, err := e.driverOn(ctx, l.Node, placement.ReadLease(l).Driver, key)
 		if connect.CodeOf(err) == connect.CodeNotFound {
 			return l, fmt.Errorf("volume %q is gone from %s: its driver has nothing under %s. It is not made again, because the service would start without its data. "+
-				"If the machine's disk was replaced, restore a backup there or start over on purpose: kild volumes move <volume> --to <node> --from-backup, or --empty", m.Name, e.nodeTitle(l.Node), key)
+				"If the machine's disk was replaced, restore a backup or start over on purpose: kild volumes move %s --to <node> --from-backup, or --empty", m.Name, e.nodeTitle(l.Node), key, cmdArg(m.Name))
 		}
 		if err != nil {
 			return l, err

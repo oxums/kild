@@ -70,8 +70,8 @@ func (e *Engine) leaseMounts(ctx context.Context, d *domain.Deployment, snap *Sn
 		att, err := v.Attach(ctx, connect.NewRequest(&volumev1.AttachRequest{VolumeId: m.VolumeId, WorkloadId: spec.WorkloadId, TakeOver: true,
 			Fence: lease.Generation, Reopen: lease.Generation > 0}))
 		if err != nil && lease.Generation > 0 && connect.CodeOf(err) == connect.CodeFailedPrecondition {
-			return fmt.Errorf("volume %q was not attached on %s: %s. If this copy is the one to go on with, say so: kild volumes move <volume> --to %s --use-copy",
-				sv.Name, e.nodeTitle(lease.Node), connectMsg(err), e.nodeTitle(lease.Node))
+			return fmt.Errorf("volume %q was not attached on %s: %s. If this copy is the one to go on with, say so: kild volumes move %s --to %s --use-copy",
+				sv.Name, e.nodeTitle(lease.Node), connectMsg(err), cmdArg(sv.Name), cmdArg(e.nodeTitle(lease.Node)))
 		}
 		if err != nil {
 			return volumeErr(err, "could not attach volume %q: %s", sv.Name, connectMsg(err))

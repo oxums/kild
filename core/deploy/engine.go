@@ -900,7 +900,6 @@ func (e *Engine) storeImageAndMove(ctx context.Context, d *domain.Deployment, im
 	return out, err
 }
 
-// connectMsg is a component error as people read it.
 // ConnectMsg is an error's message without connect's code in front.
 func ConnectMsg(err error) string { return connectMsg(err) }
 

@@ -125,7 +125,7 @@ func OnAgent(id string) bool { _, _, ok := ParseAgentID(id); return ok }
 // errNodeService: a binding says what runs a service, not where (placement, D356).
 func errNodeService(id string) error {
 	return fmt.Errorf("%s names a component of one node, and a service picks its nodes with its placement. "+
-		"Bind the same component without the node (or clear the binding or deploy.instance.c), and choose nodes or regions in the service's Settings, Deploy", id)
+		"Bind the same component without the node (or clear the binding or deploy.instance.c), and choose nodes or regions under Where it runs in the service's Settings, Resources", id)
 }
 
 // agentInstances are the agent's default host-side instances by kind

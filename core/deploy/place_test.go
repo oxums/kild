@@ -955,6 +955,55 @@ func TestSourceLostDuringMove(t *testing.T) {
 	}
 }
 
+// TestCancelWhileItStarts: a service that never gets ready on the other machine
+// is stopped all the while, so a cancellation does not wait for its health timeout.
+func TestCancelWhileItStarts(t *testing.T) {
+	t.Parallel()
+	c := newCluster(t, "fra")
+	vol, key := c.onServer(nil)
+	starting := make(chan struct{})
+	c.boot(step("move."+deploy.MoveStarting, func() { close(starting) }))
+	d := c.waitState(c.deploy("v1").ID, domain.DeployActive, 15*time.Second)
+	c.write("server", key, "rows", "one")
+	_, err := c.of("fra").host.Update(c.ctx, "container", component.UpdateRequest{Config: json.RawMessage(`{"pullSeconds":0.01,"startSeconds":600,"stopSeconds":0.02,"tickMillis":20}`)})
+	must(t, err)
+	c.of("fra").serves(t)
+	id := c.move(vol, "fra", "").ID
+	select {
+	case <-starting:
+	case <-time.After(20 * time.Second):
+		t.Fatal("it never got to starting")
+	}
+	c.until("a copy starts on fra", 10*time.Second, func() bool { return len(c.runs("fra")) == 1 })
+	from := time.Now()
+	if m, err := c.engine().CancelMove(c.ctx, c.env.ID, vol); err != nil || !m.Cancelled {
+		t.Fatalf("%+v %v", m, err)
+	}
+	m := c.moved(id)
+	if took := time.Since(from); m.State != deploy.MoveFailed || !m.Cancelled || took > 15*time.Second {
+		t.Fatalf("after %s: %+v", took, m)
+	}
+	c.until("it runs where it was", 10*time.Second, func() bool {
+		return slices.Equal(c.runs("server"), []string{d.ID + "-0"}) && len(c.runs("fra")) == 0 && slices.Equal(c.writers(key), []string{"server"})
+	})
+	if got := c.read("server", key, "rows"); got != "one" || c.on(d.ID) != "server" {
+		t.Fatalf("on %s with %q", c.on(d.ID), got)
+	}
+}
+
+// TestMoveToTheBest: without a target core/placement picks it, as for every other service, and not the first that fits.
+func TestMoveToTheBest(t *testing.T) {
+	t.Parallel()
+	c := newCluster(t, "fra", "nyc")
+	vol, _ := c.onServer(nil)
+	c.boot(nil)
+	c.waitState(c.deploy("v1").ID, domain.DeployActive, 15*time.Second)
+	c.change("nyc", func(m *machine) { m.free = 4 << 30 }) // the fuller one that has room
+	if m := c.move(vol, "", ""); m.To != "nd_nyc" {
+		t.Fatalf("it goes to %s", m.ToName)
+	}
+}
+
 // TestTwoMovesAtOnce: whatever let two moves of one volume through, one of them does it.
 func TestTwoMovesAtOnce(t *testing.T) {
 	t.Parallel()

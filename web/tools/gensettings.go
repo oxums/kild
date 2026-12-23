@@ -45,7 +45,7 @@ func main() {
 	}
 	var defs []*config.Def
 	for _, d := range config.Defs(true) {
-		if strings.HasPrefix(d.Key, "ui.") {
+		if strings.HasPrefix(d.Key, "ui.") || strings.HasPrefix(d.Key, "peers.") { // the Instances page asks other servers itself
 			defs = append(defs, d)
 		}
 	}

@@ -27,7 +27,7 @@ export interface Token {
   trustId?: string;
   subject?: string;
   /** "cli": minted by the browser sign-in for `kild link` (RFC 8628 device grant). */
-  source?: "cli" | "";
+  source?: "cli" | "peer" | "";
   /** The machine that linked, when source is "cli". */
   device?: TokenDevice | null;
 }
@@ -70,6 +70,8 @@ export interface DeviceRequest {
   expiresAt: string;
   tokenId?: string;
   approvedBy?: string;
+  /** Another Kild asks, for its Instances page (D377): the address it says it has. */
+  peerOrigin?: string;
 }
 
 /** POST /v1/auth/device/{userCode}/approve: the approver may narrow scopes, lifetime and name. */

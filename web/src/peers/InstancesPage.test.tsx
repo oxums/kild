@@ -1,0 +1,129 @@
+// The Instances page as it is drawn, and how this browser asks other instances.
+import { QueryClientProvider } from "@tanstack/react-query";
+import { MotionGlobalConfig } from "motion/react";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ApiError } from "@/api/api";
+import { qk } from "@/api/queries";
+import { queryClient } from "@/app/queryClient";
+import { ask, setPeersApi, setRemoteApi, type InstanceInfo, type PeersApi, type PeerView, type RemoteApi } from "./api";
+import { InstancesPage } from "./InstancesPage";
+import { createMockPeers } from "./mock";
+import { askPeer, forgetToken } from "./queries";
+
+const at = vi.hoisted(() => ({ search: {} as { add?: true; open?: string }, go: vi.fn() }));
+vi.mock("@/app/router", () => ({ instancesRoute: { useSearch: () => at.search, useNavigate: () => at.go }, router: { navigate: vi.fn() } }));
+vi.mock("@/live/LiveProvider", async (real) => ({ ...(await real<object>()), useTopic: () => {}, useLiveStatus: () => "open" }));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+MotionGlobalConfig.skipAnimations = true;
+
+const info = (id: string): InstanceInfo => ({ id, name: id, version: "1.5.0", architecture: "amd64", admin: false, mayUpdate: false });
+const view = (n: number, access: Partial<PeerView["access"]> = {}): PeerView =>
+  ({ peer: { id: `peer_${n}`, instanceId: `inst_${n}`, name: `site ${n}`, url: `https://s${n}.example`, version: "1.5.0", addedAt: "2026-12-01T00:00:00Z", watch: false, state: { known: true, up: true }, history: [], probes: [] }, access: { signedIn: true, as: "a@example.com", scopes: ["instance:read", "project:read"], origin: location.origin, ...access } }) as PeerView;
+
+let el: HTMLDivElement;
+let root: Root;
+let items: PeerView[];
+let health: ReturnType<typeof vi.fn<RemoteApi["health"]>>;
+let get: ReturnType<typeof vi.fn<(t: { url: string }, path: string) => Promise<unknown>>>;
+const numberOf = (url: string) => /s(\d+)\./.exec(url)![1]!;
+const text = () => document.body.textContent ?? "";
+const settle = async () => {
+  for (let i = 0; i < 8; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+};
+const draw = async () => {
+  await act(async () => root.render(<QueryClientProvider client={queryClient}><InstancesPage /></QueryClientProvider>));
+  await settle();
+};
+
+beforeEach(() => {
+  queryClient.clear();
+  queryClient.setQueryData(qk.session, { user: { id: "usr_1", role: "admin" } } as never);
+  at.search = {};
+  for (let i = 1; i <= 10; i++) forgetToken(`peer_${i}`);
+  health = vi.fn(async (url: string) => ({ version: "1.5.0", instance: `inst_${numberOf(url)}` }));
+  get = vi.fn(async (t: { url: string }, path: string) => (path.endsWith("/alerts") ? { items: [], total: 0, projects: 1, services: 2 } : info(`inst_${numberOf(t.url)}`)));
+  setPeersApi({
+    list: async () => ({ enabled: true, self: info("Home"), items }),
+    origins: async () => [],
+    alerts: async () => ({ items: [], total: 0, projects: 0, services: 0 }),
+    token: async (id: string) => ({ url: `https://s${id.slice(5)}.example`, instanceId: `inst_${id.slice(5)}`, token: "t", scopes: [], expiresAt: "2099-01-01T00:00:00Z" }),
+    check: async (id: string) => items.find((v) => v.peer.id === id)!,
+  } as unknown as PeersApi);
+  setRemoteApi({ health, get, post: vi.fn() } as unknown as RemoteApi);
+  el = document.body.appendChild(document.createElement("div"));
+  root = createRoot(el);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  el.remove();
+  setPeersApi(null);
+  setRemoteApi(null);
+  vi.unstubAllGlobals();
+});
+
+it("TestOnePeerHangs: nine are drawn while one never answers", async () => {
+  items = Array.from({ length: 10 }, (_, i) => view(i + 1));
+  health.mockImplementation((url) => (url.includes("//s4.") ? new Promise(() => {}) : Promise.resolve({ version: "1.5.0", instance: `inst_${numberOf(url)}` })));
+  await draw();
+  expect(text().match(/Running/g)).toHaveLength(10); // nine, and this one
+  expect(text().match(/Asking…/g)).toHaveLength(1);
+});
+
+it("TestPeerSignedOut: says so, and does not ask again", async () => {
+  items = [view(1)];
+  get.mockRejectedValue(new ApiError(401, "Sign in first"));
+  await draw();
+  expect(text()).toContain("Signed out");
+  expect(text()).toContain("Sign in again");
+  const q = queryClient.getQueryCache().findAll({ queryKey: ["peers-asked"] })[0]!;
+  const every = (q.observers[0]!.options.refetchInterval as (q: unknown) => number | false)(q);
+  expect(every).toBe(false);
+});
+
+it("sends no token to another machine at the same address, or to one too old to say who it is", async () => {
+  items = [view(1)];
+  health.mockResolvedValue({ version: "1.5.0", instance: "inst_other" });
+  expect(await askPeer(items[0]!)).toMatchObject({ state: "changed" });
+  health.mockResolvedValue({ version: "0.9.0" });
+  expect(await askPeer(items[0]!)).toMatchObject({ state: "old" });
+  expect(get).not.toHaveBeenCalled();
+});
+
+it("shows what an older one knows: no alerts, still its state", async () => {
+  get.mockImplementation(async (_t, path) => {
+    if (path.endsWith("/alerts")) throw new ApiError(404, "Not found");
+    return info("inst_1");
+  });
+  expect(await askPeer(view(1))).toMatchObject({ state: "ok", alertsProblem: "It is too old to list its alerts." });
+});
+
+it("asks this server when the browser gets no answer, and says which of the two is cut off", async () => {
+  items = [view(1)];
+  health.mockRejectedValue(new ApiError(0, "no"));
+  expect(await askPeer(items[0]!)).toMatchObject({ state: "blocked" });
+  items = [{ ...view(1), peer: { ...view(1).peer, state: { known: true, up: false, problem: "Nothing answers there." } } } as PeerView];
+  expect(await askPeer(items[0]!)).toMatchObject({ state: "down", why: "Nothing answers there." });
+});
+
+it("asks others without cookies, follows no redirect, and stops at a long answer", async () => {
+  const f = vi.fn(async () => new Response("{}", { status: 200 }));
+  vi.stubGlobal("fetch", f);
+  await ask("https://s1.example", "/v1/instance", { token: "t" });
+  expect(f).toHaveBeenCalledWith("https://s1.example/v1/instance", expect.objectContaining({ credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", headers: expect.objectContaining({ Authorization: "Bearer t" }) }));
+  f.mockResolvedValue(new Response("x".repeat(2 << 20)));
+  await expect(ask("https://s1.example", "/v1/health")).rejects.toMatchObject({ code: "too_big" });
+  f.mockResolvedValue(new Response("<html>Sign in</html>"));
+  await expect(ask("https://s1.example", "/v1/health")).rejects.toMatchObject({ code: "not_kild" });
+});
+
+it("draws the mock's every state", async () => {
+  const m = createMockPeers({ latency: 0 });
+  setPeersApi(m.here);
+  setRemoteApi(m.there);
+  await draw();
+  await settle();
+  for (const word of ["2 alerts", "Not signed in", "Signed out", "This browser may not ask it", "Another Kild answers there", "Too old for this page", "No answer since", "Who may see this one", "Checkout answers with 502"]) expect(text()).toContain(word);
+});

@@ -34,9 +34,9 @@ describe("settings store", () => {
     offB();
   });
 
-  it("every generated def is a ui.* client setting with a valid default", () => {
+  it("every generated def is a client setting, ui.* or of the Instances page, with a valid default", () => {
     for (const d of settingDefs) {
-      expect(d.key.startsWith("ui.")).toBe(true);
+      expect(d.key).toMatch(/^(ui|peers)\./);
       expect(d.client).toBe(true);
       if (d.kind === "enum") expect(d.options).toContain(d.default);
       if (d.min !== undefined) expect(d.default as number).toBeGreaterThanOrEqual(d.min);

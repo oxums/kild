@@ -70,6 +70,8 @@ import "@/iac/actions";
 import "@/insight/actions";
 // The machines of this Kild (nav.nodes, nodes.add; D350).
 import "@/nodes/actions";
+// Your other Kild instances (nav.instances, instances.add; D377).
+import "@/peers/actions";
 // The component index (nav.componentIndex, components.updates; D362).
 import "@/components/index/actions";
 // Themes (theme.*: dark, light, high contrast, match system, toggle).

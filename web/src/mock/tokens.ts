@@ -258,6 +258,8 @@ export function createMockTokens(server: MockServer, limits: TokenLimits = LIMIT
         tokenName: "kild CLI on LAPTOP-7",
         createdAt: iso(now - 20_000),
         expiresAt: iso(letters === "ZZZZZZZZ" ? now - MIN : now + 10 * MIN - 20_000),
+        // Another Kild asks for its Instances page (D377).
+        ...(letters === "PPPPPPPP" && { peerOrigin: "https://home.kild.example", clientName: "Kild", hostname: "Home", os: "linux", tokenName: "Instances page of https://home.kild.example", scopes: ["instance:read", "project:read"], network: "different_network" as const }),
       };
       devices.set(code, d);
     }
@@ -273,7 +275,7 @@ export function createMockTokens(server: MockServer, limits: TokenLimits = LIMIT
         hint: hintOf(secret),
         createdAt: iso(now),
         expiresAt: iso(now + d.grant.lifetimeSeconds * 1000),
-        source: "cli",
+        source: d.peerOrigin ? "peer" : "cli",
         device: { client: d.clientName, hostname: d.hostname, os: d.os, arch: d.arch, version: d.version, ip: d.address },
       };
       st().tokens.unshift(token);

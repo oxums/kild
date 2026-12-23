@@ -5,6 +5,7 @@ import { Segmented } from "@/ui/segmented";
 import { ProjectEnvSelector } from "./ProjectEnvSelector";
 import { InboxBell } from "@/notify/InboxBell";
 import { AssistantButton } from "@/assistant/AssistantButton";
+import { InstanceName } from "@/peers/InstanceName";
 
 type Nav = "canvas" | "metrics" | "sandboxes" | "settings" | "none";
 
@@ -31,6 +32,7 @@ export function TopBar() {
         <img src="/favicon.png" alt="" width={26} height={26} style={{ width: 26, height: 26 }} draggable={false} className="shrink-0 select-none transition-transform duration-[calc(800ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover/logo:rotate-[360deg] motion-reduce:transition-none" />
         Kild
       </Link>
+      <InstanceName />
       <div className="flex-1" />
       <AssistantButton />
       <Segmented<Nav>

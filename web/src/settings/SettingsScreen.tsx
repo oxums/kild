@@ -60,6 +60,7 @@ import {
   X,
   Waypoints,
   type LucideIcon,
+  Layers,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Fragment, memo, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -94,6 +95,7 @@ import { BackupsSettingsCard } from "@/backups/SettingsCard";
 import { CacheSettingsCard } from "@/cache/SettingsCard";
 import { UpdatesSettingsCard } from "@/updates/SettingsCard";
 import { NodesSettingsCard } from "@/nodes/SettingsCard";
+import { InstancesSettingsCard } from "@/peers/SettingsCard";
 import { PoolCard } from "@/sandboxes/pool/PoolCard";
 import { UpdatesCard } from "@/update/UpdatesCard";
 import { TokensSettingsCard } from "@/tokens/SettingsCard";
@@ -196,6 +198,7 @@ const GROUPS: Record<string, GroupMeta> = {
   "ui.backups": { title: "Backups", icon: Archive, blurb: "Backups, restores and instance export. Destinations and every policy are on their own page.", preview: () => <BackupsSettingsCard /> },
   "ui.updates": { title: "App updates", icon: RefreshCcwDot, blurb: "New versions of deployed images and templates, on their own page.", preview: () => <UpdatesSettingsCard /> },
   Nodes: { title: "Nodes", icon: Server, blurb: "More machines for services, sandboxes, coding tasks and dev boxes, on their own page. Below: the address they connect to, how long commands and certificates last, and when one counts as unreachable.", preview: () => <NodesSettingsCard /> },
+  Instances: { title: "Instances", icon: Layers, blurb: "Your other Kild instances on one page of their own: how each is doing, and updating them. Below: how often they are asked, and what this server refuses from them.", preview: () => <InstancesSettingsCard /> },
   Sandboxes: { title: "Sandboxes", icon: Boxes, blurb: "Isolated machines for code you don't trust: what they start from, how big they are and how long they live. On microVMs they start from templates that booted before.", preview: (ctx) => <PoolCard scope={ctx.scope} focus={ctx.focus} />, covers: ["sandbox.pool.running"] },
   "ui.sandboxes": { title: "Sandboxes tab", icon: Boxes },
   "ui.security": { title: "Security", icon: ShieldCheck, blurb: "The master key that encrypts every secret on this instance.", preview: () => <SecuritySection /> },

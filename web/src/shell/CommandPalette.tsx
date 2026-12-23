@@ -3,7 +3,7 @@
 // opened many times a day (Emil Kowalski; Raycast does the same).
 import { useQueryClient } from "@tanstack/react-query";
 import { Command } from "cmdk";
-import { Box, Flag, FolderClosed, KeyRound, Search, SlidersHorizontal } from "lucide-react";
+import { Box, Flag, FolderClosed, KeyRound, Layers, Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { actionCtx, actionTitle, allActions, runAction, type Action } from "@/actions/registry";
 import { router } from "@/app/router";
@@ -15,6 +15,8 @@ import { Kbd } from "@/ui/kbd";
 import { setOverlay, useOverlay } from "./overlays";
 import { ResourceIcon } from "@/panel/ResourceIcon";
 import { rankGroups, topSettings } from "./palette-rank";
+import { useSearchThere } from "@/peers/queries";
+import { openThere } from "@/peers/open";
 import { whole } from "@/data/ha/parts";
 import { showSuperuser } from "@/superuser/logic";
 import { openSuperuser } from "@/superuser/open";
@@ -109,6 +111,8 @@ function Palette() {
   // store-read-ok: the palette mounts on open; what it lists is what was there then
   const view = ctx.envId ? qc.getQueryData<EnvironmentView>(qk.env(ctx.envId)) : undefined;
   const projects = qc.getQueryData<{ projects: Project[]; environments: Environment[] }>(qk.projects); // store-read-ok: as above
+
+  const there = useSearchThere(query);
 
   const go = (fn: () => void) => () => {
     close();
@@ -240,6 +244,20 @@ function Palette() {
             <Flag size={15} className="text-fg-subtle" aria-hidden />
             <span className="flex-1">Feature flags</span>
           </Command.Item>
+          {/* Last: they arrive later, and nothing above may move. */}
+          {there.length > 0 && (
+            <Command.Group heading="On your other instances">
+              {there.map((h) => (
+                <Command.Item key={`${h.link}-${h.id}`} value={`${h.name} ${h.instance} ${h.id}`} keywords={[query]} onSelect={go(() => openThere(h.link))} className={itemCls}>
+                  <Layers size={15} className="text-fg-subtle" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate">
+                    {h.name} {h.kind !== "project" && <span className="text-fg-subtle">in {h.projectName}</span>}
+                  </span>
+                  <span className="max-w-48 truncate text-2xs text-fg-subtle">{h.instance}</span>
+                </Command.Item>
+              ))}
+            </Command.Group>
+          )}
         </Command.List>
       </Command>
     </div>

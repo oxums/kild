@@ -31,6 +31,7 @@ import { SpinnerFill } from "@/ui/spinners";
 import { Tip } from "@/ui/tooltip";
 import { tokensApi } from "./api";
 import { choiceOf, cleanCode, codeFromParam, codeProblem, CODE_LENGTH, formatCode, lifetimeChoices, networkHint, osLabel, SCOPE_CHOICES, scopeChoices, type ScopeChoice } from "./device";
+import { PeerAccessTicks, PeerFrom, peerScopes } from "@/peers/Approval";
 import { ago, countdown, fullDate, humanDuration, parsePresets } from "./logic";
 import { OsIcon, ProblemCard, problemOf } from "./parts";
 import { tk } from "./queries";
@@ -191,13 +192,13 @@ function StateView({ d, state }: { d: DeviceRequest; state: DeviceRequest["state
     case "linked":
       return <Linked d={d} />;
     case "denied":
-      return <Notice icon={Ban} title="Denied. Nothing was linked." body="Your terminal shows that the sign-in was refused, and no token was made. If that was a mistake, run `kild link` again." />;
+      return <Notice icon={Ban} title="Denied. Nothing was linked." body={d.peerOrigin ? `${d.peerOrigin} sees nothing here. If that was a mistake, sign in from its Instances page again.` : "Your terminal shows that the sign-in was refused, and no token was made. If that was a mistake, run `kild link` again."} />;
     default:
       return (
         <Notice
           icon={Clock}
           title="This code has expired"
-          body={`The code ${d.userCode} stopped working ${fullDate(d.expiresAt)}, so nothing can be approved with it. Codes only last a few minutes to keep stolen links useless. Run \`kild link\` again for a new one.`}
+          body={`The code ${d.userCode} stopped working ${fullDate(d.expiresAt)}, so nothing can be approved with it. Codes only last a few minutes to keep stolen links useless. ${d.peerOrigin ? "Get a new one on the page that showed it." : "Run \`kild link\` again for a new one."}`}
           action={
             <Button size="sm" onClick={again}>
               Enter a new code
@@ -218,7 +219,7 @@ function RequestError({ err, code }: { err: unknown; code: string }) {
   );
   if (err instanceof ApiError) {
     if (err.status === 404)
-      return <Notice icon={SquareTerminal} title={`No sign-in is waiting for ${code}`} body="The code may be mistyped, or it was already used or cleaned up. Compare it with your terminal and enter it again, or run `kild link` for a new one." action={enter} />;
+      return <Notice icon={SquareTerminal} title={`No sign-in is waiting for ${code}`} body="The code may be mistyped, or it was already used or cleaned up. Compare it with where you got it and enter it again, or start over there: `kild link` in a terminal, or Sign in on the Instances page." action={enter} />;
     if (err.status === 429) {
       const wait = err.retryAfter ? humanDuration(Math.ceil(err.retryAfter / 60) * 60_000) : "a few minutes";
       return <Notice icon={Clock} tone="warn" title="Too many wrong codes" body={`Your account tried too many codes that don't exist, so checking is paused (auth.cli.code_attempts). Wait ${wait}, then reload this page. If you didn't type them, someone may be guessing: change your password.`} />;
@@ -268,6 +269,7 @@ function Approval({ d }: { d: DeviceRequest }) {
   const now = useTick(1000, true);
   const net = networkHint(d.network);
   const picked = choices.find((c) => c.id === scope) ?? choices[0]!;
+  const [ticks, setTicks] = useState<string[]>(d.scopes);
 
   const decide = async (kind: "approve" | "deny") => {
     setBusy(kind);
@@ -278,7 +280,7 @@ function Approval({ d }: { d: DeviceRequest }) {
           ? await tokensApi.denyDevice(d.userCode)
           : await tokensApi.approveDevice(d.userCode, {
               name: name.trim() && name.trim() !== d.tokenName ? name.trim() : undefined,
-              scopes: scope === own ? undefined : picked.scopes,
+              scopes: d.peerOrigin ? peerScopes(ticks) : scope === own ? undefined : picked.scopes,
               lifetimeSeconds: life === d.lifetimeSeconds * 1000 ? undefined : Math.round(life / 1000),
             });
       qc.setQueryData(tk.device(d.userCode), next);
@@ -296,19 +298,20 @@ function Approval({ d }: { d: DeviceRequest }) {
       <div className="mb-4 flex items-start gap-3">
         <OsIcon os={d.os} size={16} className="size-9 text-fg" />
         <div className="min-w-0">
-          <h2 className="text-base font-medium text-pretty text-fg">Link the Kild CLI to your account?</h2>
+          <h2 className="text-base font-medium text-pretty text-fg">{d.peerOrigin ? "Show this Kild on another one's page?" : "Link the Kild CLI to your account?"}</h2>
           <p className="mt-0.5 text-[13px] text-pretty text-fg-muted">
-            {d.clientName || "kild CLI"} {d.version} wants a token that acts as you.
+            {d.peerOrigin ? "Another Kild wants to show you this one on its Instances page, with your rights here." : `${d.clientName || "kild CLI"} ${d.version} wants a token that acts as you.`}
           </p>
         </div>
       </div>
 
       <div className="mb-4 flex flex-col items-center gap-1 rounded-lg bg-surface-2 px-3 py-3 shadow-[inset_0_0_0_1px_var(--color-line)]">
         <span className="font-mono text-[28px] leading-9 font-semibold tracking-[0.18em] text-fg select-all">{d.userCode}</span>
-        <span className="text-xs text-fg-muted">Check that this matches the code in your terminal</span>
+        <span className="text-center text-xs text-pretty text-fg-muted">{d.peerOrigin ? "Check that the page you came from shows the same code" : "Check that this matches the code in your terminal"}</span>
       </div>
 
       <dl className="mb-3 grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-xs">
+        {d.peerOrigin && <PeerFrom origin={d.peerOrigin} />}
         <dt className="text-fg-subtle">Machine</dt>
         <dd className="truncate text-fg-muted">
           <span className="text-fg">{d.hostname || "Unknown"}</span> · {osLabel(d.os, d.arch)}
@@ -316,7 +319,7 @@ function Approval({ d }: { d: DeviceRequest }) {
         <dt className="text-fg-subtle">Address</dt>
         <dd className="flex min-w-0 items-center gap-1.5">
           <span className="truncate font-mono text-fg-muted">{d.address}</span>
-          <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 text-[10px] leading-4", net.tone === "ok" ? "bg-live/14 text-live" : "bg-warning/14 text-warning")}>
+          <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 text-[10px] leading-4", d.peerOrigin && "hidden", net.tone === "ok" ? "bg-live/14 text-live" : "bg-warning/14 text-warning")}>
             {net.tone === "ok" ? <ShieldCheck size={10} aria-hidden /> : <ShieldAlert size={10} aria-hidden />}
             {net.tone === "ok" ? net.text : "Different network"}
           </span>
@@ -333,7 +336,7 @@ function Approval({ d }: { d: DeviceRequest }) {
         </dd>
       </dl>
 
-      {net.tone === "warn" && (
+      {net.tone === "warn" && !d.peerOrigin && (
         <div className="mb-3 flex gap-2.5 rounded-md bg-warning/10 px-3 py-2 text-xs text-pretty shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-warning)_30%,transparent)]">
           <ShieldAlert size={14} className="mt-0.5 shrink-0 text-warning" aria-hidden />
           <span className="text-fg">{net.text}. Someone may have sent you this link to get access to your account.</span>
@@ -341,10 +344,10 @@ function Approval({ d }: { d: DeviceRequest }) {
       )}
 
       <div className="mb-3 flex flex-col gap-3 border-t border-line pt-3">
-        <Row label="Access" hint={picked.id === "requested" ? `As the CLI asked: ${picked.scopes.join(", ")}.` : SCOPE_CHOICES[picked.id as Exclude<ScopeChoice, "requested">].hint}>
+        {d.peerOrigin ? <PeerAccessTicks ticks={ticks} onChange={setTicks} /> : <Row label="Access" hint={picked.id === "requested" ? `As the CLI asked: ${picked.scopes.join(", ")}.` : SCOPE_CHOICES[picked.id as Exclude<ScopeChoice, "requested">].hint}>
           <Segmented<ScopeChoice> size="sm" aria-label="What the token may do" value={scope} onChange={setScope} items={choices.map((c) => ({ value: c.id, label: c.label, disabled: c.disabled }))} />
-        </Row>
-        <Row label="Lifetime" hint={`Until ${fullDate(new Date(now + life).toISOString())}. The CLI renews it while you use it.`}>
+        </Row>}
+        <Row label="Lifetime" hint={`Until ${fullDate(new Date(now + life).toISOString())}. ${d.peerOrigin ? "That Kild" : "The CLI"} renews it while you use it.`}>
           <Segmented<string>
             size="sm"
             aria-label="Token lifetime"
@@ -353,7 +356,7 @@ function Approval({ d }: { d: DeviceRequest }) {
             items={lifetimes.map((c) => ({ value: String(c.ms), label: c.label, title: humanDuration(c.ms) }))}
           />
         </Row>
-        <Row label="Name" hint={name.trim() ? "How it shows under Settings › API tokens › Linked CLIs." : "Give it a name to approve, e.g. the machine's."}>
+        <Row label="Name" hint={name.trim() ? `How it shows under Settings › API tokens${d.peerOrigin ? "." : " › Linked CLIs."}` : "Give it a name to approve, e.g. the machine's."}>
           <Input aria-label="Token name" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} className="h-7 text-[13px]" />
         </Row>
       </div>
@@ -368,7 +371,13 @@ function Approval({ d }: { d: DeviceRequest }) {
 
       <p className="mb-3 flex items-center gap-1.5 text-xs text-fg">
         <TriangleAlert size={13} className="shrink-0 text-warning" aria-hidden />
-        Only approve if you just ran <Rich text="`kild link`" /> yourself.
+        {d.peerOrigin ? (
+          "Only approve if you just clicked Sign in on that page yourself."
+        ) : (
+          <span>
+            Only approve if you just ran <Rich text="`kild link`" /> yourself.
+          </span>
+        )}
       </p>
       {/* Deny weighs as much as Approve (cross-device BCP 6.1.14); neither changes width while busy. */}
       <div className="grid grid-cols-2 gap-2">
@@ -404,10 +413,16 @@ function Waiting({ d }: { d: DeviceRequest }) {
         <SpinnerFill size={18} />
       </span>
       <h2 className="text-base font-medium text-fg" aria-live="polite">
-        Approved. Waiting for your terminal...
+        {d.peerOrigin ? "Allowed. Waiting for the other page..." : "Approved. Waiting for your terminal..."}
       </h2>
       <p className="text-[13px] text-pretty text-fg-muted">
-        <span className="text-fg">{d.hostname || "The CLI"}</span> picks the token up on its next check, within a few seconds. Keep <Rich text="`kild link`" /> running. If it stopped, run it again: nothing was linked yet.
+        {d.peerOrigin ? (
+          "It picks its access up within a few seconds. Leave that page open until then."
+        ) : (
+          <>
+            <span className="text-fg">{d.hostname || "The CLI"}</span> picks the token up on its next check, within a few seconds. Keep <Rich text="`kild link`" /> running. If it stopped, run it again: nothing was linked yet.
+          </>
+        )}
       </p>
     </div>
   );
@@ -418,10 +433,10 @@ function Linked({ d }: { d: DeviceRequest }) {
     <div className="flex flex-col items-center gap-2 py-2 text-center">
       <CheckBurst />
       <h2 className="text-base font-medium text-fg" aria-live="polite">
-        Linked. You can close this tab.
+        {d.peerOrigin ? "Done. Close this tab and go back to that page." : "Linked. You can close this tab."}
       </h2>
       <p className="text-[13px] text-pretty text-fg-muted">
-        <span className="text-fg">{d.hostname || "Your terminal"}</span> is signed in. Revoke it any time under{" "}
+        <span className="text-fg">{d.peerOrigin || d.hostname || "Your terminal"}</span> is signed in. Revoke it any time under{" "}
         <Link to="/tokens" className="text-fg underline-offset-2 hover:underline">
           Settings › API tokens
         </Link>

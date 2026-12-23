@@ -270,6 +270,14 @@ export const nodesRoute = createRoute({
   component: lazyRouteComponent(() => import("@/nodes/NodesPage"), "NodesPage"),
 });
 
+/** All your Kild instances on one page (web/src/peers, D377). add: the Add sheet is open; open: sign in to this one. */
+export const instancesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/settings/instances",
+  validateSearch: (s: Record<string, unknown>): { add?: true; open?: string } => ({ add: s.add === true || s.add === "true" ? true : undefined, open: str(s.open) }),
+  component: lazyRouteComponent(() => import("@/peers/InstancesPage"), "InstancesPage"),
+});
+
 export const cacheSettingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings/cache",
@@ -490,7 +498,7 @@ const routeTree = rootRoute.addChildren([
   sshAuthorizeRoute,
   chatLinkRoute,
   bareRoute.addChildren([sandboxTerminalRoute]),
-  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, devboxesRoute, settingsRoute, componentsRoute, componentIndexRoute, componentRoute, doctorRoute, capacityRoute, templatesRoute.addChildren([templateRoute]), flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, automationsRoute, cacheSettingsRoute, updatesSettingsRoute, nodesRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute, capturesRoute]),
+  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, devboxesRoute, settingsRoute, componentsRoute, componentIndexRoute, componentRoute, doctorRoute, capacityRoute, templatesRoute.addChildren([templateRoute]), flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, automationsRoute, cacheSettingsRoute, updatesSettingsRoute, nodesRoute, instancesRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute, capturesRoute]),
 ]);
 
 export const router = createRouter({

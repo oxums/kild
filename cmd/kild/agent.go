@@ -20,6 +20,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/agent"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/initsys"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/plugins/container/container"
@@ -141,6 +142,9 @@ func agentStatusCmd(cfgPath *string) *cobra.Command {
 				_, _ = fmt.Fprintf(out, "\nnode of another Kild:\n  %s %s (%s) %s to %s\n", mark, n.Name, n.NodeId, n.State, n.Server)
 				if n.Detail != "" {
 					_, _ = fmt.Fprintf(out, "    %s\n", n.Detail)
+				}
+				if n.State != "connected" {
+					_, _ = fmt.Fprintf(out, "    its log: %s\n", initsys.Host().Logs("kild-agent", 50))
 				}
 			}
 			comps, err := cl.Agent.ListComponents(ctx, connect.NewRequest(&agentv1.ListComponentsRequest{}))

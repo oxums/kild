@@ -401,7 +401,7 @@ func TestFence(t *testing.T) {
 	if _, err := x.c.Detach(t.Context(), connect.NewRequest(&volumev1.DetachRequest{VolumeId: "v", Fence: 2})); err != nil {
 		t.Fatal(err)
 	}
-	wantErr(t, attach(1, true), connect.CodeFailedPrecondition, "newer decision")
+	wantErr(t, attach(1, true), connect.CodeFailedPrecondition, "is older than the last time")
 	wantErr(t, attach(2, false), connect.CodeFailedPrecondition, "moved to another machine")
 	_, err := x.resize("v", 128<<20)
 	wantErr(t, err, connect.CodeFailedPrecondition, "moved to another machine")

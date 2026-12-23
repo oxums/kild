@@ -38,7 +38,7 @@ func (m *Meta) Attach(req *volumev1.AttachRequest) (changed bool, err error) {
 		return false, m.ClosedErr()
 	case m.Closed && f == m.Fence:
 		return false, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf(
-			"volume %s was closed on this machine by decision %d, and only a newer one opens it again. Move it back: kild volumes move <volume> --to <node>", m.VolumeID, m.Fence))
+			"this machine's copy of volume %s is closed since the volume was moved away, and this request is older than what would open it again (move %d). To use the volume on this machine, move it back: kild volumes move <volume> --to <node>", m.VolumeID, m.Fence))
 	default:
 		changed = f > m.Fence // and so for every closed volume that gets here
 		m.Fence, m.Closed = f, false
@@ -65,13 +65,9 @@ func (m *Meta) Detach(req *volumev1.DetachRequest) (changed bool, err error) {
 }
 
 func (m *Meta) oldFence(f uint64) error {
-	what := fmt.Sprintf("this request belongs to decision %d", f)
-	if f == 0 {
-		what = "this request names none"
-	}
 	return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf(
-		"volume %s: a newer decision (%d) says which machine writes it, and %s. The volume was given to another machine, or again to this one, since. "+
-			"Nothing needs to be done if its service runs elsewhere; otherwise deploy the service again", m.VolumeID, m.Fence, what))
+		"this request for volume %s is older than the last time Kild chose the machine that writes it (request %d, last %d), so it is refused to keep two machines from writing the same data. "+
+			"Nothing needs to be done if its service runs elsewhere; otherwise deploy the service again", m.VolumeID, f, m.Fence))
 }
 
 // ClosedErr says why nothing may use the volume here, nil when it is open.

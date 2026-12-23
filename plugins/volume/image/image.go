@@ -554,7 +554,10 @@ func (d *driver) build(ctx context.Context, c Config, m *dir.Meta) (err error) {
 	if err := dir.WriteMeta(tmp, m); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(c.Dir, m.VolumeID))
+	if err := os.Rename(tmp, filepath.Join(c.Dir, m.VolumeID)); err != nil {
+		return err
+	}
+	return dir.SyncDir(c.Dir) // the core never makes it again, so it has to be there after a power cut
 }
 
 // grow lengthens a volume's file, attached or not, then records it; callers hold d.mu.

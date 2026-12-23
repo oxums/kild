@@ -390,7 +390,7 @@ func (t *Transfer) arrived(root string, start *volumev1.ImportStart, extra []byt
 	}
 	if m.Fence > start.Fence || !m.Arriving {
 		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf(
-			"while volume %s was copied for decision %d, a newer one (%d) was made about it. This copy is not used", m.VolumeID, start.Fence, m.Fence))
+			"volume %s was moved or started again while this copy of it arrived (copy %d, last %d), so the copy is not used. If the volume should be on this machine, start the move again: kild volumes move <volume> --to <node>", m.VolumeID, start.Fence, m.Fence))
 	}
 	dir := filepath.Join(root, m.VolumeID)
 	if len(extra) > 0 {

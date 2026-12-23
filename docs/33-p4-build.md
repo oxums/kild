@@ -61,7 +61,7 @@ Read from the code on 2026-12-21 (`58efd5d1`). Done means usable end to end; par
 | More backends | `c/kvm`, `c/kubernetes`, `v/csi`, PVM | Missing | Design only ([05-runtime-backends.md](05-runtime-backends.md)) | Everything. PVM: Q6 |
 | More components | `e/gateway` | **Dropped: done** in P3 | `plugins/egress/gateway/` | Only per-node peers, a note in `gateway.go`; `mesh` takes it |
 | More components | `e/ts` | **Dropped: done** (D109) | `plugins/egress/ts/` | Nothing |
-| More components | `e/cf` | Missing | `n/cf` is a different thing: a Cloudflare Tunnel for incoming traffic (`plugins/ingress/cf/`) | Everything |
+| More components | `e/cf` | Not built: failed its check (D369) | `n/cf` is a different thing: a Cloudflare Tunnel for incoming traffic (`plugins/ingress/cf/`) | Everything |
 | More components | `f/source` presets | Built (D361) | Nine languages (`plugins/function/source/preset.go`, `presets/`) | The first green run of the CI job `presets` |
 | More components | `f/wasm` W0 to W5 | Built (D334 to D342, D355, D358, D363, D367) | `tools/f-wasm/`, `plugins/function/wasm/`, `core/dataapi/sql/`, `core/functions/compile.go` | Spin apps from their real registries on a real server |
 | Ecosystem | Package signing and trust tiers | **Dropped: done** (D99) | `core/component/packages.go`, `minisign.go`, `tier.go`, `negotiate.go`; unsigned packages refused unless `component.packages.allow_unsigned`; `kild components pack` | Nothing in the code. The release key does not exist (Q9) |
@@ -120,7 +120,7 @@ The owner's machine runs about three agents at once. A wave starts when the one 
 | 6 | `wasm5` | `f/wasm` W5: Spin apps, a shared compile cache, WASM components | `wasm4`, `mesh` |
 | P4c | `kubernetes` | `c/kubernetes` and `v/csi`: a cluster as one target | `index`; Q12 |
 | P4c | `incus` | `c/kvm`: virtual machines through Incus | `mesh`; Q13 |
-| P4c | `ecf` | `e/cf`: Cloudflare Mesh private routes | Q14 |
+| P4c | `ecf` | `e/cf`: Cloudflare Mesh private routes. **Stopped at its check, not built** (D369) | Q14 |
 
 Exit criteria covered: two nodes and power off (`placement`), a container and a microVM by name (`mesh`, `microvm`), Postgres over two nodes (`pgha`), sandbox resume (`snapshots`), the index (`index`), arm64 (`placement`), WASM languages (`wasm4`).
 
@@ -1073,6 +1073,8 @@ export default defineProject({ project: "shop", environments: ["production", "st
 
 #### `ecf`: private routes through Cloudflare Mesh (D369)
 
+**Stopped at the check on 2026-12-23, not built.** The first commit was to be a check: can the host's client route only chosen private ranges and leave everything else, DNS included, to the host? **No, by Cloudflare's documentation; no client was tested.** Include mode limits the IP traffic [cf-split], but Cloudflare requires Traffic and DNS mode for Mesh nodes [cf-mesh] and for enrolled devices [cf-mesh-devices], and in that mode the client takes over the host's DNS [cf-client-arch]. Unless `dnsUpstreams` is set, Kild's resolver forwards to the host's, so every project's lookups would go through that Cloudflare account. Cloudflare also advises against running it beside Tailscale or on a machine with a DNS service [cf-mesh-best]. Q14's default for this case is to drop the package. The quotes, one unsupported mode that only a real account could test, and the other ways are in D369. The nearest is Cloudflare's container image in a network namespace of its own; it needs the owner's yes, because Kild would then run a Mesh node itself. The brief below stays as it was written, for that case; its engineering part would change.
+
 **Scope.** `e/cf`: an environment reaches private networks that a Cloudflare Mesh routes. Private destinations only. No fixed public address on free plans, and the page says so.
 
 **Owns.** New `plugins/egress/cf/`, one card in the egress picker.
@@ -1192,10 +1194,14 @@ export default defineProject({ project: "shop", environments: ["production", "st
 | [incus-client] | Search | Incus Go client, https://pkg.go.dev/github.com/lxc/incus/v6/client |
 | [cf-mesh] | Opened | Cloudflare Mesh, get started, https://developers.cloudflare.com/mesh/get-started/ |
 | [cf-mesh-blog] | Search | Cloudflare Mesh, announcement, https://blog.cloudflare.com/mesh/ |
+| [cf-mesh-devices] | Opened 2026-12-23 | Cloudflare Mesh, connect two devices, https://developers.cloudflare.com/mesh/guides/connect-client-devices/ |
+| [cf-mesh-best] | Opened 2026-12-23 | Cloudflare Mesh, best practices, https://developers.cloudflare.com/mesh/best-practices/ |
+| [cf-split] | Opened 2026-12-23 | Cloudflare One Client, Split Tunnels, https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/route-traffic/split-tunnels/ |
+| [cf-client-arch] | Opened 2026-12-23 | Cloudflare One Client, architecture, https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/route-traffic/client-architecture/ |
 
 From memory (open before relying on them): Grafana's plugin signature levels; `csi-sanity`; RFC 7386 merge patches; `pg_hba.conf` lines that `initdb` writes for replication; WireGuard's 180 second limit for a session; erofs-utils building an image from a tar; Rust's and .NET's usual handler shapes.
 
-Facts to verify by the builder that needs them: whether arm64 runners have `/dev/kvm` (the probe in `linux-root` answers it); that `pg_basebackup` ships in every official Postgres tag; the current rules of Cloudflare's client for split routing; Connect servers on unix sockets in Rust and Python; how much memory an etcd voter needs in practice.
+Facts to verify by the builder that needs them: whether arm64 runners have `/dev/kvm` (the probe in `linux-root` answers it); that `pg_basebackup` ships in every official Postgres tag; Connect servers on unix sockets in Rust and Python; how much memory an etcd voter needs in practice.
 
 ## Exit (lead, after each wave and after all)
 

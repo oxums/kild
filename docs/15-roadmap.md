@@ -241,7 +241,7 @@ Moved out of P4 by the owner on 2026-12-21; nothing was cut. Built after P4b. Th
 |---|---|
 | Kubernetes | `c/kubernetes` with `v/csi`: a cluster as one target, in a package of its own |
 | Virtual machines | `c/kvm` through Incus, and emulation on it |
-| Outgoing traffic | `e/cf`: Cloudflare Mesh private routes |
+| Outgoing traffic | `e/cf`: Cloudflare Mesh private routes. Not built: by Cloudflare's documentation a Mesh takes the host's DNS too, so the host's client cannot be limited to private ranges (checked 2026-12-23, D369). Other ways wait for the owner |
 | Isolation | PVM as an experimental option: microVMs on hosts without KVM. It needs a patched host kernel |
 
 ## Risks

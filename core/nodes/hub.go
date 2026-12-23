@@ -431,8 +431,10 @@ func (l *listener) close() { _ = l.srv.Close(); _ = l.ln.Close() }
 
 // slots bounds the connections that have not proven anything yet, in all, per
 // address and in time, so strangers cannot use up the server's file descriptors.
-// When all are taken, the oldest of the address that holds the most makes room: a
-// node proves itself in a moment, so holding connections open does not keep it out.
+// When an address has its share, its own oldest makes room; when all are taken, the
+// oldest of the address that holds the most does. A node proves itself in a moment,
+// so holding connections open does not keep it out, not even from its own machine:
+// what runs on a node shares its address.
 type slots struct {
 	net.Listener
 	max  func() int
@@ -482,13 +484,11 @@ func (l *slots) Accept() (net.Conn, error) {
 		most := l.max()
 		c := &slot{Conn: raw, l: l, from: from}
 		l.mu.Lock()
-		if l.each[from] >= max(2*maxIndex, most/4) {
-			l.mu.Unlock()
-			_ = raw.Close()
-			continue
-		}
 		var oldest *slot
-		if len(l.open) >= most {
+		if l.each[from] >= max(2*maxIndex, most/4) {
+			oldest = l.open[slices.IndexFunc(l.open, func(o *slot) bool { return o.from == from })]
+			l.leave(oldest)
+		} else if len(l.open) >= most {
 			crowd := 0
 			for _, n := range l.each {
 				crowd = max(crowd, n)

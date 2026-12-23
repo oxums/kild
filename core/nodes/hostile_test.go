@@ -203,16 +203,23 @@ func TestUnreadableAuthorityIsKept(t *testing.T) {
 	must(t, err)
 }
 
-// Strangers who hold connections open cannot keep a node out, and none is held for ever.
+// Strangers who hold connections open cannot keep a node out, and none is held for
+// ever: neither when they take every place, nor when they take all that one address
+// gets, which a node shares with what runs on it.
 func TestStrangersCannotHoldTheDoor(t *testing.T) {
+	t.Run("every place", func(t *testing.T) { holdTheDoor(t, 4, 6) })
+	t.Run("all of one address", func(t *testing.T) { holdTheDoor(t, 64, 2*maxIndex+2) })
+}
+
+func holdTheDoor(t *testing.T, most, held int) {
 	r := newRig(t)
-	r.set("cluster.listen.max_pending", 4)
+	r.set("cluster.listen.max_pending", most)
 	r.set("cluster.dial.timeout", 1000)
 	tok := r.token("berlin-1", "")
 	x := r.machine("x")
 	x.root = r.root()
 	var last func(string) error
-	for range 6 {
+	for range held {
 		c, _, err := x.dial()
 		must(t, err)
 		defer func() { _ = c.Close() }()

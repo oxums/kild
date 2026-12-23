@@ -664,6 +664,10 @@ func TestJudge(t *testing.T) {
 		}
 	}
 	f, i := good(), img()
+	has(t, f.build(), "--build-arg BASE=postgres:17 -t <registry>/postgres-ha:17 https://github.com/oxums/kild.git#master:images/postgres-ha,") // it works where Kild's source is not
+	f.Image, f.Libc = "postgres:17-alpine", "musl"
+	has(t, f.build(), "BASE=postgres:17 ")
+	f, i = good(), img()
 	i.Libc = "glibc 2.36" // text sorts the same in databases with C or ICU
 	f.Collations = nil
 	if err := firstBlock(judge(f, i, "img", 1)); err != nil {

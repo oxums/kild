@@ -146,17 +146,14 @@ func judge(f *Facts, img *ImageFacts, image string, replicas int) []Finding {
 	if img == nil {
 		return out
 	}
-	build := func(base string) string {
-		return "Build the group's image on yours and use that: docker build --build-arg BASE=" + base + " -t <registry>/postgres-ha:" + fmt.Sprint(f.major()) + " images/postgres-ha, push it, then kild config set pgha.image <registry>/postgres-ha:{major}."
-	}
 	if img.Major != f.major() {
 		no("image_version", fmt.Sprintf("%s holds Postgres %d", image, img.Major), fmt.Sprintf("The database runs %d, and its files only start with that.", f.major()), "Put {major} into pgha.image, or name an image of the same version.")
 	}
 	if img.Patroni == "" {
-		no("image_no_patroni", image+" has no Patroni", "Without it nothing decides who the primary is.", build(f.Image))
+		no("image_no_patroni", image+" has no Patroni", "Without it nothing decides who the primary is.", f.build())
 	}
 	if missing := absent(f, img); len(missing) > 0 {
-		no("extensions_missing", "The group's image lacks "+strings.Join(missing, ", "), "The database uses that, and a member without it does not start or can't answer.", build(f.Image))
+		no("extensions_missing", "The group's image lacks "+strings.Join(missing, ", "), "The database uses that, and a member without it does not start or can't answer.", f.build())
 	}
 	switch {
 	case strings.HasPrefix(f.Libc, "musl") != strings.HasPrefix(img.Libc, "musl"):
@@ -164,9 +161,24 @@ func judge(f *Facts, img *ImageFacts, image string, replicas int) []Finding {
 			"Move the data into an image on Debian first: back it up, switch the image to postgres:"+fmt.Sprint(f.major())+" with an empty volume, restore the backup, then try again.")
 	case f.Libc != img.Libc && len(f.Collations) > 0:
 		no("other_libc", "The group's image has another version of the C library", "The database runs with "+f.Libc+", the image has "+img.Libc+", and "+strings.Join(f.Collations, ", ")+" may sort differently in it. Then indexes on text give wrong answers.",
-			"Deploy the database with the newest postgres:"+fmt.Sprint(f.major())+" first, and run REINDEX DATABASE and ALTER DATABASE … REFRESH COLLATION VERSION in it. Or keep your version: "+build(f.Image))
+			"Deploy the database with the newest postgres:"+fmt.Sprint(f.major())+" first, and run REINDEX DATABASE and ALTER DATABASE … REFRESH COLLATION VERSION in it. Or keep your version: "+f.build())
 	}
 	return out
+}
+
+// buildContext is the folder with the image's Dockerfile, which docker build
+// reads by itself: the machine of whoever reads the message has no copy of it.
+const buildContext = "https://github.com/oxums/kild.git#master:images/postgres-ha"
+
+// build says how to make an image for a group of this database, on the one it
+// runs now: that has its extensions and sorts text as its indexes do.
+func (f *Facts) build() string {
+	base := f.Image
+	if strings.HasPrefix(f.Libc, "musl") { // Alpine, which members can't be
+		base = "postgres:" + fmt.Sprint(f.major())
+	}
+	tag := " <registry>/postgres-ha:" + fmt.Sprint(f.major())
+	return "Build the group's image on yours and use that: docker build --build-arg BASE=" + base + " -t" + tag + " " + buildContext + ", then docker push" + tag + ", then kild config set pgha.image <registry>/postgres-ha:{major}."
 }
 
 // absent names the extensions and libraries in use that the image lacks, with where they are used.

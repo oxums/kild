@@ -293,7 +293,7 @@ func (m *Manager) check(ctx context.Context, g *Group) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	img, err := m.World.Image(ctx, g.EnvironmentID, g.ResourceID, g.Next.Image)
+	img, err := m.World.Image(ctx, g.EnvironmentID, g.ResourceID, g.Next.Image, f)
 	if err != nil {
 		return false, err
 	}

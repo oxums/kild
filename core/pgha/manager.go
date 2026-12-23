@@ -65,7 +65,7 @@ type World interface {
 	// Facts asks the database as it runs before a conversion.
 	Facts(ctx context.Context, envID, resID string) (*Facts, error)
 	// Image looks into the group's image, on the machine of the database.
-	Image(ctx context.Context, envID, resID, image string) (*ImageFacts, error)
+	Image(ctx context.Context, envID, resID, image string, f *Facts) (*ImageFacts, error)
 	// Backup starts a backup (id "") or asks how it is.
 	Backup(ctx context.Context, envID, resID, id string) (newID string, done bool, err error)
 	// SQL runs statements in a member as the superuser, through its own socket.

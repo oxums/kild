@@ -27,7 +27,7 @@ func (haWorld) Facts(context.Context, string, string) (*pgha.Facts, error) {
 		Settings: map[string]string{"max_connections": "100", "wal_level": "replica", "max_wal_senders": "10", "max_replication_slots": "10"}, Extensions: map[string][]string{},
 		Name: "Postgres", Image: "postgres:16", MountPath: "/var/lib/postgresql/data", Node: "server", Used: 1 << 20, Size: 1 << 30, Free: 1 << 30}, nil
 }
-func (haWorld) Image(context.Context, string, string, string) (*pgha.ImageFacts, error) {
+func (haWorld) Image(context.Context, string, string, string, *pgha.Facts) (*pgha.ImageFacts, error) {
 	return nil, errNobody
 }
 func (haWorld) SQL(context.Context, string, string, string) (string, error) { return "", errNobody }

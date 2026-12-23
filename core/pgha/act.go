@@ -210,7 +210,7 @@ func (m *Manager) Plan(ctx context.Context, q Request) (*Plan, error) {
 	}
 	ictx, cancel := context.WithTimeout(ctx, setLook.Get(m.Config, m.chain(ctx, g.ProjectID, q.EnvironmentID)))
 	defer cancel()
-	img, err := m.World.Image(ictx, q.EnvironmentID, q.ResourceID, p.image)
+	img, err := m.World.Image(ictx, q.EnvironmentID, q.ResourceID, p.image, f)
 	switch {
 	case errors.As(err, &no):
 		out.Findings = append(out.Findings, Finding{no.Code, no.What, no.Why, no.Fix, true})

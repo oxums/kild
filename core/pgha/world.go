@@ -34,7 +34,7 @@ func (c Containers) ready(ctx context.Context, envID, resID string) (*backup.Liv
 	}
 	switch {
 	case !l.Postgres:
-		return nil, nil, refuse("not_postgres", l.Name+" is not a Postgres database", "Groups are for Postgres. Other engines have templates with replicas of their own.", "Look for one in the catalog (kild templates list).", nil)
+		return nil, nil, refuse("not_postgres", l.Name+" is not a Postgres database", "Groups are for Postgres. Other engines have templates with replicas of their own.", "Look for one in the catalog (kild templates --category database).", nil)
 	case l.VolumeKey == "":
 		return nil, nil, refuse("no_volume", l.Name+" has no volume", "Its data lives in its container and is gone with it.", "Attach a volume, deploy, then try again.", nil)
 	case l.DeploymentID == "" || l.Asleep:
@@ -130,7 +130,7 @@ func (c Containers) helper(ctx context.Context, l *backup.Live, member, image st
 }
 
 // Image implements World.
-func (c Containers) Image(ctx context.Context, envID, resID, image string) (*ImageFacts, error) {
+func (c Containers) Image(ctx context.Context, envID, resID, image string, f *Facts) (*ImageFacts, error) {
 	l, err := c.Backups.LiveMember(ctx, envID, resID)
 	if err != nil {
 		return nil, err
@@ -141,7 +141,7 @@ func (c Containers) Image(ctx context.Context, envID, resID, image string) (*Ima
 			return nil, ctx.Err()
 		}
 		return nil, refuse("image_missing", "The group's image can't be started: "+image, err.Error(),
-			"Is it published, and may this server pull it? Build it yourself: docker build --build-arg MAJOR=<version> -t <registry>/postgres-ha:<version> images/postgres-ha, push it, then kild config set pgha.image <registry>/postgres-ha:{major}.", err)
+			"Check that it is published and that this machine may pull it. "+f.build(), err)
 	}
 	return readImage(raw), nil
 }

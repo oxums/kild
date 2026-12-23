@@ -44,7 +44,7 @@ var (
 	setReplicas = config.NewInt("pgha.replicas", 1,
 		config.Desc("Replicas", "How many copies besides the primary the wizard suggests. Each is on a machine of its own."), config.Range(1, 8), scoped)
 	setImage = config.NewString("pgha.image", "ghcr.io/lu2000luk/kild-postgres-ha:{major}",
-		config.Desc("Image of the members", "The official Postgres image with Patroni in it; {major} is the version. For extensions it lacks, build your own: docker build --build-arg BASE=<your image> images/postgres-ha."), scoped)
+		config.Desc("Image of the members", "The official Postgres image with Patroni in it; {major} is the version. For extensions it lacks, build your own: docker build --build-arg BASE=<your image> "+buildContext+"."), scoped)
 	setVoterImage = config.NewString("pgha.voter.image", VoterImage,
 		config.Desc("Image of the voters", "etcd 3.6 or later."), config.IsAdvanced())
 	setVoterMemory = config.NewInt("pgha.voter.memory", 128<<20,

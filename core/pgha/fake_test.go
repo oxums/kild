@@ -422,7 +422,7 @@ func (w *world) Facts(context.Context, string, string) (*Facts, error) {
 	return f, nil
 }
 
-func (w *world) Image(_ context.Context, _, _, image string) (*ImageFacts, error) {
+func (w *world) Image(_ context.Context, _, _, image string, _ *Facts) (*ImageFacts, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if f := w.images[image]; f != nil {

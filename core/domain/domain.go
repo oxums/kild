@@ -159,9 +159,13 @@ type Token struct {
 	TrustID   string `json:"trustId,omitempty"`   // federated tokens: the trust rule that issued it
 	Subject   string `json:"subject,omitempty"`   // federated tokens: the OIDC subject it was exchanged for
 	// CLI browser sign-in (D178): Source "cli" marks tokens minted for `kild link`; Device says where.
-	Source string       `json:"source,omitempty" enum:"cli"`
+	// Source "peer" marks tokens another Kild's Instances page got (D377); core/auth confines them to a few routes.
+	Source string       `json:"source,omitempty" enum:"cli,peer"`
 	Device *TokenDevice `json:"device,omitempty"`
 }
+
+// SourcePeer is Token.Source of a token made for another Kild (core/tokens, core/peers).
+const SourcePeer = "peer"
 
 // TokenDevice is where a CLI token was linked from (core/tokens device grant).
 type TokenDevice struct {
@@ -171,6 +175,7 @@ type TokenDevice struct {
 	Arch     string `json:"arch" doc:"GOARCH: amd64, arm64."`
 	Version  string `json:"version" doc:"The client's version."`
 	IP       string `json:"ip" doc:"The address that started the sign-in."`
+	Origin   string `json:"origin,omitempty" doc:"Of a peer: the address of the Kild whose Instances page uses the token."`
 }
 
 // ---- tenancy ----

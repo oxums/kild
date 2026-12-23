@@ -1,0 +1,123 @@
+package tokens
+
+// Tokens another Kild gets for its Instances page (D377), through the same
+// browser sign-in as the CLI. core/auth confines them to a few routes; the
+// addresses here are the pages whose browsers may read those (core/api/cors.go).
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
+)
+
+// KindPeerLink: another Kild that may use this one. ID: the token's id; scope user.
+const KindPeerLink = "peer.link"
+
+// PeerScopes is all that another Kild's Instances page can be given: see the
+// state, see names and alerts, install updates (only when the person ticks it).
+var PeerScopes = []string{"instance:read", "project:read", "instance:update"}
+
+// notForPeers is the first scope that another Kild may not have.
+func notForPeers(scopes []string) string {
+	for _, s := range scopes {
+		if !slices.Contains(PeerScopes, s) {
+			return s
+		}
+	}
+	return ""
+}
+
+// PeerOrigin is raw as a browser writes it in an Origin header, or "" when it is not one.
+func PeerOrigin(raw string) string {
+	u, err := url.Parse(strings.ToLower(strings.TrimSpace(raw)))
+	if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Hostname() == "" || u.User != nil || len(u.Host) > 260 ||
+		u.Path != "" && u.Path != "/" || u.RawQuery != "" || u.Fragment != "" {
+		return ""
+	}
+	host := u.Host
+	if u.Scheme == "https" {
+		host = strings.TrimSuffix(host, ":443")
+	} else {
+		host = strings.TrimSuffix(host, ":80")
+	}
+	return u.Scheme + "://" + host
+}
+
+type peerLink struct {
+	Origin string `json:"origin"`
+}
+
+// putPeerLink notes which page t is for, when it is another Kild's.
+func putPeerLink(ctx context.Context, st interface {
+	PutRecord(ctx context.Context, r *store.Record) error
+}, t *domain.Token) error {
+	if t.Source != domain.SourcePeer || t.Device == nil || t.Device.Origin == "" {
+		return nil
+	}
+	b, err := json.Marshal(peerLink{Origin: t.Device.Origin})
+	if err != nil {
+		return err
+	}
+	return st.PutRecord(ctx, &store.Record{Kind: KindPeerLink, ID: t.ID, Scope: "user", ScopeID: t.UserID, Data: b})
+}
+
+// PeerAccess is one token that another Kild's Instances page holds.
+type PeerAccess struct {
+	Origin string
+	Token  *domain.Token
+}
+
+// PeerAccesses lists the working tokens of other Kilds' Instances pages, and forgets the rest.
+// One query for the links and one for each person who allowed one.
+func (s *Service) PeerAccesses(ctx context.Context) ([]PeerAccess, error) {
+	byUser := map[string][]*store.Record{}
+	for page := (store.Page{Limit: 500}); ; {
+		l, err := s.st.ListRecords(ctx, store.RecordFilter{Kind: KindPeerLink}, page)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range l.Items {
+			byUser[r.ScopeID] = append(byUser[r.ScopeID], r)
+		}
+		if l.Next == "" {
+			break
+		}
+		page.After = l.Next
+	}
+	var out []PeerAccess
+	now := s.now()
+	for userID, links := range byUser {
+		list, err := s.st.ListTokens(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		switch u, err := s.st.GetUser(ctx, userID); {
+		case errors.Is(err, store.ErrNotFound):
+			list = nil
+		case err != nil:
+			return nil, err
+		case u.DisabledAt != nil:
+			continue // they may be let in again: kept, but nothing of theirs works
+		}
+		for _, r := range links {
+			i := slices.IndexFunc(list, func(t *domain.Token) bool { return t.ID == r.ID && Active(t, now) })
+			var l peerLink
+			if json.Unmarshal(r.Data, &l) == nil && i >= 0 {
+				out = append(out, PeerAccess{Origin: l.Origin, Token: list[i]})
+			} else if now.Sub(r.CreatedAt) > time.Hour {
+				_ = s.st.DeleteRecord(ctx, KindPeerLink, r.ID)
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b PeerAccess) int {
+		return strings.Compare(a.Origin+a.Token.ID, b.Origin+b.Token.ID)
+	})
+	return out, nil
+}

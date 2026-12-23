@@ -38,6 +38,9 @@ const (
 	// Edit may Stage; a token scoped to "stage" may only Stage, so it can
 	// propose a changeset for review but never apply one (the assistant, D106).
 	Stage Action = "stage"
+	// Update: install a newer Kild on the instance. Who may Manage may Update; a token scoped to
+	// "instance:update" may only do this, for the Instances page of another Kild (D377).
+	Update Action = "update"
 )
 
 // Kind is the type of resource.
@@ -75,6 +78,9 @@ func Decide(roles domain.Roles, p *auth.Principal, a Action, r Resource) bool {
 	if a == Stage { // the roles that edit stage
 		a = Edit
 	}
+	if a == Update { // the roles that manage update
+		a = Manage
+	}
 	if roles.Instance == domain.InstanceOwner || roles.Instance == domain.InstanceAdmin {
 		return true
 	}
@@ -108,6 +114,12 @@ func Decide(roles domain.Roles, p *auth.Principal, a Action, r Resource) bool {
 // a token for one project, or with only some scopes, is no admin's.
 func Admin(p *auth.Principal, a Action) bool {
 	return p != nil && p.User != nil && p.IsAdmin() && Decide(domain.Roles{Instance: p.User.Role}, p, a, Resource{Kind: KindInstance})
+}
+
+// CredentialMay reports whether p's credential, whoever's it is, may do a to things of kind k: for
+// operations that find what a person may see by their roles alone.
+func CredentialMay(p *auth.Principal, a Action, k Kind) bool {
+	return p != nil && tokenAllows(p.Token, a, Resource{Kind: k})
 }
 
 // effective is the project role: the project override, else the workspace role mapped.
@@ -165,7 +177,7 @@ func tokenAllows(t *domain.Token, a Action, r Resource) bool {
 	}
 	switch t.Type {
 	case domain.TokenProject, domain.TokenDeploy, domain.TokenFederated:
-		if a == Manage || !tokenReaches(t, a, r) {
+		if a == Manage || a == Update || !tokenReaches(t, a, r) {
 			return false
 		}
 		if t.Type == domain.TokenDeploy && a != Read && a != Deploy {
@@ -177,6 +189,9 @@ func tokenAllows(t *domain.Token, a Action, r Resource) bool {
 	}
 	for _, s := range t.Scopes {
 		if s == "*" || s == string(a) || s == string(r.Kind)+":"+string(a) || s == string(r.Kind)+":*" {
+			return true
+		}
+		if a == Update && (s == string(Manage) || s == string(r.Kind)+":"+string(Manage)) { // manage includes updating
 			return true
 		}
 		if a == Stage && (s == string(Edit) || s == string(r.Kind)+":"+string(Edit)) { // edit includes staging
@@ -384,7 +399,7 @@ func (a *Authorizer) Event(ctx context.Context, p *auth.Principal, ev *domain.Ev
 	if ev.Topic == domain.TopicInstance && strings.HasPrefix(ev.Kind, "component.") {
 		return a.Topic(ctx, p, domain.TopicComponent(ev.SubjectID))
 	}
-	if ev.Topic == domain.TopicInstance && (strings.HasPrefix(ev.Kind, "secrets.") || strings.HasPrefix(ev.Kind, "instance_export.") || strings.HasPrefix(ev.Kind, "images.")) { // master key audit, instance exports, node image prunes: admins only
+	if ev.Topic == domain.TopicInstance && (strings.HasPrefix(ev.Kind, "secrets.") || strings.HasPrefix(ev.Kind, "instance_export.") || strings.HasPrefix(ev.Kind, "images.") || strings.HasPrefix(ev.Kind, "peer.")) { // master key audit, instance exports, node image prunes, other instances: admins only
 		allowed, err := a.Can(ctx, p, Manage, Resource{Kind: KindInstance})
 		return err == nil && allowed
 	}

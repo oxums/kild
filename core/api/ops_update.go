@@ -127,7 +127,7 @@ func (s *Server) registerUpdate() {
 		Summary:     "Check for a newer release now (admins)",
 		Description: "Asks the release source (update.base_url, or GitHub) for the newest release on update.channel and returns the new status."},
 		func(ctx context.Context, _ *empty) (*statusOut, error) {
-			if _, err := s.instanceAdmin(ctx, authz.Manage); err != nil {
+			if _, err := s.instanceAdmin(ctx, authz.Update); err != nil {
 				return nil, s.fail(err)
 			}
 			if _, err := s.updates.Check(ctx); err != nil {
@@ -166,7 +166,7 @@ func (s *Server) registerUpdate() {
 			"copy the database, swap the binary, health-check the server and then the agent, and roll back automatically on failure. " +
 			"Answers 202 at once; follow GET /v1/admin/update. 409 while another update runs, 503 when this host cannot update from the dashboard."},
 		func(ctx context.Context, in *applyIn) (*statusOut, error) {
-			p, err := s.instanceAdmin(ctx, authz.Manage)
+			p, err := s.instanceAdmin(ctx, authz.Update)
 			if err != nil {
 				return nil, s.fail(err)
 			}

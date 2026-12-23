@@ -572,7 +572,11 @@ func (s *Service) Authenticate(r *http.Request) (*Principal, error) {
 	if secret == "" {
 		return nil, ErrUnauthenticated
 	}
-	return s.AuthenticateSecret(r.Context(), secret, s.clientIP(r))
+	p, err := s.AuthenticateSecret(r.Context(), secret, s.clientIP(r))
+	if err == nil && p.Token != nil && p.Token.Source == domain.SourcePeer && !peerMay(r, p.Token.ID) {
+		return nil, ErrPeerToken
+	}
+	return p, err
 }
 
 // AuthenticateSecret resolves a session or token secret.

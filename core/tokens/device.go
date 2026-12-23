@@ -103,6 +103,7 @@ type DeviceStart struct {
 	Version    string `json:"version,omitempty" doc:"The client's version."`
 	Scope      string `json:"scope,omitempty" doc:"Space-separated scopes (read, deploy, environment:edit, ...). Empty: auth.cli.default_scopes."`
 	Lifetime   int64  `json:"lifetime,omitempty" doc:"Seconds the token should live. 0: auth.cli.token_lifetime; capped by auth.token.max_lifetime."`
+	PeerOrigin string `json:"peer_origin,omitempty" doc:"Another Kild that adds this one to its Instances page: the address of that page, like https://kild.example.com. The token then reaches only what that page needs, and pages of that address may read it from the browser."`
 	IP         string `json:"-"`
 	UserAgent  string `json:"-"`
 }
@@ -135,6 +136,7 @@ type deviceRec struct {
 	ApprovedBy string     `json:"approvedBy,omitempty"`
 	DecidedAt  *time.Time `json:"decidedAt,omitempty"`
 	TokenID    string     `json:"tokenId,omitempty"`
+	Origin     string     `json:"origin,omitempty"` // of a peer (D377)
 }
 
 // DeviceView is a request as the approval page shows it.
@@ -156,6 +158,7 @@ type DeviceView struct {
 	ExpiresAt          time.Time `json:"expiresAt" doc:"When the code stops working."`
 	TokenID            string    `json:"tokenId,omitempty" doc:"Set once the CLI collected its token."`
 	ApprovedBy         string    `json:"approvedBy,omitempty" doc:"The user who approved or denied it."`
+	PeerOrigin         string    `json:"peerOrigin,omitempty" doc:"Set when another Kild asks, for its Instances page: the address it says it has. Allow it only when that page shows the same code."`
 }
 
 // ApproveInput narrows what the approver grants. Zero values keep the request's.
@@ -203,6 +206,15 @@ func (s *Service) StartDevice(ctx context.Context, in DeviceStart) (*DeviceGrant
 			return nil, xerr(500, "server_error", "auth.cli.default_scopes is not valid", err.Error(), "an admin fixes auth.cli.default_scopes in Settings.")
 		}
 	}
+	origin := ""
+	if in.PeerOrigin != "" {
+		if origin = PeerOrigin(in.PeerOrigin); origin == "" {
+			return nil, xerr(400, "invalid_request", "peer_origin is not an address", "It is the address of the other Kild's dashboard, without a path.", "send it like https://kild.example.com.")
+		}
+		if bad := notForPeers(scopes); bad != "" || len(scopes) == 0 {
+			return nil, xerr(400, "invalid_scope", "Another Kild may not ask for this", fmt.Sprintf("It asked for %q; an Instances page gets at most %s.", in.Scope, strings.Join(PeerScopes, ", ")), "ask for some of these.")
+		}
+	}
 	if in.Lifetime < 0 {
 		return nil, xerr(400, "invalid_request", "lifetime is negative", "It is a number of seconds.", "send a positive number of seconds, or none for the default.")
 	}
@@ -220,7 +232,7 @@ func (s *Service) StartDevice(ctx context.Context, in DeviceStart) (*DeviceGrant
 	}
 	rec := deviceRec{ClientID: clip(in.ClientID, 64, "kild-cli"), Client: clip(in.ClientName, 64, "kild CLI"), Hostname: clip(in.Hostname, 253, "unknown host"),
 		OS: clip(in.OS, 32, ""), Arch: clip(in.Arch, 32, ""), Version: clip(in.Version, 64, ""), IP: in.IP, UserAgent: clip(in.UserAgent, 256, ""),
-		Scopes: scopes, Lifetime: int64(life / time.Second), State: DevicePending, ExpiresAt: now.Add(ttl)}
+		Scopes: scopes, Lifetime: int64(life / time.Second), State: DevicePending, ExpiresAt: now.Add(ttl), Origin: origin}
 	if rec.Scopes == nil {
 		rec.Scopes = []string{}
 	}
@@ -415,12 +427,16 @@ func (s *Service) view(r *store.Record, d *deviceRec, browserIP string) *DeviceV
 	return &DeviceView{UserCode: DisplayCode(r.ID), State: state, ClientName: d.Client, Hostname: d.Hostname, OS: d.OS, Arch: d.Arch,
 		Version: d.Version, Address: d.IP, Network: Network(d.IP, browserIP), Scopes: scopes, LifetimeSeconds: d.Lifetime,
 		MaxLifetimeSeconds: int64(s.auth.TokenMaxLifetime() / time.Second), TokenName: cliName(d),
-		CreatedAt: r.CreatedAt, ExpiresAt: d.ExpiresAt, TokenID: d.TokenID, ApprovedBy: d.ApprovedBy}
+		CreatedAt: r.CreatedAt, ExpiresAt: d.ExpiresAt, TokenID: d.TokenID, ApprovedBy: d.ApprovedBy, PeerOrigin: d.Origin}
 }
 
 func cliName(d *deviceRec) string {
 	if d.Name != "" {
 		return d.Name
+	}
+	if d.Origin != "" {
+		_, host, _ := strings.Cut(d.Origin, "://")
+		return "Instances page of " + host
 	}
 	return d.Client + " on " + d.Hostname
 }
@@ -507,6 +523,9 @@ func (s *Service) decide(ctx context.Context, p *auth.Principal, code, browserIP
 		d.State = DeviceDenied
 		if approve != nil {
 			action, d.State, d.Name = "auth.cli.approved", DeviceApproved, name
+			if bad := notForPeers(scopes); d.Origin != "" && scopes != nil && (bad != "" || len(scopes) == 0) {
+				return fmt.Errorf("%w: another Kild's Instances page gets at least one of %s, and nothing else", store.ErrInvalid, strings.Join(PeerScopes, ", "))
+			}
 			if scopes != nil {
 				d.Scopes = scopes
 			}
@@ -541,7 +560,7 @@ func decidedDetail(state string) string {
 
 func deviceMeta(d *deviceRec) map[string]any {
 	return map[string]any{"client": d.Client, "hostname": d.Hostname, "os": d.OS, "arch": d.Arch, "version": d.Version,
-		"address": d.IP, "scopes": d.Scopes, "lifetimeSeconds": d.Lifetime}
+		"address": d.IP, "scopes": d.Scopes, "lifetimeSeconds": d.Lifetime, "peerOrigin": d.Origin}
 }
 
 // ---- polling (POST /v1/tokens/exchange, grant device_code) ----
@@ -663,10 +682,17 @@ func (s *Service) mintCLI(ctx context.Context, code string, req ExchangeRequest)
 		}
 		now := s.now()
 		secret, hash := domain.NewSecret(domain.TokenPersonal)
-		dev := &domain.TokenDevice{Client: d.Client, Hostname: d.Hostname, OS: d.OS, Arch: d.Arch, Version: d.Version, IP: d.IP}
+		dev := &domain.TokenDevice{Client: d.Client, Hostname: d.Hostname, OS: d.OS, Arch: d.Arch, Version: d.Version, IP: d.IP, Origin: d.Origin}
+		source := SourceCLI
+		if d.Origin != "" {
+			source = domain.SourcePeer
+		}
 		t := &domain.Token{Type: domain.TokenPersonal, Name: cliName(&d), UserID: u.ID, Scopes: d.Scopes, Hash: hash, Hint: domain.SecretHint(secret),
-			ExpiresAt: now.Add(s.cliLifetime(time.Duration(d.Lifetime) * time.Second)), Source: SourceCLI, Device: dev}
+			ExpiresAt: now.Add(s.cliLifetime(time.Duration(d.Lifetime) * time.Second)), Source: source, Device: dev}
 		if err := tx.CreateToken(ctx, t); err != nil {
+			return err
+		}
+		if err := putPeerLink(ctx, tx, t); err != nil {
 			return err
 		}
 		d.State, d.TokenID = DeviceLinked, t.ID
@@ -696,6 +722,11 @@ func (s *Service) mintCLI(ctx context.Context, code string, req ExchangeRequest)
 			Link: "/tokens", ResourceID: t.ID, UserIDs: []string{res.User.ID},
 			Fields:   map[string]string{"Device": d.Hostname, "Address": d.IP, "Client": strings.TrimSpace(d.Client + " " + d.Version), "Expires": t.ExpiresAt.UTC().Format(time.RFC3339)},
 			DedupKey: "token.cli_linked:" + t.ID}
+		if d.Origin != "" {
+			n.Title = "The Kild at " + d.Origin + " can see this one"
+			n.Body = fmt.Sprintf("You allowed its Instances page to use this Kild as you (%s), until %s. The request came from %s.\n"+
+				"Not you? Revoke it now in Settings › API tokens, or: kild tokens revoke %s", strings.Join(t.Scopes, ", "), t.ExpiresAt.UTC().Format("2006-01-02"), d.IP, t.ID)
+		}
 		if err := s.notify.Send(ctx, n); err != nil {
 			s.log.Warn("send token.cli_linked", "token", t.ID, "err", err)
 		}

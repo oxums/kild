@@ -339,6 +339,9 @@ func (s *Service) Rotate(ctx context.Context, p *auth.Principal, id string, grac
 	if err != nil {
 		return nil, err
 	}
+	if err := putPeerLink(ctx, s.st, t); err != nil {
+		return nil, err
+	}
 	switch {
 	case !Active(old, now): // already expired: nothing to wind down
 	case g == 0:
@@ -514,7 +517,7 @@ type Scope struct {
 	Description string `json:"description"`
 }
 
-var actions = []authz.Action{authz.Read, authz.Create, authz.Edit, authz.Deploy, authz.Manage, authz.Stage}
+var actions = []authz.Action{authz.Read, authz.Create, authz.Edit, authz.Deploy, authz.Manage, authz.Stage, authz.Update}
 var kinds = []authz.Kind{authz.KindInstance, authz.KindWorkspace, authz.KindProject, authz.KindEnvironment, authz.KindComponent, authz.KindUser}
 
 // Scopes lists the scopes a token may carry, broadest first.
@@ -532,6 +535,8 @@ func Scopes() []Scope {
 		{"environment:edit", "Edit environments", "Edit, limited to environments."},
 		{"environment:stage", "Stage in environments", "Stage only, limited to environments."},
 		{"project:read", "Read projects", "Read, limited to projects."},
+		{"instance:read", "See the instance", "The server's own state: version, updates, checks. Of an admin only."},
+		{"instance:update", "Install updates", "Install a newer Kild on the server, and nothing else. Of an admin only."},
 	}
 }
 
@@ -551,7 +556,7 @@ func NormalizeScopes(in []string) ([]string, error) {
 		okAct := act == "*" || slices.Contains(actions, authz.Action(act))
 		okKind := !hasKind || slices.Contains(kinds, authz.Kind(kind))
 		if !okAct || !okKind || (!hasKind && act == "*" && sc != "*") {
-			return nil, fmt.Errorf("%w: scope %q is not valid; use *, an action (read, create, edit, stage, deploy, manage) or <kind>:<action> such as environment:deploy", store.ErrInvalid, raw)
+			return nil, fmt.Errorf("%w: scope %q is not valid; use *, an action (read, create, edit, stage, deploy, manage, update) or <kind>:<action> such as environment:deploy", store.ErrInvalid, raw)
 		}
 		if !slices.Contains(out, sc) {
 			out = append(out, sc)

@@ -166,7 +166,7 @@ func (s *Server) serveDeviceStart(w http.ResponseWriter, r *http.Request) {
 		f := r.PostForm
 		life, _ := strconv.ParseInt(f.Get("lifetime"), 10, 64)
 		in = tokens.DeviceStart{ClientID: f.Get("client_id"), ClientName: f.Get("client_name"), Hostname: f.Get("hostname"), OS: f.Get("os"),
-			Arch: f.Get("arch"), Version: f.Get("version"), Scope: f.Get("scope"), Lifetime: life}
+			Arch: f.Get("arch"), Version: f.Get("version"), Scope: f.Get("scope"), Lifetime: life, PeerOrigin: f.Get("peer_origin")}
 	default:
 		writeExchangeErr(w, &tokens.ExchangeError{Status: 400, Code: "invalid_request", What: "Unsupported Content-Type " + ct,
 			Why: "Device authorization takes a form (RFC 8628) or JSON.", Fix: "send Content-Type: application/x-www-form-urlencoded or application/json."})

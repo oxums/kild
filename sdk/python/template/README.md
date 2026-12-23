@@ -9,7 +9,9 @@ sh pack.sh                                     # writes a .kpkg with everything 
 kild components packages add hello-egress-0.1.0.kpkg
 ```
 
-`uv run python main.py` alone only says that Kild starts it.
+`uv run main.py` alone only says that Kild starts it.
+
+What an error means: https://github.com/lu2000luk/kild/blob/master/site/src/content/docs/guides/write-a-component.mdx#troubleshooting
 
 - When you change the version, change it in `main.py`, `manifest.yaml` and `pyproject.toml`.
 - The package holds one file for every system, so libraries with compiled parts cannot go into it. `pack.sh` tells you when one is there.

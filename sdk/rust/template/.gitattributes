@@ -1,0 +1,2 @@
+# Git for Windows would give pack.sh Windows line ends, and sh cannot read those.
+*.sh text eol=lf

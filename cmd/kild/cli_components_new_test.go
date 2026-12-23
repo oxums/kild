@@ -12,9 +12,9 @@ import (
 func TestComponentsNew(t *testing.T) {
 	for lang, want := range map[string]map[string]string{ // file → what it must contain
 		"rust": {"Cargo.toml": `kild-component = { git = "https://github.com/lu2000luk/kild", tag = "v1.2.3", features = ["egress"] }`,
-			"src/main.rs": `"e/my-proxy"`, "manifest.yaml": "bin/my-proxy-linux-arm64", "pack.sh": "Cargo.toml", ".gitignore": "target"},
+			"src/main.rs": `"e/my-proxy"`, "manifest.yaml": "bin/my-proxy-linux-arm64", "pack.sh": "Cargo.toml", ".gitattributes": "eol=lf", ".gitignore": "target"},
 		"python": {"pyproject.toml": `"kild-component @ git+https://github.com/lu2000luk/kild@v1.2.3#subdirectory=sdk/python"`,
-			"main.py": `"e/my-proxy"`, "manifest.yaml": "id: e/my-proxy", "pack.sh": "my-proxy", ".gitignore": "dist"},
+			"main.py": `"e/my-proxy"`, "manifest.yaml": "id: e/my-proxy", "pack.sh": "my-proxy", ".gitattributes": "eol=lf", ".gitignore": "dist"},
 	} {
 		t.Run(lang, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "my-proxy")
@@ -51,5 +51,13 @@ func TestComponentsNew(t *testing.T) {
 		if err := newComponent(filepath.Join(t.TempDir(), args[0]), args[1], ""); !errors.As(err, &ce) || ce.Code != code {
 			t.Errorf("%v: %v, want %s", args, err, code)
 		}
+	}
+	file := filepath.Join(t.TempDir(), "a-file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var ce *cliError
+	if err := newComponent(filepath.Join(file, "my-proxy"), "rust", ""); !errors.As(err, &ce) || ce.Code != "not_writable" || ce.Fix == "" {
+		t.Errorf("a folder that cannot be made: %v", err)
 	}
 }

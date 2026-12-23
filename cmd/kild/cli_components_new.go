@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -28,7 +29,8 @@ type componentLang struct {
 	files      fs.FS  // the project, under template/
 	dependency string // how it names the SDK inside this repository
 	source     func(tag string) string
-	try        []string // runs it under the conformance suite
+	try        []string    // runs it under the conformance suite
+	needs      [][2]string // the programs that takes, and where to get them
 }
 
 var componentLangs = map[string]componentLang{
@@ -37,13 +39,13 @@ var componentLangs = map[string]componentLang{
 			return fmt.Sprintf("git = %q, tag = %q", sdkRepo, tag)
 		}
 		return fmt.Sprintf("git = %q", sdkRepo)
-	}, []string{"cargo build", "kild conformance target/debug/" + helloName}},
+	}, []string{"cargo build", "kild conformance target/debug/" + helloName}, [][2]string{{"cargo", "https://rustup.rs"}}},
 	"python": {pythonsdk.Template, `"kild-component"`, func(tag string) string {
 		if tag != "" {
 			tag = "@" + tag
 		}
 		return fmt.Sprintf("%q", "kild-component @ git+"+sdkRepo+tag+"#subdirectory=sdk/python")
-	}, []string{"uv sync", "kild conformance uv run main.py"}},
+	}, []string{"uv sync", "kild conformance uv run main.py"}, [][2]string{{"uv", "https://docs.astral.sh/uv/"}, {"git", "https://git-scm.com/downloads"}}}, // uv fetches the SDK with git
 }
 
 var componentName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
@@ -69,7 +71,7 @@ from there. Components in Go and TypeScript start from the examples in the docs.
 		Args:    cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			tag := ""
-			if version != "dev" {
+			if version != "dev" && !strings.Contains(version, "+") { // a snapshot (0.2.0-snapshot+abc) has no tag
 				tag = "v" + strings.TrimPrefix(version, "v")
 			}
 			if err := newComponent(args[0], lang, tag); err != nil {
@@ -82,6 +84,11 @@ from there. Components in Go and TypeScript start from the examples in the docs.
 			}
 			for _, c := range append([]string{"cd " + dir}, componentLangs[lang].try...) { // one by one: Windows PowerShell has no &&
 				stdout.step("next", gInfo, strings.ReplaceAll(c, helloName, filepath.Base(args[0])))
+			}
+			for _, n := range componentLangs[lang].needs {
+				if _, err := exec.LookPath(n[0]); err != nil {
+					stdout.step(n[0], gWarn, "is not installed, and these commands need it. Get it from "+n[1]+" and open a new terminal")
+				}
 			}
 			return nil
 		},
@@ -118,7 +125,7 @@ func newComponent(dir, lang, tag string) error {
 	}
 	title := strings.ToUpper(name[:1]) + strings.ReplaceAll(name[1:], "-", " ")
 	change := strings.NewReplacer(l.dependency, l.source(tag), helloName, name, "Hello egress", title)
-	return fs.WalkDir(l.files, "template", func(p string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(l.files, "template", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -137,4 +144,9 @@ func newComponent(dir, lang, tag string) error {
 		}
 		return os.WriteFile(to, []byte(change.Replace(string(b))), mode)
 	})
+	if err != nil {
+		return &cliError{What: "The project in " + dir + " could not be written", Why: err.Error(),
+			Fix: "Check that the disk has room and that you may write there, or choose another folder. If " + dir + " is there now, remove it first: it is not complete.", Code: "not_writable"}
+	}
+	return nil
 }

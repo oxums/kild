@@ -28,7 +28,8 @@ done
 rm -rf "$build" "$dist"
 mkdir -p "$build" "$dist/bin"
 if [ -n "$uv" ]; then
-    set -- "$uv" pip install --quiet --python "$python"
+    # For the lowest Python it runs on, not this one: a library may need another one only there.
+    set -- "$uv" pip install --quiet --python "$python" --python-version "$(sed -n 's/^  python: *"\{0,1\}\([0-9.]*\).*/\1/p' "$here/manifest.yaml")"
 elif "$python" -m pip --version >/dev/null 2>&1; then
     set -- "$python" -m pip install --quiet --disable-pip-version-check
 else

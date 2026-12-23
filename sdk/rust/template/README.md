@@ -40,4 +40,4 @@ One file for every system, which Kild runs in a sandbox: it sees no files, and r
 - Settings: `Config` and `instance_schema` in `src/main.rs`. Kild makes the form out of the schema.
 - A new version: `version` in `Cargo.toml`.
 
-Everything else is in the [SDK's README](https://github.com/lu2000luk/kild/blob/master/sdk/rust/README.md).
+What an error means: [troubleshooting](https://github.com/lu2000luk/kild/blob/master/site/src/content/docs/guides/write-a-component.mdx#troubleshooting). Everything else is in the [SDK's README](https://github.com/lu2000luk/kild/blob/master/sdk/rust/README.md).

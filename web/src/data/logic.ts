@@ -310,7 +310,8 @@ const GUESS: [RegExp, Engine][] = [
 ];
 
 /** The engine a resource probably runs, from its image or logo, before the server's answer (menus, palette). */
-export function guessEngine(r: { source?: { image?: string }; icon?: { kind: string; value: string } } | undefined): Engine {
+export function guessEngine(r: { source?: { image?: string }; icon?: { kind: string; value: string }; ha?: { part: string } } | undefined): Engine {
+  if (r?.ha?.part === "database" || r?.ha?.part === "member") return "postgres"; // the group's image may have any name
   const hay = `${r?.source?.image ?? ""} ${r?.icon?.kind === "svgl" ? r.icon.value : ""}`;
   return GUESS.find(([re]) => re.test(hay))?.[1] ?? "";
 }

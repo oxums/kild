@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { useEnvironmentView, useProjects } from "@/api/queries";
 import type { Environment, Resource } from "@/api/types";
 import { lastLocation } from "@/app/last";
+import { whole } from "@/data/ha/parts";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import { openContextMenu } from "@/ui/context-menu";
@@ -35,8 +36,8 @@ export function useProjectEnv(projectId: string, picked: string | undefined) {
   // "all": every environment (no filter). Undefined: the default one.
   const envId = picked === "all" ? undefined : (envs.find((e) => e.id === picked)?.id ?? fallback);
   const view = useEnvironmentView(envId ?? fallback ?? "").data;
-  const resources: Resource[] = (view?.resources ?? []).filter((r) => r.kind !== "volume");
-  const names: Record<string, string> = Object.fromEntries(resources.map((r) => [r.id, r.name]));
+  const resources: Resource[] = whole(view?.resources ?? []).filter((r) => r.kind !== "volume");
+  const names: Record<string, string> = Object.fromEntries((view?.resources ?? []).map((r) => [r.id, r.name]));
   return { project, envs, envId, resources, names, loaded: !!data };
 }
 

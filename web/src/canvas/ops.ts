@@ -6,6 +6,7 @@ import { api, ApiError, type NewServiceInput, type ResourcePatch } from "@/api/a
 import { qk } from "@/api/queries";
 import type { Changeset, EnvironmentView, ID, Icon, Impact, Resource, Volume } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
+import { heldByGroup } from "@/data/ha/parts";
 import { applyStaged, errorText, restoreView } from "@/panel/ops";
 import { bytes } from "@/lib/format";
 import { getSetting } from "@/settings/store";
@@ -92,13 +93,14 @@ export const volumeOf = (envId: ID, volumeId: ID, v = view(envId)) => volumeIn(v
 export function cannotAttach(envId: ID, serviceId: ID, v = view(envId)): string | false {
   const r = resourceOf(envId, serviceId, v);
   if (!r) return "Select a service first";
+  if (r.ha) return heldByGroup(r, v?.resources);
   if (r.kind === "volume" || r.kind === "bucket") return `A ${r.kind} can't have volumes`;
   const max = volumeLimit(envId, v);
   return r.volumes.length >= max ? `At the limit of ${max} volumes` : false;
 }
 
 /** Volumes of the environment that are not attached anywhere (canvas nodes of kind volume). */
-export const freeVolumes = (envId: ID) => (view(envId)?.resources ?? []).filter((r) => r.kind === "volume");
+export const freeVolumes = (envId: ID) => (view(envId)?.resources ?? []).filter((r) => r.kind === "volume" && !r.ha);
 
 /** Attach a standalone volume to a service at the first free default mount path. Offers Undo. */
 export async function attachVolume(envId: ID, serviceId: ID, volumeId: ID, at?: string) {

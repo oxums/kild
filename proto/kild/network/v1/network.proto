@@ -173,6 +173,11 @@ message AttachRequest {
   // path it takes (D89). Unset: the node's policy, out through the host.
   // Attach again to change it in place.
   EgressPolicy egress = 7;
+  // While this workload is attached here, its aliases resolve on this node to
+  // the ones on this node only, not to those SetRemoteNames told of (D360): a
+  // proxy that runs everywhere is used where it is, also when the machine of
+  // another copy is gone and nobody can say so. Components without mesh ignore it.
+  bool prefer_local = 8;
 }
 
 // EgressPolicy is the core's egress policy for one workload (D89). The node's
@@ -244,6 +249,7 @@ message Attachment {
   // (D89). Same reset rule as rx_bytes.
   uint64 egress_tx_bytes = 14;
   uint64 egress_rx_bytes = 15;
+  bool prefer_local = 16; // as in AttachRequest
 }
 
 message AttachResponse {

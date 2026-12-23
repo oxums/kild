@@ -1,0 +1,36 @@
+#!/bin/sh
+# Starts a member of a group when Kild put its configuration here, and is the
+# official image's entrypoint otherwise.
+set -eu
+conf=/etc/kild-ha/patroni.yml
+if [ ! -s "$conf" ] || [ "${1:-postgres}" != postgres ]; then
+	exec docker-entrypoint.sh "$@"
+fi
+
+ask() { python3 -c 'import json, sys; c = json.load(open(sys.argv[1]))["postgresql"]; print(c["data_dir"], c["authentication"]["superuser"]["username"].replace("\"", "\"\""), sep="\n")' "$conf"; }
+data=$(ask | sed -n 1p)
+user=$(ask | sed -n 2p)
+
+if [ "$(id -u)" = 0 ]; then
+	mkdir -p "$data" /var/run/postgresql
+	find "$data" /var/run/postgresql \! -user postgres -exec chown postgres '{}' +
+	chmod 0700 "$data"
+	chmod 3777 /var/run/postgresql
+	exec gosu postgres "$0" "$@"
+fi
+
+# Kild and Patroni come in over the socket, the other members with the
+# group's own role. A person's rules stay below. Going back removes the block.
+if [ -f "$data/pg_hba.conf" ]; then
+	{
+		echo '# kild-ha begin: written by Kild (high availability)'
+		echo "local all \"$user\" trust"
+		echo 'local replication kild_ha trust'
+		echo 'host replication kild_ha all scram-sha-256'
+		echo 'host all kild_ha all scram-sha-256'
+		echo '# kild-ha end'
+		sed '/^# kild-ha begin/,/^# kild-ha end/d' "$data/pg_hba.conf"
+	} >"$data/pg_hba.conf.kild"
+	mv -f "$data/pg_hba.conf.kild" "$data/pg_hba.conf"
+fi
+exec patroni "$conf"

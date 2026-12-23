@@ -2,6 +2,7 @@ import { Outlet } from "@tanstack/react-router";
 import { AssistantHost } from "@/assistant/AssistantHost";
 import { BackupsHost } from "@/backups/BackupsHost";
 import { PlacementHost } from "@/nodes/PlacementHost";
+import { HaHost } from "@/data/ha/HaHost";
 import { UpgradeHost } from "@/data/UpgradeHost";
 import { EnvsHost } from "@/envs/EnvsHost";
 import { FilesHost } from "@/files/FilesHost";
@@ -30,6 +31,7 @@ export function AppShell() {
       <PlacementHost />
       {/* The guided Postgres upgrade of a database (src/data/Upgrade*.tsx, D364). */}
       <UpgradeHost />
+      <HaHost />
       {/* Duplicate, sync, protection, change requests and PR environments (src/envs, src/previews). */}
       <EnvsHost />
       {/* Deploy gates: approvals, windows, break glass, scheduled changes (src/gates). */}

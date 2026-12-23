@@ -24,6 +24,8 @@ import { brandIcon, brands } from "./NodeIcon";
 import * as ops from "./ops";
 import { groupLabel } from "./VolumeSize";
 import { mountFileMenu } from "@/panel/files/menus";
+import { partMenu } from "@/data/ha/menus";
+import { heldByGroup, isPart } from "@/data/ha/parts";
 import { dataMenu } from "@/data/menus";
 import { runtimeMenu } from "@/panel/runtime/menus";
 import { releaseMenu } from "@/release/menu";
@@ -57,6 +59,7 @@ export function paneMenu(): MenuEntry[] {
     actionItem("canvas.resetZoom"),
     actionItem("canvas.toggleMinimap"),
     actionItem("canvas.toggleSnap"),
+    ...(ops.view(canvasHandle.get()?.envId ?? "")?.resources.some((r) => r.ha) ? [actionItem("canvas.toggleGroupParts")] : []),
     sep,
     actionItem("canvas.addNote"),
     actionItem("canvas.addGroup"),
@@ -141,6 +144,8 @@ function urlEntries(envId: string, id: string): { open: MenuEntry; copy: MenuEnt
 }
 
 export function nodeMenu(envId: string, id: string): MenuEntry[] {
+  const part = ops.resourceOf(envId, id);
+  if (part && isPart(part)) return partMenu(envId, part);
   if (ops.resourceOf(envId, id)?.kind === "bucket") return bucketMenu(envId, id);
   if (ops.resourceOf(envId, id)?.kind === "queue") {
     const q = { targets: [id] };
@@ -177,7 +182,7 @@ export function nodeMenu(envId: string, id: string): MenuEntry[] {
     ...runtimeMenu(envId, id),
     ...releaseMenu(envId, id),
     ...backendMenu(envId, id),
-    ...moveMenu(envId, [id, ...(ops.resourceOf(envId, id)?.volumes ?? []).map((v) => v.id)]),
+    ...(part?.ha ? [] : moveMenu(envId, [id, ...(part?.volumes ?? []).map((v) => v.id)])), // a group chooses its machines itself
     sep,
     ...[nodeConnectMenu(envId, id), connectQueueMenu(envId, id), connectKVMenu(envId, id)].filter((m): m is MenuEntry => !!m),
     ...obsMenu(id),
@@ -235,7 +240,7 @@ export function volumeMenu(id: string): MenuEntry[] {
     sizeGroupMenu(id),
     actionItem("volume.mountPath", t),
     actionItem("volume.fixPermissions", t),
-    ...moveMenu(canvasHandle.get()?.envId ?? "", [id]),
+    ...(ops.volumeOf(canvasHandle.get()?.envId ?? "", id)?.owner?.ha ? [] : moveMenu(canvasHandle.get()?.envId ?? "", [id])),
     {
       kind: "submenu",
       label: "Copy",
@@ -262,7 +267,7 @@ function sizeGroupMenu(volumeId: string): MenuEntry {
     kind: "submenu",
     label: "Size group",
     icon: Boxes,
-    disabled: groups ? false : "This server doesn't support size groups yet (D48)",
+    disabled: groups ? heldByGroup(ops.volumeOf(envId, volumeId)?.owner, ops.view(envId)?.resources) : "This server doesn't support size groups yet (D48)",
     items: [
       ...(groups?.length ? [{ kind: "label", label: "Share a group's max" } as MenuEntry] : []),
       ...(groups ?? []).map(

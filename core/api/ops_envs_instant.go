@@ -110,6 +110,9 @@ func (s *Server) stageInstant(ctx context.Context, tx store.Tx, p *auth.Principa
 	if err != nil {
 		return nil, nil, err
 	}
+	if rev, err = s.haEdited(ctx, tx, e.ID, head.Document, rev); err != nil { // D360
+		return nil, nil, err
+	}
 	if err := s.emitRevision(ctx, tx, p, e, head.Document, rev); err != nil {
 		return nil, nil, err
 	}
@@ -181,7 +184,7 @@ func (s *Server) deployChanges(ctx context.Context, tx store.Tx, e *domain.Envir
 				return nil, err
 			}
 		case r != nil && deployable(r.Kind):
-			impact := resourceImpact(before, rev.Document, rd)
+			impact := resourceImpact(domain.HARunning(before), domain.HARunning(rev.Document), rd)
 			if impact == ImpactNone || (rd.Change == domain.ResourceAdded && staticAwaitsUpload(r)) {
 				continue
 			}
@@ -194,6 +197,13 @@ func (s *Server) deployChanges(ctx context.Context, tx store.Tx, e *domain.Envir
 					}
 				}
 				req.Reuse = serving[rd.ID] // nil (nothing serving): a full deploy
+			}
+			if r.InHA() && s.pgha != nil { // its members start anew one after the other
+				if rest, err := s.pgha.Roll(ctx, tx, rev.Document, []string{rd.ID}); err != nil {
+					return nil, err
+				} else if len(rest) == 0 {
+					continue
+				}
 			}
 			d, err := s.deployRequest(ctx, tx, req)
 			if err != nil {

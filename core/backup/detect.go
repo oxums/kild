@@ -335,6 +335,8 @@ func Detect(r *domain.Resource, image string) (eng *Engine, how string) {
 	if name == "" {
 		if name = ImageEngine(img); name != "" {
 			how = "the image " + img
+		} else if r.InHA(domain.HADatabase, domain.HAMember) { // its image may have any name (pgha.image)
+			name, how = "postgres", "its high-availability group"
 		}
 	} else {
 		how = "its template"

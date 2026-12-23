@@ -24,6 +24,7 @@ type target struct {
 	env      *domain.Environment
 	doc      *domain.Document
 	resID    string
+	member   string // whose container it is: resID, or a group's primary (D360)
 	res      *domain.Resource
 	dep      *domain.Deployment // the serving deployment; nil when not deployed
 	snap     deploy.Snapshot
@@ -34,6 +35,26 @@ type target struct {
 // resolve loads env, its head document, the resource, its serving
 // deployment and its component bindings (few queries: env, head, serving).
 func (s *Service) resolve(ctx context.Context, envID, resID string) (*target, error) {
+	return s.resolveAs(ctx, envID, resID, true)
+}
+
+// resolveAs is resolve; with follow, a database that is a group is its primary.
+func (s *Service) resolveAs(ctx context.Context, envID, resID string, follow bool) (*target, error) {
+	in, err := s.envNow(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
+	return s.resolveIn(ctx, in, resID, follow)
+}
+
+// envNow is what resolving any resource of an environment reads.
+type envNow struct {
+	env     *domain.Environment
+	doc     *domain.Document
+	serving map[string]*domain.Deployment
+}
+
+func (s *Service) envNow(ctx context.Context, envID string) (*envNow, error) {
 	env, err := s.st.GetEnvironment(ctx, envID)
 	if err != nil {
 		return nil, err
@@ -42,25 +63,38 @@ func (s *Service) resolve(ctx context.Context, envID, resID string) (*target, er
 	if err != nil {
 		return nil, err
 	}
-	t := &target{env: env, doc: head.Document, resID: resID}
-	if t.doc == nil {
-		t.doc = domain.NewDocument()
-	}
-	t.res = t.doc.Resources[resID]
-	if t.res == nil {
-		return t, fmt.Errorf("%w: resource %s is not in environment %s", store.ErrNotFound, resID, env.Name)
-	}
 	serving, err := s.st.ServingDeployments(ctx, envID)
 	if err != nil {
 		return nil, err
 	}
-	if d := serving[resID]; d != nil {
+	in := &envNow{env, head.Document, serving}
+	if in.doc == nil {
+		in.doc = domain.NewDocument()
+	}
+	return in, nil
+}
+
+func (s *Service) resolveIn(ctx context.Context, in *envNow, resID string, follow bool) (*target, error) {
+	env, serving := in.env, in.serving
+	t := &target{env: env, doc: in.doc, resID: resID, member: resID}
+	t.res = t.doc.Resources[resID]
+	if t.res == nil {
+		return t, fmt.Errorf("%w: resource %s is not in environment %s", store.ErrNotFound, resID, env.Name)
+	}
+	if follow && s.o.Primary != nil && t.res.InHA(domain.HADatabase) {
+		if m := s.o.Primary(ctx, t.doc, resID); m != resID && t.doc.Resources[m].InHA(domain.HAMember) {
+			r := *t.res // the same database, on that member's volume
+			r.Volumes, t.res, t.member = t.doc.Resources[m].Volumes, &r, m
+		}
+	}
+	if d := serving[t.member]; d != nil {
 		t.dep, t.snap = d, deploy.ReadSnapshot(d)
 		t.bindings = t.snap.Bindings
 		t.image = firstOf(d.ImageDigest, t.snap.Image)
 	}
 	if t.bindings == nil && s.o.Bindings != nil {
-		if t.bindings, err = s.o.Bindings(ctx, env, t.doc, resID); err != nil {
+		var err error
+		if t.bindings, err = s.o.Bindings(ctx, env, t.doc, t.member); err != nil {
 			return nil, err
 		}
 	}
@@ -127,7 +161,7 @@ func (s *Service) openEnvOf(ctx context.Context, t *target) (map[string]string, 
 	}
 	open := vars.NewOpener(s.st.Sealer(), s.st, t.env.ID)
 	for k, v := range t.snap.SecretEnv {
-		pt, err := open(ctx, "deploy."+t.resID, k, v)
+		pt, err := open(ctx, "deploy."+t.member, k, v)
 		if err != nil {
 			return nil, err
 		}
@@ -194,7 +228,12 @@ func (s *Service) startWorkload(ctx context.Context, c containerv1connect.Contai
 func (s *Service) startMounted(ctx context.Context, c containerv1connect.ContainerServiceClient, v volumev1connect.VolumeServiceClient,
 	id, image string, env map[string]string, cmd []string, vols []HelperMount, owner, resID string, timeout time.Duration) (*workload, error) {
 	var mounts []*containerv1.Mount
+	labels := map[string]string{LabelBackup: owner, deploy.LabelResource: resID}
 	for i, m := range vols {
+		if m.Path == "" {
+			labels[deploy.LabelBeside] = m.Volume
+			continue
+		}
 		att, err := v.Attach(ctx, connect.NewRequest(&volumev1.AttachRequest{VolumeId: m.Volume, WorkloadId: id}))
 		if err != nil {
 			if connect.CodeOf(err) == connect.CodeFailedPrecondition {
@@ -214,7 +253,7 @@ func (s *Service) startMounted(ctx context.Context, c containerv1connect.Contain
 		Image:      &containerv1.Image{Ref: image},
 		Env:        env,
 		Mounts:     mounts,
-		Labels:     map[string]string{LabelBackup: owner, deploy.LabelResource: resID},
+		Labels:     labels,
 		Stop:       &containerv1.StopPolicy{Signal: "SIGTERM", GracePeriodMs: 10_000},
 	}
 	if _, digest, ok := strings.Cut(image, "@"); ok {

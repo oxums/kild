@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,13 +25,19 @@ type piece struct {
 	// Pos is a position that was reached before Clock: every byte before it was
 	// written before that moment. A restore uses it to prove that it is complete.
 	Pos  LSN
+	Tli  uint32
 	Key  string
 	Size int64
+	// Parent marks a timeline history file instead: Tli began at Start, from Parent.
+	Parent uint32
 }
 
 // key is <prefix>/wal/<timeline>/<start>-<end>-<pos>-<unix ms>.kbk. Fixed-width hex
-// keeps the listing in log order.
+// keeps the listing in log order. A history file is <prefix>/wal/<timeline>/history-<parent>-<start>.kbk.
 func (p piece) key(prefix string, tli uint32) string {
+	if p.Parent != 0 {
+		return fmt.Sprintf("%shistory-%08x-%016x.kbk", walPrefix(prefix, tli), p.Parent, uint64(p.Start))
+	}
 	ms := int64(0)
 	if !p.Clock.IsZero() {
 		ms = p.Clock.UnixMilli() // rounds down: never claims more than was read
@@ -41,9 +48,16 @@ func (p piece) key(prefix string, tli uint32) string {
 func walPrefix(prefix string, tli uint32) string { return fmt.Sprintf("%s/wal/%08x/", prefix, tli) }
 
 func parsePiece(o backup.ObjectInfo) (piece, bool) {
-	name, ok := strings.CutSuffix(o.Key[strings.LastIndexByte(o.Key, '/')+1:], ".kbk")
+	dir, file := path.Split(o.Key)
+	name, ok := strings.CutSuffix(file, ".kbk")
 	f := strings.Split(name, "-")
-	if !ok || len(f) != 4 || len(f[0]) != 16 || len(f[1]) != 16 || len(f[2]) != 16 {
+	tli, err := strconv.ParseUint(path.Base(dir), 16, 32)
+	if ok && err == nil && len(f) == 3 && f[0] == "history" && len(f[1]) == 8 && len(f[2]) == 16 {
+		parent, err1 := strconv.ParseUint(f[1], 16, 32)
+		at, err2 := strconv.ParseUint(f[2], 16, 64)
+		return piece{Tli: uint32(tli), Parent: uint32(parent), Start: LSN(at), End: LSN(at), Key: o.Key, Size: o.Size}, errors.Join(err1, err2) == nil && parent > 0
+	}
+	if !ok || err != nil || len(f) != 4 || len(f[0]) != 16 || len(f[1]) != 16 || len(f[2]) != 16 {
 		return piece{}, false
 	}
 	s, err1 := strconv.ParseUint(f[0], 16, 64)
@@ -53,15 +67,17 @@ func parsePiece(o backup.ObjectInfo) (piece, bool) {
 	if errors.Join(err1, err2, err3, err4) != nil || e <= s {
 		return piece{}, false
 	}
-	p := piece{Start: LSN(s), End: LSN(e), Pos: LSN(pos), Key: o.Key, Size: o.Size}
+	p := piece{Start: LSN(s), End: LSN(e), Pos: LSN(pos), Tli: uint32(tli), Key: o.Key, Size: o.Size}
 	if ms > 0 {
 		p.Clock = time.UnixMilli(ms).UTC()
 	}
 	return p, true
 }
 
+// listPieces is everything of c at its destination, of every timeline: also
+// history files, and what a failover left behind (see Chain.live).
 func listPieces(ctx context.Context, dst backup.Destination, c *Chain) ([]piece, error) {
-	objs, err := dst.List(ctx, walPrefix(c.Prefix, c.Timeline))
+	objs, err := dst.List(ctx, c.Prefix+"/wal/")
 	if err != nil {
 		return nil, err
 	}
@@ -114,13 +130,15 @@ func cmpLSN(a, b LSN) int {
 
 // writeSegments joins pieces (an unbroken run holding from) into whole segment
 // files, byte for byte, as a tar stream. The end of the last segment is filled
-// with zeros, which Postgres reads as the end of the log. It returns the last
-// segment's name.
-func writeSegments(w io.Writer, tli uint32, seg int64, from LSN, pieces []piece, open func(piece) (io.ReadCloser, error), progress func(piece)) (last string, err error) {
+// with zeros, which Postgres reads as the end of the log. The segment a timeline
+// began in holds the end of the one before too, and has the new one's name: a
+// recovery along both looks for that first (XLogFileReadAnyTLI). It returns the
+// last segment's name.
+func writeSegments(w io.Writer, seg int64, from LSN, pieces []piece, open func(piece) (io.ReadCloser, error), progress func(piece)) (last string, err error) {
 	from = from.segStart(seg)
 	tw := tar.NewWriter(w)
 	pos := from
-	for _, p := range pieces {
+	for i, p := range pieces {
 		if p.Start > pos || p.End <= pos {
 			return "", fmt.Errorf("the archive's pieces do not join at %s (next: %s to %s)", pos, p.Start, p.End)
 		}
@@ -135,6 +153,12 @@ func writeSegments(w io.Writer, tli uint32, seg int64, from LSN, pieces []piece,
 			}
 			for pos < p.End {
 				if pos == pos.segStart(seg) {
+					tli := p.Tli
+					for _, q := range pieces[i:] {
+						if q.Start < pos+LSN(seg) {
+							tli = q.Tli
+						}
+					}
 					last = segmentName(tli, pos, seg)
 					if err := tw.WriteHeader(&tar.Header{Name: last, Mode: 0o600, Size: seg, Format: tar.FormatUSTAR}); err != nil {
 						return err

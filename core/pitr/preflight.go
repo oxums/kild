@@ -232,9 +232,9 @@ type Keep struct {
 
 const mib = 1 << 20
 
-// keepMB is the max_slot_wal_keep_size Kild sets, in MB. free 0 is unknown;
+// KeepMB is the max_slot_wal_keep_size Kild sets, in MB. free 0 is unknown;
 // held is log the archive's slot keeps already, which counts as room.
-func keepMB(want, size, used, free, held int64) (int64, *backup.Problem) {
+func KeepMB(want, size, used, free, held int64) (int64, *backup.Problem) {
 	if size <= 0 { // no limit of its own: the disk it is on
 		size = used + free
 	}
@@ -277,7 +277,7 @@ func (m *Manager) setKeep(ctx context.Context, pc *pgconn.PgConn, l *backup.Live
 	if ch != nil {
 		held = f.held(ch.Slot)
 	}
-	n, p := keepMB(int64(setRetained.Get(m.cfg, m.chain(ctx, l.ProjectID, l.EnvironmentID))), size, used, free, held)
+	n, p := KeepMB(int64(setRetained.Get(m.cfg, m.chain(ctx, l.ProjectID, l.EnvironmentID))), size, used, free, held)
 	if p != nil {
 		return Keep{}, p
 	}

@@ -61,6 +61,8 @@ export interface SchemaFormProps {
   /** Shown as "Test connection" when the schema has x-test. */
   onTest?: (v: Value) => Promise<TestResult>;
   readOnly?: boolean;
+  /** Top-level fields that something else decides: shown, not editable, with why on hover. */
+  locked?: { keys: readonly string[]; why: string };
   /** Show every error now (after a save attempt), not only on touched fields. */
   showErrors?: boolean;
   className?: string;
@@ -98,7 +100,7 @@ export interface FormContext {
   envId?: string;
 }
 
-export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErrors, className, context, slots, focus, secretsSet }: SchemaFormProps) {
+export function SchemaForm({ schema, value, onChange, onTest, readOnly, locked, showErrors, className, context, slots, focus, secretsSet }: SchemaFormProps) {
   const v = value ?? {};
   const list = sections(schema);
   for (const [name, slot] of Object.entries(slots ?? {}))
@@ -118,15 +120,16 @@ export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErro
 
   const fields = (specs: FieldSpec[]) =>
     specs.map((f) => {
+      const held = !!locked?.keys.includes(f.key);
       const el = (
-        <FieldAnchor key={f.key} focused={focus === f.key}>
+        <FieldAnchor key={f.key} focused={focus === f.key} title={held ? locked!.why : undefined}>
           {f.widget === "placement" ? (
             <PlacementField
               schema={f.schema}
               value={v[f.key]}
               replicas={Number(seen.replicas) || 1}
               max={schema.properties?.replicas?.maximum ?? 10}
-              readOnly={readOnly}
+              readOnly={readOnly || held}
               onChange={(x, replicas) => onChange({ ...v, [f.key]: x, ...(replicas !== undefined && { replicas }) })}
             />
           ) : f.key === "replicas" && placed !== undefined ? (
@@ -136,7 +139,7 @@ export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErro
             spec={f}
             value={v[f.key]}
             error={errorOf(f.key)}
-            readOnly={readOnly}
+            readOnly={readOnly || held}
             onChange={(x) => set(f.key, x)}
             onBlur={() => touch(f.key)}
             showErrors={showErrors}
@@ -198,7 +201,7 @@ export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErro
 }
 
 /** A field's box, so a link can find it (data-field) and light it up once it is on screen. */
-function FieldAnchor({ focused, children }: { focused: boolean; children: ReactNode }) {
+function FieldAnchor({ focused, title, children }: { focused: boolean; title?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -208,7 +211,7 @@ function FieldAnchor({ focused, children }: { focused: boolean; children: ReactN
     return () => cancelAnimationFrame(raf);
   }, [focused]);
   return (
-    <div ref={ref} className="rounded-md empty:hidden">
+    <div ref={ref} title={title} className="rounded-md empty:hidden">
       {children}
     </div>
   );

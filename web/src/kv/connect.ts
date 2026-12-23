@@ -8,6 +8,7 @@ import { runAction } from "@/actions/registry";
 import { qk } from "@/api/queries";
 import type { EnvironmentView, ID, Resource } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
+import { whole } from "@/data/ha/parts";
 import { connectRow } from "@/compat/menus";
 import { isQueueClient } from "@/queues/connect";
 import type { MenuEntry } from "@/ui/menu-types";
@@ -54,7 +55,7 @@ export function connectKVMenu(envId: ID, serviceId: ID): MenuEntry | null {
 /** A store card's "Connect a service" submenu: the same staging, picked from the store's side. */
 export function connectServiceMenu(envId: ID, kvId: ID): MenuEntry {
   const s = resources(envId).find((r) => r.id === kvId);
-  const clients = resources(envId).filter(isKVClient).sort(byName);
+  const clients = whole(resources(envId)).filter(isKVClient).sort(byName);
   return {
     kind: "submenu",
     label: "Connect a service",

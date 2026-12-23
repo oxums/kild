@@ -1000,6 +1000,20 @@ func (s *Service) Swap(ctx context.Context, id, confirm, author string) (*store.
 		} else if cur.PreviewUntil != nil {
 			return fmt.Errorf("%w: someone started the restored copy of %s again; swap it once more", store.ErrConflict, id)
 		}
+		if tres.InHA(domain.HADatabase) { // every member has to start again from this data (core/pgha)
+			if s.o.SwapGroup == nil || w.SwapImage != "" {
+				return problemf("group_image", tres.Name+" is a high-availability group on another Postgres version", "This backup only starts with "+firstOf(w.SwapImage, "its own image")+", and every member of the group runs the group's image.",
+					"Go back to a single Postgres first (kild db ha "+tres.Name+" --revert), then swap this restore in.", nil)
+			}
+			r.State = store.RestoreSwapped
+			if err := s.o.SwapGroup(ctx, tx, GroupSwap{EnvironmentID: r.TargetEnvironmentID, ResourceID: r.TargetResourceID, RestoreID: r.ID, VolumeID: w.VolResID, Volume: &nv, By: author}); err != nil {
+				return err
+			}
+			if err := tx.UpdateRestore(ctx, r); err != nil {
+				return err
+			}
+			return record(ctx, s.cfg, tx, audit.Entry{Action: "backup.restore.swap", TargetKind: "restore", TargetID: r.ID, TargetName: r.TargetResourceName, Meta: map[string]string{"volume": nv.Name, "environmentId": r.TargetEnvironmentID}})
+		}
 		cs, err := tx.OpenChangeset(ctx, r.TargetEnvironmentID, author)
 		if err != nil {
 			return err
@@ -1039,8 +1053,19 @@ func (s *Service) Swap(ctx context.Context, id, confirm, author string) (*store.
 	}); err != nil {
 		return nil, err
 	}
+	if r.ChangesetID == "" {
+		s.logs.Printf(r.ID, "Swapped: the group of %s restarts from the restored volume, and its other members copy it.", r.TargetResourceName)
+		return r, nil
+	}
 	s.logs.Printf(r.ID, "Swapped: changeset %s points %s at the restored volume. Review and deploy it to go live.", r.ChangesetID, r.TargetResourceName)
 	return r, nil
+}
+
+// GroupSwap is a restored volume that takes the place of a high-availability group's data (D360).
+type GroupSwap struct {
+	EnvironmentID, ResourceID, RestoreID, By string
+	VolumeID                                 string           // the restored volume's resource id to be
+	Volume                                   *domain.Resource // and that resource
 }
 
 func uniqueName(doc *domain.Document, base string) string {

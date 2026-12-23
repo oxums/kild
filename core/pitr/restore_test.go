@@ -54,7 +54,7 @@ func TestRestoreExactlyBeforeTheMoment(t *testing.T) {
 		t.Fatalf("restored %q, want %q", c.rows, want)
 	}
 	// The mistake's own moment is one before it, too.
-	if args := argsFor("/k", 1<<27, r.bases()[0], &good.At); !strings.Contains(args, "'recovery_target_inclusive=off'") {
+	if args := argsFor("/k", 1<<27, r.bases()[0], "current", &good.At); !strings.Contains(args, "'recovery_target_inclusive=off'") {
 		t.Fatalf("a commit at exactly the moment would be in the copy: %s", args)
 	}
 	if !c.running || rs.PreviewUntil == nil || rs.PreRestoreBackupID != "" {
@@ -237,8 +237,7 @@ func TestRecoveryEndsTooEarly(t *testing.T) {
 // it stopped at.
 func TestProve(t *testing.T) {
 	const seg, before, after = "000000010000000000000009", "recovery stopping before commit of transaction 5\n", "recovery stopping after commit of transaction 5\n"
-	c := &Chain{Timeline: 1}
-	ps := []piece{{Start: 0x100, End: 0x200}, {Start: 0x200, End: 0x300, Pos: 0x2F0, Clock: at(1)}, {Start: 0x300, End: 0x400, Pos: 0x3F0, Clock: at(5)}}
+	ps := []piece{{Tli: 1, Start: 0x100, End: 0x200}, {Tli: 1, Start: 0x200, End: 0x300, Pos: 0x2F0, Clock: at(1)}, {Tli: 1, Start: 0x300, End: 0x400, Pos: 0x3F0, Clock: at(5)}}
 	p := &replay{run: backup.RestoreRun{Restore: &store.Restore{TargetTime: new(at(3))}}}
 	log := msgSeg + seg + "\" from archive\n"
 	why := "before " + at(4).Format("2006-01-02 15:04:05.999999-07") // the commit that made it stop
@@ -262,7 +261,7 @@ func TestProve(t *testing.T) {
 		"not the last segment":             {polled{tli: "1", end: 0x3F0, log: msgSeg + "000000010000000000000008\" from archive\n" + msgReady}, false, "recovery_unproven"},
 		"an older start's words, no proof": {polled{tli: "1", end: 0x3F0}, false, "recovery_unproven"},
 	} {
-		err := p.prove(c, ps, x.x, x.target, seg)
+		err := p.prove(ps, x.x, x.target, seg)
 		if x.code == "" {
 			if err != nil {
 				t.Errorf("%s: %v", name, err)
@@ -362,7 +361,7 @@ func TestRestoreAcrossMajorVersions(t *testing.T) {
 // must not act on the world.
 func TestCopyIsHarmless(t *testing.T) {
 	b := &store.Backup{Meta: map[string]string{"shared_preload_libraries": "timescaledb, pg_cron", "max_prepared_transactions": "5"}}
-	s := argsFor("/data/.kild-pitr-x", 64<<20, b, nil)
+	s := argsFor("/data/.kild-pitr-x", 64<<20, b, "current", nil)
 	for _, want := range []string{"'listen_addresses=127.0.0.1'", "'max_worker_processes=0'", "'max_logical_replication_workers=0'", "'archive_mode=off'", "'primary_conninfo='", "'shared_preload_libraries=timescaledb, pg_cron'", "'max_prepared_transactions=5'", "'recovery_target_timeline=current'"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("%s is missing: %s", want, s)

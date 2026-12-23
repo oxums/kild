@@ -74,6 +74,14 @@ type Options struct {
 	Notify func(ctx context.Context, n Notice)
 	// Lost says why a resource's current data cannot be read any more (its machine is gone, D356); nil or "": it can.
 	Lost func(ctx context.Context, envID, resID string) string
+	// Primary is the member of a high-availability group that takes the writes
+	// now (core/pgha, D360), the database's own resource when nobody knows; nil: there are no groups.
+	Primary func(ctx context.Context, doc *domain.Document, resID string) string
+	// Failover says that a group's primary changed since a moment, or had to
+	// start again; it waits until one takes writes. nil: there are no groups.
+	Failover func(ctx context.Context, envID, resID string, since time.Time) bool
+	// SwapGroup puts a restored volume in place of a group's data (core/pgha); nil: there are no groups.
+	SwapGroup func(ctx context.Context, tx store.Tx, s GroupSwap) error
 	// RecoveryHint says where the recovery key is, for wrong-key errors.
 	RecoveryHint string
 }

@@ -151,6 +151,9 @@ func (s *Server) registerDeploy() {
 			}
 			var d *domain.Deployment
 			err = s.st.Tx(ctx, func(tx store.Tx) error {
+				if err := s.haBusy(ctx, tx, r, in.ID, false); err != nil { // D360
+					return err
+				}
 				d, err = s.createDeployment(ctx, tx, e, head.Number, head.Document, in.ID, "Redeploy")
 				return err
 			})
@@ -167,8 +170,11 @@ func (s *Server) registerDeploy() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			e, _, _, _, err := s.resource(ctx, p, authz.Deploy, in.ID)
+			e, _, _, r, err := s.resource(ctx, p, authz.Deploy, in.ID)
 			if err != nil {
+				return nil, s.fail(err)
+			}
+			if err := s.haBusy(ctx, s.st, r, in.ID, false); err != nil { // D360
 				return nil, s.fail(err)
 			}
 			serving, err := s.st.ServingDeployments(ctx, e.ID)

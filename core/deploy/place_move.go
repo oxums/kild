@@ -242,6 +242,11 @@ func (e *Engine) PlanMove(ctx context.Context, envID, volID string) (*MovePlan, 
 		p.ServiceID, p.Service, p.Running = p.d.ResourceID, resName(&snap), p.d.State == domain.DeployActive
 	}
 	if rev, err := e.st.GetRevision(ctx, envID, 0); err == nil && rev.Document != nil {
+		if p.snap != nil && p.snap.Resource.InHA() { // D360
+			of := p.snap.Resource.HA.Of
+			return nil, fmt.Errorf("%w: %s is a part of a database's high-availability group, which decides about its machine. Move the group instead: drain the machine (kild nodes drain), then kild db ha %s --convert. If the primary is there, switch over first (--switchover)",
+				store.ErrConflict, p.Service, firstOf(domain.EffectiveHostnames(rev.Document)[of], of))
+		}
 		if r := rev.Document.Resources[volID]; r != nil && r.Name != "" && len(mounts) == 1 {
 			mounts[0].Name = r.Name
 		}

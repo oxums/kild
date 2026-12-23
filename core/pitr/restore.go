@@ -1,6 +1,7 @@
 package pitr
 
 import (
+	"archive/tar"
 	"context"
 	"errors"
 	"fmt"
@@ -91,6 +92,15 @@ func (m *Manager) source(ctx context.Context, r *store.Restore, b *store.Backup)
 	if err != nil {
 		return nil, none, nil, nil, err
 	}
+	// Someone may have chosen it before a failover took it out of the log.
+	if info.Timeline != 0 && info.End > c.limit(info.Timeline) {
+		return nil, none, nil, nil, backup.NewProblem("backup_not_restorable", "This base backup can't be restored", "The database failed over before what it holds was copied to the new primary, so the log after it does not fit.", "Start a restore to the same moment again: Kild picks another base backup.", nil)
+	}
+	if i := slices.IndexFunc(c.Cuts, func(x Cut) bool {
+		return x.Code == codeFailover && r.TargetTime.After(x.From) && r.TargetTime.Before(x.To)
+	}); i >= 0 {
+		return nil, none, nil, nil, backup.NewProblem("target_in_gap", "That moment was lost in a failover", c.Cuts[i].Reason, fmt.Sprintf("Restore to the last moment before it (%s) or the first after it (%s).", c.Cuts[i].From.UTC().Format(time.RFC3339), up(c.Cuts[i].To).Format(time.RFC3339)), nil)
+	}
 	dst, _, err := m.bk.OpenDestination(ctx, c.DestinationID)
 	if err != nil {
 		return nil, none, nil, nil, err
@@ -99,7 +109,7 @@ func (m *Manager) source(ctx context.Context, r *store.Restore, b *store.Backup)
 	if err != nil {
 		return nil, none, nil, nil, err
 	}
-	ps, err := needed(c, info, all, *r.TargetTime)
+	ps, err := needed(c, info, c.live(all), *r.TargetTime)
 	return c, info, ps, dst, err
 }
 
@@ -224,7 +234,8 @@ const (
 	hba = "local all all trust\nhost all all 127.0.0.1/32 trust\nhost all all ::1/128 trust"
 
 	// Postgres runs it at each restartpoint with the oldest segment it could still need.
-	cleanSegments = `cd "$(dirname "$0")/wal" && [ -e "$1" ] || exit 0; for f in *; do [ "$f" != "$1" ] || exit 0; rm -f "$f"; done`
+	// The histories stay: Postgres reads them again at the end.
+	cleanSegments = `cd "$(dirname "$0")/wal" && [ -e "$1" ] || exit 0; for f in *; do [ "$f" != "$1" ] || exit 0; case "$f" in *.history) ;; *) rm -f "$f";; esac; done`
 
 	// The answer decides what Postgres does: 1 is "no such segment", the
 	// normal end of the log; above 125 is "stop", so that a failed copy can
@@ -234,9 +245,9 @@ const (
 
 func sh(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// argsFor is the script that runs Postgres until it ends. at nil replays to the
-// end of the log.
-func argsFor(work string, memory int64, b *store.Backup, at *time.Time) string {
+// argsFor is the script that runs Postgres until it ends. timeline is the one
+// that has the moment; at nil replays to the end of the log.
+func argsFor(work string, memory int64, b *store.Backup, timeline string, at *time.Time) string {
 	set := [][2]string{
 		{"listen_addresses", "127.0.0.1"}, {"hba_file", work + "/hba.conf"}, {"ssl", "off"},
 		{"logging_collector", "off"}, {"log_destination", "stderr"}, {"log_min_messages", "warning"}, {"log_line_prefix", ""}, {"lc_messages", "C"},
@@ -247,7 +258,7 @@ func argsFor(work string, memory int64, b *store.Backup, at *time.Time) string {
 		{"primary_conninfo", ""}, {"primary_slot_name", ""},
 		// Without recovery.signal, when the copy is started again, Postgres ignores these.
 		{"restore_command", `sh "` + work + `/get.sh" "%f" "%p"`}, {"archive_cleanup_command", `sh "` + work + `/clean.sh" "%r"`}, {"recovery_end_command", ""}, {"recovery_min_apply_delay", "0"},
-		{"recovery_target_timeline", "current"}, {"recovery_target_action", "promote"}, {"recovery_target_inclusive", "off"}, // what was committed before the moment
+		{"recovery_target_timeline", timeline}, {"recovery_target_action", "promote"}, {"recovery_target_inclusive", "off"}, // what was committed before the moment
 	}
 	if v := b.Meta["shared_preload_libraries"]; v != "" { // may come from the service's start command
 		set = append(set, [2]string{"shared_preload_libraries", v})
@@ -292,6 +303,7 @@ type replay struct {
 	m   *Manager
 	run backup.RestoreRun
 	env map[string]string // KILD_DATA, KILD_RESTORE, KILD_DIR
+	tli string            // recovery_target_timeline
 }
 
 func (p *replay) out(ctx context.Context, script string, more map[string]string) (string, error) {
@@ -330,7 +342,11 @@ func (m *Manager) Restore(ctx context.Context, run backup.RestoreRun) (string, e
 			pieces, have[i] = pieces[:n+1], "wal"
 		}
 	}
-	lastSeg := segmentName(c.Timeline, (pieces[len(pieces)-1].End - 1).segStart(c.SegmentSize), c.SegmentSize)
+	last := pieces[len(pieces)-1]
+	lastSeg := segmentName(last.Tli, (last.End - 1).segStart(c.SegmentSize), c.SegmentSize)
+	if p.tli = "current"; last.Tli != info.Timeline {
+		p.tli = strconv.FormatUint(uint64(last.Tli), 10)
+	}
 	if !slices.Contains(have, "done") && slices.Contains(have, "finished") {
 		// Kild stopped after Postgres finished and before it wrote that down.
 		// The log still says whether the copy is complete; if not, start over.
@@ -338,7 +354,7 @@ func (m *Manager) Restore(ctx context.Context, run backup.RestoreRun) (string, e
 		if err != nil {
 			return "", err
 		}
-		if p.prove(c, pieces, x, slices.Contains(have, "target"), lastSeg) == nil {
+		if p.prove(pieces, x, slices.Contains(have, "target"), lastSeg) == nil {
 			have = append(have, "done")
 			_, err = p.out(ctx, scriptReady, nil)
 		} else {
@@ -351,6 +367,13 @@ func (m *Manager) Restore(ctx context.Context, run backup.RestoreRun) (string, e
 	}
 	if slices.Contains(have, "done") {
 		return "Replayed the log to " + r.TargetTime.UTC().Format(time.RFC3339Nano), m.reopen(ctx, p)
+	}
+	if slices.ContainsFunc(have, func(s string) bool { return strings.HasPrefix(s, "wal=") }) {
+		// The archive gave up the log that is here, in a failover since.
+		have = nil
+		if _, err := p.out(ctx, scriptStop, nil); err != nil {
+			return "", err
+		}
 	}
 	if !slices.Contains(have, "base") {
 		run.Progress("Unpacking the base backup from " + info.EndTime.UTC().Format(time.RFC3339))
@@ -419,11 +442,27 @@ func (m *Manager) Restore(ctx context.Context, run backup.RestoreRun) (string, e
 
 // fetch puts the log the recovery needs on the staged volume, as whole segments.
 func (p *replay) fetch(ctx context.Context, c *Chain, info baseInfo, pieces []piece, dst backup.Destination) error {
+	var files map[string]string
+	if len(c.Forks) > 0 {
+		var err error
+		if files, err = p.m.histories(ctx, dst, c); err != nil {
+			return err
+		}
+		if to := pieces[len(pieces)-1].Tli; to != info.Timeline && files[historyName(to)] == "" {
+			return backup.NewProblem("archive_incomplete", "A part of the archive is missing", fmt.Sprintf("The database failed over between the base backup and that moment, and the file that says where (history of timeline %d) is not at the destination.", to),
+				fmt.Sprintf("Restore to a moment after a later base backup. Check whether something deletes objects under %s (a lifecycle rule on the bucket).", c.Prefix), nil)
+		}
+	}
 	p.run.Logf("Fetching %d pieces of log (%s to %s)", len(pieces), info.Start, pieces[len(pieces)-1].End)
 	pr, pw := io.Pipe()
 	n := 0
 	go func() {
-		_, err := writeSegments(pw, c.Timeline, c.SegmentSize, info.Start, pieces, func(x piece) (io.ReadCloser, error) { return p.m.bk.Open(ctx, dst, x.Key) },
+		err := writeFiles(pw, files)
+		if err != nil {
+			_ = pw.CloseWithError(err)
+			return
+		}
+		_, err = writeSegments(pw, c.SegmentSize, info.Start, pieces, func(x piece) (io.ReadCloser, error) { return p.m.bk.Open(ctx, dst, x.Key) },
 			func(x piece) {
 				if n++; n%20 == 0 || n == len(pieces) {
 					p.run.Progress(fmt.Sprintf("Fetching the log: %d of %d pieces, until %s", n, len(pieces), clockText(x.Clock)))
@@ -439,6 +478,20 @@ func (p *replay) fetch(ctx context.Context, c *Chain, info baseInfo, pieces []pi
 		err = stepFailed(code, stderr)
 	}
 	return err
+}
+
+// writeFiles begins a tar stream that writeSegments goes on with.
+func writeFiles(w io.Writer, files map[string]string) error {
+	tw := tar.NewWriter(w)
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(files[name])), Format: tar.FormatUSTAR}); err != nil {
+			return err
+		}
+		if _, err := io.WriteString(tw, files[name]); err != nil {
+			return err
+		}
+	}
+	return tw.Flush()
 }
 
 func clockText(t time.Time) string {
@@ -492,7 +545,7 @@ func (p *replay) recover(ctx context.Context, c *Chain, pieces []piece, lastSeg 
 			return "", reached, backup.NewProblem("recovery_failed", "Postgres could not replay the log", tail(log, 3), "Read the full output with `kild backup restores logs <id>`, fix the cause, then resume.", nil)
 		case strings.Contains(log, msgReady):
 			p.run.Line(tail(log, 12))
-			if err := p.prove(c, pieces, x, target, lastSeg); err != nil {
+			if err := p.prove(pieces, x, target, lastSeg); err != nil {
 				_, _ = p.out(context.WithoutCancel(ctx), scriptStop, nil)
 				return "", reached, err
 			}
@@ -537,13 +590,13 @@ func (p *replay) poll(ctx context.Context) (polled, error) {
 // one commit made while the clock was wrong would end the recovery too early.
 // Such a commit also gives itself away: it lies before log of a time that is
 // earlier than its own.
-func (p *replay) prove(c *Chain, pieces []piece, x polled, target bool, lastSeg string) error {
+func (p *replay) prove(pieces []piece, x polled, target bool, lastSeg string) error {
 	said := lastRestored(x.log) == lastSeg
 	if target {
 		said = strings.Contains(x.log, msgTarget+"before") || strings.Contains(x.log, msgTarget+"after")
 	}
 	stop, err := stopTime(x.why)
-	if !said || target && err != nil || x.end == 0 || x.tli != strconv.FormatUint(uint64(c.Timeline), 10) {
+	if !said || target && err != nil || x.end == 0 || x.tli != strconv.FormatUint(uint64(pieces[len(pieces)-1].Tli), 10) {
 		return backup.NewProblem("recovery_unproven", "Kild can't prove that this restore is complete", "Postgres opened the copy without saying that it reached the moment or the end of the log.",
 			"Read `kild backup restores logs <id>` and report it. Restore a dump instead (kild backup list).", nil)
 	}
@@ -573,7 +626,7 @@ func (p *replay) prove(c *Chain, pieces []piece, x polled, target bool, lastSeg 
 // replay starts Postgres on the staged data directory to replay the log.
 func (m *Manager) replay(ctx context.Context, p *replay, at *time.Time) error {
 	_, err := p.out(ctx, scriptStart, map[string]string{"KILD_HBA": hba, "KILD_GET": getSegment, "KILD_CLEAN": cleanSegments, "KILD_RECOVER": "1",
-		"KILD_ARGS": argsFor(p.env["KILD_DATA"]+"/"+workDir+p.env["KILD_RESTORE"], int64(setMemory.Get(m.cfg, m.chain(ctx, p.run.Base.ProjectID, p.run.Restore.TargetEnvironmentID))), p.run.Base, at)})
+		"KILD_ARGS": argsFor(p.env["KILD_DATA"]+"/"+workDir+p.env["KILD_RESTORE"], int64(setMemory.Get(m.cfg, m.chain(ctx, p.run.Base.ProjectID, p.run.Restore.TargetEnvironmentID))), p.run.Base, p.tli, at)})
 	return err
 }
 
@@ -612,19 +665,24 @@ func (m *Manager) StopCopy(ctx context.Context, w *backup.Workload, mount, resto
 	return err
 }
 
+// lastRestored is the last segment Postgres read. It also asks for history files, at the end too.
 func lastRestored(log string) string {
-	i := strings.LastIndex(log, msgSeg)
-	if i < 0 {
-		return ""
+	for {
+		i := strings.LastIndex(log, msgSeg)
+		if i < 0 {
+			return ""
+		}
+		if name, _, _ := strings.Cut(log[i+len(msgSeg):], `"`); !strings.HasSuffix(name, ".history") {
+			return name
+		}
+		log = log[:i]
 	}
-	name, _, _ := strings.Cut(log[i+len(msgSeg):], `"`)
-	return name
 }
 
 // segmentTime is the newest clock among the pieces of a segment, for progress.
 func segmentTime(c *Chain, pieces []piece, seg string) string {
 	for _, p := range slices.Backward(pieces) {
-		if seg != "" && !p.Clock.IsZero() && segmentName(c.Timeline, p.Start.segStart(c.SegmentSize), c.SegmentSize) == seg {
+		if seg != "" && !p.Clock.IsZero() && segmentName(p.Tli, p.Start.segStart(c.SegmentSize), c.SegmentSize) == seg {
 			return p.Clock.UTC().Format(time.RFC3339)
 		}
 	}

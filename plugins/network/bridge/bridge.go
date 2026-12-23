@@ -655,6 +655,7 @@ func (n *network) ensureAtt(ctx context.Context, ns *netState, as *attState) err
 func (n *network) lookup(networkID, alias string) (out answer) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	here := false
 	for _, as := range n.atts {
 		if as.a.NetworkId != networkID {
 			continue
@@ -663,13 +664,15 @@ func (n *network) lookup(networkID, alias string) (out answer) {
 			if al != alias {
 				continue
 			}
-			out.found = true
+			out.found, here = true, here || as.a.PreferLocal
 			for _, a := range addrsOf(as.a) {
 				out.add(a)
 			}
 		}
 	}
-	n.remoteNames(networkID, alias, &out)
+	if !here {
+		n.remoteNames(networkID, alias, &out)
+	}
 	if !out.found { // a workload's own name wins over a node service's
 		if gw, ok := n.serviceAddr(networkID, alias); ok {
 			return answer{v4: []netip.Addr{gw}, found: true}
@@ -966,6 +969,7 @@ func (n *network) Attach(ctx context.Context, req *connect.Request[networkv1.Att
 	}
 	old := clone(as.a)
 	as.a.Aliases, as.a.Limits, as.a.Egress = append([]string(nil), r.Aliases...), clone(r.GetLimits()), clone(r.GetEgress())
+	as.a.PreferLocal = r.PreferLocal
 	undoPaths := n.notePaths([]*networkv1.EgressPath{old.GetEgress().GetPath()}, []*networkv1.EgressPath{as.a.GetEgress().GetPath()})
 	fail := func(err error) error {
 		undoPaths()

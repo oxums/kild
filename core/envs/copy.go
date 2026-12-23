@@ -80,7 +80,7 @@ type CopyOptions struct {
 // Copy returns a copy of src for another environment, and what it left out.
 // It keeps resource ids: call Rekey first when the copy is stored.
 func Copy(src *domain.Document, o CopyOptions) (*domain.Document, []Note) {
-	doc := src.Clone()
+	doc := domain.WithoutHA(src).Clone()
 	var notes []Note
 	ids := sortedIDs(doc)
 
@@ -234,7 +234,7 @@ func Copy(src *domain.Document, o CopyOptions) (*domain.Document, []Note) {
 // environments (routes like /v1/resources/{id}/logs name one), so every
 // copy into another environment is rekeyed.
 func Rekey(doc *domain.Document, idFor func(oldID string, r *domain.Resource) string) (*domain.Document, map[string]string) {
-	out := doc.Clone()
+	out := domain.WithoutHA(doc).Clone() // the parts of a high-availability group belong to its own environment
 	ids := sortedIDs(out)
 	m := make(map[string]string, len(ids))
 	for _, id := range ids {

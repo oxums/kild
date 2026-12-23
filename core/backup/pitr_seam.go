@@ -94,6 +94,11 @@ type Live struct {
 	Asleep                               bool
 	VolumeKey, MountPath                 string // the data volume; empty without one
 	Postgres                             bool
+	// Member is the resource whose container this is: ResourceID, or the member of
+	// its high-availability group that takes the writes now (D360). It changes with
+	// a failover, and the volume with it.
+	Member string
+	Group  bool
 
 	svc *Service
 	t   *target
@@ -101,12 +106,47 @@ type Live struct {
 
 // Live resolves a resource of an environment. A resource that is gone is store.ErrNotFound.
 func (s *Service) Live(ctx context.Context, envID, resID string) (*Live, error) {
-	t, err := s.resolve(ctx, envID, resID)
+	return s.live(ctx, envID, resID, true)
+}
+
+// LiveMember is Live for one member of a group, whether it is the primary or not.
+func (s *Service) LiveMember(ctx context.Context, envID, resID string) (*Live, error) {
+	return s.live(ctx, envID, resID, false)
+}
+
+// LiveMembers is LiveMember for several resources of one environment, with one
+// set of reads. A resource that is gone is not in the answer.
+func (s *Service) LiveMembers(ctx context.Context, envID string, ids []string) (map[string]*Live, error) {
+	in, err := s.envNow(ctx, envID)
 	if err != nil {
 		return nil, err
 	}
-	l := &Live{ProjectID: t.env.ProjectID, EnvironmentID: envID, ResourceID: resID, Name: t.res.Name, Image: t.image,
-		Tag: firstOf(t.snap.Image, specOf(t.res).Source.Image), svc: s, t: t}
+	out := map[string]*Live{}
+	for _, id := range ids {
+		t, err := s.resolveIn(ctx, in, id, false)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[id] = s.liveAt(t)
+	}
+	return out, nil
+}
+
+func (s *Service) live(ctx context.Context, envID, resID string, follow bool) (*Live, error) {
+	t, err := s.resolveAs(ctx, envID, resID, follow)
+	if err != nil {
+		return nil, err
+	}
+	return s.liveAt(t), nil
+}
+
+func (s *Service) liveAt(t *target) *Live {
+	envID := t.env.ID
+	l := &Live{ProjectID: t.env.ProjectID, EnvironmentID: envID, ResourceID: t.resID, Name: t.res.Name, Image: t.image,
+		Tag: firstOf(t.snap.Image, specOf(t.res).Source.Image), Member: t.member, Group: t.res.InHA(domain.HADatabase), svc: s, t: t}
 	if t.dep != nil {
 		l.DeploymentID, l.Asleep = t.dep.ID, t.dep.State == domain.DeploySleeping
 	}
@@ -115,7 +155,7 @@ func (s *Service) Live(ctx context.Context, envID, resID string) (*Live, error) 
 	}
 	eng, _ := Detect(t.res, t.image)
 	l.Postgres = eng != nil && eng.Name == "postgres"
-	return l, nil
+	return l
 }
 
 // Vars are the variables the running deployment was started with, secrets opened.

@@ -7,6 +7,8 @@ import { qk } from "@/api/queries";
 import type { EnvironmentView, Resource } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
 import { canvasHandle } from "@/canvas/handle";
+import "./ha/actions";
+import { isGroup } from "./ha/parts";
 import { guessEngine } from "./logic";
 import { openQuery, setSection, type Section } from "./store";
 import { actionTitle, canGoBack, fromName, isBusy, stageOf } from "./upgrade-logic";
@@ -96,6 +98,7 @@ registerActions([
     disabled: (c) => {
       const s = upgradeOf(c);
       if (!isPostgres(c)) return "Postgres only";
+      if (isGroup(dbOf(c))) return "Not for a high-availability group yet: go back to a single Postgres first";
       if (!dbOf(c)?.status) return "Deploy it first";
       return !upgradesOn() && (!s || stageOf(s, false, false) === "off") ? "Turned off by the setting pgupgrade.enabled" : false;
     },

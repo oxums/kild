@@ -320,6 +320,8 @@ export interface Resource {
   routePorts?: RoutePort[];
   /** Its own bindings, aspect → component instance id (D136); `backend` is the container backend. An absent aspect inherits the default. */
   bindings?: Record<string, string>;
+  /** Its place in a high-availability group (D360); `of` is the group's database. Absent: a resource of its own. */
+  ha?: { of: ID; part: "database" | "member" | "voter" | "proxy" | "reader" | "volume"; alias?: string };
 }
 
 /** GET /v1/resources/{id}/backends (D136): the container backends a resource can run on. */

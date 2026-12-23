@@ -1850,6 +1850,16 @@
       "go": "TestBackupPgUpgrade"
     },
     {
+      "id": "data.pgha",
+      "title": "Postgres high availability: one machine is called process level and never more, a conversion asks first and says that the database restarts once, it keeps every row, the address and the password, a member can't be stopped or changed alone, a switchover loses nothing, going back keeps what was written since, and without the group's image nothing is stopped and the way to build it is named",
+      "row": "Buckets, volumes, backups",
+      "phase": "P4",
+      "area": "data",
+      "status": "active",
+      "issue": "P4 pgha",
+      "go": "TestDataPgHA"
+    },
+    {
       "id": "functions.wasm_world",
       "title": "Kild's own WebAssembly world: a component that exports kild:function shows HTTP, Schedule and Queue, its schedule calls scheduled(), its batch calls queue() and hands back one message of several, a loop ends at limits.fuel with the setting named, warm reuse answers from the same instance only when the function asks, and a precompiled .cwasm is refused naming the setting",
       "row": "Functions, sandboxes, agents",

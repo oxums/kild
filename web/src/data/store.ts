@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 import { getSetting } from "@/settings/store";
 import { pushHistory } from "./logic";
 
-export type Section = "browse" | "query" | "pooling" | "extensions";
+export type Section = "browse" | "query" | "pooling" | "extensions" | "availability";
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -53,6 +53,27 @@ export function setUpgradeUi(patch: Partial<UpgradeUi>) {
 export const getUpgradeUi = () => upgradeUi;
 export const useUpgradeUi = () => useSyncExternalStore(sub, getUpgradeUi);
 export const openUpgrade = (envId: string, id: string, image?: string) => setUpgradeUi({ open: { envId, id, image, seq: ++seq }, problem: null });
+
+// ---- high availability (ha/*, D360) ----
+
+export type HaView = "wizard" | "switchover" | "promote";
+export interface HaUi {
+  /** The dialog that is open, by the database's id. to: the member someone picked already. */
+  open: { envId: string; id: string; view: HaView; to?: string; seq: number } | null;
+  /** What an action from a menu was refused with, shown in the Availability section of that database. */
+  problem: { id: string; error: unknown } | null;
+  /** The failed operation someone has read, by when it started. */
+  dismissed: string | null;
+}
+let haUi: HaUi = { open: null, problem: null, dismissed: null };
+
+export function setHaUi(patch: Partial<HaUi>) {
+  haUi = { ...haUi, ...patch };
+  emit();
+}
+export const getHaUi = () => haUi;
+export const useHaUi = () => useSyncExternalStore(sub, getHaUi);
+export const openHa = (envId: string, id: string, view: HaView, to?: string) => setHaUi({ open: { envId, id, view, to, seq: ++seq }, problem: null });
 
 // ---- history ----
 

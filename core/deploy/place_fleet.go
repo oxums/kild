@@ -77,6 +77,9 @@ type Fleet struct {
 	Staged func(ctx context.Context, spec *volumev1.VolumeSpec) (node string, err error)
 }
 
+// LabelBeside names a volume whose machine a workload runs on without mounting it.
+const LabelBeside = "kild.beside"
+
 // LabelStaged marks a volume a restore fills (core/backup.LabelBackup).
 const LabelStaged = "kild.backup"
 
@@ -115,6 +118,9 @@ func (f *Fleet) home(wid string, spec *containerv1.WorkloadSpec) (string, error)
 		if l, ok := f.Book.Lease(m.VolumeId); ok {
 			return nodeID(l.Node), nil
 		}
+	}
+	if l, ok := f.Book.Lease(spec.GetLabels()[LabelBeside]); ok {
+		return nodeID(l.Node), nil
 	}
 	return "", nil
 }

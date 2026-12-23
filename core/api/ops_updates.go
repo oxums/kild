@@ -88,7 +88,7 @@ func (h updateHost) Services(ctx context.Context) ([]autoupdate.Service, error) 
 		chain = append(chain, config.Ref{Scope: config.ScopeProject, ID: e.ProjectID}, config.Ref{Scope: config.ScopeEnvironment, ID: e.ID})
 		tmpl := map[string]string{} // template id/service → image, once per environment
 		for rid, r := range rev.Document.Resources {
-			if (r.Kind != domain.KindService && r.Kind != domain.KindDatabase) || len(r.Spec) == 0 {
+			if (r.Kind != domain.KindService && r.Kind != domain.KindDatabase) || len(r.Spec) == 0 || r.InHA() { // a group's images are changed for all of it at once (D360)
 				continue
 			}
 			var sp updateSpec

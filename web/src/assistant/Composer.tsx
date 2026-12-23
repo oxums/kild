@@ -11,6 +11,7 @@ import { ArrowUp, AtSign, Layers, MessageSquarePlus, Paperclip, Plus, Square } f
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { envQuery, useProjects } from "@/api/queries";
+import { whole } from "@/data/ha/parts";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { ResourceIcon } from "@/panel/ResourceIcon";
@@ -39,7 +40,7 @@ function useMentionables(w: Where): Mentionable[] {
   const projects = useProjects().data;
   const env = useQuery({ ...envQuery(w.environmentId ?? ""), enabled: !!w.environmentId }).data;
   const out: Mentionable[] = [];
-  for (const r of env?.resources ?? []) out.push({ key: r.id, name: r.name, group: "Services", hint: r.kind, icon: <ResourceIcon icon={r.icon} name={r.name} size={14} /> });
+  for (const r of whole(env?.resources ?? [])) out.push({ key: r.id, name: r.name, group: "Services", hint: r.kind, icon: <ResourceIcon icon={r.icon} name={r.name} size={14} /> });
   for (const e of projects?.environments ?? [])
     if (e.projectId === w.projectId) out.push({ key: e.id, name: e.name, group: "Environments", icon: <Layers size={14} className="text-fg-muted" /> });
   for (const p of projects?.projects ?? []) out.push({ key: p.id, name: p.name, group: "Projects", icon: <ResourceIcon icon={p.icon} name={p.name} size={14} /> });

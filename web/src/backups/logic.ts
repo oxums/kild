@@ -3,6 +3,7 @@
 // restore wizard's state machine and the target checks.
 import type { EnvironmentView, Resource } from "@/api/types";
 import { ApiError } from "@/api/api";
+import { whole } from "@/data/ha/parts";
 import { describeCron, nextRuns, parseCron, type Cron } from "@/forms/cron";
 import type { Backup, BackupState, Problem, Restore, RestoreInput, RestoreState, Retention, StepState } from "./types";
 
@@ -67,7 +68,7 @@ export function cannotBackUp(s: Pick<Subject, "kind"> | undefined): string | fal
 
 /** Resources of an environment that can have backups: databases, volumes, buckets, and services with volumes. */
 export function backupable(view: EnvironmentView | undefined): Resource[] {
-  return (view?.resources ?? []).filter((r) => r.kind === "database" || r.kind === "volume" || r.kind === "bucket" || (r.kind === "service" && r.volumes.length > 0));
+  return whole(view?.resources ?? []).filter((r) => r.kind === "database" || r.kind === "volume" || r.kind === "bucket" || (r.kind === "service" && r.volumes.length > 0));
 }
 
 // ---------------------------------------------------------------- states

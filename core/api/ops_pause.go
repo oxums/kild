@@ -33,6 +33,9 @@ func (s *Server) registerPause() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			if err := s.haBusy(ctx, s.st, r, in.ID, true); err != nil { // D360
+				return nil, s.fail(err)
+			}
 			d, err := s.deploy.PauseResource(ctx, e.ID, in.ID, p.User.Name, func(tx store.Tx, d *domain.Deployment) error {
 				return audit.RecordWith(ctx, s.cfg, tx, audit.Entry{Action: "deployment.paused", TargetKind: "resource", TargetID: in.ID, TargetName: r.Name,
 					WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID, Meta: map[string]string{"deployment": d.ID, "environment": e.ID}})
@@ -57,6 +60,9 @@ func (s *Server) registerPause() {
 			}
 			d, err := s.deploy.ResumeResource(ctx, e.ID, in.ID, func(tx store.Tx, d *domain.Deployment) error {
 				if err := s.upgrading(ctx, tx, e.ID, in.ID, r.Name); err != nil { // D364
+					return err
+				}
+				if err := s.haBusy(ctx, tx, r, in.ID, false); err != nil { // D360
 					return err
 				}
 				return audit.RecordWith(ctx, s.cfg, tx, audit.Entry{Action: "deployment.resumed", TargetKind: "resource", TargetID: in.ID, TargetName: r.Name,

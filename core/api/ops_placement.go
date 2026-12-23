@@ -193,7 +193,7 @@ func (s *Server) lostData(ctx context.Context, envID, resID string) string {
 	if !s.fleet.On() {
 		return ""
 	}
-	vol, err := s.dataVolumeOf(ctx, envID, resID)
+	vol, err := s.dataVolumeOf(ctx, envID, s.haPrimary(ctx, nil, resID))
 	if err != nil {
 		return ""
 	}
@@ -237,6 +237,9 @@ func (w nodeWork) services(ctx context.Context, out map[string][]nodes.Work) err
 				if x.Bound {
 					v.Kind = workBound
 				}
+				if r := x.Snapshot.Resource; r.InHA(domain.HADatabase, domain.HAMember, domain.HAVoter) { // D360: copied anew elsewhere, not moved
+					v.Name += " (a part of a database's group: kild db ha " + w.s.hostnameOf(ctx, v.EnvID, r.HA.Of) + " --convert gives it another machine)"
+				}
 			} else {
 				v.Name = w.s.resourceName(ctx, x.Volume.EnvironmentID, x.Volume.ResourceID)
 			}
@@ -259,6 +262,15 @@ func (s *Server) resourceName(ctx context.Context, envID, id string) string {
 		return doc.Resources[id].Name
 	}
 	return id
+}
+
+// hostnameOf is a resource's name on the private network now, its id once it was deleted.
+func (s *Server) hostnameOf(ctx context.Context, envID, id string) string {
+	doc, _, err := s.index.state(ctx, envID)
+	if err != nil {
+		return id
+	}
+	return firstNonEmpty(domain.EffectiveHostnames(doc)[id], id)
 }
 
 // dataStays refuses to delete a node's work while volumes are on it: "delete

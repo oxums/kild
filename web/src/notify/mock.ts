@@ -35,6 +35,8 @@ export const MOCK_EVENTS: EventType[] = [
   { name: "backup.failed", group: "Backups", title: "Backup failed", description: "A scheduled or manual backup didn't finish.", severity: "critical" },
   { name: "backup.restore_test_failed", group: "Backups", title: "Restore test failed", description: "A backup couldn't be restored in the weekly test.", severity: "warning" },
   { name: "custom.message", group: "Custom", title: "Custom message", description: "Sent by your apps through the API.", severity: "info" },
+  { name: "database.failover", group: "Databases", title: "Database failed over", description: "The primary of a high-availability group was lost and another member took over, by itself.", severity: "warning" },
+  { name: "database.ha.degraded", group: "Databases", title: "Database less protected", description: "A high-availability group lost members or voters for longer than pgha.degraded_after, or is complete again.", severity: "critical" },
   { name: "deployment.crashed", group: "Deployments", title: "Deployment crashed", description: "A running deployment exited and keeps restarting.", severity: "critical" },
   { name: "deployment.failed", group: "Deployments", title: "Deployment failed", description: "A build or the start of a deployment failed.", severity: "critical" },
   { name: "deployment.succeeded", group: "Deployments", title: "Deployment live", description: "A deployment is built and serving.", severity: "info" },

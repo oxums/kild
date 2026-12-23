@@ -166,10 +166,20 @@ type ResourceView struct {
 	// Bindings: its own component instance choices (D136); an aspect it leaves out inherits the default.
 	Bindings map[string]string `json:"bindings,omitempty" doc:"Its own bindings, aspect → component instance id (backend: the container backend). Absent aspects inherit the environment's or the instance default; GET /v1/resources/{id}/backends says which."`
 
+	// HA: its place in a Postgres high-availability group (core/pgha, D360).
+	HA *ResourceHA `json:"ha,omitempty" doc:"Its place in a high-availability group; absent: a resource of its own. A group is one database to people: the canvas shows only that."`
+
 	// RouteErrors: what its router can't serve now (D78); live as routes.status on the environment's topic.
 	RouteErrors []deploy.RouteError `json:"routeErrors,omitempty" doc:"Routes of this service its router can't serve now: a TCP/UDP port that can't be opened (in use, no privilege), a route left out as invalid, web routes the router can't load. Each says what to do. Live: routes.status events."`
 	// RoutePorts: the states of its public TCP/UDP ports a running deployment serves (D98); live as routes.status.
 	RoutePorts []deploy.RoutePort `json:"routePorts,omitempty" doc:"States of the public TCP/UDP ports a running deployment serves: listening, no running replica, asleep, the app refusing, or an error, with what the router saw. A port of the settings that is missing is not deployed or not running. Live: routes.status events."`
+}
+
+// ResourceHA is a resource's place in a high-availability group.
+type ResourceHA struct {
+	Of    string `json:"of" doc:"The group's database."`
+	Part  string `json:"part" enum:"database,member,voter,proxy,reader,volume"`
+	Alias string `json:"alias,omitempty" doc:"The name its own containers answer to, where that is not its hostname."`
 }
 
 // AppliedDomain is a web domain of a service's applied configuration.
@@ -420,6 +430,9 @@ func (v *viewCtx) resource(id string, r *domain.Resource) ResourceView {
 		out.Hostname, out.HostnameAuto = v.hostname(id), true
 	}
 	out.InternalHost = out.Hostname + ".internal"
+	if r.HA != nil {
+		out.HA = &ResourceHA{Of: r.HA.Of, Part: r.HA.Part, Alias: r.HA.Alias}
+	}
 	if v.applied != nil {
 		out.Applied = appliedDomains(v.applied.Resources[id])
 	}

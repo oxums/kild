@@ -480,6 +480,7 @@ func (n *network) Attach(_ context.Context, req *connect.Request[networkv1.Attac
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	a.Kind, a.Aliases, a.Limits, a.Egress = kind, append([]string(nil), r.Aliases...), clone(r.GetLimits()), clone(r.GetEgress())
+	a.PreferLocal = r.PreferLocal
 	a.NetnsPath, a.TapDevice = "/run/kild/netns/"+a.Id, ""
 	if kind == networkv1.AttachmentKind_ATTACHMENT_KIND_TAP {
 		a.TapDevice = "tap" + a.Id[len(a.Id)-8:]

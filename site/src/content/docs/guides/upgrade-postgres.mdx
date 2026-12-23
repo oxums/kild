@@ -163,7 +163,7 @@ An upgrade does not start while a backup of the database runs or a restore of it
 
 ## High availability
 
-A database with several servers can't be upgraded this way yet: all of them have to run the same major version. Kild refuses and shows the order in which to do it by hand.
+A [high-availability group](/guides/postgres-high-availability/) can't be upgraded in place: all its members have to run the same major version. Go back to a single Postgres (`kild db ha db --revert`), upgrade that, then make it highly available again.
 
 ## To an older version
 

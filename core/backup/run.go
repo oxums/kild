@@ -185,6 +185,13 @@ func (s *Service) Run(ctx context.Context, b *store.Backup) error {
 	*b = *started
 	logf("Backup %s of %s (%s) started", b.ID, firstOf(b.ResourceName, b.ResourceID), b.Trigger)
 	res, err := s.execute(ctx, b, logf)
+	if err != nil && ctx.Err() == nil && !errors.Is(err, errGivenUp) && s.o.Failover != nil && s.o.Failover(ctx, b.EnvironmentID, b.ResourceID, now) {
+		logf("The database failed over to another machine meanwhile (%v). Starting over on the new primary", err)
+		if derr := s.deleteObject(ctx, b); derr != nil {
+			logf("What was written so far was not removed yet: %v", derr) // the same object is written again
+		}
+		res, err = s.execute(ctx, b, logf)
+	}
 	if errors.Is(err, errGivenUp) {
 		return s.disown(ctx, b, logf)
 	}

@@ -7,6 +7,7 @@ import { Check, Clipboard, Download } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import type { EnvironmentView } from "@/api/types";
+import { foldWires, groupPartsShown } from "@/data/ha/parts";
 import { useSpring } from "@/lib/motion";
 import { previewSetting, writeSetting } from "@/settings/screen-write";
 import { getSetting, useSetting } from "@/settings/store";
@@ -66,7 +67,7 @@ function gather(envId: string, store: CanvasStore, onlySelected: boolean): Expor
       };
     });
   const ids = new Set(nodes.map((n) => n.id));
-  const wires = (v?.wires ?? [])
+  const wires = (v ? (groupPartsShown() ? v.wires : foldWires(v.wires, v.resources)) : [])
     .filter((w) => ids.has(w.a) && ids.has(w.b))
     .map((w) => {
       // The service holding the reference is the source, as on the canvas.

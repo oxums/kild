@@ -554,6 +554,9 @@ func (e *Engine) ClearNode(ctx context.Context, node string, force bool) ([]stri
 			continue // a volume at rest, or a run that ends by itself
 		case w.Bound && !force || !e.mayClear(w.Deployment.ID):
 			continue
+		case w.Bound && w.Snapshot.Resource.InHA(): // D360: PlanMove says how
+			_, err := e.PlanMove(ctx, w.Deployment.EnvironmentID, w.Snapshot.Volumes[0].VolumeID)
+			errs = append(errs, err)
 		case w.Bound:
 			m, err := e.MoveVolume(ctx, MoveRequest{EnvironmentID: w.Deployment.EnvironmentID, VolumeID: w.Snapshot.Volumes[0].VolumeID})
 			if errors.Is(err, store.ErrConflict) {

@@ -715,3 +715,36 @@ func TestParseMeshOutputs(t *testing.T) {
 		t.Errorf("nft list counter: %d", n)
 	}
 }
+
+// A name with copies on many machines, the address of a high-availability
+// group, goes to the one here as long as there is one.
+func TestPreferLocal(t *testing.T) {
+	mem := newMem()
+	n := testNet(t, mem, nil)
+	ensureEnv(t, n, "env-a")
+	setMesh(t, n, meshReq(1, []*networkv1.MeshPeer{meshPeerOf("one", 1, "10.89.255.1", "10.89.40.0/24")}))
+	mem.hear(1)
+	n.lookAtPeers(context.Background(), nil)
+	setNames(t, n, 1, &networkv1.RemoteWorkload{NetworkId: "env-a", NodeId: "one", Aliases: []string{"db", "api"}, Ipv4: "10.89.40.7"})
+	attach := func(workload, alias string, local bool) (id, ip string) {
+		t.Helper()
+		res, err := n.Attach(context.Background(), connect.NewRequest(&networkv1.AttachRequest{NetworkId: "env-a", WorkloadId: workload, Aliases: []string{alias}, PreferLocal: local}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ip, _, _ = strings.Cut(res.Msg.Attachment.Ipv4, "/")
+		return res.Msg.Attachment.Id, ip
+	}
+	proxy, near := attach("proxy", "db", true)
+	_, app := attach("app", "api", false)
+	if got, _, _ := ask(t, n, "env-a", "db"); !slices.Equal(got, []string{near}) {
+		t.Errorf("with a proxy here: %v, want %s", got, near)
+	}
+	if got, _, _ := ask(t, n, "env-a", "api"); len(got) != 2 || !slices.Contains(got, app) {
+		t.Errorf("an ordinary service has all its copies: %v", got)
+	}
+	detach(t, n, proxy)
+	if got, _, _ := ask(t, n, "env-a", "db"); !slices.Equal(got, []string{"10.89.40.7"}) {
+		t.Errorf("without one here: %v", got)
+	}
+}

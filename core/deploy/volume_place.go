@@ -337,6 +337,31 @@ func (e *Engine) emptyVolumes(ctx context.Context, d *domain.Deployment, snap *S
 	return "", nil
 }
 
+// StartsEmpty says why a deployment of a resource as doc has it would be
+// refused like that, for who has to stop it first. "": it would not be.
+func (e *Engine) StartsEmpty(ctx context.Context, env *domain.Environment, doc *domain.Document, resID string) (why string, err error) {
+	r := domain.HARunning(doc).Resources[resID]
+	if r == nil || len(r.Volumes) == 0 {
+		return "", nil
+	}
+	chain := e.chain(env.ProjectID, env.ID)
+	snap := &Snapshot{Resource: r, ProjectID: env.ProjectID}
+	for _, a := range r.Volumes {
+		m := Mount{VolumeID: a.Volume, Name: a.Volume}
+		if v := doc.Resources[a.Volume]; v != nil {
+			m.Name = v.Name
+		}
+		snap.Volumes = append(snap.Volumes, m)
+	}
+	if snap.Bindings, err = e.bindings(ctx, chain, doc, r); err != nil {
+		return "", err
+	}
+	if snap.Chosen, err = e.chosen(ctx, chain, doc, r); err != nil {
+		return "", err
+	}
+	return e.emptyVolumes(ctx, &domain.Deployment{EnvironmentID: env.ID, ResourceID: resID}, snap)
+}
+
 func whereWas(from VolumePlace, was lastUse) string {
 	if from.ID == "" {
 		return was.backend + " or " + was.driver

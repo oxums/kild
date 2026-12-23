@@ -58,7 +58,7 @@ func upgradeProblem(err error) error {
 }
 
 func (s *Server) registerPGUpgrade() {
-	s.pgupgrade = pgupgrade.New(pgupgrade.Options{Store: s.st, Config: s.cfg, Backups: s.backupService(), Host: upgradeHost{s}, Logger: s.log, Notify: s.backupService().Notify, Flush: s.pitr.Flush})
+	s.pgupgrade = pgupgrade.New(pgupgrade.Options{Store: s.st, Config: s.cfg, Backups: s.backupService(), Host: upgradeHost{s}, Group: s.haGroup, Logger: s.log, Notify: s.backupService().Notify, Flush: s.pitr.Flush})
 	tags := []string{"Databases"}
 
 	type upgradeOut struct{ Body *pgupgrade.State }
@@ -153,8 +153,14 @@ func (s *Server) upgrading(ctx context.Context, st store.Ops, envID, resID, name
 	return problem(http.StatusConflict, "upgrade_running", name+" is being upgraded", "The upgrade holds it stopped while it copies the data, and starts it again by itself. To end it and have the old version back now: kild db upgrade "+name+" --stop, or Stop in Settings, Image.")
 }
 
-// beforeUpgrade refuses to roll back to a deployment on the other side of an upgrade.
+// beforeUpgrade refuses to roll back to a deployment on the other side of an
+// upgrade, or to one of another arrangement of a high-availability group.
 func (s *Server) beforeUpgrade(ctx context.Context, d *domain.Deployment) error {
+	if s.pgha != nil {
+		if err := upgradeProblem(s.pgha.Stale(ctx, d)); err != nil { // D360
+			return err
+		}
+	}
 	if s.pgupgrade == nil {
 		return nil
 	}

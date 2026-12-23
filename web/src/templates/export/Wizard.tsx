@@ -15,6 +15,7 @@ import type { ID, Resource } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
 import { router } from "@/app/router";
 import { NodeIcon } from "@/canvas/NodeIcon";
+import { whole } from "@/data/ha/parts";
 import { Problem } from "@/data/parts";
 import { Checkbox } from "@/envs/parts";
 import { cn } from "@/lib/cn";
@@ -47,7 +48,7 @@ export function SaveTemplateWizard({ envId, open, onClose }: { envId: ID; open: 
   const envName = env.data?.environment.name ?? "";
 
   const [st, setSt] = useState<WizardState | null>(null);
-  if (!st && env.data) setSt(initialWizard(env.data.resources, env.data.environment.name, project?.name));
+  if (!st && env.data) setSt(initialWizard(whole(env.data.resources), env.data.environment.name, project?.name));
   const [step, setStep] = useState<Step>("services");
   const [dir, setDir] = useState<1 | -1>(1);
   const [saveError, setSaveError] = useState<unknown>(null);
@@ -177,7 +178,7 @@ export function SaveTemplateWizard({ envId, open, onClose }: { envId: ID; open: 
               <AnimatePresence initial={false} mode="popLayout" custom={dir}>
                 <StepPane key={step} dir={dir}>
                   {step === "services" ? (
-                    <ServicesStep st={st} set={setSt} resources={env.data.resources} omitted={pq.data?.omitted ?? []} />
+                    <ServicesStep st={st} set={setSt} resources={whole(env.data.resources)} omitted={pq.data?.omitted ?? []} />
                   ) : step === "secrets" ? (
                     <SecretsStep st={st} set={setSt} findings={pq.data?.secrets} loading={!pq.data && !pq.error} error={off ? null : pq.error} onRetry={() => pq.refetch()} />
                   ) : step === "images" ? (

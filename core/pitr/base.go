@@ -136,7 +136,8 @@ func (m *Manager) Base(ctx context.Context, l *backup.Live, b *store.Backup, h *
 		sink.Abort(err)
 		return none, err
 	}
-	if n, _ := strconv.ParseUint(string(tli[1]), 10, 32); uint32(n) != ch.Timeline {
+	// A group that failed over is ahead of its archive, which follows.
+	if n, _ := strconv.ParseUint(string(tli[1]), 10, 32); uint32(n) < ch.Timeline || uint32(n) > ch.Timeline && !l.Group {
 		err := fmt.Errorf("the database is on timeline %s and its archive on %d", tli[1], ch.Timeline)
 		sink.Abort(err)
 		return none, err
@@ -268,11 +269,18 @@ func (w *worker) baseIfDue(ctx context.Context, l *backup.Live, ch *Chain) {
 		}
 	}
 	// One that is gone from the destination is as good as none: take the next one now.
-	bases = slices.DeleteFunc(slices.Clone(bases), func(b *store.Backup) bool { return slices.Contains(ch.Gone, b.ID) })
+	// After a failover too: older ones make a restore replay both sides of it.
+	note := ""
+	if ch.needsBase(bases) {
+		note = "After a failover"
+	}
+	bases = slices.DeleteFunc(slices.Clone(bases), func(b *store.Backup) bool {
+		return slices.Contains(ch.Gone, b.ID) || note != "" && b.State == store.BackupSucceeded
+	})
 	if !baseDue(ch.ID, bases, time.Now(), every, retry, inHours(setBaseWindow.Get(w.m.cfg, c), time.Now().In(backup.Timezone(w.m.cfg, c)))) {
 		return
 	}
-	if _, err := w.m.takeBase(store.WithActor(ctx, "system"), ch, backup.TriggerSchedule, ""); err != nil && ctx.Err() == nil {
+	if _, err := w.m.takeBase(store.WithActor(ctx, "system"), ch, backup.TriggerSchedule, note); err != nil && ctx.Err() == nil {
 		w.m.log.Warn("a base backup was not started", "resource", l.ResourceID, "err", err)
 	}
 }

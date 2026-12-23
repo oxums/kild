@@ -4,6 +4,7 @@
 // written straight into the DOM through each body's `render`, so a physics
 // frame never touches React. The hover bubble rides on the same loop.
 import { animate } from "motion/react";
+import { standsFor } from "@/data/ha/parts";
 import { springOf } from "@/lib/motion";
 import { wireStore } from "@/live/stores";
 import { rate } from "@/lib/format";
@@ -306,10 +307,21 @@ export function bubbleLabel(near: string, far: string, out: string, inn: string)
   return `Traffic relative to ${near}: ${out} out to ${far} (orange), ${inn} in from ${far} (green). Arrows point at the service receiving each flow.`;
 }
 
+/** What flows between two cards. A group's card stands for its hidden parts too. */
+function flow(near: string, far: string) {
+  let sum: { fromAtoB: number; fromBtoA: number } | undefined;
+  for (const a of standsFor(near))
+    for (const b of standsFor(far)) {
+      const v = wireStore.get(a, b);
+      if (v) sum = { fromAtoB: (sum?.fromAtoB ?? 0) + v.fromAtoB, fromBtoA: (sum?.fromBtoA ?? 0) + v.fromBtoA };
+    }
+  return sum;
+}
+
 function refreshValues() {
   if (!hover || !els) return;
   const [near, far] = ends(hover);
-  const v = wireStore.get(near, far);
+  const v = flow(near, far);
   const out = v ? rate(v.fromAtoB) : "–";
   const inn = v ? rate(v.fromBtoA) : "–";
   els.outValue.textContent = out;

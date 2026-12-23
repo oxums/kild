@@ -23,6 +23,8 @@ import { IconTabs } from "@/ui/tabs";
 import { Tip } from "@/ui/tooltip";
 import { panelTabShortcut } from "./actions";
 import { DataIcon, DataTab } from "@/data/DataTab";
+import { PartBanner } from "@/data/ha/PartBanner";
+import { isPart } from "@/data/ha/parts";
 import { CronTab } from "./cron/CronTab";
 import { isCron } from "./runtime/logic";
 import { pauseItem } from "./runtime/menus";
@@ -88,8 +90,10 @@ const loaded = () => true;
 /** The tabs this resource shows: Cron runs only for a scheduled service. */
 /** Static sites (web/src/static): no shell, code, cron or variables; Router, Access and Analytics work as for services. */
 const staticHides = new Set(["shell", "code", "cron", "variables"]);
+/** Parts of a high-availability group (D360) run what their group says: their variables and who may reach them are the database's. */
+const partShows = new Set(["deployments", "data", "files", "metrics", "shell", "settings"]);
 const web = (r: Resource | undefined) => r?.kind === "service" || r?.kind === "static";
-const tabsOf = (r: Resource | undefined) => tabs.filter((t) => !(r?.kind === "static" && staticHides.has(t.value)) && (t.value !== "cron" || isCron(r)) && (t.value !== "router" || web(r)) && (t.value !== "access" || web(r) || r?.kind === "database") && (t.value !== "analytics" || web(r)) && ((t.value !== "waf" && t.value !== "webhooks") || r?.kind === "service") && (t.value !== "code" || r?.kind === "function") && (t.value !== "shell" || r?.kind !== "function")).flatMap(dataTab(r));
+const tabsOf = (r: Resource | undefined) => tabs.filter((t) => !(isPart(r) && !partShows.has(t.value)) && !(r?.kind === "static" && staticHides.has(t.value)) && (t.value !== "cron" || isCron(r)) && (t.value !== "router" || web(r)) && (t.value !== "access" || web(r) || r?.kind === "database") && (t.value !== "analytics" || web(r)) && ((t.value !== "waf" && t.value !== "webhooks") || r?.kind === "service") && (t.value !== "code" || r?.kind === "function") && (t.value !== "shell" || r?.kind !== "function")).flatMap(dataTab(r));
 /** Data: databases only, disabled with the reason until the first deploy. */
 const dataTab = (r: Resource | undefined) => (t: (typeof tabs)[number]): (Omit<(typeof tabs)[number], "disabled"> & { disabled?: string })[] =>
   t.value !== "data" ? [t] : r?.kind === "database" ? [{ ...t, disabled: r.status ? undefined : "Deploy it first" }] : [];
@@ -187,7 +191,8 @@ export function ServicePanel({
       <Header envId={envId} r={r} tab={top} onTabChange={onTabChange} />
       <SleepBanner envId={envId} resource={r} />
       <PauseBanner envId={envId} resource={r} />
-      <LostNode envId={envId} places={places} />
+      <PartBanner envId={envId} resource={r} />
+      {!r.ha && <LostNode envId={envId} places={places} />}
       {sections.length > 1 && <Segmented size="sm" aria-label="Sections" className="self-start" value={current} onChange={onTabChange} items={sections} />}
       <div className="relative min-h-0 flex-1">
         <AnimatePresence initial={false}>

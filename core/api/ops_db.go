@@ -26,6 +26,7 @@ import (
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/dbx"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/templates"
@@ -77,6 +78,9 @@ func (s *Server) engineOf(r *domain.Resource) string {
 	if m := templateMeta(r); m != nil && m.Engine != "" {
 		return m.Engine
 	}
+	if r.InHA(domain.HADatabase, domain.HAMember) {
+		return "postgres"
+	}
 	c, err := bundledCatalog()
 	if err != nil {
 		return ""
@@ -114,7 +118,7 @@ func (s *Server) databaseView(ctx context.Context, e *domain.Environment, doc *d
 	if err != nil {
 		return nil, err
 	}
-	if d := serving[id]; d != nil && d.State == domain.DeployActive {
+	if d := whereDB(doc, serving, id).front; d != nil && d.State == domain.DeployActive {
 		v.Running, v.Deployment = true, d.ID
 	}
 	v.Explorer = v.Engine != ""
@@ -149,7 +153,7 @@ func (s *Server) dbOptions(ctx context.Context, e *domain.Environment) dbx.Optio
 // openDB connects the explorer to resource id's serving deployment.
 func (s *Server) openDB(ctx context.Context, p *auth.Principal, id string) (dbx.Client, *domain.Environment, *domain.Resource, string, error) {
 	// Reading a database's rows can reveal anything in it: Edit, not Read.
-	e, _, _, r, err := s.resource(ctx, p, authz.Edit, id)
+	e, _, head, r, err := s.resource(ctx, p, authz.Edit, id)
 	if err != nil {
 		return nil, nil, nil, "", err
 	}
@@ -157,26 +161,52 @@ func (s *Server) openDB(ctx context.Context, p *auth.Principal, id string) (dbx.
 	if err != nil {
 		return nil, nil, nil, "", err
 	}
-	c, engine, err := s.connectDB(ctx, e, r, serving[id])
+	c, engine, err := s.connectDB(ctx, e, r, whereDB(head.Document, serving, id))
 	if err != nil {
 		return nil, nil, nil, "", err
 	}
 	return c, e, r, engine, nil
 }
 
-// connectDB opens the running database r (d is its serving deployment, nil
-// when none) with its own credentials. No authorization: callers check.
-func (s *Server) connectDB(ctx context.Context, e *domain.Environment, r *domain.Resource, d *domain.Deployment) (dbx.Client, string, error) {
+// dbAt is where a database answers and what knows its credentials. Both are
+// the same deployment, except in a high-availability group (D360): there the proxy answers,
+// and any member that runs was started with the credentials.
+type dbAt struct{ front, own *domain.Deployment }
+
+func whereDB(doc *domain.Document, serving map[string]*domain.Deployment, id string) dbAt {
+	at := dbAt{serving[domain.HAFront(doc, id)], serving[id]}
+	for _, p := range domain.HAParts(doc, id) {
+		if d := serving[p]; d != nil && doc.Resources[p].InHA(domain.HAMember) && (at.own == nil || d.Revision > at.own.Revision) {
+			at.own = d // the one started last has the password of now
+		}
+	}
+	if at.own == nil {
+		at.front = nil
+	}
+	return at
+}
+
+// endpoint is the database's address with the environment that has its credentials.
+func (s *Server) endpoint(ctx context.Context, at dbAt) (*deploy.Endpoint, error) {
+	ep, err := s.deploy.Endpoint(ctx, at.front)
+	if err == nil && at.own.ID != at.front.ID {
+		ep.Env, err = s.deploy.RunEnv(ctx, at.own)
+	}
+	return ep, err
+}
+
+// connectDB opens the running database r with its own credentials. No authorization: callers check.
+func (s *Server) connectDB(ctx context.Context, e *domain.Environment, r *domain.Resource, at dbAt) (dbx.Client, string, error) {
 	engine := s.engineOf(r)
 	if engine == "" {
 		return nil, "", problem(http.StatusUnprocessableEntity, "not_a_database", "Kild can't open this one",
 			fmt.Sprintf("%s runs %q, which isn't an engine the explorer knows (Postgres, MySQL/MariaDB, Redis/Valkey/Dragonfly, MongoDB, CouchDB, Qdrant). Deploy it from a database template, or open its own client inside it with `kild shell %s` (ScyllaDB: cqlsh -u \"$SCYLLA_USER\" -p \"$SCYLLA_PASSWORD\").", r.Name, specOf(r).imageRef(), r.Name))
 	}
-	if d == nil || d.State != domain.DeployActive {
+	if at.front == nil || at.front.State != domain.DeployActive {
 		return nil, "", problem(http.StatusConflict, "database_not_running", r.Name+" isn't running",
 			"The explorer connects to the running database, and there is none. Deploy it (Review › Deploy in the canvas bar) or wake it, then try again.")
 	}
-	ep, err := s.deploy.Endpoint(ctx, d)
+	ep, err := s.endpoint(ctx, at)
 	if err != nil {
 		return nil, "", problem(http.StatusServiceUnavailable, "database_unreachable", "Can't find "+r.Name+" on the private network",
 			err.Error()+". Check the network component in Settings › Components and that the database's deployment is Running; redeploying it reattaches it.")

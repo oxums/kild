@@ -14,6 +14,8 @@
 //     proved that every commit before it is archived without a hole. Anything
 //     that breaks the run of log ends the chain, shows a gap and starts a new one.
 //
+// A high-availability group's archive goes on over failovers, see failover.go.
+//
 // Designs used: PostgreSQL's streaming replication protocol, continuous
 // archiving and pg_receivewal documentation, and its walsender source (how a
 // status with flush 0 is treated); Barman (streaming over archive_command),
@@ -48,6 +50,9 @@ type Options struct {
 	Logger  *slog.Logger
 	Publish func(domain.Event)                         // live only, not logged
 	Notify  func(ctx context.Context, n backup.Notice) // people's channels
+	// KeepSlot makes a replication slot follow the primary of a database that is
+	// a high-availability group, or stops that (core/pgha, D360). nil: there are no groups.
+	KeepSlot func(ctx context.Context, envID, resID, slot string, keep bool) error
 }
 
 // Manager runs one worker per database whose switch is on.

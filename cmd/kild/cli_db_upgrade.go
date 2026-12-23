@@ -269,26 +269,32 @@ func (u *dbUpgrade) act(ctx context.Context, body map[string]any, why, retry str
 	if !errors.As(err, &ce) || ce.Code != "confirm_mismatch" {
 		return err
 	}
+	if err := typeName(name, why, retry); err != nil {
+		return err
+	}
+	body["confirm"] = name
+	_, err = u.post(ctx, body)
+	return err
+}
+
+// typeName has a person type the name of what is about to change; --yes stands for that.
+func typeName(name, why, retry string) error {
 	if !flagYes && !interactive() {
 		return &cliError{What: "Not started: this needs confirmation", Why: why + " Prompts are off (no TTY, or --json).", Fix: "Confirm with --yes:", Cmd: retry, Code: "confirmation_required"}
 	}
 	if !flagJSON {
 		stderr.step("note", gWarn, why)
 	}
-	if !flagYes {
-		var typed string
-		if err := ask("", "Type "+name+" to confirm", name, &typed, false, func(v string) error {
-			if strings.TrimSpace(v) != name {
-				return errors.New("type " + name + " exactly")
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
+	if flagYes {
+		return nil
 	}
-	body["confirm"] = name
-	_, err = u.post(ctx, body)
-	return err
+	var typed string
+	return ask("", "Type "+name+" to confirm", name, &typed, false, func(v string) error {
+		if strings.TrimSpace(v) != name {
+			return errors.New("type " + name + " exactly")
+		}
+		return nil
+	})
 }
 
 // status prints where it stands and what to type next.

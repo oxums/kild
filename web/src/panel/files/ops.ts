@@ -10,6 +10,7 @@ import type { Changeset, EnvironmentView, FileMountInput, FileView, ID, Resource
 import { queryClient } from "@/app/queryClient";
 import { canvasHandle } from "@/canvas/handle";
 import { resourceOf, view } from "@/canvas/ops";
+import { heldByGroup, isPart } from "@/data/ha/parts";
 import { bytes } from "@/lib/format";
 import { errorText, restoreView } from "@/panel/ops";
 import { getSetting } from "@/settings/store";
@@ -57,6 +58,7 @@ const nameOf = (envId: ID, id: ID) => resourceOf(envId, id)?.name ?? "a service"
 export function cannotMount(envId: ID, rid: ID, v = view(envId)): string | false {
   const r = resourceOf(envId, rid, v);
   if (!r) return "Select a service first";
+  if (isPart(r)) return heldByGroup(r, v?.resources);
   if (r.kind === "volume" || r.kind === "bucket") return `A ${r.kind} has no process to mount files into`;
   if (!r.files) return "This server doesn't support file mounts yet: update Kild (P2)";
   const max = fileLimit(envId, v);

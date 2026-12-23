@@ -103,6 +103,9 @@ func (c *cluster) refused(live *domain.Deployment, want ...string) {
 			c.t.Errorf("no %q in: %s", w, d.Message)
 		}
 	}
+	if why, err := c.engine().StartsEmpty(c.ctx, c.env, c.doc, c.resID); err != nil || why != d.Message {
+		c.t.Errorf("asked before, it says %q (%v), and the deployment %q", why, err, d.Message)
+	}
 	if now, err := c.st.GetDeployment(c.ctx, live.ID); err != nil || now.State != domain.DeployActive {
 		c.t.Fatalf("what ran is %v now (%v)", now.State, err)
 	}

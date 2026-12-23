@@ -10,6 +10,8 @@ import { memo, useEffect, useRef, type KeyboardEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { envQuery } from "@/api/queries";
 import type { EnvironmentView, FileView, Volume } from "@/api/types";
+import { HaBadge, HaStatus } from "@/data/ha/HaBadge";
+import { isGroup } from "@/data/ha/parts";
 import { Skeleton } from "@/ui/skeleton";
 import { useSpring } from "@/lib/motion";
 import { useSetting } from "@/settings/store";
@@ -209,7 +211,8 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
   const isVolume = r.kind === "volume";
   const note = cardNote(places.volumes, places.replicas);
   const known = r.status ? serviceStatus(r.status).tone : "old";
-  const tone = known === "live" && note?.status ? "old" : known;
+  const tone = known === "live" && note?.status && !isGroup(r) ? "old" : known;
+  const own = <ServiceStatus status={r.status} notDeployedLabel="Not deployed" className="font-sans text-xs" problem={r.routeErrors?.[0]?.message} waits={note} />;
 
   return (
     <div className="k-node group/node" data-staged={staged || undefined} data-tone={tone} style={{ width }} {...drop.props}>
@@ -239,6 +242,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
             </span>
           )}
           {r.kind === "static" && <StaticBadge />}
+          {isGroup(r) && <HaBadge envId={envId} id={id} />}
           {!isVolume && <ScanShield envId={envId} resourceId={id} />}
           {(r.kind === "service" || r.kind === "database" || r.kind === "cron") && <SizingChip envId={envId} resourceId={id} />}
         </div>
@@ -256,7 +260,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
         ) : (
           <>
             <div id={`k-status-${id}`} className="absolute bottom-3 left-3.5 right-16" style={{ paddingRight: cardDots(places.replicas).length * 9 || undefined }}>
-              <ServiceStatus status={r.status} notDeployedLabel="Not deployed" className="font-sans text-xs" problem={r.routeErrors?.[0]?.message} waits={note} />
+              {isGroup(r) ? <HaStatus envId={envId} id={id}>{own}</HaStatus> : own}
               <NodeDots replicas={places.replicas} className="absolute inset-y-0 right-0 items-center" />
             </div>
             <div className="absolute top-3.5 right-3.5 bottom-3.5 w-9">

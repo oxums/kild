@@ -71,6 +71,8 @@ type fakePG struct {
 	deaf     bool          // its postgresql.conf has an error: a reload changes nothing
 	silent   bool          // takes connections and never answers
 	based    func()        // runs once, when a base backup has everything and did not end yet
+	past     []Fork        // the timelines before tli
+	standby  bool          // a member of a group that is not the primary
 }
 
 type fakeCommit struct {
@@ -101,6 +103,26 @@ func newFakePG(version int, seg int64) *fakePG {
 			"wal_block_size": {strconv.Itoa(1 << 30), "default"}, "max_wal_size": {"1024", "default"},
 			"wal_segment_size": {strconv.FormatInt(seg, 10), "default"}, "wal_sender_timeout": {"60000", "default"}, "fsync": {"on", "default"}, "data_directory": {dataDir, "command line"},
 			"shared_preload_libraries": {"", "default"}, "max_prepared_transactions": {"0", "default"}, "synchronous_standby_names": {"", "default"}}}
+}
+
+// promote is another member of the group that had the log up to at when p was
+// lost, and is the primary now.
+func (p *fakePG) promote(at LSN) *fakePG {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := newFakePG(p.version, p.seg)
+	n.sys, n.tli, n.from, n.oldest, n.offset, n.last = p.sys, p.tli+1, p.from, p.oldest, p.offset, p.last
+	n.wal, n.past = bytes.Clone(p.wal[:at-p.from]), append(slices.Clone(p.past), Fork{p.tli, at})
+	for _, c := range p.commits {
+		if c.End <= at {
+			n.commits = append(n.commits, c)
+		}
+	}
+	for name, s := range p.slots { // a permanent slot of Patroni's: on every member, and never ahead
+		n.slots[name] = &fakeSlot{restart: min(s.restart, at), status: s.status}
+	}
+	n.write(fmt.Sprintf("timeline %d", n.tli), 50, n.now())
+	return n
 }
 
 func (p *fakePG) end() LSN { return p.from + LSN(len(p.wal)) }
@@ -305,6 +327,9 @@ func (p *fakePG) answer(sql string) ([][]string, *pgproto3.ErrorResponse) {
 		}
 		return rows, nil
 	case strings.HasPrefix(sql, "SELECT pg_is_in_recovery()"):
+		if p.standby {
+			return [][]string{{"true", p.tables, "0/0", "on"}}, nil
+		}
 		return [][]string{{"false", p.tables, p.disk().String(), "on"}}, nil
 	case strings.HasPrefix(sql, "SELECT coalesce(sum(pg_database_size("):
 		return [][]string{{strconv.Itoa(len(p.wal))}}, nil
@@ -365,6 +390,17 @@ func (p *fakePG) answer(sql string) ([][]string, *pgproto3.ErrorResponse) {
 		return [][]string{{p.settings["max_slot_wal_keep_size"].Value}}, nil
 	case sql == "SELECT pg_reload_conf()", sql == "CHECKPOINT":
 		return nil, nil
+	case strings.HasPrefix(sql, "SELECT restart_lsn::text FROM pg_replication_slots") && p.slots[lit] != nil:
+		return [][]string{{p.slots[lit].restart.String()}}, nil
+	case strings.HasPrefix(sql, "TIMELINE_HISTORY "):
+		if sql != "TIMELINE_HISTORY "+strconv.Itoa(int(p.tli)) || len(p.past) == 0 {
+			return nil, pgErr("58P01", `could not open file "pg_wal/`+historyName(p.tli)+`"`)
+		}
+		text := ""
+		for _, f := range p.past {
+			text += fmt.Sprintf("%d\t%s\tno recovery target specified\n\n", f.Timeline, f.At)
+		}
+		return [][]string{{historyName(p.tli), text}}, nil
 	case sql == "IDENTIFY_SYSTEM":
 		return [][]string{{p.sys, strconv.Itoa(int(p.tli)), p.disk().String(), ""}}, nil
 	}
@@ -379,8 +415,15 @@ func (p *fakePG) replicate(c net.Conn, be *pgproto3.Backend, q string) *pgproto3
 		return pgErr("42601", "bad START_REPLICATION: "+q)
 	}
 	pos, _ := parseLSN(m[2])
+	asked, _ := strconv.ParseUint(m[3], 10, 32)
 	p.mu.Lock()
 	s := p.slots[m[1]]
+	until, next, begun := LSN(1<<63), uint32(0), LSN(0) // where an older timeline ends, and where this one begins
+	if uint32(asked) != p.tli {
+		until, next = identity{Timeline: p.tli, Past: p.past}.left(uint32(asked))
+	} else if n := len(p.past); n > 0 {
+		begun = p.past[n-1].At.segStart(p.seg)
+	}
 	var e *pgproto3.ErrorResponse
 	switch {
 	case s == nil:
@@ -389,7 +432,9 @@ func (p *fakePG) replicate(c net.Conn, be *pgproto3.Backend, q string) *pgproto3
 		e = pgErr("55006", `replication slot "`+m[1]+`" is active for PID 1`)
 	case s.status == "lost":
 		e = pgErr("55000", `can no longer access replication slot "`+m[1]+`"`)
-	case pos < p.oldest:
+	case pos > until: // also of a timeline it never had
+		e = pgErr("XX000", "requested starting point "+m[2]+" on timeline "+m[3]+" is not in this server's history")
+	case pos < max(p.oldest, begun):
 		e = pgErr("58P01", "requested WAL segment "+segmentName(p.tli, pos, p.seg)+" has already been removed")
 	case pos > p.disk():
 		e = pgErr("XX000", "requested starting point "+m[2]+" is ahead of the WAL flush position of this server "+p.disk().String())
@@ -403,6 +448,19 @@ func (p *fakePG) replicate(c net.Conn, be *pgproto3.Backend, q string) *pgproto3
 	p.mu.Unlock()
 	defer p.with(func() { s.active-- })
 
+	ends := func() { // where the next timeline began
+		be.Send(&pgproto3.RowDescription{Fields: []pgproto3.FieldDescription{{Name: []byte("next_tli"), DataTypeOID: 20}, {Name: []byte("next_tli_startpos"), DataTypeOID: 25}}})
+		be.Send(&pgproto3.DataRow{Values: [][]byte{[]byte(strconv.Itoa(int(next))), []byte(until.String())}})
+		be.Send(&pgproto3.CommandComplete{CommandTag: []byte("START_STREAMING")})
+		_ = be.Flush()
+	}
+	if pos == until {
+		for ends(); ; {
+			if _, err := be.Receive(); err != nil {
+				return nil
+			}
+		}
+	}
 	be.Send(&pgproto3.CopyBothResponse{})
 	if be.Flush() != nil {
 		return nil
@@ -433,7 +491,7 @@ func (p *fakePG) replicate(c net.Conn, be *pgproto3.Backend, q string) *pgproto3
 	}()
 	for {
 		p.mu.Lock()
-		stopping, rude, end := p.stopping, p.rude, p.disk()
+		stopping, rude, end := p.stopping, p.rude, min(p.disk(), until)
 		n := min(int64(end-pos), 1+rand.Int64N(128<<10))
 		b := bytes.Clone(p.wal[pos-p.from:][:n])
 		p.mu.Unlock()
@@ -452,6 +510,12 @@ func (p *fakePG) replicate(c net.Conn, be *pgproto3.Backend, q string) *pgproto3
 			}
 			pos += LSN(n)
 			continue
+		}
+		if pos == until {
+			be.Send(&pgproto3.CopyDone{})
+			ends()
+			<-gone
+			return nil
 		}
 		if stopping { // everything is sent: ask, wait for the answer, say goodbye
 			for len(answered) > 0 {
@@ -501,6 +565,7 @@ type fakeCopy struct {
 	base, wal, done, running bool
 	target, inclusive        bool
 	at                       time.Time
+	timeline                 string            // recovery_target_timeline
 	files                    map[string][]byte // unpacked base
 	segs                     map[string][]byte
 	rows                     []string // what the recovered copy holds
@@ -785,6 +850,7 @@ func (f containerSide) Exec(_ context.Context, st *connect.BidiStream[containerv
 		}
 	case scriptStart:
 		if env["KILD_RECOVER"] == "1" {
+			c.timeline = regexp.MustCompile(`recovery_target_timeline=([a-z0-9]+)'`).FindStringSubmatch(env["KILD_ARGS"])[1]
 			c.target, c.at, c.inclusive = false, time.Time{}, !strings.Contains(env["KILD_ARGS"], "recovery_target_inclusive=off")
 			if m := regexp.MustCompile(`recovery_target_time=([0-9][^']+)\+00'`).FindStringSubmatch(env["KILD_ARGS"]); m != nil {
 				at, err := time.Parse("2006-01-02 15:04:05.999999", m[1])
@@ -817,31 +883,60 @@ func (f containerSide) Exec(_ context.Context, st *connect.BidiStream[containerv
 	return end(0, "")
 }
 
-// recover replays the fetched segments over the unpacked base.
+// recover replays the fetched segments over the unpacked base, along the
+// history of the timeline it was told, the newest one's file first.
 func (c *fakeCopy) recover(never bool) {
 	c.log, c.exit, c.hist, c.running, c.rows = "starting point-in-time recovery\n", "", "", false, nil
 	if never {
 		return
 	}
 	pos, _ := parseLSN(string(reStart.FindSubmatch(c.files["backup_label"])[1]))
-	left := func(why string) string {
-		return string(reTimeline.FindSubmatch(c.files["backup_label"])[1]) + "\t" + pos.String() + "\t" + why
+	base := string(reTimeline.FindSubmatch(c.files["backup_label"])[1])
+	if c.timeline == "current" {
+		c.timeline = base
 	}
+	n, _ := strconv.ParseUint(c.timeline, 10, 32)
+	history := historyName(uint32(n))
+	past, _ := parseHistory(string(c.segs[history]))
+	if len(past) == 0 && c.timeline != base {
+		c.log += "FATAL:  recovery target timeline " + c.timeline + " does not exist\n"
+		c.exit = "exit 1"
+		return
+	}
+	asked := ""
+	if len(past) > 0 {
+		asked = msgSeg + history + "\" from archive\n"
+	}
+	c.log += asked
+	line, begun := []Fork{}, LSN(0) // each timeline, and where it began
+	for _, f := range append(past, Fork{Timeline: uint32(n)}) {
+		line = append(line, Fork{f.Timeline, begun})
+		begun = f.At
+	}
+	left := func(why string) string { return c.timeline + "\t" + pos.String() + "\t" + why }
 	_ = json.Unmarshal(c.files["base/1/rows"], &c.rows)
-	names := make([]string, 0, len(c.segs))
-	for n := range c.segs {
-		names = append(names, n)
+	seg := int64(segTest)
+	for name, b := range c.segs {
+		if !strings.HasSuffix(name, ".history") {
+			seg = int64(len(b))
+		}
 	}
-	slices.Sort(names)
 	var log []byte
-	for _, n := range names {
-		c.log += msgSeg + n + "\" from archive\n"
-		log = append(log, c.segs[n]...)
+	for at, found := pos.segStart(seg), true; found; at += LSN(seg) {
+		found = false
+		for _, t := range slices.Backward(line) {
+			name := segmentName(t.Timeline, at, seg)
+			if b, ok := c.segs[name]; ok && at >= t.At.segStart(seg) {
+				c.log += msgSeg + name + "\" from archive\n"
+				log, found = append(log, b...), true
+				break
+			}
+		}
 	}
-	seg := int64(len(c.segs[names[0]]))
+	log = append(log, make([]byte, seg)...)
 	for _, x := range readLog(log[int64(pos)%seg:], pos) {
 		if c.target && (x.At.After(c.at) || !c.inclusive && x.At.Equal(c.at)) {
-			c.log += "recovery stopping before commit of transaction 9, time " + x.At.String() + "\n" + msgReady + "\n"
+			c.log += "recovery stopping before commit of transaction 9, time " + x.At.String() + "\n" + asked + msgReady + "\n"
 			c.running, c.hist = true, left("before "+x.At.Format("2006-01-02 15:04:05.999999+00"))
 			return
 		}
@@ -852,7 +947,7 @@ func (c *fakeCopy) recover(never bool) {
 		c.exit = "exit 1"
 		return
 	}
-	c.log += msgReady + "\n"
+	c.log += asked + msgReady + "\n"
 	c.running, c.hist = true, left("no recovery target specified")
 }
 
@@ -954,6 +1049,9 @@ type rig struct {
 	mu      sync.Mutex
 	notices []backup.Notice
 	events  []domain.Event
+	primary string                             // the member of the group that takes the writes; "" = the database itself
+	told    []string                           // what the group heard about slots
+	refuses func(slot string, keep bool) error // its answer
 	stop    context.CancelFunc
 	stopped chan struct{}
 }
@@ -1010,7 +1108,7 @@ func openRig(t *testing.T, dir string, host *fakeHost, mount func(*http.ServeMux
 	srv.StartTLS()
 	t.Cleanup(srv.CloseClientConnections)
 	r.comps = &fakeComps{c: containerv1connect.NewContainerServiceClient(srv.Client(), srv.URL), v: volumev1connect.NewVolumeServiceClient(srv.Client(), srv.URL)}
-	r.bk = backup.New(backup.Options{Store: st, Config: r.cfg, Keys: r.keys, DataDir: dir, Components: r.comps})
+	r.bk = backup.New(backup.Options{Store: st, Config: r.cfg, Keys: r.keys, DataDir: dir, Components: r.comps, Primary: r.leader})
 	return r
 }
 
@@ -1054,10 +1152,81 @@ func (r *rig) deploy(e *domain.Environment, pg *fakePG, rev int64) *domain.Deplo
 
 func (r *rig) deployment(e *domain.Environment, image string, rev int64) *domain.Deployment {
 	r.t.Helper()
+	return r.deploymentOf(r.db, e, image, rev)
+}
+
+func (r *rig) deploymentOf(id string, e *domain.Environment, image string, rev int64) *domain.Deployment {
+	r.t.Helper()
 	snap, _ := json.Marshal(deploy.Snapshot{Image: image, Bindings: map[string]string{"c": "c1", "v": "v1"}, Env: map[string]string{"POSTGRES_PASSWORD": "pw", "POSTGRES_DB": "app"}})
-	d := &domain.Deployment{EnvironmentID: e.ID, ResourceID: r.db, Revision: rev, State: domain.DeployActive, Snapshot: snap}
+	d := &domain.Deployment{EnvironmentID: e.ID, ResourceID: id, Revision: rev, State: domain.DeployActive, Snapshot: snap}
 	must(r.t, r.st.CreateDeployment(r.ctx, d))
 	return d
+}
+
+// group makes the database a high-availability group; what runs is its primary.
+func (r *rig) group() {
+	r.t.Helper()
+	r.edit(func(doc *domain.Document) { doc.Resources[r.db].HA = &domain.HAPart{Of: r.db, Part: domain.HADatabase} })
+}
+
+func (r *rig) edit(f func(doc *domain.Document)) {
+	r.t.Helper()
+	head, err := r.st.GetRevision(r.ctx, r.env.ID, 0)
+	must(r.t, err)
+	doc := head.Document.Clone()
+	f(doc)
+	addRevision(r, doc)
+}
+
+func (r *rig) leader(_ context.Context, _ *domain.Document, resID string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return cmp.Or(r.primary, resID)
+}
+
+// failover loses the primary. Another member, which had the log up to at, takes
+// over with its own container and volume.
+func (r *rig) failover(at LSN) {
+	r.t.Helper()
+	r.pg.with(func() { r.pg.stopped = true })
+	r.pg.crash()
+	next := r.pg.promote(at)
+	id, vol := domain.NewID(domain.PrefixResource), domain.NewID(domain.PrefixResource)
+	name := fmt.Sprintf("-%d", next.tli)
+	r.edit(func(doc *domain.Document) {
+		m, v := *doc.Resources[r.db], *doc.Resources[r.vol]
+		m.Name, m.HA = m.Name+name, &domain.HAPart{Of: r.db, Part: domain.HAMember}
+		m.Volumes = []domain.VolumeAttachment{{Volume: vol, MountPath: m.Volumes[0].MountPath}}
+		v.Name, v.HA = v.Name+name, &domain.HAPart{Of: r.db, Part: domain.HAVolume}
+		doc.Resources[id], doc.Resources[vol] = &m, &v
+	})
+	r.run(id, vol, next)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.primary, r.pg = id, next
+}
+
+// run deploys a resource of the environment on a volume.
+func (r *rig) run(id, vol string, pg *fakePG) {
+	r.t.Helper()
+	d := r.deploymentOf(id, r.env, "postgres:17", 1)
+	r.host.with(func() {
+		r.host.workloads["w-"+id] = &fakeWL{id: "w-" + id, handle: "h-" + d.ID, pg: pg, vol: deploy.VolumeKey(r.env.ID, vol), labels: map[string]string{deploy.LabelDeployment: d.ID}}
+	})
+}
+
+// keepSlot is the group's side of Options.KeepSlot.
+func (r *rig) keepSlot(_ context.Context, envID, resID, slot string, keep bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if envID != r.env.ID || resID != r.db { // another environment's, not a group
+		return nil
+	}
+	r.told = append(r.told, fmt.Sprintf("%s keep=%v made=%v", slot, keep, slices.Contains(r.pg.slotList(), slot)))
+	if r.refuses != nil {
+		return r.refuses(slot, keep)
+	}
+	return nil
 }
 
 func (r *rig) set(key string, v any) {
@@ -1073,7 +1242,7 @@ func (r *rig) boot() {
 	if dir == "" {
 		dir = r.t.TempDir()
 	}
-	r.m = New(Options{Store: r.st, Config: r.cfg, Backups: r.bk, DataDir: dir,
+	r.m = New(Options{Store: r.st, Config: r.cfg, Backups: r.bk, DataDir: dir, KeepSlot: r.keepSlot,
 		Publish: func(e domain.Event) { r.mu.Lock(); defer r.mu.Unlock(); r.events = append(r.events, e) },
 		Notify: func(_ context.Context, n backup.Notice) {
 			r.mu.Lock()
@@ -1189,7 +1358,7 @@ func (r *rig) checkArchive(c *Chain) {
 	must(r.t, err)
 	ps, err := listPieces(r.ctx, dst, c)
 	must(r.t, err)
-	joined, end, hole := run(ps, c.KeepFrom)
+	joined, end, hole := run(c.live(ps), c.KeepFrom)
 	if hole || end < c.End {
 		r.t.Fatalf("the archive has a hole at %s (chain ends at %s)", end, c.End)
 	}

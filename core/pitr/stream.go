@@ -102,8 +102,7 @@ func (w *worker) stream(ctx context.Context, l *backup.Live, side, repl *pgconn.
 	if a.empty && !a.whole {
 		// Nothing at all is a disk that is not mounted yet sooner than a
 		// deletion. The database keeps its log meanwhile, up to its limit.
-		return backup.NewProblem("archive_not_there", "The destination holds nothing of the archive of "+ch.Name, "It should hold the log from "+ch.KeepFrom.String()+" to "+ch.End.String()+", and there is no object of it under "+ch.Prefix+".",
-			"Check that the destination's disk is mounted and that its path or bucket is right. If the objects were deleted, turn point-in-time recovery off and on again (kild backup pitr off, then on).", nil)
+		return notThere(ch)
 	}
 	if err := m.mend(ctx, ch, a, a.whole); err != nil { // whoever ends it says so
 		return err
@@ -127,8 +126,9 @@ func (w *worker) stream(ctx context.Context, l *backup.Live, side, repl *pgconn.
 		// Read the last piece again and compare it: a database that went back
 		// in time (an old copy of its disk) must not be joined to this archive.
 		// At a segment boundary Postgres may have removed that log; it only does
-		// when its slot stands there, and then it is the server we told so.
-		if end != end.segStart(ch.SegmentSize) || confirmed < end {
+		// when its slot stands there, and then it is the server we told so. A
+		// timeline that began at a boundary has no file for what was before it.
+		if end != end.segStart(ch.SegmentSize) || confirmed < end && last.Tli == ch.Timeline {
 			if f.verify, err = readPiece(rctx, m.bk, dst, last); err != nil {
 				return err
 			}
@@ -144,6 +144,11 @@ func (w *worker) stream(ctx context.Context, l *backup.Live, side, repl *pgconn.
 		return err
 	}
 	return f.loop(ctx)
+}
+
+func notThere(ch *Chain) error {
+	return backup.NewProblem("archive_not_there", "The destination holds nothing of the archive of "+ch.Name, "It should hold the log from "+ch.KeepFrom.String()+" to "+ch.End.String()+", and there is no object of it under "+ch.Prefix+".",
+		"Check that the destination's disk is mounted and that its path or bucket is right. If the objects were deleted, turn point-in-time recovery off and on again (kild backup pitr off, then on).", nil)
 }
 
 // readPiece fetches one piece whole; pieces are at most pitr.piece.max.
@@ -164,8 +169,8 @@ func readPiece(ctx context.Context, bk *backup.Service, dst backup.Destination, 
 type survey struct {
 	chain  *Chain          // as it was after the listing
 	bases  []*store.Backup // the resource's, of any archive
-	pieces []piece
-	last   []piece // the unbroken run up to end
+	pieces []piece         // all that is there, also what is not part of the log any more
+	last   []piece         // the unbroken run up to end
 	end    LSN
 	cuts   []Cut    // log that is missing
 	gone   []string // base backups that are missing
@@ -288,10 +293,13 @@ func (m *Manager) archive(ctx context.Context, dst backup.Destination, ch *Chain
 	if err != nil {
 		return survey{}, err
 	}
+	if len(now.Forks) != len(ch.Forks) || now.Timeline != ch.Timeline { // a failover since: it went back, and wrote again what was listed as missing
+		return m.archive(ctx, dst, now)
+	}
 	now.End = min(now.End, ch.End)
 	c := *now
 	c.Gone = gone
-	s := look(&c, bases, pieces)
+	s := look(&c, bases, c.live(pieces))
 	s.chain, s.bases, s.pieces, s.gone = now, bases, pieces, gone
 	s.fresh = slices.DeleteFunc(slices.Clone(gone), func(id string) bool { return slices.Contains(now.Gone, id) })
 	s.news = s.news || !slices.Equal(now.Gone, gone)
@@ -413,8 +421,8 @@ func receive(fe *pgproto3.Frontend, out chan<- received, stop <-chan struct{}) {
 			r.err = pgconn.ErrorResponseToPgError(m)
 		case *pgproto3.CommandComplete: // walsender's goodbye: the server stops and everything was sent
 			r.clean = true
-		case *pgproto3.CopyDone:
-			r.err = errors.New("the database started a new timeline")
+		case *pgproto3.CopyDone, *pgproto3.RowDescription: // all of an older timeline is sent, or there was nothing left of it
+			r.err = errNext
 		default:
 			if err == nil {
 				continue // CopyBothResponse, notices, parameters
@@ -643,8 +651,8 @@ func (f *flow) loop(ctx context.Context) error {
 // stretch of time in which nobody can say what was committed when.
 func (f *flow) clock(ctx context.Context, p probe) (back time.Duration, err error) {
 	w, step := f.w, setClockStep.Get(f.w.m.cfg, config.Instance)
-	was := w.clock // also from before a connection that broke
-	if w.clockOf != f.ch.ID {
+	was, of := w.clock, f.ch.ID+f.l.Member // also from before a connection that broke; another member has another clock
+	if w.clockOf != of {
 		was = probe{}
 	}
 	x := Cut{From: was.clock, To: p.clock, Code: "clock_jumped"}
@@ -671,7 +679,7 @@ func (f *flow) clock(ctx context.Context, p probe) (back time.Duration, err erro
 		f.ch = c
 	}
 	if back == 0 {
-		w.clock, w.clockOf = p, f.ch.ID
+		w.clock, w.clockOf = p, of
 	}
 	return back, nil
 }
@@ -893,6 +901,10 @@ func (w *worker) upload(ctx context.Context, ch *Chain, c *cut) error {
 	}
 }
 
+func walHeader(ch *Chain) *backup.Header {
+	return &backup.Header{BackupID: ch.ID, Method: backup.MethodWAL, Engine: "postgres", ProjectID: ch.ProjectID, EnvID: ch.EnvironmentID, ResourceID: ch.ResourceID, Resource: ch.Name}
+}
+
 func (w *worker) uploadOnce(ctx context.Context, ch *Chain, c *cut) error {
 	release, err := w.m.uploadSlot(ctx, ch.DestinationID)
 	if err != nil {
@@ -911,8 +923,7 @@ func (w *worker) uploadOnce(ctx context.Context, ch *Chain, c *cut) error {
 	}
 	defer func() { _ = in.Close() }()
 	p := piece{Start: c.start, End: c.end, Clock: c.clock, Pos: c.pos}
-	sink, err := w.m.bk.NewSink(ctx, dst, p.key(ch.Prefix, ch.Timeline), &backup.Header{BackupID: ch.ID, Method: backup.MethodWAL, Engine: "postgres",
-		ProjectID: ch.ProjectID, EnvID: ch.EnvironmentID, ResourceID: ch.ResourceID, Resource: ch.Name}, true)
+	sink, err := w.m.bk.NewSink(ctx, dst, p.key(ch.Prefix, ch.Timeline), walHeader(ch), true)
 	if err != nil {
 		return err
 	}

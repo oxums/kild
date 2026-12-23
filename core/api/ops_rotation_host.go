@@ -326,6 +326,16 @@ func (h rotationHost) Deploy(ctx context.Context, tx store.Tx, r *rotation.Run, 
 	if err != nil {
 		return nil, err
 	}
+	if s.pgha != nil { // the parts of a high-availability group start anew one after the other; the run waits for them before it retires the old value (D360)
+		if ids, err = s.pgha.Roll(ctx, tx, head.Document, ids); err != nil {
+			return nil, err
+		}
+		if r.Rotator == domain.RotatorDatabase && r.Wave == 0 {
+			if err := s.pgha.Rotate(ctx, tx, r.Database); err != nil {
+				return nil, err
+			}
+		}
+	}
 	out := map[string]string{}
 	for _, id := range ids {
 		res := head.Document.Resources[id]
@@ -424,11 +434,11 @@ func (h rotationHost) adminURL(ctx context.Context, r *rotation.Run) (engine, ra
 	if err != nil {
 		return "", "", err
 	}
-	d := serving[r.Database]
-	if d == nil || d.State != domain.DeployActive {
+	at := whereDB(head.Document, serving, r.Database)
+	if at.front == nil || at.front.State != domain.DeployActive {
 		return "", "", fmt.Errorf("%s isn't running: deploy or wake it, then rotate again", res.Name)
 	}
-	ep, err := s.deploy.Endpoint(ctx, d)
+	ep, err := s.endpoint(ctx, at)
 	if err != nil {
 		return "", "", fmt.Errorf("can't find %s on the private network (%v); check the network component and that it is running", res.Name, err)
 	}

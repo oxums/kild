@@ -32,8 +32,9 @@ type worker struct {
 	done     chan struct{}
 	now      chan struct{} // archive what there is right now
 	patient  bool          // a stopping server waits until the stream has everything
-	clock    probe         // the last one that was fine, of the chain clockOf
+	clock    probe         // the last one that was fine, of the chain and member clockOf
 	clockOf  string
+	kept     string // the slot its group was told about
 
 	mu       sync.Mutex
 	phase    string // connecting | streaming | asleep | stopped
@@ -257,6 +258,10 @@ func (w *worker) session(ctx context.Context) error {
 	if open != nil && f.held(open.Slot) > heldSegments*open.SegmentSize && m.low(ctx, l) {
 		return w.finish(ctx, side, nil, open, "disk_low", diskLowReason)
 	}
+	if f.Standby && l.Group { // the one that was the primary a moment ago
+		return backup.NewProblem("no_primary", "The archive waits for the primary of "+l.Name, "The member Kild last knew as the primary is a replica now, so the group is failing over or has no primary. Nothing is missing: the next primary keeps the log.",
+			"Nothing to do when this goes away in a minute. If it stays, look at the group (kild db ha "+l.Name+"): it may need a member to be promoted.", nil)
+	}
 	if p := check(l.Name, f); p != nil {
 		if open != nil { // changed since it was turned on: nobody would read the slot again
 			if err := w.finish(ctx, side, nil, open, p.Code, p.What+". "+p.Why+" "+p.Fix); err != errNext {
@@ -274,6 +279,19 @@ func (w *worker) session(ctx context.Context) error {
 	ch, err := w.openChain(ctx, conf, l, f, id)
 	if err != nil {
 		return err
+	}
+	if ch != nil {
+		if ch, err = w.follow(ctx, l, side, f, ch, id); err != nil {
+			return err
+		}
+	}
+	if !l.Group {
+		w.kept = ""
+	} else if ch != nil && w.kept != ch.Slot { // made before this was a group, or by a Kild that ran before
+		if err := m.keepSlot(ctx, ch); err != nil {
+			return err
+		}
+		w.kept = ch.Slot
 	}
 	if conf, err = getConfig(ctx, m.st, w.env, w.res); err != nil {
 		return err
@@ -330,12 +348,6 @@ func closeConn(ctx context.Context, pc *pgconn.PgConn) {
 	_ = pc.Close(ctx)
 }
 
-// identity is what tells one run of log from another.
-type identity struct {
-	System   string
-	Timeline uint32
-}
-
 func (m *Manager) identify(ctx context.Context, l *backup.Live) (*pgconn.PgConn, identity, error) {
 	pc, err := m.connect(ctx, l, "kild-pitr-stream", true)
 	if err != nil {
@@ -356,7 +368,12 @@ func (m *Manager) identify(ctx context.Context, l *backup.Live) (*pgconn.PgConn,
 		closeConn(ctx, pc)
 		return nil, identity{}, fmt.Errorf("the database reports the timeline %q", r[1])
 	}
-	return pc, identity{r[0], uint32(tli)}, nil
+	id := identity{System: r[0], Timeline: uint32(tli)}
+	if err := m.history(ctx, pc, &id); err != nil {
+		closeConn(ctx, pc)
+		return nil, identity{}, err
+	}
+	return pc, id, nil
 }
 
 // openChain returns the chain that goes on, or nil when a new one is needed.
@@ -377,18 +394,29 @@ func (w *worker) openChain(ctx context.Context, conf *Config, l *backup.Live, f 
 		return nil, w.m.endChain(ctx, ch, "", "")
 	}
 	slot := f.slot(ch.Slot)
+	// A failover changes the volume and the timeline of a group, and so does
+	// becoming one or going back to a single database.
+	group := l.Group || ch.Group
+	moved := ch.VolumeKey != l.VolumeKey
+	if moved && group {
+		if moved, err = w.m.swapped(ctx, ch); err != nil {
+			return nil, err
+		}
+	}
 	code, reason, planned := "", "", true
 	switch {
 	case ch.DestinationID != conf.DestinationID:
 		code, reason = "destination_changed", "The archive moved to another destination."
-	case ch.VolumeKey != l.VolumeKey:
+	case moved:
 		code, reason = "volume_changed", "The database moved to another volume: a restore was swapped in, or its volume was replaced."
 	case ch.Major != f.Version/10000:
 		code, reason = "upgraded", fmt.Sprintf("The database was upgraded from Postgres %d to %d.", ch.Major, f.Version/10000)
 	case ch.SystemID != id.System:
 		code, reason = "new_cluster", "The database's files were replaced by another cluster."
-	case ch.Timeline != id.Timeline:
+	case !group && ch.Timeline != id.Timeline:
 		code, reason = "new_timeline", "The database was restored or promoted, and writes a new history since."
+	case group && !ch.goesOn(id):
+		code, reason, planned = "new_timeline", "The group's primary writes a history that does not continue the archive: it began from an older state of the data, or Postgres lost the file that says where.", false
 	case slot == nil:
 		code, reason, planned = "slot_gone", "Its replication slot "+ch.Slot+" was removed from the database.", false
 	case slot.Status == "lost" || slot.Restart == 0:
@@ -446,7 +474,7 @@ func (w *worker) newChain(ctx context.Context, side *pgconn.PgConn, conf *Config
 	}
 	ch := &Chain{ID: cid, ProjectID: l.ProjectID, EnvironmentID: w.env, ResourceID: w.res, Name: l.Name, DestinationID: dst.ID, Slot: slotName(cid),
 		Prefix:   fmt.Sprintf("%s/%s/%s/pitr/%s", backup.SafeKey(l.ProjectID), backup.SafeKey(w.env), backup.SafeKey(w.res), backup.SafeKey(cid)),
-		SystemID: id.System, Timeline: id.Timeline, Major: f.Version / 10000, SegmentSize: f.num("wal_segment_size"), VolumeKey: l.VolumeKey, StartedAt: time.Now().UTC()}
+		SystemID: id.System, Timeline: id.Timeline, Major: f.Version / 10000, SegmentSize: f.num("wal_segment_size"), VolumeKey: l.VolumeKey, Group: l.Group, StartedAt: time.Now().UTC()}
 	if ch.SegmentSize < 1<<20 || ch.SegmentSize&(ch.SegmentSize-1) != 0 {
 		return nil, fmt.Errorf("the database reports a log segment size of %d bytes", ch.SegmentSize)
 	}
@@ -463,7 +491,14 @@ func (w *worker) newChain(ctx context.Context, side *pgconn.PgConn, conf *Config
 	if _, err := w.m.updateConfig(ctx, w.env, w.res, func(c *Config) { c.ChainID, c.BaseFails = cid, 0 }); err != nil {
 		return nil, err
 	}
+	if err := w.m.keepSlot(ctx, ch); err != nil {
+		return nil, err
+	}
+	w.kept = ch.Slot
 	r, err := w.m.row(ctx, side, "SELECT lsn::text FROM pg_create_physical_replication_slot("+quoteLit(ch.Slot)+", true)", 1)
+	if pgCode(err) == "42710" { // the group was told, and was faster
+		r, err = w.m.row(ctx, side, "SELECT restart_lsn::text FROM pg_replication_slots WHERE slot_name = "+quoteLit(ch.Slot), 1)
+	}
 	if err != nil {
 		if pgCode(err) == "53400" {
 			return nil, backup.NewProblem("max_replication_slots", l.Name+" has no free replication slot", pgMessage(err), "Drop one nobody needs, or run in it: ALTER SYSTEM SET max_replication_slots = 10; and restart it.", err)
@@ -486,7 +521,9 @@ func (w *worker) newChain(ctx context.Context, side *pgconn.PgConn, conf *Config
 // dropSlots removes the slots Kild does not read any more: those on the list,
 // and inactive ones named like ours that this database's volume brought along
 // when it was cloned. last: no archive follows, and Kild's own limit on the
-// kept log goes too.
+// kept log goes too. A group is told only then: one that would make a slot again
+// drops it by itself once it does not know it. What it does not take stays on
+// the list for the next time.
 func (m *Manager) dropSlots(ctx context.Context, ask asker, c *Config, last bool) error {
 	mine := ""
 	if c.ChainID != "" {
@@ -501,6 +538,7 @@ func (m *Manager) dropSlots(ctx context.Context, ask asker, c *Config, last bool
 		return err
 	}
 	dropped := false
+	forget := slices.Clone(c.DropSlots)
 	for _, s := range slots {
 		if s.Name == mine || !s.Physical || !isOurs(s.Name) || s.Active && !slices.Contains(c.DropSlots, s.Name) {
 			continue
@@ -508,7 +546,20 @@ func (m *Manager) dropSlots(ctx context.Context, ask asker, c *Config, last bool
 		if err := dropSlot(ctx, ask, s.Name); err != nil {
 			return err
 		}
-		dropped = true
+		if dropped = true; !slices.Contains(forget, s.Name) {
+			forget = append(forget, s.Name)
+		}
+	}
+	var left []string
+	for i, name := range forget {
+		if m.o.KeepSlot == nil {
+			break
+		}
+		if err := m.o.KeepSlot(ctx, c.EnvironmentID, c.ResourceID, name, false); err != nil {
+			left = forget[i:] // the others would wait for the same answer
+			m.log.Warn("the group still keeps replication slots of archives that ended; it is told again later", "resource", c.ResourceID, "slots", left, "err", err)
+			break
+		}
 	}
 	reset := last && c.ChainID == "" && len(c.Keeps) > 0
 	if reset {
@@ -528,11 +579,11 @@ func (m *Manager) dropSlots(ctx context.Context, ask asker, c *Config, last bool
 	if dropped { // Postgres frees the log with the next checkpoint: soon, but not now, which would cost the database a write burst
 		m.log.Info("removed replication slots", "resource", c.ResourceID)
 	}
-	if len(c.DropSlots) == 0 && !reset {
+	if len(c.DropSlots) == 0 && len(left) == 0 && !reset {
 		return nil
 	}
 	_, err = m.updateConfig(ctx, c.EnvironmentID, c.ResourceID, func(c *Config) {
-		c.DropSlots = nil
+		c.DropSlots = left
 		if reset {
 			c.Keeps = nil
 		}

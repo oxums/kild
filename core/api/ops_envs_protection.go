@@ -421,6 +421,9 @@ func (s *Server) applyChangeset(ctx context.Context, p *auth.Principal, e *domai
 		if rev, err = tx.ApplyChangeset(ctx, cs.ID); err != nil {
 			return err
 		}
+		if rev, err = s.haEdited(ctx, tx, e.ID, head.Document, rev); err != nil { // high-availability groups change as a whole (D360)
+			return err
+		}
 		if err := s.checkPortsAtDeploy(ctx, tx, e, head.Document, rev.Document); err != nil { // another environment took a staged port meanwhile (D98)
 			return err
 		}

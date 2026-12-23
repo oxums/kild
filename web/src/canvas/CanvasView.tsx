@@ -57,6 +57,7 @@ import { ServiceNode } from "./ServiceNode";
 import { redrawSparklines } from "./Sparklines";
 import { WireBubble } from "./WireBubble";
 import { WireLayer, type WireSpec } from "./WireLayer";
+import { foldWires, groupPartsShown, onCanvas, setStandsFor, useGroupParts } from "@/data/ha/parts";
 import { nudgeBubble, relayAll, setReducedMotion } from "./wires";
 
 export interface CanvasViewProps {
@@ -71,15 +72,15 @@ export interface CanvasViewProps {
 type Positions = Record<string, Pt>;
 
 /** Changes only when a resource is added, removed or moved: the store's dependency. */
-const structureOf = (v: EnvironmentView) => v.resources.map((r) => `${r.id}@${r.position.x},${r.position.y}`).join("|");
+const structureOf = (v: EnvironmentView) => v.resources.map((r) => `${r.id}@${r.position.x},${r.position.y}${r.ha ? r.ha.part : ""}`).join("|");
 
 /** Changes only when a note is added, removed or moved. */
 const noteStructureOf = (l: Note[]) => l.map((n) => `${n.id}@${n.x},${n.y}`).join("|");
 
-/** Wires between two cards on the canvas (D42: derived from variable references and traffic). */
-function wiresOf(v: EnvironmentView): WireSpec[] {
+/** Wires between two cards on the canvas (D42: derived from variable references and traffic). Those of hidden parts of a group end at its database. */
+function wiresOf(v: EnvironmentView, parts: boolean): WireSpec[] {
   const ids = new Set(v.resources.map((r) => r.id));
-  return v.wires
+  return (parts ? v.wires : foldWires(v.wires, v.resources))
     .filter((w) => ids.has(w.a) && ids.has(w.b))
     .map((w) => {
       // The service that holds the reference is the source (the bubble's arrows and the menu follow it).
@@ -133,7 +134,8 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
   const noteKey = noteStructure.data ?? "";
   useNotesLive(envId);
   useGroupsLive(envId);
-  const wires = useQuery({ ...envQuery(envId), select: wiresOf }).data ?? [];
+  const parts = useGroupParts();
+  const wires = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => wiresOf(v, parts) }).data ?? [];
   const minimap = useSetting("ui.canvas.minimap");
   const nodeW = useSetting("ui.canvas.node.width");
   const nodeH = useSetting("ui.canvas.node.height");
@@ -159,12 +161,13 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
     const v = ops.view(envId);
     if (!v) return;
     const notes = notesOf(envId);
-    const items = [...v.resources.map((r) => ({ id: r.id, p: r.position })), ...notes.map((n) => ({ id: n.id, p: { x: n.x, y: n.y } }))];
+    setStandsFor(v.resources, parts);
+    const items = [...onCanvas(v.resources, parts).map((r) => ({ id: r.id, p: r.position })), ...notes.map((n) => ({ id: n.id, p: { x: n.x, y: n.y } }))];
     for (const it of items) if (!store.dragging.has(it.id) && !animating.current.has(it.id)) store.setPos(it.id, it.p);
     // Reading order (rows, then columns) so Tab walks the cards (and notes) the way the eye does.
     const ids = items.sort((a, b) => a.p.y - b.p.y || a.p.x - b.p.x).map((it) => it.id);
     store.setIds(ids);
-  }, [store, envId, structure, noteKey]);
+  }, [store, envId, structure, noteKey, parts]);
 
   const selKey = selection.join(",");
   useLayoutEffect(() => {
@@ -301,7 +304,7 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
   useEffect(() => {
     const v = ops.view(envId);
     if (!v) return;
-    const free = v.resources.filter((r) => !store.dragging.has(r.id) && !animating.current.has(r.id));
+    const free = onCanvas(v.resources, parts).filter((r) => !store.dragging.has(r.id) && !animating.current.has(r.id));
     const moves = unstack(
       free.map((r) => ({ id: r.id, ...r.position })),
       getSetting("ui.canvas.node.width") + getSetting("ui.canvas.layout.gap_x"),
@@ -309,7 +312,7 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
     );
     if (Object.keys(moves).length) void springPositions(moves);
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- runs when the cards change; springPositions is rebuilt every render
-  }, [store, envId, structure]);
+  }, [store, envId, structure, parts]);
 
   const rememberMove = (label: string, before: Positions, after: Positions) =>
     pushUndo({ label, undo: () => springPositions(before), redo: () => springPositions(after) });
@@ -371,7 +374,7 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
         void animateTo(store, zoomAt(t, { x: store.size.w / 2, y: store.size.h / 2 }, 1, 0, Infinity), latest.current.reduce);
       },
       // Attached volumes are tabs, not nodes (D46), but selectable like the marquee picks them.
-      selectAll: () => select([...store.ids, ...(ops.view(envId)?.resources.flatMap((r) => r.volumes.map((v) => v.id)) ?? [])]),
+      selectAll: () => select([...store.ids, ...onCanvas(ops.view(envId)?.resources ?? [], groupPartsShown()).flatMap((r) => r.volumes.map((v) => v.id))]),
       select,
       nudge: (dx, dy) => {
         const before: Positions = {};
@@ -392,7 +395,7 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
         const v = ops.view(envId);
         if (!v?.resources.length) return;
         const target = layered(
-          v.resources.map((r) => ({ id: r.id, refs: r.references, x: r.position.x, y: r.position.y, h: store.rect(r.id)?.h ?? getSetting("ui.canvas.node.height") })),
+          onCanvas(v.resources, groupPartsShown()).map((r) => ({ id: r.id, refs: r.references, x: r.position.x, y: r.position.y, h: store.rect(r.id)?.h ?? getSetting("ui.canvas.node.height") })),
           getSetting("ui.canvas.node.width"),
           getSetting("ui.canvas.layout.gap_x"),
           getSetting("ui.canvas.layout.gap_y"),

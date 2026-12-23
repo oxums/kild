@@ -24,6 +24,7 @@ type SyncPlan struct {
 // each service follows. suffix renames generated domains of resources the
 // target does not have yet (see CopyOptions.DomainSuffix).
 func Plan(from, to *domain.Document, suffix string) *SyncPlan {
+	from, to = domain.WithoutHA(from), domain.WithoutHA(to) // a high-availability group is one database to the other side
 	keyed, _ := Rekey(from, MatchByName(to, suffix))
 	desired, notes := Copy(keyed, CopyOptions{DomainSuffix: suffix})
 	// The source's sealed values were dropped by Copy; the target keeps its own.

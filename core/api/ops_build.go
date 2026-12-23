@@ -421,6 +421,10 @@ func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if db := head.Document.Resources[resID]; db.InHA() { // D360: its image is the group's
+		writeProblem(w, http.StatusConflict, "part_of_group", db.Name+" runs in a high-availability group", "Its members run the group's image, not your code, so nothing was uploaded. Name the service your code belongs to: kild up <service>.")
+		return
+	}
 	var inst string
 	if s.host != nil {
 		for _, i := range build.Instances(s.host, "source") {

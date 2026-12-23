@@ -58,6 +58,7 @@ import (
 	"github.com/lu2000luk/kild/core/live"
 	"github.com/lu2000luk/kild/core/mesh"
 	"github.com/lu2000luk/kild/core/nodes"
+	"github.com/lu2000luk/kild/core/pgha"
 	"github.com/lu2000luk/kild/core/pgupgrade"
 	"github.com/lu2000luk/kild/core/pitr"
 	"github.com/lu2000luk/kild/core/previews"
@@ -151,6 +152,7 @@ type Server struct {
 	backups   *backup.Service    // volume and database backups (ops_backup.go)
 	pitr      *pitr.Manager      // point-in-time recovery (ops_pitr.go, D351)
 	pgupgrade *pgupgrade.Manager // Postgres major version upgrades (ops_pg_upgrade.go, D364)
+	pgha      *pgha.Manager      // Postgres high-availability groups (ops_pgha.go, D360)
 
 	cache   cacheState    // build cache usage, registry pull-through cache, image auto-update (ops_cache.go)
 	obs2    *obsP2        // OTLP receiver and exporters, traces, monitors, dashboards (ops_traces.go)
@@ -331,6 +333,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startData(ctx)         // database sizes and quota (ops_dbsize.go)
 	s.startPITR(ctx)         // continuous archives of Postgres databases (ops_pitr.go, D351)
 	s.startPGUpgrade(ctx)    // old volumes of upgraded databases (ops_pg_upgrade.go, D364)
+	s.startPGHA(ctx)         // watching groups, and changes a restart interrupted (ops_pgha.go, D360)
 	s.startRunops(ctx)       // cron ping cleanup, host memory pressure (ops_cronmon.go)
 	s.startRouter(ctx)       // uploaded certificate expiry warnings (ops_router.go)
 	s.startDNS(ctx)          // DNS records of custom domains (ops_dns.go, D201)
@@ -569,7 +572,7 @@ func schemaNamer(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
-	prefix := map[string]string{"pgupgrade": "Upgrade", "livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "connect": "Connect", "insight": "Insight", "checks": "Check", "probe": "Probe", "index": "Index"}[path.Base(t.PkgPath())]
+	prefix := map[string]string{"pgupgrade": "Upgrade", "pgha": "HA", "livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "connect": "Connect", "insight": "Insight", "checks": "Check", "probe": "Probe", "index": "Index"}[path.Base(t.PkgPath())]
 	if prefix != "" && !strings.HasPrefix(name, prefix) {
 		name = prefix + name
 	}

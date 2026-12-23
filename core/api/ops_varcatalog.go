@@ -75,7 +75,7 @@ func variableCatalog(pr *domain.Project, e *domain.Environment, doc *domain.Docu
 	hosts := domain.EffectiveHostnames(doc)
 	out := VariableCatalog{EnvironmentID: e.ID, Resources: []CatalogResource{}, Shared: []CatalogKey{}, Functions: vars.Functions}
 	for id, r := range doc.Resources {
-		if r == nil {
+		if r == nil || r.InHA() && !r.InHA(domain.HADatabase, domain.HAReader) { // D360: those two have the addresses
 			continue
 		}
 		cr := CatalogResource{ID: id, Name: r.Name, Ref: r.Name, Kind: r.Kind, Icon: r.Icon, Hostname: hosts[id], Keys: []CatalogKey{}}

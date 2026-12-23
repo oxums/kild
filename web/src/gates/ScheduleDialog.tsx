@@ -5,7 +5,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock } from "lucide-react";
 import { useState } from "react";
 import { ApiError } from "@/api/api";
-import { useChangeset } from "@/api/queries";
+import { qk, useChangeset } from "@/api/queries";
+import type { EnvironmentView } from "@/api/types";
+import { withGroups } from "@/data/ha/delete";
 import { ErrorNote } from "@/envs/parts";
 import { errorText } from "@/panel/ops";
 import { AutocompleteInput } from "@/ui/autocomplete";
@@ -126,7 +128,7 @@ export function ScheduleDialog({
       ) {
         const ok = await confirm({
           title: "The changes delete services",
-          body: `${e.detail ?? ""} Their deployments stop and attached data is gone for good at that time.`,
+          body: withGroups(`${e.detail ?? ""} Their deployments stop and attached data is gone for good at that time.`, qc.getQueryData<EnvironmentView>(qk.env(envId))),
           confirmLabel: "Schedule anyway",
           danger: true,
         });

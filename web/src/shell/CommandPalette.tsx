@@ -15,6 +15,7 @@ import { Kbd } from "@/ui/kbd";
 import { setOverlay, useOverlay } from "./overlays";
 import { ResourceIcon } from "@/panel/ResourceIcon";
 import { rankGroups, topSettings } from "./palette-rank";
+import { whole } from "@/data/ha/parts";
 import { showSuperuser } from "@/superuser/logic";
 import { openSuperuser } from "@/superuser/open";
 
@@ -150,7 +151,7 @@ function Palette() {
           )}
           {view && view.resources.length > 0 && (
             <Command.Group heading="Resources">
-              {view.resources.map((r) => (
+              {whole(view.resources).map((r) => (
                 <Command.Item
                   key={r.id}
                   value={`open ${r.name} ${r.id}`}
@@ -173,9 +174,9 @@ function Palette() {
             </Command.Group>
           )}
           {/* Typed for only, so the empty palette stays short. */}
-          {query && view && view.resources.some((r) => showSuperuser(r)) && (
+          {query && view && whole(view.resources).some((r) => showSuperuser(r)) && (
             <Command.Group heading="Superuser setup">
-              {view.resources
+              {whole(view.resources)
                 .filter((r) => showSuperuser(r))
                 .map((r) => (
                   <Command.Item key={`su-${r.id}`} value={`superuser setup ${r.name} admin login password credentials ${r.id}`} onSelect={go(() => openSuperuser(r.id))} className={itemCls}>

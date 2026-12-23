@@ -69,6 +69,7 @@ func (s *Server) register() {
 	s.registerBackups()         // volume and database backups, restores (ops_backup.go)
 	s.registerPITR()            // point-in-time recovery (ops_pitr.go, D351)
 	s.registerPGUpgrade()       // Postgres major version upgrades (ops_pg_upgrade.go, D364)
+	s.registerPGHA()            // Postgres high availability (ops_pgha.go, D360)
 	s.registerCache()           // build cache usage, pull-through cache, image updates (ops_cache.go)
 	s.registerImages()          // the node's pulled images: disk use, prune unused (ops_images.go)
 	s.registerTraces()          // traces, telemetry queries, OTLP variables (ops_traces.go)

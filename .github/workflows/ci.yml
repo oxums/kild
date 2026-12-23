@@ -355,6 +355,38 @@ jobs:
       - name: Rehearse, upgrade, compare, go back
         run: just test-pgupgrade ${{ matrix.pairs }}
 
+  # High-availability groups (D360) with real Patroni, etcd and HAProxy: the group's image is built here, a Postgres is
+  # converted while a client writes, and its primary is killed twenty times in each mode (ten in each of two parts).
+  # Synchronous: no acknowledged write is lost. Otherwise: no more than pgha.max_lag_on_failover and what was written
+  # since the primary last said how far it was. A part that fails prints the logs of every member, voter and proxy.
+  pgha:
+    name: pgha (${{ matrix.part }}, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        part: ["sync:14", "sync:19", "async:16", "async:18", "voters:18", "moves:17", "moves:19", "two:15", "archive:18"]
+        include:
+          - { part: "sync:18", os: ubuntu-24.04-arm }
+          - { part: "moves:18", os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-pgha-${{ matrix.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-pgha-${{ matrix.os }}-
+      - name: Build the image, convert, kill, count
+        run: just test-pgha ${{ matrix.part }}
+
   # Functions in nine languages (f/source, D361): each is built with its generated Dockerfile and called over HTTP,
   # by a schedule and by a queue, with streamed and cut answers, odd file names, 5 MB of files and SIGTERM.
   presets:
@@ -414,7 +446,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [go, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, presets, sql, pgupgrade]
+    needs: [go, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, presets, sql, pgupgrade, pgha]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

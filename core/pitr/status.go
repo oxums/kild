@@ -237,10 +237,14 @@ func (m *Manager) Status(ctx context.Context, envID, resID string, measure bool)
 	}
 	var newest *store.Backup
 	var open Chain
+	after := false // a failover, without a base backup since
 	if i := slices.IndexFunc(chains, func(x *Chain) bool { return s.Enabled && x.ID == conf.ChainID }); i >= 0 {
 		open = *chains[i]
 		if conf.BaseFails >= int(setBaseWarn.Get(m.cfg, config.Instance)) && len(basesOf(&open, bases)) == 0 {
 			s.Warnings = append(s.Warnings, noBaseYet(conf))
+		}
+		if after = open.needsBase(bases); after {
+			s.Warnings = append(s.Warnings, "The database failed over to another machine, so a new base backup is taken now. Until it is done, a restore starts from the one before and takes longer.")
 		}
 	}
 	for _, b := range bases {
@@ -250,7 +254,7 @@ func (m *Manager) Status(ctx context.Context, envID, resID string, measure bool)
 		}
 	}
 	every := setBaseEvery.Get(m.cfg, c)
-	if s.Enabled && newest != nil && newest.StartedAt != nil {
+	if s.Enabled && newest != nil && newest.StartedAt != nil && !after {
 		next := newest.StartedAt.Add(every)
 		s.NextBaseAt = &next
 	}
@@ -435,7 +439,7 @@ func (m *Manager) preflight(ctx context.Context, l *backup.Live, conf *Config, a
 		if err != nil {
 			return err
 		}
-		if _, p := keepMB(int64(setRetained.Get(m.cfg, m.chain(ctx, l.ProjectID, l.EnvironmentID))), size, used, free, 0); p != nil {
+		if _, p := KeepMB(int64(setRetained.Get(m.cfg, m.chain(ctx, l.ProjectID, l.EnvironmentID))), size, used, free, 0); p != nil {
 			return p
 		}
 		if others := f.foreign(); len(others) > 0 && !accept {

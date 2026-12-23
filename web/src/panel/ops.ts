@@ -4,6 +4,7 @@ import { api, ApiError, type ResourcePatch } from "@/api/api";
 import { qk } from "@/api/queries";
 import type { Changeset, EnvironmentView, Resource, StagedChange } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
+import { withGroups } from "@/data/ha/delete";
 import { slugLabel } from "@/lib/dns";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
@@ -87,11 +88,12 @@ async function applyOrConfirm(envId: string, input: { message?: string; deploy: 
     }
     if (!(e instanceof ApiError && e.code === "confirmation_required")) throw e;
     // The typed confirmation is asked here, when the delete takes effect, not when it is staged (owner's call).
-    const raw = (queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.changeset?.changes ?? []).filter((c) => c.op === "delete").map((c) => c.resourceName);
+    const v = queryClient.getQueryData<EnvironmentView>(qk.env(envId));
+    const raw = (v?.changeset?.changes ?? []).filter((c) => c.op === "delete").map((c) => c.resourceName);
     const names = raw.map((n) => `“${n}”`);
     const ok = await confirm({
       title: names.length === 1 ? `Delete ${names[0]}?` : `Delete ${names.length || "these"} items?`,
-      body: `${names.length > 1 ? `${names.join(", ")} are` : "It is"} removed when the changes apply: deployments stop and attached data is gone for good.`,
+      body: withGroups(`${names.length > 1 ? `${names.join(", ")} are` : "It is"} removed when the changes apply: deployments stop and attached data is gone for good.`, v),
       confirmLabel: input.deploy ? "Delete and deploy" : "Delete and apply",
       danger: true,
       typeToConfirm: raw.length === 1 ? raw[0] : `delete ${raw.length}`,

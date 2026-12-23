@@ -62,6 +62,7 @@ Kild limits how much log Postgres keeps (`max_slot_wal_keep_size`), and Postgres
 |---|---|
 | Kild, the network or the destination is down | Nothing. Postgres keeps the log and Kild catches up, as long as the log stays under the [limit](#your-disk-is-safe) |
 | The whole host is lost, with the destination elsewhere | Up to `pitr.flush_interval` (1 minute) of changes, plus whatever was still waiting for a slow destination |
+| The primary of a [high-availability group](/guides/postgres-high-availability/) dies | The archive goes on with the new primary. What the old one had not passed on is missing in both, and shows as a gap |
 
 ## Restore to a moment
 

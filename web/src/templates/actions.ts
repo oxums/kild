@@ -9,6 +9,7 @@ import { qk } from "@/api/queries";
 import type { EnvironmentView, ID, Resource, VariableCatalog } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
 import { canvasHandle } from "@/canvas/handle";
+import { whole } from "@/data/ha/parts";
 import { catalogKey } from "@/panel/vars/catalog";
 import { openContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
@@ -33,7 +34,7 @@ export function connectVarOf(envId: ID, db: Resource): string {
 
 /** Items: each service that can use `db`; one that already references it says so. */
 function clientItems(envId: ID, db: Resource): MenuEntry[] {
-  return resources(envId)
+  return whole(resources(envId))
     .filter(isClient)
     .sort(byName)
     .map((r) => ({
@@ -45,7 +46,7 @@ function clientItems(envId: ID, db: Resource): MenuEntry[] {
 }
 
 function dbItems(envId: ID, svc: Resource): MenuEntry[] {
-  return resources(envId)
+  return whole(resources(envId))
     .filter(isDb)
     .sort(byName)
     .map((r) => ({

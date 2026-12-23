@@ -11,6 +11,7 @@ import { CalendarClock, KeyRound, Trash2, Undo2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useImperativeHandle, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useChangeset, useEnvironmentView, useResource } from "@/api/queries";
+import { whole } from "@/data/ha/parts";
 import { Checkbox, ErrorNote } from "@/envs/parts";
 import { useReduce, useSpring } from "@/lib/motion";
 import { CopyButton } from "@/panel/CopyButton";
@@ -143,7 +144,7 @@ function Form({ req, secret, onSecret, actions }: { req: RotationRequest; secret
   const [error, setError] = useState<string | null>(null);
   const spring = useSpring("bouncy");
 
-  const databases = (env?.resources ?? []).filter((r) => r.kind === "database");
+  const databases = whole(env?.resources ?? []).filter((r) => r.kind === "database");
   const functions = (env?.resources ?? []).filter((r) => r.kind === "function");
   const days = every === "off" ? 0 : every === "custom" ? Number(custom) : Number(every);
   const daysErr = every === "custom" && !(Number.isInteger(days) && days >= 1 && days <= MAX_DAYS) ? `A whole number of days, 1 to ${MAX_DAYS}.` : null;

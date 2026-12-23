@@ -246,7 +246,7 @@ func (s *Server) openSQL(ctx context.Context, res dataapi.Resource) (sqlapi.Data
 	}
 	ctx, cancel := context.WithTimeout(ctx, deploy.WakeTimeout(s.cfg))
 	defer cancel()
-	addr, err := s.deploy.Address(ctx, res.Env, res.ID, port)
+	addr, err := s.deploy.Address(ctx, res.Env, domain.HAFront(doc, res.ID), port)
 	if errors.Is(err, deploy.ErrNotServing) {
 		return refuse(http.StatusConflict, "database_not_running", r.Name+" is not running", "The function is connected to it, but it has no running deployment. Deploy it, or resume it if it was paused.")
 	}
@@ -259,10 +259,10 @@ func (s *Server) openSQL(ctx context.Context, res dataapi.Resource) (sqlapi.Data
 	if err != nil {
 		return sqlapi.Database{}, err
 	}
-	if d = serving[res.ID]; d == nil {
+	if d = whereDB(doc, serving, res.ID).own; d == nil {
 		return refuse(http.StatusConflict, "database_not_running", r.Name+" is not running", "It stopped just now. Deploy it, or try again if a deployment is on its way.")
 	}
-	ep, err := s.deploy.Endpoint(ctx, d)
+	env, err := s.deploy.RunEnv(ctx, d)
 	if err != nil {
 		return sqlapi.Database{}, err
 	}
@@ -270,7 +270,7 @@ func (s *Server) openSQL(ctx context.Context, res dataapi.Resource) (sqlapi.Data
 	if err != nil {
 		return sqlapi.Database{}, err
 	}
-	raw, err := explorerURL(engine, ep.Env, host, port)
+	raw, err := explorerURL(engine, env, host, port)
 	if err != nil {
 		return refuse(http.StatusConflict, "database_credentials", "Kild cannot log in to "+r.Name, sentenceCase(err.Error())+".")
 	}

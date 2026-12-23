@@ -44,6 +44,8 @@ import { showSuperuser } from "@/superuser/logic";
 import { setSuperuserHidden, useSuperuserHidden } from "@/superuser/seen";
 import { SwapLabel } from "@/ui/swap-label";
 import { toast } from "@/ui/toast";
+import { GroupNote, Held } from "@/data/ha/PartBanner";
+import { HELD_CONFIG, SET_BY_GROUP, isPart } from "@/data/ha/parts";
 import { ImageSection } from "@/data/ImageSection";
 import { CopyButton } from "./CopyButton";
 import { stage } from "./ops";
@@ -184,7 +186,9 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
         htmlFor="svc-hostname"
         error={showHostError}
         hint={
-          hostDirty && !hostError
+          resource.ha
+            ? "The members of its high-availability group find each other by this name, so it stays."
+            : hostDirty && !hostError
             ? auto
               ? `Back to automatic: follows the name (${shownHost}.internal)`
               : `Other services will reach it at ${host}.internal`
@@ -198,6 +202,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
             id="svc-hostname"
             mono
             value={host}
+            disabled={!!resource.ha}
             placeholder={autoHost}
             maxLength={DNS_LABEL_MAX + 8}
             spellCheck={false}
@@ -253,7 +258,8 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
     </div>
   );
 
-  const backendPicker = <BackendPicker resourceId={resource.id} value={backend} saved={savedBackend} onChange={setBackend} />;
+  const part = isPart(resource); // of a high-availability group (D360): everything is the group's
+  const backendPicker = part ? null : <BackendPicker resourceId={resource.id} value={backend} saved={savedBackend} onChange={setBackend} />;
 
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- ⌘S shortcut; the Stage button does the same
@@ -270,6 +276,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
         }
       }}
     >
+      <GroupNote envId={envId} resource={resource} />
       {staged > 0 && (
         <p className="mb-3 rounded-sm bg-staged/[0.08] px-2.5 py-1.5 text-xs text-staged">
           {staged} staged {staged === 1 ? "setting" : "settings"} · applied with the next deploy
@@ -284,6 +291,8 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
           value={draft}
           onChange={(v) => setDraft(v.sourceKind !== draft.sourceKind ? switchKind(v, v.sourceKind as SourceKind) : v)}
           showErrors={tried}
+          readOnly={part}
+          locked={resource.ha && { keys: HELD_CONFIG, why: SET_BY_GROUP }}
           context={{
             name: resource.name,
             httpPort: resource.httpPort,
@@ -296,8 +305,8 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
           slots={{
             ...(noProcess ? {} : { Networking: { meta: NETWORKING, node: network, summary: netSummary } }),
             ...(fn ? { Source: { node: <FunctionSourceSection resource={resource} /> } } : {}),
-            ...(resource.kind === "database" ? { Image: { meta: IMAGE, node: <ImageSection envId={envId} resource={resource} />, summary: src?.image } } : {}),
-            ...(runsOnBackend ? { Deploy: { ...(resource.kind === "database" ? { meta: DEPLOY } : {}), node: backendPicker } } : {}),
+            ...(resource.kind === "database" ? { Image: { meta: IMAGE, node: resource.ha ? <Held value={src?.image ?? ""} what="the image">{SET_BY_GROUP}. To upgrade Postgres, go back to a single one first.</Held> : <ImageSection envId={envId} resource={resource} />, summary: src?.image } } : {}),
+            ...(runsOnBackend && !part ? { Deploy: { ...(resource.kind === "database" ? { meta: DEPLOY } : {}), node: backendPicker } } : {}),
             ...(schema?.properties?.builder ? { Build: { node: <CiSetupCard builder={draft.builder} value={draft} />, end: true } } : {}),
           }}
         />
@@ -309,7 +318,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
           <p className="text-xs text-fg-subtle">This service's components don't have other options yet.</p>
         </>
       )}
-      {!noProcess && <DependsOnField envId={envId} resource={resource} />}
+      {!noProcess && !part && <DependsOnField envId={envId} resource={resource} />}
       {superuserHidden && showSuperuser(resource) && (
         <Button size="sm" variant="secondary" icon={KeyRound} className="mt-4 self-start" onClick={() => setSuperuserHidden(resource.id, false)}>
           Show superuser info

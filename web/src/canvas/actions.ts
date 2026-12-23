@@ -8,6 +8,7 @@ import {
   ClipboardPaste,
   Copy,
   CopyPlus,
+  Crown,
   Expand,
   FileStack,
   Focus,
@@ -47,6 +48,7 @@ import {
   KeyRound,
 } from "lucide-react";
 import { registerActions, type Action, type ActionCtx } from "@/actions/registry";
+import { groupPartsShown, heldByGroup, isPart, showGroupParts } from "@/data/ha/parts";
 import { bindingOf } from "@/lib/binding";
 import { getSetting } from "@/settings/store";
 import { writeSetting } from "@/settings/screen-write";
@@ -76,6 +78,12 @@ const res = (c: ActionCtx) => (c.targets[0] ? ops.resourceOf(env(c), c.targets[0
 /** The targeted volume: an attached volume's tab or a standalone volume card. */
 const vol = (c: ActionCtx) => (c.targets.length === 1 ? ops.volumeOf(env(c), c.targets[0]!) : undefined);
 const needVolume = (c: ActionCtx) => needCanvas(c) || (vol(c) ? false : "Select a volume first");
+/** Why a high-availability group keeps a target as it is (D360). partsOnly: its database may. */
+const inGroup = (c: ActionCtx, partsOnly = false) => {
+  const all = ops.view(env(c))?.resources ?? [];
+  return heldByGroup(all.find((r) => c.targets.includes(r.id) && (partsOnly ? isPart(r) : r.ha)), all);
+};
+const volumeInGroup = (c: ActionCtx) => heldByGroup(vol(c)?.owner, ops.view(env(c))?.resources);
 /** The card's first applied web domain (D75), or the legacy url. */
 const firstUrl = (c: ActionCtx) => cardLinks(res(c))[0]?.url;
 const noUrl = (c: ActionCtx) =>
@@ -162,6 +170,16 @@ const actions: Action[] = [
     icon: LayoutGrid,
     keywords: ["grid"],
     run: () => void writeSetting("ui.canvas.snap", !getSetting("ui.canvas.snap")),
+  },
+  {
+    id: "canvas.toggleGroupParts",
+    title: () => (groupPartsShown() ? "Hide parts of groups" : "Show parts of groups"),
+    group: "Canvas",
+    icon: Crown,
+    keywords: ["high availability", "ha", "members", "replicas", "voters", "hidden", "postgres"],
+    // Without a group there is nothing to show; one that is on can always be turned off.
+    disabled: (c) => (groupPartsShown() || ops.view(env(c))?.resources.some((r) => r.ha) ? false : "No high-availability group in this environment"),
+    run: () => showGroupParts(!groupPartsShown()),
   },
   // canvas.addNote is in notes-actions.ts, canvas.export in export-actions.ts (P2b), canvas.addGroup and service.group in groups-actions.ts (D152).
   {
@@ -274,7 +292,7 @@ const actions: Action[] = [
     group: "Service",
     icon: CopyPlus,
     shortcut: ["mod", "d"],
-    disabled: needSome,
+    disabled: (c) => needSome(c) || (inGroup(c) && "Not for a high-availability group: copy the whole environment instead"),
     run: async (c) => {
       const ids = await ops.duplicate(env(c), c.targets);
       if (ids.length) canvas()?.select(ids);
@@ -286,7 +304,7 @@ const actions: Action[] = [
     group: "Service",
     icon: Copy,
     shortcut: ["mod", "c"],
-    disabled: (c) => needSome(c) || textBusy(),
+    disabled: (c) => needSome(c) || textBusy() || (inGroup(c) && "Not for a high-availability group: copy the whole environment instead"),
     run: (c) => setCopied(c.targets),
   },
   { id: "service.copyToEnv", title: "Copy to environment…", group: "Service", icon: PackageOpen, disabled: () => P2, run: () => {} },
@@ -315,11 +333,11 @@ const actions: Action[] = [
     icon: Trash2,
     shortcut: ["backspace"],
     danger: true,
-    disabled: needSome,
+    disabled: (c) => needSome(c) || inGroup(c, true),
     run: (c) => ops.remove(env(c), c.targets),
   },
   // Same as Delete, on the Delete key; hidden from the palette.
-  { id: "service.delete.key", title: "Delete", group: "Service", shortcut: ["delete"], when: () => false, disabled: needSome, run: (c) => ops.remove(env(c), c.targets) },
+  { id: "service.delete.key", title: "Delete", group: "Service", shortcut: ["delete"], when: () => false, disabled: (c) => needSome(c) || inGroup(c, true), run: (c) => ops.remove(env(c), c.targets) },
 
   // ---------------------------------------------------------------- wire
   {
@@ -373,7 +391,7 @@ const actions: Action[] = [
     group: "Volume",
     icon: Scaling,
     keywords: ["grow", "size", "disk"],
-    disabled: needVolume,
+    disabled: (c) => needVolume(c) || volumeInGroup(c),
     run: (c) => {
       canvas()?.openResource(c.targets[0]!);
       signal("volume.resize");
@@ -384,7 +402,7 @@ const actions: Action[] = [
     title: "Change mount path…",
     group: "Volume",
     icon: FolderInput,
-    disabled: (c) => needVolume(c) || (vol(c)?.owner ? false : "Not attached to a service"),
+    disabled: (c) => needVolume(c) || (vol(c)?.owner ? volumeInGroup(c) : "Not attached to a service"),
     run: (c) => {
       canvas()?.openResource(c.targets[0]!);
       signal("volume.mount");
@@ -395,10 +413,10 @@ const actions: Action[] = [
     title: "Detach",
     group: "Volume",
     icon: Unlink,
-    disabled: (c) => needVolume(c) || (vol(c)?.owner ? false : "Not attached to a service"),
+    disabled: (c) => needVolume(c) || (vol(c)?.owner ? volumeInGroup(c) : "Not attached to a service"),
     run: (c) => ops.detachVolume(env(c), c.targets[0]!),
   },
-  { id: "volume.delete", title: "Delete volume", group: "Volume", icon: Trash2, danger: true, disabled: needVolume, run: (c) => ops.deleteVolume(env(c), c.targets[0]!) },
+  { id: "volume.delete", title: "Delete volume", group: "Volume", icon: Trash2, danger: true, disabled: (c) => needVolume(c) || volumeInGroup(c), run: (c) => ops.deleteVolume(env(c), c.targets[0]!) },
   {
     id: "volume.copyName",
     title: "Copy volume name",

@@ -205,6 +205,9 @@ func (s *Service) PoliciesFor(ctx context.Context, envID string) ([]ResourcePoli
 			}
 		}
 		eng, _ := Detect(r, image)
+		if r.HA != nil && !r.InHA(domain.HADatabase) { // the database's policy is the whole group's
+			continue
+		}
 		if eng == nil && r.Kind != domain.KindVolume && byRes[id] == nil {
 			continue
 		}

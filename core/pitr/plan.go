@@ -158,14 +158,18 @@ func up(t time.Time) time.Time {
 
 // needed picks the pieces that restore base b to at: from the base's first
 // segment to the first piece that holds every commit before at, and one more,
-// where Postgres normally finds the later commit it stops at.
+// where Postgres normally finds the later commit it stops at. Not one of a later
+// timeline: the recovery goes to the last piece's, and that is the moment's.
 func needed(c *Chain, b baseInfo, all []piece, at time.Time) ([]piece, error) {
 	from := b.Start.segStart(c.SegmentSize)
 	joined, end, hole := run(all, from)
 	last := slices.IndexFunc(joined, func(p piece) bool { return p.End >= b.End && !p.Clock.Before(at) })
 	switch {
 	case last >= 0:
-		return joined[:min(last+2, len(joined))], nil
+		if last+1 < len(joined) && joined[last+1].Tli == joined[last].Tli {
+			last++
+		}
+		return joined[:last+1], nil
 	case end >= b.End && !at.After(b.EndTime): // only the base's own moment: a pinned base past the window
 		return joined[:1+slices.IndexFunc(joined, func(p piece) bool { return p.End >= b.End })], nil
 	case !hole && end >= c.End && !at.After(c.CoveredAt): // nothing was written between the last piece and at

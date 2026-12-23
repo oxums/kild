@@ -294,7 +294,7 @@ func (s *Server) iacPlan(ctx context.Context, ops store.Ops, run *iacRun, in *Ia
 			if rev == nil {
 				return nil, fmt.Errorf("environment %s has no head revision: %w", n, store.ErrNotFound)
 			}
-			live, envID, base = rev.Document, e.ID, rev.Number
+			live, envID, base = domain.WithoutHA(rev.Document), e.ID, rev.Number // a file knows a group as one database (D360)
 		}
 		sec := iacSecrets{ctx: ctx, sealer: s.st.Sealer(), ks: ops, projectID: run.project.ID, envID: envID, dry: dry}
 		ep, ps := iac.PlanEnv(n, envID, base, live, body, iac.Options{Secrets: sec, Env: in.Env})
@@ -415,8 +415,15 @@ func (s *Server) iacApply(ctx context.Context, p *auth.Principal, projectID stri
 			if err := s.repoGate(ctx, p, run.project.ID, newRepos(head.Document, ep.Document)); err != nil {
 				return err
 			}
-			rev, err := tx.AppendRevision(ctx, e.ID, head.Number, ep.Document, msg)
+			doc, err := domain.OnHA(head.Document, ep.Document)
 			if err != nil {
+				return err
+			}
+			rev, err := tx.AppendRevision(ctx, e.ID, head.Number, doc, msg)
+			if err != nil {
+				return err
+			}
+			if rev, err = s.haEdited(ctx, tx, e.ID, head.Document, rev); err != nil {
 				return err
 			}
 			if err := s.emitRevision(ctx, tx, p, e, head.Document, rev); err != nil {
@@ -499,7 +506,7 @@ func (s *Server) iacPull(ctx context.Context, ops store.Ops, p *auth.Principal, 
 	for _, n := range names {
 		var doc *domain.Document
 		if rev := heads[run.envs[n].ID]; rev != nil {
-			doc = rev.Document
+			doc = domain.WithoutHA(rev.Document)
 		}
 		bodies[n] = iac.Export(doc)
 	}

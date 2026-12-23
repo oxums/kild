@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/lu2000luk/kild/core/backup"
@@ -43,8 +44,8 @@ func confID(envID, resID string) string { return envID + ":" + resID }
 
 func (c *Config) id() string { return confID(c.EnvironmentID, c.ResourceID) }
 
-// Chain is one unbroken run of log: one cluster, one timeline, one slot, one
-// start. Everything of it lives under Prefix, so two restores of one database
+// Chain is one unbroken run of log: one cluster, one slot, one start, and one
+// timeline until a group fails over. Everything of it lives under Prefix, so two restores of one database
 // (same system identifier, both on timeline 2) never write the same object.
 type Chain struct {
 	ID            string `json:"id"`
@@ -57,10 +58,12 @@ type Chain struct {
 	Slot          string `json:"slot"`
 
 	SystemID    string `json:"systemId"`
-	Timeline    uint32 `json:"timeline"`
+	Timeline    uint32 `json:"timeline"`        // the one that is archived now
+	Forks       []Fork `json:"forks,omitempty"` // the timelines before it, oldest first; the last may be the one now, with log left to read
 	Major       int    `json:"major"`
 	SegmentSize int64  `json:"segmentSize"`
 	VolumeKey   string `json:"volumeKey"`
+	Group       bool   `json:"group,omitempty"` // it was a high-availability group: the volume changes with the primary
 
 	Start LSN `json:"start"`
 	// KeepFrom is where the kept log begins; retention moves it before it
@@ -88,7 +91,7 @@ type Chain struct {
 type Cut struct {
 	From   time.Time `json:"from"`
 	To     time.Time `json:"to,omitzero"` // zero: up to the archive's end
-	Code   string    `json:"code"`        // clock_jumped | archive_hole
+	Code   string    `json:"code"`        // clock_jumped | archive_hole | failover
 	Reason string    `json:"reason"`
 	// The log that is missing at the destination; zero when the clock jumped.
 	Start LSN `json:"start,omitempty"`
@@ -218,6 +221,7 @@ func listBases(ctx context.Context, st store.Ops, envID, resID string) ([]*store
 type baseInfo struct {
 	ID         string
 	Chain      string
+	Timeline   uint32
 	Start, End LSN       // the log it needs to be consistent
 	EndTime    time.Time // the database's clock right after it ended
 	Bytes      int64
@@ -235,16 +239,18 @@ func readBase(b *store.Backup) (baseInfo, bool) {
 	if errors.Join(err1, err2, err3) != nil {
 		return baseInfo{}, false
 	}
-	return baseInfo{ID: b.ID, Chain: b.Meta["chain"], Start: s, End: e, EndTime: at, Bytes: b.SizeBytes, Pinned: b.Pinned, Backup: b}, true
+	tli, _ := strconv.ParseUint(b.Meta["timeline"], 10, 32)
+	return baseInfo{ID: b.ID, Chain: b.Meta["chain"], Timeline: uint32(tli), Start: s, End: e, EndTime: at, Bytes: b.SizeBytes, Pinned: b.Pinned, Backup: b}, true
 }
 
 // basesOf are the usable base backups of c, oldest first: a base counts only
 // once the archive passed its end, because Postgres refuses to start without
-// the log written while it was taken.
+// the log written while it was taken. One from after a switch, taken on the old
+// primary, has changes the database never had.
 func basesOf(c *Chain, bases []*store.Backup) []baseInfo {
 	var out []baseInfo
 	for _, b := range bases {
-		if i, ok := readBase(b); ok && i.Chain == c.ID && i.Start >= c.Start && i.End <= c.End && !i.EndTime.After(c.CoveredAt) && !c.broken(i) {
+		if i, ok := readBase(b); ok && i.Chain == c.ID && i.Start >= c.Start && i.End <= c.End && (i.Timeline == 0 || i.End <= c.limit(i.Timeline)) && !i.EndTime.After(c.CoveredAt) && !c.broken(i) {
 			out = append(out, i)
 		}
 	}

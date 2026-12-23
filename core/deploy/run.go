@@ -175,7 +175,8 @@ func (e *Engine) attachAs(ctx context.Context, d *domain.Deployment, snap *Snaps
 			return err
 		}
 		nw = ens.Msg.Network
-		req := &networkv1.AttachRequest{NetworkId: d.EnvironmentID, WorkloadId: wid, Aliases: aliases, Kind: networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS, Egress: egress}
+		req := &networkv1.AttachRequest{NetworkId: d.EnvironmentID, WorkloadId: wid, Aliases: aliases, Kind: networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS, Egress: egress,
+			PreferLocal: snap.Resource.InHA(domain.HAProxy, domain.HAReader)}
 		if cfg.IngressLimit > 0 || cfg.EgressLimit > 0 {
 			req.Limits = &networkv1.Limits{IngressBps: uint64(max(cfg.IngressLimit, 0)), EgressBps: uint64(max(cfg.EgressLimit, 0))}
 		}

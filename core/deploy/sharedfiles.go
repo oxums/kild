@@ -90,6 +90,7 @@ func sameShared(a, b domain.SharedFile) bool {
 // DeployDiff is domain.Diff plus every service that mounts a changed shared
 // file: what a deploy of b after a has to redeploy (or reload).
 func DeployDiff(a, b *domain.Document) domain.DocumentDiff {
+	a, b = domain.HARunning(a), domain.HARunning(b)
 	d := domain.Diff(a, b)
 	shared := ChangedSharedFiles(a, b)
 	if len(shared) == 0 || b == nil {
@@ -149,7 +150,7 @@ func withoutReloadable(r *domain.Resource) []byte {
 // the serving deployment, when that is all the deploy would change. ok
 // false: deploy as usual (the reason is in the deploy logs when it matters).
 func (e *Engine) LiveReload(ctx context.Context, tx store.Tx, req Request) (*domain.Deployment, bool, error) {
-	r := req.Doc.Resources[req.Resource]
+	r := domain.HARunning(req.Doc).Resources[req.Resource]
 	if r == nil || len(r.Files) == 0 || !slices.ContainsFunc(r.Files, Reloadable) || !setLiveReload.Get(e.cfg, e.chain(req.Env.ProjectID, req.Env.ID)) {
 		return nil, false, nil
 	}

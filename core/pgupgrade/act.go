@@ -132,6 +132,15 @@ func (m *Manager) Plan(ctx context.Context, q Request) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	if m.Group != nil { // before the server is asked: one that is failing over answers nothing useful
+		g, err := m.Group(ctx, q.EnvironmentID, q.ResourceID)
+		if err != nil {
+			return nil, err
+		}
+		if g != nil {
+			return nil, groupProblem(g)
+		}
+	}
 	live, err := m.ready(ctx, q.EnvironmentID, q.ResourceID)
 	if err != nil {
 		return nil, err
@@ -146,15 +155,6 @@ func (m *Manager) Plan(ctx context.Context, q Request) (*Plan, error) {
 	if p.ToMajor > 0 {
 		if pr := refuse(p.FromMajor, p.ToMajor, img); pr != nil {
 			return nil, pr
-		}
-	}
-	if m.Group != nil {
-		g, err := m.Group(ctx, q.EnvironmentID, q.ResourceID)
-		if err != nil {
-			return nil, err
-		}
-		if g != nil {
-			return nil, groupProblem(g)
 		}
 	}
 	r := j.room(ctx, l)

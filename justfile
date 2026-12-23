@@ -198,6 +198,20 @@ test-sql *images:
 test-pgupgrade *pairs="postgres:13=postgres:19 postgres:17-alpine=postgres:18":
     KILD_TEST_PGUPGRADE="{{ pairs }}" go test ./core/pgupgrade -run '^TestLiveUpgrade$' -count=1 -v -timeout 28m
 
+# What the members of a high-availability group run (docs/33, pgha): Postgres by digest from images/postgres-ha/bases, Patroni by checksum.
+# Build it as kild-postgres-ha:<major>, or as another name: `just build-postgres-ha 18 registry.example.com/postgres-ha`
+[group('build')]
+build-postgres-ha major="18" name="kild-postgres-ha":
+    @grep -q '^{{ major }} ' images/postgres-ha/bases || { echo "images/postgres-ha/bases has no Postgres {{ major }}. It has: $(sed -n 's/^\([0-9]*\) .*/\1/p' images/postgres-ha/bases | xargs)" >&2; exit 1; }
+    docker build --build-arg BASE="$(sed -n 's/^{{ major }} //p' images/postgres-ha/bases)" -t "{{ name }}:{{ major }}" images/postgres-ha
+
+# Parts: sync, async (ten kills of the primary each; KILD_TEST_PGHA_KILLS), voters, moves, two, archive. 3 to 12 minutes each; one at a time on a machine.
+# Prove high-availability groups with real Patroni, etcd and HAProxy (Linux with Docker): `just test-pgha` or `just test-pgha sync:19`
+[group('test')]
+test-pgha *parts="sync:18 async:18 voters:18 moves:18 two:18 archive:18":
+    for v in $(printf '%s\n' {{ parts }} | sed 's/.*://' | sort -u); do '{{ just_executable() }}' build-postgres-ha "$v"; done
+    KILD_TEST_PGHA="{{ parts }}" go test ./core/pgha -run '^TestLiveGroup$' -count=1 -v -timeout 100m
+
 # Nine images and about forty builds: 20 to 40 minutes the first time, some 8 GB of disk.
 # Build and call a function in every language of f/source (Linux with Docker): `just test-presets` or `just test-presets rust`
 [group('test')]

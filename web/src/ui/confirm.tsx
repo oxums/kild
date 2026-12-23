@@ -76,7 +76,6 @@ function ConfirmDialog({ p, open }: { p: Pending; open: boolean }) {
   const [text, setText] = useState("");
   const [shake, setShake] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
-  const inputId = useId();
   const confirmRef = useRef<HTMLButtonElement>(null);
   const matches = !typed || text.trim() === p.typeToConfirm;
   const label = p.confirmLabel ?? (p.danger ? "Delete" : "Confirm");
@@ -121,38 +120,44 @@ function ConfirmDialog({ p, open }: { p: Pending; open: boolean }) {
           className="flex flex-col gap-3"
         >
           {p.body && <div className="text-pretty text-fg-muted">{settingNode(p.body)}</div>}
-          {typed && (
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor={inputId} className="text-xs text-fg-muted">
-                Type <span className="rounded-[4px] bg-tint/[0.06] px-1 py-px font-mono text-fg select-all">{p.typeToConfirm}</span> to confirm
-              </label>
-              <div key={shake} className={cn("relative", shake > 0 && "k-shake")}>
-                <Input
-                  ref={inputRef}
-                  id={inputId}
-                  mono
-                  value={text}
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-invalid={!p.typeToConfirm!.startsWith(text.trim()) || undefined}
-                  onChange={(e) => setText(e.target.value)}
-                  placeholder={p.typeToConfirm}
-                  className="pr-8"
-                />
-                <Check
-                  aria-hidden
-                  size={14}
-                  className={cn(
-                    "absolute top-1/2 right-2.5 -translate-y-1/2 text-live transition-[opacity,scale] duration-[calc(200ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.5,0.64,1)]",
-                    matches && text ? "scale-100 opacity-100" : "scale-50 opacity-0",
-                  )}
-                />
-              </div>
-            </div>
-          )}
+          {typed && <TypedName name={p.typeToConfirm!} value={text} onChange={setText} shake={shake} ref={inputRef} />}
         </form>
       )}
     </Dialog>
+  );
+}
+
+/** The field a name is typed in to confirm; count shake up when it was submitted too early. Also for dialogs that ask more than confirm() can. */
+export function TypedName({ name, value, onChange, shake = 0, ref }: { name: string; value: string; onChange(v: string): void; shake?: number; ref?: Ref<HTMLInputElement> }) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-xs text-fg-muted">
+        Type <span className="rounded-[4px] bg-tint/[0.06] px-1 py-px font-mono text-fg select-all">{name}</span> to confirm
+      </label>
+      <div key={shake} className={cn("relative", shake > 0 && "k-shake")}>
+        <Input
+          ref={ref}
+          id={id}
+          mono
+          value={value}
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={!name.startsWith(value.trim()) || undefined}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={name}
+          className="pr-8"
+        />
+        <Check
+          aria-hidden
+          size={14}
+          className={cn(
+            "absolute top-1/2 right-2.5 -translate-y-1/2 text-live transition-[opacity,scale] duration-[calc(200ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.5,0.64,1)]",
+            value.trim() === name ? "scale-100 opacity-100" : "scale-50 opacity-0",
+          )}
+        />
+      </div>
+    </div>
   );
 }
 

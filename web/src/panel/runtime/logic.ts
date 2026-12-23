@@ -1,6 +1,7 @@
 // When Run now, Sleep now and Wake now are possible, and why not (the reason
 // is shown on the disabled menu entry, palette row and button).
 import type { DeploymentState, Resource } from "@/api/types";
+import { heldByGroup } from "@/data/ha/parts";
 import { stateLabel } from "@/ui/status";
 
 /** The service's cron schedule, or "" when it runs always-on. */
@@ -24,6 +25,7 @@ export function cannotRunCron(r: Resource | undefined): string | false {
 export function cannotSleep(r: Resource | undefined): string | false {
   if (!r) return "Select a service first";
   if (r.kind !== "service") return "Only services can sleep";
+  if (r.ha) return heldByGroup(r);
   if (isCron(r)) return "A cron job has no process to put to sleep: it only runs on its schedule";
   const s = r.status;
   if (!s) return "Not deployed yet";
@@ -50,6 +52,7 @@ export const isResuming = (r: Resource | undefined) => r?.status?.state === "pau
 export function cannotPause(r: Resource | undefined): string | false {
   if (!r) return "Select a service first";
   if (!pausable(r)) return "Only services and functions can be paused";
+  if (r.ha) return heldByGroup(r);
   if (isCron(r)) return "A cron job has no process to pause: it only runs on its schedule";
   const s = r.status;
   if (!s) return "Not deployed yet";

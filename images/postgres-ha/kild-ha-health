@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+# Healthy: Patroni runs and does its rounds. A replica that still copies is
+# healthy too; who takes traffic is for the proxies to ask.
+import ssl
+import sys
+import urllib.request
+
+here = ssl.create_default_context()
+here.check_hostname, here.verify_mode = False, ssl.CERT_NONE  # this container's own port
+try:
+    with urllib.request.urlopen("https://127.0.0.1:8008/liveness", timeout=3, context=here) as r:
+        sys.exit(r.status != 200)
+except Exception as e:
+    print(f"Patroni does not answer: {e}", file=sys.stderr)
+    sys.exit(1)

@@ -15,6 +15,7 @@ import { useLogLines } from "@/live/logs";
 import { LogView } from "@/logs/LogView";
 import { SpinnerScan } from "@/ui/spinners";
 import type { Resource } from "@/api/types";
+import { whole } from "@/data/ha/parts";
 import { cpuSeries, memSeries, netSeries, RANGES, useMetricSeries, type Range } from "@/panel/MetricsTab";
 import { ResourceIcon } from "@/panel/ResourceIcon";
 import { TimeChart, type ChartStyle } from "@/panel/TimeChart";
@@ -105,7 +106,7 @@ export function MetricsPage({
   const { data: view, isPending } = useEnvironmentView(envId);
   const initial = useSetting("ui.metrics.default_range");
   const [range, setRange] = useState<Range>(initial);
-  const resources = (view?.resources ?? []).filter((r) => r.kind !== "volume");
+  const resources = whole(view?.resources ?? []).filter((r) => r.kind !== "volume");
   const defaultStyle = useSetting("ui.metrics.chart_style");
   const [prefs, setPrefs] = usePrefs(envId);
   const shown = resources.filter((r) => !prefs.hidden.includes(r.id));

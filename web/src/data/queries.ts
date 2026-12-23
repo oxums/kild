@@ -14,6 +14,9 @@ export const dk = {
   images: (id: string) => ["database", id, "images"] as const,
   upgrade: (id: string) => ["database", id, "upgrade"] as const,
   upgradePlan: (id: string, image: string, method: string) => ["database", id, "upgrade", "plan", image, method] as const,
+  ha: (id: string) => ["database", id, "ha"] as const,
+  haPlan: (id: string, replicas: number, synchronous: boolean) => ["database", id, "ha", "plan", replicas, synchronous] as const,
+  haAsk: (id: string, action: string, to: string) => ["database", id, "ha", "ask", action, to] as const,
 };
 
 // A database answer is an answer: retrying a refused login or a syntax error only delays the message.

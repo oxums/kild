@@ -7,6 +7,7 @@ import { useEffect, useState, type DragEvent, type ReactNode } from "react";
 import { api, type BuildPlanResult } from "@/api/api";
 import { qk } from "@/api/queries";
 import type { EnvironmentView } from "@/api/types";
+import { whole } from "@/data/ha/parts";
 import { errorText } from "@/panel/ops";
 import { alwaysIgnored, pickFolder, prepare, type Folder } from "@/panel/upload";
 import { bytes } from "@/lib/format";
@@ -336,7 +337,7 @@ function VolumeForm({ envId, view: v, draft, set }: FormProps) {
   const base = useSetting("ui.canvas.attach.mount_path");
   const spring = useSpring("snappy");
   const groups = v?.sizeGroups;
-  const services = (v?.resources ?? []).filter((r) => r.kind !== "volume" && r.kind !== "bucket").sort((a, b) => a.name.localeCompare(b.name));
+  const services = whole(v?.resources ?? []).filter((r) => r.kind !== "volume" && r.kind !== "bucket").sort((a, b) => a.name.localeCompare(b.name));
   const size = draft.size || fallback;
   const attachItems = [
     { value: "", label: "Nothing yet", description: "Drop it onto a service later" },

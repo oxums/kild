@@ -331,6 +331,9 @@ func connectTargets(doc *domain.Document, serving map[string]*domain.Deployment,
 	slices.SortFunc(ids, func(a, b string) int { return strings.Compare(doc.Resources[a].Name, doc.Resources[b].Name) })
 	for _, id := range ids {
 		r := doc.Resources[id]
+		if r.InHA(domain.HAVoter, domain.HAProxy) { // the database's own name is how its proxy is reached
+			continue
+		}
 		if r.Kind != domain.KindService && r.Kind != domain.KindDatabase {
 			why := map[domain.ResourceKind]string{domain.KindCron: "a cron job only runs on its schedule", domain.KindFunction: "a function answers HTTP on its trigger URL, not a TCP port",
 				domain.KindSandbox: "reach a sandbox with kild sandbox ssh"}[r.Kind]
@@ -343,7 +346,7 @@ func connectTargets(doc *domain.Document, serving map[string]*domain.Deployment,
 			continue
 		}
 		state := "stopped"
-		if d := serving[id]; d != nil {
+		if d := serving[domain.HAFront(doc, id)]; d != nil {
 			state = map[domain.DeploymentState]string{domain.DeployActive: "running", domain.DeploySleeping: "asleep"}[d.State]
 			if state == "" {
 				state = "stopped"
@@ -351,12 +354,14 @@ func connectTargets(doc *domain.Document, serving map[string]*domain.Deployment,
 		}
 		scheme := ""
 		var ports []int
-		if eng := engineOf(r); eng != "" {
+		if r.InHA(domain.HAReader) {
+			ports, scheme = []int{5432}, "postgres"
+		} else if eng := engineOf(r); eng != "" {
 			if p, err := strconv.Atoi(dbx.DefaultPort(dbx.Engine(eng))); err == nil {
 				ports, scheme = append(ports, p), map[string]string{"postgres": "postgres", "mysql": "mysql", "redis": "redis", "mongo": "mongodb"}[eng]
 			}
 		}
-		if p := vars.HTTPPort(r, defPort); p > 0 && !slices.Contains(ports, p) && (r.Kind == domain.KindService || len(ports) == 0) {
+		if p := vars.HTTPPort(r, defPort); p > 0 && !r.InHA() && !slices.Contains(ports, p) && (r.Kind == domain.KindService || len(ports) == 0) {
 			ports = append(ports, p)
 			if scheme == "" {
 				scheme = "http"

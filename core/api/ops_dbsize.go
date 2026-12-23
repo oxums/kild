@@ -94,7 +94,7 @@ type measured struct {
 	id string
 	e  *domain.Environment
 	r  *domain.Resource
-	d  *domain.Deployment
+	d  dbAt
 	p  *domain.Project
 }
 
@@ -115,7 +115,7 @@ func (s *Server) measureDatabases(ctx context.Context) {
 		}
 		var serving map[string]*domain.Deployment
 		for id, r := range head.Document.Resources {
-			if s.engineOf(r) == "" {
+			if s.engineOf(r) == "" || r.InHA(domain.HAMember) { // a copy counts with its database
 				continue
 			}
 			seen[id] = true
@@ -131,8 +131,8 @@ func (s *Server) measureDatabases(ctx context.Context) {
 					break
 				}
 			}
-			d := serving[id]
-			if d == nil || d.State != domain.DeployActive {
+			d := whereDB(head.Document, serving, id)
+			if d.front == nil || d.front.State != domain.DeployActive {
 				continue
 			}
 			c, _, err := s.connectDB(ctx, e, r, d)

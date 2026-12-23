@@ -589,6 +589,12 @@ export class MockServer implements MockHub {
           const i = head.findIndex((r) => r.id === c.resourceId);
           if (i >= 0) head.splice(i, 1);
           deleted.push(c.resourceId);
+          // A high-availability group goes with its database (D360); the volume the database had stays.
+          const group = i < 0 ? [] : head.filter((r) => r.ha?.of === c.resourceId);
+          for (const p of group) {
+            if (p.ha!.part === "volume" && !group.some((r) => r.volumes.some((v) => v.id === p.id))) delete p.ha;
+            else deleted.push(head.splice(head.indexOf(p), 1)[0]!.id);
+          }
         } else if (c.path.startsWith("variables.")) {
           applyVar((this.state.variables[c.resourceId] ??= []), c.path.slice(10), c.after);
           varsChanged.add(c.resourceId);

@@ -325,13 +325,13 @@ type Request struct {
 // Create stores a queued deployment, freezes its snapshot (resolved
 // variables, bindings, volumes) and enqueues its pipeline, inside tx.
 func (e *Engine) Create(ctx context.Context, tx store.Tx, req Request) (*domain.Deployment, error) {
-	r := req.Doc.Resources[req.Resource]
+	r := domain.HARunning(req.Doc).Resources[req.Resource]
 	if r == nil {
 		return nil, fmt.Errorf("resource %s: %w", req.Resource, store.ErrNotFound)
 	}
 	sp := specOf(r)
 	snap := &Snapshot{Resource: r, Title: req.Title, ProjectID: req.Env.ProjectID, CommitSha: req.CommitSha,
-		Hostname: domain.EffectiveHostnames(req.Doc)[req.Resource], Image: firstOf(req.Image, sp.Source.Image), Trigger: triggerOf(ctx, req)}
+		Hostname: domain.NetworkName(req.Doc, req.Resource), Image: firstOf(req.Image, sp.Source.Image), Trigger: triggerOf(ctx, req)}
 	if repo := firstOf(req.Repo, sp.Source.Repo); repo != "" {
 		snap.Repo = strings.TrimPrefix(strings.TrimPrefix(repo, "https://"), "http://")
 		if req.Repo == "" {

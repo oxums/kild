@@ -102,7 +102,7 @@ func (s *Server) registerBulk() {
 					case "redeploy":
 						res.DeploymentID, err = s.bulkRedeploy(ctx, e, head, id, r)
 					case "restart":
-						err = s.bulkRestart(ctx, p, e, id)
+						err = s.bulkRestart(ctx, p, e, id, r)
 					case "stop":
 						err = s.bulkStop(ctx, e, id, r)
 					case "delete":
@@ -156,7 +156,10 @@ func (s *Server) bulkRedeploy(ctx context.Context, e *domain.Environment, head *
 	}
 	var d *domain.Deployment
 	err := s.st.Tx(ctx, func(tx store.Tx) error {
-		var err error
+		err := s.haBusy(ctx, tx, r, id, false) // D360
+		if err != nil {
+			return err
+		}
 		d, err = s.createDeployment(ctx, tx, e, head.Number, head.Document, id, "Redeploy")
 		return err
 	})
@@ -166,7 +169,10 @@ func (s *Server) bulkRedeploy(ctx context.Context, e *domain.Environment, head *
 	return d.ID, nil
 }
 
-func (s *Server) bulkRestart(ctx context.Context, p *auth.Principal, e *domain.Environment, id string) error {
+func (s *Server) bulkRestart(ctx context.Context, p *auth.Principal, e *domain.Environment, id string, r *domain.Resource) error {
+	if err := s.haBusy(ctx, s.st, r, id, false); err != nil { // D360
+		return err
+	}
 	serving, err := s.st.ServingDeployments(ctx, e.ID)
 	if err != nil {
 		return err
@@ -194,6 +200,9 @@ func (s *Server) bulkRestart(ctx context.Context, p *auth.Principal, e *domain.E
 func (s *Server) bulkStop(ctx context.Context, e *domain.Environment, id string, r *domain.Resource) error {
 	if !deployable(r.Kind) {
 		return problem(http.StatusConflict, "not_deployable", "Nothing to stop", fmt.Sprintf("A %s does not run.", r.Kind))
+	}
+	if err := s.haBusy(ctx, s.st, r, id, true); err != nil { // D360
+		return err
 	}
 	serving, err := s.st.ServingDeployments(ctx, e.ID)
 	if err != nil {

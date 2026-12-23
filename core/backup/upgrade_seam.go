@@ -73,7 +73,7 @@ func (s *Service) LiveOf(ctx context.Context, envID, resID, depID string) (*Live
 	if err != nil && (t == nil || !errors.Is(err, store.ErrNotFound)) {
 		return nil, err
 	}
-	t.dep, t.snap = d, deploy.ReadSnapshot(d)
+	t.dep, t.snap, t.member = d, deploy.ReadSnapshot(d), resID
 	t.bindings, t.image = t.snap.Bindings, firstOf(d.ImageDigest, t.snap.Image)
 	if t.res = t.snap.Resource; t.res == nil {
 		return nil, fmt.Errorf("%w: deployment %s does not say what it ran", store.ErrInvalid, depID)
@@ -184,7 +184,8 @@ func (l *Live) releaseGone(ctx context.Context, c containerv1connect.ContainerSe
 	return nil
 }
 
-// HelperMount is a volume in a helper container.
+// HelperMount is a volume in a helper container. Without a path it is not
+// mounted: the helper only runs on the same machine.
 type HelperMount struct {
 	Volume, Path string
 	ReadOnly     bool

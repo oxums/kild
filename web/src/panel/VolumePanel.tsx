@@ -19,6 +19,8 @@ import { NodeIcon } from "@/canvas/NodeIcon";
 import * as ops from "@/canvas/ops";
 import { sizeChoices } from "@/canvas/volume-sizes";
 import { GroupSelect, quotaNote, SizeField } from "@/canvas/VolumeSize";
+import { GroupVolumeNote } from "@/data/ha/PartBanner";
+import { isPart, whole } from "@/data/ha/parts";
 import { bytes } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
 import { useSetting } from "@/settings/store";
@@ -133,7 +135,7 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
       if (volume.sizeGroup) void ops.leaveSizeGroup(envId, volumeId, ops.sizeToHold(volume.usedBytes));
     }
   };
-  const services = (env?.resources ?? []).filter((r) => r.kind !== "volume" && r.kind !== "bucket").sort((a, b) => a.name.localeCompare(b.name));
+  const services = whole(env?.resources ?? []).filter((r) => r.kind !== "volume" && r.kind !== "bucket").sort((a, b) => a.name.localeCompare(b.name));
 
   const saveMount = async () => {
     if (mount === null || mount === volume.mountPath) return setMount(null);
@@ -177,7 +179,7 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
         </div>
         <IconButton label="Close panel" shortcut={["escape"]} icon={X} onClick={onClose} />
       </header>
-      <LostNode envId={envId} places={places} />
+      {owner?.ha ? <GroupVolumeNote envId={envId} owner={owner} /> : <LostNode envId={envId} places={places} />}
 
       {/* Usage: the bar fills with a spring; numbers keep fixed digits so they never jiggle. */}
       <div className="rounded-lg bg-surface p-3.5 shadow-[0_0_0_1px_var(--color-line)]">
@@ -219,14 +221,15 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
         )}
       </div>
 
-      <VolumeNode envId={envId} volumeId={volumeId} />
+      {!owner?.ha && <VolumeNode envId={envId} volumeId={volumeId} />}
       <Button className="w-full" icon={FolderOpen} onClick={() => openFileBrowser(volumeId, volume.name)}>
         Browse files
       </Button>
-      <SnapshotsSection envId={envId} volumeId={volumeId} notDeployed={state === "notDeployed"} />
-      <VolumeBackups envId={envId} volumeId={volumeId} />
+      {/* The copies of a group are made again from the primary: what is kept is the database's. */}
+      {!isPart(owner) && <SnapshotsSection envId={envId} volumeId={volumeId} notDeployed={state === "notDeployed"} />}
+      {!isPart(owner) && <VolumeBackups envId={envId} volumeId={volumeId} />}
 
-      <div className="flex flex-col gap-2">
+      <div className={owner?.ha ? "hidden" : "flex flex-col gap-2"}>
         <div className="flex min-h-7 items-center justify-between">
           <span className="text-xs font-medium text-fg-muted">Size</span>
           <Segmented
@@ -336,7 +339,7 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
         )}
       </AnimatePresence>
 
-      {owner ? (
+      {owner?.ha ? null : owner ? (
         <Field label="Mount path" htmlFor="k-vol-mount" error={mountError} hint={mountError ? undefined : `Where ${owner.name} sees this volume. Unique in the service.`}>
           <Input
             id="k-vol-mount"
@@ -391,14 +394,16 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
             </Button>
           </span>
         </Tip>
-        {owner && (
+        {owner && !owner.ha && (
           <Button variant="outline" icon={Unlink} onClick={() => ops.detachVolume(envId, volumeId)}>
             Detach from {owner.name}
           </Button>
         )}
-        <Button variant="danger" icon={Trash2} onClick={() => ops.deleteVolume(envId, volumeId)}>
-          Delete volume
-        </Button>
+        {!owner?.ha && (
+          <Button variant="danger" icon={Trash2} onClick={() => ops.deleteVolume(envId, volumeId)}>
+            Delete volume
+          </Button>
+        )}
       </div>
     </section>
   );

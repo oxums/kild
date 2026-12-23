@@ -135,6 +135,7 @@ type Resource struct {
 	Spec            json.RawMessage     `json:"spec,omitempty"`        // kind-specific (source, start command, limits…)
 	Files           []FileMount         `json:"files,omitempty"`       // single files mounted into the service (D24), in tab order
 	DependsOn       []Dependency        `json:"dependsOn,omitempty"`   // start order (Compose depends_on); core/gates waits on it
+	HA              *HAPart             `json:"ha,omitempty"`          // its part in a Postgres high-availability group (ha.go, D360); only core/pgha writes it
 }
 
 // Dependency conditions (Compose's depends_on: service_started, service_healthy,
@@ -270,6 +271,12 @@ func (d *Document) Validate() error {
 			} else {
 				hostnames[r.Hostname] = id
 			}
+		}
+		if h := r.HA; h != nil && h.Alias != "" {
+			if other, dup := hostnames[h.Alias]; dup && other != id {
+				bad("hostname %q is also used by %s", h.Alias, other)
+			}
+			hostnames[h.Alias] = id
 		}
 		for aspect := range r.Bindings {
 			if !slices.Contains(BindingAspects, aspect) {
@@ -944,6 +951,9 @@ func EffectiveHostnames(doc *Document) map[string]string {
 	for id, r := range doc.Resources {
 		if r == nil {
 			continue
+		}
+		if r.HA != nil && r.HA.Alias != "" {
+			used[r.HA.Alias] = true
 		}
 		if r.Hostname != "" {
 			out[id], used[r.Hostname] = r.Hostname, true

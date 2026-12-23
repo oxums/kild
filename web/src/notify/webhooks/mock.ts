@@ -47,6 +47,8 @@ export const MOCK_EVENT_TYPES: WebhookEventType[] = [
   { name: "alert.firing", group: "Alerts", title: "Alert firing", description: "A monitor crossed its threshold.", severity: "critical", example: { monitor: ref("mon_1", "postgres memory"), value: "91%", threshold: "90%", project: ref("prj_1", "shop") } },
   { name: "alert.resolved", group: "Alerts", title: "Alert resolved", description: "A firing monitor is back to normal.", severity: "info", example: { monitor: ref("mon_1", "postgres memory"), firedFor: "12m", project: ref("prj_1", "shop") } },
   { name: "backup.failed", group: "Backups", title: "Backup failed", description: "A scheduled or manual backup didn't finish.", severity: "critical", example: { resource: ref("res_pg", "postgres"), error: "destination full (0b free of 50gb)" } },
+  { name: "database.failover", group: "Databases", title: "Database failed over", description: "The primary of a high-availability group was lost and another member took over, by itself.", severity: "warning", example: { resource: ref("res_pg", "postgres"), from: "postgres-1", to: "postgres-2" } },
+  { name: "database.ha.degraded", group: "Databases", title: "Database less protected", description: "A high-availability group lost members or voters for longer than pgha.degraded_after, or is complete again.", severity: "critical", example: { resource: ref("res_pg", "postgres"), health: "degraded" } },
   { name: "changeset.applied", group: "Changes", title: "Changes applied", description: "Staged changes became a new revision of an environment.", severity: "info", example: { revision: 42, message: "Raise web memory to 1gb", environment: ref("env_prod", "production"), author: ref("usr_1", "Ada") } },
   ...(
     [

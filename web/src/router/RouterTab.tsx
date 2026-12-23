@@ -18,6 +18,7 @@ import { AnimatePresence, motion, Reorder, useDragControls } from "motion/react"
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { Resource } from "@/api/types";
 import { useEnvironmentView } from "@/api/queries";
+import { whole } from "@/data/ha/parts";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { copy, stage } from "@/panel/ops";
@@ -56,7 +57,7 @@ export function RouterTab({ envId, resource }: { envId: string; resource: Resour
 
   const env = useEnvironmentView(envId).data;
   const projectId = env?.environment.projectId;
-  const services = useMemo(() => (env?.resources ?? []).filter((r) => (r.kind === "service" || r.kind === "function") && r.id !== resource.id), [env, resource.id]);
+  const services = useMemo(() => whole(env?.resources ?? []).filter((r) => (r.kind === "service" || r.kind === "function") && r.id !== resource.id), [env, resource.id]);
   const hitsHours = useSetting("ui.router.hits_hours");
   const hitsRefresh = useSetting("ui.router.hits_refresh");
   const hits = useQuery({

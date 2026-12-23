@@ -128,10 +128,10 @@ func TestTargetTimeParsing(t *testing.T) {
 		wantProblem(t, err, "bad_target_time", "offset")
 	}
 	b := &store.Backup{Meta: map[string]string{}}
-	if s := argsFor("/w", 128<<20, b, &got); !strings.Contains(s, `'recovery_target_time=2026-12-21 13:02:00.123456+00'`) || !strings.Contains(s, "shared_buffers=131072kB") {
+	if s := argsFor("/w", 128<<20, b, "current", &got); !strings.Contains(s, `'recovery_target_time=2026-12-21 13:02:00.123456+00'`) || !strings.Contains(s, "shared_buffers=131072kB") {
 		t.Fatalf("args: %s", s)
 	}
-	if s := argsFor("/w", 128<<20, b, nil); !strings.Contains(s, `'recovery_target_time='`) {
+	if s := argsFor("/w", 128<<20, b, "current", nil); !strings.Contains(s, `'recovery_target_time='`) {
 		t.Fatalf("args without a target: %s", s)
 	}
 }
@@ -144,7 +144,7 @@ func TestSegmentsFromPieces(t *testing.T) {
 		log[i] = byte(i*7 + i>>8 + 1)
 	}
 	origin := LSN(0x1_FFE00000) // crosses into the next 4 GiB: names change shape
-	cut := func(from, to int) piece { return piece{Start: origin + LSN(from), End: origin + LSN(to)} }
+	cut := func(from, to int) piece { return piece{Tli: 3, Start: origin + LSN(from), End: origin + LSN(to)} }
 	open := func(p piece) (io.ReadCloser, error) {
 		return io.NopCloser(bytes.NewReader(log[p.Start-origin : p.End-origin])), nil
 	}
@@ -155,7 +155,7 @@ func TestSegmentsFromPieces(t *testing.T) {
 		t.Fatalf("run ends at %s, hole %v", end, hole)
 	}
 	var out bytes.Buffer
-	last, err := writeSegments(&out, 3, seg, origin+LSN(seg)+4321, joined[2:], open, func(piece) {})
+	last, err := writeSegments(&out, seg, origin+LSN(seg)+4321, joined[2:], open, func(piece) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,14 +180,14 @@ func TestSegmentsFromPieces(t *testing.T) {
 	if _, end, hole := run(slices.Delete(slices.Clone(ps[:6]), 3, 4), origin); !hole || end != origin+seg+5000 {
 		t.Fatalf("missing piece: end %s hole %v", end, hole)
 	}
-	if _, err := writeSegments(io.Discard, 3, seg, origin, []piece{ps[0], ps[2]}, open, func(piece) {}); err == nil {
+	if _, err := writeSegments(io.Discard, seg, origin, []piece{ps[0], ps[2]}, open, func(piece) {}); err == nil {
 		t.Fatal("pieces that do not join were written")
 	}
 	short := func(p piece) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(make([]byte, 50))), nil }
-	_, err = writeSegments(io.Discard, 3, seg, origin, ps[:1], short, func(piece) {})
+	_, err = writeSegments(io.Discard, seg, origin, ps[:1], short, func(piece) {})
 	wantProblem(t, err, "archive_damaged", "lifecycle"[:0])
 	long := func(p piece) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(make([]byte, 101))), nil }
-	if _, err = writeSegments(io.Discard, 3, seg, origin, ps[:1], long, func(piece) {}); err == nil {
+	if _, err = writeSegments(io.Discard, seg, origin, ps[:1], long, func(piece) {}); err == nil {
 		t.Fatal("a piece longer than its name says was accepted")
 	}
 	// Names round-trip, in log order, and claim nothing they do not know.
@@ -408,11 +408,11 @@ func TestPreflightServerSettings(t *testing.T) {
 		{0, 100 << 30, 0, 1 << 30, 9 << 30, 5 << 10}, // log the slot holds already is room it has
 		{1 << 20, 0, 0, 0, 0, 64},                    // Postgres would drop the slot at each checkpoint
 	} {
-		if got, p := keepMB(x.want, x.size, x.used, x.free, x.held); p != nil || got != x.mb {
+		if got, p := KeepMB(x.want, x.size, x.used, x.free, x.held); p != nil || got != x.mb {
 			t.Errorf("%+v: %d %v", x, got, p)
 		}
 	}
-	if _, p := keepMB(0, 1<<30, 1<<30, 100<<20, 0); p == nil || p.Code != "disk_low" {
+	if _, p := KeepMB(0, 1<<30, 1<<30, 100<<20, 0); p == nil || p.Code != "disk_low" {
 		t.Errorf("100 MiB free: %v", p)
 	}
 }

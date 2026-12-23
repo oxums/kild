@@ -1,8 +1,8 @@
 // The Data tab of a database resource (docs/08-data-and-storage.md "Explorer",
 // "Pooling, extensions"): Browse (objects + rows), Query (the console),
-// Pooling and Extensions (Postgres). The server connects to the database on
-// the private network; the browser never does.
-import { Blocks, Database, Play, Rocket, RotateCcw, Table2, TerminalSquare, Waves } from "lucide-react";
+// Pooling, Extensions and Availability (Postgres). The server connects to the
+// database on the private network; the browser never does.
+import { Blocks, Crown, Database, Play, Rocket, RotateCcw, Table2, TerminalSquare, Waves } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { runAction } from "@/actions/registry";
 import { useStagedIds } from "@/api/queries";
@@ -18,6 +18,9 @@ import { Tabs } from "@/ui/tabs";
 import { Console } from "./Console";
 import { Explorer } from "./Explorer";
 import { Extensions } from "./Extensions";
+import { Availability } from "./ha/Availability";
+import { isPart } from "./ha/parts";
+import { guessEngine } from "./logic";
 import { Problem } from "./parts";
 import { Pooling } from "./Pooling";
 import { useDatabase } from "./queries";
@@ -41,29 +44,36 @@ export function DataTab({ envId, resource: r }: { envId: string; resource: Resou
   const reduce = useReduce();
   const fade = useSpring("snappy");
   const v = view.data;
-  const pg = v?.engine === "postgres";
-  const section: Section = !pg && (want === "pooling" || want === "extensions") ? "browse" : want;
-  const needsRun = section !== "pooling";
+  // The image says it before the server does: Availability has to open while the database is down.
+  const pg = (v?.engine ?? guessEngine(r)) === "postgres";
+  // Another member of a group has the same data; what is set up for all of them is on the database.
+  const own = pg && !isPart(r);
+  const section: Section = (!own && (want === "pooling" || want === "extensions")) || (!pg && want === "availability") ? "browse" : want;
+  const needsRun = section !== "pooling" && section !== "availability";
 
   const items = [
     { value: "browse" as const, label: "Browse", icon: Table2 },
     { value: "query" as const, label: "Query", icon: TerminalSquare },
-    ...(pg
+    ...(own
       ? [
           { value: "pooling" as const, label: "Pooling", icon: Waves },
           { value: "extensions" as const, label: "Extensions", icon: Blocks },
         ]
       : []),
+    ...(pg ? [{ value: "availability" as const, label: "Availability", icon: Crown }] : []),
   ];
 
   return (
-    <div className="flex h-full min-h-[420px] flex-col gap-3">
-      <div className="flex h-8 shrink-0 items-center gap-3">
-        <Tabs<Section> aria-label="Data sections" value={section} onChange={(s) => setSection(r.id, s)} items={items} className="min-w-0 flex-1" />
-        {pg && <DatabasePitrChip subject={{ envId, resourceId: r.id, name: r.name, kind: r.kind, engine: "postgres" }} />}
-        <span className="shrink-0 truncate font-mono text-2xs text-fg-subtle tabular-nums" title={v?.sizeMeasuredAt ? `${v.image ?? ""} · size measured ${new Date(v.sizeMeasuredAt).toLocaleString()}` : v?.image}>
-          {v ? `${displayName(v.engine, v.image)}${v.version ? ` ${v.version}` : ""}${v.sizeBytes ? ` · ${bytes(v.sizeBytes, 1)}` : ""}` : <Skeleton className="h-3 w-20" />}
-        </span>
+    <div className="@container flex h-full min-h-[420px] flex-col gap-3">
+      {/* Five sections fill the narrow panel: what runs goes on a line of its own there, and the tabs drop their icons before anything is cut off. */}
+      <div className="flex shrink-0 flex-col gap-1.5 @2xl:h-8 @2xl:flex-row @2xl:items-center @2xl:gap-3">
+        <Tabs<Section> aria-label="Data sections" value={section} onChange={(s) => setSection(r.id, s)} items={items} className="min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none] @2xl:flex-1 @max-md:[&_svg]:hidden" />
+        <div className="flex h-5 min-w-0 items-center justify-between gap-3">
+          {v && own && <DatabasePitrChip subject={{ envId, resourceId: r.id, name: r.name, kind: r.kind, engine: "postgres" }} />}
+          <span className="ml-auto min-w-0 truncate font-mono text-2xs text-fg-subtle tabular-nums" title={v?.sizeMeasuredAt ? `${v.image ?? ""} · size measured ${new Date(v.sizeMeasuredAt).toLocaleString()}` : v?.image}>
+            {v ? `${displayName(v.engine, v.image)}${v.version ? ` ${v.version}` : ""}${v.sizeBytes ? ` · ${bytes(v.sizeBytes, 1)}` : ""}` : <Skeleton className="h-3 w-20" />}
+          </span>
+        </div>
       </div>
       <div className="relative min-h-0 flex-1">
         <AnimatePresence initial={false} mode="popLayout">
@@ -75,7 +85,9 @@ export function DataTab({ envId, resource: r }: { envId: string; resource: Resou
             transition={fade}
             className="h-full"
           >
-            {view.isError && !v ? (
+            {section === "availability" ? (
+              <Availability envId={envId} resource={r} />
+            ) : view.isError && !v ? (
               <Problem error={view.error} onRetry={() => view.refetch()} />
             ) : !v ? (
               <Skeleton className="h-full w-full rounded-md" />

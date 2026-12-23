@@ -120,6 +120,9 @@ func (s *Service) Book(ctx context.Context, now time.Time) error {
 		for _, id := range sortedIDs(head.Document) {
 			r := head.Document.Resources[id]
 			image := specOf(r).Source.Image
+			if r.HA != nil && !r.InHA(domain.HADatabase) {
+				continue
+			}
 			if eng, _ := Detect(r, image); eng == nil && r.Kind != domain.KindVolume {
 				continue
 			}

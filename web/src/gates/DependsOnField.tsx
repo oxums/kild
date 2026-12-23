@@ -6,6 +6,7 @@ import { Link2, Plus, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEnvironmentView } from "@/api/queries";
 import type { Dependency, Resource } from "@/api/types";
+import { whole } from "@/data/ha/parts";
 import { useReduce, useSpring } from "@/lib/motion";
 import { stage } from "@/panel/ops";
 import { Select } from "@/ui/select";
@@ -45,7 +46,7 @@ export function DependsOnField({
   const deps = resource.dependsOn ?? [];
   const spring = useSpring("snappy");
   const reduce = useReduce();
-  const others = all.filter(
+  const others = whole(all).filter(
     (r) => r.id !== resource.id && WAITABLE.has(r.kind),
   );
   const name = (id: string) => all.find((r) => r.id === id)?.name ?? id;

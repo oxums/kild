@@ -663,7 +663,7 @@ func TestRecoveryCommands(t *testing.T) {
 	}
 	dir := t.TempDir()
 	must(t, os.Mkdir(filepath.Join(dir, "wal"), 0o700))
-	for n, s := range map[string]string{"wal/A1": "1", "wal/A2": "2", "wal/A3": "3", "get.sh": getSegment, "clean.sh": cleanSegments, "keep": "x"} {
+	for n, s := range map[string]string{"wal/A1": "1", "wal/A2": "2", "wal/A3": "3", "wal/A.history": "h", "get.sh": getSegment, "clean.sh": cleanSegments, "keep": "x"} {
 		must(t, os.WriteFile(filepath.Join(dir, n), []byte(s), 0o600))
 	}
 	run := func(want int, args ...string) {
@@ -686,11 +686,11 @@ func TestRecoveryCommands(t *testing.T) {
 	run(1, "./get.sh", "A4", "got")               // the end of the log
 	run(255, "./get.sh", "A2", "no/such/folder/") // never mistaken for it
 	run(0, "./clean.sh", "A9")                    // not here: nothing is removed
-	if left() != "A1 A2 A3" {
+	if left() != "A.history A1 A2 A3" {
 		t.Fatalf("removed too much: %s", left())
 	}
 	run(0, "./clean.sh", "A2")
-	if left() != "A2 A3" {
+	if left() != "A.history A2 A3" {
 		t.Fatalf("left %s", left())
 	}
 	if _, err := os.Stat(filepath.Join(dir, "keep")); err != nil {

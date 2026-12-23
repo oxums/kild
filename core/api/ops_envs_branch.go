@@ -385,6 +385,10 @@ func (s *Server) branchPlan(ctx context.Context, from, to *domain.Environment, n
 func (s *Server) pickMethod(ctx context.Context, from *domain.Environment, srcDoc *domain.Document, to *domain.Environment, dstDoc *domain.Document,
 	pair envs.DatabasePair, pol *envs.BranchPolicy) (method, reason, snap string) {
 	for sv, tv := range pair.Volumes {
+		if srcDoc.Resources[pair.SourceID].InHA() { // the volume of one member, which may be a replica's
+			reason = "The database is a high-availability group, whose volumes can't start a single database."
+			break
+		}
 		si, sd, err := s.volumeDriver(ctx, from, srcDoc, sv)
 		if err != nil {
 			reason = problemText(err)
@@ -418,7 +422,7 @@ func (s *Server) pickMethod(ctx context.Context, from *domain.Environment, srcDo
 		return "unavailable", reason, ""
 	}
 	serving, err := s.st.ServingDeployments(ctx, from.ID)
-	if err != nil || serving[pair.SourceID] == nil || serving[pair.SourceID].State != domain.DeployActive {
+	if src := whereDB(srcDoc, serving, pair.SourceID).front; err != nil || src == nil || src.State != domain.DeployActive {
 		return "unavailable", strings.TrimSpace(reason + " A dump copy needs the source database running in " + from.Name + ": deploy or wake it, then try again."), ""
 	}
 	return "dump", strings.TrimSpace(reason + " Copied with a backup restored as a staged restore instead (slower; you swap it in)."), ""

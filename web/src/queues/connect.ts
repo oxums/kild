@@ -8,6 +8,7 @@ import { runAction } from "@/actions/registry";
 import { qk } from "@/api/queries";
 import type { EnvironmentView, ID, Resource } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
+import { whole } from "@/data/ha/parts";
 import { connectRow } from "@/compat/menus";
 import type { MenuEntry } from "@/ui/menu-types";
 import { connectVariables } from "./logic";
@@ -53,7 +54,7 @@ export function connectQueueMenu(envId: ID, serviceId: ID): MenuEntry | null {
 /** A queue card's "Connect a service" submenu: the same staging, picked from the queue's side. */
 export function connectServiceMenu(envId: ID, queueId: ID): MenuEntry {
   const q = resources(envId).find((r) => r.id === queueId);
-  const clients = resources(envId).filter(isQueueClient).sort(byName);
+  const clients = whole(resources(envId)).filter(isQueueClient).sort(byName);
   return {
     kind: "submenu",
     label: "Connect a service",

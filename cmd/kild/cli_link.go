@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -163,7 +164,12 @@ func resolveService(cmd *cobra.Command, arg string) (*service, error) {
 		}
 		r, err := match("service", arg, v.Resources, func(r apiResource) string { return r.ID }, resName)
 		if err != nil {
-			return nil, err
+			// The server's own hints name a service by its hostname, which needs no quotes.
+			at := slices.IndexFunc(v.Resources, func(r apiResource) bool { return r.Hostname != "" && strings.EqualFold(r.Hostname, arg) })
+			if at < 0 {
+				return nil, err
+			}
+			r = v.Resources[at]
 		}
 		s.id, s.name = r.ID, resName(r)
 	case l == nil:

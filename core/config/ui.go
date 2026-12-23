@@ -46,6 +46,7 @@ var (
 	UICanvasGridGap     = NewInt("ui.canvas.grid_gap", 24, ui(Desc("Grid spacing", "Distance between the dots of the canvas grid."), Range(8, 96), UnitOf("px"))...)
 	UICanvasGridDot     = NewFloat("ui.canvas.grid_dot", 1.4, ui(Desc("Grid dot size", ""), Range(0.5, 4), StepOf(0.1), UnitOf("px"))...)
 	UICanvasSnap        = NewBool("ui.canvas.snap", false, ui(Desc("Snap to grid", "Nodes snap to the grid while dragged."))...)
+	UICanvasGroupParts  = NewBool("ui.canvas.group_parts", false, ui(Desc("Show parts of groups", "Show the members, voters, proxies and volumes of a high-availability database as cards of their own. Off: a group is one card."))...)
 	UICanvasMinimap     = NewBool("ui.canvas.minimap", false, ui(Desc("Minimap", "Show a minimap in the corner of the canvas."))...)
 	UICanvasZoomMin     = NewFloat("ui.canvas.zoom_min", 0.25, ui(Desc("Minimum zoom", ""), Range(0.05, 1), StepOf(0.05), UnitOf("×"), IsAdvanced())...)
 	UICanvasZoomMax     = NewFloat("ui.canvas.zoom_max", 2, ui(Desc("Maximum zoom", ""), Range(1, 8), StepOf(0.25), UnitOf("×"), IsAdvanced())...)

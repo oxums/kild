@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import type { EnvironmentView } from "@/api/types";
 import type { Draft } from "@/canvas/add/plan";
 import { NodeIcon } from "@/canvas/NodeIcon";
+import { whole } from "@/data/ha/parts";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { errorText } from "@/panel/ops";
@@ -23,7 +24,7 @@ export function QuickAddForm({ envId, view, draft, set }: { envId: string; view?
   const vi = versionInput(t);
   const version = draft.version || (vi ? inputDefault(vi) : "");
   const connect = useConnectTo(envId, draft, view);
-  const clients = (view?.resources ?? []).filter((r) => r.kind !== "database" && r.kind !== "volume" && r.kind !== "bucket").sort((a, b) => a.name.localeCompare(b.name));
+  const clients = whole(view?.resources ?? []).filter((r) => r.kind !== "database" && r.kind !== "volume" && r.kind !== "bucket").sort((a, b) => a.name.localeCompare(b.name));
   const cols = Math.max(3, Math.min(6, list.length || 6));
   return (
     <>

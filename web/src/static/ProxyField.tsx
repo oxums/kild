@@ -8,6 +8,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { useEnvironmentView } from "@/api/queries";
 import { NodeIcon } from "@/canvas/NodeIcon";
+import { whole } from "@/data/ha/parts";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { openContextMenu } from "@/ui/context-menu";
@@ -27,7 +28,7 @@ export function StaticProxyField({ value, onChange, envId, resourceId, disabled 
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   const view = useEnvironmentView(envId ?? "").data;
-  const services = (view?.resources ?? []).filter((r) => (r.kind === "service" || r.kind === "function") && r.id !== resourceId).sort((a, b) => a.name.localeCompare(b.name));
+  const services = whole(view?.resources ?? []).filter((r) => (r.kind === "service" || r.kind === "function") && r.id !== resourceId).sort((a, b) => a.name.localeCompare(b.name));
   const known = view ? new Set(services.map((r) => r.id)) : undefined;
   const errors = proxyErrors(rows, known);
   // Stable keys per row, so removing one animates that row (adjusted while rendering when the list changes outside: discard, reset).

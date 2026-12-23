@@ -8,6 +8,7 @@ import type { EnvironmentView } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
 import { refreshContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
+import { availabilityMenu } from "./ha/menus";
 import { guessEngine } from "./logic";
 import { canGoBack } from "./upgrade-logic";
 import { cachedUpgrade, freshenUpgrade } from "./upgrade-ops";
@@ -22,7 +23,7 @@ export function dataMenu(envId: string, id: string): MenuEntry[] {
   return [
     actionItem("data.open", t, "Open data"),
     actionItem("data.query", t, "Query…"),
-    ...(pg ? [actionItem("data.pooling", t, "Pooling…"), actionItem("data.extensions", t, "Extensions…"), actionItem("data.upgrade", t), ...(canGoBack(cachedUpgrade(id)) ? [actionItem("data.upgrade_back", t)] : [])] : []),
+    ...(pg ? [...availabilityMenu(envId, r), actionItem("data.pooling", t, "Pooling…"), actionItem("data.extensions", t, "Extensions…"), actionItem("data.upgrade", t), ...(canGoBack(cachedUpgrade(id)) ? [actionItem("data.upgrade_back", t)] : [])] : []),
     { kind: "separator" },
   ];
 }

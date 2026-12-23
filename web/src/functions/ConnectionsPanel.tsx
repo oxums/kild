@@ -99,7 +99,7 @@ export function ConnectionsPanel({ envId, fn }: { envId: string; fn: FunctionVie
         </Notice>
       </Reveal>
       <Reveal show={token.state !== "ready" && !!token.reason}>
-        <Notice warn={!waiting}>
+        <Notice warn={!waiting && token.state !== "unsupported"}>
           <span className="min-w-0 flex-1">
             <SettingText text={token.reason} />
           </span>

@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { addTypes, engines, templates } from "@/canvas/add/catalog";
 import { guessIcon } from "@/canvas/detect";
 import { brands } from "@/canvas/NodeIcon";
-import { expandLucide, loadSvglList, parseLucidePack, parseSvglChunk, parseSvglList } from "./icons";
+import { expandLucide, loadSvglList, parseLucidePack, parseSvglChunk, parseSvglList, svglReady, svglSrc } from "./icons";
 
 const dir = join(process.cwd(), "src/assets/icons"); // vitest runs from web/
 const read = (f: string) => new Uint8Array(gunzipSync(readFileSync(join(dir, f))));
@@ -64,5 +64,15 @@ describe("icon packs", () => {
     expect(guessIcon("docker.io/library/ubuntu")).toEqual({ kind: "svgl", value: "ubuntu" });
     expect(guessIcon("oven/bun:1")).toEqual({ kind: "svgl", value: "bun" });
     expect(guessIcon("acme/thing")).toEqual({ kind: "lucide", value: "box" });
+  });
+
+  it("has another picture on a light background where a logo has one", async () => {
+    vi.stubGlobal("fetch", async (url: string) => new Response(readFileSync(join(dir, url.match(/svgl[-\d]*(?=\.|-)/)![0].replace(/-$/, "") + ".bin"))));
+    const [go, python] = [await svglSrc("go"), await svglSrc("python")];
+    vi.unstubAllGlobals();
+    expect(go).toBeTruthy();
+    expect(svglReady("go")).toBe(go); // white
+    expect(svglReady("go", true)).not.toBe(go);
+    expect(svglReady("python", true)).toBe(python); // one for both
   });
 });

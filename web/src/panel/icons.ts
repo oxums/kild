@@ -313,10 +313,12 @@ export const svglText = (slug: string) => logoText.get(slug.toLowerCase());
 
 // slug → blob URL (null: no such logo, or its chunk failed)
 const logoReady = new Map<string, string | null>();
+const logoLight = new Map<string, string>(); // those with a variant for light backgrounds
 const logoPending = new Map<string, Promise<string | null>>();
 
-/** A logo's URL if loaded: string, null (none) or undefined (not yet). Slugs are case-insensitive. */
-export const svglReady = (slug: string) => logoReady.get(slug.toLowerCase());
+/** A logo's URL if loaded: string, null (none) or undefined (not yet). Slugs are case-insensitive. light: for a light background. */
+export const svglReady = (slug: string, light = false) => (light ? logoLight.get(slug.toLowerCase()) : undefined) ?? logoReady.get(slug.toLowerCase());
+const logoUrl = (svg: string) => URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
 
 /** The logo (its dark-background variant) as a blob URL, or null when SVGL has none. */
 export function svglSrc(slug: string): Promise<string | null> {
@@ -327,9 +329,10 @@ export function svglSrc(slug: string): Promise<string | null> {
       .then(async (list) => {
         const logo = list.bySlug.get(key);
         if (!logo) return null;
-        const svg = (await loadChunk(list, logo.chunk)).get(logo.slug)?.[0];
+        const [svg, light] = (await loadChunk(list, logo.chunk)).get(logo.slug) ?? [];
         if (svg) logoText.set(key, svg);
-        return svg ? URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })) : null;
+        if (light) logoLight.set(key, logoUrl(light));
+        return svg ? logoUrl(svg) : null;
       })
       .catch(() => null)
       .then((src) => {

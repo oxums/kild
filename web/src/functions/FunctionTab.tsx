@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/api";
 import { brandIcon } from "@/canvas/NodeIcon";
 import type { Resource } from "@/api/types";
+import { useNavigate } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { cn } from "@/lib/cn";
 import { bytes } from "@/lib/format";
@@ -21,6 +22,7 @@ import { useSpring } from "@/lib/motion";
 import { copyText } from "@/panel/CopyButton";
 import { errorText } from "@/panel/ops";
 import { openDeployment } from "@/panel/panel-store";
+import { settingNode } from "@/settings/SettingLink";
 import { getSetting, useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
 import { confirm } from "@/ui/confirm";
@@ -37,7 +39,7 @@ import { Tip } from "@/ui/tooltip";
 import { functionsApi, type FunctionCheck, type FnArtifact, type FunctionRunnerView, type FunctionView, type Spec } from "./api";
 import { ArtifactCard, ComponentMisfit, FilesMisfit, type Back } from "./ArtifactCard";
 import { dropUpload, startUpload } from "./artifact";
-import { startCompile, useCompile, useCompileOnSave, useComponent } from "./compile";
+import { startCompile, useCompile, useCompileOnSave, useComponent, useToolchains } from "./compile";
 import { CompiledCode } from "./CompiledCode";
 import type { CompileActions } from "./CompileBar";
 import { countsByFile, saveAction, wasmLanguages, type Counts } from "./compile-logic";
@@ -86,8 +88,8 @@ export function FunctionTab({ envId, resource }: { envId: string; resource: Reso
   useFunctionLive(envId, resource.id);
   if (isPending)
     return (
-      <div className="flex flex-col gap-2">
-        <Skeleton className="h-8 rounded-md" />
+      <div className="flex flex-col gap-3">
+        <Skeleton className="h-11 rounded-md" />
         <Skeleton className="h-[360px] rounded-[12px]" />
       </div>
     );
@@ -149,7 +151,9 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
   const savedRunner = runners?.find((r) => r.id === fn.runner);
   const compiled = compiles(runnerView, draft);
   // Compiled code shows more than a list: until the runners say which it is, neither does.
-  const unsure = runnersPending && !!draft.preset && draft.tier !== "process";
+  const written = !!draft.preset && draft.tier !== "process";
+  const unsure = runnersPending && written;
+  useToolchains(written); // asked for with the runners, so that the toolchain's row is there from the start
   const component = !compiled && takesComponent(runnerView, draft, fn.code);
   const fetched = sourceKind(draft.source) !== "manual";
   // The code and the picked runner don't go together: the notice says so, with the ways on and the way back.
@@ -317,7 +321,7 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
         }
       }}
     >
-      <div className="flex min-h-8 items-center gap-2">
+      <div className="flex min-h-11 items-center gap-2">
         <RunnerSelect runners={runners} value={runnerId} onChange={pickRunner} />
         {/* Of the deployed component, so not while another runner is picked. */}
         <Exports exports={runner || compiled ? undefined : fn.exports} />
@@ -336,10 +340,8 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
           </Button>
         </Tip>
       </div>
-      {fn.runnerError && <p className="rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">{fn.runnerError}</p>}
-      {runnerView && !runnerView.available && runnerView.unavailableReason && (
-        <p className="rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">{runnerView.unavailableReason}</p>
-      )}
+      {fn.runnerError && <RunnerNotice text={fn.runnerError} />}
+      {runnerView && !runnerView.available && runnerView.unavailableReason && <RunnerNotice text={runnerView.unavailableReason} id={runnerView.id} />}
 
       <input
         ref={picker}
@@ -391,7 +393,11 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
           <Input id="k-fn-image" mono value={draft.image} onChange={(e) => setDraft({ ...draft, image: e.target.value })} />
         </Field>
       ) : unsure ? (
-        <Skeleton className="h-[360px] rounded-[12px]" />
+        <>
+          {/* As tall as what comes: the files (a title and 32px each, at most 256px), the editor, and the two lines below it. */}
+          <Skeleton className="rounded-[12px]" style={{ height: 36 + Math.min(8 + 32 * files.length, 256) + height + 37 + 28 }} />
+          <Skeleton className="h-9 rounded-[12px]" />
+        </>
       ) : (
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- dropping files is a shortcut; Upload files is the keyboard path
         <section
@@ -466,6 +472,19 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
           </motion.div>
         )}
       </AnimatePresence>
+    </div>
+  );
+}
+
+/** Why the runner cannot run the function, and the way to its page, which has the fix. */
+function RunnerNotice({ text, id }: { text: string; id?: string }) {
+  const navigate = useNavigate();
+  return (
+    <div className="flex items-start gap-3 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
+      <p className="min-w-0 flex-1 text-pretty break-words select-text">{settingNode(text)}</p>
+      <Button size="xs" onClick={() => void (id ? navigate({ to: "/components/$id", params: { id } }) : navigate({ to: "/components" }))}>
+        {id ? "Open runner" : "Open components"}
+      </Button>
     </div>
   );
 }

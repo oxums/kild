@@ -129,13 +129,13 @@ export function ConfigPanel({ envId, fn, spec, setSpec, runner }: Props) {
       <Section icon={Shield} title="Limits and permissions">
         <div className="grid grid-cols-3 gap-2">
           <Field label="Timeout" hint={`ms; empty: the ${component ? "runner" : "server"}'s`}>
-            <Input type="number" min={0} value={spec.limits?.timeoutMs ?? ""} onChange={(e) => setSpec({ ...spec, limits: { ...spec.limits, timeoutMs: num(e.target.value) } })} />
+            <Input type="number" min={0} value={spec.limits?.timeoutMs ?? ""} placeholder="Default" onChange={(e) => setSpec({ ...spec, limits: { ...spec.limits, timeoutMs: num(e.target.value) } })} />
           </Field>
           <Field label="Memory" hint="MB; empty: the runner's">
-            <Input type="number" min={0} value={spec.limits?.memoryMb ?? ""} onChange={(e) => setSpec({ ...spec, limits: { ...spec.limits, memoryMb: num(e.target.value) } })} />
+            <Input type="number" min={0} value={spec.limits?.memoryMb ?? ""} placeholder="Default" onChange={(e) => setSpec({ ...spec, limits: { ...spec.limits, memoryMb: num(e.target.value) } })} />
           </Field>
           <Field label="Concurrency" hint={component ? "At once; empty: the runner's" : "At once; empty: no cap"}>
-            <Input type="number" min={0} value={spec.limits?.concurrency ?? ""} onChange={(e) => setSpec({ ...spec, limits: { ...spec.limits, concurrency: num(e.target.value) } })} />
+            <Input type="number" min={0} value={spec.limits?.concurrency ?? ""} placeholder={component ? "Default" : "No cap"} onChange={(e) => setSpec({ ...spec, limits: { ...spec.limits, concurrency: num(e.target.value) } })} />
           </Field>
         </div>
         {component && runner?.fuel && (
@@ -194,9 +194,10 @@ function TelemetryRows({ spec, setSpec, component }: { spec: Spec; setSpec(s: Sp
           </span>
         </span>
       </label>
-      <div className={`grid grid-cols-4 items-end gap-2 transition-opacity ${on ? "" : "pointer-events-none opacity-50"}`} aria-disabled={!on}>
+      <div className={`grid grid-cols-4 items-start gap-2 transition-opacity ${on ? "" : "pointer-events-none opacity-50"}`} aria-disabled={!on}>
+        {/* The margin puts the switches on the line of the input, which has a title above it. */}
         {(["traces", "logs", "metrics"] as const).map((k) => (
-          <label key={k} className="flex h-8 items-center gap-2 text-xs capitalize text-fg">
+          <label key={k} className="mt-5.5 flex h-8 items-center gap-2 text-xs capitalize text-fg">
             <Switch checked={t[k] ?? true} onCheckedChange={(v) => set({ [k]: v })} aria-label={`Send ${k}`} disabled={!on} />
             {k}
           </label>

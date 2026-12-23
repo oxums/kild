@@ -9,6 +9,7 @@ import type { Icon } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { lucideSvg, subscribeSvgl, svglReady, svglSrc, useLucidePack } from "@/panel/icons";
 import { Twemoji } from "@/panel/Twemoji";
+import { useTheme } from "@/theme/theme";
 
 interface Brand {
   name: string;
@@ -119,9 +120,10 @@ export function LucideGlyph({ name, size, strokeWidth = 2, className, style }: {
   );
 }
 
-/** An SVGL logo's URL: string, null (SVGL has none) or undefined (loading; starts the load). */
+/** An SVGL logo's URL for the theme's background: string, null (SVGL has none) or undefined (loading; starts the load). */
 export function useSvglLogo(slug: string | undefined): string | null | undefined {
-  const src = useSyncExternalStore(subscribeSvgl, () => (slug ? svglReady(slug) : null));
+  const light = useTheme() === "light";
+  const src = useSyncExternalStore(subscribeSvgl, () => (slug ? svglReady(slug, light) : null));
   useEffect(() => {
     if (slug && src === undefined) void svglSrc(slug);
   }, [slug, src]);

@@ -83,13 +83,24 @@ function Body({ target, open, list, onClose, onInstalled }: { target: InstallTar
   const [seen, setSeen] = useState<IndexVersionView>();
   if (live && !seen) setSeen(live);
   const v = seen ?? live;
-  const look = (next?: typeof answer) => {
+  const retry = () => {
     setSeen(undefined);
-    setAnswer(next);
+    setAnswer(undefined);
+    setStarted(undefined);
+  };
+  // From the cache: what is drawn may still be the list before.
+  const newest = () => {
+    const d = queryClient.getQueryData<IndexDetail>(ik.detail(target.id, target.index));
+    const l = queryClient.getQueryData<IndexList>(ik.list);
+    return target.version ? d?.versions.find((x) => x.version === target.version) : (l?.items.find((i) => i.id === target.id && i.index === target.index) ?? d)?.latest;
   };
   const install = async () => {
     if (!item || !v) return;
-    if (!live || live.consent !== v.consent || live.blocked !== v.blocked) return look({ code: "review_again", error: undefined });
+    const now = newest();
+    if (!now || now.consent !== v.consent || now.blocked !== v.blocked) {
+      setSeen(now);
+      return setAnswer({ code: "review_again", error: undefined });
+    }
     try {
       const next = await indexApi.install(item.id, { index: item.index, version: v.version, consent: v.consent, acceptStale: answer?.code === "index_frozen" || undefined });
       putOperation(next);
@@ -105,10 +116,7 @@ function Body({ target, open, list, onClose, onInstalled }: { target: InstallTar
       // Waits for the new list, so the same click cannot agree to it unseen.
       if (code === "review_again") {
         await queryClient.invalidateQueries({ queryKey: ik.all });
-        // From the cache: what is drawn may still be the list before. Unchanged means it could not be read again.
-        const d = queryClient.getQueryData<IndexDetail>(ik.detail(target.id, target.index));
-        const l = queryClient.getQueryData<IndexList>(ik.list);
-        const next = target.version ? d?.versions.find((x) => x.version === target.version) : (l?.items.find((i) => i.id === target.id && i.index === target.index) ?? d)?.latest;
+        const next = newest(); // unchanged means it could not be read again
         if (!next || next.consent === v.consent) return setAnswer({ code: "other", error });
         setSeen(next);
         return setAnswer({ code, error });
@@ -134,7 +142,7 @@ function Body({ target, open, list, onClose, onInstalled }: { target: InstallTar
   return (
     <Pages page={started ? "progress" : "sheet"} dir={started ? 1 : -1} focus="[data-autofocus]" className="k-index-install">
       {started ? (
-        <Progress item={item} op={op} onClose={onClose} onRetry={() => (look(), setStarted(undefined))} />
+        <Progress item={item} op={op} onClose={onClose} onRetry={retry} />
       ) : (
         <PermissionSheet item={{ ...item, tier: v.tier }} v={v} list={list} answer={answer} onInstall={install} onClose={onClose} />
       )}

@@ -72,6 +72,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`network`](/reference/settings/network/) | 2 |
 | [`notify`](/reference/settings/notify/) | 23 |
 | [`outbound`](/reference/settings/outbound/) | 4 |
+| [`pgha`](/reference/settings/pgha/) | 30 |
 | [`pgupgrade`](/reference/settings/pgupgrade/) | 15 |
 | [`pitr`](/reference/settings/pitr/) | 26 |
 | [`placement`](/reference/settings/placement/) | 27 |
@@ -108,7 +109,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`toolcache`](/reference/settings/toolcache/) | 26 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 626 |
+| [`ui`](/reference/settings/ui/) | 627 |
 | [`update`](/reference/settings/update/) | 22 |
 | [`updates`](/reference/settings/updates/) | 2 |
 | [`vars`](/reference/settings/vars/) | 1 |

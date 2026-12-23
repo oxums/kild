@@ -85,6 +85,8 @@ pub struct Limits {
     used: u64,
     /// What the runner itself holds for the guest (held::Held).
     held: u64,
+    /// Its tables, which have a limit of their own.
+    tables: u64,
     project: Arc<Project>,
     total: Arc<Total>,
     /// Instances nobody uses: they go before a call is refused memory.
@@ -101,7 +103,7 @@ impl Limits {
         idle: Weak<Idle>,
         stats: Arc<Stats>,
     ) -> Limits {
-        Limits { max, table_elements, used: 0, held: 0, project, total, idle, stats }
+        Limits { max, table_elements, used: 0, held: 0, tables: 0, project, total, idle, stats }
     }
 
     /// The next call in the same instance: what its memory has stays counted.
@@ -168,7 +170,7 @@ impl Limits {
 
 impl Drop for Limits {
     fn drop(&mut self) {
-        self.give(self.used + self.held);
+        self.give(self.used + self.held + self.tables);
     }
 }
 
@@ -191,13 +193,18 @@ impl ResourceLimiter for Limits {
         Ok(true)
     }
 
-    fn table_growing(&mut self, _: usize, desired: usize, _: Option<usize>) -> Result<bool> {
+    fn table_growing(&mut self, current: usize, desired: usize, _: Option<usize>) -> Result<bool> {
         if desired > self.table_elements {
             return self.refuse(format!(
                 "the function asked for a table of {desired} elements and the runner allows {}: raise tableElements in the runner's settings",
                 self.table_elements
             ));
         }
+        let more = (desired.saturating_sub(current) * size_of::<usize>()) as u64; // an element is a pointer
+        if let Err(why) = self.take(more) {
+            return self.refuse(why);
+        }
+        self.tables += more;
         Ok(true)
     }
 }
@@ -239,6 +246,9 @@ mod tests {
         assert!(b.memory_growing(0, 5 * MIB, None).unwrap());
         assert!(!b.table_growing(0, 11, None).unwrap());
         assert!(b.table_growing(0, 10, None).unwrap());
+        assert_eq!(total.used.load(Ordering::Relaxed), 5 * MIB as u64 + 80, "a table is memory too");
+        drop(b);
+        assert_eq!(total.used.load(Ordering::Relaxed), 0);
     }
 
     #[test]

@@ -86,6 +86,16 @@ impl Fake {
             "/v1/data/kv/res_large/bulk/get" => {
                 (200, json!({"entries": [{"found": true, "data": "A".repeat(80 << 20)}]}))
             }
+            "/v1/data/kv/res_big/bulk/get" => {
+                (200, json!({"entries": [{"found": true, "data": "A".repeat(20 << 20)}]}))
+            }
+            "/v1/data/kv/res_pages/bulk/get" => (200, json!({"entries": [{"found": false}]})),
+            "/v1/data/kv/res_pages/bulk" => (200, json!({"results": [{}]})),
+            // A list without end.
+            list if list.starts_with("/v1/data/kv/res_pages/keys") => {
+                let page = list.split_once('=').map_or(0, |(_, n)| n.parse::<u32>().unwrap()) + 1;
+                (200, json!({"keys": [{"key": "k".repeat(4 << 20)}], "cursor": page.to_string()}))
+            }
             "/v1/data/kv/res_2/bulk/get" => {
                 (403, json!({"title": "Not connected", "detail": "This function is not connected to private."}))
             }
@@ -123,6 +133,8 @@ async fn app(s: &Server, id: &str, port: u16) -> Caller {
         "SPIN_KV_MY_CACHE": format!("{ORIGIN}/v1/data/kv/res_1"),
         "SPIN_KV_PRIVATE": format!("{ORIGIN}/v1/data/kv/res_2"),
         "SPIN_KV_LARGE": format!("{ORIGIN}/v1/data/kv/res_large"),
+        "SPIN_KV_BIG": format!("{ORIGIN}/v1/data/kv/res_big"),
+        "SPIN_KV_PAGES": format!("{ORIGIN}/v1/data/kv/res_pages"),
         "SPIN_KV_REDIS": "redis://cache.internal:6379",
         "OTHER": "not Spin's",
     });
@@ -180,6 +192,28 @@ fn key_value_stores_are_kilds() {
         // More than the function's memory: refused before the guest is asked for room.
         let got = f.get("/kv/large").await;
         assert!(got.body.contains("memory limit"), "{:.300}", got.body);
+    });
+}
+
+/// The answers wait outside the guest's memory, and are no way around what all functions may use together.
+#[test]
+fn what_the_data_api_answers_counts_as_memory() {
+    run(async {
+        let (_, port) = Fake::start().await;
+        let s = Server::start(json!({"maxMemoryTotal": 50 << 20})).await;
+        let f = app(&s, "spin-memory", port).await;
+        for label in ["big", "pages"] {
+            let got = f.get(&format!("/kv/{label}")).await;
+            assert!(
+                got.body.contains("every function on this server together may use 50 MiB"),
+                "{label}: {:.300}",
+                got.body
+            );
+        }
+        f.post("/kv/default", "one")
+            .await
+            .works(r#"None Some([111, 110, 101]) ["first", "visits/../of all?"] true true"#);
+        assert_eq!(s.runner.memory.used.load(std::sync::atomic::Ordering::Relaxed), 0);
     });
 }
 

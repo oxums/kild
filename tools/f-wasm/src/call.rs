@@ -183,6 +183,7 @@ impl Warm {
         store.call_hook(|mut cx, hook| {
             if matches!(hook, CallHook::ReturningFromHost) {
                 let host = cx.data_mut();
+                host.held.now = 0;
                 host.limits.hold(host.held.count(&mut host.table))?;
             }
             Ok(())

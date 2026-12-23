@@ -68,6 +68,9 @@ impl Drop for Open {
 pub struct Held {
     /// The headers the call came with, and what waits of its body.
     base: u64,
+    /// What the host call that runs now has read for the guest (spin.rs). It is
+    /// the guest's once the call is over, so call_hook sets it back.
+    pub now: u64,
     stats: Arc<Stats>,
     /// The most each set of headers ever was, by its address: a list that was
     /// emptied keeps its room.
@@ -79,7 +82,7 @@ impl Held {
         let headers = req.headers();
         let text: usize = headers.iter().map(|(k, v)| k.as_str().len() + v.len()).sum();
         let body = if req.body().is_end_stream() { 0 } else { WINDOW.into() };
-        Held { base: text as u64 + headers.len() as u64 * HEADER + body, stats, maps: HashMap::new() }
+        Held { base: text as u64 + headers.len() as u64 * HEADER + body, now: 0, stats, maps: HashMap::new() }
     }
 
     /// Something more that is kept for the whole call.
@@ -102,7 +105,7 @@ impl Held {
             if self.maps.insert(at, size).is_none() { size } else { 0 }
         };
         let handles: u64 = table.iter_mut().map(|entry| HANDLE + of(entry, &mut maps)).sum();
-        self.base + u64::from(self.stats.open.load(Relaxed)) * REQUEST + handles
+        self.base + self.now + u64::from(self.stats.open.load(Relaxed)) * REQUEST + handles
     }
 }
 

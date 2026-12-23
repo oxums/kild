@@ -332,6 +332,7 @@ impl Outbound {
         req: http::request::Builder,
         body: Vec<u8>,
         max: usize,
+        mut hold: impl FnMut(usize) -> Result<(), String>,
     ) -> Result<(http::StatusCode, Vec<u8>), String> {
         let away = |e: Error| format!("Kild's data API could not be reached: {e}");
         let len = body.len();
@@ -340,13 +341,19 @@ impl Outbound {
         let res =
             self.clone().send(req, RequestOptions::default(), Open::new(self.stats.clone())).await.map_err(away)?;
         let status = res.status();
-        match http_body_util::Limited::new(res.into_body(), max).collect().await {
-            Ok(body) => Ok((status, body.to_bytes().to_vec())),
-            Err(e) => Err(format!(
-                "the answer of Kild's data API did not arrive or is over {}, the function's memory limit: {e}",
-                size(max as u64)
-            )),
+        let (mut body, mut all) = (http_body_util::Limited::new(res.into_body(), max), Vec::new());
+        while let Some(frame) = body.frame().await {
+            let frame = frame.map_err(|e| {
+                format!(
+                    "the answer of Kild's data API did not arrive or is over {}, the function's memory limit: {e}",
+                    size(max as u64)
+                )
+            })?;
+            let Ok(data) = frame.into_data() else { continue };
+            hold(all.len() + data.len())?;
+            all.extend_from_slice(&data);
         }
+        Ok((status, all))
     }
 
     fn refuse(&self, host: &str, why: &Refusal) -> Error {

@@ -62,11 +62,19 @@ impl Host {
     }
 
     /// Asks the data API. The answer waits in the runner's memory, outside the
-    /// guest's, so it may have no more than the guest's own limit.
+    /// guest's, so it may have no more than the guest's own limit, and counts
+    /// for the project like the guest's memory: three times, for the copies
+    /// that reading and decoding it make. What `held.now` has already stays.
     async fn ask(&mut self, method: Method, path: &str, body: Option<Value>) -> Result<Vec<u8>, Problem> {
         let out: Outbound = self.out.clone();
         let body = body.map(|b| b.to_string().into_bytes());
-        let (status, body) = out.data(method, path, body, self.of.memory as usize).await.map_err(Problem::away)?;
+        let Host { of, held, limits, table, .. } = self;
+        let before = held.now;
+        let hold = |bytes: usize| {
+            held.now = before + 3 * bytes as u64;
+            limits.hold(held.count(table)).map_err(|_| out.stats.refused.lock().unwrap().take().unwrap_or_default())
+        };
+        let (status, body) = out.data(method, path, body, of.memory as usize, hold).await.map_err(Problem::away)?;
         if status.is_success() {
             return Ok(body);
         }
@@ -273,6 +281,7 @@ impl key_value::HostStore for Host {
                 )));
             }
             keys.extend(page.keys.into_iter().map(|k| k.key));
+            self.held.now = size as u64;
             if page.cursor.is_empty() || page.cursor == cursor {
                 return Ok(Ok(keys));
             }
@@ -492,6 +501,7 @@ impl Outbound {
         path: &str,
         body: Option<Vec<u8>>,
         max: usize,
+        hold: impl FnMut(usize) -> Result<(), String>,
     ) -> Result<(StatusCode, Vec<u8>), String> {
         let Some(access) = self.client.data_api.of(&self.log.function) else {
             return Err("the function has no token for Kild's data API (a preview of a pull request from a fork never gets one). Deploy it again; if that does not help, look at its runner in Settings → Components".into());
@@ -501,7 +511,7 @@ impl Outbound {
             .uri(format!("{}{path}", data_api::URL))
             .header("authorization", format!("Bearer {}", access.token.0))
             .header("content-type", "application/json");
-        self.whole(req, body.unwrap_or_default(), max).await
+        self.whole(req, body.unwrap_or_default(), max, hold).await
     }
 }
 

@@ -10,8 +10,15 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 The **component index** is a signed list of components other people publish: DNS providers, storage, ways out to the internet and more. Kild checks the list and every package, shows what a component asks for, and only then installs it.
 
 <Aside type="caution" title="Kild's own index is not published yet">
-Until it is, **Settings → Components → Browse** says so and lists only the indexes you add yourself. Built-in components and package files work as before.
+Until it is, there is nothing to browse on a new server, and **Settings → Components → Browse** says so. You can:
+
+- [add an index](#add-another-index) somebody you trust runs, or [run your own](#run-an-index-of-your-own)
+- install a single `.kpkg` file without any index: `kild components packages add <file>`, or **Settings → Components → Packages**
+
+Built-in components need none of this. The examples below use `e/hello`; replace it with an id from your index.
 </Aside>
+
+You need to be an admin of the Kild server. Something does not work? Copy a few words of the message and search for them in [Troubleshooting](#troubleshooting).
 
 ## Install a component
 
@@ -39,7 +46,7 @@ Until it is, **Settings → Components → Browse** says so and lists only the i
 <Aside type="note">
 The publisher declares what a component does outside its own folder and signs that list. Kild shows it, and holds back an update that asks for more. It does **not** enforce it: a component runs with the rights of the Kild server. Only install from publishers you trust.
 
-Components marked **Sandboxed** are the exception. They are WebAssembly: they see no files, start no programs and reach only the hosts on their list. They still see what Kild sends them, including the credentials you enter.
+Components marked **Sandboxed** are the exception. They are WebAssembly: they see no files, start no programs and reach only the hosts on their list. They still see what Kild sends them, including the credentials you enter. When an update of a sandboxed component is a normal program, Kild marks that as new and waits for you, even if its list of permissions did not change.
 </Aside>
 
 | Badge | Meaning |
@@ -163,14 +170,90 @@ Sign with a key made by `minisign -G -E`. Then open a pull request at the index 
 
 ## Troubleshooting
 
-| Message | What it means |
+Start with these two. The first says how old each list is and what is wrong with it, the second what stands in the way of one component:
+
+```sh
+kild components refresh
+kild components browse e/hello
+```
+
+### The list
+
+| Message | What it means and what to do |
 |---|---|
-| "its signature is not from key …" | The list is not the one its owner signed. Check the key in `component.index.urls`. If you did not change it, somebody may be tampering with the list |
-| "it is number 11 and Kild has already seen 12" | An old list was served, by a stale mirror or by somebody hiding a warning. Kild keeps the newer one |
-| "may be frozen" | The list expired and nothing newer came. Check the server's clock (`timedatectl`), then ask the index's owner |
-| "this is not the package the index lists" | The downloaded file has another checksum. Nothing was installed |
-| "it is not signed by …" | The package was signed with another key than the publisher's |
-| "Key changed" | The version is signed with another key than the one you installed with, and the old key did not hand over to it. Your version keeps running. Ask the publisher before you do anything |
-| "Another index" | An index has the name of the one you installed from, and another key. Ask its owner; if it is right, uninstall the component and install it again |
-| "It changed since you looked" | The package or its permissions changed after you opened the page. Read them again |
+| "Kild's own index is not published yet" | Nothing is broken. [Add another index](#add-another-index), or install a package file: `kild components packages add <file>` |
+| "No component index yet" | No list was read so far, so no id can be found. Add an index, then run `kild components refresh`: it says why one cannot be read |
+| "… has no public key" | An entry in `component.index.urls` is only an address. Write the address, a space and the index's public key (`RW…`) |
+| "… is a post-quantum (SLH-DSA) minisign key" | The key starts with `U0`. Kild reads Ed25519 keys, which start with `RW`: the index's owner makes one with `minisign -G -E` |
+| "… is listed twice (the same key)" | Two entries have the same key. Remove one from `component.index.urls` |
+| "it could not be read: …" | The server did not get the file. Try `curl -I <address>` on the server. `404`: the address must end with the file, like `/index.json`, and `index.json.minisig` must be beside it. Kild uses the list from before and tries again after `component.index.retry` |
 | "… resolves to …, a private or reserved address" | The index is on your own network: add its host to `outbound.allowed_hosts` |
+| "it is larger than … bytes (component.index.max_bytes)" | Check that the address is an index. If it is, raise that setting |
+| "its signature is not from key …" | The list is not the one its owner signed. Compare the key in `component.index.urls` with the one its owner publishes. If you did not change it, somebody may be tampering with the list |
+| "it is number 11 and Kild has already seen 12" | An old list was served, by a stale mirror or by somebody hiding a warning. Kild keeps the newer one. In an index of your own, build it from the last published `dist/index.json`, so the number goes up |
+| "it has the same number (…) as the list Kild has, with other contents" | Two different lists have one number. The owner runs `kild components index build` again and signs the result |
+| "it was made at …, which is in the future for this server" | This server's clock is wrong, or the one the list was made on. Check with `timedatectl` |
+| "it calls itself … and was … before" | An index cannot change its name. Its owner puts the old name back into `settings.json` |
+| "the name kild is reserved for Kild's own index" | In an index of your own, set another `name` in `settings.json` |
+| "another index is already called …" | Two of your indexes have one name. Remove one from `component.index.urls` |
+| "may be frozen", "expired on … and was not renewed" | The list expired and nothing newer came, so warnings may be missing. Check the server's clock (`timedatectl`), then ask the index's owner. To install anyway: `--accept-stale` |
+| "the copy on disk was changed and is not used" | The copy Kild kept does not fit its signature any more. `kild components refresh` gets a fresh one |
+| "The component index is turned off" | `kild config set flags.component-index true` |
+
+### A component cannot be installed
+
+| Message | What it means and what to do |
+|---|---|
+| "Needs Kild …" | Update Kild first: `kild update` |
+| "Not built for …" | The publisher has no build for this server's processor. Ask them for one |
+| "Needs another Kild" | It speaks a version of Kild's contracts this server does not. Try another version of it, or update Kild |
+| "Not signed" | Nobody can tell whether the package was changed. Ask the publisher to sign it. Only for something you built yourself: `component.packages.allow_unsigned` |
+| "Too large" | Its package is over `component.packages.max_bytes` |
+| "Withdrawn" | This version was revoked, with the reason beside it. Choose another version |
+| "Included" | Kild has it built in. Set it up under **Settings → Components** |
+| "Added by hand" | Its file is in the drop-in folder already. Remove it under **Settings → Components → Packages**, then install from the index |
+| "From …" | It is installed from another index, and the one here may be another program. Uninstall it first if you want this one |
+| "Another index" | An index has the name of the one you installed from, and another key. Ask its owner. If it is right, uninstall the component and install it again |
+| "Key changed" | The version is signed with another key than the one you installed with, and the old key did not hand over to it. Your version keeps running. Ask the publisher before you do anything. If it is right, uninstall and install again |
+| "Earlier key" | An old version from before the publisher changed keys. Kild goes back across a key change only to the version it ran before |
+| "Unusable key" | The index lists a key Kild cannot read. Tell its owner |
+| "It changed since you looked" | The package or its permissions changed after you opened the page. Read them again and confirm once more |
+| "Which one?" | Several indexes have this id. Say which: `kild components install e/hello --index <name>` |
+
+### The installation failed
+
+Nothing is changed until the package was checked, and after that Kild goes back on its own. So first read what runs now: `kild components browse e/hello`.
+
+| Message | What it means and what to do |
+|---|---|
+| "the package could not be downloaded" | Every address was tried; the message has the reason for each. Check the server's connection. Slow line: raise `component.index.download_timeout` or `component.index.stall_timeout`. No connection: put the file into `component.index.mirror`, under the name the message gives |
+| "this is not the package the index lists" | The file has another checksum: the publisher replaced it, or somebody on the way did. Tell the index's owner |
+| "it is not signed by …" | The package was signed with another key than the publisher's. Do not work around this one. Tell the index's owner |
+| "the package asks for more than the index shows" | The index hides a permission of the package. Tell its owner |
+| "this server could not write to …" | Check the free space (`df -h`) and that the kild user may write to that folder |
+| "it did not start: …" | The program itself failed. The text after it is its own; often a program or library is missing on the server. See "needs" in `kild components browse e/hello` |
+| "… did not work: … Kild went back to …" | The new version did not serve in time. Yours runs again. Read the instance's log under **Settings → Components**. If it only starts slowly, raise `component.index.start_timeout`; otherwise tell the publisher |
+| "Going back to … failed too" | Neither version runs. Free some space and restart Kild (`sudo systemctl restart kild`): it tries again at every start. Then look at the instance's log |
+| "the drop-in folder already has a file …" | Another component's file has the name this one needs. Rename or remove that file, then try again |
+| "Too late to cancel" | The download is over. Let it finish; then go back with `kild components install e/hello@<version>`, or uninstall |
+
+### It is installed, but does not work
+
+- **Nothing happens after the installation**: a component does something only once it is set up. Add an instance under **Settings → Components**.
+- **"is no longer in the drop-in folder"** or **"was replaced by hand"**: install the same version again. That is the repair, and the instances and their settings stay.
+- **An update does not come on its own**: `component.index.auto_update` is off by default. When it is on, an update still waits if it asks for more, is pinned, failed before, is younger than 12 hours (`component.index.auto_update_delay`), or its index is out of date.
+- **"withdrawn"**: update to the fixed version the message names. For harmful code, stop the instances first and then change every secret the component could see.
+- **Uninstall is refused**: instances still use the component. Delete them first under **Settings → Components**.
+
+### An index of your own
+
+| Message | What it means and what to do |
+|---|---|
+| `minisign` does not know `-E` | You have an older minisign, which only makes the right kind of key. Leave `-E` out |
+| "… is not an index repository" | Run the command in the folder `kild components index init` wrote, or name that folder |
+| "the key changed without proof" | Add a `keyChanges` entry: `kild components index key-change <publisher> <old key> <new key>` writes what the old key signs |
+| "A published version never changes" | A file or permission of a published version was edited. Take the change back and add a new version |
+| "looks like …" | The id reads like an existing one. Choose a name that differs in more than look-alike letters |
+| "The published index cannot be read" | The address or file after `--previous` is wrong. Leave it out only for the very first list |
+
+Still stuck? `kild doctor --remote --bundle kild-diagnostics.txt` writes a file for a bug report, without secrets. The [general troubleshooting guide](/guides/troubleshooting/) has more.

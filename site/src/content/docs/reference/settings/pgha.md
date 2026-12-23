@@ -114,7 +114,7 @@ The official Postgres image with Patroni in it; {major} is the version. For exte
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"ghcr.io/oxums/kild-postgres-ha:{major}"` |
+| Default | `"cr.hf.co/lu2000luk/kild-postgres-ha:{major}"` |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGHA_IMAGE` |
 

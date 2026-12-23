@@ -87,7 +87,7 @@ FRESH="public, max-age=60"
 # Release notes the dashboard shows: the commits since the previous tag.
 NOTES=$(mktemp)
 trap 'rm -f "$NOTES" "$NOTES.sh" "$NOTES.ps1" "$NOTES.ps1.lf" "$NOTES.json" "$NOTES.keep" "$NOTES.ch"' EXIT
-PREV=$(git describe --tags --abbrev=0 "v$VERSION^" 2>/dev/null || true)
+PREV=$(git describe --tags --abbrev=0 --match "v[0-9]*" "v$VERSION^" 2>/dev/null || true)
 {
 	printf '# Kild %s\n\n' "$VERSION"
 	git log --no-merges --pretty='- %s' ${PREV:+"$PREV..v$VERSION"} 2>/dev/null | head -n 200

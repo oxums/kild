@@ -205,6 +205,17 @@ build-postgres-ha major="18" name="kild-postgres-ha":
     @grep -q '^{{ major }} ' images/postgres-ha/bases || { echo "images/postgres-ha/bases has no Postgres {{ major }}. It has: $(sed -n 's/^\([0-9]*\) .*/\1/p' images/postgres-ha/bases | xargs)" >&2; exit 1; }
     docker build --build-arg BASE="$(sed -n 's/^{{ major }} //p' images/postgres-ha/bases)" -t "{{ name }}:{{ major }}" images/postgres-ha
 
+# Raise the version for every change of images/postgres-ha: groups on the old images keep them. One major after another, because Hugging Face limits uploads.
+# Needs Docker signed in to cr.hf.co: docker login cr.hf.co -u <name>, with a token that may write.
+# Build and publish the group's images for amd64 and arm64: `just publish-postgres-ha 1.0.1`
+[group('build')]
+publish-postgres-ha version name="cr.hf.co/lu2000luk/kild-postgres-ha":
+    set -e; for v in $(sed -n 's/^\([0-9][0-9]*\) .*/\1/p' images/postgres-ha/bases); do \
+        if docker buildx imagetools inspect "{{ name }}:$v-{{ version }}" >/dev/null 2>&1; then echo "$v-{{ version }} is there already"; continue; fi; \
+        docker buildx build --platform linux/amd64,linux/arm64 --build-arg BASE="$(sed -n "s/^$v //p" images/postgres-ha/bases)" \
+            -t "{{ name }}:$v-{{ version }}" -t "{{ name }}:$v" --push images/postgres-ha; \
+    done
+
 # Parts: sync, async (ten kills of the primary each; KILD_TEST_PGHA_KILLS), voters, moves, two, archive. 3 to 12 minutes each; one at a time on a machine.
 # Prove high-availability groups with real Patroni, etcd and HAProxy (Linux with Docker): `just test-pgha` or `just test-pgha sync:19`
 [group('test')]

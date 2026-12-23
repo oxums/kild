@@ -9,17 +9,19 @@ import { Aside } from '@astrojs/starlight/components';
 
 A dev box is your own development environment on the Kild server: a long-lived sandbox set up from a repository and its `devcontainer.json`, with the checkout on a persistent volume at `/workspaces`, a browser editor, terminals, SSH and forwarded ports. It stops by itself when nobody uses it and starts again where it left off.
 
-A dev box is personal. Everyone in the project sees the list, but only its owner opens its editor, terminals, SSH and ports. Project admins may stop or delete anyone's.
+A dev box is personal. Everyone in the project sees the list, but only its owner opens its editor, terminals, SSH, files and ports. Project admins may stop or delete anyone's. They also see its setup log, except when only the owner may: the log of a dev box that has a service's variables can contain them.
+
+A dev box belongs to a person, so creating and opening one needs you: your login or a personal access token. Project and deploy tokens cannot.
 
 <Aside>
 A dev box is not a **workspace**. In Kild a workspace is your team's space (its projects, members and settings). A dev box lives inside one project of a workspace.
 </Aside>
 
-Dev boxes are on by default (`devbox.enabled`, a beta flag on the **Flags** page). They need a source provider for the repository (`g/github`, `g/gitlab`, `g/gitea` or `g/git` in **Settings › Components**) and, to keep files across rebuilds, a volume driver in the environment. They run on the same backend as sandboxes (`sandbox.backend`, by default gVisor), except in [microVMs](/guides/microvms/#for-sandboxes): while that setting names those, Kild refuses to create or rebuild a dev box and says how to change it.
+Dev boxes are on by default (`devbox.enabled`, a beta flag on the **Flags** page). They need a source provider for the repository (`g/github`, `g/gitlab`, `g/gitea` or `g/git` in **Settings › Components**) and, to keep files across rebuilds, a volume driver in the environment ([without one](#without-a-volume-driver)). They run on the same backend as sandboxes (`sandbox.backend`, by default gVisor), except in [microVMs](/guides/microvms/#for-sandboxes): while that setting names those, Kild refuses to create or rebuild a dev box and says how to change it.
 
 ## Create one
 
-**Dashboard.** Open the project's dev boxes and choose **New dev box…**. Pick the repository and branch, the environment, the size, and whether to attach it to the environment's network. The card shows each setup step and the log; right-click it for **Open in browser IDE**, **Open shell**, **Copy SSH command**, **SSH, VS Code and JetBrains…**, **Start** or **Stop**, **Rebuild…** and **Delete…**.
+**Dashboard.** Open the project's dev boxes and choose **New dev box…**. Pick the repository and branch, the environment, the size, and whether to attach it to the environment's network. The card shows each setup step and the log; right-click it for **Open in browser IDE**, **Open shell**, **Copy SSH command**, **SSH, VS Code and JetBrains…**, **Start** or **Stop**, **Rebuild…** (**Retry setup** after a failed one) and **Delete…**. With a card focused, the keys are `O` for the editor, `T` for the shell, `S` to start or stop, `R` to rebuild and `Ctrl+Backspace` (`⌘⌫`) to delete.
 
 **CLI.**
 
@@ -47,9 +49,11 @@ kild devbox api-x delete      # asks you to type its name; --yes in scripts
 
 `kild devboxes` is the same command. A dev box is named by its name or its `devbox_…` id, before or after the verb.
 
+`shell` and `ssh` also work after a failed setup: its sandbox stays up, so you can look at what went wrong. It counts as running until you stop it.
+
 **API.** `POST /v1/projects/{id}/devboxes` with `{"repository": "acme/api", "branch": "main"}`, then poll `GET /v1/devboxes/{id}` (or subscribe to `devbox.updated` on `project.<id>`). `POST /v1/devboxes/{id}/start|stop|rebuild`, and `DELETE /v1/devboxes/{id}?confirm=true`. The [API reference](/reference/api/) lists every field.
 
-Creating needs the editor role on the environment. When a dev box is created on a branch with a ready prebuild, it starts from that prebuild (see [Prebuilds](#prebuilds)).
+Creating needs the editor role on the environment, and starts a sandbox, so `sandbox.max_per_environment` counts it too. When a dev box is created on a branch with a ready prebuild, it starts from that prebuild (see [Prebuilds](#prebuilds)).
 
 ## devcontainer.json
 
@@ -62,7 +66,7 @@ Kild honours a subset. A property it cannot honour stops the dev box with the li
 | Property | What it does in a dev box |
 |---|---|
 | `image` | The image it runs |
-| `build.dockerfile`, `build.context`, `build.args` | Built by the server's Dockerfile builder (`b/dockerfile`); paths stay inside the repository |
+| `build.dockerfile`, `build.context`, `build.args` | Built by the server's Dockerfile builder (`b/dockerfile`) from the **pushed** branch: commit and push a changed Dockerfile before a rebuild. Paths stay inside the repository |
 | `features` | Installed inside the running dev box ([Features](#features)) |
 | `overrideFeatureInstallOrder` | The install order |
 | `forwardPorts` | Port numbers forwarded as private ports ([Ports](#ports)) |
@@ -70,10 +74,10 @@ Kild honours a subset. A property it cannot honour stops the dev box with the li
 | `onCreateCommand`, `updateContentCommand`, `postCreateCommand`, `postStartCommand` | [Lifecycle commands](#lifecycle-commands): a string (run with `/bin/sh -c`), an array (run without a shell) or an object of them (run in parallel) |
 | `remoteUser`, `containerUser` | The user commands, terminals and the editor run as |
 | `containerEnv`, `remoteEnv` | Environment variables; `${containerEnv:VAR}` in `remoteEnv` is read in the shell |
-| `workspaceFolder` | Where the checkout is: an absolute path under `/workspaces` |
-| `mounts` | Only `type=volume` mounts, as more volumes of the dev box |
-| `hostRequirements` | `cpus`, `memory` (`8gb`), `storage` (`32gb`) size the dev box when you do not |
-| `customizations.vscode.extensions` | Installed in the browser editor |
+| `workspaceFolder` | Where commands, terminals and the editor start. `/workspaces/<name>` is where the checkout goes; a folder below the checkout, such as `/workspaces/api/packages/web`, has to exist in the repository. `/workspaces` itself is not accepted: the volume is there |
+| `mounts` | Only `type=volume` mounts, as more volumes of this dev box alone. They are never shared with another one, and are deleted with it |
+| `hostRequirements` | `cpus`, `memory` (`8gb`), `storage` (`32gb`) size the dev box when you do not. It gets at most `sandbox.cpu.max`, `sandbox.memory.max`, `devbox.disk.max` and what is left of `devbox.user.max_disk`; the setup log says when that is less |
+| `customizations.vscode.extensions` | Installed in the browser editor from [Open VSX](https://open-vsx.org), which does not have every extension of the Visual Studio Marketplace. The setup log names the ones it could not install |
 
 ### Accepted with a note
 
@@ -134,7 +138,9 @@ They run in the order of the [dev container lifecycle](https://containers.dev/im
 | `postCreateCommand` | On the dev box's first start in a new container | Yes: the git credential helper and the attached service's variables |
 | `postStartCommand` | Every time a new container starts | Yes |
 
-Stop and start resume the same container with its processes, so nothing runs again. A rebuild and a cold start (below) set up a new container on the kept checkout, so every command runs again: keep them safe to rerun (`npm ci`, not `git clone`). Setup has `devbox.create.timeout` (30 min) in all; past that the dev box stops in **setup failed**.
+Stop and start resume the same container with its processes, so nothing runs again. A rebuild and a cold start (below) set up a new container on the kept checkout, so every command runs again: keep them safe to rerun (`npm ci`, not `git clone`). Setup has `devbox.create.timeout` (30 min) in all; past that the command is stopped and the dev box is in **setup failed**.
+
+When the image or the Dockerfile's result does not start, the dev box goes back to `devbox.default_image` and says so. You can then correct the dev container files in it, push, and rebuild.
 
 ## What survives what
 
@@ -146,11 +152,16 @@ Stop and start resume the same container with its processes, so nothing runs aga
 
 **Rebuild** sets the dev box up again from its `devcontainer.json` in a new sandbox. Use it after changing the dev container files, and to retry a failed setup.
 
-A **cold start** happens when a stopped dev box cannot resume (its sandbox is gone, or the backend cannot checkpoint): it starts from the image on the same volume, and the dev box says so in its notice.
+A **cold start** happens when a stopped dev box cannot resume: the backend could not save its memory, or it was stopped for longer than `sandbox.paused_retention` (7 days). It then starts from the image on the same volume, and says so in its notice.
 
-<Aside type="caution">
-Without a volume driver in the environment, a dev box's files live only in its sandbox, and a rebuild or cold start loses them. Add one (`v/dir`, `v/zfs`, `v/btrfs`) in **Settings › Components**.
-</Aside>
+### Without a volume driver
+
+In an environment with no volume driver, a dev box's files are only in its sandbox. Kild never deletes that sandbox by itself, also not after `sandbox.paused_retention`. But:
+
+- a **rebuild** starts again from the repository and loses everything you have not pushed. Kild asks for a stronger confirmation then;
+- when the sandbox backend cannot save a sandbox, **Stop** is refused with **Stopping it would delete its files**, and the dev box does not stop when idle.
+
+Add a driver (`v/dir`, `v/zfs`, `v/btrfs`) in **Settings › Components**. It applies to dev boxes created after that, so push your work and create a new one.
 
 ## Idle stop
 
@@ -168,7 +179,7 @@ Kild checks the last two every `devbox.idle.probe_interval` (1 min). The card an
 
 | Setting | Default | Limits |
 |---|---|---|
-| `devbox.user.max_running` | 2 | Your dev boxes running or starting at once in a project |
+| `devbox.user.max_running` | 2 | Your dev boxes running or starting at once in a project, with those whose setup failed and that you have not stopped |
 | `devbox.user.max_total` | 10 | Your dev boxes in a project, running or stopped |
 | `devbox.user.max_disk` | 50 GiB | The disk your dev boxes in a project reserve together |
 | `devbox.project.max_running` | 10 | Everyone's running dev boxes in a project |
@@ -195,13 +206,17 @@ kild devbox prebuilds set acme/api@main acme/web@main   # replaces the list
 kild devbox prebuilds set acme/api@main --env staging    # where prebuilds run
 kild devbox prebuilds run acme/api@main                  # now, without a push
 kild devbox prebuilds list
+kild devbox prebuilds logs <prebuild id>                 # why one failed
 kild devbox prebuilds set --none                         # off
 ```
+
+In the dashboard: **Dev boxes › Prebuilds**. Open a prebuild there for its log.
 
 Or `PUT /v1/projects/{id}/devboxes/prebuilds` with `{"targets": [{"repository": "acme/api", "branch": "main"}]}`.
 
 - **Stale prebuilds.** A prebuild is keyed by the hash of the dev container files and the lockfiles listed in `devbox.prebuilds.hash_files` (`package-lock.json`, `go.sum`, `Cargo.lock`, `uv.lock` and others). When a dev box pulls a checkout whose key differs, it sets itself up from scratch and says so. Add your own lockfiles to the setting.
-- **The newest wins.** A push while a prebuild of the same branch runs cancels it. `devbox.prebuilds.keep` (3) ready prebuilds are kept per branch.
+- **The newest wins.** A push while a prebuild of the same branch runs cancels it. `devbox.prebuilds.keep` (3) ready prebuilds are kept per branch, and the newest failed one for its log.
+- **Off the list, gone.** Taking a branch off the list deletes its prebuilds. Dev boxes made from them stay.
 - **No secrets.** Prebuilds run with no service variables and no git credential helper, so nothing secret is in their snapshots. Commands that need secrets belong in `postCreateCommand`.
 - Prebuilds need a volume driver that snapshots (`v/dir`, `v/zfs`, `v/btrfs`).
 
@@ -215,11 +230,11 @@ Or `PUT /v1/projects/{id}/devboxes/prebuilds` with `{"targets": [{"repository": 
 kild devbox api-x ssh --config >> ~/.ssh/config
 ```
 
-Connect to the `kild-api-x` host with VS Code's Remote-SSH or JetBrains Gateway. `kild devbox api-x ssh -- -L 3000:localhost:3000 -N` forwards a port to your machine; `--print` shows the ssh, scp and sftp commands.
+The entry names the dev box by its own id, so it stays right after a rebuild. Connect to the `kild-api-x` host with VS Code's Remote-SSH or JetBrains Gateway. `kild devbox api-x ssh -- -L 3000:localhost:3000 -N` forwards a port to your machine; `--print` shows the ssh, scp and sftp commands.
 
 ## Ports
 
-Every port in `forwardPorts`, and the editor's, is forwarded as a **private** port: only the owner opens it. Its address answers 401 without the owner's token; the dashboard's open buttons and `kild devbox open` add it (the API returns it as `openUrl`, to the owner only).
+Every port in `forwardPorts`, and the editor's, is forwarded as a **private** port: only the owner opens it. Its address answers 401 without the owner's token; the dashboard's open buttons and `kild devbox open` add it (the API returns it as `openUrl`, to the owner only). Do not share that address: whoever has it opens the port until the next rebuild. A dev box has at most `sandbox.ports.max_per_sandbox` (10) ports, the editor's included.
 
 A port shows **not listening** until something in the dev box listens on it on `0.0.0.0`. A server bound to `127.0.0.1` cannot be reached: start it with `--host 0.0.0.0`.
 
@@ -248,7 +263,7 @@ By default a dev box is isolated. **Attach** puts it on the environment's privat
 kild devbox create acme/api --env staging --attach --service api
 ```
 
-Attaching can reach the environment's databases and read its secrets, so it needs deploy rights on the environment (for a protected environment, its grant). The service must have a running deployment.
+Attaching can reach the environment's databases and read its secrets, so it needs deploy rights on the environment (for a protected environment, its grant). Kild checks that again on every start and rebuild. The service must have a running deployment.
 
 ## Git credentials
 
@@ -285,32 +300,85 @@ Dev boxes run on the CPU architecture of their machine (the server's, or their [
 
 ## Troubleshooting
 
-| Problem | Fix |
+Start with the dev box's own words. **Setup log** on its page, or `kild devbox <name> logs`, shows each step on a line that starts with `▸`, what the commands printed, and at the end `✓ Ready.` or `✗` with the reason. `kild doctor` checks the server itself: the sandbox backend, the router and disk space.
+
+Search this page for the words you see.
+
+### Creating, starting and stopping
+
+| You see | Why, and what to do |
 |---|---|
-| **Dev boxes do not run on this sandbox backend**, **has no disk image under …** | `sandbox.backend` names microVMs, and [dev boxes do not fit those](/guides/microvms/#for-sandboxes). `kild config reset sandbox.backend`, with the scope it was set at (the message says which), then create or rebuild the dev box. To keep microVMs for other sandboxes: `kild config set sandbox.backend agent:gvisor --scope environment --id <environment-id>` for the environment with the dev boxes |
-| **Dev boxes are off here** | `kild config set devbox.enabled true --scope project --id <project-id>`, or turn the flag on in **Flags** |
+| **Dev boxes are off here** | `devbox.enabled` is off for the project. `kild config set devbox.enabled true --scope project --id <project-id>`, or turn the flag on in **Flags** |
+| **Dev boxes are personal**, **Git credentials are personal** | You used a project or deploy token. Log in with `kild login`, or use a personal access token (**Settings › Tokens**) |
+| **No environment** | The project has none, and a dev box runs in one. Add an environment |
 | **No source provider** | Add `g/github`, `g/gitlab`, `g/gitea` or `g/git` in **Settings › Components** |
-| **git clone failed** | Check that the repository and branch exist and that the image has git; set `devbox.default_image` to one that does |
-| **Kild cannot honour these properties** | Remove the listed properties, following the [Refused](#refused) table, then `kild devbox <name> rebuild` |
-| **build.dockerfile needs a builder** | Add a Dockerfile builder (`b/dockerfile`) in **Settings › Components**, or use `image` |
-| **feature … is not allowed here** | Ask an admin to add it to `devbox.features.allow`, or remove it from `devcontainer.json` |
-| **feature … asks for privileges** | Remove the feature; dev boxes never grant extra privileges |
-| **A command ran out of time** | Make the create commands faster, use [prebuilds](#prebuilds), or raise `devbox.create.timeout` |
-| **Too many running dev boxes** | `kild devbox <name> stop` one, or raise `devbox.user.max_running` |
-| **Not enough disk left** | Ask for a smaller `--disk`, delete a dev box, or raise `devbox.user.max_disk` |
+| **Dev boxes do not run on this sandbox backend**, **has no disk image under …** | `sandbox.backend` names microVMs, and [dev boxes do not fit those](/guides/microvms/#for-sandboxes). `kild config reset sandbox.backend`, with the scope it was set at (the message says which), then create or rebuild the dev box. To keep microVMs for other sandboxes: `kild config set sandbox.backend agent:gvisor --scope environment --id <environment-id>` for the environment with the dev boxes |
+| **Too many running dev boxes** | You run `devbox.user.max_running` of them. `kild devbox <name> stop` one (also one whose setup failed), or raise the setting |
+| **This project runs as many dev boxes as it may** | Everyone's together reached `devbox.project.max_running`. Stop one that is not in use, or raise it |
+| **Too many dev boxes**, **This project keeps as many dev boxes as it may** | `devbox.user.max_total` or `devbox.project.max_total` is reached. Delete one you no longer need, or raise it |
+| **Not enough disk left** | Your dev boxes reserve `devbox.user.max_disk` together. Ask for a smaller `--disk`, delete a dev box, or raise it |
 | **Disk too large** | Ask for at most `devbox.disk.max`, or raise it |
-| **The image has no build for this server's architecture** | Use a multi-architecture image ([Architecture](#architecture)) |
 | **Attaching needs deploy rights** | Ask a project admin for deploy rights on the environment, or create the dev box without `--attach` |
-| **The editor is not ready** | Wait a moment; if it stays so, read `/tmp/kild-editor.log` in a terminal (`kild devbox <name> shell`) |
+| **This dev box needs deploy rights** (on start or rebuild) | It is on the environment's network and you may no longer deploy there. Its files are kept. Ask a project admin for the right, or create one without `--attach` |
+| **The service's variables could not be read** | The service of `--service` has no running deployment. Deploy it, or leave `--service` out |
+| **Not your dev box**, **Someone's dev box** | Only the owner opens, starts and rebuilds it; project admins may stop and delete it. Create your own from the same repository |
+| **Stopping it would delete its files** | The environment has [no volume driver](#without-a-volume-driver) and the backend cannot save the sandbox. Push your work, then `kild devbox <name> delete` |
+| **The volume driver is not running**, **Its volume could not be made** or **attached** | The message has the driver's own words. Check the driver in **Settings › Components** and the disk space with `kild doctor`, then `kild devbox <name> rebuild` |
+| **Its files could not be deleted** | Do what the message says and delete it again. If that cannot be fixed: `kild devbox <name> delete --force` (**Remove anyway** in the dashboard). Kild then forgets it, and what is left stays on the machine until you remove it there |
+| **It started fresh because …** | A [cold start](#what-survives-what): its memory could not be kept. The files under `/workspaces` are there |
+| **Its files are only in that sandbox** (on start) | The environment has [no volume driver](#without-a-volume-driver) and the sandbox did not start again. Try **Start** again first. A rebuild sets it up from the repository, without your unpushed changes |
+
+### Setup failed
+
+The sandbox usually stays up: `kild devbox <name> shell` opens a shell in it. Fix what the message says, push, then `kild devbox <name> rebuild` (**Retry setup**).
+
+| You see | Why, and what to do |
+|---|---|
+| **git clone of … failed** | Check that the repository and branch exist, that the source provider may read it, and that the image has git; set `devbox.default_image` to one that does |
+| **clones … over SSH with a deploy key** | Dev boxes clone over HTTPS. Connect the repository over HTTPS in **Settings › Components** |
+| **could not put the checkout in …** | Something else is in that folder, for example a volume of `mounts`. Move it away in a shell, or change `workspaceFolder` |
+| **Kild cannot honour these properties** | Remove the listed properties, following the [Refused](#refused) table |
+| **not valid JSON** | The message names the file and the place. Comments and trailing commas are fine; anything else has to be JSON |
+| **workspaceFolder … is not a folder of its own under /workspaces** | Use `/workspaces/<name>`, or a folder of the repository below it |
+| **workspaceFolder … is not in the repository** | The folder below the checkout does not exist on this branch. Correct the path |
+| **both image and build.dockerfile are set** | Keep one |
+| **build.dockerfile needs a builder** | Add a Dockerfile builder (`b/dockerfile`) in **Settings › Components**, or use `image` |
+| **building … failed** | The build's own output is above the message. A change to the Dockerfile counts once it is pushed |
+| **it did not start on …** | The image does not exist, needs a login, or ends at once. The dev box runs on `devbox.default_image` meanwhile. Correct `image` or the Dockerfile, push, rebuild |
+| **no build for this server's architecture** | Use a multi-architecture image ([Architecture](#architecture)) |
+| **could not give … the checkout** | `remoteUser` is not a user of the image. Name one that is, or remove it |
+| **feature … is not allowed here** | Ask an admin to add it to `devbox.features.allow`, or remove it from `devcontainer.json` |
+| **feature … asks for …, which dev boxes never grant** | Remove the feature; dev boxes never get extra privileges |
+| **feature … is larger than devbox.features.max_bytes** | Raise the setting if you trust the feature |
+| **could not find feature …** | Check its name and version on [containers.dev/features](https://containers.dev/features) |
+| **postCreateCommand failed (…)**, or another command | The command ended with an error, and its last lines are in the message. Run it in a shell to see more |
+| **Setup took longer than devbox.create.timeout** | A command never ended, or needs longer. Start servers in the background or in `postStartCommand` with `&`; for slow commands use [prebuilds](#prebuilds), or raise the setting |
+
+### Editor, ports and SSH
+
+| You see | Why, and what to do |
+|---|---|
+| **The editor does not answer** | It takes up to a minute after a start. If it stays so, `/tmp/kild-editor.log` in the dev box says why (`kild devbox <name> shell`); a rebuild starts it again |
+| **the browser editor did not start** (in the log) | The dev box could not download it, or `devbox.ide.command` was changed and fails. Shells and SSH still work. Check that the dev box may reach github.com, then rebuild |
+| **An extension is missing** | It is not on Open VSX; the setup log names it. Connect with VS Code [over SSH](#editors) to use the Marketplace |
+| **Not listening** | Nothing listens on that port yet. Start your app, bound to `0.0.0.0`, not `127.0.0.1` |
+| A port's address answers **401** | It was opened without the owner's token, or the dev box was rebuilt since. Open it from the dashboard or with `kild devbox <name> open` |
+| **port … is not forwarded yet** (in the log) | The message says why, often that `sandbox.ports.max_per_sandbox` is reached. Forward fewer ports, or raise it. Kild tries again by itself |
+| **The SSH gateway is not running** | `kild config set sshgw.enabled true` and `kild config set sshgw.listen :2222` |
+| SSH says **permission denied (publickey)** | Kild does not know your key: `kild save-ssh-key` on the computer you connect from |
 | **The server cannot reach** a node **over the network between nodes** | Do what the message says; `kild nodes mesh` shows every path. The dev box keeps running, and its editor and ports come back by themselves |
 | **It started before its machine and the server shared a network** | `kild devbox <name> rebuild`; a stop and a start keep the old address |
 | **A dev box on a node has no editor** | It was set up before nodes had one: `kild devbox <name> rebuild` |
-| **Port not listening** | Bind the server to `0.0.0.0`, not `127.0.0.1` |
-| **The SSH gateway is not running** | `kild config set sshgw.enabled true` and `kild config set sshgw.listen :2222` |
-| **Dev box token not valid** (from git) | The dev box was rebuilt, deleted, or its owner left: `kild devbox <name> rebuild` |
-| **Push fails: permission denied, 403 or "Authentication failed"** | Add a token with write access for the host: `kild devbox git-credentials add <host>` (the dev box's own credential is read-only) |
-| **Your token for a host was refused** | It expired or was revoked: create a new one there, then `kild devbox git-credentials add <host>` again |
-| **Its prebuild was older than the dev container files** | Expected after a lockfile change; the next prebuild of the branch catches up (`kild devbox prebuilds run owner/repo@branch`) |
-| **Prebuilds need a volume driver that snapshots** | Use `v/dir`, `v/zfs` or `v/btrfs` for the prebuilds' environment |
 
-`kild devbox <name> logs` prints the whole setup log; each step starts with `>` and a failure says which step and why.
+### Git and prebuilds
+
+| You see | Why, and what to do |
+|---|---|
+| **Push fails: permission denied, 403 or "Authentication failed"** | The dev box's own credential is read-only. Add a token with write access for the host: `kild devbox git-credentials add <host>` |
+| **Your token for a host was refused** | It expired or was revoked: create a new one there, then `kild devbox git-credentials add <host>` again |
+| **no git credential helper: server.public_url is not set** | The dev box cannot reach Kild. An admin sets `server.public_url`, then you rebuild |
+| **Dev box token not valid** (from git) | The dev box was rebuilt, deleted, or its owner left: `kild devbox <name> rebuild` |
+| **Too many git credentials** | You keep `devbox.git.max_credentials`. Remove one: `kild devbox git-credentials remove <host>` |
+| **The dev container files or a lockfile changed since the prebuild** | Expected after such a change: the dev box sets itself up from scratch. The next prebuild of the branch catches up (`kild devbox prebuilds run owner/repo@branch`) |
+| **prebuilds keep a snapshot of the dev box's volume** | The prebuilds' environment has no volume driver, or one that cannot snapshot. Use `v/dir`, `v/zfs` or `v/btrfs` there |
+| A prebuild is **Failed** | `kild devbox prebuilds logs <prebuild id>`, or open it in **Dev boxes › Prebuilds**. Fix it and push |

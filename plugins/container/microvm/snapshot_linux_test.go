@@ -20,6 +20,7 @@ import (
 
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/plugins/container/container"
+	"github.com/lu2000luk/kild/plugins/volume/cow"
 )
 
 // TestSaveGivenUp: Firecracker cannot be told to stop writing. Until it is done,
@@ -197,7 +198,7 @@ func TestSumFileLayout(t *testing.T) {
 func snapSettings(t *testing.T) (s *settings, dir string, in container.VMInput, v *vmFile) {
 	t.Helper()
 	state := t.TempDir()
-	s = &settings{stateDir: state, fetch: make(chan struct{}, 1), initrd: "initrd", images: &rootfs{dir: filepath.Join(state, "images")}, tend: tending{busy: map[string]bool{}, bad: map[string]string{}}}
+	s = &settings{stateDir: state, fetch: make(chan struct{}, 1), initrd: "initrd", images: &rootfs{dir: filepath.Join(state, "images"), free: cow.StatfsFree}, tend: tending{busy: map[string]bool{}, bad: map[string]string{}}}
 	s.c.SaveTimeoutMs = 10_000
 	s.a.firecracker = "firecracker-v1.19.0"
 	dir = filepath.Join(state, "checkpoints", "tpl")
@@ -289,6 +290,18 @@ func TestSnapshotCorrupt(t *testing.T) {
 		if !strings.Contains(why, "is not what was written") {
 			t.Fatal(name, why)
 		}
+	}
+}
+
+// TestTemplateDisksLeaveRoom: copies made ahead only save time, so they never fill the disk.
+func TestTemplateDisksLeaveRoom(t *testing.T) {
+	s, dir, _, _ := snapSettings(t)
+	s.cc.PullMinFreeGiB = 1
+	left := uint64(1<<30) + 1<<20 + used(filepath.Join(dir, snapDisk))
+	s.images.free = func(string) (uint64, bool) { left -= 1 << 20; return left, true } // each copy takes some
+	copies := func() int { m, _ := filepath.Glob(filepath.Join(dir, snapCopies, "*.disk")); return len(m) }
+	if err := s.fill(t.Context(), dir, 5); err == nil || copies() != 1 {
+		t.Fatalf("%d copies with room for one: %v", copies(), err)
 	}
 }
 

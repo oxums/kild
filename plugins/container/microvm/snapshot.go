@@ -492,6 +492,10 @@ type tending struct {
 	bad  map[string]string // what is wrong with one
 }
 
+// spare is what templates leave free on the disk. They only save time, so they
+// stop where pulls do, and never take the room that databases and pauses need.
+func (s *settings) spare() uint64 { return uint64(s.cc.PullMinFreeGiB * (1 << 30)) }
+
 // fill makes copies of a template's disk until n wait, and drops what is too many.
 func (s *settings) fill(ctx context.Context, dir string, n int) error {
 	at := filepath.Join(dir, snapCopies)
@@ -514,6 +518,9 @@ func (s *settings) fill(ctx context.Context, dir string, n int) error {
 		}
 	}
 	for ; have < n; have++ {
+		if free, ok := s.images.free(s.stateDir); ok && free < used(filepath.Join(dir, snapDisk))+s.spare() {
+			return fmt.Errorf("%s are free, too little for another copy", sizeText(free))
+		}
 		tmp := filepath.Join(at, "making")
 		if err := copySparse(ctx, filepath.Join(dir, snapDisk), tmp); err != nil {
 			return err
@@ -644,12 +651,17 @@ func (m *vms) Save(ctx context.Context, handle, dir string, spec *containerv1.Wo
 		return 0, fmt.Errorf("read what the VM said when it started: %w", err)
 	}
 	if !m.Saved(handle) {
+		need, why := uint64(v.MemoryMiB)<<20, "" //nolint:gosec // a memory size
+		if spec.GetSnapshot().GetHold() {
+			need += s.spare()
+			why = fmt.Sprintf(". A template leaves %s of that free (pullMinFreeGiB in %s)", sizeText(s.spare()), settingsAt)
+		}
 		n, ok := s.images.free(s.stateDir)
-		if ok && n < uint64(v.MemoryMiB)<<20 && s.sweep(false, s.justPicked()) > 0 { //nolint:gosec // a memory size
+		if ok && n < need && s.sweep(false, s.justPicked()) > 0 {
 			n, ok = s.images.free(s.stateDir)
 		}
-		if ok && n < uint64(v.MemoryMiB)<<20 { //nolint:gosec // a memory size
-			return 0, fmt.Errorf("a snapshot of this workload takes up to %s, and %s are free on the disk that holds %s. Free space, or delete snapshots that nobody needs", sizeText(uint64(v.MemoryMiB)<<20), sizeText(n), s.stateDir) //nolint:gosec // a memory size
+		if ok && n < need {
+			return 0, fmt.Errorf("a snapshot of this workload takes up to %s, and %s are free on the disk that holds %s%s. Free space, or delete snapshots that nobody needs", sizeText(uint64(v.MemoryMiB)<<20), sizeText(n), s.stateDir, why) //nolint:gosec // a memory size
 		}
 		limit := ms(v.SaveMs)
 		if d, ok := ctx.Deadline(); ok {

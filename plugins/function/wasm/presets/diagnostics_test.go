@@ -118,6 +118,8 @@ func TestCompileErrorMapping(t *testing.T) {
 			kildLine(`{"message":"invalid syntax","file":"main.py","line":1,"column":12,"endLine":1,"endColumn":13,"unit":"char","code":"SyntaxError"}`), []want{{"main.py:1:13-1:14", "invalid syntax", "", "SyntaxError"}}},
 		"python, a module that is missing": {"python", texts("main.py", "import a.b"), kildLine(`{"message":"No module named 'a'","file":"main.py","line":1,"kind":"module","name":"a","code":"ModuleNotFoundError"}`),
 			[]want{{"main.py:1:0", "No module named 'a'", "Add a to requirements.txt", "ModuleNotFoundError"}}},
+		"python, a socket": {"python", texts("main.py", "import socket"), kildLine(`{"message":"No module named '_socket'","file":"main.py","line":1,"kind":"module","name":"_socket","code":"ModuleNotFoundError"}`),
+			[]want{{"main.py:1:0", "No module named '_socket'", "no sockets", "ModuleNotFoundError"}}},
 		"python, after the last line": {"python", texts("main.py", "x\n"), kildLine(`{"message":"unexpected EOF","file":"main.py","line":9,"column":1}`), []want{{"main.py:0:0", "unexpected EOF", "", ""}}},
 
 		"forged paths": {"python", texts("main.py", "x"), kildLine(`{"message":"a","file":"/etc/passwd","line":1}`) + kildLine(`{"message":"b","file":"../../etc/passwd","line":1}`) + kildLine(`{"message":"c","file":"main.py\u0000","line":1}`) + kildLine(`{"message":"d","file":"main.py","line":-5,"column":-1}`),

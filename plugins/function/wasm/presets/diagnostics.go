@@ -308,7 +308,12 @@ func (r *reader) kild(l []byte) {
 			d.Hint = "Check the name and the version. If both are right, the package has no ready made file for Python 3.15, and Kild does not run a package's own install script."
 		}
 	case "module":
-		d.Hint = missingModule(r.id, name)
+		if d.Hint = ""; r.id == "python" { // a part of Python itself that is not here, not a package
+			d.Hint = pythonHint(d.Code, d.Message)
+		}
+		if d.Hint == "" {
+			d.Hint = missingModule(r.id, name)
+		}
 	case "node":
 		d.Hint = "WebAssembly has none of Node's own modules. Use the web's APIs (fetch, crypto.subtle, URL, streams) or a package for browsers, or run this function in a container with the Node preset (runner Source functions)."
 	case "npm":

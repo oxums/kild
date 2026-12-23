@@ -575,8 +575,12 @@ func TestCopyMakesAgentRenew(t *testing.T) {
 		t.Fatalf("a copy got %q", got)
 	}
 	eventually(t, "the copied certificate is dead", func() bool { return try() == "certificate_replaced" })
-	saved, err := Identity(b.cfg)
-	ok(t, err)
+	var saved *link.Identity
+	eventually(t, "the new identity can be read", func() bool { // Windows refuses while it is being replaced
+		var err error
+		saved, err = Identity(b.cfg)
+		return err == nil
+	})
 	if bytes.Equal(saved.Certificate, copied.Certificate) || v.node(id.NodeID).State != nodes.StateReady {
 		t.Fatalf("the machine itself: %s", v.node(id.NodeID).State)
 	}

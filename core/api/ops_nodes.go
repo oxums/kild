@@ -519,8 +519,71 @@ func (s *Server) setUpSandboxes(ctx context.Context, c *agent.Client) error {
 	if slices.ContainsFunc(list, func(ci *agentv1.ComponentInstance) bool { return ci.Name == nodeSandboxes }) {
 		return nil
 	}
+	if err := s.takeInternetRules(ctx, c, list); err != nil { // before gVisor: once that is there, the first setup is over
+		return err
+	}
 	_, err = c.PutComponent(ctx, nodeSandboxes, "c/gvisor", []byte("{}"))
 	return err
+}
+
+// takeInternetRules lets a new node start with what workloads on the server's
+// own machine may not reach. Later changes are made on each machine.
+func (s *Server) takeInternetRules(ctx context.Context, c *agent.Client, node []*agentv1.ComponentInstance) error {
+	ac, ok := s.agent.(agentComponents)
+	if !ok {
+		return nil
+	}
+	here, err := ac.Components(ctx)
+	if err != nil {
+		return fmt.Errorf("the server's own agent did not say what workloads may reach, and a new node starts with the same rules: %w. Check it on the server: sudo kild agent status", err)
+	}
+	_, name, _ := deploy.ParseAgentID(deploy.NodeInstance("", deploy.KindNetwork))
+	bridge := func(l []*agentv1.ComponentInstance) []byte {
+		for _, ci := range l {
+			if ci.Name == name {
+				return ci.Config
+			}
+		}
+		return nil
+	}
+	cfg, err := stricter(bridge(node), bridge(here))
+	if cfg == nil || err != nil {
+		return err
+	}
+	_, err = c.PutComponent(ctx, name, deploy.AgentComponent(deploy.KindNetwork), cfg)
+	return err
+}
+
+// stricter is a node's network configuration with the server's "Internet
+// access" off and "Also block" added, nil when that changes nothing. What the
+// server allows beyond the defaults is about its own LAN, so it stays there.
+func stricter(node, server []byte) ([]byte, error) {
+	type rules struct {
+		Egress *bool    `json:"egress"`
+		Deny   []string `json:"egressDeny"`
+	}
+	if len(node) == 0 || len(server) == 0 {
+		return nil, nil
+	}
+	var n, on rules
+	cfg := map[string]any{}
+	if err := errors.Join(json.Unmarshal(server, &on), json.Unmarshal(node, &n), json.Unmarshal(node, &cfg)); err != nil {
+		return nil, fmt.Errorf("reading the network component's configuration: %w", err)
+	}
+	changed := false
+	if on.Egress != nil && !*on.Egress && (n.Egress == nil || *n.Egress) {
+		cfg["egress"], changed = false, true
+	}
+	for _, d := range on.Deny {
+		if !slices.Contains(n.Deny, d) {
+			n.Deny, changed = append(n.Deny, d), true
+		}
+	}
+	if !changed {
+		return nil, nil
+	}
+	cfg["egressDeny"] = n.Deny
+	return json.Marshal(cfg)
 }
 
 // settledInstances waits until none of a node's components is still starting.

@@ -8,6 +8,26 @@ import (
 	"github.com/lu2000luk/kild/core/sandbox"
 )
 
+// TestNodeStartsWithServersRules: what the server blocks is blocked on a new
+// node too; what it opens is not opened there.
+func TestNodeStartsWithServersRules(t *testing.T) {
+	node := `{"egress":true,"egressAllow":[],"egressDeny":["198.51.100.0/24"],"namePrefix":"k2-"}`
+	for server, want := range map[string]string{
+		`{"egress":true,"egressDeny":[],"egressAllow":["10.0.0.5/32"],"namePrefix":"kild-"}`: "",
+		`{"egress":true,"egressDeny":["198.51.100.0/24"]}`:                                   "",
+		`{"egress":false,"egressDeny":["203.0.113.0/24"],"egressAllow":["10.0.0.5/32"]}`:     `{"egress":false,"egressAllow":[],"egressDeny":["198.51.100.0/24","203.0.113.0/24"],"namePrefix":"k2-"}`,
+		"": "", // an agent that does not report it
+	} {
+		got, err := stricter([]byte(node), []byte(server))
+		if err != nil || string(got) != want {
+			t.Errorf("server %s: %s %v, want %s", server, got, err, want)
+		}
+	}
+	if _, err := stricter([]byte(node), []byte(`{"egressDeny":7}`)); err == nil {
+		t.Error("rules that cannot be read have to stop the setup")
+	}
+}
+
 // TestNodeWritesOnlyItsOwnLogs: a node says whose logs and numbers it sends, and
 // a stolen one would name somebody else's service. Only a sandbox this server
 // put on that very node counts, with the environment the server knows.

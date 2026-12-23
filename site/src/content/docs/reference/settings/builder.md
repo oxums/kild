@@ -65,11 +65,41 @@ What a build's microVM starts from. Keep it on the version the builders use, and
 | Scopes | instance |
 | Environment | `KILD_BUILDER_MICROVM_IMAGE` |
 
+### `builder.microvm.max_memory`
+
+**Memory for builds in microVMs**
+
+The most of this machine's memory the microVMs of all builds may have together, counted at their full size. A build that does not fit waits for others to end, and one that asks for more than this for itself (builder.microvm.memory) fails and says so.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `60` |
+| Unit | % |
+| Range | 1 – 100 |
+| Scopes | instance |
+| Environment | `KILD_BUILDER_MICROVM_MAX_MEMORY` |
+
+### `builder.microvm.max_upload`
+
+**What a build in a microVM may push** · _advanced_
+
+The most one build may send to Kild's registry: its image and its build cache. Every step of a build can reach the registry, so without a limit one build could fill this machine's disk. 0: no limit.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `21474836480` |
+| Unit | bytes |
+| Range | 0 – 1.125899906842624e+15 |
+| Scopes | instance |
+| Environment | `KILD_BUILDER_MICROVM_MAX_UPLOAD` |
+
 ### `builder.microvm.memory`
 
 **Memory of a build's microVM**
 
-What BuildKit and all steps of one build have together. A build that needs more fails and says so.
+What BuildKit and all steps of one build have together. A build that needs more fails and says so. No build gets more than builder.microvm.max_memory, which is the whole server's.
 
 | | |
 |---|---|

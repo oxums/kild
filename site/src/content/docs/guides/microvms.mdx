@@ -215,6 +215,7 @@ Going back to containers works the same way: back up, switch, deploy, restore. W
 - Memory that the service frees goes back to the machine (**Give free memory back**, `balloon`).
 - A service over its limit is stopped and reported as out of memory, as in a container.
 - New limits need a new VM, so they take effect with a deploy.
+- Elasticsearch and OpenSearch start without further setup: `vm.max_map_count` in the VM is 1048576 (**Memory areas per process**, `maxMapCount`), whatever the machine has.
 - The service sees as many processors as its CPU limit, rounded up to one or an even number, and can use as much as the limit says.
 
 ## Disk space
@@ -418,6 +419,8 @@ The reason is in the deployment. When a VM fell over, the last lines of its cons
 
 | You see | Why | Fix |
 |---|---|---|
+| **max virtual memory areas vm.max_map_count [65530] is too low** | The VM started before this version of Kild, or **Memory areas per process** (`maxMapCount`) is too low. The machine's own `vm.max_map_count` does not count in a VM | `kild service restart <service>`. If it stays, set `maxMapCount` in **Settings › Components › microvm** to 1048576 and restart the service again. With a **Guest kernel** of your own: it needs Linux 5.8 or newer with `CONFIG_PROC_SYSCTL` |
+| **(is it installed in the image?)** | The shell or command is not in the image | Install it in the image, or use one that is there, such as `sh` for `bash` |
 | **killed: out of memory** | The service went over its memory limit | Raise it and deploy |
 | Out of memory although the metrics are below the limit | Files in `/dev/shm` and other folders in memory count too, and a short peak falls between two measurements | Raise the limit. If there is none, the service has 512 MiB: set one |
 | **the VM could not start another thread: its memory is used up** | There is no memory left, even for the shell | Raise the memory limit |

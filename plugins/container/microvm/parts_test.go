@@ -156,10 +156,36 @@ func TestFirecrackerCalls(t *testing.T) {
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
 		for _, verbose := range []bool{false, true} {
-			if a := strings.Fields(bootArgs(arch, verbose)); !slices.Contains(a, "panic=1") || !slices.Contains(a, "rdinit=/init") || slices.Contains(a, "i8042.nomux") != (arch == "amd64") || slices.Contains(a, "quiet") == verbose {
+			if a := strings.Fields(bootArgs(arch, verbose, 0)); !slices.Contains(a, "panic=1") || !slices.Contains(a, "rdinit=/init") || slices.Contains(a, "i8042.nomux") != (arch == "amd64") || slices.Contains(a, "quiet") == verbose {
 				t.Errorf("%s, verbose %v: %v", arch, verbose, a)
 			}
 		}
+	}
+}
+
+// TestMaxMapCount: the setting reaches the guest's kernel, and never below what the kernel has by itself.
+func TestMaxMapCount(t *testing.T) {
+	const arg = "sysctl.vm.max_map_count="
+	c, err := readConfig(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := (&settings{c: c}).vmFile("w1", 0, 512)
+	if a := testCalls(t, v, nil)["/boot-source"]["boot_args"].(string); !slices.Contains(strings.Fields(a), arg+"1048576") {
+		t.Errorf("the default is not on the command line: %s", a)
+	}
+	v.MaxMapCount = 0 // a VM's file of an older release
+	if a := testCalls(t, v, nil)["/boot-source"]["boot_args"].(string); strings.Contains(a, arg) {
+		t.Errorf("a value nobody set: %s", a)
+	}
+	var sc struct {
+		Properties map[string]struct{ Minimum float64 }
+	}
+	if err := json.Unmarshal(instanceSchema, &sc); err != nil {
+		t.Fatal(err)
+	}
+	if m := sc.Properties["maxMapCount"].Minimum; m != 65530 { // the kernel's DEFAULT_MAX_MAP_COUNT
+		t.Errorf("the smallest value is %v", m)
 	}
 }
 

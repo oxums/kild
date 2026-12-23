@@ -39,10 +39,17 @@ func (v *vmFile) logArgs() []string {
 // serious as an error, and a panic turns the rest on by itself. panic=1
 // and reboot=k end the VM (the i8042 reset on x86_64, PSCI on arm64). Nothing
 // here is a secret: a guest's root reads /proc/cmdline.
-func bootArgs(arch string, verbose bool) string {
+//
+// The kernel sets a "sysctl." one itself before it starts kild-init (Linux 5.8
+// and newer, older ones ignore it), so it works with every kild-init: one that
+// is older than this refuses a Configure.sysctls outside net.
+func bootArgs(arch string, verbose bool, maxMapCount int) string {
 	args := []string{"console=ttyS0", "reboot=k", "panic=1", "nomodule", "swiotlb=noforce", "random.trust_cpu=on", "rdinit=/init"}
 	if arch == "amd64" { // no keyboard controller to look for: it costs boot time
 		args = append(args, "i8042.noaux", "i8042.nomux", "i8042.dumbkbd")
+	}
+	if maxMapCount > 0 {
+		args = append(args, "sysctl.vm.max_map_count="+strconv.Itoa(maxMapCount))
 	}
 	switch {
 	case !verbose:
@@ -71,7 +78,7 @@ func (v *vmFile) apiCalls(arch string, n *guestNet) []apiCall {
 		// loses output. The monitor keeps the last part of the rest.
 		{"/serial", map[string]any{"rate_limiter": map[string]any{"size": v.SerialBps, "one_time_burst": 4 * v.SerialBps, "refill_time": 1000}}},
 		{"/machine-config", machine},
-		{"/boot-source", map[string]any{"kernel_image_path": jailKernel, "initrd_path": jailInitrd, "boot_args": bootArgs(arch, v.Verbose)}},
+		{"/boot-source", map[string]any{"kernel_image_path": jailKernel, "initrd_path": jailInitrd, "boot_args": bootArgs(arch, v.Verbose, v.MaxMapCount)}},
 		// The guest names its disks by this order: vda, vdb, then the volumes.
 		drive("root", jailRoot, true, "Unsafe"),
 		drive("disk", jailDisk, false, "Unsafe"), // gone with the VM: nothing to keep over a power cut

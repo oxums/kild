@@ -45,6 +45,7 @@ type vmFile struct {
 	IOWeight    uint32 `json:"ioWeight"`       // 0: the default
 	OOMScore    int    `json:"oomScore"`       // of Firecracker, when the host runs out of memory
 	Balloon     bool   `json:"balloon"`        // give free memory back to the host
+	MaxMapCount int    `json:"maxMapCount"`    // the guest's vm.max_map_count; 0 (written before it was a setting): its kernel's own
 	CPUTemplate string `json:"cpuTemplate"`    // "": none
 	MaxOpen     int    `json:"maxOpen"`        // file descriptors of Firecracker
 	ConsoleKiB  int    `json:"consoleKiB"`     // kept of the console, for a crash report

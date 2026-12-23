@@ -73,6 +73,7 @@ type Config struct {
 	MaxVCPUs          int     `json:"maxVcpus"`
 	CPUTemplate       string  `json:"cpuTemplate"`
 	Balloon           bool    `json:"balloon"`
+	MaxMapCount       int     `json:"maxMapCount"`
 	WritableDiskGiB   float64 `json:"writableDiskGiB"`
 	MaxImageGiB       float64 `json:"maxImageGiB"`
 	MaxImageFiles     int64   `json:"maxImageFiles"`
@@ -119,6 +120,8 @@ const props = `{
     "description": "Hides what differs between processors, so that VMs see the same one on different machines. Which one fits is in Firecracker's docs/cpu_templates. Empty: the VM sees this machine's processor.", "x-ui": {"group": "VMs", "order": 5, "advanced": true}},
   "balloon": {"type": "boolean", "default": true, "title": "Give free memory back",
     "description": "Memory a VM has freed goes back to this machine. Off: a VM keeps what it once used.", "x-ui": {"group": "VMs", "order": 6, "advanced": true}},
+  "maxMapCount": {"type": "integer", "default": 1048576, "minimum": 65530, "maximum": 2147483647, "title": "Memory areas per process",
+    "description": "The VM kernel's vm.max_map_count. OpenSearch does not start with less than 262144, and Elasticsearch recommends 1048576. It takes no memory until a program uses it. The smallest value is the kernel's own default.", "x-ui": {"group": "VMs", "order": 7, "advanced": true}},
   "maxImageGiB": {"type": "number", "default": 32, "minimum": 0.1, "maximum": 4096, "title": "Largest image",
     "description": "An image that unpacks to more than this is refused.", "x-ui": {"group": "Images", "order": 60.5, "unit": "GiB"}},
   "maxImageFiles": {"type": "integer", "default": 2000000, "minimum": 1000, "maximum": 1000000000, "title": "Most files of an image",
@@ -502,7 +505,7 @@ func (s *settings) vmFile(handle string, millis uint32, limitMiB int) *vmFile {
 	return &vmFile{
 		Handle: handle, Firecracker: s.a.firecracker, Jailer: s.a.jailer, Kernel: s.a.kernel, Initrd: s.initrd, UID: vmUser(handle),
 		VCPUs: n, MemoryMiB: memoryMiB, HostMiB: hostMiB, CPUMillis: millis, HostPids: c.HostPids + n,
-		Balloon: c.Balloon, CPUTemplate: c.CPUTemplate, MaxOpen: c.HostFiles, ConsoleKiB: c.ConsoleKiB, JailMiB: c.JailMiB, CrashLines: c.CrashLines,
+		Balloon: c.Balloon, MaxMapCount: c.MaxMapCount, CPUTemplate: c.CPUTemplate, MaxOpen: c.HostFiles, ConsoleKiB: c.ConsoleKiB, JailMiB: c.JailMiB, CrashLines: c.CrashLines,
 		BootMs: c.BootTimeoutMs, PrepareMs: c.PrepareTimeoutMs, StopMs: c.UnmountTimeoutMs, GraceMs: c.GraceMs, PingMs: c.GuestPingMs, SilenceMs: c.GuestTimeoutMs, ClockMs: c.ClockSyncMs, GrowMs: c.VolumePollMs,
 		SerialBps: c.ConsoleKiBSec << 10, ConsoleFile: console, ConsoleFileMiB: c.ConsoleFileMiB, Verbose: c.ConsoleVerbose,
 	}

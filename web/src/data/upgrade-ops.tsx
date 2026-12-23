@@ -5,6 +5,7 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/api";
 import { queryClient } from "@/app/queryClient";
+import { DocsLink } from "@/forms/widgets/common";
 import type { Event } from "@/gen/kild/live/v1/live_pb";
 import { bytes } from "@/lib/format";
 import { parseJsonBytes } from "@/live/frames";
@@ -16,6 +17,15 @@ import { toast } from "@/ui/toast";
 import { dk } from "./queries";
 import { getUpgradeUi, openUpgrade, setUpgradeUi } from "./store";
 import { fromName, isBusy, keeperOf, leftWords, losesData, lossText, newestRun, rangeWords, sidesOf, toName, upgradeApi, type UpgradeInput, type UpgradeRun, type UpgradeState, type Written } from "./upgrade-logic";
+
+/** The guide's troubleshooting section, left of a problem's buttons. */
+export const UpgradeHelp = ({ className = "mr-auto self-center pl-[22px]" }: { className?: string }) => (
+  <span className={className}>
+    <DocsLink href="../site/src/content/docs/guides/upgrade-postgres.mdx#troubleshooting" className="text-xs">
+      Troubleshooting
+    </DocsLink>
+  </span>
+);
 
 export interface Target {
   envId: string;

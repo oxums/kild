@@ -10,6 +10,7 @@ import { getSetting } from "@/settings/store";
 import { Dialog } from "@/ui/dialog";
 import { SpinnerScan } from "@/ui/spinners";
 import { upgradeApi } from "./upgrade-logic";
+import { UpgradeHelp } from "./upgrade-ops";
 
 export function UpgradeLog({ runId, resourceId, name, open, onClose }: { runId: string; resourceId: string; name: string; open: boolean; onClose(): void }) {
   const [lines, setLines] = useState<LogEntry[]>([]);
@@ -52,7 +53,7 @@ export function UpgradeLog({ runId, resourceId, name, open, onClose }: { runId: 
     <Dialog open={open} onOpenChange={(o) => !o && onClose()} title={`Upgrade log of ${name}`} description={<span className="font-mono text-2xs">{runId}</span>} size="lg">
       <div className="h-[min(520px,60vh)]">
         {problem && !lines.length ? (
-          <ProblemCard problem={problemOf(problem)} />
+          <ProblemCard problem={problemOf(problem)} actions={<UpgradeHelp />} />
         ) : loading && !lines.length ? (
           <div className="grid h-full place-items-center text-fg-subtle" aria-busy>
             <span className="flex items-center gap-2 text-xs">

@@ -7,11 +7,15 @@
 // "18-differs" copies one table wrong, "18-stale" is out of date at once,
 // "18-slow" takes longer than on the copy until it gives up, "18-broken" does
 // not start after the switch and is undone, "18-harm" does not come back
-// either, "18-restarted" can't tell what was written since.
+// either, "18-restarted" can't tell what was written since, "18-warns" is
+// checked with warnings. window.__kildMock.upgrade("ha") and ("forbidden")
+// refuse every upgrade.
 import { ApiError } from "@/api/api";
+import { queryClient } from "@/app/queryClient";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
+import { dk } from "./queries";
 import { pgMajor, span, type Compared, type Finding, type UpgradeApi, type UpgradeMethod, type UpgradePlan, type UpgradeRun, type UpgradeState } from "./upgrade-logic";
 
 const GB = 2 ** 30;
@@ -47,6 +51,11 @@ const FULL: Finding = {
   items: [],
 };
 
+const WARNINGS: Finding[] = [
+  { code: "replicas", level: "warn", what: "Replicas have to be made again", why: "A replica can't follow its primary to a new major version.", fix: "After the upgrade, create each replica again from the new server.", items: ["replica_eu_central_1_reporting_and_analytics_readonly", "replica_1"] },
+  { code: "subscriptions", level: "warn", what: "Subscriptions come back switched off", why: "Otherwise the rehearsal would take changes that belong to the live database.", fix: 'After the upgrade, switch each on in its database: ALTER SUBSCRIPTION "orders_from_the_warehouse" ENABLE;', items: ["orders_from_the_warehouse in app"] },
+];
+
 type Trouble = NonNullable<UpgradeRun["error"]>;
 class Stopped extends Error {}
 /** What a step of the job ends with. */
@@ -65,6 +74,13 @@ export function createMockUpgrade(server: MockServer, opts: { latency?: number; 
   const runs: Record<string, UpgradeRun[]> = {}; // newest first
   const logs: Record<string, string[]> = {};
   const wantStop = new Set<string>();
+  let refusal: "ha" | "forbidden" | undefined;
+  const hooks = typeof window === "undefined" ? undefined : window.__kildMock;
+  if (hooks)
+    hooks.upgrade = (r, id = "res_pg") => {
+      refusal = r;
+      void queryClient.invalidateQueries({ queryKey: dk.all(id) });
+    };
   const no = (status: number, code: string, title: string, detail: string) => new ApiError(status, title, detail, code);
 
   const of = (id: string) => (runs[id] ??= []);
@@ -83,7 +99,7 @@ export function createMockUpgrade(server: MockServer, opts: { latency?: number; 
     else if (n?.state === "failed") phase = "failed";
     else if (n?.mode === "rehearsal" && n.state === "done") phase = hint(n) === "stale" ? "stale" : "rehearsed";
     else if (run?.canRevert) phase = "upgraded";
-    const up = !!resource.status;
+    const up = !!resource.status && refusal !== "ha";
     const since = run?.endedAt ? Date.now() - Date.parse(run.endedAt) : 0;
     return clone({
       resourceId: id,
@@ -92,7 +108,7 @@ export function createMockUpgrade(server: MockServer, opts: { latency?: number; 
       image: image(id),
       major: pgMajor(image(id)),
       supported: up,
-      reason: up ? undefined : `${resource.name} is not running. The upgrade asks the running database what is in it. Start it (deploy it, or resume it), then try again.`,
+      reason: up ? undefined : refusal === "ha" ? "This database has several servers. They have to run the same major version, and upgrading one of them would stop the others from following it (postgres-1, postgres-2, postgres-3). Make it a single Postgres first (Data, Availability, or kild db ha <name> --revert), upgrade that, then make it highly available again." : `${resource.name} is not running. The upgrade asks the running database what is in it. Start it (deploy it, or resume it), then try again.`,
       phase,
       rehearsal: l.find((r) => r.mode === "rehearsal") ?? null,
       run,
@@ -107,9 +123,9 @@ export function createMockUpgrade(server: MockServer, opts: { latency?: number; 
     const from = pgMajor(image(id));
     const to = pgMajor(img ?? "");
     if (!img) throw no(422, "invalid", "That isn't an image reference", "Write it as repository:tag, like postgres:18.");
-    if (to && to < from) throw no(422, "pg_downgrade", `Postgres ${from} can't go back to ${to}`, "An older version does not read the data of a newer one. Take the data out as a dump and load it into a new, empty database.");
+    if (to && to < from) throw no(422, "pg_downgrade", `Postgres ${from} can't go back to ${to}`, "An older version does not read the data of a newer one. Use Go back if you upgraded here a short while ago, or copy the data with pg_dump into an empty database of that version.");
     if (to === from) throw no(422, "same_version", `${img} is Postgres ${to} too`, "Within a major version the data stays as it is, so there is nothing to upgrade. Change the image and deploy: Settings, Image.");
-    return { image: img, fromMajor: from, toMajor: to, method: method ?? "dump", why: method ? "You chose it." : "Everything is written again, so the new files are clean.", sizeBytes: 1.4 * GB, needBytes: 3.3 * GB, freeBytes: img.endsWith("-full") ? 1.1 * GB : 291 * GB, findings: img.endsWith("-full") ? [FULL] : [] };
+    return { image: img, fromMajor: from, toMajor: to, method: method ?? "dump", why: method ? "You chose it." : "Everything is written again, so the new files are clean.", sizeBytes: 1.4 * GB, needBytes: 3.3 * GB, freeBytes: img.endsWith("-full") ? 1.1 * GB : 291 * GB, findings: img.endsWith("-full") ? [FULL, ...WARNINGS] : img.endsWith("-warns") ? [...WARNINGS, TEXT] : [] };
   }
 
   const changed = (id: string, r: UpgradeRun, kind = "restore.updated") => {
@@ -204,7 +220,7 @@ export function createMockUpgrade(server: MockServer, opts: { latency?: number; 
         r.compared = h === "differs" ? { ...COMPARED, differences: ["the rows of public.orders in app: 18230 and 18229"] } : COMPARED;
         if (h === "differs") {
           s.state = "running";
-          throw new Bad({ code: "compare_failed", what: "The upgraded copy is not the same", why: "1 things differ. First: the rows of public.orders in app: 18230 and 18229.", fix: "Try pg_upgrade as the method. The log lists everything that differs." });
+          throw new Bad({ code: "compare_failed", what: "The upgraded copy is not the same", why: "Differences: 1. First: the rows of public.orders in app: 18230 and 18229.", fix: "Try pg_upgrade as the method. The log lists everything that differs." });
         }
       }
       if (r.mode === "rehearsal") Object.assign(r, { estimateMs: step * 4, estimateMaxMs: step * 6 });
@@ -247,6 +263,7 @@ export function createMockUpgrade(server: MockServer, opts: { latency?: number; 
     },
     async act(id, input) {
       await sleep(latency);
+      if (refusal === "forbidden") throw no(403, "forbidden", "Not allowed", "forbidden: you may not deploy this resource");
       const l = of(id);
       const rehearsal = l.find((r) => r.mode === "rehearsal" && r.state === "done");
       const run = l.find((r) => r.mode === "run");

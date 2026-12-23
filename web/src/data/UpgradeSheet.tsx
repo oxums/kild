@@ -61,7 +61,7 @@ import {
   type UpgradeRun,
   type UpgradeState,
 } from "./upgrade-logic";
-import { act, goBack, keepLabel, keepVersion, stopUpgrade, upgradeNow, useUpgrade, useUpgradesOn } from "./upgrade-ops";
+import { UpgradeHelp, act, goBack, keepLabel, keepVersion, stopUpgrade, upgradeNow, useUpgrade, useUpgradesOn } from "./upgrade-ops";
 
 const UpgradeLog = lazy(() => import("./UpgradeLog").then((m) => ({ default: m.UpgradeLog })));
 
@@ -163,15 +163,15 @@ export function UpgradeSheet({ envId, id, image: asked, open, onClose }: { envId
         title={`Upgrade ${name}`}
         description={
           <span className="flex h-5 min-w-0 items-center gap-1.5 font-mono text-2xs text-fg-subtle">
-            <span className="truncate">{showsRun?.fromImage ?? s?.image ?? ""}</span>
+            <span className="max-w-1/2 shrink-0 truncate" title={showsRun?.fromImage ?? s?.image}>{showsRun?.fromImage ?? s?.image ?? ""}</span>
             <ArrowRight size={11} className="shrink-0" aria-label="to" />
-            <span className="truncate text-fg-muted">{(showsRun?.toImage ?? image) || "a newer version"}</span>
+            <span className="truncate text-fg-muted" title={showsRun?.toImage ?? image}>{(showsRun?.toImage ?? image) || "a newer version"}</span>
             {size > 0 && <span className="shrink-0">· {bytes(size)}</span>}
           </span>
         }
         footer={
           <>
-            <Button variant="ghost" icon={ScrollText} className={cn("mr-auto", !n && "invisible")} onClick={() => setLog(n && { run: n.id, open: true })}>
+            <Button variant="ghost" icon={ScrollText} className={cn("mr-auto", !n && "invisible max-sm:hidden")} onClick={() => setLog(n && { run: n.id, open: true })}>
               Log
             </Button>
             {/* The same two buttons in every stage: the focus stays where it is when a step ticks. */}
@@ -191,9 +191,12 @@ export function UpgradeSheet({ envId, id, image: asked, open, onClose }: { envId
           <ProblemCard
             problem={problemOf(q.error)}
             actions={
-              <Button size="sm" icon={RotateCw} onClick={() => q.refetch()}>
-                Try again
-              </Button>
+              <>
+                <UpgradeHelp />
+                <Button size="sm" icon={RotateCw} onClick={() => q.refetch()}>
+                  Try again
+                </Button>
+              </>
             }
           />
         ) : (
@@ -209,9 +212,12 @@ export function UpgradeSheet({ envId, id, image: asked, open, onClose }: { envId
                     <ProblemCard
                       problem={problemOf(problem)}
                       actions={
-                        <Button size="xs" variant="ghost" onClick={() => setUpgradeUi({ problem: null })}>
-                          Dismiss
-                        </Button>
+                        <>
+                          <UpgradeHelp />
+                          <Button size="xs" variant="ghost" onClick={() => setUpgradeUi({ problem: null })}>
+                            Dismiss
+                          </Button>
+                        </>
                       }
                     />
                   </motion.div>
@@ -239,6 +245,8 @@ export function UpgradeSheet({ envId, id, image: asked, open, onClose }: { envId
                         pending={plan.isFetching}
                         error={plan.error}
                       />
+                    ) : stage === "unsupported" ? (
+                      <UpgradeHelp className="" />
                     ) : (
                       showsRun && (
                         <RunBody
@@ -289,7 +297,7 @@ function Headline({ s, n, stage }: { s: UpgradeState | undefined; n: UpgradeRun 
   const reduce = useReduce();
   if (!s || !stage)
     return (
-      <div className="flex min-h-[96px] flex-col gap-2 pt-1" aria-busy>
+      <div className="flex min-h-[100px] flex-col gap-2 pt-1" aria-busy>
         <Skeleton className="h-6 w-64" />
         <Skeleton className="h-4 w-full" />
         <Skeleton className="h-4 w-48" />
@@ -299,7 +307,7 @@ function Headline({ s, n, stage }: { s: UpgradeState | undefined; n: UpgradeRun 
   const clock = busy && n ? writesClock(s, n, now) : null;
   const Mark = stage === "upgraded" || stage === "back" ? CircleCheck : stage === "failed" ? AlertTriangle : null;
   return (
-    <div className="flex min-h-[96px] flex-col">
+    <div className="flex min-h-[100px] flex-col">
       <div className="flex items-center gap-2">
         {Mark && (
           <motion.span key={stage} initial={{ opacity: 0, scale: reduce ? 1 : 0.5 }} animate={{ opacity: 1, scale: 1 }} transition={bouncy} className={stage === "failed" ? "text-crashed" : "text-live"}>
@@ -393,7 +401,7 @@ function PlanBody({
       ) : !typed ? (
         <p className="text-xs text-fg-muted">Type the image of the newer version, then press Enter.</p>
       ) : error && !pending ? (
-        <ProblemCard problem={problemOf(error)} />
+        <ProblemCard problem={problemOf(error)} actions={<UpgradeHelp />} />
       ) : !plan ? (
         <div className="flex flex-col gap-2" aria-busy aria-label="Looking at the database">
           <Skeleton className="h-4 w-full" />
@@ -440,7 +448,13 @@ function RunBody({ r, stage, keeper, onKeep, onChoose, onUse }: { r: UpgradeRun;
   const differences = r.compared?.differences ?? [];
   return (
     <>
-      {stage === "failed" && r.error && (cause ? <div role="alert"><FindingRow f={cause} onUse={onUse} /></div> : <ProblemCard problem={r.error} />)}
+      {stage === "failed" && r.error && (cause ? <div role="alert"><FindingRow f={cause} onUse={onUse} /></div> : <ProblemCard problem={r.error} actions={<UpgradeHelp />} />)}
+      {/* Known from the start, so it stands above what arrives while it runs. */}
+      {r.method && r.mode !== "revert" && (
+        <p className="text-xs text-pretty text-fg-subtle">
+          Method: {methodName[r.method]}. {settingNode(r.why ?? "")}
+        </p>
+      )}
       {r.compared && (
         <p className="flex gap-1.5 text-xs text-pretty text-fg-muted">
           {differences.length ? <AlertTriangle size={14} className="mt-px shrink-0 text-crashed" aria-hidden /> : <CircleCheck size={14} className="mt-px shrink-0 text-live" aria-hidden />}
@@ -455,11 +469,6 @@ function RunBody({ r, stage, keeper, onKeep, onChoose, onUse }: { r: UpgradeRun;
         </ul>
       )}
       <Findings list={rest} onUse={onUse} />
-      {r.method && r.mode !== "revert" && (
-        <p className="text-xs text-pretty text-fg-subtle">
-          Method: {methodName[r.method]}. {settingNode(r.why ?? "")}
-        </p>
-      )}
       {stage === "rehearsed" && (
         <div>
           <Button size="sm" variant="ghost" className="-ml-2.5" onClick={onChoose}>
@@ -531,13 +540,14 @@ function FindingRow({ f, onUse }: { f: Finding; onUse(image: string): void }) {
             {settingNode(f.fix)}
           </p>
         )}
-        {images.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1.5">
+        {(images.length > 0 || f.level === "block") && (
+          <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
             {images.map((img) => (
               <Button key={img} size="xs" variant="secondary" onClick={() => onUse(img)}>
                 Use {img}
               </Button>
             ))}
+            {f.level === "block" && <UpgradeHelp className="" />}
           </div>
         )}
       </div>

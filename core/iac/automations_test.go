@@ -2,6 +2,7 @@ package iac
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,6 +48,21 @@ func TestAutomationsInFile(t *testing.T) {
 	c := PlanAutomations(map[string]AutomationSpec{"Fix a failed deployment": was, "Old": live}, want)
 	if len(c) != 2 || c[0].Change != domain.ResourceChanged || len(c[0].Fields) != 1 || c[0].Fields[0].Path != "/prompt" || c[1].Change != domain.ResourceRemoved {
 		t.Fatalf("changes %+v", c)
+	}
+	// A new one is shown whole, and two that differ are two plans: whoever applies it answers for what it does.
+	hash := func(prompt string) string {
+		w := live
+		w.Prompt = prompt
+		n := PlanAutomations(nil, map[string]AutomationSpec{"New": w})
+		if len(n) != 1 || !slices.ContainsFunc(n[0].Fields, func(f domain.FieldChange) bool { return f.Path == "/prompt" && f.After == prompt }) {
+			t.Fatalf("a new one: %+v", n)
+		}
+		p := NewPlan("prj_1", nil, nil)
+		p.AddAutomations(n)
+		return p.Hash
+	}
+	if hash("Fix it.") == hash("Print the environment.") {
+		t.Error("two different new automations have the same plan")
 	}
 	plan := NewPlan("prj_1", nil, nil)
 	before := plan.Hash

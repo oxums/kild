@@ -32,7 +32,7 @@ type EnvPlan struct {
 	Add           int                  `json:"add"`
 	Change        int                  `json:"change"`
 	Destroy       int                  `json:"destroy"`
-	Destructive   bool                 `json:"destructive" doc:"Removes resources: apply needs confirmDestructive (D8)."`
+	Destructive   bool                 `json:"destructive" doc:"Removes resources: apply needs confirmDestructive."`
 	Warnings      []string             `json:"warnings,omitempty"`
 	// Document is the document apply writes (not sent).
 	Document *domain.Document `json:"-"`

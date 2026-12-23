@@ -80,6 +80,7 @@ func PlanAutomations(live, want map[string]AutomationSpec) []ResourceChange {
 		switch {
 		case !isLive:
 			c.Change = domain.ResourceAdded
+			diffValues(nil, map[string]any{}, jsonValue(w), &c.Fields) // all of it: it runs with the rights of whoever applies it
 		case !wanted:
 			c.Change = domain.ResourceRemoved
 		default:

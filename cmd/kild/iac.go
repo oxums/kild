@@ -13,11 +13,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -62,7 +64,7 @@ func init() {
 		Use:   "apply [plan.json]",
 		Short: "Make the live environments match the project file",
 		Long: "Plans again, shows the plan and asks before applying it (--yes skips the question). With a saved plan (kild plan --out) it applies exactly that plan, " +
-			"and refuses if anything changed since. Removing resources needs --confirm-destructive, even with --yes (D8). Each changed environment gets one new revision; " +
+			"and refuses if anything changed since. Removing resources needs --confirm-destructive, even with --yes. Each changed environment gets one new revision; " +
 			"--deploy also deploys what changed.",
 		Example: "  kild apply\n  kild apply --yes --deploy\n  kild apply plan.json\n  kild apply --create-environments --create-project",
 		Args:    cobra.MaximumNArgs(1),
@@ -430,9 +432,16 @@ func renderPlan(w *tw, project string, p *iac.Plan) {
 		w.printf("%s\n", w.paint(rBold, "automations"))
 		for _, a := range p.Automations {
 			w.printf("  %s %s\n", w.paint(col[a.Change], sym[a.Change]), w.paint(col[a.Change], a.Key))
-			for _, f := range a.Fields {
-				w.printf("      %s %s %s %s\n", w.paint(rDim, iac.Dotted(f.Path)+":"), fieldValue(w, f.Before, 30), w.paint(rDim, arrow(w)), fieldValue(w, f.After, 40))
+			for _, f := range a.Fields { // the new value whole: a prompt is what the agent will do with your rights
+				if a.Change == domain.ResourceAdded {
+					w.printf("      %s %s\n", w.paint(rDim, iac.Dotted(f.Path)+":"), fieldValue(w, f.After, math.MaxInt))
+					continue
+				}
+				w.printf("      %s %s %s %s\n", w.paint(rDim, iac.Dotted(f.Path)+":"), fieldValue(w, f.Before, 30), w.paint(rDim, arrow(w)), fieldValue(w, f.After, math.MaxInt))
 			}
+		}
+		if slices.ContainsFunc(p.Automations, func(a iac.ResourceChange) bool { return a.Change != domain.ResourceRemoved }) {
+			w.printf("  %s\n", w.paint(rDim, "Once applied, the added and changed ones run as you, with your permissions."))
 		}
 		w.blank()
 	}
@@ -632,7 +641,7 @@ func confirmApply(p *iac.Plan, saved bool) error {
 	}
 	if p.Destructive && !iacf.confirmDestructive {
 		if !interactive() {
-			return &cliError{What: "The plan destroys resources", Why: fmt.Sprintf("Applying it removes %s and their data; that cannot be undone. --yes alone never destroys anything (D8).", plural(p.Destroy, "resource")),
+			return &cliError{What: "The plan destroys resources", Why: fmt.Sprintf("Applying it removes %s and their data; that cannot be undone. --yes alone never destroys anything.", plural(p.Destroy, "resource")),
 				Fix: "Review the plan above, then confirm:", Cmd: "kild apply --confirm-destructive", Code: "confirmation_required"}
 		}
 		ok, err := confirm("apply", fmt.Sprintf("Destroy %s? This cannot be undone.", plural(p.Destroy, "resource")), false)

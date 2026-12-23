@@ -35,7 +35,7 @@ type IaCApplyInput struct {
 	IaCFileInput
 	Hash               string           `json:"hash" minLength:"1" doc:"The hash of the plan you reviewed. Apply plans again and refuses (409 plan_stale) when the result differs."`
 	BaseRevisions      map[string]int64 `json:"baseRevisions,omitempty" doc:"The plan's base revision per environment, to name what moved in a 409."`
-	ConfirmDestructive bool             `json:"confirmDestructive,omitempty" doc:"Required when the plan removes resources (D8)."`
+	ConfirmDestructive bool             `json:"confirmDestructive,omitempty" doc:"Required when the plan removes resources."`
 	CreateEnvironments bool             `json:"createEnvironments,omitempty" doc:"Create the file's environments that do not exist yet."`
 	Message            string           `json:"message,omitempty" maxLength:"2000" doc:"Revision message. Default: \"kild apply\"."`
 	Deploy             bool             `json:"deploy,omitempty" doc:"Deploy what changed (and stop what was removed), like applying staged changes with deploy. Needs the deploy permission."`
@@ -110,7 +110,7 @@ func (s *Server) registerIaC() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "iac-apply", Method: http.MethodPost, Path: "/v1/projects/{id}/iac/apply", Tags: []string{"Infrastructure as code"},
 		Summary: "Apply a project file", Description: "Plans again inside one transaction and refuses with 409 plan_stale when the result differs from the plan you reviewed (an environment moved, or the file changed). " +
-			"Removing resources needs confirmDestructive (428 otherwise, D8); missing environments are created only with createEnvironments. Each changed environment gets one new revision (compare-and-swap on its head); with deploy, what changed is deployed.",
+			"Removing resources needs confirmDestructive (428 otherwise); missing environments are created only with createEnvironments. Each changed environment gets one new revision (compare-and-swap on its head); with deploy, what changed is deployed.",
 		Errors: []int{409, 413, 422, 428}},
 		func(ctx context.Context, in *applyIn) (*struct{ Body *IaCApplyResult }, error) {
 			p, err := me(ctx)

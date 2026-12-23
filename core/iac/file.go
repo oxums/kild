@@ -63,7 +63,7 @@ type Body struct {
 	Resources       map[string]*Resource   `json:"resources,omitempty" doc:"Resources by key: the resource's private hostname (<key>.internal), a DNS label unique in the environment."`
 	SharedVariables map[string]Var         `json:"sharedVariables,omitempty" doc:"The environment's shared variables."`
 	Bindings        map[string]string      `json:"bindings,omitempty" doc:"Environment-level component bindings: aspect → component instance id."`
-	VolumeGroups    map[string]VolumeGroup `json:"volumeGroups,omitempty" doc:"Volume size groups (D48), by key (a slug of the group's name)."`
+	VolumeGroups    map[string]VolumeGroup `json:"volumeGroups,omitempty" doc:"Volume size groups, by key (a slug of the group's name)."`
 	SharedFiles     map[string]SharedFile  `json:"sharedFiles,omitempty" doc:"Files mounted by several services, by name."`
 }
 
@@ -80,7 +80,7 @@ type Resource struct {
 	Volumes         []Attachment        `json:"volumes,omitempty"`
 	VolumeGroup     string              `json:"volumeGroup,omitempty" doc:"Volumes: the key of the size group it joins."`
 	Spec            map[string]any      `json:"spec,omitempty" doc:"Kind-specific settings: source {image | repo, branch} and config (docs/20-service-settings.md)."`
-	Files           []FileMount         `json:"files,omitempty" doc:"Single files mounted into the service (D24), matched to the live ones by path."`
+	Files           []FileMount         `json:"files,omitempty" doc:"Single files mounted into the service, matched to the live ones by path."`
 }
 
 // Attachment mounts a volume resource.

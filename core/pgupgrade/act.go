@@ -475,8 +475,9 @@ func (m *Manager) drop(ctx context.Context, r *store.Restore, w *work, onTx func
 
 // Run deletes old volumes whose time is over, until ctx ends.
 func (m *Manager) Run(ctx context.Context) {
+	start := time.Now()
 	for {
-		m.Expire(ctx, time.Now())
+		m.Expire(ctx, start.Add(time.Since(start))) // the time that really passed: a clock set ahead must not end the time to go back
 		t := time.NewTimer(setExpire.Get(m.Config, config.Instance))
 		select {
 		case <-ctx.Done():

@@ -186,7 +186,7 @@ func TestNoEmptyVolumes(t *testing.T) {
 	c.refused(live, "no longer names its own container backend", "the named volumes of agent:docker", "(1) Leave only this service")
 
 	// Rollbacks bring their own backend, and find their old data there.
-	live = c.waitState(c.rollback(first), domain.DeployActive, 15*time.Second)
+	c.waitState(c.rollback(first), domain.DeployActive, 15*time.Second)
 	live = c.waitState(c.rollback(named), domain.DeployActive, 15*time.Second)
 
 	// Without its data it would be a new, empty volume.
@@ -205,9 +205,9 @@ func TestEmptyVolumesLetThrough(t *testing.T) {
 	t.Parallel()
 	c, vol := places(t, nil)
 	c.set(config.ScopeInstance, "", "v", "agent:image") // a first deployment has nothing to compare with
-	live := c.goes()
+	c.goes()
 	c.set(config.ScopeInstance, "", "v", "agent:dir") // the volume never held anything
-	live = c.goes()
+	live := c.goes()
 	c.write("server", deploy.VolumeKey(c.env.ID, vol), "rows", "precious")
 
 	// A new environment, a preview for one, starts on its own volumes.

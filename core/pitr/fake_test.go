@@ -1219,7 +1219,7 @@ func (r *rig) run(id, vol string, pg *fakePG) {
 func (r *rig) keepSlot(_ context.Context, envID, resID, slot string, keep bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if envID != r.env.ID || resID != r.db { // another environment's, not a group
+	if r.pg == nil || envID != r.env.ID || resID != r.db { // a real Postgres, or another environment's: not a group
 		return nil
 	}
 	r.told = append(r.told, fmt.Sprintf("%s keep=%v made=%v", slot, keep, slices.Contains(r.pg.slotList(), slot)))

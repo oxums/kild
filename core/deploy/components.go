@@ -46,9 +46,13 @@ func init() {
 	names := map[string]string{KindContainer: "container backend", KindBuilder: "builder", KindCache: "build cache", KindNetwork: "network",
 		KindIngress: "router (ingress)", KindSource: "source provider", KindVolume: "volume driver"}
 	for _, k := range []string{KindContainer, KindBuilder, KindCache, KindNetwork, KindIngress, KindSource, KindVolume} {
+		more := ""
+		if k == KindContainer || k == KindVolume {
+			more = " Services keep the data of their volumes where it is: one whose volumes would start empty with the new choice is not deployed, and says how to go on."
+		}
 		setInstance[k] = config.NewString("deploy.instance."+k, "",
 			config.Desc("Default "+names[k], "Component instance id deployments use for the "+names[k]+" when the resource and environment bind none. "+
-				"Empty: the instance marked default for its kind, or the only one."),
+				"Empty: the instance marked default for its kind, or the only one."+more),
 			config.In(config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment), config.IsAdvanced(), config.WidgetOf("instance:"+k))
 	}
 }

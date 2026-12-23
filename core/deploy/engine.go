@@ -35,6 +35,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -357,6 +358,11 @@ func (e *Engine) Create(ctx context.Context, tx store.Tx, req Request) (*domain.
 		return nil, err
 	}
 	snap.Bindings = b
+	if len(snap.Volumes) > 0 {
+		if snap.Chosen, err = e.chosen(ctx, e.chain(req.Env.ProjectID, req.Env.ID), req.Doc, r); err != nil {
+			return nil, err
+		}
+	}
 	id := domain.NewID(domain.PrefixDeployment)
 	if err := e.freezeVariables(ctx, tx, req, id, snap, defPort); err != nil {
 		snap.Error = err.Error()
@@ -803,10 +809,25 @@ func (e *Engine) step(ctx context.Context, d *domain.Deployment, snap *Snapshot)
 
 func (e *Engine) stepQueued(ctx context.Context, d *domain.Deployment, snap *Snapshot) (bool, error) {
 	// One deployment in flight per resource: newer ones supersede older ones.
-	list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID,
-		States: []domain.DeploymentState{domain.DeployQueued, domain.DeployWaiting, domain.DeployBuilding, domain.DeployDeploying}}, store.Page{Limit: 100})
+	inFlight := func() (store.List[*domain.Deployment], error) {
+		return e.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID,
+			States: []domain.DeploymentState{domain.DeployQueued, domain.DeployWaiting, domain.DeployBuilding, domain.DeployDeploying}}, store.Page{Limit: 100})
+	}
+	list, err := inFlight()
 	if err != nil {
 		return true, err
+	}
+	if len(snap.Volumes) > 0 && !slices.ContainsFunc(list.Items, func(o *domain.Deployment) bool { return o.ID > d.ID }) {
+		// Before it takes the place of one in flight, and again when it goes on after a wait (volume_place.go).
+		if why, err := e.emptyVolumes(ctx, d, snap); err != nil {
+			return true, err
+		} else if why != "" {
+			_, err := e.fail(ctx, d, domain.DeployFailed, why)
+			return true, err
+		}
+		if list, err = inFlight(); err != nil { // asking may have taken a while
+			return true, err
+		}
 	}
 	for _, o := range list.Items {
 		switch {

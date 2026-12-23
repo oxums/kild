@@ -39,6 +39,7 @@ type Snapshot struct {
 	Hostname  string            `json:"hostname,omitempty"` // effective hostname (DNS alias on the private network)
 	Image     string            `json:"image,omitempty"`    // what to run when known up front (image source, rollback)
 	Bindings  map[string]string `json:"bindings,omitempty"` // kind → component instance id
+	Chosen    map[string]Chosen `json:"chosen,omitempty"`   // with volumes: where the backend and the volume driver came from
 	Git       vars.Git          `json:"git,omitempty"`
 	Volumes   []Mount           `json:"volumes,omitempty"`
 	Files     []SnapFile        `json:"files,omitempty"` // rendered file mounts (D24)

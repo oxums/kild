@@ -79,6 +79,8 @@ Both versions share the service's databases while a release runs: keep schema ch
 
 The picker at the top of Deploy chooses the container backend instance the service runs on (services, databases and cron jobs; functions choose a runner instead). **Default** names the instance it resolves to now and where that comes from: the environment's `backend` binding, `deploy.instance.c`, the instance marked default, or the only enabled one. Each other row is an instance with its component's icon and what it trades: `c/container` is fastest and shares the host's kernel; `c/gvisor` puts a user-space kernel in between (strongest isolation, slower system calls and disk I/O); `c/docker` runs on an existing Docker or Podman daemon with its own networks and named volumes. The card's context menu has the same choices under **Container backend ›**.
 
+A deployment is refused when a volume of the service would start empty because a setting, the environment's binding or the default gives it another backend or volume driver (`emptyVolumes` in `core/deploy/volume_place.go`). It is checked before anything is stopped, against the last deployment that went live. A choice on the service itself is let through, because the picker says it first. Naming the backend a service runs on also keeps the volume driver its data is with.
+
 A backend that can't run the service is listed but disabled, with why and how to fix it:
 
 | Reason | Fix |

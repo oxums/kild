@@ -19,8 +19,10 @@ import (
 
 // baseScript streams the cluster as a tar. -X none: the log it needs is in the
 // archive anyway, and nothing else can be written next to a tar on standard output.
+// Postgres 13 puts its manifest into that tar without padding, which busybox
+// (Alpine images) refuses to unpack.
 const baseScript = `unset PGHOST PGHOSTADDR PGOPTIONS; export PGAPPNAME=` + baseApp + `; [ "$KILD_SU" != on ] || export PGOPTIONS="-c lc_messages=C"; export PGPASSWORD="${POSTGRES_PASSWORD:-$PGPASSWORD}"; B=$(command -v pg_basebackup || ls /usr/lib/postgresql/*/bin/pg_basebackup 2>/dev/null | tail -1); ` +
-	`[ -n "$B" ] || { echo "pg_basebackup is not in this image" >&2; exit 127; }; exec "$B" -h 127.0.0.1 -p "${PGPORT:-5432}" -U "${POSTGRES_USER:-${PGUSER:-postgres}}" -w -D - -F tar -X none -c fast -l "kild $KILD_LABEL"`
+	`[ -n "$B" ] || { echo "pg_basebackup is not in this image" >&2; exit 127; }; M=; ! "$B" --help | grep -q -e --no-manifest || M=--no-manifest; exec "$B" $M -h 127.0.0.1 -p "${PGPORT:-5432}" -U "${POSTGRES_USER:-${PGUSER:-postgres}}" -w -D - -F tar -X none -c fast -l "kild $KILD_LABEL"`
 
 // baseApp names the connections of a base backup. One whose container backend
 // can't stop a command (docker exec) would otherwise keep them after a timeout.

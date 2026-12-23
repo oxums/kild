@@ -740,6 +740,25 @@ func TestRecoveryCommands(t *testing.T) {
 	}
 }
 
+// Postgres 13 and later write a manifest into the tar, 13 in a way that
+// busybox can't unpack. A tool that does not know the option is not given it.
+func TestBaseWithoutManifest(t *testing.T) {
+	shell, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh here; the live test runs it in CI")
+	}
+	for help, want := range map[string]bool{"  --no-manifest  suppress": true, "  --no-sync": false} {
+		dir := t.TempDir()
+		must(t, os.WriteFile(filepath.Join(dir, "pg_basebackup"), []byte("#!/bin/sh\nif [ \"$1\" = --help ]; then echo '"+help+"'; else echo \"$@\"; fi\n"), 0o700))
+		c := exec.Command(shell, "-c", "PATH=.:$PATH; "+baseScript)
+		c.Dir = dir
+		out, err := c.CombinedOutput()
+		if err != nil || strings.Contains(string(out), "--no-manifest") != want || !strings.Contains(string(out), "-X none") {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+}
+
 // The clock ran an hour ahead for a while. Commits from then carry times that
 // come only later, so Postgres would stop at the first of them: no moment
 // between the jump and the correction may be offered.

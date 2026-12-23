@@ -363,7 +363,15 @@ To check it before you pack it, run `kild conformance --kind egress --wasm targe
 | "the sandbox did not start" | The kernel is older than 5.13, or Landlock is off. Use a newer kernel, or add `landlock` to the `lsm=` boot option |
 | A call ends after 30 seconds, or the component ran out of memory | Raise `component.wasm.call_timeout` or `component.wasm.memory` |
 | "the request to … has … bytes and a component in WebAssembly takes …" | Raise `component.wasm.max_message` |
-| "it is made of more parts than it may have" | Build it from fewer modules, or raise `component.wasm.instances` |
+| "the component is made of more parts than it may have" | Build it from fewer modules, or raise `component.wasm.instances` |
+| "holds more than 4096 handles at once" | Drop requests, responses and streams when you are done with them, or raise `component.wasm.handles` |
+| "asked for tables of … elements together" | Build it smaller, or raise `component.wasm.table_elements` |
+| "the component imports wasi:http/…, … its package does not declare that" | Add the hosts it needs as `internet` under `permissions` in `manifest.yaml`, and pack it again |
+| "the component imports …, which Kild does not have for components" | A library needs something the sandbox does not have. Build without it, or as a program |
+| "the component is built for kild:component …" | Update Kild if the component is newer. Otherwise build it with the SDK of your Kild |
+| "Kild refused this component's request to …" in its log | The host is not in `manifest.yaml`, or the address is private. The line says which. For an address in your own network, an admin adds it to `component.wasm.allow_cidrs` |
+| "the component was not ready within …" | A large component takes long to compile on a small server. Raise `component.wasm.start_timeout` |
+| "its program ended by itself" | `main` returned. It has to be `kild_component::main(..)`, which waits for calls |
 | "waited for the call before it" | The component does one call at a time, and the one before was slow. Make it shorter, or build the component as a program |
 | `needs egress contract …` | The component and this Kild speak different versions. Update the one that is older |
 | `Python 3.11 is not installed` | The message ends with the command for your system. Then run `kild components packages rescan` |

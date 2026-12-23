@@ -242,6 +242,8 @@ What components built with the Spin SDK find here:
 
 Kild reads each component it can reach and says whether the runner has every interface it asks for. One that needs something else is not imported, and the list names the interface. Many older Spin components are core modules and have to be built again for `wasm32-wasip2`. When a component cannot be read yet, the list says that the first deployment checks it. A private registry that Kild has no login for is named too.
 
+Not what you wanted? Until you deploy, discard the changes in the draft and nothing has happened. Afterwards, delete the functions, stores and databases it made on the canvas like any others.
+
 Import the same application again after it changed, and Kild updates the functions it made, also when you renamed them. What you changed yourself stays. Components that are gone from the file are listed and not deleted. The application is recognised by its `name`, so two different ones with the same name should go into different environments.
 
 ## Use Kild's stores, queues, buckets and databases
@@ -628,6 +630,9 @@ A **501** "No fetch handler", "No scheduled handler" or "No queue handler" from 
 | "the component imports …, which this runner does not provide", "… is something this runner does not have" | A library needs an interface that f/wasm does not have | Build without it, or join in the part that is missing with `wac plug`. **What it uses** in the Code tab names the usual library |
 | "The function does not compile" on deploy | The compiler found errors; the first are in the message | Fix them in the **Code** tab, where **Compile** underlines them |
 | "This runner takes source files" on upload | The function runs on another runner | **Settings → Runner**: pick f/wasm |
+| "a file of shared compiled code does not match its signature" in the server's log | The file was damaged, or `functions.trigger.token_key` is a new one | Nothing: Kild deleted it and compiles again. If it keeps coming back, check the server's disk |
+| "compiled code could not be kept" in the server's log | The disk is full, or Kild may not write to `wasm-compiled` in its data directory | Free space, or give the folder back to Kild's user. Functions run all the same |
+| "compiled code from Kild's shared cache was not used" in the component's log | The runner did not accept the signature or the version, and compiled the function itself | Nothing, once. If it comes at each deployment, update Kild and `f-wasm` together |
 | "no shared compiled code for a function: its runner compiles it" in the server's log | Compiling ahead failed; the function runs all the same | Nothing. The line ends with the reason; `functions.wasm.cache.shared` turns sharing off |
 | "The component comes from elsewhere" on upload | Its source is Git file, Build output or Registry | Set **Settings → Source** to Manual, or change it at the source |
 | "the component is built for kild:function …" on deploy | It is for a newer version of the package than your Kild | Update Kild, or build with the WIT file of the version named |
@@ -638,9 +643,21 @@ A **501** "No fetch handler", "No scheduled handler" or "No queue handler" from 
 | What you see | Why | What to do |
 |---|---|---|
 | "no function runner here runs those" | The server has no f/wasm, or it does not answer | An admin adds **f/wasm** in **Settings → Components** |
+| "Importing Spin applications is turned off" | An admin turned it off, for this project or everywhere | An admin runs `kild config set flags.spin true` |
+| "Kild's image registry is off" | Imported components are kept in it | Turn on `registry.enabled`, restart Kild and import again |
+| "there is no spin_manifest_version", "this is not valid TOML" or another message with a line number | The file is not a `spin.toml`, or has a mistake in that line | Do what the message says. `spin doctor` on your computer finds the same mistakes |
+| "the repository has no spin.toml" | It is in a folder | Give the folder or the file under **Path**, like `apps/shop` |
+| "the repository has no branch …" | The name is wrong | Correct it, or leave it empty for the default branch |
 | "this server has git 2.…, and reading a public repository safely needs 2.37 or newer" | An older git cannot be kept away from addresses of the server's own network | Upgrade git on the server, read the repository through a source provider, or import the text of the `spin.toml` |
 | "it does not exist, or it is private" | The repository cannot be read without a login | Add a source provider that reaches it: **Settings → Components → g/github** |
 | "The repository did not answer within `imports.spin.read_timeout`", or it needs too much of the server's disk | The repository is slow or large | Take the components from a registry, or an admin raises `imports.spin.read_timeout` or `imports.spin.max_disk` |
+| "it redirects more than 5 times" | The address leads to another one again and again | Use the address it ends at, or an admin raises `imports.spin.max_redirects` |
+| "more than the … allowed" components, variables or bytes | The application is larger than an import may be | Split it, or an admin raises the setting in the message: `imports.spin.max_components`, `imports.spin.max_entries` or `imports.spin.max_bytes` |
+| "… wants a login and Kild has none that works" | The component is in a private registry | An admin adds the login to `registry.mirror.logins`, or make the package public |
+| "its source is a download without a sha256 digest", "the file is not the one the manifest names" | Kild takes a download only when the file says which one it has to be | Add or correct `digest = "sha256:…"`. If the file changed and you do not know why, find out first |
+| "Its registry, package or version is not one Kild can read", "its source names no registry" | The source is incomplete | Write it like `{ registry = "ghcr.io", package = "acme:app", version = "1.0.0" }` |
+| "A value is missing" | The application requires a variable and the file has none | Fill it in under **Needs a value**, or add `--set name=value` in a terminal |
+| "Nothing would be imported" | No component can run here, or all are left out | The list says why for each one |
 | "Other imports are running" | The server reads only a few Spin applications at once | Try again in a minute, or an admin raises `imports.spin.parallel` |
 | "It changed since you looked" | The file, a component or the environment changed after the preview | Look at the preview again, then import |
 | A component of a Spin application is under "Has no counterpart" | The line below it says why: an interface f/wasm does not have, a trigger Kild does not have, a file that is not in the repository | Do what the line says, and import again. What was imported before stays |

@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -270,7 +271,7 @@ func rangeText(lo, hi *float64) string {
 		if p == nil {
 			return "…"
 		}
-		return fmt.Sprint(*p)
+		return strconv.FormatFloat(*p, 'f', -1, 64) // 1048576, not 1.048576e+06
 	}
 	return f(lo) + " – " + f(hi)
 }

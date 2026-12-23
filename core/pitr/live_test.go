@@ -192,8 +192,7 @@ func testLive(t *testing.T, image string) {
 		return ok && r.status().State == StateStopped
 	})
 	covered = *r.status().CoveredAt
-	cli(t, "start", name)
-	r.protected()
+	db.start(name)
 	for _, x := range db.rows() {
 		if !x.at.Before(covered) && x.at.Before(stopped) {
 			t.Fatalf("row %d was committed at %s, before the stop at %s, and the window ends at %s", x.id, x.at, stopped, covered)
@@ -203,8 +202,7 @@ func testLive(t *testing.T, image string) {
 
 	// So does a crash.
 	cli(t, "kill", "-s", "KILL", name)
-	cli(t, "start", name)
-	r.protected()
+	db.start(name)
 	covered = db.covered()
 	db.oneArchive(first.ID)
 	db.check("after a crash", covered)
@@ -318,6 +316,14 @@ func (d *liveDB) ask(sql string) [][]string {
 	rows, err := d.try(sql)
 	must(d.r.t, err)
 	return rows
+}
+
+// start waits for the database too: the archive still counts as protected while it replays its log.
+func (d *liveDB) start(name string) {
+	d.r.t.Helper()
+	cli(d.r.t, "start", name)
+	d.r.eventually("the database answers", func() bool { _, err := d.try("SELECT 1"); return err == nil })
+	d.r.protected()
 }
 
 func (d *liveDB) rows() (out []liveRow) {

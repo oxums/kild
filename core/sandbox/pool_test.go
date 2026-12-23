@@ -34,13 +34,13 @@ type warm struct {
 	t           *testing.T
 	backend     map[string]any
 	free, total uint64
-	digests     map[string]string // what the registry has now
-	saving      func()            // runs while a machine is being saved
-	saved       func()            // runs once it is, before the server hears of it
-	refuse      func() error      // what a save answers instead
-	broken      string            // why no start from files alone works
-	keep        error             // what deleting a checkpoint answers instead
-	lost        bool              // a start works, and its answer gets lost
+	digests     map[string]string         // what the registry has now
+	saving      func()                    // runs while a machine is being saved
+	saved       func(ctx context.Context) // runs once it is, before the server hears of it
+	refuse      func() error              // what a save answers instead
+	broken      string                    // why no start from files alone works
+	keep        error                     // what deleting a checkpoint answers instead
+	lost        bool                      // a start works, and its answer gets lost
 	mu          sync.Mutex
 	disk        map[string]bool
 }
@@ -197,7 +197,7 @@ func (b savingBackend) Checkpoint(ctx context.Context, r *connect.Request[contai
 		b.w.mu.Unlock()
 		if f := b.w.saved; f != nil {
 			b.w.saved = nil
-			f()
+			f(ctx)
 		}
 	}
 	return res, err
@@ -569,7 +569,7 @@ func TestPoolWhileATemplateIsMade(t *testing.T) {
 		w.m.TendPool(w.ctx)
 		w.start(sandbox.FromPool, sandbox.SandboxCreate{Image: "a"}) // another one waits already
 	}
-	w.saved = func() { during++; w.m.TendPool(w.ctx) } // no record names it yet
+	w.saved = func(context.Context) { during++; w.m.TendPool(w.ctx) } // no record names it yet
 	p := w.tend()
 	if during != 2 || len(p.Templates) != 2 || len(w.checkpoints()) != 2 {
 		t.Fatalf("%d passes during it, %+v, %v", during, p.Templates, w.checkpoints())
@@ -649,14 +649,14 @@ func TestLeftoverCheckpoints(t *testing.T) {
 		}
 	}
 	w.saving = func() { w.m.Reap(w.ctx) }
-	w.saved = func() { w.m.Reap(w.ctx) }
+	w.saved = func(context.Context) { w.m.Reap(w.ctx) }
 	_, err := w.m.TakeSnapshot(w.ctx, sb.ID, "good", "")
 	must(t, err)
 	w.m.Reap(w.ctx)
 	has(1, "a snapshot that worked, with the reaper beside it")
 
 	w.keep = connect.NewError(connect.CodeAborted, errors.New("still being written"))
-	w.saved = w.m.Halt
+	w.saved = func(ctx context.Context) { w.m.Halt(); <-ctx.Done() } // the save hears of it a moment later
 	if _, err := w.m.TakeSnapshot(w.ctx, sb.ID, "cut off", ""); err == nil {
 		t.Fatal("it has no record, and nobody was told")
 	}

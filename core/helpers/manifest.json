@@ -175,6 +175,81 @@
           "files": ["release-v1.19.0-aarch64/firecracker-v1.19.0-aarch64", "release-v1.19.0-aarch64/jailer-v1.19.0-aarch64"]
         }
       }
+    },
+    {
+      "name": "kild-guest-kernel",
+      "version": "6.18.70",
+      "description": "The Linux kernel microVMs boot (c/microvm), built from kernel.org's sources by tools/guest-kernel.",
+      "homepage": "https://github.com/oxums/kild/releases/tag/microvm-guest-v0.1.0",
+      "checksum_source": "sha256: the release's SHA256SUMS, checked against a download of both",
+      "platforms": {
+        "linux/amd64": {
+          "url": "https://github.com/oxums/kild/releases/download/microvm-guest-v0.1.0/kild-guest-kernel-amd64",
+          "sha256": "605189c2e9630dcecf62be5d3f3223513a6f480dd7f37869ede6010d8f60e8b8",
+          "size": 24357144,
+          "unpacked": 24357144,
+          "archive": "raw",
+          "files": ["kild-guest-kernel"]
+        },
+        "linux/arm64": {
+          "url": "https://github.com/oxums/kild/releases/download/microvm-guest-v0.1.0/kild-guest-kernel-arm64",
+          "sha256": "edc0745ab58b369ce0f9b1e6e80baa5dca8405aa14e6a7c564233f6dd871a20a",
+          "size": 17021440,
+          "unpacked": 17021440,
+          "archive": "raw",
+          "files": ["kild-guest-kernel"]
+        }
+      }
+    },
+    {
+      "name": "kild-init",
+      "version": "0.1.0",
+      "description": "The first program in a microVM (c/microvm, tools/kild-init).",
+      "homepage": "https://github.com/oxums/kild/releases/tag/microvm-guest-v0.1.0",
+      "checksum_source": "sha256: the release's SHA256SUMS, checked against a download of both",
+      "platforms": {
+        "linux/amd64": {
+          "url": "https://github.com/oxums/kild/releases/download/microvm-guest-v0.1.0/kild-init-amd64",
+          "sha256": "78147e481db42e2d0bd2564f655d97b572a9e138a6bfe2de80673b423f68238e",
+          "size": 987968,
+          "unpacked": 987968,
+          "archive": "raw",
+          "files": ["kild-init"]
+        },
+        "linux/arm64": {
+          "url": "https://github.com/oxums/kild/releases/download/microvm-guest-v0.1.0/kild-init-arm64",
+          "sha256": "201c977c0bee29404c7852b99d52d9904b77a1f452ad6de1ba1df37ca13f640e",
+          "size": 921904,
+          "unpacked": 921904,
+          "archive": "raw",
+          "files": ["kild-init"]
+        }
+      }
+    },
+    {
+      "name": "f-wasm",
+      "version": "0.1.0",
+      "description": "Runs WebAssembly functions and components in WebAssembly (f/wasm, tools/f-wasm).",
+      "homepage": "https://github.com/oxums/kild/releases/tag/f-wasm-v0.1.0",
+      "checksum_source": "sha256: the release's SHA256SUMS, checked against a download of both",
+      "platforms": {
+        "linux/amd64": {
+          "url": "https://github.com/oxums/kild/releases/download/f-wasm-v0.1.0/f-wasm_0.1.0_linux_amd64.tar.gz",
+          "sha256": "2a16fd2687405e46defff28cbff702220d48d4f967dc527bc87e93b40a2989cf",
+          "size": 10257832,
+          "unpacked": 31488264,
+          "archive": "tar.gz",
+          "files": ["f-wasm"]
+        },
+        "linux/arm64": {
+          "url": "https://github.com/oxums/kild/releases/download/f-wasm-v0.1.0/f-wasm_0.1.0_linux_arm64.tar.gz",
+          "sha256": "ff09d5fd808a83e31431386c4f82d4b36b41d252b95ac328cf260c216acfad02",
+          "size": 8913900,
+          "unpacked": 25986824,
+          "archive": "tar.gz",
+          "files": ["f-wasm"]
+        }
+      }
     }
   ]
 }

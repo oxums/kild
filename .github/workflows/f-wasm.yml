@@ -289,6 +289,7 @@ jobs:
           cd dist
           sha256sum -- *.tar.gz > SHA256SUMS
           cat SHA256SUMS
-          # Not "latest": scripts/install.sh finds Kild's own newest version by that name.
-          gh release create "$GITHUB_REF_NAME" ./*.tar.gz SHA256SUMS --repo "$GITHUB_REPOSITORY" --latest=false --title "f-wasm ${GITHUB_REF_NAME#f-wasm-v}" \
+          # A pre-release is never GitHub's "latest", which is where scripts/install.sh looks for Kild's newest version.
+          # (--latest=false does not help while the repository has no other release.)
+          gh release create "$GITHUB_REF_NAME" ./*.tar.gz SHA256SUMS --repo "$GITHUB_REPOSITORY" --prerelease --title "f-wasm ${GITHUB_REF_NAME#f-wasm-v}" \
             --notes "Kild's WebAssembly function runner, static programs for Linux. Built from $GITHUB_SHA by run $GITHUB_RUN_ID."

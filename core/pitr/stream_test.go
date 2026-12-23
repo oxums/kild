@@ -751,10 +751,11 @@ func TestLagNotices(t *testing.T) {
 	for range 3 {
 		r.m.tellLag(r.ctx, w, w.live(r.ctx, late), late)
 	}
-	if count("pitr.lagging") != 1 {
-		t.Fatalf("%d warnings", count("pitr.lagging"))
+	// The manager's own look, on the real clock, may say "recovered" in between: then the next call warns again.
+	if back, warned := count("pitr.recovered"), count("pitr.lagging"); warned < 1 || warned > back+1 {
+		t.Fatalf("%d warnings, %d times recovered", warned, back)
 	}
-	r.eventually("recovered", func() bool { return count("pitr.recovered") == 1 })
+	r.eventually("recovered", func() bool { return count("pitr.recovered") == count("pitr.lagging") })
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !slices.ContainsFunc(r.events, func(e domain.Event) bool {

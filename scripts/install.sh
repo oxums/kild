@@ -2198,7 +2198,7 @@ resolve_version() {
 			_rv_loc=$(wget -S --spider -T "$NET_TIMEOUT" -t 2 "$_rv_url" 2>&1 | sed -n 's/^ *[Ll]ocation: *//p' | tail -n 1)
 			[ -n "$_rv_loc" ] || { wget -q --spider -T "$NET_TIMEOUT" "$_rv_url" 2>"$STAGE/dl.err"; net_fail fetch "Cannot find the latest kild release" "$_rv_url" 4; }
 		fi
-		case $_rv_loc in */tag/*) VERSION=${_rv_loc##*/tag/} ;; *) VERSION='' ;; esac
+		case $_rv_loc in */tag/v[0-9]*) VERSION=${_rv_loc##*/tag/} ;; *) VERSION='' ;; esac # not a release of its parts (f-wasm-v…)
 	elif [ "$BASE_URL" = "$GITHUB_BASE_URL" ]; then
 		_rv_url="$API_URL?per_page=30"
 		if ! download "$_rv_url" "$STAGE/latest.json"; then

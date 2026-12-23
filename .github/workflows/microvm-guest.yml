@@ -191,5 +191,6 @@ jobs:
 
           Built from $GITHUB_SHA by run $GITHUB_RUN_ID.
           EOF
-          # Not the latest one: that is how scripts/install.sh finds Kild's newest version.
-          gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" --latest=false --title "microVM guest ${GITHUB_REF_NAME#microvm-guest-v}" --notes-file ../notes.md
+          # A pre-release is never GitHub's "latest", which is where scripts/install.sh looks for Kild's newest version.
+          # (--latest=false does not help while the repository has no other release.)
+          gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" --prerelease --title "microVM guest ${GITHUB_REF_NAME#microvm-guest-v}" --notes-file ../notes.md

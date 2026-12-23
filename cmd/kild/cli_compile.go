@@ -73,11 +73,12 @@ func (d compileMessage) String() string {
 }
 
 func functionCompileCmd() *cobra.Command {
-	return &cobra.Command{
+	var output bool
+	c := &cobra.Command{
 		Use: "compile [function]", Short: "Compile a function to WebAssembly on the server, without deploying it",
 		Long: "Compiles your working copy of a function on f/wasm (or its saved code) and prints the compiler's messages as file:line:column, which terminals and editors make links of. " +
-			"It exits with 1 when the code does not compile. Ctrl+C stops the compile.",
-		Example: "  kild function resize compile", Args: cobra.MaximumNArgs(1), ValidArgsFunction: completeServices,
+			"It exits with 1 when the code does not compile. Ctrl+C stops the compile. --output also prints what the compiler and the package tools said.",
+		Example: "  kild function resize compile\n  kild function resize compile --output", Args: cobra.MaximumNArgs(1), ValidArgsFunction: completeServices,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, err := newScope(cmd)
 			if err != nil {
@@ -103,10 +104,14 @@ func functionCompileCmd() *cobra.Command {
 				sp.end(gNone, "")
 				return s.c.problemErr(res)
 			}
-			out, err := compileEvents(res.Body, sp.set)
+			var printed strings.Builder
+			out, err := compileEvents(res.Body, sp.set, func(text string) { printed.WriteString(strings.TrimSuffix(text, "\n") + "\n") })
 			sp.end(gNone, "")
+			if output {
+				_, _ = io.WriteString(os.Stderr, printed.String()) // the messages stay alone on stdout
+			}
 			if err != nil {
-				return &cliError{What: "The compile of " + r.Name + " broke off", Why: err.Error(), Fix: "Run it again; if it breaks off every time, look at the server's log (kild logs).", Code: "stream_ended", err: err}
+				return &cliError{What: "The compile of " + r.Name + " broke off", Why: err.Error(), Fix: "Run it again. If it breaks off every time, look at the server's log (on the server: journalctl -u kild -n 50), and if a proxy stands before Kild, set functions.wasm.build.keepalive below its idle timeout.", Code: "stream_ended", err: err}
 			}
 			if flagJSON {
 				_ = json.NewEncoder(os.Stdout).Encode(out)
@@ -114,10 +119,12 @@ func functionCompileCmd() *cobra.Command {
 			return compileReport(r.Name, out)
 		},
 	}
+	c.Flags().BoolVar(&output, "output", false, "also print everything the compiler said, to stderr")
+	return c
 }
 
-// compileEvents follows a compile to its result; show gets what it does now.
-func compileEvents(body io.Reader, show func(string)) (*compileResult, error) {
+// compileEvents follows a compile to its result; show gets what it does now, log what the compiler prints.
+func compileEvents(body io.Reader, show, log func(string)) (*compileResult, error) {
 	for dec := json.NewDecoder(body); ; {
 		var ev compileEvent
 		if err := dec.Decode(&ev); err != nil {
@@ -133,6 +140,8 @@ func compileEvents(body io.Reader, show func(string)) (*compileResult, error) {
 			}
 		case "state":
 			show(ev.Text)
+		case "log":
+			log(ev.Text)
 		case "progress":
 			if ev.TotalBytes > 0 {
 				show(fmt.Sprintf("Getting the toolchain: %s of %s", humanBytes(ev.DoneBytes), humanBytes(ev.TotalBytes)))

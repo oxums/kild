@@ -10,12 +10,26 @@ import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 Everything Kild runs on top of (container runtimes, DNS providers, storage, ways out to the internet) is a **component**: a program that Kild starts and talks to over a socket. You can write your own in Rust, Python, TypeScript or Go. The SDK of each language does the parts that are the same for all of them: starting, the token, checking the settings, health, logs and stopping. You write what the component is and the calls of its kind.
 
 <Aside type="caution">
-The contracts are not frozen yet: a component you write today may need a small change after a Kild update. The Rust and Python packages are not on crates.io and PyPI yet, so the projects below fetch them from Kild's repository.
+The contracts are not frozen yet: a component you write today may need a small change after a Kild update. The SDKs are not on crates.io, PyPI and npm yet: the Rust and Python projects below fetch theirs from Kild's repository, and in TypeScript you work inside a copy of it.
 </Aside>
 
 ## Start
 
-You need the `kild` program, and [Rust](https://rustup.rs) or [uv](https://docs.astral.sh/uv/) for Python.
+You need the `kild` program. On your own computer install only the command, without a server:
+
+- Linux and macOS: `curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh -s -- --cli`
+- Windows (PowerShell): `irm https://cdn.lu2000luk.com/kild/install.ps1 | iex`
+
+And the tools of your language:
+
+| Language | Tools |
+|---|---|
+| Rust | [Rust](https://rustup.rs). On Windows its installer also asks for the C++ build tools of Visual Studio |
+| Python | [uv](https://docs.astral.sh/uv/) and [git](https://git-scm.com/downloads) |
+| TypeScript | [Node.js](https://nodejs.org) 22.18 or newer, git, and [Bun](https://bun.sh) to pack it |
+| Go | [Go](https://go.dev/dl/) 1.26 or newer |
+
+On Windows, `pack.sh` runs in Git Bash, which comes with [Git for Windows](https://git-scm.com/downloads). Everything else works in any terminal.
 
 <Tabs syncKey="component-language">
 <TabItem label="Rust">
@@ -40,34 +54,40 @@ kild conformance uv run main.py
 </TabItem>
 <TabItem label="TypeScript">
 
-There is no project to generate: copy [`hello.ts`](https://github.com/lu2000luk/kild/blob/master/sdk/ts/example/hello.ts). It needs Node.js 22.18 or newer.
+There is no project to generate. Work in the SDK's own folder and start from a copy of [`hello.ts`](https://github.com/lu2000luk/kild/blob/master/sdk/ts/example/hello.ts):
 
 ```sh
-git clone --depth 1 https://github.com/lu2000luk/kild && cd kild/sdk/ts
-bun install # or npm install
-kild conformance node example/hello.ts
+git clone --depth 1 https://github.com/lu2000luk/kild
+cd kild/sdk/ts
+npm install
+cp example/hello.ts example/my-proxy.ts
+kild conformance node example/my-proxy.ts
 ```
+
+Keep your file in that folder: `@kild/component-sdk` is not on npm, so the import works only there.
 
 </TabItem>
 <TabItem label="Go">
 
-There is no project to generate: a component is one `main.go` like the one below.
+There is no project to generate: a component is one `main.go`. Save the one [below](#the-same-component-in-four-languages) in an empty folder, then:
 
 ```sh
 go mod init my-proxy
 go get github.com/lu2000luk/kild/sdk/go
-go build -o my-proxy .
-kild conformance ./my-proxy
+go build -o my-proxy .        # on Windows: -o my-proxy.exe
+kild conformance ./my-proxy   # on Windows: ./my-proxy.exe
 ```
+
+That one is shortened, so three checks fail with `unimplemented`. A complete one is [Kild's own example](https://github.com/lu2000luk/kild/blob/master/plugins/egress/fake/fake.go).
 
 </TabItem>
 </Tabs>
 
-`kild conformance` starts the component the way a server does and runs every check of its kind against it. It needs no server. When a command has flags of its own, put `--` before it: `kild conformance --kind egress -- python3 -m my_module`.
+`kild conformance` starts the component the way a server does and runs every check of its kind against it. It needs no server. The kind `container` and components in WebAssembly are the exceptions: check those with the `kild` of a Linux server. Every line with ✓ passed, ○ does not apply to your component, and ✗ has the reason under it; the last line says `PASS` or `FAIL`. To run only some checks, add `--run <part of the name>`. When a command has flags of its own, put `--` before it: `kild conformance --kind egress -- python3 -m my_module`.
 
 ## The same component in four languages
 
-A small egress component: it has one setting, and gives every project a path out of the platform. It is shortened to one call. A real one also answers what it can do, its status and the end of a project, which the conformance suite asks for and the generated projects have.
+A small egress component: it has one setting, and gives every project a path out of the platform. It is shortened to one call. A real one also answers what it can do, its status and the end of a project, which the generated projects and `hello.ts` have. Without them the conformance suite says `FAIL`, with `unimplemented` under the checks of those calls.
 
 <Tabs syncKey="component-language">
 <TabItem label="Rust">
@@ -303,21 +323,90 @@ What you print on standard output and standard error lands in the component's lo
    sh pack.sh
    ```
 
-   A Rust package holds static programs for Linux on amd64 and arm64, built on any system without a C compiler (run `rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl` once). A Python package holds one file for every system, and the server needs Python 3.11 or newer. Libraries with compiled parts do not fit in it; the script names them.
+   A Rust package holds static programs for Linux on amd64 and arm64, built on any system without a C compiler for Linux (run `rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl` once). A Python package holds one file for every system, and the server needs Python 3.11 or newer. Libraries with compiled parts do not fit in it; the script names them.
 
-   For TypeScript and Go, put a `manifest.yaml` and your programs in a folder and run `kild components pack <folder>`.
+   For TypeScript and Go, see [below](#pack-typescript-and-go).
 
-2. Sign it, or allow packages without a signature on the server: **Settings → component.packages.allow_unsigned**. `kild components pack --help` shows how to sign.
+2. Decide how the server trusts it. For your own server, turn on **Allow unsigned packages** (`component.packages.allow_unsigned`) in its settings. For other people, [sign it](#sign-it).
 
-3. Install it:
+3. Install it from your computer. `kild link` signs you in, once:
 
    ```sh
+   kild link https://kild.example.com
    kild components packages add my-proxy-0.1.0.kpkg
    ```
 
-   Then add an instance under **Settings → Components**.
+   In the dashboard the same is **Settings › Components › Drop-in packages › Add package…**.
+
+4. Add an instance under **Settings › Components › Add**.
 
 </Steps>
+
+### Pack TypeScript and Go
+
+Build one program for each system you support, and put them in a folder with a `manifest.yaml`:
+
+<Tabs syncKey="component-language">
+<TabItem label="TypeScript">
+
+```sh
+bun build --compile --target=bun-linux-x64 example/my-proxy.ts --outfile pkg/bin/my-proxy-linux-amd64
+bun build --compile --target=bun-linux-arm64 example/my-proxy.ts --outfile pkg/bin/my-proxy-linux-arm64
+```
+
+For a server on Alpine Linux, use `bun-linux-x64-musl` and `bun-linux-arm64-musl`.
+
+</TabItem>
+<TabItem label="Go">
+
+```sh
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o pkg/bin/my-proxy-linux-amd64 .
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o pkg/bin/my-proxy-linux-arm64 .
+```
+
+On Windows, run these in Git Bash.
+
+</TabItem>
+</Tabs>
+
+```yaml
+# pkg/manifest.yaml
+format: 1
+id: e/my-proxy        # the same id, kind and version as in the code
+kind: egress
+version: 0.1.0
+stability: experimental
+contracts:
+  egress: ">=1.0 <2"
+run:
+  mode: process
+  binaries:           # a program for Windows must end in .exe
+    linux/amd64: bin/my-proxy-linux-amd64
+    linux/arm64: bin/my-proxy-linux-arm64
+```
+
+```sh
+kild components pack pkg --output my-proxy-0.1.0.kpkg
+```
+
+### Sign it
+
+[minisign](https://jedisct1.github.io/minisign/) makes the signature. Run `minisign -G` once: it writes your key pair. In a generated project the folder is `dist`, which `pack.sh` writes:
+
+```sh
+kild components pack dist --sums      # writes dist/SHA256SUMS
+minisign -Sm dist/SHA256SUMS          # signs it
+kild components pack dist --output my-proxy-0.1.0.kpkg
+```
+
+The admin of the server adds your public key, the line that starts with `RW` in `minisign.pub`, to `component.packages.trusted_keys`. `pack.sh` clears `dist`, so sign again after it.
+
+### Bring out a new version
+
+1. Raise the version. Rust: `Cargo.toml`. Python: `main.py`, `manifest.yaml` and `pyproject.toml`. TypeScript and Go: the code and `manifest.yaml`.
+2. Pack it.
+3. In **Settings › Components › Drop-in packages**, open the menu of the old package and choose **Replace with a new version…**. In the terminal, a package replaces the one with the same file name, so give the new file the name of the old one: `kild components packages add my-proxy-0.1.0.kpkg --replace`.
+4. Choose **Restart** in the menu of each instance. Until then it goes on with the old version.
 
 ## Run it in a sandbox (Rust)
 
@@ -350,11 +439,125 @@ To check it before you pack it, run `kild conformance --kind egress --wasm targe
 
 ## Troubleshooting
 
-| Message | What to do |
+Find the text you see. "…" stands for a part that is different every time.
+
+### Starting a project
+
+| Message | What it means and what to do |
 |---|---|
-| `no handshake within 10s`, and the first line it printed | Something prints before the SDK starts, without an end of line. End the line, or print to standard error |
-| `exited before the handshake` | The message ends with the last lines the component wrote on standard error |
-| `KILD_COMPONENT_TOKEN is empty`, or "It is started by kild, not by hand" | You started the program yourself. Use `kild conformance` |
+| `unknown command "new"` | Your `kild` is older than this guide. Run its installer again |
+| `Which language?`, or `No project for --lang …` | `--lang` takes `rust` or `python`. Go and TypeScript start from an [example](#start) |
+| `"…" cannot be a component's name` | Use lower-case letters, digits and single dashes, up to 40, with a letter first: `my-proxy` |
+| `… already exists and is not empty` | A new project never mixes with other files. Choose another name, or remove the folder |
+| `Cannot write to …`, or `The project in … could not be written` | You may not write there, or the disk is full. Go to a folder of your own. If the project's folder is there now, remove it first: it is not complete |
+| `cargo is not installed`, `uv is not installed` or `git is not installed` | The project is written, but the next commands need that program. Install it from the address in the message and open a new terminal |
+| uv: `Git executable not found` | uv fetches the SDK with git. Install [git](https://git-scm.com/downloads) and open a new terminal |
+| Cargo: `linker 'link.exe' not found`, or `linker 'cc' not found` | Rust needs a linker for your own system. Windows: install the Visual Studio Build Tools with "Desktop development with C++". Debian and Ubuntu: `sudo apt install build-essential`. macOS: `xcode-select --install` |
+| `Cannot find package '@kild/component-sdk'` | Your TypeScript file is outside `sdk/ts`. Move it to `sdk/ts/example` |
+| `ERR_UNKNOWN_FILE_EXTENSION` for a `.ts` file | Node.js is older than 22.18. Update it |
+
+### The conformance suite
+
+| Message | What it means and what to do |
+|---|---|
+| `There is no component "…"` | The path is wrong, or the component is not built yet. Build it first (`cargo build`, `uv sync`, `go build`). On Windows a program ends in `.exe` |
+| `… did not start as a Kild component` | The reason follows. Find it under [Start of the component](#start-of-the-component) |
+| "It is a script, so give the command that runs it" | Name the program too: `kild conformance uv run main.py`, `kild conformance node example/my-proxy.ts` |
+| `unknown flag` or `unknown shorthand flag` for a flag of your own command | `kild` took the flag for one of its own. Put `--` before the command: `kild conformance -- python3 -m my_module` |
+| `--config is not valid JSON` | Your shell dropped the quotes. Put the settings in a file: `--config @config.json` |
+| `no conformance suite for kind …` | `kind` is misspelled in the component, or its suite is only in the full `kild` of a Linux server. `kild conformance --list` shows the kinds yours has |
+| `This kild cannot run WebAssembly` | You have the `kild` for clients. Check the component as a program, or run this on a Linux server |
+| `… is WebAssembly, which no system starts by itself` | Add `--wasm` |
+| ✗ with `unimplemented` | Your component leaves out that call. Write it: the names are in [`proto/kild`](https://github.com/lu2000luk/kild/tree/master/proto/kild) |
+| ✗ `schema-renders` | The settings form cannot show the schema. The line under it names the setting and what is wrong with it |
+| ✗ `defaults-valid`, "default config rejected at …" | Without any change by the user the settings are not valid. Give that setting a `default` that passes |
+| ✗ with `conformance.scenario.timeout` | One check took longer than a minute. Find the call that waits, or allow more: `--timeout 5m` |
+
+### Start of the component
+
+These come from the conformance suite, and on a server from the component's page and log.
+
+| Message | What it means and what to do |
+|---|---|
+| "It is started by kild, not by hand" | You ran the program yourself. Run the command it prints |
+| `KILD_COMPONENT_TOKEN is empty` | Something else than `kild` started it. Use `kild conformance` |
+| `exited before the handshake` | The program ended while it started. The message ends with the last lines it wrote on standard error, and the reason is there |
+| … with `ModuleNotFoundError` | Python did not find a library. Run it through uv (`uv run main.py`), and add the library with `uv add <name>` |
+| … with `start failed` | Your own code returned an error before the component was ready. `err` in the line has it |
+| `no handshake within 10s`, "It printed nothing on standard output" | It is not a Kild component, or it does slow work before `main`, `serve` or `sdk.Main`. Move that work into `configure`. On a slow machine raise `component.handshake.timeout` |
+| "Its start line came on the same line as other output" | Something printed without an end of line before the SDK started. End the line, or print on standard error |
+| `exec format error`, or `%1 is not a valid Win32 application` | The program is for another system or processor, or it is a script. Build it for this system, or name the program that runs the script |
+| `permission denied` | The file may not be run: `chmod +x <file>` |
+| `kild host speaks protocol …` or `component speaks handshake protocol …` | Kild and the SDK are of different times. Update the older one |
+| `cannot listen on the unix socket …` | The folder cannot be written, or the path is too long (107 characters on Linux, 103 on macOS). Set a short one in `component.socket.dir`, or set `component.transport` to `auto` |
+| `no unix socket; using loopback TCP` | Only a note. The component works |
+| `unknown component kind …` | Correct `kind` in the component; the message lists the ones there are |
+| `no shared … contract version` | The component and this Kild speak different versions. Update the older one, or correct `contracts` |
+| `the program says it is component …` | The id in the code and in `manifest.yaml` differ. Write the same one in both and pack again |
+
+### Packing
+
+| Message | What it means and what to do |
+|---|---|
+| `there is no "kild"` | `pack.sh` did not find it. Install it, or name it: `KILD=/path/to/kild sh pack.sh` |
+| `there is no cargo` | Install [Rust](https://rustup.rs) and open a new terminal |
+| `Rust cannot build for … yet` | Run the `rustup target add …` that the message shows, once |
+| `the build for … failed` | The lines above it say why. Most often a crate has C code: use one that is only Rust |
+| `there is no Python 3.11 or newer` | `uv python install 3.13` |
+| `there is neither uv nor pip` | Install [uv](https://docs.astral.sh/uv/) |
+| `the libraries could not be installed` | The lines above it say why: no internet, a wrong name in `pyproject.toml`, or no git |
+| `these libraries have parts compiled for this machine` | A zip application cannot load them. Use a library that is only Python, or write the component in Rust or Go |
+| `$'\r': command not found`, or `set: Illegal option -` | An editor or git gave `pack.sh` Windows line ends. Run `sed -i 's/\r$//' pack.sh`, and keep the project's `.gitattributes` |
+| `'sh' is not recognized` | On Windows, open Git Bash in the folder and run it there |
+| `No manifest.yaml in …` | Name the folder with the manifest. In a generated project run `sh pack.sh` |
+| `manifest.yaml is not valid YAML` | The message has the line. Indent with spaces, never with tabs |
+| `The manifest's permissions cannot be used` | The message names the permission and what is wrong with it |
+| `A server would refuse this package` | The reason follows, and the package is not written. Correct `manifest.yaml` or the file it names |
+| … "names …, which is not in the package" | `run.binaries` has a path that is not in the folder. Build the program, or correct the path |
+| … "Windows builds must end in .exe" | Rename the program, and its line in `manifest.yaml` |
+| `The signature is for other files` | Files changed after you signed them. [Sign again](#sign-it) |
+| `Cannot write …` | You may not write there, or the disk is full. Name another file with `--output` |
+
+### Installing
+
+A refused package stays in the server's folder and in the list with its reason. After you change something on the server, run `kild components packages rescan`.
+
+| Message | What it means and what to do |
+|---|---|
+| "it is not signed" | [Sign it](#sign-it), or turn on **Allow unsigned packages** on the server |
+| "it is signed by key …, which this Kild does not trust" | Add the public key of the publisher to `component.packages.trusted_keys` |
+| `… is already in the drop-in folder` | To put the new file in its place, add `--replace` |
+| "… is already provided by …" | Another package has the same id. For a new version, [replace the old one](#bring-out-a-new-version). For another component, change the id |
+| "… is built into Kild" | Choose another id |
+| `has no build for this host (…)` | The package has no program for the server's system. Build one and add it to `run.binaries` |
+| `needs … contract …` | The package and this Kild speak different versions. Update the older one, or correct `contracts` in `manifest.yaml` |
+| `contracts must name the … contract it speaks` | Add the line that the message shows to `contracts` in `manifest.yaml` |
+| `larger than … bytes`, or `holds more than … files` | Make the package smaller, or raise `component.packages.max_bytes` or `component.packages.max_files` |
+| `… does not match its SHA256SUMS hash` | The file was damaged on the way, or changed by hand. Pack it again, and copy it again |
+| `Python 3.11 is not installed` | The message ends with the command for the server's system. Then rescan |
+| "it did not start: …" | The program was started once and ended. Find the reason under [Start of the component](#start-of-the-component) |
+| "the manifest says … but the component reports …" | The code and `manifest.yaml` differ. Write the same in both and pack again |
+| `… instance(s) of … use …; delete them first` | A package that is in use is not removed. Delete its instances, or replace it with a new version |
+
+### Running
+
+The component's page under **Settings › Components** has its log and its last error.
+
+| Message | What it means and what to do |
+|---|---|
+| `config rejected: …` | Your `configure` or the schema refused the settings. The text after it is yours |
+| `… passes the schema, but does not fit the component's Config type` | Rust: the schema and `Config` differ. Give the field the same name and type in both |
+| `stored config version … is newer than the component's …` | An older version of the component meets settings of a newer one. Install the newer one |
+| `migrate config from version …` | You raised the config version without code that brings old settings along. Write the migration |
+| `crashed: …` | The program ended. The lines above it in the log say why. Kild starts it again, and waits longer each time |
+| `crash loop: … crashes in …` | It ended many times in a row, and `last:` has the reason. Correct it, then choose **Restart** in the component's menu |
+| `unhealthy: … failed health checks` | The health check of your code failed, or a blocked thread kept it from answering. In TypeScript nothing may block |
+| The Python component takes more than ten seconds to start | It imports a lot. Import big libraries where you use them, or raise `component.handshake.timeout` |
+
+### WebAssembly
+
+| Message | What it means and what to do |
+|---|---|
 | "a component of kind … cannot be WebAssembly" | Only the kinds the message lists can. Build it as a program and set `run.mode: process` |
 | "it is a core WebAssembly module, not a component" | Build for `wasm32-wasip2` |
 | "is native code …, which would run outside the sandbox" | Pack the `.wasm`, not a precompiled `.cwasm` |
@@ -373,6 +576,5 @@ To check it before you pack it, run `kild conformance --kind egress --wasm targe
 | "the component was not ready within …" | A large component takes long to compile on a small server. Raise `component.wasm.start_timeout` |
 | "its program ended by itself" | `main` returned. It has to be `kild_component::main(..)`, which waits for calls |
 | "waited for the call before it" | The component does one call at a time, and the one before was slow. Make it shorter, or build the component as a program |
-| `needs egress contract …` | The component and this Kild speak different versions. Update the one that is older |
-| `Python 3.11 is not installed` | The message ends with the command for your system. Then run `kild components packages rescan` |
-| The Python component takes more than ten seconds to start | It imports a lot. Import big libraries where you use them, or raise **Settings → component.handshake.timeout** |
+
+Still stuck? Run the component under `kild conformance` first: it starts it the way a server does, and shows what it writes.

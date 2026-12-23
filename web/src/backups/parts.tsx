@@ -86,7 +86,7 @@ export function ProblemCard({ problem, actions, className }: { problem: Problem;
     <div role="alert" className={cn("rounded-md bg-crashed/8 p-3 shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-crashed)_30%,transparent)]", className)}>
       <div className="flex items-start gap-2">
         <AlertTriangle size={14} className="mt-0.5 shrink-0 text-crashed" aria-hidden />
-        <div className="min-w-0 flex-1 text-xs">
+        <div className="min-w-0 flex-1 text-xs wrap-anywhere">
           <p className="font-medium text-fg">{problem.what}</p>
           {problem.why && <p className="mt-0.5 text-pretty text-fg-muted">{problem.why}</p>}
           {problem.fix && <Fix text={problem.fix} />}

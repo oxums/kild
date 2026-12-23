@@ -118,6 +118,11 @@ describe("errors and logs", () => {
     expect(p).toMatchObject({ why: "It was encrypted with master key k1.", fix: "Load key k1 and retry." });
     expect(problemOf({ code: "file_missing", what: "The file is gone", command: "kild export" })).toEqual({ code: "file_missing", what: "The file is gone", why: "", fix: "`kild export`" });
   });
+  it("doesn't tell to try again what can't work the second time", () => {
+    expect(problemOf(new ApiError(403, "Not allowed", "forbidden: you may not deploy this resource", "forbidden"))).toMatchObject({ why: "You may not deploy this resource.", fix: expect.stringContaining("Ask an owner or admin") });
+    expect(problemOf(new ApiError(422, "Postgres 17 can't go back to 15", "An older version does not read the data of a newer one.", "pg_downgrade")).fix).toBe("");
+    expect(problemOf(new ApiError(503, "The server is busy", "", "busy")).fix).toContain("Try again");
+  });
   it("parses timestamped log text", () => {
     const l = parseLogText("2026-12-13T03:00:01.000Z INFO started\nno stamp ERROR here\n", 4);
     expect(l[0]).toMatchObject({ seq: 5, timeMs: Date.parse("2026-12-13T03:00:01Z"), text: "INFO started", stream: "stdout" });

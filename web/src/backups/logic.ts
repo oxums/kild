@@ -228,7 +228,8 @@ export function until(ms: number): string {
  * export's (dr.Error: why, fix and command optional), an ApiError, or anything
  * thrown. Backup problems reach the API as title = what, detail = "why Fix: fix"
  * (core/backup Problem.Problem); other details are split before their first
- * imperative sentence.
+ * imperative sentence. What was sent is wrong (422) without a fix of its own:
+ * sending it again would not help, so none is made up.
  */
 export function problemOf(err: unknown): Problem {
   if (err && typeof err === "object" && !(err instanceof Error) && "what" in err && "code" in err) {
@@ -237,9 +238,14 @@ export function problemOf(err: unknown): Problem {
   }
   if (err instanceof ApiError) {
     const detail = err.detail ?? "";
+    // "forbidden: you may not deploy this resource" (core/authz).
+    if (err.code === "forbidden") {
+      const why = detail.replace(/^forbidden: /, "").replace(/\.?$/, ".");
+      return { code: err.code, what: err.message, why: why.length > 1 ? why.charAt(0).toUpperCase() + why.slice(1) : "Your role doesn't allow it.", fix: "Ask an owner or admin for a role that may, or to do it for you." };
+    }
     const cut = detail.indexOf(" Fix: ");
     const [why, ...fix] = cut >= 0 ? [detail.slice(0, cut), detail.slice(cut + 6)] : detail.split(/(?<=\.)\s+(?=(?:Run|Set|Use|Check|Free|Install|Try|Open|Pick|Add|Start|Repeat|Wait|Unpin|Load|Enter|Raise|Delete|Point)\b)/);
-    return { code: err.code ?? String(err.status), what: err.message, why: why || "The server refused the request.", fix: fix.join(" ") || (err.status === 0 ? "Check that the server is running and reachable." : "Try again; if it keeps failing, check `kild logs` on the server.") };
+    return { code: err.code ?? String(err.status), what: err.message, why: why || "The server refused the request.", fix: fix.join(" ") || (err.status === 0 ? "Check that the server is running and reachable." : err.status === 422 ? "" : "Try again; if it keeps failing, check `kild logs` on the server.") };
   }
   return { code: "unknown", what: "Something went wrong", why: err instanceof Error ? err.message : String(err), fix: "Try again; if it keeps failing, check `kild logs` on the server." };
 }

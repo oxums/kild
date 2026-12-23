@@ -59,7 +59,8 @@ func main() {
 		fmt.Println("ate", len(all), "MiB")
 	case "count": // count PATH: up, ten times a second, there and on its output
 		for i := 1; ; i++ {
-			must(os.WriteFile(arg(2), []byte(strconv.Itoa(i)), 0o644)) //nolint:gosec // a test's
+			must(os.WriteFile(arg(2)+".new", []byte(strconv.Itoa(i)), 0o644)) //nolint:gosec // a test's
+			must(os.Rename(arg(2)+".new", arg(2)))                            // whoever reads it never finds it empty
 			fmt.Println(i)
 			time.Sleep(100 * time.Millisecond)
 		}

@@ -76,6 +76,7 @@ const STATES: Record<string, string> = {
   stopping: "Stops",
   stopped: "Stopped",
   silent: "Does not answer",
+  "stays out": "Stays out: it led on its own",
   crashed: "Crashed",
   "start failed": "Did not start",
   "restart failed": "Did not start again",
@@ -93,7 +94,7 @@ export function stateText(m: HaMember, s?: HaState): string {
 export const follows = (m: HaMember) => !m.nodeGone && (m.state === "streaming" || (m.state === "in archive recovery" && m.lagBytes !== null));
 
 export function memberTone(m: HaMember, s?: HaState): StateTone {
-  if (m.nodeGone || m.state === "silent" || /crashed|failed/.test(m.state)) return "crashed";
+  if (m.nodeGone || m.state === "silent" || /crashed|failed|stays out/.test(m.state)) return "crashed";
   if (follows(m) || (m.role === "primary" && m.state === "running")) return "live";
   return m.state === "stopped" ? "old" : waits(m, s) ? "paused" : "building";
 }

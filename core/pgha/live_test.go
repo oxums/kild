@@ -890,11 +890,20 @@ func (l *live) two() {
 		l.t.Logf("%d rows are lost, %d bytes of log", len(lost), bytes)
 	}
 
-	l.start(gone...) // as it was, primary of a group that does not exist any more
-	time.Sleep(5 * time.Second)
+	// It comes back as it was, with its voter, and leads a group that does not
+	// exist any more, on a timeline with the number the new primary's has too.
+	l.start(gone...)
+	there := func(sql string) (string, error) {
+		out, err := exec.Command("docker", "exec", l.names[old], "psql", "-h", "/var/run/postgresql", "-U", "app", "-d", "app", "-tAqc", sql).CombinedOutput()
+		return strings.TrimSpace(string(out)), err
+	}
+	l.eventually("the old primary leads on its own", 2*time.Minute, func() bool { _, err := there("CREATE TABLE only_here ()"); return err == nil })
 	l.flows(20 * time.Second)
 	l.power(true, node)
 	l.settled()
+	if out, err := there("SELECT to_regclass('only_here') IS NULL"); err != nil || out != "t" {
+		l.t.Fatalf("it follows with rows the primary never had: %q %v", out, err)
+	}
 	l.complete("the old primary came back")
 	l.noSecret()
 }

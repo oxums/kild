@@ -54,6 +54,54 @@ type Shape struct {
 	DataDir    string            `json:"dataDir"`         // of the member the database began as
 	Params     map[string]string `json:"params"`          // server parameters Patroni has to know, or it falls back to its own
 	Slots      []string          `json:"slots,omitempty"` // physical slots that follow the primary (the continuous archive's)
+	// Unmet are the members that have data from before this shape and did not start in it yet (meet).
+	Unmet map[string]*Unmet `json:"unmet,omitempty"`
+}
+
+// Unmet is what is known of the data of a member that waits.
+type Unmet struct {
+	// Since is the first timeline of the group that began without it. When the
+	// member has that one, or a later one, it made its own. 0: nobody leads yet.
+	Since   int    `json:"since,omitempty"`
+	Apart   bool   `json:"apart,omitempty"`   // it has its own, and pgha.fresh_copy is off
+	Trouble string `json:"trouble,omitempty"` // why Kild could not look at its data the last time
+}
+
+// strangers are the members of the next shape that have data from before it.
+func (g *Group) strangers(next *Shape, had func(volume string) bool) map[string]*Unmet {
+	since := func(p Part) int { // one that did not start in an older shape either missed more
+		shapes := []*Shape{&g.Shape}
+		if g.Op != nil && g.Op.Was != nil {
+			shapes = append(shapes, g.Op.Was)
+		}
+		for _, s := range shapes {
+			if q, u := s.member(p.ID), s.Unmet[p.ID]; q != nil && u != nil && q.Volume == p.Volume {
+				return u.Since
+			}
+		}
+		return 0
+	}
+	out := map[string]*Unmet{}
+	for _, p := range next.Members {
+		if p.ID == next.Seed || !had(p.Volume) {
+			continue
+		}
+		n, seed := since(p), since(*next.member(next.Seed))
+		if n == 0 || seed > 0 && seed < n { // what the seed missed is not the group's any more, so the others are the ones that parted
+			n = seed
+		}
+		out[p.ID] = &Unmet{Since: n}
+	}
+	return out
+}
+
+// began writes down the timeline a new shape starts with.
+func (s *Shape) began(timeline int) {
+	for _, u := range s.Unmet {
+		if u.Since == 0 {
+			u.Since = timeline
+		}
+	}
 }
 
 func (s *Shape) member(id string) *Part {

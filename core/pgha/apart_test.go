@@ -1,0 +1,334 @@
+package pgha
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lu2000luk/kild/core/backup"
+	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
+)
+
+// Two that lead on their own begin a timeline with the same number, and neither
+// Patroni nor Postgres sees that they are two.
+
+// parted makes a group of two machines whose old primary, main-db-2 on rack-1,
+// led on its own while main-db-1 was promoted. It took what never comes back.
+// seed drives that promotion, nil: it just works.
+func parted(t *testing.T, seed func(r *rig)) *rig {
+	t.Helper()
+	r := newRig(t, "rack-1")
+	r.converted()
+	must(t, r.m.Switchover(r.ctx, r.req()))
+	r.works(r.done())
+	r.writes(2)
+	r.look()
+	r.split("rack-1", true)
+	r.look()
+	must(t, r.m.Promote(r.ctx, r.req(func(q *Request) { q.Off = true })))
+	if r.early = 2; seed != nil {
+		seed(r)
+	} else {
+		r.works(r.done())
+	}
+	r.alone("main-db-2")
+	d := r.data("main-db-2")
+	d.Log = append(d.Log, row{d.TL, 900})
+	if n, u := r.data("main-db-1"), r.group().Unmet[r.group().named("main-db-2").ID]; n.TL != d.TL || n.Line == d.Line || u == nil || u.Since != n.TL {
+		t.Fatalf("this is about two timelines %d and %d, %+v", d.TL, n.TL, u)
+	}
+	r.writes(2)
+	return r
+}
+
+// data is what a member has, whether it runs or not.
+func (r *rig) data(name string) *pgdata {
+	r.t.Helper()
+	p := r.group().named(name)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.vols[p.Volume].data
+}
+
+func TestOldPrimaryLedOnItsOwn(t *testing.T) {
+	t.Parallel()
+	r := parted(t, nil)
+	r.split("rack-1", false)
+	if s := r.looks(3); s.Health != HealthOK || r.copies["main-db-2"] != 2 || r.data("main-db-2").Line != r.data("main-db-1").Line || len(r.group().Unmet) != 0 {
+		t.Fatalf("%+v, copied %d times, %+v", s, r.copies["main-db-2"], r.group().Unmet)
+	}
+	r.whole()
+}
+
+// The promotion is given up, since its member does not start. It leads later, by itself, and Kild knows with which timeline.
+func TestOldPrimaryAfterAGivenUpChange(t *testing.T) {
+	t.Parallel()
+	r := parted(t, func(r *rig) {
+		r.broken["Main DB"] = true
+		if op := r.done(); op.Failed != stepStart || r.group().Primary != "" {
+			t.Fatalf("%+v", op)
+		}
+		r.broken = map[string]bool{}
+		r.looks(4)
+	})
+	r.split("rack-1", false)
+	if s := r.looks(5); s.Health != HealthOK || r.copies["main-db-2"] != 2 || r.data("main-db-2").Line != r.data("main-db-1").Line {
+		t.Fatalf("%+v, copied %d times", s, r.copies["main-db-2"])
+	}
+	r.whole()
+}
+
+// Somebody promotes the member that waits while Kild looks at its data, or the primary goes away then: nothing is deleted.
+func TestOwnTimelineChecksAgain(t *testing.T) {
+	t.Parallel()
+	for name, meanwhile := range map[string]func(r *rig, g *Group){
+		"another change": func(r *rig, _ *Group) {
+			_, err := r.m.change(r.ctx, r.db, func(_ store.Tx, cur *Group) (bool, error) { cur.Op = newOp(OpPromote, ""); return true, nil })
+			must(r.t, err)
+		},
+		"no primary": func(r *rig, g *Group) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			delete(r.procs, g.Primary)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := parted(t, nil)
+			g := r.group()
+			p := *g.named("main-db-2")
+			r.split("rack-1", false)
+			r.looked = func() { meanwhile(r, g) }
+			if ok, err := r.m.meet(r.ctx, g, p); ok || err != nil {
+				t.Fatalf("%v %v", ok, err)
+			}
+			if l := r.data("main-db-2").Log; l[len(l)-1].N != 900 || r.group().Unmet[p.ID] == nil {
+				t.Fatalf("%v", l)
+			}
+		})
+	}
+}
+
+// One member whose data can't be looked at does not hold back the others for good,
+// and one look that fails does not keep it out as long as the others copy.
+func TestOneCannotBeLookedAt(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "rack-1", "rack-2")
+	g := r.converted(func(q *Request) { q.Replicas = 2 })
+	third := g.named("main-db-3")
+	r.bad[third.Volume] = 1
+	r.set("pgha.voter.memory", 256<<20)
+	must(t, r.m.Convert(r.ctx, r.req()))
+	r.works(r.done())
+	if r.running()[third.ID] == nil || r.group().Unmet[third.ID] != nil {
+		t.Fatal("it waits, though only one look failed")
+	}
+	r.look()
+
+	r.bad[third.Volume] = 1000
+	r.looked = func() { // pgha.start_timeout passes
+		_, err := r.m.change(r.ctx, r.db, func(_ store.Tx, cur *Group) (bool, error) {
+			if cur.Op == nil {
+				return false, nil
+			}
+			cur.Op.StepAt = time.Now().Add(-time.Hour)
+			return true, nil
+		})
+		must(t, err)
+	}
+	r.set("pgha.voter.memory", 128<<20)
+	must(t, r.m.Convert(r.ctx, r.req()))
+	r.works(r.done())
+	s := r.looks(2)
+	if s.Health != HealthPartial || r.member("main-db-2").state != "streaming" || r.running()[third.ID] != nil {
+		t.Fatalf("%+v", s)
+	}
+	has(t, s.Detail, "main-db-3 waits", "the disk does not answer", "kild nodes list")
+	no := r.refused(r.m.Busy(r.ctx, r.st, r.doc().Resources[third.ID], third.ID, false), "member_unmet")
+	has(t, no.Fix, "the disk does not answer")
+	r.bad = map[string]int{}
+	if s := r.looks(2); s.Health != HealthOK {
+		t.Fatalf("%+v", s)
+	}
+	r.whole()
+}
+
+// The same with pgha.fresh_copy off: nothing is deleted, and nobody can start it by accident.
+func TestOwnTimelineIsKept(t *testing.T) {
+	t.Parallel()
+	r := parted(t, nil)
+	r.set("pgha.fresh_copy", false)
+	r.split("rack-1", false)
+	s := r.looks(4)
+	at := slices.IndexFunc(s.Members, func(m MemberView) bool { return m.Name == "main-db-2" })
+	if s.Health != HealthAlone || s.Members[at].State != "stays out" || r.running()[s.Members[at].ID] != nil {
+		t.Fatalf("%+v", s)
+	}
+	has(t, s.Detail, "led on its own", "kild config set pgha.fresh_copy true")
+	if l := r.data("main-db-2").Log; l[len(l)-1].N != 900 {
+		t.Fatalf("its data is gone: %v", l)
+	}
+	part := r.doc().Resources[s.Members[at].ID]
+	r.refused(r.m.Busy(r.ctx, r.st, part, s.Members[at].ID, false), "member_apart")
+	r.whole()
+
+	r.set("pgha.fresh_copy", true)
+	if s = r.looks(2); s.Health != HealthOK {
+		t.Fatalf("%+v", s)
+	}
+	r.whole()
+}
+
+// Nothing is deleted while nobody leads: this may be the last copy then.
+func TestOwnTimelineWaitsForAPrimary(t *testing.T) {
+	t.Parallel()
+	r := parted(t, nil)
+	g := r.group()
+	r.mu.Lock()
+	delete(r.procs, g.Primary)
+	r.mu.Unlock()
+	r.split("rack-1", false)
+	r.looks(2)
+	if l := r.data("main-db-2").Log; r.running()[g.named("main-db-2").ID] != nil || l[len(l)-1].N != 900 {
+		t.Fatalf("it was started or deleted: %v", l)
+	}
+	part := g.named("main-db-2").ID
+	r.refused(r.m.Busy(r.ctx, r.st, r.doc().Resources[part], part, false), "member_unmet")
+}
+
+// The new primary's machine dies, and the one that waits is the only one left. A
+// person can promote it, and the other one is what does not fit then.
+func TestPromoteOneThatWaited(t *testing.T) {
+	t.Parallel()
+	r := onRack(t) // main-db-2 leads on rack-1
+	g := r.group()
+	waits, lead := g.named("main-db-1"), g.named("main-db-2")
+	must(t, r.Stop(r.ctx, r.env.ID, waits.ID))
+	d := r.data("main-db-1")
+	d.TL, d.Line = r.data("main-db-2").TL, 99
+	_, err := r.m.change(r.ctx, r.db, func(_ store.Tx, cur *Group) (bool, error) {
+		cur.Unmet = map[string]*Unmet{waits.ID: {Since: d.TL}}
+		return true, nil
+	})
+	must(t, err)
+	r.writes(1)
+	r.power(false, "rack-1", "rack-2")
+	r.looks(2)
+	if r.running()[waits.ID] != nil {
+		t.Fatal("it runs without a primary")
+	}
+	no := r.refused(r.m.Promote(r.ctx, r.req(func(q *Request) { q.Off, q.Confirm = true, "" })), "confirm_mismatch")
+	has(t, no.Why, "main-db-1 becomes the primary", "has not run since")
+	must(t, r.m.Promote(r.ctx, r.req(func(q *Request) { q.Off = true })))
+	r.works(r.done())
+	r.writes(1)
+	if u := r.group().Unmet[lead.ID]; u == nil || u.Since > r.data("main-db-2").TL {
+		t.Fatalf("%+v", u)
+	}
+	r.power(true, "rack-1", "rack-2")
+	if s := r.looks(4); s.Health != HealthOK || s.Primary != waits.ID || r.data("main-db-2").Line != r.data("main-db-1").Line {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// The newest deployment of a member had another volume, of a change that was undone.
+func TestVolumeOfAnOlderDeployment(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "rack-1")
+	g := r.converted()
+	p := *g.named("main-db-2")
+	ds, err := r.st.ListDeployments(r.ctx, store.DeploymentFilter{EnvironmentID: r.env.ID, ResourceID: p.ID}, store.Page{Limit: 1})
+	must(t, err)
+	snap := deploy.ReadSnapshot(ds.Items[0])
+	snap.Resource.Volumes[0].Volume = "res_other"
+	raw, err := json.Marshal(snap)
+	must(t, err)
+	must(t, r.st.Tx(r.ctx, func(tx store.Tx) error {
+		return tx.CreateDeployment(r.ctx, &domain.Deployment{EnvironmentID: r.env.ID, ResourceID: p.ID, Revision: ds.Items[0].Revision, State: domain.DeployFailed, Snapshot: raw})
+	}))
+	c := Containers{Store: r.st, Backups: backup.New(backup.Options{Store: r.st, Config: r.cfg, DataDir: t.TempDir(), Keys: backup.StaticKeys(make([]byte, 32))})}
+	for volume, want := range map[string]string{"": "res_other", p.Volume: p.Volume} {
+		if l, err := c.stopped(r.ctx, r.env.ID, p.ID, volume); err != nil || l.VolumeID() != want {
+			t.Fatalf("%q: %+v %v", volume, l, err)
+		}
+	}
+}
+
+// The machine dies while the data is deleted: no server starts with what is left, and the rest goes later.
+func TestMeetScriptDies(t *testing.T) {
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("there is no shell here")
+	}
+	dir := t.TempDir()
+	must(t, os.Mkdir(filepath.Join(dir, "global"), 0o700))
+	for _, f := range []string{"PG_VERSION", "global/pg_control"} {
+		must(t, os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o600))
+	}
+	for _, c := range []struct{ find, says string }{{"find() { exit 9; }; ", ""}, {"", "gone"}} {
+		cmd := exec.Command(sh, "-c", c.find+`pg_controldata() { echo "Latest checkpoint's TimeLineID:       4"; }; `+scriptMeet)
+		cmd.Dir, cmd.Env = dir, append(os.Environ(), "KILD_DATA=.", "KILD_SINCE=4", "KILD_FRESH=on")
+		if out, _ := cmd.CombinedOutput(); strings.TrimSpace(string(out)) != c.says {
+			t.Fatalf("%q", out)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "global/pg_control")); err == nil {
+			t.Fatal("the control file is there")
+		}
+	}
+}
+
+// What scriptMeet deletes and what it leaves, with a shell.
+func TestMeetScript(t *testing.T) {
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("there is no shell here")
+	}
+	for name, c := range map[string]struct {
+		timeline, history string
+		fresh, says       string
+		gone              bool
+		breaks            func(dir string) error
+	}{
+		"older":                       {"3", "00000003.history", "on", "", false, nil},
+		"its own":                     {"4", "00000004.history", "on", "gone", true, nil},
+		"later":                       {"11", "0000000B.history", "on", "gone", true, nil},
+		"before its first checkpoint": {"3", "00000004.history", "on", "gone", true, nil},
+		"off":                         {"4", "00000004.history", "off", "apart", false, nil},
+		"deleted halfway": {"4", "00000004.history", "on", "gone", true, func(dir string) error {
+			return errors.Join(os.WriteFile(filepath.Join(dir, ".kild-apart"), nil, 0o600), os.Remove(filepath.Join(dir, "PG_VERSION")))
+		}},
+		"deleted halfway, and off": {"4", "00000004.history", "off", "apart", false, func(dir string) error { return os.WriteFile(filepath.Join(dir, ".kild-apart"), nil, 0o600) }},
+		"nothing copied yet":       {"4", "00000004.history", "on", "", false, func(dir string) error { return os.Remove(filepath.Join(dir, "PG_VERSION")) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			must(t, os.Mkdir(filepath.Join(dir, "pg_wal"), 0o700))
+			must(t, os.Mkdir(filepath.Join(dir, "global"), 0o700))
+			for f, text := range map[string]string{"PG_VERSION": "15", "pg_wal/" + c.history: "x", ".hidden": "x", "global/pg_control": "x"} {
+				must(t, os.WriteFile(filepath.Join(dir, f), []byte(text), 0o600))
+			}
+			if c.breaks != nil {
+				must(t, c.breaks(dir))
+			}
+			cmd := exec.Command(sh, "-c", `pg_controldata() { echo "Latest checkpoint's TimeLineID:       `+c.timeline+`"; }; `+scriptMeet)
+			cmd.Dir, cmd.Env = dir, append(os.Environ(), "KILD_DATA=.", "KILD_SINCE=4", "KILD_FRESH="+c.fresh)
+			out, err := cmd.CombinedOutput()
+			left, rerr := os.ReadDir(dir)
+			must(t, rerr)
+			if err != nil || strings.TrimSpace(string(out)) != c.says || (len(left) == 0) != c.gone {
+				t.Fatalf("%v: %q, %d files left", err, out, len(left))
+			}
+		})
+	}
+}

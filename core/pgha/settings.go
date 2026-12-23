@@ -64,7 +64,7 @@ var (
 	setRetained = config.NewInt("pgha.max_retained", 0,
 		config.Desc("Log kept for a replica that is away", "Most log the primary keeps on its disk for a replica that does not answer (max_slot_wal_keep_size). A replica that needs more copies everything again. At least 64 MiB; leave the disk room for it. 0: what fitted when the group was made, which is 10% of the volume, at least 1 GiB, and never more than half of the free space."), config.UnitOf("bytes"), config.Range(0, 1<<50), scoped)
 	setFresh = config.NewBool("pgha.fresh_copy", true,
-		config.Desc("Copy again when rewinding fails", "An old primary that can't be rewound to the new one deletes its data and copies all of it again. Off: it stays out until someone looks at it."), scoped, config.IsAdvanced())
+		config.Desc("Copy again when rewinding fails", "A member that can't get on with the data it has deletes that and copies all of it again: an old primary that can't be rewound to the new one, or one that led on its own while the group had another primary. Off: it stays out until someone looks at it."), scoped, config.IsAdvanced())
 	setPoll = config.NewDuration("pgha.poll_interval", 3*time.Second,
 		config.Desc("Status interval", "How often Kild asks the members how they are. Failing over does not wait for this: the group does that alone."), config.UnitOf("ms"), config.Range(500, 600_000), config.IsAdvanced())
 	setDegraded = config.NewDuration("pgha.degraded_after", 2*time.Minute,

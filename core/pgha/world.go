@@ -244,15 +244,19 @@ func (c Containers) Hurry(ctx context.Context, envID, resID, dataDir string) (fu
 	}, nil // it ends with the container
 }
 
-// stopped is a resource whatever its last deployment is now.
-func (c Containers) stopped(ctx context.Context, envID, resID string) (*backup.Live, error) {
+// stopped is a resource whatever its last deployment is now; with a volume, as
+// it last had that one: after a change that was undone its newest had another.
+func (c Containers) stopped(ctx context.Context, envID, resID, volume string) (*backup.Live, error) {
 	ds, err := c.Store.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: envID, ResourceID: resID}, store.Page{Limit: 20})
 	if err != nil {
 		return nil, err
 	}
 	for _, d := range ds.Items { // the newest one that got as far as a container
-		if d.State != domain.DeployCancelled && d.State != domain.DeploySkipped {
-			return c.Backups.LiveOf(ctx, envID, resID, d.ID)
+		if d.State == domain.DeployCancelled || d.State == domain.DeploySkipped {
+			continue
+		}
+		if l, err := c.Backups.LiveOf(ctx, envID, resID, d.ID); err != nil || volume == "" || l.VolumeID() == volume {
+			return l, err
 		}
 	}
 	return nil, fmt.Errorf("%w: %s was never deployed", store.ErrNotFound, resID)
@@ -280,17 +284,17 @@ func (c Containers) Gone(ctx context.Context, envID, resID string) error {
 }
 
 // Volume implements World.
-func (c Containers) Volume(ctx context.Context, envID, member, image, script string, env map[string]string) (string, error) {
-	l, err := c.stopped(ctx, envID, member)
+func (c Containers) Volume(ctx context.Context, envID string, member Part, image, script string, env map[string]string) (string, error) {
+	l, err := c.stopped(ctx, envID, member.ID, member.Volume)
 	if err != nil {
 		return "", err
 	}
-	return c.helper(ctx, l, member, image, true, func(w *backup.Workload) (string, error) { return run(ctx, w, script, env, "") })
+	return c.helper(ctx, l, member.ID, image, true, func(w *backup.Workload) (string, error) { return run(ctx, w, script, env, "") })
 }
 
 // DropVolumes implements World.
 func (c Containers) DropVolumes(ctx context.Context, envID, resID string, volumes []string) error {
-	l, err := c.stopped(ctx, envID, resID) // the database may be out of the project already
+	l, err := c.stopped(ctx, envID, resID, "") // the database may be out of the project already
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) { // and its environment with it
 			return nil

@@ -605,8 +605,11 @@ func (m *Manager) Promote(ctx context.Context, q Request) error {
 	if q.To == "" && s.members[from] != nil { // it runs and has everything; only the voters it needs are gone
 		q.To = from
 	}
-	if q.To == "" && g.Primary == "" && len(s.members) == 0 { // the last change stopped them all, and its seed never led (heal)
-		if at := slices.IndexFunc(g.Members, func(p Part) bool { return p.ID != from && !m.gone(p.Node) }); at >= 0 {
+	waits := func(p Part) bool { // the last change stopped it, and its seed never led, or went away before it was started (heal)
+		return (g.Primary == "" || g.Unmet[p.ID] != nil) && !m.gone(p.Node)
+	}
+	if q.To == "" && len(s.members) == 0 {
+		if at := slices.IndexFunc(g.Members, func(p Part) bool { return p.ID != from && waits(p) }); at >= 0 {
 			q.To = g.Members[at].ID
 		}
 	}
@@ -614,7 +617,7 @@ func (m *Manager) Promote(ctx context.Context, q Request) error {
 	if err != nil {
 		return err
 	}
-	stopped := seen == nil && g.Primary == "" && !m.gone(to.Node)
+	stopped := seen == nil && waits(*to)
 	if stopped {
 		seen = &memberSight{}
 	}
@@ -641,6 +644,8 @@ func (m *Manager) Promote(ctx context.Context, q Request) error {
 	switch {
 	case to.ID == from:
 		loses = "It was the primary, so nothing is lost."
+	case g.Primary != "" && g.Unmet[to.ID] != nil:
+		loses = to.Name + " has not run since the group last changed its primary. Everything written since then is lost."
 	case seen.lag != nil:
 		loses = fmt.Sprintf("When it was last measured, %s lacked %s of the log. That, and what was written since, is lost.", to.Name, backup.HumanBytes(*seen.lag))
 	}

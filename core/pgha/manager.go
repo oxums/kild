@@ -78,7 +78,7 @@ type World interface {
 	// Gone makes sure that nothing of a stopped resource runs any more.
 	Gone(ctx context.Context, envID, resID string) error
 	// Volume runs a script of this package on a stopped member's volume, in the group's image.
-	Volume(ctx context.Context, envID, member, image, script string, env map[string]string) (string, error)
+	Volume(ctx context.Context, envID string, member Part, image, script string, env map[string]string) (string, error)
 	// DropVolumes deletes the data of volumes that nothing uses any more.
 	DropVolumes(ctx context.Context, envID, resID string, volumes []string) error
 }

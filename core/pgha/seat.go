@@ -3,6 +3,7 @@ package pgha
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -266,7 +267,7 @@ func (m *Manager) step(ctx context.Context, g *Group) (bool, error) {
 	case stepMove:
 		return m.move(ctx, g)
 	case stepClean:
-		return m.clean(ctx, g, g.Op.From)
+		return m.clean(ctx, g, *g.member(g.Op.From))
 	case stepSingle:
 		return m.single(ctx, g)
 	case stepUndo:
@@ -505,7 +506,7 @@ func (m *Manager) halt(ctx context.Context, g *Group, seed string) (bool, error)
 		if err := stop(op.From); err != nil {
 			return false, err
 		}
-		out, err := m.World.Volume(ctx, g.EnvironmentID, op.From, g.Image, scriptState, map[string]string{"KILD_DATA": m.dataDir(ctx, g, op.From)})
+		out, err := m.World.Volume(ctx, g.EnvironmentID, *g.member(op.From), g.Image, scriptState, map[string]string{"KILD_DATA": m.dataDir(ctx, g, op.From)})
 		if err != nil {
 			return false, err
 		}
@@ -728,13 +729,14 @@ func (m *Manager) dataDir(ctx context.Context, g *Group, id string) string {
 // is the primary there, and then starts the address.
 func (m *Manager) lead(ctx context.Context, g *Group) (bool, error) {
 	if g.Op.Deployments == nil {
-		s, reader := g.Next, ""
+		s, reader, unmet := g.Next, "", map[string]*Unmet{}
 		c := Change{EnvironmentID: g.EnvironmentID, By: g.Op.By, Message: "High availability of " + g.Name + ": " + title(g.Op), Deploy: []string{s.Seed}}
 		c.Edit = func(tx store.Tx, doc *domain.Document) error {
 			w, err := m.composerFor(ctx, tx, g, s)
 			if err != nil {
 				return err
 			}
+			unmet = g.strangers(s, func(v string) bool { return doc.Resources[v] != nil })
 			if err := w.compose(doc); err != nil {
 				return err
 			}
@@ -753,6 +755,7 @@ func (m *Manager) lead(ctx context.Context, g *Group) (bool, error) {
 			}
 			cur.Shape, cur.Next, cur.Primary, cur.Timeline, cur.Sent, cur.Revision = *cur.Next, nil, "", 0, "", head.Number
 			cur.CertsUntil, cur.ReadHost, cur.Pending, cur.Renew = until, reader, nil, false // everything starts anew
+			cur.Unmet = unmet
 			return nil
 		}); err != nil {
 			return false, err
@@ -763,8 +766,8 @@ func (m *Manager) lead(ctx context.Context, g *Group) (bool, error) {
 		return false, err
 	}
 	if g.Primary == "" {
-		code, _, err := m.ask(ctx, g, &g.Shape, seed, restPort, http.MethodGet, "/primary", nil)
-		if err != nil || code != http.StatusOK {
+		began := m.primary(ctx, g, seed)
+		if began == 0 {
 			if derr := m.deployed(ctx, g, []Part{seed}); derr != nil {
 				return false, derr
 			}
@@ -791,6 +794,7 @@ func (m *Manager) lead(ctx context.Context, g *Group) (bool, error) {
 		n, err := m.change(ctx, g.ResourceID, func(_ store.Tx, cur *Group) (bool, error) {
 			now := time.Now().UTC()
 			cur.Primary, cur.MovedAt = seed.ID, now
+			cur.began(began)
 			if !cur.Ready {
 				cur.Ready, cur.ConvertedAt = true, now
 				if window > 0 {
@@ -861,7 +865,105 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_ls_dir(text, boolean, boolean), pg_catal
 `, nil
 }
 
+// primary asks a member whether it takes writes, and is the timeline it does
+// that on; 0: it does not. Patroni also says yes to /primary while the holder
+// of the lead still reads its log. Its own word is "replica" then, and its
+// timeline the one from before.
+func (m *Manager) primary(ctx context.Context, g *Group, p Part) int {
+	var v memberView
+	code, b, err := m.ask(ctx, g, &g.Shape, p, restPort, http.MethodGet, "/primary", nil)
+	if err != nil || code != http.StatusOK || json.Unmarshal(b, &v) != nil || !primaryRole(v.Role) {
+		return 0
+	}
+	return v.Timeline
+}
+
 const dropRoleSQL = `DO $kild$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname = '` + roleName + `') THEN DROP OWNED BY ` + roleName + `; DROP ROLE ` + roleName + `; END IF; END $kild$;`
+
+// meet looks at the data of a member before it starts in a new shape for the
+// first time, and says whether it may.
+//
+// Until Kild stopped it, it could go on in the older one: an old primary whose
+// machine comes back finds its voter beside it, and leads on a timeline of its
+// own. The seed has begun one too, and both have the same number, the next one.
+// Patroni and pg_rewind compare nothing but numbers, so they would leave the
+// data as it is, and the member would read the primary's log on top of it:
+// it never follows, or worse, it follows with other rows. The numbers tell as
+// long as it has not started here: any from the group's new one on is its own.
+//
+// Such data can't be rewound, so it is what pgha.fresh_copy is about. It is
+// only deleted while somebody leads, whose data this member copies then. The
+// first look may take minutes, when the machine has to download the image, so
+// all of that is asked again right before the deletion.
+func (m *Manager) meet(ctx context.Context, g *Group, p Part) (_ bool, err error) {
+	u := g.Unmet[p.ID]
+	if u == nil {
+		return true, nil
+	}
+	lead := g.member(g.Primary)
+	if u.Since == 0 || lead == nil || lead.ID == p.ID || m.primary(ctx, g, *lead) == 0 {
+		return false, nil
+	}
+	defer func() { // people see it on the page
+		if err == nil || ctx.Err() != nil || short(err.Error()) == u.Trouble {
+			return
+		}
+		why := short(err.Error())
+		_, _ = m.change(ctx, g.ResourceID, func(_ store.Tx, cur *Group) (bool, error) {
+			x := cur.Unmet[p.ID]
+			if cur.Gen != g.Gen || x == nil {
+				return false, nil
+			}
+			x.Trouble = why
+			return true, nil
+		})
+	}()
+	if err := m.World.Gone(ctx, g.EnvironmentID, p.ID); err != nil {
+		return false, err
+	}
+	look := func(fresh string) (bool, error) {
+		out, err := m.World.Volume(ctx, g.EnvironmentID, p, g.Image, scriptMeet, map[string]string{"KILD_DATA": m.dataDir(ctx, g, p.ID), "KILD_SINCE": strconv.Itoa(u.Since), "KILD_FRESH": fresh})
+		if err != nil && !errors.Is(err, store.ErrNotFound) { // that one never ran
+			return false, err
+		}
+		return strings.TrimSpace(out) == "apart", nil
+	}
+	apart, err := look("off")
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case !apart:
+	case !setFresh.Get(m.Config, m.chainOf(ctx, g)):
+		m.Logger.Warn("a member led on its own while the group had another primary. Its data stays, and it does not start: pgha.fresh_copy is off", "group", g.ResourceID, "member", p.Name)
+	default:
+		cur, err := m.get(ctx, m.Store, g.ResourceID)
+		if err != nil || cur == nil || cur.Gen != g.Gen || cur.Primary != lead.ID || cur.Unmet[p.ID] == nil || cur.Op != nil && (g.Op == nil || cur.Op.ID != g.Op.ID) || m.primary(ctx, g, *lead) == 0 {
+			return false, err
+		}
+		m.Logger.Warn("a member led on its own while the group had another primary. That data is deleted, and it copies the primary's", "group", g.ResourceID, "member", p.Name, "primary", lead.Name)
+		if apart, err = look("on"); err != nil {
+			return false, err
+		}
+	}
+	_, err = m.change(ctx, g.ResourceID, func(_ store.Tx, cur *Group) (bool, error) {
+		x := cur.Unmet[p.ID]
+		if cur.Gen != g.Gen || x == nil {
+			return false, nil
+		}
+		if x.Apart, x.Trouble = apart, ""; !apart {
+			delete(cur.Unmet, p.ID)
+		}
+		return true, nil
+	})
+	return err == nil && !apart, err
+}
+
+// kept says that a member's data is its own and nobody may delete it.
+func (m *Manager) kept(ctx context.Context, g *Group, p Part) bool {
+	u := g.Unmet[p.ID]
+	return u != nil && u.Apart && !setFresh.Get(m.Config, m.chainOf(ctx, g))
+}
 
 // follow starts the other members and waits until one has the data. Members on
 // machines that are away start when those are back (watch.go).
@@ -875,21 +977,50 @@ func (m *Manager) follow(ctx context.Context, g *Group) (bool, error) {
 	if len(others) == 0 {
 		return true, nil
 	}
-	if g.Op.Deployments == nil {
-		c := Change{EnvironmentID: g.EnvironmentID, By: g.Op.By, Message: "High availability of " + g.Name + ": replicas"}
-		for _, p := range others {
-			c.Deploy = append(c.Deploy, p.ID)
+	here := slices.DeleteFunc(slices.Clone(others), func(p Part) bool { return m.gone(p.Node) || m.kept(ctx, g, p) })
+	var mu sync.Mutex
+	var errs []error
+	if g.Op.Deployments == nil { // the engine may start them at once, so their data is looked at before
+		met := map[string]bool{}
+		each(here, func(p Part) {
+			ok, err := m.meet(ctx, g, p)
+			mu.Lock()
+			defer mu.Unlock()
+			if met[p.ID] = ok; err != nil {
+				errs = append(errs, fmt.Errorf("look at the data of %s: %w", p.Name, err))
+			}
+		})
+		all := !slices.ContainsFunc(here, func(p Part) bool { return !met[p.ID] })
+		late := time.Since(g.Op.StepAt) > setStart.Get(m.Config, m.chainOf(ctx, g))
+		if late && slices.ContainsFunc(here, func(p Part) bool { return met[p.ID] }) { // the others start when this is over (heal), which may take as long as a whole copy
+			all = true
 		}
-		if err := m.commit(ctx, g, c, nil); err != nil {
-			return false, err
+		if err := errors.Join(errs...); err != nil {
+			switch {
+			case all:
+				m.Logger.Warn("a replica starts later", "group", g.ResourceID, "err", err)
+				errs = nil
+			case late:
+				return false, refuse("ha_copy_failed", "A replica can't start", err.Error(), "The database serves, and Kild goes on trying by itself. Look at the machines (kild nodes list), and whether they can pull "+g.Image+".", nil)
+			default:
+				return false, err
+			}
+		}
+		c := Change{EnvironmentID: g.EnvironmentID, By: g.Op.By, Message: "High availability of " + g.Name + ": replicas"}
+		for _, p := range others { // the watch loop starts the rest when it can
+			if g.Unmet[p.ID] == nil || met[p.ID] {
+				c.Deploy = append(c.Deploy, p.ID)
+			}
+		}
+		if all && len(c.Deploy) > 0 {
+			if err := m.commit(ctx, g, c, nil); err != nil {
+				return false, err
+			}
 		}
 	}
-	here := slices.DeleteFunc(slices.Clone(others), func(p Part) bool { return m.gone(p.Node) })
 	if len(here) == 0 {
 		return true, nil
 	}
-	var mu sync.Mutex
-	var errs []error
 	each(here, func(p Part) {
 		if err := m.begin(ctx, g, p.ID); err != nil {
 			mu.Lock()
@@ -971,12 +1102,12 @@ func (m *Manager) move(ctx context.Context, g *Group) (bool, error) {
 }
 
 // clean takes Patroni's files from a stopped member's volume.
-func (m *Manager) clean(ctx context.Context, g *Group, member string) (bool, error) {
+func (m *Manager) clean(ctx context.Context, g *Group, member Part) (bool, error) {
 	slots := []string{}
 	for _, p := range g.Members {
 		slots = append(slots, strings.ReplaceAll(p.Name, "-", "_"))
 	}
-	_, err := m.World.Volume(ctx, g.EnvironmentID, member, g.Image, scriptClean, map[string]string{"KILD_DATA": m.dataDir(ctx, g, member), "KILD_SLOTS": strings.Join(slots, " ")})
+	_, err := m.World.Volume(ctx, g.EnvironmentID, member, g.Image, scriptClean, map[string]string{"KILD_DATA": m.dataDir(ctx, g, member.ID), "KILD_SLOTS": strings.Join(slots, " ")})
 	return err == nil, err
 }
 
@@ -1077,7 +1208,7 @@ func (m *Manager) undo(ctx context.Context, g *Group) (bool, error) {
 			}
 		}
 		if g.Op.Failed == stepStart && g.Next == nil { // Patroni may have written to the volume
-			if _, err := m.clean(ctx, g, g.ResourceID); err != nil {
+			if _, err := m.clean(ctx, g, *g.member(g.ResourceID)); err != nil {
 				return false, err
 			}
 		}
@@ -1171,6 +1302,9 @@ func (m *Manager) failed(ctx context.Context, g *Group, p *backup.Problem) error
 // resume starts the members and voters again that were only stopped.
 func (m *Manager) resume(ctx context.Context, g *Group) {
 	each(slices.Concat(g.Voters, g.Members), func(p Part) {
+		if g.Unmet[p.ID] != nil { // it was not started in this shape yet (heal)
+			return
+		}
 		if err := m.Host.Start(ctx, g.EnvironmentID, p.ID, ""); err != nil {
 			m.Logger.Warn("a part did not start again", "resource", p.ID, "err", err) // the watch loop tries on
 		}

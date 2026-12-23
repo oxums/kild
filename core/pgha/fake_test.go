@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -53,10 +54,12 @@ type row struct{ TL, N int }
 type pgdata struct {
 	Log     []row
 	TL      int
+	Line    int // which timeline that is: two that lead on their own make the same number
 	Ends    int // clean ends in the log
 	State   string
 	Role    string // the verifier of kild_ha
 	Patroni bool   // it has Patroni's files
+	Cut     bool   // the log it needs next is gone from the primary
 }
 
 func (d *pgdata) lsn() uint64    { return uint64(len(d.Log))*1000 + uint64(d.Ends)*100 }
@@ -107,8 +110,17 @@ type world struct {
 	procs  map[string]*proc
 	dcs    map[string]*cluster
 	slow   map[string]bool // members that don't follow
-	hold   bool            // nobody is elected
-	broken map[string]bool // parts whose container never starts: by part, or image
+	deaf   map[string]bool // members that never get anything
+	lines  int
+	copies map[string]int    // how often a member copied everything
+	login  error             // why members can't log in to the primary
+	mark   string            // what scriptMark says
+	says   map[string]string // the state of a member whose copy never ends
+	early  int               // so many answers to /primary come from one that holds the lead and does not take writes yet
+	looked func()            // after Kild looked at a volume
+	bad    map[string]int    // volumes that can't be looked at, so many times
+	hold   bool              // nobody is elected
+	broken map[string]bool   // parts whose container never starts: by part, or image
 	images map[string]*ImageFacts
 	empty  map[string]string        // why a deployment of a part would be refused
 	stuck  map[string]bool          // parts that don't stop
@@ -185,8 +197,8 @@ func (w *world) tick() {
 		data := func(p *proc) *pgdata { return w.vols[p.vol].data }
 		c.fail = false
 		lead := func(p *proc) {
-			if c.leader != p.res && c.init {
-				data(p).TL++
+			if c.leader != p.res {
+				w.promoted(data(p))
 			}
 			c.init, c.leader, p.primary, p.state = true, p.res, true, "running"
 			data(p).State = "in production"
@@ -259,12 +271,20 @@ func (w *world) tick() {
 			}
 			if data(p) == nil {
 				p.state = "creating replica"
-				if w.slow[p.name] {
+				p.state = cmp.Or(w.says[p.name], p.state)
+				if w.slow[p.name] || w.says[p.name] != "" {
 					continue
 				}
 				w.vols[p.vol].data = src.clone()
+				w.copies[p.name]++
 			}
 			d := data(p)
+			if d.TL == src.TL && d.Line != src.Line || d.Cut || w.deaf[p.name] { // the same number is never rewound, and what it reads makes no sense
+				if p.state = "running"; w.mark != "" {
+					p.state = "starting"
+				}
+				continue
+			}
 			if !ancestor(d.Log, src.Log) { // rewind
 				*d = *src.clone()
 			}
@@ -272,13 +292,34 @@ func (w *world) tick() {
 			c.seen[p.res] = true
 			if !w.slow[p.name] {
 				role := *src.clone()
-				d.Log, d.TL, d.Ends, d.Role = role.Log, role.TL, role.Ends, role.Role
+				d.Log, d.TL, d.Line, d.Ends, d.Role = role.Log, role.TL, role.Line, role.Ends, role.Role
 				if c.conf["synchronous_mode"] == true && c.sync == "" {
 					c.sync = p.res
 				}
 			}
 		}
 		c.seen[q.res], c.optime = true, src.lsn()
+	}
+}
+
+// promoted begins the next timeline.
+func (w *world) promoted(d *pgdata) {
+	w.lines++
+	d.TL, d.Line = d.TL+1, w.lines
+}
+
+// alone has a primary that nobody reaches start again. It leads once more, by its own voters.
+func (w *world) alone(name string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, p := range w.procs {
+		if p.name == name {
+			w.dcs[p.scope].leader, p.primary = "", false
+			w.tick()
+			if !p.primary {
+				w.t.Errorf("%s does not lead on its own", name)
+			}
+		}
 	}
 }
 
@@ -503,7 +544,7 @@ func (w *world) end(res string, clean bool) {
 			if q.scope != "" && q.scope == p.scope && q.state == "streaming" && w.reach(p.node, q.node) && !w.slow[q.name] {
 				o := w.vols[q.vol].data
 				if ancestor(o.Log, before.Log) {
-					o.Log, o.TL, o.Ends = slices.Clone(d.Log), d.TL, d.Ends
+					o.Log, o.TL, o.Line, o.Ends = slices.Clone(d.Log), d.TL, d.Line, d.Ends
 				}
 			}
 		}
@@ -543,22 +584,20 @@ func (w *world) Gone(_ context.Context, _, res string) error {
 	return nil
 }
 
-func (w *world) volOf(res string) (string, error) {
-	ds, err := w.st.ListDeployments(context.Background(), store.DeploymentFilter{EnvironmentID: w.env.ID, ResourceID: res}, store.Page{Limit: 1})
-	if err != nil || len(ds.Items) == 0 {
-		return "", errors.New("never deployed")
-	}
-	return deploy.ReadSnapshot(ds.Items[0]).Resource.Volumes[0].Volume, nil
-}
-
-func (w *world) Volume(_ context.Context, _, member, image, script string, env map[string]string) (string, error) {
-	vol, err := w.volOf(member)
-	if err != nil {
-		return "", err
-	}
+func (w *world) Volume(_ context.Context, _ string, member Part, image, script string, env map[string]string) (string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	vol := member.Volume
+	if w.bad[vol] > 0 {
+		if w.bad[vol]--; w.looked != nil {
+			defer func() { w.mu.Unlock(); w.looked(); w.mu.Lock() }()
+		}
+		return "", errors.New("the disk does not answer")
+	}
 	v := w.vols[vol]
+	if script == scriptMeet && (v == nil || v.data == nil) {
+		return "", nil
+	}
 	if v == nil || v.data == nil {
 		return "", errors.New("there is nothing on it")
 	}
@@ -582,6 +621,21 @@ func (w *world) Volume(_ context.Context, _, member, image, script string, env m
 		return fmt.Sprintf("state %s\ncheckpoint %X/%X\ntimeline %d", v.data.State, at>>32, at&0xffffffff, v.data.TL), nil
 	case scriptClean:
 		v.data.Patroni = false
+		return "", nil
+	case scriptMeet:
+		switch since, err := strconv.Atoi(env["KILD_SINCE"]); {
+		case err != nil || since < 1:
+			w.t.Errorf("since timeline %q", env["KILD_SINCE"])
+		case v.data.TL < since:
+		case env["KILD_FRESH"] != "on":
+			if w.looked != nil {
+				defer func() { w.mu.Unlock(); w.looked(); w.mu.Lock() }()
+			}
+			return "apart", nil
+		default:
+			v.data = nil
+			return "gone", nil
+		}
 		return "", nil
 	}
 	w.t.Errorf("unknown script")
@@ -692,7 +746,11 @@ func (w *world) rest(rw http.ResponseWriter, r *http.Request, p *proc) {
 		if up, all := w.votes(p); up <= all/2 {
 			seen -= 100
 		}
-		out := map[string]any{"state": p.state, "role": role, "postmaster_start_time": p.started.Format("2006-01-02 15:04:05.999999-07:00"), "timeline": tl, "failsafe_mode_is_active": c.fail && p.primary, "dcs_last_seen": seen}
+		state := p.state
+		if state == "streaming" { // it says that of itself only in the list of members, which needs the voters
+			state = "running"
+		}
+		out := map[string]any{"state": state, "role": role, "postmaster_start_time": p.started.Format("2006-01-02 15:04:05.999999-07:00"), "timeline": tl, "failsafe_mode_is_active": c.fail && p.primary, "dcs_last_seen": seen}
 		if d != nil {
 			out["xlog"] = map[string]any{"received_location": d.lsn(), "replayed_location": d.lsn(), "replayed_timestamp": nil, "paused": false}
 			if p.primary {
@@ -703,7 +761,18 @@ func (w *world) rest(rw http.ResponseWriter, r *http.Request, p *proc) {
 	case "GET /primary":
 		if !p.primary {
 			rw.WriteHeader(http.StatusServiceUnavailable)
+		} else if w.early > 0 {
+			w.early--
+			role, tl = "replica", tl-1
 		}
+		_ = json.NewEncoder(rw).Encode(map[string]any{"role": role, "timeline": tl})
+	case "POST /reinitialize":
+		if c.leader == "" || c.leader == p.res {
+			say(http.StatusServiceUnavailable, "Cluster has no leader, can not reinitialize")
+			return
+		}
+		w.vols[p.vol].data, p.state = nil, "creating replica"
+		say(200, "reinitialize started")
 	case "GET /cluster":
 		if up, all := w.votes(p); up <= all/2 { // it reads it from the voters
 			rw.WriteHeader(http.StatusInternalServerError)
@@ -759,7 +828,7 @@ func (w *world) rest(rw http.ResponseWriter, r *http.Request, p *proc) {
 				}
 				l.primary = false
 			}
-			w.vols[q.vol].data.TL++
+			w.promoted(w.vols[q.vol].data)
 			q.primary, q.state = true, "running"
 			c.leader = q.res
 			w.vols[q.vol].data.State = "in production"
@@ -1246,7 +1315,7 @@ func openRig(t *testing.T, image, mount, dataDir string, nodes ...string) *rig {
 	st, err := sqlite.Open(ctx, sqlite.Options{Path: filepath.Join(dir, "k.db"), Secrets: ks})
 	must(t, err)
 	t.Cleanup(func() { _ = st.Close() })
-	w := &world{t: t, st: st, off: map[string]bool{}, cut: map[string]bool{}, blind: map[string]bool{}, late: map[string]bool{}, vols: map[string]*fakeVol{}, procs: map[string]*proc{}, dcs: map[string]*cluster{}, slow: map[string]bool{}, broken: map[string]bool{},
+	w := &world{t: t, st: st, off: map[string]bool{}, cut: map[string]bool{}, blind: map[string]bool{}, late: map[string]bool{}, vols: map[string]*fakeVol{}, procs: map[string]*proc{}, dcs: map[string]*cluster{}, slow: map[string]bool{}, deaf: map[string]bool{}, bad: map[string]int{}, says: map[string]string{}, copies: map[string]int{}, broken: map[string]bool{},
 		images: map[string]*ImageFacts{haImage: {Patroni: "5.0.0", Major: 18, Libc: "glibc 2.41", Controls: []string{"plpgsql"}}}}
 	for _, n := range append([]string{placement.Server}, nodes...) {
 		w.nodes = append(w.nodes, placement.Node{ID: n, Name: n, Arch: "amd64", MemoryFree: 8 << 30, MemoryTotal: 16 << 30})

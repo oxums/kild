@@ -179,6 +179,16 @@ func (m *Manager) Busy(ctx context.Context, st store.Ops, r *domain.Resource, re
 		return conflict("no_primary", p.Name+" waits for "+seed, "The last change stopped before "+seed+", which has the newest data, was the primary. Started before it, "+p.Name+" would take its place without the last writes.",
 			"Look at the logs of "+seed+", fix what they say and deploy that. If it is lost for good: kild db ha "+g.Host+" --promote --to "+p.Name+".")
 	}
+	if p := g.member(resID); p != nil && !stop && g.Unmet[resID] != nil {
+		if m.kept(ctx, g, *p) {
+			return conflict("member_apart", p.Name+" led on its own", g.apart(*p), "To delete its data and copy the primary's: kild config set pgha.fresh_copy true. It starts by itself then.")
+		}
+		if g.Unmet[resID].Trouble != "" {
+			return conflict("member_unmet", p.Name+" can't start yet", "It has not run since the group last changed its primary, and Kild has to look at its data first.", g.unseen(*p))
+		}
+		return conflict("member_unmet", p.Name+" starts by itself", "It has not run since the group last changed its primary. Kild looks at its data first: if it led on its own meanwhile, it must not follow with that.",
+			"Wait until the primary answers and Kild has looked: kild db ha "+g.Host+" shows both.")
+	}
 	if stop && r.InHA() {
 		return conflict("part_of_group", r.Name+" can't be stopped on its own", "It is a part of the high-availability group of "+g.Host+", which would count it as lost, fail over, and start it again.",
 			"To move the primary away: kild db ha "+g.Host+" --switchover. To have a single Postgres, which can be paused: kild db ha "+g.Host+" --revert.")

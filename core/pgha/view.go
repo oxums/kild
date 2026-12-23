@@ -232,6 +232,9 @@ func (m *Manager) view(ctx context.Context, g *Group) *State {
 		if p.ID == st.Primary {
 			v.Role = "primary"
 		}
+		if m.kept(ctx, g, p) {
+			v.State = "stays out"
+		}
 		v.Waits = slices.Contains(g.Pending, p.ID)
 		st.Members = append(st.Members, v)
 	}
@@ -299,6 +302,16 @@ func improve(g *Group, all []placement.Node, image string) string {
 	return ""
 }
 
+// apart says why a member stays out.
+func (g *Group) apart(p Part) string {
+	return p.Name + " led on its own while the group had another primary, so it has rows the group does not have, and lacks the group's. It stays out, since pgha.fresh_copy is off."
+}
+
+// unseen says why a member can't be started yet.
+func (g *Group) unseen(p Part) string {
+	return p.Name + " waits, because Kild could not look at its data: " + strings.TrimSuffix(g.Unmet[p.ID].Trouble, ".") + ". Kild tries again every minute. Look at its machine (kild nodes list), and whether that can pull " + g.Image + "."
+}
+
 // health is the honest label of a group.
 type health struct{ Health, Headline, Detail string }
 
@@ -320,7 +333,7 @@ func judgeGroup(g *Group, s *sight, t Tuning, now time.Time) health {
 			voters++
 		}
 	}
-	follow, behind, waiting := 0, []string{}, []string{}
+	follow, behind, waiting, help := 0, []string{}, []string{}, ""
 	var best *Part
 	var least int64
 	for i, p := range g.Members {
@@ -331,6 +344,11 @@ func judgeGroup(g *Group, s *sight, t Tuning, now time.Time) health {
 		switch {
 		case x == nil || !x.follows() && s.primary != "":
 			waiting = append(waiting, p.Name)
+			if u := g.Unmet[p.ID]; u != nil && u.Apart && !t.Fresh {
+				help += " " + g.apart(p) + " To delete its data and copy the primary's: kild config set pgha.fresh_copy true."
+			} else if u != nil && u.Trouble != "" {
+				help += " " + g.unseen(p)
+			}
 			continue
 		case !g.Sync && x.lag != nil && *x.lag > int64(t.MaxLag):
 			behind = append(behind, fmt.Sprintf("%s lacks %s", p.Name, backup.HumanBytes(*x.lag)))
@@ -369,11 +387,11 @@ func judgeGroup(g *Group, s *sight, t Tuning, now time.Time) health {
 	case !quorum:
 		return health{HealthAlone, "Works, but nothing can take over", fmt.Sprintf("%d of %d voters answer, and %d are needed. Bring their machines back, or arrange the group again.", voters, len(g.Voters), g.needed())}
 	case replicas > 0 && follow == 0 && len(behind) == 0:
-		return health{HealthAlone, "Works, but nothing can take over", "No replica has the data: " + strings.Join(waiting, ", ") + "."}
+		return health{HealthAlone, "Works, but nothing can take over", "No replica has the data: " + strings.Join(waiting, ", ") + "." + help}
 	case follow == 0 && len(behind) > 0:
-		return health{HealthAlone, "Works, but nothing can take over", strings.Join(behind, ", ") + ". A replica that is further behind than pgha.max_lag_on_failover (" + backup.HumanBytes(int64(t.MaxLag)) + ") does not take over by itself."}
+		return health{HealthAlone, "Works, but nothing can take over", strings.Join(behind, ", ") + ". A replica that is further behind than pgha.max_lag_on_failover (" + backup.HumanBytes(int64(t.MaxLag)) + ") does not take over by itself." + help}
 	case len(waiting)+len(behind) > 0:
-		return health{HealthPartial, "Works, with less protection", "Not ready to take over: " + strings.Join(append(waiting, behind...), ", ") + "."}
+		return health{HealthPartial, "Works, with less protection", "Not ready to take over: " + strings.Join(append(waiting, behind...), ", ") + "." + help}
 	case voters < len(g.Voters):
 		return health{HealthPartial, "Works, with less protection", fmt.Sprintf("%d of %d voters answer. One more may be lost only if %d still agree.", voters, len(g.Voters), g.needed())}
 	}

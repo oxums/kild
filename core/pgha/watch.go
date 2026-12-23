@@ -47,7 +47,7 @@ func (m *Manager) watch(ctx context.Context, g *Group) {
 				m.Logger.Warn("volumes of an older shape of the group are not deleted yet", "resource", g.ResourceID, "err", err)
 			}
 		}
-		m.heal(ctx, g)
+		m.heal(ctx, g, s)
 		m.alarm(ctx, g, s)
 		if s.primary != "" && m.again("refresh:"+g.ResourceID, 0) {
 			if err := m.refresh(ctx, g, s); err != nil && ctx.Err() == nil {
@@ -78,6 +78,7 @@ func (m *Manager) note(ctx context.Context, g *Group, s *sight) {
 			cur.Primary, cur.MovedAt = s.primary, time.Now().UTC()
 		}
 		cur.Timeline = max(cur.Timeline, s.timeline)
+		cur.began(s.timeline) // the change that made this shape was given up before its seed led
 		return true, nil
 	})
 	if err != nil || told == nil || m.Notify == nil {
@@ -110,14 +111,18 @@ func (m *Manager) again(key string, wait time.Duration) bool {
 // away during a change, a replica whose first start failed, and what still is
 // as an older shape had it because the change ended before its turn. Until the
 // seed of a shape has led, no other member starts: Patroni has any member with
-// data set up an empty cluster, and the others may lack the last writes.
-func (m *Manager) heal(ctx context.Context, g *Group) {
+// data set up an empty cluster, and the others may lack the last writes. One
+// with data from before this shape also waits for somebody who leads (meet).
+func (m *Manager) heal(ctx context.Context, g *Group, s *sight) {
 	last, err := m.Store.LatestDeployments(ctx, g.EnvironmentID)
 	if err != nil {
 		return
 	}
 	for _, p := range slices.Concat(g.Members, g.Voters, []Part{{ID: g.Proxy}, {ID: g.Reader}}) {
 		if g.Primary == "" && p.ID != g.Seed && g.member(p.ID) != nil {
+			continue
+		}
+		if g.Unmet[p.ID] != nil && (s.primary == "" || m.kept(ctx, g, p)) {
 			continue
 		}
 		d := last[p.ID]
@@ -134,8 +139,17 @@ func (m *Manager) heal(ctx context.Context, g *Group) {
 		go func() {
 			defer m.wg.Done()
 			defer m.starting(p.ID, false)
-			var err error
 			dep := ""
+			ok, err := m.meet(ctx, g, p)
+			if !ok {
+				if err != nil && ctx.Err() == nil {
+					m.Logger.Warn("a member that was away does not start yet", "resource", p.ID, "group", g.ResourceID, "err", err)
+				}
+				m.mu.Lock()
+				m.tries[p.ID] = time.Now().Add(time.Minute) // nothing was tried yet
+				m.mu.Unlock()
+				return
+			}
 			if anew {
 				err = m.Host.Commit(ctx, Change{EnvironmentID: g.EnvironmentID, Message: "High availability of " + g.Name + ": start a part again", Deploy: []string{p.ID}, After: func(tx store.Tx, ids map[string]string) error {
 					dep = ids[p.ID]

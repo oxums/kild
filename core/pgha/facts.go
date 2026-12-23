@@ -263,6 +263,16 @@ const (
 	// scriptState prints how the server of a data directory was left and up to where its log goes.
 	scriptState = `LC_ALL=C pg_controldata "$KILD_DATA" | sed -n 's/^Database cluster state: */state /p; s/^Latest checkpoint location: */checkpoint /p; s/^Latest checkpoint.s TimeLineID: */timeline /p'`
 
+	// scriptMeet says "apart" of a stopped member's data that has a timeline
+	// from KILD_SINCE on, and says "gone" once it has deleted that, with
+	// KILD_FRESH=on. The mark is for a machine that dies in the middle. The control
+	// file goes first: no server starts with what is left, and Patroni would not copy over it.
+	scriptMeet = `set -e; [ -d "$KILD_DATA" ] || exit 0; cd "$KILD_DATA"; if [ ! -e .kild-apart ]; then [ -s PG_VERSION ] || exit 0; ` +
+		`t=$(LC_ALL=C pg_controldata . | sed -n "s/^Latest checkpoint's TimeLineID: *//p"); ` +
+		`for f in pg_wal/[0-9A-F]*.history; do [ -e "$f" ] || continue; f=${f##*/}; n=$((0x${f%.history})); [ "$n" -le "${t:-0}" ] || t=$n; done; ` +
+		`[ "${t:-0}" -ge "$KILD_SINCE" ] || exit 0; fi; [ "$KILD_FRESH" = on ] || { echo apart; exit 0; }; ` +
+		`: > .kild-apart; sync; rm -f global/pg_control; sync; find . -mindepth 1 ! -name .kild-apart -delete; rm .kild-apart; sync; echo gone`
+
 	// scriptClean turns a member's data directory back into a plain server's:
 	// what Patroni wrote goes, and postgresql.conf is the one from before.
 	scriptClean = `set -e; cd "$KILD_DATA"; [ -s PG_VERSION ] || { echo "there is no database in $KILD_DATA" >&2; exit 1; }; ` +

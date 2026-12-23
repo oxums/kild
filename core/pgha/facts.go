@@ -254,10 +254,7 @@ const (
 	// scriptClean turns a member's data directory back into a plain server's:
 	// what Patroni wrote goes, and postgresql.conf is the one from before.
 	scriptClean = `set -e; cd "$KILD_DATA"; [ -s PG_VERSION ] || { echo "there is no database in $KILD_DATA" >&2; exit 1; }; ` +
-		`[ ! -s postgresql.base.conf ] || mv -f postgresql.base.conf postgresql.conf; ` +
-		`rm -f standby.signal recovery.signal patroni.dynamic.json postgresql.conf.backup postgresql.base.conf.backup pg_hba.conf.backup pg_ident.conf.backup postmaster.pid; ` +
-		`if [ -f pg_hba.conf ]; then sed '/^# kild-ha begin/,/^# kild-ha end/d' pg_hba.conf >pg_hba.conf.kild && cat pg_hba.conf.kild >pg_hba.conf && rm -f pg_hba.conf.kild; fi; ` +
-		`if [ -f postgresql.auto.conf ]; then sed '/^[[:space:]]*\(primary_conninfo\|primary_slot_name\|recovery_target[a-z_]*\|synchronous_standby_names\)[[:space:]]*=/d' postgresql.auto.conf >postgresql.auto.conf.kild && cat postgresql.auto.conf.kild >postgresql.auto.conf && rm -f postgresql.auto.conf.kild; fi; ` +
+		pitr.Plain +
 		`for s in pg_replslot/*; do n=${s##*/}; case " $KILD_SLOTS " in *" $n "*) rm -rf "$s";; esac; done; ` +
 		`[ "$(id -u)" != 0 ] || chown -R postgres "$KILD_DATA"; sync`
 )

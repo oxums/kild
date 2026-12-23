@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -652,6 +653,47 @@ func TestBaseRetriesSlowDown(t *testing.T) {
 	}
 	if got := slower(3*time.Hour, time.Hour, 9); got != 3*time.Hour {
 		t.Errorf("never sooner than the setting: %s", got)
+	}
+}
+
+// A backup of a group's member is a plain Postgres where it is restored: with
+// the group's settings every commit would wait for replicas it does not have.
+// Files that are not Kild's stay as they are.
+func TestMemberToPlain(t *testing.T) {
+	shell, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh here; CI has one")
+	}
+	const block = "# kild-ha begin: written by Kild (high availability)\nlocal all \"postgres\" trust\n# kild-ha end\n"
+	member := map[string]string{
+		"postgresql.conf": "include 'postgresql.base.conf'\nsynchronous_standby_names = '\"db-2\"'\n", "postgresql.base.conf": "work_mem = 8MB\n",
+		"postgresql.auto.conf": "jit = 'off'\nsynchronous_standby_names = 'x'\n", "patroni.dynamic.json": "{}", "pg_hba.conf": block + "host all all all scram-sha-256\n",
+	}
+	other := maps.Clone(member)
+	other["pg_hba.conf"] = "host all all all scram-sha-256\n"
+	for _, x := range []struct{ was, want map[string]string }{
+		{member, map[string]string{"postgresql.conf": "work_mem = 8MB\n", "postgresql.auto.conf": "jit = 'off'\n", "pg_hba.conf": "host all all all scram-sha-256\n"}},
+		{other, other},
+	} {
+		dir := t.TempDir()
+		for n, s := range x.was {
+			must(t, os.WriteFile(filepath.Join(dir, n), []byte(s), 0o600))
+		}
+		c := exec.Command(shell, "-c", "set -e; "+memberToPlain+"echo on")
+		c.Dir = dir
+		if out, err := c.CombinedOutput(); err != nil || string(out) != "on\n" {
+			t.Fatalf("%v %s", err, out)
+		}
+		got := map[string]string{}
+		fs, _ := os.ReadDir(dir)
+		for _, f := range fs {
+			b, err := os.ReadFile(filepath.Join(dir, f.Name()))
+			must(t, err)
+			got[f.Name()] = string(b)
+		}
+		if !maps.Equal(got, x.want) {
+			t.Fatalf("got %q, want %q", got, x.want)
+		}
 	}
 }
 

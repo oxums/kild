@@ -832,6 +832,11 @@ func (l *live) moves() {
 	})
 	l.settled()
 
+	// Patroni's settings are in the files a backup has too. What a restore does with those (core/pitr) leaves a plain server's.
+	lead := l.state().Primary
+	cli(l.t, "exec", l.names[lead], "sh", "-euc", `cd "$1"; grep -q "^synchronous_standby_names = '..*'" postgresql.conf; mkdir /tmp/plain; cp postgresql*.conf pg_hba.conf patroni.dynamic.json /tmp/plain; cd /tmp/plain; `+
+		pitr.Plain+`if grep "^include\|^synchronous_standby_names\|^hba_file" postgresql.conf || grep kild-ha pg_hba.conf || [ -e patroni.dynamic.json ]; then exit 1; fi`, "sh", l.m.dataDir(l.ctx, l.group(), lead))
+
 	must(l.t, l.m.Revert(l.ctx, l.req()))
 	l.over("going back")
 	l.complete("going back to a single Postgres")

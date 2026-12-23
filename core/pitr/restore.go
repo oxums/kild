@@ -201,6 +201,20 @@ const shRun = `K="$KILD_DATA/` + workDir + `$KILD_RESTORE"; unset PGHOST PGHOSTA
 	`else setpriv --reuid=postgres --regid=postgres --init-groups "$@"; fi; }; ` +
 	`D="${PGDATA:-${KILD_DIR:-$(cat "$K/dir" 2>/dev/null)}}"; case "$D/" in "$KILD_DATA"/*) ;; *) echo "the data directory $D is not on the volume at $KILD_DATA" >&2; exit 3;; esac; `
 
+// Plain turns the data directory it runs in from that of a high-availability
+// group's member (core/pgha) back into a plain server's: what Patroni wrote
+// goes, and postgresql.conf is the one from before.
+const Plain = `[ ! -s postgresql.base.conf ] || mv -f postgresql.base.conf postgresql.conf; ` +
+	`rm -f standby.signal recovery.signal patroni.dynamic.json postgresql.conf.backup postgresql.base.conf.backup pg_hba.conf.backup pg_ident.conf.backup postmaster.pid; ` +
+	`if [ -f pg_hba.conf ]; then sed '/^# kild-ha begin/,/^# kild-ha end/d' pg_hba.conf >pg_hba.conf.kild && cat pg_hba.conf.kild >pg_hba.conf && rm -f pg_hba.conf.kild; fi; ` +
+	`if [ -f postgresql.auto.conf ]; then sed '/^[[:space:]]*\(primary_conninfo\|primary_slot_name\|recovery_target[a-z_]*\|synchronous_standby_names\)[[:space:]]*=/d' postgresql.auto.conf >postgresql.auto.conf.kild && cat postgresql.auto.conf.kild >postgresql.auto.conf && rm -f postgresql.auto.conf.kild; fi; `
+
+// memberToPlain does that to a backup taken from a group, whatever it is
+// restored into. As a single Postgres it would wait for the group's replicas at
+// every commit (Patroni writes synchronous_standby_names into postgresql.conf),
+// and a group would start with the shared settings of the older one.
+const memberToPlain = `if grep -q "^# kild-ha begin" pg_hba.conf 2>/dev/null; then ` + Plain + `fi; `
+
 const (
 	scriptState = shRun + `[ -e "$K/base.ok" ] && echo base; [ -e "$K/wal.ok" ] && echo "wal=$(cat "$K/wal.ok")"; [ -e "$K/done" ] && echo done; ` +
 		`[ ! -e "$D/recovery.signal" ] && grep -q "ready to accept connections" "$K/log" 2>/dev/null && echo finished; grep -q "recovery_target_time=[0-9]" "$K/run.sh" 2>/dev/null && echo target; exit 0`
@@ -208,7 +222,7 @@ const (
 	// Unpacked as the postgres user, so the files belong to this image's user
 	// whatever number it had where the backup was taken.
 	scriptUnpack = shRun + `set -e; mkdir -p "$K" "$D"; rm -f "$K"/*.ok; find "$D" -mindepth 1 -maxdepth 1 ! -name "` + workDir + `$KILD_RESTORE" -exec rm -rf {} +; ` +
-		`if [ "$(id -u)" = 0 ]; then chown postgres "$K" "$D"; fi; as chmod 700 "$D"; cd "$D"; as tar -xpf -; for x in "$D"/` + workDir + `*; do [ "$x" = "$K" ] || rm -rf "$x"; done; [ -s "$D/PG_VERSION" ] || { echo "the base backup holds no PG_VERSION" >&2; exit 1; }; printf '%s\n' "$D" | as tee "$K/dir" >/dev/null; as touch "$K/base.ok"`
+		`if [ "$(id -u)" = 0 ]; then chown postgres "$K" "$D"; fi; as chmod 700 "$D"; cd "$D"; as tar -xpf -; ` + memberToPlain + `for x in "$D"/` + workDir + `*; do [ "$x" = "$K" ] || rm -rf "$x"; done; [ -s "$D/PG_VERSION" ] || { echo "the base backup holds no PG_VERSION" >&2; exit 1; }; printf '%s\n' "$D" | as tee "$K/dir" >/dev/null; as touch "$K/base.ok"`
 
 	scriptLog = shRun + `set -e; as rm -rf "$K/wal"; as mkdir "$K/wal"; cd "$K/wal"; as tar -xf -; printf '%s\n' "$KILD_END" | as tee "$K/wal.ok" >/dev/null`
 

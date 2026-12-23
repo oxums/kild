@@ -45,6 +45,13 @@ type failing struct {
 
 var errBoom = errors.New("boom")
 
+func (f *failing) Mount(context.Context, string, string) error {
+	if f.fail["mount"] {
+		return errBoom
+	}
+	return nil
+}
+
 func (f *failing) CreateData(ctx context.Context, id, path string, size uint64) error {
 	if f.fail["create"] {
 		_ = os.Mkdir(path, 0o755) // a backend that made something, then failed
@@ -110,6 +117,31 @@ func TestFailedCreateLeavesNothingAndRerunWorks(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "v1", "data", "junk")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("the half-made volume's data survived into the new volume")
+	}
+}
+
+// TestNotMounted: a volume whose data is not there is neither used nor copied.
+func TestNotMounted(t *testing.T) {
+	f := &failing{}
+	d, root := newDriver(t, f)
+	f.Root = root
+	if err := create(d, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	attach := func() error {
+		_, err := d.Attach(t.Context(), connect.NewRequest(&volumev1.AttachRequest{VolumeId: "v1", WorkloadId: "w"}))
+		return err
+	}
+	f.fail = map[string]bool{"mount": true}
+	if err := attach(); !errors.Is(err, errBoom) {
+		t.Errorf("attached: %v", err)
+	}
+	if err := d.Export(t.Context(), connect.NewRequest(&volumev1.ExportRequest{VolumeId: "v1"}), nil); !errors.Is(err, errBoom) {
+		t.Errorf("copied: %v", err)
+	}
+	f.fail = nil
+	if err := attach(); err != nil {
+		t.Errorf("mounted again: %v", err)
 	}
 }
 

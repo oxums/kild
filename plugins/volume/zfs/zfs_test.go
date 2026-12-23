@@ -3,6 +3,8 @@ package zfs
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -68,6 +70,39 @@ func TestCreateResizeUsage(t *testing.T) {
 		"zfs create -o mountpoint=/r/v1/data -o refquota=1073741824 tank/kild/v1",
 		"zfs set refquota=2147483648 tank/kild/v1",
 		"zfs list -H -p -o referenced tank/kild/v1")
+}
+
+// TestMount: a dataset that is not mounted leaves an empty folder, which must not pass for the volume.
+func TestMount(t *testing.T) {
+	const asks, mount = "zfs list -H -p -o mounted tank/kild/v1", "zfs mount tank/kild/v1"
+	empty, used := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(used, "x"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		mounted, path string
+		errs          map[string]string
+		cmds          []string
+		says          string
+	}{
+		"mounted":        {"yes\n", used, nil, []string{asks}, ""},
+		"not mounted":    {"no\n", empty, nil, []string{asks, mount}, ""},
+		"no folder":      {"no\n", filepath.Join(empty, "gone"), nil, []string{asks, mount}, ""},
+		"meanwhile":      {"no\n", empty, map[string]string{mount: "cannot mount 'tank/kild/v1': filesystem already mounted"}, []string{asks, mount}, ""},
+		"no key":         {"no\n", empty, map[string]string{mount: "cannot mount 'tank/kild/v1': encryption key not loaded"}, []string{asks, mount}, "zfs load-key -r tank/kild"},
+		"written beside": {"no\n", used, nil, []string{asks}, "sudo mv " + used},
+		"gone":           {"", empty, map[string]string{asks: "cannot open 'tank/kild/v1': dataset does not exist"}, []string{asks}, "restore a backup"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, r := newTest(false)
+			r.answers[asks], r.errs = c.mounted, c.errs
+			err := b.Mount(t.Context(), "v1", c.path)
+			if (err == nil) != (c.says == "") || err != nil && (!strings.Contains(err.Error(), c.says) || connect.CodeOf(err) != connect.CodeFailedPrecondition) {
+				t.Errorf("%v, want %q", err, c.says)
+			}
+			wantCmds(t, r, c.cmds...)
+		})
+	}
 }
 
 func TestDeleteRefusedWithSnapshots(t *testing.T) {

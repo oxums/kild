@@ -200,6 +200,29 @@ func (b *backend) CreateData(ctx context.Context, id, path string, n uint64) err
 	return err
 }
 
+// Mount: an empty folder in the dataset's place looks like a volume that lost its data.
+func (b *backend) Mount(ctx context.Context, id, path string) error {
+	ds := b.ds(id)
+	out, err := b.run(ctx, "zfs", "list", "-H", "-p", "-o", "mounted", ds)
+	if missing(err) {
+		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf(
+			"the dataset %s, which holds the data of volume %s, is gone. Nothing starts without it: look for it with sudo zfs list -r %s and sudo zpool history, or restore a backup", ds, id, b.parent))
+	}
+	if err != nil || strings.TrimSpace(string(out)) == "yes" {
+		return err
+	}
+	if files, err := os.ReadDir(path); err == nil && len(files) > 0 { // mounting would hide them
+		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf(
+			"the dataset %s, which holds the data of volume %s, is not mounted, and files were written in its place meanwhile. Kild does not choose between them. "+
+				"Keep those files aside and mount the data: sudo mv %s %s.beside && sudo zfs mount %s. Then deploy again, and copy over what you need from %s.beside", ds, id, path, path, ds, path))
+	}
+	if _, err := b.run(ctx, "zfs", "mount", ds); err != nil && !strings.Contains(cow.Stderr(err), "already mounted") {
+		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf(
+			"the data of volume %s is not mounted, and the service would start with an empty folder: %w. If the dataset is encrypted, load its key first: sudo zfs load-key -r %s. Then deploy again", id, err, b.parent))
+	}
+	return nil
+}
+
 type snap struct {
 	name, dataset, id string
 	used, refer       uint64

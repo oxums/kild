@@ -69,6 +69,24 @@ type Backend interface {
 	Clone(ctx context.Context, rec *Record, id, path string, size uint64, independent bool) error
 }
 
+// Mounter is a Backend whose volumes are file systems of their own. While one is
+// not mounted (its pool came late after a boot, its key is not loaded) its path is
+// an empty folder: a service would start without its data, and write beside it.
+type Mounter interface {
+	// Mount makes sure the volume's data is at path, or says why it is not.
+	Mount(ctx context.Context, id, path string) error
+}
+
+// mounted makes sure a volume's data is there before something uses it.
+func mounted(ctx context.Context, be Backend, root, id string) error {
+	if m, ok := be.(Mounter); ok {
+		if err := m.Mount(ctx, id, dir.DataPath(root, id)); err != nil {
+			return backendErr(err)
+		}
+	}
+	return nil
+}
+
 // Sizes of a live snapshot; zero is unknown.
 type Sizes struct{ Used, Referenced uint64 }
 
@@ -511,8 +529,8 @@ func (d *Driver) Delete(ctx context.Context, req *connect.Request[volumev1.Delet
 	return connect.NewResponse(&volumev1.DeleteResponse{}), nil
 }
 
-func (d *Driver) Attach(_ context.Context, req *connect.Request[volumev1.AttachRequest]) (*connect.Response[volumev1.AttachResponse], error) {
-	_, root, _, err := d.state()
+func (d *Driver) Attach(ctx context.Context, req *connect.Request[volumev1.AttachRequest]) (*connect.Response[volumev1.AttachResponse], error) {
+	_, root, be, err := d.state()
 	if err != nil {
 		return nil, err
 	}
@@ -520,6 +538,9 @@ func (d *Driver) Attach(_ context.Context, req *connect.Request[volumev1.AttachR
 	defer d.mu.Unlock()
 	m, err := load(root, req.Msg.VolumeId)
 	if err != nil {
+		return nil, err
+	}
+	if err := mounted(ctx, be, root, m.VolumeID); err != nil {
 		return nil, err
 	}
 	changed, err := m.Attach(req.Msg)
@@ -701,6 +722,19 @@ func (d *Driver) newTransfer() *dir.Transfer {
 }
 
 func (d *Driver) Export(ctx context.Context, req *connect.Request[volumev1.ExportRequest], stream *connect.ServerStream[volumev1.ExportResponse]) error {
+	_, root, be, err := d.state()
+	if err != nil {
+		return err
+	}
+	d.mu.Lock()
+	m, err := load(root, req.Msg.VolumeId)
+	if err == nil {
+		err = mounted(ctx, be, root, m.VolumeID)
+	}
+	d.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	return d.transfer.Export(ctx, req, stream)
 }
 

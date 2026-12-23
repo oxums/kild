@@ -35,7 +35,7 @@ func gone(ctx context.Context, err error) error {
 		return err
 	}
 	if errors.Is(err, os.ErrDeadlineExceeded) {
-		return connect.NewError(connect.CodeDeadlineExceeded, errors.New("the VM stopped answering in the middle of it. It may be very busy, or its disk slow: try again, or raise "+requestTimeout+" in Settings → Components → "+ID))
+		return connect.NewError(connect.CodeDeadlineExceeded, errors.New("the VM stopped answering in the middle of it. It may be very busy, or its disk slow: try again, or raise "+requestTimeout+" in "+settingsAt))
 	}
 	return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the connection to the VM ended (%w): the workload ended meanwhile, or its kernel stopped. Look at the service's log", err))
 }
@@ -52,7 +52,7 @@ func openIn(ctx context.Context, sock string, wait time.Duration, setting string
 	defer cancel()
 	c, m, err := open(octx, sock, o)
 	if err != nil && ctx.Err() == nil && octx.Err() != nil {
-		err = connect.NewError(connect.CodeDeadlineExceeded, fmt.Errorf("the VM did not answer within %s. It may be very busy, or this takes longer: deleting a large folder, for example, goes on inside the VM, so look again in a moment. Otherwise try again, or raise %s in Settings → Components → %s", wait.Round(time.Millisecond), setting, ID))
+		err = connect.NewError(connect.CodeDeadlineExceeded, fmt.Errorf("the VM did not answer within %s. It may be very busy, or this takes longer: deleting a large folder, for example, goes on inside the VM, so look again in a moment. Otherwise try again, or raise %s in %s", wait.Round(time.Millisecond), setting, settingsAt))
 	}
 	return c, m, err
 }

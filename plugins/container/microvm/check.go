@@ -37,10 +37,20 @@ type kvmError struct {
 func (e *kvmError) Error() string { return e.step + ": " + e.err.Error() }
 func (e *kvmError) Unwrap() error { return e.err }
 
-const instead = "c/gvisor isolates untrusted code without it, and c/container runs everything else as before"
+const instead = "c/gvisor isolates untrusted code, and c/container runs everything else as before"
 
 // tools are the programs of the host this component runs.
-var tools = []require.Requirement{image.E2fsprogs, hostreq.IPRoute, hostreq.NFTables}
+var tools = []require.Requirement{
+	because(image.E2fsprogs, "Makes each VM's writable disk."),
+	because(hostreq.IPRoute, "Hands a service's network to its VM."),
+	because(hostreq.NFTables, "Connects each VM to its network, and lets it send from its own address only."),
+}
+
+// because is r with this component's reason for it, in place of the one of the component that r was written for.
+func because(r require.Requirement, why string) require.Requirement {
+	r.Why = why
+	return r
+}
 
 // check says why this machine cannot run VMs; nil when it can.
 func (h host) check() error {
@@ -162,7 +172,7 @@ func (h host) verdict(took string, err error) selfTest {
 	serious, remarks := h.advice()
 	notes := strings.Join(append(serious, remarks...), ". ")
 	if err != nil {
-		return selfTest{Status: "warn", Value: "a test VM did not start", Detail: err.Error(), Fix: "Fix what it says, then restart the component (Settings → Components → " + ID + "), which tests again"}
+		return selfTest{Status: "warn", Value: "a test VM did not start", Detail: err.Error(), Fix: "Fix what it says. The test runs again when Kild's agent starts; running services go on meanwhile", Command: "sudo systemctl restart kild-agent"}
 	}
 	t := selfTest{Status: "ok", Value: "boots a VM in " + took, Detail: notes}
 	if len(serious) > 0 {

@@ -151,8 +151,8 @@ func blockVolume(c Config, spec *containerv1.WorkloadSpec, m *containerv1.Mount)
 		return root, nil
 	}
 	return "", fmt.Errorf("volume %s has no disk image under %s. A microVM mounts volumes of the %s driver only, not directories (v/dir). "+
-		"Add %s in Settings → Components if it is not there, then choose the microVM backend for this service again in its settings, which gives it that driver. "+
-		"In a project file, set its bindings.volumeDriver to the driver's instance. The volume starts empty there: what it holds now stays with the other driver, so restore a backup into it", m.VolumeId, strings.Join(allVolumeRoots(c), ", "), imagevol.ID, imagevol.ID)
+		"Add %s in Settings → Components if it is not there. Then set the service's Container backend to Default and to the microVM backend again, which gives it that driver, and deploy. "+
+		"In a project file, set its bindings.volumeDriver to the driver's instance. For a dev box, reset the setting sandbox.backend: dev boxes do not run in microVMs. The volume starts empty there: what it holds now stays with the other driver, so restore a backup into it", m.VolumeId, strings.Join(allVolumeRoots(c), ", "), imagevol.ID, imagevol.ID)
 }
 
 // createVM is create for a flavor with VMs, from the point where the image is

@@ -212,7 +212,7 @@ func startMonitor(dir runDir, v *vmFile, cg cgroupDir) (pid int, wait func() err
 
 // hostMemoryShort explains a VM whose host side ran out of memory.
 func hostMemoryShort(v *vmFile) string {
-	return fmt.Sprintf("the VM needed more memory on this machine than it may use: %d MiB for the guest and %d MiB for Firecracker. Raise Host memory per VM (hostMemoryMiB) in Settings → Components → %s", v.MemoryMiB, v.HostMiB, ID)
+	return fmt.Sprintf("the VM needed more memory on this machine than it may use: %d MiB for the guest and %d MiB for Firecracker. Raise Host memory per VM (hostMemoryMiB) in %s", v.MemoryMiB, v.HostMiB, settingsAt)
 }
 
 func (s stateFile) alive() bool { return s.Pid > 0 && s.Start != 0 && startTime(s.Pid) == s.Start }

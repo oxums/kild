@@ -82,7 +82,7 @@ func (s *settings) testVM(ctx context.Context) (took string, err error) {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	handle := "kild-microvm-test-" + jailID(s.instance) // two instances may test at the same moment
-	v := s.vmFile(handle, 0, s.c.OverheadMemoryMiB+64)
+	v := s.vmFile(handle, 0, 64)
 	v.Root, v.Disk, v.Cgroup = filepath.Join(dir, "root.ext4"), filepath.Join(dir, "disk"), filepath.Join("/", s.cgroupParent, handle)
 	if err := emptyImage(v.Root); err != nil {
 		return "", err

@@ -154,6 +154,7 @@ func newWith(env *sdk.Env, h host) (*sdk.Plugin, error) {
 	return &sdk.Plugin{
 		Info: sdk.Info{
 			ID: ID, Kind: "volume", Version: "0.1.0", DisplayName: "Disk image volumes", Icon: "hard-drive",
+			DocsURL:     "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx#volumes",
 			Description: "Each volume is an ext4 disk of its own in one file, for microVMs. Sizes are enforced and grow while the service runs. No snapshots yet.",
 			Contracts:   map[string][]string{"volume": {"1.0"}}, InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,
 			Provides: []string{Provides}, Requirements: []require.Requirement{E2fsprogs},
@@ -416,7 +417,7 @@ func (d *driver) diskErr(what, root string, size uint64, err error) error {
 			free = sizeText(n)
 		}
 		return connect.NewError(connect.CodeResourceExhausted, fmt.Errorf(
-			"%s: the disk holding %s is full, with %s free (the volume's size is %s, but it takes space only as it is filled). Free up space (kild agent images prune removes unused images) and try again: %w",
+			"%s: the disk holding %s is full, with %s free (the volume's size is %s, but it takes space only as it is filled). Free up space (sudo kild agent images prune --min-age 1s removes the images nothing uses) and try again: %w",
 			what, root, free, sizeText(size), err))
 	case errors.Is(err, syscall.EFBIG) || errors.Is(err, syscall.EINVAL):
 		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf(
@@ -515,7 +516,7 @@ func (d *driver) Create(ctx context.Context, req *connect.Request[volumev1.Creat
 	}
 	if free, ok := d.host.free(c.Dir); ok && free < gib(c.MinFreeGiB) {
 		return nil, connect.NewError(connect.CodeResourceExhausted, fmt.Errorf(
-			"only %s free on the disk holding %s, below the floor of %g GiB (minFreeGiB). Free up space (kild agent images prune removes unused images) or lower minFreeGiB",
+			"only %s free on the disk holding %s, below the floor of %g GiB (minFreeGiB). Free up space (sudo kild agent images prune --min-age 1s removes the images nothing uses) or lower minFreeGiB",
 			sizeText(free), c.Dir, c.MinFreeGiB))
 	}
 	m = &dir.Meta{VolumeID: spec.VolumeId, SizeBytes: size, CreatedMs: time.Now().UnixMilli(), Labels: spec.Labels}
@@ -756,9 +757,9 @@ func (d *driver) Usage(_ context.Context, req *connect.Request[volumev1.UsageReq
 
 const (
 	errGroups    = "disk image volumes cannot share a size: each is a disk of its own. Give the volume its own size, or use a v/dir volume with a container"
-	errSnapshots = "disk image volumes have no snapshots yet. Until then, back the data up from inside the service"
+	errSnapshots = "disk image volumes have no snapshots yet. Make a backup instead, with the method archive: Kild reads the files through the running service"
 	errFiles     = "the files of a disk image volume cannot be opened from the host: the disk was written by a guest that is not trusted. Start the service and use its own file browser, which goes through the guest"
-	errTransfer  = "disk image volumes cannot be copied to another machine yet. Until then, keep the service on this machine, or back the data up from inside it and restore it on the other"
+	errTransfer  = "disk image volumes cannot be copied to another machine yet. Until then, keep the service on this machine, or make a backup (method archive) and restore it on the other"
 	errOwner     = "the owner of files on a disk image volume cannot be changed from the host. Run chown in the running service's shell"
 )
 

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,7 +25,7 @@ const (
 	helperFirecracker = "firecracker"
 	helperKernel      = "kild-guest-kernel"
 	helperInit        = "kild-init"
-	guestReleases     = "https://github.com/lu2000luk/kild/releases"
+	guestHelp         = guide + "#the-kernel-and-kild-init"
 )
 
 type assets struct{ firecracker, jailer, kernel, init string }
@@ -85,6 +86,9 @@ func (m *vms) getAssets(ctx context.Context, s *settings) error {
 }
 
 func findAssets(ctx context.Context, m *helpers.Manager, c Config) (assets, error) {
+	if err := missingGuest(m, c); err != nil { // before the download, which would be for nothing
+		return assets{}, err
+	}
 	fc, err := m.Ensure(ctx, helperFirecracker)
 	if err != nil {
 		return assets{}, offline(m, helperFirecracker, err)
@@ -101,7 +105,7 @@ func findAssets(ctx context.Context, m *helpers.Manager, c Config) (assets, erro
 }
 
 func offline(m *helpers.Manager, name string, err error) error {
-	return fmt.Errorf("%w. For a machine without internet: run `kild helpers fetch %s --os linux --arch %s --data ./usb` on another one, and copy usb/helpers/%s into %s", err, name, runtime.GOARCH, name, m.Dir())
+	return fmt.Errorf("%w. For a machine without internet: run `kild helpers fetch %s --os linux --arch %s --data ./usb` on another one, and copy usb/helpers/%s into %s. A mirror is set for the agent with KILD_HELPERS_MIRROR in its environment (sudo systemctl edit kild-agent), not in the dashboard", err, name, runtime.GOARCH, name, m.Dir())
 }
 
 // findGuest finds one of the two programs the guest runs: the one a setting
@@ -109,7 +113,7 @@ func offline(m *helpers.Manager, name string, err error) error {
 func findGuest(ctx context.Context, m *helpers.Manager, name, setting, path string) (string, error) {
 	if path != "" {
 		if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
-			return "", fmt.Errorf("the setting %s of %s names %s, which is not a file that can be read. Correct it in Settings → Components → %s, or empty it to use the one Kild brings", setting, ID, path, ID)
+			return "", fmt.Errorf("the setting %s of %s names %s, which is not a file that can be read. Correct it in %s, or empty it to use the one Kild brings", setting, ID, path, settingsAt)
 		}
 		return path, nil
 	}
@@ -120,6 +124,42 @@ func findGuest(ctx context.Context, m *helpers.Manager, name, setting, path stri
 		}
 		return p, nil
 	}
+	if p := localGuest(m, name); p != "" {
+		return p, nil
+	}
+	return "", guestAbsent(m, name)
+}
+
+// missingGuest names every file that has to be brought, not one after the other.
+func missingGuest(m *helpers.Manager, c Config) error {
+	var names []string
+	for name, path := range map[string]string{helperKernel: c.Kernel, helperInit: c.Init} {
+		if _, pinned := m.Manifest().Get(name); path == "" && !pinned && localGuest(m, name) == "" {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	slices.Sort(names)
+	return guestAbsent(m, names...)
+}
+
+func guestAbsent(m *helpers.Manager, names ...string) error {
+	files := make([]string, len(names))
+	for i, n := range names {
+		files[i] = filepath.Join(m.Dir(), n+"-"+runtime.GOARCH)
+	}
+	what, are, them, name := "two files", "are not", "them", "those names"
+	if len(files) == 1 {
+		what, are, them, name = "a file", "is not", "it", "that name"
+	}
+	return fmt.Errorf("%s that every microVM starts with %s on this machine, and this version of Kild cannot download %s: %s. Where to get %s, or how to build %s: %s. "+
+		"Put %s there under exactly %s, then run: sudo systemctl restart kild-agent", what, are, them, strings.Join(files, " and "), them, them, guestHelp, them, name)
+}
+
+// localGuest is the file for this machine next to kild or in the helper folder; "": neither.
+func localGuest(m *helpers.Manager, name string) string {
 	file := name + "-" + runtime.GOARCH
 	dirs := []string{m.Dir()}
 	if exe, err := os.Executable(); err == nil {
@@ -128,11 +168,10 @@ func findGuest(ctx context.Context, m *helpers.Manager, name, setting, path stri
 	for _, d := range dirs {
 		p := filepath.Join(d, file)
 		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
-			return p, nil
+			return p
 		}
 	}
-	return "", fmt.Errorf("%s, which every microVM starts with, is not on this machine. Download it from %s (a release named microvm-guest) into %s, or build it (tools/guest-kernel and tools/kild-init in Kild's source) and name it in the setting %s of %s",
-		file, guestReleases, m.Dir(), setting, ID)
+	return ""
 }
 
 // initrd is kild-init as the kernel takes its first program: a cpio archive

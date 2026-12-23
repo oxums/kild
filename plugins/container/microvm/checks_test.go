@@ -111,7 +111,7 @@ func TestHostSetupWarnings(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 	v = bad.verdict("", errors.New("no space"))
-	if v.Status != "warn" || v.Detail != "no space" || !strings.Contains(v.Fix, "restart the component") {
+	if v.Status != "warn" || v.Detail != "no space" || v.Command != "sudo systemctl restart kild-agent" {
 		t.Fatalf("%+v", v)
 	}
 }
@@ -219,9 +219,21 @@ func TestGuestFiles(t *testing.T) {
 	dir := t.TempDir()
 	m := helpers.New(helpers.Options{DataDir: dir, Manifest: &helpers.Manifest{Schema: 1}})
 	_, err := findGuest(t.Context(), m, helperKernel, "kernel", "")
-	for _, w := range []string{helperKernel + "-" + runtime.GOARCH, guestReleases, m.Dir(), "the setting kernel of c/microvm"} {
-		if err == nil || !strings.Contains(err.Error(), w) {
-			t.Errorf("%q is not in: %v", w, err)
+	_, both := findAssets(t.Context(), m, Config{}) // names what is missing at once, before it downloads anything
+	_, one := findAssets(t.Context(), m, Config{Kernel: filepath.Join(dir, "vmlinux")})
+	kernel, kildInit := filepath.Join(m.Dir(), helperKernel+"-"+runtime.GOARCH), filepath.Join(m.Dir(), helperInit+"-"+runtime.GOARCH)
+	for _, c := range []struct {
+		err  error
+		want []string
+		not  string
+	}{{err, []string{kernel, guestHelp, "sudo systemctl restart kild-agent"}, kildInit}, {both, []string{kernel, kildInit, guestHelp}, "Firecracker"}, {one, []string{kildInit}, kernel}} {
+		for _, w := range c.want {
+			if c.err == nil || !strings.Contains(c.err.Error(), w) {
+				t.Errorf("%q is not in: %v", w, c.err)
+			}
+		}
+		if c.err != nil && strings.Contains(c.err.Error(), c.not) {
+			t.Errorf("%q is in: %v", c.not, c.err)
 		}
 	}
 	p := filepath.Join(m.Dir(), helperKernel+"-"+runtime.GOARCH)

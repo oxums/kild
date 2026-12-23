@@ -45228,7 +45228,7 @@ export type GetSshData = {
     path?: never;
     query?: {
         /**
-         * A service, volume or sandbox (sandbox_…) to build the command for.
+         * A service, volume, sandbox (sandbox_…) or dev box (devbox_…) to build the command for.
          */
         resourceId?: string;
     };

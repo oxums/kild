@@ -193,6 +193,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild devbox open`](/reference/cli/kild-devbox-open/) | Open a dev box's browser editor |
 | [`kild devbox prebuilds`](/reference/cli/kild-devbox-prebuilds/) | Prebuilds: dev boxes set up ahead on every push, so new ones start in seconds |
 | [`kild devbox prebuilds list`](/reference/cli/kild-devbox-prebuilds-list/) | The branches prebuilt on every push, and the prebuilds |
+| [`kild devbox prebuilds logs`](/reference/cli/kild-devbox-prebuilds-logs/) | Print a prebuild's log, for one that failed |
 | [`kild devbox prebuilds run`](/reference/cli/kild-devbox-prebuilds-run/) | Prebuild a branch's newest commit now (a running one of the same branch is cancelled) |
 | [`kild devbox prebuilds set`](/reference/cli/kild-devbox-prebuilds-set/) | Set the branches prebuilt on every push (replaces the list) |
 | [`kild devbox rebuild`](/reference/cli/kild-devbox-rebuild/) | Set a dev box up again from its devcontainer.json (keeps /workspaces) |

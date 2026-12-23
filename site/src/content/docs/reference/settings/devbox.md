@@ -170,12 +170,12 @@ Which git requests in a dev box get its owner's own credential for the host (add
 
 **Editor command** · _advanced_
 
-Shell lines that start the editor in the background. $KILD_IDE_VERSION, $KILD_IDE_PORT, $KILD_FOLDER and $KILD_EXTENSIONS (space-separated ids) are set.
+Shell lines that start the editor in the background. $KILD_IDE_VERSION, $KILD_IDE_PORT, $KILD_FOLDER, $KILD_EXTENSIONS (space-separated ids) and $KILD_IDE_TOKEN (what Open adds to its address as tkn, so nobody else on a shared network gets in) are set.
 
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"d=\"/workspaces/.kild/editor/$KILD_IDE_VERSION\"\nif [ ! -x \"$d/bin/openvscode-server\" ]; then\n  case \"$(uname -m)\" in x86_64) a=x64 ;; aarch64|arm64) a=arm64 ;; armv7l) a=armhf ;; *) echo \"no editor build for $(uname -m)\" \u003e\u00262; exit 1 ;; esac\n  mkdir -p \"$d.tmp\" \u0026\u0026 curl -fsSL \"https://github.com/gitpod-io/openvscode-server/releases/download/openvscode-server-v$KILD_IDE_VERSION/openvscode-server-v$KILD_IDE_VERSION-linux-$a.tar.gz\" | tar -xz -C \"$d.tmp\" --strip-components=1 \u0026\u0026 rm -rf \"$d\" \u0026\u0026 mv \"$d.tmp\" \"$d\"\nfi\nfor x in $KILD_EXTENSIONS; do \"$d/bin/openvscode-server\" --install-extension \"$x\" \u003e/dev/null 2\u003e\u00261 || true; done\nnohup \"$d/bin/openvscode-server\" --host 0.0.0.0 --port \"$KILD_IDE_PORT\" --without-connection-token --default-folder \"$KILD_FOLDER\" \u003e/tmp/kild-editor.log 2\u003e\u00261 \u0026"` |
+| Default | `"d=\"/workspaces/.kild/editor/$KILD_IDE_VERSION\"\nif [ ! -x \"$d/bin/openvscode-server\" ]; then\n  case \"$(uname -m)\" in x86_64) a=x64 ;; aarch64|arm64) a=arm64 ;; armv7l) a=armhf ;; *) echo \"no editor build for $(uname -m)\" \u003e\u00262; exit 1 ;; esac\n  mkdir -p \"$d.tmp\" \u0026\u0026 curl -fsSL \"https://github.com/gitpod-io/openvscode-server/releases/download/openvscode-server-v$KILD_IDE_VERSION/openvscode-server-v$KILD_IDE_VERSION-linux-$a.tar.gz\" | tar -xz -C \"$d.tmp\" --strip-components=1 \u0026\u0026 rm -rf \"$d\" \u0026\u0026 mv \"$d.tmp\" \"$d\" || { echo \"could not download editor $KILD_IDE_VERSION from github.com\" \u003e\u00262; exit 1; }\nfi\nfor x in $KILD_EXTENSIONS; do \"$d/bin/openvscode-server\" --install-extension \"$x\" \u003e/dev/null 2\u003e\u00261 || echo \"Note: extension $x was not installed. The editor gets extensions from open-vsx.org: look there whether it has this one.\"; done\nnohup \"$d/bin/openvscode-server\" --host 0.0.0.0 --port \"$KILD_IDE_PORT\" --connection-token \"$KILD_IDE_TOKEN\" --default-folder \"$KILD_FOLDER\" \u003e/tmp/kild-editor.log 2\u003e\u00261 \u0026"` |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_DEVBOX_IDE_COMMAND` |
 

@@ -38,6 +38,7 @@ Aliases: `prebuild`
 | Command | What it does |
 |---|---|
 | [`kild devbox prebuilds list`](/reference/cli/kild-devbox-prebuilds-list/) | The branches prebuilt on every push, and the prebuilds |
+| [`kild devbox prebuilds logs`](/reference/cli/kild-devbox-prebuilds-logs/) | Print a prebuild's log, for one that failed |
 | [`kild devbox prebuilds run`](/reference/cli/kild-devbox-prebuilds-run/) | Prebuild a branch's newest commit now (a running one of the same branch is cancelled) |
 | [`kild devbox prebuilds set`](/reference/cli/kild-devbox-prebuilds-set/) | Set the branches prebuilt on every push (replaces the list) |
 

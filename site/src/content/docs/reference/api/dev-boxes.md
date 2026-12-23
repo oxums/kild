@@ -114,7 +114,7 @@ POST /v1/devboxes/{id}/rebuild
 
 Operation id `rebuild-devbox` · token or session
 
-Sets it up again from its devcontainer.json in a new sandbox, keeping its volume (files under /workspaces). Retries a failed setup.
+Sets it up again from its devcontainer.json in a new sandbox, keeping its volume (files under /workspaces; one with no volumeDriver starts over from the repository). Retries a failed setup.
 
 ### Parameters
 
@@ -174,7 +174,7 @@ POST /v1/devboxes/{id}/start
 
 Operation id `start-devbox` · token or session
 
-Resumes it where it stopped (memory and files). When its sandbox cannot resume it starts fresh from the image with the same volume, and says so in notice. Counts against devbox.user.max_running.
+Resumes it where it stopped (memory and files). When its sandbox cannot resume it starts fresh from the image with the same volume, and says so in notice. Counts against devbox.user.max_running. An attached one needs deploy rights, as creating it did.
 
 ### Parameters
 

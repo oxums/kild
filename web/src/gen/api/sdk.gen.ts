@@ -2899,7 +2899,7 @@ export const getDevbox = <ThrowOnError extends boolean = false>(options: Options
 /**
  * Rebuild a dev box
  *
- * Sets it up again from its devcontainer.json in a new sandbox, keeping its volume (files under /workspaces). Retries a failed setup.
+ * Sets it up again from its devcontainer.json in a new sandbox, keeping its volume (files under /workspaces; one with no volumeDriver starts over from the repository). Retries a failed setup.
  */
 export const rebuildDevbox = <ThrowOnError extends boolean = false>(options: Options<RebuildDevboxData, ThrowOnError>): RequestResult<RebuildDevboxResponses, RebuildDevboxErrors, ThrowOnError> => (options.client ?? client).post<RebuildDevboxResponses, RebuildDevboxErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -2914,7 +2914,7 @@ export const rebuildDevbox = <ThrowOnError extends boolean = false>(options: Opt
 /**
  * Start a dev box
  *
- * Resumes it where it stopped (memory and files). When its sandbox cannot resume it starts fresh from the image with the same volume, and says so in notice. Counts against devbox.user.max_running.
+ * Resumes it where it stopped (memory and files). When its sandbox cannot resume it starts fresh from the image with the same volume, and says so in notice. Counts against devbox.user.max_running. An attached one needs deploy rights, as creating it did.
  */
 export const startDevbox = <ThrowOnError extends boolean = false>(options: Options<StartDevboxData, ThrowOnError>): RequestResult<StartDevboxResponses, StartDevboxErrors, ThrowOnError> => (options.client ?? client).post<StartDevboxResponses, StartDevboxErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

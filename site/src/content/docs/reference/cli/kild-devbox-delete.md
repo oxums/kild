@@ -29,6 +29,7 @@ Aliases: `rm`, `remove`
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
+| `--force` | `bool` | `false` | remove it from Kild even when its sandbox or volume cannot be deleted (they stay on the machine) |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |

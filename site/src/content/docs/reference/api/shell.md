@@ -176,7 +176,7 @@ The gateway's state, host key fingerprint and your keys; with resourceId, the ex
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
-| `resourceId` | query | `string` |  | A service, volume or sandbox (sandbox_…) to build the command for. |
+| `resourceId` | query | `string` |  | A service, volume, sandbox (sandbox_…) or dev box (devbox_…) to build the command for. |
 
 ### Responses
 

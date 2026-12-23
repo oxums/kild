@@ -50,6 +50,7 @@ type apiDevbox struct {
 	DiskBytes     int64           `json:"diskBytes"`
 	Network       string          `json:"network"`
 	Service       string          `json:"service"`
+	VolumeDriver  string          `json:"volumeDriver"`
 	Prebuild      string          `json:"prebuild"`
 	Folder        string          `json:"folder"`
 	Ports         []apiDevboxPort `json:"ports"`
@@ -145,7 +146,7 @@ func parseRepoRef(s string) (repo, branch string, err error) {
 // sshHostBlock is an ~/.ssh/config entry for editors that connect over SSH
 // (VS Code Remote-SSH, JetBrains Gateway).
 func sshHostBlock(alias, host string, port int, user, knownHosts string) string {
-	return fmt.Sprintf("Host %s\n  HostName %s\n  Port %d\n  User %s\n  UserKnownHostsFile %s\n  StrictHostKeyChecking yes\n", alias, host, port, user, knownHosts)
+	return fmt.Sprintf("Host %s\n  HostName %s\n  Port %d\n  User %s\n  UserKnownHostsFile \"%s\"\n  StrictHostKeyChecking yes\n", alias, host, port, user, filepath.ToSlash(knownHosts))
 }
 
 // devboxes lists a project's dev boxes (owner=me with mine).
@@ -376,7 +377,7 @@ Only you open yours; project admins may stop or delete it.`,
 			stdout.step("", gWarn, b.Notice)
 		}
 		if b.RemovedAt != nil {
-			stdout.step("", gWarn, "Its owner left the project on "+b.RemovedAt.Local().Format("Jan 2")+": it is deleted after devbox.member_grace.")
+			stdout.step("", gWarn, "Its owner left the project on "+b.RemovedAt.Local().Format("Jan 2")+". It is deleted some days later (the setting devbox.member_grace) unless they come back.")
 		}
 		stdout.step("repo", gNone, b.Repository+branchSuffix(b.Branch))
 		if b.Image != "" {
@@ -580,8 +581,15 @@ service's variables.`,
 	} {
 		dbx.AddCommand(one(act.verb+" [devbox]", act.short, act.example, func(cmd *cobra.Command, s *scope, b apiDevbox, _ []string) error {
 			if act.verb == "rebuild" {
-				ok, err := confirm("rebuild", "Rebuild "+b.Name+"? Files outside /workspaces and running processes are lost", true)
-				if err != nil || !ok {
+				v, _, err := s.devboxView(b.ID)
+				if err != nil {
+					return err
+				}
+				if b = v.Devbox; b.VolumeDriver == "" && b.SandboxID != "" {
+					if err := confirmDanger("rebuild "+b.Name+" from the repository (it has no volume, so changes that were not pushed are lost)", b.Name, "kild devbox rebuild "+b.ID); err != nil {
+						return err
+					}
+				} else if ok, err := confirm("rebuild", "Rebuild "+b.Name+"? /workspaces stays. Files outside it (your home folder too) and running programs are lost", true); err != nil || !ok {
 					return err
 				}
 			}
@@ -600,12 +608,23 @@ service's variables.`,
 		}))
 	}
 
+	var force bool
 	del := one("delete [devbox]", "Delete a dev box with its files", "  kild devbox api-main delete\n  kild devbox delete devbox_01J… --yes",
 		func(cmd *cobra.Command, s *scope, b apiDevbox, _ []string) error {
-			if err := confirmDanger("delete dev box "+b.Name+" and its files (uncommitted and unpushed work is lost)", b.Name, "kild devbox delete "+b.ID); err != nil {
+			v, _, err := s.devboxView(b.ID) // its name, when it was given by id
+			if err != nil {
 				return err
 			}
-			if err := s.c.do(cmd.Context(), http.MethodDelete, "/v1/devboxes/"+url.PathEscape(b.ID), url.Values{"confirm": {"true"}}, nil, nil); err != nil {
+			b = v.Devbox
+			q, rerun := url.Values{"confirm": {"true"}}, "kild devbox delete "+b.ID
+			if force {
+				q.Set("force", "true")
+				rerun += " --force"
+			}
+			if err := confirmDanger("delete dev box "+b.Name+" and its files (uncommitted and unpushed work is lost)", b.Name, rerun); err != nil {
+				return err
+			}
+			if err := s.c.do(cmd.Context(), http.MethodDelete, "/v1/devboxes/"+url.PathEscape(b.ID), q, nil, nil); err != nil {
 				return err
 			}
 			if flagJSON {
@@ -615,10 +634,12 @@ service's variables.`,
 			return nil
 		})
 	del.Aliases = []string{"rm", "remove"}
+	del.Flags().BoolVar(&force, "force", false, "remove it from Kild even when its sandbox or volume cannot be deleted (they stay on the machine)")
 	dbx.AddCommand(del)
 
-	// running answers a dev box's view when it runs, else the fix.
-	running := func(s *scope, b apiDevbox) (*apiDevboxView, error) {
+	// running answers a dev box's view when it runs, else the fix. shell: one whose
+	// setup failed will do, as looking around in it is how to find out why.
+	running := func(s *scope, b apiDevbox, shell bool) (*apiDevboxView, error) {
 		v, _, err := s.devboxView(b.ID)
 		if err != nil {
 			return nil, err
@@ -627,16 +648,13 @@ service's variables.`,
 			return nil, &cliError{What: v.Devbox.Name + " is someone else's dev box", Why: "Dev boxes are personal: only their owner opens the editor, terminals, SSH and ports.",
 				Fix: "Create your own from the same repository:", Cmd: "kild devbox create " + v.Devbox.Repository + branchSuffix(v.Devbox.Branch), Code: "not_owner"}
 		}
-		if v.Devbox.State != "running" || v.Devbox.SandboxID == "" {
-			return nil, &cliError{What: v.Devbox.Name + " is not running", Why: "It is " + devboxState(v.Devbox.State) + ".", Fix: "Start it first:", Cmd: "kild devbox start " + v.Devbox.ID, Code: "devbox_not_running"}
-		}
-		return v, nil
+		return v, devboxReady(v.Devbox, shell)
 	}
 
 	var printURL bool
 	open := one("open [devbox]", "Open a dev box's browser editor", "  kild devbox api-main open\n  kild devbox open api-main --print",
 		func(cmd *cobra.Command, s *scope, b apiDevbox, _ []string) error {
-			v, err := running(s, b)
+			v, err := running(s, b, false)
 			if err != nil {
 				return err
 			}
@@ -677,7 +695,7 @@ service's variables.`,
 
 	dbx.AddCommand(one("shell [devbox]", "Open a terminal in a dev box", "  kild devbox api-main shell",
 		func(cmd *cobra.Command, s *scope, b apiDevbox, _ []string) error {
-			v, err := running(s, b)
+			v, err := running(s, b, true)
 			if err != nil {
 				return err
 			}
@@ -718,11 +736,11 @@ service's variables.`,
 			if err != nil {
 				return err
 			}
-			v, err := running(s, b)
+			v, err := running(s, b, true)
 			if err != nil {
 				return err
 			}
-			svc := &service{c: s.c, id: v.Devbox.SandboxID, name: v.Devbox.SandboxID}
+			svc := &service{c: s.c, id: v.Devbox.ID, name: v.Devbox.ID} // its sandbox's id changes with a rebuild
 			if !sshConfig {
 				return runSSH(cmd.Context(), svc, rest, sshPrint)
 			}
@@ -739,7 +757,7 @@ service's variables.`,
 			if err != nil {
 				dir = os.TempDir()
 			}
-			kh := filepath.Join(dir, "kild", "known_hosts")
+			kh := filepath.Join(dir, "kild", "known_hosts-"+boxSlug(host)) // kild ssh rewrites known_hosts for the server it goes to
 			if err := os.MkdirAll(filepath.Dir(kh), 0o700); err == nil {
 				_ = os.WriteFile(kh, []byte(info.KnownHosts+"\n"), 0o600)
 			}
@@ -757,6 +775,28 @@ service's variables.`,
 	dbx.AddCommand(prebuildsCmd())
 	dbx.AddCommand(gitCredsCmd())
 	root.AddCommand(dbx)
+}
+
+// devboxReady says why a dev box cannot be opened now, and the command that helps.
+func devboxReady(b apiDevbox, shell bool) error {
+	e := &cliError{What: b.Name + " is not running", Why: "It is " + devboxState(b.State) + ".", Code: "devbox_not_running"}
+	switch b.State {
+	case "running":
+		if b.SandboxID != "" {
+			return nil
+		}
+	case "setup_failed":
+		if shell && b.SandboxID != "" {
+			return nil
+		}
+		e.Why, e.Fix, e.Cmd = "Its setup failed: "+b.Message, "Fix that, then set it up again:", "kild devbox rebuild "+b.ID
+		return e
+	case "creating", "setting_up", "starting", "stopping":
+		e.Fix, e.Cmd = "Wait until it is done. Watch it:", "kild devbox show "+b.ID
+		return e
+	}
+	e.Fix, e.Cmd = "Start it first:", "kild devbox start "+b.ID
+	return e
 }
 
 // followDevbox prints a dev box after create, start or rebuild, following its setup unless noWait.
@@ -868,6 +908,7 @@ func prebuildsCmd() *cobra.Command {
 
 	var none bool
 	set := &cobra.Command{Use: "set [owner/repo@branch...]", Short: "Set the branches prebuilt on every push (replaces the list)",
+		Long:    "Replaces the list of branches that are prebuilt on every push. The prebuilds of a branch that is no longer in it are deleted; dev boxes made from them stay.",
 		Example: "  kild devbox prebuilds set acme/api@main acme/web@main\n  kild devbox prebuilds set acme/api@main --env staging\n  kild devbox prebuilds set --none",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 && !none {
@@ -898,7 +939,7 @@ func prebuildsCmd() *cobra.Command {
 				return err
 			}
 			if len(ts) == 0 {
-				stdout.step("prebuilds", gOK, "Prebuilds are off in "+p.Name)
+				stdout.step("prebuilds", gOK, "Prebuilds are off in "+p.Name+", and the ones it had are deleted. Dev boxes made from them stay.")
 				return nil
 			}
 			stdout.step("prebuilds", gOK, fmt.Sprintf("%s prebuilt on every push in %s", plural(len(ts), "branch"), p.Name))
@@ -927,7 +968,36 @@ func prebuildsCmd() *cobra.Command {
 				return printJSON(out)
 			}
 			stdout.step("prebuild", devboxGlyph(out.State), out.Repository+"@"+out.Branch+stdout.dot()+out.State+stdout.paint(rDim, stdout.dot()+out.ID))
-			stdout.note("", "Follow it: kild devbox prebuilds list")
+			stdout.note("", "Follow it: kild devbox prebuilds logs "+out.ID)
+			return nil
+		}}))
+
+	pb.AddCommand(verb(&cobra.Command{Use: "logs <prebuild>", Short: "Print a prebuild's log, for one that failed", Args: cobra.ExactArgs(1),
+		Example: "  kild devbox prebuilds logs prebuild_01J…",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, err := newScope(cmd)
+			if err != nil {
+				return err
+			}
+			var raw json.RawMessage
+			if err := s.c.do(cmd.Context(), http.MethodGet, "/v1/devbox-prebuilds/"+url.PathEscape(args[0]), nil, nil, &raw); err != nil {
+				return err
+			}
+			var p struct {
+				apiPrebuild
+				Log []string `json:"log"`
+			}
+			if printed, err := rawOut(raw, &p); printed || err != nil {
+				return err
+			}
+			for _, l := range p.Log {
+				fmt.Println(l)
+			}
+			state := p.State
+			if p.Step != "" {
+				state += stderr.dot() + p.Step
+			}
+			stderr.step("prebuild", devboxGlyph(p.State), p.Repository+"@"+p.Branch+stderr.dot()+state)
 			return nil
 		}}))
 	return pb

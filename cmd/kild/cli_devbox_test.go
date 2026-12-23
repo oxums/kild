@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -65,6 +66,34 @@ func TestDevboxSSHHostBlock(t *testing.T) {
 	for _, want := range []string{"Host kild-api-main\n", "HostName kild.example.com\n", "Port 2222\n", "User sandbox_1\n", "StrictHostKeyChecking yes\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+}
+
+// A dev box whose setup failed is looked at in a shell, so shell and ssh let it through.
+func TestDevboxReady(t *testing.T) {
+	for _, c := range []struct {
+		state, sandbox string
+		shell          bool
+		cmd            string
+	}{
+		{"running", "sandbox_1", false, ""},
+		{"setup_failed", "sandbox_1", true, ""},
+		{"setup_failed", "sandbox_1", false, "kild devbox rebuild devbox_1"},
+		{"setup_failed", "", true, "kild devbox rebuild devbox_1"},
+		{"setting_up", "sandbox_1", true, "kild devbox show devbox_1"},
+		{"stopped", "sandbox_1", true, "kild devbox start devbox_1"},
+	} {
+		got := ""
+		if err := devboxReady(apiDevbox{ID: "devbox_1", State: c.state, SandboxID: c.sandbox}, c.shell); err != nil {
+			var e *cliError
+			if !errors.As(err, &e) {
+				t.Fatal(err)
+			}
+			got = e.Cmd
+		}
+		if got != c.cmd {
+			t.Errorf("%s, shell %v: %q, want %q", c.state, c.shell, got, c.cmd)
 		}
 	}
 }

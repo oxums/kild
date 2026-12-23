@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1397,10 +1398,10 @@ func TestIndexDownloads(t *testing.T) {
 	}
 
 	// A server that never stops sending is cut off at the size the index signed.
-	var sent int
+	var sent atomic.Int64
 	web.serve("/endless", func(w http.ResponseWriter, _ *http.Request) {
 		chunk := bytes.Repeat([]byte("x"), 1<<20)
-		for sent = 0; sent < 1<<30; sent += len(chunk) {
+		for sent.Store(0); sent.Load() < 1<<30; sent.Add(int64(len(chunk))) {
 			if _, err := w.Write(chunk); err != nil {
 				return
 			}
@@ -1409,7 +1410,7 @@ func TestIndexDownloads(t *testing.T) {
 	with("/endless")
 	op := s.install("1.0.0")
 	contains(t, op.Error, "or more", v.Packages[0].SHA256)
-	if sent >= 1<<30 {
+	if sent.Load() >= 1<<30 {
 		t.Error("the whole gigabyte was read")
 	}
 

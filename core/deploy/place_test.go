@@ -509,6 +509,8 @@ func TestPlacementOneNode(t *testing.T) {
 			}
 		}
 	}
+	c.spy.mu.Lock()
+	defer c.spy.mu.Unlock()
 	for _, r := range c.spy.table.GetHttpRoutes() {
 		if r.Failover != nil || r.GetTls().GetNoTlsAlpn() {
 			t.Fatalf("the route changed: %v", r)

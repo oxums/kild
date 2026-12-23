@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lu2000luk/kild/core/agent"
@@ -1041,7 +1042,9 @@ func (s *Server) registerComponents() {
 				if !ok {
 					return nil, s.fail(s.agentManaged(in.ID, "delete"))
 				}
-				if err := ac.DeleteComponent(ctx, name); err != nil {
+				if err := ac.DeleteComponent(ctx, name); connect.CodeOf(err) == connect.CodeFailedPrecondition {
+					return nil, problem(http.StatusConflict, "component_in_use", "It can't be deleted yet", connectMsg(err))
+				} else if err != nil {
 					return nil, problem(http.StatusBadGateway, "agent_refused", "The kild agent didn't delete it", err.Error())
 				}
 				return nil, nil

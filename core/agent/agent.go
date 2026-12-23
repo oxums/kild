@@ -37,6 +37,8 @@ import (
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/gen/kild/agent/v1/agentv1connect"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 
 	"github.com/lu2000luk/kild/core/initsys"
 )
@@ -69,6 +71,8 @@ var (
 			"Anything on the host with this prefix that Kild does not know is removed, so a second Kild on the host needs its own (up to 9 characters)."))
 	setShutdown = config.NewDuration("agent.shutdown.timeout", 15*time.Second, config.UnitOf("ms"), config.Range(0, 600_000),
 		config.Desc("Agent shutdown grace", "How long a stopping agent waits for calls and components. Workloads are never stopped."))
+	setDeleteWait = config.NewDuration("agent.component.delete_wait", 10*time.Second, config.UnitOf("ms"), config.Range(0, 600_000), config.IsAdvanced(),
+		config.Desc("Wait before a backend is deleted", "How long Kild waits for a container backend to say what still runs on it, before it deletes one that does not answer."))
 	setPullMinFree = config.NewFloat("image.pull.min_free_gib", 2, config.Range(0, 1_048_576), config.UnitOf("GiB"),
 		config.Desc("Free space floor for pulls", "The image service refuses to pull when the disk holding containerd's store has less free space."))
 	setPullConcurrency = config.NewInt("image.pull.concurrency", 3, config.Range(1, 32), config.IsAdvanced(),
@@ -364,7 +368,79 @@ func (a *Agent) del(ctx context.Context, name string) error {
 	if !ok {
 		return fmt.Errorf("the agent runs no instance called %q (kild agent status lists them)", name)
 	}
+	if err := a.unused(ctx, s); err != nil {
+		return err
+	}
 	return a.deleteInstance(ctx, s)
+}
+
+// errInUse: an instance was not deleted because something still runs on it.
+var errInUse = errors.New("still in use")
+
+// unused refuses to delete a container backend that still has workloads: its
+// files go with it, and nothing could stop or show those workloads afterwards.
+// One that does not answer for agent.component.delete_wait can be deleted, or it
+// could never be got rid of.
+func (a *Agent) unused(ctx context.Context, s component.Snapshot) error {
+	if !strings.HasPrefix(s.Component, "c/") {
+		return nil
+	}
+	conn, err := a.host.Conn(s.ID)
+	if err != nil {
+		return nil //nolint:nilerr // see above
+	}
+	wait, cancel := context.WithTimeout(ctx, setDeleteWait.Get(a.cfg, config.Instance))
+	defer cancel()
+	client := containerv1connect.NewContainerServiceClient(conn.HTTPClient, conn.BaseURL)
+	res, err := client.List(wait, connect.NewRequest(&containerv1.ListRequest{}))
+	for ; err != nil && wait.Err() == nil; res, err = client.List(wait, connect.NewRequest(&containerv1.ListRequest{})) {
+		select { // containerd restarts, for one
+		case <-wait.Done():
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err // the caller gave up, which is no answer
+	}
+	if err != nil {
+		return nil //nolint:nilerr // see above
+	}
+	n, shared := 0, a.sharesWorkloads(ctx, s)
+	for _, w := range res.Msg.GetWorkloads() {
+		if shared { // the list has the other instance's too: a workload's logs are with the one that runs it
+			if _, err := os.Stat(filepath.Join(instanceDir(StateDir(a.cfg), s.ID), "logs", w.Handle)); errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+		}
+		n++
+	}
+	if n == 0 {
+		return nil
+	}
+	some := map[bool]string{true: "one service, job or sandbox", false: fmt.Sprintf("%d services, jobs or sandboxes", n)}[n == 1]
+	return fmt.Errorf("%w: %q has %s on this machine, and nothing could stop them once it is gone. For each service, choose another Container backend in its Settings, Deploy, and deploy it. Delete the sandboxes. Then delete %q again",
+		errInUse, s.Name, some, s.Name)
+}
+
+// sharesWorkloads: another instance of the same component uses the same
+// containerd namespace, so each of the two lists the other's workloads as well.
+func (a *Agent) sharesWorkloads(ctx context.Context, s component.Snapshot) bool {
+	place := func(id string) (p struct {
+		Namespace         string `json:"namespace"`
+		ContainerdAddress string `json:"containerdAddress"`
+	}, ok bool,
+	) {
+		rc, err := a.host.Config(ctx, id)
+		return p, err == nil && json.Unmarshal(rc.Config, &p) == nil
+	}
+	own, ok := place(s.ID)
+	return ok && slices.ContainsFunc(a.host.List(), func(o component.Snapshot) bool {
+		if o.ID == s.ID || o.Component != s.Component {
+			return false
+		}
+		p, ok := place(o.ID)
+		return ok && p == own
+	})
 }
 
 func mergeConfig(defaults, over json.RawMessage) (json.RawMessage, error) {

@@ -175,7 +175,7 @@ func (a *Agent) deleteInstance(ctx context.Context, s component.Snapshot) error 
 	if !isRouter(s.Component) {
 		return err
 	}
-	dir := routerDir(StateDir(a.cfg), s.ID)
+	dir := instanceDir(StateDir(a.cfg), s.ID)
 	if err == nil || errors.Is(err, component.ErrNotFound) {
 		err = os.RemoveAll(dir)
 	}
@@ -185,8 +185,8 @@ func (a *Agent) deleteInstance(ctx context.Context, s component.Snapshot) error 
 	return nil
 }
 
-// routerDir is where the component host keeps an instance's files (its safeName).
-func routerDir(state, instanceID string) string {
+// instanceDir is where the component host keeps an instance's files (its safeName).
+func instanceDir(state, instanceID string) string {
 	return filepath.Join(state, "components", strings.Map(func(r rune) rune {
 		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
 			return r
@@ -206,7 +206,7 @@ func forgetRouters(state string) error {
 	var errs []error
 	for _, r := range st.sorted() {
 		if isRouter(r.Component) {
-			errs = append(errs, os.RemoveAll(routerDir(state, r.ID)))
+			errs = append(errs, os.RemoveAll(instanceDir(state, r.ID)))
 		}
 	}
 	return errors.Join(errs...)

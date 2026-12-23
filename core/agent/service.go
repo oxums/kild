@@ -261,7 +261,7 @@ func (s *service) PutComponent(ctx context.Context, req *connect.Request[agentv1
 func (s *service) DeleteComponent(ctx context.Context, req *connect.Request[agentv1.DeleteComponentRequest]) (*connect.Response[agentv1.DeleteComponentResponse], error) {
 	if err := s.a.del(ctx, req.Msg.Name); err != nil {
 		code := connect.CodeInternal
-		if slices.Contains(defaultNames, req.Msg.Name) {
+		if slices.Contains(defaultNames, req.Msg.Name) || errors.Is(err, errInUse) {
 			code = connect.CodeFailedPrecondition
 		} else if _, ok := s.a.instanceByName(req.Msg.Name); !ok {
 			code = connect.CodeNotFound

@@ -97,7 +97,7 @@ const tones: Record<StateTone, string> = {
 export function HealthBadge({ state, enabled, className }: { state: ComponentState; enabled?: boolean; className?: string }) {
   const tone = componentTone(state);
   return (
-    <span className={cn("inline-flex h-5 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium transition-colors duration-300", tones[tone], className)}>
+    <span className={cn("inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium whitespace-nowrap transition-colors duration-300", tones[tone], className)}>
       {tone === "building" ? <SpinnerClassic size={10} /> : <span className="size-1.5 rounded-full bg-current" />}
       {componentStateLabel(state, enabled)}
     </span>
@@ -268,7 +268,11 @@ export const canDeleteComponent = (c: ComponentInstance) => !AGENT_DEFAULTS.has(
 export async function deleteComponent(qc: QueryClient, c: ComponentInstance): Promise<boolean> {
   const ok = await confirm({
     title: `Delete ${c.name}?`,
-    body: `${c.name} stops and its configuration is deleted${c.agent ? " from the kild agent" : ""}. Anything that runs on it fails until you pick or add another ${c.kind} component.`,
+    body: `${c.name} stops and its configuration is deleted${c.agent ? " from the kild agent" : ""}. ${
+      c.agent && c.kind === "c"
+        ? "While a service or sandbox still runs on it, Kild refuses and says what to move first."
+        : `Anything that runs on it fails until you pick or add another ${c.kind} component.`
+    }`,
     confirmLabel: "Delete",
     danger: true,
     typeToConfirm: c.name,

@@ -55,6 +55,8 @@ var (
 		config.Desc("Spin import timeout", "How long an import may take to read a Spin application: its repository, and each component from its registry or address."))
 	setSpinMaxDisk = config.NewInt("imports.spin.max_disk", 1<<30, config.UnitOf("B"), config.Range(16<<20, 1<<40), config.IsAdvanced(),
 		config.Desc("Spin import disk", "How much one import may write to the server's temporary folder while it reads a repository and components. It is deleted when the import ends."))
+	setSpinRedirects = config.NewInt("imports.spin.max_redirects", 5, config.Range(0, 20), config.IsAdvanced(),
+		config.Desc("Spin import redirects", "How many redirects an import follows from the address of a repository or a component. Each address is checked like the first one."))
 	setSpinParallel = config.NewInt("imports.spin.parallel", 4, config.Range(1, 100), config.IsAdvanced(),
 		config.Desc("Spin imports at once", "How many Spin applications the server reads at the same time. More are asked to try again."))
 )

@@ -357,9 +357,11 @@ func (r *Registry) PullWasm(ctx context.Context, ref, repo string, max int64, na
 
 // ReadWasm gives the component at ref to read without keeping it: the preview
 // of an import looks at what it needs. The size is checked before read is
-// called; its digest is not, so nothing read here may be run.
-func (r *Registry) ReadWasm(ctx context.Context, ref string, max int64, read func(io.Reader) error) error {
-	return r.remoteWasm(ctx, ref, max, func(_ descriptor, _, _ string, body io.Reader) error { return read(io.LimitReader(body, max)) })
+// called; that it has the digest is not, so nothing read here may be run.
+func (r *Registry) ReadWasm(ctx context.Context, ref string, max int64, read func(digest string, _ io.Reader) error) error {
+	return r.remoteWasm(ctx, ref, max, func(layer descriptor, _, _ string, body io.Reader) error {
+		return read(layer.Digest, io.LimitReader(body, max))
+	})
 }
 
 // remoteWasm finds the component at ref in its registry and gives it to take.

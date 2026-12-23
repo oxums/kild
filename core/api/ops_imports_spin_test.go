@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/lu2000luk/kild/core/api"
@@ -20,31 +21,37 @@ import (
 )
 
 // spinRegistry is a registry called reg.test with the starter component as acme/foo:1.0.0, behind a login when login is set.
-func spinRegistry(t *testing.T, h *harness, login bool) {
+// publish puts another one in its place.
+func spinRegistry(t *testing.T, h *harness, login bool) (publish func(wasm []byte)) {
 	t.Helper()
+	var wasm atomic.Pointer[[]byte]
+	publish = func(b []byte) { wasm.Store(&b) }
+	publish(functions.StarterWasm)
 	digest := func(b []byte) string { s := sha256.Sum256(b); return "sha256:" + hex.EncodeToString(s[:]) }
-	manifest, _ := json.Marshal(map[string]any{"schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
-		"config": map[string]any{"mediaType": "application/vnd.wasm.config.v0+json", "digest": digest([]byte("{}")), "size": 2},
-		"layers": []any{map[string]any{"mediaType": "application/wasm", "digest": digest(functions.StarterWasm), "size": len(functions.StarterWasm)}}})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if u, p, _ := r.BasicAuth(); login && (u != "me" || p != "pw") {
 			w.Header().Set("WWW-Authenticate", `Basic realm="reg"`)
 			w.WriteHeader(401)
 			return
 		}
+		wasm := *wasm.Load()
 		switch {
 		case strings.HasPrefix(r.URL.Path, "/v2/acme/foo/manifests/"):
+			manifest, _ := json.Marshal(map[string]any{"schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
+				"config": map[string]any{"mediaType": "application/vnd.wasm.config.v0+json", "digest": digest([]byte("{}")), "size": 2},
+				"layers": []any{map[string]any{"mediaType": "application/wasm", "digest": digest(wasm), "size": len(wasm)}}})
 			w.Header().Set("Content-Type", "application/vnd.oci.image.manifest.v1+json")
 			w.Header().Set("Docker-Content-Digest", digest(manifest))
 			_, _ = w.Write(manifest)
-		case r.URL.Path == "/v2/acme/foo/blobs/"+digest(functions.StarterWasm):
-			_, _ = w.Write(functions.StarterWasm)
+		case r.URL.Path == "/v2/acme/foo/blobs/"+digest(wasm):
+			_, _ = w.Write(wasm)
 		default:
 			w.WriteHeader(404)
 		}
 	}))
 	t.Cleanup(srv.Close)
 	set(t, h, "registry.mirror.upstreams", []any{map[string]any{"name": "reg.test", "url": srv.URL, "enabled": true}})
+	return publish
 }
 
 func set(t *testing.T, h *harness, key string, v any) {
@@ -274,6 +281,19 @@ func TestSpinImportAgain(t *testing.T) {
 	if r := spinRow(t, p, "component/api"); r.Group != "lost" || r.ResourceID != apiID || doc.Resources[apiID] == nil || doc.Resources[webID] == nil {
 		t.Fatalf("gone: %+v", r)
 	}
+}
+
+// What is staged is what was looked at, also when somebody publishes the same version again in between.
+func TestSpinPublishedAgain(t *testing.T) {
+	h, _ := artifactHarness(t)
+	owner := h.setupOwner()
+	env := owner.project("shop").Environment.ID
+	publish := spinRegistry(t, h, false)
+	var p api.SpinImportPreview
+	owner.ok("POST", "/v1/imports/spin", map[string]any{"environmentId": env, "manifest": spinApp}, &p)
+	publish(append(slices.Clone(functions.StarterWasm), 0, 2, 1, 'x')) // a custom section: the same component to run, other bytes
+	owner.fails(409, "import_changed", "POST", "/v1/imports/spin", map[string]any{"environmentId": env, "manifest": spinApp, "apply": true, "planHash": p.PlanHash})
+	importSpin(t, h, owner, env, map[string]any{"manifest": spinApp})
 }
 
 func TestSpinImportRefuses(t *testing.T) {

@@ -156,6 +156,16 @@ var buildTools = []struct {
 	{regexp.MustCompile(`\b(npm|npx|pnpm|yarn|bun|j2w)\b`), "javascript"},
 }
 
+// title is a language as people write it.
+func title(language string) string {
+	for _, l := range functions.SnippetLanguages {
+		if l.ID == language {
+			return l.Label
+		}
+	}
+	return language
+}
+
 // builtSource is for a component that the author builds and does not commit.
 func (im *spinImport) builtSource(ctx context.Context, c *spin.Component, folder, full string, git *functions.Source) *spinSource {
 	const commit = "commit the built .wasm, or publish it to a registry and name it as the source"
@@ -197,7 +207,7 @@ func (im *spinImport) builtSource(ctx context.Context, c *spin.Component, folder
 			git.Path = ""
 		}
 		return &spinSource{src: git, from: "compiled by Kild from " + path.Join(d, entry),
-			check: unread("Kild compiles it with its own " + language + " toolchain and not with the file's build command: it is checked at the first deployment.")}
+			check: unread("Kild compiles it with its own " + title(language) + " toolchain and not with the file's build command: it is checked at the first deployment.")}
 	}
 	for _, d := range dirs {
 		out, inside := strings.CutPrefix(full, d+"/")
@@ -294,7 +304,8 @@ func (im *spinImport) packageSource(ctx context.Context, c *spin.Component) *spi
 	}
 	ref := host + "/" + prefix + pkg[1] + "/" + pkg[2] + ":" + strings.ReplaceAll(c.Source.Version, "+", "_")
 	s := &spinSource{src: &functions.Source{Kind: functions.SourceOCI, Ref: ref}, from: ref}
-	err = im.s.cache.reg.ReadWasm(ctx, ref, im.limit(), func(r io.Reader) error {
+	err = im.s.cache.reg.ReadWasm(ctx, ref, im.limit(), func(digest string, r io.Reader) error {
+		s.digest = digest // in the plan: a version published again between preview and import is another plan
 		im.inspect(r, s)
 		return nil
 	})

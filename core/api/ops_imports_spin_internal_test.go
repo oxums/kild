@@ -147,6 +147,17 @@ func TestSpinRepositoryHostile(t *testing.T) {
 		t.Errorf("a redirect to an internal address: %v", err)
 	}
 
+	hops := 0
+	round := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hops++
+		http.Redirect(w, r, "/again", http.StatusFound)
+	}))
+	defer round.Close()
+	few := &Server{cfg: config.NewResolver(nil, map[string]any{"outbound.allowed_hosts": "127.0.0.1", "imports.spin.max_redirects": 2})}
+	if _, err := few.guardedGet(context.Background(), round.URL); err == nil || !strings.Contains(err.Error(), "imports.spin.max_redirects") || hops != 3 {
+		t.Errorf("redirects without an end: %v after %d requests, want the first and 2 redirects", err, hops)
+	}
+
 	k := kept{max: 4}
 	for range 3 {
 		if n, err := k.Write([]byte("abc")); n != 3 || err != nil {

@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/build"
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/webhooks/outbound"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
@@ -185,8 +186,8 @@ func (s *Server) guardedGet(ctx context.Context, raw string) (*http.Response, er
 	c := outbound.Client(s.cfg)
 	c.Timeout = 0 // ctx has the time; a component takes longer than a webhook
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 5 {
-			return errors.New("it redirects more than 5 times")
+		if n := setSpinRedirects.Get(s.cfg, config.Instance); len(via) > n {
+			return fmt.Errorf("it redirects more than %d times (imports.spin.max_redirects)", n)
 		}
 		if via[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
 			return errors.New("it redirects from https to http")

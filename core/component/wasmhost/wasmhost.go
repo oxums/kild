@@ -48,6 +48,7 @@ type Settings struct {
 	LogLineBytes      int    `json:"logLineBytes"`
 	TableElements     int    `json:"tableElements"`
 	Instances         int    `json:"instances"`
+	Handles           int    `json:"handles"`
 	Requests          int    `json:"requests"`
 	ConnectTimeoutMs  int64  `json:"connectTimeoutMs"`
 	// Internet is the hosts it may reach: null for none, an empty list for any public one.

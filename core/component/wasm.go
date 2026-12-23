@@ -61,6 +61,8 @@ var (
 		config.Desc("WebAssembly: table elements", "How large the tables of a component in WebAssembly (of its functions, mostly) may be together."))
 	setWasmInstances = config.NewInt("component.wasm.instances", 100, config.Range(1, 10_000), config.IsAdvanced(),
 		config.Desc("WebAssembly: parts", "How many modules, memories and tables a component in WebAssembly may be made of, each."))
+	setWasmHandles = config.NewInt("component.wasm.handles", 4096, config.Range(16, 1_000_000), config.IsAdvanced(),
+		config.Desc("WebAssembly: open handles", "How many requests, responses, streams and timers a component in WebAssembly may hold at once. Over it, the component is stopped and starts again."))
 	setWasmRequests = config.NewInt("component.wasm.http_requests", 16, config.Range(1, 1000), config.IsAdvanced(),
 		config.Desc("WebAssembly: HTTP requests at once", "How many HTTP requests a component in WebAssembly may have under way. More wait."))
 	setWasmConnect = config.NewDuration("component.wasm.connect_timeout", 10*time.Second, config.UnitOf("ms"), config.Range(100, 600_000), config.IsAdvanced(),
@@ -255,7 +257,7 @@ func (h *Host) wasmOptions(def Definition, instanceID, logLevel string) (wasmhos
 		MemoryBytes: i(setWasmMemory), RunnerMemoryBytes: i(setWasmRunnerMemory), CompileThreads: i(setWasmThreads),
 		StartTimeoutMs: ms(setWasmStartTimeout), CallTimeoutMs: ms(setWasmCallTimeout), MaxMessageBytes: i(setWasmMaxMessage),
 		LogLines: i(setWasmLogLines), LogLineBytes: max(i(setLogMaxLine)/4, 256), // the rest is for its attributes and JSON's escapes
-		TableElements: i(setWasmTables), Instances: i(setWasmInstances), Requests: i(setWasmRequests), ConnectTimeoutMs: ms(setWasmConnect),
+		TableElements: i(setWasmTables), Instances: i(setWasmInstances), Handles: i(setWasmHandles), Requests: i(setWasmRequests), ConnectTimeoutMs: ms(setWasmConnect),
 		Node: node, Sandbox: setWasmSandbox.Get(h.cfg, config.Instance),
 	}
 	if ok, hosts := internet(def.Permissions); ok {

@@ -74,6 +74,8 @@ pub struct Settings {
     /// All tables together.
     pub table_elements: usize,
     pub instances: usize,
+    /// Requests, responses, streams and timers it holds at once.
+    pub handles: usize,
     /// HTTP requests at once.
     pub requests: usize,
     pub connect_timeout_ms: u64,
@@ -94,8 +96,6 @@ const MAX_REASON: usize = 4096;
 const ATTRIBUTES: char = '\u{1f}';
 /// The most random bytes the guest gets at once.
 const RANDOM: u64 = 1 << 20;
-/// Handles it may have at once.
-const HANDLES: usize = 4096;
 
 /// Connect's codes, as far as this process has a use for them.
 const DEADLINE_EXCEEDED: u32 = 4;
@@ -229,7 +229,7 @@ async fn serve(
             .build(),
         table: {
             let mut table = ResourceTable::new();
-            table.set_max_capacity(HANDLES);
+            table.set_max_capacity(cfg.handles);
             table
         },
         http: {
@@ -263,7 +263,7 @@ async fn serve(
         cfg,
     };
     let limit = Duration::from_millis(guest.cfg.call_timeout_ms);
-    let instances = guest.cfg.instances;
+    let (instances, handles) = (guest.cfg.instances, guest.cfg.handles);
     let mut store = Store::new(&engine, guest);
     store.limiter(|g| &mut g.limits);
     store.set_epoch_deadline(1);
@@ -297,7 +297,7 @@ async fn serve(
             let refused = refused.lock().unwrap().take();
             return Err(match refused {
                 Some(why) => end(RESOURCE_EXHAUSTED, why),
-                None => explain(&e, instances),
+                None => explain(&e, instances, handles),
             });
         }
     };
@@ -563,7 +563,7 @@ impl ResourceLimiter for Limits {
 }
 
 /// Says why the component died, in terms of a setting where it can.
-fn explain(e: &wasmtime::Error, instances: usize) -> End {
+fn explain(e: &wasmtime::Error, instances: usize, handles: usize) -> End {
     if let Some(I32Exit(n)) = e.downcast_ref() {
         return end(INTERNAL, format!("the component stopped itself with exit code {n}"));
     }
@@ -571,7 +571,7 @@ fn explain(e: &wasmtime::Error, instances: usize) -> End {
         return end(
             RESOURCE_EXHAUSTED,
             format!(
-                "the component holds more than {HANDLES} handles at once (requests, responses, streams, timers): it has to drop the ones it is done with"
+                "the component holds more than {handles} handles at once (requests, responses, streams, timers): drop the ones it is done with, or raise component.wasm.handles"
             ),
         );
     }

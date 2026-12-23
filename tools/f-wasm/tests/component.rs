@@ -36,6 +36,7 @@ fn settings(file: PathBuf) -> Value {
         "logLineBytes": 1000,
         "tableElements": 10_000,
         "instances": 50,
+        "handles": 1000,
         "requests": 4,
         "connectTimeoutMs": 2000,
         "internet": null,
@@ -274,6 +275,8 @@ fn requests_reach_the_declared_hosts_only() {
     let patient = json!({"internet": ["localhost"], "node": node(&["127.0.0.0/8", "::1/128"]), "callTimeoutMs": 20_000, "connectTimeoutMs": 10_000});
     let mut c = Component::ready_as("component-http", patient);
     assert_eq!(c.call("Fetch", &url("localhost")), ok("204"));
+    let few = Component::ready_as("component-http", json!({"internet": ["localhost"], "handles": 1}));
+    few.dies("Fetch", &url("localhost"), 8, "component.wasm.handles");
 }
 
 /// Kernels without Landlock cannot pass, and there is no other way to say so:

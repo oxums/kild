@@ -26,12 +26,17 @@ func (d *Devboxes) nodeUse(node string, fresh bool) error {
 	return d.NodeUse(node, fresh)
 }
 
-// nodeTakes says why a new sandbox from this image cannot start on the node now.
-func (d *Devboxes) nodeTakes(node, image string) error {
-	if err := d.nodeUse(node, true); err != nil || node == "" || d.NodeImage == nil {
+// takes says why a new sandbox for r from this image cannot start now, before anything is made or deleted for it.
+func (d *Devboxes) takes(ctx context.Context, env DevEnv, r *devRecord, image string) error {
+	if r.Node == "" && d.BackendFits != nil {
+		if err := d.BackendFits(ctx, env.sandbox(), r.VolumeDriver); err != nil {
+			return err
+		}
+	}
+	if err := d.nodeUse(r.Node, true); err != nil || r.Node == "" || d.NodeImage == nil {
 		return err
 	}
-	_, err := d.NodeImage(node, image)
+	_, err := d.NodeImage(r.Node, image)
 	return err
 }
 

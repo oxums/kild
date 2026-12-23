@@ -133,11 +133,42 @@ func (s *Server) initDevboxes() {
 		NodeFor: s.sbx().NodeFor,
 		NodeUse: s.sbx().NodeUse,
 
-		NodeImage: s.nodeImage,
+		NodeImage:   s.nodeImage,
+		BackendFits: s.devboxFits,
 	})
 	if s.builds != nil && s.builds.trigger != nil {
 		s.builds.trigger.OnPush(s.devbx.OnPush) // prebuilds on push (D212)
 	}
+}
+
+// devboxFits refuses dev boxes on a backend that mounts disk images only
+// (microVMs) while sandbox.backend names one: a dev box's files are in a
+// directory. One whose files are in a disk image already may stay.
+func (s *Server) devboxFits(ctx context.Context, env sandbox.Env, driver string) error {
+	set := s.cfg.Resolve("sandbox.backend", config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: env.ProjectID}, {Scope: config.ScopeEnvironment, ID: env.ID}})
+	if set.Value == "" {
+		return nil // what Kild picks by itself takes them
+	}
+	list, err := s.containerBackends(ctx)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(list, func(b backendInstance) bool { return b.ci.ID == set.Value })
+	if i < 0 || !list[i].wantsDisks() || slices.Contains(list[i].disks, driver) {
+		return nil
+	}
+	where, fix := "for the whole server", "Go back to the default backend (gVisor): `kild config reset sandbox.backend`"
+	switch {
+	case set.Ref == nil:
+		where, fix = "by "+set.Locked, "Remove it there and restart Kild to go back to the default backend (gVisor)"
+	case set.Ref.Scope != config.ScopeInstance:
+		where = fmt.Sprintf("for this %s", set.Ref.Scope)
+		fix = fmt.Sprintf("Go back to what is set above it: `kild config reset sandbox.backend --scope %s --id %s`", set.Ref.Scope, set.Ref.ID)
+	}
+	return &coding.Problem{Status: http.StatusConflict, Code: "backend_no_devboxes", Title: "Dev boxes do not run on this sandbox backend",
+		Detail: fmt.Sprintf("The setting sandbox.backend is %s (%s), set %s. That backend mounts disk images only, and a dev box keeps its files in a directory. "+
+			"%s. Or keep it, and give this environment's sandboxes and dev boxes another one: `kild config set sandbox.backend agent:gvisor --scope environment --id %s`. It is in Settings too, as Sandbox backend.",
+			set.Value, list[i].ci.Component, where, fix, env.ID)}
 }
 
 func (s *Server) startDevboxes(ctx context.Context) { s.devboxes().Open(ctx) }

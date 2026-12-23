@@ -287,6 +287,9 @@ type Devboxes struct {
 	// NodeUse says why nothing can start on one now. nil: there are no other machines.
 	NodeFor func(env sandbox.Env, want string) (id, name string, err error)
 	NodeUse func(id string, fresh bool) error
+	// BackendFits says why a dev box cannot run on the backend the settings name on
+	// the server's own machine. driver has its files; "" for one not made yet.
+	BackendFits func(ctx context.Context, env sandbox.Env, driver string) error
 	// NodeImage is an image as a node asks for it, or says why the node cannot get it now.
 	NodeImage func(id, image string) (string, error)
 	// Build builds a Dockerfile and answers the image; nil: Dockerfiles are refused with the fix.
@@ -636,6 +639,9 @@ func (d *Devboxes) Create(ctx context.Context, env DevEnv, owner string, in Devb
 			return nil, err
 		}
 	}
+	if err := d.takes(ctx, env, r, SetDevImage.Get(d.Config, chain)); err != nil {
+		return nil, err
+	}
 	pb := d.newestPrebuild(ctx, env, r)
 	unlock := d.lock(id)
 	defer unlock()
@@ -881,7 +887,7 @@ func (d *Devboxes) boot(ctx context.Context, env DevEnv, r *devRecord, pb *Prebu
 	if image == "" {
 		image = SetDevImage.Get(d.Config, chain)
 	}
-	if err := d.nodeTakes(r.Node, image); err != nil { // before its old sandbox goes
+	if err := d.takes(ctx, env, r, image); err != nil { // before its old sandbox goes
 		return err
 	}
 	if r.SandboxID != "" {
@@ -1234,7 +1240,7 @@ func (d *Devboxes) Rebuild(ctx context.Context, env DevEnv, id string) (*Devbox,
 		return nil, err
 	}
 	defer unlock()
-	if err := d.nodeTakes(r.Node, firstNonEmpty(r.Image, SetDevImage.Get(d.Config, env.chain()))); err != nil {
+	if err := d.takes(ctx, env, r, firstNonEmpty(r.Image, SetDevImage.Get(d.Config, env.chain()))); err != nil {
 		return nil, err
 	}
 	if !r.running() || r.State == DevStopping {

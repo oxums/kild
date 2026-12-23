@@ -15,7 +15,7 @@ A dev box is personal. Everyone in the project sees the list, but only its owner
 A dev box is not a **workspace**. In Kild a workspace is your team's space (its projects, members and settings). A dev box lives inside one project of a workspace.
 </Aside>
 
-Dev boxes are on by default (`devbox.enabled`, a beta flag on the **Flags** page). They need a source provider for the repository (`g/github`, `g/gitlab`, `g/gitea` or `g/git` in **Settings › Components**) and, to keep files across rebuilds, a volume driver in the environment.
+Dev boxes are on by default (`devbox.enabled`, a beta flag on the **Flags** page). They need a source provider for the repository (`g/github`, `g/gitlab`, `g/gitea` or `g/git` in **Settings › Components**) and, to keep files across rebuilds, a volume driver in the environment. They run on the same backend as sandboxes (`sandbox.backend`, by default gVisor), except in [microVMs](/guides/microvms/#for-sandboxes): while that setting names those, Kild refuses to create or rebuild a dev box and says how to change it.
 
 ## Create one
 
@@ -287,7 +287,7 @@ Dev boxes run on the CPU architecture of their machine (the server's, or their [
 
 | Problem | Fix |
 |---|---|
-| **has no disk image under …** | `sandbox.backend` names microVMs, and [dev boxes do not fit those](/guides/microvms/#for-sandboxes). `kild config reset sandbox.backend`, with the scope it was set at |
+| **Dev boxes do not run on this sandbox backend**, **has no disk image under …** | `sandbox.backend` names microVMs, and [dev boxes do not fit those](/guides/microvms/#for-sandboxes). `kild config reset sandbox.backend`, with the scope it was set at (the message says which), then create or rebuild the dev box. To keep microVMs for other sandboxes: `kild config set sandbox.backend agent:gvisor --scope environment --id <environment-id>` for the environment with the dev boxes |
 | **Dev boxes are off here** | `kild config set devbox.enabled true --scope project --id <project-id>`, or turn the flag on in **Flags** |
 | **No source provider** | Add `g/github`, `g/gitlab`, `g/gitea` or `g/git` in **Settings › Components** |
 | **git clone failed** | Check that the repository and branch exist and that the image has git; set `devbox.default_image` to one that does |

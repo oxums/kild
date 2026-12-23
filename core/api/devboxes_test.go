@@ -8,8 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
+	cfake "github.com/lu2000luk/kild/plugins/container/fake"
 )
 
 type devboxView struct {
@@ -232,4 +235,59 @@ func TestGitCredentialRoutes(t *testing.T) {
 	if len(list.Items) != 0 {
 		t.Fatalf("%+v", list)
 	}
+}
+
+// TestDevboxNotOnDisks: a backend that mounts disk images only (c/microvm) runs
+// sandboxes and no dev boxes. The create is refused before anything is made,
+// with the command for the level the setting is at; one that runs elsewhere keeps
+// its sandbox.
+func TestDevboxNotOnDisks(t *testing.T) {
+	h := newHarness(t)
+	h.as("c/disks", cfake.New, "netns", "volume.block")
+	h.fakes()
+	sn, err := h.host.Create(store.WithActor(t.Context(), "system"), component.CreateRequest{ID: domain.NewID(domain.PrefixComponent), Component: "c/disks", Name: "vms"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := h.setupOwner()
+	p := owner.project("vms")
+	base := "/v1/projects/" + p.Project.ID + "/devboxes"
+	var before devboxView
+	owner.ok("POST", base, map[string]any{"repository": "acme/web"}, &before)
+	before = owner.waitDevbox(before.ID)
+
+	set := func(ref config.Ref, v string) {
+		t.Helper()
+		if err := h.cfg.Set(ref, "sandbox.backend", v, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		ref config.Ref
+		fix string
+	}{
+		{config.Ref{Scope: config.ScopeInstance}, "`kild config reset sandbox.backend`"},
+		{config.Ref{Scope: config.ScopeProject, ID: p.Project.ID}, "`kild config reset sandbox.backend --scope project --id " + p.Project.ID + "`"},
+	} {
+		set(c.ref, sn.ID)
+		if pr := owner.fails(409, "backend_no_devboxes", "POST", base, map[string]any{"repository": "acme/web"}); !strings.Contains(pr.Detail, c.fix) || !strings.Contains(pr.Detail, "--scope environment --id "+p.Environment.ID) {
+			t.Fatalf("%s: %+v", c.ref.Scope, pr)
+		}
+	}
+	owner.fails(409, "backend_no_devboxes", "POST", "/v1/devboxes/"+before.ID+"/rebuild", nil)
+	if now := owner.waitDevbox(before.ID); now.State != before.State || now.SandboxID != before.SandboxID {
+		t.Fatalf("the dev box on the other backend changed: %+v, was %+v", now, before)
+	}
+	var list struct{ Items []devboxView }
+	owner.ok("GET", base, nil, &list)
+	if len(list.Items) != 1 {
+		t.Fatalf("a refused dev box was made: %+v", list.Items)
+	}
+	var sb struct{ ID, Backend string }
+	owner.ok("POST", "/v1/environments/"+p.Environment.ID+"/sandboxes", map[string]any{}, &sb)
+	if sb.Backend != sn.ID {
+		t.Fatalf("a plain sandbox does not run there: %+v", sb)
+	}
+	set(config.Ref{Scope: config.ScopeProject, ID: p.Project.ID}, "") // set to empty: Kild picks
+	owner.ok("POST", base, map[string]any{"repository": "acme/web"}, nil)
 }

@@ -66,7 +66,7 @@ var (
 		config.Desc("Sandboxes", "Allow sandboxes: isolated machines created through the API or the Sandboxes tab, for running untrusted or generated code."), scopes)
 	setBackend = config.NewString("sandbox.backend", "",
 		config.Desc("Sandbox backend", "Container backend instance id sandboxes run on. Empty: the first c/gvisor instance, else the agent's \"agent:gvisor\", else c/fake (development). "+
-			"Pause, resume and snapshots need a backend that checkpoints (c/gvisor). On c/microvm a sandbox whose time is over is deleted, and dev boxes do not start."), scopes, config.IsAdvanced(), config.WidgetOf("instance:c"))
+			"Pause, resume and snapshots need a backend that checkpoints (c/gvisor). On c/microvm a sandbox whose time is over is deleted, and new dev boxes are refused: set it only for projects without them."), scopes, config.IsAdvanced(), config.WidgetOf("instance:c"))
 	setImage = config.NewString("sandbox.image", "cr.hf.co/lu2000luk/boxes:base-alpine",
 		config.Desc("Default image", "The image a sandbox starts from when the request names none. It needs a shell and coreutils for files and commands."), scopes)
 	setPresets = config.Register(config.Def{Key: "sandbox.image.presets", Kind: config.JSON, Default: json.RawMessage(defaultPresets),

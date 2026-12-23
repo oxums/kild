@@ -320,7 +320,7 @@ func (p *movePlanView) refuse(name, to, data string, off bool) *cliError {
 	switch {
 	case to != "" && t == nil:
 		return &cliError{What: "There is no node " + to, Why: "The machines of this Kild are: " + p.names() + ".", Fix: "Look where it can go:", Cmd: plan, Code: "node_not_found"}
-	case t != nil && !t.Fits && !(t.Node == p.From && data == "there"):
+	case t != nil && !t.Fits && (t.Node != p.From || data != "there"):
 		return &cliError{What: name + " cannot go to " + t.Name, Why: t.Why + ".", Fix: "Change that, or see where else it can go:", Cmd: plan, Code: "node_does_not_fit"}
 	case data == "copy" && p.Lost && !p.Shared:
 		e := &cliError{What: p.FromName + " does not answer, so the data of " + name + " cannot be copied from it", Code: "node_unreachable"}

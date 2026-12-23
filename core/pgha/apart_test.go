@@ -453,7 +453,7 @@ func TestMeetScript(t *testing.T) {
 		"before its first checkpoint": {"3", "00000004.history", "on", "gone", true, nil},
 		"off":                         {"4", "00000004.history", "off", "apart", false, nil},
 		"deleted halfway": {"4", "00000004.history", "on", "gone", true, func(dir string) error {
-			return errors.Join(os.WriteFile(filepath.Join(dir, ".kild-apart"), nil, 0o600), os.Remove(filepath.Join(dir, "PG_VERSION")))
+			return errors.Join(os.WriteFile(filepath.Join(dir, ".kild-apart"), nil, 0o600), os.Remove(filepath.Join(dir, "PG_VERSION")), os.Remove(filepath.Join(dir, "global/pg_control")))
 		}},
 		"deleted halfway, and off": {"4", "00000004.history", "off", "apart", false, func(dir string) error { return os.WriteFile(filepath.Join(dir, ".kild-apart"), nil, 0o600) }},
 		"nothing copied yet":       {"4", "00000004.history", "on", "", false, func(dir string) error { return os.Remove(filepath.Join(dir, "PG_VERSION")) }},
@@ -480,3 +480,40 @@ func TestMeetScript(t *testing.T) {
 		})
 	}
 }
+// Which programs scriptMark takes for work, with a shell and a /proc of files.
+func TestMarkScript(t *testing.T) {
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("there is no shell here")
+	}
+	for cmdline, c := range map[string]struct {
+		works bool // it says another thing a moment later
+		says  string
+	}{
+		"pg_rewind\x00-D\x00/data\x00":                                      {true, ""}, // Patroni has no bin_dir here
+		"/usr/lib/postgresql/18/bin/pg_rewind\x00-D\x00/data\x00":           {true, ""},
+		"postgres\x00--single\x00-D\x00/data\x00":                           {true, ""}, // a primary that crashed reads its log like that
+		"/usr/lib/postgresql/18/bin/pg_basebackup\x00-D\x00/data\x00":       {true, ""},
+		"postgres: res_a-2: startup recovering 000000040000000000000007   ": {false, "postgres: res_a-2: startup recovering 000000040000000000000007"},
+		"postgres\x00-D\x00/data\x00--port=5432\x00":                        {false, ""},
+		"python3\x00/usr/bin/patroni\x00/etc/kild-ha/patroni.yml\x00":       {false, ""},
+	} {
+		dir := t.TempDir()
+		must(t, os.Mkdir(filepath.Join(dir, "7"), 0o700))
+		must(t, os.WriteFile(filepath.Join(dir, "7", "cmdline"), []byte(cmdline), 0o600))
+		cmd := exec.Command(sh, "-c", `pg_controldata() { :; }; date() { echo works; }; `+strings.ReplaceAll(scriptMark, "/proc/", "./"))
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		want := c.says
+		if c.works {
+			want = "works"
+		}
+		if got := strings.TrimSpace(string(out)); err != nil || got != want {
+			t.Errorf("%q: %v %q", cmdline, err, got)
+		}
+	}
+}
+
+		// The machine died right after the mark, and somebody promoted this member then. Those that copied it have the mark too.
+		"an old mark":              {"3", "00000003.history", "on", "", false, func(dir string) error { return os.WriteFile(filepath.Join(dir, ".kild-apart"), nil, 0o600) }},

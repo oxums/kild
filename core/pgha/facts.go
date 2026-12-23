@@ -268,7 +268,8 @@ const (
 	// from KILD_SINCE on, and says "gone" once it has deleted that, with
 	// KILD_FRESH=on. The mark is for a machine that dies in the middle. The control
 	// file goes first: no server starts with what is left, and Patroni would not copy over it.
-	scriptMeet = `set -e; [ -d "$KILD_DATA" ] || exit 0; cd "$KILD_DATA"; if [ ! -e .kild-apart ]; then [ -s PG_VERSION ] || exit 0; ` +
+	// While that is there the mark says nothing: the data may have led since, and members copied it with the mark.
+	scriptMeet = `set -e; [ -d "$KILD_DATA" ] || exit 0; cd "$KILD_DATA"; if [ ! -e .kild-apart ] || [ -e global/pg_control ]; then [ -s PG_VERSION ] || exit 0; ` +
 		`t=$(LC_ALL=C pg_controldata . | sed -n "s/^Latest checkpoint's TimeLineID: *//p"); ` +
 		`for f in pg_wal/[0-9A-F]*.history; do [ -e "$f" ] || continue; f=${f##*/}; n=$((0x${f%.history})); [ "$n" -le "${t:-0}" ] || t=$n; done; ` +
 		`[ "${t:-0}" -ge "$KILD_SINCE" ] || exit 0; fi; [ "$KILD_FRESH" = on ] || { echo apart; exit 0; }; ` +
@@ -280,9 +281,10 @@ const (
 		`[ -n "$c" ] || { echo "it was not told yet who the primary is" >&2; exit 1; }; as psql "$c replication=true connect_timeout=10" -X -qAt -w -c IDENTIFY_SYSTEM`
 
 	// scriptMark prints something else as long as a server that takes no
-	// connections gets on: it reads its log, is rewound, or is copied.
+	// connections gets on: it reads its log, is rewound, or is copied. Patroni
+	// starts those programs by their bare names, a wrapper of Debian's with the path.
 	scriptMark = `for f in /proc/[0-9]*/cmdline; do a=$(tr '\0' ' ' < "$f" 2>/dev/null) || continue; case "$a" in ` +
-		`"postgres: "*startup*) echo "$a";; */pg_rewind\ *|*/pg_basebackup\ *|*/postgres\ --single*) date +%s;; esac; done; ` +
+		`"postgres: "*startup*) echo "$a";; pg_rewind\ *|*/pg_rewind\ *|pg_basebackup\ *|*/pg_basebackup\ *|postgres\ --single*|*/postgres\ --single*) date +%s;; esac; done; ` +
 		`LC_ALL=C pg_controldata "$KILD_DATA" | sed -n '/^Latest checkpoint location/p; /^Minimum recovery ending location/p'`
 
 	// scriptClean turns a member's data directory back into a plain server's:

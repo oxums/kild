@@ -4,7 +4,7 @@ How the second wave of Phase 4 ([15-roadmap.md](15-roadmap.md) "Second wave (P4b
 
 Status: planned on 2026-12-23 at commit `16acdbaa`. The audit was made by reading the code; nothing was compiled or run for it. Decisions D375 to D385 are **Proposed** until the owner answers the questions below; builders start on the defaults. Wave 1 is `issues`, `terraform`, `peers` and `riscv`: four packages that share almost no files with each other or with the P4c packages being built now.
 
-**Fix first, not part of any wave.** Any access token made by an instance admin passes the admin check, whatever the token was limited to. `(*Server).instanceAdmin` (`core/api/ops_setup_doctor.go:34`) and `(*Principal).IsAdmin` (`core/auth/auth.go:117`) look only at the role of the person who made the token, while `tokenAllows` (`core/authz/authz.go:156`) is where a token's type and scopes are checked. So a deploy token an admin made for CI, or a token limited to `read`, can by reading the code start and download an instance export, install an update and read the doctor report. Found by reading, not by a request; the first step is a test that shows it. It should be fixed before P4b starts, because `peers` stores tokens on other machines. The brief of `peers` says how, in case nobody has done it by then.
+**Fixed before the first wave (2026-12-23).** Any access token made by an instance admin passed the admin check, whatever the token was limited to. `(*Server).instanceAdmin` now takes the action, and `authz.Admin` (`core/authz/authz.go`) asks whether the credential itself may do it to the instance. `TestLimitedTokensAreNoAdmins` (`core/api/token_limits_test.go`) pins it. `peers` builds on that and still adds its own scopes.
 
 ## Owner questions
 

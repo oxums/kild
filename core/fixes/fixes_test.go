@@ -101,6 +101,15 @@ var samples = []struct{ text, code string }{
 	{`fatal error: runtime: out of memory`, "host_out_of_memory"},
 	{`open /var/lib/kild/kild.db: permission denied`, "state_dir_permission"},
 
+	// services and volumes on several nodes (core/deploy, core/placement)
+	{`Volume pgdata is on server and on berlin-1, and Kild does not know which copy is the right one. Choose it: kild volumes move pgdata --to <node> --use-copy`, "volume_copy_unclear"},
+	{`Kild forgot which machine writes volume pgdata (its database may be from an older backup). server has it, but berlin-1 does not answer and may have newer data.`, "volume_copy_unclear"},
+	{`berlin-1 does not answer, so the data of volume pgdata cannot be copied from it.`, "volume_node_lost"},
+	{`berlin-1 has a copy of volume pgdata that may hold data nothing else has, so nothing is copied over it.`, "volume_old_copy"},
+	{`Copy failed: write /x: no space left on this machine for the volume`, "volume_copy_stopped"},
+	{`nothing went from server to berlin-1 for 15m0s`, "volume_copy_stopped"},
+	{`No machine in eu can run it now, so it waits and starts by itself once one can. server: Not enough memory`, "no_node_fits"},
+
 	// generic text that must not get a hint
 	{`Not found`, ""},
 	{`The service was deleted.`, ""},

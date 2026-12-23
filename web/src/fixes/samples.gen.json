@@ -292,6 +292,34 @@
     "code": "state_dir_permission"
   },
   {
+    "text": "Volume pgdata is on server and on berlin-1, and Kild does not know which copy is the right one. Choose it: kild volumes move pgdata --to \u003cnode\u003e --use-copy",
+    "code": "volume_copy_unclear"
+  },
+  {
+    "text": "Kild forgot which machine writes volume pgdata (its database may be from an older backup). server has it, but berlin-1 does not answer and may have newer data.",
+    "code": "volume_copy_unclear"
+  },
+  {
+    "text": "berlin-1 does not answer, so the data of volume pgdata cannot be copied from it.",
+    "code": "volume_node_lost"
+  },
+  {
+    "text": "berlin-1 has a copy of volume pgdata that may hold data nothing else has, so nothing is copied over it.",
+    "code": "volume_old_copy"
+  },
+  {
+    "text": "Copy failed: write /x: no space left on this machine for the volume",
+    "code": "volume_copy_stopped"
+  },
+  {
+    "text": "nothing went from server to berlin-1 for 15m0s",
+    "code": "volume_copy_stopped"
+  },
+  {
+    "text": "No machine in eu can run it now, so it waits and starts by itself once one can. server: Not enough memory",
+    "code": "no_node_fits"
+  },
+  {
     "text": "Not found",
     "code": ""
   },

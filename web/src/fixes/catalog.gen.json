@@ -1,5 +1,97 @@
 [
   {
+    "code": "volume_copy_unclear",
+    "title": "Kild does not know which copy of the volume to use",
+    "why": "Two machines have the volume, or the only one that answers may have an older copy. This happens when Kild's own database was restored from an older backup. Nothing starts with the volume until you choose, so no data is lost.",
+    "steps": [
+      {
+        "text": "Start every machine that may have it, and see which copies there are",
+        "command": "kild volumes move \u003cvolume\u003e --plan"
+      },
+      {
+        "text": "Go on with the copy that has the right data",
+        "command": "kild volumes move \u003cvolume\u003e --to \u003cnode\u003e --use-copy"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/nodes.mdx#a-lost-node",
+    "match": "which copy is the right one|Kild forgot which machine writes volume|Kild does not know which machine has the current data|ever used the volume, so its word alone"
+  },
+  {
+    "code": "volume_node_lost",
+    "title": "The machine with this volume's data does not answer",
+    "why": "The newest data is on that machine only. Its service waits for it, because with an empty volume it would look like its data is gone.",
+    "steps": [
+      {
+        "text": "Start that machine. On it, see whether Kild's agent runs",
+        "command": "sudo kild agent status"
+      },
+      {
+        "text": "If it is gone for good, start from the last backup on another machine",
+        "command": "kild volumes move \u003cvolume\u003e --to \u003cnode\u003e --from-backup"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/nodes.mdx#a-lost-node",
+    "match": "so the data of volume [^\\n]+ cannot be copied from it|was used before and is on no machine that answers"
+  },
+  {
+    "code": "volume_old_copy",
+    "title": "That machine still has a copy of its own",
+    "why": "The copy was left there when the volume went on elsewhere without it. It may hold changes that are nowhere else, so Kild never writes over it by itself.",
+    "steps": [
+      {
+        "text": "If its data is the right one, go on with it",
+        "command": "kild volumes move \u003cvolume\u003e --to \u003cnode\u003e --use-copy"
+      },
+      {
+        "text": "If you do not need it, delete it for good",
+        "command": "kild volumes delete-copy \u003cvolume\u003e \u003cnode\u003e"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/nodes.mdx#moving-a-volume",
+    "match": "has a copy of volume [^\\n]+ that may hold data nothing else has"
+  },
+  {
+    "code": "volume_copy_stopped",
+    "title": "The volume could not be copied to the other machine",
+    "why": "The other machine's disk is full, or a disk or the network between the two hangs. The volume is where it was, with all of its data.",
+    "steps": [
+      {
+        "text": "On the other machine: is there room?",
+        "command": "df -h /var/lib/kild-agent"
+      },
+      {
+        "text": "Free what unused images take there",
+        "command": "sudo kild agent images prune"
+      },
+      {
+        "text": "Do the machines reach each other?",
+        "command": "kild nodes mesh"
+      },
+      {
+        "text": "Then start the move again",
+        "command": "kild volumes move \u003cvolume\u003e --to \u003cnode\u003e"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/nodes.mdx#moving-a-volume",
+    "match": "nothing went from [^\\n]+ to [^\\n]+ for |no space left on this machine for the volume"
+  },
+  {
+    "code": "no_node_fits",
+    "title": "No machine fits this service",
+    "why": "Every machine was ruled out, each for the reason beside its name. The deployment waits and starts by itself once one fits.",
+    "steps": [
+      {
+        "text": "See the reason for each machine",
+        "command": "kild nodes where"
+      },
+      {
+        "text": "Free memory on one, or change Where it runs in the service's Settings, Resources"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/nodes.mdx#where-services-run",
+    "match": "No machine[^\\n]* can run it now"
+  },
+  {
     "code": "sysfs_mount_denied",
     "title": "The container runtime could not mount /sys",
     "why": "runc may only mount a fresh sysfs when the container owns its network namespace. A workload with a user namespace in a network namespace the host made (net/bridge) is refused. Kild binds the host's /sys read-only there since D135; an older Kild, or runc inside an unprivileged LXC/Incus container, still hits it.",

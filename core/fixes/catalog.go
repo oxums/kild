@@ -41,7 +41,60 @@ func do(text string, command ...string) []Step {
 	return out
 }
 
+// nodesGuide is the user guide's page on nodes; its Troubleshooting section
+// lists the messages below and more.
+const nodesGuide = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/nodes.mdx"
+
 var builtin = []Pattern{
+	// ---- services and volumes on several nodes (D356). Their texts name what
+	// happened and may quote a generic error, so they come first ----
+	{Match: `which copy is the right one|Kild forgot which machine writes volume|Kild does not know which machine has the current data|ever used the volume, so its word alone`, Hint: Hint{
+		Code: "volume_copy_unclear", Title: "Kild does not know which copy of the volume to use",
+		Why: "Two machines have the volume, or the only one that answers may have an older copy. This happens when Kild's own database was restored from an older backup. Nothing starts with the volume until you choose, so no data is lost.",
+		Steps: steps(
+			do("Start every machine that may have it, and see which copies there are", "kild volumes move <volume> --plan"),
+			do("Go on with the copy that has the right data", "kild volumes move <volume> --to <node> --use-copy"),
+		),
+		Docs: nodesGuide + "#a-lost-node",
+	}},
+	{Match: `so the data of volume [^\n]+ cannot be copied from it|was used before and is on no machine that answers`, Hint: Hint{
+		Code: "volume_node_lost", Title: "The machine with this volume's data does not answer",
+		Why: "The newest data is on that machine only. Its service waits for it, because with an empty volume it would look like its data is gone.",
+		Steps: steps(
+			do("Start that machine. On it, see whether Kild's agent runs", "sudo kild agent status"),
+			do("If it is gone for good, start from the last backup on another machine", "kild volumes move <volume> --to <node> --from-backup"),
+		),
+		Docs: nodesGuide + "#a-lost-node",
+	}},
+	{Match: `has a copy of volume [^\n]+ that may hold data nothing else has`, Hint: Hint{
+		Code: "volume_old_copy", Title: "That machine still has a copy of its own",
+		Why: "The copy was left there when the volume went on elsewhere without it. It may hold changes that are nowhere else, so Kild never writes over it by itself.",
+		Steps: steps(
+			do("If its data is the right one, go on with it", "kild volumes move <volume> --to <node> --use-copy"),
+			do("If you do not need it, delete it for good", "kild volumes delete-copy <volume> <node>"),
+		),
+		Docs: nodesGuide + "#moving-a-volume",
+	}},
+	{Match: `nothing went from [^\n]+ to [^\n]+ for |no space left on this machine for the volume`, Hint: Hint{
+		Code: "volume_copy_stopped", Title: "The volume could not be copied to the other machine",
+		Why: "The other machine's disk is full, or a disk or the network between the two hangs. The volume is where it was, with all of its data.",
+		Steps: steps(
+			do("On the other machine: is there room?", "df -h /var/lib/kild-agent"),
+			do("Free what unused images take there", "sudo kild agent images prune"),
+			do("Do the machines reach each other?", "kild nodes mesh"),
+			do("Then start the move again", "kild volumes move <volume> --to <node>"),
+		),
+		Docs: nodesGuide + "#moving-a-volume",
+	}},
+	{Match: `No machine[^\n]* can run it now`, Hint: Hint{
+		Code: "no_node_fits", Title: "No machine fits this service",
+		Why: "Every machine was ruled out, each for the reason beside its name. The deployment waits and starts by itself once one fits.",
+		Steps: steps(
+			do("See the reason for each machine", "kild nodes where"),
+			do("Free memory on one, or change Where it runs in the service's Settings, Resources"),
+		),
+		Docs: nodesGuide + "#where-services-run",
+	}},
 	// ---- the OCI runtime (runc, crun) creating the container ----
 	{Match: `mounting "?sysfs"? to rootfs at "?/sys"?[^\n]*(operation not permitted|permission denied)`, Hint: Hint{
 		Code: "sysfs_mount_denied", Title: "The container runtime could not mount /sys",

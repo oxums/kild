@@ -1,5 +1,6 @@
 // Importing a Spin application (core/api/ops_imports_spin.go, D367): the types and the logic of its dialog.
 // The types are by hand, as those of the other imports: only what the dialog reads.
+import { bootMode } from "@/app/boot";
 import { call } from "./http";
 
 export type SpinGroup = "becomes" | "needs" | "lost";
@@ -41,6 +42,9 @@ export interface SpinSource {
 }
 
 export const emptySource: SpinSource = { by: "repository", url: "", branch: "", path: "", manifest: "" };
+
+/** A reason of the server as a sentence; one that starts with a file, a host or an interface keeps its first letter. */
+export const sentence = (s: string) => (/^[^ ]*[./:@]/.test(s) ? s : s.charAt(0).toUpperCase() + s.slice(1));
 
 export const canRead = (s: SpinSource) => (s.by === "repository" ? s.url : s.manifest).trim() !== "";
 
@@ -94,7 +98,13 @@ export function rowsOf(p: SpinPreview, group: SpinGroup) {
   return { rows: rows.filter((r) => !quiet(r)), variables: rows.filter(quiet) };
 }
 
-export const spinApi = {
+const live = {
   preview: (body: ReturnType<typeof spinBody>) => call<SpinPreview>("/v1/imports/spin", { method: "POST", json: body }),
   apply: (body: ReturnType<typeof spinBody>, planHash: string) => call<SpinPreview>("/v1/imports/spin", { method: "POST", json: { ...body, apply: true, planHash } }),
+};
+const backend = () => (bootMode() === "mock" ? import("./mock").then((m) => m.mockSpin) : Promise.resolve(live));
+
+export const spinApi: typeof live = {
+  preview: async (body) => (await backend()).preview(body),
+  apply: async (body, planHash) => (await backend()).apply(body, planHash),
 };

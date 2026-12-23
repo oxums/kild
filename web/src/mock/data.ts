@@ -304,6 +304,12 @@ export function seed(now = Date.now()): MockState {
       config: { root: "/var/lib/kild-agent/volumes" },
       configSchema: { type: "object", properties: { root: { type: "string", title: "Volume directory", description: "Where volumes live on this host." } } },
     }),
+    // A component in WebAssembly, with more hosts than fit on a line.
+    comp({
+      id: "cmp_meridian", kind: "dns", component: "dns/meridian", version: "1.2.0", name: "Meridian DNS for customer domains in Europe", isDefault: false, state: "serving", tier: "verified",
+      config: { apiUrl: "https://api.meridian.example.com" }, configSchema: { type: "object", properties: { apiUrl: { type: "string", title: "API address" } } },
+      sandbox: { internet: true, hosts: ["api.meridian.example.com", "*.certificates.eu-central-1.meridian-infrastructure.example.com", "status.meridian.example.com:8443", "203.0.113.0/24"], memoryBytes: 128 * MB, callTimeoutMs: 30_000 },
+    }),
     // A second container backend, kept disabled: disabling Docker offers it as the new default.
     comp({ id: "cmp_podman", kind: "c", component: "c/container", version: "0.1.0", name: "Podman", isDefault: false, enabled: false, state: "stopped", config: { socket: "unix:///run/podman/podman.sock", network: "kild", pullPolicy: "if-not-present", logMaxSize: 10 * MB, stopTimeout: 10_000 }, configSchema: dockerSchema }),
   ];

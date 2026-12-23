@@ -5,10 +5,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ArrowRight, Boxes, Check, Code2, Database, Download, GitBranch, Globe, Info, Package } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ApiError } from "@/api/api";
 import { projectsQuery, qk } from "@/api/queries";
 import { queryClient } from "@/app/queryClient";
+import { DocsLink } from "@/forms/widgets/common";
 import { useSpring } from "@/lib/motion";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/panel/ops";
@@ -30,6 +31,8 @@ const FROM: { value: ImportFrom | "spin"; label: string; blurb: string }[] = [
   { value: "spin", label: "Spin app", blurb: "Reads spin.toml: each component becomes a WebAssembly function. Import it again to update what the last import made." },
 ];
 
+const SPIN_GUIDE = "../site/src/content/docs/guides/webassembly-functions.mdx";
+
 type Fields = Record<string, string>;
 
 function inputOf(from: ImportFrom, f: Fields): ImportInput {
@@ -50,6 +53,8 @@ export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: 
   const [spinPlan, setSpinPlan] = useState<SpinPreview | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [reading, setReading] = useState(false);
+  const reads = useRef(0);
+  const alert = useRef<HTMLParagraphElement>(null);
   const spring = useSpring("snappy");
   const projects = useQuery(projectsQuery).data;
   const set = (k: string) => (e: { target: { value: string } }) => setFields((f) => ({ ...f, [k]: e.target.value }));
@@ -57,17 +62,25 @@ export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: 
 
   /** skip undefined: as at the last import. */
   const readSpin = async (skip?: string[]) => {
+    const turn = ++reads.current;
     setError("");
     setReading(true);
     try {
       const p = await spinApi.preview(spinBody(envId, spin, spinPlan ? valuesFor(spinPlan, values) : {}, skip));
+      if (turn !== reads.current) return;
       setValues((v) => valuesFor(p, v));
       setSpinPlan(p);
     } catch (e) {
-      setError(errorText(e));
+      if (turn === reads.current) setError(errorText(e));
     } finally {
-      setReading(false);
+      if (turn === reads.current) setReading(false);
     }
+  };
+  const leaveSpin = () => {
+    reads.current++; // an answer that is still under way would bring the preview back
+    setReading(false);
+    setSpinPlan(null);
+    setError("");
   };
   const importSpin = async () => {
     if (!spinPlan) return;
@@ -124,11 +137,11 @@ export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: 
       onOpenChange={onOpenChange}
       size="lg"
       title="Import a project"
-      description="Converts it to a Kild template you can check, then stages it in your draft. Nothing is applied automatically."
+      description="See what it becomes in Kild, then stage it in your draft. Nothing is applied automatically."
       footer={
         spinPlan ? (
           <>
-            <Button variant="ghost" onClick={() => (setSpinPlan(null), setError(""))}>
+            <Button variant="ghost" onClick={leaveSpin}>
               Back
             </Button>
             <Button variant="primary" icon={Download} disabled={reading || !summary(spinPlan, values) || missing(spinPlan, values).length > 0} aria-describedby="spin-summary" onClick={importSpin}>
@@ -167,10 +180,13 @@ export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: 
         ) : (
           <motion.div key="form" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={spring} className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-3">
-              <Segmented aria-label="Platform" value={from} onChange={setFrom} items={FROM.map(({ value, label }) => ({ value, label }))} />
+              <Segmented aria-label="Platform" value={from} onChange={(v) => (setFrom(v), setError(""))} items={FROM.map(({ value, label }) => ({ value, label }))} />
               <Select aria-label="Environment" className="min-w-56 flex-1" placeholder="Into environment…" value={envId || null} onChange={setEnvId} items={envItems} />
             </div>
-            <p className="text-xs text-fg-muted">{FROM.find((x) => x.value === from)?.blurb}</p>
+            <p className="text-xs text-fg-muted">
+              {FROM.find((x) => x.value === from)?.blurb}
+              {from === "spin" && <> <DocsLink href={`${SPIN_GUIDE}#import-a-spin-app`}>What comes along</DocsLink></>}
+            </p>
             {from === "spin" && <SpinForm value={spin} onChange={setSpin} />}
             {from === "railway" && (
               <>
@@ -218,15 +234,22 @@ export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: 
       <AnimatePresence initial={false}>
         {error && (
           <motion.p
+            key={error}
+            ref={alert}
+            // It is the last thing in a list that scrolls, and the button that caused it is not.
+            onAnimationComplete={() => alert.current?.scrollIntoView({ block: "nearest", behavior: "smooth" })}
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
             transition={spring}
             role="alert"
-            className="mt-3 flex gap-1.5 overflow-hidden text-xs text-danger"
+            className="mt-3 flex scroll-mb-4 gap-1.5 overflow-hidden text-xs text-danger"
           >
             <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden />
-            {error}
+            <span className="min-w-0 break-words">
+              {error}
+              {from === "spin" && <> <DocsLink href={`${SPIN_GUIDE}#importing-a-spin-app`}>Troubleshooting</DocsLink></>}
+            </span>
           </motion.p>
         )}
       </AnimatePresence>

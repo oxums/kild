@@ -183,7 +183,7 @@ const GROUPS: Record<string, GroupMeta> = {
     blurb: "Run Kild from Discord and Slack: the bots, their guided setup and test, and the chat accounts linked to Kild users. Which channels hear about a project is under Notifications › Settings.",
     preview: () => <ChatSettingsCard />,
   },
-  "imports.api": { title: "Imports", icon: Download, blurb: "Bring a project over from Railway, Heroku or CapRover.", preview: () => <ImportsCard /> },
+  "imports.api": { title: "Imports", icon: Download, blurb: "Bring a project over from Railway, Heroku or CapRover, or a Spin app.", preview: () => <ImportsCard /> },
   "statuspage.page": {
     title: "Status page",
     icon: Activity,
@@ -447,6 +447,8 @@ export function SettingsScreen({
     if ((securityHit || !words.length) && !scopeRef && !groups.has("ui.security")) groups.set("ui.security", []);
     // Chat's server settings are admins' only, but everyone manages their linked chat accounts there.
     if (!words.length && !scopeRef && !groups.has("Chat")) groups.set("Chat", []);
+    // Likewise imports: whoever may edit an environment imports into it.
+    if (!words.length && !scopeRef && !groups.has("imports.api")) groups.set("imports.api", []);
     // Likewise the default access policies: workspace and project managers set theirs, at any scope.
     if (!words.length && !groups.has("Access")) groups.set("Access", []);
     // A group named outright ("components", "build cache") leads; then a pasted key's group.

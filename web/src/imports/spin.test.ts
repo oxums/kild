@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canRead, emptySource, missing, rowsOf, skipped, spinBody, summary, toggled, valuesFor, type SpinPreview, type SpinRow } from "./spin";
+import { canRead, emptySource, missing, rowsOf, sentence, skipped, spinBody, summary, toggled, valuesFor, type SpinPreview, type SpinRow } from "./spin";
 
 const row = (r: Partial<SpinRow> & { key: string }): SpinRow => ({ group: "becomes", kind: "function", title: r.key, action: "create", notes: [], optional: false, ...r });
 const variable = (name: string, v: Partial<NonNullable<SpinRow["value"]>>, r: Partial<SpinRow> = {}) =>
@@ -27,6 +27,10 @@ describe("a Spin import", () => {
     expect(summary(p, { region: "us" })).toBe("1 new, 2 updated");
     expect(summary(plan(row({ key: "component/api", action: "unchanged" })), {})).toBe("");
     expect(summary(plan(row({ key: "component/api", action: "skip" }), row({ key: "kv/default", kind: "kv" })), {})).toBe("");
+  });
+
+  it("makes a reason a sentence and leaves names alone", () => {
+    expect(["its registry wants a login", "apps/x.wasm is not in the repository", "ghcr.io answered 500", ""].map(sentence)).toEqual(["Its registry wants a login", "apps/x.wasm is not in the repository", "ghcr.io answered 500", ""]);
   });
 
   it("leaves rows out and takes them back", () => {

@@ -11,7 +11,7 @@ import { Disclosure } from "@/ui/disclosure";
 import { Field, Input, Textarea } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { toast } from "@/ui/toast";
-import { GROUPS, rowsOf, type SpinPreview, type SpinRow, type SpinSource } from "./spin";
+import { GROUPS, rowsOf, sentence, type SpinPreview, type SpinRow, type SpinSource } from "./spin";
 
 /** The API's limit on the request's text; imports.spin.max_bytes is usually lower and says so itself. */
 const MAX_FILE = 4 << 20;
@@ -46,6 +46,7 @@ export function SpinForm({ value, onChange }: { value: SpinSource; onChange(s: S
     >
       <Segmented
         aria-label="Where the application is"
+        className="self-start"
         value={value.by}
         onChange={(by) => onChange({ ...value, by })}
         items={[
@@ -137,6 +138,7 @@ function Row({ r, value, busy, onValue, onToggle }: { r: SpinRow; value: string;
   const spring = useSpring("snappy");
   const Icon = r.value?.secret ? KeyRound : ICONS[r.kind];
   const out = r.action === "skip";
+  const login = r.check?.state === "login"; // its text has the registry, the reason and the fix
   const toggle = out ? "Include" : "Leave out";
   const copy = (text: string) => void navigator.clipboard?.writeText(text).then(() => toast({ tone: "success", title: "Copied" }));
   const menu = useContextMenu(() => [
@@ -150,19 +152,19 @@ function Row({ r, value, busy, onValue, onToggle }: { r: SpinRow; value: string;
       <div onContextMenu={menu} className="flex items-start gap-2.5 px-3 py-2">
         <Icon size={14} className={cn("mt-1 shrink-0", r.group === "becomes" ? "text-fg-subtle" : "text-warning")} aria-hidden />
         <div className={cn("flex min-w-0 flex-1 flex-col gap-0.5 text-xs text-fg-muted transition-opacity duration-150", out && "opacity-50")}>
-          <div className="flex min-h-6 items-center gap-2 text-[13px]">
+          <div className="flex min-h-6 items-baseline gap-2 text-[13px] leading-6">
             {r.value ? (
               <label htmlFor={id} className="truncate font-mono text-fg">
                 {r.title}
               </label>
             ) : (
-              <span className={cn("min-w-0 break-words text-fg", out && "line-through")}>{r.title}</span>
+              <span className={cn("min-w-0 leading-5 break-words text-fg", out && "line-through")}>{r.title}</span>
             )}
-            <span className="shrink-0 text-[11px] text-fg-faint">{ACTIONS[r.action]}</span>
+            <span className={cn("shrink-0 text-[11px]", r.action === "update" ? "text-accent" : r.action === "create" ? "text-fg-muted" : "text-fg-subtle")}>{ACTIONS[r.action]}</span>
           </div>
-          {r.detail && <p className="break-words">{r.detail}</p>}
-          {r.reason && <p className="break-words text-fg">{r.reason}</p>}
-          {r.fix && (
+          {r.detail && r.detail !== ACTIONS[r.action] && <p className="break-words">{r.detail}</p>}
+          {r.reason && !login && <p className="break-words text-fg">{sentence(r.reason)}</p>}
+          {r.fix && !login && (
             <p className="break-words">
               <b className="font-medium">Fix:</b> {r.fix}
             </p>
@@ -174,10 +176,11 @@ function Row({ r, value, busy, onValue, onToggle }: { r: SpinRow; value: string;
             </p>
           )}
           {!!r.check?.missing.length && (
-            <ul className="font-mono text-[11px] text-fg-faint">
+            <ul className="list-disc pl-4 text-fg-subtle">
               {r.check.missing.map((m) => (
-                <li key={m.name} title={m.fix} className="truncate">
-                  {m.name}
+                <li key={m.name} className="break-words">
+                  <span className="font-mono text-[11px]">{m.name}</span>
+                  {[m.cause, m.fix].filter(Boolean).map((t) => ` · ${t}`)}
                 </li>
               ))}
             </ul>

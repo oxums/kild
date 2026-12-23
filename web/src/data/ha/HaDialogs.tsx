@@ -51,6 +51,7 @@ export function MoveDialog({ envId, id, view: first, to: asked, open, onClose }:
   const reduce = useReduce();
   const spring = useSpring("snappy");
 
+  // store-read-ok: the name when it opened, which people also type to confirm
   const name = nameOf(t);
   const promote = view === "promote";
   const typed = promote && !skip && typedSetting;

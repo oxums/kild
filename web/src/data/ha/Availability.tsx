@@ -195,7 +195,7 @@ function Group({ envId, id, here, s }: { envId: string; id: string; here: string
             Promote…
           </Button>
         )}
-        {/* Nothing to arrange or copy before the group stands. */}
+        {/* Nothing to arrange or copy before the group stands. store-read-ok: keyed on s, the state the entries depend on */}
         {members.length > 0 && <DropdownMenu align="end" entries={groupMenu(envId, id, s)} trigger={<IconButton label="More for this group" size="icon-sm" icon={MoreHorizontal} />} />}
       </div>
 
@@ -323,6 +323,7 @@ function Member({ envId, dbId, m, s, primary, here }: { envId: string; dbId: str
           </span>
         </div>
       </div>
+      {/* store-read-ok: keyed on m and s, the state the entries depend on */}
       <DropdownMenu align="end" entries={entries()} trigger={<IconButton label={`More for ${m.name}`} size="icon-sm" icon={MoreHorizontal} />} />
     </li>
   );

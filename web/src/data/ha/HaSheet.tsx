@@ -37,6 +37,7 @@ export function HaSheet({ envId, id, open, onClose }: Target & { open: boolean; 
   const [wait, setWait] = useState<boolean>();
   const [error, setError] = useState<unknown>(null);
 
+  // store-read-ok: the name when it opened, which people also type to confirm
   const name = nameOf(t);
   const machines = useMachines(s);
   const have = s?.group ? Math.max(1, s.members.length - 1) : 0;

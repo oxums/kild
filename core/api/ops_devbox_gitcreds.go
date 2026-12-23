@@ -18,7 +18,6 @@ import (
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/coding"
-	"github.com/lu2000luk/kild/core/domain"
 )
 
 // gitCredCaller is the person a git credential route acts for.
@@ -27,9 +26,9 @@ func gitCredCaller(ctx context.Context, write bool) (*auth.Principal, error) {
 	if err != nil {
 		return nil, err
 	}
-	if t := p.Token; t != nil && t.Type != domain.TokenPersonal {
+	if !inPerson(p) {
 		return nil, problem(http.StatusForbidden, "personal_only", "Git credentials are personal",
-			"A "+string(t.Type)+" token acts for a project, not a person, so it cannot read or change anyone's git credentials. Use a personal access token (kild login, or Settings → Tokens).")
+			"A "+string(p.Token.Type)+" token acts for a project, not a person, so it cannot read or change anyone's git credentials. Use a personal access token (kild login, or Settings → Tokens).")
 	}
 	if write && !authz.CanApply(p) {
 		return nil, problem(http.StatusForbidden, "forbidden", "This token cannot change things",

@@ -129,6 +129,11 @@ func (s *Server) registerSandboxes() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			for k := range in.Body.Metadata {
+				if strings.HasPrefix(k, "kild.") {
+					return nil, s.fail(problem(http.StatusUnprocessableEntity, "invalid", "Metadata key not valid", k+": keys that start with kild. are Kild's own. Use another name."))
+				}
+			}
 			sb, err := m.Create(ctx, sbEnv(e, pr), p.UserID(), in.Body, in.Wait != "false")
 			if err != nil {
 				return nil, s.fail(err)

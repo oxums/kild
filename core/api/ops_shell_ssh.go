@@ -155,6 +155,13 @@ func (b *sshBackend) forget() {
 // hostnames or ids, any case), a resource id or a sandbox id to a target.
 func (b *sshBackend) Resolve(ctx context.Context, p *auth.Principal, user string) (*sshgw.Target, error) {
 	s := b.s
+	if isDevboxID(user) { // the same address before and after a rebuild, for ~/.ssh/config
+		id, err := s.devboxSandbox(ctx, p, user)
+		if err != nil {
+			return nil, s.sshErr(err)
+		}
+		user = id
+	}
 	if isSandboxID(user) { // ssh sandbox_…@host: the id is the user, as E2B and Daytona name one machine
 		sb, e, pr, err := s.sandboxAccess(ctx, p, authz.Edit, user)
 		if err != nil {
@@ -349,7 +356,7 @@ func (s *Server) registerSSH() {
 		Description: "The gateway's state, host key fingerprint and your keys; with resourceId, the exact ssh command for that service. " +
 			"Log in with a registered key, or with a Kild token as the password."},
 		func(ctx context.Context, in *struct {
-			ResourceID string `query:"resourceId" doc:"A service, volume or sandbox (sandbox_…) to build the command for."`
+			ResourceID string `query:"resourceId" doc:"A service, volume, sandbox (sandbox_…) or dev box (devbox_…) to build the command for."`
 		}) (*struct{ Body SSHInfo }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -376,12 +383,17 @@ func (s *Server) registerSSH() {
 			if out.Port == 22 {
 				out.KnownHosts = host + " " + out.PublicKey
 			}
-			if isSandboxID(in.ResourceID) {
-				sb, _, _, err := s.sandboxAccess(ctx, p, authz.Read, in.ResourceID)
-				if err != nil {
+			if isSandboxID(in.ResourceID) || isDevboxID(in.ResourceID) {
+				id := in.ResourceID
+				if isDevboxID(id) {
+					if id, err = s.devboxSandbox(ctx, p, id); err != nil {
+						return nil, s.fail(err)
+					}
+				}
+				if _, _, _, err := s.sandboxAccess(ctx, p, authz.Read, id); err != nil {
 					return nil, s.fail(err)
 				}
-				out.User = sb.ID
+				out.User = in.ResourceID
 			} else if in.ResourceID != "" {
 				e, pr, _, r, err := s.resource(ctx, p, authz.Read, in.ResourceID)
 				if err != nil {

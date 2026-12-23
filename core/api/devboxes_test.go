@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lu2000luk/kild/core/coding"
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/sandbox"
 	"github.com/lu2000luk/kild/core/store"
 	cfake "github.com/lu2000luk/kild/plugins/container/fake"
 )
@@ -175,6 +177,102 @@ func TestDevboxRoutes(t *testing.T) {
 	res, body := owner.raw("POST", "/v1/devbox-git/credential", strings.NewReader("protocol=https\nhost=github.com\n"))
 	if res.StatusCode != http.StatusUnauthorized || !strings.Contains(string(body), "bad_devbox_token") {
 		t.Fatalf("credential: %d %s", res.StatusCode, body)
+	}
+}
+
+// TestDevboxStrangers: who gets into a dev box, beyond its owner and their roles.
+func TestDevboxStrangers(t *testing.T) {
+	h := newHarness(t)
+	h.fakes()
+	if err := h.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "sshgw.listen", "127.0.0.1:0", ""); err != nil {
+		t.Fatal(err)
+	}
+	h.api.StartSSH(context.Background())
+	owner := h.setupOwner()
+	p := owner.project("strangers")
+	base := "/v1/projects/" + p.Project.ID + "/devboxes"
+	dev := h.user(owner, "dev@example.com", "user")
+	var devUser struct{ User struct{ ID string } }
+	dev.ok("GET", "/v1/session", nil, &devUser)
+	member := func(role domain.ProjectRole) {
+		t.Helper()
+		if err := h.st.PutMembership(store.WithActor(context.Background(), "system"), &domain.Membership{Scope: domain.MemberOfProject, ScopeID: p.Project.ID, UserID: devUser.User.ID, Role: string(role)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	member(domain.ProjectEditor)
+	var b devboxView
+	dev.ok("POST", base, map[string]any{"repository": "acme/web", "attach": true}, &b)
+	b = dev.waitDevbox(b.ID)
+
+	token := func(body map[string]any) *client {
+		t.Helper()
+		var tok struct{ Secret string }
+		body["name"], body["expiresAt"] = "t", time.Now().Add(time.Hour).Format(time.RFC3339)
+		dev.ok("POST", "/v1/me/tokens", body, &tok)
+		c := h.client()
+		c.hdr.Set("Authorization", "Bearer "+tok.Secret)
+		return c
+	}
+	// A CI token carries its maker's name, and is not them.
+	ci := token(map[string]any{"type": "prj", "environmentId": p.Environment.ID})
+	ci.fails(http.StatusForbidden, "devbox_owner_only", "POST", "/v1/sandboxes/"+b.SandboxID+"/exec", map[string]any{"command": "id"})
+	ci.fails(http.StatusForbidden, "not_owner", "POST", "/v1/devboxes/"+b.ID+"/start", nil)
+	ci.fails(http.StatusForbidden, "personal_only", "POST", base, map[string]any{"repository": "acme/web"})
+	var view struct{ Owner bool }
+	if ci.ok("GET", "/v1/devboxes/"+b.ID, nil, &view); view.Owner {
+		t.Fatal("a CI token owns a dev box")
+	}
+
+	// A read-only token of the owner looks, and gets no key.
+	ro := token(map[string]any{"type": "pat", "scopes": []string{"read"}})
+	for _, u := range []string{"/v1/devboxes/" + b.ID, "/v1/sandboxes/" + b.SandboxID + "/ports"} {
+		_, body := ro.raw("GET", u, nil)
+		if strings.Contains(string(body), "kild_token") || strings.Contains(string(body), "accessToken") {
+			t.Fatalf("%s gives a read-only token the way in: %s", u, body)
+		}
+	}
+
+	// SSH names the dev box, whose sandbox changes with a rebuild.
+	var ssh struct{ User string }
+	if dev.ok("GET", "/v1/ssh?resourceId="+b.ID, nil, &ssh); ssh.User != b.ID {
+		t.Fatalf("ssh user %q", ssh.User)
+	}
+	owner.fails(http.StatusForbidden, "devbox_owner_only", "GET", "/v1/ssh?resourceId="+b.SandboxID, nil)
+	owner.fails(http.StatusForbidden, "not_owner", "GET", "/v1/ssh?resourceId="+b.ID, nil)
+
+	// Its metadata is what the guard goes by: nobody else writes it.
+	dev.fails(http.StatusUnprocessableEntity, "invalid", "POST", "/v1/environments/"+p.Environment.ID+"/sandboxes", map[string]any{"metadata": map[string]string{"kild.devbox.owner": devUser.User.ID}})
+
+	// Attached, and the right to deploy there is gone: a rebuild would read the variables again.
+	owner.ok("PATCH", "/v1/environments/"+p.Environment.ID, map[string]any{"protected": true, "protection": map[string]any{"roles": []string{"owner"}}}, nil)
+	dev.ok("GET", "/v1/devboxes/"+b.ID, nil, nil)
+	for _, op := range []string{"rebuild", "start"} {
+		res, body := dev.raw("POST", "/v1/devboxes/"+b.ID+"/"+op, nil)
+		if res.StatusCode != http.StatusForbidden {
+			t.Fatalf("%s: %d %s", op, res.StatusCode, body)
+		}
+	}
+}
+
+// TestDevboxDockerfileContext: a Dockerfile next to devcontainer.json, which is where most are.
+func TestDevboxDockerfileContext(t *testing.T) {
+	h := newHarness(t)
+	h.fakes()
+	owner := h.setupOwner()
+	p := owner.project("dockerfile")
+	build := func(file, dir string) error {
+		_, err := h.api.DevboxBuild(store.WithActor(context.Background(), "system"), coding.DevBuild{Env: sandbox.Env{ID: p.Environment.ID, ProjectID: p.Project.ID}, Repository: "acme/web", Branch: "main",
+			Dockerfile: file, Context: dir, Tag: "devbox_1", Log: func(string) {}})
+		return err
+	}
+	for _, c := range [][2]string{{".devcontainer/Dockerfile", ".devcontainer"}, {".devcontainer/Dockerfile", "."}, {"Dockerfile", "."}} {
+		if err := build(c[0], c[1]); err != nil {
+			t.Errorf("%s in %s: %v", c[0], c[1], err)
+		}
+	}
+	if err := build("docker/Dockerfile", "app"); err == nil || !strings.Contains(err.Error(), "outside its build context") {
+		t.Errorf("%v", err)
 	}
 }
 

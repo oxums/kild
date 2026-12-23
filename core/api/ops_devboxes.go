@@ -215,7 +215,10 @@ func (s *Server) devboxBuild(ctx context.Context, b coding.DevBuild) (string, er
 	if err != nil {
 		return "", err
 	}
-	ctxDir := strings.Trim(path.Clean(b.Context), "./")
+	ctxDir := path.Clean(b.Context)
+	if ctxDir == "." {
+		ctxDir = ""
+	}
 	file := b.Dockerfile
 	if ctxDir != "" {
 		var ok bool
@@ -337,6 +340,16 @@ func (s *Server) devboxEnv(ctx context.Context, p *auth.Principal, act authz.Act
 	return e, pr, nil
 }
 
+func isDevboxID(id string) bool { return strings.HasPrefix(id, "devbox_") }
+
+// devboxSandbox is the sandbox the caller's own dev box is in now.
+func (s *Server) devboxSandbox(ctx context.Context, p *auth.Principal, id string) (string, error) {
+	if _, _, _, err := s.devboxAccess(ctx, p, id, true); err != nil { // first: its state is not for strangers
+		return "", err
+	}
+	return s.devboxes().SandboxOf(ctx, id)
+}
+
 // devboxAccess loads a dev box and checks access: owner-only operations
 // need the caller to own it; stop and delete also let project managers in.
 func (s *Server) devboxAccess(ctx context.Context, p *auth.Principal, id string, ownerOnly bool) (*coding.Devbox, []string, coding.DevEnv, error) {
@@ -349,7 +362,7 @@ func (s *Server) devboxAccess(ctx context.Context, p *auth.Principal, id string,
 		return nil, nil, coding.DevEnv{}, err
 	}
 	env := devEnv(e, pr)
-	if b.OwnerID == p.User.ID {
+	if b.OwnerID == p.User.ID && inPerson(p) {
 		if _, _, err := s.Authz.Env(ctx, p, authz.Edit, b.EnvironmentID); err != nil {
 			return nil, nil, env, err
 		}
@@ -377,15 +390,24 @@ func (s *Server) devboxOpenURLs(ctx context.Context, b *coding.Devbox) {
 	}
 	for i := range b.Ports {
 		if u := b.Ports[i].URL; u != "" {
-			b.Ports[i].OpenURL = u + "/?kild_token=" + l.AccessToken
+			b.Ports[i].OpenURL = u + "/?" + sandbox.TokenQuery + "=" + l.AccessToken
+			if b.Ports[i].Editor && b.EditorKey != "" {
+				b.Ports[i].OpenURL += "&tkn=" + b.EditorKey // openvscode-server's own check
+			}
 		}
 	}
+}
+
+// inPerson reports whether p is the person and not a token that only carries
+// their name: a project's, a deploy's or a CI job's.
+func inPerson(p *auth.Principal) bool {
+	return p.Token == nil || p.Token.Type == domain.TokenPersonal || p.Token.Type == domain.TokenSession
 }
 
 // devboxGuard refuses a dev box's sandbox to everyone but its owner (D292).
 // Prebuilds' sandboxes have no owner: nobody opens them.
 func devboxGuard(sb *sandbox.Sandbox, p *auth.Principal) error {
-	if _, ok := sb.Metadata[coding.MetaDevbox]; !ok || sb.Metadata[coding.MetaDevboxOwner] == p.User.ID && p.User.ID != "" {
+	if _, ok := sb.Metadata[coding.MetaDevbox]; !ok || sb.Metadata[coding.MetaDevboxOwner] == p.User.ID && p.User.ID != "" && inPerson(p) {
 		return nil
 	}
 	return problem(http.StatusForbidden, "devbox_owner_only", "Someone's dev box",
@@ -436,6 +458,10 @@ func (s *Server) registerDevboxes() {
 				switch b.State {
 				case coding.DevCreating, coding.DevSettingUp, coding.DevRunning, coding.DevStarting:
 					l.Running++
+				case coding.DevSetupFailed:
+					if b.Up {
+						l.Running++
+					}
 				}
 			}
 			if items == nil {
@@ -471,6 +497,10 @@ func (s *Server) registerDevboxes() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			if !inPerson(p) {
+				return nil, s.fail(problem(http.StatusForbidden, "personal_only", "Dev boxes are personal",
+					"This token acts for a project or a CI job, and a dev box belongs to a person. Log in (kild login) or use a personal access token (Settings → Tokens)."))
+			}
 			if in.Body.Attach { // checked first: on a protected environment its message is the one that helps
 				if _, _, err := s.devboxEnv(ctx, p, authz.Deploy, in.ID, in.Body.EnvironmentID); errors.Is(err, authz.ErrForbidden) {
 					return nil, s.fail(problem(http.StatusForbidden, "attach_needs_deploy", "Attaching needs deploy rights",
@@ -504,12 +534,19 @@ func (s *Server) registerDevboxes() {
 			if _, _, err := s.Authz.Env(ctx, p, authz.Read, b.EnvironmentID); err != nil {
 				return nil, s.fail(err)
 			}
-			v := DevboxView{Devbox: b, Log: log, Owner: b.OwnerID == p.User.ID}
+			v := DevboxView{Devbox: b, Log: log, Owner: b.OwnerID == p.User.ID && inPerson(p)}
+			if b.Service != "" && !v.Owner { // its commands may print the service's secrets
+				if _, err := s.Authz.Project(ctx, p, authz.Manage, b.ProjectID); err != nil {
+					v.Log = []string{"This log is for its owner and project admins: the dev box has a service's variables, and its commands may print them."}
+				}
+			}
 			if v.Log == nil {
 				v.Log = []string{}
 			}
 			if v.Owner {
-				s.devboxOpenURLs(ctx, b)
+				if _, _, err := s.Authz.Env(ctx, p, authz.Edit, b.EnvironmentID); err == nil { // a read-only token opens nothing
+					s.devboxOpenURLs(ctx, b)
+				}
 				if v.Git, err = d.GitPush(ctx, b, p.User.ID); err != nil {
 					return nil, s.fail(err)
 				}
@@ -558,9 +595,9 @@ func (s *Server) registerDevboxes() {
 		ownerOnly           bool
 		do                  func(ctx context.Context, env coding.DevEnv, id string) (*coding.Devbox, error)
 	}{
-		{"start", "Start a dev box", "Resumes it where it stopped (memory and files). When its sandbox cannot resume it starts fresh from the image with the same volume, and says so in notice. Counts against devbox.user.max_running.", true, d.Start},
+		{"start", "Start a dev box", "Resumes it where it stopped (memory and files). When its sandbox cannot resume it starts fresh from the image with the same volume, and says so in notice. Counts against devbox.user.max_running. An attached one needs deploy rights, as creating it did.", true, d.Start},
 		{"stop", "Stop a dev box", "Pauses it: its memory and files are kept and it no longer counts as running. Its owner, or a project admin.", false, d.Stop},
-		{"rebuild", "Rebuild a dev box", "Sets it up again from its devcontainer.json in a new sandbox, keeping its volume (files under /workspaces). Retries a failed setup.", true, d.Rebuild},
+		{"rebuild", "Rebuild a dev box", "Sets it up again from its devcontainer.json in a new sandbox, keeping its volume (files under /workspaces; one with no volumeDriver starts over from the repository). Retries a failed setup.", true, d.Rebuild},
 	} {
 		huma.Register(s.api, huma.Operation{OperationID: op.name + "-devbox", Method: http.MethodPost, Path: "/v1/devboxes/{id}/" + op.name, Tags: tags,
 			Summary: op.summary, Description: op.desc},
@@ -572,6 +609,15 @@ func (s *Server) registerDevboxes() {
 				b, _, env, err := s.devboxAccess(ctx, p, in.ID, op.ownerOnly)
 				if err != nil {
 					return nil, s.fail(err)
+				}
+				if op.name != "stop" && b.Network == sandbox.NetPrivate { // what attaching needed, it still needs
+					if _, _, err := s.Authz.Env(ctx, p, authz.Deploy, b.EnvironmentID); errors.Is(err, authz.ErrForbidden) {
+						return nil, s.fail(problem(http.StatusForbidden, "attach_needs_deploy", "This dev box needs deploy rights",
+							"It is on the environment's network, and you may no longer deploy there. Its files are kept. Ask a project admin for the right to deploy (for a protected environment, its grant), "+
+								"or create a dev box that is not attached."))
+					} else if err != nil {
+						return nil, s.fail(err)
+					}
 				}
 				out, err := op.do(ctx, env, b.ID)
 				if err != nil {

@@ -15,6 +15,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/coding"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/sandbox"
@@ -96,12 +97,18 @@ func (s *Server) registerSandboxPorts(m *sandbox.Manager) {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			if _, _, _, err := s.sandboxAccess(ctx, p, authz.Read, in.ID); err != nil {
+			sb, _, _, err := s.sandboxAccess(ctx, p, authz.Read, in.ID)
+			if err != nil {
 				return nil, s.fail(err)
 			}
 			l, err := m.Ports(ctx, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
+			}
+			if _, dev := sb.Metadata[coding.MetaDevbox]; dev {
+				if _, _, err := s.Authz.Env(ctx, p, authz.Edit, sb.EnvironmentID); err != nil {
+					l.AccessToken = "" // the token opens the editor, and this caller may only look
+				}
 			}
 			return &struct{ Body *sandbox.SandboxPortList }{l}, nil
 		})

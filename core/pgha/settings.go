@@ -62,7 +62,7 @@ var (
 	setProxyCheck = config.NewDuration("pgha.proxy.check_interval", time.Second,
 		config.Desc("Proxy check interval", "How often a proxy asks each member whether it is the primary."), config.UnitOf("ms"), config.Range(200, 60_000), scoped, config.IsAdvanced())
 	setRetained = config.NewInt("pgha.max_retained", 0,
-		config.Desc("Log kept for a replica that is away", "Most log the primary keeps on its disk for a replica that does not answer (max_slot_wal_keep_size). A replica that needs more copies everything again. At least 64 MiB. 0: 10% of the volume, at least 1 GiB, and never more than half of the free space."), config.UnitOf("bytes"), config.Range(0, 1<<50), scoped)
+		config.Desc("Log kept for a replica that is away", "Most log the primary keeps on its disk for a replica that does not answer (max_slot_wal_keep_size). A replica that needs more copies everything again. At least 64 MiB; leave the disk room for it. 0: what fitted when the group was made, which is 10% of the volume, at least 1 GiB, and never more than half of the free space."), config.UnitOf("bytes"), config.Range(0, 1<<50), scoped)
 	setFresh = config.NewBool("pgha.fresh_copy", true,
 		config.Desc("Copy again when rewinding fails", "An old primary that can't be rewound to the new one deletes its data and copies all of it again. Off: it stays out until someone looks at it."), scoped, config.IsAdvanced())
 	setPoll = config.NewDuration("pgha.poll_interval", 3*time.Second,
@@ -84,7 +84,7 @@ var (
 // Tuning is every setting that goes into the files of a group.
 type Tuning struct {
 	TTL, Loop, Retry         time.Duration
-	MaxLag                   int
+	MaxLag, Retained         int
 	Strict, Failsafe, Fresh  bool
 	Watchdog                 string
 	VoterImage, ProxyImage   string
@@ -96,7 +96,7 @@ type Tuning struct {
 
 // tuning reads the settings once.
 func tuning(r *config.Resolver, c config.Chain) Tuning {
-	t := Tuning{TTL: setTTL.Get(r, c), Loop: setLoop.Get(r, c), Retry: setRetry.Get(r, c), MaxLag: setMaxLag.Get(r, c), Strict: setStrict.Get(r, c), Failsafe: setFailsafe.Get(r, c), Fresh: setFresh.Get(r, c),
+	t := Tuning{TTL: setTTL.Get(r, c), Loop: setLoop.Get(r, c), Retry: setRetry.Get(r, c), MaxLag: setMaxLag.Get(r, c), Retained: setRetained.Get(r, c), Strict: setStrict.Get(r, c), Failsafe: setFailsafe.Get(r, c), Fresh: setFresh.Get(r, c),
 		Watchdog: setWatchdog.Get(r, c), VoterImage: setVoterImage.Get(r, config.Instance), ProxyImage: setProxyImage.Get(r, config.Instance), VoterMemory: setVoterMemory.Get(r, c), ProxyMemory: setProxyMemory.Get(r, c),
 		Beat: setVoterBeat.Get(r, c), Idle: setProxyIdle.Get(r, c), Check: setProxyCheck.Get(r, c), Conns: setProxyConns.Get(r, c), StartTimeout: setStart.Get(r, c)}
 	t.TTL = max(t.TTL, t.Loop+2*t.Retry) // Patroni's own rule: with less, one missed round trip is a failover
@@ -106,7 +106,7 @@ func tuning(r *config.Resolver, c config.Chain) Tuning {
 // fixed is a hash of what is written into the containers and stays until the
 // group is arranged again. The rest is told to the running group (configure).
 func (t Tuning) fixed() string {
-	t.TTL, t.Loop, t.Retry, t.MaxLag, t.Strict, t.Failsafe, t.StartTimeout = 0, 0, 0, 0, false, false, 0
+	t.TTL, t.Loop, t.Retry, t.MaxLag, t.Retained, t.Strict, t.Failsafe, t.StartTimeout = 0, 0, 0, 0, 0, false, false, 0
 	b, _ := json.Marshal(t)
 	return sum(b)
 }

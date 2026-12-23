@@ -588,7 +588,20 @@ func TestReplicaSlotBounded(t *testing.T) {
 	if p["max_slot_wal_keep_size"] != "10240MB" || p["max_connections"] != "250" || p["wal_level"] != "replica" || p["wal_log_hints"] != "on" {
 		t.Fatalf("%v", p)
 	}
+	r.set("pgha.max_retained", 20<<30) // a running group takes it over
+	more := tuning(r.cfg, r.m.chainOf(r.ctx, g))
+	if v := dynamic(&g.Shape, more)["postgresql"].(obj)["parameters"].(obj)["max_slot_wal_keep_size"]; v != "20480MB" || more.fixed() != tune.fixed() || r.m.wanted(r.ctx, g) == g.Sent {
+		t.Fatalf("%v", v)
+	}
 	r2 := newRig(t, "rack-1")
+	for want, says := range map[int64]bool{40 << 30: false, 50 << 30: true} { // 90 GB are free
+		r2.set("pgha.max_retained", want)
+		p, err := r2.m.Plan(r2.ctx, r2.req())
+		must(t, err)
+		if slices.ContainsFunc(p.Findings, func(f Finding) bool { return f.Code == "retained_large" && !f.Blocks }) != says {
+			t.Fatalf("%d: %+v", want, p.Findings)
+		}
+	}
 	r2.facts = func(f *Facts) { f.Free = 100 << 20 }
 	r2.refused(r2.m.Convert(r2.ctx, r2.req()), "disk_low")
 }

@@ -218,6 +218,10 @@ func (m *Manager) Plan(ctx context.Context, q Request) (*Plan, error) {
 		out.Findings = append(out.Findings, Finding{Code: "image_unchecked", What: "The group's image is not here yet", Why: "It is still being downloaded: " + p.image + ".", Fix: "Look again in a minute. The conversion checks it before it stops anything."})
 	}
 	out.Findings = append(out.Findings, judge(f, img, p.image, p.replicas)...)
+	if want := int64(setRetained.Get(m.Config, m.chain(ctx, g.ProjectID, q.EnvironmentID))); f.Free > 0 && want > f.Free/2 {
+		out.Findings = append(out.Findings, Finding{Code: "retained_large", What: "The log kept for a replica could fill the disk", Why: fmt.Sprintf("pgha.max_retained is %s, and %s is free next to the data. While a replica is away the primary keeps up to that much, and Postgres stops when its disk is full.", backup.HumanBytes(want), backup.HumanBytes(f.Free)),
+			Fix: "Set it to less than half of what is free, or have Kild choose: kild config set pgha.max_retained 0."})
+	}
 	return out, nil
 }
 

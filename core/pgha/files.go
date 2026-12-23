@@ -41,6 +41,9 @@ func dynamic(s *Shape, t Tuning) obj {
 	for k, v := range s.Params {
 		params[k] = v
 	}
+	if t.Retained > 0 {
+		params["max_slot_wal_keep_size"] = strconv.Itoa(max(t.Retained>>20, 64)) + "MB"
+	}
 	return obj{
 		"ttl": secs(t.TTL), "loop_wait": secs(t.Loop), "retry_timeout": secs(t.Retry), "maximum_lag_on_failover": t.MaxLag, "check_timeline": true,
 		"failsafe_mode": t.Failsafe, "synchronous_mode": s.Sync, "synchronous_mode_strict": s.Sync && t.Strict,

@@ -88,7 +88,7 @@ The components built into the `kild` binary, generated from each component's own
 
 ## Support tiers
 
-Every component has a published tier, computed from where it comes from and the stability it declares. Drop-in packages get theirs when they load (Settings › Components › Packages).
+Every component has a published tier, computed from where it comes from and the stability it declares. Drop-in packages get theirs when they load (Settings › Components › Drop-in packages).
 
 | Tier | Promise |
 |---|---|

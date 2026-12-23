@@ -414,7 +414,7 @@ func (s *Service) blocked(lk look, l *loaded, e *Entry, v *Version, in *Installe
 	case in != nil && in.Version != "" && in.Index != l.rec.Name:
 		return "From " + in.Index, fmt.Sprintf("%s is installed from the index %s, and the one here may be another program. Uninstall it first: kild components uninstall %s", e.ID, in.Index, e.ID)
 	case in == nil && isPackage && have.State != component.PackageRejected:
-		return "Added by hand", fmt.Sprintf("%s is already here as %s in the drop-in folder, added by hand. Remove that file first (Settings, Components, Packages), then install it from the index.", e.ID, have.File)
+		return "Added by hand", fmt.Sprintf("%s is already here as %s in the drop-in folder, added by hand. Remove that file first (Settings, Components, Drop-in packages), then install it from the index.", e.ID, have.File)
 	case l.doc.revocation(e.ID, e.Publisher, v.Version) != nil:
 		return "Withdrawn", "This version was withdrawn: " + l.doc.revocation(e.ID, e.Publisher, v.Version).Reason
 	case v.MinKild != "" && ok && older(kild, v.MinKild):

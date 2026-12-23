@@ -341,7 +341,7 @@ func genComponentDocs(dir string) error {
 		}
 	}
 	// Support tiers (D99), generated from each component's declared stability.
-	idx.WriteString("\n## Support tiers\n\nEvery component has a published tier, computed from where it comes from and the stability it declares. Drop-in packages get theirs when they load (Settings › Components › Packages).\n\n| Tier | Promise |\n|---|---|\n")
+	idx.WriteString("\n## Support tiers\n\nEvery component has a published tier, computed from where it comes from and the stability it declares. Drop-in packages get theirs when they load (Settings › Components › Drop-in packages).\n\n| Tier | Promise |\n|---|---|\n")
 	for _, t := range component.Tiers {
 		fmt.Fprintf(&idx, "| %s | %s |\n", t.Title, esc(t.Promise))
 	}

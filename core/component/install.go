@@ -148,7 +148,7 @@ func (h *Host) PlacePackage(ctx context.Context, path, sha, file string) (Packag
 	h.RescanPackages(ctx)
 	st, err := h.Package(file)
 	if err == nil && st.SHA256 != sha {
-		err = fmt.Errorf("%s was put in place, but the folder %s could not be read again: rescan it (Settings, Components, Packages)", file, dir)
+		err = fmt.Errorf("%s was put in place, but the folder %s could not be read again: rescan it (Settings, Components, Drop-in packages)", file, dir)
 	}
 	return st, err
 }

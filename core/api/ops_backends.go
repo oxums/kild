@@ -186,8 +186,8 @@ func backendFit(b backendInstance, r *domain.Resource, network string, allowed b
 	}
 	warnings := []string{}
 	if len(r.Volumes) > 0 && from != nil && from.ci.ID != b.ci.ID && volumeStore(*from) != volumeStore(b) {
-		warnings = append(warnings, fmt.Sprintf("Its volumes' data stays where %s keeps it: %s stores volumes as %s, so %s starts on empty volumes there. Back the volumes up first (Backups), then restore them after the switch.",
-			from.ci.Component, b.ci.Component, volumeStore(b), r.Name))
+		warnings = append(warnings, fmt.Sprintf("%s starts on empty volumes there: %s stores them as %s, and today's data stays where %s keeps it. Back the volumes up first (Backups), then restore them after the switch.",
+			r.Name, b.ci.Component, volumeStore(b), from.ci.Component))
 	}
 	switch component.State(b.state) {
 	case component.StateStopped, component.StateBackoff, component.StateDegraded:

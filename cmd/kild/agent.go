@@ -218,7 +218,7 @@ func agentImagesCmd(cfgPath *string) *cobra.Command {
 	prune := &cobra.Command{
 		Use: "prune", Short: "Remove images no workload uses (older than image.gc.min_age)",
 		Long: "Removes the images no service or sandbox uses, older than image.gc.min_age, in the agent's containerd namespace and in those of its " +
-			"c/container and c/gvisor instances (where sandboxes' images live). Images a workload uses are kept and listed with who uses them.",
+			"c/container, c/gvisor and c/microvm instances (where sandboxes' and microVMs' images live). Images a workload uses are kept and listed with who uses them.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cl, err := dialAgent(*cfgPath)
 			if err != nil {

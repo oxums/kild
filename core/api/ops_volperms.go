@@ -139,6 +139,9 @@ func (s *Server) ownerSupport(ctx context.Context, t *volumeTarget) (bool, strin
 		return false, "The volume driver did not answer (" + connectMsg(err) + "). Check its health in Settings → Components."
 	case !res.Msg.GetCapabilities().GetSetOwner():
 		comp := s.driverComponent(ctx, t.instance)
+		if comp == "v/image" {
+			return false, "This volume is a disk that only its microVM opens, so file owners can't be changed from here. Start the service and run chown in its Terminal, e.g. chown -R 1000:1000 /data"
+		}
 		return false, comp + " can't change file owners here: it needs a Linux node, with the driver running under the kild agent (as root). " +
 			"Update the agent if it is older than this server: kild agent update"
 	}

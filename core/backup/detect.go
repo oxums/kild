@@ -418,7 +418,7 @@ func PlanFor(method string, r *domain.Resource, image string, snapshots bool) (P
 	case "snapshot":
 		if !snapshots {
 			return Plan{}, problemf("no_snapshots", "The volume driver takes no snapshots",
-				"Snapshot backups need a driver with snapshots (v/btrfs, v/zfs); v/dir has none.",
+				"Snapshot backups need a driver with snapshots (v/btrfs, v/zfs); v/dir and v/image have none.",
 				"Bind the volume to a snapshot driver in Settings → Components, or use method "+map[bool]string{true: "dump", false: "archive"}[eng != nil]+".", nil)
 		}
 		return Plan{Method: "snapshot", Engine: eng, Reason: "Snapshot requested."}, nil

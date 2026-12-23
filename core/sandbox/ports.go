@@ -342,7 +342,7 @@ func (m *Manager) Listening(ctx context.Context, id string) ([]ListeningPort, er
 	if err != nil {
 		return nil, err
 	}
-	res, err := m.Run(ctx, id, SandboxExec{Command: "cat /proc/net/tcp /proc/net/tcp6 2>/dev/null; true",
+	res, err := m.Run(ctx, id, SandboxExec{Command: "cat /proc/net/tcp /proc/net/tcp6 2>/dev/null; true", Quiet: true, // looking at a sandbox does not keep it up
 		TimeoutMs: int(setPortsDetectTimeout.Get(m.cfg, rec.env().chain()).Milliseconds())})
 	if err != nil {
 		return nil, err

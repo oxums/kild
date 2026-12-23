@@ -275,6 +275,29 @@ func TestLifecycle(t *testing.T) {
 	}
 }
 
+// TestOnlyCopy: a sandbox that has the only copy of somebody's files outlives
+// sandbox.paused_retention; others do not.
+func TestOnlyCopy(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	var ids []string
+	for _, only := range []bool{true, false} {
+		sb, err := w.m.Create(ctx, w.env, "usr_test", sandbox.SandboxCreate{PauseOnTimeout: true, OnlyCopy: only, TimeoutSeconds: 60}, true)
+		must(t, err)
+		ids = append(ids, sb.ID)
+	}
+	w.now = w.now.Add(2 * time.Minute)
+	w.m.Reap(ctx)
+	w.now = w.now.Add(8 * 24 * time.Hour)
+	w.m.Reap(ctx)
+	if sb, err := w.m.Get(ctx, ids[0]); err != nil || sb.State != sandbox.StatePaused {
+		t.Fatalf("the only copy: %+v %v", sb, err)
+	}
+	if _, err := w.m.Get(ctx, ids[1]); err == nil {
+		t.Fatal("paused past retention and kept")
+	}
+}
+
 func TestLimitsAndErrors(t *testing.T) {
 	w := newWorld(t)
 	ctx := w.ctx

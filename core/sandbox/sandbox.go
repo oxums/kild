@@ -218,6 +218,7 @@ type record struct {
 	// Set by Kild's own callers (SandboxCreate): its volumes, and a timeout that pauses.
 	Mounts         []Mount `json:"mounts,omitempty"`
 	PauseOnTimeout bool    `json:"pauseOnTimeout,omitempty"`
+	OnlyCopy       bool    `json:"onlyCopy,omitempty"`
 	// EgressAllow is its own allow-list (SandboxCreate); it holds again after every resume.
 	EgressAllow []string `json:"egressAllow,omitzero"` // empty: nothing; absent: no list of its own
 	// FromFiles: it starts from saved files and not from the memory saved with them.
@@ -367,6 +368,11 @@ func (m *Manager) Defaults(env Env) Defaults {
 		d.Nodes = append([]nodes.Option{{ID: NodeServer, Name: "Server", Arch: runtime.GOARCH, Usable: true}}, m.o.Nodes.Names()...)
 	}
 	return d
+}
+
+// Largest is what one sandbox may have at most (sandbox.cpu.max, sandbox.memory.max).
+func Largest(cfg *config.Resolver, chain config.Chain) (cpu float64, memory int64) {
+	return setCPUMax.Get(cfg, chain), int64(setMemoryMax.Get(cfg, chain))
 }
 
 func (e Env) chain() config.Chain {

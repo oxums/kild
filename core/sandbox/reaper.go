@@ -120,7 +120,7 @@ func (m *Manager) reapNode(ctx context.Context, node string, recs []*record) {
 		case rec.State == StatePausing || rec.State == StateResuming:
 			m.settle(ctx, rec.ID)
 		case rec.State == StatePaused && rec.PausedAt != nil:
-			if keep := setPausedRetention.Get(m.cfg, chain); keep > 0 && now.Sub(*rec.PausedAt) > keep {
+			if keep := setPausedRetention.Get(m.cfg, chain); keep > 0 && !rec.OnlyCopy && now.Sub(*rec.PausedAt) > keep {
 				m.reap(ctx, rec.ID, "delete", "paused longer than sandbox.paused_retention", func(r *record, now time.Time) bool {
 					return r.State == StatePaused && r.PausedAt != nil && now.Sub(*r.PausedAt) > keep
 				})
@@ -140,6 +140,9 @@ func (m *Manager) reapNode(ctx context.Context, node string, recs []*record) {
 			}
 			if action == "pause" && (rec.State != StateRunning || !m.checkpoints(ctx, rec.Backend)) {
 				action = "delete" // nothing to save, or a backend that cannot
+			}
+			if action == "delete" && rec.OnlyCopy && rec.State == StateRunning {
+				continue // it stays up: its owner is told so when they stop it
 			}
 			if action == "delete" && rec.SnapshotBeforeDelete && rec.State == StateRunning && m.checkpoints(ctx, rec.Backend) {
 				if _, err := m.TakeSnapshot(ctx, rec.ID, "", "timeout"); err != nil {

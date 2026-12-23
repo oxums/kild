@@ -41,6 +41,7 @@ type SandboxCreate struct {
 	ID             string  `json:"-"` // its id, chosen up front (a volume is leased to it before it starts); "" makes one
 	Mounts         []Mount `json:"-"` // volumes it mounts, leased to ID by the caller
 	PauseOnTimeout bool    `json:"-"` // its timeout pauses it whatever sandbox.timeout_action says (deleted only when it cannot pause)
+	OnlyCopy       bool    `json:"-"` // somebody's files are in it and nowhere else: no timeout and no retention deletes it
 	// EgressAllow limits what it reaches to these names and ranges, inside the
 	// project's own egress policy (coding tasks, D354); nil: only the project's.
 	EgressAllow []string `json:"-"`
@@ -70,7 +71,7 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 	if id == "" {
 		id = domain.NewID("sandbox")
 	}
-	rec := &record{WorkspaceID: env.WorkspaceID, Mounts: req.Mounts, PauseOnTimeout: req.PauseOnTimeout, EgressAllow: req.EgressAllow, Sandbox: Sandbox{ID: id, EnvironmentID: env.ID, ProjectID: env.ProjectID, Name: req.Name,
+	rec := &record{WorkspaceID: env.WorkspaceID, Mounts: req.Mounts, PauseOnTimeout: req.PauseOnTimeout, OnlyCopy: req.OnlyCopy, EgressAllow: req.EgressAllow, Sandbox: Sandbox{ID: id, EnvironmentID: env.ID, ProjectID: env.ProjectID, Name: req.Name,
 		Image: strings.TrimSpace(req.Image), CPU: req.CPU, MemoryBytes: req.MemoryBytes, Network: req.Network, Metadata: req.Metadata, State: StateCreating,
 		DeleteOnTimeout: req.DeleteOnTimeout, SnapshotBeforeDelete: req.SnapshotBeforeDelete,
 		Message: "Starting", CreatedBy: actor, CreatedAt: now}}

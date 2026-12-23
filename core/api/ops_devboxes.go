@@ -154,7 +154,7 @@ func (s *Server) devboxFits(ctx context.Context, env sandbox.Env, driver string)
 		return err
 	}
 	i := slices.IndexFunc(list, func(b backendInstance) bool { return b.ci.ID == set.Value })
-	if i < 0 || !list[i].wantsDisks() || slices.Contains(list[i].disks, driver) {
+	if i < 0 || !list[i].wantsDisks() || slices.Contains(list[i].drivers, driver) {
 		return nil
 	}
 	where, fix := "for the whole server", "Go back to the default backend (gVisor): `kild config reset sandbox.backend`"

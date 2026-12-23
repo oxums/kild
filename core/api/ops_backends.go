@@ -9,6 +9,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -75,7 +76,12 @@ type backendInstance struct {
 	state string
 	why   string                   // what it says of its state
 	info  *component.ComponentInfo // nil: the component could not describe itself
-	disks []string                 // for a backend that mounts disk images: the enabled volume drivers that make them
+	// drivers are the enabled volume drivers that make what it mounts: disk
+	// images or directories. keeps are those, the ones turned off, and the ones
+	// that did not say what they make.
+	drivers, keeps []string
+	off            []string // of keeps, those turned off
+	silent         bool     // the agent did not answer, so its own drivers may be missing in both
 }
 
 func (b backendInstance) provides(c string) bool {
@@ -87,32 +93,60 @@ func (b backendInstance) wantsDisks() bool {
 	return b.provides(diskVolumes) && !b.provides("volume.dir")
 }
 
-// containerBackends lists the container backend instances, with the volume
-// drivers a backend that mounts disk images can use.
+// driverFor is the volume driver a resource gets on this backend: its own
+// (bound) where that fits. Else, for a backend it names itself (named), the one
+// its data is with (serving), so that naming the backend it runs on keeps its
+// data. Else the one it inherits, or the first that makes what the backend mounts.
+func (b backendInstance) driverFor(bound, inherited, serving string, named bool) string {
+	keeps := func(id string) bool { return id != "" && slices.Contains(b.keeps, id) }
+	switch {
+	case keeps(bound) || bound != "" && len(b.drivers) == 0:
+		return bound
+	case named && keeps(serving):
+		return serving
+	case !keeps(inherited) && len(b.drivers) > 0:
+		return b.drivers[0]
+	}
+	return inherited
+}
+
+// place is where it keeps the volumes of a resource that has this driver.
+func (b backendInstance) place(driver string) deploy.VolumePlace {
+	var kinds []string
+	if b.info != nil {
+		for _, p := range b.info.Provides {
+			if k, ok := strings.CutPrefix(p, "volume."); ok {
+				kinds = append(kinds, k)
+			}
+		}
+	}
+	return deploy.PlaceOf(b.ci.ID, driver, kinds)
+}
+
+// containerBackends lists the container backend instances, each with the
+// volume drivers it can use.
 func (s *Server) containerBackends(ctx context.Context) ([]backendInstance, error) {
 	list, err := s.instancesOf(ctx, deploy.KindContainer)
-	if err != nil || !slices.ContainsFunc(list, backendInstance.wantsDisks) {
-		return list, err
+	if err != nil {
+		return nil, err
 	}
-	disks, err := s.diskDrivers(ctx)
+	vols, err := s.instancesOf(ctx, deploy.KindVolume)
 	for i := range list {
-		if list[i].wantsDisks() {
-			list[i].disks = disks
+		for _, v := range vols {
+			list[i].silent = list[i].silent || strings.HasPrefix(v.why, agentSilent)
+			fits := v.provides(diskVolumes) == list[i].wantsDisks()
+			if fits || v.info == nil {
+				list[i].keeps = append(list[i].keeps, v.ci.ID)
+			}
+			switch {
+			case !v.ci.Enabled:
+				list[i].off = append(list[i].off, v.ci.ID)
+			case fits && v.info != nil:
+				list[i].drivers = append(list[i].drivers, v.ci.ID)
+			}
 		}
 	}
 	return list, err
-}
-
-// diskDrivers are the enabled volume drivers that make disk images (v/image).
-func (s *Server) diskDrivers(ctx context.Context) ([]string, error) {
-	list, err := s.instancesOf(ctx, deploy.KindVolume)
-	var out []string
-	for _, v := range list {
-		if v.ci.Enabled && v.provides(diskVolumes) {
-			out = append(out, v.ci.ID)
-		}
-	}
-	return out, err
 }
 
 // instancesOf lists the instances of a kind: the server's (one query), then
@@ -159,10 +193,10 @@ func runsOnBackend(k domain.ResourceKind) bool {
 	return k == domain.KindService || k == domain.KindDatabase || k == domain.KindCron
 }
 
-// backendFit says why b can't run r ("" when it can) and what switching to
-// it from the instance its data lives on now (from; nil: nothing deployed)
-// means. network is the environment's network instance ("" for none).
-func backendFit(b backendInstance, r *domain.Resource, network string, allowed bool, from *backendInstance) (string, []string) {
+// backendFit says why b can't run r ("" when it can) and what switching to it
+// means. network is the environment's network instance ("" for none). was is
+// where the data of r's volumes is (nil: nothing deployed), will where b keeps them.
+func backendFit(b backendInstance, r *domain.Resource, network string, allowed bool, was *deploy.VolumePlace, will deploy.VolumePlace) (string, []string) {
 	name := fmt.Sprintf("%s (%s)", b.ci.Name, b.ci.Component)
 	switch {
 	case b.ci.Kind != deploy.KindContainer:
@@ -178,16 +212,16 @@ func backendFit(b backendInstance, r *domain.Resource, network string, allowed b
 	case network != "" && !b.provides("netns"):
 		return fmt.Sprintf("%s runs workloads on its own networks and can't join this environment's private network (%s), so its deploys would fail. Pick a backend that joins network namespaces, such as c/container or c/gvisor.", name, network), nil
 	case len(r.Volumes) > 0 && b.wantsDisks():
-		if len(b.disks) == 0 {
+		if len(b.drivers) == 0 {
 			return noDiskDriver(name, r.Name), nil
 		}
 	case len(r.Volumes) > 0 && !b.provides("volume.dir") && !b.provides("volume.named"):
 		return fmt.Sprintf("%s can't mount volumes, and %s has %d attached. Detach them, or pick a backend with volume support (c/container, c/gvisor, c/docker).", name, r.Name, len(r.Volumes)), nil
 	}
 	warnings := []string{}
-	if len(r.Volumes) > 0 && from != nil && from.ci.ID != b.ci.ID && volumeStore(*from) != volumeStore(b) {
-		warnings = append(warnings, fmt.Sprintf("%s starts on empty volumes there: %s stores them as %s, and today's data stays where %s keeps it. Back the volumes up first (Backups), then restore them after the switch.",
-			r.Name, b.ci.Component, volumeStore(b), from.ci.Component))
+	if len(r.Volumes) > 0 && was != nil && !was.Same(will) {
+		warnings = append(warnings, fmt.Sprintf("%s starts on empty volumes there: %s keeps them in %s, and today's data stays in %s. Back the volumes up first (Backups), then restore them after the switch.",
+			r.Name, b.ci.Component, will, *was))
 	}
 	switch component.State(b.state) {
 	case component.StateStopped, component.StateBackoff, component.StateDegraded:
@@ -202,47 +236,67 @@ func noDiskDriver(backend, r string) string {
 		"Add v/image in Settings → Components (Add → Disk image volumes), or detach the volumes, then try again.", backend, r)
 }
 
-// pairDriver keeps a resource's volume driver with its backend: disk images
-// for a microVM, the default driver's directories for everything else. What it
-// finds is staged with the patch (rp.driver). list are the container backends.
-func (s *Server) pairDriver(ctx context.Context, e *domain.Environment, doc *domain.Document, cur *domain.Resource, backend string, rp *ResourcePatch, list []backendInstance) error {
+// inheritedDriver is the volume driver r gets when it names none itself.
+func (s *Server) inheritedDriver(ctx context.Context, e *domain.Environment, doc *domain.Document, r *domain.Resource) (string, error) {
+	c := *r
+	c.Bindings = maps.Clone(r.Bindings)
+	delete(c.Bindings, aspectDriver)
+	id, _, err := s.deploy.Binding(ctx, e, doc, &c, deploy.KindVolume)
+	return id, err
+}
+
+// pairDriver keeps a resource's volume driver with its backend (driverFor):
+// disk images for a microVM, directories for everything else. What it finds is
+// staged with the patch (rp.driver). named: the patch names the backend. list
+// are the container backends.
+func (s *Server) pairDriver(ctx context.Context, e *domain.Environment, doc *domain.Document, id string, cur *domain.Resource, backend string, named bool, rp *ResourcePatch, list []backendInstance) error {
 	i := slices.IndexFunc(list, func(b backendInstance) bool { return b.ci.ID == backend })
 	if i < 0 {
 		return nil // checkBindings says so
 	}
 	b, bound := list[i], cur.Bindings[aspectDriver]
-	if !b.wantsDisks() {
-		if bound == "" {
-			return nil
-		}
-		disks, err := s.diskDrivers(ctx)
-		if slices.Contains(disks, bound) {
-			rp.driver = new(string)
-		}
-		return err
-	}
-	if len(b.disks) == 0 {
+	if b.wantsDisks() && len(b.drivers) == 0 {
 		if len(rp.Volumes) > 0 || rp.Volumes == nil && len(cur.Volumes) > 0 {
 			return problem(http.StatusUnprocessableEntity, "volume_kind", "A microVM needs disk image volumes", noDiskDriver(fmt.Sprintf("%s (%s)", b.ci.Name, b.ci.Component), cur.Name))
 		}
 		return nil
 	}
-	driver, _, err := s.deploy.Binding(ctx, e, doc, cur, deploy.KindVolume)
-	if err == nil && !slices.Contains(b.disks, driver) {
-		rp.driver = &b.disks[0]
+	inherited, err := s.inheritedDriver(ctx, e, doc, cur)
+	if err != nil {
+		return err
 	}
-	return err
-}
-
-// volumeStore is where a backend keeps volume data.
-func volumeStore(b backendInstance) string {
-	if b.wantsDisks() {
-		return "disk images of the volume driver (v/image)"
+	_, last, err := s.deploy.LastUse(ctx, e.ID, id, cur.Volumes)
+	if err != nil {
+		return err
 	}
-	if b.provides("volume.dir") {
-		return "directories of the volume driver"
+	mounts := b.wantsDisks() || b.provides("volume.dir") // else it has volumes of its own, and the driver does not matter
+	if mounts && b.silent && (len(cur.Volumes) > 0 || len(rp.Volumes) > 0) {
+		for _, id := range []string{bound, last, inherited} {
+			if deploy.OnAgent(id) && !slices.Contains(b.keeps, id) {
+				if _, picks := rp.Bindings[AspectBackend]; !picks {
+					return nil // only a volume is attached: its driver stays what it is
+				}
+				return problem(http.StatusServiceUnavailable, "agent_unavailable", "The kild agent isn't answering",
+					fmt.Sprintf("%s has volumes, and Kild cannot ask the agent about their driver %s right now. Another driver would start them empty, so nothing was changed. "+
+						"Check the agent: sudo systemctl status kild-agent. Start it: sudo systemctl start kild-agent. Then try again.", cur.Name, id))
+			}
+		}
 	}
-	return "its own named volumes"
+	want := b.driverFor(bound, inherited, last, named)
+	if mounts && named && last != "" && want == last && slices.Contains(b.off, want) {
+		return problem(http.StatusUnprocessableEntity, "volume_driver_off", "The volume driver is turned off",
+			fmt.Sprintf("The data of %s's volumes is with %s, which is turned off, so a deployment could not start. Turn it on in Settings → Components, then try again.", cur.Name, want))
+	}
+	if want == bound {
+		return nil
+	}
+	if want == inherited && (!named || last == "" || last == want) {
+		want = "" // it needs none of its own. Naming a backend that leaves the old driver is a choice, and the picker warns of it
+	}
+	if want != bound {
+		rp.driver = &want
+	}
+	return nil
 }
 
 // grantsFor reports, per instance id, whether the project and user may use it (one query).
@@ -308,7 +362,7 @@ func (s *Server) prepareBackends(ctx context.Context, p *auth.Principal, e *doma
 	if err != nil {
 		return nil, err
 	}
-	if err := s.pairDriver(ctx, e, doc, cur, backend, rp, list); err != nil || !names {
+	if err := s.pairDriver(ctx, e, doc, id, cur, backend, names, rp, list); err != nil || !names {
 		return nil, err
 	}
 	network, _, err := s.deploy.Binding(ctx, e, nil, nil, deploy.KindNetwork)
@@ -367,7 +421,7 @@ func (s *Server) checkBindings(ctx context.Context, ops store.Ops, p *auth.Princ
 		if err != nil {
 			return err
 		}
-		if reason, _ := backendFit(*b, cur, bc.network, allowed[b.ci.ID], nil); reason != "" {
+		if reason, _ := backendFit(*b, cur, bc.network, allowed[b.ci.ID], nil, deploy.VolumePlace{}); reason != "" {
 			return problem(http.StatusUnprocessableEntity, "backend_unusable", "Can't run on "+b.ci.Name, reason)
 		}
 	}
@@ -396,12 +450,21 @@ func (s *Server) backendChoices(ctx context.Context, p *auth.Principal, e *domai
 	if d := serving[id]; d != nil {
 		out.Serving = deploy.ReadSnapshot(d).Bindings[deploy.KindContainer]
 	}
+	had, last, err := s.deploy.LastUse(ctx, e.ID, id, r.Volumes) // also of one that is paused or crashed
+	if err != nil {
+		return nil, err
+	}
+	driver, err := s.inheritedDriver(ctx, e, doc, r)
+	if err != nil {
+		return nil, err
+	}
 	ids := make([]string, len(list))
-	var cur *backendInstance
+	var was *deploy.VolumePlace
 	for i := range list {
 		ids[i] = list[i].ci.ID
-		if list[i].ci.ID == out.Serving {
-			cur = &list[i]
+		if list[i].ci.ID == had {
+			p := list[i].place(last)
+			was = &p
 		}
 		if list[i].ci.ID == def {
 			out.Default = BackendDefault{ID: def, Name: list[i].ci.Name, From: from}
@@ -419,7 +482,7 @@ func (s *Server) backendChoices(ctx context.Context, p *auth.Principal, e *domai
 		if b.info != nil {
 			o.Title, o.Description, o.Icon, o.Provides = b.info.DisplayName, b.info.Description, b.info.Icon, append(o.Provides, b.info.Provides...)
 		}
-		o.Reason, o.Warnings = backendFit(b, r, network, allowed[b.ci.ID], cur)
+		o.Reason, o.Warnings = backendFit(b, r, network, allowed[b.ci.ID], was, b.place(b.driverFor(r.Bindings[aspectDriver], driver, last, true)))
 		o.Usable = o.Reason == ""
 		if !runsOnBackend(r.Kind) {
 			o.Usable, o.Reason = false, fmt.Sprintf("“%s” is a %s, which doesn't run on a container backend.", r.Name, r.Kind)

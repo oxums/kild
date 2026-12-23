@@ -322,6 +322,9 @@ var setAgentTimeout = config.NewDuration("api.components.agent_timeout", 3*time.
 	config.Desc("Agent answer timeout", "How long the components list waits for the kild agent before showing its components as unreachable."),
 	config.UnitOf("ms"), config.Range(100, 120_000), config.IsAdvanced())
 
+// agentSilent starts the reason of the stand-ins agentViews lists while the agent does not answer: only its defaults, whatever it has.
+const agentSilent = "The kild agent isn't answering: "
+
 // agentViews are the components the kild agent runs (container backend, network, volumes), listed with the server's own
 // (D76). Unreachable, the agent's default instances are listed degraded, saying why and how to fix it. nil: no agent.
 func (s *Server) agentViews(ctx context.Context, recs []*domain.ComponentInstance) []ComponentView {
@@ -342,7 +345,7 @@ func (s *Server) agentViews(ctx context.Context, recs []*domain.ComponentInstanc
 			id, _ := deploy.AgentInstance(k)
 			_, name, _ := deploy.ParseAgentID(id)
 			list = append(list, &agentv1.ComponentInstance{Name: name, Component: deploy.AgentComponent(k), State: string(component.StateDegraded),
-				Reason: "The kild agent isn't answering: " + err.Error() + ". Check it: sudo systemctl status kild-agent; start it: sudo systemctl start kild-agent"})
+				Reason: agentSilent + err.Error() + ". Check it: sudo systemctl status kild-agent; start it: sudo systemctl start kild-agent"})
 		}
 	}
 	storeDefault := map[string]bool{}

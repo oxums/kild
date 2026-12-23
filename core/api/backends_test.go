@@ -10,10 +10,12 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/api"
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
+	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 	cfake "github.com/lu2000luk/kild/plugins/container/fake"
@@ -196,6 +198,67 @@ func TestVolumeKindMismatch(t *testing.T) {
 		t.Fatalf("back on containers with a driver of disk images: %v", b)
 	}
 	owner.fails(422, "binding_unsupported", "POST", base+"/changeset/changes", patch(svc, map[string]any{"bindings": map[string]any{"volumeDriver": disks}})) // it is not set by hand
+
+	// Everybody's driver makes disk images now: naming the backend of directories brings a driver of those.
+	defaults := map[string]string{}
+	for _, kind := range []string{"c", "v"} {
+		list, err := h.st.ListComponentInstances(ctx, kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, ci := range list {
+			if ci.IsDefault {
+				defaults[kind] = ci.ID
+			}
+		}
+	}
+	if err := h.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "deploy.instance.v", disks, ""); err != nil {
+		t.Fatal(err)
+	}
+	owner.ok("POST", base+"/changeset/changes", patch(svc, bind(defaults["c"])), nil)
+	if b := bindings(svc); b["backend"] != defaults["c"] || b["volumeDriver"] != defaults["v"] {
+		t.Fatalf("on containers with a driver of disk images: %v, want %v", b, defaults)
+	}
+	owner.ok("POST", base+"/changeset/changes", patch(svc, mount), nil)
+	if b := bindings(svc); b["volumeDriver"] != defaults["v"] {
+		t.Fatalf("attaching a volume took its driver away: %v", b)
+	}
+}
+
+// silentAgent does not answer.
+type silentAgent struct{ fakeAgent }
+
+func (*silentAgent) Components(context.Context) ([]*agentv1.ComponentInstance, error) {
+	return nil, errors.New("connection refused")
+}
+
+// TestDriverWhileAgentSilent: naming a backend binds no other volume driver
+// because the agent, which has the right one, does not answer.
+func TestDriverWhileAgentSilent(t *testing.T) {
+	h := newHarness(t, func(o *api.Options) { o.Agent = &silentAgent{} })
+	h.as("c/container", cfake.New, "netns", "volume.dir")
+	h.as("v/dir", vfake.New, "volume.dir")
+	h.fakes()
+	if err := h.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "deploy.instance.v", "agent:zfs", ""); err != nil {
+		t.Fatal(err)
+	}
+	owner := h.setupOwner()
+	env := owner.project("silent").Environment.ID
+	base := "/v1/environments/" + env
+	svc, _ := owner.stageService(env, "db")
+	var cs changeset
+	owner.ok("POST", base+"/changeset/changes", map[string]any{"op": "create", "input": map[string]any{"name": "data", "kind": "volume", "config": map[string]any{"sizeBytes": 1 << 30}}}, &cs)
+	vol := ""
+	for _, c := range cs.Changes {
+		if c.Op == "create" && c.ResourceID != svc {
+			vol = c.ResourceID
+		}
+	}
+	patch := func(p map[string]any) map[string]any {
+		return map[string]any{"op": "update", "resourceId": svc, "patch": p}
+	}
+	owner.ok("POST", base+"/changeset/changes", patch(map[string]any{"volumes": []map[string]any{{"volume": vol, "mountPath": "/data"}}}), nil)
+	owner.fails(503, "agent_unavailable", "POST", base+"/changeset/changes", patch(map[string]any{"bindings": map[string]any{"backend": "agent:container"}}))
 }
 
 // TestDeleteBackendInUse: a container backend the server runs is not deleted

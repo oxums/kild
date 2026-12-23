@@ -49,6 +49,7 @@ type fakeMode struct {
 	Deaf    bool     `json:"deaf"`    // stop answering commands once the first function is there
 	Crash   string   `json:"crash"`   // stop when this function is loaded
 	Dropped int      `json:"dropped"` // report lost lines after each call
+	Killed  bool     `json:"killed"`  // --version fails
 	Version string   `json:"version"`
 	Targets []string `json:"targets"` // what compiled code it loads
 }
@@ -87,6 +88,9 @@ func fakeRunner() {
 		_ = json.Unmarshal(b, &f.mode)
 	}
 	if len(os.Args) > 1 && os.Args[1] == "--version" {
+		if f.mode.Killed {
+			os.Exit(137)
+		}
 		fmt.Println("f-wasm fake" + f.mode.Version)
 		return
 	}
@@ -194,8 +198,8 @@ func fakeRunner() {
 	}
 }
 
-// deploy does what the component's bytes say: "refuse <why>", "crash" or
-// "slow <ms>", then anything.
+// deploy does what the component's bytes say: "refuse <why>", "crash",
+// "stopped" (the first time, as by a SIGTERM) or "slow <ms>", then anything.
 func (f *fakeProcess) deploy(id uint64, s *spec) {
 	unused := ""
 	reply := func(why string) {
@@ -223,6 +227,10 @@ func (f *fakeProcess) deploy(id uint64, s *spec) {
 	case word == "slow":
 		n, _ := strconv.Atoi(arg)
 		time.Sleep(time.Duration(n) * time.Millisecond)
+	case word == "stopped":
+		if os.Mkdir(filepath.Join(f.dir, "stopped"), 0o700) == nil {
+			os.Exit(143)
+		}
 	case word == "crash" || f.mode.Crash == s.ID:
 		time.Sleep(20 * time.Millisecond) // the others answer first
 		_, _ = fmt.Fprintln(os.Stderr, "thread panicked")

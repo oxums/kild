@@ -532,6 +532,58 @@ func TestQuarantine(t *testing.T) {
 	b.echo("new")
 }
 
+// A process that was told to end says nothing about what it was loading.
+func TestStoppedWhileLoading(t *testing.T) {
+	b := newBench(t, "")
+	b.deploy("ok", "1", "x")
+	pid := b.echo("ok").Pid
+	b.deploy("f", "1", "stopped") // systemd stops the runner with the server
+	if b.echo("f").Pid == pid {
+		t.Fatal("the process did not stop")
+	}
+
+	// New settings replace the process, and the old one leaves while it compiles.
+	code := "slow 1500;"
+	if err := b.upload(component(code), code); err != nil {
+		t.Fatal(err)
+	}
+	pid = b.echo("ok").Pid
+	done := make(chan error, 1)
+	go func() {
+		_, err := b.tryDeploy(manifestOf("g", "1", code))
+		done <- err
+	}()
+	b.eventually("the old process compiles g", func() bool { return strings.Contains(b.journal(), "deploy g 1") })
+	if err := b.r.configure(t.Context(), b.config(`{"poolSlots":100}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Errorf("deploy of g: %v", err)
+	}
+	if b.echo("g").Pid == pid {
+		t.Error("the process was not replaced")
+	}
+}
+
+func TestVersionIsAskedAgain(t *testing.T) {
+	b := newBench(t, "")
+	available := func() bool {
+		res, err := b.c.GetCapabilities(t.Context(), connect.NewRequest(&functionv1.GetCapabilitiesRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Msg.Capabilities.Available
+	}
+	b.mode(fakeMode{Killed: true})
+	if available() {
+		t.Error("a runner that does not run is available")
+	}
+	b.mode(fakeMode{})
+	if !available() {
+		t.Error("the same binary runs now, and the runner is still not available")
+	}
+}
+
 func TestDeploysAtOnce(t *testing.T) {
 	b := newBench(t, "")
 	b.deploy("ok", "1", "x")

@@ -77,10 +77,9 @@ type Runner struct {
 	door   door
 	access map[string]access // by function id
 
-	verMu  sync.Mutex
-	verOf  binary
-	verIs  string
-	verErr error
+	verMu sync.Mutex
+	verOf binary
+	verIs string
 }
 
 type change struct {
@@ -373,7 +372,12 @@ func (r *Runner) launch(ctx context.Context, cfg *Config) (*proc, error) {
 	if err != nil {
 		return nil, err
 	}
-	getBinary(ctx, cfg.Binary) // outside the time a start may take
+	bctx, cancel := ctx, context.CancelFunc(func() {})
+	if _, err := findBinary(cfg.Binary); err == nil { // an older f-wasm serves while the new one downloads
+		bctx, cancel = context.WithTimeout(ctx, ms(cfg.StartTimeoutMs))
+	}
+	getBinary(bctx, cfg.Binary) // outside the time a start may take
+	cancel()
 	p, err := r.start(ctx, cfg, runsc)
 	if err != nil && runsc != "" && ctx.Err() == nil && r.ctx.Err() == nil {
 		if cfg.Gvisor == "auto" {

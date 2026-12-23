@@ -153,7 +153,7 @@ type proc struct {
 	done chan struct{}
 	// Set before done closes:
 	exit string   // how it ended
-	lost []string // the functions whose deploy it had not answered
+	lost []string // the functions whose deploy it had not answered; none when it was told to end
 
 	fatal string // why it gave up, from its stdout
 
@@ -277,9 +277,10 @@ func spawn(ctx context.Context, p *proc, cmd *exec.Cmd, h hello, cleanup func(),
 		if tail != "" {
 			p.exit += "; its last output: " + tail
 		}
+		told := toldToEnd(cmd.ProcessState)
 		p.mu.Lock()
 		for _, w := range p.waiting {
-			if w.function != "" {
+			if w.function != "" && !told {
 				p.lost = append(p.lost, w.function)
 			}
 		}
@@ -337,6 +338,14 @@ func spawn(ctx context.Context, p *proc, cmd *exec.Cmd, h hello, cleanup func(),
 		p.log.Warn(w)
 	}
 	return nil
+}
+
+// toldToEnd reports whether a process ended because somebody wanted it to, so
+// that no function it was loading is to blame: it was drained, or it got the
+// SIGTERM that systemd sends to every process of a service (143 is what runsc
+// makes of that).
+func toldToEnd(s *os.ProcessState) bool {
+	return s.Success() || s.ExitCode() == 143 || s.String() == "signal: terminated"
 }
 
 // read handles the process's events until its stdout ends.

@@ -34,10 +34,13 @@ func (r *Runner) version(name string) (string, error) {
 	r.verMu.Lock()
 	defer r.verMu.Unlock()
 	if !r.verOf.same(bin) {
-		r.verIs, r.verErr = askVersion(bin.path)
-		r.verOf = bin
+		is, err := askVersion(bin.path)
+		if err != nil { // not kept: a server that was short of time or memory may do better next time
+			return "", err
+		}
+		r.verIs, r.verOf = is, bin
 	}
-	return r.verIs, r.verErr
+	return r.verIs, nil
 }
 
 var wasiPackages = []string{"wasi:cli", "wasi:clocks", "wasi:filesystem", "wasi:http", "wasi:io", "wasi:random", "wasi:sockets"}

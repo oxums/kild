@@ -41,7 +41,25 @@ const theme = EditorView.theme({
   ".cm-matchingBracket": { backgroundColor: "color-mix(in oklab, var(--color-accent) 18%, transparent)", outline: "none" },
   ".cm-tooltip": { backgroundColor: "var(--color-overlay)", border: "none", borderRadius: "8px", boxShadow: "0 0 0 1px var(--color-line), 0 8px 24px var(--color-shadow)" },
   ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--color-surface-3)", color: "var(--color-fg)" },
-  ".cm-panels": { backgroundColor: "var(--color-surface-2)", color: "var(--color-fg)" },
+  ".cm-panels": { backgroundColor: "var(--color-surface)", color: "var(--color-fg)" },
+  ".cm-panels.cm-panels-bottom": { borderTop: "1px solid var(--color-line)" },
+  // CodeMirror's own find and go to line panels, in the form widgets' look.
+  ".cm-panel.cm-search, .cm-panel.cm-goto-line": { padding: "8px 32px 4px 10px", fontFamily: "var(--font-sans)", fontSize: "12px" },
+  ".cm-panel.cm-search input, .cm-panel.cm-search button, .cm-panel.cm-search label": { margin: "0 6px 6px 0" },
+  ".cm-panel.cm-search label": { display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "12px", color: "var(--color-fg-muted)" },
+  ".cm-panel.cm-search input[type=checkbox]": { margin: "0", accentColor: "var(--color-accent)" },
+  ".cm-panel .cm-textfield": { width: "11rem", height: "28px", padding: "0 8px", border: "none", borderRadius: "8px", fontSize: "12px", backgroundColor: "var(--color-surface-2)", color: "var(--color-fg)" },
+  ".cm-panel .cm-textfield::placeholder": { color: "var(--color-fg-faint)" },
+  ".cm-panel .cm-button": { height: "28px", padding: "0 10px", border: "none", borderRadius: "8px", fontSize: "12px", backgroundImage: "none", backgroundColor: "var(--color-surface-2)", color: "var(--color-fg)", transition: "background-color 120ms ease, scale 120ms ease" },
+  ".cm-panel .cm-button:hover": { backgroundColor: "var(--color-surface-3)" },
+  ".cm-panel .cm-button:active": { backgroundImage: "none", scale: "0.97" },
+  ".cm-panel :is(.cm-textfield, .cm-button, button[name=close]):focus-visible": { outline: "2px solid var(--color-accent)", outlineOffset: "-1px" },
+  ".cm-panel.cm-goto-line": { paddingBottom: "8px" },
+  ".cm-panel.cm-goto-line label": { fontSize: "12px", color: "var(--color-fg-muted)" },
+  ".cm-panel.cm-goto-line .cm-textfield, .cm-panel.cm-goto-line .cm-button": { marginLeft: "6px" },
+  ".cm-panel.cm-search [name=close], .cm-panel.cm-goto-line .cm-dialog-close": { top: "8px", right: "8px", width: "24px", height: "24px", margin: "0", borderRadius: "6px", fontSize: "16px", color: "var(--color-fg-muted)" },
+  ".cm-searchMatch": { backgroundColor: "color-mix(in oklab, var(--color-warning) 26%, transparent)" },
+  ".cm-searchMatch-selected": { backgroundColor: "color-mix(in oklab, var(--color-warning) 52%, transparent)" },
   ".cm-placeholder": { color: "var(--color-fg-faint)" },
   ".cm-lintRange-error": squiggle("var(--color-danger)"),
   ".cm-lintRange-warning": squiggle("var(--color-warning)"),
@@ -54,18 +72,22 @@ const theme = EditorView.theme({
   ".k-lint-hint": { display: "block", marginTop: "2px", color: "var(--color-fg-muted)" },
 });
 
+// Text colours of every theme and palette (theme/contrast.test.ts); the note colours are backgrounds, too close to the editor's own.
 export const highlight = HighlightStyle.define([
-  { tag: [t.keyword, t.controlKeyword, t.moduleKeyword, t.operatorKeyword], color: "var(--color-note-violet)" },
-  { tag: [t.string, t.special(t.string), t.regexp], color: "var(--color-note-green)" },
-  { tag: [t.number, t.bool, t.null, t.atom], color: "var(--color-note-orange)" },
-  { tag: [t.comment, t.lineComment, t.blockComment], color: "var(--color-fg-faint)", fontStyle: "italic" },
-  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: "var(--color-note-blue)" },
+  { tag: [t.keyword, t.controlKeyword, t.moduleKeyword, t.operatorKeyword], color: "var(--color-term-pink)" },
+  { tag: [t.string, t.special(t.string), t.regexp], color: "var(--color-live)" },
+  { tag: [t.number, t.bool, t.null, t.atom], color: "var(--color-warning)" },
+  { tag: [t.comment, t.lineComment, t.blockComment], color: "var(--color-fg-subtle)", fontStyle: "italic" },
+  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: "var(--color-accent)" },
   { tag: [t.typeName, t.className, t.namespace], color: "var(--color-term-cyan)" },
   { tag: [t.propertyName, t.attributeName], color: "var(--color-fg)" },
   { tag: [t.definition(t.variableName)], color: "var(--color-fg)" },
   { tag: [t.punctuation, t.bracket, t.operator], color: "var(--color-fg-muted)" },
   { tag: t.invalid, color: "var(--color-danger)" },
 ]);
+
+/** CodeMirror's own words, written like the rest of the app's. */
+const phrases = EditorState.phrases.of({ next: "Next", previous: "Previous", all: "Select all", replace: "Replace", "replace all": "Replace all", "match case": "Match case", regexp: "Regular expression", "by word": "Whole words", go: "Go" });
 
 const words = (s: string) => Object.fromEntries(s.split(" ").map((w) => [w, true]));
 // The full PHP mode brings HTML and CSS with it; a function is code only.
@@ -142,7 +164,8 @@ export default function CodeEditor({ path, value, onChange, onSave, readOnly, cl
   const wrap = useSetting("ui.functions.editor.wrap");
 
   const make = (p: string, doc: string) => {
-    const indent = langOf(p) === "py" ? 4 : tabSize;
+    const lang = langOf(p);
+    const indent = lang === "py" || lang === "rs" || lang === "go" ? 4 : tabSize; // what PEP 8, rustfmt and gofmt write
     const state = EditorState.create({
       doc,
       extensions: [
@@ -160,8 +183,9 @@ export default function CodeEditor({ path, value, onChange, onSave, readOnly, cl
         autocompletion(),
         highlightActiveLine(),
         highlightSelectionMatches(),
+        phrases,
         EditorState.tabSize.of(indent),
-        indentUnit.of(" ".repeat(indent)),
+        indentUnit.of(lang === "go" ? "\t" : " ".repeat(indent)),
         EditorState.readOnly.of(!!readOnly),
         wrap ? EditorView.lineWrapping : [],
         ph("Write your function here…"),

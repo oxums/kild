@@ -5358,7 +5358,7 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "int",
     "default": 2,
     "title": "Editor indent width",
-    "description": "Spaces per indent level (Python files always use 4).",
+    "description": "Spaces per indent level. Python and Rust files always use 4, and Go files a tab, as their own formatters do.",
     "group": "ui.functions",
     "scopes": [
       "user"

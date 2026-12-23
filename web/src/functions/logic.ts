@@ -38,9 +38,17 @@ export function freshName(files: readonly FnFile[], entry: string | undefined): 
   }
 }
 
+const specKeys = new WeakMap<Spec, string>(); // asked for several times per keystroke, up to a megabyte each time
+
 /** What a save compares: the fields a person edits (tier is the server's). */
 export function specKey(s: Spec | undefined): string {
   if (!s) return "";
+  let key = specKeys.get(s);
+  if (key === undefined) specKeys.set(s, (key = makeSpecKey(s)));
+  return key;
+}
+
+function makeSpecKey(s: Spec): string {
   const { tier: _t, origin: _o, artifact, ...rest } = s;
   const list = <T>(v: T[] | null | undefined) => (v?.length ? v : undefined);
   return JSON.stringify({
@@ -85,9 +93,15 @@ export function fileBytes(f: FnFile): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+const textSizes = new WeakMap<FnFile, number>();
+
 /** The size in bytes, without decoding: base64 is 4 characters per 3 bytes, less its padding. */
 export function fileSize(f: FnFile): number {
-  if (!isBinary(f)) return new TextEncoder().encode(f.content).length;
+  if (!isBinary(f)) {
+    let size = textSizes.get(f);
+    if (size === undefined) textSizes.set(f, (size = new TextEncoder().encode(f.content).length));
+    return size;
+  }
   const pad = f.content.endsWith("==") ? 2 : f.content.endsWith("=") ? 1 : 0;
   return Math.max(0, (f.content.length / 4) * 3 - pad);
 }

@@ -4965,7 +4965,7 @@ Height of the code in the Code tab: the editor of functions that are compiled to
 
 **Editor indent width** · _visible to the dashboard_
 
-Spaces per indent level (Python files always use 4).
+Spaces per indent level. Python and Rust files always use 4, and Go files a tab, as their own formatters do.
 
 | | |
 |---|---|

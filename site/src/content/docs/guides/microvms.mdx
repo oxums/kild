@@ -1,6 +1,6 @@
 ---
 title: MicroVMs
-description: Run a service, a cron job or a sandbox in a small virtual machine with a kernel of its own. What the machine needs, how to turn it on, volumes, memory, limits, security and what to do when a check fails.
+description: Run a service, a cron job or a sandbox in a small virtual machine with a kernel of its own. What the machine needs, how to turn it on and back off, volumes, memory, limits, security, and what each error means.
 sidebar:
   order: 26
 ---
@@ -9,25 +9,30 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 
 Containers share the machine's kernel. A **microVM** has its own: the service runs in a small virtual machine, and whoever breaks into it still has the VM's walls in front of them. Kild starts microVMs with [Firecracker](https://firecracker-microvm.github.io), which AWS built for Lambda and Fargate.
 
-Nothing else changes. The same image runs, and logs, metrics, the shell, files, health checks, private names and domains work as they do for a container.
+Use them for code you do not trust, such as code your users or an AI wrote. The same image runs, and logs, metrics, the shell, files, health checks, private names and domains work as they do for a container. What is different is in [what does not work](#what-does-not-work).
 
 | | `c/container` | `c/gvisor` | `c/microvm` |
 |---|---|---|---|
 | Kernel | The machine's | One in a program, in front of the machine's | Its own |
 | Good for | Your own code | Code you do not trust, on any machine | Code you do not trust, at full speed for system calls |
 | Start | Fastest | Fast | About a second |
-| Extra memory | None | A little | About 50 MiB for each |
+| Extra memory | None | A little | 48 MiB for each, and a little more for large ones |
 | Needs | Linux | Linux | Linux with KVM |
 
 If your machine has no KVM, nothing is missing: `c/container` and `c/gvisor` do not need it.
+
+Something does not work? Copy a few words of the message and search for them in [Troubleshooting](#troubleshooting).
 
 ## What the machine needs
 
 - **KVM**, which is the kernel's way to run virtual machines. A dedicated server has it once virtualization is on in its firmware. A cloud server has it only if the provider allows VMs inside VMs (nested virtualization); many small ones do not.
 - Linux 5.10 or newer with cgroup v2, on amd64 or arm64.
 - `nft`, `ip` and `mkfs.ext4` (the packages `nftables`, `iproute2` and `e2fsprogs`).
+- containerd, as for containers.
 
-To see whether there is KVM: `ls -l /dev/kvm`. The **Doctor** says it too.
+To see whether there is KVM: `ls -l /dev/kvm` on the server. `kild doctor` has a line **KVM** too.
+
+MicroVMs run on the server's own machine. A service that uses them cannot be placed on another [node](/guides/nodes/).
 
 <Aside type="caution">
 On arm64 only the parts around the VM are tested. Kild's tests have not started a VM on an arm64 machine yet.
@@ -37,44 +42,210 @@ On arm64 only the parts around the VM are tested. Kild's tests have not started 
 
 <Steps>
 
-1. Open **Settings › Components**, choose **Add**, and pick **microVMs** (`c/microvm`). Kild adds **Disk image volumes** (`v/image`) with it, for the volumes of microVMs.
+1. Open **Settings › Components**, choose **Add**, and pick **microVMs** (`c/microvm`). If the machine has no KVM, or a program is missing, the form says so and shows the command. Then **Add** again. Kild adds **Disk image volumes** (`v/image`) with it, for the volumes of microVMs. In the list the two are called **microvm** and **image**.
 
-2. Wait for the first start. Kild downloads Firecracker, the VM's kernel and its init program, checks each against a checksum in this release, and starts a small test VM. The component's page shows the progress.
+2. Put the kernel and the init program in place, if the component asks for them: see [the kernel and kild-init](#the-kernel-and-kild-init). Kild downloads Firecracker by itself.
 
-3. In a service, open **Settings › Deploy**, set **Container backend** to **microVMs** and deploy. The same menu is in the context menu of the service's card.
+3. Check it. The component starts a small test VM each time it starts. Open the Doctor (⌘K › **Open doctor**) or run `kild doctor --remote`: the line **microvm: boot check** should say "boots a VM in …".
 
 </Steps>
 
-<Aside>
-The VM's kernel and its init program (`kild-guest-kernel` and `kild-init`) have releases of their own, named `microvm-guest-v…`. If this version of Kild lists none yet, the component does not start, and its message says where to download the two files, which folder to put them in, and which settings (`kernel` and `init`) name files you built yourself.
-</Aside>
-
 If the machine cannot start VMs, the choice stays visible and says why, with the command that fixes it. Your services keep running where they are.
 
-If a VM starts and then ends, the service's log shows the last lines of its console. To see everything, open the settings of `c/microvm`, set **Keep consoles in** to a folder such as `/var/log/kild-vms`, turn on **Everything on the console**, and start the service again. Each VM then has a file there. Turn both off afterwards and delete the folder: Kild does not.
+Through the API: `POST /v1/components` with `{"component": "c/microvm", "name": "microvm"}`. There is no `kild` command for this step.
 
-Through the API: `GET /v1/resources/{id}/backends` lists the choices with their reasons, and a staged update with `"patch": {"bindings": {"backend": "agent:microvm"}}` picks one.
+### The kernel and kild-init
+
+Every VM starts with two files: a Linux kernel (`kild-guest-kernel`) and the first program that runs on it (`kild-init`). They have releases of their own, named `microvm-guest-v…`. When your version of Kild lists one, it downloads and checks both, and you can skip this part.
+
+**No such release is out yet.** Until there is one, build the two files and copy them to the server. On amd64 (`uname -m` says `x86_64`):
+
+<Steps>
+
+1. Get Kild's source, at the version you run, on a Linux machine with the same kind of processor as the server. It needs about 6 GB of free space.
+
+2. Build the kernel, in the folder of the source. This takes some ten minutes.
+
+   ```sh
+   sudo apt-get install -y build-essential flex bison bc libelf-dev xz-utils curl
+   sh tools/guest-kernel/build.sh amd64 out
+   ```
+
+   The file is `out/kild-guest-kernel-<version>-amd64`.
+
+3. Build kild-init. It needs [Rust](https://rustup.rs).
+
+   ```sh
+   sudo apt-get install -y musl-tools
+   cd tools/kild-init
+   rustup toolchain install
+   rustup target add x86_64-unknown-linux-musl
+   CC_x86_64_unknown_linux_musl=musl-gcc cargo build --locked --release --target x86_64-unknown-linux-musl
+   ```
+
+   The file is `target/x86_64-unknown-linux-musl/release/kild-init`.
+
+4. Copy both to the server, and there into the component's folder, under these exact names:
+
+   ```sh
+   D=/var/lib/kild-agent/components/agent-microvm/helpers
+   sudo install -D -m 644 kild-guest-kernel-*-amd64 $D/kild-guest-kernel-amd64
+   sudo install -D -m 644 kild-init $D/kild-init-amd64
+   ```
+
+   If the component is not called **microvm**, its message names the folder.
+
+5. Restart the agent: `sudo systemctl restart kild-agent`. Running services go on. The component also tries again by itself, at the latest after five minutes.
+
+</Steps>
+
+On arm64, write `arm64` for `amd64`, `aarch64-unknown-linux-musl` for `x86_64-unknown-linux-musl`, and `CC_aarch64_unknown_linux_musl` for the variable.
+
+Kild looks in this order:
+
+1. The settings **Guest kernel** (`kernel`) and **kild-init** (`init`) of the component. Each takes the full path of a file.
+2. The release that this version of Kild lists.
+3. The names above, first in the folder of the `kild` program, then in the component's folder.
+
+The kernel must be readable by every user (`chmod 644`), because each VM runs as a user of its own. kild-init has to be of the same release as Kild, so build it again after an update.
+
+## Use it
+
+### For a service, a database or a cron job
+
+<Steps>
+
+1. If it has volumes, read [moving a service that has volumes](#move-a-service-that-has-volumes) first: it starts on empty ones.
+
+2. Open **Settings › Deploy** in its panel and set **Container backend** to **microvm**. Or right-click its card and choose **Container backend › microvm**.
+
+3. Deploy.
+
+</Steps>
+
+The service's log then has a line "its VM is up after … ms". A cron job gets a new VM for each run, so each run starts about a second later.
+
+**In a project file**, name both components under `bindings`. Kild picks the volume driver by itself only in the dashboard and the API, not here:
+
+```ts
+service("worker", {
+  source: { image: "ghcr.io/me/worker" },
+  bindings: { backend: "agent:microvm", volumeDriver: "agent:image" },
+})
+```
+
+In `.kild/project.yaml` it is the same field, `resources.worker.bindings`. Then `kild plan` and `kild apply --deploy`.
+
+**Through the API**, `GET /v1/resources/{id}/backends` lists the choices with their reasons. This stages one, for the next deploy:
+
+```
+POST /v1/environments/{env}/changeset/changes
+{"op": "update", "resourceId": "…", "patch": {"bindings": {"backend": "agent:microvm"}}}
+```
+
+### For everything in a project
+
+```sh
+kild config set deploy.instance.c agent:microvm --scope project --id <project id>
+kild config set deploy.instance.v agent:image --scope project --id <project id>
+```
+
+These are the settings **Default container backend** and **Default volume driver**. Always set both.
+
+<Aside type="caution">
+The defaults also move services that are there already and have no backend of their own, each at its next deploy. Those with volumes then start on empty ones. In a project with data, choose the backend service by service.
+</Aside>
+
+### For sandboxes
+
+```sh
+kild config set sandbox.backend agent:microvm
+```
+
+In the dashboard it is the setting **Sandbox backend**. New [sandboxes](/reference/cli/kild-sandbox/) then run in microVMs on the server's own machine, whatever `sandbox.node` says. Add `--scope project --id <project id>` to do it for one project only.
+
+Three things do not work there, because a microVM cannot be saved and woken up again:
+
+- **Pause, resume and snapshots.** They need `c/gvisor`.
+- **Pausing when the time is over.** `sandbox.timeout_action` is `pause` by default, but a sandbox in a microVM is **deleted** when its time ends (`sandbox.timeout`, 20 minutes without activity). Give it more time with `--lifetime`.
+- **A snapshot before it is deleted** (`--snapshot-before-delete`).
+
+`kild config reset sandbox.backend` goes back to `c/gvisor`.
+
+<Aside type="caution">
+[Dev boxes](/guides/devboxes/) follow this setting too, and do not fit microVMs: their files are on a volume of the kind that containers use, and stopping one saves its memory. If you use dev boxes, set the backend only for projects without them.
+</Aside>
 
 ## Volumes
 
-A microVM mounts disks, not directories, so its volumes come from `v/image`: one file per volume with an ext4 disk inside. Kild picks that driver by itself when a service runs on microVMs.
+A microVM mounts disks, not directories, so its volumes come from `v/image`: one file per volume with an ext4 disk inside.
 
-- A volume has a real size. A full one gives "no space left" to the service and never fills the machine.
-- Raise the size and apply: the disk grows while the service runs. It cannot shrink.
-- One service writes to a volume at a time.
-- **Existing volumes stay what they are.** A service with volumes from `v/dir` starts on empty ones when you move it to microVMs, and Kild asks before it does that. Move the data with a backup and a restore, or by copying it from a shell.
-- In a project file, set both under `bindings`: `backend` to the microVM component and `volumeDriver` to the disk image driver. Kild pairs them by itself only in the interface and the API.
+- **A volume has a real size.** A full one gives "no space left on device" to the service. It takes space on the machine only as it is filled, so all volumes together can be promised more than the machine has: see [disk space](#disk-space).
+- **It can grow.** Open the volume, choose a larger **Size**, then **Resize**, and deploy. Services that mount it restart. It cannot shrink.
+- **One service** writes to a volume at a time.
+- **Backups work**, by hand and on a schedule. Kild reads the files through the running service, so the service has to run and its image needs the program `tar`. Databases are backed up with a dump, as always.
+- **Its files are visible only while the service runs**, in the service's **Files** tab. **Browse files** on the volume itself does not work, and neither does **Fix permissions…**: run `chown` in the service's shell.
+- **No snapshots, no shared size groups, no moving to another node.**
 
-What a service writes outside its volumes goes to a disk of its own (`writableDiskGiB`, 10 GiB) that is empty again after each start.
+What a service writes outside its volumes goes to a disk of its own (**Writable disk**, `writableDiskGiB`, 10 GiB) that is empty again after each start.
+
+### Move a service that has volumes
+
+Existing volumes stay what they are. A service with volumes from `v/dir` starts on empty ones when you move it to microVMs. The dashboard asks before it does that. The old data is not deleted: it stays in the old volume, and is there again if you switch back.
+
+<Steps>
+
+1. Stop what sends new data to the service, but leave the service running. Then make a backup: `kild backup now data --wait`, with the name of the volume. For a database, use the name of the database.
+
+2. Set the container backend to **microvm** and deploy. The service starts on an empty volume.
+
+3. Find the backup and restore it: `kild backup list data`, then `kild backup restore bak_… --swap`.
+
+4. Look at the data in the service before you delete anything.
+
+</Steps>
+
+Going back to containers works the same way: back up, switch, deploy, restore. Without the restore, the service sees its volume as it was on the day you left.
 
 ## Memory and processors
 
-- A service gets all of the memory it is set to. The VM's own kernel comes on top (`overheadMemoryMiB`, 48 MiB).
-- A VM always has a fixed amount of memory, so a service without a limit gets `defaultMemoryMiB` (512 MiB). Raise the service's limit if it needs more.
-- Memory that the service frees goes back to the machine.
+- A service gets all of the memory it is set to. The VM's own kernel comes on top: 48 MiB (**Extra memory per VM**, `overheadMemoryMiB`) and about 1.8% of the service's memory. That is 57 MiB for a service with 512 MiB, and 121 MiB for one with 4 GiB.
+- Firecracker needs memory on the machine too. It usually takes about 40 MiB and may take up to 128 MiB (**Host memory per VM**, `hostMemoryMiB`) and about 0.4% of the service's memory.
+- A VM always has a fixed amount of memory, so a service without a limit gets 512 MiB (**Memory without a limit**, `defaultMemoryMiB`). Set a limit on the service if it needs more.
+- Memory that the service frees goes back to the machine (**Give free memory back**, `balloon`).
 - A service over its limit is stopped and reported as out of memory, as in a container.
-- New limits need a restart of the VM. Kild starts the new one first when the service has no volume.
+- New limits need a new VM, so they take effect with a deploy.
 - The service sees as many processors as its CPU limit, rounded up to one or an even number, and can use as much as the limit says.
+
+## Disk space
+
+Volumes, writable disks and image disks are files that grow as they are filled. Their sizes are upper limits, and Kild does not reserve the space. **Together they can fill the machine's disk, even when none of them is full.** Then:
+
+- Services in microVMs get write errors ("Input/output error"), although their volume has room. A volume can turn read-only, and may need a repair afterwards.
+- New images and volumes are refused with "the disk is full" or "only … free on the disk".
+- Everything else on that disk suffers too: containers, databases, Kild itself.
+
+So keep an eye on it: `df -h /var/lib/kild-agent`. What takes the space:
+
+| What | Where, below `/var/lib/kild-agent` | How to get it back |
+|---|---|---|
+| Volumes | `block-volumes/` | Delete files in the service, or delete volumes you do not need |
+| Each VM's writable disk | `components/agent-microvm/vms/` | Redeploy the service: it starts with an empty one. Lower **Writable disk** (`writableDiskGiB`) to limit it |
+| Each image, unpacked as a disk its VMs share | `components/agent-microvm/images/` | By itself: Kild looks every hour (`sweepMinutes`) and deletes those that no VM has used for 168 hours (**Keep unused image disks for**, `imageKeepHours`), and at once when the disk is full |
+| Images as they were downloaded | containerd | `sudo kild agent images prune` removes those that nothing uses and that are older than a day. `--min-age 1s` takes the newer ones too |
+
+`du -sh` shows what a file really takes; `ls -l` shows its full size. To put volumes on a larger disk, set **Volume directory** (`dir`) of **image** before you create the first one.
+
+## What does not work
+
+- Pause, checkpoint and snapshots, of services, sandboxes and volumes.
+- Dev boxes.
+- Changing the memory or CPU limit while it runs. It takes a deploy.
+- Running on another node, or moving a volume there.
+- Images for another processor architecture than the machine's.
+- More than 3 volumes in one service, unless you raise **Volumes per workload** (`maxMounts`, up to 11).
+- Mounted files of more than 64 MiB together, and variables and command of more than 4 MiB.
+- Loading kernel modules, and devices of the machine such as a graphics card.
 
 ## What it protects
 
@@ -83,32 +254,254 @@ The VM's program, Firecracker, runs as a user of its own, locked into a folder w
 Not everything is covered:
 
 - **Keep the machine updated.** A hole in KVM or in the processor is a hole in the wall. The Doctor warns when the processor has a known flaw and nothing guards against it.
-- **SMT.** Two VMs can share one processor core at the same time. If people who do not trust each other run code on this machine, turn it off: `echo off | sudo tee /sys/devices/system/cpu/smt/control`.
-- **Containers next to it** are still containers. To make everyone use microVMs, restrict the other backends in **Settings › Components › Access**.
+- **SMT.** Two VMs can share one processor core at the same time. If people who do not trust each other run code on this machine, turn it off: `echo off | sudo tee /sys/devices/system/cpu/smt/control`. That lasts until the machine restarts; `nosmt` on the kernel's command line keeps it off.
+- **Containers next to it** are still containers. Making microVMs the default does not stop someone who may edit a service from choosing another backend for it.
 
-The full list of attacks, what stops each and which test shows it is in [the threat model](https://github.com/lu2000luk/kild/blob/master/docs/35-microvm-security.md).
+The full list of attacks, what stops each and which test shows it is in [the threat model](https://github.com/oxums/kild/blob/master/docs/35-microvm-security.md).
+
+## Updating Kild
+
+Running VMs go on while Kild, its agent or containerd restarts. After an update they keep the old kernel and kild-init until the service's next deploy or restart. So after an update that brings a new guest kernel, restart your services one by one: `kild service restart <service>`. If you built the two files yourself, build and copy them again first.
+
+Changing the settings of **microvm** restarts the component and not the VMs. New settings count for VMs that start afterwards.
+
+## Go back, or remove it
+
+For one service: set **Container backend** to **Default** or **container** and deploy. Its volumes from before are there again; what it wrote since stays in the disk image. Restore a backup to take it along.
+
+To remove microVMs from the machine:
+
+<Steps>
+
+1. Move everything away first: each service that uses them, and the settings if you changed them (`kild config reset sandbox.backend`, and `deploy.instance.c` and `deploy.instance.v` with the same `--scope` and `--id`). Deploy. Kild cannot manage a VM whose component is gone.
+
+2. Remove the images that nothing uses: `sudo kild agent images prune --min-age 1s`. This has to happen while the component is there. Images that your containers use are kept.
+
+3. In **Settings › Components**, right-click **microvm** and choose **Delete…**, then the same for **image**.
+
+</Steps>
+
+Kild deletes the component's own folder, with the kernel and kild-init if you put them there. **It leaves the volumes**: `/var/lib/kild-agent/block-volumes` holds your data. Delete it by hand when you are sure. Also delete the folder for consoles, if you set one.
 
 ## Without internet
 
-On a machine with internet, fetch the files:
+Firecracker is the one thing Kild downloads for microVMs (about 8 MB), plus the kernel and kild-init once they have a release. On a machine with internet:
 
 ```sh
-kild helpers fetch --all --os linux --arch amd64
+kild helpers fetch firecracker --os linux --arch amd64 --data ./usb
 ```
 
-Copy the folder it names to the server, or set `helpers.mirror` to it. If a download fails, the error names the folder and the files it looks for.
+Copy `usb/helpers/firecracker` to the server, then:
 
-To use a kernel you built yourself, set the component's `kernel` to its path. `tools/guest-kernel` in the repository has the configuration and the build script.
+```sh
+sudo mkdir -p /var/lib/kild-agent/components/agent-microvm/helpers
+sudo cp -r firecracker /var/lib/kild-agent/components/agent-microvm/helpers/
+sudo systemctl restart kild-agent
+```
 
-## When something is wrong
+The kernel and kild-init go into the same folder, [as above](#the-kernel-and-kild-init).
 
-| What you see | Why | What to do |
+If you have a mirror or a proxy: this component runs in the agent, which does not read the server's `helpers.mirror` setting. Run `sudo systemctl edit kild-agent` and add it there:
+
+```ini
+[Service]
+Environment=KILD_HELPERS_MIRROR=https://mirror.example.com
+```
+
+Then `sudo systemctl restart kild-agent`. For a proxy it is `Environment=HTTPS_PROXY=http://proxy.example.com:3128`.
+
+## Troubleshooting
+
+Search this page for a few words of the message. Where to look:
+
+| Where | What it shows |
+|---|---|
+| **Settings › Components › microvm** | Why the component does not run |
+| `journalctl -u kild-agent -n 100 --no-pager`, on the server | The same with its history, and downloads |
+| The Doctor, or `kild doctor --remote` | Whether a test VM starts: **microvm: boot check** |
+| The deployment, or `kild logs <service> --stream system` | Why a service's VM did not start or ended, with the last lines of its console |
+| A console file for each VM | Everything the VM's kernel said: [how to turn it on](#see-everything-a-vm-says) |
+
+A component that failed tries again by itself, at the latest every five minutes. To try at once: `sudo systemctl restart kild-agent`. Running services go on.
+
+### The component does not start
+
+The service's **Container backend** menu shows the same reasons, after "cannot start VMs on this machine".
+
+| You see | Why | Fix |
 |---|---|---|
-| "The processor can run VMs, but the kernel's module for it is not loaded" | `/dev/kvm` is missing | `sudo modprobe kvm_intel` or `kvm_amd`, as the message says. If that fails, turn on virtualization in the firmware |
-| "This machine is a virtual one, and its host does not let it run VMs of its own" | No nested virtualization | Proxmox: CPU type **host**. Hyper-V: `Set-VMProcessor -VMName <name> -ExposeVirtualizationExtensions $true`. A cloud server: another type of server |
-| "This WSL has no /dev/kvm" | WSL without nesting | `nestedVirtualization=true` under `[wsl2]` in `.wslconfig`, then `wsl --shutdown` |
-| "A test VM did not start" in the Doctor | The check at the component's start failed | The Doctor shows the VM's last lines. Fix what it says and restart the component |
-| "The filesystem of the volume … is damaged" | The VM found errors on the volume's disk and did not mount it | Restore a backup of the volume. Never repair the disk file on the machine itself: its content comes from the service. Repair a copy of it on another machine |
-| "A microVM needs disk image volumes" | The service has volumes and there is no `v/image` | Add **Disk image volumes** in **Settings › Components** |
+| **the processor can run VMs, but the kernel's module for it is not loaded** | `/dev/kvm` is missing | Intel: `sudo modprobe kvm_intel`. AMD: `sudo modprobe kvm_amd`. The message has the command that also keeps it after a restart. If it fails, turn on virtualization in the machine's firmware; `sudo dmesg \| grep -i kvm` says so |
+| **the processor does not offer virtualization** | It is off in the firmware | Turn on Intel VT-x or AMD-V (also called SVM) in the firmware setup and restart |
+| **this machine is a virtual one, and its host does not let it run VMs of its own** | No nested virtualization | Proxmox: CPU type **host**. libvirt: `<cpu mode='host-passthrough'/>`. Hyper-V: `Set-VMProcessor -VMName <name> -ExposeVirtualizationExtensions $true`. A cloud server: another type of server, or a dedicated one |
+| **this machine's kernel offers no KVM** | A virtual arm64 server | It takes a dedicated machine. `c/gvisor` works without KVM |
+| **this WSL has no /dev/kvm** | WSL without nesting | In Windows 11, put `nestedVirtualization=true` under `[wsl2]` in `%UserProfile%\.wslconfig`, run `wsl --shutdown` and open WSL again |
+| **Kild's agent runs in a container that was not given /dev/kvm** | The device is not passed on | Start that container with `--device /dev/kvm`, or run the agent on the machine itself |
+| **Kild's agent may not use /dev/kvm** | The agent is not root, or its service forbids devices | `systemctl cat kild-agent`. Remove a `User=` line; with a `DevicePolicy`, add `DeviceAllow=/dev/kvm rw` |
+| **another program holds the processor's virtualization** | A VM of VirtualBox or VMware runs | Stop it. VirtualBox: `sudo modprobe -r vboxnetadp vboxnetflt vboxdrv` |
+| **/dev/kvm is there, but making a VM with it failed** | Virtualization is half on: in the firmware, or on the host of a virtual machine | `sudo dmesg \| grep -i kvm` says more |
+| **microVMs need Linux with KVM**, **Firecracker runs on amd64 and arm64 machines only**, **Firecracker needs Linux 5.10 or newer** | The system does not fit | Update the system's kernel, or use `c/container` or `c/gvisor` here |
+| **this machine has no unified cgroups (cgroup v2)** | An old way of limiting processes is on | Add `systemd.unified_cgroup_hierarchy=1` to the kernel's command line and restart the machine |
+| **/dev/net/tun is missing** | The module for VMs' networks is not loaded | `sudo modprobe tun && echo tun \| sudo tee /etc/modules-load.d/tun.conf` |
+| **is missing on this machine, and every microVM needs it** | A package is not installed | `sudo apt-get install -y e2fsprogs iproute2 nftables` |
+| **every microVM starts with is not on this machine**, or **are not** | The kernel, kild-init or both are missing, and this version of Kild cannot download them | [Build and copy them](#the-kernel-and-kild-init) to the names in the message |
+| **which is not a file that can be read** | **Guest kernel** or **kild-init** names a wrong path | Correct it (**Configure…** in the component's menu), or empty it |
+| **cannot be read by the users VMs run as** | The kernel file is private | `sudo chmod 644` on the file, then restart the agent |
+| **is not a Linux program** | The file for kild-init is something else, such as a web page or an archive | Copy the right one |
+| **firecracker** with **could not look up**, **could not connect to**, **timed out**, **the TLS certificate** or **the server answered** | The download failed | Check the machine's internet and DNS: `curl -I https://github.com`. Behind a proxy, or without internet: [see above](#without-internet) |
+| **still getting them for the first time** | The download is not done | Wait a moment and deploy again |
+| **Set guestTimeoutMs to at least twice guestPingMs** | The two settings do not fit together | Raise **Silence before a VM counts as dead**, or lower **How often a VM is asked** |
+| **consoleDir is …, which means another directory to every process** | **Keep consoles in** is not a full path | Write it from `/` on, such as `/var/log/kild-vms` |
+| **It can't be deleted yet**, **still in use** | Services, jobs or sandboxes still run on it. Without it, nothing could stop them | Choose another **Container backend** for each service and deploy. Delete the sandboxes. Then delete it again. A backend that does not answer for 10 seconds (`agent.component.delete_wait`) can always be deleted: look with `sudo ctr -n kild-microvm containers ls` first |
+| **crash loop: … crashes in …** | It failed several times in a row | The reason is after "last:". Look it up in this table |
+
+Is **microvm** missing in the menu, or is "Can't run on microvm" all you get? [Add the component](#turn-it-on), and read the reason under it.
+
+### The test VM does not start, or the Doctor warns
+
+| You see | Why | Fix |
+|---|---|---|
+| **a test VM did not start** | The VM that the component starts for a check failed | The details below it are one of the messages in [a service does not start](#a-service-does-not-start). Fix it, then `sudo systemctl restart kild-agent`, which tests again |
+| **not tested** | The test has not ended yet, or **Start a test VM** (`bootCheck`) is off | Wait a moment and run the Doctor again |
+| **no answer in time** | The component is busy, often with its first download | Run it again. Raise `doctor.selftest.timeout` on a slow machine |
+| **but VMs are not well apart** | VMs run, but one could learn what another has in its memory | Do what the two next rows say |
+| **The kernel merges equal pages of memory across VMs (KSM)** | A setting to save memory is on | `echo 2 \| sudo tee /sys/kernel/mm/ksm/run`, and turn off the service `ksm` or `ksmtuned` |
+| **The processor has the flaw …** | Its protection is missing | Install updates for the kernel and the processor's microcode (`intel-microcode` or `amd64-microcode`), and restart the machine |
+| **Two VMs can share one processor core at the same time (SMT)** | A remark, not an error | [What it protects](#what-it-protects) |
+| **This machine is a virtual one itself, so its VMs are slower** | A remark | Nothing, or use a dedicated machine |
+
+### A service cannot be moved to microVMs
+
+| You see | Why | Fix |
+|---|---|---|
+| **no volume driver here makes those**, or **A microVM needs disk image volumes** | The service has volumes and there is no `v/image` | Add **Disk image volumes** in **Settings › Components** |
+| **starts on empty volumes there** | A warning: the data stays with the old driver | [Move it with a backup](#move-a-service-that-has-volumes) |
+| **has no disk image under …, not directories (v/dir)** | The service runs on microVMs with the volume driver for containers. This happens with a project file or a default that names only the backend | In a project file, add `volumeDriver: "agent:image"`. With a default, set `deploy.instance.v` too. In the dashboard, set **Container backend** to **Default**, then to **microvm** again, and deploy |
+| **disk image volumes cannot share a size** | The volume is in a size group | Open the volume and set **Size** to **Own size** |
+| **deploys on it fail until it runs again** | The component is down | [The component does not start](#the-component-does-not-start) |
+| **a microVM runs this node's own architecture** | The service asks for another processor | Set its architecture to the machine's, or leave it empty |
+| **can't join this environment's private network** | The network component cannot serve VMs | Use `net/bridge`, Kild's own network, for the environment |
+
+### A service does not start
+
+The reason is in the deployment. When a VM fell over, the last lines of its console follow, each after "vm console:".
+
+| You see | Why | Fix |
+|---|---|---|
+| **the VM did not answer within … (bootTimeoutMs …)** | The machine is very busy, or a virtual one itself | Deploy again. If it stays, raise **Boot timeout** (`bootTimeoutMs`, 10 seconds) |
+| **the VM ended while it booted** | The kernel stopped. With "its kernel panicked", the reason follows | Often a kernel or kild-init you built yourself: they have to be of this release. Otherwise [look at the whole console](#see-everything-a-vm-says) |
+| **the VM did not get its volumes and files ready within …** | A new volume is being filled with many files of the image | Raise **Preparation timeout** (`prepareTimeoutMs`, 15 minutes) |
+| **above the copy limit (copyUpMaxMiB …)** | The image has a lot of data where the volume is mounted | Raise **Largest image copy into a new volume** (`copyUpMaxMiB`). Or let volumes start empty: `volumes.copy_up` off |
+| **the VM needed more memory on this machine than it may use** | Firecracker went over its limit | Raise **Host memory per VM** (`hostMemoryMiB`) to 256 |
+| **the disk is full: this image's disk could not be made** | Making it takes about twice the unpacked size for a moment | [Free some space](#disk-space) and deploy again |
+| **this image unpacks to more than the limit** | The image is larger than 32 GiB | A smaller image, or raise **Largest image** (`maxImageGiB`) |
+| **this image has more files than the limit** | More than 2,000,000 | A smaller image, or raise **Most files of an image** (`maxImageFiles`) |
+| **read layer …** | A part of the downloaded image is missing or damaged | `sudo kild agent images prune --min-age 1s`, then deploy again. The option is needed: without it, images from the last day are kept |
+| **make the VM's writable disk** | `mkfs.ext4` failed or the disk is full | The end of the message says which. `sudo apt-get install -y e2fsprogs`, or [free some space](#disk-space) |
+| **the user … is not in the image's /etc/passwd** (or the group, or **which the image does not have**) | The service runs as a name that the image does not know | Set its user to a number, such as `1000:1000` |
+| **the start command was not found in the image** | A typing error, or the program is not in the image | Correct the start command. `sh -c "…"` needs a shell in the image |
+| **the start command is not executable for the workload's user** | The file has no execute permission, or belongs to another user | `chmod +x` it in the Dockerfile, or change the user |
+| **the image has no entrypoint or command** | The image does not say what to start | Set a start command |
+| **change to the working directory** | The folder is not in the image, or not open to the user | Correct the working directory |
+| **Move large values into file mounts** | Variables and command are over 4 MiB | Put them in a mounted file |
+| **Put large files into a volume or the image** | Mounted files are over 64 MiB together | As it says |
+| **the workload's network namespace has no interface** | Its network was taken away, often by a restart of the network | Redeploy the service |
+| **make the VM's network device** | The module `tun` is missing | `sudo modprobe tun` |
+| **connect the VM to its network** | The module for forwarding is missing | `sudo modprobe nft_fwd_netdev && echo nft_fwd_netdev \| sudo tee /etc/modules-load.d/kild-vm.conf`. If the module does not exist, install your system's full kernel package and not a reduced cloud one |
+| **allow … open files (noFile in the c/microvm settings)** | **Open files limit** is higher than the VM's kernel allows | Lower it. 1048576 is the default |
+| **limit the VM (…). Is the … controller on?** | The kernel does not offer a limit | `cat /sys/fs/cgroup/cgroup.controllers` must list it. In a container or a VPS, its host decides |
+| **this VM speaks version … of the guest protocol** | The VM started with another version of Kild | `kild service restart <service>` |
+| **Firecracker ended with an error**, **the VM's monitor ended without a word** | Firecracker failed or was killed | `sudo dmesg \| tail -50`: often the machine ran out of memory. The messages below help in a report |
+
+"this service has no memory limit … it gets 512.0 MiB" is a note, not an error: [set a limit](#memory-and-processors) if that is too little.
+
+### It runs, but something does not work
+
+| You see | Why | Fix |
+|---|---|---|
+| **killed: out of memory** | The service went over its memory limit | Raise it and deploy |
+| Out of memory although the metrics are below the limit | Files in `/dev/shm` and other folders in memory count too, and a short peak falls between two measurements | Raise the limit. If there is none, the service has 512 MiB: set one |
+| **the VM could not start another thread: its memory is used up** | There is no memory left, even for the shell | Raise the memory limit |
+| **the VM ended by itself** | Its kernel stopped. The last lines of the console are in the log | "Out of memory" there: raise the limit. Otherwise [keep the console](#see-everything-a-vm-says) and report it |
+| **the VM's kernel did not answer for …** | The VM hung, or the machine was overloaded for 30 seconds. Kild switched it off and starts it again | Look at the machine's load. Raise **Silence before a VM counts as dead** (`guestTimeoutMs`) if the machine often stalls |
+| **the VM did not end within … after it was asked to** | The service did not stop in its grace period, or a disk did not answer | Raise the service's stop grace period, so that it can save its data |
+| **the volume … did not unmount** | Something still wrote when the VM stopped | The next start repairs the disk. Raise **Shutdown timeout** (`unmountTimeoutMs`) if it happens again |
+| **the VM's processes did not end within …** | They wait for a disk that does not answer | `sudo dmesg \| tail -50`, and check the disk |
+| **a microVM's processors and memory are fixed while it runs** | A limit was changed on a running service | Deploy, which starts a new VM |
+| **a microVM has no `pause`**, **This backend cannot pause sandboxes**, **This backend cannot snapshot sandboxes** | A microVM cannot be saved | Use `c/gvisor` for sandboxes: `kild config reset sandbox.backend` |
+| A sandbox is gone | Its time was over, and it could not be paused | [For sandboxes](#for-sandboxes) |
+| **the VM stopped answering in the middle of it**, or **the VM did not answer within … It may be very busy** | A shell command, a file, a forwarded port or the metrics took too long. Deleting a large folder goes on inside the VM meanwhile | Look again in a moment. If it happens often, raise the setting that the message names, such as **Request timeout** (`requestTimeoutMs`) |
+| **the VM does not answer**, **the connection to the VM ended** | The service has just stopped | Look at its log |
+| **nothing answers on 127.0.0.1:… inside the workload** | The app does not listen on that port | Check the port, and that the app listens on `0.0.0.0` |
+| **does not resolve inside the workload**, **has no nameserver** | The name is wrong, or the image has its own `/etc/resolv.conf` | Try `cat /etc/resolv.conf` in the shell. Do not mount a file over it |
+| **requests run in this VM already** | Too many shells, file requests and forwarded ports at once | Close some |
+| **adding or moving a file mount needs a redeploy** | A new mounted file | Deploy |
+
+**No network.** Compare with a container: switch a service without volumes to **container** and try again. If that has no internet either, the cause is not the VM: see [services have no internet](/guides/troubleshooting/#services-have-no-internet). If only the VM has none, look for "connect the VM to its network" in its log, and check that nothing in the service changes its address: a VM may send from its own address only.
+
+**It is slow.**
+
+- The first start of an image takes longer, because Kild writes it as a disk once ("making a disk of the image for its VMs").
+- On a machine that is a virtual one itself, everything in a microVM is slower. The Doctor says so.
+- The service has the processors of its CPU limit. Raise it.
+- **Everything on the console** (`consoleVerbose`) slows starts down. Turn it off when you are done.
+
+### Volumes
+
+| You see | Why | Fix |
+|---|---|---|
+| A volume is empty after switching | The data is still in the old volume | [Restore a backup](#move-a-service-that-has-volumes), or switch back |
+| **No space left on device** | The volume is full, or has too many small files (`df -i` in the shell) | Delete files, or make it larger. For millions of tiny files, lower **Bytes per file** (`bytesPerInode`) before you create the volume |
+| **Input/output error**, or **Read-only file system** | The machine's disk is full or broken | `df -h /var/lib/kild-agent` and `sudo dmesg \| tail -50`. [Free some space](#disk-space), then restart the service |
+| **the filesystem of the volume … is damaged** | The VM found errors, and did not mount it | Restore a backup. Without one: [repair a copy](#repair-a-damaged-volume) |
+| **was not closed cleanly the last time** | The service mounts it read-only, and it needs a repair that writes | Start a service once that has it mounted writable |
+| **is attached read-only** | The service wants to write to a volume it mounts read-only | Turn read-only off for this mount |
+| **keeps its old size**, **its filesystem did not grow**, **a new size that the VM did not take** | The volume works, with its old size | Restart the service. If it stays, look at the service's log |
+| **volumes only grow** | A smaller size was asked for | Make a new, smaller volume and copy the data |
+| **more than the largest volume allowed**, **less than the smallest volume allowed** | The limits of the driver | Another size, or change **Largest volume** (`maxSizeGiB`) or **Smallest volume** (`minSizeMiB`) of **image** |
+| **below the floor of …** | Less than 1 GiB is free on the machine | [Free some space](#disk-space), or lower **Free space floor** (`minFreeGiB`) |
+| **less than this volume's …: writes fail once the disk is full** | A warning: the volume is larger than what is free | Free space before it fills up, or use a smaller size |
+| **is leased to …, not to this workload**, **stop and detach it first** | Another service has this volume | Stop that one first |
+| **the disk of volume … is gone**, **has no meta.json** | A file below `block-volumes` was deleted or moved by hand | Put it back, or restore a backup into a new volume |
+| **the volume directory … is gone** | The disk with the volumes is not mounted | Mount it again, then restart the agent |
+| **is not writable**, **could not be made** | The volume directory cannot be used | Set **Volume directory** (`dir`) to a folder on a writable disk |
+| **has no sparse files** | The volume directory is on a file system that would reserve all sizes at once | Use ext4, XFS, btrfs or ZFS |
+| **cannot be opened from the host**, or **No file access on this volume driver** | The machine never opens a VM's disk | Start the service and use its **Files** tab |
+| **have no snapshots yet**, **This volume driver can't take snapshots** | Not possible with disk images | Make a [backup](/reference/cli/kild-backup-now/) with the method `archive` |
+| **cannot be copied to another machine yet** | Not possible with disk images | Make a backup, switch to **container** and restore it. A container's volume can move |
+| **can't change file owners** | The machine never opens a VM's disk. Updating the agent does not help | `chown` in the service's shell |
+
+#### Repair a damaged volume
+
+Never run a repair on the server itself: the content of that disk comes from the service, and a prepared one could attack the program that reads it. Stop the service, copy the disk to another machine that holds nothing important, and repair the copy there:
+
+```sh
+sudo cp --sparse=always /var/lib/kild-agent/block-volumes/<volume>/volume.ext4 /tmp/copy.ext4
+# on the other machine
+e2fsck -f copy.ext4
+```
+
+The message names the volume. Take the files you need out of the copy, and put them into a new volume through the service.
+
+### See everything a VM says
+
+If a VM starts and then ends, the service's log shows the last 20 lines of its console. For all of it:
+
+<Steps>
+
+1. In **Settings › Components**, right-click **microvm** and choose **Configure…**.
+
+2. Set **Keep consoles in** (`consoleDir`) to a folder such as `/var/log/kild-vms`, and turn on **Everything on the console** (`consoleVerbose`).
+
+3. Start the service again. Its VM now has a file there that ends in `.vm-console.log`.
+
+4. Turn both off afterwards: they slow starts down.
+
+</Steps>
+
+Each file holds up to 4 MiB (**Largest console file**, `consoleFileMiB`). Kild keeps the newest 50 (**Console files kept**, `consoleFiles`) whose VMs are gone, and deletes older ones. What the kernel says can contain names and paths from the service, so read a file before you send it to someone.
+
+### Still stuck
+
+`kild doctor --remote --bundle kild-diagnostics.txt` collects what a report needs: see [the diagnostic bundle](/guides/troubleshooting/#the-diagnostic-bundle). Add the service's log and the console file.
 
 All settings: [`c/microvm`](/reference/components/c-microvm/) and [`v/image`](/reference/components/v-image/).

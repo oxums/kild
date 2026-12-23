@@ -64,7 +64,7 @@ Tests whose names start with `TestReal`, and those marked KVM, start real VMs (`
 
 | Attack | What stops it | Test |
 |---|---|---|
-| Writing to the console without end | Firecracker drops what is over `consoleKiBPerSecond`; the monitor keeps the last `consoleKiB` in memory. On disk goes nothing, unless an admin sets `consoleDir` to find a fault: then the first `consoleFileMiB` of each VM, readable by root only | `TestConsoleFlood`, `TestFirecrackerCalls` |
+| Writing to the console without end | Firecracker drops what is over `consoleKiBPerSecond`; the monitor keeps the last `consoleKiB` in memory. On disk goes nothing, unless an admin sets `consoleDir` to find a fault: then the first `consoleFileMiB` of each VM, readable by root only, and the newest `consoleFiles` of VMs that are gone | `TestConsoleFlood`, `TestFirecrackerCalls`, `TestSweepConsoles` |
 | The same with the workload's ordinary output | It is slowed down to what the log takes, and the log rotates as a container's | `TestGuestLogBackpressure`, `TestRealLogFlood` (KVM) |
 
 ### The machine's own side

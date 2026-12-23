@@ -158,6 +158,10 @@ sudo systemctl restart kild-agent
 
 containerd somewhere other than `/run/containerd/containerd.sock`? Set `agent.containerd.address` in `/etc/kild/agent.yaml`.
 
+### MicroVMs do not start
+
+KVM is missing, a VM ends at once, a volume is empty or damaged, a sandbox is gone: every message with its fix is in [the guide to microVMs](/guides/microvms/#troubleshooting).
+
 ### The agent is not running
 
 **What:** the dashboard works but deploying containers does not. **Why:** `kild-agent` failed to start, usually because containerd is missing (above). **Fix:** `journalctl -u kild-agent -n 50 --no-pager`, fix what it says, then `sudo systemctl restart kild-agent`. If `kild doctor` flags the **Agent state directory**, run the command it prints: the agent refuses a state directory that is a symlink or not owned by root with mode 0700.
@@ -212,7 +216,7 @@ sudo modprobe br_netfilter && sudo sysctl -w net.bridge.bridge-nf-call-iptables=
 sudo kild agent images prune && sudo journalctl --vacuum-size=200M
 ```
 
-`kild agent images prune` removes images no service or sandbox uses, sandboxes' images included, and lists the ones it kept and who uses them. To move the data to a bigger disk, stop Kild, copy `/var/lib/kild`, and reinstall with `--data-dir`.
+`kild agent images prune` removes images no service or sandbox uses, sandboxes' images included, and lists the ones it kept and who uses them. MicroVMs keep volumes and images as disk files that grow: [where they are and how to get the space back](/guides/microvms/#disk-space). To move the data to a bigger disk, stop Kild, copy `/var/lib/kild`, and reinstall with `--data-dir`.
 
 ### The CLI cannot connect
 

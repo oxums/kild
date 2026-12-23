@@ -19,7 +19,7 @@ Without a second machine nothing changes: no port is open, and no node picker ap
 
 | On a node | On the server only, for now |
 |---|---|
-| Services, databases and crons, with their volumes | Functions, and volumes that share a size group |
+| Services, databases and crons, with their volumes | Functions, services in [microVMs](/guides/microvms/), and volumes that share a size group |
 | Sandboxes, with commands, files, terminals, exposed ports, pause, resume and snapshots, also on an environment's private network | Sandboxes of a project whose traffic leaves through Tailscale (`e/ts`) |
 | Coding tasks | Builds of services: the finished image is pulled by the node |
 | Dev boxes, with the browser editor, forwarded ports, shells, SSH, files, git and Dockerfile builds | Dev box prebuilds |

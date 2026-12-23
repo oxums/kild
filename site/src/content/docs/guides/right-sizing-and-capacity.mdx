@@ -56,7 +56,7 @@ Confidence is high with a full window, medium with less, and low when a warning 
 - **Committed**: the sum of the limits. Above 100% means the node is overcommitted; a service without a limit counts as unlimited and is listed.
 - **Free**: capacity minus committed.
 
-**Will it fit?** checks a new service (its sizes, or a template) or a copy of an existing one against a node. Memory and disk must fit; CPU only warns, because CPU is shared, not reserved.
+**Will it fit?** checks a new service (its sizes, or a template) or a copy of an existing one against a node. Memory and disk must fit; CPU only warns, because CPU is shared, not reserved. A service in a microVM needs [some memory on top of its limit](/guides/microvms/#memory-and-processors).
 
 Is the node full? [Add another one](/guides/nodes/#add-a-node). Kild then chooses a node for each replica, and a volume can [move](/guides/nodes/#services-with-a-volume) with its data.
 

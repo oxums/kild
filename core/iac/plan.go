@@ -36,6 +36,7 @@ type EnvPlan struct {
 	Warnings      []string             `json:"warnings,omitempty"`
 	// Document is the document apply writes (not sent).
 	Document *domain.Document `json:"-"`
+	secrets  []SecretChange
 }
 
 // Changed reports whether applying writes anything for this environment.
@@ -66,7 +67,16 @@ func PlanEnv(name, envID string, base int64, live *domain.Document, body *Body, 
 		}
 		return ep, problems
 	}
-	before, after := asMap(jsonValue(Export(live))), asMap(jsonValue(Export(doc)))
+	ep.secrets = secrets
+	ep.Refresh(live)
+	return ep, nil
+}
+
+// Refresh fills in what ep.Document changes about live, again when the document was edited since.
+func (ep *EnvPlan) Refresh(live *domain.Document) {
+	ep.Resources, ep.Fields, ep.Add, ep.Change, ep.Destroy = []ResourceChange{}, nil, 0, 0, 0
+	secrets := ep.secrets
+	before, after := asMap(jsonValue(Export(live))), asMap(jsonValue(Export(ep.Document)))
 	br, ar := asMap(before["resources"]), asMap(after["resources"])
 	delete(before, "resources")
 	delete(after, "resources")
@@ -129,7 +139,6 @@ func PlanEnv(name, envID string, base int64, live *domain.Document, body *Body, 
 		}
 	}
 	ep.Destructive = ep.Destroy > 0
-	return ep, nil
 }
 
 // replaceField sets fc in fields, replacing a change of the same value or of

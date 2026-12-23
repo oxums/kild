@@ -109,6 +109,9 @@ func (v *Resolver) target(ns string) string {
 	return ""
 }
 
+// Has reports whether a namespace names a resource of the document.
+func (v *Resolver) Has(ns string) bool { return v.target(ns) != "" }
+
 // resolve returns the node ref points at from resource self ("" for shared
 // values) and the kind of key it found ("user", "export", "platform",
 // "shared"); both empty when unknown. Function calls resolve to nothing.

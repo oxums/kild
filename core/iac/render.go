@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
@@ -19,6 +20,13 @@ var (
 	SetBaseEnvironment = config.NewString("iac.pull.base_environment", "production",
 		config.Desc("Base environment on pull", "When kild pull exports several environments, this one becomes the file's base and the others are written as overrides of it. If it is not among them, the first by name is used."),
 		config.In(config.ScopeWorkspace, config.ScopeProject), config.GroupOf("Infrastructure as code"))
+	// One resource by its key (one.go, D376).
+	SetResourceRetries = config.NewInt("iac.resource.retries", 10,
+		config.Desc("Retries when resources change at once", "Terraform changes many resources of an environment at the same time. A change that finds the environment changed meanwhile is made again on the newest revision, this many times, before it answers that the environment is busy."),
+		config.Range(0, 100), config.IsAdvanced(), config.GroupOf("Infrastructure as code"))
+	SetResourceRetryWait = config.NewDuration("iac.resource.retry_wait", 50*time.Millisecond,
+		config.Desc("Wait before such a retry", "The first wait; it grows with each retry, and a random part keeps the changes from meeting again."),
+		config.UnitOf("ms"), config.Range(1, 5000), config.IsAdvanced(), config.GroupOf("Infrastructure as code"))
 )
 
 // PullFile builds the file for live bodies by environment name: base becomes

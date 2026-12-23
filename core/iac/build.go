@@ -275,6 +275,8 @@ func Build(body *Body, live *domain.Document, o Options) (*domain.Document, []Se
 		dr.Files = b.files(path, id, r.Files, lr)
 		doc.Resources[id] = dr
 	}
+	keepDependsOn(live, doc)
+	keepRotation(live, doc)
 	if len(body.SharedVariables) > 0 {
 		doc.SharedVariables = map[string]domain.Variable{}
 		for _, name := range sortedKeys(body.SharedVariables) {
@@ -310,6 +312,49 @@ func Build(body *Body, live *domain.Document, o Options) (*domain.Document, []Se
 	return doc, b.secrets, b.warnings, b.problems
 }
 
+// keepDependsOn carries over which resources wait for which: the file form has no
+// place for it, so it says nothing about it. What waits for a resource that is
+// gone no longer does.
+func keepDependsOn(live, doc *domain.Document) {
+	for id, r := range doc.Resources {
+		lr := live.Resources[id]
+		if lr == nil {
+			continue
+		}
+		r.DependsOn = nil
+		for _, d := range lr.DependsOn {
+			if doc.Resources[d.Service] != nil {
+				r.DependsOn = append(r.DependsOn, d)
+			}
+		}
+	}
+}
+
+// keepRotation never takes back "Rotate tokens" of a queue or key-value store:
+// with a lower generation the tokens that were meant to die work again.
+func keepRotation(live, doc *domain.Document) {
+	for id, r := range doc.Resources {
+		lr := live.Resources[id]
+		if lr == nil || r.Kind != domain.KindQueue && r.Kind != domain.KindKV {
+			continue
+		}
+		var was, now struct {
+			Config struct{ TokenGeneration int64 }
+		}
+		if json.Unmarshal(lr.Spec, &was) != nil || json.Unmarshal(r.Spec, &now) != nil && len(r.Spec) > 0 || was.Config.TokenGeneration <= now.Config.TokenGeneration {
+			continue
+		}
+		spec := map[string]any{}
+		_ = json.Unmarshal(r.Spec, &spec)
+		cfg, _ := spec["config"].(map[string]any)
+		if cfg == nil {
+			cfg = map[string]any{}
+		}
+		cfg["tokenGeneration"], spec["config"] = was.Config.TokenGeneration, cfg
+		r.Spec, _ = json.Marshal(spec)
+	}
+}
+
 func escape(s string) string { return strings.NewReplacer("~", "~0", "/", "~1").Replace(s) }
 
 // variable converts one variable; ok false when it has a problem.
@@ -342,7 +387,11 @@ func (b *builder) variable(path, owner, name string, v Var, live map[string]doma
 	if !ok {
 		return domain.Variable{}, false
 	}
-	return domain.Variable{Value: val, Sealed: true, Scope: v.Scope}, true
+	out := domain.Variable{Value: val, Sealed: true, Scope: v.Scope}
+	if had {
+		out.Rotation = prev.Rotation // the file form has no place for it
+	}
+	return out, true
 }
 
 // sealed decides a secret's stored ciphertext: the live one when kept or
@@ -441,7 +490,8 @@ func (b *builder) files(path, resID string, in []FileMount, lr *domain.Resource)
 		if !had {
 			id = domain.NewID("file")
 		}
-		fm := domain.FileMount{ID: id, Path: f.Path, Content: f.Content, Encoding: f.Encoding, Sealed: f.Sealed, Variable: f.Variable, Shared: f.Shared, Template: f.Template, Mode: f.Mode}
+		fm := domain.FileMount{ID: id, Path: f.Path, Content: f.Content, Encoding: f.Encoding, Sealed: f.Sealed, Variable: f.Variable, Shared: f.Shared, Template: f.Template, Mode: f.Mode,
+			OnChange: prev.OnChange, ReloadSignal: prev.ReloadSignal, ReloadCommand: prev.ReloadCommand} // the last three have no place in the file form
 		if f.Sealed {
 			content, ok := b.sealed(p, resID, "file:"+id, f.Content, f.FromEnv, prev.Content, had && prev.Sealed)
 			if !ok {

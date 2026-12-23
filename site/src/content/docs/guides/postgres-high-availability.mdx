@@ -17,7 +17,7 @@ Kild builds the group from [Patroni](https://patroni.readthedocs.io/), [etcd](ht
 - **You can go back for 7 days**, with everything written since.
 
 <Aside type="caution" title="Build the image first">
-The image the members run (`pgha.image`) is not published yet. Until it is, the plan says that it can't be started, and nothing is stopped. [Build it yourself](#your-own-image) until then.
+The image the members run (`pgha.image`) is not published yet. Until it is, the plan says **The group's image can't be started**, and nothing is stopped or changed. [Build it yourself](#your-own-image): two commands and one setting.
 </Aside>
 
 ## What your machines can give you
@@ -31,6 +31,8 @@ Kild says it before you start, and on the database's page ever after:
 | 1 | **A crashed process, not a dead machine.** Good for trying it out, not for protection |
 
 Why three: a machine that hears nothing from the other one can't know whether that is dead or only the line between them. If it took over on a guess, there could be two primaries, and the writes of one of them would be lost. With three, the two that still see each other are the majority. The third machine may be small: it can hold nothing but a vote and the two small proxies, together at most about 400 MiB of memory.
+
+With two machines, keep the primary on the one that does **not** run Kild. If Kild's own machine dies with the primary on it, nobody can press Promote until Kild is back. The page says so when it is the case, and [Switch over](#switch-over) moves the primary. With three, a failover needs no Kild.
 
 [Add machines](/guides/nodes/) first. Kild puts each copy and each vote on a machine of its own, and never calls two copies on one machine more than they are.
 
@@ -100,6 +102,8 @@ Without waiting, a replica usually lacks a few milliseconds of writes. One that 
 
 With waiting, the primary goes on alone when no replica is there, and nothing fails over until one has caught up. If you prefer that writes stop instead, turn on `pgha.synchronous.strict`.
 
+**A primary that freezes and wakes up again** is a special case: its machine was paused, or its disk stood still for longer than `pgha.ttl`. Another member has taken over by then. For a moment, before the old one looks at the votes again, it could still take a write. When writes wait for a replica, such a write is never acknowledged. When they don't wait, it is lost. The page shows this behind the question mark next to **Votes**.
+
 A connection that breaks during a commit leaves your application without an answer. The write may be there or not, as with any Postgres. Look before you repeat it.
 
 <Aside type="caution" title="It is not a backup">
@@ -112,7 +116,9 @@ A `DELETE` without a `WHERE` reaches every replica at once. Keep [backups and po
 
 **If the third machine dies**, the one with only a vote, everything works and the page turns amber: one more loss would stop writes.
 
-**If all voters are unreachable** but the members reach each other, the primary goes on.
+**If all voters are unreachable** but the members reach each other, the primary goes on. As soon as it loses one member too, it stops taking writes.
+
+**If only the line to the primary's machine breaks**, the primary can't renew its vote and stops taking writes within `pgha.ttl`, before another member takes over. So there are never two.
 
 **If the replica was too far behind**, nothing takes over by itself. The page says how much would be lost, and you choose: bring the old primary back, or promote.
 
@@ -122,9 +128,17 @@ A `DELETE` without a `WHERE` reaches every replica at once. Keep [backups and po
 kild db ha db --promote
 ```
 
-Kild refuses while the primary answers. If its machine can't be reached, Kild asks whether it is really off. That question matters: programs on that machine could go on writing to the old primary, and those writes would be lost. Switch the machine off, or pull its network cable, before you say yes.
+Kild refuses while the primary answers. It takes the member that has the most of the log, unless you name one with `--to`, and says what that one lacks.
 
-When it comes back, the old primary does not serve again. It becomes a replica.
+If the primary's machine can't be reached, Kild asks whether it is really off. With several machines out of reach, it names them all, because any of them may have the primary. Take the question seriously: with two machines nobody can take the role away from the old primary, so programs on its machine can go on writing to it, and those writes would be lost.
+
+<Aside type="caution" title="Off means without power">
+Switch the machine off, or stop it at your provider, before you say yes. Pulling its network cable is not enough: the programs on it still reach the database on it.
+</Aside>
+
+In a script: `kild db ha db --promote --machine-is-off --yes`, only after you made sure.
+
+When it comes back, the old primary does not serve again. It becomes a replica, and what only it had is gone.
 
 ## Switch over
 
@@ -138,6 +152,7 @@ Leave `--to` out for the member that is furthest. Writes stop for a few seconds.
 
 ## Change the group
 
+- **Whether writes wait for a replica**: `--convert --sync` or `--async`. Nothing restarts.
 - **Memory, processors, variables, public ports**: change them on the database. The other members get the same, one after the other, the primary last by switching over.
 - **More machines**: the page offers to arrange the group again as soon as they would make it better.
 - **Password**: [rotate it](/guides/secret-rotation/) as for any database. All members get it, and the password the members use among themselves changes too.
@@ -161,50 +176,149 @@ Deleting the database deletes its group. The primary's volume stays in the proje
 
 ## Your own image
 
-Members run the official Postgres image with Patroni in it (`pgha.image`). If the database uses extensions like pgvector or PostGIS, build one on the image you use now, and push it to a registry your machines can pull from:
+Members run the official Postgres image with Patroni in it (`pgha.image`). You need an image of your own while Kild's is not published, and when the database uses extensions like pgvector or PostGIS. On any machine with Docker and git, for a database on Postgres 18:
 
 ```sh
-git clone https://github.com/lu2000luk/kild && cd kild
-docker build --build-arg BASE=pgvector/pgvector:pg18-trixie -t registry.example.com/postgres-ha:18 images/postgres-ha
+docker build --build-arg BASE=postgres:18 -t registry.example.com/postgres-ha:18 https://github.com/oxums/kild.git#master:images/postgres-ha
 docker push registry.example.com/postgres-ha:18
 kild config set pgha.image 'registry.example.com/postgres-ha:{major}'
 ```
 
-The base has to be Debian based and run the same major version as the database. Kild starts the image and looks into it before it changes anything.
+- **`BASE` is the image your database runs now**, for example `pgvector/pgvector:pg18-trixie`. Then the extensions are in it, and text sorts as before. The plan's message has the line with your image in it, ready to copy.
+- It has to be based on Debian and run the same major version. An Alpine image does not work.
+- `{major}` stands for the version, so one setting serves databases on several versions. Build and push one image for each.
+- Every machine of the group pulls the image. If your registry wants a login, an admin puts it into **Registry logins** of the container runtime (**Settings**, **Components**).
 
-## When something is in the way
+Kild starts the image and looks into it before it changes anything.
 
-| Message | Cause | Fix |
+## Troubleshooting
+
+Search this page for the words you see. Every message also says why it came and what to do; this list has more about the usual causes. `…` stands for a name.
+
+Where to look further:
+
+| | |
+|---|---|
+| `kild db ha db` | The state of the group, what the last change did, and what is wrong |
+| `kild logs db` | The first member: Postgres and Patroni, which says why it leads or does not |
+| `kild logs db-2` | The second member, and so on |
+| `kild nodes list` | Whether the machines answer, with warnings about their clocks |
+| `kild doctor` | Kild itself and its machine |
+
+### Make highly available is refused
+
+The check runs before anything is stopped. Fix what it says, then **Check again**.
+
+| Message | Meaning | Do |
 |---|---|---|
-| The group's image can't be started | It is not published, or the server can't pull it | [Build your own](#your-own-image) |
-| The group's image lacks … | The database uses extensions the image does not have | [Build it on your image](#your-own-image) |
-| The database runs on another C library than the group's image | It runs on Alpine, which sorts text differently | Move the data to `postgres:<version>` with a backup and restore first |
-| The group's image has another version of the C library | Indexes on text may be in another order | Deploy the newest `postgres:<version>`, run `REINDEX DATABASE` and `ALTER DATABASE … REFRESH COLLATION VERSION`, then try again |
-| Postgres … is too old for a group | It runs a version before 14 | [Upgrade it](/guides/upgrade-postgres/) first |
-| … has 2 volumes | Members copy the data directory and nothing else | Use one volume |
-| Data outside of the data directory | Tablespaces, or `pg_wal` is a link | Move it back inside |
-| postgresql.conf is outside of the data directory | Each member needs the same file | Use `ALTER SYSTEM SET …`, or the file in the data directory |
-| Another server replicates from this one | Patroni would remove its slot | Drop the slot if nothing uses it |
-| 3 copies need 3 machines | There are fewer | Ask for fewer replicas, or [add a machine](/guides/nodes/) |
-| No machine has room | Memory is short | Lower the database's memory limit, or add a machine |
-| Too little disk space | The primary keeps its log for a replica that is away | Give the volume more room |
-| … is the primary and answers | You asked to promote another one | Switch over instead |
-| Is … really off? | Its machine can't be reached | Switch it off, then `--machine-is-off` |
-| … took over meanwhile | The group failed over while the change was on its way. Nothing was changed | Start it again |
-| Too much of the group can't be reached | Kild can't see most voters. If they run, another member would take over as soon as the primary stops | Repair the connection to those machines (`kild nodes list`), then try again |
-| … waits for … | The last change stopped before the member with the newest data was the primary | Look at that member's logs and deploy it. If it is lost for good, `--promote --to` the other one |
-| The primary stopped during the copy | No replica has the data yet | Look at its machine and its logs: the copy goes on when it is back. If it is lost for good, restore a backup. Older copies the change was to replace are still in the project as volumes |
-| … would not start again | The container backend or volume driver in Settings was changed since the group started, and its data is with the old one | Set it back as the message says, then try again. Nothing was stopped |
-| … does not start again | The conversion did not work, and the single Postgres failed three times too | It is as before, on its own volume. Fix what its deployment log says, then deploy it |
-| The time to go back is over | `pgha.revert.window` has passed | `kild config set pgha.revert.window 0` |
+| **The group's image can't be started** | It is not published, its name is wrong, or a machine may not pull it. The second line has the runtime's own words | [Build your own](#your-own-image). `denied` or `unauthorized`: add the login. `no such host`: that machine has no internet or DNS |
+| **The group's image is not here yet** | It is still being downloaded | Wait a minute, then **Check again** |
+| **The group's image lacks** … | The database uses extensions or libraries that the image does not have | [Build it on the image you use now](#your-own-image) |
+| … **has no Patroni** | `pgha.image` names an ordinary Postgres image | [Build one with Patroni](#your-own-image) |
+| … **holds Postgres** … | The image has another major version than the database | Put `{major}` into `pgha.image`, or name an image of the same version |
+| **The database runs on another C library than the group's image** | It runs on Alpine, which sorts text differently. Its indexes would give wrong answers | [Back it up](/reference/cli/kild-backup/), switch the image to `postgres:<version>` with an empty volume, restore the backup, then try again |
+| **The group's image has another version of the C library** | Indexes on text may be in another order in it | Deploy the newest `postgres:<version>`, then run `REINDEX DATABASE` and `ALTER DATABASE … REFRESH COLLATION VERSION` in every database. Or [build the image on yours](#your-own-image) |
+| **Postgres** … **is too old for a group** | It is older than 14 | [Upgrade it](/guides/upgrade-postgres/) first |
+| … **is not a superuser** | The user in `POSTGRES_USER` may not manage the server | As a superuser: `ALTER ROLE "…" SUPERUSER;` |
+| … **is a replica of another server** | A group starts from a server that takes writes | `SELECT pg_promote();` |
+| **The database "postgres" is missing** | Patroni connects to it | `CREATE DATABASE postgres;` |
+| … **is outside of the data directory** | `postgresql.conf` or `pg_hba.conf` is a file of this container only | Use `ALTER SYSTEM SET …`, or the file in the data directory. Take the other file and its `-c` option away and deploy |
+| **The data is not on the volume** | Postgres writes to a folder that no volume holds | Mount the volume there, or set `PGDATA` to a folder of it |
+| **Data outside of the data directory** | There are tablespaces, or `pg_wal` is a link | Move them back inside |
+| … **has 2 volumes** | Members copy the data directory and nothing else | Move the rest into the data volume or another service, and take the other volumes off |
+| … **has no volume** | The data lives in the container and is gone with it | Attach a volume and deploy |
+| **Another server replicates from this one** | Patroni would remove its slot | If nothing uses the slot: `SELECT pg_drop_replication_slot('…');` |
+| **Logical replication starts over after a failover** | A note, nothing is in the way. The slot is on the primary only | After a failover, create the slot again. From Postgres 17 on you can create it with `failover = true` |
+| **synchronous_standby_names is set already** | Patroni decides that in a group | `ALTER SYSTEM RESET synchronous_standby_names;` and `SELECT pg_reload_conf();` |
+| **Too little disk space** | The primary keeps its log for a replica that is away | Raise the volume's **Size**, or free space on its disk |
+| **3 copies need 3 machines** | There are fewer that can take one | Ask for fewer replicas, or [add a machine](/guides/nodes/) |
+| **No machine has room for every part of the group**, **Two copies would be on one machine**, **Two voters would be on one machine** | Memory is short somewhere. The message names the machine | Free memory there, lower the database's memory limit, or [add a machine](/guides/nodes/) |
+| **The machine with the data does not answer** | The first member starts on the volume that is there | Bring the machine back: `kild nodes list` |
+| … **is not a Postgres database** | Groups are for Postgres | Other engines have templates: `kild templates --category database` |
+| … **is not running** | The check asks the running database | Deploy it, or resume it |
+| **Kild can't ask** … **about itself** | The login did not work, or the database does not answer | Set `POSTGRES_USER` and `POSTGRES_PASSWORD` to what the database has, and look at its logs |
+| **High availability is turned off** | An admin turned `pgha.enabled` off | `kild config set pgha.enabled true` |
+| **A backup of this database runs**, **A restore or an upgrade of this database is open**, **The database is being deployed**, … **is being changed already** | One thing at a time | Wait until it is over, or end it: `kild backup list`, `kild backup restores` |
 
-### Nothing takes over
+### A change stopped
 
-`kild db ha db` says why in its first lines. The usual reasons are too few voters, or a replica that is too far behind. The members' logs have Patroni's own words: `kild logs db` for the first, `kild logs db-2` for the second.
+Kild goes back to what was before, and says so. These stay on the page until you dismiss them.
 
-### A replica never finishes copying
+| Message | Meaning | Do |
+|---|---|---|
+| **The backup before the conversion failed** | Nothing was changed yet | `kild backup show <id>` says why. Fix that and start again |
+| … **did not start** | A part's deployment failed. The message names it | Open its deployment log, fix what it says, then try again |
+| … **does not start again** | The change did not work, and the single Postgres failed three times too | It is as before, on its own volume. Fix what its deployment log says, then deploy it |
+| **The primary did not stop cleanly** | It was still busy when its time was up, so nobody can tell whether the other one has everything. The group goes on as it was | `kild config set deploy.stop.grace 2m`, then try again |
+| **The primary's machine stopped answering**, **The primary stopped answering** | It went away while the change ran | Bring its machine back and try again. If it is lost: [Promote](#promote-by-hand) |
+| **The primary stopped during the copy** | No replica has the data yet, so none can take over | The copy goes on when the primary is back. If it is lost for good, restore a backup. Copies that the change was to replace are still in the project as volumes |
+| … **took over meanwhile** | The group failed over while the change was on its way. Nothing was changed | Start it again |
+| **Too much of the group can't be reached** | Kild can't see most voters. If they run, another member would take over as soon as the primary stops | Repair the connection to those machines (`kild nodes list`), then try again |
+| … **has newer data than** … | The group failed over once more than Kild knew | Promote the one with the newer data: the message has the command |
+| … **would not start again** | The container backend or volume driver in Settings was changed since the group started, and its data is with the old one | Set it back as the message says. Nothing was stopped |
+| **The group refused to switch over** | Patroni's own words follow. Usually the replica has not caught up | Wait until its lag is small, or choose another member |
 
-It copies from the primary over the network. If the primary writes faster than the replica can follow, raise `pgha.max_retained`, which is how much log the primary keeps for it.
+### Switch over, Promote or Go back is refused
+
+| Message | Meaning | Do |
+|---|---|---|
+| **Is** … **really off?**, **Are** … **and** … **really off?** | Those machines can't be reached, and one of them may have a primary that takes writes | [Cut their power](#promote-by-hand), then say yes, or add `--machine-is-off` |
+| … **is the primary and answers**, … **is the primary and runs** | Promoting another one could make two primaries | Use [Switch over](#switch-over). If only Kild can't reach it, repair that connection: the database works |
+| … **runs, and has everything** | The old primary only stopped because too few voters answer | Promote that one: nothing is lost then |
+| **The group has no primary now** | A switchover, a new arrangement and going back start at the primary | Wait for the group to choose one, or [promote a member](#promote-by-hand) |
+| … **does not follow the primary** | It still copies, or lost the connection | Wait until its state is **Follows the primary**, or choose another member |
+| … **does not answer**, **No other member of** … **answers** | Only a member that runs can take over | Bring its machine back, or look at its logs |
+| … **is the primary already** | There is nothing to switch | Choose another member |
+| … **is not a member of** … | The name after `--to` is wrong | The message lists the members |
+| … **is a single Postgres** | There is no other member | [Make it highly available](#make-a-database-highly-available) first |
+| … **is arranged like that already** | Nothing would change | Add a machine, or change the number of replicas or a setting first |
+| **The time to go back is over** | `pgha.revert.window` has passed | `kild config set pgha.revert.window 0`, then try again |
+
+### A part of the group can't be changed
+
+| Message | Meaning | Do |
+|---|---|---|
+| … **can't be changed like this**, … **is a part of a group** | Image, volume, machine and start of a member belong to the group | Change the database itself, or the group: `kild db ha db` |
+| … **can't be stopped on its own** | The group would count it as lost and fail over | Move the primary with `--switchover`, or go back with `--revert` to pause a single Postgres |
+| … **can't be made a part of a group by hand** | A project file has an `ha` field | Leave it out, and use `kild db ha db --convert` |
+| **An older deployment can't come back here** | A rollback would start another arrangement next to the one there is | Restore a backup to use older data |
+| … **waits for** … | The last change stopped before the member with the newest data was the primary | Look at that member's logs and deploy it. If it is lost for good: `--promote --to` the one that waits |
+
+### What the page says
+
+| Message | Meaning | Do |
+|---|---|---|
+| **No primary: writes fail** | Nobody may take writes. The line below says why: a machine that is away, too few voters, or replicas that lack too much | Bring the machines back, or [promote a member](#promote-by-hand) |
+| **Failing over** | The others noticed, and choose | Wait up to `pgha.ttl` and a few seconds |
+| **Works, but nothing can take over** | One more loss stops writes: too few voters, or no replica that has the data | Bring the named machines or members back |
+| **Works, with less protection** | A replica or a voter is missing | The same, with less hurry |
+| **Kild can't reach the primary** | The database works for whoever reaches it. Only the line to Kild is broken | Repair it: `kild nodes list` |
+| **Nothing heard yet** | Kild just started, or the change is seconds old | Wait a moment |
+| **The certificates of** … **group end on** … | The members prove who they are with certificates that Kild renews. It could not | Bring every machine of the group back, or arrange it again: `kild db ha db --convert` |
+| **Moments around the failover of** … **can't be restored** | What the old primary had not sent was never in the archive | Nothing is broken. Restore to a moment before or after. [More](/guides/point-in-time-recovery/#gaps) |
+| **The archive waits for the primary of** … | A failover is on its way | It goes on by itself |
+
+### It runs, but something is wrong
+
+**Nothing takes over.** `kild db ha db` says why in its first lines: too few voters, or a replica that lacks more than `pgha.max_lag_on_failover`. With two machines nothing takes over by itself: [you press Promote](#promote-by-hand).
+
+**The application shows errors after a failover.** The proxies end connections to the old primary, and the application has to open new ones. Use a pool that checks a connection before it hands it out. If it writes to a member's own name such as `db-1.internal`, change that to `db.internal`.
+
+**Writes fail with "cannot execute … in a read-only transaction".** The application is connected to a replica: it uses `db-ro.internal`, or a member's own name. Writes go to `db.internal`.
+
+**The new primary changes again and again.** Look for `ttl` and `timed out` in the members' logs. The usual cause is a disk that stands still for seconds, or a slow line between the machines. Raise `pgha.ttl`, and `pgha.voter.heartbeat` when a round trip between the machines takes longer than that.
+
+**Writes are slow since the conversion.** Writes wait for a replica. If the machines are far apart, turn that off: `kild db ha db --convert --async`. Read [what can be lost](#what-can-be-lost) first.
+
+**Writes hang.** With `pgha.synchronous.strict` on, nothing is committed while no replica is there. Bring a replica back, or turn it off: `kild config set pgha.synchronous.strict false`.
+
+**A replica never finishes copying.** It copies from the primary over the network. If the primary writes faster than the replica can follow, raise `pgha.max_retained`, which is how much log the primary keeps for it.
+
+**The parts don't trust each other** (`certificate is not yet valid`, `x509` in the voters' or members' logs). A machine's clock is more than a few minutes off. `kild nodes list` warns about it. On that machine: `sudo timedatectl set-ntp true`.
+
+**Nobody becomes the primary after a change of settings.** `pgha.watchdog` is `required`, and containers have no such device. Set it back: `kild config set pgha.watchdog auto`.
+
+**The disk of the primary fills up.** It keeps its log for a member that is away, up to 10% of the volume. Bring that member back, or set the limit: `pgha.max_retained`.
 
 ## Settings
 
@@ -222,7 +336,7 @@ Change them in **Settings**, or with `kild config set pgha.ttl 45s`. Most can di
 | `pgha.failsafe` | on | The primary goes on when only the voters are unreachable |
 | `pgha.revert.window` | 7 days | How long the way back is offered |
 | `pgha.max_retained` | automatic | Log kept for a replica that is away. Automatic: 10% of the volume |
-| `pgha.image` | Kild's | Image of the members. `{major}` is the version |
+| `pgha.image` | Kild's | [Image of the members](#your-own-image). `{major}` is the version |
 | `pgha.voter.memory` | 128 MiB | Memory limit of a voter |
 | `pgha.voter.heartbeat` | 250 ms | Raise it when the round trip between your machines is longer than this |
 | `pgha.degraded_after` | 2 minutes | How long a group may be incomplete before you are told |

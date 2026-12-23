@@ -726,8 +726,12 @@ func TestIsolatedQueue(t *testing.T) {
 				t.Error(err)
 				return
 			}
+			// Until two ran together once: on a slow machine the next one takes longer to start than any fixed wait.
+			for seen, end := 0, time.Now().Add(10*time.Second); seen < 2 && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+				f.set(func() { most = max(most, len(f.vms)); seen = most })
+			}
+			time.Sleep(20 * time.Millisecond) // room for a third, which must not come
 			f.set(func() { most = max(most, len(f.vms)) })
-			time.Sleep(50 * time.Millisecond)
 			v.Close()
 		})
 	}

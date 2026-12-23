@@ -83,6 +83,7 @@ Kild sets these on every service with no setup, among others:
 | `KILD_PRIVATE_DOMAIN` | `<service>.internal` |
 | `KILD_GIT_COMMIT_SHA`, `KILD_GIT_BRANCH`, `KILD_GIT_REPO_NAME`, … | The deployed commit |
 | `KILD_DEPLOYMENT_ID`, `KILD_REPLICA_INDEX` | Run time only |
+| `KILD_REPLICA_REGION` | The region of the node the replica runs on, when it has one. Run time only |
 | `KILD_VOLUME_MOUNT_PATH` | Where the first attached volume is mounted |
 
 Names starting with `KILD_` are reserved: you cannot create your own.

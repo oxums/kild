@@ -162,6 +162,10 @@ containerd somewhere other than `/run/containerd/containerd.sock`? Set `agent.co
 
 **What:** the dashboard works but deploying containers does not. **Why:** `kild-agent` failed to start, usually because containerd is missing (above). **Fix:** `journalctl -u kild-agent -n 50 --no-pager`, fix what it says, then `sudo systemctl restart kild-agent`. If `kild doctor` flags the **Agent state directory**, run the command it prints: the agent refuses a state directory that is a symlink or not owned by root with mode 0700.
 
+### Several nodes: a replica waits, a volume does not move, a node does not answer
+
+Look at **Settings › Nodes** first, then run `kild nodes where` in the project's directory: it names the reason for each replica and volume. The [Nodes guide](/guides/nodes/#troubleshooting) lists every message, with its cause and its fix.
+
 ### Services have no internet
 
 | Cause | Fix |

@@ -9,7 +9,9 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 
 A node is another machine that works for your Kild. It runs an agent and no server: no dashboard, no database, no open port. You see and manage it on **Settings › Nodes**, or with `kild nodes`.
 
-With two nodes, a service with two replicas keeps answering while one of them is off.
+With two nodes, a service with two replicas keeps answering while one of them is off, as long as visitors can [reach the other one](#public-traffic-on-a-node).
+
+It costs you the second machine and some room on it. A volume needs its space twice for a while when it moves, and replicas can only start elsewhere if other nodes have memory free.
 
 Without a second machine nothing changes: no port is open, and no node picker appears anywhere.
 
@@ -32,11 +34,11 @@ From the second node on, Kild chooses a node for each replica of each new deploy
 
 Kild leaves out nodes that cannot run it: unreachable or closed for new work, another processor than the image is for, not enough memory. Of the others it takes the one with the fewest replicas of this service, then the fullest, then one that has the image already. So two replicas end up on two nodes. If no node fits, the deployment waits, says why for each node, and starts when one does.
 
-**Why is it there?** The deployment's page lists each replica with its node. **Why here?** beside it shows which nodes Kild looked at and why it left the others out. `kild nodes where` prints the same for the whole environment. On the canvas, a service shows one dot per node once its replicas are on more than one.
+**Why is it there?** The deployment's page lists each replica with its node. **Why here?** beside it shows which nodes Kild looked at and why it left the others out. `kild nodes where` prints the same for the whole environment. On the canvas, a service shows one dot per replica once they are on more than one node, and one that waits or does not answer looks different.
 
 ### Choose where a service runs
 
-Open the service's **Settings › Deploy › Where it runs**:
+Open the service's **Settings › Resources › Where it runs**:
 
 - **Anywhere** is the default.
 - **By region** sets how many replicas run in each region. Give a node its region on its page, or with `kild nodes set berlin-1 --region eu-central`. The server has one too: `kild nodes set server --region eu-west`.
@@ -50,11 +52,15 @@ config:
     regions: { eu-west: 2, us-east: 1 }
 ```
 
-or `placement: { nodes: [berlin-1] }`. A region or node that does not exist is refused, with the ones that do.
+or `placement: { nodes: [berlin-1] }`. The regions' numbers replace `replicas`, and are at most 10 together. `spread: pack` or `spread: spread` overrides `placement.strategy` for this service. A region or node that does not exist is refused, with the ones that do. In [`kild.ts`](/guides/project-file-in-typescript/) it is the same `config: { placement: … }`.
 
-Each replica on a node with a region gets it as `KILD_REPLICA_REGION` (`RAILWAY_REPLICA_REGION` works too).
+The choice counts from the next deployment. To undo it, choose **Anywhere** or remove `placement` from the file, then deploy. `kild nodes set berlin-1 --region ""` takes a node out of its region.
 
-To keep services off the machine Kild runs on, turn off **Run services on the server** (`placement.use_server`).
+Each replica on a node with a region gets it as `KILD_REPLICA_REGION`. Services with Railway's variables get `RAILWAY_REPLICA_REGION` too.
+
+To keep services off the machine Kild runs on, turn off **Run services on the server** (`placement.use_server`). To switch all of this off, so that new deployments run on the server only: `kild flags off flags.placement`.
+
+Some things always go through the server: ports of TCP and UDP services that sleep, and domains that reach you through a tunnel.
 
 ### Services with a volume
 
@@ -63,14 +69,21 @@ A volume is on one node, and its service runs there, always with one replica. Tw
 To bring it to another node, open the volume and choose **Move to another node…**, or run:
 
 ```sh
+kild volumes move pgdata --plan          # where it can go, how long it takes
 kild volumes move pgdata --to berlin-1
 ```
+
+If you name no node, Kild takes the best one. All volumes of a service move together.
 
 Kild says first how long the copy and the downtime will take. It copies the files while the service runs, stops it, copies what changed since, and starts it on the other node. For a database that is mostly the time to copy its newest writes and to start.
 
 **If anything fails on the way, or you cancel, the service runs again where it was, with its data.** The volume belongs to the new node only once the copy is complete.
 
-The old copy stays on the node it came from for 7 days (`placement.move.keep_old`), so you can move back. Delete it sooner on the volume's page, or with `kild volumes delete-copy pgdata berlin-1`. Before Kild deletes one by itself, it looks whether the volume is really on the other node. If it is not, for example because that disk was replaced, the copy stays until you delete it.
+- **Follow it:** the move goes on when you close the window or press Ctrl+C. **Show the move to berlin-1** in the service's menu opens it again, and so does `kild volumes move pgdata`.
+- **Cancel it:** **Cancel the move**, or `kild volumes move pgdata --cancel`. That works until visitors are sent to the new node.
+- **Move it back:** **Move back to server…**, or `kild volumes move pgdata --to server`. **The data as it is now** goes back with it, over the old copy. To go back to how the data was before the move, choose **From** and its time (`--use-copy`). What was written since then stays on the other node until you delete it.
+
+The old copy stays on the node it came from for 7 days (`placement.move.keep_old`). Delete it sooner on the volume's page, or with `kild volumes delete-copy pgdata berlin-1`. Before Kild deletes one by itself, it looks whether the volume is really on the other node. If it is not, for example because that disk was replaced, the copy stays until you delete it.
 
 A copy that stands still for 15 minutes (`placement.move.stall_timeout`) counts as failed.
 
@@ -86,8 +99,12 @@ kild nodes set berlin-1 --public --address 203.0.113.7
 
 Ports 80 and 443 have to be open and free on that machine. Kild then runs a router there with the certificates of your domains, and answers from replicas on that node first.
 
-- **With a DNS provider linked** (**Settings › DNS**), your domains get the addresses of all nodes that serve public traffic. When one stops answering, its address is removed after a minute (`placement.dns.remove_after`), except the last one. Browsers try the next address by themselves until then.
+- **With a DNS provider linked** (**Settings › Networking › [Domains and DNS](/guides/dns/)**), your domains get the addresses of all nodes that serve public traffic. When one stops answering, its address is removed after a minute (`placement.dns.remove_after`), except the last one. Browsers try the next address by themselves until then.
 - **Without one,** add the node's address to your domains' A or AAAA records yourself. Kild shows what is missing, and cannot take the address out when the node is off.
+
+To stop, turn the switch off or run `kild nodes set berlin-1 --public=false`. The node's address leaves the DNS records Kild keeps, and its router stops a little later, once resolvers have forgotten the address. What runs there keeps running. Records you made yourself you have to change yourself, before you turn it off.
+
+The server needs `n/caddy` as its default router, because no other one can hand its certificates to nodes.
 
 Turning it on for the first node changes custom domains that were a CNAME into A and AAAA records. For a moment there is neither, so do it at a quiet time.
 
@@ -194,14 +211,21 @@ After 30 seconds without a sign of life a node counts as unreachable, and admins
 
 **Services without a volume** start on another node after 5 minutes (`placement.lost_after`). Most outages are shorter than that, so nothing is started twice for a restart. When the node comes back later, its old replicas are stopped before it gets visitors again.
 
-**Services with a volume wait for you**, because their data is on that machine and nothing may start empty. The service's page has the two ways on:
+### Services with a volume wait for you
 
-- **Bring it back.** Start the machine. The service goes on with all its data.
-- **Restore from backup elsewhere.** The newest backup is unpacked on another node, and you see how old it is before it is used. What was written after it stays on the lost machine only. If an earlier move left a copy on another node, you can start from that instead, or with an empty volume after typing its name.
+Their data is on that machine, and nothing may start empty. The canvas shows them as **Unknown**, with **Waits for berlin-1**. The service's page has the ways on:
 
-```sh
-kild volumes move pgdata --to berlin-2 --from-backup
-```
+- **Bring it back.** Start the machine. The service goes on with all its data. This is the only way that loses nothing.
+- **Restore from backup elsewhere…** The newest backup is unpacked on another node, beside the volume. Look at it, then choose **Swap in**. What was written after the backup stays on the lost machine only.
+
+  ```sh
+  kild volumes move pgdata --to berlin-2 --from-backup
+  kild backup restores show rst_…    # how far it is
+  kild backup restores swap rst_…    # use it
+  ```
+
+- **Start from an old copy** that an earlier move left on another node: `kild volumes move pgdata --to berlin-2 --use-copy`.
+- **Start over with an empty volume**, after typing its name: `kild volumes move pgdata --to berlin-2 --empty`.
 
 If the lost machine comes back after that, its volume stays closed there: it may hold newer data than the backup. Kild keeps it until you delete it.
 
@@ -245,6 +269,21 @@ sudo kild agent leave --keep     # leaves it running
 
 To remove the agent as well: `curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh -s -- --uninstall --node`.
 
+## API
+
+Everything on this page can be done with an [API](/reference/api/) token:
+
+| | |
+|---|---|
+| `GET /v1/placement` | The nodes and regions a service can choose |
+| `GET /v1/environments/{env}/placement`, `GET /v1/deployments/{id}/placement` | Where each replica and volume is, and why |
+| `GET /v1/environments/{env}/volumes/{id}/move` | Where a volume can go, how long it takes, and the move on its way |
+| `POST`, `DELETE` on the same path | Start a move, cancel it. Starting needs `?confirm=true` |
+| `DELETE /v1/environments/{env}/volumes/{id}/copies/{node}?confirm=true` | Delete an old copy |
+| `PATCH /v1/nodes/{id}` | `region`, `public` and `publicAddresses` of a node |
+
+With `--json`, the commands on this page print the API's answer and do not follow a move.
+
 ## Security
 
 - The join token holds the fingerprint of your Kild's own certificate authority. The machine compares it before it sends the secret, so somebody in between learns nothing.
@@ -261,24 +300,142 @@ The certificate authority lasts ten years. `kild doctor` warns half a year befor
 
 ## Troubleshooting
 
-| You see | Why | Fix |
+Messages are listed in the words Kild uses, so you can search this page for the one you see. Names in *italics* stand for your own.
+
+### Where to look
+
+| Question | Look at |
+|---|---|
+| How is this node, and what does it lack? | Its page on **Settings › Nodes**, or `kild nodes show berlin-1`. Each failed check has its fix. After fixing, choose **Check again** or run `kild nodes check berlin-1` |
+| Why is a replica there, or why does it wait? | **Why here?** or **Why does it wait?** on the deployment's page, or `kild nodes where` |
+| Where can this volume go? How far is its move? | **Move to another node…** on the volume, `kild volumes move pgdata --plan`, or without `--plan` to follow a move |
+| Can the machines reach each other? | `kild nodes mesh`, then `kild nodes mesh test berlin-1 server` |
+| Is Kild itself well? | `kild doctor --remote` |
+| What did the agent on the node do? | On the node: `sudo kild agent status` and `sudo journalctl -u kild-agent -n 50` |
+| What did the server decide, and when? | On the server: `journalctl -u kild -n 50`, or the environment's **Activity** |
+| Why did the service not start there? | Its log: `kild logs api` |
+
+### Joining
+
+| You see | What it means | Fix |
 |---|---|---|
-| It **refused the connection** | Nothing listens on that address and port | Compare the address with **Settings › Nodes**: the node address has to be open there |
-| It **did not answer** | A firewall drops the connection | Open TCP port 7443 on the server, also on your provider's firewall page |
-| It **showed another certificate authority** | The address leads to another server, or the command is from another Kild or an earlier installation | Check the address and copy a new command. No secret was sent |
-| It answered, **but not as Kild's node address** | That is the dashboard's port or a proxy | Set `cluster.advertise` to a direct address, then make a new command |
-| The **clocks** differ | A certificate is only valid at the right time | Turn on time sync on the machine that is wrong: `sudo timedatectl set-ntp true` |
+| **refused the connection** | Nothing listens on that address and port | Compare the address with **Settings › Nodes**: the node address has to be open there |
+| **did not answer: a firewall between the two machines** | The connection is dropped on the way | Open TCP port 7443 on the server: `sudo ufw allow 7443/tcp`, and on your provider's firewall page |
+| **does not resolve on this machine** | The node cannot look up the server's name | Use the server's IP address: `kild config set cluster.advertise 203.0.113.7:7443`, then make a new command |
+| **has no route to** | Often an IPv6 address on a machine with IPv4 only | Set `cluster.advertise` to the server's other address |
+| **showed another certificate authority** | The address leads to another server, or the command is from an earlier installation | Check the address and copy a new command. No secret was sent |
+| **answered, but not as Kild's node address** | That is the dashboard's port or a proxy | Set `cluster.advertise` to a direct address, then make a new command |
+| **this machine's clock is** … **the server's** | A certificate is only valid at the right time | On the machine that is wrong: `sudo timedatectl set-ntp true` |
 | This machine **runs a Kild server** | Its agent works for that server | Use another machine, or uninstall the server there first |
-| This machine is **already a node** | It joined before | To join it again in its place: `kild nodes add --replace <name>` on the server, then its command here. If it is a copy of that machine, `sudo kild agent leave`, then join with `--separate` |
-| A path is **Relayed** | UDP does not get through in at least one direction | Fine to leave. To make it direct, run the command shown beside the path, or open UDP port 51871 on both machines |
-| A path has **No connection** | One machine reaches neither the other nor the server over UDP | Run the command shown on the machine it names, then **Test path** |
-| **WireGuard is missing** on a machine | Its kernel or packages lack it | Run the command shown there. The machine goes on working alone until then |
-| **No address range is free** | Every range of `network.ipv4_pool` is given out or in use in your networks | Add another range: `kild config set network.ipv4_pool "10.89.0.0/16, 10.90.0.0/16"` |
-| A deployment **waits for a node** | No node can take it. The page has the reason for each | Free memory, lower the service's memory reservation, open a closed node, or change **Where it runs** |
-| The **volume cannot be moved** | The other node has no room or no volume driver, or a move, a deployment or a restore is running | The wizard says which. Wait for what is running, or pick another node |
-| A node's **router does not have the newest routes** | It did not answer or could not use them; it goes on with the last ones | Look at the reason on the node's page. Ports 80 and 443 taken: `sudo ss -ltnp 'sport = :443'` on it shows by what |
-| Visitors **still go to a node that is off** | Their resolver remembers its address, or the records are yours | It ends after the record's lifetime (one minute). Records you keep by hand you have to change |
+| This machine is **already a node** | It joined before | To join it again in its place: `kild nodes add --replace <name>`, then run that command on it. If it is a copy of that machine: `sudo kild agent leave`, then join with `--separate` |
+| **Adding nodes is switched off** | The nodes flag is off | Turn it on under **Settings › Flags** |
 | **Not ready** | containerd, gVisor or the network is missing, or a test sandbox did not start | Open the node: each failed check has its command. Then **Check again** |
+| **Needs update** | The node is newer than the server, or more than one minor version behind | Update the server first, then `kild nodes update berlin-1` |
+
+### The network between machines
+
+| You see | What it means | Fix |
+|---|---|---|
+| **Relayed**, or "through the server" | UDP does not get through in at least one direction | Fine to leave. To make it direct, run the command beside the path, or open UDP port 51871 on both machines |
+| **No connection**, or "cannot talk" | One machine reaches neither the other nor the server over UDP | Run the command shown on the machine it names, then **Test path** |
+| **WireGuard is missing** | The machine's kernel or packages lack it | Run the command shown there. The machine goes on working alone until then |
+| **No address range is free** | Every range of `network.ipv4_pool` is given out or in use in your networks | Add another: `kild config set network.ipv4_pool "10.89.0.0/16, 10.90.0.0/16"` |
+
+### Where services run
+
+A deployment that finds no node says **No machine can run it now, so it waits and starts by itself once one can**, with one reason for each node. Fix any one of them and it goes on; you do not have to deploy again.
+
+| Reason | Fix |
+|---|---|
+| **Not enough memory:** *4 GiB* **free, and it needs** *6 GiB* | Give the service a lower **Memory limit** (**Settings › Resources**), stop something on that node, or keep less free for the machine itself (`placement.reserve_memory`) |
+| **No** *arm64* **image: the service is built for** *amd64* | Build it for that processor too: **Settings › Resources › Architecture** |
+| **It has no region, and this replica belongs in** *eu-west*, or **It is in** *us-east*… | Give the node that region (`kild nodes set berlin-1 --region eu-west`), or change **Where it runs** |
+| **The service is limited to** *berlin-1* | Tick more nodes under **Where it runs** |
+| **It is closed for new work**, or **draining** | `kild nodes uncordon berlin-1` |
+| **It is not ready**, or **waiting for an update** | Open the node on **Settings › Nodes**: it says what is missing. Update it with `kild nodes update berlin-1` |
+| **It is unreachable**, or **Its connection just ended** | See [Lost node](#a-lost-node). A connection that just ended usually comes back within seconds |
+| **Services are kept off the server's own machine** | `kild config set placement.use_server true` |
+| **Services on several nodes are switched off** | `kild flags on flags.placement` |
+| **only runs on the server's own machine** (its volume driver, its private network, its runtime) | That component has no version for nodes. Choose another one for the service, or leave it on the server |
+| **The node does not run that component** | Open the node and look at its checks. Usually the agent is older than the server: `kild nodes update berlin-1` |
+| **Volume** *a* **is on** *server* **and volume** *b* **on** *berlin-1* | One service cannot use both. Move one: `kild volumes move b --to server` |
+
+**All replicas are on one node.** Look at **Why here?** first. The usual causes: the replicas were placed before the second node joined (deploy the service again, or turn on `placement.rebalance`), only one node fits (the list says why), or `placement.strategy` is `pack`. A service with a volume always has one replica.
+
+**"There is no region" or "There is no node".** The project file names one that does not exist. The message lists the ones that do. `kild nodes` shows the names.
+
+### Moving a volume
+
+Whatever happens here, the data stays where it was: a move that fails ends with **Nothing was moved**, and the service runs as before.
+
+| You see | What it means | Fix |
+|---|---|---|
+| **there is no other machine to move it to** | The server is the only one | `kild nodes add` |
+| **has no data yet, so there is nothing to move** | The volume is made when its service first starts | Choose the node under **Settings › Resources › Where it runs**, then deploy |
+| **is on its way to** *berlin-1* **already** | A move is running | Wait, or `kild volumes move pgdata --cancel` |
+| **cannot go to** *berlin-1*, **It has** *10 GiB* **of disk free, and the volume uses** *40 GiB* | No room there | Free space on that node (`sudo kild agent images prune` on it), or pick another |
+| **shares a size group** | Volumes of a group stay on the server | Take it out of the group first (the volume's **Settings**) |
+| **cannot send a volume to another machine** | Its volume driver cannot copy | Back it up, then `kild volumes move pgdata --from-backup --to berlin-1` |
+| **has a copy of volume** *pgdata* **that may hold data nothing else has** | It was left there when that node was lost, so nothing is copied over it | Go on with it (`--use-copy`), or delete it: `kild volumes delete-copy pgdata berlin-1` |
+| **is not closed yet** | The copy of the last move is being closed | Try again in ten seconds (`placement.recheck`) |
+| **Waits for the deployment on its way to end first**, or for a **backup** or a **scheduled run** | Something else uses the volume | Wait, or cancel that. The move goes on by itself |
+| **nothing went from** *server* **to** *berlin-1* **for 15m** | A disk or the network hangs | On both machines: `sudo dmesg \| tail`. For a disk that is only slow, raise `placement.move.stall_timeout` |
+| **the copy stopped after** … | The other machine or the connection went away | Check the path (`kild nodes mesh test server berlin-1`), then start the move again |
+| **no space left on this machine for the volume** | The disk filled during the copy | On that node: `sudo kild agent images prune`, then move again |
+| **the volume has more than** *100000000* **files** | More than the driver takes | Raise `importMaxFiles` in the settings of the volume driver (**Components**), then move again |
+| **has the extended attribute** … **cannot keep** | The other node's file system is of a simpler kind | Use a node whose `/var/lib/kild-agent` is on ext4, xfs or btrfs |
+| **It did not start on** *berlin-1* | The service itself failed there; its log says why | `kild logs db`. Often an image for another processor, or a file or device only the first machine has |
+| **it runs on** *berlin-1* **already** (when you cancel) | The move is past the point of going back | Move it back: `kild volumes move pgdata --to server` |
+
+**The move is slow.** The copy is as fast as the slower of the two disks and the network between them. If the path is **Relayed**, everything goes through the server: open UDP port 51871 to make it direct. A volume with millions of small files takes much longer than its size suggests. The time Kild shows before the first copy assumes 50 MiB per second (`placement.move.expected_speed`); this changes only the estimate. The service runs during the long part, so a slow copy is not a long downtime.
+
+### A lost node
+
+| You see | What it means | Fix |
+|---|---|---|
+| **Unreachable**, or a card with **Unknown** and **Waits for** *berlin-1* | Kild has not heard from the node. What runs there may still run | Start the machine. On it: `sudo kild agent status`, `sudo systemctl restart kild-agent` |
+| **does not answer, so the data of volume** *pgdata* **cannot be copied from it** | The only current data is on that machine | Bring it back, or choose one of [the other ways](#services-with-a-volume-wait-for-you) |
+| **may still be running and writing to the storage** | The volume is on shared storage, and two writers would damage it | Switch that machine off at its provider. Then `kild volumes move pgdata --to server --use-copy --source-is-off` |
+| **There is no backup to start from** | No backup of it ever succeeded | Bring the machine back. Only if that is impossible: `kild volumes move pgdata --empty` |
+| **is gone from** *berlin-1* | The machine answers, but the volume's files are not there: a new disk, or deleted by hand | Put the disk back, or restore: `kild volumes move pgdata --to server --from-backup` |
+| **is on** *server* **and on** *berlin-1***, and Kild does not know which copy is the right one**, or **Kild forgot which machine writes volume** *pgdata* | Kild's own database was restored from an older backup | Choose the machine with the right data: `kild volumes move pgdata --to berlin-1 --use-copy` |
+| **left** *server* **after the backup that Kild's database was restored from** | The same: the copy there is old | Deploy the service again. Kild then looks for the volume on every machine |
+| **was deleted, and a copy of it is still to be deleted on** *berlin-1* | A new volume of that name waits for the old one to go | Start that machine. If it is off for good: `kild nodes remove berlin-1` |
+| **Two machines have this node's identity** | Its disk was cloned | See [Replace a machine](#replace-a-machine) |
+
+### Removing or draining
+
+| You see | What it means | Fix |
+|---|---|---|
+| The node **has data of** a service, or **has a copy** that may hold data nothing else has | Removing it would lose that data | Move the volume (`kild volumes move pgdata --to server`), or delete the copy (`kild volumes delete-copy pgdata berlin-1`) |
+| **these services still run there** | Their replacements have not started elsewhere yet | `kild nodes where` says what they wait for. Then remove the node again |
+| **Not everything on it could be deleted** | Something there did not stop | The message names it. Try again, or `kild nodes remove berlin-1 --leave-work` |
+| The drain **asks** | Sandboxes in use or services with a volume are left | `kild nodes drain berlin-1 --force`, or `--cancel` |
+
+### Public traffic
+
+The check **public traffic** on the node's page says how its router is.
+
+| You see | What it means | Fix |
+|---|---|---|
+| **Its router did not start** … **another program already uses port** 80 or 443 | nginx, Apache or a container has the port | On the node: `sudo ss -ltnp 'sport = :80 or sport = :443'` shows which. Stop it, then **Check again** |
+| **Its router does not have the newest routes** | It did not answer or could not use them. It goes on with the last ones | The reason follows the message. On the node: `sudo systemctl restart kild-agent` |
+| **Its router cannot serve** *a route* | That one route is not possible there | The reason follows. Other routes work |
+| **Its router serves, but gets no new certificates now** | HTTPS works until the certificates it has run out | Look at the server's router (**Components**). Only `n/caddy` as the default router can hand out certificates |
+| **Kild does not know which address visitors reach this node at** | Its connection comes from a private address | `kild nodes set berlin-1 --address 203.0.113.7` |
+| **is no address visitors could reach** | You gave a private or local address | Give the machine's public one |
+| **are in no DNS zone it can change, so add** … **to their records** | Kild cannot write those records | Add the address as an A or AAAA record at your provider, or connect it under **Settings › Networking › Domains and DNS** |
+| Visitors read **Kild: nothing answers for this address any more** | The node's router still has an older route. It gets the new ones in a moment | If it lasts, look at the node's **public traffic** check |
+| Visitors read **Kild: what runs at this address did not answer** | The router works, the service behind it does not answer | `kild logs api`, and `kild nodes where` for its node |
+
+**The node is public, but nobody comes through it.** Check these in order:
+
+1. `kild nodes show berlin-1`: the check **public traffic** is green.
+2. `kild dns plan shop.example.com` lists the node's address. Without a DNS provider you add it yourself.
+3. Ports 80 and 443 are open in the provider's firewall too. From another computer: `curl -I --resolve shop.example.com:443:203.0.113.7 https://shop.example.com/`.
+4. Resolvers remember the old answer for the record's lifetime, one minute for Kild's records (`placement.dns.ttl`), often longer for your own.
+
+**Visitors still go to a node that is off.** Their resolver remembers its address, or the records are yours. The first ends within the record's lifetime. Records you keep by hand you have to change yourself.
 
 ## Settings
 
@@ -298,9 +455,11 @@ They are under **Nodes**, **Placement** and **Network between nodes** on the Set
 | `placement.rebalance` | off | Deploy unevenly spread services again when a node is added or back |
 | `placement.reserve_memory` | 256 MiB | Memory left free on every node |
 | `placement.dns.remove_after` | 1 minute | When the address of a silent public node is removed |
+| `placement.server_region` | empty | The region of the server's own machine |
 | `placement.dns.ttl` | 1 minute | How long resolvers may remember which nodes serve a name |
 | `placement.move.keep_old` | 7 days | How long the old copy of a moved volume stays |
 | `placement.move.stall_timeout` | 15 minutes | How long a copy may stand still before the move is undone |
+| `placement.move.tries` | 5 | How often a step of a move is tried before the move is undone |
 | `mesh.enabled` | on | The network between machines. Off: every machine is on its own |
 | `mesh.listen_port` | 51871 | The UDP port machines reach each other on |
 | `mesh.relay` | `auto` | Talk through the server when there is no direct path. `never` or `always` to decide yourself |

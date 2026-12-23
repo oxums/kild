@@ -29,6 +29,8 @@ When the domain's zone is connected, the domain form shows **Create the records 
 
 Kild writes a CNAME to the service's generated domain. At a zone apex, where a CNAME is not allowed, it uses the provider's alias type (Cloudflare flattens a CNAME there) or A and AAAA records with this server's addresses: `dns.address.ipv4` and `dns.address.ipv6`, else what `server.public_url`'s host resolves to.
 
+When [other nodes serve public traffic](/guides/nodes/#public-traffic-on-a-node) too, Kild writes A and AAAA records with the addresses of all of them instead of a CNAME, and takes out the address of one that stops answering.
+
 From the command line:
 
 ```sh

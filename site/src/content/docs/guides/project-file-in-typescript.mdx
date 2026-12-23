@@ -60,6 +60,7 @@ The function runs **once for each environment** in the list and returns the reso
 | A secret from your environment | `fromEnv("STRIPE_KEY")` |
 | A secret generated once and kept | `secret("${{ secret(32) }}")` |
 | A secret that is already stored | `secret()` |
+| Replicas on certain [nodes or in regions](/guides/nodes/#choose-where-a-service-runs) | `config: { placement: { regions: { "eu-west": 2 } } }` |
 | Settings for PR environments | `pr: true` in the options, then `env.isPR` |
 | Shared variables, bindings, files | Return `{ resources: [...], sharedVariables: {...} }` |
 

@@ -58,6 +58,8 @@ Confidence is high with a full window, medium with less, and low when a warning 
 
 **Will it fit?** checks a new service (its sizes, or a template) or a copy of an existing one against a node. Memory and disk must fit; CPU only warns, because CPU is shared, not reserved.
 
+Is the node full? [Add another one](/guides/nodes/#add-a-node). Kild then chooses a node for each replica, and a volume can [move](/guides/nodes/#services-with-a-volume) with its data.
+
 **Disk forecast** fits a line to the last `insight.forecast.window` (14 days) of disk use at `insight.forecast.step` (1 hour) and says when the disk fills. A drop of `insight.forecast.drop` (20%) or more, such as a cleanup, restarts the fit from after the drop, so an old trend does not count. Less than `insight.forecast.min_days` (3) of data, or growth under `insight.forecast.flat_bytes_per_day` (1 MiB a day), reads "Not growing". The forecast also shows what the disk holds: volumes, images, build cache, backups and telemetry, measured every `insight.disk.measure_interval` (1 hour).
 
 <Aside type="note">

@@ -190,7 +190,7 @@ Download f-wasm for this host from this URL (.tar.gz, .tgz, .zip, or the bare bi
 
 **f-wasm version override** · _advanced_
 
-Use this version of f-wasm instead of the pinned 0.1.0. Set url and sha256 too.
+Use this version of f-wasm instead of the pinned 0.1.1. Set url and sha256 too.
 
 | | |
 |---|---|

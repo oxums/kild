@@ -8,7 +8,7 @@ import { confirm } from "@/ui/confirm";
 import { toast, type ToastOptions } from "@/ui/toast";
 import { resumeSandbox, sandboxMenu } from "./actions";
 import { sandboxesApi, setSandboxesApi, type Sandbox } from "./api";
-import { startWords } from "./logic";
+import { imageName, startWords } from "./logic";
 import { createMockSandboxes } from "./mock";
 import { StartBadge } from "./StartBadge";
 
@@ -42,9 +42,15 @@ describe("where it started from", () => {
     expect(startWords({ startedFrom: "snapshot", startMs: 200 })).toBe("Started from a snapshot in 0.2 s");
     expect(startWords({ startedFrom: "pool", startMs: 40 })).toBe("Started on a machine that was waiting in 40 ms");
     expect(startWords({ startedFrom: "resume", startMs: 90 })).toBe("Resumed from its own memory in 90 ms");
-    expect(startWords({ startedFrom: "cold", startMs: 1400, startNote: "there was no template yet" })).toBe("Started cold in 1.4 s: there was no template yet");
+    expect(startWords({ startedFrom: "cold", startMs: 1400, startNote: "the image changed since it was made" })).toBe("Started cold in 1.4 s, not from its template: the image changed since it was made");
     expect(startWords({ startedFrom: "cold" })).toBe("Started cold");
     expect(startWords({})).toBe("");
+  });
+  it("shortens an image to its name and tag", () => {
+    expect(imageName("cr.hf.co/lu2000luk/boxes:base-alpine")).toBe("boxes:base-alpine");
+    expect(imageName("localhost:5000/a/b@sha256:0e2f")).toBe("b");
+    expect(imageName("node:26")).toBe("node:26");
+    expect(imageName("sha256:0e2f")).toBe("sha256:0e2f");
   });
   it("keeps the badge's place before there is a time", () => {
     const el = document.createElement("div");

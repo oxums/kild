@@ -11,7 +11,7 @@ bun run dev            # http://localhost:5173 — proxies /v1 (HTTP + WebSocket
 ```
 
 - The server address comes from `KILD_PORT` (default `7680`) or `KILD_API` (full URL). Start it with `go run ./cmd/kild dev` (or `just dev` for both). Without `?mock`, the app talks to it through the proxy: REST, the session cookie (`kild_session` over http; `__Host-kild_session` only over HTTPS) and the `/v1/live` WebSocket (binary protobuf frames).
-- **Mock backend**: open `http://localhost:5173/?mock=1`. It runs entirely in the browser and speaks the same protobuf frames and REST shapes as the server. `?mock=0` switches back. In dev, an unreachable server falls back to the mock automatically. `?mockState=signedout` and `?mockState=setup` show the sign-in and first-run screens (setup token `kild-setup-demo`); `?mockState=recovery` is an owner who hasn't saved the recovery key yet. In the mock, any password of 4+ characters is right except one containing "wrong".
+- **Mock backend**: open `http://localhost:5173/?mock=1`. It runs entirely in the browser and speaks the same protobuf frames and REST shapes as the server. `?mock=0` switches back. In dev, an unreachable server falls back to the mock automatically. `?mockState=signedout` and `?mockState=setup` show the sign-in and first-run screens (setup token `kild-setup-demo`); `?mockState=recovery` is an owner who hasn't saved the recovery key yet. `?mockPool=off`, `empty`, `many`, `error` and `loading` show those states of the warm sandboxes card in Settings > Sandboxes. In the mock, any password of 4+ characters is right except one containing "wrong".
 - `/dev/ui` is the component gallery.
 
 ## Scripts

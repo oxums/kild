@@ -1,14 +1,15 @@
 // Settings, Sandboxes: the warm pool (D359). How many starts were warm, what
 // waits on each machine and what it takes, one slider for machines that run
 // ahead with its cost beside it before anything is saved, and the templates
-// with the reason for each cold start. The slider's setting has its own row
-// below; both read the resolved setting, so they always agree.
+// with the reason for each cold start. The slider is the row of its setting
+// (GroupMeta.covers in SettingsScreen), so it has that row's menu and links.
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Box, Copy, MoreHorizontal, Server, Trash2, Zap } from "lucide-react";
+import { Box, Copy, Link2, MoreHorizontal, RotateCcw, Server, Trash2, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 import { projectsQuery } from "@/api/queries";
+import type { ComponentInstance } from "@/api/types";
 import { gib } from "@/canvas/VolumeSize";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
@@ -16,8 +17,8 @@ import { useReduce, useSpring } from "@/lib/motion";
 import { StateDot } from "@/nodes/parts";
 import { useIsAdmin } from "@/nodes/queries";
 import { componentsQuery } from "@/settings/components-card";
-import { parseScope } from "@/settings/links";
-import { writeSetting } from "@/settings/screen-write";
+import { parseScope, settingPath } from "@/settings/links";
+import { resetSetting, writeSetting } from "@/settings/screen-write";
 import { SettingText } from "@/settings/SettingLink";
 import { getSetting, putResolved, useResolvedSetting, useSetting, useSettingDef } from "@/settings/store";
 import { errText } from "@/traces/http";
@@ -34,23 +35,26 @@ import { toast } from "@/ui/toast";
 import { Truncated } from "@/ui/tooltip";
 import { copy } from "../actions";
 import { poolApi, type PoolNode, type SandboxPool, type Template } from "./api";
-import { backendWay, costText, templateNotes, templateState, waitingText, warmStarts } from "./logic";
+import { BackendMessage } from "../BackendMessage";
+import { backendWay, brokenWhy, costText, num, shortWhy, templateNotes, templateState, waitingText, warmStarts } from "./logic";
 import { dropTemplate, putPool, readPool, usePool } from "./queries";
 
 const RUNNING = "sandbox.pool.running";
 const BACKEND = "sandbox.backend";
+const FLAG = "flags.snapshots";
 
-export function PoolCard({ scope }: { scope?: string }) {
+/** focus: the settings a search or a link points at. */
+export function PoolCard({ scope, focus }: { scope?: string; focus?: ReadonlySet<string> }) {
   const at = parseScope(scope)?.scope ?? "instance";
   const admin = useIsAdmin(); // undefined: not known yet
   const show = admin === true && at === "instance"; // it is about whole machines
   const q = usePool(show);
   const comps = useQuery({ ...componentsQuery, enabled: show }); // for BackendWay: drawn with the rest, so that nothing moves when it comes
   if (admin === false || at !== "instance") return null;
-  if (q.data && !comps.isPending) return <Pool p={q.data} />;
+  if (q.data && !comps.isPending) return <Pool p={q.data} focused={!!focus?.has(RUNNING)} />;
   if (q.error)
     return (
-      <div className="flex items-center gap-3 px-4 py-3">
+      <div data-setting={RUNNING} className="flex items-center gap-3 px-4 py-3">
         <p role="alert" className="min-w-0 flex-1 text-xs text-pretty text-fg-muted">
           Couldn't load the warm pool. <SettingText text={errText(q.error)} />
         </p>
@@ -59,24 +63,37 @@ export function PoolCard({ scope }: { scope?: string }) {
         </Button>
       </div>
     );
+  // As tall as the card without templates, so that only those move something when it comes.
   return (
-    <div className="flex flex-col gap-3 px-4 py-3" aria-busy>
-      <Skeleton className="h-5 w-56" />
-      <Skeleton className="h-9 w-full" />
-      <Skeleton className="h-16 w-full" />
+    <div data-setting={RUNNING} className="flex flex-col divide-y divide-line" aria-busy>
+      <div className="flex h-[83px] flex-col justify-between px-4 py-3">
+        <Skeleton className="h-5 w-56" />
+        <Skeleton className="h-4 w-full" />
+      </div>
+      <div className="flex h-[99px] flex-col justify-between px-4 py-3">
+        <Skeleton className="h-9 w-full" />
+        <Skeleton className="h-4 w-2/3" />
+      </div>
+      <div className="flex h-[76px] flex-col justify-between px-4 py-3">
+        <Skeleton className="h-4 w-20" />
+        <Skeleton className="h-7 w-full" />
+      </div>
     </div>
   );
 }
 
-function Pool({ p }: { p: SandboxPool }) {
+function Pool({ p, focused }: { p: SandboxPool; focused: boolean }) {
+  const list = useQuery(componentsQuery).data;
+  const flag = useResolvedSetting(FLAG)?.value;
   if (!p.enabled)
     return (
-      <div className="flex flex-col items-start gap-2 px-4 py-3">
+      <div data-setting={RUNNING} className="flex flex-col items-start gap-2 px-4 py-3">
         <h3 className="text-[13px] font-medium text-fg">No warm starts</h3>
         <p className="text-xs text-pretty text-fg-muted">
           <SettingText text={p.reason} />
         </p>
-        <BackendWay p={p} />
+        {/* Another backend would not help while warm starts are switched off themselves: the reason links to that switch. */}
+        {p.snapshots > 0 && flag !== false && <BackendWay p={p} />}
       </div>
     );
   return (
@@ -84,13 +101,13 @@ function Pool({ p }: { p: SandboxPool }) {
       <BackendWay p={p} />
       <div className="flex flex-col gap-3 px-4 py-3">
         <Starts p={p} />
-        <ul aria-label="Machines" className="flex flex-col gap-2">
+        <ul aria-label="Machines" className="grid grid-cols-[fit-content(10rem)_minmax(0,1fr)_auto] gap-x-4 gap-y-2">
           {p.nodes.map((n) => (
-            <NodeLine key={n.backend} n={n} maxBytes={p.maxBytes} />
+            <NodeLine key={n.backend} n={n} p={p} list={list} />
           ))}
         </ul>
       </div>
-      <Running p={p} />
+      <Running p={p} focused={focused} />
       <Templates list={p.templates} />
     </div>
   );
@@ -109,35 +126,49 @@ function Starts({ p }: { p: SandboxPool }) {
         <span className="font-mono text-xs text-fg-muted tabular-nums">{s.share !== undefined && `${s.share}%`}</span>
       </div>
       <div aria-hidden className="h-1 overflow-hidden rounded-full bg-tint/[0.06]">
-        <motion.div className="h-full origin-left rounded-full bg-running" initial={reduce ? false : { scaleX: 0 }} animate={{ scaleX: (s.share ?? 0) / 100 }} transition={spring} />
+        <motion.div className="h-full origin-left rounded-full bg-live" initial={reduce ? false : { scaleX: 0 }} animate={{ scaleX: (s.share ?? 0) / 100 }} transition={spring} />
       </div>
     </div>
   );
 }
 
-function NodeLine({ n, maxBytes }: { n: PoolNode; maxBytes: number }) {
+/** One line for each machine: why fewer wait is said in it, so that nothing below moves while the pool fills. */
+function NodeLine({ n, p, list }: { n: PoolNode; p: SandboxPool; list?: ComponentInstance[] }) {
+  const navigate = useNavigate();
+  const broken = brokenWhy(list, n.backend);
+  const why = shortWhy(n, p);
   return (
-    <li className="flex items-start gap-2 text-xs">
-      <Server aria-hidden size={13} className="mt-px shrink-0 text-fg-subtle" />
-      <span className="w-28 shrink-0 truncate text-fg" title={n.name}>
-        {n.name}
+    <li className="col-span-full grid grid-cols-subgrid items-center text-xs">
+      <span className="flex min-w-0 items-center gap-2 text-fg">
+        <Server aria-hidden size={13} className="shrink-0 text-fg-subtle" />
+        <Truncated className="min-w-0">{n.name}</Truncated>
       </span>
-      <span className="min-w-0 flex-1 text-fg-muted tabular-nums">
-        {waitingText(n)}
-        {n.short && <span className="block text-warning">Memory is short on it, so fewer wait than you asked for.</span>}
+      <Truncated className={cn("min-w-0 tabular-nums", broken ? "text-danger" : why ? "text-warning" : "text-fg-muted")}>
+        {broken ? "MicroVMs do not work here" : `${waitingText(n)}${why ? `: ${why}` : ""}`}
+      </Truncated>
+      <span className="text-right text-fg-muted tabular-nums">
+        Templates: {gib(n.sizeBytes)} of {gib(p.maxBytes)}
       </span>
-      <span className="shrink-0 text-fg-muted tabular-nums">
-        Templates: {gib(n.sizeBytes)} of {gib(maxBytes)}
-      </span>
+      {broken && (
+        <div className="col-span-full mt-2 flex items-start gap-3 rounded-md bg-danger/8 px-3 py-2.5 text-fg-muted">
+          <div className="min-w-0 flex-1">
+            <BackendMessage lead="Sandboxes on microVMs cannot start on this machine, warm or cold." text={broken} />
+          </div>
+          <Button size="xs" onClick={() => void navigate({ to: "/components/$id", params: { id: n.backend } })}>
+            Open component
+          </Button>
+        </div>
+      )}
     </li>
   );
 }
 
 /** Machines ready: moves at once, shows what it would take, saves once when the gesture is over. */
-function Running({ p }: { p: SandboxPool }) {
+function Running({ p, focused }: { p: SandboxPool; focused: boolean }) {
   const r = useResolvedSetting(RUNNING);
   const def = useSettingDef(RUNNING);
-  const saved = typeof r?.value === "number" ? r.value : p.running;
+  const known = r?.value ?? (r && def?.default); // a reset setting has no value until the server answers
+  const saved = typeof known === "number" ? known : p.running;
   const [draft, setDraft] = useState<number | null>(null);
   const [text, setText] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -171,8 +202,25 @@ function Running({ p }: { p: SandboxPool }) {
     const v = Math.min(max, Math.max(0, n));
     if (v !== value) commit(v);
   };
+  const menu = useContextMenu(() => [
+    {
+      kind: "item",
+      label: "Reset to default",
+      icon: RotateCcw,
+      disabled: r?.locked ? `Set by ${r.locked}` : r?.source === "override" ? false : "Already the default",
+      onSelect: () => void resetSetting(RUNNING, { scope: "instance" }),
+    },
+    { kind: "separator" },
+    { kind: "item", label: "Copy key", icon: Copy, onSelect: () => copy(RUNNING, "Key") },
+    { kind: "item", label: "Copy link to this setting", icon: Link2, onSelect: () => copy(location.origin + settingPath(RUNNING), "Link") },
+  ]);
   return (
-    <div className="flex flex-col gap-1.5 px-4 py-3">
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut: the slider and the field reach every value
+    <div
+      onContextMenu={menu}
+      data-setting={RUNNING}
+      className={cn("flex flex-col gap-1.5 px-4 py-3 transition-shadow duration-500", focused && "shadow-[inset_0_0_0_1.5px_color-mix(in_oklab,var(--color-accent),transparent_40%)]")}
+    >
       <div className="flex items-center gap-6">
         <div className="min-w-0 flex-1">
           <h3 className="text-[13px] text-fg">Machines ready</h3>
@@ -185,11 +233,12 @@ function Running({ p }: { p: SandboxPool }) {
             min={0}
             max={sliderMax}
             value={Math.min(value, sliderMax)}
-            valueText={(v) => `${v} per template. ${costText(p, v)}`}
+            valueText={(v) => `${v === sliderMax ? Math.max(v, value) : v} per template. ${costText(p, v === sliderMax ? Math.max(v, value) : v)}`}
             onChange={move}
             onCommit={commit}
           />
           <Input
+            id={`setting-${RUNNING}`}
             type="number"
             inputMode="numeric"
             aria-label="Machines ready, as a number"
@@ -277,7 +326,7 @@ function TemplateRow({ t, where }: { t: Template; where: string }) {
             <Truncated className="min-w-0 flex-1">
               {[`${t.cpu} vCPU, ${gib(t.memoryBytes)}`, where, t.nodeName && `on ${t.nodeName}`].filter(Boolean).join(" · ")}
             </Truncated>
-            <span className="shrink-0">{[`${t.served} warm, ${t.missed} cold`, t.sizeBytes > 0 && gib(t.sizeBytes), t.madeAt && `made ${ago(t.madeAt)}`].filter(Boolean).join(" · ")}</span>
+            <span className="shrink-0">{[`${num(t.served)} warm, ${num(t.missed)} cold`, t.sizeBytes > 0 && gib(t.sizeBytes), t.madeAt && `made ${ago(t.madeAt)}`].filter(Boolean).join(" · ")}</span>
           </div>
           {templateNotes(t).map((n) => (
             <p key={n.text} className={cn("text-2xs leading-4 text-pretty select-text", NOTE[n.tone])}>
@@ -320,7 +369,7 @@ function BackendWay({ p }: { p: SandboxPool }) {
     if (!to) return;
     const ok = await confirm({
       title: "Use microVMs for new sandboxes?",
-      body: `This sets sandbox.backend to ${to.id}. New sandboxes then run in microVMs, each with a kernel of its own, and start from templates. The ones there are stay where they are. It needs KVM (/dev/kvm) on the machine they run on.`,
+      body: `This sets sandbox.backend to ${to.id}. New sandboxes then run in microVMs, each with a kernel of its own, and start from templates. The ones there are stay where they are. New dev boxes are refused while it is set, because they do not run in microVMs. It needs KVM (/dev/kvm) on the machine they run on.`,
       confirmLabel: "Use microVMs",
     });
     if (ok && (await writeSetting(BACKEND, to.id, undefined, { scope: "instance" }))) {

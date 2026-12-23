@@ -13,6 +13,9 @@ export const readPool = () => queryClient.invalidateQueries({ queryKey: poolKey 
 export const putPool = (p: SandboxPool) => queryClient.setQueryData<SandboxPool>(poolKey, p);
 export const dropTemplate = (id: string) => queryClient.setQueryData<SandboxPool>(poolKey, (p) => p && { ...p, templates: p.templates.filter((t) => t.id !== id) });
 
+/** The settings its numbers and its reason come from. The server sends no pool event when only one of them changed. */
+const ABOUT = /^(sandbox\.(pool|snapshot)\.|(sandbox\.(backend|enabled)|flags\.snapshots)$)/;
+
 export function usePool(enabled: boolean) {
   const status = useLiveStatus();
   const was = useRef(status);
@@ -21,13 +24,14 @@ export function usePool(enabled: boolean) {
     if (enabled && status === "open" && was.current !== "open" && was.current !== "connecting") void readPool();
     was.current = status;
   }, [status, enabled]);
-  useTopic(enabled ? "nodes" : null, (ev) => {
-    if (ev.kind !== "sandbox.pool.changed") return;
+  const soon = () => {
     timer.current ??= setTimeout(() => {
       timer.current = undefined;
       void readPool();
     }, getSetting("ui.sandboxes.pool_refresh"));
-  });
+  };
+  useTopic(enabled ? "nodes" : null, (ev) => ev.kind === "sandbox.pool.changed" && soon());
+  useTopic(enabled ? "config.instance" : null, (ev) => ev.kind === "config.changed" && ABOUT.test(ev.id) && soon());
   useEffect(
     () => () => {
       clearTimeout(timer.current);

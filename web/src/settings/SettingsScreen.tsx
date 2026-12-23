@@ -196,7 +196,7 @@ const GROUPS: Record<string, GroupMeta> = {
   "ui.backups": { title: "Backups", icon: Archive, blurb: "Backups, restores and instance export. Destinations and every policy are on their own page.", preview: () => <BackupsSettingsCard /> },
   "ui.updates": { title: "App updates", icon: RefreshCcwDot, blurb: "New versions of deployed images and templates, on their own page.", preview: () => <UpdatesSettingsCard /> },
   Nodes: { title: "Nodes", icon: Server, blurb: "More machines for services, sandboxes, coding tasks and dev boxes, on their own page. Below: the address they connect to, how long commands and certificates last, and when one counts as unreachable.", preview: () => <NodesSettingsCard /> },
-  Sandboxes: { title: "Sandboxes", icon: Boxes, blurb: "Isolated machines for code you don't trust: what they start from, how big they are and how long they live. On microVMs they start from templates that booted before.", preview: (ctx) => <PoolCard scope={ctx.scope} /> },
+  Sandboxes: { title: "Sandboxes", icon: Boxes, blurb: "Isolated machines for code you don't trust: what they start from, how big they are and how long they live. On microVMs they start from templates that booted before.", preview: (ctx) => <PoolCard scope={ctx.scope} focus={ctx.focus} />, covers: ["sandbox.pool.running"] },
   "ui.sandboxes": { title: "Sandboxes tab", icon: Boxes },
   "ui.security": { title: "Security", icon: ShieldCheck, blurb: "The master key that encrypts every secret on this instance.", preview: () => <SecuritySection /> },
   "ui.tokens": { title: "API tokens", icon: KeyRound, blurb: "Tokens for the CLI, scripts and CI, and trust rules that let GitHub Actions deploy without a stored secret, are on their own page.", preview: () => <TokensSettingsCard /> },

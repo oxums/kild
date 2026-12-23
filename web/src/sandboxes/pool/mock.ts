@@ -1,6 +1,7 @@
 // The in-browser warm pool (?mock=1), like core/sandbox/pool.go: templates in
 // every state, and machines that start one by one after the slider moved, up to
-// each machine's limit. sandbox.pool.snapshots 0 shows the page without warm starts.
+// each machine's limit. sandbox.pool.snapshots 0 shows the page without warm starts,
+// and ?mockPool=off|empty|many|error|loading (web/README.md) the states time does not bring.
 import { ApiError } from "@/api/api";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
@@ -28,12 +29,12 @@ export function mockPool(): PoolApi {
   if (instance) return instance;
   const server = mockServer();
   if (!server) throw new Error("The mock backend isn't running");
-  const m = createMockPool(server);
+  const m = createMockPool(server, 120, new URLSearchParams(location.search).get("mockPool"));
   setInterval(m.tend, 900);
   return (instance = m);
 }
 
-export function createMockPool(server: MockServer, latency = 120): PoolApi & { tend(): void } {
+export function createMockPool(server: MockServer, latency = 120, mode: string | null = null): PoolApi & { tend(): void } {
   const wait = () => new Promise((r) => setTimeout(r, latency));
   const read = (k: keyof typeof FIELDS) => (server.state.settings[FIELDS[k]] ?? poolMockDefs.find((d) => d.key === FIELDS[k])!.default) as number;
   const envs = server.state.environments;
@@ -64,10 +65,17 @@ export function createMockPool(server: MockServer, latency = 120): PoolApi & { t
     template("alpine", 0, { served: 9, missed: 1, inUse: 1, lastMiss: "there was no template yet", usedAt: ago(4 * 60_000) }),
     template("node", 0, { image: "node:26-bookworm", memoryBytes: 2 * GiB, cpu: 2, served: 3, missed: 1, sizeBytes: 1.9 * GiB, warmup: "npm ci", warmupError: "npm ci ended with code 1: no package.json in /root", madeAt: ago(30 * H), lastMiss: "all of its copies were taken" }),
     template("ubuntu", 1, { image: "cr.hf.co/lu2000luk/boxes:base-ubuntu", state: "making", making: true, missed: 1, copies: 0, sizeBytes: 0, madeAt: undefined, lastMiss: "there was no template yet" }),
-    template("python", 1, { image: "python:3.15-slim", served: 0, making: true, stale: "its image has a new version", backend: "node_ampere/c/microvm", node: "node_ampere", nodeName: "ampere-1", sizeBytes: 0.9 * GiB, madeAt: ago(120 * H) }),
+    template("python", 1, { image: "python:3.15-slim", served: 2, missed: 1, lastMiss: "all of its copies were taken", making: true, stale: "its image has a new version", backend: "node_ampere/c/microvm", node: "node_ampere", nodeName: "ampere-1", sizeBytes: 0.9 * GiB, madeAt: ago(120 * H) }),
     template("broken", 0, { image: "ghcr.io/example/agent:latest", state: "failed", copies: 0, sizeBytes: 0, madeAt: undefined, error: "the image has no /bin/sh, which the keep-alive command needs. Set sandbox.command to a program it has" }),
     template("debian", 2, { image: "cr.hf.co/lu2000luk/boxes:base-debian", madeAt: ago(60 * H) }),
   ];
+  if (mode === "empty") templates = [];
+  if (mode === "many")
+    templates.push(
+      ...Array.from({ length: 24 }, (_, i) =>
+        template(`many${i}`, i, { image: i % 2 ? `node:${i}` : `ghcr.io/example-organisation/platform/agents/image-with-a-very-long-name:nightly-${i}`, served: i * 12_345, missed: i * 77, usedAt: ago(i * H) }),
+      ),
+    );
   const made = Date.now() + MAKING_MS;
   const nodes = [
     { backend: "c/microvm", name: "Server", total: 64 * GiB },
@@ -100,7 +108,8 @@ export function createMockPool(server: MockServer, latency = 120): PoolApi & { t
     const running = read("running");
     const snapshots = read("snapshots");
     const base = { snapshots, running, maxMemoryPercent: read("maxMemoryPercent"), maxBytes: read("maxBytes") };
-    if (!snapshots) return { ...base, enabled: false, reason: "sandbox.pool.snapshots is 0, so every sandbox starts cold. Set it to 1 or more.", served: 0, missed: 0, nodes: [], templates: [] };
+    if (!snapshots || mode === "off")
+      return { ...base, enabled: false, reason: snapshots ? "Warm starts need a machine with KVM and the MicroVMs component. Add c/microvm in Settings, Components, then choose it as the sandbox backend (sandbox.backend)." : "sandbox.pool.snapshots is 0, so every sandbox starts cold. Set it to 1 or more.", served: 0, missed: 0, nodes: [], templates: [] };
     return structuredClone({
       ...base,
       enabled: true,
@@ -119,7 +128,9 @@ export function createMockPool(server: MockServer, latency = 120): PoolApi & { t
   return {
     tend,
     async get() {
+      if (mode === "loading") return new Promise<never>(() => {});
       await wait();
+      if (mode === "error") throw new ApiError(500, "Could not read the pool", "The database is locked by another process. Stop it, then try again.", "internal");
       return view();
     },
     async set(body: SandboxPoolSet) {

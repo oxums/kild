@@ -829,15 +829,15 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
         s().settings[key] = value;
         server.persist();
         const r: ResolvedSetting = { key, value, source: "override", ref };
-        server.publish("config.user", "config.changed", key, { case: "json", value: new TextEncoder().encode(JSON.stringify(r)) });
+        server.publish(ref.scope === "instance" ? "config.instance" : "config.user", "config.changed", key, { case: "json", value: new TextEncoder().encode(JSON.stringify(r)) });
         return r;
       }),
-    resetSetting: (key) =>
+    resetSetting: (key, ref) =>
       call(() => {
         delete s().settings[key];
         server.persist();
         const r: ResolvedSetting = { key, value: settingDef(key)?.default, source: "default" };
-        server.publish("config.user", "config.changed", key, { case: "json", value: new TextEncoder().encode(JSON.stringify(r)) });
+        server.publish(ref?.scope === "instance" ? "config.instance" : "config.user", "config.changed", key, { case: "json", value: new TextEncoder().encode(JSON.stringify(r)) });
         return r;
       }),
   };

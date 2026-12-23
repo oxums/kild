@@ -31,7 +31,7 @@ import { CreateDialog } from "./CreateDialog";
 import { EmptySnapshots } from "./EmptySnapshots";
 import { FixCard } from "@/fixes/FixHint";
 import { useFixHint } from "@/fixes/api";
-import { busy, can, filesRemain, LOST, messageParts, minutesLabel, parseMinutes, sandboxLeft, sandboxTone, spanText, startWords, stateLabel, timeSplit } from "./logic";
+import { busy, can, coldNote, filesRemain, imageName, LOST, messageParts, minutesLabel, parseMinutes, sandboxLeft, sandboxTone, spanText, startWords, stateLabel, timeSplit } from "./logic";
 import { useSandboxes, useSandboxesLive, useSandboxSnapshots } from "./queries";
 import { PortsView } from "./PortsView";
 import { RunView } from "./RunView";
@@ -199,7 +199,9 @@ function Row({ s, now, active, onOpen }: { s: Sandbox; now: number; active: bool
             <NodeTag name={s.nodeName} />
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="min-w-0 flex-1 truncate font-mono text-2xs text-fg-subtle">{s.image}</span>
+            <span title={s.image} className="min-w-0 flex-1 truncate font-mono text-2xs text-fg-subtle">
+              {imageName(s.image)}
+            </span>
             <StartBadge s={s} />
           </span>
         </span>
@@ -493,6 +495,8 @@ function TimePanel({ s, now }: { s: Sandbox; now: number }) {
 }
 
 function InfoView({ s, now }: { s: Sandbox; now: number }) {
+  const pulled = s.bootMs && s.pullMs ? `plus ${bootTime(s.pullMs)} pulling the image` : undefined;
+  const first = !!s.startedFrom && !!s.bootMs && s.startMs === s.bootMs; // its last start is its boot: one line says both
   // [label, value, a quieter note after the value]
   const rows: [string, string, string?][] = [
     ["ID", s.id],
@@ -501,17 +505,17 @@ function InfoView({ s, now }: { s: Sandbox; now: number }) {
     ["Backend", s.backend],
     ["Resources", `${s.cpu} vCPU · ${bytes(s.memoryBytes)}`],
     ["Network", s.network],
-    ["Checkpoints", s.canCheckpoint ? "Pause, resume and snapshot" : "Not on this backend (use c/gvisor)"],
+    ["Checkpoints", s.canCheckpoint ? "Pause, resume and snapshot" : "Not on this backend (use c/gvisor or c/microvm)"],
     ["Created", `${new Date(s.createdAt).toLocaleString()}${s.createdBy ? ` by ${s.createdBy}` : ""}`],
     ["Times out", sandboxLeft(s, now).why ? "Not while its time stands still" : new Date(s.timeoutAt).toLocaleString()],
     // Not counting the image pull; absent while it starts, after a failed start, and on sandboxes older than the measurement.
-    [
-      "Booted in",
-      s.bootMs ? bootTime(s.bootMs) : s.state === "creating" ? "Still starting" : s.state === "failed" ? "It did not start" : "Not measured",
-      s.bootMs && s.pullMs ? `plus ${bootTime(s.pullMs)} pulling the image` : undefined,
-    ],
+    ...(first
+      ? []
+      : ([["Booted in", s.bootMs ? bootTime(s.bootMs) : s.state === "creating" ? "Still starting" : s.state === "failed" ? "It did not start" : "Not measured", pulled]] as [string, string, string?][])),
     // Its last start or resume; only backends with warm starts say.
-    ...(s.startedFrom ? ([["Started", startWords({ ...s, startNote: undefined }).replace(/^Started (.)/, (_, c: string) => c.toUpperCase()), s.startNote]] as [string, string, string?][]) : []),
+    ...(s.startedFrom
+      ? ([["Started", startWords({ ...s, startNote: undefined }).replace(/^Started (.)/, (_, c: string) => c.toUpperCase()) + (s.startNote && !(first && pulled) ? "," : ""), [first && pulled, s.startNote && coldNote(s.startNote)].filter(Boolean).join(", ")]] as [string, string, string?][])
+      : []),
     ...(s.fromSnapshot ? ([["From snapshot", s.fromSnapshot]] as [string, string][]) : []),
     ...Object.entries(s.metadata ?? {}).map(([k, v]): [string, string] => [k, v]),
   ];
@@ -523,7 +527,7 @@ function InfoView({ s, now }: { s: Sandbox; now: number }) {
         {rows.map(([k, v, note]) => (
           <div key={k} className="contents">
             <dt className="text-fg-subtle">{k}</dt>
-            <dd className="min-w-0 truncate font-mono text-xs leading-5 text-fg tabular-nums" title={note ? `${v}, ${note}` : v}>
+            <dd className={cn("min-w-0 font-mono text-xs leading-5 text-fg tabular-nums", note ? "text-pretty break-words" : "truncate")} title={note ? undefined : v}>
               {v}
               {note && <span className="text-fg-subtle"> {note}</span>}
             </dd>

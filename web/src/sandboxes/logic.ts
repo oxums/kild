@@ -76,13 +76,19 @@ export function minutesLabel(m: number): string {
 export function can(s: Sandbox) {
   const no = (why: string) => why;
   return {
-    pause: s.state === "running" ? (s.canCheckpoint ? false : no(`${s.backend} cannot checkpoint: use c/gvisor (sandbox.backend)`)) : no(`It is ${stateLabel[s.state].toLowerCase()}`),
+    pause: s.state === "running" ? (s.canCheckpoint ? false : no(`${s.backend} cannot checkpoint: use c/gvisor or c/microvm (sandbox.backend)`)) : no(`It is ${stateLabel[s.state].toLowerCase()}`),
     resume: s.state === "paused" ? false : no(s.state === "running" ? "It is already running" : `It is ${stateLabel[s.state].toLowerCase()}`),
-    snapshot: s.state === "running" ? (s.canCheckpoint ? false : no(`${s.backend} cannot checkpoint: use c/gvisor`)) : no(s.state === "paused" ? "Resume it first" : `It is ${stateLabel[s.state].toLowerCase()}`),
+    snapshot: s.state === "running" ? (s.canCheckpoint ? false : no(`${s.backend} cannot checkpoint: use c/gvisor or c/microvm (sandbox.backend)`)) : no(s.state === "paused" ? "Resume it first" : `It is ${stateLabel[s.state].toLowerCase()}`),
     exec: s.state === "running" ? false : no(s.state === "paused" ? "Resume it first" : `It is ${stateLabel[s.state].toLowerCase()}`),
     extend: s.state === "failed" || s.state === "stopped" ? no("Delete it and create another") : s.state === "lost" ? no("It is lost: only forgetting it is left") : false,
   } as const;
 }
+
+/** The server says why it started cold only when there was a template, and "it" in its words is that template. */
+export const coldNote = (note: string) => `not from its template: ${note}`;
+
+/** An image without its registry, path and digest: "ghcr.io/acme/boxes:alpine" is "boxes:alpine". */
+export const imageName = (image: string) => image.replace(/(.)@.*$/, "$1").split("/").pop() || image;
 
 /** How it last started, in words: "Started from a snapshot in 0.2 s". "" where its backend does not say. */
 export function startWords(s: Pick<Sandbox, "startedFrom" | "startMs" | "startNote">): string {
@@ -95,7 +101,7 @@ export function startWords(s: Pick<Sandbox, "startedFrom" | "startMs" | "startNo
     case "resume":
       return `Resumed from its own memory${time}`;
     case "cold":
-      return `Started cold${time}${s.startNote ? `: ${s.startNote}` : ""}`;
+      return `Started cold${time}${s.startNote ? `, ${coldNote(s.startNote)}` : ""}`;
   }
   return "";
 }

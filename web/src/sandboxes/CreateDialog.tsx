@@ -82,12 +82,17 @@ export function CreateDialog({
   }
   // gVisor restores only into the same mounts and at least the saved memory:
   // choices a snapshot cannot take are disabled, and dropped when it is picked.
-  // Its files alone start with any of them.
+  // A microVM's memory fits only the size it was saved with; its files alone start with any.
   const picked = source === "snapshot" ? snapshots.find((x) => x.id === snap) : undefined;
+  const vm = /microvm/.test(picked?.backend ?? "");
+  const noFiles = /gvisor/.test(picked?.backend ?? "");
+  if (noFiles && filesOnly) setFilesOnly(false);
+  const cpuBlocked = (c: number) => vm && !filesOnly && c > 0 && c !== picked!.cpu;
   const netBlocked = (n: Net) => !!picked && !filesOnly && n !== "default" && (n === "none") !== (picked.network === "none");
-  const memBlocked = (m: number) => !!picked && !filesOnly && m > 0 && m < picked.memoryBytes;
+  const memBlocked = (m: number) => !!picked && !filesOnly && m > 0 && (vm ? m !== picked.memoryBytes : m < picked.memoryBytes);
   if (netBlocked(network)) setNetwork("default");
   if (memBlocked(Number(mem))) setMem("0");
+  if (cpuBlocked(Number(cpu))) setCpu("0");
   const netWhy = picked && (picked.network === "none" ? "Not with this snapshot: it was saved without network" : "Not with this snapshot: it was saved with network");
 
   // Only while there is more than one machine (D350). A snapshot runs on the node that has it.
@@ -220,7 +225,16 @@ export function CreateDialog({
         )}
         <div className="grid grid-cols-2 gap-3">
           <Field label="CPU">
-            <Select<string> value={cpu} onChange={setCpu} items={CPU.map((c) => ({ value: String(c), label: c ? `${c} vCPU` : picked ? `Snapshot's (${picked.cpu} vCPU)` : dflt(d && `${d.cpu} vCPU`) }))} />
+            <Select<string>
+              value={cpu}
+              onChange={setCpu}
+              items={CPU.map((c) => ({
+                value: String(c),
+                label: c ? `${c} vCPU` : picked ? `Snapshot's (${picked.cpu} vCPU)` : dflt(d && `${d.cpu} vCPU`),
+                disabled: cpuBlocked(c),
+                hint: cpuBlocked(c) ? "needs Files only" : undefined,
+              }))}
+            />
           </Field>
           <Field label="Memory">
             <Select<string>
@@ -230,7 +244,7 @@ export function CreateDialog({
                 value: String(m),
                 label: m ? memLabel(m) : picked ? `Snapshot's (${bytes(picked.memoryBytes)})` : dflt(d && memLabel(d.memoryBytes)),
                 disabled: memBlocked(m),
-                hint: memBlocked(m) ? "below snapshot" : undefined, // a description would make the select two-line and move the form
+                hint: memBlocked(m) ? (vm ? "needs Files only" : "below snapshot") : undefined, // a description would make the select two-line and move the form
               }))}
             />
           </Field>
@@ -257,9 +271,17 @@ export function CreateDialog({
         ) : (
           picked && !!d?.nodes?.length && <p className="text-2xs text-fg-subtle">It runs on {picked.nodeName || "the server"}, where the snapshot is saved.</p>
         )}
-        {source === "snapshot" && <Toggle label="Files only" hint="Leave its memory out, for one that cannot go on, such as after the machine got another kernel. Only for snapshots of microVMs (c/microvm)." checked={filesOnly} onChange={setFilesOnly} />}
+        {source === "snapshot" && (
+          <Toggle
+            label="Files only"
+            hint={noFiles ? "Not with this snapshot: c/gvisor restores its memory and files together. Only for snapshots of microVMs (c/microvm)." : "Leave its memory out, for one that cannot go on, such as after the machine got another kernel. Then any size fits. Only for snapshots of microVMs (c/microvm)."}
+            disabled={noFiles}
+            checked={filesOnly}
+            onChange={setFilesOnly}
+          />
+        )}
         <Toggle label="Delete at timeout" hint="Instead of what sandbox.timeout_action says (pause, by default)." checked={delOnTimeout} onChange={setDelOnTimeout} />
-        <Toggle label="Snapshot before deleting" hint="When its timeout deletes it, save a snapshot first. Needs a backend that checkpoints (c/gvisor)." checked={snapFirst} onChange={setSnapFirst} />
+        <Toggle label="Snapshot before deleting" hint="When its timeout deletes it, save a snapshot first. Needs a backend that checkpoints (c/gvisor or c/microvm)." checked={snapFirst} onChange={setSnapFirst} />
         {/* One line kept for the error: showing it never moves the form. */}
         <div role="alert" className="min-h-4 text-2xs leading-4 text-pretty text-danger">
           {error}
@@ -270,14 +292,14 @@ export function CreateDialog({
   );
 }
 
-function Toggle({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange(v: boolean): void }) {
+function Toggle({ label, hint, checked, disabled, onChange }: { label: string; hint: string; checked: boolean; disabled?: boolean; onChange(v: boolean): void }) {
   return (
     <div className="flex items-center justify-between gap-4 text-[13px]">
       <span>
         {label}
         <span className="block text-2xs text-pretty text-fg-subtle">{hint}</span>
       </span>
-      <Switch checked={checked} onCheckedChange={onChange} aria-label={label} />
+      <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} aria-label={label} />
     </div>
   );
 }

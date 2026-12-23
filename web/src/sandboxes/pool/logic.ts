@@ -2,22 +2,41 @@
 // cost, and which backend gives warm starts.
 import type { ComponentInstance } from "@/api/types";
 import { gib } from "@/canvas/VolumeSize";
+import { componentLabel, componentTone } from "@/screens/component-state";
 import type { PoolNode, SandboxPool, Template } from "./api";
 
-const machines = (n: number) => `${n} machine${n === 1 ? "" : "s"}`;
+export const num = (n: number) => n.toLocaleString("en-US");
+const machines = (n: number) => `${num(n)} machine${n === 1 ? "" : "s"}`;
 
 /** Warm starts as counts and a share. No share before the first start: 0% would read as a fault. */
 export function warmStarts(p: Pick<SandboxPool, "served" | "missed">): { text: string; share?: number } {
   const all = p.served + p.missed;
   if (!all) return { text: "No starts yet" };
   // Rounded down, so that 100% means every one of them.
-  return { text: `${p.served} of ${all} start${all === 1 ? " was" : "s were"} warm`, share: Math.floor((p.served / all) * 100) };
+  return { text: `${num(p.served)} of ${num(all)} start${all === 1 ? " was" : "s were"} warm`, share: Math.floor((p.served / all) * 100) };
 }
 
 /** "2 machines wait, 1 GiB of 6.4 GiB". */
 export function waitingText(n: PoolNode): string {
   if (!n.waiting) return "No machine waits";
   return `${machines(n.waiting)} wait${n.waiting === 1 ? "s" : ""}, ${gib(n.memoryBytes)}${n.memoryLimit > 0 ? ` of ${gib(n.memoryLimit)}` : ""}`;
+}
+
+/** Why fewer machines wait on this one than asked for, in the words after waitingText. */
+export function shortWhy(n: PoolNode, p: Pick<SandboxPool, "templates" | "running" | "maxMemoryPercent">): string | undefined {
+  if (!n.short) return undefined;
+  if (p.maxMemoryPercent === 0) return "sandbox.pool.max_memory is 0";
+  if (n.memoryLimit <= 0) return "its memory is not known now";
+  const next = Math.min(...p.templates.filter((t) => t.backend === n.backend && t.state === "ready" && t.waiting < p.running).map((t) => t.memoryBytes));
+  return n.memoryFree < next ? "too little free memory" : `no room for ${n.waiting ? "more" : "one"}`;
+}
+
+/** Why the backend itself does not run on a machine, such as no KVM: nothing can start there, warm or cold. */
+export function brokenWhy(list: ComponentInstance[] | undefined, backend: string): string | undefined {
+  const c = list?.find((x) => x.id === backend);
+  if (!c?.enabled || componentTone(c.state) !== "crashed") return undefined;
+  const why = c.fix || c.stateMessage || c.lastError || `Its state is ${componentLabel[c.state]}.`;
+  return why.replace(/^[a-z]+ /, (w) => w[0]!.toUpperCase() + w.slice(1)); // the backend writes it to follow a colon
 }
 
 /**
@@ -45,6 +64,7 @@ export function costText(p: Pick<SandboxPool, "nodes" | "templates">, running: n
   const c = poolCost(p, running);
   if (!c.wanted) return "Takes no memory yet: there is no template a machine could wait for.";
   if (!c.limit) return "None will wait: how much memory they may take is not known, or sandbox.pool.max_memory is 0.";
+  if (!c.count) return "None will wait: each would take more memory than sandbox.pool.max_memory allows.";
   if (c.bytes < c.wanted) return `Up to ${machines(c.count)}, ${gib(c.bytes)}. All would take ${gib(c.wanted)}, and sandbox.pool.max_memory stops at ${gib(c.limit)}${p.nodes.length > 1 ? " on all machines together" : ""}.`;
   return `Up to ${machines(c.count)}, ${gib(c.bytes)} of ${gib(c.limit)}.`;
 }
@@ -65,7 +85,8 @@ export function templateNotes(t: Template): { tone: "danger" | "warning" | "quie
 export function templateState(t: Template): string {
   if (t.state === "failed") return "Failed";
   if (t.state === "making") return "Being made";
-  return t.waiting ? `${t.copies} ready, ${t.waiting} running` : t.copies ? `${t.copies} ready` : "Ready";
+  const have = [t.copies > 0 && `${t.copies} ${t.copies === 1 ? "copy" : "copies"}`, t.waiting > 0 && machines(t.waiting)].filter(Boolean).join(" and ");
+  return have ? `${have} ready` : "Ready";
 }
 
 /**
@@ -73,12 +94,14 @@ export function templateState(t: Template): string {
  * already. switch: a c/microvm instance is there, but sandboxes use another
  * backend. add: there is none, or only one that is off. `used` is what
  * sandboxes run on now (an empty sandbox.backend picks c/gvisor first, then
- * c/microvm, like core/sandbox); undefined: nothing Kild can name.
+ * c/microvm, both on the server's own machine, like core/sandbox); undefined:
+ * nothing Kild can name.
  */
 export function backendWay(list: ComponentInstance[], set: string, warm: string[]): { to?: ComponentInstance; off?: ComponentInstance; used?: string } | undefined {
   const on = list.filter((c) => c.enabled);
   const vm = on.find((c) => c.component === "c/microvm");
-  const used = set || (on.find((c) => c.component === "c/gvisor") ?? vm)?.id;
+  const own = (component: string) => on.find((c) => c.component === component && !c.node);
+  const used = set || (own("c/gvisor") ?? own("c/microvm"))?.id;
   if (used && (warm.includes(used) || on.some((c) => c.id === used && c.component === "c/microvm"))) return undefined;
   return { to: vm, off: vm ? undefined : list.find((c) => c.component === "c/microvm"), used };
 }

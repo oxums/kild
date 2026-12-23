@@ -282,12 +282,15 @@ func (s *session) explainBoot(err error) error {
 // fcLog is a line of Firecracker's own log. It lands anywhere in the guest's console, also in the middle of a line.
 var fcLog = regexp.MustCompile(`\d{4}-\d\d-\d\dT[\d:.]+ \[[^\]\n]*\][^\n]*\n?`)
 
+// panicLine is the kernel's last word. A space of it can get lost where Firecracker's log cut the line.
+var panicLine = regexp.MustCompile(`Kernel ?panic ?- ?not ?syncing: ?(.*)`)
+
 // crash finds the kernel's reason in the console's last lines.
 func crash(lines []string) string {
 	lines = strings.FieldsFunc(fcLog.ReplaceAllString(strings.Join(lines, "\n"), ""), func(r rune) bool { return r == '\n' })
 	for _, l := range lines {
-		if _, why, ok := strings.Cut(l, "Kernel panic - not syncing: "); ok {
-			return "its kernel panicked (" + why + ")"
+		if m := panicLine.FindStringSubmatch(l); m != nil {
+			return "its kernel panicked (" + m[1] + ")"
 		}
 	}
 	for _, l := range slices.Backward(lines) {

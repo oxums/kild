@@ -617,6 +617,9 @@ func TestGuestPanic(t *testing.T) {
 	if why := crash([]string{"one", "[    0.759199] Kernel panic - not sy" + fc, "ncing: Attempted to kill init!", fc}); why != "its kernel panicked (Attempted to kill init!)" {
 		t.Errorf("Firecracker's log in the middle of the kernel's reason: %s", why)
 	}
+	if why := crash([]string{"[    0.680149] Kernel pa" + fc, "nic" + fc, "- not syncing: Attempted to kill init!"}); why != "its kernel panicked (Attempted to kill init!)" {
+		t.Error(why)
+	}
 	if why := crash([]string{fc}); why != "it said nothing on its console" {
 		t.Errorf("nothing but Firecracker's log: %s", why)
 	}

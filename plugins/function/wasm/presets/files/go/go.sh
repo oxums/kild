@@ -50,7 +50,8 @@ build() {
 build
 code=$?
 if [ $code != 0 ] && [ $locked = 0 ] && grep -Eq 'no required module provides|missing go.sum entry|updates to go.mod needed|does not ask for' "$text"; then
-  # The code asks for a module that the kept go.mod does not have yet.
+  # The code asks for a module that the kept go.mod does not have yet. diagnostics.go drops what was said before this line.
+  echo 'Trying again with the modules that the code asks for.'
   tidy
   sed -i '/"kind":"go-wasi"/d' "$KILD_DIAGNOSTICS"
   build

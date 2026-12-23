@@ -126,6 +126,7 @@ type reader struct {
 	seen   map[Diagnostic]bool
 	folder string // where Go ran: its paths start there
 	exit   int
+	told   int // how many of list are from Kild's scripts, which come before all output
 
 	counted  int      // how much text columns were counted in
 	text     []string // what is no message, for the errors that have no place
@@ -250,6 +251,13 @@ func (r *reader) line(l []byte) {
 		return
 	}
 	text := string(l)
+	if r.id == "go" && text == goAgain {
+		for _, d := range r.list[r.told:] {
+			delete(r.seen, d)
+		}
+		r.list, r.text, r.textSize, r.goAt, r.network, r.memory = r.list[:r.told], nil, 0, 0, false, false
+		return
+	}
 	r.text = append(r.text, text)
 	if r.textSize += len(text) + 1; r.textSize > 2<<20 { // the end says more than the beginning
 		r.text, r.textSize = slices.Clone(r.text[len(r.text)/2:]), r.textSize/2
@@ -317,6 +325,7 @@ func (r *reader) kild(l []byte) {
 		d.Hint = pythonHint(d.Code, d.Message)
 	}
 	r.add(d)
+	r.told = len(r.list)
 }
 
 const offline = "Check the server's connection to the internet and its DNS. Packages that were downloaded for this function before are used again without it, as long as the dependency files stay as they are."
@@ -403,6 +412,7 @@ type rustMessage struct {
 var (
 	rustSummary = regexp.MustCompile(`^(aborting due to |could not compile |\d+ warnings? emitted|For more information |Some errors have detailed )`)
 	rustCrateOf = regexp.MustCompile("(?:unresolved import `|unlinked crate `|undeclared crate or module `|can't find crate for `|crate or module `)(?:::)?([A-Za-z_][A-Za-z0-9_]*)")
+	linkReason  = regexp.MustCompile(`(?:undefined symbol|error): .*`)
 	ownModules  = []string{"crate", "self", "super", "std", "core", "alloc"}
 )
 
@@ -464,6 +474,20 @@ func (r *reader) rust(l []byte) {
 				d.Hint += ": " + strings.TrimSpace(*s.Replacement)
 				break
 			}
+		}
+	}
+	if strings.HasPrefix(say.Message, "linking with ") { // its reason is among the notes, after a command line of many kilobytes
+		reasons := 0
+		for _, c := range say.Children {
+			for l := range strings.Lines(c.Message) {
+				if at := linkReason.FindString(l); at != "" && reasons < 10 {
+					d.Message += "\n" + strings.TrimSpace(at)
+					reasons++
+				}
+			}
+		}
+		if strings.Contains(d.Message, "undefined symbol") {
+			d.Hint = "The function or one of its crates calls a function that nothing here has, mostly one of a C library, and WebAssembly has no C libraries. Look for a crate, or a feature of it, that uses Rust only."
 		}
 	}
 	if name := rustCrateOf.FindStringSubmatch(say.Message); name != nil && d.File != "" && (d.Code == "E0432" || d.Code == "E0433" || d.Code == "E0463") && !slices.Contains(ownModules, name[1]) {
@@ -580,7 +604,11 @@ var (
 	goStd     = regexp.MustCompile(`package (\S+) is not in std`)
 	goNoise   = regexp.MustCompile(`^(go: (downloading|finding|found|added|upgraded|to add|warning)|# |Trying again )`)
 	goVersion = regexp.MustCompile(`requires go >= ([0-9.a-z]+)`)
+	goNeedsC  = regexp.MustCompile(`build constraints exclude all Go files|C source files not allowed when not using cgo|could not import C `)
 )
+
+// goAgain is what go.sh prints before it builds once more: the errors before it may be solved.
+const goAgain = "Trying again with the modules that the code asks for."
 
 func (r *reader) golang(l string) {
 	if strings.HasPrefix(l, "\t") && r.goAt > 0 { // "\thave (int)", "\tgo get x"
@@ -630,6 +658,9 @@ func goHint(message string) string {
 	if strings.Contains(message, "updates to go.mod needed") || strings.Contains(message, "missing go.sum entry") {
 		return "go.mod and go.sum do not fit together. Run go mod tidy on your computer and deploy both files."
 	}
+	if goNeedsC.MatchString(message) {
+		return "This package needs C code or is made for another system, and a WebAssembly function has neither. Look for a package that is Go only, or run this function in a container (runner Source functions)."
+	}
 	if strings.Contains(message, "function main is undeclared") {
 		return "Add func main() {}: it is never called, but Go wants one."
 	}
@@ -643,7 +674,7 @@ func (r *reader) goText() {
 		if goNoise.MatchString(l) || goPlace.MatchString(r.text[i]) {
 			continue
 		}
-		if strings.HasPrefix(l, "go: ") || goStd.MatchString(l) || strings.Contains(l, "function main is undeclared") || goModule.MatchString(l) {
+		if strings.HasPrefix(l, "go: ") || goStd.MatchString(l) || strings.Contains(l, "function main is undeclared") || goModule.MatchString(l) || goNeedsC.MatchString(l) {
 			r.add(Diagnostic{Severity: severityError, Message: strings.TrimPrefix(l, "go: "), Hint: goHint(l)})
 		}
 	}
@@ -678,7 +709,7 @@ func (r *reader) finish(failed bool, memoryMB int) {
 		}
 	}
 	if !r.errors() && len(first) == 0 {
-		first = append(first, Diagnostic{Severity: severityError, Message: r.last(), Hint: "The build's log has everything that was printed."})
+		first = append(first, Diagnostic{Severity: severityError, Message: r.last(), Hint: "Read all that the compiler printed: Show the compiler's output in the menu below the code, kild function <name> compile --output in a terminal, or the build log of the deployment."})
 	}
 	slices.SortStableFunc(r.list, func(a, b Diagnostic) int {
 		switch a.Severity {

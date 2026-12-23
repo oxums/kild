@@ -28,7 +28,10 @@ if [ $code != 0 ] && grep -Eq "$no_network" "$text"; then
   build --offline
   code=$?
 fi
-grep '"reason":"compiler-message"' "$json" >>"$KILD_DIAGNOSTICS"
+# Errors first: only the beginning of this file is kept, and a crate can have thousands of warnings.
+grep '"reason":"compiler-message"' "$json" >"$KILD_WORK/messages"
+grep '"level":"error' "$KILD_WORK/messages" >>"$KILD_DIAGNOSTICS"
+grep -v '"level":"error' "$KILD_WORK/messages" >>"$KILD_DIAGNOSTICS"
 # The same messages as text, for the log.
 awk 'match($0, /"rendered":"(\\.|[^"\\])*"/) {
   s = substr($0, RSTART + 12, RLENGTH - 13)

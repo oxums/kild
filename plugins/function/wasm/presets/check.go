@@ -176,7 +176,7 @@ var nativeOnly = map[string]string{
 	"mysqlclient":     dataAPI,
 }
 
-const dataAPI = "A WebAssembly function reaches a database over HTTP: give it Kild's data access in Limits and permissions."
+const dataAPI = "A WebAssembly function reaches a database over HTTP: draw a line from it to the database on the canvas, then send the SQL to Kild. An admin turns on the setting dataapi.sql.enabled first."
 
 // sockets are pure Python, but open their own connections.
 var sockets = []string{"requests", "httpx", "aiohttp", "urllib3", "boto3", "redis", "pymongo", "pymysql", "pg8000", "websockets", "paramiko"}

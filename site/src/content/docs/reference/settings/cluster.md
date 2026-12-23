@@ -111,6 +111,21 @@ The part of a certificate's life after which the node asks for the next one.
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_CERT_RENEW_AT` |
 
+### `cluster.check.retry`
+
+**Check again after** · _advanced_
+
+A connected node that is not ready is checked again this often, until nothing is missing. Check again on its page does it at once.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 0 – 3.6e+06 |
+| Scopes | instance |
+| Environment | `KILD_CLUSTER_CHECK_RETRY` |
+
 ### `cluster.check.timeout`
 
 **Check timeout** · _advanced_

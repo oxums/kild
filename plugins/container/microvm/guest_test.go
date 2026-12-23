@@ -811,9 +811,14 @@ func TestGuestReconnect(t *testing.T) {
 			outputEnds(p)
 			return
 		}
-		first := conns.Add(1) == 1
+		n := conns.Add(1)
+		first := n == 1
 		if !first {
 			<-again
+		}
+		if n == 2 { // it runs, but has no thread to spare: no reason to give it up
+			_ = p.send(fail(connect.CodeResourceExhausted, "64 requests run in this VM already"))
+			return
 		}
 		p.behave(vm, func(m *guestv1.ToGuest) bool {
 			if first && m.GetSignal() != nil {

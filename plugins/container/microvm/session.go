@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	"connectrpc.com/connect"
+
 	guestv1 "github.com/lu2000luk/kild/gen/kild/guest/v1"
 )
 
@@ -127,7 +129,7 @@ func (s *session) dial(limit time.Duration) (*guestConn, *guestv1.Opened, error)
 			return nil, nil, errSurprise
 		case err == nil:
 			return c, m.GetOpened(), nil
-		case errors.As(err, &ge): // it is there, and says no: another version
+		case errors.As(err, &ge) && connect.CodeOf(err) != connect.CodeResourceExhausted: // it is there, and says no: another version. One that is only busy is asked again
 			return nil, nil, err
 		}
 		select {
@@ -380,6 +382,7 @@ func (s *session) lost(err error) {
 		s.failed = err
 	default:
 		s.broken = true
+		_ = s.ctl.Close() // or the guest would count it among its connections for good
 		go func() {
 			c, hello, err := s.dial(ms(s.v.SilenceMs))
 			select {

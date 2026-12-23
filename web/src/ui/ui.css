@@ -370,10 +370,15 @@
 :root[data-motion="reduce"] .k-shake { animation: none; }
 
 /* ---------- Focus rings ----------
- * styles/app.css draws one global :focus-visible outline (unlayered, so it beats
- * Tailwind utilities). .k-ring keeps that outline but the element's own radius;
+ * styles/app.css draws one global :focus-visible outline, in the base layer, so a
+ * Tailwind outline-none takes it away. .k-ring draws it again (this file has no
+ * layer, so it beats utilities), with the element's own radius, and on a slider's
+ * thumb for the input inside it;
  * .k-no-ring is for elements that show focus their own way (fields, menus). */
-.k-ring:focus-visible {
+.k-ring:focus-visible,
+.k-ring:has(> input[type="range"]:focus-visible) {
+  outline: var(--k-focus-w, 2px) solid var(--color-focus);
+  outline-offset: 2px;
   border-radius: revert-layer;
 }
 .k-no-ring:focus-visible,

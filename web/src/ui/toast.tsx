@@ -279,6 +279,24 @@ function ToastItem({
     }
   };
 
+  // Beside the text, a long label would leave it a column one word wide.
+  const below = !!t.action && t.action.label.length > 16;
+  const action = t.action && (
+    <button
+      type="button"
+      onClick={() => {
+        t.action!.onClick();
+        dismiss(t.id);
+      }}
+      className={cn(
+        "inline-flex h-7 shrink-0 items-center rounded-sm bg-fg px-2.5 text-xs font-medium text-bg transition-[scale,opacity] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:opacity-90 active:scale-[0.96]",
+        below ? "mt-2" : "-my-1",
+      )}
+    >
+      {t.action.label}
+    </button>
+  );
+
   return (
     <motion.div
       layout={false}
@@ -323,6 +341,7 @@ function ToastItem({
               <SettingText text={t.description} />
             </div>
           )}
+          {below && action}
         </div>
         {t.undo && (
           <button
@@ -342,18 +361,7 @@ function ToastItem({
             Undo
           </button>
         )}
-        {t.action && (
-          <button
-            type="button"
-            onClick={() => {
-              t.action!.onClick();
-              dismiss(t.id);
-            }}
-            className="-my-1 inline-flex h-7 shrink-0 items-center rounded-sm bg-fg px-2.5 text-xs font-medium text-bg transition-[scale,opacity] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:opacity-90 active:scale-[0.96]"
-          >
-            {t.action.label}
-          </button>
-        )}
+        {!below && action}
         {t.tone === "danger" && (
           // errors are often pasted into a bug report or a chat: title and what/why/fix in one go
           <CopyButton text={t.description ? `${t.title}\n${t.description}` : t.title} what="error" className="-my-0.5" />

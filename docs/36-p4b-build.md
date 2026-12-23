@@ -1,0 +1,927 @@
+# P4b build: audit, decisions, waves and builder briefs
+
+How the second wave of Phase 4 ([15-roadmap.md](15-roadmap.md) "Second wave (P4b)", spec in [17-adopted-features.md](17-adopted-features.md)) is split between parallel agents: going back in time with the data, errors grouped into issues, several Kild instances in one view, GPUs, durable workflows, riscv64, CouchDB as the system database, and Terraform with Pulumi. Read `CLAUDE.md` first; its rules apply to everything here. Nothing is cut. Each feature has a place in the order below, and the least certain ones come last.
+
+Status: planned on 2026-12-23 at commit `16acdbaa`. The audit was made by reading the code; nothing was compiled or run for it. Decisions D375 to D385 are **Proposed** until the owner answers the questions below; builders start on the defaults. Wave 1 is `issues`, `terraform`, `peers` and `riscv`: four packages that share almost no files with each other or with the P4c packages being built now.
+
+**Fix first, not part of any wave.** Any access token made by an instance admin passes the admin check, whatever the token was limited to. `(*Server).instanceAdmin` (`core/api/ops_setup_doctor.go:34`) and `(*Principal).IsAdmin` (`core/auth/auth.go:117`) look only at the role of the person who made the token, while `tokenAllows` (`core/authz/authz.go:156`) is where a token's type and scopes are checked. So a deploy token an admin made for CI, or a token limited to `read`, can by reading the code start and download an instance export, install an update and read the doctor report. Found by reading, not by a request; the first step is a test that shows it. It should be fixed before P4b starts, because `peers` stores tokens on other machines. The brief of `peers` says how, in case nobody has done it by then.
+
+## Owner questions
+
+| # | Question | Recommended default | Why it is yours | Needed before |
+|---|---|---|---|---|
+| Q1 | **Publishing accounts.** The Terraform and OpenTofu registries want a public repository called `terraform-provider-kild`, a signing key, and a sign-in with your GitHub account. The workflow SDKs want npm and PyPI. May those be set up? | Build and test everything now and attach the provider to Kild's own releases, where it can be used without a registry. Publish when you have done the steps the builder writes down for you. Same as for the component SDKs (`sdk/PUBLISHING.md`) | Accounts and keys in your name | Publishing only |
+| Q2 | **Real riscv64 machines for free.** The RISE project gives open source projects riscv64 runners on GitHub Actions. They need its GitHub App installed on the organisation. May it be? | Yes, with a job that has no secrets and read-only rights. Until you say so, riscv64 is checked under emulation only, which is slower and cannot prove nftables or containerd | A third party gets access to the organisation | Any claim that Kild was run on a riscv64 machine |
+| Q3 | **How far to trust a container with a GPU.** The GPU's driver runs in the host's kernel and containers talk to it directly. In 2025 a hole in NVIDIA's toolkit let a container take over the host. Is it enough to warn? | Off until an admin turns it on for a backend, and then for each project, with the sentence "only for projects whose code you trust". Old toolkits with that hole are refused. With gVisor the driver is still reachable, but through a filter | A security trade-off | `gpu` |
+| Q4 | **Whose access is used on another instance.** One shared token per instance, or each person signs in there once? | Each person signs in there once, so they see there only what they may see there. The home instance keeps the tokens encrypted. "May install updates there" is a separate right, asked for on its own and off by default | Security trade-off, and what an account means | `peers` |
+| Q5 | **Going back when something cannot.** docs/17 promises the button only when every resource with data can go back. Object storage buckets and queues cannot, so an environment with a bucket would never see it. Keep the promise as written? | Keep it, with one way out: a person marks a resource "stays as it is when going back", once, in its settings. The button then appears, and the plan names that resource every time | A product promise | `timetravel` |
+| Q6 | **Disk for going back.** Volumes can only return to moments a snapshot was taken, and nothing takes snapshots on a schedule today. How often, and by default? | Off until someone turns time travel on for an environment. Then every hour for a day, every day for a week, every week for a month. Snapshots stop, with a warning, when the disk has less than 15% free | Disk space on your machines | `timetravel` |
+| Q7 | **Old versions of workflows.** A run that sleeps for a week has to finish on the code it started with, so that version has to be kept. How long? | Asleep, using disk but no memory, for up to 7 days and 3 versions. After that the run stops with "this version is gone: move it to the new one, or cancel it". Services with a volume cannot keep two versions, so there runs always move to the new code | Disk, and what "durable" promises | `workflows` |
+| Q8 | **Errors on from the start?** Second-wave features are off until turned on. Grouping errors needs no setup, sends nothing anywhere and only reads log lines Kild already stores | On, with one switch for the instance and one per project. Alerts go only to channels someone subscribed | An exception to your own rule | `issues` (it can ship either way) |
+| Q9 | **What CouchDB is for.** Written the way docs/08 describes, it would be a second Kild with weaker guarantees: 279 places in the code count on "all or nothing". The plan keeps every guarantee by letting CouchDB hold the data while the server works on a local copy it can rebuild at any time. Still one server at a time. Is that what you want from it? | Yes, built last. If you wanted CouchDB so that several servers share one database, this does not do that and Postgres is the answer | Whether the feature is worth its upkeep | `couchdb` |
+
+## Audit: what exists today
+
+| Roadmap row | Feature | State | What is there | What is missing |
+|---|---|---|---|---|
+| Environments | Go back in time with volumes and databases | Partial | Configuration history and restore into a draft (`core/api/ops_envs_history.go`), recovery to a moment for Postgres (`core/pitr`), restore of one resource into a new volume with a swap (`core/backup/restore.go`), volume snapshots on btrfs and ZFS (`plugins/volume/cow`), the time band in the web app (`web/src/backups/pitr/Band.tsx`) | Anything that spans resources: no record, no lock, no common moment. Nothing takes snapshots on a schedule or deletes old ones. History is looked up by number, never by time. No undo after a swap |
+| Insight | Error grouping | None | Every log line passes `logBuffer.appendAt` (`core/api/logs.go`) in order, redacted. Levels already recognise `panic:` and `Traceback` | Lines are never joined, nothing is fingerprinted, OTLP exceptions are stored and never read (`core/otlp/convert.go`) |
+| Insight | Fleet view | Partial | The CLI knows many instances and checks them in parallel (`cmd/kild/cli_instances.go`). `kild probe` runs checks for an instance from elsewhere (`core/monitors/probe`). Device sign-in (`core/tokens/device.go`). Updates over the API (`core/api/ops_update.go`) | A browser cannot reach another instance: no CORS, no answer to a preflight, no way to give the live socket a token. An instance has no name of its own and no endpoint that tells its id. No token right for "health" or "update" |
+| Resources | GPU | Fields only | `Capabilities.gpu` and `Resources.gpus` in `proto/kild/container/v1/container.proto`, refused by every backend (`plugins/container/container/validate.go`, `plugins/container/docker/spec.go`) | Everything else: inventory, choosing a machine, giving a device, quota, metrics |
+| Resources | Durable workflows | Parts | Function calls, queue pushes with retries, schedules booked as jobs, signed webhooks, one SQLite file per project (`core/projdb`), three hand-written SDKs (`sdk/kv`, `sdk/queue`) | The engine, the SDK, and any way to keep an old deployment for unfinished work: `cutover` and `drain` (`core/deploy/run.go`) stop it, and `Address` (`core/deploy/queue_seam.go`) finds only the current one |
+| Architectures | riscv64 workloads | Mostly there | `runtime.architecture` and the per-service setting accept it (`core/deploy/arch.go`, `core/api/ops_arch.go`), `c/container` runs it under QEMU, builders accept the platform | Nobody is told that an image has no riscv64 build before the deploy fails. No CI run ever started one |
+| Architectures | Kild on a riscv64 host | Prepared only | `scripts/install.sh` accepts the machine as experimental, the doctor warns | There is no riscv64 build to install (`.goreleaser.yaml`), no helper has one (`core/helpers/manifest.json`), and `o/victoria` refuses the machine (`platformError` in `plugins/telemetry/victoria/install.go`) |
+| System database | CouchDB | None | The store is one SQL implementation with a `Dialect` (`core/store/sqlite/engine.go`) and 23 shared tests (`core/store/storetest`) | The engine. The design in docs/08 does not fit how the code uses transactions, see D385 |
+| Infrastructure as code | Terraform and Pulumi | None | The project file with plan and apply (`core/iac`, `core/api/ops_iac.go`), conditional writes and idempotency keys on every POST, a type generator that reads the settings schemas (`core/iac/ts`) | A way to write one resource. Services, databases, volumes and variables are parts of one environment document and have no endpoint of their own, so a provider cannot be generated from the API description for them |
+
+What the audit found that changes the plan:
+
+- **docs/01 is wrong about one riscv64 fact.** The section on architectures says the Victoria trio publishes riscv64 builds. The pinned releases (VictoriaMetrics 1.158.0, VictoriaLogs 1.56.0) have none, and the code already refuses. Caddy, BuildKit and Syft do have them; Grype and Firecracker do not. Checked against the release assets on 2026-12-23. `riscv` corrects the sentence.
+- **Restoring two volumes of one service loses one of them.** `Swap` (`core/backup/restore.go`) and `stageVolumeFrom` (`core/api/ops_snapshots.go`) write the service's whole list of volumes from the last applied document, not from the draft. When both restores are swapped in before a deploy, the second replaces the first one's change. Found by reading; `timetravel` starts with a test for it.
+- **`StartRestore` does not look for a running deployment, version upgrade or volume move.** The high-availability and upgrade packages do check for an open restore. `timetravel` closes the other direction.
+- **The word "fleet" is taken** by the machines of one instance (`deploy.Fleet`, `core/deploy/place_fleet.go`). In code, settings and the API this feature is called `peers`; on screen it is "Instances".
+
+## What can be proven, and where
+
+The rule from [33-p4-build.md](33-p4-build.md) stays (its Q15): no rented machines. Every exit check is a unit test or a CI job, and each package lists what only real hardware can show.
+
+| Level | What it is | Used here for |
+|---|---|---|
+| Unit | Go and vitest tests, pure logic, fakes, fixtures | Every edge case with a test name below |
+| CI | The jobs of `.github/workflows/ci.yml` and new ones: `terraform` (OpenTofu and Pulumi against `kild dev`), `riscv` (cross build, tests under QEMU), `timetravel` (btrfs, ZFS and Postgres on the root runner), `workflows` (the three SDKs against one engine), `couchdb` (the store tests against a real CouchDB) | Exit checks |
+| CI on riscv64 | RISE's runners, only after Q2 | containerd, crun and nftables on real riscv64 |
+| Real hardware | Not available | Nothing here claims it |
+
+**Never run on real hardware.** This table goes into the facts to verify of [01-decisions.md](01-decisions.md) as each package lands, and the user guides say the same thing in one sentence.
+
+| Claim | Stand-in in CI | Stays unproven |
+|---|---|---|
+| A container gets an NVIDIA GPU | A CDI file for a made-up device that points at `/dev/zero`, injected by the real containerd | The driver, the hooks of NVIDIA's toolkit, speed, what happens when a driver is updated under a running container |
+| gVisor works with a GPU | Flags and the list of supported drivers, from recorded output | Everything else |
+| GPU use is measured | Recorded output of `nvidia-smi` | That the numbers match the hardware, MIG |
+| AMD GPUs | A recorded CDI file | Everything else |
+| A GPU handed to a virtual machine | The request made to a fake Incus | IOMMU groups, resetting a card |
+| Kild runs on a riscv64 server | Cross build and tests under QEMU; with Q2 also the root tests on a real board | Long use, other boards, chips with the newer RVA23 profile |
+| Everything in an environment goes back to one moment | Postgres, two volumes and a KV store on the runner's btrfs and ZFS | Large volumes, slow disks, how long the switch takes there |
+| Several instances in one page | Three servers in one test process, and Chromium in the web tests | Browsers' question about the local network in real networks, self-signed certificates |
+| A workflow survives a week | A fake clock, and killing the server at every step | Real weeks |
+
+## Waves
+
+At most four builders at once, each in a worktree of its own. A wave starts when the one before it is merged and its CI jobs are green. Inside a wave the order does not matter.
+
+| Wave | Package | One line | Depends on |
+|---|---|---|---|
+| 1 | `issues` (D375) | Errors in logs joined, grouped, counted; "New in this deployment"; alerts | nothing |
+| 1 | `terraform` (D376) | One resource at a time over the API, a Terraform and OpenTofu provider, Pulumi through it | nothing |
+| 1 | `peers` (D377) | All your instances in one page; they watch each other; update them from there | the token fix above |
+| 1 | `riscv` (D378) | Kild builds, installs and tests for riscv64; warnings for images without a build | nothing; Q2 for real hardware |
+| 2 | `timetravel` (D379) | Scheduled points; everything goes back to one, as a copy or in place, with undo | nothing in P4b; `kubernetes` merged |
+| 2 | `workflows` (D380) | The engine, versions that stay, the TypeScript SDK, runs on screen | `kubernetes` merged |
+| 2 | `gpu` (D381) | Inventory, placement, quota, metrics; `c/container`, `c/docker`, `c/gvisor`; model server templates | `kubernetes` and `incus` merged |
+| 3 | `workflows2` (D382) | Python and Go SDKs, queue and webhook triggers, limits per key, compensation | `workflows` |
+| 3 | `gpu2` (D383) | GPUs in virtual machines and on Kubernetes; AMD | `gpu`, `incus`, `kubernetes` |
+| 3 | `issues2` (D384) | Errors sent by the Sentry SDKs, browser errors with source maps | `issues` |
+| 3 | `couchdb` (D385) | CouchDB holds the system database; the server works on a copy | every other package, so the tables are settled |
+
+**Why this order.** Wave 1 is what most installations use or what blocks nothing, and it stays out of `core/deploy`, where the `kubernetes` builder is working at the time of writing. Wave 2 holds the three packages that change how deployments and volumes behave. Wave 3 widens what works by then, and ends with the feature whose value is the least certain. docs/17 marks error SDKs "later"; they are planned here as `issues2` so that they can be left out without touching anything else.
+
+**If only two builders are free:** `issues` first, then `terraform`. `issues` helps every user from the first crash, adds a package next to the log path without changing it, needs no table in the system database, and every case can be proven with recorded logs. `terraform` adds one endpoint and a separate Go module, so it can hardly break anything, and CI can prove it with the real tools.
+
+## Shared rules and seams
+
+Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still holds, and through it [28-p3-build.md](28-p3-build.md) and [30-p3b-build.md](30-p3b-build.md). In short: each package is built end to end (component or engine, server, API with token auth and `can()`, live topics, CLI, MCP, web app, a guide under `site/`, parity rows with a `test/parity/p4b_<package>_test.go`); new code goes into new packages and files; shared files are added to, never rewritten.
+
+**Every brief also means this**, so it is not repeated below:
+
+- Screens follow [18-ui-design.md](18-ui-design.md) and the skills in `.claude/skills/`: spring motion, no layout shift (rows and numbers keep their space, tabular figures), loading.dev spinners from the table in `CLAUDE.md`, the request spinner only after 300 ms.
+- Every surface has a context menu with its main action first, and everything in it can also be reached without it.
+- A dangerous action asks first, and says by name what is lost.
+- An error says what happened, why, and the exact command or setting that fixes it.
+- An empty screen says what the feature does and has one button that starts it. A feature that needs setup shows that setup and never pretends to be on.
+- Every number is a config entry with a title, a description and a range. The defaults below are starting points.
+- Each guide has a Troubleshooting part with every message the package can show, word for word, and its fix.
+- Actions that change access, data or money go to `core/audit`. Events go through `notify.RegisterEvent` (`core/notify/api.go`), which also offers them to webhooks and automations.
+
+**Commits.** Small, one topic each, `git commit -F - -- <your paths>`. No Co-Authored-By line and no AI attribution. No em dashes. The commit message lists the sources used and the edge cases that could not be pinned.
+
+**Checks.** Nothing heavy while working. Once at the end through `sh scripts/heavy.sh`: the package's own tests, `bunx tsc -b` and its vitest files in `web/`, the parity rows. No WSL, no demos, no local server, no real third-party accounts. A finished package is tested on a `check/<package>` branch through CI, then gets a review by a fresh sub-agent.
+
+### Fixed numbers and names
+
+| Where | Reserved | For |
+|---|---|---|
+| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb` | one each; a second one is D386 and up, added here |
+| Migrations | 00017 `timetravel`, 00018 `peers`, 00019 `workflows`, for SQLite, Postgres and MySQL together | **only if the package proves it needs a table.** The design below needs none: issues and workflow runs live in `core/projdb` files, peers and time travel in records. 00020 and up are free. A number that is not used stays unused |
+| `container.v1 Capabilities` | 22 `gpu_support` (21 is `vm`) | `gpu` |
+| | 23 | `gpu2`, if it needs one |
+| `container.v1 Resources` | 10 `gpu_request`; 5 `gpus` keeps meaning "how many" | `gpu` |
+| `container.v1 FingerprintResponse` | 8 `gpus` (the inventory) | `gpu` |
+| `container.v1 WorkloadStats` | 15 `gpus` | `gpu` |
+| `container.v1 WorkloadSpec` | nothing; 21 and up stay free (17 to 20 are taken) | |
+| `live.v1 ResourceMetrics` | 14 `gpu_percent`, 15 `gpu_memory_bytes`, 16 `gpu_memory_total_bytes` | `gpu` |
+| `volume.v1` | rpc `SnapshotGroup`; `Capabilities` 11 `snapshot_group` (8 stays reserved) | `timetravel` |
+| `function.v1`, `node.v1`, `telemetry.v1` | nothing | |
+| `projdb` schemas | `issues`, `workflows` | the two packages |
+| Record kinds | `peer`, `peer.token`, `peer.link` | `peers` |
+| | `timetravel.point`, `timetravel.run` | `timetravel` |
+| Settings prefixes | `issues.`, `peers.`, `timetravel.`, `workflows.`, `gpu.`, `store.couchdb.` | none exists today |
+| Token scopes | `instance:read`, `instance:update` | `peers` |
+| Quota dimension | `gpus` in `core/quota/quota.go` | `gpu` |
+| Service settings | `config.gpu` | `gpu` |
+| | `config.workflows` | `workflows` |
+| | `config.timeTravel` (`auto` or `stays`) | `timetravel` |
+| Platform variables | `KILD_WORKFLOW_KEY` | `workflows` |
+| Repository folders | `sdk/terraform/` (a Go module of its own), `sdk/workflows/{ts,python,go}/` | `terraform`, `workflows`, `workflows2` |
+| Helper programs | names in `core/helpers/manifest.json`: `victoria-metrics`, `victoria-logs` and a new `victoria-traces` | `riscv` |
+
+### Seams
+
+- **After redaction, before anything else (D375).** `issues` reads log lines at one place, a function field on `logBuffer` next to `ship`, after `redact` and `detectLevel`. It never blocks and never changes a line. Nobody else adds a second reader there.
+- **One resource by key (D376).** `core/iac` gets one function that changes one resource of a document and leaves the rest alone. The provider uses it through the API; `timetravel` and templates may use it later. Another builder is changing `core/iac/file.go` and `plan.go` for automations right now, so this goes into a new file.
+- **Restore patches (D379).** One pure function answers "these new volumes take the place of those" as patches against a given document. `Swap`, `stageVolumeFrom` and `timetravel` all use it, so the mistake described in the audit is fixed once.
+- **Holding a deployment (D380).** `workflows` owns the change in `core/deploy/run.go`: before `drain` stops a deployment it asks the registered holders. `gpu` does not touch `drain`.
+- **Stop first (D381).** `core/deploy/run.go` already stops the old deployment first when there is a volume. `gpu` adds its reason through a function in a new file `core/deploy/gpu.go` and one line at that place.
+- **Inventory comes from the backend (D381).** What GPUs a machine has is asked through `Fingerprint` on each node's backend, over `component.Conn`, like every other question to a node. No field in `node.v1`.
+- **Decide stays the only one that picks a machine.** `gpu` adds facts to `placement.Node` and `placement.Request`; it does not choose.
+- **Runs do not go back in time.** `timetravel` never touches the files `issues` and `workflows`. After a switch it pauses the workflows of that environment and says so; `workflows` owns the function that does it.
+- **Generated files.** `gen/`, `web/src/gen/`, `gen/openapi/kild.json` and the generated reference pages change in almost every package. Each builder commits them last, in a commit of their own; the lead regenerates after merging. Always `just gen`, never `just gen-proto` alone.
+
+### Files P4b shares with the P4c builders
+
+Checked in their worktrees on 2026-12-23. `ecf` ended the same day with the decision not to build it (D369), so nothing overlaps with it.
+
+| P4c package | Touches now or by its brief | Meets |
+|---|---|---|
+| `kubernetes` (D365) | `core/deploy/{engine,run,routes,place,sleep,spec,endpoint,volume_place,function_files}.go` and a new `foreign.go`, `core/functions/invoke.go`, `core/pitr/conn.go`, `sdk/go/portfwd` | `workflows` (`run.go`, `engine.go`, `sleep.go`, `endpoint.go`, `invoke.go`), `gpu` (`place.go`, `spec.go`, `run.go`), `timetravel` (`core/pitr`). This is why those three wait for its merge |
+| `incus` (D368) | `proto/kild/container/v1/container.proto` (21 and 18), `core/domain/document.go` (kind `vm`), `core/api/schemas.go`, a new `web/src/vm/`, `plugins/container/kvm/` | `gpu` and `gpu2` (the same proto file; `gpu2` extends `c/kvm`), `terraform` (one more resource type once `vm` exists) |
+
+In wave 1 only two files are shared with anybody: `core/automations/service.go` (`issues` changes one entry of `Starts`; the automations builder has the file open) and `web/src/app/router.tsx` (one route per package).
+
+## Builder briefs
+
+Each brief is ready to paste to a builder together with `CLAUDE.md`, the rules file and the three sections above. Source tags in square brackets are listed under "Sources". "Pins" names the test that fixes a case; put it in the package's own `_test.go` unless a file is named.
+
+### Wave 1
+
+#### `issues`: errors, grouped (D375)
+
+**Scope.** Kild finds stack traces and errors in what it already receives (container output, function logs, OTLP logs and spans), joins the lines, gives equal errors one fingerprint and shows them as issues: how often, since when, on which deployment first. Resolve, ignore, assign. "New in this deployment" on the deployment page. Alerts and automations for a new, a returning and a suddenly frequent issue. Out: errors sent by SDKs, browser errors and source maps (`issues2`).
+
+**Owns.** New `core/issues/` (joining, reading a trace, fingerprint, store, service), new `core/api/ops_issues.go`, new `cmd/kild/cli_issues.go`, new `web/src/issues/`, guide `guides/errors.mdx`. Seams: `core/api/logs.go` (one function field, one call), `core/api/telemetry.go` (wires it), `core/otlp/convert.go` and `core/otlp/receiver.go` (exceptions), `core/automations/service.go` (`Starts`: "Look at a new error" listens to `issue.new`), `web/src/panel/DeploymentSheet.tsx`, `web/src/panel/ServicePanel.tsx`, `web/src/panel/panel-store.ts`, `web/src/app/router.tsx`.
+
+**Design.** On screen the feature is called **Errors**. Three places, one list:
+
+- *Project, Errors.* One row per issue: type and message on the first line, the place in the code and the service on the second, a small bar chart of the last day, the count, "first seen 3 days ago in `a1b2c3`", and the assignee's picture. Tabs: Open, Resolved, Ignored. Filters for environment, service and deployment, kept in the address. The default sort is "last seen"; the other is "most events". A new row springs in at its place only while the list is at the top; otherwise a chip says "3 new".
+- *Deployment page.* A section "New in this deployment" above the logs, with a count on the tab. When there is nothing it says "No new errors since this went live 12 minutes ago", which is what people open the page to learn.
+- *Service panel.* A tab with the same list for one service.
+
+An issue opens in a sheet: the trace with the app's own lines strong and library lines folded into "6 lines in node_modules", the last events with their time, replica and trace, the chart with a mark for every deployment, and what Kild knows about the error (`core/fixes.Explain`, which works on any text). Buttons: Resolve, Ignore, Assign, and "Look into it" which starts the assistant with the trace. Resolve offers "in the running deployment" (the default) and "in the next one". Ignore offers forever, until it happens N more times, and for a time. That is what people know from Sentry [sentry-status].
+
+Row context menu: Open, Resolve, Ignore, Assign to me, Show in logs, Copy link, Copy as text. Keys: `e` resolve, `i` ignore, `a` assign, arrows move. Every one of these can be undone from the toast. Several rows can be selected.
+
+Empty state, on: "No errors so far. Kild reads what your services print and groups stack traces here." Off: one button to turn it on. CLI: `kild issues [--service --status --deployment]`, `kild issues show|resolve|ignore|assign <id>`. MCP gets the list and one issue with its trace, so an assistant can start from it.
+
+**Engineering.**
+
+- **Where lines come from.** The function field on `logBuffer` receives each finished line with its resource, deployment, stream and labels. It puts them into a bounded queue (`issues.queue.max` 20 000 lines) and returns. A full queue drops the oldest and counts what it dropped; the page shows that count. Lines Kild writes itself (stream `system`, build lines) are skipped, so the last words of a crash that `core/deploy/lastwords.go` copies are not counted twice.
+- **Joining.** One small state machine per deployment, replica and stream, with one table of rules per language: from which state, which pattern, to which state. The rules of Google's detector for Java, JavaScript, Python, PHP, Go, Ruby, Dart and .NET are the model [gcp-exc]; Rust and Elixir are added. A trace ends at a line that does not continue it, after `issues.join.wait` (2 s; Fluent Bit and Filebeat use 5 s [fluentbit-ml]), or at `issues.join.max_lines` (500) or 64 KiB.
+- **Structured logs.** A line that is a JSON object with a `stack`, `err.stack`, `error.stack`, `exc_info` or `exception.stacktrace` field is a whole error in one line. It is read from the field and not joined.
+- **OTLP.** `exception.type`, `exception.message` and `exception.stacktrace` are read from log records, which is where the conventions put them now, and from span events, which are deprecated but still what most SDKs send [otel-exc] [otel-exc-span]. They are read before `cut` shortens a value to 4096 bytes. OTLP does not pass the log buffer, so `issues` runs the redactor on it itself.
+- **Fingerprint.** Type of the innermost exception, plus the five topmost frames of the app itself, each as function and file without line numbers, hashes in file names or addresses. Repeated sequences collapse, so recursion of any depth is one issue. When no frame belongs to the app, all are used. Without a trace: type and message, and without a type the message with numbers, ids, quoted strings, addresses and dates replaced. This is what Google documents [gcp-group] and close to Sentry [sentry-group]. The version of the rules is stored with the issue: better rules in a later release only apply to new events, so old issues never split overnight.
+- **What counts as the app.** Not under `node_modules`, `site-packages`, `dist-packages`, `vendor/`, the Go module cache, the JDK, or a runtime's own files. A project can add patterns.
+- **Storage.** A `projdb` file `issues` per project, so nothing reaches the system database: `issues` (one row each), `hours` (issue, hour, count), `events` (the newest `issues.events.keep` 50 per issue with their text), `deployments` (issue, deployment, first seen, count). Written in one batch every `issues.flush.interval` (5 s), adding to counts. A crash loses at most that batch.
+- **Coming back.** An issue resolved in deployment X opens again only for events of a deployment made after X. While a new version rolls out the old replicas still print the old error, and that must not undo a resolve.
+- **Suddenly frequent.** The last ten minutes against the same issue's usual hour, at least `issues.spike.min` (50) events and `issues.spike.factor` (10) times as many. No forecast.
+- **Floods.** At most `issues.new.max_per_hour` (100) new issues per service; the rest is counted in one issue "Other errors, too many kinds to list", which says how to fix the grouping.
+
+**API and data.** `GET /v1/projects/{id}/issues` (filters, page), `GET /v1/projects/{id}/issues/{issue}`, `/events`, `PATCH` for status and assignee, `POST /v1/projects/{id}/issues/bulk`, `DELETE`. `GET /v1/deployments/{id}/issues` answers "new in this deployment". Reading needs what reading logs needs, changing needs `edit`. Live topic `project.<id>.issues`, at most one message a second per project. Events `issue.new`, `issue.regressed`, `issue.spiking`, with the issue as deduplication key. No migration.
+
+**Settings.** `issues.enabled` true (instance; Q8); `issues.project` true (project and environment); `issues.queue.max` 20 000; `issues.join.wait` 2 s; `issues.join.max_lines` 500; `issues.join.max_bytes` 64 KiB; `issues.frames` 5; `issues.in_app.exclude` and `issues.in_app.include` (patterns, project); `issues.levels` `error,fatal` for messages without a trace; `issues.new.max_per_hour` 100; `issues.events.keep` 50; `issues.retention` 90 days after last seen; `issues.flush.interval` 5 s; `issues.spike.min` 50; `issues.spike.factor` 10; `issues.max` 5 000 per project.
+
+**Edge cases.**
+
+1. A trace cut in the middle by a line of the other stream: streams are joined apart. Pins `TestStdoutDoesNotCutATrace`.
+2. Two threads print traces at the same time in one stream: both are found or one is, never one mixed issue with a made-up fingerprint. Pins `TestInterleavedTraces`.
+3. Python's chained errors ("During handling of the above exception") and Java's "Caused by": the innermost error names the issue. Pins `TestInnermostErrorWins`.
+4. A Go panic with 200 goroutines: only the one that panicked counts. Pins `TestGoPanicFirstGoroutine`.
+5. Recursion 5 000 frames deep. Pins `TestRecursionCollapses`.
+6. The same error after a build renamed `index-a1b2c3.js`: same issue. Pins `TestHashedFileNames`.
+7. A message with an id or a time in it, no trace: one issue, not one per id. Pins `TestMessageParameters`.
+8. The app prints `Error:` in ordinary output: no trace, level info, no issue. Pins `TestWordErrorIsNoIssue`.
+9. A line longer than 256 KiB arrives in two parts from the backend. Pins `TestSplitLine`.
+10. A secret in the message is redacted before it reaches the file, for logs and for OTLP. Pins `TestIssueTextIsRedacted`.
+11. The server restarts in the middle of a trace. The half that comes after is dropped, not a new issue. Pins `TestHalfTraceAfterRestart`.
+12. An old replica prints a resolved error during a rollout. Pins `TestOldReplicaDoesNotReopen`.
+13. A rollback to a deployment older than the one it was resolved in prints it again: that is expected, the issue stays resolved and shows "still in `a1b2c3`". Pins `TestRollbackDoesNotReopen`.
+14. 10 000 different errors in a minute. Pins `TestFloodGoesToOther`.
+15. The project file is full or corrupt: log lines go on as before, the page says why counting stopped. Pins `TestFullFileKeepsLogsFlowing`.
+16. An issue ignored until 100 more events, after a restart. Pins `TestIgnoreUntilCountSurvives`.
+17. The assignee leaves the project. Pins `TestAssigneeRemoved`.
+18. A function's logs come as one batch after the call, cut to 50 lines. A trace at the cut keeps its type. Pins `TestFunctionBatch`.
+19. Someone who may not read this environment's logs asks for the issue by id. Pins `TestIssueNeedsLogRight`.
+20. The service is deleted: its issues go with it. The environment is copied: its issues do not. Pins `TestIssuesFollowTheService`.
+
+**Proof.** Unit: recorded logs per language in `core/issues/testdata/`, at least three real ones each for Node, Bun, Deno, Python, Go, Java, Ruby, PHP, .NET and Rust, made by small programs whose source is next to them. A benchmark in the test file keeps a line without an error under 1 µs. CI: a parity row prints a trace through `c/fake` and finds it on the deployment. Not proven: how well the grouping suits real apps; that takes real apps, so the page has "These are different" (an issue's fingerprint gets one more frame) and "Merge".
+
+**Cite in commits.** [gcp-exc], [gcp-group], [sentry-group], [sentry-status], [otel-exc], [fluentbit-ml].
+
+**Exit checks.** A crash loop in a fake service gives one issue with a rising count, not one per restart. The deployment that introduced it names it. Resolve, deploy a version that still has it, and it comes back with an alert. Turning the feature off leaves the log path as it was.
+
+**Depends on** nothing.
+
+#### `terraform`: Kild from Terraform, OpenTofu and Pulumi (D376)
+
+**Scope.** An API to declare one resource of an environment by its key, and a provider built on it: projects, environments, services, functions, databases, volumes, buckets, static sites, cron jobs, queues, KV stores, domains, variables, component instances and tokens. Import of what exists. Pulumi uses the same provider through its own bridge. Out: publishing to a registry (Q1), a provider generated from the API description, and replacing the project file. The guide says when to use which: one project in its own repository uses the project file; many projects, or Kild next to other clouds, use Terraform.
+
+**Owns.** New `core/iac/one.go`, new `core/api/ops_iac_resource.go`, new `sdk/terraform/` with its own `go.mod` (so HashiCorp's modules never enter Kild's binary), new CI job `terraform` with a recipe `just test-terraform`, guide `guides/terraform.mdx`, reference pages made by the provider's documentation tool. Seams: `justfile`, `.github/workflows/ci.yml`, `core/api/routes.go`.
+
+**Design.** The provider reads `KILD_URL` and `KILD_TOKEN`, the same names as the CLI. A service looks like this:
+
+```hcl
+resource "kild_service" "api" {
+  environment = kild_environment.production.id
+  key         = "api"
+  repo        = "acme/api"
+  replicas    = 2
+  variables   = { LOG_LEVEL = "info", DATABASE_URL = "$${{db.DATABASE_URL}}" }
+  secrets     = { STRIPE_KEY = var.stripe_key }
+  secrets_version = 3
+  volume {
+    name       = kild_volume.data.key
+    mount_path = "/data"
+  }
+}
+```
+
+A resource managed by Terraform says so on its settings tab in the web app ("Managed by Terraform; changes here are undone by the next apply"), with a link to the guide. Nobody is locked out of the dashboard. The export dialog of a project gets a second tab next to the project file: the same content as `.tf`, with `import` blocks, so an existing project can be taken over without recreating anything. `kild iac pull --format terraform` does the same.
+
+**Engineering.**
+
+- **Why a new endpoint.** The API has 820 operations, but services, databases, volumes and variables are parts of one environment document. HashiCorp's generator works from one endpoint per resource and calls itself a technical preview that is not meant for production [tf-openapi]. So the provider is written by hand on Terraform's plugin framework, one resource per thing people know [tf-design].
+- **One resource at a time.** `core/iac/one.go`: take the head document, `Export` it (`core/iac/build.go`), replace, add or remove one key, `Build` it again and compare with `PlanEnv`. Everything the project file checks is checked here too, secrets that were not sent keep their sealed value, and nothing but that key can change. The result goes through the same apply as `iac-apply`, with protection, approvals and audit.
+- **Many at once.** Terraform applies ten resources at the same time, and all ten change one document. The server retries on a newer head (`iac.resource.retries` 10) instead of answering 409, because a change to one key does not conflict with a change to another. The provider sends no revision number for ordinary changes. Railway's community provider ran into its host's rate limits by sending too many requests [tf-railway]; here a refresh reads the environment once and every resource takes its part from that answer.
+- **One deployment.** A change to `api` deploys `api`. `wait_for_deploy` (default true) follows it and fails with the deployment's own message, the last log lines and the link.
+- **Plan tells the truth.** `dryRun` on the endpoint gives the provider the server's answer while planning, so a wrong setting fails in `terraform plan` with the text the dashboard shows, and replacing is announced only for what really needs it.
+- **Secrets.** `secrets` is a write-only argument (Terraform 1.11 and OpenTofu 1.11 and up): never in the state, never in a plan file [tf-wo]. That means a change cannot be noticed, so there is `secrets_version` to raise, as the documentation for write-only arguments asks for. Kild answers only which keys exist. A token made by `kild_token` can only be shown once, so it is an ephemeral or a sensitive value and the guide says what each means for the state file.
+- **Settings.** The fields people use have names of their own; everything else goes into `settings = { … }`. Both are generated from the settings schemas by the same walk that makes the TypeScript types (`core/iac/ts`), so a new setting needs no change to the provider's code, only a new release.
+- **Pulumi.** `pulumi package add terraform-provider <path or org/name>` makes a typed SDK from any Terraform provider [pulumi-any]. Kild ships nothing of its own for Pulumi; CI proves it works and the guide shows it.
+- **Supply chain.** HashiCorp reported a break-in to its CI on 2026-12-05 and says its releases were checked and are authentic [hc-64]. The modules used here are older than that and pinned by hash (`terraform-plugin-framework` 1.19.0 is from March 2026). CI downloads OpenTofu by checksum.
+
+**API and data.** `GET|PUT|DELETE /v1/environments/{id}/iac/resources/{key}` and `GET|PUT|DELETE /v1/environments/{id}/iac/shared-variables/{name}`, body as in the project file, with `deploy`, `dryRun` and `message`; the answer has the resource as it is now, what changed, the revision and the deployment. `DELETE` of something with data needs `confirmDestructive` (428 otherwise). Everything else exists. No migration, no proto.
+
+**Settings.** `iac.resource.retries` 10; `iac.resource.retry_wait` 50 ms. In the provider: `wait_for_deploy` true, timeouts per resource (create and update 20 min, delete 10 min).
+
+**Edge cases.**
+
+1. Ten resources of one environment applied at once: ten changes, none lost. Pins `TestOneResourceParallel`.
+2. Someone has a half-finished draft in the dashboard: it is untouched. Pins `TestOneResourceLeavesDrafts`.
+3. A change needs an approval: the provider stops with who can approve and the link, and the next apply does not ask twice. Pins `TestOneResourceNeedsApproval`.
+4. The token may stage but not apply. Pins `TestOneResourceStageOnly`.
+5. A secret is removed from the configuration: the key goes away in Kild. Pins `TestSecretRemoved`.
+6. A secret was changed in the dashboard: plan shows nothing, and the documentation says so. Pins `TestSecretDriftIsSilent`.
+7. `${{db.DATABASE_URL}}` names a resource that does not exist yet: refused in the plan, with the fix `depends_on`. Pins `TestReferenceToMissing`.
+8. A volume is destroyed while a service uses it. Pins `TestVolumeInUse`.
+9. A database with data is destroyed: 428, and the provider asks for `allow_data_loss = true`. Pins `TestDestroyDatabaseNeedsAllow`.
+10. The key is renamed: a new hostname. The plan says "replace" for things with data and "update" for the rest. Pins `TestRenameKey`.
+11. The resource was deleted in the dashboard: the next plan creates it again; a deleted environment does not make refresh fail. Pins `TestDeletedOutside`.
+12. A default added by Kild must not show as a change on the next plan. Every resource is applied twice in the tests and the second plan has to be empty. Pins `TestSecondPlanIsEmpty`.
+13. The project also has a project file that manages all resources: apply of the file would delete what Terraform made. The provider warns, and so does the file's plan. Pins `TestFileAndProviderTogether`.
+14. The server is older than the provider: says which version is needed. Pins `TestOldServer`.
+15. The connection drops after the change was made: the repeat carries the same idempotency key. Pins `TestRepeatedPut`.
+16. The deployment fails: the resource is marked as created, not lost from the state. Pins `TestFailedDeployKeepsState`.
+17. Import by `project/environment/key` and by id. Pins `TestImport`.
+18. The state file of an older provider version. Pins `TestStateUpgrade`.
+
+**Proof.** Unit: `core/iac/one.go` against documents, the endpoint in `core/api`. CI job `terraform`: builds `kild`, starts `kild dev` (only fakes, `cmd/kild/dev.go`), runs the provider's acceptance tests with OpenTofu and with Terraform, then lets Pulumi make a TypeScript SDK from the binary and preview a small program with a local state. Not proven: the registries, HCP Terraform.
+
+**Cite in commits.** [tf-openapi], [tf-design], [tf-wo], [tf-publish], [pulumi-any], [otofu-reg], [hc-64].
+
+**Exit checks.** A project with a service, a Postgres and a volume is made, changed, imported into an empty state and destroyed, with an empty plan after each step. The same project exported as `.tf` plans empty. `gen/openapi/kild.json` has the new operations, and the provider's reference pages are part of Kild's own documentation (publishing them in a registry waits for Q1).
+
+**Depends on** nothing. Adds `kild_virtual_machine` when `incus` is merged.
+
+#### `peers`: all your instances in one place (D377)
+
+**Scope.** One Kild instance keeps a list of others. Its dashboard shows for each: reachable or not, version, updates, alerts, doctor, and finds projects and services across all of them. The browser asks each instance directly; there is no service in the middle. Instances watch each other from outside. Updates can be started from the list, one instance after another. First commit, if nobody has done it by then: the token fix from the top of this file. Out: editing another instance's projects from here (a click opens them there), one login for all, moving projects between instances.
+
+**Owns.** New `core/peers/`, new `core/api/ops_peers.go`, new `core/api/cors.go`, new `web/src/peers/`, new `cmd/kild/cli_peers.go`, guide `guides/several-instances.mdx`. Seams: `core/api/api.go` (the CORS handler goes around `Handler`; `authenticate` stays as it is), `core/api/ops_setup_doctor.go` (`instanceAdmin`), `core/auth/auth.go` (`IsAdmin` and its direct uses), `core/authz/authz.go` and `core/tokens/tokens.go` (one new action), `core/api/ops_auth.go`, `core/monitors/probe/probe.go`, `core/api/ops_probe.go`, `web/src/shell/CommandPalette.tsx`, `web/src/shell/TopBar.tsx`, `web/src/app/router.tsx`.
+
+**Design.** The menu at the top left, where the project is chosen, gets the instance's name above it as soon as there is more than one. The page "Instances" has one card each: name and address, a state dot, version with "update available", open alerts, the worst doctor result, projects and services counted, and the last day as a thin bar of up and down. The own instance is the first card. Below the cards, one list of open alerts from all of them, newest first, with the instance's name on each.
+
+*Add an instance.* A sheet with one field, the address. Kild looks at it while you type and says what it finds: "Kild 1.8.2, named Frankfurt" or exactly what is wrong. Continue opens the other instance in a new tab, on the page it already has for signing in a CLI (`web/src/app/router.tsx`, `/cli/authorize`), with a code to compare and three lines to tick: see its state, see its projects and alerts, install updates there (off). After Allow the first tab continues by itself and the card springs in. This is the flow people know from televisions and from the Kild CLI, and it works when the two instances cannot reach each other's private pages.
+
+Card menu: Open, Check now, Rename, Update, Watch from here, Sign in again, Remove. Remove says that the access is also deleted over there, or that it could not be and where to delete it by hand.
+
+The command palette finds projects and services on all instances. Results from elsewhere carry the instance's name and open in a new tab. They arrive after the local ones, below them, so nothing under the cursor moves.
+
+*Update all* shows the instances in the order they will be updated, the one you are on last, and what each one runs. It goes on to the next only when the previous is healthy again.
+
+States a card can have, each with its own words: reachable; reachable but this browser may not ask (with the reason below); not reachable from your browser, but from this server; not reachable from anywhere since 14:02; signed out; older than this page understands. CLI: `kild peers list|add|check|update|remove`. The CLI's own list of instances (`cmd/kild/cli_instances.go`) stays what it is; `kild peers import` offers to add them.
+
+**Engineering.**
+
+- **Whose token.** Each person links once per instance and gets a token of their own there (Q4), with the scopes they ticked. The server keeps it sealed in the record `peer.token` and hands it to that person's browser after sign-in, in memory only: never in `localStorage`, which OWASP advises against for tokens [owasp-html5]. The list of instances itself is shared by the admins of the home instance.
+- **Linking.** The home server starts the existing device sign-in on the other instance (`StartDevice` in `core/tokens/device.go`) and collects the token. The request says it is a peer and names the home address; the page there shows both. Allow also adds the home address to that instance's list of allowed pages.
+- **CORS.** `core/api/cors.go` answers for `/v1/` only, and only for origins on the list. It answers preflights itself, allows `Authorization`, `Content-Type`, `If-Match`, `Idempotency-Key` and exposes `ETag`. It never sends `Access-Control-Allow-Credentials`, so cookies stay useless from other sites, and it never answers `*` [mdn-cors]. An origin added this way is only for CORS; it does not join `server.http.trusted_origins`, which also trusts the session cookie. Today a preflight gets a 404.
+- **Live.** Browsers cannot send a token with a WebSocket, so for other instances the page uses `GET /v1/live/stream` with `fetch`, which has the same events and takes the header. One stream per instance.
+- **The web app has one API object** (`web/src/api/api.ts`), one live client and one query cache, and about 30 direct `fetch` calls. The page therefore does not try to show another instance's screens. `web/src/peers/` makes its own small client with `createHttpApi(base)` and query keys that begin with the instance.
+- **Identity.** `GET /v1/instance` for signed-in callers: id, name, address, version, architecture. `PATCH` renames it (admins). Every instance is called "Kild" today, so setup and the settings page ask for a name when the second one is linked.
+- **Watching each other.** "Watch from here" makes a probe on the other instance (`core/api/ops_probe.go`) and runs the existing `probe.Runner` inside this server instead of a separate `kild probe`. The other instance then gets a view from outside for its own uptime checks, and this one notices when the other is silent (`peer.down`, `peer.up`) after `peers.down_after`. `combine` in `core/monitors/uptime.go` already decides between several viewpoints.
+- **Requests from the server** to an address someone typed go through the guards the webhook sender uses (`core/webhooks/outbound`): no loopback, no cloud metadata address; private ranges only when an admin allows them, because many people have their second machine at home.
+- **Private addresses in the browser.** Chrome asks before a public page may talk to a private address, only on https pages, and wants a click first [cr-lna]. The card explains this before the question appears. An https page cannot talk to an http instance at all: the card says so and names the two ways out, a certificate there or opening it directly.
+
+**API and data.** `GET|POST /v1/peers`, `GET|PATCH|DELETE /v1/peers/{id}`, `POST /v1/peers/{id}/link`, `GET /v1/peers/{id}/token` (only one's own, never logged), `POST /v1/peers/{id}/check`, `PUT /v1/peers/{id}/watch`, `GET|PUT /v1/instance/allowed-origins`, `GET|PATCH /v1/instance`, `GET /v1/instance/alerts` (open alerts the caller may see, so nobody has to ask per project). Scopes `instance:read` (exists as a form, gets its meaning) and `instance:update` (a new action in `core/authz`). Records `peer`, `peer.token`, `peer.link`. Events `peer.down`, `peer.up`, `peer.update_available`.
+
+**Settings.** `peers.enabled` true (nothing happens until one is added); `peers.poll.interval` 30 s while the page is open; `peers.timeout` 5 s; `peers.down_after` 2 min; `peers.private_addresses` false; `peers.token.lifetime` 90 days, renewed while used; `peers.search.timeout` 1.5 s; `peers.max` 50; `peers.update.health_timeout` 10 min.
+
+**Edge cases.**
+
+1. A token with only `read`, made by an admin, is refused by every admin endpoint, one by one from a list the test builds from the routes. Pins `TestScopedTokenIsNoAdmin`.
+2. A deploy token of an admin cannot start or download an instance export. Pins `TestDeployTokenCannotExport`.
+3. An admin's token without scopes still can: scripts that work today keep working. Pins `TestUnscopedAdminTokenStays`.
+4. An origin that is not on the list gets no CORS header, also not on an error. Pins `TestCORSUnknownOrigin`.
+5. A preflight never reaches a handler and needs no sign-in. Pins `TestPreflight`.
+6. `Origin: null` and `https://kild.example.com.evil.test` are refused. Pins `TestCORSExactOrigin`.
+7. The person is removed at the other instance: the card says "signed out", nothing repeats every 30 seconds. Pins `TestPeerSignedOut`.
+8. The address answers, but is another instance than last time (a new machine at the same address): the token is not sent; the id is compared first. Pins `TestPeerIdentityChanged`.
+9. Instance A adds B, and B adds A. Pins `TestPeersBothWays`.
+10. Someone adds the instance they are on. Pins `TestPeerIsSelf`.
+11. One of ten instances hangs: the page draws the nine at once. Pins `TestOnePeerHangs` (web).
+12. The other instance is older and lacks an endpoint: the card shows what it knows. Pins `TestOlderPeer`.
+13. "Update all" and the second one does not come back: it stops, says which are updated and what to run there. Pins `TestUpdateAllStops`.
+14. The own instance is in "update all": it goes last, and the page reconnects. Pins `TestUpdateSelfLast`.
+15. Both instances lose the network between them, each sees the other as down, and both are fine: the alert says "from here". Pins `TestPeerDownIsAView`.
+16. Remove while the other instance is down: its token is deleted here, and the sheet says where to delete it there. Pins `TestRemoveUnreachablePeer`.
+17. The address typed is `169.254.169.254` or resolves to it. Pins `TestPeerAddressGuard`.
+18. An instance under a path or behind Cloudflare Access: the first check says that something else answered, with the first words of what it said. Pins `TestPeerBehindLogin`.
+
+**Proof.** Unit and API tests with three servers in one process; the web tests use Chromium with two origins. CI: a parity row links two servers. Not proven: Chrome's question about private addresses (it cannot be answered in a headless run), real certificates of one's own.
+
+**Cite in commits.** [cr-lna], [mdn-cors], [owasp-html5], [rfc8628].
+
+**Exit checks.** Two instances linked by two people with different rights show each their own projects. A scoped token cannot reach an admin endpoint. An instance that goes away raises one alert, and one more when it is back.
+
+**Depends on** the token fix, which is its first commit if it is still open.
+
+#### `riscv`: Kild on riscv64, and honest about it (D378)
+
+**Scope.** Builds of the server and the CLI for linux/riscv64; the installer, the updater and the doctor accept it; every helper program Kild downloads has a riscv64 build or a clear "not on this machine"; before a deploy Kild says when an image has no build for the chosen architecture. CI that runs the tests under emulation, and on a real board with Q2. It stays **experimental** and says so. Out: `c/gvisor` and `c/microvm` on riscv64 (neither gVisor nor Firecracker exists for it), the window of `kild-tcp`.
+
+**Owns.** New `.github/workflows/riscv.yml`, new `.github/workflows/victoria-riscv.yml`, new `core/image/platforms.go`, guide `guides/riscv64.mdx`. Seams: `.goreleaser.yaml`, `.github/workflows/release.yml`, `.github/workflows/f-wasm.yml`, `scripts/install.sh`, `scripts/test-install.sh`, `scripts/publish-r2.sh`, `core/helpers/manifest.json`, `plugins/telemetry/victoria/install.go`, `core/doctor/doctor.go` (the outdated text), `core/deploy/arch.go`, `core/api/ops_arch.go`, `justfile`, `docs/01-decisions.md` (the wrong sentence).
+
+**Design.** Nothing new to click. The architecture picker (`archProp`, `core/api/ops_arch.go`) says for each choice whether it runs natively, under emulation or not at all on the machines there are. When an image or a template has no build for the choice, the service's Source card says so at once: "`mariadb:11` has no riscv64 build. Use `postgres:17`, which has one, or run this service on x86-64." The same sentence is a warning in the review sheet before a deploy, not a failure after a pull. The template picker marks templates that cannot run here and sorts them last.
+
+The doctor gets one row "What works on this machine" for experimental architectures: a short list of features with a tick, or the reason and what to use instead. Setup shows the same list before anything is installed. `kild doctor` prints it.
+
+**Engineering.**
+
+- **Kild itself** is Go without cgo and only needs `riscv64` in the two build lists. `GORISCV64` stays at `rva20u64`: Ubuntu's newer releases ask for RVA23, but most boards people own are RVA20 [ubuntu-riscv].
+- **Helpers with an official build** (checked on 2026-12-23): Caddy, BuildKit, Syft, crun, containerd. They get a `linux/riscv64` entry with a checksum.
+- **Helpers without one.** VictoriaMetrics, VictoriaLogs and VictoriaTraces are pure Go: `victoria-riscv.yml` builds the pinned tags with `CGO_ENABLED=0` and publishes them on Kild's releases, the way `f-wasm` is made today, with their licence (Apache 2.0). Grype the same way. `f-wasm` gets a riscv64 target if its Wasmtime build passes its own tests there. Firecracker, the guest kernel, `kild-init`, `workerd`, `deno` and `cloudflared` get none; what needs them says what to use instead.
+- **One way to download.** `plugins/telemetry/victoria/install.go` still has its own list of checksums and its own downloader next to `core/helpers`. It moves to `core/helpers`, so an offline folder and an override (`helpers.<name>.url`) work for it too. The old files in an existing data folder are used when their checksum matches, so no one downloads again.
+- **Platforms of an image.** `core/image/platforms.go` reads an image's index from the registry and answers which platforms it has. It never pulls. Answers are cached by digest and reused by the update check. An image with a single manifest and no index is asked for its config. When the registry cannot be asked, there is no warning: "unknown" is not "missing".
+- **CI.** Three levels. (1) `GOARCH=riscv64 go build` and `go vet` on every push, half a minute. (2) `riscv.yml`, on changes to the files above and once a night: the tests of the packages that care about the machine, run as riscv64 programs under QEMU, and `scripts/test-install.sh` in a riscv64 Ubuntu container. (3) With Q2, `just test-root` on RISE's runners (`ubuntu-24.04-riscv`; one job per machine, Docker inside, a privileged container [rise-labels] [rise-image]), nightly and never required for a merge.
+- **Slow machines.** The timeouts of helper starts and first health checks are multiplied by `runtime.slow_host_factor`, set by the installer after a two-second measurement, so a small board does not fail on limits made for servers.
+
+**API and data.** `GET /v1/images/platforms?ref=` for the picker. The existing plan and deploy answers get the warning `image_platform_missing`. No migration, no proto.
+
+**Settings.** `images.platforms.cache_ttl` 24 h; `images.platforms.timeout` 5 s; `images.platforms.warn` true; `runtime.slow_host_factor` 1 (1 to 10).
+
+**Edge cases.**
+
+1. `node`, `mariadb`, `mysql` and `mongo` have no riscv64 build among Docker's official images today; `postgres`, `redis`, `python` and `golang` do. The test uses recorded indexes, not a list in the code. Pins `TestPlatformsFromIndex`.
+2. An index that has `unknown/unknown` entries for attestations. Pins `TestPlatformsSkipAttestations`.
+3. A private image without credentials: no warning, and no failed deploy because of it. Pins `TestPlatformsUnknownIsSilent`.
+4. A tag that got a riscv64 build since the last look. Pins `TestPlatformsCacheByDigest`.
+5. A Dockerfile whose base image lacks the platform: the build's error is explained, with the line. Pins `TestExplainMissingBase`.
+6. The updater on riscv64 finds a release without a riscv64 file: it says so and leaves the running version. Pins `TestUpdateWithoutPlatform`.
+7. A node of another architecture joins: placement leaves it out for images it cannot run, which it does today by `Arch`; the message names the architecture. Pins `TestPlacementNamesArch`.
+8. The installer on a 32-bit system with a 64-bit kernel. Pins a case in `scripts/test-install.sh`.
+9. An existing `o/victoria` folder from before the move to `core/helpers`. Pins `TestVictoriaKeepsBinaries`.
+10. `KILD_HELPERS_*` overrides on riscv64. Pins `TestOverrideOnRiscv`.
+11. Setup on riscv64 offers only components that exist there. Pins `TestSetupHidesMissing`.
+12. Someone picks `c/gvisor` by API on riscv64. Pins `TestGvisorRefusedOnRiscv`.
+13. A test that needs a real kernel feature under QEMU's user mode: skipped with its reason, and counted in the job's summary, so "green" never means "nothing ran". Pins the count in `riscv.yml`.
+14. The riscv64 archive missing from `SHA256SUMS`: the release stops. Pins the count in `release.yml`.
+
+**Proof.** Levels 1 and 2 in CI from the first day. Level 3 only after Q2. Until then the guide says: "Built and tested under emulation. We have not run it on a real machine."
+
+**Cite in commits.** [rise-labels], [rise-image], [rise-faq], [ubuntu-riscv], [official-images], release pages of each helper.
+
+**Exit checks.** `kild` for riscv64 is in a dry-run release with a checksum and a signature. The installer finishes in the emulated container up to the point where it needs a kernel feature QEMU does not have, and names that. Every helper on the list either starts under QEMU with `--version` or is refused with the reason.
+
+**Depends on** nothing. Q2 only decides about level 3.
+
+### Wave 2
+
+#### `timetravel`: everything back to one point (D379)
+
+**Scope.** For an environment that turns it on, Kild takes points on a schedule: a snapshot of every volume and a copy of every KV store, at the same moment. Then the whole environment, settings and data, can go back to a point, or to any second for a Postgres with point-in-time recovery. Either as a copy in a new environment, or in place with an undo. Out: buckets and queues (they stay, Q5), going back over several environments, points as backups on another machine.
+
+**First commit, on its own:** the restore patches described under "Seams", with a test for two volumes of one service, and the missing checks in `StartRestore` for a running deployment, version upgrade and volume move.
+
+**Owns.** New `core/timetravel/`, new `core/backup/swappatch.go`, new `core/api/ops_timetravel.go`, new `web/src/envs/travel/`, new `cmd/kild/cli_travel.go`, guide `guides/time-travel.mdx`, a CI job `timetravel` with a recipe `just test-timetravel`. Seams: `core/backup/restore.go` (`Swap`, `StartRestore`), `core/api/ops_snapshots.go` (`stageVolumeFrom`), `core/api/ops_envs_history.go` (look up by time), `core/pgha/act.go` (`SwapGroup`), `proto/kild/volume/v1/volume.proto` with `plugins/volume/cow/cow.go` and its `zfs` and `btrfs` drivers, `core/deploy/place_fleet.go` (passes the new call to a node), `web/src/envs/life/HistorySheet.tsx`, `core/api/schemas.go` (`config.timeTravel`).
+
+**Design.** The history sheet of an environment gets a band at the top, the one people know from Postgres recovery (`web/src/backups/pitr/Band.tsx`): the last days as a line, dots for points, marks for deployments and changes of settings, solid where every second can be reached and dotted where only points can. Dragging snaps to points; holding a key moves freely where that is possible. Below it, three presets: before the last deployment, an hour ago, yesterday at this time.
+
+Letting go shows the plan, one row per resource: "**db** exactly 14:32:10", "**uploads** 14:00, 32 minutes earlier", "**cache** stays as it is", and the settings that differ. A line says what is lost: "Everything written to db and uploads after 14:00 today". Two buttons:
+
+- **Open as a copy** (the main one). A new environment with everything as it was, nothing at risk. Railway's recovery makes a sibling and "the source service is never touched" [rail-pitr]; this is the same promise for a whole environment.
+- **Go back here.** Needs the environment's name typed. Kild prepares every copy next to the running environment, checks each, and only then stops, switches and starts. The page shows the steps per resource and how long the environment will be down. Afterwards a bar stays for a week: "This environment went back to 14:32 on Tuesday. Undo".
+
+When a resource cannot go back, the button is not there, and in its place is the list of what is in the way with the fix for each: "**files** is on a volume without snapshots. Move it to btrfs or ZFS, or mark it: stays as it is when going back." That is the promise of docs/17, with Q5's way out.
+
+Menu of a point: Open as a copy, Go back here, Keep (a kept point is never deleted), Name, Delete. CLI: `kild env travel [list|plan|copy|back|undo|point]`; the plan is printed before anything asks. A point can be taken by hand and before every deployment.
+
+**Engineering.**
+
+- **What each kind can do** is one table in `core/timetravel/ability.go`: Postgres with a chain: any second in its windows (`Manager.Timeline`, `core/pitr/status.go`). A volume with snapshots, and any database on such a volume: points. A KV store of `kv/builtin`: points (its export is one consistent copy, `core/kvs`). A database with only backups: the last good one before the moment, marked "backup". `kv/redis`, buckets, queues, `v/dir`, `v/image`, `v/nfs`: cannot. A service without data always can.
+- **A point** is a record: time, revision, and for each volume the snapshot's id and the moment it was taken. ZFS takes snapshots of all datasets of one pool in one step [zfs-snap]; btrfs does it for one subvolume at a time [btrfs-sub]. So the new call `SnapshotGroup` says how far apart its snapshots are, 0 for ZFS. Between machines and pools it is as close as two calls can be. The plan shows the spread when it is more than a second. Kubernetes and the clouds have had to build the same thing for the same reason [k8s-vgs].
+- **A snapshot is what a disk looks like after a power cut.** Databases are made to survive that, for one volume. A database with several volumes only gets a point when its driver takes them together; branching refuses it today for the same reason (`core/api/ops_envs_branch.go`).
+- **Choosing.** For a moment T: Postgres recovers to T. Everything else takes its newest point at or before T, never after. When the plan mixes both, it offers "all at 14:00" next to "as close as possible to 14:32", because an app usually wants its files and its rows from the same moment.
+- **The run** is one record with a job that carries its id and books itself again, like `branchFinishJob`. Steps: check, safety point, prepare (at most `timetravel.parallel` at once, through the existing `StartRestore` and `Restore` calls), verify, ready, switch, done. It can be stopped at any time until "switch".
+- **The switch** is one revision. Pause the environment in the reverse of `envs.StartOrder`, take the last safety point, stage the old settings and the new volumes as one change set, apply it, start in order. Old volumes stay detached for `timetravel.undo.keep`. Undo is the same step with the volumes the other way round, so it needs no copying.
+- **What ran then.** A document names a branch; the deployment that served at T ran a certain commit. For each service the run uses the image of that deployment (`Engine.Rollback`) when it still exists, else it builds that commit, else it says so in the plan.
+- **Passwords.** Settings and data go back together, so they match. "Only the data" keeps today's settings; the passwords in the old data are then set to today's, as branching does with its rotate commands.
+- **Locks.** While a run is open, deployments, upgrades, volume moves and other restores of that environment are refused with its name and link, and a run does not start while one of them is under way. That is the same shape as `haBusy` and `upgrading`.
+- **Groups for high availability.** Opened as a copy, a group comes back as a single Postgres. In place it goes through `SwapGroup`, which restarts the group and copies the data to the other members.
+- **Disk.** Snapshots cost what changes after them. No point is taken below `timetravel.disk.min_free`; the oldest that nobody kept is deleted first, and one notification says so. The band shows how much disk the points hold.
+
+**API and data.** `GET /v1/environments/{id}/time-travel` (abilities, windows, points), `PUT` (schedule), `POST /v1/environments/{id}/time-travel/points`, `PATCH|DELETE …/points/{point}`, `POST …/plan`, `POST …/runs` with `mode` `copy` or `back`, `GET /v1/time-travel/{run}`, `POST /v1/time-travel/{run}/switch|abort|undo`. History gets `?at=`. Reading needs `read`; going back needs `manage` on a protected environment and `edit` elsewhere. Events `timetravel.done`, `timetravel.failed`, `timetravel.points_paused`. Records, no migration; 00017 is kept for the case that listing points by time proves too slow.
+
+**Settings.** `timetravel.enabled` true (instance switch); per environment `timetravel.schedule` off, `hourly` when turned on; `timetravel.keep.hourly` 24, `.daily` 7, `.weekly` 4; `timetravel.before_deploy` false; `timetravel.disk.min_free` 15%; `timetravel.parallel` 2; `timetravel.undo.keep` 7 days; `timetravel.max_spread` 5 s (above it the point is marked); `timetravel.prepare.timeout` 6 h; `timetravel.ready.timeout` 24 h.
+
+**Edge cases.**
+
+1. One service, two volumes, both swapped before a deploy: both are new. Pins `TestSwapTwoVolumesOfOneService`.
+2. The server dies in every step of a run, before and after the switch: the run goes on or stays as it was, never half. Pins `TestRunSurvivesRestart` with one case per step.
+3. One of five restores fails its check: nothing was touched, the four copies are deleted. Pins `TestOneFailsNothingMoves`.
+4. The disk fills while preparing. Pins `TestPrepareDiskFull`.
+5. The moment is inside a gap of the Postgres archive. The band shows it, and the plan names the two nearest moments. Pins `TestMomentInGap`.
+6. The moment is before a resource existed: going back removes it, and that is a line of its own in the plan. Pins `TestResourceDidNotExist`.
+7. A database was deleted since: it comes back from its backups or snapshots, or the plan says it comes back empty. Pins `TestDeletedResourceReturns`.
+8. The Postgres version was raised after the moment: it comes back with the old version. Pins `TestBeforeUpgrade`.
+9. Someone changes the environment between plan and start: the plan is stale and is shown again. Pins `TestPlanStale`.
+10. Undo after new deployments: it says what else goes back, and asks again. Pins `TestUndoAfterDeploy`.
+11. Undo after the old volumes were deleted by hand. Pins `TestUndoGone`.
+12. A cron job would have run between the point and now: missed firings are not caught up. Pins `TestCronAfterSwitch`.
+13. Workflows of the environment wait or sleep: they are paused, with a line that says why. Pins `TestWorkflowsPaused`.
+14. A volume lives on a machine that is out of reach: no run starts, and the name is in the message. Pins `TestVolumeNodeGone`.
+15. A sleeping environment: preparing does not wake it. Pins `TestSleepingStaysAsleep`.
+16. The image of that time was deleted by the registry's cleanup: it is built from its commit, or the plan says it cannot. Pins `TestImageGone`.
+17. Two people start at once. Pins `TestOneRunPerEnvironment`.
+18. A shared volume used by a service in another environment: refused, both named. Pins `TestSharedVolumeAcrossEnvironments`.
+19. A copy gets addresses of its own and must not send mail or charge cards for real: its crons and workflows start paused, and the sheet says so. Pins `TestCopyStartsQuiet`.
+20. Clock moved backwards between two points. Pins `TestPointsClockBack`.
+
+**Proof.** Unit: `ability.go`, the choice of moments, retention and patches are pure. CI job `timetravel` on the root runner: Postgres with a chain, a service with two volumes and a KV store on loop devices with btrfs and ZFS; a writer puts the same number into all of them; go back, compare the numbers against the spread that was promised, undo, compare again. Not proven: large data, real disks, how long the switch takes there.
+
+**Cite in commits.** [rail-pitr], [rail-backups], [neon-restore], [zfs-snap], [btrfs-sub], [k8s-vgs].
+
+**Exit checks.** The CI job on both file systems. A bucket marked "stays" is named in every plan. A run killed at any step leaves a working environment.
+
+**Depends on** nothing in P4b. Its CI job uses what `pitr` built. Starts after `kubernetes` is merged, which changes `core/pitr/conn.go`.
+
+#### `workflows`: code that survives (D380)
+
+**Scope.** A workflow is a function of the app, written with a small SDK. Each step's result is stored, so after a crash, a deploy or a week of waiting the run goes on after the last finished step. Steps, retries, sleeping, waiting for an event, steps in parallel, starting other workflows. Triggers: the API, an event, a schedule. A run stays on the deployment it began on. The TypeScript SDK. The runs on screen. Out, for `workflows2`: Python and Go, queue and webhook triggers, limits per key, compensation.
+
+**Owns.** New `core/workflows/` (engine, store, protocol, holds), new `core/deploy/hold.go`, new `core/api/ops_workflows.go`, new `sdk/workflows/ts/` with `sdk/workflows/PROTOCOL.md` and a set of recorded conversations every SDK has to pass, new `web/src/workflows/`, new `cmd/kild/cli_workflows.go`, guide `guides/workflows.mdx`, a CI job `workflows`. Seams: `core/deploy/run.go` and `engine.go` (ask the holds before a deployment ends), `core/deploy/sleep.go`, `core/deploy/function_seam.go`, `core/functions/invoke.go`, `core/registry/registry.go` (an image that is held is not deleted), `core/api/ops_functions.go` (spans), `core/dataapi/dataapi.go` and `core/functions/token.go` (start a run and send an event from inside an app), `core/api/schemas.go`, `sdk/envnames.json`.
+
+**Design.** There is no new kind of box on the canvas. A service or function gets a switch "Workflows"; after the next deployment Kild asks it which workflows it has and lists them. That costs the reader nothing to learn, and the code stays where the app's code is.
+
+```ts
+export const signup = workflow("signup", async ({ event, step }) => {
+  const user = await step.run("create-user", () => db.createUser(event.data));
+  await step.sleep("wait-a-day", "1d");
+  const reply = await step.waitForEvent("reply", { event: "mail.replied", match: user.id, timeout: "3d" });
+  if (!reply) await step.run("remind", () => mail.remind(user));
+});
+```
+
+*Page "Workflows"* of a project: one card per workflow with its last runs as small squares, running, sleeping, waiting and failed counts, and a Run button that takes JSON (the last input is filled in). *A run*: a timeline from top to bottom, one row per step with a bar for its time, tries, its result folded, and its log lines and trace one click away. A sleeping step shows a clock that counts down. The step that runs now has the "building" spinner. Everything updates live and rows never jump.
+
+Actions on a run: Cancel, Pause, Continue, Retry from the failed step, Run again from any step (a new run that takes over the results before it), Copy input. "Retry all failed" works on a filter, with the count in the question. Menu on a row of the list: the same, main action first. When a run cannot go on because its version is gone, the page says so and offers "Move to the current version" with the list of steps that are already done.
+
+Empty state: the snippet above with a copy button, and a template that has it working. Before the first deployment with the SDK it says "No workflows found in the running version", with what was asked and what came back.
+
+CLI: `kild workflows list|runs|show|start|send|cancel|pause|retry`; `kild workflows show` follows a run live in the terminal. MCP: list, show, start, retry.
+
+**Engineering.**
+
+- **State in one file per project.** docs/17 says state lives in the queue and KV stores. A run needs "store this step's result, and plan the next one" as one act, and neither can do both at once: KV compares one key, and a queue message is at most 256 KiB. The engine therefore uses `core/projdb`, which is the same technology both are built on, and writes one transaction per step. DBOS works like that in Postgres, with one write per step and two per run [dbos-arch].
+- **The protocol**, version 1, plain HTTP and JSON, so any language can speak it. Kild sends `POST /.kild/workflows/<name>` with the run, the event and the results so far. The SDK runs the function from its start; `step.run` with a stored result returns it at once. The first new step runs and its result goes back in the answer. Several new steps side by side are only announced, and Kild then asks for each on its own. Answers: 200 finished, 206 "here is what comes next", 4xx "do not repeat", 5xx "repeat". Inngest's public specification has this shape and it has proven itself [inngest-spec] [inngest-exec]; Kild's names and fields are its own.
+- **A step is known by its name** and, in a loop, by its name and count. Names must not depend on time or chance [cf-wf-rules]. Code between steps runs again on every request, so the SDK documentation says on its first page: anything that is not the same each time belongs in a step [temporal-det]. The SDK compares the order of names with the stored one and stops the run with "step 3 was `charge-card` and is now `send-mail`" instead of going on wrongly.
+- **At least once.** A step that finished but whose answer was lost runs again. Every step gets a key (`run/step`) for services that know idempotency keys, and the guide shows it with a payment.
+- **Proof of origin.** Each request is signed as Kild's outgoing webhooks are, over id, time and body, with a key only this service has (`KILD_WORKFLOW_KEY`, `core/webhooks/outbound/sign.go`). The SDK refuses anything unsigned or older than five minutes. The existing trigger token would not do: it never changes and does not cover the body. The path is not reachable through the router from outside.
+- **A run stays on its version.** Restate and Inngest show the two ways: an old deployment stays until its runs are done [restate-ver], or the run moves and unknown steps are matched by name [inngest-ver]. Kild does the first, and the second when someone asks. `core/deploy/hold.go`: when a deployment is replaced, holders are asked. A held deployment leaves the routes as always, its containers stop, and it stays in the state Draining with the step `held` instead of ending. When one of its runs is due, the existing wake-up starts exactly that deployment (`wakeOnce` takes its id). An isolate function is kept under a second id made of its own and the deployment's, so `function.v1` needs no new field. The hold ends with its last run, after `workflows.versions.max_age`, or when there are more than `workflows.versions.max`.
+- **Services with a volume** cannot run twice, so their runs always move to the new version, and the page says so before anyone relies on it.
+- **Time.** The engine keeps the next due moment of each project in memory and reads the file only then. A sleeping run costs a row. After a restart the due ones start over `workflows.catch_up.spread`, not all at once.
+- **Why not the job table.** Eight workers serve all of Kild, a crash there uses up a try, and it lives in the system database. The engine has its own workers and touches that table only for schedules, the same way functions do (`book` in `core/functions/triggers.go`).
+- **Limits** close to Cloudflare's, who had to find them [cf-wf-limits]: a result and an event 1 MiB, one run 32 MiB, 1 000 steps, sleeping up to a year. A result over the limit fails that step with "store it in a bucket and return its name".
+- **Traces.** A run is one trace, each step a span, sent the way function calls are. Lines printed during a step carry the run's trace id, so "logs of this step" is a filter that exists.
+- **Secrets.** Inputs and results are the app's data. They pass the redactor before they are shown, not before they are stored, and are readable only with the right to read the environment's logs. Retention deletes them.
+
+**API and data.** `GET /v1/projects/{id}/workflows`, `GET …/workflows/runs` (filters, page), `POST /v1/environments/{id}/workflows/{service}/{name}/runs` (with an optional run id, which makes starting repeatable), `GET /v1/workflows/runs/{run}`, `POST …/cancel|pause|resume|retry|rerun|move`, `POST /v1/environments/{id}/events` (name, data). Data API verbs `workflow.start` and `workflow.event`. Live topics `project.<id>.workflows` and `workflow.run.<id>`. Events `workflow.failed`, `workflow.stuck`. `projdb` file `workflows`: `runs`, `steps`, `waits`, `definitions`. No migration.
+
+**Settings.** `workflows.enabled` true (instance switch; each service turns it on itself); `workflows.workers` 32; `workflows.service.concurrency` 10; `workflows.step.timeout` 5 min; `workflows.step.retries` 4; `workflows.step.backoff` 1 s doubled up to 1 h, with some chance; `workflows.step.max_result` 1 MiB; `workflows.run.max_state` 32 MiB; `workflows.run.max_steps` 1 000; `workflows.sleep.max` 365 days; `workflows.versions.max` 3; `workflows.versions.max_age` 7 days; `workflows.versions.on_gone` `stop` or `move`; `workflows.retention` 30 days after the end; `workflows.catch_up.spread` 30 s; `workflows.signature.tolerance` 5 min; `workflows.event.keep` 5 min; `workflows.depth.max` 20.
+
+**Edge cases.**
+
+1. Kild is killed after each write and each answer: every step ran at least once, none was forgotten, a stored result never changes. Pins `TestKillAtEveryPoint`.
+2. The app is killed inside a step. Pins `TestAppDiesInStep`.
+3. The answer is lost, and the step runs twice with the same key. Pins `TestStepKeyStable`.
+4. A new deployment while 100 runs sleep: they wake on the old one, new runs use the new one. Pins `TestRunsStayOnVersion`.
+5. A fourth version, with the limit at three. Pins `TestOldestVersionStops`.
+6. The image of a held version must survive the registry's cleanup. Pins `TestHeldImageKept`.
+7. A held version cannot start, because its variables or volume are gone: the run stops with the reason, and does not repeat forever. Pins `TestHeldVersionBroken`.
+8. Rollback to a version that is held: it becomes the serving one again and the hold goes. Pins `TestRollbackToHeld`.
+9. The steps changed their order in a run that was moved. Pins `TestMovedRunMismatch`.
+10. `Promise.all` with 50 steps, one fails for good. Pins `TestParallelOneFails`.
+11. The event arrives before the run waits for it: events are kept for `workflows.event.keep` (5 min) and matched. Pins `TestEventBeforeWait`.
+12. The event and the timeout at the same moment: exactly one wins. Pins `TestWaitRace`.
+13. The machine's clock jumps an hour forward, then back. Pins `TestClockJump`.
+14. Kild was off for two days, 5 000 runs are due. Pins `TestCatchUpSpread`.
+15. A service that sleeps when idle is woken for a step, and a sleep schedule that forbids waking delays it, with the reason on the page. Pins `TestSleepingService`.
+16. A request to the workflow path from the internet. Pins `TestPathNotPublic`, `TestUnsignedRefused`, `TestOldSignatureRefused`.
+17. A run with the same id is started twice. Pins `TestStartIsRepeatable`.
+18. Cancel while a step runs: the step's answer is ignored, the row says "finished after the cancel". Pins `TestCancelDuringStep`.
+19. A workflow that starts itself: stops at `workflows.depth.max` (20). Pins `TestSelfStarting`.
+20. The service is deleted with waiting runs: the question names the count. Pins `TestDeleteWithRuns`.
+21. The project file is full. Pins `TestStoreFull`.
+22. A preview environment ends. Its holds end too. Pins `TestPreviewEnds`.
+
+**Proof.** Unit: the engine with a fake clock and a fake app; a test that stops the engine at every write. CI job `workflows`: real `kild` with a Node and a Bun app on `c/container`, 200 runs, the server and the app killed at random with a fixed seed, a new version in the middle, then a count of what ran. The recorded conversations are the contract for the next SDKs. Not proven: runs that really last weeks.
+
+**Cite in commits.** [inngest-spec], [inngest-exec], [inngest-ver], [cf-wf-limits], [cf-wf-rules], [restate-ver], [dbos-arch], [temporal-det].
+
+**Exit checks.** The CI job loses no run and repeats no finished step. A deploy in the middle changes nothing for running ones. A machine with 1 000 sleeping runs has no measurable work to do.
+
+**Depends on** `kubernetes` being merged (it changes the same files in `core/deploy` and `core/functions`).
+
+#### `gpu`: devices for services (D381)
+
+**Scope.** The GPUs of each machine are listed; a service asks for one or more, by number and if it wants by vendor and model; Kild picks a machine that has them free, gives them to that container alone, and shows how busy they are. An admin turns it on per backend and per project, with a quota. On `c/container` and `c/docker` with NVIDIA, on `c/gvisor` with the drivers it supports. Templates for local model servers, and one click to use one as Kild's own AI. Out: virtual machines, Kubernetes and AMD (`gpu2`), parts of a GPU and sharing one between services, build steps with a GPU.
+
+**Owns.** New `core/gpu/` (request, inventory, rules, use), new `plugins/container/container/gpu.go` and `cdi.go`, new `plugins/container/docker/gpu.go`, new `plugins/container/gvisor/gpu.go`, new `core/deploy/gpu.go`, new `core/api/ops_gpu.go`, new `web/src/gpu/`, templates, guide `guides/gpus.mdx`. Seams: `proto/kild/container/v1/container.proto`, `proto/kild/live/v1/live.proto`, the refusals in `plugins/container/container/validate.go`, `plugins/container/docker/spec.go` and `plugins/container/fake/service.go`, `plugins/container/container/apply.go` and `spec.go` (one line each), `core/placement/decide.go`, `core/deploy/{place,spec,run}.go`, `core/quota/quota.go`, `core/insight/capacity.go`, `core/telemetry/collector.go`, `core/doctor`, `core/coding/devbox_devcontainer.go` (`hostRequirements.gpu`), `templates/open-webui.yaml`.
+
+**Design.** *Service, Settings, Resources.* A row "GPU" next to memory: a stepper from 0, and when it is above 0 a picker "Any, or a model", which lists only what the machines really have and how many are free: "RTX 4090, 24 GB, 1 of 2 free on `berlin-1`". When no machine has one, the row says so and links to the guide. When the project may not use GPUs it says who can allow it.
+
+*Settings, Nodes.* Each machine's card shows its GPUs as small chips with name, memory, how busy, how hot, and which service has it. A chip opens a small panel with a chart. Its menu: Show service, Take out of use, Copy id.
+
+*Turning it on.* The backend's settings page has a checklist that ticks itself: driver found, toolkit 1.17.8 or newer, device file found, test container ran. Each missing tick has the command for this machine's distribution. Then the switch, with Q3's sentence. A project gets it on its settings page with a number.
+
+*Metrics.* The service's metrics tab gets two charts, load and memory of the GPU. The node's card shows a service that asked for a GPU and has not used it for a day, because that is the expensive mistake.
+
+*Templates.* Ollama, vLLM and llama.cpp with a GPU, and `open-webui` gets its switch back. After a model server runs, its panel offers "Use as Kild's assistant", which fills in an `ai/openai` component with its private address. CLI: `kild gpus`, `kild service set --gpu 1 --gpu-model "RTX 4090"`.
+
+**Engineering.**
+
+- **CDI, not a second runtime.** NVIDIA's tools write a file that describes each device, its libraries and hooks, and containerd, Docker and gVisor can all apply it [cdi-readme] [nvidia-cdi] [gvisor-gpu]. containerd's Go client has the function for it, `WithCDIDevices` in its package `pkg/cdi` [containerd-cdi], which exists in the version Kild uses (2.2.1); the `enable_cdi` switch people find in guides belongs to Kubernetes and does nothing here. It has to be the last option when the container is built, because it adds hooks, variables and mounts that later options would wipe. It brings one new dependency, `tags.cncf.io/container-device-interface`, Apache 2.0.
+- **Docker** takes the same device names through its API since version 25, on by default since 28.2 [cdi-readme]. Older ones are refused with the version they need.
+- **gVisor** needs `--nvproxy` in its configuration and lets only driver versions through that it knows. `runsc nvproxy list-supported-drivers` is asked at start, and a driver that is not on the list is named in the refusal together with the nearest one that is. `--nvproxy-allow-unsupported-driver` is never used.
+- **Security (Q3).** CVE-2025-23266: a hook of NVIDIA's toolkit took `LD_PRELOAD` from the image and ran the image's code as root on the host. Fixed in 1.17.8 [wiz-nvidiascape]. So: refuse older toolkits; do not pass `LD_*` from an image or a service into hooks; hooks are only accepted from files root owns in `/etc/cdi` and `/var/run/cdi`; never the "legacy" way with `NVIDIA_VISIBLE_DEVICES`, and that variable is removed from what a service sets, because in that way it can ask for every GPU. The devbox file's own request for a GPU follows the same switch.
+- **Who has which device.** The backend chooses the device and writes it on the container as the label `kild.gpus` before it starts. After a restart it reads the labels, so there is no second list that can be wrong. One lock covers "look for a free one, write the label".
+- **Placement.** `Fingerprint` answers with the inventory. `core/deploy/place.go` puts free devices per model into `placement.Node`, `Decide` leaves out machines without enough and says "2 RTX 4090 needed, `berlin-1` has 1 free (the other is used by `ollama`)". Nomad's device block does the same with vendor, type and model as one name, `nvidia/gpu/RTX 4090` [nomad-device]; the project file uses that form.
+- **Changing versions.** With one GPU the new container cannot start before the old one stops. When the machine has no spare device, the deployment stops the old version first, as it does for volumes, and says so in the review sheet: "This service has a gap at each deploy, because `berlin-1` has one GPU".
+- **Sleeping** gives the device back. If somebody else has it at wake-up, the request waits its usual minute and then gets an error with the name of the service that has it. `gpu.sleep.keep` holds it instead.
+- **Metrics.** One `nvidia-smi --query-gpu=… --format=csv,noheader,nounits -l` per machine, restarted when it ends; no cgo and no NVML in Kild's binary. Per device, given to the service that has it. Series `kild_gpu_percent`, `kild_gpu_memory_bytes`, `kild_gpu_temperature`.
+- **Quota.** The dimension `gpus` counts limit times replicas. For every other quota 0 means unlimited, so access is its own setting: `gpu.allowed`, false, which only admins change for a project.
+
+**API and data.** `GET /v1/gpus` (admins: all; others: what their projects may use, without names of foreign services), `GET /v1/projects/{id}/gpus/options`. `config.gpu` `{count, vendor, model}`, `x-kild-impact: deploy`. Contract fields as fixed above: `GpuSupport {bool ready; string reason; repeated string vendors}`, `GpuRequest {string vendor; string model}`, `Gpu {id, uuid, vendor, model, memory_bytes, driver, holder, healthy, reason}`, `GpuStats {id, percent, memory_bytes, memory_total_bytes, temperature}`. Events `gpu.unhealthy`, `gpu.idle`. No migration.
+
+**Settings.** On the backend: `gpu` false, `gpuCdiDirs` `/etc/cdi`, `/var/run/cdi`, `gpuMinToolkit` 1.17.8. Instance and project: `gpu.allowed` false; `quota.workspace.gpus` and `quota.project.gpus` 0 (no limit); `gpu.inventory.ttl` 30 s; `gpu.metrics.interval` 5 s; `gpu.sleep.keep` false; `gpu.idle.after` 24 h; `gpu.idle.percent` 1.
+
+**Edge cases.**
+
+1. Two deployments want the last GPU at once. Pins `TestLastGPUOnce`.
+2. The backend restarts while GPUs are in use. Pins `TestGPUsFromLabels`.
+3. The server restarts between label and start: the device is free again when the container is gone. Pins `TestGPUReleasedWithContainer`.
+4. The driver was updated and the machine not restarted: `nvidia-smi` says the versions differ. The doctor names the restart. Pins `TestDriverMismatch`.
+5. The device file is old: it names a library that is gone. The message says `nvidia-ctk cdi generate`. Newer toolkits renew it by themselves, except after removing a driver or changing MIG [nvidia-cdi]. Pins `TestStaleCDI`.
+6. An image sets `LD_PRELOAD`. Pins `TestHookEnvIsClean`.
+7. A service sets `NVIDIA_VISIBLE_DEVICES=all`. Pins `TestVisibleDevicesIgnored`.
+8. The hostile file `devices.yaml` in `plugins/container/container/testdata/hostile` still fails. Pins the existing test.
+9. A device disappears from the bus (Xid 79): marked unhealthy, its service is named in an alert, nothing new is put there. Pins `TestGPUFellOff`.
+10. A MIG device in the file: listed as what it is, usable by its own name, never counted as a whole GPU. Pins `TestMIGListed`.
+11. The model's name has spaces, or two cards of one model differ in memory. Pins `TestModelNames`.
+12. A GPU and a volume on different machines: no place, and the message says which two things conflict. Pins `TestGPUAndVolumeApart`.
+13. Replicas 3 on two GPUs: two run, the third waits with the reason, or is refused by the setting that already decides this for memory. Pins `TestMoreReplicasThanGPUs`.
+14. The project loses `gpu.allowed` while a service runs: it goes on until its next deployment, and the panel says so. Pins `TestGrantTakenAway`.
+15. The runner's cgroup rules forbid the device: `c/container` writes its own device rules, so CDI's have to be added after them. Pins `TestDeviceCgroup` (linux-root).
+16. User namespaces are on: the device belongs to a user the container does not have. Refused with the setting's name until it is proven to work. Pins `TestGPUWithUserNamespaces`.
+17. riscv64 or emulation with a GPU. Pins `TestGPUNeedsNative`.
+
+**Proof.** Unit: fakes with four made-up cards, recorded `nvidia-smi` output and device files from public documentation. CI, in `linux-root`: a device file for `kild.test/gpu` with two devices that are `/dev/zero` and `/dev/full`, a variable, a mount and a hook that writes a file; the real containerd starts a container, and the test reads the device, the variable and the file, and finds that the second container cannot open the first one's device. **Nothing here has run on a GPU, and every page of the guide that promises something says so until somebody reports it.**
+
+**Cite in commits.** [cdi-readme], [cdi-spec], [containerd-cdi], [nvidia-cdi], [gvisor-gpu], [wiz-nvidiascape], [nomad-device], [nvidia-smi].
+
+**Exit checks.** The device test in `linux-root` on both architectures. With no GPU anywhere, no page mentions one except the settings row and the guide. The checklist finds each missing part in a test with a prepared folder.
+
+**Depends on** `incus` (it changes the same contract file) and `kubernetes` (placement) being merged.
+
+### Wave 3
+
+#### `workflows2`: more languages, more ways to start, fairness (D382)
+
+**Scope.** What docs/17 asks of workflows beyond the first package: the Python and Go SDKs, starting from a queue message and from a webhook, limits per key and per time, and undoing steps when a run fails. Out: SDKs in other languages (the protocol and the recorded conversations are public, so anybody can write one), a visual editor.
+
+**Owns.** New `sdk/workflows/python/` and `sdk/workflows/go/`, new files in `core/workflows/` (`trigger.go`, `limits.go`, `undo.go`), additions to `core/api/ops_workflows.go`, `web/src/workflows/`, `guides/workflows.mdx`, more templates. Seams: `sdk/PUBLISHING.md`, `core/queue` (only its public functions), `sdk/workflows/PROTOCOL.md` (additions only, still version 1).
+
+**Design.** Triggers are declared in the code, next to the workflow, and shown on its page as small chips: `event signup`, `every day 09:00`, `queue orders`, `webhook`. A webhook chip has "Copy address" and a menu: Copy address, Show the last calls, New secret (asks, because senders stop working). The limit shows on the page as "10 at once per customer, 34 waiting", with the waiting ones grouped by key, so it is visible who waits for whom. In a run, steps that undo something appear below the failed step with a mark that points at the step they undo.
+
+**Engineering.**
+
+- **Python**: `async` first, with a plain version for Flask and Django; ASGI and WSGI adapters, no dependency outside the standard library, as `sdk/queue/python` does. **Go**: one `http.Handler`, `workflow.Run(ctx, "name", func(ctx) (T, error))` with a type parameter for the result. Both run the recorded conversations of `sdk/workflows/ts` and must answer byte for byte the same decisions.
+- **Queue.** The engine reads the queue as a function's consumer does (`syncConsumers` in `core/functions/triggers.go`), and acknowledges a message only after the run is stored. The message's id becomes the run's id, so a message that is delivered twice starts one run.
+- **Webhook.** `POST /wf/{id}` on Kild's address, with an unguessable id. The signature is checked by a small list of known senders (GitHub, Stripe, the "standard webhooks" form that `core/webhooks/outbound/sign.go` writes) or a shared secret in a header. Without a check configured the page says "anyone with this address can start it". The body is stored as it came, and the run sees its headers without `Authorization` and cookies.
+- **Limits per key.** The code names a key from the event (`event.data.customer`). Three choices when the limit is reached: wait in turn with each key served in rotation, cancel the running one, or drop the new one. Hatchet offers the same strategies plus two more that only differ in which waiting run is dropped [hatchet-conc]. Counting happens in the project's own file in the transaction that starts a run, so it is exact.
+- **Limits over time.** A bucket per workflow and key, stored with the file, so a restart does not refill it.
+- **Undo.** `step.run("charge", fn, { undo })`. When the run fails for good, or somebody cancels it with "and undo", the undo functions of finished steps run in reverse, each a step of its own with retries. A failing undo stops there and says which steps are not undone. Undo is never run for a step whose result is unknown without telling the function so (`result` is empty and `uncertain` is true).
+
+**API and data.** `POST /wf/{id}`, `GET …/workflows/{name}/waiting`, `POST /v1/workflows/runs/{run}/cancel` gets `undo`. Tables `triggers`, `buckets` in the `workflows` file. No migration.
+
+**Settings.** `workflows.webhook.max_body` 1 MiB; `workflows.webhook.rate` 50 a second per address; `workflows.limit.max_waiting` 10 000 per workflow; `workflows.undo.retries` 10; `workflows.queue.batch` 10.
+
+**Edge cases.**
+
+1. The recorded conversations pass in all three languages, on Node, Bun and Deno, on Python 3.10 and the newest, on the two supported Go versions. Pins the contract test of each SDK.
+2. A number over 2^53, a date, a NaN and bytes in a result: the same error text in every language instead of a silent change. Pins `TestResultTypes`.
+3. The same queue message twice. Pins `TestQueueMessageOnce`.
+4. The queue is deleted or renamed while a trigger points at it: the chip turns red with the reason. Pins `TestQueueGone`.
+5. A webhook with a wrong signature, an old one, and a correct one sent again. Pins `TestWebhookSignature`, `TestWebhookReplay`.
+6. A sender that expects an answer within three seconds: answered with 202 as soon as the run is stored. Pins `TestWebhookFastAnswer`.
+7. One customer with 5 000 events and one with 1: the one does not wait for the 5 000. Pins `TestKeysTakeTurns`.
+8. The key is missing in the event: counted under one key "none", and the page says so. Pins `TestMissingKey`.
+9. The limit is lowered below what runs now: nothing is stopped, nothing new starts. Pins `TestLimitLowered`.
+10. A run fails in its fourth step, the second has no undo. Pins `TestUndoInReverse`.
+11. The undo of a step fails for good. Pins `TestUndoStops`.
+12. A new version of the app removed an undo function that is needed: it runs on the version the run belongs to. Pins `TestUndoOnOwnVersion`.
+13. A sleeping run does not hold a place in the limit; a running step does. Pins `TestSleepingRunFreesPlace`.
+
+**Proof.** The CI job `workflows` gets a Python and a Go app next to the Node one and runs the same count. Unit: everything above with the fake clock. Not proven: publishing to npm and PyPI (Q1), senders other than the recorded ones.
+
+**Cite in commits.** [hatchet-conc], [hatchet-dur], [inngest-spec], [cf-wf-limits].
+
+**Exit checks.** One workflow with the same steps, written three times, gives the same timeline. The noisy customer test holds with 5 000 events.
+
+**Depends on** `workflows`.
+
+#### `gpu2`: virtual machines, Kubernetes, AMD (D383)
+
+**Scope.** The other rows of docs/17's table: a whole GPU for a virtual machine through `c/kvm`, GPUs of a cluster through `c/kubernetes`, and AMD cards on the backends of `gpu`. `c/microvm` stays without. Out: parts of a card (MIG profiles, vGPU, SR-IOV), sharing one card between services in turns.
+
+**Owns.** New `plugins/container/kvm/gpu.go`, new `plugins/container/kubernetes/gpu.go`, new `core/gpu/amd.go`, additions to `guides/gpus.mdx` and `web/src/gpu/`. Seams: the two backends' `Capabilities` and the place where each builds its request, `core/doctor`.
+
+**Design.** Nothing new to learn: the same row in Settings, Resources, also on a virtual machine. A machine's GPU chips get a second line where it matters: "In use by the host's screen", "Shares its group with a network card". Turning it on for virtual machines is a checklist like the one for containers, with one more row for the BIOS switch (VT-d or AMD-Vi), which no command can flip, so it says where such a switch usually is.
+
+Because a card given to a virtual machine disappears from the host, the question before it names every service that uses the card now, and says that the host's own screen goes black when it is the only card.
+
+**Engineering.**
+
+- **Incus.** A device of type `gpu`, `gputype=physical`, with the card's PCI address [incus-gpu]. For virtual machines Incus cannot add it while the machine runs, and one device entry matches one card. So a change is "after the next restart", which the review sheet of virtual machines already knows how to say.
+- **What has to be true first**: the IOMMU is on (`/sys/kernel/iommu_groups` is not empty), and nothing else is in the card's group except its own sound device. Both are read by the inventory, shown as a requirement row, and refused with the names of the other devices. Kild never turns on kernel parameters itself; it prints the line for GRUB and for systemd-boot.
+- **One card, one world.** A card is either for containers or for virtual machines at a time. Whoever has it holds a label (`gpu`'s rule), and the inventory of both backends on one machine comes from the same function, so neither gives away what the other uses. The driver lets go of a card only when nobody has it open, so `nvidia-persistenced` is named when it is the one that holds it.
+- **Kubernetes.** The cluster's device plugin owns the cards. Kild reads `status.allocatable` of the nodes, writes `nvidia.com/gpu` or `amd.com/gpu` into the limits [k8s-gpu], and the model through the node labels of NVIDIA's GPU feature discovery when they exist. When they do not, choosing a model is switched off with the reason. The runtime class `nvidia` is used when the cluster has one. Kild installs no device plugin; it says which one is missing.
+- **Which card a pod got** is not Kild's knowledge. The metrics show per service what `nvidia-smi` inside the container says, if it is there, and otherwise nothing, with the sentence why.
+- **AMD.** `amd-ctk cdi generate` writes `/etc/cdi/amd.json` [amd-cdi], and from there everything is as for NVIDIA. The request's `vendor` tells them apart. Use is read from `/sys/class/drm/card*/device/` (`gpu_busy_percent`, `mem_info_vram_used`), which needs no program. gVisor is refused for AMD.
+
+**API and data.** `Gpu` gets nothing new; `reason` carries "in use by the host" and "shares its group". Capability field 23 is only used if the inventory of `c/kvm` turns out to need a group. No migration.
+
+**Settings.** On `c/kvm`: `gpu` false. On `c/kubernetes`: `gpu` false, `gpuRuntimeClass` (empty: found out), `gpuModelLabel` `nvidia.com/gpu.product`. On `c/container` and `c/docker`: `gpuVendors` `nvidia,amd`. Project: `gpu.vendor.default` (empty: ask).
+
+**Edge cases.**
+
+1. The IOMMU is off. Pins `TestIommuOff`.
+2. The card shares its group with a disk controller: refused, by name. Pins `TestIommuGroupShared`.
+3. The card's sound device goes along. Pins `TestAudioFunctionGoesAlong`.
+4. The card is the host's only screen: a second question. Pins `TestHostScreen`.
+5. A container uses the card, and a virtual machine asks for it. Pins `TestOneCardOneWorld`.
+6. The virtual machine is stopped: does it keep the card? Yes, unless `gpu.sleep.keep` is off and somebody else asks. Pins `TestStoppedVmCard`.
+7. The address of the card changed after a card was added to the machine: found again by its id, not by its address. Pins `TestCardMoved`.
+8. A cluster without a device plugin, and one with it but no free card. Pins `TestNoDevicePlugin`, `TestPendingForGPU`.
+9. A cluster with two models and no labels. Pins `TestModelNeedsLabels`.
+10. The pod waits for ever for a card: the deploy ends after its usual time with the scheduler's own sentence. Pins `TestUnschedulableMessage`.
+11. An AMD chip inside a processor (an APU) with 512 MB: listed, never picked on its own. Pins `TestIntegratedGPU`.
+12. An NVIDIA and an AMD card in one machine, a service that says nothing: the project's `gpu.vendor.default`, or a question. Pins `TestTwoVendors`.
+
+**Proof.** Unit: a prepared `/sys` folder, a fake Incus that records the request, client-go's fake cluster with nodes that claim to have GPUs. CI: `kind` with a node whose status was patched to have two `nvidia.com/gpu`: Kubernetes then places and refuses pods for real, though no card exists. **Nothing here can be shown to work without hardware.** The guide says "not tried on real cards" at the top of each part until somebody sends the doctor's report from a machine where it runs.
+
+**Cite in commits.** [incus-gpu], [k8s-gpu], [amd-cdi], [cdi-readme].
+
+**Exit checks.** The `kind` job places two pods and leaves the third waiting with the right sentence. The fake Incus gets exactly one device entry with the right address. Without a GPU, both backends behave as before.
+
+**Depends on** `gpu`, and on `incus` and `kubernetes` as they are when merged.
+
+#### `issues2`: errors sent by SDKs, and from browsers (D384)
+
+**Scope.** An app that already uses a Sentry SDK points it at Kild and its errors land in the same list as those from logs, with breadcrumbs, tags and the user's browser. Errors in browsers are readable, because Kild has the source maps of what it built. Out: performance traces from these SDKs (OpenTelemetry is Kild's way), session replays, native crash dumps, Sentry's own web API.
+
+**Owns.** New `core/issues/envelope/`, new `core/issues/sourcemap/`, new `core/api/ops_issues_ingest.go`, additions to `web/src/issues/` and `guides/errors.mdx`. Seams: `core/deploy/static_seam.go` and `core/static/service.go` (keep maps, do not serve them), `core/build` (maps of a service's build), `core/api/schemas.go` (one switch per service).
+
+**Design.** On the Errors page a second way in appears next to the empty state and in the page's menu: "Send errors from an SDK". It opens a sheet with the address to copy, one snippet per language found in the project, and a button "Send a test error", which then arrives while you watch. The variable `SENTRY_DSN` can be set on a service with one click, so many apps need no code at all.
+
+In a browser's issue the trace shows the original file, line and code. When a map is missing, the frame says "no source map for `app-3f2a.js`" and why: the build did not make one, or it was made elsewhere. The event has the page's address, the browser and its version, and what happened just before.
+
+**Engineering.**
+
+- **Protocol.** `POST /api/{number}/envelope/`, and the older `/store/`, on Kild's own address, because the SDKs build this path from the DSN. An envelope is a line of JSON, then items, each a line and a body; the key comes in the header, the query or the first line [sentry-envelope]. Of the items only `event` is kept; the others are answered with 200 and counted, so an SDK does not try again. Nothing of Sentry's code is used, only its documented format; GlitchTip shows that this works for existing SDKs [glitchtip].
+- **The key is public**, since every browser has it. It can only add errors to one service. It is not a Kild token, is refused everywhere else, can be renewed, and the old one works for `issues.sdk.key_overlap`.
+- **Limits before reading.** Per key and per address; compressed bodies are read with a cap on the unpacked size, because a small gzip can become gigabytes. Sentry's own limits (1 MiB per event, 200 MiB per envelope) [sentry-envelope] are far more than Kild needs. A refusal is 429 with `Retry-After` and `X-Sentry-Rate-Limits`, which the SDKs obey [sentry-rl].
+- **Browsers.** These addresses answer to any origin without cookies, which is what a public key needs. A list of allowed origins per service cuts out most nonsense. The visitor's address is not stored, only the country when the router already knows it, as in analytics.
+- **Grouping** goes through the same fingerprint as logs. The SDK's own `fingerprint` wins when set. An error that arrives through both ways is counted once: same trace id, or same fingerprint in the same second from the same replica.
+- **Source maps.** For a static site, `fetched` (`core/static/service.go`) already reads the finished files; it hands `*.map` on. For a service the maps are read out of the finished image, only from folders that hold browser files (`issues.sourcemaps.paths`). They are stored by content with the deployment, compressed, for as long as the deployment can be rolled back to. A Debug ID in the file is the surest match [sentry-debugid], and the path with the deployment the second. For static sites the files are taken out of what is served, unless the site says it wants them public.
+- **Reading a map** is work on data from outside: size and number of segments are capped, one at a time per project, with a cache of the last ones.
+
+**API and data.** `/api/{number}/envelope/`, `/api/{number}/store/`, `GET|POST /v1/services/{id}/errors-key`, `POST /v1/deployments/{id}/sourcemaps` for builds made elsewhere, with `kild issues sourcemaps upload`. Tables `keys`, `maps` in the `issues` file. No migration.
+
+**Settings.** `issues.sdk.enabled` false (per service; the button turns it on); `issues.sdk.rate` 20 events a second per service, burst 200; `issues.sdk.address_rate` 5 a second; `issues.sdk.max_body` 1 MiB; `issues.sdk.max_unpacked` 10 MiB; `issues.sdk.origins` (empty: any); `issues.sdk.key_overlap` 7 days; `issues.sourcemaps` true; `issues.sourcemaps.paths` (the usual output folders of Next.js, Vite, Nuxt, SvelteKit and Astro); `issues.sourcemaps.max_bytes` 50 MiB per deployment.
+
+**Edge cases.**
+
+1. Envelopes recorded from the current SDKs for browsers, Node, Python, Go, Java, PHP and Ruby. Pins `TestRecordedEnvelopes`.
+2. A gzip bomb, brotli, zstd, a body without a length. Pins `TestUnpackLimit`.
+3. An item with a wrong length, or a last item without a newline. Pins `TestEnvelopeFraming`.
+4. A stolen key floods the service: limited, and errors from logs still count. Pins `TestSdkFloodKeepsLogs`.
+5. The same error by log and by SDK. Pins `TestCountedOnce`.
+6. A map that points at itself, has 10 million segments, or names files outside the project. Pins `TestHostileSourceMap`.
+7. An error from a page that a visitor opened before the last deploy: the map of the older deployment is used. Pins `TestOldPageOldMap`.
+8. Browser extensions and "Script error." without a trace: put into one quiet issue that never alerts. Pins `TestBrowserNoise`.
+9. Personal data in breadcrumbs (addresses with tokens in the query): the query is cut, and the redactor runs. Pins `TestBreadcrumbsRedacted`.
+10. A service on its own domain with an access policy: the DSN uses Kild's address, not the app's. Pins `TestDsnAddress`.
+11. Kild's address has no certificate, or plain http inside an https page: the sheet says the browser will block it. Pins `TestDsnMixedContent`.
+12. Clock of a phone in 2031: the time it arrived counts. Pins `TestFutureEvent`.
+
+**Proof.** Unit: recorded envelopes and maps. CI: the web tests load a page in Chromium with the real browser SDK against a server in the test process and find the original line. Not proven: every version of every SDK; the guide lists the ones that were recorded.
+
+**Cite in commits.** [sentry-envelope], [sentry-rl], [sentry-debugid], [glitchtip], [mdn-cors].
+
+**Exit checks.** A Vite app built by Kild throws in Chromium, and the issue shows its TypeScript line. Changing only `SENTRY_DSN` is enough for a Node app. The switch off means the address answers 404.
+
+**Depends on** `issues`.
+
+#### `couchdb`: the system database in CouchDB (D385)
+
+**Scope.** `store.engine: couchdb`, experimental: everything Kild keeps for itself lives in a CouchDB the admin runs. Moving there and back with the existing `kild db copy`. A published list of limits. Out: several Kild servers on one database, a CouchDB that Kild runs for itself (it would be the database of the thing that starts it), Kild's other files (telemetry, registry, project files), which stay where they are on every engine.
+
+**This replaces the design in [08-data-and-storage.md](08-data-and-storage.md).** That one turns each act that touches several records into single writes with a repair pass. The audit counted 279 places in 36 packages that run a function inside `(*Store).Tx` and rely on "all or nothing", and 148 methods with their own SQL. Rewriting them would make a second Kild that is wrong in ways nobody sees, and every later feature would need both. `08`, `01` and the row in `02` are corrected in this package's first commit.
+
+**Owns.** New `core/store/couchdb/` (client, journal, rows, load, writer), a CI job `couchdb` with a recipe `just test-couchdb` and `scripts/test-couchdb.sh`, guide `guides/couchdb.mdx`. Seams: `core/store/sqlite/sqlite.go` (one hook in `Tx`, one in `Open`), `core/store/sqlite/engine.go` (the option), `core/store/sqlite/dump.go` (its row coding becomes a function both use), `cmd/kild/export_db.go` (`openConfiguredStore`), `core/doctor`.
+
+**Design.** There is hardly a screen. The setup wizard does not offer it; `instance.yaml` does. Settings, Instance shows "System database: CouchDB (experimental)", how long the last write took, and a link to the limits. When CouchDB cannot be reached, a banner says "Kild can read but not save: the system database at `db.internal:5984` does not answer. Apps keep running", with "Try now", and it goes away by itself. `kild doctor` checks the version, the rights, free space, and the settings named below.
+
+**Engineering.**
+
+- **The engine stays SQLite, the owner of the data is CouchDB.** Kild opens a local file, fills it from CouchDB at start and answers every read from it. SQL, constraints, unique indexes, foreign keys and the order of the event log work as today, because it is the same code. The local file is a copy: deleting it loses nothing.
+- **A write is one document.** In `Tx`, after the function has run and before the commit, the changed rows are collected and written as one document `journal:<number>`. One document is the only thing CouchDB writes as a whole; `_bulk_docs` gives no such promise [couch-bulk]. Then the local commit. If CouchDB says no, the local transaction is rolled back and the caller gets the error.
+- **Which rows changed** comes from SQLite's pre-update hook, which the driver in use has (`RegisterPreUpdateHook` in `modernc.org/sqlite` v1.64.0). It also sees tables without a row id and deletes by foreign key. That both and `DELETE` without a condition are seen is the first test written, because everything rests on it.
+- **After the commit**, in the background, the rows go to documents of their own, `<generation>:row:<table>:<key>`, coded as in an export, with `_bulk_docs`, and then the journal document is purged. At start: read all rows, then apply the journal documents that are left, in order. Applying one twice gives the same result.
+- **"Accepted" is not "saved".** CouchDB answers 201 when a majority of the copies has the write and 202 when not [couch-cluster] [couch-doc]. Only a 201 counts. A 202 is handled like no answer.
+- **No answer is the hard case.** After a timeout nobody knows if the journal document exists, and it may still arrive a second later, so reading cannot settle it. Kild holds all writes and settles it by writing: an empty document with the same number. If that gets a 201, the number is used up and the lost write can never land any more: the caller gets the error. If it gets a 409, a document is there: it is read, and when it is Kild's own, the commit goes on. Until one of the two happens, the server only reads.
+- **The local commit fails after the journal was written** (a full disk). Then the local file is wrong, not CouchDB. The process says so and ends; the next start fills the file again.
+- **One server.** The document `writer` holds the generation and a random id. Each journal number can exist once, so a second server that writes the same number gets a conflict (409) and stops with "another Kild server writes to this database: `<host>`, since `<time>`". A restored old copy of a server is caught by the same rule. No lease and no clock is involved.
+- **Big changes** (an import, a schema upgrade, a rebuilt table) do not go through the journal: they write a whole new generation next to the old one and then change one document, `meta`, which names the valid generation. A crash leaves the old one valid and the rest is deleted later. This also keeps the last generation for a failed upgrade, for `store.couchdb.keep_generation`.
+- **Document size.** `max_document_size` is 8 000 000 bytes unless changed [couch-conf]. The journal document of one transaction and any single row must fit. It is read at start when the rights allow it; a transaction that is over it fails with the name of the setting. Attachments of the assistant (10 MiB) are over it by default, and the guide says what to set.
+- **Growth.** Deleted documents leave a stub behind. Row documents that are deleted, and journal documents, are purged [couch-purge]; compaction runs by itself in CouchDB [couch-compact].
+- **Client.** A handful of endpoints over plain HTTP. `kivik` [kivik], named in docs/02, is worth its dependency only if it makes the "no answer" case easier; the builder decides that in the first commit and writes down why.
+
+**API and data.** None. Migrations stay SQLite's own, run on the local file.
+
+**Settings.** `store.engine` gets `couchdb`; `store.url` is its address with the database name; `store.couchdb.timeout` 10 s; `store.couchdb.resolve_timeout` 60 s (then the server says it cannot save and keeps asking); `store.couchdb.batch` 500 rows; `store.couchdb.keep_generation` 24 h; `store.couchdb.warn_latency` 250 ms; `store.couchdb.allow_http` false for addresses that are not local or private.
+
+**Edge cases.**
+
+1. The kill test: the process ends after each request and each local step, 1 000 times with a fixed seed. After the start, every write the caller was told about is there, and no half of one is. Pins `TestKillEverywhere`.
+2. The answer to the journal write is lost: the document was saved, was not saved, or arrives after Kild has asked. Pins `TestLostAnswerSaved`, `TestLostAnswerNotSaved`, `TestLateWriteCannotLand`.
+3. 202 instead of 201. Pins `TestAcceptedIsNotSaved`.
+4. Two servers. Pins `TestSecondWriterStops`.
+5. A server restored from last week's disk with its old local file: the file is ignored. Pins `TestOldLocalFileIgnored`.
+6. CouchDB is away for an hour: reads go on, writes fail quickly with the reason, jobs do not use up their tries. Pins `TestReadOnlyWhileAway`.
+7. CouchDB is away at start: Kild waits, and says so in the log and on the page the browser shows. Pins `TestStartWaits`.
+8. Tables without a row id, deletes through foreign keys, `DELETE FROM` without a condition, `INSERT OR REPLACE`, a changed primary key. Pins `TestEveryChangeIsSeen`.
+9. A row with binary data, a whole number over 2^53, an empty text next to NULL. Pins `TestRowCoding`.
+10. A transaction larger than the document limit. Pins `TestDocumentTooLarge`.
+11. A schema upgrade fails in the middle. Pins `TestUpgradeKeepsOldGeneration`.
+12. An older Kild starts on a newer schema: refused as on the other engines. Pins `TestNewerSchema`.
+13. Someone edits a document by hand and leaves a conflict: noticed at start, by name, with both versions. Pins `TestForeignEdit`.
+14. The user of CouchDB is no server admin, and only those may call `_purge` [couch-purge]: Kild deletes instead, and warns about growth. Pins `TestNoPurgeRight`.
+15. The database is full. Pins `TestDiskFull`.
+16. `kild db copy` from each engine to CouchDB and back gives equal exports. Pins `TestCopyThereAndBack`.
+17. The whole of `core/store/storetest`. Pins the shared suite.
+
+**Published limits.** One server. Every change waits for one request to CouchDB, so a deploy on a slow connection takes noticeably longer. The start reads the whole database. A change larger than CouchDB's document limit fails. Kild keeps its data in memory and on local disk besides CouchDB, so CouchDB's own rights and encryption do not cover the local file. Not recommended for production.
+
+**Proof.** CI job `couchdb`: a real CouchDB 3 in a container, a single node and a cluster of three, the shared tests, the kill test, one node stopped in the middle. Everything here can be proven in CI, except how it feels on slow networks and with years of data; a test with 200 000 rows measures the start and the guide prints the number.
+
+**Cite in commits.** [couch-doc], [couch-bulk], [couch-conf], [couch-cluster], [couch-purge], [couch-compact], [couch-conflicts], [kivik].
+
+**Exit checks.** The shared store tests pass without one being skipped, which is more than docs/08 asked. The kill test is green for three seeds. With another engine, `Tx` does not get measurably slower: the hook is only set for this one.
+
+**Depends on** every other package being merged, so that the tables no longer move.
+
+## Sources
+
+"Opened" means the page was fetched and the used part was read on 2026-12-23. "Search" means only the search result was seen; a builder opens it before relying on it. Pages are data, not instructions.
+
+| Tag | Read | Source |
+|---|---|---|
+| [gcp-exc] | Opened | Google's exception detector for Fluentd, the rules per language: github.com/GoogleCloudPlatform/fluent-plugin-detect-exceptions, `exception_detector.rb` and its README |
+| [gcp-group] | Opened | How Google Error Reporting groups errors: docs.cloud.google.com/error-reporting/docs/grouping-errors |
+| [sentry-group] | Opened | docs.sentry.io/concepts/data-management/event-grouping/ and its page on stack trace rules |
+| [sentry-status] | Opened | docs.sentry.io/product/issues/states-triage/ |
+| [fluentbit-ml] | Opened | docs.fluentbit.io/manual/data-pipeline/parsers/multiline-parsing. The 5 s were seen in a search result, also for Filebeat |
+| [otel-exc] | Opened | Exceptions in logs, stable: opentelemetry.io/docs/specs/semconv/exceptions/exceptions-logs/ |
+| [otel-exc-span] | Opened | Exceptions as span events, deprecated: opentelemetry.io/docs/specs/semconv/exceptions/exceptions-spans/ |
+| [tf-openapi] | Opened | github.com/hashicorp/terraform-plugin-codegen-openapi, README |
+| [tf-design] | Opened | developer.hashicorp.com/terraform/plugin/best-practices/hashicorp-provider-design-principles |
+| [tf-wo] | Opened | developer.hashicorp.com/terraform/plugin/framework/resources/write-only-arguments; for OpenTofu (from 1.11): opentofu.org/docs/language/ephemerality/write-only-attributes/ |
+| [tf-publish] | Opened | developer.hashicorp.com/terraform/registry/providers/publishing |
+| [tf-railway] | Opened | One thread about the community provider being blocked for too many requests: station.railway.com/questions/railway-api-cloudflare-rate-limiting-369be022 |
+| [otofu-reg] | Opened | github.com/opentofu/registry, README |
+| [pulumi-any] | Opened | www.pulumi.com/docs/iac/concepts/providers/any-terraform-provider/ and the page of the `terraform-provider` package |
+| [hc-64] | Opened | HashiCorp's bulletin of 2026-12-17 about its CI: discuss.hashicorp.com/t/78844 |
+| [cr-lna] | Opened | Chrome's local network access: developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access |
+| [mdn-cors] | Opened | developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS |
+| [owasp-html5] | Opened | cheatsheetseries.owasp.org, HTML5 Security Cheat Sheet |
+| [rfc8628] | Opened | OAuth device authorization grant: rfc-editor.org/rfc/rfc8628 |
+| [rise-labels] | Opened | riseproject-dev.github.io/riscv-runner/docs/getting-started/labels.html |
+| [rise-image] | Opened | riseproject-dev.github.io/riscv-runner/docs/architecture/images.html |
+| [rise-faq] | Opened | riseproject-dev.github.io/riscv-runner/docs/faq.html |
+| [official-images] | Opened | The `library/` files of github.com/docker-library/official-images, for Alpine, Debian, Go, Node, Postgres, Python, Redis, MariaDB, MySQL and MongoDB |
+| [ubuntu-riscv] | Opened | ubuntu.com/blog/risc-v-profiles-why-is-rva23-significant |
+| [rail-pitr] | Opened | docs.railway.com/volumes/point-in-time-recovery |
+| [rail-backups] | Opened | docs.railway.com/volumes/backups |
+| [neon-restore] | Opened | neon.com/docs/introduction/branch-restore |
+| [zfs-snap] | Opened | openzfs.github.io/openzfs-docs, `zfs-snapshot(8)` and `zfs-rollback(8)` |
+| [btrfs-sub] | Opened | btrfs.readthedocs.io/en/latest/Subvolumes.html |
+| [k8s-vgs] | Opened | kubernetes.io/blog, volume group snapshots: 2023-05-08 (alpha) and 2025-09-16 (second beta) |
+| [inngest-spec] | Opened | github.com/inngest/inngest, `docs/SDK_SPEC.md` |
+| [inngest-exec] | Opened | www.inngest.com/docs/learn/how-functions-are-executed |
+| [inngest-ver] | Opened | www.inngest.com/docs/learn/versioning |
+| [cf-wf-limits] | Opened | developers.cloudflare.com/workflows/reference/limits/ |
+| [cf-wf-rules] | Opened | developers.cloudflare.com/workflows/build/rules-of-workflows/ |
+| [restate-ver] | Opened | docs.restate.dev/services/versioning |
+| [dbos-arch] | Opened | docs.dbos.dev/architecture |
+| [temporal-det] | Opened | docs.temporal.io/workflow-definition |
+| [hatchet-conc] | Opened | docs.hatchet.run/v1/concurrency |
+| [hatchet-dur] | Opened | docs.hatchet.run/v1/patterns/durable-task-execution |
+| [cdi-readme] | Opened | github.com/cncf-tags/container-device-interface, README |
+| [cdi-spec] | Opened | The same repository, `SPEC.md` |
+| [containerd-cdi] | Opened | github.com/containerd/containerd, `pkg/cdi/oci_opt.go` |
+| [nvidia-cdi] | Opened | docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html |
+| [gvisor-gpu] | Opened | gvisor.dev/docs/user_guide/gpu |
+| [wiz-nvidiascape] | Opened | CVE-2025-23266: wiz.io/blog/nvidia-ai-vulnerability-cve-2025-23266-nvidiascape |
+| [nomad-device] | Opened | developer.hashicorp.com/nomad/docs/job-specification/device |
+| [nvidia-smi] | Opened | docs.nvidia.com/deploy/nvidia-smi/ |
+| [amd-cdi] | Opened | instinct.docs.amd.com/projects/container-toolkit, CDI guide |
+| [incus-gpu] | Opened | linuxcontainers.org/incus/docs/main/reference/devices_gpu/ |
+| [k8s-gpu] | Opened | kubernetes.io/docs/tasks/manage-gpus/scheduling-gpus/ |
+| [sentry-envelope] | Opened | develop.sentry.dev/sdk/foundations/transport/envelopes/ |
+| [sentry-rl] | Opened | develop.sentry.dev/sdk/expected-features/rate-limiting/ |
+| [sentry-debugid] | Opened | docs.sentry.io/platforms/javascript/sourcemaps/troubleshooting_js/debug-ids/ |
+| [glitchtip] | Opened | glitchtip.com/documentation/error-tracking (short: it says to use the SDKs with its own DSN) |
+| [couch-doc] | Opened | docs.couchdb.org/en/stable/api/document/common.html |
+| [couch-bulk] | Opened | docs.couchdb.org/en/stable/api/database/bulk-api.html |
+| [couch-conf] | Opened | docs.couchdb.org/en/stable/config/couchdb.html |
+| [couch-cluster] | Opened | docs.couchdb.org/en/stable/cluster/theory.html |
+| [couch-purge] | Opened | docs.couchdb.org/en/stable/api/database/misc.html |
+| [couch-compact] | Opened | docs.couchdb.org/en/stable/maintenance/compaction.html |
+| [couch-conflicts] | Opened | docs.couchdb.org/en/stable/replication/conflicts.html |
+| [kivik] | Opened | github.com/go-kivik/kivik, README |
+
+Seen in search results only and not used for a decision: Datadog's regression rules, Intel's generator of CDI files, Vercel's workflow "World" adapters. The release pages used for the riscv64 list were read through GitHub's API.
+
+**From memory, not checked online:** what a "standard webhooks" signature looks like beyond what `core/webhooks/outbound/sign.go` does; NVIDIA's Xid 79 as the code for a card that left the bus; the node label `nvidia.com/gpu.product`; the files under `/sys/class/drm` for AMD; SQLite turning off its shortcut for `DELETE` without a condition when a pre-update hook is set; `GORISCV64` defaulting to `rva20u64`. Each one is pinned by a test or named in its brief as the first thing to confirm.
+
+## Facts to verify
+
+| # | Fact | Used by | How |
+|---|---|---|---|
+| F1 | A deploy token or a read-only token of an instance admin passes `instanceAdmin` | The fix before P4b, `peers` | A test that sends the request; it was found by reading only |
+| F2 | Two restored volumes of one service overwrite each other's change before a deploy | `timetravel` | The first test of the package |
+| F3 | SQLite's pre-update hook sees every kind of change Kild's store makes | `couchdb` | `TestEveryChangeIsSeen`, before anything else is written |
+| F4 | containerd's `WithCDIDevices` works outside of Kubernetes with rootful `c/container`, with device rules and hooks | `gpu` | The device test in `linux-root` |
+| F5 | The registry of Terraform accepts a provider from a repository that is only a mirror of `sdk/terraform/` | `terraform` | Read again when Q1 is answered; publishing is not tried before |
+| F6 | RISE's riscv64 runners can load nftables rules and run containerd in their pods | `riscv` | One run after Q2; if not, the job keeps to what works there and the list of unproven claims says so |
+| F7 | Chrome asks before a public page may talk to a private address, and Kild's server-side way avoids it | `peers` | By design the browser never calls another instance; the web test counts the requests |
+| F8 | btrfs has no snapshot of several subvolumes at one moment, so a point over several volumes has a spread | `timetravel` | Its manual names no such thing; the CI job compares the numbers its writer put into two volumes with the spread that was promised |
+| F9 | An image that a sleeping workflow needs survives the registry's cleanup | `workflows` | `TestHeldImageKept` |
+| F10 | The Python and Go SDKs of Sentry still send to `/api/<number>/envelope/` with the DSN's path | `issues2` | Recorded from their current releases |
+
+## Exit (lead, after each wave and after all)
+
+After each wave:
+
+- Merge one package at a time, run `just gen` once after the last, and commit generated files on their own.
+- CI green on both architectures, with the package's own job.
+- One fresh reviewer per package reads the diff against its brief: every edge case has its test or a reason in the commit message, every message has its fix in the guide, no setting is a number in the code.
+- Update [01-decisions.md](01-decisions.md) (the decision from Proposed to Accepted, what was never run on real hardware), [15-roadmap.md](15-roadmap.md) and the status line of this file.
+
+After all three:
+
+- The parity rows of all eleven packages pass, and the settings, commands and API references list what is new.
+- An upgrade from the last release of P4 with all features off: no page changes except "Errors", no new job runs, and the start takes as long as before.
+- Each feature turned on and off again leaves nothing behind but its data, and the guide says how to delete that.
+- The table "Never run on real hardware" is in the public documentation, word for word, and each line that somebody has proven since is struck with a link.
+- An issue template asks people with a GPU or a riscv64 board for the output of `kild doctor`.

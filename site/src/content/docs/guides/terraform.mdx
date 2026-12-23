@@ -1,0 +1,261 @@
+---
+title: Terraform and OpenTofu
+description: Manage projects, services, databases and the rest of your Kild with Terraform, OpenTofu or Pulumi, take over what is there already, and know what the state holds.
+sidebar:
+  order: 21
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The Kild provider lets Terraform and OpenTofu make and change what runs on your server. [Pulumi](#pulumi) uses the same provider. Every resource and setting: [Terraform provider](/reference/terraform/).
+
+## This or the project file
+
+| | [Project file](/guides/project-file-in-typescript/) | Terraform |
+|---|---|---|
+| Install | Nothing but `kild` | Terraform or OpenTofu, and a place for its state |
+| Unit | A whole environment. What the file does not have is deleted | One resource. What Terraform does not know is left alone |
+| Reach | One Kild project | Kild next to DNS, cloud accounts and everything else you manage there |
+| A change in the dashboard | Shown by `kild plan` | Undone by the next apply |
+
+Use the project file unless you have Terraform already, or need Kild and other systems in one plan. Do not manage the same resource with both: each undoes the other. `kild plan` warns when Terraform manages something it would change.
+
+## Install the provider
+
+You need Terraform 1.11 or OpenTofu 1.11, or newer.
+
+The provider is not in a registry yet. Every Kild release has it, so download the archive for **your** system (where Terraform runs, not the server) and put it where Terraform looks. For Kild 0.2.0 on Linux:
+
+```sh
+V=0.2.0 OS=linux ARCH=amd64
+DIR=~/.terraform.d/plugins/registry.terraform.io/oxums/kild   # OpenTofu: registry.opentofu.org instead
+mkdir -p "$DIR"
+curl -fL -o "$DIR/terraform-provider-kild_${V}_${OS}_${ARCH}.zip" \
+  "$KILD_DOWNLOAD_URL/v$V/terraform-provider-kild_${V}_${OS}_${ARCH}.zip"
+```
+
+`KILD_DOWNLOAD_URL` is the address you installed Kild from. `SHA256SUMS` next to the archive has its checksum. The archive stays zipped. Keep a copy of the version you use: old releases are removed from there after a while. On Windows the folder is `%APPDATA%\terraform.d\plugins\…`. Both programs find it there on `terraform init`, without internet access.
+
+<Aside type="tip" title="Several machines">
+`terraform init` writes the checksum of the archive into `.terraform.lock.hcl`. If your CI runs on another system than you, put both archives into the folder and run `terraform providers lock -fs-mirror="$HOME/.terraform.d/plugins" -platform=linux_amd64 -platform=darwin_arm64`.
+</Aside>
+
+## Start
+
+Make a token. `read,edit,deploy` is enough inside an environment that is there. `create` and `manage` are for making and deleting projects and environments, and for protecting them. `kild_component` needs a token of an instance admin, and `kild_token` a personal token with every scope.
+
+```sh
+kild tokens create terraform --scope read,create,edit,deploy,manage
+export KILD_TOKEN=kild_pat_…
+```
+
+```hcl
+# main.tf
+terraform {
+  required_version = ">= 1.11"
+  required_providers {
+    kild = { source = "oxums/kild" }
+  }
+}
+
+provider "kild" {
+  url = "https://kild.example.com"
+}
+
+variable "stripe_key" {
+  type      = string
+  ephemeral = true
+}
+
+resource "kild_project" "shop" {
+  name = "shop"
+}
+
+resource "kild_volume" "db" {
+  environment = kild_project.shop.environment_id
+  key         = "db-data"
+  size_bytes  = 10 * 1024 * 1024 * 1024
+}
+
+resource "kild_database" "db" {
+  environment = kild_project.shop.environment_id
+  key         = "db"
+  template    = "postgres" # image, variables and a password made by Kild
+  volumes     = [{ volume = kild_volume.db.key, mount_path = "/var/lib/postgresql/data" }]
+}
+
+resource "kild_service" "web" {
+  environment = kild_project.shop.environment_id
+  key         = "web"
+  repo        = "acme/shop"
+  replicas    = 2
+
+  variables       = { DATABASE_URL = "$${{ db.DATABASE_URL }}" }
+  secrets         = { STRIPE_KEY = var.stripe_key }
+  secrets_version = 1
+
+  depends_on = [kild_database.db]
+}
+
+resource "kild_domain" "shop" {
+  environment = kild_project.shop.environment_id
+  service     = kild_service.web.key
+  host        = "shop.example.com"
+}
+```
+
+```sh
+terraform init
+terraform apply     # or: tofu init, tofu apply
+```
+
+An apply is done when the deployments serve. When one takes longer than `timeouts`, or waits for something, the apply ends with a warning and the deployment goes on. Set `wait_for_deploy = false` in the provider to go on at once, or `deploy = false` to change the environment and deploy later.
+
+## References between services
+
+`${{ db.DATABASE_URL }}` is Kild's, and `${…}` is Terraform's. Write **`$${{ db.DATABASE_URL }}`**: the second `$` tells Terraform to leave it alone. Kild fills in the value when it deploys, so it is never in the state.
+
+Terraform cannot see a dependency inside such a text. Add `depends_on`, so the database is there before the service.
+
+## Secrets and the state
+
+Terraform writes what it manages into a state file, in clear. What Kild's provider puts there:
+
+| | In the state |
+|---|---|
+| `secrets` of a service, a database or a component, `secret_value` of a shared variable | **Never**, and not in a plan either. Terraform sends them and forgets them. ([Pulumi](#pulumi) keeps them) |
+| `variables`, the `content` of `files`, `value` of a shared variable, `settings`, the `config` of a component | In clear. Do not put a secret there |
+| Names of secrets, host names, keys, ids | In clear |
+| `kild_token`: its `secret` | **In clear**. Use the ephemeral `kild_token` where you can: it lives for one run and is never written |
+| The provider's `token` | Never, if it comes from `KILD_TOKEN` |
+
+Because Terraform forgets a secret, it cannot see that it changed. **Raise `secrets_version`** when you change one. Names that are new or gone are seen without that.
+
+`null` as the value keeps the secret Kild has, and `$${{ secret(32) }}` lets Kild make one up, once.
+
+Values that come from somewhere else stay out of the state only if they are `ephemeral` there too: a `variable` with `ephemeral = true`, or an `ephemeral` block of Vault or AWS. A normal data source writes what it reads into the state.
+
+Keep the state itself where only you can read it: a bucket on your Kild works as a backend, and OpenTofu can [encrypt it](https://opentofu.org/docs/language/state/encryption/).
+
+## Data is not deleted by accident
+
+Terraform deletes what you take out of the configuration, and replaces a resource when some fields change. For what holds data (`kild_database`, `kild_volume`, `kild_bucket`, `kild_queue`, `kild_kv`) the provider refuses both:
+
+```
+Error: Data would be lost
+```
+
+To delete one on purpose, in two steps: set `allow_data_loss = true` on it and apply, then take it away and apply again. To keep it and only stop managing it: `terraform state rm kild_database.db`.
+
+A changed key, image or setting never makes a new resource: Kild changes the one that is there. A project or an environment that still holds something Terraform does not manage, also a shared variable, is not deleted either.
+
+If somebody deletes the first environment of a project in the dashboard, the plan says so and Terraform stops changing that project: it never makes the project anew.
+
+## Take over what is there
+
+In the dashboard, right-click the project's name and choose **Export as code**, then **Terraform**. Or:
+
+```sh
+kild pull --terraform     # writes kild.tf
+terraform init
+terraform plan            # 7 to import, 0 to add, 0 to change, 0 to destroy
+terraform apply
+```
+
+`kild.tf` has an `import` block for everything. Delete those blocks after the apply. What the provider has no resource for is in the file as a comment.
+
+One at a time, by names or by id:
+
+```sh
+terraform import kild_service.web shop/production/web
+```
+
+## Changes in the dashboard
+
+The settings of a resource say **Managed by Terraform. Changes here are undone by the next apply.** You can still change it: to try something, or in an emergency. The next `terraform plan` shows the difference.
+
+Only what you wrote in the configuration is managed. A variable, a domain or a setting that is not in it can be set in the dashboard and stays.
+
+When Terraform no longer has a resource, for example after `terraform state rm`, choose **Not any more** on the note.
+
+## Protected environments and approvals
+
+The provider can do what its token can do, and nothing more. In an environment that needs approval, an apply asks for it and stops:
+
+```
+Error: Approval required
+```
+
+Nothing is changed then. The message has the address of the environment, where the request waits, and says who can approve it. When somebody has, run `terraform apply` again.
+
+- What one person's applies ask for in an environment waits in **one** request. A change that comes later is added to it, and needs the approvals again.
+- Terraform makes what others depend on first. So a database, and a service with `depends_on` that database, need two rounds: approve, apply, approve, apply.
+- Changes that wait in the dashboard as a draft are never applied along with it.
+
+To protect an environment from Terraform, set `protected = true` and `protection` on `kild_environment`, or on `kild_project` for its first one.
+
+## Pulumi
+
+Pulumi uses the provider's program directly. Unzip the archive from [above](#install-the-provider), rename the program in it to `terraform-provider-kild` (Pulumi takes the package's name from the file) and, in your Pulumi project:
+
+```sh
+pulumi package add terraform-provider ./terraform-provider-kild
+export KILD_URL=https://kild.example.com KILD_TOKEN=kild_pat_…
+```
+
+```ts
+import * as kild from "@pulumi/kild";
+
+const shop = new kild.Project("shop", { name: "shop" });
+new kild.Service("web", { environment: shop.environmentId, key: "web", image: "nginx:1.29", replicas: 2 });
+```
+
+In TypeScript names are written `mountPath`, not `mount_path`, and a reference is written as Kild writes it: `"${{ db.DATABASE_URL }}"` in double quotes. `allowDataLoss` and `secretsVersion` work as above.
+
+<Aside type="caution" title="Secrets with Pulumi">
+Pulumi keeps what you pass in its own state, `secrets` too. Pass them as Pulumi secrets, `config.requireSecret("stripeKey")`, so that it encrypts them there.
+</Aside>
+
+## Troubleshooting
+
+**`Kild: token is not set`** or **`Kild: url is not set`**. Set `KILD_TOKEN` and `KILD_URL` where Terraform runs. In CI they are secrets of the pipeline.
+
+**`Kild does not answer`** or **`Not a Kild server`**. `url` is the address you open the dashboard at. Try `curl <url>/v1/health` on the machine that runs Terraform.
+
+**`Kild is at another address`**. The address in `url` leads somewhere else, often from `http` to `https`. Set `url` to the address in the message.
+
+**A request ends after two minutes**. A large environment or a slow line: set `request_timeout = "5m"` in the provider.
+
+**`Failed to query available provider packages`** on `terraform init`. The provider is not where Terraform looks. The folder has to end in `oxums/kild`, with the zip file directly in it, and begin with `registry.terraform.io` for Terraform or `registry.opentofu.org` for OpenTofu. Version and system in the file's name have to be yours.
+
+**`This Kild server is too old`**. Update the server with `sudo kild update`, or use the provider of the server's version.
+
+**`… already exists`** or **`The domain already exists`**. It was made in the dashboard or by another configuration. Import it with the command in the message. Nothing was changed.
+
+**`The deployment of web failed`**. The change is made and in the state, but its deployment did not start. The message ends with the reason. Fix the configuration and apply again. If it was the first deployment, Terraform marks the resource as tainted and would replace it; take the mark away first with `terraform untaint kild_service.web`.
+
+**`Not known whether web runs`** (a warning). It took longer than `timeouts` allows, and goes on without Terraform. Look at it with `kild logs web`, or give it more: `timeouts = { create = "40m", update = "40m" }`.
+
+**`web was not deployed`** or **`web waits to be deployed`** (warnings). The change is made; something holds its deployment, such as a freeze window or an approval. The message says what.
+
+**`The change was rejected`**. Somebody looked at the request and said no. The message has the reason. Change the configuration and apply. Applying it unchanged a second time asks again.
+
+**`The environment keeps changing`**. Others changed the environment at the same moment, again and again. Apply again, or run Terraform with `-parallelism=2`.
+
+**`A project file manages this environment too`** (a warning). `kild apply` deletes what its file does not list, so it would delete what Terraform makes. Take the environment out of one of the two.
+
+**`Secrets will be deleted`** (a warning). A name is no longer in `secrets`. If that is not what you want, write it with `null`: Kild keeps the value.
+
+**`Data would be lost`**. See [above](#data-is-not-deleted-by-accident).
+
+**`db has nowhere to keep its data`**. A database made from a template needs a volume. The message has the block to add.
+
+**`web names something that is not there yet`** (a warning). It reads a variable, a volume or a component that does not exist. If Terraform makes it in the same run, add `depends_on`.
+
+**`Volume in use`**. A service still uses the volume. Take it out of the service's `volumes` and apply, or delete both in one apply.
+
+**A changed secret has no effect**. Raise `secrets_version`.
+
+**`Missing key/value separator`** or **`Extra characters after interpolation expression`**. A reference has one `$`. Write `$${{ … }}`.
+
+**Every plan shows a change nobody made**. Something else manages it too: the project file, another configuration, or a person. The history of the environment in the dashboard says who changed it.

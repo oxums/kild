@@ -1988,6 +1988,16 @@
       "status": "active",
       "issue": "P4 snapshots",
       "go": "TestBuildMicrovmRefused"
+    },
+    {
+      "id": "iac.terraform",
+      "title": "One resource at a time (Terraform, OpenTofu, Pulumi): a service declared by its key changes alone and the same request again changes nothing, the dashboard and kild plan say what Terraform manages, kild pull --terraform writes the project with import blocks, and what holds data is deleted only when that was said",
+      "row": "Infrastructure as code",
+      "phase": "P4",
+      "area": "api",
+      "status": "active",
+      "issue": "P4b terraform",
+      "go": "TestOneResourceAPI"
     }
   ]
 }

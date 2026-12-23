@@ -122,6 +122,8 @@ At most four builders at once, each in a worktree of its own. A wave starts when
 
 **If only two builders are free:** `issues` first, then `terraform`. `issues` helps every user from the first crash, adds a package next to the log path without changing it, needs no table in the system database, and every case can be proven with recorded logs. `terraform` adds one endpoint and a separate Go module, so it can hardly break anything, and CI can prove it with the real tools.
 
+**State.** `terraform` (D376): built on 2026-12-23, not merged. The provider's own tests run against Kild's API in memory; the real OpenTofu, Terraform and Pulumi run in the CI job `terraform`. Not published anywhere (Q1).
+
 ## Shared rules and seams
 
 Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still holds, and through it [28-p3-build.md](28-p3-build.md) and [30-p3b-build.md](30-p3b-build.md). In short: each package is built end to end (component or engine, server, API with token auth and `can()`, live topics, CLI, MCP, web app, a guide under `site/`, parity rows with a `test/parity/p4b_<package>_test.go`); new code goes into new packages and files; shared files are added to, never rewritten.

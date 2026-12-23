@@ -47,6 +47,7 @@ export default defineConfig({
 					label: 'Reference',
 					items: [
 						{ label: 'Query language', link: '/reference/query-language/' },
+						{ label: 'Terraform provider', link: '/reference/terraform/' },
 						{ label: 'CLI', collapsed: true, items: [{ autogenerate: { directory: 'reference/cli' } }] },
 						{ label: 'Settings', collapsed: true, items: [{ autogenerate: { directory: 'reference/settings' } }] },
 						{ label: 'API', collapsed: true, items: [{ autogenerate: { directory: 'reference/api' } }] },

@@ -20,6 +20,7 @@ releases.json                every release and when it came out (instances on st
 v0.3.1/kild_0.3.1_linux_amd64.tar.gz, …_arm64.tar.gz, .deb, .rpm
 v0.3.1/kild-cli_0.3.1_<os>_<arch>.tar.gz      the CLI alone (.zip for Windows)
 v0.3.1/kild-tcp_0.3.1_<os>_<arch>.tar.gz      linux and darwin, amd64 and arm64 (.zip for Windows)
+v0.3.1/terraform-provider-kild_0.3.1_<os>_<arch>.zip      the Terraform provider
 v0.3.1/SHA256SUMS            checksums, signed:
 v0.3.1/SHA256SUMS.sigstore.json
 v0.3.1/NOTES.md              the commits since the previous tag; the dashboard shows them
@@ -99,6 +100,10 @@ The binaries know the bucket's URL, because it is built into them. An instance i
 </Steps>
 
 Instances on the stable channel pick the release up at their first check (every 24 hours by default) once it has been out 48 hours; beta and nightly ones at their next check. To see it at once, use **Settings › Updates** → **Check now**, or `kild update check`.
+
+## Terraform provider
+
+`scripts/package-terraform.sh` builds the [provider](/guides/terraform/) (`sdk/terraform`) for nine systems, and the archives are part of every release. They are not in the registries of Terraform and OpenTofu: that needs accounts and a key of yours. The steps are in `sdk/terraform/PUBLISHING.md`, and until you have done them the job `terraform-registry` is skipped.
 
 ## kild-tcp
 

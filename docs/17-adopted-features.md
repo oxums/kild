@@ -554,5 +554,5 @@ Deliberately simple, as the owner specified.
 
 ### Terraform and Pulumi providers (P4b)
 
-- A Terraform provider generated from the OpenAPI description where possible: projects, environments, services, variables, domains, volumes, databases, buckets, component instances, tokens.
-- Pulumi support by bridging the Terraform provider, so only one provider is maintained.
+- A provider for Terraform and OpenTofu (`sdk/terraform`, D376): projects, environments, services, functions, cron jobs, static sites, databases, volumes, buckets, queues, KV stores, shared variables, domains, component instances, tokens. Its settings come from Kild's own schemas. Guide: `site/src/content/docs/guides/terraform.mdx`.
+- Pulumi uses the provider's program directly, so only one provider is maintained.

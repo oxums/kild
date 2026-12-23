@@ -135,10 +135,30 @@ All need a token (`Authorization: Bearer kild_pat_…`, project tokens included)
 | `GET /v1/schemas/project-file.json` | The JSON Schema (2020-12), generated from the Go types. Public. |
 | `GET /v1/schemas/project-file.ts?project=…&format=ts\|json` | `kild.gen.ts` for this server, with `project` also that project's component instances. `json` is the data it is made from, which the CLI uses. |
 | `POST /v1/projects/{id}/iac/plan` | Body `{content, environments?, env?}` (`env`: the fromEnv values). Returns per-environment changes, `baseRevision` per environment, `destructive`, totals and `hash`. Needs read on each environment. An invalid file answers 422 `iac_invalid` with every problem's line in `errors[]`. |
-| `POST /v1/projects/{id}/iac/apply` | The plan body plus `hash` (required), `baseRevisions`, `confirmDestructive`, `createEnvironments`, `message`, `deploy`. Re-plans in one transaction; 409 `plan_stale` when the result's hash differs (an environment moved, or the file or a fromEnv value changed); 428 `confirmation_required` for deletions without `confirmDestructive`; 422 `environment_missing`. Writes one revision per changed environment with the compare-and-swap `AppendRevision` path (the same as `PUT /v1/environments/{id}/document`). Needs edit on each environment, create on the project for new ones, deploy with `deploy`. |
+| `POST /v1/projects/{id}/iac/apply` | The plan body plus `hash` (required), `baseRevisions`, `confirmDestructive`, `createEnvironments`, `message`, `deploy`. Re-plans in one transaction; 409 `plan_stale` when the result's hash differs (an environment moved, or the file or a fromEnv value changed); 428 `confirmation_required` for deletions without `confirmDestructive`; 422 `environment_missing`. Writes one revision per changed environment with the compare-and-swap `AppendRevision` path (the same as `PUT /v1/environments/{id}/document`). Needs edit on each environment, create on the project for new ones, deploy with `deploy`. An environment whose changes need approval takes them only from somebody who may approve (manage); for anybody else 409 `approval_required`, and nothing in the file is applied. |
 | `GET /v1/projects/{id}/iac/pull?environment=…&format=yaml|json` | `{content, file, environments, base, schemaUrl}`. |
 
 Apply writes revisions directly rather than through a changeset: the file is the reviewed change, a changeset would only add a draft that another person's draft could interleave with, and the compare-and-swap on each head plus the plan hash already refuse concurrent edits. The revision message defaults to "kild apply" and the activity feed records each environment's apply.
+
+## One resource at a time
+
+The file owns a whole environment. A tool that owns single resources (the Terraform provider, D376) uses these instead. Code: `core/iac/one.go`, `core/api/ops_iac_resource.go`.
+
+| | |
+|---|---|
+| `GET /v1/environments/{id}/iac/resources` | Every resource and shared variable as the file writes them, in one answer |
+| `GET`, `PUT`, `PATCH`, `DELETE …/iac/resources/{key}` | One resource. `PUT` says all of it, `PATCH` is a merge patch in the file's form, with `key` to rename and `domains` by host |
+| `GET`, `PUT`, `DELETE …/iac/shared-variables/{name}` | One shared variable |
+| `GET …/iac/managed`, `DELETE …/iac/managed/{resourceId}` | What such a tool manages, for the note in the settings, and taking the note away |
+
+- **The same gates.** A change goes through the validation, permissions, protection, approvals, freeze windows and revisions of every other change. Each makes one revision. `dryRun` does all of it in a transaction that is not kept.
+- **Only the target changes.** The rest of the document is taken from the head, not from its file form, so what the file cannot say (start order, rotation, reload commands) survives.
+- **Many at once.** Terraform changes ten things at a time. A change that meets another revision is worked out again on the new head (`iac.resource.retries`, `iac.resource.retry_wait`), and drafts in the dashboard are left as they are.
+- **Approval.** The change waits in a change request, and the answer is 409 `approval_required` with the address of the environment. All such changes of one person in an environment share one request, apart from that person's own draft. One that is added asks for the approvals again. The same request sent again does not ask twice; after the approval it finds its change made.
+- **Deleting** something with data needs `confirmDestructive`. A volume in use is never deleted.
+- **Repeats.** An `Idempotency-Key` works on `PUT`, `PATCH` and `DELETE` here too.
+
+`GET /v1/projects/{id}/iac/pull?format=terraform` (`kild pull --terraform`, "Export as code…" in the dashboard) writes the project for the provider, with an `import` block for everything.
 
 ## Validation
 
@@ -149,6 +169,8 @@ Apply writes revisions directly rather than through a changeset: the file is the
 | Key | Default | |
 |---|---|---|
 | `iac.file.max_bytes` | 1 MiB | Largest file plan and apply accept (413 above). |
+| `iac.resource.retries` | 10 | How often a change of one resource is tried again when the environment changed meanwhile. |
+| `iac.resource.retry_wait` | 50 ms | The first wait between those tries; it grows by as much with each, with some chance in it. |
 | `iac.pull.base_environment` | `production` | The environment `kild pull` writes as the base (workspace and project scope). |
 
 Settings of the CLI for a TypeScript file, in `cli.json` under `settings` or as `KILD_IAC_TS_…` variables:

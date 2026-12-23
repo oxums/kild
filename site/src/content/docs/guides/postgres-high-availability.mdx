@@ -138,7 +138,7 @@ Switch the machine off, or stop it at your provider, before you say yes. Pulling
 
 In a script: `kild db ha db --promote --machine-is-off --yes`, only after you made sure.
 
-When it comes back, the old primary does not serve again. It becomes a replica, and what only it had is gone.
+When it comes back, the old primary does not serve again. It becomes a replica, and what only it had is gone. If it was the primary on its own for a moment before Kild reached it, it copies everything again, which takes as long as the first copy did.
 
 ## Switch over
 
@@ -283,6 +283,8 @@ Kild goes back to what was before, and says so. These stay on the page until you
 | … **can't be stopped on its own** | The group would count it as lost and fail over | Move the primary with `--switchover`, or go back with `--revert` to pause a single Postgres |
 | … **can't be made a part of a group by hand** | A project file has an `ha` field | Leave it out, and use `kild db ha db --convert` |
 | **An older deployment can't come back here** | A rollback would start another arrangement next to the one there is | Restore a backup to use older data |
+| … **starts by itself**, … **can't start yet** | It has not run since the group last changed its primary. Kild looks at its data before it starts | Wait until the primary answers. Kild tries again every minute |
+| … **led on its own** | It was the primary for itself while the group had another one, and `pgha.fresh_copy` is off, so Kild does not delete its data | [Have it copied again](#a-member-stays-out) |
 | … **waits for** … | The last change stopped before the member with the newest data was the primary | Look at that member's logs and deploy it. If it is lost for good: `--promote --to` the one that waits |
 
 ### What the page says
@@ -293,9 +295,30 @@ Kild goes back to what was before, and says so. These stay on the page until you
 | **Failing over** | The others noticed, and choose | Wait up to `pgha.ttl` and a few seconds |
 | **Works, but nothing can take over** | One more loss stops writes: too few voters, or no replica that has the data | Bring the named machines or members back |
 | **Works, with less protection** | A replica or a voter is missing | The same, with less hurry |
+| … **gets nothing from the primary** | It runs, and has not got any further for `pgha.stuck_after` | [More](#a-member-stays-out) |
+| … **led on its own while the group had another primary** | It has rows of its own and does not start | [More](#a-member-stays-out) |
 | **Kild can't reach the primary** | The database works for whoever reaches it. Only the line to Kild is broken | Repair it: `kild nodes list` |
 | **Nothing heard yet** | Kild just started, or the change is seconds old | Wait a moment |
 | **The certificates of** … **group end on** … | The members prove who they are with certificates that Kild renews. It could not | Bring every machine of the group back, or arrange it again: `kild db ha db --convert` |
+
+### A member stays out
+
+Normally Kild repairs this without you. A replica that does not follow the primary and gets no further for 5 minutes (`pgha.stuck_after`) copies everything again. So does an old primary that led on its own while the group had another one. The database serves meanwhile.
+
+Its old data is deleted for that, because there is rarely room for both. So Kild only does it while the primary answers, and for a stuck replica only when that can log in to the primary, one replica at a time. You have to help when the page says one of these:
+
+| Message | Meaning | Do |
+|---|---|---|
+| … **`pgha.fresh_copy` is off** | Kild may not delete the member's data | If you need rows that only this member has, copy its volume on that machine first (`docker volume ls`). Then `kild config set pgha.fresh_copy true` |
+| … **Kild can't have it copy the data again** | The rest of the message says why. Usually the two machines don't reach each other | `kild nodes list`, and repair the connection. Kild tries again by itself |
+| … **a new copy of the data did not change that** | Something else is wrong with this member or its machine | `kild logs db-2` says what. Look for a full disk, or errors of the network. Kild copies again after a day (`pgha.copy_timeout`) |
+| … **has begun its copy of the data 3 times and never finished** | Every copy ends early | `kild logs db-2` says why: a full disk, or a connection that breaks |
+| … **Kild could not look at its data** | The member waits, because Kild looks at its data before it starts and could not. The rest of the message says why | `kild nodes list`, and check that its machine can pull the image. Kild tries again every minute |
+| … **Kild can't look inside** | The member does not follow, and its container does not answer Kild | `kild nodes list` and `kild logs db-2` |
+
+If the log says `requested WAL segment … has already been removed`, the member was away for longer than the primary keeps its log. Give it more room, for example 20 GB: `kild config set pgha.max_retained 21474836480` (in bytes). The group takes that over while it runs. Leave the primary's disk room for it.
+
+`record with incorrect prev-link` or `invalid resource manager ID` again and again, from a member that came back after a promotion: it follows with data from a time when it led on its own. Kild looks for that before the member starts. If you see it all the same, wait: after `pgha.stuck_after` the member copies everything again.
 
 ### Backups and restores
 
@@ -346,6 +369,8 @@ Change them in **Settings**, or with `kild config set pgha.ttl 45s`. Most can di
 | `pgha.failsafe` | on | The primary goes on when only the voters are unreachable |
 | `pgha.revert.window` | 7 days | How long the way back is offered |
 | `pgha.max_retained` | automatic | Log kept for a replica that is away. Automatic: 10% of the volume |
+| `pgha.stuck_after` | 5 minutes | A replica that gets no further for this long copies everything again |
+| `pgha.fresh_copy` | on | Members may delete their data to copy it again. Off: they stay out until you decide |
 | `pgha.image` | Kild's | [Image of the members](#your-own-image). `{major}` is the version |
 | `pgha.voter.memory` | 128 MiB | Memory limit of a voter |
 | `pgha.voter.heartbeat` | 250 ms | Raise it when the round trip between your machines is longer than this |

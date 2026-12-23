@@ -94,7 +94,7 @@ While no voter answers, the primary stays as long as it reaches every other memb
 
 **Copy again when rewinding fails** · _advanced_
 
-An old primary that can't be rewound to the new one deletes its data and copies all of it again. Off: it stays out until someone looks at it.
+A member that can't get on with the data it has deletes that and copies all of it again: an old primary that can't be rewound to the new one, one that led on its own while the group had another primary, or a replica that is stuck. Off: it stays out until someone looks at it.
 
 | | |
 |---|---|
@@ -158,7 +158,7 @@ A replica that is further behind than this does not take over by itself. How far
 
 **Log kept for a replica that is away**
 
-Most log the primary keeps on its disk for a replica that does not answer (max_slot_wal_keep_size). A replica that needs more copies everything again. At least 64 MiB. 0: 10% of the volume, at least 1 GiB, and never more than half of the free space.
+Most log the primary keeps on its disk for a replica that does not answer (max_slot_wal_keep_size). A replica that needs more copies everything again, after pgha.stuck_after. At least 64 MiB; leave the disk room for it. 0: what fitted when the group was made, which is 10% of the volume, at least 1 GiB, and never more than half of the free space.
 
 | | |
 |---|---|
@@ -360,6 +360,23 @@ How long Postgres gets to end cleanly during a change.
 | Range | 1000 – 3.6e+06 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGHA_STOP_TIMEOUT` |
+
+## pgha.stuck_after
+
+### `pgha.stuck_after`
+
+**A replica is stuck after** · _advanced_
+
+How long a replica may run without following the primary and without getting any further. Then it copies the data again (pgha.fresh_copy), if it can reach the primary.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300000` |
+| Unit | ms |
+| Range | 30000 – 8.64e+07 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_PGHA_STUCK_AFTER` |
 
 ## pgha.synchronous
 

@@ -138,6 +138,9 @@ func (s *Service) downloadFrom(ctx context.Context, place string, p *Package, ds
 	if errors.Is(err, errDisk) {
 		return err
 	}
+	if err == nil {
+		err = ctx.Err() // a request that was given up can end like one that is complete
+	}
 	if err != nil {
 		return fail(err)
 	}

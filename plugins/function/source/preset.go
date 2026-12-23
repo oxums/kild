@@ -360,8 +360,10 @@ func buildGo(b *build) {
 	b.end("", `["/kild/function"]`)
 }
 
+// The placeholder is a valid package name: cargo reads every Cargo.toml of a repository it gets a crate from,
+// and would show an error about this one to everybody who writes a component with sdk/rust.
 func rustManifest(m *functionv1.Manifest) string {
-	return strings.ReplaceAll(shimFile("rust/Cargo.toml"), "%PACKAGE%", rustPackage(contentOf(m, "Cargo.toml")))
+	return strings.ReplaceAll(shimFile("rust/Cargo.toml"), "KILD_USER_PACKAGE", rustPackage(contentOf(m, "Cargo.toml")))
 }
 
 func rustMain(m *functionv1.Manifest) string {

@@ -8,7 +8,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-function = { package = "%PACKAGE%", path = "/app" }
+function = { package = "KILD_USER_PACKAGE", path = "/app" }
 http-body-util = "0.1.2"
 hyper = { version = "1.6", features = ["http1", "server"] }
 hyper-util = { version = "0.1.12", features = ["http1", "server-graceful", "tokio"] }

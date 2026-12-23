@@ -1303,7 +1303,10 @@ func TestUpdateOneNodeAtATime(t *testing.T) {
 	if err := r.s.Update(r.ctx, "paris-1"); err == nil || !strings.Contains(err.Error(), "berlin-1") {
 		t.Fatal(err)
 	}
-	r.s.o.Version = "dev"
+	// A restart with another version: the running server reads it from its connections.
+	r.close()
+	r.o.Version = "dev"
+	r.open()
 	if err := r.s.Update(r.ctx, "paris-1"); err == nil || !strings.Contains(err.Error(), "development build") {
 		t.Fatal(err)
 	}

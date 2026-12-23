@@ -475,43 +475,41 @@ func (c *slot) proven() {
 func (c *slot) Close() error { c.proven(); return c.Conn.Close() }
 
 func (l *slots) Accept() (net.Conn, error) {
-	for {
-		raw, err := l.Listener.Accept()
-		if err != nil {
-			return nil, err
-		}
-		from := addressKey(addrOf(raw.RemoteAddr().String()))
-		most := l.max()
-		c := &slot{Conn: raw, l: l, from: from}
-		l.mu.Lock()
-		var oldest *slot
-		if l.each[from] >= max(2*maxIndex, most/4) {
-			oldest = l.open[slices.IndexFunc(l.open, func(o *slot) bool { return o.from == from })]
-			l.leave(oldest)
-		} else if len(l.open) >= most {
-			crowd := 0
-			for _, n := range l.each {
-				crowd = max(crowd, n)
-			}
-			oldest = l.open[slices.IndexFunc(l.open, func(o *slot) bool { return l.each[o.from] == crowd })]
-			l.leave(oldest)
-		}
-		c.timer = time.AfterFunc(l.life(), func() {
-			l.mu.Lock()
-			late := l.leave(c)
-			l.mu.Unlock()
-			if late {
-				_ = raw.Close()
-			}
-		})
-		l.open = append(l.open, c)
-		l.each[from]++
-		l.mu.Unlock()
-		if oldest != nil {
-			_ = oldest.Conn.Close()
-		}
-		return c, nil
+	raw, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
 	}
+	from := addressKey(addrOf(raw.RemoteAddr().String()))
+	most := l.max()
+	c := &slot{Conn: raw, l: l, from: from}
+	l.mu.Lock()
+	var oldest *slot
+	if l.each[from] >= max(2*maxIndex, most/4) {
+		oldest = l.open[slices.IndexFunc(l.open, func(o *slot) bool { return o.from == from })]
+		l.leave(oldest)
+	} else if len(l.open) >= most {
+		crowd := 0
+		for _, n := range l.each {
+			crowd = max(crowd, n)
+		}
+		oldest = l.open[slices.IndexFunc(l.open, func(o *slot) bool { return l.each[o.from] == crowd })]
+		l.leave(oldest)
+	}
+	c.timer = time.AfterFunc(l.life(), func() {
+		l.mu.Lock()
+		late := l.leave(c)
+		l.mu.Unlock()
+		if late {
+			_ = raw.Close()
+		}
+	})
+	l.open = append(l.open, c)
+	l.each[from]++
+	l.mu.Unlock()
+	if oldest != nil {
+		_ = oldest.Conn.Close()
+	}
+	return c, nil
 }
 
 // wanted is the address the listener should have, "" for none: cluster.listen

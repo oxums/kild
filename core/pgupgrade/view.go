@@ -69,6 +69,9 @@ func view(r *store.Restore, w *work) *Run {
 	if v.Steps == nil {
 		v.Steps = []store.RestoreStep{}
 	}
+	if w.NewDeploymentID == "" { // a copy that is only waiting to be deleted
+		v.KeptUntil = nil
+	}
 	if open(r) {
 		if w.Undo {
 			v.Undoing, v.Error = true, w.UndoWhy

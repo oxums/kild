@@ -767,6 +767,36 @@ func TestUpgradeNewDoesNotStart(t *testing.T) {
 	}
 }
 
+// A copy that can't be deleted never keeps the database stopped: the old
+// version starts, and the copy goes when that works again.
+func TestUpgradeCopyStaysBehind(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, 16, "postgres:16")
+	r.rehearsed("postgres:18")
+	x := r.started()
+	r.f.stuck = true
+	r.f.say = func(name, _ string) (int32, string) {
+		if name == "restore" {
+			return 1, "ERROR: out of shared memory"
+		}
+		return 0, ""
+	}
+	if err := r.m.once(r.ctx, x.ID); err != nil {
+		t.Fatalf("it waits for the copy to be deleted: %v", err)
+	}
+	x = r.get(x.ID)
+	r.failed(x, "command_failed")
+	r.whole(16)
+	if v := view(x, workOf(x)); len(r.f.vols) != 2 || v.KeptUntil != nil || v.CanRevert {
+		t.Fatalf("%+v, %d volumes", v, len(r.f.vols))
+	}
+	r.f.stuck = false
+	r.m.Expire(r.ctx, time.Now().Add(time.Second))
+	if r.whole(16); len(r.f.vols) != 1 || r.f.vols[r.key(r.vol)] == nil {
+		t.Fatalf("%v", r.f.deleted)
+	}
+}
+
 // Whatever somebody else does to the database while it is stopped is noticed before the switch.
 func TestUpgradeChangedMeanwhile(t *testing.T) {
 	t.Parallel()

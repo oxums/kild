@@ -705,7 +705,7 @@ func (j *job) rehearse(ctx, rctx context.Context) error {
 	if err != nil {
 		e = why(rctx, err)
 	}
-	if err := j.again(ctx, func() error { return j.clean(ctx, true) }); err != nil {
+	if err := j.discard(ctx); err != nil {
 		return err
 	}
 	if e != nil {

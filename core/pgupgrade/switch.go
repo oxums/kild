@@ -62,7 +62,7 @@ func (j *job) run(ctx, rctx context.Context) error {
 		if err != nil {
 			e := why(rctx, err)
 			if !j.w.StopIntent { // the database never noticed
-				if err := j.again(ctx, func() error { return j.clean(ctx, j.w.Mode == ModeRun) }); err != nil {
+				if err := j.discard(ctx); err != nil {
 					return err
 				}
 				return j.fail(ctx, e, false)
@@ -441,7 +441,7 @@ func (j *job) finish(ctx context.Context) error {
 func (j *job) undo(ctx context.Context) error {
 	envID, resID := j.r.TargetEnvironmentID, j.r.TargetResourceID
 	if j.w.NewDeploymentID == "" {
-		if err := j.again(ctx, func() error { return j.clean(ctx, j.w.Mode == ModeRun) }); err != nil {
+		if err := j.discard(ctx); err != nil {
 			return err
 		}
 		return j.comeBack(ctx, "")

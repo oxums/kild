@@ -115,6 +115,7 @@ type fakeMachine struct {
 	say       func(name, in string) (int32, string)
 	restoring func(c *cluster) // what goes wrong while the new version is filled
 	deleted   []string
+	stuck     bool // no volume can be deleted
 	reindexed bool
 	roots     bool
 }
@@ -212,6 +213,9 @@ func (f volumeSide) Delete(_ context.Context, req *connect.Request[volumev1.Dele
 	}
 	if v.holder != "" {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("attached to "+v.holder))
+	}
+	if f.stuck {
+		return nil, connect.NewError(connect.CodeInternal, errors.New("device or resource busy"))
 	}
 	delete(f.vols, v.id)
 	f.deleted = append(f.deleted, v.id)

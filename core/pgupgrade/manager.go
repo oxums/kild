@@ -640,6 +640,29 @@ func (j *job) helper(ctx context.Context, kind, image string, mounts ...backup.H
 	return j.live.Helper(ctx, j.r.ID, id, image, mounts)
 }
 
+// discard ends the helpers and deletes the copy, as long as nothing was switched
+// to it. A database may wait stopped for this, so a copy that can't be deleted
+// now is left to Expire: it holds nobody up.
+func (j *job) discard(ctx context.Context) error {
+	if err := j.again(ctx, func() error { return j.clean(ctx, false) }); err != nil {
+		return err
+	}
+	if j.w.NewVolume == "" || j.w.NewDeploymentID != "" || j.w.Mode == ModeRevert {
+		return nil
+	}
+	if err := j.live.DeleteVolume(ctx, j.w.NewVolume); err != nil {
+		if ctx.Err() != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		j.w.Spare, j.w.SpareUntil = j.w.NewVolume, &now
+		j.log("The copy could not be deleted now, so Kild tries again later: %s", scrub(err.Error()))
+		return nil
+	}
+	j.r.StagedVolumeID = ""
+	return nil
+}
+
 // clean removes the helpers and lets go of what they held. drop also deletes
 // the copy, as long as nothing was switched to it.
 func (j *job) clean(ctx context.Context, drop bool) error {

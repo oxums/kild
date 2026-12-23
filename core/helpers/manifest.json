@@ -228,23 +228,23 @@
     },
     {
       "name": "f-wasm",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Runs WebAssembly functions and components in WebAssembly (f/wasm, tools/f-wasm).",
-      "homepage": "https://github.com/oxums/kild/releases/tag/f-wasm-v0.1.0",
+      "homepage": "https://github.com/oxums/kild/releases/tag/f-wasm-v0.1.1",
       "checksum_source": "sha256: the release's SHA256SUMS, checked against a download of both",
       "platforms": {
         "linux/amd64": {
-          "url": "https://github.com/oxums/kild/releases/download/f-wasm-v0.1.0/f-wasm_0.1.0_linux_amd64.tar.gz",
-          "sha256": "2a16fd2687405e46defff28cbff702220d48d4f967dc527bc87e93b40a2989cf",
-          "size": 10257832,
-          "unpacked": 31488264,
+          "url": "https://github.com/oxums/kild/releases/download/f-wasm-v0.1.1/f-wasm_0.1.1_linux_amd64.tar.gz",
+          "sha256": "9f5f0339874713bcd6a0e06fa0396c68c852916987b5bb7cd4fb46531eb8ae70",
+          "size": 10241330,
+          "unpacked": 31451400,
           "archive": "tar.gz",
           "files": ["f-wasm"]
         },
         "linux/arm64": {
-          "url": "https://github.com/oxums/kild/releases/download/f-wasm-v0.1.0/f-wasm_0.1.0_linux_arm64.tar.gz",
-          "sha256": "ff09d5fd808a83e31431386c4f82d4b36b41d252b95ac328cf260c216acfad02",
-          "size": 8913900,
+          "url": "https://github.com/oxums/kild/releases/download/f-wasm-v0.1.1/f-wasm_0.1.1_linux_arm64.tar.gz",
+          "sha256": "ac206b61afb5a70183490a3964d633cdd8582788664c62a3ca7c99bcdf1a29f8",
+          "size": 8910145,
           "unpacked": 25986824,
           "archive": "tar.gz",
           "files": ["f-wasm"]

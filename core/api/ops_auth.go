@@ -40,20 +40,10 @@ var public = []map[string][]string{{}} // no auth needed
 
 func (s *Server) registerAuth() {
 	huma.Register(s.api, huma.Operation{OperationID: "health", Method: http.MethodGet, Path: "/v1/health", Tags: []string{"Meta"},
-		Summary: "Health check", Security: public},
-		func(ctx context.Context, _ *empty) (*struct {
-			Body struct {
-				Status  string `json:"status"`
-				Version string `json:"version"`
-			}
-		}, error) {
-			out := &struct {
-				Body struct {
-					Status  string `json:"status"`
-					Version string `json:"version"`
-				}
-			}{}
-			out.Body.Status, out.Body.Version = "ok", s.version
+		Summary: "Health check", Security: public, Description: "Also says which instance this is: another Kild compares it before it sends a token here (D377)."},
+		func(ctx context.Context, _ *empty) (*healthOut, error) {
+			out := &healthOut{}
+			out.Body.Status, out.Body.Version, out.Body.Instance = "ok", s.version, s.instanceID(ctx)
 			return out, nil
 		})
 

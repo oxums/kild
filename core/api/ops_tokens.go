@@ -315,6 +315,9 @@ func (s *Server) serveExchange(w http.ResponseWriter, r *http.Request) {
 	if res.Trust != nil {
 		out.TrustID = res.Trust.ID
 	}
+	if res.Token.Source == domain.SourcePeer {
+		s.peerPages.forget() // the page it is for asks right away
+	}
 	if u := res.User; u != nil {
 		exp := res.Token.ExpiresAt
 		out.TokenName, out.ExpiresAt = res.Token.Name, &exp

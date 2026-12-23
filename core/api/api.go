@@ -58,6 +58,7 @@ import (
 	"github.com/lu2000luk/kild/core/live"
 	"github.com/lu2000luk/kild/core/mesh"
 	"github.com/lu2000luk/kild/core/nodes"
+	"github.com/lu2000luk/kild/core/peers"
 	"github.com/lu2000luk/kild/core/pgha"
 	"github.com/lu2000luk/kild/core/pgupgrade"
 	"github.com/lu2000luk/kild/core/pitr"
@@ -212,6 +213,9 @@ type Server struct {
 
 	spinImports atomic.Int32         // running now (ops_imports_spin.go, D367)
 	automations *automations.Service // triggers that start coding tasks (ops_automations.go, D354)
+	peers       *peers.Service       // the Instances page: other Kilds (ops_peers.go, D377)
+	peerPages   peerPages            // whose pages may ask this one (cors.go)
+	instID      atomic.Value         // this instance's id (instanceID)
 }
 
 // New builds the server and registers every operation.
@@ -283,6 +287,7 @@ func New(o Options) (*Server, error) {
 		s.jobs.Handle(jobIdemPrune, s.idem.prune)
 	}
 	s.initAPIP2()
+	s.initPeers()
 	s.initTeam()
 	s.initAccess()
 	s.initUpdate()
@@ -347,6 +352,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startStatusPage(ctx)   // status page uptime recorder (ops_status_uptime.go, D188)
 	s.startSandboxes()       // sandbox timeouts (ops_sandbox.go, D90)
 	s.startAI(ctx)           // coding tasks: recover interrupted ones (ops_ai.go)
+	s.startPeers(ctx)        // watching other instances (ops_peers.go, D377)
 	s.startAutomations(ctx)  // after startAI: interrupted runs are tried again (ops_automations.go, D354)
 	s.startDevboxes(ctx)     // dev boxes: interrupted setups, the idle probe (ops_devboxes.go, D292)
 	// Queue reconcile, metrics and push delivery (ops_queues.go, D207).
@@ -419,6 +425,7 @@ func (s *Server) Handler() http.Handler {
 			"This request came from another site. Add its origin to server.http.trusted_origins if it is yours.")
 	}))
 	h = cop.Handler(h)
+	h = s.peerCORS(h) // the Instances pages of other Kilds (cors.go, D377)
 	h = s.limitBody(h)
 	return s.recover(h)
 }
@@ -489,6 +496,9 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			r = r.WithContext(s.auditClient(r, p))
 			ctx := context.WithValue(r.Context(), principalKey{}, p)
 			r = r.WithContext(store.WithActor(ctx, p.User.ID))
+		case errors.Is(err, auth.ErrPeerToken):
+			writeProblem(w, http.StatusForbidden, "peer_token", "This token may not do this", "It cannot be used here: "+err.Error()+".")
+			return
 		case errors.Is(err, auth.ErrUnauthenticated), errors.Is(err, auth.ErrDisabled):
 			if r.Header.Get("Authorization") != "" { // a bad token is an error, not anonymity
 				w.Header().Set("WWW-Authenticate", `Bearer realm="kild"`)
@@ -572,7 +582,7 @@ func schemaNamer(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
-	prefix := map[string]string{"pgupgrade": "Upgrade", "pgha": "HA", "livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "connect": "Connect", "insight": "Insight", "checks": "Check", "probe": "Probe", "index": "Index"}[path.Base(t.PkgPath())]
+	prefix := map[string]string{"pgupgrade": "Upgrade", "pgha": "HA", "livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "connect": "Connect", "insight": "Insight", "checks": "Check", "probe": "Probe", "index": "Index", "peers": "Peer"}[path.Base(t.PkgPath())]
 	if prefix != "" && !strings.HasPrefix(name, prefix) {
 		name = prefix + name
 	}

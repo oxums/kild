@@ -237,6 +237,22 @@ func (x *resourceIndex) env(ctx context.Context, resourceID string) (string, err
 	return envID, nil
 }
 
+// count is how many resources the environments in envs hold.
+func (x *resourceIndex) count(ctx context.Context, envs map[string]string) (int, error) {
+	if err := x.refresh(ctx); err != nil {
+		return 0, err
+	}
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	n := 0
+	for _, env := range x.envOf {
+		if _, ok := envs[env]; ok {
+			n++
+		}
+	}
+	return n, nil
+}
+
 // envIDs is every environment that has resources (the fake telemetry walks them).
 func (x *resourceIndex) envIDs(ctx context.Context) []string {
 	_ = x.refresh(ctx)

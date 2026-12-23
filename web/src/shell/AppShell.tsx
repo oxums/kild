@@ -14,10 +14,10 @@ import { GitHubUrlsHost } from "@/sources/AppUrls";
 import { SaveTemplateHost } from "@/templates/export/SaveTemplateHost";
 import { TopBar } from "./TopBar";
 
-/** Signed-in frame: top bar over a full-height work area. Desktop only (D30). */
+/** Signed-in frame: top bar over a full-height work area. Desktop only (D30): 800px is where the top bar still fits (790 on Sandboxes). */
 export function AppShell() {
   return (
-    <div className="flex h-full min-w-[960px] flex-col">
+    <div className="flex h-full min-w-[800px] flex-col">
       <TopBar />
       <main className="min-h-0 flex-1 px-5 pb-5">
         <Outlet />

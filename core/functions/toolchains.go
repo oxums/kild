@@ -442,9 +442,9 @@ func toolchainHint(l *presets.Language, why, last string) string {
 	case has("no such host", "temporary failure in name resolution", "network is unreachable", "connection refused", "i/o timeout", "tls handshake timeout", "could not resolve", "no route to host", "connection reset"):
 		return why + ". The server could not reach the internet, which it needs once per language: check its connection and DNS, or set " + image + " to a mirror it reaches, then press Get again. Languages that are ready compile without internet"
 	case has("no space left on device"):
-		return why + ". The disk is full: free space (Settings → Storage, or `docker system prune` for old images), then press Get again"
+		return why + ". The disk is full: free space (`df -h` shows what is full; `sudo kild agent images prune` removes images that no service uses, and Settings → Build cache empties the build cache), then press Get again"
 	case has("toomanyrequests", "rate limit"):
-		return why + ". The image's registry limits how much one address may download: wait, or sign in to it under Settings → Registry, then press Get again"
+		return why + ". The image's registry limits how much one address may download: wait some hours (Docker Hub counts 6), or set " + image + " to the same image at a mirror, such as mirror.gcr.io/library/… for Docker Hub's, then press Get again"
 	case has("manifest unknown", "pull access denied") || has("failed to resolve source metadata") && has("not found"):
 		return why + ". The base image does not exist or is private: correct " + image + " (empty it to get the default back), then press Get again"
 	}

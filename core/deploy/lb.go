@@ -39,6 +39,7 @@ type lbState struct {
 	mu   sync.Mutex
 	out  map[string]bool
 	held map[string]bool // got another machine and was not seen ready there yet
+	owed map[string]bool // its names on the private network could not be changed yet
 }
 
 func (l *lbState) isOut(wid string) bool {
@@ -82,6 +83,26 @@ func (l *lbState) forget(wid string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.out, wid)
+	delete(l.owed, wid)
+}
+
+// owe has the next pass set a replica's names again, whether or not its readiness changes.
+func (l *lbState) owe(wid string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.owed == nil {
+		l.owed = map[string]bool{}
+	}
+	l.owed[wid] = true
+}
+
+// takeOwed reports whether a replica's names are still to be set, and clears that.
+func (l *lbState) takeOwed(wid string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	owed := l.owed[wid]
+	delete(l.owed, wid)
+	return owed
 }
 
 func ready(w *containerv1.Workload) bool {
@@ -100,17 +121,20 @@ func (e *Engine) trackReady(ctx context.Context, d *domain.Deployment, snap *Sna
 			continue // being started again by the supervisor
 		}
 		out := !ready(w)
-		if !e.lb.set(wid, out) {
+		moved, owed := e.lb.set(wid, out), e.lb.takeOwed(wid)
+		if !moved && !owed {
 			continue
 		}
-		changed = true
-		state := "back in rotation"
-		if Silent(w) {
-			state = "out of rotation (its node does not answer)"
-		} else if out {
-			state = "out of rotation (not ready)"
+		if moved {
+			changed = true
+			state := "back in rotation"
+			if Silent(w) {
+				state = "out of rotation (its node does not answer)"
+			} else if out {
+				state = "out of rotation (not ready)"
+			}
+			e.logs(d.ResourceID, d.ID, "system", "Replica "+strconv.Itoa(i+1)+" is "+state)
 		}
-		e.logs(d.ResourceID, d.ID, "system", "Replica "+strconv.Itoa(i+1)+" is "+state)
 		if node, _ := on(w.Handle); Silent(w) { // without asking the machine, which would only time out
 			e.fleet.Names(ctx, node, wid, aliasesFor(snap, i, false))
 			continue
@@ -118,7 +142,7 @@ func (e *Engine) trackReady(ctx context.Context, d *domain.Deployment, snap *Sna
 		if snap.Hostname != "" && snap.Bindings[KindNetwork] != "" {
 			if _, _, err := e.attachAs(ctx, d, snap, wid, aliasesFor(snap, i, !out)); err != nil {
 				e.log.Warn("update replica aliases", "workload", wid, "err", err)
-				e.lb.forget(wid) // retried next pass
+				e.lb.owe(wid) // retried next pass
 			}
 		}
 	}

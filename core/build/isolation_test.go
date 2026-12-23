@@ -214,6 +214,39 @@ func TestRegistryGateRequest(t *testing.T) {
 	}
 }
 
+// Every step of a build reaches the gate, so what one build sends has an end.
+func TestRegistryGateBudget(t *testing.T) {
+	got := 0
+	g := testGate(true, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n, err := io.Copy(io.Discard, r.Body)
+		if got += int(n); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	g.Max = 1 << 20
+	send := func(method, path string, size int, known bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "/v2/"+ownRepo+path, bytes.NewReader(make([]byte, size)))
+		if !known {
+			r.ContentLength = -1
+		}
+		w := httptest.NewRecorder()
+		g.ServeHTTP(w, r)
+		return w
+	}
+	if w := send("PATCH", "/blobs/uploads/1", 600<<10, true); w.Code != 200 || got != 600<<10 {
+		t.Fatalf("within it: %d, %d bytes", w.Code, got)
+	}
+	if w := send("PATCH", "/blobs/uploads/1", 600<<10, false); w.Code != 400 || got > 1<<20 || !g.full.Load() {
+		t.Errorf("past it, chunked: %d, %d bytes", w.Code, got)
+	}
+	if w := send("PUT", "/blobs/uploads/1", 1, true); w.Code != 413 || !strings.Contains(w.Body.String(), "builder.microvm.max_upload") {
+		t.Errorf("after it: %d %s", w.Code, w.Body)
+	}
+	if w := send("GET", "/manifests/x", 0, true); w.Code != 200 {
+		t.Errorf("reading: %d", w.Code)
+	}
+}
+
 // With Kild's registry behind it: another project's layer cannot be taken over
 // by its digest, and a push of one's own works.
 func TestRegistryGateMount(t *testing.T) {
@@ -632,6 +665,154 @@ func TestIsolatedRefusals(t *testing.T) {
 	}
 }
 
+// How much memory a build's VM gets: a project may not take all of the machine.
+func TestIsolatedMemory(t *testing.T) {
+	project := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: "prj_a"}}
+	for name, c := range map[string]struct {
+		total   uint64
+		percent int
+		project int // what the project asks for, 0: nothing
+		want    uint64
+		err     []string
+	}{
+		"enough":        {64 << 30, 50, 0, 4 << 30, nil},
+		"not known":     {0, 50, 64 << 30, 64 << 30, nil},
+		"small machine": {4 << 30, 50, 0, 2 << 30, nil},
+		"asks for more": {16 << 30, 50, 12 << 30, 0, []string{"microVM with 12 GiB (builder.microvm.memory)", "8 GiB together, 50% of this machine's memory (builder.microvm.max_memory)",
+			"kild config set builder.microvm.memory 8589934592", "kild config set builder.microvm.max_memory 76"}},
+		"more than all": {16 << 30, 50, 17 << 30, 0, []string{"17 GiB"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			i, _ := newIsolator(t, nil)
+			i.Config = config.NewResolver(config.NewMemStore(), map[string]any{setMaxMemory.Key: c.percent})
+			i.Memory = func() uint64 { return c.total }
+			if c.project > 0 {
+				if err := i.Config.Set(project[1], setMemory.Key, c.project, "test"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := i.memoryFor(project)
+			if got>>21 != c.want>>21 || (err != nil) != (c.err != nil) {
+				t.Fatalf("%d %v, want %d", got, err, c.want)
+			}
+			for _, w := range c.err {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("%q does not say %q", err, w)
+				}
+			}
+			if name == "more than all" && strings.Contains(err.Error(), "max_memory 1") {
+				t.Errorf("no setting gives it that: %v", err)
+			}
+			if err != nil && connect.CodeOf(err) != connect.CodeFailedPrecondition {
+				t.Errorf("%v would be tried again", err)
+			}
+		})
+	}
+}
+
+// Many builds at once: their VMs never have more than their share, all of
+// them run in the end, and one that is cancelled while it waits is forgotten.
+func TestIsolatedQueue(t *testing.T) {
+	i, f := newIsolator(t, nil)
+	i.Memory = func() uint64 { return 16 << 30 } // two of 4 GiB at a time
+	var most int
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			b, _ := isolatedBuild(t)
+			b.Log = func(string) {}
+			v, err := i.Start(t.Context(), b)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			f.set(func() { most = max(most, len(f.vms)) })
+			time.Sleep(50 * time.Millisecond)
+			v.Close()
+		})
+	}
+	wg.Wait()
+	if most != 2 {
+		t.Errorf("%d microVMs at once, want 2", most)
+	}
+
+	start := func(ctx context.Context) (*Isolated, *[]string, error) {
+		b, lines := isolatedBuild(t)
+		v, err := i.Start(ctx, b)
+		return v, lines, err
+	}
+	one, _, err1 := start(t.Context())
+	two, _, err2 := start(t.Context())
+	if err := errors.Join(err1, err2); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 600*time.Millisecond)
+	defer cancel()
+	_, lines, err := start(ctx)
+	if !errors.Is(err, context.DeadlineExceeded) || len(f.left()) != 4 {
+		t.Errorf("the third: %v, %v on the machine", err, f.left())
+	}
+	if len(*lines) != 1 || !strings.Contains((*lines)[0], "8 GiB of the 9.6 GiB that builds may have together (builder.microvm.max_memory), and this one needs 4 GiB") {
+		t.Errorf("log %q", *lines)
+	}
+	one.Close()
+	three, _, err := start(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	three.Close()
+	two.Close()
+	if len(i.owned)+len(i.queue) != 0 {
+		t.Errorf("still counted: %v %v", i.owned, i.queue)
+	}
+}
+
+// A setting that cannot be read, or that this version does not know, must not
+// mean "in a container".
+func TestCheckIsolation(t *testing.T) {
+	ws, prj := config.Ref{Scope: config.ScopeWorkspace, ID: "ws_a"}, config.Ref{Scope: config.ScopeProject, ID: "prj_a"}
+	chain := config.Chain{{Scope: config.ScopeInstance}, ws, prj}
+	broken := false
+	st := config.NewMemStore()
+	stored := func(_ context.Context, refs []config.Ref) ([]config.Override, error) {
+		if broken {
+			return nil, errors.New("the database is busy")
+		}
+		return st.ListOverrides(refs)
+	}
+	check := func(cfg *config.Resolver) error { return CheckIsolation(t.Context(), cfg, chain, stored) }
+	if err := check(config.NewResolver(st, nil)); err != nil {
+		t.Errorf("nothing is set: %v", err)
+	}
+	_ = st.SetOverride(config.Override{Ref: ws, Key: setIsolation.Key, Value: []byte(`"microvm"`)})
+	if err := check(config.NewResolver(st, nil)); err != nil {
+		t.Errorf("a value that is known: %v", err)
+	}
+	if err := check(config.NewResolver(nil, nil)); connect.CodeOf(err) != connect.CodeUnavailable { // the settings are not read the moment after
+		t.Errorf("the resolver did not see what is stored: %v", err)
+	}
+	broken = true
+	if err := check(config.NewResolver(st, nil)); connect.CodeOf(err) != connect.CodeUnavailable || !strings.Contains(err.Error(), "the database is busy") {
+		t.Errorf("the database does not answer: %v", err)
+	}
+	broken = false
+	_ = st.SetOverride(config.Override{Ref: prj, Key: setUntrusted.Key, Value: []byte(`"gvisor"`)}) // of a newer Kild
+	err := check(config.NewResolver(st, nil))
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("a value nobody knows: %v", err)
+	}
+	for _, w := range []string{`builder.isolation.untrusted is "gvisor" for the project prj_a`, "knows container and microvm only", "kild config set builder.isolation.untrusted microvm --scope project --id prj_a"} {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("%q does not say %q", err, w)
+		}
+	}
+	_ = st.DeleteOverride(prj, setUntrusted.Key)
+	t.Setenv("KILD_BUILDER_ISOLATION", "microVM")
+	if err := check(config.NewResolver(st, nil)); err == nil || !strings.Contains(err.Error(), "KILD_BUILDER_ISOLATION") {
+		t.Errorf("a typo in the environment: %v", err)
+	}
+}
+
 func TestIsolationFor(t *testing.T) {
 	for _, c := range []struct {
 		all, forks string
@@ -648,6 +829,41 @@ func TestIsolationFor(t *testing.T) {
 		if got, vm := IsolationFor(cfg, config.Instance, c.untrusted); got != c.want || vm != (c.want != "") {
 			t.Errorf("%+v: %q %v", c, got, vm)
 		}
+	}
+}
+
+// A VM that was taken over cannot make this process hold connections without end.
+func TestIsolatedConnections(t *testing.T) {
+	i, f := newIsolator(t, nil)
+	b, _ := isolatedBuild(t)
+	v, err := i.Start(t.Context(), b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	dial := func(wait time.Duration) net.Conn {
+		ours, theirs := net.Pipe()
+		select {
+		case f.inside <- theirs:
+			return ours
+		case <-time.After(wait):
+			return nil
+		}
+	}
+	var held []net.Conn
+	for range maxGateConns {
+		c := dial(10 * time.Second)
+		if c == nil {
+			t.Fatalf("only %d connections", len(held))
+		}
+		held = append(held, c)
+	}
+	if dial(300*time.Millisecond) != nil {
+		t.Errorf("more than %d connections", maxGateConns)
+	}
+	_ = held[0].Close()
+	if dial(10*time.Second) == nil {
+		t.Error("one that ended still counts")
 	}
 }
 
@@ -703,7 +919,7 @@ func TestIsolatedSweep(t *testing.T) {
 // Which text comes from which sign.
 func TestBuildMicrovmOom(t *testing.T) {
 	const step = `process "/bin/sh -c make" did not complete successfully: `
-	const memory, disk, ended = "ran out of memory", "Writable disk", "ended in the middle of it"
+	const memory, disk, ended, full = "ran out of memory", "Writable disk", "ended in the middle of it", "wanted to send more than 20 GiB"
 	for _, c := range []struct {
 		signs  vmSigns
 		failed string
@@ -716,13 +932,21 @@ func TestBuildMicrovmOom(t *testing.T) {
 		{vmSigns{}, step + "exit code: 1", ""},
 		{vmSigns{}, "write /var/lib/buildkit/x: no space left on device", disk},
 		{vmSigns{gone: true, message: "the VM ended by itself"}, "connection lost", ended + " (the VM ended by itself)"},
+		{vmSigns{sent: 20 << 30}, "unexpected status 413", full},
 	} {
-		got := c.signs.explain(c.failed, 4<<30)
+		c.signs.memory = 4 << 30
+		got := c.signs.explain(c.failed)
 		if !strings.Contains(got, c.want) || c.want == "" && got != "" {
 			t.Errorf("%+v %q: %q", c.signs, c.failed, got)
 		}
 		if c.want == memory && (!strings.Contains(got, "It has 4 GiB (builder.microvm.memory)") || !strings.Contains(got, "kild config set builder.microvm.memory 8589934592")) {
 			t.Error(got)
+		}
+	}
+
+	for limit, want := range map[uint64]string{6 << 30: "to 6 GiB with kild config set builder.microvm.memory 6442450944", 4 << 30: "all the microVMs of builds may have together (builder.microvm.max_memory)"} {
+		if got := (vmSigns{oom: true, memory: 4 << 30, max: limit}).explain(""); !strings.Contains(got, want) {
+			t.Errorf("with a limit of %d: %s", limit, got)
 		}
 	}
 

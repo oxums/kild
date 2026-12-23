@@ -218,6 +218,16 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 // Project, Environment, Reads and Log.
 func (e *Engine) Isolate(ctx context.Context, in build.IsolatedBuild, builder string, b builderv1connect.BuilderServiceClient, req *builderv1.BuildRequest, run func() error) error {
 	in.Chain = e.chain(in.Project, in.Environment)
+	if in.Project != "" { // the resolver finds the workspace too, but goes on without it when it cannot
+		p, err := e.st.GetProject(ctx, in.Project)
+		if err != nil {
+			return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the project's settings could not be read, so nothing was built: %w. Try again", err))
+		}
+		in.Chain = append(in.Chain, config.Ref{Scope: config.ScopeWorkspace, ID: p.WorkspaceID})
+	}
+	if err := build.CheckIsolation(ctx, e.cfg, in.Chain, e.st.ListOverrides); err != nil {
+		return err
+	}
 	if _, vm := build.IsolationFor(e.cfg, in.Chain, true); !vm {
 		return run() // not even for the code of a fork
 	}

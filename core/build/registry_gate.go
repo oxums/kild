@@ -2,11 +2,14 @@ package build
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"path"
 	"regexp"
 	"strings"
+	"sync/atomic"
 )
 
 // registryGate is all a build in a microVM sees of Kild's registry: an
@@ -19,7 +22,39 @@ type registryGate struct {
 	Write    []string // these repositories, and reading them
 	Read     []string // these repositories
 	Under    []string // every repository below these paths: "mirror", "kild/prj_1"
+	Max      int64    // bytes the build may send in all, 0: no limit
+
+	sent atomic.Int64
+	full atomic.Bool // it wanted to send more than Max
 }
+
+// writeCost is what a write counts at least: each leaves a file, and files run out too.
+const writeCost = 64 << 10
+
+// spend counts n more bytes, and is false when they are too many.
+func (g *registryGate) spend(n int64) bool {
+	if g.Max == 0 || g.sent.Add(n) <= g.Max {
+		return true
+	}
+	g.full.Store(true)
+	return false
+}
+
+// spending counts a body whose length nobody announced.
+type spending struct {
+	io.ReadCloser
+	g *registryGate
+}
+
+func (s spending) Read(p []byte) (int, error) {
+	n, err := s.ReadCloser.Read(p)
+	if !s.g.spend(int64(n)) {
+		return 0, errors.New(tooMuch)
+	}
+	return n, err
+}
+
+const tooMuch = "the build sent more than builder.microvm.max_upload allows. Make its image or its build cache smaller, or raise that setting"
 
 // gateRoute is what may follow a repository's name. Everything else, such as
 // _catalog, is refused.
@@ -33,6 +68,15 @@ func (g *registryGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if why := g.refuse(r); why != "" {
 		gateError(w, http.StatusForbidden, "DENIED", why)
 		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if !g.spend(max(r.ContentLength, writeCost)) {
+			gateError(w, http.StatusRequestEntityTooLarge, "DENIED", tooMuch)
+			return
+		}
+		if r.ContentLength < 0 {
+			r.Body = spending{r.Body, g}
+		}
 	}
 	h, user, password := g.Registry()
 	if h == nil {

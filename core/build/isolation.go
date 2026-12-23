@@ -54,7 +54,11 @@ var (
 	setImage = config.NewString("builder.microvm.image", "docker.io/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c", buildGroup, config.IsAdvanced(),
 		config.Desc("BuildKit image for microVMs", "What a build's microVM starts from. Keep it on the version the builders use, and pinned by its digest."))
 	setMemory = config.NewInt("builder.microvm.memory", 4<<30, buildScopes, buildGroup, config.UnitOf("bytes"), config.Range(512<<20, 1<<40),
-		config.Desc("Memory of a build's microVM", "What BuildKit and all steps of one build have together. A build that needs more fails and says so."))
+		config.Desc("Memory of a build's microVM", "What BuildKit and all steps of one build have together. A build that needs more fails and says so. No build gets more than builder.microvm.max_memory, which is the whole server's."))
+	setMaxMemory = config.NewInt("builder.microvm.max_memory", 60, buildGroup, config.UnitOf("%"), config.Range(1, 100),
+		config.Desc("Memory for builds in microVMs", "The most of this machine's memory the microVMs of all builds may have together, counted at their full size. A build that does not fit waits for others to end, and one that asks for more than this for itself (builder.microvm.memory) fails and says so."))
+	setMaxUpload = config.NewInt("builder.microvm.max_upload", 20<<30, buildGroup, config.IsAdvanced(), config.UnitOf("bytes"), config.Range(0, 1<<50), config.ZeroMeans("No limit"),
+		config.Desc("What a build in a microVM may push", "The most one build may send to Kild's registry: its image and its build cache. Every step of a build can reach the registry, so without a limit one build could fill this machine's disk. 0: no limit."))
 	setCPU = config.NewFloat("builder.microvm.cpu", 2, buildScopes, buildGroup, config.UnitOf("vCPU"), config.Range(0.25, 256), config.StepOf(0.25),
 		config.Desc("CPU of a build's microVM", "How many vCPUs one build has."))
 	setPids = config.NewInt("builder.microvm.pids", 16384, buildScopes, buildGroup, config.IsAdvanced(), config.Range(256, 4_000_000),
@@ -72,6 +76,9 @@ var (
 // LabelBuild marks the microVM of a build with its deployment.
 const LabelBuild = "kild.build"
 
+// The registry's own setting for the same thing.
+const idleKey = "registry.http.idle_timeout"
+
 const (
 	vmPrefix   = "bld" // of the VM's id, which is its network's too
 	vmSocket   = "/run/buildkit/buildkitd.sock"
@@ -80,6 +87,10 @@ const (
 	vmAWS      = "/etc/buildkit/aws-credentials"
 	vmPoll     = 100 * time.Millisecond
 	maxSunPath = 100 // a unix socket's path is at most 107 bytes
+	// kild-init passes 80 connections on at most and BuildKit's headers are
+	// small, so only a VM whose kernel was taken over gets to these.
+	maxGateConns  = 128
+	maxGateHeader = 64 << 10
 )
 
 // IsolationComponents is what an Isolator needs of deploy.Components.
@@ -100,9 +111,12 @@ type Isolator struct {
 	Registry func() (h http.Handler, user, password string)
 	// Egress is the project's egress policy. An error fails the build.
 	Egress func(ctx context.Context, projectID, envID string) (*networkv1.EgressPolicy, error)
+	// Memory is how much this machine has in all, 0 when that is not known.
+	Memory func() uint64
 
 	mu    sync.Mutex
-	owned map[string]bool // ids of the VMs this process has
+	owned map[string]uint64 // ids of the VMs this process has, and the memory of each
+	queue []string          // ids of the builds that wait for memory, the first one first
 }
 
 // IsolatedBuild is one build that gets a microVM.
@@ -132,6 +146,51 @@ func IsolationFor(cfg *config.Resolver, chain config.Chain, untrusted bool) (set
 	return "", false
 }
 
+// CheckIsolation is an error when it cannot be told what the settings of a
+// build ask for. Where the database does not answer, or holds something else
+// than the two values, the resolver goes on with the next layer. That is right
+// for every other setting, but here a build that has to be in a microVM would
+// run beside everything else. chain names every scope, the workspace too;
+// stored reads what they have set (store.Store.ListOverrides).
+func CheckIsolation(ctx context.Context, cfg *config.Resolver, chain config.Chain, stored func(context.Context, []config.Ref) ([]config.Override, error)) error {
+	unread := func(err error) error { // for a moment: worth another try
+		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("whether this build has to run in a microVM could not be read, so nothing was built: %w. Try again", err))
+	}
+	rows, err := stored(ctx, chain)
+	if err != nil {
+		return unread(err)
+	}
+	for _, key := range []string{setIsolation.Key, setUntrusted.Key} {
+		d, _ := config.Lookup(key)
+		unknown := func(where, value, fix string) error {
+			return refuse("%s is %s %s, and this version of Kild knows %s and %s only. It could ask for a microVM, so nothing was built. %s", key, value, where, inContainer, inMicroVM, fix)
+		}
+		if v := os.Getenv(d.EnvName()); v != "" {
+			if _, err := d.Normalize(v); err != nil {
+				return unknown("in the environment variable "+d.EnvName(), strconv.Quote(v), "Correct the variable and restart kild")
+			}
+		}
+		locked := cfg.Resolve(key, config.Instance).Locked != ""
+		for _, o := range rows {
+			if o.Key != key || locked && o.Scope == config.ScopeInstance {
+				continue
+			}
+			v, err := d.Normalize(o.Value)
+			if err != nil {
+				at, scope := "for the whole server", ""
+				if o.Scope != config.ScopeInstance {
+					at, scope = "for the "+string(o.Scope)+" "+o.ID, " --scope "+string(o.Scope)+" --id "+o.ID
+				}
+				return unknown(at, string(o.Value), "Set it again: kild config set "+key+" "+inMicroVM+scope)
+			}
+			if cfg.Resolve(key, config.Chain{o.Ref}).Value != v {
+				return unread(errors.New("the setting " + key + " did not answer"))
+			}
+		}
+	}
+	return nil
+}
+
 // WayOut is the last sentence of every refusal: how to build without a microVM.
 func WayOut(setting string, untrusted bool) string {
 	s := "To build without one: kild config set " + setting + " " + inContainer + " (or where the project sets it). Builds then share this machine's kernel with everything on it"
@@ -151,6 +210,8 @@ type Isolated struct {
 	c      containerv1connect.ContainerServiceClient
 	net    networkv1connect.NetworkServiceClient
 	handle string
+	memory uint64
+	reg    *registryGate
 	sock   net.Listener
 	ctx    context.Context // ends with the VM: every connection to it hangs on it
 	cancel context.CancelFunc
@@ -176,7 +237,6 @@ func message(err error) string {
 
 // Start boots a VM for b and returns when BuildKit answers in it.
 func (i *Isolator) Start(ctx context.Context, b IsolatedBuild) (_ *Isolated, err error) {
-	began := time.Now()
 	host, port, err := i.registryPort()
 	if err != nil {
 		return nil, err
@@ -189,17 +249,24 @@ func (i *Isolator) Start(ctx context.Context, b IsolatedBuild) (_ *Isolated, err
 	if err != nil {
 		return nil, said("reach the MicroVMs component "+id, err)
 	}
-	v := &Isolated{ID: domain.NewID(vmPrefix), i: i, b: b, c: c}
+	memory, err := i.memoryFor(b.Chain)
+	if err != nil {
+		return nil, err
+	}
+	v := &Isolated{ID: domain.NewID(vmPrefix), i: i, b: b, c: c, memory: memory}
 	// Its own context: a cancelled build still has to be put away in order.
 	v.ctx, v.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	stop := context.AfterFunc(ctx, v.cancel) // while it starts
-	i.own(v.ID, true)
 	defer func() {
 		if err != nil || !stop() {
 			err = cmp.Or(ctx.Err(), err)
 			v.Close()
 		}
 	}()
+	if err := i.room(ctx, v); err != nil {
+		return nil, err
+	}
+	began := time.Now()
 	if v.sock, v.Address, err = i.listen(v.ID); err != nil {
 		return nil, err
 	}
@@ -222,23 +289,78 @@ func (i *Isolator) Start(ctx context.Context, b IsolatedBuild) (_ *Isolated, err
 	return v, nil
 }
 
-func (i *Isolator) own(id string, mine bool) {
+// maxMemory is what the VMs of all builds may have together, 0 when nobody
+// knows what this machine has.
+func (i *Isolator) maxMemory() uint64 {
+	if i.Memory == nil {
+		return 0
+	}
+	return i.Memory() * uint64(setMaxMemory.Get(i.Config, config.Instance)) / 100 &^ (1<<20 - 1) //nolint:gosec // 1 to 100
+}
+
+// memoryFor is the memory of a build's VM. A project sets it, and the server
+// says how much there is to have.
+func (i *Isolator) memoryFor(chain config.Chain) (uint64, error) {
+	want, limit := uint64(setMemory.Get(i.Config, chain)), i.maxMemory() //nolint:gosec // bounded by config
+	if limit == 0 || want <= limit {
+		return want, nil
+	}
+	if i.Config.Resolve(setMemory.Key, chain).Source == config.FromDefault { // nobody asked for that much, and this is a small machine
+		return limit, nil
+	}
+	pct, more := setMaxMemory.Get(i.Config, config.Instance), ""
+	if need := want*100/i.Memory() + 1; need <= 100 {
+		more = fmt.Sprintf(", or let builds have more: kild config set %s %d", setMaxMemory.Key, need)
+	}
+	return 0, refuse("the build asks for a microVM with %s (%s), and the microVMs of all builds may have %s together, %d%% of this machine's memory (%s). Ask for less where the project sets it, for example kild config set %s %d%s",
+		size(want), setMemory.Key, size(limit), pct, setMaxMemory.Key, setMemory.Key, limit, more)
+}
+
+// room waits until v's memory fits beside the VMs of the other builds, first
+// come, first served, and owns v from then on.
+func (i *Isolator) room(ctx context.Context, v *Isolated) error {
+	i.mu.Lock()
+	i.queue = append(i.queue, v.ID)
+	i.mu.Unlock()
+	for tries := 1; ; tries++ {
+		limit := i.maxMemory()
+		i.mu.Lock()
+		var used uint64
+		for _, m := range i.owned {
+			used += m
+		}
+		mine := i.queue[0] == v.ID && (limit == 0 || used == 0 || used+v.memory <= limit)
+		if mine {
+			if i.owned == nil {
+				i.owned = map[string]uint64{}
+			}
+			i.owned[v.ID] = v.memory
+		}
+		if mine || ctx.Err() != nil {
+			i.queue = slices.DeleteFunc(i.queue, func(id string) bool { return id == v.ID })
+		}
+		i.mu.Unlock()
+		if mine || ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if tries == 3 { // not for builds that only started at the same moment
+			v.b.Log(fmt.Sprintf("Waiting for other builds: their microVMs have %s of the %s that builds may have together (%s), and this one needs %s", size(used), size(limit), setMaxMemory.Key, size(v.memory)))
+		}
+		nap(ctx, vmPoll)
+	}
+}
+
+func (i *Isolator) disown(id string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if i.owned == nil {
-		i.owned = map[string]bool{}
-	}
-	if mine {
-		i.owned[id] = true
-	} else {
-		delete(i.owned, id)
-	}
+	delete(i.owned, id)
 }
 
 func (i *Isolator) owns(id string) bool {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	return i.owned[id]
+	_, ok := i.owned[id]
+	return ok
 }
 
 // registryPort is where a build expects the registry, which in the VM is the
@@ -400,8 +522,8 @@ func (v *Isolated) spec(registryHost string, join *containerv1.NetworkJoin) *con
 		Process: &containerv1.Process{User: "0:0", Entrypoint: []string{"buildkitd"}, Command: []string{"--addr", "unix://" + vmSocket, "--config", vmTOML, "--root", vmRoot,
 			"--containerd-worker=false", "--oci-worker=true", "--oci-worker-gc=false"}}, // nothing outlives the build, so there is nothing to collect
 		Env: env, Files: files,
-		Resources: &containerv1.Resources{CpuMillis: uint32(setCPU.Get(cfg, chain) * 1000), MemoryBytes: uint64(setMemory.Get(cfg, chain)), Pids: uint32(setPids.Get(cfg, chain))}, //nolint:gosec // bounded by config
-		Stop:      &containerv1.StopPolicy{Signal: "SIGKILL"},                                                                                                                      // nothing in it is kept
+		Resources: &containerv1.Resources{CpuMillis: uint32(setCPU.Get(cfg, chain) * 1000), MemoryBytes: v.memory, Pids: uint32(setPids.Get(cfg, chain))}, //nolint:gosec // bounded by config
+		Stop:      &containerv1.StopPolicy{Signal: "SIGKILL"},                                                                                             // nothing in it is kept
 		Labels:    map[string]string{LabelBuild: v.b.Deployment, "kild.environment": v.b.Environment},
 		Network:   join,
 		Nested:    &containerv1.Nested{Scratch: []string{vmRoot}}, // on the VM's own disk, whose size is c/microvm's writableDiskGiB
@@ -430,14 +552,22 @@ func s3Credentials(c *buildcachev1.CacheDescriptors) string {
 // serveRegistry puts the gate behind the registry's port in the VM.
 func (v *Isolated) serveRegistry(port uint32) {
 	l := &vmListener{ctx: v.ctx, conns: make(chan net.Conn)}
+	open := make(chan struct{}, maxGateConns)
 	for range setConnections.Get(v.i.Config, config.Instance) {
 		go func() {
-			for v.ctx.Err() == nil {
+			for {
+				select {
+				case open <- struct{}{}:
+				case <-v.ctx.Done():
+					return
+				}
 				c, err := v.open(&containerv1.PortForwardStart{Port: port, Listen: true}) // waits for one from inside
 				if err != nil {
+					<-open
 					nap(v.ctx, vmPoll) // it boots, or it is gone
 					continue
 				}
+				c = &countedConn{Conn: c, closed: sync.OnceFunc(func() { <-open })}
 				select {
 				case l.conns <- c:
 				case <-v.ctx.Done():
@@ -446,7 +576,11 @@ func (v *Isolated) serveRegistry(port uint32) {
 			}
 		}()
 	}
-	srv := &http.Server{Handler: v.b.gate(registry.RefHost(v.i.Config), registry.MirrorPrefix(v.i.Config), v.i.Registry), ReadHeaderTimeout: time.Minute, ErrorLog: slog.NewLogLogger(v.i.Log.Handler(), slog.LevelDebug)}
+	v.reg = v.b.gate(registry.RefHost(v.i.Config), registry.MirrorPrefix(v.i.Config), v.i.Registry)
+	v.reg.Max = int64(setMaxUpload.Get(v.i.Config, config.Instance))
+	idle, _ := v.i.Config.Resolve(idleKey, config.Instance).Value.(float64)
+	srv := &http.Server{Handler: v.reg, ReadHeaderTimeout: time.Minute, IdleTimeout: time.Duration(idle) * time.Millisecond, MaxHeaderBytes: maxGateHeader,
+		ErrorLog: slog.NewLogLogger(v.i.Log.Handler(), slog.LevelDebug)}
 	go func() { _ = srv.Serve(l) }() // ends with the listener
 	context.AfterFunc(v.ctx, func() { _ = srv.Close() })
 }
@@ -505,6 +639,17 @@ func DropLogins(c *buildcachev1.CacheDescriptors, cfg *config.Resolver) {
 			r.SecretAttrs = nil
 		}
 	}
+}
+
+// countedConn says when it is closed.
+type countedConn struct {
+	net.Conn
+	closed func()
+}
+
+func (c *countedConn) Close() error {
+	defer c.closed()
+	return c.Conn.Close()
 }
 
 // vmListener gives a server the connections that come out of the VM.
@@ -679,7 +824,10 @@ func (v *Isolated) last(ctx context.Context, w *containerv1.Workload) string {
 func (v *Isolated) Explain(ctx context.Context, err error) error {
 	ctx, cancel := context.WithTimeout(ctx, setStop.Get(v.i.Config, config.Instance))
 	defer cancel()
-	var s vmSigns
+	s := vmSigns{memory: v.memory, max: v.i.maxMemory()}
+	if v.reg.full.Load() {
+		s.sent = uint64(v.reg.Max) //nolint:gosec // not negative
+	}
 	if w, werr := v.workload(ctx); werr == nil {
 		s.gone = w == nil || w.State == containerv1.WorkloadState_WORKLOAD_STATE_EXITED || w.State == containerv1.WorkloadState_WORKLOAD_STATE_FAILED
 		s.oom, s.message = w.GetOomKilled(), w.GetMessage()
@@ -694,7 +842,7 @@ func (v *Isolated) Explain(ctx context.Context, err error) error {
 			_ = st.Close()
 		}
 	}
-	why := s.explain(message(err), uint64(setMemory.Get(v.i.Config, v.b.Chain))) //nolint:gosec // bounded by config
+	why := s.explain(message(err))
 	if why == "" {
 		return err
 	}
@@ -706,15 +854,27 @@ type vmSigns struct {
 	oom     bool // the kernel in it ended a process because memory was full (its cgroup's oom_kill)
 	gone    bool
 	message string // how it ended
+	memory  uint64 // what it had
+	max     uint64 // what all builds may have together, 0: not known
+	sent    uint64 // the most it could send to the registry, when it wanted to send more
 }
 
-func (s vmSigns) explain(failed string, memory uint64) string {
+func (s vmSigns) explain(failed string) string {
 	switch {
+	case s.sent > 0:
+		return fmt.Sprintf("The build wanted to send more than %s to Kild's registry (builder.microvm.max_upload). Make the image or the build cache smaller, or raise it, for example to %s with kild config set builder.microvm.max_upload %d", size(s.sent), size(s.sent*2), s.sent*2)
 	// BuildKit looks at the same counter of a step's own cgroup and then says
 	// this instead of the exit code. An exit code of 137 alone proves nothing.
 	case s.oom, strings.Contains(failed, "did not complete successfully: cannot allocate memory"):
-		return fmt.Sprintf("The build's microVM ran out of memory, and its kernel ended a process to free some. It has %s (builder.microvm.memory). Raise it, for example to %s with kild config set builder.microvm.memory %d, or make the build use less, such as with fewer parallel jobs",
-			size(memory), size(memory*2), memory*2)
+		more := s.memory * 2
+		if s.max > 0 {
+			more = min(more, s.max)
+		}
+		how := fmt.Sprintf("Raise it, for example to %s with kild config set builder.microvm.memory %d,", size(more), more)
+		if more <= s.memory {
+			how = "That is all the microVMs of builds may have together (builder.microvm.max_memory), so raise that one first if this machine has memory to spare,"
+		}
+		return fmt.Sprintf("The build's microVM ran out of memory, and its kernel ended a process to free some. It has %s (builder.microvm.memory). %s or make the build use less, such as with fewer parallel jobs", size(s.memory), how)
 	case strings.Contains(failed, "no space left on device"):
 		return `The disk of the build's microVM is full. Raise "Writable disk" (writableDiskGiB) of the MicroVMs component in Settings, Components, or make the build write less`
 	case s.gone:
@@ -739,7 +899,7 @@ func (v *Isolated) Close() {
 		if v.net != nil {
 			v.i.gone("network", v.ID, unplug(ctx, v.net, v.ID))
 		}
-		v.i.own(v.ID, false)
+		v.i.disown(v.ID)
 	})
 }
 

@@ -58,6 +58,14 @@ func TestBuildIsolation(t *testing.T) {
 	}
 	fork, broken = false, nil
 
+	// A value of a newer Kild may ask for a microVM: it does not mean a container.
+	prj := config.Ref{Scope: config.ScopeProject, ID: w.proj.ID}
+	must(t, w.st.SetOverride(w.ctx, config.Override{Ref: prj, Key: "builder.isolation", Value: []byte(`"gvisor"`)}))
+	if d = w.waitState(w.deploy("newer").ID, domain.DeployFailed, 10*time.Second); !strings.Contains(d.Message, `builder.isolation is "gvisor" for the project `+w.proj.ID) {
+		t.Errorf("a value nobody knows: %q", d.Message)
+	}
+	must(t, w.st.DeleteOverride(w.ctx, prj, "builder.isolation"))
+
 	// What is no deployment's asks too: a function, but not Kild's own toolchains.
 	w.set("builder.isolation", "microvm")
 	files := func(project string) error {

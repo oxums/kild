@@ -33,6 +33,13 @@ func (s *Server) newIsolator(comps *deploy.HostComponents) *build.Isolator {
 			}
 			return deploy.EgressPolicy(ctx, projectID, envID, nil)
 		},
+		Memory: func() uint64 {
+			h, err := deploy.ReadHostMemory()
+			if err != nil {
+				return 0
+			}
+			return h.TotalBytes
+		},
 	}
 }
 

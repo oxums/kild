@@ -268,6 +268,7 @@ func TestSnapshotCorrupt(t *testing.T) {
 		if !exists(filepath.Join(dir, snapSeen)) {
 			t.Fatal("it is read at every start")
 		}
+		time.Sleep(20 * time.Millisecond) // file times move in steps of up to 10 ms, and it was written just now
 		f, err := os.OpenFile(filepath.Join(dir, name), os.O_RDWR, 0)
 		if err != nil {
 			t.Fatal(err)

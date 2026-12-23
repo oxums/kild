@@ -215,7 +215,7 @@ func New(s *Service, runner *jobs.Runner) *Service {
 		s.Publish = func(domain.Event) {}
 	}
 	if s.HTTP == nil {
-		s.HTTP = &http.Client{Transport: &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext, MaxIdleConnsPerHost: 16}}
+		s.HTTP = processClient()
 	}
 	s.kick = make(chan struct{}, 1)
 	s.conns, s.cons, s.fires, s.rate, s.booked = map[string]functionv1connect.FunctionServiceClient{}, map[string]*consumer{}, map[string]bool{}, map[string]*window{}, map[string]bool{}
@@ -228,6 +228,16 @@ func New(s *Service, runner *jobs.Runner) *Service {
 	}
 	s.Store.AfterCommit(s.onCommit)
 	return s
+}
+
+// processClient calls the containers of process functions. It follows no
+// redirect: that is for whoever called the function, and Kild itself reaches
+// addresses a function must not (this server's own, metadata services).
+func processClient() *http.Client {
+	return &http.Client{
+		Transport:     &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext, MaxIdleConnsPerHost: 16},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 }
 
 // onCommit follows deployment changes: what serves may differ (the Serving
@@ -521,6 +531,7 @@ func (s *Service) WorkloadEnv(envID, resID, depID string, env map[string]string)
 	defer cancel()
 	d, err := s.Store.GetDeployment(ctx, depID)
 	if err != nil {
+		s.Log.Error("a deployment could not be read, so if it is a function its container starts without KILD_FUNCTION_ID and KILD_TRIGGER_TOKEN and its schedules and queues do not work: redeploy it", "resource", resID, "deployment", depID, "err", err)
 		return
 	}
 	snap := deploy.ReadSnapshot(d)
@@ -649,7 +660,7 @@ func (s *Service) Redeploy(ctx context.Context, d *domain.Deployment) error {
 func readLimited(r io.Reader, n int) ([]byte, error) {
 	b, err := io.ReadAll(io.LimitReader(r, int64(n)+1))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("cut off after %d bytes (%w): the function crashed, ran out of memory or closed the connection while it answered. Its logs say more", len(b), err)
 	}
 	if len(b) > n {
 		return nil, fmt.Errorf("larger than %d bytes (functions.http.max_body)", n)

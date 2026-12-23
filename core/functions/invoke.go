@@ -281,16 +281,20 @@ func (s *Service) invokeProcess(ctx context.Context, d *domain.Deployment, snap 
 	}
 	hr.Header = req.Header.Clone()
 	start := time.Now()
+	timedOut := &Response{Invocation: Invocation{Status: http.StatusGatewayTimeout, Error: fmt.Sprintf("Timed out after %s: make it faster or raise its timeout (limits.timeoutMs)", timeout)}}
 	resp, err := s.HTTP.Do(hr)
 	if err != nil {
 		if errors.Is(cctx.Err(), context.DeadlineExceeded) {
-			return &Response{Invocation: Invocation{Status: http.StatusGatewayTimeout, Error: fmt.Sprintf("Timed out after %s: make it faster or raise its timeout (limits.timeoutMs)", timeout)}}, nil
+			return timedOut, nil
 		}
 		return nil, fmt.Errorf("the function did not answer: %v", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := readLimited(resp.Body, SetMaxBody.Get(s.Config, config.Instance))
 	if err != nil {
+		if errors.Is(cctx.Err(), context.DeadlineExceeded) {
+			return timedOut, nil
+		}
 		return &Response{Invocation: Invocation{Status: http.StatusBadGateway, Error: "The function's response is " + err.Error()}}, nil
 	}
 	return &Response{Invocation: Invocation{Status: resp.StatusCode, DurationMs: time.Since(start).Milliseconds()}, Header: resp.Header, Body: body}, nil

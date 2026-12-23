@@ -5,6 +5,7 @@ describe("human numbers", () => {
   it("knows which units to abbreviate", () => {
     expect(humanUnit("tokens")).toBe("tokens");
     expect(humanUnit("B")).toBe("B");
+    expect(humanUnit("bytes")).toBe("B");
     expect(humanUnit("ms")).toBeUndefined();
     expect(humanUnit(undefined)).toBeUndefined();
   });
@@ -23,6 +24,8 @@ describe("human numbers", () => {
     expect(formatHuman(512, "B")).toBe("512 B");
     expect(formatHuman(49_152, "B")).toBe("48 KB");
     expect(formatHuman(1.5 * 1024 * 1024, "B")).toBe("1.5 MB");
+    expect(formatHuman(50 * 1024 ** 3, "B")).toBe("50 GB");
+    expect(formatHuman(1024 ** 5, "B")).toBe("1 PB");
   });
 
   it("parses typed suffixes back", () => {
@@ -33,6 +36,7 @@ describe("human numbers", () => {
     expect(parseHuman("48kb", "B")).toBe(49_152);
     expect(parseHuman("2 MB", "B")).toBe(2 * 1024 * 1024);
     expect(parseHuman("512", "B")).toBe(512);
+    expect(parseHuman("1.5 TB", "B")).toBe(1.5 * 1024 ** 4);
   });
 
   it("refuses what isn't a number", () => {

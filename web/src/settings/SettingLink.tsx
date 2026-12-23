@@ -15,6 +15,7 @@ import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
 import { formatTime, timeBase, toMs } from "./duration";
 import { findSettingKeys, settingPath, type ScopeRef } from "./links";
+import { formatHuman, humanUnit } from "./number-format";
 import { resetSetting } from "./screen-write";
 import { allDefs, ensureAllDefs, sourceOf, useAllDefs, useResolvedSetting, useSettingDef } from "./store";
 import type { SettingDef } from "./types";
@@ -35,6 +36,8 @@ export function formatSettingValue(def: SettingDef, v: unknown): string {
   if (typeof v === "boolean") return v ? "on" : "off";
   const base = timeBase(def);
   if (base && typeof v === "number") return formatTime(toMs(v, base), base);
+  const unit = humanUnit(def.unit);
+  if (unit === "B" && typeof v === "number") return formatHuman(v, unit);
   if (typeof v === "object") return JSON.stringify(v);
   return def.unit ? `${String(v)} ${def.unit}` : String(v);
 }

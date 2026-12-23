@@ -6,7 +6,7 @@ export type HumanUnit = "tokens" | "B";
 
 /** The setting units that read better abbreviated. */
 export function humanUnit(unit: string | undefined): HumanUnit | undefined {
-  return unit === "tokens" || unit === "B" ? unit : undefined;
+  return unit === "bytes" ? "B" : unit === "tokens" || unit === "B" ? unit : undefined;
 }
 
 const trim = (v: number) => (v >= 100 || Number.isInteger(v) ? String(Math.round(v)) : String(+v.toFixed(v < 10 ? 2 : 1)));
@@ -20,7 +20,7 @@ export function formatHuman(n: number, unit: HumanUnit): string {
     if (Math.abs(n) < 1e9) return `${trim(n / 1e6)}M`;
     return `${trim(n / 1e9)}B`;
   }
-  const steps = ["B", "KB", "MB", "GB", "TB"];
+  const steps = ["B", "KB", "MB", "GB", "TB", "PB"];
   let i = 0;
   let v = n;
   while (Math.abs(v) >= 1024 && i < steps.length - 1) {
@@ -31,7 +31,7 @@ export function formatHuman(n: number, unit: HumanUnit): string {
 }
 
 const TOKEN_SUFFIX: Record<string, number> = { "": 1, k: 1e3, m: 1e6, b: 1e9, g: 1e9 };
-const BYTE_SUFFIX: Record<string, number> = { "": 1, b: 1, k: 1024, kb: 1024, kib: 1024, m: 1024 ** 2, mb: 1024 ** 2, mib: 1024 ** 2, g: 1024 ** 3, gb: 1024 ** 3, gib: 1024 ** 3 };
+const BYTE_SUFFIX: Record<string, number> = { "": 1, b: 1, k: 1024, kb: 1024, kib: 1024, m: 1024 ** 2, mb: 1024 ** 2, mib: 1024 ** 2, g: 1024 ** 3, gb: 1024 ** 3, gib: 1024 ** 3, t: 1024 ** 4, tb: 1024 ** 4, tib: 1024 ** 4, p: 1024 ** 5, pb: 1024 ** 5, pib: 1024 ** 5 };
 
 /** "16k" → 16000 tokens, "48kb" → 49152 bytes; undefined when it isn't a number. */
 export function parseHuman(text: string, unit: HumanUnit): number | undefined {

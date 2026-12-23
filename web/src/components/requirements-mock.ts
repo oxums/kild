@@ -61,6 +61,40 @@ const containerd: RequirementStatus = {
   recipes: [choice({ id: "apt", label: "Debian / Ubuntu", command: "sudo apt-get update && sudo apt-get install -y containerd && sudo systemctl enable --now containerd" })],
 };
 
+const GUIDE = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx";
+
+const kvm: RequirementStatus = {
+  name: "KVM",
+  why: "Every microVM runs on it. If the command fails, virtualization is turned off in the machine's firmware, or this is a virtual server whose provider allows no VMs inside: take one with nested virtualization, or a dedicated server.",
+  binaries: [],
+  docsUrl: `${GUIDE}#what-the-machine-needs`,
+  met: false,
+  checked: true,
+  problem: "KVM is missing: this machine has no /dev/kvm",
+  recipe: "modprobe",
+  recipes: [
+    choice({
+      id: "modprobe",
+      label: "Load the kernel module",
+      command: "for m in kvm_intel kvm_amd; do sudo modprobe $m && echo $m | sudo tee /etc/modules-load.d/kvm.conf && break; done; ls /dev/kvm",
+    }),
+  ],
+};
+
+const program = (name: string, binary: string, why: string, met: boolean): RequirementStatus => ({
+  name,
+  why,
+  binaries: [binary],
+  met,
+  checked: true,
+  path: met ? `/usr/sbin/${binary}` : undefined,
+  problem: met ? undefined : `${name} is not installed: \`${binary}\` is not on PATH (/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin)`,
+  recipe: "apt",
+  recipes: [choice({ id: "apt", label: "Debian / Ubuntu", command: `sudo apt-get update && sudo apt-get install -y ${name}` })],
+});
+
+const e2fsprogs = program("e2fsprogs", "mkfs.ext4", "v/image makes the filesystem of a new volume with mkfs.ext4.", true);
+
 const nixpacks = (met: boolean): RequirementStatus => ({
   name: "nixpacks",
   why: "b/nixpacks plans builds with the nixpacks program, which Kild does not ship (Nixpacks is in maintenance mode; Railpack is its successor).",
@@ -129,6 +163,10 @@ export function mockReport(component: string): RequirementReport | undefined {
   switch (component) {
     case "c/gvisor":
       return report(component, "agent", [runsc, containerd]);
+    case "c/microvm":
+      return report(component, "agent", [kvm, containerd, e2fsprogs, program("nftables", "nft", "Joins each VM to its service's network.", false)]);
+    case "v/image":
+      return report(component, "agent", [e2fsprogs]);
     case "b/nixpacks":
       return report(component, "server", [nixpacks(nixpacksInstalled), git, gitLfs]);
     case "b/dockerfile":
@@ -176,6 +214,31 @@ export const mockRequirementItems: ComponentCatalogItem[] = [
     description: "Runs workloads inside gVisor sandboxes (runsc): a user-space kernel between them and the host, no KVM needed.",
     icon: "shield",
     docsUrl: "https://gvisor.dev/docs/",
+    schema: { type: "object", properties: {} },
+    defaults: {},
+  },
+  {
+    component: "c/microvm",
+    displayName: "microVMs",
+    description:
+      "Runs each service in a virtual machine of its own, with its own kernel, on Firecracker. The strongest isolation. Needs a Linux machine with KVM. Starts in about a second and uses some more memory than a container. Volumes come from v/image.",
+    icon: "cpu",
+    docsUrl: GUIDE,
+    schema: {
+      type: "object",
+      properties: {
+        overheadMemoryMiB: { type: "integer", default: 48, title: "Extra memory per VM", description: "Added to a service's memory for the VM's own kernel.", "x-ui": { group: "VMs", order: 1, unit: "MiB" } },
+        defaultMemoryMiB: { type: "integer", default: 512, title: "Memory without a limit", description: "A VM has a fixed amount of memory. A service without a memory limit gets this much.", "x-ui": { group: "VMs", order: 2, unit: "MiB" } },
+      },
+    },
+    defaults: { overheadMemoryMiB: 48, defaultMemoryMiB: 512 },
+  },
+  {
+    component: "v/image",
+    displayName: "Disk image volumes",
+    description: "Volumes as disk images, for services on c/microvm. Each takes space only as it is filled.",
+    icon: "hard-drive",
+    docsUrl: `${GUIDE}#volumes`,
     schema: { type: "object", properties: {} },
     defaults: {},
   },

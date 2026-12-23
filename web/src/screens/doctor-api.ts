@@ -111,7 +111,7 @@ export interface ComponentResult {
 
 export const proposalsQuery = {
   queryKey: ["setup", "components"] as const,
-  queryFn: async (): Promise<ComponentProposal[]> => ((await (await call("/v1/setup/components")).json()) as ComponentProposal[] | null) ?? [],
+  queryFn: async (): Promise<ComponentProposal[]> => (bootMode() === "mock" ? (await import("@/mock/proposals")).mockProposals : (((await (await call("/v1/setup/components")).json()) as ComponentProposal[] | null) ?? [])),
   retry: false,
 };
 

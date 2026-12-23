@@ -138,7 +138,7 @@ function ComponentCard({ c }: { c: ComponentInstance }) {
       onPointerEnter={() => void qc.prefetchQuery({ queryKey: qk.component(c.id), queryFn: () => api.component(c.id) })}
       className="group relative flex flex-col gap-2 rounded-lg bg-surface p-3.5 text-left shadow-[0_0_0_1px_var(--color-line)] transition-[background-color,box-shadow,scale] duration-150 ease-out hover:bg-surface-2 hover:shadow-[0_0_0_1px_var(--color-line-strong)] active:scale-[0.99] has-[[role=switch]:active]:scale-100"
     >
-      <button type="button" aria-label={`Open ${c.name}`} onClick={() => void open()} className="k-ring absolute inset-0 rounded-lg outline-none" />
+      <button type="button" title={c.name} aria-label={`Open ${c.name}`} onClick={() => void open()} className="k-ring absolute inset-0 rounded-lg outline-none" />
       <div className={cn("pointer-events-none flex w-full items-center gap-2 transition-opacity duration-200", !c.enabled && "opacity-60")}>
         <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-fg">{c.name}</span>
         {c.isDefault && (

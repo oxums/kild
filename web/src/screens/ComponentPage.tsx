@@ -164,7 +164,7 @@ function Header({ c, onConfigure }: { c: ComponentInstance; onConfigure(): void 
       />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2.5">
-          <h1 className="truncate font-display text-[28px] leading-9 font-semibold">{c.name}</h1>
+          <h1 title={c.name} className="truncate font-display text-[28px] leading-9 font-semibold">{c.name}</h1>
           {c.isDefault && (
             <Tip content="Default for its kind">
               <Star size={15} className="fill-warning text-warning" aria-label="Default" />

@@ -35,9 +35,24 @@ function fit(c: ComponentInstance, r: Resource, all: ComponentInstance[]): strin
   return "";
 }
 
+/** Where a backend keeps volume data (volumeStore on the server): moving between kinds starts on empty volumes. */
+const store = (c: ComponentInstance) =>
+  PROVIDES[c.component]?.includes("volume.block") ? "disk images of the volume driver (v/image)" : PROVIDES[c.component]?.includes("volume.dir") ? "directories of the volume driver" : "its own named volumes";
+
+function warningsOf(c: ComponentInstance, r: Resource, from?: ComponentInstance): string[] {
+  const out: string[] = [];
+  if (r.volumes.length && from && from.id !== c.id && store(from) !== store(c))
+    out.push(
+      `${r.name} starts on empty volumes there: ${c.component} stores them as ${store(c)}, and today's data stays where ${from.component} keeps it. Back the volumes up first (Backups), then restore them after the switch.`,
+    );
+  if (c.state === "stopped" || c.state === "backoff" || c.state === "degraded") out.push(`${c.name} is ${c.state} right now: deploys on it fail until it runs again. Check it in Settings → Components → ${c.name}.`);
+  return out;
+}
+
 export function mockBackends(components: ComponentInstance[], r: Resource): BackendChoices {
   const list = components.filter((c) => c.kind === "c");
   const def = list.find((c) => c.isDefault) ?? (list.filter((c) => c.enabled).length === 1 ? list.find((c) => c.enabled) : undefined);
+  const from = r.status ? list.find((c) => c.id === (r.bindings?.backend ?? def?.id)) : undefined;
   const options = list.map((c): BackendOption => {
     const reason = fit(c, r, components);
     return {
@@ -51,7 +66,7 @@ export function mockBackends(components: ComponentInstance[], r: Resource): Back
       isDefault: c.isDefault,
       usable: !reason,
       ...(reason ? { reason } : {}),
-      warnings: [],
+      warnings: reason ? [] : warningsOf(c, r, from),
     };
   });
   return {

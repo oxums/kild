@@ -18,7 +18,7 @@ export interface SelectItem<T extends string> {
   badgeTone?: "accent" | "warn" | "neutral";
   /** Trailing content of the description line, e.g. a Docs link. Clicks on it don't select the row. */
   extra?: ReactNode;
-  /** Shown but not selectable (say why in description). */
+  /** Shown but not selectable. Say why in description: it is shown whole then, on as many lines as it takes. */
   disabled?: boolean;
 }
 
@@ -123,7 +123,9 @@ export function Select<T extends string>({
                   className={cn(
                     "group flex cursor-default items-center gap-2 rounded-sm pr-2 pl-1.5 text-[13px] outline-none select-none",
                     rich ? "py-1" : density === "comfortable" ? "h-[30px]" : "h-[26px]",
-                    "data-highlighted:bg-tint/[0.08] data-selected:bg-accent/[0.14] data-selected:data-highlighted:bg-accent/[0.22] data-disabled:opacity-45",
+                    "data-highlighted:bg-tint/[0.08] data-selected:bg-accent/[0.14] data-selected:data-highlighted:bg-accent/[0.22]",
+                    // A disabled row's description is its reason: that stays readable.
+                    it.description ? "data-disabled:items-start data-disabled:*:first:mt-px data-disabled:*:first:opacity-45" : "data-disabled:opacity-45",
                   )}
                 >
                   {/* One slot: the check takes the icon's place on the selected row (as in context menus). */}
@@ -142,7 +144,7 @@ export function Select<T extends string>({
                   </span>
                   {rich ? (
                     <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="flex items-center gap-1.5">
+                      <span className={cn("flex items-center gap-1.5", it.disabled && it.description && "opacity-45")}>
                         <Base.ItemText className="min-w-0 truncate">{it.label}</Base.ItemText>
                         <Badge it={it} />
                         {it.extra && (
@@ -152,7 +154,7 @@ export function Select<T extends string>({
                         )}
                       </span>
                       {it.description && (
-                        <span className="truncate text-2xs leading-4 text-fg-subtle" title={it.description}>
+                        <span className={cn("text-2xs leading-4 text-fg-subtle", it.disabled ? "text-pretty break-words" : "truncate")} title={it.disabled ? undefined : it.description}>
                           {it.description}
                         </span>
                       )}

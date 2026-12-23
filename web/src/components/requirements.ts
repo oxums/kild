@@ -44,7 +44,13 @@ export function hostLabel(rep: Pick<RequirementReport, "host" | "facts">): strin
 export function missingLabel(rep: RequirementReport | null | undefined): string {
   const miss = (rep?.requirements ?? []).filter((s) => !s.met && !s.optional);
   if (!miss.length) return "";
-  return miss.length === 1 ? `Needs ${miss[0]!.name}` : `Needs ${miss.length} programs`;
+  return needsLabel(miss);
+}
+
+/** "Needs KVM", "Needs 2 programs": what has no binary, such as a device, is no program. */
+export function needsLabel(missing: RequirementStatus[]): string {
+  if (missing.length === 1) return `Needs ${missing[0]!.name}`;
+  return `Needs ${missing.length} ${missing.every((s) => s.binaries?.length) ? "programs" : "things"}`;
 }
 
 /** Complete NDJSON lines parsed; `rest` is the unfinished tail to prepend to the next chunk. */

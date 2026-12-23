@@ -358,6 +358,9 @@ function StepSkeleton({ onBack }: { onBack(): void }) {
   );
 }
 
+/** Focuses the name without scrolling to it: what the component needs from this machine stands above it, and has to be seen first. */
+const focusQuietly = (el: HTMLInputElement | null) => el?.focus({ preventScroll: true });
+
 function ComponentStep({ item, row, defaultName, onBack }: { item: ComponentCatalogItem; row: PickerRow; defaultName?: string; onBack(): void }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -418,7 +421,7 @@ function ComponentStep({ item, row, defaultName, onBack }: { item: ComponentCata
         ) : null}
         {item.requirements && <RequirementsPanel report={item.requirements} className="mb-3" />}
         <Field label="Name" htmlFor="k-add-component-name" hint={row.installed ? `${row.installed === 1 ? "One already exists" : `${row.installed} already exist`}: give this one a name that tells them apart.` : "How it shows in Components and in project settings."}>
-          <Input id="k-add-component-name" data-autofocus autoFocus spellCheck={false} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} placeholder={item.displayName} />
+          <Input id="k-add-component-name" ref={focusQuietly} spellCheck={false} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} placeholder={item.displayName} />
         </Field>
         <div className="mb-3 flex items-start justify-between gap-3">
           <span className="min-w-0">

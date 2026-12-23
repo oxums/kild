@@ -19,8 +19,8 @@ export function mergeBindings(cur: Record<string, string> | undefined, patch: Re
 /** What choosing a backend means, in one line: the isolation and speed trade-off. */
 const BLURBS: Record<string, string> = {
   "c/container": "Hardened containers on containerd. Fastest; shares the host's kernel.",
-  "c/gvisor": "gVisor sandbox: its own user-space kernel. Strongest isolation; slower syscalls and disk I/O.",
-  "c/microvm": "Own kernel. Starts in about a second, needs KVM, uses some more memory.",
+  "c/gvisor": "gVisor sandbox: a user-space kernel in between, no KVM needed. Slower syscalls and disk I/O.",
+  "c/microvm": "A virtual machine with its own kernel. Strongest isolation; needs KVM, some more memory and about a second to start.",
   "c/docker": "Your Docker or Podman daemon, with its own networks and named volumes.",
   "c/fake": "Pretend workloads in memory, for development.",
 };
@@ -44,6 +44,15 @@ export interface BackendRow {
   warnings: string[];
 }
 
+/** A reason under its backend's own name: "microvm (c/microvm) cannot start…" says that name twice. */
+const reasonOf = (o: BackendOption) => {
+  const why = o.reason ?? "Can't run this.";
+  const name = `${o.name} (${o.component}) `;
+  if (!why.startsWith(name)) return why;
+  const rest = why.slice(name.length).replace(/^is /, "");
+  return rest[0]!.toUpperCase() + rest.slice(1);
+};
+
 /** The rows: Default (naming what it resolves to), then every instance; unusable ones disabled with the reason. */
 export function backendRows(c: BackendChoices | undefined, bound: string): BackendRow[] {
   if (!c) return [{ value: bound || DEFAULT, label: bound || "Default", description: "Loading the backends…", disabled: true, warnings: [] }];
@@ -61,7 +70,7 @@ export function backendRows(c: BackendChoices | undefined, bound: string): Backe
       (o): BackendRow => ({
         value: o.id,
         label: o.name,
-        description: o.usable ? blurb(o) : (o.reason ?? "Can't run this."),
+        description: o.usable ? blurb(o) : reasonOf(o),
         component: o.component,
         disabled: !o.usable,
         badge: o.id === c.serving ? "running" : undefined,

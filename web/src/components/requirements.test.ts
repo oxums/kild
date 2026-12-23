@@ -36,6 +36,7 @@ describe("requirements", () => {
     const rep = (requirements: RequirementStatus[]) => ({ component: "c/x", host: "server" as const, missing: 0, requirements });
     expect(missingLabel(rep([st("runsc", false)]))).toBe("Needs runsc");
     expect(missingLabel(rep([st("a", false), st("b", false), st("c", false, true)]))).toBe("Needs 2 programs");
+    expect(missingLabel(rep([st("nft", false), st("KVM", false, false, { binaries: [] })]))).toBe("Needs 2 things");
     expect(missingLabel(rep([st("a", true), st("b", false, true)]))).toBe("");
     expect(missingLabel(undefined)).toBe("");
     expect(hostLabel({ host: "agent", facts: { goos: "linux", arch: "amd64", osName: "Debian 13", root: true, managers: [] } })).toBe("the kild agent's host (root) · Debian 13");

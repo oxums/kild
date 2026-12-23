@@ -27,7 +27,7 @@ import { openContextMenu } from "@/ui/context-menu";
 import { Select } from "@/ui/select";
 import { SpinnerClassic } from "@/ui/spinners";
 import { Tip } from "@/ui/tooltip";
-import { endText, hostLabel, shownRecipe, sortRequirements, switcherRecipes, type InstallEnd, type RequirementReport, type RequirementStatus } from "./requirements";
+import { endText, hostLabel, needsLabel, shownRecipe, sortRequirements, switcherRecipes, type InstallEnd, type RequirementReport, type RequirementStatus } from "./requirements";
 import { requirementsApi } from "./requirements-api";
 
 /** The panel; renders nothing when the component needs nothing that is missing. */
@@ -42,7 +42,8 @@ export function RequirementsPanel({ report: initial, className }: { report: Requ
   const qc = useQueryClient();
   const list = sortRequirements(report.requirements ?? []);
   const missing = list.filter((s) => !s.met);
-  const required = missing.filter((s) => !s.optional).length;
+  const needed = missing.filter((s) => !s.optional);
+  const required = needed.length;
   if (!missing.length) return null;
 
   const refresh = (r: RequirementReport | null) => {
@@ -77,10 +78,10 @@ export function RequirementsPanel({ report: initial, className }: { report: Requ
         <Wrench size={14} className={cn("shrink-0", required ? "text-warning" : "text-fg-subtle")} aria-hidden />
         <span className="min-w-0 flex-1">
           <span className="block text-xs font-medium text-fg">
-            {required ? (required === 1 ? "Needs 1 program" : `Needs ${required} programs`) : "Optional programs"} on {hostLabel(report)}
+            {required ? needsLabel(needed) : "Optional programs"} on {hostLabel(report)}
           </span>
           <span className="block text-2xs text-pretty text-fg-subtle">
-            {required ? "You can add it now: it starts working once they're installed. Restart it then." : "Only some settings use them."}
+            {required ? `You can add it now: it starts working once ${required === 1 ? "that is" : "they are"} there. ${report.host === "agent" ? "Kild tries again by itself every few minutes." : "Restart it then."}` : "Only some settings use them."}
           </span>
         </span>
         <CheckButton icon={RefreshCw} size="xs" run={checkAgain}>

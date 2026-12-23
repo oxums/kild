@@ -740,7 +740,11 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
         .concat(mockIndexCatalog())),
     createComponent: (input) =>
       call(() => {
-        const like = s().components.find((c) => c.component === input.component) ?? aiTemplate(input.component);
+        const item = mockRequirementItems.find((c) => c.component === input.component);
+        const like =
+          s().components.find((c) => c.component === input.component) ??
+          aiTemplate(input.component) ??
+          (item && ({ component: item.component, version: "0.1.0", configSchema: item.schema } as unknown as ComponentInstance));
         if (!like) throw new ApiError(404, "Unknown component", `${input.component} isn't in this demo's catalog. Pick one from Components › Add.`);
         const kind = input.component.split("/")[0]!;
         const c: ComponentInstance = {
@@ -761,6 +765,8 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
         s().components.push(c);
         s().transitions[c.id] = [];
         server.setEnabled(c.id, true); // boots it, as the server starts a new instance
+        const missing = mockReport(c.component)?.requirements?.find((r) => !r.met && !r.optional);
+        if (missing) server.setComponentState(c.id, "backoff", missing.problem); // it starts once that is there
         return publicInstance(c);
       }),
     // The demo ships every component it shows already.

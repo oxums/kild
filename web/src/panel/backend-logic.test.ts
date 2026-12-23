@@ -42,10 +42,10 @@ describe("backendRows", () => {
   });
 
   it("says what a microVM costs, and on a machine without KVM why there are none", () => {
-    const vm = opt("agent:microvm", "c/microvm");
-    expect(backendRows({ default: {}, options: [vm] }, "")[1]!.description).toMatch(/^Own kernel\. .*KVM/);
+    const vm = opt("agent:microvm", "c/microvm", { name: "microvm" });
+    expect(backendRows({ default: {}, options: [vm] }, "")[1]!.description).toMatch(/own kernel\. .*KVM/);
     const why = "microvm (c/microvm) cannot start VMs on this machine: this machine is a virtual one. Proxmox: CPU type host.";
-    expect(backendRows({ default: {}, options: [{ ...vm, usable: false, reason: why }] }, "")[1]).toMatchObject({ disabled: true, description: why });
+    expect(backendRows({ default: {}, options: [{ ...vm, usable: false, reason: why }] }, "")[1]).toMatchObject({ disabled: true, description: "Cannot start VMs on this machine: this machine is a virtual one. Proxmox: CPU type host." });
   });
 
   it("keeps a binding to a deleted instance visible", () => {

@@ -14,6 +14,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/agent"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/sandbox"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 	"github.com/lu2000luk/kild/gen/kild/agent/v1/agentv1connect"
@@ -57,7 +58,7 @@ func (leaveAgent) List(context.Context, *connect.Request[containerv1.ListRequest
 		return &containerv1.Workload{Handle: handle, State: containerv1.WorkloadState_WORKLOAD_STATE_RUNNING, Spec: &containerv1.WorkloadSpec{WorkloadId: handle, Labels: labels}}
 	}
 	return connect.NewResponse(&containerv1.ListResponse{Workloads: []*containerv1.Workload{
-		w("k-mine", map[string]string{sandbox.LabelSandbox: "sandbox_1\x1b[2J"}), w("k-database", map[string]string{"app": "db"}), w("k-plain", nil),
+		w("k-mine", map[string]string{sandbox.LabelSandbox: "sandbox_1\x1b[2J"}), w("k-api", map[string]string{deploy.LabelManaged: "1", deploy.LabelResource: "res_1"}), w("k-database", map[string]string{"app": "db"}), w("k-plain", nil),
 	}}), nil
 }
 
@@ -70,8 +71,8 @@ func (s toServer) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 
-// leave deletes what it lists, so it lists the other Kild's sandboxes and nothing else.
-func TestLeaveListsOnlySandboxes(t *testing.T) {
+// leave deletes what it lists, so it lists what the other Kild runs, services too, and nothing else.
+func TestLeaveListsOnlyWhatKildRuns(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.Handle(agentv1connect.NewAgentServiceHandler(leaveAgent{}))
 	path, h := containerv1connect.NewContainerServiceHandler(leaveAgent{})
@@ -86,7 +87,7 @@ func TestLeaveListsOnlySandboxes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(work) != 1 || work[0].handle != "k-mine" || strings.ContainsRune(work[0].name, '\x1b') {
+	if len(work) != 2 || work[0].handle != "k-mine" || strings.ContainsRune(work[0].name, '\x1b') || work[1].handle != "k-api" || work[1].name != "res_1" || work[1].kind != "service" {
 		t.Fatalf("%+v", work)
 	}
 }

@@ -11,7 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/agent"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/initsys"
 	nodelink "github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/sandbox"
@@ -88,11 +91,12 @@ command runs. To avoid that, pass it in ` + joinTokenEnv + `, or as - on standar
 	leave := &cobra.Command{
 		Use:   "leave",
 		Short: "Stop being a node: remove what the other Kild ran here, and its certificate (root)",
-		Long: `Lists the sandboxes the other Kild left on this machine, deletes them after you
-confirm, and deletes this machine's certificate, so it never connects again.
-If this machine served public traffic, its router stops and the websites'
-certificates and keys are deleted here, with --keep too. Files of dev boxes and
-saved snapshots stay in the agent's directory.
+		Long: `Lists the services, databases and sandboxes the other Kild left on this machine,
+stops and deletes them after you confirm, and deletes this machine's certificate,
+so it never connects again. If this machine served public traffic, its router
+stops and the websites' certificates and keys are deleted here, with --keep too.
+The data in volumes, files of dev boxes and saved snapshots stay in the agent's
+directory.
 
 While the server still knows this node, remove it there instead (kild nodes
 remove <name>): that deletes everything here in an orderly way.`,
@@ -198,8 +202,8 @@ func waitLinked(ctx context.Context, cfgPath string, id *nodelink.Identity, wait
 
 // left is a workload of the other Kild on this machine.
 type left struct {
-	name, handle, state string
-	backend             containerv1connect.ContainerServiceClient
+	name, kind, handle, state string
+	backend                   containerv1connect.ContainerServiceClient
 }
 
 func leaveKild(ctx context.Context, cfgPath string, keep bool) error {
@@ -234,12 +238,11 @@ func leaveKild(ctx context.Context, cfgPath string, keep bool) error {
 		}
 	}
 	for _, w := range work {
-		stderr.step("", gNone, w.name+stderr.paint(rDim, stderr.dot()+w.state))
+		stderr.step("", gNone, w.name+stderr.paint(rDim, stderr.dot()+w.kind+stderr.dot()+w.state))
 	}
 	what := "disconnecting " + name + " and deleting its certificate"
 	if len(work) > 0 {
-		what += " and " + plural(len(work), "sandbox") + " with their files"
-		what = strings.Replace(what, "sandboxs", "sandboxes", 1)
+		what += ", and stopping and deleting the " + plural(len(work), "container") + " listed above (data in volumes stays)"
 	}
 	stderr.step("leave", gInfo, "If this machine serves public traffic, that ends: its router and the websites' certificates are deleted here too")
 	if err := confirmDanger(what, name, "sudo kild agent leave"); err != nil {
@@ -268,9 +271,9 @@ func leaveKild(ctx context.Context, cfgPath string, keep bool) error {
 		stderr.step("leave", gOK, "Deleted "+w.name)
 	}
 	stderr.note("", "On the server, if it still lists this machine: kild nodes remove "+name)
-	stderr.note("", "Files of dev boxes and snapshots are kept in "+agent.StateDir(cfg)+". To take Kild off this machine: install.sh --node --uninstall (add --purge to delete those files)")
+	stderr.note("", "The data in volumes, files of dev boxes and snapshots are kept in "+agent.StateDir(cfg)+". To take Kild off this machine: install.sh --node --uninstall (add --purge to delete those files)")
 	if failed > 0 {
-		return fmt.Errorf("%s could not be deleted; the certificate is gone. Look at the agent's log (%s) and delete what is left with: sudo ctr -n kild-gvisor containers ls", plural(failed, "sandbox"), initsys.Host().Logs(agent.UnitName(), 50))
+		return fmt.Errorf("%s could not be deleted; the certificate is gone. Look at the agent's log (%s) and see what is left with: sudo ctr namespaces ls, then sudo ctr -n <namespace> containers ls", plural(failed, "container"), initsys.Host().Logs(agent.UnitName(), 50))
 	}
 	return nil
 }
@@ -284,7 +287,8 @@ func waitUnlinked(ctx context.Context, cl *agent.Client, most time.Duration) {
 	}
 }
 
-// leftHere lists the sandboxes on this machine, over every container backend the agent runs.
+// leftHere lists what a Kild runs on this machine, over every container backend
+// the agent runs. Everything a server starts carries a label of Kild's.
 func leftHere(ctx context.Context, cl *agent.Client) ([]left, error) {
 	comps, err := cl.Components(ctx)
 	if err != nil {
@@ -302,15 +306,19 @@ func leftHere(ctx context.Context, cl *agent.Client) ([]left, error) {
 			return nil, fmt.Errorf("%s: %w", c.Name, err)
 		}
 		for _, w := range res.Msg.Workloads {
-			id := w.GetSpec().GetLabels()[sandbox.LabelSandbox]
-			if id == "" {
-				continue // not a node's work, so not this command's to delete
+			labels := w.GetSpec().GetLabels()
+			name, kind := labels[sandbox.LabelSandbox], "sandbox"
+			if name == "" {
+				if !slices.ContainsFunc(slices.Collect(maps.Keys(labels)), func(k string) bool { return strings.HasPrefix(k, "kild.") }) {
+					continue // not Kild's, so not this command's to delete
+				}
+				name, kind = firstNonEmpty(w.GetSpec().GetEnv()["KILD_SERVICE_NAME"], labels[deploy.LabelResource], w.WorkloadId, w.Handle), "service"
 			}
 			state := strings.ToLower(strings.TrimPrefix(w.State.String(), "WORKLOAD_STATE_"))
 			if w.State == containerv1.WorkloadState_WORKLOAD_STATE_UNSPECIFIED {
 				state = "state unknown"
 			}
-			out = append(out, left{name: sanitize(id), handle: w.Handle, state: state, backend: b})
+			out = append(out, left{name: sanitize(name), kind: kind, handle: w.Handle, state: state, backend: b})
 		}
 	}
 	return out, nil

@@ -70,6 +70,8 @@ type World interface {
 	Backup(ctx context.Context, envID, resID, id string) (newID string, done bool, err error)
 	// SQL runs statements in a member as the superuser, through its own socket.
 	SQL(ctx context.Context, envID, member, sql string) (string, error)
+	// Inside runs a script of this package in a member's running container.
+	Inside(ctx context.Context, envID, member, script string, env map[string]string) (string, error)
 	// Lines is how to connect to ports inside members and voters.
 	Lines(ctx context.Context, envID string, parts []string) (Dial, error)
 	// Hurry finds a running single Postgres. What it returns waits until that is

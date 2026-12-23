@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/lu2000luk/kild/core/deploy"
@@ -48,7 +51,8 @@ func (m *Manager) watch(ctx context.Context, g *Group) {
 			}
 		}
 		m.heal(ctx, g, s)
-		m.alarm(ctx, g, s)
+		m.unstick(ctx, g, s)
+		m.alarm(ctx, g, m.sight(g.ResourceID))
 		if s.primary != "" && m.again("refresh:"+g.ResourceID, 0) {
 			if err := m.refresh(ctx, g, s); err != nil && ctx.Err() == nil {
 				m.again("refresh:"+g.ResourceID, time.Minute)
@@ -167,6 +171,86 @@ func (m *Manager) heal(ctx context.Context, g *Group, s *sight) {
 			}
 		}()
 	}
+}
+
+// unstick helps a replica that runs, but follows nobody and has not got any
+// further for pgha.stuck_after. Patroni compares the settings of the connection
+// and waits, for good: when the log it needs is gone from the primary
+// (pgha.max_retained), or its data took another way. A new copy ends that. The
+// old data is deleted first, so the member has to show before that it can log
+// in to the primary, and Patroni refuses without one. One copy has to do: when
+// the member is stuck again without having followed, a person is asked. And one
+// member copies at a time.
+func (m *Manager) unstick(ctx context.Context, g *Group, s *sight) {
+	c := m.chainOf(ctx, g)
+	after := setStuck.Get(m.Config, c)
+	copying := func(p Part) bool { // it was told to, or does it for another reason
+		x := s.members[p.ID]
+		return x != nil && x.help == "" && (x.state == "creating replica" || !m.again("copied:"+p.ID, 0))
+	}
+	busy := slices.ContainsFunc(g.Members, copying)
+	for _, p := range g.Members {
+		x := s.members[p.ID]
+		if x == nil || s.at.Sub(x.moved) < after || !m.again("stuck:"+p.ID, after) { // never the primary: it follows by itself
+			continue
+		}
+		env := map[string]string{"KILD_DATA": m.dataDir(ctx, g, p.ID)}
+		out, err := x.inside, error(nil)
+		if x.state != "running" { // it takes no connections, so how far it is can only be seen from inside
+			if out, err = m.World.Inside(ctx, g.EnvironmentID, p.ID, scriptMark, env); err == nil && out != x.inside {
+				m.found(g, p.ID, func(x *memberSight) { x.inside, x.moved, x.help = out, time.Now().UTC(), "" })
+				continue
+			}
+		}
+		help := ""
+		if err != nil {
+			help = p.Name + " does not follow the primary, and Kild can't look inside to see whether it gets on: " + strings.TrimSuffix(err.Error(), ".") + ". Look at its machine and its log: kild nodes list and kild logs " + p.Name + "."
+		} else if !setFresh.Get(m.Config, c) {
+			help = p.Name + " gets nothing from the primary and can't get on by itself. Only a new copy of the data helps, and pgha.fresh_copy is off. Turn it on: kild config set pgha.fresh_copy true."
+		} else if (x.state == "running" || out != "") && !m.again("copied:"+p.ID, 0) { // without data the copy was cut off, and nothing is there to lose
+			help = p.Name + " gets nothing from the primary, and a new copy of the data did not change that. Its log says why: kild logs " + p.Name + "."
+		} else if busy { // what this one has may still be needed
+			help = p.Name + " gets nothing from the primary. It copies the data again when another member is done with that."
+		} else if err := m.recopy(ctx, g, p, env); err != nil {
+			help = p.Name + " gets nothing from the primary, and Kild can't have it copy the data again: " + strings.TrimSuffix(err.Error(), ".") + ". What it has stays, and Kild tries again every " + after.String() + ". Usually the two machines don't reach each other: kild nodes list shows them, and kild logs " + p.Name + " says more."
+		} else {
+			busy = true
+			m.again("copied:"+p.ID, setCopy.Get(m.Config, c)) // or until it follows (look)
+			m.Logger.Warn("a replica got nothing from the primary any more and copies everything again", "group", g.ResourceID, "member", p.Name, "since", x.moved)
+		}
+		m.found(g, p.ID, func(x *memberSight) {
+			if x.help = help; help == "" {
+				x.moved = time.Now().UTC()
+			}
+		})
+	}
+}
+
+// recopy has a replica delete its data and copy the primary's, if it can.
+func (m *Manager) recopy(ctx context.Context, g *Group, p Part, env map[string]string) error {
+	if _, err := m.World.Inside(ctx, g.EnvironmentID, p.ID, scriptReach, env); err != nil {
+		return fmt.Errorf("it can't log in to the primary (%w)", err)
+	}
+	code, b, err := m.ask(ctx, g, &g.Shape, p, restPort, http.MethodPost, "/reinitialize", obj{"force": true, "from_leader": true})
+	if err == nil && code != http.StatusOK {
+		err = errors.New(short(string(b)))
+	}
+	return err
+}
+
+// found adds to what was seen of a member. Others read a sight, so it is another one then.
+func (m *Manager) found(g *Group, id string, add func(x *memberSight)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	old := m.seen[g.ResourceID]
+	if old == nil || old.gen != g.Gen || old.members[id] == nil {
+		return
+	}
+	s, x := *old, *old.members[id]
+	add(&x)
+	s.members = maps.Clone(old.members)
+	s.members[id] = &x
+	m.seen[g.ResourceID] = &s
 }
 
 func (m *Manager) starting(id string, on bool) {

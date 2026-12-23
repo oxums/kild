@@ -23,6 +23,8 @@ import (
 
 const askTimeout = 5 * time.Second // one answer; a member that needs longer counts as silent
 
+const failedCopies = 3 // so many in a row are no accident
+
 // line is how to talk to the parts of one shape. What that takes from the
 // store is read once, however many are asked.
 type line struct {
@@ -160,7 +162,7 @@ func (m *Manager) look(ctx context.Context, g *Group) *sight {
 			if _, b, err := l.ask(ctx, p, restPort, http.MethodGet, "/patroni", nil); err != nil || json.Unmarshal(b, &v) != nil {
 				return
 			}
-			x := &memberSight{state: v.State, role: v.Role, timeline: v.Timeline, log: max(v.Log.Location, v.Log.Received, v.Log.Replayed)}
+			x := &memberSight{state: v.State, role: v.Role, timeline: v.Timeline, log: max(v.Log.Location, v.Log.Received, v.Log.Replayed), replayed: v.Log.Replayed}
 			for _, f := range []string{"2006-01-02 15:04:05.999999-07:00", "2006-01-02 15:04:05.999999-07"} {
 				if at, err := time.Parse(f, v.Started); err == nil {
 					x.started = at
@@ -195,10 +197,38 @@ func (m *Manager) look(ctx context.Context, g *Group) *sight {
 	}
 	s.settle(g)
 	m.mu.Lock()
-	if old := m.seen[g.ResourceID]; s.primary == "" { // since when there is none
+	old := m.seen[g.ResourceID]
+	if old != nil && old.gen != s.gen {
+		old = nil
+	}
+	if s.primary == "" { // since when there is none
 		s.since = s.at
-		if old != nil && old.gen == s.gen && !old.since.IsZero() {
+		if old != nil && !old.since.IsZero() {
 			s.since = old.since
+		}
+	}
+	for id, x := range s.members { // and since when a replica has got nothing
+		x.moved = s.at
+		if x.follows() {
+			delete(m.tries, "copied:"+id)
+			continue
+		}
+		var y *memberSight
+		if old != nil {
+			y = old.members[id]
+		}
+		if y == nil {
+			continue
+		}
+		if x.failed = y.failed; y.state == "creating replica" && x.state == "stopped" {
+			x.failed++
+		}
+		if s.primary != "" && len(s.cluster.Members) > 0 && x.state != "creating replica" && x.replayed <= y.replayed { // without the voters nobody says who follows (failsafe)
+			x.replayed, x.moved, x.inside, x.help = y.replayed, y.moved, y.inside, y.help
+		}
+		if x.failed >= failedCopies && x.help == "" {
+			n := cmpName(g, id)
+			x.help = fmt.Sprintf("%s has begun its copy of the data %d times and never finished. It goes on trying. Its log says why, a full disk or a broken connection to the primary, say: kild logs %s.", n, x.failed, n)
 		}
 	}
 	m.seen[g.ResourceID] = s
@@ -236,6 +266,12 @@ type memberSight struct {
 	lag         *int64
 	log         int64 // how far it has the log, by its own word; 0: unknown
 	started     time.Time
+
+	failed   int       // how many copies of the data ended early, one after the other
+	replayed int64     // how far it has read the log
+	moved    time.Time // when that last changed, or it followed
+	inside   string    // what scriptMark said of one that can't be asked
+	help     string    // why it stays like that, and what to do (unstick)
 }
 
 // settle puts the answers together. A primary is a member that is one by its

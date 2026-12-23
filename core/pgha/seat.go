@@ -1036,6 +1036,7 @@ func (m *Manager) follow(ctx context.Context, g *Group) (bool, error) {
 		return false, nil
 	}
 	m.note(ctx, g, s)
+	m.unstick(ctx, g, s)
 	for _, p := range here {
 		if x := s.members[p.ID]; x != nil && x.follows() {
 			return true, nil
@@ -1369,6 +1370,10 @@ func (m *Manager) back(ctx context.Context, g *Group, be *store.BackupError) (bo
 // primary has died meanwhile, so that it can't lead again. The voters and the
 // other members of that shape are only stopped. The watch loop starts them, and
 // they decide as they do whenever they lose a primary.
+//
+// shortcut: the member that did not make it is not looked at before it starts
+// here (Unmet), since it may have to be the next to lead. If it led for a moment
+// and another one does now, unstick sees that it gets nothing.
 func (m *Manager) asItWas(ctx context.Context, g *Group, be *store.BackupError) error {
 	old := *g.Op.Was
 	if err := m.commit(ctx, g, Change{EnvironmentID: g.EnvironmentID, By: g.Op.By, Message: "High availability of " + g.Name + ": as it was", Edit: func(tx store.Tx, doc *domain.Document) error {

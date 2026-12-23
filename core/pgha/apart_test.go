@@ -239,6 +239,154 @@ func TestPromoteOneThatWaited(t *testing.T) {
 	}
 }
 
+// A replica that runs and gets nothing copies the data again, once, and only when it could.
+func TestStuckReplica(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		breaks func(r *rig)
+		copies int // more
+		state  string
+		says   []string
+	}{
+		"its log is gone":      {func(r *rig) { r.data("main-db-2").Cut = true }, 1, "streaming", nil},
+		"a copy does not help": {func(r *rig) { r.deaf["main-db-2"] = true }, 1, "stuck", []string{"did not change that", "kild logs main-db-2"}},
+		"it can't log in": {func(r *rig) { r.data("main-db-2").Cut, r.login = true, errors.New("password authentication failed") }, 0, "stuck",
+			[]string{"password authentication failed", "What it has stays"}},
+		"cut off without data": {func(r *rig) { // the machine died during the copy it was told to make
+			r.data("main-db-2").Cut = true
+			r.m.again("copied:"+r.group().named("main-db-2").ID, time.Hour)
+			r.mark = "no control file"
+		}, 1, "streaming", nil},
+		"switched off": {func(r *rig) { r.data("main-db-2").Cut = true; r.set("pgha.fresh_copy", false) }, 0, "stuck", []string{"kild config set pgha.fresh_copy true"}},
+		"still starts": {func(r *rig) { r.data("main-db-2").Cut, r.mark = true, "recovering 1" }, 1, "streaming", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t, "rack-1", "rack-2")
+			g := r.converted()
+			had, id := r.copies["main-db-2"], g.named("main-db-2").ID
+			c.breaks(r)
+			r.writes(1)
+			state := func() string {
+				s := r.look()
+				return s.Members[slices.IndexFunc(s.Members, func(m MemberView) bool { return m.ID == id })].State
+			}
+			if s := state(); s == "stuck" || r.copies["main-db-2"] != had {
+				t.Fatalf("too early: %s", s)
+			}
+			if r.mark == "recovering 1" { // it gets on, as far as anybody can see from inside
+				for _, m := range []string{"recovering 1", "recovering 2"} {
+					r.mark = m
+					if r.later("main-db-2"); r.copies["main-db-2"] != had || r.data("main-db-2") == nil {
+						t.Fatal("it was at work, and began anew")
+					}
+				}
+			}
+			for range 3 {
+				r.later("main-db-2")
+			}
+			if s := state(); s != c.state || r.copies["main-db-2"] != had+c.copies {
+				t.Fatalf("%s, copied %d times more", s, r.copies["main-db-2"]-had)
+			}
+			has(t, r.look().Detail, c.says...)
+			r.whole()
+		})
+	}
+}
+
+// later has pgha.stuck_after pass for some members, as Kild saw them last.
+func (r *rig) later(names ...string) {
+	for _, n := range names {
+		id := r.group().named(n).ID
+		r.m.mu.Lock()
+		delete(r.m.tries, "stuck:"+id)
+		r.m.mu.Unlock()
+		r.m.found(r.group(), id, func(x *memberSight) { x.moved = x.moved.Add(-time.Hour) })
+	}
+	r.look()
+}
+
+// Two are stuck: the second keeps what it has until the first has the data again.
+func TestStuckOneByOne(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "rack-1", "rack-2")
+	r.converted(func(q *Request) { q.Replicas = 2 })
+	r.writes(1)
+	r.data("main-db-2").Cut, r.data("main-db-3").Cut, r.slow["main-db-2"] = true, true, true
+	r.look()
+	for range 3 {
+		r.later("main-db-2", "main-db-3")
+	}
+	if r.data("main-db-2") != nil || r.data("main-db-3") == nil {
+		t.Fatal("both copy, or none")
+	}
+	has(t, r.look().Detail, "main-db-3", "when another member is done")
+	delete(r.slow, "main-db-2")
+	r.look()
+	r.later("main-db-3")
+	if s := r.looks(1); s.Health != HealthOK {
+		t.Fatalf("%+v", s)
+	}
+	r.whole()
+}
+
+// Every copy ends early, on a full disk, say. The page says so, and the other one that is stuck does not wait for it.
+func TestCopyFailsAgainAndAgain(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "rack-1", "rack-2")
+	two := r.converted(func(q *Request) { q.Replicas = 2 }).named("main-db-2")
+	r.data("main-db-3").Cut = true
+	r.writes(1)
+	r.mu.Lock()
+	r.vols[two.Volume].data = nil
+	r.mu.Unlock()
+	for i := range failedCopies {
+		for _, state := range []string{"creating replica", "stopped"} {
+			r.mu.Lock()
+			r.says["main-db-2"] = state
+			r.mu.Unlock()
+			s := r.look()
+			if told := strings.Contains(s.Detail, "never finished"); told != (i == failedCopies-1 && state == "stopped") {
+				t.Fatalf("copy %d is %s: %s", i+1, state, s.Detail)
+			}
+		}
+	}
+	r.later("main-db-3")
+	r.looks(1)
+	if r.data("main-db-3").Cut {
+		t.Fatal("the other one still waits")
+	}
+	r.mu.Lock()
+	r.says = map[string]string{}
+	r.mu.Unlock()
+	if s := r.looks(2); s.Health != HealthOK {
+		t.Fatalf("%+v", s)
+	}
+	r.whole()
+}
+
+// While no voter answers nobody can say who follows, so nobody is stuck.
+func TestNoVoterNobodyStuck(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "rack-1", "rack-2")
+	g := r.converted(func(q *Request) { q.Replicas = 2 })
+	r.mu.Lock()
+	for _, v := range g.Voters {
+		r.broken[v.Name] = true
+		delete(r.procs, v.ID)
+	}
+	had := r.copies["main-db-2"]
+	r.mu.Unlock()
+	r.look()
+	for range 3 {
+		r.later("main-db-2", "main-db-3")
+	}
+	if s := r.look(); !s.Failsafe || r.copies["main-db-2"] != had || slices.ContainsFunc(s.Members, func(m MemberView) bool { return m.State == "stuck" }) {
+		t.Fatalf("%+v", s)
+	}
+	r.whole()
+}
+
 // The newest deployment of a member had another volume, of a change that was undone.
 func TestVolumeOfAnOlderDeployment(t *testing.T) {
 	t.Parallel()

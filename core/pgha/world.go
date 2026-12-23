@@ -193,6 +193,19 @@ func (c Containers) Backup(ctx context.Context, envID, resID, id string) (string
 	return id, false, refuse("backup_failed", "The backup before the conversion failed", why, "Fix that (kild backup show "+id+"), then start again. Nothing was changed.", nil)
 }
 
+// Inside implements World.
+func (c Containers) Inside(ctx context.Context, envID, member, script string, env map[string]string) (string, error) {
+	l, err := c.Backups.LiveMember(ctx, envID, member)
+	if err != nil {
+		return "", err
+	}
+	w, err := l.Workload(ctx)
+	if err != nil {
+		return "", err
+	}
+	return run(ctx, w, script, env, "")
+}
+
 // SQL implements World.
 func (c Containers) SQL(ctx context.Context, envID, member, sql string) (string, error) {
 	l, err := c.Backups.LiveMember(ctx, envID, member)

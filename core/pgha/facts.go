@@ -273,6 +273,17 @@ const (
 		`[ "${t:-0}" -ge "$KILD_SINCE" ] || exit 0; fi; [ "$KILD_FRESH" = on ] || { echo apart; exit 0; }; ` +
 		`: > .kild-apart; sync; rm -f global/pg_control; sync; find . -mindepth 1 ! -name .kild-apart -delete; rm .kild-apart; sync; echo gone`
 
+	// scriptReach logs in where a replica gets its log from, with what it was given
+	// for that. One without a control file never had all of the data, and nothing to lose.
+	scriptReach = `[ -s "$KILD_DATA/global/pg_control" ] || exit 0; as() { if [ "$(id -u)" = 0 ]; then gosu postgres "$@"; else "$@"; fi; }; c=$(as postgres -C primary_conninfo -D "$KILD_DATA"); ` +
+		`[ -n "$c" ] || { echo "it was not told yet who the primary is" >&2; exit 1; }; as psql "$c replication=true connect_timeout=10" -X -qAt -w -c IDENTIFY_SYSTEM`
+
+	// scriptMark prints something else as long as a server that takes no
+	// connections gets on: it reads its log, is rewound, or is copied.
+	scriptMark = `for f in /proc/[0-9]*/cmdline; do a=$(tr '\0' ' ' < "$f" 2>/dev/null) || continue; case "$a" in ` +
+		`"postgres: "*startup*) echo "$a";; */pg_rewind\ *|*/pg_basebackup\ *|*/postgres\ --single*) date +%s;; esac; done; ` +
+		`LC_ALL=C pg_controldata "$KILD_DATA" | sed -n '/^Latest checkpoint location/p; /^Minimum recovery ending location/p'`
+
 	// scriptClean turns a member's data directory back into a plain server's:
 	// what Patroni wrote goes, and postgresql.conf is the one from before.
 	scriptClean = `set -e; cd "$KILD_DATA"; [ -s PG_VERSION ] || { echo "there is no database in $KILD_DATA" >&2; exit 1; }; ` +

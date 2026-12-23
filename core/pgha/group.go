@@ -96,6 +96,10 @@ func (g *Group) strangers(next *Shape, had func(volume string) bool) map[string]
 }
 
 // began writes down the timeline a new shape starts with.
+//
+// shortcut: a seed that led, restarted and led again before Kild saw it has a
+// later one. A member whose own timeline lies between the two is only found when
+// it gets nothing (unstick).
 func (s *Shape) began(timeline int) {
 	for _, u := range s.Unmet {
 		if u.Since == 0 {

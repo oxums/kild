@@ -905,7 +905,28 @@ func (l *live) two() {
 		l.t.Fatalf("it follows with rows the primary never had: %q %v", out, err)
 	}
 	l.complete("the old primary came back")
+	l.logGone(old)
 	l.noSecret()
+}
+
+// logGone has a replica away for so long that the primary has deleted the log it needs. It copies everything again.
+func (l *live) logGone(replica string) {
+	l.set("pgha.stuck_after", 30_000)
+	l.kill(l.names[replica])
+	for _, sql := range slices.Concat([]string{"ALTER SYSTEM SET max_slot_wal_keep_size = '32MB'", "ALTER SYSTEM SET wal_keep_size = 0", "SELECT pg_reload_conf()"},
+		slices.Repeat([]string{"SELECT pg_logical_emit_message(false, 'kild', 'x')", "SELECT pg_switch_wal()"}, 8), []string{"CHECKPOINT", "ALTER SYSTEM RESET ALL", "SELECT pg_reload_conf()"}) {
+		if _, err := l.ask(domain.HAProxy, sql); err != nil {
+			l.t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	l.start(l.names[replica])
+	l.eventually("Kild has it copy everything again", 3*time.Minute, func() bool {
+		l.logMu.Lock()
+		defer l.logMu.Unlock()
+		return strings.Contains(l.log.String(), "copies everything again")
+	})
+	l.settled()
+	l.complete("a replica lost its place in the log")
 }
 
 // archive keeps the continuous archive (core/pitr) going across a failover.

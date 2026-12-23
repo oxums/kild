@@ -642,6 +642,22 @@ func (w *world) Volume(_ context.Context, _ string, member Part, image, script s
 	return "", nil
 }
 
+func (w *world) Inside(_ context.Context, _, member, script string, _ map[string]string) (string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if _, err := w.at(member); err != nil {
+		return "", err
+	}
+	switch script {
+	case scriptReach:
+		return "", w.login
+	case scriptMark:
+		return strings.TrimSuffix(w.mark, "no control file"), nil // it says nothing then
+	}
+	w.t.Errorf("unknown script")
+	return "", nil
+}
+
 func (w *world) DropVolumes(_ context.Context, _, _ string, volumes []string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()

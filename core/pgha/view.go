@@ -234,6 +234,8 @@ func (m *Manager) view(ctx context.Context, g *Group) *State {
 		}
 		if m.kept(ctx, g, p) {
 			v.State = "stays out"
+		} else if s != nil && s.members[p.ID] != nil && s.members[p.ID].help != "" {
+			v.State = "stuck"
 		}
 		v.Waits = slices.Contains(g.Pending, p.ID)
 		st.Members = append(st.Members, v)
@@ -348,6 +350,8 @@ func judgeGroup(g *Group, s *sight, t Tuning, now time.Time) health {
 				help += " " + g.apart(p) + " To delete its data and copy the primary's: kild config set pgha.fresh_copy true."
 			} else if u != nil && u.Trouble != "" {
 				help += " " + g.unseen(p)
+			} else if x != nil && x.help != "" {
+				help += " " + x.help
 			}
 			continue
 		case !g.Sync && x.lag != nil && *x.lag > int64(t.MaxLag):

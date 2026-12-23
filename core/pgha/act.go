@@ -402,6 +402,13 @@ func (m *Manager) rearrange(ctx context.Context, q Request, head *domain.Revisio
 		if s.Sync == g.Sync {
 			return conflict("nothing_to_change", g.Name+" is arranged like that already", "Its members, voters, images and settings are what they would be.", "Add a machine (kild nodes add), or change the number of replicas or a setting (kild config list pgha) first.")
 		}
+		what := "Every write waits until a replica has it too. A failover loses nothing that was acknowledged."
+		if !s.Sync {
+			what = "Writes no longer wait for a replica. A failover can lose what the replica did not have yet."
+		}
+		if err := confirmed(q, r.Name, what); err != nil {
+			return err
+		}
 		return m.begun(ctx, q, func(_ store.Tx, cur *Group) (*Group, error) { // the watch loop tells the members
 			if cur == nil || cur.Op != nil || cur.Gen != g.Gen {
 				return nil, fmt.Errorf("%w: the group changed meanwhile; look again", store.ErrConflict)

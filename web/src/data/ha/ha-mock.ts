@@ -383,6 +383,7 @@ export function createMockHa(server: MockServer, machines: () => Node[], opts: {
       const from = g.primary;
       if (!p.restarts) {
         if (sync === g.sync) throw no(409, "nothing_to_change", `${name} is arranged like that already`, "Its members, voters and image are what they would be.", "Add a machine (kild nodes add), or change the number of replicas or pgha.image first.");
+        confirmed(id, input, sync ? "Every write waits until a replica has it too. A failover loses nothing that was acknowledged." : "Writes no longer wait for a replica. A failover can lose what the replica did not have yet.");
         g.sync = sync;
         return changed(id);
       }

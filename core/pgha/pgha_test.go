@@ -64,6 +64,11 @@ func TestConvert(t *testing.T) {
 		t.Fatal("the public address")
 	}
 	r.refused(r.m.Convert(r.ctx, r.req()), "nothing_to_change")
+	r.refused(r.m.Convert(r.ctx, r.req(synced(true), func(q *Request) { q.Confirm = "" })), "confirm_mismatch") // what can be lost is agreed to
+	must(t, r.m.Convert(r.ctx, r.req(synced(true))))
+	if !r.look().Synchronous {
+		t.Fatal("writes do not wait")
+	}
 	r.noSecret(g)
 }
 

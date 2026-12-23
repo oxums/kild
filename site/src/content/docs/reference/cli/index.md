@@ -174,6 +174,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild cron run`](/reference/cli/kild-cron-run/) | Run a cron service now, outside its schedule |
 | [`kild cron stop`](/reference/cli/kild-cron-stop/) | Stop a running cron run |
 | [`kild db`](/reference/cli/kild-db/) | Browse and query a database through the server |
+| [`kild db ha`](/reference/cli/kild-db-ha/) | Make a Postgres database highly available, and look after its group |
 | [`kild db query`](/reference/cli/kild-db-query/) | Run one statement (read-only unless --write) |
 | [`kild db tables`](/reference/cli/kild-db-tables/) | List tables, collections or keyspaces |
 | [`kild db upgrade`](/reference/cli/kild-db-upgrade/) | Upgrade a Postgres database to a newer major version, with its data |

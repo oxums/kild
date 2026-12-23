@@ -2104,6 +2104,19 @@ Size of an empty group added from the canvas menu. Drag an edge or corner to res
 | Scopes | instance, user |
 | Environment | `KILD_UI_CANVAS_GROUP_WIDTH` |
 
+### `ui.canvas.group_parts`
+
+**Show parts of groups** · _visible to the dashboard_
+
+Show the members, voters, proxies and volumes of a high-availability database as cards of their own. Off: a group is one card.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `false` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_GROUP_PARTS` |
+
 ### `ui.canvas.guides`
 
 **Smart guides** · _visible to the dashboard_

@@ -8155,11 +8155,293 @@ export type GroupMapping = {
     workspaceId?: string;
 };
 
+export type HaCertView = {
+    until: string;
+    warning?: string;
+};
+
+export type HaFailoverView = {
+    at: string;
+    /**
+     * A member's name.
+     */
+    from: string;
+    to: string;
+};
+
+export type HaFinding = {
+    blocks: boolean;
+    code: string;
+    fix: string;
+    what: string;
+    why: string;
+};
+
+export type HaMemberView = {
+    /**
+     * Its resource: logs, metrics and deployments are there.
+     */
+    id: string;
+    /**
+     * How much of the log it lacked when that was measured last; null: unknown.
+     */
+    lagBytes: number | null;
+    name: string;
+    node: string;
+    /**
+     * Nobody can reach its machine.
+     */
+    nodeGone: boolean;
+    nodeName: string;
+    region?: string;
+    role: 'primary' | 'replica';
+    /**
+     * running, streaming, starting, creating replica, silent…
+     */
+    state: string;
+    /**
+     * A commit waits for this one.
+     */
+    sync: boolean;
+    timeline?: number;
+    volume: string;
+    /**
+     * It starts anew with a change as soon as all the others are well.
+     */
+    waits: boolean;
+};
+
+export type HaOffer = {
+    level: 'automatic' | 'manual' | 'process';
+    /**
+     * How many can take a member or a voter now.
+     */
+    machines: number;
+    /**
+     * The most replicas there is a machine for.
+     */
+    most: number;
+    /**
+     * Suggested (pgha.replicas).
+     */
+    replicas: number;
+    /**
+     * Suggested (pgha.synchronous).
+     */
+    synchronous: boolean;
+    /**
+     * What it means, in a sentence.
+     */
+    why: string;
+};
+
+export type HaOpView = {
+    doneAt: string | null;
+    error: BackupError;
+    kind: 'convert' | 'arrange' | 'switchover' | 'promote' | 'restore' | 'revert' | 'delete';
+    startedAt: string;
+    steps: Array<HaStepView>;
+    title: string;
+    /**
+     * The member that becomes the primary.
+     */
+    to?: string;
+    /**
+     * Why the step is tried again.
+     */
+    trouble?: string;
+    /**
+     * A step did not work, and it goes back to what was.
+     */
+    undoing: boolean;
+};
+
+export type HaPart = {
+    alias?: string;
+    before?: unknown;
+    of: string;
+    part: string;
+};
+
+export type HaPlan = {
+    /**
+     * What the check found. One that blocks has to be dealt with first.
+     */
+    findings: Array<HaFinding>;
+    image: string;
+    /**
+     * automatic: it fails over by itself. manual: a person presses Promote. process: it survives a crashed process, not a dead machine.
+     */
+    level: 'automatic' | 'manual' | 'process';
+    /**
+     * Which machine gets a copy; the first has the data already.
+     */
+    members: Array<HaPlannedPart>;
+    /**
+     * The database restarts once. Writes stop for about ten seconds then.
+     */
+    restarts: boolean;
+    /**
+     * The data each replica copies. 0: unknown.
+     */
+    sizeBytes: number;
+    voters: Array<HaPlannedPart>;
+};
+
+export type HaPlannedPart = {
+    node: string;
+    nodeName: string;
+    region?: string;
+};
+
+export type HaRevertView = {
+    allowed: boolean;
+    /**
+     * null: always (pgha.revert.window is 0).
+     */
+    until: string | null;
+    /**
+     * The volumes that are deleted then.
+     */
+    volumes: Array<string>;
+};
+
+export type HaState = {
+    /**
+     * When the members were asked last.
+     */
+    at: string;
+    certificates: HaCertView;
+    /**
+     * What that means, and what to do about it.
+     */
+    detail?: string;
+    /**
+     * pgha.enabled: new groups can be made.
+     */
+    enabled: boolean;
+    /**
+     * The last one.
+     */
+    failover: HaFailoverView;
+    /**
+     * No voter answers, and the primary goes on because it reaches every member.
+     */
+    failsafe: boolean;
+    /**
+     * It is a group, or is becoming one or a single Postgres right now.
+     */
+    group: boolean;
+    /**
+     * The health in a few words.
+     */
+    headline?: string;
+    health?: 'ok' | 'degraded' | 'unprotected' | 'moving' | 'down' | 'unknown' | '';
+    /**
+     * Why arranging the group again would make it better; empty: it would not.
+     */
+    improve?: string;
+    /**
+     * What ran last, with its error if it did not work.
+     */
+    last: HaOpView;
+    /**
+     * automatic: it fails over by itself. manual: a person presses Promote. process: it survives a crashed process, not a dead machine.
+     */
+    level?: 'automatic' | 'manual' | 'process' | '';
+    /**
+     * Without synchronous commits, a replica that lacks more than this does not take over by itself.
+     */
+    maxLagBytes: number;
+    members: Array<HaMemberView>;
+    /**
+     * How many voters have to agree.
+     */
+    needed: number;
+    /**
+     * What this installation can make of a single Postgres; null for a group.
+     */
+    offer: HaOffer;
+    /**
+     * What runs now.
+     */
+    op: HaOpView;
+    /**
+     * The member that takes writes now; empty: none does.
+     */
+    primary?: string;
+    /**
+     * Goes to the replicas, or to the primary while there is none.
+     */
+    readAddress?: string;
+    revert: HaRevertView;
+    synchronous: boolean;
+    voters: Array<HaVoterView>;
+    /**
+     * A device restarts a machine whose primary froze. Containers have none today.
+     */
+    watchdog: boolean;
+    /**
+     * Always goes to the primary.
+     */
+    writeAddress?: string;
+};
+
+export type HaStepView = {
+    message?: string;
+    name: string;
+    state: 'pending' | 'running' | 'done' | 'failed';
+    title: string;
+};
+
+export type HaVoterView = {
+    id: string;
+    name: string;
+    node: string;
+    nodeName: string;
+    ok: boolean;
+};
+
 export type Http = {
     /**
      * Anyone may call /fn/{id}/…, without signing in. Off: only signed-in members and API tokens that may deploy, at /v1/functions/{id}/invoke/….
      */
     public: boolean;
+};
+
+export type HaActInBody = {
+    /**
+     * plan: look, change nothing. convert: make a single Postgres a group, or arrange a group again for the machines there are now. switchover: another member becomes the primary, nothing is lost. promote: the same without the old primary, for when that is gone. revert: a single Postgres again, with the primary's data.
+     */
+    action: 'plan' | 'convert' | 'switchover' | 'promote' | 'revert';
+    /**
+     * Everything but plan: the database's name.
+     */
+    confirm?: string;
+    /**
+     * promote: somebody made sure that every machine named by still_on is switched off. Asked for when Kild can't reach the old primary's, or so many that another member may lead there.
+     */
+    machineIsOff?: boolean;
+    /**
+     * plan, convert: copies besides the primary. 0: pgha.replicas, or as many as there are.
+     */
+    replicas?: number;
+    /**
+     * plan, convert: a commit waits for a replica, so that a failover loses nothing. Left out: pgha.synchronous, or as it is.
+     */
+    synchronous?: boolean;
+    /**
+     * switchover, promote: a member's name or id. Left out: the one that is furthest.
+     */
+    to?: string;
+};
+
+export type HaActOutBody = {
+    /**
+     * Only for plan.
+     */
+    plan: HaPlan;
+    state: HaState;
 };
 
 export type HeaderOp = {
@@ -14997,6 +15279,7 @@ export type Resource = {
     dependsOn?: Array<Dependency> | null;
     files?: Array<FileMount> | null;
     group?: string;
+    ha?: HaPart;
     hostname?: string;
     icon?: Icon;
     kind: string;
@@ -15047,6 +15330,18 @@ export type ResourceExecResult = {
      * Output passed terminal.exec.max_output_bytes and was cut.
      */
     truncated?: boolean;
+};
+
+export type ResourceHa = {
+    /**
+     * The name its own containers answer to, where that is not its hostname.
+     */
+    alias?: string;
+    /**
+     * The group's database.
+     */
+    of: string;
+    part: 'database' | 'member' | 'voter' | 'proxy' | 'reader' | 'volume';
 };
 
 export type ResourcePatch = {
@@ -15123,6 +15418,10 @@ export type ResourceView = {
      * Mounted single files (D24), in tab order.
      */
     files: Array<FileView> | null;
+    /**
+     * Its place in a high-availability group; absent: a resource of its own. A group is one database to people: the canvas shows only that.
+     */
+    ha?: ResourceHa;
     /**
      * DNS label, unique in the environment.
      */
@@ -27507,6 +27806,66 @@ export type ConnectStreamData = {
     query?: never;
     url: '/v1/connect/peers/{id}/stream';
 };
+
+export type GetDatabaseHaData = {
+    body?: never;
+    path: {
+        /**
+         * The database, or any member of its group.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/databases/{id}/ha';
+};
+
+export type GetDatabaseHaErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetDatabaseHaError = GetDatabaseHaErrors[keyof GetDatabaseHaErrors];
+
+export type GetDatabaseHaResponses = {
+    /**
+     * OK
+     */
+    200: HaState;
+};
+
+export type GetDatabaseHaResponse = GetDatabaseHaResponses[keyof GetDatabaseHaResponses];
+
+export type ChangeDatabaseHaData = {
+    body: HaActInBody;
+    path: {
+        /**
+         * The database.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/databases/{id}/ha';
+};
+
+export type ChangeDatabaseHaErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ChangeDatabaseHaError = ChangeDatabaseHaErrors[keyof ChangeDatabaseHaErrors];
+
+export type ChangeDatabaseHaResponses = {
+    /**
+     * OK
+     */
+    200: HaActOutBody;
+};
+
+export type ChangeDatabaseHaResponse = ChangeDatabaseHaResponses[keyof ChangeDatabaseHaResponses];
 
 export type GetDatabaseUpgradeData = {
     body?: never;

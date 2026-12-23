@@ -1048,7 +1048,12 @@ type AttachRequest struct {
 	// What the workload may reach outside its environment network and the
 	// path it takes (D89). Unset: the node's policy, out through the host.
 	// Attach again to change it in place.
-	Egress        *EgressPolicy `protobuf:"bytes,7,opt,name=egress,proto3" json:"egress,omitempty"`
+	Egress *EgressPolicy `protobuf:"bytes,7,opt,name=egress,proto3" json:"egress,omitempty"`
+	// While this workload is attached here, its aliases resolve on this node to
+	// the ones on this node only, not to those SetRemoteNames told of (D360): a
+	// proxy that runs everywhere is used where it is, also when the machine of
+	// another copy is gone and nobody can say so. Components without mesh ignore it.
+	PreferLocal   bool `protobuf:"varint,8,opt,name=prefer_local,json=preferLocal,proto3" json:"prefer_local,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1130,6 +1135,13 @@ func (x *AttachRequest) GetEgress() *EgressPolicy {
 		return x.Egress
 	}
 	return nil
+}
+
+func (x *AttachRequest) GetPreferLocal() bool {
+	if x != nil {
+		return x.PreferLocal
+	}
+	return false
 }
 
 // EgressPolicy is the core's egress policy for one workload (D89). The node's
@@ -1453,6 +1465,7 @@ type Attachment struct {
 	// (D89). Same reset rule as rx_bytes.
 	EgressTxBytes uint64 `protobuf:"varint,14,opt,name=egress_tx_bytes,json=egressTxBytes,proto3" json:"egress_tx_bytes,omitempty"`
 	EgressRxBytes uint64 `protobuf:"varint,15,opt,name=egress_rx_bytes,json=egressRxBytes,proto3" json:"egress_rx_bytes,omitempty"`
+	PreferLocal   bool   `protobuf:"varint,16,opt,name=prefer_local,json=preferLocal,proto3" json:"prefer_local,omitempty"` // as in AttachRequest
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1590,6 +1603,13 @@ func (x *Attachment) GetEgressRxBytes() uint64 {
 		return x.EgressRxBytes
 	}
 	return 0
+}
+
+func (x *Attachment) GetPreferLocal() bool {
+	if x != nil {
+		return x.PreferLocal
+	}
+	return false
 }
 
 type AttachResponse struct {
@@ -3616,7 +3636,7 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\bHostPort\x12\x1b\n" +
 	"\thost_port\x18\x01 \x01(\rR\bhostPort\x12%\n" +
 	"\x0econtainer_port\x18\x02 \x01(\rR\rcontainerPort\x12\x1a\n" +
-	"\bprotocol\x18\x03 \x01(\tR\bprotocol\"\xc0\x02\n" +
+	"\bprotocol\x18\x03 \x01(\tR\bprotocol\"\xe3\x02\n" +
 	"\rAttachRequest\x12\x1d\n" +
 	"\n" +
 	"network_id\x18\x01 \x01(\tR\tnetworkId\x12\x1f\n" +
@@ -3627,7 +3647,8 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"host_ports\x18\x04 \x03(\v2\x19.kild.network.v1.HostPortR\thostPorts\x123\n" +
 	"\x04kind\x18\x05 \x01(\x0e2\x1f.kild.network.v1.AttachmentKindR\x04kind\x12/\n" +
 	"\x06limits\x18\x06 \x01(\v2\x17.kild.network.v1.LimitsR\x06limits\x125\n" +
-	"\x06egress\x18\a \x01(\v2\x1d.kild.network.v1.EgressPolicyR\x06egress\"\xa3\x01\n" +
+	"\x06egress\x18\a \x01(\v2\x1d.kild.network.v1.EgressPolicyR\x06egress\x12!\n" +
+	"\fprefer_local\x18\b \x01(\bR\vpreferLocal\"\xa3\x01\n" +
 	"\fEgressPolicy\x12\x1c\n" +
 	"\tallowlist\x18\x01 \x01(\bR\tallowlist\x12\x1f\n" +
 	"\vallow_cidrs\x18\x02 \x03(\tR\n" +
@@ -3653,7 +3674,7 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"ingressBps\x12\x1d\n" +
 	"\n" +
 	"egress_bps\x18\x02 \x01(\x04R\tegressBps\x12\x18\n" +
-	"\ablocked\x18\x03 \x01(\bR\ablocked\"\xff\x03\n" +
+	"\ablocked\x18\x03 \x01(\bR\ablocked\"\xa2\x04\n" +
 	"\n" +
 	"Attachment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
@@ -3675,7 +3696,8 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\btx_bytes\x18\f \x01(\x04R\atxBytes\x125\n" +
 	"\x06egress\x18\r \x01(\v2\x1d.kild.network.v1.EgressPolicyR\x06egress\x12&\n" +
 	"\x0fegress_tx_bytes\x18\x0e \x01(\x04R\regressTxBytes\x12&\n" +
-	"\x0fegress_rx_bytes\x18\x0f \x01(\x04R\regressRxBytes\"M\n" +
+	"\x0fegress_rx_bytes\x18\x0f \x01(\x04R\regressRxBytes\x12!\n" +
+	"\fprefer_local\x18\x10 \x01(\bR\vpreferLocal\"M\n" +
 	"\x0eAttachResponse\x12;\n" +
 	"\n" +
 	"attachment\x18\x01 \x01(\v2\x1b.kild.network.v1.AttachmentR\n" +

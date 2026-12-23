@@ -476,6 +476,16 @@ export declare type AttachRequest = Message<"kild.network.v1.AttachRequest"> & {
    * @generated from field: kild.network.v1.EgressPolicy egress = 7;
    */
   egress?: EgressPolicy | undefined;
+
+  /**
+   * While this workload is attached here, its aliases resolve on this node to
+   * the ones on this node only, not to those SetRemoteNames told of (D360): a
+   * proxy that runs everywhere is used where it is, also when the machine of
+   * another copy is gone and nobody can say so. Components without mesh ignore it.
+   *
+   * @generated from field: bool prefer_local = 8;
+   */
+  preferLocal: boolean;
 };
 
 /**
@@ -746,6 +756,13 @@ export declare type Attachment = Message<"kild.network.v1.Attachment"> & {
    * @generated from field: uint64 egress_rx_bytes = 15;
    */
   egressRxBytes: bigint;
+
+  /**
+   * as in AttachRequest
+   *
+   * @generated from field: bool prefer_local = 16;
+   */
+  preferLocal: boolean;
 };
 
 /**

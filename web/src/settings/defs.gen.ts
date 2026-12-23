@@ -116,6 +116,7 @@ export interface SettingValues {
   "ui.canvas.group.min_width": number;
   "ui.canvas.group.padding": number;
   "ui.canvas.group.width": number;
+  "ui.canvas.group_parts": boolean;
   "ui.canvas.guides": boolean;
   "ui.canvas.guides.threshold": number;
   "ui.canvas.input.left_drag": "pan" | "select";
@@ -2326,6 +2327,18 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 160,
     "max": 4000,
     "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.canvas.group_parts",
+    "kind": "bool",
+    "default": false,
+    "title": "Show parts of groups",
+    "description": "Show the members, voters, proxies and volumes of a high-availability database as cards of their own. Off: a group is one card.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
     "client": true
   },
   {

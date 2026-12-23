@@ -81,7 +81,7 @@ func (m *fleetMachines) List() []placement.Node {
 	for _, p := range list {
 		n := placement.Node{ID: p.ID, Name: p.Name, Region: p.Region, Arch: p.Arch, Out: p.Out, Gone: p.Away, MemoryFree: p.MemoryFree, MemoryTotal: p.MemoryTotal, DiskFree: p.DiskFree}
 		if off && n.Out == "" {
-			n.Out = "Services on several nodes are switched off (features.placement)"
+			n.Out = "Services on several nodes are switched off (turn it on: kild flags on flags.placement)"
 		}
 		out = append(out, n)
 	}
@@ -521,10 +521,12 @@ func (s *Server) registerPlacement() {
 func (s *Server) placementOptions() PlacementOptions {
 	f := s.fleet
 	out := PlacementOptions{Nodes: []nodes.Option{}, Regions: []PlacementRegion{}, Strategy: placement.SetStrategy.Get(s.cfg, config.Instance)}
-	if out.On = f.On(); !out.On {
+	list := f.List()
+	// Rows outlive the last node: with one machine left there is nothing to choose, unless something is still placed elsewhere.
+	if out.On = f.On() && (len(list) > 1 || f.Book.Away()); !out.On {
 		return out
 	}
-	for _, n := range f.List() {
+	for _, n := range list {
 		o := nodes.Option{ID: n.ID, Name: n.Name, Arch: n.Arch, Region: n.Region, Usable: n.Out == "", Reason: n.Out}
 		if n.ID == placement.Server && !placement.SetUseServer.Get(s.cfg, config.Instance) {
 			o.Usable, o.Reason = false, "Services are kept off the server's own machine (placement.use_server)"
@@ -549,7 +551,7 @@ func (s *Server) placementOptions() PlacementOptions {
 // maxReplicas is what a service may run, over all its regions.
 const maxReplicas = 10
 
-// placementProp is where a service's replicas go (Settings, Deploy). The web widget "placement" draws it, only while there are nodes.
+// placementProp is where a service's replicas go (Settings, Resources). The web widget "placement" draws it, only while there are nodes.
 var placementProp = x{"x-kild-impact": "restart", "type": "object", "title": "Where it runs",
 	"description": "With more than one node: how many replicas in which region, or only on some nodes. Left out: anywhere, on different nodes first.",
 	"properties": x{
@@ -859,12 +861,16 @@ func (s *Server) registerVolumeMoves(tags []string) {
 				}
 				to := in.Body.To
 				if to == "" {
-					if i := slices.IndexFunc(plan.Targets, func(x deploy.MoveTarget) bool { return x.Fits }); i >= 0 {
-						to = plan.Targets[i].Node
+					i := plan.Best(func(deploy.MoveTarget) bool { return true })
+					if i < 0 {
+						var why []string
+						for _, x := range plan.Targets {
+							why = append(why, x.Name+": "+firstNonEmpty(x.Why, "it cannot take it now"))
+						}
+						return nil, problem(http.StatusConflict, "no_node_fits", "No node can take volume "+t.res.Name+" now",
+							strings.Join(why, ". ")+". Change that, or add a node (Settings, Nodes).")
 					}
-				}
-				if err := s.deploy.RestoreTo(ctx, t.env.ID, t.resID, to); err != nil {
-					return nil, s.fail(err)
+					to = plan.Targets[i].Node
 				}
 				b, err := s.st.GetBackup(ctx, id)
 				if err != nil {
@@ -875,6 +881,10 @@ func (s *Server) registerVolumeMoves(tags []string) {
 					if _, _, err := s.Authz.Env(ctx, p, authz.Read, b.EnvironmentID); err != nil {
 						return nil, s.fail(err)
 					}
+				}
+				// Last: the choice counts for the next restore of the volume, so nothing refused above may leave it behind.
+				if err := s.deploy.RestoreTo(ctx, t.env.ID, t.resID, to); err != nil {
+					return nil, s.fail(err)
 				}
 				if out.Body.Restore, err = s.backupService().StartRestore(ctx, backup.RestoreRequest{BackupID: id, TargetEnvironmentID: t.env.ID, TargetResourceID: b.ResourceID}); err != nil {
 					return nil, s.fail(err)

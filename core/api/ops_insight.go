@@ -704,7 +704,7 @@ func (s *Server) registerInsightOps() {
 				if in.Body.NodeID == "" || in.Body.NodeID == n.ID {
 					f := insight.FitOn(n, specs)
 					if n.Remote && !FlagPlacement.On(s.cfg, config.Instance) {
-						f.Fits, f.Blocking = false, append(f.Blocking, "Services on several nodes are switched off (features.placement), so nodes only take sandboxes, coding tasks and dev boxes.")
+						f.Fits, f.Blocking = false, append(f.Blocking, "Services on several nodes are switched off, so nodes only take sandboxes, coding tasks and dev boxes. Turn it on: kild flags on flags.placement")
 					}
 					out.Nodes = append(out.Nodes, f)
 				}

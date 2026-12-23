@@ -55,3 +55,34 @@ func TestMoveVolumeRights(t *testing.T) {
 	ci.fails(403, "forbidden", "DELETE", volume+"/copies/server?confirm=true", nil)
 	owner.fails(404, "no_volume", "DELETE", volume+"/copies/server?confirm=true", nil)
 }
+
+// TestOneMachineAgain: what was placed while there was a node keeps its rows,
+// and with the last node gone there is nothing left to choose or to show.
+func TestOneMachineAgain(t *testing.T) {
+	h := nodeHarness(t)
+	h.fakes()
+	owner := h.setupOwner()
+	on := func() (o struct {
+		On    bool
+		Nodes []any
+	}) {
+		owner.ok("GET", "/v1/placement", nil, &o)
+		return o
+	}
+	if on().On {
+		t.Fatal("placement shows with one machine")
+	}
+	owner.node("berlin")
+	owner.ok("POST", "/v1/nodes/berlin/cordon", nil, nil) // the service goes to the server
+	p := owner.project("alone")
+	id, _ := owner.stageService(p.Environment.ID, "web")
+	owner.ok("POST", "/v1/environments/"+p.Environment.ID+"/changeset/apply", map[string]any{"deploy": true}, nil)
+	owner.waitStatus(p.Environment.ID, id, func(s statusOut) bool { return s.State == "active" })
+	if o := on(); !o.On || len(o.Nodes) != 2 {
+		t.Fatalf("with a node: %+v", o)
+	}
+	owner.ok("DELETE", "/v1/nodes/berlin?confirm=berlin&work=delete", nil, nil)
+	if o := on(); o.On || len(o.Nodes) != 0 {
+		t.Fatalf("placement still shows after the last node left: %+v", o)
+	}
+}

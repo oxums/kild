@@ -81,6 +81,13 @@ func TestVolumeDriverOfMount(t *testing.T) {
 	w := newWorld(t)
 	disks, err := w.spy.Host.Create(w.ctx, component.CreateRequest{Component: "v/fake", Name: "disks"})
 	must(t, err)
+	for end := time.Now().Add(15 * time.Second); ; time.Sleep(5 * time.Millisecond) { // a new driver takes calls a moment later
+		if s, _ := w.spy.Host.Get(disks.ID); s.State == component.StateServing {
+			break
+		} else if time.Now().After(end) {
+			t.Fatalf("the driver is %s: %s", s.State, s.LastError)
+		}
+	}
 	volID, loose := domain.NewID("res"), domain.NewID("res")
 	for _, id := range []string{volID, loose} {
 		w.doc.Resources[id] = &domain.Resource{Kind: domain.KindVolume, Name: "data-" + id[len(id)-4:],

@@ -285,7 +285,7 @@ func (s *Server) registerAuth() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "create-token", Method: http.MethodPost, Path: "/v1/me/tokens", Tags: []string{"Tokens"},
 		Summary: "Create an API token", DefaultStatus: http.StatusCreated,
-		Description: "Needs a signed-in session (tokens cannot mint tokens). Lifetimes are capped per type (tokens.project.max_lifetime, tokens.deploy.max_lifetime, auth.token.max_lifetime); limits and the scope catalog: GET /v1/token-options."},
+		Description: "Needs a signed-in session, or a personal token with every scope (the new one cannot outlive it). Lifetimes are capped per type (tokens.project.max_lifetime, tokens.deploy.max_lifetime, auth.token.max_lifetime); limits and the scope catalog: GET /v1/token-options."},
 		func(ctx context.Context, in *tokenIn) (*tokenOut, error) {
 			p, err := me(ctx)
 			if err != nil {

@@ -50,8 +50,8 @@ var (
 
 const jobIdemPrune = "idempotency.prune"
 
-// paths whose answers carry a fresh session cookie or a node's join secret are never kept or replayed.
-var idemSkip = []string{"/v1/session", "/v1/setup", "/v1/live", "/v1/nodes/join-tokens"}
+// paths whose answers carry a fresh session cookie, a node's join secret or an API token are never kept or replayed.
+var idemSkip = []string{"/v1/session", "/v1/setup", "/v1/live", "/v1/nodes/join-tokens", "/v1/me/tokens"}
 
 // idemSkipLike are the same with ids in them: answers that show an automation's signing secret.
 var idemSkipLike = []string{"/v1/projects/*/automations", "/v1/automations/*/incoming/*/secret"}
@@ -70,7 +70,7 @@ func (m *idempotency) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Header.Get("Idempotency-Key")
 		p := principalFrom(r.Context())
-		if r.Method != http.MethodPost || key == "" || p == nil || skipIdem(r.URL.Path) {
+		if !idemMethod(r) || key == "" || p == nil || skipIdem(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -144,6 +144,15 @@ func (m *idempotency) middleware(next http.Handler) http.Handler {
 		}()
 		next.ServeHTTP(rec, r)
 	})
+}
+
+// idemMethod: every POST, and the writes of one resource by its key (D376). Creating with
+// If-None-Match is a PUT whose repeat would answer that the resource is already there.
+func idemMethod(r *http.Request) bool {
+	if r.Method == http.MethodPost {
+		return true
+	}
+	return r.Method != http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/environments/") && strings.Contains(r.URL.Path, "/iac/")
 }
 
 func skipIdem(path string) bool {

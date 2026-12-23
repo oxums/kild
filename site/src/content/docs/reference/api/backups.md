@@ -1461,7 +1461,7 @@ POST /v1/restores/{id}/swap
 
 Operation id `swap-restore` · token or session
 
-Stages a changeset that adds the restored volume and points the resource at it. confirm must be the target resource's name. Review and deploy the changeset to go live; the old volume stays (detached) until you delete it.
+Stages a changeset that adds the restored volume and points the resource at it. confirm must be the target resource's name. Review and deploy the changeset to go live; the old volume stays (detached) until you delete it. A high-availability group has no changeset: it restarts from the restored data at once, so this asks for what a deploy asks for (deploy rights, approval, open windows).
 
 ### Parameters
 
@@ -1487,6 +1487,6 @@ Stages a changeset that adds the restored volume and points the resource at it. 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `changesetId` | `string` | yes | The staged changeset; review and deploy it to put the restored data live. |
+| `changesetId` | `string` | yes | The staged changeset; review and deploy it to put the restored data live. Empty for a high-availability group: it restarts from the restored data at once. |
 | `restore` | `Restore` | yes |  |
 

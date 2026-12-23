@@ -143,7 +143,7 @@ Key-value resources on the canvas: services read and write keys through the data
 
 **Nodes** · _visible to the dashboard_
 
-Add more machines to this Kild and run sandboxes, coding tasks and dev boxes on them.
+Add more machines to this Kild and run services, databases, sandboxes, coding tasks and dev boxes on them.
 
 | | |
 |---|---|

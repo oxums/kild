@@ -18882,7 +18882,7 @@ export type Supported = {
 
 export type SwapResult = {
     /**
-     * The staged changeset; review and deploy it to put the restored data live.
+     * The staged changeset; review and deploy it to put the restored data live. Empty for a high-availability group: it restarts from the restored data at once.
      */
     changesetId: string;
     restore: Restore;

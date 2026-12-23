@@ -10901,7 +10901,7 @@ export const resumeRestore = <ThrowOnError extends boolean = false>(options: Opt
 /**
  * Swap the restored data in
  *
- * Stages a changeset that adds the restored volume and points the resource at it. confirm must be the target resource's name. Review and deploy the changeset to go live; the old volume stays (detached) until you delete it.
+ * Stages a changeset that adds the restored volume and points the resource at it. confirm must be the target resource's name. Review and deploy the changeset to go live; the old volume stays (detached) until you delete it. A high-availability group has no changeset: it restarts from the restored data at once, so this asks for what a deploy asks for (deploy rights, approval, open windows).
  */
 export const swapRestore = <ThrowOnError extends boolean = false>(options: Options<SwapRestoreData, ThrowOnError>): RequestResult<SwapRestoreResponses, SwapRestoreErrors, ThrowOnError> => (options.client ?? client).post<SwapRestoreResponses, SwapRestoreErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

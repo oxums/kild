@@ -52,7 +52,7 @@ In the queue's Settings, **Push** sends each message to a service or a function 
 - A sleeping service is woken when a message is due, and the wait does not count as an attempt. An idle queue never wakes it.
 - A stopped target holds the messages and the queue says why. A deleted one pauses delivery until you pick another target.
 
-A function can instead consume a queue with a **queue trigger** naming it. A trigger that names a queue resource uses it; any other name uses the function queue Kild keeps for itself. Messages already waiting under that name move to the queue resource when it is created, without losing or doubling any.
+A function can instead consume a queue with a **queue trigger** naming it (how the handler looks: [in Python, Java, PHP and other languages](/guides/function-languages/), [in WebAssembly](/guides/webassembly-functions/#schedules-and-queues)). A trigger that names a queue resource uses it; any other name uses the function queue Kild keeps for itself. Messages already waiting under that name move to the queue resource when it is created, without losing or doubling any.
 
 ## Pull from your own code
 

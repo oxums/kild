@@ -7,7 +7,52 @@ sidebar:
 
 import { Aside } from '@astrojs/starlight/components';
 
-**f/source** builds a function from its files. Pick the language when you add the function; it starts with a file that has all three handlers, one for HTTP, one for schedules and one for queues. Delete what you do not need.
+**f/source** builds a function from its files and runs it as a container. Take it when you want a language's usual packages and its whole standard library. For JavaScript that starts in milliseconds use f/deno, and for WebAssembly [f/wasm](/guides/webassembly-functions/).
+
+## What the server needs
+
+- The component **f/source** in **Settings › Components**, with a container backend (Docker, for example) and **b/dockerfile**, which builds the image.
+- Internet while it builds: the base images come from Docker Hub and Microsoft, the packages from the language's own registry.
+- Memory for the compiler: up to 2 GB for Go, Rust, Java and .NET (**Build memory**).
+
+## Add a function
+
+1. On the canvas, **Add → Function**. Give it a **Name**, pick the **Runner** with f/source below its name, and a **Language**. Turn on **Anyone can call it** when it should answer without a login.
+2. It deploys at once, with a starter that has all three handlers: HTTP, schedules and queues. The first build downloads the language's image and takes a few minutes. Later ones are faster.
+3. Open its **Code** tab, change the code, and press **Deploy** (Ctrl+S, ⌘S). Delete the handlers you do not need.
+4. Try it under **Test**. Its address, schedules, queues, timeout, memory and concurrency are under **Triggers & limits**.
+5. What it needs to know, such as a password, goes in the **Variables** tab. It is there while the function runs, and not while it is built.
+
+In a terminal you can watch, redeploy and roll back, but not write the code:
+
+```sh
+kild functions                      # all functions
+kild function hello logs -f         # what it prints
+kild function hello invocations     # its calls, with status and time
+kild redeploy hello                 # build and start the deployed code again
+```
+
+Through the API, with a token from **Settings › API tokens**. `GET /v1/function-runners` lists the runners with their ids:
+
+```sh
+curl --fail-with-body -H "Authorization: Bearer $KILD_TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "hello", "runner": "'"$RUNNER_ID"'", "preset": "python"}' \
+  "https://kild.example.com/v1/environments/$ENVIRONMENT_ID/functions"
+```
+
+`PUT /v1/functions/{id}` saves its files and deploys them. Both are in the [API reference](/reference/api/functions/).
+
+<Aside type="caution">
+Change the code in the dashboard or through this API, not in a [project file](/guides/project-file-in-typescript/). Kild works out how to build a function when it is saved there, and `kild apply` does not do that.
+</Aside>
+
+### Undo
+
+- An edit that is not deployed: **Discard edits** in the Code tab.
+- A deployment: right-click an older one in the **Deployments** tab for **Rollback to this**, or `kild service hello rollback`.
+- The function: right-click it on the canvas for **Delete**, or `kild service hello delete`.
+
+## Handlers
 
 | Language | Entry | HTTP | Schedule | Queue | Packages |
 |---|---|---|---|---|---|
@@ -24,6 +69,8 @@ import { Aside } from '@astrojs/starlight/components';
 
 A queue handler returns the ids of the messages to deliver again later. When it fails, the whole batch comes again. In Java and .NET the class has the name of its file.
 
+In Python, handlers may be plain (`def`) or `async def`. All `async` handlers share one thread, so one that waits with `time.sleep` or `requests` holds up every other call. Use `def` for those: each call gets a thread of its own.
+
 ## Packages and lock files
 
 Kild installs what the dependency file asks for. Without its lock file it installs too, with a warning: the next build may get other versions. When only your code changed, the packages are not installed again, unless they need your code (a local package, an install script).
@@ -32,20 +79,12 @@ Kild installs what the dependency file asks for. Without its lock file it instal
 - **Ruby** compiles gems with C code. A gem that needs a system library while it runs needs a **Ruby image** with that library.
 - **Java** is built with Maven when there is a `pom.xml`, otherwise with `javac`. Gradle is not supported.
 - **Go** and **Rust** become one program in an Alpine image. Go is built without cgo.
+- **TypeScript** runs in Node and Bun without a build step. Types are removed, not checked: run `npx tsc --noEmit` yourself.
+- **Private packages**: the function's variables are not there during the build, so a login cannot come from one. Put the package's code among the function's files, or build an image yourself and run it as a service.
 
 ## Streaming
 
 On the function's own domains (Settings › Networking), what a handler writes and flushes reaches the client while the function still runs, in every language. At `/fn/<id>/` and `/v1/functions/<id>/invoke/` the client gets the answer once it is whole. When it fails half way, the connection is cut, so the client can tell that the answer is not whole. A failure before the first byte is a 500 with the message; the stack is in the function's logs.
-
-## When a build fails
-
-The build log of a compiled language starts with your file and line, then the compiler's own output:
-
-```txt
-function.go:12:5: undefined: x
-```
-
-If the compiler ran out of memory, the log names the setting to change. A function without any of the handlers is refused when you save it, with what was found and what is expected.
 
 ## Settings
 
@@ -55,7 +94,24 @@ If the compiler ran out of memory, the log names the setting to change. A functi
 - **Build memory** for Go, Rust, Java and .NET.
 - **Start limit**: how long a new or waking function may take until it listens on its port. A function's own `healthcheckTimeout` wins.
 
-A changed setting reaches a function at its next save and deploy.
+A changed setting reaches a function when you deploy an edit in its Code tab. **Redeploy** builds it the way it was saved.
+
+These variables of a function (its **Variables** tab) tune the server around your code. They count from the next deployment on:
+
+| Variable | Language | Default | What it does |
+|---|---|---|---|
+| `JAVA_OPTS` | Java | `-XX:+UseSerialGC -XX:TieredStopAtLevel=1` | Options of the Java process. The default starts fast; `-XX:+UseG1GC` suits a function that computes a lot |
+| `PHP_WORKERS` | PHP | One per 16 MB of memory, 4 to 64; 32 without a memory limit | Calls at the same time |
+| `PHP_MEMORY_LIMIT` | PHP | `128M` | Memory one call may use |
+| `RUBY_THREADS` | Ruby | `16` | Calls at the same time |
+
+## Limits
+
+- At `/fn/<id>/` and `/v1/functions/<id>/invoke/`, a request and an answer may each be 6 MiB (`functions.http.max_body`).
+- There, and for schedules and queues, a call may take 30 seconds (`functions.invoke.timeout`). A function's own **Timeout** goes up to 30 minutes (`functions.invoke.max_timeout`).
+- On the function's own domains neither applies. Requests go straight to the container, so they are not listed under **Invocations** either.
+- The code is what you type or upload. f/source does not read it from a repository; for that, add a service.
+- A **Java** function answers 400 when the address has a raw `|`, `^`, `{`, `}`, `\` or backtick in it: Java's own server refuses it. Encode them (`encodeURIComponent` in JavaScript).
 
 ## Large functions
 
@@ -64,3 +120,127 @@ The files of a function go to the builder as an archive, so their size is limite
 <Aside type="note">
 File names may have spaces, quotes and any letters. Line breaks and other control characters are refused.
 </Aside>
+
+## Troubleshooting
+
+Start with the message: it says what is wrong, where, and usually how to fix it. Search this page for a part of it. If the function does not deploy, look at the build log first. If it deploys and then fails, look at its logs.
+
+### Where to look
+
+| To see | In the dashboard | In a terminal |
+|---|---|---|
+| Why a build or a start failed | **Deployments**, the deployment, its build log and runtime logs | `kild logs <name> --build --deployment dep_…` |
+| What the function prints, and the stack of an error | **Code** tab, **Logs** | `kild function <name> logs` |
+| Its calls, with status and time | **Code** tab, **Invocations** | `kild function <name> invocations` |
+| Whether the runner and the builder work | **Settings › Components**, the component | `kild doctor --remote` |
+| The server's own log | | on the server: `journalctl -u kild -n 50` |
+
+### It cannot be saved
+
+"Couldn't create the function", "Couldn't deploy" and "The function has errors" come with one of these. Nothing was changed: the old version still runs.
+
+| What you see | What it means | What to do |
+|---|---|---|
+| "… defines no function Kild could call", "… but none of the handlers Kild calls" | The entry has none of the three handlers | Name one as in [the table](#handlers). Upper and lower case count |
+| "the entry file … is not among the function's files" | It was renamed or deleted | In the menu of the file with the handlers, choose **Make it the entry file** |
+| "… is package main, but Kild brings the main package" | Go: Kild has its own `main` | Write `package function`, and move what `main` does into `Handle` |
+| "go.mod has no module line with a valid path" | Go | `module example.com/hello` as the first line |
+| "a Rust function needs a Cargo.toml", "its entry is src/lib.rs" | Rust: a function is a library | Add `Cargo.toml` with a `[package]` name; put the handlers in `src/lib.rs` |
+| "… defines no class …", "… is not named like a class" | Java, .NET: Kild calls the class with the entry file's name | Rename the file or the class: `Function` in `Function.java` |
+| "the class … is not public" | .NET | `public class Function` |
+| "there are … .csproj files at the top of the function" | .NET: Kild cannot know which one to build | Keep one there and move the others into folders |
+| "… is a name Kild's build uses", "… is a folder, but the build reads a file of that name", "… is a file and a folder at once" | The name is taken | Rename it |
+| "… has a line break or another control character in its name", "… is longer than the 255 bytes" | A file name the build cannot take | Rename it |
+| "the files add up to … bytes, over the …-byte limit" | They may be 1 MiB together | Leave out what a package manager installs, move data to a bucket, or see [Large functions](#large-functions) |
+| "This runner cannot fetch code" | f/source takes typed and uploaded files only | Set the source back to Manual, or deploy the repository as a service |
+| "no builder is set up that builds Dockerfiles" | | An admin adds or turns on **b/dockerfile** in **Settings › Components** |
+
+### Warnings
+
+"Created with a warning" and "Deployed with a warning": the function works.
+
+| What you see | What to do |
+|---|---|
+| "… has no lock file" | Add the file that the tool in the message writes. Without it, a later build may get other versions |
+| "requirements.txt has packages without an exact version" | Write `name==1.2.3`. `pip freeze` lists the versions you have |
+
+### The build fails
+
+The build log of a compiled language starts with your file and line, then the compiler's own output:
+
+```txt
+function.go:12:5: undefined: x
+```
+
+| What you see | What it means | What to do |
+|---|---|---|
+| A file, a line and a message | An error in your code | Fix that line and deploy |
+| "The compiler ran out of memory" | It reached its own limit, or the server has no more | Own limit (`OutOfMemory`): raise **Build memory** of the language. Killed: lower it, or give the server more memory |
+| "`npm ci` can only install packages when your package.json and package-lock.json are in sync" | Only one of the two files was changed | `npm install` on your computer, then copy both files |
+| "lockfile had changes, but lockfile is frozen" | The same, with Bun | `bun install`, then copy `package.json` and the lock file |
+| "git: not found", "Cannot find command 'git'" | A package comes from a git address, and the image has no git | Use the version from the registry, or set an image with git, like `node:24` or `python:3.13`, as **Node image** or **Python image** |
+| "Failed building wheel for …", "error: command 'gcc' failed" | Python: there is no ready made file of the package, and the slim image has no compiler | Use a version with a wheel for this Python, or set **Python image** to `python:3.13` |
+| "No matching distribution found for …" | Python: the name or version is wrong, or not made for this Python | Check both on [pypi.org](https://pypi.org) |
+| "no required module provides package …", "missing go.sum entry", "updates to go.mod needed" | Go: `go.mod` and `go.sum` do not fit the code | `go mod tidy`, then copy both files |
+| "go.mod requires go >= …" | Go: it wants a newer Go than the image has | Lower the `go` line, or set a newer **Go build image** |
+| "unresolved import", "use of unresolved module" | Rust: the crate is not in `Cargo.toml` | `cargo add <crate>`, then copy `Cargo.toml` and `Cargo.lock` |
+| "Your Ruby version is …, but your Gemfile specified …" | Ruby | Change the `ruby` line in the `Gemfile`, or set **Ruby image** to that version |
+| "package … does not exist" | Java: the library is not in `pom.xml` | Add it as a `<dependency>` |
+| "A compatible .NET SDK was not found" | `global.json` asks for another SDK | Delete `global.json`, or set **.NET build image** to that version |
+| "error CS5001" | .NET: the project is a program and has no `Main` | Remove `<OutputType>Exe</OutputType>`: a function is a library |
+| "failed to resolve source metadata", "toomanyrequests" | The base image cannot be downloaded: no internet, a wrong image name, or Docker Hub's limit | Check the image in **Settings › Components**. From the server: `docker pull <image>`. With the limit, wait or log in to Docker Hub |
+| "no space left on device" | The disk is full | `docker system df` shows what takes the space |
+| "The inline Dockerfile is … bytes, over the …" | The build plan is larger than allowed | `kild config set deploy.build.dockerfile_inline_max_bytes <bytes>` |
+
+### It builds, but does not start
+
+| What you see | What it means | What to do |
+|---|---|---|
+| "The function did not listen on port … within …" | Code outside of the handlers takes too long, or waits for something: a database, a download | Move it into a handler. Or raise the language's **Start limit**, or **Health check timeout** in the function's **Settings › Deploy** |
+| "Exited with code … while starting." | Code outside of the handlers failed. The lines above it say why | Fix the error in the log. A missing variable is common: add it in **Variables** |
+| "Cannot find module", "No module named …", "Class … not found", "cannot load such file" | A package that is not in the dependency file | Add it there and deploy |
+| "… for running out of memory … while starting" | It needs more than its limit | Raise **Memory limit** in **Settings › Resources** |
+| "kild: PORT is …, which is not a port" | The variable `PORT` was changed | Remove it from **Variables** |
+| "port … cannot be opened" | The function's own code listens on it too | Do not start a server: Kild brings it. Export the handler |
+| "kild: the function did not start, the error is above" | Java: the class could not be loaded or created | Read the error above it. The class needs a constructor without parameters |
+| "… cannot be called: Kild needs one public method of the shape …", "… is async void" | .NET: a handler has other parameters or returns something else | Write it like the shape in the message; `async Task`, not `async void` |
+| "kild: … cannot be loaded, the error is above" | PHP: a syntax error | Fix the line it names |
+| "kild: Apache ended by itself" | PHP: the web server stopped | Its error is above. Without one, it was most likely out of memory: raise **Memory limit** |
+| "kild: … has no call method" | Ruby: a handler is not a lambda | `HANDLE = ->(env) { [200, {}, ["hi"]] }` |
+
+### It runs, but answers with an error
+
+| What you see | What it means | What to do |
+|---|---|---|
+| 500, "The function threw" | An exception in a handler | The function's log has the stack |
+| "fetch() returned …, not a Response to send" (500) | Node, Bun: the handler returned nothing, or a plain value | `return new Response("hi")`, or `Response.json(data)` |
+| "the header … has a line break or a character that headers cannot have" | Python | Encode the value: `urllib.parse.quote(value)` |
+| "the status … is not one of an answer", "the body is of type …" | Python: the `Response` has a wrong value | A status from 200 to 599; `str`, `bytes` or an iterable of them as the body |
+| 500, "The page ended too early" | PHP: the page called `exit` before a schedule or queue could call its handler | Move the code that answers HTTP into `function handle()` |
+| 500, "The shim failed" | The request itself could not be read, for example because of a broken `Host` header | Look at who sends it. If it is a normal request, please report it |
+| 501, "No fetch handler", "No scheduled handler", "No queue handler" | It has a trigger, but not the handler for it | Add the handler, or remove the trigger |
+| 400, "Unknown trigger" | Kild and the function are of different versions | Deploy an edit in the Code tab |
+| 400, "Bad Request … URISyntaxException" | Java, and the address has a character that must be encoded | See [Limits](#limits) |
+| 404, "Not a public function" | It was called at `/fn/<id>/` and is private | Turn on **Public** in **Triggers & limits** and deploy, or call `/v1/functions/<id>/invoke/` with an API token |
+| 401, "Not signed in", or 403, "Not allowed" | It was called at `/v1/functions/<id>/invoke/` | Send an API token that may deploy in its environment: `Authorization: Bearer …` |
+| 408 | PHP: the body of the request came too slowly, under 500 bytes a second | Send it faster, or in smaller parts |
+| 413, "Request too large" | Over 6 MiB | Use a [domain of its own](#streaming), send large files to a bucket, or raise `functions.http.max_body` |
+| 431 | Node, Bun: more than 16 KB of headers, mostly cookies | Send fewer |
+| 502, "The function's response is larger than … bytes" | The same limit, for the answer | Use a [domain of its own](#streaming), which streams, or raise the setting |
+| 502, "The function did not answer" | It ended during the call, or the connection was cut | Its log and the **Metrics** tab: often it ran out of memory |
+| 503, "Not deployed" | No deployment of it is running | **Deployments** says why the last one failed |
+| 504, "Timed out after …" | The call took longer than its timeout | Raise **Timeout** in **Triggers & limits**, up to `functions.invoke.max_timeout` |
+
+### It runs, but does not do what you expect
+
+- **The answer breaks off, or the browser says the connection was reset.** The handler failed after its answer began. The log has the error. "the answer was cut: its body is longer than its content-length" (Node, Bun; or "shorter") means that the handler set `content-length` itself and it is wrong: leave it out.
+- **The old code answers.** The line under the editor says "Edited, not deployed yet": press **Deploy**.
+- **A changed variable has no effect.** It counts from the next deployment on.
+- **A changed image or limit in Settings › Components has no effect.** Deploy an edit in the Code tab. **Redeploy** keeps the old one.
+- **A queue message comes again and again.** The handler fails, or takes longer than the message is hidden. See **Invocations**.
+- **Python answers one call at a time.** An `async` handler waits with blocking code. [Use `def`](#handlers).
+- **A global variable forgets its value.** The function sleeps when nobody calls it, and starts fresh. Keep the value in a [store](/guides/kv/). To keep it awake, turn off **Sleep when idle** in **Settings › Resources**.
+- **The first call after a while is slow.** It wakes up. Turn off **Sleep when idle**, or start faster: less code outside of the handlers.
+- **Files it writes are gone.** They live as long as the container. Use a bucket.
+
+Still stuck? `kild doctor --remote --bundle kild-diagnostics.txt` writes a file for a bug report, without secrets. The [general troubleshooting page](/guides/troubleshooting/) covers the server itself.

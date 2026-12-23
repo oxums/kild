@@ -24,7 +24,13 @@ On a machine with internet, download it for the server's kind of processor (`amd
 kild helpers fetch f-wasm --os linux --arch amd64 --data ./usb
 ```
 
-Copy the folder `usb/helpers/f-wasm` into `helpers` in Kild's data folder (`/var/lib/kild/helpers`), readable by the user Kild runs as. Kild finds it there by itself.
+Copy the whole folder `usb/helpers/f-wasm`, not only the program in it, into `helpers` in Kild's data folder:
+
+```sh
+sudo cp -r ./usb/helpers/f-wasm /var/lib/kild/helpers/ && sudo chown -R kild: /var/lib/kild/helpers/f-wasm
+```
+
+Kild finds it there by itself. The hidden file `.kild-helper.json` next to the program says that it is complete: without it, Kild does not use it. After an update of Kild without internet the f-wasm from before goes on running until you copy the new one.
 
 An `f-wasm` that you put next to the `kild` program, on `PATH` or in `~/.local/bin` of Kild's user comes before the downloaded one, and Kild does not update it. **Did you build it before Kild could download it?** Then remove your copy: `rm ~/.local/bin/f-wasm`. The `binary` setting in **Settings → Components → f/wasm** takes any other path.
 
@@ -646,6 +652,15 @@ A **501** "No fetch handler", "No scheduled handler" or "No queue handler" from 
 | "no shared compiled code for a function: its runner compiles it" in the server's log | Compiling ahead failed; the function runs all the same | Nothing. The line ends with the reason; `functions.wasm.cache.shared` turns sharing off |
 | "The component comes from elsewhere" on upload | Its source is Git file, Build output or Registry | Set **Settings → Source** to Manual, or change it at the source |
 | "the component is built for kild:function …" on deploy | It is for a newer version of the package than your Kild | Update Kild, or build with the WIT file of the version named |
+| "the component was not compiled and loaded within …" | A large component takes long the first time, or many functions deploy at once | Deploy again: what is compiled is kept. If that does not help, raise `compileTimeoutMs`, or `compileJobs` on a server with free processors |
+| "the runner process stopped while it loaded this version of the function" | Loading it ended the program that runs all functions, so Kild keeps this version out | Deploy again after a change, or an older version. The component's log says how the program ended. If the server was short of memory then, free some first |
+| "… ms is over this runner's limit", "… MiB is over this runner's limit" | The function asks for more than the component allows | Lower **Timeout** or **Memory**, or an admin raises `maxTimeoutMs` or `memoryBytes` |
+| "the component needs … of memory to start" | Its memory limit is below what it needs before the first line runs | Raise **Memory** |
+| "the component needs a table of … elements" | A very large program | An admin raises `tableElements` |
+| "the component has … memories and … tables" | It is put together from many modules | Build it from fewer, or raise `poolSlots` or `projectShare` |
+| "f-wasm did not get ready in time" | The server is very busy or slow | Raise `startTimeoutMs` on the component |
+| "This system has too little address space" in the component's log | The server limits the address space of a program | Lower `poolSlots`. Functions run all the same, only slower |
+| "did not start inside gVisor" | `runsc` does not work on this server | Try `runsc do true` as Kild's user. `gvisor: auto` goes on without it, `off` stops trying |
 | "it is a precompiled .cwasm that no admin trusts" | See [How safe is it](#how-safe-is-it) | Upload the `.wasm` it was made from |
 
 ### Importing a Spin app
@@ -684,9 +699,29 @@ A **501** "No fetch handler", "No scheduled handler" or "No queue handler" from 
 | 504, "did not finish within 30 s" | The timeout | Raise **Timeout**. Raising only `functions.invoke.timeout` does nothing above 30 s: the runner's `defaultTimeoutMs` applies too |
 | 429 or 503 at busy times | All calls the function, or the server, may run at once are running | Make calls shorter, or raise **Concurrency**, `poolSlots` or `projectShare`: the message names the one that was reached |
 | "Kild refused this function's request to …" in the log | One of the [three lists](#call-other-servers) | The line names the list and where to change it |
-| 403 `not_connected` from `kild.internal` | The function has no line to that resource, or its name is spelled differently | Draw the line on the canvas and apply the change. **Connections** on its page lists what it reaches |
-| 401 `token_expired` from `kild.internal` | The call has run for longer than its token is good | Read `kild.token` from `wasi:config` before the request, or raise `functions.token.ttl` |
-| 403 `sql_off` from `kild.internal` | SQL for functions is off on this server | An admin turns on `dataapi.sql.enabled` |
+| "Kild cannot reuse this function's instance" in the log | The line ends with the reason | Nothing is broken: each call gets a new instance |
+| "This call printed more than … lines" in the log | The rest is not kept | Print less, or raise `logLinesPerCall` on the component |
+
+These come from `kild.internal`, as `code` in the answer. `detail` next to it says how to fix it:
+
+| Status and `code` | Why | What to do |
+|---|---|---|
+| 401 `token_expired` | The call has run for longer than its token is good | Read `kild.token` from `wasi:config` before the request, or raise `functions.token.ttl` |
+| 403 `not_connected` | The function has no line to that resource, or its name is spelled differently | Draw the line on the canvas and apply the change. **Connections** on its page lists what it reaches |
+| 403 `token_verb` | The connection only reads, or only publishes | Give the function the variable with more rights: `KV_TOKEN`, or `QUEUE_TOKEN` |
+| 403 `no_function_tokens` | It is a preview of a pull request from a fork | Open the pull request from a branch of the repository itself |
+| 429 `rate_limited` | More requests per second than `dataapi.rate` (500) | Wait as long as `Retry-After` says, or put several values into one request |
+| 413 `too_large` | The request is over `dataapi.body.max_bytes` (1 MiB) | Send it in parts, or keep large data in a bucket |
+| 403 `sql_off` | SQL for functions is off on this server | An admin turns on `dataapi.sql.enabled` |
+| 403 `sql_permission` | The function's own user may not do this, or the table is in another schema | [What it may do](#sql). For a table that was just made, try again in a minute |
+| 400 `sql_not_allowed`, `sql_one_statement` | Functions cannot send this kind of statement, or more than one at a time | Use `batch` for several. Make tables in a migration, with your own login |
+| 422 `sql_failed` | The database refused the statement. Its own words are in `detail` | Correct the statement or `params` |
+| 409 `sql_retry` | Another transaction was in the way. Nothing was kept | Send it again |
+| 413 `sql_too_many_rows`, `sql_too_large` | The answer is over a limit | Add a `LIMIT` and read page by page |
+| 429 `sql_busy` | All connections of the function to this database are in use | Read each answer to its end, or raise `dataapi.sql.connections` |
+| 503 `sql_unavailable` | The database sleeps, restarts or is full | Try again in a moment, then look at its page |
+| 504 `sql_timeout` | The statement took too long. Nothing was kept | Look at it with `EXPLAIN`, or raise `dataapi.sql.timeout` |
+| 504 `sql_outcome_unknown` | The connection broke at the very end | Read the rows before you send it again: the change may be there |
 
 ### It runs, but does not do what you expect
 

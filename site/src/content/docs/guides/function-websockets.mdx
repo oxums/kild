@@ -81,5 +81,5 @@ All four can be set per project or environment. A function's own timeout (`limit
 Each session is one invocation with status 101: the Invocations tab shows its length, messages and bytes in and out, the close code and who closed it. **Replay in Test** opens it in WebSocket mode.
 
 <Aside type="caution">
-Process functions (f/source, f/oci) take WebSockets at their own domain, where the router passes them straight to the container. Kild's `/fn/` and invoke paths answer them 501.
+Process functions ([f/source](/guides/function-languages/), f/oci) take WebSockets at their own domain, where the router passes them straight to the container. Kild's `/fn/` and invoke paths answer them 501.
 </Aside>

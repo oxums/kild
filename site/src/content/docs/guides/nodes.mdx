@@ -329,7 +329,7 @@ Messages are listed in the words Kild uses, so you can search this page for the 
 | This machine **runs a Kild server** | Its agent works for that server | Use another machine, or uninstall the server there first |
 | This machine is **already a node** | It joined before | To join it again in its place: `kild nodes add --replace <name>`, then run that command on it. If it is a copy of that machine: `sudo kild agent leave`, then join with `--separate` |
 | **Adding nodes is switched off** | The nodes flag is off | Turn it on under **Settings › Flags** |
-| **Not ready** | containerd, gVisor or the network is missing, or a test sandbox did not start | Open the node: each failed check has its command. Then **Check again** |
+| **Not ready** | containerd, gVisor or the network is missing, or a test sandbox did not start | Open the node: each failed check has its command. Kild looks again every minute (`cluster.check.retry`), so it becomes ready by itself once that is fixed, or after a slow start. **Check again** does it at once |
 | **Needs update** | The node is newer than the server, or more than one minor version behind | Update the server first, then `kild nodes update berlin-1` |
 
 ### The network between machines

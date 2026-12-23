@@ -140,6 +140,7 @@ type member struct {
 	checks    []Check
 	checkedAt time.Time
 	checking  bool
+	checkRun  int    // the connection whose checks repeat (keepChecking)
 	problem   string // why the last check did not finish
 	updating  time.Time
 	updateErr string

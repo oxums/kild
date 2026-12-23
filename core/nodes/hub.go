@@ -175,11 +175,7 @@ func (s *Service) serveTunnel(w http.ResponseWriter, r *http.Request) {
 		s.changed(mem.id)
 	}
 	if first {
-		go func() {
-			if err := s.check(base, mem, true); err != nil && base.Err() == nil {
-				s.log.Warn("checking a node", "node", mem.id, "err", Clean(err.Error(), 400))
-			}
-		}()
+		go s.keepChecking(base, mem)
 	}
 }
 

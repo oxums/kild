@@ -1129,6 +1129,29 @@ func TestJoinWithMissingRequirements(t *testing.T) {
 	}
 }
 
+// A component that was slow after a reboot, or that somebody repaired there, does
+// not need another click. A node that lacks nothing is left alone.
+func TestCheckRepeatsUntilReady(t *testing.T) {
+	var runs atomic.Int32
+	r := newRig(t, func(o *Options) {
+		o.Inspect = func(context.Context, string, bool) ([]Check, error) {
+			switch n := runs.Add(1); n {
+			case 1:
+				return nil, errors.New("the component is still starting")
+			default:
+				return []Check{{Step: "sandboxes", Name: "A sandbox starts", OK: n > 2}}, nil
+			}
+		}
+	})
+	r.set("cluster.check.retry", 20)
+	r.joined("berlin-1")
+	eventually(t, "ready by itself", func() bool { return r.node("berlin-1").State == StateReady })
+	time.Sleep(100 * time.Millisecond)
+	if n := runs.Load(); n != 3 {
+		t.Fatalf("checked %d times", n)
+	}
+}
+
 // 24: the authority outlives a rotated master key and a restored database, so
 // nodes reconnect without joining again.
 func TestAuthoritySurvivesRotationAndRestore(t *testing.T) {

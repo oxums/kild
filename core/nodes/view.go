@@ -1,6 +1,7 @@
 package nodes
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -774,6 +775,40 @@ func (s *Service) check(ctx context.Context, m *member, fresh bool) error {
 	return err
 }
 
+// keepChecking checks a node that connected, and again until nothing is
+// missing: a component may still start after a reboot, and what a person fixes
+// over there then shows without another click. It ends when the node is gone or
+// has connected anew, which begins its own.
+func (s *Service) keepChecking(ctx context.Context, m *member) {
+	s.mu.Lock()
+	m.checkRun++
+	run := m.checkRun
+	s.mu.Unlock()
+	told := false
+	for {
+		err := s.check(ctx, m, true)
+		if err != nil && ctx.Err() == nil && !told {
+			told = true
+			s.log.Warn("checking a node", "node", m.id, "err", Clean(err.Error(), 400))
+		}
+		for again := false; !again; {
+			wait := dur(s.cfg, SetCheckRetry)
+			again = wait > 0
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(cmp.Or(wait, time.Minute)): // turned off now, maybe not later
+			}
+			s.mu.Lock()
+			over := m.checkRun != run || len(m.conns) == 0 || m.problem == "" && !slices.ContainsFunc(m.checks, func(c Check) bool { return !c.OK })
+			s.mu.Unlock()
+			if over {
+				return
+			}
+		}
+	}
+}
+
 // Update starts a node's own updater for the server's version, one node at a
 // time: a bad release then stops at the first.
 func (s *Service) Update(ctx context.Context, ref string) error {
@@ -824,3 +859,7 @@ var SetUpdateTimeout = config.NewDuration("cluster.update.timeout", 10*time.Minu
 // SetCheckTimeout is longer than a page waits: a check may boot a throwaway sandbox.
 var SetCheckTimeout = config.NewDuration("cluster.check.timeout", time.Minute, config.GroupOf("Nodes"), config.IsAdvanced(), config.UnitOf("ms"), config.Range(1000, 600_000),
 	config.Desc("Check timeout", "How long Run checks waits for a node to look at what it has installed."))
+
+// SetCheckRetry is how soon a node that lacks something is looked at again.
+var SetCheckRetry = config.NewDuration("cluster.check.retry", time.Minute, config.GroupOf("Nodes"), config.IsAdvanced(), config.UnitOf("ms"), config.Range(0, 3_600_000), config.ZeroMeans("never"),
+	config.Desc("Check again after", "A connected node that is not ready is checked again this often, until nothing is missing. Check again on its page does it at once."))

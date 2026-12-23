@@ -598,7 +598,7 @@ Options (environment twin in brackets; flags win):
                       update-log (runit's log services)
   -h, --help          this help
 
-A node: a Linux machine that runs sandboxes for another Kild. It gets the agent
+A node: a Linux machine that runs work for another Kild. It gets the agent
 and no server. Copy the whole command from that Kild: Settings, Nodes, Add a
 node (or: kild nodes add). Rerun it to finish or repair; a node that joined
 needs only --node to be repaired or upgraded:
@@ -3175,7 +3175,7 @@ finish_panel() {
 }
 
 # ------------------------------------------------------------------- node ----
-# --node (D350): this machine runs sandboxes for another Kild. It gets the agent
+# --node (D350): this machine runs work for another Kild. It gets the agent
 # and nothing else: no server, database, port, service user or setup link. The
 # agent starts first and joins after that, so the last lines can say that it is
 # connected, and a token is never spent on a machine that cannot run it. What
@@ -3544,7 +3544,7 @@ uninstall_flow() {
 		JOINED_WITH=$(state_get joined_with)
 		if [ -n "$NODE_NAME" ]; then
 			warn remove "This machine is still node $NODE_NAME of another Kild"
-			detail "Its sandboxes keep running after an uninstall, and then nothing manages them. Clean up first: remove the node on the server, and when the server is gone, leave it from here:"
+			detail "Its services and sandboxes keep running after an uninstall, and then nothing manages them. Clean up first: remove the node on the server, and when the server is gone, leave it from here:"
 			cmdl "kild nodes remove $NODE_NAME   # on the server"
 			cmdl "sudo kild agent leave"
 		fi

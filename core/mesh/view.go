@@ -212,7 +212,7 @@ func (s *Service) trouble(m *machine) (text, fix, command string) {
 		text = fmt.Sprintf("The network %s that %s is in overlaps %s, the addresses the machines have between each other, so it works alone",
 			m.nets[slices.IndexFunc(m.nets, s.in.Nodes.Overlaps)], name, s.in.Nodes)
 		if _, ok := last4(s.pools, s.taken(), append(s.inUse(nil, ""), m.nets...), nil); !ok {
-			return text, "Give Kild a range that is free in all your networks, and the machines addresses out of it", fmt.Sprintf("kild config set network.ipv4_pool %q && kild nodes mesh renumber", s.suggest())
+			return text, "Give Kild a range that is free in all your networks. The machines get their addresses out of it too", fmt.Sprintf("kild config set network.ipv4_pool %q && kild nodes mesh renumber", s.suggest())
 		}
 		return text, "Give the machines other addresses", "kild nodes mesh renumber"
 	}

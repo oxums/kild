@@ -33,7 +33,7 @@ import (
 
 // Flag switches adding nodes. Nodes that joined stay connected while it is off.
 var Flag = flags.Define("nodes", true, flags.Beta, "Nodes",
-	"Add more machines to this Kild and run sandboxes, coding tasks and dev boxes on them.")
+	"Add more machines to this Kild and run services, databases, sandboxes, coding tasks and dev boxes on them.")
 
 const (
 	// IDPrefix starts every node id.

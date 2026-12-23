@@ -90,10 +90,13 @@ const FileName = "probe.json"
 
 // Runner runs a probe. Fill the fields, then Run (or Step in tests).
 type Runner struct {
-	Server  string // https://kild.example.com
-	Token   string
-	Dir     string // state: the plan and fallback targets, mode 0600
-	Client  *http.Client
+	Server string // https://kild.example.com
+	Token  string
+	Dir    string // state: the plan and fallback targets, mode 0600; empty: kept in memory only
+	Client *http.Client
+	// Trim, when set, changes every plan before it is used: another instance's Kild runs plans it
+	// does not trust (core/peers).
+	Trim    func(*Plan)
 	Options checks.Options
 	Logf    func(format string, a ...any)
 	Now     func() time.Time
@@ -153,6 +156,9 @@ func (r *Runner) Step(ctx context.Context) (time.Duration, error) {
 	case errors.As(err, &rev):
 		return 0, err
 	case err == nil:
+		if r.Trim != nil {
+			r.Trim(plan)
+		}
 		r.st.Plan, r.st.LastOK = *plan, now
 		if !r.st.NotifiedAt.IsZero() {
 			r.fallback(ctx, "kild.reachable", fmt.Sprintf("Kild at %s answers probe %s again (it was silent since %s).", r.Server, r.name(), r.st.NotifiedAt.UTC().Format(time.RFC3339)))
@@ -321,6 +327,9 @@ func (r *Runner) path() string { return filepath.Join(r.Dir, FileName) }
 func (r *Runner) load() {
 	r.loaded = true
 	r.st.LastOK = r.now() // never seen: the grace period starts now
+	if r.Dir == "" {
+		return
+	}
 	b, err := os.ReadFile(r.path())
 	if err != nil {
 		return
@@ -337,6 +346,9 @@ func (r *Runner) load() {
 // save writes the state with mode 0600 through a temporary file and a
 // rename, so a crash never leaves half a file.
 func (r *Runner) save() error {
+	if r.Dir == "" {
+		return nil
+	}
 	if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 		return err
 	}

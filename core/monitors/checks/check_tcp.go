@@ -17,7 +17,7 @@ func runTCP(ctx context.Context, s Spec, o Options, timeout time.Duration) Resul
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	start := time.Now()
-	conn, err := Dialer(timeout, o.AllowLocal, o.hint()).DialContext(ctx, "tcp", addr)
+	conn, err := o.dialer(timeout).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return Result{Value: -1, Reason: dialReason(err), Message: fmt.Sprintf("Connecting to %s failed after %s: %v", addr, round(time.Since(start)), err)}
 	}

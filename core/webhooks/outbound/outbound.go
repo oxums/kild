@@ -115,6 +115,17 @@ func Client(cfg *config.Resolver) *http.Client {
 		}
 		return false
 	}
+	return Guarded(timeout, setUserAgent.Get(cfg, config.Instance), func(host string, ip netip.Addr) error {
+		if !allowed(host, ip) {
+			return &BlockedError{Host: host, IP: ip}
+		}
+		return nil
+	})
+}
+
+// Guarded returns an HTTP client that asks refuse about every address it connects to, after DNS.
+// It follows no redirect and uses no proxy from the environment.
+func Guarded(timeout time.Duration, agent string, refuse func(host string, ip netip.Addr) error) *http.Client {
 	dialer := &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}
 	tr := &http.Transport{
 		Proxy: nil,
@@ -126,10 +137,7 @@ func Client(cfg *config.Resolver) *http.Client {
 				if err != nil {
 					return err
 				}
-				if !allowed(host, ap.Addr()) {
-					return &BlockedError{Host: host, IP: ap.Addr()}
-				}
-				return nil
+				return refuse(host, ap.Addr())
 			}
 			return d.DialContext(ctx, network, addr)
 		},
@@ -140,7 +148,7 @@ func Client(cfg *config.Resolver) *http.Client {
 		ForceAttemptHTTP2:     true,
 	}
 	return &http.Client{
-		Transport: userAgent{tr, setUserAgent.Get(cfg, config.Instance)},
+		Transport: userAgent{tr, agent},
 		Timeout:   timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse // a redirect is the answer, never followed

@@ -68,6 +68,9 @@ type Options struct {
 	Now        func() time.Time
 	// Roots verifies certificates (nil: the system's). Tests set it.
 	Roots *x509.CertPool
+	// Refuse, when set, is asked about every address too: checks another instance made may reach
+	// public addresses only (core/peers), whatever AllowLocal says.
+	Refuse func(net.IP) error
 	// LocalHint names the setting that allows local targets, for messages.
 	LocalHint string
 }
@@ -243,6 +246,18 @@ func Dialer(timeout time.Duration, allowLocal bool, hint string) *net.Dialer {
 			return localError{ip, hint}
 		}
 		return nil
+	}}
+}
+
+// dialer is Dialer with these options.
+func (o Options) dialer(timeout time.Duration) *net.Dialer {
+	d := Dialer(timeout, o.AllowLocal, o.hint())
+	if o.Refuse == nil {
+		return d
+	}
+	return &net.Dialer{Timeout: timeout, Control: func(_, address string, _ syscall.RawConn) error {
+		host, _, _ := net.SplitHostPort(address)
+		return o.Refuse(net.ParseIP(host))
 	}}
 }
 

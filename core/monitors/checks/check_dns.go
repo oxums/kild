@@ -24,7 +24,7 @@ func runDNS(ctx context.Context, s Spec, o Options, timeout time.Duration) Resul
 			return Result{Value: -1, Reason: "error", Message: err.Error()}
 		}
 		by = addr
-		d := Dialer(timeout, o.AllowLocal, o.hint())
+		d := o.dialer(timeout)
 		r = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			c, err := d.DialContext(ctx, network, addr)
 			if errors.Is(err, ErrLocal) {

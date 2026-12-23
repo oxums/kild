@@ -25,7 +25,7 @@ func runCert(ctx context.Context, s Spec, o Options, timeout time.Duration) Resu
 	addr := net.JoinHostPort(s.Host, strconv.Itoa(port))
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	raw, err := Dialer(timeout, o.AllowLocal, o.hint()).DialContext(ctx, "tcp", addr)
+	raw, err := o.dialer(timeout).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return Result{Value: -1, Reason: dialReason(err), Message: fmt.Sprintf("Connecting to %s failed: %v", addr, err)}
 	}

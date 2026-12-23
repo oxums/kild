@@ -56,7 +56,7 @@ func ParseStatus(s string) ([][2]int, error) {
 }
 
 func httpClient(timeout time.Duration, o Options) *http.Client {
-	d := Dialer(timeout, o.AllowLocal, o.hint())
+	d := o.dialer(timeout)
 	tr := &http.Transport{DialContext: d.DialContext, TLSHandshakeTimeout: timeout, ResponseHeaderTimeout: timeout,
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: o.Roots}, DisableKeepAlives: true}
 	return &http.Client{Transport: tr, Timeout: timeout, CheckRedirect: func(_ *http.Request, via []*http.Request) error {

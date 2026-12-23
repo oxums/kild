@@ -52,6 +52,11 @@ function typingIn(t: EventTarget | null): boolean {
   return el.isContentEditable || el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT";
 }
 
+/** Enter and Space press the button or link that has focus; no shortcut takes that away. */
+function presses(e: KeyboardEvent): boolean {
+  return (e.key === "Enter" || e.key === " ") && !!(e.target as Element | null)?.closest?.("button, a[href], summary");
+}
+
 function plain(s: Shortcut) {
   return !s.some((k) => k === "mod" || k === "ctrl" || k === "alt" || k === "meta");
 }
@@ -102,7 +107,7 @@ function dispatch(e: KeyboardEvent) {
   for (const a of list) {
     const s = a.shortcut!;
     if (isSequence(s)) continue;
-    if (plain(s) && (typing || !singles)) continue;
+    if (plain(s) && (typing || !singles || presses(e))) continue;
     if (matchesChord(e, s) && run(a, e)) return;
   }
   if (!typing && singles && !e.metaKey && !e.ctrlKey && !e.altKey) {

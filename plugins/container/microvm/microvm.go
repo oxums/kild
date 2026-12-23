@@ -31,7 +31,9 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -52,6 +54,13 @@ import (
 
 const ID = "c/microvm"
 
+// guide is the user's page about this component.
+const guide = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx"
+
+// settingsAt is where a user finds this component's settings: by the name it
+// gets when it is added, not by its ID.
+const settingsAt = "Settings → Components → microvm"
+
 func init() { sdk.Register(ID, New) }
 
 // Config is c/microvm's own part of the instance config; the rest is
@@ -68,6 +77,7 @@ type Config struct {
 	MaxImageGiB       float64 `json:"maxImageGiB"`
 	MaxImageFiles     int64   `json:"maxImageFiles"`
 	ImageKeepHours    float64 `json:"imageKeepHours"`
+	SweepMinutes      float64 `json:"sweepMinutes"`
 	BootTimeoutMs     int     `json:"bootTimeoutMs"`
 	PrepareTimeoutMs  int     `json:"prepareTimeoutMs"`
 	GuestTimeoutMs    int     `json:"guestTimeoutMs"`
@@ -83,6 +93,7 @@ type Config struct {
 	CrashLines        int     `json:"crashLines"`
 	ConsoleDir        string  `json:"consoleDir"`
 	ConsoleFileMiB    int     `json:"consoleFileMiB"`
+	ConsoleFiles      int     `json:"consoleFiles"`
 	ConsoleVerbose    bool    `json:"consoleVerbose"`
 	JailMiB           int     `json:"jailMiB"`
 	HostPids          int     `json:"hostPids"`
@@ -97,7 +108,7 @@ type Config struct {
 // props are added to c/container's schema.
 const props = `{
   "overheadMemoryMiB": {"type": "integer", "default": 48, "minimum": 24, "maximum": 4096, "title": "Extra memory per VM",
-    "description": "Added to a service's memory for the VM's own kernel, so that the service gets all of the memory it is set to.", "x-ui": {"group": "VMs", "order": 1, "unit": "MiB"}},
+    "description": "Added to a service's memory for the VM's own kernel, so that the service gets all of the memory it is set to. The kernel also needs about 1.8% of the service's memory to manage it, which Kild adds by itself.", "x-ui": {"group": "VMs", "order": 1, "unit": "MiB"}},
   "defaultMemoryMiB": {"type": "integer", "default": 512, "minimum": 32, "maximum": 1048576, "title": "Memory without a limit",
     "description": "A VM has a fixed amount of memory. A service without a memory limit gets this much.", "x-ui": {"group": "VMs", "order": 2, "unit": "MiB"}},
   "writableDiskGiB": {"type": "number", "default": 10, "minimum": 0.1, "maximum": 65536, "title": "Writable disk",
@@ -114,6 +125,8 @@ const props = `{
     "description": "An image with more files and folders than this is refused.", "x-ui": {"group": "Images", "order": 60.55, "advanced": true}},
   "imageKeepHours": {"type": "number", "default": 168, "minimum": 0, "maximum": 87600, "title": "Keep unused image disks for",
     "description": "Each image is written once as a disk that its VMs share. One that no VM uses is deleted after this long, and made again when it is needed.", "x-ui": {"group": "Images", "order": 60.6, "unit": "h", "advanced": true}},
+  "sweepMinutes": {"type": "number", "default": 60, "minimum": 1, "maximum": 10080, "title": "Look for unused files every",
+    "description": "How often Kild deletes unused image disks and old console files. It also does so whenever a VM is removed.", "x-ui": {"group": "Images", "order": 60.7, "unit": "min", "advanced": true}},
   "bootTimeoutMs": {"type": "integer", "default": 10000, "minimum": 500, "maximum": 600000, "title": "Boot timeout",
     "description": "How long a VM may take until its kernel answers. It usually takes well under a second.", "x-ui": {"group": "Timeouts", "order": 71, "unit": "ms"}},
   "prepareTimeoutMs": {"type": "integer", "default": 900000, "minimum": 1000, "maximum": 86400000, "title": "Preparation timeout",
@@ -133,12 +146,13 @@ const props = `{
   "consoleKiB": {"type": "integer", "default": 64, "minimum": 4, "maximum": 4096, "title": "Console kept", "description": "How much of what a VM's kernel writes is kept, to say why it ended.", "x-ui": {"group": "Diagnostics", "order": 90, "unit": "KiB", "advanced": true}},
   "crashLines": {"type": "integer", "default": 20, "minimum": 0, "maximum": 1000, "title": "Console lines after a crash", "description": "How many of the kernel's last lines go into the service's log when its VM crashed.", "x-ui": {"group": "Diagnostics", "order": 91, "advanced": true}},
   "consoleKiBPerSecond": {"type": "integer", "default": 64, "minimum": 1, "maximum": 65536, "title": "Console speed", "description": "What a VM's kernel writes faster than this is dropped, so it cannot keep this machine busy with it.", "x-ui": {"group": "Diagnostics", "order": 92, "unit": "KiB/s", "advanced": true}},
-  "consoleDir": {"type": "string", "default": "", "title": "Keep consoles in", "description": "To find out why VMs do not start: a directory on this machine where each VM's console and Firecracker's log are written to a file of their own, from its last start on. Kild never deletes these files. Empty: only the last part is kept, in memory.", "x-ui": {"group": "Diagnostics", "order": 92.1, "advanced": true}},
+  "consoleDir": {"type": "string", "default": "", "title": "Keep consoles in", "description": "To find out why VMs do not start: a directory on this machine where each VM's console and Firecracker's log are written to a file of their own, from its last start on. After a VM is gone its file stays for a while (Console files kept). Empty: only the last part is kept, in memory.", "x-ui": {"group": "Diagnostics", "order": 92.1, "advanced": true}},
   "consoleFileMiB": {"type": "integer", "default": 4, "minimum": 1, "maximum": 1024, "title": "Largest console file", "description": "What a VM writes to its console after this much is not in its file.", "x-ui": {"group": "Diagnostics", "order": 92.2, "unit": "MiB", "advanced": true}},
+  "consoleFiles": {"type": "integer", "default": 50, "minimum": 1, "maximum": 100000, "title": "Console files kept", "description": "How many files of VMs that are gone are kept. The oldest are deleted first. A running VM's file always stays.", "x-ui": {"group": "Diagnostics", "order": 92.25, "advanced": true}},
   "consoleVerbose": {"type": "boolean", "default": false, "title": "Everything on the console", "description": "VMs' kernels and Firecracker write all they have to say to the console, not only errors. Starts take longer.", "x-ui": {"group": "Diagnostics", "order": 92.3, "advanced": true}},
   "bootCheck": {"type": "boolean", "default": true, "title": "Start a test VM", "description": "When the component starts, it starts an empty VM the way every service gets one, and deletes it. The Doctor shows the result.", "x-ui": {"group": "Diagnostics", "order": 93}},
   "hostMemoryMiB": {"type": "integer", "default": 128, "minimum": 32, "maximum": 4096, "title": "Host memory per VM",
-    "description": "The most that Firecracker and its monitor may use on top of the VM's own memory. They usually need about 40 MiB. The machine's page cache for the VM's disks counts here too, and gives way.", "x-ui": {"group": "Host", "order": 80, "unit": "MiB", "advanced": true}},
+    "description": "The most that Firecracker and its monitor may use on top of the VM's own memory. They usually need about 40 MiB. Kild adds 0.4% of the VM's memory by itself, for the tables that describe it. The machine's page cache for the VM's disks counts here too, and gives way.", "x-ui": {"group": "Host", "order": 80, "unit": "MiB", "advanced": true}},
   "hostPids": {"type": "integer", "default": 128, "minimum": 48, "maximum": 4096, "title": "Host threads per VM", "description": "The most threads Firecracker and its monitor may have. A service's own processes are inside the VM and do not count.", "x-ui": {"group": "Host", "order": 81, "advanced": true}},
   "hostFiles": {"type": "integer", "default": 2048, "minimum": 256, "maximum": 1048576, "title": "Open files of Firecracker", "x-ui": {"group": "Host", "order": 82, "advanced": true}},
   "jailMiB": {"type": "integer", "default": 16, "minimum": 8, "maximum": 1024, "title": "Size of the jail", "description": "Each Firecracker sees only a small filesystem of its own, in memory, with a copy of its program.", "x-ui": {"group": "Host", "order": 83, "unit": "MiB", "advanced": true}},
@@ -214,16 +228,16 @@ func readConfig(raw json.RawMessage) (Config, error) {
 
 // New is the Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {
-	m := &vms{log: env.Logger, instance: env.InstanceID, host: thisHost()}
-	return container.NewFlavor(container.Flavor{
+	m := &vms{log: env.Logger, instance: env.InstanceID, host: thisHost(), closed: make(chan struct{})}
+	p, err := container.NewFlavor(container.Flavor{
 		Info: sdk.Info{
 			ID: ID, Kind: "container", Version: "0.1.0", DisplayName: "microVMs", Icon: "cpu",
-			Description:    "Runs each service in a virtual machine of its own, with its own kernel, on Firecracker. The strongest isolation. Needs KVM. Starts in about a second and uses some more memory than a container. Volumes come from v/image.",
-			DocsURL:        "https://github.com/firecracker-microvm/firecracker/blob/main/docs/design.md",
+			Description:    "Runs each service in a virtual machine of its own, with its own kernel, on Firecracker. The strongest isolation. Needs a Linux machine with KVM. Starts in about a second and uses some more memory than a container. Volumes come from v/image.",
+			DocsURL:        guide,
 			Contracts:      map[string][]string{"container": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: false,
 			Provides:     []string{"netns", "exec.tty", "restart-survival", image.Provides},
-			Requirements: append([]require.Requirement{hostreq.Containerd}, tools...),
+			Requirements: append([]require.Requirement{hostreq.KVM, hostreq.Containerd}, tools...),
 		},
 		Runtime:      m.runtime,
 		Capabilities: capabilities,
@@ -238,6 +252,17 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 		StartFailed: func(_ string, _ time.Time, err error) ([]string, error) { return nil, plain(err) },
 		VM:          m,
 	})(env)
+	if err != nil {
+		return nil, err
+	}
+	closeAll := p.Close
+	p.Close = func() {
+		m.closeOnce.Do(func() { close(m.closed) })
+		if closeAll != nil {
+			closeAll()
+		}
+	}
+	return p, nil
 }
 
 // vms is container.VM.
@@ -247,6 +272,10 @@ type vms struct {
 	host     host
 	s        atomic.Pointer[settings] // nil: not configured yet
 	tested   atomic.Pointer[selfTest]
+
+	closed    chan struct{} // ends what runs beside the requests
+	closeOnce sync.Once
+	sweeping  sync.Once
 }
 
 // settings is what one Configure settled.
@@ -307,8 +336,9 @@ func (m *vms) runtime(ctx context.Context, cc container.Config, raw json.RawMess
 	if err := m.getAssets(ctx, s); err != nil {
 		return "", err
 	}
-	s.sweep(true)
+	s.sweep(true, s.keep())
 	m.s.Store(s)
+	m.sweeping.Do(func() { go m.sweepLater() })
 	m.tested.Store(&selfTest{Status: "skip", Value: "not tested", Detail: "The test VM is off (bootCheck), or has not ended yet."})
 	if c.BootCheck {
 		go m.test(s)
@@ -337,6 +367,25 @@ func (m *vms) test(s *settings) {
 	m.log.Warn("microVMs: "+t.Value, "why", t.Detail, "fix", t.Fix)
 }
 
+// sweepLater looks for unused files from time to time. Removing a VM does it as
+// well, but an image's disk is kept for days after its last VM.
+func (m *vms) sweepLater() {
+	last := time.Now()
+	t := time.NewTicker(time.Minute) // a changed setting counts from the next minute on
+	defer t.Stop()
+	for {
+		select {
+		case <-m.closed:
+			return
+		case <-t.C:
+			if s := m.s.Load(); s != nil && time.Since(last) >= time.Duration(s.c.SweepMinutes*float64(time.Minute)) {
+				s.sweep(false, s.keep())
+				last = time.Now()
+			}
+		}
+	}
+}
+
 func writeWrapper(p string) error {
 	exe, err := os.Executable()
 	if err == nil {
@@ -354,9 +403,20 @@ func writeWrapper(p string) error {
 	return os.Rename(tmp, p)
 }
 
-// sweep deletes image disks nothing uses, and at the start also what an earlier process left half made.
-func (s *settings) sweep(start bool) {
-	used := map[string]bool{}
+// justPicked is how long an image's disk is safe from sweep in any case: its
+// VM's description, which says that it is used, is written once the writable disk is made.
+func (s *settings) justPicked() time.Duration { return ms(s.c.MkfsTimeoutMs) + time.Minute }
+
+// keep is how long an unused image's disk stays.
+func (s *settings) keep() time.Duration {
+	return max(time.Duration(s.c.ImageKeepHours*float64(time.Hour)), s.justPicked())
+}
+
+// sweep deletes the disks of images that no VM uses and none used for keep, and
+// the oldest console files. At the start also what an earlier process left half
+// made. It returns the bytes that image disks took.
+func (s *settings) sweep(start bool, keep time.Duration) uint64 {
+	used, consoles := map[string]bool{}, map[string]bool{}
 	es, _ := os.ReadDir(s.vmDir())
 	for _, e := range es {
 		p := filepath.Join(s.vmDir(), e.Name())
@@ -366,17 +426,47 @@ func (s *settings) sweep(start bool) {
 		}
 		var v vmFile
 		if strings.HasSuffix(p, ".json") && readJSON(p, &v) == nil {
-			used[v.Root] = true
+			used[v.Root], consoles[v.ConsoleFile] = true, true
 		}
 	}
-	// Never one that was just picked: its VM's description is written once the writable disk is made.
-	keep := max(time.Duration(s.c.ImageKeepHours*float64(time.Hour)), ms(s.c.MkfsTimeoutMs)+time.Minute)
-	s.images.sweep(used, keep, start)
+	freed := s.images.sweep(used, keep, start)
+	if s.c.ConsoleDir != "" {
+		sweepConsoles(s.c.ConsoleDir, consoles, s.c.ConsoleFiles)
+	}
 	if start {
 		old, _ := filepath.Glob(filepath.Join(s.stateDir, "test-*"))
 		for _, p := range old {
 			_ = os.RemoveAll(p)
 		}
+	}
+	return freed
+}
+
+// consoleEnd is what the name of a console file ends in. The folder is the
+// user's: nothing else in it is touched.
+const consoleEnd = ".vm-console.log"
+
+// sweepConsoles deletes the oldest console files of VMs that are gone, all but
+// most: every deployment, job and sandbox is a VM with a file of its own.
+func sweepConsoles(dir string, inUse map[string]bool, most int) {
+	type file struct {
+		path string
+		at   time.Time
+	}
+	var old []file
+	es, _ := os.ReadDir(dir)
+	for _, e := range es {
+		p := filepath.Join(dir, e.Name())
+		if !strings.HasSuffix(e.Name(), consoleEnd) || inUse[p] {
+			continue
+		}
+		if fi, err := e.Info(); err == nil && fi.Mode().IsRegular() {
+			old = append(old, file{p, fi.ModTime()})
+		}
+	}
+	slices.SortFunc(old, func(a, b file) int { return b.at.Compare(a.at) })
+	for _, f := range old[min(len(old), max(0, most)):] {
+		_ = os.Remove(f.path)
 	}
 }
 
@@ -387,17 +477,31 @@ func (m *vms) settings() (*settings, error) {
 	return nil, errors.New("c/microvm is not configured yet")
 }
 
-// vmFile is a VM with everything the settings decide.
-func (s *settings) vmFile(handle string, millis uint32, memoryMiB int) *vmFile {
+// memory is what a VM gets for a service of limitMiB, and what its host side may
+// use on top. Both grow with the VM.
+//
+// The guest: 64 bytes describe each page of 4 KiB (struct page), which is 1/64,
+// and the kernel sizes some tables by the memory it finds. Together that is
+// under 1/56. The host: each page has an entry of 8 bytes in the processor's
+// second-level page table and one in Firecracker's own, which is 1/256, and
+// both count in the VM's cgroup.
+func (c Config) memory(limitMiB int) (guest, host int) {
+	guest = limitMiB + c.OverheadMemoryMiB + limitMiB/56
+	return guest, c.HostMemoryMiB + (guest+255)/256
+}
+
+// vmFile is a VM with everything the settings decide, for a service of limitMiB.
+func (s *settings) vmFile(handle string, millis uint32, limitMiB int) *vmFile {
 	c := s.c
+	memoryMiB, hostMiB := c.memory(limitMiB)
 	n := vcpus(millis, runtime.NumCPU(), c.MaxVCPUs)
 	console := ""
 	if c.ConsoleDir != "" {
-		console = filepath.Join(c.ConsoleDir, handle+".log")
+		console = filepath.Join(c.ConsoleDir, handle+consoleEnd)
 	}
 	return &vmFile{
 		Handle: handle, Firecracker: s.a.firecracker, Jailer: s.a.jailer, Kernel: s.a.kernel, Initrd: s.initrd, UID: vmUser(handle),
-		VCPUs: n, MemoryMiB: memoryMiB, HostMiB: c.HostMemoryMiB, CPUMillis: millis, HostPids: c.HostPids + n,
+		VCPUs: n, MemoryMiB: memoryMiB, HostMiB: hostMiB, CPUMillis: millis, HostPids: c.HostPids + n,
 		Balloon: c.Balloon, CPUTemplate: c.CPUTemplate, MaxOpen: c.HostFiles, ConsoleKiB: c.ConsoleKiB, JailMiB: c.JailMiB, CrashLines: c.CrashLines,
 		BootMs: c.BootTimeoutMs, PrepareMs: c.PrepareTimeoutMs, StopMs: c.UnmountTimeoutMs, GraceMs: c.GraceMs, PingMs: c.GuestPingMs, SilenceMs: c.GuestTimeoutMs, ClockMs: c.ClockSyncMs, GrowMs: c.VolumePollMs,
 		SerialBps: c.ConsoleKiBSec << 10, ConsoleFile: console, ConsoleFileMiB: c.ConsoleFileMiB, Verbose: c.ConsoleVerbose,
@@ -425,12 +529,13 @@ func (m *vms) Create(ctx context.Context, in container.VMInput) (map[string]stri
 	if err := s.ready(ctx, in.Fetch); err != nil {
 		return nil, err
 	}
-	v := s.vmFile(in.Handle, r.GetCpuMillis(), mib(limit)+s.c.OverheadMemoryMiB)
+	v := s.vmFile(in.Handle, r.GetCpuMillis(), mib(limit))
 	v.Netns, v.Cgroup, v.IOWeight, v.OOMScore = in.Spec.GetNetwork().GetNetnsPath(), in.Cgroup, r.GetIoWeight(), in.OOMScore
 	if l := r.GetMemoryLowBytes(); l > 0 {
-		v.MemoryLow = l + uint64(max(0, s.c.OverheadMemoryMiB+s.c.HostMemoryMiB))<<20 //nolint:gosec // bounded by the schema
+		v.MemoryLow = l + uint64(max(0, v.MemoryMiB-mib(limit)+v.HostMiB))<<20 //nolint:gosec // bounded by the schema
 	}
-	if v.Root, err = s.images.ensure(ctx, in.Image, int64(s.c.MaxImageGiB*(1<<30)), s.c.MaxImageFiles, in.Log); err != nil {
+	v.Root, err = s.imageDisk(ctx, in)
+	if err != nil {
 		return nil, err
 	}
 	v.Disk = s.disk(in.Handle)
@@ -466,6 +571,31 @@ func (m *vms) Create(ctx context.Context, in container.VMInput) (map[string]stri
 		return nil, fmt.Errorf("write the VM's settings: %w", err)
 	}
 	return map[string]string{annConfig: s.config(in.Handle)}, nil
+}
+
+// imageDisk returns the image as a disk. When this machine's disk is full, the
+// disks of images that nothing uses go, and it is tried once more.
+func (s *settings) imageDisk(ctx context.Context, in container.VMInput) (string, error) {
+	return s.withSpace(in.Log, func() (string, error) {
+		return s.images.ensure(ctx, in.Image, int64(s.c.MaxImageGiB*(1<<30)), s.c.MaxImageFiles, in.Log)
+	})
+}
+
+func (s *settings) withSpace(log func(string), try func() (string, error)) (string, error) {
+	before := s.images.cleared.Load()
+	p, err := try()
+	if err == nil || !diskFull(err) {
+		return p, err
+	}
+	freed := s.sweep(false, s.justPicked())
+	switch {
+	case freed == 0 && s.images.cleared.Load() == before:
+		return "", err
+	case freed == 0: // another start made room since this one began
+		return try()
+	}
+	log(fmt.Sprintf("the disk is full. Deleted the disks of images that no VM uses (%s), and trying again", sizeText(freed)))
+	return try()
 }
 
 // makeDisk makes the empty disk the workload's changes go to. It is only ever
@@ -533,7 +663,7 @@ func (m *vms) Remove(handle string) {
 			m.log.Warn("a file of a deleted VM stays", "file", p, "err", err)
 		}
 	}
-	s.sweep(false)
+	s.sweep(false, s.keep())
 }
 
 // Sweep deletes the files of VMs that are gone: the component, or the whole

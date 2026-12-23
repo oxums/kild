@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -273,8 +274,15 @@ func TestSweep(t *testing.T) {
 	m.Sweep(func(string) bool { t.Error("asked before there are settings"); return true })
 	m.s.Store(s)
 	m.Sweep(func(handle string) bool { return handle == "kild-a.1" })
-	s.sweep(false)
-	for _, p := range keep {
+	if n := s.sweep(false, s.keep()); n != 2 { // the old image's "{}"
+		t.Errorf("freed %d", n)
+	}
+	picked := put("images/picked-v1.ext4", time.Hour)
+	s.images.lock("picked") <- struct{}{} // a start is picking it
+	if n := s.sweep(false, s.keep()); n != 0 {
+		t.Errorf("freed %d", n)
+	}
+	for _, p := range append(keep, picked) {
 		if _, err := os.Stat(p); err != nil {
 			t.Error(err)
 		}
@@ -283,6 +291,96 @@ func TestSweep(t *testing.T) {
 		if _, err := os.Stat(p); !isMissing(err) {
 			t.Errorf("%s stayed: %v", p, err)
 		}
+	}
+}
+
+// TestSweepConsoles: every deployment and job leaves a console file. The oldest
+// go; those of running VMs and the user's own files stay.
+func TestSweepConsoles(t *testing.T) {
+	d := t.TempDir()
+	dir := filepath.Join(d, "consoles")
+	s := &settings{stateDir: d, c: Config{ConsoleDir: dir, ConsoleFiles: 2}, images: &rootfs{dir: filepath.Join(d, "images")}}
+	put := func(name string, age time.Duration) {
+		p := filepath.Join(dir, name)
+		if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(p, []byte("x"), 0o600), os.Chtimes(p, time.Now(), time.Now().Add(-age))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 5 {
+		put(fmt.Sprintf("kild-%d%s", i, consoleEnd), time.Duration(i)*time.Hour)
+	}
+	put("runs"+consoleEnd, 100*time.Hour)
+	put("mine.log", 100*time.Hour)
+	if err := errors.Join(os.MkdirAll(s.vmDir(), 0o700), writeJSON(s.config("runs"), s.vmFile("runs", 0, 64))); err != nil {
+		t.Fatal(err)
+	}
+	s.sweep(false, s.keep())
+	es, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range es {
+		got = append(got, e.Name())
+	}
+	if want := []string{"kild-0" + consoleEnd, "kild-1" + consoleEnd, "mine.log", "runs" + consoleEnd}; !slices.Equal(got, want) {
+		t.Fatalf("%q, want %q", got, want)
+	}
+}
+
+// TestMemory: a VM's kernel and the machine's tables for it grow with the VM, so
+// a large service gets what it is set to and is not killed for the rest.
+func TestMemory(t *testing.T) {
+	c := Config{OverheadMemoryMiB: 48, HostMemoryMiB: 128}
+	for limit, want := range map[int][2]int{64: {64 + 48 + 1, 129}, 512: {512 + 48 + 9, 131}, 4096: {4096 + 48 + 73, 145}, 65536: {65536 + 48 + 1170, 389}} {
+		guest, host := c.memory(limit)
+		if guest != want[0] || host != want[1] {
+			t.Errorf("%d MiB: %d and %d, want %v", limit, guest, host, want)
+		}
+		if left := guest - guest/64 - limit; left < 40 {
+			t.Errorf("%d MiB: the kernel's own %d MiB are too few", limit, left)
+		}
+		if tables := guest * 2 / 512; host-128 < tables {
+			t.Errorf("%d MiB: the tables take %d MiB of the machine, and %d are allowed", limit, tables, host-128)
+		}
+	}
+}
+
+// TestDiskFull: the disks of images nothing uses make room, and only then it is tried again.
+func TestDiskFull(t *testing.T) {
+	d := t.TempDir()
+	s := &settings{stateDir: d, c: Config{MkfsTimeoutMs: 60_000, ImageKeepHours: 168}, images: &rootfs{dir: filepath.Join(d, "images")}}
+	old := filepath.Join(d, "images", "old-v1.ext4")
+	at := time.Now().Add(-time.Hour)
+	if err := errors.Join(os.MkdirAll(filepath.Dir(old), 0o700), os.WriteFile(old, []byte("image"), 0o600), os.Chtimes(old, at, at)); err != nil {
+		t.Fatal(err)
+	}
+	tries := 0
+	try := func() (string, error) {
+		if tries++; tries == 1 {
+			return "", fmt.Errorf("the disk is full: %w", syscall.ENOSPC)
+		}
+		return "made", nil
+	}
+	var said []string
+	log := func(l string) { said = append(said, l) }
+	if p, err := s.withSpace(log, try); err != nil || p != "made" || tries != 2 || len(said) != 1 || !strings.Contains(said[0], "5 B") {
+		t.Fatalf("%q %v, %d tries, %q", p, err, tries, said)
+	}
+	if _, err := os.Stat(old); !isMissing(err) {
+		t.Fatal("the unused disk stayed:", err)
+	}
+	tries = 0
+	if _, err := s.withSpace(log, try); !errors.Is(err, syscall.ENOSPC) || tries != 1 {
+		t.Fatal("nothing was freed, and it was tried again:", err, tries)
+	}
+	// Another start makes room while this one runs into the full disk.
+	tries = 0
+	if p, err := s.withSpace(log, func() (string, error) { s.images.cleared.Add(1); return try() }); err != nil || p != "made" || tries != 2 {
+		t.Fatalf("not tried again after another start made room: %q %v, %d tries", p, err, tries)
+	}
+	if _, err := s.withSpace(log, func() (string, error) { tries++; return "", errTooBig }); !errors.Is(err, errTooBig) || tries != 3 {
+		t.Fatal(err, tries)
 	}
 }
 

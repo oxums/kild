@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -38,6 +39,14 @@ type rootfs struct {
 	dir   string   // <StateDir>/images
 	locks sync.Map // a chan struct{} per image, held by the one who makes its disk
 	free  func(path string) (uint64, bool)
+
+	cleared atomic.Uint64 // bytes that sweep has deleted
+}
+
+// lock is held by the one who makes, picks or deletes the image's disk.
+func (r *rootfs) lock(key string) chan struct{} {
+	l, _ := r.locks.LoadOrStore(key, make(chan struct{}, 1))
+	return l.(chan struct{}) //nolint:forcetypeassert // stored above
 }
 
 // budget is what an image may still take while it is unpacked.
@@ -96,7 +105,7 @@ func (r *rootfs) ensure(ctx context.Context, img containerd.Image, maxBytes, max
 func openLayer(ctx context.Context, cs content.Store, d ocispec.Descriptor) (io.ReadCloser, error) {
 	ra, err := cs.ReaderAt(ctx, d)
 	if err != nil {
-		return nil, fmt.Errorf("read layer %s: %w. Remove the image (kild agent images prune) and deploy again, which fetches it new", d.Digest, err)
+		return nil, fmt.Errorf("read layer %s: %w. Its copy on this machine is damaged. Turn off the services that use this image, run `sudo kild agent images prune --min-age 1s` and deploy again, which fetches it new", d.Digest, err)
 	}
 	return struct {
 		io.Reader
@@ -105,8 +114,7 @@ func openLayer(ctx context.Context, cs content.Store, d ocispec.Descriptor) (io.
 }
 
 func (r *rootfs) make(ctx context.Context, key string, layers []layer, packed, maxBytes, maxFiles int64, log func(string)) (_ string, err error) {
-	l, _ := r.locks.LoadOrStore(key, make(chan struct{}, 1))
-	lock := l.(chan struct{}) //nolint:forcetypeassert // stored above
+	lock := r.lock(key)
 	select {
 	case lock <- struct{}{}:
 	default:
@@ -289,27 +297,32 @@ func diskACL(b []byte) ([]byte, error) {
 	return out, nil
 }
 
+// diskFull: some of the code in between keeps an error's text only.
+func diskFull(err error) bool {
+	return errors.Is(err, syscall.ENOSPC) || strings.Contains(err.Error(), "no space left")
+}
+
 func (r *rootfs) explain(err error, unpacked, packed int64) error {
 	switch {
-	case errors.Is(err, syscall.ENOSPC) || strings.Contains(err.Error(), "no space left"):
+	case diskFull(err):
 		free := ""
 		if n, ok := r.free(r.dir); ok {
 			free = fmt.Sprintf(", %s are free now", sizeText(n))
 		}
 		return fmt.Errorf("the disk is full: this image's disk could not be made in %s (%s compressed, %s unpacked so far%s; making it takes about twice the unpacked size for a moment). What was written is removed again. "+
-			"Free space (kild agent images prune) or make the disk larger, then redeploy: %w", r.dir, sizeText(uint64(max(0, packed))), sizeText(uint64(max(0, unpacked))), free, err)
+			"Free space (sudo kild agent images prune --min-age 1s removes the images nothing uses) or make the disk larger, then deploy again: %w", r.dir, sizeText(uint64(max(0, packed))), sizeText(uint64(max(0, unpacked))), free, err)
 	case errors.Is(err, errTooBig):
-		return fmt.Errorf("this image unpacks to more than the limit for microVMs. Use a smaller image, or raise Largest image (maxImageGiB) in Settings → Components → %s", ID)
+		return fmt.Errorf("this image unpacks to more than the limit for microVMs. Use a smaller image, or raise Largest image (maxImageGiB) in %s", settingsAt)
 	case errors.Is(err, errTooMany):
-		return fmt.Errorf("this image has more files than the limit for microVMs. Use a smaller image, or raise Most files of an image (maxImageFiles) in Settings → Components → %s", ID)
+		return fmt.Errorf("this image has more files than the limit for microVMs. Use a smaller image, or raise Most files of an image (maxImageFiles) in %s", settingsAt)
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
 	}
 	return fmt.Errorf("this image's disk could not be made: %w", err)
 }
 
-// sweep removes what a killed process left half made, and the disks no VM uses that were not used for keep.
-func (r *rootfs) sweep(inUse map[string]bool, keep time.Duration, all bool) {
+// sweep removes what a killed process left half made, and the disks no VM uses that were not used for keep. It returns what those took.
+func (r *rootfs) sweep(inUse map[string]bool, keep time.Duration, all bool) (freed uint64) {
 	es, _ := os.ReadDir(r.dir)
 	for _, e := range es {
 		p := filepath.Join(r.dir, e.Name())
@@ -319,10 +332,29 @@ func (r *rootfs) sweep(inUse map[string]bool, keep time.Duration, all bool) {
 			}
 			continue
 		}
-		if fi, err := e.Info(); err == nil && !inUse[p] && strings.HasSuffix(e.Name(), ".ext4") && time.Since(fi.ModTime()) > keep {
-			_ = os.Remove(p)
+		if !inUse[p] && strings.HasSuffix(e.Name(), ".ext4") {
+			freed += r.drop(p, keep)
 		}
 	}
+	r.cleared.Add(freed)
+	return freed
+}
+
+// drop deletes the disk p if it was not used for keep. One that a start is picking this moment stays.
+func (r *rootfs) drop(p string, keep time.Duration) uint64 {
+	key, _, _ := strings.Cut(filepath.Base(p), "-")
+	lock := r.lock(key)
+	select {
+	case lock <- struct{}{}:
+	default:
+		return 0
+	}
+	defer func() { <-lock }()
+	fi, err := os.Stat(p)
+	if err != nil || time.Since(fi.ModTime()) <= keep || os.Remove(p) != nil {
+		return 0
+	}
+	return uint64(max(0, fi.Size())) //nolint:gosec // a file's size
 }
 
 // sizeText is a size for people.

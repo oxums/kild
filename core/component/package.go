@@ -28,7 +28,7 @@ import (
 //	manifest.yaml        what it is and how to run it (PackageManifest)
 //	SHA256SUMS           "<sha256>  <path>" for every other file, as `sha256sum` writes it
 //	SHA256SUMS.minisig   optional minisign signature of SHA256SUMS
-//	bin/…, lib/…         one binary (process) or library (native) per os/arch
+//	bin/…, lib/…         one binary (process) or library (native) per os/arch, or one .wasm for all of them
 //
 // The layout follows Terraform's provider releases (a SHA256SUMS file and a
 // detached signature over it, per-platform binaries, a manifest naming the
@@ -54,8 +54,8 @@ type PackageManifest struct {
 	Description string            `yaml:"description,omitempty" json:"description,omitempty"`
 	Contracts   map[string]string `yaml:"contracts" json:"contracts"` // contract → constraint: {component: "1", egress: ">=1.0 <2"}
 	Run         struct {
-		Mode     Mode              `yaml:"mode" json:"mode"`         // process | native
-		Binaries map[string]string `yaml:"binaries" json:"binaries"` // "linux/amd64" → path in the package
+		Mode     Mode              `yaml:"mode" json:"mode"`         // process | native | wasm
+		Binaries map[string]string `yaml:"binaries" json:"binaries"` // "linux/amd64" → path in the package; run.mode wasm: "wasm" and nothing else
 		Args     []string          `yaml:"args,omitempty" json:"args,omitempty"`
 		// Python is the lowest Python that runs it ("3.11"), for a component that ships as a zip application
 		// (D366): Kild finds an interpreter on the host and starts the file with it.
@@ -77,8 +77,8 @@ func (m *PackageManifest) validate(forHost bool) error {
 		return fmt.Errorf("manifest id %q must look like <kind prefix>/<name>, e.g. x/hello", m.ID)
 	case m.Version == "":
 		return errors.New("manifest has no version")
-	case m.Run.Mode != ModeProcess && m.Run.Mode != ModeNative:
-		return fmt.Errorf("run.mode %q must be process or native", m.Run.Mode)
+	case m.Run.Mode != ModeProcess && m.Run.Mode != ModeNative && m.Run.Mode != ModeWasm:
+		return fmt.Errorf("run.mode %q must be process, native or wasm", m.Run.Mode)
 	case len(m.Run.Binaries) == 0:
 		return errors.New("run.binaries lists no os/arch → file")
 	case m.Run.Python != "" && m.Run.Mode != ModeProcess:
@@ -88,6 +88,13 @@ func (m *PackageManifest) validate(forHost bool) error {
 	}
 	if _, ok := Supported[m.Kind]; !ok || m.Kind == "component" {
 		return fmt.Errorf("kind %q is not one this Kild runs (%s)", m.Kind, strings.Join(knownKinds(), ", "))
+	}
+	if m.Run.Mode == ModeWasm {
+		if err := m.checkWasm(); err != nil {
+			return err
+		}
+	} else if _, ok := m.Run.Binaries[WasmPlatform]; ok {
+		return fmt.Errorf("run.binaries has wasm, which needs run.mode: wasm (it is %s)", m.Run.Mode)
 	}
 	switch m.Stability {
 	case "", "stable", "beta", "experimental":
@@ -109,7 +116,7 @@ func (m *PackageManifest) validate(forHost bool) error {
 			return fmt.Errorf("needs %s contract %s: %w", name, c, err)
 		}
 	}
-	if _, ok := m.Run.Binaries[Platform()]; !ok && forHost {
+	if _, ok := m.binary(); !ok && forHost {
 		have := make([]string, 0, len(m.Run.Binaries))
 		for p := range m.Run.Binaries {
 			have = append(have, p)
@@ -372,6 +379,11 @@ func unpack(r io.Reader, parent string, lim PackageLimits, forHost bool) (_ *ver
 			return nil, fmt.Errorf("run.binaries %s names %s, which is not in the package", plat, p)
 		}
 		v.manifest.Run.Binaries[plat] = clean
+		if v.manifest.Run.Mode == ModeWasm {
+			if err := checkWasmFile(filepath.Join(dir, filepath.FromSlash(clean)), clean); err != nil {
+				return nil, fmt.Errorf("run.binaries: %w", err)
+			}
+		}
 	}
 	return v, nil
 }

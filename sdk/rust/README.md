@@ -105,6 +105,25 @@ cargo build && kild conformance --kind egress target/debug/hello-egress
 
 [`pack.sh`](https://github.com/lu2000luk/kild/blob/master/sdk/rust/template/pack.sh) of the template builds static programs for Linux on amd64 and arm64 from Linux, macOS or Windows, without a C compiler, and writes the `.kpkg`. The crate itself has no C code; one you add with C code needs a C compiler for that system.
 
+## As WebAssembly
+
+A `chat`, `dns` or `egress` component can be one `.wasm` file for every system, which Kild runs in a sandbox: it reaches only the hosts its manifest names, and nothing else on the server. The source stays the same.
+
+```sh
+rustup target add wasm32-wasip2   # once
+cargo build --release --target wasm32-wasip2
+kild conformance --kind egress --wasm target/wasm32-wasip2/release/hello-egress.wasm   # needs f-wasm
+sh pack.sh wasm                   # writes hello-egress-0.1.0-wasm.kpkg
+```
+
+Different there ([all of it](https://github.com/lu2000luk/kild/blob/master/sdk/BEHAVIOUR.md#webassembly)):
+
+- **One call at a time**, at most `component.wasm.call_timeout` (30 seconds) long.
+- **A panic ends the component**, and Kild starts it again with an empty memory. Return errors.
+- **`env.state_dir` is empty**: there are no files. The template keeps its paths in memory then.
+- **No tokio runtime**, so no timers, sockets or `tokio::spawn`. For HTTP use a client that blocks over `wasi:http` ([waki](https://crates.io/crates/waki), for example), and declare `internet` with the hosts in `manifest.yaml`.
+- `#[cfg(target_family = "wasm")]` holds what only this build needs.
+
 ## What differs from the Go SDK
 
 - The configuration arrives as your own type. Whole numbers written as `2.0` fit integers.

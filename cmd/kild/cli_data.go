@@ -1,7 +1,7 @@
 package main
 
 // Templates, imports and the database explorer from the terminal (data agent,
-// P2): `kild templates`, `kild import compose|coolify|dokploy|env`, `kild db`. Everything
+// P2): `kild templates`, `kild import compose|coolify|dokploy|spin|env`, `kild db`. Everything
 // stages into your draft like the dashboard does; --apply deploys it.
 
 import (
@@ -265,7 +265,7 @@ variables (DATABASE_URL…). --apply also applies and deploys the draft.`,
 	tpl.AddCommand(cli(deploy))
 	root.AddCommand(cli(clientFlags(tpl)))
 
-	imp := &cobra.Command{Use: "import", Short: "Import a Compose file, a Coolify or Dokploy template, or a .env file"}
+	imp := &cobra.Command{Use: "import", Short: "Import a Compose file, a Coolify or Dokploy template, a Spin application, or a .env file"}
 	var csets, cskip []string
 	var cenv, cconnect, cformat, cdokploy string
 	var capply bool
@@ -365,6 +365,7 @@ the file, or --dokploy-config) are recognised and converted.`,
 	})
 	dokploy.Flags().StringVar(&cdokploy, "dokploy-config", "", "the blueprint's template.toml (default: next to the compose file)")
 	imp.AddCommand(cli(dokploy))
+	imp.AddCommand(cli(spinImportCmd())) // cli_import_spin.go
 
 	var overwrite bool
 	var seal []string

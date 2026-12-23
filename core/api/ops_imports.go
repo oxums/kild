@@ -66,6 +66,7 @@ type ImportStageInput struct {
 
 func (s *Server) registerImports() {
 	tags := []string{"Imports"}
+	s.registerSpinImport(tags) // ops_imports_spin.go
 	type previewIn struct {
 		ID   string `path:"id" doc:"Environment id."`
 		Body ImportInput

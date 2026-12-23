@@ -1,6 +1,6 @@
 //go:build windows
 
-package nativeshim
+package nativelib
 
 import "syscall"
 

@@ -203,6 +203,22 @@ func TestIndexCheckPackages(t *testing.T) {
 	v.Permissions = perms
 	v.Packages[0].Platforms = []string{"linux/riscv64"}
 	contains(t, check(), "no build for linux/riscv64")
+
+	// wasm says "runs in a sandbox" to whoever installs it, so it is never said of a program, and always of WebAssembly.
+	v.Packages[0].Platforms = []string{component.WasmPlatform, "linux/amd64"}
+	contains(t, check(), "wasm alone")
+	v.Packages[0].Platforms = []string{component.WasmPlatform}
+	contains(t, check(), "run.mode process")
+	wasm := build(t, release{version: "1.0.0", signer: pub, perms: perms, bin: []byte("\x00asm\x0d\x00\x01\x00"), manifest: func(m *component.PackageManifest) {
+		m.Run.Mode, m.Run.Binaries = component.ModeWasm, map[string]string{component.WasmPlatform: helloFile}
+	}})
+	web.serve("/a.kpkg", bytesOf(wasm))
+	v.Packages[0].SHA256, v.Packages[0].Size = fullHash(wasm), int64(len(wasm))
+	if s := check(); s != "" {
+		t.Error(s)
+	}
+	v.Packages[0].Platforms = []string{"linux/amd64"}
+	contains(t, check(), "linux/amd64")
 	v.Packages[0].SHA256 = strings.Repeat("ab", 32)
 	contains(t, check(), "sha256")
 }

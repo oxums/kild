@@ -1,0 +1,13 @@
+// What f-wasm has of Spin's own interfaces (src/spin.rs), so that components
+// built with the Spin SDK run on Kild. The files next to this one are Spin's,
+// unchanged: https://github.com/spinframework/spin/tree/61483f96832ebc6b56874faee77c2eeb668558af/wit/deps
+// (Apache-2.0 WITH LLVM-exception).
+package fermyon:spin@2.0.0;
+
+world kild {
+  import variables;
+  import key-value;
+  import rdbms-types;
+  import postgres;
+  import wasi:config/store@0.2.0-draft-2024-09-27;
+}

@@ -22,6 +22,8 @@ import { Disclosure } from "@/ui/disclosure";
 import { Pages } from "@/ui/pages";
 import { Skeleton } from "@/ui/skeleton";
 import { indexApi, type IndexDetail, type IndexItem, type IndexList, type IndexOperation, type IndexVersionView } from "./api";
+import { sandboxOf } from "../sandbox";
+import { SandboxChip } from "../SandboxChip";
 import { absence, compareVersions, day, isMine, phaseText, plural, running, sentence, size, sizeOf, splitPermissions } from "./logic";
 import { cancelInstall } from "./ops";
 import { Declared, ItemIcon, ItemTier, Note, Permissions, Ring, useLast } from "./parts";
@@ -192,6 +194,7 @@ function PermissionSheet({
             <Base.Description render={<div />} className="flex h-5 items-center gap-1.5 text-xs text-fg-muted">
               <span className="truncate">by {item.publisher}</span>
               <ItemTier item={item} />
+              <SandboxChip sandbox={sandboxOf(v)} />
               <span className="shrink-0 tabular">{[!update && v.version, size(v.size)].filter(Boolean).join(" · ")}</span>
             </Base.Description>
           </div>
@@ -276,11 +279,11 @@ function PermissionSheet({
           <p className="text-xs text-fg-muted">{absence(v.permissions)}</p>
         </section>
       ) : (
-        <p className="text-fg">It asks for nothing beyond its own folder.</p>
+        <p className="text-fg">{v.platforms.includes("wasm") ? "It asks for nothing, so it reaches nothing on the network." : "It asks for nothing beyond its own folder."}</p>
       )}
       {item.replaces && !have && <p className="text-xs text-pretty text-fg-muted">Replaces: {sentence(item.replaces)} Yours keeps running until you switch.</p>}
       {older && <p className="text-xs text-pretty text-fg-muted">{item.latest!.version} is newer. Kild pins the version you pick here, so an automatic update does not undo your choice.</p>}
-      <Declared list={list} />
+      <Declared list={list} v={v} />
     </Frame>
   );
 }

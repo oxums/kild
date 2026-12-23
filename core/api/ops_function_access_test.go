@@ -128,6 +128,7 @@ func TestFunctionDataAccess(t *testing.T) {
 	create("private", "kv", nil)
 	create("media", "bucket", map[string]any{"config": map[string]any{"maxBytes": 1 << 20}})
 	create("main-db", "service", map[string]any{"source": map[string]string{"image": "postgres:17"}})
+	create("orders", "database", map[string]any{"source": map[string]string{"image": "postgres:17"}}) // what the templates make
 	owner.ok("POST", env+"/changeset/apply", map[string]any{"deploy": false}, nil)
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) { // until then its variables, and so a line to it, do not exist
 		head, err := h.st.GetRevision(context.Background(), envID, 0)
@@ -153,7 +154,7 @@ func TestFunctionDataAccess(t *testing.T) {
 		owner.ok("POST", env+"/changeset/changes", map[string]any{"op": "update", "resourceId": id, "patch": map[string]any{"variables": vars}}, nil)
 		owner.ok("POST", env+"/changeset/apply", map[string]any{"deploy": false}, nil)
 	}
-	set(map[string]any{"SESSIONS": "${{ sessions.KV_TOKEN }}", "MEDIA_BUCKET": "${{ media.BUCKET }}", "DB": "${{ main-db.KILD_PRIVATE_DOMAIN }}"})
+	set(map[string]any{"SESSIONS": "${{ sessions.KV_TOKEN }}", "MEDIA_BUCKET": "${{ media.BUCKET }}", "DB": "${{ main-db.KILD_PRIVATE_DOMAIN }}", "ORDERS": "${{ orders.KILD_PRIVATE_DOMAIN }}"})
 
 	var address, token string
 	for deadline := time.Now().Add(20 * time.Second); token == ""; time.Sleep(20 * time.Millisecond) {
@@ -203,6 +204,7 @@ func TestFunctionDataAccess(t *testing.T) {
 		{"more than it holds, not saying how much", door, "PUT", media + "/big", unsaid(2 << 20), 507, "quota_exceeded"},
 		{"a store it is not connected to", door, "GET", "/v1/data/kv/private/keys/a", nil, 403, "not_connected"},
 		{"SQL while it is off", door, "POST", "/v1/data/sql/main-db", strings.NewReader(`{"query":"select 1"}`), 403, "dataapi.sql.enabled"},
+		{"SQL of a database while it is off", door, "POST", "/v1/data/sql/orders", strings.NewReader(`{"query":"select 1"}`), 403, "dataapi.sql.enabled"},
 		{"at the public address", h.srv.URL, "GET", kv + "greeting", nil, 403, "token_inside_only"},
 		{"the rest of the API, at the public address", h.srv.URL, "GET", "/v1/projects", nil, 401, ""},
 		{"the rest of the API, at its own", door, "GET", "/v1/projects", nil, 404, "not_found"},
@@ -250,13 +252,13 @@ func TestFunctionDataAccess(t *testing.T) {
 	if strings.Contains(string(raw), "kdt_") || strings.Contains(string(raw), token) {
 		t.Error("the connections have a token in them")
 	}
-	if view.API != "http://kild.internal" || view.Token.State != "ready" || len(view.Languages) != 4 || len(view.Connections) != 3 {
+	if view.API != "http://kild.internal" || view.Token.State != "ready" || len(view.Languages) != 4 || len(view.Connections) != 4 {
 		t.Fatalf("connections: %s", raw)
 	}
 	for i, want := range []struct {
 		name, state string
 		snippets    int
-	}{{"main-db", "sql_off", 8}, {"media", "ready", 12}, {"sessions", "ready", 12}} {
+	}{{"main-db", "sql_off", 8}, {"media", "ready", 12}, {"orders", "sql_off", 8}, {"sessions", "ready", 12}} {
 		c := view.Connections[i]
 		if c.Name != want.name || c.State != want.state || len(c.Snippets) != want.snippets || len(c.Access) != 2 || len(c.Variables) != 1 {
 			t.Errorf("connection %d: %+v, want %+v", i, c, want)

@@ -82,6 +82,9 @@ const (
 	// FunctionServiceSetDataApiProcedure is the fully-qualified name of the FunctionService's
 	// SetDataApi RPC.
 	FunctionServiceSetDataApiProcedure = "/kild.function.v1.FunctionService/SetDataApi"
+	// FunctionServiceCompileArtifactProcedure is the fully-qualified name of the FunctionService's
+	// CompileArtifact RPC.
+	FunctionServiceCompileArtifactProcedure = "/kild.function.v1.FunctionService/CompileArtifact"
 )
 
 // FunctionServiceClient is a client for the kild.function.v1.FunctionService service.
@@ -122,6 +125,12 @@ type FunctionServiceClient interface {
 	// Deploy and again before each token ends. Runners keep it in memory only,
 	// never on disk or in a log, and drop it with Remove.
 	SetDataApi(context.Context, *connect.Request[v1.SetDataApiRequest]) (*connect.Response[v1.SetDataApiResponse], error)
+	// Compiles an artifact the runner holds, in a process that runs no function,
+	// for exactly this target (capabilities.compiled_target, D367). The core asks
+	// only the runners on its own machine, signs the answer and hands it to the
+	// others as Artifact.compiled. NOT_FOUND: send the artifact first.
+	// FAILED_PRECONDITION: this runner cannot compile for that target.
+	CompileArtifact(context.Context, *connect.Request[v1.CompileArtifactRequest]) (*connect.ServerStreamForClient[v1.CompileArtifactResponse], error)
 }
 
 // NewFunctionServiceClient constructs a client for the kild.function.v1.FunctionService service. By
@@ -201,6 +210,12 @@ func NewFunctionServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(functionServiceMethods.ByName("SetDataApi")),
 			connect.WithClientOptions(opts...),
 		),
+		compileArtifact: connect.NewClient[v1.CompileArtifactRequest, v1.CompileArtifactResponse](
+			httpClient,
+			baseURL+FunctionServiceCompileArtifactProcedure,
+			connect.WithSchema(functionServiceMethods.ByName("CompileArtifact")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -217,6 +232,7 @@ type functionServiceClient struct {
 	putArtifact       *connect.Client[v1.PutArtifactRequest, v1.PutArtifactResponse]
 	getStreamEndpoint *connect.Client[v1.GetStreamEndpointRequest, v1.GetStreamEndpointResponse]
 	setDataApi        *connect.Client[v1.SetDataApiRequest, v1.SetDataApiResponse]
+	compileArtifact   *connect.Client[v1.CompileArtifactRequest, v1.CompileArtifactResponse]
 }
 
 // GetCapabilities calls kild.function.v1.FunctionService.GetCapabilities.
@@ -274,6 +290,11 @@ func (c *functionServiceClient) SetDataApi(ctx context.Context, req *connect.Req
 	return c.setDataApi.CallUnary(ctx, req)
 }
 
+// CompileArtifact calls kild.function.v1.FunctionService.CompileArtifact.
+func (c *functionServiceClient) CompileArtifact(ctx context.Context, req *connect.Request[v1.CompileArtifactRequest]) (*connect.ServerStreamForClient[v1.CompileArtifactResponse], error) {
+	return c.compileArtifact.CallServerStream(ctx, req)
+}
+
 // FunctionServiceHandler is an implementation of the kild.function.v1.FunctionService service.
 type FunctionServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -312,6 +333,12 @@ type FunctionServiceHandler interface {
 	// Deploy and again before each token ends. Runners keep it in memory only,
 	// never on disk or in a log, and drop it with Remove.
 	SetDataApi(context.Context, *connect.Request[v1.SetDataApiRequest]) (*connect.Response[v1.SetDataApiResponse], error)
+	// Compiles an artifact the runner holds, in a process that runs no function,
+	// for exactly this target (capabilities.compiled_target, D367). The core asks
+	// only the runners on its own machine, signs the answer and hands it to the
+	// others as Artifact.compiled. NOT_FOUND: send the artifact first.
+	// FAILED_PRECONDITION: this runner cannot compile for that target.
+	CompileArtifact(context.Context, *connect.Request[v1.CompileArtifactRequest], *connect.ServerStream[v1.CompileArtifactResponse]) error
 }
 
 // NewFunctionServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -387,6 +414,12 @@ func NewFunctionServiceHandler(svc FunctionServiceHandler, opts ...connect.Handl
 		connect.WithSchema(functionServiceMethods.ByName("SetDataApi")),
 		connect.WithHandlerOptions(opts...),
 	)
+	functionServiceCompileArtifactHandler := connect.NewServerStreamHandler(
+		FunctionServiceCompileArtifactProcedure,
+		svc.CompileArtifact,
+		connect.WithSchema(functionServiceMethods.ByName("CompileArtifact")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.function.v1.FunctionService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case FunctionServiceGetCapabilitiesProcedure:
@@ -411,6 +444,8 @@ func NewFunctionServiceHandler(svc FunctionServiceHandler, opts ...connect.Handl
 			functionServiceGetStreamEndpointHandler.ServeHTTP(w, r)
 		case FunctionServiceSetDataApiProcedure:
 			functionServiceSetDataApiHandler.ServeHTTP(w, r)
+		case FunctionServiceCompileArtifactProcedure:
+			functionServiceCompileArtifactHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -462,4 +497,8 @@ func (UnimplementedFunctionServiceHandler) GetStreamEndpoint(context.Context, *c
 
 func (UnimplementedFunctionServiceHandler) SetDataApi(context.Context, *connect.Request[v1.SetDataApiRequest]) (*connect.Response[v1.SetDataApiResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.function.v1.FunctionService.SetDataApi is not implemented"))
+}
+
+func (UnimplementedFunctionServiceHandler) CompileArtifact(context.Context, *connect.Request[v1.CompileArtifactRequest], *connect.ServerStream[v1.CompileArtifactResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("kild.function.v1.FunctionService.CompileArtifact is not implemented"))
 }

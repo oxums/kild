@@ -43,6 +43,8 @@ Never copied: database contents and volume files (the report gives the dump and 
 
 API: `POST /v1/environments/{id}/imports/preview` (`{from, railway|heroku|caprover}`), `POST /v1/environments/{id}/imports/stage` (the preview's `source`, `envFiles`, `config`, and `skip`). Settings: `imports.api.railway_url`, `imports.api.timeout`.
 
+Spin applications have an importer of their own (`POST /v1/imports/spin`): see "WASM functions" in [10-functions-sandboxes-ai.md](10-functions-sandboxes-ai.md).
+
 ## Status page
 
 Settings › Status page. The **Status page** switch leads the section (`statuspage.page.enabled`); off, the page and `GET /v1/status-page` answer 404 for everyone and every other row is dimmed. On, the page is public at `statuspage.page.path` (default `/status`; `?format=json` for JSON). It shows the instance's components (`statuspage.page.show_components`), the services and databases of production environments (protected, or named in `statuspage.page.production_names`, default `production,prod`), and incidents. **Choose services…** opens a dialog (by project, then environment, production first; search, a switch per environment and service, context menus) that adds non-production environments or hides services; the choices are one `status.selection` record behind `GET`/`PUT /v1/status-page/services`. `statuspage.page.new_services` (on) shows services added later by themselves; turning it off keeps what is shown and hides only later ones. Only names and health are public, never URLs or domains.

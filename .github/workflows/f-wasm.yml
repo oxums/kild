@@ -3,7 +3,9 @@
 #   pull request, push to master → tests on Linux (amd64 and arm64, with the
 #                                  sandbox tests, which run nowhere else) and
 #                                  Windows, the Go component against the real
-#                                  program, a function in every language
+#                                  program, two of them on one compile cache, a
+#                                  Kild component in WebAssembly, Spin's
+#                                  Postgres, a function in every language
 #                                  compiled and called, and the RustSec
 #                                  advisories
 #   every Monday                 → the advisories again: an advisory for Wasmtime
@@ -25,15 +27,29 @@ on:
       - .github/workflows/f-wasm.yml
       - tools/f-wasm/**
       - wit/kild-function/**
+      - wit/kild-component/**
       - plugins/function/wasm/**
+      - plugins/function/fwasm/**
+      - core/component/wasm*
+      - core/component/wasmhost/**
+      - core/functions/compiled*
+      - core/dataapi/sql/spin_test.go
       - sdk/go/fnstream/**
+      - sdk/rust/**
   pull_request:
     paths:
       - .github/workflows/f-wasm.yml
       - tools/f-wasm/**
       - wit/kild-function/**
+      - wit/kild-component/**
       - plugins/function/wasm/**
+      - plugins/function/fwasm/**
+      - core/component/wasm*
+      - core/component/wasmhost/**
+      - core/functions/compiled*
+      - core/dataapi/sql/spin_test.go
       - sdk/go/fnstream/**
+      - sdk/rust/**
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
@@ -76,7 +92,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@v5
         with:
-          install_args: go
+          install_args: go just
       - name: Set up Rust (rust-toolchain.toml) and musl
         working-directory: tools/f-wasm
         run: |
@@ -119,6 +135,14 @@ jobs:
           if ldd "$bin" 2>&1 | grep -q '=>'; then echo "::error::f-wasm is not static"; exit 1; fi
       - name: The Go component against this program
         run: KILD_F_WASM="$PWD/tools/f-wasm/target/$TARGET/release/f-wasm" go test ./plugins/function/wasm/... ./sdk/go/fnstream/
+      - name: Two runners on one compile cache
+        run: KILD_F_WASM="$PWD/tools/f-wasm/target/$TARGET/release/f-wasm" go test ./core/functions -run '^TestSharedCacheRealRunners$' -count=1 -v
+      - name: A Kild component in WebAssembly
+        run: |
+          (cd sdk/rust && rustup toolchain install && rustup target add wasm32-wasip2)
+          KILD_F_WASM="$PWD/tools/f-wasm/target/$TARGET/release/f-wasm" just test-wasm-component
+      - name: Spin's Postgres interface on a real Postgres
+        run: KILD_F_WASM="$PWD/tools/f-wasm/target/$TARGET/release/f-wasm" just test-sql postgres:19
       - uses: actions/upload-artifact@v7 # for the job languages
         with:
           name: program-${{ matrix.arch }}

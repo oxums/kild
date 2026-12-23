@@ -49,7 +49,7 @@ import (
 func init() {
 	var (
 		kind, cfgArg, filter string
-		asJSON, list         bool
+		asJSON, list, wasm   bool
 		timeout              time.Duration
 	)
 	cmd := &cobra.Command{
@@ -61,12 +61,16 @@ func init() {
 handshake) or the id of a built-in component such as c/fake (run in-process).
 For a component in a script, give the command that runs it; put -- before a
 command with flags of its own. --kind defaults to the component's own kind.
+--wasm runs a component written as WebAssembly the way a server does: behind
+f-wasm, with its limits (KILD_COMPONENT_WASM_MEMORY and so on) and its sandbox.
+It may reach any public host here; installed, only the ones its package declares.
 
 Examples:
   kild conformance c/fake
   kild conformance --kind container ./bin/c-mybackend
   kild conformance node hello.ts
   kild conformance -- python3 -m hello
+  kild conformance --kind egress --wasm target/wasm32-wasip2/release/hello.wasm
   kild conformance --config '{"pullSeconds":0.1}' --run 'restart' c/fake
   kild conformance --list`,
 		Args: func(cmd *cobra.Command, args []string) error {
@@ -83,7 +87,7 @@ Examples:
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 			defer stop()
 
-			def, err := resolveComponent(ctx, args)
+			def, err := resolveComponent(ctx, args, wasm)
 			if err != nil {
 				return err
 			}
@@ -122,14 +126,15 @@ Examples:
 	cmd.Flags().StringVar(&cfgArg, "config", "", "instance config merged over the schema defaults: inline JSON or @file.json")
 	cmd.Flags().StringVar(&filter, "run", "", "only scenarios whose kind/name matches this regexp")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print results as JSON")
+	cmd.Flags().BoolVar(&wasm, "wasm", false, "the component is a WebAssembly file")
 	cmd.Flags().BoolVar(&list, "list", false, "list kinds, scenarios and built-in components")
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "per-scenario limit, e.g. 30m (default: conformance.scenario.timeout, or .builder_timeout for builders)")
 	root.AddCommand(cmd)
 }
 
 // resolveComponent turns the arguments into a Definition: a built-in id runs in-process, a file or a
-// program on PATH in process mode, with the other arguments.
-func resolveComponent(ctx context.Context, args []string) (component.Definition, error) {
+// program on PATH in process mode, with the other arguments, and a WebAssembly file in mode wasm.
+func resolveComponent(ctx context.Context, args []string, wasm bool) (component.Definition, error) {
 	arg := args[0]
 	bin := ""
 	if st, err := os.Stat(arg); err == nil && !st.IsDir() {
@@ -140,6 +145,14 @@ func resolveComponent(ctx context.Context, args []string) (component.Definition,
 		return component.Definition{}, fmt.Errorf("%q is neither a file, a program on PATH nor a built-in component (built-ins: %s)", arg, strings.Join(sdk.Builtins(), ", "))
 	}
 	def := component.Definition{Mode: component.ModeProcess, Binary: bin, Args: args[1:]}
+	if wasm {
+		if len(args) > 1 {
+			return def, fmt.Errorf("a component in WebAssembly gets no arguments, and there are %q. Give only the .wasm file", args[1:])
+		}
+		def.Mode, def.Permissions = component.ModeWasm, []component.Permission{{Name: "internet"}}
+	} else if strings.EqualFold(filepath.Ext(bin), ".wasm") {
+		return def, fmt.Errorf("%s is WebAssembly, which no system starts by itself. Add --wasm", arg)
+	}
 	info, err := conformance.Discover(ctx, def, nil)
 	if err != nil {
 		return def, fmt.Errorf("%s did not start as a Kild component: %w", strings.Join(args, " "), err)

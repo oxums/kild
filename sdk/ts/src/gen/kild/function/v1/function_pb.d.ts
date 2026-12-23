@@ -194,11 +194,26 @@ export declare type Capabilities = Message<"kild.function.v1.Capabilities"> & {
   /**
    * Packages an artifact may import, with the version track ("wasi:http@0.2") or,
    * for one that is no stable release, the exact version ("wasi:config@0.2.0-rc.1").
+   * Of a package it has in part, the interfaces ("fermyon:spin/variables@2.0.0").
    * Empty: unknown, the runner says no at Deploy.
    *
    * @generated from field: repeated string imports = 23;
    */
   imports: string[];
+
+  /**
+   * What code compiled elsewhere must have been compiled for to load here:
+   * compiler version, its settings and this processor's features in one name.
+   * The second is for functions with a fuel limit. Empty: the runner takes none.
+   *
+   * @generated from field: string compiled_target = 24;
+   */
+  compiledTarget: string;
+
+  /**
+   * @generated from field: string compiled_fuel_target = 25;
+   */
+  compiledFuelTarget: string;
 };
 
 /**
@@ -339,6 +354,15 @@ export declare type Artifact = Message<"kild.function.v1.Artifact"> & {
    * @generated from field: bool native = 5;
    */
   native: boolean;
+
+  /**
+   * The same code, compiled already (D367). Its bytes come with PutArtifact,
+   * like the artifact's own. A runner that finds anything wrong with it (the
+   * signature, the target) ignores it and compiles the artifact itself.
+   *
+   * @generated from field: kild.function.v1.Compiled compiled = 6;
+   */
+  compiled?: Compiled | undefined;
 };
 
 /**
@@ -346,6 +370,53 @@ export declare type Artifact = Message<"kild.function.v1.Artifact"> & {
  * Use `create(ArtifactSchema)` to create a new message.
  */
 export declare const ArtifactSchema: GenMessage<Artifact>;
+
+/**
+ * Compiled is an artifact as native code. Loading it is running it, outside any
+ * sandbox, so a runner checks the signature over the very bytes it loads:
+ * Ed25519 over "kild-wasm-compiled-v1", the artifact's digest, target, digest
+ * and size, a line feed after each but the last.
+ *
+ * @generated from message kild.function.v1.Compiled
+ */
+export declare type Compiled = Message<"kild.function.v1.Compiled"> & {
+  /**
+   * of these bytes: "sha256:<64 hex>"
+   *
+   * @generated from field: string digest = 1;
+   */
+  digest: string;
+
+  /**
+   * @generated from field: uint64 size = 2;
+   */
+  size: bigint;
+
+  /**
+   * capabilities.compiled_target when it was compiled
+   *
+   * @generated from field: string target = 3;
+   */
+  target: string;
+
+  /**
+   * the server's
+   *
+   * @generated from field: bytes public_key = 4;
+   */
+  publicKey: Uint8Array;
+
+  /**
+   * @generated from field: bytes signature = 5;
+   */
+  signature: Uint8Array;
+};
+
+/**
+ * Describes the message kild.function.v1.Compiled.
+ * Use `create(CompiledSchema)` to create a new message.
+ */
+export declare const CompiledSchema: GenMessage<Compiled>;
 
 /**
  * Egress is the policy a runner with capabilities.egress_policy enforces on
@@ -763,6 +834,14 @@ export declare type DeployResponse = Message<"kild.function.v1.DeployResponse"> 
    * @generated from field: bool missing_artifact = 3;
    */
   missingArtifact: boolean;
+
+  /**
+   * The same for manifest.artifact.compiled: send it, media type
+   * "application/vnd.kild.wasm.compiled", or deploy again without it.
+   *
+   * @generated from field: bool missing_compiled = 4;
+   */
+  missingCompiled: boolean;
 };
 
 /**
@@ -770,6 +849,52 @@ export declare type DeployResponse = Message<"kild.function.v1.DeployResponse"> 
  * Use `create(DeployResponseSchema)` to create a new message.
  */
 export declare const DeployResponseSchema: GenMessage<DeployResponse>;
+
+/**
+ * @generated from message kild.function.v1.CompileArtifactRequest
+ */
+export declare type CompileArtifactRequest = Message<"kild.function.v1.CompileArtifactRequest"> & {
+  /**
+   * @generated from field: kild.function.v1.Artifact artifact = 1;
+   */
+  artifact?: Artifact | undefined;
+
+  /**
+   * @generated from field: string target = 2;
+   */
+  target: string;
+};
+
+/**
+ * Describes the message kild.function.v1.CompileArtifactRequest.
+ * Use `create(CompileArtifactRequestSchema)` to create a new message.
+ */
+export declare const CompileArtifactRequestSchema: GenMessage<CompileArtifactRequest>;
+
+/**
+ * @generated from message kild.function.v1.CompileArtifactResponse
+ */
+export declare type CompileArtifactResponse = Message<"kild.function.v1.CompileArtifactResponse"> & {
+  /**
+   * in order
+   *
+   * @generated from field: bytes chunk = 1;
+   */
+  chunk: Uint8Array;
+
+  /**
+   * of all chunks together, in each message: a stream that ends before that is not complete
+   *
+   * @generated from field: uint64 size = 2;
+   */
+  size: bigint;
+};
+
+/**
+ * Describes the message kild.function.v1.CompileArtifactResponse.
+ * Use `create(CompileArtifactResponseSchema)` to create a new message.
+ */
+export declare const CompileArtifactResponseSchema: GenMessage<CompileArtifactResponse>;
 
 /**
  * @generated from message kild.function.v1.Header
@@ -1760,6 +1885,20 @@ export declare const FunctionService: GenService<{
     methodKind: "unary";
     input: typeof SetDataApiRequestSchema;
     output: typeof SetDataApiResponseSchema;
+  },
+  /**
+   * Compiles an artifact the runner holds, in a process that runs no function,
+   * for exactly this target (capabilities.compiled_target, D367). The core asks
+   * only the runners on its own machine, signs the answer and hands it to the
+   * others as Artifact.compiled. NOT_FOUND: send the artifact first.
+   * FAILED_PRECONDITION: this runner cannot compile for that target.
+   *
+   * @generated from rpc kild.function.v1.FunctionService.CompileArtifact
+   */
+  compileArtifact: {
+    methodKind: "server_streaming";
+    input: typeof CompileArtifactRequestSchema;
+    output: typeof CompileArtifactResponseSchema;
   },
 }>;
 

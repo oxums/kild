@@ -79,6 +79,7 @@ type spec struct {
 	Fuel         uint64            `json:"fuel"`
 	Reuse        bool              `json:"reuse"`
 	Precompiled  bool              `json:"precompiled"` // an admin trusts this digest
+	Compiled     *compiledSpec     `json:"compiled,omitempty"`
 	TriggerToken string            `json:"triggerToken"`
 	Egress       egress            `json:"egress"`
 }
@@ -108,10 +109,12 @@ type event struct {
 	Address  string   `json:"address"`
 	Version  string   `json:"version"`
 	Warnings []string `json:"warnings"`
+	Targets  []string `json:"targets"` // for compiled code: without and with fuel
 	// reply, fatal
 	ID      uint64   `json:"id"`
 	Error   string   `json:"error"`
 	Exports []string `json:"exports"`
+	Unused  string   `json:"unused"` // why it did not use the compiled code it got
 	// log, dropped
 	Function   string `json:"function"`
 	Level      string `json:"level"`
@@ -141,6 +144,7 @@ type proc struct {
 	endpoint *functionv1.StreamEndpoint
 	client   *fnstream.Client
 	version  string
+	targets  []string
 	gvisor   bool // it runs inside gVisor
 
 	cmd  *exec.Cmd
@@ -157,6 +161,7 @@ type proc struct {
 	last    uint64
 	waiting map[uint64]waiter
 	exports map[string][]string // what each function answers
+	unused  map[string]string   // until spoiled asks
 
 	nodeMu   sync.Mutex // one change of the server's network rules at a time
 	accessMu sync.Mutex // the same for the functions' tokens
@@ -244,6 +249,7 @@ func spawn(ctx context.Context, p *proc, cmd *exec.Cmd, h hello, cleanup func(),
 		return err
 	}
 	p.cmd, p.out, p.up, p.done, p.waiting, p.exports = cmd, make(chan []byte), make(chan event, 1), make(chan struct{}), map[uint64]waiter{}, map[string][]string{}
+	p.unused = map[string]string{}
 
 	started := make(chan error, 1)
 	go func() {
@@ -322,6 +328,9 @@ func spawn(ctx context.Context, p *proc, cmd *exec.Cmd, h hello, cleanup func(),
 		return err
 	}
 	p.version = "f-wasm " + up.Version
+	if len(up.Targets) == 2 {
+		p.targets = up.Targets
+	}
 	p.endpoint = &functionv1.StreamEndpoint{Network: up.Network, Address: up.Address, Key: key, MaxAgeMs: h.MaxAgeMs}
 	p.client = fnstream.New(p.endpoint)
 	for _, w := range up.Warnings {
@@ -352,7 +361,7 @@ func (p *proc) read(r io.Reader, lineBytes int, on func(event)) {
 			w, ok := p.waiting[e.ID]
 			delete(p.waiting, e.ID)
 			if ok && w.function != "" && e.Error == "" {
-				p.exports[w.function] = e.Exports
+				p.exports[w.function], p.unused[w.function] = e.Exports, e.Unused
 			}
 			p.mu.Unlock()
 			if ok {

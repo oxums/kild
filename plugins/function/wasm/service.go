@@ -42,6 +42,10 @@ func (r *Runner) version(name string) (string, error) {
 
 var wasiPackages = []string{"wasi:cli", "wasi:clocks", "wasi:filesystem", "wasi:http", "wasi:io", "wasi:random", "wasi:sockets"}
 
+// Of other packages, exactly these versions.
+var exactly = []string{"wasi:config@0.2.0-rc.1", "wasi:config@0.2.0-draft-2024-09-27",
+	"fermyon:spin/key-value@2.0.0", "fermyon:spin/postgres@2.0.0", "fermyon:spin/rdbms-types@2.0.0", "fermyon:spin/variables@2.0.0"}
+
 func (s *service) GetCapabilities(context.Context, *connect.Request[functionv1.GetCapabilitiesRequest]) (*connect.Response[functionv1.GetCapabilitiesResponse], error) {
 	cfg := s.r.settings()
 	c := &functionv1.Capabilities{
@@ -60,7 +64,7 @@ func (s *service) GetCapabilities(context.Context, *connect.Request[functionv1.G
 	for _, p := range wasiPackages {
 		c.Imports = append(c.Imports, p+"@0.2")
 	}
-	c.Imports = append(c.Imports, "wasi:config@0.2.0-rc.1")
+	c.Imports = append(c.Imports, exactly...)
 	if cfg.Wasi03 {
 		c.Interfaces = append(c.Interfaces, "wasi-http@0.3")
 		for _, p := range wasiPackages {
@@ -73,10 +77,18 @@ func (s *service) GetCapabilities(context.Context, *connect.Request[functionv1.G
 	if err == nil {
 		c.Runtimes = []string{v}
 		s.r.mu.Lock()
-		if s.r.cur == nil {
+		if p := s.r.cur; p == nil {
 			err = s.r.startErr
-		} else if s.r.cur.gvisor {
-			c.Isolation = "WebAssembly sandbox per call; all functions of a server share one process, which runs inside gVisor"
+		} else {
+			if p.gvisor {
+				c.Isolation = "WebAssembly sandbox per call; all functions of a server share one process, which runs inside gVisor"
+			}
+			if len(p.targets) == 2 {
+				c.CompiledTarget, c.CompiledFuelTarget = p.targets[0], p.targets[1]
+				if cfg.FuelDefault > 0 { // then every function counts it
+					c.CompiledTarget = p.targets[1]
+				}
+			}
 		}
 		s.r.mu.Unlock()
 	}
@@ -148,7 +160,11 @@ func (s *service) PutArtifact(_ context.Context, st *connect.ClientStream[functi
 	if art == nil {
 		return nil, invalid(errors.New("an upload's first message must name the artifact"))
 	}
-	if field, _, err := checkArtifact(art, s.r.settings().MaxArtifactBytes); err != nil {
+	most := s.r.settings().MaxArtifactBytes
+	if art.MediaType == compiledType { // checked when it is loaded: here it is a file
+		most = s.r.settings().CacheBytes
+	}
+	if field, _, err := checkFile(art, most); err != nil {
 		return nil, invalid(fmt.Errorf("%s: %w", field, err))
 	}
 	err := arts.put(art, func() ([]byte, error) {
@@ -183,6 +199,14 @@ func (s *service) Deploy(ctx context.Context, req *connect.Request[functionv1.De
 	}
 	if s.r.store() == nil {
 		return nil, errNotReady
+	}
+	if c := req.Msg.Manifest.Artifact.Compiled; c != nil {
+		if err := checkCompiled(c, s.r.settings()); err != nil {
+			s.r.log.Warn("compiled code for a function is not usable, so it is compiled here", "function", req.Msg.Manifest.FunctionId, "err", err)
+			req.Msg.Manifest.Artifact.Compiled = nil
+		} else if s.r.arts.has(req.Msg.Manifest.Artifact) && !s.r.arts.has(blob(c)) {
+			return connect.NewResponse(&functionv1.DeployResponse{MissingCompiled: true}), nil
+		}
 	}
 	d, err := s.r.deploy(ctx, req.Msg.Manifest)
 	if err != nil {
@@ -250,6 +274,7 @@ func (r *Runner) deploy(ctx context.Context, m *functionv1.Manifest) (*functionv
 			go func() { defer unlock(); r.undo(p, id, code, <-answer) }()
 			return nil, late()
 		}
+		r.spoiled(p, id, m)
 		var why refused
 		switch {
 		case errors.As(err, &why):

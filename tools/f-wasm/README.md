@@ -11,7 +11,7 @@ KILD_F_WASM=$PWD/target/release/f-wasm go test ../../plugins/function/wasm/   # 
 cargo zigbuild --release --target x86_64-unknown-linux-musl   # the released form, from any system
 ```
 
-`rust-toolchain.toml` pins the Rust that builds the program and the checked-in guests: Rust 1.99.1 with its `wasm32-wasip2` target, wasip2 2.0.2, wasip3 0.12.0 and wit-bindgen 0.57.1 (for `wit/kild-function`), without std (`guests/src/small.rs`). `guests/build.sh` also copies the starter to `core/functions/starter/wasm/`, which the server embeds.
+`rust-toolchain.toml` pins the Rust that builds the program and the checked-in guests: Rust 1.99.1 with its `wasm32-wasip2` target, wasip2 2.0.2, wasip3 0.12.0 and wit-bindgen 0.57.1 (for `wit/kild-function` and `wit/kild-component`), without std (`guests/src/small.rs`). `guests/build.sh` also copies the starter to `core/functions/starter/wasm/`, which the server embeds.
 
 CI is [f-wasm.yml](../../.github/workflows/f-wasm.yml): both architectures, the sandbox with glibc and with musl, Windows, the Go component against the real program, RustSec. A tag `f-wasm-v<version>` publishes the static Linux programs.
 
@@ -64,7 +64,11 @@ A call stops when its client goes away.
 - Where tokens and the key are: in the memory of this process and of the Go component. Never in a file, a log line or an error. A line over `log_line_bytes` is cut before a token and never inside one, because Kild hides tokens line by line. The process gets them after each start, before its functions.
 - What passes the egress rules: requests to the host `kild.internal` (any scheme and port), and to the function's `origin` (the same scheme, host and port) with a path under `/v1/data/`. Both go to `address` over plain HTTP, whatever the policy, the function's own list and the egress device say. Only the data API listens there, and it judges the path as the function wrote it.
 - What does not: everything else at the origin (the rest of Kild's API), the same listener by its address or as `localhost`, and all of it for a function without a token. `kild.internal` is never looked up.
-- The runner never sends a token by itself. A function that is talked into fetching an address must not hand over its rights along with the answer.
+- The runner never adds a token to a request of the function. A function that is talked into fetching an address must not hand over its rights along with the answer.
+
+**Spin's interfaces** (`src/spin.rs`, `wit/spin`). `fermyon:spin` 2.0.0 `variables`, `key-value` and `postgres`, and the draft of `wasi:config` that Spin has. Names are looked up in the function's variables (`SPIN_VARIABLE_<NAME>`, `SPIN_KV_<LABEL>`), stores and databases are requests to the data API that the runner writes itself, with the function's token and always to `kild.internal`. [docs/10](../../docs/10-functions-sandboxes-ai.md#importing-spin-apps-d367) has the table.
+
+**Compiled code from the server** (`src/cache.rs`, [docs/10](../../docs/10-functions-sandboxes-ai.md#a-shared-compile-cache-d367)). `ready` has `"targets":["…","…"]`: what code must be compiled for to load here, without and with fuel. A `FunctionSpec` may have `"compiled":{"path":"…","target":"…","key":"<hex>","signature":"<hex>"}`: the runner reads the file once, checks the Ed25519 signature over what it read, and loads it. If anything does not fit it compiles the component and says why in the reply (`"unused":"…"`). `f-wasm precompile` is the other half: one JSON line (`target`, `maxBytes`, `memoryBytes`, `threads`, `sandbox`) and the component on stdin, the compiled code on stdout. It enters the sandbox before it reads the component, and exits with 1 and the reason on stderr.
 
 **Fuel**. A function with `fuel` is compiled for a second engine, which starts with the first such function. The compile cache tells the two apart.
 
@@ -77,6 +81,25 @@ One project's functions together take at most `projectShare` percent of the slot
 In this order, before the first component is read: certificates loaded, socket bound, then no capabilities, no new privileges, no core dumps, Landlock (the state directory, the files name resolution reads, no new ports), seccomp (TCP and UDP only, no listening, no processes, no signals to others; anything unknown is answered "not implemented"). `sandbox: strict` refuses to start when one of these is missing. It does accept an older Landlock: the rule against new ports needs Linux 6.7 and the one for signals and abstract sockets 6.12, and seccomp refuses listening, unix sockets and signals to others on every kernel.
 
 What it cannot stop, should a guest ever run native code in this process: reading the other functions' variables, calls and tokens, the signing key, and connecting to any address over TCP and UDP (the egress rules are checked in this process). It could also leave a changed compile in `cache/` for the next start: after an update for a Wasmtime escape, delete that directory.
+
+## Components
+
+`f-wasm component` runs one Kild component written as WebAssembly ([docs/04](../../docs/04-component-system.md#webassembly-built-d367)) in a process of its own. `core/component/wasmhost` starts it, one for each instance, and `src/component.rs` describes the protocol at its top:
+
+1. Everything on stdin and stdout is a frame: a length (4 bytes, big endian) and so many bytes. The first on stdin is the settings, one JSON object (`Settings`; unknown and missing fields are errors).
+2. When the component asks for its first call, the answer with id 0 and code 0 says "ready".
+3. A call is an id (8), the length of the method (2), the method (`/kild.egress.v1.EgressService/Ensure`) and the request. An answer is the id, a code (4, Connect's numbers, 0: fine) and the response or the error's text.
+4. An answer with id 0 and another code says why the process ends, and it exits with 1. 4: over a time limit. 8: over the memory or another limit. 9: this component, its manifest or this server does not allow it, so starting again changes nothing. 13: it crashed.
+5. stderr has its log, one JSON object per line. The end of stdin ends the process.
+
+The guest side is [`wit/kild-component`](../../wit/kild-component/kild-component.wit): a `wasi:cli/run` program that calls `next` and `reply` in a loop. `sdk/rust/wit` is a copy, and a test compares the two.
+
+**Sandbox.** The same walls as above, entered before the component is read into the compiler, but without any file (the file itself is read before; with `internet` the ones name resolution reads) and without a state directory. Without `internet` there are no sockets either. What it cannot stop, should a component run native code: reading its own configuration, and with `internet` connecting to any address over TCP and UDP.
+
+```sh
+cargo test --test component       # guests/src/component.rs is the component it runs, checked in as tests/guests/component*.wasm
+just test-wasm-component          # the Rust SDK's template through the whole conformance suite
+```
 
 ## Updating Wasmtime
 

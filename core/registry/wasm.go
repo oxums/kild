@@ -343,6 +343,27 @@ func (r *Registry) PullWasm(ctx context.Context, ref, repo string, max int64, na
 	if err := checkRepo(repo); err != nil {
 		return Wasm{}, err
 	}
+	var w Wasm
+	err := r.remoteWasm(ctx, ref, max, func(layer descriptor, source, title string, body io.Reader) (err error) {
+		w, err = r.storeWasm(ctx, repo, body, max, title, layer.Digest, native)
+		w.Source = source
+		return err
+	})
+	if err != nil {
+		return Wasm{}, err
+	}
+	return w, nil
+}
+
+// ReadWasm gives the component at ref to read without keeping it: the preview
+// of an import looks at what it needs. The size is checked before read is
+// called; its digest is not, so nothing read here may be run.
+func (r *Registry) ReadWasm(ctx context.Context, ref string, max int64, read func(io.Reader) error) error {
+	return r.remoteWasm(ctx, ref, max, func(_ descriptor, _, _ string, body io.Reader) error { return read(io.LimitReader(body, max)) })
+}
+
+// remoteWasm finds the component at ref in its registry and gives it to take.
+func (r *Registry) remoteWasm(ctx context.Context, ref string, max int64, take func(layer descriptor, source, title string, body io.Reader) error) error {
 	ref = strings.TrimSpace(ref)
 	up, urepo, tag := r.remoteUpstream(ref)
 	at := tag
@@ -351,31 +372,31 @@ func (r *Registry) PullWasm(ctx context.Context, ref, repo string, max int64, na
 		at = dg
 	}
 	if !refHostRe.MatchString(up.Name) || !validName(urepo) || !tagRe.MatchString(tag) || pinned && !digestRe.MatchString(dg) {
-		return Wasm{}, fmt.Errorf("%q is not an artifact reference: write it like ghcr.io/owner/app:1.2 or ghcr.io/owner/app@sha256:<64 hex digits>, without https:// or oci:// in front", ref)
+		return fmt.Errorf("%q is not an artifact reference: write it like ghcr.io/owner/app:1.2 or ghcr.io/owner/app@sha256:<64 hex digits>, without https:// or oci:// in front", ref)
 	}
 	client, done := r.guardedClient()
 	defer done()
 	up.client = client
-	w, err := r.pullWasm(ctx, up, urepo, tag, at, repo, max, native)
+	err := r.pullWasm(ctx, up, urepo, tag, at, max, take)
 	var no refusal
 	if errors.As(err, &no) {
 		err = no // the transport's "cannot reach" around it would send the user looking at the network
 	}
 	if err != nil {
-		return Wasm{}, fmt.Errorf("pulling %s: %w", ref, err)
+		return fmt.Errorf("pulling %s: %w", ref, err)
 	}
-	return w, nil
+	return nil
 }
 
-func (r *Registry) pullWasm(ctx context.Context, up Upstream, urepo, tag, at, repo string, limit int64, native []string) (Wasm, error) {
+func (r *Registry) pullWasm(ctx context.Context, up Upstream, urepo, tag, at string, limit int64, take func(layer descriptor, source, title string, body io.Reader) error) error {
 	if h := hostPort(up.URL); h == RefHost(r.cfg) || h == r.Addr() {
-		return Wasm{}, refusal(up.Name + " is Kild's own registry, which holds other projects' code; " + refusalFix)
+		return refusal(up.Name + " is Kild's own registry, which holds other projects' code; " + refusalFix)
 	}
 	name := up.Name + "/" + urepo
 	how := fmt.Sprintf("push the .wasm file itself: `wkg oci push %s:%s app.wasm`, or `oras push %s:%s app.wasm:%s`", name, tag, name, tag, mtWasm)
 	top, body, _, err := r.fetchManifest(ctx, up, urepo, at, "")
 	if err != nil {
-		return Wasm{}, err
+		return err
 	}
 	type entry struct {
 		Digest   string `json:"digest"`
@@ -392,44 +413,42 @@ func (r *Registry) pullWasm(ctx context.Context, up Upstream, urepo, tag, at, re
 			i = 0
 		}
 		if i < 0 {
-			return Wasm{}, fmt.Errorf("%w: it is a multi-platform image with no entry for the architecture wasm; %s", ErrNotWasm, how)
+			return fmt.Errorf("%w: it is a multi-platform image with no entry for the architecture wasm; %s", ErrNotWasm, how)
 		}
 		if _, err := parseDigest(idx.Manifests[i].Digest); err != nil {
-			return Wasm{}, err
+			return err
 		}
 		if _, body, _, err = r.fetchManifest(ctx, up, urepo, idx.Manifests[i].Digest, ""); err != nil {
-			return Wasm{}, err
+			return err
 		}
 	}
 	var m manifest
 	if err := json.Unmarshal(body, &m); err != nil {
-		return Wasm{}, fmt.Errorf("%s answered with something that is not a manifest (%w); check that it is a container registry", up.URL, err)
+		return fmt.Errorf("%s answered with something that is not a manifest (%w); check that it is a container registry", up.URL, err)
 	}
 	layer, err := wasmLayer(&m)
 	if err != nil {
-		return Wasm{}, fmt.Errorf("%w; %s", err, how)
+		return fmt.Errorf("%w; %s", err, how)
 	}
 	if _, err := parseDigest(layer.Digest); err != nil {
-		return Wasm{}, err
+		return err
 	}
 	if layer.Size > limit {
-		return Wasm{}, fmt.Errorf("%w: the component has %d bytes, more than %d", ErrTooLarge, layer.Size, limit)
+		return fmt.Errorf("%w: the component has %d bytes, more than %d", ErrTooLarge, layer.Size, limit)
 	}
 	res, err := r.upstream(ctx, up, http.MethodGet, urepo, "/blobs/"+layer.Digest, nil)
 	if err != nil {
-		return Wasm{}, err
+		return err
 	}
 	defer func() { _ = res.Body.Close() }() // read below
 	if res.StatusCode != http.StatusOK {
-		return Wasm{}, upstreamErr(up, urepo, layer.Digest, res)
+		return upstreamErr(up, urepo, layer.Digest, res)
 	}
 	title := layer.Annotations[titleKey]
 	if title == "" {
 		title = m.Annotations[titleKey]
 	}
-	w, err := r.storeWasm(ctx, repo, res.Body, limit, title, layer.Digest, native)
-	w.Source = name + "@" + top
-	return w, err
+	return take(layer, name+"@"+top, title, res.Body)
 }
 
 // hostPort is a base URL's host with its port, as the transport dials it.

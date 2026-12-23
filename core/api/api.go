@@ -208,6 +208,7 @@ type Server struct {
 	routers    *nodeRouters  // of nodes that accept public traffic (ops_routers.go)
 	pulls      nodePulls
 
+	spinImports atomic.Int32         // running now (ops_imports_spin.go, D367)
 	automations *automations.Service // triggers that start coding tasks (ops_automations.go, D354)
 }
 

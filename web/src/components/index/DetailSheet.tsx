@@ -18,6 +18,8 @@ import { Skeleton } from "@/ui/skeleton";
 import { Tabs } from "@/ui/tabs";
 import { Tip, Truncated } from "@/ui/tooltip";
 import type { IndexDetail, IndexItem, IndexList, IndexVersionView } from "./api";
+import { sandboxOf } from "../sandbox";
+import { SandboxChip } from "../SandboxChip";
 import { InstallButton } from "./InstallButton";
 import { absence, asksMore, buttonState, day, installCommand, isMine, kindName, running, sentence, size, statusOf } from "./logic";
 import { itemMenu, type PageActions } from "./ops";
@@ -53,6 +55,7 @@ export function DetailSheet({ id, index, list, page, onClose }: { id?: string; i
               <span className="flex items-center gap-1.5 font-sans text-xs text-fg-muted">
                 <span className="truncate">by {item.publisher}</span>
                 <ItemTier item={item} />
+                <SandboxChip sandbox={sandboxOf(item.latest)} />
               </span>
             </span>
           </span>
@@ -207,11 +210,11 @@ function PermissionsTab({ item: i, v, list }: { item: IndexItem; v?: IndexVersio
   return (
     <div className="flex flex-col gap-2">
       <h3 className="text-xs font-medium text-fg-muted">
-        {v.version} {v.permissions.length ? "will be able to:" : "asks for nothing beyond its own folder."}
+        {v.version} {v.permissions.length ? "will be able to:" : v.platforms.includes("wasm") ? "asks for nothing, so it reaches nothing on the network." : "asks for nothing beyond its own folder."}
       </h3>
       {v.permissions.length > 0 && <Permissions ps={v.permissions} publisher={i.publisher} />}
       {v.permissions.length > 0 && <p className="text-xs text-fg-muted">{absence(v.permissions)}</p>}
-      <Declared list={list} />
+      <Declared list={list} v={v} />
     </div>
   );
 }
@@ -265,7 +268,7 @@ function Facts({ item: i, v, now }: { item: IndexItem; v?: IndexVersionView; now
     ["Updated", v && day(v.published, now)],
     ["Size", size(v?.size)],
     ["Kind", kindName(i)],
-    ["Works with", v && [v.minKild && `Kild ${v.minKild} or newer`, v.platforms.join(", ")].filter(Boolean).join("; ")],
+    ["Works with", v && [v.minKild && `Kild ${v.minKild} or newer`, v.platforms.includes("wasm") ? "any platform" : v.platforms.join(", ")].filter(Boolean).join("; ")],
     ["From", i.official ? `${i.index} (Kild's index)` : i.index],
     ["Licence", i.license],
     ["Replaces", i.replaces && `${sentence(i.replaces)} Yours keeps running until you switch.`],

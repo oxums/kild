@@ -49,9 +49,9 @@ describe("the mock's connections", () => {
     expect(v.token.state).toBe("ready");
     expect(v.connections.map((c) => [c.name, c.kind, c.state, c.variables])).toEqual([
       ["cache", "kv", "ready", ["KV_URL", "KV_TOKEN"]],
-      ["db", "service", "sql_off", ["DATABASE_URL"]],
+      ["db", "database", "sql_off", ["DATABASE_URL"]],
       ["jobs", "queue", "ready", ["JOBS_URL"]],
-      ["redis", "service", "unreachable", ["REDIS_URL"]],
+      ["redis", "database", "unreachable", ["REDIS_URL"]],
     ]);
     const read = v.connections[0]!.snippets.filter((s) => s.action === "read");
     expect(read.map((s) => s.language)).toEqual(["rust", "go", "javascript", "python"]);

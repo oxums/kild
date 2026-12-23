@@ -224,8 +224,17 @@ func (s *Service) putArtifact(ctx context.Context, c functionv1connect.FunctionS
 		return err
 	}
 	defer func() { _ = f.Close() }() // read-only
+	return send(ctx, c, m.Artifact, f)
+}
+
+type artifactTaker interface {
+	PutArtifact(context.Context) *connect.ClientStreamForClient[functionv1.PutArtifactRequest, functionv1.PutArtifactResponse]
+}
+
+// send uploads the bytes f reads, which art describes, to a runner.
+func send(ctx context.Context, c artifactTaker, art *functionv1.Artifact, f io.Reader) error {
 	st := c.PutArtifact(ctx)
-	err = st.Send(&functionv1.PutArtifactRequest{Msg: &functionv1.PutArtifactRequest_Artifact{Artifact: m.Artifact}})
+	err := st.Send(&functionv1.PutArtifactRequest{Msg: &functionv1.PutArtifactRequest_Artifact{Artifact: art}})
 	buf := make([]byte, chunkBytes)
 	for err == nil {
 		n, rerr := io.ReadFull(f, buf)
@@ -236,7 +245,7 @@ func (s *Service) putArtifact(ctx context.Context, c functionv1connect.FunctionS
 			break
 		}
 		if rerr != nil {
-			return fmt.Errorf("read the component from Kild's registry: %w", rerr) // the unfinished upload is thrown away by the runner
+			return fmt.Errorf("read the component from where Kild keeps it: %w", rerr) // the unfinished upload is thrown away by the runner
 		}
 	}
 	// Send's own error is only io.EOF when the runner hung up: its answer says why.

@@ -2,9 +2,10 @@
 //! Windows). It checks who asks, admits the call and streams the answer; the
 //! x-kild-fn-result trailer says how it ended.
 
+use crate::cache::Settings;
 use crate::call::{self, Answered, Room, Warm};
 use crate::config::{Config, FunctionSpec};
-use crate::control::Events;
+use crate::control::{Events, Loaded};
 use crate::egress::{Client, Outbound};
 use crate::engine::{self, Function, Machine};
 use crate::held::{FIELDS, WINDOW, sent};
@@ -55,6 +56,8 @@ pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
 pub struct Runner {
     pub cfg: Config,
     machine: Arc<Machine>,
+    /// Its target, and that of the one below (cache.rs).
+    pub targets: [String; 2],
     /// The one that counts fuel, once a function asks for it.
     counting: Mutex<Option<Arc<Machine>>>,
     pub idle: Arc<Idle>,
@@ -82,8 +85,14 @@ type Admitted = (Arc<Function>, OwnedSemaphorePermit, Arc<CallLog>, Room);
 
 impl Runner {
     pub fn new(cfg: Config, engine: Engine, client: Client, events: Events) -> Result<Arc<Runner>, String> {
+        let machine = Machine::start(engine, &cfg, false);
+        let targets = machine
+            .target
+            .clone()
+            .map(|(settings, name)| [name, Settings { fuel: true, ..settings }.target().unwrap_or_default()]);
         Ok(Arc::new(Runner {
-            machine: Machine::start(engine, Duration::from_millis(cfg.epoch_tick_ms)),
+            targets: targets.unwrap_or_default(),
+            machine,
             counting: Mutex::default(),
             idle: Arc::default(),
             memory: Arc::new(Total::new(cfg.max_memory_total)),
@@ -115,32 +124,32 @@ impl Runner {
     pub fn deploy(
         self: &Arc<Runner>,
         spec: FunctionSpec,
-    ) -> impl Future<Output = Result<Vec<&'static str>, String>> + Send + use<> {
+    ) -> impl Future<Output = Result<Loaded, String>> + Send + use<> {
         let (runner, id) = (self.clone(), spec.id.clone());
         let turn = self.deploys.fetch_add(1, Relaxed);
         self.deploying.lock().unwrap().insert(id.clone(), turn);
         async move {
             let loaded = runner.load(spec).await;
-            let (exports, old) = {
+            let (loaded, old) = {
                 let mut functions = runner.functions.write().unwrap();
                 let mut deploying = runner.deploying.lock().unwrap();
                 if deploying.get(&id) != Some(&turn) {
                     return Err("the function was deployed again or removed before this version was ready: nothing to do, the newer change counts".into());
                 }
                 deploying.remove(&id);
-                let new = Arc::new(loaded?);
-                (new.exports(), functions.insert(id, new))
+                let (new, unused) = loaded?;
+                (Loaded { exports: new.exports(), unused }, functions.insert(id, Arc::new(new)))
             };
             // After the change: a call that ends from now on keeps no instance
             // of the old version (`keep`).
             if let Some(old) = old {
                 runner.idle.forget(&old);
             }
-            Ok(exports)
+            Ok(loaded)
         }
     }
 
-    async fn load(self: &Arc<Runner>, spec: FunctionSpec) -> Result<Function, String> {
+    async fn load(self: &Arc<Runner>, spec: FunctionSpec) -> Result<(Function, String), String> {
         let _turn = self.compiling.acquire().await.map_err(|e| e.to_string())?;
         let old = self.functions.read().unwrap().get(&spec.id).cloned();
         let (runner, project) = (self.clone(), self.project(&spec.project));
@@ -162,7 +171,7 @@ impl Runner {
             engine::engine(&self.cfg, true).map_err(|e| format!("the engine that counts fuel did not start: {e}"))?;
         // Its component writes stderr to the server's log.
         warnings.iter().for_each(|w| eprintln!("the engine for functions with a fuel limit: {w}"));
-        Ok(counting.insert(Machine::start(engine, Duration::from_millis(self.cfg.epoch_tick_ms))).clone())
+        Ok(counting.insert(Machine::start(engine, &self.cfg, true)).clone())
     }
 
     /// A project's share; it lasts as long as one of its functions or calls.

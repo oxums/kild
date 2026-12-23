@@ -16,7 +16,7 @@ from connectrpc.errors import ConnectError
 from protobuf import DescService
 
 from . import function_pb
-from .function_pb import DeployRequest, DeployResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, GetStreamEndpointRequest, GetStreamEndpointResponse, InvokeRequest, InvokeResponse, ListRequest, ListResponse, LogsRequest, LogsResponse, PutArtifactRequest, PutArtifactResponse, RemoveRequest, RemoveResponse, SetDataApiRequest, SetDataApiResponse, SocketRequest, SocketResponse, ValidateRequest, ValidateResponse
+from .function_pb import CompileArtifactRequest, CompileArtifactResponse, DeployRequest, DeployResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, GetStreamEndpointRequest, GetStreamEndpointResponse, InvokeRequest, InvokeResponse, ListRequest, ListResponse, LogsRequest, LogsResponse, PutArtifactRequest, PutArtifactResponse, RemoveRequest, RemoveResponse, SetDataApiRequest, SetDataApiResponse, SocketRequest, SocketResponse, ValidateRequest, ValidateResponse
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Iterator, Mapping
@@ -106,6 +106,16 @@ class FunctionService(Protocol):
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
+    def compile_artifact(self, request: CompileArtifactRequest, ctx: RequestContext[CompileArtifactRequest, CompileArtifactResponse], /) -> AsyncIterator[CompileArtifactResponse]:
+        """
+        Compiles an artifact the runner holds, in a process that runs no function,
+        for exactly this target (capabilities.compiled_target, D367). The core asks
+        only the runners on its own machine, signs the answer and hands it to the
+        others as Artifact.compiled. NOT_FOUND: send the artifact first.
+        FAILED_PRECONDITION: this runner cannot compile for that target.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
     @classmethod
     def desc(cls) -> DescService:
         """Returns the descriptor for this service."""
@@ -187,6 +197,16 @@ class FunctionServiceSync(Protocol):
         functions it names and leaves the others; the core calls it before a
         Deploy and again before each token ends. Runners keep it in memory only,
         never on disk or in a log, and drop it with Remove.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def compile_artifact(self, request: CompileArtifactRequest, ctx: RequestContext[CompileArtifactRequest, CompileArtifactResponse], /) -> Iterator[CompileArtifactResponse]:
+        """
+        Compiles an artifact the runner holds, in a process that runs no function,
+        for exactly this target (capabilities.compiled_target, D367). The core asks
+        only the runners on its own machine, signs the answer and hands it to the
+        others as Artifact.compiled. NOT_FOUND: send the artifact first.
+        FAILED_PRECONDITION: this runner cannot compile for that target.
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 

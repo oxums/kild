@@ -3,7 +3,8 @@
 //!
 //! The runner hands a function its token and never adds it to a request: whoever
 //! talks a function into fetching an address must not get its rights along with
-//! the answer (why AWS made IMDSv2). It does add which function asks, with a key
+//! the answer (why AWS made IMDSv2). spin.rs sends it for the guest, in requests
+//! that it writes itself and that go nowhere else. The runner does add which function asks, with a key
 //! that nobody else has, so that a token is of no use in another function.
 
 use crate::config::{Access, Token};

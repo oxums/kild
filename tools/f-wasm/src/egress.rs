@@ -53,6 +53,8 @@ const ADD: &str = "Add it in Project → Egress if the function should reach it"
 /// A function's rules, parsed.
 pub struct Policy {
     spec: Egress,
+    /// It is a Kild component's, whose rules are in its manifest (component.rs).
+    component: bool,
     net: Option<Vec<(Dest, Option<u16>)>>,
 }
 
@@ -66,7 +68,24 @@ enum Dest {
 impl Policy {
     pub fn new(spec: Egress) -> Policy {
         let net = spec.net.as_ref().map(|l| l.iter().map(|e| parse_net(e)).collect());
-        Policy { spec, net }
+        Policy { spec, component: false, net }
+    }
+
+    /// A component's: the hosts its package declares, or any public one.
+    pub fn component(hosts: Vec<String>) -> Policy {
+        let net = (!hosts.is_empty()).then_some(hosts);
+        Policy { component: true, ..Policy::new(Egress { net, ..Egress::default() }) }
+    }
+
+    fn not_in_net(&self, what: &str) -> String {
+        if self.component {
+            return format!(
+                "its package declares the hosts it needs (permissions, internet, in manifest.yaml), and {what} is not one of them. Its publisher has to add it there"
+            );
+        }
+        format!(
+            "the function's own list of hosts (Permissions, net) does not have {what}. Add it there, or empty the list to use the runner's default"
+        )
     }
 
     /// What can be decided from the name and port alone. Names that cannot be
@@ -84,7 +103,7 @@ impl Policy {
                     }
             });
             if !possible {
-                return Err(Refusal::Name(not_in_net(&format!("{host}:{port}"))));
+                return Err(Refusal::Name(self.not_in_net(&format!("{host}:{port}"))));
             }
         }
         if self.spec.allowlist && self.spec.cidrs.is_empty() && !self.named(host) {
@@ -104,6 +123,11 @@ impl Policy {
         for a in std::iter::once(ip.to_canonical()).chain(embedded(ip)) {
             if node.allow.iter().any(|n| n.contains(&a)) {
                 continue;
+            }
+            if self.component && node.host.iter().chain(&node.deny).any(|n| n.contains(&a)) {
+                return Err(Refusal::Address(format!(
+                    "{at} is a private, metadata or special-purpose address, or this server's own. An admin can allow a range with component.wasm.allow_cidrs"
+                )));
             }
             if node.host.iter().any(|n| n.contains(&a)) && !loopback(a) {
                 if node.host_ports.contains(&port) {
@@ -129,7 +153,7 @@ impl Policy {
                     }
             });
             if !ok {
-                return Err(Refusal::Address(not_in_net(&format!("{at} port {port}"))));
+                return Err(Refusal::Address(self.not_in_net(&format!("{at} port {port}"))));
             }
         }
         if self.spec.allowlist && !self.named(host) && !self.spec.cidrs.iter().any(|n| n.contains(&ip.to_canonical())) {
@@ -145,12 +169,6 @@ impl Policy {
             .map(|ip| self.check_address(node, host, *ip, port).map(|()| SocketAddr::new(ip.to_canonical(), port)))
             .collect()
     }
-}
-
-fn not_in_net(what: &str) -> String {
-    format!(
-        "the function's own list of hosts (Permissions, net) does not have {what}. Add it there, or empty the list to use the runner's default"
-    )
 }
 
 fn parse_net(entry: &str) -> (Dest, Option<u16>) {
@@ -307,8 +325,33 @@ impl WasiHttpHooks for Outbound {
 }
 
 impl Outbound {
+    /// Sends a request with a whole body and reads the whole answer, up to
+    /// `max` bytes, for what a guest asks through spin.rs.
+    pub async fn whole(
+        &self,
+        req: http::request::Builder,
+        body: Vec<u8>,
+        max: usize,
+    ) -> Result<(http::StatusCode, Vec<u8>), String> {
+        let away = |e: Error| format!("Kild's data API could not be reached: {e}");
+        let len = body.len();
+        let body = http_body_util::Full::new(Bytes::from(body)).map_err(|never| match never {}).boxed_unsync();
+        let req = req.header(header::CONTENT_LENGTH, len).body(body).map_err(|e| e.to_string())?;
+        let res =
+            self.clone().send(req, RequestOptions::default(), Open::new(self.stats.clone())).await.map_err(away)?;
+        let status = res.status();
+        match http_body_util::Limited::new(res.into_body(), max).collect().await {
+            Ok(body) => Ok((status, body.to_bytes().to_vec())),
+            Err(e) => Err(format!(
+                "the answer of Kild's data API did not arrive or is over {}, the function's memory limit: {e}",
+                size(max as u64)
+            )),
+        }
+    }
+
     fn refuse(&self, host: &str, why: &Refusal) -> Error {
-        self.log.line("warn", format!("Kild refused this function's request to {host}: {why}."));
+        let whose = if self.policy.component { "component" } else { "function" };
+        self.log.line("warn", format!("Kild refused this {whose}'s request to {host}: {why}."));
         match why {
             Refusal::Name(_) => Error::HttpRequestDenied,
             Refusal::Address(_) => Error::DestinationIpProhibited,
@@ -335,8 +378,12 @@ impl Outbound {
 
         let until = Instant::now()
             + options.connect_timeout.unwrap_or(self.client.connect_timeout).min(self.client.connect_timeout);
-        let data_api = self.client.data_api.route(&self.log.function, &to, req.uri().path());
-        let data_api = data_api.map_err(|why| self.refuse(&to.1, &why))?;
+        let data_api = if self.policy.component {
+            None
+        } else {
+            let route = self.client.data_api.route(&self.log.function, &to, req.uri().path());
+            route.map_err(|why| self.refuse(&to.1, &why))?
+        };
         let (tls, host, port) = to;
         let (tls, addrs, device, slot, key) = if let Some((address, key)) = data_api {
             (false, vec![address], "", slot, Some(key))
@@ -649,6 +696,26 @@ mod tests {
         assert!(check(&own(&[]), "example.com", 80, &["1.1.1.1"]).is_err(), "an empty list allows nothing");
         assert_eq!(check(&own(&["*"]), "example.com", 80, &["1.1.1.1"]), Ok(1));
         assert!(check(&own(&["*"]), "example.com", 80, &["10.0.0.1"]).is_err());
+    }
+
+    #[test]
+    fn a_component_reaches_the_hosts_it_declares() {
+        let of = |hosts: &[&str]| Policy::component(hosts.iter().map(|h| h.to_string()).collect());
+        let p = of(&["api.example.com", "*.example.org"]);
+        assert_eq!(check(&p, "api.example.com", 443, &["1.1.1.1"]), Ok(1));
+        assert_eq!(check(&p, "a.example.org", 443, &["1.1.1.1"]), Ok(1));
+        let why = check(&p, "evil.com", 443, &["1.1.1.1"]).unwrap_err();
+        assert!(matches!(&why, Refusal::Name(w) if w.contains("manifest.yaml")), "never looked up: {why}");
+        assert!(check(&p, "1.1.1.1", 443, &["1.1.1.1"]).is_err());
+        assert_eq!(check(&of(&[]), "evil.com", 443, &["1.1.1.1"]), Ok(1), "without hosts: any public one");
+        // Declared or not: nothing inside, and not this server on any port.
+        for p in [&p, &of(&[])] {
+            for ip in ["127.0.0.1", "8.8.4.4", "169.254.169.254", "::ffff:10.0.0.1", "64:ff9b::a9fe:a9fe"] {
+                let why = check(p, "api.example.com", 443, &[ip]).unwrap_err().to_string();
+                assert!(why.contains("component.wasm.allow_cidrs"), "{ip}: {why}");
+            }
+        }
+        assert_eq!(check(&p, "api.example.com", 443, &["10.9.0.1"]), Ok(1), "the admin's exception");
     }
 
     #[tokio::test]

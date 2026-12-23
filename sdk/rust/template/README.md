@@ -25,6 +25,15 @@ kild components packages add hello-egress-0.1.0.kpkg
 
 The package holds static programs for Linux on amd64 and arm64, and `pack.sh` can build them on Linux, macOS and Windows (Git Bash). A server takes a package without a signature only when `component.packages.allow_unsigned` is on; `kild components pack --help` says how to sign one.
 
+### As WebAssembly
+
+```sh
+rustup target add wasm32-wasip2   # once
+sh pack.sh wasm                   # writes hello-egress-0.1.0-wasm.kpkg
+```
+
+One file for every system, which Kild runs in a sandbox: it sees no files, and reaches only the hosts you list in `manifest.yaml` under `permissions`. This component keeps its paths in memory then, so they are gone after a restart until Kild asks for them again. More in the [SDK's README](https://github.com/lu2000luk/kild/blob/master/sdk/rust/README.md#as-webassembly).
+
 ## Change it
 
 - Another kind (`dns`, `storage`, …): change the feature in `Cargo.toml`, `kind` and `contracts` in `src/main.rs` and in `manifest.yaml`, and implement that kind's service. Methods you leave out answer "unimplemented".

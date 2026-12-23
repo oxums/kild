@@ -346,11 +346,12 @@ func checkEntry(file string, e Entry, d *Doc, bad func(string, string, ...any)) 
 			for _, x := range p.Platforms {
 				ok = ok && platformRe.MatchString(x)
 			}
+			ok = ok && (!p.wasm() || len(p.Platforms) == 1)
 			for _, u := range p.URLs {
 				ok = ok && httpsURL(u) != ""
 			}
 			if !ok {
-				bad(file, "%sa package needs platforms (linux/amd64), a sha256 in small letters, a size in bytes and one to %d https addresses", at, maxURLs)
+				bad(file, "%sa package needs platforms (linux/amd64, or wasm alone for WebAssembly), a sha256 in small letters, a size in bytes and one to %d https addresses", at, maxURLs)
 			}
 		}
 	}

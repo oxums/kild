@@ -1,6 +1,9 @@
 //go:build linux || darwin || freebsd || windows
 
-package nativeshim
+// Package nativelib opens a native component's library. It is apart from
+// nativeshim because of purego, which only kild-shim may link: the server uses
+// nativeshim too, for components in WebAssembly.
+package nativelib
 
 import (
 	"bytes"
@@ -11,7 +14,31 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+
+	"github.com/lu2000luk/kild/core/component/nativeshim"
+	sdk "github.com/lu2000luk/kild/sdk/go"
 )
+
+// ABIVersion is the C ABI this shim speaks.
+const ABIVersion = 1
+
+// Env is what the library's kild_v1_init receives, as JSON.
+type Env struct {
+	InstanceID string `json:"instanceId"`
+	StateDir   string `json:"stateDir"`
+	LogLevel   string `json:"logLevel"`
+}
+
+// Main runs the shim for the library at path, in process mode. It never returns.
+func Main(path string, logLevel string) {
+	sdk.Main(func(env *sdk.Env) (*sdk.Plugin, error) {
+		lib, err := Open(path, Env{InstanceID: env.InstanceID, StateDir: env.StateDir, LogLevel: logLevel})
+		if err != nil {
+			return nil, err
+		}
+		return nativeshim.NewPlugin(context.Background(), lib)
+	})
+}
 
 // lib is a library loaded with purego (dlopen without cgo; LoadLibrary on Windows).
 type lib struct {
@@ -24,7 +51,7 @@ type lib struct {
 }
 
 // Open loads the library at path, checks its ABI version and runs its init.
-func Open(path string, env Env) (Library, error) {
+func Open(path string, env Env) (nativeshim.Library, error) {
 	h, err := dlopen(path)
 	if err != nil {
 		return nil, fmt.Errorf("load %s: %w. Check that it is built for this OS and architecture and that the libraries it links are installed", path, err)
@@ -101,7 +128,7 @@ func (l *lib) Call(ctx context.Context, method string, req []byte) ([]byte, erro
 	select {
 	case r := <-ch:
 		if r.code != 0 {
-			return nil, statusError(r.code, r.out)
+			return nil, nativeshim.StatusError(r.code, r.out)
 		}
 		return r.out, nil
 	case <-ctx.Done():

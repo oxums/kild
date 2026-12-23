@@ -37,7 +37,7 @@ Each kind has one Protobuf package, for example `kild.container.v1`. All run mod
 | **Drop-in package** | A `.kpkg` file (a tar holding the manifest, `SHA256SUMS`, an optional minisign signature and per-platform binaries) placed in the drop-in folder (`component.packages.dir`) or uploaded. The host verifies it, unpacks it and runs it in process mode (D99). | "Put a file in a folder and it loads." |
 | **Native library** | A `.so`/`.dll`/`.dylib` exporting a small C ABI (named, versioned exports exchanging Protobuf buffers; `sdk/native/kild_component.h`), shipped in a `.kpkg` with `run.mode: native`. A separate **shim host** process (`kild-shim`) loads it and exposes the normal contract (D99). | Authors who want to ship a library, in any language with a C ABI. Admin-only. |
 | **External** | A remote HTTPS endpoint, or several, speaking the same contract with mutual TLS or a bearer token. The host load-balances and health-checks them. | Shared or hosted components. |
-| **WASM** (P4) | A `.wasm` component run in a sandbox. It is meant to reuse the Wasmtime host crate of the `f/wasm` runner (D123, roadmap phase W5). This is separate from `f/wasm` itself, which runs user functions rather than Kild components. | Untrusted third-party components that are pure logic. |
+| **WebAssembly** (`wasm`, built, D367) | A `.wasm` component in a `.kpkg` with `run.mode: wasm`: one file for every platform. A process per instance (`f-wasm component`, the program of `f/wasm`, D123) compiles it and holds it in a sandbox; see [WebAssembly](#webassembly-built-d367). | Third-party components of the kinds chat, dns and egress, which are logic and HTTP. The only mode whose permissions are enforced. |
 
 A native library is never loaded into `kild server` or `kild agent`. It lives in the shim host, so a crash is a component crash, not a platform crash.
 
@@ -65,7 +65,7 @@ role: exposure
 version: 1.4.0
 contracts: { ingress: ">=1.2 <2", component: "1" }
 run:
-  mode: process              # process | native | external | wasm
+  mode: process              # process | native | external | wasm (binaries: { wasm: bin/n-cf.wasm })
   binaries: { linux/amd64: bin/n-cf_linux_amd64, linux/arm64: bin/n-cf_linux_arm64 }
   multiplex: false           # one process per instance unless true
   configReload: live         # live | restart
@@ -163,7 +163,7 @@ A component may declare containers it needs, for example `cloudflared` or a data
 | Signing | cosign bundles; minisign for air-gapped installs |
 | Pinning | A lockfile records each digest; the host re-checks it at every start |
 | Trust tiers | Official, verified publisher, unsigned. Unsigned needs an explicit admin setting |
-| Privileges | Declared in the manifest (`permissions`) and shown at install. Not enforced |
+| Privileges | Declared in the manifest (`permissions`) and shown at install. Enforced for `run.mode: wasm`, for every other mode not |
 | Isolation | Each process component runs as its own user with systemd sandboxing, and gets a per-component token for its socket |
 
 ### Drop-in packages (built, D99)
@@ -184,6 +184,35 @@ hello-1.0.0.kpkg            tar, optionally gzipped
 
 The library exports `kild_abi_version` (returns 1), `kild_v1_call(method, req, req_len, &resp, &resp_len)` (0 or a Connect code; the response is an encoded message, or an error message for a non-zero code) and `kild_v1_free`, plus optional `kild_v1_init` (instance id, state dir and log level as JSON), `kild_v1_flags` (bit 0: thread-safe, else calls are serialised) and `kild_v1_shutdown`. `method` is the full RPC path (`/kild.component.v1.ComponentService/GetInfo`, `/kild.egress.v1.EgressService/Ensure`), so the shim forwards every kind without knowing it. Unary calls only in ABI 1. The library must not unwind across the boundary, install signal handlers or write to stdout (the handshake line). A crash ends the shim, which the host restarts with backoff like any process component.
 
+### WebAssembly (built, D367)
+
+```yaml
+kind: egress                               # chat, dns or egress
+permissions: [{ name: internet, values: [api.example.com], why: It asks the gateway for its address. }]
+run: { mode: wasm, binaries: { wasm: bin/hello.wasm } }
+```
+
+**How it runs.** `core/component/wasmhost` starts `f-wasm component` once per instance and talks to it in length-prefixed frames over stdin and stdout ([tools/f-wasm/README.md](../tools/f-wasm/README.md#components)). In the kild server the component is a `nativeshim.Library`, so the SDK serves it in process and the rest of Kild sees an ordinary component. When the child ends, the instance has crashed with the child's own words as the reason: restart with backoff, then Degraded. The guest is a `wasi:cli/run` program that pulls its calls ([WIT](../wit/kild-component/kild-component.wit)), so its source is the same as in process mode: `sh pack.sh wasm` in the Rust template. What an SDK does differently there is in [sdk/BEHAVIOUR.md](../sdk/BEHAVIOUR.md#webassembly).
+
+**What it gets.** Its instance id and log level, memory, time, a log, and the calls Kild sends. No files, environment, arguments, programs, sockets or ports. `wasi:http` exists only when the signed manifest declares `internet`, and reaches only the hosts it names (none named: every public one), never private, metadata or this server's own addresses; `component.wasm.allow_cidrs` is the admin's exception. An import that was not declared is refused at install, with the line to add. `root`, `files`, `programs`, `network`, `devices` and `listen` are refused in its manifest, because it could never have them. `secrets` is accepted and says something Kild cannot take away: a component sees what Kild sends it, the credentials of its configuration included.
+
+**Kinds.** Calls have one request and one answer and run one at a time. That fits chat, dns and egress. The table in `core/component/wasm.go` says for every other kind why not, and the install repeats it.
+
+**Limits.** `component.wasm.*`: memory (all memories together), time per call and until it is ready, memory and threads of the compiler, message size, log lines, tables, parts, HTTP requests at once. Over a limit the call fails with what happened and the setting, and the instance starts again. It is compiled at every start: Kild keeps no compiled code, which would be native code in a file.
+
+| Threat | What holds | Pinned by |
+|---|---|---|
+| A call that never ends | An epoch deadline for each call; if the process itself hangs, Kild kills it 5 s later | `TestWasmComponentTimeout`, `TestWasmHostHostileChild`, `a_limit_ends_the_component_and_says_which` |
+| It takes all memory, in one memory or many, in tables or in handles | One count over everything; the compiler has a limit of its own (`RLIMIT_DATA`, Linux) | `TestWasmComponentMemory`, `a_limit_ends_the_component_and_says_which` |
+| It is native code under a `.wasm` name, or a precompiled `.cwasm` | The first bytes are checked at pack, in the index and at install; the process compiles, and never loads compiled code | `TestWasmComponentRefusals` |
+| It asks for less than it uses | The imports are compared with the manifest before it runs | `TestWasmComponentPermissions`, `only_a_component_that_declares_what_it_imports_starts` |
+| It reaches your private network, or a name that points into it | The address is checked after the name was looked up, for every connection | `requests_reach_the_declared_hosts_only`, `a_component_reaches_the_hosts_it_declares` |
+| It breaks out of WebAssembly through a bug in Wasmtime | No capabilities, no files (name resolution's when it has internet), system calls filtered, no secrets of the server in its environment, one process per instance | `it_runs_behind_every_wall` |
+| It broke out and lies to Kild: a huge length, an answer nobody asked for, silence | Lengths are capped before anything is allocated, an answer must fit the call that waits, a time limit from outside | `TestWasmHostHostileChild`, `TestWasmComponentHostileChild` |
+| An index calls a program "sandboxed" | `platforms: ["wasm"]` and `run.mode: wasm` must agree | `TestIndexCheckPackages` |
+
+What stays: a component can misuse the credentials it is given at the hosts it may reach, and one that broke out can connect to any address over TCP and UDP. The dashboard says "Sandboxed" with both halves: what it cannot do and what it still sees.
+
 ### The component index (built, D362)
 
 `core/component/index` reads one or more indexes (`component.index.urls`), each an https address or a folder with its minisign key. An index is one `index.json` and its signature: a number that never goes down, an expiry, the publishers with their keys, the components with the SHA-256 of every package, and the revocations. It is made from a git repository with one file per component; the layout, its README and its CI check are the folder `index/` here, and `kild components index init|check|build` work on any copy of it. The owner signs by hand; no CI has the key.
@@ -194,7 +223,7 @@ The library exports `kild_abi_version` (returns 1), `kild_v1_call(method, req, r
 
 **Which key.** Every version has exactly one key: the publisher's of today, or its own `key` when it is older than the last key change (`kild components index build` writes it). That key is what the card shows, what the tier is computed from, what an admin agrees to and what the package is checked with. An update may be signed by another key than the installed version only when the installed key handed over to it, forwards; a hand-over that ends at a known key proves nothing, since anybody can sign one about their own key. An installed component belongs to the index's key, not to its name.
 
-**Permissions** (`permissions` in the manifest: root, files, programs, network, secrets, devices, listen, internet) are declared and signed by the publisher, shown before anything is installed, and compared at an update: more than before always waits for an admin. They are **not enforced**, and every surface says so: a component runs with the rights of the kild server.
+**Permissions** (`permissions` in the manifest: root, files, programs, network, secrets, devices, listen, internet) are declared and signed by the publisher, shown before anything is installed, and compared at an update: more than before always waits for an admin. For a component in WebAssembly they are [enforced](#webassembly-built-d367). For every other one they are **not**, and every surface says so: it runs with the rights of the kild server.
 
 | Threat | What holds | Pinned by |
 |---|---|---|

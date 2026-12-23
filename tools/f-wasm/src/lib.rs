@@ -6,7 +6,9 @@
 //! between them: nothing here may let one function's failure, output or
 //! appetite reach another.
 
+pub mod cache;
 pub mod call;
+pub mod component;
 pub mod config;
 pub mod control;
 pub mod data_api;
@@ -20,6 +22,7 @@ pub mod reuse;
 pub mod sandbox;
 pub mod server;
 pub mod sign;
+pub mod spin;
 pub mod world;
 
 macro_rules! wasmtime_version {

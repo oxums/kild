@@ -35,6 +35,7 @@ import (
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/store/sqlite"
 	"github.com/lu2000luk/kild/plugins/ai/openai"
+	"github.com/lu2000luk/kild/plugins/function/fwasm"
 	"github.com/lu2000luk/kild/web"
 )
 
@@ -153,7 +154,7 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 	go a.bus.Run(ctx)
 	a.runner = jobs.New(st, a.cfg)
 	a.host = component.New(component.Options{Store: api.ComponentStore{St: st}, Config: a.cfg, Logger: log,
-		StateDir: filepath.Join(sc.DataDir, "components"), Pins: index.Pins(api.IndexRecords{Store: st})})
+		StateDir: filepath.Join(sc.DataDir, "components"), Pins: index.Pins(api.IndexRecords{Store: st}), Wasm: fwasm.Runner()})
 	a.host.RegisterBuiltins()
 	a.host.LoadPackages(ctx) // drop-in .kpkg packages (D99): before Start, so their stored instances find them
 

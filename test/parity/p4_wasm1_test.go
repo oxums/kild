@@ -143,13 +143,14 @@ func TestFunctionsWasm(t *testing.T) {
 		if err != nil || status < 500 {
 			t.Errorf("%s: %d %s %v, want it ended", path, status, body, err)
 		}
-		var said string
-		for _, inv := range invocations(t, c, v.ID) {
-			said += inv.Error + "\n"
-		}
-		if !strings.Contains(said, want) {
-			t.Errorf("%s: no invocation names %s: %s", path, want, said)
-		}
+		var said string // recorded once the answer is out
+		eventually(t, func() string { return path + ": no invocation names " + want + ": " + said }, func() bool {
+			said = ""
+			for _, inv := range invocations(t, c, v.ID) {
+				said += inv.Error + "\n"
+			}
+			return strings.Contains(said, want)
+		})
 		pub.ok(t, "GET", "/fn/"+other.ID+"/", nil, &hello)
 	}
 

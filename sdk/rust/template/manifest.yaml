@@ -8,7 +8,9 @@ stability: experimental
 contracts:
   component: "1"
   egress: ">=1.0 <2"
-run:
+# permissions: # shown before an install. As WebAssembly it reaches the internet only with this, and only these hosts
+#   - { name: internet, values: [api.example.com], why: It asks the gateway for its address. }
+run: # `sh pack.sh wasm` writes { mode: wasm, binaries: { wasm: bin/hello-egress.wasm } } instead
   mode: process
   binaries: # pack.sh builds both
     linux/amd64: bin/hello-egress-linux-amd64

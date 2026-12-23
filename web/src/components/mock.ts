@@ -1,5 +1,5 @@
 // Mock drop-in packages (?mock=1): a verified egress package in use, an
-// experimental native library, and one refused for a bad signature, so every
+// experimental native library, a chat component in WebAssembly, and one refused for a bad signature, so every
 // row state shows. Uploads are "verified" by name: *.kpkg loads, anything else is refused.
 import { ApiError } from "@/api/api";
 import type { ComponentPackage, PackageList, PackagesApi } from "./api";
@@ -19,6 +19,12 @@ export function mockPackages(): PackagesApi {
       file: "geoip-0.2.0.kpkg", sha256: sha("geo"), version: "0.2.0", publisher: "you",
       state: "loaded", id: "o/geoip", kind: "telemetry", stability: "experimental", description: "Native GeoIP enrichment (a C library through the shim).", mode: "native",
       platform: "linux/amd64", platforms: ["linux/amd64"], contracts: { component: "1.0", telemetry: "1.0" }, tier: "experimental", size: 1_204_221, instances: 0, checkedAt: now(),
+    },
+    {
+      file: "matrix-1.0.3.kpkg", sha256: sha("matrix"), signer: "trusted", keyId: "3F1A9C2E7B44D015", publisher: "Acme Networks", version: "1.0.3",
+      state: "loaded", id: "chat/matrix", kind: "chat", stability: "stable", description: "Kild's notifications and commands in Matrix rooms.", mode: "wasm",
+      sandbox: { internet: true, hosts: ["matrix.org", "*.matrix.org"], memoryBytes: 128 * 2 ** 20, callTimeoutMs: 30_000 },
+      platform: "linux/amd64", platforms: ["wasm"], contracts: { component: "1.0", chat: "1.0" }, tier: "verified", size: 1_310_720, instances: 0, checkedAt: now(),
     },
     {
       file: "s3-mirror-2.0.0.kpkg", sha256: sha("s3"), version: "2.0.0", keyId: "AA01BC22DD33EE44",

@@ -239,6 +239,8 @@ type ComponentView struct {
 	// Support tier and origin (D99).
 	Tier    component.Tier        `json:"tier,omitempty" doc:"Published support tier: official, verified, community or experimental."`
 	Package *component.PackageRef `json:"package,omitempty" doc:"The drop-in package it runs from."`
+	// Sandbox is set for a component in WebAssembly (D367).
+	Sandbox *component.WasmSandbox `json:"sandbox,omitempty" doc:"Mode wasm: what holds it."`
 }
 
 var setCompHistory = config.NewInt("api.components.history", 50,
@@ -289,7 +291,7 @@ func (s *Server) componentView(ctx context.Context, snap component.Snapshot, rec
 		v.ConfigSchema = info.InstanceSchema
 	}
 	if info, err := s.host.Describe(ctx, snap.Component); err == nil { // cached after the first call
-		v.Tier, v.Package = info.Tier, info.Package
+		v.Tier, v.Package, v.Sandbox = info.Tier, info.Package, info.Sandbox
 	}
 	if _, ok := s.agent.(agentComponents); ok && slices.Contains(agent.HostSide, snap.Component) {
 		v.Fix = fmt.Sprintf("%s needs root (containerd's socket, mounts, namespaces), but this instance runs inside the unprivileged Kild server. "+

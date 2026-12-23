@@ -4,7 +4,7 @@
 use base64::Engine as _;
 use bytes::Bytes;
 use f_wasm::config::{Config, FunctionSpec};
-use f_wasm::control::{Event, Events};
+use f_wasm::control::{Event, Events, Loaded};
 use f_wasm::egress::{self, Client};
 use f_wasm::server::{self, Runner};
 use f_wasm::{engine, sign, unix_ms};
@@ -201,6 +201,10 @@ impl Server {
     }
 
     pub async fn deploy(&self, function: Value) -> Result<Vec<&'static str>, String> {
+        self.load(function).await.map(|loaded| loaded.exports)
+    }
+
+    pub async fn load(&self, function: Value) -> Result<Loaded, String> {
         self.runner.deploy(serde_json::from_value::<FunctionSpec>(function).unwrap()).await
     }
 

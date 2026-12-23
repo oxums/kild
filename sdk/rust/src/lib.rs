@@ -1,9 +1,12 @@
 #![cfg_attr(feature = "egress", doc = include_str!("../README.md"))] // its example needs the feature
 
 mod log;
+#[cfg(not(target_family = "wasm"))]
 mod run;
 mod schema;
 mod service;
+#[cfg(target_family = "wasm")]
+mod wasm;
 
 #[allow(clippy::all, dead_code, rustdoc::all, unused, non_camel_case_types)]
 mod proto {
@@ -24,7 +27,10 @@ pub use component::v1::{FieldError as Issue, Requirement, TestConfigResponse, Te
 pub use log::Logger;
 /// The contracts of the selected features: `kild_component::egress::v1::EgressService`.
 pub use proto::kild::*;
+#[cfg(not(target_family = "wasm"))]
 pub use run::main;
+#[cfg(target_family = "wasm")]
+pub use wasm::main;
 
 /// Any error. `?` turns every error type into it, and so does `Err("what happened".into())`.
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -124,7 +130,7 @@ pub struct Info {
 #[derive(Clone)]
 pub struct Env {
     pub instance_id: String,
-    /// The instance's own folder. It survives restarts and updates.
+    /// The instance's own folder. It survives restarts and updates. Empty in WebAssembly, where there are no files.
     pub state_dir: PathBuf,
     pub log: Logger,
 }

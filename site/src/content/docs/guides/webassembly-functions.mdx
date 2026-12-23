@@ -205,6 +205,45 @@ curl --fail-with-body -X POST -H "Authorization: Bearer $KILD_TOKEN" \
 
 A private registry needs a login. An admin adds it to `registry.mirror.logins`, in the format of Docker's `config.json`. It then works for every project on the server. A registry at a private address also has to be in `registry.mirror.upstreams`: Kild fetches nothing else from the local network for a function.
 
+### Import a Spin app
+
+A [Spin](https://spinframework.dev) application is a `spin.toml` with one or more components. Kild reads it and makes a function of each: **Settings → Imports → Import a project → Spin app**. Give the repository, or drop the `spin.toml` when its components come from a registry or a web address. In a terminal it is `kild import spin github.com/acme/shop --dry-run`.
+
+You first see a list of what each part becomes, what needs a value and what has no counterpart in Kild, each with the reason and what to do. Nothing changes until you stage it, and nothing runs until you deploy the draft.
+
+| In `spin.toml` | In Kild |
+|---|---|
+| A component | A function on `f/wasm` |
+| HTTP routes | One function gets a web address: the one with `/...`, or the first. Router rules on it send the paths of the others to them, in the order Spin would choose. Each function still sees the whole path |
+| A private route | A function without a public address |
+| A cron trigger | The function's schedule, in UTC. Spin's schedules have seconds and Kild's do not: only those with 0 in that field are taken |
+| `environment` | Variables |
+| `[variables]` | Shared variables named after the application, such as `SHOP_REGION`. A component's own variables become `SPIN_VARIABLE_<NAME>` and refer to them |
+| A variable with `secret = true` | A sealed variable. It is empty until you fill it in. A default in the file is not used, because everyone who can read the file knows it |
+| `key_value_stores` | One key-value store per label, for all components that name it. The function finds it in `SPIN_KV_<LABEL>` |
+| A variable that holds the address of a Postgres, MySQL or Redis database | A new database, with its address in that variable. Leave the database out to write an address of your own |
+| `allowed_outbound_hosts` | The hosts under Permissions, for `http` and `https`. A component that may call nobody gets the single host `nothing.invalid`, since an empty list means the runner's default |
+| `source` | A `.wasm` in the repository, a registry reference, or a download, which must have its `sha256` digest. When the file is only made by a build, Kild compiles the folder itself if it holds Rust, Go, JavaScript or Python it can start from, or builds its Dockerfile |
+
+What does not come along:
+
+- **Redis, MQTT, SQS and command triggers.** The rest of the application is imported. Send the messages to a [Kild queue](/guides/queues/) instead.
+- **SQLite, AI models and files.** Use Postgres, a model provider over HTTP, and a bucket. Spin's file server is a static site in Kild.
+- **Fixed answers** (`static_response`) and wagi programs. Answer such a path in a component, or with a `respond` rule in the function's `config.routerRules` over the API.
+- **Data.** Stores and databases start empty.
+- **Calls between components** through `self` and `*.spin.internal`. Use the other function's address.
+- **Spin's own cron and message handlers.** On its schedule a component has to answer HTTP, or export [`kild:function/schedule`](#as-typed-calls).
+
+What components built with the Spin SDK find here:
+
+- **Variables** and **key-value stores** work as in Spin.
+- **Postgres** works for a database in the same environment, by the address Kild put into the variable. It goes [over HTTP](#sql), so an admin has to turn on `dataapi.sql.enabled` first. Use the SDK's `pg` module: `pg3` and `pg4` use interfaces that Kild does not have yet.
+- **SQLite, Redis, MySQL, MQTT and language models** are not there. A component that uses them is not imported.
+
+Kild reads each component it can reach and says whether the runner has every interface it asks for. One that needs something else is not imported, and the list names the interface. Many older Spin components are core modules and have to be built again for `wasm32-wasip2`. When a component cannot be read yet, the list says that the first deployment checks it. A private registry that Kild has no login for is named too.
+
+Import the same application again after it changed, and Kild updates the functions it made, also when you renamed them. What you changed yourself stays. Components that are gone from the file are listed and not deleted. The application is recognised by its `name`, so two different ones with the same name should go into different environments.
+
 ## Use Kild's stores, queues, buckets and databases
 
 Connect the function to a [key-value store](/guides/kv/), a [queue](/guides/queues/), a bucket or a database: draw a line to it on the canvas. That is what gives it access. The function finds two variables for it:
@@ -456,7 +495,8 @@ Kild keeps the newest 10 components of each function (`registry.retention.keep`)
 - **The process has a sandbox of its own.** It has no privileges, can write only to its own folder, and can start no program. So code that broke out would still not own the server. It could connect to other machines. `sandbox: strict`, the default, does not run functions without it; `best-effort` does, and warns. Use that only where you alone deploy.
 - **Precompiled files (`.cwasm`) are refused.** They are native code that nobody can check, and it runs outside the WebAssembly sandbox. An admin can trust single files by their digest in `functions.wasm.allow_precompiled`, for example a component that takes too long to compile on a small server. Make such a file yourself, with the same `f-wasm` program and on the same kind of processor: `f-wasm compile app.wasm app.cwasm`. A new version of f-wasm refuses it, so compile it again after an update. Taking a digest off the list stops the function that runs it.
 - **gVisor can hold the runner too.** With the component's setting `gvisor` the whole process runs inside [gVisor](https://gvisor.dev), so code that broke out would meet gVisor's kernel and not the server's. On arm64 servers that have `runsc` this is on by itself, because Wasmtime calls its compiler for arm64 less proven. It costs some speed on every request. It does not separate your projects from each other.
-- **Keep it current.** Fixes for Wasmtime come with a new `f-wasm`. After an update for a sandbox escape, also delete the `cache` folder in the runner's state directory.
+- **Keep it current.** Fixes for Wasmtime come with a new `f-wasm`. After an update for a sandbox escape, also delete the `cache` folder in the runner's state directory and `wasm-compiled` in Kild's data directory.
+- **Several runners share what one compiled.** If you have more than one **f/wasm** component, a function is compiled once for all of them with the same kind of processor. Compiled code is native code, so Kild signs it and every runner checks that before it loads it. Turn it off with `functions.wasm.cache.shared`; it takes up to 5 GiB of disk (`functions.wasm.cache.max_bytes`).
 
 ## Troubleshooting
 
@@ -588,9 +628,22 @@ A **501** "No fetch handler", "No scheduled handler" or "No queue handler" from 
 | "the component imports …, which this runner does not provide", "… is something this runner does not have" | A library needs an interface that f/wasm does not have | Build without it, or join in the part that is missing with `wac plug`. **What it uses** in the Code tab names the usual library |
 | "The function does not compile" on deploy | The compiler found errors; the first are in the message | Fix them in the **Code** tab, where **Compile** underlines them |
 | "This runner takes source files" on upload | The function runs on another runner | **Settings → Runner**: pick f/wasm |
+| "no shared compiled code for a function: its runner compiles it" in the server's log | Compiling ahead failed; the function runs all the same | Nothing. The line ends with the reason; `functions.wasm.cache.shared` turns sharing off |
 | "The component comes from elsewhere" on upload | Its source is Git file, Build output or Registry | Set **Settings → Source** to Manual, or change it at the source |
 | "the component is built for kild:function …" on deploy | It is for a newer version of the package than your Kild | Update Kild, or build with the WIT file of the version named |
 | "it is a precompiled .cwasm that no admin trusts" | See [How safe is it](#how-safe-is-it) | Upload the `.wasm` it was made from |
+
+### Importing a Spin app
+
+| What you see | Why | What to do |
+|---|---|---|
+| "no function runner here runs those" | The server has no f/wasm, or it does not answer | An admin adds **f/wasm** in **Settings → Components** |
+| "this server has git 2.…, and reading a public repository safely needs 2.37 or newer" | An older git cannot be kept away from addresses of the server's own network | Upgrade git on the server, read the repository through a source provider, or import the text of the `spin.toml` |
+| "it does not exist, or it is private" | The repository cannot be read without a login | Add a source provider that reaches it: **Settings → Components → g/github** |
+| "The repository did not answer within `imports.spin.read_timeout`", or it needs too much of the server's disk | The repository is slow or large | Take the components from a registry, or an admin raises `imports.spin.read_timeout` or `imports.spin.max_disk` |
+| "Other imports are running" | The server reads only a few Spin applications at once | Try again in a minute, or an admin raises `imports.spin.parallel` |
+| "It changed since you looked" | The file, a component or the environment changed after the preview | Look at the preview again, then import |
+| A component of a Spin application is under "Has no counterpart" | The line below it says why: an interface f/wasm does not have, a trigger Kild does not have, a file that is not in the repository | Do what the line says, and import again. What was imported before stays |
 
 ### It runs, but answers with an error
 

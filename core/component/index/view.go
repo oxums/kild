@@ -67,7 +67,7 @@ type VersionView struct {
 	Platforms   []string               `json:"platforms" nullable:"false"`
 	Size        int64                  `json:"size,omitempty" doc:"Bytes to download for this server."`
 	SHA256      string                 `json:"sha256,omitempty"`
-	Permissions []component.Permission `json:"permissions" nullable:"false" doc:"What it says it does outside its own folder, the riskiest first. Declared and signed by the publisher, not enforced."`
+	Permissions []component.Permission `json:"permissions" nullable:"false" doc:"What it says it does outside its own folder, the riskiest first. Declared and signed by the publisher. When platforms has wasm, Kild holds it to this list, otherwise it is not enforced."`
 	New         []component.Permission `json:"newPermissions" nullable:"false" doc:"What it asks for beyond the installed version."`
 	Needs       []string               `json:"needs" nullable:"false" doc:"Programs to install on the server first."`
 	Blocked     string                 `json:"blocked,omitempty" doc:"Why it cannot be installed here, and what to do. Empty: it can."`

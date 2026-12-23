@@ -38,6 +38,8 @@ Until it is, **Settings → Components → Browse** says so and lists only the i
 
 <Aside type="note">
 The publisher declares what a component does outside its own folder and signs that list. Kild shows it, and holds back an update that asks for more. It does **not** enforce it: a component runs with the rights of the Kild server. Only install from publishers you trust.
+
+Components marked **Sandboxed** are the exception. They are WebAssembly: they see no files, start no programs and reach only the hosts on their list. They still see what Kild sends them, including the credentials you enter.
 </Aside>
 
 | Badge | Meaning |
@@ -159,7 +161,7 @@ permissions:
 
 Sign with a key made by `minisign -G -E`. Then open a pull request at the index with your publisher and component files. If you ever lose your key or replace it, `kild components index key-change` writes the statement your old key signs, so servers know it is still you.
 
-## When something is refused
+## Troubleshooting
 
 | Message | What it means |
 |---|---|

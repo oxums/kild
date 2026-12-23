@@ -119,7 +119,9 @@ type Service struct {
 	ImageFiles func(ctx context.Context, ref, dir, arch string, lim registry.FileLimits) ([]registry.ImageFile, string, []string, error)
 	Artifacts  ArtifactStore // components of WebAssembly functions (artifact.go); nil: the registry is off
 	Images     ImageStore    // toolchains and compiles (toolchains.go, compile.go); nil: the registry is off
-	Data       *DataAPI      // the functions' way to the data API (token.go); nil: they get no tokens
+	// CompiledDir is where compiled code for the runners is kept (compiled.go); empty: every runner compiles for itself.
+	CompiledDir string
+	Data        *DataAPI // the functions' way to the data API (token.go); nil: they get no tokens
 
 	key     []byte
 	keyOnce sync.Once
@@ -144,7 +146,8 @@ type Service struct {
 	forks       sync.Map // environment → forkSeen (token.go)
 	copies      sync.Map // development copy → tokenFor (token.go)
 	asking      singleflight.Group
-	late        sync.WaitGroup // streamed invocations being recorded, toolchains being got
+	sharing     singleflight.Group // shared compiled code being made (compiled.go)
+	late        sync.WaitGroup     // streamed invocations being recorded, toolchains being got
 
 	toolMu   sync.Mutex
 	gets     map[string]*getting // toolchains on their way, by language

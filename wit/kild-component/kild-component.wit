@@ -1,0 +1,53 @@
+/// What a Kild component written as WebAssembly talks to: the host that runs it.
+///
+/// Such a component is an ordinary program (it exports `wasi:cli/run`) that
+/// takes its work from the host: `next` waits for a call, `reply` answers it.
+/// So its source is the same as for a component that runs as a process, and the
+/// SDK does the rest (sdk/BEHAVIOUR.md, "WebAssembly").
+///
+/// Besides this interface it gets WASI 0.2 without files, sockets and
+/// arguments, with two variables (KILD_COMPONENT_INSTANCE and
+/// KILD_COMPONENT_LOG_LEVEL), and wasi:http/outgoing-handler when its package
+/// declares the permission `internet`, for the hosts named there.
+///
+/// The version is part of every name. A component may be built for this version
+/// or an older one that is compatible with it, never for a newer one.
+package kild:component@0.1.0;
+
+interface host {
+    record call {
+        id: u64,
+        /// The full path of the method: "/kild.component.v1.ComponentService/GetInfo".
+        method: string,
+        /// The request, in protobuf's binary form.
+        body: list<u8>,
+    }
+
+    record failure {
+        /// A Connect code, 1 (canceled) to 16 (unauthenticated).
+        code: u32,
+        /// What happened, why, and how to fix it: an admin reads it.
+        message: string,
+    }
+
+    /// Waits for the next call. None: Kild stops the component, so its program
+    /// should end now. Calls come one at a time: the one before has to be
+    /// answered first. A call has a time limit, which starts here.
+    next: func() -> option<call>;
+
+    /// Answers the call that `next` gave last, with the response in protobuf's
+    /// binary form.
+    reply: func(id: u64, answer: result<list<u8>, failure>);
+
+    enum level { debug, info, warn, error }
+
+    /// Writes a line to the component's log. `attributes` is a JSON object, or
+    /// empty.
+    log: func(level: level, message: string, attributes: string);
+}
+
+/// What the program imports. It also exports `wasi:cli/run`, which every
+/// toolchain's ordinary program for wasm32-wasip2 does.
+world component {
+    import host;
+}

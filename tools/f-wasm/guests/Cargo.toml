@@ -15,6 +15,9 @@ starter = ["dep:wasip2"]
 probe = ["dep:wasip2", "dep:wit-macros"]
 wasi03 = ["dep:wasip3", "dep:wit-bindgen", "wit-bindgen/async-spawn"]
 events = ["dep:wasip2", "dep:wit-macros"]
+component = ["dep:wasip2", "dep:wit-macros"]
+component-http = ["component"]
+spin = ["dep:wasip2", "dep:wit-macros"]
 
 # Without their std features: that alone makes a component three times smaller.
 [dependencies]

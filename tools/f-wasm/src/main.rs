@@ -1,5 +1,5 @@
 use f_wasm::config::Config;
-use f_wasm::control::{Command, Event, Events, Op};
+use f_wasm::control::{Command, Event, Events, Loaded, Op};
 use f_wasm::egress::{self, Client};
 use f_wasm::server::{self, Runner};
 use f_wasm::{VERSION, engine, sandbox, sign};
@@ -20,6 +20,16 @@ fn main() {
             exit(1);
         }
         return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("precompile") {
+        if let Err(error) = f_wasm::cache::precompile() {
+            eprintln!("{error}");
+            exit(1);
+        }
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("component") {
+        f_wasm::component::main();
     }
     if let Err(error) = start() {
         println!("{}", serde_json::to_string(&Event::fatal(&error)).expect("events serialize"));
@@ -92,11 +102,12 @@ async fn serve(runner: Arc<Runner>, listener: Listener, warnings: Vec<String>) -
     });
     let (network, address, accept) = listener.start(runner.clone()).map_err(|e| format!("listening: {e}"))?;
     let events = runner.events.clone();
-    events.send(Event::Ready { network, address, version: VERSION, warnings }).await;
+    let targets = runner.targets.clone();
+    events.send(Event::Ready { network, address, version: VERSION, warnings, targets }).await;
     while let Some(command) = commands.recv().await {
         let Command { id, op } = command?;
         let (runner, events) = (runner.clone(), events.clone());
-        let mut done = Ok(Vec::new());
+        let mut done = Ok(Loaded::default());
         match op {
             Op::Deploy { function } => {
                 let deployed = runner.deploy(*function);
@@ -109,7 +120,7 @@ async fn serve(runner: Arc<Runner>, listener: Listener, warnings: Vec<String>) -
             Op::Remove { function } => runner.remove(&function),
             Op::Node { node } => *runner.client.node.write().unwrap() = Arc::new(node),
             Op::Api { address, key, functions } => {
-                done = runner.client.data_api.set(address, key, functions).map(|()| Vec::new())
+                done = runner.client.data_api.set(address, key, functions).map(|()| Loaded::default())
             }
             Op::Drain => {
                 accept.abort();

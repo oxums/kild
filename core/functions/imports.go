@@ -63,6 +63,10 @@ var words = []struct{ prefix, label, detail, state string }{
 	{"wasi:clocks/", "Clock", "Reads the time and waits.", ""},
 	{"wasi:random/", "Random numbers", "", ""},
 	{"wasi:config/", "Configuration", "Reads the function's variables.", ""},
+	{"fermyon:spin/variables", "Spin variables", "Reads a variable of the Spin app: the function's variable SPIN_VARIABLE_ and its name in capitals.", ""},
+	{"fermyon:spin/key-value", "Spin key-value store", "Uses the key-value store that the function's variable SPIN_KV_ and the label in capitals names, through Kild's data API.", ""},
+	{"fermyon:spin/postgres", "Spin Postgres", "Queries a Postgres of the same environment by its DATABASE_URL, through Kild's data API. SQL over HTTP (dataapi.sql.enabled) has to be on.", ""},
+	{"fermyon:spin/rdbms-types", "Spin Postgres", "The values of its queries.", ""},
 	{"wasi:cli/environment", "Variables", "Reads the function's variables.", ""},
 	{"wasi:cli/stdout", "Logs", "What it prints is its log.", ""},
 	{"wasi:cli/stderr", "Logs", "What it prints is its log.", ""},
@@ -81,8 +85,13 @@ var causes = []struct{ prefix, label, cause, fix string }{
 	{"wasi:tls/", "TLS", "a library that opens its own TLS connections", "make HTTP requests with the language's WASI HTTP client: the runner does the TLS"},
 	{"wasi:nn/", "Machine learning", "a wasi-nn library", "call a model over HTTP"},
 	{"wasi:threads/", "Threads", "a build for WASI threads", "build for wasm32-wasip2 without threads"},
-	{"fermyon:spin/", "Spin's own interfaces", "the Spin SDK", "use the language's WASI HTTP library instead of the Spin SDK, or one of Kild's language presets"},
-	{"spin:", "Spin's own interfaces", "the Spin SDK", "use the language's WASI HTTP library instead of the Spin SDK, or one of Kild's language presets"},
+	{"fermyon:spin/sqlite", "Spin SQLite", "the Spin SDK", "use a key-value store or a Postgres of the environment: Kild has no SQLite for functions"},
+	{"fermyon:spin/redis", "Spin Redis", "the Spin SDK", "use Spin's key-value interface with a key-value store of the environment: functions open no connection to Redis"},
+	{"fermyon:spin/mysql", "Spin MySQL", "the Spin SDK", "call the MySQL of the environment over HTTP: Connections on its page has the code"},
+	{"fermyon:spin/llm", "Spin's language models", "the Spin SDK", "call a model over HTTP"},
+	{"fermyon:spin/mqtt", "Spin MQTT", "the Spin SDK", "send over HTTP: functions open no other connections"},
+	{"fermyon:spin/", "Spin's own interfaces", "the Spin SDK", "use the language's WASI HTTP library for it: of Spin's interfaces, functions have variables, key-value and Postgres, in version 2.0.0"},
+	{"spin:", "Spin's own interfaces", "a newer Spin SDK, or its Postgres 3 or 4 module", "build with a Spin SDK that uses version 2.0.0 of the interfaces (the pg module of the Rust SDK, not pg3 or pg4), or call Kild's data API over HTTP: Connections on its page has the code"},
 	{"wasmcloud:", "wasmCloud's own interfaces", "a wasmCloud SDK", "use the language's WASI HTTP library instead"},
 	{"fastly:", "Fastly's own interfaces", "a Fastly Compute SDK", "use the language's WASI HTTP library instead"},
 	{"wasix:", "WASIX", "a build for WASIX", "build for wasm32-wasip2"},
@@ -90,9 +99,12 @@ var causes = []struct{ prefix, label, cause, fix string }{
 
 var version3 = regexp.MustCompile(`^(\d+)\.(\d+)\.\d+$`)
 
-// provided reports whether list (capabilities.imports) has the package of an
-// interface. Releases of one track fit each other, anything else must be the same.
+// provided reports whether list (capabilities.imports) has an interface or its
+// package. Releases of one track fit each other, anything else must be the same.
 func provided(list []string, name string) bool {
+	if slices.Contains(list, name) {
+		return true
+	}
 	pkg, _, _ := strings.Cut(name, "/")
 	_, version, _ := strings.Cut(name, "@")
 	if version == "" {

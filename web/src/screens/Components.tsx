@@ -24,6 +24,7 @@ import { Tip } from "@/ui/tooltip";
 import { AddComponentDialog } from "./AddComponentDialog";
 import { BrowseButton, RevokedComponents, UpdateChip } from "@/components/index/Entry";
 import { PackagesSection } from "@/components/PackagesSection";
+import { SandboxChip } from "@/components/SandboxChip";
 import { TierBadge } from "@/components/TierBadge";
 import type { MenuEntry } from "@/ui/menu-types";
 import { addMissingComponents, AgentPill, agentPoll, canDeleteComponent, controlComponent, deleteComponent, HealthBadge, kindLabel, setComponentEnabled } from "./component-state";
@@ -161,6 +162,7 @@ function ComponentCard({ c }: { c: ComponentInstance }) {
         <span className="truncate">{c.component}</span>
         {c.version && <span className="rounded-full bg-tint/[0.05] px-1.5">v{c.version}</span>}
         {c.package && <TierBadge tier={c.tier} pkg={c.package} className="font-sans" />}
+        <SandboxChip sandbox={c.sandbox} />
         {c.package?.index && <UpdateChip component={c.component} />}
         <span className="flex-1" />
         {c.restarts > 0 && <span className="text-warning">{c.restarts === 1 ? "1 restart" : `${c.restarts} restarts`}</span>}

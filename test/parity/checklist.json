@@ -1880,6 +1880,16 @@
       "go": "TestFunctionsWasmLanguages"
     },
     {
+      "id": "functions.wasm_spin",
+      "title": "Spin applications: a spin.toml with two components is imported after a preview that says what each part becomes and what has no counterpart, a secret is never shown again, both components run as WebAssembly functions on one key-value store with their variables, a Postgres query names the setting that allows it, and importing the same file again changes nothing",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P4",
+      "area": "functions",
+      "status": "active",
+      "issue": "P4 wasm5",
+      "go": "TestFunctionsWasmSpin"
+    },
+    {
       "id": "nodes.mesh",
       "title": "One private network over two machines: there is none with one machine, it comes up by itself with the second and says how the two talk, a sandbox on the node may have a private network and an open port, a path can be tested, and new address ranges are given only after a confirmation and move nothing at once",
       "row": "Multi-region",

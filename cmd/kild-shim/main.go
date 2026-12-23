@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/lu2000luk/kild/core/component/nativeshim"
+	"github.com/lu2000luk/kild/core/component/nativeshim/nativelib"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
@@ -21,5 +21,5 @@ func main() {
 		fmt.Fprintln(os.Stderr, "kild-shim loads a native Kild component for kild. Usage: kild-shim --library <path>. kild starts it; to test a library run: kild conformance --kind <kind> --native <path>")
 		os.Exit(2)
 	}
-	nativeshim.Main(*lib, os.Getenv(sdk.EnvLogLevel))
+	nativelib.Main(*lib, os.Getenv(sdk.EnvLogLevel))
 }

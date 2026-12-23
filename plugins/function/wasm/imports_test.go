@@ -37,6 +37,7 @@ func TestImportsMatchTheRunner(t *testing.T) {
 	}
 	slices.Sort(want)
 	slices.Sort(got)
+	got = slices.Compact(got) // wasi:config has two versions
 	if !slices.Equal(got, want) {
 		t.Errorf("capabilities.imports has %v, engine.rs links %v", got, want)
 	}

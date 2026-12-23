@@ -68,6 +68,63 @@ fn drop_privileges() -> Result<(), String> {
     Ok(())
 }
 
+/// The same walls for one component (component.rs): no files at all, the
+/// network only with `internet`, and no more memory than `memory` bytes. `fix`
+/// is how to do without them.
+pub fn component(mode: Sandbox, internet: bool, memory: u64, fix: &str) -> Result<Vec<String>, String> {
+    // What a process may write to: heap, stacks and mapped memory. Not
+    // RLIMIT_AS, which would also count the address space Wasmtime reserves
+    // around each memory and never uses.
+    let most = libc::rlimit { rlim_cur: memory as libc::rlim_t, rlim_max: memory as libc::rlim_t };
+    // SAFETY: sets this process's own limit through a valid struct.
+    let limited = match unsafe { libc::setrlimit(libc::RLIMIT_DATA, &most) } {
+        0 => Ok(()),
+        _ => Err(Error::last_os_error().to_string()),
+    };
+    let mut warnings = Vec::new();
+    for (what, res) in [
+        ("the memory limit", limited),
+        ("dropping privileges", drop_privileges()),
+        ("Landlock", landlock_component(internet)),
+        (
+            "seccomp",
+            filter(internet)
+                .map_err(|e| e.to_string())
+                .and_then(|f| seccompiler::apply_filter(&f).map_err(|e| e.to_string())),
+        ),
+    ] {
+        match (res, mode) {
+            (Ok(()), _) => {}
+            (Err(e), Sandbox::Strict) => {
+                return Err(format!(
+                    "the sandbox did not start: {what}: {e}. Kild does not run this without it. Use a kernel with it (Linux 5.13 or newer with landlock in /sys/kernel/security/lsm), or {fix}"
+                ));
+            }
+            (Err(e), Sandbox::BestEffort) => warnings.push(format!(
+                "The sandbox is incomplete: {what}: {e}. A hole in Wasmtime would reach further on this server."
+            )),
+        }
+    }
+    Ok(warnings)
+}
+
+fn landlock_component(internet: bool) -> Result<(), String> {
+    let abi = ABI::V6;
+    let run = || -> Result<RulesetStatus, landlock::RulesetError> {
+        let mut rules = Ruleset::default().handle_access(AccessFs::from_all(abi))?.handle_access(AccessNet::BindTcp)?;
+        if !internet {
+            rules = rules.handle_access(AccessNet::ConnectTcp)?;
+        }
+        let files: &[&str] = if internet { &DNS_FILES } else { &[] };
+        let rules = rules.scope(Scope::from_all(abi))?.create()?;
+        Ok(rules.add_rules(path_beneath_rules(files, AccessFs::from_read(abi)))?.restrict_self()?.ruleset)
+    };
+    match run().map_err(|e| e.to_string())? {
+        RulesetStatus::NotEnforced => Err("this kernel does not have it switched on".into()),
+        _ => Ok(()),
+    }
+}
+
 fn landlock(cfg: &Config) -> Result<(), String> {
     let abi = ABI::V6;
     let run = || -> Result<RulesetStatus, landlock::RulesetError> {
@@ -127,11 +184,12 @@ const ALLOWED_HERE: &[c_long] = &[
 const ALLOWED_HERE: &[c_long] = &[];
 
 fn seccomp() -> Result<(), String> {
-    let filter = filter().map_err(|e| e.to_string())?;
+    let filter = filter(true).map_err(|e| e.to_string())?;
     seccompiler::apply_filter(&filter).map_err(|e| e.to_string())
 }
 
-fn filter() -> Result<seccompiler::BpfProgram, seccompiler::BackendError> {
+/// Without `network` there is no way to open a socket.
+fn filter(network: bool) -> Result<seccompiler::BpfProgram, seccompiler::BackendError> {
     let mut rules: BTreeMap<i64, Vec<SeccompRule>> =
         ALLOWED.iter().chain(ALLOWED_HERE).map(|n| (*n, Vec::new())).collect();
     let when = |arg, op, value| Cond::new(arg, Len::Dword, op, value);
@@ -149,7 +207,9 @@ fn filter() -> Result<seccompiler::BpfProgram, seccompiler::BackendError> {
             }
         }
     }
-    rules.insert(libc::SYS_socket, sockets);
+    if network {
+        rules.insert(libc::SYS_socket, sockets);
+    }
     // Only the options in use: others lead to rarely tested kernel code (kTLS,
     // socket filters). The runner sets the first two, name resolution the rest.
     let mut options = Vec::new();

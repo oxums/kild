@@ -319,13 +319,52 @@ What you print on standard output and standard error lands in the component's lo
 
 </Steps>
 
-## When it does not start
+## Run it in a sandbox (Rust)
+
+People are careful with components from strangers, because a program has all the rights of the Kild server. As **WebAssembly** yours has none: no files, no programs, no network except the hosts you name. Kild holds it to that, and shows it as **Sandboxed**. One file runs on every system, and your source stays the same.
+
+It fits components that are logic and HTTP requests: the kinds `chat`, `dns` and `egress`. The others stream or need the server itself.
+
+```sh
+rustup target add wasm32-wasip2   # once
+sh pack.sh wasm
+kild components packages add my-proxy-0.1.0-wasm.kpkg
+```
+
+If it sends HTTP requests, say where to in `manifest.yaml`. Without this it cannot be installed, and it reaches no other host:
+
+```yaml
+permissions:
+  - name: internet
+    values: [api.example.com]
+    why: It asks the gateway for its address.
+```
+
+What is different in the sandbox:
+
+- It does **one call at a time**, and each has 30 seconds (`component.wasm.call_timeout`) and all of it 128 MB of memory (`component.wasm.memory`).
+- A **panic ends the component**. Kild starts it again, with an empty memory, so return errors instead.
+- There is **no state folder** and no tokio runtime. Send HTTP with a client that blocks over `wasi:http`, such as [waki](https://crates.io/crates/waki).
+
+To check it before you pack it, run `kild conformance --kind egress --wasm target/wasm32-wasip2/release/my-proxy.wasm`. Kild runs it with a program of its own, `f-wasm`. When that is missing, the message says where to get it.
+
+## Troubleshooting
 
 | Message | What to do |
 |---|---|
 | `no handshake within 10s`, and the first line it printed | Something prints before the SDK starts, without an end of line. End the line, or print to standard error |
 | `exited before the handshake` | The message ends with the last lines the component wrote on standard error |
 | `KILD_COMPONENT_TOKEN is empty`, or "It is started by kild, not by hand" | You started the program yourself. Use `kild conformance` |
+| "a component of kind … cannot be WebAssembly" | Only the kinds the message lists can. Build it as a program and set `run.mode: process` |
+| "it is a core WebAssembly module, not a component" | Build for `wasm32-wasip2` |
+| "is native code …, which would run outside the sandbox" | Pack the `.wasm`, not a precompiled `.cwasm` |
+| "a component in WebAssembly never gets it" about a permission | Remove the permission from `manifest.yaml`; the message says what to use |
+| "f-wasm, the program that runs components in WebAssembly, did not start" | The program is missing on the server, or built for another system. The message has the path it looked at |
+| "the sandbox did not start" | The kernel is older than 5.13, or Landlock is off. Use a newer kernel, or add `landlock` to the `lsm=` boot option |
+| A call ends after 30 seconds, or the component ran out of memory | Raise `component.wasm.call_timeout` or `component.wasm.memory` |
+| "the request to … has … bytes and a component in WebAssembly takes …" | Raise `component.wasm.max_message` |
+| "it is made of more parts than it may have" | Build it from fewer modules, or raise `component.wasm.instances` |
+| "waited for the call before it" | The component does one call at a time, and the one before was slow. Make it shorter, or build the component as a program |
 | `needs egress contract …` | The component and this Kild speak different versions. Update the one that is older |
 | `Python 3.11 is not installed` | The message ends with the command for your system. Then run `kild components packages rescan` |
 | The Python component takes more than ten seconds to start | It imports a lot. Import big libraries where you use them, or raise **Settings → component.handshake.timeout** |

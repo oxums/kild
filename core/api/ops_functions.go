@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -59,6 +60,9 @@ func (s *Server) initFunctions() {
 		Logs:     func(resID, depID, stream string, lines ...string) { s.logs.append(resID, depID, stream, lines...) },
 		LogLines: s.functionLogLines, OTEL: s.isolateOTEL, Spans: s.functionSpans,
 		Publish: s.bus.PublishEphemeral}, s.jobs)
+	if s.dataDir != "" {
+		s.fn.CompiledDir = filepath.Join(s.dataDir, "wasm-compiled")
+	}
 	prev := deploy.WorkloadEnv
 	deploy.WorkloadEnv = func(projectID, envID, resID, depID string, replica int, join *containerv1.NetworkJoin, env map[string]string) {
 		if prev != nil {

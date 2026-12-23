@@ -589,6 +589,8 @@ export interface ComponentInstance {
   tier?: import("@/components/api").Tier;
   /** The drop-in package it runs from; absent for built-in components. */
   package?: import("@/components/api").PackageRef | null;
+  /** Set for a component in WebAssembly: what holds it (D367). */
+  sandbox?: import("@/components/api").ComponentSandbox;
   /** What its component needs on the host it runs on, checked there (D114); only on GET /v1/components/{id}. */
   requirements?: import("@/components/requirements").RequirementReport;
 }

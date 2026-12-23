@@ -34,10 +34,13 @@ func errf(status int, code, format string, a ...any) *regErr {
 	return &regErr{status: status, code: code, msg: fmt.Sprintf(format, a...)}
 }
 
-// Is lets Go API callers match ErrNotFound.
+// Is lets Go API callers match ErrNotFound and ErrLogin.
 func (e *regErr) Is(target error) bool {
-	return target == ErrNotFound && e.status == http.StatusNotFound
+	return target == ErrNotFound && e.status == http.StatusNotFound || target == ErrLogin && e.code == "UNAUTHORIZED"
 }
+
+// ErrLogin: another registry wants a login that registry.mirror.logins does not have, or refused the one it has.
+var ErrLogin = errors.New("the registry wants a login")
 
 var (
 	reUploads   = regexp.MustCompile(`^(.+)/blobs/uploads/([^/]*)$`)

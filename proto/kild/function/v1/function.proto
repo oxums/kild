@@ -64,6 +64,12 @@ service FunctionService {
   // Deploy and again before each token ends. Runners keep it in memory only,
   // never on disk or in a log, and drop it with Remove.
   rpc SetDataApi(SetDataApiRequest) returns (SetDataApiResponse);
+  // Compiles an artifact the runner holds, in a process that runs no function,
+  // for exactly this target (capabilities.compiled_target, D367). The core asks
+  // only the runners on its own machine, signs the answer and hands it to the
+  // others as Artifact.compiled. NOT_FOUND: send the artifact first.
+  // FAILED_PRECONDITION: this runner cannot compile for that target.
+  rpc CompileArtifact(CompileArtifactRequest) returns (stream CompileArtifactResponse);
 }
 
 enum Tier {
@@ -119,8 +125,14 @@ message Capabilities {
   bool data_api = 22; // SetDataApi is implemented: functions get a token of their own
   // Packages an artifact may import, with the version track ("wasi:http@0.2") or,
   // for one that is no stable release, the exact version ("wasi:config@0.2.0-rc.1").
+  // Of a package it has in part, the interfaces ("fermyon:spin/variables@2.0.0").
   // Empty: unknown, the runner says no at Deploy.
   repeated string imports = 23;
+  // What code compiled elsewhere must have been compiled for to load here:
+  // compiler version, its settings and this processor's features in one name.
+  // The second is for functions with a fuel limit. Empty: the runner takes none.
+  string compiled_target = 24;
+  string compiled_fuel_target = 25;
 }
 
 message GetCapabilitiesRequest {}
@@ -152,6 +164,22 @@ message Artifact {
   // An admin trusts exactly these bytes to be native code the runner may load
   // (functions.wasm.allow_precompiled). Without it a .cwasm is refused.
   bool native = 5;
+  // The same code, compiled already (D367). Its bytes come with PutArtifact,
+  // like the artifact's own. A runner that finds anything wrong with it (the
+  // signature, the target) ignores it and compiles the artifact itself.
+  Compiled compiled = 6;
+}
+
+// Compiled is an artifact as native code. Loading it is running it, outside any
+// sandbox, so a runner checks the signature over the very bytes it loads:
+// Ed25519 over "kild-wasm-compiled-v1", the artifact's digest, target, digest
+// and size, a line feed after each but the last.
+message Compiled {
+  string digest = 1; // of these bytes: "sha256:<64 hex>"
+  uint64 size = 2;
+  string target = 3; // capabilities.compiled_target when it was compiled
+  bytes public_key = 4; // the server's
+  bytes signature = 5;
 }
 
 // Egress is the policy a runner with capabilities.egress_policy enforces on
@@ -259,6 +287,19 @@ message DeployResponse {
   // The runner does not hold manifest.artifact: send it with PutArtifact and
   // deploy again. Nothing changed.
   bool missing_artifact = 3;
+  // The same for manifest.artifact.compiled: send it, media type
+  // "application/vnd.kild.wasm.compiled", or deploy again without it.
+  bool missing_compiled = 4;
+}
+
+message CompileArtifactRequest {
+  Artifact artifact = 1;
+  string target = 2;
+}
+
+message CompileArtifactResponse {
+  bytes chunk = 1; // in order
+  uint64 size = 2; // of all chunks together, in each message: a stream that ends before that is not complete
 }
 
 message Header {

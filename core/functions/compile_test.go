@@ -684,9 +684,10 @@ func TestUnknownImport(t *testing.T) {
 }
 
 func TestProvided(t *testing.T) {
-	list := []string{"wasi:http@0.2", "wasi:config@0.2.0-rc.1", "acme:x@1", "plain"}
+	list := []string{"wasi:http@0.2", "wasi:config@0.2.0-rc.1", "acme:x@1", "plain", "fermyon:spin/variables@2.0.0"}
 	for name, want := range map[string]bool{"wasi:http/types@0.2.0": true, "wasi:http/types@0.2.99": true, "wasi:http/types@0.3.0": false, "wasi:http/types@0.2.0-rc.1": false,
-		"wasi:config/store@0.2.0-rc.1": true, "wasi:config/store@0.2.0": false, "acme:x/y@1.7.2": true, "acme:x/y@2.0.0": false, "plain": true, "wasi:http/types": false} {
+		"wasi:config/store@0.2.0-rc.1": true, "wasi:config/store@0.2.0": false, "acme:x/y@1.7.2": true, "acme:x/y@2.0.0": false, "plain": true, "wasi:http/types": false,
+		"fermyon:spin/variables@2.0.0": true, "fermyon:spin/variables@3.0.0": false, "fermyon:spin/llm@2.0.0": false} {
 		if got := provided(list, name); got != want {
 			t.Errorf("provided(%s) = %v", name, got)
 		}

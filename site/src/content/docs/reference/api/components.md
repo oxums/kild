@@ -297,10 +297,11 @@ Operation id `get-component-package` · token or session
 | `keyId` | `string` |  | minisign key id of the signature. |
 | `kind` | `string` |  |  |
 | `mode` | `string` |  |  |
-| `permissions` | `ComponentPermission[]` |  | What it says it does outside its own folder. Declared by the publisher, not enforced. |
+| `permissions` | `ComponentPermission[]` |  | What it says it does outside its own folder. Declared by the publisher. With mode wasm Kild holds it to this list, otherwise it is not enforced. |
 | `platform` | `string` | yes | This host's os/arch. |
 | `platforms` | `string[]` |  | Builds the package carries. |
 | `publisher` | `string` |  |  |
+| `sandbox` | `ComponentWasmSandbox` |  | Mode wasm: what holds it. |
 | `sha256` | `string` | yes |  |
 | `signer` | `string` |  | Whose key signed it; empty: unsigned (or a key nobody trusts, loaded because unsigned packages are allowed). |
 | `size` | `integer (int64)` | yes |  |
@@ -433,6 +434,7 @@ Validates the config, stores the instance and starts it. Invalid config answers 
 | `package` | `ComponentPackageRef` |  | The drop-in package it runs from. |
 | `requirements` | `RequirementReport` |  | The programs its component needs on the host it runs on, checked there, with the install commands. GET /v1/components/{id} only. |
 | `restarts` | `integer (int64)` | yes |  |
+| `sandbox` | `ComponentWasmSandbox` |  | Mode wasm: what holds it. |
 | `secretsSet` | `string[]` |  |  |
 | `since` | `string (date-time)` | yes |  |
 | `stale` | `boolean` |  | Its node did not answer in time, so this is its last known state. |
@@ -612,6 +614,7 @@ Validates, then reconfigures live or restarts, as the component supports. A reje
 | `package` | `ComponentPackageRef` |  | The drop-in package it runs from. |
 | `requirements` | `RequirementReport` |  | The programs its component needs on the host it runs on, checked there, with the install commands. GET /v1/components/{id} only. |
 | `restarts` | `integer (int64)` | yes |  |
+| `sandbox` | `ComponentWasmSandbox` |  | Mode wasm: what holds it. |
 | `secretsSet` | `string[]` |  |  |
 | `since` | `string (date-time)` | yes |  |
 | `stale` | `boolean` |  | Its node did not answer in time, so this is its last known state. |

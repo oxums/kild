@@ -617,6 +617,9 @@ func TestIndexArchitecture(t *testing.T) {
 	check("Too large", "component.packages.max_bytes")
 	v.Packages[0].Size = 100
 	check("")
+	v.Packages[0].Platforms = []string{component.WasmPlatform} // runs everywhere
+	check("")
+	v.Packages[0].Platforms = mine
 
 	// An older version that runs here is offered instead of a newer one that does not.
 	n := r.add(release{version: "2.0.0", signer: pub})

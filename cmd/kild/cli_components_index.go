@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -271,7 +272,7 @@ func runIndexShow(cmd *cobra.Command, id, from string) error {
 		stdout.step("withdrawn", gFail, fmt.Sprintf("%s was withdrawn: %s", d.Installed.Version, r.Reason))
 	}
 	if d.Latest != nil {
-		printPermissions(d.Latest.Permissions, d.Latest.Needs)
+		printPermissions(d.Latest.Permissions, d.Latest.Needs, sandboxed(d.Latest))
 	}
 	if d.Readme != "" {
 		stdout.note("", "")
@@ -341,9 +342,14 @@ func permissionText(name string, write bool, values []string) string {
 	return name + " (this Kild does not know what that is) " + list
 }
 
-func printPermissions(ps []component.Permission, needs []string) {
+// sandboxed: it is WebAssembly, which Kild holds to its permissions.
+func sandboxed(v *index.VersionView) bool {
+	return slices.Contains(v.Platforms, component.WasmPlatform)
+}
+
+func printPermissions(ps []component.Permission, needs []string, sandboxed bool) {
 	if len(ps) == 0 {
-		stdout.step("asks for", gOK, "nothing beyond its own folder")
+		stdout.step("asks for", gOK, map[bool]string{true: "nothing: no network, no files", false: "nothing beyond its own folder"}[sandboxed])
 	}
 	for _, p := range ps {
 		g := gInfo
@@ -359,6 +365,10 @@ func printPermissions(ps []component.Permission, needs []string) {
 	}
 	if len(needs) > 0 {
 		stdout.step("needs", gInfo, "installed on the server first: "+strings.Join(needs, ", "))
+	}
+	if sandboxed {
+		stdout.note("", "Sandboxed: it is WebAssembly, and Kild gives it nothing beyond this. It still sees what Kild sends it, including the credentials you enter for it.")
+		return
 	}
 	stdout.note("", "The publisher declares this. Kild shows it but does not enforce it.")
 }
@@ -407,7 +417,7 @@ func runIndexInstall(ctx context.Context, c *apiClient, id, version, from string
 		if d.Installed != nil {
 			stdout.step("new", gWarn, v.Version+" asks for more than "+d.Installed.Version+":")
 		}
-		printPermissions(ask, v.Needs)
+		printPermissions(ask, v.Needs, sandboxed(v))
 	}
 	ok, err := confirm("install", fmt.Sprintf("%s %s %s (%s)?", verb, d.Name, v.Version, humanBytes(v.Size)), false)
 	if err != nil {

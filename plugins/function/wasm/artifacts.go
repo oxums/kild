@@ -86,8 +86,16 @@ func (a *artifacts) keep(art *functionv1.Artifact) bool {
 	return a.root.Chtimes(fileOf(art.Digest), now, now) == nil
 }
 
-// checkArtifact says what is wrong with an artifact's description: the field and why.
+// checkArtifact says what is wrong with the description of a function's component: the field and why.
 func checkArtifact(art *functionv1.Artifact, maxBytes uint64) (field, code string, err error) {
+	if art.GetMediaType() == compiledType {
+		return "/artifact/mediaType", "invalid", errors.New("this is compiled code, not a component: upload the .wasm file it was compiled from")
+	}
+	return checkFile(art, maxBytes)
+}
+
+// checkFile is checkArtifact for compiled code too.
+func checkFile(art *functionv1.Artifact, maxBytes uint64) (field, code string, err error) {
 	switch {
 	case art == nil:
 		return "/artifact", "required", errors.New("the function has no component: upload its .wasm file")
@@ -97,7 +105,7 @@ func checkArtifact(art *functionv1.Artifact, maxBytes uint64) (field, code strin
 		return "/artifact/size", "invalid", errors.New("the component is empty: build it again and upload the .wasm file")
 	case art.Size > maxBytes:
 		return "/artifact/size", "too_large", fmt.Errorf("the component has %d bytes, over this runner's limit of %d: build it for size (strip debug information), or raise maxArtifactBytes in the runner's settings", art.Size, maxBytes)
-	case art.MediaType != artifactType:
+	case art.MediaType != artifactType && art.MediaType != compiledType:
 		return "/artifact/mediaType", "invalid", fmt.Errorf("the component's media type is %q and must be %s: upload a .wasm file", art.MediaType, artifactType)
 	}
 	return "", "", nil

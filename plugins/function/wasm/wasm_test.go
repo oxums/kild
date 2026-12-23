@@ -101,7 +101,7 @@ func TestProtocolMatchesRust(t *testing.T) {
 	if err != nil {
 		t.Skip("the Rust source is not here")
 	}
-	for name, v := range map[string]any{"Config": hello{}, "Node": node{}, "FunctionSpec": spec{}, "Egress": egress{}, "Listen": listen{}, "Access": access{}} {
+	for name, v := range map[string]any{"Config": hello{}, "Node": node{}, "FunctionSpec": spec{Compiled: &compiledSpec{}}, "Compiled": compiledSpec{}, "Egress": egress{}, "Listen": listen{}, "Access": access{}} {
 		body := regexp.MustCompile(`(?s)pub struct ` + name + ` \{(.*?)\n\}`).FindSubmatch(src)
 		if body == nil {
 			t.Errorf("config.rs has no %s", name)

@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from ...component.v1.component_pb import Diagnostics
 
 
-_CapabilitiesFields: TypeAlias = Literal["tier", "runtimes", "triggers", "max_timeout_ms", "max_memory_bytes", "max_bundle_bytes", "concurrency", "isolation", "permissions", "languages", "available", "unavailable_reason", "presets", "websocket", "interfaces", "artifacts", "http_stream", "egress_policy", "max_wait_ms", "fuel", "warm_reuse", "data_api", "imports"]
+_CapabilitiesFields: TypeAlias = Literal["tier", "runtimes", "triggers", "max_timeout_ms", "max_memory_bytes", "max_bundle_bytes", "concurrency", "isolation", "permissions", "languages", "available", "unavailable_reason", "presets", "websocket", "interfaces", "artifacts", "http_stream", "egress_policy", "max_wait_ms", "fuel", "warm_reuse", "data_api", "imports", "compiled_target", "compiled_fuel_target"]
 
 class Capabilities(Message[_CapabilitiesFields]):
     """
@@ -166,14 +166,27 @@ class Capabilities(Message[_CapabilitiesFields]):
         imports:
             Packages an artifact may import, with the version track ("wasi:http@0.2") or,
             for one that is no stable release, the exact version ("wasi:config@0.2.0-rc.1").
+            Of a package it has in part, the interfaces ("fermyon:spin/variables@2.0.0").
             Empty: unknown, the runner says no at Deploy.
 
             ```proto
             repeated string imports = 23;
             ```
+        compiled_target:
+            What code compiled elsewhere must have been compiled for to load here:
+            compiler version, its settings and this processor's features in one name.
+            The second is for functions with a fuel limit. Empty: the runner takes none.
+
+            ```proto
+            string compiled_target = 24;
+            ```
+        compiled_fuel_target:
+            ```proto
+            string compiled_fuel_target = 25;
+            ```
     """
 
-    __slots__ = ("tier", "runtimes", "triggers", "max_timeout_ms", "max_memory_bytes", "max_bundle_bytes", "concurrency", "isolation", "permissions", "languages", "available", "unavailable_reason", "presets", "websocket", "interfaces", "artifacts", "http_stream", "egress_policy", "max_wait_ms", "fuel", "warm_reuse", "data_api", "imports")
+    __slots__ = ("tier", "runtimes", "triggers", "max_timeout_ms", "max_memory_bytes", "max_bundle_bytes", "concurrency", "isolation", "permissions", "languages", "available", "unavailable_reason", "presets", "websocket", "interfaces", "artifacts", "http_stream", "egress_policy", "max_wait_ms", "fuel", "warm_reuse", "data_api", "imports", "compiled_target", "compiled_fuel_target")
 
     if TYPE_CHECKING:
 
@@ -203,6 +216,8 @@ class Capabilities(Message[_CapabilitiesFields]):
             warm_reuse: bool = False,
             data_api: bool = False,
             imports: list[str] | None = None,
+            compiled_target: str = "",
+            compiled_fuel_target: str = "",
         ) -> None:
             pass
 
@@ -229,6 +244,8 @@ class Capabilities(Message[_CapabilitiesFields]):
         warm_reuse: bool
         data_api: bool
         imports: list[str]
+        compiled_target: str
+        compiled_fuel_target: str
 
 _GetCapabilitiesRequestFields: TypeAlias = NoReturn
 
@@ -369,7 +386,7 @@ class Permissions(Message[_PermissionsFields]):
         read: list[str]
         write: list[str]
 
-_ArtifactFields: TypeAlias = Literal["digest", "size", "media_type", "ref", "native"]
+_ArtifactFields: TypeAlias = Literal["digest", "size", "media_type", "ref", "native", "compiled"]
 
 class Artifact(Message[_ArtifactFields]):
     """
@@ -409,9 +426,17 @@ class Artifact(Message[_ArtifactFields]):
             ```proto
             bool native = 5;
             ```
+        compiled:
+            The same code, compiled already (D367). Its bytes come with PutArtifact,
+            like the artifact's own. A runner that finds anything wrong with it (the
+            signature, the target) ignores it and compiles the artifact itself.
+
+            ```proto
+            optional kild.function.v1.Compiled compiled = 6;
+            ```
     """
 
-    __slots__ = ("digest", "size", "media_type", "ref", "native")
+    __slots__ = ("digest", "size", "media_type", "ref", "native", "compiled")
 
     if TYPE_CHECKING:
 
@@ -423,6 +448,7 @@ class Artifact(Message[_ArtifactFields]):
             media_type: str = "",
             ref: str = "",
             native: bool = False,
+            compiled: Compiled | None = None,
         ) -> None:
             pass
 
@@ -431,6 +457,70 @@ class Artifact(Message[_ArtifactFields]):
         media_type: str
         ref: str
         native: bool
+        compiled: Compiled | None
+
+_CompiledFields: TypeAlias = Literal["digest", "size", "target", "public_key", "signature"]
+
+class Compiled(Message[_CompiledFields]):
+    """
+    Compiled is an artifact as native code. Loading it is running it, outside any
+    sandbox, so a runner checks the signature over the very bytes it loads:
+    Ed25519 over "kild-wasm-compiled-v1", the artifact's digest, target, digest
+    and size, a line feed after each but the last.
+
+    ```proto
+    message kild.function.v1.Compiled
+    ```
+
+    Attributes:
+        digest:
+            of these bytes: "sha256:<64 hex>"
+
+            ```proto
+            string digest = 1;
+            ```
+        size:
+            ```proto
+            uint64 size = 2;
+            ```
+        target:
+            capabilities.compiled_target when it was compiled
+
+            ```proto
+            string target = 3;
+            ```
+        public_key:
+            the server's
+
+            ```proto
+            bytes public_key = 4;
+            ```
+        signature:
+            ```proto
+            bytes signature = 5;
+            ```
+    """
+
+    __slots__ = ("digest", "size", "target", "public_key", "signature")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            digest: str = "",
+            size: int = 0,
+            target: str = "",
+            public_key: bytes = b"",
+            signature: bytes = b"",
+        ) -> None:
+            pass
+
+        digest: str
+        size: int
+        target: str
+        public_key: bytes
+        signature: bytes
 
 _EgressFields: TypeAlias = Literal["allowlist", "allow_cidrs", "allow_domains", "device"]
 
@@ -958,7 +1048,7 @@ class DeployRequest(Message[_DeployRequestFields]):
 
         manifest: Manifest | None
 
-_DeployResponseFields: TypeAlias = Literal["deployment", "plan", "missing_artifact"]
+_DeployResponseFields: TypeAlias = Literal["deployment", "plan", "missing_artifact", "missing_compiled"]
 
 class DeployResponse(Message[_DeployResponseFields]):
     """
@@ -984,9 +1074,16 @@ class DeployResponse(Message[_DeployResponseFields]):
             ```proto
             bool missing_artifact = 3;
             ```
+        missing_compiled:
+            The same for manifest.artifact.compiled: send it, media type
+            "application/vnd.kild.wasm.compiled", or deploy again without it.
+
+            ```proto
+            bool missing_compiled = 4;
+            ```
     """
 
-    __slots__ = ("deployment", "plan", "missing_artifact")
+    __slots__ = ("deployment", "plan", "missing_artifact", "missing_compiled")
 
     if TYPE_CHECKING:
 
@@ -996,12 +1093,86 @@ class DeployResponse(Message[_DeployResponseFields]):
             deployment: Deployment | None = None,
             plan: ProcessPlan | None = None,
             missing_artifact: bool = False,
+            missing_compiled: bool = False,
         ) -> None:
             pass
 
         deployment: Deployment | None
         plan: ProcessPlan | None
         missing_artifact: bool
+        missing_compiled: bool
+
+_CompileArtifactRequestFields: TypeAlias = Literal["artifact", "target"]
+
+class CompileArtifactRequest(Message[_CompileArtifactRequestFields]):
+    """
+    ```proto
+    message kild.function.v1.CompileArtifactRequest
+    ```
+
+    Attributes:
+        artifact:
+            ```proto
+            optional kild.function.v1.Artifact artifact = 1;
+            ```
+        target:
+            ```proto
+            string target = 2;
+            ```
+    """
+
+    __slots__ = ("artifact", "target")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            artifact: Artifact | None = None,
+            target: str = "",
+        ) -> None:
+            pass
+
+        artifact: Artifact | None
+        target: str
+
+_CompileArtifactResponseFields: TypeAlias = Literal["chunk", "size"]
+
+class CompileArtifactResponse(Message[_CompileArtifactResponseFields]):
+    """
+    ```proto
+    message kild.function.v1.CompileArtifactResponse
+    ```
+
+    Attributes:
+        chunk:
+            in order
+
+            ```proto
+            bytes chunk = 1;
+            ```
+        size:
+            of all chunks together, in each message: a stream that ends before that is not complete
+
+            ```proto
+            uint64 size = 2;
+            ```
+    """
+
+    __slots__ = ("chunk", "size")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            chunk: bytes = b"",
+            size: int = 0,
+        ) -> None:
+            pass
+
+        chunk: bytes
+        size: int
 
 _HeaderFields: TypeAlias = Literal["name", "value"]
 
@@ -2134,7 +2305,7 @@ class Trigger(Enum):
 
 
 _DESC = file_desc(
-    b'\n\x1fkild/function/v1/function.proto\x12\x10kild.function.v1\x1a!kild/component/v1/component.proto"\x98\x06\n\x0cCapabilities\x12*\n\x04tier\x18\x01 \x01(\x0e2\x16.kild.function.v1.TierR\x04tier\x12\x1a\n\x08runtimes\x18\x02 \x03(\tR\x08runtimes\x125\n\x08triggers\x18\x03 \x03(\x0e2\x19.kild.function.v1.TriggerR\x08triggers\x12$\n\x0emax_timeout_ms\x18\x04 \x01(\rR\x0cmaxTimeoutMs\x12(\n\x10max_memory_bytes\x18\x05 \x01(\x04R\x0emaxMemoryBytes\x12(\n\x10max_bundle_bytes\x18\x06 \x01(\x04R\x0emaxBundleBytes\x12 \n\x0bconcurrency\x18\x07 \x01(\tR\x0bconcurrency\x12\x1c\n\tisolation\x18\x08 \x01(\tR\tisolation\x12 \n\x0bpermissions\x18\t \x01(\x08R\x0bpermissions\x12\x1c\n\tlanguages\x18\n \x03(\tR\tlanguages\x12\x1c\n\tavailable\x18\x0b \x01(\x08R\tavailable\x12-\n\x12unavailable_reason\x18\x0c \x01(\tR\x11unavailableReason\x12\x18\n\x07presets\x18\r \x03(\tR\x07presets\x12\x1c\n\twebsocket\x18\x0e \x01(\x08R\twebsocket\x12\x1e\n\ninterfaces\x18\x0f \x03(\tR\ninterfaces\x12\x1c\n\tartifacts\x18\x10 \x01(\x08R\tartifacts\x12\x1f\n\x0bhttp_stream\x18\x11 \x01(\x08R\nhttpStream\x12#\n\regress_policy\x18\x12 \x01(\x08R\x0cegressPolicy\x12\x1e\n\x0bmax_wait_ms\x18\x13 \x01(\rR\tmaxWaitMs\x12\x12\n\x04fuel\x18\x14 \x01(\x08R\x04fuel\x12\x1d\n\nwarm_reuse\x18\x15 \x01(\x08R\twarmReuse\x12\x19\n\x08data_api\x18\x16 \x01(\x08R\x07dataApi\x12\x18\n\x07imports\x18\x17 \x03(\tR\x07imports"\x18\n\x16GetCapabilitiesRequest"]\n\x17GetCapabilitiesResponse\x12B\n\x0ccapabilities\x18\x01 \x01(\x0b2\x1e.kild.function.v1.CapabilitiesR\x0ccapabilities"4\n\x04File\x12\x12\n\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n\x07content\x18\x02 \x01(\x0cR\x07content"[\n\x0bPermissions\x12\x10\n\x03net\x18\x01 \x03(\tR\x03net\x12\x10\n\x03env\x18\x02 \x03(\tR\x03env\x12\x12\n\x04read\x18\x03 \x03(\tR\x04read\x12\x14\n\x05write\x18\x04 \x03(\tR\x05write"\x7f\n\x08Artifact\x12\x16\n\x06digest\x18\x01 \x01(\tR\x06digest\x12\x12\n\x04size\x18\x02 \x01(\x04R\x04size\x12\x1d\n\nmedia_type\x18\x03 \x01(\tR\tmediaType\x12\x10\n\x03ref\x18\x04 \x01(\tR\x03ref\x12\x16\n\x06native\x18\x05 \x01(\x08R\x06native"\x84\x01\n\x06Egress\x12\x1c\n\tallowlist\x18\x01 \x01(\x08R\tallowlist\x12\x1f\n\x0ballow_cidrs\x18\x02 \x03(\tR\nallowCidrs\x12#\n\rallow_domains\x18\x03 \x03(\tR\x0callowDomains\x12\x16\n\x06device\x18\x04 \x01(\tR\x06device"\x96\x01\n\x06Limits\x12\x1d\n\ntimeout_ms\x18\x01 \x01(\rR\ttimeoutMs\x12!\n\x0cmemory_bytes\x18\x02 \x01(\x04R\x0bmemoryBytes\x12 \n\x0bconcurrency\x18\x03 \x01(\rR\x0bconcurrency\x12\x12\n\x04fuel\x18\x04 \x01(\x04R\x04fuel\x12\x14\n\x05reuse\x18\x05 \x01(\x08R\x05reuse"\xe8\x05\n\x08Manifest\x12\x1f\n\x0bfunction_id\x18\x01 \x01(\tR\nfunctionId\x12\x1d\n\nproject_id\x18\x02 \x01(\tR\tprojectId\x12%\n\x0eenvironment_id\x18\x03 \x01(\tR\renvironmentId\x12\x12\n\x04name\x18\x04 \x01(\tR\x04name\x12\x14\n\x05entry\x18\x05 \x01(\tR\x05entry\x12\x16\n\x06preset\x18\x06 \x01(\tR\x06preset\x12,\n\x05files\x18\x07 \x03(\x0b2\x16.kild.function.v1.FileR\x05files\x125\n\x03env\x18\x08 \x03(\x0b2#.kild.function.v1.Manifest.EnvEntryR\x03env\x120\n\x06limits\x18\t \x01(\x0b2\x18.kild.function.v1.LimitsR\x06limits\x12?\n\x0bpermissions\x18\n \x01(\x0b2\x1d.kild.function.v1.PermissionsR\x0bpermissions\x12\x14\n\x05image\x18\x0b \x01(\tR\x05image\x12\x12\n\x04port\x18\x0c \x01(\rR\x04port\x12!\n\x0cegress_allow\x18\r \x03(\tR\x0begressAllow\x12-\n\x12compatibility_date\x18\x0e \x01(\tR\x11compatibilityDate\x12\x18\n\x07version\x18\x0f \x01(\tR\x07version\x12#\n\rtrigger_token\x18\x10 \x01(\tR\x0ctriggerToken\x126\n\x08artifact\x18\x11 \x01(\x0b2\x1a.kild.function.v1.ArtifactR\x08artifact\x120\n\x06egress\x18\x12 \x01(\x0b2\x18.kild.function.v1.EgressR\x06egress\x1a6\n\x08EnvEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\xf0\x01\n\x0bProcessPlan\x12\x14\n\x05image\x18\x01 \x01(\tR\x05image\x12+\n\x11dockerfile_inline\x18\x02 \x01(\tR\x10dockerfileInline\x12\x18\n\x07command\x18\x03 \x03(\tR\x07command\x12\x12\n\x04port\x18\x04 \x01(\rR\x04port\x128\n\x03env\x18\x05 \x03(\x0b2&.kild.function.v1.ProcessPlan.EnvEntryR\x03env\x1a6\n\x08EnvEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\xc4\x02\n\nDeployment\x12\x1f\n\x0bfunction_id\x18\x01 \x01(\tR\nfunctionId\x12\x18\n\x07version\x18\x02 \x01(\tR\x07version\x12\x14\n\x05state\x18\x03 \x01(\tR\x05state\x12\x18\n\x07message\x18\x04 \x01(\tR\x07message\x12$\n\x0edeployed_at_ms\x18\x05 \x01(\x03R\x0cdeployedAtMs\x12\x18\n\x07runtime\x18\x06 \x01(\tR\x07runtime\x12#\n\regress_device\x18\x07 \x01(\tR\x0cegressDevice\x12\x18\n\x07exports\x18\x08 \x03(\tR\x07exports\x12#\n\rnative_digest\x18\t \x01(\tR\x0cnativeDigest\x12\'\n\x10token_ends_at_ms\x18\n \x01(\x03R\rtokenEndsAtMs"I\n\x0fValidateRequest\x126\n\x08manifest\x18\x01 \x01(\x0b2\x1a.kild.function.v1.ManifestR\x08manifest"T\n\x10ValidateResponse\x12@\n\x0bdiagnostics\x18\x01 \x01(\x0b2\x1e.kild.component.v1.DiagnosticsR\x0bdiagnostics"G\n\rDeployRequest\x126\n\x08manifest\x18\x01 \x01(\x0b2\x1a.kild.function.v1.ManifestR\x08manifest"\xac\x01\n\x0eDeployResponse\x12<\n\ndeployment\x18\x01 \x01(\x0b2\x1c.kild.function.v1.DeploymentR\ndeployment\x121\n\x04plan\x18\x02 \x01(\x0b2\x1d.kild.function.v1.ProcessPlanR\x04plan\x12)\n\x10missing_artifact\x18\x03 \x01(\x08R\x0fmissingArtifact"2\n\x06Header\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value"\x97\x01\n\x0bHttpRequest\x12\x16\n\x06method\x18\x01 \x01(\tR\x06method\x12\x12\n\x04path\x18\x02 \x01(\tR\x04path\x12\x14\n\x05query\x18\x03 \x01(\tR\x05query\x122\n\x07headers\x18\x04 \x03(\x0b2\x18.kild.function.v1.HeaderR\x07headers\x12\x12\n\x04body\x18\x05 \x01(\x0cR\x04body"\x84\x02\n\rInvokeRequest\x12\x1f\n\x0bfunction_id\x18\x01 \x01(\tR\nfunctionId\x12#\n\rinvocation_id\x18\x02 \x01(\tR\x0cinvocationId\x123\n\x07trigger\x18\x03 \x01(\x0e2\x19.kild.function.v1.TriggerR\x07trigger\x127\n\x07request\x18\x04 \x01(\x0b2\x1d.kild.function.v1.HttpRequestR\x07request\x12\x1d\n\ntimeout_ms\x18\x05 \x01(\rR\ttimeoutMs\x12 \n\x0btraceparent\x18\x06 \x01(\tR\x0btraceparent"\xa9\x02\n\x07LogLine\x12\x10\n\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x17\n\x07time_ms\x18\x02 \x01(\x03R\x06timeMs\x12\x14\n\x05level\x18\x03 \x01(\tR\x05level\x12\x12\n\x04text\x18\x04 \x01(\tR\x04text\x12\x1f\n\x0bfunction_id\x18\x05 \x01(\tR\nfunctionId\x12\x19\n\x08trace_id\x18\x06 \x01(\tR\x07traceId\x12\x17\n\x07span_id\x18\x07 \x01(\tR\x06spanId\x12:\n\x05attrs\x18\x08 \x03(\x0b2$.kild.function.v1.LogLine.AttrsEntryR\x05attrs\x1a8\n\nAttrsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\xab\x02\n\x0eInvokeResponse\x12\x16\n\x06status\x18\x01 \x01(\rR\x06status\x122\n\x07headers\x18\x02 \x03(\x0b2\x18.kild.function.v1.HeaderR\x07headers\x12\x12\n\x04body\x18\x03 \x01(\x0cR\x04body\x12\x1f\n\x0bduration_ms\x18\x04 \x01(\rR\ndurationMs\x12-\n\x04logs\x18\x05 \x03(\x0b2\x19.kild.function.v1.LogLineR\x04logs\x12\x14\n\x05error\x18\x06 \x01(\tR\x05error\x12-\n\x05usage\x18\x07 \x01(\x0b2\x17.kild.function.v1.UsageR\x05usage\x12$\n\x0eretry_after_ms\x18\x08 \x01(\rR\x0cretryAfterMs"\xe9\x01\n\x05Usage\x12*\n\x11peak_memory_bytes\x18\x01 \x01(\x04R\x0fpeakMemoryBytes\x12+\n\x11outbound_requests\x18\x02 \x01(\rR\x10outboundRequests\x12*\n\x11outbound_tx_bytes\x18\x03 \x01(\x04R\x0foutboundTxBytes\x12*\n\x11outbound_rx_bytes\x18\x04 \x01(\x04R\x0foutboundRxBytes\x12\x1b\n\tlog_lines\x18\x05 \x01(\rR\x08logLines\x12\x12\n\x04fuel\x18\x06 \x01(\x04R\x04fuel"m\n\x12PutArtifactRequest\x128\n\x08artifact\x18\x01 \x01(\x0b2\x1a.kild.function.v1.ArtifactH\x00R\x08artifact\x12\x16\n\x05chunk\x18\x02 \x01(\x0cH\x00R\x05chunkB\x05\n\x03msg"\x15\n\x13PutArtifactResponse"\x1a\n\x18GetStreamEndpointRequest"Y\n\x19GetStreamEndpointResponse\x12<\n\x08endpoint\x18\x01 \x01(\x0b2 .kild.function.v1.StreamEndpointR\x08endpoint"t\n\x0eStreamEndpoint\x12\x18\n\x07network\x18\x01 \x01(\tR\x07network\x12\x18\n\x07address\x18\x02 \x01(\tR\x07address\x12\x10\n\x03key\x18\x03 \x01(\x0cR\x03key\x12\x1c\n\nmax_age_ms\x18\x04 \x01(\rR\x08maxAgeMs"0\n\rRemoveRequest\x12\x1f\n\x0bfunction_id\x18\x01 \x01(\tR\nfunctionId"\x10\n\x0eRemoveResponse"\r\n\x0bListRequest"N\n\x0cListResponse\x12>\n\x0bdeployments\x18\x01 \x03(\x0b2\x1c.kild.function.v1.DeploymentR\x0bdeployments"\x86\x01\n\x0bLogsRequest\x12\x1f\n\x0bfunction_id\x18\x01 \x01(\tR\nfunctionId\x12\x1b\n\tafter_seq\x18\x02 \x01(\x04R\x08afterSeq\x12\x14\n\x05limit\x18\x03 \x01(\rR\x05limit\x12#\n\rinvocation_id\x18\x04 \x01(\tR\x0cinvocationId"Z\n\x0cLogsResponse\x12/\n\x05lines\x18\x01 \x03(\x0b2\x19.kild.function.v1.LogLineR\x05lines\x12\x19\n\x08next_seq\x18\x02 \x01(\x04R\x07nextSeq"\xb5\x01\n\nSocketOpen\x127\n\x06invoke\x18\x01 \x01(\x0b2\x1f.kild.function.v1.InvokeRequestR\x06invoke\x12\x1c\n\tprotocols\x18\x02 \x03(\tR\tprotocols\x12*\n\x11max_message_bytes\x18\x03 \x01(\x04R\x0fmaxMessageBytes\x12$\n\x0edrain_grace_ms\x18\x04 \x01(\rR\x0cdrainGraceMs"9\n\x0bSocketFrame\x12\x16\n\x06binary\x18\x01 \x01(\x08R\x06binary\x12\x12\n\x04data\x18\x02 \x01(\x0cR\x04data"9\n\x0bSocketClose\x12\x12\n\x04code\x18\x01 \x01(\rR\x04code\x12\x16\n\x06reason\x18\x02 \x01(\tR\x06reason"\xb8\x01\n\rSocketRequest\x122\n\x04open\x18\x01 \x01(\x0b2\x1c.kild.function.v1.SocketOpenH\x00R\x04open\x125\n\x05frame\x18\x02 \x01(\x0b2\x1d.kild.function.v1.SocketFrameH\x00R\x05frame\x125\n\x05close\x18\x03 \x01(\x0b2\x1d.kild.function.v1.SocketCloseH\x00R\x05closeB\x05\n\x03msg"`\n\x0eSocketAccepted\x12\x1a\n\x08protocol\x18\x01 \x01(\tR\x08protocol\x122\n\x07headers\x18\x02 \x03(\x0b2\x18.kild.function.v1.HeaderR\x07headers"\x83\x02\n\x0eSocketResponse\x12>\n\x08accepted\x18\x01 \x01(\x0b2 .kild.function.v1.SocketAcceptedH\x00R\x08accepted\x12<\n\x07refused\x18\x02 \x01(\x0b2 .kild.function.v1.InvokeResponseH\x00R\x07refused\x125\n\x05frame\x18\x03 \x01(\x0b2\x1d.kild.function.v1.SocketFrameH\x00R\x05frame\x125\n\x05close\x18\x04 \x01(\x0b2\x1d.kild.function.v1.SocketCloseH\x00R\x05closeB\x05\n\x03msg"{\n\x11SetDataApiRequest\x12\x18\n\x07address\x18\x01 \x01(\tR\x07address\x12:\n\tfunctions\x18\x02 \x03(\x0b2\x1c.kild.function.v1.DataAccessR\tfunctions\x12\x10\n\x03key\x18\x03 \x01(\tR\x03key"y\n\nDataAccess\x12\x1f\n\x0bfunction_id\x18\x01 \x01(\tR\nfunctionId\x12\x14\n\x05token\x18\x02 \x01(\tR\x05token\x12\x1c\n\nends_at_ms\x18\x03 \x01(\x03R\x08endsAtMs\x12\x16\n\x06origin\x18\x04 \x01(\tR\x06origin"\x14\n\x12SetDataApiResponse*@\n\x04Tier\x12\x14\n\x10TIER_UNSPECIFIED\x10\x00\x12\x10\n\x0cTIER_ISOLATE\x10\x01\x12\x10\n\x0cTIER_PROCESS\x10\x02*]\n\x07Trigger\x12\x17\n\x13TRIGGER_UNSPECIFIED\x10\x00\x12\x10\n\x0cTRIGGER_HTTP\x10\x01\x12\x14\n\x10TRIGGER_SCHEDULE\x10\x02\x12\x11\n\rTRIGGER_QUEUE\x10\x032\xb7\x07\n\x0fFunctionService\x12f\n\x0fGetCapabilities\x12(.kild.function.v1.GetCapabilitiesRequest\x1a).kild.function.v1.GetCapabilitiesResponse\x12Q\n\x08Validate\x12!.kild.function.v1.ValidateRequest\x1a".kild.function.v1.ValidateResponse\x12K\n\x06Deploy\x12\x1f.kild.function.v1.DeployRequest\x1a .kild.function.v1.DeployResponse\x12K\n\x06Invoke\x12\x1f.kild.function.v1.InvokeRequest\x1a .kild.function.v1.InvokeResponse\x12K\n\x06Remove\x12\x1f.kild.function.v1.RemoveRequest\x1a .kild.function.v1.RemoveResponse\x12E\n\x04List\x12\x1d.kild.function.v1.ListRequest\x1a\x1e.kild.function.v1.ListResponse\x12E\n\x04Logs\x12\x1d.kild.function.v1.LogsRequest\x1a\x1e.kild.function.v1.LogsResponse\x12O\n\x06Socket\x12\x1f.kild.function.v1.SocketRequest\x1a .kild.function.v1.SocketResponse(\x010\x01\x12\\\n\x0bPutArtifact\x12$.kild.function.v1.PutArtifactRequest\x1a%.kild.function.v1.PutArtifactResponse(\x01\x12l\n\x11GetStreamEndpoint\x12*.kild.function.v1.GetStreamEndpointRequest\x1a+.kild.function.v1.GetStreamEndpointResponse\x12W\n\nSetDataApi\x12#.kild.function.v1.SetDataApiRequest\x1a$.kild.function.v1.SetDataApiResponseB;Z9github.com/lu2000luk/kild/gen/kild/function/v1;functionv1b\x06proto3',
+    b'\n\x1fkild/function/v1/function.proto\x12\x10kild.function.v1\x1a!kild/component/v1/component.proto"\xf3\x06\n\x0cCapabilities\x12*\n\x04tier\x18\x01 \x01(\x0e2\x16.kild.function.v1.TierR\x04tier\x12\x1a\n\x08runtimes\x18\x02 \x03(\tR\x08runtimes\x125\n\x08triggers\x18\x03 \x03(\x0e2\x19.kild.function.v1.TriggerR\x08triggers\x12$\n\x0emax_timeout_ms\x18\x04 \x01(\rR\x0cmaxTimeoutMs\x12(\n\x10max_memory_bytes\x18\x05 \x01(\x04R\x0emaxMemoryBytes\x12(\n\x10max_bundle_bytes\x18\x06 \x01(\x04R\x0emaxBundleBytes\x12 \n\x0bconcurrency\x18\x07 \x01(\tR\x0bconcurrency\x12\x1c\n\tisolation\x18\x08 \x01(\tR\tisolation\x12 \n\x0bpermissions\x18\t \x01(\x08R\x0bpermissions\x12\x1c\n\tlanguages\x18\n \x03(\tR\tlanguages\x12\x1c\n\tavailable\x18\x0b \x01(\x08R\tavailable\x12-\n\x12unavailable_reason\x18\x0c \x01(\tR\x11unavailableReason\x12\x18\n\x07presets\x18\r \x03(\tR\x07presets\x12\x1c\n\twebsocket\x18\x0e \x01(\x08R\twebsocket\x12\x1e\n\ninterfaces\x18\x0f \x03(\tR\ninterfaces\x12\x1c\n\tartifacts\x18\x10 \x01(\x08R\tartifacts\x12\x1f\n\x0bhttp_stream\x18\x11 \x01(\x08R\nhttpStream\x12#\n\regress_policy\x18\x12 \x01(\x08R\x0cegressPolicy\x12\x1e\n\x0bmax_wait_ms\x18\x13 \x01(\rR\tmaxWaitMs\x12\x12\n\x04fuel\x18\x14 \x01(\x08R\x04fuel\x12\x1d\n\nwarm_reuse\x18\x15 \x01(\x08R\twarmReuse\x12\x19\n\x08data_api\x18\x16 \x01(\x08R\x07dataApi\x12\x18\n\x07imports\x18\x17 \x03(\tR\x07imports\x12\'\n\x0fcompiled_target\x18\x18 \x01(\tR\x0ecompiledTarget\x120\n\x14compiled_fuel_target\x18\x19 \x01(\tR\x12compiledFuelTarget"\x18\n\x16GetCapabilitiesRequest"]\n\x17GetCapabilitiesResponse\x12B\n\x0ccapabilities\x18\x01 \x01(\x0b2\x1e.kild.function.v1.CapabilitiesR\x0ccapabilities"4\n\x04File\x12\x12\n\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n\x07content\x18\x02 \x01(\x0cR\x07content"[\n\x0bPermissions\x12\x10\n\x03net\x18\x01 \x03(\tR\x03net\x12\x10\n\x03env\x18\x02 \x03(\tR\x03env\x12\x12\n\x04read\x18\x03 \x03(\tR\x04read\x12\x14\n\x05write\x18\x04 \x03(\tR\x05write"\xb7\x01\n\x08Artifact\x12\x16\n\x06digest\x18\x01 \x01(\tR\x06digest\x12\x12\n\x04size\x18\x02 \x01(\x04R\x04size\x12\x1d\n\nmedia_type\x18\x03 \x01(\tR\tmediaType\x12\x10\n\x03ref\x18\x04 \x01(\tR\x03ref\x12\x16\n\x06native\x18\x05 \x01(\x08R\x06native\x126\n\x08compiled\x18\x06 \x01(\x0b2\x1a.kild.function.v1.CompiledR\x08compiled"\x8b\x01\n\x08Compiled\x12\x16\n\x06digest\x18\x01 \x01(\tR\x06digest\x12\x12\n\x04size\x18\x02 \x01(\x04R\x04size\x12\x16\n\x06target\x18\x03 \x01(\tR\x06target\x12\x1d\n\npublic_key\x18\x04 \x01(\x0cR\tpublicKey\x12\x1c\n\tsignature\x18\x05 \x01(\x0cR\tsignature"\x84\x01\n\x06Egress\x12\x1c\n\tallowlist\x18\x01 \x01(\x08R\tallowlist\x12\x1f\n\x0ballow_cidrs\x18\x02 \x03(\tR\nallowCidrs\x12#\n\rallow_domains\x18\x03 \x03(\tR\x0callowDomains\x12\x16\n\x06device\x18\x04 \x01(\tR\x06device"\x96\x01\n\x06Limits\x12\x1d\n\ntimeout_ms\x18\x01 \x01(\rR\ttimeoutMs\x12!\n\x0cmemory_bytes\x18\x02 \x01(\x04R\x0bmemoryBytes\x12 \n\x0bconcurrency\x18\x03 \x01(\rR\x0bconcurrency\x12\x12\n\x04fuel\x18\x04 \x01(\x04R\x04fuel\x12\x14\n\x05reuse\x18\x05 \x01(\x08R\x05reuse"\xe8\x05\n\x08Manifest\x12\x1f\n\x0bfunction_id\x18\x01 \x01(\tR\nfunctionId\x12\x1d\n\nproject_id\x18\x02 \x01(\tR\tprojectId\x12%\n\x0eenvironment_id\x18\x03 \x01(\tR\renvironmentId\x12\x12\n\x04name\x18\x04 \x01(\tR\x04name\x12\x14\n\x05entry\x18\x05 \x01(\tR\x05entry\x12\x16\n\x06preset\x18\x06 \x01(\tR\x06preset\x12,\n\x05files\x18\x07 \x03(\x0b2\x16.kild.function.v1.FileR\x05files\x125\n\x03env\x18\x08 \x03(\x0b2#.kild.function.v1.Manifest.EnvEntryR\x03env\x120\n\x06limits\x18\t \x01(\x0b2\x18.kild.function.v1.LimitsR\x06limits\x12?\n\x0bpermissions\x18\n \x01(\x0b2\x1d.kild.function.v1.PermissionsR\x0bpermissions\x12\x14\n\x05image\x18\x0b \x01(\tR\x05image\x12\x12\n\x04port\x18\x0c \x01(\rR\x04port\x12!\n\x0cegress_allow\x18\r \x03(\tR\x0begressAllow\x12-\n\x12compatibility_date\x18\x0e \x01(\tR\x11compatibilityDate\x12\x18\n\x07version\x18\x0f \x01(\tR\x07version\x12#\n\rtrigger_token\x18\x10 \x01(\tR\x0ctriggerToken\x126\n\x08artifact\x18\x11 \x01(\x0b2\x1a.kild.function.v1.ArtifactR\x08artifact\x120\n\x06egress\x18\x12 \x01(\x0b2\x18.kild.function.v1.EgressR\x06egress\x1a6\n\x08EnvEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\xf0\x01\n\x0bProcessPlan\x12\x14\n\x05image\x18\x01 \x01(\tR\x05image\x12+\n\x11dockerfile_inline\x18\x02 \x01(\tR\x10dockerfileInline\x12\x18\n\x07command\x18\x03 \x03(\tR\x07command\x12\x12\n\x04port\x18\x04 \x01(\rR\x04port\x128\n\x03env\x18\x05 \x03(\x0b2&.kild.function.v1.ProcessPlan.EnvEntryR\x03env\x1a6\n\x08EnvEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\xc4\x02\n\nDeployment\x12\x1f\n\x0bfunction_id\x18\x01 \x01(\tR\nfunctionId\x12\x18\n\x07version\x18\x02 \x01(\tR\x07version\x12\x14\n\x05state\x18\x03 \x01(\tR\x05state\x12\x18\n\x07message\x18\x04 \x01(\tR\x07message\x12$\n\x0edeployed_at_ms\x18\x05 \x01(\x03R\x0cdeployedAtMs\x12\x18\n\x07runtime\x18\x06 \x01(\tR\x07runtime\x12#\n\regress_device\x18\x07 \x01(\tR\x0cegressDevice\x12\x18\n\x07exports\x18\x08 \x03(\tR\x07exports\x12#\n\rnative_digest\x18\t \x01(\tR\x0cnativeDigest\x12\'\n\x10token_ends_at_ms\x18\n \x01(\x03R\rtokenEndsAtMs"I\n\x0fValidateRequest\x126\n\x08manifest\x18\x01 \x01(\x0b2\x1a.kild.function.v1.ManifestR\x08manifest"T\n\x10ValidateResponse\x12@\n\x0bdiagnostics\x18\x01 \x01(\x0b2\x1e.kild.component.v1.DiagnosticsR\x0bdiagnostics"G\n\rDeployRequest\x126\n\x08manifest\x18\x01 \x01(\x0b2\x1a.kild.function.v1.ManifestR\x08manifest"\xd7\x01\n\x0eDeployResponse\x12<\n\ndeployment\x18\x01 \x01(\x0b2\x1c.kild.function.v1.DeploymentR\ndeployment\x121\n\x04plan\x18\x02 \x01(\x0b2\x1d.kild.function.v1.ProcessPlanR\x04plan\x12)\n\x10missing_artifact\x18\x03 \x01(\x08R\x0fmissingArtifact\x12)\n\x10missing_compiled\x18\x04 \x01(\x08R\x0fmissingCompiled"h\n\x16CompileArtifactRequest\x126\n\x08artifact\x18\x01 \x01(\x0b2\x1a.kild.function.v1.ArtifactR\x08artifact\x12\x16\n\x06target\x18\x02 \x01(\tR\x06target"C\n\x17CompileArtifactResponse\x12\x14\n\x05chunk\x18\x01 \x01(\x0cR\x05chunk\x12\x12\n\x04size\x18\x02 \x01(\x04R\x04size"2\n\x06Header\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value"\x97\x01\n\x0bHttpRequest\x12\x16\n\x06method\x18\x01 \x01(\tR\x06method\x12\x12\n\x04path\x18\x02 \x01(\tR\x04path\x12\x14\n\x05query\x18\x03 \x01(\tR\x05query\x122\n\x07headers\x18\x04 \x03(\x0b2\x18.kild.function.v1.HeaderR\x07headers\x12\x12\n\x04body\x18\x05 \x01(\x0cR\x04body"\x84\x02\n\rInvokeRequest\x12\x1f\n\x0bfunction_id\x18\x01 \x01(\tR\nfunctionId\x12#\n\rinvocation_id\x18\x02 \x01(\tR\x0cinvocationId\x123\n\x07trigger\x18\x03 \x01(\x0e2\x19.kild.function.v1.TriggerR\x07trigger\x127\n\x07request\x18\x04 \x01(\x0b2\x1d.kild.function.v1.HttpRequestR\x07request\x12\x1d\n\ntimeout_ms\x18\x05 \x01(\rR\ttimeoutMs\x12 \n\x0btraceparent\x18\x06 \x01(\tR\x0btraceparent"\xa9\x02\n\x07LogLine\x12\x10\n\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x17\n\x07time_ms\x18\x02 \x01(\x03R\x06timeMs\x12\x14\n\x05level\x18\x03 \x01(\tR\x05level\x12\x12\n\x04text\x18\x04 \x01(\tR\x04text\x12\x1f\n\x0bfunction_id\x18\x05 \x01(\tR\nfunctionId\x12\x19\n\x08trace_id\x18\x06 \x01(\tR\x07traceId\x12\x17\n\x07span_id\x18\x07 \x01(\tR\x06spanId\x12:\n\x05attrs\x18\x08 \x03(\x0b2$.kild.function.v1.LogLine.AttrsEntryR\x05attrs\x1a8\n\nAttrsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\xab\x02\n\x0eInvokeResponse\x12\x16\n\x06status\x18\x01 \x01(\rR\x06status\x122\n\x07headers\x18\x02 \x03(\x0b2\x18.kild.function.v1.HeaderR\x07headers\x12\x12\n\x04body\x18\x03 \x01(\x0cR\x04body\x12\x1f\n\x0bduration_ms\x18\x04 \x01(\rR\ndurationMs\x12-\n\x04logs\x18\x05 \x03(\x0b2\x19.kild.function.v1.LogLineR\x04logs\x12\x14\n\x05error\x18\x06 \x01(\tR\x05error\x12-\n\x05usage\x18\x07 \x01(\x0b2\x17.kild.function.v1.UsageR\x05usage\x12$\n\x0eretry_after_ms\x18\x08 \x01(\rR\x0cretryAfterMs"\xe9\x01\n\x05Usage\x12*\n\x11peak_memory_bytes\x18\x01 \x01(\x04R\x0fpeakMemoryBytes\x12+\n\x11outbound_requests\x18\x02 \x01(\rR\x10outboundRequests\x12*\n\x11outbound_tx_bytes\x18\x03 \x01(\x04R\x0foutboundTxBytes\x12*\n\x11outbound_rx_bytes\x18\x04 \x01(\x04R\x0foutboundRxBytes\x12\x1b\n\tlog_lines\x18\x05 \x01(\rR\x08logLines\x12\x12\n\x04fuel\x18\x06 \x01(\x04R\x04fuel"m\n\x12PutArtifactRequest\x128\n\x08artifact\x18\x01 \x01(\x0b2\x1a.kild.function.v1.ArtifactH\x00R\x08artifact\x12\x16\n\x05chunk\x18\x02 \x01(\x0cH\x00R\x05chunkB\x05\n\x03msg"\x15\n\x13PutArtifactResponse"\x1a\n\x18GetStreamEndpointRequest"Y\n\x19GetStreamEndpointResponse\x12<\n\x08endpoint\x18\x01 \x01(\x0b2 .kild.function.v1.StreamEndpointR\x08endpoint"t\n\x0eStreamEndpoint\x12\x18\n\x07network\x18\x01 \x01(\tR\x07network\x12\x18\n\x07address\x18\x02 \x01(\tR\x07address\x12\x10\n\x03key\x18\x03 \x01(\x0cR\x03key\x12\x1c\n\nmax_age_ms\x18\x04 \x01(\rR\x08maxAgeMs"0\n\rRemoveRequest\x12\x1f\n\x0bfunction_id\x18\x01 \x01(\tR\nfunctionId"\x10\n\x0eRemoveResponse"\r\n\x0bListRequest"N\n\x0cListResponse\x12>\n\x0bdeployments\x18\x01 \x03(\x0b2\x1c.kild.function.v1.DeploymentR\x0bdeployments"\x86\x01\n\x0bLogsRequest\x12\x1f\n\x0bfunction_id\x18\x01 \x01(\tR\nfunctionId\x12\x1b\n\tafter_seq\x18\x02 \x01(\x04R\x08afterSeq\x12\x14\n\x05limit\x18\x03 \x01(\rR\x05limit\x12#\n\rinvocation_id\x18\x04 \x01(\tR\x0cinvocationId"Z\n\x0cLogsResponse\x12/\n\x05lines\x18\x01 \x03(\x0b2\x19.kild.function.v1.LogLineR\x05lines\x12\x19\n\x08next_seq\x18\x02 \x01(\x04R\x07nextSeq"\xb5\x01\n\nSocketOpen\x127\n\x06invoke\x18\x01 \x01(\x0b2\x1f.kild.function.v1.InvokeRequestR\x06invoke\x12\x1c\n\tprotocols\x18\x02 \x03(\tR\tprotocols\x12*\n\x11max_message_bytes\x18\x03 \x01(\x04R\x0fmaxMessageBytes\x12$\n\x0edrain_grace_ms\x18\x04 \x01(\rR\x0cdrainGraceMs"9\n\x0bSocketFrame\x12\x16\n\x06binary\x18\x01 \x01(\x08R\x06binary\x12\x12\n\x04data\x18\x02 \x01(\x0cR\x04data"9\n\x0bSocketClose\x12\x12\n\x04code\x18\x01 \x01(\rR\x04code\x12\x16\n\x06reason\x18\x02 \x01(\tR\x06reason"\xb8\x01\n\rSocketRequest\x122\n\x04open\x18\x01 \x01(\x0b2\x1c.kild.function.v1.SocketOpenH\x00R\x04open\x125\n\x05frame\x18\x02 \x01(\x0b2\x1d.kild.function.v1.SocketFrameH\x00R\x05frame\x125\n\x05close\x18\x03 \x01(\x0b2\x1d.kild.function.v1.SocketCloseH\x00R\x05closeB\x05\n\x03msg"`\n\x0eSocketAccepted\x12\x1a\n\x08protocol\x18\x01 \x01(\tR\x08protocol\x122\n\x07headers\x18\x02 \x03(\x0b2\x18.kild.function.v1.HeaderR\x07headers"\x83\x02\n\x0eSocketResponse\x12>\n\x08accepted\x18\x01 \x01(\x0b2 .kild.function.v1.SocketAcceptedH\x00R\x08accepted\x12<\n\x07refused\x18\x02 \x01(\x0b2 .kild.function.v1.InvokeResponseH\x00R\x07refused\x125\n\x05frame\x18\x03 \x01(\x0b2\x1d.kild.function.v1.SocketFrameH\x00R\x05frame\x125\n\x05close\x18\x04 \x01(\x0b2\x1d.kild.function.v1.SocketCloseH\x00R\x05closeB\x05\n\x03msg"{\n\x11SetDataApiRequest\x12\x18\n\x07address\x18\x01 \x01(\tR\x07address\x12:\n\tfunctions\x18\x02 \x03(\x0b2\x1c.kild.function.v1.DataAccessR\tfunctions\x12\x10\n\x03key\x18\x03 \x01(\tR\x03key"y\n\nDataAccess\x12\x1f\n\x0bfunction_id\x18\x01 \x01(\tR\nfunctionId\x12\x14\n\x05token\x18\x02 \x01(\tR\x05token\x12\x1c\n\nends_at_ms\x18\x03 \x01(\x03R\x08endsAtMs\x12\x16\n\x06origin\x18\x04 \x01(\tR\x06origin"\x14\n\x12SetDataApiResponse*@\n\x04Tier\x12\x14\n\x10TIER_UNSPECIFIED\x10\x00\x12\x10\n\x0cTIER_ISOLATE\x10\x01\x12\x10\n\x0cTIER_PROCESS\x10\x02*]\n\x07Trigger\x12\x17\n\x13TRIGGER_UNSPECIFIED\x10\x00\x12\x10\n\x0cTRIGGER_HTTP\x10\x01\x12\x14\n\x10TRIGGER_SCHEDULE\x10\x02\x12\x11\n\rTRIGGER_QUEUE\x10\x032\xa1\x08\n\x0fFunctionService\x12f\n\x0fGetCapabilities\x12(.kild.function.v1.GetCapabilitiesRequest\x1a).kild.function.v1.GetCapabilitiesResponse\x12Q\n\x08Validate\x12!.kild.function.v1.ValidateRequest\x1a".kild.function.v1.ValidateResponse\x12K\n\x06Deploy\x12\x1f.kild.function.v1.DeployRequest\x1a .kild.function.v1.DeployResponse\x12K\n\x06Invoke\x12\x1f.kild.function.v1.InvokeRequest\x1a .kild.function.v1.InvokeResponse\x12K\n\x06Remove\x12\x1f.kild.function.v1.RemoveRequest\x1a .kild.function.v1.RemoveResponse\x12E\n\x04List\x12\x1d.kild.function.v1.ListRequest\x1a\x1e.kild.function.v1.ListResponse\x12E\n\x04Logs\x12\x1d.kild.function.v1.LogsRequest\x1a\x1e.kild.function.v1.LogsResponse\x12O\n\x06Socket\x12\x1f.kild.function.v1.SocketRequest\x1a .kild.function.v1.SocketResponse(\x010\x01\x12\\\n\x0bPutArtifact\x12$.kild.function.v1.PutArtifactRequest\x1a%.kild.function.v1.PutArtifactResponse(\x01\x12l\n\x11GetStreamEndpoint\x12*.kild.function.v1.GetStreamEndpointRequest\x1a+.kild.function.v1.GetStreamEndpointResponse\x12W\n\nSetDataApi\x12#.kild.function.v1.SetDataApiRequest\x1a$.kild.function.v1.SetDataApiResponse\x12h\n\x0fCompileArtifact\x12(.kild.function.v1.CompileArtifactRequest\x1a).kild.function.v1.CompileArtifactResponse0\x01B;Z9github.com/lu2000luk/kild/gen/kild/function/v1;functionv1b\x06proto3',
     [
         component_pb.desc(),
     ],
@@ -2145,6 +2316,7 @@ _DESC = file_desc(
         "File": File,
         "Permissions": Permissions,
         "Artifact": Artifact,
+        "Compiled": Compiled,
         "Egress": Egress,
         "Limits": Limits,
         "Manifest": Manifest,
@@ -2154,6 +2326,8 @@ _DESC = file_desc(
         "ValidateResponse": ValidateResponse,
         "DeployRequest": DeployRequest,
         "DeployResponse": DeployResponse,
+        "CompileArtifactRequest": CompileArtifactRequest,
+        "CompileArtifactResponse": CompileArtifactResponse,
         "Header": Header,
         "HttpRequest": HttpRequest,
         "InvokeRequest": InvokeRequest,

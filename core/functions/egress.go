@@ -217,7 +217,7 @@ func (s *Service) followEgress(ctx context.Context, runner string, caps *functio
 		if m, path, err = s.manifest(ctx, caps, snap.ProjectID, d.EnvironmentID, d.ResourceID, d.ID, snap.Resource, env); err != nil {
 			return err
 		}
-		if _, err := s.deployLocked(ctx, runner, m, Of(snap.Resource).Artifact, path); err != nil {
+		if _, err := s.deployLocked(ctx, runner, m, Of(snap.Resource).Artifact, path, false); err != nil {
 			if path == nil {
 				return err
 			}
@@ -255,7 +255,7 @@ func (s *Service) shutEgress(ctx context.Context, runner string, d *domain.Deplo
 		return errors.Join(why, err)
 	}
 	m.Egress = shut
-	if _, err := s.deployLocked(ctx, runner, m, Of(snap.Resource).Artifact, nil); err != nil {
+	if _, err := s.deployLocked(ctx, runner, m, Of(snap.Resource).Artifact, nil, false); err != nil {
 		return errors.Join(why, fmt.Errorf("and its outbound requests could not be blocked meanwhile: %w", err))
 	}
 	s.Logs(d.ResourceID, d.ID, "system", "This function's outbound requests are blocked until its project's egress works, so that none leaves from this server's own address: "+invalid(why)+". Kild keeps trying")
@@ -288,10 +288,11 @@ func (s *Service) deployOn(ctx context.Context, runner string, m *functionv1.Man
 	if m.Egress != nil {
 		defer s.lockEgress(holder(runner, m.FunctionId))()
 	}
-	return s.deployLocked(ctx, runner, m, a, path)
+	return s.deployLocked(ctx, runner, m, a, path, true)
 }
 
-func (s *Service) deployLocked(ctx context.Context, runner string, m *functionv1.Manifest, a *Artifact, path *networkv1.EgressPath) (*functionv1.Deployment, error) {
+// deployLocked is deployOn while the caller holds the function's egress. Only with compile may it wait for a compiler: a refresh of the way its traffic takes must not.
+func (s *Service) deployLocked(ctx context.Context, runner string, m *functionv1.Manifest, a *Artifact, path *networkv1.EgressPath, compile bool) (*functionv1.Deployment, error) {
 	c, err := s.Client(runner)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", store.ErrInvalid, err)
@@ -309,18 +310,32 @@ func (s *Service) deployLocked(ctx context.Context, runner string, m *functionv1
 		m.Egress.Device = dev
 	}
 	s.giveToken(ctx, runner, m)
-	res, err := c.Deploy(ctx, connect.NewRequest(&functionv1.DeployRequest{Manifest: m}))
-	if err == nil && res.Msg.MissingArtifact {
-		if err := s.putArtifact(ctx, c, m, a); err != nil {
-			return nil, err
-		}
+	code := s.offerCompiled(ctx, runner, m, a, compile)
+	var res *connect.Response[functionv1.DeployResponse]
+	for sent := false; ; {
 		res, err = c.Deploy(ctx, connect.NewRequest(&functionv1.DeployRequest{Manifest: m}))
-	}
-	switch {
-	case err != nil:
-		return nil, err
-	case res.Msg.MissingArtifact:
-		return nil, fmt.Errorf("%w: the runner %s took the component and then did not have it: check the disk space of its state folder (Settings → Components), then redeploy", store.ErrInvalid, runner)
+		switch {
+		case err != nil:
+			return nil, err
+		case res.Msg.MissingArtifact && sent:
+			return nil, fmt.Errorf("%w: the runner %s took the component and then did not have it: check the disk space of its state folder (Settings → Components), then redeploy", store.ErrInvalid, runner)
+		case res.Msg.MissingArtifact:
+			if err := s.putArtifact(ctx, c, m, a); err != nil {
+				return nil, err
+			}
+			sent = true
+			continue
+		case res.Msg.MissingCompiled && m.Artifact.GetCompiled() != nil:
+			if code == nil {
+				m.Artifact.Compiled = nil // it took it and does not have it: it can do without
+			} else if err := s.putCompiled(ctx, c, m, code); err != nil {
+				s.Log.Warn("a runner did not take shared compiled code: it compiles the function itself", "runner", runner, "function", m.FunctionId, "err", err)
+				m.Artifact.Compiled = nil
+			}
+			code = nil
+			continue
+		}
+		break
 	}
 	if m.Egress != nil {
 		sent.at = time.Now()

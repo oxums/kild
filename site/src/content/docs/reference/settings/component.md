@@ -818,3 +818,192 @@ auto uses a unix socket and falls back to loopback TCP with a per-component toke
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_TRANSPORT` |
 
+## component.wasm
+
+### `component.wasm.allow_cidrs`
+
+**WebAssembly: private addresses to allow**
+
+Components in WebAssembly reach public addresses only, whatever hosts they declare. List ranges they may reach too, like 192.168.1.10/32, separated by commas or new lines: for an API in your own network.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_WASM_ALLOW_CIDRS` |
+
+### `component.wasm.call_timeout`
+
+**WebAssembly: time for a call**
+
+How long one call may take before the component is stopped and starts again. It does one call at a time, so others wait for it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `30000` |
+| Unit | ms |
+| Range | 100 – 3.6e+06 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_WASM_CALL_TIMEOUT` |
+
+### `component.wasm.compile_threads`
+
+**WebAssembly: compiler threads** · _advanced_
+
+How many processor cores compiling one component may keep busy.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `2` |
+| Range | 1 – 256 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_WASM_COMPILE_THREADS` |
+
+### `component.wasm.connect_timeout`
+
+**WebAssembly: connect timeout** · _advanced_
+
+How long looking up a host and connecting to it may take.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 100 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_WASM_CONNECT_TIMEOUT` |
+
+### `component.wasm.http_requests`
+
+**WebAssembly: HTTP requests at once** · _advanced_
+
+How many HTTP requests a component in WebAssembly may have under way. More wait.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `16` |
+| Range | 1 – 1000 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_WASM_HTTP_REQUESTS` |
+
+### `component.wasm.instances`
+
+**WebAssembly: parts** · _advanced_
+
+How many modules, memories and tables a component in WebAssembly may be made of, each.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `100` |
+| Range | 1 – 10000 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_WASM_INSTANCES` |
+
+### `component.wasm.log_lines`
+
+**WebAssembly: log lines for a call** · _advanced_
+
+What a component in WebAssembly writes to its log beyond this in one call is not kept.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `200` |
+| Range | 1 – 100000 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_WASM_LOG_LINES` |
+
+### `component.wasm.max_message`
+
+**WebAssembly: largest message** · _advanced_
+
+The largest request to a component in WebAssembly, and its largest answer.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `4194304` |
+| Unit | bytes |
+| Range | 65536 – 2.68435456e+08 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_WASM_MAX_MESSAGE` |
+
+### `component.wasm.memory`
+
+**WebAssembly: memory**
+
+What a component in WebAssembly may use, all its memories together. Over it, the component is stopped and starts again.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `134217728` |
+| Unit | bytes |
+| Range | 1.048576e+06 – 4.294967296e+09 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_WASM_MEMORY` |
+
+### `component.wasm.runner_memory`
+
+**WebAssembly: memory for the compiler** · _advanced_
+
+What the process around a component may use besides the component's own memory, on Linux. It needs most of it while it compiles.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1073741824` |
+| Unit | bytes |
+| Range | 6.7108864e+07 – 1.7179869184e+10 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_WASM_RUNNER_MEMORY` |
+
+### `component.wasm.sandbox`
+
+**WebAssembly: sandbox**
+
+The walls around the process that runs a component in WebAssembly, for the day it finds a hole in Wasmtime. strict: no component runs without all of them (Linux 5.13 or newer with Landlock). best-effort: take what the kernel has and say in the log what is missing.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"strict"` |
+| Options | `strict`, `best-effort` |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_WASM_SANDBOX` |
+
+### `component.wasm.start_timeout`
+
+**WebAssembly: time to start** · _advanced_
+
+Kild compiles a component each time it starts it: this is for the compiler and for what the component does before it is ready.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 3.6e+06 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_WASM_START_TIMEOUT` |
+
+### `component.wasm.table_elements`
+
+**WebAssembly: table elements** · _advanced_
+
+How large the tables of a component in WebAssembly (of its functions, mostly) may be together.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `100000` |
+| Range | 100 – 1e+07 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_WASM_TABLE_ELEMENTS` |
+

@@ -4,6 +4,7 @@
 //
 // Permissions are declared by the publisher, not enforced: nothing here says
 // that a component "cannot" do something, only that it does not ask for it.
+// Only one in WebAssembly is held to its list (../sandbox.ts).
 import { kindLabel } from "@/screens/component-state";
 import { editDistance } from "@/templates/hub/logic";
 import type { ComponentPermission, IndexItem, IndexOperation, IndexRevocation, IndexSource, IndexVersionView } from "./api";

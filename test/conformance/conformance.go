@@ -27,6 +27,7 @@ import (
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+	"github.com/lu2000luk/kild/plugins/function/fwasm"
 )
 
 var (
@@ -136,7 +137,7 @@ func Run(ctx context.Context, o Options) ([]Result, error) {
 	}
 	defer func() { _ = os.RemoveAll(dir) }() // best-effort temp cleanup
 
-	h := component.New(component.Options{Config: settings, Logger: log, StateDir: dir})
+	h := component.New(component.Options{Config: settings, Logger: log, StateDir: dir, Wasm: fwasm.Runner()})
 	h.Register(o.Definition)
 	defer func() {
 		cctx, cancel := context.WithTimeout(context.Background(), setStartTimeout.Get(settings, config.Instance))
@@ -466,7 +467,7 @@ func Discover(ctx context.Context, def component.Definition, settings *config.Re
 		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }() // best-effort temp cleanup
-	h := component.New(component.Options{Config: settings, StateDir: dir, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	h := component.New(component.Options{Config: settings, StateDir: dir, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Wasm: fwasm.Runner()})
 	defer func() { _ = h.Close(context.Background()) }()
 	if def.ID == "" {
 		def.ID = "discover"

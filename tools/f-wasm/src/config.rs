@@ -96,10 +96,25 @@ pub struct FunctionSpec {
     /// The file is native code, and an admin trusts exactly this digest.
     #[serde(default)]
     pub precompiled: bool,
+    /// The component compiled already, by another runner (cache.rs).
+    #[serde(default)]
+    pub compiled: Option<Compiled>,
     #[serde(default)]
     pub trigger_token: String,
     #[serde(default)]
     pub egress: Egress,
+}
+
+/// Compiled code signed by Kild's server. Nothing in it is believed before the
+/// signature matches.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Compiled {
+    pub path: PathBuf,
+    pub target: String,
+    /// The server's Ed25519 key and its signature, in hex.
+    pub key: String,
+    pub signature: String,
 }
 
 /// A function's way to Kild's data API (data_api.rs).

@@ -70,6 +70,9 @@ made from it. The packages themselves stay with their publishers.
       ]
     }
 
+A package in WebAssembly (`run.mode: wasm`) has `"platforms": ["wasm"]` and fits every server.
+Servers call it "Sandboxed", so the check refuses it for anything else.
+
 `contracts` and `permissions` are the ones of the manifest. `icon` is the name of a
 [lucide](https://lucide.dev/icons) icon or `svgl:<name>`; addresses of pictures are refused.
 

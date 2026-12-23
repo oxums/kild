@@ -9,6 +9,7 @@
 //   - invoke.go, service.go: the contract.
 //   - dataapi.go: the functions' tokens for Kild's data API.
 //   - artifacts.go: the components on disk, by digest.
+//   - compiled.go: compiled code from another runner, and for others.
 //   - gvisor.go: the process inside gVisor, where that is wanted.
 //   - host.go: what is read from this server (addresses, memory, the binary).
 package wasm
@@ -65,6 +66,8 @@ var instanceSchema = []byte(`{
       "description": "Components compiled at once, and the threads they are compiled on. Each takes a processor and some hundred MiB while it runs.", "x-ui": {"group": "Runtime", "order": 6, "advanced": true}},
     "compileTimeoutMs": {"type": "integer", "default": 120000, "minimum": 1000, "maximum": 3600000, "title": "Compile timeout",
       "description": "How long a deployment waits for its component to be compiled and loaded.", "x-ui": {"group": "Runtime", "order": 7, "unit": "ms", "advanced": true}},
+    "compileMemoryBytes": {"type": "integer", "default": 2147483648, "minimum": 134217728, "maximum": 1099511627776, "title": "Memory to compile for other runners",
+      "description": "The most memory a process may take that compiles a component for Kild's shared cache (functions.wasm.cache.shared). A component that needs more is compiled by each runner itself. Linux only.", "x-ui": {"group": "Runtime", "order": 7.5, "unit": "bytes", "advanced": true}},
     "cacheBytes": {"type": "integer", "default": 1073741824, "minimum": 1048576, "maximum": 1099511627776, "title": "Compile cache",
       "description": "Compiled components kept on disk, so that a restart does not compile them again.", "x-ui": {"group": "Runtime", "order": 8, "unit": "bytes", "advanced": true}},
     "epochTickMs": {"type": "integer", "default": 10, "minimum": 1, "maximum": 1000, "title": "Time slice",
@@ -140,6 +143,7 @@ type Config struct {
 	DrainMs             int64    `json:"drainMs"`
 	CompileJobs         int      `json:"compileJobs"`
 	CompileTimeoutMs    int64    `json:"compileTimeoutMs"`
+	CompileMemoryBytes  uint64   `json:"compileMemoryBytes"`
 	CacheBytes          uint64   `json:"cacheBytes"`
 	EpochTickMs         uint64   `json:"epochTickMs"`
 	DefaultTimeoutMs    uint32   `json:"defaultTimeoutMs"`

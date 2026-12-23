@@ -75,4 +75,5 @@ kild import <file.kildx> --data-dir <dir> [flags]
 | [`kild import coolify`](/reference/cli/kild-import-coolify/) | Import a Coolify one-click service template |
 | [`kild import dokploy`](/reference/cli/kild-import-dokploy/) | Import a Dokploy template (docker-compose.yml plus template.toml) |
 | [`kild import env`](/reference/cli/kild-import-env/) | Import a .env file as a service's variables (or shared ones with --shared) |
+| [`kild import spin`](/reference/cli/kild-import-spin/) | Import a Spin application as WebAssembly functions |
 

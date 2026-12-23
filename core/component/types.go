@@ -48,6 +48,7 @@ const (
 	ModeInProc   Mode = "inproc"
 	ModeExternal Mode = "external" // reserved
 	ModeNative   Mode = "native"   // a C-ABI library run inside the kild-shim host process (D99)
+	ModeWasm     Mode = "wasm"     // WebAssembly in an f-wasm process of its own, held to its permissions (D367, wasm.go)
 )
 
 // Record is the persisted instance. The database is the source of truth.

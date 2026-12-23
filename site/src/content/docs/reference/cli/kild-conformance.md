@@ -15,12 +15,16 @@ Runs the golden scenarios for a component kind against a component.
 handshake) or the id of a built-in component such as c/fake (run in-process).
 For a component in a script, give the command that runs it; put -- before a
 command with flags of its own. --kind defaults to the component's own kind.
+--wasm runs a component written as WebAssembly the way a server does: behind
+f-wasm, with its limits (KILD_COMPONENT_WASM_MEMORY and so on) and its sandbox.
+It may reach any public host here; installed, only the ones its package declares.
 
 Examples:
   kild conformance c/fake
   kild conformance --kind container ./bin/c-mybackend
   kild conformance node hello.ts
   kild conformance -- python3 -m hello
+  kild conformance --kind egress --wasm target/wasm32-wasip2/release/hello.wasm
   kild conformance --config '{"pullSeconds":0.1}' --run 'restart' c/fake
   kild conformance --list
 
@@ -40,6 +44,7 @@ kild conformance [--kind <kind>] <component> [arguments…] [flags]
 | `--list` | `bool` | `false` | list kinds, scenarios and built-in components |
 | `--run` | `string` | none | only scenarios whose kind/name matches this regexp |
 | `--timeout` | `duration` | none | per-scenario limit, e.g. 30m (default: conformance.scenario.timeout, or .builder_timeout for builders) |
+| `--wasm` | `bool` | `false` | the component is a WebAssembly file |
 
 ## Global flags
 

@@ -19,7 +19,7 @@ import { useSetting } from "@/settings/store";
 import { Button, buttonVariants } from "@/ui/button";
 import { InstanceLogo } from "../InstanceLogo";
 import { TierBadge } from "../TierBadge";
-import type { ComponentPermission, IndexItem, IndexList, IndexSource } from "./api";
+import type { ComponentPermission, IndexItem, IndexList, IndexSource, IndexVersionView } from "./api";
 import { permissionLine, prefixOf, revokedText, safeUrl, sourceLine, type Tone } from "./logic";
 import { checkNow, stopItem } from "./ops";
 
@@ -161,7 +161,9 @@ export function Permissions({ ps, publisher, fresh }: { ps: readonly ComponentPe
 }
 
 /** Under every list of permissions: what it is worth. */
-export function Declared({ list }: { list: Pick<IndexList, "runsAsRoot"> | undefined }) {
+export function Declared({ list, v }: { list: Pick<IndexList, "runsAsRoot"> | undefined; v: Pick<IndexVersionView, "platforms"> }) {
+  if (v.platforms.includes("wasm"))
+    return <p className="text-2xs text-pretty text-fg-subtle">It is WebAssembly and runs in a sandbox: Kild holds it to this list. It still sees what Kild sends it, including the credentials you enter here.</p>;
   return (
     <p className="text-2xs text-pretty text-fg-subtle">
       The publisher declares this list. Kild shows it but does not enforce it yet.

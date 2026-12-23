@@ -85,7 +85,8 @@ type PackageStatus struct {
 	Platform    string            `json:"platform" doc:"This host's os/arch."`
 	Platforms   []string          `json:"platforms,omitempty" doc:"Builds the package carries."`
 	Contracts   map[string]string `json:"contracts,omitempty"`
-	Permissions []Permission      `json:"permissions,omitempty" nullable:"false" doc:"What it says it does outside its own folder. Declared by the publisher, not enforced."`
+	Permissions []Permission      `json:"permissions,omitempty" nullable:"false" doc:"What it says it does outside its own folder. Declared by the publisher. With mode wasm Kild holds it to this list, otherwise it is not enforced."`
+	Sandbox     *WasmSandbox      `json:"sandbox,omitempty" doc:"Mode wasm: what holds it."`
 	Tier        Tier              `json:"tier,omitempty"`
 	Size        int64             `json:"size"`
 	Instances   int               `json:"instances" doc:"Instances of this component."`
@@ -169,6 +170,7 @@ func (h *Host) Packages() []PackageStatus {
 	counts := h.instanceCounts()
 	for i := range out {
 		out[i].Instances = counts[out[i].ID]
+		out[i].Sandbox = h.sandbox(out[i].Mode, out[i].Permissions)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].File < out[j].File })
 	return out
@@ -378,12 +380,13 @@ func (h *Host) loadPackage(ctx context.Context, path, sum string, size int64) *P
 		return reject("unpack into %s: %v", final, err)
 	}
 	keep = true
-	bin := filepath.Join(final, filepath.FromSlash(m.Run.Binaries[Platform()]))
+	file, _ := m.binary()
+	bin := filepath.Join(final, filepath.FromSlash(file))
 	if err := os.Chmod(bin, 0o755); err != nil {
 		return reject("%v", err)
 	}
 	ref := st.PackageRef
-	def := Definition{ID: m.ID, Mode: m.Run.Mode, Binary: bin, Args: m.Run.Args, Package: &ref}
+	def := Definition{ID: m.ID, Mode: m.Run.Mode, Binary: bin, Args: m.Run.Args, Package: &ref, Permissions: m.Permissions}
 	if m.Run.Mode == ModeNative {
 		shim, err := h.shimBinary()
 		if err != nil {
@@ -410,11 +413,18 @@ func (h *Host) loadPackage(ctx context.Context, path, sum string, size int64) *P
 			h.Register(prev)
 		}
 	}
-	pctx, cancel := context.WithTimeout(ctx, setPkgProbe.Get(h.cfg, config.Instance))
+	probe := setPkgProbe.Get(h.cfg, config.Instance)
+	if m.Run.Mode == ModeWasm {
+		probe += setWasmStartTimeout.Get(h.cfg, config.Instance) // it is compiled first, which has its own limit
+	}
+	pctx, cancel := context.WithTimeout(ctx, probe)
 	defer cancel()
 	info, err := h.Describe(pctx, m.ID)
 	if err != nil {
 		restore()
+		if m.Run.Mode == ModeWasm { // f-wasm says what is wrong and what to do
+			return reject("it did not start: %v", err)
+		}
 		return reject("it did not start: %v. %s", err, startHint(m.Run.Mode))
 	}
 	if info.Kind != m.Kind {

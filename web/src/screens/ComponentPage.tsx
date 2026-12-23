@@ -35,6 +35,7 @@ import { Tip, Truncated } from "@/ui/tooltip";
 import { AgentPill, componentLabel, componentTone, agentPoll, canDeleteComponent, controlComponent, deleteComponent, HealthBadge, setComponentEnabled, setComponentIcon } from "./component-state";
 import { InstanceLogoPicker } from "@/components/InstanceLogo";
 import { ComponentAccess } from "@/team/ComponentAccess";
+import { SandboxChip } from "@/components/SandboxChip";
 import { TierBadge } from "@/components/TierBadge";
 import { decodeHash } from "@/settings/links";
 import { RequirementsPanel } from "@/components/RequirementsPanel";
@@ -173,6 +174,7 @@ function Header({ c, onConfigure }: { c: ComponentInstance; onConfigure(): void 
           <HealthBadge state={c.state} enabled={c.enabled} />
           {c.agent && <AgentPill c={c} />}
           <TierBadge tier={c.tier} pkg={c.package} />
+          <SandboxChip sandbox={c.sandbox} />
         </div>
         <div className="mt-1 flex items-center gap-2 font-mono text-xs text-fg-subtle">
           <button type="button" onClick={() => copy(c.component, "component")} className="hover:text-fg">

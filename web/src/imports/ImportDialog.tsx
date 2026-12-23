@@ -1,4 +1,4 @@
-// Import a Railway, Heroku or CapRover project: fill in what the platform
+// Import a Railway, Heroku or CapRover project, or a Spin application (SpinImport.tsx): fill in what the platform
 // gives you, preview what Kild would stage (and the report of what it can't
 // map, with the fix for each), then stage it in your draft. Nothing deploys
 // until the changeset is applied, so staging needs no confirmation.
@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ArrowRight, Boxes, Check, Code2, Database, Download, GitBranch, Globe, Info, Package } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { ApiError } from "@/api/api";
 import { projectsQuery, qk } from "@/api/queries";
 import { queryClient } from "@/app/queryClient";
 import { useSpring } from "@/lib/motion";
@@ -19,11 +20,14 @@ import { Select } from "@/ui/select";
 import { toast } from "@/ui/toast";
 import { useContextMenu } from "@/ui/context-menu";
 import { importsApi, type ImportFrom, type ImportInput, type ImportPreview, type PlanResource } from "./api";
+import { canRead, emptySource, missing, skipped, spinApi, spinBody, summary, toggled, valuesFor, type SpinPreview } from "./spin";
+import { SpinForm, SpinPreviewView } from "./SpinImport";
 
-const FROM: { value: ImportFrom; label: string; blurb: string }[] = [
+const FROM: { value: ImportFrom | "spin"; label: string; blurb: string }[] = [
   { value: "railway", label: "Railway", blurb: "Reads the project over Railway's API with a token you paste (used once, never stored), or a railway.json." },
   { value: "heroku", label: "Heroku", blurb: "From app.json, the Procfile and the app's config vars (heroku config --json). Add-on databases become Kild databases." },
   { value: "caprover", label: "CapRover", blurb: "A captain-definition, or a one-click app (v4 YAML)." },
+  { value: "spin", label: "Spin app", blurb: "Reads spin.toml: each component becomes a WebAssembly function. Import it again to update what the last import made." },
 ];
 
 type Fields = Record<string, string>;
@@ -36,18 +40,53 @@ function inputOf(from: ImportFrom, f: Fields): ImportInput {
 }
 
 export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: boolean; onOpenChange(o: boolean): void; envId?: string }) {
-  const [from, setFrom] = useState<ImportFrom>("railway");
+  const [from, setFrom] = useState<ImportFrom | "spin">("railway");
   const [fields, setFields] = useState<Fields>({});
   const [envId, setEnvId] = useState(initialEnv ?? "");
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [skip, setSkip] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [spin, setSpin] = useState(emptySource);
+  const [spinPlan, setSpinPlan] = useState<SpinPreview | null>(null);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [reading, setReading] = useState(false);
   const spring = useSpring("snappy");
   const projects = useQuery(projectsQuery).data;
   const set = (k: string) => (e: { target: { value: string } }) => setFields((f) => ({ ...f, [k]: e.target.value }));
   const envItems = (projects?.environments ?? []).map((e) => ({ value: e.id, label: `${projects?.projects.find((p) => p.id === e.projectId)?.name ?? "?"} · ${e.name}` }));
 
+  /** skip undefined: as at the last import. */
+  const readSpin = async (skip?: string[]) => {
+    setError("");
+    setReading(true);
+    try {
+      const p = await spinApi.preview(spinBody(envId, spin, spinPlan ? valuesFor(spinPlan, values) : {}, skip));
+      setValues((v) => valuesFor(p, v));
+      setSpinPlan(p);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setReading(false);
+    }
+  };
+  const importSpin = async () => {
+    if (!spinPlan) return;
+    const skip = skipped(spinPlan);
+    try {
+      await spinApi.apply(spinBody(envId, spin, valuesFor(spinPlan, values), skip), spinPlan.planHash);
+      await queryClient.invalidateQueries({ queryKey: qk.env(envId) });
+      toast({ tone: "success", title: `Staged ${spinPlan.app}: ${summary(spinPlan, values)}`, description: "It is in your draft. Review the changeset and apply it to deploy." });
+      onOpenChange(false);
+      setSpinPlan(null);
+      setValues({});
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "import_changed") await readSpin(skip); // show what it is now, then say why
+      setError(errorText(e));
+    }
+  };
+
   const run = async () => {
+    if (from === "spin") return readSpin();
     setError("");
     try {
       setPreview(await importsApi.preview(envId, inputOf(from, fields)));
@@ -87,7 +126,16 @@ export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: 
       title="Import a project"
       description="Converts it to a Kild template you can check, then stages it in your draft. Nothing is applied automatically."
       footer={
-        preview ? (
+        spinPlan ? (
+          <>
+            <Button variant="ghost" onClick={() => (setSpinPlan(null), setError(""))}>
+              Back
+            </Button>
+            <Button variant="primary" icon={Download} disabled={reading || !summary(spinPlan, values) || missing(spinPlan, values).length > 0} aria-describedby="spin-summary" onClick={importSpin}>
+              Stage in draft
+            </Button>
+          </>
+        ) : preview ? (
           <>
             <Button variant="ghost" onClick={() => setPreview(null)}>
               Back
@@ -97,14 +145,22 @@ export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: 
             </Button>
           </>
         ) : (
-          <Button variant="primary" iconRight={ArrowRight} disabled={!envId} onClick={run}>
+          <Button variant="primary" iconRight={ArrowRight} disabled={!envId || (from === "spin" && !canRead(spin))} onClick={run}>
             Preview
           </Button>
         )
       }
     >
       <AnimatePresence mode="popLayout" initial={false}>
-        {preview ? (
+        {spinPlan ? (
+          <motion.div key="spin" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={spring} className="flex flex-col gap-3">
+            <output id="spin-summary" className="block min-h-4 text-xs text-fg-muted">
+              <b className="font-medium text-fg">{spinPlan.app}</b> ·{" "}
+              {missing(spinPlan, values).length ? `Fill in ${missing(spinPlan, values).join(", ")} to import it` : summary(spinPlan, values) || "Nothing to stage: it is all here already, left out, or cannot run"}
+            </output>
+            <SpinPreviewView p={spinPlan} values={values} busy={reading} onValue={(k, v) => setValues((all) => ({ ...all, [k]: v }))} onToggle={(key) => readSpin(toggled(skipped(spinPlan), key))} />
+          </motion.div>
+        ) : preview ? (
           <motion.div key="preview" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={spring}>
             <PreviewView p={preview} skip={skip} onSkip={setSkip} />
           </motion.div>
@@ -115,6 +171,7 @@ export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: 
               <Select aria-label="Environment" className="min-w-56 flex-1" placeholder="Into environment…" value={envId || null} onChange={setEnvId} items={envItems} />
             </div>
             <p className="text-xs text-fg-muted">{FROM.find((x) => x.value === from)?.blurb}</p>
+            {from === "spin" && <SpinForm value={spin} onChange={setSpin} />}
             {from === "railway" && (
               <>
                 <div className="grid grid-cols-2 gap-3">

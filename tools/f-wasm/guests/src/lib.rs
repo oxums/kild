@@ -3,15 +3,19 @@
 #![no_std]
 extern crate alloc;
 
+#[cfg(feature = "component")]
+mod component;
 #[cfg(feature = "events")]
 mod events;
 #[cfg(feature = "probe")]
 mod probe;
 mod small;
+#[cfg(feature = "spin")]
+mod spin;
 #[cfg(feature = "starter")]
 mod starter;
 #[cfg(feature = "wasi03")]
 mod wasi03;
-#[cfg(any(feature = "starter", feature = "probe", feature = "events"))]
-#[cfg_attr(feature = "events", allow(dead_code))]
+#[cfg(any(feature = "starter", feature = "probe", feature = "events", feature = "spin"))]
+#[cfg_attr(any(feature = "events", feature = "spin"), allow(dead_code))]
 mod web;

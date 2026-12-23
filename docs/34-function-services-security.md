@@ -28,7 +28,8 @@ Two reviews were done on 2026-12-22, by agents that had not written the code: on
 | An old token | It ends (`functions.token.ttl`), and is good only through the runner until then | `TestFunctionToken`, `TestTokenRenewal` |
 | A token that leaked, used from anywhere else | It counts only on the loopback port the runner passes requests to, which answers nobody without the runner's key: at least 128 random bits, new at each start of Kild, compared in constant time | `TestFunctionToken`, `TestFunctionTokenScope`, `TestFunctionDataAccess` |
 | The admin API, the dashboard, metadata addresses, other ports of the server, by name, redirect, a path with `..` or another spelling of the host | The runner routes one host name and one path prefix to one port, which has the data API's routes only; a path that is not clean is refused | `TestFunctionDataAccess`, and `tests/data_api.rs` in `tools/f-wasm` |
-| A visitor's URL that the function fetches | The runner never adds the token to a request by itself (why AWS made IMDSv2) | `tests/data_api.rs` |
+| A visitor's URL that the function fetches | The runner never adds the token to a request of the function (why AWS made IMDSv2) | `tests/data_api.rs` |
+| A store's or a database's address in a function's variable, to send its token elsewhere (Spin's interfaces, D367, where the runner makes the request) | Of the address only a path under `/v1/data/kv/`, or a database's name, is used, with letters, digits, `_` and `-`. The host is fixed in the program | `tests/spin.rs`, `a_store_is_a_path_in_the_data_api_and_nothing_else` |
 | A preview from a fork | No token is made, one from before is refused, and an environment that cannot be read counts as a fork | `TestForkNoToken` |
 | Tokens in logs, errors, events, spans, test answers, API answers, files on disk | Masked where they enter Kild, and the runner never cuts one in two at the limit of a line, where the halves would pass the mask; handed to the runner in a call of their own and never in the manifest that it keeps on disk | `TestTokenMasked`, `TestMask`, `TestFunctionTokenScope`, `TestFunctionDataAccess`, `a_token_is_never_cut_in_two` |
 | One environment that cannot be read, or one odd address of a project, to stop the tokens of everybody on the runner | Each function's token is made by itself; one that fails is skipped and logged | `TestTokenOthersGoOn` |
@@ -61,6 +62,22 @@ Every attack below is tried twice against real databases: over HTTP, and in a se
 | Two functions on one database | A role each. Neither sees the other's statements or can end its session | `TestSqlFunctionsApart` |
 | A role that changed its own password or was given more | A login that fails puts it back at once; otherwise it is put back, and connections are renewed, every `dataapi.sql.grant_interval` | `TestSqlRepairs`, `TestSqlRoleAgain` |
 | A line that was removed | Refused at the data API at once. The role and its sessions are dropped at the next reconcile while the database runs, later when it sleeps | `TestSqlRevoke` |
+
+## The shared compile cache
+
+Compiled code is native code. Wasmtime checks that it fits, not that it is honest, and says so in the documentation of `deserialize`; runwasi had exactly this hole (GHSA-cc25-vq59-rcjx: compiled layers taken from an image without proof of who made them). How the cache works is in [10](10-functions-sandboxes-ai.md#a-shared-compile-cache-d367).
+
+| Attack | What stops it | Test |
+|---|---|---|
+| A project uploads a `.cwasm`, or puts compiled code where the cache is looked for | An upload is a component or refused. Nothing a project sends is ever signed; the cache is written by the core only, in a directory of Kild's user | `TestCompileForOthers`, `compiled_code_that_is_not_right_is_never_run` |
+| The file is changed on the disk, on the server or at a runner | The signature is checked over the bytes in memory that are loaded, not over a file that could change in between. A file that does not fit is deleted and the component compiled again | `TestSharedCacheTampered`, `TestSharedCacheOnRunner`, `compiled_code_that_is_not_right_is_never_run` |
+| Real code of one component, handed out as another's, or for another processor or version | The signature covers the component's digest and the target. The runner compares the target with its own, and Wasmtime checks its own header after that | `TestSharedCacheCpuFeatures`, `compiled_code_that_is_not_right_is_never_run` |
+| A node that was taken over sends code for everybody | A runner on another machine is never asked to compile, and runners have no call that offers code | `TestSharedCacheTrustsOwnRunnerOnly` |
+| A package that calls itself a runner answers with code of its own | Only the built-in `f/wasm` is asked, and no package can have a built-in id | `TestSharedCacheTrustsOwnRunnerOnly` |
+| A function that broke out of the runner changes a component before it is compiled for others | The component's bytes are hashed again right before, and the compiler runs in a new process | `TestCompileForOthers` |
+| A component that makes the compiler run for ever or take all memory | A time limit, a memory limit (`compileMemoryBytes` of the runner) and few threads. The runner then compiles for itself, under its own limits | `TestCompileForOthers`, `TestSharedCacheFails` |
+
+What stays: a component that breaks Cranelift itself, so that the compiler writes code of the attacker's choice, gets that code signed. It would have run in every runner that compiles this component anyway. The key is derived from `functions.trigger.token_key`: who has that key, or Kild's own memory, can sign.
 
 ## What stays open
 

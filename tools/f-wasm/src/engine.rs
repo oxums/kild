@@ -7,7 +7,7 @@ use crate::held::Held;
 use crate::limits::{Limits, Project};
 use crate::logs::{CallLog, Output};
 use crate::world::World;
-use crate::{WASMTIME, sign, unix_ms};
+use crate::{WASMTIME, cache, sign, spin, unix_ms};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -136,11 +136,15 @@ pub enum Http {
 pub struct Machine {
     pub engine: Engine,
     pub ticker: Arc<Ticker>,
+    /// What compiled code must be for to load here (cache.rs); None: none may.
+    pub target: Option<(cache::Settings, String)>,
 }
 
 impl Machine {
-    pub fn start(engine: Engine, tick: Duration) -> Arc<Machine> {
-        Arc::new(Machine { ticker: Ticker::start(engine.clone(), tick), engine })
+    pub fn start(engine: Engine, cfg: &Config, fuel: bool) -> Arc<Machine> {
+        let target = cache::Settings::found(&engine, cfg.wasi03, fuel, cfg.memory_bytes);
+        let ticker = Ticker::start(engine.clone(), Duration::from_millis(cfg.epoch_tick_ms));
+        Arc::new(Machine { ticker, engine, target })
     }
 }
 
@@ -152,7 +156,7 @@ const TABLES: u32 = 4;
 
 /// What a component is compiled with. `compile` below uses the same, or its
 /// files would not load.
-fn base(wasi03: bool, fuel: bool) -> wasmtime::Config {
+pub(crate) fn base(wasi03: bool, fuel: bool) -> wasmtime::Config {
     let mut c = wasmtime::Config::new();
     c.epoch_interruption(true)
         .consume_fuel(fuel)
@@ -171,6 +175,15 @@ fn base(wasi03: bool, fuel: bool) -> wasmtime::Config {
         .expect("a short version");
     if wasi03 {
         c.wasm_component_model_async(true);
+    }
+    c
+}
+
+/// `base` with memory slots of the size `engine` found room for.
+pub(crate) fn tuned(s: cache::Settings) -> wasmtime::Config {
+    let mut c = base(s.wasi03, s.fuel);
+    if let Some(bytes) = s.slot {
+        c.memory_reservation(bytes).memory_guard_size(64 << 10);
     }
     c
 }
@@ -202,11 +215,9 @@ pub fn engine(cfg: &Config, fuel: bool) -> Result<(Engine, Vec<String>), String>
             .total_tables(slots.saturating_mul(TABLES))
             .table_elements(cfg.table_elements)
             .max_memory_size(cfg.memory_bytes as usize);
-        let mut c = base(cfg.wasi03, fuel);
+        let slot = (!reserve_all).then_some(cfg.memory_bytes);
+        let mut c = tuned(cache::Settings { wasi03: cfg.wasi03, fuel, slot });
         c.allocation_strategy(InstanceAllocationStrategy::Pooling(pool));
-        if !reserve_all {
-            c.memory_reservation(cfg.memory_bytes).memory_guard_size(64 << 10);
-        }
         let mut cache = CacheConfig::new();
         cache.with_directory(cfg.state_dir.join("cache")).with_files_total_size_soft_limit(cfg.cache_bytes);
         c.cache(Some(Cache::new(cache)?));
@@ -263,8 +274,12 @@ impl Drop for Running {
     }
 }
 
-/// The interfaces a component may import: "namespace:package".
-const PROVIDED: [&str; 8] = [
+/// What a component may import: "namespace:package", or one interface of it.
+const PROVIDED: [&str; 12] = [
+    "fermyon:spin/key-value",
+    "fermyon:spin/postgres",
+    "fermyon:spin/rdbms-types",
+    "fermyon:spin/variables",
     "wasi:cli",
     "wasi:clocks",
     "wasi:config",
@@ -279,23 +294,28 @@ const HOW_TO_BUILD: &str = "Build a component that answers HTTP (the wasi:http/p
 
 const NO_WASI03: &str = "the component is built for WASI 0.3, which is off because Wasmtime still calls its support experimental. Build it for WASI 0.2 (wasi:http/incoming-handler), or turn on wasi03 in the runner's settings";
 
-/// Compiles (or takes from the cache) and links a function. Everything that
-/// can be wrong with the file is found here, before it serves.
+/// Compiles (or takes from a cache) and links a function. Everything that can be
+/// wrong with the file is found here, before it serves. The text says why the
+/// compiled code it came with was not used.
 pub fn load(
     machine: Arc<Machine>,
     cfg: &Config,
     spec: FunctionSpec,
     project: Arc<Project>,
     old: Option<&Function>,
-) -> Result<Function, String> {
+) -> Result<(Function, String), String> {
     let engine = &machine.engine;
-    let component = match old {
+    let (component, unused) = match old {
         Some(f)
             if f.digest == spec.digest && f.precompiled == spec.precompiled && Arc::ptr_eq(&f.machine, &machine) =>
         {
-            f.component.clone()
+            (f.component.clone(), String::new())
         }
-        _ => compile(engine, cfg, &spec)?,
+        _ => match shared(&machine, &spec) {
+            Ok(Some(component)) => (component, String::new()),
+            Ok(None) => (compile(engine, cfg, &spec)?, String::new()),
+            Err(why) => (compile(engine, cfg, &spec)?, why),
+        },
     };
     let (pre, http) = link(engine, cfg, &component)?;
     let world = World::of(engine, &component)?;
@@ -331,7 +351,7 @@ pub fn load(
     let vars = spec.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
     // A new policy or variable keeps the counts of the running version.
     let same = old.filter(|f| f.concurrency == spec.concurrency);
-    Ok(Function {
+    let function = Function {
         id: spec.id.into(),
         version: spec.version,
         digest: spec.digest,
@@ -357,7 +377,22 @@ pub fn load(
         lost: old.map_or_else(Arc::default, |f| f.lost.clone()),
         told_full: AtomicU64::new(0),
         told_cold: AtomicBool::new(false),
-    })
+    };
+    Ok((function, unused))
+}
+
+/// What another runner compiled, if the function came with it and all of it is right.
+fn shared(machine: &Machine, spec: &FunctionSpec) -> Result<Option<Component>, String> {
+    let Some(compiled) = &spec.compiled else { return Ok(None) };
+    let target = machine.target.as_ref().map_or("", |(_, name)| name);
+    let Some(bytes) = cache::read(compiled, &spec.digest, target)? else { return Ok(None) };
+    // SAFETY: these are the bytes, not a file that could change meanwhile, that
+    // Kild's server signed as what a runner on its own machine compiled from the
+    // component with this digest (cache::read). Wasmtime compares version,
+    // processor and settings once more.
+    unsafe { Component::deserialize(&machine.engine, &bytes) }
+        .map(Some)
+        .map_err(|e| format!("Wasmtime does not take it: {}", one_line(&e)))
 }
 
 fn compile(engine: &Engine, cfg: &Config, spec: &FunctionSpec) -> Result<Component, String> {
@@ -409,12 +444,12 @@ fn deserialize(engine: &Engine, fuel: bool, bytes: &[u8]) -> Result<Component, S
     })
 }
 
-fn native(bytes: &[u8]) -> bool {
+pub(crate) fn native(bytes: &[u8]) -> bool {
     bytes.starts_with(b"\x7fELF") || bytes.starts_with(b"\xcf\xfa\xed\xfe") || bytes.starts_with(b"MZ")
 }
 
 /// Only components are ever compiled.
-fn recognise(bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn recognise(bytes: &[u8]) -> Result<(), String> {
     if native(bytes) {
         return Err("this file is native code (a precompiled .cwasm or a program). It would run outside the sandbox, with access to every function on this server, so Kild refuses it. Upload the .wasm it was compiled from. If you made this .cwasm yourself, an admin can trust exactly this file: Settings → functions.wasm.allow_precompiled".into());
     }
@@ -453,8 +488,9 @@ fn link(engine: &Engine, cfg: &Config, component: &Component) -> Result<(Instanc
     let missing: Vec<String> = ty
         .imports(engine)
         .filter(|(name, item)| {
-            let package = name.split('/').next().unwrap_or(name);
-            !PROVIDED.contains(&package) && !only_types(engine, &item.ty)
+            let interface = name.split('@').next().unwrap_or(name);
+            let package = interface.split('/').next().unwrap_or(interface);
+            !PROVIDED.contains(&package) && !PROVIDED.contains(&interface) && !only_types(engine, &item.ty)
         })
         .map(|(name, _)| name.to_string())
         .collect();
@@ -474,6 +510,7 @@ fn link(engine: &Engine, cfg: &Config, component: &Component) -> Result<(Instanc
     wasmtime_wasi::p2::add_to_linker_async(&mut linker).map_err(fail)?;
     wasmtime_wasi_http::p2::add_only_http_to_linker_async(&mut linker).map_err(fail)?;
     wasmtime_wasi_config::add_to_linker(&mut linker, Host::config).map_err(fail)?;
+    spin::add_to_linker(&mut linker).map_err(fail)?;
     if cfg.wasi03 {
         wasmtime_wasi::p3::add_to_linker(&mut linker).map_err(fail)?;
         wasmtime_wasi_http::p3::add_to_linker(&mut linker).map_err(fail)?;

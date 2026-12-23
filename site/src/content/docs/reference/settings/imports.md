@@ -37,3 +37,92 @@ How long reading a project from another platform's API may take.
 | Scopes | instance |
 | Environment | `KILD_IMPORTS_API_TIMEOUT` |
 
+## imports.spin
+
+### `imports.spin.max_bytes`
+
+**Spin manifest size** · _advanced_
+
+The largest spin.toml an import reads.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `262144` |
+| Unit | B |
+| Range | 1024 – 4.194304e+06 |
+| Scopes | instance |
+| Environment | `KILD_IMPORTS_SPIN_MAX_BYTES` |
+
+### `imports.spin.max_components`
+
+**Spin components** · _advanced_
+
+The most components a Spin application may have to be imported. Each becomes a function.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `100` |
+| Range | 1 – 1000 |
+| Scopes | instance |
+| Environment | `KILD_IMPORTS_SPIN_MAX_COMPONENTS` |
+
+### `imports.spin.max_disk`
+
+**Spin import disk** · _advanced_
+
+How much one import may write to the server's temporary folder while it reads a repository and components. It is deleted when the import ends.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1073741824` |
+| Unit | B |
+| Range | 1.6777216e+07 – 1.099511627776e+12 |
+| Scopes | instance |
+| Environment | `KILD_IMPORTS_SPIN_MAX_DISK` |
+
+### `imports.spin.max_entries`
+
+**Spin variables and triggers** · _advanced_
+
+The most variables, and the most triggers, a Spin application may have to be imported.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `500` |
+| Range | 1 – 10000 |
+| Scopes | instance |
+| Environment | `KILD_IMPORTS_SPIN_MAX_ENTRIES` |
+
+### `imports.spin.parallel`
+
+**Spin imports at once** · _advanced_
+
+How many Spin applications the server reads at the same time. More are asked to try again.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `4` |
+| Range | 1 – 100 |
+| Scopes | instance |
+| Environment | `KILD_IMPORTS_SPIN_PARALLEL` |
+
+### `imports.spin.read_timeout`
+
+**Spin import timeout**
+
+How long an import may take to read a Spin application: its repository, and each component from its registry or address.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `120000` |
+| Unit | ms |
+| Range | 5000 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_IMPORTS_SPIN_READ_TIMEOUT` |
+

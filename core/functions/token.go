@@ -127,7 +127,7 @@ func verbs(kind domain.ResourceKind, keys map[string]bool) []string {
 			return []string{dataapi.VerbRead}
 		}
 		return []string{dataapi.VerbRead, dataapi.VerbWrite}
-	case domain.KindBucket, domain.KindService: // a service that is no database is refused where it is opened
+	case domain.KindBucket, domain.KindDatabase, domain.KindService: // a service that is no database is refused where it is opened
 		return []string{dataapi.VerbRead, dataapi.VerbWrite}
 	}
 	return nil

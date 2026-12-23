@@ -56,7 +56,7 @@ function reach(r: Resource, engine: string | undefined): { path: string; access:
 function connection(r: Resource, variables: string[]): FunctionConnectionView {
   const engine = r.kind === "database" ? /postgres|mysql|mariadb|redis|mongo/i.exec(r.source?.image ?? "")?.[0].toLowerCase().replace("mariadb", "mysql") : undefined;
   const { path, access } = reach(r, engine);
-  const base = { id: r.id, name: r.name, kind: r.kind === "database" ? "service" : r.kind, engine, access, variables };
+  const base = { id: r.id, name: r.name, kind: r.kind, engine, access, variables };
   if (!path)
     return {
       ...base,

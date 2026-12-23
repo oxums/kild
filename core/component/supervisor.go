@@ -429,7 +429,7 @@ func (in *instance) boot(ctx context.Context) (*proc, error) {
 	if in.def.Mode == ModeProcess {
 		in.setState(StateHandshake, "")
 	}
-	if in.def.Mode == ModeNative {
+	if in.def.Mode == ModeNative || in.def.Mode == ModeWasm {
 		in.setState(StateHandshake, "")
 	}
 	p, err := start(ctx, spec)

@@ -1,6 +1,6 @@
 //go:build linux || darwin || freebsd
 
-package nativeshim
+package nativelib
 
 import "github.com/ebitengine/purego"
 

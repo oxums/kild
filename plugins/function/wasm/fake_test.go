@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -43,12 +44,13 @@ func TestMain(m *testing.M) {
 }
 
 type fakeMode struct {
-	Fatal   string `json:"fatal"`   // refuse to start
-	Hang    bool   `json:"hang"`    // never get ready
-	Deaf    bool   `json:"deaf"`    // stop answering commands once the first function is there
-	Crash   string `json:"crash"`   // stop when this function is loaded
-	Dropped int    `json:"dropped"` // report lost lines after each call
-	Version string `json:"version"`
+	Fatal   string   `json:"fatal"`   // refuse to start
+	Hang    bool     `json:"hang"`    // never get ready
+	Deaf    bool     `json:"deaf"`    // stop answering commands once the first function is there
+	Crash   string   `json:"crash"`   // stop when this function is loaded
+	Dropped int      `json:"dropped"` // report lost lines after each call
+	Version string   `json:"version"`
+	Targets []string `json:"targets"` // what compiled code it loads
 }
 
 type fakeProcess struct {
@@ -88,6 +90,10 @@ func fakeRunner() {
 		fmt.Println("f-wasm fake" + f.mode.Version)
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "precompile" {
+		f.precompile()
+		return
+	}
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(nil, 64<<20)
 	in.Scan()
@@ -120,7 +126,7 @@ func fakeRunner() {
 	protocols.SetUnencryptedHTTP2(true)
 	srv := &http.Server{Handler: f, Protocols: &protocols, ReadHeaderTimeout: time.Minute}
 	go func() { _ = srv.Serve(ln) }()
-	f.say(map[string]any{"event": "ready", "network": f.cfg.Listen.Network, "address": ln.Addr().String(), "version": "fake" + f.mode.Version, "warnings": []string{}})
+	f.say(map[string]any{"event": "ready", "network": f.cfg.Listen.Network, "address": ln.Addr().String(), "version": "fake" + f.mode.Version, "warnings": []string{}, "targets": f.mode.Targets})
 	node, _ := json.Marshal(f.cfg.Node)
 	rules := string(node)
 	for in.Scan() {
@@ -191,8 +197,9 @@ func fakeRunner() {
 // deploy does what the component's bytes say: "refuse <why>", "crash" or
 // "slow <ms>", then anything.
 func (f *fakeProcess) deploy(id uint64, s *spec) {
+	unused := ""
 	reply := func(why string) {
-		e := map[string]any{"event": "reply", "id": id, "error": why}
+		e := map[string]any{"event": "reply", "id": id, "error": why, "unused": unused}
 		if why == "" {
 			e["exports"] = []string{"http", "queue"}
 		}
@@ -221,10 +228,49 @@ func (f *fakeProcess) deploy(id uint64, s *spec) {
 		_, _ = fmt.Fprintln(os.Stderr, "thread panicked")
 		os.Exit(101)
 	}
+	if c := s.Compiled; c != nil {
+		if code, err := os.ReadFile(c.Path); err == nil {
+			sum := sha256.Sum256(code)
+			key, _ := hex.DecodeString(c.Key)
+			sig, _ := hex.DecodeString(c.Signature)
+			if ed25519.Verify(key, fmt.Appendf(nil, "kild-wasm-compiled-v1\n%s\n%s\nsha256:%x\n%d", s.Digest, c.Target, sum, len(code)), sig) {
+				f.note("shared %s", s.ID)
+			} else {
+				unused = "its signature does not match"
+			}
+		} else if !os.IsNotExist(err) {
+			unused = err.Error()
+		}
+	}
 	f.mu.Lock()
 	f.fns[s.ID] = s
 	f.mu.Unlock()
 	reply("")
+}
+
+// precompile answers with what it was asked to compile.
+func (f *fakeProcess) precompile() {
+	in := bufio.NewReader(os.Stdin)
+	line, _ := in.ReadString('\n')
+	var order struct {
+		Target                string
+		MaxBytes, MemoryBytes uint64
+		Threads               int
+		Sandbox               string
+	}
+	dec := json.NewDecoder(strings.NewReader(line))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&order); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	code, _ := io.ReadAll(in)
+	f.note("precompile %s", order.Target)
+	if bytes.HasPrefix(code, []byte("bomb")) {
+		_, _ = fmt.Fprintln(os.Stderr, "out of memory")
+		os.Exit(1)
+	}
+	_, _ = fmt.Printf("%s for %s", code, order.Target)
 }
 
 // ServeHTTP answers for a function. The path says how the call goes.

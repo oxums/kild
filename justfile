@@ -216,6 +216,27 @@ test-wasm-presets language="":
     go test ./plugins/function/wasm/presets -run '^TestPresets$/{{ if language == "" { "." } else { "^" + language + "$" } }}' -count=1 -v -timeout 40m
     go test ./plugins/function/wasm -run '^TestLanguagesAnswer$' -count=1 -v -timeout 10m
 
+# KILD_F_WASM names a built f-wasm, else it is built. KILD_COMPONENT_WASM_SANDBOX=best-effort where there is no Landlock.
+# Build the Rust SDK's hello component as WebAssembly and put it through the egress conformance suite under the real f-wasm (needs cargo with wasm32-wasip2)
+[group('test')]
+test-wasm-component:
+    #!/usr/bin/env sh
+    set -eu
+    exe=
+    [ "$(go env GOOS)" != windows ] || exe=.exe
+    if [ -z "${KILD_F_WASM:-}" ]; then
+        (cd tools/f-wasm && cargo build --release --locked)
+        KILD_F_WASM="$PWD/tools/f-wasm/target/release/f-wasm$exe"
+    fi
+    export KILD_F_WASM
+    (cd sdk/rust && cargo build --release --locked -p hello-egress --target wasm32-wasip2)
+    go test ./core/component/wasmhost -run '^TestWasmComponentRealRunner$' -count=1 -v
+    dir="$(mktemp -d)"
+    trap 'rm -rf "$dir"' EXIT
+    go build -o "$dir/kild$exe" ./cmd/kild
+    cp "$KILD_F_WASM" "$dir/f-wasm$exe"
+    "$dir/kild$exe" conformance --kind egress --wasm sdk/rust/target/wasm32-wasip2/release/hello-egress.wasm
+
 # Run kild-tcp's tests (tools/kild-tcp; Rust, from its rust-toolchain.toml)
 [group('test')]
 test-kild-tcp:

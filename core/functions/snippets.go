@@ -78,7 +78,7 @@ func dataKind(r *domain.Resource, engine string) (path, calls string) {
 		return "queues", "queues"
 	case domain.KindBucket:
 		return "buckets", "buckets"
-	case domain.KindService:
+	case domain.KindDatabase, domain.KindService:
 		if engine == "postgres" || engine == "mysql" {
 			return "sql", engine
 		}

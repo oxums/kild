@@ -560,6 +560,7 @@ func (r *Runner) loadOne(p *proc, id string) {
 	s, h := r.spec(f.m)
 	r.mu.Unlock()
 	err = p.call(r.ctx, command{Op: "deploy", Function: s}, id)
+	r.spoiled(p, id, f.m)
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -690,6 +691,7 @@ func (r *Runner) spec(m *functionv1.Manifest) (*spec, string) {
 	}
 	b, _ := json.Marshal(s) // strings and numbers; map keys are sorted
 	sum := sha256.Sum256(b)
+	s.Compiled = r.compiledSpec(m.Artifact.GetCompiled()) // not in the hash: it changes nothing about what runs
 	return s, string(sum[:])
 }
 
@@ -751,6 +753,7 @@ func (r *Runner) sweep() {
 	r.mu.Lock()
 	for _, f := range r.fns {
 		used[f.m.Artifact.GetDigest()] = true
+		used[f.m.Artifact.GetCompiled().GetDigest()] = true
 	}
 	r.mu.Unlock()
 	r.arts.sweep(used, artifactGrace)

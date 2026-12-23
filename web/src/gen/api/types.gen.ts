@@ -3645,6 +3645,10 @@ export type ComponentDefinition = {
     id: string;
     mode: string;
     package?: ComponentPackageRef;
+    /**
+     * What its package says it does outside its own folder. In mode wasm Kild holds it to that, in every other mode it is the publisher's word.
+     */
+    permissions?: Array<ComponentPermission>;
 };
 
 export type ComponentGrant = {
@@ -3673,6 +3677,7 @@ export type ComponentInfo = {
     package?: ComponentPackageRef;
     provides?: Array<string> | null;
     role?: string;
+    sandbox?: ComponentWasmSandbox;
     schemaIssues?: Array<SchemaIssue> | null;
     secretPaths?: Array<string> | null;
     stability?: string;
@@ -3742,7 +3747,7 @@ export type ComponentPackageStatus = {
     kind?: string;
     mode?: string;
     /**
-     * What it says it does outside its own folder. Declared by the publisher, not enforced.
+     * What it says it does outside its own folder. Declared by the publisher. With mode wasm Kild holds it to this list, otherwise it is not enforced.
      */
     permissions?: Array<ComponentPermission>;
     /**
@@ -3754,6 +3759,10 @@ export type ComponentPackageStatus = {
      */
     platforms?: Array<string> | null;
     publisher?: string;
+    /**
+     * Mode wasm: what holds it.
+     */
+    sandbox?: ComponentWasmSandbox;
     sha256: string;
     /**
      * Whose key signed it; empty: unsigned (or a key nobody trusts, loaded because unsigned packages are allowed).
@@ -3898,6 +3907,10 @@ export type ComponentView = {
      */
     requirements?: RequirementReport;
     restarts: number;
+    /**
+     * Mode wasm: what holds it.
+     */
+    sandbox?: ComponentWasmSandbox;
     secretsSet?: Array<string> | null;
     since: string;
     /**
@@ -3912,6 +3925,25 @@ export type ComponentView = {
     tier?: string;
     updatedAt: string;
     version?: string;
+};
+
+export type ComponentWasmSandbox = {
+    /**
+     * component.wasm.call_timeout
+     */
+    callTimeoutMs: number;
+    /**
+     * The only hosts it reaches; empty with internet: every public one.
+     */
+    hosts: Array<string>;
+    /**
+     * It may send HTTP requests. Without it, it reaches nothing.
+     */
+    internet: boolean;
+    /**
+     * component.wasm.memory
+     */
+    memoryBytes: number;
 };
 
 export type Cond = {
@@ -6971,7 +7003,7 @@ export type FunctionConnectionView = {
     engine?: string;
     id: string;
     /**
-     * kv, queue, bucket or service (a database).
+     * kv, queue, bucket, database, or service (a database in a container of its own).
      */
     kind: string;
     name: string;
@@ -9397,7 +9429,7 @@ export type IndexVersionView = {
      */
     newPermissions: Array<ComponentPermission>;
     /**
-     * What it says it does outside its own folder, the riskiest first. Declared and signed by the publisher, not enforced.
+     * What it says it does outside its own folder, the riskiest first. Declared and signed by the publisher. When platforms has wasm, Kild holds it to this list, otherwise it is not enforced.
      */
     permissions: Array<ComponentPermission>;
     platforms: Array<string>;
@@ -17673,6 +17705,135 @@ export type Spec = {
     tier?: string;
 };
 
+export type SpinImportCheck = {
+    /**
+     * The interfaces the runner does not have.
+     */
+    missing: Array<WitImport>;
+    /**
+     * runs: the runner has everything the component asks for. missing: it does not, so the component is not imported. unread: its code could not be read now, and the first deployment checks it. login: its registry wants a login Kild does not have.
+     */
+    state: 'runs' | 'missing' | 'unread' | 'login';
+    text: string;
+};
+
+export type SpinImportInput = {
+    /**
+     * Stage it in your draft. False: only the preview.
+     */
+    apply?: boolean;
+    environmentId: string;
+    /**
+     * The text of a spin.toml. Components whose source is a file cannot be imported from it, since the file is not there.
+     */
+    manifest?: string;
+    /**
+     * With apply: the planHash of the preview you looked at. 409 when anything changed since.
+     */
+    planHash?: string;
+    /**
+     * Give this or manifest.
+     */
+    repository?: SpinImportRepository;
+    /**
+     * Keys of optional rows to leave out: component/<id>, database/<engine>. Absent: as at the last import.
+     */
+    skip?: Array<string> | null;
+};
+
+export type SpinImportPreview = {
+    app: string;
+    applied: boolean;
+    /**
+     * With apply: your draft.
+     */
+    changeset?: ChangesetView;
+    commit?: string;
+    /**
+     * About the file as a whole.
+     */
+    notes: Array<string>;
+    planHash: string;
+    rows: Array<SpinImportRow>;
+    /**
+     * Of the manifest: 1 or 2.
+     */
+    version: number;
+};
+
+export type SpinImportRepository = {
+    /**
+     * Empty: the default branch.
+     */
+    branch?: string;
+    /**
+     * The spin.toml, or its folder. Empty: the root.
+     */
+    path?: string;
+    /**
+     * As source providers name it (github.com/owner/name) or a clone URL.
+     */
+    url: string;
+};
+
+export type SpinImportRow = {
+    /**
+     * What applying does. none: nothing, and reason says why.
+     */
+    action: 'create' | 'update' | 'unchanged' | 'skip' | 'none';
+    check?: SpinImportCheck;
+    /**
+     * What it becomes.
+     */
+    detail?: string;
+    fix?: string;
+    /**
+     * becomes: Kild has it. needs: a variable without a value. lost: it has no counterpart.
+     */
+    group: 'becomes' | 'needs' | 'lost';
+    /**
+     * Stable: component/api, kv/default, database/postgres, variable/api_key.
+     */
+    key: string;
+    kind: 'function' | 'kv' | 'database' | 'variable' | 'other';
+    /**
+     * Where it is in the file.
+     */
+    line?: number;
+    notes: Array<string>;
+    /**
+     * May be named in skip.
+     */
+    optional: boolean;
+    reason?: string;
+    /**
+     * What an earlier import made of it.
+     */
+    resourceId?: string;
+    title: string;
+    value?: SpinImportValue;
+};
+
+export type SpinImportValue = {
+    /**
+     * What the file says. Never that of a secret.
+     */
+    default?: string;
+    /**
+     * It has a value: one you sent, or the one in the environment.
+     */
+    filled: boolean;
+    /**
+     * The import is refused without it.
+     */
+    required: boolean;
+    secret: boolean;
+    /**
+     * Its key in values.
+     */
+    variable: string;
+};
+
 export type SsoProviderBody = {
     allowedDomains?: Array<string> | null;
     autoCreate?: boolean;
@@ -22410,6 +22571,36 @@ export type SpecWritable = {
      * isolate or process: set from the runner when the function is saved.
      */
     tier?: string;
+};
+
+export type SpinImportInputWritable = {
+    /**
+     * Stage it in your draft. False: only the preview.
+     */
+    apply?: boolean;
+    environmentId: string;
+    /**
+     * The text of a spin.toml. Components whose source is a file cannot be imported from it, since the file is not there.
+     */
+    manifest?: string;
+    /**
+     * With apply: the planHash of the preview you looked at. 409 when anything changed since.
+     */
+    planHash?: string;
+    /**
+     * Give this or manifest.
+     */
+    repository?: SpinImportRepository;
+    /**
+     * Keys of optional rows to leave out: component/<id>, database/<engine>. Absent: as at the last import.
+     */
+    skip?: Array<string> | null;
+    /**
+     * Values of the application's variables, by their name in spin.toml. Those of secret ones are sealed. They may hold references like ${{ Postgres.DATABASE_URL }}.
+     */
+    values?: {
+        [key: string]: string;
+    };
 };
 
 export type StageInBodyWritable = {
@@ -33427,6 +33618,31 @@ export type GetImageSbomResponses = {
 };
 
 export type GetImageSbomResponse = GetImageSbomResponses[keyof GetImageSbomResponses];
+
+export type ImportSpinData = {
+    body: SpinImportInputWritable;
+    path?: never;
+    query?: never;
+    url: '/v1/imports/spin';
+};
+
+export type ImportSpinErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ImportSpinError = ImportSpinErrors[keyof ImportSpinErrors];
+
+export type ImportSpinResponses = {
+    /**
+     * OK
+     */
+    200: SpinImportPreview;
+};
+
+export type ImportSpinResponse = ImportSpinResponses[keyof ImportSpinResponses];
 
 export type ListExposuresData = {
     body?: never;

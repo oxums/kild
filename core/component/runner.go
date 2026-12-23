@@ -19,6 +19,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/component/wasmhost"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 	"github.com/lu2000luk/kild/sdk/go/require"
 )
@@ -34,6 +35,8 @@ type Definition struct {
 	Requirements []require.Requirement `json:"-"`
 	// Package is the drop-in package it was loaded from (D99); nil for built-ins.
 	Package *PackageRef `json:"package,omitempty"`
+	// Permissions is what its package declares: enforced in mode wasm, and only there.
+	Permissions []Permission `json:"permissions,omitempty" nullable:"false" doc:"What its package says it does outside its own folder. In mode wasm Kild holds it to that, in every other mode it is the publisher's word."`
 }
 
 // errDraining is returned for calls made to an instance that is stopping.
@@ -83,6 +86,9 @@ type startSpec struct {
 	maxLine    int
 	handshake  time.Duration
 	sink       func(LogLine)
+	wasm       wasmhost.Options // mode wasm, or why it cannot run
+	wasmErr    error
+	ended      func() error // in-process: called once nothing is served any more; an error is why it ended
 }
 
 func start(ctx context.Context, s startSpec) (*proc, error) {
@@ -94,6 +100,8 @@ func start(ctx context.Context, s startSpec) (*proc, error) {
 		return startInProc(s)
 	case ModeProcess:
 		return startProcess(ctx, s)
+	case ModeWasm:
+		return startWasm(ctx, s)
 	}
 	return nil, fmt.Errorf("mode %q is not supported yet", s.def.Mode)
 }
@@ -253,6 +261,11 @@ func startInProc(s startSpec) (*proc, error) {
 	p.kill = srv.Kill
 	go func() {
 		p.exitErr = srv.Serve(ln)
+		if s.ended != nil {
+			if err := s.ended(); err != nil {
+				p.exitErr = err
+			}
+		}
 		_ = ln.Close()
 		_ = pw.Close()
 		<-logsDone

@@ -73,6 +73,9 @@ func (in *instance) explain(err error) error {
 	case def.Mode == ModeNative && strings.HasPrefix(msg, "crashed"):
 		return fmt.Errorf("%w. The native library of %s (package %s) crashed its shim host; Kild kept running and restarts it with backoff. "+
 			"Read the lines above for the cause, then update the package or stop this instance", err, def.ID, def.Package.File)
+	case def.Mode == ModeWasm && strings.HasPrefix(msg, "crashed"):
+		return fmt.Errorf("%w. Only %s stopped: it runs in a sandbox of its own, and Kild starts it again with backoff. Read its log for the cause, or report it to %s",
+			err, def.ID, orDefault(def.Package.Publisher, "its publisher"))
 	case strings.HasPrefix(msg, "crashed"):
 		return fmt.Errorf("%w. %s (package %s %s) exited on its own; Kild restarts it with backoff. Read its log for the cause, or report it to %s",
 			err, def.ID, def.Package.File, def.Package.Version, orDefault(def.Package.Publisher, "its publisher"))

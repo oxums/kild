@@ -432,6 +432,10 @@ func Match(c *component.CheckedPackage, e Entry, v Version, p Publisher) (string
 	case m.Version != v.Version:
 		return "", fmt.Errorf("the index lists version %s and the package is version %s", v.Version, m.Version)
 	}
+	// Kild calls a package sandboxed by what the index says of its platforms, so that has to be true.
+	if i := slices.IndexFunc(v.Packages, func(p Package) bool { return p.SHA256 == c.SHA256 }); i >= 0 && v.Packages[i].wasm() != (m.Run.Mode == component.ModeWasm) {
+		return "", fmt.Errorf("the index lists it for %s and the package has run.mode %s: wasm stands for WebAssembly, which runs in a sandbox, and for nothing else", strings.Join(v.Packages[i].Platforms, ", "), m.Run.Mode)
+	}
 	if more := component.MorePermissions(v.Permissions, m.Permissions); len(more) > 0 {
 		return "", fmt.Errorf("the package asks for more than the index shows: %s", Describe(more))
 	}

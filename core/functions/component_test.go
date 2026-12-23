@@ -79,6 +79,10 @@ type compRunner struct {
 	doorKey   string
 	accessErr error
 	invoke    func(context.Context, *functionv1.InvokeRequest) (*functionv1.InvokeResponse, error) // nil: "whole"
+	compiles  []string                                                                             // the targets it was asked for (compiled_test.go)
+	compiling error                                                                                // CompileArtifact's answer
+	short     bool                                                                                 // its code breaks off
+	noCode    bool                                                                                 // it takes no compiled code
 }
 
 func (r *compRunner) GetCapabilities(context.Context, *connect.Request[functionv1.GetCapabilitiesRequest]) (*connect.Response[functionv1.GetCapabilitiesResponse], error) {
@@ -91,6 +95,9 @@ func (r *compRunner) Deploy(_ context.Context, req *connect.Request[functionv1.D
 	m := req.Msg.Manifest
 	if a := m.Artifact; a != nil && r.arts[a.Digest] == nil {
 		return connect.NewResponse(&functionv1.DeployResponse{MissingArtifact: true}), nil
+	}
+	if c := m.Artifact.GetCompiled(); c != nil && r.arts[c.Digest] == nil {
+		return connect.NewResponse(&functionv1.DeployResponse{MissingCompiled: true}), nil
 	}
 	*r.order = append(*r.order, "deploy "+m.Version)
 	if r.refuse != nil {
@@ -116,6 +123,9 @@ func (r *compRunner) PutArtifact(_ context.Context, st *connect.ClientStream[fun
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.noCode && a.MediaType == mediaCompiled {
+		return nil, connect.NewError(connect.CodeInternal, errors.New("the disk is full"))
+	}
 	r.arts[a.Digest] = b
 	r.puts++
 	return connect.NewResponse(&functionv1.PutArtifactResponse{}), nil
@@ -200,10 +210,14 @@ func (n *pathNet) of(holder string) string {
 
 type compHost struct {
 	deploy.Components
-	net networkv1connect.NetworkServiceClient
+	net     networkv1connect.NetworkServiceClient
+	runners []*domain.ComponentInstance // instead of f/test
 }
 
 func (c *compHost) Instances(_ context.Context, kind string) ([]*domain.ComponentInstance, error) {
+	if kind == Kind && c.runners != nil {
+		return c.runners, nil
+	}
 	id := map[string]string{Kind: "f/test", deploy.KindNetwork: "net/test"}[kind]
 	return []*domain.ComponentInstance{{ID: id, Component: id, Enabled: true}}, nil
 }
@@ -217,6 +231,7 @@ type world struct {
 	st    store.Store
 	cfg   *config.Resolver
 	r     *compRunner
+	host  *compHost
 	net   *pathNet
 	reg   *registry.Registry
 	proj  *domain.Project
@@ -262,9 +277,9 @@ func newWorld(t *testing.T) *world {
 	srv.EnableHTTP2 = true
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
-	host := &compHost{net: networkv1connect.NewNetworkServiceClient(srv.Client(), srv.URL)}
+	w.host = &compHost{net: networkv1connect.NewNetworkServiceClient(srv.Client(), srv.URL)}
 	w.s = &Service{Config: cfg, Store: st, Log: slog.New(slog.DiscardHandler), Artifacts: w.reg, ImageFiles: w.reg.ImageFiles,
-		Engine: deploy.New(deploy.Options{Store: st, Config: cfg, Components: host, Logger: slog.New(slog.DiscardHandler)}),
+		Engine: deploy.New(deploy.Options{Store: st, Config: cfg, Components: w.host, Logger: slog.New(slog.DiscardHandler)}),
 		OTEL: func(string, string, string, string, string) map[string]string {
 			return map[string]string{"OTEL_X": "1"}
 		},

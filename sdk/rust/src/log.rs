@@ -1,4 +1,6 @@
+#[cfg(not(target_family = "wasm"))]
 use std::io::Write;
+#[cfg(not(target_family = "wasm"))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
@@ -41,6 +43,14 @@ impl Logger {
         self.write(3, "ERROR", msg, attrs.into());
     }
 
+    #[cfg(target_family = "wasm")]
+    fn write(&self, level: u8, _: &str, msg: &str, attrs: Option<Value>) {
+        if level >= self.0 {
+            crate::wasm::log(level, msg, attrs);
+        }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
     fn write(&self, level: u8, name: &str, msg: &str, attrs: Option<Value>) {
         if level < self.0 {
             return;
@@ -56,6 +66,7 @@ impl Logger {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 /// Days to a date: Howard Hinnant's civil_from_days, https://howardhinnant.github.io/date_algorithms.html
 fn rfc3339(secs: u64, millis: u32) -> String {
     let (days, s) = (secs / 86400 + 719_468, secs % 86400);

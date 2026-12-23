@@ -107,7 +107,7 @@ type Version struct {
 
 // Package is one file of a version.
 type Package struct {
-	Platforms []string `json:"platforms"`
+	Platforms []string `json:"platforms"` // "linux/amd64", or "wasm" alone: WebAssembly, which fits every platform
 	SHA256    string   `json:"sha256"`
 	Size      int64    `json:"size"`
 	URLs      []string `json:"urls,omitempty"`
@@ -136,7 +136,7 @@ var (
 	shaRe      = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	iconRe     = regexp.MustCompile(`^(svgl:)?[a-z0-9][a-z0-9_-]{0,63}$`)
 	versionRe  = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]{1,40})?$`)
-	platformRe = regexp.MustCompile(`^(linux|darwin|windows)/[a-z0-9]{2,16}$`)
+	platformRe = regexp.MustCompile(`^((linux|darwin|windows)/[a-z0-9]{2,16}|wasm)$`)
 	// deviceRe: a name Windows opens a device for; index names become file names.
 	deviceRe = regexp.MustCompile(`^(con|prn|aux|nul|com[0-9]|lpt[0-9])$`)
 )
@@ -396,10 +396,12 @@ func (e *Entry) version(v string) *Version {
 	return nil
 }
 
-// pkg is the version's file for platform.
+// pkg is the version's file for platform. One in WebAssembly fits all of them.
 func (v *Version) pkg(platform string) *Package {
-	if i := slices.IndexFunc(v.Packages, func(p Package) bool { return slices.Contains(p.Platforms, platform) }); i >= 0 {
+	if i := slices.IndexFunc(v.Packages, func(p Package) bool { return slices.Contains(p.Platforms, platform) || p.wasm() }); i >= 0 {
 		return &v.Packages[i]
 	}
 	return nil
 }
+
+func (p *Package) wasm() bool { return slices.Contains(p.Platforms, component.WasmPlatform) }

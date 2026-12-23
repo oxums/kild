@@ -50,6 +50,9 @@ pub enum Event {
         address: String,
         version: &'static str,
         warnings: Vec<String>,
+        /// What compiled code must be for to load here (cache.rs): of
+        /// functions without and with a fuel limit.
+        targets: [String; 2],
     },
     Fatal {
         error: String,
@@ -61,6 +64,9 @@ pub enum Event {
         /// What a deployed function answers: "http", "schedule", "queue".
         #[serde(skip_serializing_if = "Vec::is_empty")]
         exports: Vec<&'static str>,
+        /// Why the compiled code it was given was not used.
+        #[serde(skip_serializing_if = "String::is_empty")]
+        unused: String,
     },
     Log(LogLine),
     /// Lines this function printed that were lost, because more was printed
@@ -72,6 +78,13 @@ pub enum Event {
     /// Never written: tells that everything before it was.
     #[serde(skip)]
     Flush(oneshot::Sender<()>),
+}
+
+/// What a deploy has to say.
+#[derive(Debug, Default)]
+pub struct Loaded {
+    pub exports: Vec<&'static str>,
+    pub unused: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -97,12 +110,12 @@ pub struct LogLine {
 const MAX_ERROR: usize = 4096;
 
 impl Event {
-    pub fn reply(id: u64, done: Result<Vec<&'static str>, String>) -> Event {
-        let (exports, error) = match done {
-            Ok(exports) => (exports, String::new()),
-            Err(e) => (Vec::new(), crate::cut(&e, MAX_ERROR).into()),
+    pub fn reply(id: u64, done: Result<Loaded, String>) -> Event {
+        let (Loaded { exports, unused }, error) = match done {
+            Ok(loaded) => (loaded, String::new()),
+            Err(e) => (Loaded::default(), crate::cut(&e, MAX_ERROR).into()),
         };
-        Event::Reply { id, error, exports }
+        Event::Reply { id, error, exports, unused }
     }
 
     pub fn fatal(error: &str) -> Event {

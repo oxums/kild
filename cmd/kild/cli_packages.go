@@ -143,7 +143,11 @@ func runPackages(cmd *cobra.Command, method, path string) error {
 func printPackage(p pkgStatus) {
 	switch p.State {
 	case "loaded":
-		stdout.step(p.File, gOK, p.ID+" "+p.Version+stdout.paint(rDim, stdout.dot()+p.Mode+stdout.dot()+p.Tier+stdout.dot()+fmt.Sprintf("%d instance(s)", p.Instances)))
+		mode := p.Mode
+		if mode == string(component.ModeWasm) {
+			mode = "wasm, sandboxed"
+		}
+		stdout.step(p.File, gOK, p.ID+" "+p.Version+stdout.paint(rDim, stdout.dot()+mode+stdout.dot()+p.Tier+stdout.dot()+fmt.Sprintf("%d instance(s)", p.Instances)))
 	case "missing":
 		stdout.step(p.File, gWarn, p.Error)
 	default:
@@ -247,6 +251,11 @@ func runPack(dir, out string, sumsOnly bool) error {
 	}
 	if err := component.CheckPermissions(m.Permissions); err != nil {
 		return &cliError{What: "The manifest's permissions cannot be used", Why: err.Error(), Fix: "Correct them in " + filepath.Join(dir, component.ManifestFile) + ". An index refuses the package otherwise.", Code: "bad_permissions"}
+	}
+	if m.Run.Mode == component.ModeWasm {
+		if err := component.CheckWasm(&m, dir); err != nil {
+			return &cliError{What: "This cannot be a component in WebAssembly", Why: err.Error(), Fix: "A server refuses the package otherwise.", Code: "bad_wasm"}
+		}
 	}
 	sums := component.Sums(files)
 	if sumsOnly {

@@ -10,7 +10,8 @@ import (
 // Permission is one thing a package says it does outside its own folder. The
 // publisher declares and signs the list (manifest.yaml); Kild shows it before
 // an install and holds an update that asks for more. It is not enforced: a
-// component runs with the rights of the kild server.
+// component runs with the rights of the kild server. The exception is run.mode
+// wasm (wasm.go), where a component gets what it declared and nothing else.
 type Permission struct {
 	Name string `yaml:"name" json:"name" doc:"root, files, programs, network, secrets, devices, listen or internet."`
 	// Values narrow it: paths, program names, devices, ports or hosts. Empty: any.

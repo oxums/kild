@@ -41,6 +41,20 @@ A component is a program the Kild host starts. This list is the contract between
 23. **What happens then:** it takes no new connections, lets calls that are running finish for the grace time (3 seconds by default; the author can change it), cancels what is left, runs `close`, removes its socket and exits with 0. The host kills it after `component.stop.timeout` (5 seconds by default), so the grace time must be shorter.
 24. **Nothing holds it up:** not an endless stream, not a handler stuck in blocking code, not a thread the author started. When the grace time and one more second for `close` are over, it exits anyway.
 
+## WebAssembly
+
+A component built for `wasm32-wasip2` and packed with `run.mode: wasm` has the same source, and everything above under `kild.component.v1`, logs and typed errors (9, 10, 13 to 20) holds. The host side of it is `f-wasm component`, and the interface is [`wit/kild-component`](../wit/kild-component/kild-component.wit). Only the Rust SDK has it. What differs:
+
+- **Start (1 to 6).** There is no magic value, protocol list, token, socket or start line: the only one who can call it is the process that holds it. It is ready when it asks for its first call (`next`). `KILD_COMPONENT_INSTANCE` and `KILD_COMPONENT_LOG_LEVEL` are its whole environment, and it has no arguments.
+- **One call at a time (12).** The next one waits. While a call runs within its limit, the host counts the component as healthy without asking it.
+- **A panic ends the process (8)**, not only the call. That call gets an error with the panic's text, the host starts the component again, and it has lost what it kept in memory. The same happens when a call takes longer than `component.wasm.call_timeout` or the component needs more than `component.wasm.memory`.
+- **Messages (11)** are at most `component.wasm.max_message` (4 MiB) in both directions.
+- **No streams.** A method that streams answers `unimplemented`.
+- **No state folder.** `state_dir` is empty. What must outlast a restart belongs into the configuration, or comes back with `Reconcile`.
+- **No signals (22 to 24).** `next` answering "none" is the stop. `close` runs then, for at most one second, and there is no grace time because no call is running. A stop during a call ends both.
+- **Logs (21)** go to the host through `log`, at most `component.wasm.log_lines` for each call. What the component prints is logged too: standard output as `info`, standard error as `error`.
+- **No runtime, threads, timers or sockets.** A handler waits by calling something that blocks, such as a client for `wasi:http`. One that waits for anything else gets an error that says so.
+
 ## Configuration checks
 
 The host checks every configuration against the whole schema before the component sees it. The SDK checks again, so a component also refuses a bad configuration that reaches it another way. Every SDK knows these keywords and gives these answers (`path` is the value's pointer; for `required` and `additionalProperties` it is the object's):

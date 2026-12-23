@@ -23,6 +23,16 @@ export interface PackageRef {
   version: string;
 }
 
+/** What a component in WebAssembly is held to (D367). */
+export interface ComponentSandbox {
+  internet: boolean;
+  /** The only hosts it reaches; empty with internet: every public one. */
+  hosts: string[];
+  /** Absent for one that is not installed. */
+  memoryBytes?: number;
+  callTimeoutMs?: number;
+}
+
 export interface ComponentPackage extends PackageRef {
   state: PackageState;
   /** Why it was refused and how to fix it. */
@@ -31,7 +41,10 @@ export interface ComponentPackage extends PackageRef {
   kind?: string;
   stability?: string;
   description?: string;
-  mode?: "process" | "native";
+  /** wasm: WebAssembly, in a sandbox, with one file for every platform. */
+  mode?: "process" | "native" | "wasm";
+  /** Mode wasm: what holds it. */
+  sandbox?: ComponentSandbox;
   platform: string;
   platforms?: string[] | null;
   contracts?: Record<string, string> | null;

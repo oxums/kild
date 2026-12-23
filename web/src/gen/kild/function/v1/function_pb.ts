@@ -34,7 +34,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/function/v1/function.proto.
  */
 export const file_kild_function_v1_function: GenFile = /*@__PURE__*/
-  fileDesc("Ch9raWxkL2Z1bmN0aW9uL3YxL2Z1bmN0aW9uLnByb3RvEhBraWxkLmZ1bmN0aW9uLnYxIo8ECgxDYXBhYmlsaXRpZXMSJAoEdGllchgBIAEoDjIWLmtpbGQuZnVuY3Rpb24udjEuVGllchIQCghydW50aW1lcxgCIAMoCRIrCgh0cmlnZ2VycxgDIAMoDjIZLmtpbGQuZnVuY3Rpb24udjEuVHJpZ2dlchIWCg5tYXhfdGltZW91dF9tcxgEIAEoDRIYChBtYXhfbWVtb3J5X2J5dGVzGAUgASgEEhgKEG1heF9idW5kbGVfYnl0ZXMYBiABKAQSEwoLY29uY3VycmVuY3kYByABKAkSEQoJaXNvbGF0aW9uGAggASgJEhMKC3Blcm1pc3Npb25zGAkgASgIEhEKCWxhbmd1YWdlcxgKIAMoCRIRCglhdmFpbGFibGUYCyABKAgSGgoSdW5hdmFpbGFibGVfcmVhc29uGAwgASgJEg8KB3ByZXNldHMYDSADKAkSEQoJd2Vic29ja2V0GA4gASgIEhIKCmludGVyZmFjZXMYDyADKAkSEQoJYXJ0aWZhY3RzGBAgASgIEhMKC2h0dHBfc3RyZWFtGBEgASgIEhUKDWVncmVzc19wb2xpY3kYEiABKAgSEwoLbWF4X3dhaXRfbXMYEyABKA0SDAoEZnVlbBgUIAEoCBISCgp3YXJtX3JldXNlGBUgASgIEhAKCGRhdGFfYXBpGBYgASgIEg8KB2ltcG9ydHMYFyADKAkiGAoWR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdCJPChdHZXRDYXBhYmlsaXRpZXNSZXNwb25zZRI0CgxjYXBhYmlsaXRpZXMYASABKAsyHi5raWxkLmZ1bmN0aW9uLnYxLkNhcGFiaWxpdGllcyIlCgRGaWxlEgwKBHBhdGgYASABKAkSDwoHY29udGVudBgCIAEoDCJECgtQZXJtaXNzaW9ucxILCgNuZXQYASADKAkSCwoDZW52GAIgAygJEgwKBHJlYWQYAyADKAkSDQoFd3JpdGUYBCADKAkiWQoIQXJ0aWZhY3QSDgoGZGlnZXN0GAEgASgJEgwKBHNpemUYAiABKAQSEgoKbWVkaWFfdHlwZRgDIAEoCRILCgNyZWYYBCABKAkSDgoGbmF0aXZlGAUgASgIIlcKBkVncmVzcxIRCglhbGxvd2xpc3QYASABKAgSEwoLYWxsb3dfY2lkcnMYAiADKAkSFQoNYWxsb3dfZG9tYWlucxgDIAMoCRIOCgZkZXZpY2UYBCABKAkiZAoGTGltaXRzEhIKCnRpbWVvdXRfbXMYASABKA0SFAoMbWVtb3J5X2J5dGVzGAIgASgEEhMKC2NvbmN1cnJlbmN5GAMgASgNEgwKBGZ1ZWwYBCABKAQSDQoFcmV1c2UYBSABKAgiqgQKCE1hbmlmZXN0EhMKC2Z1bmN0aW9uX2lkGAEgASgJEhIKCnByb2plY3RfaWQYAiABKAkSFgoOZW52aXJvbm1lbnRfaWQYAyABKAkSDAoEbmFtZRgEIAEoCRINCgVlbnRyeRgFIAEoCRIOCgZwcmVzZXQYBiABKAkSJQoFZmlsZXMYByADKAsyFi5raWxkLmZ1bmN0aW9uLnYxLkZpbGUSMAoDZW52GAggAygLMiMua2lsZC5mdW5jdGlvbi52MS5NYW5pZmVzdC5FbnZFbnRyeRIoCgZsaW1pdHMYCSABKAsyGC5raWxkLmZ1bmN0aW9uLnYxLkxpbWl0cxIyCgtwZXJtaXNzaW9ucxgKIAEoCzIdLmtpbGQuZnVuY3Rpb24udjEuUGVybWlzc2lvbnMSDQoFaW1hZ2UYCyABKAkSDAoEcG9ydBgMIAEoDRIUCgxlZ3Jlc3NfYWxsb3cYDSADKAkSGgoSY29tcGF0aWJpbGl0eV9kYXRlGA4gASgJEg8KB3ZlcnNpb24YDyABKAkSFQoNdHJpZ2dlcl90b2tlbhgQIAEoCRIsCghhcnRpZmFjdBgRIAEoCzIaLmtpbGQuZnVuY3Rpb24udjEuQXJ0aWZhY3QSKAoGZWdyZXNzGBIgASgLMhgua2lsZC5mdW5jdGlvbi52MS5FZ3Jlc3MaKgoIRW52RW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASK3AQoLUHJvY2Vzc1BsYW4SDQoFaW1hZ2UYASABKAkSGQoRZG9ja2VyZmlsZV9pbmxpbmUYAiABKAkSDwoHY29tbWFuZBgDIAMoCRIMCgRwb3J0GAQgASgNEjMKA2VudhgFIAMoCzImLmtpbGQuZnVuY3Rpb24udjEuUHJvY2Vzc1BsYW4uRW52RW50cnkaKgoIRW52RW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASLUAQoKRGVwbG95bWVudBITCgtmdW5jdGlvbl9pZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEg0KBXN0YXRlGAMgASgJEg8KB21lc3NhZ2UYBCABKAkSFgoOZGVwbG95ZWRfYXRfbXMYBSABKAMSDwoHcnVudGltZRgGIAEoCRIVCg1lZ3Jlc3NfZGV2aWNlGAcgASgJEg8KB2V4cG9ydHMYCCADKAkSFQoNbmF0aXZlX2RpZ2VzdBgJIAEoCRIYChB0b2tlbl9lbmRzX2F0X21zGAogASgDIj8KD1ZhbGlkYXRlUmVxdWVzdBIsCghtYW5pZmVzdBgBIAEoCzIaLmtpbGQuZnVuY3Rpb24udjEuTWFuaWZlc3QiRwoQVmFsaWRhdGVSZXNwb25zZRIzCgtkaWFnbm9zdGljcxgBIAEoCzIeLmtpbGQuY29tcG9uZW50LnYxLkRpYWdub3N0aWNzIj0KDURlcGxveVJlcXVlc3QSLAoIbWFuaWZlc3QYASABKAsyGi5raWxkLmZ1bmN0aW9uLnYxLk1hbmlmZXN0IokBCg5EZXBsb3lSZXNwb25zZRIwCgpkZXBsb3ltZW50GAEgASgLMhwua2lsZC5mdW5jdGlvbi52MS5EZXBsb3ltZW50EisKBHBsYW4YAiABKAsyHS5raWxkLmZ1bmN0aW9uLnYxLlByb2Nlc3NQbGFuEhgKEG1pc3NpbmdfYXJ0aWZhY3QYAyABKAgiJQoGSGVhZGVyEgwKBG5hbWUYASABKAkSDQoFdmFsdWUYAiABKAkicwoLSHR0cFJlcXVlc3QSDgoGbWV0aG9kGAEgASgJEgwKBHBhdGgYAiABKAkSDQoFcXVlcnkYAyABKAkSKQoHaGVhZGVycxgEIAMoCzIYLmtpbGQuZnVuY3Rpb24udjEuSGVhZGVyEgwKBGJvZHkYBSABKAwiwAEKDUludm9rZVJlcXVlc3QSEwoLZnVuY3Rpb25faWQYASABKAkSFQoNaW52b2NhdGlvbl9pZBgCIAEoCRIqCgd0cmlnZ2VyGAMgASgOMhkua2lsZC5mdW5jdGlvbi52MS5UcmlnZ2VyEi4KB3JlcXVlc3QYBCABKAsyHS5raWxkLmZ1bmN0aW9uLnYxLkh0dHBSZXF1ZXN0EhIKCnRpbWVvdXRfbXMYBSABKA0SEwoLdHJhY2VwYXJlbnQYBiABKAki3wEKB0xvZ0xpbmUSCwoDc2VxGAEgASgEEg8KB3RpbWVfbXMYAiABKAMSDQoFbGV2ZWwYAyABKAkSDAoEdGV4dBgEIAEoCRITCgtmdW5jdGlvbl9pZBgFIAEoCRIQCgh0cmFjZV9pZBgGIAEoCRIPCgdzcGFuX2lkGAcgASgJEjMKBWF0dHJzGAggAygLMiQua2lsZC5mdW5jdGlvbi52MS5Mb2dMaW5lLkF0dHJzRW50cnkaLAoKQXR0cnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIuYBCg5JbnZva2VSZXNwb25zZRIOCgZzdGF0dXMYASABKA0SKQoHaGVhZGVycxgCIAMoCzIYLmtpbGQuZnVuY3Rpb24udjEuSGVhZGVyEgwKBGJvZHkYAyABKAwSEwoLZHVyYXRpb25fbXMYBCABKA0SJwoEbG9ncxgFIAMoCzIZLmtpbGQuZnVuY3Rpb24udjEuTG9nTGluZRINCgVlcnJvchgGIAEoCRImCgV1c2FnZRgHIAEoCzIXLmtpbGQuZnVuY3Rpb24udjEuVXNhZ2USFgoOcmV0cnlfYWZ0ZXJfbXMYCCABKA0ilAEKBVVzYWdlEhkKEXBlYWtfbWVtb3J5X2J5dGVzGAEgASgEEhkKEW91dGJvdW5kX3JlcXVlc3RzGAIgASgNEhkKEW91dGJvdW5kX3R4X2J5dGVzGAMgASgEEhkKEW91dGJvdW5kX3J4X2J5dGVzGAQgASgEEhEKCWxvZ19saW5lcxgFIAEoDRIMCgRmdWVsGAYgASgEIlwKElB1dEFydGlmYWN0UmVxdWVzdBIuCghhcnRpZmFjdBgBIAEoCzIaLmtpbGQuZnVuY3Rpb24udjEuQXJ0aWZhY3RIABIPCgVjaHVuaxgCIAEoDEgAQgUKA21zZyIVChNQdXRBcnRpZmFjdFJlc3BvbnNlIhoKGEdldFN0cmVhbUVuZHBvaW50UmVxdWVzdCJPChlHZXRTdHJlYW1FbmRwb2ludFJlc3BvbnNlEjIKCGVuZHBvaW50GAEgASgLMiAua2lsZC5mdW5jdGlvbi52MS5TdHJlYW1FbmRwb2ludCJTCg5TdHJlYW1FbmRwb2ludBIPCgduZXR3b3JrGAEgASgJEg8KB2FkZHJlc3MYAiABKAkSCwoDa2V5GAMgASgMEhIKCm1heF9hZ2VfbXMYBCABKA0iJAoNUmVtb3ZlUmVxdWVzdBITCgtmdW5jdGlvbl9pZBgBIAEoCSIQCg5SZW1vdmVSZXNwb25zZSINCgtMaXN0UmVxdWVzdCJBCgxMaXN0UmVzcG9uc2USMQoLZGVwbG95bWVudHMYASADKAsyHC5raWxkLmZ1bmN0aW9uLnYxLkRlcGxveW1lbnQiWwoLTG9nc1JlcXVlc3QSEwoLZnVuY3Rpb25faWQYASABKAkSEQoJYWZ0ZXJfc2VxGAIgASgEEg0KBWxpbWl0GAMgASgNEhUKDWludm9jYXRpb25faWQYBCABKAkiSgoMTG9nc1Jlc3BvbnNlEigKBWxpbmVzGAEgAygLMhkua2lsZC5mdW5jdGlvbi52MS5Mb2dMaW5lEhAKCG5leHRfc2VxGAIgASgEIoMBCgpTb2NrZXRPcGVuEi8KBmludm9rZRgBIAEoCzIfLmtpbGQuZnVuY3Rpb24udjEuSW52b2tlUmVxdWVzdBIRCglwcm90b2NvbHMYAiADKAkSGQoRbWF4X21lc3NhZ2VfYnl0ZXMYAyABKAQSFgoOZHJhaW5fZ3JhY2VfbXMYBCABKA0iKwoLU29ja2V0RnJhbWUSDgoGYmluYXJ5GAEgASgIEgwKBGRhdGEYAiABKAwiKwoLU29ja2V0Q2xvc2USDAoEY29kZRgBIAEoDRIOCgZyZWFzb24YAiABKAkipAEKDVNvY2tldFJlcXVlc3QSLAoEb3BlbhgBIAEoCzIcLmtpbGQuZnVuY3Rpb24udjEuU29ja2V0T3BlbkgAEi4KBWZyYW1lGAIgASgLMh0ua2lsZC5mdW5jdGlvbi52MS5Tb2NrZXRGcmFtZUgAEi4KBWNsb3NlGAMgASgLMh0ua2lsZC5mdW5jdGlvbi52MS5Tb2NrZXRDbG9zZUgAQgUKA21zZyJNCg5Tb2NrZXRBY2NlcHRlZBIQCghwcm90b2NvbBgBIAEoCRIpCgdoZWFkZXJzGAIgAygLMhgua2lsZC5mdW5jdGlvbi52MS5IZWFkZXIi4gEKDlNvY2tldFJlc3BvbnNlEjQKCGFjY2VwdGVkGAEgASgLMiAua2lsZC5mdW5jdGlvbi52MS5Tb2NrZXRBY2NlcHRlZEgAEjMKB3JlZnVzZWQYAiABKAsyIC5raWxkLmZ1bmN0aW9uLnYxLkludm9rZVJlc3BvbnNlSAASLgoFZnJhbWUYAyABKAsyHS5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldEZyYW1lSAASLgoFY2xvc2UYBCABKAsyHS5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldENsb3NlSABCBQoDbXNnImIKEVNldERhdGFBcGlSZXF1ZXN0Eg8KB2FkZHJlc3MYASABKAkSLwoJZnVuY3Rpb25zGAIgAygLMhwua2lsZC5mdW5jdGlvbi52MS5EYXRhQWNjZXNzEgsKA2tleRgDIAEoCSJUCgpEYXRhQWNjZXNzEhMKC2Z1bmN0aW9uX2lkGAEgASgJEg0KBXRva2VuGAIgASgJEhIKCmVuZHNfYXRfbXMYAyABKAMSDgoGb3JpZ2luGAQgASgJIhQKElNldERhdGFBcGlSZXNwb25zZSpACgRUaWVyEhQKEFRJRVJfVU5TUEVDSUZJRUQQABIQCgxUSUVSX0lTT0xBVEUQARIQCgxUSUVSX1BST0NFU1MQAipdCgdUcmlnZ2VyEhcKE1RSSUdHRVJfVU5TUEVDSUZJRUQQABIQCgxUUklHR0VSX0hUVFAQARIUChBUUklHR0VSX1NDSEVEVUxFEAISEQoNVFJJR0dFUl9RVUVVRRADMrcHCg9GdW5jdGlvblNlcnZpY2USZgoPR2V0Q2FwYWJpbGl0aWVzEigua2lsZC5mdW5jdGlvbi52MS5HZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Gikua2lsZC5mdW5jdGlvbi52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZRJRCghWYWxpZGF0ZRIhLmtpbGQuZnVuY3Rpb24udjEuVmFsaWRhdGVSZXF1ZXN0GiIua2lsZC5mdW5jdGlvbi52MS5WYWxpZGF0ZVJlc3BvbnNlEksKBkRlcGxveRIfLmtpbGQuZnVuY3Rpb24udjEuRGVwbG95UmVxdWVzdBogLmtpbGQuZnVuY3Rpb24udjEuRGVwbG95UmVzcG9uc2USSwoGSW52b2tlEh8ua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXF1ZXN0GiAua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXNwb25zZRJLCgZSZW1vdmUSHy5raWxkLmZ1bmN0aW9uLnYxLlJlbW92ZVJlcXVlc3QaIC5raWxkLmZ1bmN0aW9uLnYxLlJlbW92ZVJlc3BvbnNlEkUKBExpc3QSHS5raWxkLmZ1bmN0aW9uLnYxLkxpc3RSZXF1ZXN0Gh4ua2lsZC5mdW5jdGlvbi52MS5MaXN0UmVzcG9uc2USRQoETG9ncxIdLmtpbGQuZnVuY3Rpb24udjEuTG9nc1JlcXVlc3QaHi5raWxkLmZ1bmN0aW9uLnYxLkxvZ3NSZXNwb25zZRJPCgZTb2NrZXQSHy5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldFJlcXVlc3QaIC5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldFJlc3BvbnNlKAEwARJcCgtQdXRBcnRpZmFjdBIkLmtpbGQuZnVuY3Rpb24udjEuUHV0QXJ0aWZhY3RSZXF1ZXN0GiUua2lsZC5mdW5jdGlvbi52MS5QdXRBcnRpZmFjdFJlc3BvbnNlKAESbAoRR2V0U3RyZWFtRW5kcG9pbnQSKi5raWxkLmZ1bmN0aW9uLnYxLkdldFN0cmVhbUVuZHBvaW50UmVxdWVzdBorLmtpbGQuZnVuY3Rpb24udjEuR2V0U3RyZWFtRW5kcG9pbnRSZXNwb25zZRJXCgpTZXREYXRhQXBpEiMua2lsZC5mdW5jdGlvbi52MS5TZXREYXRhQXBpUmVxdWVzdBokLmtpbGQuZnVuY3Rpb24udjEuU2V0RGF0YUFwaVJlc3BvbnNlQjtaOWdpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvZnVuY3Rpb24vdjE7ZnVuY3Rpb252MWIGcHJvdG8z", [file_kild_component_v1_component]);
+  fileDesc("Ch9raWxkL2Z1bmN0aW9uL3YxL2Z1bmN0aW9uLnByb3RvEhBraWxkLmZ1bmN0aW9uLnYxIsYECgxDYXBhYmlsaXRpZXMSJAoEdGllchgBIAEoDjIWLmtpbGQuZnVuY3Rpb24udjEuVGllchIQCghydW50aW1lcxgCIAMoCRIrCgh0cmlnZ2VycxgDIAMoDjIZLmtpbGQuZnVuY3Rpb24udjEuVHJpZ2dlchIWCg5tYXhfdGltZW91dF9tcxgEIAEoDRIYChBtYXhfbWVtb3J5X2J5dGVzGAUgASgEEhgKEG1heF9idW5kbGVfYnl0ZXMYBiABKAQSEwoLY29uY3VycmVuY3kYByABKAkSEQoJaXNvbGF0aW9uGAggASgJEhMKC3Blcm1pc3Npb25zGAkgASgIEhEKCWxhbmd1YWdlcxgKIAMoCRIRCglhdmFpbGFibGUYCyABKAgSGgoSdW5hdmFpbGFibGVfcmVhc29uGAwgASgJEg8KB3ByZXNldHMYDSADKAkSEQoJd2Vic29ja2V0GA4gASgIEhIKCmludGVyZmFjZXMYDyADKAkSEQoJYXJ0aWZhY3RzGBAgASgIEhMKC2h0dHBfc3RyZWFtGBEgASgIEhUKDWVncmVzc19wb2xpY3kYEiABKAgSEwoLbWF4X3dhaXRfbXMYEyABKA0SDAoEZnVlbBgUIAEoCBISCgp3YXJtX3JldXNlGBUgASgIEhAKCGRhdGFfYXBpGBYgASgIEg8KB2ltcG9ydHMYFyADKAkSFwoPY29tcGlsZWRfdGFyZ2V0GBggASgJEhwKFGNvbXBpbGVkX2Z1ZWxfdGFyZ2V0GBkgASgJIhgKFkdldENhcGFiaWxpdGllc1JlcXVlc3QiTwoXR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USNAoMY2FwYWJpbGl0aWVzGAEgASgLMh4ua2lsZC5mdW5jdGlvbi52MS5DYXBhYmlsaXRpZXMiJQoERmlsZRIMCgRwYXRoGAEgASgJEg8KB2NvbnRlbnQYAiABKAwiRAoLUGVybWlzc2lvbnMSCwoDbmV0GAEgAygJEgsKA2VudhgCIAMoCRIMCgRyZWFkGAMgAygJEg0KBXdyaXRlGAQgAygJIocBCghBcnRpZmFjdBIOCgZkaWdlc3QYASABKAkSDAoEc2l6ZRgCIAEoBBISCgptZWRpYV90eXBlGAMgASgJEgsKA3JlZhgEIAEoCRIOCgZuYXRpdmUYBSABKAgSLAoIY29tcGlsZWQYBiABKAsyGi5raWxkLmZ1bmN0aW9uLnYxLkNvbXBpbGVkIl8KCENvbXBpbGVkEg4KBmRpZ2VzdBgBIAEoCRIMCgRzaXplGAIgASgEEg4KBnRhcmdldBgDIAEoCRISCgpwdWJsaWNfa2V5GAQgASgMEhEKCXNpZ25hdHVyZRgFIAEoDCJXCgZFZ3Jlc3MSEQoJYWxsb3dsaXN0GAEgASgIEhMKC2FsbG93X2NpZHJzGAIgAygJEhUKDWFsbG93X2RvbWFpbnMYAyADKAkSDgoGZGV2aWNlGAQgASgJImQKBkxpbWl0cxISCgp0aW1lb3V0X21zGAEgASgNEhQKDG1lbW9yeV9ieXRlcxgCIAEoBBITCgtjb25jdXJyZW5jeRgDIAEoDRIMCgRmdWVsGAQgASgEEg0KBXJldXNlGAUgASgIIqoECghNYW5pZmVzdBITCgtmdW5jdGlvbl9pZBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJEhYKDmVudmlyb25tZW50X2lkGAMgASgJEgwKBG5hbWUYBCABKAkSDQoFZW50cnkYBSABKAkSDgoGcHJlc2V0GAYgASgJEiUKBWZpbGVzGAcgAygLMhYua2lsZC5mdW5jdGlvbi52MS5GaWxlEjAKA2VudhgIIAMoCzIjLmtpbGQuZnVuY3Rpb24udjEuTWFuaWZlc3QuRW52RW50cnkSKAoGbGltaXRzGAkgASgLMhgua2lsZC5mdW5jdGlvbi52MS5MaW1pdHMSMgoLcGVybWlzc2lvbnMYCiABKAsyHS5raWxkLmZ1bmN0aW9uLnYxLlBlcm1pc3Npb25zEg0KBWltYWdlGAsgASgJEgwKBHBvcnQYDCABKA0SFAoMZWdyZXNzX2FsbG93GA0gAygJEhoKEmNvbXBhdGliaWxpdHlfZGF0ZRgOIAEoCRIPCgd2ZXJzaW9uGA8gASgJEhUKDXRyaWdnZXJfdG9rZW4YECABKAkSLAoIYXJ0aWZhY3QYESABKAsyGi5raWxkLmZ1bmN0aW9uLnYxLkFydGlmYWN0EigKBmVncmVzcxgSIAEoCzIYLmtpbGQuZnVuY3Rpb24udjEuRWdyZXNzGioKCEVudkVudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEitwEKC1Byb2Nlc3NQbGFuEg0KBWltYWdlGAEgASgJEhkKEWRvY2tlcmZpbGVfaW5saW5lGAIgASgJEg8KB2NvbW1hbmQYAyADKAkSDAoEcG9ydBgEIAEoDRIzCgNlbnYYBSADKAsyJi5raWxkLmZ1bmN0aW9uLnYxLlByb2Nlc3NQbGFuLkVudkVudHJ5GioKCEVudkVudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEi1AEKCkRlcGxveW1lbnQSEwoLZnVuY3Rpb25faWQYASABKAkSDwoHdmVyc2lvbhgCIAEoCRINCgVzdGF0ZRgDIAEoCRIPCgdtZXNzYWdlGAQgASgJEhYKDmRlcGxveWVkX2F0X21zGAUgASgDEg8KB3J1bnRpbWUYBiABKAkSFQoNZWdyZXNzX2RldmljZRgHIAEoCRIPCgdleHBvcnRzGAggAygJEhUKDW5hdGl2ZV9kaWdlc3QYCSABKAkSGAoQdG9rZW5fZW5kc19hdF9tcxgKIAEoAyI/Cg9WYWxpZGF0ZVJlcXVlc3QSLAoIbWFuaWZlc3QYASABKAsyGi5raWxkLmZ1bmN0aW9uLnYxLk1hbmlmZXN0IkcKEFZhbGlkYXRlUmVzcG9uc2USMwoLZGlhZ25vc3RpY3MYASABKAsyHi5raWxkLmNvbXBvbmVudC52MS5EaWFnbm9zdGljcyI9Cg1EZXBsb3lSZXF1ZXN0EiwKCG1hbmlmZXN0GAEgASgLMhoua2lsZC5mdW5jdGlvbi52MS5NYW5pZmVzdCKjAQoORGVwbG95UmVzcG9uc2USMAoKZGVwbG95bWVudBgBIAEoCzIcLmtpbGQuZnVuY3Rpb24udjEuRGVwbG95bWVudBIrCgRwbGFuGAIgASgLMh0ua2lsZC5mdW5jdGlvbi52MS5Qcm9jZXNzUGxhbhIYChBtaXNzaW5nX2FydGlmYWN0GAMgASgIEhgKEG1pc3NpbmdfY29tcGlsZWQYBCABKAgiVgoWQ29tcGlsZUFydGlmYWN0UmVxdWVzdBIsCghhcnRpZmFjdBgBIAEoCzIaLmtpbGQuZnVuY3Rpb24udjEuQXJ0aWZhY3QSDgoGdGFyZ2V0GAIgASgJIjYKF0NvbXBpbGVBcnRpZmFjdFJlc3BvbnNlEg0KBWNodW5rGAEgASgMEgwKBHNpemUYAiABKAQiJQoGSGVhZGVyEgwKBG5hbWUYASABKAkSDQoFdmFsdWUYAiABKAkicwoLSHR0cFJlcXVlc3QSDgoGbWV0aG9kGAEgASgJEgwKBHBhdGgYAiABKAkSDQoFcXVlcnkYAyABKAkSKQoHaGVhZGVycxgEIAMoCzIYLmtpbGQuZnVuY3Rpb24udjEuSGVhZGVyEgwKBGJvZHkYBSABKAwiwAEKDUludm9rZVJlcXVlc3QSEwoLZnVuY3Rpb25faWQYASABKAkSFQoNaW52b2NhdGlvbl9pZBgCIAEoCRIqCgd0cmlnZ2VyGAMgASgOMhkua2lsZC5mdW5jdGlvbi52MS5UcmlnZ2VyEi4KB3JlcXVlc3QYBCABKAsyHS5raWxkLmZ1bmN0aW9uLnYxLkh0dHBSZXF1ZXN0EhIKCnRpbWVvdXRfbXMYBSABKA0SEwoLdHJhY2VwYXJlbnQYBiABKAki3wEKB0xvZ0xpbmUSCwoDc2VxGAEgASgEEg8KB3RpbWVfbXMYAiABKAMSDQoFbGV2ZWwYAyABKAkSDAoEdGV4dBgEIAEoCRITCgtmdW5jdGlvbl9pZBgFIAEoCRIQCgh0cmFjZV9pZBgGIAEoCRIPCgdzcGFuX2lkGAcgASgJEjMKBWF0dHJzGAggAygLMiQua2lsZC5mdW5jdGlvbi52MS5Mb2dMaW5lLkF0dHJzRW50cnkaLAoKQXR0cnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIuYBCg5JbnZva2VSZXNwb25zZRIOCgZzdGF0dXMYASABKA0SKQoHaGVhZGVycxgCIAMoCzIYLmtpbGQuZnVuY3Rpb24udjEuSGVhZGVyEgwKBGJvZHkYAyABKAwSEwoLZHVyYXRpb25fbXMYBCABKA0SJwoEbG9ncxgFIAMoCzIZLmtpbGQuZnVuY3Rpb24udjEuTG9nTGluZRINCgVlcnJvchgGIAEoCRImCgV1c2FnZRgHIAEoCzIXLmtpbGQuZnVuY3Rpb24udjEuVXNhZ2USFgoOcmV0cnlfYWZ0ZXJfbXMYCCABKA0ilAEKBVVzYWdlEhkKEXBlYWtfbWVtb3J5X2J5dGVzGAEgASgEEhkKEW91dGJvdW5kX3JlcXVlc3RzGAIgASgNEhkKEW91dGJvdW5kX3R4X2J5dGVzGAMgASgEEhkKEW91dGJvdW5kX3J4X2J5dGVzGAQgASgEEhEKCWxvZ19saW5lcxgFIAEoDRIMCgRmdWVsGAYgASgEIlwKElB1dEFydGlmYWN0UmVxdWVzdBIuCghhcnRpZmFjdBgBIAEoCzIaLmtpbGQuZnVuY3Rpb24udjEuQXJ0aWZhY3RIABIPCgVjaHVuaxgCIAEoDEgAQgUKA21zZyIVChNQdXRBcnRpZmFjdFJlc3BvbnNlIhoKGEdldFN0cmVhbUVuZHBvaW50UmVxdWVzdCJPChlHZXRTdHJlYW1FbmRwb2ludFJlc3BvbnNlEjIKCGVuZHBvaW50GAEgASgLMiAua2lsZC5mdW5jdGlvbi52MS5TdHJlYW1FbmRwb2ludCJTCg5TdHJlYW1FbmRwb2ludBIPCgduZXR3b3JrGAEgASgJEg8KB2FkZHJlc3MYAiABKAkSCwoDa2V5GAMgASgMEhIKCm1heF9hZ2VfbXMYBCABKA0iJAoNUmVtb3ZlUmVxdWVzdBITCgtmdW5jdGlvbl9pZBgBIAEoCSIQCg5SZW1vdmVSZXNwb25zZSINCgtMaXN0UmVxdWVzdCJBCgxMaXN0UmVzcG9uc2USMQoLZGVwbG95bWVudHMYASADKAsyHC5raWxkLmZ1bmN0aW9uLnYxLkRlcGxveW1lbnQiWwoLTG9nc1JlcXVlc3QSEwoLZnVuY3Rpb25faWQYASABKAkSEQoJYWZ0ZXJfc2VxGAIgASgEEg0KBWxpbWl0GAMgASgNEhUKDWludm9jYXRpb25faWQYBCABKAkiSgoMTG9nc1Jlc3BvbnNlEigKBWxpbmVzGAEgAygLMhkua2lsZC5mdW5jdGlvbi52MS5Mb2dMaW5lEhAKCG5leHRfc2VxGAIgASgEIoMBCgpTb2NrZXRPcGVuEi8KBmludm9rZRgBIAEoCzIfLmtpbGQuZnVuY3Rpb24udjEuSW52b2tlUmVxdWVzdBIRCglwcm90b2NvbHMYAiADKAkSGQoRbWF4X21lc3NhZ2VfYnl0ZXMYAyABKAQSFgoOZHJhaW5fZ3JhY2VfbXMYBCABKA0iKwoLU29ja2V0RnJhbWUSDgoGYmluYXJ5GAEgASgIEgwKBGRhdGEYAiABKAwiKwoLU29ja2V0Q2xvc2USDAoEY29kZRgBIAEoDRIOCgZyZWFzb24YAiABKAkipAEKDVNvY2tldFJlcXVlc3QSLAoEb3BlbhgBIAEoCzIcLmtpbGQuZnVuY3Rpb24udjEuU29ja2V0T3BlbkgAEi4KBWZyYW1lGAIgASgLMh0ua2lsZC5mdW5jdGlvbi52MS5Tb2NrZXRGcmFtZUgAEi4KBWNsb3NlGAMgASgLMh0ua2lsZC5mdW5jdGlvbi52MS5Tb2NrZXRDbG9zZUgAQgUKA21zZyJNCg5Tb2NrZXRBY2NlcHRlZBIQCghwcm90b2NvbBgBIAEoCRIpCgdoZWFkZXJzGAIgAygLMhgua2lsZC5mdW5jdGlvbi52MS5IZWFkZXIi4gEKDlNvY2tldFJlc3BvbnNlEjQKCGFjY2VwdGVkGAEgASgLMiAua2lsZC5mdW5jdGlvbi52MS5Tb2NrZXRBY2NlcHRlZEgAEjMKB3JlZnVzZWQYAiABKAsyIC5raWxkLmZ1bmN0aW9uLnYxLkludm9rZVJlc3BvbnNlSAASLgoFZnJhbWUYAyABKAsyHS5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldEZyYW1lSAASLgoFY2xvc2UYBCABKAsyHS5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldENsb3NlSABCBQoDbXNnImIKEVNldERhdGFBcGlSZXF1ZXN0Eg8KB2FkZHJlc3MYASABKAkSLwoJZnVuY3Rpb25zGAIgAygLMhwua2lsZC5mdW5jdGlvbi52MS5EYXRhQWNjZXNzEgsKA2tleRgDIAEoCSJUCgpEYXRhQWNjZXNzEhMKC2Z1bmN0aW9uX2lkGAEgASgJEg0KBXRva2VuGAIgASgJEhIKCmVuZHNfYXRfbXMYAyABKAMSDgoGb3JpZ2luGAQgASgJIhQKElNldERhdGFBcGlSZXNwb25zZSpACgRUaWVyEhQKEFRJRVJfVU5TUEVDSUZJRUQQABIQCgxUSUVSX0lTT0xBVEUQARIQCgxUSUVSX1BST0NFU1MQAipdCgdUcmlnZ2VyEhcKE1RSSUdHRVJfVU5TUEVDSUZJRUQQABIQCgxUUklHR0VSX0hUVFAQARIUChBUUklHR0VSX1NDSEVEVUxFEAISEQoNVFJJR0dFUl9RVUVVRRADMqEICg9GdW5jdGlvblNlcnZpY2USZgoPR2V0Q2FwYWJpbGl0aWVzEigua2lsZC5mdW5jdGlvbi52MS5HZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Gikua2lsZC5mdW5jdGlvbi52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZRJRCghWYWxpZGF0ZRIhLmtpbGQuZnVuY3Rpb24udjEuVmFsaWRhdGVSZXF1ZXN0GiIua2lsZC5mdW5jdGlvbi52MS5WYWxpZGF0ZVJlc3BvbnNlEksKBkRlcGxveRIfLmtpbGQuZnVuY3Rpb24udjEuRGVwbG95UmVxdWVzdBogLmtpbGQuZnVuY3Rpb24udjEuRGVwbG95UmVzcG9uc2USSwoGSW52b2tlEh8ua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXF1ZXN0GiAua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXNwb25zZRJLCgZSZW1vdmUSHy5raWxkLmZ1bmN0aW9uLnYxLlJlbW92ZVJlcXVlc3QaIC5raWxkLmZ1bmN0aW9uLnYxLlJlbW92ZVJlc3BvbnNlEkUKBExpc3QSHS5raWxkLmZ1bmN0aW9uLnYxLkxpc3RSZXF1ZXN0Gh4ua2lsZC5mdW5jdGlvbi52MS5MaXN0UmVzcG9uc2USRQoETG9ncxIdLmtpbGQuZnVuY3Rpb24udjEuTG9nc1JlcXVlc3QaHi5raWxkLmZ1bmN0aW9uLnYxLkxvZ3NSZXNwb25zZRJPCgZTb2NrZXQSHy5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldFJlcXVlc3QaIC5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldFJlc3BvbnNlKAEwARJcCgtQdXRBcnRpZmFjdBIkLmtpbGQuZnVuY3Rpb24udjEuUHV0QXJ0aWZhY3RSZXF1ZXN0GiUua2lsZC5mdW5jdGlvbi52MS5QdXRBcnRpZmFjdFJlc3BvbnNlKAESbAoRR2V0U3RyZWFtRW5kcG9pbnQSKi5raWxkLmZ1bmN0aW9uLnYxLkdldFN0cmVhbUVuZHBvaW50UmVxdWVzdBorLmtpbGQuZnVuY3Rpb24udjEuR2V0U3RyZWFtRW5kcG9pbnRSZXNwb25zZRJXCgpTZXREYXRhQXBpEiMua2lsZC5mdW5jdGlvbi52MS5TZXREYXRhQXBpUmVxdWVzdBokLmtpbGQuZnVuY3Rpb24udjEuU2V0RGF0YUFwaVJlc3BvbnNlEmgKD0NvbXBpbGVBcnRpZmFjdBIoLmtpbGQuZnVuY3Rpb24udjEuQ29tcGlsZUFydGlmYWN0UmVxdWVzdBopLmtpbGQuZnVuY3Rpb24udjEuQ29tcGlsZUFydGlmYWN0UmVzcG9uc2UwAUI7WjlnaXRodWIuY29tL2x1MjAwMGx1ay9raWxkL2dlbi9raWxkL2Z1bmN0aW9uL3YxO2Z1bmN0aW9udjFiBnByb3RvMw", [file_kild_component_v1_component]);
 
 /**
  * @generated from message kild.function.v1.Capabilities
@@ -197,11 +197,26 @@ export type Capabilities = Message<"kild.function.v1.Capabilities"> & {
   /**
    * Packages an artifact may import, with the version track ("wasi:http@0.2") or,
    * for one that is no stable release, the exact version ("wasi:config@0.2.0-rc.1").
+   * Of a package it has in part, the interfaces ("fermyon:spin/variables@2.0.0").
    * Empty: unknown, the runner says no at Deploy.
    *
    * @generated from field: repeated string imports = 23;
    */
   imports: string[];
+
+  /**
+   * What code compiled elsewhere must have been compiled for to load here:
+   * compiler version, its settings and this processor's features in one name.
+   * The second is for functions with a fuel limit. Empty: the runner takes none.
+   *
+   * @generated from field: string compiled_target = 24;
+   */
+  compiledTarget: string;
+
+  /**
+   * @generated from field: string compiled_fuel_target = 25;
+   */
+  compiledFuelTarget: string;
 };
 
 /**
@@ -347,6 +362,15 @@ export type Artifact = Message<"kild.function.v1.Artifact"> & {
    * @generated from field: bool native = 5;
    */
   native: boolean;
+
+  /**
+   * The same code, compiled already (D367). Its bytes come with PutArtifact,
+   * like the artifact's own. A runner that finds anything wrong with it (the
+   * signature, the target) ignores it and compiles the artifact itself.
+   *
+   * @generated from field: kild.function.v1.Compiled compiled = 6;
+   */
+  compiled?: Compiled | undefined;
 };
 
 /**
@@ -355,6 +379,54 @@ export type Artifact = Message<"kild.function.v1.Artifact"> & {
  */
 export const ArtifactSchema: GenMessage<Artifact> = /*@__PURE__*/
   messageDesc(file_kild_function_v1_function, 5);
+
+/**
+ * Compiled is an artifact as native code. Loading it is running it, outside any
+ * sandbox, so a runner checks the signature over the very bytes it loads:
+ * Ed25519 over "kild-wasm-compiled-v1", the artifact's digest, target, digest
+ * and size, a line feed after each but the last.
+ *
+ * @generated from message kild.function.v1.Compiled
+ */
+export type Compiled = Message<"kild.function.v1.Compiled"> & {
+  /**
+   * of these bytes: "sha256:<64 hex>"
+   *
+   * @generated from field: string digest = 1;
+   */
+  digest: string;
+
+  /**
+   * @generated from field: uint64 size = 2;
+   */
+  size: bigint;
+
+  /**
+   * capabilities.compiled_target when it was compiled
+   *
+   * @generated from field: string target = 3;
+   */
+  target: string;
+
+  /**
+   * the server's
+   *
+   * @generated from field: bytes public_key = 4;
+   */
+  publicKey: Uint8Array;
+
+  /**
+   * @generated from field: bytes signature = 5;
+   */
+  signature: Uint8Array;
+};
+
+/**
+ * Describes the message kild.function.v1.Compiled.
+ * Use `create(CompiledSchema)` to create a new message.
+ */
+export const CompiledSchema: GenMessage<Compiled> = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 6);
 
 /**
  * Egress is the policy a runner with capabilities.egress_policy enforces on
@@ -400,7 +472,7 @@ export type Egress = Message<"kild.function.v1.Egress"> & {
  * Use `create(EgressSchema)` to create a new message.
  */
 export const EgressSchema: GenMessage<Egress> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 6);
+  messageDesc(file_kild_function_v1_function, 7);
 
 /**
  * @generated from message kild.function.v1.Limits
@@ -448,7 +520,7 @@ export type Limits = Message<"kild.function.v1.Limits"> & {
  * Use `create(LimitsSchema)` to create a new message.
  */
 export const LimitsSchema: GenMessage<Limits> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 7);
+  messageDesc(file_kild_function_v1_function, 8);
 
 /**
  * @generated from message kild.function.v1.Manifest
@@ -578,7 +650,7 @@ export type Manifest = Message<"kild.function.v1.Manifest"> & {
  * Use `create(ManifestSchema)` to create a new message.
  */
 export const ManifestSchema: GenMessage<Manifest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 8);
+  messageDesc(file_kild_function_v1_function, 9);
 
 /**
  * ProcessPlan is what a process-tier runner asks the core to run.
@@ -623,7 +695,7 @@ export type ProcessPlan = Message<"kild.function.v1.ProcessPlan"> & {
  * Use `create(ProcessPlanSchema)` to create a new message.
  */
 export const ProcessPlanSchema: GenMessage<ProcessPlan> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 9);
+  messageDesc(file_kild_function_v1_function, 10);
 
 /**
  * @generated from message kild.function.v1.Deployment
@@ -704,7 +776,7 @@ export type Deployment = Message<"kild.function.v1.Deployment"> & {
  * Use `create(DeploymentSchema)` to create a new message.
  */
 export const DeploymentSchema: GenMessage<Deployment> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 10);
+  messageDesc(file_kild_function_v1_function, 11);
 
 /**
  * @generated from message kild.function.v1.ValidateRequest
@@ -721,7 +793,7 @@ export type ValidateRequest = Message<"kild.function.v1.ValidateRequest"> & {
  * Use `create(ValidateRequestSchema)` to create a new message.
  */
 export const ValidateRequestSchema: GenMessage<ValidateRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 11);
+  messageDesc(file_kild_function_v1_function, 12);
 
 /**
  * @generated from message kild.function.v1.ValidateResponse
@@ -738,7 +810,7 @@ export type ValidateResponse = Message<"kild.function.v1.ValidateResponse"> & {
  * Use `create(ValidateResponseSchema)` to create a new message.
  */
 export const ValidateResponseSchema: GenMessage<ValidateResponse> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 12);
+  messageDesc(file_kild_function_v1_function, 13);
 
 /**
  * @generated from message kild.function.v1.DeployRequest
@@ -755,7 +827,7 @@ export type DeployRequest = Message<"kild.function.v1.DeployRequest"> & {
  * Use `create(DeployRequestSchema)` to create a new message.
  */
 export const DeployRequestSchema: GenMessage<DeployRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 13);
+  messageDesc(file_kild_function_v1_function, 14);
 
 /**
  * @generated from message kild.function.v1.DeployResponse
@@ -780,6 +852,14 @@ export type DeployResponse = Message<"kild.function.v1.DeployResponse"> & {
    * @generated from field: bool missing_artifact = 3;
    */
   missingArtifact: boolean;
+
+  /**
+   * The same for manifest.artifact.compiled: send it, media type
+   * "application/vnd.kild.wasm.compiled", or deploy again without it.
+   *
+   * @generated from field: bool missing_compiled = 4;
+   */
+  missingCompiled: boolean;
 };
 
 /**
@@ -787,7 +867,55 @@ export type DeployResponse = Message<"kild.function.v1.DeployResponse"> & {
  * Use `create(DeployResponseSchema)` to create a new message.
  */
 export const DeployResponseSchema: GenMessage<DeployResponse> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 14);
+  messageDesc(file_kild_function_v1_function, 15);
+
+/**
+ * @generated from message kild.function.v1.CompileArtifactRequest
+ */
+export type CompileArtifactRequest = Message<"kild.function.v1.CompileArtifactRequest"> & {
+  /**
+   * @generated from field: kild.function.v1.Artifact artifact = 1;
+   */
+  artifact?: Artifact | undefined;
+
+  /**
+   * @generated from field: string target = 2;
+   */
+  target: string;
+};
+
+/**
+ * Describes the message kild.function.v1.CompileArtifactRequest.
+ * Use `create(CompileArtifactRequestSchema)` to create a new message.
+ */
+export const CompileArtifactRequestSchema: GenMessage<CompileArtifactRequest> = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 16);
+
+/**
+ * @generated from message kild.function.v1.CompileArtifactResponse
+ */
+export type CompileArtifactResponse = Message<"kild.function.v1.CompileArtifactResponse"> & {
+  /**
+   * in order
+   *
+   * @generated from field: bytes chunk = 1;
+   */
+  chunk: Uint8Array;
+
+  /**
+   * of all chunks together, in each message: a stream that ends before that is not complete
+   *
+   * @generated from field: uint64 size = 2;
+   */
+  size: bigint;
+};
+
+/**
+ * Describes the message kild.function.v1.CompileArtifactResponse.
+ * Use `create(CompileArtifactResponseSchema)` to create a new message.
+ */
+export const CompileArtifactResponseSchema: GenMessage<CompileArtifactResponse> = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 17);
 
 /**
  * @generated from message kild.function.v1.Header
@@ -809,7 +937,7 @@ export type Header = Message<"kild.function.v1.Header"> & {
  * Use `create(HeaderSchema)` to create a new message.
  */
 export const HeaderSchema: GenMessage<Header> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 15);
+  messageDesc(file_kild_function_v1_function, 18);
 
 /**
  * @generated from message kild.function.v1.HttpRequest
@@ -850,7 +978,7 @@ export type HttpRequest = Message<"kild.function.v1.HttpRequest"> & {
  * Use `create(HttpRequestSchema)` to create a new message.
  */
 export const HttpRequestSchema: GenMessage<HttpRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 16);
+  messageDesc(file_kild_function_v1_function, 19);
 
 /**
  * @generated from message kild.function.v1.InvokeRequest
@@ -896,7 +1024,7 @@ export type InvokeRequest = Message<"kild.function.v1.InvokeRequest"> & {
  * Use `create(InvokeRequestSchema)` to create a new message.
  */
 export const InvokeRequestSchema: GenMessage<InvokeRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 17);
+  messageDesc(file_kild_function_v1_function, 20);
 
 /**
  * @generated from message kild.function.v1.LogLine
@@ -960,7 +1088,7 @@ export type LogLine = Message<"kild.function.v1.LogLine"> & {
  * Use `create(LogLineSchema)` to create a new message.
  */
 export const LogLineSchema: GenMessage<LogLine> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 18);
+  messageDesc(file_kild_function_v1_function, 21);
 
 /**
  * @generated from message kild.function.v1.InvokeResponse
@@ -1021,7 +1149,7 @@ export type InvokeResponse = Message<"kild.function.v1.InvokeResponse"> & {
  * Use `create(InvokeResponseSchema)` to create a new message.
  */
 export const InvokeResponseSchema: GenMessage<InvokeResponse> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 19);
+  messageDesc(file_kild_function_v1_function, 22);
 
 /**
  * Usage is what one invocation took.
@@ -1073,7 +1201,7 @@ export type Usage = Message<"kild.function.v1.Usage"> & {
  * Use `create(UsageSchema)` to create a new message.
  */
 export const UsageSchema: GenMessage<Usage> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 20);
+  messageDesc(file_kild_function_v1_function, 23);
 
 /**
  * @generated from message kild.function.v1.PutArtifactRequest
@@ -1104,7 +1232,7 @@ export type PutArtifactRequest = Message<"kild.function.v1.PutArtifactRequest"> 
  * Use `create(PutArtifactRequestSchema)` to create a new message.
  */
 export const PutArtifactRequestSchema: GenMessage<PutArtifactRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 21);
+  messageDesc(file_kild_function_v1_function, 24);
 
 /**
  * @generated from message kild.function.v1.PutArtifactResponse
@@ -1117,7 +1245,7 @@ export type PutArtifactResponse = Message<"kild.function.v1.PutArtifactResponse"
  * Use `create(PutArtifactResponseSchema)` to create a new message.
  */
 export const PutArtifactResponseSchema: GenMessage<PutArtifactResponse> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 22);
+  messageDesc(file_kild_function_v1_function, 25);
 
 /**
  * @generated from message kild.function.v1.GetStreamEndpointRequest
@@ -1130,7 +1258,7 @@ export type GetStreamEndpointRequest = Message<"kild.function.v1.GetStreamEndpoi
  * Use `create(GetStreamEndpointRequestSchema)` to create a new message.
  */
 export const GetStreamEndpointRequestSchema: GenMessage<GetStreamEndpointRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 23);
+  messageDesc(file_kild_function_v1_function, 26);
 
 /**
  * @generated from message kild.function.v1.GetStreamEndpointResponse
@@ -1147,7 +1275,7 @@ export type GetStreamEndpointResponse = Message<"kild.function.v1.GetStreamEndpo
  * Use `create(GetStreamEndpointResponseSchema)` to create a new message.
  */
 export const GetStreamEndpointResponseSchema: GenMessage<GetStreamEndpointResponse> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 24);
+  messageDesc(file_kild_function_v1_function, 27);
 
 /**
  * StreamEndpoint is an HTTP server (HTTP/2 without TLS) that runs functions.
@@ -1206,7 +1334,7 @@ export type StreamEndpoint = Message<"kild.function.v1.StreamEndpoint"> & {
  * Use `create(StreamEndpointSchema)` to create a new message.
  */
 export const StreamEndpointSchema: GenMessage<StreamEndpoint> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 25);
+  messageDesc(file_kild_function_v1_function, 28);
 
 /**
  * @generated from message kild.function.v1.RemoveRequest
@@ -1223,7 +1351,7 @@ export type RemoveRequest = Message<"kild.function.v1.RemoveRequest"> & {
  * Use `create(RemoveRequestSchema)` to create a new message.
  */
 export const RemoveRequestSchema: GenMessage<RemoveRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 26);
+  messageDesc(file_kild_function_v1_function, 29);
 
 /**
  * @generated from message kild.function.v1.RemoveResponse
@@ -1236,7 +1364,7 @@ export type RemoveResponse = Message<"kild.function.v1.RemoveResponse"> & {
  * Use `create(RemoveResponseSchema)` to create a new message.
  */
 export const RemoveResponseSchema: GenMessage<RemoveResponse> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 27);
+  messageDesc(file_kild_function_v1_function, 30);
 
 /**
  * @generated from message kild.function.v1.ListRequest
@@ -1249,7 +1377,7 @@ export type ListRequest = Message<"kild.function.v1.ListRequest"> & {
  * Use `create(ListRequestSchema)` to create a new message.
  */
 export const ListRequestSchema: GenMessage<ListRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 28);
+  messageDesc(file_kild_function_v1_function, 31);
 
 /**
  * @generated from message kild.function.v1.ListResponse
@@ -1266,7 +1394,7 @@ export type ListResponse = Message<"kild.function.v1.ListResponse"> & {
  * Use `create(ListResponseSchema)` to create a new message.
  */
 export const ListResponseSchema: GenMessage<ListResponse> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 29);
+  messageDesc(file_kild_function_v1_function, 32);
 
 /**
  * @generated from message kild.function.v1.LogsRequest
@@ -1304,7 +1432,7 @@ export type LogsRequest = Message<"kild.function.v1.LogsRequest"> & {
  * Use `create(LogsRequestSchema)` to create a new message.
  */
 export const LogsRequestSchema: GenMessage<LogsRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 30);
+  messageDesc(file_kild_function_v1_function, 33);
 
 /**
  * @generated from message kild.function.v1.LogsResponse
@@ -1328,7 +1456,7 @@ export type LogsResponse = Message<"kild.function.v1.LogsResponse"> & {
  * Use `create(LogsResponseSchema)` to create a new message.
  */
 export const LogsResponseSchema: GenMessage<LogsResponse> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 31);
+  messageDesc(file_kild_function_v1_function, 34);
 
 /**
  * @generated from message kild.function.v1.SocketOpen
@@ -1368,7 +1496,7 @@ export type SocketOpen = Message<"kild.function.v1.SocketOpen"> & {
  * Use `create(SocketOpenSchema)` to create a new message.
  */
 export const SocketOpenSchema: GenMessage<SocketOpen> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 32);
+  messageDesc(file_kild_function_v1_function, 35);
 
 /**
  * @generated from message kild.function.v1.SocketFrame
@@ -1392,7 +1520,7 @@ export type SocketFrame = Message<"kild.function.v1.SocketFrame"> & {
  * Use `create(SocketFrameSchema)` to create a new message.
  */
 export const SocketFrameSchema: GenMessage<SocketFrame> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 33);
+  messageDesc(file_kild_function_v1_function, 36);
 
 /**
  * SocketClose is a close in either direction. Codes 1005 (none given) and
@@ -1417,7 +1545,7 @@ export type SocketClose = Message<"kild.function.v1.SocketClose"> & {
  * Use `create(SocketCloseSchema)` to create a new message.
  */
 export const SocketCloseSchema: GenMessage<SocketClose> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 34);
+  messageDesc(file_kild_function_v1_function, 37);
 
 /**
  * @generated from message kild.function.v1.SocketRequest
@@ -1454,7 +1582,7 @@ export type SocketRequest = Message<"kild.function.v1.SocketRequest"> & {
  * Use `create(SocketRequestSchema)` to create a new message.
  */
 export const SocketRequestSchema: GenMessage<SocketRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 35);
+  messageDesc(file_kild_function_v1_function, 38);
 
 /**
  * @generated from message kild.function.v1.SocketAccepted
@@ -1480,7 +1608,7 @@ export type SocketAccepted = Message<"kild.function.v1.SocketAccepted"> & {
  * Use `create(SocketAcceptedSchema)` to create a new message.
  */
 export const SocketAcceptedSchema: GenMessage<SocketAccepted> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 36);
+  messageDesc(file_kild_function_v1_function, 39);
 
 /**
  * @generated from message kild.function.v1.SocketResponse
@@ -1526,7 +1654,7 @@ export type SocketResponse = Message<"kild.function.v1.SocketResponse"> & {
  * Use `create(SocketResponseSchema)` to create a new message.
  */
 export const SocketResponseSchema: GenMessage<SocketResponse> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 37);
+  messageDesc(file_kild_function_v1_function, 40);
 
 /**
  * @generated from message kild.function.v1.SetDataApiRequest
@@ -1561,7 +1689,7 @@ export type SetDataApiRequest = Message<"kild.function.v1.SetDataApiRequest"> & 
  * Use `create(SetDataApiRequestSchema)` to create a new message.
  */
 export const SetDataApiRequestSchema: GenMessage<SetDataApiRequest> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 38);
+  messageDesc(file_kild_function_v1_function, 41);
 
 /**
  * DataAccess is one function's way to the data API. A request goes to
@@ -1608,7 +1736,7 @@ export type DataAccess = Message<"kild.function.v1.DataAccess"> & {
  * Use `create(DataAccessSchema)` to create a new message.
  */
 export const DataAccessSchema: GenMessage<DataAccess> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 39);
+  messageDesc(file_kild_function_v1_function, 42);
 
 /**
  * @generated from message kild.function.v1.SetDataApiResponse
@@ -1621,7 +1749,7 @@ export type SetDataApiResponse = Message<"kild.function.v1.SetDataApiResponse"> 
  * Use `create(SetDataApiResponseSchema)` to create a new message.
  */
 export const SetDataApiResponseSchema: GenMessage<SetDataApiResponse> = /*@__PURE__*/
-  messageDesc(file_kild_function_v1_function, 40);
+  messageDesc(file_kild_function_v1_function, 43);
 
 /**
  * @generated from enum kild.function.v1.Tier
@@ -1806,6 +1934,20 @@ export const FunctionService: GenService<{
     methodKind: "unary";
     input: typeof SetDataApiRequestSchema;
     output: typeof SetDataApiResponseSchema;
+  },
+  /**
+   * Compiles an artifact the runner holds, in a process that runs no function,
+   * for exactly this target (capabilities.compiled_target, D367). The core asks
+   * only the runners on its own machine, signs the answer and hands it to the
+   * others as Artifact.compiled. NOT_FOUND: send the artifact first.
+   * FAILED_PRECONDITION: this runner cannot compile for that target.
+   *
+   * @generated from rpc kild.function.v1.FunctionService.CompileArtifact
+   */
+  compileArtifact: {
+    methodKind: "server_streaming";
+    input: typeof CompileArtifactRequestSchema;
+    output: typeof CompileArtifactResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_kild_function_v1_function, 0);

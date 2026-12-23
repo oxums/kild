@@ -217,6 +217,19 @@ Rotate now, rotation schedules and secret age warnings for sealed variables (D20
 | Scopes | instance, project |
 | Environment | `KILD_FLAGS_ROTATION` |
 
+### `flags.spin`
+
+**Spin applications** · _visible to the dashboard_
+
+Import a Spin application: its components become WebAssembly functions, its stores and databases Kild's own.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, project |
+| Environment | `KILD_FLAGS_SPIN` |
+
 ### `flags.static`
 
 **Static sites** · _visible to the dashboard_

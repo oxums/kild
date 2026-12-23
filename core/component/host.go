@@ -52,6 +52,8 @@ type Options struct {
 	Desired func(ctx context.Context, instanceID string) (json.RawMessage, error)
 	// Pins returns the packages of a component that were installed from an index (D362). nil: none.
 	Pins func(ctx context.Context, componentID string) []PackagePin
+	// Wasm runs components written as WebAssembly. nil: they are refused.
+	Wasm *WasmRunner
 }
 
 // Host runs and supervises component instances. Safe for concurrent use.
@@ -242,6 +244,7 @@ type ComponentInfo struct {
 	Stability      string              `json:"stability,omitempty"`    // stable (or empty), beta, experimental
 	Tier           Tier                `json:"tier"`                   // published support tier (D99)
 	Package        *PackageRef         `json:"package,omitempty"`      // the drop-in package it came from
+	Sandbox        *WasmSandbox        `json:"sandbox,omitempty"`      // mode wasm: what holds it
 	// Requirements are the programs it declares it needs (D114); the API shows them checked, as require.RequirementStatus.
 	Requirements []require.Requirement `json:"-"`
 }
@@ -282,6 +285,7 @@ func (h *Host) toInfo(def Definition, info *componentv1.GetInfoResponse) *Compon
 		out.Contracts[c.Name] = c.Versions
 	}
 	out.Stability, out.Tier, out.Package = info.Stability, tierOf(def, info.Stability), def.Package
+	out.Sandbox = h.sandbox(def.Mode, def.Permissions)
 	out.Requirements = append(slices.Clone(def.Requirements), require.FromProto(info.Requirements)...)
 	lim := schema.Limits{MaxDepth: setSchemaDepth.Get(h.cfg, config.Instance)}
 	out.SchemaIssues = schema.Lint(out.InstanceSchema, lim)
@@ -793,12 +797,16 @@ func (h *Host) startSpec(def Definition, instanceID string, sink func(LogLine)) 
 	if sockDir == "" {
 		sockDir = os.TempDir()
 	}
-	return startSpec{
+	s := startSpec{
 		def: def, instanceID: instanceID, stateDir: dir, token: randHex(32),
 		socket:    filepath.Join(sockDir, "kild-"+shortID(instanceID)+"-"+randHex(3)+".sock"),
 		transport: setTransport.Get(h.cfg, config.Instance), logLevel: setLogLevel.Get(h.cfg, config.Instance),
 		maxLine: setLogMaxLine.Get(h.cfg, config.Instance), handshake: setHandshakeTimeout.Get(h.cfg, config.Instance), sink: sink,
-	}, nil
+	}
+	if def.Mode == ModeWasm {
+		s.wasm, s.wasmErr = h.wasmOptions(def, instanceID, s.logLevel)
+	}
+	return s, nil
 }
 
 func (h *Host) stateDir(instanceID string) (string, error) {

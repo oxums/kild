@@ -873,6 +873,34 @@ How long getting a language's WebAssembly toolchain may take. Only the first com
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_WASM_BUILD_TOOLCHAIN_TIMEOUT` |
 
+### `functions.wasm.cache.max_bytes`
+
+**Shared compiled functions, disk space** · _advanced_
+
+How much compiled code Kild keeps to hand to runners (wasm-compiled in its data directory). When it is full, what was not used for the longest time goes first and is compiled again when it is needed.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `5368709120` |
+| Unit | B |
+| Range | 1.048576e+06 – 1.099511627776e+12 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_WASM_CACHE_MAX_BYTES` |
+
+### `functions.wasm.cache.shared`
+
+**Share compiled functions** · _advanced_
+
+Compile a WebAssembly function once for all runners with the same processor features, instead of once on each. Counts from the second f/wasm instance on. Kild signs what is shared and every runner checks the signature before it loads it. Off: each runner compiles for itself.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_WASM_CACHE_SHARED` |
+
 ### `functions.wasm.max_imports`
 
 **Component interfaces** · _advanced_

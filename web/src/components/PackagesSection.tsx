@@ -22,6 +22,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
 import { packagesApi, packagesKey, type ComponentPackage } from "./api";
+import { SandboxChip } from "./SandboxChip";
 import { TierBadge } from "./TierBadge";
 
 export function PackagesSection() {
@@ -236,6 +237,7 @@ function PackageRow({ p, onRemove, onReplace }: { p: ComponentPackage; onRemove(
         <span className="min-w-0 truncate text-[14px] font-medium">{p.id || p.file}</span>
         {p.version && <span className="rounded-full bg-tint/[0.05] px-1.5 font-mono text-[11px] text-fg-subtle">v{p.version}</span>}
         <TierBadge tier={p.tier} pkg={p} />
+        <SandboxChip sandbox={p.sandbox} />
         {p.mode === "native" && (
           <Tip content="A native library (.so/.dll/.dylib) that runs in its own kild-shim process, so a crash in it never reaches Kild.">
             <span className="inline-flex h-5 items-center gap-1 rounded-full bg-tint/[0.06] px-1.5 text-[10.5px] font-medium text-fg-muted">
@@ -262,7 +264,7 @@ function PackageRow({ p, onRemove, onReplace }: { p: ComponentPackage; onRemove(
         {!!p.platforms?.length && (
           <>
             <span>·</span>
-            <span className={cn(!p.platforms.includes(p.platform) && "text-crashed")}>{p.platforms.join(", ")}</span>
+            {p.mode === "wasm" ? <span className="font-sans">any platform</span> : <span className={cn(!p.platforms.includes(p.platform) && "text-crashed")}>{p.platforms.join(", ")}</span>}
           </>
         )}
         <span>·</span>

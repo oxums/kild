@@ -30,7 +30,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`cluster`](/reference/settings/cluster/) | 33 |
 | [`coding`](/reference/settings/coding/) | 18 |
 | [`compat`](/reference/settings/compat/) | 7 |
-| [`component`](/reference/settings/component/) | 54 |
+| [`component`](/reference/settings/component/) | 67 |
 | [`conformance`](/reference/settings/conformance/) | 9 |
 | [`connect`](/reference/settings/connect/) | 14 |
 | [`cronmon`](/reference/settings/cronmon/) | 9 |
@@ -47,15 +47,15 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`envs`](/reference/settings/envs/) | 19 |
 | [`events`](/reference/settings/events/) | 6 |
 | [`files`](/reference/settings/files/) | 8 |
-| [`flags`](/reference/settings/flags/) | 20 |
-| [`functions`](/reference/settings/functions/) | 66 |
+| [`flags`](/reference/settings/flags/) | 21 |
+| [`functions`](/reference/settings/functions/) | 68 |
 | [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |
 | [`geoip`](/reference/settings/geoip/) | 6 |
 | [`helpers`](/reference/settings/helpers/) | 33 |
 | [`iac`](/reference/settings/iac/) | 2 |
 | [`image`](/reference/settings/image/) | 3 |
-| [`imports`](/reference/settings/imports/) | 2 |
+| [`imports`](/reference/settings/imports/) | 8 |
 | [`insight`](/reference/settings/insight/) | 31 |
 | [`inspector`](/reference/settings/inspector/) | 16 |
 | [`jobs`](/reference/settings/jobs/) | 11 |

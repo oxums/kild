@@ -2,7 +2,7 @@
 
 How the rest of Phase 4 ([15-roadmap.md](15-roadmap.md) "Phase 4: Isolation and scale") is split between parallel agents working in one tree. Read `CLAUDE.md` first; its rules apply to everything. Three plans run beside this one and are not repeated here: `f/wasm` W0 and W1 (being built), KV and queue connection strings ([32-kv-queue-compat-plan.md](32-kv-queue-compat-plan.md)) and kild-tcp-over-http ([31-tcp-over-http-plan.md](31-tcp-over-http-plan.md)). P4b is out of scope.
 
-This file is the plan, written on 2026-12-21 from a code audit and two research passes (design and backend engineering). Built so far: `nodes` (D350, its CI jobs are green), `pitr` (D351), `iacts` (D352), `mesh` (D353), `placement` (D356, its CI job is green), `automations` (D354, not run with a real model yet), `wasm2` (D355), `index` (D362; Kild's own index does not exist yet), `presets` (D361), `microvm` (D357; its CI job `linux-kvm` is green, and no guest kernel is released yet) and `wasm4` (D363, its CI job `languages` is green), all on 2026-12-22. Decisions are D350 to D370, all Proposed until the owner answers the questions below and the builder of each package confirms them against the code and writes them in [01-decisions.md](01-decisions.md).
+This file is the plan, written on 2026-12-21 from a code audit and two research passes (design and backend engineering). Built so far: `nodes` (D350, its CI jobs are green), `pitr` (D351), `iacts` (D352), `mesh` (D353), `placement` (D356, its CI job is green), `automations` (D354, not run with a real model yet), `wasm2` (D355), `index` (D362; Kild's own index does not exist yet), `presets` (D361), `microvm` (D357; its CI job `linux-kvm` is green, and no guest kernel is released yet), `wasm4` (D363, its CI job `languages` is green), all on 2026-12-22, and `wasm5` (D367, its CI is green) on 2026-12-23. Decisions are D350 to D370, all Proposed until the owner answers the questions below and the builder of each package confirms them against the code and writes them in [01-decisions.md](01-decisions.md).
 
 **Wave 1 is `nodes`, `pitr` and `iacts`.** None of the three waits for an owner answer, they share almost no files, and most of their behaviour can be proven without a second machine. Their briefs are complete enough to hand over as they are.
 
@@ -63,12 +63,12 @@ Read from the code on 2026-12-21 (`58efd5d1`). Done means usable end to end; par
 | More components | `e/ts` | **Dropped: done** (D109) | `plugins/egress/ts/` | Nothing |
 | More components | `e/cf` | Missing | `n/cf` is a different thing: a Cloudflare Tunnel for incoming traffic (`plugins/ingress/cf/`) | Everything |
 | More components | `f/source` presets | Built (D361) | Nine languages (`plugins/function/source/preset.go`, `presets/`) | The first green run of the CI job `presets` |
-| More components | `f/wasm` W0 to W4 | Built (D334 to D342, D355, D358, D363) | `tools/f-wasm/`, `plugins/function/wasm/`, `core/dataapi/sql/`, `core/functions/compile.go` | W5 is below |
+| More components | `f/wasm` W0 to W5 | Built (D334 to D342, D355, D358, D363, D367) | `tools/f-wasm/`, `plugins/function/wasm/`, `core/dataapi/sql/`, `core/functions/compile.go` | Spin apps from their real registries on a real server |
 | Ecosystem | Package signing and trust tiers | **Dropped: done** (D99) | `core/component/packages.go`, `minisign.go`, `tier.go`, `negotiate.go`; unsigned packages refused unless `component.packages.allow_unsigned`; `kild components pack` | Nothing in the code. The release key does not exist (Q9) |
 | Ecosystem | Component index | Missing | Upload and rescan of `.kpkg` files (`core/api/ops_packages.go`) | Browse, install, update, revoke |
 | Ecosystem | TypeScript component SDK | **Dropped: done** in P3 | `sdk/ts` | Nothing |
 | Ecosystem | Rust and Python component SDKs | Built 2026-12-22 (was: missing) | The native ABI header (`sdk/native/kild_component.h`). `sdk/clients` holds sandbox API clients, not component SDKs | Both |
-| Ecosystem | WASM components | Missing | Design only ([04-component-system.md](04-component-system.md)) | The run mode; part of `wasm5` |
+| Ecosystem | WASM components | Built 2026-12-23 (was: missing) | `core/component/wasm.go`, `core/component/wasmhost/`, `tools/f-wasm/src/component.rs` ([04-component-system.md](04-component-system.md#webassembly-built-d367)) | Only chat, dns and egress; a Rust SDK only |
 | AI | Automations | Missing | Headless coding tasks that open pull requests (`core/coding/coding.go`), the event catalog with patterns (`core/webhooks/catalog.go`, `core/notify`), schedules, spend limits (D193) | Triggers, the automation itself. Also open from P3: `kild agent task run`, an egress allow-list for coding sandboxes |
 | IaC | The TypeScript SDK | Missing | The file format, plan, apply and pull (`core/iac/`, `cmd/kild/iac.go`), a JSON Schema at `/v1/schemas/project-file.json` | Everything. `spec.config` is an open map in that schema, so there is nothing to autocomplete from yet |
 
@@ -981,6 +981,8 @@ export default defineProject({ project: "shop", environments: ["production", "st
 **Exit checks.** An egress component in Rust and a storage component in Python pass their conformance suites and install as `.kpkg`.
 
 #### `wasm5`: Spin apps, a shared cache, WASM components (D367)
+
+**Built 2026-12-23.** Where the code differs from this brief: the cache is between runners, not nodes, because no function runs on a node yet (D356 left them on the server), so it does nothing on a server with one `f/wasm`; the setting is on and counts from the second one. The key of a cache entry is Wasmtime's own compatibility hash plus the few settings it leaves out. Wasm components are compiled at every start and take no part in the cache. The runner has Spin's interfaces for variables, key-value and Postgres in version 2.0.0, which the brief did not ask for and an imported application needs to run. Only the kinds chat, dns and egress run as WebAssembly: the others stream or need the host. The flag is `flags.spin` and turns off the import only. The parity test imports an application of two components and runs it on a real key-value store; its databases are pretend ones, so the Postgres half is `TestSpinPostgresReal`.
 
 **Scope.** Phase W5: import a Spin application, share compiled code between nodes, and run Kild components as `.wasm` with the same host crate.
 

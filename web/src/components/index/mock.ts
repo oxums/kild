@@ -141,7 +141,7 @@ export function createMockIndex(server: Pick<MockServer, "publish">, opts: { ste
     }),
     item({
       id: "dns/meridian", kind: "dns", name: "Meridian DNS", icon: "signpost", publisher: "Halden Labs", summary: "Writes the DNS records of your domains at Meridian, wildcard certificates included.", tags: ["domains", "acme"],
-      versions: [ver(8, { version: "1.2.0", size: 4.2 * MB, changes: "Wildcard certificates.", permissions: [perm("internet", "It writes the records.", ["api.meridian.example.com"])] })],
+      versions: [ver(8, { version: "1.2.0", platforms: ["wasm"], size: 1.1 * MB, changes: "Wildcard certificates.", permissions: [perm("internet", "It writes the records.", ["api.meridian.example.com"])] })],
     }),
     item({
       id: "dns/atoll", kind: "dns", name: "Atoll", publisher: "Kild", tier: "official", summary: "Answers DNS for *.internal names on this server only.", icon: "palmtree", tags: ["domains", "local"],

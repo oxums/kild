@@ -21,6 +21,10 @@
 // method is the gRPC path ("/kild.component.v1.ComponentService/GetInfo",
 // "/kild.egress.v1.EgressService/Ensure"). Calls are unary: streaming RPCs
 // need process mode.
+//
+// What loads the library is in nativelib. This package only turns such a
+// Library into a component, and components in WebAssembly (core/component/wasmhost)
+// use it the same way.
 package nativeshim
 
 import (
@@ -40,35 +44,15 @@ import (
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
-// ABIVersion is the C ABI this shim speaks.
-const ABIVersion = 1
-
 // HealthMethod is the optional health call; a library answering Unimplemented counts as healthy.
 const HealthMethod = "/kild.native.v1.Native/Health"
 
-// Library is a loaded native component. The real one is Open's; tests use Go stand-ins.
+// Library is a component that answers calls: a loaded native one (nativelib),
+// one in WebAssembly (wasmhost), or a Go stand-in in tests.
 type Library interface {
 	// Call runs one unary method. A non-nil error is a *connect.Error.
 	Call(ctx context.Context, method string, req []byte) ([]byte, error)
 	Close()
-}
-
-// Env is what the library's kild_v1_init receives, as JSON.
-type Env struct {
-	InstanceID string `json:"instanceId"`
-	StateDir   string `json:"stateDir"`
-	LogLevel   string `json:"logLevel"`
-}
-
-// Main runs the shim for the library at path, in process mode. It never returns.
-func Main(path string, logLevel string) {
-	sdk.Main(func(env *sdk.Env) (*sdk.Plugin, error) {
-		lib, err := Open(path, Env{InstanceID: env.InstanceID, StateDir: env.StateDir, LogLevel: logLevel})
-		if err != nil {
-			return nil, err
-		}
-		return NewPlugin(context.Background(), lib)
-	})
 }
 
 func method(name string) string { return "/" + componentv1connect.ComponentServiceName + "/" + name }
@@ -83,7 +67,7 @@ func callProto(ctx context.Context, lib Library, name string, req, resp proto.Me
 		return err
 	}
 	if err := proto.Unmarshal(out, resp); err != nil {
-		return fmt.Errorf("the library's %s answer is not a valid %T: %w", name, resp, err)
+		return fmt.Errorf("its %s answer is not a valid %T: %w", name, resp, err)
 	}
 	return nil
 }
@@ -95,7 +79,7 @@ func NewPlugin(ctx context.Context, lib Library) (*sdk.Plugin, error) {
 	info := &componentv1.GetInfoResponse{}
 	if err := callProto(ctx, lib, "GetInfo", &componentv1.GetInfoRequest{}, info); err != nil {
 		lib.Close()
-		return nil, fmt.Errorf("the library's GetInfo failed: %w", err)
+		return nil, fmt.Errorf("its GetInfo failed: %w", err)
 	}
 	contracts := map[string][]string{}
 	for _, c := range info.Contracts {
@@ -220,11 +204,11 @@ func (rawCodec) Unmarshal(b []byte, v any) error {
 	return nil
 }
 
-// statusError turns a library's return code and message into a connect error.
-func statusError(code int32, msg []byte) error {
+// StatusError turns a library's return code and message into a connect error.
+func StatusError(code int32, msg []byte) error {
 	text := strings.TrimSpace(string(msg))
 	if text == "" {
-		text = fmt.Sprintf("the native library returned code %d", code)
+		text = fmt.Sprintf("the component returned code %d", code)
 	}
 	if code < 1 || code > 16 {
 		return connect.NewError(connect.CodeUnknown, errors.New(text))

@@ -2,7 +2,8 @@
 //!
 //! Every project gets an l7 path: its TCP is redirected to `port` on the network's gateway, where a
 //! real component would run its proxy. The paths are kept in the instance's state folder, so a project
-//! keeps its path across restarts.
+//! keeps its path across restarts. As WebAssembly it has no folder and keeps them in memory: Kild asks for
+//! every path again after a start, and a project's id is always the same.
 
 use std::collections::BTreeMap;
 use std::net::IpAddr;
@@ -41,7 +42,8 @@ struct Hello {
 
 impl Hello {
     fn new(env: Env) -> Result<Self> {
-        let paths = Paths::open(env.state_dir.join("paths.json"))?;
+        let folder = Some(&env.state_dir).filter(|d| !d.as_os_str().is_empty()); // WebAssembly has none
+        let paths = Paths::open(folder.map(|d| d.join("paths.json")))?;
         Ok(Self { env, config: Mutex::default(), paths: Mutex::new(paths) })
     }
 }
@@ -127,18 +129,19 @@ impl EgressService for Hello {
     }
 }
 
-/// Each project's path id, kept in a file.
+/// Each project's path id, kept in a file when there is one.
 struct Paths {
-    file: PathBuf,
+    file: Option<PathBuf>,
     ids: BTreeMap<String, String>,
 }
 
 impl Paths {
-    fn open(file: PathBuf) -> Result<Self> {
-        let ids = match fs::read(&file) {
-            Ok(b) => serde_json::from_slice(&b).map_err(|e| format!("{} is damaged: {e}. Delete it, and every project gets a new path", file.display()))?,
+    fn open(file: Option<PathBuf>) -> Result<Self> {
+        let Some(path) = &file else { return Ok(Self { file, ids: BTreeMap::new() }) };
+        let ids = match fs::read(path) {
+            Ok(b) => serde_json::from_slice(&b).map_err(|e| format!("{} is damaged: {e}. Delete it, and every project gets a new path", path.display()))?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => BTreeMap::new(),
-            Err(e) => return Err(format!("cannot read {}: {e}", file.display()).into()),
+            Err(e) => return Err(format!("cannot read {}: {e}", path.display()).into()),
         };
         Ok(Self { file, ids })
     }
@@ -158,9 +161,10 @@ impl Paths {
 
     /// Through a second file, so a crash never leaves half of one.
     fn save(&self) -> io::Result<()> {
-        let new = self.file.with_extension("new");
+        let Some(file) = &self.file else { return Ok(()) };
+        let new = file.with_extension("new");
         fs::write(&new, serde_json::to_vec(&self.ids)?)?;
-        fs::rename(new, &self.file)
+        fs::rename(new, file)
     }
 }
 
@@ -171,11 +175,13 @@ mod tests {
     #[test]
     fn a_project_keeps_its_path() {
         let file = std::env::temp_dir().join(format!("hello-egress-{}.json", std::process::id()));
-        let id = Paths::open(file.clone()).unwrap().ensure("shop").unwrap();
-        let mut again = Paths::open(file.clone()).unwrap();
+        let open = || Paths::open(Some(file.clone())).unwrap();
+        let id = open().ensure("shop").unwrap();
+        let mut again = open();
         assert_eq!(again.ids["shop"], id);
         again.release("shop").unwrap();
-        assert!(Paths::open(file.clone()).unwrap().ids.is_empty());
+        assert!(open().ids.is_empty());
+        assert_eq!(Paths::open(None).unwrap().ensure("shop").unwrap(), id, "the same without a folder");
         fs::remove_file(file).unwrap();
     }
 }

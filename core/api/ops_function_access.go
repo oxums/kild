@@ -222,7 +222,7 @@ func (s *Server) openSQL(ctx context.Context, res dataapi.Resource) (sqlapi.Data
 		return sqlapi.Database{}, dataapi.ErrUnknown
 	}
 	engine := s.engineOf(r)
-	if r.Kind != domain.KindService || !slices.Contains(sqlEngines, engine) {
+	if r.Kind != domain.KindService && r.Kind != domain.KindDatabase || !slices.Contains(sqlEngines, engine) {
 		return sqlapi.Database{Engine: "none"}, nil // sqlapi says what does
 	}
 	if fn, ok := dataapi.Caller(ctx); ok {
@@ -422,7 +422,7 @@ type FunctionLanguageView struct {
 type FunctionConnectionView struct {
 	ID        string                `json:"id"`
 	Name      string                `json:"name"`
-	Kind      string                `json:"kind" doc:"kv, queue, bucket or service (a database)."`
+	Kind      string                `json:"kind" doc:"kv, queue, bucket, database, or service (a database in a container of its own)."`
 	Engine    string                `json:"engine,omitempty" doc:"A database's: postgres, mysql."`
 	Access    []string              `json:"access" nullable:"false" enum:"read,write,publish,consume" doc:"What the function's token may do there."`
 	Variables []string              `json:"variables" nullable:"false" doc:"The function's variables that make the connection."`
@@ -486,7 +486,7 @@ func (s *Server) functionConnection(c functions.Connection) (FunctionConnectionV
 	if v.Access == nil {
 		v.Access = []string{}
 	}
-	if c.Resource.Kind == domain.KindService {
+	if c.Resource.Kind == domain.KindService || c.Resource.Kind == domain.KindDatabase {
 		v.Engine = s.engineOf(c.Resource)
 	}
 	path := functions.DataPath(c.Resource, v.Engine)

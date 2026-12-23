@@ -465,6 +465,9 @@ func (s *Service) buildComponent(ctx context.Context, in CompileRequest, l *pres
 		if last != "" && ctx.Err() == nil {
 			err = fmt.Errorf("%w (it ended with: %s)", err, strings.Join(strings.Fields(last), " "))
 		}
+		if ctx.Err() == nil && strings.Contains(strings.ToLower(err.Error()), "no space left on device") {
+			err = fmt.Errorf("%w. %s, then compile again", err, diskFull)
+		}
 		return nil, fmt.Errorf("the build did not work: %w", err)
 	}
 	defer func() { // it was only the way here

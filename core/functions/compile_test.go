@@ -621,7 +621,7 @@ func TestCompileResults(t *testing.T) {
 	w := newCompileWorld(t)
 	w.refused("a compiler that crashed", output{out: "boom", code: "101"}, CompileErrors, "does not compile")
 	w.refused("no component and no error", output{code: "0"}, CompileErrors, "does not compile")
-	w.refused("a broken builder", output{err: errors.New("no space left on device")}, CompileFailed, "no space left")
+	w.refused("a broken builder", output{err: errors.New("no space left on device")}, CompileFailed, "no space left on device. The disk is full: free space")
 	w.refused("nothing exported", output{wasm: comp(nil, nil, 0), code: "0"}, CompileErrors, "exports no HTTP handler", "starter")
 	w.refused("not a component", output{wasm: []byte("\x7fELF1234567"), code: "0"}, CompileErrors, "WebAssembly component")
 }

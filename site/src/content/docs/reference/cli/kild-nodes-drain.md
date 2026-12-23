@@ -9,9 +9,10 @@ sidebar:
 
 Move work away, so the machine can be switched off
 
-Closes the node for new work and pauses what nobody uses, memory and files kept.
-Sandboxes in use are waited for, up to cluster.drain.timeout; after that the node
-asks: --force pauses them too, --cancel goes back. The node stays closed for new
+Closes the node for new work and pauses sandboxes nobody uses, memory and files
+kept. Services without a volume start on other nodes first, then stop here. A
+service with a volume stays until you move it (kild volumes move). Sandboxes in use are waited for, up to cluster.drain.timeout; after that the node
+asks: --force pauses them too and moves services with their data, --cancel goes back. The node stays closed for new
 work until kild nodes uncordon.
 
 ## Usage
@@ -26,7 +27,7 @@ kild nodes drain <node> [flags]
 |---|---|---|---|
 | `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
 | `--cancel` | `bool` | `false` | end the drain and go back to how the node was |
-| `--force` | `bool` | `false` | pause sandboxes in use too, now |
+| `--force` | `bool` | `false` | now: pause sandboxes in use too, and move services with their data |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |

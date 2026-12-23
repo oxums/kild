@@ -14,8 +14,14 @@ starts it on the other node. Until it runs there nothing is given up: a move tha
 fails or is cancelled leaves the service where it was, with its data. The old copy
 stays closed for placement.move.keep_old (7 days).
 
+kild follows the move until it is over. Ctrl+C stops following, not the move: run
+the command again without flags to follow it again, or with --cancel to cancel it.
+With --json it answers at once and follows nothing.
+
 When the node the volume is on is lost, its data cannot be copied. Bring that node
-back, or start from the newest backup on another one with --from-backup.
+back, or start from the newest backup on another one with --from-backup. Kild then
+restores the backup beside the volume; look at it, then swap it in with
+kild backup restores swap.
 
 ## Usage
 
@@ -26,7 +32,9 @@ kild volumes move <volume> [flags]
 ## Examples
 
 ```sh
+  kild volumes move pgdata --plan          # where it can go, and what it costs
   kild volumes move pgdata --to berlin-1
+  kild volumes move pgdata                 # follow the move that is on its way
   kild volumes move pgdata --cancel
   kild volumes move pgdata --to berlin-1 --from-backup   # its node is lost
 ```
@@ -35,12 +43,19 @@ kild volumes move <volume> [flags]
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
 | `--cancel` | `bool` | `false` | cancel the move that is on its way |
 | `--empty` | `bool` | `false` | start with nothing |
 | `--from-backup` | `bool` | `false` | start from the newest backup: for a volume whose node is lost |
+| `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
 | `--no-wait` | `bool` | `false` | do not follow the move |
+| `--plan` | `bool` | `false` | only show where it can go, how long it takes and why other nodes cannot take it |
+| `--poll` | `duration` | `1s` | how often the move is checked while following it; env KILD_POLL |
+| `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
 | `--source-is-off` | `bool` | `false` | I made sure the lost node is switched off (asked for when the volume is on shared storage) |
+| `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
 | `--to` | `string` | none | the node, by name or id; server is the server's own machine (default: ask, or the best one) |
+| `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
 | `--use-copy` | `bool` | `false` | start with the copy an earlier move left there |
 
 ## Global flags

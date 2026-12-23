@@ -9,8 +9,10 @@ sidebar:
 
 Remove a node and delete what is on it
 
-Deletes the sandboxes, snapshots and dev boxes on the node; then its certificate
-stops working. On a node nobody can reach nothing can be stopped: what was on it
+Services without a volume start on other nodes first. Then the sandboxes, snapshots
+and dev boxes on the node are deleted, and its certificate stops working. A node
+with a volume, or with a copy of one that may hold data nothing else has, is
+refused: move or delete that first (kild nodes where, kild volumes move). On a node nobody can reach nothing can be stopped: what was on it
 is marked lost, and kild says what may still run there.
 
 --leave-work does the same with a connected node, for one that is broken or that

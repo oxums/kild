@@ -12,8 +12,18 @@ Download an object (to a file named after the key, or - for stdout)
 ## Usage
 
 ```sh
-kild buckets get <bucket> <key> [file|-]
+kild buckets get <bucket> <key> [file|-] [flags]
 ```
+
+## Flags
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
+| `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
+| `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
+| `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
+| `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
 
 ## Global flags
 

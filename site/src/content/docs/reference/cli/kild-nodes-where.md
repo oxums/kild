@@ -9,6 +9,10 @@ sidebar:
 
 Which node each replica and volume of the linked environment is on, and why
 
+Lists every replica and volume of the linked environment with its node, and why it
+is there. Replicas count from 0, as in kild shell --replica. One that waits says
+what is wrong with each node. Old copies of moved volumes are listed too.
+
 ## Usage
 
 ```sh

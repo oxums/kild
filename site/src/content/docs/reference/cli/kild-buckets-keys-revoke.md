@@ -12,8 +12,18 @@ Revoke a key; clients using it fail at once (asks first)
 ## Usage
 
 ```sh
-kild buckets keys revoke <bucket> <access-key-id>
+kild buckets keys revoke <bucket> <access-key-id> [flags]
 ```
+
+## Flags
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
+| `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
+| `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
+| `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
+| `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
 
 ## Global flags
 

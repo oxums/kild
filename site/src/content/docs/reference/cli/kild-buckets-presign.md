@@ -19,9 +19,14 @@ kild buckets presign <bucket> <key> [flags]
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
 | `--download` | `bool` | `false` | browsers save the file instead of opening it |
 | `--expires` | `duration` | none | how long the link works (default: s3.gateway.presign_default_expiry) |
+| `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
 | `--put` | `bool` | `false` | a link that uploads (HTTP PUT) instead of reading |
+| `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
+| `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
+| `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
 
 ## Global flags
 

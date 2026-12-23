@@ -31,7 +31,7 @@ func TestDeleteBackendInUse(t *testing.T) {
 	ok(t, h.Start(ctx))
 	t.Cleanup(func() { _ = h.Close(ctx) })
 	a := &Agent{cfg: cfg, log: slog.New(slog.NewTextHandler(io.Discard, nil)), host: h}
-	_, err = h.Create(ctx, component.CreateRequest{ID: "agent-vms", Component: fake.ID, Name: "vms", Config: json.RawMessage(`{}`)})
+	_, err = h.Create(ctx, component.CreateRequest{ID: "agent-vms", Component: fake.ID, Name: "vms", Config: json.RawMessage(`{"namespace":"kild"}`)})
 	ok(t, err)
 	conn, err := h.Conn("agent-vms")
 	ok(t, err)
@@ -40,17 +40,17 @@ func TestDeleteBackendInUse(t *testing.T) {
 		_, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: &containerv1.WorkloadSpec{WorkloadId: "w1", Image: &containerv1.Image{Ref: "nginx"}}}))
 		return err == nil
 	})
-	if err := a.del(ctx, "vms"); !errors.Is(err, errInUse) || !strings.Contains(err.Error(), "one service") {
+	if err := a.del(ctx, "vms"); !errors.Is(err, component.ErrInUse) || !strings.Contains(err.Error(), "one service") {
 		t.Fatalf("deleted with a workload on it: %v", err)
 	}
 	list, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{}))
 	ok(t, err)
 	// Two instances in one namespace list each other's workloads. Only its own keep one from being deleted.
-	_, err = h.Create(ctx, component.CreateRequest{ID: "agent-vms-2", Component: fake.ID, Name: "vms-2", Config: json.RawMessage(`{}`)})
+	_, err = h.Create(ctx, component.CreateRequest{ID: "agent-vms-2", Component: fake.ID, Name: "vms-2", Config: json.RawMessage(`{"namespace":"kild"}`)})
 	ok(t, err)
 	logs := filepath.Join(instanceDir(state, "agent-vms"), "logs", list.Msg.Workloads[0].Handle)
 	ok(t, os.MkdirAll(logs, 0o700))
-	if err := a.del(ctx, "vms"); !errors.Is(err, errInUse) {
+	if err := a.del(ctx, "vms"); !errors.Is(err, component.ErrInUse) {
 		t.Fatalf("deleted with a workload of its own: %v", err)
 	}
 	ok(t, os.RemoveAll(logs))

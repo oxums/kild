@@ -1024,7 +1024,7 @@ func (s *Server) registerComponents() {
 		Confirm string `query:"confirm" doc:"The instance's exact name."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "delete-component", Method: http.MethodDelete, Path: "/v1/components/{id}", Tags: tags,
-		Summary: "Drain, stop and delete a component instance", Description: "Needs ?confirm=<instance name>. An agent:<name> instance added this way is deleted through the agent; its defaults (agent:container, agent:bridge, agent:dir) can't be. Deleting a model provider (ai/*) also deletes every person's own key for it (PUT /v1/ai/providers/{id}/key), in the same transaction; GET /v1/ai/providers shows admins how many (ownKeyCount).", DefaultStatus: http.StatusNoContent},
+		Summary: "Drain, stop and delete a component instance", Description: "Needs ?confirm=<instance name>. An agent:<name> instance added this way is deleted through the agent; its defaults (agent:container, agent:bridge, agent:dir) can't be. Deleting a model provider (ai/*) also deletes every person's own key for it (PUT /v1/ai/providers/{id}/key), in the same transaction; GET /v1/ai/providers shows admins how many (ownKeyCount). A container backend (c/*) that still runs something, or is turned off so Kild cannot tell, answers 409 component_in_use with what to do.", DefaultStatus: http.StatusNoContent},
 		func(ctx context.Context, in *delIn) (*empty, error) {
 			if err := s.admin(ctx); err != nil {
 				return nil, s.fail(err)
@@ -1055,6 +1055,14 @@ func (s *Server) registerComponents() {
 			}
 			if in.Confirm != snap.Name {
 				return nil, confirmRequired(fmt.Sprintf("Deleting component “%s”", snap.Name), fmt.Sprintf("?confirm=%s (the instance name)", snap.Name))
+			}
+			// One the agent should run (componentView's fix) goes without asking: the agent has its workloads.
+			if _, ok := s.agent.(agentComponents); !ok || !slices.Contains(agent.HostSide, snap.Component) {
+				if err := s.host.Unused(ctx, snap); errors.Is(err, component.ErrInUse) {
+					return nil, problem(http.StatusConflict, "component_in_use", "It can't be deleted yet", err.Error())
+				} else if err != nil {
+					return nil, s.fail(err)
+				}
 			}
 			if snap.Component == github.ID {
 				if err := s.SSO().GitHubAppRemovable(ctx, in.ID); err != nil {

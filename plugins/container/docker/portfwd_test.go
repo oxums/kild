@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
@@ -78,5 +81,20 @@ func TestOneHelperForConnectionsAtOnce(t *testing.T) {
 	// The workload restarted since: its helper is replaced, once.
 	if _, err := b.ensureHelper(context.Background(), "kild-db", "later"); err != nil || made != 2 {
 		t.Errorf("after a restart: %v, %d made", err, made)
+	}
+}
+
+// A daemon that fails is no empty list: Kild would take every workload for gone,
+// and delete the backend with them on it.
+func TestListSaysWhenItCannot(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, `{"message":"shutting down"}`, http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	b := newBackend(&sdk.Env{InstanceID: "list", Logger: slog.New(slog.DiscardHandler)})
+	defer b.close()
+	b.cl = &client{endpoint: srv.URL, base: srv.URL, http: srv.Client(), stream: srv.Client()}
+	if res, err := b.List(t.Context(), connect.NewRequest(&containerv1.ListRequest{})); connect.CodeOf(err) != connect.CodeUnavailable {
+		t.Fatalf("%v, %v", res, err)
 	}
 }

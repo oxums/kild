@@ -157,19 +157,22 @@ func (b *backend) managedFilter(extra map[string][]string) url.Values {
 }
 
 // listAll returns managed workloads and applies not yet backed by a
-// container, filtered by spec labels, oldest first.
-func (b *backend) listAll(ctx context.Context, labels map[string]string) []*containerv1.Workload {
+// container, filtered by spec labels, oldest first. With an error the daemon
+// did not list its containers, so some or all are missing.
+func (b *backend) listAll(ctx context.Context, labels map[string]string) ([]*containerv1.Workload, error) {
 	cl, err := b.conn()
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	q := b.managedFilter(nil)
 	q.Set("all", "1")
 	var list []struct {
 		Names []string `json:"Names"`
 	}
-	if err := cl.do(ctx, "GET", "/containers/json", q, nil, &list); err != nil {
+	err = cl.do(ctx, "GET", "/containers/json", q, nil, &list)
+	if err != nil {
 		b.env.Logger.Warn("listing containers", "err", err)
+		err = connect.NewError(connect.CodeUnavailable, err)
 	}
 	byHandle := map[string]*containerv1.Workload{}
 	for _, c := range list {
@@ -202,7 +205,7 @@ func (b *backend) listAll(ctx context.Context, labels map[string]string) []*cont
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].CreatedAtMs < out[j].CreatedAtMs || out[i].CreatedAtMs == out[j].CreatedAtMs && out[i].Handle < out[j].Handle
 	})
-	return out
+	return out, err
 }
 
 func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.GetCapabilitiesRequest]) (*connect.Response[containerv1.GetCapabilitiesResponse], error) {
@@ -710,7 +713,8 @@ func (b *backend) Watch(ctx context.Context, req *connect.Request[containerv1.Wa
 	}()
 	if req.Msg.IncludeCurrent {
 		now := time.Now().UnixMilli()
-		for _, w := range b.listAll(ctx, nil) {
+		ws, _ := b.listAll(ctx, nil)
+		for _, w := range ws {
 			if len(f) == 0 || f[w.Handle] {
 				if err := stream.Send(&containerv1.WatchResponse{Type: containerv1.EventType_EVENT_TYPE_STATE, Workload: w, TimeMs: now}); err != nil {
 					return err
@@ -893,17 +897,19 @@ func (b *backend) Update(ctx context.Context, req *connect.Request[containerv1.U
 }
 
 func (b *backend) List(ctx context.Context, req *connect.Request[containerv1.ListRequest]) (*connect.Response[containerv1.ListResponse], error) {
-	if _, err := b.conn(); err != nil {
+	ws, err := b.listAll(ctx, req.Msg.Labels)
+	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&containerv1.ListResponse{Workloads: b.listAll(ctx, req.Msg.Labels)}), nil
+	return connect.NewResponse(&containerv1.ListResponse{Workloads: ws}), nil
 }
 
 func (b *backend) Recover(ctx context.Context, _ *connect.Request[containerv1.RecoverRequest]) (*connect.Response[containerv1.RecoverResponse], error) {
-	if _, err := b.conn(); err != nil {
+	ws, err := b.listAll(ctx, nil)
+	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&containerv1.RecoverResponse{Workloads: b.listAll(ctx, nil)}), nil
+	return connect.NewResponse(&containerv1.RecoverResponse{Workloads: ws}), nil
 }
 
 // encodeImageCmd is the label value for an image's own command: "" when it

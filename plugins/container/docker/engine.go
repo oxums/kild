@@ -316,7 +316,7 @@ func (b *backend) health(ctx context.Context) error {
 // adopt re-reads managed containers after a (re)start: nothing is restarted,
 // only failed applies are forgotten (they live in memory).
 func (b *backend) adopt(ctx context.Context) {
-	ws := b.listAll(ctx, nil)
+	ws, _ := b.listAll(ctx, nil)
 	b.sweepHelpers(ctx)
 	b.env.Logger.Info("re-adopted workloads", "count", len(ws))
 }
@@ -405,7 +405,8 @@ func (b *backend) publish(ctx context.Context, handle string, typ containerv1.Ev
 }
 
 func (b *backend) resync(ctx context.Context) {
-	for _, w := range b.listAll(ctx, nil) {
+	ws, _ := b.listAll(ctx, nil)
+	for _, w := range ws {
 		b.broadcast(containerv1.EventType_EVENT_TYPE_STATE, w)
 	}
 }

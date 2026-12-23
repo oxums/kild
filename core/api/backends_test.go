@@ -2,11 +2,20 @@ package api_test
 
 import (
 	"context"
+	"errors"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 	cfake "github.com/lu2000luk/kild/plugins/container/fake"
 	vfake "github.com/lu2000luk/kild/plugins/volume/fake"
 	sdk "github.com/lu2000luk/kild/sdk/go"
@@ -101,22 +110,24 @@ func TestResourceBackend(t *testing.T) {
 	}
 }
 
+// as registers a fake component under another id, with what it provides.
+func (h *harness) as(id string, f sdk.Factory, provides ...string) {
+	h.host.Register(component.Definition{ID: id, Mode: component.ModeInProc, Factory: func(env *sdk.Env) (*sdk.Plugin, error) {
+		p, err := f(env)
+		if err == nil {
+			p.Info.ID, p.Info.Provides = id, provides
+		}
+		return p, err
+	}})
+}
+
 // TestVolumeKindMismatch: a microVM mounts disk images and a container
 // directories (D357). Binding one brings the volume driver that fits, going back
 // takes it away, and without one the change is refused with what to do.
 func TestVolumeKindMismatch(t *testing.T) {
 	h := newHarness(t)
-	as := func(id string, f sdk.Factory, provides ...string) {
-		h.host.Register(component.Definition{ID: id, Mode: component.ModeInProc, Factory: func(env *sdk.Env) (*sdk.Plugin, error) {
-			p, err := f(env)
-			if err == nil {
-				p.Info.ID, p.Info.Provides = id, provides
-			}
-			return p, err
-		}})
-	}
-	as("c/disks", cfake.New, "netns", "volume.block")
-	as("v/disks", vfake.New, "volume.block")
+	h.as("c/disks", cfake.New, "netns", "volume.block")
+	h.as("v/disks", vfake.New, "volume.block")
 	h.fakes()
 	ctx := store.WithActor(context.Background(), "system")
 	add := func(id string) string {
@@ -185,4 +196,63 @@ func TestVolumeKindMismatch(t *testing.T) {
 		t.Fatalf("back on containers with a driver of disk images: %v", b)
 	}
 	owner.fails(422, "binding_unsupported", "POST", base+"/changeset/changes", patch(svc, map[string]any{"bindings": map[string]any{"volumeDriver": disks}})) // it is not set by hand
+}
+
+// TestDeleteBackendInUse: a container backend the server runs is not deleted
+// while something runs on it, nor turned off, when nobody can tell. Another
+// one, and one that does not answer, are.
+func TestDeleteBackendInUse(t *testing.T) {
+	h := newHarness(t)
+	h.fakes()
+	var down atomic.Bool
+	h.as("c/broken", func(env *sdk.Env) (*sdk.Plugin, error) {
+		if down.Load() {
+			return nil, errors.New("no daemon")
+		}
+		return cfake.New(env)
+	}, "netns")
+	if err := h.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "agent.component.delete_wait", 5000, ""); err != nil {
+		t.Fatal(err)
+	}
+	owner := h.setupOwner()
+	add := func(comp, name string) string {
+		t.Helper()
+		sn, err := h.host.Create(store.WithActor(t.Context(), "system"), component.CreateRequest{ID: domain.NewID(domain.PrefixComponent), Component: comp, Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sn.ID
+	}
+	used, idle, broken := add("c/fake", "used"), add("c/fake", "idle"), add("c/broken", "broken")
+	conn, err := h.host.Conn(used)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := containerv1connect.NewContainerServiceClient(conn.HTTPClient, conn.BaseURL)
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		_, err := c.Apply(t.Context(), connect.NewRequest(&containerv1.ApplyRequest{Spec: &containerv1.WorkloadSpec{WorkloadId: "w1", Image: &containerv1.Image{Ref: "nginx"}}}))
+		if err == nil {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal(err)
+		}
+	}
+	del := func(id, name string) string { return "/v1/components/" + id + "?confirm=" + name }
+	if p := owner.fails(409, "component_in_use", "DELETE", del(used, "used"), nil); !strings.Contains(p.Detail, "one service") || !strings.Contains(p.Detail, "choose another Container backend") {
+		t.Fatalf("%+v", p)
+	}
+	owner.ok("DELETE", del(idle, "idle"), nil, nil)
+	owner.ok("POST", "/v1/components/"+used+"/disable", nil, nil)
+	if p := owner.fails(409, "component_in_use", "DELETE", del(used, "used"), nil); !strings.Contains(p.Detail, "turned off") {
+		t.Fatalf("%+v", p)
+	}
+	if err := h.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "agent.component.delete_wait", 50, ""); err != nil {
+		t.Fatal(err)
+	}
+	down.Store(true)
+	if err := h.host.Kill(t.Context(), broken); err != nil { // it does not come back
+		t.Fatal(err)
+	}
+	owner.ok("DELETE", del(broken, "broken"), nil, nil)
 }

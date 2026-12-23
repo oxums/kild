@@ -269,8 +269,8 @@ export async function deleteComponent(qc: QueryClient, c: ComponentInstance): Pr
   const ok = await confirm({
     title: `Delete ${c.name}?`,
     body: `${c.name} stops and its configuration is deleted${c.agent ? " from the kild agent" : ""}. ${
-      c.agent && c.kind === "c"
-        ? "While a service or sandbox still runs on it, Kild refuses and says what to move first."
+      c.kind === "c"
+        ? "While a service, job or sandbox still runs on it, Kild refuses and says what to move first."
         : `Anything that runs on it fails until you pick or add another ${c.kind} component.`
     }`,
     confirmLabel: "Delete",

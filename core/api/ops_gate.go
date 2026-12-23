@@ -222,12 +222,10 @@ func (s *Server) registerGate() {
 			can, _ := s.Authz.Can(ctx, p, authz.Manage, authz.Resource{Kind: authz.KindProject, ID: pr.ID, WorkspaceID: pr.WorkspaceID})
 			return challenge.Scope{Kind: "project", ID: pr.ID}, pr.WorkspaceID, pr.ID, can, nil
 		}
-		if act != authz.Read || !p.IsAdmin() {
-			if _, err := s.instanceAdmin(ctx); err != nil {
-				return challenge.Scope{}, "", "", false, err
-			}
+		if _, err := s.instanceAdmin(ctx, act); err != nil {
+			return challenge.Scope{}, "", "", false, err
 		}
-		return challenge.Scope{Kind: "instance"}, "", "", p.IsAdmin(), nil
+		return challenge.Scope{Kind: "instance"}, "", "", authz.Admin(p, authz.Manage), nil
 	}
 	view := func(ctx context.Context, sc challenge.Scope, wsID, pid string, can bool) (*ProviderView, error) {
 		b, err := s.gate.ch.Get(ctx, s.st, sc)
@@ -479,7 +477,7 @@ func (s *Server) registerGate() {
 		Description: "Your own database files (geoip.database.path, geoip.asn.path) and the DB-IP Lite databases Kild can download, each with its state " +
 			"(missing, downloading, installed, update, failed), plus the CC BY 4.0 attribution to show. Live: geoip.updated on the instance topic."},
 		func(ctx context.Context, _ *struct{}) (*struct{ Body GeoIPStatus }, error) {
-			if _, err := s.instanceAdmin(ctx); err != nil {
+			if _, err := s.instanceAdmin(ctx, authz.Read); err != nil {
 				return nil, s.fail(err)
 			}
 			return &struct{ Body GeoIPStatus }{s.geoipStatus()}, nil
@@ -490,7 +488,7 @@ func (s *Server) registerGate() {
 	geoAction := func(id, summary, desc, method, path string, act func(ctx context.Context, in *dbIn) error) {
 		huma.Register(s.api, huma.Operation{OperationID: id, Method: method, Path: path, Tags: tags, Summary: summary, Description: desc},
 			func(ctx context.Context, in *dbIn) (*struct{ Body GeoIPStatus }, error) {
-				if _, err := s.instanceAdmin(ctx); err != nil {
+				if _, err := s.instanceAdmin(ctx, authz.Manage); err != nil {
 					return nil, s.fail(err)
 				}
 				s.gate.geo.MaxBytes = int64(setGeoIPMaxBytes.Get(s.cfg, config.Instance))
@@ -514,7 +512,7 @@ func (s *Server) registerGate() {
 	huma.Register(s.api, huma.Operation{OperationID: "remove-geoip", Method: http.MethodDelete, Path: "/v1/geoip/databases/{id}", Tags: tags,
 		Summary: "Remove a downloaded DB-IP Lite database", Description: "Deletes the file (and cancels a running download). Country conditions stop matching until a database is back. Needs confirm=true; audited."},
 		func(ctx context.Context, in *delDB) (*struct{ Body GeoIPStatus }, error) {
-			if _, err := s.instanceAdmin(ctx); err != nil {
+			if _, err := s.instanceAdmin(ctx, authz.Manage); err != nil {
 				return nil, s.fail(err)
 			}
 			if !in.Confirm {
@@ -535,7 +533,7 @@ func (s *Server) registerGate() {
 	huma.Register(s.api, huma.Operation{OperationID: "download-all-geoip", Method: http.MethodPost, Path: "/v1/geoip/download-all", Tags: tags,
 		Summary: "Download every DB-IP Lite database", Description: "Starts the databases that are missing, failed or have an update. Audited."},
 		func(ctx context.Context, _ *struct{}) (*struct{ Body GeoIPStatus }, error) {
-			if _, err := s.instanceAdmin(ctx); err != nil {
+			if _, err := s.instanceAdmin(ctx, authz.Manage); err != nil {
 				return nil, s.fail(err)
 			}
 			s.gate.geo.MaxBytes = int64(setGeoIPMaxBytes.Get(s.cfg, config.Instance))

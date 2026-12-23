@@ -64,7 +64,7 @@ func (s *Server) registerConfig() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			clientOnly := in.Client || !p.IsAdmin()
+			clientOnly := in.Client || !authz.Admin(p, authz.Read)
 			out := &listOut{}
 			out.Body.Defs, out.Body.Values = config.Defs(clientOnly), s.cfg.ResolveAll(c, clientOnly)
 			return out, nil
@@ -80,7 +80,7 @@ func (s *Server) registerConfig() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			return &struct{ Body []*config.Def }{config.Defs(in.Client || !p.IsAdmin())}, nil
+			return &struct{ Body []*config.Def }{config.Defs(in.Client || !authz.Admin(p, authz.Read))}, nil
 		})
 
 	type setIn struct {

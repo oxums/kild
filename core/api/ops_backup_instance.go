@@ -10,6 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/dr"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/store/sqlite"
@@ -19,8 +20,8 @@ import (
 // "Backups" › "The Kild instance"; the format is in core/dr/README.md).
 
 // exportAdmin returns the caller if they are an instance owner or admin and exports are available.
-func (s *Server) exportAdmin(ctx context.Context) (*auth.Principal, error) {
-	p, err := s.instanceAdmin(ctx)
+func (s *Server) exportAdmin(ctx context.Context, act authz.Action) (*auth.Principal, error) {
+	p, err := s.instanceAdmin(ctx, act)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +73,7 @@ func (s *Server) registerInstanceExports() {
 			"unless includeConfigSecrets) and the router's certificates. It is encrypted for the master key, whose recovery key restores it on a fresh host with " +
 			"`kild import`. Progress arrives as instance_export.* events on the instance topic. Kept in backup.instance.dir, newest backup.instance.keep."},
 		func(ctx context.Context, in *createIn) (*viewOut, error) {
-			p, err := s.exportAdmin(ctx)
+			p, err := s.exportAdmin(ctx, authz.Manage)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -93,7 +94,7 @@ func (s *Server) registerInstanceExports() {
 	huma.Register(s.api, huma.Operation{OperationID: "list-instance-exports", Method: http.MethodGet, Path: "/v1/instance/exports", Tags: tags,
 		Summary: "List instance exports (admin)"},
 		func(ctx context.Context, in *PageQuery) (*listOut, error) {
-			if _, err := s.exportAdmin(ctx); err != nil {
+			if _, err := s.exportAdmin(ctx, authz.Read); err != nil {
 				return nil, s.fail(err)
 			}
 			items, next, err := s.iex.List(ctx, store.Page{After: in.After, Limit: store.Limit(s.cfg, in.page())})
@@ -108,7 +109,7 @@ func (s *Server) registerInstanceExports() {
 	huma.Register(s.api, huma.Operation{OperationID: "get-instance-export", Method: http.MethodGet, Path: "/v1/instance/exports/{id}", Tags: tags,
 		Summary: "One instance export (admin)"},
 		func(ctx context.Context, in *idPath) (*viewOut, error) {
-			if _, err := s.exportAdmin(ctx); err != nil {
+			if _, err := s.exportAdmin(ctx, authz.Read); err != nil {
 				return nil, s.fail(err)
 			}
 			v, err := s.iex.Get(ctx, in.ID)
@@ -125,7 +126,7 @@ func (s *Server) registerInstanceExports() {
 	huma.Register(s.api, huma.Operation{OperationID: "delete-instance-export", Method: http.MethodDelete, Path: "/v1/instance/exports/{id}", Tags: tags,
 		Summary: "Delete an instance export (admin)", DefaultStatus: http.StatusNoContent, Description: "Deletes the file and its record. Needs confirm=true."},
 		func(ctx context.Context, in *deleteIn) (*empty, error) {
-			if _, err := s.exportAdmin(ctx); err != nil {
+			if _, err := s.exportAdmin(ctx, authz.Manage); err != nil {
 				return nil, s.fail(err)
 			}
 			if !in.Confirm {
@@ -150,7 +151,7 @@ func (s *Server) registerInstanceExports() {
 	huma.Register(s.api, huma.Operation{OperationID: "get-instance-store", Method: http.MethodGet, Path: "/v1/instance/store", Tags: tags,
 		Summary: "The system database (admin)", Description: "Engine, server version, schema version and size of Kild's own database."},
 		func(ctx context.Context, _ *empty) (*storeOut, error) {
-			if _, err := s.instanceAdmin(ctx); err != nil {
+			if _, err := s.instanceAdmin(ctx, authz.Read); err != nil {
 				return nil, s.fail(err)
 			}
 			st, ok := s.st.(*sqlite.Store)
@@ -167,7 +168,7 @@ func (s *Server) registerInstanceExports() {
 
 func (s *Server) downloadInstanceExport(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	_, err := s.exportAdmin(ctx)
+	_, err := s.exportAdmin(ctx, authz.Manage) // the file holds everything, more than a token that reads may have
 	if err != nil {
 		writeErr(w, s.fail(err))
 		return

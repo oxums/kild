@@ -82,7 +82,7 @@ func (s *Server) registerFlags() {
 			}{}
 			out.Body.Items = []FlagView{}
 			for _, f := range flags.All() {
-				if f.Def().Client || p.IsAdmin() {
+				if f.Def().Client || authz.Admin(p, authz.Read) {
 					out.Body.Items = append(out.Body.Items, flagView(s.cfg, f, in.ProjectID))
 				}
 			}

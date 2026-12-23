@@ -17,6 +17,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
@@ -60,7 +61,7 @@ func (s *Server) registerMemory() {
 	huma.Register(s.api, huma.Operation{OperationID: "get-host-memory", Method: http.MethodGet, Path: "/v1/instance/memory", Tags: []string{"Memory"},
 		Summary: "Host memory and the pressure policy", Description: "Admins: this host's memory, its memory pressure (PSI), whether the pressure policy would act now, and the order services would be put to sleep in (memory.pressure.order)."},
 		func(ctx context.Context, _ *struct{}) (*struct{ Body HostMemoryView }, error) {
-			if _, err := s.instanceAdmin(ctx); err != nil {
+			if _, err := s.instanceAdmin(ctx, authz.Read); err != nil {
 				return nil, s.fail(err)
 			}
 			out := HostMemoryView{}

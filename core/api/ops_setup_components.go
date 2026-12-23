@@ -9,6 +9,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
@@ -231,7 +232,7 @@ func (s *Server) registerSetupComponents() {
 			"`recommended` marks what the wizard ticks; `needsSetup` marks components that need credentials or an endpoint and are never created here. " +
 			"`existing` names the instance that is already there."},
 		func(ctx context.Context, _ *empty) (*struct{ Body []ComponentProposal }, error) {
-			if _, err := s.instanceAdmin(ctx); err != nil {
+			if _, err := s.instanceAdmin(ctx, authz.Read); err != nil {
 				return nil, s.fail(err)
 			}
 			out, err := s.componentProposals(ctx)
@@ -281,7 +282,7 @@ func (s *Server) registerSetupComponents() {
 
 // applyComponents creates what pick chooses from the current proposals in proposal order (defaults first), answering in pick's order.
 func (s *Server) applyComponents(ctx context.Context, pick func([]ComponentProposal) []string) ([]ComponentApplyResult, error) {
-	p, err := s.instanceAdmin(ctx)
+	p, err := s.instanceAdmin(ctx, authz.Manage)
 	if err != nil {
 		return nil, err
 	}

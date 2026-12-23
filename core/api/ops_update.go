@@ -7,6 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/notify"
@@ -116,7 +117,7 @@ func (s *Server) registerUpdate() {
 			"the history, and whether this host can update from the dashboard (`dashboard.enabled`; when false, `dashboard.reason` says why and how to enable it). " +
 			"Poll it while `run.phase` is `running`; the server restarts during an update, so expect a few failed requests."},
 		func(ctx context.Context, _ *empty) (*statusOut, error) {
-			if _, err := s.instanceAdmin(ctx); err != nil {
+			if _, err := s.instanceAdmin(ctx, authz.Read); err != nil {
 				return nil, s.fail(err)
 			}
 			return &statusOut{s.updates.Status(ctx)}, nil
@@ -126,7 +127,7 @@ func (s *Server) registerUpdate() {
 		Summary:     "Check for a newer release now (admins)",
 		Description: "Asks the release source (update.base_url, or GitHub) for the newest release on update.channel and returns the new status."},
 		func(ctx context.Context, _ *empty) (*statusOut, error) {
-			if _, err := s.instanceAdmin(ctx); err != nil {
+			if _, err := s.instanceAdmin(ctx, authz.Manage); err != nil {
 				return nil, s.fail(err)
 			}
 			if _, err := s.updates.Check(ctx); err != nil {
@@ -143,7 +144,7 @@ func (s *Server) registerUpdate() {
 		Summary:     "Release notes of a version (admins)",
 		Description: "The changes in a release (Markdown) and its page, from the release source (update.base_url, or GitHub). Without `version`, the running one."},
 		func(ctx context.Context, in *changelogIn) (*changelogOut, error) {
-			if _, err := s.instanceAdmin(ctx); err != nil {
+			if _, err := s.instanceAdmin(ctx, authz.Read); err != nil {
 				return nil, s.fail(err)
 			}
 			r, err := s.updates.Changelog(ctx, in.Version)
@@ -165,7 +166,7 @@ func (s *Server) registerUpdate() {
 			"copy the database, swap the binary, health-check the server and then the agent, and roll back automatically on failure. " +
 			"Answers 202 at once; follow GET /v1/admin/update. 409 while another update runs, 503 when this host cannot update from the dashboard."},
 		func(ctx context.Context, in *applyIn) (*statusOut, error) {
-			p, err := s.instanceAdmin(ctx)
+			p, err := s.instanceAdmin(ctx, authz.Manage)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -190,7 +191,7 @@ func (s *Server) registerUpdate() {
 		DefaultStatus: http.StatusAccepted, Summary: "Roll back to the version before the last update (admins)",
 		Description: "Swaps the installed binary with the kept previous one, restarts and health-checks the server and the agent. A second rollback rolls forward again."},
 		func(ctx context.Context, in *rollbackIn) (*statusOut, error) {
-			p, err := s.instanceAdmin(ctx)
+			p, err := s.instanceAdmin(ctx, authz.Manage)
 			if err != nil {
 				return nil, s.fail(err)
 			}

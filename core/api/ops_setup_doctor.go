@@ -15,6 +15,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/agent"
 	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
@@ -30,17 +31,27 @@ var setBundleLogLines = config.NewInt("doctor.bundle.log_lines", 50,
 	config.Desc("Bundle log lines", "How many recent log lines per component the diagnostic bundle includes."),
 	config.Range(0, 10_000), config.GroupOf("doctor"), config.IsAdvanced())
 
-// instanceAdmin returns the caller if they are an instance owner or admin.
-func (s *Server) instanceAdmin(ctx context.Context) (*auth.Principal, error) {
+// instanceAdmin returns the caller if they are an instance owner or admin and
+// their token, if it is one, may do act to the instance.
+func (s *Server) instanceAdmin(ctx context.Context, act authz.Action) (*auth.Principal, error) {
 	p, err := me(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if !p.IsAdmin() {
 		return nil, problem(http.StatusForbidden, "admin_only", "Only instance admins can do this",
-			"The doctor shows host details (addresses, ports, disk). Ask an owner or admin to run it, or to make you an admin in Settings › Users.")
+			"It is about the whole server and not one project. Ask an owner or admin to do it, or to make you an admin in Settings › Users.")
 	}
-	return p, nil
+	return p, tokenMay(p, act)
+}
+
+// tokenMay refuses a token that may not do act to the instance, though its owner may.
+func tokenMay(p *auth.Principal, act authz.Action) error {
+	if authz.Admin(p, act) {
+		return nil
+	}
+	return problem(http.StatusForbidden, "token_limited", "This token may not do this",
+		"It belongs to an instance admin, but it is limited to a project or to some scopes. Use a personal token that has no scopes, or one with the scope instance:"+string(act)+".")
 }
 
 // doctorReport runs the selected check groups.
@@ -181,7 +192,7 @@ func (s *Server) registerDoctor() {
 			"optionally a domain's DNS, and each component's health. Every check that isn't ok carries a `detail` (what and why) and a `fix` (how, as prose); when a shell command fixes it, `command` holds only that command, ready to copy. " +
 			"The setup wizard's host and reachability steps use it too. Thresholds: doctor.* settings."},
 		func(ctx context.Context, in *doctorIn) (*struct{ Body doctor.Report }, error) {
-			if _, err := s.instanceAdmin(ctx); err != nil {
+			if _, err := s.instanceAdmin(ctx, authz.Read); err != nil {
 				return nil, s.fail(err)
 			}
 			groups, err := groupsOf(in.Group)
@@ -201,7 +212,7 @@ func (s *Server) registerDoctor() {
 		Description: "One plain-text file for support: every doctor check, host facts, settings that differ from their defaults, component states and their recent logs. " +
 			"Secrets, tokens, passwords, keys and recovery codes are redacted; secret settings are left out entirely. Read it before sharing."},
 		func(ctx context.Context, in *doctorIn) (*bundleOut, error) {
-			if _, err := s.instanceAdmin(ctx); err != nil {
+			if _, err := s.instanceAdmin(ctx, authz.Manage); err != nil {
 				return nil, s.fail(err)
 			}
 			groups, err := groupsOf(in.Group)

@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
@@ -48,6 +49,9 @@ func (s *Server) owner(ctx context.Context) (*auth.Principal, error) {
 	}
 	if p.User.Role != domain.InstanceOwner {
 		return nil, problem(http.StatusForbidden, "owner_only", "Only the owner can do this", "The master key is shown to the instance owner only.")
+	}
+	if err := tokenMay(p, authz.Manage); err != nil {
+		return nil, err
 	}
 	if s.keys == nil {
 		return nil, problem(http.StatusServiceUnavailable, "unavailable", "Master key not loaded", "This server runs without a master keyring.")

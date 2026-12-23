@@ -500,7 +500,7 @@ func (s *Server) publishingView(ctx context.Context, p *auth.Principal, q ChainQ
 	}
 	v := PublishingView{Via: deploy.DefaultVia(s.cfg, chain, "services"), SandboxVia: deploy.DefaultVia(s.cfg, chain, "sandbox_ports"),
 		ExposureOnly: deploy.SetExposureOnly.Get(s.cfg, config.Instance), Publishers: []PublisherView{}}
-	admin := p.IsAdmin()
+	admin := authz.Admin(p, authz.Read)
 	var def deploy.Publisher
 	for _, pb := range pubs {
 		pv := PublisherView{Publisher: pb, Problems: []PublishProblem{}}

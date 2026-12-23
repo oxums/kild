@@ -740,6 +740,9 @@ func (s *Server) insightAdmin(ctx context.Context) error {
 		return problem(http.StatusForbidden, "admin_only", "Only instance admins can see capacity",
 			"Capacity shows every project's use of the nodes. Ask an owner or admin to open it, or to make you an admin in Settings › Users.")
 	}
+	if err := tokenMay(p, authz.Read); err != nil {
+		return err
+	}
 	return s.insightOff("")
 }
 

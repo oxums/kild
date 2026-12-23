@@ -104,6 +104,12 @@ func Decide(roles domain.Roles, p *auth.Principal, a Action, r Resource) bool {
 	return false
 }
 
+// Admin reports whether p is an instance owner or admin, through a credential that may do a to the instance:
+// a token for one project, or with only some scopes, is no admin's.
+func Admin(p *auth.Principal, a Action) bool {
+	return p != nil && p.User != nil && p.IsAdmin() && Decide(domain.Roles{Instance: p.User.Role}, p, a, Resource{Kind: KindInstance})
+}
+
 // effective is the project role: the project override, else the workspace role mapped.
 func effective(r domain.Roles) domain.ProjectRole {
 	if r.Project != "" {

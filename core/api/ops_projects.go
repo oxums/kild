@@ -366,12 +366,19 @@ func (s *Server) registerProjects() {
 // visibleProjects is one page of the projects p can see and all their
 // environments: two queries however many projects (a project token: its one environment).
 func (s *Server) visibleProjects(ctx context.Context, p *auth.Principal, wsID string, page store.Page) ([]*domain.Project, []*domain.Environment, string, error) {
-	if p.Token != nil && p.Token.Type == domain.TokenProject { // a project token sees only its environment
-		e, pr, err := s.Authz.Env(ctx, p, authz.Read, p.Token.EnvironmentID)
+	if t := p.Token; t != nil && t.EnvironmentID != "" { // a token sees only what it is bound to
+		e, pr, err := s.Authz.Env(ctx, p, authz.Read, t.EnvironmentID)
 		if err != nil {
 			return nil, nil, "", err
 		}
 		return []*domain.Project{pr}, []*domain.Environment{e}, "", nil
+	} else if t != nil && t.ProjectID != "" {
+		pr, err := s.Authz.Project(ctx, p, authz.Read, t.ProjectID)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		envs, err := s.st.ListEnvironments(ctx, pr.ID)
+		return []*domain.Project{pr}, append([]*domain.Environment{}, envs...), "", err
 	}
 	f := store.ProjectFilter{WorkspaceID: wsID, UserID: p.User.ID}
 	if p.IsAdmin() {

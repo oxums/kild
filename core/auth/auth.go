@@ -113,7 +113,8 @@ func (p *Principal) ExpiresAt() time.Time {
 	return time.Time{}
 }
 
-// IsAdmin reports an instance owner or admin.
+// IsAdmin reports an instance owner or admin. It says nothing about what their
+// token may do: whoever lets an admin in asks authz.Admin.
 func (p *Principal) IsAdmin() bool {
 	return p.User.Role == domain.InstanceOwner || p.User.Role == domain.InstanceAdmin
 }

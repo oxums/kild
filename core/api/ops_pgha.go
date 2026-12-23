@@ -108,7 +108,7 @@ func (s *Server) registerPGHA() {
 			Replicas     int    `json:"replicas,omitempty" minimum:"0" maximum:"8" doc:"plan, convert: copies besides the primary. 0: pgha.replicas, or as many as there are."`
 			Synchronous  *bool  `json:"synchronous,omitempty" doc:"plan, convert: a commit waits for a replica, so that a failover loses nothing. Left out: pgha.synchronous, or as it is."`
 			To           string `json:"to,omitempty" maxLength:"128" doc:"switchover, promote: a member's name or id. Left out: the one that is furthest."`
-			MachineIsOff bool   `json:"machineIsOff,omitempty" doc:"promote: somebody made sure that the old primary's machine is switched off. Asked for when Kild can't reach it (still_on)."`
+			MachineIsOff bool   `json:"machineIsOff,omitempty" doc:"promote: somebody made sure that every machine named by still_on is switched off. Asked for when Kild can't reach the old primary's, or so many that another member may lead there."`
 			Confirm      string `json:"confirm,omitempty" doc:"Everything but plan: the database's name."`
 		}
 	}
@@ -121,7 +121,7 @@ func (s *Server) registerPGHA() {
 	huma.Register(s.api, huma.Operation{OperationID: "change-database-ha", Method: http.MethodPost, Path: "/v1/databases/{id}/ha", Tags: tags,
 		Summary: "Make a Postgres database highly available, and look after its group",
 		Description: "Answers at once; the state's op says how far it is. Everything but plan answers 428 with what will happen until confirm is the database's name. " +
-			"promote answers 409 primary_answers as long as the primary answers, and 409 still_on while its machine can't be reached and nobody said that it is off: two primaries would each take writes. " +
+			"promote answers 409 primary_answers as long as the primary answers, and 409 still_on while machines that may have a primary can't be reached and nobody said that they are off: two primaries would each take writes. " +
 			"A conversion that does not work starts the single Postgres again, on the volume it always had."},
 		func(ctx context.Context, in *haActIn) (*haActOut, error) {
 			p, err := me(ctx)

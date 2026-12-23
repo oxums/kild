@@ -692,12 +692,23 @@ func (w *world) rest(rw http.ResponseWriter, r *http.Request, p *proc) {
 		if up, all := w.votes(p); up <= all/2 {
 			seen -= 100
 		}
-		say(200, map[string]any{"state": p.state, "role": role, "postmaster_start_time": p.started.Format("2006-01-02 15:04:05.999999-07:00"), "timeline": tl, "failsafe_mode_is_active": c.fail && p.primary, "dcs_last_seen": seen})
+		out := map[string]any{"state": p.state, "role": role, "postmaster_start_time": p.started.Format("2006-01-02 15:04:05.999999-07:00"), "timeline": tl, "failsafe_mode_is_active": c.fail && p.primary, "dcs_last_seen": seen}
+		if d != nil {
+			out["xlog"] = map[string]any{"received_location": d.lsn(), "replayed_location": d.lsn(), "replayed_timestamp": nil, "paused": false}
+			if p.primary {
+				out["xlog"] = map[string]any{"location": d.lsn()}
+			}
+		}
+		say(200, out)
 	case "GET /primary":
 		if !p.primary {
 			rw.WriteHeader(http.StatusServiceUnavailable)
 		}
 	case "GET /cluster":
+		if up, all := w.votes(p); up <= all/2 { // it reads it from the voters
+			rw.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		var ms []map[string]any
 		for _, id := range slices.Sorted(maps.Keys(w.procs)) {
 			q := w.procs[id]

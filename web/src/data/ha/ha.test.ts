@@ -129,7 +129,8 @@ describe("the answer to a call without the name", () => {
     expect(answerOf(new ApiError(428, "Type the database's name to confirm", 'main-db-2 becomes the primary. It lacked 12.0 MiB. Fix: Send confirm: "Main DB" (CLI: --yes after reading the prompt).', "confirm_mismatch"))).toEqual({ kind: "ready", says: "main-db-2 becomes the primary. It lacked 12.0 MiB.", name: "Main DB" });
   });
   it("tells a machine that may run from a primary that answers", () => {
-    expect(answerOf(new ApiError(409, "Is rack-1 really off?", "Kild can't reach it. Fix: Switch it off.", "still_on"))).toMatchObject({ kind: "still_on", machine: "rack-1" });
+    expect(answerOf(new ApiError(409, "Is rack-1 really off?", "Kild can't reach it. Fix: Switch it off.", "still_on"))).toMatchObject({ kind: "still_on", machine: "rack-1", many: false });
+    expect(answerOf(new ApiError(409, "Are rack-1, rack-2 and rack-3 really off?", "Kild can't reach them. Fix: Switch each off.", "still_on"))).toMatchObject({ kind: "still_on", machine: "rack-1, rack-2 and rack-3", many: true });
     expect(answerOf(new ApiError(409, "main-db-1 is the primary and answers", "Two would be made. Fix: Switch over.", "primary_answers"))).toMatchObject({ kind: "primary_answers" });
     expect(answerOf(new Error("offline")).kind).toBe("no");
   });

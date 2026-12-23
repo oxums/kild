@@ -442,7 +442,7 @@ func haUsage(given []string, base string) error {
 		{"sync", "--sync", "It has a commit wait for a replica.", []string{"convert"}},
 		{"async", "--async", "It has a commit not wait for a replica.", []string{"convert"}},
 		{"to", "--to <member>", "It names the member that becomes the primary.", []string{"switchover", "promote"}},
-		{"machine-is-off", "--machine-is-off", "It says that you switched off the machine of the old primary.", []string{"promote"}},
+		{"machine-is-off", "--machine-is-off", "It says that you switched off every machine Kild asked about.", []string{"promote"}},
 		{"detach", "--detach", "Nothing is followed without something that takes time.", haActions},
 	} {
 		if slices.Contains(given, d.flag) && (len(acts) == 0 || !slices.Contains(d.with, acts[0])) {
@@ -541,7 +541,7 @@ Ctrl+C stops following; what runs on the server continues.`,
 	f.BoolVar(&switchover, "switchover", false, "make another member the primary, without losing anything (asks first)")
 	f.BoolVar(&promote, "promote", false, "make another member the primary when the old one is gone (says what may be lost, asks first)")
 	f.StringVar(&to, "to", "", "with --switchover or --promote: the member, such as db-2 (default: the one that is furthest)")
-	f.BoolVar(&off, "machine-is-off", false, "with --promote: the machine of the old primary is switched off, you made sure of it")
+	f.BoolVar(&off, "machine-is-off", false, "with --promote: every machine Kild asked about is switched off, you made sure of it")
 	f.BoolVar(&revert, "revert", false, "make it a single Postgres again, with the primary's data (asks first)")
 	f.BoolVar(&detach, "detach", false, "start it and don't follow it")
 	f.DurationVar(&poll, "poll", 2*time.Second, "how often to check progress; env KILD_POLL")

@@ -494,10 +494,18 @@ func (g *Group) target(s *sight, to, primary string) (*Part, *memberSight, error
 	return best, bs, nil
 }
 
+// better says that x lacks less than y. Their lag comes from the voters: while
+// none answers, how far each has the log by its own word has to do.
 func (x *memberSight) better(y *memberSight) bool {
 	a, b := x.cluster == "sync_standby", y.cluster == "sync_standby"
 	if a != b {
 		return a
+	}
+	if x.timeline != y.timeline && x.timeline > 0 && y.timeline > 0 {
+		return x.timeline > y.timeline
+	}
+	if x.log != y.log {
+		return x.log > y.log
 	}
 	if x.lag == nil || y.lag == nil {
 		return x.lag != nil && y.lag == nil
@@ -624,6 +632,12 @@ func (m *Manager) Promote(ctx context.Context, q Request) error {
 		loses = "It was the primary, so nothing is lost."
 	case seen.lag != nil:
 		loses = fmt.Sprintf("When it was last measured, %s lacked %s of the log. That, and what was written since, is lost.", to.Name, backup.HumanBytes(*seen.lag))
+	}
+	if p, x, err := g.target(s, "", ""); err == nil && seen.log > 0 && x.log > seen.log {
+		loses += fmt.Sprintf(" %s has %s more of the log: with that one, less is lost.", p.Name, backup.HumanBytes(x.log-seen.log))
+	}
+	if off, _ := m.away(g); q.Off && len(off) > 0 {
+		loses += " You said that " + names(off) + map[bool]string{true: " is", false: " are"}[len(off) == 1] + " off."
 	}
 	if err := confirmed(q, r.Name, to.Name+" becomes the primary. "+loses); err != nil {
 		return err

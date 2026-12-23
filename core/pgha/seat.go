@@ -676,8 +676,37 @@ func isFurther(g *Group, p, to *Part) error {
 	return conflict("member_further", p.Name+" has newer data than "+to.Name, "The group failed over to it once more than Kild knew, so it has writes that "+to.Name+" never got.", "Promote that one: kild db ha "+g.Host+" --promote --to "+p.Name+".")
 }
 
-// stillOn asks for what only a person can know: that a primary Kild can't reach does not run on.
+// away are the machines with a copy that nobody can reach, and the members on them.
+func (m *Manager) away(g *Group) (machines, members []string) {
+	all := m.Host.Nodes()
+	for _, p := range g.Members {
+		if !m.gone(p.Node) {
+			continue
+		}
+		members = append(members, p.Name)
+		if n := nodeLabel(all, p.Node); !slices.Contains(machines, n) {
+			machines = append(machines, n)
+		}
+	}
+	return machines, members
+}
+
+// names are "a", "a and b", "a, b and c".
+func names(list []string) string {
+	if n := len(list); n > 1 {
+		return strings.Join(list[:n-1], ", ") + " and " + list[n-1]
+	}
+	return strings.Join(list, "")
+}
+
+// stillOn asks for what only a person can know: that a primary Kild can't reach
+// does not run on. With several machines out of sight, any of their members
+// could be one, so the question is about all of them.
 func (m *Manager) stillOn(g *Group, p *Part) error {
+	if machines, members := m.away(g); len(machines) > 1 {
+		return conflict("still_on", "Are "+names(machines)+" really off?", "Kild can't reach them. If they run on behind a broken line, one of "+names(members)+" goes on taking writes from what is on those machines, and those would be lost.",
+			"Bring the machines back. If they are gone for good, switch every one of them off or cut its power, then confirm that: kild db ha "+g.Host+" --promote --machine-is-off.")
+	}
 	return conflict("still_on", "Is "+nodeLabel(m.Host.Nodes(), p.Node)+" really off?", "Kild can't reach it. If it runs on behind a broken line, "+p.Name+" goes on taking writes from what is on that machine, and those would be lost.",
 		"Bring the machine back. If it is gone for good, switch it off or cut its power, then confirm that: kild db ha "+g.Host+" --promote --machine-is-off.")
 }

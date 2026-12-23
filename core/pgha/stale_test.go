@@ -10,6 +10,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/backup"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/store"
 )
 
@@ -205,6 +206,45 @@ func TestPromoteTheNewest(t *testing.T) {
 	r.works(r.done())
 	r.whole()
 	r.refused(r.m.Promote(r.ctx, r.req(func(q *Request) { q.To = "main-db-1" })), "primary_answers")
+}
+
+// Nobody can decide any more and no lag is known. The best one is the one that
+// has the most of the log, and who names another reads that.
+func TestPromoteTheFurthest(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "rack-1", "rack-2")
+	g := r.converted(synced(true), func(q *Request) { q.Replicas = 2 })
+	last := g.Members[2] // not the first in the list
+	must(t, r.m.Switchover(r.ctx, r.req(func(q *Request) { q.To = "main-db-2" })))
+	r.works(r.done())
+	r.slow["main-db-1"] = true
+	r.writes(5)
+	r.look()
+	for _, v := range g.Voters {
+		must(t, r.Stop(r.ctx, r.env.ID, v.ID))
+	}
+	r.power(false, g.Members[1].Node)
+	off := func(q *Request) { q.Off = true }
+	no := r.refused(r.m.Promote(r.ctx, r.req(off, func(q *Request) { q.To, q.Confirm = "main-db-1", "" })), "confirm_mismatch")
+	has(t, no.Why, last.Name+" has 4.9 KiB more of the log")
+	no = r.refused(r.m.Promote(r.ctx, r.req(off, func(q *Request) { q.Confirm = "" })), "confirm_mismatch")
+	has(t, no.Why, last.Name+" becomes the primary", "You said that rack-1 is off")
+	must(t, r.m.Promote(r.ctx, r.req(off)))
+	r.works(r.done())
+	r.whole()
+}
+
+// Several machines out of sight can choose a primary among them, whichever
+// one of them is switched off. The question names each that has a copy.
+func TestStillOnNamesAll(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "rack-1", "rack-2", "rack-3")
+	r.converted(func(q *Request) { q.Replicas = 3 })
+	r.split(placement.Server, true) // the others go on without Kild
+	r.look()
+	no := r.refused(r.m.Promote(r.ctx, r.req()), "still_on")
+	has(t, no.What, "Are ", "rack-1", "rack-2", " and ", "rack-3", " really off?")
+	has(t, no.Why, "main-db-2", "main-db-3", "main-db-4")
 }
 
 // Promoting has no way back. When the new primary's container needs longer

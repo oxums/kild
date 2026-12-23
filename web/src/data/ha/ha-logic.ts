@@ -213,14 +213,14 @@ export const retryOf = (op: HaOp): HaView | "revert" | null =>
 // ---------------------------------------------------------------- asking before acting
 
 /** What the server says to an action that was sent without the name: it changes nothing, and tells what it would do. */
-export type Answer = { kind: "ready"; says: string; name?: string } | { kind: "still_on"; machine: string; problem: Problem } | { kind: "primary_answers"; problem: Problem } | { kind: "no"; problem: Problem };
+export type Answer = { kind: "ready"; says: string; name?: string } | { kind: "still_on"; machine: string; many: boolean; problem: Problem } | { kind: "primary_answers"; problem: Problem } | { kind: "no"; problem: Problem };
 
 export function answerOf(err: unknown, s?: HaState): Answer {
   const problem = problemOf(err);
   const code = err instanceof ApiError ? err.code : undefined;
   // It names the database as it runs now: a rename that is only staged is not that.
   if (code === "confirm_mismatch") return { kind: "ready", says: problem.why, name: /Send confirm: "(.+?)" \(/.exec(problem.fix)?.[1] };
-  if (code === "still_on") return { kind: "still_on", machine: /^Is (.+) really off\?$/.exec(problem.what)?.[1] ?? s?.members.find((m) => m.nodeGone)?.nodeName ?? "the old machine", problem };
+  if (code === "still_on") return { kind: "still_on", many: problem.what.startsWith("Are "), machine: /^(?:Is|Are) (.+) really off\?$/.exec(problem.what)?.[1] ?? s?.members.find((m) => m.nodeGone)?.nodeName ?? "the old machine", problem };
   if (code === "primary_answers") return { kind: "primary_answers", problem };
   return { kind: "no", problem };
 }

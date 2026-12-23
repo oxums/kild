@@ -129,6 +129,11 @@ type memberView struct {
 	Failsafe bool   `json:"failsafe_mode_is_active"`
 	Unlocked bool   `json:"cluster_unlocked"`
 	DCSSeen  int64  `json:"dcs_last_seen"`
+	Log      struct {
+		Location int64 `json:"location"`          // of a primary
+		Received int64 `json:"received_location"` // of a replica
+		Replayed int64 `json:"replayed_location"`
+	} `json:"xlog"`
 }
 
 // look asks every member and voter of a group how it is, all at once. It
@@ -155,7 +160,7 @@ func (m *Manager) look(ctx context.Context, g *Group) *sight {
 			if _, b, err := l.ask(ctx, p, restPort, http.MethodGet, "/patroni", nil); err != nil || json.Unmarshal(b, &v) != nil {
 				return
 			}
-			x := &memberSight{state: v.State, role: v.Role, timeline: v.Timeline}
+			x := &memberSight{state: v.State, role: v.Role, timeline: v.Timeline, log: max(v.Log.Location, v.Log.Received, v.Log.Replayed)}
 			for _, f := range []string{"2006-01-02 15:04:05.999999-07:00", "2006-01-02 15:04:05.999999-07"} {
 				if at, err := time.Parse(f, v.Started); err == nil {
 					x.started = at
@@ -229,6 +234,7 @@ type memberSight struct {
 	cluster     string // its role in the group: leader, sync_standby, replica…
 	timeline    int
 	lag         *int64
+	log         int64 // how far it has the log, by its own word; 0: unknown
 	started     time.Time
 }
 

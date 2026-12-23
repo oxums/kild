@@ -192,7 +192,7 @@ export function MoveDialog({ envId, id, view: first, to: asked, open, onClose }:
                 {/* oxlint-disable-next-line jsx-a11y/label-has-associated-control -- Checkbox renders the input inside */}
                 <label className="relative flex min-h-8 items-center gap-2.5 text-[13px] text-fg select-none">
                   <Checkbox checked={off} onChange={setOff} />
-                  I switched {stillOn.machine} off, or cut its power
+                  I switched {stillOn.machine} off, or cut {stillOn.many ? "their" : "its"} power
                 </label>
               </div>
             </Grow>

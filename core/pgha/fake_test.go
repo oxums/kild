@@ -87,7 +87,6 @@ type cluster struct {
 	leader string // resource
 	sync   string // the member a commit waits for
 	conf   map[string]any
-	slots  []string
 	optime uint64
 	seen   map[string]bool // members it had
 	fail   bool            // failsafe is on now
@@ -1369,7 +1368,7 @@ func (r *rig) member(name string) *proc {
 	return nil
 }
 
-func (r *rig) refused(err error, code string) *refusal {
+func (r *rig) refused(err error, code string) backup.Problem {
 	r.t.Helper()
 	var no refusal
 	if !errors.As(err, &no) || no.Code != code {
@@ -1378,5 +1377,5 @@ func (r *rig) refused(err error, code string) *refusal {
 	if no.What == "" || no.Why == "" || no.Fix == "" {
 		r.t.Fatalf("an error without what, why or how: %+v", no.Problem)
 	}
-	return &no
+	return *no.Problem
 }

@@ -196,7 +196,7 @@ func (h haHost) Nodes() []placement.Node {
 	if h.s.fleet == nil {
 		return []placement.Node{{ID: placement.Server, Name: placement.Server, MemoryFree: -1}}
 	}
-	return h.s.fleet.Machines.List()
+	return h.s.fleet.List()
 }
 
 func (h haHost) StartsEmpty(ctx context.Context, envID, resID string) (string, error) {

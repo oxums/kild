@@ -86,7 +86,12 @@ func patroni(g *Group, s *Shape, p Part, k *keys, t Tuning, dataDir string) ([]b
 	}
 	if p.ID == s.Seed {
 		// With an empty folder Patroni would make a new, empty database here. It must never do that.
-		c["bootstrap"] = obj{"dcs": dynamic(s, t), "method": "none", "none": obj{"no_params": true,
+		d := dynamic(s, t)
+		// Up to Postgres 18 Patroni asks for the timeline with the replication role, which is made when
+		// the seed leads (settled), and a member without one never leads. Nobody else can lead before
+		// that anyway, and the shared configuration turns the check on right after (configure).
+		d["check_timeline"] = false
+		c["bootstrap"] = obj{"dcs": d, "method": "none", "none": obj{"no_params": true,
 			"command": `sh -c 'echo "The volume has no database, and a group never starts with an empty one. Restore a backup, or go back to a single Postgres." >&2; exit 1'`}}
 	}
 	return json.Marshal(c)

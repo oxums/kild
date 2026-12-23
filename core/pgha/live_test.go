@@ -214,7 +214,7 @@ func newLive(t *testing.T, major int, sync bool, nodes ...string) *live {
 		Failover:   func(ctx context.Context, env, id string, at time.Time) bool { return r.m.Failover(ctx, env, id, at) }})
 	l.Containers = &Containers{Backups: r.bk, Store: r.st, Grace: func(context.Context, string, string) time.Duration { return time.Minute },
 		Node: func(_ context.Context, _, res string) string { return l.nodeOf(res) }} // after going back it can be another machine than the server
-	r.side, r.world.live = l, l
+	r.side, r.live = l, l
 	for k, v := range map[string]any{"pgha.ttl": liveTTL.Milliseconds(), "pgha.loop_wait": 2000, "pgha.retry_timeout": 3000, "pgha.max_lag_on_failover": liveLag, "pgha.synchronous": sync,
 		"pgha.poll_interval": 1000, "pgha.image": firstOf(os.Getenv(liveImage), "kild-postgres-ha:{major}")} {
 		r.set(k, v)
@@ -903,9 +903,9 @@ func (l *live) archive() {
 	go func() { // the job runner's part: base backups that wait
 		defer close(bases)
 		for pause(ctx, time.Second) {
-			q, err := l.st.ListBackups(ctx, store.BackupFilter{States: []store.BackupState{store.BackupQueued}}, store.Page{Limit: 100})
+			q, _ := l.st.ListBackups(ctx, store.BackupFilter{States: []store.BackupState{store.BackupQueued}}, store.Page{Limit: 100})
 			for _, b := range q.Items {
-				if err = l.bk.Run(ctx, b); err != nil {
+				if err := l.bk.Run(ctx, b); err != nil {
 					l.t.Logf("a base backup: %v", err)
 				}
 			}

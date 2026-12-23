@@ -569,7 +569,15 @@ func TestReplicaSlotBounded(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, "rack-1", "rack-2")
 	g := r.converted()
-	d := dynamic(&g.Shape, tuning(r.cfg, r.m.chainOf(r.ctx, g)))
+	tune := tuning(r.cfg, r.m.chainOf(r.ctx, g))
+	d := dynamic(&g.Shape, tune)
+	var seed struct{ Bootstrap struct{ DCS obj } }
+	b, err := patroni(g, &g.Shape, *g.member(g.Seed), &keys{}, tune, "/data")
+	must(t, err)
+	must(t, json.Unmarshal(b, &seed))
+	if seed.Bootstrap.DCS["check_timeline"] != false || d["check_timeline"] != true {
+		t.Fatal("the first start waits for a role that is made after it, or the check stays off")
+	}
 	p := d["postgresql"].(obj)["parameters"].(obj)
 	if p["max_slot_wal_keep_size"] != "10240MB" || p["max_connections"] != "250" || p["wal_level"] != "replica" || p["wal_log_hints"] != "on" {
 		t.Fatalf("%v", p)
@@ -707,11 +715,11 @@ func TestEtcdCertificates(t *testing.T) {
 func TestDeleteGroup(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, "rack-1", "rack-2")
-	g := r.converted()
+	r.converted()
 	must(t, r.m.Switchover(r.ctx, r.req()))
 	r.works(r.done())
 	r.look()
-	g = r.group()
+	g := r.group()
 	data := g.member(g.Primary).Volume
 	if v := r.look().Revert.Volumes; len(v) != 4 {
 		t.Fatalf("the volumes that go: %v", v)

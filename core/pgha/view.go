@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/backup"
+	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/store"
 )
@@ -169,9 +170,10 @@ func (g *Group) opView(op *Op) *OpView {
 
 // Get is a database's state.
 func (m *Manager) Get(ctx context.Context, envID, resID string) (*State, error) {
-	head, r, err := m.resource(ctx, m.Store, envID, resID)
+	_, r, err := m.resource(ctx, m.Store, envID, resID)
 	var no refusal
 	if errors.As(err, &no) && no.Code == "part_of_group" { // a member shows its group
+		var head *domain.Revision
 		if head, err = m.Store.GetRevision(ctx, envID, 0); err != nil {
 			return nil, err
 		}

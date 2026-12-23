@@ -242,14 +242,19 @@ func init() {
 	sh := delegate("shell", "Open a terminal in a sandbox (kild shell <sandbox id>)", sbID)
 	sh.Aliases = []string{"ssh"}
 	sb.AddCommand(sh)
-	for _, act := range []struct{ verb, path, short, done string }{
-		{"pause", "/pause", "Pause a sandbox (memory and files kept, nothing runs)", "paused"},
-		{"resume", "/resume", "Resume a paused sandbox", "resumed"},
+	var filesOnly bool
+	for _, act := range []struct{ verb, path, short, done, example string }{
+		{"pause", "/pause", "Pause a sandbox (memory and files kept, nothing runs)", "paused", ""},
+		{"resume", "/resume", "Resume a paused sandbox", "resumed", "\n  kild sandbox scratch resume --files-only"},
 	} {
-		sb.AddCommand(sbOne(act.verb+" [sandbox]", act.short, "  kild sandbox scratch "+act.verb,
+		c := sbOne(act.verb+" [sandbox]", act.short, "  kild sandbox scratch "+act.verb+act.example,
 			func(cmd *cobra.Command, s *scope, b apiSandbox, _ []string) error {
+				var body any
+				if act.verb == "resume" {
+					body = map[string]any{"filesOnly": filesOnly}
+				}
 				var out apiSandbox
-				if err := s.c.do(cmd.Context(), http.MethodPost, "/v1/sandboxes/"+url.PathEscape(b.ID)+act.path, nil, nil, &out); err != nil {
+				if err := s.c.do(cmd.Context(), http.MethodPost, "/v1/sandboxes/"+url.PathEscape(b.ID)+act.path, nil, body, &out); err != nil {
 					return err
 				}
 				if flagJSON {
@@ -257,7 +262,11 @@ func init() {
 				}
 				stdout.step(act.done, sandboxGlyph(out.State), out.Name+stdout.dot()+out.State)
 				return nil
-			}))
+			})
+		if act.verb == "resume" {
+			c.Flags().BoolVar(&filesOnly, "files-only", false, "start it anew on its saved files, without what was running (c/microvm; for memory that cannot go on, as after a kernel update)")
+		}
+		sb.AddCommand(c)
 	}
 	del := sbOne("delete [sandbox]", "Delete a sandbox and everything in it", "  kild sandbox scratch delete\n  kild sandbox delete sandbox_01J… --yes",
 		func(cmd *cobra.Command, s *scope, b apiSandbox, _ []string) error {

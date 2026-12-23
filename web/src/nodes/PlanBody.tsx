@@ -1,6 +1,7 @@
 // What a drain or a removal does, by name (NN/g: a confirmation has to say
 // exactly what is about to happen, or people click through it).
 import { SettingText } from "@/settings/SettingLink";
+import { Truncated } from "@/ui/tooltip";
 import type { Plan } from "./logic";
 
 export function PlanBody({ plan }: { plan: Plan }) {
@@ -17,7 +18,7 @@ export function PlanBody({ plan }: { plan: Plan }) {
               <ul className="mt-0.5">
                 {g.work.map((w) => (
                   <li key={w.kind + w.id} className="flex items-baseline gap-2 text-[13px] leading-5">
-                    <span className="min-w-0 truncate text-fg">{w.name}</span>
+                    <Truncated className="min-w-0 text-fg">{w.name}</Truncated>
                     <span className="shrink-0 text-2xs text-fg-subtle">{w.kind}</span>
                   </li>
                 ))}

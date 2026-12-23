@@ -11,7 +11,7 @@
 // one command, the machine dials out and shows up by itself), Nomad (closing a
 // node for new work and draining it are two switches).
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Box, Boxes, HardDrive, Laptop, Plus, Server, ShieldAlert, TerminalSquare, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Box, Boxes, Camera, HardDrive, Laptop, Plus, Server, ShieldAlert, TerminalSquare, TriangleAlert, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type MouseEvent } from "react";
 import { setAppContext } from "@/app/context";
@@ -146,6 +146,9 @@ function Card({ n, list, now, page, ref }: { n: Node; list: NodeList; now: numbe
   const menu = useContextMenu(() => entries);
   const s = describe(n, now);
   const old = asOf(n, now);
+  const kinds = byKind(n.work);
+  // What is next to the date on the narrowest page: longer than this, the chips say only their number.
+  const tight = kinds.reduce((sum, g) => sum + countOf(g.kind, g.items.length).length, 0) > 24;
   // The whole card opens the node; its own buttons and the menus they open do not.
   const open = (e: MouseEvent<HTMLLIElement>) => {
     const t = e.target as Element;
@@ -168,8 +171,8 @@ function Card({ n, list, now, page, ref }: { n: Node; list: NodeList; now: numbe
         <Server size={16} aria-hidden className="mt-0.5 shrink-0 text-fg-muted" />
         <div className="min-w-0 flex-1">
           <div className="flex h-5 items-center gap-2">
-            <button type="button" onClick={() => page.open(n)} className="min-w-0 truncate rounded-xs text-[13px] font-medium text-fg outline-none k-ring">
-              {n.server ? "Server" : n.name}
+            <button type="button" onClick={() => page.open(n)} className="flex min-w-0 rounded-xs text-[13px] font-medium text-fg outline-none k-ring">
+              <Truncated>{n.server ? "Server" : n.name}</Truncated>
             </button>
             {n.server && <span className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">This Kild</span>}
             {!n.server && n.public && <span title="Visitors reach your services here too" className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">Public</span>}
@@ -198,7 +201,7 @@ function Card({ n, list, now, page, ref }: { n: Node; list: NodeList; now: numbe
           {n.server ? (
             <span className="truncate text-2xs text-fg-subtle">Everything that is not on a node</span>
           ) : n.work.length ? (
-            byKind(n.work).map((g) => <WorkChip key={g.kind} kind={g.kind} items={g.items} onAll={() => page.open(n)} />)
+            kinds.map((g) => <WorkChip key={g.kind} kind={g.kind} items={g.items} tight={tight} onAll={() => page.open(n)} />)
           ) : (
             <span className="truncate text-2xs text-fg-subtle">Nothing runs here</span>
           )}
@@ -225,12 +228,12 @@ function Quick({ n, list, page }: { n: Node; list: NodeList; page: PageActions }
   return null;
 }
 
-const KIND_ICON: Record<string, LucideIcon> = { sandbox: Boxes, "dev box": Laptop, service: Box, volume: HardDrive };
+const KIND_ICON: Record<string, LucideIcon> = { sandbox: Boxes, "dev box": Laptop, service: Box, volume: HardDrive, snapshot: Camera };
 /** Names a chip's menu lists before it sends you to the whole list. */
 const CHIP_NAMES = 12;
 
 /** "3 sandboxes": one click lists them by name, the next opens one. */
-function WorkChip({ kind, items, onAll }: { kind: string; items: Work[]; onAll(): void }) {
+function WorkChip({ kind, items, tight, onAll }: { kind: string; items: Work[]; tight: boolean; onAll(): void }) {
   const Icon = KIND_ICON[kind];
   const entries: MenuEntry[] = items.slice(0, CHIP_NAMES).map((w) => ({
     kind: "item",
@@ -243,9 +246,9 @@ function WorkChip({ kind, items, onAll }: { kind: string; items: Work[]; onAll()
     <DropdownMenu
       entries={entries}
       trigger={
-        <button type="button" className="tabular flex h-6 shrink-0 items-center gap-1 rounded-full bg-tint/[0.05] px-2 text-2xs text-fg-muted outline-none transition-[background-color,color,scale] duration-150 ease-out hover:bg-tint/[0.09] hover:text-fg active:scale-[0.96] k-ring">
+        <button type="button" aria-label={countOf(kind, items.length)} title={tight ? countOf(kind, items.length) : undefined} className="tabular flex h-6 shrink-0 items-center gap-1 rounded-full bg-tint/[0.05] px-2 text-2xs text-fg-muted outline-none transition-[background-color,color,scale] duration-150 ease-out hover:bg-tint/[0.09] hover:text-fg active:scale-[0.96] k-ring">
           {Icon && <Icon size={11} aria-hidden />}
-          {countOf(kind, items.length)}
+          {tight && Icon ? items.length : countOf(kind, items.length)}
         </button>
       }
     />

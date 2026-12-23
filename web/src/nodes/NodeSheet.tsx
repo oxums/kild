@@ -14,7 +14,7 @@ import { useContextMenu } from "@/ui/context-menu";
 import { Sheet } from "@/ui/dialog";
 import { EmptyState } from "@/ui/empty-state";
 import { SpinnerClassic } from "@/ui/spinners";
-import { Tip } from "@/ui/tooltip";
+import { Tip, Truncated } from "@/ui/tooltip";
 import type { Node, NodeList, NodesCheck, Work } from "./api";
 import { Checklist } from "./Checklist";
 import { AGENT_LOG, cannotUpdate, clock, describe, facts } from "./logic";
@@ -182,9 +182,11 @@ function Checks({ n }: { n: Node }) {
       title="Checks"
       note={n.checkedAt ? `${ago(n.checkedAt)}` : ""}
       action={
-        <CheckButton size="xs" icon={ListChecks} run={() => ops.checkNode(n)}>
-          Run checks
-        </CheckButton>
+        n.stale ? undefined : (
+          <CheckButton size="xs" icon={ListChecks} run={() => ops.checkNode(n)}>
+            Run checks
+          </CheckButton>
+        )
       }
     >
       {n.checks.length === 0 ? (
@@ -257,7 +259,7 @@ function WorkRow({ w }: { w: Work }) {
   const row = (
     <>
       <span className={cn("size-1.5 shrink-0 rounded-full", w.running ? "bg-live" : "bg-old")} aria-hidden />
-      <span className="min-w-0 flex-1 truncate text-[13px] text-fg">{w.name}</span>
+      <Truncated className="min-w-0 flex-1 text-[13px] text-fg">{w.name}</Truncated>
       <span className="shrink-0 text-2xs text-fg-subtle">{w.kind}</span>
       <span className="w-24 shrink-0 text-right text-2xs text-fg-muted">{w.inUse && w.kind !== "service with a volume" ? `${w.state}, in use` : w.state}</span>
     </>

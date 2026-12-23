@@ -327,6 +327,9 @@ func TestFailover(t *testing.T) {
 		{"websocket", func(rt *ingressv1.HttpRoute) { rt.Websockets = true }, func(t *testing.T, s site) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
+			// Caddy 2.11.9 counts a tunnel's bytes without a lock, so stopping it while one still copies
+			// is a data race (hijackedConn). Runs after the sockets below are closed.
+			t.Cleanup(func() { time.Sleep(300 * time.Millisecond) })
 			open := func() (*websocket.Conn, string) {
 				t.Helper()
 				hc := localClient(nil)

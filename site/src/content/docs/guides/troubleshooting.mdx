@@ -203,6 +203,10 @@ Look at **Settings › Nodes** first, then run `kild nodes where` in the project
 | The pool is not imported | `sudo zpool import` lists it; `sudo zpool import <pool>`, then deploy again |
 | "files were written in its place meanwhile" | Keep them aside and mount the data, with the two commands in the message. Then deploy again, and copy over what you need |
 
+### Restoring a Postgres database to a moment, or upgrading it, is refused
+
+Every message with its fix is in the guides: [point-in-time recovery](/guides/point-in-time-recovery/#troubleshooting) and [Upgrade Postgres](/guides/upgrade-postgres/#troubleshooting).
+
 ### Services have no internet
 
 | Cause | Fix |

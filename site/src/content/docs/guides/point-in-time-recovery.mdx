@@ -27,13 +27,24 @@ It is off for every database until you turn it on.
 - **`max_wal_senders` of at least 2** (the default is 10).
 - **`pg_basebackup` in the image.** The official `postgres` images have it, and so do pgvector, PostGIS and TimescaleDB.
 - **No extra tablespaces.**
+- **A superuser in `POSTGRES_USER`**, as in every database Kild makes. It sets the [limit on the log](#your-disk-is-safe). If you set `max_slot_wal_keep_size` yourself, a user that may replicate is enough.
 - **A backup destination.** Use one on another machine, such as S3: a destination on the same disk is lost with it.
 
 Nothing is installed in the image, and the database does not restart. Kild checks all of this when you turn it on, and changes nothing when something is missing. [Troubleshooting](#troubleshooting) has the fix for each check.
 
 ## Turn it on
 
-**In the dashboard**, right-click the database, choose **Backups…** and switch **Point-in-time recovery** on. You see the cost first.
+**In the dashboard:**
+
+<Steps>
+
+1. Right-click the database and choose **Backups…**. The card **Point-in-time recovery** says what it will cost.
+2. Choose how long to **Keep** the archive, and where.
+3. Turn the switch on. The card says **Protection is starting**, and **Protected to the second** once the first base backup is done.
+
+</Steps>
+
+You can change both choices later. A shorter time deletes the older moments. Another destination starts a new archive there, with a short gap in between.
 
 **From a terminal:**
 
@@ -44,6 +55,10 @@ kild backup pitr status db --watch                     # until it says "protecte
 kild backup pitr status                                # every Postgres database of the environment
 ```
 
+`kild backup pitr on` again changes the window or the destination.
+
+**From the API:** `PUT /v1/environments/{envId}/resources/{resourceId}/pitr` with `{"enabled": true}`, and `windowMs` or `destinationId` if you like. `GET` on the same path shows the state. [All routes](/reference/api/backups/). The project file (`kild.ts` or YAML) can't turn it on.
+
 The first base backup starts by itself. You can restore moments from the end of that backup on, not earlier ones.
 
 <Aside type="caution" title="If the database has replication slots of its own">
@@ -52,7 +67,7 @@ Kild limits how much log Postgres keeps (`max_slot_wal_keep_size`), and Postgres
 
 ## What it costs
 
-- **Storage at the destination**: the log of the whole window, plus one base backup per day and one from before the window. `kild backup pitr on` estimates it from what the database wrote so far. The estimate is before compression.
+- **Storage at the destination**: the log of the whole window, plus one base backup per day and one from before the window. `kild backup pitr on` estimates it from what the database wrote so far. The estimate is before compression. It needs about an hour of statistics from the database, and Postgres 14 or later; until then you see **Not enough writes measured yet to estimate the cost.**
 - **Disk next to the database**: normally very little. Only while Kild or the destination is down does Postgres keep the log on its own disk, up to a [limit](#your-disk-is-safe).
 - **Load**: one replication connection, and reading the whole database once a day for the base backup. Choose the hours with `pitr.base.window`.
 
@@ -72,6 +87,8 @@ A restore never touches live data. It makes a copy next to the database, and onl
 
 1. **Pick the moment.** Choose one just before the mistake: the copy holds exactly what was committed before it.
 
+   In the dashboard, right-click the database and choose **Backups…**. Click on the band, type a time, or take **5 minutes ago**, **Before the last deployment** or **Before the last console write**. Then **Restore to this moment** and **Restore a copy to look at**. From a terminal:
+
    ```sh
    kild backup restore db --to "2026-12-21 14:02"
    ```
@@ -80,21 +97,29 @@ A restore never touches live data. It makes a copy next to the database, and onl
 
 2. **Wait until it is ready.** Kild unpacks the base backup on a new volume and replays the log. More log since the base backup takes longer.
 
-3. **Look at the copy.** It keeps running for `pitr.preview.ttl` (24 hours), read-only. Check that the data you miss is there, in the dashboard or with one SQL statement at a time through the API (`POST /v1/restores/{id}/database/query`). If it is the wrong moment, discard it and start again:
+3. **Look at the copy.** It keeps running for `pitr.preview.ttl` (24 hours), read-only. Check that the data you miss is there: under **Tables** and **Query** in the dashboard, or with one SQL statement at a time through the API (`POST /v1/restores/{id}/database/query`). If it is the wrong moment, click **Discard…** and start again, or:
 
    ```sh
    kild backup restores abort <id>
    ```
 
-4. **Swap it in.** This stages a changeset. Nothing is live until you review and deploy it.
+4. **Swap it in.** Type the database's name and click **Swap in**. This stages a changeset: nothing is live until you review and deploy it (**Review changes**).
 
    ```sh
    kild backup restores swap <id>
    ```
 
+   In a [high-availability group](/guides/postgres-high-availability/) there is nothing to review: the swap **restarts the group from the copy at once**, and the other members copy it again. So it needs what a deployment needs: the right to deploy, and no approval or deploy window that holds it.
+
 5. **Delete the old volume when you no longer need it.** It stays, detached, until you do.
 
 </Steps>
+
+<Aside type="caution" title="If the project comes from a project file">
+A swap gives the database another volume, and sometimes another image. The file still names the old ones, and the next `kild apply` would put them back. After the deploy, write the file anew with `kild pull`, or change it by hand, and check with `kild plan`.
+</Aside>
+
+To undo a swap, restore again to a moment just before it, or attach the old volume again while it is there.
 
 Changes made after the moment are not in the copy. Before you delete the old volume, copy over the ones you want to keep.
 
@@ -112,21 +137,28 @@ When the clocks go back, one hour happens twice. `kild` then refuses a time in t
 
 A gap is a stretch of time that can't be restored. `kild backup pitr status db` lists each one with its reason:
 
-| Reason | What happened |
+| Reason you see | What happened |
 |---|---|
-| The archive was behind for too long | Kild or the destination was down until the log reached `max_slot_wal_keep_size`, and Postgres dropped it |
-| The disk was almost full | Kild gave up the archive to free the log |
-| A new volume | A restore was swapped in, or the volume was replaced |
-| A major upgrade | The log of one major version can't be replayed on another |
-| The clock was set back | The same moment would exist twice. When the clock had jumped ahead before, the gap starts at that jump: commits from then carry wrong times |
-| The clock jumped ahead | The database's clock skipped this time, so nobody can say what was committed at a moment in it. The archive goes on after it. This also happens when the host sleeps |
-| Objects are missing | Something deleted parts of the archive at the destination, such as a lifecycle rule on the bucket. The archive goes on at the next base backup that still has its log. When the objects are back, so are the moments |
-| A base backup is missing | Its object is gone from the destination. Moments after it are restored from the one before it, which takes longer, and Kild takes a new one right away. Without an earlier one there is a gap |
-| A server setting changed | The database can no longer be archived, for example because `wal_level` is `minimal` now. The status says what to change |
-| Another destination | The archive moved |
-| Turned off | Nothing was archived until it was turned on again |
+| **The archive was behind for so long that Postgres dropped the log it still needed** …, **Postgres already removed the log the archive needed next.** | Kild or the destination was down until the log reached `max_slot_wal_keep_size` |
+| **The archive was behind and the database's disk was almost full** … | Kild gave up the archive to free the log |
+| **The database moved to another volume** … | A restore was swapped in, or the volume was replaced |
+| **The database was upgraded from Postgres** … **to** … | The log of one major version can't be replayed on another |
+| **The database's clock was set back by** … | The same moment would exist twice. When the clock had jumped ahead before, the gap starts at that jump: commits from then carry wrong times |
+| **The database's clock jumped ahead by** …, **The database's clock was found to be wrong later** … | Nobody can say what was committed at a moment in between. The archive goes on after it. This also happens when the host sleeps |
+| **Something deleted objects of the archive at the destination.**, **Log is missing at the destination after** … | Often a lifecycle rule on the bucket. The archive goes on at the next base backup that still has its log. When the objects are back, so are the moments |
+| **The database failed over to another machine before the old primary's newest log was copied there.** … | Those changes are gone from the database too. All other moments can be restored |
+| **The database is older than its archive** …, **The database's log no longer continues the archive** … | Its files were put back to an older state, for example from a disk snapshot |
+| **The database's files were replaced by another cluster.** | The volume holds a new, other database |
+| **The database was restored or promoted, and writes a new history since.**, **The group's primary writes a history that does not continue the archive** … | Something outside Kild restored or promoted it, or a group started from older data |
+| **Its replication slot** … **was removed from the database.** | Someone dropped the slot named `kild_pitr_…` |
+| **wal_level is minimal**, … **has extra tablespaces** and others from [Troubleshooting](#turning-it-on-is-refused) | A setting changed, and the database can no longer be archived. Change it back |
+| **The archive moved to another destination.** | You chose another one |
+| **Point-in-time recovery was turned off** … | Nothing was archived until it was turned on again |
+| **Only a pinned base backup is kept from before this.** | The rest is older than the window |
 
-You don't have to do anything: the archive goes on, or a new one starts by itself with a new base backup and the gap ends when that backup is done. Moments before the gap can still be restored. Gaps nobody asked for also send the notification **Gap in a continuous archive**.
+When only a base backup is missing at the destination, moments after it are restored from the one before it, which takes longer. Kild takes a new one right away. Without an earlier one there is a gap.
+
+You don't have to do anything: the archive goes on, or a new one starts by itself with a new base backup and the gap ends when that backup is done. Moments before the gap can still be restored. Gaps nobody asked for also send a [notification](#notifications), **Gap in a continuous archive**.
 
 After the clock was set back, a moment can exist in two archives. Kild takes the newest one. To use the other, pass its `chainId` from `kild backup pitr status db --json` with `--archive`.
 
@@ -160,11 +192,17 @@ Postgres enforces the first limit by itself, also while Kild is down. The second
 
 You get a notification when the archive is more than `pitr.lag_warn` (5 minutes) behind, and another when it has caught up. Both limits cost history, never the database.
 
+## Before a risky change
+
+A base backup taken right before makes a restore to that moment much faster. Take one with `kild backup pitr base db --wait`, or right-click the band and choose **Take a base backup now**.
+
 ## Sleeping databases
 
 Kild never wakes a sleeping database for its archive. Nothing is written while it sleeps, so there is no gap, and a base backup that is due waits.
 
 ## Turn it off
+
+In the dashboard, turn the switch off in the same card (**Backups…**). From a terminal:
 
 ```sh
 kild backup pitr off db   # asks first
@@ -183,7 +221,7 @@ SELECT pg_reload_conf();
 
 ## Settings
 
-Change them in **Settings**, or with `kild config set pitr.window 14d`. Most can differ per workspace, project and environment. [All of them](/reference/settings/pitr/).
+Change them in **Settings**, or with `kild config set pitr.window 14d`. The command line takes days, hours, minutes or seconds for times, and bytes for sizes. Most can differ per workspace, project and environment. [All of them](/reference/settings/pitr/).
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -212,126 +250,193 @@ When the root of the volume is the data directory itself, a small folder named `
 
 ## Troubleshooting
 
-`kild backup pitr status db` shows what is wrong and how to fix it. Run the SQL in the database as a superuser.
+Every message says what happened, why, and how to fix it. The words in bold below are the ones you see; … stands for a name or a number.
+
+| Look at | For |
+|---|---|
+| `kild backup pitr status db`, or the **Point-in-time recovery** card under **Backups…** | How far the archive reaches, what is wrong now, warnings, and every gap with its reason |
+| `kild backup list db --state failed`, then `kild backup logs <id>` | A base backup that failed |
+| `kild backup restores logs <id>` | A restore: every step, and all that Postgres printed |
+| `kild logs db` | The database's own log |
+| `kild backup destinations test <name>` | Whether Kild can write to the destination, read from it and list it |
+| `journalctl -u kild -n 100 --no-pager` on the server | Kild's own log |
+| `kild doctor` on the server | Disk space and the machine |
+
+**Run the SQL below one statement at a time**, as a superuser: under **Query…** in the dashboard with **Write** chosen, or with `kild db query db "…" --write`. To restart a database, use `kild service restart db`.
 
 ### Turning it on is refused
 
-**The database is not running, or has no data volume.** Deploy it, or wake it by connecting to it. Without a volume, attach one at the data path and deploy.
+Nothing was changed. Fix what the message says and turn it on again.
 
-**It runs Postgres 12 or older.** Older versions cannot limit the log a slot keeps, so an outage could fill the disk. Upgrade, or stay with dumps.
+| Message | Meaning | Do |
+|---|---|---|
+| … **is not running** | Kild checks the running database first | Deploy it, or wake it: `kild wake db` |
+| … **has no data volume** | Its data is gone with every deployment | Attach a volume at the data path and deploy |
+| … **is not a Postgres database** | Other engines have no log that Kild can read | Use scheduled backups |
+| … **runs Postgres** … | It is older than 13. Those versions can't limit the log a slot keeps, so an outage could fill the disk | [Upgrade it](/guides/upgrade-postgres/), or stay with dumps |
+| … **is a standby** | It replays another server's log and writes none of its own | Turn it on for its primary |
+| **wal_level is minimal** | The log holds too little to rebuild the database from it | `ALTER SYSTEM SET wal_level = 'replica';` then `ALTER SYSTEM SET max_wal_senders = 10;` then restart it. A reload is not enough |
+| **max_wal_senders is** … | The archive needs one connection, and each base backup another | `ALTER SYSTEM SET max_wal_senders = 10;` then restart it |
+| … **has no free replication connection** | All `max_wal_senders` are in use | The same, or stop a replica nobody needs |
+| … **has no free replication slot** | All `max_replication_slots` are in use | [Drop a slot nobody needs](#sql-for-the-longer-fixes), or `ALTER SYSTEM SET max_replication_slots = 20;` and restart it. Take a number above the one in the message |
+| … **has extra tablespaces** | Postgres can't stream them in one base backup | [Move everything back](#sql-for-the-longer-fixes), or stay with dumps, which work with tablespaces |
+| **fsync is off in** … | After a crash the files and the log may disagree, and so would every restore | `ALTER SYSTEM SET fsync = 'on';` then `SELECT pg_reload_conf();` |
+| … **image has no pg_basebackup** | Base backups run it inside the database's container | Use an image that has it, such as the official `postgres` images |
+| … **refuses replication connections** | `pg_hba.conf` has no line for them | [Add the line](#sql-for-the-longer-fixes) |
+| … **may not replicate** | The user in the database's variables lacks the right | `ALTER ROLE "app" WITH REPLICATION;` with the user's name in place of `app` |
+| **Kild can't log in to** … | Postgres refuses the user and password from the database's own variables | Set `POSTGRES_PASSWORD` back to the real password, or change the password in the database to match, then redeploy |
+| **Too little disk space for point-in-time recovery** | While the archive is behind, Postgres may use at most half of the free space for its log, and that would be too little | Free space on the host, or give the volume more room |
+| … **did not take the limit on kept log** | The database's `postgresql.conf` has an error, so it loads no changes at all | [Find the line](#sql-for-the-longer-fixes), correct it, then `SELECT pg_reload_conf();` |
+| **This database has replication slots of its own** | Kild's limit on the log applies to them too | Read [what that means](#turn-it-on). Accept with **Turn on anyway**, or `--accept-slot-limit` (`--yes` does not accept this) |
+| **This server archives as many databases as it may** | `pitr.max_streams` is reached | Raise it, or turn it off for another database |
+| **Point-in-time recovery is off on this server** | An admin turned the setting off | `kild config set pitr.enabled true` |
+| **That window is too short** | The shortest is one hour | `kild backup pitr on db --window 7d` |
+| **Can't read the window** … | It is not a number of days or hours | Write `7d` or `36h` |
+| **destination** … **does not exist** | There is none of that name | `kild backup destinations list` |
+| … **has no point-in-time recovery: it is not a Postgres database, or an admin turned pitr.enabled off** | As it says | `kild config get pitr.enabled` |
 
-**It is a standby.** Turn point-in-time recovery on for its primary.
+### It is on, but does not work
 
-**`wal_level` is `minimal`.** Run this, then restart the database (a reload is not enough):
+The state is on the database's page and in the card. **Protected to the second** is good, and so are **Protected, asleep** and **Protected, stopped**. **Protection is starting** means that the first base backup is not done. With **Archive is behind** and **Protection needs you**, the message under it says why.
 
-```sql
-ALTER SYSTEM SET wal_level = 'replica';
-ALTER SYSTEM SET max_wal_senders = 10;
-```
+| Message | Meaning | Do |
+|---|---|---|
+| **The archive's destination does not take the log** | Uploading fails; the second line is the destination's answer. Until it works, Postgres keeps the log, up to the [limit](#your-disk-is-safe) | `kild backup destinations test <name>`, and correct what it says. The archive catches up by itself |
+| **The archive stopped** | The connection to the database broke; the second line says why | Kild tries again by itself. If it stays, look at the database's log |
+| **Kild may not limit the log** … **keeps** | The user in the database's variables is not a superuser, and only one may limit the log | Run `ALTER ROLE "app" SUPERUSER;` as a superuser. Or set the limit yourself, and Kild leaves it alone: `ALTER SYSTEM SET max_slot_wal_keep_size = '10GB';` then `SELECT pg_reload_conf();` |
+| **The destination holds nothing of the archive of** … | Its disk is not mounted, or its path or bucket changed | Correct that, and the archive goes on where it stopped. If the objects were deleted, turn point-in-time recovery off and on again |
+| **The archive's destination is gone** | It was removed from Kild | Turn point-in-time recovery off, then on with another destination |
+| **Too little disk space to archive** … | An archive only starts with twice `pitr.min_free` free | Free space or enlarge the volume. It then starts by itself |
+| **Kild can't write its archive spool** | Kild may not write to that folder on the server, or its disk is full. The database keeps the log meanwhile | Make the folder writable for the `kild` user or free space, or set `pitr.spool.dir` to another one and restart Kild |
+| **Kild's archive spool lost a file** | Something else deleted files in that folder | Nothing is lost, the database sends it again. Keep other programs out of it |
+| **The archive waits for the primary of** … | The high-availability group is failing over, or has no primary | Wait a minute. If it stays: `kild db ha db` |
+| **The high-availability group of** … **does not take the archive's replication slot** | The members could not be told to keep it | Kild tries again. If it stays: `kild db ha db` and the members' logs |
 
-**`max_wal_senders` is below 2, or all of them are in use.** The archive needs one connection and each base backup another. Run this, then restart the database. If they are in use, you can also stop a replica nobody needs.
+A message from the table above it can come up here too, when a setting of the database was changed later.
 
-```sql
-ALTER SYSTEM SET max_wal_senders = 10;
-```
+### Base backups
 
-**No free replication slot.** Look for one nobody needs and drop it:
+| Message | Meaning | Do |
+|---|---|---|
+| **pg_basebackup failed (exit code** … **)** | The second line is what it printed | Fix that, then `kild backup pitr base db`. Kild also tries again by itself |
+| **The database's own archive_command does not finish** | `archive_mode` is on, and its command fails, so Postgres never ends the base backup | `SELECT last_failed_wal, last_failed_time FROM pg_stat_archiver;` shows what failed. Fix the command, or turn `archive_mode` off (needs a restart). Kild does not need it |
+| … **has damaged data** | A page's checksum is wrong | Check the host's disk, and restore an earlier moment or a dump |
+| … **base backups in a row failed and the archive has none** | The archive takes room, and nothing can be restored from it | Open the last failed one, or turn the archive off. Kild keeps trying, less and less often |
+| **The archive this base backup was for has ended** | A new archive runs by now | Nothing. It takes its own |
+| **There is no archive to take a base backup for** | It is off, or only starting | `kild backup pitr on db` takes one by itself |
+
+A base backup that Kild was stopped in the middle of counts as failed after `backup.interrupted_after` (15 minutes). The next one starts by itself.
+
+### Warnings
+
+It works, and the card or the status tells you something about it.
+
+| Message | Do |
+|---|---|
+| **The limit on kept log (** … **) also applies to the replication slots** … | Watch those replicas: one that is away for longer is lost, and has to be set up again |
+| **synchronous_standby_names contains \*** | Commits could wait for Kild as if it were a replica. Name your standbys there instead |
+| **idle_replication_slot_timeout is on** | If Kild is away for longer than that, Postgres ends the archive. `ALTER SYSTEM RESET idle_replication_slot_timeout;` then `SELECT pg_reload_conf();` |
+| **max_slot_wal_keep_size is set to unlimited in this database** | Nothing protects the disk while Kild is down. Give it a limit: `ALTER SYSTEM SET max_slot_wal_keep_size = '10GB';` then `SELECT pg_reload_conf();` |
+| **Postgres** … **has a fixed bug that can damage the log after a crash** | Change the image to the newest minor version and deploy |
+| **The archive ended, and its replication slot is still in the database** | Kild removes it when the database runs and lets Kild log in. The message has the SQL to do it now |
+| **The database failed over to another machine, so a new base backup is taken now** | Nothing. Until it is done, a restore takes longer |
+
+### Notifications
+
+| Title | Meaning | Do |
+|---|---|---|
+| … **has a gap in its archive** | The archive ended for the reason in the message, and a new one starts by itself | Nothing, or [avoid the next one](#gaps) |
+| **Part of the archive of** … **is gone** | Something deletes objects at the destination, or its disk is not mounted | Look for a lifecycle rule on the bucket, or mount the disk |
+| **Moments around the failover of** … **can't be restored** | What the old primary had not sent was never in the archive | Nothing. A [synchronous group](/guides/postgres-high-availability/) does not lose changes this way |
+| **The archive of** … **ended** | It was turned off for the server, or `pitr.max_streams` was lowered | Undo that if it was not meant |
+| **The archive of** … **is behind** / … **caught up** | It passed `pitr.lag_warn`, and later recovered | The message says why |
+| **A replication slot is left in** … | The archive ended while Kild could not reach the database | Start the database, or run the SQL in the message |
+| **Base backup of** … **failed**, … **still can't be restored to a moment** | See [Base backups](#base-backups) | |
+
+### A restore does not start
+
+| Message | Meaning | Do |
+|---|---|---|
+| **There is nothing to restore to a moment yet** | No base backup is finished | Wait for the first one, or restore a dump: `kild backup list db` |
+| **That moment is in the future** | Often a wrong offset | Check the time zone |
+| **That moment is older than the archive** | The message has the earliest one | Use that, or an older dump |
+| **The archive has a gap at that moment**, **That moment was lost in a failover** | The message has the last moment before and the first one after | Use one of the two |
+| **The archive does not reach that moment yet** | The newest changes are not uploaded | Wait until it caught up, or use the moment in the message. If the database slept since then, that is the same data |
+| **A part of the archive is missing** | Something deleted objects of it | Restore to the earlier moment in the message, and look for a lifecycle rule at the destination |
+| **That is not a moment** | The API got a time without an offset | `2026-12-21T14:02:00+01:00` or `2026-12-21T13:02:00Z` |
+| **Can't read the moment** … | `kild` does not know that way of writing it | The message shows four that work |
+| … **happened twice**, … **never happened** | [The clocks changed](#time-zones-and-the-repeated-hour) | Copy one of the two moments it prints |
+| **Say either which backup or which moment** | `--to` goes with a database, not with a backup's id | `kild backup restore db --to "5m ago"` |
+| **This base backup can't be restored** | It did not finish, or the database failed over right then | Start again to the same moment, or pick another |
+| **restore** … **of** … **is still open** | One restore of a database at a time | `kild backup restores list`, then swap, resume or abort it |
+| **No resource to restore into** | The other environment has no database of that name | Name one with `--resource`, or create it there first |
+| **The target runs a different database** | It is not Postgres | Pick a Postgres database |
+| … **is not deployed** | The copy uses the target's image and password | Deploy it, then start again |
+| … **has no data volume** | The copy takes the place of a volume | Attach one and deploy |
+
+### A restore stops half way
+
+Your live database is not touched by any of these. What says "resume" goes on with `kild backup restores resume <id>` or **Resume**. Everything else needs `kild backup restores abort <id>` and a new restore.
+
+| Message | Meaning | Do |
+|---|---|---|
+| **Not enough disk space for the restore**, **The disk filled up during the restore**, **The restore was stopped before the disk filled up** | The copy needs room for the database and the log to replay | Free space on the host, then resume |
+| **The volume is too small for this restore** | The volume has a size limit | Raise its **Size**, deploy, then resume |
+| **Replaying the log took longer than** … | `pitr.recovery.timeout` passed. What is done is kept | Raise it, then resume. More frequent base backups (`pitr.base.interval`) make the next one faster |
+| **The restore took too long** | `backup.restore.timeout` passed while unpacking | Raise it, then resume |
+| **Postgres could not replay the log**, **A step of the restore failed** | The log of the restore has the full output | Fix what it says, then resume |
+| **The backup of the current data failed, so nothing was restored** | Databases with unlogged tables are dumped first, and that failed | Fix what the message says, then resume |
+| **The backup's destination is gone** | It was removed from Kild | Add it again with the same settings, then resume |
+| **The target's credentials could not be re-applied** | Its password can't be set in the copy | Check the target's variables, then resume |
+| **The database's clock was wrong for a while, and the copy would miss data** | Commits of that time have wrong time stamps, so Postgres would stop too early | Restore to one of the two moments in the message |
+| **Postgres stopped reading the log too early**, **A piece of the archive is too short** | A part of the archive is damaged | Restore to the earlier moment in the message, or a dump. Test the destination |
+| **Kild can't prove that this restore is complete** | Postgres did not say that it reached the moment | Restore a dump, and report it with the restore's log |
+| **The base backup's image runs** …, **not** … | The tag it was taken with points at another major version now | Restore a dump |
+| **The archive was deleted**, **The restore target no longer exists** | What it needs is gone | Abort it, and start a new one |
+
+### The copy, and the swap
+
+| Message | Meaning | Do |
+|---|---|---|
+| **The copy is stopped**, **The restored copy is stopped** | `pitr.preview.ttl` (24 hours) passed. Its data is still there | **Start again** in the dashboard, or `POST /v1/restores/{id}/preview`. Or swap it in as it is |
+| **The restored copy did not start** | The second line is Postgres' own message | Start it again. If it stays, abort and start a new restore |
+| **There is no restored copy to look at** | The restore is not ready, or it is over | `kild backup restores show <id>` |
+| **Type the resource name to confirm** | A swap replaces the live data | Type the database's name. In scripts: `--yes` |
+| … **got another Postgres version after this restore began** | The database was upgraded meanwhile, and the copy has the files of the version before | `kild backup restores abort <id>`, then start the restore again |
+| **Held by a deploy window**, **Deploys here need approval**, **Approval required** | Swapping into a high-availability group restarts it at once, so it follows the same rules as a deployment | Wait for the window to open, or let someone who may approve swap it in |
+| … **is a high-availability group on another Postgres version** | Every member runs the group's image, and the copy needs another one | `kild db ha db --revert`, then swap |
+| The database is empty or old after a deploy from the project file | The file still names the old volume | [Bring the file up to date](#restore-to-a-moment) |
+
+### SQL for the longer fixes
+
+**Drop a replication slot nobody needs.** Look first, because its reader can't go on afterwards:
 
 ```sql
 SELECT slot_name, active FROM pg_replication_slots;
 SELECT pg_drop_replication_slot('the_slot_name');
 ```
 
-Or allow more, then restart the database:
-
-```sql
-ALTER SYSTEM SET max_replication_slots = 10;
-```
-
-**It has extra tablespaces.** Move their tables back, one tablespace at a time and in every database that uses it, then drop it. Moving locks the tables. Or stay with dumps, which work with tablespaces.
+**Move everything out of a tablespace.** The first three lines lock what they move. Run them in every database that uses the tablespace, and the last one once:
 
 ```sql
 ALTER TABLE ALL IN TABLESPACE the_tablespace SET TABLESPACE pg_default;
 ALTER INDEX ALL IN TABLESPACE the_tablespace SET TABLESPACE pg_default;
+ALTER MATERIALIZED VIEW ALL IN TABLESPACE the_tablespace SET TABLESPACE pg_default;
 DROP TABLESPACE the_tablespace;
 ```
 
-**`fsync` is off.** After a crash the files and the log may disagree, and so would every restore:
+A database whose default is that tablespace needs `ALTER DATABASE app SET TABLESPACE pg_default;` instead, run from another database while nobody is connected to it.
 
-```sql
-ALTER SYSTEM SET fsync = 'on';
-SELECT pg_reload_conf();
-```
-
-**The image has no `pg_basebackup`.** Use an image that has it, such as the official `postgres` images.
-
-**It refuses replication connections.** Its `pg_hba.conf` has no line for them. This names the file:
-
-```sql
-SHOW hba_file;
-```
-
-Add this line to it, with the user from the database's variables instead of `postgres`:
+**Allow replication connections.** `SHOW hba_file;` names the file. Add this line to it, with the user from the database's variables instead of `postgres`, then run `SELECT pg_reload_conf();`:
 
 ```text
 host replication postgres 127.0.0.1/32 scram-sha-256
 ```
 
-Then load it:
+On Postgres 13, passwords are stored as MD5 unless you changed that. Write `md5` at the end there.
 
-```sql
-SELECT pg_reload_conf();
-```
-
-**The user may not replicate.** Put the user's name in place of `app`:
-
-```sql
-ALTER ROLE "app" WITH REPLICATION;
-```
-
-**Kild can't log in.** It uses the user and password from the database's own variables. Set `POSTGRES_PASSWORD` back to the real password, or change the password in the database to match, then redeploy.
-
-**Too little disk space.** Free space on the host or give the volume more room. An archive only starts when at least twice `pitr.min_free` is free.
-
-### It is on, with a problem
-
-**The archive is behind.** Test the destination with `kild backup destinations test <name>`. Until it works again, Postgres keeps the log, up to the limit.
-
-**The destination holds nothing of the archive.** Its disk is not mounted, or its path or bucket changed. Correct that, and the archive goes on where it stopped. If the objects were deleted, turn point-in-time recovery off and on again.
-
-**The database did not take the limit on kept log.** Its `postgresql.conf` has an error, so it loads no changes at all. This shows where; correct it, then run `SELECT pg_reload_conf();`:
+**Find the error in `postgresql.conf`:**
 
 ```sql
 SELECT sourcefile, sourceline, error FROM pg_file_settings WHERE error IS NOT NULL;
 ```
-
-**A replication slot is left.** Kild could not reach the database when the archive ended. It removes the slot as soon as the database runs again. The status shows the SQL to do it yourself.
-
-**This server archives as many databases as it may.** Raise `pitr.max_streams`, or turn it off for another database.
-
-**The base backup waits for the database's own `archive_command`.** `archive_mode` is on, and its command fails. This shows what failed last:
-
-```sql
-SELECT last_failed_wal, last_failed_time FROM pg_stat_archiver;
-```
-
-Fix the command, or turn `archive_mode` off if nothing uses it. Kild does not need it.
-
-**Base backups keep failing, and there is none yet.** The archive stores the log, and nothing can be restored from it. Open the last failed one (`kild backup list --state failed`) to see why, or turn the archive off. Kild keeps trying, less and less often.
-
-**A base backup was interrupted.** Kild stopped while it ran, more often than it tries again. After `backup.interrupted_after` (15 minutes) it counts as failed, and the next one starts by itself.
-
-**Damaged data.** The base backup found pages whose checksum is wrong. Check the host's disk, and restore a dump or an earlier moment.
-
-### A restore is refused or stops
-
-| Problem | What to do |
-|---|---|
-| The moment is older than the archive | Use the earliest moment from the message, or an older dump |
-| The archive has a gap at that moment | Use the last moment before the gap or the first after it; the message names both |
-| The archive does not reach that moment yet | Wait until it has caught up, or use the moment in the message |
-| A part of the archive is missing | Check whether a lifecycle rule deletes objects at the destination, and restore to the earlier moment in the message |
-| The database's clock was wrong for a while | Commits made in that time have wrong time stamps, so Postgres would stop too early. Use one of the two moments in the message |
-| The restore was stopped before the disk filled up | Free space on the host, then `kild backup restores resume <id>` |
-| Replaying the log took too long | Raise `pitr.recovery.timeout`, then `kild backup restores resume <id>`. It goes on from where it stopped |
-| Another restore is still open | Swap or abort it first: `kild backup restores list` |

@@ -26,13 +26,13 @@ It works from Postgres 12 on, and versions can be skipped: 13 to 18 is one upgra
 
 <Steps>
 
-1. Open the database, then **Settings** and **Image**. Choose an image with a newer major version, and then **Upgrade the data**.
+1. Right-click the database and choose **Upgrade Postgres…**. Or open its **Settings** and **Image**, where a card says that a newer version is available, and click **Upgrade…**. Then pick the version, or type the image. Kild looks at the database and lists what is in the way.
 
-2. Click **Rehearse on a copy**. Four steps tick by themselves: check, copy, upgrade and compare. If something is in the way, you see what, why and how to fix it. Your database keeps running, and you can close the page.
+2. Click **Rehearse on a copy**. Four steps tick by themselves: check, copy, upgrade and compare. Your database keeps running, and you can close the page.
 
-3. Click **Upgrade to Postgres 18…**. The page says for about how long writes stop, as measured on the copy. Pick a quiet moment and confirm with the database's name. The same steps run again, with the switch at the end. You can stop it until it switches.
+3. Click **Upgrade to 18…**. The page says for about how long writes stop, as measured on the copy. Pick a quiet moment and confirm with the database's name. The same steps run again, with the switch at the end. You can stop it until it switches.
 
-4. **Look around.** A card stays for 7 days with **Go back…** on it.
+4. **Look around.** A card stays under **Settings** and **Image** for 7 days, with **Go back…** on it. To free the disk space sooner, click **Keep 18 and free …** in the upgrade's page. There is no way back after that.
 
 </Steps>
 
@@ -69,6 +69,14 @@ It works from Postgres 12 on, and versions can be skipped: 13 to 18 is one upgra
 | `kild db upgrade db --keep` | Deletes the old volume now, to free its space. No way back after that |
 
 `Ctrl+C` only stops following: the upgrade continues on the server. `--detach` does not follow it at all. The exit code is not 0 when an upgrade fails. [All flags](/reference/cli/kild-db-upgrade/).
+
+## Upgrade with the API
+
+`POST /v1/databases/{id}/upgrade` does each step: `{"action": "rehearse", "image": "postgres:18"}`, later `{"action": "run", "confirm": "db"}`. The other actions are `plan` (only look), `stop`, `revert` and `keep`. `GET` on the same path shows where it stands. [All fields](/reference/api/databases/).
+
+<Aside type="caution" title="If the project comes from a project file">
+The file (`kild.ts` or YAML) can't start an upgrade. And afterwards it still names the old image and the old volume, so the next `kild apply` would put them back, without what was written since. Right after the upgrade, write the file anew with `kild pull`, or change it by hand, and check with `kild plan`. Do the same after going back.
+</Aside>
 
 ## How long writes stop
 
@@ -163,90 +171,149 @@ An upgrade does not start while a backup of the database runs or a restore of it
 
 ## High availability
 
-A [high-availability group](/guides/postgres-high-availability/) can't be upgraded in place: all its members have to run the same major version. Go back to a single Postgres (`kild db ha db --revert`), upgrade that, then make it highly available again.
+A [high-availability group](/guides/postgres-high-availability/) (**This database has several servers**) can't be upgraded in place: all its members have to run the same major version. Go back to a single Postgres (`kild db ha db --revert`), upgrade that, then make it highly available again.
 
 ## To an older version
 
-That is not possible. An older version does not read newer data. If you upgraded here in the last 7 days, [go back](#go-back). Otherwise take a dump and load it into a new, empty database of the older version:
+An older version does not read newer data, and Kild does not restore a backup of a newer version into an older one either. If you upgraded here in the last 7 days, [go back](#go-back).
+
+Otherwise copy the data by hand, with the tools of the **newer** version on your computer. Make a new, empty database of the older version (here `db-old`), and open both:
 
 ```sh
-kild backup now db --wait
-kild backup restore <backup id> --resource <the older database>
+kild connect production -s db:15432:5432 -s db-old:15433:5432
 ```
 
-This works when the database uses nothing the older version lacks. Try it before you rely on it.
+Then, in another terminal, with the users and passwords from the two databases' variables:
 
-## When something is in the way
+```sh
+pg_dump -h 127.0.0.1 -p 15432 -U postgres --no-owner app > app.sql
+psql -h 127.0.0.1 -p 15433 -U postgres -d app -f app.sql
+```
 
-The check says what to do, and `kild db upgrade db --image <image>` tries again. Run the SQL in the database as a superuser.
+Read what `psql` prints. It goes on after an error, and what the older version does not know is left out. An error about a setting such as `transaction_timeout`, or about `\restrict`, does no harm. This copies one database, without roles.
 
-### Before it starts
+## Troubleshooting
 
-| Message | Cause | Fix |
+Every message says what is in the way, why, and how to fix it. The words in bold below are the ones you see; … stands for a name or a number. As long as an upgrade has not switched, your data is where it was.
+
+| Look at | For |
+|---|---|
+| `kild db upgrade db`, or the card under **Settings** and **Image** | Where it stands, what was found, and what to type next |
+| **Log** in the upgrade's page, or `kild backup restores logs <id>` | Every step, all that Postgres printed, and every difference the comparison found. `kild db upgrade db` shows the id |
+| `kild logs db` | The log of the database, or of the new version that did not start |
+| `kild doctor` on the server | Disk space, memory and the machine |
+
+**Run the SQL below one statement at a time**, as a superuser: under **Query…** in the dashboard with **Write** chosen, or with `kild db query db "…" --write`. To restart a database, use `kild service restart db`.
+
+### What the check finds
+
+A finding marked **In the way** stops the upgrade. Fix it, then **Check again**, or run `kild db upgrade db --image <image>` once more.
+
+| Message | Meaning | Do |
 |---|---|---|
-| The new image lacks extensions this database uses | Tables and functions need them | Use an [image that has them](#extensions), or `DROP EXTENSION` what you don't use |
-| The new image has older extensions than this database | An older version may not read what a newer one wrote | Use a more recent tag of the image |
-| The new image lacks libraries the server loads at start | They are in `shared_preload_libraries` | Use an image that has them, or take them out of that setting and restart |
-| TimescaleDB has to be the same version on both sides | Its data can only be moved within one version | On the old Postgres, run `ALTER EXTENSION timescaledb UPDATE;` with `psql -X` |
-| TimescaleDB data can't be moved between these images | It needs `pg_upgrade`, and the images are not built alike | Use a `timescale/timescaledb` image of the same kind |
-| TimescaleDB data can't go through a plain dump | You chose `--method dump` | Leave `--method` out |
-| `pg_upgrade` can't be used here | You chose it, and the images are not built alike | Leave `--method` out, or use an image built like the current one |
-| There is not enough free disk space | The upgrade needs room for a second copy | Delete old backups, run `sudo kild agent images prune` on the server, or enlarge the disk |
-| The volume is too small to upgrade in | The volume has a size limit | Raise its size and deploy |
-| Something reads this database's changes through logical replication slots | The slots don't come along | Stop the reader once it has caught up, then `SELECT pg_drop_replication_slot('<name>');` |
-| There are prepared transactions | They are half way through a two-phase commit | `COMMIT PREPARED '<id>';` or `ROLLBACK PREPARED '<id>';` |
-| There are tablespaces of your own | Their files are outside the data directory | `ALTER TABLE ... SET TABLESPACE pg_default;`, then drop them |
-| The write-ahead log is in another directory | `pg_wal` is a link that leads out of the data directory | Stop the database and move that directory back inside |
-| The data is not on the database's volume | The volume is mounted somewhere else | Mount it so that the data directory is on it |
-| Postgres does not start with these settings | They, or their values, no longer exist, and they are set in a file or a start command that Kild does not change | Remove them there and deploy |
-| Roles or databases have settings that the new version does not know | Creating them again would fail | Run the `ALTER ROLE ... RESET ...;` lines from the message |
-| Some columns have types that the new version does not have | Postgres removed them | `ALTER TABLE ... ALTER COLUMN ... TYPE ...;` |
-| The new image can't sort text the way this database does | It lacks the database's locale | Use an image that has it, or add it to your own with `localedef` |
-| Some databases don't allow connections | Postgres' tools would leave them out without a word | `ALTER DATABASE <name> ALLOW_CONNECTIONS true;`, or drop them |
-| Some databases are broken | Dropping them was interrupted | `DROP DATABASE <name>;` again |
-| The database `template1` is missing | Every upgrade tool connects to it | `CREATE DATABASE template1 TEMPLATE template0 IS_TEMPLATE true;` |
-| Kild's login is not a superuser | Reading every role and setting needs one | Set `POSTGRES_USER` and `POSTGRES_PASSWORD` to the user the database was created with, and deploy |
-| This server is a replica | It takes its data from another server | Upgrade the primary, then make the replica again |
-| The running database can't be copied | `wal_level` or `max_wal_senders` don't allow a base backup | `ALTER SYSTEM RESET wal_level;` and `ALTER SYSTEM RESET max_wal_senders;`, then restart |
-| The running database does not let its own machine copy it | `pg_hba.conf` has no line for it | Add `host replication all 127.0.0.1/32 trust` and run `SELECT pg_reload_conf();` |
-| The database wrote faster than it could be copied | Postgres removed log the copy still needed | `ALTER SYSTEM SET wal_keep_size = '4GB';` and `SELECT pg_reload_conf();`, or rehearse at a quieter time |
-| The database is too old for a guided upgrade | It runs a version before 12 | Back it up, change the image with an empty volume, and restore the backup into it |
-| It is not running, or has no volume | Kild asks the running database, and works with its volume | Deploy or resume it, or attach a volume |
-| Guided upgrades are turned off | The setting `pgupgrade.enabled` is off | An admin runs `kild config set pgupgrade.enabled true` |
+| **Postgres** … **is too old for a guided upgrade** | It runs a version before 12 | Back it up, change the image with an empty volume, and restore the backup into it |
+| **The new image lacks extensions this database uses** | Tables and functions need them | Use an [image that has them](#extensions) (**Use** … under the message picks one), or `DROP EXTENSION` what you don't use |
+| **The new image has older extensions than this database** | An older version may not read what a newer one wrote | Use a more recent tag of the image |
+| **The new image lacks libraries the server loads at start** | They are in `shared_preload_libraries` | Use an image that has them. Or name only those that stay, each in its own quotes: `ALTER SYSTEM SET shared_preload_libraries = 'pg_cron', 'auto_explain';`. If none stays: `ALTER SYSTEM RESET shared_preload_libraries;`. Then restart |
+| **TimescaleDB has to be the same version on both sides** | Its data can only be moved within one version | Deploy the image that the message names, for the Postgres you have now. Then run `ALTER EXTENSION timescaledb UPDATE;` as the first statement of a new session: `kild shell db`, then `psql -X -U postgres app` |
+| **TimescaleDB data can't be moved between these images** | It needs `pg_upgrade`, and the images are not built alike | Use a `timescale/timescaledb` image of the same kind |
+| **TimescaleDB data can't go through a plain dump** | You chose dump and restore | Choose **Kild chooses**, or leave `--method` out |
+| **pg_upgrade can't be used here** | You chose it, and the images are not built alike | The same, or use an image built like the current one |
+| **There is not enough free disk space** | The upgrade needs room for a second copy; the message has the numbers | Delete old backups, run `sudo kild agent images prune` on the server, or enlarge the disk |
+| **The volume is too small to upgrade in** | The volume has a size limit | Raise its **Size** and deploy |
+| **Something reads this database's changes through logical replication slots** | The slots don't come along | Stop the reader once it has caught up, then `SELECT pg_drop_replication_slot('<name>');` |
+| **There are prepared transactions** | They are half way through a two-phase commit | `SELECT gid, database FROM pg_prepared_xacts;` lists them. In the database of each: `COMMIT PREPARED '<gid>';` or `ROLLBACK PREPARED '<gid>';` |
+| **There are tablespaces of your own** | Their files are outside the data directory | [Move everything out and drop them](/guides/point-in-time-recovery/#sql-for-the-longer-fixes) |
+| **The write-ahead log is in another directory** | `pg_wal` is a link that leads out of the data directory | Stop the database and move that directory back inside |
+| **Postgres** … **does not start with these settings** | They, or their values, no longer exist, and they are set in a file or a start command that Kild does not change | Remove them there and deploy |
+| **Roles or databases have settings that Postgres** … **does not know** | Creating them again would fail | Run the `ALTER ROLE … RESET …;` lines from the message |
+| **Some columns have types that Postgres** … **does not have** | Postgres removed them | `ALTER TABLE … ALTER COLUMN … TYPE …;` |
+| **The new image can't sort text the way this database does** | It lacks the database's locale | Use an image that has it, or add it to your own with `localedef` |
+| **Some databases don't allow connections** | Postgres' tools would leave them out without a word | `ALTER DATABASE <name> ALLOW_CONNECTIONS true;`, or drop them |
+| **Some databases are broken** | Dropping them was interrupted | `DROP DATABASE <name>;` again |
+| **The database template1 is missing** | Every upgrade tool connects to it | `CREATE DATABASE template1 TEMPLATE template0 IS_TEMPLATE true;`. If it is there and refuses connections: `ALTER DATABASE template1 ALLOW_CONNECTIONS true;` |
+| **Kild's login is not a superuser** | Reading every role and setting needs one | Set `POSTGRES_USER` and `POSTGRES_PASSWORD` to the user the database was created with, and deploy |
+| **This server is a replica** | It takes its data from another server | Upgrade the primary, then make the replica again |
 
-Warnings about replicas, subscriptions, invalid indexes and settings that are left out don't stop the upgrade.
+These don't stop the upgrade:
 
-### When you start it
+| Message | Meaning |
+|---|---|
+| **Replicas have to be made again**, **Subscriptions come back switched off**, **Postgres** … **does not take some settings** | See [What does not come along](#what-does-not-come-along) |
+| **Some indexes are invalid** | Building them was interrupted, and no query uses them. To have them again: `REINDEX INDEX CONCURRENTLY <name>;` (once per index) |
+| **Indexes on text are built again** | The new image [sorts text differently](#from-alpine-to-debian-and-how-text-sorts), so it takes longer |
 
-| Message | Cause | Fix |
+### It does not start
+
+| Message | Meaning | Do |
 |---|---|---|
-| Rehearse this upgrade first | There is no rehearsal of this image for what runs now | `kild db upgrade db --image <image>` |
-| The rehearsal is too old | It is older than `pgupgrade.rehearsal.max_age` | Rehearse again |
-| This database is being upgraded already | A rehearsal, an upgrade or a way back runs | Wait for it, or `kild db upgrade db --stop` |
-| A backup of this database runs | Stopping the database would break it off | Wait for it: `kild backup list` |
-| A restore of this database is open | It would put data of the old version in place | Swap it in, or `kild backup restores abort <id>` |
-| Held by a deploy window | The upgrade deploys, and this environment is frozen now | Wait for the window to open, or change it in the environment's Deploy gates |
-| Deploys here need approval | A stopped database can't wait for an approval | Let people approve their own deploys for the time of the upgrade (Deploy gates, Approval) |
-| It is switching already | The new version is starting | Wait a moment, then use `--back` if you want the old one |
-| There is no way back any more | The old volume was deleted, or its time was over | Restore a backup from before the upgrade |
+| … **is not a Postgres database** | Other engines have no guided upgrade | Back it up, change the image with an empty volume, and restore the backup |
+| … **is not running** | Kild asks the running database what is in it | Deploy it, or `kild resume db` |
+| … **has no volume** | Its data is gone with every deployment, so there is nothing to carry over | Just change the image, or attach a volume first |
+| **The data is not on the database's volume** | The volume is mounted somewhere else | Mount it so that the data directory is on it |
+| … **is Postgres** … **too** | Within a major version the data stays as it is | Change the image and deploy |
+| **Postgres** … **can't go back to** … | An older version does not read newer data | [Go back](#go-back), or [load the data by hand](#to-an-older-version) |
+| **This database has several servers** | It is a high-availability group | [Make it a single one first](#high-availability) |
+| **Guided upgrades are turned off** | The setting `pgupgrade.enabled` is off | An admin runs `kild config set pgupgrade.enabled true` |
+| **Rehearse this upgrade first** | There is no rehearsal of this image for what runs now | `kild db upgrade db --image <image>` |
+| **The rehearsal is too old** | It is older than `pgupgrade.rehearsal.max_age` | Rehearse again |
+| **Type the database's name to confirm** | The upgrade stops the database | Type it, or add `--yes` in a script |
+| **This database is being upgraded already**, … **is being upgraded** | A rehearsal, an upgrade or a way back runs, and nothing else may start the database meanwhile | Wait for it, or `kild db upgrade db --stop` |
+| **A backup of this database runs** | Stopping the database would break it off | Wait for it: `kild backup list db` |
+| **A restore of this database is open** | It would put data of the old version in place | Swap it in and deploy, or `kild backup restores abort <id>` |
+| **Held by a deploy window** | The upgrade deploys, and this environment is frozen now | Wait for the window to open, or change it in the environment's **Deploy gates** |
+| **Deploys here need approval** | A stopped database can't wait for an approval | Let people approve their own deploys, with one approval, for the time of the upgrade (**Deploy gates**, **Approval**). Then someone who may approve starts it |
+| … **is not an image reference** | The image is misspelt | `postgres:18`, or `ghcr.io/owner/image:18` |
+| **There is no method** … | It is `dump` or `pg_upgrade` | Leave `--method` out, and Kild chooses |
+| `--… goes with --… only`, `--… and --… can't be used together` | Each of `--image`, `--run`, `--back`, `--stop` and `--keep` is a step of its own | Type them one after the other. `--method` goes with `--image`, and `--save-first` with `--back` |
 
 ### While it runs
 
-After each of these the old version runs again with all its data. If it can't be started again, or somebody changed the database's image or volume meanwhile, the message says so. The old data is still in its volume.
+After each of these the old version runs again with all its data; after a failed rehearsal it never stopped. Fix the cause and start again.
 
-| Message | Cause | Fix |
+| Message | Meaning | Do |
 |---|---|---|
-| The upgraded copy is not the same | The comparison found a difference | The log lists each one: `kild backup restores logs <id>`. Drop an object you don't need and try again, or report it with `kild doctor --bundle` |
-| It took much longer than the rehearsal | The machine was busier, or the data has grown | Rehearse again at a quieter time, or raise `pgupgrade.writes_stop_limit` |
-| It took too long | It was not done within `pgupgrade.timeout` | Raise it, or use `--method pg_upgrade` |
-| The new version did not start | Something in its environment does not suit it | The logs of its deployment say why |
-| The database was changed meanwhile | Something deployed or edited it during the upgrade | Let that finish and start again |
+| … **failed** (a step's name before it) | The second line is what Postgres printed. **It was killed** means that the machine ran out of memory | Fix what it says in the running database. For memory, lower `pgupgrade.memory` or `pgupgrade.jobs` |
+| … **ran out of disk space** | Something else filled the disk meanwhile | Free space, or give the volume a larger size |
+| **The running database can't be copied** | `wal_level` or `max_wal_senders` don't allow a base backup | `ALTER SYSTEM RESET wal_level;` then `ALTER SYSTEM RESET max_wal_senders;` then restart it. If they are in its start command, remove them there |
+| **The running database does not let its own machine copy it** | `pg_hba.conf` has no line for it. `SHOW hba_file;` names the file | Add `host replication all 127.0.0.1/32 trust`, then `SELECT pg_reload_conf();` |
+| **The database wrote faster than it could be copied** | Postgres removed log the copy still needed | `ALTER SYSTEM SET wal_keep_size = '4GB';` (on Postgres 12: `ALTER SYSTEM SET wal_keep_segments = 256;`) then `SELECT pg_reload_conf();`. Or rehearse at a quieter time |
+| **The upgraded copy is not the same** | The comparison found a difference | The log lists each one. Drop an object you don't need and try again, or report it with the file from `kild doctor --bundle kild-diagnostics.txt` |
+| **It took much longer than the rehearsal** | The machine was busier, or the data has grown | Rehearse again at a quieter time, or raise `pgupgrade.writes_stop_limit` |
+| **It took too long** | It was not done within `pgupgrade.timeout` | Raise it, or use `--method pg_upgrade` |
+| **The new version did not start** | Something in its environment does not suit it: a start command, a variable, a health check that is too short | `kild logs db`, or the logs of that deployment |
+| **The database was changed meanwhile** | Something deployed, moved or edited it during the upgrade | Let that finish |
+| **Something else holds the database's volume** | Another container has it mounted | Stop that one |
+| **The copy is not what was checked**, **The new data is not of the new version** | The database or the image changed since the check | Start it again |
+| **Stopped** | Someone stopped it | Nothing |
+| **The database is gone** | It was deleted during the upgrade | Nothing |
+| **The upgrade failed** | Something else went wrong; the log has all of it | Fix the cause. If it can't be found there, report it |
 
-If Kild itself restarts in the middle, it goes on by itself, or starts the copy again.
+Two of these need you at once, because the database is not running. **The version that ran before did not start again either**: its logs say why, and its data is still in the old volume. Fix that and deploy. **Someone changed the database's image or volume meanwhile, so it was left as it is**: set the image and the volume you want in its settings, and deploy.
+
+**It takes longer than the rehearsal did.** Nothing is broken yet. The page says when Kild gives up by itself. You can stop it, and the old version starts again.
+
+If Kild itself restarts in the middle, the log says **Interrupted**, and it goes on by itself or starts the copy again.
+
+The notifications **Postgres upgraded** and **Postgres upgrade failed** tell you how an upgrade or a way back ended. Rehearsals send none.
+
+### After the upgrade, and going back
+
+| Message | Meaning | Do |
+|---|---|---|
+| **There is no way back any more** | The old volume was deleted, or its time was over | Restore a backup from before the upgrade |
+| **The old volume is not there** | Its data can't be found any more | The same |
+| **It is switching already** | The new version is starting, and that can't be stopped | Wait a moment, then use `--back` if you want the old one |
+| **The newer data can't be backed up now** | The new version is not running | Leave `--save-first` out: the volume with the newer data is kept as well. Or deploy it first |
+| **The newer data could not be saved** | The backup failed, so Kild did not go back | `kild backup logs <id>`, or go back without `--save-first` |
+| **That deployment ran Postgres of another major version** | A rollback would start on the data of the other version | Use [Go back](#go-back) |
+| **The target runs postgres** …, **older than the backup's** … | A backup of the newer version can't be restored into the older one | [Load the data by hand](#to-an-older-version) |
+| The application can't log in after going back | The old data has the old password | `ALTER ROLE "app" PASSWORD '…';` |
+| Queries are slower than before | The statistics are missing (`pgupgrade.analyze` is off), or the new version plans them differently | `ANALYZE;` in each database, then compare with `EXPLAIN` |
 
 ## Settings
 
-Change them in **Settings**, or with `kild config set pgupgrade.revert.window 14d`. Most can differ per workspace, project and environment. [All of them](/reference/settings/pgupgrade/).
+Change them in **Settings**, or with `kild config set pgupgrade.revert.window 14d`. The command line takes days, hours, minutes or seconds for times, and bytes for sizes. Most can differ per workspace, project and environment. [All of them](/reference/settings/pgupgrade/).
 
 | Setting | Default | What it does |
 |---|---|---|

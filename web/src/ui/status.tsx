@@ -178,9 +178,10 @@ export function ServiceStatus({
   /** What its router can't serve (D78): shown as a "Not reachable" pill when no failed deploy is. */
   problem?: string;
   /** It waits for a machine that does not answer, or its data moves (D356): said before the route problem, which it causes. */
-  waits?: { label: string; tip: string };
+  waits?: { label: string; tip: string; status?: string };
 }) {
-  const s = serviceStatus(status, notDeployedLabel);
+  const known = serviceStatus(status, notDeployedLabel);
+  const s: ServiceStatusInfo = waits?.status && known.tone === "live" ? { ...known, state: "unknown", label: waits.status, tone: "old" } : known;
   // While its image is pulled: "Pulling 42%" instead of "Deploying…" (D83).
   const pulling = pullStatusLabel(usePull(status?.state === "deploying" ? status.deploymentId : undefined));
   const spring = useSpring("bouncy");
@@ -188,7 +189,7 @@ export function ServiceStatus({
   const pill: { key: string; label: string; tip: string; calm?: boolean } | null = s.lastDeployFailed
     ? { key: "failed", label: "Last deploy failed", tip: status?.message || "The newest deployment failed; the previous one is still serving." }
     : waits
-      ? { key: "waits", ...waits, calm: true }
+      ? { key: "waits", label: waits.label, tip: waits.tip, calm: true }
       : problem
         ? { key: "route", label: "Not reachable", tip: problem }
         : null;

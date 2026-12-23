@@ -47,6 +47,8 @@ import { NoteCard } from "./NoteCard";
 import { ExportDialog } from "./ExportDialog";
 import { GroupLayer, type GroupMove } from "./GroupLayer";
 import { flushGroupMoves, moveGroups, selectedGroup, useGroupsLive } from "./groups";
+import { volumeIn } from "./attach";
+import { fileIn } from "@/panel/files/ops";
 import { flushNoteMoves, isNoteId, moveNotes, notesOf, notesQuery, setSelectedNotes, startNoteEdit, useNotesLive } from "./notes";
 import { noteMenu } from "./notes-actions";
 import type { Note } from "./notes-api";
@@ -186,10 +188,13 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
 
   // Drop deleted resources from the selection so the panel doesn't point at nothing.
   useEffect(() => {
-    if (!ops.view(envId) || noteStructure.isPending) return; // still loading
-    const ids = new Set([...structure.split("|"), ...noteKey.split("|")].map((s) => s.split("@")[0]));
+    const v = ops.view(envId);
+    if (!v || noteStructure.isPending) return; // still loading
+    const ids = new Set([...v.resources.map((r) => r.id), ...notesOf(envId).map((n) => n.id)]);
+    // A volume or a file attached to a service is no card of its own, and can be selected all the same.
+    const there = (id: string) => ids.has(id) || !!volumeIn(v, id) || !!fileIn(v, id);
     const { selection: sel, onSelectionChange: emit } = latest.current;
-    if (sel.some((id) => !ids.has(id))) emit(sel.filter((id) => ids.has(id)));
+    if (!sel.every(there)) emit(sel.filter(there));
   }, [envId, structure, noteKey, noteStructure.isPending]);
 
   /** Saves moved cards: services as node positions, notes through the notes API. */

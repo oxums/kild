@@ -45,7 +45,7 @@ export function createMockPlacement(server: MockServer, machines: () => Node[], 
   const name = (n: Pick<Node, "id" | "name">) => (n.id === SERVER ? "server" : n.name);
   const at = (id: string) => machines().find((n) => n.id === id);
   const nameOf = (id: string) => (id === SERVER ? "server" : (at(id)?.name ?? id));
-  const whyNot = (n: Node) => (n.usable ? undefined : n.stale ? "It does not answer" : n.cordoned ? "It takes no new work now" : describe(n, Date.now()).word);
+  const whyNot = (n: Node) => (n.usable ? undefined : n.stale ? "It is unreachable: nothing was heard from it" : n.cordoned ? "It is closed for new work" : n.state === "needs_update" ? "It is waiting for an update" : `It is ${describe(n, Date.now()).word.toLowerCase()}`);
 
   /** Where each volume is; one that is not here is on the server. */
   const leases = new Map<string, { node: string; kept: VolumeCopy[]; move?: Move }>([

@@ -71,8 +71,14 @@ describe("what a card says", () => {
   });
   it("notes a move or a lost node, and nothing else", () => {
     expect(cardNote([vol()])).toBeUndefined();
-    expect(cardNote([vol({ state: "unreachable" })])).toMatchObject({ kind: "waits", label: "Waits for attic" });
+    expect(cardNote([vol({ state: "unreachable" })])).toMatchObject({ kind: "waits", label: "Waits for attic", status: "Unknown" });
     expect(cardNote([vol({ state: "moving", move: move() })])).toMatchObject({ kind: "moving", label: "Moving to server" });
+    // "Running" is not said of what nobody can see, or what a move has stopped.
+    const status = (m: Partial<Move>) => cardNote([vol({ move: move(m) })])!.status;
+    expect([status({}), status({ stoppedAt: ago(4) }), status({ stoppedAt: ago(9), servingAt: ago(2) })]).toEqual([undefined, "Stopped", undefined]);
+    const silent = at(0, "node_b", { state: "unreachable" });
+    expect(cardNote([], [silent])).toMatchObject({ kind: "waits", label: "attic does not answer", status: "Unknown" });
+    expect(cardNote([], [silent, at(1, "server")])).toBeUndefined();
   });
   it("counts down without ever going below zero", () => {
     expect(countdown(ago(-252), NOW)).toBe("4:12");
@@ -82,6 +88,13 @@ describe("what a card says", () => {
   it("says what would help a waiting replica", () => {
     const l = (reason: string): Look => ({ node: "n", name: "n", ok: false, reason });
     expect(helps([l("Not enough memory: 380 MB free, and it needs 512 MB"), l("No arm64 image: the service is built for amd64")])).toHaveLength(2);
+    // As the server says them (core/nodes stateWord, core/deploy placeRequest).
+    const help = (reason: string) => helps([l(reason)])[0];
+    expect([help("It is closed for new work"), help("It is draining")]).toEqual(["Allow new work on a node again", "Allow new work on a node again"]);
+    expect(help("Services are kept off the server's own machine (placement.use_server)")).toMatch(/^Turn on Run services on the server/);
+    expect(help("It is not ready: containerd is not installed")).toMatch(/^Open the node that is not ready/);
+    expect(help("It is waiting for an update")).toMatch(/^Update the node/);
+    expect([help("It is unreachable: nothing was heard from it since 14:02"), help("Its connection just ended")]).toEqual(["Bring the silent node back", "Bring the silent node back"]);
     expect(helps([])).toEqual(["Add a node, or wait until one can take it"]);
     expect(firstSentence("No node can take it now. ampere: not enough memory")).toBe("No node can take it now.");
   });
@@ -130,6 +143,7 @@ describe("moving a volume", () => {
     expect(copied(move())).toBe(0.25);
     expect(copied(move({ volumes: [{ id: "v", name: "v", bytes: 100, files: 1, sent: 180 }] }))).toBe(0.99);
     expect(copied(move({ state: "stopping" }))).toBe(1);
+    expect(copied(move({ state: "undoing" }))).toBe(0.25); // cancelled halfway: not a full bar
   });
   it("can be cancelled until it runs there", () => {
     expect([canCancel(move()), canCancel(move({ state: "starting" })), canCancel(move({ state: "opening" })), canCancel(move({ cancelled: true })), canCancel(move({ state: "done" }))]).toEqual([true, true, false, false, false]);

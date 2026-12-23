@@ -377,7 +377,6 @@ const serviceSchema: JsonSchema = {
   ...serviceBase,
   properties: {
     ...serviceBase.properties,
-    region: { type: "string", title: "Node", enum: ["server-1", "server-2"], default: "server-1", "x-ui": { widget: "select", group: "Resources", order: 5 } },
   },
 };
 const databaseSchema: JsonSchema = noSim(mirrored.database as unknown as JsonSchema);

@@ -206,9 +206,10 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
   if (r.kind === "bucket") return <BucketNode id={id} />;
   if (r.kind === "queue") return <QueueNode id={id} />;
   if (r.kind === "kv") return <KVNode id={id} />;
-  const tone = r.status ? serviceStatus(r.status).tone : "old";
   const isVolume = r.kind === "volume";
-  const note = cardNote(places.volumes);
+  const note = cardNote(places.volumes, places.replicas);
+  const known = r.status ? serviceStatus(r.status).tone : "old";
+  const tone = known === "live" && note?.status ? "old" : known;
 
   return (
     <div className="k-node group/node" data-staged={staged || undefined} data-tone={tone} style={{ width }} {...drop.props}>

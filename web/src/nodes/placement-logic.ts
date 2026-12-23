@@ -151,14 +151,17 @@ export interface CardNote {
   kind: "moving" | "waits";
   label: string;
   tip: string;
+  /** What to say in place of "Running", which nobody can know now, or which a move has ended for a moment. */
+  status?: string;
 }
-/** What a card says about its data's machine. Undefined almost always. */
-export function cardNote(volumes: readonly VolumePlace[]): CardNote | undefined {
+/** What a card says about the machine of its data, or of all its replicas. Undefined almost always. */
+export function cardNote(volumes: readonly VolumePlace[], replicas: readonly ReplicaPlace[] = []): CardNote | undefined {
   const moving = volumes.find((v) => v.move);
-  if (moving?.move) return { kind: "moving", label: `Moving to ${moving.move.toName}`, tip: `${moving.move.message}. Right-click, Show the move, to follow it.` };
+  if (moving?.move) return { ...(moving.move.stoppedAt && !moving.move.servingAt && { status: "Stopped" }),  kind: "moving", label: `Moving to ${moving.move.toName}`, tip: `${moving.move.message}. Right-click, Show the move, to follow it.` };
   const lost = volumes.filter((v) => v.state === "unreachable");
   const first = lost[0];
-  if (first) return { kind: "waits", label: `Waits for ${first.nodeName}`, tip: `${first.nodeName} does not answer, and ${names(lost.filter((v) => v.node === first.node).map((v) => v.name))} is on it. Open it for what to do.` };
+  if (first) return { status: "Unknown", kind: "waits", label: `Waits for ${first.nodeName}`, tip: `${first.nodeName} does not answer, and ${names(lost.filter((v) => v.node === first.node).map((v) => v.name))} is on it. Open it for what to do.` };
+  if (replicas.length > 0 && replicas.every((r) => r.state === "unreachable")) return { status: "Unknown", kind: "waits", label: `${at(replicas[0]!)} does not answer`, tip: `${dotsText(replicas)}. Open it for what happens next.` };
   return undefined;
 }
 
@@ -179,8 +182,12 @@ const HELP: [RegExp, string][] = [
   [/^no \S+ image/i, "Build it for that architecture too, under Resources, Architecture"],
   [/belongs in/i, "Add a node in that region, or choose another region under Where it runs"],
   [/limited to/i, "Allow more nodes under Where it runs"],
-  [/no new work|cordon|drain|kept off/i, "Allow new work on a node again"],
-  [/does not answer|not reached|unreachable|not connected/i, "Bring the silent node back"],
+  // The words of core/nodes stateWord and core/deploy placeRequest.
+  [/closed for new work|is draining/i, "Allow new work on a node again"],
+  [/kept off the server/i, "Turn on Run services on the server (placement.use_server) in Settings"],
+  [/not ready/i, "Open the node that is not ready on Settings, Nodes: it says what is missing"],
+  [/waiting for an update/i, "Update the node that waits for it, on Settings, Nodes"],
+  [/does not answer|not reached|unreachable|not connected|connection just ended/i, "Bring the silent node back"],
 ];
 /** What would let a waiting replica start, from why each machine was left out. */
 export function helps(looked: readonly Look[]): string[] {
@@ -263,8 +270,8 @@ const AT: Record<string, MoveStep["id"]> = { copying: "copy", stopping: "stop", 
 
 export const sent = (m: Move) => m.volumes.reduce((a, v) => a + v.sent, 0);
 export const total = (m: Pick<Move, "volumes">) => m.volumes.reduce((a, v) => a + v.bytes, 0);
-/** Of the copy, 0 to 1. It never says it is done while it copies: the size was measured before. */
-export const copied = (m: Move) => (m.state !== "copying" ? 1 : total(m) ? Math.min(0.99, sent(m) / total(m)) : 0);
+/** Of the copy, 0 to 1. It never says it is done while it copies: the size was measured before. Stopped halfway, it stays where it was. */
+export const copied = (m: Move) => (m.state !== "copying" && (m.state !== "undoing" || m.stoppedAt) ? 1 : total(m) ? Math.min(0.99, sent(m) / total(m)) : 0);
 
 /** The steps of a move, always all of them, so nothing moves while they tick. */
 export function moveSteps(m: Move, now: number): MoveStep[] {

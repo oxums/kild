@@ -2008,6 +2008,16 @@
       "status": "active",
       "issue": "P4b terraform",
       "go": "TestOneResourceAPI"
+    },
+    {
+      "id": "peers.instances-page",
+      "title": "Several instances: another Kild's page gets a token of its own after a person compared the code, the token reads state, alerts and names and nothing else, only that page's address may ask from a browser, and cutting it off ends both at once",
+      "row": "Insight",
+      "phase": "P4",
+      "area": "peers",
+      "status": "active",
+      "issue": "P4b peers",
+      "go": "TestPeersInstancesPage"
     }
   ]
 }

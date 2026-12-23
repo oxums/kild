@@ -147,15 +147,20 @@ export function ToolchainRow({ language, tool, admin, pick, compact }: { languag
   const label = tool?.label ?? wasmLanguages[language] ?? language;
   const menu = useContextMenu(() => (tool ? entries(tool, admin, pick?.onPick) : []));
   const spring = useSpring("snappy");
+  const status = tool && `${toolchainLook(tool).status}${compact && tool.state === "missing" ? ". Compiling gets it too" : ""}`;
   const body = (
     <>
       <NodeIcon icon={{ kind: "svgl", value: language }} name={label} size={compact ? 16 : 22} />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-baseline gap-1.5">
-          <span className="truncate text-[13px] font-medium text-fg">{label}</span>
-          <span className="shrink-0 font-mono text-2xs text-fg-subtle">{tool?.runtime}</span>
+          <span className="max-w-full shrink-0 truncate text-[13px] font-medium text-fg">{label}</span>
+          <span title={tool?.runtime} className="min-w-0 truncate font-mono text-2xs text-fg-subtle">
+            {tool?.runtime}
+          </span>
         </span>
-        <span className={cn("block h-4 truncate text-2xs tabular", tool?.state === "failed" ? "text-danger" : "text-fg-subtle")}>{tool ? `${toolchainLook(tool).status}${compact && tool.state === "missing" ? ". Compiling gets it too" : ""}` : ""}</span>
+        <span title={status} className={cn("block h-4 truncate text-2xs tabular", tool?.state === "failed" ? "text-danger" : "text-fg-subtle")}>
+          {status}
+        </span>
       </span>
     </>
   );

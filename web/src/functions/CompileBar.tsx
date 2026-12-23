@@ -6,11 +6,11 @@
 // to stop it (Nielsen, response times,
 // https://www.nngroup.com/articles/response-times-3-important-limits/); the
 // problems as a list that jumps to the code (VS Code's Problems view).
-import { ArrowRight, ChevronRight, CircleAlert, CircleCheck, Copy, CornerDownRight, Ellipsis, FileText, Hammer, TriangleAlert, Upload, X } from "lucide-react";
+import { ArrowRight, ChevronRight, CircleAlert, CircleCheck, Copy, CornerDownRight, Ellipsis, ExternalLink, FileText, Hammer, ScrollText, TriangleAlert, Upload, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { useNow } from "@/backups/parts";
-import { Reveal } from "@/forms/widgets/common";
+import { DocsLink, Reveal, useDocsHref } from "@/forms/widgets/common";
 import { cn } from "@/lib/cn";
 import { bytes } from "@/lib/format";
 import { copy } from "@/panel/ops";
@@ -81,11 +81,16 @@ function Running({ run }: { run: CompileRun }) {
   );
 }
 
+/** What each message means and how to fix it. */
+const HELP = "../site/src/content/docs/guides/webassembly-functions.mdx#troubleshooting";
+
 const TONE: Record<ResultTone, string> = { ok: "text-fg-muted", warning: "text-warning", error: "text-danger", quiet: "text-fg-subtle" };
 
 export function CompileBar({ id, state, keys, actions }: { id: string; state: CompileState | undefined; keys: string; actions: CompileActions }) {
   const late = useLate(state?.run);
+  const help = useDocsHref(HELP);
   const [open, setOpen] = useState(false);
+  const [output, setOutput] = useState(false);
   const shown = state?.shown;
   // One that was stopped says nothing about the code: what was known before stays.
   const result = state?.quiet && (state.quiet.outcome === "superseded" || !shown) ? state.quiet : shown?.result;
@@ -93,6 +98,8 @@ export function CompileBar({ id, state, keys, actions }: { id: string; state: Co
   const failed = result?.outcome === "failed";
   const first = result && firstProblem(result.diagnostics);
   const problems = shown?.diagnostics ?? [];
+  // Not shown!.log in a handler: the React Compiler takes that for a promise that shown is there, and reads it at every render.
+  const log = shown?.log ?? "";
   // Another result: its reason starts folded.
   const [seen, setSeen] = useState(state?.seq);
   if (seen !== state?.seq) {
@@ -106,15 +113,19 @@ export function CompileBar({ id, state, keys, actions }: { id: string; state: Co
     { kind: "item", label: "Go to the first problem", icon: CornerDownRight, disabled: !first && "No problem has a place in your files", onSelect: () => first && actions.jump(first) },
     { kind: "item", label: problems.length === 1 ? "Copy the problem" : "Copy all problems", icon: Copy, disabled: !problems.length && "There are none", onSelect: () => void copy(problems.map(diagnosticText).join("\n"), "problems") },
     ...(failed ? [{ kind: "item" as const, label: "Copy the reason", icon: Copy, onSelect: () => void copy(line!.text, "reason") }] : []),
-    { kind: "item", label: "Copy the compiler's output", icon: FileText, disabled: !shown?.log && "It printed nothing", onSelect: () => void copy(shown!.log, "output") },
+    { kind: "item", label: output && log ? "Hide the compiler's output" : "Show the compiler's output", icon: ScrollText, disabled: !log && "It printed nothing", onSelect: () => setOutput((o) => !o) },
+    { kind: "item", label: "Copy the compiler's output", icon: FileText, disabled: !log && "It printed nothing", onSelect: () => void copy(log, "output") },
+    ...(help ? [{ kind: "separator" as const }, { kind: "item" as const, label: "Troubleshooting in the docs", icon: ExternalLink, onSelect: () => void window.open(help, "_blank", "noopener,noreferrer") }] : []),
   ];
   const menu = useContextMenu(entries);
   const Icon = line?.tone === "error" ? CircleAlert : line?.tone === "warning" ? TriangleAlert : line?.tone === "ok" ? CircleCheck : Hammer;
-  const text = line?.text ?? `Not compiled yet. ${keys ? `${keys} compiles` : "Compile"} the code as it is here, saved or not.`;
+  const text = line?.text ?? (keys ? `Not compiled yet. ${keys} compiles it, saved or not` : "Not compiled yet");
   const content = (
     <>
       <Icon size={13} aria-hidden className={cn("shrink-0", line?.tone === "ok" && "text-live", !line && "text-fg-faint")} />
-      <span className="min-w-0 truncate tabular">{text}</span>
+      <span title={text} className="min-w-0 truncate tabular">
+        {text}
+      </span>
     </>
   );
   const button = "k-ring -mx-1 flex h-6 min-w-0 items-center gap-2 rounded-xs px-1 text-left transition-colors hover:bg-tint/[0.05]";
@@ -155,11 +166,33 @@ export function CompileBar({ id, state, keys, actions }: { id: string; state: Co
       </output>
       <Reveal show={failed && open}>
         <div className="flex items-start gap-2 bg-danger/[0.06] px-3 py-2.5">
-          <p className="min-w-0 flex-1 text-pretty break-words whitespace-pre-wrap text-fg select-text">{settingNode(line?.text)}</p>
-          <Button size="xs" onClick={actions.compile}>
-            Compile again
-          </Button>
+          <p className="min-w-0 flex-1 text-pretty break-words whitespace-pre-wrap text-fg select-text">
+            {settingNode(line?.text)} <DocsLink href={HELP}>Troubleshooting</DocsLink>
+          </p>
+          <div className="flex shrink-0 flex-col items-stretch gap-1">
+            <Button size="xs" onClick={actions.compile}>
+              Compile again
+            </Button>
+            {log && (
+              <Button size="xs" variant="ghost" aria-expanded={output} onClick={() => setOutput((o) => !o)}>
+                {output ? "Hide output" : "Show output"}
+              </Button>
+            )}
+          </div>
         </div>
+      </Reveal>
+      <Reveal show={output && !!log}>
+        <section aria-label="The compiler's output" className="border-t border-line">
+          <div className="flex h-8 items-center gap-1 pr-1.5 pl-3">
+            <h4 className="min-w-0 flex-1 truncate text-2xs text-fg-subtle">The compiler's output</h4>
+            <IconButton label="Copy the output" icon={Copy} size="icon-sm" onClick={() => void copy(log, "output")} />
+            <IconButton label="Hide the output" icon={X} size="icon-sm" onClick={() => setOutput(false)} />
+          </div>
+          {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so the keyboard has to reach it */}
+          <pre tabIndex={0} className="k-ring max-h-64 overflow-auto px-3 pb-2.5 font-mono text-2xs leading-4 text-fg-muted select-text">
+            {log}
+          </pre>
+        </section>
       </Reveal>
     </div>
   );

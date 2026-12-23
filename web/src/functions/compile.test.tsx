@@ -326,11 +326,11 @@ describe("the Code tab", { timeout: 20_000 }, () => {
     await click("Start writing");
     await until(() => expect(area()?.value).toContain("def fetch"));
     const now = await functionsApi.get(id);
-    expect(now.spec).toMatchObject({ preset: "python", entry: "app.py" });
+    expect(now.spec).toMatchObject({ preset: "python", entry: "main.py" });
     expect(now.spec.artifact).toBeUndefined();
     expect(now.latest?.id).toBe(now.serving?.id);
     expect((button("Deploy") as HTMLButtonElement).disabled).toBe(false); // it still has to go live
-    await until(() => expect(text()).toContain("About 220mb to download")); // Python's toolchain is not here
+    await until(() => expect(text()).toContain("About 67.7mb to download")); // Python's toolchain is not here
   });
 
   it("shows a download's row at once, and goes back when the server refuses it", async () => {

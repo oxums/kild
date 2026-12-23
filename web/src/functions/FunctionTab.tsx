@@ -420,7 +420,7 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
               </Button>
             </div>
           )}
-          <CheckBar check={shownCheck} dirty={dirty} fn={fn} busy={busy} />
+          <CheckBar check={shownCheck} dirty={dirty} fn={fn} busy={busy} compiled={compiled} />
         </section>
       )}
       {compiled && <ImportsPanel card chips uses={lastCompile ? { component: lastCompile, of: "the last compile" } : running} empty="Compile once to see it" />}
@@ -474,7 +474,7 @@ function RunnerSelect({ runners, value, onChange }: { runners: FunctionRunnerVie
   const items = (runners ?? []).map((r) => ({
     value: r.id,
     label: r.name,
-    description: `${r.component} · ${r.artifacts ? "runs one compiled WebAssembly component" : r.tier === "isolate" ? "runs your code in its own runtime" : r.tier === "process" ? "builds a container" : "not answering"}${r.error ? ` · ${r.error}` : ""}`,
+    description: `${r.component} · ${r.artifacts ? "runs WebAssembly" : r.tier === "isolate" ? "runs your code in its own runtime" : r.tier === "process" ? "builds a container" : "not answering"}${r.error ? ` · ${r.error}` : ""}`,
     badge: r.error ? "down" : !r.available ? "not installed" : r.isDefault ? "default" : undefined,
     badgeTone: r.error || !r.available ? ("warn" as const) : ("neutral" as const),
   }));
@@ -500,7 +500,8 @@ function DeployState({ fn, busy }: { fn: FunctionView; busy: boolean }) {
   );
 }
 
-function CheckBar({ check, dirty, fn, busy }: { check: Check; dirty: boolean; fn: FunctionView; busy: boolean }) {
+/** compiled: only a compile knows whether the code is right, so this says no more than that it is not live yet. */
+function CheckBar({ check, dirty, fn, busy, compiled }: { check: Check; dirty: boolean; fn: FunctionView; busy: boolean; compiled?: boolean }) {
   const errs = check.result?.errors ?? [];
   const warns = check.result?.warnings ?? [];
   const all = [...errs.map((m) => `Error: ${m}`), ...warns.map((m) => `Warning: ${m}`), ...(check.error ? [`Couldn't check: ${check.error}`] : [])];
@@ -516,9 +517,11 @@ function CheckBar({ check, dirty, fn, busy }: { check: Check; dirty: boolean; fn
           ? errs[0]!
           : warns.length
             ? warns[0]!
-            : check.state === "done"
-              ? "No problems found"
-              : "Edited";
+            : compiled
+              ? "Edited, not deployed yet"
+              : check.state === "done"
+                ? "No problems found"
+                : "Edited";
   const tone = errs.length || check.error ? "text-danger" : warns.length ? "text-warning" : "text-fg-subtle";
   if (!dirty)
     return (

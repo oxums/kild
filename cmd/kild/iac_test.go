@@ -118,7 +118,7 @@ func iacServer(t *testing.T) string {
 // iacCmd resets the IaC flags and returns a command with a context.
 func iacCmd(file string) *cobra.Command {
 	iacf.file, iacf.project, iacf.out, iacf.output, iacf.message = file, "", "", "", ""
-	iacf.envs, iacf.ts, iacf.command = nil, false, ""
+	iacf.envs, iacf.ts, iacf.terraform, iacf.command = nil, false, false, ""
 	iacf.confirmDestructive, iacf.createEnvs, iacf.createProject, iacf.deploy, iacf.force = false, false, false, false, false
 	flagJSON, flagYes = false, true
 	c := &cobra.Command{}
@@ -206,6 +206,63 @@ func TestExamplesRoundTrip(t *testing.T) {
 				t.Fatalf("pull dropped the pr block:\n%s", first)
 			}
 		})
+	}
+}
+
+// TestPullTerraform writes kild.tf, and never over what somebody changed in it.
+func TestPullTerraform(t *testing.T) {
+	iacServer(t)
+	src, err := os.ReadFile(filepath.Join("..", "..", "examples", "web-db", ".kild", "project.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := iac.Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range p.FromEnvNames() {
+		t.Setenv(n, "value-of-"+n)
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "project.yaml")
+	if err := writeFileAtomic(file, src); err != nil {
+		t.Fatal(err)
+	}
+	c := iacCmd(file)
+	iacf.createProject, iacf.createEnvs = true, true
+	if err := runApply(c, nil); err != nil {
+		t.Fatal(err)
+	}
+	tf := filepath.Join(dir, "kild.tf")
+	pull := func(force bool) error {
+		c := iacCmd("")
+		iacf.terraform, iacf.output, iacf.project, iacf.force = true, tf, p.File.Project, force
+		return runPull(c)
+	}
+	if err := pull(false); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := os.ReadFile(tf)
+	if !bytes.Contains(first, []byte("resource \"kild_")) || !bytes.Contains(first, []byte("import {")) || bytes.Contains(first, []byte("value-of-")) {
+		t.Fatalf("kild.tf:\n%s", first)
+	}
+	if err := pull(false); err != nil {
+		t.Errorf("the same file again: %v", err)
+	}
+	_ = os.WriteFile(tf, []byte("# mine\n"), 0o644)
+	if err := pull(false); !hasCode(err, "local_changes") {
+		t.Errorf("over a changed file: %v", err)
+	}
+	if err := pull(true); err != nil {
+		t.Error(err)
+	}
+	if again, _ := os.ReadFile(tf); !bytes.Equal(first, again) {
+		t.Errorf("--force wrote\n%s", again)
+	}
+	c = iacCmd("")
+	iacf.terraform, iacf.output = true, "kild.yaml"
+	if err := runPull(c); !hasCode(err, "usage") {
+		t.Errorf("a .yaml: %v", err)
 	}
 }
 

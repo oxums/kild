@@ -37,6 +37,7 @@ var iacf struct {
 	confirmDestructive, createEnvs      bool
 	createProject, deploy, force        bool
 	ts                                  bool   // pull --ts
+	terraform                           bool   // pull --terraform
 	command                             string // plan, apply or pull: what a project.ts is told (env.command)
 }
 
@@ -82,7 +83,7 @@ func init() {
 		Short: "Write the live environments to the project file",
 		Long: "Exports the project's environments into .kild/project.yaml: the base environment in full, the others as overrides, secrets as placeholders. " +
 			"Refuses to overwrite a file whose changes are not applied yet (--force overwrites). Pulling twice gives the same bytes, and kild plan right after shows no changes.",
-		Example: "  kild pull\n  kild pull --ts   # .kild/project.ts, with types\n  kild pull --env production --env staging\n  kild pull -o infra/project.yaml\n  kild pull -o -   # print it",
+		Example: "  kild pull\n  kild pull --ts   # .kild/project.ts, with types\n  kild pull --env production --env staging\n  kild pull -o infra/project.yaml\n  kild pull -o -   # print it\n  kild pull --terraform   # kild.tf, for Terraform and OpenTofu",
 		Args:    cobra.NoArgs,
 		RunE:    func(cmd *cobra.Command, _ []string) error { return runPull(cmd) },
 	}
@@ -91,6 +92,7 @@ func init() {
 	pull.Flags().StringSliceVar(&iacf.envs, "env", nil, "environments to export (repeat or comma-separate); default: those the file lists, else all")
 	pull.Flags().BoolVar(&iacf.force, "force", false, "overwrite the file even if it has changes that are not applied")
 	pull.Flags().BoolVar(&iacf.ts, "ts", false, "write TypeScript (.kild/project.ts) and its types; a project.ts that is already there stays TypeScript without it")
+	pull.Flags().BoolVar(&iacf.terraform, "terraform", false, "write a Terraform and OpenTofu program (kild.tf) that imports what is there, instead of the project file")
 	_ = pull.RegisterFlagCompletionFunc("project", completeProjects)
 	_ = pull.RegisterFlagCompletionFunc("env", completeEnvs)
 
@@ -707,9 +709,108 @@ func contains(s []string, v string) bool {
 
 // ---- kild pull ----
 
+// pullProject finds what to export: --project, else the one of the project file, else the linked one.
+func pullProject(cmd *cobra.Command, c *apiClient, existing *iac.Parsed) (apiProject, error) {
+	want, ws := iacf.project, ""
+	if existing != nil {
+		ws = existing.File.Workspace
+		if want == "" {
+			want = existing.File.Project
+		}
+	}
+	if want == "" {
+		l, err := findLink(".")
+		if err != nil {
+			return apiProject{}, err
+		}
+		if l == nil {
+			return apiProject{}, &cliError{What: "Which project?", Why: "This directory is not linked and no --project was given.", Fix: "Attach it, or name the project:", Cmd: "kild attach\nkild pull --project <name>", Code: "no_project"}
+		}
+		want = l.ProjectID
+	}
+	return findProject(cmd.Context(), c, want, ws)
+}
+
+// runPullTerraform writes the project as a Terraform program, with a block that
+// imports each thing: the first terraform apply changes nothing.
+func runPullTerraform(cmd *cobra.Command) error {
+	path := iacf.output
+	if path == "" {
+		path = "kild.tf"
+	}
+	if iacf.ts || path != "-" && !strings.EqualFold(filepath.Ext(path), ".tf") {
+		return &cliError{What: "--terraform writes a .tf file", Why: "Terraform and OpenTofu read only files with that ending.", Fix: "Leave --ts and -o out, or name a .tf file:", Cmd: "kild pull --terraform -o infra/kild.tf", Code: "usage"}
+	}
+	var old []byte
+	if path != "-" {
+		var err error
+		if old, err = os.ReadFile(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return &cliError{What: "Can't read " + shortPath(path), Why: err.Error(), Fix: "Check its permissions, or write elsewhere with -o.", Code: "file_unreadable"}
+		}
+	}
+	var existing *iac.Parsed
+	if from, _ := findProjectFile("."); from != "" && !isTS(from) {
+		if raw, err := os.ReadFile(from); err == nil {
+			existing, _ = iac.Parse(raw)
+		}
+	}
+	c, err := newClient(cmd, true)
+	if err != nil {
+		return err
+	}
+	project, err := pullProject(cmd, c, existing)
+	if err != nil {
+		return err
+	}
+	if project.ID == "" {
+		return (&iacTarget{project: project}).notFound()
+	}
+	q := url.Values{"format": {"terraform"}, "environment": iacf.envs}
+	var res struct {
+		Content      string   `json:"content"`
+		Environments []string `json:"environments"`
+	}
+	sp := stderr.spin("pull", "Exporting "+project.Name+"…")
+	err = c.do(cmd.Context(), http.MethodGet, "/v1/projects/"+url.PathEscape(project.ID)+"/iac/pull", q, nil, &res)
+	sp.end(gNone, "")
+	if hasCode(err, "validation_failed") { // it knows only yaml and json
+		return &cliError{What: "This Kild server can't write Terraform yet", Why: "It is older than this kild command.", Fix: "Update it, on the server:", Cmd: "sudo kild update", Code: "server_too_old"}
+	}
+	if err != nil {
+		return err
+	}
+	if path == "-" {
+		_, _ = os.Stdout.WriteString(res.Content)
+		return nil
+	}
+	changed := string(old) != res.Content
+	if changed && old != nil && !iacf.force {
+		return &cliError{What: shortPath(path) + " is already here", Why: "It differs from the live project, and what you wrote in it would be lost.",
+			Fix: "Print the live project to compare, or overwrite the file:", Cmd: "kild pull --terraform -o -\nkild pull --terraform --force", Code: "local_changes"}
+	}
+	if changed {
+		if err := writeFileAtomic(path, []byte(res.Content)); err != nil {
+			return err
+		}
+	}
+	if flagJSON {
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"path": path, "environments": res.Environments, "changed": changed})
+	}
+	if !changed {
+		stdout.step("pull", gOK, shortPath(path)+" is already up to date")
+		return nil
+	}
+	stdout.step("pull", gOK, fmt.Sprintf("Wrote %s (%s: %s)", shortPath(path), plural(len(res.Environments), "environment"), strings.Join(res.Environments, ", ")))
+	stdout.step("", gNone, "Next: install the provider (its address is at the top of the file), then terraform init and terraform plan. It should only import. Secrets stay on the server; the file says where to put new values.")
+	return nil
+}
+
 func runPull(cmd *cobra.Command) error {
 	ctx := cmd.Context()
 	iacf.command = "pull"
+	if iacf.terraform {
+		return runPullTerraform(cmd)
+	}
 	path := iacf.output
 	if path == "" {
 		found, err := findProjectFile(".")
@@ -820,27 +921,8 @@ func runPull(cmd *cobra.Command) error {
 		if c, err = newClient(cmd, true); err != nil {
 			return err
 		}
-		want := iacf.project
-		if want == "" && existing != nil {
-			want = existing.File.Project
-		}
-		if want == "" {
-			l, err := findLink(".")
-			if err != nil {
-				return err
-			}
-			if l == nil {
-				return &cliError{What: "Which project?", Why: "This directory is not linked and no --project was given.", Fix: "Attach it, or name the project:", Cmd: "kild attach\nkild pull --project <name>", Code: "no_project"}
-			}
-			want = l.ProjectID
-		}
-		ws := ""
-		if existing != nil {
-			ws = existing.File.Workspace
-		}
-		var err2 error
-		if project, err2 = findProject(ctx, c, want, ws); err2 != nil {
-			return err2
+		if project, err = pullProject(cmd, c, existing); err != nil {
+			return err
 		}
 	}
 	if project.ID == "" {

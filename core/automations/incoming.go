@@ -80,8 +80,12 @@ func (s *Service) Incoming(ctx context.Context, automation, trigger string, h ht
 		return &IncomingAnswer{RunID: mark.RunID, Duplicate: true, Message: "This webhook-id was received before, so nothing new was started."}, nil
 	}
 
+	on, err := s.on(ctx, a)
+	if err != nil {
+		return nil, err // the sender tries again
+	}
 	out := &IncomingAnswer{}
-	if !a.Enabled || !s.on(ctx, a) { // remembered all the same: it must not start something once it is on again
+	if !a.Enabled || !on { // remembered all the same: it must not start something once it is on again
 		out.Message = "This automation is off, so nothing was started."
 	} else if foreign(body) {
 		out.Message = "The request is about a pull request from a fork. Forks start nothing."

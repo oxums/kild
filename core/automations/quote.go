@@ -62,6 +62,17 @@ func quote(a attachment, mask func(string) string, limit int) string {
 		a.Cut = "older log lines"
 		b = enc()
 	}
+	if len(b) > limit { // the start of the data, as text; quoting can make it several times longer
+		var text bytes.Buffer
+		e := json.NewEncoder(&text)
+		e.SetEscapeHTML(false)
+		_ = e.Encode(a.Data)
+		a.Cut = "the event's data was larger than automations.event.max_bytes: this is its start"
+		for n := min(limit, text.Len()); n > 0 && len(b) > limit; n /= 2 {
+			a.Data = strings.ToValidUTF8(string(text.Bytes()[:n]), "")
+			b = enc()
+		}
+	}
 	if len(b) > limit {
 		a.Data, a.Cut = nil, "the event's data was larger than automations.event.max_bytes"
 		b = enc()

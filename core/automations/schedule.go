@@ -2,6 +2,7 @@ package automations
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -76,6 +77,12 @@ func (s *Service) Tick(ctx context.Context) time.Time {
 			if last.IsZero() {
 				last = a.UpdatedAt
 			}
+			if last.After(now) { // the clock was ahead and was put right: without this nothing is due until it is there again
+				if err := s.dealtWith(ctx, a.ID, t.ID, now, false); err != nil {
+					s.Logger.Warn("automations: a schedule was not moved back", "automation", a.ID, "err", err)
+				}
+				last = now
+			}
 			if due := sc.Next(last); due.After(now) {
 				if next.IsZero() || due.Before(next) {
 					next = due
@@ -89,7 +96,12 @@ func (s *Service) Tick(ctx context.Context) time.Time {
 				due = d
 			}
 			// Started first, then moved on: a stop in between finds it due again, and the same time is the same run.
-			if !due.IsZero() && s.on(ctx, a) {
+			on, err := s.on(ctx, a)
+			if err != nil {
+				s.Logger.Warn("automations: a scheduled run could not be started; trying again", "automation", a.ID, "err", err)
+				continue
+			}
+			if !due.IsZero() && on {
 				due = due.UTC()
 				if _, err := s.admit(ctx, start{automation: a.ID, trigger: t.ID, key: "cron:" + t.ID + ":" + due.Format(time.RFC3339), at: due,
 					cause: AutomationCause{Type: TriggerSchedule, Trigger: t.ID, Title: t.Schedule, At: due}}); err != nil {
@@ -109,9 +121,13 @@ func (s *Service) Tick(ctx context.Context) time.Time {
 	return next
 }
 
-func (s *Service) on(ctx context.Context, a *record) bool {
+// on reports whether automations are on in a's project; one that is gone has none.
+func (s *Service) on(ctx context.Context, a *record) (bool, error) {
 	pr, err := s.Store.GetProject(ctx, a.ProjectID)
-	return err == nil && Flag.On(s.Config, s.chain(pr))
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil && Flag.On(s.Config, s.chain(pr)), err
 }
 
 // dealtWith records that a schedule's times up to now were looked at.

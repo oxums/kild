@@ -86,7 +86,11 @@ func (f *fakeTasks) Get(_ context.Context, id string) (*coding.CodingTask, []ai.
 }
 
 func (f *fakeTasks) Cancel(_ context.Context, id string) (*coding.CodingTask, error) {
-	f.finish(id, func(t *coding.CodingTask) { t.State = coding.StateCancelled })
+	f.finish(id, func(t *coding.CodingTask) {
+		if !coding.Terminal(t.State) {
+			t.State = coding.StateCancelled
+		}
+	})
 	t, _, err := f.Get(context.Background(), id)
 	return t, err
 }
@@ -623,6 +627,11 @@ func TestAutomationUntrustedContent(t *testing.T) {
 	big := quote(attachment{Type: "x", Body: strings.Repeat("<", 9000), Data: strings.Repeat("a", 90_000), Log: []string{strings.Repeat("l", 50_000)}}, func(s string) string { return s }, 16<<10)
 	if len(big) > 17<<10 || !strings.Contains(big, `"cut"`) {
 		t.Errorf("%d bytes", len(big))
+	}
+	// One that only its quoting makes too large keeps its start.
+	page := quote(attachment{Type: "incoming", Data: map[string]any{"job": "nightly", "zpage": strings.Repeat("<p>", 5000)}}, func(s string) string { return s }, 16<<10)
+	if len(page) > 17<<10 || !strings.Contains(page, "nightly") || !strings.Contains(page, `"cut"`) {
+		t.Errorf("%d bytes: %.300s", len(page), page)
 	}
 }
 
@@ -1179,5 +1188,98 @@ func TestAutomationStarts(t *testing.T) {
 	w := newWorld(t)
 	for _, st := range Starts {
 		w.create(st.Name, st.Triggers...)
+	}
+}
+
+// The clock was ahead (a server without a battery, before NTP) and is put right: the schedule goes on.
+func TestAutomationClockBack(t *testing.T) {
+	w := newWorld(t)
+	w.now = time.Date(2027, 6, 1, 8, 50, 0, 0, time.UTC)
+	a := w.create("Update", AutomationTrigger{Type: TriggerSchedule, Schedule: "0 * * * *"})
+	w.now = time.Date(2026, 12, 22, 8, 50, 0, 0, time.UTC)
+	w.tick()
+	if len(w.runs(a.ID)) != 0 {
+		t.Fatal("something was due at once")
+	}
+	w.now = w.now.Add(10 * time.Minute)
+	w.tick()
+	if w.states(a.ID) != "running" {
+		t.Fatalf("9:00 came and went: %q", w.states(a.ID))
+	}
+}
+
+// A database that does not answer for a moment is no switch that is off, and no person without rights.
+func TestAutomationReadFails(t *testing.T) {
+	w := newWorld(t)
+	w.now = time.Date(2026, 12, 22, 8, 50, 0, 0, time.UTC)
+	a, sec, err := w.s.Create(w.ctx, as(w.owner), w.pr.ID, AutomationInput{Name: ptr("Update"), EnvironmentID: &w.env.ID, Enabled: ptr(true), Prompt: ptr("Do it."),
+		Triggers: &[]AutomationTrigger{{Type: TriggerSchedule, Schedule: "0 * * * *"}, {Type: TriggerIncoming}}, Workspace: &AutomationWorkspace{Repository: "acme/web"}})
+	must(t, err)
+	busy := true
+	w.s.Store = unread{w.st, func() bool { return busy }}
+	w.now = w.now.Add(10 * time.Minute)
+	w.tick()
+	send := func() error {
+		h := http.Header{}
+		must(t, outbound.SetHeaders(h, "msg_1", w.now, []byte(`{}`), sec[0].Secret))
+		got, err := w.s.Incoming(w.ctx, a.ID, a.Triggers[1].ID, h, []byte(`{}`))
+		w.s.wg.Wait()
+		if err == nil && got.RunID == "" {
+			t.Errorf("answered %+v", got)
+		}
+		return err
+	}
+	if send() == nil {
+		t.Error("a request nobody could look at was taken")
+	}
+	busy = false
+	w.tick()
+	must(t, send())
+	if n := len(w.runs(a.ID)); n != 2 {
+		t.Fatalf("%d runs: the due time or the request is lost", n)
+	}
+
+	// The same for the repository provider: only a refusal pauses it.
+	b := w.create("Fix it", onFailure())
+	answer := errors.New("database is locked")
+	w.s.MaySource = func(context.Context, *auth.Principal, string, *domain.Project) error { return answer }
+	w.fails(w.env.ID, "main", "ship")
+	w.settle()
+	if got := w.get(b.ID); !got.Enabled || w.states(b.ID) != "failed" {
+		t.Fatalf("paused: %+v, runs %q", got.Paused, w.states(b.ID))
+	}
+	answer = fmt.Errorf("%w: not shared", authz.ErrForbidden)
+	w.fails(w.env.ID, "main", "ship")
+	w.settle()
+	if got := w.get(b.ID); got.Enabled || got.Paused == nil {
+		t.Fatal("a refusal does not pause it")
+	}
+}
+
+// unread is a store that cannot read projects while busy says so.
+type unread struct {
+	store.Store
+	busy func() bool
+}
+
+func (u unread) GetProject(ctx context.Context, id string) (*domain.Project, error) {
+	if u.busy() {
+		return nil, errors.New("database is locked")
+	}
+	return u.Store.GetProject(ctx, id)
+}
+
+// Stop pressed a moment after the pull request opened: the run keeps it, and the person is told.
+func TestAutomationCancelTooLate(t *testing.T) {
+	w := newWorld(t)
+	a := w.create("Fix it", onFailure())
+	w.fails(w.env.ID, "main", "ship")
+	w.settle()
+	w.done("code_1") // its event is not read yet
+	if _, err := w.s.Cancel(w.ctx, w.runs(a.ID)[0].ID); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("cancel: %v", err)
+	}
+	if r := w.runs(a.ID)[0]; r.State != StateDone || r.PullRequest == nil {
+		t.Fatalf("the pull request is lost: %+v", r)
 	}
 }

@@ -190,7 +190,7 @@ func egressNote(list []string, command, output string) string {
 		return ""
 	}
 	return fmt.Sprintf("Kild: this sandbox may not reach %s, because coding sandboxes only reach the hosts in coding.egress.allow. "+
-		"If the repository really needs it, a project admin can add it in Settings → Coding (kild config get coding.egress.allow shows the list).", strings.Join(hosts, ", "))
+		"If the repository really needs it, an instance admin can add it in Settings → Coding (kild config get coding.egress.allow shows the list).", strings.Join(hosts, ", "))
 }
 
 // protectedPath reports whether p matches one of patterns, ignoring case

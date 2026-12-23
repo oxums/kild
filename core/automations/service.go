@@ -482,8 +482,20 @@ func (s *Service) Cancel(ctx context.Context, id string) (*AutomationRun, error)
 		return nil, fmt.Errorf("%w: the run is already over (%s)", store.ErrConflict, run.State)
 	}
 	if run.TaskID != "" {
-		if _, err := s.Tasks.Cancel(ctx, run.TaskID); err != nil && !errors.Is(err, store.ErrNotFound) {
+		t, err := s.Tasks.Cancel(ctx, run.TaskID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return nil, err
+		}
+		if err == nil && t.State != coding.StateCancelled && t.Automation != nil { // it was over a moment before, maybe with a pull request
+			if err := s.taskChanged(ctx, t); err != nil {
+				return nil, err
+			}
+			if run, err = s.loadRun(ctx, s.Store, id); err != nil {
+				return nil, err
+			}
+			if over(run.State) {
+				return nil, fmt.Errorf("%w: the run is already over (%s)", store.ErrConflict, run.State)
+			}
 		}
 	}
 	if err := s.end(ctx, id, StateCancelled, "Cancelled."); err != nil {

@@ -48,7 +48,7 @@ var scoped = config.In(config.ScopeWorkspace, config.ScopeProject)
 
 var (
 	SetEnabled = config.NewBool("automations.enabled", false, scoped, config.GroupOf("Automations"),
-		config.Desc("Automations", "Let events, schedules and incoming requests start coding tasks that open pull requests. Off until an admin of the project turns it on."))
+		config.Desc("Automations", "Let events, schedules and incoming requests start coding tasks that open pull requests. Off until an instance admin turns it on."))
 	SetMaxPerHour = config.NewInt("automations.max_per_hour", 4, scoped, config.Range(1, 1000), config.GroupOf("Automations"),
 		config.Desc("Runs per hour", "The most runs one automation starts in any 60 minutes. What comes on top is not run, only counted."))
 	SetMaxDepth = config.NewInt("automations.max_depth", 2, scoped, config.Range(0, 20), config.GroupOf("Automations"),

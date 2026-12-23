@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -103,8 +104,13 @@ func (s *Service) allowed(ctx context.Context, a *record, source string) (*domai
 		return nil, errGone{"The environment it works in belongs to another project."}
 	}
 	if s.MaySource != nil && source != "" {
-		if err := s.MaySource(ctx, p, source, pr); err != nil {
+		err := s.MaySource(ctx, p, source, pr)
+		var said interface{ GetStatus() int }
+		if errors.Is(err, authz.ErrForbidden) || errors.Is(err, store.ErrNotFound) || errors.As(err, &said) && said.GetStatus() == http.StatusForbidden {
 			return nil, errGone{"It runs as " + who + ", who may not use its repository provider: " + err.Error()}
+		}
+		if err != nil { // the question failed, which says nothing about the person
+			return nil, err
 		}
 	}
 	return pr, nil

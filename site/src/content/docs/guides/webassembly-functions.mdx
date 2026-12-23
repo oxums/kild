@@ -34,7 +34,7 @@ On the canvas, **Add → Function**, pick **f/wasm** as the runner and then a la
 
 The first time a server compiles a language it needs that language's **toolchain**: the compiler and what goes with it, in one image. **Get** downloads and prepares it, once per server and for every project; the button shows how far it is. If you deploy or compile without it, Kild gets it first.
 
-A toolchain takes more space on the disk than its download. The **⋯** menu of its row removes it: functions keep running, and the next compile gets it again. To compile, the server needs a builder that takes Dockerfiles (**b/dockerfile** in **Settings → Components**) and its own image registry, which is on by default.
+A toolchain takes more space on the disk than its download. An admin removes it in the **⋯** menu of its row, in the list of languages under **Add → Function**: functions keep running, and the next compile gets it again. To compile, the server needs a builder that takes Dockerfiles (**b/dockerfile** in **Settings → Components**) and its own image registry, which is on by default.
 
 | Language | Download, about | Write | Packages |
 |---|---|---|---|
@@ -470,7 +470,7 @@ Start with the message: it says what happened and how to fix it. This section ha
 | Everything the compiler and the package tools printed | **Code** tab, **⋯ → Show the compiler's output** | `kild function <name> compile --output` |
 | Why a deployment failed | **Deployments**, the deployment, its build log | `kild logs <name> --build --deployment dep_…` |
 | What the function prints, and its crashes | **Logs** and **Invocations** in the Code tab | `kild function <name> logs` |
-| Whether the runner and the builder work | **Settings → Components**, the component, **Logs** | `kild doctor --remote` |
+| Whether the runner and the builder work | **Settings → Components**, the component: its state, its last error and **How to fix** | `kild doctor --remote` |
 | The server's own log | | on the server: `journalctl -u kild -n 50` |
 
 ### Toolchains and the builder
@@ -481,9 +481,9 @@ These concern the server, not your code. The row of the language in the Code tab
 |---|---|---|
 | "no builder is set up that builds Dockerfiles" | Compilers run in a builder, and none is on | Add or turn on **b/dockerfile** in **Settings → Components**. If it is there and red, its page and `kild doctor --remote` say why |
 | "Kild's image registry is off" | Toolchains and compiled functions are kept in it | Turn on `registry.enabled` and restart Kild |
-| "The server could not reach the internet" | The first download of a language needs it | On the server, try `curl -I https://registry-1.docker.io` (any answer is good). Fix its DNS, firewall or proxy, or set `functions.wasm.build.images.<language>` to a mirror. Then **Retry** |
-| "The disk is full" | While it is prepared, a toolchain takes several times its download | `df -h` shows which disk is full. `sudo kild agent images prune` removes images that no service uses, **Settings → Build cache** empties the build cache, and the **⋯** menu of a language removes its toolchain |
-| "The image's registry limits how much one address may download" | Docker Hub counts downloads per address | Wait up to 6 hours, or set `functions.wasm.build.images.<language>` to the same image at a mirror: `mirror.gcr.io/library/…` has those of Docker Hub. Then **Retry** |
+| "The server could not reach the internet" | The first download of a language needs it | On the server, try `curl -I https://registry-1.docker.io` and `curl -I https://github.com` (any answer is good). Fix its DNS, firewall or proxy, then **Retry**. Go, Rust, npm and PyPI are loaded from their own sites |
+| "The disk is full" | While it is prepared, a toolchain takes several times its download | `df -h` shows which disk is full. `sudo kild agent images prune` removes images that no service uses, **Settings → Build cache** empties the build cache, and an admin can remove a toolchain in the list under **Add → Function** |
+| "The image's registry limits how much one address may download" | Docker Hub counts downloads per address, over 6 hours | Wait, then **Retry**. For Rust, JavaScript and Python, `functions.wasm.build.images.<language>` may also name the same image at a mirror, such as `mirror.gcr.io/library/…` |
 | "The base image does not exist or is private" | `functions.wasm.build.images.<language>` has another value than the default | Correct it, or empty it to get the default back |
 | "getting the … toolchain took longer than 30m0s" | A slow connection | **Retry**. If it happens again, raise `functions.wasm.build.toolchain_timeout` |
 | "getting the toolchain was cancelled" | An admin stopped the download | Press **Get**, or compile again |
@@ -495,15 +495,17 @@ These concern the server, not your code. The row of the language in the Code tab
 |---|---|---|
 | "compiling took longer than 5m0s" | The first compile of a function gets and builds its packages. In Python and JavaScript also code outside of the handlers that never ends, such as a loop | Look for such code. Then try once more: packages that are done are kept. If it stays slow, use fewer packages, or raise `functions.wasm.build.timeout` |
 | "The compiler ran out of memory" | The packages need more than the compiler may use, or than the server has | Raise `functions.wasm.build.memory_mb`. If `free -m` on the server shows little left, lower it instead, which compiles fewer parts at once, or add memory. A limit of the builder's own is in **Settings → Components** |
-| "The packages of the function could not be downloaded" | The server did not reach crates.io, the Go proxy, npm or PyPI | Check the server's internet and DNS. A function compiles without internet as long as its dependency files stay the same and it compiled before |
+| "The packages of the function could not be downloaded", or those "of package.json" or "of requirements.txt" | The server did not reach crates.io, the Go proxy, npm or PyPI | Check the server's internet and DNS. A function compiles without internet as long as its dependency files stay the same and it compiled before |
 | "The compiler failed:" with some lines | It ended in a way Kild does not know | Read the whole output, see [Where to look](#where-to-look) |
 | "The connection to Kild closed before the compile finished" | Your network, a restart of Kild, or a proxy that closes quiet connections | Compile again. If it always happens after the same time, set `functions.wasm.build.keepalive` below the idle timeout of your proxy |
 | "A newer compile took over" | You compiled the same function again, maybe in another tab | Nothing: the newer result counts |
 | "the server is shutting down" | Kild restarts, for example for an update | Compile again in a moment |
 | "Nothing to compile" | The function has a `.wasm` file and no source | Pick a language in the Code tab |
-| "Its code comes from elsewhere" | Its source is a repository, a build or a registry | Deploy it to compile it there, or set **Settings → Source** to Manual |
-| "The files are more than … bytes together", "the files add up to …" | Source files may be 1 MiB together | Move data to a bucket, leave out what a package manager can install, or raise `functions.files.max_bytes` |
-| "the compiled component is over 50 MiB" | Mostly large packages | Use fewer or smaller ones, or raise `functions.artifact.max_bytes` and `maxArtifactBytes` on the component |
+| "Its code comes from elsewhere" | Its source is a repository, a build or a registry | With a repository, a deployment compiles it. To compile here, set **Settings → Source** to Manual |
+| "the files add up to … bytes" | Source files may be 1 MiB together | Move data to a bucket, leave out what a package manager can install, or raise `functions.files.max_bytes` |
+| "The files are more than … bytes together" | They are over what one request may send, 4 MiB | The same. If you raise `functions.files.max_bytes` above that, raise `api.request.max_body` too |
+| "The build did not work" | The builder failed, not your code. The end of its output is in the message | If the disk is full, free space as above. Otherwise look at the builder in **Settings → Components** and compile again |
+| "the compiled component is over 50.0 MiB" | Mostly large packages | Use fewer or smaller ones, or raise `functions.artifact.max_bytes` and `maxArtifactBytes` on the component |
 
 ### Files and names
 
@@ -561,7 +563,7 @@ A **501** "No fetch handler", "No scheduled handler" or "No queue handler" from 
 | "Intl is not defined" | The engine has no `Intl` | Format dates and numbers yourself, or with a package that brings its own data |
 | "… can only be used during request handling", "… was called while the function was compiled" | Code outside of the handlers used a timer, `fetch` or a variable | Move it into a handler |
 | A `SyntaxError` about a regular expression with `\p{…}` | The engine does not know `\p{…}` | List the characters |
-| Lines that start with "npm error" | npm refused the packages | Run `npm install` on your computer to see the same |
+| An error in `package.json` with a code such as `ERESOLVE` or `E404` | npm refused the packages | Run `npm install` on your computer to see the same |
 
 ### Python
 
@@ -594,9 +596,11 @@ A **501** "No fetch handler", "No scheduled handler" or "No queue handler" from 
 
 | What you see | Why | What to do |
 |---|---|---|
-| 502, "the function crashed" | A panic, an exception or an abort | The function's log has what it printed before |
+| 500, "The function threw" | An exception in Python or JavaScript | The function's log has it with its stack trace |
+| 502, "the function crashed" | A panic or an abort | The function's log has what it printed before |
+| 502, "the function answered with an error instead of a response" | The handler gave an error back, such as `Err` in Rust | Turn it into a response with a status of your own, or print it to see it in the log |
 | 502, "ran out of memory" | The call wanted more than its limit | Raise **Memory**, or `memoryBytes` on the component |
-| 502, "ran out of fuel" | The call ran more instructions than its fuel limit | Raise **Fuel**, or empty it. `fuelDefault` on the component is for functions that set none |
+| 502, "used up its fuel" | The call ran more instructions than its fuel limit | Raise **Fuel**, or empty it. `fuelDefault` on the component is for functions that set none |
 | 504, "did not finish within 30 s" | The timeout | Raise **Timeout**. Raising only `functions.invoke.timeout` does nothing above 30 s: the runner's `defaultTimeoutMs` applies too |
 | 429 or 503 at busy times | All calls the function, or the server, may run at once are running | Make calls shorter, or raise **Concurrency**, `poolSlots` or `projectShare`: the message names the one that was reached |
 | "Kild refused this function's request to …" in the log | One of the [three lists](#call-other-servers) | The line names the list and where to change it |
@@ -611,7 +615,7 @@ A **501** "No fetch handler", "No scheduled handler" or "No queue handler" from 
 - **A changed variable has no effect.** It counts from the next deployment on.
 - **A global variable forgets its value.** Every call starts fresh. Keep it in a [store](/guides/kv/), or [reuse a warm instance](#reuse-a-warm-instance) when losing it does no harm.
 - **TypeScript compiles, but a type is wrong.** Types are removed, not checked. Run `npx tsc --noEmit` on your computer or in CI.
-- **Another version of a package than on your computer.** Add the lock file. Without one Kild keeps the versions of the function's first compile, until its cache is emptied (`functions.wasm.build.cache_age`).
+- **Another version of a package than on your computer.** Add the lock file. Without one, Kild keeps the versions of an earlier compile only until you change the dependency file or the cache is emptied (`functions.wasm.build.cache_age`, `functions.wasm.build.cache_bytes`).
 - **The first answer is slow.** Python and JavaScript start an interpreter at each call. [Reuse a warm instance](#reuse-a-warm-instance).
 
 Still stuck? `kild doctor --remote --bundle kild-diagnostics.txt` writes a file for a bug report, without secrets. The [general troubleshooting page](/guides/troubleshooting/) covers the server itself.

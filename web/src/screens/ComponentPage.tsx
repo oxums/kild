@@ -465,7 +465,7 @@ function Configure({ c, open, onOpenChange, focus }: { c: ComponentInstance; ope
       !(await confirm({
         title: `Reconfigure ${c.name}?`,
         body: c.agent
-          ? `${c.name} runs under the kild agent${c.isDefault ? " as the default for its kind" : ""}. The agent applies the new configuration; if it is wrong, every workload on this host that needs it fails until you fix it.`
+          ? `${c.name} runs under the kild agent${c.nodeName ? ` on ${c.nodeName}` : ""}${c.isDefault ? " as the default for its kind" : ""}. The agent applies the new configuration; if it is wrong, every workload on ${c.nodeName ?? "this host"} that needs it fails until you fix it.`
           : `${c.name} is in use${c.isDefault ? " as the default for its kind" : ""}. Kild applies the new configuration live; if it is wrong, work that depends on it fails until you fix it. Test the connection first if you can.`,
         confirmLabel: "Apply configuration",
         danger: true,

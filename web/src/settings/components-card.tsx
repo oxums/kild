@@ -96,7 +96,7 @@ function InstanceRow({ c }: { c: ComponentInstance }) {
       </Tip>
       <span className={cn("min-w-0 truncate text-fg", !c.enabled && "text-fg-muted")}>{c.name}</span>
       {c.isDefault && <Star size={11} className="shrink-0 fill-warning text-warning" aria-label="Default for its kind" />}
-      {c.agent && <AgentPill />}
+      {c.agent && <AgentPill c={c} />}
       <span className="truncate text-xs text-fg-subtle">{kindLabel[c.kind] ?? c.kind}</span>
       <span className="ml-auto truncate font-mono text-[11px] text-fg-faint">{c.component}</span>
       <ChevronRight size={14} className="shrink-0 text-fg-faint transition-transform duration-150 group-hover/c:translate-x-0.5" />

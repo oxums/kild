@@ -142,3 +142,19 @@ func TestAccessHeaders(t *testing.T) {
 		t.Fatalf("token: %d %v", w.Code, w.Header())
 	}
 }
+
+// A rule's target that does not run is answered here: no router has a backend for it.
+func TestRouteToStoppedService(t *testing.T) {
+	s := &ingressv1.RouteSnapshot{Generation: 1, HttpRoutes: []*ingressv1.HttpRoute{{Id: "w", Hosts: []string{"web.example.com"}, PathPrefix: "/",
+		Endpoints:   []*ingressv1.Endpoint{{Address: "10.0.0.9:80", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, Weight: 1}},
+		RulesJson:   `[{"id":"api","when":{"field":"path","op":"prefix","value":"/api"},"then":{"type":"route","service":"res_api"}}]`,
+		RuleTargets: map[string]*ingressv1.RuleTarget{"res_api": {}}}}}
+	d := &responder{flavor: "traefik"}
+	d.set(s, build(s, Model{}, func(*ingressv1.HttpRoute, string) (string, string) { return "c", "k" }))
+	if w := decide(t, d, "traefik", "web.example.com", "/api/x", nil); w.Code != 502 || !strings.Contains(w.Body.String(), "no running deployment") {
+		t.Fatalf("%d %q", w.Code, w.Body.String())
+	}
+	if w := decide(t, d, "traefik", "web.example.com", "/", nil); w.Code != 200 {
+		t.Fatalf("another path: %d", w.Code)
+	}
+}

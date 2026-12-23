@@ -23,6 +23,7 @@ package router
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -208,6 +209,28 @@ func Validate(rs []Rule, l Limits, caps Caps, services map[string]bool) error {
 		return nil
 	}
 	return errs
+}
+
+// Usable are the saved rules a router can run, and why the others can't. One
+// bad rule must not take the others with it, which may protect the route; and
+// the limits are for saving: a lower one never switches off what is there.
+func Usable(rs []Rule, services map[string]bool) ([]Rule, error) {
+	var errs Errors
+	if !errors.As(Validate(rs, Limits{}, Caps{}, services), &errs) {
+		return rs, nil
+	}
+	bad := map[string]bool{}
+	for _, e := range errs {
+		i, _, _ := strings.Cut(strings.TrimPrefix(e.Path, "/"), "/")
+		bad[i] = true
+	}
+	var out []Rule
+	for i, r := range rs {
+		if !bad[strconv.Itoa(i)] {
+			out = append(out, r)
+		}
+	}
+	return out, errs
 }
 
 func validCond(c Cond, p string, depth int, n *int, l Limits, caps Caps, bad func(string, string, ...any)) {

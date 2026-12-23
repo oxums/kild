@@ -581,9 +581,9 @@ func (s *Service) UpgradeGate(ctx context.Context, routeID string, m deploy.Rout
 	if len(sc.Rules) == 0 {
 		return nil, ""
 	}
-	if err := router.Validate(sc.Rules, s.Limits(c), router.Caps{}, nil); err != nil {
+	var err error
+	if sc.Rules, err = router.Usable(sc.Rules, nil); err != nil {
 		s.log.Warn("router rules left out", "resource", m.ResourceID, "err", err)
-		return nil, ""
 	}
 	raw, _ := json.Marshal(sc.Rules)
 	rt := &ingressv1.HttpRoute{Id: routeID, ResourceId: m.ResourceID, RulesJson: string(raw), CoreStream: true}
@@ -708,9 +708,15 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 			if res != nil {
 				name = res.Name
 			}
-			// Rules: only targets in the same environment that serve HTTP.
+			// Rules: only targets in the same environment. One that does not run
+			// now stays a target without endpoints, which the router answers with 502.
 			services := map[string]bool{}
-			for id, mm := range meta {
+			if doc := envs[m.EnvironmentID]; doc != nil {
+				for id := range doc.Resources {
+					services[id] = id != rt.ResourceId
+				}
+			}
+			for id, mm := range meta { // sandboxes and previews are not in the document
 				if mm.EnvironmentID == m.EnvironmentID && id != rt.ResourceId && len(ups[id]) > 0 {
 					services[id] = true
 				}
@@ -719,9 +725,11 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 				services[CaptureTarget] = true
 			}
 			if len(sc.Rules) > 0 {
-				if err := router.Validate(sc.Rules, s.Limits(c), router.Caps{}, services); err != nil {
+				var err error
+				if sc.Rules, err = router.Usable(sc.Rules, services); err != nil {
 					s.log.Warn("router rules left out", "resource", rt.ResourceId, "err", err)
-				} else {
+				}
+				if len(sc.Rules) > 0 {
 					raw, _ := json.Marshal(sc.Rules)
 					rt.RulesJson = string(raw)
 					for _, r := range sc.Rules {

@@ -293,6 +293,11 @@ func (d *responder) decide(w http.ResponseWriter, r *http.Request, router string
 		up = ri.model.Name
 		for _, tg := range ri.model.Targets {
 			if res.Service != "" && tg.ID == res.Service {
+				if len(tg.Upstreams) == 0 { // no router has a backend for it
+					answer(http.StatusBadGateway, http.Header{"Content-Type": {"text/plain; charset=utf-8"}, "Retry-After": {"5"}},
+						"Kild: the service that a router rule of "+host+" sends this request to has no running deployment right now. Deploy it, or open its logs in Kild to see why it stopped.\n", res.DecidedBy)
+					return
+				}
 				up, setReq = tg.Name, tg.SetRequest
 			}
 			for k := range tg.SetRequest {

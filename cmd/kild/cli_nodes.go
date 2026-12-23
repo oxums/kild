@@ -54,8 +54,11 @@ type nodeView struct {
 		Title string `json:"title"`
 		State string `json:"state"`
 	} `json:"steps"`
-	Warnings []string `json:"warnings"`
-	Work     []struct {
+	Warnings        []string `json:"warnings"`
+	Region          string   `json:"region"`
+	Public          bool     `json:"public"`
+	PublicAddresses []string `json:"publicAddresses"`
+	Work            []struct {
 		Kind    string `json:"kind"`
 		Name    string `json:"name"`
 		State   string `json:"state"`
@@ -265,9 +268,10 @@ waits and shows the machine's progress; stop with Ctrl+C, the command keeps work
 	var force, cancel bool
 	drain := &cobra.Command{
 		Use: "drain <node>", Short: "Move work away, so the machine can be switched off",
-		Long: `Closes the node for new work and pauses what nobody uses, memory and files kept.
-Sandboxes in use are waited for, up to cluster.drain.timeout; after that the node
-asks: --force pauses them too, --cancel goes back. The node stays closed for new
+		Long: `Closes the node for new work and pauses sandboxes nobody uses, memory and files
+kept. Services without a volume start on other nodes first, then stop here. A
+service with a volume stays until you move it (kild volumes move). Sandboxes in use are waited for, up to cluster.drain.timeout; after that the node
+asks: --force pauses them too and moves services with their data, --cancel goes back. The node stays closed for new
 work until kild nodes uncordon.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -290,15 +294,17 @@ work until kild nodes uncordon.`,
 			return showNode(cmd.Context(), c, http.MethodPost, nodePath(args[0], "drain"), q, nil)
 		},
 	}
-	drain.Flags().BoolVar(&force, "force", false, "pause sandboxes in use too, now")
+	drain.Flags().BoolVar(&force, "force", false, "now: pause sandboxes in use too, and move services with their data")
 	drain.Flags().BoolVar(&cancel, "cancel", false, "end the drain and go back to how the node was")
 	drain.MarkFlagsMutuallyExclusive("force", "cancel")
 
 	var leaveWork bool
 	remove := &cobra.Command{
 		Use: "remove <node>", Aliases: []string{"rm"}, Short: "Remove a node and delete what is on it",
-		Long: `Deletes the sandboxes, snapshots and dev boxes on the node; then its certificate
-stops working. On a node nobody can reach nothing can be stopped: what was on it
+		Long: `Services without a volume start on other nodes first. Then the sandboxes, snapshots
+and dev boxes on the node are deleted, and its certificate stops working. A node
+with a volume, or with a copy of one that may hold data nothing else has, is
+refused: move or delete that first (kild nodes where, kild volumes move). On a node nobody can reach nothing can be stopped: what was on it
 is marked lost, and kild says what may still run there.
 
 --leave-work does the same with a connected node, for one that is broken or that
@@ -327,7 +333,7 @@ you no longer trust: it does not wait for the machine to delete anything.`,
 				for _, w := range n.Work {
 					stderr.step("", gNone, w.Name+stderr.paint(rDim, stderr.dot()+w.Kind+stderr.dot()+w.State))
 				}
-				what := "removing node " + n.Name + " and deleting everything on it"
+				what := "removing node " + n.Name + " and deleting the sandboxes, snapshots and dev boxes on it"
 				if work == "leave" {
 					what = "removing node " + n.Name + " without stopping anything there: what runs on it goes on, and Kild marks it lost"
 				}
@@ -411,9 +417,9 @@ func showNode(ctx context.Context, c *apiClient, method, path string, q url.Valu
 	}
 	if n.Drain != nil && !n.Drain.Done {
 		if n.Drain.Asks {
-			stdout.step("drain", gWarn, "Sandboxes are still in use. Pause them now: kild nodes drain "+n.Name+" --force; or go back: kild nodes drain "+n.Name+" --cancel")
+			stdout.step("drain", gWarn, "Sandboxes in use or services with a volume are still there. Pause and move them now: kild nodes drain "+n.Name+" --force; or go back: kild nodes drain "+n.Name+" --cancel")
 		} else {
-			stdout.step("drain", gActive, "Waits for sandboxes in use until "+n.Drain.AsksAt.Local().Format("Jan 2 15:04")+", then asks")
+			stdout.step("drain", gActive, "Waits for sandboxes in use and services with a volume until "+n.Drain.AsksAt.Local().Format("Jan 2 15:04")+", then asks")
 		}
 	}
 	facts := []string{}
@@ -428,6 +434,16 @@ func showNode(ctx context.Context, c *apiClient, method, path string, q url.Valu
 			u += " (its last answer)"
 		}
 		stdout.step("load", gNone, u)
+	}
+	if n.Region != "" {
+		stdout.step("region", gNone, n.Region)
+	}
+	if n.Public && !n.Server {
+		at := "at the address its connection comes from"
+		if len(n.PublicAddresses) > 0 {
+			at = "at " + strings.Join(n.PublicAddresses, ", ")
+		}
+		stdout.step("public", gNone, "Serves public traffic, "+at)
 	}
 	for _, ck := range n.Checks {
 		if ck.OK {

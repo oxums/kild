@@ -48,14 +48,14 @@ a numeric runAsUser, or the user its workload runs as. Restart the service after
 			}
 			if owner == "" {
 				return &cliError{What: "Which user should own the files?", Why: "Kild doesn't know which user " + cmpOr(sug.Service, "the service") + " runs as yet.",
-					Fix: "Name it (the image's documentation says, or run id in its shell):", Cmd: "kild volumes fix-permissions " + firstArg(args) + " --owner 1000:1000", Code: "owner_unknown"}
+					Fix: "Name it (the image's documentation says, or run id in its shell):", Cmd: "kild volumes fix-permissions " + quoteArg(r.name) + " --owner 1000:1000", Code: "owner_unknown"}
 			}
 			from := map[string]string{"volumeOwner": " (its volumeOwner setting)", "runAsUser": " (its runAsUser setting)", "workload": " (the user it runs as)"}[sug.Source]
 			if owner != sug.Owner {
 				from = ""
 			}
 			title := fmt.Sprintf("Give every file of %s to %s%s? This walks the whole volume and can take a while on big ones.", r.name, owner, from)
-			if ok, err := mustConfirm("fix", title, "kild volumes fix-permissions "+firstArg(args)+" --owner "+owner); !ok {
+			if ok, err := mustConfirm("fix", title, "kild volumes fix-permissions "+quoteArg(r.name)+" --owner "+owner); !ok {
 				return err
 			}
 			stderr.step("fix", gActive, "Changing owners (progress in the service's logs: kild logs)…")
@@ -79,6 +79,6 @@ a numeric runAsUser, or the user its workload runs as. Restart the service after
 		},
 	}
 	fix.Flags().StringVar(&owner, "owner", "", "uid or uid:gid (default: the user the service runs as)")
-	v.AddCommand(fix, volumeMoveCommand(), volumeDeleteCopyCommand())
+	v.AddCommand(verb(fix), verb(volumeMoveCommand()), verb(volumeDeleteCopyCommand()))
 	root.AddCommand(cli(clientFlags(v)))
 }

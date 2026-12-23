@@ -414,8 +414,8 @@ SECRET_ACCESS_KEY variables hold the first one.`,
 			stderr.step("", gInfo, "Staged in your changes: deploy, then revoke the old key.")
 			return nil
 		}}
-	keys.AddCommand(create, revoke, rotate)
-	b.AddCommand(ls, get, put, presign, keys)
+	keys.AddCommand(verb(create), verb(revoke), verb(rotate))
+	b.AddCommand(verb(ls), verb(get), verb(put), verb(presign), keys)
 	root.AddCommand(cli(clientFlags(b)))
 
 	snapshotsInit()
@@ -560,6 +560,6 @@ new volume and stage it into your changes; nothing changes until you deploy.`,
 	restore.Flags().BoolVar(&replace, "replace", false, "move the service's attachment to the restored volume")
 	clone := stage("clone")
 	clone.Short = "Make an independent copy of a snapshot as a new volume (staged)"
-	s.AddCommand(take, del, restore, clone)
+	s.AddCommand(verb(take), verb(del), verb(restore), verb(clone))
 	root.AddCommand(cli(clientFlags(s)))
 }

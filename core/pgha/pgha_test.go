@@ -593,6 +593,13 @@ func TestReplicaSlotBounded(t *testing.T) {
 	if v := dynamic(&g.Shape, more)["postgresql"].(obj)["parameters"].(obj)["max_slot_wal_keep_size"]; v != "20480MB" || more.fixed() != tune.fixed() || r.m.wanted(r.ctx, g) == g.Sent {
 		t.Fatalf("%v", v)
 	}
+	r3 := newRig(t, "rack-1")
+	r3.set("pgha.max_retained", 40<<30)
+	g = r3.converted()
+	r3.set("pgha.max_retained", 0) // Kild chooses again
+	if v := dynamic(&g.Shape, tuning(r3.cfg, r3.m.chainOf(r3.ctx, g)))["postgresql"].(obj)["parameters"].(obj)["max_slot_wal_keep_size"]; v != "10240MB" {
+		t.Fatalf("%v", v)
+	}
 	r2 := newRig(t, "rack-1")
 	for want, says := range map[int64]bool{40 << 30: false, 50 << 30: true} { // 90 GB are free
 		r2.set("pgha.max_retained", want)

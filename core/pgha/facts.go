@@ -137,7 +137,7 @@ func judge(f *Facts, img *ImageFacts, image string, replicas int) []Finding {
 	if v := f.Settings["synchronous_standby_names"]; v != "" {
 		no("sync_names", "synchronous_standby_names is set already", "It says "+v+". In a group Patroni decides that.", "ALTER SYSTEM RESET synchronous_standby_names; SELECT pg_reload_conf(); then try again.")
 	}
-	if _, err := keep(0, f); err != nil {
+	if _, err := keep(f); err != nil {
 		no("disk_low", "Too little disk space", fmt.Sprintf("%s is free next to the data. While a replica is away the primary keeps its log for it, and may use half of what is free.", backup.HumanBytes(f.Free)), "Give the volume more room (its Size setting), or free at least 128 MiB on its disk, then try again.")
 	}
 	if replicas > 0 && f.Used > 0 {
@@ -218,10 +218,11 @@ func (f *Facts) params(keepMB int64) map[string]string {
 	return p
 }
 
-// keep is how much log a primary may keep for a replica, in MB, bounded like
-// the continuous archive's (core/pitr): both keep it on the same disk.
-func keep(want int64, f *Facts) (int64, error) {
-	n, p := pitr.KeepMB(want, f.Size, f.Used, f.Free, 0)
+// keep is how much log a primary may keep for a replica, in MB, when nobody set
+// pgha.max_retained (dynamic). It is chosen like the continuous archive's
+// (core/pitr): both keep it on the same disk.
+func keep(f *Facts) (int64, error) {
+	n, p := pitr.KeepMB(0, f.Size, f.Used, f.Free, 0)
 	if p != nil {
 		return 0, p
 	}

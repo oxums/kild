@@ -301,7 +301,7 @@ func (m *Manager) check(ctx context.Context, g *Group) (bool, error) {
 	if err := firstBlock(judge(f, img, g.Next.Image, len(g.Next.Members)-1)); err != nil {
 		return false, err
 	}
-	mb, err := keep(int64(setRetained.Get(m.Config, m.chainOf(ctx, g))), f)
+	mb, err := keep(f)
 	if err != nil {
 		return false, err
 	}

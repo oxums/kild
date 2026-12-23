@@ -1,6 +1,6 @@
 ---
 title: Warm sandboxes and isolated builds
-description: Sandboxes that start from a saved machine instead of booting, pausing with memory, sizing the warm pool, warm-up commands, what differs between copies, and running builds in a microVM.
+description: Sandboxes that start from a saved machine instead of booting, pausing with memory, sizing the warm pool and what it costs, warm-up commands, what differs between copies, running builds in a microVM, and what each error means.
 sidebar:
   order: 27
 ---
@@ -8,6 +8,10 @@ sidebar:
 import { Aside, Steps } from '@astrojs/starlight/components';
 
 On [microVMs](/guides/microvms/) a sandbox does not have to boot. Kild starts one machine, saves it with its memory, and starts the next sandboxes from that **template**. You use the same **New sandbox** button and the same API; the sandbox's row shows how long the start took and where it came from.
+
+The second half of this page is about [builds in a microVM](#builds-in-a-microvm), which keep code you do not trust away from the machine.
+
+Something does not work? Copy a few words of the message and search for them in [Troubleshooting](#troubleshooting).
 
 ## Turn it on
 
@@ -21,7 +25,20 @@ On [microVMs](/guides/microvms/) a sandbox does not have to boot. Kild starts on
 
 </Steps>
 
-If warm starts are not possible, the same card says why and what to do.
+If warm starts are not possible, the same card says why and what to do. On a server without `c/microvm` everything stays as it was.
+
+<Aside type="caution">
+[Dev boxes](/guides/devboxes/) follow `sandbox.backend` too, and do not run in microVMs: new ones are refused while it is set for the whole server. If you use both, set it only for the projects that want warm sandboxes: `kild config set sandbox.backend agent:microvm --scope project --id <project id>`.
+</Aside>
+
+### Turn it off again
+
+| To | Run |
+|---|---|
+| Keep microVMs, and boot every sandbox | `kild config set sandbox.pool.snapshots 0` |
+| Go back to the backend from before | `kild config reset sandbox.backend` |
+
+Templates and waiting machines are deleted within a few seconds, and their disk space is free again. Sandboxes that run or are paused stay, on the backend they were made on.
 
 ## How a sandbox started
 
@@ -47,9 +64,18 @@ How fast a start is depends on your machine and its disk. In Kild's tests, on a 
 - **Memory for ready machines** (`sandbox.pool.max_memory`, 10%): the most of a machine's memory they may take. When memory gets short, waiting machines are the first to go.
 - **Disk for templates** (`sandbox.snapshot.max_bytes`, 50 GiB): past it, the templates used longest ago are deleted, never one in use.
 
-Templates renew themselves after `sandbox.snapshot.max_age` (7 days), when the image has a new version, and after the machine's kernel or Kild's guest was updated. The old one serves until the new one is ready, if it still can.
+Kild makes one template for each environment, image, size and network that sandboxes are started with. Templates renew themselves after `sandbox.snapshot.max_age` (7 days), when the image has a new version, and after the machine's kernel or Kild's guest was updated. The old one serves until the new one is ready, if it still can. One that nobody used for 7 days is deleted.
 
-On XFS (with reflinks) or Btrfs a copy of a disk shares its blocks, so it takes no time and no space. On ext4 it is a real copy of what was written.
+A template that you delete, on the card or with `kild box pool delete`, comes back with the next sandbox of its kind.
+
+### What it costs
+
+- **Disk.** A template takes the memory that was in use when it was saved, never more than the sandbox's memory, and its disk once for itself and once for each copy that waits. The card and `kild box pool` show the size. On XFS (with reflinks) or Btrfs a copy shares its blocks, so it takes no time and no space. On ext4 it is a real copy of what was written.
+- **Room that is left.** Templates never use the last 2 GiB of the disk (**Free space floor for pulls**, `pullMinFreeGiB`, in the settings of **microvm**). A pause or a snapshot that you ask for may, as long as it fits.
+- **Memory.** None, unless you set **Machines ready**. While a template is made, one more machine of the sandbox's size runs for a moment.
+- **Paused sandboxes and snapshots** take their memory and disk too, and do not count as templates. A paused sandbox is deleted after `sandbox.paused_retention` (7 days). An environment keeps up to 50 snapshots (`sandbox.snapshots.max_per_environment`); you delete them on its **Sandboxes** page.
+
+All of it is below `/var/lib/kild-agent/components/agent-microvm`, in `checkpoints/`: see it with `sudo du -sh /var/lib/kild-agent/components/agent-microvm/checkpoints`. Delete nothing there by hand. Kild removes what is left over after a crash by itself, within a minute.
 
 ## Warm-up commands
 
@@ -59,7 +85,7 @@ A preset can run a command before its template is saved, so that every sandbox s
 [{ "name": "Node", "image": "node:24-alpine", "warmup": "npm install -g pnpm typescript" }]
 ```
 
-Put it in `sandbox.image.presets`. If the command fails or takes longer than `sandbox.snapshot.warmup_timeout`, the template is made without it, and the card says so.
+Put it in `sandbox.image.presets`. If the command fails or takes longer than `sandbox.snapshot.warmup_timeout` (5 minutes), the template is made without it, and the card says so. What it writes is in every copy of the disk, so keep it small on ext4.
 
 <Aside type="caution">
 Whatever a warm-up writes is the same in every sandbox. Never put a secret in it, and do not make keys there. If a program makes keys when it is installed (an SSH server does), set `sandbox.snapshot.resume_hook` to a command that makes new ones. It runs in each sandbox after its start and before anything can reach it.
@@ -75,7 +101,9 @@ A **snapshot that you take** of a running sandbox is something else: it has the 
 
 A paused microVM sandbox keeps its memory on the disk and goes on where it was. Its clock is set, and its open connections are ended at once, so programs connect again instead of waiting.
 
-Memory only goes on under the same processor, machine kernel and Firecracker version. After an update of the machine's kernel, resume says so and offers **Resume without its memory**: all files are there, and the programs start from the beginning. In the API that is `"filesOnly": true`.
+Memory only goes on under the same processor, machine kernel and Firecracker version. After an update of the machine's kernel, resume says so and offers **Resume without its memory**: all files are there, and the programs start from the beginning. In a terminal that is `kild sandbox <name> resume --files-only`, and in the API `"filesOnly": true`.
+
+So before you update the machine's kernel, resume the sandboxes whose running programs matter, and let them finish.
 
 ## Builds in a microVM
 
@@ -91,21 +119,119 @@ To do that only for code from outside your team, which is what previews of pull 
 kild config set builder.isolation.untrusted microvm
 ```
 
+To go back, run `kild config reset` with the same name.
+
 - It needs `c/microvm` on the server's own machine. If a build cannot get its microVM, it **fails and says why**. It never runs beside the others instead.
 - A project can ask for a microVM in its own settings. It cannot undo what the whole server asks for.
 - The VM starts empty, so a [build cache](/reference/components/bc-registry/) matters more than before.
 - Builds of forks get no registry login, no key of a build cache and no pull-through cache. Their base images have to be public.
-- A build that runs out of memory names the setting: `builder.microvm.memory` (4 GiB).
 - Dev boxes and functions follow the same rule. GitHub Actions and GitLab CI builds run elsewhere and are not affected.
 
-## When something is wrong
+A build's log has a line "Building in a microVM (2 vCPUs, 4 GiB), ready in … s" when it runs in one.
 
-| What you see | Why | What to do |
+### How much builds may take
+
+| Setting | Default | What it limits |
 |---|---|---|
-| "Warm starts need a machine with KVM and the MicroVMs component" | No `c/microvm` here | Add it in **Settings › Components**, then choose it for sandboxes |
-| Every sandbox starts cold | `sandbox.backend` is another backend, or `sandbox.pool.snapshots` is 0 | The card in **Settings › Sandboxes** says which |
-| A template is **Failed** | Its machine did not boot, or there was no space | Read the reason under it. Kild tries again after `sandbox.pool.retry_after`, and waits twice as long after each failure |
-| "its memory was saved on …, and this machine is now …" | The machine's kernel, processor or Firecracker changed | **Resume without its memory** |
-| "builder.isolation asks for a microVM, and the builder … cannot build in one" | The service uses a builder without this | Pick Dockerfile, Railpack or Nixpacks |
+| `builder.microvm.memory` | 4 GiB | One build. A project can set its own |
+| `builder.microvm.cpu` | 2 vCPUs | One build. A project can set its own |
+| `builder.microvm.max_memory` | 60% of the machine | All builds together, for the whole server. A build that does not fit waits its turn, and its log says "Waiting for other builds" |
+| `builder.microvm.max_upload` | 20 GiB | What one build may send to Kild's registry: its image and its cache. 0: no limit |
+
+On a small machine, a build whose project sets no memory of its own gets what `builder.microvm.max_memory` allows.
+
+## Troubleshooting
+
+Search this page for a few words of the message. Where to look:
+
+| Where | What it shows |
+|---|---|
+| **Settings › Sandboxes**, or `kild box pool` | Why there are no warm starts, and the reason under each template |
+| The badge on a sandbox's row, `startNote` in the API | Why that one started cold |
+| The deployment's build log | Why a build did not get its microVM |
+| The Doctor, or `kild doctor --remote` | Whether this machine starts VMs at all: **microvm: boot check** |
+| `journalctl -u kild -u kild-agent -n 200 --no-pager`, on the server | Everything else. Search for "template" or "checkpoint" |
+
+Messages about VMs in general, such as KVM or the guest's kernel, are in [the microVM guide](/guides/microvms/#troubleshooting).
+
+### Sandboxes start cold
+
+| You see | Why | Fix |
+|---|---|---|
+| **Warm starts need a machine with KVM and the MicroVMs component** | There is no `c/microvm` that runs | Add it in **Settings › Components**, then choose **Use microVMs for sandboxes**. If it is there, read the reason under it. Without KVM there are no warm starts; `c/gvisor` pauses and resumes without it |
+| **New sandboxes run on …, which starts every one of them cold** | `sandbox.backend` is another backend | Choose **Use microVMs for sandboxes** on the same card |
+| **sandbox.pool.snapshots is 0** | Templates are turned off | `kild config set sandbox.pool.snapshots 3` |
+| **Warm sandboxes are switched off (flags.snapshots)** | The feature is off for the whole server | `kild flags on flags.snapshots` |
+| **there was no template yet** | The first sandbox of an image, size and environment. Its template is made after it | Nothing. The next one is warm |
+| **the image changed since it was made** | The image's name points to a new version | Nothing. A new template is made by itself |
+| **it was saved on …, and this machine is now …** | The machine's kernel, processor or Firecracker changed | Nothing. A new template is made by itself |
+| **the guest that Kild ships, or a setting of the microVMs, changed since it was made** | Kild was updated, or **microvm** has new settings | Nothing. A new template is made by itself |
+| **a workload with volumes cannot start from a template** | A sandbox with a volume always boots | Nothing, or leave the volume out |
+| **it is not on this machine any more** | The template was deleted while this sandbox started | Nothing. The next cold start makes another |
+
+### A template is not made, or few machines wait
+
+Kild tries again after `sandbox.pool.retry_after` (5 minutes), and waits twice as long after each failure. To try at once, delete the template and create a sandbox.
+
+| You see | Why | Fix |
+|---|---|---|
+| **a snapshot of this workload takes up to …, and … are free on the disk** | The disk is nearly full | [Free some space](/guides/microvms/#disk-space), delete snapshots and paused sandboxes nobody needs, or lower the sandbox's memory |
+| **A template leaves … of that free (pullMinFreeGiB …)** | The same: templates never use the last of the disk | The same |
+| **more than all templates of a machine may (sandbox.snapshot.max_bytes …)** | One template alone is larger than the limit | Raise the setting, or use a sandbox with less memory or a smaller warm-up |
+| **Its warm-up command failed** | It ended with an error or took too long. The end of its output follows | Run the command in a sandbox of that image to see it whole. For more time: `sandbox.snapshot.warmup_timeout`. If it needs the network, look at the environment's egress rules |
+| **the VM could not be saved within …** | The disk is slow, or the sandbox has a lot of memory | Raise `sandbox.save_timeout`, and **Snapshot timeout** (`saveTimeoutMs`) in the settings of **microvm** |
+| **is not what was written**, **the snapshot is damaged** | A file changed or did not reach the disk, often after a power cut | Nothing: Kild deletes it and makes a new one. If it happens again, test the disk: `sudo smartctl -a <disk>` |
+| **Memory is short**, **fewer wait than sandbox.pool.running asks for** | Waiting machines may not take more than `sandbox.pool.max_memory`, and end when less than `sandbox.pool.keep_free` (15%) of the memory is free | Lower **Machines ready**, or raise the limit |
+| **None will wait: each would take more memory than …** | One machine alone is over the limit | Raise `sandbox.pool.max_memory`, or use smaller sandboxes |
+
+### A sandbox does not pause or resume
+
+If a message ends with "Start it from its files instead", nothing in its files is lost. Choose **Resume without its memory**, or run `kild sandbox <name> resume --files-only`.
+
+| You see | Why | Fix |
+|---|---|---|
+| **its memory was saved on …, and this machine is now …** | The machine's kernel, processor or Firecracker changed | Resume without its memory |
+| **an earlier try to resume it was cut off after it had gone on** | The machine or Kild stopped in the moment of a resume, so memory and files do not fit together any more | Resume without its memory |
+| **this machine stopped while its memory was written to the disk** | A crash or a power cut during the pause | Resume without its memory |
+| **the volume … was changed since it was paused** | Something wrote to its volume meanwhile, such as a restored backup | Resume without its memory |
+| **another release of Kild wrote it** | Kild was updated or taken back since | Resume without its memory |
+| **the resume hook … ended with exit code …**, **did not end within …** | `sandbox.snapshot.resume_hook` failed, so the sandbox was not started | Correct the command. Its output follows in the message |
+| **this workload was started by an older release of Kild, whose VMs cannot be saved** | It runs since before the update | It cannot be paused. Copy what you need out of it and create a new one |
+| **Kild got no clear answer while saving it**, **while resuming it** | It took longer than `sandbox.save_timeout`, or the connection to its machine ended | Wait: Kild asks again by itself and deletes nothing. If it happens often, raise the setting |
+| **This backend cannot pause sandboxes** | Its backend does not save memory, such as `c/container` | New sandboxes on `c/gvisor` or `c/microvm` can |
+| **This snapshot has a fixed size** | Memory goes on with the processors and memory it was saved with | Leave CPU and memory empty, or choose **Files only** |
+| **The snapshot is on another machine** | Snapshots stay on the machine they were taken on | Leave the node empty, or start from the image |
+| **Too many snapshots** | The environment has as many as it may | Delete some, or raise `sandbox.snapshots.max_per_environment` |
+| **Dev boxes do not run on this sandbox backend** | `sandbox.backend` is `c/microvm` here | The message has the command that sets another backend for this environment |
+
+### A build fails before its first step
+
+Each of these ends with the command that builds without a microVM. The build then shares the machine's kernel with everything on it.
+
+| You see | Why | Fix |
+|---|---|---|
+| **there is no MicroVMs component (c/microvm) on this server** | It was never added on the server's own machine | [Add it](/guides/microvms/#turn-it-on) |
+| **the MicroVMs component (c/microvm) is turned off** | Somebody disabled it | Turn it on in **Settings › Components** |
+| **the MicroVMs component … is degraded** | It cannot start VMs. The reason follows | Look it up in [the microVM guide](/guides/microvms/#the-component-does-not-start) |
+| **asks for a microVM, and the builder … cannot build in one** | The service uses a builder without this | Choose Dockerfile, Railpack or Nixpacks in its build settings |
+| **this version of Kild knows container and microvm only** | A typing error in the setting, or a value from a newer Kild | Set it again as the message says. In `instance.yaml` or an environment variable, correct it there and restart Kild |
+| **whether this build has to run in a microVM could not be read**, **the project's settings could not be read** | The database did not answer | Deploy again. If it stays: `kild doctor` |
+| **the build asks for a microVM with …, and the microVMs of all builds may have … together** | The project asks for more memory than all builds may have | The message has both commands: ask for less, or let builds have more |
+| **reaches Kild's registry as 127.0.0.1, and registry.listen is …** | The registry listens on another address | `kild config set registry.listen 127.0.0.1:5100`, then restart Kild |
+| **Kild's registry listens on … without a login** | A build could go around its limits | Give the registry a login, or keep it on this machine. The message says how |
+| **the project has an egress allow-list, and the network component does not support one** | Kild does not start such a build with an open network | Use `net/bridge`, or remove the list |
+| **no network component is the default one** | There are several, or none | Add `net/bridge` in **Settings › Components**, or make one the default |
+| **the path of the build's socket … is … bytes** | Kild's data directory has a very long path | Move it to a shorter one, such as `/var/lib/kild` |
+
+### A build in a microVM fails later
+
+| You see | Why | Fix |
+|---|---|---|
+| **Waiting for other builds** | Not an error: their microVMs have the memory | Wait, or raise `builder.microvm.max_memory` |
+| **The build's microVM ran out of memory** | A step needed more than `builder.microvm.memory` | Raise it as the message says, or let the build do less at a time |
+| **The build wanted to send more than …**, **the build sent more than builder.microvm.max_upload allows** | Its image or its cache is larger than one build may send | Make them smaller: a `.dockerignore`, several stages. Or raise the setting |
+| **pull access denied**, **401 Unauthorized** for a base image, in a preview of a fork | Builds of forks get no logins | Use a public base image, or build that branch in your own repository |
+| **is a link that leads out of the source**, **it must lead to a file of the same repository** | A link in the repository points outside of it. Kild does not follow it, in no build | Replace the link by the file or folder itself |
+| **as the image's digest, which is not one** | A build step changed BuildKit itself, so the image is not used | Deploy again. If it stays, look for that step |
 
 What a hostile sandbox or build could try, what stops it, and the test for each is in [the threat model](https://github.com/oxums/kild/blob/master/docs/35-microvm-security.md). All settings: [`sandbox.*`](/reference/settings/sandbox/) and [`builder.*`](/reference/settings/builder/).

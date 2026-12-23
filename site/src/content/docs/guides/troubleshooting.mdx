@@ -181,6 +181,10 @@ A **rollback** goes back to the backend that version ran on. If the volume's old
 
 KVM is missing, a VM ends at once, a volume is empty or damaged, a sandbox is gone: every message with its fix is in [the guide to microVMs](/guides/microvms/#troubleshooting).
 
+### Sandboxes start slowly, or a build cannot get its microVM
+
+Sandboxes on microVMs start from a saved machine, and builds can run in a microVM of their own. Why a start was cold, a pause did not resume or a build was refused, with the fix for each message: [Warm sandboxes and isolated builds](/guides/warm-sandboxes/#troubleshooting).
+
 ### The agent is not running
 
 **What:** the dashboard works but deploying containers does not. **Why:** `kild-agent` failed to start, usually because containerd is missing (above). **Fix:** `journalctl -u kild-agent -n 50 --no-pager`, fix what it says, then `sudo systemctl restart kild-agent`. If `kild doctor` flags the **Agent state directory**, run the command it prints: the agent refuses a state directory that is a symlink or not owned by root with mode 0700.

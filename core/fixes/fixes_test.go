@@ -97,6 +97,9 @@ var samples = []struct{ text, code string }{
 	{`the VM did not answer within 10s (bootTimeoutMs in the c/microvm settings). A machine that is very busy, or that is a virtual machine itself, may need longer`, "microvm_start_failed"},
 	{`the VM needed more memory on this machine than it may use: 304 MiB for the guest and 130 MiB for Firecracker. Raise Host memory per VM (hostMemoryMiB) in Settings → Components → microvm`, "microvm_start_failed"},
 
+	{`there is no MicroVMs component (c/microvm) on this server. Add it in Settings, Components. It needs a machine with KVM (/dev/kvm). To build without one: kild config set builder.isolation.untrusted container (or where the project sets it). Builds then share this machine's kernel with everything on it`, "build_isolation_refused"},
+	{`builder.isolation is "microVM" in instance.yaml, and this version of Kild knows container and microvm only. It could ask for a microVM, so nothing was built. Correct it there and restart kild`, "build_isolation_refused"},
+
 	// builds
 	{`ERROR: failed to solve: failed to read dockerfile: open Dockerfile: no such file or directory`, "dockerfile_missing"},
 	{`ERROR: failed to solve: failed to compute cache key: failed to calculate checksum of ref abc::def: "/package.json": not found`, "build_copy_missing"},

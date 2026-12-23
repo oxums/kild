@@ -20,6 +20,8 @@ var (
 // microvms is the guide about c/microvm; its Troubleshooting has every message.
 const microvms = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx"
 
+const warm = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/warm-sandboxes.mdx"
+
 const troubleshooting = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/troubleshooting.mdx"
 
 // distro is one command per distribution family.
@@ -528,6 +530,14 @@ var builtin = []Pattern{
 			do("See whether the machine is out of memory or the kernel complains", "free -h; sudo dmesg | tail -30"),
 			do("Raise the setting the message names (Settings › Components › microvm, Configure…), then deploy again"),
 			do("Still failing: turn on Keep consoles in there, which writes down all the VM says"),
+		),
+	}},
+	{Match: `To build without one: kild config set builder\.isolation|It could ask for a microVM, so nothing was built`, Hint: Hint{
+		Code: "build_isolation_refused", Title: "The build could not get a microVM of its own", Docs: warm + "#a-build-fails-before-its-first-step",
+		Why: "The setting builder.isolation, or builder.isolation.untrusted for code from a fork, asks for a microVM for this build. Without one Kild does not build at all, because the code would run beside everything else.",
+		Steps: steps(
+			do("Fix what the message names. Can this machine run VMs, and is c/microvm well?", "kild doctor --remote"),
+			do("Or build it like other builds, on this machine's kernel: the message ends with the command"),
 		),
 	}},
 

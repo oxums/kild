@@ -936,6 +936,22 @@
     "match": "bootTimeoutMs in the|VM ended while it booted|prepareTimeoutMs|hostMemoryMiB\\) in|VM's monitor ended"
   },
   {
+    "code": "build_isolation_refused",
+    "title": "The build could not get a microVM of its own",
+    "why": "The setting builder.isolation, or builder.isolation.untrusted for code from a fork, asks for a microVM for this build. Without one Kild does not build at all, because the code would run beside everything else.",
+    "steps": [
+      {
+        "text": "Fix what the message names. Can this machine run VMs, and is c/microvm well?",
+        "command": "kild doctor --remote"
+      },
+      {
+        "text": "Or build it like other builds, on this machine's kernel: the message ends with the command"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/warm-sandboxes.mdx#a-build-fails-before-its-first-step",
+    "match": "To build without one: kild config set builder\\.isolation|It could ask for a microVM, so nothing was built"
+  },
+  {
     "code": "dockerfile_missing",
     "title": "No Dockerfile where the build looked",
     "why": "The build looked for a Dockerfile in the service's root directory and found none: the root directory or Dockerfile path is wrong, or the file is not committed.",

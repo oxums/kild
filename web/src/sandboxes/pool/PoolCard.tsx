@@ -11,6 +11,7 @@ import { useRef, useState } from "react";
 import { projectsQuery } from "@/api/queries";
 import type { ComponentInstance } from "@/api/types";
 import { gib } from "@/canvas/VolumeSize";
+import { DocsLink } from "@/forms/widgets/common";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import { useReduce, useSpring } from "@/lib/motion";
@@ -42,6 +43,7 @@ import { dropTemplate, putPool, readPool, usePool } from "./queries";
 const RUNNING = "sandbox.pool.running";
 const BACKEND = "sandbox.backend";
 const FLAG = "flags.snapshots";
+const GUIDE = "../site/src/content/docs/guides/warm-sandboxes.mdx";
 
 /** focus: the settings a search or a link points at. */
 export function PoolCard({ scope, focus }: { scope?: string; focus?: ReadonlySet<string> }) {
@@ -90,7 +92,7 @@ function Pool({ p, focused }: { p: SandboxPool; focused: boolean }) {
       <div data-setting={RUNNING} className="flex flex-col items-start gap-2 px-4 py-3">
         <h3 className="text-[13px] font-medium text-fg">No warm starts</h3>
         <p className="text-xs text-pretty text-fg-muted">
-          <SettingText text={p.reason} />
+          <SettingText text={p.reason} /> <DocsLink href={`${GUIDE}#sandboxes-start-cold`} />
         </p>
         {/* Another backend would not help while warm starts are switched off themselves: the reason links to that switch. */}
         {p.snapshots > 0 && flag !== false && <BackendWay p={p} />}
@@ -331,6 +333,7 @@ function TemplateRow({ t, where }: { t: Template; where: string }) {
           {templateNotes(t).map((n) => (
             <p key={n.text} className={cn("text-2xs leading-4 text-pretty select-text", NOTE[n.tone])}>
               <SettingText text={n.text} />
+              {n.tone !== "quiet" && <> <DocsLink href={`${GUIDE}#a-template-is-not-made-or-few-machines-wait`}>What to do</DocsLink></>}
             </p>
           ))}
         </div>

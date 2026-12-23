@@ -217,7 +217,7 @@ describe("a node that does not answer", () => {
   });
   it("restores from a backup on another node after saying how old it is, and opens the restore", async () => {
     await at("env_staging", "vol_pg");
-    await press("Restore from backup elsewhere…");
+    await press("Start it elsewhere…");
     await until(() => expect(text()).toContain("Bring it back: nothing is lost"));
     vi.mocked(confirm).mockResolvedValueOnce(false);
     await press(/^Restore from backup on server/);
@@ -225,6 +225,15 @@ describe("a node that does not answer", () => {
     expect(restored.create).not.toHaveBeenCalled();
     await press(/^Restore from backup on server/);
     expect(restored.create).toHaveBeenCalledWith({ backupId: "bkp_1", targetEnvironmentId: "env_staging", targetResourceId: "res_pg" });
+  });
+  it("without a backup says so, and what is left to do", async () => {
+    const p: MovePlan = { ...(await api.plan("env_staging", "vol_pg")), backup: undefined };
+    setPlacementApi({ ...api, plan: async () => p });
+    await at("env_staging", "vol_pg");
+    await open("env_staging", "vol_pg");
+    expect(text()).toContain("There is no backup of it, so it cannot be restored");
+    expect(button(/^Restore from backup on server/)!.disabled).toBe(true);
+    expect(button("Start over with an empty volume")).toBeTruthy();
   });
   it("starts empty only behind a fold, with the volume's name typed", async () => {
     const move = vi.spyOn(api, "move");

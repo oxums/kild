@@ -1,9 +1,10 @@
 // A node that does not answer, said where it hurts (D356): on the panel of a
 // service whose replicas or data are on it, and of the volume itself. Since
 // when, what runs elsewhere already, what waits and why, and the two ways on:
-// bring it back (nothing is lost) or restore from a backup elsewhere. Calm on
-// purpose: most silent machines come back.
-import { ArchiveRestore, LifeBuoy, Unplug } from "lucide-react";
+// bring it back (nothing is lost) or start it elsewhere (./MoveSheet says from
+// what: a backup, an old copy, nothing). Calm on purpose: most silent machines
+// come back.
+import { ArrowRightLeft, LifeBuoy, Unplug } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { useNow } from "@/backups/parts";
@@ -65,8 +66,8 @@ function Banner({ envId, places }: { envId: string; places: Places }) {
               Bring it back
             </Button>
             {volume && (
-              <Button size="sm" icon={ArchiveRestore} onClick={() => openMove(envId, volume.id)}>
-                Restore from backup elsewhere…
+              <Button size="sm" icon={ArrowRightLeft} onClick={() => openMove(envId, volume.id)}>
+                Start it elsewhere…
               </Button>
             )}
           </div>

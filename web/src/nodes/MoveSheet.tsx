@@ -352,7 +352,9 @@ function Lost({ envId, p, asked }: { envId: string; p: MovePlan; asked?: string 
             The newest backup is from <b className="font-medium text-fg">{clock(p.backup.at, now)}</b> ({ago(p.backup.at, now)}). What was written after that is only on {p.fromName}.
           </Note>
         ) : (
-          <Note>There is no backup of it, so its data is only on {p.fromName}. Bring that node back, or read the last fold below.</Note>
+          <Note>
+            There is no backup of it, so it cannot be restored: its data is only on {p.fromName}. Bring that node back, or {target?.keptAt && !p.cannotCopy ? "start from the old copy below" : "start over with an empty volume below"}.
+          </Note>
         )}
         {!p.shared && (
           <div className="flex flex-col gap-3">
@@ -401,7 +403,7 @@ function Lost({ envId, p, asked }: { envId: string; p: MovePlan; asked?: string 
         {p.shared ? (
           there("primary")
         ) : (
-          <Button variant="primary" icon={ArchiveRestore} disabled={!p.backup || !target} onClick={() => run(() => restoreElsewhere(envId, p, target!))}>
+          <Button variant="primary" icon={ArchiveRestore} disabled={!p.backup || !target} title={p.backup ? undefined : "There is no backup of it"} onClick={() => run(() => restoreElsewhere(envId, p, target!))}>
             Restore from backup on {target?.name ?? "another node"}…
           </Button>
         )}
@@ -423,14 +425,16 @@ function Progress({ envId, m }: { envId: string; m: Move }) {
       {copies && (
         <div>
           <div className="tabular flex items-baseline justify-between font-mono text-xs">
-            <span className="text-fg">{bytes(sent(m))}</span>
+            <span>
+              <span className="text-fg">{bytes(sent(m))}</span>
+              {total(m) > 0 && <span className="text-fg-subtle"> of about {bytes(Math.max(total(m), sent(m)))}</span>}
+            </span>
             <span className="text-fg-subtle">{Math.round(share * 100)}%</span>
           </div>
           {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a spring-animated bar; <progress> can't be animated this way */}
           <div role="progressbar" aria-label="Copied" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)} className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-3">
             <motion.div className="h-full origin-left rounded-full bg-accent" initial={false} animate={{ scaleX: share }} transition={spring} />
           </div>
-          <p className="tabular pt-1.5 text-2xs text-fg-subtle">of about {bytes(Math.max(total(m), sent(m)))}</p>
         </div>
       )}
       <ol aria-label="Steps" className="flex flex-col">

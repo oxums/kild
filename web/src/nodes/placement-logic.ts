@@ -1,7 +1,7 @@
 // Pure helpers of placement (D356): the regions and nodes a service asks for,
 // what a card's dots say, why a replica waits and what would help, and what
 // moving a volume does, takes and ended with.
-import { bytes, duration } from "@/lib/format";
+import { duration } from "@/lib/format";
 import { SERVER } from "./api";
 import { clock } from "./logic";
 import type { Look, Move, MovePlan, PlacementOptions, ReplicaPlace, VolumePlace } from "./placement-api";
@@ -278,7 +278,7 @@ export function moveSteps(m: Move, now: number): MoveStep[] {
   const copies = m.data === "copy" && !m.shared;
   const stopped = m.stoppedAt ? `Stopped for ${duration(Date.parse(m.servingAt ?? m.finishedAt ?? new Date(now).toISOString()) - Date.parse(m.stoppedAt))}` : "";
   const all: Omit<MoveStep, "state">[] = [
-    ...(copies ? [{ id: "copy" as const, title: m.serviceId ? "Copy while it runs" : "Copy", detail: sent(m) || total(m) ? `${bytes(sent(m))} of about ${bytes(Math.max(total(m), sent(m)))}` : "" }] : []),
+    ...(copies ? [{ id: "copy" as const, title: m.serviceId ? "Copy while it runs" : "Copy", detail: "" }] : []), // how much is above the steps
     { id: "stop", title: copies ? (m.serviceId ? `Stop on ${m.fromName}, copy what changed` : "Copy what changed") : `Stop on ${m.fromName}`, detail: m.stoppedAt ? stopped : "" },
     ...(m.serviceId ? [{ id: "start" as const, title: `Start on ${m.toName}`, detail: "" }, { id: "traffic" as const, title: "Switch traffic", detail: "" }] : []),
   ];

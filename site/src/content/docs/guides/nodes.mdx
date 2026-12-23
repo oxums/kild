@@ -213,10 +213,10 @@ After 30 seconds without a sign of life a node counts as unreachable, and admins
 
 ### Services with a volume wait for you
 
-Their data is on that machine, and nothing may start empty. The canvas shows them as **Unknown**, with **Waits for berlin-1**. The service's page has the ways on:
+Their data is on that machine, and nothing may start empty. The canvas shows them as **Unknown**, with **Waits for berlin-1**. The service's page has **Bring it back**, and **Start it elsewhere…** with the other ways:
 
 - **Bring it back.** Start the machine. The service goes on with all its data. This is the only way that loses nothing.
-- **Restore from backup elsewhere…** The newest backup is unpacked on another node, beside the volume. Look at it, then choose **Swap in**. What was written after the backup stays on the lost machine only.
+- **Restore from backup.** The newest backup is unpacked on another node, beside the volume. Look at it, then choose **Swap in**. What was written after the backup stays on the lost machine only.
 
   ```sh
   kild volumes move pgdata --to berlin-2 --from-backup

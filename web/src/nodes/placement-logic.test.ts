@@ -132,7 +132,6 @@ describe("moving a volume", () => {
   it("always has the same steps while it runs", () => {
     const states = (p: Partial<Move>) => moveSteps(move(p), NOW).map((s) => s.state);
     expect(states({})).toEqual(["running", "waiting", "waiting", "waiting"]);
-    expect(moveSteps(move(), NOW)[0]!.detail).toBe("250b of about 1000b");
     expect(states({ state: "finishing", stoppedAt: ago(4) })).toEqual(["done", "running", "waiting", "waiting"]);
     expect(moveSteps(move({ state: "finishing", stoppedAt: ago(4) }), NOW)[1]!.detail).toBe("Stopped for 4s");
     expect(states({ state: "done", stoppedAt: ago(9), servingAt: ago(2) })).toEqual(["done", "done", "done", "done"]);

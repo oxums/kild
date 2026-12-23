@@ -87,6 +87,43 @@ pub fn look_path(command: &str, env: &[String], probe: impl Fn(&str) -> io::Resu
     ))
 }
 
+/// What goes after kild-init's own text of why a command beside the workload did not start: the reason in
+/// plain words, and the fix. look_path's texts begin with "exec: ", those of the exec itself with "exec <file>: ".
+pub fn exec_advice(message: &str) -> &'static str {
+    let reason = message.rsplit(": ").next().unwrap_or_default();
+    if message.starts_with("change to the working directory ") {
+        return ". Commands start in the service's working directory: it was deleted or moved, or the service's user \
+                may not enter it. Restart the service, or correct its working directory";
+    }
+    match reason {
+        "executable file not found in $PATH" => " (is it installed in the image?)",
+        "no such file or directory" if message.starts_with("exec: ") => " (is it installed in the image?)",
+        "no such file or directory" if message.starts_with("exec ") => {
+            ". The file is there, but what it needs to start is not: the interpreter in a script's first line (such \
+             as bash on Alpine, or any with Windows line endings), or the C library a program was built for. Save \
+             scripts with LF line endings, and install the interpreter or use a program built for this image"
+        }
+        "permission denied" if message.starts_with("exec") => {
+            ". The service's user may not run it: it is a directory, or it, a folder above it or its interpreter is \
+             closed to that user. For a file, add RUN chmod 755 <file> to the Dockerfile"
+        }
+        "exec format error" => {
+            ". It is a program for another processor, or a script without a first line such as #!/bin/sh. Use a build \
+             for this machine's processor, or run the script with sh <file>"
+        }
+        "argument list too long" => {
+            ". The command and the service's variables are too large together. Put large values into a file"
+        }
+        "resource temporarily unavailable" => {
+            ". The service has as many processes as it may have. End some, or raise its process limit and deploy"
+        }
+        r if r.contains("out of memory") || r == "cannot allocate memory" => {
+            ". The service's memory is used up. Raise its memory limit and deploy"
+        }
+        _ => ". Try again. If it stays, restart the service, which gives it a new VM",
+    }
+}
+
 /// 1536 is "1.5 KiB", as go-humanize's IBytes writes it.
 pub fn ibytes(n: u64) -> String {
     if n < 10 {
@@ -228,6 +265,31 @@ mod tests {
         assert_eq!(find("data", "PATH=/usr/bin").unwrap_err(), "exec: \"data\": permission denied");
         assert_eq!(find("/etc/passwd", "").unwrap_err(), "exec: \"/etc/passwd\": permission denied");
         assert_eq!(find("/no", "").unwrap_err(), "exec: \"/no\": stat /no: no such file or directory");
+    }
+
+    #[test]
+    fn advice_for_an_exec() {
+        let missing = " (is it installed in the image?)";
+        for (message, want) in [
+            ("exec: \"nope\": executable file not found in $PATH", missing),
+            ("exec: \"/no\": stat /no: no such file or directory", missing),
+            ("exec /run.sh: no such file or directory", "The file is there"),
+            ("change to the working directory /app: no such file or directory", "working directory: it was deleted"),
+            ("change to the working directory /app: permission denied", "may not enter it"),
+            ("exec: \"/etc/passwd\": permission denied", "chmod 755"),
+            ("exec /run.sh: permission denied", "chmod 755"),
+            ("exec /run: exec format error", "another processor"),
+            ("exec /run: argument list too long", "into a file"),
+            ("exec /run: out of memory", "memory limit"),
+            ("start a process: cannot allocate memory", "memory limit"),
+            ("the new process ended before it could run its command (killed, or out of memory?)", "memory limit"),
+            ("start a process: resource temporarily unavailable", "process limit"),
+            ("join the workload's namespaces: operation not permitted", "restart the service"),
+        ] {
+            let advice = exec_advice(message);
+            assert!(advice.contains(want), "{message}{advice}");
+            assert_eq!(advice == missing, want == missing, "{message}{advice}");
+        }
     }
 
     #[test]

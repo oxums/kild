@@ -270,6 +270,15 @@ fn execs() {
     assert_eq!(e.exec_result().0, "exec\n");
     let (code, message) = g.open(Exec { args: args(&["nope"]), ..Default::default() }).failure();
     assert!(code == 9 && message.contains("is it installed in the image?"), "{message}");
+
+    // Files that are there. A shell writes them: a file this process still had open could not be run.
+    let dir = g.dir.to_string_lossy();
+    let write = format!("cd {dir}; echo x >plain; echo '#!/nope' >script; echo x >text; chmod 755 script text");
+    assert_eq!(g.exec(&write).exec_result().2, 0);
+    for (file, why) in [("plain", "chmod 755"), ("script", "The file is there"), ("text", "exec format error. It is")] {
+        let (code, message) = g.open(Exec { args: args(&[&format!("{dir}/{file}")]), ..Default::default() }).failure();
+        assert!(code == 9 && message.contains(why) && !message.contains("installed in the image"), "{message}");
+    }
 }
 
 #[test]

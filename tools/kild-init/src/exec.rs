@@ -10,7 +10,7 @@ use crate::conn::{Conn, STILL_THERE};
 use crate::fail::{Fail, Res, Why};
 use crate::frame::CHUNK;
 use crate::proto::{Exec, ExecExit, ToGuest, from_guest::Msg, to_guest::Msg as To};
-use crate::rules::exit_code;
+use crate::rules::{exec_advice, exit_code};
 use crate::spawn::{Launch, Started, ended, null};
 use crate::sys::{self, GONE};
 use crate::vm::Vm;
@@ -46,7 +46,7 @@ pub fn exec(vm: &Vm, conn: &Arc<Conn>, version: u32, e: &Exec) -> Res<()> {
     );
     let started = started.map_err(|f| match vm.running() {
         Err(ended) => ended,
-        Ok(_) => Fail::precondition(format!("start {command:?}: {} (is it installed in the image?)", f.message)),
+        Ok(_) => Fail::precondition(format!("start {command:?}: {}{}", f.message, exec_advice(&f.message))),
     })?;
     let Started { pid, pidfd, tty } = started;
     let (stdin, streams) = match tty {

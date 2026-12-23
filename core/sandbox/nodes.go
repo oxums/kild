@@ -111,6 +111,12 @@ func (m *Manager) NodeFor(env Env, want string) (id, name string, err error) {
 	return n.ID, n.Name, err
 }
 
+// OwnBackend is the instance on the server's own machine that sandboxes of env
+// run on: the one sandbox.backend names, else the one Kild picks.
+func (m *Manager) OwnBackend(ctx context.Context, env Env) (string, error) {
+	return m.backend(ctx, env)
+}
+
 // NodeUse says why nothing can start on a node now. fresh: something new,
 // rather than something saved there.
 func (m *Manager) NodeUse(id string, fresh bool) error {
@@ -242,7 +248,7 @@ func (m *Manager) onSnapshotNode(snap *snapRecord, want string) error {
 		}
 	}
 	return problem(409, "snapshot_elsewhere", "The snapshot is on another machine",
-		fmt.Sprintf("Snapshot %s is saved on %s, and a sandbox started from it runs there. Leave node empty, or start from the image to use %s.", snap.Name, name, want))
+		fmt.Sprintf("Snapshot %s is saved on %s, and its memory and files are only there. Leave node empty to start it on %s, or start from the image to use %s.", snap.Name, name, name, want))
 }
 
 // NodeGone reports that a node was removed from Kild, false while that is not known.
@@ -439,6 +445,15 @@ func (m *Manager) DeleteNode(ctx context.Context, node string) error {
 	for _, s := range snaps {
 		if err := m.DeleteSnapshot(ctx, s.ID); err != nil && !isGone(err) {
 			errRecs = errors.Join(errRecs, fmt.Errorf("snapshot %s: %w", s.Name, err))
+		}
+	}
+	templates, err := all[template](ctx, m.st, KindTemplate, nil)
+	errRecs = errors.Join(errRecs, err)
+	for _, t := range templates {
+		if nodeOf(t.Backend) == node {
+			if _, err := m.DeleteTemplate(ctx, t.ID); err != nil && !isGone(err) {
+				errRecs = errors.Join(errRecs, fmt.Errorf("the template of %s: %w", t.Image, err))
+			}
 		}
 	}
 	return errors.Join(errRecs, m.sweepNode(ctx, node))

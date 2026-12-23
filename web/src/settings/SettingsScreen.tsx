@@ -24,6 +24,7 @@ import {
   Asterisk,
   Bot,
   Box,
+  Boxes,
   ChartSpline,
   Code2,
   Command,
@@ -93,6 +94,7 @@ import { BackupsSettingsCard } from "@/backups/SettingsCard";
 import { CacheSettingsCard } from "@/cache/SettingsCard";
 import { UpdatesSettingsCard } from "@/updates/SettingsCard";
 import { NodesSettingsCard } from "@/nodes/SettingsCard";
+import { PoolCard } from "@/sandboxes/pool/PoolCard";
 import { UpdatesCard } from "@/update/UpdatesCard";
 import { TokensSettingsCard } from "@/tokens/SettingsCard";
 import { TeamNavLink } from "@/team/TeamNavLink";
@@ -194,6 +196,8 @@ const GROUPS: Record<string, GroupMeta> = {
   "ui.backups": { title: "Backups", icon: Archive, blurb: "Backups, restores and instance export. Destinations and every policy are on their own page.", preview: () => <BackupsSettingsCard /> },
   "ui.updates": { title: "App updates", icon: RefreshCcwDot, blurb: "New versions of deployed images and templates, on their own page.", preview: () => <UpdatesSettingsCard /> },
   Nodes: { title: "Nodes", icon: Server, blurb: "More machines for services, sandboxes, coding tasks and dev boxes, on their own page. Below: the address they connect to, how long commands and certificates last, and when one counts as unreachable.", preview: () => <NodesSettingsCard /> },
+  Sandboxes: { title: "Sandboxes", icon: Boxes, blurb: "Isolated machines for code you don't trust: what they start from, how big they are and how long they live. On microVMs they start from templates that booted before.", preview: (ctx) => <PoolCard scope={ctx.scope} /> },
+  "ui.sandboxes": { title: "Sandboxes tab", icon: Boxes },
   "ui.security": { title: "Security", icon: ShieldCheck, blurb: "The master key that encrypts every secret on this instance.", preview: () => <SecuritySection /> },
   "ui.tokens": { title: "API tokens", icon: KeyRound, blurb: "Tokens for the CLI, scripts and CI, and trust rules that let GitHub Actions deploy without a stored secret, are on their own page.", preview: () => <TokensSettingsCard /> },
   "audit.retention": { title: "Audit log", icon: ScrollText, blurb: "How long audit entries are kept and how often old ones are pruned. The log itself is on its own page.", preview: () => <AuditSettingsCard /> },
@@ -270,7 +274,7 @@ function readAnchor(): { sel: string; off: number } | null {
   }
 }
 /** Groups under "Advanced settings": fine-tuning most people never touch, every group without a card of its own, and all server groups. */
-const ADVANCED = new Set(["ui.mock", "ui.feedback", "ui.canvas", "ui.panel", "ui.variables", "ui.icons", "ui.metrics", "ui.auth", "ui.settings", "ui.live", "ui.motion", "ui.palette", "audit.value", "audit.export", "ui.danger", "ui.menu", "ui.emoji"]);
+const ADVANCED = new Set(["ui.sandboxes", "ui.mock", "ui.feedback", "ui.canvas", "ui.panel", "ui.variables", "ui.icons", "ui.metrics", "ui.auth", "ui.settings", "ui.live", "ui.motion", "ui.palette", "audit.value", "audit.export", "ui.danger", "ui.menu", "ui.emoji"]);
 const isAdvancedGroup = (g: string) => ADVANCED.has(g) || !GROUPS[g];
 /** Groups with a card of their own (Components, Build cache, Backups…): searching their name or blurb shows the card. */
 const PAGE_DOCS = Object.entries(GROUPS)
@@ -281,6 +285,7 @@ const SERVER = "server:";
 const SERVER_TITLES: Record<string, string> = { api: "API", db: "Databases", envs: "Environments", iac: "Infrastructure as code", s3: "S3 storage", sshgw: "SSH gateway", sso: "Single sign-on", cronmon: "Cron monitoring" };
 
 function groupOf(d: SettingDef) {
+  if (d.key.startsWith("sandbox.")) return "Sandboxes";
   const g = d.group || d.key.split(".").slice(0, 2).join(".");
   return GROUPS[g] || d.client ? g : SERVER + d.key.split(".")[0];
 }
@@ -734,7 +739,7 @@ export function SettingsScreen({
                 {m.blurb && !searching && <p className="mb-3 text-xs text-fg-subtle">{m.blurb}</p>}
                 <div className="overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]">
                   {m.preview && (!searching || (g === "ui.security" && securityHit) || pageHits.has(g) || coveredHits.length > 0) && (
-                    <div className={cn((basic.length > 0 || (adv.length > 0 && showAdv)) && "border-b border-line")}>{m.preview({ scope, onScopeChange, focus })}</div>
+                    <div className={cn("empty:hidden", (basic.length > 0 || (adv.length > 0 && showAdv)) && "border-b border-line")}>{m.preview({ scope, onScopeChange, focus })}</div>
                   )}
                   {basic.map((r, i) => (
                     <Fragment key={r.def.key}>

@@ -128,7 +128,9 @@ func Run(ctx context.Context, t Tools, s Solve, emit func(*builderv1.BuildRespon
 				p.log("buildctl", l, "stderr")
 			}
 		}
-		msg = hint(msg)
+		if !t.Isolated || !strings.Contains(msg, "no space left") { // that disk is the microVM's: the core says how to raise it
+			msg = hint(msg)
+		}
 		if p.cause != "" {
 			msg += ". " + p.cause
 		}

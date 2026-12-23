@@ -8,6 +8,9 @@ use crate::proto::Route;
 const RTM_NEWADDR: u16 = 20;
 const RTM_NEWROUTE: u16 = 24;
 const RTM_NEWLINK: u16 = 16;
+const RTM_DELADDR: u16 = 21;
+const SOCK_DIAG_BY_FAMILY: u16 = 20;
+const SOCK_DESTROY: u16 = 21;
 const NLM_F_REQUEST_ACK: u16 = 1 | 4;
 const NLM_F_CREATE_EXCL: u16 = 0x400 | 0x200;
 
@@ -93,6 +96,69 @@ pub fn link_up(index: u32, mtu: u32) -> Vec<u8> {
     message(RTM_NEWLINK, 0, &body, mtu.as_slice())
 }
 
+/// Turns an interface off.
+pub fn link_down(index: u32) -> Vec<u8> {
+    message(RTM_NEWLINK, 0, &[&[0; 4], &index.to_ne_bytes()[..], &[0; 4], &1u32.to_ne_bytes()].concat(), &[])
+}
+
+/// Gives an interface that is off another hardware address.
+pub fn link_mac(index: u32, mac: &str) -> Res<Vec<u8>> {
+    let bytes: Option<Vec<u8>> = mac.split(':').map(|b| u8::from_str_radix(b, 16).ok()).collect();
+    let bytes = bytes.filter(|b| b.len() == 6).ok_or_else(|| Fail::invalid(format!("{mac:?} is not a MAC address")))?;
+    Ok(message(RTM_NEWLINK, 0, &[&[0; 4], &index.to_ne_bytes()[..], &[0; 8]].concat(), &[(1, bytes)]))
+}
+
+/// Takes an address from an interface.
+pub fn no_address(index: u32, (ip, len): (IpAddr, u8)) -> Vec<u8> {
+    message(
+        RTM_DELADDR,
+        0,
+        &[&[family(ip.is_ipv6()), len, 0, 0], &index.to_ne_bytes()[..]].concat(),
+        &[(2, octets(ip))],
+    )
+}
+
+/// Asks for every TCP connection of a family (sock_diag(7), inet_diag_req_v2).
+pub fn list_connections(v6: bool) -> Vec<u8> {
+    const DUMP: u16 = 0x300;
+    const TCP: u8 = 6;
+    const LISTEN: u32 = 1 << 10;
+    const CLOSED: u32 = 1 << 7;
+    let states = 0x1ffe & !LISTEN & !CLOSED;
+    let body = [&[family(v6), TCP, 0, 0], &u32::to_ne_bytes(states)[..], &[0; 48]].concat();
+    message(SOCK_DIAG_BY_FAMILY, DUMP, &body, &[])
+}
+
+/// The connections in one answer that leave the machine, each as the request that ends it, and whether the list
+/// goes on. What talks to itself over the loopback is whole in a snapshot: it stays.
+pub fn to_end(answer: &[u8]) -> (Vec<Vec<u8>>, bool) {
+    let u32_at = |b: &[u8], i: usize| b.get(i..i + 4).and_then(|b| b.try_into().ok()).map_or(0, u32::from_ne_bytes);
+    let loopback = |v6: bool, b: &[u8]| match <[u8; 16]>::try_from(b) {
+        Ok(b) if v6 => {
+            let ip = Ipv6Addr::from(b);
+            ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|ip| ip.is_loopback())
+        }
+        _ => b.first() == Some(&127),
+    };
+    let (mut out, mut rest) = (Vec::new(), answer);
+    while rest.len() >= 16 {
+        let (len, kind) = (u32_at(rest, 0) as usize, u16::from_ne_bytes([rest[4], rest[5]]));
+        if kind != SOCK_DIAG_BY_FAMILY || len < 16 || len > rest.len() {
+            return (out, false); // the end of the list, or an error
+        }
+        // inet_diag_msg: family, state, timer, retransmits, then who it is: ports, both addresses, interface, cookie.
+        if let Some(m) = rest[16..len].get(..52) {
+            let (v6, id) = (m[0] == family(true), &m[4..52]);
+            if !loopback(v6, &id[4..20]) && !loopback(v6, &id[20..36]) {
+                let body = [&[m[0], 6, 0, 0], &[0xff; 4][..], id].concat();
+                out.push(message(SOCK_DESTROY, 0, &body, &[]));
+            }
+        }
+        rest = rest.get(len.next_multiple_of(4)..).unwrap_or_default();
+    }
+    (out, true)
+}
+
 pub fn address(index: u32, (ip, len): (IpAddr, u8)) -> Vec<u8> {
     const NODAD: u8 = 2;
     let v6 = ip.is_ipv6();
@@ -144,14 +210,14 @@ pub fn route(index: u32, r: &Route, addresses: &[(IpAddr, u8)]) -> Res<Vec<u8>> 
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::{configure, loopback};
+pub use linux::{configure, detach, end_connections, loopback};
 
 #[cfg(target_os = "linux")]
 mod linux {
     use std::fs::{self, File};
     use std::io::{self, Read, Write};
 
-    use super::{address, link_up, prefix, route};
+    use super::{address, link_down, link_mac, link_up, list_connections, no_address, prefix, route, to_end};
     use crate::fail::{Fail, Res, Why};
     use crate::proto::Network;
     use crate::sys;
@@ -160,7 +226,7 @@ mod linux {
 
     impl Netlink {
         fn open() -> Res<Self> {
-            sys::netlink().map(Self).why("open a netlink socket")
+            sys::netlink(libc::NETLINK_ROUTE).map(Self).why("open a netlink socket")
         }
 
         /// Sends one request and reads its answer. What exists already is fine.
@@ -197,10 +263,55 @@ mod linux {
         )))
     }
 
-    pub fn configure(n: &Network) -> Res<()> {
+    /// Turns the interface off and takes its addresses: configure gives it the ones of whoever this VM is then.
+    pub fn detach(n: &Network) -> Res<()> {
         let index = by_mac(&n.mac)?;
+        let mut nl = Netlink::open()?;
+        nl.ask(&link_down(index)).why("turn the network interface off")?;
+        for a in &n.addresses {
+            match nl.ask(&no_address(index, prefix(a)?)) {
+                Err(e) if e.raw_os_error() == Some(libc::EADDRNOTAVAIL) => {} // IPv6 ones went with the link
+                r => r.why(format!("remove the address {a}"))?,
+            }
+        }
+        Ok(())
+    }
+
+    /// Ends every TCP connection that leaves the machine: its other side is gone, or belongs to another copy of
+    /// this VM. The programs learn of it at once and not after minutes of silence.
+    pub fn end_connections() -> Res<()> {
+        let open = || sys::netlink(libc::NETLINK_SOCK_DIAG).map(Netlink).why("open a netlink socket");
+        for v6 in [false, true] {
+            let (mut nl, mut found) = (open()?, Vec::new());
+            nl.0.write_all(&list_connections(v6)).why("list the connections")?;
+            let mut buf = vec![0; 32 << 10];
+            loop {
+                let n = nl.0.read(&mut buf).why("list the connections")?;
+                let (some, more) = to_end(&buf[..n]);
+                found.extend(some);
+                if !more {
+                    break;
+                }
+            }
+            let mut nl = open()?;
+            for c in found {
+                match nl.ask(&c) {
+                    Err(e) if e.raw_os_error() == Some(libc::ENOENT) => {} // it ended by itself
+                    r => r.why("end a connection")?,
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `was` is the hardware address the interface has now; it gets the network's own.
+    pub fn configure(n: &Network, was: &str) -> Res<()> {
+        let index = by_mac(was)?;
         let addresses = n.addresses.iter().map(|a| prefix(a)).collect::<Res<Vec<_>>>()?;
         let mut nl = Netlink::open()?;
+        if !was.eq_ignore_ascii_case(&n.mac) {
+            nl.ask(&link_mac(index, &n.mac)?).why("give the network interface its new address")?;
+        }
         nl.ask(&link_up(index, n.mtu)).why(format!("turn the network interface on (MTU {})", n.mtu))?;
         for (a, text) in addresses.iter().zip(&n.addresses) {
             nl.ask(&address(index, *a)).why(format!("add the address {text}"))?;
@@ -265,6 +376,53 @@ mod tests {
         assert_eq!(a[16..20], [2, 24, 0, 0]);
         assert!(a.ends_with(&[10, 89, 0, 255]));
         assert_eq!(address(2, prefix("fd00::2/64").unwrap())[16..20], [10, 64, 2, 0]); // nodad
+    }
+
+    #[test]
+    fn connections() {
+        let ask = list_connections(true);
+        assert_eq!((ask.len(), ask[16], ask[17]), (72, 10, 6));
+        let states = u32::from_ne_bytes(ask[20..24].try_into().unwrap());
+        assert!(states & (1 << 1) != 0 && states & (1 << 10) == 0, "established ones, and none that listen");
+
+        // An answer with one socket, as the kernel sends it.
+        let socket = |family: u8, from: &[u8], to: &[u8]| {
+            let mut id = [0; 48];
+            id[..4].copy_from_slice(&[0x9c, 0x40, 0x01, 0xbb]);
+            id[4..4 + from.len()].copy_from_slice(from);
+            id[20..20 + to.len()].copy_from_slice(to);
+            message(SOCK_DIAG_BY_FAMILY, 0, &[&[family, 1, 0, 0], &id[..], &[0; 20]].concat(), &[])
+        };
+        let mapped = |ip: [u8; 4]| Ipv4Addr::from(ip).to_ipv6_mapped().octets();
+        let all = [
+            socket(2, &[10, 89, 0, 2], &[1, 1, 1, 1]),
+            socket(2, &[127, 0, 0, 1], &[127, 0, 0, 1]),
+            socket(10, &Ipv6Addr::LOCALHOST.octets(), &Ipv6Addr::LOCALHOST.octets()),
+            socket(10, &mapped([127, 0, 0, 1]), &mapped([127, 0, 0, 1])),
+            socket(10, &mapped([10, 89, 0, 2]), &mapped([10, 0, 0, 9])),
+        ]
+        .concat();
+        let (end, more) = to_end(&all);
+        assert!(more && end.len() == 2);
+        assert_eq!(end[0].len(), 72);
+        assert_eq!(end[0][4..6], SOCK_DESTROY.to_ne_bytes());
+        assert_eq!(end[0][24..28], [0x9c, 0x40, 0x01, 0xbb]);
+        assert_eq!(end[0][28..32], [10, 89, 0, 2]);
+        let done = message(3, 0, &[0; 4], &[]);
+        assert_eq!(to_end(&done), (Vec::new(), false));
+        assert_eq!(to_end(&[]).0.len(), 0);
+    }
+
+    #[test]
+    fn another_machine() {
+        let m = link_mac(2, "02:aa:00:0f:10:ff").unwrap();
+        assert!(m.windows(6).any(|w| w == [2, 0xaa, 0, 0x0f, 0x10, 0xff]));
+        for bad in ["", "02:aa", "02:aa:00:0f:10:zz"] {
+            assert_eq!(link_mac(2, bad).unwrap_err().code, 3, "{bad}");
+        }
+        let down = link_down(2);
+        assert_eq!((&down[24..28], &down[28..32]), (&[0; 4][..], &1u32.to_ne_bytes()[..]));
+        assert!(no_address(2, prefix("10.89.0.2/24").unwrap()).ends_with(&[10, 89, 0, 2]));
     }
 
     #[test]

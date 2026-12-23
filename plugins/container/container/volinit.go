@@ -77,6 +77,11 @@ func readInit(p string) (*initRecord, error) {
 func writeInit(p string, r *initRecord) error {
 	r.AtMs = time.Now().UnixMilli()
 	data, _ := json.Marshal(r)
+	return WriteDurable(p, data)
+}
+
+// WriteDurable replaces a file so that a power cut leaves the old one or all of the new one.
+func WriteDurable(p string, data []byte) error {
 	tmp := p + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -92,7 +97,14 @@ func writeInit(p string, r *initRecord) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	if err := os.Rename(tmp, p); err != nil {
+		return err
+	}
+	if d, err := os.Open(filepath.Dir(p)); err == nil {
+		_ = d.Sync() // not every filesystem can
+		_ = d.Close()
+	}
+	return nil
 }
 
 // volumeEmpty: nothing in the volume but a filesystem's lost+found.

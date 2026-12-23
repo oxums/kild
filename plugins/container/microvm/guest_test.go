@@ -400,14 +400,27 @@ type fakeVM struct {
 	lines []string
 	why   string
 	grown atomic.Int32
+
+	resumed atomic.Int32
+	save    func(ctx context.Context, exit bool) error // nil: it works
 }
 
 func newFakeVM() *fakeVM                              { return &fakeVM{gone: make(chan struct{})} }
 func (f *fakeVM) Gone() <-chan struct{}               { return f.gone }
 func (f *fakeVM) Kill()                               { f.once.Do(func() { close(f.gone) }) }
 func (f *fakeVM) Grow(_ context.Context, _ int) error { f.grown.Add(1); return nil }
-func (f *fakeVM) Console() []string                   { return f.lines }
-func (f *fakeVM) Why() string                         { return f.why }
+func (f *fakeVM) Resume(context.Context) error        { f.resumed.Add(1); return nil }
+func (f *fakeVM) Save(ctx context.Context, exit bool) error {
+	if f.save != nil {
+		return f.save(ctx, exit)
+	}
+	if exit {
+		f.Kill()
+	}
+	return nil
+}
+func (f *fakeVM) Console() []string { return f.lines }
+func (f *fakeVM) Why() string       { return f.why }
 
 // behave is a kild-init that does everything right. first may take a message over.
 func (p *peer) behave(vm *fakeVM, first func(m *guestv1.ToGuest) bool) {

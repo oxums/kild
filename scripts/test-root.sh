@@ -54,8 +54,8 @@ esac
 for g in "$@"; do
 	case $g in
 	container | net | mesh | btrfs | zfs | quota | obs) ;;
-	microvm-host | microvm-start | microvm-suite | microvm-failures | microvm-state) ;;
-	*) die "there is no group '$g'. Groups: container net mesh btrfs zfs quota obs, and microvm-host microvm-start microvm-suite microvm-failures microvm-state" ;;
+	microvm-host | microvm-start | microvm-suite | microvm-failures | microvm-state | microvm-snapshots | microvm-builds) ;;
+	*) die "there is no group '$g'. Groups: container net mesh btrfs zfs quota obs, and microvm-host microvm-start microvm-suite microvm-failures microvm-state microvm-snapshots microvm-builds" ;;
 	esac
 done
 if [ -e "$DIR" ] && [ ! -e "$DIR/pid" ]; then
@@ -326,6 +326,8 @@ group_microvm() { # group_microvm PART
 	suite) vms=TestConformanceMicrovm ;;
 	failures) vms="TestRealGuestOom TestRealGuestPanic TestRealLogFlood TestRealClock" ;;
 	state) vms="TestMicrovmReattach TestRealVolume TestReachByName" ;;
+	snapshots) vms="TestTenStarts TestCloneUniqueness TestSnapshotHasNoSecrets TestPauseAndResume TestPauseTrouble TestPauseDuringExec TestClockAfterResume TestStaleConnectionsReset TestRealSnapshotCorrupt TestHeldVM" ;;
+	builds) vms="TestBuildInMicrovm TestRealBuildMicrovmOom" ;; # fetches BuildKit and a base image
 	esac
 	if [ ! -c /dev/kvm ]; then
 		why="this machine has no /dev/kvm, so no VM was started"

@@ -15,6 +15,9 @@ const (
 	jailRoot   = "/root.img"
 	jailDisk   = "/disk.img"
 	jailRun    = "/run"
+	jailSnap   = "/snap" // where a snapshot is written to
+	jailMemory = "/memory"
+	jailState  = "/state"
 )
 
 func jailVolume(i int) string { return "/vol" + strconv.Itoa(i) + ".img" }
@@ -60,6 +63,20 @@ func bootArgs(arch string, verbose bool, maxMapCount int) string {
 	return strings.Join(args, " ")
 }
 
+// serial bounds the console at the source: a guest writing to it without end
+// only loses output. The monitor keeps the last part of the rest.
+func (v *vmFile) serial() apiCall {
+	return apiCall{"/serial", map[string]any{"rate_limiter": map[string]any{"size": v.SerialBps, "one_time_burst": 4 * v.SerialBps, "refill_time": 1000}}}
+}
+
+// loadCalls make the VM from saved memory, up to where it stands still. The
+// console's limit is not in a snapshot. Everything else is, with its paths.
+func (v *vmFile) loadCalls() []apiCall {
+	return []apiCall{v.serial(), {"/snapshot/load", map[string]any{
+		"snapshot_path": jailState, "mem_backend": map[string]any{"backend_type": "File", "backend_path": jailMemory}, "resume_vm": false,
+	}}}
+}
+
 // apiCalls are the requests that make the VM, in order, up to its start.
 func (v *vmFile) apiCalls(arch string, n *guestNet) []apiCall {
 	machine := map[string]any{"vcpu_count": v.VCPUs, "mem_size_mib": v.MemoryMiB, "smt": false}
@@ -74,9 +91,7 @@ func (v *vmFile) apiCalls(arch string, n *guestNet) []apiCall {
 		return apiCall{"/drives/" + id, b}
 	}
 	calls := []apiCall{
-		// Bounded at the source: a guest writing to its console without end only
-		// loses output. The monitor keeps the last part of the rest.
-		{"/serial", map[string]any{"rate_limiter": map[string]any{"size": v.SerialBps, "one_time_burst": 4 * v.SerialBps, "refill_time": 1000}}},
+		v.serial(),
 		{"/machine-config", machine},
 		{"/boot-source", map[string]any{"kernel_image_path": jailKernel, "initrd_path": jailInitrd, "boot_args": bootArgs(arch, v.Verbose, v.MaxMapCount)}},
 		// The guest names its disks by this order: vda, vdb, then the volumes.

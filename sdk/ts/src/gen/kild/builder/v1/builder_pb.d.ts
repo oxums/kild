@@ -62,6 +62,13 @@ export declare type Capabilities = Message<"kild.builder.v1.Capabilities"> & {
    * @generated from field: bool detect = 8;
    */
   detect: boolean;
+
+  /**
+   * takes BuildRequest.isolation (D359)
+   *
+   * @generated from field: bool isolation = 9;
+   */
+  isolation: boolean;
 };
 
 /**
@@ -528,6 +535,13 @@ export declare type BuildRequest = Message<"kild.builder.v1.BuildRequest"> & {
    * @generated from field: map<string, string> options = 10;
    */
   options: { [key: string]: string };
+
+  /**
+   * build with this daemon and not with the builder's own (D359)
+   *
+   * @generated from field: kild.builder.v1.Isolation isolation = 11;
+   */
+  isolation?: Isolation | undefined;
 };
 
 /**
@@ -535,6 +549,43 @@ export declare type BuildRequest = Message<"kild.builder.v1.BuildRequest"> & {
  * Use `create(BuildRequestSchema)` to create a new message.
  */
 export declare const BuildRequestSchema: GenMessage<BuildRequest>;
+
+/**
+ * Isolation is a BuildKit daemon that serves one build alone, in a microVM the
+ * core started for it and ends after it. A builder that does not say
+ * Capabilities.isolation never gets one.
+ *
+ * @generated from message kild.builder.v1.Isolation
+ */
+export declare type Isolation = Message<"kild.builder.v1.Isolation"> & {
+  /**
+   * "unix:///…", on the builder's machine
+   *
+   * @generated from field: string address = 1;
+   */
+  address: string;
+
+  /**
+   * The daemon has the S3 keys of the build's cache in its own credentials
+   * file. False: a cache that needs keys is left out, and the log says so.
+   *
+   * @generated from field: bool cache_keys = 2;
+   */
+  cacheKeys: boolean;
+
+  /**
+   * for the build log
+   *
+   * @generated from field: string note = 3;
+   */
+  note: string;
+};
+
+/**
+ * Describes the message kild.builder.v1.Isolation.
+ * Use `create(IsolationSchema)` to create a new message.
+ */
+export declare const IsolationSchema: GenMessage<Isolation>;
 
 /**
  * @generated from message kild.builder.v1.StepStarted

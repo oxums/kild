@@ -3,7 +3,7 @@
 // a Run view or its details, and the snapshots new sandboxes start from.
 // Every row has a context menu with the primary actions; every action is
 // also a button. Booting shows loading.dev's trace spinner (CLAUDE.md).
-import { Boxes, Camera, ChartSpline, Clock, Copy, Hand, HeartPulse, Info, KeyRound, MoreHorizontal, Plug, Pause, Play, Plus, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
+import { Boxes, Camera, ChartSpline, Clock, Copy, FolderSync, Hand, HeartPulse, Info, KeyRound, MoreHorizontal, Plug, Pause, Play, Plus, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { ago, bytes } from "@/lib/format";
@@ -25,19 +25,20 @@ import { SpinnerClassic } from "@/ui/spinners";
 import { toneText } from "@/ui/status";
 import { Tabs } from "@/ui/tabs";
 import type { Sandbox, SandboxSnapshot } from "./api";
-import { addSandboxTime, copy, deleteSandbox, keepAliveSandbox, pauseSandbox, resumeSandbox, sandboxMenu, snapshotMenu, snapshotSandbox, toggleHold } from "./actions";
+import { addSandboxTime, canResumeFiles, copy, deleteSandbox, keepAliveSandbox, pauseSandbox, resumeFiles, resumeSandbox, sandboxMenu, snapshotMenu, snapshotSandbox, toggleHold } from "./actions";
 import { BootLine, BootSpinner } from "./Booting";
 import { CreateDialog } from "./CreateDialog";
 import { EmptySnapshots } from "./EmptySnapshots";
 import { FixCard } from "@/fixes/FixHint";
 import { useFixHint } from "@/fixes/api";
-import { busy, can, LOST, messageParts, minutesLabel, parseMinutes, sandboxLeft, sandboxTone, spanText, stateLabel, timeSplit } from "./logic";
+import { busy, can, filesRemain, LOST, messageParts, minutesLabel, parseMinutes, sandboxLeft, sandboxTone, spanText, startWords, stateLabel, timeSplit } from "./logic";
 import { useSandboxes, useSandboxesLive, useSandboxSnapshots } from "./queries";
 import { PortsView } from "./PortsView";
 import { RunView } from "./RunView";
 import { SandboxTerminal } from "./SandboxTerminal";
 import { SandboxMetrics } from "./SandboxMetrics";
 import { openSandboxSsh, SandboxSshHost } from "./SandboxSsh";
+import { StartBadge } from "./StartBadge";
 import { Truncated } from "@/ui/tooltip";
 
 export type SandboxTab = "terminal" | "run" | "info" | "ports" | "metrics";
@@ -197,7 +198,10 @@ function Row({ s, now, active, onOpen }: { s: Sandbox; now: number; active: bool
             <span className="truncate text-[13px] font-medium text-fg">{s.name}</span>
             <NodeTag name={s.nodeName} />
           </span>
-          <span className="block truncate font-mono text-2xs text-fg-subtle">{s.image}</span>
+          <span className="flex items-center gap-1.5">
+            <span className="min-w-0 flex-1 truncate font-mono text-2xs text-fg-subtle">{s.image}</span>
+            <StartBadge s={s} />
+          </span>
         </span>
         <span className="flex w-20 shrink-0 flex-col items-end text-2xs leading-4">
           <span className={toneText[sandboxTone(s.state)]}>{stateLabel[s.state]}</span>
@@ -296,6 +300,7 @@ function Detail({ s, now, tab, onTab, onGone }: { s: Sandbox; now: number; tab: 
             <span className={toneText[sandboxTone(s.state)]}>{stateLabel[s.state]}</span> · {s.message || `${s.cpu} vCPU · ${bytes(s.memoryBytes)} · ${s.network} network`} · <Countdown s={s} now={now} />
           </Truncated>
         </div>
+        {canResumeFiles(s) && <IconButton label="Resume without its memory…" size="icon-sm" icon={FolderSync} onClick={() => resumeFiles(s).catch(() => {})} />}
         {s.state === "paused" ? (
           <Button size="sm" icon={Play} onClick={() => resumeSandbox(s).catch(() => {})}>
             Resume
@@ -363,6 +368,19 @@ export function Waiting({ s }: { s: Sandbox }) {
           <BootLine s={s} />
         </div>
       </div>
+    );
+  if (s.state === "paused" && canResumeFiles(s) && filesRemain(s.message))
+    return (
+      <EmptyState
+        icon={Pause}
+        title="Its memory cannot go on"
+        body={s.message}
+        action={
+          <Button size="sm" variant="primary" icon={FolderSync} onClick={() => resumeFiles(s).catch(() => {})}>
+            Resume without its memory…
+          </Button>
+        }
+      />
     );
   if (s.state === "paused")
     return (
@@ -492,6 +510,8 @@ function InfoView({ s, now }: { s: Sandbox; now: number }) {
       s.bootMs ? bootTime(s.bootMs) : s.state === "creating" ? "Still starting" : s.state === "failed" ? "It did not start" : "Not measured",
       s.bootMs && s.pullMs ? `plus ${bootTime(s.pullMs)} pulling the image` : undefined,
     ],
+    // Its last start or resume; only backends with warm starts say.
+    ...(s.startedFrom ? ([["Started", startWords({ ...s, startNote: undefined }).replace(/^Started (.)/, (_, c: string) => c.toUpperCase()), s.startNote]] as [string, string, string?][]) : []),
     ...(s.fromSnapshot ? ([["From snapshot", s.fromSnapshot]] as [string, string][]) : []),
     ...Object.entries(s.metadata ?? {}).map(([k, v]): [string, string] => [k, v]),
   ];

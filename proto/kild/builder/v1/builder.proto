@@ -40,6 +40,7 @@ message Capabilities {
   bool sbom = 6;
   bool provenance = 7;
   bool detect = 8;
+  bool isolation = 9; // takes BuildRequest.isolation (D359)
 }
 
 message GetCapabilitiesRequest {}
@@ -148,6 +149,18 @@ message BuildRequest {
   BuildResources resources = 8;
   string image_ref = 9; // where to push: "registry.local/p/s:build-id"
   map<string, string> options = 10; // as DetectRequest.options
+  Isolation isolation = 11; // build with this daemon and not with the builder's own (D359)
+}
+
+// Isolation is a BuildKit daemon that serves one build alone, in a microVM the
+// core started for it and ends after it. A builder that does not say
+// Capabilities.isolation never gets one.
+message Isolation {
+  string address = 1; // "unix:///…", on the builder's machine
+  // The daemon has the S3 keys of the build's cache in its own credentials
+  // file. False: a cache that needs keys is left out, and the log says so.
+  bool cache_keys = 2;
+  string note = 3; // for the build log
 }
 
 message StepStarted {

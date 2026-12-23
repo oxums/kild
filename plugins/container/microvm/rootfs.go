@@ -85,6 +85,18 @@ func (b *budget) charge(h *tar.Header) error {
 // layer is a readable, still compressed layer.
 type layer func(ctx context.Context) (io.ReadCloser, error)
 
+// path is where the disk of an image is, or would be. The image's config names
+// its layers by content: two references to one image share a disk.
+func (r *rootfs) path(ctx context.Context, img containerd.Image) (string, error) {
+	m, err := images.Manifest(ctx, img.ContentStore(), img.Target(), img.Platform())
+	if err != nil {
+		return "", fmt.Errorf("read the image's manifest: %w", err)
+	}
+	return r.file(m.Config.Digest.Encoded()), nil
+}
+
+func (r *rootfs) file(key string) string { return filepath.Join(r.dir, key+"-"+rootFormat+".ext4") }
+
 // ensure returns the disk of an image, making it when there is none.
 func (r *rootfs) ensure(ctx context.Context, img containerd.Image, maxBytes, maxFiles int64, log func(string)) (string, error) {
 	cs := img.ContentStore()
@@ -98,7 +110,6 @@ func (r *rootfs) ensure(ctx context.Context, img containerd.Image, maxBytes, max
 		packed += d.Size
 		layers = append(layers, func(ctx context.Context) (io.ReadCloser, error) { return openLayer(ctx, cs, d) })
 	}
-	// The config names the layers by content: two references to one image share a disk.
 	return r.make(ctx, m.Config.Digest.Encoded(), layers, packed, maxBytes, maxFiles, log)
 }
 
@@ -126,7 +137,7 @@ func (r *rootfs) make(ctx context.Context, key string, layers []layer, packed, m
 		}
 	}
 	defer func() { <-lock }()
-	out := filepath.Join(r.dir, key+"-"+rootFormat+".ext4")
+	out := r.file(key)
 	if _, err := os.Stat(out); err == nil {
 		now := time.Now()
 		_ = os.Chtimes(out, now, now) // when it was last used, for sweep
@@ -299,7 +310,7 @@ func diskACL(b []byte) ([]byte, error) {
 
 // diskFull: some of the code in between keeps an error's text only.
 func diskFull(err error) bool {
-	return errors.Is(err, syscall.ENOSPC) || strings.Contains(err.Error(), "no space left")
+	return errors.Is(err, syscall.ENOSPC) || strings.Contains(strings.ToLower(err.Error()), "no space left") // Firecracker writes it with a capital
 }
 
 func (r *rootfs) explain(err error, unpacked, packed int64) error {
@@ -332,7 +343,7 @@ func (r *rootfs) sweep(inUse map[string]bool, keep time.Duration, all bool) (fre
 			}
 			continue
 		}
-		if !inUse[p] && strings.HasSuffix(e.Name(), ".ext4") {
+		if !inUse[p] && strings.HasSuffix(e.Name(), ".ext4") && names(p) < 2 { // more: snapshots have it too, and VMs that came from one
 			freed += r.drop(p, keep)
 		}
 	}

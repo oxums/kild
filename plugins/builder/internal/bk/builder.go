@@ -88,7 +88,7 @@ func (b *Builder) Platforms() []string {
 
 func (b *Builder) GetCapabilities(context.Context, *connect.Request[builderv1.GetCapabilitiesRequest]) (*connect.Response[builderv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&builderv1.GetCapabilitiesResponse{Capabilities: &builderv1.Capabilities{
-		Languages: b.FE.Languages(), Platforms: b.Platforms(), CacheImport: true, CacheExport: true, Secrets: true, Detect: true,
+		Languages: b.FE.Languages(), Platforms: b.Platforms(), CacheImport: true, CacheExport: true, Secrets: true, Detect: true, Isolation: true,
 	}}), nil
 }
 
@@ -111,6 +111,9 @@ func (b *Builder) validate(req *builderv1.BuildRequest) *componentv1.Diagnostics
 		if !slices.Contains(ok, p) {
 			bad(fmt.Sprintf("/platforms/%d", i), "unsupported", p+" is not built here; this builder builds "+strings.Join(ok, ", ")+" (platforms setting)")
 		}
+	}
+	if req.Isolation != nil && !strings.HasPrefix(req.Isolation.Address, "unix:///") {
+		bad("/isolation/address", "invalid", fmt.Sprintf("%q is not the address of a unix socket (unix:///...)", req.Isolation.Address))
 	}
 	if req.ImageRef != "" {
 		if _, _, _, err := SplitRef(req.ImageRef); err != nil {
@@ -256,6 +259,16 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 	defer func() { inFlight() }()
 	// BuildKit first: while it can't start, a retried build never fetches the source again.
 	if err := step(emit, "buildkit", "connect to BuildKit", func(log func(string)) error {
+		if r.Isolation != nil {
+			t, err := b.Daemon.Isolated(ctx, c, b.Env.StateDir, r.Isolation)
+			if j.Tools = t; err == nil {
+				log("BuildKit " + helperBuildKit.Version + " in the build's own microVM")
+			}
+			if t.Note != "" {
+				log(t.Note)
+			}
+			return err
+		}
 		t, done, err := b.Daemon.Ensure(ctx, c, b.Env.StateDir)
 		j.Tools, inFlight = t, done
 		if err == nil {

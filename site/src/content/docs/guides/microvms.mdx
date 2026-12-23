@@ -15,7 +15,7 @@ Use them for code you do not trust, such as code your users or an AI wrote. The 
 |---|---|---|---|
 | Kernel | The machine's | One in a program, in front of the machine's | Its own |
 | Good for | Your own code | Code you do not trust, on any machine | Code you do not trust, at full speed for system calls |
-| Start | Fastest | Fast | About a second |
+| Start | Fastest | Fast | About a second. Sandboxes: [less, from a saved machine](/guides/warm-sandboxes/) |
 | Extra memory | None | A little | 48 MiB for each, and a little more for large ones |
 | Needs | Linux | Linux | Linux with KVM |
 
@@ -164,16 +164,12 @@ kild config set sandbox.backend agent:microvm
 
 In the dashboard it is the setting **Sandbox backend**. New [sandboxes](/reference/cli/kild-sandbox/) then run in microVMs on the server's own machine, whatever `sandbox.node` says. Add `--scope project --id <project id>` to do it for one project only.
 
-Three things do not work there, because a microVM cannot be saved and woken up again:
+Pause, resume and snapshots work there, with the memory. Most sandboxes do not boot at all: they start from a saved machine in a fraction of a second. [Warm sandboxes](/guides/warm-sandboxes/) has the sizes, warm-up commands and what to know about copies.
 
-- **Pause, resume and snapshots.** They need `c/gvisor`.
-- **Pausing when the time is over.** `sandbox.timeout_action` is `pause` by default, but a sandbox in a microVM is **deleted** when its time ends (`sandbox.timeout`, 20 minutes without activity). Give it more time with `--lifetime`.
-- **A snapshot before it is deleted** (`--snapshot-before-delete`).
-
-`kild config reset sandbox.backend` goes back to `c/gvisor`.
+`kild config reset sandbox.backend` goes back to `c/gvisor`, which is also what Kild takes by itself where both are set up. With microVMs only, sandboxes run in them without this setting. A sandbox stays on the backend it was made on.
 
 <Aside type="caution">
-[Dev boxes](/guides/devboxes/) follow this setting too, and do not fit microVMs: their files are on a volume of the kind that containers use, and stopping one saves its memory. If you use dev boxes, set the backend only for projects without them.
+[Dev boxes](/guides/devboxes/) follow this setting too, and do not fit microVMs: their files are on a volume of the kind that containers use. New ones are refused there. If you use dev boxes, set the backend only for projects without them.
 </Aside>
 
 ## Volumes
@@ -239,7 +235,7 @@ So keep an eye on it: `df -h /var/lib/kild-agent`. What takes the space:
 
 ## What does not work
 
-- Pause, checkpoint and snapshots, of services, sandboxes and volumes.
+- Pause and snapshots of services and volumes. [Sandboxes](/guides/warm-sandboxes/) have both.
 - Dev boxes.
 - Changing the memory or CPU limit while it runs. It takes a deploy.
 - Running on another node, or moving a volume there.
@@ -274,7 +270,7 @@ To remove microVMs from the machine:
 
 <Steps>
 
-1. Move everything away first: each service that uses them, and the settings if you changed them (`kild config reset sandbox.backend`, and `deploy.instance.c` and `deploy.instance.v` with the same `--scope` and `--id`). Choose **container** by its name on services that have volumes. Deploy. Kild cannot manage a VM whose component is gone.
+1. Move everything away first: each service that uses them, and the settings if you changed them (`kild config reset sandbox.backend`, and `deploy.instance.c` and `deploy.instance.v` with the same `--scope` and `--id`). Choose **container** by its name on services that have volumes. Deploy. Delete the sandboxes that run on them and their snapshots: saved memory does not start anywhere else. Kild cannot manage a VM whose component is gone.
 
 2. Remove the images that nothing uses: `sudo kild agent images prune --min-age 1s`. This has to happen while the component is there. Images that your containers use are kept.
 
@@ -352,7 +348,7 @@ The service's **Container backend** menu shows the same reasons, after "cannot s
 | **still getting them for the first time** | The download is not done | Wait a moment and deploy again |
 | **Set guestTimeoutMs to at least twice guestPingMs** | The two settings do not fit together | Raise **Silence before a VM counts as dead**, or lower **How often a VM is asked** |
 | **consoleDir is …, which means another directory to every process** | **Keep consoles in** is not a full path | Write it from `/` on, such as `/var/log/kild-vms` |
-| **It can't be deleted yet**, **still in use** | Services, jobs or sandboxes still run on it. Without it, nothing could stop them | Choose another **Container backend** for each service and deploy. Delete the sandboxes. Then delete it again. A backend that does not answer for 10 seconds (`agent.component.delete_wait`) can always be deleted: look with `sudo ctr -n kild-microvm containers ls` first |
+| **It can't be deleted yet**, **still in use** | Services, jobs or sandboxes still run on it, and nothing could stop them without it. Or it holds snapshots, which would be deleted with it, or machines that wait for a sandbox | Choose another **Container backend** for each service and deploy. Delete the sandboxes, and the snapshots on each environment's **Sandboxes** page. For waiting machines: `kild config set sandbox.pool.running 0`. Then delete it again. A backend that does not answer for 10 seconds (`agent.component.delete_wait`) can always be deleted: look with `sudo ctr -n kild-microvm containers ls` first |
 | **crash loop: … crashes in …** | It failed several times in a row | The reason is after "last:". Look it up in this table |
 
 Is **microvm** missing in the menu, or is "Can't run on microvm" all you get? [Add the component](#turn-it-on), and read the reason under it.
@@ -430,8 +426,7 @@ The reason is in the deployment. When a VM fell over, the last lines of its cons
 | **the volume … did not unmount** | Something still wrote when the VM stopped | The next start repairs the disk. Raise **Shutdown timeout** (`unmountTimeoutMs`) if it happens again |
 | **the VM's processes did not end within …** | They wait for a disk that does not answer | `sudo dmesg \| tail -50`, and check the disk |
 | **a microVM's processors and memory are fixed while it runs** | A limit was changed on a running service | Deploy, which starts a new VM |
-| **a microVM has no `pause`**, **This backend cannot pause sandboxes**, **This backend cannot snapshot sandboxes** | A microVM cannot be saved | Use `c/gvisor` for sandboxes: `kild config reset sandbox.backend` |
-| A sandbox is gone | Its time was over, and it could not be paused | [For sandboxes](#for-sandboxes) |
+| A sandbox starts cold every time, or cannot be paused or resumed | Its message says why: a new kernel, no space, another processor | [Warm sandboxes](/guides/warm-sandboxes/#when-something-is-wrong) |
 | **the VM stopped answering in the middle of it**, or **the VM did not answer within … It may be very busy** | A shell command, a file, a forwarded port or the metrics took too long. Deleting a large folder goes on inside the VM meanwhile | Look again in a moment. If it happens often, raise the setting that the message names, such as **Request timeout** (`requestTimeoutMs`) |
 | **the VM does not answer**, **the connection to the VM ended** | The service has just stopped | Look at its log |
 | **nothing answers on 127.0.0.1:… inside the workload** | The app does not listen on that port | Check the port, and that the app listens on `0.0.0.0` |

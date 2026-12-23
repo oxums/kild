@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	guestv1 "github.com/lu2000luk/kild/gen/kild/guest/v1"
+	"github.com/lu2000luk/kild/plugins/container/container"
 )
 
 // annConfig names the vmFile in the OCI spec: all that the runtime reads of it.
@@ -29,8 +30,9 @@ type vmFile struct {
 	Jailer      string   `json:"jailer"`
 	Kernel      string   `json:"kernel"`
 	Initrd      string   `json:"initrd"`
-	Root        string   `json:"root"` // the image as an ext4 file, shared by the VMs of that image
-	Disk        string   `json:"disk"` // this VM's writable disk
+	Root        string   `json:"root"`            // the image as an ext4 file, shared by the VMs of that image
+	Image       string   `json:"image,omitempty"` // the name of that file, when Root is a snapshot's own
+	Disk        string   `json:"disk"`            // this VM's writable disk
 	Volumes     []vmDisk `json:"volumes,omitempty"`
 	Netns       string   `json:"netns,omitempty"` // "": the VM has no network
 	Cgroup      string   `json:"cgroup"`
@@ -67,6 +69,27 @@ type vmFile struct {
 
 	Configure []byte   `json:"configure"` // a guestv1.Configure; the network is added at the start
 	Files     [][]byte `json:"files,omitempty"`
+
+	SnapDir  string   `json:"snapDir,omitempty"` // where the VM puts its state when it is saved; "": it was started by a release that saves none
+	SaveMs   int      `json:"saveMs,omitempty"`  // how long saving or loading its memory may take
+	Load     *load    `json:"load,omitempty"`    // it starts from saved memory
+	Hold     bool     `json:"hold,omitempty"`    // it gets ready and waits, for a claim or to be saved as a template
+	Warmup   []string `json:"warmup,omitempty"`  // with Hold: run once before it waits
+	WarmupMs int      `json:"warmupMs,omitempty"`
+	Hook     []string `json:"hook,omitempty"` // run after each resume, before the workload goes on
+	HookMs   int      `json:"hookMs,omitempty"`
+}
+
+// load is the saved memory a VM starts from (snapshot.go).
+type load struct {
+	Memory   string   `json:"memory"` // the files on this machine, which many VMs may map
+	State    string   `json:"state"`
+	Template bool     `json:"template,omitempty"` // saved before its workload started
+	Machine  string   `json:"machine,omitempty"`  // the new machine id; "": the same workload goes on as who it was
+	BootID   string   `json:"bootId,omitempty"`
+	Boot     bootFile `json:"boot"`            // what the guest said when it booted
+	Pages    string   `json:"pages,omitempty"` // which memory a start uses at once: read ahead, or noted down when there is no such file; "": neither
+	Mark     string   `json:"mark,omitempty"`  // made before the VM goes on, when it took the snapshot's disk: from then on that is newer than the memory
 }
 
 // vmDisk is a volume.
@@ -95,6 +118,15 @@ func writeJSON(p string, v any) error {
 		return err
 	}
 	return os.Rename(tmp, p)
+}
+
+// saveJSON is writeJSON for what has to be there after a power cut.
+func saveJSON(p string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return container.WriteDurable(p, b)
 }
 
 func readJSON(p string, v any) error {

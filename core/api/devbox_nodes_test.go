@@ -76,6 +76,12 @@ func TestDevboxBuildForNode(t *testing.T) {
 	if img, err := build(""); err != nil || !strings.Contains(img, "/devbox:") {
 		t.Fatalf("the server's own dev box needs no other machine: %q %v", img, err)
 	}
+	// A dev box's build asks for its microVM as a deployment's does (D359).
+	set("builder.isolation", "microvm")
+	if _, err := build(""); err == nil || steps != 0 || !strings.Contains(err.Error(), "builder.isolation asks for a microVM") {
+		t.Fatalf("it was built beside the others: %v after %d steps", err, steps)
+	}
+	set("builder.isolation", "container")
 
 	// A registry elsewhere needs no way between the machines.
 	set("deploy.build.image_repository", "registry.example/team")

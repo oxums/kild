@@ -1,6 +1,7 @@
 package fake
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"strconv"
@@ -26,6 +27,9 @@ type workload struct {
 	StopAt     int64  `json:"stopAt,omitempty"` // stop requested at
 	ExitCode   int32  `json:"exitCode,omitempty"`
 	Paused     string `json:"paused,omitempty"` // the checkpoint a pause saved (checkpoint.go)
+	Source     int32  `json:"source,omitempty"` // a containerv1.StartSource (pool.go)
+	Note       string `json:"note,omitempty"`   // why it started cold
+	Broken     string `json:"broken,omitempty"` // it never runs, and this is why
 
 	spec       *containerv1.WorkloadSpec
 	lastState  containerv1.WorkloadState
@@ -77,6 +81,8 @@ func (w *workload) state(t time.Time) (containerv1.WorkloadState, containerv1.He
 	switch {
 	case w.hint("failPull") == "true" && now >= w.CreatedMs+w.PullMs:
 		return containerv1.WorkloadState_WORKLOAD_STATE_FAILED, containerv1.Health_HEALTH_UNSPECIFIED
+	case w.Broken != "" && now >= w.runningAt():
+		return containerv1.WorkloadState_WORKLOAD_STATE_FAILED, containerv1.Health_HEALTH_UNSPECIFIED
 	case w.finishedAt(now) > 0:
 		return containerv1.WorkloadState_WORKLOAD_STATE_EXITED, containerv1.Health_HEALTH_UNSPECIFIED
 	case w.StopAt > 0 && now >= w.StopAt:
@@ -112,6 +118,9 @@ func (w *workload) exitCode(now time.Time) int32 {
 func (w *workload) proto(t time.Time) *containerv1.Workload {
 	st, h := w.state(t)
 	out := &containerv1.Workload{Handle: w.Handle, WorkloadId: w.WorkloadID, State: st, Health: h, CreatedAtMs: w.CreatedMs, Spec: cloneSpec(w.spec), User: w.user()}
+	if w.Source != 0 {
+		out.Start = &containerv1.StartInfo{Source: containerv1.StartSource(w.Source), Note: w.Note}
+	}
 	now := t.UnixMilli()
 	if now >= w.runningAt() && st != containerv1.WorkloadState_WORKLOAD_STATE_FAILED {
 		out.StartedAtMs = w.runningAt()
@@ -127,7 +136,7 @@ func (w *workload) proto(t time.Time) *containerv1.Workload {
 			out.Message = "paused: saved as checkpoint " + w.Paused + " (Restore resumes it)"
 		}
 	case containerv1.WorkloadState_WORKLOAD_STATE_FAILED:
-		out.Message = "pull access denied for " + w.spec.GetImage().GetRef()
+		out.Message = cmp.Or(w.Broken, "pull access denied for "+w.spec.GetImage().GetRef())
 	case containerv1.WorkloadState_WORKLOAD_STATE_CREATING:
 		out.Message = "pulling " + w.spec.GetImage().GetRef()
 	}

@@ -7,6 +7,8 @@
 #   suite   the container conformance suite, each scenario as c/container runs it
 #   failures  no memory, a kernel panic, a flood of output, the clock
 #   state   a restart with VMs running, a volume that grows, a container and a VM that reach each other by name
+#   snapshots  pause and resume, copies of one snapshot, held VMs (D359). Prints how long ten starts took
+#   builds  BuildKit in a VM of its own (D359): a real build, another project's images, too little memory
 #
 # GitHub's amd64 runners have /dev/kvm. Its arm64 ones have not (linux-root says so in every run), so there
 # only "host" runs. A test that fails prints the whole console of each of its VMs, with Firecracker's log.
@@ -124,7 +126,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [start, suite, failures, state]
+        part: [start, suite, failures, state, snapshots, builds]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:

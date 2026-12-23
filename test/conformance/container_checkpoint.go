@@ -35,7 +35,11 @@ func init() {
 				t.Skipf("no checkpoints on this backend")
 			}
 			files := caps.Msg.Capabilities.GetFiles()
-			w := apply(t, spec("ckpt"))
+			// A backend may refuse what was saved of another environment, or of none.
+			const env, shop = "kild.environment", "conformance"
+			first := spec("ckpt")
+			first.Labels[env] = shop
+			w := apply(t, first)
 			waitState(t, w.Handle, containerv1.WorkloadState_WORKLOAD_STATE_RUNNING)
 			const path, body = "/tmp/kild-checkpoint.txt", "saved before the checkpoint\n"
 			if files {
@@ -67,7 +71,7 @@ func init() {
 				}
 			}
 			s := spec("fromsnap")
-			s.RestoreFrom = snap
+			s.RestoreFrom, s.Labels[env] = snap, shop
 			copyW := apply(t, s)
 			waitState(t, copyW.Handle, containerv1.WorkloadState_WORKLOAD_STATE_RUNNING)
 			if files {

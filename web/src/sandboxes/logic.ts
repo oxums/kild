@@ -1,5 +1,6 @@
 // Pure helpers of the Sandboxes tab: state tones and labels, the countdown,
 // the timeout choices, the command history.
+import { bootTime } from "@/lib/pull-format";
 import type { StateTone } from "@/ui/status";
 import type { Sandbox, SandboxState } from "./api";
 
@@ -82,6 +83,25 @@ export function can(s: Sandbox) {
     extend: s.state === "failed" || s.state === "stopped" ? no("Delete it and create another") : s.state === "lost" ? no("It is lost: only forgetting it is left") : false,
   } as const;
 }
+
+/** How it last started, in words: "Started from a snapshot in 0.2 s". "" where its backend does not say. */
+export function startWords(s: Pick<Sandbox, "startedFrom" | "startMs" | "startNote">): string {
+  const time = s.startMs ? ` in ${bootTime(s.startMs)}` : "";
+  switch (s.startedFrom) {
+    case "snapshot":
+      return `Started from a snapshot${time}`;
+    case "pool":
+      return `Started on a machine that was waiting${time}`;
+    case "resume":
+      return `Resumed from its own memory${time}`;
+    case "cold":
+      return `Started cold${time}${s.startNote ? `: ${s.startNote}` : ""}`;
+  }
+  return "";
+}
+
+/** The server refused to resume its memory and said that its files are all there (c/microvm, D359). */
+export const filesRemain = (why: string | null | undefined) => /from its files instead/.test(why ?? "");
 
 /** A command history: newest last, no repeats of the last entry, at most `max`. */
 export function pushHistory(list: string[], cmd: string, max: number): string[] {

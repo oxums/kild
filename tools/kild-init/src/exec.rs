@@ -18,7 +18,9 @@ use crate::vm::Vm;
 pub fn exec(vm: &Vm, conn: &Arc<Conn>, version: u32, e: &Exec) -> Res<()> {
     let run = vm.running()?;
     let command = e.args.first().filter(|a| !a.is_empty()).ok_or_else(|| Fail::invalid("an exec needs a command"))?;
+    let since = vm.pauses();
     let mut config = run.config.clone();
+    config.env = run.env();
     config.args.clone_from(&e.args);
     config.tty = e.tty;
     let mut names: Vec<_> = e.env.iter().collect();
@@ -62,14 +64,22 @@ pub fn exec(vm: &Vm, conn: &Arc<Conn>, version: u32, e: &Exec) -> Res<()> {
     let r = stdin.and_then(|s| sys::set_nonblocking(&s).map(|()| s)).why("prepare standard input").and_then(|stdin| {
         thread::scope(|s| {
             let command = &pidfd;
+            // The VM was paused or saved under the client, and not left by it: the command goes on alone.
+            let cut = move || vm.pauses() != since;
             let input = move || {
+                let end = e.tty.then(|| stdin.try_clone().ok()).flatten();
                 read_input(conn, stdin, e.tty, command);
-                if !ended(command) {
-                    vm.children.kill(pid); // the client is gone
+                match end {
+                    _ if ended(command) => {}
+                    _ if !cut() => vm.children.kill(pid), // the client is gone
+                    // A terminal's end of input: a shell that waits at its prompt leaves, now or after what it runs.
+                    Some(mut tty) => drop(tty.write_all(&[4])),
+                    None => {}
                 }
             };
             thread::Builder::new().spawn_scoped(s, input).why("start a thread")?;
-            if conn.send(Vm::opened(version)).is_ok() && send_output(conn, command, streams, e.tty).is_ok() {
+            let send = |m: Msg| conn.send(m).or_else(|e| if cut() { Ok(()) } else { Err(e) });
+            if send(Vm::opened(version).into()).is_ok() && send_output(send, command, streams, e.tty).is_ok() {
                 let code = exit_code(vm.children.wait(pid));
                 over = true;
                 let _ = conn.send(ExecExit { code, ..Default::default() });
@@ -135,7 +145,12 @@ fn write_all(mut f: &File, mut data: &[u8], conn: &Conn, command: &OwnedFd) -> i
 
 /// Sends what the command writes until it has ended, with all it wrote by then. What it left running in the
 /// background is not waited for.
-fn send_output(conn: &Conn, pidfd: &OwnedFd, mut from: [Option<File>; 2], tty: bool) -> io::Result<()> {
+fn send_output(
+    send: impl Fn(Msg) -> io::Result<()>,
+    pidfd: &OwnedFd,
+    mut from: [Option<File>; 2],
+    tty: bool,
+) -> io::Result<()> {
     let wrap: [fn(Vec<u8>) -> Msg; 2] = [Msg::Stdout, Msg::Stderr];
     let mut buf = vec![0; CHUNK];
     loop {
@@ -151,14 +166,21 @@ fn send_output(conn: &Conn, pidfd: &OwnedFd, mut from: [Option<File>; 2], tty: b
             let Some(f) = from[i].as_mut().filter(|_| ready || ended != 0) else { continue };
             if ended != 0 && !tty {
                 // Exactly what is in the pipe now: a process in the background may go on writing.
-                let left = sys::readable(f) as u64;
-                conn.pump(f.take(left), wrap[i])?;
+                let mut left = sys::readable(f);
+                while left > 0 {
+                    let n = f.read(&mut buf[..left.min(CHUNK)])?;
+                    if n == 0 {
+                        break;
+                    }
+                    send(wrap[i](buf[..n].to_vec()))?;
+                    left -= n;
+                }
                 continue;
             }
             match f.read(&mut buf) {
                 Err(e) if matches!(e.raw_os_error(), Some(libc::EINTR | libc::EAGAIN)) => {}
                 Ok(0) | Err(_) => from[i] = None, // EIO: a terminal nobody has open any more
-                Ok(n) => conn.send(wrap[i](buf[..n].to_vec()))?,
+                Ok(n) => send(wrap[i](buf[..n].to_vec()))?,
             }
         }
         if ended != 0 && !(tty && terminal_has_more(&from[0])) {

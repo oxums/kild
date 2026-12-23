@@ -1,8 +1,11 @@
 //! Port forwarding: a TCP connection from inside the VM.
 
-use std::fs;
+use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
-use std::net::{IpAddr, Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::thread;
@@ -11,23 +14,86 @@ use std::time::{Duration, Instant};
 use crate::conn::{Conn, STILL_THERE};
 use crate::fail::{Fail, Res, Why, text};
 use crate::files::Tree;
+use crate::paths;
 use crate::proto::{Dial, End, ToGuest, from_guest::Msg, to_guest::Msg as To};
 use crate::rules::is_metadata;
+use crate::sys::{self, GONE};
 use crate::vm::Vm;
 
 /// When the host gives no timeout.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub fn dial(vm: &Vm, conn: &Arc<Conn>, version: u32, d: &Dial) -> Res<()> {
-    vm.running()?;
+    let run = vm.running()?;
+    if d.host.starts_with('/') {
+        let socket = unix(vm, run.pid, &d.host)?;
+        if conn.send(Vm::opened(version)).is_err() {
+            return Ok(());
+        }
+        return relay(conn, &socket).why("forward the connection");
+    }
     let port =
         u16::try_from(d.port).ok().filter(|p| *p != 0).ok_or_else(|| Fail::invalid("a dial needs a port (1-65535)"))?;
     let timeout = if d.timeout_ms == 0 { DEFAULT_TIMEOUT } else { Duration::from_millis(d.timeout_ms.into()) };
-    let tcp = connect(vm, &d.host, port, timeout)?;
+    let tcp = if d.listen {
+        match accept(vm, conn, port)? {
+            Some(c) => c,
+            None => return Ok(()), // the host does not wait any more
+        }
+    } else {
+        connect(vm, &d.host, port, timeout)?
+    };
     if conn.send(Vm::opened(version)).is_err() {
         return Ok(());
     }
-    relay(conn, &tcp).why("forward the connection")
+    relay(conn, &OwnedFd::from(tcp).into()).why("forward the connection")
+}
+
+/// Connects to a unix socket at a path of the workload's.
+fn unix(vm: &Vm, pid: i32, path: &str) -> Res<File> {
+    let root = vm.plain.clone().unwrap_or_else(|| PathBuf::from(format!("/proc/{pid}/root")));
+    let at = |p: &str| root.join(p.trim_start_matches('/'));
+    let p = paths::resolve(path, false, |p| {
+        let m = fs::symlink_metadata(at(p))?;
+        Ok(if m.is_symlink() { Some(fs::read_link(at(p))?.to_string_lossy().into_owned()) } else { None })
+    })?;
+    UnixStream::connect(at(&p)).map(|s| OwnedFd::from(s).into()).map_err(|e| {
+        Fail::unavailable(format!("nothing answers on {path} inside the workload ({}). Is it running?", text(&e)))
+    })
+}
+
+/// Waits for a connection from inside the VM to 127.0.0.1:port. Several may wait: each gets one.
+fn accept(vm: &Vm, conn: &Conn, port: u16) -> Res<Option<TcpStream>> {
+    let listener = {
+        let mut all = sys::lock(&vm.listeners);
+        match all.get(&port) {
+            Some(l) => Arc::clone(l),
+            None => {
+                let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+                    .and_then(|l| l.set_nonblocking(true).map(|()| Arc::new(l)))
+                    .why(format!("listen on 127.0.0.1:{port} in the VM"))?;
+                all.insert(port, Arc::clone(&l));
+                l
+            }
+        }
+    };
+    loop {
+        let watch = [(Some(listener.as_fd()), libc::POLLIN), (Some(conn.file().as_fd()), libc::POLLRDHUP)];
+        let [_, host] = sys::poll(watch, -1).why("wait for a connection")?;
+        if host & GONE != 0 {
+            return Ok(None);
+        }
+        match listener.accept() {
+            Ok((c, _)) => return Ok(Some(c)),
+            // Another one that waited was faster, or the client left again.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    ErrorKind::WouldBlock | ErrorKind::ConnectionAborted | ErrorKind::Interrupted
+                ) => {}
+            Err(e) => return Err(Fail::io(&e, format!("accept a connection on 127.0.0.1:{port} in the VM"))),
+        }
+    }
 }
 
 fn connect(vm: &Vm, host: &str, port: u16, timeout: Duration) -> Res<TcpStream> {
@@ -96,9 +162,9 @@ fn lookup(vm: &Vm, host: &str, timeout: Duration) -> Res<Vec<IpAddr>> {
 }
 
 /// Writes to an app that may not read, without missing that the client left. False: one of them is gone.
-fn write(conn: &Conn, mut tcp: &TcpStream, mut data: &[u8]) -> bool {
+fn write(conn: &Conn, mut to: &File, mut data: &[u8]) -> bool {
     while !data.is_empty() {
-        match tcp.write(data) {
+        match to.write(data) {
             Ok(n) => data = &data[n..],
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
             // The write timeout: the app took nothing.
@@ -115,8 +181,8 @@ fn write(conn: &Conn, mut tcp: &TcpStream, mut data: &[u8]) -> bool {
 
 /// Data both ways, each with its own end, until the host hangs up or one side breaks. The host does once it has
 /// read the workload's end, and has everything then.
-fn relay(conn: &Conn, tcp: &TcpStream) -> std::io::Result<()> {
-    tcp.set_write_timeout(Some(STILL_THERE))?;
+fn relay(conn: &Conn, tcp: &File) -> std::io::Result<()> {
+    sys::socket_timeout(tcp, libc::SO_SNDTIMEO, STILL_THERE);
     let (in_ended, out_ended) = (AtomicBool::new(false), AtomicBool::new(false));
     let end = |this: &AtomicBool, other: &AtomicBool| {
         this.store(true, SeqCst);
@@ -141,13 +207,13 @@ fn relay(conn: &Conn, tcp: &TcpStream) -> std::io::Result<()> {
             match m.msg {
                 Some(To::Data(d)) => reads = reads && write(conn, tcp, &d),
                 Some(To::End(_)) => {
-                    let _ = tcp.shutdown(Shutdown::Write);
+                    sys::shutdown(tcp, libc::SHUT_WR);
                     end(&in_ended, &out_ended);
                 }
                 _ => break,
             }
         }
-        let _ = tcp.shutdown(Shutdown::Both); // which ends the thread above
+        sys::shutdown(tcp, libc::SHUT_RDWR); // which ends the thread above
         Ok(())
     })
 }

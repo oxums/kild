@@ -163,11 +163,16 @@ func (b *backend) create(ctx context.Context, o *op) error {
 		return err
 	}
 	var saved *checkpointRecord // create from a snapshot (D90): fail before the pull when it cannot restore
-	pinned := false
+	pinned, cold, asked := false, "", ref
+	orCold := b.fl.VM != nil && o.spec.GetSnapshot().GetOrCold()
 	if r := o.spec.RestoreFrom; r != "" {
-		if saved, err = b.loadCheckpoint(r); err != nil {
+		if saved, err = b.loadCheckpoint(r); err != nil && orCold {
+			cold = fmt.Sprintf("the snapshot %s is not on this node any more", r)
+		} else if err != nil {
 			return err
 		}
+	}
+	if r := o.spec.RestoreFrom; saved != nil {
 		if c.UserNamespaces {
 			return fmt.Errorf("this backend cannot start a workload from checkpoint %s while userNamespaces is on: each workload gets its own ID range, so the restored one never matches the saved one. "+
 				"Turn off userNamespaces in this backend's settings, or start from the image instead", r)
@@ -187,7 +192,14 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	b.mu.Unlock()
 	start := time.Now()
 	b.setPull(o.handle, &containerv1.ImagePull{Ref: ref, Phase: "resolving", StartedAtMs: start.UnixMilli()}, true)
-	img, err := imgs.Ensure(ctx, ref, ociArch(o.spec.Architecture), nil, func(p image.Progress) { b.setPull(o.handle, pullOf(ref, start, p), false) })
+	pull := func() (containerd.Image, error) {
+		return imgs.Ensure(ctx, ref, ociArch(o.spec.Architecture), nil, func(p image.Progress) { b.setPull(o.handle, pullOf(ref, start, p), false) })
+	}
+	img, err := pull()
+	if err != nil && pinned && orCold && ctx.Err() == nil {
+		cold, pinned, ref = fmt.Sprintf("the image it was made of (%s) is not here any more", saved.ImageDigest), false, asked
+		img, err = pull()
+	}
 	if err != nil {
 		b.failPull(o.handle, err)
 		if pinned {
@@ -197,10 +209,22 @@ func (b *backend) create(ctx context.Context, o *op) error {
 		return err
 	}
 	b.sysLog(o.handle, fmt.Sprintf("image %s ready (%s, %s)", ref, platforms.Format(image.Platform(ociArch(o.spec.Architecture))), time.Since(start).Round(time.Millisecond)))
+	var ready containerd.Container
+	if b.fl.VM != nil {
+		ready = b.waiting(ctx, cl, o, img)
+	}
 	// Stop-before-start: a workload being replaced is removed first, so volumes
 	// are never mounted twice.
-	if err := b.remove(ctx, o.handle, false); err != nil {
-		return fmt.Errorf("remove the previous version of this workload: %w", err)
+	gone := func() error {
+		if err := b.remove(ctx, o.handle, false); err != nil {
+			return fmt.Errorf("remove the previous version of this workload: %w", err)
+		}
+		return nil
+	}
+	if ready == nil {
+		if err := gone(); err != nil {
+			return err
+		}
 	}
 	b.setOp(o, containerv1.WorkloadState_WORKLOAD_STATE_STARTING, "")
 
@@ -244,7 +268,18 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	in := buildInput{Spec: o.spec, Handle: o.handle, Image: imgSpec.Config, Cfg: *c, Binds: binds, IDs: idr,
 		CgroupsPath: cgroupPathFor(c.CgroupParent, o.handle)}
 	if b.fl.VM != nil {
-		return b.createVM(ctx, o, in, cl, img, ref, rt, logDir, labels)
+		s := &vmStart{o: o, in: in, img: img, ref: ref, rt: rt, logDir: logDir, labels: labels, note: cold}
+		if ready != nil {
+			err := b.claimVM(ctx, s, ready)
+			if err == nil || ctx.Err() != nil {
+				return err
+			}
+			b.sysLog(o.handle, "the VM that was ready could not be used, and another one starts: "+err.Error())
+			if err := gone(); err != nil {
+				return err
+			}
+		}
+		return b.createVM(ctx, s, cl)
 	}
 	snap, unlock := containerd.WithNewSnapshot(o.handle, img), func() {}
 	copying := false

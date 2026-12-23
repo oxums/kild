@@ -55,6 +55,10 @@ type Config struct {
 	TickMillis        int       `json:"tickMillis"`
 	MaxMounts         int       `json:"maxMounts"`
 	APIToken          string    `json:"apiToken"`
+	WarmPool          bool      `json:"warmPool"`
+	Kernel            string    `json:"kernel"`
+	Guest             string    `json:"guest"`
+	TemplateMiB       float64   `json:"templateMiB"`
 	Chaos             sim.Chaos `json:"chaos"`
 }
 
@@ -78,6 +82,10 @@ var instanceSchema = sim.WithChaos(`{
     "logLinesPerMinute": {"type": "number", "default": 40, "minimum": 0, "maximum": 6000, "title": "Log lines per minute", "x-ui": {"group": "Simulation", "order": 20}},
     "logHistory": {"type": "integer", "default": 1000, "minimum": 0, "maximum": 100000, "title": "Log lines kept", "x-ui": {"group": "Simulation", "order": 21, "advanced": true}},
     "maxMounts": {"type": "integer", "default": 3, "minimum": 1, "maximum": 16, "title": "Volumes per workload", "x-ui": {"group": "Node", "order": 6, "advanced": true}},
+    "warmPool": {"type": "boolean", "default": false, "title": "Warm pool", "description": "Behave like a backend that starts sandboxes from templates (c/microvm).", "x-ui": {"group": "Warm pool", "order": 30, "advanced": true}},
+    "kernel": {"type": "string", "default": "6.8.0-fake", "title": "Kernel reported", "description": "Snapshots with memory only fit the kernel they were saved under.", "x-ui": {"group": "Warm pool", "order": 31, "advanced": true}},
+    "guest": {"type": "string", "default": "1", "title": "Guest version", "description": "A template made with another one still works, and a new one is made.", "x-ui": {"group": "Warm pool", "order": 32, "advanced": true}},
+    "templateMiB": {"type": "number", "default": 200, "minimum": 0, "maximum": 1048576, "title": "Size of a template", "x-ui": {"group": "Warm pool", "order": 33, "unit": "MiB", "advanced": true}},
     "tickMillis": {"type": "integer", "default": 250, "minimum": 20, "maximum": 10000, "title": "Simulation tick", "x-ui": {"group": "Simulation", "order": 22, "unit": "ms", "advanced": true}}
   }
 }`)

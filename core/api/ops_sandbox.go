@@ -82,9 +82,11 @@ func (s *Server) registerSandboxes() {
 		FreeMemory: func() (uint64, bool) {
 			h, err := deploy.ReadHostMemory()
 			return h.AvailableBytes, err == nil
-		}})
+		},
+		Memory: s.poolMemory, Digest: s.remoteDigest, PoolChanged: s.sandboxPoolChanged})
 	s.sandboxes = m
 	s.registerSandboxPorts(m) // exposed ports (ops_sandbox_ports.go)
+	s.registerSandboxPool(m)  // warm starts (ops_sandbox_pool.go)
 	tags := []string{"Sandboxes"}
 	type sbOut struct{ Body *sandbox.Sandbox }
 	type snapOut struct{ Body *sandbox.SandboxSnapshot }
@@ -116,7 +118,7 @@ func (s *Server) registerSandboxes() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "create-sandbox", Method: http.MethodPost, Path: "/v1/environments/{id}/sandboxes", Tags: tags, DefaultStatus: http.StatusCreated,
 		Summary: "Create a sandbox",
-		Description: "Starts an isolated machine from an image (default sandbox.image) or a snapshot, on the sandbox backend (sandbox.backend; c/gvisor). Needs the editor role. " +
+		Description: "Starts an isolated machine from an image (default sandbox.image) or a snapshot, on the sandbox backend (sandbox.backend; c/gvisor or c/microvm). Needs the editor role. " +
 			"It lives until its timeout (sandbox.timeout), then sandbox.timeout_action pauses or deletes it; setTimeout moves it."},
 		func(ctx context.Context, in *createIn) (*sbOut, error) {
 			p, err := me(ctx)
@@ -136,7 +138,7 @@ func (s *Server) registerSandboxes() {
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "get-sandbox", Method: http.MethodGet, Path: "/v1/sandboxes/{id}", Tags: tags, Summary: "Get a sandbox",
-		Description: sbPullDoc + " `bootMs` is how long its start took without the pull, `pullMs` how long the pull took."},
+		Description: sbPullDoc + " `bootMs` is how long its first start took without the pull, `pullMs` how long the pull took. `startedFrom` and `startMs` are about its latest start or resume: cold, from a snapshot, from a machine that waited (pool), or its own memory (resume)."},
 		func(ctx context.Context, in *idPath) (*sbOut, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -184,11 +186,11 @@ func (s *Server) registerSandboxes() {
 	type timeoutIn struct {
 		ID   string `path:"id"`
 		Body struct {
-			TimeoutSeconds int `json:"timeoutSeconds,omitempty" minimum:"0" doc:"Its new base length (timer.baseMs), refilled now. 0: on resume, keep its base length; on timeout, sandbox.timeout."`
+			TimeoutSeconds int `json:"timeoutSeconds,omitempty" minimum:"0" doc:"Its new base length (timer.baseMs), refilled now. 0: sandbox.timeout."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "pause-sandbox", Method: http.MethodPost, Path: "/v1/sandboxes/{id}/pause", Tags: tags,
-		Summary: "Pause a sandbox", Description: "Saves its memory and files (a checkpoint) and stops it: nothing runs, resume brings it back exactly where it was. Needs a backend that checkpoints (c/gvisor)."},
+		Summary: "Pause a sandbox", Description: "Saves its memory and files (a checkpoint) and stops it: nothing runs, resume brings it back exactly where it was. Needs a backend that checkpoints (c/gvisor, c/microvm)."},
 		func(ctx context.Context, in *idPath) (*sbOut, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -203,9 +205,16 @@ func (s *Server) registerSandboxes() {
 			}
 			return &sbOut{sb}, nil
 		})
+	type resumeSandboxIn struct {
+		ID   string `path:"id"`
+		Body struct {
+			TimeoutSeconds int  `json:"timeoutSeconds,omitempty" minimum:"0" doc:"Its new base length (timer.baseMs), refilled now. 0: keep its base length."`
+			FilesOnly      bool `json:"filesOnly,omitempty" doc:"Start it anew on its saved files, without its memory: for one whose memory cannot go on, such as after the machine got another kernel. Its processes start from the beginning. Only on c/microvm."`
+		}
+	}
 	huma.Register(s.api, huma.Operation{OperationID: "resume-sandbox", Method: http.MethodPost, Path: "/v1/sandboxes/{id}/resume", Tags: tags,
 		Summary: "Resume a sandbox", Description: "Restores a paused sandbox where it left off and refills its base time (timeoutSeconds sets a new base length first; extra time stays). On a running one it only refills it (E2B connect)."},
-		func(ctx context.Context, in *timeoutIn) (*sbOut, error) {
+		func(ctx context.Context, in *resumeSandboxIn) (*sbOut, error) {
 			p, err := me(ctx)
 			if err != nil {
 				return nil, s.fail(err)
@@ -213,7 +222,11 @@ func (s *Server) registerSandboxes() {
 			if _, _, _, err := s.sandboxAccess(ctx, p, authz.Edit, in.ID); err != nil {
 				return nil, s.fail(err)
 			}
-			sb, err := m.Resume(ctx, in.ID, in.Body.TimeoutSeconds)
+			resume := m.Resume
+			if in.Body.FilesOnly {
+				resume = m.ResumeFiles
+			}
+			sb, err := resume(ctx, in.ID, in.Body.TimeoutSeconds)
 			if err != nil {
 				return nil, s.fail(err)
 			}

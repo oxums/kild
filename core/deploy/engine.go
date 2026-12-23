@@ -43,6 +43,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/activity"
+	"github.com/lu2000luk/kild/core/build"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
@@ -146,6 +147,11 @@ type Options struct {
 	Redact func(resourceID, text string) string
 	// Fleet is where services run once there are other machines (D356); nil: only here.
 	Fleet *Fleet
+	// Isolator builds in microVMs (builder.isolation, D359).
+	Isolator *build.Isolator
+	// Untrusted, when set, says whether an environment runs code nobody on the
+	// team wrote (a fork's preview). Its error keeps the build from running.
+	Untrusted func(ctx context.Context, ops store.Ops, envID string) (bool, error)
 }
 
 // Engine is the deploy engine. Build with New, call Start and Stop.
@@ -179,6 +185,8 @@ type Engine struct {
 	rel         relState     // blue-green and canary releases (release_machine.go)
 	fleet       *Fleet       // other machines (place_fleet.go); nil: none
 	pl          placeState   // what was placed lately (place.go)
+	isolator    *build.Isolator
+	untrusted   func(ctx context.Context, ops store.Ops, envID string) (bool, error)
 	placeNotify func(ctx context.Context, d *domain.Deployment, projectID, title, body string, bad bool)
 	routers     NodeRouters // routers on other machines (place_routes.go); nil: none
 	nodeRoutes  nodeRoutes
@@ -195,7 +203,7 @@ func New(o Options) *Engine {
 		o.Logs = func(string, string, string, ...string) {}
 	}
 	e := &Engine{st: o.Store, cfg: o.Config, jobs: o.Jobs, comps: o.Components, logs: o.Logs, events: o.Events, version: o.Version,
-		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, fleet: o.Fleet,
+		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, fleet: o.Fleet, isolator: o.Isolator, untrusted: o.Untrusted,
 		running: map[string]context.CancelCauseFunc{}, restarting: map[string]int{}, backoff: map[string]time.Time{}}
 	e.routes.kick = make(chan struct{}, 1)
 	// Every deployment created or moved resyncs the routes (coalesced): the
@@ -234,6 +242,10 @@ func (e *Engine) Start(ctx context.Context) {
 	go func() { defer e.wg.Done(); e.superviseLoop(ctx) }()
 	go func() { defer e.wg.Done(); e.routeLoop(ctx) }()
 	go func() { defer e.wg.Done(); e.idleLoop(ctx) }()
+	if e.isolator != nil {
+		e.wg.Add(1)
+		go func() { defer e.wg.Done(); e.isolator.Run(ctx) }()
+	}
 }
 
 // Stop ends the background loops (jobs stop with their runner).

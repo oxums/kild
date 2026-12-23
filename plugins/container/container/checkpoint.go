@@ -37,6 +37,7 @@ const (
 	labelCheckpointed = "kild.checkpointed" // the checkpoint a paused workload resumes from
 	labelResumed      = "kild.resumed"      // the checkpoint a running one was resumed from
 	checkpointMeta    = "kild-checkpoint.json"
+	checkpointTpl     = "template"       // in the folder of a template from the start of its save (TendTemplates)
 	runscImage        = "checkpoint.img" // what runsc checkpoint writes into --image-path
 )
 
@@ -53,6 +54,10 @@ type checkpointRecord struct {
 	Spec        map[string]string `json:"spec,omitempty"`        // restoreKey
 	// Nobody saw this save end, so the image may be cut short.
 	Unsure bool `json:"unsure,omitempty"`
+	// Of a VM (D359): saved before its workload started, and what its memory fits.
+	Template bool   `json:"template,omitempty"`
+	HostKey  string `json:"hostKey,omitempty"`
+	BuildKey string `json:"buildKey,omitempty"`
 }
 
 // restoreFields are the spec fields runsc's restore validation compares
@@ -145,7 +150,7 @@ func (b *backend) checkpointDir(id string) string {
 }
 
 func (b *backend) noCheckpoints() error {
-	return connect.NewError(connect.CodeUnimplemented, fmt.Errorf("%s does not checkpoint workloads (capabilities.checkpoint is NONE); sandboxes need c/gvisor", b.id()))
+	return connect.NewError(connect.CodeUnimplemented, fmt.Errorf("%s does not checkpoint workloads (capabilities.checkpoint is NONE). Pausing and snapshots need c/gvisor or c/microvm", b.id()))
 }
 
 func checkpointID(id string) error {
@@ -276,6 +281,9 @@ func (b *backend) Checkpoint(ctx context.Context, req *connect.Request[container
 		}
 		status = st.Status
 	}
+	if b.fl.VM != nil {
+		return b.saveVM(ctx, ctr, m, status)
+	}
 	if status == containerd.Stopped && !m.LeaveRunning && cutOff(dir) {
 		return b.saved(ctx, ctr, m, dir, time.Now(), true)
 	}
@@ -309,29 +317,33 @@ func (b *backend) Checkpoint(ctx context.Context, req *connect.Request[container
 
 // saved notes down a checkpoint the runtime has written.
 func (b *backend) saved(ctx context.Context, ctr containerd.Container, m *containerv1.CheckpointRequest, dir string, start time.Time, unsure bool) (*connect.Response[containerv1.CheckpointResponse], error) {
-	exit := !m.LeaveRunning
 	rec := checkpointRecord{ID: m.CheckpointId, Handle: m.Handle, CreatedMs: start.UnixMilli(), DurationMs: time.Since(start).Milliseconds(), Unsure: unsure}
 	rec.SizeBytes = dirSize(dir)
 	if sp, err := ctr.Spec(ctx); err == nil {
 		rec.Spec = restoreKey(sp)
 	}
-	if img, err := ctr.Image(ctx); err == nil {
-		rec.ImageDigest = img.Target().Digest.String()
-	}
 	b.mu.Lock()
 	rt := b.runtime
 	b.mu.Unlock()
 	rec.Runtime = runtimeID(ctx, rt)
+	return b.noteSaved(ctx, ctr, m, dir, rec)
+}
+
+func (b *backend) noteSaved(ctx context.Context, ctr containerd.Container, m *containerv1.CheckpointRequest, dir string, rec checkpointRecord) (*connect.Response[containerv1.CheckpointResponse], error) {
+	if img, err := ctr.Image(ctx); err == nil {
+		rec.ImageDigest = img.Target().Digest.String()
+	}
+	took := (time.Duration(rec.DurationMs) * time.Millisecond).String()
 	data, _ := json.Marshal(rec)
-	if err := os.WriteFile(filepath.Join(dir, checkpointMeta), data, 0o600); err != nil {
+	if err := WriteDurable(filepath.Join(dir, checkpointMeta), data); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	if exit {
+	if !m.LeaveRunning {
 		b.stopProbe(m.Handle)
 		_, _ = ctr.SetLabels(context.WithoutCancel(ctx), map[string]string{labelCheckpointed: m.CheckpointId})
-		b.sysLog(m.Handle, fmt.Sprintf("paused: saved as checkpoint %s (%s) in %s", m.CheckpointId, humanBytes(rec.SizeBytes), time.Since(start).Round(time.Millisecond)))
+		b.sysLog(m.Handle, fmt.Sprintf("paused: saved as checkpoint %s (%s) in %s", m.CheckpointId, humanBytes(rec.SizeBytes), took))
 	} else {
-		b.sysLog(m.Handle, fmt.Sprintf("snapshot %s saved (%s) in %s; still running", m.CheckpointId, humanBytes(rec.SizeBytes), time.Since(start).Round(time.Millisecond)))
+		b.sysLog(m.Handle, fmt.Sprintf("snapshot %s saved (%s) in %s; still running", m.CheckpointId, humanBytes(rec.SizeBytes), took))
 	}
 	w, err := b.describe(ctx, ctr)
 	if err != nil {
@@ -342,7 +354,7 @@ func (b *backend) saved(ctx context.Context, ctr containerd.Container, m *contai
 
 func (r checkpointRecord) proto() *containerv1.CheckpointInfo {
 	return &containerv1.CheckpointInfo{Id: r.ID, Handle: r.Handle, Kind: containerv1.Checkpoint_CHECKPOINT_MEMORY, SizeBytes: r.SizeBytes,
-		CreatedAtMs: r.CreatedMs, DurationMs: r.DurationMs, ImageDigest: r.ImageDigest}
+		CreatedAtMs: r.CreatedMs, DurationMs: r.DurationMs, ImageDigest: r.ImageDigest, HostKey: r.HostKey, BuildKey: r.BuildKey, Template: r.Template}
 }
 
 // readCheckpoint returns a checkpoint's directory, or NotFound.
@@ -370,6 +382,9 @@ func (b *backend) Restore(ctx context.Context, req *connect.Request[containerv1.
 	}
 	defer done()
 	ctr, t, err := b.task(ctx, m.Handle)
+	if connect.CodeOf(err) == connect.CodeNotFound && b.fl.VM != nil && b.opWorkload(m.Handle) != nil {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("%s was to start from its files already, and that did not work, so what its memory belongs to is gone. Start it from its files instead", m.Handle))
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -408,14 +423,24 @@ func (b *backend) Restore(ctx context.Context, req *connect.Request[containerv1.
 			}
 		}
 	}
+	undo, from := func() {}, dir
+	if b.fl.VM != nil {
+		if undo, err = b.fl.VM.Resume(ctx, m.Handle, dir); err != nil {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("resume %s from %s: %w", m.Handle, m.CheckpointId, err))
+		}
+		from = "" // the VM's own files say where its memory is
+	}
 	// Before the start, so that a running workload always says which it is: saved and ending, or resumed.
-	if _, err := ctr.SetLabels(ctx, map[string]string{labelCheckpointed: "", labelResumed: m.CheckpointId, labelStarted: strconv.FormatInt(time.Now().UnixMilli(), 10)}); err != nil {
+	if _, err := ctr.SetLabels(ctx, map[string]string{labelCheckpointed: "", labelResumed: m.CheckpointId, labelStarted: strconv.FormatInt(time.Now().UnixMilli(), 10),
+		labelStart: startLabel(&containerv1.StartInfo{Source: containerv1.StartSource_START_SOURCE_SNAPSHOT})}); err != nil {
+		undo()
 		return nil, unreadable(m.Handle, err)
 	}
-	if err := b.startTask(ctx, ctr, dir); err != nil {
-		if noAnswer(ctx, err) {
+	if err := b.startTask(ctx, ctr, from); err != nil {
+		if b.fl.VM == nil && noAnswer(ctx, err) {
 			return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("restoring %s from %s did not finish in time, or its answer was lost: %w. Ask for the same again", m.Handle, m.CheckpointId, err))
 		}
+		undo()
 		_, _ = ctr.SetLabels(context.WithoutCancel(ctx), map[string]string{labelCheckpointed: m.CheckpointId, labelResumed: ""})
 		if saved, lerr := b.loadCheckpoint(m.CheckpointId); lerr == nil && saved.Unsure {
 			err = fmt.Errorf("%w. The save it comes from was cut off (the machine or containerd stopped), so it may be incomplete. If this happens again, what was in its memory is lost", err)

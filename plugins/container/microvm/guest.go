@@ -37,7 +37,7 @@ func gone(ctx context.Context, err error) error {
 	if errors.Is(err, os.ErrDeadlineExceeded) {
 		return connect.NewError(connect.CodeDeadlineExceeded, errors.New("the VM stopped answering in the middle of it. It may be very busy, or its disk slow: try again, or raise "+requestTimeout+" in "+settingsAt))
 	}
-	return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the connection to the VM ended (%w): the workload ended meanwhile, or its kernel stopped. Look at the service's log", err))
+	return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the connection to the VM ended (%w): the workload was paused or ended meanwhile, or its kernel stopped. A command in a paused workload goes on when that resumes. Otherwise look at the service's log", err))
 }
 
 // The settings that bound how long a guest may take to answer.

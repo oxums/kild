@@ -99,6 +99,8 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild backup unpin`](/reference/cli/kild-backup-unpin/) | Let retention prune a pinned backup again |
 | [`kild backup verify`](/reference/cli/kild-backup-verify/) | Run a restore test: restore the backup into a scratch copy and check it |
 | [`kild box`](/reference/cli/kild-box/) | Start a sandbox and open a terminal in it |
+| [`kild box pool`](/reference/cli/kild-box-pool/) | Show or size the warm pool sandboxes start from |
+| [`kild box pool delete`](/reference/cli/kild-box-pool-delete/) | Delete a template; the next cold start of its kind makes a new one |
 | [`kild break-glass`](/reference/cli/kild-break-glass/) | Let a waiting deploy past approvals and freeze windows |
 | [`kild buckets`](/reference/cli/kild-buckets/) | S3 buckets: list, browse, copy files in and out, keys and presigned links |
 | [`kild buckets get`](/reference/cli/kild-buckets-get/) | Download an object (to a file named after the key, or - for stdout) |

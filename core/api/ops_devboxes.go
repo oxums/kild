@@ -142,20 +142,34 @@ func (s *Server) initDevboxes() {
 }
 
 // devboxFits refuses dev boxes on a backend that mounts disk images only
-// (microVMs) while sandbox.backend names one: a dev box's files are in a
-// directory. One whose files are in a disk image already may stay.
+// (microVMs), whether sandbox.backend names it or Kild picked it for want of
+// another: a dev box's files are in a directory. One whose files are in a disk image already may stay.
 func (s *Server) devboxFits(ctx context.Context, env sandbox.Env, driver string) error {
 	set := s.cfg.Resolve("sandbox.backend", config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: env.ProjectID}, {Scope: config.ScopeEnvironment, ID: env.ID}})
-	if set.Value == "" {
-		return nil // what Kild picks by itself takes them
+	id := set.Value
+	if id == "" {
+		var err error
+		if id, err = s.sbx().OwnBackend(ctx, env); err != nil {
+			return nil //nolint:nilerr // there is none: the start says so
+		}
 	}
 	list, err := s.containerBackends(ctx)
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(list, func(b backendInstance) bool { return b.ci.ID == set.Value })
+	i := slices.IndexFunc(list, func(b backendInstance) bool { return b.ci.ID == id })
 	if i < 0 || !list[i].wantsDisks() || slices.Contains(list[i].drivers, driver) {
 		return nil
+	}
+	const no = "That backend mounts disk images only, and a dev box keeps its files in a directory. "
+	own := fmt.Sprintf("`kild config set sandbox.backend agent:gvisor --scope environment --id %s`", env.ID)
+	refuse := func(detail string) error {
+		return &coding.Problem{Status: http.StatusConflict, Code: "backend_no_devboxes", Title: "Dev boxes do not run on this sandbox backend", Detail: detail}
+	}
+	if set.Value == "" {
+		return refuse(fmt.Sprintf("This server has no gVisor and sandbox.backend is not set, so Kild runs sandboxes on %s (%s). %s"+
+			"Add gVisor (c/gvisor) in Settings → Components: new sandboxes and dev boxes then run on it. To keep the other sandboxes in microVMs, run `kild config set sandbox.backend %s`, and for this environment %s.",
+			id, list[i].ci.Component, no, id, own))
 	}
 	where, fix := "for the whole server", "Go back to the default backend (gVisor): `kild config reset sandbox.backend`"
 	switch {
@@ -165,10 +179,9 @@ func (s *Server) devboxFits(ctx context.Context, env sandbox.Env, driver string)
 		where = fmt.Sprintf("for this %s", set.Ref.Scope)
 		fix = fmt.Sprintf("Go back to what is set above it: `kild config reset sandbox.backend --scope %s --id %s`", set.Ref.Scope, set.Ref.ID)
 	}
-	return &coding.Problem{Status: http.StatusConflict, Code: "backend_no_devboxes", Title: "Dev boxes do not run on this sandbox backend",
-		Detail: fmt.Sprintf("The setting sandbox.backend is %s (%s), set %s. That backend mounts disk images only, and a dev box keeps its files in a directory. "+
-			"%s. Or keep it, and give this environment's sandboxes and dev boxes another one: `kild config set sandbox.backend agent:gvisor --scope environment --id %s`. It is in Settings too, as Sandbox backend.",
-			set.Value, list[i].ci.Component, where, fix, env.ID)}
+	return refuse(fmt.Sprintf("The setting sandbox.backend is %s (%s), set %s. %s"+
+		"%s. Or keep it, and give this environment's sandboxes and dev boxes another one: %s. It is in Settings too, as Sandbox backend.",
+		id, list[i].ci.Component, where, no, fix, own))
 }
 
 func (s *Server) startDevboxes(ctx context.Context) { s.devboxes().Open(ctx) }
@@ -225,29 +238,9 @@ func (s *Server) devboxBuild(ctx context.Context, b coding.DevBuild) (string, er
 			return "", err
 		}
 	}
-	stream, err := bc.Build(ctx, connect.NewRequest(req))
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = stream.Close() }()
 	var result *builderv1.BuildResult
-	for stream.Receive() {
-		switch ev := stream.Msg().Event.(type) {
-		case *builderv1.BuildResponse_StepStarted:
-			b.Log("> " + ev.StepStarted.Name)
-		case *builderv1.BuildResponse_Log:
-			for _, l := range strings.Split(strings.TrimRight(ev.Log.Text, "\n"), "\n") {
-				b.Log(l)
-			}
-		case *builderv1.BuildResponse_StepFinished:
-			if ev.StepFinished.Error != "" {
-				b.Log("ERROR: " + ev.StepFinished.Error)
-			}
-		case *builderv1.BuildResponse_Result:
-			result = ev.Result
-		}
-	}
-	if err := stream.Err(); err != nil {
+	in := build.IsolatedBuild{Deployment: req.BuildId, Project: b.Env.ProjectID, Environment: b.Env.ID, Log: b.Log}
+	if err := s.deploy.Isolate(ctx, in, id, bc, req, func() (err error) { result, err = devboxBuilt(ctx, bc, req, b.Log); return err }); err != nil {
 		return "", err
 	}
 	if result.GetImageRef() == "" {
@@ -258,6 +251,32 @@ func (s *Server) devboxBuild(ctx context.Context, b coding.DevBuild) (string, er
 		img += "@" + result.Digest
 	}
 	return img, nil
+}
+
+// devboxBuilt runs the build and passes on what it says.
+func devboxBuilt(ctx context.Context, bc builderv1connect.BuilderServiceClient, req *builderv1.BuildRequest, log func(string)) (result *builderv1.BuildResult, err error) {
+	stream, err := bc.Build(ctx, connect.NewRequest(req))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = stream.Close() }()
+	for stream.Receive() {
+		switch ev := stream.Msg().Event.(type) {
+		case *builderv1.BuildResponse_StepStarted:
+			log("> " + ev.StepStarted.Name)
+		case *builderv1.BuildResponse_Log:
+			for _, l := range strings.Split(strings.TrimRight(ev.Log.Text, "\n"), "\n") {
+				log(l)
+			}
+		case *builderv1.BuildResponse_StepFinished:
+			if ev.StepFinished.Error != "" {
+				log("ERROR: " + ev.StepFinished.Error)
+			}
+		case *builderv1.BuildResponse_Result:
+			result = ev.Result
+		}
+	}
+	return result, stream.Err()
 }
 
 // devboxPlatform is what to build an image for that a node runs, nil when that

@@ -42,4 +42,8 @@ Set on the component instance (Settings › Components).
 | `startSeconds` | number | `0.8` | Start time (unit s; range 0 – 600) |
 | `stopSeconds` | number | `0.6` | Stop time (unit s; range 0 – 600) |
 | `healthSeconds` | number | `2` | Time to healthy (unit s; range 0 – 600) |
+| `warmPool` | boolean | `false` | Warm pool: Behave like a backend that starts sandboxes from templates (c/microvm). (advanced) |
+| `kernel` | string | `"6.8.0-fake"` | Kernel reported: Snapshots with memory only fit the kernel they were saved under. (advanced) |
+| `guest` | string | `"1"` | Guest version: A template made with another one still works, and a new one is made. (advanced) |
+| `templateMiB` | number | `200` | Size of a template (unit MiB; range 0 – 1.048576e+06; advanced) |
 

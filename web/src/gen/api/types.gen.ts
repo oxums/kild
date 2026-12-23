@@ -8893,6 +8893,10 @@ export type ImageChoice = {
 export type ImagePreset = {
     image: string;
     name: string;
+    /**
+     * A command (/bin/sh -c) that runs once before the image's template is saved, such as one that loads packages. Whatever it leaves is in every sandbox that starts from it, so never a secret.
+     */
+    warmup?: string;
 };
 
 export type ImageSandbox = {
@@ -12662,6 +12666,39 @@ export type Pool = {
     used: number;
 };
 
+export type PoolNode = {
+    backend: string;
+    /**
+     * What those take at most.
+     */
+    memoryBytes: number;
+    /**
+     * Free on the machine now, less what sandbox.pool.keep_free keeps. Below 0 waiting machines end.
+     */
+    memoryFree: number;
+    /**
+     * What they may take (sandbox.pool.max_memory of this machine). 0: not known.
+     */
+    memoryLimit: number;
+    name: string;
+    /**
+     * Absent: the server's own machine.
+     */
+    node?: string;
+    /**
+     * Fewer machines wait than sandbox.pool.running asks for, because of memory.
+     */
+    short?: boolean;
+    /**
+     * The templates on its disk.
+     */
+    sizeBytes: number;
+    /**
+     * Machines that run and wait.
+     */
+    waiting: number;
+};
+
 export type PoolingInBody = {
     defaultPoolSize?: number;
     enabled: boolean;
@@ -15280,6 +15317,17 @@ export type Result = {
     unmapped: Array<Unmapped> | null;
 };
 
+export type ResumeSandboxInBody = {
+    /**
+     * Start it anew on its saved files, without its memory: for one whose memory cannot go on, such as after the machine got another kernel. Its processes start from the beginning. Only on c/microvm.
+     */
+    filesOnly?: boolean;
+    /**
+     * Its new base length (timer.baseMs), refilled now. 0: keep its base length.
+     */
+    timeoutSeconds?: number;
+};
+
 export type Revision = {
     authorId?: string;
     changesetId?: string;
@@ -16194,6 +16242,18 @@ export type Sandbox = {
      */
     snapshotBeforeDelete: boolean;
     /**
+     * How long that took in milliseconds, without the image pull.
+     */
+    startMs?: number;
+    /**
+     * Why it started cold although there was a template.
+     */
+    startNote?: string;
+    /**
+     * What it runs from since it last started or resumed. cold: its image. snapshot: saved memory, its image's template (GET /v1/sandboxes/pool) or the snapshot it was made from. pool: a machine that waited for it. resume: its own memory after a pause. Absent where the backend does not say.
+     */
+    startedFrom?: 'cold' | 'snapshot' | 'pool' | 'resume';
+    /**
      * lost: its node was removed from Kild without stopping it, so it may still run on that machine.
      */
     state: 'creating' | 'running' | 'pausing' | 'paused' | 'resuming' | 'stopped' | 'failed' | 'lost';
@@ -16223,6 +16283,10 @@ export type SandboxCreate = {
     env?: {
         [key: string]: string;
     };
+    /**
+     * With snapshot: take its files and not its memory, so its processes start anew. For memory that cannot go on, such as after the machine got another kernel. Only on c/microvm.
+     */
+    filesOnly?: boolean;
     /**
      * Image to start from. Default: sandbox.image. Ignored with snapshot.
      */
@@ -16254,7 +16318,7 @@ export type SandboxCreate = {
      */
     snapshot?: string;
     /**
-     * When its timeout deletes it, save a snapshot first (a checkpoint you can start a new sandbox from). Needs a backend that checkpoints (c/gvisor); elsewhere it is deleted without one.
+     * When its timeout deletes it, save a snapshot first (a checkpoint you can start a new sandbox from). Needs a backend that checkpoints (c/gvisor, c/microvm); elsewhere it is deleted without one.
      */
     snapshotBeforeDelete?: boolean;
     /**
@@ -16361,6 +16425,68 @@ export type SandboxMetrics = {
      * Network bytes/s sent.
      */
     tx: Array<number> | null;
+};
+
+export type SandboxPool = {
+    /**
+     * Sandboxes start from templates here.
+     */
+    enabled: boolean;
+    /**
+     * sandbox.snapshot.max_bytes
+     */
+    maxBytes: number;
+    /**
+     * sandbox.pool.max_memory
+     */
+    maxMemoryPercent: number;
+    /**
+     * Cold starts of the same kinds.
+     */
+    missed: number;
+    /**
+     * Each machine with a backend that has warm starts.
+     */
+    nodes: Array<PoolNode>;
+    /**
+     * Why there are no warm starts, and how to get them.
+     */
+    reason?: string;
+    /**
+     * sandbox.pool.running
+     */
+    running: number;
+    /**
+     * Starts from a template or a waiting machine, of the templates there are.
+     */
+    served: number;
+    /**
+     * sandbox.pool.snapshots
+     */
+    snapshots: number;
+    /**
+     * Used last first.
+     */
+    templates: Array<Template>;
+};
+
+export type SandboxPoolSet = {
+    /**
+     * sandbox.snapshot.max_bytes: the most disk space of a machine templates may take.
+     */
+    maxBytes?: number;
+    /**
+     * sandbox.pool.max_memory: the most of a machine's memory those may take.
+     */
+    maxMemoryPercent?: number;
+    /**
+     * sandbox.pool.running: machines per template that run already.
+     */
+    running?: number;
+    /**
+     * sandbox.pool.snapshots: copies of each template that wait on disk. 0: no templates, every sandbox starts cold.
+     */
+    snapshots?: number;
 };
 
 export type SandboxPort = {
@@ -18838,6 +18964,79 @@ export type Telemetry = {
     traces?: boolean;
 };
 
+export type Template = {
+    backend: string;
+    /**
+     * Copies of its disk that wait for a sandbox (sandbox.pool.snapshots).
+     */
+    copies: number;
+    cpu: number;
+    environmentId: string;
+    /**
+     * Why the last try to make one failed, and what to do.
+     */
+    error?: string;
+    /**
+     * sbtpl_… id, the same as long as image, size, network, environment and backend are.
+     */
+    id: string;
+    image: string;
+    /**
+     * Sandboxes that run on its memory now.
+     */
+    inUse: number;
+    /**
+     * Why the last of those was cold.
+     */
+    lastMiss?: string;
+    madeAt?: string;
+    /**
+     * One is being made now.
+     */
+    making?: boolean;
+    memoryBytes: number;
+    /**
+     * Starts of the same kind that were cold.
+     */
+    missed: number;
+    network: string;
+    /**
+     * The node it is on. Absent: the server's own machine.
+     */
+    node?: string;
+    nodeName?: string;
+    projectId: string;
+    /**
+     * Starts that came from it or from a waiting machine.
+     */
+    served: number;
+    /**
+     * On the machine's disk, with the copies that wait.
+     */
+    sizeBytes: number;
+    /**
+     * Why a new one is made although this one serves.
+     */
+    stale?: string;
+    /**
+     * ready: sandboxes start from it, also while a newer one is made.
+     */
+    state: 'making' | 'ready' | 'failed';
+    usedAt: string;
+    /**
+     * Machines that run and wait for a sandbox (sandbox.pool.running).
+     */
+    waiting: number;
+    /**
+     * The command that ran before it was saved (warmup of the image's preset).
+     */
+    warmup?: string;
+    /**
+     * The warm-up command failed, so this is a plain snapshot after the boot.
+     */
+    warmupError?: string;
+};
+
 export type TemplateBackup = {
     dump: Array<string> | null;
     restore: Array<string> | null;
@@ -19442,7 +19641,7 @@ export type TimeAdded = {
 
 export type TimeoutInBody = {
     /**
-     * Its new base length (timer.baseMs), refilled now. 0: on resume, keep its base length; on timeout, sandbox.timeout.
+     * Its new base length (timer.baseMs), refilled now. 0: sandbox.timeout.
      */
     timeoutSeconds?: number;
 };
@@ -42934,6 +43133,86 @@ export type DeleteSandboxSnapshotResponses = {
 
 export type DeleteSandboxSnapshotResponse = DeleteSandboxSnapshotResponses[keyof DeleteSandboxSnapshotResponses];
 
+export type GetSandboxPoolData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/sandboxes/pool';
+};
+
+export type GetSandboxPoolErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetSandboxPoolError = GetSandboxPoolErrors[keyof GetSandboxPoolErrors];
+
+export type GetSandboxPoolResponses = {
+    /**
+     * OK
+     */
+    200: SandboxPool;
+};
+
+export type GetSandboxPoolResponse = GetSandboxPoolResponses[keyof GetSandboxPoolResponses];
+
+export type SetSandboxPoolData = {
+    body: SandboxPoolSet;
+    path?: never;
+    query?: never;
+    url: '/v1/sandboxes/pool';
+};
+
+export type SetSandboxPoolErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetSandboxPoolError = SetSandboxPoolErrors[keyof SetSandboxPoolErrors];
+
+export type SetSandboxPoolResponses = {
+    /**
+     * OK
+     */
+    200: SandboxPool;
+};
+
+export type SetSandboxPoolResponse = SetSandboxPoolResponses[keyof SetSandboxPoolResponses];
+
+export type DeleteSandboxTemplateData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/pool/templates/{id}';
+};
+
+export type DeleteSandboxTemplateErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteSandboxTemplateError = DeleteSandboxTemplateErrors[keyof DeleteSandboxTemplateErrors];
+
+export type DeleteSandboxTemplateResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteSandboxTemplateResponse = DeleteSandboxTemplateResponses[keyof DeleteSandboxTemplateResponses];
+
 export type DeleteSandboxData = {
     body?: never;
     path: {
@@ -43312,7 +43591,7 @@ export type UnexposeSandboxPortResponses = {
 export type UnexposeSandboxPortResponse = UnexposeSandboxPortResponses[keyof UnexposeSandboxPortResponses];
 
 export type ResumeSandboxData = {
-    body: TimeoutInBody;
+    body: ResumeSandboxInBody;
     path: {
         id: string;
     };

@@ -2,6 +2,7 @@ package microvm
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"connectrpc.com/connect"
 
 	guestv1 "github.com/lu2000luk/kild/gen/kild/guest/v1"
+	"github.com/lu2000luk/kild/plugins/container/container"
 )
 
 // machine is the Firecracker process of a VM.
@@ -23,6 +25,8 @@ type machine interface {
 	Gone() <-chan struct{} // closed when it ended
 	Kill()
 	Grow(ctx context.Context, volume int) error // its disk file is longer now
+	Resume(ctx context.Context) error           // after it was loaded or saved: until then it stands still
+	Save(ctx context.Context, exit bool) error  // its memory and its disk, into its snapshot folder; exit: and it ends
 	Console() []string                          // the last lines of the console
 	Why() string                                // what the host knows about a sudden end; "": nothing
 }
@@ -39,8 +43,10 @@ const (
 // goroutine (loop) owns all of it; the others only read connections.
 type session struct {
 	v              *vmFile
+	config         string // where v came from
 	dir            runDir
 	vm             machine
+	net            *guestNet
 	stdout, stderr io.Writer
 	clock          func() (wall time.Time, mono time.Duration) // mono stands still while the host sleeps
 
@@ -69,6 +75,24 @@ type session struct {
 	lastWall time.Time
 	lastMono time.Duration
 	output   sync.WaitGroup
+
+	// Around a snapshot (wake, save, claim).
+	still    bool             // the VM or its workload stands still: it is told nothing but to go on
+	held     bool             // it is ready, and waits for a claim or for being saved
+	busy     bool             // with one of these; the next one has to wait
+	saved    bool             // it ends because everything it was is saved
+	asking   *guestv1.ToGuest // told again on each new connection until it is answered (ask)
+	nudge    <-chan time.Time
+	patience time.Duration
+	limit    <-chan time.Time
+	late     bool
+	quiesced *guestv1.Quiesced
+	warmed   *guestv1.WarmedUp
+	renewed  bool
+	saving   chan error
+	saveErr  error
+	outMu    sync.Mutex
+	outStop  context.CancelFunc // cuts the connection that brings the output
 }
 
 type incoming struct {
@@ -84,9 +108,11 @@ type redial struct {
 }
 
 type request struct {
-	Op     string `json:"op"` // start | kill | state (an error unless the workload runs)
+	Op     string `json:"op"` // start | kill | state (an error unless the workload runs) | save | claim
 	Signal int    `json:"signal,omitempty"`
 	All    bool   `json:"all,omitempty"`
+	Exit   bool   `json:"exit,omitempty"`    // save: the VM ends when it is saved
+	Limit  int    `json:"limitMs,omitempty"` // save: who asked waits this long
 	reply  chan error
 }
 
@@ -96,7 +122,7 @@ type reply struct {
 
 func newSession(v *vmFile, dir runDir, vm machine, stdout, stderr io.Writer) *session {
 	begun := time.Now()
-	s := &session{v: v, dir: dir, vm: vm, stdout: stdout, stderr: stderr, begun: begun, in: make(chan incoming), requests: make(chan request), redials: make(chan redial),
+	s := &session{v: v, dir: dir, vm: vm, stdout: stdout, stderr: stderr, begun: begun, in: make(chan incoming), requests: make(chan request), redials: make(chan redial), outStop: func() {},
 		clock: func() (time.Time, time.Duration) { n := time.Now(); return n.Round(0), n.Sub(begun) }}
 	for _, d := range v.Volumes {
 		s.sizes = append(s.sizes, fileSize(d.Path))
@@ -168,6 +194,9 @@ func (s *session) read(c *guestConn) {
 }
 
 func (s *session) tell(m *guestv1.ToGuest) error {
+	if s.ctl == nil {
+		return errGone
+	}
 	_ = s.ctl.SetWriteDeadline(time.Now().Add(ms(s.v.GraceMs))) // a guest that does not read must not stop this side
 	err := s.ctl.send(m)
 	if errors.Is(err, os.ErrDeadlineExceeded) {
@@ -178,25 +207,71 @@ func (s *session) tell(m *guestv1.ToGuest) error {
 
 // deliver tells the guest m, now or as soon as it can be reached again.
 func (s *session) deliver(m *guestv1.ToGuest) {
-	if s.broken || s.tell(m) != nil {
+	if s.broken || s.still || s.tell(m) != nil {
 		s.later = append(s.later, m)
 	}
 }
 
-// boot waits for the guest and hands it the workload, up to where it can start.
-func (s *session) boot(net *guestNet) (*bootFile, error) {
-	fail := func(err error) (*bootFile, error) { return nil, s.explainBoot(err) }
-	ctl, hello, err := s.dial(ms(s.v.BootMs))
-	if err != nil {
-		return fail(err)
+func (s *session) deliverLater() {
+	later := s.later
+	s.later = nil
+	for _, m := range later {
+		s.deliver(m)
 	}
-	s.use(ctl, hello)
+}
+
+// boot waits for the guest and hands it the workload, up to where it can start.
+// One with saved memory goes on from there: the memory of a workload that ran
+// already stands still until start, and that of a template is made this VM's own.
+func (s *session) boot(net *guestNet) (*bootFile, error) {
+	s.net = net
+	l := s.v.Load
+	if l == nil {
+		ctl, hello, err := s.dial(ms(s.v.BootMs))
+		if err != nil {
+			return nil, s.explainBoot(err)
+		}
+		s.use(ctl, hello)
+		b, err := s.prepare()
+		if err == nil && s.v.Hold {
+			err = s.runFirst(s.v.Warmup, s.v.WarmupMs, "warm-up")
+		}
+		return b, err
+	}
+	s.still = true
+	if !l.Template {
+		b := l.Boot
+		return &b, nil
+	}
+	if err := s.wake(&guestv1.Renew{Template: true, MachineId: l.Machine, BootId: l.BootID}, 0); err != nil {
+		return nil, s.explainBoot(err)
+	}
+	if s.v.Hold { // Claim does the rest
+		b := l.Boot
+		b.BootMs = time.Since(s.begun).Milliseconds()
+		return &b, nil
+	}
+	return s.prepare()
+}
+
+// configured is the workload as the guest gets it.
+func (s *session) configured() (*guestv1.Configure, error) {
 	c, err := s.v.configure()
 	if err != nil {
 		return nil, fmt.Errorf("the VM's configuration is damaged: %w", err)
 	}
 	c.StopTimeoutMs = uint32(max(1, s.v.StopMs)) //nolint:gosec // bounded by the settings
-	net.addTo(c)
+	s.net.addTo(c)
+	return c, nil
+}
+
+// prepare gives a guest that has no workload its workload, up to where it can start.
+func (s *session) prepare() (*bootFile, error) {
+	fail := func(err error) (*bootFile, error) { return nil, s.explainBoot(err) }
+	c, err := s.configured()
+	if err != nil {
+		return nil, err
+	}
 	if err := s.tell(&guestv1.ToGuest{Msg: &guestv1.ToGuest_Configure{Configure: c}}); err != nil {
 		return fail(err)
 	}
@@ -229,8 +304,6 @@ func (s *session) boot(net *guestNet) (*bootFile, error) {
 			b.Volumes = append(b.Volumes, bootVolume{Index: int(v.Index), Outcome: printable(v.Outcome, 20), Owner: printable(v.Owner, 30), Files: v.Files, Bytes: v.Bytes})
 		}
 	}
-	s.output.Add(1)
-	go s.copyOutput()
 	return b, nil
 }
 
@@ -326,6 +399,12 @@ func (s *session) loop(done func() bool) {
 			s.grow()
 		case <-clock.C:
 			s.setClock()
+		case <-s.nudge:
+			s.poke()
+		case <-s.limit:
+			s.limit, s.late = nil, true
+		case s.saveErr = <-s.saving:
+			s.saving = nil
 		case <-s.deadline:
 			s.deadline = nil
 			switch {
@@ -365,6 +444,12 @@ func (s *session) incoming(in incoming) {
 		s.oomKills = m.OomKill.Count
 	case *guestv1.FromGuest_Grown:
 		s.grown(m.Grown)
+	case *guestv1.FromGuest_WarmedUp:
+		s.warmed = m.WarmedUp
+	case *guestv1.FromGuest_Quiesced:
+		s.quiesced = m.Quiesced
+	case *guestv1.FromGuest_Renewed:
+		s.renewed = true
 	}
 }
 
@@ -375,28 +460,41 @@ func (s *session) lost(err error) {
 	var ge guestError
 	switch {
 	case s.exited != nil:
+	case errors.As(err, &ge) && s.asking.GetQuiesce() != nil: // it was not stopped, so it goes on
+		s.quiesced = &guestv1.Quiesced{Error: ge.msg}
+		s.redial(ms(s.v.SilenceMs))
+	case errors.As(err, &ge) && s.asking != nil: // it cannot go on as somebody of its own, so it does not go on
+		s.failed = ge
+		s.vm.Kill()
 	case errors.As(err, &ge) && !s.started:
 		s.failed = ge
 		s.answerStart(ge)
 		if s.prepared != nil { // a command that is not there, say: the VM has nothing more to do
 			s.vm.Kill()
 		}
-	case s.prepared == nil:
+	case s.prepared == nil && s.asking == nil && !s.held:
 		s.failed = err
 	default:
-		s.broken = true
-		_ = s.ctl.Close() // or the guest would count it among its connections for good
-		go func() {
-			c, hello, err := s.dial(ms(s.v.SilenceMs))
-			select {
-			case s.redials <- redial{c, hello, err}:
-			case <-s.vm.Gone():
-				if c != nil {
-					_ = c.Close()
-				}
-			}
-		}()
+		s.redial(ms(s.v.SilenceMs))
 	}
+}
+
+// redial makes a new control connection, behind the loop.
+func (s *session) redial(limit time.Duration) {
+	s.broken = true
+	if s.ctl != nil {
+		_ = s.ctl.Close() // or the guest would count it among its connections for good
+	}
+	go func() {
+		c, hello, err := s.dial(limit)
+		select {
+		case s.redials <- redial{c, hello, err}:
+		case <-s.vm.Gone():
+			if c != nil {
+				_ = c.Close()
+			}
+		}
+	}()
 }
 
 func (s *session) redialled(r redial) {
@@ -408,14 +506,14 @@ func (s *session) redialled(r redial) {
 	}
 	s.use(r.c, r.hello)
 	s.broken, s.missed, s.heard = false, 0, true
+	if s.asking != nil {
+		_ = s.tell(s.asking)
+		return // the rest once it is answered
+	}
 	if s.starting != nil { // asked again: the guest answers it again
 		_ = s.tell(startMsg)
 	}
-	later := s.later
-	s.later = nil
-	for _, m := range later {
-		s.deliver(m)
-	}
+	s.deliverLater()
 }
 
 var startMsg = &guestv1.ToGuest{Msg: &guestv1.ToGuest_Start{Start: &guestv1.Start{}}}
@@ -444,7 +542,7 @@ func (s *session) ping() {
 		}
 	}
 	s.lastWall, s.lastMono = wall, mono
-	if s.exited != nil || s.broken { // a broken connection has a limit of its own
+	if s.exited != nil || s.broken || s.still || s.asking != nil { // these have limits of their own
 		return
 	}
 	if s.heard {
@@ -457,12 +555,16 @@ func (s *session) ping() {
 		s.giveUp()
 		return
 	}
+	s.sendPing()
+}
+
+func (s *session) sendPing() {
 	s.pings++
 	_ = s.tell(&guestv1.ToGuest{Msg: &guestv1.ToGuest_Ping{Ping: &guestv1.Ping{Id: s.pings}}}) // a broken one shows in read
 }
 
 func (s *session) setClock() {
-	if s.exited == nil {
+	if s.exited == nil && !s.still {
 		wall, _ := s.clock()
 		_ = s.tell(&guestv1.ToGuest{Msg: &guestv1.ToGuest_SetClock{SetClock: &guestv1.SetClock{UnixNs: wall.UnixNano()}}})
 	}
@@ -470,7 +572,7 @@ func (s *session) setClock() {
 
 // grow looks for volumes whose driver made their disk longer.
 func (s *session) grow() {
-	if s.exited != nil || s.prepared == nil || s.broken {
+	if s.exited != nil || s.prepared == nil || s.broken || s.still || s.asking != nil {
 		return
 	}
 	for i, d := range s.v.Volumes {
@@ -509,23 +611,29 @@ func (s *session) note(format string, a ...any) {
 
 func (s *session) request(r request) {
 	switch r.Op {
-	case "start":
-		if s.failed != nil {
-			r.reply <- s.failed
+	case "start", "save", "claim":
+		if s.busy {
+			r.reply <- errBusy
 			return
 		}
-		if s.starting != nil || s.started {
-			r.reply <- errors.New("the VM cannot start its workload twice")
-			return
-		}
-		s.starting = r.reply
-		if !s.broken {
-			_ = s.tell(startMsg) // a broken connection shows in read, and the next one is told
+		s.busy = true
+		defer func() { s.busy = false }()
+		switch r.Op {
+		case "start":
+			s.start(r.reply)
+		case "claim":
+			s.claim(r.reply)
+		default:
+			limit := ms(s.v.SaveMs)
+			if r.Limit > 0 {
+				limit = min(limit, ms(r.Limit))
+			}
+			r.reply <- s.save(r.Exit, limit)
 		}
 	case "kill":
 		r.reply <- s.kill(r)
 	case "state":
-		if !s.started || s.exited != nil {
+		if !s.started && !s.held || s.exited != nil {
 			r.reply <- errNotRunning
 			return
 		}
@@ -539,6 +647,11 @@ func (s *session) kill(r request) error {
 	if s.exited != nil {
 		return errNotRunning
 	}
+	if s.held { // nothing of anybody's is in it
+		s.killed = true
+		s.vm.Kill()
+		return nil
+	}
 	if r.Signal != sigkill {
 		if !s.started {
 			return nil // nothing to signal yet
@@ -547,7 +660,7 @@ func (s *session) kill(r request) error {
 		return nil
 	}
 	s.killed = true
-	if !s.started {
+	if !s.started || s.still { // one that stands still has written everything
 		s.vm.Kill()
 		return nil
 	}
@@ -560,8 +673,285 @@ func (s *session) kill(r request) error {
 	return nil // whether the guest heard it or not, the deadline ends it
 }
 
+// ask tells the guest something and serves the VM until done. A VM that was saved
+// or loaded forgets its connections, one that was made a moment ago too, and
+// neither side has to hear of it (virtio's transport reset). So the guest is
+// asked on each new connection again, and one on which nothing comes back is
+// given up soon. The guest does what it is asked twice only once.
+func (s *session) ask(m *guestv1.ToGuest, limit time.Duration, done func() bool) error {
+	s.asking, s.heard, s.late, s.patience = m, false, false, attemptTimeout
+	s.nudge, s.limit = time.After(s.patience), time.After(limit)
+	if !s.broken {
+		_ = s.tell(m) // a broken connection shows in read, and the next one is told
+		s.sendPing()
+	}
+	s.loop(func() bool { return done() || s.failed != nil || s.exited != nil || s.late })
+	s.asking, s.nudge, s.limit, s.heard, s.missed = nil, nil, nil, true, 0
+	switch {
+	case done():
+		if !s.broken {
+			s.deliverLater()
+		}
+		return nil
+	case s.failed != nil:
+		return s.failed
+	case s.exited != nil:
+		return errNotRunning
+	case s.late:
+		return errSilent
+	}
+	return errGone
+}
+
+// poke gives up a connection on which nothing came since the last time.
+func (s *session) poke() {
+	switch {
+	case s.broken: // a new one is on its way
+	case s.heard:
+		s.heard = false
+		s.sendPing()
+	default:
+		_ = s.ctl.Close()
+		s.patience *= 2 // a machine that is very slow gets through in the end
+	}
+	s.nudge = time.After(s.patience)
+}
+
+// runFirst runs a command in the guest before the workload.
+func (s *session) runFirst(args []string, limitMs int, what string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	s.warmed = nil
+	err := s.ask(&guestv1.ToGuest{Msg: &guestv1.ToGuest_WarmUp{WarmUp: &guestv1.WarmUp{Args: args, TimeoutMs: uint32(max(1, limitMs))}}}, ms(limitMs)+ms(s.v.SilenceMs), func() bool { return s.warmed != nil }) //nolint:gosec // bounded by the settings
+	if err != nil {
+		return fmt.Errorf("run the %s: %w", what, err)
+	}
+	said := "It wrote nothing"
+	if o := printable(s.warmed.Output, 1000); o != "" {
+		said = "It wrote: " + o
+	}
+	switch cmd := printable(strings.Join(args, " "), 200); {
+	case s.warmed.TimedOut:
+		return fmt.Errorf("the %s `%s` did not end within %s and was stopped. %s", what, cmd, ms(limitMs), said)
+	case s.warmed.Code != 0:
+		return fmt.Errorf("the %s `%s` ended with exit code %d. %s", what, cmd, s.warmed.Code, said)
+	}
+	return nil
+}
+
+// wake lets a VM go on that was loaded or saved. Before anything in it does, it
+// gets random numbers of its own and the time, and is told who it is.
+func (s *session) wake(r *guestv1.Renew, hookMs int) error {
+	ctx, cancel := context.WithTimeout(context.Background(), ms(s.v.GraceMs))
+	err := s.vm.Resume(ctx)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("let the VM go on: %w", err)
+	}
+	s.redial(ms(s.v.BootMs))
+	return s.renew(r, ms(s.v.BootMs)+ms(hookMs))
+}
+
+func (s *session) renew(r *guestv1.Renew, limit time.Duration) error {
+	wall, _ := s.clock()
+	r.Entropy, r.UnixNs = make([]byte, 64), wall.UnixNano()
+	_, _ = rand.Read(r.Entropy) // never fails (crypto/rand)
+	s.renewed = false
+	if err := s.ask(&guestv1.ToGuest{Msg: &guestv1.ToGuest_Renew{Renew: r}}, limit, func() bool { return s.renewed }); err != nil {
+		return err
+	}
+	s.still = false
+	s.cutOutput()
+	s.setClock() // what was sent above may be a moment old by now
+	s.deliverLater()
+	return nil
+}
+
+// cutOutput ends the connection that brings the output: it is from before the
+// VM went on, and only this side still has it.
+func (s *session) cutOutput() {
+	s.outMu.Lock()
+	defer s.outMu.Unlock()
+	s.outStop()
+}
+
+func (s *session) start(reply chan error) {
+	switch {
+	case s.failed != nil:
+		reply <- s.failed
+	case s.starting != nil || s.started || s.held:
+		reply <- errors.New("the VM cannot start its workload twice")
+	case s.v.Hold:
+		s.held = true
+		reply <- nil
+	case s.v.Load != nil && !s.v.Load.Template:
+		reply <- s.goOn()
+	default:
+		if s.v.Load != nil {
+			if err := s.runFirst(s.v.Hook, s.v.HookMs, "resume hook"); err != nil {
+				s.failed = err
+				s.vm.Kill()
+				reply <- err
+				return
+			}
+		}
+		s.launch(reply)
+	}
+}
+
+// launch starts the workload; reply hears of it.
+func (s *session) launch(reply chan error) {
+	s.showOutput()
+	s.starting = reply
+	if !s.broken {
+		_ = s.tell(startMsg) // a broken connection shows in read, and the next one is told
+	}
+}
+
+// goOn lets a workload go on from its saved memory.
+func (s *session) goOn() error {
+	c, err := s.configured()
+	l := s.v.Load
+	if err == nil && l.Mark != "" {
+		if err = container.WriteDurable(l.Mark, nil); err != nil {
+			err = fmt.Errorf("note that the snapshot is used: %w", err)
+		}
+	}
+	if err == nil {
+		err = s.wake(&guestv1.Renew{MachineId: l.Machine, BootId: l.BootID, Hostname: c.Hostname, Network: c.Network, Env: c.Env, Hook: s.v.Hook, HookTimeoutMs: uint32(max(1, s.v.HookMs))}, s.v.HookMs) //nolint:gosec // bounded by the settings
+	}
+	if err != nil {
+		s.failed = s.explainBoot(err)
+		s.vm.Kill()
+		return s.failed
+	}
+	s.prepared, s.started = &guestv1.Prepared{}, true
+	s.showOutput()
+	return nil
+}
+
+// save writes the VM into its snapshot folder. exit: it ends then. Otherwise,
+// and when it cannot be saved within limit, it goes on: whoever asked is not
+// there any more after that, and would find a workload gone that it takes for running.
+func (s *session) save(exit bool, limit time.Duration) error {
+	if s.exited != nil || s.deadline != nil || !s.started && !s.held {
+		return errNotRunning
+	}
+	end := time.Now().Add(limit)
+	if err := s.quiesce(); err != nil {
+		return err
+	}
+	tooLong := fmt.Errorf("the VM could not be saved within %s (saveTimeoutMs in the c/microvm settings, and sandbox.save_timeout for a sandbox). It needs about a second per GiB of memory on a fast disk", limit.Round(time.Millisecond))
+	if time.Until(end) <= 0 { // its workload stands still, and the VM does not yet
+		if err := s.renew(&guestv1.Renew{SameVm: true}, ms(s.v.GraceMs)); err != nil {
+			s.dead = "the workload did not go on after it could not be saved, and its VM was switched off: " + err.Error()
+			s.vm.Kill()
+			return errors.Join(tooLong, errors.New(s.dead))
+		}
+		return tooLong
+	}
+	_ = s.ctl.Close() // the VM forgets it
+	s.ctl, s.broken = nil, true
+	ctx, cancel := context.WithDeadline(context.Background(), end)
+	defer cancel()
+	result := make(chan error, 1)
+	s.saving = result
+	go func() { result <- s.vm.Save(ctx, exit) }()
+	s.loop(func() bool { return s.saving == nil })
+	err := s.saveErr
+	if s.saving != nil { // the VM is gone, as it should be with exit
+		s.saving, err = nil, <-result
+	}
+	select {
+	case <-s.vm.Gone():
+		if err == nil && exit {
+			s.saved = true
+			return nil
+		}
+		return errors.Join(errors.New("the VM ended while it was being saved"), err)
+	default:
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		err = fmt.Errorf("%w: %w", tooLong, err)
+	}
+	if werr := s.wake(&guestv1.Renew{SameVm: true}, 0); werr != nil {
+		s.dead = "the VM did not go on after it was saved, and was switched off: " + werr.Error()
+		s.vm.Kill()
+		return errors.Join(err, errors.New(s.dead))
+	}
+	return err
+}
+
+// quiesce makes the workload stand still. When it cannot, the workload goes on.
+func (s *session) quiesce() error {
+	s.quiesced = nil
+	err := s.ask(&guestv1.ToGuest{Msg: &guestv1.ToGuest_Quiesce{Quiesce: &guestv1.Quiesce{}}}, ms(s.v.SaveMs), func() bool { return s.quiesced != nil })
+	switch {
+	case errors.Is(err, errSilent):
+		s.dead = fmt.Sprintf("the VM did not write its files to its disks within %s (saveTimeoutMs in the c/microvm settings) and was switched off: a disk of this machine does not answer", ms(s.v.SaveMs))
+		s.vm.Kill()
+		return errors.New(s.dead)
+	case err != nil:
+		return err
+	case s.quiesced.Error != "":
+		return errors.New(printable(s.quiesced.Error, 1000))
+	}
+	s.still = true
+	return nil
+}
+
+// claim gives a VM that waits its workload: what is in the VM's file now.
+func (s *session) claim(reply chan error) {
+	if !s.held || s.failed != nil {
+		reply <- errors.New("the VM does not wait for a workload")
+		return
+	}
+	if err := s.take(); err != nil {
+		s.failed = err
+		s.vm.Kill()
+		reply <- err
+		return
+	}
+	s.launch(reply)
+}
+
+func (s *session) take() error {
+	var v vmFile
+	if err := readJSON(s.config, &v); err != nil {
+		return err
+	}
+	s.held, s.begun = false, time.Now()
+	s.v.Configure, s.v.Files, s.v.Hook, s.v.HookMs = v.Configure, v.Files, v.Hook, v.HookMs
+	if s.prepared != nil { // it was made ready as the template it was meant to be
+		if err := s.quiesce(); err != nil {
+			return err
+		}
+		if err := s.renew(&guestv1.Renew{Template: true, MachineId: newID(), BootId: newUUID()}, ms(s.v.BootMs)); err != nil {
+			return err
+		}
+		s.prepared = nil
+	}
+	b, err := s.prepare()
+	if err != nil {
+		return err
+	}
+	if err := writeJSON(s.dir.boot(), b); err != nil {
+		return err
+	}
+	return s.runFirst(s.v.Hook, s.v.HookMs, "resume hook")
+}
+
 // errNotRunning is in runc's words: containerd's shim knows them.
 var errNotRunning = errors.New("container not running")
+
+var errBusy = errors.New("the VM is being saved or resumed right now. Ask again in a moment")
+
+// showOutput starts to hand on what the workload writes.
+func (s *session) showOutput() {
+	s.output.Add(1)
+	go s.copyOutput()
+}
 
 // copyOutput hands on what the workload writes. It reads no faster than it can
 // write, so a workload that floods its log is slowed down, and nothing else is.
@@ -573,15 +963,22 @@ func (s *session) copyOutput() {
 			return
 		default:
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), ms(s.v.SilenceMs))
+		cut, stop := context.WithCancel(context.Background())
+		s.outMu.Lock()
+		s.outStop = stop
+		s.outMu.Unlock()
+		ctx, cancel := context.WithTimeout(cut, ms(s.v.SilenceMs))
 		c, _, err := open(ctx, s.dir.vsock(), &guestv1.Open{What: &guestv1.Open_Output{Output: &guestv1.Output{}}})
 		cancel()
 		if err == nil {
+			undo := closeOn(cut, c)
 			err = copyFrames(c, s.stdout, s.stderr)
+			undo()
 			_ = c.Close()
-			if err == nil {
-				return
-			}
+		}
+		stop()
+		if err == nil {
+			return
 		}
 		select {
 		case <-s.vm.Gone():
@@ -632,7 +1029,7 @@ func (s *session) run() endFile {
 		return end
 	case s.dead != "":
 		return endFile{Code: 128 + sigkill, Message: s.dead}
-	case s.killed:
+	case s.killed || s.saved:
 		return endFile{Code: 128 + sigkill}
 	case s.failed != nil:
 		return endFile{Code: crashCode, Message: s.failed.Error()}

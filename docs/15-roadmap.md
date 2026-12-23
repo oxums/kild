@@ -162,7 +162,7 @@ Build plan: [33-p4-build.md](33-p4-build.md). No machines are rented for the exi
 
 | Area | Deliverables |
 |---|---|
-| MicroVMs | `c/microvm` with the Rust guest init and `v/image` (built 2026-12-22, D357, and green in CI with real VMs on amd64; its guest kernel and init are not released yet); sandbox snapshots and warm pools; builds inside a microVM as an option |
+| MicroVMs | `c/microvm` with the Rust guest init and `v/image` (built 2026-12-22, D357, and green in CI with real VMs on amd64; its guest kernel and init are not released yet); sandboxes that start from a saved VM, pause with their memory, and a warm pool; builds inside a microVM as an option (both built 2026-12-23, D359, with real VMs in CI on amd64; the time on a machine of its own is not measured) |
 | Multi-node | Agent join (built 2026-12-22, D350: sandboxes, coding tasks and dev boxes run on other nodes; green in CI; dev boxes there have their editor, ports and Dockerfile builds since D371), the WireGuard mesh and registry access for other nodes (built 2026-12-22, D353; green in CI with real packets), placement: replicas across nodes and regions, routers on several nodes, moving volumes, lost nodes (built 2026-12-22, D356; green in CI on two machines) |
 | Databases | Postgres high availability and conversion; point-in-time recovery (built 2026-12-22, D351; green in CI against real Postgres 13 and 19); guided major upgrades (built 2026-12-22, D364; green in CI on real images from Postgres 12 to 19) |
 | More components | `f/wasm` (WASM functions, phases W0 to W5 below, D123: built); the remaining `f/source` presets (Go, Rust, PHP, Ruby, Java, .NET: built 2026-12-22, D361; their CI job has not run yet) |

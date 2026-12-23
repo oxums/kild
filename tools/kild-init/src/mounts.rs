@@ -16,8 +16,17 @@ pub const ROOT: &str = "/workload";
 pub const VOLUMES: &str = "/volumes";
 pub const FILES: &str = "/files";
 
+/// Where Linux tells its boot id, and the file that is shown there in a VM that was copied (D359).
+pub const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
+pub const BOOT_ID_FILE: &str = "/files/boot_id";
+
 /// A volume's filesystem has the data in this directory: its lost+found is then never seen.
 pub const DATA: &str = "data";
+
+/// Where the content of Configure.scratch[i] is.
+pub fn scratch(i: usize) -> String {
+    format!("{DISK}/scratch/{i}")
+}
 
 #[derive(Debug, PartialEq)]
 pub struct Mount {
@@ -27,18 +36,22 @@ pub struct Mount {
     pub data: String,
 }
 
-pub fn filesystems(shm_bytes: u64) -> Vec<Mount> {
+pub fn filesystems(shm_bytes: u64, nested: bool) -> Vec<Mount> {
     let m = |kind, target, flags, data: &str| Mount { kind, target, flags, data: data.to_owned() };
     let shm = if shm_bytes == 0 { 64 << 20 } else { shm_bytes };
-    vec![
+    let mut all = vec![
         m("proc", "/proc", NOSUID | NOEXEC | NODEV, ""),
         m("tmpfs", "/dev", NOSUID | STRICTATIME, "mode=755,size=65536k"),
         m("devpts", "/dev/pts", NOSUID | NOEXEC, "newinstance,ptmxmode=0666,mode=0620,gid=5"),
         m("tmpfs", "/dev/shm", NOSUID | NOEXEC | NODEV, &format!("mode=1777,size={shm}")),
         m("mqueue", "/dev/mqueue", NOSUID | NOEXEC | NODEV, ""),
-        m("sysfs", "/sys", NOSUID | NOEXEC | NODEV | RDONLY, ""),
+        m("sysfs", "/sys", NOSUID | NOEXEC | NODEV | if nested { 0 } else { RDONLY }, ""),
         m("tmpfs", "/run", NOSUID | STRICTATIME, "mode=755,size=65536k"),
-    ]
+    ];
+    if nested {
+        all.push(m("cgroup2", "/sys/fs/cgroup", NOSUID | NOEXEC | NODEV, ""));
+    }
+    all
 }
 
 /// Device nodes: name, major, minor.
@@ -91,6 +104,9 @@ pub fn binds(c: &Configure) -> Vec<Bind> {
         out.push(Bind { source, target: v.path.clone(), read_only: v.read_only, is_dir: true });
     }
     out.extend(c.files.iter().enumerate().map(|(i, f)| file(&i.to_string(), &f.path)));
+    let scratch =
+        |(i, p): (usize, &String)| Bind { source: scratch(i), target: p.clone(), read_only: false, is_dir: true };
+    out.extend(c.scratch.iter().enumerate().map(scratch));
     out.push(file("hosts", "/etc/hosts"));
     out.push(file("hostname", "/etc/hostname"));
     if !c.network.resolv_conf.is_empty() {
@@ -106,11 +122,13 @@ mod tests {
 
     #[test]
     fn default_filesystems() {
-        let m = filesystems(1 << 20);
+        let m = filesystems(1 << 20, false);
         let targets: Vec<_> = m.iter().map(|m| m.target).collect();
         assert_eq!(targets, ["/proc", "/dev", "/dev/pts", "/dev/shm", "/dev/mqueue", "/sys", "/run"]);
-        assert!(m[3].data.ends_with("size=1048576") && filesystems(0)[3].data.ends_with("size=67108864"));
+        assert!(m[3].data.ends_with("size=1048576") && filesystems(0, false)[3].data.ends_with("size=67108864"));
         assert_eq!(m[5].flags & RDONLY, RDONLY);
+        let nested = filesystems(0, true);
+        assert!(nested[5].flags & RDONLY == 0 && nested.last().unwrap().target == "/sys/fs/cgroup");
         assert!(m.iter().all(|m| m.flags & NOSUID != 0));
     }
 
@@ -132,5 +150,7 @@ mod tests {
         assert_eq!(b.len(), 5); // hosts and hostname; without a resolv.conf the image's own stays
         c.network = Network { resolv_conf: b"nameserver 10.0.0.1\n".to_vec(), ..Default::default() }.into();
         assert_eq!(list(&c)[5].1, "/etc/resolv.conf");
+        c.scratch = vec!["/var/lib/buildkit".into()];
+        assert_eq!(list(&c)[3], ("/disk/scratch/0".into(), "/var/lib/buildkit".into(), false));
     }
 }

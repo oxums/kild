@@ -17,7 +17,7 @@ from protobuf import DescService
 
 from . import container_pb
 from ...files.v1.files_pb import FilesRequest, FilesResponse, ReadFileRequest, ReadFileResponse, WriteFileRequest, WriteFileResponse
-from .container_pb import ApplyRequest, ApplyResponse, CheckpointRequest, CheckpointResponse, DeleteCheckpointRequest, DeleteCheckpointResponse, DeleteRequest, DeleteResponse, ExecRequest, ExecResponse, FingerprintRequest, FingerprintResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, ListRequest, ListResponse, LogsRequest, LogsResponse, PortForwardRequest, PortForwardResponse, RecoverRequest, RecoverResponse, RestoreRequest, RestoreResponse, SignalRequest, SignalResponse, StatsRequest, StatsResponse, StopRequest, StopResponse, UpdateRequest, UpdateResponse, ValidateRequest, ValidateResponse, WatchRequest, WatchResponse
+from .container_pb import ApplyRequest, ApplyResponse, CheckpointRequest, CheckpointResponse, DeleteCheckpointRequest, DeleteCheckpointResponse, DeleteRequest, DeleteResponse, ExecRequest, ExecResponse, FingerprintRequest, FingerprintResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, ListRequest, ListResponse, LogsRequest, LogsResponse, PortForwardRequest, PortForwardResponse, RecoverRequest, RecoverResponse, RestoreRequest, RestoreResponse, SignalRequest, SignalResponse, StatsRequest, StatsResponse, StopRequest, StopResponse, TendTemplatesRequest, TendTemplatesResponse, UpdateRequest, UpdateResponse, ValidateRequest, ValidateResponse, WatchRequest, WatchResponse
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Iterator, Mapping
@@ -138,6 +138,14 @@ class ContainerService(Protocol):
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
+    async def tend_templates(self, request: TendTemplatesRequest, ctx: RequestContext[TendTemplatesRequest, TendTemplatesResponse], /) -> TendTemplatesResponse:
+        """
+        Tells the backend which templates the core still wants, and how many ready
+        copies of each, and answers how they are. A template that is not named and
+        that nothing uses is deleted. Only with capabilities.warm_pool (D359).
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
     @classmethod
     def desc(cls) -> DescService:
         """Returns the descriptor for this service."""
@@ -250,6 +258,14 @@ class ContainerServiceSync(Protocol):
     def delete_checkpoint(self, request: DeleteCheckpointRequest, ctx: RequestContext[DeleteCheckpointRequest, DeleteCheckpointResponse], /) -> DeleteCheckpointResponse:
         """
         Remove a checkpoint and its files. Unknown ids are not an error.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def tend_templates(self, request: TendTemplatesRequest, ctx: RequestContext[TendTemplatesRequest, TendTemplatesResponse], /) -> TendTemplatesResponse:
+        """
+        Tells the backend which templates the core still wants, and how many ready
+        copies of each, and answers how they are. A template that is not named and
+        that nothing uses is deleted. Only with capabilities.warm_pool (D359).
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 

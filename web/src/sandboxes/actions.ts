@@ -1,7 +1,7 @@
 // Sandbox operations shared by the context menus, the toolbar and the
 // keyboard: each confirms what is dangerous, updates the cache from the
 // answer and explains failures with the server's what/why/fix.
-import { Camera, Clock, Copy, Hand, HeartPulse, KeyRound, Pause, Play, Plug, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
+import { Camera, Clock, Copy, FolderSync, Hand, HeartPulse, KeyRound, Pause, Play, Plug, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
 import { createElement } from "react";
 import { ApiError } from "@/api/api";
 import { getSetting } from "@/settings/store";
@@ -10,7 +10,7 @@ import type { MenuEntry } from "@/ui/menu-types";
 import { toast } from "@/ui/toast";
 import { sandboxesApi, type Sandbox, type SandboxSnapshot } from "./api";
 import { BackendMessage } from "./BackendMessage";
-import { addedLabel, can, messageParts, minutesLabel, parseMinutes } from "./logic";
+import { addedLabel, can, filesRemain, messageParts, minutesLabel, parseMinutes } from "./logic";
 import { dropSandbox, dropSnapshot, putSandbox, putSnapshot } from "./queries";
 import { openSandboxSsh } from "./SandboxSsh";
 
@@ -26,7 +26,30 @@ export async function resumeSandbox(s: Sandbox) {
   await toast.promise(sandboxesApi.resume(s.id), {
     loading: `Resuming ${s.name}…`,
     success: (x) => (putSandbox(s.environmentId, x), { title: `${s.name} is running again` }),
-    error: `Couldn't resume ${s.name}`,
+    // An offer, not the next dialog: with ui.danger.skip_confirm on, that one would answer itself.
+    error: (e) => ({
+      title: `Couldn't resume ${s.name}`,
+      ...(e instanceof ApiError && filesRemain(e.detail) && { duration: Infinity, action: { label: "Resume without its memory…", onClick: () => void resumeFiles(s).catch(() => {}) } }),
+    }),
+  });
+}
+
+/** Only backends with warm starts say where a sandbox started from, and only those can start from its files alone. */
+export const canResumeFiles = (s: Sandbox) => s.state === "paused" && !!s.startedFrom;
+
+/** Starts a paused sandbox anew on its files, for memory that cannot go on (the machine got another kernel). */
+export async function resumeFiles(s: Sandbox) {
+  const ok = await confirm({
+    title: `Resume ${s.name} without its memory?`,
+    body: "Its files are kept. Its programs start from the beginning, and what they had only in memory is lost for good. Use this when its memory cannot go on, such as after the machine got another kernel.",
+    confirmLabel: "Resume without memory",
+    danger: true,
+  });
+  if (!ok) return;
+  await toast.promise(sandboxesApi.resume(s.id, undefined, true), {
+    loading: `Starting ${s.name} from its files…`,
+    success: (x) => (putSandbox(s.environmentId, x), { title: `${s.name} is running again`, description: "Its files are as they were; its programs started anew." }),
+    error: `Couldn't start ${s.name} from its files`,
   });
 }
 
@@ -188,6 +211,7 @@ export function sandboxMenu(s: Sandbox, open: (tab: "terminal" | "run" | "info" 
     s.state === "paused"
       ? { kind: "item", label: "Resume", icon: Play, onSelect: () => void resumeSandbox(s).catch(() => {}) }
       : { kind: "item", label: "Pause", icon: Pause, disabled: c.pause, onSelect: () => void pauseSandbox(s).catch(() => {}) },
+    ...(canResumeFiles(s) ? [{ kind: "item", label: "Resume without its memory…", icon: FolderSync, onSelect: () => void resumeFiles(s).catch(() => {}) } satisfies MenuEntry] : []),
     { kind: "item", label: "Snapshot", icon: Camera, disabled: c.snapshot, onSelect: () => void snapshotSandbox(s) },
     { kind: "item", label: "Keep alive", icon: HeartPulse, disabled: c.extend, onSelect: () => void keepAliveSandbox(s).catch(() => {}) },
     {

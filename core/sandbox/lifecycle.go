@@ -26,6 +26,7 @@ type SandboxCreate struct {
 	Name           string            `json:"name,omitempty" maxLength:"63" doc:"Display name. Default: the id's last characters."`
 	Image          string            `json:"image,omitempty" maxLength:"500" doc:"Image to start from. Default: sandbox.image. Ignored with snapshot."`
 	Snapshot       string            `json:"snapshot,omitempty" doc:"Start from this snapshot instead: its memory and files, exactly as they were."`
+	FilesOnly      bool              `json:"filesOnly,omitempty" doc:"With snapshot: take its files and not its memory, so its processes start anew. For memory that cannot go on, such as after the machine got another kernel. Only on c/microvm."`
 	CPU            float64           `json:"cpu,omitempty" minimum:"0" doc:"vCPUs. Default: sandbox.cpu.default (with snapshot: the snapshot's); at most sandbox.cpu.max."`
 	MemoryBytes    int64             `json:"memoryBytes,omitempty" minimum:"0" doc:"Default: sandbox.memory.default (with snapshot: the snapshot's, and never less); at most sandbox.memory.max."`
 	Network        string            `json:"network,omitempty" enum:"isolated,private,none," doc:"Default: sandbox.network (with snapshot: the snapshot's; a snapshot saved with none cannot start networked, nor the other way round)."`
@@ -35,7 +36,7 @@ type SandboxCreate struct {
 	Metadata       map[string]string `json:"metadata,omitempty" doc:"Your own key/values, returned as given."`
 	// What its timeout does, for this sandbox only (sandbox.timeout_action is the default).
 	DeleteOnTimeout      bool `json:"deleteOnTimeout,omitempty" doc:"Delete it when its timeout runs out, instead of what sandbox.timeout_action says (pause, by default)."`
-	SnapshotBeforeDelete bool `json:"snapshotBeforeDelete,omitempty" doc:"When its timeout deletes it, save a snapshot first (a checkpoint you can start a new sandbox from). Needs a backend that checkpoints (c/gvisor); elsewhere it is deleted without one."`
+	SnapshotBeforeDelete bool `json:"snapshotBeforeDelete,omitempty" doc:"When its timeout deletes it, save a snapshot first (a checkpoint you can start a new sandbox from). Needs a backend that checkpoints (c/gvisor, c/microvm); elsewhere it is deleted without one."`
 	// For Kild's own callers (dev boxes, core/coding), never the API:
 	ID             string  `json:"-"` // its id, chosen up front (a volume is leased to it before it starts); "" makes one
 	Mounts         []Mount `json:"-"` // volumes it mounts, leased to ID by the caller
@@ -81,7 +82,7 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 		if snap.EnvironmentID != env.ID {
 			return nil, problem(404, "not_found", "No such snapshot here", req.Snapshot+" belongs to another environment.")
 		}
-		if err := m.restorable(snap, req); err != nil {
+		if err := m.restorable(ctx, snap, req); err != nil {
 			return nil, err
 		}
 		if err := m.onSnapshotNode(snap, req.Node); err != nil {
@@ -90,7 +91,9 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 		rec.Image, rec.Backend, rec.FromSnapshot, rec.Command = snap.Image, snap.Backend, snap.ID, snap.Command
 		rec.CPU, rec.MemoryBytes = firstNonZero(rec.CPU, snap.CPU), firstNonZero(rec.MemoryBytes, snap.MemoryBytes)
 		rec.Network = firstNonZero(rec.Network, snap.Network)
-		rec.Message = "Starting from snapshot " + snap.Name
+		rec.Message, rec.FromFiles = "Starting from snapshot "+snap.Name, req.FilesOnly
+	} else if req.FilesOnly {
+		return nil, problem(422, "invalid", "No snapshot to take files from", "filesOnly is about a snapshot's files. Name the snapshot too, or leave filesOnly out.")
 	}
 	if rec.Image == "" {
 		rec.Image = setImage.Get(m.cfg, chain)
@@ -135,10 +138,17 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 		return nil, err
 	}
 	rec.CanCheckpoint = m.checkpoints(ctx, rec.Backend)
+	if req.ID == "" {
+		if m.claim(ctx, rec); req.Name == "" {
+			rec.Name = rec.ID[len(rec.ID)-6:]
+		}
+	}
 	if err := m.save(ctx, rec); err != nil {
+		m.pool.settled(rec)
 		return nil, err
 	}
 	if err := m.usable(rec.Backend); err != nil { // its node was closed or removed while this was decided
+		m.pool.settled(rec)
 		return nil, errors.Join(err, m.remove(ctx, rec))
 	}
 	// Copied before boot: from here its goroutine owns rec (ports and timer change in place).
@@ -201,6 +211,7 @@ func (m *Manager) boot(rec *record, env map[string]string, timeout time.Duration
 		defer unlock()
 		pw := m.watchPull(rec)
 		defer m.endPull(rec.ID)
+		defer m.pool.settled(rec)
 		began := m.o.Now()
 		err := m.start(ctx, rec, env)
 		if ctx.Err() == context.Canceled && errors.Is(err, context.Canceled) {
@@ -212,9 +223,13 @@ func (m *Manager) boot(rec *record, env map[string]string, timeout time.Duration
 			rec.State, rec.Message = StateRunning, ""
 			st, pulled := pw.t.State()
 			rec.BootMs, rec.PullMs = bootTimes(m.o.Now().Sub(began), st, pulled)
+			rec.StartMs = rec.BootMs
 		}
 		if err := m.save(context.WithoutCancel(ctx), rec); err != nil {
 			m.log.Warn("sandbox: saving state", "sandbox", rec.ID, "err", err)
+		}
+		if err == nil {
+			m.started(context.WithoutCancel(ctx), rec)
 		}
 	}()
 	return done
@@ -268,28 +283,48 @@ func (m *Manager) start(ctx context.Context, rec *record, env map[string]string)
 	if err != nil {
 		return backendErr("start a sandbox", rec.Backend, err)
 	}
-	image := rec.Image
-	if node := nodeOf(rec.Backend); node != "" && m.o.Image != nil {
-		if image, err = m.o.Image(node, image); err != nil {
-			return err
-		}
+	image, err := m.imageFor(rec)
+	if err != nil {
+		return err
 	}
+	m.makeRoom(ctx, rec)
 	join, err := m.attach(ctx, rec)
 	if err != nil {
 		return err
 	}
-	spec := &containerv1.WorkloadSpec{
-		WorkloadId:  rec.ID,
-		Image:       &containerv1.Image{Ref: image},
-		Env:         env,
-		Labels:      map[string]string{LabelSandbox: rec.ID, LabelEnv: rec.EnvironmentID},
-		Resources:   &containerv1.Resources{CpuMillis: uint32(rec.CPU * 1000), MemoryBytes: uint64(max(rec.MemoryBytes, 0))}, //nolint:gosec // bounded by config
-		Stop:        &containerv1.StopPolicy{Signal: "SIGTERM", GracePeriodMs: 5000},
-		Network:     join,
-		RestoreFrom: rec.FromSnapshot,
-	}
+	spec := m.spec(rec, image, join)
+	spec.Env, spec.RestoreFrom = env, rec.FromSnapshot
+	m.warm(ctx, rec, spec)
 	for _, mt := range rec.Mounts {
 		spec.Mounts = append(spec.Mounts, &containerv1.Mount{VolumeId: mt.VolumeID, Path: mt.Path, LeaseGeneration: mt.Lease})
+	}
+	res, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: spec}))
+	if err != nil {
+		return backendErr("start the sandbox", rec.Backend, err)
+	}
+	rec.Handle = res.Msg.GetWorkload().GetHandle()
+	w, err := m.waitRunning(ctx, c, rec, map[string]string{LabelSandbox: rec.ID}, res.Msg.GetWorkload())
+	rec.StartedFrom, rec.StartNote = startedFrom(w)
+	return err
+}
+
+// imageFor is a sandbox's image as its node has to ask for it.
+func (m *Manager) imageFor(rec *record) (string, error) {
+	if node := nodeOf(rec.Backend); node != "" && m.o.Image != nil {
+		return m.o.Image(node, rec.Image)
+	}
+	return rec.Image, nil
+}
+
+// spec is a sandbox's workload, without anything that is its owner's own.
+func (m *Manager) spec(rec *record, image string, join *containerv1.NetworkJoin) *containerv1.WorkloadSpec {
+	spec := &containerv1.WorkloadSpec{
+		WorkloadId: rec.ID,
+		Image:      &containerv1.Image{Ref: image},
+		Labels:     map[string]string{LabelSandbox: rec.ID, LabelEnv: rec.EnvironmentID},
+		Resources:  &containerv1.Resources{CpuMillis: uint32(rec.CPU * 1000), MemoryBytes: uint64(max(rec.MemoryBytes, 0))}, //nolint:gosec // bounded by config
+		Stop:       &containerv1.StopPolicy{Signal: "SIGTERM", GracePeriodMs: 5000},
+		Network:    join,
 	}
 	// A restore must repeat the saved argv (runsc rejects any other), so it comes
 	// from the snapshot; older snapshots without one fall back to sandbox.command.
@@ -302,40 +337,38 @@ func (m *Manager) start(ctx context.Context, rec *record, env map[string]string)
 	if len(rec.Command) > 0 {
 		spec.Process = &containerv1.Process{Command: rec.Command}
 	}
-	res, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: spec}))
-	if err != nil {
-		return backendErr("start the sandbox", rec.Backend, err)
-	}
-	rec.Handle = res.Msg.GetWorkload().GetHandle()
-	return m.waitRunning(ctx, c, rec, res.Msg.GetWorkload())
+	return spec
 }
 
-// waitRunning polls the backend until the sandbox's workload runs (an image
-// pull or a restore can take a while), or says why it stopped.
-func (m *Manager) waitRunning(ctx context.Context, c containerv1connect.ContainerServiceClient, rec *record, w *containerv1.Workload) error {
-	for every := setStartPoll.Get(m.cfg, rec.env().chain()); ; {
+// waitRunning polls the backend until the workload with these labels runs (an
+// image pull or a restore can take a while), or says why it stopped. It looks
+// often at first, as a warm start is over in a moment.
+func (m *Manager) waitRunning(ctx context.Context, c containerv1connect.ContainerServiceClient, rec *record, labels map[string]string, w *containerv1.Workload) (*containerv1.Workload, error) {
+	most := setStartPoll.Get(m.cfg, rec.env().chain())
+	for every := most / 20; ; every = min(most, every*3/2) {
 		m.observePull(rec, w)
 		switch w.GetState() {
 		case containerv1.WorkloadState_WORKLOAD_STATE_RUNNING:
-			return nil
+			return w, nil
 		case containerv1.WorkloadState_WORKLOAD_STATE_FAILED: // never ran, so it has no exit code
-			return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("it could not start: %s", say(w)))
+			return w, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("it could not start: %s", say(w)))
 		case containerv1.WorkloadState_WORKLOAD_STATE_EXITED:
-			return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("it stopped while starting (exit code %d): %s", w.GetExitCode(), say(w)))
+			return w, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("it stopped while starting (exit code %d): %s", w.GetExitCode(), say(w)))
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return w, ctx.Err()
 		case <-time.After(every):
 		}
-		lr, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelSandbox: rec.ID}}))
+		lr, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: labels}))
 		if err != nil {
-			return backendErr("start the sandbox", rec.Backend, err)
+			return w, backendErr("start the sandbox", rec.Backend, err)
 		}
-		if len(lr.Msg.Workloads) == 0 {
-			return errors.New("its workload disappeared from " + rec.Backend + " while starting")
+		i := slices.IndexFunc(lr.Msg.Workloads, func(x *containerv1.Workload) bool { return x.Handle == rec.Handle || rec.Handle == "" })
+		if i < 0 {
+			return w, errors.New("its workload disappeared from " + rec.Backend + " while starting")
 		}
-		w = lr.Msg.Workloads[0]
+		w = lr.Msg.Workloads[i]
 	}
 }
 
@@ -367,7 +400,7 @@ func (m *Manager) pause(ctx context.Context, rec *record) error {
 				rec.Backend+" does not answer, so whether the sandbox can be saved is not known. Nothing was changed. Check it in Settings → Components, then pause again.")
 		}
 		return problem(409, "unsupported", "This backend cannot pause sandboxes",
-			rec.Backend+" does not checkpoint workloads. Use c/gvisor (set sandbox.backend), or delete the sandbox instead.")
+			rec.Backend+" does not checkpoint workloads. Use c/gvisor or c/microvm (set sandbox.backend), or delete the sandbox instead.")
 	}
 	c, err := m.comps.Container(rec.Backend)
 	if err != nil {
@@ -391,11 +424,26 @@ func (m *Manager) pause(ctx context.Context, rec *record) error {
 // Resume restores a paused sandbox where it left off, with its base time
 // refilled (timeoutSeconds > 0 sets a new base length first); extra time stays.
 func (m *Manager) Resume(ctx context.Context, id string, timeoutSeconds int) (*Sandbox, error) {
+	return m.goOn(ctx, id, timeoutSeconds, false)
+}
+
+// ResumeFiles starts a paused sandbox anew on its saved files, for memory that cannot go on.
+func (m *Manager) ResumeFiles(ctx context.Context, id string, timeoutSeconds int) (*Sandbox, error) {
+	return m.goOn(ctx, id, timeoutSeconds, true)
+}
+
+func (m *Manager) goOn(ctx context.Context, id string, timeoutSeconds int, filesOnly bool) (*Sandbox, error) {
 	unlock := m.lock(id)
 	defer unlock()
 	rec, err := m.load(ctx, m.st, id)
 	if err != nil {
 		return nil, err
+	}
+	if filesOnly && rec.State == StatePaused {
+		if caps, _ := m.capabilities(ctx, rec.Backend); caps.GetWarmPool() == nil {
+			return nil, problem(409, "unsupported", "This backend cannot start from saved files alone", rec.Backend+" restores a sandbox's memory and files together. Leave filesOnly out, or create a new sandbox.")
+		}
+		rec.FromFiles = true
 	}
 	if err := m.resume(ctx, rec, timeoutSeconds); err != nil {
 		return nil, err
@@ -437,11 +485,48 @@ func (m *Manager) resume(ctx context.Context, rec *record, timeoutSeconds int) e
 	}
 	sctx, cancel := m.saving(ctx, rec)
 	defer cancel()
-	rr, err := c.Restore(sctx, connect.NewRequest(&containerv1.RestoreRequest{Handle: rec.Handle, CheckpointId: rec.Checkpoint}))
+	began := m.o.Now()
+	m.makeRoom(sctx, rec)
+	var w *containerv1.Workload
+	if rec.FromFiles {
+		w, err = m.fromFiles(sctx, c, rec)
+	} else {
+		var rr *connect.Response[containerv1.RestoreResponse]
+		if rr, err = c.Restore(sctx, connect.NewRequest(&containerv1.RestoreRequest{Handle: rec.Handle, CheckpointId: rec.Checkpoint})); err == nil {
+			w = rr.Msg.GetWorkload()
+		}
+	}
 	if err == nil {
-		err = m.waitRunning(sctx, c, rec, rr.Msg.GetWorkload())
+		_, err = m.waitRunning(sctx, c, rec, map[string]string{LabelSandbox: rec.ID}, w)
+	}
+	if err == nil {
+		rec.StartedFrom, rec.StartNote, rec.StartMs = FromResume, "", max(1, m.o.Now().Sub(began).Milliseconds())
+		if rec.FromFiles {
+			rec.StartedFrom = FromCold
+		}
 	}
 	return m.resumed(context.WithoutCancel(ctx), rec, err, again)
+}
+
+// fromFiles starts a paused sandbox's workload again, as it was, on the files of its pause.
+func (m *Manager) fromFiles(ctx context.Context, c containerv1connect.ContainerServiceClient, rec *record) (*containerv1.Workload, error) {
+	lr, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelSandbox: rec.ID}}))
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(lr.Msg.Workloads, func(w *containerv1.Workload) bool { return w.Handle == rec.Handle })
+	if i < 0 {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("its workload is gone from "+rec.Backend))
+	}
+	spec := lr.Msg.Workloads[i].GetSpec()
+	spec.RestoreFrom, spec.Snapshot = rec.Checkpoint, m.use(rec)
+	spec.Snapshot.FilesOnly = true
+	res, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: spec}))
+	if err != nil {
+		return nil, err
+	}
+	rec.Handle = res.Msg.GetWorkload().GetHandle()
+	return res.Msg.GetWorkload(), nil
 }
 
 // SetTimeout makes seconds its base length and refills the base (E2B setTimeout); extra time stays.
@@ -576,7 +661,7 @@ func (m *Manager) TakeSnapshot(ctx context.Context, id, name, actor string) (*Sa
 		return nil, problem(409, "conflict", "Only a running sandbox can be snapshotted", "It is "+rec.State+". Resume it first.")
 	}
 	if !m.checkpoints(ctx, rec.Backend) {
-		return nil, problem(409, "unsupported", "This backend cannot snapshot sandboxes", rec.Backend+" does not checkpoint workloads. Use c/gvisor (set sandbox.backend).")
+		return nil, problem(409, "unsupported", "This backend cannot snapshot sandboxes", rec.Backend+" does not checkpoint workloads. Use c/gvisor or c/microvm (set sandbox.backend).")
 	}
 	if name != "" && !nameGrammar.MatchString(name) {
 		return nil, problem(422, "invalid", "Name not valid", "Use 1-63 letters, digits, spaces, '.', '_' and '-', starting with a letter or digit.")
@@ -628,10 +713,22 @@ func (m *Manager) TakeSnapshot(ctx context.Context, id, name, actor string) (*Sa
 // restorable refuses, up front, a start from snap that cannot work: its
 // backend is gone, or the request asks for less memory or another mount set
 // than gVisor saved (it only restores into an identical sandbox).
-func (m *Manager) restorable(snap *snapRecord, req SandboxCreate) error {
+func (m *Manager) restorable(ctx context.Context, snap *snapRecord, req SandboxCreate) error {
 	if _, err := m.comps.Container(snap.Backend); errors.Is(err, component.ErrNotFound) {
 		return problem(409, "snapshot_unreachable", "This snapshot's backend is gone",
 			fmt.Sprintf("Snapshot %s was saved on %s, which no longer exists, so its saved memory and files cannot be reached. Delete the snapshot, and take a new one from a sandbox on a current backend.", snap.Name, snap.Backend))
+	}
+	caps, known := m.capabilities(ctx, snap.Backend)
+	vm := caps.GetWarmPool() != nil
+	if req.FilesOnly {
+		if known && !vm {
+			return problem(409, "unsupported", "This snapshot cannot start from its files alone", snap.Backend+" restores a snapshot's memory and files together. Leave filesOnly out, or start from the image.")
+		}
+		return nil // nothing of its memory matters
+	}
+	if vm && (req.MemoryBytes > 0 && req.MemoryBytes != snap.MemoryBytes || req.CPU > 0 && req.CPU != snap.CPU) {
+		return problem(422, "size_fixed", "This snapshot has a fixed size",
+			fmt.Sprintf("Snapshot %s is the memory of a machine with %g vCPUs and %d MiB, and it goes on with those. Leave cpu and memory empty, or set filesOnly to start its files at another size.", snap.Name, snap.CPU, snap.MemoryBytes>>20))
 	}
 	if req.MemoryBytes > 0 && req.MemoryBytes < snap.MemoryBytes {
 		return problem(422, "too_small", "Less memory than the snapshot",
@@ -639,7 +736,7 @@ func (m *Manager) restorable(snap *snapRecord, req SandboxCreate) error {
 	}
 	if req.Network != "" && (req.Network == NetNone) != (snap.Network == NetNone) {
 		return problem(422, "network_mismatch", "This snapshot cannot change its network",
-			fmt.Sprintf("Snapshot %s was saved with network %s. gVisor only restores into a sandbox with the same mounts, and a networked sandbox has an /etc/resolv.conf a sandbox without network lacks. Leave network empty to use the snapshot's, or start from the image instead.", snap.Name, snap.Network))
+			fmt.Sprintf("Snapshot %s was saved with network %s. What it saved expects to have a network, or to have none: that cannot change while it goes on. Leave network empty to use the snapshot's, or start from the image instead.", snap.Name, snap.Network))
 	}
 	return nil
 }

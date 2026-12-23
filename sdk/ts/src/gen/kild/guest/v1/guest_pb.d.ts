@@ -14,6 +14,11 @@
 //   control   one at a time, for the VM's whole life. A new one takes over from
 //             the last one (the host's process was replaced, or a snapshot was
 //             resumed, which resets the vsock), and Exited is sent again on it.
+//
+//             A snapshot is quiesce, quiesced, then the host saves the VM and
+//             resumes it or a copy of it, then renew, renewed. In between the
+//             workload stands still, and no other connection is served: nobody
+//             reaches a copy before it has random numbers of its own (D359).
 //   output    what the workload writes. When nobody reads, the workload blocks.
 //   the rest  one request each; the connection ends with it.
 //
@@ -230,7 +235,7 @@ export declare const ExecSchema: GenMessage<Exec>;
  */
 export declare type Dial = Message<"kild.guest.v1.Dial"> & {
   /**
-   * "" and "localhost": 127.0.0.1, then ::1
+   * "" and "localhost": 127.0.0.1, then ::1; "/run/x.sock": a unix socket of the workload's, without a port
    *
    * @generated from field: string host = 1;
    */
@@ -245,6 +250,16 @@ export declare type Dial = Message<"kild.guest.v1.Dial"> & {
    * @generated from field: uint32 timeout_ms = 3;
    */
   timeoutMs: number;
+
+  /**
+   * The other way round: wait until something in the VM connects to
+   * 127.0.0.1:port, and forward that (host and timeout_ms are not used). Any
+   * number of these may wait on one port; each takes one connection. It is how a
+   * VM without a way to the host gets the one service it may use (D359).
+   *
+   * @generated from field: bool listen = 4;
+   */
+  listen: boolean;
 };
 
 /**
@@ -326,6 +341,30 @@ export declare type ToGuest = Message<"kild.guest.v1.ToGuest"> & {
      */
     value: Ping;
     case: "ping";
+  } | {
+    /**
+     * control: after prepared and before start; answered by warmed_up
+     *
+     * @generated from field: kild.guest.v1.WarmUp warm_up = 9;
+     */
+    value: WarmUp;
+    case: "warmUp";
+  } | {
+    /**
+     * control: answered by quiesced
+     *
+     * @generated from field: kild.guest.v1.Quiesce quiesce = 10;
+     */
+    value: Quiesce;
+    case: "quiesce";
+  } | {
+    /**
+     * control: the first thing after a resume; answered by renewed or failure
+     *
+     * @generated from field: kild.guest.v1.Renew renew = 11;
+     */
+    value: Renew;
+    case: "renew";
   } | {
     /**
      * exec (stdin), dial, write_file, reload_file
@@ -430,6 +469,30 @@ export declare type FromGuest = Message<"kild.guest.v1.FromGuest"> & {
      */
     value: Pong;
     case: "pong";
+  } | {
+    /**
+     * control
+     *
+     * @generated from field: kild.guest.v1.WarmedUp warmed_up = 9;
+     */
+    value: WarmedUp;
+    case: "warmedUp";
+  } | {
+    /**
+     * control
+     *
+     * @generated from field: kild.guest.v1.Quiesced quiesced = 10;
+     */
+    value: Quiesced;
+    case: "quiesced";
+  } | {
+    /**
+     * control
+     *
+     * @generated from field: kild.guest.v1.Renewed renewed = 11;
+     */
+    value: Renewed;
+    case: "renewed";
   } | {
     /**
      * output, exec
@@ -682,6 +745,21 @@ export declare type Configure = Message<"kild.guest.v1.Configure"> & {
    * @generated from field: uint32 stop_timeout_ms = 15;
    */
   stopTimeoutMs: number;
+
+  /**
+   * The workload makes containers itself (BuildKit): its cgroup tree is writable,
+   * and no part of /proc and /sys is hidden or read-only.
+   *
+   * @generated from field: bool nested = 16;
+   */
+  nested: boolean;
+
+  /**
+   * Directories that lie on the writable disk itself and not on the overlay, which another overlay cannot use.
+   *
+   * @generated from field: repeated string scratch = 17;
+   */
+  scratch: string[];
 };
 
 /**
@@ -1039,6 +1117,201 @@ export declare type Started = Message<"kild.guest.v1.Started"> & {
  * Use `create(StartedSchema)` to create a new message.
  */
 export declare const StartedSchema: GenMessage<Started>;
+
+/**
+ * WarmUp runs a command as the workload would run: its user, environment, root,
+ * namespaces and limits. The workload has not started yet. What the command
+ * leaves running is ended with it; what it wrote stays.
+ *
+ * @generated from message kild.guest.v1.WarmUp
+ */
+export declare type WarmUp = Message<"kild.guest.v1.WarmUp"> & {
+  /**
+   * @generated from field: repeated string args = 1;
+   */
+  args: string[];
+
+  /**
+   * then it is killed; 0: no limit
+   *
+   * @generated from field: uint32 timeout_ms = 2;
+   */
+  timeoutMs: number;
+};
+
+/**
+ * Describes the message kild.guest.v1.WarmUp.
+ * Use `create(WarmUpSchema)` to create a new message.
+ */
+export declare const WarmUpSchema: GenMessage<WarmUp>;
+
+/**
+ * @generated from message kild.guest.v1.WarmedUp
+ */
+export declare type WarmedUp = Message<"kild.guest.v1.WarmedUp"> & {
+  /**
+   * as Exited.code
+   *
+   * @generated from field: int32 code = 1;
+   */
+  code: number;
+
+  /**
+   * @generated from field: bool timed_out = 2;
+   */
+  timedOut: boolean;
+
+  /**
+   * the end of what it wrote
+   *
+   * @generated from field: string output = 3;
+   */
+  output: string;
+};
+
+/**
+ * Describes the message kild.guest.v1.WarmedUp.
+ * Use `create(WarmedUpSchema)` to create a new message.
+ */
+export declare const WarmedUpSchema: GenMessage<WarmedUp>;
+
+/**
+ * Quiesce stops the workload, writes the disks, ends every connection but this
+ * one and turns the network off. A command that was run beside the workload goes
+ * on later without its client, whose connection is cut either way.
+ *
+ * @generated from message kild.guest.v1.Quiesce
+ */
+export declare type Quiesce = Message<"kild.guest.v1.Quiesce"> & {
+};
+
+/**
+ * Describes the message kild.guest.v1.Quiesce.
+ * Use `create(QuiesceSchema)` to create a new message.
+ */
+export declare const QuiesceSchema: GenMessage<Quiesce>;
+
+/**
+ * @generated from message kild.guest.v1.Quiesced
+ */
+export declare type Quiesced = Message<"kild.guest.v1.Quiesced"> & {
+  /**
+   * not "": the workload could not be stopped, and goes on
+   *
+   * @generated from field: string error = 1;
+   */
+  error: string;
+};
+
+/**
+ * Describes the message kild.guest.v1.Quiesced.
+ * Use `create(QuiescedSchema)` to create a new message.
+ */
+export declare const QuiescedSchema: GenMessage<Quiesced>;
+
+/**
+ * Renew is what a VM must hear after its memory was saved, whether it is the
+ * same one that goes on or one of many copies. In this order the guest mixes in
+ * the entropy and makes its kernel use it, sets the clock, becomes who it is
+ * told to be, ends the TCP connections from before, runs the hook, and lets the
+ * workload go on.
+ *
+ * @generated from message kild.guest.v1.Renew
+ */
+export declare type Renew = Message<"kild.guest.v1.Renew"> & {
+  /**
+   * from the host's random number generator, at least 32 bytes
+   *
+   * @generated from field: bytes entropy = 1;
+   */
+  entropy: Uint8Array;
+
+  /**
+   * @generated from field: int64 unix_ns = 2;
+   */
+  unixNs: bigint;
+
+  /**
+   * A copy gets both; the same workload that goes on gets neither, and stays who it is.
+   *
+   * 32 hex digits, for /etc/machine-id
+   *
+   * @generated from field: string machine_id = 3;
+   */
+  machineId: string;
+
+  /**
+   * a UUID, for /proc/sys/kernel/random/boot_id
+   *
+   * @generated from field: string boot_id = 4;
+   */
+  bootId: string;
+
+  /**
+   * The workload had not started: configure, file_data, prepare and start follow
+   * as in a VM that has booted, and the fields below are not used.
+   *
+   * @generated from field: bool template = 5;
+   */
+  template: boolean;
+
+  /**
+   * @generated from field: string hostname = 6;
+   */
+  hostname: string;
+
+  /**
+   * unset: loopback only
+   *
+   * @generated from field: kild.guest.v1.Network network = 7;
+   */
+  network?: Network | undefined;
+
+  /**
+   * of the commands that are run from now on; the workload keeps its own
+   *
+   * @generated from field: repeated string env = 8;
+   */
+  env: string[];
+
+  /**
+   * @generated from field: repeated string hook = 9;
+   */
+  hook: string[];
+
+  /**
+   * 0: no limit
+   *
+   * @generated from field: uint32 hook_timeout_ms = 10;
+   */
+  hookTimeoutMs: number;
+
+  /**
+   * It is the VM that was quiesced, and not one that was loaded from a snapshot:
+   * it goes on with its name, its network and its connections, after the first two steps.
+   *
+   * @generated from field: bool same_vm = 11;
+   */
+  sameVm: boolean;
+};
+
+/**
+ * Describes the message kild.guest.v1.Renew.
+ * Use `create(RenewSchema)` to create a new message.
+ */
+export declare const RenewSchema: GenMessage<Renew>;
+
+/**
+ * @generated from message kild.guest.v1.Renewed
+ */
+export declare type Renewed = Message<"kild.guest.v1.Renewed"> & {
+};
+
+/**
+ * Describes the message kild.guest.v1.Renewed.
+ * Use `create(RenewedSchema)` to create a new message.
+ */
+export declare const RenewedSchema: GenMessage<Renewed>;
 
 /**
  * @generated from message kild.guest.v1.Signal

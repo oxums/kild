@@ -433,7 +433,7 @@ func (s *Service) buildComponent(ctx context.Context, in CompileRequest, l *pres
 	var last string
 	var sent int64
 	waited := false
-	image, err := s.Engine.BuildFiles(bctx, deploy.FilesBuild{ID: id, Dockerfile: dockerfile, Files: src, Repo: repo, Tag: id}, func(ev *builderv1.BuildResponse) {
+	image, err := s.Engine.BuildFiles(bctx, deploy.FilesBuild{ID: id, Dockerfile: dockerfile, Files: src, Repo: repo, Tag: id, Project: in.ProjectID, Environment: in.EnvID, Reads: []string{tool}}, func(ev *builderv1.BuildResponse) {
 		if ev.GetStepStarted() != nil && clock == nil {
 			clock = time.AfterFunc(timeout, func() { cancel(context.DeadlineExceeded) })
 			if waited {

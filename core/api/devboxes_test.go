@@ -290,4 +290,14 @@ func TestDevboxNotOnDisks(t *testing.T) {
 	}
 	set(config.Ref{Scope: config.ScopeProject, ID: p.Project.ID}, "") // set to empty: Kild picks
 	owner.ok("POST", base, map[string]any{"repository": "acme/web"}, nil)
+
+	// It picks c/microvm where there is no gVisor (D359), which takes no dev boxes either.
+	h.as("c/microvm", cfake.New, "netns", "volume.block")
+	vms, err := h.host.Create(store.WithActor(t.Context(), "system"), component.CreateRequest{ID: domain.NewID(domain.PrefixComponent), Component: "c/microvm", Name: "microvms"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pr := owner.fails(409, "backend_no_devboxes", "POST", base, map[string]any{"repository": "acme/web"}); !strings.Contains(pr.Detail, "no gVisor") || !strings.Contains(pr.Detail, vms.ID) {
+		t.Fatalf("%+v", pr)
+	}
 }

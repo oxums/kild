@@ -86,6 +86,9 @@ fn handle(vm: &Arc<Vm>, conn: &Arc<Conn>) -> Res<()> {
     let version = rules::choose_version(open.version, open.oldest)?;
     let call = |f: &dyn Fn() -> Res<()>| vm.call(conn, true, MAX_REQUESTS, f);
     let gone = |_| Fail::unavailable("the connection ended");
+    if !matches!(open.what, Some(What::Control(_))) {
+        vm.awake()?;
+    }
     match open.what {
         Some(What::Control(_)) => vm.serve_control(conn, version),
         Some(What::Output(_)) => {

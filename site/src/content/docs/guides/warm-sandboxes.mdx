@@ -1,0 +1,111 @@
+---
+title: Warm sandboxes and isolated builds
+description: Sandboxes that start from a saved machine instead of booting, pausing with memory, sizing the warm pool, warm-up commands, what differs between copies, and running builds in a microVM.
+sidebar:
+  order: 27
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+On [microVMs](/guides/microvms/) a sandbox does not have to boot. Kild starts one machine, saves it with its memory, and starts the next sandboxes from that **template**. You use the same **New sandbox** button and the same API; the sandbox's row shows how long the start took and where it came from.
+
+## Turn it on
+
+<Steps>
+
+1. Add **microVMs** (`c/microvm`) in **Settings › Components**. The machine needs KVM; [the microVM guide](/guides/microvms/#what-the-machine-needs) says how to check.
+
+2. Open **Settings › Sandboxes** and choose **Use microVMs for sandboxes**. This sets `sandbox.backend`. Sandboxes that are there stay where they are.
+
+3. Create a sandbox. The first one of an image starts cold, and its template is made in the background. The next ones start from it.
+
+</Steps>
+
+If warm starts are not possible, the same card says why and what to do.
+
+## How a sandbox started
+
+| On its row | API (`startedFrom`) | What happened |
+|---|---|---|
+| Snowflake | `cold` | It booted. `startNote` says why there was no template to use, if there was a reason |
+| Lightning | `snapshot` | It started from its template |
+| Lightning | `pool` | A machine was already running and waiting for it |
+| Play | `resume` | It was paused and went on from its own memory |
+
+`startMs` is the time of that start. Pulling an image is not in it.
+
+<Aside>
+How fast a start is depends on your machine and its disk. In Kild's tests, on a virtual machine inside a virtual machine, a start from a template took 0.15 to 0.35 seconds, most of them about 0.2, and a cold start 0.4 to 0.8. The first start after a template was made, or after the machine restarted, can take longer, because its memory is read from the disk. Nobody has measured it on a machine of its own yet.
+</Aside>
+
+## The warm pool
+
+**Settings › Sandboxes** shows the templates, what waits on each machine, and how many starts were warm. From a terminal: `kild box pool`.
+
+- **Snapshots ready** (`sandbox.pool.snapshots`, 3): copies of a template's disk that wait. They take disk space and no memory. If more sandboxes start at once, the others make their copy first. 0 turns templates off.
+- **Machines ready** (`sandbox.pool.running`, 0): machines that already run and wait. A sandbox then has nothing left to wait for, and each one costs its full memory. The slider shows how much before it saves.
+- **Memory for ready machines** (`sandbox.pool.max_memory`, 10%): the most of a machine's memory they may take. When memory gets short, waiting machines are the first to go.
+- **Disk for templates** (`sandbox.snapshot.max_bytes`, 50 GiB): past it, the templates used longest ago are deleted, never one in use.
+
+Templates renew themselves after `sandbox.snapshot.max_age` (7 days), when the image has a new version, and after the machine's kernel or Kild's guest was updated. The old one serves until the new one is ready, if it still can.
+
+On XFS (with reflinks) or Btrfs a copy of a disk shares its blocks, so it takes no time and no space. On ext4 it is a real copy of what was written.
+
+## Warm-up commands
+
+A preset can run a command before its template is saved, so that every sandbox starts with the result:
+
+```json
+[{ "name": "Node", "image": "node:24-alpine", "warmup": "npm install -g pnpm typescript" }]
+```
+
+Put it in `sandbox.image.presets`. If the command fails or takes longer than `sandbox.snapshot.warmup_timeout`, the template is made without it, and the card says so.
+
+<Aside type="caution">
+Whatever a warm-up writes is the same in every sandbox. Never put a secret in it, and do not make keys there. If a program makes keys when it is installed (an SSH server does), set `sandbox.snapshot.resume_hook` to a command that makes new ones. It runs in each sandbox after its start and before anything can reach it.
+</Aside>
+
+## What is different in every copy
+
+Before a sandbox's first program runs, it gets its own machine id, boot id, host name and addresses, the right time, and fresh random numbers in its kernel. Its variables, files and secrets arrive then too: a template never has any. Each environment has templates of its own, so nothing of one project starts in another.
+
+A **snapshot that you take** of a running sandbox is something else: it has the programs in it, with all they know. Two sandboxes from it share what those programs made before, such as a session or a key.
+
+## Pause and resume
+
+A paused microVM sandbox keeps its memory on the disk and goes on where it was. Its clock is set, and its open connections are ended at once, so programs connect again instead of waiting.
+
+Memory only goes on under the same processor, machine kernel and Firecracker version. After an update of the machine's kernel, resume says so and offers **Resume without its memory**: all files are there, and the programs start from the beginning. In the API that is `"filesOnly": true`.
+
+## Builds in a microVM
+
+A build runs whatever its Dockerfile says. Normally all builds of a machine share one BuildKit, on the machine's kernel. With `builder.isolation` set to `microvm`, each build gets a BuildKit in a microVM of its own, which is gone afterwards:
+
+```sh
+kild config set builder.isolation microvm
+```
+
+To do that only for code from outside your team, which is what previews of pull requests from forks build:
+
+```sh
+kild config set builder.isolation.untrusted microvm
+```
+
+- It needs `c/microvm` on the server's own machine. If a build cannot get its microVM, it **fails and says why**. It never runs beside the others instead.
+- A project can ask for a microVM in its own settings. It cannot undo what the whole server asks for.
+- The VM starts empty, so a [build cache](/reference/components/bc-registry/) matters more than before.
+- Builds of forks get no registry login, no key of a build cache and no pull-through cache. Their base images have to be public.
+- A build that runs out of memory names the setting: `builder.microvm.memory` (4 GiB).
+- Dev boxes and functions follow the same rule. GitHub Actions and GitLab CI builds run elsewhere and are not affected.
+
+## When something is wrong
+
+| What you see | Why | What to do |
+|---|---|---|
+| "Warm starts need a machine with KVM and the MicroVMs component" | No `c/microvm` here | Add it in **Settings › Components**, then choose it for sandboxes |
+| Every sandbox starts cold | `sandbox.backend` is another backend, or `sandbox.pool.snapshots` is 0 | The card in **Settings › Sandboxes** says which |
+| A template is **Failed** | Its machine did not boot, or there was no space | Read the reason under it. Kild tries again after `sandbox.pool.retry_after`, and waits twice as long after each failure |
+| "its memory was saved on …, and this machine is now …" | The machine's kernel, processor or Firecracker changed | **Resume without its memory** |
+| "builder.isolation asks for a microVM, and the builder … cannot build in one" | The service uses a builder without this | Pick Dockerfile, Railpack or Nixpacks |
+
+What a hostile sandbox or build could try, what stops it, and the test for each is in [the threat model](https://github.com/oxums/kild/blob/master/docs/35-microvm-security.md). All settings: [`sandbox.*`](/reference/settings/sandbox/) and [`builder.*`](/reference/settings/builder/).

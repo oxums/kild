@@ -168,6 +168,13 @@ export declare type Capabilities = Message<"kild.container.v1.Capabilities"> & {
    * @generated from field: bool volume_init = 18;
    */
   volumeInit: boolean;
+
+  /**
+   * unset: WorkloadSpec.snapshot.hold and TendTemplates do not work (19 and 21 are taken, docs/33)
+   *
+   * @generated from field: kild.container.v1.WarmPool warm_pool = 20;
+   */
+  warmPool?: WarmPool | undefined;
 };
 
 /**
@@ -175,6 +182,37 @@ export declare type Capabilities = Message<"kild.container.v1.Capabilities"> & {
  * Use `create(CapabilitiesSchema)` to create a new message.
  */
 export declare const CapabilitiesSchema: GenMessage<Capabilities>;
+
+/**
+ * WarmPool: the backend can save a workload that is ready to start and has not
+ * started, as a template, and start any number of others from it (D359).
+ *
+ * @generated from message kild.container.v1.WarmPool
+ */
+export declare type WarmPool = Message<"kild.container.v1.WarmPool"> & {
+  /**
+   * What memory saved here needs to run again: the processor's model, the
+   * host's kernel and the VM monitor's version. A template or checkpoint saved
+   * under another key does not resume.
+   *
+   * @generated from field: string host_key = 1;
+   */
+  hostKey: string;
+
+  /**
+   * What else a template is made of, such as the guest's kernel. A template
+   * saved under another one still works, and is to be made again.
+   *
+   * @generated from field: string build_key = 2;
+   */
+  buildKey: string;
+};
+
+/**
+ * Describes the message kild.container.v1.WarmPool.
+ * Use `create(WarmPoolSchema)` to create a new message.
+ */
+export declare const WarmPoolSchema: GenMessage<WarmPool>;
 
 /**
  * @generated from message kild.container.v1.GetCapabilitiesRequest
@@ -775,9 +813,27 @@ export declare type WorkloadSpec = Message<"kild.container.v1.WorkloadSpec"> & {
    * with the checkpoint start that digest when the tag moved. Only sent to backends whose
    * capabilities.checkpoint is not NONE.
    *
+   * When it names a template (SnapshotUse.hold), only the image, the memory and
+   * the processors must match.
+   *
+   * What was saved holds a workload's memory and files, so a backend may refuse
+   * it for a workload whose labels name another environment, or none.
+   *
    * @generated from field: string restore_from = 16;
    */
   restoreFrom: string;
+
+  /**
+   * 17 and 18 are taken (docs/33)
+   *
+   * @generated from field: kild.container.v1.SnapshotUse snapshot = 19;
+   */
+  snapshot?: SnapshotUse | undefined;
+
+  /**
+   * @generated from field: kild.container.v1.Nested nested = 20;
+   */
+  nested?: Nested | undefined;
 };
 
 /**
@@ -785,6 +841,128 @@ export declare type WorkloadSpec = Message<"kild.container.v1.WorkloadSpec"> & {
  * Use `create(WorkloadSpecSchema)` to create a new message.
  */
 export declare const WorkloadSpecSchema: GenMessage<WorkloadSpec>;
+
+/**
+ * Nested is a workload that makes containers itself, such as BuildKit (D359).
+ * Only with ISOLATION_VM: it gets every capability and sees all of its VM, and
+ * the VM is what keeps it from the host.
+ *
+ * @generated from message kild.container.v1.Nested
+ */
+export declare type Nested = Message<"kild.container.v1.Nested"> & {
+  /**
+   * directories where an overlay can be made; they are lost with the workload
+   *
+   * @generated from field: repeated string scratch = 1;
+   */
+  scratch: string[];
+};
+
+/**
+ * Describes the message kild.container.v1.Nested.
+ * Use `create(NestedSchema)` to create a new message.
+ */
+export declare const NestedSchema: GenMessage<Nested>;
+
+/**
+ * SnapshotUse is how a workload is saved and resumed (D359).
+ *
+ * @generated from message kild.container.v1.SnapshotUse
+ */
+export declare type SnapshotUse = Message<"kild.container.v1.SnapshotUse"> & {
+  /**
+   * Get everything ready, run warmup and wait: the workload's own process does
+   * not start, and its state is RUNNING. Checkpoint then saves a template.
+   * Applying the same workload again without hold starts it. A template gives
+   * away whatever is in it to all that start from it, so a held workload must
+   * have no secret in its spec.
+   *
+   * @generated from field: bool hold = 1;
+   */
+  hold: boolean;
+
+  /**
+   * With hold: run once, as the workload would run. When it fails or takes
+   * longer, so does the apply.
+   *
+   * @generated from field: repeated string warmup = 2;
+   */
+  warmup: string[];
+
+  /**
+   * 0: the backend's own limit
+   *
+   * @generated from field: uint32 warmup_timeout_ms = 3;
+   */
+  warmupTimeoutMs: number;
+
+  /**
+   * Run after every resume from saved memory, as the workload's user, before the
+   * workload goes on and before anything can reach it. When it fails the start fails.
+   *
+   * @generated from field: repeated string resume_hook = 4;
+   */
+  resumeHook: string[];
+
+  /**
+   * 0: the backend's own limit
+   *
+   * @generated from field: uint32 resume_hook_timeout_ms = 5;
+   */
+  resumeHookTimeoutMs: number;
+
+  /**
+   * restore_from: take its files and not its memory. The workload starts anew
+   * on them, for memory that cannot be resumed here any more.
+   *
+   * @generated from field: bool files_only = 6;
+   */
+  filesOnly: boolean;
+
+  /**
+   * do not read ahead what earlier starts of the same template used
+   *
+   * @generated from field: bool no_prefetch = 7;
+   */
+  noPrefetch: boolean;
+
+  /**
+   * restore_from is no more than a faster way to start: when it is gone, damaged
+   * or does not fit, start cold from the image. Workload.start says why.
+   *
+   * @generated from field: bool or_cold = 8;
+   */
+  orCold: boolean;
+};
+
+/**
+ * Describes the message kild.container.v1.SnapshotUse.
+ * Use `create(SnapshotUseSchema)` to create a new message.
+ */
+export declare const SnapshotUseSchema: GenMessage<SnapshotUse>;
+
+/**
+ * @generated from message kild.container.v1.StartInfo
+ */
+export declare type StartInfo = Message<"kild.container.v1.StartInfo"> & {
+  /**
+   * @generated from field: kild.container.v1.StartSource source = 1;
+   */
+  source: StartSource;
+
+  /**
+   * why it is COLD although restore_from was given
+   *
+   * @generated from field: string note = 2;
+   */
+  note: string;
+};
+
+/**
+ * Describes the message kild.container.v1.StartInfo.
+ * Use `create(StartInfoSchema)` to create a new message.
+ */
+export declare const StartInfoSchema: GenMessage<StartInfo>;
 
 /**
  * @generated from message kild.container.v1.Workload
@@ -875,6 +1053,13 @@ export declare type Workload = Message<"kild.container.v1.Workload"> & {
    * @generated from field: repeated string image_command = 14;
    */
   imageCommand: string[];
+
+  /**
+   * how it was started the last time
+   *
+   * @generated from field: kild.container.v1.StartInfo start = 15;
+   */
+  start?: StartInfo | undefined;
 };
 
 /**
@@ -1458,6 +1643,20 @@ export declare type PortForwardStart = Message<"kild.container.v1.PortForwardSta
    * @generated from field: uint32 port = 3;
    */
   port: number;
+
+  /**
+   * WorkloadSpec.nested only. unix_path: connect to this unix socket in the
+   * workload (host and port are empty). listen: wait until something in the
+   * workload connects to 127.0.0.1:port, and forward that; connected comes then.
+   *
+   * @generated from field: string unix_path = 4;
+   */
+  unixPath: string;
+
+  /**
+   * @generated from field: bool listen = 5;
+   */
+  listen: boolean;
 };
 
 /**
@@ -1796,6 +1995,27 @@ export declare type CheckpointInfo = Message<"kild.container.v1.CheckpointInfo">
    * @generated from field: string image_digest = 7;
    */
   imageDigest: string;
+
+  /**
+   * WarmPool.host_key it was saved under; empty when the backend has none
+   *
+   * @generated from field: string host_key = 8;
+   */
+  hostKey: string;
+
+  /**
+   * idem
+   *
+   * @generated from field: string build_key = 9;
+   */
+  buildKey: string;
+
+  /**
+   * saved before its process started
+   *
+   * @generated from field: bool template = 10;
+   */
+  template: boolean;
 };
 
 /**
@@ -1925,6 +2145,108 @@ export declare type DeleteCheckpointResponse = Message<"kild.container.v1.Delete
  * Use `create(DeleteCheckpointResponseSchema)` to create a new message.
  */
 export declare const DeleteCheckpointResponseSchema: GenMessage<DeleteCheckpointResponse>;
+
+/**
+ * @generated from message kild.container.v1.TendTemplatesRequest
+ */
+export declare type TendTemplatesRequest = Message<"kild.container.v1.TendTemplatesRequest"> & {
+  /**
+   * @generated from field: repeated kild.container.v1.TemplateWish templates = 1;
+   */
+  templates: TemplateWish[];
+};
+
+/**
+ * Describes the message kild.container.v1.TendTemplatesRequest.
+ * Use `create(TendTemplatesRequestSchema)` to create a new message.
+ */
+export declare const TendTemplatesRequestSchema: GenMessage<TendTemplatesRequest>;
+
+/**
+ * @generated from message kild.container.v1.TemplateWish
+ */
+export declare type TemplateWish = Message<"kild.container.v1.TemplateWish"> & {
+  /**
+   * @generated from field: string checkpoint_id = 1;
+   */
+  checkpointId: string;
+
+  /**
+   * Copies of its disk to have ready. Each start takes one and another is made;
+   * without one the start makes its own first.
+   *
+   * @generated from field: uint32 copies = 2;
+   */
+  copies: number;
+};
+
+/**
+ * Describes the message kild.container.v1.TemplateWish.
+ * Use `create(TemplateWishSchema)` to create a new message.
+ */
+export declare const TemplateWishSchema: GenMessage<TemplateWish>;
+
+/**
+ * @generated from message kild.container.v1.TendTemplatesResponse
+ */
+export declare type TendTemplatesResponse = Message<"kild.container.v1.TendTemplatesResponse"> & {
+  /**
+   * those that were named and are there
+   *
+   * @generated from field: repeated kild.container.v1.TemplateState templates = 1;
+   */
+  templates: TemplateState[];
+};
+
+/**
+ * Describes the message kild.container.v1.TendTemplatesResponse.
+ * Use `create(TendTemplatesResponseSchema)` to create a new message.
+ */
+export declare const TendTemplatesResponseSchema: GenMessage<TendTemplatesResponse>;
+
+/**
+ * @generated from message kild.container.v1.TemplateState
+ */
+export declare type TemplateState = Message<"kild.container.v1.TemplateState"> & {
+  /**
+   * @generated from field: string checkpoint_id = 1;
+   */
+  checkpointId: string;
+
+  /**
+   * on the node's disk, with its copies
+   *
+   * @generated from field: uint64 size_bytes = 2;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * ready now
+   *
+   * @generated from field: uint32 copies = 3;
+   */
+  copies: number;
+
+  /**
+   * workloads that run on its memory
+   *
+   * @generated from field: uint32 in_use = 4;
+   */
+  inUse: number;
+
+  /**
+   * it is damaged or does not fit any more: make a new one
+   *
+   * @generated from field: string error = 5;
+   */
+  error: string;
+};
+
+/**
+ * Describes the message kild.container.v1.TemplateState.
+ * Use `create(TemplateStateSchema)` to create a new message.
+ */
+export declare const TemplateStateSchema: GenMessage<TemplateState>;
 
 /**
  * @generated from enum kild.container.v1.Isolation
@@ -2070,6 +2392,42 @@ export enum Protocol {
  * Describes the enum kild.container.v1.Protocol.
  */
 export declare const ProtocolSchema: GenEnum<Protocol>;
+
+/**
+ * @generated from enum kild.container.v1.StartSource
+ */
+export enum StartSource {
+  /**
+   * not known
+   *
+   * @generated from enum value: START_SOURCE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: START_SOURCE_COLD = 1;
+   */
+  COLD = 1,
+
+  /**
+   * from saved memory
+   *
+   * @generated from enum value: START_SOURCE_SNAPSHOT = 2;
+   */
+  SNAPSHOT = 2,
+
+  /**
+   * it was resumed before, and waited
+   *
+   * @generated from enum value: START_SOURCE_HELD = 3;
+   */
+  HELD = 3,
+}
+
+/**
+ * Describes the enum kild.container.v1.StartSource.
+ */
+export declare const StartSourceSchema: GenEnum<StartSource>;
 
 /**
  * @generated from enum kild.container.v1.WorkloadState
@@ -2433,6 +2791,18 @@ export declare const ContainerService: GenService<{
     methodKind: "unary";
     input: typeof DeleteCheckpointRequestSchema;
     output: typeof DeleteCheckpointResponseSchema;
+  },
+  /**
+   * Tells the backend which templates the core still wants, and how many ready
+   * copies of each, and answers how they are. A template that is not named and
+   * that nothing uses is deleted. Only with capabilities.warm_pool (D359).
+   *
+   * @generated from rpc kild.container.v1.ContainerService.TendTemplates
+   */
+  tendTemplates: {
+    methodKind: "unary";
+    input: typeof TendTemplatesRequestSchema;
+    output: typeof TendTemplatesResponseSchema;
   },
 }>;
 

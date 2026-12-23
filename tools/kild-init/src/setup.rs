@@ -10,16 +10,26 @@ use crate::boot::{CGROUP, log};
 use crate::child::MAX_PASSWD;
 use crate::fail::{Fail, Res, Why};
 use crate::fill::{self, Job};
-use crate::mounts::{DATA, DISK, FILES, IMAGE, NODEV, NOSUID, RDONLY, ROOT, VOLUMES};
-use crate::proto::{Configure, Prepared, Volume};
+use crate::mounts::{self, DATA, DISK, FILES, IMAGE, NODEV, NOSUID, RDONLY, ROOT, VOLUMES};
+use crate::proto::{Configure, Limit, Network, Prepared, Volume};
 use crate::rules::disk;
 use crate::users::{self, User};
 use crate::{cgroup, net, paths, sys};
 
-/// Sets everything up and returns the answer, with the workload's user in it.
-pub fn prepare(c: &Configure) -> Res<(Prepared, User)> {
-    network(c)?;
-    root_filesystem()?;
+/// Sets everything up and returns the answer, with the workload's user in it. `again`: the VM was a template
+/// whose disks are mounted, and `old` is the network it had.
+pub fn prepare(c: &Configure, again: bool, old: Option<&Network>) -> Res<(Prepared, User)> {
+    network(c, old)?;
+    if !again {
+        root_filesystem()?;
+    } else if !c.volumes.is_empty() {
+        return Err(Fail::precondition(
+            "a VM that starts from a template has no volumes: its disks are the template's",
+        ));
+    }
+    for i in 0..c.scratch.len() {
+        fs::create_dir_all(mounts::scratch(i)).why("write to the writable disk (/dev/vdb)")?;
+    }
     for (i, v) in c.volumes.iter().enumerate() {
         mount_volume(i, v)?;
     }
@@ -42,18 +52,19 @@ pub fn prepare(c: &Configure) -> Res<(Prepared, User)> {
         done.volumes.push(r);
     }
     files(c)?;
-    limit(c)?;
+    limit(CGROUP, &c.limit)?;
     open_files(c.no_file)?;
     Ok((done, user))
 }
 
-fn network(c: &Configure) -> Res<()> {
+fn network(c: &Configure, old: Option<&Network>) -> Res<()> {
     for (key, value) in &c.sysctls {
         fs::write(net::sysctl(key)?, value).why(format!("set the sysctl {key}"))?;
     }
     net::loopback()?;
     if let Some(n) = c.network.as_option() {
-        net::configure(n).map_err(|f| f.during("set up the VM's network"))?;
+        let was = old.map_or(n.mac.as_str(), |o| o.mac.as_str());
+        net::configure(n, was).map_err(|f| f.during("set up the VM's network"))?;
     }
     Ok(())
 }
@@ -200,22 +211,29 @@ fn files(c: &Configure) -> Res<()> {
         chown(&p, Some(f.uid), Some(f.gid)).why(format!("give {} its owner", f.path))?;
         fs::set_permissions(&p, Permissions::from_mode(mode)).why(format!("give {} its mode", f.path))?;
     }
-    let mut hosts = c.network.hosts.clone();
+    names(&c.hostname, c.network.as_option())
+}
+
+/// Writes who the workload is and whom it asks for names. In place: a workload that runs has these very files mounted.
+pub fn names(hostname: &str, network: Option<&Network>) -> Res<()> {
+    let dir = Path::new(FILES);
+    let mut hosts = network.map_or_else(Default::default, |n| n.hosts.clone());
     if hosts.is_empty() {
-        let name = &c.hostname;
+        let name = hostname;
         hosts = format!("127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n127.0.1.1\t{name}\n").into();
     }
     fs::write("/etc/hosts", &hosts).why("write /etc/hosts")?; // for kild-init's own lookups (dial)
     fs::write(dir.join("hosts"), &hosts).why("write /etc/hosts")?;
-    fs::write(dir.join("hostname"), format!("{}\n", c.hostname)).why("write /etc/hostname")?;
-    fs::write(dir.join("resolv.conf"), &c.network.resolv_conf).why("write /etc/resolv.conf")
+    fs::write(dir.join("hostname"), format!("{hostname}\n")).why("write /etc/hostname")?;
+    let resolv_conf = network.map_or_else(Default::default, |n| n.resolv_conf.clone());
+    fs::write(dir.join("resolv.conf"), resolv_conf).why("write /etc/resolv.conf")
 }
 
-/// The workload's cgroup: when it runs out of memory, the VM and kild-init do not.
-fn limit(c: &Configure) -> Res<()> {
-    fs::create_dir_all(CGROUP).why("make the workload's cgroup")?;
-    for (file, value) in cgroup::limits(&c.limit) {
-        match fs::write(format!("{CGROUP}/{file}"), &value) {
+/// A cgroup with the workload's limits: when it runs out of memory, the VM and kild-init do not.
+pub fn limit(dir: &str, l: &Limit) -> Res<()> {
+    fs::create_dir_all(dir).why("make the workload's cgroup")?;
+    for (file, value) in cgroup::limits(l) {
+        match fs::write(format!("{dir}/{file}"), &value) {
             // A kernel without swap has no file for its limit.
             Err(e) if file == "memory.swap.max" && e.kind() == ErrorKind::NotFound => {}
             r => r.why(format!("set {file} to {value}"))?,

@@ -58,7 +58,8 @@ snapshot; --rm deletes it when you leave.`,
   kild box ai-debian
   kild box python:3.13
   kild box node:22 --rm
-  kild box --env staging`,
+  kild box --env staging
+  kild box pool`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runBox(cmd, first(args), env, rm)
@@ -67,6 +68,7 @@ snapshot; --rm deletes it when you leave.`,
 	cmd.Flags().StringVar(&env, "env", "", "environment name or id; env KILD_ENV")
 	cmd.Flags().BoolVar(&rm, "rm", false, "delete the sandbox when you leave the terminal")
 	_ = cmd.RegisterFlagCompletionFunc("env", completeEnvs)
+	cmd.AddCommand(boxPoolCommand())
 	root.AddCommand(cli(clientFlags(cmd)))
 }
 

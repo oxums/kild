@@ -20,6 +20,7 @@ import (
 	"github.com/lu2000luk/kild/core/store"
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
 )
 
 var commitLike = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
@@ -139,7 +140,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	}
 	var result *builderv1.BuildResult
 	stats := BuildStats{DeploymentID: d.ID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, ProjectID: snap.ProjectID, CacheInstance: snap.Bindings[KindCache], Started: time.Now()}
-	err = retryUnavailable(ctx, e.retry(snap), func() error {
+	run := func() error {
 		stream, err := b.Build(ctx, connect.NewRequest(req))
 		if err != nil {
 			return err
@@ -166,7 +167,9 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 			}
 		}
 		return stream.Err()
-	})
+	}
+	in := build.IsolatedBuild{Deployment: d.ID, Project: snap.ProjectID, Environment: d.EnvironmentID, Log: func(l string) { e.logs(d.ResourceID, d.ID, "build", l) }}
+	err = retryUnavailable(ctx, e.retry(snap), func() error { return e.Isolate(ctx, in, id, b, req, run) })
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		_, ferr := e.fail(context.WithoutCancel(ctx), d, domain.DeployFailed,
@@ -206,6 +209,75 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		obs(stats)
 	}
 	return img, nil
+}
+
+// Isolate runs a build where builder.isolation wants it (D359): run as it is,
+// or in a microVM that req then names. Everything that asks a builder for an
+// image goes through here: when a microVM is asked for and there is none, the
+// build fails and never runs beside the others. in needs its Deployment,
+// Project, Environment, Reads and Log.
+func (e *Engine) Isolate(ctx context.Context, in build.IsolatedBuild, builder string, b builderv1connect.BuilderServiceClient, req *builderv1.BuildRequest, run func() error) error {
+	in.Chain = e.chain(in.Project, in.Environment)
+	if _, vm := build.IsolationFor(e.cfg, in.Chain, true); !vm {
+		return run() // not even for the code of a fork
+	}
+	if e.untrusted != nil && in.Environment != "" {
+		var err error
+		if in.Untrusted, err = e.untrusted(ctx, e.st, in.Environment); err != nil {
+			return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("whether this environment runs the code of a fork could not be read, so nothing was built: %w. Try again", err))
+		}
+	}
+	setting, vm := build.IsolationFor(e.cfg, in.Chain, in.Untrusted)
+	if !vm {
+		return run()
+	}
+	component := builder
+	for _, s := range e.comps.List() {
+		if s.ID == builder {
+			component = s.Component
+		}
+	}
+	for _, ci := range ciBuilders {
+		if ci.component == component {
+			return run() // it builds on the forge's machines, and nothing of the code runs here
+		}
+	}
+	res, err := b.GetCapabilities(ctx, connect.NewRequest(&builderv1.GetCapabilitiesRequest{}))
+	if err != nil {
+		return connect.NewError(connect.CodeOf(err), fmt.Errorf("ask the builder %s whether it builds in a microVM: %s", component, connectMsg(err)))
+	}
+	if !res.Msg.GetCapabilities().GetIsolation() || e.isolator == nil {
+		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("%s asks for a microVM, and the builder %s cannot build in one. Pick Dockerfile, Railpack or Nixpacks in the service's Build settings. %s",
+			setting, component, build.WayOut(setting, in.Untrusted)))
+	}
+	build.DropLogins(req.Cache, e.cfg)
+	in.ImageRef, in.Cache, in.Repository = req.ImageRef, req.Cache, e.imageRepo(&Snapshot{ProjectID: in.Project})
+	if in.Untrusted && !strings.HasPrefix(in.ImageRef, registry.RefHost(e.cfg)+"/") {
+		in.Log("Note: this code comes from a fork, so its microVM gets no login of " + in.Repository + " (deploy.build.image_repository). The push works only when that registry takes it without one")
+	}
+	return e.inMicroVM(ctx, &in, setting, req, run)
+}
+
+// inMicroVM runs one try of a build in a microVM of its own.
+func (e *Engine) inMicroVM(ctx context.Context, in *build.IsolatedBuild, setting string, req *builderv1.BuildRequest, run func() error) error {
+	vm, err := e.isolator.Start(ctx, *in)
+	if err != nil {
+		if connect.CodeOf(err) == connect.CodeFailedPrecondition {
+			err = connect.NewError(connect.CodeFailedPrecondition, errors.New(connectMsg(err)+". "+build.WayOut(setting, in.Untrusted)))
+		}
+		return err
+	}
+	defer vm.Close()
+	// A new id for every try: a builder answers an old one with what it kept of it, "connection lost" too.
+	req.BuildId = in.Deployment + "." + vm.ID
+	req.Isolation = &builderv1.Isolation{Address: vm.Address, CacheKeys: !in.Untrusted}
+	if err := run(); err != nil {
+		if ctx.Err() != nil {
+			return err
+		}
+		return vm.Explain(ctx, err)
+	}
+	return nil
 }
 
 // cacheFor resolves the build cache descriptors; a cache that cannot be reached only makes the build slower.

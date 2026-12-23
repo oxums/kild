@@ -40,6 +40,7 @@ type stateFile struct {
 	Cgroup  string `json:"cgroup"`
 	StopMs  int    `json:"stopMs"`
 	GraceMs int    `json:"graceMs"`
+	StartMs int    `json:"startMs,omitempty"` // how much longer its start may take: one that goes on from saved memory runs a hook
 }
 
 // RuntimeMain runs one command of the runtime (args without RuntimeArg) and
@@ -70,7 +71,7 @@ func (c ociCall) run() error {
 	}
 	want := map[string]int{"create": 1, "start": 1, "state": 1, "kill": 2, "delete": 1}[c.cmd]
 	if want == 0 {
-		return fmt.Errorf("a microVM has no `%s`: c/microvm cannot pause, checkpoint or change a running VM", c.cmd)
+		return fmt.Errorf("a microVM has no `%s`: Kild pauses and saves a VM itself (Checkpoint), and cannot change a running one", c.cmd)
 	}
 	if c.cmd == "kill" && len(c.args) == 1 {
 		c.args = append(c.args, strconv.Itoa(int(unix.SIGTERM)))
@@ -120,6 +121,9 @@ func (c ociCall) create(dir runDir) (err error) {
 		return fmt.Errorf("read the VM's settings: %w", err)
 	}
 	st.Netns, st.Cgroup, st.StopMs, st.GraceMs = v.Netns, v.Cgroup, v.StopMs, v.GraceMs
+	if v.Load != nil {
+		st.StartMs = v.SaveMs + v.HookMs
+	}
 	var old stateFile
 	if readJSON(dir.state(), &old) == nil && old.alive() {
 		return fmt.Errorf("container with id %s exists already and runs", filepath.Base(string(dir)))
@@ -217,7 +221,7 @@ func hostMemoryShort(v *vmFile) string {
 
 func (s stateFile) alive() bool { return s.Pid > 0 && s.Start != 0 && startTime(s.Pid) == s.Start }
 
-// ask1 sends the monitor one request.
+// ask1 sends the monitor one request that is answered soon.
 func ask1(dir runDir, r request) error {
 	var st stateFile
 	if err := readJSON(dir.state(), &st); err != nil {
@@ -226,8 +230,13 @@ func ask1(dir runDir, r request) error {
 		}
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), ms(st.StopMs)+2*ms(st.GraceMs))
+	ctx, cancel := context.WithTimeout(context.Background(), ms(st.StopMs)+2*ms(st.GraceMs)+ms(st.StartMs))
 	defer cancel()
+	return askMonitor(ctx, dir, r)
+}
+
+// askMonitor sends the monitor one request and waits for the answer until ctx ends.
+func askMonitor(ctx context.Context, dir runDir, r request) error {
 	c, err := dialUnix(ctx, dir.control())
 	if err != nil {
 		return fmt.Errorf("%w (its monitor does not answer: %v)", errNotRunning, err)
@@ -241,6 +250,9 @@ func ask1(dir runDir, r request) error {
 	}
 	line, err := bufio.NewReader(io.LimitReader(c, 64<<10)).ReadBytes('\n')
 	if err != nil {
+		if r.Op == "save" && errors.Is(err, os.ErrDeadlineExceeded) {
+			return fmt.Errorf("its monitor has not answered yet: %w", err)
+		}
 		if r.Op == "start" {
 			return errors.New("the VM ended before its workload started")
 		}

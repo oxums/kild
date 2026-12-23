@@ -170,9 +170,9 @@ test-root *groups:
 
 # On Linux with KVM, asks for sudo. The first run builds the guest's kernel into bin/microvm (some ten minutes); needs Rust.
 # A test that fails prints its VMs' consoles with Firecracker's log. "host" needs no KVM: what c/microvm does to the machine.
-# Test c/microvm with real Firecracker VMs: `just test-kvm`, or parts: `just test-kvm host start suite failures state`
+# Test c/microvm with real Firecracker VMs: `just test-kvm`, or parts: `just test-kvm host start suite failures state snapshots builds`
 [group('test')]
-test-kvm *parts="host start suite failures state":
+test-kvm *parts="host start suite failures state snapshots builds":
     '{{ just_executable() }}' test-root $(printf 'microvm-%s ' {{ parts }})
 
 # Run a real server and a node as two systemd containers: join, sandbox, crash, cut link, drain, remove (Linux with Docker; --mesh, --keep, --clean)

@@ -164,9 +164,17 @@ func (b *backend) validateSpec(spec *containerv1.WorkloadSpec) *componentv1.Diag
 		switch {
 		case !b.fl.Checkpoints:
 			d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/restoreFrom", Code: "unsupported",
-				Message: b.id() + " cannot start a workload from a checkpoint (capabilities.checkpoint is NONE). Use c/gvisor for sandboxes"})
+				Message: b.id() + " cannot start a workload from a checkpoint (capabilities.checkpoint is NONE). Use c/gvisor or c/microvm for sandboxes"})
 		case !idGrammar.MatchString(r):
 			d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/restoreFrom", Code: "pattern", Message: "a checkpoint id is letters, digits, '.', '_' and '-'"})
+		}
+	}
+	if b.fl.VM == nil {
+		if spec.GetSnapshot().GetHold() {
+			d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/snapshot/hold", Code: "unsupported", Message: b.id() + " cannot keep a workload ready before it starts (capabilities.warm_pool is not set). Use c/microvm"})
+		}
+		if spec.Nested != nil { // it gets every capability: only a kernel of its own makes that safe
+			d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/nested", Code: "unsupported", Message: b.id() + " does not run workloads that make containers themselves: they share this machine's kernel. Use c/microvm"})
 		}
 	}
 	if b.fl.Validate != nil {

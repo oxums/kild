@@ -83,6 +83,9 @@ Set on the component instance (Settings › Components).
 | `requestTimeoutMs` | integer | `10000` | Request timeout: How long opening a terminal, a file or a connection in a VM may take, and each piece of a file. (unit ms; range 100 – 600000; advanced) |
 | `statsTimeoutMs` | integer | `2000` | Metrics timeout: How long a VM may take to answer how much it uses. (unit ms; range 50 – 60000; advanced) |
 | `unmountTimeoutMs` | integer | `10000` | Shutdown timeout: After a service ended: how long its VM may take to write everything to its volumes. (unit ms; range 500 – 600000) |
+| `saveTimeoutMs` | integer | `600000` | Snapshot timeout: How long saving a VM may take. All of its memory is written: about a second per GiB on a fast disk. (unit ms; range 1000 – 8.64e+07) |
+| `warmupTimeoutMs` | integer | `600000` | Warm-up timeout: How long the command may take that is run once before a ready VM is saved, when whoever asks for it sets no limit. (unit ms; range 1000 – 8.64e+07; advanced) |
+| `hookTimeoutMs` | integer | `30000` | Resume hook timeout: How long the command may take that is run after each resume, when whoever asks for it sets no limit. Nothing reaches the workload before it has ended. (unit ms; range 100 – 3.6e+06; advanced) |
 | `graceMs` | integer | `5000` | Time for small steps: How long a step may take that is usually done in a moment, such as a change to a running VM or the end of one that is switched off. Raise it on a machine that is very slow. (unit ms; range 500 – 600000; advanced) |
 | `clockSyncMs` | integer | `60000` | Clock interval: How often a VM's clock is set to this machine's. (unit ms; range 1000 – 8.64e+07; advanced) |
 | `volumePollMs` | integer | `5000` | Volume size interval: How often a VM's volumes are looked at for a new size. (unit ms; range 200 – 3.6e+06; advanced) |

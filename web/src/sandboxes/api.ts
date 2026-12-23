@@ -28,7 +28,8 @@ export interface SandboxesApi {
   /** force: forget it even when its backend cannot delete it (after a delete answered delete_failed). */
   remove(id: string, force?: boolean): Promise<void>;
   pause(id: string): Promise<Sandbox>;
-  resume(id: string, timeoutSeconds?: number): Promise<Sandbox>;
+  /** filesOnly: start it anew on its saved files, without its memory (backends with warm starts). */
+  resume(id: string, timeoutSeconds?: number, filesOnly?: boolean): Promise<Sandbox>;
   setTimeout(id: string, timeoutSeconds: number): Promise<Sandbox>;
   /** Its timeout (D151): refill the base, add extra time (capped by sandbox.extra_max), hold it, release the hold. */
   keepAlive(id: string): Promise<Sandbox>;
@@ -77,7 +78,7 @@ const live: SandboxesApi = {
   create: async (env, body, wait = true) => (await sdk.createSandbox({ ...o, path: { id: env }, query: { wait: wait ? "true" : "false" }, body })).data,
   remove: async (id, force) => void (await sdk.deleteSandbox({ ...o, path: { id }, query: force ? { force: true } : undefined })),
   pause: async (id) => (await sdk.pauseSandbox({ ...o, path: { id } })).data,
-  resume: async (id, timeoutSeconds) => (await sdk.resumeSandbox({ ...o, path: { id }, body: { timeoutSeconds } })).data,
+  resume: async (id, timeoutSeconds, filesOnly) => (await sdk.resumeSandbox({ ...o, path: { id }, body: { timeoutSeconds, filesOnly } })).data,
   setTimeout: async (id, timeoutSeconds) => (await sdk.setSandboxTimeout({ ...o, path: { id }, body: { timeoutSeconds } })).data,
   keepAlive: async (id) => (await sdk.keepSandboxAlive({ ...o, path: { id } })).data,
   addTime: async (id, seconds) => (await sdk.addSandboxTime({ ...o, path: { id }, body: { seconds } })).data,

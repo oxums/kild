@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"sync"
 	"syscall"
 	"time"
 
@@ -78,7 +79,12 @@ func runMonitor(dir runDir, tell func(error) error) (int, error) {
 		return 0, err
 	}
 	s := newSession(&v, dir, vm, os.Stdout, os.Stderr)
+	s.config = st.Config
 	boot, err := func() (*bootFile, error) {
+		if v.Load != nil {
+			ctx, cancel = context.WithTimeout(context.Background(), ms(v.BootMs)+ms(v.SaveMs))
+			defer cancel()
+		}
 		if err := vm.boot(ctx, n); err != nil {
 			return nil, s.explainBoot(err)
 		}
@@ -124,6 +130,8 @@ type firecracker struct {
 	gone    chan struct{}
 	api     fcAPI
 	cg      cgroupDir
+	noted   sync.Once // notePages
+	raised  bool      // its files may be as long as its memory (writeMemory)
 }
 
 func startVM(v *vmFile, dir runDir) (*firecracker, error) {
@@ -166,7 +174,7 @@ func (f *firecracker) Grow(ctx context.Context, i int) error {
 	return f.api.call(ctx, "PATCH", "/drives/"+driveID(i), map[string]any{"drive_id": driveID(i), "path_on_host": jailVolume(i)})
 }
 
-// boot configures the VM and starts it.
+// boot configures the VM and starts it. One with saved memory is loaded, and stands still.
 func (f *firecracker) boot(ctx context.Context, n *guestNet) error {
 	for { // until it listens
 		c, err := dialUnix(ctx, f.dir.api())
@@ -183,8 +191,12 @@ func (f *firecracker) boot(ctx context.Context, n *guestNet) error {
 		}
 	}
 	calls := f.v.apiCalls(runtime.GOARCH, n)
+	if f.v.Load != nil {
+		calls = f.v.loadCalls()
+		f.readAhead()
+	}
 	for i, c := range calls {
-		if i == len(calls)-1 {
+		if i == len(calls)-1 && f.v.Load == nil {
 			// The last one starts the guest. From here on the directory with the
 			// sockets is root's: a Firecracker that a guest took over cannot put
 			// a link to another socket of this machine in their place.
@@ -203,6 +215,9 @@ func (f *firecracker) boot(ctx context.Context, n *guestNet) error {
 			}
 			return fmt.Errorf("start the VM: %w", err)
 		}
+	}
+	if f.v.Load != nil {
+		return errors.Join(f.seal(), f.limitFiles()) // loading made the vsock's socket; no guest has run yet
 	}
 	return nil
 }
@@ -224,6 +239,7 @@ func (f *firecracker) limitFiles() error {
 	if err := unix.Prlimit(f.cmd.Process.Pid, unix.RLIMIT_FSIZE, &unix.Rlimit{Cur: n, Max: n}, nil); err != nil {
 		return fmt.Errorf("limit how long Firecracker's files may be: %w", err)
 	}
+	f.raised = false
 	return nil
 }
 
@@ -279,6 +295,9 @@ func (a fcAPI) call(ctx context.Context, method, path string, body any) error {
 	b, err := json.Marshal(body)
 	if err != nil {
 		return err
+	}
+	if body == nil {
+		b = nil
 	}
 	req, err := http.NewRequestWithContext(ctx, method, "http://firecracker"+path, bytes.NewReader(b))
 	if err != nil {

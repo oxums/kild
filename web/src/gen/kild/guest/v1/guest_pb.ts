@@ -14,6 +14,11 @@
 //   control   one at a time, for the VM's whole life. A new one takes over from
 //             the last one (the host's process was replaced, or a snapshot was
 //             resumed, which resets the vsock), and Exited is sent again on it.
+//
+//             A snapshot is quiesce, quiesced, then the host saves the VM and
+//             resumes it or a copy of it, then renew, renewed. In between the
+//             workload stands still, and no other connection is served: nobody
+//             reaches a copy before it has random numbers of its own (D359).
 //   output    what the workload writes. When nobody reads, the workload blocks.
 //   the rest  one request each; the connection ends with it.
 //
@@ -35,7 +40,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/guest/v1/guest.proto.
  */
 export const file_kild_guest_v1_guest: GenFile = /*@__PURE__*/
-  fileDesc("ChlraWxkL2d1ZXN0L3YxL2d1ZXN0LnByb3RvEg1raWxkLmd1ZXN0LnYxIroDCgRPcGVuEg8KB3ZlcnNpb24YASABKA0SDgoGb2xkZXN0GAIgASgNEikKB2NvbnRyb2wYCiABKAsyFi5raWxkLmd1ZXN0LnYxLkNvbnRyb2xIABInCgZvdXRwdXQYCyABKAsyFS5raWxkLmd1ZXN0LnYxLk91dHB1dEgAEiMKBGV4ZWMYDCABKAsyEy5raWxkLmd1ZXN0LnYxLkV4ZWNIABIjCgRkaWFsGA0gASgLMhMua2lsZC5ndWVzdC52MS5EaWFsSAASJQoFc3RhdHMYDiABKAsyFC5raWxkLmd1ZXN0LnYxLlN0YXRzSAASLAoFZmlsZXMYDyABKAsyGy5raWxkLmZpbGVzLnYxLkZpbGVzUmVxdWVzdEgAEjMKCXJlYWRfZmlsZRgQIAEoCzIeLmtpbGQuZmlsZXMudjEuUmVhZEZpbGVSZXF1ZXN0SAASLwoKd3JpdGVfZmlsZRgRIAEoCzIZLmtpbGQuZmlsZXMudjEuV3JpdGVTdGFydEgAEjAKC3JlbG9hZF9maWxlGBIgASgLMhkua2lsZC5ndWVzdC52MS5SZWxvYWRGaWxlSABCBgoEd2hhdCIJCgdDb250cm9sIggKBk91dHB1dCIHCgVTdGF0cyIaCgpSZWxvYWRGaWxlEgwKBHBhdGgYASABKAkilAEKBEV4ZWMSDAoEYXJncxgBIAMoCRIpCgNlbnYYAiADKAsyHC5raWxkLmd1ZXN0LnYxLkV4ZWMuRW52RW50cnkSCwoDdHR5GAMgASgIEgwKBGNvbHMYBCABKA0SDAoEcm93cxgFIAEoDRoqCghFbnZFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIjYKBERpYWwSDAoEaG9zdBgBIAEoCRIMCgRwb3J0GAIgASgNEhIKCnRpbWVvdXRfbXMYAyABKA0iyQMKB1RvR3Vlc3QSLQoJY29uZmlndXJlGAEgASgLMhgua2lsZC5ndWVzdC52MS5Db25maWd1cmVIABIsCglmaWxlX2RhdGEYAiABKAsyFy5raWxkLmd1ZXN0LnYxLkZpbGVEYXRhSAASKQoHcHJlcGFyZRgDIAEoCzIWLmtpbGQuZ3Vlc3QudjEuUHJlcGFyZUgAEiUKBXN0YXJ0GAQgASgLMhQua2lsZC5ndWVzdC52MS5TdGFydEgAEicKBnNpZ25hbBgFIAEoCzIVLmtpbGQuZ3Vlc3QudjEuU2lnbmFsSAASLAoJc2V0X2Nsb2NrGAYgASgLMhcua2lsZC5ndWVzdC52MS5TZXRDbG9ja0gAEjAKC2dyb3dfdm9sdW1lGAcgASgLMhkua2lsZC5ndWVzdC52MS5Hcm93Vm9sdW1lSAASIwoEcGluZxgIIAEoCzITLmtpbGQuZ3Vlc3QudjEuUGluZ0gAEg4KBGRhdGEYFCABKAxIABIhCgNlbmQYFSABKAsyEi5raWxkLmd1ZXN0LnYxLkVuZEgAEicKBnJlc2l6ZRgWIAEoCzIVLmtpbGQuZ3Vlc3QudjEuUmVzaXplSABCBQoDbXNnItIFCglGcm9tR3Vlc3QSJwoGb3BlbmVkGAEgASgLMhUua2lsZC5ndWVzdC52MS5PcGVuZWRIABIpCgdmYWlsdXJlGAIgASgLMhYua2lsZC5ndWVzdC52MS5GYWlsdXJlSAASKwoIcHJlcGFyZWQYAyABKAsyFy5raWxkLmd1ZXN0LnYxLlByZXBhcmVkSAASKQoHc3RhcnRlZBgEIAEoCzIWLmtpbGQuZ3Vlc3QudjEuU3RhcnRlZEgAEicKBmV4aXRlZBgFIAEoCzIVLmtpbGQuZ3Vlc3QudjEuRXhpdGVkSAASKgoIb29tX2tpbGwYBiABKAsyFi5raWxkLmd1ZXN0LnYxLk9vbUtpbGxIABIlCgVncm93bhgHIAEoCzIULmtpbGQuZ3Vlc3QudjEuR3Jvd25IABIjCgRwb25nGAggASgLMhMua2lsZC5ndWVzdC52MS5Qb25nSAASEAoGc3Rkb3V0GBQgASgMSAASEAoGc3RkZXJyGBUgASgMSAASDgoEZGF0YRgWIAEoDEgAEiEKA2VuZBgXIAEoCzISLmtpbGQuZ3Vlc3QudjEuRW5kSAASLAoJZXhlY19leGl0GBggASgLMhcua2lsZC5ndWVzdC52MS5FeGVjRXhpdEgAEioKBXN0YXRzGBkgASgLMhkua2lsZC5ndWVzdC52MS5TdGF0c1JlcGx5SAASLQoFZmlsZXMYGiABKAsyHC5raWxkLmZpbGVzLnYxLkZpbGVzUmVzcG9uc2VIABI0CglyZWFkX2ZpbGUYGyABKAsyHy5raWxkLmZpbGVzLnYxLlJlYWRGaWxlUmVzcG9uc2VIABI2Cgp3cml0ZV9maWxlGBwgASgLMiAua2lsZC5maWxlcy52MS5Xcml0ZUZpbGVSZXNwb25zZUgAEiMKBGRvbmUYHSABKAsyEy5raWxkLmd1ZXN0LnYxLkRvbmVIAEIFCgNtc2ciPwoGT3BlbmVkEg8KB3ZlcnNpb24YASABKA0SFAoMaW5pdF92ZXJzaW9uGAIgASgJEg4KBmtlcm5lbBgDIAEoCSIoCgdGYWlsdXJlEgwKBGNvZGUYASABKA0SDwoHbWVzc2FnZRgCIAEoCSIFCgNFbmQiBgoERG9uZSK1AwoJQ29uZmlndXJlEhAKCGhvc3RuYW1lGAEgASgJEgwKBGFyZ3MYAiADKAkSCwoDZW52GAMgAygJEgsKA2N3ZBgEIAEoCRIMCgR1c2VyGAUgASgJEgsKA3R0eRgGIAEoCBIUCgxjYXBhYmlsaXRpZXMYByADKAkSDwoHbm9fZmlsZRgIIAEoBBIRCglzaG1fYnl0ZXMYCSABKAQSIwoFbGltaXQYCiABKAsyFC5raWxkLmd1ZXN0LnYxLkxpbWl0EicKB25ldHdvcmsYCyABKAsyFi5raWxkLmd1ZXN0LnYxLk5ldHdvcmsSJgoHdm9sdW1lcxgMIAMoCzIVLmtpbGQuZ3Vlc3QudjEuVm9sdW1lEiIKBWZpbGVzGA0gAygLMhMua2lsZC5ndWVzdC52MS5GaWxlEjYKB3N5c2N0bHMYDiADKAsyJS5raWxkLmd1ZXN0LnYxLkNvbmZpZ3VyZS5TeXNjdGxzRW50cnkSFwoPc3RvcF90aW1lb3V0X21zGA8gASgNGi4KDFN5c2N0bHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIlkKBUxpbWl0EhQKDG1lbW9yeV9ieXRlcxgBIAEoBBIZChFtZW1vcnlfaGlnaF9ieXRlcxgCIAEoBBIMCgRwaWRzGAMgASgNEhEKCW9vbV9ncm91cBgEIAEoCCKAAQoHTmV0d29yaxILCgNtYWMYASABKAkSCwoDbXR1GAIgASgNEhEKCWFkZHJlc3NlcxgDIAMoCRIkCgZyb3V0ZXMYBCADKAsyFC5raWxkLmd1ZXN0LnYxLlJvdXRlEg0KBWhvc3RzGAUgASgMEhMKC3Jlc29sdl9jb25mGAYgASgMIiwKBVJvdXRlEgoKAnRvGAEgASgJEgsKA3ZpYRgCIAEoCRIKCgJ2NhgDIAEoCCJ9CgZWb2x1bWUSDAoEcGF0aBgBIAEoCRIRCglyZWFkX29ubHkYAiABKAgSDAoEbmFtZRgDIAEoCRIMCgRpbml0GAQgASgIEg8KB25vX2NvcHkYBSABKAgSDQoFb3duZXIYBiABKAkSFgoOY29weV9tYXhfYnl0ZXMYByABKAQiPAoERmlsZRIMCgRwYXRoGAEgASgJEgwKBG1vZGUYAiABKA0SCwoDdWlkGAMgASgNEgsKA2dpZBgEIAEoDSInCghGaWxlRGF0YRINCgVpbmRleBgBIAEoDRIMCgRkYXRhGAIgASgMIgkKB1ByZXBhcmUiZgoIUHJlcGFyZWQSCwoDdWlkGAEgASgNEgsKA2dpZBgCIAEoDRIqCgd2b2x1bWVzGAMgAygLMhkua2lsZC5ndWVzdC52MS5Wb2x1bWVJbml0EhQKDG1lbW9yeV90b3RhbBgEIAEoBCJZCgpWb2x1bWVJbml0Eg0KBWluZGV4GAEgASgNEg8KB291dGNvbWUYAiABKAkSDQoFb3duZXIYAyABKAkSDQoFZmlsZXMYBCABKAQSDQoFYnl0ZXMYBSABKAQiBwoFU3RhcnQiCQoHU3RhcnRlZCIlCgZTaWduYWwSDgoGbnVtYmVyGAEgASgNEgsKA2FsbBgCIAEoCCIbCghTZXRDbG9jaxIPCgd1bml4X25zGAEgASgDIhsKCkdyb3dWb2x1bWUSDQoFaW5kZXgYASABKA0iOQoFR3Jvd24SDQoFaW5kZXgYASABKA0SEgoKc2l6ZV9ieXRlcxgCIAEoBBINCgVlcnJvchgDIAEoCSISCgRQaW5nEgoKAmlkGAEgASgEIhIKBFBvbmcSCgoCaWQYASABKAQiOQoGRXhpdGVkEgwKBGNvZGUYASABKAUSEgoKb29tX2tpbGxlZBgCIAEoCBINCgVlcnJvchgDIAEoCSIYCgdPb21LaWxsEg0KBWNvdW50GAEgASgEIiQKBlJlc2l6ZRIMCgRjb2xzGAEgASgNEgwKBHJvd3MYAiABKA0iGAoIRXhlY0V4aXQSDAoEY29kZRgBIAEoBSLiAQoKU3RhdHNSZXBseRIUCgxtZW1vcnlfYnl0ZXMYASABKAQSGgoSbWVtb3J5X2xpbWl0X2J5dGVzGAIgASgEEgwKBHBpZHMYAyABKA0SEQoJb29tX2tpbGxzGAQgASgEEhkKEW1lbW9yeV9oaWdoX2J5dGVzGAUgASgEEhoKEm1lbW9yeV9oaWdoX2V2ZW50cxgGIAEoBBIXCg9tZW1vcnlfcHJlc3N1cmUYByABKAESFwoPZGlza191c2VkX2J5dGVzGAggASgEEhgKEGRpc2tfdG90YWxfYnl0ZXMYCSABKAQqZQoGTGltaXRzEhYKEkxJTUlUU19VTlNQRUNJRklFRBAAEhYKEUxJTUlUU19WU09DS19QT1JUEIAIEhcKEExJTUlUU19NQVhfRlJBTUUQgICAAhISCgxMSU1JVFNfQ0hVTksQgIAEQjVaM2dpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvZ3Vlc3QvdjE7Z3Vlc3R2MWIGcHJvdG8z", [file_kild_files_v1_files]);
+  fileDesc("ChlraWxkL2d1ZXN0L3YxL2d1ZXN0LnByb3RvEg1raWxkLmd1ZXN0LnYxIroDCgRPcGVuEg8KB3ZlcnNpb24YASABKA0SDgoGb2xkZXN0GAIgASgNEikKB2NvbnRyb2wYCiABKAsyFi5raWxkLmd1ZXN0LnYxLkNvbnRyb2xIABInCgZvdXRwdXQYCyABKAsyFS5raWxkLmd1ZXN0LnYxLk91dHB1dEgAEiMKBGV4ZWMYDCABKAsyEy5raWxkLmd1ZXN0LnYxLkV4ZWNIABIjCgRkaWFsGA0gASgLMhMua2lsZC5ndWVzdC52MS5EaWFsSAASJQoFc3RhdHMYDiABKAsyFC5raWxkLmd1ZXN0LnYxLlN0YXRzSAASLAoFZmlsZXMYDyABKAsyGy5raWxkLmZpbGVzLnYxLkZpbGVzUmVxdWVzdEgAEjMKCXJlYWRfZmlsZRgQIAEoCzIeLmtpbGQuZmlsZXMudjEuUmVhZEZpbGVSZXF1ZXN0SAASLwoKd3JpdGVfZmlsZRgRIAEoCzIZLmtpbGQuZmlsZXMudjEuV3JpdGVTdGFydEgAEjAKC3JlbG9hZF9maWxlGBIgASgLMhkua2lsZC5ndWVzdC52MS5SZWxvYWRGaWxlSABCBgoEd2hhdCIJCgdDb250cm9sIggKBk91dHB1dCIHCgVTdGF0cyIaCgpSZWxvYWRGaWxlEgwKBHBhdGgYASABKAkilAEKBEV4ZWMSDAoEYXJncxgBIAMoCRIpCgNlbnYYAiADKAsyHC5raWxkLmd1ZXN0LnYxLkV4ZWMuRW52RW50cnkSCwoDdHR5GAMgASgIEgwKBGNvbHMYBCABKA0SDAoEcm93cxgFIAEoDRoqCghFbnZFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIkYKBERpYWwSDAoEaG9zdBgBIAEoCRIMCgRwb3J0GAIgASgNEhIKCnRpbWVvdXRfbXMYAyABKA0SDgoGbGlzdGVuGAQgASgIIsUECgdUb0d1ZXN0Ei0KCWNvbmZpZ3VyZRgBIAEoCzIYLmtpbGQuZ3Vlc3QudjEuQ29uZmlndXJlSAASLAoJZmlsZV9kYXRhGAIgASgLMhcua2lsZC5ndWVzdC52MS5GaWxlRGF0YUgAEikKB3ByZXBhcmUYAyABKAsyFi5raWxkLmd1ZXN0LnYxLlByZXBhcmVIABIlCgVzdGFydBgEIAEoCzIULmtpbGQuZ3Vlc3QudjEuU3RhcnRIABInCgZzaWduYWwYBSABKAsyFS5raWxkLmd1ZXN0LnYxLlNpZ25hbEgAEiwKCXNldF9jbG9jaxgGIAEoCzIXLmtpbGQuZ3Vlc3QudjEuU2V0Q2xvY2tIABIwCgtncm93X3ZvbHVtZRgHIAEoCzIZLmtpbGQuZ3Vlc3QudjEuR3Jvd1ZvbHVtZUgAEiMKBHBpbmcYCCABKAsyEy5raWxkLmd1ZXN0LnYxLlBpbmdIABIoCgd3YXJtX3VwGAkgASgLMhUua2lsZC5ndWVzdC52MS5XYXJtVXBIABIpCgdxdWllc2NlGAogASgLMhYua2lsZC5ndWVzdC52MS5RdWllc2NlSAASJQoFcmVuZXcYCyABKAsyFC5raWxkLmd1ZXN0LnYxLlJlbmV3SAASDgoEZGF0YRgUIAEoDEgAEiEKA2VuZBgVIAEoCzISLmtpbGQuZ3Vlc3QudjEuRW5kSAASJwoGcmVzaXplGBYgASgLMhUua2lsZC5ndWVzdC52MS5SZXNpemVIAEIFCgNtc2ci2AYKCUZyb21HdWVzdBInCgZvcGVuZWQYASABKAsyFS5raWxkLmd1ZXN0LnYxLk9wZW5lZEgAEikKB2ZhaWx1cmUYAiABKAsyFi5raWxkLmd1ZXN0LnYxLkZhaWx1cmVIABIrCghwcmVwYXJlZBgDIAEoCzIXLmtpbGQuZ3Vlc3QudjEuUHJlcGFyZWRIABIpCgdzdGFydGVkGAQgASgLMhYua2lsZC5ndWVzdC52MS5TdGFydGVkSAASJwoGZXhpdGVkGAUgASgLMhUua2lsZC5ndWVzdC52MS5FeGl0ZWRIABIqCghvb21fa2lsbBgGIAEoCzIWLmtpbGQuZ3Vlc3QudjEuT29tS2lsbEgAEiUKBWdyb3duGAcgASgLMhQua2lsZC5ndWVzdC52MS5Hcm93bkgAEiMKBHBvbmcYCCABKAsyEy5raWxkLmd1ZXN0LnYxLlBvbmdIABIsCgl3YXJtZWRfdXAYCSABKAsyFy5raWxkLmd1ZXN0LnYxLldhcm1lZFVwSAASKwoIcXVpZXNjZWQYCiABKAsyFy5raWxkLmd1ZXN0LnYxLlF1aWVzY2VkSAASKQoHcmVuZXdlZBgLIAEoCzIWLmtpbGQuZ3Vlc3QudjEuUmVuZXdlZEgAEhAKBnN0ZG91dBgUIAEoDEgAEhAKBnN0ZGVychgVIAEoDEgAEg4KBGRhdGEYFiABKAxIABIhCgNlbmQYFyABKAsyEi5raWxkLmd1ZXN0LnYxLkVuZEgAEiwKCWV4ZWNfZXhpdBgYIAEoCzIXLmtpbGQuZ3Vlc3QudjEuRXhlY0V4aXRIABIqCgVzdGF0cxgZIAEoCzIZLmtpbGQuZ3Vlc3QudjEuU3RhdHNSZXBseUgAEi0KBWZpbGVzGBogASgLMhwua2lsZC5maWxlcy52MS5GaWxlc1Jlc3BvbnNlSAASNAoJcmVhZF9maWxlGBsgASgLMh8ua2lsZC5maWxlcy52MS5SZWFkRmlsZVJlc3BvbnNlSAASNgoKd3JpdGVfZmlsZRgcIAEoCzIgLmtpbGQuZmlsZXMudjEuV3JpdGVGaWxlUmVzcG9uc2VIABIjCgRkb25lGB0gASgLMhMua2lsZC5ndWVzdC52MS5Eb25lSABCBQoDbXNnIj8KBk9wZW5lZBIPCgd2ZXJzaW9uGAEgASgNEhQKDGluaXRfdmVyc2lvbhgCIAEoCRIOCgZrZXJuZWwYAyABKAkiKAoHRmFpbHVyZRIMCgRjb2RlGAEgASgNEg8KB21lc3NhZ2UYAiABKAkiBQoDRW5kIgYKBERvbmUi1gMKCUNvbmZpZ3VyZRIQCghob3N0bmFtZRgBIAEoCRIMCgRhcmdzGAIgAygJEgsKA2VudhgDIAMoCRILCgNjd2QYBCABKAkSDAoEdXNlchgFIAEoCRILCgN0dHkYBiABKAgSFAoMY2FwYWJpbGl0aWVzGAcgAygJEg8KB25vX2ZpbGUYCCABKAQSEQoJc2htX2J5dGVzGAkgASgEEiMKBWxpbWl0GAogASgLMhQua2lsZC5ndWVzdC52MS5MaW1pdBInCgduZXR3b3JrGAsgASgLMhYua2lsZC5ndWVzdC52MS5OZXR3b3JrEiYKB3ZvbHVtZXMYDCADKAsyFS5raWxkLmd1ZXN0LnYxLlZvbHVtZRIiCgVmaWxlcxgNIAMoCzITLmtpbGQuZ3Vlc3QudjEuRmlsZRI2CgdzeXNjdGxzGA4gAygLMiUua2lsZC5ndWVzdC52MS5Db25maWd1cmUuU3lzY3Rsc0VudHJ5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", [file_kild_files_v1_files]);
 
 /**
  * Open is the first message of a connection.
@@ -239,7 +244,7 @@ export const ExecSchema: GenMessage<Exec> = /*@__PURE__*/
  */
 export type Dial = Message<"kild.guest.v1.Dial"> & {
   /**
-   * "" and "localhost": 127.0.0.1, then ::1
+   * "" and "localhost": 127.0.0.1, then ::1; "/run/x.sock": a unix socket of the workload's, without a port
    *
    * @generated from field: string host = 1;
    */
@@ -254,6 +259,16 @@ export type Dial = Message<"kild.guest.v1.Dial"> & {
    * @generated from field: uint32 timeout_ms = 3;
    */
   timeoutMs: number;
+
+  /**
+   * The other way round: wait until something in the VM connects to
+   * 127.0.0.1:port, and forward that (host and timeout_ms are not used). Any
+   * number of these may wait on one port; each takes one connection. It is how a
+   * VM without a way to the host gets the one service it may use (D359).
+   *
+   * @generated from field: bool listen = 4;
+   */
+  listen: boolean;
 };
 
 /**
@@ -336,6 +351,30 @@ export type ToGuest = Message<"kild.guest.v1.ToGuest"> & {
      */
     value: Ping;
     case: "ping";
+  } | {
+    /**
+     * control: after prepared and before start; answered by warmed_up
+     *
+     * @generated from field: kild.guest.v1.WarmUp warm_up = 9;
+     */
+    value: WarmUp;
+    case: "warmUp";
+  } | {
+    /**
+     * control: answered by quiesced
+     *
+     * @generated from field: kild.guest.v1.Quiesce quiesce = 10;
+     */
+    value: Quiesce;
+    case: "quiesce";
+  } | {
+    /**
+     * control: the first thing after a resume; answered by renewed or failure
+     *
+     * @generated from field: kild.guest.v1.Renew renew = 11;
+     */
+    value: Renew;
+    case: "renew";
   } | {
     /**
      * exec (stdin), dial, write_file, reload_file
@@ -441,6 +480,30 @@ export type FromGuest = Message<"kild.guest.v1.FromGuest"> & {
      */
     value: Pong;
     case: "pong";
+  } | {
+    /**
+     * control
+     *
+     * @generated from field: kild.guest.v1.WarmedUp warmed_up = 9;
+     */
+    value: WarmedUp;
+    case: "warmedUp";
+  } | {
+    /**
+     * control
+     *
+     * @generated from field: kild.guest.v1.Quiesced quiesced = 10;
+     */
+    value: Quiesced;
+    case: "quiesced";
+  } | {
+    /**
+     * control
+     *
+     * @generated from field: kild.guest.v1.Renewed renewed = 11;
+     */
+    value: Renewed;
+    case: "renewed";
   } | {
     /**
      * output, exec
@@ -698,6 +761,21 @@ export type Configure = Message<"kild.guest.v1.Configure"> & {
    * @generated from field: uint32 stop_timeout_ms = 15;
    */
   stopTimeoutMs: number;
+
+  /**
+   * The workload makes containers itself (BuildKit): its cgroup tree is writable,
+   * and no part of /proc and /sys is hidden or read-only.
+   *
+   * @generated from field: bool nested = 16;
+   */
+  nested: boolean;
+
+  /**
+   * Directories that lie on the writable disk itself and not on the overlay, which another overlay cannot use.
+   *
+   * @generated from field: repeated string scratch = 17;
+   */
+  scratch: string[];
 };
 
 /**
@@ -1069,6 +1147,207 @@ export const StartedSchema: GenMessage<Started> = /*@__PURE__*/
   messageDesc(file_kild_guest_v1_guest, 24);
 
 /**
+ * WarmUp runs a command as the workload would run: its user, environment, root,
+ * namespaces and limits. The workload has not started yet. What the command
+ * leaves running is ended with it; what it wrote stays.
+ *
+ * @generated from message kild.guest.v1.WarmUp
+ */
+export type WarmUp = Message<"kild.guest.v1.WarmUp"> & {
+  /**
+   * @generated from field: repeated string args = 1;
+   */
+  args: string[];
+
+  /**
+   * then it is killed; 0: no limit
+   *
+   * @generated from field: uint32 timeout_ms = 2;
+   */
+  timeoutMs: number;
+};
+
+/**
+ * Describes the message kild.guest.v1.WarmUp.
+ * Use `create(WarmUpSchema)` to create a new message.
+ */
+export const WarmUpSchema: GenMessage<WarmUp> = /*@__PURE__*/
+  messageDesc(file_kild_guest_v1_guest, 25);
+
+/**
+ * @generated from message kild.guest.v1.WarmedUp
+ */
+export type WarmedUp = Message<"kild.guest.v1.WarmedUp"> & {
+  /**
+   * as Exited.code
+   *
+   * @generated from field: int32 code = 1;
+   */
+  code: number;
+
+  /**
+   * @generated from field: bool timed_out = 2;
+   */
+  timedOut: boolean;
+
+  /**
+   * the end of what it wrote
+   *
+   * @generated from field: string output = 3;
+   */
+  output: string;
+};
+
+/**
+ * Describes the message kild.guest.v1.WarmedUp.
+ * Use `create(WarmedUpSchema)` to create a new message.
+ */
+export const WarmedUpSchema: GenMessage<WarmedUp> = /*@__PURE__*/
+  messageDesc(file_kild_guest_v1_guest, 26);
+
+/**
+ * Quiesce stops the workload, writes the disks, ends every connection but this
+ * one and turns the network off. A command that was run beside the workload goes
+ * on later without its client, whose connection is cut either way.
+ *
+ * @generated from message kild.guest.v1.Quiesce
+ */
+export type Quiesce = Message<"kild.guest.v1.Quiesce"> & {
+};
+
+/**
+ * Describes the message kild.guest.v1.Quiesce.
+ * Use `create(QuiesceSchema)` to create a new message.
+ */
+export const QuiesceSchema: GenMessage<Quiesce> = /*@__PURE__*/
+  messageDesc(file_kild_guest_v1_guest, 27);
+
+/**
+ * @generated from message kild.guest.v1.Quiesced
+ */
+export type Quiesced = Message<"kild.guest.v1.Quiesced"> & {
+  /**
+   * not "": the workload could not be stopped, and goes on
+   *
+   * @generated from field: string error = 1;
+   */
+  error: string;
+};
+
+/**
+ * Describes the message kild.guest.v1.Quiesced.
+ * Use `create(QuiescedSchema)` to create a new message.
+ */
+export const QuiescedSchema: GenMessage<Quiesced> = /*@__PURE__*/
+  messageDesc(file_kild_guest_v1_guest, 28);
+
+/**
+ * Renew is what a VM must hear after its memory was saved, whether it is the
+ * same one that goes on or one of many copies. In this order the guest mixes in
+ * the entropy and makes its kernel use it, sets the clock, becomes who it is
+ * told to be, ends the TCP connections from before, runs the hook, and lets the
+ * workload go on.
+ *
+ * @generated from message kild.guest.v1.Renew
+ */
+export type Renew = Message<"kild.guest.v1.Renew"> & {
+  /**
+   * from the host's random number generator, at least 32 bytes
+   *
+   * @generated from field: bytes entropy = 1;
+   */
+  entropy: Uint8Array;
+
+  /**
+   * @generated from field: int64 unix_ns = 2;
+   */
+  unixNs: bigint;
+
+  /**
+   * A copy gets both; the same workload that goes on gets neither, and stays who it is.
+   *
+   * 32 hex digits, for /etc/machine-id
+   *
+   * @generated from field: string machine_id = 3;
+   */
+  machineId: string;
+
+  /**
+   * a UUID, for /proc/sys/kernel/random/boot_id
+   *
+   * @generated from field: string boot_id = 4;
+   */
+  bootId: string;
+
+  /**
+   * The workload had not started: configure, file_data, prepare and start follow
+   * as in a VM that has booted, and the fields below are not used.
+   *
+   * @generated from field: bool template = 5;
+   */
+  template: boolean;
+
+  /**
+   * @generated from field: string hostname = 6;
+   */
+  hostname: string;
+
+  /**
+   * unset: loopback only
+   *
+   * @generated from field: kild.guest.v1.Network network = 7;
+   */
+  network?: Network | undefined;
+
+  /**
+   * of the commands that are run from now on; the workload keeps its own
+   *
+   * @generated from field: repeated string env = 8;
+   */
+  env: string[];
+
+  /**
+   * @generated from field: repeated string hook = 9;
+   */
+  hook: string[];
+
+  /**
+   * 0: no limit
+   *
+   * @generated from field: uint32 hook_timeout_ms = 10;
+   */
+  hookTimeoutMs: number;
+
+  /**
+   * It is the VM that was quiesced, and not one that was loaded from a snapshot:
+   * it goes on with its name, its network and its connections, after the first two steps.
+   *
+   * @generated from field: bool same_vm = 11;
+   */
+  sameVm: boolean;
+};
+
+/**
+ * Describes the message kild.guest.v1.Renew.
+ * Use `create(RenewSchema)` to create a new message.
+ */
+export const RenewSchema: GenMessage<Renew> = /*@__PURE__*/
+  messageDesc(file_kild_guest_v1_guest, 29);
+
+/**
+ * @generated from message kild.guest.v1.Renewed
+ */
+export type Renewed = Message<"kild.guest.v1.Renewed"> & {
+};
+
+/**
+ * Describes the message kild.guest.v1.Renewed.
+ * Use `create(RenewedSchema)` to create a new message.
+ */
+export const RenewedSchema: GenMessage<Renewed> = /*@__PURE__*/
+  messageDesc(file_kild_guest_v1_guest, 30);
+
+/**
  * @generated from message kild.guest.v1.Signal
  */
 export type Signal = Message<"kild.guest.v1.Signal"> & {
@@ -1092,7 +1371,7 @@ export type Signal = Message<"kild.guest.v1.Signal"> & {
  * Use `create(SignalSchema)` to create a new message.
  */
 export const SignalSchema: GenMessage<Signal> = /*@__PURE__*/
-  messageDesc(file_kild_guest_v1_guest, 25);
+  messageDesc(file_kild_guest_v1_guest, 31);
 
 /**
  * @generated from message kild.guest.v1.SetClock
@@ -1109,7 +1388,7 @@ export type SetClock = Message<"kild.guest.v1.SetClock"> & {
  * Use `create(SetClockSchema)` to create a new message.
  */
 export const SetClockSchema: GenMessage<SetClock> = /*@__PURE__*/
-  messageDesc(file_kild_guest_v1_guest, 26);
+  messageDesc(file_kild_guest_v1_guest, 32);
 
 /**
  * GrowVolume: the block device behind a volume has a new size.
@@ -1128,7 +1407,7 @@ export type GrowVolume = Message<"kild.guest.v1.GrowVolume"> & {
  * Use `create(GrowVolumeSchema)` to create a new message.
  */
 export const GrowVolumeSchema: GenMessage<GrowVolume> = /*@__PURE__*/
-  messageDesc(file_kild_guest_v1_guest, 27);
+  messageDesc(file_kild_guest_v1_guest, 33);
 
 /**
  * @generated from message kild.guest.v1.Grown
@@ -1157,7 +1436,7 @@ export type Grown = Message<"kild.guest.v1.Grown"> & {
  * Use `create(GrownSchema)` to create a new message.
  */
 export const GrownSchema: GenMessage<Grown> = /*@__PURE__*/
-  messageDesc(file_kild_guest_v1_guest, 28);
+  messageDesc(file_kild_guest_v1_guest, 34);
 
 /**
  * @generated from message kild.guest.v1.Ping
@@ -1174,7 +1453,7 @@ export type Ping = Message<"kild.guest.v1.Ping"> & {
  * Use `create(PingSchema)` to create a new message.
  */
 export const PingSchema: GenMessage<Ping> = /*@__PURE__*/
-  messageDesc(file_kild_guest_v1_guest, 29);
+  messageDesc(file_kild_guest_v1_guest, 35);
 
 /**
  * @generated from message kild.guest.v1.Pong
@@ -1191,7 +1470,7 @@ export type Pong = Message<"kild.guest.v1.Pong"> & {
  * Use `create(PongSchema)` to create a new message.
  */
 export const PongSchema: GenMessage<Pong> = /*@__PURE__*/
-  messageDesc(file_kild_guest_v1_guest, 30);
+  messageDesc(file_kild_guest_v1_guest, 36);
 
 /**
  * @generated from message kild.guest.v1.Exited
@@ -1222,7 +1501,7 @@ export type Exited = Message<"kild.guest.v1.Exited"> & {
  * Use `create(ExitedSchema)` to create a new message.
  */
 export const ExitedSchema: GenMessage<Exited> = /*@__PURE__*/
-  messageDesc(file_kild_guest_v1_guest, 31);
+  messageDesc(file_kild_guest_v1_guest, 37);
 
 /**
  * @generated from message kild.guest.v1.OomKill
@@ -1241,7 +1520,7 @@ export type OomKill = Message<"kild.guest.v1.OomKill"> & {
  * Use `create(OomKillSchema)` to create a new message.
  */
 export const OomKillSchema: GenMessage<OomKill> = /*@__PURE__*/
-  messageDesc(file_kild_guest_v1_guest, 32);
+  messageDesc(file_kild_guest_v1_guest, 38);
 
 /**
  * @generated from message kild.guest.v1.Resize
@@ -1263,7 +1542,7 @@ export type Resize = Message<"kild.guest.v1.Resize"> & {
  * Use `create(ResizeSchema)` to create a new message.
  */
 export const ResizeSchema: GenMessage<Resize> = /*@__PURE__*/
-  messageDesc(file_kild_guest_v1_guest, 33);
+  messageDesc(file_kild_guest_v1_guest, 39);
 
 /**
  * @generated from message kild.guest.v1.ExecExit
@@ -1280,7 +1559,7 @@ export type ExecExit = Message<"kild.guest.v1.ExecExit"> & {
  * Use `create(ExecExitSchema)` to create a new message.
  */
 export const ExecExitSchema: GenMessage<ExecExit> = /*@__PURE__*/
-  messageDesc(file_kild_guest_v1_guest, 34);
+  messageDesc(file_kild_guest_v1_guest, 40);
 
 /**
  * StatsReply is the workload's cgroup inside the VM.
@@ -1345,7 +1624,7 @@ export type StatsReply = Message<"kild.guest.v1.StatsReply"> & {
  * Use `create(StatsReplySchema)` to create a new message.
  */
 export const StatsReplySchema: GenMessage<StatsReply> = /*@__PURE__*/
-  messageDesc(file_kild_guest_v1_guest, 35);
+  messageDesc(file_kild_guest_v1_guest, 41);
 
 /**
  * @generated from enum kild.guest.v1.Limits

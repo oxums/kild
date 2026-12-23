@@ -180,6 +180,8 @@ func leftovers(t *testing.T) {
 			m, _ := filepath.Glob(p)
 			left = append(left, m...)
 		}
+		// crun keeps its compiled seccomp filters there: TestReachByName starts a container beside the VM.
+		left = slices.DeleteFunc(left, func(p string) bool { return p == filepath.Join("/run/containerd/runc", kvmNamespace, ".cache") })
 		ps, _ := filepath.Glob("/proc/[0-9]*")
 		for _, p := range ps {
 			var st unix.Stat_t
@@ -443,7 +445,7 @@ func TestJailedFirecracker(t *testing.T) {
 		for _, e := range es {
 			names = append(names, e.Name())
 		}
-		if want := []string{"dev", "disk.img", filepath.Base(f.Firecracker), filepath.Base(f.Firecracker) + ".pid", "initrd", "kernel", "root.img", "run"}; !slices.Equal(names, want) && !slices.Equal(names, append(want, "sys")) { // sys: the jailer's on arm64, the processor's caches
+		if want := []string{"dev", "disk.img", filepath.Base(f.Firecracker), filepath.Base(f.Firecracker) + ".pid", "initrd", "kernel", "root.img", "run", "snap"}; !slices.Equal(names, want) && !slices.Equal(names, append(want, "sys")) { // sys: the jailer's on arm64, the processor's caches
 			v.Errorf("in the jail: %v, want %v", names, want)
 		}
 		for _, ns := range []string{"mnt", "net", "pid"} {

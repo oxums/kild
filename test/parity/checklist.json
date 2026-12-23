@@ -1958,6 +1958,26 @@
       "status": "active",
       "issue": "P4 microvm",
       "go": "TestMicrovmBackend"
+    },
+    {
+      "id": "sandboxes.pool",
+      "title": "Warm sandboxes: without a backend for them the pool says what they need, the first sandbox starts cold and becomes a template, the next starts from it and says so with its time, a paused one goes on from its memory, the pool's size is one request that is written whole or not at all, and deleting a template leaves its sandboxes running",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P4",
+      "area": "sandboxes",
+      "status": "active",
+      "issue": "P4 snapshots",
+      "go": "TestSandboxPool"
+    },
+    {
+      "id": "build.microvm",
+      "title": "Builds in a microVM: where no builder can, the deployment fails with the setting and the way out instead of building beside the others, and a project cannot undo what the whole server asks for",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P4",
+      "area": "build",
+      "status": "active",
+      "issue": "P4 snapshots",
+      "go": "TestBuildMicrovmRefused"
     }
   ]
 }

@@ -6,8 +6,10 @@
 package main
 
 import (
+	"crypto/rand"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -55,6 +57,32 @@ func main() {
 			all = append(all, b)
 		}
 		fmt.Println("ate", len(all), "MiB")
+	case "count": // count PATH: up, ten times a second, there and on its output
+		for i := 1; ; i++ {
+			must(os.WriteFile(arg(2), []byte(strconv.Itoa(i)), 0o644)) //nolint:gosec // a test's
+			fmt.Println(i)
+			time.Sleep(100 * time.Millisecond)
+		}
+	case "id": // who this machine is, and what it takes for random
+		host, _ := os.Hostname()
+		fmt.Println("Host:", host)
+		for k, p := range map[string]string{"Machine": "/etc/machine-id", "Boot": "/proc/sys/kernel/random/boot_id", "Uuid": "/proc/sys/kernel/random/uuid", "Env": "/proc/1/environ"} {
+			b, _ := os.ReadFile(p)
+			fmt.Printf("%s: %s\n", k, strings.TrimSpace(strings.ReplaceAll(string(b), "\x00", " ")))
+		}
+		f, err := os.Open("/dev/urandom")
+		must(err)
+		var a, b [16]byte
+		_, err = io.ReadFull(f, a[:])
+		must(err)
+		_, err = unix.Getrandom(b[:], 0)
+		must(err)
+		fmt.Printf("Urandom: %x\nGetrandom: %x\n", a, b)
+		ifs, _ := net.Interfaces()
+		for _, i := range ifs {
+			as, _ := i.Addrs()
+			fmt.Printf("%s: %s %v\n", i.Name, i.HardwareAddr, as)
+		}
 	case "flood": // flood LINES
 		for i := range n {
 			fmt.Printf("line %07d %s\n", i, strings.Repeat("x", 80))
@@ -82,6 +110,13 @@ func main() {
 	}
 }
 
+// random comes out of what the kernel shares with a process for it (vDSO), without asking the kernel each time.
+func random() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return fmt.Sprintf("%x", b)
+}
+
 func must(err error) {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "probe:", err)
@@ -98,11 +133,23 @@ func wait() {
 
 func serve() {
 	host, _ := os.Hostname()
-	go func() {
-		must(http.ListenAndServe(":8080", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { //nolint:gosec // a test's
-			fmt.Fprint(w, "this is ", host)
-		})))
-	}()
+	born := random() // in this process's memory: whoever has the same one is a copy of it
+	http.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "this is ", host) })
+	http.HandleFunc("/born", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, born) })
+	http.HandleFunc("/random", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, random()) })
+	http.HandleFunc("/dial", func(w http.ResponseWriter, r *http.Request) { // /dial?ADDRESS: opens a connection and waits on it
+		c, err := net.DialTimeout("tcp", r.URL.RawQuery, 5*time.Second)
+		if err != nil {
+			fmt.Fprint(w, err)
+			return
+		}
+		go func() {
+			_, err := c.Read(make([]byte, 1))
+			fmt.Println("the connection ended:", err)
+		}()
+		fmt.Fprint(w, "connected")
+	})
+	go func() { must(http.ListenAndServe(":8080", nil)) }() //nolint:gosec // a test's
 	fmt.Println("ready")
 	wait()
 }

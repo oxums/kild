@@ -86,6 +86,8 @@ func (m *Manager) look(ctx context.Context, rec *record) (seen, *containerv1.Wor
 		switch w.State {
 		case containerv1.WorkloadState_WORKLOAD_STATE_RUNNING, containerv1.WorkloadState_WORKLOAD_STATE_STOPPING:
 			return runs, w
+		case containerv1.WorkloadState_WORKLOAD_STATE_FAILED: // a start from the files that did not work out: nothing runs
+			return ended, w
 		case containerv1.WorkloadState_WORKLOAD_STATE_EXITED:
 			if s := reSaved.FindStringSubmatch(w.Message); s != nil && strings.HasPrefix(s[1], rec.ID+"-pause-") {
 				rec.Checkpoint = s[1]
@@ -115,6 +117,12 @@ func begun(err error) bool {
 		return !neverSent(err)
 	}
 	return false
+}
+
+// atWork: the backend is still at the call, however long that takes: it says so, or
+// the first one got no answer in time. A sandbox that "runs" may end any moment then.
+func atWork(err error, again bool) bool {
+	return connect.CodeOf(err) == connect.CodeAborted || !again && begun(err)
 }
 
 // neverSent: the call did not leave the server, so nothing happened.
@@ -151,7 +159,7 @@ func (m *Manager) paused(ctx context.Context, rec *record, err error, again bool
 	default:
 		// Without a clear answer an ended process is never the end of it, however long
 		// that takes: what it had may be saved, and only the note of that is missing.
-		if at, w = m.look(ctx, rec); at == unknown || at == ended && lost(err) || !m.late(rec) && (at == runs && lost(err) || at == ended && again) {
+		if at, w = m.look(ctx, rec); at == unknown || at == ended && lost(err) || at == runs && atWork(err, again) || !m.late(rec) && (at == runs && lost(err) || at == ended && again) {
 			return m.unclear(ctx, rec, "saving", err)
 		}
 	}
@@ -201,13 +209,14 @@ func (m *Manager) resumed(ctx context.Context, rec *record, err error, again boo
 	}
 	rec.Since = time.Time{}
 	if at != runs {
-		rec.State, rec.Message = StatePaused, ""
+		rec.State, rec.Message, rec.FromFiles = StatePaused, "", false
 		if !neverSent(err) {
 			rec.Message = "Resuming failed: " + cmsg(err) + ". Its checkpoint is kept: resume again, or delete it."
 		}
 		return m.saveWith(ctx, rec, backendErr("resume", rec.Backend, err))
 	}
 	m.dropCheckpoint(ctx, rec)
+	rec.FromFiles = false
 	rec.Clock = m.clockAt(rec, m.o.Now()) // still resuming: nothing ran down while it was paused
 	rec.State, rec.Message, rec.Checkpoint, rec.PausedAt = StateRunning, "", "", nil
 	return m.save(ctx, rec)

@@ -86,6 +86,9 @@ type Config struct {
 	RequestTimeoutMs  int     `json:"requestTimeoutMs"`
 	StatsTimeoutMs    int     `json:"statsTimeoutMs"`
 	UnmountTimeoutMs  int     `json:"unmountTimeoutMs"`
+	SaveTimeoutMs     int     `json:"saveTimeoutMs"`
+	WarmupTimeoutMs   int     `json:"warmupTimeoutMs"`
+	HookTimeoutMs     int     `json:"hookTimeoutMs"`
 	GraceMs           int     `json:"graceMs"`
 	ClockSyncMs       int     `json:"clockSyncMs"`
 	VolumePollMs      int     `json:"volumePollMs"`
@@ -142,6 +145,12 @@ const props = `{
   "statsTimeoutMs": {"type": "integer", "default": 2000, "minimum": 50, "maximum": 60000, "title": "Metrics timeout", "description": "How long a VM may take to answer how much it uses.", "x-ui": {"group": "Timeouts", "order": 75, "unit": "ms", "advanced": true}},
   "unmountTimeoutMs": {"type": "integer", "default": 10000, "minimum": 500, "maximum": 600000, "title": "Shutdown timeout",
     "description": "After a service ended: how long its VM may take to write everything to its volumes.", "x-ui": {"group": "Timeouts", "order": 76, "unit": "ms"}},
+  "saveTimeoutMs": {"type": "integer", "default": 600000, "minimum": 1000, "maximum": 86400000, "title": "Snapshot timeout",
+    "description": "How long saving a VM may take. All of its memory is written: about a second per GiB on a fast disk.", "x-ui": {"group": "Timeouts", "order": 76.1, "unit": "ms"}},
+  "warmupTimeoutMs": {"type": "integer", "default": 600000, "minimum": 1000, "maximum": 86400000, "title": "Warm-up timeout",
+    "description": "How long the command may take that is run once before a ready VM is saved, when whoever asks for it sets no limit.", "x-ui": {"group": "Timeouts", "order": 76.2, "unit": "ms", "advanced": true}},
+  "hookTimeoutMs": {"type": "integer", "default": 30000, "minimum": 100, "maximum": 3600000, "title": "Resume hook timeout",
+    "description": "How long the command may take that is run after each resume, when whoever asks for it sets no limit. Nothing reaches the workload before it has ended.", "x-ui": {"group": "Timeouts", "order": 76.3, "unit": "ms", "advanced": true}},
   "graceMs": {"type": "integer", "default": 5000, "minimum": 500, "maximum": 600000, "title": "Time for small steps",
     "description": "How long a step may take that is usually done in a moment, such as a change to a running VM or the end of one that is switched off. Raise it on a machine that is very slow.", "x-ui": {"group": "Timeouts", "order": 76.5, "unit": "ms", "advanced": true}},
   "clockSyncMs": {"type": "integer", "default": 60000, "minimum": 1000, "maximum": 86400000, "title": "Clock interval", "description": "How often a VM's clock is set to this machine's.", "x-ui": {"group": "Timeouts", "order": 77, "unit": "ms", "advanced": true}},
@@ -243,7 +252,8 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 			Requirements: append([]require.Requirement{hostreq.KVM, hostreq.Containerd}, tools...),
 		},
 		Runtime:      m.runtime,
-		Capabilities: capabilities,
+		Capabilities: m.capabilities,
+		Checkpoints:  true,
 		Validate:     validate,
 		Fingerprint: func(_ context.Context, attrs map[string]string) {
 			if t := m.tested.Load(); t != nil {
@@ -294,6 +304,11 @@ type settings struct {
 	fetch  chan struct{} // held by the one who gets a and initrd (assets.go)
 	a      assets
 	initrd string
+
+	warm              atomic.Bool // warmPool has answered once
+	keysOnce          sync.Once   // snapshot.go
+	hostKey, guestKey string
+	tend              tending
 }
 
 func (s *settings) vmDir() string { return filepath.Join(s.stateDir, "vms") }
@@ -327,7 +342,7 @@ func (m *vms) runtime(ctx context.Context, cc container.Config, raw json.RawMess
 		return "", errors.New("c/microvm needs a state directory for its VMs' disks; the host gave none")
 	}
 	s := &settings{c: c, cc: cc, instance: m.instance, stateDir: stateDir, cgroupParent: cc.CgroupParent, wrapper: filepath.Join(stateDir, "bin", "microvm-kild"),
-		images: &rootfs{dir: filepath.Join(stateDir, "images"), free: cow.StatfsFree}, fetch: make(chan struct{}, 1)}
+		images: &rootfs{dir: filepath.Join(stateDir, "images"), free: cow.StatfsFree}, fetch: make(chan struct{}, 1), tend: tending{busy: map[string]bool{}, bad: map[string]string{}}}
 	for _, d := range []string{s.vmDir(), s.images.dir, filepath.Dir(s.wrapper)} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return "", fmt.Errorf("make the component's directory: %w", err)
@@ -513,42 +528,92 @@ func (s *settings) vmFile(handle string, millis uint32, limitMiB int) *vmFile {
 
 func mib(bytes uint64) int { return int((bytes + 1<<20 - 1) >> 20) } //nolint:gosec // a memory size
 
+// memory is what a workload gets.
+func (s *settings) memory(spec *containerv1.WorkloadSpec) uint64 {
+	if limit := spec.GetResources().GetMemoryBytes(); limit > 0 {
+		return limit
+	}
+	return uint64(max(1, s.c.DefaultMemoryMiB)) << 20 //nolint:gosec // bounded by the schema
+}
+
 // Create makes the VM's disks and its description.
-func (m *vms) Create(ctx context.Context, in container.VMInput) (map[string]string, error) {
+func (m *vms) Create(ctx context.Context, in container.VMInput) (map[string]string, *containerv1.StartInfo, error) {
 	s, err := m.settings()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	r, p := in.Spec.GetResources(), in.Spec.GetProcess()
-	limit := r.GetMemoryBytes()
-	if limit == 0 {
-		limit = uint64(max(1, s.c.DefaultMemoryMiB)) << 20 //nolint:gosec // bounded by the schema
+	r, limit := in.Spec.GetResources(), s.memory(in.Spec)
+	if r.GetMemoryBytes() == 0 {
 		in.Log(fmt.Sprintf("this service has no memory limit, and a VM has a fixed amount of memory: it gets %s (defaultMemoryMiB in the c/microvm settings). Set a limit on the service for more", sizeText(limit)))
 	}
-	pids := r.GetPids()
-	if pids == 0 {
-		pids = s.cc.DefaultPids
-	}
 	if err := s.ready(ctx, in.Fetch); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	v := s.vmFile(in.Handle, r.GetCpuMillis(), mib(limit))
 	v.Netns, v.Cgroup, v.IOWeight, v.OOMScore = in.Spec.GetNetwork().GetNetnsPath(), in.Cgroup, r.GetIoWeight(), in.OOMScore
 	if l := r.GetMemoryLowBytes(); l > 0 {
 		v.MemoryLow = l + uint64(max(0, v.MemoryMiB-mib(limit)+v.HostMiB))<<20 //nolint:gosec // bounded by the schema
 	}
-	v.Root, err = s.imageDisk(ctx, in)
-	if err != nil {
-		return nil, err
+	v.Disk, v.SnapDir, v.SaveMs = s.disk(in.Handle), s.snaps(in.Handle), s.c.SaveTimeoutMs
+	use := in.Spec.GetSnapshot()
+	v.Hold, v.Warmup, v.WarmupMs = use.GetHold(), use.GetWarmup(), int(use.GetWarmupTimeoutMs())
+	if v.WarmupMs == 0 {
+		v.WarmupMs = s.c.WarmupTimeoutMs
 	}
-	v.Disk = s.disk(in.Handle)
-	if err := s.makeDisk(ctx, v.Disk, int64(s.c.WritableDiskGiB*(1<<30))); err != nil {
-		return nil, err
+	if err := s.describe(v, in); err != nil {
+		return nil, nil, err
 	}
+	// The VM's user passes through it to the files that are made for it there (jail_linux.go).
+	if err := errors.Join(os.RemoveAll(v.SnapDir), os.Mkdir(v.SnapDir, 0o711), os.Chmod(v.SnapDir, 0o711)); err != nil { //nolint:gosec // in a private directory
+		return nil, nil, fmt.Errorf("make the VM's directory: %w", err)
+	}
+	start := &containerv1.StartInfo{Source: containerv1.StartSource_START_SOURCE_COLD}
+	from := in.Saved
+	if from != "" {
+		if err := s.from(ctx, v, in, from); err != nil {
+			if !use.GetOrCold() || ctx.Err() != nil {
+				return nil, nil, fmt.Errorf("start from the snapshot %s: %w", filepath.Base(from), err)
+			}
+			from, start.Note = "", err.Error()
+			in.Log("this start is not from the snapshot " + filepath.Base(in.Saved) + ": " + start.Note)
+		}
+	}
+	if v.Load != nil {
+		start.Source = containerv1.StartSource_START_SOURCE_SNAPSHOT
+	}
+	if from == "" {
+		if v.Root, err = s.imageDisk(ctx, in); err != nil {
+			return nil, nil, err
+		}
+		if err := s.makeDisk(ctx, v.Disk, int64(s.c.WritableDiskGiB*(1<<30))); err != nil {
+			return nil, nil, err
+		}
+	}
+	if err := writeJSON(s.config(in.Handle), v); err != nil {
+		return nil, nil, fmt.Errorf("write the VM's settings: %w", err)
+	}
+	return map[string]string{annConfig: s.config(in.Handle)}, start, nil
+}
+
+// describe writes down what the guest is told, and which volumes it gets.
+func (s *settings) describe(v *vmFile, in container.VMInput) error {
+	r, p := in.Spec.GetResources(), in.Spec.GetProcess()
+	pids := r.GetPids()
+	if pids == 0 {
+		pids = s.cc.DefaultPids
+	}
+	v.Hook, v.HookMs = in.Spec.GetSnapshot().GetResumeHook(), int(in.Spec.GetSnapshot().GetResumeHookTimeoutMs())
+	if v.HookMs == 0 {
+		v.HookMs = s.c.HookTimeoutMs
+	}
+	v.Volumes, v.Files = nil, nil
 	g := &guestv1.Configure{
 		Hostname: in.Hostname, Args: in.Args, Env: in.Env, Cwd: in.Cwd, User: in.User, Tty: p.GetTty(), Capabilities: in.Caps,
 		NoFile: s.cc.NoFile, ShmBytes: uint64(s.cc.ShmSizeMiB) << 20, Network: &guestv1.Network{Hosts: in.Hosts, ResolvConf: in.ResolvConf},
-		Limit: &guestv1.Limit{MemoryBytes: limit, MemoryHighBytes: r.GetMemoryHighBytes(), Pids: pids, OomGroup: r.GetMemoryOomGroup()},
+		Limit: &guestv1.Limit{MemoryBytes: s.memory(in.Spec), MemoryHighBytes: r.GetMemoryHighBytes(), Pids: pids, OomGroup: r.GetMemoryOomGroup()},
+	}
+	if n := in.Spec.GetNested(); n != nil {
+		g.Nested, g.Scratch = true, n.Scratch
 	}
 	for _, vol := range in.Volumes {
 		mt := vol.Mount
@@ -564,16 +629,14 @@ func (m *vms) Create(ctx context.Context, in container.VMInput) (map[string]stri
 		g.Files = append(g.Files, &guestv1.File{Path: path.Clean(f.Path), Mode: f.Mode, Uid: f.Uid, Gid: f.Gid})
 		v.Files = append(v.Files, f.Content)
 	}
+	var err error
 	if v.Configure, err = proto.Marshal(g); err != nil {
-		return nil, fmt.Errorf("describe the workload to its VM: %w. A variable or argument that is not valid UTF-8 is the usual cause", err)
+		return fmt.Errorf("describe the workload to its VM: %w. A variable or argument that is not valid UTF-8 is the usual cause", err)
 	}
 	if len(v.Configure) > maxFrame {
-		return nil, fmt.Errorf("the service's variables and command are %s together, and a VM takes at most %s. Move large values into file mounts", sizeText(uint64(len(v.Configure))), sizeText(uint64(maxFrame)))
+		return fmt.Errorf("the service's variables and command are %s together, and a VM takes at most %s. Move large values into file mounts", sizeText(uint64(len(v.Configure))), sizeText(uint64(maxFrame)))
 	}
-	if err := writeJSON(s.config(in.Handle), v); err != nil {
-		return nil, fmt.Errorf("write the VM's settings: %w", err)
-	}
-	return map[string]string{annConfig: s.config(in.Handle)}, nil
+	return nil
 }
 
 // imageDisk returns the image as a disk. When this machine's disk is full, the
@@ -661,12 +724,32 @@ func (m *vms) Remove(handle string) {
 	if err != nil {
 		return
 	}
-	for _, p := range []string{s.disk(handle), s.config(handle)} {
+	if !s.putBack(m.log, handle) {
+		return
+	}
+	for _, p := range []string{s.disk(handle), s.root(handle), s.config(handle)} {
 		if err := os.Remove(p); err != nil && !isMissing(err) {
 			m.log.Warn("a file of a deleted VM stays", "file", p, "err", err)
 		}
 	}
+	if err := os.RemoveAll(s.snaps(handle)); err != nil {
+		m.log.Warn("a file of a deleted VM stays", "file", s.snaps(handle), "err", err)
+	}
 	s.sweep(false, s.keep())
+}
+
+// putBack gives the disk of a VM that goes back to the snapshot it was taken from.
+// false: that did not work, so nothing of the VM may be deleted.
+func (s *settings) putBack(log *slog.Logger, handle string) bool {
+	var v vmFile
+	if readJSON(s.config(handle), &v) != nil {
+		return true
+	}
+	err := v.giveBack()
+	if err != nil {
+		log.Warn("the files of a VM stay: its disk belongs to a snapshot and could not be put back", "disk", v.Disk, "snapshot", filepath.Dir(v.Load.Mark), "err", err)
+	}
+	return err == nil
 }
 
 // Sweep deletes the files of VMs that are gone: the component, or the whole
@@ -679,10 +762,12 @@ func (m *vms) Sweep(live func(handle string) bool) {
 	es, _ := os.ReadDir(s.vmDir())
 	for _, e := range es {
 		p := filepath.Join(s.vmDir(), e.Name())
-		if ext := filepath.Ext(p); ext != ".json" && ext != ".disk" || live(strings.TrimSuffix(e.Name(), ext)) {
+		ext := filepath.Ext(p)
+		handle := strings.TrimSuffix(e.Name(), ext)
+		if ext != ".json" && ext != ".disk" && ext != ".snap" && ext != ".root" || live(handle) || !s.putBack(m.log, handle) {
 			continue
 		}
-		err := os.Remove(p)
+		err := os.RemoveAll(p)
 		m.log.Info("deleted a file of a VM that is gone", "file", p, "err", err)
 	}
 }
@@ -710,6 +795,18 @@ func (m *vms) Dial(ctx context.Context, handle, host string, port uint32) (net.C
 		return nil, err
 	}
 	return guestDial(ctx, sock, wait, host, port)
+}
+
+func (m *vms) Accept(ctx context.Context, handle string, port uint32) (net.Conn, error) {
+	sock, _, err := m.to(handle)
+	if err != nil {
+		return nil, err
+	}
+	c, _, err := open(ctx, sock, &guestv1.Open{What: &guestv1.Open_Dial{Dial: &guestv1.Dial{Port: port, Listen: true}}})
+	if err != nil {
+		return nil, err
+	}
+	return &dialled{guestConn: c}, nil
 }
 
 func (m *vms) Files(ctx context.Context, req *filesv1.FilesRequest) (*filesv1.FilesResponse, error) {
@@ -759,8 +856,9 @@ func (m *vms) Stats(ctx context.Context, handle string, pid uint32, out *contain
 	return n.RxBytes, n.TxBytes, nil
 }
 
-func capabilities(c *containerv1.Capabilities) {
+func (m *vms) capabilities(c *containerv1.Capabilities) {
 	c.Isolation = containerv1.Isolation_ISOLATION_VM
+	c.Checkpoint, c.WarmPool = containerv1.Checkpoint_CHECKPOINT_MEMORY, m.warmPool()
 	c.EmulatedArchitectures = nil
 	c.MemorySoftLimit, c.MemorySoftLimitReason = true, "" // the guest's kernel has it, whatever this one's cgroups are
 }
@@ -781,6 +879,14 @@ func validate(spec *containerv1.WorkloadSpec, d *componentv1.Diagnostics) {
 	}
 	if a := spec.GetArchitecture(); a != containerv1.Architecture_ARCHITECTURE_UNSPECIFIED && !strings.EqualFold(strings.TrimPrefix(a.String(), "ARCHITECTURE_"), runtime.GOARCH) {
 		bad("/architecture", "unsupported", fmt.Sprintf("a microVM runs this node's own architecture (%s) only. Set the service's architecture to %s, or run it on c/container with emulation", runtime.GOARCH, runtime.GOARCH))
+	}
+	if use := spec.GetSnapshot(); use.GetHold() && len(spec.GetMounts()) > 0 {
+		bad("/mounts", "unsupported", "a VM that waits to be used has no volumes: whoever gets it brings their own")
+	}
+	for i, p := range spec.GetNested().GetScratch() {
+		if !path.IsAbs(p) || path.Clean(p) != p || p == "/" {
+			bad(fmt.Sprintf("/nested/scratch/%d", i), "pattern", fmt.Sprintf("%q is not a directory's full path, such as /var/lib/buildkit", p))
+		}
 	}
 	total := 0
 	for _, f := range spec.GetFiles() {

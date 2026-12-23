@@ -14,6 +14,11 @@
 //   control   one at a time, for the VM's whole life. A new one takes over from
 //             the last one (the host's process was replaced, or a snapshot was
 //             resumed, which resets the vsock), and Exited is sent again on it.
+//
+//             A snapshot is quiesce, quiesced, then the host saves the VM and
+//             resumes it or a copy of it, then renew, renewed. In between the
+//             workload stands still, and no other connection is served: nobody
+//             reaches a copy before it has random numbers of its own (D359).
 //   output    what the workload writes. When nobody reads, the workload blocks.
 //   the rest  one request each; the connection ends with it.
 //
@@ -544,10 +549,15 @@ func (x *Exec) GetRows() uint32 {
 // Dial connects to host:port over TCP from inside the VM. Names are resolved
 // with the workload's resolv.conf.
 type Dial struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Host          string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"` // "" and "localhost": 127.0.0.1, then ::1
-	Port          uint32                 `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`
-	TimeoutMs     uint32                 `protobuf:"varint,3,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Host      string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"` // "" and "localhost": 127.0.0.1, then ::1; "/run/x.sock": a unix socket of the workload's, without a port
+	Port      uint32                 `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`
+	TimeoutMs uint32                 `protobuf:"varint,3,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
+	// The other way round: wait until something in the VM connects to
+	// 127.0.0.1:port, and forward that (host and timeout_ms are not used). Any
+	// number of these may wait on one port; each takes one connection. It is how a
+	// VM without a way to the host gets the one service it may use (D359).
+	Listen        bool `protobuf:"varint,4,opt,name=listen,proto3" json:"listen,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -603,6 +613,13 @@ func (x *Dial) GetTimeoutMs() uint32 {
 	return 0
 }
 
+func (x *Dial) GetListen() bool {
+	if x != nil {
+		return x.Listen
+	}
+	return false
+}
+
 // ToGuest is every message after the Open.
 type ToGuest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -616,6 +633,9 @@ type ToGuest struct {
 	//	*ToGuest_SetClock
 	//	*ToGuest_GrowVolume
 	//	*ToGuest_Ping
+	//	*ToGuest_WarmUp
+	//	*ToGuest_Quiesce
+	//	*ToGuest_Renew
 	//	*ToGuest_Data
 	//	*ToGuest_End
 	//	*ToGuest_Resize
@@ -733,6 +753,33 @@ func (x *ToGuest) GetPing() *Ping {
 	return nil
 }
 
+func (x *ToGuest) GetWarmUp() *WarmUp {
+	if x != nil {
+		if x, ok := x.Msg.(*ToGuest_WarmUp); ok {
+			return x.WarmUp
+		}
+	}
+	return nil
+}
+
+func (x *ToGuest) GetQuiesce() *Quiesce {
+	if x != nil {
+		if x, ok := x.Msg.(*ToGuest_Quiesce); ok {
+			return x.Quiesce
+		}
+	}
+	return nil
+}
+
+func (x *ToGuest) GetRenew() *Renew {
+	if x != nil {
+		if x, ok := x.Msg.(*ToGuest_Renew); ok {
+			return x.Renew
+		}
+	}
+	return nil
+}
+
 func (x *ToGuest) GetData() []byte {
 	if x != nil {
 		if x, ok := x.Msg.(*ToGuest_Data); ok {
@@ -796,6 +843,18 @@ type ToGuest_Ping struct {
 	Ping *Ping `protobuf:"bytes,8,opt,name=ping,proto3,oneof"` // control: answered by pong
 }
 
+type ToGuest_WarmUp struct {
+	WarmUp *WarmUp `protobuf:"bytes,9,opt,name=warm_up,json=warmUp,proto3,oneof"` // control: after prepared and before start; answered by warmed_up
+}
+
+type ToGuest_Quiesce struct {
+	Quiesce *Quiesce `protobuf:"bytes,10,opt,name=quiesce,proto3,oneof"` // control: answered by quiesced
+}
+
+type ToGuest_Renew struct {
+	Renew *Renew `protobuf:"bytes,11,opt,name=renew,proto3,oneof"` // control: the first thing after a resume; answered by renewed or failure
+}
+
 type ToGuest_Data struct {
 	Data []byte `protobuf:"bytes,20,opt,name=data,proto3,oneof"` // exec (stdin), dial, write_file, reload_file
 }
@@ -824,6 +883,12 @@ func (*ToGuest_GrowVolume) isToGuest_Msg() {}
 
 func (*ToGuest_Ping) isToGuest_Msg() {}
 
+func (*ToGuest_WarmUp) isToGuest_Msg() {}
+
+func (*ToGuest_Quiesce) isToGuest_Msg() {}
+
+func (*ToGuest_Renew) isToGuest_Msg() {}
+
 func (*ToGuest_Data) isToGuest_Msg() {}
 
 func (*ToGuest_End) isToGuest_Msg() {}
@@ -843,6 +908,9 @@ type FromGuest struct {
 	//	*FromGuest_OomKill
 	//	*FromGuest_Grown
 	//	*FromGuest_Pong
+	//	*FromGuest_WarmedUp
+	//	*FromGuest_Quiesced
+	//	*FromGuest_Renewed
 	//	*FromGuest_Stdout
 	//	*FromGuest_Stderr
 	//	*FromGuest_Data
@@ -962,6 +1030,33 @@ func (x *FromGuest) GetPong() *Pong {
 	if x != nil {
 		if x, ok := x.Msg.(*FromGuest_Pong); ok {
 			return x.Pong
+		}
+	}
+	return nil
+}
+
+func (x *FromGuest) GetWarmedUp() *WarmedUp {
+	if x != nil {
+		if x, ok := x.Msg.(*FromGuest_WarmedUp); ok {
+			return x.WarmedUp
+		}
+	}
+	return nil
+}
+
+func (x *FromGuest) GetQuiesced() *Quiesced {
+	if x != nil {
+		if x, ok := x.Msg.(*FromGuest_Quiesced); ok {
+			return x.Quiesced
+		}
+	}
+	return nil
+}
+
+func (x *FromGuest) GetRenewed() *Renewed {
+	if x != nil {
+		if x, ok := x.Msg.(*FromGuest_Renewed); ok {
+			return x.Renewed
 		}
 	}
 	return nil
@@ -1093,6 +1188,18 @@ type FromGuest_Pong struct {
 	Pong *Pong `protobuf:"bytes,8,opt,name=pong,proto3,oneof"` // control
 }
 
+type FromGuest_WarmedUp struct {
+	WarmedUp *WarmedUp `protobuf:"bytes,9,opt,name=warmed_up,json=warmedUp,proto3,oneof"` // control
+}
+
+type FromGuest_Quiesced struct {
+	Quiesced *Quiesced `protobuf:"bytes,10,opt,name=quiesced,proto3,oneof"` // control
+}
+
+type FromGuest_Renewed struct {
+	Renewed *Renewed `protobuf:"bytes,11,opt,name=renewed,proto3,oneof"` // control
+}
+
 type FromGuest_Stdout struct {
 	Stdout []byte `protobuf:"bytes,20,opt,name=stdout,proto3,oneof"` // output, exec
 }
@@ -1148,6 +1255,12 @@ func (*FromGuest_OomKill) isFromGuest_Msg() {}
 func (*FromGuest_Grown) isFromGuest_Msg() {}
 
 func (*FromGuest_Pong) isFromGuest_Msg() {}
+
+func (*FromGuest_WarmedUp) isFromGuest_Msg() {}
+
+func (*FromGuest_Quiesced) isFromGuest_Msg() {}
+
+func (*FromGuest_Renewed) isFromGuest_Msg() {}
 
 func (*FromGuest_Stdout) isFromGuest_Msg() {}
 
@@ -1371,6 +1484,11 @@ type Configure struct {
 	Files         []*File                `protobuf:"bytes,13,rep,name=files,proto3" json:"files,omitempty"`
 	Sysctls       map[string]string      `protobuf:"bytes,14,rep,name=sysctls,proto3" json:"sysctls,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // "net.ipv4.ip_unprivileged_port_start": "0"
 	StopTimeoutMs uint32                 `protobuf:"varint,15,opt,name=stop_timeout_ms,json=stopTimeoutMs,proto3" json:"stop_timeout_ms,omitempty"`                                       // after the workload ended: how long unmounting may take
+	// The workload makes containers itself (BuildKit): its cgroup tree is writable,
+	// and no part of /proc and /sys is hidden or read-only.
+	Nested bool `protobuf:"varint,16,opt,name=nested,proto3" json:"nested,omitempty"`
+	// Directories that lie on the writable disk itself and not on the overlay, which another overlay cannot use.
+	Scratch       []string `protobuf:"bytes,17,rep,name=scratch,proto3" json:"scratch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1508,6 +1626,20 @@ func (x *Configure) GetStopTimeoutMs() uint32 {
 		return x.StopTimeoutMs
 	}
 	return 0
+}
+
+func (x *Configure) GetNested() bool {
+	if x != nil {
+		return x.Nested
+	}
+	return false
+}
+
+func (x *Configure) GetScratch() []string {
+	if x != nil {
+		return x.Scratch
+	}
+	return nil
 }
 
 // Limit is the workload's cgroup inside the VM: running out of memory then
@@ -2191,6 +2323,374 @@ func (*Started) Descriptor() ([]byte, []int) {
 	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{24}
 }
 
+// WarmUp runs a command as the workload would run: its user, environment, root,
+// namespaces and limits. The workload has not started yet. What the command
+// leaves running is ended with it; what it wrote stays.
+type WarmUp struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Args          []string               `protobuf:"bytes,1,rep,name=args,proto3" json:"args,omitempty"`
+	TimeoutMs     uint32                 `protobuf:"varint,2,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"` // then it is killed; 0: no limit
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WarmUp) Reset() {
+	*x = WarmUp{}
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WarmUp) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WarmUp) ProtoMessage() {}
+
+func (x *WarmUp) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WarmUp.ProtoReflect.Descriptor instead.
+func (*WarmUp) Descriptor() ([]byte, []int) {
+	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *WarmUp) GetArgs() []string {
+	if x != nil {
+		return x.Args
+	}
+	return nil
+}
+
+func (x *WarmUp) GetTimeoutMs() uint32 {
+	if x != nil {
+		return x.TimeoutMs
+	}
+	return 0
+}
+
+type WarmedUp struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Code          int32                  `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"` // as Exited.code
+	TimedOut      bool                   `protobuf:"varint,2,opt,name=timed_out,json=timedOut,proto3" json:"timed_out,omitempty"`
+	Output        string                 `protobuf:"bytes,3,opt,name=output,proto3" json:"output,omitempty"` // the end of what it wrote
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WarmedUp) Reset() {
+	*x = WarmedUp{}
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WarmedUp) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WarmedUp) ProtoMessage() {}
+
+func (x *WarmedUp) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WarmedUp.ProtoReflect.Descriptor instead.
+func (*WarmedUp) Descriptor() ([]byte, []int) {
+	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *WarmedUp) GetCode() int32 {
+	if x != nil {
+		return x.Code
+	}
+	return 0
+}
+
+func (x *WarmedUp) GetTimedOut() bool {
+	if x != nil {
+		return x.TimedOut
+	}
+	return false
+}
+
+func (x *WarmedUp) GetOutput() string {
+	if x != nil {
+		return x.Output
+	}
+	return ""
+}
+
+// Quiesce stops the workload, writes the disks, ends every connection but this
+// one and turns the network off. A command that was run beside the workload goes
+// on later without its client, whose connection is cut either way.
+type Quiesce struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Quiesce) Reset() {
+	*x = Quiesce{}
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Quiesce) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Quiesce) ProtoMessage() {}
+
+func (x *Quiesce) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Quiesce.ProtoReflect.Descriptor instead.
+func (*Quiesce) Descriptor() ([]byte, []int) {
+	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{27}
+}
+
+type Quiesced struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Error         string                 `protobuf:"bytes,1,opt,name=error,proto3" json:"error,omitempty"` // not "": the workload could not be stopped, and goes on
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Quiesced) Reset() {
+	*x = Quiesced{}
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Quiesced) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Quiesced) ProtoMessage() {}
+
+func (x *Quiesced) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Quiesced.ProtoReflect.Descriptor instead.
+func (*Quiesced) Descriptor() ([]byte, []int) {
+	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *Quiesced) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+// Renew is what a VM must hear after its memory was saved, whether it is the
+// same one that goes on or one of many copies. In this order the guest mixes in
+// the entropy and makes its kernel use it, sets the clock, becomes who it is
+// told to be, ends the TCP connections from before, runs the hook, and lets the
+// workload go on.
+type Renew struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Entropy []byte                 `protobuf:"bytes,1,opt,name=entropy,proto3" json:"entropy,omitempty"` // from the host's random number generator, at least 32 bytes
+	UnixNs  int64                  `protobuf:"varint,2,opt,name=unix_ns,json=unixNs,proto3" json:"unix_ns,omitempty"`
+	// A copy gets both; the same workload that goes on gets neither, and stays who it is.
+	MachineId string `protobuf:"bytes,3,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"` // 32 hex digits, for /etc/machine-id
+	BootId    string `protobuf:"bytes,4,opt,name=boot_id,json=bootId,proto3" json:"boot_id,omitempty"`          // a UUID, for /proc/sys/kernel/random/boot_id
+	// The workload had not started: configure, file_data, prepare and start follow
+	// as in a VM that has booted, and the fields below are not used.
+	Template      bool     `protobuf:"varint,5,opt,name=template,proto3" json:"template,omitempty"`
+	Hostname      string   `protobuf:"bytes,6,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	Network       *Network `protobuf:"bytes,7,opt,name=network,proto3" json:"network,omitempty"` // unset: loopback only
+	Env           []string `protobuf:"bytes,8,rep,name=env,proto3" json:"env,omitempty"`         // of the commands that are run from now on; the workload keeps its own
+	Hook          []string `protobuf:"bytes,9,rep,name=hook,proto3" json:"hook,omitempty"`
+	HookTimeoutMs uint32   `protobuf:"varint,10,opt,name=hook_timeout_ms,json=hookTimeoutMs,proto3" json:"hook_timeout_ms,omitempty"` // 0: no limit
+	// It is the VM that was quiesced, and not one that was loaded from a snapshot:
+	// it goes on with its name, its network and its connections, after the first two steps.
+	SameVm        bool `protobuf:"varint,11,opt,name=same_vm,json=sameVm,proto3" json:"same_vm,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Renew) Reset() {
+	*x = Renew{}
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Renew) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Renew) ProtoMessage() {}
+
+func (x *Renew) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Renew.ProtoReflect.Descriptor instead.
+func (*Renew) Descriptor() ([]byte, []int) {
+	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *Renew) GetEntropy() []byte {
+	if x != nil {
+		return x.Entropy
+	}
+	return nil
+}
+
+func (x *Renew) GetUnixNs() int64 {
+	if x != nil {
+		return x.UnixNs
+	}
+	return 0
+}
+
+func (x *Renew) GetMachineId() string {
+	if x != nil {
+		return x.MachineId
+	}
+	return ""
+}
+
+func (x *Renew) GetBootId() string {
+	if x != nil {
+		return x.BootId
+	}
+	return ""
+}
+
+func (x *Renew) GetTemplate() bool {
+	if x != nil {
+		return x.Template
+	}
+	return false
+}
+
+func (x *Renew) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *Renew) GetNetwork() *Network {
+	if x != nil {
+		return x.Network
+	}
+	return nil
+}
+
+func (x *Renew) GetEnv() []string {
+	if x != nil {
+		return x.Env
+	}
+	return nil
+}
+
+func (x *Renew) GetHook() []string {
+	if x != nil {
+		return x.Hook
+	}
+	return nil
+}
+
+func (x *Renew) GetHookTimeoutMs() uint32 {
+	if x != nil {
+		return x.HookTimeoutMs
+	}
+	return 0
+}
+
+func (x *Renew) GetSameVm() bool {
+	if x != nil {
+		return x.SameVm
+	}
+	return false
+}
+
+type Renewed struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Renewed) Reset() {
+	*x = Renewed{}
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Renewed) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Renewed) ProtoMessage() {}
+
+func (x *Renewed) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Renewed.ProtoReflect.Descriptor instead.
+func (*Renewed) Descriptor() ([]byte, []int) {
+	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{30}
+}
+
 type Signal struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Number        uint32                 `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"` // Linux numbering
@@ -2201,7 +2701,7 @@ type Signal struct {
 
 func (x *Signal) Reset() {
 	*x = Signal{}
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[25]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2213,7 +2713,7 @@ func (x *Signal) String() string {
 func (*Signal) ProtoMessage() {}
 
 func (x *Signal) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[25]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2226,7 +2726,7 @@ func (x *Signal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Signal.ProtoReflect.Descriptor instead.
 func (*Signal) Descriptor() ([]byte, []int) {
-	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{25}
+	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *Signal) GetNumber() uint32 {
@@ -2252,7 +2752,7 @@ type SetClock struct {
 
 func (x *SetClock) Reset() {
 	*x = SetClock{}
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[26]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2264,7 +2764,7 @@ func (x *SetClock) String() string {
 func (*SetClock) ProtoMessage() {}
 
 func (x *SetClock) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[26]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2277,7 +2777,7 @@ func (x *SetClock) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetClock.ProtoReflect.Descriptor instead.
 func (*SetClock) Descriptor() ([]byte, []int) {
-	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{26}
+	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *SetClock) GetUnixNs() int64 {
@@ -2297,7 +2797,7 @@ type GrowVolume struct {
 
 func (x *GrowVolume) Reset() {
 	*x = GrowVolume{}
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[27]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2309,7 +2809,7 @@ func (x *GrowVolume) String() string {
 func (*GrowVolume) ProtoMessage() {}
 
 func (x *GrowVolume) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[27]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2322,7 +2822,7 @@ func (x *GrowVolume) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GrowVolume.ProtoReflect.Descriptor instead.
 func (*GrowVolume) Descriptor() ([]byte, []int) {
-	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{27}
+	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *GrowVolume) GetIndex() uint32 {
@@ -2343,7 +2843,7 @@ type Grown struct {
 
 func (x *Grown) Reset() {
 	*x = Grown{}
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[28]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2355,7 +2855,7 @@ func (x *Grown) String() string {
 func (*Grown) ProtoMessage() {}
 
 func (x *Grown) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[28]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2368,7 +2868,7 @@ func (x *Grown) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Grown.ProtoReflect.Descriptor instead.
 func (*Grown) Descriptor() ([]byte, []int) {
-	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{28}
+	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *Grown) GetIndex() uint32 {
@@ -2401,7 +2901,7 @@ type Ping struct {
 
 func (x *Ping) Reset() {
 	*x = Ping{}
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[29]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2413,7 +2913,7 @@ func (x *Ping) String() string {
 func (*Ping) ProtoMessage() {}
 
 func (x *Ping) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[29]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2426,7 +2926,7 @@ func (x *Ping) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ping.ProtoReflect.Descriptor instead.
 func (*Ping) Descriptor() ([]byte, []int) {
-	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{29}
+	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *Ping) GetId() uint64 {
@@ -2445,7 +2945,7 @@ type Pong struct {
 
 func (x *Pong) Reset() {
 	*x = Pong{}
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[30]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2457,7 +2957,7 @@ func (x *Pong) String() string {
 func (*Pong) ProtoMessage() {}
 
 func (x *Pong) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[30]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2470,7 +2970,7 @@ func (x *Pong) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Pong.ProtoReflect.Descriptor instead.
 func (*Pong) Descriptor() ([]byte, []int) {
-	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{30}
+	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *Pong) GetId() uint64 {
@@ -2491,7 +2991,7 @@ type Exited struct {
 
 func (x *Exited) Reset() {
 	*x = Exited{}
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[31]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2503,7 +3003,7 @@ func (x *Exited) String() string {
 func (*Exited) ProtoMessage() {}
 
 func (x *Exited) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[31]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2516,7 +3016,7 @@ func (x *Exited) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Exited.ProtoReflect.Descriptor instead.
 func (*Exited) Descriptor() ([]byte, []int) {
-	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{31}
+	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *Exited) GetCode() int32 {
@@ -2549,7 +3049,7 @@ type OomKill struct {
 
 func (x *OomKill) Reset() {
 	*x = OomKill{}
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[32]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2561,7 +3061,7 @@ func (x *OomKill) String() string {
 func (*OomKill) ProtoMessage() {}
 
 func (x *OomKill) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[32]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2574,7 +3074,7 @@ func (x *OomKill) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OomKill.ProtoReflect.Descriptor instead.
 func (*OomKill) Descriptor() ([]byte, []int) {
-	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{32}
+	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *OomKill) GetCount() uint64 {
@@ -2594,7 +3094,7 @@ type Resize struct {
 
 func (x *Resize) Reset() {
 	*x = Resize{}
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[33]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2606,7 +3106,7 @@ func (x *Resize) String() string {
 func (*Resize) ProtoMessage() {}
 
 func (x *Resize) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[33]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2619,7 +3119,7 @@ func (x *Resize) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Resize.ProtoReflect.Descriptor instead.
 func (*Resize) Descriptor() ([]byte, []int) {
-	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{33}
+	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *Resize) GetCols() uint32 {
@@ -2645,7 +3145,7 @@ type ExecExit struct {
 
 func (x *ExecExit) Reset() {
 	*x = ExecExit{}
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[34]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2657,7 +3157,7 @@ func (x *ExecExit) String() string {
 func (*ExecExit) ProtoMessage() {}
 
 func (x *ExecExit) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[34]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2670,7 +3170,7 @@ func (x *ExecExit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecExit.ProtoReflect.Descriptor instead.
 func (*ExecExit) Descriptor() ([]byte, []int) {
-	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{34}
+	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ExecExit) GetCode() int32 {
@@ -2698,7 +3198,7 @@ type StatsReply struct {
 
 func (x *StatsReply) Reset() {
 	*x = StatsReply{}
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[35]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2710,7 +3210,7 @@ func (x *StatsReply) String() string {
 func (*StatsReply) ProtoMessage() {}
 
 func (x *StatsReply) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_guest_v1_guest_proto_msgTypes[35]
+	mi := &file_kild_guest_v1_guest_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2723,7 +3223,7 @@ func (x *StatsReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatsReply.ProtoReflect.Descriptor instead.
 func (*StatsReply) Descriptor() ([]byte, []int) {
-	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{35}
+	return file_kild_guest_v1_guest_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *StatsReply) GetMemoryBytes() uint64 {
@@ -2824,12 +3324,13 @@ const file_kild_guest_v1_guest_proto_rawDesc = "" +
 	"\x04rows\x18\x05 \x01(\rR\x04rows\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"M\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"e\n" +
 	"\x04Dial\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\rR\x04port\x12\x1d\n" +
 	"\n" +
-	"timeout_ms\x18\x03 \x01(\rR\ttimeoutMs\"\xa5\x04\n" +
+	"timeout_ms\x18\x03 \x01(\rR\ttimeoutMs\x12\x16\n" +
+	"\x06listen\x18\x04 \x01(\bR\x06listen\"\xb9\x05\n" +
 	"\aToGuest\x128\n" +
 	"\tconfigure\x18\x01 \x01(\v2\x18.kild.guest.v1.ConfigureH\x00R\tconfigure\x126\n" +
 	"\tfile_data\x18\x02 \x01(\v2\x17.kild.guest.v1.FileDataH\x00R\bfileData\x122\n" +
@@ -2839,11 +3340,15 @@ const file_kild_guest_v1_guest_proto_rawDesc = "" +
 	"\tset_clock\x18\x06 \x01(\v2\x17.kild.guest.v1.SetClockH\x00R\bsetClock\x12<\n" +
 	"\vgrow_volume\x18\a \x01(\v2\x19.kild.guest.v1.GrowVolumeH\x00R\n" +
 	"growVolume\x12)\n" +
-	"\x04ping\x18\b \x01(\v2\x13.kild.guest.v1.PingH\x00R\x04ping\x12\x14\n" +
+	"\x04ping\x18\b \x01(\v2\x13.kild.guest.v1.PingH\x00R\x04ping\x120\n" +
+	"\awarm_up\x18\t \x01(\v2\x15.kild.guest.v1.WarmUpH\x00R\x06warmUp\x122\n" +
+	"\aquiesce\x18\n" +
+	" \x01(\v2\x16.kild.guest.v1.QuiesceH\x00R\aquiesce\x12,\n" +
+	"\x05renew\x18\v \x01(\v2\x14.kild.guest.v1.RenewH\x00R\x05renew\x12\x14\n" +
 	"\x04data\x18\x14 \x01(\fH\x00R\x04data\x12&\n" +
 	"\x03end\x18\x15 \x01(\v2\x12.kild.guest.v1.EndH\x00R\x03end\x12/\n" +
 	"\x06resize\x18\x16 \x01(\v2\x15.kild.guest.v1.ResizeH\x00R\x06resizeB\x05\n" +
-	"\x03msg\"\xe2\x06\n" +
+	"\x03msg\"\x85\b\n" +
 	"\tFromGuest\x12/\n" +
 	"\x06opened\x18\x01 \x01(\v2\x15.kild.guest.v1.OpenedH\x00R\x06opened\x122\n" +
 	"\afailure\x18\x02 \x01(\v2\x16.kild.guest.v1.FailureH\x00R\afailure\x125\n" +
@@ -2852,7 +3357,11 @@ const file_kild_guest_v1_guest_proto_rawDesc = "" +
 	"\x06exited\x18\x05 \x01(\v2\x15.kild.guest.v1.ExitedH\x00R\x06exited\x123\n" +
 	"\boom_kill\x18\x06 \x01(\v2\x16.kild.guest.v1.OomKillH\x00R\aoomKill\x12,\n" +
 	"\x05grown\x18\a \x01(\v2\x14.kild.guest.v1.GrownH\x00R\x05grown\x12)\n" +
-	"\x04pong\x18\b \x01(\v2\x13.kild.guest.v1.PongH\x00R\x04pong\x12\x18\n" +
+	"\x04pong\x18\b \x01(\v2\x13.kild.guest.v1.PongH\x00R\x04pong\x126\n" +
+	"\twarmed_up\x18\t \x01(\v2\x17.kild.guest.v1.WarmedUpH\x00R\bwarmedUp\x125\n" +
+	"\bquiesced\x18\n" +
+	" \x01(\v2\x17.kild.guest.v1.QuiescedH\x00R\bquiesced\x122\n" +
+	"\arenewed\x18\v \x01(\v2\x16.kild.guest.v1.RenewedH\x00R\arenewed\x12\x18\n" +
 	"\x06stdout\x18\x14 \x01(\fH\x00R\x06stdout\x12\x18\n" +
 	"\x06stderr\x18\x15 \x01(\fH\x00R\x06stderr\x12\x14\n" +
 	"\x04data\x18\x16 \x01(\fH\x00R\x04data\x12&\n" +
@@ -2873,7 +3382,7 @@ const file_kild_guest_v1_guest_proto_rawDesc = "" +
 	"\x04code\x18\x01 \x01(\rR\x04code\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\"\x05\n" +
 	"\x03End\"\x06\n" +
-	"\x04Done\"\xbe\x04\n" +
+	"\x04Done\"\xf0\x04\n" +
 	"\tConfigure\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x12\n" +
 	"\x04args\x18\x02 \x03(\tR\x04args\x12\x10\n" +
@@ -2890,7 +3399,9 @@ const file_kild_guest_v1_guest_proto_rawDesc = "" +
 	"\avolumes\x18\f \x03(\v2\x15.kild.guest.v1.VolumeR\avolumes\x12)\n" +
 	"\x05files\x18\r \x03(\v2\x13.kild.guest.v1.FileR\x05files\x12?\n" +
 	"\asysctls\x18\x0e \x03(\v2%.kild.guest.v1.Configure.SysctlsEntryR\asysctls\x12&\n" +
-	"\x0fstop_timeout_ms\x18\x0f \x01(\rR\rstopTimeoutMs\x1a:\n" +
+	"\x0fstop_timeout_ms\x18\x0f \x01(\rR\rstopTimeoutMs\x12\x16\n" +
+	"\x06nested\x18\x10 \x01(\bR\x06nested\x12\x18\n" +
+	"\ascratch\x18\x11 \x03(\tR\ascratch\x1a:\n" +
 	"\fSysctlsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x87\x01\n" +
@@ -2941,7 +3452,33 @@ const file_kild_guest_v1_guest_proto_rawDesc = "" +
 	"\x05files\x18\x04 \x01(\x04R\x05files\x12\x14\n" +
 	"\x05bytes\x18\x05 \x01(\x04R\x05bytes\"\a\n" +
 	"\x05Start\"\t\n" +
-	"\aStarted\"2\n" +
+	"\aStarted\";\n" +
+	"\x06WarmUp\x12\x12\n" +
+	"\x04args\x18\x01 \x03(\tR\x04args\x12\x1d\n" +
+	"\n" +
+	"timeout_ms\x18\x02 \x01(\rR\ttimeoutMs\"S\n" +
+	"\bWarmedUp\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\x05R\x04code\x12\x1b\n" +
+	"\ttimed_out\x18\x02 \x01(\bR\btimedOut\x12\x16\n" +
+	"\x06output\x18\x03 \x01(\tR\x06output\"\t\n" +
+	"\aQuiesce\" \n" +
+	"\bQuiesced\x12\x14\n" +
+	"\x05error\x18\x01 \x01(\tR\x05error\"\xc3\x02\n" +
+	"\x05Renew\x12\x18\n" +
+	"\aentropy\x18\x01 \x01(\fR\aentropy\x12\x17\n" +
+	"\aunix_ns\x18\x02 \x01(\x03R\x06unixNs\x12\x1d\n" +
+	"\n" +
+	"machine_id\x18\x03 \x01(\tR\tmachineId\x12\x17\n" +
+	"\aboot_id\x18\x04 \x01(\tR\x06bootId\x12\x1a\n" +
+	"\btemplate\x18\x05 \x01(\bR\btemplate\x12\x1a\n" +
+	"\bhostname\x18\x06 \x01(\tR\bhostname\x120\n" +
+	"\anetwork\x18\a \x01(\v2\x16.kild.guest.v1.NetworkR\anetwork\x12\x10\n" +
+	"\x03env\x18\b \x03(\tR\x03env\x12\x12\n" +
+	"\x04hook\x18\t \x03(\tR\x04hook\x12&\n" +
+	"\x0fhook_timeout_ms\x18\n" +
+	" \x01(\rR\rhookTimeoutMs\x12\x17\n" +
+	"\asame_vm\x18\v \x01(\bR\x06sameVm\"\t\n" +
+	"\aRenewed\"2\n" +
 	"\x06Signal\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\rR\x06number\x12\x10\n" +
 	"\x03all\x18\x02 \x01(\bR\x03all\"#\n" +
@@ -3001,7 +3538,7 @@ func file_kild_guest_v1_guest_proto_rawDescGZIP() []byte {
 }
 
 var file_kild_guest_v1_guest_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_kild_guest_v1_guest_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
+var file_kild_guest_v1_guest_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
 var file_kild_guest_v1_guest_proto_goTypes = []any{
 	(Limits)(0),                  // 0: kild.guest.v1.Limits
 	(*Open)(nil),                 // 1: kild.guest.v1.Open
@@ -3029,25 +3566,31 @@ var file_kild_guest_v1_guest_proto_goTypes = []any{
 	(*VolumeInit)(nil),           // 23: kild.guest.v1.VolumeInit
 	(*Start)(nil),                // 24: kild.guest.v1.Start
 	(*Started)(nil),              // 25: kild.guest.v1.Started
-	(*Signal)(nil),               // 26: kild.guest.v1.Signal
-	(*SetClock)(nil),             // 27: kild.guest.v1.SetClock
-	(*GrowVolume)(nil),           // 28: kild.guest.v1.GrowVolume
-	(*Grown)(nil),                // 29: kild.guest.v1.Grown
-	(*Ping)(nil),                 // 30: kild.guest.v1.Ping
-	(*Pong)(nil),                 // 31: kild.guest.v1.Pong
-	(*Exited)(nil),               // 32: kild.guest.v1.Exited
-	(*OomKill)(nil),              // 33: kild.guest.v1.OomKill
-	(*Resize)(nil),               // 34: kild.guest.v1.Resize
-	(*ExecExit)(nil),             // 35: kild.guest.v1.ExecExit
-	(*StatsReply)(nil),           // 36: kild.guest.v1.StatsReply
-	nil,                          // 37: kild.guest.v1.Exec.EnvEntry
-	nil,                          // 38: kild.guest.v1.Configure.SysctlsEntry
-	(*v1.FilesRequest)(nil),      // 39: kild.files.v1.FilesRequest
-	(*v1.ReadFileRequest)(nil),   // 40: kild.files.v1.ReadFileRequest
-	(*v1.WriteStart)(nil),        // 41: kild.files.v1.WriteStart
-	(*v1.FilesResponse)(nil),     // 42: kild.files.v1.FilesResponse
-	(*v1.ReadFileResponse)(nil),  // 43: kild.files.v1.ReadFileResponse
-	(*v1.WriteFileResponse)(nil), // 44: kild.files.v1.WriteFileResponse
+	(*WarmUp)(nil),               // 26: kild.guest.v1.WarmUp
+	(*WarmedUp)(nil),             // 27: kild.guest.v1.WarmedUp
+	(*Quiesce)(nil),              // 28: kild.guest.v1.Quiesce
+	(*Quiesced)(nil),             // 29: kild.guest.v1.Quiesced
+	(*Renew)(nil),                // 30: kild.guest.v1.Renew
+	(*Renewed)(nil),              // 31: kild.guest.v1.Renewed
+	(*Signal)(nil),               // 32: kild.guest.v1.Signal
+	(*SetClock)(nil),             // 33: kild.guest.v1.SetClock
+	(*GrowVolume)(nil),           // 34: kild.guest.v1.GrowVolume
+	(*Grown)(nil),                // 35: kild.guest.v1.Grown
+	(*Ping)(nil),                 // 36: kild.guest.v1.Ping
+	(*Pong)(nil),                 // 37: kild.guest.v1.Pong
+	(*Exited)(nil),               // 38: kild.guest.v1.Exited
+	(*OomKill)(nil),              // 39: kild.guest.v1.OomKill
+	(*Resize)(nil),               // 40: kild.guest.v1.Resize
+	(*ExecExit)(nil),             // 41: kild.guest.v1.ExecExit
+	(*StatsReply)(nil),           // 42: kild.guest.v1.StatsReply
+	nil,                          // 43: kild.guest.v1.Exec.EnvEntry
+	nil,                          // 44: kild.guest.v1.Configure.SysctlsEntry
+	(*v1.FilesRequest)(nil),      // 45: kild.files.v1.FilesRequest
+	(*v1.ReadFileRequest)(nil),   // 46: kild.files.v1.ReadFileRequest
+	(*v1.WriteStart)(nil),        // 47: kild.files.v1.WriteStart
+	(*v1.FilesResponse)(nil),     // 48: kild.files.v1.FilesResponse
+	(*v1.ReadFileResponse)(nil),  // 49: kild.files.v1.ReadFileResponse
+	(*v1.WriteFileResponse)(nil), // 50: kild.files.v1.WriteFileResponse
 }
 var file_kild_guest_v1_guest_proto_depIdxs = []int32{
 	2,  // 0: kild.guest.v1.Open.control:type_name -> kild.guest.v1.Control
@@ -3055,48 +3598,55 @@ var file_kild_guest_v1_guest_proto_depIdxs = []int32{
 	6,  // 2: kild.guest.v1.Open.exec:type_name -> kild.guest.v1.Exec
 	7,  // 3: kild.guest.v1.Open.dial:type_name -> kild.guest.v1.Dial
 	4,  // 4: kild.guest.v1.Open.stats:type_name -> kild.guest.v1.Stats
-	39, // 5: kild.guest.v1.Open.files:type_name -> kild.files.v1.FilesRequest
-	40, // 6: kild.guest.v1.Open.read_file:type_name -> kild.files.v1.ReadFileRequest
-	41, // 7: kild.guest.v1.Open.write_file:type_name -> kild.files.v1.WriteStart
+	45, // 5: kild.guest.v1.Open.files:type_name -> kild.files.v1.FilesRequest
+	46, // 6: kild.guest.v1.Open.read_file:type_name -> kild.files.v1.ReadFileRequest
+	47, // 7: kild.guest.v1.Open.write_file:type_name -> kild.files.v1.WriteStart
 	5,  // 8: kild.guest.v1.Open.reload_file:type_name -> kild.guest.v1.ReloadFile
-	37, // 9: kild.guest.v1.Exec.env:type_name -> kild.guest.v1.Exec.EnvEntry
+	43, // 9: kild.guest.v1.Exec.env:type_name -> kild.guest.v1.Exec.EnvEntry
 	14, // 10: kild.guest.v1.ToGuest.configure:type_name -> kild.guest.v1.Configure
 	20, // 11: kild.guest.v1.ToGuest.file_data:type_name -> kild.guest.v1.FileData
 	21, // 12: kild.guest.v1.ToGuest.prepare:type_name -> kild.guest.v1.Prepare
 	24, // 13: kild.guest.v1.ToGuest.start:type_name -> kild.guest.v1.Start
-	26, // 14: kild.guest.v1.ToGuest.signal:type_name -> kild.guest.v1.Signal
-	27, // 15: kild.guest.v1.ToGuest.set_clock:type_name -> kild.guest.v1.SetClock
-	28, // 16: kild.guest.v1.ToGuest.grow_volume:type_name -> kild.guest.v1.GrowVolume
-	30, // 17: kild.guest.v1.ToGuest.ping:type_name -> kild.guest.v1.Ping
-	12, // 18: kild.guest.v1.ToGuest.end:type_name -> kild.guest.v1.End
-	34, // 19: kild.guest.v1.ToGuest.resize:type_name -> kild.guest.v1.Resize
-	10, // 20: kild.guest.v1.FromGuest.opened:type_name -> kild.guest.v1.Opened
-	11, // 21: kild.guest.v1.FromGuest.failure:type_name -> kild.guest.v1.Failure
-	22, // 22: kild.guest.v1.FromGuest.prepared:type_name -> kild.guest.v1.Prepared
-	25, // 23: kild.guest.v1.FromGuest.started:type_name -> kild.guest.v1.Started
-	32, // 24: kild.guest.v1.FromGuest.exited:type_name -> kild.guest.v1.Exited
-	33, // 25: kild.guest.v1.FromGuest.oom_kill:type_name -> kild.guest.v1.OomKill
-	29, // 26: kild.guest.v1.FromGuest.grown:type_name -> kild.guest.v1.Grown
-	31, // 27: kild.guest.v1.FromGuest.pong:type_name -> kild.guest.v1.Pong
-	12, // 28: kild.guest.v1.FromGuest.end:type_name -> kild.guest.v1.End
-	35, // 29: kild.guest.v1.FromGuest.exec_exit:type_name -> kild.guest.v1.ExecExit
-	36, // 30: kild.guest.v1.FromGuest.stats:type_name -> kild.guest.v1.StatsReply
-	42, // 31: kild.guest.v1.FromGuest.files:type_name -> kild.files.v1.FilesResponse
-	43, // 32: kild.guest.v1.FromGuest.read_file:type_name -> kild.files.v1.ReadFileResponse
-	44, // 33: kild.guest.v1.FromGuest.write_file:type_name -> kild.files.v1.WriteFileResponse
-	13, // 34: kild.guest.v1.FromGuest.done:type_name -> kild.guest.v1.Done
-	15, // 35: kild.guest.v1.Configure.limit:type_name -> kild.guest.v1.Limit
-	16, // 36: kild.guest.v1.Configure.network:type_name -> kild.guest.v1.Network
-	18, // 37: kild.guest.v1.Configure.volumes:type_name -> kild.guest.v1.Volume
-	19, // 38: kild.guest.v1.Configure.files:type_name -> kild.guest.v1.File
-	38, // 39: kild.guest.v1.Configure.sysctls:type_name -> kild.guest.v1.Configure.SysctlsEntry
-	17, // 40: kild.guest.v1.Network.routes:type_name -> kild.guest.v1.Route
-	23, // 41: kild.guest.v1.Prepared.volumes:type_name -> kild.guest.v1.VolumeInit
-	42, // [42:42] is the sub-list for method output_type
-	42, // [42:42] is the sub-list for method input_type
-	42, // [42:42] is the sub-list for extension type_name
-	42, // [42:42] is the sub-list for extension extendee
-	0,  // [0:42] is the sub-list for field type_name
+	32, // 14: kild.guest.v1.ToGuest.signal:type_name -> kild.guest.v1.Signal
+	33, // 15: kild.guest.v1.ToGuest.set_clock:type_name -> kild.guest.v1.SetClock
+	34, // 16: kild.guest.v1.ToGuest.grow_volume:type_name -> kild.guest.v1.GrowVolume
+	36, // 17: kild.guest.v1.ToGuest.ping:type_name -> kild.guest.v1.Ping
+	26, // 18: kild.guest.v1.ToGuest.warm_up:type_name -> kild.guest.v1.WarmUp
+	28, // 19: kild.guest.v1.ToGuest.quiesce:type_name -> kild.guest.v1.Quiesce
+	30, // 20: kild.guest.v1.ToGuest.renew:type_name -> kild.guest.v1.Renew
+	12, // 21: kild.guest.v1.ToGuest.end:type_name -> kild.guest.v1.End
+	40, // 22: kild.guest.v1.ToGuest.resize:type_name -> kild.guest.v1.Resize
+	10, // 23: kild.guest.v1.FromGuest.opened:type_name -> kild.guest.v1.Opened
+	11, // 24: kild.guest.v1.FromGuest.failure:type_name -> kild.guest.v1.Failure
+	22, // 25: kild.guest.v1.FromGuest.prepared:type_name -> kild.guest.v1.Prepared
+	25, // 26: kild.guest.v1.FromGuest.started:type_name -> kild.guest.v1.Started
+	38, // 27: kild.guest.v1.FromGuest.exited:type_name -> kild.guest.v1.Exited
+	39, // 28: kild.guest.v1.FromGuest.oom_kill:type_name -> kild.guest.v1.OomKill
+	35, // 29: kild.guest.v1.FromGuest.grown:type_name -> kild.guest.v1.Grown
+	37, // 30: kild.guest.v1.FromGuest.pong:type_name -> kild.guest.v1.Pong
+	27, // 31: kild.guest.v1.FromGuest.warmed_up:type_name -> kild.guest.v1.WarmedUp
+	29, // 32: kild.guest.v1.FromGuest.quiesced:type_name -> kild.guest.v1.Quiesced
+	31, // 33: kild.guest.v1.FromGuest.renewed:type_name -> kild.guest.v1.Renewed
+	12, // 34: kild.guest.v1.FromGuest.end:type_name -> kild.guest.v1.End
+	41, // 35: kild.guest.v1.FromGuest.exec_exit:type_name -> kild.guest.v1.ExecExit
+	42, // 36: kild.guest.v1.FromGuest.stats:type_name -> kild.guest.v1.StatsReply
+	48, // 37: kild.guest.v1.FromGuest.files:type_name -> kild.files.v1.FilesResponse
+	49, // 38: kild.guest.v1.FromGuest.read_file:type_name -> kild.files.v1.ReadFileResponse
+	50, // 39: kild.guest.v1.FromGuest.write_file:type_name -> kild.files.v1.WriteFileResponse
+	13, // 40: kild.guest.v1.FromGuest.done:type_name -> kild.guest.v1.Done
+	15, // 41: kild.guest.v1.Configure.limit:type_name -> kild.guest.v1.Limit
+	16, // 42: kild.guest.v1.Configure.network:type_name -> kild.guest.v1.Network
+	18, // 43: kild.guest.v1.Configure.volumes:type_name -> kild.guest.v1.Volume
+	19, // 44: kild.guest.v1.Configure.files:type_name -> kild.guest.v1.File
+	44, // 45: kild.guest.v1.Configure.sysctls:type_name -> kild.guest.v1.Configure.SysctlsEntry
+	17, // 46: kild.guest.v1.Network.routes:type_name -> kild.guest.v1.Route
+	23, // 47: kild.guest.v1.Prepared.volumes:type_name -> kild.guest.v1.VolumeInit
+	16, // 48: kild.guest.v1.Renew.network:type_name -> kild.guest.v1.Network
+	49, // [49:49] is the sub-list for method output_type
+	49, // [49:49] is the sub-list for method input_type
+	49, // [49:49] is the sub-list for extension type_name
+	49, // [49:49] is the sub-list for extension extendee
+	0,  // [0:49] is the sub-list for field type_name
 }
 
 func init() { file_kild_guest_v1_guest_proto_init() }
@@ -3124,6 +3674,9 @@ func file_kild_guest_v1_guest_proto_init() {
 		(*ToGuest_SetClock)(nil),
 		(*ToGuest_GrowVolume)(nil),
 		(*ToGuest_Ping)(nil),
+		(*ToGuest_WarmUp)(nil),
+		(*ToGuest_Quiesce)(nil),
+		(*ToGuest_Renew)(nil),
 		(*ToGuest_Data)(nil),
 		(*ToGuest_End)(nil),
 		(*ToGuest_Resize)(nil),
@@ -3137,6 +3690,9 @@ func file_kild_guest_v1_guest_proto_init() {
 		(*FromGuest_OomKill)(nil),
 		(*FromGuest_Grown)(nil),
 		(*FromGuest_Pong)(nil),
+		(*FromGuest_WarmedUp)(nil),
+		(*FromGuest_Quiesced)(nil),
+		(*FromGuest_Renewed)(nil),
 		(*FromGuest_Stdout)(nil),
 		(*FromGuest_Stderr)(nil),
 		(*FromGuest_Data)(nil),
@@ -3154,7 +3710,7 @@ func file_kild_guest_v1_guest_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_guest_v1_guest_proto_rawDesc), len(file_kild_guest_v1_guest_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   38,
+			NumMessages:   44,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

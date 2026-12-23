@@ -90,6 +90,9 @@ describe("a starting sandbox", () => {
     expect(bootLabel(undefined)).toBe("Starting…");
   });
   it("formats boot times", () => {
+    expect(bootTime(40)).toBe("40 ms");
+    expect(bootTime(99)).toBe("99 ms");
+    expect(bootTime(100)).toBe("0.1 s");
     expect(bootTime(1400)).toBe("1.4 s");
     expect(bootTime(38_000)).toBe("38 s");
     expect(bootTime(125_000)).toBe("2m 05s");

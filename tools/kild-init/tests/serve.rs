@@ -15,8 +15,8 @@ use kild_init::proto::files::{ListOp, ReadFileRequest, StatOp, WriteStart};
 use kild_init::proto::from_guest::Msg;
 use kild_init::proto::to_guest::Msg as To;
 use kild_init::proto::{
-    Configure, Control, Dial, End, Exec, File, FileData, FromGuest, Open, Output, Ping, Prepare, ReloadFile, Resize,
-    Signal, Start, Stats, ToGuest, What,
+    Configure, Control, Dial, End, Exec, File, FileData, FromGuest, Open, Output, Ping, Prepare, Quiesce, ReloadFile,
+    Renew, Resize, Signal, Start, Stats, ToGuest, WarmUp, WarmedUp, What,
 };
 
 struct Guest {
@@ -404,6 +404,153 @@ fn dials() {
     }
     assert_eq!(fails("", 0).0, 3);
     assert_eq!(fails("", 70000).0, 3);
+}
+
+#[test]
+fn dials_a_socket_and_waits_for_a_connection() {
+    let g = Guest::new();
+    let _control = g.run("sleep 100");
+    fs::create_dir(g.dir.join("root/run")).unwrap();
+    let l = std::os::unix::net::UnixListener::bind(g.dir.join("root/run/x.sock")).unwrap();
+    std::os::unix::fs::symlink("/run/x.sock", g.dir.join("root/link.sock")).unwrap();
+    let mut d = g.opened(Dial { host: "/link.sock".into(), ..Default::default() });
+    let (mut s, _) = l.accept().unwrap();
+    s.write_all(b"hello").unwrap();
+    assert!(matches!(d.next(), Some(Msg::Data(d)) if d == b"hello"));
+    let (code, message) = g.open(Dial { host: "/run/none.sock".into(), ..Default::default() }).failure();
+    assert!(code == 14 && message.contains("nothing answers on /run/none.sock"), "{message}");
+
+    // The other way round: two wait on one port, one of them leaves, and each connection finds one that waits.
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let wait = || g.open(Dial { port: port.into(), listen: true, ..Default::default() });
+    let (mut a, b, c) = (wait(), wait(), wait());
+    let connect = || {
+        let end = Instant::now() + Duration::from_secs(10);
+        loop {
+            match TcpStream::connect(("127.0.0.1", port)) {
+                Ok(s) => return s,
+                Err(e) if Instant::now() > end => panic!("nobody listens: {e}"),
+                Err(_) => std::thread::sleep(Duration::from_millis(10)),
+            }
+        }
+    };
+    drop((b, c));
+    std::thread::sleep(Duration::from_millis(100));
+    let mut inside = connect();
+    assert!(matches!(a.next(), Some(Msg::Opened(_))));
+    inside.write_all(b"push").unwrap();
+    assert!(matches!(a.next(), Some(Msg::Data(d)) if d == b"push"));
+    a.data(b"ok");
+    let mut two = [0; 2];
+    inside.read_exact(&mut two).unwrap();
+    assert_eq!(&two, b"ok");
+}
+
+/// Quiesce, and what only the control connection may do until renew.
+fn stand_still(g: &Guest, control: &mut Conn) {
+    control.send(Quiesce {});
+    assert!(matches!(control.next(), Some(Msg::Quiesced(q)) if q.error.is_empty()));
+    let (code, message) = g.open(Exec { args: args(&["true"]), ..Default::default() }).failure();
+    assert!(code == 14 && message.contains("try again in a moment"), "{message}");
+    assert_eq!(g.open(Output {}).failure().0, 14);
+}
+
+fn renewed(control: &mut Conn, r: Renew) {
+    control.send(r);
+    let m = control.next();
+    assert!(matches!(m, Some(Msg::Renewed(_))), "{m:?}");
+}
+
+#[test]
+fn a_command_goes_on_after_a_snapshot() {
+    let g = Guest::new();
+    let mut control = g.run("while :; do echo tick; sleep 0.05; done");
+    let mut e = g.exec("echo go; sleep 1; echo lost; echo done > after");
+    assert!(matches!(e.next(), Some(Msg::Stdout(_))));
+    let ended = g.dir.join("root/after");
+    stand_still(&g, &mut control);
+    assert!(e.next().is_none(), "the client still has its connection");
+    stand_still(&g, &mut control); // asked again, by a host that did not hear the answer
+    let env = vec!["WHO=somebody else".to_owned(), format!("PATH={}", std::env::var("PATH").unwrap())];
+    // On a new connection, as after a resume.
+    let mut control = g.opened(Control {});
+    renewed(&mut control, Renew { env, ..Default::default() });
+    renewed(&mut control, Renew::default()); // it has been renewed: nothing happens
+    let end = Instant::now() + Duration::from_secs(10);
+    while !fs::exists(&ended).unwrap() {
+        assert!(Instant::now() < end, "the command did not go on");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(g.exec("echo $WHO").exec_result().0, "somebody else\n");
+    // A client that leaves now ends its command as before.
+    let mut e = g.exec("echo $$; sleep 100");
+    let Some(Msg::Stdout(pid)) = e.next() else { panic!("no pid") };
+    drop(e);
+    let end = Instant::now() + Duration::from_secs(5);
+    while fs::exists(format!("/proc/{}", String::from_utf8_lossy(&pid).trim())).unwrap() {
+        assert!(Instant::now() < end, "the command still runs");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_hook_that_fails_fails_the_resume() {
+    for (script, limit, text) in
+        [("echo no key; exit 4", 0, "ended with 4; it wrote: no key"), ("sleep 100", 200, "did not end within 200 ms")]
+    {
+        let g = Guest::new();
+        let mut control = g.run("sleep 100");
+        stand_still(&g, &mut control);
+        control.send(Renew { hook: args(&["sh", "-c", script]), hook_timeout_ms: limit, ..Default::default() });
+        let (code, message) = control.failure();
+        assert!(code == 9 && message.contains(text), "{message}");
+        assert!(g.open(Exec { args: args(&["true"]), ..Default::default() }).failure().0 == 14, "it is reachable");
+    }
+}
+
+#[test]
+fn a_template() {
+    let g = Guest::new();
+    let mut control = g.opened(Control {});
+    let path = format!("PATH={}", std::env::var("PATH").unwrap());
+    let spec = |script: &str, who: &str| Configure {
+        args: args(&["sh", "-c", script]),
+        env: vec![path.clone(), format!("WHO={who}")],
+        files: vec![File { path: "/secret".into(), ..Default::default() }],
+        ..Default::default()
+    };
+    control.send(Configure { files: Vec::new(), ..spec("exit 9", "template") });
+    control.send(Prepare {});
+    assert!(matches!(control.next(), Some(Msg::Prepared(_))));
+    let warm = |control: &mut Conn, script: &str, timeout_ms| -> WarmedUp {
+        control.send(WarmUp { args: args(&["sh", "-c", script]), timeout_ms, ..Default::default() });
+        match control.next() {
+            Some(Msg::WarmedUp(w)) => *w,
+            other => panic!("{other:?}"),
+        }
+    };
+    let w = warm(&mut control, "echo warm > cache; echo $WHO; exit 3", 0);
+    assert_eq!((w.code, w.timed_out, w.output.as_str()), (3, false, "template"));
+    assert_eq!(warm(&mut control, "never again", 0).code, 3, "it ran twice");
+    stand_still(&g, &mut control);
+    renewed(&mut control, Renew { template: true, ..Default::default() });
+    assert_eq!(g.open(Exec { args: args(&["true"]), ..Default::default() }).failure().0, 9);
+
+    control.send(spec("cat cache secret; echo $WHO", "copy"));
+    control.send(FileData { index: 0, data: b"key\n".to_vec() });
+    control.send(Prepare {});
+    assert!(matches!(control.next(), Some(Msg::Prepared(_))));
+    let w = warm(&mut control, "sleep 100", 200); // its hook, this time
+    assert!(w.timed_out && w.code == 137, "{w:?}");
+    let mut output = g.opened(Output {});
+    control.send(Start {});
+    assert!(matches!(control.next(), Some(Msg::Started(_))));
+    let mut out = Vec::new();
+    while let Some(Msg::Stdout(d)) = output.next() {
+        out.extend(d);
+    }
+    assert_eq!(String::from_utf8(out).unwrap(), "warm\nkey\ncopy\n");
+    assert_eq!(control.exited(), 0);
 }
 
 #[test]

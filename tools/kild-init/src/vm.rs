@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Seek, Write};
+use std::net::TcpListener;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -18,11 +19,14 @@ use crate::mounts::{DISK, FILES};
 use crate::output::Output;
 use crate::proto::from_guest::Msg;
 use crate::proto::to_guest::Msg as To;
-use crate::proto::{Configure, Exited, Grown, OomKill, Opened, Pong, Prepared, StatsReply, ToGuest, VolumeInit};
+use crate::proto::{
+    Configure, Exited, Grown, Network, OomKill, Opened, Pong, Prepared, Quiesced, Renew, Renewed, StatsReply, ToGuest,
+    VolumeInit, WarmUp, WarmedUp,
+};
 use crate::rules::exit_code;
 use crate::spawn::{Children, Launch, null};
 use crate::users::{self, User};
-use crate::{cgroup, paths, setup, sys};
+use crate::{cgroup, paths, renew, setup, sys};
 
 /// All file mounts together. They are kept in memory, so there has to be a bound.
 pub const MAX_FILES_BYTES: usize = 64 << 20;
@@ -49,6 +53,10 @@ pub struct Vm {
     /// ends with the workload, and its exit code is still sent.
     calls: Mutex<HashMap<u64, (bool, Arc<Conn>)>>,
     next_call: AtomicU64,
+    /// How often this VM was made to stand still. A command whose connection ended since then goes on.
+    pauses: AtomicU64,
+    /// The ports of Dial.listen.
+    pub listeners: Mutex<HashMap<u16, Arc<TcpListener>>>,
 }
 
 #[derive(Default)]
@@ -62,6 +70,30 @@ struct State {
     disks: Vec<u64>,
     run: Option<Arc<Run>>,
     exited: Option<Exited>,
+    /// The network this VM has now.
+    network: Option<Network>,
+    still: Still,
+    warm: Warm,
+    /// It was a template: its disks are mounted, and its network is set up over the old one.
+    again: bool,
+}
+
+/// Where the VM is around a snapshot of it.
+#[derive(Default, Clone, Copy, PartialEq)]
+enum Still {
+    #[default]
+    No,
+    Yes,
+    Renewing,
+}
+
+/// The command of WarmUp.
+#[derive(Default)]
+enum Warm {
+    #[default]
+    No,
+    Running,
+    Done(WarmedUp),
 }
 
 #[derive(Default, Clone, PartialEq)]
@@ -83,6 +115,8 @@ pub struct Run {
     pub pidfd: OwnedFd,
     /// Its configuration, with the user resolved: an exec runs with it too.
     pub config: Configure,
+    /// The variables an exec gets instead, since the workload was resumed as another one.
+    pub env: Mutex<Option<Vec<String>>>,
 }
 
 impl Vm {
@@ -97,7 +131,30 @@ impl Vm {
             control_changed: Condvar::new(),
             calls: Mutex::default(),
             next_call: AtomicU64::new(0),
+            pauses: AtomicU64::new(0),
+            listeners: Mutex::default(),
         })
+    }
+
+    /// Refuses whoever is not the control connection while the VM stands still: a copy is reached by nobody
+    /// before it is a machine of its own.
+    pub fn awake(&self) -> Res<()> {
+        if sys::lock(&self.state).still == Still::No {
+            return Ok(());
+        }
+        Err(Fail::unavailable("the workload is being paused, saved or resumed right now: try again in a moment"))
+    }
+
+    pub fn pauses(&self) -> u64 {
+        self.pauses.load(Relaxed)
+    }
+
+    /// Cuts every connection but the control one. The commands go on, their clients are told.
+    pub fn hang_up_all(&self) {
+        for (_, c) in sys::lock(&self.calls).values() {
+            c.hang_up();
+        }
+        self.output.hang_up();
     }
 
     pub fn running(&self) -> Res<Arc<Run>> {
@@ -194,6 +251,9 @@ impl Vm {
                     background("grow", move || vm.grow(g.index))?;
                 }
                 Some(To::Ping(p)) => drop(conn.send(Pong { id: p.id })),
+                Some(To::WarmUp(w)) => self.warm_up(*w)?,
+                Some(To::Quiesce(_)) => self.quiesce()?,
+                Some(To::Renew(r)) => self.renew(*r)?,
                 _ => return Err(Fail::invalid("this message does not belong on a control connection")),
             }
         }
@@ -289,10 +349,18 @@ impl Vm {
             (_, None) => return Ok(()), // still at it: the answer goes to whoever is connected then
         }
         let config = Arc::clone(&s.config);
+        let (old, again) = (s.network.clone(), s.again);
+        s.network = config.network.as_option().cloned();
         drop(s);
         let vm = Arc::clone(self);
         background("prepare", move || {
-            let prepare = || if vm.plain.is_some() { Ok(plain_prepared(&config)) } else { setup::prepare(&config) };
+            let prepare = || {
+                if vm.plain.is_some() {
+                    Ok(plain_prepared(&config))
+                } else {
+                    setup::prepare(&config, again, old.as_ref())
+                }
+            };
             let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(prepare));
             match caught
                 .unwrap_or_else(|_| Err(Fail::internal("a bug in kild-init: it panicked while it prepared the VM")))
@@ -340,6 +408,87 @@ impl Vm {
         Ok(())
     }
 
+    /// Runs a command before the workload, in the background as prepare does.
+    fn warm_up(self: &Arc<Self>, w: WarmUp) -> Res<()> {
+        let mut s = sys::lock(&self.state);
+        if let Warm::Done(done) = &s.warm {
+            let done = done.clone(); // asked again by a new control connection
+            drop(s);
+            self.tell(done);
+            return Ok(());
+        }
+        if s.phase != Phase::Prepared {
+            return Err(Fail::precondition("a warm-up comes after prepared and before start"));
+        }
+        if matches!(s.warm, Warm::Running) {
+            return Ok(());
+        }
+        s.warm = Warm::Running;
+        let mut config = Configure::clone(&s.config);
+        config.user = users::pack(&s.user);
+        drop(s);
+        let vm = Arc::clone(self);
+        background("warm-up", move || {
+            let done = renew::warm_up(&vm, &config, &w.args, w.timeout_ms);
+            log(&format!("the command before the workload ended with {}", done.code));
+            sys::lock(&vm.state).warm = Warm::Done(done.clone());
+            vm.tell(done);
+        })
+    }
+
+    /// Makes everything stand still. Asked again, it does it again: nothing moves meanwhile.
+    fn quiesce(self: &Arc<Self>) -> Res<()> {
+        let mut s = sys::lock(&self.state);
+        if s.still == Still::Renewing || !matches!(s.phase, Phase::Prepared | Phase::Running) {
+            return Err(Fail::precondition("only a VM that is ready to start its workload or runs it can be saved"));
+        }
+        let (run, network, again) = (s.run.clone(), s.network.clone(), s.still == Still::Yes);
+        s.still = Still::Yes;
+        drop(s);
+        let vm = Arc::clone(self);
+        background("quiesce", move || {
+            vm.pauses.fetch_add(1, Relaxed);
+            // Turned off already, when this is the second time.
+            let r = renew::stop(&vm, run.as_deref(), network.as_ref().filter(|_| !again));
+            if r.is_err() {
+                sys::lock(&vm.state).still = Still::No;
+            }
+            vm.tell(Quiesced { error: r.err().map_or(String::new(), |f| f.message), ..Default::default() });
+        })
+    }
+
+    fn renew(self: &Arc<Self>, r: Renew) -> Res<()> {
+        let mut s = sys::lock(&self.state);
+        match s.still {
+            Still::Yes => s.still = Still::Renewing,
+            Still::Renewing => return Ok(()), // the answer goes to whoever is connected then
+            Still::No => {
+                drop(s);
+                self.tell(Renewed {});
+                return Ok(());
+            }
+        }
+        let (run, old) = (s.run.clone(), s.network.clone());
+        drop(s);
+        let vm = Arc::clone(self);
+        background("renew", move || {
+            if let Err(f) = renew::renew(&vm, &r, run.as_deref(), old.as_ref()) {
+                return vm.failed(f);
+            }
+            let mut s = sys::lock(&vm.state);
+            if r.template && !r.same_vm {
+                // Everything but the disks is told again, by the one that starts from it.
+                (s.phase, s.prepared, s.warm, s.files_bytes, s.again) = (Phase::New, None, Warm::No, 0, true);
+            } else if !r.same_vm && !r.template {
+                s.network = r.network.as_option().cloned();
+            }
+            s.still = Still::No;
+            drop(s);
+            log("the VM goes on after a snapshot");
+            vm.tell(Renewed {});
+        })
+    }
+
     fn start_workload(self: &Arc<Self>, mut config: Configure) -> Res<()> {
         let (out, out_w) = sys::pipe().why("make a pipe")?;
         let (err, err_w) = sys::pipe().why("make a pipe")?;
@@ -359,7 +508,7 @@ impl Vm {
             },
         )?;
         self.output.start(if config.tty { [started.tty, None] } else { [Some(out), Some(err)] });
-        let run = Arc::new(Run { pid: started.pid, pidfd: started.pidfd, config });
+        let run = Arc::new(Run { pid: started.pid, pidfd: started.pidfd, config, env: Mutex::default() });
         let mut s = sys::lock(&self.state);
         s.run = Some(Arc::clone(&run));
         s.phase = Phase::Running;

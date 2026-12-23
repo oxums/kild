@@ -126,3 +126,41 @@ func TestDaemonSpec(t *testing.T) {
 		t.Fatal("mirrors off still writes them")
 	}
 }
+
+// A build in a microVM of its own (D359): for the team's code the keys are
+// there already, and code from a fork gets no login and no cache that needs one.
+func TestCacheSecretsIsolated(t *testing.T) {
+	user := t.TempDir()
+	if err := os.WriteFile(filepath.Join(user, "config.json"), []byte(`{"auths":{"ghcr.io":{"auth":"bWU6cHc="}},"credsStore":"pass"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DOCKER_CONFIG", user)
+	t.Setenv("DOCKER_AUTH_CONFIG", `{"auths":{"ghcr.io":{"auth":"bWU6cHc="}}}`)
+	plain := &buildcachev1.CacheRef{Type: "registry", Attrs: map[string]string{"ref": "127.0.0.1:5100/cache/x:amd64"}}
+	reg := &buildcachev1.CacheRef{Type: "registry", Attrs: map[string]string{"ref": "cache.example:5000/x:amd64"}, SecretAttrs: map[string]string{"username": "u", "password": "p"}}
+	s3 := &buildcachev1.CacheRef{Type: "s3", SecretAttrs: map[string]string{"access_key_id": "AK", "secret_access_key": "SK"}}
+	for _, keys := range []bool{true, false} {
+		for _, cd := range []*buildcachev1.CacheDescriptors{nil, {Disabled: true}, {Imports: []*buildcachev1.CacheRef{plain, reg, s3}, Exports: []*buildcachev1.CacheRef{s3}}} {
+			var warns []string
+			dir := t.TempDir()
+			out, env, done, err := cacheSecrets(t.Context(), Tools{Addr: "unix:///x", Isolated: true, CacheKeys: keys}, cd, dir, func(m string) { warns = append(warns, m) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			done()
+			if n := len(out.GetImports()) + len(out.GetExports()); cd != nil && !cd.Disabled && (keys && n != 4 || !keys && (n != 1 || len(warns) != 3)) {
+				t.Errorf("keys %v: kept %v, warnings %q", keys, out, warns)
+			}
+			if keys {
+				continue
+			}
+			b, err := os.ReadFile(filepath.Join(dir, "docker", "config.json"))
+			if err != nil || strings.Contains(string(b), "ghcr.io") || strings.Contains(string(b), "credsStore") || !strings.Contains(string(b), "none.invalid") {
+				t.Errorf("docker config %s %v", b, err)
+			}
+			if len(env) != 2 || env[0] != "DOCKER_CONFIG="+filepath.Join(dir, "docker") || env[1] != "DOCKER_AUTH_CONFIG=" {
+				t.Errorf("env %q", env)
+			}
+		}
+	}
+}

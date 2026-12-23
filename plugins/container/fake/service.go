@@ -26,7 +26,7 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 		LiveUpdate: true, VolumeKinds: []string{"dir"}, Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
 		HostPorts: true, NativeArchitectures: []containerv1.Architecture{containerv1.Architecture_ARCHITECTURE_AMD64, containerv1.Architecture_ARCHITECTURE_ARM64},
 		RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), Files: true, PortForward: true,
-		MemorySoftLimit: true, LiveFileReload: true, VolumeInit: true, // P2b: recorded on the spec, as a real cgroup v2 backend would apply them
+		WarmPool: b.cfg.Get().warmPool(), MemorySoftLimit: true, LiveFileReload: true, VolumeInit: true, // P2b: recorded on the spec, as a real cgroup v2 backend would apply them
 	}}), nil
 }
 
@@ -37,7 +37,7 @@ func (b *backend) Fingerprint(context.Context, *connect.Request[containerv1.Fing
 		arch = containerv1.Architecture_ARCHITECTURE_ARM64
 	}
 	return connect.NewResponse(&containerv1.FingerprintResponse{
-		Os: "linux", Kernel: "6.8.0-fake", Architecture: arch, CpuCores: uint32(c.CPUCores),
+		Os: "linux", Kernel: c.Kernel, Architecture: arch, CpuCores: uint32(c.CPUCores),
 		MemoryBytes: uint64(c.MemoryGiB * (1 << 30)), Runtimes: []string{"fake"},
 		Attributes: map[string]string{"node": c.NodeName, "region": c.Region},
 	}), nil
@@ -153,14 +153,23 @@ func (b *backend) Apply(_ context.Context, req *connect.Request[containerv1.Appl
 	if w != nil && proto.Equal(w.spec, spec) {
 		return connect.NewResponse(&containerv1.ApplyResponse{Workload: w.proto(now)}), nil // idempotent
 	}
+	if w != nil && b.claim(w, spec, now) {
+		return connect.NewResponse(&containerv1.ApplyResponse{Workload: w.proto(now)}), b.save()
+	}
 	var from *checkpoint
 	if r := spec.RestoreFrom; r != "" {
-		if from = b.checkpoints[r]; from == nil {
+		if from = b.checkpoints[r]; from == nil && !c.WarmPool {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("no checkpoint %s to start from on this node (it was deleted, or taken on another node). Checkpoints live on the node that took them: delete this snapshot and take a new one", r))
 		}
-		if err := from.restoreMismatch(spec); err != nil {
+		if err := from.restoreMismatch(spec); err != nil && !c.WarmPool {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 		}
+	}
+	ms := func(s float64) int64 { return int64(s * 1000) }
+	next := &workload{PullMs: ms(c.PullSeconds), StartMs: ms(c.StartSeconds)}
+	from, err := b.begin(next, spec, from, c)
+	if err != nil {
+		return nil, err
 	}
 	if w == nil {
 		w = &workload{Handle: "fk-" + randHex(6), WorkloadID: spec.WorkloadId}
@@ -171,9 +180,9 @@ func (b *backend) Apply(_ context.Context, req *connect.Request[containerv1.Appl
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
 	}
-	ms := func(s float64) int64 { return int64(s * 1000) }
 	w.spec, w.CreatedMs, w.StopAt, w.ExitCode = cloneSpec(spec), now.UnixMilli(), 0, 0
-	w.PullMs, w.StartMs, w.StopMs, w.HealthMs = ms(c.PullSeconds), ms(c.StartSeconds), ms(c.StopSeconds), ms(c.HealthSeconds)
+	w.PullMs, w.StartMs, w.StopMs, w.HealthMs = next.PullMs, next.StartMs, ms(c.StopSeconds), ms(c.HealthSeconds)
+	w.Source, w.Note, w.Broken, w.Paused = next.Source, next.Note, next.Broken, ""
 	w.LogEveryMs = 0
 	if c.LogLinesPerMinute > 0 {
 		w.LogEveryMs = max(1, int64(60000/c.LogLinesPerMinute))

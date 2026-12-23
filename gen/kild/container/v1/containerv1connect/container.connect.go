@@ -122,6 +122,9 @@ const (
 	// ContainerServiceDeleteCheckpointProcedure is the fully-qualified name of the ContainerService's
 	// DeleteCheckpoint RPC.
 	ContainerServiceDeleteCheckpointProcedure = "/kild.container.v1.ContainerService/DeleteCheckpoint"
+	// ContainerServiceTendTemplatesProcedure is the fully-qualified name of the ContainerService's
+	// TendTemplates RPC.
+	ContainerServiceTendTemplatesProcedure = "/kild.container.v1.ContainerService/TendTemplates"
 )
 
 // ContainerServiceClient is a client for the kild.container.v1.ContainerService service.
@@ -167,6 +170,10 @@ type ContainerServiceClient interface {
 	Restore(context.Context, *connect.Request[v1.RestoreRequest]) (*connect.Response[v1.RestoreResponse], error)
 	// Remove a checkpoint and its files. Unknown ids are not an error.
 	DeleteCheckpoint(context.Context, *connect.Request[v1.DeleteCheckpointRequest]) (*connect.Response[v1.DeleteCheckpointResponse], error)
+	// Tells the backend which templates the core still wants, and how many ready
+	// copies of each, and answers how they are. A template that is not named and
+	// that nothing uses is deleted. Only with capabilities.warm_pool (D359).
+	TendTemplates(context.Context, *connect.Request[v1.TendTemplatesRequest]) (*connect.Response[v1.TendTemplatesResponse], error)
 }
 
 // NewContainerServiceClient constructs a client for the kild.container.v1.ContainerService service.
@@ -306,6 +313,12 @@ func NewContainerServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(containerServiceMethods.ByName("DeleteCheckpoint")),
 			connect.WithClientOptions(opts...),
 		),
+		tendTemplates: connect.NewClient[v1.TendTemplatesRequest, v1.TendTemplatesResponse](
+			httpClient,
+			baseURL+ContainerServiceTendTemplatesProcedure,
+			connect.WithSchema(containerServiceMethods.ByName("TendTemplates")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -332,6 +345,7 @@ type containerServiceClient struct {
 	checkpoint       *connect.Client[v1.CheckpointRequest, v1.CheckpointResponse]
 	restore          *connect.Client[v1.RestoreRequest, v1.RestoreResponse]
 	deleteCheckpoint *connect.Client[v1.DeleteCheckpointRequest, v1.DeleteCheckpointResponse]
+	tendTemplates    *connect.Client[v1.TendTemplatesRequest, v1.TendTemplatesResponse]
 }
 
 // GetCapabilities calls kild.container.v1.ContainerService.GetCapabilities.
@@ -439,6 +453,11 @@ func (c *containerServiceClient) DeleteCheckpoint(ctx context.Context, req *conn
 	return c.deleteCheckpoint.CallUnary(ctx, req)
 }
 
+// TendTemplates calls kild.container.v1.ContainerService.TendTemplates.
+func (c *containerServiceClient) TendTemplates(ctx context.Context, req *connect.Request[v1.TendTemplatesRequest]) (*connect.Response[v1.TendTemplatesResponse], error) {
+	return c.tendTemplates.CallUnary(ctx, req)
+}
+
 // ContainerServiceHandler is an implementation of the kild.container.v1.ContainerService service.
 type ContainerServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -482,6 +501,10 @@ type ContainerServiceHandler interface {
 	Restore(context.Context, *connect.Request[v1.RestoreRequest]) (*connect.Response[v1.RestoreResponse], error)
 	// Remove a checkpoint and its files. Unknown ids are not an error.
 	DeleteCheckpoint(context.Context, *connect.Request[v1.DeleteCheckpointRequest]) (*connect.Response[v1.DeleteCheckpointResponse], error)
+	// Tells the backend which templates the core still wants, and how many ready
+	// copies of each, and answers how they are. A template that is not named and
+	// that nothing uses is deleted. Only with capabilities.warm_pool (D359).
+	TendTemplates(context.Context, *connect.Request[v1.TendTemplatesRequest]) (*connect.Response[v1.TendTemplatesResponse], error)
 }
 
 // NewContainerServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -617,6 +640,12 @@ func NewContainerServiceHandler(svc ContainerServiceHandler, opts ...connect.Han
 		connect.WithSchema(containerServiceMethods.ByName("DeleteCheckpoint")),
 		connect.WithHandlerOptions(opts...),
 	)
+	containerServiceTendTemplatesHandler := connect.NewUnaryHandler(
+		ContainerServiceTendTemplatesProcedure,
+		svc.TendTemplates,
+		connect.WithSchema(containerServiceMethods.ByName("TendTemplates")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.container.v1.ContainerService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ContainerServiceGetCapabilitiesProcedure:
@@ -661,6 +690,8 @@ func NewContainerServiceHandler(svc ContainerServiceHandler, opts ...connect.Han
 			containerServiceRestoreHandler.ServeHTTP(w, r)
 		case ContainerServiceDeleteCheckpointProcedure:
 			containerServiceDeleteCheckpointHandler.ServeHTTP(w, r)
+		case ContainerServiceTendTemplatesProcedure:
+			containerServiceTendTemplatesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -752,4 +783,8 @@ func (UnimplementedContainerServiceHandler) Restore(context.Context, *connect.Re
 
 func (UnimplementedContainerServiceHandler) DeleteCheckpoint(context.Context, *connect.Request[v1.DeleteCheckpointRequest]) (*connect.Response[v1.DeleteCheckpointResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.container.v1.ContainerService.DeleteCheckpoint is not implemented"))
+}
+
+func (UnimplementedContainerServiceHandler) TendTemplates(context.Context, *connect.Request[v1.TendTemplatesRequest]) (*connect.Response[v1.TendTemplatesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.container.v1.ContainerService.TendTemplates is not implemented"))
 }

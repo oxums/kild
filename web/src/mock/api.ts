@@ -8,6 +8,7 @@ import { dnsLabelError } from "@/lib/dns";
 import { compileQuery, inRange, levelOf, testLine, type Level } from "@/logs/filter";
 import { fillGenerated } from "@/publishing/mock";
 import { aiCatalogItems, aiMockDefs, aiTemplate } from "@/settings/ai/mock";
+import { poolMockDefs } from "@/sandboxes/pool/mock";
 import { getSetting, settingDef } from "@/settings/store";
 import type { ResolvedSetting } from "@/settings/types";
 import { componentUsageOf, handOverDefault, mockRecoveryKey, newRecoveryCode } from "./security";
@@ -813,7 +814,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
     settings: () =>
       call(
         () => ({
-          defs: aiMockDefs,
+          defs: [...aiMockDefs, ...poolMockDefs],
           values: s().signedIn ? Object.entries(s().settings).map(([key, value]): ResolvedSetting => ({ key, value, source: "override", ref: { scope: "user" } })) : [],
         }),
         { auth: false },

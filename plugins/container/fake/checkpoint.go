@@ -34,6 +34,10 @@ type checkpoint struct {
 	Mounts string `json:"mounts,omitempty"`
 	// A pretend digest of the image (c/fake pulls nothing): the spec's, else one derived from the ref.
 	ImageDigest string `json:"imageDigest,omitempty"`
+	Template    bool   `json:"template,omitempty"` // of a workload that had not started (pool.go)
+	Owner       string `json:"owner,omitempty"`
+	HostKey     string `json:"hostKey,omitempty"`
+	BuildKey    string `json:"buildKey,omitempty"`
 }
 
 // restoreKey is the part of a spec runsc compares on restore_from, as c/container
@@ -139,6 +143,12 @@ func (b *backend) Checkpoint(_ context.Context, req *connect.Request[containerv1
 	}
 	cp := &checkpoint{ID: m.CheckpointId, Handle: m.Handle, CreatedMs: now.UnixMilli(), SizeBytes: size}
 	cp.Args, cp.Mounts = restoreKey(w.spec)
+	if c := b.cfg.Get(); c.WarmPool {
+		cp.Template, cp.Owner, cp.HostKey, cp.BuildKey = w.spec.GetSnapshot().GetHold(), owner(w.spec), c.hostKey(), c.Guest
+		if cp.Template {
+			cp.SizeBytes = uint64(c.TemplateMiB * (1 << 20))
+		}
+	}
 	if cp.ImageDigest = w.spec.GetImage().GetDigest(); cp.ImageDigest == "" {
 		cp.ImageDigest = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(w.spec.GetImage().GetRef())))
 	}
@@ -157,7 +167,7 @@ func (b *backend) Checkpoint(_ context.Context, req *connect.Request[containerv1
 }
 
 func (c *checkpoint) proto() *containerv1.CheckpointInfo {
-	return &containerv1.CheckpointInfo{Id: c.ID, Handle: c.Handle, Kind: containerv1.Checkpoint_CHECKPOINT_MEMORY, SizeBytes: c.SizeBytes, CreatedAtMs: c.CreatedMs, ImageDigest: c.ImageDigest}
+	return &containerv1.CheckpointInfo{HostKey: c.HostKey, BuildKey: c.BuildKey, Template: c.Template, Id: c.ID, Handle: c.Handle, Kind: containerv1.Checkpoint_CHECKPOINT_MEMORY, SizeBytes: c.SizeBytes, CreatedAtMs: c.CreatedMs, ImageDigest: c.ImageDigest}
 }
 
 func (b *backend) Restore(_ context.Context, req *connect.Request[containerv1.RestoreRequest]) (*connect.Response[containerv1.RestoreResponse], error) {
@@ -175,6 +185,12 @@ func (b *backend) Restore(_ context.Context, req *connect.Request[containerv1.Re
 	}
 	if st, _ := w.state(now); st != containerv1.WorkloadState_WORKLOAD_STATE_EXITED {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("workload %s is %s; only a stopped (paused) workload can be restored", m.Handle, st))
+	}
+	if c := b.cfg.Get(); c.WarmPool {
+		if err := cp.unfit(c, w.spec); err != nil {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("resume %s from %s: %w", m.Handle, m.CheckpointId, err))
+		}
+		w.Source, w.Note = int32(warmStart), ""
 	}
 	if _, err := copyTree(b.checkpointFiles(cp.ID), b.filesDir(m.Handle)); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)

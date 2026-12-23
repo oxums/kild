@@ -1,7 +1,9 @@
 // The in-browser sandboxes backend (?mock=1), faithful to core/sandbox: the
 // same states and transitions (creating → running → pausing → paused →
 // resuming → running), limits and errors (what/why/fix), and the live
-// events on env.<id>. Commands answer a few shell builtins.
+// events on env.<id>. Commands answer a few shell builtins. The first sandbox
+// of an image starts cold, the next ones from its template (D359). One with
+// "kernel" in its name cannot resume its memory, to try that path.
 import { ApiError } from "@/api/api";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
@@ -140,7 +142,7 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
         image: snap?.image ?? (body.image || "cr.hf.co/lu2000luk/boxes:base-alpine"),
         state: "creating",
         message: snap ? `Starting from snapshot ${snap.name}` : "Starting",
-        backend: "c/gvisor",
+        backend: "c/microvm",
         node: node?.id,
         nodeName: node?.name,
         cpu: body.cpu || snap?.cpu || 1,
@@ -156,13 +158,16 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
         createdAt: now,
         updatedAt: now,
       };
+      const cold = body.filesOnly || (!snap && !sbs().some((x) => x.image === s.image));
       sbs().push(s);
       save(s);
       const up = new Promise<void>((r) =>
-        after(boot, () => {
+        after(cold ? boot : boot / 4, () => {
           if (!sbs().includes(s)) return r();
           s.state = "running";
           s.message = "";
+          s.bootMs = s.startMs = cold ? 1100 + Math.round(Math.random() * 500) : 90 + Math.round(Math.random() * 160);
+          s.startedFrom = cold ? "cold" : "snapshot";
           save(s);
           r();
         }),
@@ -190,7 +195,7 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
       s.pausedAt = new Date().toISOString();
       return save(s);
     },
-    async resume(id, timeoutSeconds) {
+    async resume(id, timeoutSeconds, filesOnly) {
       await wait();
       const s = find(id);
       if (s.state === "running") {
@@ -202,8 +207,18 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
       s.message = "Restoring its memory and files";
       save(s);
       await sleep(600);
+      if (!filesOnly && /kernel/i.test(s.name)) {
+        const why = "its memory was saved on Linux 6.12.0, and this machine is now Linux 6.18.2: memory only goes on under the same processor, kernel and Firecracker. Start it from its files instead: they are all there, and only what was running is lost";
+        s.state = "paused";
+        s.message = `Resuming failed: ${why}. Its checkpoint is kept: resume again, or delete it.`;
+        save(s);
+        throw conflict("Cannot resume now", why);
+      }
       s.state = "running";
       s.message = "";
+      s.startedFrom = filesOnly ? "cold" : "resume";
+      s.startMs = filesOnly ? 1240 : 40 + Math.round(Math.random() * 60);
+      s.startNote = undefined;
       s.pausedAt = undefined;
       s.timeoutAt = ttl(timeoutSeconds);
       return save(s);

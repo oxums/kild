@@ -12,7 +12,9 @@ use std::path::Path;
 
 use crate::fail::{Fail, Res, Why};
 use crate::frame;
-use crate::mounts::{self, DEVICES, LINKS, MASKED, NODEV, NOSUID, RDONLY, READ_ONLY, ROOT};
+use crate::mounts::{
+    self, BOOT_ID, BOOT_ID_FILE, DEVICES, LINKS, MASKED, NODEV, NOEXEC, NOSUID, RDONLY, READ_ONLY, ROOT,
+};
 use crate::proto::Configure;
 use crate::rules::{capability_mask, environment, look_path};
 use crate::spawn::{ERROR, TERMINAL, TRYING};
@@ -44,8 +46,15 @@ fn run(kind: &str, channel: &mut UnixStream) -> Res<Never> {
         // kild-init is spared when memory runs out (-1000); the workload is not.
         fs::write("/proc/self/oom_score_adj", "0").why("set oom_score_adj")?;
     }
+    let mut boot_id = None;
     match kind {
-        "workload" => enter_new_root(&c)?,
+        "workload" => {
+            if Path::new(BOOT_ID_FILE).exists() {
+                let m = sys::copy_mount(BOOT_ID_FILE, NOSUID | NODEV | NOEXEC | RDONLY).why("show the boot id")?;
+                boot_id = Some(m);
+            }
+            enter_new_root(&c)?;
+        }
         "exec" => {
             // Born in the workload's pid namespace, where its first process is number 1.
             let first = sys::pidfd_open(1).why("find the workload")?;
@@ -55,7 +64,11 @@ fn run(kind: &str, channel: &mut UnixStream) -> Res<Never> {
     }
     let slave = c.tty.then(|| terminal(channel, kind)).transpose()?;
     if kind == "workload" {
-        restrict()?;
+        if !c.nested {
+            restrict()?;
+        }
+        // After restrict, which mounts /proc/sys over itself.
+        boot_id.map_or(Ok(()), |m| sys::attach_mount(&m, BOOT_ID)).why("show the boot id")?;
         make_dirs(&paths::clean(&c.cwd)?)?;
     }
     become_program(&c, plain, slave.as_ref(), channel)
@@ -101,7 +114,7 @@ fn enter_new_root(c: &Configure) -> Res<()> {
     std::env::set_current_dir(ROOT).and_then(|()| sys::pivot_root_here()).why("make the image's files the root")?;
 
     // From here on every path is the workload's own: a link in the image leads to where it leads for it.
-    for m in mounts::filesystems(c.shm_bytes) {
+    for m in mounts::filesystems(c.shm_bytes, c.nested) {
         let target = make_dirs(m.target)?;
         match sys::mount(m.kind, &target, m.kind, m.flags, &m.data) {
             Err(e) if m.kind == "mqueue" && e.raw_os_error() == Some(libc::ENODEV) => {} // a kernel without it

@@ -14,6 +14,11 @@
 //   control   one at a time, for the VM's whole life. A new one takes over from
 //             the last one (the host's process was replaced, or a snapshot was
 //             resumed, which resets the vsock), and Exited is sent again on it.
+//
+//             A snapshot is quiesce, quiesced, then the host saves the VM and
+//             resumes it or a copy of it, then renew, renewed. In between the
+//             workload stands still, and no other connection is served: nobody
+//             reaches a copy before it has random numbers of its own (D359).
 //   output    what the workload writes. When nobody reads, the workload blocks.
 //   the rest  one request each; the connection ends with it.
 //
@@ -76,9 +81,14 @@ message Exec {
 // Dial connects to host:port over TCP from inside the VM. Names are resolved
 // with the workload's resolv.conf.
 message Dial {
-  string host = 1; // "" and "localhost": 127.0.0.1, then ::1
+  string host = 1; // "" and "localhost": 127.0.0.1, then ::1; "/run/x.sock": a unix socket of the workload's, without a port
   uint32 port = 2;
   uint32 timeout_ms = 3;
+  // The other way round: wait until something in the VM connects to
+  // 127.0.0.1:port, and forward that (host and timeout_ms are not used). Any
+  // number of these may wait on one port; each takes one connection. It is how a
+  // VM without a way to the host gets the one service it may use (D359).
+  bool listen = 4;
 }
 
 // ToGuest is every message after the Open.
@@ -92,6 +102,9 @@ message ToGuest {
     SetClock set_clock = 6; // control
     GrowVolume grow_volume = 7; // control: answered by grown
     Ping ping = 8; // control: answered by pong
+    WarmUp warm_up = 9; // control: after prepared and before start; answered by warmed_up
+    Quiesce quiesce = 10; // control: answered by quiesced
+    Renew renew = 11; // control: the first thing after a resume; answered by renewed or failure
     bytes data = 20; // exec (stdin), dial, write_file, reload_file
     End end = 21; // no more data
     Resize resize = 22; // exec with a tty
@@ -109,6 +122,9 @@ message FromGuest {
     OomKill oom_kill = 6; // control
     Grown grown = 7; // control
     Pong pong = 8; // control
+    WarmedUp warmed_up = 9; // control
+    Quiesced quiesced = 10; // control
+    Renewed renewed = 11; // control
     bytes stdout = 20; // output, exec
     bytes stderr = 21; // output, exec
     bytes data = 22; // dial
@@ -153,6 +169,11 @@ message Configure {
   repeated File files = 13;
   map<string, string> sysctls = 14; // "net.ipv4.ip_unprivileged_port_start": "0"
   uint32 stop_timeout_ms = 15; // after the workload ended: how long unmounting may take
+  // The workload makes containers itself (BuildKit): its cgroup tree is writable,
+  // and no part of /proc and /sys is hidden or read-only.
+  bool nested = 16;
+  // Directories that lie on the writable disk itself and not on the overlay, which another overlay cannot use.
+  repeated string scratch = 17;
 }
 
 // Limit is the workload's cgroup inside the VM: running out of memory then
@@ -223,6 +244,55 @@ message VolumeInit {
 
 message Start {}
 message Started {}
+
+// WarmUp runs a command as the workload would run: its user, environment, root,
+// namespaces and limits. The workload has not started yet. What the command
+// leaves running is ended with it; what it wrote stays.
+message WarmUp {
+  repeated string args = 1;
+  uint32 timeout_ms = 2; // then it is killed; 0: no limit
+}
+
+message WarmedUp {
+  int32 code = 1; // as Exited.code
+  bool timed_out = 2;
+  string output = 3; // the end of what it wrote
+}
+
+// Quiesce stops the workload, writes the disks, ends every connection but this
+// one and turns the network off. A command that was run beside the workload goes
+// on later without its client, whose connection is cut either way.
+message Quiesce {}
+
+message Quiesced {
+  string error = 1; // not "": the workload could not be stopped, and goes on
+}
+
+// Renew is what a VM must hear after its memory was saved, whether it is the
+// same one that goes on or one of many copies. In this order the guest mixes in
+// the entropy and makes its kernel use it, sets the clock, becomes who it is
+// told to be, ends the TCP connections from before, runs the hook, and lets the
+// workload go on.
+message Renew {
+  bytes entropy = 1; // from the host's random number generator, at least 32 bytes
+  int64 unix_ns = 2;
+  // A copy gets both; the same workload that goes on gets neither, and stays who it is.
+  string machine_id = 3; // 32 hex digits, for /etc/machine-id
+  string boot_id = 4; // a UUID, for /proc/sys/kernel/random/boot_id
+  // The workload had not started: configure, file_data, prepare and start follow
+  // as in a VM that has booted, and the fields below are not used.
+  bool template = 5;
+  string hostname = 6;
+  Network network = 7; // unset: loopback only
+  repeated string env = 8; // of the commands that are run from now on; the workload keeps its own
+  repeated string hook = 9;
+  uint32 hook_timeout_ms = 10; // 0: no limit
+  // It is the VM that was quiesced, and not one that was loaded from a snapshot:
+  // it goes on with its name, its network and its connections, after the first two steps.
+  bool same_vm = 11;
+}
+
+message Renewed {}
 
 message Signal {
   uint32 number = 1; // Linux numbering

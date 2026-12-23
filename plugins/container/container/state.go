@@ -31,6 +31,7 @@ const (
 	labelUser     = "kild.label."     // + the spec's own label keys
 	labelRunAs    = "kild.run-as"     // "uid:gid" the process runs as (Workload.user)
 	labelImageCmd = "kild.image-cmd"  // the image's entrypoint+cmd, JSON (Workload.image_command)
+	labelStart    = "kild.start"      // startLabel (Workload.start)
 	extSpec       = "kild.spec"
 )
 
@@ -115,7 +116,7 @@ func (b *backend) describe(ctx context.Context, c containerd.Container) (*contai
 		Handle: c.ID(), WorkloadId: spec.WorkloadId, Spec: spec,
 		CreatedAtMs: labelMs(info.Labels, labelCreated), StartedAtMs: labelMs(info.Labels, labelStarted),
 		OomKilled: info.Labels[labelOOM] == "1", State: containerv1.WorkloadState_WORKLOAD_STATE_PENDING, User: info.Labels[labelRunAs],
-		ImageCommand: decodeImageCmd(info.Labels[labelImageCmd]),
+		ImageCommand: decodeImageCmd(info.Labels[labelImageCmd]), Start: startInfo(info.Labels[labelStart]),
 	}
 	if w.CreatedAtMs == 0 {
 		w.CreatedAtMs = ms(info.CreatedAt)

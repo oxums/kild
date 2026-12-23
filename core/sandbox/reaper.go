@@ -12,7 +12,8 @@ import (
 
 // Start settles sandboxes a restart left half-way and runs the timeout loop until Stop.
 func (m *Manager) Start() {
-	m.wg.Add(1)
+	m.wg.Add(2)
+	go m.poolLoop() // pool.go
 	go func() {
 		defer m.wg.Done()
 		m.recover(m.ctx)

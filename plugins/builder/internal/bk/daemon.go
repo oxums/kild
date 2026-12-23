@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 	"github.com/lu2000luk/kild/plugins/hostreq"
 	"log/slog"
 	"os"
@@ -37,6 +38,27 @@ type Tools struct {
 	AWSCreds   string
 	AWSProfile string
 	Note       string // for the build log: the daemon still runs with older settings
+	// Isolated: the daemon is in a microVM of this build's own (D359). CacheKeys:
+	// it has the keys of the S3 cache in it. Without them the build is of code
+	// nobody trusts, so it gets no login of a registry either.
+	Isolated, CacheKeys bool
+}
+
+// Isolated is a daemon the core started for one build: Kild's own one is not
+// touched, and neither its settings nor its restarts matter.
+func (d *Daemon) Isolated(ctx context.Context, c *Config, stateDir string, iso *builderv1.Isolation) (Tools, error) {
+	helpers := filepath.Join(c.workDir(stateDir), "helpers")
+	d.mu.Lock() // one download of buildctl at a time, as in Ensure
+	bin, err := ensureHelper(ctx, c, helpers, helperBuildKit)
+	d.mu.Unlock()
+	if err != nil {
+		return Tools{}, err
+	}
+	t := Tools{Addr: iso.Address, Buildctl: filepath.Join(bin, "buildctl"), Helpers: helpers, Note: iso.Note, Isolated: true, CacheKeys: iso.CacheKeys}
+	if err := probe(ctx, t); err != nil {
+		return t, fmt.Errorf("BuildKit in the build's microVM does not answer: %w", err)
+	}
+	return t, nil
 }
 
 // Ensure returns a reachable daemon, starting one if this host has none, and

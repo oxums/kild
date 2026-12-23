@@ -97,8 +97,16 @@ func awsProfile() string {
 // added to buildctl's environment; release must run after the build.
 func cacheSecrets(ctx context.Context, t Tools, cd *buildcachev1.CacheDescriptors, dir string, warn func(string)) (out *buildcachev1.CacheDescriptors, env []string, release func(), err error) {
 	release = func() {}
+	untrusted := t.Isolated && !t.CacheKeys
+	if untrusted { // whoever takes over that BuildKit can ask buildctl for every login it finds
+		dc, err := writeNoLogins(filepath.Join(dir, "docker"))
+		if err != nil {
+			return nil, nil, release, err
+		}
+		env = append(env, "DOCKER_CONFIG="+dc, "DOCKER_AUTH_CONFIG=")
+	}
 	if cd == nil || cd.Disabled {
-		return cd, nil, release, nil
+		return cd, env, release, nil
 	}
 	out = &buildcachev1.CacheDescriptors{MountNamespace: cd.MountNamespace}
 	auths := map[string]string{}
@@ -107,6 +115,10 @@ func cacheSecrets(ctx context.Context, t Tools, cd *buildcachev1.CacheDescriptor
 		sec := r.GetSecretAttrs()
 		if len(sec) == 0 {
 			return true
+		}
+		if untrusted {
+			warn("skipping the " + r.GetType() + " build cache: it needs keys, and they do not go into a microVM that builds code from a fork")
+			return false
 		}
 		switch r.GetType() {
 		case "registry":
@@ -119,15 +131,16 @@ func cacheSecrets(ctx context.Context, t Tools, cd *buildcachev1.CacheDescriptor
 			return true
 		case "s3":
 			switch {
+			case s3Key != nil && !mapsEqual(s3Key, sec):
+				warn("skipping an S3 cache ref with other keys than the build's first one: one build uses one S3 credential set")
+				return false
+			case t.Isolated: // the core gave the VM the keys
 			case t.AWSCreds == "" && t.Note != "":
 				warn("skipping the S3 build cache this time: " + t.Note + ". Its keys only reach BuildKit through the credentials file the restarted daemon reads")
 				return false
 			case t.AWSCreds == "":
 				warn("skipping the S3 build cache: the BuildKit daemon at " + t.Addr + " (buildkitAddress) was not started by Kild, so the cache's keys cannot reach it without a command line. " +
 					"Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in that daemon's environment and clear the keys in the bc/s3 instance, or clear buildkitAddress")
-				return false
-			case s3Key != nil && !mapsEqual(s3Key, sec):
-				warn("skipping an S3 cache ref with other keys than the build's first one: one build uses one S3 credential set")
 				return false
 			}
 			s3Key = sec
@@ -153,7 +166,7 @@ func cacheSecrets(ctx context.Context, t Tools, cd *buildcachev1.CacheDescriptor
 		}
 		env = append(env, "DOCKER_CONFIG="+dc)
 	}
-	if s3Key != nil {
+	if s3Key != nil && !t.Isolated {
 		if os.Getenv("AWS_ACCESS_KEY_ID") != "" {
 			warn("Kild's environment sets AWS_ACCESS_KEY_ID, which BuildKit prefers over the S3 cache's keys; unset it in the kild service if the cache is refused")
 		}
@@ -163,6 +176,18 @@ func cacheSecrets(ctx context.Context, t Tools, cd *buildcachev1.CacheDescriptor
 		}
 	}
 	return out, env, release, nil
+}
+
+// writeNoLogins writes a docker config without a login. It names one registry:
+// with none at all, Docker's library looks for a credential store of the machine's.
+func writeNoLogins(dir string) (string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("create %s: %w", dir, diskHint(err))
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"auths":{"none.invalid":{}}}`), 0o600); err != nil {
+		return "", fmt.Errorf("write the build's empty registry logins: %w", diskHint(err))
+	}
+	return dir, nil
 }
 
 // writeDockerConfig writes a docker config dir holding the user's own config

@@ -58,6 +58,7 @@ export function CreateDialog({
   const [minutes, setMinutes] = useState("");
   const [delOnTimeout, setDelOnTimeout] = useState(false);
   const [snapFirst, setSnapFirst] = useState(false);
+  const [filesOnly, setFilesOnly] = useState(false);
   const [pickedNode, setNode] = useState(wantedNode);
   const [error, setError] = useState<string | null>(null);
   const [seenFrom, setSeenFrom] = useState(from);
@@ -66,6 +67,7 @@ export function CreateDialog({
   if (seenFrom !== from) {
     // opened again from another snapshot's menu (react.dev "adjusting state when a prop changes")
     setSeenFrom(from);
+    setFilesOnly(false);
     if (from) {
       setSource("snapshot");
       setSnap(from);
@@ -80,9 +82,10 @@ export function CreateDialog({
   }
   // gVisor restores only into the same mounts and at least the saved memory:
   // choices a snapshot cannot take are disabled, and dropped when it is picked.
+  // Its files alone start with any of them.
   const picked = source === "snapshot" ? snapshots.find((x) => x.id === snap) : undefined;
-  const netBlocked = (n: Net) => !!picked && n !== "default" && (n === "none") !== (picked.network === "none");
-  const memBlocked = (m: number) => !!picked && m > 0 && m < picked.memoryBytes;
+  const netBlocked = (n: Net) => !!picked && !filesOnly && n !== "default" && (n === "none") !== (picked.network === "none");
+  const memBlocked = (m: number) => !!picked && !filesOnly && m > 0 && m < picked.memoryBytes;
   if (netBlocked(network)) setNetwork("default");
   if (memBlocked(Number(mem))) setMem("0");
   const netWhy = picked && (picked.network === "none" ? "Not with this snapshot: it was saved without network" : "Not with this snapshot: it was saved with network");
@@ -97,6 +100,7 @@ export function CreateDialog({
       name: name.trim() || undefined,
       image: source === "image" ? image.trim() || undefined : undefined,
       snapshot: source === "snapshot" ? snap : undefined,
+      filesOnly: (source === "snapshot" && filesOnly) || undefined,
       node: picked ? undefined : node.send,
       cpu: Number(cpu) || undefined,
       memoryBytes: Number(mem) || undefined,
@@ -112,6 +116,7 @@ export function CreateDialog({
       onCreated(s);
       onOpenChange(false);
       setName("");
+      setFilesOnly(false); // the next one keeps its memory unless asked again
     } catch (e) {
       setError(errText(e));
     }
@@ -204,7 +209,7 @@ export function CreateDialog({
             </div>
           </Field>
         ) : (
-          <Field label="Snapshot" hint="It starts exactly where the snapshot was taken: memory, processes and files.">
+          <Field label="Snapshot" hint={filesOnly ? "It starts with the snapshot's files, and its programs from the beginning." : "It starts exactly where the snapshot was taken: memory, processes and files."}>
             <Select<string>
               value={snap}
               onChange={setSnap}
@@ -252,6 +257,7 @@ export function CreateDialog({
         ) : (
           picked && !!d?.nodes?.length && <p className="text-2xs text-fg-subtle">It runs on {picked.nodeName || "the server"}, where the snapshot is saved.</p>
         )}
+        {source === "snapshot" && <Toggle label="Files only" hint="Leave its memory out, for one that cannot go on, such as after the machine got another kernel. Only for snapshots of microVMs (c/microvm)." checked={filesOnly} onChange={setFilesOnly} />}
         <Toggle label="Delete at timeout" hint="Instead of what sandbox.timeout_action says (pause, by default)." checked={delOnTimeout} onChange={setDelOnTimeout} />
         <Toggle label="Snapshot before deleting" hint="When its timeout deletes it, save a snapshot first. Needs a backend that checkpoints (c/gvisor)." checked={snapFirst} onChange={setSnapFirst} />
         {/* One line kept for the error: showing it never moves the form. */}

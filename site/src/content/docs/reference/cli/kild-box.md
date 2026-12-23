@@ -33,6 +33,7 @@ kild box [image] [flags]
   kild box python:3.13
   kild box node:22 --rm
   kild box --env staging
+  kild box pool
 ```
 
 ## Flags
@@ -55,4 +56,10 @@ kild box [image] [flags]
 | `--json` | `bool` | `false` | print machine-readable JSON on stdout (NDJSON for streams); env KILD_JSON |
 | `--mode` | `string` | none | user or instance: run this command in that CLI mode (default: detected; see kild mode); env KILD_MODE |
 | `-y, --yes` | `bool` | `false` | never prompt: take defaults and confirm; env KILD_YES |
+
+## Subcommands
+
+| Command | What it does |
+|---|---|
+| [`kild box pool`](/reference/cli/kild-box-pool/) | Show or size the warm pool sandboxes start from |
 

@@ -8,6 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/build"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/registry"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
@@ -25,6 +26,9 @@ type FilesBuild struct {
 	Files      []FunctionFile
 	Repo, Tag  string        // where the image goes in Kild's own registry
 	Timeout    time.Duration // with its wait for other builds; 0: the builder's own
+	// Whose code it is, for builder.isolation (D359). Empty: Kild's own.
+	Project, Environment string
+	Reads                []string // images in Kild's registry it starts from
 }
 
 var setStopWait = config.NewDuration("functions.wasm.build.stop_wait", 10*time.Second, config.UnitOf("ms"), config.Range(100, 120_000), config.GroupOf("Functions"), config.IsAdvanced(),
@@ -54,17 +58,25 @@ func (e *Engine) BuildFiles(ctx context.Context, b FilesBuild, on func(*builderv
 	req := &builderv1.BuildRequest{BuildId: b.ID, Source: src, ImageRef: registry.RefHost(e.cfg) + "/" + b.Repo + ":" + b.Tag,
 		Resources: &builderv1.BuildResources{TimeoutMs: uint32(min(b.Timeout.Milliseconds(), 1<<31))}} //nolint:gosec // bounded
 	var result *builderv1.BuildResult
-	err = retryUnavailable(ctx, e.retry(&Snapshot{}), func() error {
+	run := func() error {
 		return follow(ctx, c, req, func(ev *builderv1.BuildResponse) {
 			if r := ev.GetResult(); r != nil {
 				result = r
 			}
 			on(ev)
 		})
+	}
+	err = retryUnavailable(ctx, e.retry(&Snapshot{}), func() error {
+		if b.Project == "" {
+			return run()
+		}
+		return e.Isolate(ctx, build.IsolatedBuild{Deployment: b.ID, Project: b.Project, Environment: b.Environment, Reads: b.Reads, Log: func(l string) {
+			on(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Log{Log: &builderv1.BuildLog{Text: l}}})
+		}}, id, c, req, run)
 	})
 	switch {
 	case ctx.Err() != nil:
-		stopBuild(ctx, c, b.ID, setStopWait.Get(e.cfg, config.Instance))
+		stopBuild(ctx, c, req.BuildId, setStopWait.Get(e.cfg, config.Instance))
 		return "", context.Cause(ctx)
 	case err != nil:
 		return "", errors.New(connectMsg(err))

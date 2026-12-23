@@ -1,0 +1,81 @@
+package container
+
+import (
+	"context"
+	"testing"
+
+	"github.com/containerd/containerd/api/services/tasks/v1"
+	containerd "github.com/containerd/containerd/v2/client"
+	"github.com/containerd/containerd/v2/core/containers"
+	"github.com/containerd/errdefs"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+)
+
+// listStore is a containerd that calls listed right after it read its containers.
+type listStore struct {
+	containers.Store
+	has    map[string]containers.Container
+	listed func()
+}
+
+func (s *listStore) List(context.Context, ...string) (out []containers.Container, _ error) {
+	for _, c := range s.has {
+		out = append(out, c)
+	}
+	s.listed()
+	return out, nil
+}
+
+func (s *listStore) Get(_ context.Context, id string) (containers.Container, error) {
+	c, ok := s.has[id]
+	if !ok {
+		return c, errdefs.ErrNotFound
+	}
+	return c, nil
+}
+
+type noTasks struct{ tasks.TasksClient }
+
+func (noTasks) Get(context.Context, *tasks.GetRequest, ...grpc.CallOption) (*tasks.GetResponse, error) {
+	return nil, status.Error(codes.NotFound, "no task")
+}
+
+// An apply that ends while the workloads are read shows what it made. Before,
+// the list had the machine as it waited for its sandbox, and a new workload
+// not at all, so that Kild could take it for deleted.
+func TestListWhileApplyEnds(t *testing.T) {
+	made := func(id, source string) containers.Container {
+		return containers.Container{ID: id, Labels: map[string]string{labelManaged: ID, labelStart: source}}
+	}
+	busy := func(id string) *op {
+		return &op{handle: id, spec: &containerv1.WorkloadSpec{WorkloadId: id}, state: containerv1.WorkloadState_WORKLOAD_STATE_STARTING}
+	}
+	b := &backend{ops: map[string]*op{"claimed": busy("claimed"), "new": busy("new"), "gone": busy("gone"), "still": busy("still")}}
+	store := &listStore{has: map[string]containers.Container{"claimed": made("claimed", "2|"), "gone": made("gone", "1|"), "other": made("other", "1|")}}
+	store.listed = func() {
+		store.has["claimed"], store.has["new"] = made("claimed", "3|"), made("new", "1|")
+		delete(store.has, "gone")
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.ops = map[string]*op{"still": b.ops["still"]}
+	}
+	var err error
+	if b.client, err = containerd.New("", containerd.WithServices(containerd.WithContainerStore(store), containerd.WithTaskClient(noTasks{}))); err != nil {
+		t.Fatal(err)
+	}
+	list, err := b.listAll(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int32{}
+	for _, w := range list {
+		got[w.Handle] = int32(w.GetStart().GetSource())
+	}
+	if len(got) != 4 || got["claimed"] != 3 || got["new"] != 1 || got["other"] != 1 || got["still"] != 0 {
+		t.Fatalf("the list has %v", got)
+	}
+}

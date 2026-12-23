@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -343,15 +345,18 @@ func (b *backend) listAll(ctx context.Context, labels map[string]string) ([]*con
 	if err != nil {
 		return nil, err
 	}
+	b.mu.Lock()
+	applying := slices.Collect(maps.Keys(b.ops))
+	b.mu.Unlock()
 	byHandle := map[string]*containerv1.Workload{}
 	cs, err := cl.Containers(ctx, b.managedFilter())
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("containerd did not list the workloads: %w", err))
 	}
-	for _, c := range cs {
+	read := func(c containerd.Container) {
 		w, err := b.describe(ctx, c)
 		if errdefs.IsNotFound(err) {
-			continue // deleted this moment
+			return // deleted this moment
 		}
 		if err != nil { // one that cannot be read is still there, and calling it failed would get a healthy service deleted
 			info, _ := c.Info(ctx, containerd.WithoutRefreshedMetadata)
@@ -361,11 +366,25 @@ func (b *backend) listAll(ctx context.Context, labels map[string]string) ([]*con
 		}
 		byHandle[w.Handle] = w
 	}
+	for _, c := range cs {
+		read(c)
+	}
 	b.mu.Lock()
 	for h, o := range b.ops { // an apply in flight is the truth for its handle
 		byHandle[h] = o.workload()
 	}
+	applying = slices.DeleteFunc(applying, func(h string) bool { return b.ops[h] != nil })
 	b.mu.Unlock()
+	for _, h := range applying { // it ended meanwhile, and what was read above may be from before that
+		delete(byHandle, h)
+		c, err := b.load(ctx, cl, h)
+		switch {
+		case err == nil:
+			read(c)
+		case !errdefs.IsNotFound(err):
+			return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("containerd did not say what became of %s: %w", h, err))
+		}
+	}
 	b.attachPulls(byHandle)
 	var out []*containerv1.Workload
 	for _, w := range byHandle {

@@ -493,6 +493,9 @@ export interface SettingValues {
   "ui.sandboxes.history": number;
   "ui.sandboxes.metrics_range": "1m" | "5m" | "10m" | "30m" | "1h";
   "ui.sandboxes.output_bytes": number;
+  "ui.sandboxes.pool_refresh": number;
+  "ui.sandboxes.pool_slider_max": number;
+  "ui.sandboxes.pool_templates": number;
   "ui.sandboxes.ports_poll": number;
   "ui.sandboxes.timeout_warning": number;
   "ui.scan.ignore_days": number;
@@ -7907,6 +7910,52 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 4096,
     "max": 67108864,
     "unit": "bytes",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.sandboxes.pool_refresh",
+    "kind": "duration",
+    "default": 1000,
+    "title": "Warm pool refresh",
+    "description": "The warm pool is read again at most this often while it changes.",
+    "group": "ui.sandboxes",
+    "scopes": [
+      "user"
+    ],
+    "min": 100,
+    "max": 60000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.sandboxes.pool_slider_max",
+    "kind": "int",
+    "default": 10,
+    "title": "Machines ready: end of the slider",
+    "description": "The most the slider of the warm pool goes to. More can be typed, up to what sandbox.pool.running allows.",
+    "group": "ui.sandboxes",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 100,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.sandboxes.pool_templates",
+    "kind": "int",
+    "default": 4,
+    "title": "Templates shown",
+    "description": "How many templates the warm pool lists before \"Show all\".",
+    "group": "ui.sandboxes",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 100,
     "client": true,
     "advanced": true
   },

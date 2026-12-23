@@ -32,10 +32,13 @@ var (
 
 // newEngine builds the deploy engine on the server's store, jobs and components.
 func (s *Server) newEngine() *deploy.Engine {
+	comps := &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes, Mesh: s.mesh, Fleet: s.fleet}
 	return deploy.New(deploy.Options{
 		Store: s.st, Config: s.cfg, Jobs: s.jobs, Version: s.version, Logger: s.log,
-		Components: &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes, Mesh: s.mesh, Fleet: s.fleet},
+		Components: comps,
 		Fleet:      s.fleet,
+		Isolator:   s.newIsolator(comps), // builds in microVMs (build_isolation.go, D359)
+		Untrusted:  fromFork,
 		Logs:       s.watchOOM(s.logs.append), // right-sizing hears out-of-memory kills (ops_insight.go, D214)
 		Admit:      s.admitDeployment,         // quotas and component grants (ops_team_init.go)
 		Pull:       s.publishPull,

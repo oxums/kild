@@ -64,7 +64,12 @@ func jail(dir runDir) error {
 		uid      int
 		readOnly bool
 	}
-	files := []file{{v.Kernel, jailKernel, shared, true}, {v.Initrd, jailInitrd, shared, true}, {v.Root, jailRoot, shared, true}, {v.Disk, jailDisk, int(v.UID), false}}
+	files := []file{{v.Root, jailRoot, shared, true}, {v.Disk, jailDisk, int(v.UID), false}}
+	if l := v.Load; l == nil {
+		files = append(files, file{v.Kernel, jailKernel, shared, true}, file{v.Initrd, jailInitrd, shared, true})
+	} else { // the kernel is in the memory, which is mapped privately: what this VM changes, no other one sees
+		files = append(files, file{l.Memory, jailMemory, shared, true}, file{l.State, jailState, shared, true})
+	}
 	for i, d := range v.Volumes {
 		files = append(files, file{d.Path, jailVolume(i), int(v.UID), d.ReadOnly})
 	}
@@ -75,6 +80,15 @@ func jail(dir runDir) error {
 	}
 	if err := unix.Mount(dir.shared(), filepath.Join(root, jailRun), "", unix.MS_BIND, ""); err != nil {
 		return fmt.Errorf("give the VM a place for its sockets: %w", err)
+	}
+	if v.SnapDir != "" {
+		// The folder is root's: the VM's user writes the two files that are made for it there while it is saved, and no others.
+		if err := os.Mkdir(filepath.Join(root, jailSnap), 0o755); err != nil { //nolint:gosec // in the jail
+			return fmt.Errorf("make the jail: %w", err)
+		}
+		if err := unix.Mount(v.SnapDir, filepath.Join(root, jailSnap), "", unix.MS_BIND, ""); err != nil {
+			return fmt.Errorf("give the VM a place for its snapshot: %w", err)
+		}
 	}
 	id := strconv.FormatUint(uint64(v.UID), 10)
 	args := []string{v.Jailer, "--id", jailID(v.Handle), "--exec-file", v.Firecracker, "--uid", id, "--gid", id,

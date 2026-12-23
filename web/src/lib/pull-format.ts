@@ -126,7 +126,8 @@ export function bootLabel(p: ImagePull | undefined): string {
   return pullPair(p.doneBytes, p.totalBytes, p.layersUnknown > 0) + speed;
 }
 
-/** "1.4 s", "38 s", "2m 05s": how long a start took. */
+/** "40 ms", "1.4 s", "38 s", "2m 05s": how long a start took. */
 export function bootTime(ms: number): string {
+  if (ms < 100) return `${Math.round(ms)} ms`;
   return ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : ms < 60_000 ? `${Math.round(ms / 1000)} s` : duration(ms);
 }

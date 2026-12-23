@@ -314,9 +314,9 @@ pub fn socket_timeout(f: &File, which: c_int, t: Duration) {
     }
 }
 
-pub fn netlink() -> io::Result<File> {
+pub fn netlink(protocol: c_int) -> io::Result<File> {
     // SAFETY: no pointers.
-    let fd = cvt(unsafe { libc::socket(libc::AF_NETLINK, libc::SOCK_RAW | libc::SOCK_CLOEXEC, libc::NETLINK_ROUTE) })?;
+    let fd = cvt(unsafe { libc::socket(libc::AF_NETLINK, libc::SOCK_RAW | libc::SOCK_CLOEXEC, protocol) })?;
     Ok(owned(fd).into())
 }
 
@@ -618,6 +618,29 @@ pub fn set_clock(unix_ns: i64) -> io::Result<()> {
             cvt(libc::adjtimex(&raw mut t)).map(drop)
         }
     }
+}
+
+/// Mixes `bytes` into the kernel's random numbers and makes every generator take a new key from them: the one of
+/// each processor, and with it getrandom(2) in every process, also where that is answered without a system call.
+pub fn reseed(bytes: &[u8]) -> io::Result<()> {
+    const RNDADDENTROPY: u32 = 0x4008_5203;
+    const RNDRESEEDCRNG: u32 = 0x5207;
+    let f = File::options().read(true).write(true).open("/dev/urandom")?;
+    // struct rand_pool_info: what they are worth in bits, their number, the bytes.
+    let (words, _) = bytes.as_chunks::<4>();
+    let len = u32::try_from(words.len() * 4).map_err(|_| io::Error::from_raw_os_error(libc::EINVAL))?;
+    let info: Vec<u32> = [len * 8, len].into_iter().chain(words.iter().map(|w| u32::from_ne_bytes(*w))).collect();
+    // SAFETY: the kernel reads the two numbers and as many bytes as the second one says; the other call has no argument.
+    unsafe {
+        cvt(libc::ioctl(f.as_raw_fd(), RNDADDENTROPY as _, info.as_ptr()))?;
+        cvt(libc::ioctl(f.as_raw_fd(), RNDRESEEDCRNG as _)).map(drop)
+    }
+}
+
+/// Writes everything that waits in memory to the disks.
+pub fn sync() {
+    // SAFETY: no pointers.
+    unsafe { libc::sync() };
 }
 
 pub fn kernel_release() -> String {

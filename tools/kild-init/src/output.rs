@@ -42,6 +42,13 @@ impl Output {
         self.changed.notify_all();
     }
 
+    /// Ends the connection that reads. What the workload wrote stays for the next one.
+    pub fn hang_up(&self) {
+        if let Some(c) = &sys::lock(&self.inner).conn {
+            c.hang_up();
+        }
+    }
+
     pub fn serve(&self, conn: &Arc<Conn>) -> Res<()> {
         let mut inner = sys::lock(&self.inner);
         if let Some(old) = inner.conn.replace(Arc::clone(conn)) {

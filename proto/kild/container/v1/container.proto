@@ -84,6 +84,10 @@ service ContainerService {
   rpc Restore(RestoreRequest) returns (RestoreResponse);
   // Remove a checkpoint and its files. Unknown ids are not an error.
   rpc DeleteCheckpoint(DeleteCheckpointRequest) returns (DeleteCheckpointResponse);
+  // Tells the backend which templates the core still wants, and how many ready
+  // copies of each, and answers how they are. A template that is not named and
+  // that nothing uses is deleted. Only with capabilities.warm_pool (D359).
+  rpc TendTemplates(TendTemplatesRequest) returns (TendTemplatesResponse);
 }
 
 enum Isolation {
@@ -144,6 +148,19 @@ message Capabilities {
   // is never touched. c/docker leaves this false: Docker copies up paths the
   // image has, but a path it lacks stays owned by root.
   bool volume_init = 18;
+  WarmPool warm_pool = 20; // unset: WorkloadSpec.snapshot.hold and TendTemplates do not work (19 and 21 are taken, docs/33)
+}
+
+// WarmPool: the backend can save a workload that is ready to start and has not
+// started, as a template, and start any number of others from it (D359).
+message WarmPool {
+  // What memory saved here needs to run again: the processor's model, the
+  // host's kernel and the VM monitor's version. A template or checkpoint saved
+  // under another key does not resume.
+  string host_key = 1;
+  // What else a template is made of, such as the guest's kernel. A template
+  // saved under another one still works, and is to be made again.
+  string build_key = 2;
 }
 
 message GetCapabilitiesRequest {}
@@ -294,7 +311,59 @@ message WorkloadSpec {
   // restores only into an identical spec). Backends that keep the image digest
   // with the checkpoint start that digest when the tag moved. Only sent to backends whose
   // capabilities.checkpoint is not NONE.
+  //
+  // When it names a template (SnapshotUse.hold), only the image, the memory and
+  // the processors must match.
+  //
+  // What was saved holds a workload's memory and files, so a backend may refuse
+  // it for a workload whose labels name another environment, or none.
   string restore_from = 16;
+  SnapshotUse snapshot = 19; // 17 and 18 are taken (docs/33)
+  Nested nested = 20;
+}
+
+// Nested is a workload that makes containers itself, such as BuildKit (D359).
+// Only with ISOLATION_VM: it gets every capability and sees all of its VM, and
+// the VM is what keeps it from the host.
+message Nested {
+  repeated string scratch = 1; // directories where an overlay can be made; they are lost with the workload
+}
+
+// SnapshotUse is how a workload is saved and resumed (D359).
+message SnapshotUse {
+  // Get everything ready, run warmup and wait: the workload's own process does
+  // not start, and its state is RUNNING. Checkpoint then saves a template.
+  // Applying the same workload again without hold starts it. A template gives
+  // away whatever is in it to all that start from it, so a held workload must
+  // have no secret in its spec.
+  bool hold = 1;
+  // With hold: run once, as the workload would run. When it fails or takes
+  // longer, so does the apply.
+  repeated string warmup = 2;
+  uint32 warmup_timeout_ms = 3; // 0: the backend's own limit
+  // Run after every resume from saved memory, as the workload's user, before the
+  // workload goes on and before anything can reach it. When it fails the start fails.
+  repeated string resume_hook = 4;
+  uint32 resume_hook_timeout_ms = 5; // 0: the backend's own limit
+  // restore_from: take its files and not its memory. The workload starts anew
+  // on them, for memory that cannot be resumed here any more.
+  bool files_only = 6;
+  bool no_prefetch = 7; // do not read ahead what earlier starts of the same template used
+  // restore_from is no more than a faster way to start: when it is gone, damaged
+  // or does not fit, start cold from the image. Workload.start says why.
+  bool or_cold = 8;
+}
+
+enum StartSource {
+  START_SOURCE_UNSPECIFIED = 0; // not known
+  START_SOURCE_COLD = 1;
+  START_SOURCE_SNAPSHOT = 2; // from saved memory
+  START_SOURCE_HELD = 3; // it was resumed before, and waited
+}
+
+message StartInfo {
+  StartSource source = 1;
+  string note = 2; // why it is COLD although restore_from was given
 }
 
 enum WorkloadState {
@@ -341,6 +410,7 @@ message Workload {
   // runs instead. Empty when unknown. Terminals start it when it is a shell
   // (CMD ["zsh"]), before the user's login shell.
   repeated string image_command = 14;
+  StartInfo start = 15; // how it was started the last time
 }
 
 message ImagePull {
@@ -480,6 +550,11 @@ message PortForwardStart {
   string handle = 1;
   string host = 2; // "": the workload itself (127.0.0.1); else a name or address its network resolves and reaches
   uint32 port = 3;
+  // WorkloadSpec.nested only. unix_path: connect to this unix socket in the
+  // workload (host and port are empty). listen: wait until something in the
+  // workload connects to 127.0.0.1:port, and forward that; connected comes then.
+  string unix_path = 4;
+  bool listen = 5;
 }
 
 message PortForwardRequest {
@@ -558,6 +633,9 @@ message CheckpointInfo {
   int64 created_at_ms = 5;
   int64 duration_ms = 6; // how long saving took (the workload was frozen meanwhile)
   string image_digest = 7; // the image the workload ran (sha256:…); empty when the backend does not know it
+  string host_key = 8; // WarmPool.host_key it was saved under; empty when the backend has none
+  string build_key = 9; // idem
+  bool template = 10; // saved before its process started
 }
 
 message CheckpointRequest {
@@ -589,3 +667,26 @@ message DeleteCheckpointRequest {
 }
 
 message DeleteCheckpointResponse {}
+
+message TendTemplatesRequest {
+  repeated TemplateWish templates = 1;
+}
+
+message TemplateWish {
+  string checkpoint_id = 1;
+  // Copies of its disk to have ready. Each start takes one and another is made;
+  // without one the start makes its own first.
+  uint32 copies = 2;
+}
+
+message TendTemplatesResponse {
+  repeated TemplateState templates = 1; // those that were named and are there
+}
+
+message TemplateState {
+  string checkpoint_id = 1;
+  uint64 size_bytes = 2; // on the node's disk, with its copies
+  uint32 copies = 3; // ready now
+  uint32 in_use = 4; // workloads that run on its memory
+  string error = 5; // it is damaged or does not fit any more: make a new one
+}

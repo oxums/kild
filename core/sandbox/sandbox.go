@@ -13,6 +13,7 @@
 package sandbox
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -65,13 +66,13 @@ var (
 	SetEnabled = config.NewBool("sandbox.enabled", true,
 		config.Desc("Sandboxes", "Allow sandboxes: isolated machines created through the API or the Sandboxes tab, for running untrusted or generated code."), scopes)
 	setBackend = config.NewString("sandbox.backend", "",
-		config.Desc("Sandbox backend", "Container backend instance id sandboxes run on. Empty: the first c/gvisor instance, else the agent's \"agent:gvisor\", else c/fake (development). "+
-			"Pause, resume and snapshots need a backend that checkpoints (c/gvisor). On c/microvm a sandbox whose time is over is deleted, and new dev boxes are refused: set it only for projects without them."), scopes, config.IsAdvanced(), config.WidgetOf("instance:c"))
+		config.Desc("Sandbox backend", "Container backend instance id sandboxes run on. Empty: the first c/gvisor instance, else the agent's \"agent:gvisor\", else c/microvm, else c/fake (development). "+
+			"Pause, resume and snapshots need a backend that checkpoints (c/gvisor, c/microvm). On c/microvm, which needs KVM, each sandbox has a kernel of its own and starts from a template that booted before, and new dev boxes are refused: set it only for projects without them."), scopes, config.IsAdvanced(), config.WidgetOf("instance:c"))
 	setImage = config.NewString("sandbox.image", "cr.hf.co/lu2000luk/boxes:base-alpine",
 		config.Desc("Default image", "The image a sandbox starts from when the request names none. It needs a shell and coreutils for files and commands."), scopes)
 	setPresets = config.Register(config.Def{Key: "sandbox.image.presets", Kind: config.JSON, Default: json.RawMessage(defaultPresets),
 		Title: "Image presets", Group: "sandbox", Scopes: []config.Scope{config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment},
-		Description: `Images the create dialog offers in one click: [{"name":"Alpine","image":"cr.hf.co/lu2000luk/boxes:base-alpine"}]. Any image still works when typed.`})
+		Description: `Images the create dialog offers in one click: [{"name":"Alpine","image":"cr.hf.co/lu2000luk/boxes:base-alpine"}]. Any image still works when typed. With "warmup":"npm ci" that command runs once when the image's template is made (sandboxes on c/microvm), and every sandbox starts with what it did.`})
 	setMorePresets = config.Register(config.Def{Key: "sandbox.image.more_presets", Kind: config.JSON, Default: json.RawMessage(defaultMorePresets),
 		Title: "More image presets", Group: "sandbox", Scopes: []config.Scope{config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment},
 		Description: `Images listed under "View other presets" in the create dialog, same shape as sandbox.image.presets.`})
@@ -163,6 +164,9 @@ type Sandbox struct {
 	UpdatedAt            time.Time     `json:"updatedAt"`
 	Ports                []SandboxPort `json:"ports,omitempty" doc:"Its exposed ports (POST /v1/sandboxes/{id}/ports)."`
 	BootMs               int64         `json:"bootMs,omitempty" doc:"How long its start took in milliseconds, not counting the image pull (pullMs). Absent while it starts, when it failed to start, and for sandboxes started before Kild measured it. Resume does not change it."`
+	StartedFrom          string        `json:"startedFrom,omitempty" enum:"cold,snapshot,pool,resume" doc:"What it runs from since it last started or resumed. cold: its image. snapshot: saved memory, its image's template (GET /v1/sandboxes/pool) or the snapshot it was made from. pool: a machine that waited for it. resume: its own memory after a pause. Absent where the backend does not say."`
+	StartMs              int64         `json:"startMs,omitempty" doc:"How long that took in milliseconds, without the image pull."`
+	StartNote            string        `json:"startNote,omitempty" doc:"Why it started cold although there was a template."`
 	PullMs               int64         `json:"pullMs,omitempty" doc:"How long its start spent pulling and extracting the image, in milliseconds. Absent when the image was already on the server or the backend does not report pulls."`
 	// Pull is never stored: Get and List fill it in while it starts.
 	Pull *deploy.PullState `json:"pull,omitempty" doc:"While it starts (state creating) and the backend reports pulls: its image pull, with phase, bytes, per-layer progress, a smoothed speed and the time left. Live updates are sandbox.pull events on env.<id> (typed kild.live.v1.ImagePull with resourceId = this sandbox's id; ephemeral)."`
@@ -215,6 +219,8 @@ type record struct {
 	PauseOnTimeout bool    `json:"pauseOnTimeout,omitempty"`
 	// EgressAllow is its own allow-list (SandboxCreate); it holds again after every resume.
 	EgressAllow []string `json:"egressAllow,omitzero"` // empty: nothing; absent: no list of its own
+	// FromFiles: it starts from saved files and not from the memory saved with them.
+	FromFiles bool `json:"fromFiles,omitempty"`
 	// Since is when the pause or resume in progress began (settle.go).
 	Since time.Time `json:"since,omitzero"`
 }
@@ -254,6 +260,13 @@ type Options struct {
 	Dead  func(node string) error
 	Where func(node, workload string) string
 	Image func(node, ref string) (string, error)
+	// Memory is what a node ("" the server's machine) has free and in all; ok
+	// false when unknown. nil: no machine waits for a sandbox (pool.go).
+	Memory func(node string) (free, total uint64, ok bool)
+	// Digest asks an image's registry for its digest now. nil: templates are not renewed for a new image.
+	Digest func(ctx context.Context, ref string) (string, error)
+	// PoolChanged tells people that the warm pool looks different now.
+	PoolChanged func()
 	// Pull publishes a starting sandbox's image pull (pull.go). nil: not published.
 	Pull func(envID string, p deploy.PullState)
 }
@@ -274,6 +287,7 @@ type Manager struct {
 	commands map[string]int        // sandbox id → commands running now (exec.go)
 	caps     map[string]*containerv1.Capabilities
 	reaping  map[string]bool // node id ("" the server's machine) → a pass over it runs
+	pool     *pool           // warm starts (pool.go)
 
 	ctx  context.Context
 	stop context.CancelFunc
@@ -290,7 +304,7 @@ func New(o Options) *Manager {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Manager{st: o.Store, cfg: o.Config, comps: o.Components, log: o.Logger, o: o,
-		locks: map[string]*sync.Mutex{}, booting: map[string]context.CancelFunc{}, pulls: map[string]*pullWatch{}, attached: map[string]int{}, commands: map[string]int{}, caps: map[string]*containerv1.Capabilities{}, reaping: map[string]bool{}, ctx: ctx, stop: cancel}
+		locks: map[string]*sync.Mutex{}, booting: map[string]context.CancelFunc{}, pulls: map[string]*pullWatch{}, attached: map[string]int{}, commands: map[string]int{}, caps: map[string]*containerv1.Capabilities{}, reaping: map[string]bool{}, pool: newPool(), ctx: ctx, stop: cancel}
 }
 
 // Env is the environment a call works in.
@@ -314,8 +328,9 @@ const defaultMorePresets = `[
 
 // ImagePreset is one entry of sandbox.image.presets.
 type ImagePreset struct {
-	Name  string `json:"name"`
-	Image string `json:"image"`
+	Name   string `json:"name"`
+	Image  string `json:"image"`
+	Warmup string `json:"warmup,omitempty" doc:"A command (/bin/sh -c) that runs once before the image's template is saved, such as one that loads packages. Whatever it leaves is in every sandbox that starts from it, so never a secret."`
 }
 
 // Defaults are what a create that names nothing gets in an environment.
@@ -394,7 +409,7 @@ func backendErr(what, backend string, err error) error {
 	switch connect.CodeOf(err) {
 	case connect.CodeUnimplemented:
 		return problem(409, "unsupported", "The backend cannot "+what,
-			fmt.Sprintf("%s does not support it (%v). Sandboxes that pause, resume and snapshot need c/gvisor: add one in Settings → Components and set sandbox.backend to its id.", backend, cmsg(err)))
+			fmt.Sprintf("%s does not support it (%v). Sandboxes that pause, resume and snapshot need c/gvisor or c/microvm: add one in Settings → Components and set sandbox.backend to its id.", backend, cmsg(err)))
 	case connect.CodeFailedPrecondition, connect.CodeAlreadyExists:
 		return problem(409, "conflict", "Cannot "+what+" now", cmsg(err))
 	case connect.CodeNotFound:
@@ -685,7 +700,7 @@ func (m *Manager) backend(ctx context.Context, env Env) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	fake, agent := "", false
+	fake, vm, agent := "", "", false
 	for _, ci := range list {
 		if !ci.Enabled {
 			continue
@@ -693,6 +708,8 @@ func (m *Manager) backend(ctx context.Context, env Env) (string, error) {
 		switch ci.Component {
 		case "c/gvisor":
 			return ci.ID, nil
+		case "c/microvm":
+			vm = cmp.Or(vm, ci.ID)
 		case "c/fake":
 			fake = ci.ID
 		}
@@ -706,8 +723,8 @@ func (m *Manager) backend(ctx context.Context, env Env) (string, error) {
 			}
 		}
 	}
-	if fake != "" {
-		return fake, nil
+	if vm != "" || fake != "" {
+		return cmp.Or(vm, fake), nil
 	}
 	return "", problem(409, "no_backend", "No sandbox backend",
 		"Sandboxes run on c/gvisor (gVisor's runsc, works without KVM). Install runsc (https://gvisor.dev/docs/user_guide/install/), add a c/gvisor instance in Settings → Components, "+

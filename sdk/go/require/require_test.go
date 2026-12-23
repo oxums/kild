@@ -3,6 +3,8 @@ package require
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -67,6 +69,25 @@ func TestDetect(t *testing.T) {
 	}
 	if Compare("1.10.0", "1.9") != 1 || Compare("2", "2.0.0") != 0 || Compare("0.9", "1") != -1 {
 		t.Fatal("compare")
+	}
+}
+
+// A device is found by its path, and nobody is told to install it on PATH.
+func TestDetectDevice(t *testing.T) {
+	dev := filepath.Join(t.TempDir(), "kvm")
+	r := Requirement{Name: "KVM", Paths: []string{dev}, Recipes: []Recipe{{ID: "a", Command: "true"}}}
+	look := func(string) (string, error) { return "", os.ErrNotExist }
+	if f := Detect(t.Context(), r, look, nil); f.Met || !strings.Contains(f.Problem, "has no "+dev) || strings.Contains(f.Problem, "PATH") {
+		t.Fatalf("%+v", f)
+	}
+	if err := os.WriteFile(dev, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if f := Detect(t.Context(), r, look, nil); !f.Met || f.Path != dev {
+		t.Fatalf("%+v", f)
+	}
+	if bad := Lint([]Requirement{r}); len(bad) != 0 {
+		t.Fatal(bad)
 	}
 }
 

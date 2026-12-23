@@ -53,7 +53,7 @@ type Recipe struct {
 type Requirement struct {
 	Name     string   `json:"name" doc:"What to install, as people call it: runsc (gVisor)."`
 	Why      string   `json:"why,omitempty" doc:"What the component uses it for; for an optional one, when it is needed."`
-	Binaries []string `json:"binaries" doc:"Any one of these on PATH meets it."`
+	Binaries []string `json:"binaries" doc:"Any one of these on PATH meets it. Empty: it is not a program but something the system offers, such as a device (paths)."`
 	// Paths are also checked off PATH: places the component itself looks (absolute, or ~/… in its user's home).
 	Paths       []string `json:"paths,omitempty" doc:"Also found here off PATH (the component looks there too)."`
 	VersionArgs []string `json:"versionArgs,omitempty" doc:"<binary> <versionArgs…> prints its version."`
@@ -238,6 +238,9 @@ func (r Requirement) Find() (string, error) {
 }
 
 func notFound(r Requirement) string {
+	if len(r.Binaries) == 0 { // not a program: a device, say
+		return fmt.Sprintf("%s is missing: this machine has no %s", r.Name, strings.Join(r.Paths, " or "))
+	}
 	what := "`" + strings.Join(r.Binaries, "` or `") + "`"
 	return fmt.Sprintf("%s is not installed: %s is not on PATH (%s)", r.Name, what, os.Getenv("PATH"))
 }
@@ -378,13 +381,13 @@ func FromProto(ps []*componentv1.Requirement) []Requirement {
 }
 
 // Lint returns what is wrong with a declaration, for tests: every requirement
-// needs a name, binaries and a recipe; recipe ids are unique; a recipe that
+// needs a name, binaries or paths, and a recipe; recipe ids are unique; a recipe that
 // uses sudo needs root; each command is one line.
 func Lint(rs []Requirement) []string {
 	var out []string
 	for _, r := range rs {
-		if r.Name == "" || len(r.Binaries) == 0 || len(r.Recipes) == 0 {
-			out = append(out, fmt.Sprintf("%q: needs a name, binaries and at least one recipe", r.Name))
+		if r.Name == "" || len(r.Binaries)+len(r.Paths) == 0 || len(r.Recipes) == 0 {
+			out = append(out, fmt.Sprintf("%q: needs a name, binaries or paths, and at least one recipe", r.Name))
 		}
 		seen := map[string]bool{}
 		for _, c := range r.Recipes {

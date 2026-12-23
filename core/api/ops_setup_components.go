@@ -14,6 +14,7 @@ import (
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/doctor"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/helpers"
 	"github.com/lu2000luk/kild/core/store"
 )
 
@@ -41,6 +42,7 @@ type ComponentProposal struct {
 type proposalSpec struct {
 	kind, title, component, name, why string
 	linux                             bool   // needs Linux with cgroup v2
+	kvm                               bool   // runs VMs (D357): where this machine has no KVM, needs says so
 	needs                             string // non-empty: what it needs first; never created by setup
 	tailscale                         bool   // uses the host's own Tailscale (D109): offered once it is installed and connected
 }
@@ -75,8 +77,8 @@ var extras = []proposalSpec{
 	{kind: "bc", component: "bc/none", name: "No build cache", why: "Every build starts cold: for a project that must never reuse layers."},
 	{kind: "bc", component: "bc/s3", name: "S3 build cache", needs: "Needs an S3 bucket and access keys."},
 	{kind: "c", component: "c/docker", name: "Docker", needs: "Needs Docker or Podman running on this host, with its socket readable by kild."},
-	{kind: "c", component: "c/microvm", name: "MicroVMs", needs: "Needs KVM on this host (a machine with /dev/kvm). Every service that uses it gets its own kernel; v/image is added with it for their volumes."},
-	{kind: "v", component: "v/image", name: "Disk image volumes", needs: "Only for services on c/microvm, and added together with it. Containers keep v/dir."},
+	{kind: "c", component: "c/microvm", name: "microVMs", linux: true, kvm: true, needs: "Gives every service that uses it a virtual machine with its own kernel. v/image is added with it for their volumes."},
+	{kind: "v", component: "v/image", name: "Disk image volumes", linux: true, needs: "Only for services on c/microvm, and added together with it. Containers keep v/dir."},
 	{kind: "v", component: "v/btrfs", name: "Btrfs volumes", needs: "Needs a btrfs filesystem for the volume directory (snapshots and quotas)."},
 	{kind: "v", component: "v/zfs", name: "ZFS volumes", needs: "Needs a ZFS pool: set the dataset volumes go under, e.g. tank/kild."},
 	{kind: "s", component: "s/s3", name: "S3 buckets", needs: "Needs an S3-compatible endpoint, a bucket and access keys."},
@@ -95,6 +97,10 @@ var setInstallAll = config.NewBool("component.setup.install_all", true,
 	config.Desc("Set up every component", "Setup and “Add missing components” create, next to each kind's default, every other component this build ships that works with its default configuration "+
 		"(Dockerfile and GitHub Actions builders, uploads, registry and no build cache), so projects and services can pick them without setting anything up. "+
 		"Off: the setup wizard ticks only the defaults. Components that need credentials are never created for you."))
+
+// noKVM is said before anyone chooses c/microvm on a server that cannot run it.
+const noKVM = "This server has no KVM (/dev/kvm is missing), so microVMs do not start on it. A dedicated server usually has it: run sudo modprobe kvm_intel || sudo modprobe kvm_amd. " +
+	"A virtual server has it only where its provider allows VMs inside (nested virtualization). Without it, c/gvisor isolates untrusted code. It can be added now, and starts once this server has KVM."
 
 // isFake marks the development components (b/fake, c/fake…): kild dev starts them; setup never offers them.
 func isFake(id string) bool { return strings.HasSuffix(id, "/fake") }
@@ -148,8 +154,18 @@ func buildProposals(defs []string, insts []*domain.ComponentInstance, h doctor.H
 			cp.Available, cp.Reason = false, "Needs cgroup v2, which this host lacks. The doctor page shows how to enable it."
 		case p.tailscale && tailscale != nil:
 			cp.Available, cp.Reason = false, "Uses this host's own Tailscale, which isn't ready: "+tailscale.Error()+"."
+		case p.kvm && !h.KVM: // not unavailable: it can be added first and starts once KVM is there
+			cp.Reason, cp.Why = noKVM, p.needs
+		case p.kvm:
+			cp.Reason, cp.Why = p.needs, p.needs
+			if _, brought := helpers.Embedded().Get("kild-guest-kernel"); !brought {
+				cp.Reason += " This version of Kild does not bring the VMs' kernel and kild-init yet: add those two files first, its docs say how."
+			}
 		case cp.NeedsSetup:
-			cp.Reason = p.needs + " Add it in Components once you have them."
+			cp.Reason = p.needs
+			if strings.HasPrefix(p.needs, "Needs ") {
+				cp.Reason += " Add it in Components once you have them."
+			}
 			if cp.Why == "" {
 				cp.Why = p.needs
 			}

@@ -58,6 +58,19 @@ const uname = `$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')`
 
 // ---- container runtimes (the kild agent, root) ----
 
+// KVM is the processor's virtualization, offered by the kernel. The command
+// loads its module now and at every start.
+var KVM = require.Requirement{
+	Name: "KVM", DocsURL: "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx#what-the-machine-needs",
+	Why: "Every microVM runs on it. If the command fails, virtualization is turned off in the machine's firmware, or this is a virtual server " +
+		"whose provider allows no VMs inside: take one with nested virtualization, or a dedicated server.",
+	Paths: []string{"/dev/kvm"},
+	Recipes: []require.Recipe{
+		{ID: "modprobe", Label: "Load the kernel module", GOOS: linux, NeedsRoot: true,
+			Command: "for m in kvm_intel kvm_amd; do sudo modprobe $m && echo $m | sudo tee /etc/modules-load.d/kvm.conf && break; done; ls /dev/kvm"},
+	},
+}
+
 var Containerd = require.Requirement{
 	Name: "containerd", DocsURL: "https://github.com/containerd/containerd/blob/main/docs/getting-started.md",
 	Why:      "c/container and c/gvisor run workloads through this node's containerd and its runc v2 shim (containerd-shim-runc-v2, part of the package).",

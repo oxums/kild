@@ -49,6 +49,28 @@ func TestBuildProposals(t *testing.T) {
 	}
 }
 
+// c/microvm says that a server has no KVM before anyone picks it, and can still be added for a node that has it.
+func TestMicroVMProposals(t *testing.T) {
+	of := func(h doctor.Host) ComponentProposal {
+		for _, p := range buildProposals([]string{"c/container", "c/microvm"}, nil, h, true, true, nil) {
+			if p.Component == "c/microvm" {
+				return p
+			}
+		}
+		t.Fatal("not offered")
+		return ComponentProposal{}
+	}
+	if p := of(doctor.Host{OS: "linux", CgroupV2: true, KVM: true}); !p.Available || p.Recommended || strings.Contains(p.Reason, "no KVM") {
+		t.Errorf("with KVM: %+v", p)
+	}
+	if p := of(doctor.Host{OS: "linux", CgroupV2: true}); !p.Available || p.Recommended || !p.NeedsSetup || !strings.Contains(p.Reason, "no KVM") || !strings.Contains(p.Reason, "modprobe") {
+		t.Errorf("without KVM: %+v", p)
+	}
+	if p := of(doctor.Host{OS: "darwin"}); p.Available || !strings.Contains(p.Reason, "Needs Linux") {
+		t.Errorf("on macOS: %+v", p)
+	}
+}
+
 // n/ts and e/ts use the host's own Tailscale: offered once it is connected, else explained.
 func TestTailscaleProposals(t *testing.T) {
 	defs := []string{"n/caddy", "n/ts", "e/ts"}

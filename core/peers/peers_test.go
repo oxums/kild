@@ -1,0 +1,544 @@
+package peers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/monitors/checks"
+	"github.com/lu2000luk/kild/core/monitors/probe"
+	"github.com/lu2000luk/kild/core/notify"
+	"github.com/lu2000luk/kild/core/secrets"
+	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/store/sqlite"
+)
+
+const (
+	idHere  = "ins_00000000000000000000000001"
+	idThere = "ins_00000000000000000000000002"
+	idOther = "ins_00000000000000000000000003"
+	tokA    = "tok_00000000000000000000000001"
+)
+
+type told struct {
+	mu  sync.Mutex
+	all []notify.Notification
+}
+
+func (n *told) Send(_ context.Context, x notify.Notification) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.all = append(n.all, x)
+	return nil
+}
+
+func (n *told) take() []notify.Notification {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	out := n.all
+	n.all = nil
+	return out
+}
+
+type world struct {
+	*Service
+	told *told
+	now  time.Time
+	log  *bytes.Buffer
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	ctx := t.Context()
+	keys, err := secrets.New([]byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := sqlite.Open(ctx, sqlite.Options{Path: filepath.Join(t.TempDir(), "k.db"), Secrets: keys})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	w := &world{told: &told{}, now: time.Date(2027, 1, 2, 14, 0, 0, 0, time.UTC), log: &bytes.Buffer{}}
+	w.Service = New(Options{Store: st, Config: config.NewResolver(st.ConfigStore(), nil), Notify: w.told, Version: "0.5.0", Logger: slog.New(slog.NewTextHandler(w.log, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		Self: func(context.Context) string { return idHere }, Name: func() string { return "Home" }, Now: func() time.Time { return w.now }})
+	w.Loopback = true
+	w.set(t, "peers.timeout", 500)
+	return w
+}
+
+func (w *world) set(t *testing.T, key string, v any) {
+	t.Helper()
+	if err := w.cfg.Set(config.Ref{Scope: config.ScopeInstance}, key, v, ""); err != nil {
+		t.Fatal(key, err)
+	}
+}
+
+// other is an instance that says what it is told to say, and keeps every token it was sent.
+type other struct {
+	*httptest.Server
+	mu     sync.Mutex
+	id     string
+	ver    string
+	down   bool
+	tokens []string
+	routes map[string]http.HandlerFunc
+}
+
+func newOther(t *testing.T) *other {
+	o := &other{id: idThere, ver: "0.5.0", routes: map[string]http.HandlerFunc{}}
+	o.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		o.mu.Lock()
+		id, ver, down, h := o.id, o.ver, o.down, o.routes[r.Method+" "+r.URL.Path]
+		if a := r.Header.Get("Authorization") + r.Header.Get(probe.TokenHeader); a != "" {
+			o.tokens = append(o.tokens, a)
+		}
+		o.mu.Unlock()
+		if down {
+			panic(http.ErrAbortHandler)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case h != nil:
+			h(w, r)
+		case r.URL.Path == "/v1/health":
+			_ = json.NewEncoder(w).Encode(Health{Status: "ok", Version: ver, Instance: id})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"code":"not_found","title":"Not found","detail":"Nothing here"}`)
+		}
+	}))
+	t.Cleanup(o.Close)
+	return o
+}
+
+func (o *other) be(fn func()) { o.mu.Lock(); defer o.mu.Unlock(); fn() }
+
+func (o *other) sent() []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return append([]string{}, o.tokens...)
+}
+
+func (o *other) on(route string, h http.HandlerFunc) { o.be(func() { o.routes[route] = h }) }
+
+func wantCode(t *testing.T, err error, code string, words ...string) {
+	t.Helper()
+	if err == nil || codeOf(err) != code {
+		t.Fatalf("got %v, want %s", err, code)
+	}
+	for _, w := range words {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("%q does not say %q", err, w)
+		}
+	}
+}
+
+// signIn puts a working access of user on p.
+func (w *world) signIn(t *testing.T, p *Peer, user string) {
+	t.Helper()
+	a := &access{PeerID: p.ID, UserID: user, InstanceID: p.InstanceID, TokenID: tokA, Scopes: []string{"instance:read"}, Origin: "https://home.example", GotAt: w.now, ExpiresAt: w.now.Add(90 * 24 * time.Hour)}
+	var err error
+	if a.Secret, err = w.seal(t.Context(), a.ad(), "kild_pat_"+user); err == nil {
+		err = putAccess(t.Context(), w.st, a)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *world) add(t *testing.T, o *other) *Peer {
+	t.Helper()
+	p, err := w.Add(t.Context(), "usr_1", o.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// TestPeerAddressGuard: an address into this machine or this network is refused when connecting,
+// so a name that resolves to it is refused too.
+func TestPeerAddressGuard(t *testing.T) {
+	for _, c := range []struct {
+		ip             string
+		private, plain bool
+		ok             bool
+	}{
+		{"93.184.215.14", false, false, true}, {"2606:4700::1111", false, false, true}, {"93.184.215.14", true, true, false}, // the internet needs https
+		{"10.1.2.3", false, false, false}, {"10.1.2.3", true, false, true}, {"192.168.1.5", true, true, true}, {"100.90.1.2", true, false, true}, {"100.90.1.2", false, false, false},
+		{"fd12::1", true, false, true}, {"fd12::1", false, false, false},
+		{"127.0.0.1", true, false, false}, {"::1", true, false, false}, {"::ffff:127.0.0.1", true, false, false}, {"0.0.0.0", true, false, false},
+		{"169.254.169.254", true, false, false}, {"::ffff:169.254.169.254", true, false, false}, {"fe80::1%eth0", true, false, false}, {"fd00:ec2::254", true, false, false}, {"100.100.100.200", true, false, false},
+		{"::ffff:10.0.0.1", false, false, false},
+	} {
+		if err := judge(netip.MustParseAddr(c.ip), c.private, c.plain, false); (err == nil) != c.ok {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
+	w := newWorld(t)
+	w.Loopback = false
+	_, err := w.Look(t.Context(), "https://169.254.169.254")
+	wantCode(t, err, "address_refused", "metadata")
+	_, err = w.Look(t.Context(), "https://localhost:1") // a name that leads here
+	wantCode(t, err, "address_refused")
+	_, err = w.Look(t.Context(), "https://10.255.255.1")
+	wantCode(t, err, "private_address", "kild config set peers.private_addresses true")
+	_, err = w.Look(t.Context(), "http://kild.example.com")
+	wantCode(t, err, "needs_https")
+	for _, bad := range []string{"", "ftp://a.example", "https://user:pass@a.example", "https://", "ht tp://x"} {
+		_, err = w.Look(t.Context(), bad)
+		wantCode(t, err, "bad_address", "https://kild.example.com")
+	}
+	if got, err := w.Address(" Kild.Example.com./projects?x=1 "); err != nil || got != "https://kild.example.com" {
+		t.Errorf("an address copied from the browser: %q %v", got, err)
+	}
+}
+
+// TestPeerRedirect: nobody's token follows a redirect.
+func TestPeerRedirect(t *testing.T) {
+	w, o, trap := newWorld(t), newOther(t), newOther(t)
+	p := w.add(t, o)
+	w.signIn(t, p, "usr_1")
+	elsewhere := func(rw http.ResponseWriter, r *http.Request) {
+		http.Redirect(rw, r, trap.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}
+	o.on("GET /v1/health", elsewhere)
+	_, err := w.Look(t.Context(), o.URL)
+	wantCode(t, err, "redirect", trap.URL)
+	o.be(func() { delete(o.routes, "GET /v1/health") })
+	o.on("DELETE /v1/me/tokens/"+tokA, elsewhere)
+	_, left, err := w.Remove(t.Context(), p.ID)
+	if err != nil || len(left) != 1 || !strings.Contains(left[0].Why, "redirect") {
+		t.Errorf("left %+v, %v", left, err)
+	}
+	if got := trap.sent(); len(got) != 0 {
+		t.Errorf("the token followed a redirect: %v", got)
+	}
+}
+
+// TestPeerHugeAnswer: reading stops at the limit, and an answer that never ends stops at the time limit.
+func TestPeerHugeAnswer(t *testing.T) {
+	w, o := newWorld(t), newOther(t)
+	w.set(t, "peers.max_answer_bytes", 16<<10)
+	o.on("GET /v1/health", func(rw http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(rw, `{"status":"ok","version":"`+strings.Repeat("9", 1<<20)+`"}`)
+	})
+	_, err := w.Look(t.Context(), o.URL)
+	wantCode(t, err, "too_big", "peers.max_answer_bytes")
+	o.on("GET /v1/health", func(rw http.ResponseWriter, r *http.Request) {
+		for r.Context().Err() == nil {
+			_, _ = io.WriteString(rw, " ")
+			rw.(http.Flusher).Flush()
+			time.Sleep(20 * time.Millisecond)
+		}
+	})
+	start := time.Now()
+	_, err = w.Look(t.Context(), o.URL)
+	wantCode(t, err, "timeout", "peers.timeout")
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("it read for %s", d)
+	}
+}
+
+// TestPeerBehindLogin: something else answers, and the message says with which words.
+func TestPeerBehindLogin(t *testing.T) {
+	w, o := newWorld(t), newOther(t)
+	o.on("GET /v1/health", func(rw http.ResponseWriter, _ *http.Request) {
+		rw.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(rw, "<html><head><title>Sign in · Cloudflare Access</title></head><body>x</body></html>")
+	})
+	_, err := w.Look(t.Context(), o.URL)
+	wantCode(t, err, "not_kild", "Sign in · Cloudflare Access", "let /v1/ through")
+	o.on("GET /v1/health", func(rw http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(rw, "<script>alert(1)</script>Wel\x1b[31mcome\u202e <b>home</b>")
+	})
+	_, err = w.Look(t.Context(), o.URL)
+	wantCode(t, err, "not_kild", "Wel")
+	if strings.ContainsAny(err.Error(), "\x1b\u202e<") || strings.Contains(err.Error(), "alert(1)") {
+		t.Errorf("its words came through as they are: %q", err)
+	}
+}
+
+// TestOlderPeer: a Kild that knows nothing of peers says so, and one that was rolled back is not "down".
+func TestOlderPeer(t *testing.T) {
+	w, o := newWorld(t), newOther(t)
+	o.be(func() { o.id, o.ver = "", "0.3.0" })
+	_, err := w.Look(t.Context(), o.URL)
+	wantCode(t, err, "too_old", "0.3.0", "sudo kild update")
+	o.be(func() { o.id = idThere })
+	p := w.add(t, o)
+	o.be(func() { o.id = "" })
+	p, err = w.Check(t.Context(), p.ID)
+	if err != nil || !p.State.Up || p.Version != "0.3.0" {
+		t.Errorf("rolled back: %+v %v", p, err)
+	}
+}
+
+// TestPeerIdentityChanged: another machine at the same address gets no token.
+func TestPeerIdentityChanged(t *testing.T) {
+	w, o := newWorld(t), newOther(t)
+	p := w.add(t, o)
+	w.signIn(t, p, "usr_1")
+	o.be(func() { o.id = idOther })
+	w.now = w.now.Add(80 * 24 * time.Hour) // the token would be renewed now
+	tok, err := w.Token(t.Context(), p.ID, "usr_1")
+	if err != nil || tok.InstanceID != idThere { // the browser compares it itself before it sends the token
+		t.Fatalf("%+v %v", tok, err)
+	}
+	got, err := w.Check(t.Context(), p.ID)
+	if err != nil || got.State.Up || got.State.Code != "changed" || !strings.Contains(got.State.Problem, "remove this one and add it again") {
+		t.Errorf("%+v %v", got, err)
+	}
+	if _, err := w.StartLink(t.Context(), p.ID, "usr_1", "https://home.example"); codeOf(err) != "changed" {
+		t.Errorf("signing in there: %v", err)
+	}
+	_, left, err := w.Remove(t.Context(), p.ID)
+	if err != nil || len(left) != 1 {
+		t.Errorf("left %+v %v", left, err)
+	}
+	if got := o.sent(); len(got) != 0 {
+		t.Errorf("a stranger got %v", got)
+	}
+}
+
+// TestPeerTokenIsYours: nobody gets somebody else's token, it is sealed, and it never reaches the log.
+func TestPeerTokenIsYours(t *testing.T) {
+	w, o := newWorld(t), newOther(t)
+	p := w.add(t, o)
+	w.signIn(t, p, "usr_1")
+	if _, err := w.Token(t.Context(), p.ID, "usr_2"); codeOf(err) != "not_signed_in" {
+		t.Errorf("somebody else: %v", err)
+	}
+	tok, err := w.Token(t.Context(), p.ID, "usr_1")
+	if err != nil || tok.Token != "kild_pat_usr_1" {
+		t.Fatalf("%+v %v", tok, err)
+	}
+	l, err := w.st.ListRecords(t.Context(), store.RecordFilter{Kind: KindToken}, store.Page{Limit: 10})
+	if err != nil || len(l.Items) != 1 || strings.Contains(string(l.Items[0].Data), "kild_pat_") {
+		t.Errorf("not sealed: %s %v", l.Items[0].Data, err)
+	}
+	// Renewed when a third of its life is left; what the other one answers is checked.
+	w.now = w.now.Add(61 * 24 * time.Hour)
+	o.on("POST /v1/me/tokens/"+tokA+"/rotate", func(rw http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(rw, `{"token":{"id":"tok_00000000000000000000000009","expiresAt":%q},"secret":"kild_pat_new"}`, w.now.Add(90*24*time.Hour).Format(time.RFC3339))
+	})
+	if tok, err = w.Token(t.Context(), p.ID, "usr_1"); err != nil || tok.Token != "kild_pat_new" {
+		t.Errorf("renewed: %+v %v", tok, err)
+	}
+	o.on("POST /v1/me/tokens/tok_00000000000000000000000009/rotate", func(rw http.ResponseWriter, _ *http.Request) {
+		rw.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(rw, `{"code":"unauthenticated","title":"Sign in"}`)
+	})
+	w.now = w.now.Add(61 * 24 * time.Hour)
+	for range 2 { // refused once, and then nobody asks again
+		_, err = w.Token(t.Context(), p.ID, "usr_1")
+		wantCode(t, err, "signed_out", "kild peers login")
+	}
+	if n := strings.Count(strings.Join(o.sent(), " "), "kild_pat_new"); n != 1 {
+		t.Errorf("a refused token was sent %d times", n)
+	}
+	if strings.Contains(w.log.String(), "kild_pat_") {
+		t.Error("a token is in the log")
+	}
+}
+
+// TestPeerIsSelf: the instance you are on is on the page already, and so is one you added before.
+func TestPeerIsSelf(t *testing.T) {
+	w, o := newWorld(t), newOther(t)
+	o.be(func() { o.id = idHere })
+	_, err := w.Add(t.Context(), "usr_1", o.URL, "")
+	wantCode(t, err, "is_self")
+	o.be(func() { o.id = idThere })
+	w.add(t, o)
+	_, err = w.Add(t.Context(), "usr_1", o.URL+"/projects", "")
+	wantCode(t, err, "already_added", "Sign in")
+}
+
+// TestPeerDownIsAView: told once after peers.down_after, as the view from here, and once when it is back.
+func TestPeerDownIsAView(t *testing.T) {
+	w, o, o2 := newWorld(t), newOther(t), newOther(t)
+	p := w.add(t, o)
+	if _, err := w.SetWatch(t.Context(), p.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	step := func(d time.Duration, down bool) []notify.Notification {
+		w.now = w.now.Add(d)
+		o.be(func() { o.down = down })
+		w.WatchOnce(t.Context())
+		return w.told.take()
+	}
+	if n := step(time.Minute, true); len(n) != 0 {
+		t.Errorf("told at once: %+v", n)
+	}
+	if n := step(time.Minute, false); len(n) != 0 { // a restart
+		t.Errorf("told about a restart: %+v", n)
+	}
+	step(time.Minute, true)
+	n := step(3*time.Minute, true)
+	if len(n) != 1 || n[0].Event != "peer.down" || !strings.Contains(n[0].Body, "Seen from Home") || !strings.Contains(n[0].Body, "may still answer others") {
+		t.Fatalf("%+v", n)
+	}
+	if n := step(time.Hour, true); len(n) != 0 {
+		t.Errorf("told twice: %+v", n)
+	}
+	if n := step(time.Minute, false); len(n) != 1 || n[0].Event != "peer.up" {
+		t.Errorf("%+v", n)
+	}
+	// All of them at once: the message says that this side is the likelier cause.
+	o2.be(func() { o2.id = idOther })
+	p2 := w.add(t, o2)
+	if _, err := w.SetWatch(t.Context(), p2.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	o2.be(func() { o2.down = true })
+	step(time.Minute, true)
+	if n := step(3*time.Minute, true); len(n) != 2 || !strings.Contains(n[0].Body, "the network of this server") {
+		t.Errorf("%+v", n)
+	}
+	got, err := w.Get(t.Context(), p.ID)
+	if err != nil || len(got.History) < 4 || !got.State.Down {
+		t.Errorf("history %+v %v", got, err)
+	}
+}
+
+// TestPeerUpdateAvailable: told once for each version.
+func TestPeerUpdateAvailable(t *testing.T) {
+	w, o := newWorld(t), newOther(t)
+	w.Newest = func(v string) (string, bool) { return "0.6.0", v != "0.6.0" }
+	p := w.add(t, o)
+	_, _ = w.SetWatch(t.Context(), p.ID, true)
+	w.WatchOnce(t.Context())
+	w.WatchOnce(t.Context())
+	if n := w.told.take(); len(n) != 1 || n[0].Event != "peer.update_available" || !strings.Contains(n[0].Body, "kild peers update "+o.URL) {
+		t.Errorf("%+v", n)
+	}
+}
+
+// TestRemoveUnreachablePeer: it goes away here, and the answer says where the token is revoked by hand.
+func TestRemoveUnreachablePeer(t *testing.T) {
+	w, o := newWorld(t), newOther(t)
+	p := w.add(t, o)
+	w.signIn(t, p, "usr_1")
+	o.Close()
+	_, left, err := w.Remove(t.Context(), p.ID)
+	if err != nil || len(left) != 1 || left[0].UserID != "usr_1" || left[0].URL != p.URL+"/tokens" || left[0].Why == "" {
+		t.Fatalf("%+v %v", left, err)
+	}
+	if l, _ := w.st.ListRecords(t.Context(), store.RecordFilter{Kind: KindToken}, store.Page{Limit: 10}); len(l.Items) != 0 {
+		t.Error("the token is still here")
+	}
+	if _, err := w.Get(t.Context(), p.ID); codeOf(err) != "not_found" {
+		t.Errorf("still on the page: %v", err)
+	}
+}
+
+// TestHostilePeerSignIn: codes, tokens and names that another instance makes up do not get far.
+func TestHostilePeerSignIn(t *testing.T) {
+	w, o := newWorld(t), newOther(t)
+	p := w.add(t, o)
+	code := `javascript:alert(1)`
+	o.on("POST /v1/auth/device", func(rw http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(rw, `{"device_code":"d","user_code":%q,"verification_uri":"https://evil.example","expires_in":600,"interval":1}`, code)
+	})
+	_, err := w.StartLink(t.Context(), p.ID, "usr_1", "https://home.example")
+	wantCode(t, err, "not_kild")
+	code = "WDJB-MJHT"
+	l, err := w.StartLink(t.Context(), p.ID, "usr_1", "https://home.example")
+	if err != nil || !strings.HasPrefix(l.URL, o.URL+"/cli/authorize?") { // never the address it offers
+		t.Fatalf("%+v %v", l, err)
+	}
+	if l := w.Link(p.ID, "usr_2"); l.State != "none" {
+		t.Errorf("somebody else sees the code: %+v", l)
+	}
+	g := &grant{AccessToken: "x", TokenID: "../../v1/users"}
+	wantCode(t, w.keep(t.Context(), p, "usr_1", "https://home.example", g), "not_kild")
+	g = &grant{AccessToken: "kild_pat_x", TokenID: tokA, Scope: "instance:read * project:manage", ExpiresAt: w.now.Add(time.Hour)}
+	g.User.Email = "a@b.example\x1b[2J\n\u202e" + strings.Repeat("x", 500)
+	o.on("GET /v1/instance", func(rw http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(rw).Encode(map[string]string{"name": "Frank\u202efurt\n" + strings.Repeat("y", 500)})
+	})
+	if err := w.keep(t.Context(), p, "usr_1", "https://home.example", g); err != nil {
+		t.Fatal(err)
+	}
+	acc, err := w.Accesses(t.Context(), "usr_1")
+	if a := acc[p.ID]; err != nil || len(a.Scopes) != 1 || len([]rune(a.As)) > 120 || strings.ContainsAny(a.As, "\x1b\n\u202e") {
+		t.Errorf("%+v %v", a, err)
+	}
+	if got, _ := w.Get(t.Context(), p.ID); len([]rune(got.Name)) > 60 || !strings.HasPrefix(got.Name, "Frankfurt ") {
+		t.Errorf("name %q", got.Name)
+	}
+	_, err = w.StartLink(t.Context(), p.ID, "usr_1", "")
+	wantCode(t, err, "no_public_url", "server.http.public_url")
+}
+
+// TestHostileProbePlan: another instance's checks reach public addresses only, send nothing it
+// chose, are few and slow enough, and never post anywhere else.
+func TestHostileProbePlan(t *testing.T) {
+	w := newWorld(t)
+	w.Loopback = false
+	w.set(t, "peers.probe.max_checks", 2)
+	w.Checks = func() checks.Options { return checks.Options{AllowLocal: true, Timeout: time.Second} } // allowed for this instance's own
+	ok := checks.Spec{Type: checks.HTTP, URL: "https://shop.example", Retries: 10, RetryDelayMs: 1 << 30, TimeoutMs: 120_000}
+	plan := &probe.Plan{PollSeconds: 0, Fallback: []string{"https://evil.example/hook"}, Checks: []probe.Check{
+		{MonitorID: "post", Spec: checks.Spec{Type: checks.HTTP, URL: "https://shop.example", Method: "POST"}},
+		{MonitorID: "send", Spec: checks.Spec{Type: checks.TCP, Host: "shop.example", Port: 25, Send: "MAIL FROM"}},
+		{MonitorID: "dns", Spec: checks.Spec{Type: checks.DNS, Host: "shop.example"}},
+		{MonitorID: "bad", Spec: checks.Spec{Type: "exec"}},
+		{MonitorID: "a", IntervalSeconds: 0, Spec: ok}, {MonitorID: "b", IntervalSeconds: 1, Spec: ok}, {MonitorID: "c", Spec: ok}}}
+	if n := w.trim(plan); n != 5 || len(plan.Checks) != 2 || plan.Fallback != nil || plan.PollSeconds < 15 {
+		t.Fatalf("%d left out, %+v", n, plan)
+	}
+	for _, c := range plan.Checks {
+		if c.IntervalSeconds < 30 || c.Spec.Retries > 3 || c.Spec.RetryDelayMs > 10_000 || c.Spec.TimeoutMs > 30_000 {
+			t.Errorf("%+v", c)
+		}
+	}
+	o := w.options()
+	for _, ip := range []string{"10.0.0.1", "127.0.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "::1", "fd12::1"} {
+		if o.Refuse(net.ParseIP(ip)) == nil {
+			t.Errorf("a check of another instance may reach %s", ip)
+		}
+	}
+	if err := o.Refuse(net.ParseIP("93.184.215.14")); err != nil {
+		t.Error(err)
+	}
+	// And in earnest: a check on a server of this machine.
+	hit := false
+	inside := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit = true }))
+	defer inside.Close()
+	sp := checks.Spec{Type: checks.HTTP, URL: inside.URL}
+	if err := checks.Normalize(&sp); err != nil {
+		t.Fatal(err)
+	}
+	if res := checks.Run(t.Context(), sp, o); res.Up || hit {
+		t.Errorf("it reached this machine: %+v", res)
+	}
+}
+
+// TestPeersOff: turned off, nothing is asked of anybody.
+func TestPeersOff(t *testing.T) {
+	w, o := newWorld(t), newOther(t)
+	p := w.add(t, o)
+	w.signIn(t, p, "usr_1")
+	w.set(t, "peers.enabled", false)
+	o.on("GET /v1/health", func(http.ResponseWriter, *http.Request) { t.Error("asked while off") })
+	_, err := w.Look(t.Context(), o.URL)
+	wantCode(t, err, "peers_off", "peers.enabled")
+	_, err = w.Token(t.Context(), p.ID, "usr_1")
+	wantCode(t, err, "peers_off")
+	_, err = w.Check(t.Context(), p.ID)
+	wantCode(t, err, "peers_off")
+}

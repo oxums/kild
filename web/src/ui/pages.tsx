@@ -15,7 +15,8 @@ export function Pages({ page, dir, focus, className, children }: { page: string;
       <AnimatePresence initial={false} mode="popLayout" custom={dir}>
         <motion.div
           key={page}
-          ref={(el) => el?.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true })}
+          // Not at once: a dialog opening in the same commit first notes what had the focus, to give it back when it closes.
+          ref={(el) => queueMicrotask(() => el?.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true }))}
           custom={dir}
           className="absolute inset-0 flex flex-col"
           variants={{

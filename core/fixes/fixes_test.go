@@ -84,6 +84,18 @@ var samples = []struct{ text, code string }{
 	{`failed to create veth pair: operation not supported`, "bridge_failed"},
 	{`Could not access KVM kernel module: No such file or directory; open /dev/kvm: no such file or directory`, "kvm_unavailable"},
 
+	// microVMs (plugins/container/microvm, tools/kild-init)
+	{`the processor can run VMs, but the kernel's module for it is not loaded (/dev/kvm is missing). Load it now and at every start: sudo modprobe kvm_intel`, "kvm_unavailable"},
+	{`this machine is a virtual one, and its host does not let it run VMs of its own (nested virtualization). Turn that on where the machine is managed.`, "kvm_unavailable"},
+	{`another program holds the processor's virtualization (device or resource busy): VirtualBox and VMware do while one of their VMs runs. Stop it, or its module: sudo modprobe -r vboxnetadp vboxnetflt vboxdrv`, "kvm_busy"},
+	{`a file that every microVM starts with is not on this machine, and this version of Kild cannot download it: /var/lib/kild-agent/components/agent-microvm/helpers/kild-init-amd64.`, "microvm_guest_missing"},
+	{`the disk is full: this image's disk could not be made in /var/lib/kild-agent/components/agent-microvm/images (1.0 GiB compressed): write: no space left on device`, "microvm_disk_full"},
+	{`connect the VM to its network: nft: exit status 1. It needs the kernel module nft_fwd_netdev: sudo modprobe nft_fwd_netdev`, "microvm_network"},
+	{`volume env_1-data has no disk image under /var/lib/kild-agent/block-volumes. A microVM mounts volumes of the v/image driver only, not directories (v/dir).`, "microvm_volume_driver"},
+	{`the filesystem of the volume data is damaged (there is no ext4 on its disk), so it was not mounted and nothing in it was changed.`, "microvm_volume_damaged"},
+	{`the VM did not answer within 10s (bootTimeoutMs in the c/microvm settings). A machine that is very busy, or that is a virtual machine itself, may need longer`, "microvm_start_failed"},
+	{`the VM needed more memory on this machine than it may use: 304 MiB for the guest and 130 MiB for Firecracker. Raise Host memory per VM (hostMemoryMiB) in Settings → Components → microvm`, "microvm_start_failed"},
+
 	// builds
 	{`ERROR: failed to solve: failed to read dockerfile: open Dockerfile: no such file or directory`, "dockerfile_missing"},
 	{`ERROR: failed to solve: failed to compute cache key: failed to calculate checksum of ref abc::def: "/package.json": not found`, "build_copy_missing"},

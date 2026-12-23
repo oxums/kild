@@ -435,6 +435,26 @@
     "match": "inotify[^\\n]*(limit|watch|instances|no space left)|too many (inotify|watches)|ENOSPC[^\\n]*watch|fs\\.inotify"
   },
   {
+    "code": "microvm_disk_full",
+    "title": "No room to make the image's disk",
+    "why": "A microVM starts from its image written as a disk. Making it takes about twice the unpacked size for a moment, and this machine has less than that free.",
+    "steps": [
+      {
+        "text": "See what is full (space and inodes)",
+        "command": "df -h / /var/lib \u0026\u0026 df -i / /var/lib"
+      },
+      {
+        "text": "Remove every image no workload uses, those of today included",
+        "command": "sudo kild agent images prune --min-age 1s"
+      },
+      {
+        "text": "Then deploy again"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx#disk-space",
+    "match": "the disk is full: this image's disk could not be made"
+  },
+  {
     "code": "disk_full",
     "title": "The disk is full",
     "why": "Images, build caches, logs or volumes filled the disk (or its inodes), so nothing new can be written.",
@@ -723,6 +743,26 @@
     "match": "address already in use|port is already allocated|\\bEADDRINUSE\\b"
   },
   {
+    "code": "microvm_network",
+    "title": "The microVM could not be connected to its network",
+    "why": "The kernel's modules for a VM's network are not loaded. Reduced cloud kernels sometimes lack them.",
+    "steps": [
+      {
+        "text": "Load them now and at every start",
+        "command": "sudo modprobe -a tun nft_fwd_netdev \u0026\u0026 printf 'tun\\nnft_fwd_netdev\\n' | sudo tee /etc/modules-load.d/kild-vm.conf"
+      },
+      {
+        "text": "If a module does not exist, install your system's full kernel package and restart the machine. On Ubuntu:",
+        "command": "sudo apt-get install -y linux-generic"
+      },
+      {
+        "text": "Then deploy again"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx#a-service-does-not-start",
+    "match": "connect the VM to its network|nft_fwd_netdev|make the VM's network device"
+  },
+  {
     "code": "firewall_unavailable",
     "title": "The packet filter (iptables/nftables) could not be set up",
     "why": "Kild's networking writes firewall rules. The iptables tools are missing, or the kernel modules for nftables and bridge filtering are not loaded (minimal kernels, some VPS and WSL kernels).",
@@ -779,7 +819,103 @@
         "text": "A VM: turn on nested virtualisation for it. gVisor works without KVM on its default systrap platform."
       }
     ],
-    "match": "(open )?/dev/kvm[^\\n]*(no such file|permission denied)|kvm[^\\n]*not available|KVM is not supported"
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx#the-component-does-not-start",
+    "match": "(open )?/dev/kvm[^\\n]*(no such file|permission denied)|kvm[^\\n]*not available|KVM is not supported|has no /dev/kvm|/dev/kvm is missing|not given /dev/kvm|may not use /dev/kvm|does not let it run VMs of its own|does not offer virtualization|making a VM with it failed"
+  },
+  {
+    "code": "kvm_busy",
+    "title": "Another program holds the processor's virtualization",
+    "why": "Only one program can run VMs with the processor at a time, and VirtualBox or VMware has one running.",
+    "steps": [
+      {
+        "text": "Shut down their VMs"
+      },
+      {
+        "text": "VirtualBox: unload its modules",
+        "command": "sudo modprobe -r vboxnetadp vboxnetflt vboxdrv"
+      },
+      {
+        "text": "Restart the agent. Running services go on",
+        "command": "sudo systemctl restart kild-agent"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx#the-component-does-not-start",
+    "match": "another program holds the processor's virtualization"
+  },
+  {
+    "code": "microvm_guest_missing",
+    "title": "The microVMs' kernel or kild-init is missing",
+    "why": "Every microVM starts with a kernel and a small first program, kild-init. This version of Kild cannot download them yet, so they have to be put on this machine by hand.",
+    "steps": [
+      {
+        "text": "Build both, or get them from a machine that has them: the docs have each command"
+      },
+      {
+        "text": "Put them where the message says, under exactly those names"
+      },
+      {
+        "text": "Restart the agent. Running services go on",
+        "command": "sudo systemctl restart kild-agent"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx#the-kernel-and-kild-init",
+    "match": "every microVM starts with (is|are) not on this machine"
+  },
+  {
+    "code": "microvm_volume_driver",
+    "title": "This volume is not one a microVM can mount",
+    "why": "A microVM mounts disk images (v/image). This volume is a directory of the driver for containers: the backend was changed without the volume driver.",
+    "steps": [
+      {
+        "text": "Make a backup of the volume: it starts empty on the other driver"
+      },
+      {
+        "text": "In the service's Settings › Deploy, set Container backend to Default and then to microvm again, which picks the driver too. In a project file, set bindings.volumeDriver"
+      },
+      {
+        "text": "Deploy, and restore the backup into the volume"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx#a-service-cannot-be-moved-to-microvms",
+    "match": "has no disk image under [^\\n]*microVM"
+  },
+  {
+    "code": "microvm_volume_damaged",
+    "title": "The volume's filesystem is damaged",
+    "why": "The VM found errors on the volume's disk and did not mount it, so that nothing gets worse. A broken disk of the machine is the usual cause.",
+    "steps": [
+      {
+        "text": "Restore a backup into the volume (the volume's Backups tab)"
+      },
+      {
+        "text": "Without a backup: repair a copy of the disk on another machine, as the docs describe. Never on the server itself"
+      },
+      {
+        "text": "Look for disk errors",
+        "command": "sudo dmesg | grep -iE 'i/o error|ext4|nvme|ata' | tail -20"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx#repair-a-damaged-volume",
+    "match": "the filesystem of the volume [^\\n]* is damaged"
+  },
+  {
+    "code": "microvm_start_failed",
+    "title": "The service's VM did not start",
+    "why": "The VM ended or took too long before the service could start. A very busy machine, too little free memory, or a kernel or kild-init of another release are the usual causes.",
+    "steps": [
+      {
+        "text": "See whether the machine is out of memory or the kernel complains",
+        "command": "free -h; sudo dmesg | tail -30"
+      },
+      {
+        "text": "Raise the setting the message names (Settings › Components › microvm, Configure…), then deploy again"
+      },
+      {
+        "text": "Still failing: turn on Keep consoles in there, which writes down all the VM says"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx#a-service-does-not-start",
+    "match": "bootTimeoutMs in the|VM ended while it booted|prepareTimeoutMs|hostMemoryMiB\\) in|VM's monitor ended"
   },
   {
     "code": "dockerfile_missing",

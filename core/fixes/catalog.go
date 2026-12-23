@@ -17,6 +17,9 @@ var (
 	_, agentEnv  = host.SetEnv("kild-agent", "HTTPS_PROXY=http://<proxy>:<port>")
 )
 
+// microvms is the guide about c/microvm; its Troubleshooting has every message.
+const microvms = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx"
+
 // distro is one command per distribution family.
 func distro(deb, rpm string) []Step {
 	return []Step{{Text: "Debian / Ubuntu", Command: deb}, {Text: "Fedora / RHEL", Command: rpm}}
@@ -269,6 +272,15 @@ var builtin = []Pattern{
 		),
 		Docs: "https://man7.org/linux/man-pages/man7/inotify.7.html",
 	}},
+	{Match: `the disk is full: this image's disk could not be made`, Hint: Hint{
+		Code: "microvm_disk_full", Title: "No room to make the image's disk", Docs: microvms + "#disk-space",
+		Why: "A microVM starts from its image written as a disk. Making it takes about twice the unpacked size for a moment, and this machine has less than that free.",
+		Steps: steps(
+			do("See what is full (space and inodes)", "df -h / /var/lib && df -i / /var/lib"),
+			do("Remove every image no workload uses, those of today included", "sudo kild agent images prune --min-age 1s"),
+			do("Then deploy again"),
+		),
+	}},
 	{Match: `no space left on device|\bENOSPC\b|disk quota exceeded|not enough (free )?disk space`, Hint: Hint{
 		Code: "disk_full", Title: "The disk is full",
 		Why: "Images, build caches, logs or volumes filled the disk (or its inodes), so nothing new can be written.",
@@ -425,6 +437,15 @@ var builtin = []Pattern{
 			do("Stop that program, or pick another port (for Kild's own address: server.http.listen)"),
 		),
 	}},
+	{Match: `connect the VM to its network|nft_fwd_netdev|make the VM's network device`, Hint: Hint{
+		Code: "microvm_network", Title: "The microVM could not be connected to its network", Docs: microvms + "#a-service-does-not-start",
+		Why: "The kernel's modules for a VM's network are not loaded. Reduced cloud kernels sometimes lack them.",
+		Steps: steps(
+			do("Load them now and at every start", "sudo modprobe -a tun nft_fwd_netdev && printf 'tun\\nnft_fwd_netdev\\n' | sudo tee /etc/modules-load.d/kild-vm.conf"),
+			do("If a module does not exist, install your system's full kernel package and restart the machine. On Ubuntu:", "sudo apt-get install -y linux-generic"),
+			do("Then deploy again"),
+		),
+	}},
 	{Match: `(iptables|ip6tables|nftables|\bnft\b)[^\n]*(not found|No chain/target/match|can't initialize|Protocol not supported|Table does not exist|Could not fetch rule set|failed)`, Hint: Hint{
 		Code: "firewall_unavailable", Title: "The packet filter (iptables/nftables) could not be set up",
 		Why: "Kild's networking writes firewall rules. The iptables tools are missing, or the kernel modules for nftables and bridge filtering are not loaded (minimal kernels, some VPS and WSL kernels).",
@@ -442,13 +463,60 @@ var builtin = []Pattern{
 			do("Restart the agent: it removes interfaces left from a crash", restartAgent),
 		),
 	}},
-	{Match: `(open )?/dev/kvm[^\n]*(no such file|permission denied)|kvm[^\n]*not available|KVM is not supported`, Hint: Hint{
-		Code: "kvm_unavailable", Title: "Hardware virtualisation (KVM) is not available",
+	{Match: `(open )?/dev/kvm[^\n]*(no such file|permission denied)|kvm[^\n]*not available|KVM is not supported|has no /dev/kvm|/dev/kvm is missing|not given /dev/kvm|may not use /dev/kvm|does not let it run VMs of its own|does not offer virtualization|making a VM with it failed`, Hint: Hint{
+		Code: "kvm_unavailable", Title: "Hardware virtualisation (KVM) is not available", Docs: microvms + "#the-component-does-not-start",
 		Why: "This needs /dev/kvm: virtualisation is off in the BIOS, the host is a VM without nested virtualisation, or the user may not open /dev/kvm.",
 		Steps: steps(
 			do("Check that the CPU offers it (more than 0)", "grep -cE 'vmx|svm' /proc/cpuinfo"),
 			do("Load the module", "sudo modprobe -a kvm kvm_intel kvm_amd; ls -l /dev/kvm"),
 			do("A VM: turn on nested virtualisation for it. gVisor works without KVM on its default systrap platform."),
+		),
+	}},
+
+	// ---- microVMs (D357): their messages say what to do, the docs say more ----
+	{Match: `another program holds the processor's virtualization`, Hint: Hint{
+		Code: "kvm_busy", Title: "Another program holds the processor's virtualization", Docs: microvms + "#the-component-does-not-start",
+		Why: "Only one program can run VMs with the processor at a time, and VirtualBox or VMware has one running.",
+		Steps: steps(
+			do("Shut down their VMs"),
+			do("VirtualBox: unload its modules", "sudo modprobe -r vboxnetadp vboxnetflt vboxdrv"),
+			do("Restart the agent. Running services go on", restartAgent),
+		),
+	}},
+	{Match: `every microVM starts with (is|are) not on this machine`, Hint: Hint{
+		Code: "microvm_guest_missing", Title: "The microVMs' kernel or kild-init is missing", Docs: microvms + "#the-kernel-and-kild-init",
+		Why: "Every microVM starts with a kernel and a small first program, kild-init. This version of Kild cannot download them yet, so they have to be put on this machine by hand.",
+		Steps: steps(
+			do("Build both, or get them from a machine that has them: the docs have each command"),
+			do("Put them where the message says, under exactly those names"),
+			do("Restart the agent. Running services go on", restartAgent),
+		),
+	}},
+	{Match: `has no disk image under [^\n]*microVM`, Hint: Hint{
+		Code: "microvm_volume_driver", Title: "This volume is not one a microVM can mount", Docs: microvms + "#a-service-cannot-be-moved-to-microvms",
+		Why: "A microVM mounts disk images (v/image). This volume is a directory of the driver for containers: the backend was changed without the volume driver.",
+		Steps: steps(
+			do("Make a backup of the volume: it starts empty on the other driver"),
+			do("In the service's Settings › Deploy, set Container backend to Default and then to microvm again, which picks the driver too. In a project file, set bindings.volumeDriver"),
+			do("Deploy, and restore the backup into the volume"),
+		),
+	}},
+	{Match: `the filesystem of the volume [^\n]* is damaged`, Hint: Hint{
+		Code: "microvm_volume_damaged", Title: "The volume's filesystem is damaged", Docs: microvms + "#repair-a-damaged-volume",
+		Why: "The VM found errors on the volume's disk and did not mount it, so that nothing gets worse. A broken disk of the machine is the usual cause.",
+		Steps: steps(
+			do("Restore a backup into the volume (the volume's Backups tab)"),
+			do("Without a backup: repair a copy of the disk on another machine, as the docs describe. Never on the server itself"),
+			do("Look for disk errors", "sudo dmesg | grep -iE 'i/o error|ext4|nvme|ata' | tail -20"),
+		),
+	}},
+	{Match: `bootTimeoutMs in the|VM ended while it booted|prepareTimeoutMs|hostMemoryMiB\) in|VM's monitor ended`, Hint: Hint{
+		Code: "microvm_start_failed", Title: "The service's VM did not start", Docs: microvms + "#a-service-does-not-start",
+		Why: "The VM ended or took too long before the service could start. A very busy machine, too little free memory, or a kernel or kild-init of another release are the usual causes.",
+		Steps: steps(
+			do("See whether the machine is out of memory or the kernel complains", "free -h; sudo dmesg | tail -30"),
+			do("Raise the setting the message names (Settings › Components › microvm, Configure…), then deploy again"),
+			do("Still failing: turn on Keep consoles in there, which writes down all the VM says"),
 		),
 	}},
 

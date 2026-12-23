@@ -343,7 +343,7 @@ export function createMockHa(server: MockServer, machines: () => Node[], opts: {
       members: parts(l.members),
       voters: parts(l.voters),
       findings: lacks ? [{ code: "extensions_missing", what: "The group's image lacks postgis", why: "The database uses that, and a member without it does not start or can't answer.", fix: "Build the group's image on yours and use that: docker build --build-arg BASE=postgis/postgis:17-3.5 -t <registry>/postgres-ha:17 https://github.com/oxums/kild.git#master:images/postgres-ha, then docker push <registry>/postgres-ha:17, then kild config set pgha.image <registry>/postgres-ha:{major}.", blocks: true }] : [],
-      image: "ghcr.io/lu2000luk/kild-postgres-ha:17",
+      image: "ghcr.io/oxums/kild-postgres-ha:17",
       sizeBytes: db.volumes[0]?.usedBytes ?? 0,
       restarts: !g?.ready || g.level !== l.level || nodes(g.members) !== [...l.members].sort().join() || nodes(g.voters) !== [...l.voters].sort().join(),
     };

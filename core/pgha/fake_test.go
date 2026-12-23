@@ -1311,7 +1311,7 @@ func must(t *testing.T, err error) {
 	}
 }
 
-const haImage = "ghcr.io/lu2000luk/kild-postgres-ha:18"
+const haImage = "ghcr.io/oxums/kild-postgres-ha:18"
 
 // newRig is a project with one database, "Main DB" at main-db.internal, on the server's machine.
 func newRig(t *testing.T, nodes ...string) *rig {

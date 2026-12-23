@@ -89,8 +89,13 @@ func (v vmTest) timed(s *containerv1.WorkloadSpec) (handle string, took time.Dur
 	return handle, 0, nil
 }
 
+// get asks the workload's server, which may not listen yet when its VM is running.
 func (v vmTest) get(handle, path string) string {
 	out, code := v.run(handle, "get", "http://127.0.0.1:8080"+path)
+	for end := time.Now().Add(10 * time.Second); code != 0 && strings.Contains(out, "connection refused") && time.Now().Before(end); {
+		time.Sleep(50 * time.Millisecond)
+		out, code = v.run(handle, "get", "http://127.0.0.1:8080"+path)
+	}
 	if code != 0 {
 		v.Errorf("get %s: %d %s", path, code, out)
 	}

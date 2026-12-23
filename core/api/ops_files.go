@@ -164,6 +164,93 @@ func systemPath(p string) bool {
 	return false
 }
 
+// fileMountPath cleans the path of a mounted file and refuses one that cannot
+// work. paths holds those of the service's other files.
+func fileMountPath(in string, paths map[string]bool, volumes []domain.VolumeAttachment) (string, error) {
+	p := strings.TrimSpace(in)
+	switch {
+	case !strings.HasPrefix(p, "/"):
+		return "", fmt.Errorf("%w: file path %q must be absolute (start with /)", store.ErrInvalid, in)
+	case slices.Contains(strings.Split(p, "/"), ".."):
+		return "", fmt.Errorf("%w: file path %q can't contain \"..\"; write the path it leads to", store.ErrInvalid, in)
+	case strings.HasSuffix(p, "/"):
+		return "", fmt.Errorf("%w: file path %q ends with /: give the file's name too, e.g. %snginx.conf", store.ErrInvalid, in, p)
+	}
+	if p = path.Clean(p); p == "/" || systemPath(p) {
+		return "", fmt.Errorf("%w: %s belongs to the runtime; mount the file somewhere else (not /, /proc, /sys or /dev)", store.ErrInvalid, p)
+	}
+	if paths[p] {
+		return "", problem(http.StatusConflict, "mount_path_taken", "Path taken", fmt.Sprintf("Two files are mounted at %s in this service.", p))
+	}
+	paths[p] = true
+	for _, v := range volumes {
+		if p == v.MountPath || strings.HasPrefix(p, v.MountPath+"/") {
+			return "", problem(http.StatusConflict, "file_in_volume", "Inside a volume", fmt.Sprintf("%s is inside the volume mounted at %s. Write the file into the volume instead, or mount it elsewhere.", p, v.MountPath))
+		}
+	}
+	return p, nil
+}
+
+func (s *Server) fileLimits(e *domain.Environment) (files, maxBytes int) {
+	chain := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: e.ProjectID}}
+	return setServiceFiles.Get(s.cfg, chain), deploy.SetFileMaxBytes.Get(s.cfg, chain)
+}
+
+func filesUnsupported(k domain.ResourceKind) error {
+	return problem(http.StatusUnprocessableEntity, "files_unsupported", "Files can't be mounted here", fmt.Sprintf("A %s has no process to mount files into.", k))
+}
+
+func tooManyFiles(limit int) error {
+	return problem(http.StatusUnprocessableEntity, "file_limit", "Too many files", fmt.Sprintf("A service can mount %d files (limits.service.files).", limit))
+}
+
+// checkFileMounts is prepareFiles for a whole resource of doc, whose secret
+// contents are encrypted already: their size is checked where they come in (iacFill).
+func (s *Server) checkFileMounts(e *domain.Environment, doc *domain.Document, r *domain.Resource) error {
+	if len(r.Files) == 0 {
+		return nil
+	}
+	if !deployable(r.Kind) {
+		return filesUnsupported(r.Kind)
+	}
+	limit, maxBytes := s.fileLimits(e)
+	if len(r.Files) > limit {
+		return tooManyFiles(limit)
+	}
+	paths := map[string]bool{}
+	for i := range r.Files {
+		f := &r.Files[i]
+		var err error
+		if f.Path, err = fileMountPath(f.Path, paths, r.Volumes); err != nil {
+			return err
+		}
+		sources := 0
+		for _, set := range []bool{f.Content != "" || f.Sealed, f.Variable != "", f.Shared != ""} {
+			if set {
+				sources++
+			}
+		}
+		if sources > 1 { // none is an empty file
+			return fmt.Errorf("%w: %s needs exactly one source: content, a variable, or a shared file", store.ErrInvalid, f.Path)
+		}
+		switch {
+		case f.Variable != "":
+			if err := vars.ValidateName(f.Variable); err != nil && !strings.HasPrefix(f.Variable, "KILD_") && !strings.HasPrefix(f.Variable, "RAILWAY_") {
+				return err
+			}
+		case f.Shared != "":
+			if _, ok := doc.SharedFiles[f.Shared]; !ok {
+				return fmt.Errorf("%w: %s: this environment has no shared file %q; make one first in the dashboard: Files › Mount a file › Shared", store.ErrInvalid, f.Path, f.Shared)
+			}
+		case !f.Sealed:
+			if err := checkContent(f.Path, f.Content, f.Encoding, maxBytes); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // prepareFiles validates a ResourcePatch's files against the draft, seals
 // new secret content, and leaves the stored list on rp for mergePatchOf.
 func (s *Server) prepareFiles(ctx context.Context, tx store.Tx, e *domain.Environment, draft *domain.Document, id string, rp *ResourcePatch) error {
@@ -172,12 +259,11 @@ func (s *Server) prepareFiles(ctx context.Context, tx store.Tx, e *domain.Enviro
 	}
 	cur := draft.Resources[id]
 	if !deployable(cur.Kind) {
-		return problem(http.StatusUnprocessableEntity, "files_unsupported", "Files can't be mounted here", fmt.Sprintf("A %s has no process to mount files into.", cur.Kind))
+		return filesUnsupported(cur.Kind)
 	}
-	chain := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: e.ProjectID}}
-	limit, maxBytes := setServiceFiles.Get(s.cfg, chain), deploy.SetFileMaxBytes.Get(s.cfg, chain)
+	limit, maxBytes := s.fileLimits(e)
 	if len(*rp.Files) > limit {
-		return problem(http.StatusUnprocessableEntity, "file_limit", "Too many files", fmt.Sprintf("A service can mount %d files (limits.service.files).", limit))
+		return tooManyFiles(limit)
 	}
 	old := map[string]domain.FileMount{}
 	for _, f := range cur.Files {
@@ -193,26 +279,9 @@ func (s *Server) prepareFiles(ctx context.Context, tx store.Tx, e *domain.Enviro
 	out := make([]domain.FileMount, 0, len(*rp.Files))
 	paths := map[string]bool{}
 	for _, in := range *rp.Files {
-		p := strings.TrimSpace(in.Path)
-		switch {
-		case !strings.HasPrefix(p, "/"):
-			return fmt.Errorf("%w: file path %q must be absolute (start with /)", store.ErrInvalid, in.Path)
-		case slices.Contains(strings.Split(p, "/"), ".."):
-			return fmt.Errorf("%w: file path %q can't contain \"..\"; write the path it leads to", store.ErrInvalid, in.Path)
-		case strings.HasSuffix(p, "/"):
-			return fmt.Errorf("%w: file path %q ends with /: give the file's name too, e.g. %snginx.conf", store.ErrInvalid, in.Path, p)
-		}
-		if p = path.Clean(p); p == "/" || systemPath(p) {
-			return fmt.Errorf("%w: %s belongs to the runtime; mount the file somewhere else (not /, /proc, /sys or /dev)", store.ErrInvalid, p)
-		}
-		if paths[p] {
-			return problem(http.StatusConflict, "mount_path_taken", "Path taken", fmt.Sprintf("Two files are mounted at %s in this service.", p))
-		}
-		paths[p] = true
-		for _, v := range volumes {
-			if p == v.MountPath || strings.HasPrefix(p, v.MountPath+"/") {
-				return problem(http.StatusConflict, "file_in_volume", "Inside a volume", fmt.Sprintf("%s is inside the volume mounted at %s. Write the file into the volume instead, or mount it elsewhere.", p, v.MountPath))
-			}
+		p, err := fileMountPath(in.Path, paths, volumes)
+		if err != nil {
+			return err
 		}
 		mode, err := parseMode(in.Mode)
 		if err != nil {

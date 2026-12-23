@@ -16,6 +16,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/envs"
 	"github.com/lu2000luk/kild/core/iac"
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
@@ -52,7 +53,7 @@ type IaCApplyResult struct {
 
 // IaCPullResult is the live project as a file.
 type IaCPullResult struct {
-	Content      string    `json:"content" doc:"The file, ready to save as .kild/project.yaml."`
+	Content      string    `json:"content" doc:"The file, ready to save as .kild/project.yaml (or kild.tf)."`
 	File         *iac.File `json:"file" doc:"The same file as JSON."`
 	Environments []string  `json:"environments"`
 	Base         string    `json:"base" doc:"The environment written as the base; the others are overrides of it."`
@@ -130,7 +131,7 @@ func (s *Server) registerIaC() {
 	type pullIn struct {
 		ID           string   `path:"id" doc:"Project id."`
 		Environments []string `query:"environment" doc:"Environments to export, by name (repeat or comma-separate). Default: all you can read."`
-		Format       string   `query:"format" enum:"yaml,json" default:"yaml"`
+		Format       string   `query:"format" enum:"yaml,json,terraform" default:"yaml" doc:"terraform: a configuration for the Terraform and OpenTofu provider, with import blocks."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "iac-pull", Method: http.MethodGet, Path: "/v1/projects/{id}/iac/pull", Tags: []string{"Infrastructure as code"},
 		Summary: "Export a project as a file", Description: "The live environments as a project file: the base environment (iac.pull.base_environment) in full and the others as overrides, secrets as placeholders, in a stable form (pulling twice gives the same bytes; planning it right away shows no changes)."},
@@ -141,7 +142,7 @@ func (s *Server) registerIaC() {
 			}
 			var out *IaCPullResult
 			err = s.st.Read(ctx, func(ops store.Ops) error {
-				out, err = s.iacPull(ctx, ops, p, in.ID, splitList(in.Environments), in.Format == "json")
+				out, err = s.iacPull(ctx, ops, p, in.ID, splitList(in.Environments), in.Format)
 				return err
 			})
 			if err != nil {
@@ -158,6 +159,7 @@ type iacRun struct {
 	roles   domain.Roles
 	p       *auth.Principal
 	envs    map[string]*domain.Environment // the project's environments the caller can read, by name
+	first   string                         // the oldest of them
 	targets []string                       // the file's environments to plan, sorted
 }
 
@@ -193,6 +195,7 @@ func (s *Server) iacScope(ctx context.Context, ops store.Ops, p *auth.Principal,
 	for _, e := range envs {
 		if run.can(authz.Read, e) {
 			run.envs[e.Name] = e
+			run.first = firstNonEmpty(run.first, e.Name)
 		}
 	}
 	if len(run.envs) == 0 && !run.can(authz.Read, nil) {
@@ -250,6 +253,7 @@ type iacSecrets struct {
 	ks               secrets.KeyStore
 	projectID, envID string
 	dry              bool
+	blind            bool // the caller may not edit: whether a sent value is the stored one is not theirs to learn
 }
 
 func (x iacSecrets) Seal(owner, name, plain string) (string, error) {
@@ -260,6 +264,9 @@ func (x iacSecrets) Seal(owner, name, plain string) (string, error) {
 }
 
 func (x iacSecrets) Open(owner, name, sealed string) (string, error) {
+	if x.blind {
+		return "", errors.New("not for this caller")
+	}
 	return vars.NewOpener(x.sealer, x.ks, x.envID)(x.ctx, owner, name, sealed)
 }
 
@@ -277,7 +284,11 @@ func (s *Server) iacPlan(ctx context.Context, ops store.Ops, run *iacRun, in *Ia
 	if err != nil {
 		return nil, err
 	}
-	var envs []iac.EnvPlan
+	managed, err := iacManagedBy(ctx, ops, ids...)
+	if err != nil {
+		return nil, err
+	}
+	var plans []iac.EnvPlan
 	var problems []iac.Problem
 	var warnings []string
 	for _, n := range run.targets {
@@ -296,7 +307,7 @@ func (s *Server) iacPlan(ctx context.Context, ops store.Ops, run *iacRun, in *Ia
 			}
 			live, envID, base = domain.WithoutHA(rev.Document), e.ID, rev.Number // a file knows a group as one database (D360)
 		}
-		sec := iacSecrets{ctx: ctx, sealer: s.st.Sealer(), ks: ops, projectID: run.project.ID, envID: envID, dry: dry}
+		sec := iacSecrets{ctx: ctx, sealer: s.st.Sealer(), ks: ops, projectID: run.project.ID, envID: envID, dry: dry, blind: e != nil && !run.can(authz.Edit, e)}
 		ep, ps := iac.PlanEnv(n, envID, base, live, body, iac.Options{Secrets: sec, Env: in.Env})
 		ps = append(ps, s.placementProblems(body)...) // regions and nodes there are none of (ops_placement.go, D356)
 		if len(ps) > 0 {
@@ -306,7 +317,8 @@ func (s *Server) iacPlan(ctx context.Context, ops store.Ops, run *iacRun, in *Ia
 			}
 			continue
 		}
-		envs = append(envs, ep)
+		plans = append(plans, ep)
+		warnings = append(warnings, iacWarnManaged(&ep, live, managed)...)
 	}
 	if run.parsed.HasPR() { // validated, not stored: PR environments copy their base (open question in the P2 report)
 		body, err := run.parsed.Body(iac.PREnv)
@@ -324,7 +336,39 @@ func (s *Server) iacPlan(ctx context.Context, ops store.Ops, run *iacRun, in *Ia
 	if len(problems) > 0 {
 		return nil, &iac.Error{Problems: problems}
 	}
-	return iac.NewPlan(run.project.ID, envs, warnings), nil
+	return iac.NewPlan(run.project.ID, plans, warnings), nil
+}
+
+// iacWarnManaged says which resources the file would delete or change under the
+// tool that manages them (D376): both would undo each other for ever.
+func iacWarnManaged(ep *iac.EnvPlan, live *domain.Document, managed map[string]iacManagedRec) (out []string) {
+	if live == nil || len(ep.Resources) == 0 || len(managed) == 0 {
+		return nil
+	}
+	was := map[string]string{} // key → id
+	for id, k := range domain.EffectiveHostnames(live) {
+		was[k] = id
+	}
+	var gone, changed []string
+	tool := ""
+	for _, r := range ep.Resources {
+		m := managed[ep.EnvironmentID+"/"+was[r.Key]].view()
+		if m == nil {
+			continue
+		}
+		if tool = iacTool(m.By); r.Change == domain.ResourceRemoved {
+			gone = append(gone, r.Key)
+		} else {
+			changed = append(changed, r.Key)
+		}
+	}
+	if len(gone) > 0 {
+		out = append(out, fmt.Sprintf("%s: %s manages %s, and this file does not list it, so applying it deletes what %s made. Leave this environment out of the file, or manage it only here.", ep.Name, tool, strings.Join(gone, ", "), tool))
+	}
+	if len(changed) > 0 {
+		out = append(out, fmt.Sprintf("%s: %s manages %s too, and its next apply undoes these changes. Keep each environment in one of the two.", ep.Name, tool, strings.Join(changed, ", ")))
+	}
+	return out
 }
 
 // iacApply re-plans inside one transaction and writes each changed environment.
@@ -410,6 +454,11 @@ func (s *Server) iacApply(ctx context.Context, p *auth.Principal, projectID stri
 			if err != nil {
 				return err
 			}
+			if envs.NeedsApproval(e) && !run.can(authz.Manage, e) { // as for a draft (approvalGate); the rights are read already
+				return problem(http.StatusConflict, "approval_required", "Approval required",
+					fmt.Sprintf("“%s” is protected and its changes need approval from an owner, so nothing in the file was applied. "+
+						"Let an owner run this, or use an owner's token in the pipeline. Or leave “%s” out of the file and make the change in the dashboard: Review › Ask for approval.", e.Name, e.Name))
+			}
 			// sources.github.share (ops_envs_sources.go). shortcut: may read GitHub's repository list inside the tx
 			// when the cache is cold and sharing is restricted; move before the tx if applies get slow.
 			if err := s.repoGate(ctx, p, run.project.ID, newRepos(head.Document, ep.Document)); err != nil {
@@ -434,6 +483,9 @@ func (s *Server) iacApply(ctx context.Context, p *auth.Principal, projectID stri
 				return err
 			}
 			res.Revisions[ep.Name], docs[e.ID] = rev.Number, rev.Document
+			if err := tx.PutRecord(ctx, &store.Record{Kind: recIaCFile, ID: e.ID, Scope: "environment", ScopeID: e.ID, Data: mustJSON(map[string]any{})}); err != nil {
+				return err
+			}
 			if in.Deploy {
 				deps, err := s.iacDeploy(ctx, tx, e, head.Document, rev, msg)
 				if err != nil {
@@ -473,7 +525,7 @@ func stalePlan(now *iac.Plan, base map[string]int64) error {
 }
 
 // iacPull exports environments as a file.
-func (s *Server) iacPull(ctx context.Context, ops store.Ops, p *auth.Principal, projectID string, names []string, asJSON bool) (*IaCPullResult, error) {
+func (s *Server) iacPull(ctx context.Context, ops store.Ops, p *auth.Principal, projectID string, names []string, format string) (*IaCPullResult, error) {
 	run, err := s.iacScope(ctx, ops, p, projectID)
 	if err != nil {
 		return nil, err
@@ -518,7 +570,31 @@ func (s *Server) iacPull(ctx context.Context, ops store.Ops, p *auth.Principal, 
 		}
 	}
 	url := s.publicBase(ctx) + iac.SchemaPath
-	return &IaCPullResult{Content: string(iac.Render(f, url, asJSON)), File: f, Environments: names, Base: base, SchemaURL: url}, nil
+	out := &IaCPullResult{File: f, Environments: names, Base: base, SchemaURL: url}
+	if format == "terraform" {
+		tp := iac.TerraformProject{ID: run.project.ID, Name: run.project.Name, Description: run.project.Description, URL: s.publicBase(ctx), Kinds: iacKinds(), First: run.first}
+		for _, n := range names {
+			e := run.envs[n]
+			te := iac.TerraformEnvironment{ID: e.ID, Name: n, Protected: e.Protected, Body: bodies[n], Waits: map[string][]string{}}
+			if rev := heads[e.ID]; rev != nil {
+				doc := domain.WithoutHA(rev.Document)
+				keys := domain.EffectiveHostnames(doc)
+				for id, r := range doc.Resources {
+					for _, d := range r.DependsOn {
+						te.Waits[keys[id]] = append(te.Waits[keys[id]], keys[d.Service])
+					}
+				}
+			}
+			if e.Protection != nil {
+				te.Protection = e.Protection
+			}
+			tp.Environments = append(tp.Environments, te)
+		}
+		out.Content = string(iac.Terraform(tp))
+		return out, nil
+	}
+	out.Content = string(iac.Render(f, url, format == "json"))
+	return out, nil
 }
 
 // iacFail turns file problems into a 422 listing each with its line.

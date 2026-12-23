@@ -1,0 +1,627 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
+	cfake "github.com/lu2000luk/kild/plugins/container/fake"
+	vfake "github.com/lu2000luk/kild/plugins/volume/fake"
+)
+
+type iacMap = map[string]any
+
+type oneState struct {
+	Key, ID  string
+	Resource struct {
+		Kind      string
+		Variables map[string]any
+		Volumes   []iacMap
+		Bindings  iacMap
+		Spec      struct {
+			Source, Config iacMap
+		}
+	}
+	Managed *struct{ By string }
+}
+
+type oneResult struct {
+	Change      string
+	Fields      []struct{ Path string }
+	State       *oneState
+	Revision    int64
+	Deployments []iacMap
+	Missing     []struct{ Kind, Name string }
+	Approval    *struct{ Who, URL string }
+	Loses       string
+	Warnings    []string
+}
+
+type envState struct {
+	Revision        int64
+	Resources       []oneState
+	SharedVariables iacMap
+	ProjectFile     string
+}
+
+func image(ref string) iacMap { return iacMap{"source": iacMap{"image": ref}} }
+
+func webRes(more iacMap) iacMap {
+	r := iacMap{"kind": "service", "spec": image("nginx:1")}
+	for k, v := range more {
+		r[k] = v
+	}
+	return iacMap{"resource": r}
+}
+
+type oneEnv struct {
+	*client
+	env string
+}
+
+func (o oneEnv) at(key string) string { return "/v1/environments/" + o.env + "/iac/resources/" + key }
+
+func (o oneEnv) put(key string, body iacMap, hdr ...string) (out oneResult) {
+	o.h.t.Helper()
+	o.ok("PUT", o.at(key), body, &out, hdr...)
+	return out
+}
+
+func (o oneEnv) patch(key string, body iacMap) (out oneResult) {
+	o.h.t.Helper()
+	o.ok("PATCH", o.at(key), body, &out)
+	return out
+}
+
+func (o oneEnv) state() (out envState) {
+	o.h.t.Helper()
+	o.ok("GET", "/v1/environments/"+o.env+"/iac/resources", nil, &out)
+	return out
+}
+
+func (o oneEnv) editor(p created) oneEnv {
+	o.h.t.Helper()
+	dev := o.h.user(o.client, "dev@example.com", "user")
+	var u struct{ User struct{ ID string } }
+	dev.ok("GET", "/v1/session", nil, &u)
+	if err := o.h.st.PutMembership(store.WithActor(context.Background(), "system"), &domain.Membership{Scope: domain.MemberOfProject, ScopeID: p.Project.ID,
+		UserID: u.User.ID, Role: string(domain.ProjectEditor)}); err != nil {
+		o.h.t.Fatal(err)
+	}
+	return oneEnv{dev, o.env}
+}
+
+func (o oneEnv) protect() {
+	o.h.t.Helper()
+	o.ok("PATCH", "/v1/environments/"+o.env, iacMap{"protected": true, "protection": iacMap{"roles": []string{"editor"}, "requireApproval": true}}, nil)
+}
+
+func (o oneEnv) token(scopes ...string) oneEnv {
+	o.h.t.Helper()
+	var tok struct{ Secret string }
+	o.ok("POST", "/v1/me/tokens", iacMap{"type": "pat", "name": strings.Join(scopes, "-"), "scopes": scopes, "expiresAt": inAnHour()}, &tok)
+	return oneEnv{o.h.bearer(tok.Secret), o.env}
+}
+
+func inAnHour() string { return time.Now().Add(time.Hour).UTC().Format(time.RFC3339) }
+
+func oneHarness(t *testing.T) (oneEnv, created) {
+	h := newHarness(t)
+	owner := h.setupOwner()
+	p := owner.project("shop")
+	return oneEnv{owner, p.Environment.ID}, p
+}
+
+// Eight changes of eight resources at once all land, each as a revision (edge case 1).
+func TestOneResourceParallel(t *testing.T) {
+	o, _ := oneHarness(t)
+	var wg sync.WaitGroup
+	errs := make([]string, 8)
+	for i := range errs {
+		wg.Go(func() {
+			res := o.do("PUT", o.at(fmt.Sprintf("web-%d", i)), webRes(nil), nil)
+			if res.StatusCode != 200 {
+				b, _ := io.ReadAll(res.Body)
+				errs[i] = string(b)
+			}
+		})
+	}
+	wg.Wait()
+	st := o.state()
+	if strings.Join(errs, "") != "" || len(st.Resources) != 8 || st.Revision != 9 {
+		t.Fatalf("%v: %d resources at revision %d", errs, len(st.Resources), st.Revision)
+	}
+}
+
+// Domains of one service made at once do not undo each other.
+func TestOneResourceDomainsParallel(t *testing.T) {
+	o, _ := oneHarness(t)
+	o.put("web", webRes(nil))
+	var wg sync.WaitGroup
+	for i := range 5 {
+		wg.Go(func() {
+			o.do("PATCH", o.at("web"), iacMap{"domains": iacMap{fmt.Sprintf("s%d.example.com", i): iacMap{"kind": "custom"}}}, nil)
+		})
+	}
+	wg.Wait()
+	domains := func() []any { d, _ := o.state().Resources[0].Resource.Spec.Config["domains"].([]any); return d }
+	if len(domains()) != 5 {
+		t.Fatalf("domains %v", domains())
+	}
+	o.patch("web", iacMap{"domains": iacMap{"S1.example.com": nil, "s2.example.com": iacMap{"kind": "custom", "targetPort": 81}}})
+	if got := fmt.Sprint(domains()); len(domains()) != 4 || strings.Contains(got, "s1.") || !strings.Contains(got, "targetPort:81") {
+		t.Errorf("domains %v", got)
+	}
+	o.put("api", webRes(nil))
+	o.fails(409, "domain_taken", "PATCH", o.at("api"), iacMap{"domains": iacMap{"s2.example.com": iacMap{"kind": "custom"}}})
+	o.fails(422, "iac_invalid", "PATCH", o.at("api"), iacMap{"domains": iacMap{"s9.example.com": "x"}})
+}
+
+// Somebody's draft stays, and is not applied (edge case 2).
+func TestOneResourceLeavesDrafts(t *testing.T) {
+	o, _ := oneHarness(t)
+	id, before := o.stageService(o.env, "Mine")
+	if r := o.put("web", webRes(nil)); r.Change != "added" || r.State == nil || r.State.ID == "" || r.Revision != 2 {
+		t.Fatalf("result %+v", r)
+	}
+	var cs changeset
+	o.ok("GET", "/v1/environments/"+o.env+"/changeset", nil, &cs)
+	if len(cs.Changes) != len(before.Changes) || cs.Changes[0].ResourceID != id {
+		t.Errorf("draft %+v, was %+v", cs, before)
+	}
+	if st := o.state(); len(st.Resources) != 1 || st.Resources[0].Key != "web" {
+		t.Errorf("the draft was applied too: %+v", st)
+	}
+}
+
+// Repeating a change asks for one approval, and goes on once it is there (edge case 3).
+func TestOneResourceNeedsApproval(t *testing.T) {
+	o, p := oneHarness(t)
+	o.put("old", webRes(nil))
+	dev := o.editor(p)
+	o.protect()
+	type req struct {
+		ID, State string
+		Changes   int
+		Author    struct{ Name string }
+	}
+	open := func() (l []req) {
+		t.Helper()
+		o.ok("GET", "/v1/environments/"+o.env+"/change-requests?state=open", nil, &l)
+		return l
+	}
+	only := "If-None-Match: *"
+	body := webRes(iacMap{"variables": iacMap{"TOKEN": iacMap{"secret": true}}})
+	body["secrets"], body["managedBy"] = iacMap{"TOKEN": "hunter2"}, "terraform"
+
+	for range 3 {
+		pb := dev.fails(409, "approval_required", "PUT", dev.at("web"), body, only)
+		if !strings.Contains(pb.Detail, "run this again") || !strings.Contains(pb.Detail, "/p/"+p.Project.ID+"/e/"+o.env) {
+			t.Fatalf("detail %q", pb.Detail)
+		}
+	}
+	l := open()
+	if len(l) != 1 || l[0].Changes != 1 || len(o.state().Resources) != 1 {
+		t.Fatalf("requests %+v", l)
+	}
+	// A second resource joins the request, and the dashboard shows it as nobody's own draft.
+	dev.fails(409, "approval_required", "DELETE", dev.at("old")+"?confirmDestructive=true", nil)
+	if l = open(); len(l) != 1 || l[0].Changes != 2 {
+		t.Fatalf("requests %+v", l)
+	}
+	var cs changeset
+	if dev.ok("GET", "/v1/environments/"+o.env+"/changeset", nil, &cs); len(cs.Changes) != 0 {
+		t.Errorf("it became the caller's own draft: %+v", cs)
+	}
+	dev.fails(403, "", "POST", "/v1/change-requests/"+l[0].ID+"/approve", iacMap{})
+	o.ok("POST", "/v1/change-requests/"+l[0].ID+"/approve", iacMap{"confirmDestructive": true}, nil)
+	st := o.state()
+	if len(st.Resources) != 1 || st.Resources[0].Key != "web" {
+		t.Fatalf("after the approval: %+v", st)
+	}
+	// The same create goes on from there; anybody else's finds the key taken.
+	o.fails(409, "already_exists", "PUT", o.at("web"), body, only)
+	if r := dev.put("web", body, only); r.State == nil || r.State.ID != st.Resources[0].ID {
+		t.Errorf("not taken over: %+v", r)
+	}
+	if m := o.state().Resources[0].Managed; m == nil || m.By != "terraform" {
+		t.Errorf("managed %+v", m)
+	}
+	dev.fails(409, "already_exists", "PUT", dev.at("web"), body, only)
+
+	// Rejected: said once, with the reason, and asked again only when run again.
+	change := iacMap{"resource": iacMap{"spec": image("nginx:2")}}
+	dev.fails(409, "approval_required", "PATCH", dev.at("web"), change)
+	o.ok("POST", "/v1/change-requests/"+open()[0].ID+"/reject", iacMap{"reason": "Not on a Friday"}, nil)
+	if pb := dev.fails(409, "approval_rejected", "PATCH", dev.at("web"), change); !strings.Contains(pb.Detail, "Not on a Friday") || len(open()) != 0 {
+		t.Errorf("detail %q, open %+v", pb.Detail, open())
+	}
+	dev.fails(409, "approval_required", "PATCH", dev.at("web"), change)
+	if len(open()) != 1 {
+		t.Error("not asked again")
+	}
+	// What was rejected is nobody's pending change.
+	o.ok("POST", "/v1/change-requests/"+open()[0].ID+"/reject", iacMap{"reason": "Still not"}, nil)
+	var view struct{ OtherDrafts []iacMap }
+	if o.ok("GET", "/v1/environments/"+o.env+"/view", nil, &view); len(view.OtherDrafts) != 0 {
+		t.Errorf("a rejected change is shown as pending: %+v", view.OtherDrafts)
+	}
+	// Whoever may approve needs no approval, as with a draft.
+	if r := o.patch("web", iacMap{"resource": iacMap{"spec": image("nginx:3")}}); r.Change != "changed" {
+		t.Errorf("owner: %+v", r)
+	}
+}
+
+// Shared variables of one rejected request are answered for one by one.
+func TestRejectedSharedVariables(t *testing.T) {
+	o, p := oneHarness(t)
+	dev := o.editor(p)
+	o.protect()
+	at := "/v1/environments/" + o.env + "/iac/shared-variables/"
+	for _, n := range []string{"A", "B"} {
+		dev.fails(409, "approval_required", "PUT", at+n, iacMap{"value": "1"})
+	}
+	var l []struct{ ID string }
+	o.ok("GET", "/v1/environments/"+o.env+"/change-requests?state=open", nil, &l)
+	o.ok("POST", "/v1/change-requests/"+l[0].ID+"/reject", iacMap{"reason": "No"}, nil)
+	for _, n := range []string{"A", "B"} {
+		dev.fails(409, "approval_rejected", "PUT", at+n, iacMap{"value": "1"})
+	}
+	dev.fails(409, "approval_required", "PUT", at+"A", iacMap{"value": "1"})
+}
+
+// Dry runs change nothing and say what would happen, read access is enough.
+func TestOneResourceDryRun(t *testing.T) {
+	o, p := oneHarness(t)
+	dev := o.editor(p)
+	read := o.token("read")
+	b := webRes(nil)
+	b["dryRun"], b["deploy"] = true, true
+	if r := read.put("web", b); r.Change != "added" || r.State == nil || r.Approval != nil {
+		t.Errorf("dry run %+v", r)
+	}
+	if st := o.state(); st.Revision != 1 || len(st.Resources) != 0 {
+		t.Errorf("it changed something: %+v", st)
+	}
+	read.fails(403, "forbidden", "PUT", read.at("web"), webRes(nil))
+	o.protect()
+	if r := dev.put("web", b); r.Approval == nil || r.Approval.Who == "" || !strings.Contains(r.Approval.URL, o.env) {
+		t.Errorf("protected: %+v", r)
+	}
+	var l []iacMap
+	if o.ok("GET", "/v1/environments/"+o.env+"/change-requests", nil, &l); len(l) != 0 {
+		t.Error("a dry run asked for approval")
+	}
+	// Somebody who may only read learns nothing about a stored secret by guessing it.
+	sec := webRes(iacMap{"variables": iacMap{"S": iacMap{"secret": true}}})
+	sec["secrets"] = iacMap{"S": "hunter2"}
+	o.put("sec", sec)
+	sec["dryRun"] = true
+	if mine, other := o.put("sec", sec), read.put("sec", sec); mine.Change != "none" || other.Change != "changed" {
+		t.Errorf("the owner sees %s, a reader %s", mine.Change, other.Change)
+	}
+	h := webRes(iacMap{"variables": iacMap{"DB": "${{ db.DATABASE_URL }}"}, "volumes": []iacMap{{"volume": "data", "mountPath": "/data"}}})
+	h["dryRun"] = true
+	if r := read.put("web", h); len(r.Missing) != 2 {
+		t.Errorf("missing %+v", r.Missing)
+	}
+}
+
+// A token that may only stage is refused before anything is written (edge case 4).
+func TestOneResourceStageOnly(t *testing.T) {
+	o, _ := oneHarness(t)
+	bot := o.token("read", "stage")
+	if pb := bot.fails(403, "forbidden", "PUT", bot.at("web"), webRes(nil)); !strings.Contains(pb.Detail, "kild tokens create") {
+		t.Errorf("detail %q", pb.Detail)
+	}
+	noDeploy := o.token("read", "edit")
+	b := webRes(nil)
+	b["deploy"] = true
+	noDeploy.fails(403, "forbidden", "PUT", noDeploy.at("web"), b)
+	if st := o.state(); st.Revision != 1 {
+		t.Error("written before it was refused")
+	}
+	if r := noDeploy.put("web", webRes(nil)); r.Change != "added" {
+		t.Errorf("without deploy: %+v", r)
+	}
+}
+
+// Secrets: sealed, never sent back, kept when not sent, gone when taken away (edge case 5).
+func TestOneResourceSecrets(t *testing.T) {
+	o, _ := oneHarness(t)
+	b := webRes(iacMap{"variables": iacMap{"PLAIN": "1"}})
+	b["secrets"] = iacMap{"KEY": "hunter2", "GEN": "${{ secret(24) }}"}
+	res := o.do("PUT", o.at("web"), b, nil)
+	raw, _ := io.ReadAll(res.Body)
+	if res.StatusCode != 200 || strings.Contains(string(raw), "hunter2") {
+		t.Fatalf("%d %s", res.StatusCode, raw)
+	}
+	head := func() map[string]domain.Variable {
+		t.Helper()
+		r, err := o.h.st.GetRevision(context.Background(), o.env, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range r.Document.Resources {
+			return x.Variables
+		}
+		return nil
+	}
+	was := head()
+	if !was["KEY"].Sealed || !was["GEN"].Sealed || strings.Contains(was["KEY"].Value, "hunter2") {
+		t.Fatalf("not sealed: %+v", was)
+	}
+	if r := o.patch("web", iacMap{"resource": iacMap{"variables": iacMap{"PLAIN": "2"}}}); r.Change != "changed" || head()["KEY"] != was["KEY"] || head()["GEN"] != was["GEN"] {
+		t.Errorf("secrets moved: %+v", r)
+	}
+	if r := o.patch("web", iacMap{"resource": iacMap{"variables": iacMap{"KEY": nil}}}); r.Change != "changed" || len(head()) != 2 {
+		t.Errorf("not taken away: %+v %+v", r, head())
+	}
+	if pb := o.fails(422, "iac_invalid", "PATCH", o.at("web"), iacMap{"resource": iacMap{"variables": iacMap{"NEW": iacMap{"secret": true}}}}); !strings.Contains(pb.Detail, "NEW") {
+		t.Errorf("detail %q", pb.Detail)
+	}
+	// A shared one, and a variable that keeps its scope.
+	at := "/v1/environments/" + o.env + "/iac/shared-variables/API_KEY"
+	o.ok("PUT", at, iacMap{"value": "s3cret", "secret": true, "scope": "run"}, nil)
+	var v iacMap
+	if o.ok("GET", at, nil, &v); v["value"] != nil || v["secret"] != true {
+		t.Errorf("shared %+v", v)
+	}
+	o.fails(409, "already_exists", "PUT", at, iacMap{"value": "x"}, "If-None-Match: *")
+	o.patch("web", iacMap{"resource": iacMap{"sharedVariables": []string{"API_KEY"}}})
+	o.fails(422, "iac_invalid", "DELETE", at, nil)
+	o.patch("web", iacMap{"resource": iacMap{"sharedVariables": nil}})
+	o.ok("DELETE", at, nil, nil)
+	o.fails(404, "", "GET", at, nil)
+}
+
+// Edge case 7: naming what is not there changes nothing and says what.
+func TestOneResourceReferenceToMissing(t *testing.T) {
+	o, _ := oneHarness(t)
+	pb := o.fails(422, "reference_missing", "PUT", o.at("web"), webRes(iacMap{"variables": iacMap{"DB": "${{ db.DATABASE_URL }}"}}))
+	if !strings.Contains(pb.Detail, "db") || !strings.Contains(pb.Detail, "depends_on") || o.state().Revision != 1 {
+		t.Errorf("detail %q", pb.Detail)
+	}
+}
+
+// Edge cases 8 and 9: what holds data goes only when that is said, and never while in use.
+func TestVolumeInUse(t *testing.T) {
+	o, _ := oneHarness(t)
+	o.put("data", iacMap{"resource": iacMap{"kind": "volume", "spec": iacMap{"config": iacMap{"sizeBytes": 1 << 30}}}})
+	o.put("web", webRes(iacMap{"volumes": []iacMap{{"volume": "data", "mountPath": "/data"}}, "variables": iacMap{"A": "1"}}))
+	o.put("api", webRes(iacMap{"variables": iacMap{"W": "${{ web.A }}"}}))
+	pb := o.fails(409, "volume_attached", "DELETE", o.at("data")+"?confirmDestructive=true", nil)
+	if !strings.Contains(pb.Detail, "web") {
+		t.Errorf("detail %q", pb.Detail)
+	}
+	// Smaller would cut data off, as when it is staged.
+	o.fails(422, "", "PATCH", o.at("data"), iacMap{"resource": iacMap{"spec": iacMap{"config": iacMap{"sizeBytes": 256 << 20}}}})
+	o.fails(422, "iac_invalid", "PATCH", o.at("data"), iacMap{"resource": iacMap{"kind": "service"}})
+	o.fails(428, "confirmation_required", "DELETE", o.at("web"), nil)
+	var r oneResult
+	if o.ok("DELETE", o.at("web")+"?dryRun=true", nil, &r); r.Change != "removed" || len(r.Warnings) != 1 || !strings.Contains(r.Warnings[0], "api") || r.Loses != "" {
+		t.Errorf("dry run %+v", r)
+	}
+	o.ok("DELETE", o.at("web")+"?confirmDestructive=true", nil, &r)
+	if pb := o.fails(428, "confirmation_required", "DELETE", o.at("data"), nil); !strings.Contains(pb.Detail, "every file") {
+		t.Errorf("detail %q", pb.Detail)
+	}
+	o.ok("DELETE", o.at("data")+"?confirmDestructive=true", nil, nil)
+	o.fails(404, "", "DELETE", o.at("data")+"?confirmDestructive=true", nil)
+}
+
+// Edge case 10: another key is another hostname, not another resource.
+func TestRenameKey(t *testing.T) {
+	o, _ := oneHarness(t)
+	id := o.put("db", iacMap{"resource": iacMap{"kind": "database", "name": "Main", "spec": image("postgres:17"), "variables": iacMap{"A": "1"}}}).State.ID
+	o.put("web", webRes(iacMap{"variables": iacMap{"BY_KEY": "${{ db.A }}", "BY_NAME": "${{ Main.A }}"}}))
+	r := o.patch("db", iacMap{"key": "main-db", "dryRun": true})
+	if r.Change != "changed" || len(r.Fields) != 1 || r.Fields[0].Path != "/key" || len(r.Warnings) != 1 || !strings.Contains(r.Warnings[0], ": web.BY_KEY.") {
+		t.Errorf("dry run %+v", r)
+	}
+	for i := range 2 {
+		r = o.patch("db", iacMap{"key": "main-db", "resource": iacMap{"variables": iacMap{"A": "2"}}})
+		if want := []string{"changed", "none"}[i]; r.Change != want || r.State.ID != id || r.State.Key != "main-db" {
+			t.Errorf("%d: %+v", i, r)
+		}
+	}
+	o.fails(422, "iac_invalid", "PATCH", o.at("web"), iacMap{"key": "main-db"})
+	o.fails(404, "", "GET", o.at("db"), nil)
+}
+
+// Edge case 15: a change that is there already makes no revision, and a repeated request is one request.
+func TestRepeatedPut(t *testing.T) {
+	o, _ := oneHarness(t)
+	key := []string{"If-None-Match: *", "Idempotency-Key: k1"}
+	a := o.put("web", webRes(nil), key...)
+	res := o.do("PUT", o.at("web"), webRes(nil), nil, key...)
+	if a.Change != "added" || res.StatusCode != 200 || res.Header.Get("Idempotent-Replayed") != "true" {
+		t.Errorf("%+v, then %d", a, res.StatusCode)
+	}
+	if r := o.put("web", webRes(nil)); r.Change != "none" || r.Revision != 2 || len(r.Fields) != 0 {
+		t.Errorf("again: %+v", r)
+	}
+	pb := o.fails(409, "already_exists", "PUT", o.at("web"), webRes(nil), "If-None-Match: *")
+	if !strings.Contains(pb.Detail, "service") {
+		t.Errorf("detail %q", pb.Detail)
+	}
+}
+
+// The checks of staging are these: every value the dashboard refuses, this refuses.
+func TestOneResourceSameChecks(t *testing.T) {
+	o, _ := oneHarness(t)
+	o.put("web", webRes(nil))
+	base := "/v1/environments/" + o.env + "/changeset/changes"
+	id := o.state().Resources[0].ID
+	for name, cfg := range map[string]iacMap{
+		"range":      {"replicas": -1},
+		"enum":       {"restartPolicy": "sometimes"},
+		"cron":       {"release": iacMap{"strategy": "nonsense"}},
+		"bad domain": {"domains": []iacMap{{"kind": "custom", "host": "not a host"}}},
+	} {
+		staged := o.do("POST", base, iacMap{"op": "update", "resourceId": id, "patch": iacMap{"config": cfg}}, nil)
+		var pb problem
+		one := o.do("PATCH", o.at("web"), iacMap{"resource": iacMap{"spec": iacMap{"config": cfg}}}, &pb)
+		if staged.StatusCode < 400 || one.StatusCode != staged.StatusCode {
+			raw, _ := io.ReadAll(staged.Body)
+			t.Errorf("%s: %d %s, staged %d %s", name, one.StatusCode, pb.Detail, staged.StatusCode, raw)
+		}
+	}
+	// Mounted files, too.
+	o.put("data", iacMap{"resource": iacMap{"kind": "volume"}})
+	for _, c := range []struct {
+		status int
+		file   iacMap
+	}{{422, iacMap{"path": "etc/a", "content": "x"}}, {422, iacMap{"path": "/etc/../a", "content": "x"}}, {422, iacMap{"path": "/proc/a", "content": "x"}}, {409, iacMap{"path": "/data/a", "content": "x"}},
+		{422, iacMap{"path": "/a", "content": "not base64!", "encoding": "base64"}}, {422, iacMap{"path": "/a", "content": "x", "variable": "A"}}, {422, iacMap{"path": "/a", "shared": "nope"}}} {
+		o.fails(c.status, "", "PUT", o.at("web"), webRes(iacMap{"volumes": []iacMap{{"volume": "data", "mountPath": "/data"}}, "files": []iacMap{c.file}}))
+	}
+	// Generated names and ports are filled in as when staged, and stay.
+	gen := iacMap{"resource": iacMap{"spec": iacMap{"config": iacMap{"domains": []iacMap{{"kind": "generated"}, {"kind": "tcp", "port": 25565}}}}}}
+	r := o.patch("web", gen)
+	first, _ := json.Marshal(r.State.Resource.Spec.Config["domains"])
+	if !strings.Contains(string(first), "publicPort") || !strings.Contains(string(first), `"host"`) {
+		t.Fatalf("not filled in: %s", first)
+	}
+	if again := o.patch("web", gen); again.Change != "none" {
+		b, _ := json.Marshal(again.State.Resource.Spec.Config["domains"])
+		t.Errorf("another address: %s, was %s", b, first)
+	}
+}
+
+// A change through the API never makes tokens valid again that "Rotate tokens" ended.
+func TestRotationStays(t *testing.T) {
+	o, _ := oneHarness(t)
+	kv := func(cfg iacMap) iacMap {
+		return iacMap{"resource": iacMap{"kind": "kv", "spec": iacMap{"config": cfg}}}
+	}
+	o.put("cache", kv(iacMap{"tokenGeneration": 2}))
+	o.put("cache", kv(iacMap{"defaultTtl": 60000}))
+	o.patch("cache", kv(iacMap{"tokenGeneration": 1}))
+	if got := o.patch("cache", kv(iacMap{"tokenGeneration": nil})).State.Resource.Spec.Config["tokenGeneration"]; got != 2.0 {
+		t.Errorf("generation %v", got)
+	}
+}
+
+// A volume that leaves its size group keeps a size of its own.
+func TestVolumeLeavesGroup(t *testing.T) {
+	o, _ := oneHarness(t)
+	id := o.put("data", iacMap{"resource": iacMap{"kind": "volume", "spec": iacMap{"config": iacMap{"sizeBytes": 1 << 30}}}}).State.ID
+	changes := "/v1/environments/" + o.env + "/changeset/changes"
+	var cs struct{ Changes []struct{ ID string } }
+	o.ok("POST", changes, iacMap{"op": "group", "group": iacMap{"name": "Media", "maxBytes": 5 << 30}}, &cs)
+	gid := cs.Changes[0].ID[strings.LastIndex(cs.Changes[0].ID, "/")+1:]
+	o.ok("POST", changes, iacMap{"op": "update", "resourceId": id, "patch": iacMap{"volumeGroup": gid}}, nil)
+	o.ok("POST", "/v1/environments/"+o.env+"/changeset/apply", iacMap{"deploy": false}, nil)
+	r := o.patch("data", iacMap{"resource": iacMap{"volumeGroup": nil}})
+	if got := r.State.Resource.Spec.Config["sizeBytes"]; got != float64(5<<30) {
+		t.Errorf("size %v, %+v", got, r)
+	}
+}
+
+// A backend for microVMs brings the volume driver it needs, as when it is staged, and takes it away again.
+func TestOneResourceVolumeDriver(t *testing.T) {
+	h := newHarness(t)
+	h.as("c/disks", cfake.New, "netns", "volume.block")
+	h.as("v/disks", vfake.New, "volume.block")
+	h.fakes()
+	ctx := store.WithActor(context.Background(), "system")
+	add := func(id string) string {
+		sn, err := h.host.Create(ctx, component.CreateRequest{ID: domain.NewID(domain.PrefixComponent), Component: id, Name: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sn.ID
+	}
+	vms, disks := add("c/disks"), add("v/disks")
+	owner := h.setupOwner()
+	o := oneEnv{owner, owner.project("vols").Environment.ID}
+	o.put("data", iacMap{"resource": iacMap{"kind": "volume"}})
+	o.put("db", webRes(iacMap{"volumes": []iacMap{{"volume": "data", "mountPath": "/data"}}}))
+	bindings := func(r oneResult) iacMap { return r.State.Resource.Bindings }
+	if b := bindings(o.patch("db", iacMap{"resource": iacMap{"bindings": iacMap{"backend": vms}}})); b["backend"] != vms || b["volumeDriver"] != disks {
+		t.Fatalf("the driver did not follow the microVM: %v", b)
+	}
+	if b := bindings(o.patch("db", iacMap{"resource": iacMap{"bindings": iacMap{"backend": nil}}})); len(b) != 0 {
+		t.Fatalf("back on containers with a driver of disk images: %v", b)
+	}
+	o.fails(422, "binding_unsupported", "PATCH", o.at("db"), iacMap{"resource": iacMap{"bindings": iacMap{"builder": vms}}})
+}
+
+// Two tools on one environment: each says so (edge case 13).
+func TestFileAndProviderTogether(t *testing.T) {
+	o, p := oneHarness(t)
+	b := webRes(nil)
+	b["managedBy"] = "terraform"
+	id := o.put("web", b).State.ID
+	base := "/v1/projects/" + p.Project.ID + "/iac/"
+	file := "version: 1\nresources:\n  api:\n    kind: service\n    spec: { source: { image: nginx } }\nenvironments: { production: {} }\n"
+	var plan struct {
+		Hash     string
+		Warnings []string
+	}
+	o.ok("POST", base+"plan", iacMap{"content": file}, &plan)
+	if !slices.ContainsFunc(plan.Warnings, func(w string) bool { return strings.Contains(w, "Terraform manages web") }) {
+		t.Errorf("warnings %v", plan.Warnings)
+	}
+	if o.state().ProjectFile != "" {
+		t.Error("a plan is no project file")
+	}
+	var items struct{ Items []struct{ ID, By string } }
+	if o.ok("GET", "/v1/environments/"+o.env+"/iac/managed", nil, &items); len(items.Items) != 1 || items.Items[0].ID != id || items.Items[0].By != "terraform" {
+		t.Errorf("managed %+v", items)
+	}
+	o.ok("POST", base+"apply", iacMap{"content": file, "hash": plan.Hash, "confirmDestructive": true}, nil)
+	if o.state().ProjectFile == "" {
+		t.Error("nothing says that a file manages this environment")
+	}
+	b2 := webRes(nil)
+	b2["managedBy"] = "terraform"
+	id = o.put("web", b2).State.ID
+	o.ok("DELETE", "/v1/environments/"+o.env+"/iac/managed/"+id, nil, nil)
+	if o.ok("GET", "/v1/environments/"+o.env+"/iac/managed", nil, &items); len(items.Items) != 0 {
+		t.Errorf("still managed: %+v", items)
+	}
+}
+
+// A project file is no way around the approval of a protected environment.
+func TestProjectFileNeedsApproval(t *testing.T) {
+	o, p := oneHarness(t)
+	dev := o.editor(p)
+	o.protect()
+	base := "/v1/projects/" + p.Project.ID + "/iac/"
+	file := "version: 1\nresources:\n  api:\n    kind: service\n    spec: { source: { image: nginx } }\nenvironments: { production: {} }\n"
+	var plan struct{ Hash string }
+	dev.ok("POST", base+"plan", iacMap{"content": file}, &plan)
+	dev.fails(409, "approval_required", "POST", base+"apply", iacMap{"content": file, "hash": plan.Hash})
+	if o.state().Revision != 1 {
+		t.Error("applied")
+	}
+	o.ok("POST", base+"apply", iacMap{"content": file, "hash": plan.Hash}, nil)
+}
+
+// Deploying what changed, and stopping what was deleted.
+func TestOneResourceDeploys(t *testing.T) {
+	h := newHarness(t)
+	h.fakes()
+	owner := h.setupOwner()
+	o := oneEnv{owner, owner.project("shop").Environment.ID}
+	b := webRes(nil)
+	b["deploy"] = true
+	r := o.put("web", b)
+	if len(r.Deployments) != 1 {
+		t.Fatalf("deployments %+v", r)
+	}
+	if r = o.put("web", b); len(r.Deployments) != 0 || r.Change != "none" {
+		t.Errorf("deployed without a change: %+v", r)
+	}
+}

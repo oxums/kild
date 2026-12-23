@@ -49,6 +49,7 @@ func (s *Server) register() {
 	s.registerNotify()
 	s.registerIaC()
 	s.registerIaCTypes()
+	s.registerIaCResources() // one resource by its key, for Terraform (ops_iac_resource.go, D376)
 	s.registerTemplates()
 	s.registerTemplateHub()    // the hub page and workspace templates (ops_templates_hub.go, D287, D288)
 	s.registerTemplateExport() // Save as template (ops_templates_export.go, D289)

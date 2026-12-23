@@ -301,6 +301,10 @@ func (s *Server) approvalGate(ctx context.Context, p *auth.Principal, e *domain.
 	if err != nil || ok {
 		return err
 	}
+	return approvalRequired(e)
+}
+
+func approvalRequired(e *domain.Environment) error {
 	return problem(http.StatusConflict, "approval_required", "Approval required",
 		fmt.Sprintf("“%s” is protected and its changes need approval from an owner, so they were not applied. "+
 			"Ask for approval: Review › Ask for approval in the dashboard, or POST /v1/environments/%s/change-requests. Your staged changes are kept.", e.Name, e.ID))

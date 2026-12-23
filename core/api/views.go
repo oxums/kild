@@ -832,10 +832,13 @@ func (s *Server) draftViews(ctx context.Context, ops store.Ops, p *auth.Principa
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	if drafts, err = iacWaiting(ctx, ops, envID, drafts); err != nil {
+		return nil, nil, nil, err
+	}
 	var ids []string
 	for _, cs := range drafts {
 		if len(cs.Patches) > 0 && cs.AuthorID != "" {
-			ids = append(ids, cs.AuthorID)
+			ids = append(ids, cs.Person())
 		}
 	}
 	users := map[string]*domain.User{}
@@ -859,7 +862,7 @@ func (s *Server) draftViews(ctx context.Context, ops store.Ops, p *auth.Principa
 			}
 			continue
 		}
-		v.Author = authorView(cs.AuthorID, users[cs.AuthorID])
+		v.Author = authorView(cs.Person(), users[cs.Person()])
 		if cs.AuthorID == p.User.ID {
 			// Based on an older revision (someone applied, or an instant change of yours did, D74): show it
 			// on top of the head, as applying it would; the review rows stay relative to its base.
@@ -897,11 +900,11 @@ func (s *Server) changesetViewOf(ctx context.Context, ops store.Ops, cs *domain.
 func (s *Server) changesetViewAndDraft(ctx context.Context, ops store.Ops, cs *domain.Changeset, vc *viewCtx) (*ChangesetView, *domain.Document, error) {
 	v, draft, err := s.changesetViewFrom(ctx, ops, cs, vc, nil)
 	if v != nil && err == nil {
-		u, uerr := ops.GetUsers(ctx, []string{cs.AuthorID})
+		u, uerr := ops.GetUsers(ctx, []string{cs.Person()})
 		if uerr != nil {
 			return nil, nil, uerr
 		}
-		v.Author = authorView(cs.AuthorID, u[cs.AuthorID])
+		v.Author = authorView(cs.Person(), u[cs.Person()])
 	}
 	return v, draft, err
 }

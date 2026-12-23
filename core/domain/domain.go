@@ -315,6 +315,14 @@ type Changeset struct {
 	UpdatedAt       time.Time      `json:"updatedAt"`
 }
 
+// IaCDraft goes before the author of the draft that holds changes a tool made
+// (Terraform, D376) while they wait for approval: people have one draft per
+// environment, and that one is theirs.
+const IaCDraft = "iac:"
+
+// Person is the user behind a draft.
+func (c *Changeset) Person() string { return strings.TrimPrefix(c.AuthorID, IaCDraft) }
+
 // ---- components ----
 
 // ComponentInstance is one configured copy of a component.

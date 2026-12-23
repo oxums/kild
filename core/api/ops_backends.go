@@ -330,8 +330,7 @@ func (s *Server) prepareBackends(ctx context.Context, p *auth.Principal, e *doma
 	if rp == nil {
 		return nil, nil
 	}
-	raw, binds := rp.Bindings[AspectBackend]
-	if !binds && len(rp.Volumes) == 0 {
+	if _, binds := rp.Bindings[AspectBackend]; !binds && len(rp.Volumes) == 0 {
 		return nil, nil
 	}
 	doc, err := s.draftOrHead(ctx, p, e)
@@ -342,6 +341,16 @@ func (s *Server) prepareBackends(ctx context.Context, p *auth.Principal, e *doma
 	if cur == nil {
 		return nil, nil // stage says so
 	}
+	return s.backendsFor(ctx, e, doc, id, cur, rp)
+}
+
+// backendsFor is prepareBackends for a resource as cur describes it, which doc
+// does not have when it is new.
+func (s *Server) backendsFor(ctx context.Context, e *domain.Environment, doc *domain.Document, id string, cur *domain.Resource, rp *ResourcePatch) (*backendCheck, error) {
+	raw, binds := rp.Bindings[AspectBackend]
+	if !binds && len(rp.Volumes) == 0 {
+		return nil, nil
+	}
 	backend, own := "", cur
 	if raw != nil {
 		backend = strings.TrimSpace(*raw)
@@ -351,6 +360,7 @@ func (s *Server) prepareBackends(ctx context.Context, p *auth.Principal, e *doma
 		if binds {
 			own = nil // back to what it inherits
 		}
+		var err error
 		if backend, _, err = s.deploy.Binding(ctx, e, doc, own, deploy.KindContainer); err != nil {
 			return nil, err
 		}

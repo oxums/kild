@@ -270,7 +270,7 @@ func (s *Service) toEvent(ctx context.Context, ev domain.Event) *event {
 		if !ok {
 			return nil
 		}
-		data := ChangesetData{ID: cs.ID, Project: proj, Environment: env, Revision: cs.AppliedRevision, Message: cs.Message, AuthorID: cs.AuthorID, Resources: []string{}}
+		data := ChangesetData{ID: cs.ID, Project: proj, Environment: env, Revision: cs.AppliedRevision, Message: cs.Message, AuthorID: cs.Person(), Resources: []string{}}
 		for _, p := range cs.Patches {
 			if p.ResourceID != "" && !slices.Contains(data.Resources, p.ResourceID) {
 				data.Resources = append(data.Resources, p.ResourceID)

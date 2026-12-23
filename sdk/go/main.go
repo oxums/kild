@@ -92,7 +92,7 @@ func Main(f Factory) {
 func run(f Factory) int {
 	if os.Getenv(EnvMagic) != MagicValue {
 		fmt.Fprintln(os.Stderr, "This is a Kild component. It is started by kild, not by hand.\n"+
-			"To test it, run:  kild conformance --kind <kind> "+os.Args[0])
+			"To test it, run:  kild conformance "+os.Args[0])
 		return 1
 	}
 	if !speaks(os.Getenv(EnvProtocol), ProtocolVersion) {

@@ -4,7 +4,7 @@ A component is a program the Kild host starts. This list is the contract between
 
 ## Start
 
-1. **Only the host starts it.** Without `KILD_COMPONENT_MAGIC=6f1d3c2e-kild-component-v1` the program prints a hint on standard error that names `kild conformance`, prints nothing on standard output and exits with 1.
+1. **Only the host starts it.** Without `KILD_COMPONENT_MAGIC=6f1d3c2e-kild-component-v1` the program prints a hint on standard error with the exact `kild conformance` command for the way it was started, prints nothing on standard output and exits with 1.
 2. **One protocol version.** `KILD_COMPONENT_PROTOCOL` is a comma list of the versions the host speaks. If it is set and `1` is not in it, the program says both sides' versions on standard error and exits with 1. Empty: go on.
 3. **A token, or no start.** Without `KILD_COMPONENT_TOKEN` the program says so on standard error and exits with 1. It never serves without one: loopback TCP is open to every user of the machine.
 4. **Where it listens.** `KILD_COMPONENT_TRANSPORT` is `auto` (or empty), `unix` or `tcp`. `unix` and `auto` listen on `KILD_COMPONENT_SOCKET` (empty: `kild-c-<pid>.sock` in the temporary directory) after removing a stale socket there. When the socket cannot be made (Windows without support, a path longer than the system allows: 107 bytes on Linux, 103 on macOS), `auto` falls back to `127.0.0.1` with a free port and logs why; `unix` exits with 1 and an error that names the path, the reason and the settings to change (`component.socket.dir`, or `component.transport`).

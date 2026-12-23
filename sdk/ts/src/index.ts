@@ -303,7 +303,7 @@ export function serve<C = Record<string, Json>>(factory: (env: Env) => Plugin<C>
 async function main(factory: (env: Env) => Plugin | Promise<Plugin>) {
   const e = process.env;
   if (e.KILD_COMPONENT_MAGIC !== MAGIC) {
-    process.stderr.write(`This is a Kild component. It is started by kild, not by hand.\nTo test it, run:  kild conformance --kind <kind> ${process.argv.slice(1).join(" ")}\n`);
+    process.stderr.write(`This is a Kild component. It is started by kild, not by hand.\nTo test it, run:  kild conformance ${[process.execPath, ...process.argv.slice(1)].join(" ")}\n`);
     process.exit(1);
   }
   const speaks = (e.KILD_COMPONENT_PROTOCOL ?? "").split(",").map((s) => Number(s.trim()));

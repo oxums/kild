@@ -46,6 +46,9 @@ func TestSdkStart(t *testing.T) {
 				if code := r.exit(15 * time.Second); code != 1 {
 					t.Errorf("exit code %d, want 1", code)
 				}
+				if name == "by hand" && !strings.Contains(r.stderr.String(), "conformance "+strings.Join(s.args, " ")) {
+					t.Errorf("the command in %q does not start this component (%s)", r.stderr, s.args)
+				}
 				if r.stdout.String() != "" || !strings.Contains(r.stderr.String(), c.want) {
 					t.Errorf("stdout %q (want nothing), stderr %q (want %q)", r.stdout, r.stderr, c.want)
 				}

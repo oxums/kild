@@ -31,8 +31,8 @@ def serve(factory: Callable[[Env], Component]) -> NoReturn:
     """Runs the component; call it once, last. factory is your class, or a function that makes your component."""
     env = {k: os.environ.get("KILD_COMPONENT_" + k, "") for k in ("MAGIC", "PROTOCOL", "TOKEN", "TRANSPORT", "SOCKET", "INSTANCE", "STATE_DIR", "LOG_LEVEL")}
     if env["MAGIC"] != MAGIC:
-        command = f"{Path(sys.executable).name} {sys.argv[0]}"
-        sys.exit(f"This is a Kild component. It is started by kild, not by hand.\nTo test it, run:  kild conformance {command}")
+        # The whole path: another Python would not find the libraries of this one.
+        sys.exit(f"This is a Kild component. It is started by kild, not by hand.\nTo test it, run:  kild conformance {sys.executable} {sys.argv[0]}")
     if env["PROTOCOL"] and str(PROTOCOL) not in [v.strip() for v in env["PROTOCOL"].split(",")]:
         sys.exit(f'kild host speaks protocol "{env["PROTOCOL"]}"; this component speaks {PROTOCOL}. Update one of them.')
     log = _log.setup(env["LOG_LEVEL"])

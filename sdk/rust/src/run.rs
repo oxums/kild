@@ -40,7 +40,7 @@ pub fn main<C: Component>(new: impl FnOnce(Env) -> Result<C>) -> ! {
     let var = |name| env::var(name).unwrap_or_default();
     if var("KILD_COMPONENT_MAGIC") != MAGIC {
         let me = env::args().next().unwrap_or_default();
-        refuse(&format!("This is a Kild component. It is started by kild, not by hand.\nTo test it, run:  kild conformance --kind <kind> {me}"));
+        refuse(&format!("This is a Kild component. It is started by kild, not by hand.\nTo test it, run:  kild conformance {me}"));
     }
     let host = var("KILD_COMPONENT_PROTOCOL");
     if !host.is_empty() && !host.split(',').any(|v| v.trim().parse() == Ok(PROTOCOL)) {

@@ -717,7 +717,7 @@ func TestUpgradeDowngrade(t *testing.T) {
 	if problemCode(err) != "pg_downgrade" {
 		t.Fatal(err)
 	}
-	has(t, err.Error(), "dump", "kild backup now")
+	has(t, err.Error(), "Go back", "pg_dump")
 	x, err := r.act(ActRehearse, image("registry.example/db:stable"))
 	must(t, err)
 	r.failed(r.finish(x.ID), "pg_downgrade")

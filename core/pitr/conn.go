@@ -157,7 +157,7 @@ func loginProblem(l *backup.Live, user string, replication bool, err error) erro
 	switch {
 	case replication && code == "28000" && strings.Contains(err.Error(), "pg_hba.conf"):
 		return backup.NewProblem("replication_refused", l.Name+" refuses replication connections", "Its pg_hba.conf has no line that lets "+user+" replicate from the container's own loopback. "+pgMessage(err),
-			fmt.Sprintf("Add this line to its pg_hba.conf, then run SELECT pg_reload_conf(); in it: host replication %s 127.0.0.1/32 scram-sha-256. SHOW hba_file; names the file.", user), err)
+			fmt.Sprintf("Add this line to its pg_hba.conf, then run SELECT pg_reload_conf(); in it: host replication %s 127.0.0.1/32 scram-sha-256 (md5 in place of scram-sha-256 if SHOW password_encryption; says md5). SHOW hba_file; names the file.", user), err)
 	case replication && code == "42501", replication && code == "28000":
 		return backup.NewProblem("no_replication_right", user+" may not replicate", "Reading the log needs the REPLICATION right. "+pgMessage(err),
 			fmt.Sprintf(`Run this in %s as a superuser: ALTER ROLE "%s" WITH REPLICATION;`, l.Name, strings.ReplaceAll(user, `"`, `""`)), err)

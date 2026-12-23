@@ -475,7 +475,7 @@ func (s *Service) failRestore(ctx context.Context, r *store.Restore, w *restoreW
 		r.Steps[step].Message = err.Error()
 	}
 	r.Error = errOf(err, "restore_failed", "The restore failed")
-	s.logs.Printf(r.ID, "FAILED: %s — %s Fix: %s", r.Error.What, r.Error.Why, r.Error.Fix)
+	s.logs.Printf(r.ID, "FAILED: %s. %s Fix: %s", r.Error.What, r.Error.Why, r.Error.Fix)
 	r.State, r.Resumable = store.RestoreFailed, !slices.Contains(permanentCodes, r.Error.Code)
 	if r.Purpose == PurposeTest {
 		if t != nil {

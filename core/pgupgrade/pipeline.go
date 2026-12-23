@@ -115,7 +115,7 @@ func refuse(from, to int, image string) *backup.Problem {
 	switch {
 	case to < from:
 		return backup.NewProblem("pg_downgrade", fmt.Sprintf("Postgres %d can't go back to %d", from, to), "An older version does not read the data of a newer one, and what the newer one can do may not exist in it.",
-			"Take the data out as a dump and load it into a new, empty database: kild backup now <database> --wait, then create a Postgres "+strconv.Itoa(to)+" database and restore the backup into it. If you upgraded here a short while ago, use Go back instead.", nil)
+			"If you upgraded here a short while ago, use Go back. Otherwise create an empty Postgres "+strconv.Itoa(to)+" database next to it and copy the data with the tools of Postgres "+strconv.Itoa(from)+": pg_dump from this one into psql on the new one. A Kild backup does not load into an older version.", nil)
 	case to == from:
 		return backup.NewProblem("same_version", fmt.Sprintf("%s is Postgres %d too", image, to), "Within a major version the data stays as it is, so there is nothing to upgrade.", "Change the image and deploy: Settings, Image.", nil)
 	}
@@ -342,7 +342,11 @@ func (j *job) copyLive(ctx context.Context, w *backup.Workload) error {
 		p.Fix = `Add the line "host replication all 127.0.0.1/32 trust" to pg_hba.conf in its data directory, run SELECT pg_reload_conf(); and start again.`
 	case strings.Contains(low, "has already been removed"):
 		p.Code, p.What = "wal_removed", "The database wrote faster than it could be copied"
-		p.Fix = "Set wal_keep_size to a few gigabytes (ALTER SYSTEM SET wal_keep_size = '4GB'; SELECT pg_reload_conf();), or rehearse at a quieter time."
+		set := "wal_keep_size = '4GB'"
+		if j.w.From < 13 {
+			set = "wal_keep_segments = 256"
+		}
+		p.Fix = "Let it keep a few gigabytes of log: run in it, one at a time, ALTER SYSTEM SET " + set + "; SELECT pg_reload_conf(); Or rehearse at a quieter time."
 	}
 	return p
 }
@@ -668,7 +672,7 @@ func (j *job) compare(ctx context.Context) error {
 		j.log("  different: %s", d)
 	}
 	if n := len(c.Differences); n > 0 {
-		return backup.NewProblem("compare_failed", "The upgraded copy is not the same", fmt.Sprintf("%d things differ. First: %s.", n, strings.Join(c.Differences[:min(n, 3)], "; ")),
+		return backup.NewProblem("compare_failed", "The upgraded copy is not the same", fmt.Sprintf("Differences: %d. First: %s.", n, strings.Join(c.Differences[:min(n, 3)], "; ")),
 			"The log lists all of them. If it is an object you don't need, drop it and start again. Otherwise report it with kild doctor --bundle.", nil)
 	}
 	out, err := j.sh(ctx, j.new, "Moving the data into place", scriptFinish, map[string]string{"KILD_REL": j.w.NewRel}, "")

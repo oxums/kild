@@ -38,7 +38,7 @@ var (
 
 func init() {
 	for _, e := range []notify.EventType{
-		{Name: "pitr.gap", Group: "Backups", Title: "Gap in a continuous archive", Description: "Point-in-time recovery of a database lost a stretch of time and started a new archive.", Severity: notify.Critical},
+		{Name: "pitr.gap", Group: "Backups", Title: "Gap in a continuous archive", Description: "A stretch of time of a database can't be restored any more.", Severity: notify.Critical},
 		{Name: "pitr.lagging", Group: "Backups", Title: "Continuous archive is behind", Description: "A database's archive is further behind than pitr.lag_warn. Nothing is lost yet.", Severity: notify.Warning},
 		{Name: "pitr.slot_left", Group: "Backups", Title: "Replication slot left behind", Description: "Point-in-time recovery was turned off and Kild could not remove its replication slot, which keeps log in the database.", Severity: notify.Warning},
 		{Name: "pitr.recovered", Group: "Backups", Title: "Continuous archive caught up", Description: "An archive that was behind is complete again, without a gap.", Severity: notify.Info},
@@ -135,7 +135,7 @@ func (s *Server) registerPITR() {
 			if errors.As(err, &ask) {
 				return nil, problem(http.StatusPreconditionRequired, "confirmation_required", "This database has replication slots of its own",
 					"To keep an outage from filling the disk, Kild sets max_slot_wal_keep_size, and Postgres applies that to every slot: "+strings.Join(ask.Slots, ", ")+
-						". A replica that is away for longer than that has to be set up again. Repeat the request with \"confirm\": \"yes\", or set max_slot_wal_keep_size yourself first: Kild then leaves it alone.")
+						". A replica that is away for longer than that has to be set up again. If you set max_slot_wal_keep_size yourself first, Kild leaves it alone. Confirm to accept the limit.")
 			}
 			if err != nil {
 				return nil, s.fail(err)

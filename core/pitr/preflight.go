@@ -154,12 +154,12 @@ func check(name string, f *facts) *backup.Problem {
 	switch {
 	case f.Version < 130000:
 		return backup.NewProblem("version_too_old", name+" runs Postgres "+versionText(f.Version), "Point-in-time recovery needs Postgres 13 or later: older ones cannot limit the log a slot keeps, so an outage could fill the disk.",
-			"Upgrade it (its Type and image setting explains how), or keep using scheduled dumps.", nil)
+			"Upgrade it (Settings, Image, or kild db upgrade "+name+" --image postgres:18), or keep using scheduled dumps.", nil)
 	case f.Standby:
 		return backup.NewProblem("is_standby", name+" is a standby", "It replays another server's log and writes none of its own.", "Turn point-in-time recovery on for its primary.", nil)
 	case f.Settings["wal_level"].Value == "minimal":
 		return backup.NewProblem("wal_level", "wal_level is minimal", name+" writes too little to its log to rebuild it from there.",
-			"Run in it: ALTER SYSTEM SET wal_level = 'replica'; ALTER SYSTEM SET max_wal_senders = 10; "+restart, nil)
+			"Run in it, one at a time: ALTER SYSTEM SET wal_level = 'replica'; ALTER SYSTEM SET max_wal_senders = 10; "+restart, nil)
 	case f.num("max_wal_senders") < 2:
 		return backup.NewProblem("max_wal_senders", fmt.Sprintf("max_wal_senders is %d", f.num("max_wal_senders")), "The archive and its base backups need two replication connections to "+name+".", "Run in it: ALTER SYSTEM SET max_wal_senders = 10; "+restart, nil)
 	case int64(len(f.Slots)) >= f.num("max_replication_slots") && !hasOurs(f):
@@ -169,7 +169,7 @@ func check(name string, f *facts) *backup.Problem {
 		return backup.NewProblem("tablespaces", name+" has extra tablespaces", "A base backup is streamed as one archive, which Postgres only allows without extra tablespaces. It has: "+strings.Join(f.Tablespaces, ", ")+".",
 			"Move their tables back (ALTER TABLE ALL IN TABLESPACE … SET TABLESPACE pg_default;) and drop them, or keep using scheduled dumps, which work with tablespaces.", nil)
 	case f.Settings["fsync"].Value == "off":
-		return backup.NewProblem("fsync_off", "fsync is off in "+name, "After a crash its files and its log may disagree, and so would every restore.", "Run in it: ALTER SYSTEM SET fsync = 'on'; SELECT pg_reload_conf();", nil)
+		return backup.NewProblem("fsync_off", "fsync is off in "+name, "After a crash its files and its log may disagree, and so would every restore.", "Run in it, one at a time: ALTER SYSTEM SET fsync = 'on'; SELECT pg_reload_conf();", nil)
 	}
 	return nil
 }

@@ -413,7 +413,7 @@ func judge(l *liveInfo, p *probeInfo, r room, from, to int, needBytes int64, ima
 		add(Block, "extensions_older", "The new image has older extensions than this database", "What a newer version of an extension wrote, an older one may not read.", "Choose an image with the same or newer versions, for example a more recent tag of it.", stale...)
 	}
 	if len(p.NoLibs) > 0 {
-		add(Block, "libraries_missing", "The new image lacks libraries the server loads at start", "They are in shared_preload_libraries, and Postgres does not start without them.", "Choose an image that has them, or take them out: ALTER SYSTEM SET shared_preload_libraries = '...'; and restart.", p.NoLibs...)
+		add(Block, "libraries_missing", "The new image lacks libraries the server loads at start", "They are in shared_preload_libraries, and Postgres does not start without them.", "Choose an image that has them. Or name only the ones that stay, each in its own quotes (ALTER SYSTEM SET shared_preload_libraries = 'a', 'b';), and restart.", p.NoLibs...)
 	}
 	var dropped, fixed, where []string
 	inside := l.dataDir() + "/"

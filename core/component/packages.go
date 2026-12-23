@@ -415,7 +415,7 @@ func (h *Host) loadPackage(ctx context.Context, path, sum string, size int64) *P
 	if m.Run.Mode == ModeWasm {
 		if info := readInfo(kept); info != nil {
 			if h.opts.Wasm != nil { // else Describe says what is wrong
-				if _, err := h.opts.Wasm.Find(); err == nil {
+				if _, err := h.opts.Wasm.Find(ctx); err == nil {
 					h.storeInfo(def, info)
 				}
 			}

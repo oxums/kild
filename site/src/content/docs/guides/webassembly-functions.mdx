@@ -14,19 +14,27 @@ Triggers, domains, variables, logs, invocations and rollbacks are the same as fo
 ## What the server needs
 
 - Linux on amd64 or arm64, kernel 5.13 or newer with Landlock switched on (`landlock` is listed in `/sys/kernel/security/lsm`). Windows and macOS run it without a sandbox, which is fine for development only.
-- The program `f-wasm`. Kild looks for it next to its own program, on `PATH`, and in `~/.local/bin` of the user Kild runs as. **Settings → Components → f/wasm** shows whether it was found, and its `binary` setting takes another path.
+- The program `f-wasm`. Kild downloads it, checks it, and gets the next one with each update of Kild. You only need to do something [without internet or with a program of your own](#f-wasm-without-internet-or-your-own).
 
-<Aside type="caution">
-No release has the `f-wasm` program yet, so you build it on the server or copy it there. As the user Kild runs as, with git, a C compiler and [Rust](https://rustup.rs) installed:
+### f-wasm without internet, or your own
+
+On a machine with internet, download it for the server's kind of processor (`amd64` or `arm64`):
 
 ```sh
-cd "$(mktemp -d)" && git clone --depth 1 https://github.com/lu2000luk/kild . \
+kild helpers fetch f-wasm --os linux --arch amd64 --data ./usb
+```
+
+Copy the folder `usb/helpers/f-wasm` into `helpers` in Kild's data folder (`/var/lib/kild/helpers`), readable by the user Kild runs as. Kild finds it there by itself.
+
+An `f-wasm` that you put next to the `kild` program, on `PATH` or in `~/.local/bin` of Kild's user comes before the downloaded one, and Kild does not update it. **Did you build it before Kild could download it?** Then remove your copy: `rm ~/.local/bin/f-wasm`. The `binary` setting in **Settings → Components → f/wasm** takes any other path.
+
+To build it, with git, a C compiler and [Rust](https://rustup.rs) installed:
+
+```sh
+cd "$(mktemp -d)" && git clone --depth 1 https://github.com/oxums/kild . \
   && cd tools/f-wasm && cargo build --release \
   && mkdir -p ~/.local/bin && install -m 0755 target/release/f-wasm ~/.local/bin/f-wasm
 ```
-
-The component's page in Settings shows the same command, ready to copy.
-</Aside>
 
 ## Write it in the dashboard
 
@@ -622,7 +630,9 @@ A **501** "No fetch handler", "No scheduled handler" or "No queue handler" from 
 
 | What you see | Why | What to do |
 |---|---|---|
-| "f-wasm … was not found" on the component | The program is not on the server | [Build it](#what-the-server-needs), or set `binary` to where it is |
+| "f-wasm … is not on this server yet" on the component | Kild is downloading it | Wait a moment |
+| "f-wasm … could not be downloaded" | The server did not reach github.com, or the disk is full. The message says which | Check the internet and DNS: `curl -I https://github.com`. Kild tries again by itself. Without internet: [copy it there](#f-wasm-without-internet-or-your-own) |
+| "f-wasm … was not found" on the component | There is no release for this system: it is not Linux on amd64 or arm64 | [Build it](#f-wasm-without-internet-or-your-own), or set `binary` to where it is |
 | "the sandbox did not start" | The kernel is older than 5.13, or Landlock is off | Use a newer kernel, or add `landlock` to the `lsm=` boot option. `sandbox: best-effort` if only you deploy here |
 | "it is a core module" | The file is not a component yet | Build for `wasm32-wasip2`, or run `wasm-tools component new` on it |
 | "the component does not answer HTTP" | It exports something else, such as a command line program | Export `wasi:http/incoming-handler`; in Rust, `wasip2::http::proxy::export!` |

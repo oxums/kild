@@ -44,7 +44,7 @@ On arm64 only the parts around the VM are tested. Kild's tests have not started 
 
 1. Open **Settings › Components**, choose **Add**, and pick **microVMs** (`c/microvm`). If the machine has no KVM, or a program is missing, the form says so and shows the command. Then **Add** again. Kild adds **Disk image volumes** (`v/image`) with it, for the volumes of microVMs. In the list the two are called **microvm** and **image**.
 
-2. Put the kernel and the init program in place, if the component asks for them: see [the kernel and kild-init](#the-kernel-and-kild-init). Kild downloads Firecracker by itself.
+2. Wait a moment. Kild downloads Firecracker, [a kernel and kild-init](#the-kernel-and-kild-init). [No internet on that machine?](#without-internet)
 
 3. Check it. The component starts a small test VM each time it starts. Open the Doctor (⌘K › **Open doctor**) or run `kild doctor --remote`: the line **microvm: boot check** should say "boots a VM in …".
 
@@ -56,58 +56,17 @@ Through the API: `POST /v1/components` with `{"component": "c/microvm", "name": 
 
 ### The kernel and kild-init
 
-Every VM starts with two files: a Linux kernel (`kild-guest-kernel`) and the first program that runs on it (`kild-init`). They have releases of their own, named `microvm-guest-v…`. When your version of Kild lists one, it downloads and checks both, and you can skip this part.
+Every VM starts with two files: a Linux kernel (`kild-guest-kernel`) and the first program that runs on it (`kild-init`). Kild downloads and checks both the first time, like Firecracker, and gets new ones with each update of Kild. A VM that runs keeps what it started with until its next start.
 
-**No such release is out yet.** Until there is one, build the two files and copy them to the server. On amd64 (`uname -m` says `x86_64`):
-
-<Steps>
-
-1. Get Kild's source, at the version you run, on a Linux machine with the same kind of processor as the server. It needs about 6 GB of free space.
-
-2. Build the kernel, in the folder of the source. This takes some ten minutes.
-
-   ```sh
-   sudo apt-get install -y build-essential flex bison bc libelf-dev xz-utils curl
-   sh tools/guest-kernel/build.sh amd64 out
-   ```
-
-   The file is `out/kild-guest-kernel-<version>-amd64`.
-
-3. Build kild-init. It needs [Rust](https://rustup.rs).
-
-   ```sh
-   sudo apt-get install -y musl-tools
-   cd tools/kild-init
-   rustup toolchain install
-   rustup target add x86_64-unknown-linux-musl
-   CC_x86_64_unknown_linux_musl=musl-gcc cargo build --locked --release --target x86_64-unknown-linux-musl
-   ```
-
-   The file is `target/x86_64-unknown-linux-musl/release/kild-init`.
-
-4. Copy both to the server, and there into the component's folder, under these exact names:
-
-   ```sh
-   D=/var/lib/kild-agent/components/agent-microvm/helpers
-   sudo install -D -m 644 kild-guest-kernel-*-amd64 $D/kild-guest-kernel-amd64
-   sudo install -D -m 644 kild-init $D/kild-init-amd64
-   ```
-
-   If the component is not called **microvm**, its message names the folder.
-
-5. Restart the agent: `sudo systemctl restart kild-agent`. Running services go on. The component also tries again by itself, at the latest after five minutes.
-
-</Steps>
-
-On arm64, write `arm64` for `amd64`, `aarch64-unknown-linux-musl` for `x86_64-unknown-linux-musl`, and `CC_aarch64_unknown_linux_musl` for the variable.
+For a kernel of your own, [`tools/guest-kernel`](https://github.com/oxums/kild/tree/master/tools/guest-kernel) in Kild's source has the configuration and the script that builds it. Copy the result to the server and name it in the component's setting **Guest kernel**.
 
 Kild looks in this order:
 
 1. The settings **Guest kernel** (`kernel`) and **kild-init** (`init`) of the component. Each takes the full path of a file.
 2. The release that this version of Kild lists.
-3. The names above, first in the folder of the `kild` program, then in the component's folder.
+3. Only if it lists none, as in a build of your own: the files `kild-guest-kernel-<arch>` and `kild-init-<arch>`, first in the folder of the `kild` program, then in the component's folder `/var/lib/kild-agent/components/agent-microvm/helpers`.
 
-The kernel must be readable by every user (`chmod 644`), because each VM runs as a user of its own. kild-init has to be of the same release as Kild, so build it again after an update.
+The kernel must be readable by every user (`chmod 644`), because each VM runs as a user of its own. A kild-init of your own has to be of the same release as Kild, so build it again after an update.
 
 ## Use it
 
@@ -282,21 +241,19 @@ Kild deletes the component's own folder, with the kernel and kild-init if you pu
 
 ## Without internet
 
-Firecracker is the one thing Kild downloads for microVMs (about 8 MB), plus the kernel and kild-init once they have a release. On a machine with internet:
+Kild downloads three things for microVMs: Firecracker, the kernel and kild-init. On a machine with internet, for the server's kind of processor (`amd64` or `arm64`):
 
 ```sh
-kild helpers fetch firecracker --os linux --arch amd64 --data ./usb
+kild helpers fetch firecracker kild-guest-kernel kild-init --os linux --arch amd64 --data ./usb
 ```
 
-Copy `usb/helpers/firecracker` to the server, then:
+Copy the three folders in `usb/helpers` to the server, then:
 
 ```sh
 sudo mkdir -p /var/lib/kild-agent/components/agent-microvm/helpers
-sudo cp -r firecracker /var/lib/kild-agent/components/agent-microvm/helpers/
+sudo cp -r firecracker kild-guest-kernel kild-init /var/lib/kild-agent/components/agent-microvm/helpers/
 sudo systemctl restart kild-agent
 ```
-
-The kernel and kild-init go into the same folder, [as above](#the-kernel-and-kild-init).
 
 If you have a mirror or a proxy: this component runs in the agent, which does not read the server's `helpers.mirror` setting. Run `sudo systemctl edit kild-agent` and add it there:
 
@@ -340,11 +297,11 @@ The service's **Container backend** menu shows the same reasons, after "cannot s
 | **this machine has no unified cgroups (cgroup v2)** | An old way of limiting processes is on | Add `systemd.unified_cgroup_hierarchy=1` to the kernel's command line and restart the machine |
 | **/dev/net/tun is missing** | The module for VMs' networks is not loaded | `sudo modprobe tun && echo tun \| sudo tee /etc/modules-load.d/tun.conf` |
 | **is missing on this machine, and every microVM needs it** | A package is not installed | `sudo apt-get install -y e2fsprogs iproute2 nftables` |
-| **every microVM starts with is not on this machine**, or **are not** | The kernel, kild-init or both are missing, and this version of Kild cannot download them | [Build and copy them](#the-kernel-and-kild-init) to the names in the message |
+| **every microVM starts with is not on this machine**, or **are not** | The kernel, kild-init or both are missing, and this Kild cannot download them: it is a build of your own, or from before 2026-12-23 | Update Kild, or [put them in place](#the-kernel-and-kild-init) under the names in the message |
 | **which is not a file that can be read** | **Guest kernel** or **kild-init** names a wrong path | Correct it (**Configure…** in the component's menu), or empty it |
 | **cannot be read by the users VMs run as** | The kernel file is private | `sudo chmod 644` on the file, then restart the agent |
 | **is not a Linux program** | The file for kild-init is something else, such as a web page or an archive | Copy the right one |
-| **firecracker** with **could not look up**, **could not connect to**, **timed out**, **the TLS certificate** or **the server answered** | The download failed | Check the machine's internet and DNS: `curl -I https://github.com`. Behind a proxy, or without internet: [see above](#without-internet) |
+| **firecracker**, **kild-guest-kernel** or **kild-init** with **could not look up**, **could not connect to**, **timed out**, **the TLS certificate** or **the server answered** | The download failed | Check the machine's internet and DNS: `curl -I https://github.com`. Behind a proxy, or without internet: [see above](#without-internet) |
 | **still getting them for the first time** | The download is not done | Wait a moment and deploy again |
 | **Set guestTimeoutMs to at least twice guestPingMs** | The two settings do not fit together | Raise **Silence before a VM counts as dead**, or lower **How often a VM is asked** |
 | **consoleDir is …, which means another directory to every process** | **Keep consoles in** is not a full path | Write it from `/` on, such as `/var/log/kild-vms` |

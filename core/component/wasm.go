@@ -28,7 +28,8 @@ const WasmPlatform = "wasm"
 
 // WasmRunner is what the server brings for components in WebAssembly (plugins/function/fwasm).
 type WasmRunner struct {
-	Find  func() (string, error)        // the f-wasm program, or why it is not there and how to get it
+	// Find is the f-wasm program, downloaded when Kild has it for this system, or why it is not there and how to get it.
+	Find  func(context.Context) (string, error)
 	Env   func() []string               // everything it finds in its environment
 	Rules func() (wasmhost.Node, error) // the addresses nothing reaches
 }
@@ -231,7 +232,9 @@ func (h *Host) wasmOptions(def Definition, instanceID, logLevel string) (wasmhos
 	if run == nil {
 		return wasmhost.Options{}, errors.New("this program does not run components in WebAssembly: the kild server does")
 	}
-	bin, err := run.Find()
+	ctx, cancel := context.WithTimeout(context.Background(), setWasmStartTimeout.Get(h.cfg, config.Instance))
+	defer cancel()
+	bin, err := run.Find(ctx)
 	if err != nil {
 		return wasmhost.Options{}, err
 	}

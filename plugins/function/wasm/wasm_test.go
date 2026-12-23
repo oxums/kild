@@ -62,6 +62,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/helpers"
 	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
 	"github.com/lu2000luk/kild/plugins/hostreq"
 	"github.com/lu2000luk/kild/sdk/go/fnstream"
@@ -160,7 +161,9 @@ func TestMissingBinary(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", t.TempDir())
-	t.Setenv("KILD_HELPERS_DIR", t.TempDir())
+	old := helpers.Default()
+	defer helpers.SetDefault(old)
+	helpers.SetDefault(helpers.New(helpers.Options{DataDir: t.TempDir(), Manifest: &helpers.Manifest{}})) // a system it has no release for
 	if _, err := findBinary("f-wasm"); err == nil || !strings.Contains(err.Error(), "releases") || !strings.Contains(err.Error(), "tools/f-wasm") {
 		t.Errorf("error %v, want where to get f-wasm", err)
 	}

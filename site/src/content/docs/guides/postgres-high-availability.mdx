@@ -16,10 +16,6 @@ Kild builds the group from [Patroni](https://patroni.readthedocs.io/), [etcd](ht
 - **If the new primary does not start, the single Postgres starts again** on the volume it always had. Once the primary serves, the replicas copy; if that fails, the database goes on without them and you can try again or go back.
 - **You can go back for 7 days**, with everything written since.
 
-<Aside type="caution" title="Build the image first">
-The image the members run (`pgha.image`) is not published yet. Until it is, the plan says **The group's image can't be started**, and nothing is stopped or changed. [Build it yourself](#your-own-image): two commands and one setting.
-</Aside>
-
 ## What your machines can give you
 
 Kild says it before you start, and on the database's page ever after:
@@ -176,7 +172,7 @@ Deleting the database deletes its group. The primary's volume stays in the proje
 
 ## Your own image
 
-Members run the official Postgres image with Patroni in it (`pgha.image`). You need an image of your own while Kild's is not published, and when the database uses extensions like pgvector or PostGIS. On any machine with Docker and git, for a database on Postgres 18:
+Members run the official Postgres image with Patroni in it (`pgha.image`). Kild's own is `ghcr.io/oxums/kild-postgres-ha`, for Postgres 14 to 19 on amd64 and arm64. You need an image of your own when the database uses extensions like pgvector or PostGIS, or runs a version that is not in it. On any machine with Docker and git, for a database on Postgres 18:
 
 ```sh
 docker build --build-arg BASE=postgres:18 -t registry.example.com/postgres-ha:18 https://github.com/oxums/kild.git#master:images/postgres-ha
@@ -211,7 +207,7 @@ The check runs before anything is stopped. Fix what it says, then **Check again*
 
 | Message | Meaning | Do |
 |---|---|---|
-| **The group's image can't be started** | It is not published, its name is wrong, or a machine may not pull it. The second line has the runtime's own words | [Build your own](#your-own-image). `denied` or `unauthorized`: add the login. `no such host`: that machine has no internet or DNS |
+| **The group's image can't be started** | A machine can't pull it, or there is none for this version. The second line has the runtime's own words | `no such host`, `timeout`: that machine does not reach the registry (Kild's image comes from `ghcr.io`). `denied`, `unauthorized`: add the login of your registry. `not found`: check the name in `pgha.image`, or [build your own](#your-own-image) |
 | **The group's image is not here yet** | It is still being downloaded | Wait a minute, then **Check again** |
 | **The group's image lacks** … | The database uses extensions or libraries that the image does not have | [Build it on the image you use now](#your-own-image) |
 | … **has no Patroni** | `pgha.image` names an ordinary Postgres image | [Build one with Patroni](#your-own-image) |

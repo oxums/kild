@@ -28,6 +28,7 @@ import (
 
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	"github.com/lu2000luk/kild/gen/kild/function/v1/functionv1connect"
+	"github.com/lu2000luk/kild/plugins/function/fwasm"
 	"github.com/lu2000luk/kild/plugins/function/internal/manifest"
 	"github.com/lu2000luk/kild/plugins/hostreq"
 	sdk "github.com/lu2000luk/kild/sdk/go"
@@ -51,7 +52,7 @@ var instanceSchema = []byte(`{
   "title": "WebAssembly functions",
   "properties": {
     "binary": {"type": "string", "default": "f-wasm", "title": "Runner binary",
-      "description": "Path to f-wasm, or a name looked up on PATH. The default is also found next to the kild program and in Kild's helpers directory.", "x-ui": {"group": "Runtime", "order": 1, "placeholder": "/usr/local/bin/f-wasm"}},
+      "description": "Path to f-wasm, or a name looked up on PATH. The default is also looked for next to the kild program; on Linux, Kild downloads it when it finds none.", "x-ui": {"group": "Runtime", "order": 1, "placeholder": "/usr/local/bin/f-wasm"}},
     "sandbox": {"type": "string", "enum": ["strict", "best-effort"], "default": "strict", "title": "Sandbox",
       "description": "The second wall around every function (Linux: no capabilities, Landlock, seccomp). strict refuses to run when the kernel lacks one of the three (Landlock: Linux 5.13 or newer; from 6.12 on it covers the most). best-effort takes what the kernel has: only for a server where you deploy every function yourself. Windows and macOS have none.", "x-ui": {"group": "Runtime", "order": 2, "widget": "radio"}},
     "gvisor": {"type": "string", "enum": ["auto", "on", "off"], "default": "auto", "title": "gVisor around the runner",
@@ -240,9 +241,11 @@ func prefix(s string) (netip.Prefix, error) {
 // New is the Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {
 	r := newRunner(env.StateDir, env.Logger)
-	need := hostreq.FWasm
-	if p, err := findBinary(need.Name); err == nil {
-		need.Paths = append(slices.Clone(need.Paths), p) // the requirement card looks where the runner looks
+	needs := []require.Requirement{hostreq.FWasm}
+	if p, err := findBinary(hostreq.FWasm.Name); err == nil {
+		needs[0].Paths = append(slices.Clone(needs[0].Paths), p) // the requirement card looks where the runner looks
+	} else if fwasm.Downloads() {
+		needs = nil // nobody has to install it
 	}
 	gvisor := hostreq.Runsc
 	gvisor.Optional, gvisor.Why = true, "A second wall around the whole runner process: needed when this component's gvisor setting is on, and used by auto on arm64."
@@ -253,7 +256,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 			DocsURL:        "https://github.com/WebAssembly/wasi-http",
 			Contracts:      map[string][]string{"function": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,
-			Requirements: []require.Requirement{need, gvisor},
+			Requirements: append(needs, gvisor),
 		},
 		Validate: func(_ context.Context, raw json.RawMessage, _ bool) *componentv1.Diagnostics { return check(raw) },
 		Configure: func(ctx context.Context, raw json.RawMessage) error {
@@ -266,11 +269,12 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 		Mount: func(mux *http.ServeMux, opts ...connect.HandlerOption) {
 			mux.Handle(functionv1connect.NewFunctionServiceHandler(&service{r: r}, opts...))
 		},
-		Test: func(_ context.Context, raw json.RawMessage) *componentv1.TestConfigResponse {
+		Test: func(ctx context.Context, raw json.RawMessage) *componentv1.TestConfigResponse {
 			cfg, err := parse(raw)
 			if err != nil {
 				return &componentv1.TestConfigResponse{Message: err.Error()}
 			}
+			getBinary(ctx, cfg.Binary)
 			version, err := r.version(cfg.Binary)
 			if err != nil {
 				return &componentv1.TestConfigResponse{Message: err.Error()}

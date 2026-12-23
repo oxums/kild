@@ -60,7 +60,7 @@ func wasmHostIn(t *testing.T, dir string, over map[string]any) (h *component.Hos
 		settings[k] = v
 	}
 	h = component.New(component.Options{Store: component.NewMemStore(), Config: fastSettings(t, settings), StateDir: dir, Wasm: &component.WasmRunner{
-		Find:  func() (string, error) { return os.Args[0], nil },
+		Find:  func(context.Context) (string, error) { return os.Args[0], nil },
 		Env:   func() []string { return wasmtest.Env(how.Load().(string)) },
 		Rules: func() (wasmhost.Node, error) { return wasmhost.Node{Deny: []string{"10.0.0.0/8"}}, nil },
 	}})
@@ -330,7 +330,7 @@ func TestWasmComponentCheckIsKept(t *testing.T) {
 
 func TestWasmComponentWithoutRunner(t *testing.T) {
 	h := component.New(component.Options{Store: component.NewMemStore(), Config: fastSettings(t, map[string]any{"component.packages.allow_unsigned": true}), StateDir: t.TempDir(),
-		Wasm: &component.WasmRunner{Find: func() (string, error) { return "", errors.New("f-wasm was not found: download it") }}})
+		Wasm: &component.WasmRunner{Find: func(context.Context) (string, error) { return "", errors.New("f-wasm was not found: download it") }}})
 	drop(t, h, "hello.kpkg", packWasm(t, wasmManifest(), aComponent))
 	if st := h.LoadPackages(context.Background()); st[0].State != component.PackageRejected || !strings.Contains(st[0].Error, "f-wasm was not found: download it") {
 		t.Errorf("%+v", st[0])

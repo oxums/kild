@@ -71,7 +71,7 @@ Tests whose names start with `TestReal`, and those marked KVM, start real VMs (`
 
 | Attack or accident | What stops it | Test |
 |---|---|---|
-| A changed Firecracker, jailer, kernel or `kild-init` | Each is pinned by its checksum in Kild's own list, and kept in a folder only root can write to. The kernel and `kild-init` are in that list from their first release (`microvm-guest-v…`) on. A file that an admin puts beside `kild` or names in a setting is used as it is: whoever can do that is root already | `TestHelpersOffline`, `TestGuestFiles` |
+| A changed Firecracker, jailer, kernel or `kild-init` | Each is pinned by its checksum in Kild's own list, and kept in a folder only root can write to. A file that an admin puts beside `kild` or names in a setting is used as it is: whoever can do that is root already | `TestHelpersOffline`, `TestGuestFiles` |
 | A process number that belongs to another program by now | A process is known by its number and start time, and ended through its cgroup | `TestPidReuse`, `TestCgroupEnd` (root) |
 | The component, the agent or the start is killed in the middle | The VM belongs to its monitor alone. What was half made is found by its name and removed at the next start, and so are the files of a VM whose container is gone; a VM that nobody waits for ends itself, at the latest after `prepareTimeoutMs` | `TestSweep`, `TestMicrovmReattach` (KVM), `TestBootCheck` (KVM) |
 | The machine shuts down while VMs run | Firecracker ignores the signal that ends every process then. The monitor ends the workload and lets the VM write its volumes first | `TestJailedFirecracker` (KVM) |

@@ -15,10 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lu2000luk/kild/core/helpers"
 	"github.com/lu2000luk/kild/plugins/egress/direct"
+	"github.com/lu2000luk/kild/plugins/function/fwasm"
 	"github.com/lu2000luk/kild/plugins/hostreq"
-	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 // ---- the binary ----
@@ -30,9 +29,7 @@ func exeName(name string) string {
 	return name
 }
 
-// findBinary is where f-wasm is. The default name is looked for next to the
-// kild program (a release unpacked there), on PATH and in ~/.local/bin, then
-// among Kild's helpers.
+// findBinary is where f-wasm is: the path a setting names, or what fwasm.Find finds.
 func findBinary(name string) (string, error) {
 	def := hostreq.FWasm.Name
 	if name != "" && name != def {
@@ -42,22 +39,18 @@ func findBinary(name string) (string, error) {
 		}
 		return filepath.Abs(p)
 	}
-	if exe, err := os.Executable(); err == nil {
-		if p, err := exec.LookPath(filepath.Join(filepath.Dir(exe), exeName(def))); err == nil {
-			return p, nil
-		}
+	p, err := fwasm.Find()
+	if err != nil {
+		return "", fmt.Errorf("%w. If it is somewhere else, set its path in Settings → Components → %s (binary)", err, ID)
 	}
-	if p, err := hostreq.FWasm.Find(); err == nil {
-		return filepath.Abs(p)
+	return p, nil
+}
+
+// getBinary has Kild's own f-wasm downloaded, unless a setting names another.
+func getBinary(ctx context.Context, name string) {
+	if name == "" || name == hostreq.FWasm.Name {
+		_, _ = fwasm.Get(ctx) // findBinary says what went wrong
 	}
-	dir := filepath.Join(helpers.Default().Dir(), def)
-	found, _ := filepath.Glob(filepath.Join(dir, "*", runtime.GOOS+"-"+runtime.GOARCH, exeName(def)))
-	if len(found) > 0 {
-		version := func(p string) string { return filepath.Base(filepath.Dir(filepath.Dir(p))) }
-		return filepath.Abs(slices.MaxFunc(found, func(a, b string) int { return require.Compare(version(a), version(b)) }))
-	}
-	return "", fmt.Errorf("f-wasm, the program that runs WebAssembly functions, was not found (looked next to kild, on PATH and in %s). Download it for this system from %s and put it next to kild, or build it: cargo build --release in tools/f-wasm of Kild's source. %s. "+
-		"If it is somewhere else, set its path in Settings → Components → %s (binary)", dir, hostreq.FWasm.DocsURL, hostreq.FWasm.Fix(), ID)
 }
 
 // binary is one f-wasm on disk.

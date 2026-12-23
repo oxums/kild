@@ -2,13 +2,15 @@
 // (core/component, mode wasm): the program that runs them, the same one that
 // runs WebAssembly functions, and the network rules of this machine.
 //
-// shortcut: Find and Rules are those of plugins/function/wasm (host.go), which
-// has settings of its own around them. When either changes, let that package
-// call these.
+// shortcut: Rules are those of plugins/function/wasm (host.go), which has
+// settings of its own around them. When they change, let that package call these.
 package fwasm
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/netip"
 	"os"
@@ -16,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"sync"
 
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/component/wasmhost"
@@ -28,30 +31,100 @@ import (
 
 // Runner is component.Options.Wasm for this server.
 func Runner() *component.WasmRunner {
-	return &component.WasmRunner{Find: Find, Env: Env, Rules: Rules}
+	return &component.WasmRunner{Find: Get, Env: Env, Rules: Rules}
 }
 
-// Find is where f-wasm is: next to the kild program, on PATH, in ~/.local/bin, then the newest among Kild's helpers.
-func Find() (string, error) {
-	name := hostreq.FWasm.Name
-	file := name
+var name = hostreq.FWasm.Name
+
+func fileName() string {
 	if runtime.GOOS == "windows" {
-		file += ".exe"
+		return name + ".exe"
 	}
+	return name
+}
+
+// own is an f-wasm that somebody put on this server: next to the kild program, on PATH or in ~/.local/bin.
+func own() (string, bool) {
 	if exe, err := os.Executable(); err == nil {
-		if p, err := exec.LookPath(filepath.Join(filepath.Dir(exe), file)); err == nil {
-			return p, nil
+		if p, err := exec.LookPath(filepath.Join(filepath.Dir(exe), fileName())); err == nil {
+			return p, true
 		}
 	}
-	if p, err := hostreq.FWasm.Find(); err == nil {
-		return filepath.Abs(p)
+	p, err := hostreq.FWasm.Find()
+	if err == nil {
+		p, err = filepath.Abs(p)
+	}
+	return p, err == nil
+}
+
+// Downloads reports whether Kild gets f-wasm for this system by itself.
+func Downloads() bool {
+	m := helpers.Default()
+	h, _ := m.Manifest().Get(name)
+	_, ok := h.Platforms[m.Platform()]
+	return ok
+}
+
+// getting is the one download at a time, and how the last one ended.
+var getting struct {
+	sync.Mutex
+	done chan struct{}
+	err  error
+}
+
+func download() <-chan struct{} {
+	getting.Lock()
+	defer getting.Unlock()
+	if getting.done != nil {
+		return getting.done
+	}
+	done := make(chan struct{})
+	getting.done = done
+	go func() {
+		defer close(done)
+		_, err := helpers.Default().Ensure(context.Background(), name)
+		getting.Lock()
+		getting.done, getting.err = nil, err
+		getting.Unlock()
+		if err != nil {
+			slog.Warn("f-wasm, the program that runs WebAssembly, could not be downloaded", "err", err)
+		}
+	}()
+	return done
+}
+
+// Get is Find, once the release that this version of Kild names is here. When
+// ctx ends first the download goes on, and what is here already is used.
+func Get(ctx context.Context) (string, error) {
+	if _, ok := own(); !ok && Downloads() {
+		select {
+		case <-download():
+		case <-ctx.Done():
+		}
+	}
+	return Find()
+}
+
+// Find is where f-wasm is now: one that somebody put here, else the newest among Kild's helpers.
+func Find() (string, error) {
+	if p, ok := own(); ok {
+		return p, nil
 	}
 	dir := filepath.Join(helpers.Default().Dir(), name)
-	if found, _ := filepath.Glob(filepath.Join(dir, "*", runtime.GOOS+"-"+runtime.GOARCH, file)); len(found) > 0 {
+	if found, _ := filepath.Glob(filepath.Join(dir, "*", runtime.GOOS+"-"+runtime.GOARCH, fileName())); len(found) > 0 {
 		version := func(p string) string { return filepath.Base(filepath.Dir(filepath.Dir(p))) }
 		return filepath.Abs(slices.MaxFunc(found, func(a, b string) int { return require.Compare(version(a), version(b)) }))
 	}
-	return "", fmt.Errorf("f-wasm, the program that runs components in WebAssembly, was not found (looked next to kild, on PATH and in %s). Download it for this system from %s and put it next to kild, or build it: cargo build --release in tools/f-wasm of Kild's source. %s",
+	if Downloads() {
+		getting.Lock()
+		err := getting.err
+		getting.Unlock()
+		if err != nil {
+			return "", fmt.Errorf("f-wasm, the program that runs WebAssembly, is not on this server and could not be downloaded: %w. For a server without internet: run `kild helpers fetch f-wasm --os %s --arch %s --data ./usb` on another machine, and copy usb/helpers/f-wasm into %s", err, runtime.GOOS, runtime.GOARCH, filepath.Dir(dir))
+		}
+		return "", errors.New("f-wasm, the program that runs WebAssembly, is not on this server yet. Kild downloads it by itself the first time it is needed: try again in a moment")
+	}
+	return "", fmt.Errorf("f-wasm, the program that runs WebAssembly, was not found (looked next to kild, on PATH and in %s). Download it for this system from %s and put it next to kild, or build it: cargo build --release in tools/f-wasm of Kild's source. %s",
 		dir, hostreq.FWasm.DocsURL, hostreq.FWasm.Fix())
 }
 

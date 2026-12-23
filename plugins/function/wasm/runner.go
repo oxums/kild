@@ -373,6 +373,7 @@ func (r *Runner) launch(ctx context.Context, cfg *Config) (*proc, error) {
 	if err != nil {
 		return nil, err
 	}
+	getBinary(ctx, cfg.Binary) // outside the time a start may take
 	p, err := r.start(ctx, cfg, runsc)
 	if err != nil && runsc != "" && ctx.Err() == nil && r.ctx.Err() == nil {
 		if cfg.Gvisor == "auto" {

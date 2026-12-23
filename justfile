@@ -273,6 +273,18 @@ test-kild-tcp:
 test-sdks langs="":
     sh scripts/test-sdks.sh {{ langs }}
 
+# Run the tests of the Terraform provider (sdk/terraform, a module of its own) against Kild's API in memory; needs no Terraform
+[group('test')]
+test-terraform-provider *run="1":
+    cd sdk/terraform && go vet ./...
+    KILD_TEST_TERRAFORM='{{ run }}' go test ./core/api -run '^TestTerraform' -count=1
+
+# On Linux (amd64). Downloads the three by checksum into a temporary folder; no account, no registry, nothing installed.
+# Real OpenTofu, Terraform and Pulumi with the provider against `kild dev`: `just test-terraform` or `just test-terraform tofu`
+[group('test')]
+test-terraform *programs:
+    bash scripts/test-terraform.sh {{ programs }}
+
 # Pack the Rust and Python hello components into a folder, then install every package on a real host (needs cargo with both musl targets, uv)
 [group('test')]
 sdk-packages dir="dist":
@@ -363,6 +375,12 @@ _web-deps:
 _web +args:
     @if [ -f "{{ web_dir }}/package.json" ]; then cd "{{ web_dir }}" && bun {{ args }}; \
     else echo "· skipped 'bun {{ args }}': {{ web_dir }}/package.json does not exist yet"; fi
+
+# After a change of a resource's settings or of the provider: its copy of the settings schemas and its reference pages
+[group('codegen')]
+terraform-docs:
+    KILD_UPDATE_TERRAFORM=1 go test ./core/api -run '^TestTerraformKinds$' -count=1
+    cd sdk/terraform && KILD_UPDATE_TERRAFORM=1 go test ./internal/provider -run '^TestDocs$' -count=1
 
 # ─── docs site ────────────────────────────────────────────────────────────────
 

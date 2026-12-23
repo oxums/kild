@@ -28,8 +28,10 @@ on:
       - .github/workflows/release.yml
       - scripts/publish-r2.sh
       - scripts/package-kild-tcp.sh
+      - scripts/package-terraform.sh
       - scripts/install.ps1 # published next to install.sh
       - tools/kild-tcp/**
+      - sdk/terraform/**
       - assets/icon.png # the icon of kild-tcp's macOS app
       - cmd/**
       - go.mod
@@ -42,8 +44,10 @@ on:
       - .github/workflows/release.yml
       - scripts/publish-r2.sh
       - scripts/package-kild-tcp.sh
+      - scripts/package-terraform.sh
       - scripts/install.ps1 # published next to install.sh
       - tools/kild-tcp/**
+      - sdk/terraform/**
       - assets/icon.png # the icon of kild-tcp's macOS app
       - cmd/**
       - go.mod
@@ -242,6 +246,18 @@ jobs:
           [ "$GITHUB_REF_TYPE" != tag ] || v=${GITHUB_REF_NAME#v}
           sh scripts/package-kild-tcp.sh check "$v" || { echo "::error::A kild-tcp archive is missing, so nothing is published. Re-run the kild-tcp jobs of this run."; exit 1; }
 
+      # The Terraform provider (D376), attached to this release. Its registries: the job terraform-registry.
+      - name: Terraform provider
+        run: |
+          v=0.0.0-snapshot
+          [ "$GITHUB_REF_TYPE" != tag ] || v=${GITHUB_REF_NAME#v}
+          sh scripts/package-terraform.sh "$v"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: terraform-provider
+          path: bin/terraform
+          if-no-files-found: error
+
       - name: Snapshot
         if: github.ref_type != 'tag'
         run: just release-snapshot
@@ -282,3 +298,34 @@ jobs:
           echo "### Released kild $v" >> "$GITHUB_STEP_SUMMARY"
           echo "Install: \`curl -fsSL $KILD_DOWNLOAD_URL/install.sh | sh\`" >> "$GITHUB_STEP_SUMMARY"
 
+  # The Terraform provider for its registries (D376), which take it only from a repository of its own. Skipped until the
+  # owner has done sdk/terraform/PUBLISHING.md: no repository named here, nothing signed, nothing published.
+  terraform-registry:
+    needs: goreleaser
+    if: github.ref_type == 'tag' && vars.KILD_TERRAFORM_PUBLISH != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: publish-terraform # the owner approves every run
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: terraform-provider
+      - name: Sign the checksums and make the release
+        env:
+          GH_TOKEN: ${{ secrets.TERRAFORM_REPO_TOKEN }}
+          GPG_KEY: ${{ secrets.TERRAFORM_GPG_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.TERRAFORM_GPG_PASSPHRASE }}
+          REPO: ${{ vars.KILD_TERRAFORM_PUBLISH }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          sums=terraform-provider-kild_${TAG#v}_SHA256SUMS
+          sha256sum -c "$sums"
+          export GNUPGHOME=$RUNNER_TEMP/gnupg
+          mkdir -m 700 "$GNUPGHOME"
+          printf '%s\n' "$GPG_KEY" | gpg --batch --import
+          # Detached and binary: the registry does not read an armored one.
+          printf '%s' "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --output "$sums.sig" --detach-sign "$sums"
+          gpg --batch --verify "$sums.sig" "$sums"
+          pre=(); case $TAG in *-*) pre=(--prerelease) ;; esac
+          gh release create "$TAG" --repo "$REPO" --title "$TAG" "${pre[@]}" \
+            --notes "The provider from Kild $TAG: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" terraform-provider-kild_*

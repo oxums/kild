@@ -439,6 +439,36 @@ jobs:
       - name: Attack, cancel, limit, convert
         run: just test-sql ${{ matrix.image }}
 
+  # The Terraform provider (D376): its own tests against Kild's API in memory, then the real OpenTofu, Terraform and
+  # Pulumi against `kild dev`, which has only fake components. No account, no registry.
+  terraform:
+    name: terraform (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [provider, tofu, terraform, pulumi]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just node
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-terraform-${{ matrix.part }}-${{ hashFiles('go.sum', 'sdk/terraform/go.sum') }}
+          restore-keys: go-terraform-${{ matrix.part }}-
+      - name: The provider against Kild in memory
+        if: matrix.part == 'provider'
+        run: just test-terraform-provider
+      - name: Make, change, import, destroy
+        if: matrix.part != 'provider'
+        run: just test-terraform ${{ matrix.part }}
+
   # The end-to-end job (Playwright against `kild dev`) is added with test/e2e at the end of P0;
   # `just e2e` is the entry point it will call.
 
@@ -446,7 +476,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [go, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, presets, sql, pgupgrade, pgha]
+    needs: [go, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, presets, sql, terraform, pgupgrade, pgha]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

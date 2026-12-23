@@ -13,6 +13,7 @@
 #   <url>/v<version>/kild_<version>_linux_<arch>.tar.gz, .deb, .rpm, SHA256SUMS,
 #                    kild-cli_<version>_<os>_<arch>.tar.gz (.zip on Windows),
 #                    kild-tcp_<version>_<os>_<arch>.tar.gz (.zip on Windows; scripts/package-kild-tcp.sh),
+#                    terraform-provider-kild_<version>_<os>_<arch>.zip (scripts/package-terraform.sh),
 #                    SHA256SUMS.sigstore.json, *.sbom.json, NOTES.md
 #
 # Run by .github/workflows/release.yml after `goreleaser release --skip=publish`.
@@ -94,7 +95,7 @@ PREV=$(git describe --tags --abbrev=0 --match "v[0-9]*" "v$VERSION^" 2>/dev/null
 } >"$NOTES"
 
 # 1. The version directory: everything a host needs before any pointer names it.
-for f in dist/*.tar.gz dist/*.zip dist/*.deb dist/*.rpm dist/*.sbom.json dist/SHA256SUMS* $TCP; do # goreleaser --clean: only this version
+for f in dist/*.tar.gz dist/*.zip dist/*.deb dist/*.rpm dist/*.sbom.json dist/SHA256SUMS* $TCP bin/terraform/terraform-provider-kild_"$VERSION"_*; do # goreleaser --clean: only this version
 	[ -f "$f" ] || continue
 	put "$f" "v$VERSION/${f##*/}" "$IMMUTABLE"
 done

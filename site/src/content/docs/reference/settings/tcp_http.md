@@ -20,7 +20,7 @@ How often the addresses of deleted services and environments are deleted.
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 60000 – 2.592e+09 |
+| Range | 60000 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_TCP_HTTP_CLEANUP_INTERVAL` |
 
@@ -105,7 +105,7 @@ A connection nothing has moved on for this long is closed.
 | Type | `duration` (milliseconds) |
 | Default | `14400000` |
 | Unit | ms |
-| Range | 0 – 2.592e+09 |
+| Range | 0 – 2592000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_TCP_HTTP_IDLE_TIMEOUT` |
 
@@ -149,7 +149,7 @@ How many bytes Kild sends in one WebSocket message. Larger moves bulk data with 
 | Type | `int` |
 | Default | `65536` |
 | Unit | B |
-| Range | 1024 – 1.048576e+06 |
+| Range | 1024 – 1048576 |
 | Scopes | instance |
 | Environment | `KILD_TCP_HTTP_MAX_FRAME` |
 
@@ -207,7 +207,7 @@ How often addresses' byte counts and last use are written to the database and se
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_TCP_HTTP_USAGE_FLUSH` |
 

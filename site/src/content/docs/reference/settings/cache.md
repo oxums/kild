@@ -20,7 +20,7 @@ sidebar:
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1 – 2.592e+09 |
+| Range | 1 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_CACHE_IMAGES_PRUNE_MIN_AGE` |
 
@@ -52,7 +52,7 @@ How often every build cache is pruned to cache.prune.max_bytes and cache.prune.m
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 60000 – 2.592e+09 |
+| Range | 60000 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_CACHE_PRUNE_INTERVAL` |
 
@@ -67,7 +67,7 @@ Cache scopes no build used for this long are removed by the scheduled prune. 0: 
 | Type | `duration` (milliseconds) |
 | Default | `2592000000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+10 |
+| Range | 0 – 31536000000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_CACHE_PRUNE_MAX_AGE` |
 
@@ -82,7 +82,7 @@ The scheduled prune removes a project's least recently used cache scopes above t
 | Type | `int` |
 | Default | `21474836480` |
 | Unit | bytes |
-| Range | 0 – 1.125899906842624e+15 |
+| Range | 0 – 1125899906842624 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_CACHE_PRUNE_MAX_BYTES` |
 

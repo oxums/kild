@@ -20,7 +20,7 @@ Bytes of values per INSERT statement when importing (keep below MariaDB's max_al
 | Type | `int` |
 | Default | `4194304` |
 | Unit | bytes |
-| Range | 1024 – 1.073741824e+09 |
+| Range | 1024 – 1073741824 |
 | Scopes | instance |
 | Environment | `KILD_STORE_DUMP_BATCH_BYTES` |
 
@@ -82,7 +82,7 @@ How long a write waits for the writer lock (innodb_lock_wait_timeout), in whole 
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_STORE_MARIADB_LOCK_TIMEOUT` |
 
@@ -110,7 +110,7 @@ Rewritten statements kept in memory.
 |---|---|
 | Type | `int` |
 | Default | `4096` |
-| Range | 16 – 1e+06 |
+| Range | 16 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_STORE_MARIADB_REWRITE_CACHE` |
 
@@ -125,7 +125,7 @@ Cancels a single statement running longer than this (max_statement_time). 0 = no
 | Type | `duration` (milliseconds) |
 | Default | `0` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_STORE_MARIADB_STATEMENT_TIMEOUT` |
 
@@ -201,7 +201,7 @@ How long a write waits for the writer lock (held by another write, e.g. the CLI)
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_STORE_POSTGRES_LOCK_TIMEOUT` |
 
@@ -229,7 +229,7 @@ Rewritten statements kept in memory.
 |---|---|
 | Type | `int` |
 | Default | `4096` |
-| Range | 16 – 1e+06 |
+| Range | 16 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_STORE_POSTGRES_REWRITE_CACHE` |
 
@@ -244,7 +244,7 @@ Cancels a single statement running longer than this. 0 = no limit.
 | Type | `duration` (milliseconds) |
 | Default | `0` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_STORE_POSTGRES_STATEMENT_TIMEOUT` |
 
@@ -290,7 +290,7 @@ Page cache size for each connection, in KiB.
 | Type | `int` |
 | Default | `16384` |
 | Unit | KiB |
-| Range | 512 – 4.194304e+06 |
+| Range | 512 – 4194304 |
 | Scopes | instance |
 | Environment | `KILD_STORE_SQLITE_CACHE_SIZE` |
 
@@ -305,7 +305,7 @@ Size the write-ahead log is truncated back to after a checkpoint.
 | Type | `int` |
 | Default | `67108864` |
 | Unit | bytes |
-| Range | 0 – 1.099511627776e+12 |
+| Range | 0 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_STORE_SQLITE_JOURNAL_SIZE_LIMIT` |
 
@@ -320,7 +320,7 @@ Bytes of the database file to memory-map for faster reads. 0 turns it off.
 | Type | `int` |
 | Default | `134217728` |
 | Unit | bytes |
-| Range | 0 – 1.099511627776e+12 |
+| Range | 0 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_STORE_SQLITE_MMAP_SIZE` |
 
@@ -335,7 +335,7 @@ How often PRAGMA optimize refreshes query planner statistics. 0 turns it off.
 | Type | `duration` (milliseconds) |
 | Default | `21600000` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_STORE_SQLITE_OPTIMIZE_INTERVAL` |
 
@@ -378,7 +378,7 @@ Pages in the WAL that trigger an automatic checkpoint.
 | Type | `int` |
 | Default | `1000` |
 | Unit | pages |
-| Range | 0 – 1e+06 |
+| Range | 0 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_STORE_SQLITE_WAL_AUTOCHECKPOINT` |
 

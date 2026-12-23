@@ -112,7 +112,7 @@ Plaintext bytes per authenticated chunk (age uses 64 KiB).
 | Type | `int` |
 | Default | `65536` |
 | Unit | bytes |
-| Range | 4096 – 1.6777216e+07 |
+| Range | 4096 – 16777216 |
 | Scopes | instance |
 | Environment | `KILD_BACKUP_ENCRYPTION_CHUNK_SIZE` |
 
@@ -227,7 +227,7 @@ A backup or restore that says it waits or runs, though no job is left to do it, 
 | Type | `duration` (milliseconds) |
 | Default | `900000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_BACKUP_INTERRUPTED_AFTER` |
 
@@ -257,7 +257,7 @@ A server that crashes leaves half-written files (.upload-…) in a local destina
 | Type | `duration` (milliseconds) |
 | Default | `691200000` |
 | Unit | ms |
-| Range | 6.048e+08 – 3.16224e+10 |
+| Range | 604800000 – 31622400000 |
 | Scopes | instance |
 | Environment | `KILD_BACKUP_LOCAL_LEFTOVER_AGE` |
 
@@ -274,7 +274,7 @@ Largest log kept per backup or restore run; later lines are dropped.
 | Type | `int` |
 | Default | `4194304` |
 | Unit | bytes |
-| Range | 65536 – 1.073741824e+09 |
+| Range | 65536 – 1073741824 |
 | Scopes | instance |
 | Environment | `KILD_BACKUP_LOGS_MAX_BYTES` |
 
@@ -308,7 +308,7 @@ How long the database in the restore workload may take to accept connections.
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 5000 – 3.6e+06 |
+| Range | 5000 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_BACKUP_RESTORE_READY_TIMEOUT` |
 
@@ -323,7 +323,7 @@ Streaming a backup into the restore workload stops after this long.
 | Type | `duration` (milliseconds) |
 | Default | `21600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_BACKUP_RESTORE_TIMEOUT` |
 
@@ -409,7 +409,7 @@ Besides after every backup, retention runs over every resource this often.
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_BACKUP_RETENTION_INTERVAL` |
 
@@ -482,7 +482,7 @@ Multipart upload part size for S3 destinations (at least 5 MiB).
 | Type | `int` |
 | Default | `16777216` |
 | Unit | bytes |
-| Range | 5.24288e+06 – 5.36870912e+09 |
+| Range | 5242880 – 5368709120 |
 | Scopes | instance |
 | Environment | `KILD_BACKUP_S3_PART_SIZE` |
 
@@ -525,7 +525,7 @@ How often due backups and restore tests are booked.
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 5000 – 3.6e+06 |
+| Range | 5000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_BACKUP_SCHEDULE_TICK` |
 
@@ -555,7 +555,7 @@ A backup still running after this long is stopped and marked failed.
 | Type | `duration` (milliseconds) |
 | Default | `21600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_BACKUP_TIMEOUT` |
 
@@ -572,7 +572,7 @@ How long the throwaway restore workload may take to start (image pull included).
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 10000 – 3.6e+06 |
+| Range | 10000 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_BACKUP_WORKLOAD_START_TIMEOUT` |
 

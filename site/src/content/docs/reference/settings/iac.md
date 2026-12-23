@@ -20,7 +20,7 @@ The largest .kild/project.yaml plan and apply accept (and pull writes); larger f
 | Type | `int` |
 | Default | `1048576` |
 | Unit | bytes |
-| Range | 1024 – 6.7108864e+07 |
+| Range | 1024 – 67108864 |
 | Scopes | instance |
 | Environment | `KILD_IAC_FILE_MAX_BYTES` |
 

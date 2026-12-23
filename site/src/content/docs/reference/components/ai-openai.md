@@ -36,7 +36,7 @@ Set on the component instance (Settings › Components).
 | `requestTimeoutSeconds` | integer | `600` | Turn timeout: The longest one model turn may take, streaming included. (unit s; range 5 – 3600; advanced) |
 | `maxRetries` | integer | `2` | Retries: Retries of rate-limited (429) or failing (5xx) requests, waiting Retry-After or backing off. (range 0 – 10; advanced) |
 | `retryBackoffMs` | integer | `1000` | First retry wait: Doubled on each retry. (unit ms; range 50 – 60000; advanced) |
-| `maxTokens` | integer | `32000` | Longest reply: Output tokens of each turn (reasoning included) when the caller sets none. (unit tokens; range 64 – 1e+06) |
+| `maxTokens` | integer | `32000` | Longest reply: Output tokens of each turn (reasoning included) when the caller sets none. (unit tokens; range 64 – 1000000) |
 | `maxTokensField` | string | `"max_completion_tokens"` | Longest-reply field: Chat Completions only: OpenAI takes max_completion_tokens; many compatible servers want max_tokens. (one of `max_completion_tokens`, `max_tokens`; advanced) |
 | `reasoningEffort` | boolean | `true` | Send reasoning effort: Pass the effort to the model (reasoning.effort, or reasoning_effort on Chat Completions). Turn off for servers that refuse it. |
 | `effort` | string | `""` | Effort: How hard the model thinks when the caller sets none. Empty: the model's own default. Mapped to the nearest level the model has. (one of ``, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) |
@@ -59,5 +59,5 @@ Set on the component instance (Settings › Components).
 | `modelCacheMinutes` | integer | `60` | Model list cache: How long a live model list is reused before it is asked again (in the background). (unit min; range 1 – 10080; advanced) |
 | `listTimeoutSeconds` | integer | `15` | Model list timeout (unit s; range 1 – 300; advanced) |
 | `showPricing` | boolean | `true` | Show prices: Show each model's price per million tokens in the model picker, from models.dev (Settings → AI → Refresh prices), for OpenAI and the compatible providers it knows. (advanced) |
-| `contextTokens` | integer | `128000` | Context of unknown models: The context size assumed for models whose size nobody states. (unit tokens; range 1024 – 1e+08; advanced) |
+| `contextTokens` | integer | `128000` | Context of unknown models: The context size assumed for models whose size nobody states. (unit tokens; range 1024 – 100000000; advanced) |
 

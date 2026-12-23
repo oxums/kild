@@ -20,7 +20,7 @@ How long Kild skips an unreachable Cap before trying it again.
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_CHALLENGE_BREAKER_COOLDOWN` |
 
@@ -49,7 +49,7 @@ How long a visitor who passed a challenge is let through, unless the rule sets i
 | Type | `duration` (milliseconds) |
 | Default | `43200000` |
 | Unit | ms |
-| Range | 60000 – 2.592e+09 |
+| Range | 60000 – 2592000000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_CHALLENGE_CLEARANCE` |
 
@@ -78,7 +78,7 @@ How long a challenge page stays valid; after that it asks the visitor to start a
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 60000 – 3.6e+06 |
+| Range | 60000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_CHALLENGE_PAGE_TTL` |
 

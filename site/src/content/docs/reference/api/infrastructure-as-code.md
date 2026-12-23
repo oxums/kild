@@ -17,7 +17,7 @@ POST /v1/projects/{id}/iac/apply
 
 Operation id `iac-apply` · token or session
 
-Plans again inside one transaction and refuses with 409 plan_stale when the result differs from the plan you reviewed (an environment moved, or the file changed). Removing resources needs confirmDestructive (428 otherwise, D8); missing environments are created only with createEnvironments. Each changed environment gets one new revision (compare-and-swap on its head); with deploy, what changed is deployed.
+Plans again inside one transaction and refuses with 409 plan_stale when the result differs from the plan you reviewed (an environment moved, or the file changed). Removing resources needs confirmDestructive (428 otherwise); missing environments are created only with createEnvironments. Each changed environment gets one new revision (compare-and-swap on its head); with deploy, what changed is deployed.
 
 ### Parameters
 
@@ -34,7 +34,7 @@ Plans again inside one transaction and refuses with 409 plan_stale when the resu
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `baseRevisions` | `object` |  | The plan's base revision per environment, to name what moved in a 409. |
-| `confirmDestructive` | `boolean` |  | Required when the plan removes resources (D8). |
+| `confirmDestructive` | `boolean` |  | Required when the plan removes resources. |
 | `content` | `string` | yes | The project file (.kild/project.yaml), YAML or JSON. At most iac.file.max_bytes. |
 | `createEnvironments` | `boolean` |  | Create the file's environments that do not exist yet. |
 | `deploy` | `boolean` |  | Deploy what changed (and stop what was removed), like applying staged changes with deploy. Needs the deploy permission. |

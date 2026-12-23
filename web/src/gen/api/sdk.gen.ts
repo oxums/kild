@@ -8221,7 +8221,7 @@ export const rotateGateKeys = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Apply a project file
  *
- * Plans again inside one transaction and refuses with 409 plan_stale when the result differs from the plan you reviewed (an environment moved, or the file changed). Removing resources needs confirmDestructive (428 otherwise, D8); missing environments are created only with createEnvironments. Each changed environment gets one new revision (compare-and-swap on its head); with deploy, what changed is deployed.
+ * Plans again inside one transaction and refuses with 409 plan_stale when the result differs from the plan you reviewed (an environment moved, or the file changed). Removing resources needs confirmDestructive (428 otherwise); missing environments are created only with createEnvironments. Each changed environment gets one new revision (compare-and-swap on its head); with deploy, what changed is deployed.
  */
 export const iacApply = <ThrowOnError extends boolean = false>(options: Options<IacApplyData, ThrowOnError>): RequestResult<IacApplyResponses, IacApplyErrors, ThrowOnError> => (options.client ?? client).post<IacApplyResponses, IacApplyErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

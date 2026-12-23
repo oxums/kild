@@ -86,7 +86,7 @@ Largest JSON-RPC request /mcp accepts.
 | Type | `int` |
 | Default | `1048576` |
 | Unit | B |
-| Range | 1024 – 6.7108864e+07 |
+| Range | 1024 – 67108864 |
 | Scopes | instance |
 | Environment | `KILD_MCP_MAX_BODY` |
 
@@ -101,7 +101,7 @@ Longer tool results are cut (the agent is told how to ask for less).
 | Type | `int` |
 | Default | `204800` |
 | Unit | B |
-| Range | 1024 – 6.7108864e+07 |
+| Range | 1024 – 67108864 |
 | Scopes | instance |
 | Environment | `KILD_MCP_RESULT_MAX_BYTES` |
 
@@ -157,7 +157,7 @@ How long clients may cache the tool list (ttlMs).
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_MCP_TOOLS_TTL` |
 

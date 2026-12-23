@@ -104,7 +104,7 @@ Longest a builder scenario may run. A first build on a cold cache downloads Buil
 | Type | `duration` (milliseconds) |
 | Default | `1200000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_CONFORMANCE_SCENARIO_BUILDER_TIMEOUT` |
 
@@ -119,7 +119,7 @@ Longest a single conformance scenario may run.
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_CONFORMANCE_SCENARIO_TIMEOUT` |
 
@@ -136,7 +136,7 @@ How long the component under test may take to reach Serving, including after a r
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_CONFORMANCE_START_TIMEOUT` |
 

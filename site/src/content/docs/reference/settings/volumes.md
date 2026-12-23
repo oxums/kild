@@ -50,7 +50,7 @@ Longest "Fix volume permissions" may walk a volume. Cut short, running it again 
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 1000 – 2.16e+07 |
+| Range | 1000 – 21600000 |
 | Scopes | instance |
 | Environment | `KILD_VOLUMES_FIX_PERMISSIONS_TIMEOUT` |
 
@@ -80,7 +80,7 @@ Longest the API waits for the volume driver to take, restore, clone or delete a 
 | Type | `duration` (milliseconds) |
 | Default | `120000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_VOLUMES_SNAPSHOTS_TIMEOUT` |
 
@@ -97,7 +97,7 @@ How often the volume driver is asked how much each volume uses, while someone lo
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_VOLUMES_USAGE_INTERVAL` |
 

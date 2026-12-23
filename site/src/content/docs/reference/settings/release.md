@@ -20,7 +20,7 @@ How long a step is extended while analysis is inconclusive before release.on_inc
 | Type | `duration` (milliseconds) |
 | Default | `1800000` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_RELEASE_ANALYSIS_INCONCLUSIVE_LIMIT` |
 
@@ -35,7 +35,7 @@ How often a release compares the new version with the old one while a step runs.
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_RELEASE_ANALYSIS_INTERVAL` |
 
@@ -49,7 +49,7 @@ Fewer requests to the new version than this in the window is inconclusive, never
 |---|---|
 | Type | `int` |
 | Default | `50` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_RELEASE_ANALYSIS_MIN_REQUESTS` |
 
@@ -78,7 +78,7 @@ A router that refuses or times out on a share change is retried with backoff up 
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_RELEASE_APPLY_RETRY_MAX` |
 
@@ -93,7 +93,7 @@ After the switch the old version keeps running, with no traffic, this long so yo
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_RELEASE_BLUEGREEN_KEEP` |
 
@@ -122,7 +122,7 @@ How long before an approval step times out the project is told. 0: no reminder.
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 0 – 2.592e+09 |
+| Range | 0 – 2592000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_RELEASE_GATE_NOTICE` |
 
@@ -137,7 +137,7 @@ An "until approved" step nobody answers runs the release's failure action after 
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 60000 – 2.592e+09 |
+| Range | 60000 – 2592000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_RELEASE_GATE_TIMEOUT` |
 
@@ -180,7 +180,7 @@ How long finished releases are kept.
 | Type | `duration` (milliseconds) |
 | Default | `7776000000` |
 | Unit | ms |
-| Range | 3.6e+06 – 3.1536e+11 |
+| Range | 3600000 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_RELEASE_RETENTION` |
 
@@ -195,7 +195,7 @@ The shortest a timed step may last. Shorter steps are refused when the change is
 | Type | `duration` (milliseconds) |
 | Default | `10000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_RELEASE_STEP_MIN_DURATION` |
 
@@ -237,7 +237,7 @@ How long a visitor stays on one version. 0: until the browser closes.
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+10 |
+| Range | 0 – 31536000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_RELEASE_STICKY_MAX_AGE` |
 

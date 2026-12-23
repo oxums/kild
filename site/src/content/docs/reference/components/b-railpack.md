@@ -28,7 +28,7 @@ Set on the component instance (Settings › Components).
 | `buildkitAddress` | string | `""` | BuildKit daemon: unix:///path or tcp://host:port of an existing daemon. Empty: start one on this host when the first build needs it (shared by every builder here). |
 | `rootless` | string | `"auto"` | Rootless: auto: rootful when kild runs as root, rootless otherwise (needs newuidmap/newgidmap and a /etc/subuid entry). (one of `auto`, `always`, `never`) |
 | `workDir` | string | `""` | Work directory: BuildKit's state, downloaded helpers and checkouts. Empty: a _buildkit folder next to the component state directories. (advanced) |
-| `daemonKeepStorageMB` | integer | `10240` | Daemon cache limit: BuildKit garbage-collects its own cache above this size. (unit MB; range 512 – 1.048576e+07; advanced) |
+| `daemonKeepStorageMB` | integer | `10240` | Daemon cache limit: BuildKit garbage-collects its own cache above this size. (unit MB; range 512 – 10485760; advanced) |
 | `daemonStartSeconds` | integer | `30` | Daemon start timeout (unit s; range 1 – 600; advanced) |
 | `daemonExtraArgs` | array | `[]` | Extra daemon flags: Appended to buildkitd's command line, e.g. --oci-worker-no-process-sandbox for rootless hosts without a usable /proc. (advanced) |
 | `helperMirror` | string | `"https://github.com"` | Download mirror: Base URL the pinned BuildKit, Railpack and RootlessKit releases are downloaded from (GitHub release paths). Downloads are checked against pinned sha256 digests. (advanced) |
@@ -39,7 +39,7 @@ Set on the component instance (Settings › Components).
 | `maxParallel` | integer | `2` | Parallel builds: Builds beyond this wait for a slot. (range 1 – 64) |
 | `buildTimeoutSeconds` | integer | `3600` | Build timeout: Default when a build request sets none. (unit s; range 30 – 86400) |
 | `gitTimeoutSeconds` | integer | `300` | Clone timeout (unit s; range 10 – 7200) |
-| `maxSourceMB` | integer | `2048` | Largest source: Archives and checkouts larger than this are refused. (unit MB; range 1 – 1.048576e+06) |
+| `maxSourceMB` | integer | `2048` | Largest source: Archives and checkouts larger than this are refused. (unit MB; range 1 – 1048576) |
 | `keepResultsHours` | integer | `24` | Keep finished builds: How long a finished build's result is kept, so a caller can reattach after a restart. (unit h; range 1 – 8760; advanced) |
 | `detachGraceSeconds` | integer | `120` | Unwatched build grace: A build nobody is attached to is cancelled after this. (unit s; range 1 – 86400; advanced) |
 | `registry` | string | `"127.0.0.1:5100"` | Registry: host:port images are pushed to when a build names no image. Default: the embedded registry (registry.listen). |

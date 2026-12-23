@@ -9,7 +9,7 @@ sidebar:
 
 Make the live environments match the project file
 
-Plans again, shows the plan and asks before applying it (--yes skips the question). With a saved plan (kild plan --out) it applies exactly that plan, and refuses if anything changed since. Removing resources needs --confirm-destructive, even with --yes (D8). Each changed environment gets one new revision; --deploy also deploys what changed.
+Plans again, shows the plan and asks before applying it (--yes skips the question). With a saved plan (kild plan --out) it applies exactly that plan, and refuses if anything changed since. Removing resources needs --confirm-destructive, even with --yes. Each changed environment gets one new revision; --deploy also deploys what changed.
 
 ## Usage
 

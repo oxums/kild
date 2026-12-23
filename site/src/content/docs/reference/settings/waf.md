@@ -46,7 +46,7 @@ How much of a request body the firewall reads and inspects; the rest streams to 
 | Type | `int` |
 | Default | `131072` |
 | Unit | B |
-| Range | 1024 – 6.7108864e+07 |
+| Range | 1024 – 67108864 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_WAF_BODY_INSPECT_BYTES` |
 

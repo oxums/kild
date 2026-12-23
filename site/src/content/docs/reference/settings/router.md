@@ -48,7 +48,7 @@ The largest request body a service accepts at the router (413 past it), unless t
 | Type | `int` |
 | Default | `0` |
 | Unit | B |
-| Range | 0 – 1.099511627776e+12 |
+| Range | 0 – 1099511627776 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_ROUTER_BODY_MAX_BYTES` |
 
@@ -65,7 +65,7 @@ How often uploaded certificates are checked for expiry.
 | Type | `duration` (milliseconds) |
 | Default | `21600000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_ROUTER_CERTS_CHECK_INTERVAL` |
 
@@ -80,7 +80,7 @@ The largest certificate chain or key accepted (PEM).
 | Type | `int` |
 | Default | `65536` |
 | Unit | B |
-| Range | 4096 – 1.048576e+06 |
+| Range | 4096 – 1048576 |
 | Scopes | instance |
 | Environment | `KILD_ROUTER_CERTS_MAX_BYTES` |
 
@@ -137,7 +137,7 @@ How long a browser that opened a team link keeps getting through maintenance (it
 | Type | `duration` (milliseconds) |
 | Default | `43200000` |
 | Unit | ms |
-| Range | 60000 – 2.592e+09 |
+| Range | 60000 – 2592000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_ROUTER_MAINTENANCE_BYPASS_TTL` |
 
@@ -295,7 +295,7 @@ The largest custom error or maintenance page (HTML). Larger assets belong at a U
 | Type | `int` |
 | Default | `65536` |
 | Unit | B |
-| Range | 1024 – 1.048576e+06 |
+| Range | 1024 – 1048576 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_ROUTER_PAGES_MAX_BYTES` |
 
@@ -327,7 +327,7 @@ The largest body a block or respond rule may answer with.
 | Type | `int` |
 | Default | `65536` |
 | Unit | B |
-| Range | 0 – 1.048576e+06 |
+| Range | 0 – 1048576 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_ROUTER_RULES_MAX_BODY_BYTES` |
 

@@ -97,7 +97,7 @@ A request still marked running after this long is treated as abandoned (the serv
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_API_IDEMPOTENCY_LEASE` |
 
@@ -112,7 +112,7 @@ Answers larger than this are not stored for replay.
 | Type | `int` |
 | Default | `262144` |
 | Unit | bytes |
-| Range | 0 – 6.7108864e+07 |
+| Range | 0 – 67108864 |
 | Scopes | instance |
 | Environment | `KILD_API_IDEMPOTENCY_MAX_RESPONSE` |
 
@@ -127,7 +127,7 @@ How often expired Idempotency-Key answers are deleted (a job on the job runner).
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 10000 – 6.048e+08 |
+| Range | 10000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_API_IDEMPOTENCY_PRUNE_INTERVAL` |
 
@@ -142,7 +142,7 @@ How long a POST's answer is kept for retries with the same Idempotency-Key.
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 1000 – 6.048e+08 |
+| Range | 1000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_API_IDEMPOTENCY_TTL` |
 
@@ -159,7 +159,7 @@ The resource → environment index and the environment cache used by live sample
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_API_INDEX_REBUILD_INTERVAL` |
 
@@ -176,7 +176,7 @@ Larger request bodies are refused with 413.
 | Type | `int` |
 | Default | `4194304` |
 | Unit | bytes |
-| Range | 1024 – 1.073741824e+09 |
+| Range | 1024 – 1073741824 |
 | Scopes | instance |
 | Environment | `KILD_API_REQUEST_MAX_BODY` |
 

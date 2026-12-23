@@ -20,7 +20,7 @@ Largest request or response body kept per recording. A longer body is still prox
 | Type | `int` |
 | Default | `262144` |
 | Unit | bytes |
-| Range | 0 – 6.7108864e+07 |
+| Range | 0 – 67108864 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_INSPECTOR_BODY_MAX_BYTES` |
 
@@ -35,7 +35,7 @@ Largest request a capture URL accepts (413 above it). It is stored whole so it c
 | Type | `int` |
 | Default | `1048576` |
 | Unit | bytes |
-| Range | 1024 – 6.7108864e+07 |
+| Range | 1024 – 67108864 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_INSPECTOR_CAPTURE_URLS_BODY_MAX_BYTES` |
 
@@ -64,7 +64,7 @@ Largest one project's recordings file may grow. When it is full recording stops 
 | Type | `int` |
 | Default | `536870912` |
 | Unit | bytes |
-| Range | 1.048576e+06 – 1.099511627776e+12 |
+| Range | 1048576 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_INSPECTOR_FILE_MAX_BYTES` |
 
@@ -93,7 +93,7 @@ Wait after the first failed forward; it doubles each attempt, up to one hour.
 | Type | `duration` (milliseconds) |
 | Default | `10000` |
 | Unit | ms |
-| Range | 100 – 3.6e+06 |
+| Range | 100 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_INSPECTOR_FORWARD_BACKOFF` |
 
@@ -123,7 +123,7 @@ How long a recording is kept when its rule sets no age of its own.
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 60000 – 3.1536e+10 |
+| Range | 60000 – 31536000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_INSPECTOR_KEEP_AGE` |
 
@@ -137,7 +137,7 @@ Recordings kept per capture rule or capture URL when the rule sets no count of i
 |---|---|
 | Type | `int` |
 | Default | `500` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_INSPECTOR_KEEP_COUNT` |
 
@@ -152,7 +152,7 @@ How often recordings past their age are deleted in every project (they are also 
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_INSPECTOR_PRUNE_INTERVAL` |
 
@@ -166,7 +166,7 @@ Recordings waiting to be written. When it is full a request is still proxied and
 |---|---|
 | Type | `int` |
 | Default | `1000` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_INSPECTOR_QUEUE` |
 

@@ -35,7 +35,7 @@ The longest wait between retries.
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 1 – 3.6e+06 |
+| Range | 1 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_HELPERS_BACKOFF_MAX` |
 
@@ -141,7 +141,7 @@ Free space to leave on the disk after a download and its extraction.
 | Type | `int` |
 | Default | `67108864` |
 | Unit | bytes |
-| Range | 0 – 1.099511627776e+12 |
+| Range | 0 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_HELPERS_DISK_HEADROOM` |
 
@@ -156,7 +156,7 @@ Refuse archive entries (and raw downloads without a pinned size) bigger than thi
 | Type | `int` |
 | Default | `1073741824` |
 | Unit | bytes |
-| Range | 1.048576e+06 – 1.099511627776e+12 |
+| Range | 1048576 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_HELPERS_EXTRACT_MAX_BYTES` |
 
@@ -381,7 +381,7 @@ How long to wait for another Kild process that is downloading the same helper.
 | Type | `duration` (milliseconds) |
 | Default | `1800000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_HELPERS_LOCK_WAIT` |
 
@@ -423,7 +423,7 @@ When a server rate limits (HTTP 429) and asks to wait up to this long, wait and 
 | Type | `duration` (milliseconds) |
 | Default | `120000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_HELPERS_RETRY_AFTER_MAX` |
 
@@ -492,7 +492,7 @@ Abort (and resume on the next attempt) when no bytes arrive for this long.
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_HELPERS_TIMEOUT_STALL` |
 

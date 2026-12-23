@@ -129,7 +129,7 @@ How long a new record may take to be visible in public DNS before the domain sho
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_DNS_PROPAGATION_TIMEOUT` |
 
@@ -144,7 +144,7 @@ How often Kild compares every connected zone with the records it should hold and
 | Type | `duration` (milliseconds) |
 | Default | `900000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_DNS_RECONCILE_INTERVAL` |
 
@@ -174,7 +174,7 @@ A zone whose provider failed is tried again after a wait that doubles from 5 s u
 | Type | `duration` (milliseconds) |
 | Default | `900000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_DNS_RETRY_MAX` |
 
@@ -189,7 +189,7 @@ How long the list of zones each provider reaches is reused before Kild asks agai
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_DNS_ZONES_CACHE` |
 

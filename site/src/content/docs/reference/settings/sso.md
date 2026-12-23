@@ -35,7 +35,7 @@ How long an OpenID provider's discovery document and keys are reused before bein
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_SSO_DISCOVERY_CACHE` |
 
@@ -51,7 +51,7 @@ The most single sign-ons waiting for their provider at once (bounds memory).
 |---|---|
 | Type | `int` |
 | Default | `10000` |
-| Range | 10 – 1e+06 |
+| Range | 10 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_SSO_FLOW_MAX_PENDING` |
 
@@ -66,7 +66,7 @@ How long a started single sign-on may take before the provider sends the browser
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 30000 – 3.6e+06 |
+| Range | 30000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_SSO_FLOW_TTL` |
 

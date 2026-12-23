@@ -49,7 +49,7 @@ How long an emailed sign-in code works (NIST SP 800-63B allows at most 10 minute
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 60000 – 3.6e+06 |
+| Range | 60000 – 3600000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_ACCESS_CODE_LIFETIME` |
 
@@ -64,7 +64,7 @@ How soon another code can be sent to the same address for the same service.
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_ACCESS_CODE_RESEND_INTERVAL` |
 
@@ -79,7 +79,7 @@ How long a sign-in kild-tcp started waits for someone to allow it in a browser. 
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 60000 – 3.6e+06 |
+| Range | 60000 – 3600000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_ACCESS_DEVICE_LIFETIME` |
 
@@ -152,7 +152,7 @@ How long the X-Kild-Identity token the service receives is valid (it is minted p
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 10000 – 3.6e+06 |
+| Range | 10000 – 3600000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_ACCESS_IDENTITY_LIFETIME` |
 
@@ -181,7 +181,7 @@ The window access.password.attempts counts over.
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_ACCESS_PASSWORD_WINDOW` |
 
@@ -211,7 +211,7 @@ How long a visitor stays signed in to a protected service, unless its policy set
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 60000 – 3.1536e+10 |
+| Range | 60000 – 31536000000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_ACCESS_SESSION_MAX_AGE` |
 

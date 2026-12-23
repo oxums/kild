@@ -20,7 +20,7 @@ How long a new share link works when its maker does not say.
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 3.1536e+10 |
+| Range | 60000 – 31536000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SHARE_DEFAULT_LIFETIME` |
 
@@ -61,7 +61,7 @@ The longest a share link may work, counted from now (also when extended).
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 60000 – 3.1536e+10 |
+| Range | 60000 – 31536000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SHARE_MAX_LIFETIME` |
 

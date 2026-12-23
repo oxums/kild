@@ -34,7 +34,7 @@ How long the database download (about 250 MB) may take.
 | Type | `duration` (milliseconds) |
 | Default | `1800000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_SCAN_DB_DOWNLOAD_TIMEOUT` |
 
@@ -49,7 +49,7 @@ How often the vulnerability database is refreshed and every image in use is matc
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 3.6e+06 – 2.592e+09 |
+| Range | 3600000 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_SCAN_DB_INTERVAL` |
 
@@ -64,7 +64,7 @@ Reports say the database is stale when it was built longer ago than this (offlin
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 3.6e+06 – 3.1536e+10 |
+| Range | 3600000 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_SCAN_DB_MAX_AGE_WARN` |
 
@@ -79,7 +79,7 @@ Free disk an update needs next to the current database (the new one is about 3.3
 | Type | `int` |
 | Default | `4294967296` |
 | Unit | bytes |
-| Range | 6.7108864e+07 – 1.099511627776e+12 |
+| Range | 67108864 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_SCAN_DB_SPACE_NEEDED` |
 
@@ -134,7 +134,7 @@ With policy block, how long a deployment waits for its image's scan before scan.
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_SCAN_GATE_TIMEOUT` |
 
@@ -149,7 +149,7 @@ Images bigger than this (compressed layers of the deployed platform) are skipped
 | Type | `int` |
 | Default | `10737418240` |
 | Unit | bytes |
-| Range | 1.048576e+06 – 1.7592186044416e+13 |
+| Range | 1048576 – 17592186044416 |
 | Scopes | instance |
 | Environment | `KILD_SCAN_IMAGE_MAX_BYTES` |
 
@@ -164,7 +164,7 @@ Memory a scanner process may use (its own, not the database file it maps). Over 
 | Type | `int` |
 | Default | `1073741824` |
 | Unit | bytes |
-| Range | 6.7108864e+07 – 1.099511627776e+12 |
+| Range | 67108864 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_SCAN_MEMORY_MAX` |
 
@@ -206,7 +206,7 @@ Rows kept per image report, most severe first. Counts are always exact; the repo
 |---|---|
 | Type | `int` |
 | Default | `2000` |
-| Range | 10 – 1e+06 |
+| Range | 10 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_SCAN_REPORT_MAX_FINDINGS` |
 
@@ -221,7 +221,7 @@ Reports and bills of materials of images no deployment uses any more are deleted
 | Type | `duration` (milliseconds) |
 | Default | `2592000000` |
 | Unit | ms |
-| Range | 3.6e+06 – 3.1536e+11 |
+| Range | 3600000 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_SCAN_RETENTION` |
 
@@ -250,7 +250,7 @@ A scan (bill of materials and match together) taking longer is stopped and shown
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 10000 – 2.16e+07 |
+| Range | 10000 – 21600000 |
 | Scopes | instance |
 | Environment | `KILD_SCAN_TIMEOUT` |
 

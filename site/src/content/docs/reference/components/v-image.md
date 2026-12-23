@@ -26,12 +26,12 @@ Set on the component instance (Settings › Components).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `bytesPerInode` | integer | `16384` | Bytes per file: A new volume has room for one file per this many bytes of its size. Lower it for millions of tiny files. Existing volumes keep theirs. (unit B; range 4096 – 6.7108864e+07; advanced) |
+| `bytesPerInode` | integer | `16384` | Bytes per file: A new volume has room for one file per this many bytes of its size. Lower it for millions of tiny files. Existing volumes keep theirs. (unit B; range 4096 – 67108864; advanced) |
 | `mkfsPath` | string | `"mkfs.ext4"` | mkfs.ext4: The program that makes the filesystem of a new volume: a name on PATH or a full path. It is part of e2fsprogs. (advanced) |
 | `commandTimeoutSeconds` | number | `120` | Command timeout: Longest mkfs.ext4 may run before it is stopped and reported as stuck. (unit s; range 1 – 86400; advanced) |
 | `dir` | string | `"/var/lib/kild-agent/block-volumes"` | Volume directory: Where the disk images are stored. Its filesystem must support sparse files (ext4, XFS, btrfs and ZFS do). |
-| `defaultSizeGiB` | number | `10` | Default size: Size of a volume created without one. It takes space on the disk only as it is filled, and can grow later. (unit GiB; range 0.01 – 1.048576e+06) |
-| `maxSizeGiB` | number | `1024` | Largest volume: Creating or growing a volume beyond this is refused. The filesystem has a limit of its own: 16 TiB for a file on ext4. (unit GiB; range 0.01 – 1.048576e+06) |
-| `minSizeMiB` | number | `16` | Smallest volume: ext4 needs room for its own tables, and below 8 MiB it has no journal and can lose data in a crash. (unit MiB; range 8 – 1.048576e+06; advanced) |
-| `minFreeGiB` | number | `1` | Free space floor: Create refuses new volumes when the disk has less free space than this. (unit GiB; range 0 – 1.048576e+06; advanced) |
+| `defaultSizeGiB` | number | `10` | Default size: Size of a volume created without one. It takes space on the disk only as it is filled, and can grow later. (unit GiB; range 0.01 – 1048576) |
+| `maxSizeGiB` | number | `1024` | Largest volume: Creating or growing a volume beyond this is refused. The filesystem has a limit of its own: 16 TiB for a file on ext4. (unit GiB; range 0.01 – 1048576) |
+| `minSizeMiB` | number | `16` | Smallest volume: ext4 needs room for its own tables, and below 8 MiB it has no journal and can lose data in a crash. (unit MiB; range 8 – 1048576; advanced) |
+| `minFreeGiB` | number | `1` | Free space floor: Create refuses new volumes when the disk has less free space than this. (unit GiB; range 0 – 1048576; advanced) |
 

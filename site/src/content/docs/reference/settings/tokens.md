@@ -20,7 +20,7 @@ The longest expiry a deploy token may be given (auth.token.max_lifetime still ca
 | Type | `duration` (milliseconds) |
 | Default | `31536000000` |
 | Unit | ms |
-| Range | 3.6e+06 – 3.1536e+11 |
+| Range | 3600000 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_TOKENS_DEPLOY_MAX_LIFETIME` |
 
@@ -54,7 +54,7 @@ How long a token exchanged for an OIDC token lives when its trust rule sets no l
 | Type | `duration` (milliseconds) |
 | Default | `900000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_TOKENS_FEDERATED_DEFAULT_TTL` |
 
@@ -69,7 +69,7 @@ The longest lifetime a trust rule may give the tokens it issues.
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_TOKENS_FEDERATED_MAX_TTL` |
 
@@ -140,7 +140,7 @@ How long an issuer's discovery document and signing keys are reused before they 
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_TOKENS_FEDERATION_DISCOVERY_CACHE` |
 
@@ -168,7 +168,7 @@ Exchange requests one address may make per rate window, successful or not.
 |---|---|
 | Type | `int` |
 | Default | `60` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_TOKENS_FEDERATION_RATE_LIMIT` |
 
@@ -183,7 +183,7 @@ The window tokens.federation.rate_limit counts over.
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_TOKENS_FEDERATION_RATE_WINDOW` |
 
@@ -200,7 +200,7 @@ How often expired tokens are pruned and expiry warnings are sent.
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_TOKENS_MAINTENANCE_INTERVAL` |
 
@@ -233,7 +233,7 @@ The longest expiry a project token may be given (auth.token.max_lifetime still c
 | Type | `duration` (milliseconds) |
 | Default | `31536000000` |
 | Unit | ms |
-| Range | 3.6e+06 – 3.1536e+11 |
+| Range | 3600000 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_TOKENS_PROJECT_MAX_LIFETIME` |
 
@@ -250,7 +250,7 @@ Expired or revoked personal, project and deploy tokens stay listed (greyed out) 
 | Type | `duration` (milliseconds) |
 | Default | `2592000000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+11 |
+| Range | 0 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_TOKENS_PRUNE_AFTER` |
 
@@ -265,7 +265,7 @@ Federated tokens are deleted this long after they expire or are revoked.
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 0 – 7.776e+09 |
+| Range | 0 – 7776000000 |
 | Scopes | instance |
 | Environment | `KILD_TOKENS_PRUNE_FEDERATED_AFTER` |
 
@@ -282,7 +282,7 @@ How long the old secret keeps working after a token is rotated, when the request
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 0 – 2.592e+09 |
+| Range | 0 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_TOKENS_ROTATE_GRACE` |
 
@@ -297,7 +297,7 @@ The longest grace period a rotation may ask for.
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 0 – 2.592e+09 |
+| Range | 0 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_TOKENS_ROTATE_MAX_GRACE` |
 

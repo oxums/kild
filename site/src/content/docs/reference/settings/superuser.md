@@ -20,7 +20,7 @@ Output of a setup command past this size is not read.
 | Type | `int` |
 | Default | `65536` |
 | Unit | bytes |
-| Range | 1024 – 4.194304e+06 |
+| Range | 1024 – 4194304 |
 | Scopes | instance |
 | Environment | `KILD_SUPERUSER_COMMAND_MAX_BYTES` |
 
@@ -52,7 +52,7 @@ Stored log lines older than this are not searched for a setup line.
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 60000 – 7.776e+09 |
+| Range | 60000 – 7776000000 |
 | Scopes | instance |
 | Environment | `KILD_SUPERUSER_LOGS_LOOKBACK` |
 
@@ -97,7 +97,7 @@ The window for superuser.rate.count.
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_SUPERUSER_RATE_WINDOW` |
 

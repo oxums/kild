@@ -20,7 +20,7 @@ How long after its scheduled time a run may start before it counts as late, and 
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance, project |
 | Environment | `KILD_CRONMON_DEFAULT_GRACE` |
 
@@ -49,7 +49,7 @@ Bytes of a ping's request body kept as the run's output (e.g. the last lines of 
 | Type | `int` |
 | Default | `10240` |
 | Unit | bytes |
-| Range | 0 – 1.048576e+06 |
+| Range | 0 – 1048576 |
 | Scopes | instance |
 | Environment | `KILD_CRONMON_PING_MAX_BODY` |
 
@@ -78,7 +78,7 @@ How often pings older than cronmon.ping.retention are deleted.
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_CRONMON_PING_PRUNE_INTERVAL` |
 
@@ -93,7 +93,7 @@ Pings older than this are deleted (their runs leave the history).
 | Type | `duration` (milliseconds) |
 | Default | `7776000000` |
 | Unit | ms |
-| Range | 3.6e+06 – 3.1536e+11 |
+| Range | 3600000 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_CRONMON_PING_RETENTION` |
 

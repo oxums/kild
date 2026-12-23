@@ -20,7 +20,7 @@ How often a full base backup is taken. More often: faster restores, more storage
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 3.6e+06 – 2.6784e+09 |
+| Range | 3600000 – 2678400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PITR_BASE_INTERVAL` |
 
@@ -35,7 +35,7 @@ How long after a failed base backup the next one starts.
 | Type | `duration` (milliseconds) |
 | Default | `900000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PITR_BASE_RETRY` |
 
@@ -79,7 +79,7 @@ How often Kild looks whether a sleeping or stopped database runs again. It never
 | Type | `duration` (milliseconds) |
 | Default | `15000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_PITR_CHECK_INTERVAL` |
 
@@ -96,7 +96,7 @@ When the database's clock jumps back by more than this, a new archive starts, so
 | Type | `duration` (milliseconds) |
 | Default | `1000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_PITR_CLOCK_STEP` |
 
@@ -162,7 +162,7 @@ How often new changes are uploaded, and so how much could be lost if the whole h
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PITR_FLUSH_INTERVAL` |
 
@@ -196,7 +196,7 @@ Notify when the archive is this far behind the database.
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PITR_LAG_WARN` |
 
@@ -213,7 +213,7 @@ Most log Postgres keeps on its own disk when Kild or the destination is down (ma
 | Type | `int` |
 | Default | `0` |
 | Unit | bytes |
-| Range | 0 – 1.125899906842624e+15 |
+| Range | 0 – 1125899906842624 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PITR_MAX_RETAINED` |
 
@@ -246,7 +246,7 @@ When the archive is behind and the database's disk has less than this left, Kild
 | Type | `int` |
 | Default | `536870912` |
 | Unit | bytes |
-| Range | 0 – 1.125899906842624e+15 |
+| Range | 0 – 1125899906842624 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PITR_MIN_FREE` |
 
@@ -263,7 +263,7 @@ Largest piece of log uploaded at once.
 | Type | `int` |
 | Default | `16777216` |
 | Unit | bytes |
-| Range | 1.048576e+06 – 1.073741824e+09 |
+| Range | 1048576 – 1073741824 |
 | Scopes | instance |
 | Environment | `KILD_PITR_PIECE_MAX` |
 
@@ -280,7 +280,7 @@ How long a restored copy keeps running to look at. Then it stops; its data stays
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 60000 – 2.6784e+09 |
+| Range | 60000 – 2678400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PITR_PREVIEW_TTL` |
 
@@ -297,7 +297,7 @@ shared_buffers of the copy a restore starts next to the live database.
 | Type | `int` |
 | Default | `134217728` |
 | Unit | bytes |
-| Range | 1.048576e+06 – 1.099511627776e+12 |
+| Range | 1048576 – 1099511627776 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PITR_RECOVERY_MEMORY` |
 
@@ -312,7 +312,7 @@ How long Postgres may replay the log during a restore. After that the restore st
 | Type | `duration` (milliseconds) |
 | Default | `7200000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PITR_RECOVERY_TIMEOUT` |
 
@@ -329,7 +329,7 @@ Longest wait between two attempts to reach a database or a destination.
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_PITR_RETRY_MAX_BACKOFF` |
 
@@ -359,7 +359,7 @@ Most a database's changes may take there while the destination is slow or down. 
 | Type | `int` |
 | Default | `67108864` |
 | Unit | bytes |
-| Range | 1.6777216e+07 – 1.099511627776e+12 |
+| Range | 16777216 – 1099511627776 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PITR_SPOOL_MAX` |
 
@@ -409,7 +409,7 @@ How long uploading one piece may take before it is tried again.
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 5000 – 8.64e+07 |
+| Range | 5000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_PITR_UPLOAD_TIMEOUT` |
 
@@ -426,7 +426,7 @@ How far back a database with point-in-time recovery can be restored.
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 3.6e+06 – 3.16224e+10 |
+| Range | 3600000 – 31622400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PITR_WINDOW` |
 

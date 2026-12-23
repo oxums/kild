@@ -72,7 +72,7 @@ A download larger than this is stopped and refused.
 | Type | `int` |
 | Default | `268435456` |
 | Unit | B |
-| Range | 1.048576e+06 – 4.294967296e+09 |
+| Range | 1048576 – 4294967296 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_EDITOR_VSCODE_MAX_BYTES` |
 
@@ -87,7 +87,7 @@ Unpacking stops and is refused past this size (an archive bomb guard).
 | Type | `int` |
 | Default | `1073741824` |
 | Unit | B |
-| Range | 1.048576e+06 – 1.7179869184e+10 |
+| Range | 1048576 – 17179869184 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_EDITOR_VSCODE_MAX_UNPACKED_BYTES` |
 
@@ -115,7 +115,7 @@ How long the first-use download and unpacking may take.
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 10000 – 2.16e+07 |
+| Range | 10000 – 21600000 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_EDITOR_VSCODE_TIMEOUT` |
 
@@ -186,7 +186,7 @@ The largest .wasm component a function may have, uploaded, pulled from a registr
 | Type | `int` |
 | Default | `67108864` |
 | Unit | B |
-| Range | 1024 – 1.073741824e+09 |
+| Range | 1024 – 1073741824 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_ARTIFACT_MAX_BYTES` |
 
@@ -201,7 +201,7 @@ Testing a function's unsaved code in the editor runs it as a development copy on
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_EDITOR_DEV_IDLE` |
 
@@ -216,7 +216,7 @@ Testing unsaved code of a function on a process runner (f/source, f/oci) builds 
 | Type | `duration` (milliseconds) |
 | Default | `1200000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_EDITOR_DEV_START_TIMEOUT` |
 
@@ -231,7 +231,7 @@ The largest a function's files may add up to. Larger assets belong in a bucket.
 | Type | `int` |
 | Default | `1048576` |
 | Unit | B |
-| Range | 1024 – 6.7108864e+07 |
+| Range | 1024 – 67108864 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_FILES_MAX_BYTES` |
 
@@ -289,7 +289,7 @@ The largest request body an HTTP trigger passes to a function (and the largest r
 | Type | `int` |
 | Default | `6291456` |
 | Unit | B |
-| Range | 1024 – 1.073741824e+09 |
+| Range | 1024 – 1073741824 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_HTTP_MAX_BODY` |
 
@@ -345,7 +345,7 @@ How long invocations are kept for a function's Invocations tab.
 | Type | `duration` (milliseconds) |
 | Default | `7776000000` |
 | Unit | ms |
-| Range | 60000 – 3.1536e+10 |
+| Range | 60000 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_INVOCATIONS_RETENTION` |
 
@@ -359,7 +359,7 @@ Invocation records waiting to be stored after their answer went out. When it is 
 |---|---|
 | Type | `int` |
 | Default | `1024` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_INVOCATIONS_WRITE_QUEUE` |
 
@@ -374,7 +374,7 @@ No invocation runs longer than this, whatever the function asks for.
 | Type | `duration` (milliseconds) |
 | Default | `1800000` |
 | Unit | ms |
-| Range | 100 – 8.64e+07 |
+| Range | 100 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_INVOKE_MAX_TIMEOUT` |
 
@@ -389,7 +389,7 @@ How long one invocation may run when the function sets no timeout of its own.
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 100 – 3.6e+06 |
+| Range | 100 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_FUNCTIONS_INVOKE_TIMEOUT` |
 
@@ -418,7 +418,7 @@ How often runners, schedules and queue consumers are checked against what is dep
 | Type | `duration` (milliseconds) |
 | Default | `15000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_RECONCILE_INTERVAL` |
 
@@ -433,7 +433,7 @@ A firing that starts later than this (Kild was down or busy) counts as missed: s
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_SCHEDULE_MISSED_GRACE` |
 
@@ -488,7 +488,7 @@ How long reading a function's code out of the image its fetch built, or pulling 
 | Type | `duration` (milliseconds) |
 | Default | `120000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_SOURCE_READ_TIMEOUT` |
 
@@ -516,7 +516,7 @@ The largest request body passed to a function that streams. It is not kept in me
 | Type | `int` |
 | Default | `104857600` |
 | Unit | B |
-| Range | 1024 – 1.099511627776e+12 |
+| Range | 1024 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_STREAM_MAX_BODY` |
 
@@ -531,7 +531,7 @@ How much of a streamed request body is kept so that a call the runner did not st
 | Type | `int` |
 | Default | `65536` |
 | Unit | B |
-| Range | 0 – 1.6777216e+07 |
+| Range | 0 – 16777216 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_STREAM_REPLAY_BYTES` |
 
@@ -627,7 +627,7 @@ What a function may reach is read from the canvas at every request. One that sta
 | Type | `duration` (milliseconds) |
 | Default | `10000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_TOKEN_RECHECK` |
 
@@ -642,7 +642,7 @@ How long the token a function gets for Kild's data API (KILD_TOKEN) is good. Kil
 | Type | `duration` (milliseconds) |
 | Default | `900000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_TOKEN_TTL` |
 
@@ -683,7 +683,7 @@ A function's build cache is emptied when it was started longer ago than this, so
 | Type | `duration` (milliseconds) |
 | Default | `1209600000` |
 | Unit | ms |
-| Range | 3.6e+06 – 3.1536e+10 |
+| Range | 3600000 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_WASM_BUILD_CACHE_AGE` |
 
@@ -698,7 +698,7 @@ How large the build cache of one function in one language may get: its dependenc
 | Type | `int` |
 | Default | `1073741824` |
 | Unit | B |
-| Range | 1.6777216e+07 – 1.073741824e+11 |
+| Range | 16777216 – 107374182400 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_WASM_BUILD_CACHE_BYTES` |
 
@@ -794,7 +794,7 @@ How much of what the compiler prints is kept. Errors after that are cut off.
 | Type | `int` |
 | Default | `1048576` |
 | Unit | B |
-| Range | 16384 – 6.7108864e+07 |
+| Range | 16384 – 67108864 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_WASM_BUILD_LOG_BYTES` |
 
@@ -854,7 +854,7 @@ How long compiling a function to WebAssembly may take, without the first downloa
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 10000 – 3.6e+06 |
+| Range | 10000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_WASM_BUILD_TIMEOUT` |
 
@@ -869,7 +869,7 @@ How long getting a language's WebAssembly toolchain may take. Only the first com
 | Type | `duration` (milliseconds) |
 | Default | `1800000` |
 | Unit | ms |
-| Range | 60000 – 2.16e+07 |
+| Range | 60000 – 21600000 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_WASM_BUILD_TOOLCHAIN_TIMEOUT` |
 
@@ -884,7 +884,7 @@ How much compiled code Kild keeps to hand to runners (wasm-compiled in its data 
 | Type | `int` |
 | Default | `5368709120` |
 | Unit | B |
-| Range | 1.048576e+06 – 1.099511627776e+12 |
+| Range | 1048576 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_WASM_CACHE_MAX_BYTES` |
 
@@ -926,7 +926,7 @@ When a new version of a function deploys, WebSocket sessions with the old one st
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_FUNCTIONS_WEBSOCKET_DRAIN_GRACE` |
 
@@ -941,7 +941,7 @@ A function's WebSocket session with no message either way for this long is close
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_FUNCTIONS_WEBSOCKET_IDLE_TIMEOUT` |
 
@@ -956,7 +956,7 @@ A function's WebSocket session open this long is closed with 1001 (going away), 
 | Type | `duration` (milliseconds) |
 | Default | `7200000` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_FUNCTIONS_WEBSOCKET_MAX_DURATION` |
 
@@ -971,7 +971,7 @@ The largest message a client or the function may send on a WebSocket; a larger o
 | Type | `int` |
 | Default | `1048576` |
 | Unit | B |
-| Range | 1024 – 6.7108864e+07 |
+| Range | 1024 – 67108864 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_FUNCTIONS_WEBSOCKET_MAX_MESSAGE_BYTES` |
 

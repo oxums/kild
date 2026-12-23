@@ -90,7 +90,7 @@ How often the hours that changed are written to each project's analytics file. A
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_ANALYTICS_FLUSH_INTERVAL` |
 
@@ -118,7 +118,7 @@ Access lines waiting to be counted. Past this the oldest are dropped and counted
 |---|---|
 | Type | `int` |
 | Default | `10000` |
-| Range | 100 – 1e+07 |
+| Range | 100 – 10000000 |
 | Scopes | instance |
 | Environment | `KILD_ANALYTICS_INGEST_BUFFER` |
 
@@ -174,7 +174,7 @@ Most recent access lines a filter preview reads. Past this it answers for the li
 |---|---|
 | Type | `int` |
 | Default | `200000` |
-| Range | 1000 – 1e+07 |
+| Range | 1000 – 10000000 |
 | Scopes | instance |
 | Environment | `KILD_ANALYTICS_PREVIEW_MAX_LINES` |
 
@@ -189,7 +189,7 @@ How far back a filter preview looks ("would have filtered 12% of the last 7 days
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 3.6e+06 – 7.776e+09 |
+| Range | 3600000 – 7776000000 |
 | Scopes | instance |
 | Environment | `KILD_ANALYTICS_PREVIEW_WINDOW` |
 
@@ -203,7 +203,7 @@ Rows deleted per write when pruning, so pruning never holds a file's writer for 
 |---|---|
 | Type | `int` |
 | Default | `1000` |
-| Range | 10 – 1e+06 |
+| Range | 10 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_ANALYTICS_PRUNE_BATCH` |
 
@@ -218,7 +218,7 @@ How often hours older than analytics.retention are deleted.
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_ANALYTICS_PRUNE_INTERVAL` |
 
@@ -260,7 +260,7 @@ How long hourly analytics are kept (13 months by default), apart from how long r
 | Type | `duration` (milliseconds) |
 | Default | `34214400000` |
 | Unit | ms |
-| Range | 8.64e+07 – 3.16224e+11 |
+| Range | 86400000 – 316224000000 |
 | Scopes | instance |
 | Environment | `KILD_ANALYTICS_RETENTION` |
 
@@ -289,7 +289,7 @@ How long after UTC midnight yesterday's visitor salt is kept for late lines befo
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_ANALYTICS_SALT_GRACE` |
 

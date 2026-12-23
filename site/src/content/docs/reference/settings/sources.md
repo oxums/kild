@@ -20,7 +20,7 @@ How long a GitLab or Gitea sign-in link works after Sign in is pressed.
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 60000 – 3.6e+06 |
+| Range | 60000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_SOURCES_FORGE_OAUTH_STATE_TTL` |
 
@@ -52,7 +52,7 @@ How long the repository picker reuses the list it read from GitHub (Refresh skip
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_SOURCES_GITHUB_CACHE_TTL` |
 

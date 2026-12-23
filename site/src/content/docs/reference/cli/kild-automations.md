@@ -14,7 +14,7 @@ a sandbox on one repository and opens a pull request, which you review and merge
 It cannot merge or deploy, sees no secrets of the project, runs with your
 permissions and stops at its monthly budget.
 
-A project's automations are off until an admin turns on automations.enabled.
+A project's automations are off until an instance admin turns on automations.enabled.
 
 ## Usage
 

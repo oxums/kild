@@ -34,7 +34,7 @@ How long wrong invite link checks are remembered.
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_TEAMS_INVITE_INSPECT_WINDOW` |
 
@@ -63,7 +63,7 @@ The latest expiry an invite link may be given.
 | Type | `duration` (milliseconds) |
 | Default | `2592000000` |
 | Unit | ms |
-| Range | 3.6e+06 – 3.1536e+11 |
+| Range | 3600000 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_TEAMS_INVITE_MAX_TTL` |
 
@@ -92,7 +92,7 @@ How long a new invite link works when no expiry is chosen.
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 3.6e+06 – 3.1536e+10 |
+| Range | 3600000 – 31536000000 |
 | Scopes | instance, workspace |
 | Environment | `KILD_TEAMS_INVITE_TTL` |
 

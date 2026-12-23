@@ -50,7 +50,7 @@ How often the empty networks of deleted environments are removed, so their addre
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 10000 – 6.048e+08 |
+| Range | 10000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_MESH_CLEANUP_INTERVAL` |
 
@@ -93,7 +93,7 @@ Silence after which two machines stop using their direct path and talk through t
 | Type | `duration` (milliseconds) |
 | Default | `180000` |
 | Unit | ms |
-| Range | 10000 – 3.6e+06 |
+| Range | 10000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_MESH_HANDSHAKE_DEAD_AFTER` |
 
@@ -196,7 +196,7 @@ How often the server compares its list of containers and ranges with what every 
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_MESH_REFRESH_INTERVAL` |
 

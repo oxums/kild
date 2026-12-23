@@ -20,7 +20,7 @@ Warn about a sealed variable older than this that has no rotation schedule. 0: n
 | Type | `duration` (milliseconds) |
 | Default | `15552000000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+11 |
+| Range | 0 – 315360000000 |
 | Scopes | instance, project, environment |
 | Environment | `KILD_SECRETS_AGE_WARN` |
 

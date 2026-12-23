@@ -35,7 +35,7 @@ A commit with no checks at all is treated as pending this long after the push, b
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_BUILD_CI_NONE_GRACE` |
 
@@ -50,7 +50,7 @@ How often a waiting push asks the source provider for its checks.
 | Type | `duration` (milliseconds) |
 | Default | `15000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_BUILD_CI_POLL_INTERVAL` |
 
@@ -65,7 +65,7 @@ How long a push waits for its checks before it is skipped.
 | Type | `duration` (milliseconds) |
 | Default | `7200000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_BUILD_CI_TIMEOUT` |
 
@@ -82,7 +82,7 @@ How long detecting a repository's build plan may take (it clones the repository)
 | Type | `duration` (milliseconds) |
 | Default | `180000` |
 | Unit | ms |
-| Range | 5000 – 3.6e+06 |
+| Range | 5000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_BUILD_DETECT_TIMEOUT` |
 
@@ -125,7 +125,7 @@ How long the one-click GitHub App setup link stays valid (GitHub allows one hour
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_BUILD_GITHUB_STATE_TTL` |
 
@@ -155,7 +155,7 @@ How often followed branches are polled, as the fallback for lost or impossible w
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 5000 – 8.64e+07 |
+| Range | 5000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_BUILD_POLL_INTERVAL` |
 
@@ -215,7 +215,7 @@ Largest source upload the API accepts; g/upload has its own limit too.
 | Type | `int` |
 | Default | `536870912` |
 | Unit | bytes |
-| Range | 1024 – 1.099511627776e+12 |
+| Range | 1024 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_BUILD_UPLOAD_MAX_BODY` |
 
@@ -232,7 +232,7 @@ Largest webhook delivery accepted (GitHub sends at most 25 MB).
 | Type | `int` |
 | Default | `26214400` |
 | Unit | bytes |
-| Range | 1024 – 1.073741824e+09 |
+| Range | 1024 – 1073741824 |
 | Scopes | instance |
 | Environment | `KILD_BUILD_WEBHOOK_MAX_BODY` |
 

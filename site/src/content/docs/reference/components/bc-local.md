@@ -26,5 +26,5 @@ Set on the component instance (Settings › Components).
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `cacheDir` | string | `""` | Cache directory: Where caches live on the build node. Empty: the component's state directory. The builders must be able to read and write it. |
-| `maxScopeMB` | integer | `5120` | Largest scope: A scope grown past this is cleared before its next build (BuildKit's local cache keeps old layers), which makes that build cold. (unit MB; range 1 – 1.048576e+07) |
+| `maxScopeMB` | integer | `5120` | Largest scope: A scope grown past this is cleared before its next build (BuildKit's local cache keeps old layers), which makes that build cold. (unit MB; range 1 – 10485760) |
 

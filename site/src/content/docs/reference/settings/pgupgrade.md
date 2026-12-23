@@ -35,7 +35,7 @@ How often Kild looks for old volumes whose time to go back is over.
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_PGUPGRADE_CLEANUP_INTERVAL` |
 
@@ -52,7 +52,7 @@ Tables up to this size are compared by what every row holds. Of larger ones the 
 | Type | `int` |
 | Default | `10737418240` |
 | Unit | bytes |
-| Range | 0 – 1.125899906842624e+15 |
+| Range | 0 – 1125899906842624 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGUPGRADE_COMPARE_MAX_BYTES` |
 
@@ -69,7 +69,7 @@ Databases up to this size are upgraded with a dump and a restore, which rebuilds
 | Type | `int` |
 | Default | `21474836480` |
 | Unit | bytes |
-| Range | 0 – 1.125899906842624e+15 |
+| Range | 0 – 1125899906842624 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGUPGRADE_DUMP_MAX_BYTES` |
 
@@ -115,7 +115,7 @@ Added to what the rehearsal took: stopping the old version and starting the new 
 | Type | `duration` (milliseconds) |
 | Default | `10000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGUPGRADE_ESTIMATE_SWITCH` |
 
@@ -148,7 +148,7 @@ Shared buffers, and memory for each index build, of the servers that work on the
 | Type | `int` |
 | Default | `268435456` |
 | Unit | bytes |
-| Range | 1.6777216e+07 – 1.099511627776e+12 |
+| Range | 16777216 – 1099511627776 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGUPGRADE_MEMORY` |
 
@@ -165,7 +165,7 @@ An upgrade needs a rehearsal that is not older than this, so that its time estim
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 60000 – 3.16224e+10 |
+| Range | 60000 – 31622400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGUPGRADE_REHEARSAL_MAX_AGE` |
 
@@ -182,7 +182,7 @@ When something outside breaks an upgrade off (a machine that does not answer, a 
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_PGUPGRADE_RETRY_MAX` |
 
@@ -199,7 +199,7 @@ How long the volume with the old version's data is kept after an upgrade. Until 
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 60000 – 3.16224e+10 |
+| Range | 60000 – 31622400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGUPGRADE_REVERT_WINDOW` |
 
@@ -216,7 +216,7 @@ How long a server on the copy may take to start or to stop, and the running data
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGUPGRADE_START_TIMEOUT` |
 
@@ -233,7 +233,7 @@ How long a rehearsal, or an upgrade, may take in all. After it everything is und
 | Type | `duration` (milliseconds) |
 | Default | `21600000` |
 | Unit | ms |
-| Range | 60000 – 2.6784e+09 |
+| Range | 60000 – 2678400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGUPGRADE_TIMEOUT` |
 
@@ -250,7 +250,7 @@ When the database has been stopped for longer than this and the new version is n
 | Type | `duration` (milliseconds) |
 | Default | `0` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGUPGRADE_WRITES_STOP_LIMIT` |
 

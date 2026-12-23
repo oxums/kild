@@ -26,12 +26,12 @@ Set on the component instance (Settings › Components).
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `startTimeoutMs` | integer | `15000` | Start timeout (unit ms; range 500 – 600000) |
-| `defaultTimeoutMs` | integer | `30000` | Default call timeout (unit ms; range 100 – 3.6e+06) |
-| `maxTimeoutMs` | integer | `300000` | Longest call timeout (unit ms; range 100 – 3.6e+06) |
-| `maxBundleBytes` | integer | `10485760` | Largest function (unit bytes; range 1024 – 1.073741824e+09) |
-| `maxResponseBytes` | integer | `10485760` | Largest response (unit bytes; range 1024 – 1.073741824e+09) |
+| `defaultTimeoutMs` | integer | `30000` | Default call timeout (unit ms; range 100 – 3600000) |
+| `maxTimeoutMs` | integer | `300000` | Longest call timeout (unit ms; range 100 – 3600000) |
+| `maxBundleBytes` | integer | `10485760` | Largest function (unit bytes; range 1024 – 1073741824) |
+| `maxResponseBytes` | integer | `10485760` | Largest response (unit bytes; range 1024 – 1073741824) |
 | `defaultConcurrency` | integer | `64` | Concurrent calls (range 1 – 100000) |
-| `logLines` | integer | `1000` | Log lines kept (range 10 – 1e+06) |
+| `logLines` | integer | `1000` | Log lines kept (range 10 – 1000000) |
 | `logSettleMs` | integer | `1` | Log settle time: How long each call waits after the answer so log lines printed just before it are kept with the invocation. Lines printed later still reach the function's logs. 0: no wait (fastest; the last lines may miss the invocation record). (unit ms; range 0 – 1000; advanced) |
 | `egressDefault` | array | `["*"]` | Default outbound: * lets functions reach public addresses. workerd filters by address, not host name: a host list blocks all outbound traffic (use f/deno for host allow-lists). |
 | `binary` | string | `"workerd"` | workerd binary: Path to workerd, or a name looked up on PATH (workerd is also found in ~/.local/bin). The add form shows the install command for this host; or download it from github.com/cloudflare/workerd/releases. |

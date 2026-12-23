@@ -9,7 +9,7 @@ sidebar:
 
 Change an automation; it then runs as you
 
-Changes only what you pass. --on, --every and --incoming add a trigger; --remove-trigger takes one away.
+Changes only what you pass. --on, --every and --incoming add a trigger; --remove-trigger takes one away. --in and --timezone alone change the triggers it has.
 
 ## Usage
 
@@ -30,9 +30,10 @@ kild automations edit [automation] [flags]
 |---|---|---|---|
 | `--budget` | `float64` | `0` | US dollars per month (default: automations.budget.default_usd) |
 | `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
+| `-e, --env` | `string` | none | environment it works in from now on: name, project/name or id |
 | `--every` | `stringArray` | none | a schedule that starts it: five cron fields ("0 9 * * 1") or @daily (repeatable) |
 | `--image` | `string` | none | sandbox image (default: coding.image) |
-| `--in` | `stringSlice` | none | with --on: only in these environments (names or ids; repeatable) |
+| `--in` | `stringSlice` | none | only events in these environments (names or ids; repeatable; "" for any). Without --on: for the events it has |
 | `--incoming` | `bool` | `false` | make an address that starts it with a signed request |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
 | `--name` | `string` | none | new name |
@@ -44,7 +45,7 @@ kild automations edit [automation] [flags]
 | `--setup` | `string` | none | command run in the checkout before the agent starts (default: coding.setup) |
 | `--source` | `string` | none | source provider instance (default: the one that can open pull requests) |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
-| `--timezone` | `string` | none | with --every: a time zone, e.g. Europe/Rome (default: UTC) |
+| `--timezone` | `string` | none | time zone of the schedule, e.g. Europe/Rome (default: UTC). Without --every: for the schedules it has |
 | `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
 
 ## Global flags

@@ -25,11 +25,11 @@ Set on the component instance (Settings › Components).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `maxArtifactMB` | integer | `2048` | Largest artifact (unit MB; range 1 – 1.048576e+06) |
-| `maxExtractedMB` | integer | `8192` | Largest unpacked artifact: Protects the disk from archives that unpack to far more than they weigh. (unit MB; range 1 – 1.048576e+06) |
-| `maxFiles` | integer | `100000` | Most files in an artifact (range 1 – 1e+07; advanced) |
+| `maxArtifactMB` | integer | `2048` | Largest artifact (unit MB; range 1 – 1048576) |
+| `maxExtractedMB` | integer | `8192` | Largest unpacked artifact: Protects the disk from archives that unpack to far more than they weigh. (unit MB; range 1 – 1048576) |
+| `maxFiles` | integer | `100000` | Most files in an artifact (range 1 – 10000000; advanced) |
 | `downloadTimeoutSeconds` | integer | `1800` | Download timeout (unit s; range 10 – 86400; advanced) |
-| `detectDownloadMB` | integer | `256` | Detect download limit: Detect downloads the latest artifact up to this size to propose the executable. 0: never. (unit MB; range 0 – 1.048576e+06; advanced) |
+| `detectDownloadMB` | integer | `256` | Detect download limit: Detect downloads the latest artifact up to this size to propose the executable. 0: never. (unit MB; range 0 – 1048576; advanced) |
 | `detectWorkflows` | integer | `20` | Workflows Detect reads: With no workflow set, Detect reads up to this many workflow files to find the one that uploads an artifact. (range 1 – 500; advanced) |
 | `apiURL` | string | `""` | API URL: GitHub's REST API. Empty: https://api.github.com for github.com, https://&lt;host>/api/v3 for GitHub Enterprise Server. |
 | `token` | string | _secret_ | Token: Used only for repositories not connected through the GitHub App (g/github), whose short-lived tokens are preferred. Needs actions: read and contents: read. |

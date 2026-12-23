@@ -20,7 +20,7 @@ Suggestions older than this are computed again when someone opens them; the dail
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance, project |
 | Environment | `KILD_INSIGHT_CACHE_MAX_AGE` |
 
@@ -35,7 +35,7 @@ Capacity reads each workload's latest sample within this long. Raise it when met
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 30000 – 3.6e+06 |
+| Range | 30000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_INSIGHT_CAPACITY_RECENT` |
 
@@ -168,7 +168,7 @@ How often the registry and telemetry folders are walked for their share of the d
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_INSIGHT_DISK_MEASURE_INTERVAL` |
 
@@ -213,7 +213,7 @@ Growth slower than this per day counts as not growing, with no date.
 | Type | `int` |
 | Default | `1048576` |
 | Unit | B |
-| Range | 0 – 1.099511627776e+12 |
+| Range | 0 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_INSIGHT_FORECAST_FLAT_BYTES_PER_DAY` |
 
@@ -243,7 +243,7 @@ The step disk usage is read at for the forecast.
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_INSIGHT_FORECAST_STEP` |
 
@@ -258,7 +258,7 @@ How many days of disk usage the forecast line is fitted to.
 | Type | `duration` (milliseconds) |
 | Default | `1209600000` |
 | Unit | ms |
-| Range | 8.64e+07 – 3.1536e+10 |
+| Range | 86400000 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_INSIGHT_FORECAST_WINDOW` |
 
@@ -318,7 +318,7 @@ How often every environment's suggestions are computed in the background.
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 3.6e+06 – 6.048e+08 |
+| Range | 3600000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_INSIGHT_INTERVAL` |
 
@@ -348,7 +348,7 @@ No suggestion goes below this memory limit.
 | Type | `int` |
 | Default | `33554432` |
 | Unit | B |
-| Range | 1.048576e+06 – 1.7179869184e+10 |
+| Range | 1048576 – 17179869184 |
 | Scopes | instance, project |
 | Environment | `KILD_INSIGHT_MEMORY_MIN` |
 
@@ -378,7 +378,7 @@ Suggested memory limits are rounded up to a multiple of this.
 | Type | `int` |
 | Default | `67108864` |
 | Unit | B |
-| Range | 1.048576e+06 – 1.7179869184e+10 |
+| Range | 1048576 – 17179869184 |
 | Scopes | instance, project |
 | Environment | `KILD_INSIGHT_MEMORY_STEP` |
 
@@ -393,7 +393,7 @@ The raise after an out-of-memory kill is at least this much (the Vertical Pod Au
 | Type | `int` |
 | Default | `104857600` |
 | Unit | B |
-| Range | 0 – 1.7179869184e+10 |
+| Range | 0 – 17179869184 |
 | Scopes | instance, project |
 | Environment | `KILD_INSIGHT_OOM_MIN_RAISE` |
 
@@ -437,7 +437,7 @@ A long window at a fine resolution is read at a coarser step so one series stays
 |---|---|
 | Type | `int` |
 | Default | `10000` |
-| Range | 100 – 1e+06 |
+| Range | 100 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_INSIGHT_QUERY_MAX_POINTS` |
 
@@ -452,7 +452,7 @@ The step metrics are read at for suggestions: each step keeps its peak, so short
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 60000 – 3.6e+06 |
+| Range | 60000 – 3600000 |
 | Scopes | instance, project |
 | Environment | `KILD_INSIGHT_RESOLUTION` |
 
@@ -467,7 +467,7 @@ How much metrics history a suggestion is computed from. Longer windows see weekl
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 8.64e+07 – 7.776e+09 |
+| Range | 86400000 – 7776000000 |
 | Scopes | instance, project |
 | Environment | `KILD_INSIGHT_WINDOW` |
 

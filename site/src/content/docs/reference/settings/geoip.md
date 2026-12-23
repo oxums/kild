@@ -59,7 +59,7 @@ How often Kild looks for a new month's files when geoip.dbip.auto_update is on.
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 3.6e+06 – 2.592e+09 |
+| Range | 3600000 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_GEOIP_DBIP_CHECK_INTERVAL` |
 
@@ -74,7 +74,7 @@ The largest unpacked database file accepted; a download past it stops (a broken 
 | Type | `int` |
 | Default | `536870912` |
 | Unit | B |
-| Range | 1.048576e+06 – 8.589934592e+09 |
+| Range | 1048576 – 8589934592 |
 | Scopes | instance |
 | Environment | `KILD_GEOIP_DOWNLOAD_MAX_BYTES` |
 

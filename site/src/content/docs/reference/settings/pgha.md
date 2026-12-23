@@ -20,7 +20,7 @@ Members and voters prove who they are with certificates of the group's own autho
 | Type | `duration` (milliseconds) |
 | Default | `7776000000` |
 | Unit | ms |
-| Range | 8.64e+07 – 3.1536e+11 |
+| Range | 86400000 – 315360000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGHA_CERTIFICATE_LIFETIME` |
 
@@ -37,7 +37,7 @@ How long the first copy to the replicas may take before the conversion says that
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 60000 – 2.6784e+09 |
+| Range | 60000 – 2678400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGHA_COPY_TIMEOUT` |
 
@@ -54,7 +54,7 @@ How long a group may be incomplete before a notification goes out.
 | Type | `duration` (milliseconds) |
 | Default | `120000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGHA_DEGRADED_AFTER` |
 
@@ -148,7 +148,7 @@ A replica that is further behind than this does not take over by itself. How far
 | Type | `int` |
 | Default | `1048576` |
 | Unit | bytes |
-| Range | 0 – 1.099511627776e+12 |
+| Range | 0 – 1099511627776 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGHA_MAX_LAG_ON_FAILOVER` |
 
@@ -165,7 +165,7 @@ Most log the primary keeps on its disk for a replica that does not answer (max_s
 | Type | `int` |
 | Default | `0` |
 | Unit | bytes |
-| Range | 0 – 1.125899906842624e+15 |
+| Range | 0 – 1125899906842624 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGHA_MAX_RETAINED` |
 
@@ -231,7 +231,7 @@ A connection nobody uses for this long is closed by the proxy.
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 60000 – 2.0736e+09 |
+| Range | 60000 – 2073600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGHA_PROXY_IDLE_TIMEOUT` |
 
@@ -258,7 +258,7 @@ More than this wait in line.
 |---|---|
 | Type | `int` |
 | Default | `2000` |
-| Range | 10 – 1e+06 |
+| Range | 10 – 1000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGHA_PROXY_MAX_CONNECTIONS` |
 
@@ -273,7 +273,7 @@ The limit of each HAProxy container.
 | Type | `int` |
 | Default | `134217728` |
 | Unit | bytes |
-| Range | 3.3554432e+07 – 8.589934592e+09 |
+| Range | 33554432 – 8589934592 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGHA_PROXY_MEMORY` |
 
@@ -323,7 +323,7 @@ How long after a conversion its way back is offered, and the backup taken before
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+11 |
+| Range | 0 – 315360000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGHA_REVERT_WINDOW` |
 
@@ -340,7 +340,7 @@ How long voters, proxies or the primary may take to start during a change, pulli
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGHA_START_TIMEOUT` |
 
@@ -357,7 +357,7 @@ How long Postgres gets to end cleanly during a change.
 | Type | `duration` (milliseconds) |
 | Default | `120000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGHA_STOP_TIMEOUT` |
 
@@ -374,7 +374,7 @@ How long a replica may run without following the primary and without getting any
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 30000 – 8.64e+07 |
+| Range | 30000 – 86400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGHA_STUCK_AFTER` |
 
@@ -464,7 +464,7 @@ The limit of each etcd container.
 | Type | `int` |
 | Default | `134217728` |
 | Unit | bytes |
-| Range | 6.7108864e+07 – 8.589934592e+09 |
+| Range | 67108864 – 8589934592 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGHA_VOTER_MEMORY` |
 

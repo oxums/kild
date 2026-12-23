@@ -33,7 +33,7 @@ How often each base image reference is checked (one HEAD request; Docker Hub doe
 | Type | `duration` (milliseconds) |
 | Default | `21600000` |
 | Unit | ms |
-| Range | 60000 – 2.592e+09 |
+| Range | 60000 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_UPDATES_BASE_INTERVAL` |
 

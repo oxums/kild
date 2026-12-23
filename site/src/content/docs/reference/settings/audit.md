@@ -19,7 +19,7 @@ The most entries one export may contain; narrow the filters for more.
 |---|---|
 | Type | `int` |
 | Default | `100000` |
-| Range | 1 – 1e+07 |
+| Range | 1 – 10000000 |
 | Scopes | instance |
 | Environment | `KILD_AUDIT_EXPORT_MAX_ROWS` |
 
@@ -36,7 +36,7 @@ Entries older than this are deleted. 0 keeps them forever.
 | Type | `duration` (milliseconds) |
 | Default | `31536000000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+11 |
+| Range | 0 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_AUDIT_RETENTION_AGE` |
 
@@ -51,7 +51,7 @@ How often entries past the retention age are deleted.
 | Type | `duration` (milliseconds) |
 | Default | `21600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_AUDIT_RETENTION_INTERVAL` |
 
@@ -68,7 +68,7 @@ Before and after values larger than this are stored as a short summary instead.
 | Type | `int` |
 | Default | `16384` |
 | Unit | bytes |
-| Range | 256 – 1.048576e+06 |
+| Range | 256 – 1048576 |
 | Scopes | instance |
 | Environment | `KILD_AUDIT_VALUE_MAX_BYTES` |
 

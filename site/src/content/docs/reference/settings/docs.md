@@ -35,7 +35,7 @@ Most text one documentation page read returns. A longer page is cut at a line, w
 | Type | `int` |
 | Default | `49152` |
 | Unit | bytes |
-| Range | 1024 – 1.048576e+06 |
+| Range | 1024 – 1048576 |
 | Scopes | instance |
 | Environment | `KILD_DOCS_PAGE_MAX_BYTES` |
 

@@ -280,7 +280,7 @@ Which approve-from-GitHub permission prompts you hid, and until when (JSON, writ
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 60000 – 2.592e+09 |
+| Range | 60000 – 2592000000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_SOURCES_ACCESS_PROMPT_SNOOZE` |
 
@@ -369,7 +369,7 @@ How long Settings › GitHub trusts what it last read of a GitHub App's webhook 
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_SOURCES_URLS_RECHECK` |
 
@@ -656,7 +656,7 @@ Max size of a new size group until you type another.
 | Type | `float` |
 | Default | `50` |
 | Unit | GiB |
-| Range | 0.25 – 1.048576e+06 |
+| Range | 0.25 – 1048576 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_ADD_SIZE_GROUP_MAX` |
 
@@ -803,7 +803,7 @@ The most a custom volume size or a size group's max can be.
 | Type | `float` |
 | Default | `4096` |
 | Unit | GiB |
-| Range | 1 – 1.048576e+06 |
+| Range | 1 – 1048576 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_ADD_VOLUME_SIZE_MAX` |
 
@@ -863,7 +863,7 @@ How often Settings → AI tests each model provider again while you look at it (
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_AI_HEALTH_INTERVAL` |
 
@@ -1227,7 +1227,7 @@ Settings › Backups lists failed backups and restore tests from this far back.
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 3.6e+06 – 7.776e+09 |
+| Range | 3600000 – 7776000000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_BACKUPS_FAILURE_WINDOW` |
 
@@ -1340,7 +1340,7 @@ A resource with backups on whose newest good backup is older than this is flagge
 | Type | `duration` (milliseconds) |
 | Default | `172800000` |
 | Unit | ms |
-| Range | 3.6e+06 – 2.592e+09 |
+| Range | 3600000 – 2592000000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_BACKUPS_STALE_AFTER` |
 
@@ -1399,7 +1399,7 @@ Largest object the browser previews inline (images, text, JSON, video); bigger o
 | Type | `int` |
 | Default | `10485760` |
 | Unit | bytes |
-| Range | 0 – 1.073741824e+09 |
+| Range | 0 – 1073741824 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_BUCKETS_PREVIEW_MAX_BYTES` |
 
@@ -1547,7 +1547,7 @@ A tool cache shows a Full badge when the project's quota (toolcache.quota.max_by
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 60000 – 2.592e+09 |
+| Range | 60000 – 2592000000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_CACHE_TOOL_FULL_WINDOW` |
 
@@ -2732,7 +2732,7 @@ How much history the node sparklines show.
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 30000 – 3.6e+06 |
+| Range | 30000 – 3600000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_CANVAS_SPARKLINE_WINDOW` |
 
@@ -3078,7 +3078,7 @@ A working task that said nothing for this long shows a hint that it may be stuck
 | Type | `duration` (milliseconds) |
 | Default | `120000` |
 | Unit | ms |
-| Range | 10000 – 3.6e+06 |
+| Range | 10000 – 3600000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_CODING_SLOW_AFTER` |
 
@@ -3712,7 +3712,7 @@ Time left below which a dev box's idle countdown turns to a warning.
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_DEVBOXES_IDLE_WARNING` |
 
@@ -3989,7 +3989,7 @@ How often the Egress page refreshes the byte counts while open.
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 5000 – 3.6e+06 |
+| Range | 5000 – 3600000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_EGRESS_USAGE_REFRESH` |
 
@@ -4450,7 +4450,7 @@ Text files up to this size come with the environment view, so the editor opens a
 | Type | `int` |
 | Default | `262144` |
 | Unit | bytes |
-| Range | 0 – 6.7108864e+07 |
+| Range | 0 – 67108864 |
 | Scopes | instance |
 | Environment | `KILD_UI_FILES_INLINE_MAX_BYTES` |
 
@@ -4520,7 +4520,7 @@ Uploads go up in chunks of this size; a dropped connection resumes from the last
 | Type | `int` |
 | Default | `8388608` |
 | Unit | bytes |
-| Range | 262144 – 6.7108864e+07 |
+| Range | 262144 – 67108864 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_FILES_UPLOAD_CHUNK_BYTES` |
 
@@ -4579,7 +4579,7 @@ Size sliders such as memory and disk limits snap to multiples of this. Hold Alt 
 | Type | `int` |
 | Default | `10485760` |
 | Unit | bytes |
-| Range | 0 – 1e+12 |
+| Range | 0 – 1000000000000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_FORMS_BYTES_SNAP` |
 
@@ -5187,7 +5187,7 @@ Most characters of a request or answer body the Webhooks tab draws; Copy body st
 |---|---|
 | Type | `int` |
 | Default | `200000` |
-| Range | 1000 – 5e+06 |
+| Range | 1000 – 5000000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_INSPECTOR_BODY_MAX_CHARS` |
 
@@ -5278,7 +5278,7 @@ Values up to this size open in the editor as text or JSON; bigger ones open read
 | Type | `int` |
 | Default | `262144` |
 | Unit | bytes |
-| Range | 1024 – 1.6777216e+07 |
+| Range | 1024 – 16777216 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_KV_EDITOR_MAX_BYTES` |
 
@@ -5306,7 +5306,7 @@ A key's expiry turns orange when less than this is left. 0 turns the colour off.
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_KV_EXPIRY_SOON` |
 
@@ -5351,7 +5351,7 @@ Most bytes of a binary value the editor shows as hex; Copy value still copies al
 | Type | `int` |
 | Default | `65536` |
 | Unit | bytes |
-| Range | 256 – 1.6777216e+07 |
+| Range | 256 – 16777216 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_KV_HEX_MAX_BYTES` |
 
@@ -5788,7 +5788,7 @@ A search stops counting matches past this many, so a pattern like . on a huge lo
 |---|---|
 | Type | `int` |
 | Default | `100000` |
-| Range | 100 – 1e+06 |
+| Range | 100 – 1000000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_LOGS_MAX_MATCHES` |
 
@@ -6170,7 +6170,7 @@ Average time between simulated component crashes. 0 never crashes.
 | Type | `duration` (milliseconds) |
 | Default | `240000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_MOCK_COMPONENT_CRASH_EVERY` |
 
@@ -6333,7 +6333,7 @@ How long a wire drawn from observed traffic stays without new traffic in the dem
 | Type | `duration` (milliseconds) |
 | Default | `14400000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_MOCK_TRAFFIC_TTL` |
 
@@ -7057,7 +7057,7 @@ The oldest waiting message's age turns orange on the card and in the panel above
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_QUEUES_AGE_WARN` |
 
@@ -7087,7 +7087,7 @@ Most bytes of a binary message the peek sheet shows as hex; Copy body still copi
 | Type | `int` |
 | Default | `65536` |
 | Unit | bytes |
-| Range | 256 – 1.6777216e+07 |
+| Range | 256 – 16777216 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_QUEUES_HEX_MAX_BYTES` |
 
@@ -7364,7 +7364,7 @@ How much of a command's output the Run view keeps on screen; older output scroll
 | Type | `int` |
 | Default | `1048576` |
 | Unit | bytes |
-| Range | 4096 – 6.7108864e+07 |
+| Range | 4096 – 67108864 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_SANDBOXES_OUTPUT_BYTES` |
 
@@ -7437,7 +7437,7 @@ Time left below which a sandbox's countdown turns to a warning.
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_SANDBOXES_TIMEOUT_WARNING` |
 
@@ -7978,7 +7978,7 @@ How long the gallery is reused before it is fetched again.
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_TEMPLATES_LIST_STALE` |
 
@@ -7993,7 +7993,7 @@ How long the options a template fetches (Minecraft versions…) are reused in th
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_TEMPLATES_OPTIONS_STALE` |
 
@@ -8147,7 +8147,7 @@ How long the terminal keeps reconnecting before it gives up. Keep it under termi
 | Type | `duration` (milliseconds) |
 | Default | `110000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_TERMINAL_RECONNECT_WINDOW` |
 
@@ -8611,7 +8611,7 @@ How often the dashboard re-reads the update status when nothing runs, to notice 
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 10000 – 3.6e+06 |
+| Range | 10000 – 3600000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_UPDATE_IDLE_POLL_INTERVAL` |
 
@@ -8714,7 +8714,7 @@ How often Settings › Updates re-reads every service's state while it is open.
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 5000 – 3.6e+06 |
+| Range | 5000 – 3600000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_UPDATES_REFRESH_INTERVAL` |
 

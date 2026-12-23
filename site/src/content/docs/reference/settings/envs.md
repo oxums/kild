@@ -48,7 +48,7 @@ How long rotation and the hook wait for the branched database to be deployed (an
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 60000 – 2.592e+09 |
+| Range | 60000 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_ENVS_BRANCH_FINISH_WAIT` |
 
@@ -131,7 +131,7 @@ How often waiting steps (final backups, a branched database coming up) are check
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_ENVS_LIFE_POLL` |
 
@@ -146,7 +146,7 @@ How often sleep schedules and lifetimes are checked. A schedule acts within this
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 5000 – 3.6e+06 |
+| Range | 5000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_ENVS_LIFE_TICK` |
 
@@ -161,7 +161,7 @@ How long deletion waits for the final backups. Past it, deletion stops and the e
 | Type | `duration` (milliseconds) |
 | Default | `21600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_ENVS_LIFETIME_BACKUP_WAIT` |
 
@@ -176,7 +176,7 @@ Between stopping an expired environment's services and deleting it; extending in
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_ENVS_LIFETIME_DELETE_GRACE` |
 
@@ -235,7 +235,7 @@ How long before an environment expires its people are notified, with an Extend a
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 0 – 2.592e+09 |
+| Range | 0 – 2592000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_ENVS_LIFETIME_WARN_BEFORE` |
 
@@ -250,7 +250,7 @@ How far ahead the next sleep or wake time is searched for display.
 | Type | `duration` (milliseconds) |
 | Default | `691200000` |
 | Unit | ms |
-| Range | 3.6e+06 – 5.3568e+09 |
+| Range | 3600000 – 5356800000 |
 | Scopes | instance |
 | Environment | `KILD_ENVS_SLEEP_NEXT_CHANGE_HORIZON` |
 

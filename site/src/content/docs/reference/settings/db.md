@@ -48,7 +48,7 @@ Longer values are cut in results (shown with …).
 | Type | `int` |
 | Default | `16384` |
 | Unit | bytes |
-| Range | 256 – 1.048576e+06 |
+| Range | 256 – 1048576 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DB_EXPLORER_MAX_CELL_BYTES` |
 
@@ -181,7 +181,7 @@ How often Kild measures each running database's size for the database storage qu
 | Type | `duration` (milliseconds) |
 | Default | `900000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_DB_SIZE_INTERVAL` |
 

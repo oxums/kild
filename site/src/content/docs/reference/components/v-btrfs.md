@@ -29,12 +29,12 @@ Set on the component instance (Settings › Components).
 | `setOwnerProgressMs` | integer | `1000` | Permission fix progress interval: How often "Fix volume permissions" reports how far it is (0: only when done). (unit ms; range 0 – 600000; advanced) |
 | `snapshotDirName` | string | `".snapshots"` | Snapshot directory: Directory under the volume directory that holds snapshot subvolumes. Starts with a dot so it is never taken for a volume. Existing snapshots stay where they were taken. (advanced) |
 | `transferChunkKiB` | integer | `256` | Copy message size: How much of a volume goes into one message when it is copied to another machine. Larger is a little faster on a fast network and uses more memory. (unit KiB; range 16 – 2048; advanced) |
-| `importMaxFiles` | integer | `100000000` | Most files in a moved volume: A copy from another machine with more files and folders than this is refused, so that a broken one cannot use up the disk's inodes. (range 1000 – 1e+10; advanced) |
+| `importMaxFiles` | integer | `100000000` | Most files in a moved volume: A copy from another machine with more files and folders than this is refused, so that a broken one cannot use up the disk's inodes. (range 1000 – 10000000000; advanced) |
 | `transferWaitSeconds` | number | `30` | Wait for a running copy: A copy, or a deletion, waits this long for another copy of the same volume to end before it gives up. (unit s; range 1 – 3600; advanced) |
 | `root` | string | `""` | Volume directory: A directory on a mounted btrfs filesystem; volumes are subvolumes under it. Created if missing. Empty: volumes in the component's state directory (under the agent, /var/lib/kild-agent/volumes), which must then be on btrfs. |
-| `defaultSizeGiB` | number | `10` | Default size: Size of a volume created without one. (unit GiB; range 0.01 – 1.048576e+06) |
-| `maxSizeGiB` | number | `1024` | Largest volume (unit GiB; range 0.01 – 1.048576e+06) |
-| `minFreeGiB` | number | `1` | Free space floor: Create, Clone and Restore refuse new volumes when less than this is free. (unit GiB; range 0 – 1.048576e+06; advanced) |
+| `defaultSizeGiB` | number | `10` | Default size: Size of a volume created without one. (unit GiB; range 0.01 – 1048576) |
+| `maxSizeGiB` | number | `1024` | Largest volume (unit GiB; range 0.01 – 1048576) |
+| `minFreeGiB` | number | `1` | Free space floor: Create, Clone and Restore refuse new volumes when less than this is free. (unit GiB; range 0 – 1048576; advanced) |
 | `usageCacheSeconds` | number | `30` | Usage cache: When usage has to be measured by walking the volume, results are reused for this long. (unit s; range 0 – 86400; advanced) |
 | `enableQuotas` | boolean | `false` | Enforce sizes (quotas): Turns on btrfs quota groups for the whole filesystem (btrfs quota enable) and limits each volume to its size. Quota accounting slows down snapshot deletion and writes on filesystems with many snapshots; off, sizes are shown and alerted on but not enforced. |
 

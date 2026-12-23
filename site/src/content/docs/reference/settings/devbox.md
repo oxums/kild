@@ -35,7 +35,7 @@ Longest a dev box's setup may take (image, clone, features and create commands) 
 | Type | `duration` (milliseconds) |
 | Default | `1800000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_DEVBOX_CREATE_TIMEOUT` |
 
@@ -63,7 +63,7 @@ The size of a dev box's volume when neither the request nor hostRequirements.sto
 | Type | `int` |
 | Default | `10737418240` |
 | Unit | bytes |
-| Range | 1.073741824e+09 – 4.398046511104e+12 |
+| Range | 1073741824 – 4398046511104 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_DEVBOX_DISK_DEFAULT` |
 
@@ -78,7 +78,7 @@ The most one dev box's volume may be.
 | Type | `int` |
 | Default | `21474836480` |
 | Unit | bytes |
-| Range | 1.073741824e+09 – 1.7592186044416e+13 |
+| Range | 1073741824 – 17592186044416 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_DEVBOX_DISK_MAX` |
 
@@ -119,7 +119,7 @@ Largest feature download.
 | Type | `int` |
 | Default | `16777216` |
 | Unit | bytes |
-| Range | 1.048576e+06 – 1.073741824e+09 |
+| Range | 1048576 – 1073741824 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_DEVBOX_FEATURES_MAX_BYTES` |
 
@@ -134,7 +134,7 @@ A git credential's last use is saved at most this often, so an editor fetching i
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_DEVBOX_GIT_LAST_USED_INTERVAL` |
 
@@ -258,7 +258,7 @@ How often running dev boxes are checked for an editor, ports in use and CPU, and
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 10000 – 3.6e+06 |
+| Range | 10000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_DEVBOX_IDLE_PROBE_INTERVAL` |
 
@@ -273,7 +273,7 @@ A dev box with no editor, shell, SSH session, forwarded port in use or busy CPU 
 | Type | `duration` (milliseconds) |
 | Default | `1800000` |
 | Unit | ms |
-| Range | 300000 – 8.64e+07 |
+| Range | 300000 – 86400000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_DEVBOX_IDLE_TIMEOUT` |
 
@@ -302,7 +302,7 @@ A person who leaves a project has their dev boxes there stopped at once and dele
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+10 |
+| Range | 0 – 31536000000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_DEVBOX_MEMBER_GRACE` |
 
@@ -317,7 +317,7 @@ Memory of a dev box when the request and hostRequirements.memory ask for none (a
 | Type | `int` |
 | Default | `4294967296` |
 | Unit | bytes |
-| Range | 2.68435456e+08 – 1.099511627776e+12 |
+| Range | 268435456 – 1099511627776 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_DEVBOX_MEMORY` |
 
@@ -402,7 +402,7 @@ The most disk one person's dev boxes in a project may reserve together.
 | Type | `int` |
 | Default | `53687091200` |
 | Unit | bytes |
-| Range | 1.073741824e+09 – 1.7592186044416e+13 |
+| Range | 1073741824 – 17592186044416 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_DEVBOX_USER_MAX_DISK` |
 

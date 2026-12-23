@@ -35,7 +35,7 @@ Largest one per-project data file may grow (for example a project's analytics). 
 | Type | `int` |
 | Default | `2147483648` |
 | Unit | bytes |
-| Range | 1.048576e+06 – 1.099511627776e+12 |
+| Range | 1048576 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_PROJDB_FILE_MAX_BYTES` |
 

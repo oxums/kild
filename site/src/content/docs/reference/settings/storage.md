@@ -20,7 +20,7 @@ Size of the data messages the core sends to and receives from storage components
 | Type | `int` |
 | Default | `1048576` |
 | Unit | bytes |
-| Range | 4096 – 6.7108864e+07 |
+| Range | 4096 – 67108864 |
 | Scopes | instance |
 | Environment | `KILD_STORAGE_STREAM_CHUNK_BYTES` |
 

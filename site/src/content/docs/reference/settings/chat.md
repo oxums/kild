@@ -50,7 +50,7 @@ How long the confirm button of a dangerous command (a production rollback, deplo
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 10000 – 3.6e+06 |
+| Range | 10000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_CHAT_CONFIRM_LIFETIME` |
 
@@ -65,7 +65,7 @@ An interaction the platform delivers again within this time runs once.
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_CHAT_DEDUPE_WINDOW` |
 
@@ -80,7 +80,7 @@ Interaction requests bigger than this are refused before anything reads them.
 | Type | `int` |
 | Default | `262144` |
 | Unit | B |
-| Range | 4096 – 1.6777216e+07 |
+| Range | 4096 – 16777216 |
 | Scopes | instance |
 | Environment | `KILD_CHAT_INGEST_MAX_BYTES` |
 
@@ -95,7 +95,7 @@ How long the one-time link /kild link sends works.
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_CHAT_LINK_LIFETIME` |
 
@@ -164,7 +164,7 @@ The longest Kild waits between two tries of one message, whatever the platform's
 | Type | `duration` (milliseconds) |
 | Default | `120000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_CHAT_SEND_MAX_WAIT` |
 

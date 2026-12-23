@@ -30,12 +30,12 @@ Set on the component instance (Settings › Components).
 | `chaos.crashOnStart` | boolean | `false` | Crash on start: Crash right after every Configure. The supervisor backs off, then marks the instance Degraded. |
 | `chaos.unhealthy` | boolean | `false` | Fail health checks: Report NOT_SERVING so the host restarts the component. |
 | `defaultLimit` | integer | `100` | Default search page size (range 1 – 10000; advanced) |
-| `maxPointsPerSeries` | integer | `11000` | Most points per series (range 10 – 1e+06; advanced) |
+| `maxPointsPerSeries` | integer | `11000` | Most points per series (range 10 – 1000000; advanced) |
 | `syntheticLogsPerMinute` | number | `90` | Generated log lines per minute: Pretend app logs, so the log explorer has something to show. 0 turns them off. (range 0 – 60000) |
 | `syntheticServices` | array | `["api","web","worker"]` | Generated services: Services the generated logs and metrics are labelled with. |
 | `tickMillis` | integer | `250` | Simulation tick (unit ms; range 10 – 10000; advanced) |
-| `maxLogs` | integer | `20000` | Log records kept (range 100 – 1e+07) |
-| `maxPoints` | integer | `100000` | Metric points kept (range 100 – 1e+07) |
-| `maxSpans` | integer | `50000` | Trace spans kept (range 100 – 1e+07) |
+| `maxLogs` | integer | `20000` | Log records kept (range 100 – 10000000) |
+| `maxPoints` | integer | `100000` | Metric points kept (range 100 – 10000000) |
+| `maxSpans` | integer | `50000` | Trace spans kept (range 100 – 10000000) |
 | `retentionHours` | number | `168` | Retention (unit h; range 0.01 – 87600) |
 

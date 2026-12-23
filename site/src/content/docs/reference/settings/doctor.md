@@ -34,7 +34,7 @@ Fail the disk check below this much free space.
 | Type | `int` |
 | Default | `1073741824` |
 | Unit | bytes |
-| Range | 0 – 1.7592186044416e+13 |
+| Range | 0 – 17592186044416 |
 | Scopes | instance |
 | Environment | `KILD_DOCTOR_DISK_FAIL_FREE` |
 
@@ -49,7 +49,7 @@ Warn when the data directory's disk has less free space than this (images, logs 
 | Type | `int` |
 | Default | `10737418240` |
 | Unit | bytes |
-| Range | 0 – 1.7592186044416e+13 |
+| Range | 0 – 17592186044416 |
 | Scopes | instance |
 | Environment | `KILD_DOCTOR_DISK_WARN_FREE` |
 
@@ -77,7 +77,7 @@ Fail the memory check below this much memory.
 | Type | `int` |
 | Default | `536870912` |
 | Unit | bytes |
-| Range | 0 – 1.7592186044416e+13 |
+| Range | 0 – 17592186044416 |
 | Scopes | instance |
 | Environment | `KILD_DOCTOR_MEMORY_FAIL_TOTAL` |
 
@@ -92,7 +92,7 @@ Warn when the host has less memory than this.
 | Type | `int` |
 | Default | `1073741824` |
 | Unit | bytes |
-| Range | 0 – 1.7592186044416e+13 |
+| Range | 0 – 17592186044416 |
 | Scopes | instance |
 | Environment | `KILD_DOCTOR_MEMORY_WARN_TOTAL` |
 

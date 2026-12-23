@@ -34,7 +34,7 @@ The monthly budget a new automation starts with; each has its own. A run stops a
 | Type | `float` |
 | Default | `10` |
 | Unit | USD |
-| Range | 0.01 – 1e+06 |
+| Range | 0.01 – 1000000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_AUTOMATIONS_BUDGET_DEFAULT_USD` |
 
@@ -42,7 +42,7 @@ The monthly budget a new automation starts with; each has its own. A run stops a
 
 **Automations**
 
-Let events, schedules and incoming requests start coding tasks that open pull requests. Off until an admin of the project turns it on.
+Let events, schedules and incoming requests start coding tasks that open pull requests. Off until an instance admin turns it on.
 
 | | |
 |---|---|
@@ -90,7 +90,7 @@ The most of one event the agent gets; larger ones are cut. An incoming request l
 | Type | `int` |
 | Default | `65536` |
 | Unit | B |
-| Range | 1024 – 1.048576e+06 |
+| Range | 1024 – 1048576 |
 | Scopes | instance |
 | Environment | `KILD_AUTOMATIONS_EVENT_MAX_BYTES` |
 
@@ -105,7 +105,7 @@ Runs older than this are deleted from the list (their pull requests stay).
 | Type | `duration` (milliseconds) |
 | Default | `7776000000` |
 | Unit | ms |
-| Range | 3.6e+06 – 9.4608e+10 |
+| Range | 3600000 – 94608000000 |
 | Scopes | instance |
 | Environment | `KILD_AUTOMATIONS_HISTORY_KEEP` |
 
@@ -120,7 +120,7 @@ How long the webhook-id of an incoming request is remembered: the same id again 
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 7.2e+06 – 7.776e+09 |
+| Range | 7200000 – 7776000000 |
 | Scopes | instance |
 | Environment | `KILD_AUTOMATIONS_INCOMING_REMEMBER` |
 
@@ -135,7 +135,7 @@ How far the signed time of an incoming request may be from this server's clock.
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_AUTOMATIONS_INCOMING_TOLERANCE` |
 
@@ -221,7 +221,7 @@ A run stops after this long.
 | Type | `duration` (milliseconds) |
 | Default | `1800000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_AUTOMATIONS_RUN_TIMEOUT` |
 
@@ -236,7 +236,7 @@ A scheduled run whose time passed while Kild was off still starts, once, when Ki
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_AUTOMATIONS_SCHEDULE_CATCH_UP` |
 

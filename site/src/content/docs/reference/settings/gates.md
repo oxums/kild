@@ -20,7 +20,7 @@ A pending approval lapses after this long when its policy sets none; its deploym
 | Type | `duration` (milliseconds) |
 | Default | `259200000` |
 | Unit | ms |
-| Range | 60000 – 7.776e+09 |
+| Range | 60000 – 7776000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_GATES_APPROVAL_EXPIRY` |
 
@@ -76,7 +76,7 @@ How long a deployment waits for the services it depends on before it fails, nami
 | Type | `duration` (milliseconds) |
 | Default | `1800000` |
 | Unit | ms |
-| Range | 10000 – 6.048e+08 |
+| Range | 10000 – 604800000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_GATES_DEPENDENCIES_TIMEOUT` |
 
@@ -91,7 +91,7 @@ How long Kild trusts what it last read about each GitHub App's checks: write per
 | Type | `duration` (milliseconds) |
 | Default | `900000` |
 | Unit | ms |
-| Range | 10000 – 6.048e+08 |
+| Range | 10000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_GATES_GITHUB_ACCESS_RECHECK` |
 
@@ -159,7 +159,7 @@ How often deployments in Waiting are checked again, so one waiting for another s
 | Type | `duration` (milliseconds) |
 | Default | `10000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_GATES_RECHECK_INTERVAL` |
 
@@ -174,7 +174,7 @@ When the server was down at the scheduled time, apply anyway if it is back withi
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_GATES_SCHEDULE_LATE_GRACE` |
 
@@ -189,7 +189,7 @@ How far in the future changes can be scheduled.
 | Type | `duration` (milliseconds) |
 | Default | `7776000000` |
 | Unit | ms |
-| Range | 60000 – 3.1536e+11 |
+| Range | 60000 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_GATES_SCHEDULE_MAX_AHEAD` |
 

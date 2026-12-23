@@ -62,7 +62,7 @@ How many clients (or header values) a router tracks for rate limits at once. Pas
 |---|---|
 | Type | `int` |
 | Default | `100000` |
-| Range | 1000 – 1e+07 |
+| Range | 1000 – 10000000 |
 | Scopes | instance |
 | Environment | `KILD_GATE_RATE_MAX_KEYS` |
 

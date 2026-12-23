@@ -25,11 +25,11 @@ Set on the component instance (Settings › Components).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `maxArtifactMB` | integer | `2048` | Largest artifact (unit MB; range 1 – 1.048576e+06) |
-| `maxExtractedMB` | integer | `8192` | Largest unpacked artifact: Protects the disk from archives that unpack to far more than they weigh. (unit MB; range 1 – 1.048576e+06) |
-| `maxFiles` | integer | `100000` | Most files in an artifact (range 1 – 1e+07; advanced) |
+| `maxArtifactMB` | integer | `2048` | Largest artifact (unit MB; range 1 – 1048576) |
+| `maxExtractedMB` | integer | `8192` | Largest unpacked artifact: Protects the disk from archives that unpack to far more than they weigh. (unit MB; range 1 – 1048576) |
+| `maxFiles` | integer | `100000` | Most files in an artifact (range 1 – 10000000; advanced) |
 | `downloadTimeoutSeconds` | integer | `1800` | Download timeout (unit s; range 1 – 86400; advanced) |
-| `detectDownloadMB` | integer | `256` | Detect download limit: Detect downloads the latest artifact up to this size to propose the executable. 0: never. (unit MB; range 0 – 1.048576e+06; advanced) |
+| `detectDownloadMB` | integer | `256` | Detect download limit: Detect downloads the latest artifact up to this size to propose the executable. 0: never. (unit MB; range 0 – 1048576; advanced) |
 | `apiURL` | string | `""` | API URL: The forge's REST API. Empty: https://&lt;host of the repository>/api/v1. |
 | `token` | string | _secret_ | Token: Used only when the repository's g/gitea instance gives none. The least it needs: a token with the read:repository scope (write:repository when cancelOnAbort is on). |
 | `caCert` | string | `""` | CA certificate: For a self-hosted server whose TLS certificate comes from your own CA: the CA's certificate in PEM. Trusted in addition to the system's roots, for this builder only. (advanced) |
@@ -61,5 +61,5 @@ Set on the component instance (Settings › Components).
 | `waitTimeoutSeconds` | integer | `7200` | Wait for the run to finish: Longest Kild waits for a CI run to complete. (unit s; range 1 – 604800) |
 | `pipelinesConsidered` | integer | `5` | Runs considered per commit: A commit can have several runs (retries, schedules); Kild looks at this many, newest first, and takes the newest successful one. (range 1 – 100; advanced) |
 | `streamLogs` | boolean | `true` | Show the CI log: Copy the CI job's log into the deployment's build log while it runs. |
-| `logMaxKB` | integer | `1024` | CI log kept: The most of the CI log copied into the build log; the rest stays on the forge. (unit KB; range 1 – 1.048576e+06; advanced) |
+| `logMaxKB` | integer | `1024` | CI log kept: The most of the CI log copied into the build log; the rest stays on the forge. (unit KB; range 1 – 1048576; advanced) |
 

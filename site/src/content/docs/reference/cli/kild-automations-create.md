@@ -39,7 +39,7 @@ Aliases: `new`
 | `-e, --env` | `string` | none | environment it works in: name, project/name or id (default: the attached one) |
 | `--every` | `stringArray` | none | a schedule that starts it: five cron fields ("0 9 * * 1") or @daily (repeatable) |
 | `--image` | `string` | none | sandbox image (default: coding.image) |
-| `--in` | `stringSlice` | none | with --on: only in these environments (names or ids; repeatable) |
+| `--in` | `stringSlice` | none | only events in these environments (names or ids; repeatable; "" for any). Without --on: for the events it has |
 | `--incoming` | `bool` | `false` | make an address that starts it with a signed request |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
 | `--on` | `stringSlice` | none | events that start it, e.g. deployment.failed or deployment.* (repeatable; see kild automations events) |
@@ -50,7 +50,7 @@ Aliases: `new`
 | `--source` | `string` | none | source provider instance (default: the one that can open pull requests) |
 | `--start` | `string` | none | starting point: fix-deployment, look-at-errors, update-dependencies or triage-vulnerability |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
-| `--timezone` | `string` | none | with --every: a time zone, e.g. Europe/Rome (default: UTC) |
+| `--timezone` | `string` | none | time zone of the schedule, e.g. Europe/Rome (default: UTC). Without --every: for the schedules it has |
 | `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
 
 ## Global flags

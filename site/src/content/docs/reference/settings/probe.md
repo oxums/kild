@@ -20,7 +20,7 @@ When this instance has not answered a probe for this long, the probe posts to it
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 30000 – 8.64e+07 |
+| Range | 30000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_PROBE_DOWN_AFTER` |
 
@@ -35,7 +35,7 @@ How often kild probe run asks this instance for its checks and posts results.
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 5000 – 3.6e+06 |
+| Range | 5000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_PROBE_POLL_INTERVAL` |
 

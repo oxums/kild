@@ -48,11 +48,11 @@ Set on the component instance (Settings › Components).
 | `extraTracesArgs` | array | `[]` | Extra VictoriaTraces flags (advanced) |
 | `streamFields` | array | `["project","environment","service","deployment","replica","stream"]` | Log stream fields: Labels that identify a log stream in VictoriaLogs. Keep them low-cardinality (never request paths or user ids). (advanced) |
 | `defaultLimit` | integer | `100` | Default search page size (range 1 – 100000; advanced) |
-| `maxLimit` | integer | `10000` | Largest search page (range 1 – 1e+06; advanced) |
-| `maxPointsPerSeries` | integer | `11000` | Most points per series (range 10 – 1e+06; advanced) |
+| `maxLimit` | integer | `10000` | Largest search page (range 1 – 1000000; advanced) |
+| `maxPointsPerSeries` | integer | `11000` | Most points per series (range 10 – 1000000; advanced) |
 | `queryTimeoutSeconds` | integer | `30` | Query timeout (unit s; range 1 – 3600; advanced) |
-| `tailBuffer` | integer | `1024` | Live tail buffer: Records queued per live tail; a slower reader misses records rather than slowing ingestion. (range 16 – 1e+06; advanced) |
-| `maxTraceSpans` | integer | `10000` | Most spans read per trace query: Bounds GetTrace and SearchTraces so one huge trace cannot exhaust memory. (range 100 – 1e+06; advanced) |
+| `tailBuffer` | integer | `1024` | Live tail buffer: Records queued per live tail; a slower reader misses records rather than slowing ingestion. (range 16 – 1000000; advanced) |
+| `maxTraceSpans` | integer | `10000` | Most spans read per trace query: Bounds GetTrace and SearchTraces so one huge trace cannot exhaust memory. (range 100 – 1000000; advanced) |
 | `mode` | string | `"standard"` | Memory mode: Light caps each store's caches at a fixed size (lightMemoryMB) and limits concurrent queries, for 1-2 GB servers. (one of `standard`, `light`) |
 | `memoryPercent` | integer | `25` | Cache memory (standard mode): Share of the server's memory each store may use for caches in standard mode. (unit %; range 1 – 100; advanced) |
 | `lightMemoryMB` | integer | `64` | Cache memory (light mode): Cache size per store in light mode. (unit MB; range 16 – 65536; advanced) |

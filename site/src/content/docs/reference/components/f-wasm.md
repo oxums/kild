@@ -25,21 +25,21 @@ Set on the component instance (Settings › Components).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `defaultTimeoutMs` | integer | `30000` | Default call timeout: Per call, for functions that set none. (unit ms; range 100 – 1.8e+06) |
-| `maxTimeoutMs` | integer | `1800000` | Longest call timeout: The longest timeout a function may set. The server's functions.invoke.max_timeout counts too. (unit ms; range 100 – 1.8e+06) |
-| `fuelDefault` | integer | `0` | Default fuel per call: How much one call may compute, for functions that set no fuel limit: about one unit for each WebAssembly instruction. 0: no limit but time. Counting makes functions slower. (range 0 – 9.007199254740991e+15; advanced) |
-| `memoryBytes` | integer | `134217728` | Memory per call: The most memory one call may use, and what a function gets that sets no limit. A function may only set less. (unit bytes; range 1.048576e+06 – 4.294967296e+09) |
-| `maxMemoryTotal` | integer | `0` | Memory for all calls: The most memory all running calls together may use. 0: half of this server's memory (2 GiB where it cannot be read). (unit bytes; range 0 – 1.099511627776e+12) |
+| `defaultTimeoutMs` | integer | `30000` | Default call timeout: Per call, for functions that set none. (unit ms; range 100 – 1800000) |
+| `maxTimeoutMs` | integer | `1800000` | Longest call timeout: The longest timeout a function may set. The server's functions.invoke.max_timeout counts too. (unit ms; range 100 – 1800000) |
+| `fuelDefault` | integer | `0` | Default fuel per call: How much one call may compute, for functions that set no fuel limit: about one unit for each WebAssembly instruction. 0: no limit but time. Counting makes functions slower. (range 0 – 9007199254740991; advanced) |
+| `memoryBytes` | integer | `134217728` | Memory per call: The most memory one call may use, and what a function gets that sets no limit. A function may only set less. (unit bytes; range 1048576 – 4294967296) |
+| `maxMemoryTotal` | integer | `0` | Memory for all calls: The most memory all running calls together may use. 0: half of this server's memory (2 GiB where it cannot be read). (unit bytes; range 0 – 1099511627776) |
 | `defaultConcurrency` | integer | `64` | Concurrent calls: Calls one function answers at once when it sets no limit; more are refused as busy. (range 1 – 100000) |
 | `projectShare` | integer | `75` | One project's share: The most of the call slots, the memory for all calls and the name lookups that one project's functions may take together, in percent, so that a busy project leaves some to the others. 100: no such limit. (unit %; range 1 – 100) |
 | `poolSlots` | integer | `1000` | Call slots: Calls the runner answers at once, all functions together. A slot reserves address space, not memory. (range 1 – 30000; advanced) |
 | `poolWaitMs` | integer | `1000` | Wait for a slot: How long a call waits when all call slots, or its project's share of them, are taken. After that it is answered with 503 and Retry-After; schedules and queue batches come again by themselves. (unit ms; range 0 – 60000; advanced) |
-| `maxArtifactBytes` | integer | `52428800` | Largest component: The size of one function's .wasm file. A Python component is about 17 MB. (unit bytes; range 1024 – 1.073741824e+09) |
-| `maxResponseBytes` | integer | `10485760` | Largest buffered response: Only for calls whose answer is kept whole (Test, schedules and queues). Streamed answers have no limit. (unit bytes; range 1024 – 1.073741824e+09; advanced) |
-| `tableElements` | integer | `100000` | Table size: The most function references a component's table may hold. Languages that bring an interpreter (Python, JavaScript, .NET) need many. Costs address space, not memory. (range 1000 – 1e+07; advanced) |
-| `logLines` | integer | `1000` | Log lines kept: Recent output kept per function. (range 10 – 1e+06) |
-| `logLinesPerCall` | integer | `1000` | Log lines per call: What one call prints beyond this is not kept. (range 1 – 1e+06; advanced) |
-| `logLineBytes` | integer | `16384` | Longest log line: Longer lines are split. (unit bytes; range 256 – 1.048576e+06; advanced) |
+| `maxArtifactBytes` | integer | `52428800` | Largest component: The size of one function's .wasm file. A Python component is about 17 MB. (unit bytes; range 1024 – 1073741824) |
+| `maxResponseBytes` | integer | `10485760` | Largest buffered response: Only for calls whose answer is kept whole (Test, schedules and queues). Streamed answers have no limit. (unit bytes; range 1024 – 1073741824; advanced) |
+| `tableElements` | integer | `100000` | Table size: The most function references a component's table may hold. Languages that bring an interpreter (Python, JavaScript, .NET) need many. Costs address space, not memory. (range 1000 – 10000000; advanced) |
+| `logLines` | integer | `1000` | Log lines kept: Recent output kept per function. (range 10 – 1000000) |
+| `logLinesPerCall` | integer | `1000` | Log lines per call: What one call prints beyond this is not kept. (range 1 – 1000000; advanced) |
+| `logLineBytes` | integer | `16384` | Longest log line: Longer lines are split. (unit bytes; range 256 – 1048576; advanced) |
 | `logSettleMs` | integer | `250` | Log settle time: How long an answer waits at most for the last lines its call printed. It does not wait when they are all there. (unit ms; range 0 – 10000; advanced) |
 | `egressDefault` | array | `["*"]` | Default outbound hosts: Hosts (name, *.name, address range, each with :port if wanted) a function may reach when it names none itself. * is the internet. A project's egress policy always applies as well. |
 | `allowCidrs` | array | `[]` | Allowed private ranges: Exceptions to what no function may reach (private networks, metadata services, this server), e.g. 10.20.0.0/16. |
@@ -47,20 +47,20 @@ Set on the component instance (Settings › Components).
 | `hostPorts` | array | `[]` | Ports open on this server: Ports on this server and its own networks that functions may connect to. Everything else there is refused. (advanced) |
 | `outboundConcurrency` | integer | `128` | Outbound requests: Requests one function may have open at once; more wait. (range 1 – 100000; advanced) |
 | `connectTimeoutMs` | integer | `10000` | Connect timeout: How long an outbound request may take to look up its host and connect. (unit ms; range 100 – 600000; advanced) |
-| `hostCheckMs` | integer | `60000` | Server check interval: How often Kild looks for changes of this server's addresses, its DNS files and the runner binary. (unit ms; range 1000 – 8.64e+07; advanced) |
+| `hostCheckMs` | integer | `60000` | Server check interval: How often Kild looks for changes of this server's addresses, its DNS files and the runner binary. (unit ms; range 1000 – 86400000; advanced) |
 | `signatureMaxAgeMs` | integer | `30000` | Signature lifetime: How old a signed call to the runner may be. Raise it only if calls are refused as too old. (unit ms; range 1000 – 600000; advanced) |
 | `binary` | string | `"f-wasm"` | Runner binary: Path to f-wasm, or a name looked up on PATH. The default is also looked for next to the kild program; on Linux, Kild downloads it when it finds none. |
 | `sandbox` | string | `"strict"` | Sandbox: The second wall around every function (Linux: no capabilities, Landlock, seccomp). strict refuses to run when the kernel lacks one of the three (Landlock: Linux 5.13 or newer; from 6.12 on it covers the most). best-effort takes what the kernel has: only for a server where you deploy every function yourself. Windows and macOS have none. (one of `strict`, `best-effort`) |
 | `gvisor` | string | `"auto"` | gVisor around the runner: Runs the whole runner process inside gVisor, so that a hole in Wasmtime does not reach this server's kernel. auto: on arm64 Linux, where Wasmtime calls its compiler less proven, if gVisor (runsc) is installed. on: always, and functions do not run without it. Costs some speed on every network request. (one of `auto`, `on`, `off`; advanced) |
 | `wasi03` | boolean | `false` | WASI 0.3 (experimental): Also run components built for WASI 0.3 (wasi:http/handler@0.3). Wasmtime still calls its support experimental. (advanced) |
 | `startTimeoutMs` | integer | `15000` | Start timeout: How long the runner process may take to get ready, and how long a call waits for it while it restarts. (unit ms; range 500 – 600000; advanced) |
-| `drainMs` | integer | `30000` | Drain time: When the runner process is replaced (new settings or a new binary), how long running calls may take to finish on the old one. (unit ms; range 0 – 1.8e+06; advanced) |
+| `drainMs` | integer | `30000` | Drain time: When the runner process is replaced (new settings or a new binary), how long running calls may take to finish on the old one. (unit ms; range 0 – 1800000; advanced) |
 | `compileJobs` | integer | `2` | Compile jobs: Components compiled at once, and the threads they are compiled on. Each takes a processor and some hundred MiB while it runs. (range 1 – 256; advanced) |
-| `compileTimeoutMs` | integer | `120000` | Compile timeout: How long a deployment waits for its component to be compiled and loaded. (unit ms; range 1000 – 3.6e+06; advanced) |
-| `compileMemoryBytes` | integer | `2147483648` | Memory to compile for other runners: The most memory a process may take that compiles a component for Kild's shared cache (functions.wasm.cache.shared). A component that needs more is compiled by each runner itself. Linux only. (unit bytes; range 1.34217728e+08 – 1.099511627776e+12; advanced) |
-| `cacheBytes` | integer | `1073741824` | Compile cache: Compiled components kept on disk, so that a restart does not compile them again. (unit bytes; range 1.048576e+06 – 1.099511627776e+12; advanced) |
+| `compileTimeoutMs` | integer | `120000` | Compile timeout: How long a deployment waits for its component to be compiled and loaded. (unit ms; range 1000 – 3600000; advanced) |
+| `compileMemoryBytes` | integer | `2147483648` | Memory to compile for other runners: The most memory a process may take that compiles a component for Kild's shared cache (functions.wasm.cache.shared). A component that needs more is compiled by each runner itself. Linux only. (unit bytes; range 134217728 – 1099511627776; advanced) |
+| `cacheBytes` | integer | `1073741824` | Compile cache: Compiled components kept on disk, so that a restart does not compile them again. (unit bytes; range 1048576 – 1099511627776; advanced) |
 | `epochTickMs` | integer | `10` | Time slice: How often a busy function gives its processor to the others and its timeout is checked. (unit ms; range 1 – 1000; advanced) |
-| `reuseIdleMs` | integer | `30000` | Keep a warm instance for: Only for functions that reuse a warm instance: how long one waits for the next call before it is thrown away. (unit ms; range 100 – 8.64e+07; advanced) |
-| `reuseMaxRequests` | integer | `1000` | Calls per warm instance: After so many calls a warm instance is replaced by a new one, whatever it remembers. (range 1 – 1e+09; advanced) |
+| `reuseIdleMs` | integer | `30000` | Keep a warm instance for: Only for functions that reuse a warm instance: how long one waits for the next call before it is thrown away. (unit ms; range 100 – 86400000; advanced) |
+| `reuseMaxRequests` | integer | `1000` | Calls per warm instance: After so many calls a warm instance is replaced by a new one, whatever it remembers. (range 1 – 1000000000; advanced) |
 | `reuseMemoryPercent` | integer | `75` | Memory of a warm instance: A warm instance that has more than this part of the function's memory limit is replaced after its call, so that a function that forgets to free memory does not run out of it. (unit %; range 1 – 100; advanced) |
 

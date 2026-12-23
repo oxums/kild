@@ -35,7 +35,7 @@ Recent deploy and runtime log lines held in memory for each resource. Older line
 |---|---|
 | Type | `int` |
 | Default | `2000` |
-| Range | 0 – 1e+06 |
+| Range | 0 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_LOGS_BUFFER_LINES` |
 
@@ -51,7 +51,7 @@ Most stored lines returned when a request asks for all lines (limit 0).
 |---|---|
 | Type | `int` |
 | Default | `2000` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_LOGS_HISTORY_MAX_LINES` |
 
@@ -79,7 +79,7 @@ Most stored lines read to answer one filtered history request (filters such as r
 |---|---|
 | Type | `int` |
 | Default | `20000` |
-| Range | 100 – 1e+07 |
+| Range | 100 – 10000000 |
 | Scopes | instance |
 | Environment | `KILD_LOGS_HISTORY_SCAN_MAX` |
 
@@ -127,7 +127,7 @@ Largest upload sent to paste.rs. The service truncates past its own limit (answe
 | Type | `int` |
 | Default | `1000000` |
 | Unit | bytes |
-| Range | 1 – 1e+08 |
+| Range | 1 – 100000000 |
 | Scopes | instance |
 | Environment | `KILD_LOGS_SHARE_PASTE_RS_MAX_BYTES` |
 
@@ -182,7 +182,7 @@ Largest upload sent to Pastebin (free accounts: 512 KB).
 | Type | `int` |
 | Default | `512000` |
 | Unit | bytes |
-| Range | 1 – 1e+08 |
+| Range | 1 – 100000000 |
 | Scopes | instance |
 | Environment | `KILD_LOGS_SHARE_PASTEBIN_MAX_BYTES` |
 
@@ -251,7 +251,7 @@ The window for logs.share.rate.count.
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_LOGS_SHARE_RATE_WINDOW` |
 
@@ -306,7 +306,7 @@ Largest upload sent to shockbin.
 | Type | `int` |
 | Default | `1000000` |
 | Unit | bytes |
-| Range | 1 – 1e+08 |
+| Range | 1 – 100000000 |
 | Scopes | instance |
 | Environment | `KILD_LOGS_SHARE_SHOCKBIN_MAX_BYTES` |
 

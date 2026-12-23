@@ -48,7 +48,7 @@ A call that has no time limit of its own, such as deleting a sandbox or pruning 
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_CALL_MAX_TIME` |
 
@@ -78,7 +78,7 @@ How long after its certificate expired a node that was switched off may still re
 | Type | `duration` (milliseconds) |
 | Default | `2592000000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+11 |
+| Range | 0 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_CERT_EXPIRED_GRACE` |
 
@@ -93,7 +93,7 @@ Nodes renew on their own, so a short life costs nothing and ends a stolen certif
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 3.6e+06 – 3.1536e+10 |
+| Range | 3600000 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_CERT_LIFETIME` |
 
@@ -122,7 +122,7 @@ A connected node that is not ready is checked again this often, until nothing is
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_CHECK_RETRY` |
 
@@ -152,7 +152,7 @@ How far a node's clock may be from the server's. Beyond it a join is refused and
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_CLOCK_TOLERANCE` |
 
@@ -196,7 +196,7 @@ A sandbox nobody is connected to counts as idle once it had no command for this 
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_DRAIN_IDLE` |
 
@@ -225,7 +225,7 @@ How long Move work away waits for sandboxes in use to finish before it asks what
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 0 – 2.592e+09 |
+| Range | 0 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_DRAIN_TIMEOUT` |
 
@@ -255,7 +255,7 @@ Silence after which a node counts as unreachable. What runs on it keeps running.
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 300 – 3.6e+06 |
+| Range | 300 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_HEARTBEAT_TIMEOUT` |
 
@@ -299,7 +299,7 @@ A machine that got its certificate and never connected is replaced by the next j
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_JOIN_RECLAIM_AFTER` |
 
@@ -329,7 +329,7 @@ How long the command from Add a node works. It works once.
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_JOIN_TTL` |
 
@@ -344,7 +344,7 @@ Heartbeats stay in memory; the time a node was last seen is saved at most this o
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_LAST_SEEN_WRITE_INTERVAL` |
 
@@ -413,7 +413,7 @@ A node that lost the server tries again with growing, jittered waits up to this.
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 100 – 3.6e+06 |
+| Range | 100 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_RECONNECT_MAX_BACKOFF` |
 
@@ -428,7 +428,7 @@ How long the installation's own certificate authority lasts. Read once, when the
 | Type | `duration` (milliseconds) |
 | Default | `315360000000` |
 | Unit | ms |
-| Range | 2.592e+09 – 1.5768e+12 |
+| Range | 2592000000 – 1576800000000 |
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_ROOT_LIFETIME` |
 
@@ -443,7 +443,7 @@ How long before the end of the installation's certificate authority kild doctor 
 | Type | `duration` (milliseconds) |
 | Default | `15552000000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+11 |
+| Range | 0 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_ROOT_WARN_BEFORE` |
 
@@ -486,7 +486,7 @@ How long a node may take to update and come back before the next one may start.
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 30000 – 3.6e+06 |
+| Range | 30000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_CLUSTER_UPDATE_TIMEOUT` |
 

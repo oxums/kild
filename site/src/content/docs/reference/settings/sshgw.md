@@ -260,7 +260,7 @@ Out-of-order write data held per uploaded file while an earlier chunk is in flig
 | Type | `int` |
 | Default | `67108864` |
 | Unit | bytes |
-| Range | 1.048576e+06 – 4.294967296e+09 |
+| Range | 1048576 – 4294967296 |
 | Scopes | instance |
 | Environment | `KILD_SSHGW_SFTP_REORDER_BYTES` |
 

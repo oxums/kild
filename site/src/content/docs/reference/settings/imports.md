@@ -50,7 +50,7 @@ The largest spin.toml an import reads.
 | Type | `int` |
 | Default | `262144` |
 | Unit | B |
-| Range | 1024 – 4.194304e+06 |
+| Range | 1024 – 4194304 |
 | Scopes | instance |
 | Environment | `KILD_IMPORTS_SPIN_MAX_BYTES` |
 
@@ -79,7 +79,7 @@ How much one import may write to the server's temporary folder while it reads a 
 | Type | `int` |
 | Default | `1073741824` |
 | Unit | B |
-| Range | 1.6777216e+07 – 1.099511627776e+12 |
+| Range | 16777216 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_IMPORTS_SPIN_MAX_DISK` |
 

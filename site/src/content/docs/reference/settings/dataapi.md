@@ -20,7 +20,7 @@ Largest request body the data API reads (a batch of messages, a value). Larger o
 | Type | `int` |
 | Default | `1048576` |
 | Unit | bytes |
-| Range | 1024 – 6.7108864e+07 |
+| Range | 1024 – 67108864 |
 | Scopes | instance, project |
 | Environment | `KILD_DATAAPI_BODY_MAX_BYTES` |
 
@@ -48,7 +48,7 @@ Requests per second one resource token may make; bursts up to the same number. P
 | Type | `int` |
 | Default | `500` |
 | Unit | /s |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance, project |
 | Environment | `KILD_DATAAPI_RATE` |
 
@@ -62,7 +62,7 @@ Most tokens the rate limiter tracks at once; past it, buckets idle for a minute 
 |---|---|
 | Type | `int` |
 | Default | `100000` |
-| Range | 100 – 1e+07 |
+| Range | 100 – 10000000 |
 | Scopes | instance |
 | Environment | `KILD_DATAAPI_RATE_TOKENS_MAX` |
 
@@ -119,7 +119,7 @@ How often Kild puts a function's role in a database right: a connection older th
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance, project |
 | Environment | `KILD_DATAAPI_SQL_GRANT_INTERVAL` |
 
@@ -134,7 +134,7 @@ How long an unused Postgres connection is kept for the function's next request. 
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance, project |
 | Environment | `KILD_DATAAPI_SQL_IDLE` |
 
@@ -149,7 +149,7 @@ Bytes of rows one request may get, which is also about the memory it takes in Ki
 | Type | `int` |
 | Default | `10485760` |
 | Unit | bytes |
-| Range | 1024 – 1.073741824e+09 |
+| Range | 1024 – 1073741824 |
 | Scopes | instance, project |
 | Environment | `KILD_DATAAPI_SQL_MAX_BYTES` |
 
@@ -163,7 +163,7 @@ Rows one request may get, all statements of a batch together. Past it the statem
 |---|---|
 | Type | `int` |
 | Default | `10000` |
-| Range | 1 – 1e+07 |
+| Range | 1 – 10000000 |
 | Scopes | instance, project |
 | Environment | `KILD_DATAAPI_SQL_MAX_ROWS` |
 
@@ -205,7 +205,7 @@ How long one request may take, all statements of a batch together and the wait f
 | Type | `duration` (milliseconds) |
 | Default | `10000` |
 | Unit | ms |
-| Range | 100 – 3.6e+06 |
+| Range | 100 – 3600000 |
 | Scopes | instance, project |
 | Environment | `KILD_DATAAPI_SQL_TIMEOUT` |
 

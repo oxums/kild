@@ -35,30 +35,30 @@ Set on the component instance (Settings › Components).
 | `sshArgs` | array | `["-o","BatchMode=yes","-o","ConnectTimeout=10"]` | ssh options (advanced) |
 | `sshRemoteCommand` | string | `"docker system dial-stdio"` | Remote command: Run on the ssh host to reach its daemon. For Podman: podman system dial-stdio. (advanced) |
 | `connectTimeoutMs` | integer | `10000` | Connect timeout (unit ms; range 100 – 300000; advanced) |
-| `requestTimeoutMs` | integer | `60000` | Request timeout: For calls that are not streams (create, start, inspect). (unit ms; range 1000 – 3.6e+06; advanced) |
-| `idleConnMs` | integer | `90000` | Idle connection lifetime (unit ms; range 1000 – 3.6e+06; advanced) |
+| `requestTimeoutMs` | integer | `60000` | Request timeout: For calls that are not streams (create, start, inspect). (unit ms; range 1000 – 3600000; advanced) |
+| `idleConnMs` | integer | `90000` | Idle connection lifetime (unit ms; range 1000 – 3600000; advanced) |
 | `eventRetryMs` | integer | `1000` | Event reconnect delay (unit ms; range 50 – 60000; advanced) |
 | `execExitWaitMs` | integer | `5000` | Exec exit-code wait: How long to wait for the daemon to record an exec's exit code after its output ends. (unit ms; range 100 – 60000; advanced) |
-| `filesListLimit` | integer | `10000` | Files listed per folder: The file browser shows at most this many entries of one folder (the same cap as c/container). (range 10 – 1e+06; advanced) |
+| `filesListLimit` | integer | `10000` | Files listed per folder: The file browser shows at most this many entries of one folder (the same cap as c/container). (range 10 – 1000000; advanced) |
 | `filesListScanMiB` | integer | `256` | Folder scan limit: The archive API sends a folder with its contents; listing stops after this much and is marked truncated. (unit MiB; range 1 – 65536; advanced) |
 | `filesChunkKiB` | integer | `64` | Read chunk size (unit KiB; range 4 – 4096; advanced) |
-| `filesMaxWriteMiB` | integer | `1024` | Largest file written: Uploads are staged in a temporary file on Kild's host before the archive API takes them. (unit MiB; range 1 – 1.048576e+06; advanced) |
+| `filesMaxWriteMiB` | integer | `1024` | Largest file written: Uploads are staged in a temporary file on Kild's host before the archive API takes them. (unit MiB; range 1 – 1048576; advanced) |
 | `healthDefaults` | object | none | Health check defaults |
-| `healthDefaults.intervalMs` | integer | `10000` | Interval (unit ms; range 100 – 3.6e+06) |
+| `healthDefaults.intervalMs` | integer | `10000` | Interval (unit ms; range 100 – 3600000) |
 | `healthDefaults.retries` | integer | `3` | Failures before unhealthy (range 1 – 100) |
-| `healthDefaults.startPeriodMs` | integer | `0` | Start period (unit ms; range 0 – 3.6e+06) |
+| `healthDefaults.startPeriodMs` | integer | `0` | Start period (unit ms; range 0 – 3600000) |
 | `healthDefaults.timeoutMs` | integer | `5000` | Timeout (unit ms; range 100 – 600000) |
 | `pullPolicy` | string | `"missing"` | Pull images: missing: only when the daemon does not have the image. Images pinned by digest are never pulled twice. (one of `missing`, `always`) |
 | `pullProgressMs` | integer | `500` | Pull progress interval: How often a pull's per-layer progress is handed to Kild (the deployment's pull card). (unit ms; range 50 – 60000; advanced) |
 | `registryAuth` | string | _secret_ | Registry logins: A Docker config.json: run docker login &lt;host> and paste ~/.docker/config.json, or write {"auths":{"ghcr.io":{"username":"me","password":"&lt;token>"}}}. Encrypted at rest. Plain-HTTP registries must be listed in the daemon's own config (daemon.json insecure-registries, or Podman's registries.conf). |
 | `emulatedArchitectures` | array | `[]` | Emulated architectures: Architectures the daemon can run under emulation. Detected from binfmt_misc for local sockets; list them here for remote daemons. Install with: docker run --privileged --rm tonistiigi/binfmt --install arm64,riscv64 (advanced) |
 | `restartPolicy` | string | `"no"` | Daemon restart policy: no: Kild decides restarts. unless-stopped: the daemon also restarts workloads after a host reboot, before Kild is up. (one of `no`, `unless-stopped`; advanced) |
-| `noFile` | integer | `1048576` | Open files limit (range 1024 – 1.073741816e+09; advanced) |
-| `defaultPids` | integer | `4096` | Default process limit: Used when a spec sets none. (range 16 – 4.194304e+06) |
+| `noFile` | integer | `1048576` | Open files limit (range 1024 – 1073741816; advanced) |
+| `defaultPids` | integer | `4096` | Default process limit: Used when a spec sets none. (range 16 – 4194304) |
 | `shmSizeMiB` | integer | `64` | /dev/shm size (unit MiB; range 1 – 65536; advanced) |
 | `maxFiles` | integer | `64` | File mounts per workload (range 0 – 1024; advanced) |
 | `maxFileKiB` | integer | `1024` | Largest file mount (unit KiB; range 1 – 65536; advanced) |
-| `stopGraceMs` | integer | `10000` | Default stop grace period (unit ms; range 0 – 3.6e+06) |
+| `stopGraceMs` | integer | `10000` | Default stop grace period (unit ms; range 0 – 3600000) |
 | `logDriver` | string | `"json-file"` | Log driver: Must keep logs readable through the API (json-file, local, journald; Podman: k8s-file, journald). (advanced) |
 | `logMaxMiB` | number | `20` | Log file size (unit MiB; range 0.1 – 10240) |
 | `logFiles` | integer | `5` | Log files kept (range 1 – 100) |

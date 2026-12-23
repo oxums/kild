@@ -130,7 +130,7 @@ How old a version must be, so a bad one is noticed and withdrawn first. A fix fo
 | Type | `duration` (milliseconds) |
 | Default | `43200000` |
 | Unit | ms |
-| Range | 0 – 5.184e+09 |
+| Range | 0 – 5184000000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_INDEX_AUTO_UPDATE_DELAY` |
 
@@ -145,7 +145,7 @@ An index made further in the future than this is refused.
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_INDEX_CLOCK_SKEW` |
 
@@ -160,7 +160,7 @@ How long downloading a package from one address may take. After that the next ad
 | Type | `duration` (milliseconds) |
 | Default | `1800000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_INDEX_DOWNLOAD_TIMEOUT` |
 
@@ -175,7 +175,7 @@ How long an expired list is used without a warning. After that Kild says it may 
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+10 |
+| Range | 0 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_INDEX_EXPIRY_GRACE` |
 
@@ -190,7 +190,7 @@ An index file larger than this is not read further.
 | Type | `int` |
 | Default | `8388608` |
 | Unit | bytes |
-| Range | 1024 – 2.68435456e+08 |
+| Range | 1024 – 268435456 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_INDEX_MAX_BYTES` |
 
@@ -247,7 +247,7 @@ How often the indexes are read again. Never: only when you press Check now.
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 0 – 2.592e+09 |
+| Range | 0 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_INDEX_REFRESH` |
 
@@ -262,7 +262,7 @@ How long to wait after an index could not be read.
 | Type | `duration` (milliseconds) |
 | Default | `1800000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_INDEX_RETRY` |
 
@@ -321,7 +321,7 @@ If its instances do not serve again within this time, Kild goes back to the vers
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_INDEX_START_TIMEOUT` |
 
@@ -394,7 +394,7 @@ Longer component log lines are cut.
 | Type | `int` |
 | Default | `65536` |
 | Unit | bytes |
-| Range | 256 – 1.6777216e+07 |
+| Range | 256 – 16777216 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_LOGS_MAX_LINE` |
 
@@ -437,7 +437,7 @@ A package that unpacks to more than this is refused.
 | Type | `int` |
 | Default | `1073741824` |
 | Unit | bytes |
-| Range | 1.048576e+06 – 6.8719476736e+10 |
+| Range | 1048576 – 68719476736 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_PACKAGES_MAX_BYTES` |
 
@@ -451,7 +451,7 @@ A package holding more files than this is refused.
 |---|---|
 | Type | `int` |
 | Default | `2000` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_PACKAGES_MAX_FILES` |
 
@@ -494,7 +494,7 @@ How often the folder is checked for new or changed packages. 0: only at start an
 | Type | `duration` (milliseconds) |
 | Default | `0` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_PACKAGES_WATCH` |
 
@@ -511,7 +511,7 @@ An unconfigured process started to answer GetInfo, validation or option lookups 
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_PROBE_IDLE` |
 
@@ -528,7 +528,7 @@ How long a check of the programs components need (PATH lookups, os-release, vers
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_REQUIREMENTS_CACHE_TTL` |
 
@@ -556,7 +556,7 @@ Output of an install command streamed to the dashboard; past this it is cut (the
 | Type | `int` |
 | Default | `1048576` |
 | Unit | bytes |
-| Range | 4096 – 6.7108864e+07 |
+| Range | 4096 – 67108864 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_REQUIREMENTS_INSTALL_OUTPUT` |
 
@@ -571,7 +571,7 @@ How long an install command run from the dashboard may take before it is stopped
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 10000 – 3.6e+06 |
+| Range | 10000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_REQUIREMENTS_INSTALL_TIMEOUT` |
 
@@ -739,7 +739,7 @@ Upper bound of the exponential restart delay.
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 10 – 3.6e+06 |
+| Range | 10 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_SUPERVISOR_BACKOFF_MAX` |
 
@@ -768,7 +768,7 @@ The window crashes are counted in.
 | Type | `duration` (milliseconds) |
 | Default | `120000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_SUPERVISOR_CRASHLOOP_WINDOW` |
 
@@ -783,7 +783,7 @@ How often a Degraded instance is tried again. 0 waits for a manual restart.
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_SUPERVISOR_DEGRADED_RETRY` |
 
@@ -798,7 +798,7 @@ A component that runs this long is considered recovered: the backoff starts agai
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_SUPERVISOR_STABLE` |
 
@@ -844,7 +844,7 @@ How long one call may take before the component is stopped and starts again. It 
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 100 – 3.6e+06 |
+| Range | 100 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_WASM_CALL_TIMEOUT` |
 
@@ -887,7 +887,7 @@ How many requests, responses, streams and timers a component in WebAssembly may 
 |---|---|
 | Type | `int` |
 | Default | `4096` |
-| Range | 16 – 1e+06 |
+| Range | 16 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_WASM_HANDLES` |
 
@@ -944,7 +944,7 @@ The largest request to a component in WebAssembly, and its largest answer.
 | Type | `int` |
 | Default | `4194304` |
 | Unit | bytes |
-| Range | 65536 – 2.68435456e+08 |
+| Range | 65536 – 268435456 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_WASM_MAX_MESSAGE` |
 
@@ -959,7 +959,7 @@ What a component in WebAssembly may use, all its memories together. Over it, the
 | Type | `int` |
 | Default | `134217728` |
 | Unit | bytes |
-| Range | 1.048576e+06 – 4.294967296e+09 |
+| Range | 1048576 – 4294967296 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_WASM_MEMORY` |
 
@@ -974,7 +974,7 @@ What the process around a component may use besides the component's own memory, 
 | Type | `int` |
 | Default | `1073741824` |
 | Unit | bytes |
-| Range | 6.7108864e+07 – 1.7179869184e+10 |
+| Range | 67108864 – 17179869184 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_WASM_RUNNER_MEMORY` |
 
@@ -1003,7 +1003,7 @@ Kild compiles a component each time it starts it: this is for the compiler and f
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_WASM_START_TIMEOUT` |
 
@@ -1017,7 +1017,7 @@ How large the tables of a component in WebAssembly (of its functions, mostly) ma
 |---|---|
 | Type | `int` |
 | Default | `100000` |
-| Range | 100 – 1e+07 |
+| Range | 100 – 10000000 |
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_WASM_TABLE_ELEMENTS` |
 

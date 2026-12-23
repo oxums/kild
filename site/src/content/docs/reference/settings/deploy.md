@@ -79,7 +79,7 @@ The largest inline Dockerfile a service may set (its Build settings, or a templa
 | Type | `int` |
 | Default | `65536` |
 | Unit | B |
-| Range | 1024 – 1.048576e+06 |
+| Range | 1024 – 1048576 |
 | Scopes | instance |
 | Environment | `KILD_DEPLOY_BUILD_DOCKERFILE_INLINE_MAX_BYTES` |
 
@@ -121,7 +121,7 @@ A build running longer than this fails.
 | Type | `duration` (milliseconds) |
 | Default | `1800000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_BUILD_TIMEOUT` |
 
@@ -138,7 +138,7 @@ How long a deployment step keeps retrying an unavailable component before the de
 | Type | `duration` (milliseconds) |
 | Default | `120000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_COMPONENT_RETRY_BUDGET` |
 
@@ -243,7 +243,7 @@ A cron run still going after this long is stopped, unless the service sets its o
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 1000 – 6.048e+08 |
+| Range | 1000 – 604800000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_CRON_MAX_RUNTIME` |
 
@@ -258,7 +258,7 @@ A firing found later than this after its time (the server was down) is recorded 
 | Type | `duration` (milliseconds) |
 | Default | `0` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_CRON_STARTING_DEADLINE` |
 
@@ -323,7 +323,7 @@ Fake container backend only: how long a cron run or pre-deploy command takes. A 
 | Type | `duration` (milliseconds) |
 | Default | `1000` |
 | Unit | ms |
-| Range | 1 – 3.6e+06 |
+| Range | 1 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_DEPLOY_FAKE_TASK_RUNTIME` |
 
@@ -385,7 +385,7 @@ How long a new deployment may take to become healthy when its healthcheckTimeout
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_HEALTH_TIMEOUT` |
 
@@ -542,7 +542,7 @@ A workload whose deployment is gone or finished is deleted once it is at least t
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_DEPLOY_ORPHANS_GRACE` |
 
@@ -559,7 +559,7 @@ How long Resume (the API call and the button) waits for the service to serve aga
 | Type | `duration` (milliseconds) |
 | Default | `120000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_DEPLOY_PAUSE_RESUME_TIMEOUT` |
 
@@ -576,7 +576,7 @@ A pre-deploy command still running after this long is stopped and its deployment
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_PREDEPLOY_TIMEOUT` |
 
@@ -593,7 +593,7 @@ How long a deployment's finished or failed image pull stays readable on GET /v1/
 | Type | `duration` (milliseconds) |
 | Default | `900000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_DEPLOY_PULL_KEEP` |
 
@@ -640,7 +640,7 @@ Wait before the first automatic restart; it doubles with each restart in a row.
 | Type | `duration` (milliseconds) |
 | Default | `1000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_RESTART_BACKOFF_BASE` |
 
@@ -655,7 +655,7 @@ The doubling restart wait stops growing here.
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_RESTART_BACKOFF_MAX` |
 
@@ -670,7 +670,7 @@ A deployment that has run this long since its last automatic restart starts coun
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_RESTART_RESET_AFTER` |
 
@@ -687,7 +687,7 @@ How often every router gets its full route table again, to repair drift (a route
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_DEPLOY_ROUTES_RESYNC_INTERVAL` |
 
@@ -702,7 +702,7 @@ Request timeout routers apply to services. 0: the router's default.
 | Type | `duration` (milliseconds) |
 | Default | `0` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_DEPLOY_ROUTES_TIMEOUT_MS` |
 
@@ -748,7 +748,7 @@ How often traffic counters are read to find idle services.
 | Type | `duration` (milliseconds) |
 | Default | `15000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_DEPLOY_SLEEP_CHECK_INTERVAL` |
 
@@ -763,7 +763,7 @@ Bytes in and out per idle check that still count as idle (DNS lookups, probes).
 | Type | `int` |
 | Default | `4096` |
 | Unit | bytes |
-| Range | 0 – 1.073741824e+09 |
+| Range | 0 – 1073741824 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_SLEEP_IDLE_BYTES` |
 
@@ -778,7 +778,7 @@ A service with Sleep when idle on stops after this long without traffic, unless 
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 10000 – 6.048e+08 |
+| Range | 10000 – 604800000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_SLEEP_IDLE_TIMEOUT` |
 
@@ -792,7 +792,7 @@ Per port of a sleeping service; more get 503 at once.
 |---|---|
 | Type | `int` |
 | Default | `1000` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_DEPLOY_SLEEP_MAX_HELD` |
 
@@ -807,7 +807,7 @@ How long a request is held while its sleeping service starts. Past it the client
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_SLEEP_WAKE_TIMEOUT` |
 
@@ -824,7 +824,7 @@ How long pulling an image and preparing its files may take before a deployment f
 | Type | `duration` (milliseconds) |
 | Default | `1800000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_START_PREPARE_TIMEOUT` |
 
@@ -854,7 +854,7 @@ The gap between "still waiting" lines doubles each time, up to this. Set it to t
 | Type | `duration` (milliseconds) |
 | Default | `120000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_START_PROGRESS_MAX_INTERVAL` |
 
@@ -871,7 +871,7 @@ Time between SIGTERM and SIGKILL when a deployment is stopped.
 | Type | `duration` (milliseconds) |
 | Default | `10000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_STOP_GRACE` |
 
@@ -905,7 +905,7 @@ How long the old deployment keeps serving next to the new one when the service's
 | Type | `duration` (milliseconds) |
 | Default | `0` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_TEARDOWN_OVERLAP` |
 

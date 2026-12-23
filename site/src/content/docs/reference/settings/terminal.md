@@ -35,7 +35,7 @@ stdout and stderr of POST /v1/resources/{id}/exec are kept up to this many bytes
 | Type | `int` |
 | Default | `262144` |
 | Unit | B |
-| Range | 1024 – 6.7108864e+07 |
+| Range | 1024 – 67108864 |
 | Scopes | instance |
 | Environment | `KILD_TERMINAL_EXEC_MAX_OUTPUT_BYTES` |
 
@@ -50,7 +50,7 @@ The most a command run with POST /v1/resources/{id}/exec may ask for (timeoutMs)
 | Type | `duration` (milliseconds) |
 | Default | `1800000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_TERMINAL_EXEC_MAX_TIMEOUT` |
 
@@ -65,7 +65,7 @@ A command run with POST /v1/resources/{id}/exec stops after this long (exit code
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_TERMINAL_EXEC_TIMEOUT` |
 
@@ -173,7 +173,7 @@ Recent output each session keeps for a reconnecting client. Older output is skip
 | Type | `int` |
 | Default | `262144` |
 | Unit | bytes |
-| Range | 4096 – 6.7108864e+07 |
+| Range | 4096 – 67108864 |
 | Scopes | instance |
 | Environment | `KILD_TERMINAL_REPLAY_BYTES` |
 
@@ -250,7 +250,7 @@ Largest output frame sent to a terminal client.
 | Type | `int` |
 | Default | `65536` |
 | Unit | bytes |
-| Range | 1024 – 4.194304e+06 |
+| Range | 1024 – 4194304 |
 | Scopes | instance |
 | Environment | `KILD_TERMINAL_SOCKET_FRAME_BYTES` |
 
@@ -265,7 +265,7 @@ Largest message a terminal client may send (a paste). Bigger ones close the sock
 | Type | `int` |
 | Default | `1048576` |
 | Unit | bytes |
-| Range | 1024 – 6.7108864e+07 |
+| Range | 1024 – 67108864 |
 | Scopes | instance |
 | Environment | `KILD_TERMINAL_SOCKET_READ_LIMIT` |
 

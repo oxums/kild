@@ -34,11 +34,11 @@ Set on the component instance (Settings › Components).
 | `chaos.crashAfterSeconds` | number | `0` | Crash after: Crash this many seconds after starting. 0 never crashes. (unit s; range 0 – 86400) |
 | `chaos.crashOnStart` | boolean | `false` | Crash on start: Crash right after every Configure. The supervisor backs off, then marks the instance Degraded. |
 | `chaos.unhealthy` | boolean | `false` | Fail health checks: Report NOT_SERVING so the host restarts the component. |
-| `egressKBps` | number | `8` | Typical egress per workload: Pretend traffic each workload sends out of its network, for egress accounting. (unit KB/s; range 0 – 1e+07) |
+| `egressKBps` | number | `8` | Typical egress per workload: Pretend traffic each workload sends out of its network, for egress accounting. (unit KB/s; range 0 – 10000000) |
 | `hostAddress` | string | `"203.0.113.10"` | This host's public address: What an address check sees for traffic that leaves straight through the host. |
 | `exitAddress` | string | `"198.51.100.77"` | Exit node's public address: What an address check sees for traffic redirected to an l7 egress path (e/ts). (advanced) |
 | `probeBlockAll` | boolean | `false` | Probes fail: Every address check fails as if the internet were down. (advanced) |
-| `trafficKBps` | number | `120` | Typical traffic per wire (unit KB/s; range 0 – 1e+07) |
+| `trafficKBps` | number | `120` | Typical traffic per wire (unit KB/s; range 0 – 10000000) |
 | `trafficPeriodSeconds` | number | `40` | Traffic wave period: How slowly simulated traffic rises and falls. (unit s; range 1 – 3600; advanced) |
 | `minIntervalMillis` | integer | `100` | Fastest sample interval (unit ms; range 10 – 60000; advanced) |
 

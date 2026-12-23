@@ -33,7 +33,7 @@ How long copying a static site's built files out of the build image may take (th
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_STATIC_BUILD_READ_TIMEOUT` |
 
@@ -48,7 +48,7 @@ How long browsers keep files whose names carry a content hash (app.3f2a1b9c.js),
 | Type | `duration` (milliseconds) |
 | Default | `31536000000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+11 |
+| Range | 0 – 315360000000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_STATIC_CACHE_ASSETS` |
 
@@ -76,7 +76,7 @@ Text files at least this large get a gzip copy when a deployment is made (unless
 | Type | `int` |
 | Default | `1024` |
 | Unit | B |
-| Range | 0 – 1.073741824e+09 |
+| Range | 0 – 1073741824 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_STATIC_COMPRESS_MIN_BYTES` |
 
@@ -132,7 +132,7 @@ The largest single file a static site may serve. Put larger media in a bucket.
 | Type | `int` |
 | Default | `26214400` |
 | Unit | B |
-| Range | 1 – 1.7179869184e+10 |
+| Range | 1 – 17179869184 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_STATIC_FILE_MAX_BYTES` |
 
@@ -146,7 +146,7 @@ The most files one deployment of a static site may have. Uploads and builds over
 |---|---|
 | Type | `int` |
 | Default | `20000` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_STATIC_FILES_MAX` |
 
@@ -215,7 +215,7 @@ Deployments older than this have no preview address any more (their files may st
 | Type | `duration` (milliseconds) |
 | Default | `2592000000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+11 |
+| Range | 0 – 315360000000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_STATIC_PREVIEWS_MAX_AGE` |
 
@@ -272,7 +272,7 @@ The longest wait between two starts of kild static-serve when it keeps exiting.
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_STATIC_SERVE_RESTART_BACKOFF` |
 
@@ -302,7 +302,7 @@ The most bytes one deployment of a static site may hold, its files together.
 | Type | `int` |
 | Default | `1073741824` |
 | Unit | B |
-| Range | 1 – 1.099511627776e+12 |
+| Range | 1 – 1099511627776 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_STATIC_SITE_MAX_BYTES` |
 
@@ -317,7 +317,7 @@ A stored file younger than this is never removed, so uploads and builds in progr
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 60000 – 2.592e+09 |
+| Range | 60000 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_STATIC_SWEEP_GRACE` |
 
@@ -332,7 +332,7 @@ How often files no kept deployment uses are removed.
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_STATIC_SWEEP_INTERVAL` |
 
@@ -347,7 +347,7 @@ How long an upload that was started but not committed can be resumed.
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 60000 – 2.592e+09 |
+| Range | 60000 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_STATIC_UPLOAD_TTL` |
 

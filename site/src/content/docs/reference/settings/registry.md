@@ -93,7 +93,7 @@ Unreferenced blobs younger than this are kept, so pushes in progress survive a c
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_REGISTRY_GC_GRACE` |
 
@@ -108,7 +108,7 @@ How often old images are pruned (retention) and unreferenced blobs deleted. Runs
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_REGISTRY_GC_INTERVAL` |
 
@@ -125,7 +125,7 @@ How long an idle keep-alive connection stays open.
 | Type | `duration` (milliseconds) |
 | Default | `120000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_REGISTRY_HTTP_IDLE_TIMEOUT` |
 
@@ -172,7 +172,7 @@ Larger manifest pushes are refused with 413.
 | Type | `int` |
 | Default | `4194304` |
 | Unit | bytes |
-| Range | 4096 – 6.7108864e+07 |
+| Range | 4096 – 67108864 |
 | Scopes | instance |
 | Environment | `KILD_REGISTRY_MANIFEST_MAX_SIZE` |
 
@@ -228,7 +228,7 @@ When the cache is larger, the least recently pulled images are removed first. 0:
 | Type | `int` |
 | Default | `21474836480` |
 | Unit | bytes |
-| Range | 0 – 1.125899906842624e+15 |
+| Range | 0 – 1125899906842624 |
 | Scopes | instance |
 | Environment | `KILD_REGISTRY_MIRROR_MAX_SIZE` |
 
@@ -269,7 +269,7 @@ How often expired and over-cap images are evicted.
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_REGISTRY_MIRROR_SWEEP_INTERVAL` |
 
@@ -284,7 +284,7 @@ A tag checked upstream less than this ago is served without asking the upstream.
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 0 – 2.592e+09 |
+| Range | 0 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_REGISTRY_MIRROR_TAG_TTL` |
 
@@ -299,7 +299,7 @@ Cached images not pulled for this long are removed (distribution's proxy.ttl). 0
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+10 |
+| Range | 0 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_REGISTRY_MIRROR_TTL` |
 
@@ -360,7 +360,7 @@ An unfinished upload untouched for this long is deleted.
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 60000 – 2.592e+09 |
+| Range | 60000 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_REGISTRY_UPLOAD_EXPIRY` |
 
@@ -375,7 +375,7 @@ How often expired uploads are looked for.
 | Type | `duration` (milliseconds) |
 | Default | `900000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_REGISTRY_UPLOAD_SWEEP_INTERVAL` |
 

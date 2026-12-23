@@ -34,7 +34,7 @@ Length of one point of a log-based metric. A restart loses the interval in progr
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 10000 – 3.6e+06 |
+| Range | 10000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_QUERIES_METRICS_INTERVAL` |
 
@@ -106,7 +106,7 @@ How far back the preview of a new log-based metric reads the logs. It stores not
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_QUERIES_METRICS_PREVIEW_RANGE` |
 
@@ -135,7 +135,7 @@ Longest saved query text, in bytes.
 | Type | `int` |
 | Default | `16384` |
 | Unit | B |
-| Range | 256 – 1.048576e+06 |
+| Range | 256 – 1048576 |
 | Scopes | instance |
 | Environment | `KILD_QUERIES_TEXT_MAX_BYTES` |
 

@@ -50,7 +50,7 @@ Longest wait between attempts to reopen a broken stats or access-log stream (dou
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_COLLECT_RETRY_MAX` |
 
@@ -200,7 +200,7 @@ Records held for export between sends. Past this the oldest are dropped (counted
 |---|---|
 | Type | `int` |
 | Default | `50000` |
-| Range | 100 – 1e+07 |
+| Range | 100 – 10000000 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_EXPORT_QUEUE_MAX` |
 
@@ -292,7 +292,7 @@ Lines a replica may send at once above telemetry.logs.rate_limit before it is li
 |---|---|
 | Type | `int` |
 | Default | `5000` |
-| Range | 1 – 1e+07 |
+| Range | 1 – 10000000 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_LOGS_BURST` |
 
@@ -306,7 +306,7 @@ Lines a single replica may send to the log store per second, so one noisy app ca
 |---|---|
 | Type | `float` |
 | Default | `500` |
-| Range | 0 – 1e+06 |
+| Range | 0 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_LOGS_RATE_LIMIT` |
 
@@ -323,7 +323,7 @@ How often the host's CPU, memory, disk and network and Kild's own counts (runnin
 | Type | `duration` (milliseconds) |
 | Default | `15000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_METRICS_PLATFORM_INTERVAL` |
 
@@ -338,7 +338,7 @@ How often a workload's CPU, memory and network are written to the telemetry stor
 | Type | `duration` (milliseconds) |
 | Default | `5000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_METRICS_STORE_INTERVAL` |
 
@@ -353,7 +353,7 @@ How often every environment's volume usage is measured for volume_used and volum
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_METRICS_VOLUME_INTERVAL` |
 
@@ -369,7 +369,7 @@ Spans and points a service may send at once above telemetry.otlp.rate_limit.
 |---|---|
 | Type | `int` |
 | Default | `20000` |
-| Range | 1 – 1e+08 |
+| Range | 1 – 100000000 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_OTLP_BURST` |
 
@@ -463,7 +463,7 @@ Bigger requests (after decompression) are refused with 413 / RESOURCE_EXHAUSTED;
 | Type | `int` |
 | Default | `8388608` |
 | Unit | bytes |
-| Range | 65536 – 1.073741824e+09 |
+| Range | 65536 – 1073741824 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_OTLP_MAX_BODY` |
 
@@ -478,7 +478,7 @@ Longer log bodies, span names and attribute values are cut.
 | Type | `int` |
 | Default | `4096` |
 | Unit | bytes |
-| Range | 64 – 1.048576e+06 |
+| Range | 64 – 1048576 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_OTLP_MAX_VALUE_LENGTH` |
 
@@ -519,7 +519,7 @@ Spans and metric points one service may send per second; past it requests are re
 |---|---|
 | Type | `float` |
 | Default | `2000` |
-| Range | 0 – 1e+07 |
+| Range | 0 – 10000000 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_OTLP_RATE_LIMIT` |
 
@@ -548,7 +548,7 @@ Most records sent in one Ingest call; a fuller queue is sent right away.
 |---|---|
 | Type | `int` |
 | Default | `5000` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_PIPELINE_BATCH_MAX` |
 
@@ -562,7 +562,7 @@ Records held in memory while the telemetry store is unreachable. Past this the o
 |---|---|
 | Type | `int` |
 | Default | `100000` |
-| Range | 100 – 1e+07 |
+| Range | 100 – 10000000 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_PIPELINE_BUFFER_MAX` |
 
@@ -665,7 +665,7 @@ Shortest time between points of a metric query (metrics are sampled about this o
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_QUERY_METRICS_MIN_STEP` |
 
@@ -680,7 +680,7 @@ Shortest time between points of a log or request query.
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_QUERY_MIN_STEP` |
 
@@ -709,7 +709,7 @@ Request queries (http rollups by service, status class or method) over ranges lo
 | Type | `duration` (milliseconds) |
 | Default | `259200000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+10 |
+| Range | 0 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_QUERY_PREAGGREGATED_AFTER` |
 
@@ -767,7 +767,7 @@ Length of one request-metrics point. Shorter is finer but stores more points.
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 10000 – 3.6e+06 |
+| Range | 10000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_REQUESTS_INTERVAL` |
 

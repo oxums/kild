@@ -98,7 +98,7 @@ How much of each response body the delivery log keeps.
 | Type | `int` |
 | Default | `4096` |
 | Unit | bytes |
-| Range | 0 – 1.048576e+06 |
+| Range | 0 – 1048576 |
 | Scopes | instance |
 | Environment | `KILD_WEBHOOKS_LOG_BODY_LIMIT` |
 
@@ -127,7 +127,7 @@ How often old deliveries are deleted.
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_WEBHOOKS_LOG_PRUNE_INTERVAL` |
 
@@ -142,7 +142,7 @@ Deliveries older than this are deleted.
 | Type | `duration` (milliseconds) |
 | Default | `7776000000` |
 | Unit | ms |
-| Range | 3.6e+06 – 3.1536e+10 |
+| Range | 3600000 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_WEBHOOKS_LOG_RETENTION` |
 
@@ -175,7 +175,7 @@ An endpoint whose every attempt has failed for this long is paused and the proje
 | Type | `duration` (milliseconds) |
 | Default | `432000000` |
 | Unit | ms |
-| Range | 3.6e+06 – 7.776e+09 |
+| Range | 3600000 – 7776000000 |
 | Scopes | instance |
 | Environment | `KILD_WEBHOOKS_PAUSE_AFTER` |
 
@@ -222,7 +222,7 @@ When an endpoint answers 429 or 503 with Retry-After, the next attempt waits tha
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_WEBHOOKS_RETRY_AFTER_CAP` |
 
@@ -252,7 +252,7 @@ After a signing secret is rotated, deliveries carry a signature from the previou
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 0 – 2.592e+09 |
+| Range | 0 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_WEBHOOKS_SECRET_ROTATION_OVERLAP` |
 

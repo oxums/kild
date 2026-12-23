@@ -20,7 +20,7 @@ How long a claimed job stays reserved without a heartbeat. After a crash, jobs r
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 100 – 8.64e+07 |
+| Range | 100 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_JOBS_LEASE_DURATION` |
 
@@ -35,7 +35,7 @@ How often a running job renews its lease and checks for cancellation. Keep it we
 | Type | `duration` (milliseconds) |
 | Default | `20000` |
 | Unit | ms |
-| Range | 10 – 3.6e+06 |
+| Range | 10 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_JOBS_LEASE_HEARTBEAT` |
 
@@ -52,7 +52,7 @@ Longest the runner sleeps between looks at the job table. New jobs from this ser
 | Type | `duration` (milliseconds) |
 | Default | `1000` |
 | Unit | ms |
-| Range | 10 – 3.6e+06 |
+| Range | 10 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_JOBS_POLL_INTERVAL` |
 
@@ -69,7 +69,7 @@ How often finished jobs past retention are deleted.
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 10000 – 6.048e+08 |
+| Range | 10000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_JOBS_PRUNE_INTERVAL` |
 
@@ -86,7 +86,7 @@ How long succeeded, failed and cancelled jobs are kept for the jobs page.
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 60000 – 3.1536e+11 |
+| Range | 60000 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_JOBS_RETENTION_FINISHED` |
 
@@ -103,7 +103,7 @@ Delay before the first retry; it doubles with each attempt.
 | Type | `duration` (milliseconds) |
 | Default | `1000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_JOBS_RETRY_BASE` |
 
@@ -132,7 +132,7 @@ The longest wait between two attempts.
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_JOBS_RETRY_MAX` |
 
@@ -163,7 +163,7 @@ How long a stopping server waits for running jobs before cancelling them. Cancel
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_JOBS_SHUTDOWN_TIMEOUT` |
 

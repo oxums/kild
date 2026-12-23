@@ -110,7 +110,7 @@ How long pulling the image and starting a sandbox may take before it fails.
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 5000 – 3.6e+06 |
+| Range | 5000 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SANDBOX_CREATE_TIMEOUT` |
 
@@ -142,7 +142,7 @@ A command's stdout and stderr kept for a non-streamed answer; past it the output
 | Type | `int` |
 | Default | `10485760` |
 | Unit | bytes |
-| Range | 1024 – 1.073741824e+09 |
+| Range | 1024 – 1073741824 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SANDBOX_EXEC_MAX_OUTPUT_BYTES` |
 
@@ -157,7 +157,7 @@ How long a command may run when the request sets no timeoutMs. 0: no limit.
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SANDBOX_EXEC_TIMEOUT` |
 
@@ -174,7 +174,7 @@ The most extra time a sandbox can hold from timeout/add ("Add 10 min"); adding p
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+10 |
+| Range | 0 – 31536000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SANDBOX_EXTRA_MAX` |
 
@@ -191,7 +191,7 @@ A held sandbox's time does not run down; when no request touches it for this lon
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 10000 – 2.592e+09 |
+| Range | 10000 – 2592000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SANDBOX_HOLD_IDLE` |
 
@@ -239,7 +239,7 @@ Memory a sandbox gets when the request asks for none.
 | Type | `int` |
 | Default | `1073741824` |
 | Unit | bytes |
-| Range | 6.7108864e+07 – 1.099511627776e+12 |
+| Range | 67108864 – 1099511627776 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SANDBOX_MEMORY_DEFAULT` |
 
@@ -254,7 +254,7 @@ The most memory one sandbox may ask for.
 | Type | `int` |
 | Default | `8589934592` |
 | Unit | bytes |
-| Range | 6.7108864e+07 – 4.398046511104e+12 |
+| Range | 67108864 – 4398046511104 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SANDBOX_MEMORY_MAX` |
 
@@ -302,7 +302,7 @@ A sandbox paused this long is deleted, with its saved memory and files. 0: keep 
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+10 |
+| Range | 0 – 31536000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SANDBOX_PAUSED_RETENTION` |
 
@@ -319,7 +319,7 @@ How often templates and waiting machines are looked after. A start that needs it
 | Type | `duration` (milliseconds) |
 | Default | `15000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_SANDBOX_POOL_INTERVAL` |
 
@@ -364,7 +364,7 @@ How long to wait after a template could not be made before it is tried again. Th
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_SANDBOX_POOL_RETRY_AFTER` |
 
@@ -379,7 +379,7 @@ A template that fails again and again boots a machine each time. This is the lon
 | Type | `duration` (milliseconds) |
 | Default | `21600000` |
 | Unit | ms |
-| Range | 1000 – 2.592e+09 |
+| Range | 1000 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_SANDBOX_POOL_RETRY_MAX` |
 
@@ -424,7 +424,7 @@ How long a browser that opened a private port's link stays let in.
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 60000 – 3.1536e+10 |
+| Range | 60000 – 31536000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SANDBOX_PORTS_COOKIE_MAX_AGE` |
 
@@ -529,7 +529,7 @@ How often sandboxes past their timeout or paused retention are handled.
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_SANDBOX_REAP_INTERVAL` |
 
@@ -546,7 +546,7 @@ How long saving a sandbox's memory and files, or bringing them back, may take. A
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 5000 – 8.64e+07 |
+| Range | 5000 – 86400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SANDBOX_SAVE_TIMEOUT` |
 
@@ -578,7 +578,7 @@ How often the registry is asked whether a template's image has a new version. Th
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 0 – 2.592e+09 |
+| Range | 0 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_SANDBOX_SNAPSHOT_IMAGE_CHECK` |
 
@@ -593,7 +593,7 @@ A template older than this is made again, so that it has current packages; one n
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 3.6e+06 – 3.1536e+10 |
+| Range | 3600000 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_SANDBOX_SNAPSHOT_MAX_AGE` |
 
@@ -608,7 +608,7 @@ The most disk space the templates of one machine may take. Past it the ones used
 | Type | `int` |
 | Default | `53687091200` |
 | Unit | bytes |
-| Range | 1.073741824e+09 – 1.125899906842624e+15 |
+| Range | 1073741824 – 1125899906842624 |
 | Scopes | instance |
 | Environment | `KILD_SANDBOX_SNAPSHOT_MAX_BYTES` |
 
@@ -649,7 +649,7 @@ How long sandbox.snapshot.resume_hook may take.
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 100 – 3.6e+06 |
+| Range | 100 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SANDBOX_SNAPSHOT_RESUME_HOOK_TIMEOUT` |
 
@@ -664,7 +664,7 @@ How long the warm-up command of an image preset may take while its template is m
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SANDBOX_SNAPSHOT_WARMUP_TIMEOUT` |
 
@@ -714,7 +714,7 @@ A sandbox's base time: how long it lives without activity, unless the create, re
 | Type | `duration` (milliseconds) |
 | Default | `1200000` |
 | Unit | ms |
-| Range | 10000 – 2.592e+09 |
+| Range | 10000 – 2592000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SANDBOX_TIMEOUT` |
 
@@ -747,7 +747,7 @@ The longest timeout a request or setTimeout may ask for.
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 10000 – 3.1536e+10 |
+| Range | 10000 – 31536000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SANDBOX_TIMEOUT_MAX` |
 

@@ -32,7 +32,7 @@ Commits of history fetched (git clone --depth). 0: the whole history.
 |---|---|
 | Type | `int` |
 | Default | `50` |
-| Range | 0 – 1e+06 |
+| Range | 0 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_CODING_CLONE_DEPTH` |
 
@@ -47,7 +47,7 @@ Longest one command the agent runs may take (the clone and setup too).
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_CODING_COMMAND_TIMEOUT` |
 
@@ -116,7 +116,7 @@ How much of the changed files' text is kept with a task that waits for a person,
 | Type | `int` |
 | Default | `65536` |
 | Unit | B |
-| Range | 1024 – 4.194304e+06 |
+| Range | 1024 – 4194304 |
 | Scopes | instance |
 | Environment | `KILD_CODING_HOLD_PREVIEW_BYTES` |
 
@@ -171,7 +171,7 @@ Largest total size of the changed files of one pull request.
 | Type | `int` |
 | Default | `20971520` |
 | Unit | B |
-| Range | 1024 – 1.073741824e+09 |
+| Range | 1024 – 1073741824 |
 | Scopes | instance |
 | Environment | `KILD_CODING_PR_MAX_BYTES` |
 
@@ -240,7 +240,7 @@ A headless task, or one workspace message, stops after this long.
 | Type | `duration` (milliseconds) |
 | Default | `1800000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_CODING_TASK_TIMEOUT` |
 

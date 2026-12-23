@@ -120,7 +120,7 @@ How long the maintenance window stays open after it opens.
 | Type | `duration` (milliseconds) |
 | Default | `7200000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_AUTOUPDATE_DEFAULT_WINDOW_LENGTH` |
 
@@ -137,7 +137,7 @@ An update deployment that has not gone live after this is given up on and its ve
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_AUTOUPDATE_DEPLOY_TIMEOUT` |
 
@@ -185,7 +185,7 @@ How often a followed service is checked when it sets no schedule (Diun's default
 | Type | `duration` (milliseconds) |
 | Default | `21600000` |
 | Unit | ms |
-| Range | 60000 – 2.592e+09 |
+| Range | 60000 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_AUTOUPDATE_INTERVAL` |
 
@@ -202,7 +202,7 @@ An update whose backup has not finished after this is given up (the version is n
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_AUTOUPDATE_PREPARE_TIMEOUT` |
 
@@ -219,7 +219,7 @@ When the registry cannot be reached, the next check waits this long.
 | Type | `duration` (milliseconds) |
 | Default | `900000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_AUTOUPDATE_RETRY_AFTER_ERROR` |
 
@@ -236,7 +236,7 @@ How long an updated deployment must stay healthy before the update counts, when 
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_AUTOUPDATE_SOAK` |
 
@@ -252,7 +252,7 @@ Most tags read from a registry per check (pages of 1000). Raise it for repositor
 |---|---|
 | Type | `int` |
 | Default | `5000` |
-| Range | 100 – 1e+06 |
+| Range | 100 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_AUTOUPDATE_TAGS_MAX` |
 
@@ -269,7 +269,7 @@ How often the scheduler looks for due checks, open maintenance windows, finished
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 5000 – 3.6e+06 |
+| Range | 5000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_AUTOUPDATE_TICK` |
 

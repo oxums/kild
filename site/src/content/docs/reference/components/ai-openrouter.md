@@ -35,7 +35,7 @@ Set on the component instance (Settings › Components).
 | `requestTimeoutSeconds` | integer | `600` | Turn timeout (unit s; range 5 – 3600; advanced) |
 | `maxRetries` | integer | `2` | Retries: Retries of rate-limited (429) or failing (5xx) requests, waiting Retry-After or backing off. (range 0 – 10; advanced) |
 | `retryBackoffMs` | integer | `1000` | First retry wait: Doubled on each retry. (unit ms; range 50 – 60000; advanced) |
-| `maxTokens` | integer | `32000` | Longest reply: max_tokens of each turn (reasoning included) when the caller sets none. (unit tokens; range 64 – 1e+06) |
+| `maxTokens` | integer | `32000` | Longest reply: max_tokens of each turn (reasoning included) when the caller sets none. (unit tokens; range 64 – 1000000) |
 | `reasoningEffort` | boolean | `true` | Send reasoning effort: Pass the effort as reasoning.effort to models that reason. |
 | `effort` | string | `""` | Effort: How hard models think when the caller sets none. Empty: each model's default. Mapped to the nearest level the model has. (one of ``, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) |
 | `effortLevels` | array | `["none","minimal","low","medium","high","xhigh","max"]` | Effort levels of unknown models (advanced) |
@@ -54,7 +54,7 @@ Set on the component instance (Settings › Components).
 | `models[].name` | string | none |  |
 | `modelCacheMinutes` | integer | `60` | Model list cache (unit min; range 1 – 10080; advanced) |
 | `listTimeoutSeconds` | integer | `15` | Model list timeout (unit s; range 1 – 300; advanced) |
-| `contextTokens` | integer | `128000` | Context of unknown models (unit tokens; range 1024 – 1e+08; advanced) |
+| `contextTokens` | integer | `128000` | Context of unknown models (unit tokens; range 1024 – 100000000; advanced) |
 | `providerOrder` | array | `[]` | Provider order: Provider slugs to try first, in order (e.g. anthropic, openai, google-vertex). Empty: OpenRouter's load balancing. |
 | `allowFallbacks` | boolean | `true` | Allow other providers: When the preferred providers are down, let OpenRouter use others. |
 | `providerSort` | string | `""` | Prefer: Sort providers by lowest price, highest throughput or lowest latency. Empty: OpenRouter's default balance. (one of ``, `price`, `throughput`, `latency`) |

@@ -20,7 +20,7 @@ A folder downloaded as .tar.gz stops after this many bytes of content; the archi
 | Type | `int` |
 | Default | `2147483648` |
 | Unit | bytes |
-| Range | 1.048576e+06 – 4.398046511104e+12 |
+| Range | 1048576 – 4398046511104 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_FILES_ARCHIVE_MAX_BYTES` |
 
@@ -34,7 +34,7 @@ A folder download stops after this many files.
 |---|---|
 | Type | `int` |
 | Default | `100000` |
-| Range | 1 – 1e+07 |
+| Range | 1 – 10000000 |
 | Scopes | instance |
 | Environment | `KILD_FILES_ARCHIVE_MAX_FILES` |
 
@@ -65,7 +65,7 @@ A folder listing stops after this many entries (sorted by name) and says it was 
 |---|---|
 | Type | `int` |
 | Default | `5000` |
-| Range | 10 – 1e+06 |
+| Range | 10 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_FILES_LIST_LIMIT` |
 
@@ -82,7 +82,7 @@ Text files up to this size open in the editor; bigger ones are download-only.
 | Type | `int` |
 | Default | `2097152` |
 | Unit | bytes |
-| Range | 1024 – 6.7108864e+07 |
+| Range | 1024 – 67108864 |
 | Scopes | instance |
 | Environment | `KILD_FILES_MAX_EDIT_BYTES` |
 
@@ -99,7 +99,7 @@ Images, audio, video and PDFs up to this size are previewed in the dashboard.
 | Type | `int` |
 | Default | `20971520` |
 | Unit | bytes |
-| Range | 1024 – 1.073741824e+09 |
+| Range | 1024 – 1073741824 |
 | Scopes | instance |
 | Environment | `KILD_FILES_MAX_PREVIEW_BYTES` |
 
@@ -116,7 +116,7 @@ Biggest file one upload may write. The dashboard sends big files in chunks (ui.f
 | Type | `int` |
 | Default | `1073741824` |
 | Unit | bytes |
-| Range | 1024 – 1.099511627776e+12 |
+| Range | 1024 – 1099511627776 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_FILES_MAX_UPLOAD_BYTES` |
 

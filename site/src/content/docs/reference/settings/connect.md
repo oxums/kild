@@ -119,7 +119,7 @@ How long a device's connection and its token work before the CLI renews them. Ex
 | Type | `duration` (milliseconds) |
 | Default | `43200000` |
 | Unit | ms |
-| Range | 60000 – 2.592e+09 |
+| Range | 60000 – 2592000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_CONNECT_PEER_TTL` |
 
@@ -176,7 +176,7 @@ How often expired and revoked devices are removed and every tunnel is brought ba
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_CONNECT_SWEEP_INTERVAL` |
 

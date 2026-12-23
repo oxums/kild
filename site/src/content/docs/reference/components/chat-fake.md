@@ -31,7 +31,7 @@ Set on the component instance (Settings › Components).
 | `signingSecret` | string | _secret_ | Signing secret: Requests to the interactions URL are signed with it (X-Fake-Signature: hex HMAC-SHA256 of timestamp.body). Empty: fake-signing-secret. |
 | `channels` | string | `"ops,deploys"` | Channels: Comma-separated channel ids the bot is in. Posting anywhere else fails as a removed bot does. |
 | `maxText` | integer | `2000` | Longest message: Characters a message may have, as Discord's 2000 and Slack's 4000. (range 100 – 40000) |
-| `replyTtlMs` | integer | `900000` | Reply token lifetime: How long an interaction can still be answered (Discord: 15 minutes, Slack: 30). (unit ms; range 1000 – 3.6e+06) |
+| `replyTtlMs` | integer | `900000` | Reply token lifetime: How long an interaction can still be answered (Discord: 15 minutes, Slack: 30). (unit ms; range 1000 – 3600000) |
 | `latencyMs` | integer | `0` | Delay per call (unit ms; range 0 – 60000) |
 | `echoUrl` | string | `""` | Echo URL: Also POST each message, edit and answer the bot sends here as JSON (fake.Echo), to watch the bot from a test or a demo. Empty: kept in memory only. |
 

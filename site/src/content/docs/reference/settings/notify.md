@@ -49,7 +49,7 @@ The window notify.api.rate.max counts over.
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_NOTIFY_API_RATE_WINDOW` |
 
@@ -123,7 +123,7 @@ Notifications with the same dedup key (an alert that keeps firing, the same upda
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_NOTIFY_DEDUP_WINDOW` |
 
@@ -172,7 +172,7 @@ Inbox entries older than this are deleted.
 | Type | `duration` (milliseconds) |
 | Default | `7776000000` |
 | Unit | ms |
-| Range | 3.6e+06 – 3.1536e+11 |
+| Range | 3600000 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_NOTIFY_INBOX_RETENTION` |
 
@@ -203,7 +203,7 @@ How often expired inbox entries and old duplicate markers are deleted.
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_NOTIFY_PRUNE_INTERVAL` |
 

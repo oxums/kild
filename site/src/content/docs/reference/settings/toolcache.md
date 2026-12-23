@@ -48,7 +48,7 @@ An upload larger than this is refused before its body is read (Gradle and Maven 
 | Type | `int` |
 | Default | `2147483648` |
 | Unit | bytes |
-| Range | 1.048576e+06 – 5.36870912e+09 |
+| Range | 1048576 – 5368709120 |
 | Scopes | instance |
 | Environment | `KILD_TOOLCACHE_BLOB_MAX_BYTES` |
 
@@ -154,7 +154,7 @@ How often toolcache_requests and toolcache_bytes are written to the telemetry st
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_TOOLCACHE_METRICS_INTERVAL` |
 
@@ -182,7 +182,7 @@ How often every project's tool caches are pruned to toolcache.quota.max_bytes an
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_TOOLCACHE_PRUNE_INTERVAL` |
 
@@ -197,7 +197,7 @@ Entries no build read or wrote for this long are pruned. 0: no age limit.
 | Type | `duration` (milliseconds) |
 | Default | `1209600000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+10 |
+| Range | 0 – 31536000000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_TOOLCACHE_PRUNE_MAX_AGE` |
 
@@ -212,7 +212,7 @@ Uploads past this are refused (a miss for the tool) and the oldest entries are p
 | Type | `int` |
 | Default | `0` |
 | Unit | bytes |
-| Range | 0 – 1.125899906842624e+15 |
+| Range | 0 – 1125899906842624 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_TOOLCACHE_QUOTA_MAX_BYTES` |
 
@@ -240,7 +240,7 @@ Requests a token may make at once before toolcache.rate applies.
 |---|---|
 | Type | `int` |
 | Default | `400` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_TOOLCACHE_RATE_BURST` |
 
@@ -282,7 +282,7 @@ A build's tool cache token lives for the build timeout (deploy.build.timeout) pl
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_TOOLCACHE_TOKEN_BUILD_GRACE` |
 
@@ -310,7 +310,7 @@ A token is still accepted this long after it expired, for clocks that disagree a
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_TOOLCACHE_TOKEN_LEEWAY` |
 
@@ -325,7 +325,7 @@ How long a token from `kild cache env` or POST /v1/cache/token lives when the re
 | Type | `duration` (milliseconds) |
 | Default | `43200000` |
 | Unit | ms |
-| Range | 60000 – 3.1536e+10 |
+| Range | 60000 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_TOOLCACHE_TOKEN_LIFETIME` |
 
@@ -340,7 +340,7 @@ The longest lifetime a token request may ask for.
 | Type | `duration` (milliseconds) |
 | Default | `2592000000` |
 | Unit | ms |
-| Range | 60000 – 3.1536e+10 |
+| Range | 60000 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_TOOLCACHE_TOKEN_MAX_LIFETIME` |
 
@@ -368,7 +368,7 @@ How old a project's measured tool cache size may be when an upload is checked ag
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_TOOLCACHE_USAGE_REFRESH` |
 

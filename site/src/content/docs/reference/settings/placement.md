@@ -35,7 +35,7 @@ How long a node that serves public traffic may be unreachable before its address
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 5000 – 8.64e+07 |
+| Range | 5000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_PLACEMENT_DNS_REMOVE_AFTER` |
 
@@ -50,7 +50,7 @@ How long resolvers may remember which nodes serve a name. Shorter moves visitors
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_PLACEMENT_DNS_TTL` |
 
@@ -80,7 +80,7 @@ With replicas on several nodes: how long a router sends nothing to a replica who
 | Type | `duration` (milliseconds) |
 | Default | `10000` |
 | Unit | ms |
-| Range | 100 – 3.6e+06 |
+| Range | 100 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_PLACEMENT_FAILOVER_DOWN` |
 
@@ -139,7 +139,7 @@ How long a node may be unreachable before its replicas are started on other mach
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 10000 – 6.048e+08 |
+| Range | 10000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_PLACEMENT_LOST_AFTER` |
 
@@ -154,7 +154,7 @@ Bytes per second the estimate before a move is made with. The move itself is as 
 | Type | `int` |
 | Default | `52428800` |
 | Unit | bytes |
-| Range | 1024 – 1.099511627776e+12 |
+| Range | 1024 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_PLACEMENT_MOVE_EXPECTED_SPEED` |
 
@@ -169,7 +169,7 @@ After a volume was moved, its old copy stays closed on the machine it came from 
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+10 |
+| Range | 0 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_PLACEMENT_MOVE_KEEP_OLD` |
 
@@ -199,7 +199,7 @@ How long the node picked under Move to another node, From a backup counts for th
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 6.048e+08 |
+| Range | 60000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_PLACEMENT_MOVE_RESTORE_WINDOW` |
 
@@ -214,7 +214,7 @@ How long a volume being copied may send nothing before that try ends, as when a 
 | Type | `duration` (milliseconds) |
 | Default | `900000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_PLACEMENT_MOVE_STALL_TIMEOUT` |
 
@@ -256,7 +256,7 @@ How often a replica that no machine can take looks again, and how often machines
 | Type | `duration` (milliseconds) |
 | Default | `10000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_PLACEMENT_RECHECK` |
 
@@ -271,7 +271,7 @@ Removing a connected node starts its services on others first and waits this lon
 | Type | `duration` (milliseconds) |
 | Default | `120000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_PLACEMENT_REMOVE_WAIT` |
 
@@ -300,7 +300,7 @@ Memory left for the machine itself on every node: a machine with less than this 
 | Type | `int` |
 | Default | `268435456` |
 | Unit | bytes |
-| Range | 0 – 1.099511627776e+12 |
+| Range | 0 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_PLACEMENT_RESERVE_MEMORY` |
 
@@ -315,7 +315,7 @@ How often the server's router is asked for certificates it renewed, for the rout
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_PLACEMENT_ROUTERS_CERTIFICATES_EVERY` |
 
@@ -372,7 +372,7 @@ How long the memory a new replica was promised is taken off what its machine rep
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_PLACEMENT_SETTLE` |
 

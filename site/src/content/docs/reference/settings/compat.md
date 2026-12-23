@@ -50,7 +50,7 @@ A connection string key's last-used time is written at most this often.
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_COMPAT_KEY_TOUCH_INTERVAL` |
 
@@ -79,7 +79,7 @@ Redis commands and SQS requests are written to the resource's logs as one line p
 | Type | `duration` (milliseconds) |
 | Default | `10000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_COMPAT_LOG_INTERVAL` |
 
@@ -108,7 +108,7 @@ How often the private addresses of connection strings are checked against the en
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_COMPAT_RECONCILE_INTERVAL` |
 

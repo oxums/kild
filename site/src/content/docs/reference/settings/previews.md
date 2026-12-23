@@ -153,7 +153,7 @@ After a pull request closes, its preview's services stop at once; the environmen
 | Type | `duration` (milliseconds) |
 | Default | `15000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_PREVIEWS_TEARDOWN_GRACE` |
 

@@ -112,7 +112,7 @@ The largest price catalog Kild downloads (models.dev's is about 7 MB); a larger 
 | Type | `int` |
 | Default | `67108864` |
 | Unit | B |
-| Range | 1.048576e+06 – 1.073741824e+09 |
+| Range | 1048576 – 1073741824 |
 | Scopes | instance |
 | Environment | `KILD_AI_PRICES_MAX_BYTES` |
 
@@ -141,7 +141,7 @@ After a failed fetch (no internet, say), wait this long before trying again on i
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_AI_PRICES_RETRY_INTERVAL` |
 
@@ -199,7 +199,7 @@ Input plus output tokens a workspace may use per calendar month (UTC) across the
 | Type | `int` |
 | Default | `0` |
 | Unit | tokens |
-| Range | 0 – 1e+12 |
+| Range | 0 – 1000000000000 |
 | Scopes | instance, workspace |
 | Environment | `KILD_AI_SPEND_MONTHLY_TOKENS` |
 
@@ -214,7 +214,7 @@ US dollars a workspace may spend on AI per calendar month (UTC), priced per mode
 | Type | `float` |
 | Default | `0` |
 | Unit | USD |
-| Range | 0 – 1e+09 |
+| Range | 0 – 1000000000 |
 | Scopes | instance, workspace |
 | Environment | `KILD_AI_SPEND_MONTHLY_USD` |
 
@@ -257,7 +257,7 @@ Input plus output tokens each member may use per calendar month (UTC) in this wo
 | Type | `int` |
 | Default | `0` |
 | Unit | tokens |
-| Range | 0 – 1e+12 |
+| Range | 0 – 1000000000000 |
 | Scopes | instance, workspace |
 | Environment | `KILD_AI_SPEND_USER_MONTHLY_TOKENS` |
 
@@ -272,7 +272,7 @@ US dollars each member may spend on AI per calendar month (UTC) in this workspac
 | Type | `float` |
 | Default | `0` |
 | Unit | USD |
-| Range | 0 – 1e+09 |
+| Range | 0 – 1000000000 |
 | Scopes | instance, workspace |
 | Environment | `KILD_AI_SPEND_USER_MONTHLY_USD` |
 
@@ -287,7 +287,7 @@ Longer tool results are cut (the model is told so), to keep turns inside the con
 | Type | `int` |
 | Default | `49152` |
 | Unit | B |
-| Range | 1024 – 1.048576e+07 |
+| Range | 1024 – 10485760 |
 | Scopes | instance |
 | Environment | `KILD_AI_TOOL_RESULT_MAX_BYTES` |
 
@@ -302,7 +302,7 @@ A model turn is stopped with an error when the provider sends nothing for this l
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_AI_TURN_IDLE_TIMEOUT` |
 
@@ -317,7 +317,7 @@ max_tokens of each model turn. 0: the provider's setting.
 | Type | `int` |
 | Default | `0` |
 | Unit | tokens |
-| Range | 0 – 1e+06 |
+| Range | 0 – 1000000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_AI_TURN_MAX_TOKENS` |
 

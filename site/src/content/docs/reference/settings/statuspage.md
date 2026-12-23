@@ -20,7 +20,7 @@ How long a confirmation link works; unconfirmed subscriptions are deleted after 
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 600000 – 2.592e+09 |
+| Range | 600000 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_STATUSPAGE_CONFIRM_LIFETIME` |
 
@@ -35,7 +35,7 @@ Subscribing again sends a new confirmation link only after this, so a form canno
 | Type | `duration` (milliseconds) |
 | Default | `120000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_STATUSPAGE_CONFIRM_RESEND_AFTER` |
 
@@ -50,7 +50,7 @@ How often the counts are saved. A crash loses at most this much, shown as no dat
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 60000 – 3.6e+06 |
+| Range | 60000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_STATUSPAGE_HISTORY_FLUSH_INTERVAL` |
 
@@ -448,7 +448,7 @@ After an incident or a setting changes, wait this long for more changes, then pu
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_STATUSPAGE_PUBLISH_DEBOUNCE` |
 
@@ -463,7 +463,7 @@ How often the copy is compared with the page and published when it differs.
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 60000 – 8.64e+07 |
+| Range | 60000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_STATUSPAGE_PUBLISH_INTERVAL` |
 
@@ -491,7 +491,7 @@ The copy says it may be out of date when it is older than this; an unchanged pag
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 300000 – 2.592e+09 |
+| Range | 300000 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_STATUSPAGE_PUBLISH_STALE_AFTER` |
 
@@ -505,7 +505,7 @@ Attempts from everyone together per statuspage.subscribe.window; past it the for
 |---|---|
 | Type | `int` |
 | Default | `120` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_STATUSPAGE_SUBSCRIBE_GLOBAL` |
 
@@ -534,7 +534,7 @@ The window the two subscribe limits count in.
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_STATUSPAGE_SUBSCRIBE_WINDOW` |
 
@@ -575,7 +575,7 @@ New subscriptions are refused past this many, with the Atom feed offered instead
 |---|---|
 | Type | `int` |
 | Default | `10000` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_STATUSPAGE_SUBSCRIBERS_MAX` |
 

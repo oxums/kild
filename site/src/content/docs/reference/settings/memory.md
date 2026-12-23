@@ -61,7 +61,7 @@ A service with an OOM kill threshold that stays above its memory limit (slowed d
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 10000 – 6.048e+08 |
+| Range | 10000 – 604800000 |
 | Scopes | instance, project |
 | Environment | `KILD_MEMORY_OVER_LIMIT_WARN_AFTER` |
 
@@ -106,7 +106,7 @@ After putting a service to sleep, wait this long for memory to come back before 
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_MEMORY_PRESSURE_COOLDOWN` |
 
@@ -177,7 +177,7 @@ How long pressure must hold before a service is put to sleep (systemd-oomd waits
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_MEMORY_PRESSURE_SUSTAIN` |
 
@@ -307,7 +307,7 @@ Counted as used when deciding whether the host is short of memory, so Kild itsel
 | Type | `int` |
 | Default | `268435456` |
 | Unit | bytes |
-| Range | 0 – 6.8719476736e+10 |
+| Range | 0 – 68719476736 |
 | Scopes | instance |
 | Environment | `KILD_MEMORY_RESERVE_KILD_BYTES` |
 

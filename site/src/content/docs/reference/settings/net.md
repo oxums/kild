@@ -115,7 +115,7 @@ Request timeout the router applies to Kild's own dashboard and API served throug
 | Type | `duration` (milliseconds) |
 | Default | `0` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_NET_PUBLISH_KILD_TIMEOUT` |
 
@@ -231,7 +231,7 @@ How often observed traffic between services is written to the database and expir
 | Type | `duration` (milliseconds) |
 | Default | `15000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_NET_WIRES_FLUSH_INTERVAL` |
 
@@ -246,7 +246,7 @@ A wire drawn because two services talked disappears after this long without traf
 | Type | `duration` (milliseconds) |
 | Default | `14400000` |
 | Unit | ms |
-| Range | 60000 – 2.592e+09 |
+| Range | 60000 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_NET_WIRES_TRAFFIC_TTL` |
 

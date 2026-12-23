@@ -103,7 +103,7 @@ Wait this long after the server starts before the first check, so a restart loop
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_UPDATE_CHECK_INITIAL_DELAY` |
 
@@ -118,7 +118,7 @@ How often to look for a newer release.
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 3.6e+06 – 2.592e+09 |
+| Range | 3600000 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_UPDATE_CHECK_INTERVAL` |
 
@@ -185,7 +185,7 @@ An update refuses to start unless the disks hold the download, the binary copies
 | Type | `int` |
 | Default | `268435456` |
 | Unit | bytes |
-| Range | 0 – 1.099511627776e+12 |
+| Range | 0 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_UPDATE_DISK_HEADROOM` |
 
@@ -226,7 +226,7 @@ How long the new server has to answer /v1/health before the update is rolled bac
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 1.8e+06 |
+| Range | 1000 – 1800000 |
 | Scopes | instance |
 | Environment | `KILD_UPDATE_HEALTH_TIMEOUT` |
 
@@ -283,7 +283,7 @@ On the stable channel, a release is offered (and installed automatically, see up
 | Type | `duration` (milliseconds) |
 | Default | `172800000` |
 | Unit | ms |
-| Range | 0 – 2.592e+09 |
+| Range | 0 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_UPDATE_STABLE_DELAY` |
 

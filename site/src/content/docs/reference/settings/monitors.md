@@ -20,7 +20,7 @@ How often a monitor is evaluated when it does not set its own interval.
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 5000 – 8.64e+07 |
+| Range | 5000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_MONITORS_DEFAULT_INTERVAL` |
 
@@ -37,7 +37,7 @@ A firing alert that is neither acknowledged nor silenced notifies again after th
 | Type | `duration` (milliseconds) |
 | Default | `14400000` |
 | Unit | ms |
-| Range | 0 – 2.592e+09 |
+| Range | 0 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_MONITORS_DEFAULT_REPEAT` |
 
@@ -54,7 +54,7 @@ How far back a metric, log or absence monitor looks when it does not set its own
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 10000 – 6.048e+08 |
+| Range | 10000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_MONITORS_DEFAULT_WINDOW` |
 
@@ -88,7 +88,7 @@ State changes, acknowledgements and silences older than this are deleted.
 | Type | `duration` (milliseconds) |
 | Default | `7776000000` |
 | Unit | ms |
-| Range | 3.6e+06 – 3.1536e+11 |
+| Range | 3600000 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_MONITORS_HISTORY_RETENTION` |
 
@@ -121,7 +121,7 @@ Monitors may not be evaluated more often than this (protects the telemetry store
 | Type | `duration` (milliseconds) |
 | Default | `10000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_MONITORS_MIN_INTERVAL` |
 
@@ -155,7 +155,7 @@ A certificate check is down when the certificate expires within this, unless the
 | Type | `duration` (milliseconds) |
 | Default | `1209600000` |
 | Unit | ms |
-| Range | 8.64e+07 – 3.1536e+10 |
+| Range | 86400000 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_MONITORS_CERT_EXPIRES_WITHIN` |
 
@@ -185,7 +185,7 @@ Monitors start at a fixed offset of up to this (or their interval, if shorter), 
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_MONITORS_JITTER` |
 
@@ -213,7 +213,7 @@ Bytes of a response body read when looking for the keyword.
 | Type | `int` |
 | Default | `1048576` |
 | Unit | bytes |
-| Range | 1024 – 6.7108864e+07 |
+| Range | 1024 – 67108864 |
 | Scopes | instance |
 | Environment | `KILD_MONITORS_UPTIME_MAX_BODY` |
 

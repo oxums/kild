@@ -47,7 +47,7 @@ How long the old value keeps working after every dependent runs with the new one
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 0 – 2.592e+09 |
+| Range | 0 – 2592000000 |
 | Scopes | instance, project, environment |
 | Environment | `KILD_ROTATION_GRACE` |
 
@@ -62,7 +62,7 @@ A deployment still running with the old value (a paused one, say) holds the reti
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 60000 – 7.776e+09 |
+| Range | 60000 – 7776000000 |
 | Scopes | instance, project, environment |
 | Environment | `KILD_ROTATION_GRACE_MAX_WAIT` |
 
@@ -148,7 +148,7 @@ How often schedules and secret ages are checked.
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_ROTATION_TICK` |
 
@@ -163,7 +163,7 @@ How long the dependents of one wave may take to run healthy with the new value. 
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 30000 – 8.64e+07 |
+| Range | 30000 – 86400000 |
 | Scopes | instance, project, environment |
 | Environment | `KILD_ROTATION_VERIFY_TIMEOUT` |
 

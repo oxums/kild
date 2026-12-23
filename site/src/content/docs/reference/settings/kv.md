@@ -75,7 +75,7 @@ Events kept for a subscriber that reads slowly. Past it the connection is closed
 |---|---|
 | Type | `int` |
 | Default | `1000` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance, project |
 | Environment | `KILD_KV_COMPAT_EVENT_BUFFER` |
 
@@ -90,7 +90,7 @@ Close a Redis connection that sent nothing for this long (subscribers are left a
 | Type | `duration` (milliseconds) |
 | Default | `0` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance, project |
 | Environment | `KILD_KV_COMPAT_IDLE_TIMEOUT` |
 
@@ -104,7 +104,7 @@ KEYS looks at no more keys than this and then fails, pointing to SCAN, because i
 |---|---|
 | Type | `int` |
 | Default | `10000` |
-| Range | 1 – 1e+07 |
+| Range | 1 – 10000000 |
 | Scopes | instance, project |
 | Environment | `KILD_KV_COMPAT_KEYS_MAX` |
 
@@ -118,7 +118,7 @@ Most Redis connections one key-value store may have open. Past it a new one gets
 |---|---|
 | Type | `int` |
 | Default | `1000` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance, project |
 | Environment | `KILD_KV_COMPAT_MAX_CLIENTS` |
 
@@ -133,7 +133,7 @@ All arguments of one command together (an MSET). This is what one connection may
 | Type | `int` |
 | Default | `67108864` |
 | Unit | bytes |
-| Range | 65536 – 1.073741824e+09 |
+| Range | 65536 – 1073741824 |
 | Scopes | instance, project |
 | Environment | `KILD_KV_COMPAT_MAX_COMMAND_BYTES` |
 
@@ -162,7 +162,7 @@ Most connections that have not signed in yet, for each environment and for all o
 |---|---|
 | Type | `int` |
 | Default | `1000` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_KV_COMPAT_MAX_PENDING` |
 
@@ -176,7 +176,7 @@ Most connections from one outside address (one /64 network for IPv6) that have n
 |---|---|
 | Type | `int` |
 | Default | `50` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_KV_COMPAT_MAX_PENDING_PER_ADDRESS` |
 
@@ -190,7 +190,7 @@ A pipeline of any length works; answers are written to the client at least every
 |---|---|
 | Type | `int` |
 | Default | `1000` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance, project |
 | Environment | `KILD_KV_COMPAT_MAX_PIPELINE` |
 
@@ -219,7 +219,7 @@ Bigger values are refused with an error; the connection stays usable. 0: the sto
 | Type | `int` |
 | Default | `0` |
 | Unit | bytes |
-| Range | 0 – 6.7108864e+07 |
+| Range | 0 – 67108864 |
 | Scopes | instance, project |
 | Environment | `KILD_KV_COMPAT_MAX_VALUE_BYTES` |
 
@@ -274,7 +274,7 @@ Cursors remembered per store. The oldest is forgotten past it, and a scan that c
 |---|---|
 | Type | `int` |
 | Default | `1000` |
-| Range | 10 – 1e+06 |
+| Range | 10 – 1000000 |
 | Scopes | instance, project |
 | Environment | `KILD_KV_COMPAT_SCAN_CURSORS` |
 
@@ -333,7 +333,7 @@ Keys clearing a namespace deletes per transaction. An interrupted clear resumes 
 |---|---|
 | Type | `int` |
 | Default | `10000` |
-| Range | 100 – 1e+06 |
+| Range | 100 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_KV_CLEAR_BATCH` |
 
@@ -348,7 +348,7 @@ A deleted key-value store's keys are kept this long; undoing the delete (or rest
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+10 |
+| Range | 0 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_KV_DELETE_GRACE` |
 
@@ -363,7 +363,7 @@ Largest one built-in store's file may grow. Past it, puts are refused (507) whil
 | Type | `int` |
 | Default | `2147483648` |
 | Unit | bytes |
-| Range | 1.048576e+06 – 1.099511627776e+12 |
+| Range | 1048576 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_KV_FILE_MAX_BYTES` |
 
@@ -393,7 +393,7 @@ Largest NDJSON file one import reads. Split bigger ones; an import is safe to ru
 | Type | `int` |
 | Default | `268435456` |
 | Unit | bytes |
-| Range | 1.048576e+06 – 6.8719476736e+10 |
+| Range | 1048576 – 68719476736 |
 | Scopes | instance, project |
 | Environment | `KILD_KV_IMPORT_MAX_BYTES` |
 
@@ -450,7 +450,7 @@ How often each store's key count, size and version are read for its card; a chan
 | Type | `duration` (milliseconds) |
 | Default | `15000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_KV_METRICS_INTERVAL` |
 
@@ -480,7 +480,7 @@ How often key-value stores are checked against the documents and deleted ones pa
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_KV_RECONCILE_INTERVAL` |
 
@@ -494,7 +494,7 @@ Expired keys the sweeper deletes per transaction, so a large sweep never holds a
 |---|---|
 | Type | `int` |
 | Default | `1000` |
-| Range | 10 – 1e+06 |
+| Range | 10 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_KV_SWEEP_BATCH` |
 
@@ -509,7 +509,7 @@ How often expired keys are deleted from built-in stores. Reads hide an expired k
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_KV_SWEEP_INTERVAL` |
 
@@ -524,7 +524,7 @@ Largest value a store accepts, unless the resource sets its own valueMaxBytes. L
 | Type | `int` |
 | Default | `1048576` |
 | Unit | bytes |
-| Range | 1 – 6.7108864e+07 |
+| Range | 1 – 67108864 |
 | Scopes | instance, project, environment |
 | Environment | `KILD_KV_VALUE_MAX_BYTES` |
 
@@ -538,7 +538,7 @@ How many recent changes each store keeps for watchers that resume (since). A wat
 |---|---|
 | Type | `int` |
 | Default | `1024` |
-| Range | 16 – 1e+07 |
+| Range | 16 – 10000000 |
 | Scopes | instance |
 | Environment | `KILD_KV_WATCH_BUFFER` |
 
@@ -553,7 +553,7 @@ A quiet watch stream gets a comment line this often, so proxies keep it open and
 | Type | `duration` (milliseconds) |
 | Default | `15000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_KV_WATCH_HEARTBEAT` |
 

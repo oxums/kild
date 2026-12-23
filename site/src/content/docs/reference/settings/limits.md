@@ -33,7 +33,7 @@ Longest note text, in characters.
 |---|---|
 | Type | `int` |
 | Default | `20000` |
-| Range | 100 – 1e+06 |
+| Range | 100 – 1000000 |
 | Scopes | instance, project |
 | Environment | `KILD_LIMITS_CANVAS_NOTE_CHARS` |
 
@@ -64,7 +64,7 @@ The largest file that can be mounted into a service (after its ${{ }} references
 | Type | `int` |
 | Default | `1048576` |
 | Unit | bytes |
-| Range | 1 – 6.7108864e+07 |
+| Range | 1 – 67108864 |
 | Scopes | instance, project |
 | Environment | `KILD_LIMITS_FILE_MAX_BYTES` |
 

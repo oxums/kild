@@ -35,21 +35,21 @@ Set on the component instance (Settings › Components).
 | `consoleVerbose` | boolean | `false` | Everything on the console: VMs' kernels and Firecracker write all they have to say to the console, not only errors. Starts take longer. (advanced) |
 | `bootCheck` | boolean | `true` | Start a test VM: When the component starts, it starts an empty VM the way every service gets one, and deletes it. The Doctor shows the result. |
 | `healthDefaults` | object | none | Health check defaults |
-| `healthDefaults.intervalMs` | integer | `10000` | Interval (unit ms; range 100 – 3.6e+06) |
+| `healthDefaults.intervalMs` | integer | `10000` | Interval (unit ms; range 100 – 3600000) |
 | `healthDefaults.retries` | integer | `3` | Failures before unhealthy (range 1 – 100) |
-| `healthDefaults.startPeriodMs` | integer | `0` | Start period (unit ms; range 0 – 3.6e+06) |
+| `healthDefaults.startPeriodMs` | integer | `0` | Start period (unit ms; range 0 – 3600000) |
 | `healthDefaults.timeoutMs` | integer | `5000` | Timeout (unit ms; range 100 – 600000) |
 | `hostMemoryMiB` | integer | `128` | Host memory per VM: The most that Firecracker and its monitor may use on top of the VM's own memory. They usually need about 40 MiB. Kild adds 0.4% of the VM's memory by itself, for the tables that describe it. The machine's page cache for the VM's disks counts here too, and gives way. (unit MiB; range 32 – 4096; advanced) |
 | `hostPids` | integer | `128` | Host threads per VM: The most threads Firecracker and its monitor may have. A service's own processes are inside the VM and do not count. (range 48 – 4096; advanced) |
-| `hostFiles` | integer | `2048` | Open files of Firecracker (range 256 – 1.048576e+06; advanced) |
+| `hostFiles` | integer | `2048` | Open files of Firecracker (range 256 – 1048576; advanced) |
 | `jailMiB` | integer | `16` | Size of the jail: Each Firecracker sees only a small filesystem of its own, in memory, with a copy of its program. (unit MiB; range 8 – 1024; advanced) |
 | `mkfsPath` | string | `"mkfs.ext4"` | mkfs.ext4: The program that makes a VM's writable disk: a name on PATH or a full path. (advanced) |
-| `mkfsTimeoutMs` | integer | `60000` | mkfs.ext4 timeout (unit ms; range 1000 – 3.6e+06; advanced) |
+| `mkfsTimeoutMs` | integer | `60000` | mkfs.ext4 timeout (unit ms; range 1000 – 3600000; advanced) |
 | `kernel` | string | `""` | Guest kernel: Path of a kernel to start VMs with instead of the one Kild brings (vmlinux on x86_64, Image on arm64). What it needs is in tools/guest-kernel. (advanced) |
 | `init` | string | `""` | kild-init: Path of a kild-init to use instead of the one Kild brings. It has to be of this release. (advanced) |
-| `pullMinFreeGiB` | number | `2` | Free space floor for pulls (unit GiB; range 0 – 1.048576e+06) |
+| `pullMinFreeGiB` | number | `2` | Free space floor for pulls (unit GiB; range 0 – 1048576) |
 | `maxImageGiB` | number | `32` | Largest image: An image that unpacks to more than this is refused. (unit GiB; range 0.1 – 4096) |
-| `maxImageFiles` | integer | `2000000` | Most files of an image: An image with more files and folders than this is refused. (range 1000 – 1e+09; advanced) |
+| `maxImageFiles` | integer | `2000000` | Most files of an image: An image with more files and folders than this is refused. (range 1000 – 1000000000; advanced) |
 | `imageKeepHours` | number | `168` | Keep unused image disks for: Each image is written once as a disk that its VMs share. One that no VM uses is deleted after this long, and made again when it is needed. (unit h; range 0 – 87600; advanced) |
 | `sweepMinutes` | number | `60` | Look for unused files every: How often Kild deletes unused image disks and old console files. It also does so whenever a VM is removed. (unit min; range 1 – 10080; advanced) |
 | `pullConcurrency` | integer | `3` | Parallel layer downloads (range 1 – 32; advanced) |
@@ -59,12 +59,12 @@ Set on the component instance (Settings › Components).
 | `registries[].host` | string | `""` | Host |
 | `registries[].insecure` | boolean | `false` | Plain HTTP |
 | `registryAuth` | string | _secret_ | Registry logins: A Docker config.json: run docker login &lt;host> and paste ~/.docker/config.json, or write {"auths":{"ghcr.io":{"username":"me","password":"&lt;token>"}}}. Encrypted at rest. |
-| `noFile` | integer | `1048576` | Open files limit (range 1024 – 1.073741816e+09; advanced) |
-| `defaultPids` | integer | `4096` | Default process limit: Used when a service sets none. It counts inside the VM. (range 16 – 4.194304e+06) |
+| `noFile` | integer | `1048576` | Open files limit (range 1024 – 1073741816; advanced) |
+| `defaultPids` | integer | `4096` | Default process limit: Used when a service sets none. It counts inside the VM. (range 16 – 4194304) |
 | `shmSizeMiB` | integer | `64` | /dev/shm size (unit MiB; range 1 – 65536; advanced) |
 | `maxFiles` | integer | `64` | File mounts per workload (range 0 – 1024; advanced) |
 | `maxFileKiB` | integer | `1024` | Largest file mount (unit KiB; range 1 – 65536; advanced) |
-| `stopGraceMs` | integer | `10000` | Default stop grace period (unit ms; range 0 – 3.6e+06) |
+| `stopGraceMs` | integer | `10000` | Default stop grace period (unit ms; range 0 – 3600000) |
 | `logMaxMiB` | number | `20` | Log file size: A workload's log file rotates at this size. (unit MiB; range 0.1 – 10240) |
 | `logFiles` | integer | `5` | Log files kept (range 1 – 100) |
 | `logPollMs` | integer | `250` | Log follow interval (unit ms; range 20 – 10000; advanced) |
@@ -77,28 +77,28 @@ Set on the component instance (Settings › Components).
 | `cleanupTimeoutMs` | integer | `20000` | Runtime cleanup timeout: When a workload is deleted and containerd cannot delete its task (its runtime died), the OCI runtime's own forced delete clears what is left. How long that may take. (unit ms; range 1000 – 600000; advanced) |
 | `capabilities` | array | `["CAP_CHOWN","CAP_DAC_OVERRIDE","CAP_FOWNER","CAP_FSETID","CAP_KILL","CAP_NET_BIND_SERVICE","CAP_SETFCAP","CAP_SETGID","CAP_SETPCAP","CAP_SETUID","CAP_SYS_CHROOT"]` | Capabilities: What root may do inside the VM. Only Docker's default set can be listed. (advanced) |
 | `bootTimeoutMs` | integer | `10000` | Boot timeout: How long a VM may take until its kernel answers. It usually takes well under a second. (unit ms; range 500 – 600000) |
-| `prepareTimeoutMs` | integer | `900000` | Preparation timeout: How long a VM may take after that until its service can start. It mounts its volumes, and fills a new one with the image's files. (unit ms; range 1000 – 8.64e+07; advanced) |
-| `guestTimeoutMs` | integer | `30000` | Silence before a VM counts as dead: A VM whose kernel answers nothing for this long is switched off, and its service starts again. (unit ms; range 2000 – 3.6e+06) |
+| `prepareTimeoutMs` | integer | `900000` | Preparation timeout: How long a VM may take after that until its service can start. It mounts its volumes, and fills a new one with the image's files. (unit ms; range 1000 – 86400000; advanced) |
+| `guestTimeoutMs` | integer | `30000` | Silence before a VM counts as dead: A VM whose kernel answers nothing for this long is switched off, and its service starts again. (unit ms; range 2000 – 3600000) |
 | `guestPingMs` | integer | `5000` | How often a VM is asked (unit ms; range 200 – 600000; advanced) |
 | `requestTimeoutMs` | integer | `10000` | Request timeout: How long opening a terminal, a file or a connection in a VM may take, and each piece of a file. (unit ms; range 100 – 600000; advanced) |
 | `statsTimeoutMs` | integer | `2000` | Metrics timeout: How long a VM may take to answer how much it uses. (unit ms; range 50 – 60000; advanced) |
 | `unmountTimeoutMs` | integer | `10000` | Shutdown timeout: After a service ended: how long its VM may take to write everything to its volumes. (unit ms; range 500 – 600000) |
-| `saveTimeoutMs` | integer | `600000` | Snapshot timeout: How long saving a VM may take. All of its memory is written: about a second per GiB on a fast disk. (unit ms; range 1000 – 8.64e+07) |
-| `warmupTimeoutMs` | integer | `600000` | Warm-up timeout: How long the command may take that is run once before a ready VM is saved, when whoever asks for it sets no limit. (unit ms; range 1000 – 8.64e+07; advanced) |
-| `hookTimeoutMs` | integer | `30000` | Resume hook timeout: How long the command may take that is run after each resume, when whoever asks for it sets no limit. Nothing reaches the workload before it has ended. (unit ms; range 100 – 3.6e+06; advanced) |
+| `saveTimeoutMs` | integer | `600000` | Snapshot timeout: How long saving a VM may take. All of its memory is written: about a second per GiB on a fast disk. (unit ms; range 1000 – 86400000) |
+| `warmupTimeoutMs` | integer | `600000` | Warm-up timeout: How long the command may take that is run once before a ready VM is saved, when whoever asks for it sets no limit. (unit ms; range 1000 – 86400000; advanced) |
+| `hookTimeoutMs` | integer | `30000` | Resume hook timeout: How long the command may take that is run after each resume, when whoever asks for it sets no limit. Nothing reaches the workload before it has ended. (unit ms; range 100 – 3600000; advanced) |
 | `graceMs` | integer | `5000` | Time for small steps: How long a step may take that is usually done in a moment, such as a change to a running VM or the end of one that is switched off. Raise it on a machine that is very slow. (unit ms; range 500 – 600000; advanced) |
-| `clockSyncMs` | integer | `60000` | Clock interval: How often a VM's clock is set to this machine's. (unit ms; range 1000 – 8.64e+07; advanced) |
-| `volumePollMs` | integer | `5000` | Volume size interval: How often a VM's volumes are looked at for a new size. (unit ms; range 200 – 3.6e+06; advanced) |
+| `clockSyncMs` | integer | `60000` | Clock interval: How often a VM's clock is set to this machine's. (unit ms; range 1000 – 86400000; advanced) |
+| `volumePollMs` | integer | `5000` | Volume size interval: How often a VM's volumes are looked at for a new size. (unit ms; range 200 – 3600000; advanced) |
 | `overheadMemoryMiB` | integer | `48` | Extra memory per VM: Added to a service's memory for the VM's own kernel, so that the service gets all of the memory it is set to. The kernel also needs about 1.8% of the service's memory to manage it, which Kild adds by itself. (unit MiB; range 24 – 4096) |
-| `defaultMemoryMiB` | integer | `512` | Memory without a limit: A VM has a fixed amount of memory. A service without a memory limit gets this much. (unit MiB; range 32 – 1.048576e+06) |
+| `defaultMemoryMiB` | integer | `512` | Memory without a limit: A VM has a fixed amount of memory. A service without a memory limit gets this much. (unit MiB; range 32 – 1048576) |
 | `writableDiskGiB` | number | `10` | Writable disk: How much a service can write outside its volumes. It takes space only as it is filled, and is empty again after every start. (unit GiB; range 0.1 – 65536) |
 | `maxVcpus` | integer | `32` | Most processors per VM: A VM gets as many processors as its CPU limit, rounded up to one or an even number. A service without a limit gets this machine's, up to this many. Firecracker's most is 32. (range 1 – 32; advanced) |
 | `cpuTemplate` | string | `""` | CPU template: Hides what differs between processors, so that VMs see the same one on different machines. Which one fits is in Firecracker's docs/cpu_templates. Empty: the VM sees this machine's processor. (one of ``, `T2`, `T2S`, `T2CL`, `T2A`, `C3`, `V1N1`; advanced) |
 | `balloon` | boolean | `true` | Give free memory back: Memory a VM has freed goes back to this machine. Off: a VM keeps what it once used. (advanced) |
-| `maxMapCount` | integer | `1048576` | Memory areas per process: The VM kernel's vm.max_map_count. OpenSearch does not start with less than 262144, and Elasticsearch recommends 1048576. It takes no memory until a program uses it. The smallest value is the kernel's own default. (range 65530 – 2.147483647e+09; advanced) |
+| `maxMapCount` | integer | `1048576` | Memory areas per process: The VM kernel's vm.max_map_count. OpenSearch does not start with less than 262144, and Elasticsearch recommends 1048576. It takes no memory until a program uses it. The smallest value is the kernel's own default. (range 65530 – 2147483647; advanced) |
 | `volumeRoot` | string | `"/var/lib/kild-agent/block-volumes"` | v/image volume directory: Where v/image keeps volumes; mounts are resolved here and nowhere else. |
 | `volumeRoots` | array | `[]` | More volume directories: Directories of more v/image instances, searched after the first one. Mounts are resolved under these and nowhere else. (advanced) |
 | `requireLease` | boolean | `true` | Require a volume lease: Refuse a mount unless the volume is attached to this workload (single writer). (advanced) |
 | `maxMounts` | integer | `3` | Volumes per workload: Keep in step with limits.service.volumes. (range 1 – 11) |
-| `copyUpMaxMiB` | integer | `10240` | Largest image copy into a new volume: A new volume gets the image's files at its mount path, like Docker (D71). Above this size the start fails with how to proceed instead of filling the disk (0: no limit). Turn copying off with volumes.copy_up. (unit MiB; range 0 – 1.048576e+06; advanced) |
+| `copyUpMaxMiB` | integer | `10240` | Largest image copy into a new volume: A new volume gets the image's files at its mount path, like Docker (D71). Above this size the start fails with how to proceed instead of filling the disk (0: no limit). Turn copying off with volumes.copy_up. (unit MiB; range 0 – 1048576; advanced) |
 

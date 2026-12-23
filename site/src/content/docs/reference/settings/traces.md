@@ -20,7 +20,7 @@ How far back a trace search looks when it gives no start.
 | Type | `duration` (milliseconds) |
 | Default | `3600000` |
 | Unit | ms |
-| Range | 60000 – 2.592e+09 |
+| Range | 60000 – 2592000000 |
 | Scopes | instance |
 | Environment | `KILD_TRACES_SEARCH_DEFAULT_RANGE` |
 

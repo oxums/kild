@@ -33,7 +33,7 @@ Set on the component instance (Settings › Components).
 | `requestTimeoutSeconds` | integer | `600` | Turn timeout (unit s; range 5 – 3600; advanced) |
 | `maxRetries` | integer | `2` | Retries: Retries of rate-limited (429) or failing (5xx) requests, waiting Retry-After or backing off. (range 0 – 10; advanced) |
 | `retryBackoffMs` | integer | `1000` | First retry wait: Doubled on each retry. (unit ms; range 50 – 60000; advanced) |
-| `maxTokens` | integer | `32000` | Longest reply: maxOutputTokens of each turn (thinking included) when the caller sets none. (unit tokens; range 64 – 1e+06) |
+| `maxTokens` | integer | `32000` | Longest reply: maxOutputTokens of each turn (thinking included) when the caller sets none. (unit tokens; range 64 – 1000000) |
 | `effort` | string | `""` | Thinking level: thinkingLevel when the caller sets none. Empty: the model's default. Mapped to the nearest level the model has (max → xhigh). (one of ``, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) |
 | `effortLevels` | array | `["minimal","low","medium","high","xhigh"]` | Thinking levels of unknown models (advanced) |
 | `safetyThreshold` | string | `""` | Safety filter: Applied to harassment, hate speech, sexually explicit and dangerous content. Empty: Google's defaults. (one of ``, `OFF`, `BLOCK_NONE`, `BLOCK_ONLY_HIGH`, `BLOCK_MEDIUM_AND_ABOVE`, `BLOCK_LOW_AND_ABOVE`; advanced) |
@@ -49,5 +49,5 @@ Set on the component instance (Settings › Components).
 | `hideModels` | string | `"embed|tts|image|imagen|veo|lyria|live|transcri|aqa|robotics|genie|banana|omni|decision|deep-research|antigravity|learnlm|gemma"` | Hide models matching: A regular expression: live-listed models whose id matches are not offered. (advanced) |
 | `modelCacheMinutes` | integer | `60` | Model list cache (unit min; range 1 – 10080; advanced) |
 | `listTimeoutSeconds` | integer | `15` | Model list timeout (unit s; range 1 – 300; advanced) |
-| `contextTokens` | integer | `1048576` | Context of unknown models (unit tokens; range 1024 – 1e+08; advanced) |
+| `contextTokens` | integer | `1048576` | Context of unknown models (unit tokens; range 1024 – 100000000; advanced) |
 

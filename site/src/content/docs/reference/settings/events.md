@@ -20,7 +20,7 @@ How often events past retention are deleted.
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 10000 – 6.048e+08 |
+| Range | 10000 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_EVENTS_COMPACTION_INTERVAL` |
 
@@ -37,7 +37,7 @@ Live events kept for a subscriber while it replays history. Past this it is told
 | Type | `int` |
 | Default | `10000` |
 | Unit | events |
-| Range | 100 – 1e+07 |
+| Range | 100 – 10000000 |
 | Scopes | instance |
 | Environment | `KILD_EVENTS_REPLAY_MAX_PENDING` |
 
@@ -69,7 +69,7 @@ How long logged events are kept. Clients that were away longer refetch instead o
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 60000 – 3.1536e+11 |
+| Range | 60000 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_EVENTS_RETENTION_AGE` |
 
@@ -84,7 +84,7 @@ The newest events kept regardless of age.
 | Type | `int` |
 | Default | `100000` |
 | Unit | events |
-| Range | 0 – 1e+09 |
+| Range | 0 – 1000000000 |
 | Scopes | instance |
 | Environment | `KILD_EVENTS_RETENTION_KEEP` |
 
@@ -101,7 +101,7 @@ Events a live subscriber may fall behind by before it is told to resync.
 | Type | `int` |
 | Default | `1024` |
 | Unit | events |
-| Range | 16 – 1e+06 |
+| Range | 16 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_EVENTS_SUBSCRIBER_BUFFER` |
 

@@ -33,13 +33,13 @@ Set on the component instance (Settings › Components).
 | `bootCheck` | string | `"full"` | Boot check: When the component starts, and when the Doctor or a failed start asks, c/gvisor boots throwaway sandboxes on this host and reports which step fails: an empty sandbox; this instance's root filesystem overlay; a network namespace with an interface; a cgroup with limits. It only warns (the component's log, the Doctor), and removes everything it makes (named kild-diag-*). boot: the first step only. off: never. (one of `full`, `boot`, `off`) |
 | `bootCheckTimeoutMs` | integer | `20000` | Boot check step timeout: How long each step of the boot check may take before it counts as failed. (unit ms; range 1000 – 600000; advanced) |
 | `bootCheckCacheSeconds` | integer | `600` | Boot check result kept for: A failed start reuses a boot check result this recent instead of running it again; the Doctor reuses one that passed. 0: always run it. (unit s; range 0 – 86400; advanced) |
-| `bootCheckMemoryMiB` | integer | `1024` | Boot check memory limit: The memory limit of the boot check's last step (its process limit is the default process limit). Set it to what your smallest sandbox or service gets. (unit MiB; range 64 – 1.048576e+06; advanced) |
+| `bootCheckMemoryMiB` | integer | `1024` | Boot check memory limit: The memory limit of the boot check's last step (its process limit is the default process limit). Set it to what your smallest sandbox or service gets. (unit MiB; range 64 – 1048576; advanced) |
 | `healthDefaults` | object | none | Health check defaults |
-| `healthDefaults.intervalMs` | integer | `10000` | Interval (unit ms; range 100 – 3.6e+06) |
+| `healthDefaults.intervalMs` | integer | `10000` | Interval (unit ms; range 100 – 3600000) |
 | `healthDefaults.retries` | integer | `3` | Failures before unhealthy (range 1 – 100) |
-| `healthDefaults.startPeriodMs` | integer | `0` | Start period (unit ms; range 0 – 3.6e+06) |
+| `healthDefaults.startPeriodMs` | integer | `0` | Start period (unit ms; range 0 – 3600000) |
 | `healthDefaults.timeoutMs` | integer | `5000` | Timeout (unit ms; range 100 – 600000) |
-| `pullMinFreeGiB` | number | `2` | Free space floor for pulls (unit GiB; range 0 – 1.048576e+06) |
+| `pullMinFreeGiB` | number | `2` | Free space floor for pulls (unit GiB; range 0 – 1048576) |
 | `pullConcurrency` | integer | `3` | Parallel layer downloads (range 1 – 32; advanced) |
 | `pullProgressMs` | integer | `500` | Pull progress interval: How often a pull's per-layer progress is read from the content store and handed to Kild (the deployment's pull card). (unit ms; range 50 – 60000; advanced) |
 | `prepareProgressMs` | integer | `10000` | File copy progress interval: How often the deploy log reports a slow copy of an image's files for a user namespace (0: never). (unit ms; range 0 – 600000; advanced) |
@@ -48,13 +48,13 @@ Set on the component instance (Settings › Components).
 | `registries[].host` | string | `""` | Host |
 | `registries[].insecure` | boolean | `false` | Plain HTTP |
 | `registryAuth` | string | _secret_ | Registry logins: A Docker config.json: run docker login &lt;host> and paste ~/.docker/config.json, or write {"auths":{"ghcr.io":{"username":"me","password":"&lt;token>"}}}. Encrypted at rest. |
-| `noFile` | integer | `1048576` | Open files limit (range 1024 – 1.073741816e+09; advanced) |
-| `defaultPids` | integer | `4096` | Default process limit: Used when a spec sets none. (range 16 – 4.194304e+06) |
+| `noFile` | integer | `1048576` | Open files limit (range 1024 – 1073741816; advanced) |
+| `defaultPids` | integer | `4096` | Default process limit: Used when a spec sets none. (range 16 – 4194304) |
 | `shmSizeMiB` | integer | `64` | /dev/shm size (unit MiB; range 1 – 65536; advanced) |
 | `maxFiles` | integer | `64` | File mounts per workload (range 0 – 1024; advanced) |
-| `filesListLimit` | integer | `5000` | Files listed per directory: The file browser and the sandbox file API list at most this many entries of one directory when files are read through tools inside the workload (c/gvisor). (range 1 – 1e+06; advanced) |
+| `filesListLimit` | integer | `5000` | Files listed per directory: The file browser and the sandbox file API list at most this many entries of one directory when files are read through tools inside the workload (c/gvisor). (range 1 – 1000000; advanced) |
 | `maxFileKiB` | integer | `1024` | Largest file mount (unit KiB; range 1 – 65536; advanced) |
-| `stopGraceMs` | integer | `10000` | Default stop grace period (unit ms; range 0 – 3.6e+06) |
+| `stopGraceMs` | integer | `10000` | Default stop grace period (unit ms; range 0 – 3600000) |
 | `logMaxMiB` | number | `20` | Log file size: A workload's log file rotates at this size. (unit MiB; range 0.1 – 10240) |
 | `logFiles` | integer | `5` | Log files kept (range 1 – 100) |
 | `logPollMs` | integer | `250` | Log follow interval (unit ms; range 20 – 10000; advanced) |
@@ -67,7 +67,7 @@ Set on the component instance (Settings › Components).
 | `eventRetryMs` | integer | `1000` | Event reconnect delay (unit ms; range 50 – 60000; advanced) |
 | `cleanupTimeoutMs` | integer | `20000` | Runtime cleanup timeout: When a workload is deleted and containerd cannot delete its task (its runtime died), the OCI runtime's own forced delete clears what is left. How long that may take. (unit ms; range 1000 – 600000; advanced) |
 | `userNamespaces` | boolean | `false` | User namespace per workload: Off by default: the gVisor sandbox is the isolation boundary, and its sentry already runs unprivileged. |
-| `idBase` | integer | `1000000` | First host ID for workloads (range 65536 – 4e+09; advanced) |
+| `idBase` | integer | `1000000` | First host ID for workloads (range 65536 – 4000000000; advanced) |
 | `idRanges` | integer | `4096` | ID ranges: Each workload gets 65536 IDs; this many ranges are available. (range 1 – 60000; advanced) |
 | `capabilities` | array | `["CAP_CHOWN","CAP_DAC_OVERRIDE","CAP_FOWNER","CAP_FSETID","CAP_KILL","CAP_NET_BIND_SERVICE","CAP_SETFCAP","CAP_SETGID","CAP_SETPCAP","CAP_SETUID","CAP_SYS_CHROOT"]` | Capabilities: Granted inside the workload's user namespace. Only Docker's default set can be listed. (advanced) |
 | `apparmorProfile` | string | `""` | AppArmor profile: Empty: none (the host may not have AppArmor). (advanced) |
@@ -75,7 +75,7 @@ Set on the component instance (Settings › Components).
 | `volumeRoots` | array | `["/var/lib/kild-agent/nfs"]` | More volume directories: Other volume drivers' directories with v/dir's layout, searched after the v/dir one: v/nfs mounts its export at its mount point (D92). Mounts are resolved under these and nowhere else. (advanced) |
 | `requireLease` | boolean | `true` | Require a volume lease: Refuse a mount unless the volume is attached to this workload (single writer). (advanced) |
 | `maxMounts` | integer | `3` | Volumes per workload: Keep in step with limits.service.volumes. (range 1 – 16) |
-| `copyUpMaxMiB` | integer | `10240` | Largest image copy into a new volume: A new volume gets the image's files at its mount path, like Docker (D71). Above this size the start fails with how to proceed instead of filling the disk (0: no limit). Turn copying off with volumes.copy_up. (unit MiB; range 0 – 1.048576e+06; advanced) |
+| `copyUpMaxMiB` | integer | `10240` | Largest image copy into a new volume: A new volume gets the image's files at its mount path, like Docker (D71). Above this size the start fails with how to proceed instead of filling the disk (0: no limit). Turn copying off with volumes.copy_up. (unit MiB; range 0 – 1048576; advanced) |
 | `runsc` | string | `"runsc"` | runsc binary: Name on PATH or absolute path of gVisor's runsc. Install it with the command the add form shows for this host (gVisor's apt repository on Debian and Ubuntu, its release binary elsewhere): https://gvisor.dev/docs/user_guide/install/ |
 | `platform` | string | `"auto"` | Platform: How the sandbox intercepts system calls. auto: systrap, which works on any VPS with no virtualisation. kvm can be faster on bare metal with /dev/kvm, but fails on some hosts ("filling address space failed"); choose it only after a sandbox starts with it. ptrace is the slow fallback for old kernels. (one of `auto`, `systrap`, `kvm`, `ptrace`) |
 | `overlay` | string | `"root:self"` | Root filesystem overlay: Where writes to the root filesystem go (runsc --overlay2). root:self: a file next to the root filesystem (default, saved by checkpoints); root:memory: sandbox memory (counts against its memory limit); none: straight to the host (checkpoints then miss them). (one of `root:self`, `root:memory`, `none`; advanced) |

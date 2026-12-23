@@ -65,7 +65,7 @@ Largest template file a workspace may save.
 | Type | `int` |
 | Default | `262144` |
 | Unit | bytes |
-| Range | 1024 – 1.048576e+06 |
+| Range | 1024 – 1048576 |
 | Scopes | instance, workspace |
 | Environment | `KILD_TEMPLATES_PRIVATE_MAX_BYTES` |
 
@@ -121,7 +121,7 @@ How long fetched input options (versions…) are reused before they are fetched 
 | Type | `duration` (milliseconds) |
 | Default | `1800000` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_TEMPLATES_SOURCES_CACHE_TTL` |
 
@@ -136,7 +136,7 @@ After a failed fetch, how long its fallback options are shown before it is tried
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_TEMPLATES_SOURCES_ERROR_TTL` |
 
@@ -151,7 +151,7 @@ Largest JSON document a template input's options are read from.
 | Type | `int` |
 | Default | `4194304` |
 | Unit | bytes |
-| Range | 1024 – 6.7108864e+07 |
+| Range | 1024 – 67108864 |
 | Scopes | instance |
 | Environment | `KILD_TEMPLATES_SOURCES_MAX_BYTES` |
 
@@ -251,7 +251,7 @@ Size of a volume a template creates when the template names none.
 | Type | `int` |
 | Default | `5368709120` |
 | Unit | bytes |
-| Range | 2.68435456e+08 – 2.199023255552e+12 |
+| Range | 268435456 – 2199023255552 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_TEMPLATES_VOLUME_SIZE` |
 

@@ -26,12 +26,12 @@ Set on the component instance (Settings › Components).
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `startTimeoutMs` | integer | `15000` | Start timeout: How long a function's Deno process may take to listen (the first deploy of npm: imports downloads them). (unit ms; range 500 – 600000) |
-| `defaultTimeoutMs` | integer | `30000` | Default call timeout: Per call, for functions that set none. (unit ms; range 100 – 3.6e+06) |
-| `maxTimeoutMs` | integer | `300000` | Longest call timeout: The longest timeout a function may set. (unit ms; range 100 – 3.6e+06) |
-| `maxBundleBytes` | integer | `10485760` | Largest function: Source files of one function, summed. (unit bytes; range 1024 – 1.073741824e+09) |
-| `maxResponseBytes` | integer | `10485760` | Largest response (unit bytes; range 1024 – 1.073741824e+09) |
+| `defaultTimeoutMs` | integer | `30000` | Default call timeout: Per call, for functions that set none. (unit ms; range 100 – 3600000) |
+| `maxTimeoutMs` | integer | `300000` | Longest call timeout: The longest timeout a function may set. (unit ms; range 100 – 3600000) |
+| `maxBundleBytes` | integer | `10485760` | Largest function: Source files of one function, summed. (unit bytes; range 1024 – 1073741824) |
+| `maxResponseBytes` | integer | `10485760` | Largest response (unit bytes; range 1024 – 1073741824) |
 | `defaultConcurrency` | integer | `64` | Concurrent calls: Calls one function serves at once when it sets no limit; more wait. (range 1 – 100000) |
-| `logLines` | integer | `1000` | Log lines kept: Recent output kept per function. (range 10 – 1e+06) |
+| `logLines` | integer | `1000` | Log lines kept: Recent output kept per function. (range 10 – 1000000) |
 | `logSettleMs` | integer | `1` | Log settle time: How long each call waits after the answer so log lines printed just before it are kept with the invocation. Lines printed later still reach the function's logs. 0: no wait (fastest; the last lines may miss the invocation record). (unit ms; range 0 – 1000; advanced) |
 | `egressDefault` | array | `["*"]` | Default outbound hosts: Hosts (host or host:port) a function may reach when neither it nor its project's egress policy names any. * is the internet. |
 | `denyNet` | array | `["localhost","[::1]","169.254.169.254","metadata.google.internal"]` | Always blocked hosts: Passed as --deny-net. 127.0.0.1 cannot be listed: deno serve listens there. |

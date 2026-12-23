@@ -20,7 +20,7 @@ Memory per password hash in KiB. OWASP minimum: 19456 (19 MiB).
 | Type | `int` |
 | Default | `19456` |
 | Unit | KiB |
-| Range | 8192 – 4.194304e+06 |
+| Range | 8192 – 4194304 |
 | Scopes | instance |
 | Environment | `KILD_AUTH_ARGON2_MEMORY` |
 
@@ -79,7 +79,7 @@ How long a code from kild link can be approved and collected before the CLI must
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 60000 – 3.6e+06 |
+| Range | 60000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_AUTH_CLI_CODE_TTL` |
 
@@ -162,7 +162,7 @@ How long a token from kild link lives when the CLI asks for no other lifetime. T
 | Type | `duration` (milliseconds) |
 | Default | `7776000000` |
 | Unit | ms |
-| Range | 3.6e+06 – 3.1536e+11 |
+| Range | 3600000 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_AUTH_CLI_TOKEN_LIFETIME` |
 
@@ -193,7 +193,7 @@ How long failed sign-ins are remembered, and how long a locked-out sign-in waits
 | Type | `duration` (milliseconds) |
 | Default | `900000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_AUTH_LOGIN_LOCKOUT` |
 
@@ -268,7 +268,7 @@ A browser session ends after this long without a request. Each request slides th
 | Type | `duration` (milliseconds) |
 | Default | `1209600000` |
 | Unit | ms |
-| Range | 300000 – 3.1536e+10 |
+| Range | 300000 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_AUTH_SESSION_IDLE_TIMEOUT` |
 
@@ -283,7 +283,7 @@ A session ends this long after sign-in, however active it is.
 | Type | `duration` (milliseconds) |
 | Default | `7776000000` |
 | Unit | ms |
-| Range | 300000 – 3.1536e+11 |
+| Range | 300000 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_AUTH_SESSION_MAX_LIFETIME` |
 
@@ -298,7 +298,7 @@ How often a session's or token's last-seen time and expiry are written. Higher m
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_AUTH_SESSION_TOUCH_INTERVAL` |
 
@@ -329,7 +329,7 @@ How long wrong setup token checks are remembered, and how long a locked-out addr
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_AUTH_SETUP_CHECK_WINDOW` |
 
@@ -346,7 +346,7 @@ The longest expiry an API token may be given. Every token must expire.
 | Type | `duration` (milliseconds) |
 | Default | `31536000000` |
 | Unit | ms |
-| Range | 3.6e+06 – 3.1536e+11 |
+| Range | 3600000 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_AUTH_TOKEN_MAX_LIFETIME` |
 

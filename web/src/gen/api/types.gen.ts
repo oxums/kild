@@ -8740,7 +8740,7 @@ export type IaCApplyInput = {
         [key: string]: number;
     };
     /**
-     * Required when the plan removes resources (D8).
+     * Required when the plan removes resources.
      */
     confirmDestructive?: boolean;
     /**
@@ -8881,7 +8881,7 @@ export type IaCEnvPlan = {
     create?: boolean;
     destroy: number;
     /**
-     * Removes resources: apply needs confirmDestructive (D8).
+     * Removes resources: apply needs confirmDestructive.
      */
     destructive: boolean;
     /**
@@ -8956,7 +8956,7 @@ export type IaCFile = {
      */
     version: number;
     /**
-     * Volume size groups (D48), by key (a slug of the group's name).
+     * Volume size groups, by key (a slug of the group's name).
      */
     volumeGroups?: {
         [key: string]: IaCVolumeGroup;
@@ -9054,7 +9054,7 @@ export type IaCResource = {
         [key: string]: string;
     };
     /**
-     * Single files mounted into the service (D24), matched to the live ones by path.
+     * Single files mounted into the service, matched to the live ones by path.
      */
     files?: Array<IaCFileMount> | null;
     /**

@@ -33,7 +33,7 @@ How long an approval card the assistant asks for stays valid. After that it cann
 | Type | `duration` (milliseconds) |
 | Default | `600000` |
 | Unit | ms |
-| Range | 10000 – 8.64e+07 |
+| Range | 10000 – 86400000 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_ASSISTANT_APPROVALS_TTL` |
 
@@ -48,7 +48,7 @@ A text file up to this many characters goes into the message whole. A longer one
 | Type | `int` |
 | Default | `20000` |
 | Unit | chars |
-| Range | 0 – 2e+06 |
+| Range | 0 – 2000000 |
 | Scopes | instance |
 | Environment | `KILD_ASSISTANT_ATTACHMENTS_INLINE_MAX_CHARS` |
 
@@ -63,7 +63,7 @@ Longer lines are cut in read_attachment answers (minified files have very long l
 | Type | `int` |
 | Default | `2000` |
 | Unit | chars |
-| Range | 80 – 1e+06 |
+| Range | 80 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_ASSISTANT_ATTACHMENTS_LINE_MAX_CHARS` |
 
@@ -78,7 +78,7 @@ Biggest file you can attach to a message. Providers have their own limits too (A
 | Type | `int` |
 | Default | `10485760` |
 | Unit | B |
-| Range | 1024 – 5.36870912e+08 |
+| Range | 1024 – 536870912 |
 | Scopes | instance |
 | Environment | `KILD_ASSISTANT_ATTACHMENTS_MAX_BYTES` |
 
@@ -121,7 +121,7 @@ Most characters one read_attachment call returns, whatever the line count.
 | Type | `int` |
 | Default | `24000` |
 | Unit | chars |
-| Range | 1000 – 1e+06 |
+| Range | 1000 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_ASSISTANT_ATTACHMENTS_READ_MAX_CHARS` |
 
@@ -178,7 +178,7 @@ Sent attachments are deleted this long after upload (and always with their conve
 | Type | `duration` (milliseconds) |
 | Default | `2592000000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+11 |
+| Range | 0 – 315360000000 |
 | Scopes | instance |
 | Environment | `KILD_ASSISTANT_ATTACHMENTS_RETENTION` |
 
@@ -206,7 +206,7 @@ Files uploaded but never sent (the composer was closed, the message dropped) are
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 60000 – 3.1536e+10 |
+| Range | 60000 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_ASSISTANT_ATTACHMENTS_UNSENT_TTL` |
 
@@ -221,7 +221,7 @@ Total size of the attachments one person keeps (sent and unsent). Uploads past i
 | Type | `int` |
 | Default | `524288000` |
 | Unit | B |
-| Range | 1.048576e+06 – 1.099511627776e+12 |
+| Range | 1048576 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_ASSISTANT_ATTACHMENTS_USER_MAX_BYTES` |
 
@@ -262,7 +262,7 @@ How much of a command's output the assistant streams into the tool row and reads
 | Type | `int` |
 | Default | `32768` |
 | Unit | B |
-| Range | 1024 – 4.194304e+06 |
+| Range | 1024 – 4194304 |
 | Scopes | instance |
 | Environment | `KILD_ASSISTANT_EXEC_MAX_OUTPUT_BYTES` |
 
@@ -290,7 +290,7 @@ A command the assistant runs (in a sandbox or a service's replica) is stopped af
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_ASSISTANT_EXEC_TIMEOUT` |
 
@@ -400,7 +400,7 @@ How much of the Query language page is sent with each spark request (providers w
 | Type | `int` |
 | Default | `49152` |
 | Unit | bytes |
-| Range | 0 – 1.048576e+06 |
+| Range | 0 – 1048576 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_ASSISTANT_QUERY_DOCS_BYTES` |
 

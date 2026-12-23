@@ -25,8 +25,8 @@ Set on the component instance (Settings › Components).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `maxUploadMB` | integer | `512` | Largest upload: Compressed size limit of one upload. (unit MB; range 1 – 1.048576e+06) |
-| `maxFiles` | integer | `100000` | Most files (range 1 – 1e+07) |
+| `maxUploadMB` | integer | `512` | Largest upload: Compressed size limit of one upload. (unit MB; range 1 – 1048576) |
+| `maxFiles` | integer | `100000` | Most files (range 1 – 10000000) |
 | `keepUploads` | integer | `10` | Uploads kept per source: Older uploads are deleted; a deployment keeps its built image, so rollback does not need them. (range 1 – 10000) |
 | `tokenTTLSeconds` | integer | `3600` | Read grant lifetime (unit s; range 60 – 86400; advanced) |
 | `dir` | string | `""` | Upload directory: Where uploaded archives are kept. Empty: the component's state directory. Builders on this node read them from here. |

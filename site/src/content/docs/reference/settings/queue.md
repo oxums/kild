@@ -46,7 +46,7 @@ A kept-alive connection with no request for this long is closed.
 | Type | `duration` (milliseconds) |
 | Default | `120000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_QUEUE_COMPAT_IDLE_TIMEOUT` |
 
@@ -61,7 +61,7 @@ Most bytes of one message with its attributes, and of all messages of a batch to
 | Type | `int` |
 | Default | `262144` |
 | Unit | bytes |
-| Range | 1024 – 6.7108864e+07 |
+| Range | 1024 – 67108864 |
 | Scopes | instance, project |
 | Environment | `KILD_QUEUE_COMPAT_MAX_MESSAGE_BYTES` |
 
@@ -76,7 +76,7 @@ Requests signed further from the server's time than this are refused, which limi
 | Type | `duration` (milliseconds) |
 | Default | `900000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_QUEUE_COMPAT_MAX_SKEW` |
 
@@ -164,7 +164,7 @@ Messages a purge or requeue changes per transaction, so a large purge never hold
 |---|---|
 | Type | `int` |
 | Default | `10000` |
-| Range | 100 – 1e+06 |
+| Range | 100 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_QUEUE_BUILTIN_PURGE_BATCH` |
 
@@ -193,7 +193,7 @@ A client that pulled within this long is listed as a consumer on the Consumers t
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_QUEUE_CONSUMERS_WINDOW` |
 
@@ -208,7 +208,7 @@ How long a deduplication id is remembered: a message with the same id inside it 
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_QUEUE_DEDUP_WINDOW` |
 
@@ -237,7 +237,7 @@ How long a received message stays hidden. A consumer that neither acknowledges n
 | Type | `duration` (milliseconds) |
 | Default | `30000` |
 | Unit | ms |
-| Range | 1000 – 4.32e+07 |
+| Range | 1000 – 43200000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_QUEUE_DEFAULT_VISIBILITY_TIMEOUT` |
 
@@ -252,7 +252,7 @@ A deleted queue's messages are kept this long; undoing the delete (or restoring 
 | Type | `duration` (milliseconds) |
 | Default | `604800000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+10 |
+| Range | 0 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_QUEUE_DELETE_GRACE` |
 
@@ -267,7 +267,7 @@ Largest one built-in queue's file may grow. Past it, publishes are refused (507)
 | Type | `int` |
 | Default | `2147483648` |
 | Unit | bytes |
-| Range | 1.048576e+06 – 1.099511627776e+12 |
+| Range | 1048576 – 1099511627776 |
 | Scopes | instance |
 | Environment | `KILD_QUEUE_FILE_MAX_BYTES` |
 
@@ -339,7 +339,7 @@ Messages longer than this are refused when sent. Put big payloads in a bucket an
 | Type | `int` |
 | Default | `262144` |
 | Unit | B |
-| Range | 1 – 1.6777216e+07 |
+| Range | 1 – 16777216 |
 | Scopes | instance |
 | Environment | `KILD_QUEUE_MESSAGE_MAX_BYTES` |
 
@@ -354,7 +354,7 @@ How often each queue's depth, oldest message and rates are sampled for its card 
 | Type | `duration` (milliseconds) |
 | Default | `15000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_QUEUE_METRICS_INTERVAL` |
 
@@ -441,7 +441,7 @@ Most pulls that may wait for messages at once on this server. Past it, new waiti
 |---|---|
 | Type | `int` |
 | Default | `1000` |
-| Range | 1 – 1e+06 |
+| Range | 1 – 1000000 |
 | Scopes | instance |
 | Environment | `KILD_QUEUE_PULL_MAX_WAITERS` |
 
@@ -486,7 +486,7 @@ How often queue stores are checked against the documents and deleted queues past
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_QUEUE_RECONCILE_INTERVAL` |
 
@@ -501,7 +501,7 @@ Delay before the second delivery of a failed message; it doubles on every furthe
 | Type | `duration` (milliseconds) |
 | Default | `1000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_QUEUE_RETRY_BASE` |
 
@@ -516,7 +516,7 @@ Upper bound of the doubling retry delay.
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_QUEUE_RETRY_MAX` |
 

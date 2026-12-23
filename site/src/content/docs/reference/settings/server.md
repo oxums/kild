@@ -20,7 +20,7 @@ How long an idle keep-alive connection stays open.
 | Type | `duration` (milliseconds) |
 | Default | `120000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_SERVER_HTTP_IDLE_TIMEOUT` |
 

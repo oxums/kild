@@ -91,7 +91,7 @@ The most one build may send to Kild's registry: its image and its build cache. E
 | Type | `int` |
 | Default | `21474836480` |
 | Unit | bytes |
-| Range | 0 – 1.125899906842624e+15 |
+| Range | 0 – 1125899906842624 |
 | Scopes | instance |
 | Environment | `KILD_BUILDER_MICROVM_MAX_UPLOAD` |
 
@@ -106,7 +106,7 @@ What BuildKit and all steps of one build have together. A build that needs more 
 | Type | `int` |
 | Default | `4294967296` |
 | Unit | bytes |
-| Range | 5.36870912e+08 – 1.099511627776e+12 |
+| Range | 536870912 – 1099511627776 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_BUILDER_MICROVM_MEMORY` |
 
@@ -120,7 +120,7 @@ The most processes and threads one build may have at a time.
 |---|---|
 | Type | `int` |
 | Default | `16384` |
-| Range | 256 – 4e+06 |
+| Range | 256 – 4000000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_BUILDER_MICROVM_PIDS` |
 
@@ -149,7 +149,7 @@ How long BuildKit may take to answer in its microVM. The first build also fetche
 | Type | `duration` (milliseconds) |
 | Default | `300000` |
 | Unit | ms |
-| Range | 1000 – 3.6e+06 |
+| Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_BUILDER_MICROVM_START_TIMEOUT` |
 
@@ -179,7 +179,7 @@ How often Kild removes microVMs and networks of builds that ended without it, su
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 1000 – 8.64e+07 |
+| Range | 1000 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_BUILDER_MICROVM_SWEEP_INTERVAL` |
 

@@ -20,7 +20,7 @@ How often each workload's egress counters are read and added to the hourly usage
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 5000 – 3.6e+06 |
+| Range | 5000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_EGRESS_ACCOUNTING_INTERVAL` |
 
@@ -35,7 +35,7 @@ Hourly egress usage older than this is deleted.
 | Type | `duration` (milliseconds) |
 | Default | `7776000000` |
 | Unit | ms |
-| Range | 3.6e+06 – 9.4608e+10 |
+| Range | 3600000 – 94608000000 |
 | Scopes | instance |
 | Environment | `KILD_EGRESS_ACCOUNTING_RETENTION` |
 
@@ -145,7 +145,7 @@ How long the path an egress component returned for a project is reused before it
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_EGRESS_PATH_CACHE` |
 

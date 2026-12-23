@@ -34,9 +34,9 @@ Set on the component instance (Settings › Components).
 | `mountPoint` | string | `"/var/lib/kild-agent/nfs"` | Mount point: Where the export is mounted on this node. c/container looks for volumes here (its volumeRoots setting lists it by default). |
 | `mountTimeoutSeconds` | number | `30` | Mount timeout (unit s; range 1 – 600; advanced) |
 | `healthTimeoutSeconds` | number | `5` | Health check timeout: A hard mount blocks while the server is away; after this long the component reports the server unreachable. (unit s; range 0.5 – 300; advanced) |
-| `defaultSizeGiB` | number | `10` | Default size: Size of a volume created without one. Advisory: directories have no quota. (unit GiB; range 0.01 – 1.048576e+06) |
-| `maxSizeGiB` | number | `1024` | Largest volume (unit GiB; range 0.01 – 1.048576e+06) |
-| `minFreeGiB` | number | `1` | Free space floor: Create refuses new volumes when the disk has less free space than this. (unit GiB; range 0 – 1.048576e+06; advanced) |
+| `defaultSizeGiB` | number | `10` | Default size: Size of a volume created without one. Advisory: directories have no quota. (unit GiB; range 0.01 – 1048576) |
+| `maxSizeGiB` | number | `1024` | Largest volume (unit GiB; range 0.01 – 1048576) |
+| `minFreeGiB` | number | `1` | Free space floor: Create refuses new volumes when the disk has less free space than this. (unit GiB; range 0 – 1048576; advanced) |
 | `usageCacheSeconds` | number | `30` | Usage cache: Measuring usage walks the whole directory; results are reused for this long. (unit s; range 0 – 86400; advanced) |
 | `setOwnerProgressMs` | integer | `1000` | Permission fix progress interval: How often "Fix volume permissions" reports how far it is (0: only when done). (unit ms; range 0 – 600000; advanced) |
 

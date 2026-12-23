@@ -33,16 +33,16 @@ Set on the component instance (Settings › Components).
 | `hfInclude` | array | `[]` | Only these files: Glob patterns (*.safetensors, tokenizer*, onnx/*). Empty: every file. Like huggingface-cli's --include. |
 | `hfExclude` | array | `[]` | Skip these files: Glob patterns to leave out (*.bin, *.pt, original/*). |
 | `hfSyncIntervalMinutes` | integer | `360` | Sync interval: How often the mirror checks the Hub for changed files. 0: only when buckets are created, the config changes, or Sync now is pressed. (unit min; range 0 – 100000) |
-| `hfMaxRepoGiB` | number | `200` | Largest repository: A repository whose selected files are larger is skipped with an error, so one big model never fills the disk. 0: no limit. (unit GiB; range 0 – 1.048576e+06) |
+| `hfMaxRepoGiB` | number | `200` | Largest repository: A repository whose selected files are larger is skipped with an error, so one big model never fills the disk. 0: no limit. (unit GiB; range 0 – 1048576) |
 | `hfRequestTimeoutSeconds` | integer | `60` | Hub request timeout: For listing calls; downloads run as long as they keep receiving data. (unit s; range 1 – 3600; advanced) |
 | `hfChunkKiB` | integer | `1024` | Upload chunk (unit KiB; range 64 – 16384; advanced) |
-| `maxObjectGiB` | number | `0` | Largest object: Objects larger than this are refused. 0: no limit of its own (S3 allows 5 TiB). (unit GiB; range 0 – 1.048576e+06) |
-| `minPartKiB` | number | `5120` | Smallest multipart part: Every part of a multipart upload but the last must be at least this big. S3 uses 5 MiB (5120 KiB); lower it only for tests. (unit KiB; range 0 – 5.24288e+06; advanced) |
+| `maxObjectGiB` | number | `0` | Largest object: Objects larger than this are refused. 0: no limit of its own (S3 allows 5 TiB). (unit GiB; range 0 – 1048576) |
+| `minPartKiB` | number | `5120` | Smallest multipart part: Every part of a multipart upload but the last must be at least this big. S3 uses 5 MiB (5120 KiB); lower it only for tests. (unit KiB; range 0 – 5242880; advanced) |
 | `listMaxKeys` | integer | `1000` | Largest listing page: Most keys one ListObjects page returns (S3: 1000). (range 1 – 1000; advanced) |
 | `usageCacheSeconds` | number | `30` | Usage cache: Bucket usage is reused for this long unless the bucket changes. Object counts come from the index; unfinished uploads are measured on disk. (unit s; range 0 – 86400; advanced) |
 | `readChunkKiB` | integer | `1024` | Read chunk: Size of each data message when an object is read. (unit KiB; range 4 – 16384; advanced) |
 | `fsync` | boolean | `true` | Flush writes to disk: fsync every object before it becomes visible, so a power cut never loses an acknowledged write. Turn off only for throwaway stores. (advanced) |
 | `indexWorkers` | integer | `16` | Index load workers: Parallel readers used when a bucket's index is loaded from its sidecar files after a start. (range 1 – 256; advanced) |
 | `root` | string | `""` | Bucket directory: Where buckets are stored on this node. Empty: the component's state directory (buckets/ under it). |
-| `minFreeGiB` | number | `1` | Free space floor: Writes are refused when the disk would have less free space than this, so a full bucket never fills the disk Kild runs on. (unit GiB; range 0 – 1.048576e+06) |
+| `minFreeGiB` | number | `1` | Free space floor: Writes are refused when the disk would have less free space than this, so a full bucket never fills the disk Kild runs on. (unit GiB; range 0 – 1048576) |
 

@@ -20,7 +20,7 @@ Unused images younger than this are kept by prune, so a quick rollback never re-
 | Type | `duration` (milliseconds) |
 | Default | `86400000` |
 | Unit | ms |
-| Range | 0 – 3.1536e+10 |
+| Range | 0 – 31536000000 |
 | Scopes | instance |
 | Environment | `KILD_IMAGE_GC_MIN_AGE` |
 
@@ -51,7 +51,7 @@ The image service refuses to pull when the disk holding containerd's store has l
 | Type | `float` |
 | Default | `2` |
 | Unit | GiB |
-| Range | 0 – 1.048576e+06 |
+| Range | 0 – 1048576 |
 | Scopes | instance |
 | Environment | `KILD_IMAGE_PULL_MIN_FREE_GIB` |
 

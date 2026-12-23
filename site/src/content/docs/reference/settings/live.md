@@ -20,7 +20,7 @@ How often an open connection checks that its session or token is still valid, an
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 0 – 8.64e+07 |
+| Range | 0 – 86400000 |
 | Scopes | instance |
 | Environment | `KILD_LIVE_AUTH_RECHECK` |
 
@@ -84,7 +84,7 @@ A Batch is sent early once its encoded size reaches this. One event larger than 
 | Type | `int` |
 | Default | `1048576` |
 | Unit | bytes |
-| Range | 1024 – 6.7108864e+07 |
+| Range | 1024 – 67108864 |
 | Scopes | instance |
 | Environment | `KILD_LIVE_FLUSH_MAX_BYTES` |
 
@@ -196,7 +196,7 @@ Used when a sampler reports no interval of its own.
 | Type | `duration` (milliseconds) |
 | Default | `1000` |
 | Unit | ms |
-| Range | 10 – 3.6e+06 |
+| Range | 10 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_LIVE_PRODUCER_DEFAULT_INTERVAL` |
 
@@ -211,7 +211,7 @@ A failing metrics or wires sampler logs at most once per this interval per topic
 | Type | `duration` (milliseconds) |
 | Default | `60000` |
 | Unit | ms |
-| Range | 0 – 3.6e+06 |
+| Range | 0 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_LIVE_PRODUCER_ERROR_LOG_INTERVAL` |
 
@@ -245,7 +245,7 @@ HTTP streams end with Goodbye{reason: max_duration} after this long; clients rec
 | Type | `duration` (milliseconds) |
 | Default | `0` |
 | Unit | ms |
-| Range | 0 – 6.048e+08 |
+| Range | 0 – 604800000 |
 | Scopes | instance |
 | Environment | `KILD_LIVE_STREAM_MAX_DURATION` |
 
@@ -327,7 +327,7 @@ WebSocket frames from clients larger than this close the connection.
 | Type | `int` |
 | Default | `65536` |
 | Unit | bytes |
-| Range | 1024 – 1.6777216e+07 |
+| Range | 1024 – 16777216 |
 | Scopes | instance |
 | Environment | `KILD_LIVE_WS_READ_LIMIT` |
 

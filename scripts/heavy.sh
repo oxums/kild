@@ -6,7 +6,9 @@
 # Waits for the machine-wide lock, first come, first served; a lock whose owner died, or older than
 # KILD_HEAVY_STALE_MIN (default 45) minutes, is taken over.
 set -u
-lock="${KILD_HEAVY_LOCK:-$(cd "$(dirname "$0")/.." && pwd)/.heavy.lock}"
+# In the main checkout, also for a worktree: one lock for all of them.
+root="$(cd "$(dirname "$0")/.." && pwd)"
+lock="${KILD_HEAVY_LOCK:-$(cd "$root" && cd "$(git rev-parse --git-common-dir 2>/dev/null || echo .git)/.." 2>/dev/null && pwd || echo "$root")/.heavy.lock}"
 stale="${KILD_HEAVY_STALE_MIN:-45}"
 waited=0
 # One ticket per waiting command, named by its start time. The oldest one whose owner lives is next.

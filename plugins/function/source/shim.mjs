@@ -4,11 +4,14 @@
 // scheduled, queue }`, Workers-style. A request carrying x-kild-trigger and
 // the deployment's trigger token calls scheduled() or queue(); any other
 // request goes to fetch(). Node 24 runs .ts entries by stripping types.
+import { createHash, timingSafeEqual } from "node:crypto";
 import http from "node:http";
 import { pathToFileURL } from "node:url";
 
 const TOKEN = process.env.KILD_TRIGGER_TOKEN ?? "";
 delete process.env.KILD_TRIGGER_TOKEN; // the handlers never see it
+const hash = (s) => createHash("sha256").update(s).digest(); // of one length, as timingSafeEqual wants it
+const trusted = (key) => TOKEN !== "" && timingSafeEqual(hash(key ?? ""), hash(TOKEN));
 const entry = process.env.KILD_ENTRY ?? "/app/index.js";
 const mod = await import(pathToFileURL(entry).href);
 const handlers = mod.default && typeof mod.default === "object" ? mod.default : mod;
@@ -23,7 +26,7 @@ function problem(status, title, detail) {
 }
 
 async function trigger(kind, req) {
-  const body = await req.json().catch(() => ({}));
+  const body = (await req.json().catch(() => null)) ?? {};
   if (kind === "schedule") {
     if (!handlers.scheduled) {
       return problem(501, "No scheduled handler", "This function has a schedule but exports no scheduled(event, env, ctx). Add one to the default export, or remove the schedule.");
@@ -53,14 +56,18 @@ async function trigger(kind, req) {
 async function handle(req) {
   try {
     const kind = req.headers.get("x-kild-trigger");
-    if (kind && TOKEN !== "" && req.headers.get("x-kild-trigger-token") === TOKEN) return await trigger(kind, req);
+    if (kind && trusted(req.headers.get("x-kild-trigger-token"))) return await trigger(kind, req);
     if (!handlers.fetch) {
       return problem(501, "No fetch handler", 'This function exports no fetch(request, env, ctx), so it cannot answer HTTP. Export one: export default { fetch(req) { return new Response("hi") } }.');
     }
     // A trigger header without the token is someone else's request: hide it from the handler.
     req.headers.delete("x-kild-trigger");
     req.headers.delete("x-kild-trigger-token");
-    return await handlers.fetch(req, env, ctx);
+    const res = await handlers.fetch(req, env, ctx);
+    if (!res?.headers?.forEach || !(res.status >= 200)) {
+      throw new TypeError(`fetch() returned ${res?.type === "error" ? "Response.error()" : res === null ? "null" : typeof res}, not a Response to send. Return one: return new Response("hi")`);
+    }
+    return res;
   } catch (e) {
     const err = e instanceof Error ? e : new Error(String(e));
     console.error(err.stack ?? err.message);
@@ -72,6 +79,7 @@ async function handle(req) {
 async function send(body, out) {
   if (out.destroyed) return void body.cancel().catch(() => {}); // the client left before the answer
   const reader = body.getReader();
+  let left = Number(out.getHeader("content-length") ?? NaN); // NaN: none was announced, and it is never less or more than 0
   let wake = () => {};
   out.on("drain", () => wake());
   out.on("close", () => {
@@ -80,7 +88,13 @@ async function send(body, out) {
   });
   for (;;) {
     const { done, value } = await reader.read();
-    if (done || out.destroyed) break;
+    if (out.destroyed) break;
+    left -= done ? 0 : Buffer.byteLength(value);
+    // The next answer on this connection would begin in the wrong place.
+    if (left < 0 || (done && left > 0)) {
+      throw new Error(`the answer was cut: its body is ${left < 0 ? "longer" : "shorter"} than its content-length. Leave that header out, or correct it (fetch() has already decompressed what it fetched)`);
+    }
+    if (done) break;
     if (!out.write(value) && !out.destroyed) await new Promise((resolve) => (wake = resolve));
   }
   out.end();
@@ -102,7 +116,10 @@ const server = http.createServer(async (inc, out) => {
       signal: gone.signal,
     });
     const res = await handle(req);
-    res.headers.forEach((v, k) => k !== "set-cookie" && out.setHeader(k, v));
+    // fetch() has undone the encoding of an answer that is passed on, but the headers still tell of it.
+    const undone = res.url && /^(x-)?(gzip|deflate|br|zstd)\b/i.test(res.headers.get("content-encoding") ?? "") ? ["content-encoding", "content-length"] : [];
+    res.headers.forEach((v, k) => k !== "set-cookie" && !undone.includes(k) && out.setHeader(k, v));
+    if (!res.body && method !== "HEAD" && res.status !== 304) out.removeHeader("content-length"); // the client would wait for a body
     const cookies = res.headers.getSetCookie?.() ?? [];
     if (cookies.length) out.setHeader("set-cookie", cookies);
     out.writeHead(res.status);
@@ -121,6 +138,7 @@ const server = http.createServer(async (inc, out) => {
   }
 });
 
+server.keepAliveTimeout = 0; // the router closes idle connections: closed here, one could just be taking the next call
 // Node calls a connection that never sent anything busy. Bun does not, and its bytesRead is not to be trusted.
 const sockets = new Set();
 if (!process.versions.bun) server.on("connection", (s) => {

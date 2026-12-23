@@ -17,15 +17,18 @@ A shim is the small server around a user's handler. All nine speak the same prot
 | the same with another word | nothing | 400, title `Unknown trigger` |
 | anything else | the HTTP handler. `x-kild-trigger` and `x-kild-trigger-token` are removed first: they are someone else's | what the handler answers |
 
-- A trigger body that is not JSON counts as `{}`. Missing fields get defaults: cron and queue `""`, scheduledTime now, attempts 1, timestamp now.
+- A trigger body that is not JSON, or is `null`, counts as `{}`. Missing fields get defaults: cron and queue `""`, scheduledTime now, attempts 1, timestamp now.
 - No handler for the call: 501 with the title `No fetch handler`, `No scheduled handler` or `No queue handler` and a detail that shows the handler to write.
 - The handler fails (exception, panic, error result) before its answer began: 500, title `The function threw`, detail `<type>: <message>. The stack trace is in the function's logs.` The stack goes to the log. The process keeps running.
 - Kild's own answers are `application/problem+json` with `title` and `detail`.
 - The handler is called exactly once per request, whatever happens to the connection.
+- Any method reaches the handler. Clients that do not finish their request do not hold up the calls of others.
+- An idle kept-alive connection stays open: the router closes it. A shim that did could close it just as the next call arrives. PHP answers one call per connection.
 
 ## An answer
 
 - It is streamed: what the handler wrote and flushed reaches the client before the handler ends.
-- An answer that is cut (the handler fails after it began) is **seen** as cut: the connection ends without the last chunk or before `content-length` bytes. It never ends as if it were whole.
+- An answer that is cut (the handler fails after it began) is **seen** as cut: the connection ends without the last chunk or before `content-length` bytes. It never ends as if it were whole. A body that does not fit the handler's own `content-length` is cut too.
+- Node, Bun and Python: what cannot be sent (a status that does not exist, a line break in a header, no `Response` from `fetch`) is an error of the handler, so a 500.
 - When the client leaves, the handler learns it in its language's own way, and nothing keeps the process busy.
 - `HEAD` gets the headers and no body. Several `set-cookie` headers stay several. Repeated request headers and chunked request bodies arrive whole.

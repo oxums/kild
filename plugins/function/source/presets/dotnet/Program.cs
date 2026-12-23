@@ -2,6 +2,8 @@
 // What it promises is in presets/README.md.
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
@@ -128,7 +130,7 @@ async Task Answer(HttpContext context)
     var (request, response) = (context.Request, context.Response);
     // Without the right token these are someone else's: the handler never sees them.
     var kind = request.Headers["x-kild-trigger"].ToString();
-    var trusted = token != "" && request.Headers["x-kild-trigger-token"] == token;
+    var trusted = token != "" && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(request.Headers["x-kild-trigger-token"].ToString()), Encoding.UTF8.GetBytes(token));
     request.Headers.Remove("x-kild-trigger");
     request.Headers.Remove("x-kild-trigger-token");
     try

@@ -69,16 +69,20 @@ func (f found) missing(d *manifest.Diag, entry string, expected ...string) {
 
 // A comment, or a string: what looks like a comment inside one is none.
 var comments = map[string]*regexp.Regexp{
-	".java": cComments, ".cs": cComments,
-	".rs":  regexp.MustCompile(`\br#"(?s:.*?)"#|\br"[^"]*"|"(?s:\\.|[^"\\])*"|'(?:\\[^'\n]+|\\'|[^'\\\n])'|/\*(?s:.*?)\*/|//[^\n]*`),
-	".php": regexp.MustCompile(`"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|/\*(?s:.*?)\*/|//[^\n]*|#(?:[^\[\n][^\n]*)?`), // #[ is an attribute
-	".rb":  regexp.MustCompile(`"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*`),
+	".java": regexp.MustCompile(`"""(?s:\\.|[^\\])*?"""|` + cComments),
+	".cs":   regexp.MustCompile(`"""(?s:.*?)"""|@\$?"(?:[^"]|"")*"|` + cComments),
+	".rs":   regexp.MustCompile(`\br#"(?s:.*?)"#|\br"[^"]*"|"(?s:\\.|[^"\\])*"|'(?:\\[^'\n]+|\\'|[^'\\\n])'|/\*(?s:.*?)\*/|//[^\n]*`),
+	".php":  regexp.MustCompile(`"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|/\*(?s:.*?)\*/|//[^\n]*|#(?:[^\[\n][^\n]*)?`), // #[ is an attribute
+	".rb":   regexp.MustCompile(`"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*`),
 }
-var cComments = regexp.MustCompile(`"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])'|/\*(?s:.*?)\*/|//[^\n]*`)
+
+const cComments = `"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])'|/\*(?s:.*?)\*/|//[^\n]*`
+
+const bom = "\ufeff" // Visual Studio and others begin a file with it
 
 // uncomment takes the comments out of text and empties its strings.
 func uncomment(text, ext string) string {
-	return comments[ext].ReplaceAllStringFunc(text, func(s string) string {
+	return comments[ext].ReplaceAllStringFunc(strings.TrimPrefix(text, bom), func(s string) string {
 		if s[0] == '/' || s[0] == '#' {
 			return " "
 		}
@@ -266,7 +270,7 @@ func rustHandlers(m *functionv1.Manifest, d *manifest.Diag) {
 // ---- PHP and Ruby ----
 
 var (
-	phpFn     = regexp.MustCompile(`(?im)(?:^|<\?php|[;{}])\s*function\s+&?\s*(\w+)\s*\(`)
+	phpFn     = regexp.MustCompile(`(?im)(?:^|<\?php|[;{}\]])\s*function\s+&?\s*(\w+)\s*\(`)
 	rubyConst = regexp.MustCompile(`(?m)^\s*([A-Z]\w*)\s*=[^=~>]`)
 )
 

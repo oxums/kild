@@ -6,10 +6,12 @@
 # request goes to fetch(). User code imports helpers with `from kild import
 # Response`. A body that is a generator (or an async one) is streamed.
 import asyncio
+import hmac
 import importlib.util
 import inspect
 import json
 import os
+import re
 import signal
 import sys
 import threading
@@ -61,6 +63,20 @@ def to_response(v):
     if inspect.isgenerator(v) or inspect.isasyncgen(v):
         return Response(v, headers={"content-type": "text/plain; charset=utf-8"})
     return Response(str(v), headers={"content-type": "text/plain; charset=utf-8"})
+
+
+def sendable(res):
+    """What would break the answer once its status is out, or smuggle in another header, is the handler's error."""
+    res.status = int(res.status)
+    if not 200 <= res.status <= 999:
+        raise ValueError("the status %d is not one of an answer: use 200 to 599" % res.status)
+    for k, v in res.headers.items():
+        for one in v if isinstance(v, (list, tuple)) else [v]:
+            if re.search("[^\t -~\x80-\xff]", "%s: %s" % (k, one)):
+                raise ValueError("the header %r has a line break or a character that headers cannot have: encode its value, e.g. with urllib.parse.quote" % k)
+    if not isinstance(res.body, (bytes, bytearray, memoryview)) and not hasattr(res.body, "__iter__") and not hasattr(res.body, "__aiter__"):
+        raise TypeError("the body is of type %s: use str, bytes, or an iterable of them" % type(res.body).__name__)
+    return res
 
 
 def problem(status, title, detail):
@@ -124,7 +140,17 @@ class Batch:
 
 
 LOOP = asyncio.new_event_loop()
-threading.Thread(target=LOOP.run_forever, daemon=True).start()
+
+
+def loop():
+    while True:  # sys.exit() in a coroutine ends run_forever, and every async call after it would wait forever
+        try:
+            LOOP.run_forever()
+        except BaseException:
+            traceback.print_exc()
+
+
+threading.Thread(target=loop, daemon=True).start()
 
 
 def call(fn, *args):
@@ -164,6 +190,7 @@ def load(entry):
     sys.path.insert(0, os.path.dirname(entry))
     spec = importlib.util.spec_from_file_location(os.path.splitext(os.path.basename(entry))[0], entry)
     mod = importlib.util.module_from_spec(spec)
+    sys.modules.setdefault(spec.name, mod)  # dataclasses, typing and pickle look it up there
     spec.loader.exec_module(mod)
     return mod
 
@@ -196,10 +223,14 @@ def trigger(kind, req):
     return problem(400, "Unknown trigger", "x-kild-trigger %s is not one of schedule, queue." % kind)
 
 
+def trusted(key):
+    return TOKEN != "" and hmac.compare_digest((key or "").encode(), TOKEN.encode())
+
+
 def handle(req):
     try:
         kind = req.headers.get("x-kild-trigger")
-        if kind and TOKEN and req.headers.get("x-kild-trigger-token") == TOKEN:
+        if kind and trusted(req.headers.get("x-kild-trigger-token")):
             return trigger(kind, req)
         fn = getattr(USER, "fetch", None)
         if fn is None:
@@ -207,7 +238,7 @@ def handle(req):
         # Without the right token this is someone else's request.
         req.headers.pop("x-kild-trigger", None)
         req.headers.pop("x-kild-trigger-token", None)
-        return to_response(call(fn, req, ENV, Ctx()))
+        return sendable(to_response(call(fn, req, ENV, Ctx())))
     except (Exception, SystemExit) as e:
         traceback.print_exc()
         return problem(500, "The function threw", "%s: %s. The stack trace is in the function's logs." % (type(e).__name__, e))
@@ -297,7 +328,10 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             stream.close()
 
-    do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = any
+    def __getattr__(self, name):  # http.server calls do_<method>, whatever the method is
+        if name.startswith("do_"):
+            return self.any
+        raise AttributeError(name)
 
     def log_message(self, fmt, *args):
         pass  # the router logs requests; stdout stays the function's own output

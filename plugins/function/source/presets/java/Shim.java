@@ -93,8 +93,12 @@ public final class Shim {
     // past it the connection is reset, and the client may lose the answer.
     defaultProperty("sun.net.httpserver.nodelay", "true");
     defaultProperty("sun.net.httpserver.drainAmount", String.valueOf(64 << 20));
+    // The router closes idle connections: closed here, one could just be taking the next call. In seconds.
+    defaultProperty("sun.net.httpserver.idleInterval", "86400");
     HttpServer server = HttpServer.create(new InetSocketAddress("0.0.0.0", port), 1024);
-    ExecutorService calls = Executors.newVirtualThreadPerTaskExecutor();
+    // Before Java 24 a virtual thread that waits inside synchronized, as this server's reads of a body
+    // and many database drivers do, holds a processor: a few slow clients would stop the function.
+    ExecutorService calls = Runtime.version().feature() < 24 ? Executors.newCachedThreadPool() : Executors.newVirtualThreadPerTaskExecutor();
     server.setExecutor(calls);
     server.createContext("/", http -> {
       try {

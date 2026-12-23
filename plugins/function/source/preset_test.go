@@ -126,6 +126,11 @@ func TestHandlerMissing(t *testing.T) {
 		{"rust", "src/lib.rs", "const GLOB: &str = \"/*\";\npub async fn handle() {}\nconst X: &str = \"*/\";\n"},
 		{"java", "Function.java", "package a.b;\npublic final class Function extends Base {\n  @Override public static java.util.List<String> queue(java.util.Map<String, Object> b) { return null; }\n}"},
 		{"dotnet", "Function.cs", "namespace A.B;\npublic static class Function { public static async Task<Dictionary<string, int>> Scheduled(Tick t) {} }"},
+		{"java", "Function.java", "public class Function {\n  String request = \"\"\"\n    Accept: */*\n    \"\"\";\n  public void handle(HttpExchange e) { /* */ }\n}"},
+		{"dotnet", "Function.cs", "public class Function {\n  string a = \"\"\"\n    Accept: */*\n    \"\"\";\n  public void Handle(HttpContext c) { /* */ }\n}"},
+		{"dotnet", "Function.cs", "public class Function {\n  string a = @\"\n  \"\"C:\\*\\/*\";\n  public void Handle(HttpContext c) { /* */ }\n}"},
+		{"ruby", "function.rb", "\ufeffHANDLE = ->(env) { [200, {}, []] }\r\n"},
+		{"go", "function.go", "\ufeffpackage function\r\n\r\nfunc Handle() {}\r\n"},
 	} {
 		if errs, _ := problems(sample(c.preset, c.entry, c.code, "src/api.rs", "pub async fn queue() {}\n")); errs != "" {
 			t.Errorf("%s: %s", c.preset, errs)
@@ -142,6 +147,12 @@ func TestHandlerMissing(t *testing.T) {
 	}
 	if c := javaClass(sample("java", "Function.java", "// package no;\npackage a.b;\nclass Function {}")); c != "a.b.Function" {
 		t.Errorf("the class is %s", c)
+	}
+	if c := csharpClass(sample("dotnet", "Function.cs", "\ufeffnamespace A.B;\r\n\r\npublic class Function {}")); c != "A.B.Function" { // as Visual Studio saves it
+		t.Errorf("the class is %s", c)
+	}
+	if f := phpFuncs(sample("php", "index.php", "<?php\n#[Pure] function scheduled($event) {}\n")); !f.has["scheduled"] {
+		t.Error("a PHP function behind an attribute is not found")
 	}
 }
 
@@ -214,6 +225,9 @@ func TestBuildOutOfMemory(t *testing.T) {
 	}
 	if got := strings.Join(compile(t, "x", "x.go:1:1: undefined\n", "1"), "\n"); strings.Contains(got, "memory") {
 		t.Errorf("an ordinary error blames the memory: %s", got)
+	}
+	if got := strings.Join(compile(t, "x", "/app/Function.java:3: error: ';' expected\n    } catch (OutOfMemoryError e) {\n", "1"), "\n"); strings.Contains(got, "ran out") {
+		t.Errorf("an error in code about memory blames the memory: %s", got)
 	}
 	for _, preset := range []string{"go", "rust", "java", "dotnet"} {
 		df, err := Dockerfile(&Config{preset + "BuildMemoryMB": float64(777)}, sample(preset), 8080)
@@ -403,6 +417,18 @@ func TestDependenciesFirst(t *testing.T) {
 	} {
 		if got := order(sample(c.preset, c.file, c.text), c.install); got != c.first {
 			t.Errorf("%s %s: dependencies first is %v", c.preset, c.text, got)
+		}
+	}
+}
+
+// TestVariablesCanBeSet: KILD_ names are Kild's own (core/vars), so what a start script lets the user change has another one.
+func TestVariablesCanBeSet(t *testing.T) {
+	for file, names := range map[string][]string{"java/start.sh": {"JAVA_OPTS"}, "php/start.sh": {"PHP_WORKERS"}, "php/php.ini": {"PHP_MEMORY_LIMIT"}, "ruby/shim.rb": {"RUBY_THREADS"}} {
+		text := shimFile(file)
+		for _, name := range names {
+			if !strings.Contains(text, name) || strings.Contains(text, "KILD_"+name) {
+				t.Errorf("%s does not read %s", file, name)
+			}
 		}
 	}
 }

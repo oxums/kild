@@ -24,21 +24,21 @@ fi
 export KILD_TRIGGER_SHA256
 unset KILD_TRIGGER_TOKEN
 
-# Calls at the same time. Without KILD_PHP_WORKERS: one per 16 MB of the
+# Calls at the same time. Without PHP_WORKERS: one per 16 MB of the
 # container's memory, 4 to 64; 32 when it has no limit.
-if [ -z "$KILD_PHP_WORKERS" ]; then
-  KILD_PHP_WORKERS=32
+if [ -z "$PHP_WORKERS" ]; then
+  PHP_WORKERS=32
   memory=$(cat /sys/fs/cgroup/memory.max 2>/dev/null)
   case $memory in
     '' | *[!0-9]*) ;; # "max", or not there
     *)
-      KILD_PHP_WORKERS=$((memory / 16777216))
-      [ "$KILD_PHP_WORKERS" -ge 4 ] || KILD_PHP_WORKERS=4
-      [ "$KILD_PHP_WORKERS" -le 64 ] || KILD_PHP_WORKERS=64
+      PHP_WORKERS=$((memory / 16777216))
+      [ "$PHP_WORKERS" -ge 4 ] || PHP_WORKERS=4
+      [ "$PHP_WORKERS" -le 64 ] || PHP_WORKERS=64
       ;;
   esac
 fi
-export KILD_PHP_WORKERS
+export PHP_WORKERS
 
 if ! error=$(php -n -d display_errors=stderr -d log_errors=0 -l "$KILD_ENTRY" 2>&1); then
   echo "$error" >&2

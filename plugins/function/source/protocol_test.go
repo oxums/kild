@@ -1,6 +1,7 @@
 package source
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -405,6 +406,8 @@ var protocol = map[string]call{
 	"trigger, no token":    {method: "POST", path: "/echo", header: http.Header{"X-Kild-Trigger": {"queue"}}, status: 200, contains: []string{`"trigger":null`}},
 	"schedule":             trigger("schedule", `{"cron":"*/5 * * * *","scheduledTime":1790000000000}`).expect(204).answers("x-kild-retry", "true").logged("scheduled */5 * * * * 1790000000000"),
 	"schedule, defaults":   trigger("schedule", `not json`).expect(204).logged("scheduled  1"),
+	"schedule, null":       trigger("schedule", `null`).expect(204).logged("scheduled  1"),
+	"any method":           {method: "PROPFIND", path: "/echo", status: 200, contains: []string{`"method":"PROPFIND"`}},
 	"schedule throws":      trigger("schedule", `{"cron":"throw","scheduledTime":1}`).expect(500, `"title":"The function threw"`, "boom").answers("content-type", problemType),
 	"queue":                trigger("queue", `{"queue":"mail","messages":[{"id":"m1","body":{"retry":true},"attempts":2,"timestamp":1790000000000},{"id":"m2","body":{},"attempts":1,"timestamp":1790000000000}]}`).expect(200, `{"retry":["m1"]}`).answers("content-type", "application/json").logged("message m1 2 of mail"),
 	"queue, nothing again": trigger("queue", `{"queue":"mail","messages":[{"id":"m3","body":{}}]}`).expect(200, `{"retry":[]}`).logged("message m3 1 of mail"),
@@ -638,6 +641,140 @@ func TestPresetStreaming(t *testing.T) {
 			_ = res.Body.Close()
 		}
 		protocol["get"].check(t, in)
+	})
+}
+
+// TestIdleConnection: a function does not close a connection that waits. Kild's router
+// does, and closed by both, a call could be sent into one that is just being closed.
+func TestIdleConnection(t *testing.T) {
+	conns := map[string]net.Conn{}
+	get := func(t *testing.T, preset string) {
+		t.Helper()
+		c := conns[preset]
+		_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+		if _, err := io.WriteString(c, "GET /empty HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		res, err := http.ReadResponse(bufio.NewReader(c), nil)
+		if err != nil || res.StatusCode != 204 {
+			t.Fatalf("%v %v", res, err)
+		}
+	}
+	each(t, func(t *testing.T, in *instance) {
+		if in.preset == "php" {
+			t.Skip("a worker answers one connection, so it keeps none (apache.conf)")
+		}
+		c, err := net.Dial("tcp", strings.TrimPrefix(in.url, "http://"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		conns[in.preset] = c
+		get(t, in.preset)
+	})
+	time.Sleep(7 * time.Second) // Node's own limit is 5
+	for preset, c := range conns {
+		t.Run(preset+" later", func(t *testing.T) { get(t, preset); _ = c.Close() })
+	}
+}
+
+// TestUnfinishedRequests: clients that never send the rest of a request hold nobody else up.
+func TestUnfinishedRequests(t *testing.T) {
+	each(t, func(t *testing.T, in *instance) {
+		if in.preset == "php" {
+			t.Skip("each takes a worker until RequestReadTimeout (apache.conf)")
+		}
+		for range 100 {
+			c, err := net.Dial("tcp", strings.TrimPrefix(in.url, "http://"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = c.Close() }()
+			_, _ = io.WriteString(c, "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\nabc")
+		}
+		protocol["get"].check(t, in)
+	})
+}
+
+// special has functions for what only Node, Bun and Python do with an answer: the others' servers and types refuse it.
+var special = map[string]string{
+	"js": `import http from "node:http";
+import zlib from "node:zlib";
+const zipped = zlib.gzipSync("a page ".repeat(50));
+const other = http.createServer((q, s) => s.writeHead(200, { "content-encoding": "gzip", "content-length": zipped.length, "x-from": "other" }).end(zipped)).listen(0);
+export default {
+  fetch(req) {
+    switch (new URL(req.url).pathname) {
+      case "/pass": return fetch("http://127.0.0.1:" + other.address().port);
+      case "/nothing": return;
+      case "/failed": return Response.error();
+      case "/longer": return new Response("too long", { headers: { "content-length": "3" } });
+      case "/shorter": return new Response("short", { headers: { "content-length": "9" } });
+      case "/none": return new Response(null, { headers: { "content-length": "9" } });
+      default: return new Response("ok");
+    }
+  },
+};
+`,
+	"python": `from __future__ import annotations
+import sys
+from dataclasses import dataclass
+from kild import Response
+
+@dataclass
+class Item:
+    name: str
+
+async def leaves():
+    sys.exit(3)
+
+async def works():
+    return "ok"
+
+def fetch(request, env, ctx):
+    return {
+        "/exit": leaves,
+        "/smuggle": lambda: Response("", 302, {"location": "/a\r\nset-cookie: b=1"}),
+        "/letters": lambda: Response("", 200, {"x-name": "日本"}),
+        "/status": lambda: Response("", "none"),
+        "/number": lambda: Response(5),
+    }.get(request.path, works)()
+`,
+}
+
+func TestSpecialAnswers(t *testing.T) {
+	start := func(t *testing.T, preset string) *instance {
+		text := special["js"]
+		if preset == "python" {
+			text = special[preset]
+		}
+		return function(t, preset, "special", func() []*functionv1.File { return []*functionv1.File{{Path: entries[preset], Content: []byte(text)}} })
+	}
+	get := func(path string) call { return call{method: "GET", path: path} }
+	for _, preset := range []string{"node", "bun"} {
+		t.Run(preset, func(t *testing.T) {
+			in := start(t, preset)
+			get("/pass").expect(200, strings.Repeat("a page ", 50)).answers("x-from", "other").check(t, in)
+			get("/nothing").expect(500, "fetch() returned undefined, not a Response").check(t, in)
+			get("/failed").expect(500, "fetch() returned Response.error()").check(t, in)
+			get("/none").expect(200).check(t, in)
+			for _, path := range []string{"/longer", "/shorter"} { // never as if it were whole, and nothing is left for the next answer
+				if res, err := client.Get(in.url + path); err == nil {
+					b, err := io.ReadAll(res.Body)
+					_ = res.Body.Close()
+					if err == nil && path == "/shorter" {
+						t.Errorf("%s: %q looks whole", path, b)
+					}
+				}
+				eventually(t, "the log says what is wrong", func() bool { return strings.Contains(in.log(), path[1:]+" than its content-length") })
+			}
+		})
+	}
+	t.Run("python", func(t *testing.T) {
+		in := start(t, "python")
+		for path, why := range map[string]string{"/smuggle": "'location' has a line break", "/letters": "'x-name' has a line break or a character", "/status": "ValueError", "/number": "the body is of type int", "/exit": "SystemExit: 3"} {
+			get(path).expect(500, why).answers("set-cookie", "").check(t, in)
+			get("/").expect(200, "ok").check(t, in)
+		}
 	})
 }
 

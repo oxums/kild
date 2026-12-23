@@ -218,10 +218,11 @@ module KildShim
 
     port = Integer(ENV.fetch("PORT", "8080"))
     # Calls at the same time. Threads share one processor core, so this many are for calls that wait.
-    threads = Integer(ENV.fetch("KILD_RUBY_THREADS", "16"))
+    threads = Integer(ENV.fetch("RUBY_THREADS", "16"))
     server = Puma::Server.new(method(:call), nil, {
       min_threads: 1, max_threads: threads, environment: "production",
-      supported_http_methods: :any, lowlevel_error_handler: FAILED
+      supported_http_methods: :any, lowlevel_error_handler: FAILED,
+      persistent_timeout: 86_400 # the router closes idle connections: closed here, one could just be taking the next call
     })
     server.add_tcp_listener("0.0.0.0", port)
     running = server.run

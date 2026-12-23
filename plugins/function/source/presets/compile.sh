@@ -20,7 +20,8 @@ if [ "$code" != 0 ]; then
     /^[^ ].*\.(go|java):[0-9]+(:[0-9]+)?: / { print; exit }
   ' "$log" | sed -e 's|^/app/||' -e 's|^\./||')
   [ -z "$first" ] || printf '%s\n\n' "$first"
-  if [ "$code" = 137 ] || grep -Eq 'OutOfMemory|out of memory|memory allocation of [0-9]+ bytes failed|Cannot allocate memory|signal: killed|signal:? 9|SIGKILL|insufficient memory|Killed$' "$log"; then
+  # An error at a line is one of the code, which may well be about an OutOfMemoryError.
+  if [ "$code" = 137 ] || { [ -z "$first" ] && grep -Eq 'OutOfMemory|out of memory|memory allocation of [0-9]+ bytes failed|Cannot allocate memory|signal: killed|signal:? 9|SIGKILL|insufficient memory|Killed$' "$log"; }; then
     echo "The compiler ran out of memory. It may use $mb MB: $setting in Settings > Components > Source functions."
     echo "If its own limit stopped it (OutOfMemory), raise $setting. If the server's memory ran out (killed), lower it or give the server more memory."
     echo

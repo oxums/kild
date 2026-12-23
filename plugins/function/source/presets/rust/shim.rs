@@ -194,7 +194,7 @@ async fn answer(handlers: Arc<Handlers>, token: Arc<String>, request: Request<In
     // Without the right token these are someone else's: the handler never sees them.
     let kind = head.headers.remove("x-kild-trigger");
     let sent = head.headers.remove("x-kild-trigger-token");
-    let trusted = !token.is_empty() && sent.is_some_and(|sent| sent.as_bytes() == token.as_bytes());
+    let trusted = !token.is_empty() && sent.is_some_and(|sent| same(sent.as_bytes(), token.as_bytes()));
     let outcome = match kind.filter(|kind| trusted && !kind.is_empty()) {
         Some(kind) => trigger(&handlers, kind.to_str().unwrap_or("?"), &body).await,
         None => match &handlers.handle {
@@ -209,6 +209,11 @@ async fn answer(handlers: Arc<Handlers>, token: Arc<String>, request: Request<In
     Ok(outcome.unwrap_or_else(|Failure(why)| {
         problem(StatusCode::INTERNAL_SERVER_ERROR, "The function threw", &format!("{why}. The stack trace is in the function's logs."))
     }))
+}
+
+/// Takes as long for a wrong guess as for a nearly right one.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && std::hint::black_box(a.iter().zip(b).fold(0, |diff, (a, b)| diff | (a ^ b))) == 0
 }
 
 async fn trigger(handlers: &Handlers, kind: &str, body: &[u8]) -> Outcome {

@@ -229,7 +229,7 @@ func (b *build) content(name string) string { return contentOf(b.m, name) }
 func contentOf(m *functionv1.Manifest, name string) string {
 	for _, f := range m.Files {
 		if f.Path == name {
-			return string(f.Content)
+			return strings.TrimPrefix(string(f.Content), bom)
 		}
 	}
 	return ""

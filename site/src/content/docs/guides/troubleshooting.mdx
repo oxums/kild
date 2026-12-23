@@ -197,6 +197,10 @@ Look at **Settings › Nodes** first, then run `kild nodes where` in the project
 
 Open the component in **Settings › Components** and press **Test connection**: it names what is wrong, with the command that fixes it. The [Kubernetes guide](/guides/kubernetes/#troubleshooting) lists every message.
 
+### Several instances: a card does not say "Running"
+
+**Settings › Instances** shows your other Kild servers. The words on the card name the reason, and [the guide](/guides/several-instances/#troubleshooting) lists every message with its fix.
+
 ### "The data of volume … is not mounted" (ZFS)
 
 **What:** a service with a volume on `v/zfs` does not start or move, usually after the machine restarted. **Why:** the volume's dataset is not mounted, so its folder is empty. Kild tries to mount it, and stops there if that fails, because the service would start without its data and write new files beside it. Your data is still in the dataset. **Fix:**

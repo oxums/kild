@@ -1,0 +1,264 @@
+---
+title: See all your Kild instances on one page
+description: Put your other Kild instances on one page, sign in to each once, see what is wrong anywhere, let them watch each other, and update them one after the other.
+sidebar:
+  order: 28
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+Do you run more than one Kild, for example one for work, one at home and one for a client? The **Instances** page shows all of them: what is wrong, which version runs, and one button that updates them in turn. Your instances can also watch each other, so you hear about it when a whole server is gone.
+
+There is no service in the middle. Your browser asks each instance itself, and every instance keeps working on its own.
+
+This is not for adding machines to one Kild. For that, see [Nodes](/guides/nodes/).
+
+You need to be an admin of the instance whose page you open. Something does not work? Copy a few words of the message and search for them in [Troubleshooting](#troubleshooting).
+
+## Add an instance
+
+<Steps>
+
+1. Open **Settings → Instances** and choose **Add an instance**.
+
+2. Type the address where you open its dashboard, like `https://kild.example.com`. Kild says at once which version answers there, or what is wrong.
+
+3. Choose **Open**, and sign in there with **your own account on that instance**.
+
+4. Check that both pages show the **same code**, choose what the page may do there, and approve.
+
+</Steps>
+
+The first page continues by itself. The other instance can also add yours: the two do not get in each other's way.
+
+From a terminal:
+
+```sh
+kild peers add https://kild.example.com --name Frankfurt
+kild peers import    # the instances this CLI is linked to
+```
+
+<Aside type="note" title="An instance in your own network">
+A server at home or in a VPN has a private address, and Kild does not ask those unless an admin allows it: turn on `peers.private_addresses`. Then plain `http://` works for private addresses too. Leave it off when you do not need it, because whoever may add instances could then make your server ask other machines in its network.
+</Aside>
+
+## What the page may do there
+
+You choose this on the other instance when you sign in:
+
+| | |
+|---|---|
+| **See its state** | Version, name, checks of the server, whether an update is out. Always on. |
+| **See names and alerts** | Projects, services and open alerts that **you** may see there. No logs, variables or data. |
+| **Install updates here** | Off until you tick it, and only for admins of that instance. |
+
+Everybody signs in for themselves. Two admins of the same page can see different things on the same instance, because each sees it with their own account there.
+
+To change your choice, choose **Sign in again** in the card's menu.
+
+## What a card says
+
+| Card | What it means |
+|---|---|
+| **Running** | It answers your browser, and nothing is wrong that you may see. |
+| **2 alerts** | Open alerts. The list below the cards has them all; a click opens the instance at the right place. |
+| **Not signed in** | Choose **Sign in**. |
+| **Signed out** | Your access ended there: it ran out, or somebody revoked it. The page does not ask again until you sign in. |
+| **This browser may not ask it** | Your server reaches it, your browser does not. The card says why. |
+| **No answer since 14:02** | Your server gets no answer either. |
+| **Another Kild answers there** | The address leads to a different instance than before. Nothing of yours was sent to it. |
+| **Too old for this page** | Update it on its server: `sudo kild update` |
+
+The thin bar shows the last 24 hours as your server saw them. It fills while **Watch from here** is on.
+
+The command palette finds projects and services on the other instances too. They are listed last, with the instance's name.
+
+## Be told when one is silent
+
+Turn on **Watch from here** in the card's menu, or run:
+
+```sh
+kild peers watch frankfurt
+```
+
+Your server then asks that instance every `peers.watch.interval` (30 seconds). When it is silent for `peers.down_after` (2 minutes), you get one message, and another when it is back. Choose where the messages go under **Settings → Notifications**: they are called **Instance does not answer**, **Instance answers again** and **Instance can be updated**.
+
+The message says "seen from here" on purpose. When only the connection between the two is broken, each says that the other is silent, and both are fine.
+
+Let two instances watch each other. One alone cannot tell you that it is down.
+
+### Run its uptime checks from here
+
+[Uptime checks](/guides/uptime/) of the other instance can also run on this server, so you learn whether a site is down for everybody or only seen from there:
+
+<Steps>
+
+1. On the other instance, open a project, then **Monitors → Probes**, add a probe and copy its token.
+
+2. Here, choose **Run its checks from here** in the card's menu and paste the token.
+
+</Steps>
+
+This server runs checks for others with care: at most `peers.probe.max_checks` per project, not more often than `peers.probe.min_interval`, none that send data, and none into your own network.
+
+## Update them one after the other
+
+**Update all** shows the order and the versions first, then updates one instance at a time, **this one last**. The next one starts only when the last one runs the new version and answers. When one does not come back, the rest is left alone, and you see which ones are done and what to run on the one that stopped.
+
+Keep the tab open while it runs. If you close it, the update that is running finishes, and no further one starts.
+
+```sh
+kild peers update frankfurt
+kild peers update --all
+```
+
+An instance is part of it when you ticked **Install updates here** and it can be [updated from its dashboard](/guides/updating/).
+
+## Who may see this instance
+
+**Who may see this one**, at the bottom of the page, lists the other Kilds whose page may ask this one, with the people who allowed it. **Cut off** ends all of it at once.
+
+Do that when one of your instances was taken over, or is gone.
+
+## Is it safe?
+
+Adding an instance does not make either of them responsible for the other. If somebody takes over one of your servers, this is what they get from it:
+
+| They have | They can | They cannot |
+|---|---|---|
+| The instance **you added** | Show you wrong names, alerts and versions, and open its own pages when you click them | Get your access to other instances, reach your network through your server, or run anything on yours |
+| The instance **whose page you use** | Do on the others what people ticked when they signed in there: see state, names and alerts, and **install updates** where that was ticked | Read logs, variables or data, change projects, make tokens, or install anything but a release signed by Kild |
+
+So tick **Install updates here** only for a page on a server you trust as much as this one, and use **Cut off** on the others when a server with an Instances page was taken over.
+
+What Kild does for that:
+
+- Access given to an Instances page opens a short, fixed list of questions, whatever the account behind it may do.
+- Your server keeps your access encrypted. Your browser gets it when the page opens, keeps it in memory and never stores it.
+- Before every round the page asks who is there. A different instance at the same address gets nothing.
+- No redirect is followed, answers have a limit in size and time, and your server never asks its own or a cloud's internal addresses.
+- Only the exact address you signed in from may ask from a browser, and never with your cookies.
+
+## Limits
+
+- You cannot edit projects of another instance from here. A click opens them there.
+- There is no single sign-in for all instances.
+- Tested with several servers in one test and with two pages in a browser test. Not tested by us: the question browsers ask about your local network, and certificates from your own authority.
+
+## Settings
+
+All of them are under **Settings → Instances**. These are the ones you may need:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `peers.enabled` | on | Off: nothing is asked of any instance, and the page is empty. What you added is kept. |
+| `peers.private_addresses` | off | Allow instances in your own network. |
+| `peers.down_after` | 2 minutes | How long a watched instance is silent before you are told. |
+| `peers.poll.interval` | 30 seconds | How often the open page asks again. |
+| `peers.token.lifetime` | 90 days | How long your access lasts when you do not use it. It is renewed while you do. |
+| `peers.update.health_timeout` | 10 minutes | How long one instance may take to come back during **Update all**. |
+
+## Troubleshooting
+
+### While adding it
+
+**This is not an address**
+: Type the address where you open the other dashboard, like `https://kild.example.com`.
+
+**It needs https**
+: Over plain http, anybody on the way could read your access. Give that instance a certificate: `kild doctor --domain` on its server says what is missing. For a server in your own network, turn on `peers.private_addresses` here.
+
+**It is in a private network**
+: Your server does not ask private addresses unless an admin allows it: `kild config set peers.private_addresses true`
+
+**This server does not ask that address**
+: The address leads to your server itself or to a reserved one, like `localhost` or a cloud's metadata service. Use the address other machines use.
+
+**There is no such name**
+: DNS does not know the name. Check the spelling, and that the domain still points at the server.
+
+**Nothing listens there** · **No answer in time** · **It cannot be reached**
+: Kild is not running there, it has another port, or a firewall is in the way. On that server: `sudo systemctl status kild`
+
+**Its certificate is not trusted** · **It does not speak https**
+: Kild gets a certificate by itself once its domain points at it. If you use your own authority, add it to the trusted ones of this server.
+
+**It sends visitors elsewhere** · **Something else answers there**
+: A login page or a proxy stands in front of that Kild, for example Cloudflare Access or oauth2-proxy. Let paths that begin with `/v1/` through it. If the message names a new address and your Kild lives there, use that one.
+
+**The answer is too long** · **Its answer is too long**
+: What answers there is most likely not a Kild. Check the address. The limit is `peers.max_answer_bytes`.
+
+**It is too old for this** · **Too old for this page**
+: Update it on its server: `sudo kild update`
+
+**That is this instance**
+: The address leads back to the Kild you are using. If it is another machine, it was restored from a backup of this one, and the two cannot be told apart. Install Kild anew there and bring the projects over with `kild export`.
+
+**It is on the page already**
+: Somebody added it before, maybe under another address. To see it with your own account, choose **Sign in** on its card.
+
+**The page is full**
+: Remove one, or raise `peers.max`.
+
+**The Instances page is turned off**
+: `kild config set peers.enabled true`
+
+### While signing in
+
+**This Kild does not know its own address**
+: The other instance has to know which page may ask it. Set it once: `kild config set server.http.public_url https://kild.example.com`
+
+**It was denied over there, so nothing changed.**
+: Somebody chose **Deny** on the other instance. Choose **Get a new code** if that was a mistake.
+
+**The code ran out before anybody allowed it over there.**
+: Codes only last a few minutes. Choose **Get a new code**.
+
+**The other instance refused**
+: The message has its reason. If it says that browser sign-in for the CLI is off, an admin there turns it on: `kild config set auth.cli.enabled true`
+
+**You are not signed in there**
+: Choose **Sign in** on its card, or run `kild peers login <name>`.
+
+**Another Kild answers there**
+: The server was installed anew, or the address belongs to another machine now. If that is right, remove the card and add it again. If not, somebody may have taken over the address: do not sign in there.
+
+### In the browser
+
+**This browser may not ask it**
+: Your server reaches the instance and your browser does not. The card names one of these:
+
+  - *You signed in there from another address.* It answers only the address you signed in from. Choose **Sign in again**.
+  - *This page is https and that instance is not.* Browsers refuse to mix the two. Give that instance a certificate and add its `https://` address.
+  - *Your browser does not reach it.* Allow access to your local network when the browser asks, or join the VPN the instance is in.
+
+**You did not allow seeing projects and alerts when you signed in there.**
+: Choose **Sign in again** and tick **See names and alerts**.
+
+**This access was given to another Kild's Instances page**
+: A program used the token of an Instances page for something else. Create a token of its own: `kild tokens create`
+
+### While updating
+
+**Stopped at …**
+: That instance did not come back with the new version. On its server: `sudo kild update status`. Then start **Update all** again: the ones that are done are skipped.
+
+**You did not allow updates when you signed in there.**
+: Choose **Sign in again** and tick **Install updates here**.
+
+**It cannot be updated from a dashboard.**
+: On its server: `sudo kild update`
+
+### Checks that run from here
+
+**This is not a probe token** · **That probe token does not work**
+: Tokens of probes begin with `kpr_` and are shown once. Add a new probe on the other instance and paste its token.
+
+**Too many projects** · **Not running here**
+: This server runs the checks of at most 50 projects of one instance. Stop one first. If a check is not listed any more, somebody stopped it already.
+
+### After removing one
+
+**One access could not be revoked over there**
+: The instance did not answer while you removed it. Open the address in the message, sign in, and revoke the token under **Settings → API tokens**. Everybody who had signed in does that for themselves.

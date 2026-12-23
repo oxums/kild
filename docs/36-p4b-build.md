@@ -160,7 +160,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 | `volume.v1` | rpc `SnapshotGroup`; `Capabilities` 11 `snapshot_group` (8 stays reserved) | `timetravel` |
 | `function.v1`, `node.v1`, `telemetry.v1` | nothing | |
 | `projdb` schemas | `issues`, `workflows` | the two packages |
-| Record kinds | `peer`, `peer.token`, `peer.link` | `peers` |
+| Record kinds | `peer`, `peer.token` (a sign-in in progress is kept in memory, so there is no `peer.link`) | `peers` |
 | | `timetravel.point`, `timetravel.run` | `timetravel` |
 | Settings prefixes | `issues.`, `peers.`, `timetravel.`, `workflows.`, `gpu.`, `store.couchdb.` | none exists today |
 | Token scopes | `instance:read`, `instance:update` | `peers` |
@@ -400,6 +400,15 @@ States a card can have, each with its own words: reachable; reachable but this b
 **Exit checks.** Two instances linked by two people with different rights show each their own projects. A scoped token cannot reach an admin endpoint. An instance that goes away raises one alert, and one more when it is back.
 
 **Depends on** the token fix, which is its first commit if it is still open.
+
+**State (2026-12-23): built, waiting for CI.** The design and the threats are in [01-decisions.md](01-decisions.md) D377. Different from this brief, and why:
+
+- **No live stream per instance.** The page asks again every `peers.poll.interval`. Ten open streams would hold a connection on every instance for numbers that change by the minute.
+- **Running the other's uptime checks needs a probe token somebody pastes.** Making the probe from here, as written above, needs the right to change projects over there. That is more than this page may have.
+- **CORS opens the page's eight questions, not all of `/v1/`**, and only for origins that hold access right now. So there is no `PUT /v1/instance/allowed-origins`; `DELETE` with `origin` cuts one off with every access behind it.
+- **`/v1/health` names the instance's id, not its name.** The id has to be compared before a token is sent. The name is for people who are signed in.
+- **The settings group and the page's address are "Instances"** (`/settings/instances`), and the instance's name stands beside the logo instead of above the project menu, where it would have pushed the menu down.
+- More settings than listed: `peers.watch.interval`, `peers.max_answer_bytes`, `peers.look.debounce`, `peers.pages.refresh`, `peers.preflight.max_age`, `peers.alerts.max`, `peers.probe.max_checks`, `peers.probe.min_interval`.
 
 #### `riscv`: Kild on riscv64, and honest about it (D378)
 
@@ -941,7 +950,7 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F4 | containerd's `WithCDIDevices` works outside of Kubernetes with rootful `c/container`, with device rules and hooks | `gpu` | The device test in `linux-root` |
 | F5 | The registry of Terraform accepts a provider from a repository that is only a mirror of `sdk/terraform/` | `terraform` | Read again when Q1 is answered; publishing is not tried before |
 | F6 | RISE's riscv64 runners can load nftables rules and run containerd in their pods | `riscv` | One run after Q2; if not, the job keeps to what works there and the list of unproven claims says so |
-| F7 | Chrome asks before a public page may talk to a private address, and Kild's server-side way avoids it | `peers` | By design the browser never calls another instance; the web test counts the requests |
+| F7 | Chrome asks before a public page may talk to a private address | `peers` | Corrected with D377: the browser does call the other instances, as the brief says, so the question can appear, and the card explains it. The question itself cannot be answered in a headless run and stays unproven |
 | F8 | btrfs has no snapshot of several subvolumes at one moment, so a point over several volumes has a spread | `timetravel` | Its manual names no such thing; the CI job compares the numbers its writer put into two volumes with the spread that was promised |
 | F9 | An image that a sleeping workflow needs survives the registry's cleanup | `workflows` | `TestHeldImageKept` |
 | F10 | The Python and Go SDKs of Sentry still send to `/api/<number>/envelope/` with the DSN's path | `issues2` | Recorded from their current releases |

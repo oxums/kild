@@ -41,11 +41,11 @@ function Mark({ state, boot }: { state: NodesStep["state"]; boot: boolean }) {
   );
 }
 
-export function Checklist({ n }: { n: Node | undefined }) {
+export function Checklist({ n, over }: { n: Node | undefined; over?: boolean }) {
   const spring = useSpring("snappy");
   return (
     <ol className="flex flex-col" aria-label="Joining, step by step">
-      {checklist(n).map((r) => (
+      {checklist(n, over).map((r) => (
         <li key={r.id}>
           <div className="flex h-7 items-center gap-2.5 text-[13px]">
             <Mark state={r.state} boot={r.id === "ready"} />

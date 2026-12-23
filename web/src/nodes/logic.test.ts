@@ -53,6 +53,10 @@ describe("what a state is called", () => {
 
 describe("the join checklist", () => {
   const states = (n?: Node) => checklist(n).map((r) => r.state);
+  it("does not wait for a command that is over", () => {
+    expect(checklist(undefined, true).map((r) => r.state)).toEqual(["failed", "waiting", "waiting", "waiting", "waiting", "waiting"]);
+    expect(checklist(undefined, true)[0]!.title).toBe("The command did not run");
+  });
   it("always has six rows, and waits for the command first", () => {
     expect(states()).toEqual(["running", "waiting", "waiting", "waiting", "waiting", "waiting"]);
     expect(progressText(undefined)).toBe("Waiting for the command to run on the other machine.");

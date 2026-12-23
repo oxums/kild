@@ -122,11 +122,11 @@ const STEPS: { id: NodesStep["id"]; title: string; doing: string; failed: string
   { id: "ready", title: "Ready", doing: "Starting a test sandbox", failed: "Not ready yet" },
 ];
 
-/** The six rows of the live checklist: always all of them, so nothing moves while they tick. */
-export function checklist(n: Node | undefined): ChecklistRow[] {
+/** The six rows of the live checklist: always all of them, so nothing moves while they tick. over: the command ended before a machine ran it. */
+export function checklist(n: Node | undefined, over = false): ChecklistRow[] {
   const bad = n?.checks.filter((c) => !c.ok) ?? [];
   const rows = STEPS.map(({ id, title, doing, failed }, i): ChecklistRow => {
-    let state = n ? (n.steps.find((s) => s.id === id)?.state ?? "waiting") : i ? "waiting" : "running";
+    let state = n ? (n.steps.find((s) => s.id === id)?.state ?? "waiting") : i ? "waiting" : over ? "failed" : "running";
     let problems: ChecklistRow["problems"] = bad.filter((c) => (c.step === "containerd" || c.step === "network" ? c.step : "ready") === id);
     if (n?.state === "unreachable" && id === "connected") {
       state = "failed";

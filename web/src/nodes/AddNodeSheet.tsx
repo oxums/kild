@@ -191,7 +191,7 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
               </span>
             )}
           </div>
-          <Checklist n={node} />
+          <Checklist n={node} over={!!over && !nodeId} />
           {/* Its row is kept, so a failure moves only what is below its own step. */}
           <div className="flex min-h-7 items-center gap-2">
             {node && failed && !node.stale && (

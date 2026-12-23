@@ -878,6 +878,11 @@ func (l *live) two() {
 	l.eventually("Kild sees that nobody takes writes", time.Minute, func() bool { return l.state().Primary == "" })
 	l.stuck(2 * liveTTL)
 	l.refused(l.m.Promote(l.ctx, l.req()), "still_on")
+	for _, p := range l.group().Members { // no voter answers, and Promote compares members by this
+		if x := l.m.look(l.ctx, l.group()).members[p.ID]; p.ID != old && (x == nil || x.log == 0) {
+			l.t.Fatalf("%s does not say how far it has the log: %+v", p.Name, x)
+		}
+	}
 	must(l.t, l.m.Promote(l.ctx, l.req(func(q *Request) { q.Off = true })))
 	l.over("the promotion")
 	if lost := l.missing(); len(lost) > 0 {

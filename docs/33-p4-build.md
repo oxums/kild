@@ -750,6 +750,9 @@ export default defineProject({ project: "shop", environments: ["production", "st
 22. A conversion does not work and the single Postgres does not start at once either: tried three times, then a person can repair and deploy it. Pins `TestUndoTriesAgain`, `TestUndoGivesUp`.
 23. The way back does not work either: nobody of the older cluster starts by itself. Pins `TestStuckOnTheWayBack`, `TestSwitchoverGoesOnHalfwayBack`.
 24. A changed backend or volume driver would start a member on an empty volume: refused before anything stops, and a revert keeps the backend that has the data. Pins `TestVolumesElsewhere`, `TestRevertKeepsTheBackend`, `TestNoEmptyVolumes`.
+25. A backup of a member is restored into a single Postgres: Patroni's files go when it is unpacked, or every commit would wait for a replica of the group. Pins `TestMemberToPlain`, and in CI `moves`.
+26. No voter answers, so no lag is known: Promote compares how far each member says it has the log. Pins `TestPromoteTheFurthest`, and in CI `two`.
+27. Several machines with a copy are out of reach: the question whether they are off names all of them, because any may have a primary. Pins `TestStillOnNamesAll`.
 
 **Proof.** Unit: the wizard's state machine, labels, address logic. CI: a group of two databases and three voters in containers on one runner, killed one after another while a writer counts what was acknowledged. Real machines (Q15): a power off with three machines.
 

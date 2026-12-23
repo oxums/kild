@@ -460,6 +460,17 @@ func (m *Manager) List() []Status {
 	return out
 }
 
+// Status reports one helper (cheap: sizes only, no hashing).
+func (m *Manager) Status(name string) Status { return m.status(name, false) }
+
+// Supports reports whether helper name has a build for this platform, pinned
+// or named by the settings. A mistake in those settings is for Ensure to tell.
+func (m *Manager) Supports(name string) bool {
+	_, _, err := m.resolve(name)
+	var he *Error
+	return err == nil || errors.As(err, &he) && he.Code == CodeBadOverride
+}
+
 // Verify re-hashes helper name's installed files. A helper that is not
 // downloaded is not an error (Cached is false); a corrupt one is.
 func (m *Manager) Verify(name string) (Status, error) {

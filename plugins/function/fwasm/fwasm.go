@@ -59,10 +59,7 @@ func own() (string, bool) {
 
 // Downloads reports whether Kild gets f-wasm for this system by itself.
 func Downloads() bool {
-	m := helpers.Default()
-	h, _ := m.Manifest().Get(name)
-	_, ok := h.Platforms[m.Platform()]
-	return ok
+	return helpers.Default().Supports(name)
 }
 
 // getting is the one download at a time, and how the last one ended.
@@ -94,32 +91,44 @@ func download() <-chan struct{} {
 }
 
 // Get is Find, once the release that this version of Kild names is here. When
-// ctx ends first the download goes on, and what is here already is used.
+// ctx ends first the download goes on, and what is here already is used. After
+// a download that failed nobody waits for the next one while another is here.
 func Get(ctx context.Context) (string, error) {
 	if _, ok := own(); !ok && Downloads() {
-		select {
-		case <-download():
-		case <-ctx.Done():
+		done := download()
+		if _, err := Find(); err != nil || lastError() == nil {
+			select {
+			case <-done:
+			case <-ctx.Done():
+			}
 		}
 	}
 	return Find()
 }
 
-// Find is where f-wasm is now: one that somebody put here, else the newest among Kild's helpers.
+func lastError() error {
+	getting.Lock()
+	defer getting.Unlock()
+	return getting.err
+}
+
+// Find is where f-wasm is now: one that somebody put here, else the release
+// that this version of Kild (or a setting) names, else the newest one it
+// downloaded before.
 func Find() (string, error) {
 	if p, ok := own(); ok {
 		return p, nil
 	}
-	dir := filepath.Join(helpers.Default().Dir(), name)
-	if found, _ := filepath.Glob(filepath.Join(dir, "*", runtime.GOOS+"-"+runtime.GOARCH, fileName())); len(found) > 0 {
-		version := func(p string) string { return filepath.Base(filepath.Dir(filepath.Dir(p))) }
-		return filepath.Abs(slices.MaxFunc(found, func(a, b string) int { return require.Compare(version(a), version(b)) }))
+	m := helpers.Default()
+	if st := m.Status(name); st.Cached {
+		return filepath.Abs(st.Path)
 	}
+	if found := m.Installed(name); len(found) > 0 {
+		return filepath.Abs(slices.MaxFunc(found, func(a, b helpers.Installed) int { return require.Compare(a.Version, b.Version) }).Path)
+	}
+	dir := filepath.Join(m.Dir(), name)
 	if Downloads() {
-		getting.Lock()
-		err := getting.err
-		getting.Unlock()
-		if err != nil {
+		if err := lastError(); err != nil {
 			return "", fmt.Errorf("f-wasm, the program that runs WebAssembly, is not on this server and could not be downloaded: %w. For a server without internet: run `kild helpers fetch f-wasm --os %s --arch %s --data ./usb` on another machine, and copy usb/helpers/f-wasm into %s", err, runtime.GOOS, runtime.GOARCH, filepath.Dir(dir))
 		}
 		return "", errors.New("f-wasm, the program that runs WebAssembly, is not on this server yet. Kild downloads it by itself the first time it is needed: try again in a moment")

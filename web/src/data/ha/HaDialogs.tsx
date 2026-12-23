@@ -64,13 +64,16 @@ export function MoveDialog({ envId, id, view: first, to: asked, open, onClose }:
   const member = s?.members.find((m) => m.id === to);
 
   // Asked again when the choice changes, and when the group does while this is open.
+  const about: readonly unknown[] = dk.haAsk(id, view, to);
   const q = useQuery({
-    queryKey: [...dk.haAsk(id, view, to), off, s?.primary ?? "", s?.op?.startedAt ?? ""],
+    queryKey: [...about, off, s?.primary ?? "", s?.op?.startedAt ?? ""],
     queryFn: () => ask(t, { action: view, to: to || undefined, machineIsOff: off || undefined }),
     enabled: open && !!s,
     retry: false,
     staleTime: 0,
     gcTime: 0,
+    // The last answer to the same question stays until the new one is here: its button must not vanish under the pointer.
+    placeholderData: (last, was) => (about.every((k, i) => was?.queryKey[i] === k) ? last : undefined),
   });
   const answer = q.data;
   if (answer?.kind === "still_on" && !stillOn) setStillOn(answer);

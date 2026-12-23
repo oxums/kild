@@ -122,7 +122,9 @@ describe("promoting", () => {
     await has("Switch over instead");
     expect(button("Promote").disabled).toBe(true);
     current = well;
+    send.mockReturnValueOnce(new Promise(() => {})); // asked again, and no answer yet: the button stays
     await act(async () => queryClient.setQueryData(dk.ha("m1"), well));
+    await soon(() => expect(send).toHaveBeenCalledTimes(2));
     await click(button("Switch over instead"));
     await has("Switch shop-db over?");
   });

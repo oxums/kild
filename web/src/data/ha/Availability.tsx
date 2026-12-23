@@ -26,8 +26,8 @@ import { Skeleton } from "@/ui/skeleton";
 import { toneText } from "@/ui/status";
 import { Tip, Truncated } from "@/ui/tooltip";
 import { setHaUi, useHaUi } from "../store";
-import { AddMachine, HaProblem, Levels, MemberName } from "./bits";
-import { cannotPromote, cannotRevert, failoverText, healthTone, inOrder, lagText, memberTone, opText, primaryOf, retryOf, revertText, stateText, type HaMember, type HaOp, type HaState } from "./ha-logic";
+import { AddMachine, HaProblem, Levels, MemberName, TroubleLink } from "./bits";
+import { cannotPromote, cannotRevert, detailOf, failoverText, healthTone, inOrder, lagText, memberTone, opText, primaryOf, retryOf, revertText, stateText, type HaMember, type HaOp, type HaState } from "./ha-logic";
 import { goBackToSingle, startHa, useHa } from "./ha-ops";
 import { groupMenu, memberMenu } from "./menus";
 import { groupOf, isGroup } from "./parts";
@@ -179,6 +179,7 @@ function Group({ envId, id, here, s }: { envId: string; id: string; here: string
   const members = inOrder(s.members);
   const row = members.findIndex((m) => m.id === s.primary);
   const promote = !cannotPromote(s);
+  const [how, help] = detailOf(s);
   const onContextMenu = useContextMenu(() => groupMenu(envId, id, s));
   return (
     <>
@@ -187,7 +188,7 @@ function Group({ envId, id, here, s }: { envId: string; id: string; here: string
         <div className="min-w-0 flex-1">
           <p className={cn("truncate text-[13px] leading-[18px] font-medium", s.health === "down" ? toneText.crashed : "text-fg")}>{s.headline}</p>
           <Truncated as="p" className="line-clamp-2 text-2xs leading-[15px] whitespace-normal text-fg-muted">
-            {s.detail}
+            {how}
           </Truncated>
         </div>
         {promote && (
@@ -198,6 +199,16 @@ function Group({ envId, id, here, s }: { envId: string; id: string; here: string
         {/* Nothing to arrange or copy before the group stands. store-read-ok: keyed on s, the state the entries depend on */}
         {members.length > 0 && <DropdownMenu align="end" entries={groupMenu(envId, id, s)} trigger={<IconButton label="More for this group" size="icon-sm" icon={MoreHorizontal} />} />}
       </div>
+
+      <AnimatePresence initial={false}>
+        {help && (
+          <Notice key="help">
+            <Warning icon={AlertTriangle}>
+              {settingNode(help)} <TroubleLink />
+            </Warning>
+          </Notice>
+        )}
+      </AnimatePresence>
 
       {members.length > 0 && (
         <>

@@ -106,6 +106,13 @@ export const healthTone: Record<NonNullable<HaState["health"]>, StateTone> = { o
 /** Everything is as it should be, or nobody knows better. */
 export const isWell = (s: HaState | undefined) => !s || ["ok", "unknown", ""].includes(s.health ?? "");
 
+/** The detail in two: how the group is, and what the server says about single members, which may be long and name a command. */
+export function detailOf(s: HaState): [string, string] {
+  const d = s.detail ?? "";
+  const at = Math.min(...s.members.map((m) => d.indexOf(`. ${m.name} `)).filter((i) => i >= 0));
+  return Number.isFinite(at) ? [d.slice(0, at + 1), d.slice(at + 2)] : [d, ""];
+}
+
 /** By their number, never by their role: a row stays where it is when the primary changes. The server puts the primary first. */
 export const inOrder = (ms: HaMember[]): HaMember[] => [...ms].sort((a, c) => a.name.localeCompare(c.name, "en", { numeric: true }));
 

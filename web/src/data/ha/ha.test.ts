@@ -17,6 +17,7 @@ import {
   lagText,
   levelWith,
   lossText,
+  detailOf,
   mainAction,
   memberTone,
   opText,
@@ -56,6 +57,10 @@ describe("what is shown", () => {
     const names = (ms: HaMember[]) => inOrder(ms).map((m) => m.name);
     expect(names([member(10), member(2), lead(1)])).toEqual(["main-db-1", "main-db-2", "main-db-10"]);
     expect(names([lead(2), member(1), member(10)])).toEqual(["main-db-1", "main-db-2", "main-db-10"]);
+  });
+  it("tells what the server says about single members from how the group is", () => {
+    expect(detailOf(group({ detail: "Not ready to take over: main-db-2. main-db-2 led on its own. Turn it on: kild config set pgha.fresh_copy true." }))).toEqual(["Not ready to take over: main-db-2.", "main-db-2 led on its own. Turn it on: kild config set pgha.fresh_copy true."]);
+    expect(detailOf(group())).toEqual(["Fails over by itself.", ""]);
   });
   it("says how far a copy is behind", () => {
     expect([0, 512, MB, 1.5 * MB].map(size)).toEqual(["0 B", "512 B", "1 MB", "1.5 MB"]);
